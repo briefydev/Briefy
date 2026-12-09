@@ -331,18 +331,14 @@ describe('the merge queue (root-fix step 1)', () => {
       expect(run.mock.calls.map(([, cmd]) => cmd.args.at(-1))).toEqual(['added.test.ts', 'changed.test.ts']);
       expect(homes.every((home) => !existsSync(home))).toBe(true);
       expect([tip(r.repo, 'main'), onOrigin(r.repo, 'main')]).toEqual([main, main]);
-      if (exit === 0) {
-        expect(reply.ok ? reply.value : reply.error).toContain(`waits in the merge queue as ${r.ref}`);
-        expect(onOrigin(r.repo, r.ref)).toBe(board(r.store, r.id)?.landed);
-        expect(r.deps.seen.filter((e) => e.type === 'task.alert' && e.kind === 'queued')).toHaveLength(1);
-        expect(resume).not.toHaveBeenCalled();
-      } else {
-        const evidence = `host added.test.ts\n${failure.trim()}`;
-        expect(reply).toEqual({ ok: false, error: evidence });
-        expect(resume).toHaveBeenCalledExactlyOnceWith(r.id, evidence, 'briefy');
-        expect([onOrigin(r.repo, r.ref), board(r.store, r.id)?.landed]).toEqual(['', '']);
-        expect(r.deps.seen.filter((e) => e.type === 'task.alert').map((e) => e.kind)).toEqual(['queue-out']);
-      }
+      // Briefy's own host run is no declared check of the project's (the owner, 2026-12-05, `merge-queue.ts
+      // hostBeforeQueue`): red, it is a note on the merge's line — the work queues as it does green, and nothing is sent back.
+      expect(said(reply)).toContain(`waits in the merge queue as ${r.ref}`);
+      expect(onOrigin(r.repo, r.ref)).toBe(board(r.store, r.id)?.landed);
+      expect(r.deps.seen.filter((e) => e.type === 'task.alert').map((e) => e.kind)).toEqual(['queued']);
+      expect(resume).not.toHaveBeenCalled();
+      const note = "note: Briefy's host run went red (host added.test.ts); the project's declared checks decide";
+      expect(said(reply).split(' · ').filter((part) => part.startsWith('note:'))).toEqual(exit === 0 ? [] : [note]);
     } finally {
       disposition.stop();
     }

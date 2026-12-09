@@ -105,7 +105,9 @@ describe('the status row', () => {
 
   // Task row 102, a filmed demo: the `#g3` tab drew `✳ thinking 0m00s 0k`, frozen, beside its own `Merge? [m]`.
   it('names planned work from retained asks or its tasks and keeps its task counts and identity', () => {
-    const goal = [...started, asStamped({ type: 'goal.approved', goalId: 'g3', taskIds: [TASK, '59'] }, { seq: 9, at, repo: '' })];
+    // Only the daemon makes a row (`ui/tree.ts filed`, 2026-12-09): the plan's second task is filed, as its first was.
+    const second = asStamped({ type: 'task.created', taskId: '59', brief: 'cover the retry path with a test', compiled: null }, { seq: 8, at, repo: '' });
+    const goal = [...started, second, asStamped({ type: 'goal.approved', goalId: 'g3', taskIds: [TASK, '59'] }, { seq: 9, at, repo: '' })];
     const names = { g3: 'Fix retry handling' };
     const i = input(goal, { taskId: 'g3', names });
     expect(text(statusRow(i))).toBe('Fix retry handling · 1 running · 1 queued');
