@@ -708,13 +708,18 @@ describe('a turn ends with a receipt of what Briefy itself checked', () => {
   it('says the tests that passed after the last change, the file made with its measures, and what was asked and not made', async () => {
     const tested: Step = { name: 'shell', input: { command: 'npm test' }, output: 'Test Files 2 passed\nTests 6 passed (6)' };
     const done = await doneOf(acting([edit, tested], '/work'), 'make a 10-second vertical reel');
-    expect(done).toMatchObject({ receipt: 'reel.mp4: asked 10 s, made 12.4 s · checked: tests 6 passed · made reel.mp4 (12.4 s, 1080×1920, 30 fps, sound: yes)' });
+    expect(done).toMatchObject({ receipt: 'reel.mp4: asked 10 s, made 12.4 s · checked: tests passed · made reel.mp4 (12.4 s, 1080×1920, 30 fps, sound: yes)' });
   });
 
   it('says "not checked" where code changed after the last test, and a failing run as failed', async () => {
     const failing: Step = { name: 'shell', input: { command: 'npx vitest run' }, output: { error: 'exit 1\nTests 2 failed | 4 passed' } };
     expect(await doneOf(acting([failing, edit]), 'fix it')).toMatchObject({ receipt: 'not checked: no test ran after the last code change' });
-    expect(await doneOf(acting([edit, failing]), 'fix it')).toMatchObject({ receipt: 'checked: tests 2 failed' });
+    expect(await doneOf(acting([edit, failing]), 'fix it')).toMatchObject({ receipt: 'checked: tests failed' });
+  });
+
+  it('says no number of tests: a runner that prints several counts is not guessed at', async () => {
+    const cargo: Step = { name: 'shell', input: { command: 'cargo test' }, output: 'test result: ok. 5 passed; 0 failed\n\n   Doc-tests app\ntest result: ok. 0 passed; 0 failed' };
+    expect(await doneOf(acting([edit, cargo]), 'fix it')).toMatchObject({ receipt: 'checked: tests passed' });
   });
 
   it('carries none where the turn made and changed nothing, and counts Briefy’s own end-of-turn run by its id', async () => {
