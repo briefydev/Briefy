@@ -1,0 +1,160 @@
+// A Codex room's hooks (rooms P1b, task row 5). Codex reads its hooks from files in its home, never a flag, and runs
+// one only when the hash of its definition is recorded as trusted — or under `--dangerously-bypass-hook-trust`, which
+// would run the repo's own hooks unreviewed as well. So the room writes its hooks into its private CODEX_HOME and
+// records their hashes there, as Codex itself does once you trust a hook (the reference's open test, settled
+// 2026-09-27):
+//
+// - **The hash is Codex's own** (`config/src/fingerprint.rs version_for_toml`, unchanged from 0.154.0 to 0.157.1):
+//   sha256 over the canonical JSON — keys sorted, no spaces — of the hook's normalized definition: its event's
+//   snake name and its one handler. Measured against `codex app-server`'s `hooks/list`: the same hashes, trusted on
+//   0.149.1, 0.154.0 and 0.157.1, and the hooks fired in a real turn on 0.154.0 and 0.157.1.
+// - **Declared as Codex normalizes them**, or the hash reads "modified": it caps SessionEnd's and Interrupt's
+//   timeout at 3 s. Every hook is waited on, as every room's is (`hooks.ts roomHookCommand`).
+// - **Named outright**: Codex runs a hook with its environment cleared, so the command carries the facts folder.
+import { createHash } from 'node:crypto';
+import { realpathSync } from 'node:fs';
+import { join } from 'node:path';
+import { PTY } from '../core/budgets.js';
+import { attempt, err, ok, type Result } from '../core/result.js';
+import { isObject } from '../core/schema.js';
+import type { SpawnOptions } from './adapter.js';
+import { roomHookCommand, watchHooks, type Hook, type HookAnswer } from './hooks.js';
+import { walledCall } from './jail-calls.js';
+import { writeMade } from './room-home.js';
+import { startsSubagent } from './subagents.js';
+import { PATCH_TOOL, patchedFiles } from './tool-calls.js';
+
+/** What a Codex room hears (the reference's A14): its turn and its calls, and Interrupt where another CLI has a
+ *  failed stop — Codex has no notification and no stop failure. */
+export const CODEX_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'Stop', 'SessionEnd', 'Interrupt'] as const;
+type CodexEvent = (typeof CODEX_EVENTS)[number];
+
+/** Codex's own ceiling, in seconds, for the two hooks that run while a session ends or a turn is stopped. */
+const SHORT_S = 3;
+const SHORT: ReadonlySet<CodexEvent> = new Set(['SessionEnd', 'Interrupt']);
+
+const HOOKS_FILE = 'hooks.json';
+/** The room's hooks file in its home: what `writeRoomHooks` writes and the jail holds (task row 119). */
+export const hooksFileIn = (home: string): string => join(home, HOOKS_FILE);
+
+type Handler = { readonly type: 'command'; readonly command: string; readonly timeout: number; readonly async: boolean };
+
+/** One event's handler, waited on: a hook left in the background could land after the stop it came before. */
+const handlerOf = (facts: string, event: CodexEvent): Handler => ({
+  type: 'command',
+  command: roomHookCommand(facts, event),
+  timeout: SHORT.has(event) ? SHORT_S : PTY.roomHookS,
+  async: false,
+});
+
+/** `SessionStart` as Codex keys a hook's state: `session_start`. */
+const snakeOf = (event: string): string => event.replace(/(?<=[a-z])(?=[A-Z])/gu, '_').toLowerCase();
+
+/** A value with every object's keys in order: the canonical map Codex serializes before it hashes. */
+const canonical = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (!isObject(value)) return value;
+  return Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonical(value[key])]));
+};
+
+/** A hook's hash as Codex computes it: its event and its one handler, with no matcher. */
+export const hookHash = (event: string, handler: Readonly<Record<string, unknown>>): string =>
+  `sha256:${createHash('sha256').update(JSON.stringify(canonical({ event_name: snakeOf(event), hooks: [handler] }))).digest('hex')}`;
+
+/** Trust as Codex records it, keyed by the hook's place: its file, its event, its group and its handler. */
+export type HookTrust = Readonly<Record<string, { readonly trusted_hash: string }>>;
+
+/** A hooks file of `events`, written into `home`, and their trust. The file is named by its real path: Codex resolves
+ *  its home before it keys anything in it. */
+const writeHooks = (home: string, facts: string, events: readonly CodexEvent[]): HookTrust => {
+  const file = hooksFileIn(home);
+  const handlers = events.map((event) => ({ event, handler: handlerOf(facts, event) }));
+  writeMade(file, JSON.stringify({ hooks: Object.fromEntries(handlers.map((h) => [h.event, [{ hooks: [h.handler] }]])) }));
+  const real = attempt(() => realpathSync(file));
+  const at = real.ok ? real.value : file;
+  return Object.fromEntries(handlers.map((h) => [`${at}:${snakeOf(h.event)}:0:0`, { trusted_hash: hookHash(h.event, h.handler) }]));
+};
+
+/** The room's hooks, written into `home`, and their trust. */
+export const writeRoomHooks = (home: string, facts: string): HookTrust => writeHooks(home, facts, CODEX_EVENTS);
+
+/** The folder a Codex exec worker's call hook writes into: its own, beside its browser asks' (`browser-asks.ts`). */
+export const CALLS_DIR = 'briefy-calls';
+
+/** **A Codex exec worker asks Briefy before every call** (audit at 2e70869c, 2026-11-16). It ran with approvals off and
+ *  nothing asked the never-rules: only the jail stood in, which holds paths, so "never run npm publish", the HEAD guard
+ *  and a task's Constraint files did nothing there. Codex's own PreToolUse hook is the channel — the SDK has no per-call
+ *  approval of its own — written into the worker's private home and trusted by hash, as the room's are. Measured on CLI
+ *  0.166.0 with `codex exec`, a stand-in model and a home of this shape: the shell call, the patch and the start of one
+ *  of its own sub-agents each reached the hook, in code mode and out of it, each deny was obeyed, and a call the
+ *  sub-agent made reached it too, carrying its `agent_id`. The hooks feature is turned on whatever the copied config
+ *  says: off, every call would run unasked. **Terminal sessions are off** (`unified_exec_tty`): typed into a running
+ *  shell, a line reached it with no hook asked — measured, `write_stdin` fed `injected` to a command's `read` — while
+ *  with them off a command's input is closed and a `tty` call refused. `flags`: the `--config` lines its CLI runs on. */
+export type HeldCalls = { readonly flags: readonly string[]; readonly close: () => void };
+
+/** Why a worker refuses its turns when its calls cannot be held. */
+export const UNHELD = 'Briefy cannot hold this Codex worker’s calls to your never-rules';
+
+/** The trust as one `--config` line: its keys are paths, which a dotted override cannot spell. */
+const trustLine = (trust: HookTrust): string => `hooks={state = {${Object.entries(trust).map(([key, t]) => `${JSON.stringify(key)} = {trusted_hash = ${JSON.stringify(t.trusted_hash)}}`).join(', ')}}}`;
+
+/** One call as Briefy's rules read it: a tool's name as `forbid` knows it, and its input. */
+export type HeldCall = readonly [string, unknown];
+/** What a call is held to: the jail's lines and `forbid`, in the worker's checkout. */
+export type CallHolder = Pick<SpawnOptions, 'forbid' | 'jail' | 'cwd'>;
+
+/** A Codex call as Briefy's rules read it: a patch as an edit of each file it writes, anything else as it came. */
+const briefyCalls = (tool: string, input: unknown, cwd: string): readonly HeldCall[] => {
+  if (tool !== PATCH_TOOL) return [[tool, input]];
+  const patch = isObject(input) && typeof input['command'] === 'string' ? input['command'] : '';
+  return patchedFiles(patch, cwd).map((file) => ['Edit', { file_path: file }] as const);
+};
+
+const denied = (reason: string): HookAnswer => ({ permissionDecision: 'deny', permissionDecisionReason: reason });
+
+/** Why the first of `calls` is refused, as a terminal worker's call is without its card (`pty-worker.ts
+ *  preToolVerdict`): the jail's lines, then `forbid` (with the call's own id, where its route gives one), each asked
+ *  once per call. Null lets them all run. The native route's asks are answered here too (`native-asks.ts`). */
+export const heldRefusal = (o: CallHolder, calls: readonly HeldCall[], id?: string): string | null => {
+  for (const [name, args] of calls) {
+    const walled = walledCall(o.jail.rules, o.cwd, name, args);
+    if (walled !== null) return walled;
+    const rule = o.forbid(name, args, id);
+    if (rule !== null) return `forbidden by rule: ${rule}`;
+  }
+  return null;
+};
+
+/** **Codex's own sub-agents do not start on this route** (2026-11-16). Their start is asked, and counted against the
+ *  fan-out budget like any route's (`subagents.ts`, whose default is none). But what they spend does not reach Briefy:
+ *  measured on CLI 0.166.0 with a stand-in model, a parent and its sub-agent made 5 requests and the turn's totals said 3.
+ *  A spend nobody can read would be booked as no spend, so one the budget lets through is refused here, its unit given
+ *  straight back. */
+export const UNMETERED = 'this route does not start Codex’s own sub-agents: what they spend would not reach Briefy’s ledger. Do this part yourself.';
+
+type PreToolUse = Extract<Hook, { hook_event_name: 'PreToolUse' }>;
+
+/** One hooked call's verdict: null lets it run; a patch that names no file it writes is refused, and so is a sub-agent
+ *  start the rules let through (a sub-agent's call is one call, never a patch). */
+const codexVerdict = (o: CallHolder & Pick<SpawnOptions, 'ended'>, hook: PreToolUse): HookAnswer | null => {
+  const calls = briefyCalls(hook.tool_name, hook.tool_input, o.cwd);
+  if (calls.length === 0) return denied('briefy could not read which files this patch writes, so it was not applied');
+  const refused = heldRefusal(o, calls, hook.tool_use_id);
+  if (refused !== null) return denied(refused);
+  if (!calls.some(([name]) => startsSubagent(name))) return null;
+  if (hook.tool_use_id !== undefined) o.ended?.(hook.tool_use_id);
+  return denied(UNMETERED);
+};
+
+/** The worker's call hook written into its private home, and answered while it lives: unanswered or late is denied. */
+export const holdCodexCalls = (o: Pick<SpawnOptions, 'vendorHome' | 'forbid' | 'jail' | 'cwd' | 'ended'>): Result<HeldCalls, string> => {
+  const home = o.vendorHome;
+  if (home === null) return err(`${UNHELD}: it has no private home to hold its hook in.`);
+  const facts = join(home, CALLS_DIR);
+  const trust = attempt(() => writeHooks(home, facts, ['PreToolUse']));
+  if (!trust.ok) return err(`${UNHELD}: its hook could not be written (${trust.error.message}).`);
+  const watch = attempt(() => watchHooks(facts, (hook) => Promise.resolve(hook.hook_event_name === 'PreToolUse' ? codexVerdict(o, hook) : null), 'deny'));
+  if (!watch.ok) return err(`${UNHELD}: its hook could not be watched (${watch.error.message}).`);
+  return ok({ flags: ['features.hooks=true', 'features.unified_exec_tty=false', trustLine(trust.value)], close: watch.value.close });
+};

@@ -1,0 +1,6 @@
+{
+  "name": "todo",
+  "version": "1.4.0",
+  "type": "module",
+  "bin": { "todo": "todo.js" }
+}

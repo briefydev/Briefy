@@ -1,0 +1,37 @@
+// One Result kernel for every side effect (R9): callers branch on `ok`, never on thrown values.
+export type Result<T, E> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: E };
+
+export const ok = <T>(value: T): Result<T, never> => ({ ok: true, value });
+export const err = <E>(error: E): Result<never, E> => ({ ok: false, error });
+
+// The ES2024 typings do not yet name the runtime's cross-realm Error check.
+declare global {
+  // eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- Built-in declarations require interface merging.
+  interface ErrorConstructor {
+    isError(value: unknown): value is Error;
+  }
+}
+
+export const toError = (cause: unknown): Error =>
+  cause instanceof Error || Error.isError(cause) ? cause : new Error(typeof cause === 'string' ? cause : 'non-error thrown', { cause });
+
+export const attempt = <T>(run: () => T): Result<T, Error> => {
+  try {
+    return ok(run());
+  } catch (cause: unknown) {
+    return err(toError(cause));
+  }
+};
+
+export const tryCatch = async <T>(run: () => Promise<T>): Promise<Result<T, Error>> => {
+  try {
+    return ok(await run());
+  } catch (cause: unknown) {
+    return err(toError(cause));
+  }
+};
+
+export const mapErr = <T, E, F>(r: Result<T, E>, f: (e: E) => F): Result<T, F> => (r.ok ? r : err(f(r.error)));
+
+/** A command's answer either way: the value, or the reason as the sentence the surface prints (R17). */
+export const orError = (r: Result<string, string>): string => (r.ok ? r.value : r.error);

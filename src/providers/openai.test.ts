@@ -1,0 +1,114 @@
+// The Responses API path's output cap, read on the wire (task row 53): the real SDK against a stand-in on loopback.
+// Reasoning tokens count toward `max_output_tokens` (openai 7.5.0, responses.d.ts: "including visible output tokens
+// and reasoning tokens"), so a side call that reasons on a cap of a few tokens can end inside its reasoning.
+import { leftOut } from '../core/left-out.js';
+import { describe, expect, it } from 'vitest';
+import { eventStream, standIn } from '../workers/fixture.js';
+import { openaiProvider } from './openai.js';
+import { NO_PRICES, setPrices } from './prices.js';
+import type { ChatRequest, StreamEvent } from './types.js';
+
+const DONE = eventStream([{ type: 'response.completed', response: { id: 'r1', model: 'm', output: [], usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2, input_tokens_details: { cached_tokens: 0 }, output_tokens_details: { reasoning_tokens: 0 } } } }]);
+
+/** What one request sent, as the stand-in heard it. */
+const sent = async (over: Partial<ChatRequest>): Promise<Readonly<Record<string, unknown>>> => {
+  const stand = await standIn(() => DONE);
+  const provider = openaiProvider('test-key', `${stand.url}/v1`);
+  for await (const event of provider.stream({ model: 'gpt-5-nano', prefix: 'p', messages: [{ role: 'user', content: 'yes or no?' }], tools: [], toolChoice: 'none', maxOutputTokens: 8, effort: 'minimal', ...over })) leftOut(event);
+  stand.close();
+  return stand.heard[0]?.body ?? {};
+};
+/** The cap one request asked for. */
+const capOf = async (over: Partial<ChatRequest>): Promise<unknown> => (await sent(over))['max_output_tokens'];
+
+/** The usage one request ended on, with the server's input details as given. */
+const usageWith = async (details: Readonly<Record<string, number>>): Promise<unknown> => {
+  const stand = await standIn(() => eventStream([{ type: 'response.completed', response: { id: 'r1', model: 'm', output: [], usage: { input_tokens: 9, output_tokens: 1, total_tokens: 10, input_tokens_details: details, output_tokens_details: { reasoning_tokens: 0 } } } }]));
+  let usage: unknown = 'no done';
+  for await (const event of openaiProvider('test-key', `${stand.url}/v1`).stream({ model: 'gpt-5-nano', prefix: 'p', messages: [{ role: 'user', content: 'yes or no?' }], tools: [], toolChoice: 'none', maxOutputTokens: 8, effort: 'minimal' })) if (event.type === 'done') usage = event.usage;
+  stand.close();
+  return usage;
+};
+
+describe('the cache count on the Responses API', () => {
+  it('is unknown where the server sent no cached_tokens, never a 0% hit', async () => {
+    expect(await usageWith({})).toMatchObject({ cacheRead: 0, cacheKnown: false });
+  });
+
+  it('is the server’s own where it sent one', async () => {
+    expect(await usageWith({ cached_tokens: 7 })).toEqual({ input: 9, output: 1, cacheRead: 7, cacheWrite: 0 });
+  });
+});
+
+describe('a side call on the Responses API', () => {
+  it('keeps room to reason where it reasons: at least the room the table gives its model', async () => {
+    expect(await capOf({})).toBe(64_000);
+  });
+
+  it('keeps the cap it asked where it does not reason, or where the table names no maximum for its model', async () => {
+    expect(await capOf({ model: 'gpt-5.6-luna', effort: 'none' })).toBe(8);
+    expect(await capOf({ model: 'qwen2.5-coder:7b' })).toBe(8);
+  });
+
+  it('says the cap it sends, for what reserves a call before it', async () => {
+    const provider = openaiProvider('test-key', 'http://127.0.0.1:1/v1');
+    for (const over of [{}, { model: 'gpt-5.6-luna', effort: 'none' }] as const) expect(provider.outputCap?.({ ...ACCOUNTED_REQUEST, ...over })).toBe(await capOf(over));
+  });
+});
+
+// Task row 63 review: priced by the fetched list, a model that takes no reasoning can be a cheap rung, and an effort it
+// does not take is a 400.
+describe('reasoning on the Responses API', () => {
+  it('is sent to a model that takes it, and never to one the price list says takes none', async () => {
+    setPrices({ at: 'today', from: 'models.dev', models: { 'gpt-4.1-nano': { provider: 'openai', usdPerMTok: { input: 0.1, cachedInput: 0.025, output: 0.4 }, maxOutput: 32_768, context: 1_047_576, fastestEffort: null } } });
+    try {
+      expect((await sent({}))['reasoning']).toEqual({ effort: 'minimal' });
+      expect((await sent({ model: 'gpt-4.1-nano', effort: 'none' }))['reasoning']).toBeUndefined();
+    } finally {
+      setPrices(NO_PRICES);
+    }
+  });
+});
+
+const ACCOUNTED_REQUEST: ChatRequest = { model: 'gpt-5-nano', prefix: 'p', messages: [{ role: 'user', content: 'answer' }], tools: [], toolChoice: 'none', maxOutputTokens: 8, effort: 'minimal' };
+const observedEvents = async (provider: ReturnType<typeof openaiProvider>) => {
+  const events: StreamEvent[] = [];
+  for await (const event of provider.stream(ACCOUNTED_REQUEST)) events.push(event);
+  return events;
+};
+
+describe('observed SDK fetch coverage', () => {
+  it('marks a normal single SDK fetch without changing its request', async () => {
+    const stand = await standIn(() => DONE);
+    try {
+      const events = await observedEvents(openaiProvider('test-key', `${stand.url}/v1`));
+      expect(events.find((event) => event.type === 'done')).toMatchObject({ usageObservation: { coverage: 'single-observed-fetch', completeness: 'complete' } });
+      expect(stand.heard).toHaveLength(1);
+      expect(stand.heard[0]?.body['model']).toBe(ACCOUNTED_REQUEST.model);
+    } finally { stand.close(); }
+  });
+
+  it('keeps concurrent SDK streams independent when one automatically retries', async () => {
+    let first = true;
+    const stand = await standIn(() => { if (first) { first = false; return { status: 500, type: 'application/json', body: '{"error":{"message":"retry","type":"server_error"}}' }; } return DONE; });
+    try {
+      const provider = openaiProvider('test-key', `${stand.url}/v1`);
+      const pairs = await Promise.all([observedEvents(provider), observedEvents(provider)]);
+      const observations = pairs.flatMap((events) => events.flatMap((event) => event.type === 'done' ? [event.usageObservation] : []));
+      expect(stand.heard).toHaveLength(3);
+      expect(observations.filter((observation) => observation?.coverage === 'single-observed-fetch')).toHaveLength(1);
+      expect(observations.filter((observation) => observation?.incompleteReason !== undefined)).toHaveLength(1);
+    } finally { stand.close(); }
+  });
+
+  it('retains unknown aggregate coverage on a retried failed response with known usage', async () => {
+    let first = true;
+    const failed = eventStream([{ type: 'response.failed', response: { id: 'failed', model: 'm', output: [], error: { message: 'failed after spending' }, usage: { input_tokens: 3, output_tokens: 2, input_tokens_details: { cached_tokens: 0 } } } }]);
+    const stand = await standIn(() => { if (first) { first = false; return { status: 500, type: 'application/json', body: '{"error":{"message":"retry","type":"server_error"}}' }; } return failed; });
+    try {
+      const events = await observedEvents(openaiProvider('test-key', `${stand.url}/v1`));
+      expect(stand.heard).toHaveLength(2);
+      expect(events.find((event) => event.type === 'error')).toMatchObject({ usageObservation: { usage: { input: 3, output: 2 }, completeness: 'complete', terminal: true, incompleteReason: 'SDK transport retried or redirected; aggregate usage is unknown', retries: 1 } });
+    } finally { stand.close(); }
+  });
+});

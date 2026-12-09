@@ -1,0 +1,9 @@
+{"id": "e93-status-row", "input": "the status row within a frame of busy, the ended row within a frame of stopping"}
+{"id": "e93-bash-block", "input": "a command's last five lines, and every line on a click"}
+{"id": "e93-turn-folds", "input": "a finished turn is one line; a click reopens it"}
+{"id": "e93-hover-lifts", "input": "the pointer lifts one row inside a frame; the status row says its why"}
+{"id": "e93-card-pulse", "input": "a card pulses the pane once and is named once in the corner"}
+{"id": "e93-timeline", "input": "^A t lists every turn; f forks one through the front"}
+{"id": "e93-copy-exact", "input": "a dragged span copies byte-exact as OSC 52"}
+{"id": "e93-hue-apart", "input": "two panes on two workers wear two hues"}
+{"id": "e93-motion-off", "input": "BRIEFY_MOTION=off draws the same bytes frame after frame"}

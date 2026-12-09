@@ -1,0 +1,158 @@
+import { describe, expect, it } from 'vitest';
+import { existsSync } from 'node:fs';
+import { lstat, mkdir, mkdtemp, readFile, readlink, symlink, utimes, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { diskClones } from './fixture.js';
+import { freshenInstalled, installedDirs, installedIn, installInto, linkInstalled, sharedRule, withShared } from './deps.js';
+
+/** `node_modules` is given a package: a folder holding none is not an install (`deps.ts holdsPackages`). */
+const repoWith = async (dirs: readonly string[]): Promise<string> => {
+  const repo = await mkdtemp(join(tmpdir(), 'briefy-deps-'));
+  await Promise.all(dirs.map((d) => mkdir(d === 'node_modules' ? join(repo, d, 'is-odd') : join(repo, d), { recursive: true })));
+  await writeFile(join(repo, 'package.json'), '{}');
+  return repo;
+};
+
+const ignoresAll = (): Promise<boolean> => Promise.resolve(true);
+
+/** A repo with `node_modules` and an empty checkout of it. */
+const pair = async (): Promise<{ readonly repo: string; readonly worktree: string }> => ({ repo: await repoWith(['node_modules']), worktree: await mkdtemp(join(tmpdir(), 'briefy-wt-')) });
+const ignoresNone = (): Promise<boolean> => Promise.resolve(false);
+/** A repo whose install is a link to another checkout's, as a second checkout's often is, and an empty checkout of it. */
+const linkedPair = async (owner: string): Promise<{ readonly repo: string; readonly worktree: string }> => {
+  const repo = await repoWith([]);
+  await symlink(join(owner, 'node_modules'), join(repo, 'node_modules'));
+  return { repo, worktree: await mkdtemp(join(tmpdir(), 'briefy-wt-')) };
+};
+
+describe('what a fresh checkout is missing', () => {
+  it('finds what the repo has installed', async () => {
+    const repo = await repoWith(['node_modules', 'src', '.venv']);
+    expect([...(await installedDirs(repo, ignoresAll))].sort()).toEqual(['.venv', 'node_modules']);
+  });
+
+  // The first-run walk, 2026-11-28: Briefy's own look had made `node_modules/.cache` in a repo that had installed
+  // nothing; each checkout cut after linked it, told its worker the packages were installed, and its checks said
+  // `tsc: command not found`.
+  it('does not take a node_modules holding only caches for an install', async () => {
+    const repo = await mkdtemp(join(tmpdir(), 'briefy-deps-'));
+    await mkdir(join(repo, 'node_modules', '.cache'), { recursive: true });
+    await mkdir(join(repo, 'node_modules', '.vite'));
+    const worktree = await mkdtemp(join(tmpdir(), 'briefy-wt-'));
+    expect(await installedDirs(repo, ignoresAll)).toEqual([]);
+    expect(await installInto(repo, worktree, ignoresAll, {})).toEqual({ linked: [], cloned: [] });
+    expect(existsSync(join(worktree, 'node_modules'))).toBe(false);
+    await mkdir(join(repo, 'node_modules', '.bin'));
+    expect(await installedDirs(repo, ignoresAll)).toEqual(['node_modules']);
+  });
+
+  it('leaves alone anything git tracks — a link git can see is a link a worker could commit', async () => {
+    const repo = await repoWith(['vendor']);
+    expect(await installedDirs(repo, ignoresNone)).toEqual([]);
+  });
+
+  // 2026-10-13: linked whole, a task's own check could write nothing in it — vitest's config bundle and tsc's cache were
+  // refused in the jail, and #179 read `test ✗` and `typecheck ✗` whatever it did.
+  it('links them into the checkout a package at a time, in a folder of its own whose caches stay its own', async () => {
+    const { repo, worktree } = await pair();
+    await mkdir(join(repo, 'node_modules', 'left-pad'));
+    await mkdir(join(repo, 'node_modules', '.vite'));
+    expect(await linkInstalled(repo, worktree, ignoresAll)).toEqual(['node_modules']);
+    expect((await lstat(join(worktree, 'node_modules'))).isDirectory()).toBe(true);
+    expect(await readlink(join(worktree, 'node_modules', 'left-pad'))).toBe(join(repo, 'node_modules', 'left-pad'));
+    // The owner's cache is not linked, and the checkout's own is written where it stands.
+    expect(existsSync(join(worktree, 'node_modules', '.vite'))).toBe(false);
+    await mkdir(join(worktree, 'node_modules', '.vite-temp'));
+    expect(existsSync(join(repo, 'node_modules', '.vite-temp'))).toBe(false);
+    expect(await installedIn(worktree)).toEqual({ linked: ['node_modules'], cloned: [] });
+  });
+
+  // 2026-10-14: a second checkout's install is often a link to the first's (the bench's own was). Read as nothing,
+  // the sibling clone copied the link, and the worker's checks wrote into the owner's install: refused in the jail.
+  it('spreads an install the repo itself links from elsewhere, so its caches are still the checkout’s own', async () => {
+    const { repo: owner } = await pair();
+    await mkdir(join(owner, 'node_modules', 'left-pad'));
+    const { repo, worktree } = await linkedPair(owner);
+    expect(await installInto(repo, worktree, ignoresAll, {})).toEqual({ linked: ['node_modules'], cloned: [] });
+    // Written through a link, this folder would land in the owner's install.
+    await mkdir(join(worktree, 'node_modules', '.vite-temp'));
+    expect(existsSync(join(owner, 'node_modules', '.vite-temp'))).toBe(false);
+  });
+
+  it('never fails a worktree over a link it could not make', async () => {
+    const { repo, worktree } = await pair();
+    await mkdir(join(worktree, 'node_modules'));
+    expect(await linkInstalled(repo, worktree, ignoresAll)).toEqual([]);
+  });
+
+  it('tells the worker they are shared, so it does not install into them', () => {
+    expect(sharedRule({ linked: [], cloned: [] })).toBe('');
+    expect(sharedRule({ linked: ['node_modules'], cloned: [] })).toContain('is linked from the main checkout');
+    expect(sharedRule({ linked: ['node_modules', '.venv'], cloned: [] })).toContain('node_modules and .venv are linked');
+  });
+
+  it('puts the fact in this worktree’s own rules, and leaves them alone when nothing was linked', () => {
+    const base = { rules: '- never use --no-verify', card: '', feedback: '', profile: '', settings: '', dropped: {} };
+    expect(withShared(base, { linked: [], cloned: [] })).toBe(base);
+    expect(withShared(base, { linked: ['node_modules'], cloned: [] }).rules).toBe('- never use --no-verify\n- node_modules is linked from the main checkout and already installed: use them, and do not install or modify them.');
+  });
+});
+
+// Task row 7: a spare's installed folders are its own clone — writable, which a link never is inside the jail
+// (Vite's cache, cargo's target, `npm install`), and free on a copy-on-write disk — and a clone the developer has
+// installed past by the time the spare is claimed is traded for a link, which is current.
+const CLONES = diskClones();
+
+describe('a spare’s own copy of what the repo installed', () => {
+  const MARK = '.package-lock.json';
+
+  /** A repo whose install finished (its manager's own mark), holding one package, and a spare cloned from it. */
+  const spare = async (): Promise<{ readonly repo: string; readonly worktree: string; readonly installed: Awaited<ReturnType<typeof installInto>> }> => {
+    const { repo, worktree } = await pair();
+    await writeFile(join(repo, 'node_modules', MARK), '{}');
+    await mkdir(join(repo, 'node_modules', 'left-pad'));
+    await writeFile(join(repo, 'node_modules', 'left-pad', 'index.js'), 'module.exports = 1;');
+    return { repo, worktree, installed: await installInto(repo, worktree, ignoresAll, { clone: true }) };
+  };
+
+  it.skipIf(!CLONES)('is a clone: the same packages, in a folder of the checkout’s own, said so in its rules', async () => {
+    const { repo, worktree, installed } = await spare();
+    expect(installed).toEqual({ linked: [], cloned: ['node_modules'] });
+    expect((await lstat(join(worktree, 'node_modules'))).isDirectory()).toBe(true);
+    expect(await readFile(join(worktree, 'node_modules', 'left-pad', 'index.js'), 'utf8')).toBe('module.exports = 1;');
+    // A write into the clone is the clone's alone: the developer's own packages are not touched.
+    await writeFile(join(worktree, 'node_modules', 'left-pad', 'index.js'), 'module.exports = 2;');
+    expect(await readFile(join(repo, 'node_modules', 'left-pad', 'index.js'), 'utf8')).toBe('module.exports = 1;');
+    expect(sharedRule(await installedIn(worktree))).toContain("node_modules is this checkout's own copy");
+  });
+
+  it.skipIf(!CLONES)('is a clone of what a linked install points at, never a copy of the link', async () => {
+    const { repo, worktree } = await linkedPair((await spare()).repo);
+    expect(await installInto(repo, worktree, ignoresAll, { clone: true })).toEqual({ linked: [], cloned: ['node_modules'] });
+    expect((await lstat(join(worktree, 'node_modules'))).isSymbolicLink()).toBe(false);
+  });
+
+  it.skipIf(!CLONES)('is kept at the claim while the developer has installed nothing since', async () => {
+    const { repo, worktree } = await spare();
+    await freshenInstalled(repo, worktree);
+    expect(await installedIn(worktree)).toEqual({ linked: [], cloned: ['node_modules'] });
+  });
+
+  it.skipIf(CLONES)('is a link where the disk cannot clone: the same packages, installed already, said so in its rules', async () => {
+    const { repo, worktree, installed } = await spare();
+    const linkedPackage = join(worktree, 'node_modules', 'left-pad');
+    expect(installed).toEqual({ linked: ['node_modules'], cloned: [] });
+    expect(await readlink(linkedPackage)).toBe(join(repo, 'node_modules', 'left-pad'));
+    expect(sharedRule(await installedIn(worktree))).toContain('node_modules is linked from the main checkout');
+  });
+
+  it('is traded for a link at the claim once the developer’s own install finished after it was taken', async () => {
+    const { repo, worktree } = await spare();
+    const later = new Date(Date.now() + 60_000);
+    await utimes(join(repo, 'node_modules', MARK), later, later);
+    await freshenInstalled(repo, worktree);
+    expect(await installedIn(worktree)).toEqual({ linked: ['node_modules'], cloned: [] });
+    expect(await readlink(join(worktree, 'node_modules', 'left-pad'))).toBe(join(repo, 'node_modules', 'left-pad'));
+  });
+});

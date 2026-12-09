@@ -1,0 +1,66 @@
+// Only data crosses the holder's socket. Callbacks and account credentials never enter its journal.
+import { z } from 'zod';
+import { MODES } from '../core/intent.js';
+import { meterSchema } from '../core/meter.js';
+import type { RoomNews } from './adapter.js';
+import type { JailSpec } from './jail.js';
+
+const MAX_COLS = 500;
+const MAX_ROWS = 200;
+const paths = z.array(z.string());
+const optionalPaths = paths.optional();
+export const keeperSize = z.object({ cols: z.number().int().positive().max(MAX_COLS), rows: z.number().int().positive().max(MAX_ROWS) });
+const jailShape = z.object({
+  backend: z.enum(['seatbelt', 'bwrap', 'off']), worktree: z.string(), writable: paths,
+  net: z.enum(['none', 'local', 'loopback', 'https', 'proxied']), home: z.string(), denied: paths, guarded: paths, vendor: paths,
+  port: z.number().optional(), proxy: z.number().optional(), sockets: optionalPaths, closed: optionalPaths,
+  shared: optionalPaths, cliOutside: z.object({ open: paths }).optional(), answers: z.string().optional(),
+  pinned: optionalPaths, blanks: optionalPaths, scratch: z.string().optional(), goalFiles: z.string().optional(),
+  // Added in scale step 2, optional: a holder that reads none holds its room's jail open to the whole block, as before.
+  doors: z.array(z.number()).optional(),
+});
+type ReadJail = z.infer<typeof jailShape>;
+const jailRoots = (s: ReadJail): Pick<JailSpec, 'sockets' | 'closed' | 'shared' | 'pinned' | 'blanks'> => ({
+  ...(s.sockets === undefined ? {} : { sockets: s.sockets }), ...(s.closed === undefined ? {} : { closed: s.closed }),
+  ...(s.shared === undefined ? {} : { shared: s.shared }), ...(s.pinned === undefined ? {} : { pinned: s.pinned }),
+  ...(s.blanks === undefined ? {} : { blanks: s.blanks }),
+});
+const jail = jailShape.transform((s): JailSpec => ({
+  backend: s.backend, worktree: s.worktree, writable: s.writable, net: s.net, home: s.home,
+  denied: s.denied, guarded: s.guarded, vendor: s.vendor, ...jailRoots(s),
+  ...(s.port === undefined ? {} : { port: s.port }), ...(s.proxy === undefined ? {} : { proxy: s.proxy }),
+  ...(s.cliOutside === undefined ? {} : { cliOutside: s.cliOutside }), ...(s.answers === undefined ? {} : { answers: s.answers }),
+  ...(s.scratch === undefined ? {} : { scratch: s.scratch }), ...(s.goalFiles === undefined ? {} : { goalFiles: s.goalFiles }), ...(s.doors === undefined ? {} : { doors: s.doors }),
+}));
+export const keeperOpen = z.object({
+  workerId: z.string(), adapter: z.string(), cwd: z.string(), mode: z.enum(MODES), jail,
+  vendorHome: z.string().nullable(), port: z.number(), profile: z.enum(['manual', 'auto-edits', 'full-auto', 'plan']),
+  model: z.string().nullable(), fast: z.boolean(), ground: z.object({ fg: z.string(), bg: z.string() }).nullable(),
+  context: z.array(z.object({ name: z.string(), command: paths, url: z.string() })),
+  room: z.object({
+    session: z.string(), resume: z.boolean(), cli: z.object({ file: z.string(), version: z.string(), note: z.string(), modelCatalog: z.string().optional() }),
+    token: z.string().nullable(), first: z.string().nullable(), effort: z.string().nullable(), memory: z.string().nullable(),
+    retune: z.boolean(), chat: z.array(z.object({ asked: z.string(), said: z.string() })).nullable(),
+  }),
+});
+export type KeeperOpen = z.infer<typeof keeperOpen>;
+
+/** How the holder refuses an `open` whose boundary or login is not the one its live program runs under: that program is
+ *  closed, and the room is to be opened again on the current one (`keeper-host.ts previousRoom`). The daemon opens it
+ *  again at once on hearing this (`keeper-client.ts`). */
+export const BOUNDARY_CHANGED = 'the room’s containment or login changed';
+
+const roomNews = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('reading'), state: z.enum(['starting', 'working', 'needs you', 'idle', 'unknown', 'closed']), line: z.string() }),
+  z.object({ kind: z.literal('ended'), how: z.enum(['done', 'failed']) }),
+  z.object({ kind: z.literal('session'), id: z.string() }), z.object({ kind: z.literal('asked'), prompt: z.string() }),
+  z.object({ kind: z.literal('claimed'), text: z.string() }), z.object({ kind: z.literal('refused'), words: z.string() }),
+  z.object({ kind: z.literal('signed-out') }), z.object({ kind: z.literal('model'), model: z.string(), effort: z.string().optional() }),
+  z.object({ kind: z.literal('meter'), meter: meterSchema }), z.object({ kind: z.literal('exit'), code: z.number().nullable(), said: z.string() }),
+]);
+export const keeperNews = roomNews.transform((news): RoomNews => news.kind === 'model'
+  ? { kind: 'model', model: news.model, ...(news.effort === undefined ? {} : { effort: news.effort }) }
+  : news);
+
+/** Account limits heard by the surviving forwarder reach the daemon’s existing quota bus. */
+export const keeperLimit = z.object({ adapter: z.string(), status: z.enum(['allowed', 'allowed_warning', 'rejected']), utilization: z.number().nullable(), resetsAt: z.number().nullable(), window: z.string() });

@@ -1,0 +1,72 @@
+// The code-context door (owner, 2026-10-01): the MCP servers the developer named with `/context add`, handed to
+// every headless worker in each vendor's own shape. A server is started by the worker's CLI, so a command runs
+// inside the worker's jail and reaches the network only through the egress proxy — a new site is a card, as for
+// any tool. Its tools are pre-approved: the developer chose the server, and a context server only reads.
+import type { Config } from '../core/config.js';
+import { mkdtemp, realpath, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { z } from 'zod';
+import { inside } from '../core/files.js';
+import { makeHome, paths, writeOwnerOnly } from '../core/paths.js';
+import { err, mapErr, tryCatch } from '../core/result.js';
+import { turnBridge } from '../core/runtime.js';
+import { toJsonSchema } from '../core/schema.js';
+import type { SpawnOptions } from './adapter.js';
+import { browserToolShape, BROWSER_TOOL, BROWSER_TOOL_DESCRIPTION, runBrowserTool, type BrowserAccess, type BrowserReply } from './browser-tool.js';
+import { GOAL_SPECS, goalInputOf, runGoalTool } from './goal-tools.js';
+
+export type ContextServer = Config['context'][number];
+
+/** Briefy's own server name on both vendors; a context server may not take it. */
+export const OWN_SERVER = 'briefy';
+
+type ClaudeServer = { type: 'stdio'; command: string; args: string[] } | { type: 'http'; url: string };
+
+/** For the Agent SDK: the servers, and the allow rule that names each whole server (`mcp__<name>`). */
+export const contextForClaude = (servers: readonly ContextServer[]): { readonly mcpServers: Record<string, ClaudeServer>; readonly allowedTools: string[] } => ({
+  mcpServers: Object.fromEntries(servers.map((s): [string, ClaudeServer] => [s.name, s.url === '' ? { type: 'stdio', command: s.command[0] ?? '', args: s.command.slice(1) } : { type: 'http', url: s.url }])),
+  allowedTools: servers.map((s) => `mcp__${s.name}`),
+});
+
+/** The CLI's config is plain TOML values: strings and lists of them. */
+type CodexServer = Record<string, string | string[]>;
+
+/** For the Codex CLI's `mcp_servers` table, each server's tools approved as Briefy's own are. */
+export const contextForCodex = (servers: readonly ContextServer[]): Record<string, CodexServer> =>
+  Object.fromEntries(servers.map((s): [string, CodexServer] => [s.name, { ...(s.url === '' ? { command: s.command[0] ?? '', args: s.command.slice(1) } : { url: s.url }), default_tools_approval_mode: 'approve' }]));
+
+type Tool = { readonly name: string; readonly description: string; readonly schema: z.ZodType; readonly run: (input: unknown, signal?: AbortSignal) => Promise<BrowserReply> };
+export const workerToolsFor = (browser: BrowserAccess): readonly Tool[] => [
+  { name: BROWSER_TOOL, description: BROWSER_TOOL_DESCRIPTION, schema: z.object(browserToolShape), run: (input, signal) => runBrowserTool(browser, z.object(browserToolShape).parse(input), signal) },
+  ...GOAL_SPECS.map((g): Tool => ({ name: g.name, description: g.description, schema: z.object(g.shape), run: (input, signal) => runGoalTool(g, browser, goalInputOf(z.object(g.shape).parse(input)), signal) })),
+];
+
+/** The owner file carries only Briefy's tool capability, outside the worktree; never a vendor credential. */
+export const workerMcpBridge = (o: SpawnOptions): { readonly open: () => Promise<Readonly<Record<string, unknown>>>; readonly close: () => Promise<void> } => {
+  const tools = o.browser === undefined ? [] : workerToolsFor(o.browser);
+  if (tools.length > 0 && o.toolBridge === undefined) throw new Error('Worker browser tools need their task-owned MCP bridge.');
+  const lease = tools.length === 0 ? undefined : o.toolBridge?.register(tools.map((t) => ({ name: t.name, description: t.description, inputSchema: toJsonSchema(t.schema) })), async (name, input, signal) => {
+    const t = tools.find((tool) => tool.name === name);
+    return t === undefined ? err(`no worker tool named ${name}`) : mapErr(await tryCatch(() => t.run(input, signal)), (cause) => cause.message);
+  });
+  let directory: string | null = null;
+  return {
+    open: async (): Promise<Readonly<Record<string, unknown>>> => {
+      const context = contextForClaude(o.context ?? []).mcpServers;
+      if (lease === undefined) return context;
+      await makeHome(paths.toolOwners);
+      const root = await realpath(paths.toolOwners);
+      if (inside(await realpath(o.cwd), root).ok) throw new Error('Worker tool-owner files must be outside the project.');
+      directory = await mkdtemp(join(root, 'worker-'));
+      const owner = join(directory, 'owner');
+      await writeOwnerOnly(owner, lease.owner);
+      // The bridge's launch is every bridge's (`core/runtime.ts turnBridge`): it names the home with the owner file.
+      const launch = turnBridge(owner);
+      return { ...context, briefy: { type: 'stdio', ...launch, env: { ...launch.env, BRIEFY_PROJECT_FOLDER: o.projectFolder ?? o.cwd } } };
+    },
+    close: async (): Promise<void> => {
+      lease?.close();
+      if (directory !== null) await rm(directory, { recursive: true, force: true });
+    },
+  };
+};

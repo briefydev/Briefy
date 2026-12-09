@@ -1,0 +1,604 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`the task Checks pane > golden 'clay' at 34 inside columns 1`] = `
+{
+  "grounds": [
+    "#1f1e2e",
+    "",
+    "#262631",
+    "#252531",
+    "#252530",
+    "#242430",
+    "#24242f",
+    "#23232f",
+    "#23232e",
+    "#22222e",
+    "#21212d",
+    "#20202c",
+    "#1f1f2b",
+    "#20202b",
+    "#1f1f2a",
+    "#1e1e2a",
+    "#1e1e29",
+    "#1d1d29",
+    "#1d1d28",
+    "#1c1c28",
+    "#1c1c27",
+    "#1b1b27",
+    "#1a1a26",
+    "#191925",
+  ],
+  "rows": [
+    " #44 · run 2 of 2",
+    " failed at e2e · on a1b2c3d",
+    "",
+    " ✓ typecheck            no errors",
+    " ✗ e2e              1 failed, 23…",
+    " ○ host             ran nothing:…",
+    "",
+    "",
+    " ✗ 1 failed, 23 passed",
+    "   browser: chromium",
+    "",
+    "   ✗ opens the board",
+    "   expected 201, got 500",
+    "   at board.test.ts:44",
+    "",
+    "",
+    "",
+    "",
+    "",
+    " ↑↓ check    [ ] tabs    esc back",
+  ],
+  "selected": [
+    [
+      "✗",
+      "#ff6b6b",
+      "#262631",
+    ],
+    [
+      "e",
+      "#ebf9f2",
+      "#252531",
+    ],
+    [
+      "2",
+      "#ebf9f2",
+      "#252531",
+    ],
+    [
+      "e",
+      "#ebf9f2",
+      "#252530",
+    ],
+  ],
+}
+`;
+
+exports[`the task Checks pane > golden 'clay' at 65 inside columns 1`] = `
+{
+  "grounds": [
+    "#1f1e2e",
+    "",
+    "#262631",
+    "#252531",
+    "#252530",
+    "#242430",
+    "#24242f",
+    "#23232f",
+    "#23232e",
+    "#22222e",
+    "#22222d",
+    "#21212d",
+    "#21212c",
+    "#20202c",
+    "#20202b",
+    "#1f1f2b",
+    "#1f1f2a",
+    "#1e1e2a",
+    "#1e1e29",
+    "#1d1d29",
+    "#1d1d28",
+    "#1c1c28",
+    "#1c1c27",
+    "#1b1b27",
+    "#1b1b26",
+    "#1a1a26",
+    "#191925",
+  ],
+  "rows": [
+    " #44 · run 2 of 2",
+    " failed at e2e · on a1b2c3d",
+    "",
+    " ✓ typecheck                                           no errors",
+    " ✗ e2e                                             1 failed, 23…",
+    " ○ host                                            ran nothing:…",
+    "",
+    "",
+    " ✗ 1 failed, 23 passed",
+    "   browser: chromium",
+    "",
+    "   ✗ opens the board",
+    "   expected 201, got 500",
+    "   at board.test.ts:44",
+    "",
+    "",
+    "",
+    "",
+    "",
+    " ↑↓ check    [ ] tabs    esc back",
+  ],
+  "selected": [
+    [
+      "✗",
+      "#ff6b6b",
+      "#262631",
+    ],
+    [
+      "e",
+      "#ebf9f2",
+      "#252531",
+    ],
+    [
+      "2",
+      "#ebf9f2",
+      "#252531",
+    ],
+    [
+      "e",
+      "#ebf9f2",
+      "#252531",
+    ],
+  ],
+}
+`;
+
+exports[`the task Checks pane > golden 'paper' at 34 inside columns 1`] = `
+{
+  "grounds": [
+    "#fbf8f2",
+    "",
+    "#e9e4db",
+    "#e8e4db",
+    "#e8e3db",
+    "#e8e3da",
+  ],
+  "rows": [
+    " #44 · run 2 of 2",
+    " failed at e2e · on a1b2c3d",
+    "",
+    " ✓ typecheck            no errors",
+    " ✗ e2e              1 failed, 23…",
+    " ○ host             ran nothing:…",
+    "",
+    "",
+    " ✗ 1 failed, 23 passed",
+    "   browser: chromium",
+    "",
+    "   ✗ opens the board",
+    "   expected 201, got 500",
+    "   at board.test.ts:44",
+    "",
+    "",
+    "",
+    "",
+    "",
+    " ↑↓ check    [ ] tabs    esc back",
+  ],
+  "selected": [
+    [
+      "✗",
+      "#c43d3d",
+      "#e9e4db",
+    ],
+    [
+      "e",
+      "#1e1b18",
+      "#e9e4db",
+    ],
+    [
+      "2",
+      "#1e1b18",
+      "#e9e4db",
+    ],
+    [
+      "e",
+      "#1e1b18",
+      "#e9e4db",
+    ],
+  ],
+}
+`;
+
+exports[`the task Checks pane > golden 'paper' at 65 inside columns 1`] = `
+{
+  "grounds": [
+    "#fbf8f2",
+    "",
+    "#e9e4db",
+    "#e8e4db",
+    "#e8e3db",
+    "#e8e3da",
+  ],
+  "rows": [
+    " #44 · run 2 of 2",
+    " failed at e2e · on a1b2c3d",
+    "",
+    " ✓ typecheck                                           no errors",
+    " ✗ e2e                                             1 failed, 23…",
+    " ○ host                                            ran nothing:…",
+    "",
+    "",
+    " ✗ 1 failed, 23 passed",
+    "   browser: chromium",
+    "",
+    "   ✗ opens the board",
+    "   expected 201, got 500",
+    "   at board.test.ts:44",
+    "",
+    "",
+    "",
+    "",
+    "",
+    " ↑↓ check    [ ] tabs    esc back",
+  ],
+  "selected": [
+    [
+      "✗",
+      "#c43d3d",
+      "#e9e4db",
+    ],
+    [
+      "e",
+      "#1e1b18",
+      "#e9e4db",
+    ],
+    [
+      "2",
+      "#1e1b18",
+      "#e9e4db",
+    ],
+    [
+      "e",
+      "#1e1b18",
+      "#e9e4db",
+    ],
+  ],
+}
+`;
+
+exports[`the task Checks pane > shows alternate selection, pass, no evidence, ungated, empty and read failure states at 34 1`] = `
+{
+  "rows": [
+    " #44 · run 2 of 2",
+    " failed at e2e · on a1b2c3d",
+    "",
+    " ✓ typecheck            no errors",
+    " ✗ e2e              1 failed, 23…",
+    " ○ host             ran nothing:…",
+    "",
+    "",
+    " ✓ no errors",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    " ↑↓ check    [ ] tabs    esc back",
+  ],
+  "state": "selected pass",
+}
+`;
+
+exports[`the task Checks pane > shows alternate selection, pass, no evidence, ungated, empty and read failure states at 34 2`] = `
+{
+  "rows": [
+    " #44 · run 2 of 2",
+    " failed at e2e · on a1b2c3d",
+    "",
+    " ✓ typecheck            no errors",
+    " ✗ e2e              1 failed, 23…",
+    " ○ host             ran nothing:…",
+    "",
+    "",
+    " ○ ran nothing: host only",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    " ↑↓ check    [ ] tabs    esc back",
+  ],
+  "state": "selected not run",
+}
+`;
+
+exports[`the task Checks pane > shows alternate selection, pass, no evidence, ungated, empty and read failure states at 34 3`] = `
+{
+  "rows": [
+    " #44 · run 1 of 1",
+    " passed",
+    "",
+    " ✓ lint",
+    "",
+    "",
+    " ✓ no evidence recorded",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    " ↑↓ check    [ ] tabs    esc back",
+  ],
+  "state": "passed",
+}
+`;
+
+exports[`the task Checks pane > shows alternate selection, pass, no evidence, ungated, empty and read failure states at 34 4`] = `
+{
+  "rows": [
+    " #44 · run 1 of 1",
+    " not run",
+    "",
+    " ○ gate             ran nothing:…",
+    "",
+    "",
+    " ○ ran nothing: no tests",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    " ↑↓ check    [ ] tabs    esc back",
+  ],
+  "state": "ungated",
+}
+`;
+
+exports[`the task Checks pane > shows alternate selection, pass, no evidence, ungated, empty and read failure states at 34 5`] = `
+{
+  "rows": [
+    " #44 · checks",
+    " no verification recorded",
+    "",
+    " no checks recorded",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    " ↑↓ check    [ ] tabs    esc back",
+  ],
+  "state": "empty",
+}
+`;
+
+exports[`the task Checks pane > shows alternate selection, pass, no evidence, ungated, empty and read failure states at 34 6`] = `
+{
+  "rows": [
+    " #44 · checks",
+    " checks unavailable · history",
+    " unavailable",
+    "",
+    " no checks recorded",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    " ↑↓ check    [ ] tabs    esc back",
+  ],
+  "state": "unavailable",
+}
+`;
+
+exports[`the task Checks pane > shows alternate selection, pass, no evidence, ungated, empty and read failure states at 65 1`] = `
+{
+  "rows": [
+    " #44 · run 2 of 2",
+    " failed at e2e · on a1b2c3d",
+    "",
+    " ✓ typecheck                                           no errors",
+    " ✗ e2e                                             1 failed, 23…",
+    " ○ host                                            ran nothing:…",
+    "",
+    "",
+    " ✓ no errors",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    " ↑↓ check    [ ] tabs    esc back",
+  ],
+  "state": "selected pass",
+}
+`;
+
+exports[`the task Checks pane > shows alternate selection, pass, no evidence, ungated, empty and read failure states at 65 2`] = `
+{
+  "rows": [
+    " #44 · run 2 of 2",
+    " failed at e2e · on a1b2c3d",
+    "",
+    " ✓ typecheck                                           no errors",
+    " ✗ e2e                                             1 failed, 23…",
+    " ○ host                                            ran nothing:…",
+    "",
+    "",
+    " ○ ran nothing: host only",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    " ↑↓ check    [ ] tabs    esc back",
+  ],
+  "state": "selected not run",
+}
+`;
+
+exports[`the task Checks pane > shows alternate selection, pass, no evidence, ungated, empty and read failure states at 65 3`] = `
+{
+  "rows": [
+    " #44 · run 1 of 1",
+    " passed",
+    "",
+    " ✓ lint",
+    "",
+    "",
+    " ✓ no evidence recorded",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    " ↑↓ check    [ ] tabs    esc back",
+  ],
+  "state": "passed",
+}
+`;
+
+exports[`the task Checks pane > shows alternate selection, pass, no evidence, ungated, empty and read failure states at 65 4`] = `
+{
+  "rows": [
+    " #44 · run 1 of 1",
+    " not run",
+    "",
+    " ○ gate                                         ran nothing: no…",
+    "",
+    "",
+    " ○ ran nothing: no tests",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    " ↑↓ check    [ ] tabs    esc back",
+  ],
+  "state": "ungated",
+}
+`;
+
+exports[`the task Checks pane > shows alternate selection, pass, no evidence, ungated, empty and read failure states at 65 5`] = `
+{
+  "rows": [
+    " #44 · checks",
+    " no verification recorded",
+    "",
+    " no checks recorded",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    " ↑↓ check    [ ] tabs    esc back",
+  ],
+  "state": "empty",
+}
+`;
+
+exports[`the task Checks pane > shows alternate selection, pass, no evidence, ungated, empty and read failure states at 65 6`] = `
+{
+  "rows": [
+    " #44 · checks",
+    " checks unavailable · history unavailable",
+    "",
+    " no checks recorded",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    " ↑↓ check    [ ] tabs    esc back",
+  ],
+  "state": "unavailable",
+}
+`;

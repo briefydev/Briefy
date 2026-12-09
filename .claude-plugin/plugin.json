@@ -1,0 +1,17 @@
+{
+  "name": "briefy",
+  "version": "0.3.0",
+  "description": "Hand the big jobs to Briefy — a coding task in a sandbox, held to the repo's own checks and reviewed on another model, a goal in the user's own browser, a goal on the phone — from the tool you are in: one shell line (briefy say), or its MCP tools (say, wait, board).",
+  "skills": "./skills",
+  "mcpServers": {
+    "briefy": {
+      "command": "briefy",
+      "args": [
+        "mcp"
+      ]
+    }
+  },
+  "author": {
+    "name": "Briefy"
+  }
+}

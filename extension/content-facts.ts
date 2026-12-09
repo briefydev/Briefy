@@ -1,0 +1,207 @@
+// The facts script (T4, D4 "eyes = facts + a local model"): what a page *does*, said as it happens. It runs in
+// the page's own world — the one place `history.pushState`, `fetch`, `XMLHttpRequest` and `console.error` can be
+// seen from, since the isolated world has wrappers of its own — and posts every fact on the window, where
+// `content-mirror.ts` hears it and hands it to the service worker. Five kinds from here: `route` when the URL
+// moves without a load, `dialog` when a modal opens or closes, `idle` after `IDLE_MS` with no mutation and
+// nothing in flight — what `quiet` waits on and the ceiling of `idle` (T45), never a sleep — `loaded` when the
+// document is complete with nothing in flight and a frame has been drawn since — what a navigate settles on
+// (T45): the page as a person first sees it whole, with the data it fetched as it loaded — `count` when a
+// watched selector's count changes, `console` at error or warn. The seventh, `network`, is the service
+// worker's (`pages.ts`, T8): a hook here misses what a page fetches before the hook is in, and the worker sees
+// every request from the first byte; the hook keeps counting what is in flight, which is what idle needs — and
+// what the settle script (`content-settle.ts`) hears as `busy`, posted on the window and never sent up.
+// Installed once per document; a second injection finds the mark and leaves.
+//
+// **Injected as a function** (`chrome.scripting.executeScript({ func })`, `pages.ts`): Chrome serialises the body
+// and runs it in the page, so it reaches nothing outside itself — no module constant, no other function, only
+// its arguments — which is how the wire's numbers arrive without a copy of them here. Types are free: erased.
+import type { Fact } from '../src/browser/protocol.js';
+
+/** `settleMs` (T45): how long `loaded` waits for a frame before it is said without one — a tab not being drawn. */
+export const installFacts = (idleMs: number, settleMs: number): void => {
+  const MARK = '__briefyFacts';
+  if (Reflect.has(globalThis, MARK)) return;
+  Reflect.set(globalThis, MARK, true);
+  const TEXT_MAX = 200;
+  const DIALOGS = 'dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"]';
+  const LEVELS = ['error', 'warn'] as const;
+  /** The mark a native box leaves on the document (T40); the runner spells it the same. */
+  const BOX = 'data-briefy-box';
+
+  let inflight = 0;
+  let last = performance.now();
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let idleSaid = false;
+  /** A `loaded` is owed: once per document, and again after a route the page changed by hand. */
+  let loadOwed = true;
+  let dialogSaid = '';
+  const watched = new Set<string>();
+  const counted = new Map<string, number>();
+
+  const post = (fact: Fact): void => {
+    window.postMessage({ briefy: 'fact', fact }, '*');
+  };
+  const short = (s: string): string => s.replace(/\s+/gu, ' ').trim().slice(0, TEXT_MAX);
+  /** The words under an element, text node by text node: "Are you sure? Yes No", whatever the markup put between. */
+  const wordsOf = (el: Element): string => {
+    const parts: string[] = [];
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n !== null; n = walker.nextNode()) parts.push(n.nodeValue ?? '');
+    return short(parts.join(' '));
+  };
+
+  /** Every watched selector counted again; a count that moved is a fact. */
+  const counts = (): void => {
+    for (const selector of watched) {
+      const n = document.querySelectorAll(selector).length;
+      if (counted.get(selector) === n) continue;
+      counted.set(selector, n);
+      post({ kind: 'count', data: { selector, n } });
+    }
+  };
+
+  /** The idle check: the page loaded, nothing in flight, and this is the first quiet since the last activity. */
+  const check = (): void => {
+    timer = null;
+    if (inflight > 0 || idleSaid || document.readyState !== 'complete') return;
+    idleSaid = true;
+    post({ kind: 'idle', data: { ms: Math.round(performance.now() - last) } });
+  };
+  /** Something happened: the quiet starts over. */
+  const active = (): void => {
+    last = performance.now();
+    idleSaid = false;
+    if (timer !== null) clearTimeout(timer);
+    timer = setTimeout(check, idleMs);
+  };
+
+  const dialogs = (): void => {
+    const open = [...document.querySelectorAll(DIALOGS)].find((d) => d instanceof HTMLElement && d.checkVisibility());
+    const text = open === undefined ? '' : wordsOf(open);
+    const now = open === undefined ? '' : `open:${text}`;
+    if (now === dialogSaid) return;
+    dialogSaid = now;
+    post({ kind: 'dialog', data: { open: open !== undefined, text } });
+  };
+
+  /** Once: after the next frame, or after `settleMs` when no frame is being drawn. */
+  const afterFrame = (then: () => void): void => {
+    let said = false;
+    const once = (): void => {
+      if (said) return;
+      said = true;
+      then();
+    };
+    requestAnimationFrame(once);
+    setTimeout(once, settleMs);
+  };
+  /** The document complete, nothing in flight, and a frame drawn since (T45): what a navigate settles on. Said
+   *  once the load's own requests are answered — a request still going at the frame owes it to the next — and
+   *  again after a route the page changed by hand, where the document is complete already. */
+  const loaded = (): void => {
+    if (!loadOwed || document.readyState !== 'complete' || inflight > 0) return;
+    loadOwed = false;
+    afterFrame(() => {
+      if (inflight === 0) post({ kind: 'loaded', data: { url: location.href } });
+      else loadOwed = true;
+    });
+  };
+
+  const routed = (): void => {
+    post({ kind: 'route', data: { url: location.href } });
+    active();
+    loadOwed = true;
+    loaded();
+  };
+  for (const name of ['pushState', 'replaceState'] as const) {
+    const original = history[name].bind(history);
+    history[name] = (data: unknown, unused: string, url?: string | URL | null): void => {
+      original(data, unused, url);
+      routed();
+    };
+  }
+  window.addEventListener('popstate', routed);
+  window.addEventListener('hashchange', routed);
+
+  /** What is in flight, said on the window for the settle script (T45) — never a fact, never sent up. */
+  const busy = (): void => {
+    window.postMessage({ briefy: 'busy', n: inflight }, '*');
+  };
+  const started = (): void => {
+    inflight += 1;
+    active();
+    busy();
+  };
+  const finished = (): void => {
+    inflight = Math.max(0, inflight - 1);
+    active();
+    busy();
+    loaded();
+  };
+  const nativeFetch = window.fetch.bind(window);
+  window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    started();
+    try {
+      return await nativeFetch(input, init);
+    } finally {
+      finished();
+    }
+  };
+  const send: unknown = Reflect.get(XMLHttpRequest.prototype, 'send');
+  if (typeof send === 'function') {
+    Reflect.set(XMLHttpRequest.prototype, 'send', function (this: XMLHttpRequest, body?: Document | XMLHttpRequestBodyInit | null): void {
+      started();
+      this.addEventListener('loadend', finished);
+      Reflect.apply(send, this, [body]);
+    });
+  }
+
+  // A native box (T40): `alert`, `confirm` and `prompt` freeze the page until the browser answers them, and the
+  // runner cannot see one — so each is marked on the document as it is called, and the runner reads the mark
+  // after its act (`content-runner.ts`): the act that opened a box ends its batch. The box itself is the
+  // browser's to hear and answer (`dialogs.ts`); `beforeunload` is not a call, and leaves no mark.
+  for (const name of ['alert', 'confirm', 'prompt'] as const) {
+    const native: unknown = Reflect.get(window, name);
+    if (typeof native !== 'function') continue;
+    Reflect.set(window, name, (...args: unknown[]): unknown => {
+      document.documentElement.setAttribute(BOX, name);
+      const said: unknown = Reflect.apply(native, window, args);
+      return said;
+    });
+  }
+
+  for (const level of LEVELS) {
+    const original: unknown = Reflect.get(console, level);
+    if (typeof original !== 'function') continue;
+    Reflect.set(console, level, (...args: unknown[]): void => {
+      post({ kind: 'console', data: { level, text: short(args.map(String).join(' ')) } });
+      Reflect.apply(original, console, args);
+    });
+  }
+  window.addEventListener('error', (e) => {
+    post({ kind: 'console', data: { level: 'error', text: short(e.message) } });
+  });
+  window.addEventListener('unhandledrejection', (e) => {
+    post({ kind: 'console', data: { level: 'error', text: short(String(e.reason)) } });
+  });
+
+  /** `watch`: the selectors whose counts are facts from here — the mirror relays the ask, a step program (T5) makes it. */
+  window.addEventListener('message', (e) => {
+    const data: unknown = e.data;
+    if (e.source !== window || typeof data !== 'object' || data === null || !('briefy' in data) || data.briefy !== 'watch' || !('selectors' in data) || !Array.isArray(data.selectors)) return;
+    for (const s of data.selectors) if (typeof s === 'string') watched.add(s);
+    counts();
+  });
+
+  new MutationObserver(() => {
+    active();
+    dialogs();
+    counts();
+  }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+  window.addEventListener('load', () => {
+    active();
+    loaded();
+  });
+  active();
+  loaded();
+};

@@ -1,0 +1,253 @@
+// The raw worker's tools (R3: tools are data): read, write, edit, list, run — each confined to the worktree,
+// each passing the same permission gate as a vendor's tool would — and `report`, which ends the leg.
+import { spawn, type ChildProcess } from 'node:child_process';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
+import { z } from 'zod';
+import { RAW } from '../core/budgets.js';
+import { err, ok, tryCatch, type Result } from '../core/result.js';
+import { inside, listFiles, readText } from '../core/files.js';
+import { killGroup } from '../core/shell.js';
+import { toJsonSchema } from '../core/schema.js';
+import type { ToolSpec } from '../providers/types.js';
+import { denialOf, type Decision, type PermissionRequest, type SpawnOptions } from './adapter.js';
+import { describePermission } from './describe.js';
+import { spawnEnv, workerEnv } from './env.js';
+import { filterOutput } from './filter.js';
+import { GOAL_SPECS, goalInputOf, NO_GOALS } from './goal-tools.js';
+import type { Jail } from './jail.js';
+import { walledWords } from './jail-calls.js';
+import { onDiskSoFar } from './jail-paths.js';
+import { workerOutputJsonSchema } from './report.js';
+
+const MAX_BUFFER = 8_000_000;
+const LIST_LIMIT = 400;
+/** How long output may still drain once sh has exited. An owned front line may leave a background job holding its
+ *  pipe open; an unowned worker command ends its group instead. */
+const DRAIN_MS = 200;
+
+export type RawTool = {
+  readonly spec: ToolSpec;
+  /** The card this call would raise, or null for a read. */
+  readonly permission: (input: Record<string, unknown>, cwd: string, jail?: Jail) => PermissionRequest | null;
+  readonly handler: (input: Record<string, unknown>, ctx: ToolContext) => Promise<Result<string, string>>;
+  /** A file tool's, as the jail's lines are asked of its path. */
+  readonly touch?: Touch;
+};
+type Touch = 'read' | 'write' | 'search';
+
+/** Where a tool runs and inside what — and the browser its task holds (T5). */
+type ToolContext = Pick<SpawnOptions, 'cwd' | 'jail' | 'port' | 'browser' | 'egress' | 'leg'>;
+
+const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+
+/** **Where a file tool's path is on disk, and only where this worker may touch it** (2026-11-24). These tools run in the
+ *  daemon, outside the jail: a link — an installed package Briefy itself links, or one the worker's own shell made to a key —
+ *  was followed wherever it led, read to the model and written over. The jail's own lines are asked of the real place, as
+ *  every other route asks them (`jail-calls.ts`); with no jail there are none, and the real place must be in the worktree. */
+const placeOf = (o: Pick<SpawnOptions, 'cwd' | 'jail'>, path: string, touch: Touch): Result<string, string> => {
+  const full = inside(o.cwd, path === '' ? '.' : path);
+  if (!full.ok) return full;
+  const at = onDiskSoFar(full.value);
+  const { reads, writes, searches } = o.jail.rules;
+  // Of the path as written, for the links it goes through, and of the very place acted on: a link swapped between the two
+  // walks is judged by where it led.
+  const rule = { read: reads, write: writes, search: searches }[touch], allowed = rule(full.value) && rule(at);
+  return allowed && (o.jail.backend !== 'off' || inside(onDiskSoFar(o.cwd), at).ok) ? ok(at) : err(walledWords(at));
+};
+
+const orMessage = <T>(r: Result<T, Error>, value: string): Result<string, string> => (r.ok ? ok(value) : err(r.error.message));
+
+type FileTool = {
+  readonly name: string;
+  readonly description: string;
+  readonly shape: z.ZodRawShape;
+  /** The card a call raises; null for a read. */
+  readonly card: 'Edit' | 'Write' | null;
+  readonly touch: Touch;
+  readonly then: (full: string, input: Record<string, unknown>) => Promise<Result<string, string>>;
+};
+
+/** Every file tool: a `path` inside the worktree, the card its kind raises, then its own work on the resolved path. */
+const fileTool = (t: FileTool): RawTool => ({
+  spec: { name: t.name, description: t.description, inputSchema: toJsonSchema(z.object({ path: z.string(), ...t.shape })) },
+  permission: (input, cwd, jail) => (t.card === null ? null : describePermission(t.card, { file_path: str(input['path']) }, cwd, jail ?? '')),
+  touch: t.touch,
+  // The place as it is now, asked again of the input a card may have edited, and the one acted on.
+  handler: (input, ctx) => {
+    const at = placeOf(ctx, str(input['path']), t.touch);
+    return at.ok ? t.then(at.value, input) : Promise.resolve(at);
+  },
+});
+
+const readTool = fileTool({
+  name: 'read_file',
+  description: 'Read a file in the worktree (path relative to it).',
+  shape: {},
+  card: null,
+  touch: 'read',
+  then: async (full) => {
+    const r = await readText(full);
+    return r.ok ? ok(filterOutput(r.value)) : r;
+  },
+});
+
+const writeTool = fileTool({
+  name: 'write_file',
+  description: 'Create or overwrite a file in the worktree.',
+  shape: { content: z.string() },
+  card: 'Write',
+  touch: 'write',
+  then: async (full, input) => {
+    const r = await tryCatch(async () => {
+      await mkdir(dirname(full), { recursive: true });
+      await writeFile(full, str(input['content']));
+    });
+    return orMessage(r, `wrote ${str(input['path'])}`);
+  },
+});
+
+const editTool = fileTool({
+  name: 'edit_file',
+  description: 'Replace one exact occurrence of `old` with `new` in a file.',
+  shape: { old: z.string(), new: z.string() },
+  card: 'Edit',
+  touch: 'write',
+  then: async (full, input) => {
+    const r = await readText(full);
+    if (!r.ok) return r;
+    const [oldText, newText] = [str(input['old']), str(input['new'])];
+    const count = r.value.split(oldText).length - 1;
+    if (oldText === '' || count !== 1) return err(`old text must occur exactly once (found ${String(count)})`);
+    // A replacer, never a pattern: `$$`, `$&` and `$'` in the new text are text.
+    return orMessage(await tryCatch(() => writeFile(full, r.value.replace(oldText, () => newText))), `edited ${str(input['path'])}`);
+  },
+});
+
+const listTool = fileTool({
+  name: 'list_files',
+  description: 'List files under a directory of the worktree (path, default ".").',
+  shape: {},
+  card: null,
+  touch: 'search',
+  then: async (full) => ok((await listFiles(full, full, LIST_LIMIT)).join('\n')),
+});
+
+/** An owner's hold on a command: `stop` ends its whole group (its time limit runs out), `close` once it has ended. */
+export type Owned = { readonly stop: () => void; readonly close: () => Promise<void> };
+
+/** A shell command in `cwd`, inside the jail, with the scrubbed environment — a worker's own, port and all, or the
+ *  developer's (`harness/shell.ts`); stdout and stderr filtered, failures as `err`. Every command gets a detached group
+ *  and finishes its cleanup before the caller can close the transcript. execFile cannot create a process group. An
+ *  owned line delegates cleanup to its owner; an unowned command ends its group even on normal exit. */
+/** The last line of a command's output that `runCommand` stopped at `RAW.toolTimeoutMs`. */
+export const TIMED_OUT = 'stopped at its time limit';
+
+export const runCommand = (cwd: string, command: string, jail: Jail, o: { readonly env?: Readonly<Record<string, string>>; readonly own?: (child: ChildProcess) => Owned } = {}): Promise<Result<string, string>> => new Promise((resolve) => {
+  const { file, args } = jail.wrap('/bin/sh', ['-c', command]);
+  const child = spawn(file, [...args], { cwd, env: { ...(o.env ?? workerEnv()) }, detached: true });
+  const owned = o.own?.(child);
+  const output = { stdout: '', stderr: '' };
+  const bytes = { stdout: 0, stderr: 0 };
+  let why = '';
+  let finished = false;
+  let stopping = Promise.resolve();
+  const stop = (): void => {
+    stopping = stopping.then(async () => {
+      const stopped = await tryCatch(async () => { if (owned === undefined) await killGroup(child, 'SIGKILL'); else owned.stop(); });
+      if (!stopped.ok) {
+        why = `could not stop command group: ${stopped.error.message}`;
+        child.stdout.destroy(); child.stderr.destroy();
+        finish(null, null);
+      }
+    });
+  };
+  const cap = setTimeout(() => {
+    why = TIMED_OUT;
+    stop();
+  }, RAW.toolTimeoutMs);
+  child.once('exit', () => {
+    if (owned === undefined) stop();
+    setTimeout(() => { child.stdout.destroy(); child.stderr.destroy(); }, DRAIN_MS);
+  });
+  const finish = (code: number | null, signal: NodeJS.Signals | null): void => {
+    if (finished) return;
+    finished = true;
+    clearTimeout(cap);
+    void stopping.then(async () => {
+      const closed = await tryCatch(async () => owned?.close());
+      if (!closed.ok) why = `could not stop command group: ${closed.error.message}`;
+      const ending = why || (signal === null ? `exit ${String(code)}` : `ended by ${signal}`);
+      resolve(code === 0 && why === ''
+        ? ok(filterOutput(`${output.stdout}${output.stderr === '' ? '' : `\n${output.stderr}`}`))
+        : err(filterOutput(`${output.stdout}\n${output.stderr}\n${ending}`)));
+    });
+  };
+  for (const stream of ['stdout', 'stderr'] as const) child[stream].setEncoding('utf8').on('data', (text: string) => {
+    if (bytes[stream] > MAX_BUFFER) return;
+    bytes[stream] += Buffer.byteLength(text);
+    output[stream] += text;
+    if (bytes[stream] <= MAX_BUFFER) return;
+    output[stream] = output[stream].slice(0, MAX_BUFFER);
+    why = `${stream} maxBuffer length exceeded`;
+    stop();
+  });
+  child.once('error', (e: NodeJS.ErrnoException) => {
+    why = e.code ?? e.message;
+    finish(null, null);
+  });
+  child.once('close', finish);
+});
+
+const bashTool: RawTool = {
+  spec: { name: 'bash', description: 'Run a shell command in the worktree; output is capped.', inputSchema: toJsonSchema(z.object({ command: z.string() })) },
+  permission: (input, cwd, jail) => describePermission('Bash', { command: str(input['command']) }, cwd, jail ?? ''),
+  handler: (input, ctx) => runCommand(ctx.cwd, str(input['command']), ctx.jail, { env: spawnEnv(ctx) }),
+};
+
+/** `report` carries the schema-shaped output; the loop ends when the model calls it. */
+export const REPORT_TOOL: ToolSpec = { name: 'report', description: 'Finish the leg: hand back a report or a checkpoint in this exact shape.', inputSchema: workerOutputJsonSchema };
+
+/** The three goal tools (T5): the same specs the SDK worker hosts, as raw tools. A worker whose spawn holds no
+ *  browser — a test's — is told what a task with none is told. */
+const goalTools: readonly RawTool[] = GOAL_SPECS.map((g) => ({
+  spec: { name: g.name, description: g.description, inputSchema: toJsonSchema(z.object(g.shape)) },
+  permission: (input) => g.permission(goalInputOf(input)),
+  handler: async (input, ctx) => {
+    if (ctx.browser === undefined) return ok(NO_GOALS);
+    if (ctx.browser.gate()?.ownCalls?.() === true && g.permission(goalInputOf(input)) !== null) return err('cannot drive in this raw worker: its tool loop cannot receive screenshots and answer browser continuations; use a worker CLI with those tools. No drive ran.');
+    return ok(await g.run(ctx.browser, goalInputOf(input)));
+  },
+}));
+
+export const RAW_TOOLS: readonly RawTool[] = [readTool, writeTool, editTool, listTool, bashTool, ...goalTools];
+
+/** The input the handler runs with: what the user rewrote on the card (`e`), or the original. */
+const editedInput = (decision: Decision, record: Record<string, unknown>): Record<string, unknown> =>
+  typeof decision === 'object' && 'edit' in decision && typeof decision.edit === 'object' && decision.edit !== null ? Object.fromEntries(Object.entries(decision.edit)) : record;
+
+/** Why a call is refused before any card goes up, or null: a never rule, or a place the jail keeps — a yes to the path as
+ *  it is written is no yes to where it leads. */
+const refusedFirst = (o: SpawnOptions, tool: RawTool, record: Record<string, unknown>): string | null => {
+  const forbidden = o.forbid(tool.spec.name, record);
+  if (forbidden !== null) return `forbidden by rule: ${forbidden}`;
+  const path = str(record['path']);
+  // A path written outside the worktree keeps its card, and its tool refuses it as before.
+  if (tool.touch === undefined || !inside(o.cwd, path === '' ? '.' : path).ok) return null;
+  const place = placeOf(o, path, tool.touch);
+  return place.ok ? null : place.error;
+};
+
+/** Never rules and the jail's lines, then the permission gate, then the handler: the same order every worker gets. */
+export const callRawTool = async (o: SpawnOptions, name: string, input: unknown): Promise<Result<string, string>> => {
+  const tool = RAW_TOOLS.find((t) => t.spec.name === name);
+  if (!tool) return err(`unknown tool: ${name}`);
+  const record: Record<string, unknown> = typeof input === 'object' && input !== null ? Object.fromEntries(Object.entries(input)) : {};
+  const first = refusedFirst(o, tool, record);
+  if (first !== null) return err(first);
+  const card = tool.permission(record, o.cwd, o.jail);
+  const decision: Decision = card === null ? 'allow' : await o.onPermission(card);
+  const refused = denialOf(decision);
+  if (refused !== null) return err(refused);
+  return tool.handler(editedInput(decision, record), { cwd: o.cwd, jail: o.jail, port: o.port, ...(o.leg === undefined ? {} : { leg: o.leg }), ...(o.egress === undefined ? {} : { egress: o.egress }), ...(o.browser === undefined ? {} : { browser: o.browser }) });
+};

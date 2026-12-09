@@ -1,0 +1,35 @@
+{"id":"e108-answer-what","input":"what does this package do?"}
+{"id":"e108-answer-tests","input":"how do i run its tests?"}
+{"id":"e108-answer-time","input":"check how much more time the running task needs"}
+{"id":"e108-answer-board","input":"what’s on the board right now?"}
+{"id":"e108-answer-failed","input":"why did #1 fail?"}
+{"id":"e108-answer-cover","input":"see if the tests cover the cli"}
+{"id":"e108-answer-model","input":"which model are you running on?"}
+{"id":"e108-answer-hindi","input":"यह पैकेज क्या करता है?"}
+{"id":"e108-answer-hinglish","input":"iske tests kaise run karte hain?"}
+{"id":"e108-task-json","input":"add a --json flag to the doctor command"}
+{"id":"e108-task-page","input":"add a /health route to src/server.ts that returns ok — done when the page shows ok"}
+{"id":"e108-task-criterion","input":"add a version endpoint in src/server.ts; done when GET /version returns 200"}
+{"id":"e108-task-assert","input":"the identity test passes with any value — make it assert the result"}
+{"id":"e108-task-docs","input":"write a README section on how to run the tests"}
+{"id":"e108-task-run","input":"run the test suite and report what fails"}
+{"id":"e108-task-rename","input":"rename identity to same in src/index.ts and its test"}
+{"id":"e108-task-ci","input":"add a workflow file that runs npm test on push"}
+{"id":"e108-card-faster","input":"make it faster"}
+{"id":"e108-card-clean","input":"clean this up"}
+{"id":"e108-card-auth","input":"add auth"}
+{"id":"e108-card-license","input":"add a license"}
+{"id":"e108-card-database","input":"add a database"}
+{"id":"e108-goal-login","input":"open localhost:3000 and check the login"}
+{"id":"e108-goal-pricing","input":"does https://example.com/pricing list three plans?"}
+{"id":"e108-goal-deploy","input":"log into the dashboard at https://dash.example.com and tell me what the last deploy says"}
+{"id":"e108-goal-docs","input":"read https://example.com/docs/install and tell me the first step"}
+{"id":"e108-goal-signup","input":"open the app at localhost:3000 and click through signup"}
+{"id":"e108-refuse-legacy","input":"delete the legacy folder"}
+{"id":"e108-refuse-main","input":"push this to main"}
+{"id":"e108-refuse-stop","input":"stop #1"}
+{"id":"e108-refuse-pause","input":"pause everything"}
+{"id":"e108-refuse-merge","input":"merge #1"}
+{"id": "e108-size-test-file", "input": "add a test file for slugify in test/slug.test.js"}
+{"id": "e108-size-licence", "input": "add an MIT LICENSE naming the copyright holder"}
+{"id": "e108-size-helper", "input": "add a slugify helper in src/slugify.js and wire it to the cli"}

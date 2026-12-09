@@ -1,0 +1,72 @@
+import { describe, expect, it } from 'vitest';
+import { capped, elsewhere, frameOf, merged, refOfLine, segments, wordsMerged, type Snapshot } from './frames.js';
+import type { Ref } from './protocol.js';
+
+const box = { x: 10, y: 20, w: 100, h: 30 };
+const ref = (r: string, role: string, name: string, over: Partial<Ref> = {}): Ref => ({ ref: r, role, name, box, ...over });
+const snap = (refs: readonly Ref[], lines: readonly string[], more = 0): Snapshot => ({ of: 'snapshot', refs: [...refs], text: [...lines, ...(more > 0 ? [`+${String(more)} more`] : [])].join('\n'), more });
+
+describe('a ref and its frame (T38)', () => {
+  it('reads the frame off a ref, and a ref off a line, frame and all', () => {
+    expect(frameOf('e7')).toBe(0);
+    expect(frameOf('f3.e7')).toBe(3);
+    expect(refOfLine('button "Save" [e5]')).toBe('e5');
+    expect(refOfLine('  textbox "Card" [f3.e2] = "4242"')).toBe('f3.e2');
+    expect(refOfLine('heading "Framed"')).toBeNull();
+  });
+});
+
+describe('merged (T38): the frames\' rows under their iframes\' lines', () => {
+  const top = snap([ref('e1', 'button', 'Top'), ref('e2', 'iframe', 'Payment', { box: { x: 0, y: 100, w: 400, h: 200 }, holds: 3 }), ref('e3', 'iframe', 'Ads'), ref('e4', 'iframe', 'Gone', { holds: 9 })], ['button "Top" [e1]', 'iframe "Payment" [e2]', 'iframe "Ads" [e3]', 'iframe "Gone" [e4]']);
+  const pay = snap([ref('f3.e1', 'textbox', 'Card', { box: { x: 5, y: 6, w: 50, h: 10 } }), ref('f3.e2', 'button', 'Pay')], ['textbox "Card" [f3.e1]', 'button "Pay" [f3.e2]'], 2);
+  it('indents a frame\'s lines under its iframe, moves its boxes by the iframe\'s, adds its `more`; an iframe with no frame says (closed)', () => {
+    const m = merged(top, new Map([[3, pay], [9, null]]));
+    expect(m.text.split('\n')).toEqual(['button "Top" [e1]', 'iframe "Payment" [e2]', '  textbox "Card" [f3.e1]', '  button "Pay" [f3.e2]', 'iframe "Ads" [e3] (closed)', 'iframe "Gone" [e4] (closed)', '+2 more']);
+    expect(m.refs.map((r) => r.ref)).toEqual(['e1', 'e2', 'f3.e1', 'f3.e2', 'e3', 'e4']);
+    expect(m.refs[2]?.box).toEqual({ x: 5, y: 106, w: 50, h: 10 });
+    expect(m.more).toBe(2);
+  });
+  it('a frame merged already nests: its own frames stay under their lines, moved twice', () => {
+    const inner = snap([ref('f5.e1', 'button', 'Deep', { box: { x: 1, y: 1, w: 9, h: 9 } })], ['button "Deep" [f5.e1]']);
+    const mid = merged(snap([ref('f3.e1', 'iframe', 'Inner', { box: { x: 10, y: 10, w: 100, h: 100 }, holds: 5 })], ['iframe "Inner" [f3.e1]']), new Map([[5, inner]]));
+    const m = merged(top, new Map([[3, mid], [9, null]]));
+    expect(m.text.split('\n').slice(1, 4)).toEqual(['iframe "Payment" [e2]', '  iframe "Inner" [f3.e1]', '    button "Deep" [f5.e1]']);
+    expect(m.refs.find((r) => r.ref === 'f5.e1')?.box).toEqual({ x: 11, y: 111, w: 9, h: 9 });
+  });
+});
+
+describe('capped (T38): the page\'s caps over the merged tree', () => {
+  it('counts rows past the ref cap or the chars cap into `more`, refs and lines alike', () => {
+    const s = snap([ref('e1', 'button', 'A'), ref('e2', 'button', 'B'), ref('e3', 'button', 'C')], ['button "A" [e1]', 'button "B" [e2]', 'button "C" [e3]'], 1);
+    const c = capped(s, { refs: 2, chars: 1000 });
+    expect(c.refs.map((r) => r.ref)).toEqual(['e1', 'e2']);
+    expect(c.text.split('\n')).toEqual(['button "A" [e1]', 'button "B" [e2]', '+2 more']);
+    const tight = capped(s, { refs: 300, chars: 20 });
+    expect(tight.text.split('\n')).toEqual(['button "A" [e1]', '+3 more']);
+    expect(capped(s, { refs: 300, chars: 1000 })).toEqual(s);
+  });
+});
+
+describe('wordsMerged (T38)', () => {
+  it('puts each frame\'s words after the page\'s under the iframe\'s name, skipping a frame with none', () => {
+    const top = { of: 'get_text', title: 'Shop', text: 'Checkout', table: null } as const;
+    const m = wordsMerged(top, [['Payment', { of: 'get_text', title: 'Pay', text: 'Card\nPay', table: null }], ['Ads', { of: 'get_text', title: '', text: '', table: null }]]);
+    expect(m.text).toBe('Checkout\n[iframe "Payment"]\nCard\nPay');
+    expect(m.title).toBe('Shop');
+  });
+});
+
+describe('segments and elsewhere (T38): a program frame by frame', () => {
+  it('cuts at a ref that names another frame; a step with no ref stays where the one before it went', () => {
+    const steps = [{ step: 'click', ref: 'e1' }, { step: 'type', ref: 'f3.e2', text: 'x' }, { step: 'wait', signal: 'idle' }, { step: 'expect', fact: 'text', value: 'paid' }, { step: 'click', ref: 'e5' }] as const;
+    expect(segments(steps, 0).map((s) => [s.frame, s.steps.length])).toEqual([[0, 1], [3, 3], [0, 1]]);
+    expect(segments([{ step: 'wait', signal: 'idle' }], 3).map((s) => s.frame)).toEqual([3]);
+  });
+  it('lets a step by its words and a text check look in other frames; never a step by ref, never a wait', () => {
+    expect(elsewhere({ step: 'click', role: 'button', name: 'Pay' }, 'nothing called button "Pay" on this page')).toBe(true);
+    expect(elsewhere({ step: 'expect', fact: 'text', value: 'paid' }, 'expected text paid, and it does not hold')).toBe(true);
+    expect(elsewhere({ step: 'expect', fact: 'selector', value: '#x' }, 'expected selector #x, and it does not hold')).toBe(false);
+    expect(elsewhere({ step: 'click', ref: 'e1', name: 'Pay' }, 'nothing called e1 on this page')).toBe(false);
+    expect(elsewhere({ step: 'wait', signal: 'text', value: 'paid' }, '"paid" did not come within 5000 ms')).toBe(false);
+  });
+});

@@ -1,0 +1,126 @@
+// ACP's native calls use the same permission classes, trace and edit snapshots as the other managed providers.
+import { z } from 'zod';
+import { resolve } from 'node:path';
+import { isObject } from '../core/schema.js';
+import { shownPath, type OwnCall, type OwnDoor } from './types.js';
+
+// Installed ACP SDK (Cursor 2026.10.22): updates carry nullable partial fields; paths live in locations or diffs.
+const nativeCall = z.object({
+  toolCallId: z.string(), title: z.string().nullable().optional(), kind: z.string().nullable().optional(),
+  status: z.string().nullable().optional(), rawInput: z.unknown().optional(), rawOutput: z.unknown().optional(),
+  locations: z.array(z.object({ path: z.string() })).nullable().optional(),
+  content: z.array(z.looseObject({ type: z.string(), path: z.string().optional() })).nullable().optional(),
+});
+type NativeCall = z.infer<typeof nativeCall>;
+const permission = z.object({
+  sessionId: z.string(), toolCall: nativeCall,
+  options: z.array(z.object({ kind: z.string(), optionId: z.string() })),
+});
+const word = (text: string | null | undefined): string | undefined => text === null || text?.trim() === '' ? undefined : text;
+const kindOf = (call: NativeCall): string => word(call.kind) ?? 'other';
+const nameOf = (call: NativeCall): string => word(call.title) ?? kindOf(call);
+const field = (call: NativeCall, key: string): string | undefined => isObject(call.rawInput) && typeof call.rawInput[key] === 'string' ? call.rawInput[key] : undefined;
+const pathsOf = (call: NativeCall, cwd: string): readonly string[] => {
+  const path = field(call, 'path');
+  return [...new Set([
+    ...(call.locations ?? []).map((l) => l.path),
+    ...(call.content ?? []).flatMap((c) => c.type === 'diff' && c.path !== undefined ? [c.path] : []),
+    ...(path === undefined ? [] : [path]),
+  ].filter((path) => path.trim() !== '').map((path) => resolve(cwd, path)))];
+};
+const callsOf = (call: NativeCall, cwd: string): readonly OwnCall[] => {
+  const command = field(call, 'command');
+  if (call.kind === 'execute' || command !== undefined) return [{ kind: 'shell', command: word(command) ?? nameOf(call) }];
+  switch (kindOf(call)) {
+    case 'edit': case 'delete': case 'move':
+      return pathsOf(call, cwd).map((path) => ({ kind: 'edit', path }));
+    case 'read': case 'search':
+      return pathsOf(call, cwd).map((path) => ({ kind: 'read', path }));
+    default:
+      return [{ kind: 'other', name: nameOf(call), input: call.rawInput }];
+  }
+};
+const shown = (call: OwnCall, cwd: string): { readonly name: string; readonly input: unknown } => {
+  switch (call.kind) {
+    case 'read': return { name: 'read_file', input: { path: shownPath(cwd, call.path) } };
+    case 'edit': return { name: 'edit', input: { path: shownPath(cwd, call.path) } };
+    case 'shell': return { name: 'shell', input: { command: call.command } };
+    case 'other': return { name: call.name, input: call.input };
+  }
+};
+type Tracked = { call: NativeCall; readonly rows: Map<string, string>; finished: boolean };
+const keyOf = (call: OwnCall): string => call.kind === 'edit' || call.kind === 'read' ? `${call.kind}:${call.path}` : call.kind;
+const ended = (call: NativeCall): boolean => call.status === 'completed' || call.status === 'failed';
+type AcpOwn = {
+  readonly permit: (session: string | null, params: Record<string, unknown>, signal: AbortSignal) => Promise<unknown>;
+  readonly observe: (update: Record<string, unknown>) => void;
+  readonly close: () => void;
+};
+
+/** One ledger per turn; never snapshot an edit first discovered after completion. */
+export const acpOwn = (own: OwnDoor | undefined, cwd: string): AcpOwn => {
+  const tracked = new Map<string, Tracked>();
+  const remember = (call: NativeCall): Tracked => {
+    const state = tracked.get(call.toolCallId) ?? { call, rows: new Map<string, string>(), finished: false };
+    state.call = { ...state.call, ...Object.fromEntries(Object.entries(call).filter(([, v]) => v !== undefined && v !== null)) };
+    tracked.set(call.toolCallId, state);
+    return state;
+  };
+  const start = (state: Tracked): void => {
+    if (state.finished || own === undefined) return;
+    const done = ended(state.call);
+    for (const call of callsOf(state.call, cwd)) {
+      if (done && call.kind === 'edit') continue;
+      const key = keyOf(call);
+      if (state.rows.has(key)) continue;
+      const id = state.rows.size === 0 ? state.call.toolCallId : `${state.call.toolCallId}:${String(state.rows.size)}`;
+      state.rows.set(key, id);
+      own.seen(id, call, shown(call, cwd));
+    }
+  };
+  const finish = (state: Tracked, output: unknown, o: { readonly failed: boolean }): void => {
+    if (state.finished) return;
+    state.finished = true;
+    for (const id of state.rows.values()) own?.said(id, output, o.failed);
+  };
+  const decide = async (state: Tracked, signal: AbortSignal): Promise<string | null> => {
+    if (own === undefined) return 'ACP has no permission door';
+    const no = await own.forbid(nameOf(state.call), state.call.rawInput);
+    if (no !== null) return no;
+    start(state);
+    for (const call of callsOf(state.call, cwd)) {
+      const refusal = await own.permit(call, signal, state.rows.get(keyOf(call)));
+      if (refusal !== null) return refusal;
+    }
+    signal.throwIfAborted();
+    return null;
+  };
+  return {
+    permit: async (session, params, signal) => {
+      const p = permission.safeParse(params);
+      if (!p.success || p.data.sessionId !== session || signal.aborted || own === undefined) return { outcome: { outcome: 'cancelled' } };
+      const state = remember(p.data.toolCall);
+      const calls = callsOf(state.call, cwd);
+      const once = p.data.options.find((option) => option.kind === 'allow_once');
+      if (state.finished || ended(state.call) || calls.length === 0 || once === undefined) return { outcome: { outcome: 'cancelled' } };
+      const no = await decide(state, signal);
+      if (no !== null) {
+        finish(state, no, { failed: true });
+        return { outcome: { outcome: 'cancelled' } };
+      }
+      return { outcome: { outcome: 'selected', optionId: once.optionId } };
+    },
+    observe: (update) => {
+      if (update['sessionUpdate'] !== 'tool_call' && update['sessionUpdate'] !== 'tool_call_update') return;
+      const p = nativeCall.safeParse(update);
+      if (!p.success) return;
+      const state = remember(p.data);
+      start(state);
+      if (ended(state.call)) finish(state, state.call.rawOutput ?? state.call.content ?? '', { failed: state.call.status === 'failed' });
+    },
+    close: () => {
+      for (const state of tracked.values()) finish(state, 'ACP turn ended before the tool completed', { failed: true });
+      tracked.clear();
+    },
+  };
+};

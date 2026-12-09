@@ -1,0 +1,130 @@
+// Running beats reading (task row 32, lever 7): each finished attempt against the tests the others wrote — those files
+// alone, each run by itself, read case by case (2026-11-16).
+import { execFileSync } from 'node:child_process';
+import { describe, expect, it } from 'vitest';
+import { ok } from '../core/result.js';
+import { commitFiles, fixtureRepo } from '../workers/fixture.js';
+import { crossPassed, crossRuns } from './race-cross.js';
+import type { Check } from './verify.js';
+import { onHost } from '../workers/jail-fixture.js';
+
+const sh = (cwd: string, ...args: string[]): string => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }).trim();
+const TEST = (body: string): string => `import assert from 'node:assert/strict';\nimport { test } from 'node:test';\nimport { adult } from './age.js';\n${body}\n`;
+
+/** Two attempts at "adult(age): 18 and over": `right` gets the boundary right and tests it; `wrong` uses `>` and
+ *  tests only an easy case. */
+const twoAttempts = async (): Promise<{ readonly repo: string; readonly base: string }> => {
+  const repo = await fixtureRepo({ 'package.json': '{"type":"module"}', '.briefy.json': JSON.stringify({ checks: [{ name: 'test', run: 'node --test' }] }) }, 'base');
+  const base = sh(repo, 'rev-parse', 'HEAD');
+  const attempt = async (branch: string, impl: string, test: string): Promise<void> => {
+    sh(repo, 'checkout', '-q', '-b', branch, base);
+    await commitFiles(repo, { 'src/age.js': `export const adult = (age) => ${impl};\n`, [`src/age-${branch}.test.js`]: TEST(test) }, branch);
+  };
+  await attempt('right', 'age >= 18', "test('eighteen is adult', () => assert.equal(adult(18), true));");
+  await attempt('wrong', 'age > 18', "test('thirty is adult', () => assert.equal(adult(30), true));");
+  sh(repo, 'checkout', '-q', 'main');
+  return { repo, base };
+};
+
+describe('crossPassed', () => {
+  onHost('scores each attempt by the rivals’ tests it passes, in the jail', async () => {
+    const { repo, base } = await twoAttempts();
+    const scores = await crossPassed(repo, [
+      { id: '1', branch: 'right', base },
+      { id: '2', branch: 'wrong', base },
+    ]);
+    expect(Object.fromEntries(scores)).toEqual({ '1': 1, '2': 0 });
+    expect(sh(repo, 'worktree', 'list').split('\n')).toHaveLength(1);
+  });
+  it('runs nothing with fewer than two finished', async () => {
+    const { repo, base } = await twoAttempts();
+    expect((await crossPassed(repo, [{ id: '1', branch: 'right', base }])).size).toBe(0);
+  });
+});
+
+/** vitest 4.1.11's own words for one file's run, as a run by hand printed them (2026-11-16): a file that cannot load,
+ *  each failed case with the first error under it, and the tally. */
+const said = {
+  green: (n: number): Check => ({ name: 'test', ok: true, evidence: ` Test Files  1 passed (1)\n      Tests  ${String(n)} passed (${String(n)})` }),
+  unloaded: (file: string): Check => ({ name: 'test', ok: false, evidence: ` FAIL  ${file} [ ${file} ]\nError: Cannot find module './age.js' imported from /tmp/app/${file}\n Test Files  1 failed (1)\n      Tests  no tests` }),
+  red: (file: string, name: string, error: string): Check => ({ name: 'test', ok: false, evidence: ` FAIL  ${file} > ${name}\n${error}\n ❯ ${file}:4:53\n Test Files  1 failed (1)\n      Tests  1 failed | 1 passed (2)` }),
+};
+const [RIGHT, OLD, WRONG, NAMED] = ['src/age-right.test.js', 'src/age-old.test.js', 'src/age-wrong.test.js', 'src/age-named.test.js'];
+const PS = (file: string): Check => said.red(file, 'reads ps', 'Error: spawn ps EPERM');
+const LIMIT = said.red(NAMED, 'limit is eighteen', 'AssertionError: expected undefined to be 18');
+/** What each file says on each checkout. `src/old.test.js`, red wherever it runs, is the suite's and nobody's rival. */
+const SAID: Readonly<Record<string, Readonly<Record<string, Check>>>> = {
+  base: { [RIGHT]: said.unloaded(RIGHT), [OLD]: said.green(1), [WRONG]: said.unloaded(WRONG), [NAMED]: said.unloaded(NAMED) },
+  right: { [RIGHT]: said.green(2), [WRONG]: PS(WRONG), [NAMED]: LIMIT },
+  wrong: { [RIGHT]: said.red(RIGHT, 'adult > eighteen is adult', 'AssertionError: expected false to be true // Object.is equality'), [WRONG]: PS(WRONG), [NAMED]: LIMIT },
+  named: { [RIGHT]: said.green(2), [WRONG]: PS(WRONG), [NAMED]: said.green(2) },
+};
+
+/** Three attempts at adult(age) over a base whose suite holds a red of its own: `right`, and a test of its own that passes
+ *  on the base too; `wrong`, `>`, with a case the jail refuses everywhere; `named`, right, exporting `LIMIT` its test
+ *  reads. With a runner that answers from `SAID`, each call it took kept as `<checkout> <file>`. */
+const threeAttempts = async () => {
+  const repo = await fixtureRepo({ 'package.json': '{"type":"module"}', '.briefy.json': JSON.stringify({ checks: [{ name: 'test', run: 'vt run' }] }), 'src/old.test.js': '// red\n' }, 'base');
+  const base = sh(repo, 'rev-parse', 'HEAD');
+  const shas = new Map([[base, 'base']]);
+  const attempt = async (branch: string, files: Readonly<Record<string, string>>): Promise<void> => {
+    sh(repo, 'checkout', '-q', '-b', branch, base);
+    await commitFiles(repo, files, branch);
+    shas.set(sh(repo, 'rev-parse', 'HEAD'), branch);
+  };
+  await attempt('right', { 'src/age.js': 'export const adult = (age) => age >= 18;\n', [RIGHT]: "import { adult } from './age.js';\n", [OLD]: '// passes before the build\n' });
+  await attempt('wrong', { 'src/age.js': 'export const adult = (age) => age > 18;\n', [WRONG]: "import { adult } from './age.js';\n" });
+  await attempt('named', { 'src/age.js': 'export const adult = (age) => age >= 18;\nexport const LIMIT = 18;\n', [NAMED]: "import { adult, LIMIT } from './age.js';\n" });
+  sh(repo, 'checkout', '-q', 'main');
+  const calls: string[] = [];
+  const runner = (dir: string) => ok((c: { readonly run: string }): Promise<Check> => {
+    const [at, file] = [shas.get(sh(dir, 'rev-parse', 'HEAD')) ?? '?', /'([^']+)'$/u.exec(c.run)?.[1] ?? c.run];
+    calls.push(`${at} ${file}`);
+    return Promise.resolve(SAID[at]?.[file] ?? said.red(file, 'the suite', 'AssertionError: red'));
+  });
+  return { repo, calls, runner, done: [{ id: '1', branch: 'right', base }, { id: '2', branch: 'wrong', base }, { id: '3', branch: 'named', base }] };
+};
+/** The three cross-run: each pair's verdict, and every run the runner was asked for. */
+const crossed = async (): Promise<{ readonly repo: string; readonly calls: readonly string[]; readonly runs: Awaited<ReturnType<typeof crossRuns>> }> => {
+  const { repo, calls, runner, done } = await threeAttempts();
+  return { repo, calls, runs: await crossRuns(repo, done, { runner }) };
+};
+const verdict = (runs: Awaited<ReturnType<typeof crossRuns>>, attempt: string, rival: string) => runs.find((r) => r.attempt === attempt && r.rival === rival);
+
+describe('crossRuns', () => {
+  it('runs only the rivals’ own test files, each alone, and never the suite', async () => {
+    const { repo, calls } = await crossed();
+    // Once each on the base; then on each attempt its own files that bind there, and each rival's: 4 + 3 × 3.
+    expect(calls).toEqual([`base ${OLD}`, `base ${RIGHT}`, `base ${WRONG}`, `base ${NAMED}`, `right ${RIGHT}`, `right ${WRONG}`, `right ${NAMED}`, `wrong ${WRONG}`, `wrong ${RIGHT}`, `wrong ${NAMED}`, `named ${NAMED}`, `named ${RIGHT}`, `named ${WRONG}`]);
+    expect(calls.filter((c) => c.endsWith('src/old.test.js'))).toEqual([]);
+    expect(sh(repo, 'worktree', 'list').split('\n')).toHaveLength(1);
+  });
+
+  it('names each case that counts against an attempt by its full name, with the cases it ran', async () => {
+    const { runs } = await crossed();
+    expect(verdict(runs, '2', '1')).toEqual({ attempt: '2', rival: '1', ran: 2, failed: [`${RIGHT} > adult > eighteen is adult`], unrun: [], unbound: [OLD] });
+  });
+
+  // 2026-11-09: a right build that did not export `MISSES` read it as `undefined`, and three assertions failed.
+  it('never counts a test that could not run against the build: a name it does not export', async () => {
+    const { runs } = await crossed();
+    const needs = { name: `${NAMED} > limit is eighteen`, why: 'needs LIMIT from ./age.js, which this build has not got' };
+    expect([verdict(runs, '1', '3'), verdict(runs, '2', '3')]).toEqual([
+      { attempt: '1', rival: '3', ran: 2, failed: [], unrun: [needs], unbound: [] },
+      { attempt: '2', rival: '3', ran: 2, failed: [], unrun: [needs], unbound: [] },
+    ]);
+  });
+
+  it('counts a case only where its author passed it, in a file red on the base', async () => {
+    const { runs, calls } = await crossed();
+    expect(verdict(runs, '1', '2')).toEqual({ attempt: '1', rival: '2', ran: 2, failed: [], unrun: [{ name: `${WRONG} > reads ps`, why: "red on its author's checkout too" }], unbound: [] });
+    expect(verdict(runs, '3', '1')?.unbound).toEqual([OLD]);
+    expect(calls.filter((c) => c.endsWith(OLD))).toEqual([`base ${OLD}`]);
+  });
+
+  it('scores each attempt by the rivals of which no counted case failed', async () => {
+    const { repo, calls, runner, done } = await threeAttempts();
+    expect(Object.fromEntries(await crossPassed(repo, done, { runner }))).toEqual({ '1': 2, '2': 1, '3': 2 });
+    expect(calls).toHaveLength(13);
+  });
+});

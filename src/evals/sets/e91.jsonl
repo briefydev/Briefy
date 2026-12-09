@@ -1,0 +1,13 @@
+{"id": "e91-boot", "input": "connect → first frame"}
+{"id": "e91-stream", "input": "the streaming worker starts and reports"}
+{"id": "e91-key-paint", "input": "a keystroke's frame under load"}
+{"id": "e91-wheel-paint", "input": "a wheel notch's frame under load"}
+{"id": "e91-chord-paint", "input": "a tab or pane switch's frame under load"}
+{"id": "e91-dropped", "input": "no frame more than two frames after its input"}
+{"id": "e91-key-rpc", "input": "a keystroke asks the daemon nothing"}
+{"id": "e91-wheel-rpc", "input": "a wheel notch asks the daemon nothing"}
+{"id": "e91-lag", "input": "the loop's drift while rows stream"}
+{"id": "e91-scrolls", "input": "the wheel moves the dock while rows arrive"}
+{"id": "e91-reattach", "input": "/repo add → the frame naming the new repo"}
+{"id": "e91-detector", "input": "the stall detector wrote nothing"}
+{"id": "e91-daemon", "input": "the daemon's own clocks wrote nothing"}

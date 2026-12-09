@@ -1,0 +1,3 @@
+# `bun test` is not this repo's runner (task row 82): see `src/test-bun.ts`. The suite is `npm test` — vitest, on bun.
+[test]
+preload = ["./src/test-bun.ts"]

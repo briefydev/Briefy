@@ -1,0 +1,113 @@
+// S155: `x` in the review pane was the only way to dismiss a finding, and the chat, `briefy say` and an MCP host have no
+// pane. `/dismiss <task> <n> <why>` is typed through the real turn here, and has to land where `x` lands — the same
+// operation (`dismiss.ts dismissal`), the same reason rule — or change nothing at all.
+import { afterEach, describe, expect, it } from 'vitest';
+import { bootHarness, filedTask, offlineFront, turnText } from './fixture.js';
+import { findingsOf } from './findings.js';
+import { listMemories } from '../memory/view.js';
+import { taskIn } from '../memory/store.js';
+import { dismissSaid } from './dismiss.js';
+import { reviewNotes } from './pr-talk.js';
+import { compileMemory } from '../memory/compile.js';
+import { rowNews } from './row-news.js';
+
+const MINE = [
+  { severity: 'blocker', path: 'src/cart.ts', line: 40, claim: 'total() counts a removed item twice' },
+  { severity: 'nit', path: 'src/cart.ts', line: 7, claim: 'name the constant' },
+];
+const THEIRS = [{ severity: 'must-fix', path: 'src/pay.ts', line: 3, claim: 'pay() never settles' }];
+
+type Booted = Awaited<ReturnType<typeof offlineFront>>;
+let open: Booted | null = null;
+afterEach(async () => {
+  await open?.stop();
+  open = null;
+});
+
+/** A front with two reviewed tasks on its board: the one dismissed from, and one whose list must not move. */
+const reviewed = async (): Promise<{ readonly b: Booted; readonly id: string; readonly other: string }> => {
+  const b = await offlineFront();
+  open = b;
+  const id = filedTask(b, 'fix the cart total', { state: 'done', branch: 'briefy/task-1', reviewFindings: JSON.stringify(MINE) });
+  const other = filedTask(b, 'settle payments', { state: 'done', branch: 'briefy/task-2', reviewFindings: JSON.stringify(THEIRS) });
+  return { b, id, other };
+};
+
+/** What a dismissal leaves behind: both lists, and the feedback the curator kept from it. */
+const record = (b: Booted, id: string, other: string): unknown => ({ mine: findingsOf(b.store, id), theirs: findingsOf(b.store, other), feedback: listMemories(b.store, { kind: 'feedback' }).map((m) => m.text) });
+
+/** The line typed against a fresh board, which must come back exactly as it was; what the turn said, and whether it worked. */
+const leftAlone = async (line: (id: string, other: string) => string): Promise<{ readonly ok: boolean; readonly text: string }> => {
+  const { b, id, other } = await reviewed();
+  const before = record(b, id, other);
+  const said = await b.front.run(line(id, other));
+  expect(record(b, id, other)).toEqual(before);
+  return { ok: said.ok, text: turnText(said) };
+};
+
+describe('/dismiss typed, where there is no review pane (S155)', () => {
+  it('updates row and task.row review counts on dismissal while keeping confidence and the reviewed head', async () => {
+    const h = bootHarness();
+    const review = { state: 'reviewed', blocking: 1, other: 1, confidence: 0.85, upTo: 'reviewed-head' } as const;
+    const id = filedTask(h, 'fix the cart total', { reviewFindings: JSON.stringify(MINE), review });
+    const off = rowNews(h.store, h.bus, () => true);
+    try {
+      for (const [at, other] of [[1, 1], [2, 0]] as const) {
+        expect(dismissSaid(h, [id, String(at), 'settled by the owner']).ok).toBe(true);
+        await Promise.resolve();
+        const said = h.seen.findLast((e) => e.type === 'task.row' && e.taskId === id);
+        const want = { ...review, blocking: 0, other };
+        expect([taskIn(h.store, id)?.review, said?.type === 'task.row' ? said.row?.review : undefined]).toEqual([want, want]);
+      }
+      expect(h.seen.filter((e) => e.type === 'task.row' && e.taskId === id)).toHaveLength(2);
+    } finally {
+      off();
+      h.store.close();
+    }
+  });
+
+  // The owner's store, 2026-11-24: 32 dismissals of one project's reviews, every one of them read by every project.
+  it('keeps the reason for the project reviewed alone, and for every review of it', () => {
+    const h = bootHarness('/repos/a');
+    const id = filedTask(h, 'fix the cart total', { reviewFindings: JSON.stringify(MINE) });
+    expect(dismissSaid(h, [id, '1', 'meant']).ok).toBe(true);
+    const note = 'Reviewing src/cart.ts: "total() counts a removed item twice" was dismissed — meant';
+    expect(['/repos/a', '/repos/b'].map((repo) => [reviewNotes(h.store, repo), compileMemory(h.store, repo).feedback])).toEqual([[[note], `- ${note}`], [[], '']]);
+    h.store.close();
+  });
+
+  it('dismisses the nth finding of that task through the pane’s operation, and keeps the reason as given', async () => {
+    const { b, id, other } = await reviewed();
+    const said = await b.front.run(`/dismiss ${id} 1 removal is undone by design`);
+    expect(said.ok && said.value.text).toBe('dismissed: total() counts a removed item twice — kept as feedback so it stops coming back');
+    expect(findingsOf(b.store, id)).toEqual([{ ...MINE[0], superseded: 'removal is undone by design' }, MINE[1]]);
+    expect(findingsOf(b.store, other)).toEqual(THEIRS);
+    expect(listMemories(b.store, { kind: 'feedback' }).map((m) => m.text)).toEqual(['Reviewing src/cart.ts: "total() counts a removed item twice" was dismissed — removal is undone by design']);
+  });
+
+  it('takes the task as #n too', async () => {
+    const { b, id } = await reviewed();
+    const said = await b.front.run(`/dismiss #${id} 2 the house style has none`);
+    expect(said.ok && said.value.text).toContain('dismissed: name the constant');
+    expect(findingsOf(b.store, id)[1]).toEqual({ ...MINE[1], superseded: 'the house style has none' });
+  });
+
+  it('refuses a missing reason by the pane’s own reason rule, and changes nothing', async () => {
+    const said = await leftAlone((id) => `/dismiss ${id} 1`);
+    expect(said.text).toContain('a finding dismissed without a reason comes straight back on the next review — say why');
+    expect(said.ok).toBe(false);
+  });
+
+  it.each([
+    ['a task with no number after it', (id: string) => `/dismiss ${id}`, 'usage: /dismiss <task> <n> <why>'],
+    ['an unknown task', (id: string) => `/dismiss 9${id} 1 meant`, 'has 0 findings; there is no 1'],
+    ['a number past the task’s list', (id: string) => `/dismiss ${id} 3 meant`, 'has 2 findings; there is no 3'],
+    ['another task’s finding, by its number there', (_id: string, other: string) => `/dismiss ${other} 2 meant`, 'has 1 findings; there is no 2'],
+    ['a number that is no number', (id: string) => `/dismiss ${id} first meant`, 'usage: /dismiss <task> <n> <why>'],
+    ['finding zero', (id: string) => `/dismiss ${id} 0 meant`, 'usage: /dismiss <task> <n> <why>'],
+  ])('refuses %s as a refusal, and changes nothing', async (_what, line, why) => {
+    const said = await leftAlone(line);
+    expect(said.text).toContain(why);
+    expect(said.ok).toBe(false);
+  });
+});

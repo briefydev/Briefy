@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Briefy",
+  "version": "0.1.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyuRCET/oYKjfKppsPbPrtISvMmkqC+sTmhJQShjEPMH5pY3YO6x8Nvo7+FbOn31zVO3EulQBx5PiltRBjCAvAVgVLtc7F0jiUDnukQGGNh31iBZrAAHhBhybfo9OKu9wRowMze30B/R9P5u4ekTV1TQMoNiQotQZhPfhCGxIoMPZ6pVpjewp4X6ahpEwAzv5jBdHJCw8OeXGFY6tkkdQtolOSAWSBQQhej2VQzKgfTdikpd/LAXbOoON5SUNWQE4xtMS8b41m565PJ7Go+BNgNnC2sUZuvk4gxq0MCtcanH2I7yZen+vRiAjjBj3TDdX5qkj3LCPh1ivTrqCCnLBAQIDAQAB",
+  "description": "Pairs this browser with the Briefy daemon on this machine: your tabs and your logins, driven from the cockpit.",
+  "minimum_chrome_version": "116",
+  "permissions": ["tabs", "scripting", "storage", "sidePanel", "alarms", "webNavigation", "webRequest", "contextMenus", "debugger", "nativeMessaging", "tabGroups", "downloads"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "options_ui": { "page": "options.html", "open_in_tab": true },
+  "action": { "default_title": "Briefy" },
+  "side_panel": { "default_path": "panel.html" },
+  "content_scripts": [{ "matches": ["<all_urls>"], "js": ["content-pointed.js"], "run_at": "document_start" }]
+}

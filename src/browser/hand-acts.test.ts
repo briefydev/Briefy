@@ -1,0 +1,199 @@
+import { describe, expect, it } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { mkdir, mkdtemp, symlink, writeFile } from 'node:fs/promises';
+import { paths } from '../core/paths.js';
+import { basename, dirname, join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { ok, type Result } from '../core/result.js';
+import { codeAct, dropAct, pasteAct, pointerAct, uploadAct, type Debug } from './hand-acts.js';
+import { chordOf, keysAct } from './hand-keys.js';
+import { runHand, type HandDeps } from './hand-run.js';
+import { handSaid, handStep } from './hand-steps.js';
+import { CDP_DOMAINS } from './protocol.js';
+import { onHost } from '../workers/jail-fixture.js';
+import { onStand } from '../evals/browser-stand.js';
+import { onOwnChrome } from '../evals/own-stand.js';
+import { e150Cases } from '../evals/e150/cases.js';
+import { serveFixture } from '../evals/e150/pages.js';
+
+type Sent = { readonly method: string; readonly params: Record<string, unknown>; readonly wait?: string };
+/** A debugger that keeps every command and answers from a table: a method's answer, and an event for a wait. */
+const recorder = (o: { readonly results?: Record<string, Record<string, unknown>>; readonly events?: Record<string, Record<string, unknown> | null> } = {}): { readonly debug: Debug; readonly sent: Sent[] } => {
+  const sent: Sent[] = [];
+  const debug: Debug = (method, params = {}, wait) => {
+    sent.push({ method, params, ...(wait === undefined ? {} : { wait: wait.event }) });
+    const answer: Result<{ readonly result: Record<string, unknown>; readonly event: Record<string, unknown> | null }, string> = ok({ result: o.results?.[method] ?? {}, event: wait === undefined ? null : (o.events?.[wait.event] ?? null) });
+    return Promise.resolve(answer);
+  };
+  return { debug, sent };
+};
+const types = (sent: readonly Sent[]): string[] => sent.map((s) => `${s.method}${typeof s.params['type'] === 'string' ? `:${s.params['type']}` : ''}`);
+
+// E150, owner 2026-09-24; g113 audit 2026-10-22: these are the five original actual-page groups, with
+// their trusted events, disk download and dialog-field evidence intact. Both standalone backends remain
+// until host execution proves these receiving tests; the debugger recorder below cannot supply that proof.
+onHost.each([
+  { backend: 'extension', run: () => onStand('e150', serveFixture, e150Cases) },
+  { backend: 'own Chrome', run: () => onOwnChrome('e150', serveFixture, e150Cases) },
+])('E150 upload/drop/paste, pointer, trusted keys/code, tabs/files and dialog fields on $backend', async ({ run }) => {
+  const groups = await run();
+  expect(groups.flatMap((g) => g.samples.map((s) => [s.caseId, s.ok, s.metrics.checks, s.metrics.passed]))).toEqual([
+    ['e150-files-in', true, 6, 6],
+    ['e150-pointer', true, 6, 6],
+    ['e150-keys-code', true, 4, 4],
+    ['e150-tabs-files', true, 6, 6],
+    ['e150-dialog-field', true, 2, 2],
+  ]);
+}, 120_000);
+
+// 2026-10-27 23:11: main's full run and a gate's ran E150 at once, and one run's clean-up took the other's download out
+// of the shared Downloads ("the file the page saved is in Downloads: "). Each run saves under a name of its own.
+it('gives each run its own download name, so two runs at once never take each other’s file', () => {
+  const name = (): string => spawnSync(process.execPath, ['-e', `import('${join(import.meta.dirname, '../evals/e150/pages.ts')}').then((m) => console.log(m.INVOICE))`], { encoding: 'utf8' }).stdout.trim();
+  const [a, b] = [name(), name()];
+  expect(a).toMatch(/^briefy-e150-invoice-.+\.txt$/u);
+  expect(a).not.toBe(b);
+});
+
+describe('the browser\'s own hands (2026-09-24: "it should be able to do anything")', () => {
+  it('clicks, double-clicks and right-clicks for real at one point, and drags or draws along a path with the button held', async () => {
+    const one = recorder();
+    await pointerAct(one.debug, [{ x: 10, y: 20 }], { button: 'right', count: 2 });
+    expect(types(one.sent)).toEqual(['Input.dispatchMouseEvent:mouseMoved', 'Input.dispatchMouseEvent:mousePressed', 'Input.dispatchMouseEvent:mouseReleased', 'Input.dispatchMouseEvent:mousePressed', 'Input.dispatchMouseEvent:mouseReleased']);
+    expect(one.sent.slice(1).map((s) => [s.params['button'], s.params['clickCount']])).toEqual([['right', 1], ['right', 1], ['right', 2], ['right', 2]]);
+    const stroke = recorder();
+    await pointerAct(stroke.debug, [{ x: 0, y: 0 }, { x: 100, y: 0 }], { button: 'left', count: 1 });
+    const moves = stroke.sent.filter((s) => s.params['type'] === 'mouseMoved').slice(1);
+    // Carried there in steps a hand takes, the button held all the way, let go at the end.
+    expect(moves.length).toBeGreaterThan(5);
+    expect(moves.every((m) => m.params['buttons'] === 1)).toBe(true);
+    expect(stroke.sent.at(-1)?.params).toMatchObject({ type: 'mouseReleased', x: 100, y: 0 });
+  });
+
+  it('drags the page\'s own draggable as the browser drags it: taken up, carried over, dropped', async () => {
+    const r = recorder({ results: { 'Runtime.evaluate': { result: { value: true } } }, events: { 'Input.dragIntercepted': { data: { items: [], dragOperationsMask: 1 } } } });
+    await pointerAct(r.debug, [{ x: 0, y: 0 }, { x: 50, y: 50 }], { button: 'left', count: 1 });
+    const t = types(r.sent);
+    expect(t).toContain('Input.setInterceptDrags');
+    expect(t).toContain('Input.dispatchDragEvent:drop');
+    expect(t.at(-1)).toBe('Input.setInterceptDrags');
+  });
+
+  it('puts files into the picker a press opens, by the node it opened for, and says when none opened', async () => {
+    const r = recorder({ events: { 'Page.fileChooserOpened': { backendNodeId: 42, mode: 'selectSingle' } } });
+    const took = await uploadAct(r.debug, { x: 5, y: 5 }, ['/tmp/cv.pdf']);
+    expect(took).toEqual(ok('the file picker took cv.pdf'));
+    expect(r.sent.find((s) => s.method === 'DOM.setFileInputFiles')?.params).toEqual({ files: ['/tmp/cv.pdf'], backendNodeId: 42 });
+    expect(r.sent.find((s) => s.wait !== undefined)).toMatchObject({ method: 'Input.dispatchMouseEvent', wait: 'Page.fileChooserOpened' });
+    expect(r.sent.at(-1)?.params).toEqual({ enabled: false });
+    const none = await uploadAct(recorder().debug, { x: 5, y: 5 }, ['/tmp/cv.pdf']);
+    expect(none.ok ? '' : none.error).toMatch(/^no file picker opened there/u);
+    const two = await uploadAct(r.debug, { x: 5, y: 5 }, ['/tmp/a.png', '/tmp/b.png']);
+    expect(two.ok ? '' : two.error).toBe('that picker takes one file, and 2 were given');
+  });
+
+  it('drops files as from the desktop, and pastes text where the page leaves the paste alone', async () => {
+    const d = recorder();
+    await dropAct(d.debug, { x: 1, y: 2 }, ['/tmp/a.png']);
+    expect(types(d.sent)).toEqual(['Input.dispatchDragEvent:dragEnter', 'Input.dispatchDragEvent:dragOver', 'Input.dispatchDragEvent:drop']);
+    expect(d.sent[2]?.params['data']).toMatchObject({ files: ['/tmp/a.png'] });
+    const left = recorder({ results: { 'Runtime.evaluate': { result: { value: 'left' } } } });
+    await pasteAct(left.debug, { text: 'hello', files: [] });
+    expect(left.sent.map((s) => s.method)).toEqual(['Runtime.evaluate', 'Input.insertText']);
+    const taken = recorder({ results: { 'Runtime.evaluate': { result: { value: 'taken' } } } });
+    expect(await pasteAct(taken.debug, { text: '', files: [{ name: 'a.png', type: 'image/png', base64: 'AA==' }] })).toEqual(ok('pasted a.png'));
+    expect(taken.sent.map((s) => s.method)).toEqual(['Runtime.evaluate']);
+  });
+
+  it('reads back what code in the page returned, and what it threw', async () => {
+    const r = recorder({ results: { 'Runtime.evaluate': { result: { value: { n: 3 } } } } });
+    expect(await codeAct(r.debug, 'return {n: 3}')).toEqual(ok('the code returned: {"n":3}'));
+    expect(r.sent[0]?.params).toMatchObject({ awaitPromise: true, returnByValue: true, userGesture: true });
+    const threw = recorder({ results: { 'Runtime.evaluate': { exceptionDetails: { exception: { description: 'ReferenceError: x is not defined\n at …' } } } } });
+    const got = await codeAct(threw.debug, 'return x');
+    expect(got.ok ? '' : got.error).toBe('the code threw: ReferenceError: x is not defined');
+  });
+
+  it('presses real keys: a chord\'s modifiers as flags, mod as the platform\'s command key, a character typed', async () => {
+    expect(chordOf('ctrl+shift+k', { mac: false })).toEqual(ok({ modifiers: 10, key: { key: 'k', code: 'KeyK', keyCode: 75, text: 'k' } }));
+    expect(chordOf('mod+z', { mac: true }).ok && chordOf('mod+z', { mac: true })).toMatchObject({ value: { modifiers: 4 } });
+    expect(chordOf('mod+z', { mac: false })).toMatchObject({ value: { modifiers: 2 } });
+    expect(chordOf('hyper+x', { mac: true }).ok).toBe(false);
+    const r = recorder();
+    await keysAct(r.debug, 'ArrowDown', { times: 2, mac: true });
+    expect(types(r.sent)).toEqual(['Input.dispatchKeyEvent:rawKeyDown', 'Input.dispatchKeyEvent:keyUp', 'Input.dispatchKeyEvent:rawKeyDown', 'Input.dispatchKeyEvent:keyUp']);
+    const a = recorder();
+    await keysAct(a.debug, 'a', { times: 1, mac: true });
+    expect(a.sent[0]?.params).toMatchObject({ type: 'keyDown', text: 'a' });
+    const undo = recorder();
+    await keysAct(undo.debug, 'mod+z', { times: 1, mac: true });
+    expect(undo.sent[0]?.params).toMatchObject({ type: 'rawKeyDown', modifiers: 4 });
+  });
+
+  it('finds a point on an element\'s box as it is now — scrolled into view first — and checks the files are on disk', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'briefy-hands-'));
+    const cv = join(dir, 'cv.pdf');
+    await writeFile(cv, 'pdf');
+    const r = recorder({ events: { 'Page.fileChooserOpened': { backendNodeId: 7, mode: 'selectSingle' } } });
+    let scrolled = 0;
+    const readRefs: string[] = [];
+    const deps: HandDeps = {
+      debug: r.debug,
+      boxes: (ref) => {
+        readRefs.push(ref);
+        return Promise.resolve(ok({ refs: [{ ref: 'e3', box: scrolled === 0 ? { x: 0, y: 900, w: 100, h: 40 } : { x: 0, y: 100, w: 100, h: 40 } }], view: { w: 800, h: 600 } }));
+      },
+      scroll: () => { scrolled += 1; return Promise.resolve(); },
+      mac: true,
+    };
+    expect(await runHand(deps, { step: 'upload', ref: 'e3', files: [cv] })).toEqual(ok('the file picker took cv.pdf'));
+    expect(scrolled).toBe(1);
+    expect(readRefs).toEqual(['e3', 'e3']);
+    expect(r.sent.find((s) => s.params['type'] === 'mousePressed')?.params).toMatchObject({ x: 50, y: 120 });
+    const missing = await runHand(deps, { step: 'upload', ref: 'e3', files: [join(dir, 'nope.pdf')] });
+    expect(missing.ok ? '' : missing.error).toMatch(/nope\.pdf: no such file$/u);
+    const relative = await runHand(deps, { step: 'drop', ref: 'e3', files: ['cv.pdf'] });
+    expect(relative.ok ? '' : relative.error).toBe('cv.pdf: a file is named by its full path');
+    const stale = await runHand(deps, { step: 'drag', ref: 'e9', to: { x: 1, y: 1 } });
+    expect(stale.ok ? '' : stale.error).toBe('e9 is stale: the page no longer has it');
+  });
+
+  it('never reads into a page what the jail keeps from a worker: Briefy\'s own home, a key, a login — not through a link either', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'briefy-hands-'));
+    await mkdir(paths.home, { recursive: true });
+    const key = join(paths.home, 'secrets.key');
+    await writeFile(key, 'sealed');
+    const link = join(dir, 'harmless.pdf');
+    await symlink(key, link);
+    // Refused before a box is asked for or a byte is read: nothing reaches the page.
+    const r = recorder();
+    const deps: HandDeps = { debug: r.debug, boxes: () => Promise.reject(new Error('no box is asked for')), scroll: () => Promise.resolve(), mac: true };
+    for (const files of [[key], [link], [join('~', '.ssh', 'id_rsa')], [join('~', '.aws', 'credentials')]]) {
+      const got = await runHand(deps, { step: 'upload', ref: 'e3', files });
+      expect(got.ok ? '' : got.error).toMatch(/: the jail keeps it from every worker, and Briefy reads none of those into a page — attach it by hand$/u);
+      const pasted = await runHand(deps, { step: 'paste', files });
+      expect(pasted.ok).toBe(false);
+    }
+    // …nor by a name in another case, which a case-blind disk opens all the same (macOS): refused, or not there.
+    const shouted = join(dirname(paths.home), basename(paths.home).toUpperCase(), 'secrets.key');
+    for (const step of ['upload', 'paste'] as const) expect((await runHand(deps, { step, ref: 'e3', files: [shouted] })).ok).toBe(false);
+    expect(r.sent).toEqual([]);
+  });
+
+  it('parses every hand the planner may write, says each in a line, and the extension passes the same domains', () => {
+    const steps = [
+      { step: 'pointer', path: [{ ref: 'e1', dx: 0.1 }, { x: 5, y: 6 }], button: 'right' },
+      { step: 'drag', ref: 'e4', to: { ref: 'e9' } },
+      { step: 'upload', ref: 'e7', files: ['/Users/a/cv.pdf'] },
+      { step: 'paste', text: 'hi' },
+      { step: 'keys', text: 'mod+z', times: 3 },
+      { step: 'wheel', ref: 'e2', deltaY: 300 },
+      { step: 'code', js: 'return 1' },
+    ].map((s) => handStep.parse(s));
+    expect(steps.map(handSaid)).toEqual(['right e1 → 5,6', 'e4 → e9', 'e7 cv.pdf', 'focus "hi"', 'mod+z ×3', 'e2 0,300', '8 chars']);
+    expect(handStep.safeParse({ step: 'upload', ref: 'e7', files: [] }).success).toBe(false);
+    const ext = readFileSync(join(import.meta.dirname, '../../extension/debug.ts'), 'utf8');
+    expect(ext).toContain(`DOMAINS: readonly string[] = [${CDP_DOMAINS.map((d) => `'${d}'`).join(', ')}]`);
+  });
+});

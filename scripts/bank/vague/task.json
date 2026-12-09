@@ -1,0 +1,5 @@
+{
+  "what": "Vague request that needs a sensible default (empty repo)",
+  "git": "repo",
+  "prompt": "make me something that shows which folders here take up the most space"
+}

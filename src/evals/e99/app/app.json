@@ -1,0 +1,12 @@
+{
+  "expo": {
+    "name": "Briefy Fixture",
+    "slug": "briefy-fixture",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "ios": { "bundleIdentifier": "dev.briefy.fixture", "supportsTablet": false },
+    "android": { "package": "dev.briefy.fixture" }
+  }
+}

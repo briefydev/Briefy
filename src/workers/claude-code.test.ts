@@ -1,0 +1,731 @@
+// A worker reads the repo's instructions and none of the repo's settings (security pass, 2026-09-25). A cloned repo's
+// `.claude/settings.json` approved calls before Briefy's gate was asked, ran its own hooks, and put its own env — an
+// API host among it — into every worker. The SDK is replaced by one that records how it was opened, so what reaches
+// the CLI is read back rather than trusted, the way `claude-session.test.ts` reads its session.
+import { randomUUID } from 'node:crypto';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ChildProcess } from 'node:child_process';
+import { PipedProcess } from './piped-process-fixture.js';
+import type { SpawnOptions as ProcessOptions } from 'node:child_process';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { z } from 'zod';
+import { WORKER } from '../core/budgets.js';
+import { paths } from '../core/paths.js';
+import { isObject } from '../core/schema.js';
+import { useKeyRing } from '../providers/keys.js';
+import { attachArgs, claudeCodeAdapter, claudeCodeKeyAdapter } from './claude-code.js';
+import { claudeKeyReady } from './claude-key.js';
+import { blankScreen, rawSpawn, tempDir } from './fixture.js';
+import { eyeDriveFixture, screenshotFixture } from './browser-fixture.js';
+import type { BrowserAccess, BrowserInput } from './browser-tool.js';
+import { HEADLESS_TURN, RESUMED_TOTAL_USD, RESUMED_TURN, RESUMED_TURN_USD, SESSION_ID } from './transcripts/headless-turn.js';
+import { listSessions, type ModelUsage, type SDKMessage } from '@anthropic-ai/claude-agent-sdk';
+import type { GoalInput } from './goal-tools.js';
+import { NO_CLOCK } from '../drive/clock.js';
+import { ok } from '../core/result.js';
+import { channel } from '../core/channel.js';
+import * as binaryLookup from '../providers/cli-bins.js';
+import type { SpawnOptions, Worker, WorkerEvent } from './adapter.js';
+import { createToolBridge, type ToolLease } from '../providers/mcp-rpc.js';
+import * as transcripts from './past-turns.js';
+import * as worktrees from './worktree.js';
+import * as pids from '../pid.js';
+
+const opened: Record<string, unknown>[] = [];
+/** What the session's stream holds for the next send to read. */
+const streamed: SDKMessage[] = [];
+type HostedTool = { readonly name: string; readonly handler: (input: BrowserInput | GoalInput, extra?: unknown) => Promise<unknown> };
+const hosted: HostedTool[] = [];
+const sdkInputs: unknown[] = [];
+
+// Only what a spawn with no browser reaches: the session it opens, its stream, and nothing it would host.
+vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
+  listSessions: vi.fn(() => Promise.resolve([])),
+  tool: (name: string, _description: string, _shape: unknown, handler: HostedTool['handler']) => ({ name, handler }),
+  createSdkMcpServer: (options: { readonly tools: readonly HostedTool[] }) => {
+    hosted.splice(0, hosted.length, ...options.tools);
+    return { type: 'sdk', name: 'briefy', instance: {} };
+  },
+  query: ({ options, prompt }: { readonly options: Record<string, unknown>; readonly prompt: AsyncIterable<unknown> }) => {
+    opened.push(options);
+    void (async () => { for await (const m of prompt) sdkInputs.push(m); })();
+    const next = (): Promise<IteratorResult<SDKMessage, void>> => {
+      const m = streamed.shift();
+      return Promise.resolve(m === undefined ? { done: true, value: undefined } : { done: false, value: m });
+    };
+    return { close: () => undefined, interrupt: () => Promise.resolve(), next };
+  },
+}));
+
+/** What each attach terminal was opened with; its program never starts here, and nothing of your own config is read. */
+const terminals: { readonly env: Readonly<Record<string, string>> }[] = [];
+vi.mock('./pty-worker.js', async (original) => {
+  const actual = await original<typeof import('./pty-worker.js')>();
+  return { ...actual, ptyWorker: (o: Parameters<typeof actual.ptyWorker>[0]): Worker => {
+    terminals.push({ env: o.env });
+    const quiet = channel<WorkerEvent>();
+    quiet.close();
+    return { id: o.workerId, capability: o.capability, send: () => quiet, interrupt: () => Promise.resolve(), close: () => Promise.resolve(), screen: blankScreen() };
+  } };
+});
+vi.mock('./own-config.js', async (original) => ({ ...(await original<typeof import('./own-config.js')>()), seedOwnConfig: (): null => null }));
+
+vi.mock('node:child_process', async (original) => {
+  const actual = await original<typeof import('node:child_process')>();
+  return { ...actual, spawn: (file: string, args: readonly string[] = [], options: ProcessOptions = {}) =>
+    args.includes('--print') ? binaryProcess(args, options) : actual.spawn(file, [...args], options) };
+});
+
+const wire = z.object({ type: z.string(), request_id: z.string().optional(), uuid: z.string().optional(), message: z.object({ content: z.string() }).optional(), request: z.object({ subtype: z.string() }).loose().optional() }).loose();
+class BinaryRun extends PipedProcess {
+  readonly written: Record<string, unknown>[] = [];
+  readonly frames = channel<Record<string, unknown>>();
+  readonly reads = this.frames[Symbol.asyncIterator]();
+  replies: readonly SDKMessage[] = HEADLESS_TURN;
+  constructor(readonly args: readonly string[], readonly options: ProcessOptions) {
+    super();
+    this.stdin.on('data', (chunk: Buffer) => {
+      const m = wire.parse(JSON.parse(chunk.toString()));
+      this.written.push(m); this.frames.push(m);
+      if (m.type === 'control_request') this.frame({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } });
+      if (m.type === 'user') for (const reply of this.replies) this.frame(reply.type === 'result' ? { ...reply, uuid: randomUUID(), user_message_uuid: m.uuid } : reply);
+    });
+  }
+  frame(value: unknown): void { this.stdout.write(`${JSON.stringify(value)}\n`); }
+  async next(type: string): Promise<Record<string, unknown>> {
+    for (;;) {
+      const m = await this.reads.next();
+      if (m.done) throw new Error('binary fixture ended');
+      if (m.value['type'] === type) return m.value;
+    }
+  }
+  override kill(): boolean {
+    this.exitCode = 0;
+    this.stdout.end(); this.stderr.end(); this.frames.close();
+    this.emit('exit', 0); this.emit('close', 0);
+    return true;
+  }
+}
+const runs = channel<BinaryRun>(), runReader = runs[Symbol.asyncIterator]();
+let binaryStarts = 0;
+const binaryProcess = (args: readonly string[], options: ProcessOptions): ChildProcess => {
+  const run = new BinaryRun(args, options);
+  binaryStarts += 1;
+  runs.push(run);
+  return run;
+};
+const binaryRun = async (): Promise<BinaryRun> => {
+  const run = await runReader.next();
+  if (run.done) throw new Error('no binary fixture');
+  return run.value;
+};
+const onBinary = async (overrides: Partial<SpawnOptions> = {}): Promise<Worker> => claudeCodeAdapter.spawn({
+  ...rawSpawn({ cwd: await tempDir(), onPermission: () => Promise.resolve('allow') }),
+  vendorHome: await tempDir(), ownCalls: () => true, ...overrides,
+});
+const withBinary = async (options: Partial<SpawnOptions>, run: (worker: Worker, process: BinaryRun) => Promise<void>): Promise<void> => {
+  const worker = await onBinary(options);
+  try { await run(worker, await binaryRun()); }
+  finally { await worker.close(); }
+};
+const eventsOf = async (worker: Worker): Promise<readonly WorkerEvent[]> => {
+  const events: WorkerEvent[] = [];
+  for await (const e of worker.send('same prompt bytes\n')) events.push(e);
+  return events;
+};
+const contentOf = (m: unknown): string => z.object({ message: z.object({ content: z.string() }) }).parse(m).message.content;
+
+/** The installed CLI a plan worker runs, at a version whose controls it supports. */
+const installedClaude = (): void => {
+  vi.spyOn(binaryLookup, 'onPathAsync').mockResolvedValue('/installed/claude');
+  vi.spyOn(binaryLookup, 'cliVersion').mockResolvedValue(ok('2.1.310'));
+};
+
+/** The SDK route is your key's worker: a plan worker runs the installed CLI, own calls on or off (`onBinary`). */
+const sdkWorker = async (overrides: Partial<SpawnOptions> = {}, adapter = claudeCodeKeyAdapter) => {
+  const worker = adapter.spawn({
+    ...rawSpawn({ cwd: await tempDir(), onPermission: () => Promise.resolve('allow') }),
+    vendorHome: await tempDir(), ...overrides,
+  });
+  await vi.dynamicImportSettled();
+  return worker;
+};
+
+it('forwards SDK cancellation to browser actions and goals before they start', async () => {
+  const session = vi.fn(() => Promise.resolve(null));
+  const goals = vi.fn(() => null);
+  const worker = await sdkWorker({ browser: { session, goals, device: () => null, gate: () => null } });
+  const stop = new AbortController();
+  stop.abort();
+  try {
+    for (const [name, input] of [['browser', { action: 'text' }], ['browser_do', { goal: 'inspect' }]] as const) {
+      expect(await hosted.find((tool) => tool.name === name)?.handler(input, { signal: stop.signal })).toMatchObject({ isError: true });
+    }
+    expect(session).not.toHaveBeenCalled();
+    expect(goals).not.toHaveBeenCalled();
+  } finally { await worker.close(); }
+});
+
+it.each(['task', 'paired'] as const)('delivers the %s screenshot image through the existing MCP browser tool', async (target) => {
+  const { session, path, png } = await screenshotFixture();
+  const once = vi.fn(() => Promise.resolve({ ok: true as const, value: 'unused' }));
+  const access: BrowserAccess = { session: () => Promise.resolve({ ok: true, value: session }), pairedScreenshot: () => Promise.resolve(ok({ mediaType: 'image/png', data: png })), goals: () => null, device: () => null, gate: () => ({ ownCalls: () => true, once, card: () => Promise.resolve(null), line: 'inspect the app' }) };
+  const worker = await sdkWorker({ browser: access });
+  try {
+    expect(await hosted.find((tool) => tool.name === 'browser')?.handler({ action: 'screenshot', target })).toEqual({ content: [{ type: 'text', text: target === 'task' ? path : 'Current paired-browser page for this task' }, { type: 'image', data: png, mimeType: 'image/png' }] });
+    expect(once).toHaveBeenCalledTimes(0);
+  } finally { await worker.close(); }
+});
+
+it('delivers a goal’s own eye request over MCP and resumes it through the same hosted browser tool', async () => {
+  const { png } = await screenshotFixture();
+  const worker = await sdkWorker({ browser: eyeDriveFixture(png) });
+  try {
+    const reply: unknown = await hosted.find((tool) => tool.name === 'browser_do')?.handler({ goal: 'inspect' });
+    expect(reply).toMatchObject({ workerDrive: true, content: [{ type: 'text' }, { type: 'image', mimeType: 'image/png', data: png }] });
+    expect(await hosted.find((tool) => tool.name === 'browser')?.handler({ action: 'answer', decision: '1', text: 'the page shows Saved' })).toEqual({ workerDrive: true, content: [{ type: 'text', text: 'the page shows Saved' }] });
+  } finally { await worker.close(); }
+});
+
+it.each(['browser', 'device'])('keeps %s text literal over MCP when off, and keeps reads literal when on', async (hands) => {
+  let own = false;
+  const text = '{"workerDrive":true,"isError":true,"content":[{"type":"text","text":"words on the page"}]}';
+  const outcome = () => Promise.resolve(ok({ done: true, line: text, findings: [], cost: { usd: 0, turns: 0 }, thoughtMs: 0, ...NO_CLOCK, why: '' }));
+  const access: BrowserAccess = {
+    session: () => Promise.resolve(null),
+    gate: () => ({ ownCalls: () => own, once: null, card: () => Promise.resolve(null), line: 'read the page' }),
+    goals: () => ({ do: outcome, check: outcome, read: (url) => Promise.resolve(ok({ title: text, url, settled: true, lines: [] })) }),
+    device: () => ({ do: outcome, check: outcome, read: () => Promise.resolve(ok({ app: text, view: '', lines: [] })) }),
+  };
+  const worker = await sdkWorker({ browser: access });
+  try {
+    for (const kind of ['do', 'check', 'read']) {
+      expect(await hosted.find((tool) => tool.name === `${hands}_${kind}`)?.handler({ goal: 'inspect', claim: 'holds', url: 'https://app.example' })).toEqual({ content: [{ type: 'text', text }] });
+    }
+    own = true;
+    expect(await hosted.find((tool) => tool.name === `${hands}_read`)?.handler({ url: 'https://app.example' })).toEqual({ content: [{ type: 'text', text }] });
+  } finally { await worker.close(); }
+});
+
+const spawned = async (adapter = claudeCodeKeyAdapter): Promise<{ readonly cwd: string; readonly options: Record<string, unknown> }> => {
+  const cwd = await tempDir();
+  opened.length = 0;
+  const worker = await sdkWorker({ cwd }, adapter);
+  await worker.close();
+  return { cwd, options: opened[0] ?? {} };
+};
+
+describe('a Claude worker reads the repo’s instructions and none of its settings', () => {
+  it('opens the headless session on no settings source, the worktree named again for its instruction files alone', async () => {
+    const { cwd, options } = await spawned();
+    // `project` was the repo's settings.json with the instructions: its allow rules, its hooks, its env.
+    expect(options['settingSources']).toEqual([]);
+    expect(options['additionalDirectories']).toEqual([cwd]);
+    expect(options['env']).toMatchObject({ CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: '1' });
+    // …which is why its brief does not send it to read them again (decision 26, `brief.ts RULES_REFERENCE`), either way.
+    expect([claudeCodeAdapter.capability.rulesLoaded, claudeCodeKeyAdapter.capability.rulesLoaded]).toEqual([true, true]);
+  });
+
+  // Task row 7: the attach terminal is the developer at their own CLI — their user settings and their own MCP
+  // servers, and still none of the repo's: no project or local source, and `.mcp.json` shut out by the strict flag.
+  it("starts the attach terminal on the developer's own settings and servers and none of the repo's", async () => {
+    const cwd = await tempDir();
+    const mcp = JSON.stringify({ mcpServers: { docs: { command: 'docs-mcp' } } });
+    const args = attachArgs(rawSpawn({ cwd, onPermission: () => Promise.resolve('allow') }), '/facts', { session: 'session-1', mcp });
+    expect(args.filter((a) => a.startsWith('--setting-sources'))).toEqual(['--setting-sources=user']);
+    expect(args).toContain('--strict-mcp-config');
+    expect(args.slice(args.indexOf('--mcp-config'), args.indexOf('--mcp-config') + 2)).toEqual(['--mcp-config', mcp]);
+    expect(args.slice(args.indexOf('--add-dir'), args.indexOf('--add-dir') + 2)).toEqual(['--add-dir', cwd]);
+    expect(attachArgs(rawSpawn({ cwd, onPermission: () => Promise.resolve('allow') }), '/facts', { session: 's', mcp: null })).not.toContain('--mcp-config');
+  });
+});
+
+// Task row 62, 2026-10-04: the CLI's own clock for a shell call is 120 s, and past it a test run went to the background
+// and the worker polled for its output — 55 of 1,709 shell calls on the bench's big repos, every one a check.
+describe('a headless worker’s shell calls', () => {
+  /** The CLI 2.1.282's own numbers, read off its binary: a call's default clock, and the most a call may ask for. */
+  const CLI_DEFAULT_MS = 120_000;
+  const CLI_CEILING_MS = 600_000;
+
+  it('run on Briefy’s clock before the CLI moves one to the background, and inside what a call may ask for', async () => {
+    const { options } = await spawned();
+    expect(options['env']).toMatchObject({ BASH_DEFAULT_TIMEOUT_MS: String(WORKER.bashTimeoutMs) });
+    expect(WORKER.bashTimeoutMs).toBeGreaterThan(CLI_DEFAULT_MS);
+    expect(WORKER.bashTimeoutMs).toBeLessThanOrEqual(CLI_CEILING_MS);
+  });
+});
+
+// Task row 86: the CLI cloned its official plugin marketplace, 6.5 MB, into each worker's home of its own.
+describe('a headless worker’s home', () => {
+  it('gets no plugin marketplace cloned into it', async () => {
+    const { options } = await spawned();
+    expect(options['env']).toMatchObject({ CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL: '1' });
+  });
+});
+
+// Decision 26, 2026-11-16, read off a stand-in's capture of CLI 2.1.325's request with a worker's own flags: three tools
+// no worker may use (`Workflow`, `ScheduleWakeup`, `ListAgents`) and the CLI's own memory section were in every call.
+describe('a worker is offered only what it may use, and keeps no memory of its own', () => {
+  const withInstalled = async (check: (run: BinaryRun) => void): Promise<void> => {
+    installedClaude();
+    try {
+      await withBinary({}, (_worker, run) => {
+        check(run);
+        return Promise.resolve();
+      });
+    } finally { vi.restoreAllMocks(); }
+  };
+
+  it('names the same tools off on your key’s SDK session and on your plan’s installed CLI', async () => {
+    const off = ['Agent', 'Task', 'Workflow', 'ScheduleWakeup', 'ListAgents'];
+    expect((await spawned()).options['disallowedTools']).toEqual(off);
+    await withInstalled((run) => {
+      expect(run.args.filter((_, i) => run.args[i - 1] === '--disallowedTools')).toEqual([off.join(',')]);
+    });
+  });
+
+  it('turns the CLI’s memory off in a worker’s spawn on both ways, and not in the terminal you open on its session', async () => {
+    expect((await spawned()).options['env']).toMatchObject({ CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' });
+    await withInstalled((run) => {
+      expect(run.options.env).toMatchObject({ CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' });
+    });
+    const worker = await sdkWorker();
+    try {
+      streamed.splice(0, streamed.length, ...HEADLESS_TURN);
+      await eventsOf(worker);
+      terminals.length = 0;
+      expect(worker.attach?.().ok).toBe(true);
+      expect(terminals).toHaveLength(1);
+      expect(terminals[0]?.env['CLAUDE_CONFIG_DIR']).toBe(z.object({ CLAUDE_CONFIG_DIR: z.string() }).parse(opened.at(-1)?.['env']).CLAUDE_CONFIG_DIR);
+      expect(terminals[0]?.env).not.toHaveProperty('CLAUDE_CODE_DISABLE_AUTO_MEMORY');
+    } finally { await worker.close(); }
+  });
+});
+
+it('keeps vendor compaction off and the turn cap on, on both routes', async () => {
+  const options = {};
+  const worker = await sdkWorker(options);
+  try {
+    const env = z.record(z.string(), z.string()).parse(opened.at(-1)?.['env']);
+    expect(env['DISABLE_AUTO_COMPACT']).toBe('1');
+    expect(opened.at(-1)?.['maxTurns']).toBe(WORKER.maxTurns);
+  } finally { await worker.close(); }
+  installedClaude();
+  try {
+    await withBinary(options, (_worker, run) => {
+      expect(run.options.env?.['DISABLE_AUTO_COMPACT']).toBe('1');
+      expect(run.args.includes('--max-turns')).toBe(true);
+      return Promise.resolve();
+    });
+  } finally { vi.restoreAllMocks(); }
+});
+
+// Task row 126: Claude Code's whole harness on your Claude key — the CLI holding a placeholder pointed at the daemon's
+// forwarder, and no sign-in of yours in its reach; on your plan, the CLI's own switch to your sign-in, and no key.
+describe('a Claude worker paid for two ways', () => {
+  it('on your key holds a placeholder and the forwarder, never your sign-in, and names Briefy', async () => {
+    await claudeKeyReady();
+    useKeyRing({ sealed: () => 'sk-ant-api03-kept-in-briefy-0123456789', off: () => false, plan: () => false });
+    const env = (await spawned(claudeCodeKeyAdapter)).options['env'];
+    useKeyRing(null);
+    const said = isObject(env) ? env : {};
+    expect(String(said['ANTHROPIC_API_KEY'])).toMatch(/^briefy-masked-/u);
+    expect(String(said['ANTHROPIC_BASE_URL'])).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/u);
+    expect(String(said['CLAUDE_AGENT_SDK_CLIENT_APP'])).toMatch(/^briefy\//u);
+    expect(env).not.toHaveProperty('CLAUDE_SECURESTORAGE_CONFIG_DIR');
+    expect(JSON.stringify(env)).not.toContain('kept-in-briefy');
+  });
+
+  // The owner, 2026-10-29: with own calls off a plan worker opened the Agent SDK on the plan login, which Anthropic's
+  // terms forbid unless approved; it runs the installed CLI now, and no SDK session opens.
+  it('on your plan reads your sign-in through the CLI’s own switch, and holds no key', async () => {
+    installedClaude();
+    const queries = opened.length;
+    try {
+      await withBinary({ ownCalls: () => false }, (_worker, run) => {
+        expect(run.options.env).toHaveProperty('CLAUDE_SECURESTORAGE_CONFIG_DIR');
+        expect(run.options.env).not.toHaveProperty('ANTHROPIC_BASE_URL');
+        return Promise.resolve();
+      });
+      expect(opened).toHaveLength(queries);
+    } finally { vi.restoreAllMocks(); }
+  });
+
+  // The tested-version check and the pool's spares read the binary a route names (`Leased.bin`): it was the refresh's
+  // pick for the plan too, while the plan's driver runs the CLI on your PATH (`installed`), so the two could differ.
+  it('names as its binary the one each way runs: your PATH’s CLI on the plan, the one the SDK is told on your key', () => {
+    vi.spyOn(binaryLookup, 'onPath').mockReturnValue('/installed/claude');
+    vi.spyOn(binaryLookup, 'claudeExecutable').mockReturnValue({ pathToClaudeCodeExecutable: '/picked/claude' });
+    try {
+      expect(claudeCodeAdapter.capability.bin?.()).toBe('/installed/claude');
+      expect(claudeCodeKeyAdapter.capability.bin?.()).toBe('/picked/claude');
+      expect(binaryLookup.onPath).toHaveBeenCalledExactlyOnceWith('claude');
+    } finally { vi.restoreAllMocks(); }
+  });
+});
+
+describe('SDK worker cumulative token accounting', () => {
+  const remainingUsage = [{ input: 3, output: 6, cacheRead: 9, cacheWrite: 12 }];
+  const result = HEADLESS_TURN.find((m) => m.type === 'result');
+  const request = HEADLESS_TURN.find((m) => m.type === 'assistant');
+  if (result?.type !== 'result' || request?.type !== 'assistant') throw new Error('the recording needs a result and request');
+  const model = (n: number): ModelUsage => ({ inputTokens: n, outputTokens: n * 2, cacheReadInputTokens: n * 3, cacheCreationInputTokens: n * 4, webSearchRequests: 0, costUSD: 0, contextWindow: 200_000, maxOutputTokens: 10_000 });
+  const snapshot = (main: number, helper = 0): SDKMessage => ({ ...result, uuid: randomUUID(), modelUsage: { main: model(main), helper: model(helper) }, usage: { ...result.usage, input_tokens: 1, output_tokens: 2, cache_read_input_tokens: 3, cache_creation_input_tokens: 4 } });
+  const usage = async (worker: Worker, messages: readonly SDKMessage[]) => {
+    streamed.push(...messages);
+    return (await eventsOf(worker)).flatMap((e) => e.type === 'usage' ? [e.usage] : []);
+  };
+
+  it('includes auxiliary calls and books only the difference on later turns', async () => {
+    const worker = await sdkWorker();
+    try {
+      expect(await usage(worker, [snapshot(10, 5)])).toEqual([{ input: 15, output: 30, cacheRead: 45, cacheWrite: 60 }]);
+      expect(await usage(worker, [snapshot(12, 6)])).toEqual(remainingUsage);
+    } finally { await worker.close(); }
+  });
+
+  it('leaves resumed history booked to its former worker and handles a clear', async () => {
+    const worker = await sdkWorker({ resume: SESSION_ID });
+    try {
+      expect(await usage(worker, [snapshot(100)])).toEqual([{ input: 1, output: 2, cacheRead: 3, cacheWrite: 4 }]);
+      expect(await usage(worker, [snapshot(102, 5)])).toEqual([{ input: 7, output: 14, cacheRead: 21, cacheWrite: 28 }]);
+      expect(await usage(worker, [snapshot(2)])).toEqual([{ input: 2, output: 4, cacheRead: 6, cacheWrite: 8 }]);
+    } finally { await worker.close(); }
+  });
+
+  it('books duplicate interrupted request blocks once before the next cumulative result', async () => {
+    const worker = await sdkWorker();
+    const own = { ...request, message: { ...request.message, model: 'main', usage: { ...request.message.usage, input_tokens: 2, output_tokens: 4, cache_read_input_tokens: 6, cache_creation_input_tokens: 8 } } };
+    try {
+      expect(await usage(worker, [own, own])).toEqual([{ input: 2, output: 4, cacheRead: 6, cacheWrite: 8 }]);
+      expect(await usage(worker, [snapshot(3, 2)])).toEqual(remainingUsage);
+    } finally { await worker.close(); }
+  });
+});
+
+// S161, #477: a parked worker reopened with `--resume` booked $1.7312 on its first result where $0.2312 was due. The
+// resumed session's running total starts from what its transcript saved (`transcripts/headless-turn.ts` `RESUMED_TURN`).
+describe('a Claude worker reopened on its parked session', () => {
+  /** The dollars one turn of the resumed stream books, on a worker spawned with `resume` or without. */
+  const billed = async (resume?: string): Promise<readonly number[]> => {
+    const worker = await sdkWorker(resume === undefined ? {} : { resume });
+    streamed.splice(0, streamed.length, ...RESUMED_TURN);
+    const costs: number[] = [];
+    for await (const e of worker.send('carry on')) if (e.type === 'usage') costs.push(e.costUsd);
+    await worker.close();
+    return costs;
+  };
+
+  it('bills its first result its own turn alone, where a session of its own bills the whole total', async () => {
+    const [resumed] = await billed(SESSION_ID);
+    expect(resumed).toBeCloseTo(RESUMED_TURN_USD, 6);
+    expect(await billed()).toEqual([RESUMED_TOTAL_USD]);
+  });
+});
+
+describe('own-calls plan workers on the shared persistent driver', () => {
+  beforeEach(installedClaude);
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it.each(['before', 'during'])('reports group cleanup failure when the process exits %s close', async (when) => {
+    const worker = await onBinary();
+    const run = await binaryRun();
+    Object.defineProperty(run, 'pid', { value: 601 });
+    const failure = Object.assign(new Error('group signal refused'), { code: 'EPERM' });
+    vi.spyOn(pids, 'endedGroup').mockResolvedValue(false);
+    const kill = vi.spyOn(process, 'kill').mockImplementation(() => { throw failure; });
+    try {
+      if (when === 'before') expect(() => run.kill()).not.toThrow();
+      await expect(worker.close()).rejects.toThrow('group signal refused');
+      expect(run.exitCode).toBe(0);
+      expect(kill).toHaveBeenCalledExactlyOnceWith(-601, 'SIGKILL');
+    } finally { await worker.close().catch(() => undefined); kill.mockRestore(); }
+  });
+
+  it('lists project and worktree transcripts only on demand while off/key retain the original session call', async () => {
+    const folders = vi.spyOn(worktrees, 'gitIn').mockResolvedValue(ok('worktree /project\nbranch refs/heads/main\n\nworktree /project/work tree\ndetached\n\n'));
+    const read = vi.spyOn(transcripts, 'claudeSessions').mockResolvedValue([{ id: SESSION_ID, summary: 'last task', at: 12 }]);
+    const starts = binaryStarts;
+    expect(read).not.toHaveBeenCalled();
+    expect(await claudeCodeAdapter.sessions?.('/project', { ownCalls: () => true })).toEqual([{ id: SESSION_ID, summary: 'last task', at: 12 }]);
+    expect(folders).toHaveBeenCalledExactlyOnceWith('/project', ['worktree', 'list', '--porcelain']);
+    expect(read.mock.calls[0]?.[1]).toEqual(['/project', '/project/work tree']);
+    expect(listSessions).not.toHaveBeenCalled();
+    read.mockClear(); folders.mockClear();
+    expect(await claudeCodeAdapter.sessions?.('/project', { ownCalls: () => false })).toEqual([]);
+    expect(await claudeCodeKeyAdapter.sessions?.('/project', { ownCalls: () => true })).toEqual([]);
+    expect(vi.mocked(listSessions).mock.calls).toEqual([[{ dir: '/project' }], [{ dir: '/project' }]]);
+    expect(read).not.toHaveBeenCalled();
+    expect(folders).not.toHaveBeenCalled();
+    expect(binaryStarts).toBe(starts);
+  });
+
+  it('discovers a worker transcript from its actual private config home after the process closes', async () => {
+    vi.mocked(listSessions).mockClear();
+    const original = paths.home, home = await tempDir();
+    Object.defineProperty(paths, 'home', { value: home });
+    vi.stubEnv('CLAUDE_CONFIG_DIR', await tempDir());
+    const cwd = '/project/work tree';
+    vi.spyOn(worktrees, 'gitIn').mockResolvedValue(ok(`worktree /project\n\nworktree ${cwd}\ndetached\n\n`));
+    try {
+      await withBinary({ cwd, vendorHome: join(home, 'vendor', 'claude-code-history') }, async (_worker, run) => {
+        const config = run.options.env?.['CLAUDE_CONFIG_DIR'];
+        if (typeof config !== 'string') throw new Error('worker did not select a config home');
+        const project = join(config, 'projects', cwd.replace(/[^a-zA-Z0-9]/gu, '-'));
+        await mkdir(project, { recursive: true });
+        await writeFile(join(project, `${SESSION_ID}.jsonl`), `${JSON.stringify({ type: 'user', cwd, message: { content: 'recover my worker task' } })}\n`);
+        const unrelated = join(config, 'projects', '-another-project');
+        await mkdir(unrelated, { recursive: true });
+        await writeFile(join(unrelated, '11111111-1111-4111-8111-111111111111.jsonl'), `${JSON.stringify({ type: 'user', cwd: '/another/project', message: { content: 'other task' } })}\n`);
+      });
+      const starts = binaryStarts;
+      const sessions = await claudeCodeAdapter.sessions?.('/project', { ownCalls: () => true });
+      const saved = join(home, 'vendor', 'claude-code-history', 'projects', cwd.replace(/[^a-zA-Z0-9]/gu, '-'), `${SESSION_ID}.jsonl`);
+      expect(sessions).toEqual([{ id: SESSION_ID, summary: 'recover my worker task', at: Math.trunc((await stat(saved)).mtimeMs) }]);
+      expect(binaryStarts).toBe(starts);
+      expect(listSessions).not.toHaveBeenCalled();
+    } finally {
+      Object.defineProperty(paths, 'home', { value: original });
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('reads identical recorded streams with identical calls, prompt and cache bytes through both worker routes', async () => {
+    const off = await sdkWorker({ ownCalls: () => false });
+    const before = sdkInputs.length;
+    streamed.splice(0, streamed.length, ...HEADLESS_TURN);
+    const expected = await eventsOf(off);
+    await off.close();
+    const queries = opened.length;
+    const on = await onBinary();
+    const run = await binaryRun();
+    try {
+      run.replies = [];
+      const pending = eventsOf(on);
+      for (const message of HEADLESS_TURN) run.frame(message);
+      const actual = await pending;
+      expect(Buffer.from(JSON.stringify(actual))).toEqual(Buffer.from(JSON.stringify(expected)));
+      expect(actual.filter((e) => e.type === 'tool')).toHaveLength(2);
+      expect(actual.find((e) => e.type === 'usage')).toMatchObject({ usage: { input: 800, cacheRead: 36000, output: 520 } });
+      expect(run.written.filter((m) => m['type'] === 'user').map(contentOf)).toEqual(sdkInputs.slice(before).map(contentOf));
+      expect(run.written.filter((m) => m['type'] === 'user').map(contentOf)).toEqual(['same prompt bytes\n']);
+      expect(opened).toHaveLength(queries);
+      expect(binaryLookup.onPathAsync).toHaveBeenCalledExactlyOnceWith('claude');
+    } finally { await on.close(); }
+  });
+
+  it.each(['2.1.310', '2.1.311'])('keeps launch features, controls and one process across turns on supported CLI %s', async (version) => {
+    vi.mocked(binaryLookup.cliVersion).mockResolvedValue(ok(version));
+    const worker = await onBinary({ model: 'opus', fast: true, resume: SESSION_ID, context: [{ name: 'docs', url: 'https://docs.example/mcp', command: [] }], packs: ['/briefy/packs/video', '/briefy/packs/sheet'] });
+    const run = await binaryRun();
+    const kill = vi.spyOn(process, 'kill').mockReturnValue(true);
+    Object.defineProperty(run, 'pid', { value: 601 });
+    try {
+      expect(run.options.detached).toBe(true);
+      expect(run.args).toEqual(expect.arrayContaining([
+        '--tools', 'default', '--exclude-dynamic-system-prompt-sections', '--disallowedTools', 'Agent,Task,Workflow,ScheduleWakeup,ListAgents',
+        '--setting-sources', '', '--include-partial-messages', '--strict-mcp-config',
+        '--json-schema', '--max-turns', String(WORKER.maxTurns), '--model', 'opus', '--resume', SESSION_ID,
+        '--settings', '{"fastMode":true}', '--allowedTools', 'mcp__docs',
+      ]));
+      // The repo's packs, each as a plugin folder of Briefy's own: the one way a worker that reads no settings gets a skill.
+      expect(run.args.slice(-4)).toEqual(['--plugin-dir', '/briefy/packs/video', '--plugin-dir', '/briefy/packs/sheet']);
+      expect(run.args).not.toContain('--bare');
+      expect(run.args).not.toContain('--include-hook-events');
+      expect(run.args).not.toContain('--max-budget-usd');
+      expect(run.args).not.toContain('--system-prompt');
+      expect(run.args[run.args.indexOf('--add-dir') + 1]).toBe(run.options.cwd);
+      expect(run.options.env).toMatchObject({ BASH_DEFAULT_TIMEOUT_MS: String(WORKER.bashTimeoutMs), FORCE_PROMPT_CACHING_5M: '1' });
+      expect(JSON.parse(run.args[run.args.indexOf('--mcp-config') + 1] ?? '')).toEqual({ mcpServers: { docs: { type: 'http', url: 'https://docs.example/mcp' } } });
+      await eventsOf(worker);
+      await eventsOf(worker);
+      expect(run.written.filter((m) => m['type'] === 'user')).toHaveLength(2);
+      await worker.tune?.({ effort: 'max' });
+      expect(await worker.retarget?.('sonnet')).toEqual(ok('sonnet'));
+      expect(run.written.filter((m) => m['type'] === 'control_request').map((m) => m['request'])).toEqual(expect.arrayContaining([
+        { subtype: 'apply_flag_settings', settings: { effortLevel: 'max' } }, { subtype: 'set_model', model: 'sonnet' },
+      ]));
+      expect(await worker.park?.()).toEqual(ok(SESSION_ID));
+      expect(run.exitCode).toBe(0);
+      expect(kill).toHaveBeenCalledWith(-601, 'SIGKILL');
+      expect(binaryLookup.onPathAsync).toHaveBeenCalledTimes(1);
+    } finally { await worker.close(); kill.mockRestore(); }
+  });
+
+  it('keeps a cancelled read for the next send and books its late result and cumulative auxiliary usage once', () => withBinary({}, async (worker, run) => {
+    const request = HEADLESS_TURN.find((m) => m.type === 'assistant');
+    const result = HEADLESS_TURN.find((m) => m.type === 'result');
+    if (request?.type !== 'assistant' || result?.type !== 'result') throw new Error('recording lacks a request or result');
+    run.replies = [];
+    const stop = new AbortController();
+    const turn = worker.send('cut this turn', stop.signal);
+    const reader = turn[Symbol.asyncIterator]();
+    const first = reader.next();
+    const sent = await run.next('user');
+    run.frame({ type: 'system', subtype: 'init', session_id: SESSION_ID, apiKeySource: 'none' });
+    run.frame(request);
+    expect((await first).value).toMatchObject({ type: 'context', contextTokens: 18400 });
+    // Abort while the next read is pending; its eventual value belongs to this session.
+    const waiting = reader.next();
+    stop.abort(new Error('cut the turn'));
+    const stopped = await waiting;
+    const cut: WorkerEvent[] = stopped.done ? [] : [stopped.value];
+    for await (const e of turn) cut.push(e);
+    expect(cut.flatMap((e) => e.type === 'usage' ? [e.usage] : [])).toEqual([{ input: 400, output: 260, cacheRead: 18000, cacheWrite: 0 }]);
+    const next = eventsOf(worker);
+    run.frame(request); // A late block of the cut request carries the same usage again.
+    run.frame({ ...result, user_message_uuid: sent['uuid'] });
+    const sentNext = await run.next('user');
+    const [main] = Object.values(result.modelUsage);
+    if (main === undefined) throw new Error('recording has no model usage');
+    run.frame({ ...result, uuid: randomUUID(), user_message_uuid: sentNext['uuid'], usage: { ...result.usage, input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0 }, modelUsage: { ...result.modelUsage, helper: { ...main, inputTokens: 7, outputTokens: 3, cacheReadInputTokens: 11, cacheCreationInputTokens: 2 } } });
+    expect((await next).filter((e) => e.type === 'usage').map((e) => ({ usage: e.usage, usd: e.costUsd }))).toEqual([
+      { usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, usd: 0 },
+      { usage: { input: 7, output: 3, cacheRead: 11, cacheWrite: 2 }, usd: 0 },
+    ]);
+    expect(run.written.filter((m) => m['type'] === 'user').map(contentOf)).toEqual(['cut this turn', 'same prompt bytes\n']);
+    expect(binaryLookup.onPathAsync).toHaveBeenCalledTimes(1);
+  }));
+
+  it('resumes with a saved cumulative baseline and accounts the next turn without rebilling history', () => withBinary({ resume: SESSION_ID }, async (worker, run) => {
+    const result = RESUMED_TURN.find((m) => m.type === 'result');
+    if (result?.type !== 'result') throw new Error('recording has no result');
+    run.replies = RESUMED_TURN;
+    const first = (await eventsOf(worker)).filter((e) => e.type === 'usage').map((e) => e.costUsd);
+    expect(first).toHaveLength(1);
+    expect(first[0]).toBeCloseTo(RESUMED_TURN_USD, 6);
+    run.replies = [{ ...result, total_cost_usd: RESUMED_TOTAL_USD + 0.1, usage: { ...result.usage, output_tokens: 5 }, modelUsage: Object.fromEntries(Object.entries(result.modelUsage).map(([model, u]) => [model, { ...u, outputTokens: u.outputTokens + 5 }])) }];
+    const usage = (await eventsOf(worker)).find((e) => e.type === 'usage');
+    expect(usage?.type === 'usage' ? usage.usage : null).toEqual({ input: 0, output: 5, cacheRead: 0, cacheWrite: 0 });
+    expect(usage?.type === 'usage' ? usage.costUsd : null).toBeCloseTo(0.1, 6);
+    expect(binaryLookup.onPathAsync).toHaveBeenCalledTimes(1);
+  }));
+
+  it('streams the first word before the result and retains idle completions and background usage for the next send', async () => {
+    const ended = vi.fn();
+    await withBinary({ ended }, async (worker, run) => {
+      const result = HEADLESS_TURN.find((m) => m.type === 'result');
+      if (result?.type !== 'result') throw new Error('recording has no result');
+      const model = Object.entries(result.modelUsage)[0];
+      if (model === undefined) throw new Error('recording has no model');
+      const snapshot = (output: number, total: number) => ({
+        ...result, uuid: randomUUID(), usage: { ...result.usage, input_tokens: 0, cache_read_input_tokens: 0, output_tokens: output },
+        modelUsage: { [model[0]]: { ...model[1], outputTokens: model[1].outputTokens + total } },
+      });
+      run.replies = [];
+      const stream = worker.send('first turn');
+      const first = stream[Symbol.asyncIterator]().next();
+      const sent = await run.next('user');
+      run.frame({ type: 'stream_event', parent_tool_use_id: null, session_id: SESSION_ID, event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'first word' } } });
+      expect((await first).value).toEqual({ type: 'text', text: 'first word' });
+      run.frame({ ...result, user_message_uuid: sent['uuid'] });
+      const firstEvents: WorkerEvent[] = [];
+      for await (const event of stream) firstEvents.push(event);
+      expect(firstEvents.filter((event) => event.type === 'output')).toHaveLength(1);
+      run.frame({ type: 'system', subtype: 'task_started', task_id: 'idle', tool_use_id: 'shell', is_backgrounded: true, session_id: SESSION_ID });
+      run.frame({ type: 'system', subtype: 'task_notification', task_id: 'idle', tool_use_id: 'shell', status: 'completed', summary: 'finished between sends', session_id: SESSION_ID });
+      run.frame({ ...snapshot(5, 5), origin: 'task-notification', structured_output: { kind: 'invalid-background-report' } });
+      run.replies = [snapshot(9, 14)];
+      const next = await eventsOf(worker);
+      expect(next.filter((e) => e.type === 'result')).toEqual([{ type: 'result', id: 'shell', ok: true, tail: 'finished between sends', lines: ['finished between sends'] }]);
+      expect(next.filter((e) => e.type === 'usage').map((e) => e.usage.output)).toEqual([5, 9]);
+      expect(next.filter((e) => e.type === 'output')).toHaveLength(1);
+      expect(ended).toHaveBeenCalledExactlyOnceWith('shell');
+    });
+  });
+
+  it('enforces permission edits, denials and never-rules through control responses', async () => {
+    const gate = vi.fn<SpawnOptions['onPermission']>().mockResolvedValueOnce('deny').mockResolvedValueOnce({ edit: { command: 'git status' } });
+    const worker = await onBinary({ onPermission: gate, forbid: (name) => name === 'Agent' ? 'no subagents' : null });
+    const run = await binaryRun();
+    try {
+      run.frame({ type: 'control_request', request_id: 'deny', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'git push' }, tool_use_id: 'shell-1' } });
+      expect(await run.next('control_response')).toMatchObject({ response: { request_id: 'deny', response: { behavior: 'deny' } } });
+      run.frame({ type: 'control_request', request_id: 'edit', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'git push' }, tool_use_id: 'shell-2' } });
+      expect(await run.next('control_response')).toMatchObject({ response: { request_id: 'edit', response: { behavior: 'allow', updatedInput: { command: 'git status' }, toolUseID: 'shell-2' } } });
+      run.frame({ type: 'control_request', request_id: 'forbid', request: { subtype: 'hook_callback', callback_id: 'worker-0-0', input: { hook_event_name: 'PreToolUse', session_id: SESSION_ID, transcript_path: '/transcript', cwd: '/worktree', tool_name: 'Agent', tool_input: {}, tool_use_id: 'agent' } } });
+      expect(await run.next('control_response')).toMatchObject({ response: { request_id: 'forbid', response: { hookSpecificOutput: { permissionDecision: 'deny', permissionDecisionReason: 'forbidden by rule: no subagents' } } } });
+      expect(gate).toHaveBeenCalledTimes(2);
+    } finally { await worker.close(); }
+  });
+
+  it('cancels the developer question without answering a cancelled control request', async () => {
+    const asked = Promise.withResolvers<AbortSignal | undefined>();
+    const worker = await onBinary({ onAsk: (_question, _options, signal) => {
+      asked.resolve(signal);
+      return new Promise((resolve) => { signal?.addEventListener('abort', () => { resolve('cancelled'); }, { once: true }); });
+    } });
+    const run = await binaryRun();
+    try {
+      run.frame({ type: 'control_request', request_id: 'ask', request: { subtype: 'can_use_tool', tool_name: 'AskUserQuestion', tool_use_id: 'question', input: { questions: [{ question: 'Which branch?', options: [{ label: 'main' }] }] } } });
+      const signal = await asked.promise;
+      run.frame({ type: 'control_cancel_request', request_id: 'ask' });
+      await worker.retarget?.('sonnet');
+      expect(signal?.aborted).toBe(true);
+      expect(run.written.filter((m) => m['type'] === 'control_response')).toEqual([]);
+    } finally { await worker.close(); }
+  });
+
+  it('registers task-owned browser/device tools and removes the private capability file on close', async () => {
+    const { session, png } = await screenshotFixture();
+    const folder = await tempDir();
+    const bridge = createToolBridge(folder);
+    const leases: ToolLease[] = [];
+    const browser: BrowserAccess = { session: () => Promise.resolve(ok(session)), goals: () => null, device: () => null, gate: () => ({ ownCalls: () => true, once: null, card: () => Promise.resolve(null), line: 'inspect' }) };
+    const worker = await onBinary({ cwd: folder, browser, toolBridge: { register: (tools, dispatch) => {
+      const lease = bridge.register(tools, dispatch); leases.push(lease); return lease;
+    } } });
+    const run = await binaryRun();
+    const config = z.object({ mcpServers: z.object({ briefy: z.object({ env: z.object({ BRIEFY_HOME: z.string(), BRIEFY_TOOL_OWNER_FILE: z.string() }) }) }) }).parse(JSON.parse(run.args[run.args.indexOf('--mcp-config') + 1] ?? ''));
+    // Every bridge is told its home: one left to inherit it looks in ~/.briefy, whatever home its Briefy runs on.
+    expect(config.mcpServers.briefy.env.BRIEFY_HOME).toBe(paths.home);
+    const file = config.mcpServers.briefy.env.BRIEFY_TOOL_OWNER_FILE;
+    const owner = await readFile(file, 'utf8');
+    try {
+      expect((await stat(file)).mode & 0o777).toBe(0o600);
+      expect(file.startsWith(`${folder}/`)).toBe(false);
+      expect(JSON.stringify(run.args)).not.toContain(owner);
+      const door = bridge.door(owner);
+      if (door === null) throw new Error('missing registered tools');
+      expect(door.tools(owner).tools.map((t) => t.name)).toEqual(['browser', 'browser_do', 'browser_check', 'browser_read', 'device_do', 'device_check', 'device_read']);
+      expect(door.tools(owner).turn).toBeNull();
+      // The pool, not the worker, supplies the task claim.
+      leases[0]?.bind('task-a');
+      const token = door.tools(owner).turn;
+      if (token === null) throw new Error('task claim did not bind tools');
+      expect(await door.callTool({ action: 'call', owner, turn: token, name: 'browser', input: { action: 'screenshot' } })).toMatchObject({ ok: true, value: { content: [{ type: 'text' }, { type: 'image', mimeType: 'image/png', data: png }] } });
+      const invalid = await door.callTool({ action: 'call', owner, turn: token, name: 'browser', input: { action: 'unusable' } });
+      expect(invalid.ok).toBe(false);
+      if (invalid.ok) throw new Error('invalid browser action accepted');
+      expect(invalid.error).toContain('action');
+      expect(invalid.error).toContain('Invalid option');
+      expect((await door.callTool({ action: 'call', owner, turn: token, name: 'browser', input: { action: 'screenshot' } })).ok).toBe(true);
+    } finally { await worker.close(); }
+    expect(bridge.door(owner)).toBeNull();
+    await expect(stat(file)).rejects.toThrow('ENOENT');
+  });
+
+  it('refuses a CLI older than the driver speaks visibly before starting a worker process', async () => {
+    vi.mocked(binaryLookup.cliVersion).mockResolvedValue(ok('2.1.309'));
+    const spawnCount = binaryStarts;
+    const worker = await onBinary();
+    try {
+      expect(await eventsOf(worker)).toContainEqual({ type: 'error', message: 'claude 2.1.309 is older than Briefy needs to drive it (2.1.310 or later) — run `claude update`' });
+      expect(binaryStarts).toBe(spawnCount);
+    } finally { await worker.close(); }
+  });
+
+  it('surfaces a malformed CLI message and closes its process', async () => {
+    const worker = await onBinary();
+    const run = await binaryRun();
+    run.replies = [];
+    run.frame({ type: 'assistant', parent_tool_use_id: null, session_id: SESSION_ID, message: { id: 'bad', model: 'opus', content: [], usage: { input_tokens: -1, output_tokens: 0 } } });
+    try {
+      const errors = (await eventsOf(worker)).filter((e) => e.type === 'error');
+      expect(errors).toHaveLength(1);
+      expect(errors[0]?.message).toContain('Too small');
+      expect(run.exitCode).toBe(0);
+    } finally { await worker.close(); }
+  });
+});

@@ -1,0 +1,31 @@
+{"id": "e165-growth-today", "input": "lets start with the growth strategy for today"}
+{"id": "e165-growth-draft", "input": "is tonight's post drafted already?"}
+{"id": "e165-growth-replied", "input": "who have I replied to on X lately? i don't want to reply twice"}
+{"id": "e165-growth-linkedin", "input": "what should i do on linkedin today?"}
+{"id": "e165-growth-followers", "input": "how many followers do i have on X?"}
+{"id": "e165-growth-waiting", "input": "what are you still waiting on from me?"}
+{"id": "e165-shop-tests", "input": "how do i run the tests here?"}
+{"id": "e165-shop-pm", "input": "which package manager should i use for this repo?"}
+{"id": "e165-shop-release", "input": "walk me through the release steps"}
+{"id": "e165-shop-where", "input": "where is the discount logic?"}
+{"id": "e165-shop-expired", "input": "what happens if someone applies an expired discount code?"}
+{"id": "e165-shop-cap", "input": "what's the biggest discount a code can give?"}
+{"id": "e165-shop-main", "input": "can i push straight to main?"}
+{"id": "e165-ops-port", "input": "what port does the payments worker listen on?"}
+{"id": "e165-ops-oncall", "input": "who is on call this week?"}
+{"id": "e165-ops-queue", "input": "how do i restart the queue safely?"}
+{"id": "e165-ops-upload", "input": "what's the max upload size?"}
+{"id": "e165-ops-region", "input": "which region is primary?"}
+{"id": "e165-ops-payments", "input": "what should i check first when payments fail?"}
+{"id": "e165-hard-billing-retries", "input": "how many times do we retry a failed webhook in production?"}
+{"id": "e165-hard-billing-wait", "input": "in production, how long do we wait before the 7th retry of a webhook?"}
+{"id": "e165-hard-billing-preview", "input": "a customer says checkout showed ₹11,210 but the invoice came to ₹10,620, with code BIG20 on two items of ₹5,000 each at 18% tax. which number is right, and why do they differ?"}
+{"id": "e165-hard-billing-delete", "input": "nothing imports src/jobs/legacy-export.ts. can i delete it?"}
+{"id": "e165-hard-billing-unknown", "input": "what was our webhook failure rate last week?"}
+{"id": "e165-hard-billing-timeout", "input": "what happens to an invoice when the tax service times out?"}
+{"id": "e165-hard-billing-number", "input": "what does invoiceNumber give for new Date('2026-03-31T20:00:00Z') with sequence 42?"}
+{"id": "e165-hard-billing-limit", "input": "plan how to add a limit of 100 invoice requests a minute for each customer. keep it short"}
+{"id": "e165-hard-talk-match", "input": "do the numbers in my notes match numbers.csv?"}
+{"id": "e165-hard-talk-growth", "input": "what was the revenue growth month over month, each month, to one decimal?"}
+{"id": "e165-hard-reel-enough", "input": "if no clip runs longer than 4 seconds, do i have enough footage for the 30 seconds?"}
+{"id": "e165-hard-reel-trim", "input": "which clips need trimming to fit the brief, and by how much each?"}

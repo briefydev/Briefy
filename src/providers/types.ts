@@ -1,0 +1,270 @@
+// One Provider contract for every model path (R13): raw APIs and plan-login sessions are peers.
+import { relative } from 'node:path';
+import type { z } from 'zod';
+import { inside } from '../core/files.js';
+import type { Result } from '../core/result.js';
+import type { JsonSchema } from '../core/schema.js';
+
+type ProviderId = 'openai' | 'anthropic' | 'claude-session' | 'codex-thread' | 'codex-native-thread' | 'acp';
+
+/** Outside CLI chats snapshot this capability at the start of each turn, then hand it to Briefy's private MCP
+ *  bridge in a file. It is never a command argument, environment value, prompt or vendor credential. */
+export type CliTurnOptions = { readonly toolOwner?: () => string | undefined };
+
+export type Effort = 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+
+/** Who pays for a call on a path: a plan login ($0 inside its window), a metered API key, or a model on this
+ *  machine ($0, D18). What the picker says beside a row, what the ladder orders by, what the ledger books. */
+export type Billing = 'plan' | 'api' | 'local';
+
+export type ToolSpec = { readonly name: string; readonly description: string; readonly inputSchema: JsonSchema };
+
+/** What a vendor-managed tool loop needs to host our tools itself (MCP): the zod shape and a way back into our dispatcher. */
+/** `recordOnly`: the turn's own bookkeeping (`ToolDef.recordOnly`), which a turn ends on (`turn.ts endsOn`). */
+export type ManagedTool = ToolSpec & { readonly shape: z.ZodRawShape; readonly recordOnly?: boolean };
+
+export type Dispatch = (name: string, input: unknown, signal?: AbortSignal) => Promise<Result<unknown, string>>;
+
+/** **One of the model's own tools, where its maker's harness runs it** (task row 99): the vendor's CLI reads, edits and
+ *  runs commands itself, and Briefy only decides whether each call may run and shows it. Said the same way on every
+ *  path: a read of a path, an edit of one, a command, or anything else by its name. */
+export type OwnCall =
+  | { readonly kind: 'read'; readonly path: string }
+  | { readonly kind: 'edit'; readonly path: string; /** The harness's own call as it made it — the old text and the new, or the whole file — for the card that asks leave for it to show. Absent where a maker's call has no such shape. */ readonly change?: unknown }
+  | { readonly kind: 'shell'; readonly command: string }
+  | { readonly kind: 'other'; readonly name: string; readonly input: unknown };
+
+/** **A path as the chat pane shows it** (task row 99): from the folder where it is inside it, as Briefy's own tools
+ *  name a file; whole where it is not. A harness names every file absolutely. */
+export const shownPath = (cwd: string, path: string): string => {
+  const at = inside(cwd, path);
+  return at.ok ? relative(cwd, at.value) || '.' : path;
+};
+
+/** Briefy's tools a harness's own tools do again (task row 99): not given to a chat whose model holds its own, so it
+ *  has one way to read. */
+export const OWN_DOES: ReadonlySet<string> = new Set(['read_file', 'search', 'list_files', 'edit_file']);
+
+/** What a harness that runs its own tools reaches Briefy through (task row 99). */
+export type OwnDoor = {
+  /** null: the call may run. Else why not, in the words the model reads back: the dial's card said no, a phone's
+   *  turn runs no program here, nobody typed this turn. `signal`: the call's own cancel, which takes its card down. */
+  readonly permit: (call: OwnCall, signal?: AbortSignal, /** The call's own id (task row 100): its card names it, so its row says it waits on you. */ callId?: string) => Promise<string | null>;
+  /** The never-rules (`harness/never.ts`), read off the call as its vendor names it: the rule that forbids it, or null. */
+  readonly forbid: (tool: string, input: unknown, call?: OwnCall) => string | null | Promise<string | null>;
+  /** A call about to run, before it runs: drawn in the chat as Briefy's own tools' rows are — `shown` in Briefy's
+   *  words (shell, read_file, edit, search), never the vendor's — and a file it edits is kept as it was, for `^Z`. */
+  readonly seen: (id: string, call: OwnCall, shown: { readonly name: string; readonly input: unknown }) => void;
+  /** …and its answer: an edit that went through is one `^Z` can take back; one that failed leaves nothing to undo. */
+  readonly said: (id: string, output: unknown, failed: boolean) => void;
+  /** An edit that went through, measured (`harness/made-here.ts`): one line of facts for the model's answer, or null. */
+  readonly measured?: (id: string) => Promise<string | null>;
+};
+
+export type ToolCall = { readonly id: string; readonly name: string; readonly input: unknown };
+
+/** A picture in a user message (T6, the eye): base64 of a JPEG or PNG. Every path carries it in its own block
+ *  shape; a path with no place for one says so. */
+export type Image = { readonly mediaType: 'image/jpeg' | 'image/png'; readonly data: string };
+
+/** One block of an answer as its vendor returned it (task row 52), in the Messages API's own shapes: the reasoning
+ *  sealed by its signature, in its place among the words and the calls. Sent back unchanged on every later request —
+ *  the vendor checks each seal against everything before it, refuses a block edited or with no seal, and the model
+ *  loses its reasoning between tool calls when the blocks are dropped (its thinking docs, read 2026-10-03). */
+export type ReplayBlock =
+  | { readonly type: 'thinking'; readonly thinking: string; readonly signature: string }
+  | { readonly type: 'redacted_thinking'; readonly data: string }
+  | { readonly type: 'text'; readonly text: string }
+  | { readonly type: 'tool_use'; readonly id: string; readonly name: string; readonly input: unknown };
+
+export type ChatMessage =
+  | { readonly role: 'user'; readonly content: string; readonly images?: readonly Image[] }
+  /** `replay`: the same answer as its vendor returned it, where the path keeps one — what that path sends back. */
+  | { readonly role: 'assistant'; readonly content: string; readonly toolCalls: readonly ToolCall[]; readonly replay?: readonly ReplayBlock[] }
+  | { readonly role: 'tool'; readonly callId: string; readonly name: string; readonly output: string; readonly isError: boolean };
+
+export type ChatRequest = {
+  readonly model: string;
+  /** Stable, cacheable system prefix; byte-identical across turns (R1). */
+  readonly prefix: string;
+  /** Stateless providers send all of these; stateful ones (sessions, threads) keep history and send only the last. */
+  readonly messages: readonly ChatMessage[];
+  readonly tools: readonly ToolSpec[];
+  /** none: tools stay declared but may not be called (the closing round). */
+  readonly toolChoice?: 'auto' | 'none';
+  readonly maxOutputTokens: number;
+  readonly effort: Effort;
+  /** How many of the oldest tool outputs the model is shown cleared (`workers/mask.ts` counts them, in steps so the
+   *  cache holds). Read only by a path that `clearsOutputs`; every other is sent them masked already. */
+  readonly clearOutputs?: number;
+};
+
+export type Usage = {
+  readonly input: number;
+  readonly output: number;
+  readonly cacheRead: number;
+  readonly cacheWrite: number;
+  /** false: the vendor sent no cache count at all, so `cacheRead` and `cacheWrite` are 0 by default and say nothing
+   *  (`cacheMetrics`). Absent where it sent one. */
+  readonly cacheKnown?: false;
+};
+
+/** stop: the model finished · length: cut by max tokens · tool: stopped to call tools · unknown: the path does not say. */
+export type Finish = 'stop' | 'length' | 'tool' | 'unknown';
+
+/** What the vendor itself said of the turn's **last** request, where it says it: the context that request held with
+ *  its answer, the model's window, and the model that served it — null where the vendor does not say. A `done`'s
+ *  usage is the whole turn's, summed over its requests, so it is no context at all; the bar's gauge reads this, never
+ *  a default (the owner, 2026-09-24: "check if all data are real and being fetched as per providers"). */
+export type Reading = { readonly context: number; readonly window: number | null; readonly model: string | null };
+
+type UsageObservation = { readonly usage: Usage | null; readonly completeness: 'partial' | 'complete' | 'unknown'; readonly terminal?: boolean; readonly coverage?: 'single-observed-fetch'; readonly incompleteReason?: string; /** How often its SDK sent the request again, where every fetch was one try of it (`fetch-observation.ts`). */ readonly retries?: number };
+export type StreamEvent = (
+  | { readonly type: 'delta'; readonly text: string }
+  | { readonly type: 'tool_call'; readonly call: ToolCall }
+  /** `replay`: the answer as the vendor will want it back (`ReplayBlock`), on a path that keeps one. */
+  | { readonly type: 'done'; readonly usage: Usage; readonly usageKnown?: false; readonly finish: Finish; readonly providerTtftMs: number | null; readonly reading?: Reading; readonly replay?: readonly ReplayBlock[]; /** The model requests a vendor's own loop made for this answer, where it says (`turn.ts requestsOf`). */ readonly requests?: number }
+  /** The vendor's request failed and it is trying again by itself (`retry.ts`) — news, never the turn's end.
+   *  `attempt`/`of`: its own count, null where it waits for the network with no count; `inMs`: its wait, where said;
+   *  `why`: the vendor's own words, where `reason` sums them up in one. */
+  | { readonly type: 'retry'; readonly attempt: number | null; readonly of: number | null; readonly inMs: number | null; readonly reason: string; readonly why?: string }
+  /** What the model says it is doing, which is not its answer (task row 81): a preamble its vendor marks as one ("I'll
+   *  check the board first"). The status row's words, never the reply's. */
+  | { readonly type: 'doing'; readonly text: string }
+  /** **The model thinking, where its vendor says so** (task row 98): a stretch of thought opening (`tokens` 0), the
+   *  vendor's running estimate of the tokens it has thought so far, and its end. A display hint for the status row,
+   *  never a billed count; a path whose vendor is silent while it thinks (OpenAI's) sends none. Codex's app-server says its
+   *  reasoning items, and their summary's headings come as `doing` (`codex-heard.ts thinkingStep`). */
+  | { readonly type: 'thinking'; readonly tokens: number; readonly ended: boolean }
+  /** **The vendor's loop at work where nothing of it is said** (2026-10-15): a tool still running (the session's own
+   *  heartbeat, every 30 s), a sub-agent's turn. Nothing to draw; a managed round's clock hears it (`turn.ts`). */
+  | { readonly type: 'alive' }
+  /** **The model writing a call** (task row 100), where its vendor streams one: the tool and the input as far as it is
+   *  whole, in Briefy's words, and the lines of a change written so far — said again each time either moves, from the
+   *  call's first byte to its last. A display hint for the status row; the call itself is still `tool_call`. */
+  | { readonly type: 'calling'; readonly id: string; readonly name: string; readonly input: Readonly<Record<string, string>>; readonly lines: number }
+  /** A line steered into the turn (`Provider.steer`), taken in now: the vendor finishes the words it was writing first,
+   *  so this is where the line stands in the conversation. */
+  | { readonly type: 'steered'; readonly text: string }
+  | { readonly type: 'error'; readonly message: string }
+) & { readonly usageObservation?: UsageObservation };
+
+/** dispatch: the harness runs tools between rounds · managed: the vendor loop runs them and we only observe · none. */
+type ToolMode = 'dispatch' | 'managed' | 'none';
+
+export type Provider = {
+  readonly id: ProviderId;
+  readonly toolMode: ToolMode;
+  /** true: the path holds the conversation itself (sessions, threads) and ignores history we send. */
+  readonly keepsHistory: boolean;
+  /** The vendor clears old tool outputs itself, on a request's `clearOutputs` (task row 52): the history is sent
+   *  whole, because one edited on our side voids the reasoning the model sealed after the edit. */
+  readonly clearsOutputs?: true;
+  /** What a thread the path keeps holds after a turn that used this much — each vendor counts its cache in its
+   *  own way. A turn of several requests is summed by the vendor, so this reads high, never low: the front's
+   *  thread restarts early rather than late (T67 row 3). Only on a path that keeps history. */
+  readonly heldTokens?: (u: Usage) => number;
+  /** **The output cap this path really sends** for a request, where it raises the one asked (a request that reasons keeps
+   *  room to, `roomToReason`): what a call held to its room reserves before it is sent (`workers/raw.ts mostOf`) reads it
+   *  here, so the two cannot differ. Absent on a path that sends the cap asked, or none. */
+  readonly outputCap?: (req: ChatRequest) => number;
+  stream(req: ChatRequest, signal?: AbortSignal): AsyncIterable<StreamEvent>;
+  /** **The effort dial reaches the chat** (2026-09-25): a path whose session is fixed at creation takes a new level
+   *  mid-session here. A path that is sent the effort on every request needs none of this and leaves it out. */
+  readonly tune?: (effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max') => Promise<void>;
+  /** Start what the first turn would wait on (task row 81): a path on a warm process boots it while nobody waits. */
+  readonly warm?: () => void;
+  /** A line for the turn in flight, taken into it where the path can (task row 81): true when the turn took it. */
+  readonly steer?: (text: string) => Promise<boolean>;
+  /** **The path's own guess at your next line** (task row 96), where its vendor makes one after a turn: who hears it.
+   *  It comes after the turn's `done`, so it never holds the turn up. */
+  readonly hears?: (listener: (line: string) => void) => void;
+  close(): Promise<void>;
+};
+
+/** **Why a path whose tools are fixed when it opens cannot take this request as asked**, or null when it can
+ *  (R20 pass 6, B7; 27.1 row 1.50). A session or a thread takes its tools at creation, so a request can neither
+ *  withhold them for one turn nor bring tools of its own — and a path that ignored both is what made B7's first
+ *  fix look like it worked. One reading for every such path, so a second one cannot drift from it. `tools: []`
+ *  alone is no refusal: it is what these paths are sent on every conversation turn, because the harness hosts
+ *  specs only for a `dispatch` path (`harness/front.ts`) — `toolChoice: 'none'` is the request's "no tool". */
+export const fixedToolsRefusal = (req: Pick<ChatRequest, 'tools' | 'toolChoice'>, holds: 'tools' | 'nothing'): string | null => {
+  if (req.toolChoice === 'none' && holds === 'tools') return 'its tools are fixed at creation and cannot be withheld for one turn';
+  return req.tools.length > 0 ? 'its tools are fixed at creation, so a request cannot bring any' : null;
+};
+
+/** Stateful providers keep their own history and send only the newest user turn. */
+export const lastUserContent = (messages: readonly ChatMessage[]): string =>
+  messages.findLast((m) => m.role === 'user')?.content ?? '';
+/** …and its pictures, if any (T6). */
+export const lastUserImages = (messages: readonly ChatMessage[]): readonly Image[] => messages.findLast((m) => m.role === 'user')?.images ?? [];
+
+export const EMPTY_USAGE: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+
+/** The vendor's own usage block in our words, and the context it implies — input plus both cache halves, which
+ *  is what the next request carries (AUDIT §2). One owner: the headless stream reports it on every result and
+ *  the session log writes it on every message, and the two must never come to say different numbers (R7). */
+export const vendorUsage = (u: { readonly input_tokens: number; readonly output_tokens: number; readonly cache_read_input_tokens: number; readonly cache_creation_input_tokens: number }): { readonly usage: Usage; readonly contextTokens: number } => ({
+  usage: { input: u.input_tokens, output: u.output_tokens, cacheRead: u.cache_read_input_tokens, cacheWrite: u.cache_creation_input_tokens },
+  contextTokens: u.input_tokens + u.cache_read_input_tokens + u.cache_creation_input_tokens,
+});
+
+/** The CLI's cumulative token counters; cost, thinking and window metadata are not additional tokens. */
+export type ModelTotals = Readonly<Record<string, {
+  readonly inputTokens: number; readonly outputTokens: number;
+  readonly cacheReadInputTokens: number; readonly cacheCreationInputTokens: number;
+}>>;
+
+/** One reading for the installed driver and worker: difference each model, including a /clear reset, once. */
+export const modelUsageDelta = (now: ModelTotals, previous: ModelTotals): Parameters<typeof vendorUsage>[0] => {
+  const total = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
+  for (const [model, current] of Object.entries(now)) {
+    const before = previous[model];
+    const keys = ['inputTokens', 'outputTokens', 'cacheReadInputTokens', 'cacheCreationInputTokens'] as const;
+    const reset = before === undefined || keys.some((key) => current[key] < before[key]);
+    const difference = (key: (typeof keys)[number]): number => current[key] - (reset ? 0 : before[key]);
+    total.input_tokens += difference('inputTokens');
+    total.output_tokens += difference('outputTokens');
+    total.cache_read_input_tokens += difference('cacheReadInputTokens');
+    total.cache_creation_input_tokens += difference('cacheCreationInputTokens');
+  }
+  return total;
+};
+
+/** Two usages summed, field by field: a leg's rounds, a terminal worker's turn. A sum with a part whose cache nobody
+ *  counted has an uncounted cache too. */
+export const addUsage = (a: Usage, b: Usage): Usage => ({
+  input: a.input + b.input,
+  output: a.output + b.output,
+  cacheRead: a.cacheRead + b.cacheRead,
+  cacheWrite: a.cacheWrite + b.cacheWrite,
+  ...(a.cacheKnown === false || b.cacheKnown === false ? { cacheKnown: false as const } : {}),
+});
+
+/** Where a path counts its cached tokens: **inside** `input` (the OpenAI APIs and Codex, whose `input` is the whole
+ *  request) or **beside** it (Anthropic's, whose `input` is only what came after the last cache breakpoint). */
+export type CacheSide = 'inside' | 'beside';
+export const cacheSideOf = (p: Pick<Provider, 'id'>): CacheSide => (p.id === 'openai' || p.id === 'codex-thread' ? 'inside' : 'beside');
+
+/** One request's input as a cache sees it: what came back cached, what was paid for fresh, and the cached share in
+ *  whole percent. **Unavailable where the vendor sent no count** — never an estimate, never a 0% that reads as a
+ *  miss. Nothing sent reads 0%. */
+export type CacheMetrics = { readonly known: true; readonly cached: number; readonly fresh: number; readonly hitPct: number } | { readonly known: false };
+
+const PERCENT = 100;
+
+export const cacheMetrics = (u: Usage, side: CacheSide): CacheMetrics => {
+  if (u.cacheKnown === false) return { known: false };
+  const fresh = side === 'inside' ? u.input - u.cacheRead : u.input + u.cacheWrite;
+  const total = fresh + u.cacheRead;
+  return { known: true, cached: u.cacheRead, fresh, hitPct: total <= 0 ? 0 : Math.round((u.cacheRead / total) * PERCENT) };
+};
+
+/** Tool arguments arrive as JSON text from every vendor; a bad payload is the model's error, not a crash. */
+export const parseToolInput = (json: string): unknown => {
+  try {
+    return json === '' ? {} : (JSON.parse(json) as unknown);
+  } catch {
+    return { __invalid_json: json };
+  }
+};

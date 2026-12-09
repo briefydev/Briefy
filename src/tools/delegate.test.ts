@@ -1,0 +1,240 @@
+// A typed line of several pieces is one goal (proof run 16, 2026-09-26): filed as a lone task, its first piece
+// shipped and the rest never did — the front said they "ship in later PRs" and nothing filed them.
+import { approveGoal } from '../harness/accepted-goal-fixture.js';
+import { describe, expect, it, vi } from 'vitest';
+import { delegate } from './delegate.js';
+import { toolCtx } from './fixture.js';
+import { bootHarness, goalRunnerOn, noTasks, reportDone } from '../harness/fixture.js';
+import { delegated } from '../harness/delegated.js';
+import { type Mode, parseBriefLine } from '../core/intent.js';
+import { err, ok } from '../core/result.js';
+import * as worktree from '../workers/worktree.js';
+import * as checks from '../harness/checks.js';
+import * as integration from '../harness/integrate.js';
+import * as credit from '../harness/credit.js';
+import * as messages from '../harness/merge-way.js';
+import { taskIn, taskRows } from '../memory/store.js';
+import { branchedRepo, gitSync } from '../workers/fixture.js';
+import { onHost } from '../workers/jail-fixture.js';
+
+/** The owner's own line from the proof runs, as typed. */
+const DASHBOARD = 'Build an admin dashboard. Features - (1) app shell with a collapsible sidebar, (2) Overview page with 4 KPI cards, (3) Users page with a table, (4) Orders page with status tabs, (5) Settings page with a profile form. Ship it as separate pull requests, one per feature with the shell first, and merge each PR into main before starting the next one.';
+const brief = { task: 'Build only the app shell', doneWhen: [], constraints: [] };
+const asGoal = (n: number): string => `note: filed as a goal — the line asks for ${String(n)} pieces of work, each its own pull request; the goal files each as its own task and merges their PRs in order`;
+const startedIds = (s: ReturnType<typeof goalRunnerOn>): readonly string[] => s.started.map((r) => r.taskId);
+
+const filingOn = (h: ReturnType<typeof bootHarness>, join: typeof noTasks.join, repo = process.cwd()) =>
+  (task: string, options: Parameters<typeof delegated>[2] = {}): Promise<string> =>
+    delegated({ ...h, cwd: repo, repo, tasks: { ...noTasks, join }, offer: () => Promise.resolve(err('no setup needed')) }, task, options);
+
+const said = async (line: string, o: { readonly goal: boolean; readonly mode?: Mode | undefined }): Promise<string> => {
+  const filed = await delegate.invoke({ ...brief, ...o }, { ...toolCtx(), turnLine: line });
+  return filed.ok ? String(filed.value) : `refused: ${filed.error}`;
+};
+
+describe('a line of several pieces goes out as one goal', () => {
+  onHost('starts a dependent chat task with its prerequisite files after a real goal merge', async () => {
+    const source = 'export const renewBatch = () => "renewed";\n';
+    const { repo, base } = await branchedRepo({ files: { 'README.md': 'shared work\n' }, branch: 'task/store', then: { 'src/store-prs.ts': source } });
+    gitSync(repo, ['checkout', '-q', '-b', 'goal/shared']);
+    const h = bootHarness();
+    const goal = h.store.addGoal('Renew batches before using their store');
+    if (!goal.ok) throw goal.error;
+    h.store.updateGoal(goal.value, { state: 'running', branch: 'goal/shared', worktree: repo, base });
+    approveGoal(h, goal.value, ['the accepted work']);
+    let release = (): void => { throw new Error('landing not ready'); };
+    const waiting = new Promise<void>((resolve) => { release = resolve; });
+    const realLand = integration.landBranch;
+    const landing = vi.spyOn(integration, 'landBranch').mockImplementation(async (...args) => { await waiting; return realLand(...args); });
+    const s = goalRunnerOn(h, { plan: null, answer: null, repo });
+    const ctx = { ...toolCtx(repo, h), file: filingOn(h, s.goals.join, repo) };
+    try {
+      expect((await delegate.invoke({ task: 'Add batch renewal', onGoal: goal.value }, ctx)).ok).toBe(true);
+      await vi.waitFor(() => { expect(startedIds(s)).toEqual(['1', '2']); });
+      h.store.updateTask('2', { state: 'running', workerId: 'writer', branch: 'task/store', base });
+      expect((await delegate.invoke({ task: 'Use batch renewal in the intent table', depends_on: ['2'] }, ctx)).ok).toBe(true);
+      reportDone(h, '2');
+      await vi.waitFor(() => { expect(landing).toHaveBeenCalledTimes(1); });
+      expect(taskIn(h.store, '3')).toMatchObject({ dependsOn: '["2"]', state: 'queued' });
+      expect(gitSync(repo, ['ls-tree', 'goal/shared', '--', 'src/store-prs.ts'])).toBe('');
+      expect(startedIds(s)).toEqual(['1', '2']);
+      release();
+      await vi.waitFor(() => { expect(s.started[2]).toMatchObject({ taskId: '3', opts: { from: 'goal/shared' } }); });
+      const from = s.started[2]?.opts?.from ?? '';
+      expect(gitSync(repo, ['show', `${from}:src/store-prs.ts`])).toBe(source.trim());
+      expect(h.seen.filter((e) => e.type === 'goal.landed')).toMatchObject([{ taskId: '2', outcome: 'landed' }]);
+    } finally { release(); s.goals.stop(); landing.mockRestore(); h.store.close(); }
+  });
+
+  it('stores chat dependencies and queues B until A lands on their shared branch', async () => {
+    const h = bootHarness();
+    h.store.addGoal('Batch renewal, then the merge-intent table using that store');
+    h.store.updateGoal('g1', { state: 'running', branch: 'goal/shared', worktree: '/stand-in-goal', base: 'base' });
+    approveGoal(h, 'g1', ['the accepted work']);
+    const git = vi.spyOn(worktree, 'gitIn').mockResolvedValue(ok('base'));
+    let landed = false;
+    let release = (): void => { throw new Error('merge has not started'); };
+    const merged = new Promise<void>((resolve) => { release = resolve; });
+    const ancestor = vi.spyOn(integration, 'isLanded').mockImplementation((_goal, branch) => Promise.resolve(branch === 'task/a' && landed));
+    const land = vi.spyOn(integration, 'landBranch').mockImplementation(async () => {
+      await merged;
+      landed = true;
+      return ok({ kind: 'landed' });
+    });
+    const credited = vi.spyOn(credit, 'creditedWhereTaken').mockImplementation((_o, message) => Promise.resolve({ message, omitted: '' }));
+    const worded = vi.spyOn(messages, 'worded').mockImplementation((_git, _repo, o) => Promise.resolve(ok({ message: o.message, dropped: [], why: '' })));
+    const s = goalRunnerOn(h, { plan: null, answer: null });
+    const file = filingOn(h, s.goals.join);
+    const ctx = { ...toolCtx(process.cwd(), h), file, turnLine: 'Batch renewal, then the table using that store' };
+    try {
+      const first = await delegate.invoke({ task: 'Add batch renewal in store-prs.ts', onGoal: 'g1', mode: 'implement' }, ctx);
+      expect(first.ok && first.value).toContain('→ implement #2 on goal g1');
+      await vi.waitFor(() => { expect(startedIds(s)).toEqual(['1', '2']); });
+      h.store.updateTask('2', { state: 'running', workerId: 'w1', branch: 'task/a' });
+      const second = await delegate.invoke({ task: 'Build the merge-intent table using task #2’s store', depends_on: ['2'], mode: 'implement' }, ctx);
+      expect(second.ok && second.value).toContain('→ implement #3 on goal g1');
+      await vi.waitFor(() => { expect(taskIn(h.store, '3')).toMatchObject({ goalId: 'g1', dependsOn: '["2"]', state: 'queued', lastAction: 'after #2' }); });
+      expect(startedIds(s)).toEqual(['1', '2']);
+      reportDone(h, '2');
+      await vi.waitFor(() => { expect(land).toHaveBeenCalledTimes(1); });
+      expect(startedIds(s)).toEqual(['1', '2']);
+      expect(h.seen.filter((e) => e.type === 'goal.landed')).toEqual([]);
+      release();
+      await vi.waitFor(() => { expect(startedIds(s)).toEqual(['1', '2', '3']); });
+      expect(h.seen.filter((e) => e.type === 'goal.landed')).toMatchObject([{ goalId: 'g1', taskId: '2', outcome: 'landed' }]);
+      expect(s.started[2]).toMatchObject({ opts: { from: 'goal/shared' } });
+      expect(s.started[2]?.line).toContain('task #2: 2 landed');
+    } finally {
+      release(); s.goals.stop(); git.mockRestore(); ancestor.mockRestore(); land.mockRestore(); credited.mockRestore(); worded.mockRestore(); h.store.close();
+    }
+  });
+
+  it('refuses unusable chat prerequisites without filing or starting a task', async () => {
+    const h = bootHarness();
+    h.store.addGoal('shared work');
+    h.store.updateGoal('g1', { state: 'running', branch: 'goal/shared' });
+    approveGoal(h, 'g1', ['the accepted work']);
+    const s = goalRunnerOn(h, { plan: null, answer: null });
+    const git = vi.spyOn(worktree, 'gitIn').mockResolvedValue(ok('base'));
+    const file = filingOn(h, s.goals.join);
+    try {
+      const ctx = { ...toolCtx(process.cwd(), h), file };
+      const malformed = await delegate.invoke({ task: 'Use earlier work', depends_on: [0] }, ctx);
+      expect(malformed.ok).toBe(false);
+      const absent = await delegate.invoke({ task: 'Use earlier work', depends_on: ['999'] }, ctx);
+      expect(absent.ok && absent.value).toBe('not filed: no prerequisite task #999');
+      h.store.addTask('standalone work', 'implement');
+      const alone = await delegate.invoke({ task: 'Use earlier work', depends_on: ['2'] }, ctx);
+      expect(alone.ok && alone.value).toContain('has no shared goal branch');
+      h.store.updateTask('2', { goalId: 'g2' });
+      const foreign = await delegate.invoke({ task: 'Use earlier work', onGoal: 'g1', depends_on: ['2'] }, ctx);
+      expect(foreign.ok && foreign.value).toContain('belongs to g2, not g1');
+      expect(s.goals.join('g1', 'Use earlier work', 'implement', ['999'])).toEqual(err('no prerequisite task #999'));
+      h.store.updateTask('2', { goalId: 'g1' });
+      const broken = vi.spyOn(h.store, 'updateTask').mockReturnValueOnce(err(new Error('cannot save dependency')));
+      try {
+        expect(s.goals.join('g1', 'Use earlier work', 'implement', ['2'])).toEqual(err('cannot save dependency'));
+      } finally { broken.mockRestore(); }
+      expect(taskRows(h.store).map((r) => r.brief.split('\n')[0])).toEqual(['the accepted work', 'standalone work']);
+      expect(s.started).toEqual([]);
+    } finally { s.goals.stop(); git.mockRestore(); h.store.close(); }
+  });
+
+  // The owner, 2026-12-05: never a refusal — the line is filed as a goal, and the ack says so.
+  it('files a line that numbers its pieces as a goal, with a note, never a lone task or a refusal', async () => {
+    for (const mode of [undefined, 'implement'] as const) {
+      const ctx = { ...toolCtx(), turnLine: DASHBOARD };
+      const file = vi.spyOn(ctx, 'file');
+      const got = await delegate.invoke({ ...brief, goal: false, ...(mode === undefined ? {} : { mode }) }, ctx);
+      expect(got.ok && String(got.value)).toBe(`→ implement #1: Build only the app shell\n${asGoal(5)}`);
+      expect(file.mock.calls[0]?.[1]?.goal).toBe(true);
+    }
+    expect(await said(DASHBOARD, { goal: true })).toBe('→ implement #1: Build only the app shell');
+  });
+
+  const landedShipping = 'the landed request said "(1) a shell, (2) a users page; separate pull requests, one per feature".';
+  it.each([
+    ['investigate', 'One task, investigate only the already-landed fix described as "one PR per planned work (g276)": (1) inspect the guard, (2) report the cause.'],
+    ['investigate', `Investigate the landed changes; ${landedShipping}`],
+    ['review', `Review the landed changes; ${landedShipping}`],
+    ['run', `Run the tests; ${landedShipping}`],
+  ] as const)('files %s work quoting shipping wording: %s', async (mode, line) => {
+    const ctx = { ...toolCtx(), turnLine: line };
+    const file = vi.spyOn(ctx, 'file');
+    const got = await delegate.invoke({ task: line, mode }, ctx);
+    expect(got.ok).toBe(true);
+    expect(file).toHaveBeenCalledExactlyOnceWith(line, { mode, owner: line, goal: false, spec: { doneWhen: [], constraints: [] } });
+  });
+
+  it.each([
+    ['(1) fix the parser', '(2) keep the guard', '(3) preserve the brief', '(4) add regression coverage'],
+    ['1) fix the parser', '2) keep the guard', '3) preserve the brief', '4) add regression coverage'],
+    ['1. fix the parser', '2. keep the guard', '3. preserve the brief', '4. add regression coverage'],
+  ])('files numbered parts of one change as chosen: %s', async (task, ...constraints) => {
+    const input = { task, constraints, doneWhen: ['The single fix works'] };
+    const line = [task, ...constraints].join('\n');
+    for (const goal of [false, true]) {
+      const ctx = toolCtx();
+      const file = vi.fn(ctx.file);
+      const got = await delegate.invoke({ ...input, goal }, { ...ctx, file, turnLine: line });
+      expect(got.ok).toBe(true);
+      expect(file).toHaveBeenCalledTimes(1);
+      expect(file).toHaveBeenCalledWith(task, { owner: line, goal, spec: { doneWhen: input.doneWhen, constraints } });
+    }
+  });
+
+  // Piece 5 of the cards step: the chat names where the work belongs, and the filing door hears it.
+  it('hands the project it names to the filing door, and nothing where it names none', async () => {
+    const ctx = toolCtx();
+    const file = vi.fn(ctx.file);
+    await delegate.invoke({ task: 'cut a reel for Rosie', project: 'new' }, { ...ctx, file, turnLine: 'cut a reel for Rosie' });
+    await delegate.invoke({ task: 'cut a reel' }, { ...ctx, file, turnLine: 'cut a reel' });
+    expect(file.mock.calls.map((call) => call[1]?.project)).toEqual(['new', undefined]);
+  });
+
+  it('files three numbered features requested as one PR per feature as a goal', async () => {
+    expect(await said('Build (1) a shell, (2) a users page, (3) settings; one PR per feature.', { goal: false })).toContain(asGoal(3));
+  });
+
+  it('files numbered work with check and constraint wording requested as separate PRs as a goal', async () => {
+    const line = '1. add the cache\n2. verify the client\n3. wire X without Y\nkeep them as separate PRs';
+    expect(await said(line, { goal: false })).toContain(asGoal(3));
+    expect(await said(line, { goal: true })).toBe('→ implement #1: Build only the app shell');
+  });
+
+  it('reads "one PR each" as pieces too — the words a person continues with', async () => {
+    expect(await said('continue with the remaining features, one PR each, merged in order', { goal: false })).toContain(asGoal(2));
+    expect(await said('Tasks:\n1. add the cache\n2. wire the client', { goal: false })).toContain(asGoal(2));
+    expect(await said('Tasks: 1. add the cache 2. wire the client', { goal: false })).toContain(asGoal(2));
+  });
+
+  it.each(['Done means:', '## Done means', 'Done when:', 'Acceptance criteria:'])('keeps numbered checks under %s in one task', async (heading) => {
+    const line = `Fix the filing parser\n${heading}\n1. A task is filed once\n2. Every acceptance check reaches its worker`;
+    const h = bootHarness();
+    const git = vi.spyOn(worktree, 'gitIn').mockResolvedValue(ok('base'));
+    const contract = vi.spyOn(checks, 'declaredChecks').mockResolvedValue({ source: 'malformed', checks: [], note: 'Leave this filed task parked' });
+    const file = (task: string, options: Parameters<typeof delegated>[2] = {}): Promise<string> => delegated({ ...h, cwd: process.cwd(), repo: process.cwd(), tasks: noTasks, offer: () => Promise.resolve(err('no setup needed')) }, task, options);
+    try {
+      const result = await delegate.invoke({ task: line, goal: false, doneWhen: [], constraints: [] }, { ...toolCtx(process.cwd(), h), turnLine: line, file });
+      expect(result.ok ? result.value : result.error).toContain('→ implement #1');
+      const rows = h.store.tasks();
+      if (!rows.ok) throw rows.error;
+      expect(rows.value).toHaveLength(1);
+      expect(parseBriefLine(rows.value[0]?.brief ?? '')).toMatchObject({
+        task: 'Fix the filing parser',
+        doneWhen: ['A task is filed once', 'Every acceptance check reaches its worker'],
+      });
+      expect(h.seen.find((e) => e.type === 'task.created')).toMatchObject({
+        brief: rows.value[0]?.brief,
+        compiled: { task: 'Fix the filing parser', doneWhen: ['A task is filed once', 'Every acceptance check reaches its worker'] },
+      });
+    } finally { contract.mockRestore(); git.mockRestore(); h.store.close(); }
+  });
+
+  it('files a single piece of work as a task, and never counts a version or a lone number as a list', async () => {
+    expect(await said('fix the empty state on the Users page', { goal: false })).toBe('→ implement #1: Build only the app shell');
+    expect(await said('bump node to 24.1 and fix step 3. of the wizard', { goal: false })).toBe('→ implement #1: Build only the app shell');
+    // An event turn carries no typed line: nothing is read into it.
+    expect(await said('', { goal: false })).toBe('→ implement #1: Build only the app shell');
+  });
+});

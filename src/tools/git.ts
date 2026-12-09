@@ -1,0 +1,333 @@
+// Git on the existing dial. A line that changes the checkout runs after the project is kept for ^Z (`snapshot.ts`), as
+// the shell's lines do; the chat's own small change, a new branch, staged and committed, pushed for the PR asked for.
+import { z } from 'zod';
+import { GIT_VALUES, gitReadActs, grepPager, spells } from '../harness/shell-line.js';
+import { err, type Result } from '../core/result.js';
+import { defineTool, toolOk, type Permission, type ToolContext } from './types.js';
+import type { UndoableEdit } from '../harness/dispatch.js';
+import { quoted } from '../core/shell.js';
+import { checkoutLine } from '../harness/checkout-now.js';
+import { asksForPr } from '../core/words.js';
+import { mayBriefy } from '../harness/judge.js';
+import { nobodyAskedFor } from '../harness/never.js';
+import { settleSnap, takeSnap } from '../harness/snapshot.js';
+import { gh, type Gh } from '../harness/gh.js';
+import { notOnGithub } from '../harness/pr-publication.js';
+import { pushedOnly } from '../harness/pr-publication-remote.js';
+import { lfsFirst, NESTED, plantedConfig, shutEnv, shutGit } from '../harness/git-shut.js';
+
+const OUTPUT_CHARS = 12_000;
+
+/** Verbs that only look, unless a flag makes them act (`gitReadActs`, the reading a worker's shell gets too). */
+const READS: ReadonlySet<string> = new Set(['log', 'show', 'diff', 'status', 'rev-parse', 'ls-files', 'ls-tree', 'blame', 'grep', 'shortlog', 'describe', 'cat-file', 'rev-list', 'merge-base', 'name-rev', 'for-each-ref', 'diff-tree', 'count-objects', 'check-ignore', 'var', 'version', 'help']);
+/** Verbs that list unless a flag makes them write: `branch` lists, `branch -D x` deletes. */
+const LISTS_UNLESS: ReadonlySet<string> = new Set(['branch', 'tag', 'stash', 'worktree', 'remote', 'reflog', 'config', 'submodule', 'notes']);
+/** Verbs that reach past this machine, and the `remote` subverbs that do; `daemon` and `instaweb` serve the repo on it. */
+const OUTWARD: ReadonlySet<string> = new Set(['push', 'fetch', 'pull', 'clone', 'ls-remote', 'send-email', 'request-pull', 'svn', 'daemon', 'instaweb']);
+const OUTWARD_SUB: ReadonlySet<string> = new Set(['add', 'set-url', 'update', 'prune']);
+/** A list verb's subverb or flag that writes. `-d`/`-D`/`-m`/`-M`/`-c`/`-C`/`-f`/`--delete`/`--move`/`--edit`… */
+const WRITING_FLAG = /^-(?:[dDmMcCfu]|-delete|-move|-copy|-force|-edit|-unset|-add|-replace-all|-set-upstream-to|-unset-upstream|-track|-no-track|-create-reflog|-expire|-expire-unreachable)$/u;
+const WRITING_SUB: ReadonlySet<string> = new Set(['add', 'remove', 'prune', 'move', 'lock', 'unlock', 'repair', 'drop', 'pop', 'apply', 'push', 'save', 'clear', 'create', 'delete', 'expire', 'edit', 'append', 'copy', 'merge', 'rename', 'rm', 'init', 'update', 'deinit', 'absorbgitdirs', 'set-branch', 'set-url', 'sync', 'foreach']);
+
+/** Anything git would write with: an output flag, or `-C`/`--git-dir` pointing it at another repo entirely. */
+const ELSEWHERE = /^(?:-C|--git-dir(?:=.*)?|--work-tree(?:=.*)?)$/u;
+/** …or into a nested repo, whose config a shell line can write (`git-shut.ts NESTED`). */
+const elsewhere = (args: readonly string[]): boolean => args.some((a) => ELSEWHERE.test(a) || NESTED.test(a));
+const WRITES_A_FILE = /^(?:-o|--output(?:=.*)?)$/u;
+
+/** git's own options that only change how it looks. Any other before the verb — `-c`, `--config-env`, `--exec-path`,
+ *  `--attr-source` — hands git a program or a place to find one: `-c core.fsmonitor=<cmd> status` runs <cmd>. */
+const LOOKS: ReadonlySet<string> = new Set(['--no-pager', '-P', '--no-replace-objects', '--no-optional-locks', '--no-lazy-fetch', '--no-advice', '--literal-pathspecs', '--glob-pathspecs', '--noglob-pathspecs', '--icase-pathspecs']);
+
+type Line = { readonly verb: string; readonly lead: readonly string[]; readonly rest: readonly string[] };
+
+/** The verb, past git's own leading options and the values the closed set says they take: `-c k=v push` is a push. */
+const verbOf = (args: readonly string[]): Line => {
+  let at = 0;
+  while (at < args.length && (args[at] ?? '').startsWith('-')) at += 1 + Number(GIT_VALUES.has(args[at] ?? ''));
+  return { verb: args[at] ?? '', lead: args.slice(0, at), rest: args.slice(at + 1) };
+};
+
+/** What one git line needs of the dial. Unknown verbs are writes: a verb this table has not read is not proven to
+ *  only look, and the price of a card on `git gc` is one card. */
+const leaves = (verb: string, rest: readonly string[]): boolean => OUTWARD.has(verb) || (verb === 'remote' && OUTWARD_SUB.has(rest[0] ?? ''));
+const listsOnly = (rest: readonly string[]): boolean => !rest.some((a) => WRITING_FLAG.test(a) || WRITING_SUB.has(a));
+
+/** **A list verb reads only in the shape that lists** (security pass 2026-09-25). `config k v` writes the file git
+ *  reads its programs from — `config core.fsmonitor <cmd>` then `status` ran <cmd> in two silent reads — a bare
+ *  `stash` puts the developer's uncommitted work away, and `branch x` or `tag x` makes a ref. */
+const LISTING_FLAG = /^(?:-l|--list|--contains|--no-contains|--merged|--no-merged|--points-at|--get(?:-all|-regexp|-urlmatch|-color|-colorbool)?)(?:=.*)?$/u;
+const CONFIG_WRITES = /^(?:-e|--unset-all|--rename-section|--remove-section|set|unset|rename-section|remove-section)$/u;
+const configReads = (rest: readonly string[], names: readonly string[]): boolean =>
+  !rest.some((a) => CONFIG_WRITES.test(a)) && (rest.some((a) => LISTING_FLAG.test(a)) || names.length <= 1 || names[0] === 'get' || names[0] === 'list');
+const listing = (verb: string, rest: readonly string[]): boolean => {
+  const names = rest.filter((a) => !a.startsWith('-'));
+  if (verb === 'config') return configReads(rest, names);
+  if (verb === 'stash') return names[0] === 'list' || names[0] === 'show';
+  return verb === 'branch' || verb === 'tag' ? rest.some((a) => LISTING_FLAG.test(a)) || names.length === 0 : true;
+};
+
+/** git config's options whose value is the next word, so the key is read past them (`--comment x core.fsmonitor`). */
+const CONFIG_VALUES: ReadonlySet<string> = new Set(['-f', '--file', '--blob', '--type', '--default', '--comment', '--value', '--url']);
+/** Keys git never runs and that point nowhere: who you are, how its output looks, how history is joined. */
+const PLAIN_KEY = /^(?:(?:user|color|advice|status|log|column|blame|grep|pull|fetch|rebase|branch)\..+|init\.defaultbranch|push\.(?:default|autosetupremote)|merge\.(?:ff|conflictstyle)|core\.(?:autocrlf|eol|safecrlf|ignorecase|filemode|quotepath|whitespace))$/iu;
+/** Another file (`--file ~/.bashrc` runs at the next shell), or a section renamed into force (`user` → `alias`). */
+const CONFIG_ELSEWHERE = /^(?:-f|--file|--rename-section|rename-section)(?:=.*)?$/u;
+const CONFIG_REMOVES = /^(?:--unset|--unset-all|unset|--remove-section|remove-section)$/u;
+const configKey = (rest: readonly string[]): string => {
+  const names: string[] = [];
+  for (let at = 0; at < rest.length; at += 1) {
+    const a = rest[at] ?? '';
+    if (CONFIG_VALUES.has(a)) at += 1;
+    else if (!a.startsWith('-')) names.push(a);
+  }
+  return (names[0] === 'set' ? names[1] : names[0]) ?? '';
+};
+const configSetsAProgram = (rest: readonly string[]): boolean =>
+  !listing('config', rest) && (rest.some((a) => CONFIG_ELSEWHERE.test(a)) || (!rest.some((a) => CONFIG_REMOVES.test(a)) && !PLAIN_KEY.test(configKey(rest))));
+
+/** **A line that hands git a program** (security pass 2026-09-25, measured on git 2.50): `grep -O<cmd>`, `rebase -x
+ *  <cmd>`, `-c alias.x='!<cmd>' x`, or `config core.fsmonitor <cmd>` and then any `status` — Briefy's own included —
+ *  runs <cmd> as the owner, unjailed, where a worker's runs in its jail. A card on every dial, as a push is: <cmd> can
+ *  leave the machine, and full-auto was never consent to that (§13). Never a phone's, whose `!` line is refused for
+ *  the same reason. Only look-only options may come before the verb: `-c`, `--config-env`, `--exec-path` name one. */
+const PROGRAM_VERBS: ReadonlySet<string> = new Set(['difftool', 'mergetool', 'filter-branch']);
+const PROGRAM_FLAGS: ReadonlyMap<string, (rest: readonly string[]) => boolean> = new Map<string, (rest: readonly string[]) => boolean>([
+  ['grep', (rest) => rest.some(grepPager)],
+  ['rebase', (rest) => rest.some((a) => /^-[a-zA-Z]*x/u.test(a) || spells(a, '--exec', '--ex'))],
+  ['archive', (rest) => rest.some((a) => /^--(?:remote|exec)(?:=|$)/u.test(a))],
+  ['bisect', (rest) => rest[0] === 'run'],
+  ['submodule', (rest) => rest.includes('foreach')],
+  ['config', configSetsAProgram],
+]);
+const handsAProgram = ({ verb, lead, rest }: Line): boolean => !lead.every((a) => LOOKS.has(a)) || PROGRAM_VERBS.has(verb) || (PROGRAM_FLAGS.get(verb)?.(rest) ?? false);
+
+/** What a folder that is not a repo answers to everything but `init` — and where the one way through is. */
+export const NO_REPO = 'this folder is not a git repo — nothing to run git in. `git init` (this tool, no arguments) sets one up through briefy’s own card, and every other verb works from then on';
+
+export const gitPermission = (args: readonly string[]): Permission => {
+  const line = verbOf(args);
+  const { verb, rest } = line;
+  if (leaves(verb, rest) || handsAProgram(line)) return 'outward';
+  // `git init`, alone, is the offer's own card (`/init`, T32): a question with its own consent — or the dial's
+  // word that nobody is asked — and never a permission card on top of it. With arguments it is an ordinary write.
+  if (verb === 'init' && rest.length === 0) return 'ask';
+  if (LISTS_UNLESS.has(verb)) return listsOnly(rest) && listing(verb, rest) ? 'read' : 'write';
+  return READS.has(verb) && !rest.some((a) => WRITES_A_FILE.test(a) || gitReadActs(verb, a)) ? 'read' : 'write';
+};
+
+/** Closed administration verbs: an unfamiliar command cannot become a checkout-write escape on full-auto.
+ *  gitPermission remains the shared dial classifier, also read by native-tool permissions. */
+const ADMIN: ReadonlySet<string> = new Set(['branch', 'tag', 'worktree', 'remote', 'config', 'reflog', 'fetch', 'push', 'ls-remote', 'gc', 'prune', 'repack', 'pack-refs', 'maintenance', 'update-ref']);
+const STASH_ADMIN: ReadonlySet<string> = new Set(['list', 'show', 'drop', 'clear']);
+const WORKTREE_ADMIN: ReadonlySet<string> = new Set(['list', 'remove', 'prune', 'move', 'lock', 'unlock', 'repair']);
+const softReset = (rest: readonly string[]): boolean => {
+  const [mode, revision, ...paths] = rest;
+  return mode === '--soft' && paths.length === 0 && !revision?.startsWith('-');
+};
+/** **The chat's own change, committed here** (the fifth 17-job matrix, 2026-12-01: "add a --json flag and open a PR" went
+ *  to a worker, a reviewer and a card for minutes, where a plain agent CLI made it, ran the tests and pushed in 59 s).
+ *  Three shapes, each losing nothing git cannot give back: a new branch from where the checkout stands (`switch -c x`,
+ *  `checkout -b x`), staging (`add` of paths, `-A`, `-u`), and a commit with a message (`commit -m …`). No option before
+ *  the verb, no amend, no `--no-verify` (no hook runs for this tool at all: `git-shut.ts`). Behind the dial as the chat's own edits are (`dispatch.ts undoable`). */
+const STAGES = /^(?:-A|--all|-u|--update|--)$/u;
+const NEW_BRANCH: ReadonlyMap<string, string> = new Map([['switch', '-c'], ['checkout', '-b']]);
+/** `-m <message>`, once or more, and nothing else. */
+const messagesOnly = (rest: readonly string[]): boolean => {
+  const [flag, message, ...more] = rest;
+  return flag === '-m' && message !== undefined && (more.length === 0 || messagesOnly(more));
+};
+const newBranch = (verb: string, rest: readonly string[]): boolean => {
+  const [flag, name, ...more] = rest;
+  return more.length === 0 && flag === NEW_BRANCH.get(verb) && name !== undefined && !name.startsWith('-');
+};
+const ownChange = (args: readonly string[]): boolean => {
+  const { verb, lead, rest } = verbOf(args);
+  if (lead.length > 0) return false;
+  if (NEW_BRANCH.has(verb)) return newBranch(verb, rest);
+  if (verb === 'add') return rest.length > 0 && rest.every((a) => STAGES.test(a) || !a.startsWith('-'));
+  return verb === 'commit' && messagesOnly(rest);
+};
+
+/** Branches a push the line asked for never goes onto by itself: where work lands, or no branch named. */
+const LANDS: ReadonlySet<string> = new Set(['main', 'master', 'HEAD']);
+const ownBranch = (name: string): boolean => !name.startsWith('-') && !/[:+^~]/u.test(name) && !LANDS.has(name);
+/** `push [-u] origin <branch>`, the branch a name of its own: no force, no delete, no refspec, no other remote. */
+const prPush = (args: readonly string[]): string | null => {
+  const { verb, lead, rest } = verbOf(args);
+  const [remote, branch, ...more] = rest.filter((a) => a !== '-u' && a !== '--set-upstream');
+  const plain = verb === 'push' && lead.length === 0 && remote === 'origin' && more.length === 0;
+  return plain && branch !== undefined && ownBranch(branch) ? branch : null;
+};
+
+type Ruled = { readonly store: Parameters<typeof mayBriefy>[0]['store']; readonly ask: (text: string, options: readonly string[]) => Promise<string> };
+/** **The person's rules, read for an act their line asked for** (`judge.ts mayBriefy`, as a task's push reads them): a
+ *  rule that refuses it refuses it, one that says ask first is asked here, on this turn. Null where it may go on. */
+const ruled = async (o: Ruled, verb: 'push' | 'pr', what: string): Promise<string | null> => {
+  const may = await mayBriefy({ store: o.store }, verb, what);
+  if (may.ok) return null;
+  const asks = /^your rule says to ask first: (.*) — and there is no client attached/su.exec(may.error);
+  if (asks === null) return may.error;
+  return (await o.ask(`${verb} ${what}? your rule asks first: ${asks[1] ?? ''}`, ['y', 'n'])) === 'y' ? null : `not done: your rule asked first, and the answer was no (${asks[1] ?? ''})`;
+};
+
+/** **The PR the line asked for, after its push** (`pr-open.ts pushOnly` says the same of a task's): where origin is a
+ *  folder or a host that is no GitHub, the push alone and why there is no PR; on GitHub, the PR opened as the person. */
+const prAfter = async (o: Ruled & { readonly repo: string; readonly branch: string; readonly gh: Gh }): Promise<string> => {
+  const plain = await notOnGithub(o.gh, o.repo);
+  if (plain !== null) return pushedOnly(o.branch, plain);
+  const refused = await ruled(o, 'pr', `a pull request for ${o.branch}`);
+  if (refused !== null) return `pushed ${o.branch} to origin — no pull request: ${refused}`;
+  // `--fill` reads the commits through a git gh starts, as the person: with the git tool's own settings (`git-shut.ts`).
+  const made = await o.gh(o.repo, ['pr', 'create', '--head', o.branch, '--fill'], { env: shutEnv() });
+  return made.ok ? `pushed ${o.branch} to origin and opened its pull request: ${made.value.trim()}` : `pushed ${o.branch} to origin — the pull request was not opened: ${made.error}`;
+};
+
+const changesCheckout = (args: readonly string[]): boolean => {
+  const line = verbOf(args);
+  if (handsAProgram(line)) return true;
+  if (gitPermission(args) === 'read') return false;
+  if (line.verb === 'init' && line.rest.length === 0) return false;
+  if (line.verb === 'reset') return !softReset(line.rest);
+  if (line.verb === 'stash') return !STASH_ADMIN.has(line.rest[0] ?? '');
+  if (line.verb === 'worktree') return !WORKTREE_ADMIN.has(line.rest[0] ?? '');
+  return !ADMIN.has(line.verb);
+};
+/** A line that changes the checkout and is no change of the chat's own (`ownChange`): kept for ^Z first (`keptRun`). */
+const gitChangesCheckout = (args: readonly string[]): boolean => !ownChange(args) && changesCheckout(args);
+
+/** **Several git commands in one call** (2026-12-03). On Opus 5.5 a plain agent CLI branched, staged and committed in one
+ *  shell command where the chat took a call a git verb (matrix run 7, devjson: 20 calls against 3). Letting the shell run
+ *  that git was tried three ways and dropped — `.git` opened to the jail, the line cut into steps, a stand-in `git` asking
+ *  Briefy from the jail: each gave code in the jail a way to git outside it (a planted config, a nested repo, a hook). So
+ *  the batch is this tool's: commands as words, run in order until one fails, the batch asking what its strictest
+ *  command alone would ask. */
+const ELSEWHERE_SAID = 'git runs in this repo only: -C, --git-dir, --work-tree and --recurse-submodules are not taken';
+const ARG_LIST = z.array(z.string().min(1)).min(1);
+type Chain = { readonly args: readonly string[]; readonly then?: readonly (readonly string[])[] | undefined };
+const commandsIn = (input: Chain): readonly (readonly string[])[] => [input.args, ...(input.then ?? [])];
+const chained = (input: Chain): boolean => (input.then?.length ?? 0) > 0;
+/** Each command the chat's own change (`ownChange`) or a read: a batch ^Z undoes, or one before a PR's push. */
+const allOwnOrReads = (commands: readonly (readonly string[])[]): boolean => commands.every((args) => !elsewhere(args) && (ownChange(args) || gitPermission(args) === 'read'));
+const ownOrReads = (input: Chain): boolean => allOwnOrReads(commandsIn(input));
+/** **A batch that ends in the PR's push** (matrix run 9, 2026-12-03: devjson sent branch, commit and push as one call,
+ *  was refused and sent them again): the push the line's PR word already lets go alone (`prPush`, `named`), last, after
+ *  the chat's own change and reads. Its branch, or null where the batch is no such thing. */
+const prTail = (input: Chain): string | null => {
+  const commands = commandsIn(input);
+  const last = commands.at(-1);
+  return chained(input) && last !== undefined && allOwnOrReads(commands.slice(0, -1)) ? prPush(last) : null;
+};
+/** A batch asks what its strictest command asks: a push or a program's card over a write, a write over a read. */
+const RANK: readonly Permission[] = ['read', 'ask', 'write', 'outward'];
+const chainPermission = (input: Chain): Permission =>
+  commandsIn(input).map(gitPermission).reduce((was, p) => (RANK.indexOf(p) > RANK.indexOf(was) ? p : was), 'read');
+/** The commands run in order; the first that fails ends them. What each said, and whether all went through. */
+const ranInOrder = async (repo: string, commands: readonly (readonly string[])[]): Promise<{ readonly said: string; readonly ok: boolean }> => {
+  const said: string[] = [];
+  for (const args of commands) {
+    const ran = await shutGit(repo, args);
+    said.push(`$ git ${args.join(' ')}\n${ran.ok ? (ran.value.trim() === '' ? 'ok (no output)' : clip(ran.value)) : clip(ran.error.message)}`);
+    if (!ran.ok) return { said: [...said, 'stopped: the rest did not run'].join('\n'), ok: false };
+  }
+  return { said: said.join('\n'), ok: true };
+};
+/** The batch run in order, and the checkout after it read once. */
+const chainRan = async (repo: string, input: Chain): Promise<string> => `${(await ranInOrder(repo, commandsIn(input))).said}\n${await afterIt(repo)}`;
+
+const clip = (text: string): string => (text.length <= OUTPUT_CHARS ? text : `${text.slice(0, OUTPUT_CHARS)}\n… (${String(text.length - OUTPUT_CHARS)} more characters)`);
+
+/** **What a write left, read after it** (S16): a merge that failed half way left MERGE_HEAD and a conflict while the
+ *  chat said "main is unchanged" off git's own words. Every write, failed or not, is followed by the checkout now. */
+const afterIt = async (repo: string): Promise<string> => {
+  const now = await checkoutLine(repo);
+  return now === '' ? 'the checkout after it could not be read: say nothing of where it stands until git status shows it' : `the checkout after it, read just now: ${now}`;
+};
+
+/** What one line said, and after a write the checkout as it stands; `more`, what follows a write that went through. */
+const ranSaid = async (repo: string, args: readonly string[], more?: () => Promise<string>): Promise<string> => {
+  // No hook runs here, git-lfs's pre-push among them: a repo's LFS files are sent first, or the push does not go.
+  const { verb, rest } = verbOf(args);
+  const lfs = await lfsFirst(repo, verb, rest);
+  if (lfs !== null) return lfs;
+  const ran = await shutGit(repo, args);
+  const said = ran.ok ? (ran.value.trim() === '' ? 'ok (no output)' : clip(ran.value)) : clip(ran.error.message);
+  if (gitPermission(args) === 'read') return said;
+  const then = ran.ok && more !== undefined ? `\n${await more()}` : '';
+  return `${said}${then}\n${await afterIt(repo)}`;
+};
+/** A push the line asked a PR for, uncarded on its word: the person's rules first, as a task's push reads them
+ *  (`pr-open.ts mayPublish`), then the push, then the PR or why there is none. */
+const pushedForPr = async (ctx: ToolContext, args: readonly string[], o: { readonly branch: string; readonly gh: Gh }): Promise<string> => {
+  const rules: Ruled = { store: ctx.store, ask: (t, options) => ctx.ask(t, options) };
+  const refused = await ruled(rules, 'push', `${o.branch} to origin`);
+  return refused ?? ranSaid(ctx.repo, args, () => prAfter({ ...rules, repo: ctx.repo, branch: o.branch, gh: o.gh }));
+};
+
+/** **A checkout change kept first** (the owner, 2026-12-05: "Briefy may add proof, never replace what the agent knows"):
+ *  a merge, rebase, reset, restore, stash, switch or amend runs on the person's checkout once the project is kept as a
+ *  shell line's is (`snapshot.ts`), and ^Z takes it back. Where nothing keeps it — no snapshot, or a `clean`, which
+ *  deletes the build and package folders a snapshot leaves out — it is the card, where the dial asked nobody already. */
+const keptRun = async (ctx: ToolContext, commands: readonly (readonly string[])[], run: () => Promise<string>): Promise<Result<string, string>> => {
+  if (!commands.some(gitChangesCheckout)) return toolOk(await run());
+  const line = commands.map((args) => `git ${args.join(' ')}`).join(' && ');
+  const snap = await takeSnap(ctx.cwd);
+  const unkept = snap === null || commands.some((args) => verbOf(args).verb === 'clean');
+  if (unkept && nobodyAskedFor(ctx.store, ctx.repo, ctx.tasks.profile()) !== null && (await ctx.ask(`run “${line}”? ^Z cannot take all of it back.`, ['y', 'n'])) !== 'y') return err('denied by user: git');
+  const said = await run();
+  const changed = snap === null ? 0 : await settleSnap(snap, line, ctx.bus, ctx.turnId);
+  return toolOk(changed === 0 ? said : `${said}\n^Z takes it back: ${String(changed)} kept as they were`);
+};
+
+/** **A config that reads a file a shell line writes is refused** before any git of this tool runs (`git-shut.ts`). */
+const planted = async (ctx: ToolContext, commands: readonly (readonly string[])[], run: () => Promise<string>): Promise<Result<string, string>> => {
+  const refused = await plantedConfig(ctx.repo);
+  return refused === null ? keptRun(ctx, commands, run) : err(refused);
+};
+/** A batch, ending in a push where it does: the rest first, the push only once all went through — on the line's PR word
+ *  as a push alone goes (`pushedForPr`), or else on the yes its card asked, as a push alone gets one. */
+const batchRan = async (ctx: ToolContext, input: Chain, g: Gh): Promise<string> => {
+  const branch = prTail(input);
+  if (branch === null) return chainRan(ctx.repo, input);
+  const commands = commandsIn(input);
+  const push = commands.at(-1) ?? [];
+  const first = await ranInOrder(ctx.repo, commands.slice(0, -1));
+  if (!first.ok) return `${first.said}\n${await afterIt(ctx.repo)}`;
+  const pushed = asksForPr(ctx.turnLine ?? '') ? await pushedForPr(ctx, push, { branch, gh: g }) : await ranSaid(ctx.repo, push);
+  return `${first.said}\n$ git ${push.join(' ')}\n${pushed}`;
+};
+
+const ARGS = z.object({ args: z.array(z.string()), then: z.array(z.array(z.string())).optional() });
+/** The tool on a `gh` of its own: the real one, or a test's. */
+export const gitWith = (g: Gh): UndoableEdit => ({ ...defineTool({
+  name: 'git',
+  description:
+    'Git in this repo. Reads run silently; writes stay behind the dial; push, fetch, remote changes and a line that hands git a program keep their cards. Merge, rebase, reset, restore, stash, switch and the like run on this checkout after the project is kept for ^Z. Your own change: `switch -c <new>`, `add`, `commit -m <msg>`; `push -u origin <new>` on a line asking for a PR needs no card and opens it where origin is on GitHub. Arguments after `git`, one per array entry, never a shell line; `then`: more commands, run in order until one fails. Without a repo, `init` alone uses your own setup card (as /init).',
+  schema: z.object({ args: ARG_LIST, then: z.array(ARG_LIST).optional() }),
+  permission: 'write',
+  cost: 'io',
+  // **A line this tool refuses never raises a card** (task row 102): `-C <path>` was asked of the owner, taken, and then
+  // refused by the handler below — a yes for something that was never going to run. This tool's alone: `gitPermission`
+  // also judges the lines a model's own harness runs unjailed (`own.ts gitRead`), where no handler refuses anything.
+  permissionOf: (input) => (commandsIn(input).some(elsewhere) ? 'read' : prTail(input) !== null ? gitPermission(commandsIn(input).at(-1) ?? []) : chainPermission(input)),
+  // The line as it would be typed (task row 102): the card printed its JSON.
+  asked: (input) => `run “${commandsIn(input).map((args) => `git ${args.map((a) => (/^[\w./:=@%+,-]+$/u.test(a) ? a : quoted(a))).join(' ')}`).join(' && ')}” in this checkout?`,
+  // The line asked for a PR: its push is that line's yes (`dispatch.ts lineAsked`), as a named publish is.
+  named: (input, line) => (chained(input) ? prTail(input) : prPush(input.args)) !== null && asksForPr(line),
+  // A phone's turn hands git no program: its `!` line is refused, and this is the same one.
+  program: (input) => (commandsIn(input).some((args) => handsAProgram(verbOf(args))) ? 'a git line that runs a program' : null),
+  handler: async (input, ctx) => {
+    if (commandsIn(input).some(elsewhere)) return toolOk(ELSEWHERE_SAID);
+    if (chained(input)) return ctx.repo === '' ? toolOk(NO_REPO) : planted(ctx, commandsIn(input), async () => batchRan(ctx, input, g));
+    // **`init` where there is no repo is the offer** (T32): the same card `/init` raises, the same first commit,
+    // the same `repo.initialised` that moves this session onto an attachment with a pool. Refused here, the model
+    // read "not a git repo" from the very tool it was told to use, and the owner typed `git init` by hand.
+    if (ctx.repo === '') return verbOf(input.args).verb === 'init' ? ctx.command('/init') : toolOk(NO_REPO);
+    // This repo, and only this repo: `-C ~/other` or `--git-dir` would make every reading above about the wrong store.
+    const branch = prPush(input.args);
+    if (branch !== null && asksForPr(ctx.turnLine ?? '')) return planted(ctx, [], () => pushedForPr(ctx, input.args, { branch, gh: g }));
+    return planted(ctx, [input.args], () => ranSaid(ctx.repo, input.args));
+  },
+}), undoable: (raw: unknown) => { const read = ARGS.safeParse(raw); return read.success && (chained(read.data) ? ownOrReads(read.data) : ownChange(read.data.args)); } });
+
+export const git = gitWith(gh);

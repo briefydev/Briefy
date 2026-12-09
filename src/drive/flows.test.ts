@@ -1,0 +1,102 @@
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import type { Ref } from '../browser/protocol.js';
+import { openStore } from '../memory/store.js';
+import { tempDir } from '../workers/fixture.js';
+import { createFlows, flowsOn, keptStep, samePrints, sameSteps, type Flow, type Flows } from './flows.js';
+import type { Look } from './hands.js';
+
+const refs: Ref[] = [
+  { ref: 'e1', role: 'textbox', name: 'New item', box: { x: 0, y: 0, w: 1, h: 1 }, path: 'main>label>input' },
+  { ref: 'e2', role: 'button', name: 'Add', box: { x: 0, y: 0, w: 1, h: 1 }, path: 'main>button' },
+];
+const look = (lines: readonly string[], list: readonly Ref[] = refs): Look => ({ kept: { tabId: 1, route: 0, routes: {}, refs: list, lines, fingerprint: 'f' }, diff: [], text: '', title: '', where: 'https://app.example/list' });
+const written = look(['textbox "New item" [e1]', 'button "Add" [e2]']);
+const KEY = { hands: 'browser', origin: 'https://app.example', goal: 'Add milk' };
+/** The click carries its outcome (T48): a flow keeps it with the step, through the store's JSON and back. */
+const flow: Flow = { start: 'https://app.example/list', steps: [{ step: 'click', role: 'button', name: 'Add', outcome: 'milk is on the list for good' }, { step: 'wait', signal: 'idle' }], prints: [{ text: 'Add', path: 'main>button' }, null], requests: [{ method: 'GET', url: 'https://app.example/list', type: 'html' }] };
+
+const cache = (f: Flows): void => {
+  expect(f.get(KEY)).toBeNull();
+  const id = f.put(KEY, flow);
+  expect(id).toBeGreaterThan(0);
+  const kept = f.get({ ...KEY, goal: 'add milk.' });
+  expect(kept?.steps).toEqual(flow.steps);
+  expect(kept?.prints).toEqual(flow.prints);
+  expect(kept?.requests).toEqual(flow.requests);
+  expect(kept?.module).toBeNull();
+  expect(kept?.okRuns).toBe(1);
+  f.ran(id);
+  f.module(id, 'app.example.ts');
+  expect(f.get(KEY)?.okRuns).toBe(2);
+  expect(f.get(KEY)?.module).toBe('app.example.ts');
+  superseded(f, id);
+};
+
+const superseded = (f: Flows, id: number): void => {
+  const again = f.put(KEY, { ...flow, steps: [{ step: 'wait', signal: 'idle' }], prints: [null] });
+  expect(again).not.toBe(id);
+  expect(f.get(KEY)?.id).toBe(again);
+  expect(f.get(KEY)?.module).toBe('app.example.ts');
+  everywhere(f);
+  f.drop(again);
+  expect(f.get(KEY)).toBeNull();
+};
+
+/** The goal's flow on every site (T9): this site's as it stands now, another site's beside it — never another
+ *  goal's, never the phone's. */
+const everywhere = (f: Flows): void => {
+  f.put({ ...KEY, origin: 'https://other.example' }, flow);
+  f.put({ ...KEY, goal: 'add eggs' }, flow);
+  f.put({ ...KEY, hands: 'device', origin: 'com.app' }, flow);
+  expect(f.everywhere({ ...KEY, goal: 'ADD MILK' })).toEqual([
+    { origin: 'https://app.example', steps: [{ step: 'wait', signal: 'idle' }] },
+    { origin: 'https://other.example', steps: flow.steps },
+  ]);
+};
+
+describe('the flow cache (T8)', () => {
+  it('keeps a step by its words with its print: the ref resolved in the tree the plan was written on, the place in the tree it ran on', () => {
+    expect(keptStep({ step: 'click', ref: 'e2' }, written, written)).toEqual({ step: { step: 'click', role: 'button', name: 'Add' }, print: { text: 'Add', path: 'main>button' } });
+    // The outcome the plan wrote for a press (T48) stays with the step once it is by its words.
+    expect(keptStep({ step: 'click', ref: 'e2', outcome: 'the list is wiped' }, written, written).step).toEqual({ step: 'click', role: 'button', name: 'Add', outcome: 'the list is wiped' });
+    expect(keptStep({ step: 'type', ref: 'e1', text: 'milk' }, written, written)).toEqual({ step: { step: 'type', text: 'milk', role: 'textbox', name: 'New item' }, print: { text: 'New item', path: 'main>label>input' } });
+    // Already by its words: the print is read off the tree it ran on, where the button stands now.
+    const moved = look(['button "Add" [e9]'], [{ ref: 'e9', role: 'button', name: 'Add', box: { x: 0, y: 0, w: 1, h: 1 }, path: 'footer>button' }]);
+    expect(keptStep({ step: 'click', role: 'button', name: 'Add' }, written, moved)).toEqual({ step: { step: 'click', role: 'button', name: 'Add' }, print: { text: 'Add', path: 'footer>button' } });
+    // A ref the tree never listed, and a step that names nothing: no print, the step as it is.
+    expect(keptStep({ step: 'click', ref: 'e7' }, written, written)).toEqual({ step: { step: 'click', ref: 'e7' }, print: null });
+    expect(keptStep({ step: 'wait', signal: 'idle' }, written, written)).toEqual({ step: { step: 'wait', signal: 'idle' }, print: null });
+    // A tree from before T8 lists no path: the print says so with '', never a guess.
+    const pathless = look(['button "Add" [e2]'], [{ ref: 'e2', role: 'button', name: 'Add', box: { x: 0, y: 0, w: 1, h: 1 } }]);
+    expect(keptStep({ step: 'click', ref: 'e2' }, pathless, pathless).print).toEqual({ text: 'Add', path: '' });
+  });
+
+  it('tells the same steps and the same prints from moved ones', () => {
+    expect(sameSteps(flow.steps, [...flow.steps])).toBe(true);
+    expect(sameSteps(flow.steps, [{ step: 'click', role: 'button', name: 'Add' }])).toBe(false);
+    expect(samePrints(flow.prints, [{ text: 'Add', path: 'main>button' }, null])).toBe(true);
+    expect(samePrints(flow.prints, [{ text: 'Add', path: 'footer>button' }, null])).toBe(false);
+  });
+
+  it('in memory: put, get by the goal\'s key, ran, module, supersede, drop', () => {
+    cache(createFlows());
+  });
+
+  it('on the store: the same, across a close and an open — and a row whose JSON is not the shape reads as empty', async () => {
+    const path = join(await tempDir(), 'flows.sqlite');
+    const first = openStore(path);
+    if (!first.ok) throw new Error(first.error.message);
+    cache(flowsOn(first.value));
+    const id = flowsOn(first.value).put(KEY, flow);
+    first.value.close();
+    const second = openStore(path);
+    if (!second.ok) throw new Error(second.error.message);
+    const f = flowsOn(second.value);
+    expect(f.get(KEY)?.id).toBe(id);
+    expect(f.get(KEY)?.steps).toEqual(flow.steps);
+    second.value.keepFlow({ hands: 'browser', origin: 'https://app.example', goalKey: 'broken', goal: 'broken', start: '', steps: 'not json', fingerprint: '[', requests: '{}' }, 1);
+    expect(f.get({ ...KEY, goal: 'broken' })).toEqual(expect.objectContaining({ steps: [], prints: [], requests: [] }));
+    second.value.close();
+  });
+});

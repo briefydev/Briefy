@@ -1,0 +1,51 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    "src/evals/*/run.ts",
+    "src/evals/e72/vendor.ts",
+    "src/evals/e162/compare.ts",
+    "src/evals/e162/mine.ts",
+    "src/evals/e155/room.ts",
+    "src/evals/e154/rooms.ts",
+    "src/evals/e91/soak.ts",
+    "src/evals/e171/daemon.ts",
+    "src/evals/e171/client.ts",
+    "scripts/*.{mts,mjs}",
+    "extension/background.ts",
+    "extension/options.ts",
+    "extension/panel.ts",
+    "extension/content-pointed.ts",
+    "src/browser/site-eval.ts",
+    "src/workers/vt-thread.ts",
+    "src/workers/diff-thread.ts",
+    "src/harness/jobs-thread.ts",
+    "src/harness/checkpoint-thread.ts",
+    "src/workers/egress-thread.ts",
+    "src/workers/spawn-thread.ts",
+    "src/workers/keeper-main.ts",
+    "src/harness/relay-worker.ts",
+    "src/test-bun.ts"
+  ],
+  "project": [
+    "src/**/*.ts",
+    "scripts/*.{mts,mjs}",
+    "extension/*.ts"
+  ],
+  "ignoreDependencies": ["typescript-7"],
+  "typescript": { "config": ["tsconfig.json", "extension/tsconfig.json"] },
+  "ignoreBinaries": [
+    "bwrap",
+    "ffmpeg",
+    "plutil",
+    "xdg-settings",
+    "mkfifo",
+    "openssl",
+    "pgrep",
+    "sips",
+    "footprint",
+    "go",
+    "ssh-keygen",
+    "perl",
+    "du"
+  ]
+}

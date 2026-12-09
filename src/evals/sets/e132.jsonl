@@ -1,0 +1,5 @@
+{"id":"e132-01","input":"the switch is one card"}
+{"id":"e132-02","input":"a red merge never lands"}
+{"id":"e132-03","input":"the undo reverts the merge's own commit"}
+{"id":"e132-04","input":"the work leaves the machine only under a rule"}
+{"id":"e132-05","input":"a goal merges itself"}

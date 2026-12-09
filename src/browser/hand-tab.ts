@@ -1,0 +1,84 @@
+// A program with the browser's own hands in it (2026-09-24): the page's steps run by the page's runner as they
+// always were, in runs cut at each hand step, and each hand step made in between (`hand-run.ts`) on the tab's
+// debugger — one `cdp` call per command, whichever backend holds the tab. A hand step that fails stops the program
+// there, said as the runner says a step it could not do, so the ladder reads it the same (`drive/heal.ts`). What an
+// act left to read is kept as the tab's words for the validator (`said` facts).
+import { err, ok, type Result } from '../core/result.js';
+import type { Debug } from './hand-acts.js';
+import { runHand } from './hand-run.js';
+import { isHand, type HandStep } from './hand-steps.js';
+import type { Backend } from './backend.js';
+import type { Answer, Fact, Ref, Step } from './protocol.js';
+
+type RunAnswer = Extract<Answer, { of: 'run' }>;
+type Tree = { readonly refs: readonly Ref[]; readonly view?: { readonly w: number; readonly h: number } | undefined };
+/** On a Mac the command key is ⌘: the browser runs on this machine, whichever backend holds it. */
+const MAC = process.platform === 'darwin';
+
+export type TabHands = {
+  /** A program of page steps and hand steps, in order: how far it got, and why it stopped. */
+  readonly run: (steps: readonly (Step | HandStep)[]) => Promise<Result<RunAnswer, string>>;
+};
+
+/** The tab's debugger as the acts call it: one `cdp` call, its answer read. */
+const debugOn = (link: Backend, tabId: () => number): Debug => async (method, params = {}, wait) => {
+  const got = await link.ask({ type: 'cdp', tabId: tabId(), method, params, ...(wait === undefined ? {} : { wait }) }, { extraMs: wait?.ms ?? 0 });
+  if (!got.ok) return got;
+  if (got.value.of === 'cdp') return ok({ result: got.value.result, event: got.value.event });
+  return err(got.value.of === 'error' ? `browser: ${got.value.text}` : 'browser: the wrong answer came back');
+};
+
+/** A runner's word on a run of steps, re-counted from where that run began in the whole program. */
+const rebased = (r: RunAnswer, base: number): RunAnswer => ({
+  ...r,
+  done: base + r.done,
+  error: r.error.replace(/^step (\d+)/u, (_, n: string) => `step ${String(base + Number(n))}`),
+  ...(r.untrusted === undefined ? {} : { untrusted: base + r.untrusted }),
+});
+
+/** `tabId`: the tab the hands are on now (`follow.ts`); `say`: what an act left to read, kept as the tab's words. */
+export const handsOn = (o: { readonly link: Backend; readonly tabId: () => number; readonly say: (line: string) => void; readonly tree: (ref: string) => Promise<Result<Tree, string>>; readonly onPage: (steps: readonly Step[]) => Promise<Result<RunAnswer, string>> }): TabHands => {
+  const deps = {
+    debug: debugOn(o.link, o.tabId),
+    boxes: async (ref: string) => {
+      const t = await o.tree(ref);
+      return t.ok ? ok({ refs: t.value.refs, view: t.value.view }) : t;
+    },
+    scroll: async (ref: string) => {
+      await o.onPage([{ step: 'scroll', ref }]);
+    },
+    mac: MAC,
+  };
+  /** One hand step at `at` of the program: nothing on success, else the runner's answer that stops it. */
+  const hand = async (s: HandStep, at: number, facts: readonly Fact[]): Promise<RunAnswer | null> => {
+    const made = await runHand(deps, s);
+    if (!made.ok) return { of: 'run', done: at, error: `step ${String(at + 1)} ${s.step}: ${made.error}`, facts: [...facts] };
+    if (made.value !== '') o.say(made.value);
+    return null;
+  };
+  const run = async (steps: readonly (Step | HandStep)[]): Promise<Result<RunAnswer, string>> => {
+    let done = 0;
+    const facts: Fact[] = [];
+    while (done < steps.length) {
+      const next = steps[done];
+      if (next !== undefined && isHand(next)) {
+        const stopped = await hand(next, done, facts);
+        if (stopped !== null) return ok(stopped);
+        done += 1;
+        continue;
+      }
+      const rest = steps.slice(done);
+      const cut = rest.findIndex(isHand);
+      const page = (cut === -1 ? rest : rest.slice(0, cut)).filter((x): x is Step => !isHand(x));
+      const ran = await o.onPage(page);
+      if (!ran.ok) return ran;
+      const whole = rebased({ ...ran.value, facts: [...facts, ...ran.value.facts] }, done);
+      // A step failed, or a native box ended the batch (T40): the program stops where the runner did.
+      if (ran.value.error !== '' || ran.value.done < page.length) return ok(whole);
+      facts.push(...ran.value.facts);
+      done = whole.done;
+    }
+    return ok({ of: 'run', done, error: '', facts });
+  };
+  return { run };
+};

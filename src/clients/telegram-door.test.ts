@@ -1,0 +1,140 @@
+// Security pass 2026-09-25: with no TELEGRAM_CHAT_ID the relay took every chat. A bot's username is public — Telegram's
+// search lists it — so a stranger's `!cat ~/.ssh/id_ed25519` ran on the owner's machine and the output went back to them.
+import { describe, expect, it } from 'vitest';
+import { err, ok, type Result } from '../core/result.js';
+import type { Client } from '../ui/client.js';
+import { card } from './outbound.js';
+import { answerPress, botOf, chatGate, messageTo, telegramOf, type Patience } from './telegram-door.js';
+
+describe('the Telegram door', () => {
+  it('with no TELEGRAM_CHAT_ID, drives only the chat that sent the code printed in the terminal; with it, that chat alone', () => {
+    const paired = chatGate<number>(null, 'c0de');
+    expect(paired(666, '!cat ~/.ssh/id_ed25519')).toBe('ignore');
+    expect(paired(666, undefined)).toBe('ignore');
+    expect(paired(42, ' c0de ')).toBe('paired');
+    for (const admit of [paired, chatGate(42, 'c0de')]) {
+      expect(admit(42, 'what is running')).toBe('drive');
+      expect(admit(666, 'c0de')).toBe('ignore');
+    }
+  });
+
+  // Row 41: a card answered in words, and a password, went out with y and n buttons — a tap answered either "y".
+  it('draws a card\'s answers as buttons that carry the card back, and a card with nothing to press with none', () => {
+    expect(messageTo(42, card({ questionId: 'q3', text: 'git push?', options: ['allow', 'deny'] }))).toEqual({ chat_id: 42, text: 'git push?', reply_markup: { inline_keyboard: [[{ text: 'allow', callback_data: 'q3|allow' }, { text: 'deny', callback_data: 'q3|deny' }]] } });
+    for (const secret of [{}, { secret: true as const }]) expect(messageTo(42, card({ questionId: 'q4', text: 'which?', options: [], ...secret }))).not.toHaveProperty('reply_markup');
+  });
+});
+
+/** The ways a fetch to Telegram ends, by script: an answer, or a throw as a network that went away throws one. */
+type Said = { readonly json: unknown } | 'down' | 'hang';
+const BLIP = 'The socket connection was closed unexpectedly';
+
+/** Telegram, by script: each call takes the next of `script` — its last stands for every call after — and every call
+ *  is kept, by method and body. A test's own patience: the waits asked for, kept and never slept. */
+const telegram = (...script: readonly Said[]): { readonly dial: typeof fetch; readonly sent: { readonly method: string; readonly body: unknown }[]; readonly waits: number[]; readonly logged: string[]; readonly patience: Patience } => {
+  const sent: { method: string; body: unknown }[] = [];
+  const waits: number[] = [];
+  const logged: string[] = [];
+  const dial: typeof fetch = (url, init) => {
+    const said = script[Math.min(sent.length, script.length - 1)] ?? 'hang';
+    sent.push({ method: (typeof url === 'string' ? url : '').split('/').at(-1) ?? '', body: JSON.parse(typeof init?.body === 'string' ? init.body : '{}') });
+    if (said === 'hang') return new Promise(() => undefined);
+    return said === 'down' ? Promise.reject(new TypeError(BLIP)) : Promise.resolve(Response.json(said.json));
+  };
+  return { dial, sent, waits, logged, patience: { log: (line) => { logged.push(line); }, sleep: (ms) => { waits.push(ms); return Promise.resolve(); } } };
+};
+const TAKEN = { json: { ok: true, result: true } };
+const UPDATE = { json: { ok: true, result: [{ update_id: 7, message: { chat: { id: 42 }, text: 'what is running' } }] } };
+/** Until `ok` holds — a few turns of the loop, never a clock. */
+const settled = async (ok: () => boolean): Promise<void> => {
+  for (let i = 0; i < 100 && !ok(); i += 1) await new Promise((r) => { setTimeout(r, 0); });
+};
+
+// Row 41: one failed Bot API fetch ended the relay — Bun ends the process on a rejection nobody catches — and a poll
+// Telegram refused (a revoked token's 401) was made again at once, for ever: 22 polls in five seconds, measured.
+describe('the Telegram relay, when Telegram does not answer', () => {
+  it('never takes a fetch that throws as an answer, and never throws it on', async () => {
+    const t = telegram('down', { json: 'not an update' });
+    expect(await botOf(t.dial, 'T0K')('getUpdates', {})).toEqual(err(`Telegram did not answer getUpdates: ${BLIP}`));
+    expect(await botOf(t.dial, 'T0K')('getUpdates', {})).toEqual(ok('not an update'));
+  });
+
+  it('polls on through a network that went away: waits that double up to a minute, the outage said once, and the update read after it', async () => {
+    const t = telegram(...Array<Said>(8).fill('down'), UPDATE, 'hang');
+    const heard: unknown[] = [];
+    void telegramOf(botOf(t.dial, 'T0K'), t.patience).poll((u) => heard.push(u.message?.text));
+    await settled(() => heard.length > 0);
+    expect(heard).toEqual(['what is running']);
+    expect(t.waits).toEqual([1000, 2000, 4000, 8000, 16_000, 32_000, 60_000, 60_000]);
+    expect(t.logged).toEqual([`telegram relay: Telegram did not answer getUpdates: ${BLIP} — trying again, each wait longer than the last`, 'telegram relay: Telegram answers again']);
+    // The next poll asks from past the update it read, and waits for an answer — the loop goes on.
+    expect(t.sent.at(-1)).toEqual({ method: 'getUpdates', body: { offset: 8, timeout: 30 } });
+  });
+
+  it('waits out a poll Telegram refused, never polling again at once', async () => {
+    const t = telegram({ json: { ok: false, error_code: 401, description: 'Unauthorized' } }, { json: { ok: false, error_code: 401, description: 'Unauthorized' } }, 'hang');
+    void telegramOf(botOf(t.dial, 'T0K'), t.patience).poll(() => undefined);
+    await settled(() => t.sent.length === 3);
+    expect(t.waits).toEqual([1000, 2000]);
+    expect(t.logged).toEqual(['telegram relay: Telegram refused getUpdates: 401 Unauthorized — trying again, each wait longer than the last']);
+  });
+
+  it('sends what was said in the order it was said, each until Telegram has it; a refusal is said in the log and not sent again', async () => {
+    const t = telegram(TAKEN, 'down', 'down', TAKEN, { json: { ok: false, error_code: 400, description: 'Bad Request: BUTTON_DATA_INVALID' } }, TAKEN);
+    const { post } = telegramOf(botOf(t.dial, 'T0K'), t.patience);
+    void post('sendMessage', { text: 'one' });
+    void post('sendMessage', { text: 'two' });
+    void post('sendMessage', { text: 'three' });
+    await post('sendMessage', { text: 'four' });
+    expect(t.sent.map((s) => s.body)).toEqual(['one', 'two', 'two', 'two', 'three', 'four'].map((text) => ({ text })));
+    expect(t.waits).toEqual([1000, 2000]);
+    expect(t.logged).toEqual([`telegram relay: Telegram did not answer sendMessage: ${BLIP} — trying again, each wait longer than the last`, 'telegram relay: Telegram answers again', 'telegram relay: Telegram refused sendMessage: 400 Bad Request: BUTTON_DATA_INVALID']);
+  });
+
+  it('never says the bot\'s token in the log, whatever the fetch said', async () => {
+    const dial: typeof fetch = () => Promise.reject(new TypeError('fetch failed for https://api.telegram.org/bot123:SECRET/getUpdates'));
+    expect(await botOf(dial, '123:SECRET')('getUpdates', {})).toEqual(err('Telegram did not answer getUpdates: fetch failed for https://api.telegram.org/bot<token>/getUpdates'));
+  });
+});
+
+// Row 41: Telegram draws a spinner on a pressed button until the bot calls `answerCallbackQuery` for that press — "it
+// is, therefore, necessary to react by calling answerCallbackQuery even if no notification to the user is needed" (Bot
+// API, CallbackQuery) — and the relay never did, so every press left its button spinning.
+describe('a button pressed in Telegram', () => {
+  /** The daemon, saying `said` to every answer, and keeping the answers it was sent. */
+  const daemon = (said: Result<unknown, string>): { readonly call: Client['call']; readonly answers: unknown[] } => {
+    const answers: unknown[] = [];
+    return { call: (method, params) => Promise.resolve((answers.push([method, params]), said)), answers };
+  };
+  const CLOSED = '#7\'s card is closed — it was already answered';
+
+  it('answers every press once: with the daemon’s sentence where the card did not take it, with nothing where it did or where nothing was asked', async () => {
+    const t = telegram(TAKEN);
+    const { post } = telegramOf(botOf(t.dial, 'T0K'), t.patience);
+    const said: string[] = [];
+    const say = (text: string): void => { said.push(text); };
+    const refused = daemon(err(CLOSED));
+    const taken = daemon(ok(true));
+    await answerPress({ post, press: { id: 'cb1', data: 'q1|allow' }, call: refused.call, say });
+    await answerPress({ post, press: { id: 'cb2', data: 'q2|deny' }, call: taken.call, say });
+    // A chat the gate does not seat, and a press that is no card's answer: answered, and nothing reaches the daemon.
+    await answerPress({ post, press: { id: 'cb3', data: 'q3|allow' }, call: null, say });
+    await answerPress({ post, press: { id: 'cb4', data: 'not-an-answer' }, call: taken.call, say });
+    expect(t.sent).toEqual([
+      { method: 'answerCallbackQuery', body: { callback_query_id: 'cb1', text: CLOSED } },
+      { method: 'answerCallbackQuery', body: { callback_query_id: 'cb2' } },
+      { method: 'answerCallbackQuery', body: { callback_query_id: 'cb3' } },
+      { method: 'answerCallbackQuery', body: { callback_query_id: 'cb4' } },
+    ]);
+    expect([refused.answers, taken.answers]).toEqual([[['question.answer', { questionId: 'q1', answer: 'allow' }]], [['question.answer', { questionId: 'q2', answer: 'deny' }]]]);
+    // …and the refusal stays in the chat too, where a notice at the top does not.
+    expect(said).toEqual([CLOSED]);
+  });
+
+  it('keeps the notice to the 200 characters the Bot API takes, and answers the press once Telegram is back', async () => {
+    const t = telegram('down', TAKEN);
+    const long = `#7's card is closed — ${'x'.repeat(300)}`;
+    await expect(answerPress({ post: telegramOf(botOf(t.dial, 'T0K'), t.patience).post, press: { id: 'cb1', data: 'q1|allow' }, call: daemon(err(long)).call, say: () => undefined })).resolves.toBeUndefined();
+    expect(t.sent.map((s) => s.body)).toEqual([0, 1].map(() => ({ callback_query_id: 'cb1', text: long.slice(0, 200) })));
+  });
+});

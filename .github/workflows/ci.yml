@@ -1,0 +1,260 @@
+name: ci
+# Batch + skip CLA (the owner, 2026-11-08): main landings run static gates; the whole suite and evals run on main
+# in a batch at most every 2 hours, only when main moved since its last green full run, or on workflow_dispatch.
+# FULL_ON_LANDING='true' restores full CI after each landing for the future self-hosted M1 runner.
+# Pull requests keep their static gates and nearest tests (`near.mts test`); the SDK branch still runs every gate.
+# Red full runs name the merges since the last green full run that reach their red tests (`near.mts suspects`).
+on:
+  pull_request: { branches: [main] }
+  push: { branches: [main] }
+  schedule:
+    - cron: "0 */2 * * *"
+  workflow_dispatch:
+  # macOS's weekly run (cron "0 22 * * 6", which the matrices below still name) is paused until December (the owner,
+  # 2026-11-07: November's included minutes were 94% gone on the 7th). On December 1 it goes back as `schedule:` here.
+  workflow_call:
+    inputs:
+      # The branch to check, when called; the event's own ref otherwise.
+      ref: { type: string, default: "" }
+# Read-only: nothing here writes to the repository. Actions pinned by commit (`src/workflows.test.ts`).
+permissions: { contents: read }
+# One run per pull request (the owner, 2026-11-07): a push cancels the run still going on the request's older commit,
+# which billed in full (one request had two at once). Main's push and scheduled runs queue together.
+concurrency:
+  group: "ci-${{ github.event.pull_request.number || ((github.event_name == 'push' || github.event_name == 'schedule') && github.ref) || github.run_id }}"
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+# The machines: GitHub's own (the owner, 2026-11-28: "dont use Blacksmith ci any more, use github free ci"), or the one
+# the repository variable CI_RUNNER names — the owner's own always-on machine. Ubuntu 24.04 either way: the jail's bubblewrap and its apparmor
+# userns sysctl never ran on Ubuntu 26, so the matrices below keep naming the platform `ubuntu-24.04`.
+# A pull request from a fork runs on GitHub's own machine whatever CI_RUNNER says, free on a public repository: a
+# stranger's code is not sent to the owner's machine by this file. A fork can edit its own copy of this file, so
+# the guard is the repository's own setting: Actions, "Require approval for all outside collaborators". No runner of
+# the owner's is ever registered for pull requests on a public repository.
+jobs:
+  # Reuse bec49d06's preflight: skipped checks and gates-only pushes are never a green full-run receipt.
+  # The same receipt supplies suspects' batch boundary. An API failure is visible and stops scheduled full jobs.
+  nightly:
+    if: inputs.ref == '' && (github.event_name == 'schedule' || (github.event_name == 'push' && vars.FULL_ON_LANDING == 'true'))
+    runs-on: "${{ github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || vars.CI_RUNNER || 'ubuntu-24.04' }}"
+    timeout-minutes: 5
+    permissions: { contents: read, actions: read }
+    outputs:
+      run: "${{ steps.decide.outputs.run }}"
+      green: "${{ steps.decide.outputs.green }}"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version-file: .nvmrc }
+      # npm carries the same pinned runtime without GitHub release-asset downloads (which returned 504).
+      - run: |
+          npm install --global --prefix "$RUNNER_TEMP/bun" bun@1.4.2
+          echo "$RUNNER_TEMP/bun/bin" >> "$GITHUB_PATH"
+      - id: decide
+        env:
+          GH_TOKEN: "${{ github.token }}"
+          CI_NIGHTLY_OS: "${{ github.event.schedule == '0 22 * * 6' && 'macos-latest' || 'ubuntu-24.04' }}"
+        run: bun scripts/ci-nightly.mts
+
+  # A ceiling on every job: with none GitHub waits six hours, and a hung eval on macOS bills ten times its minutes —
+  # a codex with no login sat an hour in `eval:timing` on 2026-10-02.
+  # On both platforms, as the evals are: eight test files skip off macOS, so a Linux-only gate never ran them; macOS on
+  # the weekly schedule, Linux on every other run.
+  gates:
+    needs: nightly
+    if: ${{ !cancelled() && (inputs.ref != '' || github.event_name != 'schedule' || needs.nightly.outputs.run == 'true') }}
+    name: "gates (${{ matrix.os }})"
+    strategy:
+      fail-fast: false
+      matrix: { os: "${{ fromJSON(github.event.schedule == '0 22 * * 6' && '[\"macos-latest\"]' || '[\"ubuntu-24.04\"]') }}" }
+    runs-on: "${{ matrix.os == 'macos-latest' && 'macos-latest' || github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || vars.CI_RUNNER || 'ubuntu-24.04' }}"
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { fetch-depth: 0, ref: "${{ inputs.ref }}" }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version-file: .nvmrc, cache: npm }
+      # Briefy runs on bun alone (task row 16): the suite runs on it, and `pack:check` builds the binary with it and
+      # installs the packages it makes. Node runs the tools that are not Briefy — tsc, eslint, knip, jscpd.
+      - run: |
+          npm install --global --prefix "$RUNNER_TEMP/bun" bun@1.4.2
+          echo "$RUNNER_TEMP/bun/bin" >> "$GITHUB_PATH"
+      # The checks boot harnesses, and since M11 a harness without a jail backend fails closed — the same
+      # boundary the evals job needs, for the same reason. macOS has its own, seatbelt.
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - run: git config --global user.email eval@briefy.local && git config --global user.name briefy-eval
+      - run: npm ci
+      # `npm run check` is these and the suite; the suite runs in the `near` and `tests` jobs below.
+      - run: npm run check:static
+      - run: npm run pack:check
+      # The PR's own commits: HEAD on a pull request is GitHub's merge of it, whose message is no commit of ours.
+      - if: github.event_name == 'pull_request'
+        run: scripts/check-commits.sh "origin/${{ github.base_ref }}..${{ github.event.pull_request.head.sha }}"
+
+  # A pull request's tests: the nearest to its change, nearest first, to a budget (`near.mts test`). Measured on 387 of
+  # the old repo's commits (2026-11-07): the tests a change's files reach directly were 5 files for half of them and 53
+  # for nine in ten, where the whole suite is 913. A change to how the suite is built or picked runs the whole suite
+  # instead (`tests` below); main's full runs are batched.
+  near:
+    if: github.event_name == 'pull_request'
+    runs-on: "${{ github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || vars.CI_RUNNER || 'ubuntu-24.04' }}"
+    timeout-minutes: 30
+    outputs: { full: "${{ steps.scope.outputs.full }}" }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { fetch-depth: 0 }
+      - id: scope
+        run: |
+          if git diff --name-only "origin/${{ github.base_ref }}...HEAD" | grep -qE '^(package(-lock)?\.json|vitest\.config\.ts|tsconfig\.json|bunfig\.toml|\.nvmrc|scripts/near\.mts|src/test-near\.ts|\.github/workflows/)'; then
+            echo "full=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "full=false" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.scope.outputs.full == 'false'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version-file: .nvmrc, cache: npm }
+      - if: steps.scope.outputs.full == 'false'
+        run: |
+          npm install --global --prefix "$RUNNER_TEMP/bun" bun@1.4.2
+          echo "$RUNNER_TEMP/bun/bin" >> "$GITHUB_PATH"
+      - if: steps.scope.outputs.full == 'false' && runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - if: steps.scope.outputs.full == 'false'
+        run: git config --global user.email eval@briefy.local && git config --global user.name briefy-eval
+      - if: steps.scope.outputs.full == 'false'
+        run: npm ci
+      # Fifteen minutes of estimated test time (~17 s a file with no timings here, ~54 files; a file took ~3 s on CI).
+      - if: steps.scope.outputs.full == 'false'
+        env: { BRIEFY_NEAR_BASE: "origin/${{ github.base_ref }}", BRIEFY_NEAR_MS: "900000" }
+        run: bun scripts/near.mts test
+
+  # The whole suite in four jobs side by side (2026-11-07): a 2-CPU runner runs one file at a time, and the whole suite
+  # in one job met its 40-min cap on 6 of main's 7 nightly runs. vitest's own `--shard` cuts it by file
+  # (`near.mts suite`). On main in a batch, on demand/call, or after each landing with FULL_ON_LANDING='true'.
+  # Pull requests that change how the suite runs still run all four shards.
+  # 45 minutes (2026-11-19): shard 3 takes 23-24 min on a good runner, 12-14 of them in `harness/restart.test.ts`, and
+  # was cancelled at the 30-min cap three times in four full runs on slower runners with no test failed, so main's
+  # state could not be read. A stopgap for the signal; the slow file is the thing to cut.
+  tests:
+    needs: [nightly, near]
+    if: ${{ !cancelled() && (inputs.ref != '' || (github.event_name == 'push' && vars.FULL_ON_LANDING == 'true') || (github.event_name == 'schedule' && needs.nightly.outputs.run == 'true') || github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_call' || (github.event_name == 'pull_request' && needs.near.outputs.full == 'true')) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: "${{ fromJSON(github.event.schedule == '0 22 * * 6' && '[\"macos-latest\"]' || '[\"ubuntu-24.04\"]') }}"
+        shard: [1, 2, 3, 4]
+    name: "tests ${{ matrix.shard }}/4 (${{ matrix.os }})"
+    runs-on: "${{ matrix.os == 'macos-latest' && 'macos-latest' || github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || vars.CI_RUNNER || 'ubuntu-24.04' }}"
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { fetch-depth: 0, ref: "${{ inputs.ref }}" }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version-file: .nvmrc, cache: npm }
+      - run: |
+          npm install --global --prefix "$RUNNER_TEMP/bun" bun@1.4.2
+          echo "$RUNNER_TEMP/bun/bin" >> "$GITHUB_PATH"
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - run: git config --global user.email eval@briefy.local && git config --global user.name briefy-eval
+      - run: npm ci
+      - run: npm test -- --shard=${{ matrix.shard }}/4
+
+  # Every eval a machine with no vendor login can run. Until this job existed, "E27 8/8" was a note someone
+  # typed once on their own machine — which is how a duplicate-review bug and a JSON leak reached main (R4).
+  # On both platforms the jail exists on (M11-A): seatbelt on macOS, bubblewrap on Linux. A jail that is only
+  # ever measured on one platform is a claim on one platform. In main's full batch, never on a pull request: whole user flows
+  # are the slow tier.
+  evals:
+    needs: nightly
+    if: ${{ !cancelled() && (inputs.ref != '' || (github.event_name == 'push' && vars.FULL_ON_LANDING == 'true') || (github.event_name == 'schedule' && needs.nightly.outputs.run == 'true') || github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_call') }}
+    name: "evals (${{ matrix.os }})"
+    strategy:
+      # Both platforms to the end: one red OS cancelled the other, so a run said nothing about the second (2026-10-02).
+      fail-fast: false
+      matrix: { os: "${{ fromJSON(github.event.schedule == '0 22 * * 6' && '[\"macos-latest\"]' || '[\"ubuntu-24.04\"]') }}" }
+    runs-on: "${{ matrix.os == 'macos-latest' && 'macos-latest' || github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || vars.CI_RUNNER || 'ubuntu-24.04' }}"
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { ref: "${{ inputs.ref }}" }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version-file: .nvmrc, cache: npm }
+      # Every eval runs on bun, the one runtime Briefy runs on (task row 16); E106 builds the compiled binary with it.
+      - run: |
+          npm install --global --prefix "$RUNNER_TEMP/bun" bun@1.4.2
+          echo "$RUNNER_TEMP/bun/bin" >> "$GITHUB_PATH"
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      # What the runners lack and two evals use: ffmpeg, which films a PR's before/after (E149), and the headless shell
+      # a worker's browser runs in (E113) — `briefy setup browser`, the person's own one line for it.
+      - if: runner.os == 'Linux'
+        run: sudo apt-get install -y ffmpeg
+      - if: runner.os == 'macOS'
+        run: brew install ffmpeg
+      - run: npm ci
+      - run: bun src/cli.ts setup browser
+      - run: git config --global user.email eval@briefy.local && git config --global user.name briefy-eval
+      # The CI set alone, four at a time: every eval set run here counts toward the 20 (`npm run tests:policy`). The
+      # stopwatch set (`eval:timing`) runs on demand, like `eval:more`: speed is proven in the scale eval (AGENTS.md).
+      - run: npm run eval:ci
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: "eval-results-${{ matrix.os }}"
+          path: evals/results/
+          if-no-files-found: warn
+
+  # **Main red: revert first** (the owner, 2026-11-07). The merges since main's last green run whose change reaches a
+  # red test file (`near.mts suspects`), written on the run's page: the suspect is reverted, then its goal fixes it
+  # forward. With no red test file named (gates or evals red), every merge since the last green run is a suspect.
+  # The red files come from the jobs' raw logs, which are coloured: `gh api` refuses such a body ("the response
+  # contains terminal escape sequences") and prints nothing, so curl reads them (main b08eed9: 10 red files, none named).
+  suspects:
+    needs: [nightly, gates, tests, evals]
+    if: ${{ failure() && inputs.ref == '' && ((github.event_name == 'schedule' && needs.nightly.outputs.run == 'true') || (github.event_name == 'push' && vars.FULL_ON_LANDING == 'true')) }}
+    runs-on: "${{ github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || vars.CI_RUNNER || 'ubuntu-24.04' }}"
+    timeout-minutes: 15
+    permissions: { contents: read, actions: read }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version-file: .nvmrc, cache: npm }
+      - run: |
+          npm install --global --prefix "$RUNNER_TEMP/bun" bun@1.4.2
+          echo "$RUNNER_TEMP/bun/bin" >> "$GITHUB_PATH"
+      - run: npm ci
+      - env:
+          GH_TOKEN: "${{ github.token }}"
+          green: "${{ needs.nightly.outputs.green }}"
+        run: |
+          api="repos/$GITHUB_REPOSITORY/actions"
+          # With no full green receipt, include the entire available first-parent history, never just the last push.
+          [ -n "$green" ] || green=$(git rev-list --max-parents=0 "$GITHUB_SHA" | tail -n 1)
+          red=$(for job in $(gh api "$api/runs/$GITHUB_RUN_ID/jobs?per_page=50" --jq '.jobs[] | select(.conclusion == "failure") | .id'); do
+            curl -fsSL -H "Authorization: Bearer $GH_TOKEN" "$GITHUB_API_URL/$api/jobs/$job/logs" | sed 's/\x1b\[[0-9;]*m//g' | grep -oE 'FAIL +src/[^ ]+\.test\.ts' | awk '{print $2}'
+          done | sort -u)
+          {
+            echo "### Main is red: revert the suspect first"
+            echo "Last green: \`$green\`. Red test files: ${red:-none named (gates or evals)}."
+            echo
+            if [ -n "$red" ]; then
+              bun scripts/near.mts suspects "$green" "$GITHUB_SHA" $red | sed 's/^/- /'
+            else
+              git log --first-parent --format='- %h %s' "$green..$GITHUB_SHA"
+            fi
+          } | tee -a "$GITHUB_STEP_SUMMARY"

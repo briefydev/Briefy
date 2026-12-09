@@ -1,0 +1,92 @@
+// Test-only: the model door as the driver's tests script it (R7): one `Once` that answers a fixed text and
+// keeps every prompt it was given, so a test reads what the planner, the validator or the look ahead was told.
+import { err, ok, type Result } from '../core/result.js';
+import type { Once } from '../harness/answerer.js';
+import { expect, vi } from 'vitest';
+import type { DriveDeps } from './drive.js';
+import type { Answer, Asked } from '../browser/protocol.js';
+import type { Backend } from '../browser/backend.js';
+import { createCalls } from '../browser/calls.js';
+import { inTurn, TURN_STOPPED } from '../browser/read.js';
+
+/** Immediate route facts, with a test-controlled load and answer for each recorded browser call. */
+export const scriptedBrowser = (tabId: number, answer: (call: Asked) => Result<Answer, string> | Promise<Result<Answer, string>>, options: { readonly loaded: () => boolean; readonly left?: () => void }): { readonly link: Backend; readonly asked: Asked[] } => {
+  const calls = createCalls();
+  const asked: Asked[] = [];
+  const ask: Backend['ask'] = (call) => {
+    asked.push(call);
+    if (call.type === 'navigate') {
+      calls.pushed(tabId, { kind: 'route', data: { url: call.url } });
+      if (options.loaded()) calls.pushed(tabId, { kind: 'loaded', data: { url: call.url } });
+    }
+    return Promise.resolve(answer(call));
+  };
+  return { asked, link: { ask, onFact: (listen) => {
+    const leave = calls.onFact(listen);
+    return () => { options.left?.(); leave(); };
+  } } };
+};
+
+/** Each pending page wait owns one timer; cancelling it returns the public stopped result. */
+export const cancelBrowserWait = async (waiting: Promise<Result<unknown, string>>, stop: AbortController): Promise<void> => {
+  await vi.advanceTimersByTimeAsync(0);
+  expect(vi.getTimerCount()).toBe(1);
+  stop.abort();
+  expect(await waiting).toEqual(err(TURN_STOPPED));
+};
+
+/** Finish actual lane work before restoring the test clock, even when an assertion failed. */
+export const finishCancelledTurn = async (stop: AbortController, caller: string, release?: () => void): Promise<void> => {
+  stop.abort();
+  release?.();
+  try { await inTurn(caller, () => Promise.resolve()); } finally { vi.useRealTimers(); }
+};
+
+/** A door that says `text` to every prompt, and keeps the prompts in `prompts`. */
+export const saying = (text: string, prompts: string[] = []): Once => (prompt: string): Promise<Result<string, string>> => {
+  prompts.push(prompt);
+  return Promise.resolve(ok(text));
+};
+
+const OPEN_MS = 13_000;
+const FIRST_LOOK_MS = 17_000;
+const PLAN_MS = 200;
+const VERDICT_MS = 300;
+const RUN_MS = 700;
+const LOOK_MS = 1100;
+
+/** T49 (2026-09-20): charge distinct, controlled time inside the real model and hands awaits.
+ *  Only Date is fake: the browser's wire, route and idle events still run as scripted. */
+export const withGoalClock = async <T>(deps: DriveDeps, run: (deps: DriveDeps) => Promise<T>): Promise<T> => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(0);
+  const during = async <A>(ms: number, work: () => Promise<A>): Promise<A> => {
+    const answer = await work();
+    vi.setSystemTime(Date.now() + ms);
+    return answer;
+  };
+  try {
+    return await run({
+      ...deps,
+      once: (...args) => during(PLAN_MS, () => deps.once(...args)),
+      cheap: (...args) => during(VERDICT_MS, () => deps.cheap(...args)),
+      open: async (url) => {
+        const opened = await during(OPEN_MS, () => deps.open(url));
+        if (!opened.ok) return opened;
+        const hands = opened.value;
+        let first = true;
+        return ok({
+          ...hands,
+          look: () => {
+            const ms = first ? FIRST_LOOK_MS : LOOK_MS;
+            first = false;
+            return during(ms, () => hands.look());
+          },
+          run: (steps, basis) => during(RUN_MS, () => hands.run(steps, basis)),
+        });
+      },
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+};

@@ -1,0 +1,59 @@
+import { answersOnly } from './ask.js';
+import { cardsWaitLine } from './tell-card.js';
+import { selfAnswer } from './front-self.js';
+import type { Front, FrontOptions } from './front.js';
+import type { Door } from '../core/relay.js';
+// A turn answered without a model (R1): memory and slash lines, a task filed through `+`, a line nobody can parse, the
+// daemon's routine news. Out of `front.ts` for size (R6), whole: the turn's events, its refusal, and the answer.
+import type { EventBus } from '../core/events.js';
+import { err, ok, tryCatch, type Result } from '../core/result.js';
+import { EMPTY_USAGE } from '../providers/types.js';
+import type { Answer } from './front-commands.js';
+import { startedOf, type TurnResult } from './turn.js';
+
+/** Memory and slash turns never touch a model: the curator or a fixed reply answers in microseconds (R1). */
+type Local = { readonly kind: 'memory' | 'command' | 'task' | 'unknown' | 'event'; readonly input: string; /** Who sent it, when not the person's own composer (`front-actions.ts lineFrom`). */ readonly from?: string; readonly answer: () => Promise<Answer> | Answer };
+
+/** What a local turn answered, in the two words the wire has always had for it. A plain string is an answer;
+ *  a `Result` is a command that may have refused (`front-commands.ts Answer`). */
+export const saidIn = (a: Answer): Result<string, string> => (typeof a === 'string' ? ok(a) : a);
+
+/** The same promise `settled` keeps for a model turn: a throw closes the turn on the bus, or the client stays
+ *  busy forever (R27, the owner hit it live — a delegated task threw before this existed, and only clearing
+ *  the draft could reach the room again, because Escape's cancel has nothing in flight to abort). Takes only
+ *  the bus it uses, not the whole session, so the guarantee is testable on its own (as `settled` already is). */
+export const local = async (o: { readonly bus: EventBus }, turnId: string, l: Local): Promise<Result<TurnResult, string>> => {
+  const started = performance.now();
+  o.bus.emit(startedOf({ turnId, kind: l.kind, input: l.input, ...(l.from === undefined ? {} : { from: l.from }) }));
+  const answered = await tryCatch(() => Promise.resolve(l.answer()));
+  if (!answered.ok) {
+    o.bus.emit({ type: 'turn.error', turnId, message: answered.error.message });
+    return err(answered.error.message);
+  }
+  // **A command that refused is a turn that did not work** (2026-09-22 row 7). The bus has had two words for
+  // this all along and only ever used the second for a throw: `turn.delta` is an answer, `turn.error` is one
+  // that never happened. Handed down as ordinary answer text a refusal is indistinguishable from a merge that
+  // landed — and the client, which draws a `/merge` in a corner that expires in `UI.toastMs`, had nothing to
+  // tell them apart by. It drew the failed merge with the same ok-coloured dot, offered `^Z undoes the merge`
+  // over an event tail whose last merge was somebody else's, and threw the whole line away three seconds later.
+  const said = saidIn(answered.value);
+  if (!said.ok) {
+    o.bus.emit({ type: 'turn.error', turnId, message: said.error });
+    return err(said.error);
+  }
+  const text = said.value;
+  o.bus.emit({ type: 'turn.delta', turnId, text });
+  const totalMs = performance.now() - started;
+  o.bus.emit({ type: 'turn.done', turnId, usage: EMPTY_USAGE, ttftMs: totalMs, totalMs });
+  return ok({ text, finish: 'stop', usage: EMPTY_USAGE, messages: [], ttftMs: totalMs, totalMs });
+};
+
+/** A line answered without a model: one that only answers while cards wait — the cards', never a turn (row 41,
+ *  `tell-card.ts cardsWaitLine`) — or a question about Briefy's own state (`front-self.ts`). Null for every other. */
+export const answeredHere = (o: FrontOptions, front: Front, input: string): string | null => {
+  const waiting = answersOnly(input) ? o.asker.pending() : [];
+  return waiting.length > 0 ? cardsWaitLine(waiting) : selfAnswer(o, front, input);
+};
+
+/** Where a turn was typed; a caller that does not say is at this machine. */
+export const doorOf = (opts?: { readonly door?: Door }): Door => opts?.door ?? 'here';

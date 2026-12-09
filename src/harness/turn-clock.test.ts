@@ -1,0 +1,423 @@
+import { expectNoTaskFailures } from './retry-fixture.js';
+// A turn that ends without the worker failing keeps its work (the owner's speed drive, 2026-09-25).
+//
+// Working turns survive the clock. Silent turns start fresh from their checkout without a vendor checkpoint ask.
+//
+// Off the network: a DNS outage ended three workers with "Can't reach the API server" and each task failed for good
+// ("it should work automatically when internet is back"). Now the task waits, says it is offline, and the same
+// session carries on when the vendor's API answers again.
+//
+// The first-event clock is shortened here (`vi.hoisted`), never raced: the mechanism is the product's, the minutes the
+// test's. Every worker below says its first word at once, so only a leg that waits on purpose ever meets it.
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+import type { Stamped } from '../core/events.js';
+import { DEFAULT_LIMITS } from '../core/limits.js';
+import { err, ok } from '../core/result.js';
+import { createSemaphore } from '../core/semaphore.js';
+import { mustBoot, NO_AUTH, rowOf } from '../evals/kit.js';
+import { SCRIPTED } from '../evals/scripted.js';
+import type { AdapterId, Worker, WorkerAdapter, WorkerEvent } from '../workers/adapter.js';
+import { fixtureRepo, headSha, until } from '../workers/fixture.js';
+import type { Pool } from '../workers/pool.js';
+import { offline } from '../workers/reach.js';
+import { CHECKPOINT_PROMPT, emptyCheckpoint, emptyReport, REPORT_PROMPT, type ReportContext } from '../workers/report.js';
+import { unjailed } from '../workers/jail.js';
+import * as head from '../workers/head.js';
+import * as progress from './progress.js';
+import * as maps from './repo-map.js';
+import { ASK_AGAIN, BY_A_RESTART, CORRECTION_HELD, ranLong } from '../core/words.js';
+import { taskMemoryContext } from '../memory/store.js';
+import type { Assign } from './assign.js';
+import { bootHarness, held, NO_DOORS, recording } from './fixture.js';
+import { BACK_ONLINE, type Net } from './offline.js';
+import type { Compiler } from './spec-expand.js';
+import { createTaskRunner } from './tasks.js';
+
+const { FIRST_EVENT_MS } = vi.hoisted(() => ({ FIRST_EVENT_MS: 100 }));
+vi.mock('../core/budgets.js', async (importOriginal) => (await import('../core/budgets-fixture.js')).firstEventAt(await importOriginal(), FIRST_EVENT_MS));
+const TURN_MS = 800;
+const WAIT_MS = 20_000;
+const DROPPED = "API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)";
+
+/** What a scripted session says asked for its checkpoint, and the first thing it does on any other turn. */
+const CHECKPOINTED: WorkerEvent = { type: 'output', output: emptyCheckpoint({ goal: 'make the proof', remaining: ['finish the proof'] }) };
+/** A call with an id, as a stream adapter sends it: its result, by that id, is what ends it. */
+const READ = { type: 'tool', id: 'read-a', name: 'Read', input: { file_path: 'a.txt' }, parent: null } as const satisfies WorkerEvent;
+const waitForAbort = (signal?: AbortSignal): Promise<unknown> => new Promise((resolve) => { signal?.addEventListener('abort', resolve, { once: true }); });
+
+/** A scripted worker whose every turn is `send`, in the worktree at `cwd`, on the session `id`. */
+const adapterOf = (send: (input: string, signal?: AbortSignal, cwd?: string, id?: string) => AsyncGenerator<WorkerEvent>): WorkerAdapter => {
+  const nothing = (): Promise<void> => Promise.resolve();
+  return { capability: SCRIPTED, spawn: (o) => {
+    const stop = new AbortController();
+    return { id: o.workerId, capability: SCRIPTED, send: (input, signal) => send(input, signal === undefined ? stop.signal : AbortSignal.any([signal, stop.signal]), o.cwd, o.workerId), interrupt: () => { stop.abort(); return Promise.resolve(); }, close: nothing };
+  } };
+};
+
+/** A worker held in a running tool, or silent after its result, until it is stopped. */
+const outlasts = (sent: string[], working = true): WorkerAdapter =>
+  adapterOf(async function* send(input, signal) {
+    sent.push(input);
+    if (input === CHECKPOINT_PROMPT) {
+      await Promise.resolve();
+      yield CHECKPOINTED;
+      return;
+    }
+    yield READ;
+    if (!working) yield { type: 'result', id: READ.id, tail: 'read', ok: true, lines: ['read'] };
+    await waitForAbort(signal);
+  });
+
+/** A worker whose first turn loses the network; the turn after it reports. */
+const dropsOnce = (sent: string[]): WorkerAdapter =>
+  adapterOf(async function* send(input) {
+    sent.push(input);
+    await Promise.resolve();
+    yield sent.length === 1 ? { type: 'error', message: DROPPED } : { type: 'output', output: emptyReport({ summary: 'done after the drop' }) };
+  });
+
+/** A network down for `downFor` asks, then up. */
+const net = (downFor: number): Net & { readonly asked: () => number } => {
+  let asked = 0;
+  return { everyMs: 1, asked: () => asked, probe: () => Promise.resolve((asked += 1) > downFor) };
+};
+
+/** A daemon on one scripted worker, the task's alerts and failures heard, and task 7 started. */
+const started = async (adapter: WorkerAdapter, seam: { readonly turnMs?: number; readonly net?: Net }, mode: 'implement' | 'investigate') => {
+  const cwd = await fixtureRepo({ 'a.txt': 'a\n' }, 'base');
+  const b = await mustBoot({ adapters: [adapter], ...seam, cwd, db: ':memory:', auth: NO_AUTH, preferred: null, workers: 'cold' });
+  const alerts: string[] = [];
+  const failed: Stamped[] = [];
+  b.bus.subscribe((e) => {
+    if (e.type === 'task.alert') alerts.push(e.detail);
+    if (e.type === 'task.failed') failed.push(e);
+  });
+  const runner = b.runner;
+  if (runner === null) throw new Error('this boot has no runner');
+  return { b, alerts, failed, running: runner.run('7', 'keep the proof', mode) };
+};
+
+/** Task 7 stopped, the daemon closed: the task's own last word. */
+const stopped = async (s: Awaited<ReturnType<typeof started>>): Promise<string> => {
+  s.b.tasks.kill('7');
+  const outcome = await s.running;
+  await s.b.stop();
+  return outcome.ok ? '' : outcome.error;
+};
+
+const idle = (): Promise<void> => Promise.resolve();
+const acquireAt = (repo: string, send: Worker['send']): Pool['acquire'] => () => Promise.resolve(ok({
+  taskId: '7', adapter: 'codex-native', mode: 'investigate', model: null, port: 0, warm: false, jail: unjailed(),
+  worktree: { path: repo, repo, branch: '', base: headSha(repo) },
+  worker: { id: 'stand-in', capability: SCRIPTED, interrupt: idle, close: idle, send },
+}));
+/** A runner over a stand-in pool and router, every other part held still: the startup and stop cases below. */
+const standIn = (h: ReturnType<typeof bootHarness>, o: { readonly acquire: Pool['acquire']; readonly rotate?: Pool['rotate']; readonly rank: Assign['rank']; readonly compile?: Compiler; readonly turnMs?: number }): ReturnType<typeof createTaskRunner> => {
+  const pool: Pool = {
+    acquire: async (request) => {
+      const acquired = await o.acquire(request);
+      // The fake pool has no repo filing listener; completion still requires the task's real attachment.
+      if (acquired.ok) expect(h.store.updateTask(request.taskId, { repo: h.repo }).ok).toBe(true);
+      return acquired;
+    }, spares: () => 0, warm: idle, close: idle, park: idle, release: idle,
+    rotate: o.rotate ?? (() => Promise.resolve(err('unexpected rotation'))), sessions: () => Promise.resolve([]),
+    dial: () => undefined, renamed: (lease) => lease, parked: () => null,
+    waitOn: (_lease, answers) => answers, inherit: () => undefined,
+  };
+  const assign: Assign = {
+    rank: o.rank, reason: () => '', roles: () => [], modelOn: () => null, policy: () => 'balanced',
+    setPolicy: idle, pin: () => ok(''), pins: () => ({}), fitted: idle,
+  };
+  return createTaskRunner({
+    ...h, pool, assign, doors: NO_DOORS, holds: () => 0, limits: () => DEFAULT_LIMITS, turnMs: o.turnMs,
+    slots: createSemaphore({ all: () => 1, here: () => 1 }),
+    quota: { load: () => 0, reason: () => '', backoff: () => ({ ms: 0, line: '' }), refused: () => false, view: () => ({}) },
+    answerer: { answer: () => Promise.resolve(''), ask: () => Promise.resolve('') },
+    ...(o.compile === undefined ? {} : { compile: o.compile }),
+  });
+};
+
+// CI, 2026-11-07: a remainder still compiling when the daemon stopped went on to rank its route, reading its row from
+// the shut store (`task-routing.ts routingRow` throws there): an unhandled rejection. A stopped runner starts no attempt.
+it('starts no attempt for a run still compiling when the runner stops', async () => {
+  const h = bootHarness();
+  let compiled = (): void => undefined;
+  const away = new Promise<void>((resolve) => { compiled = resolve; });
+  let compiling = false;
+  const compile: Compiler = async ({ line }) => { compiling = true; await away; return { brief: line, refused: '' }; };
+  const rank = vi.fn((): ReturnType<Assign['rank']> => {
+    const row = h.store.task('8');
+    if (!row.ok) throw row.error;
+    return [];
+  });
+  const runner = standIn(h, { acquire: vi.fn(), rank, compile });
+  const running = runner.run('8', 'do the rest', 'implement');
+  expect(await until(() => compiling, WAIT_MS)).toBe(true);
+  // The queue ranks a task's route before it compiles (`gate.ts`), on the open store; none may come after the stop.
+  const ranked = rank.mock.calls.length;
+  runner.stop();
+  h.store.close();
+  compiled();
+  expect(await running).toEqual(err(BY_A_RESTART));
+  expect(rank).toHaveBeenCalledTimes(ranked);
+  expect(await runner.run('9', 'start after shutdown', 'investigate')).toEqual(err(BY_A_RESTART));
+});
+
+it('refuses a compile that reads the closed store after the runner stops', async () => {
+  const h = bootHarness();
+  const read = held(undefined);
+  const recorded = recording(h.store);
+  const compile: Compiler = async ({ taskId, line }) => {
+    await read.call();
+    taskMemoryContext(h.store, h.repo, taskId);
+    return { brief: line, refused: '' };
+  };
+  const rank = vi.fn(() => []);
+  const acquire = vi.fn();
+  const runner = standIn({ ...h, ...recorded }, { acquire, rank, compile });
+  const running = runner.run('8', 'do the rest', 'implement');
+  expect(await until(() => read.calls() === 1, WAIT_MS)).toBe(true);
+  const ranked = rank.mock.calls.length;
+  runner.stop();
+  const events = recorded.seen.length;
+  h.store.close();
+  read.land();
+  expect(await running).toEqual(err('the spec could not be written: database is not open'));
+  expect(recorded.seen).toHaveLength(events);
+  expect(rank).toHaveBeenCalledTimes(ranked);
+  expect(acquire).not.toHaveBeenCalled();
+});
+
+it.each(['brief', 'completion'] as const)('contains a closed-store read during %s in the run Result', async (phase) => {
+  const h = bootHarness(await fixtureRepo({ 'a.txt': 'a\n' }, 'base'));
+  const recorded = recording(h.store);
+  const map = held<readonly string[]>([]);
+  const finish = held(undefined);
+  let closed = false;
+  const mapped = vi.spyOn(maps, 'repoMap').mockImplementation(phase === 'brief' ? map.call : () => Promise.resolve([]));
+  const following = vi.spyOn(head, 'followHead').mockReturnValue({ stop: phase === 'completion' ? finish.call : idle });
+  const watching = vi.spyOn(progress, 'watchProgress').mockReturnValue({ stop: () => undefined, history: () => [] });
+  const ingest = vi.spyOn(h.curator, 'ingest');
+  const acquire = vi.fn((o: Parameters<Pool['acquire']>[0]) => Promise.resolve(ok({
+    worktree: { path: h.repo, repo: h.repo, branch: '', base: 'HEAD' },
+    taskId: o.taskId, adapter: o.adapter, mode: o.mode, model: null, port: 0, warm: false, jail: unjailed(),
+    worker: {
+      id: 'closed-store', capability: SCRIPTED, close: idle, interrupt: idle,
+      async *send(): AsyncGenerator<WorkerEvent> { await Promise.resolve(); yield { type: 'output', output: emptyReport({ summary: 'done' }) }; },
+    },
+  })));
+  const runner = standIn({ ...h, ...recorded }, { acquire, rank: () => [{ adapter: 'codex', model: null }] });
+  try {
+    const running = runner.run('8', 'inspect the proof', 'investigate');
+    expect(await until(() => map.calls() + finish.calls() === 1, WAIT_MS)).toBe(true);
+    // Keep completion live: shutdown deliberately skips settlement.
+    if (phase === 'brief') runner.stop();
+    h.store.close();
+    closed = true;
+    map.land(); finish.land();
+    // A brief that cannot be built ends through the run's own finish, which gives its worker back (`tasks.ts opening`):
+    // with the store shut, that finish's read is held as the completion's is — contained in the Result either way.
+    expect(await running).toEqual(err('paused database is not open; /resume to continue'));
+    expect(acquire).toHaveBeenCalledTimes(1);
+    expect(ingest).not.toHaveBeenCalled();
+  } finally {
+    map.land(); finish.land(); runner.stop(); if (!closed) h.store.close();
+    mapped.mockRestore(); following.mockRestore(); watching.mockRestore(); ingest.mockRestore();
+  }
+});
+
+it('stops fallthrough after two silent attempts and retains the charge on owner resume', async () => {
+  const h = bootHarness();
+  const nothing = (): Promise<void> => Promise.resolve();
+  const following = vi.spyOn(head, 'followHead').mockReturnValue({ stop: nothing });
+  const watching = vi.spyOn(progress, 'watchProgress').mockReturnValue({ stop: () => undefined, history: () => [] });
+  const sent: AdapterId[] = [];
+  const acquire = vi.fn((o: Parameters<Pool['acquire']>[0]) => Promise.resolve(ok({
+    taskId: o.taskId, adapter: o.adapter, mode: o.mode, model: null, port: 0, warm: false, jail: unjailed(),
+    worktree: { path: '/startup', repo: '/startup', branch: '', base: '' },
+    worker: {
+      id: `${o.adapter}-${String(sent.length)}`, capability: SCRIPTED,
+      close: nothing, interrupt: nothing, startup: () => 'opening worker thread and executor',
+      async *send(_input: string, signal?: AbortSignal): AsyncGenerator<WorkerEvent> {
+        sent.push(o.adapter);
+        await new Promise((resolve) => { signal?.addEventListener('abort', resolve, { once: true }); });
+        yield { type: 'error', message: 'interrupted' };
+      },
+    },
+  })));
+  const rotate = vi.fn(() => Promise.resolve(err('unexpected rotation')));
+  const routes = ['codex', 'raw-ollama', 'codex-native'] satisfies readonly AdapterId[];
+  const runner = standIn(h, { acquire, rotate, rank: () => routes.map((adapter) => ({ adapter, model: null })) });
+  const expectAttempts = (): void => {
+    expect(acquire.mock.calls).toHaveLength(2);
+    expect(sent).toEqual(['codex', 'raw-ollama']);
+  };
+  try {
+    const first = await runner.run('7', 'inspect startup', 'investigate');
+    const message = 'paused worker produced no events in 0.1s (no WorkerEvent, including thinking, text, tool or usage); last observed: opening worker thread and executor; cause unknown; startup recovery stopped after two silent attempts; remaining startup correction allowance is exhausted; ask for the work again: it is filed as a new task';
+    expect(first).toEqual(err(message));
+    expectAttempts();
+    const again = await runner.resume('7');
+    expect(again).toEqual(err(`paused ${CORRECTION_HELD}; ${ASK_AGAIN}`));
+    expectAttempts();
+    const retry = h.store.taskRetries('7');
+    expect(retry.ok && retry.value.state).toMatchObject({ startup: 1, status: 'failed' });
+    expect(rotate).not.toHaveBeenCalled();
+    expectNoTaskFailures(h.seen);
+  } finally { runner.stop(); h.store.close(); following.mockRestore(); watching.mockRestore(); }
+});
+
+it('keeps progress readings and asks for the report contract', async () => {
+  const repo = await fixtureRepo({ '.briefy.json': '{"checks":[]}' }, 'base');
+  const h = { ...bootHarness(), repo };
+  let watched: progress.ProgressOptions | undefined;
+  let reporting: ReportContext | undefined, sent = '';
+  const watching = vi.spyOn(progress, 'watchProgress').mockImplementation((options) => {
+    watched = options;
+    return { stop: () => undefined, history: () => [] };
+  });
+  const runner = standIn(h, {
+    rank: () => [{ adapter: 'codex-native', model: null }],
+    acquire: acquireAt(repo, async function* (input, _signal, report) {
+      reporting = report;
+      sent = input;
+      await Promise.resolve();
+      watched?.onRow('proof red', 'failure details');
+      watched?.onBackwards('proof went backwards', 1, 'failure details');
+      watched?.onBackwards('proof went backwards', 2, 'failure details');
+      yield { type: 'output', output: emptyReport({ summary: 'progress finished' }) };
+    }),
+  });
+  try {
+    const result = await runner.run('7', 'inspect progress', 'investigate');
+    expect(result.ok).toBe(true);
+    expect(reporting).toBeUndefined();
+    expect(sent).toContain(REPORT_PROMPT);
+    expect(h.store.task('7')).toMatchObject({ ok: true, value: { checks: 'proof red', state: 'done' } });
+  } finally { runner.stop(); h.store.close(); watching.mockRestore(); }
+});
+
+describe('a turn past its clock', () => {
+  it('keeps a vendor stall waiting past the turn limit and resumes its checkout in a fresh session', async () => {
+    const sessions: string[] = [], inputs: string[] = [], paths: string[] = [];
+    let finish = (): void => undefined;
+    const released = new Promise<void>((resolve) => { finish = resolve; });
+    const adapter: WorkerAdapter = {
+      capability: SCRIPTED,
+      spawn: (o) => ({
+        id: o.workerId, capability: SCRIPTED,
+        interrupt: () => Promise.resolve(), close: () => Promise.resolve(),
+        vendorWait: () => ({ model: 'stalled-model', since: 0 }),
+        async *send(input, signal) {
+          sessions.push(o.workerId); inputs.push(input); paths.push(o.cwd);
+          if (sessions.length === 1) {
+            await writeFile(join(o.cwd, 'LEFT.md'), 'keep this work\n');
+            yield { type: 'retry', reason: 'can’t connect to the API', attempt: 1, of: null, inMs: null };
+            await new Promise<void>((resolve) => { signal?.addEventListener('abort', () => { resolve(); }, { once: true }); });
+            yield { type: 'error', message: 'interrupted' };
+            return;
+          }
+          yield READ;
+          await released;
+          yield { type: 'output', output: emptyReport({ summary: await readFile(join(o.cwd, 'LEFT.md'), 'utf8') }) };
+        },
+      }),
+    };
+    const s = await started(adapter, { turnMs: TURN_MS }, 'investigate');
+    try {
+      expect(await until(() => sessions.length > 1 || s.failed.length > 0, WAIT_MS)).toBe(true);
+      expect(s.failed).toEqual([]);
+      expect(sessions).toHaveLength(2);
+      expect(sessions[1]).not.toBe(sessions[0]);
+      expect(paths[1]).toBe(paths[0]);
+      expect(inputs).not.toContain(CHECKPOINT_PROMPT);
+      expect(s.alerts.some((line) => line.includes('vendor') && line.includes('waiting'))).toBe(true);
+      // The model is unreachable: the owner is asked, once, whether a task may move to the next model while it is down.
+      // With own calls on, the default since 2026-11-16, the worker runs its CLI's own selected model, which is unnamed.
+      expect(s.b.asker.pending().filter((q) => q.questionId === 'model-fallback').map((q) => q.text)).toEqual([expect.stringMatching(/^selected model: can’t connect to the API\n/u)]);
+      expect(rowOf(s.b, '7')?.state).toBe('running');
+      finish();
+      const outcome = await s.running;
+      expect(outcome.ok && outcome.value.summary).toBe('keep this work\n');
+      expect(s.failed).toEqual([]);
+    } finally {
+      finish();
+      s.b.tasks.kill('7');
+      await s.b.stop();
+    }
+  }, 60_000);
+
+  it('leaves a working tool running beyond the turn limit', async () => {
+    const sent: string[] = [];
+    const s = await started(outlasts(sent), { turnMs: TURN_MS }, 'implement');
+    expect(await until(() => sent.length > 0, WAIT_MS)).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, TURN_MS * 2));
+    expect(sent).toHaveLength(1);
+    expect(s.failed).toEqual([]);
+    expect(await stopped(s)).not.toContain('timed out');
+    // Its words promise nothing: they are the task's only where no checkpoint carried it on (#173).
+    expect(ranLong(900_000)).toBe('the turn ran past its 15-minute limit and stopped there — what it changed is still in its worktree');
+  }, 60_000);
+
+  // A completed tool no longer holds the clock; a silent vendor is replaced from the checkout.
+  it('replaces a silent session after its tool finished without asking it for a checkpoint', async () => {
+    const sent: string[] = [];
+    const s = await started(outlasts(sent, false), { turnMs: TURN_MS }, 'implement');
+    expect(await until(() => sent.length > 1, WAIT_MS)).toBe(true);
+    expect(sent).not.toContain(CHECKPOINT_PROMPT);
+    expect(s.failed).toEqual([]);
+    expect(await stopped(s)).toContain('killed by you');
+  }, 60_000);
+
+  // The ask the CLI's turn cap leads to goes to the same session; where the vendor stalls that ask too, the task waited
+  // on a checkpoint that could not come and failed with its work in the worktree (#2585, #2624, #2572).
+  it('goes on from its checkout in a fresh session where the checkpoint ask itself stalls', async () => {
+    const sessions: string[] = [], inputs: string[] = [];
+    const adapter = adapterOf(async function* send(input, signal, _cwd, id = '') {
+      sessions.push(id); inputs.push(input);
+      if (inputs.length === 1) { yield { type: 'error', message: 'error_max_turns' }; return; }
+      if (input === CHECKPOINT_PROMPT) {
+        await new Promise<void>((resolve) => { signal?.addEventListener('abort', () => { resolve(); }, { once: true }); });
+        return;
+      }
+      yield { type: 'output', output: emptyReport({ summary: 'finished from the checkout' }) };
+    });
+    const s = await started(adapter, { turnMs: TURN_MS }, 'investigate');
+    const outcome = await s.running;
+    await s.b.stop();
+    expect(inputs[1]).toBe(CHECKPOINT_PROMPT);
+    expect(sessions[2]).not.toBe(sessions[1]);
+    expect(s.failed).toEqual([]);
+    expect(outcome.ok && outcome.value.summary).toBe('finished from the checkout');
+  }, 60_000);
+});
+
+describe('the internet drops mid-turn', () => {
+  it('reads the vendors’ own words for it, and nothing else', () => {
+    expect(offline(DROPPED)).toBe(true);
+    expect(offline('Reconnecting... waiting for network (failed to lookup address information)')).toBe(true);
+    expect(offline('worker returned no report or checkpoint')).toBe(false);
+  });
+
+  it('waits, says so, and carries on in the same session when it is back — the task never fails', async () => {
+    const sent: string[] = [];
+    const down = net(3);
+    const s = await started(dropsOnce(sent), { net: down }, 'investigate');
+    const outcome = await s.running;
+    await s.b.stop();
+    expect(sent[1]).toBe(`${BACK_ONLINE}\n\nCurrent task request:\nkeep the proof`);
+    expect(down.asked()).toBe(4);
+    expect(s.alerts.some((line) => line.startsWith('offline since'))).toBe(true);
+    expect(s.alerts).toContain('online again — carrying on');
+    expect(s.failed).toEqual([]);
+    expect(outcome.ok).toBe(true);
+  }, 60_000);
+
+  it('a task stopped while it waits stops', async () => {
+    const s = await started(dropsOnce([]), { net: net(Number.POSITIVE_INFINITY) }, 'investigate');
+    expect(await until(() => s.alerts.some((line) => line.startsWith('offline since')), WAIT_MS)).toBe(true);
+    expect(await stopped(s)).toContain('killed by you');
+  }, 60_000);
+});

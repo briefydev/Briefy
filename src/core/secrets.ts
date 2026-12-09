@@ -1,0 +1,47 @@
+// What a first commit must never swallow without the developer seeing it named.
+//
+// This is a *working tree* question and it is not the jail's. `workers/jail.ts` denies a worker the developer's
+// home — `.ssh`, `.aws`, `.zshrc` — which is a different list answering a different question, and E55 gates the
+// exact strings it resolves to. Sharing one list between them would put that gate at risk to save four names
+// that barely overlap, so they stay apart on purpose (R7 is about one *mechanism*, not one array).
+//
+// Why it exists at all: `git add -A` on a folder nobody looked at once committed a live `.env` and a private
+// key (bugs.md row 4). A count does not stop that happening — "43 files" reads the same whether or not one of
+// them is a key. Naming them does.
+
+/** `bulk` is not dangerous, it is just enormous: the directories that make a first commit take minutes and a
+ *  repository unusable. Separate from `secret` because the card says a different sentence about each. */
+export type Risk = 'secret' | 'bulk';
+
+/** Matched on the whole relative path, so `config/id_rsa` and `.env` both answer. */
+const SECRET: readonly RegExp[] = [
+  /(^|\/)\.env(\.|$)/u,
+  /(^|\/)\.netrc$/u,
+  /(^|\/)\.npmrc$/u,
+  /(^|\/)\.pypirc$/u,
+  /(^|\/)\.git-credentials$/u,
+  /(^|\/)id_(rsa|dsa|ecdsa|ed25519)(\.|$)/u,
+  /\.(pem|key|p12|pfx|keystore|jks)$/u,
+  /(^|\/)[^/]*credentials[^/]*\.(json|toml|yaml|yml|ini)$/u,
+  /(^|\/)service-account[^/]*\.json$/u,
+  /(^|\/)\.aws\//u,
+  /(^|\/)\.ssh\//u,
+];
+
+/** Directories nobody means to commit. Kept here beside the secrets because both answer "what does the card
+ *  have to say out loud", and the ignore file is generated from the same two lists. */
+export const BULK_DIRS: readonly string[] = [
+  'node_modules', '.venv', 'venv', '__pycache__', 'target', 'dist', 'build', 'out', 'coverage',
+  '.next', '.nuxt', '.turbo', '.parcel-cache', '.gradle', '.terraform', 'vendor', '.pytest_cache', '.mypy_cache',
+];
+
+/** Files that are noise in every ecosystem — the tail of a generated ignore file. */
+export const NOISE_FILES: readonly string[] = ['.DS_Store', 'Thumbs.db', '*.log', '*.pyc', '*.class', '*.o'];
+
+const bulk = new Set(BULK_DIRS);
+
+/** What this path is, if it is anything. `null` is the ordinary case and the one the card stays quiet about. */
+export const riskOf = (relPath: string): Risk | null => {
+  if (relPath.split('/').some((seg) => bulk.has(seg))) return 'bulk';
+  return SECRET.some((re) => re.test(relPath)) ? 'secret' : null;
+};

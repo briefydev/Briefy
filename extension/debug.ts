@@ -1,0 +1,48 @@
+// The browser's own hands, for the daemon (2026-09-24, "it should be able to do anything"): one command on the
+// debugger attached to the tab — the attach a real press makes (`trusted.ts`), bar and all, dropped with the goal
+// — and, when asked, the event it leads to, armed before the command goes so it cannot be missed (the file
+// picker a press opens). What the commands are — a pointer held along a path, keys, the wheel, files into a
+// picker or dropped, a paste, code in the page — is the daemon's (`src/browser/hand-acts.ts`), made once for this
+// backend and the daemon's own Chrome alike. Only the four domains a hand needs pass (`CDP_DOMAINS`): never the
+// browser's cookies, storage or network.
+import type { Answer } from '../src/browser/protocol.js';
+import { hasDebugger } from './can.js';
+import { attachFor } from './trusted.js';
+
+/** `CDP_DOMAINS` in `protocol.ts`, which the worker cannot import: the contract test holds the two the same. */
+const DOMAINS: readonly string[] = ['Input', 'DOM', 'Page', 'Runtime'];
+
+type Params = Record<string, unknown>;
+const isRecord = (v: unknown): v is Params => typeof v === 'object' && v !== null;
+
+/** The event named on the tab, or null past `ms`: listening from the moment this is called. */
+const heard = (tabId: number, event: string, ms: number): Promise<Params | null> =>
+  new Promise((resolve) => {
+    const l = (source: chrome.debugger.Debuggee, method: string, params?: object): void => {
+      if (source.tabId !== tabId || method !== event) return;
+      done(isRecord(params) ? params : {});
+    };
+    const timer = setTimeout(() => { done(null); }, ms);
+    const done = (p: Params | null): void => {
+      clearTimeout(timer);
+      chrome.debugger.onEvent.removeListener(l);
+      resolve(p);
+    };
+    chrome.debugger.onEvent.addListener(l);
+  });
+
+/** One command on the tab's debugger, and the event waited for with it. */
+export const debugCall = async (tabId: number, method: string, params: Params, wait: { readonly event: string; readonly ms: number } | undefined): Promise<Answer> => {
+  if (!DOMAINS.includes(method.split('.')[0] ?? '')) return { of: 'error', code: 'refused', text: `${method} is not a hand's` };
+  // Firefox and Safari carry no debugger: the hands are the Chrome family's, and the daemon is told so.
+  if (!hasDebugger()) return { of: 'error', code: 'no debugger', text: 'this browser has no debugger for Briefy\'s hands — the Chrome family has' };
+  const failed = await attachFor(tabId);
+  if (failed !== '') return { of: 'error', code: 'no debugger', text: failed };
+  const event = wait === undefined ? Promise.resolve(null) : heard(tabId, wait.event, wait.ms);
+  try {
+    const result: unknown = await chrome.debugger.sendCommand({ tabId }, method, params);
+    return { of: 'cdp', result: isRecord(result) ? result : {}, event: await event };
+  } catch (e: unknown) {
+    return { of: 'error', code: 'cdp', text: e instanceof Error ? e.message : String(e) };
+  }
+};

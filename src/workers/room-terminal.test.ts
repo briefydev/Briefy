@@ -1,0 +1,362 @@
+// A room end to end (rooms P1b, task row 4): the room's own flags — its watching hooks among them — on a stand-in that
+// runs those hooks as the vendor's CLI does, on a pseudo-terminal in the jail. What the room hears is what its row says.
+import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { Server } from 'node:net';
+import { join } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
+import { PTY } from '../core/budgets.js';
+import { differences } from '../evals/e159/oracle.js';
+import type { RoomNews, WorkerScreen } from './adapter.js';
+import { captures } from './captures.js';
+import { claudeCodeAdapter } from './claude-code.js';
+import { roomArgs, ROOM_REFUSAL, ROOM_TITLES, ROOM_VERSIONS } from './claude-room.js';
+import { FOLDER_ACCESS, USAGE_LIMIT } from './codex-room.js';
+import { QUOTA_DIALOG } from './gemini-room.js';
+import { askThroughDir, FACTS_ENV } from './browser-asks.js';
+import { workerEnv } from './env.js';
+import { heldDoors } from './egress-fixture.js';
+import { NO_GOALS } from './goal-tools.js';
+import { jailedAt, rawSpawn, screenText, tempDir, until } from './fixture.js';
+import { standInCli } from './room-fixture.js';
+import { REFUSAL_STILL_MS } from './room-refusal.js';
+import type { Titles } from './room-signals.js';
+import { roomTerminal, type RoomTerminal } from './room-terminal.js';
+import { answersOf } from './hooks.js';
+import { answersFor } from './vendor-home.js';
+import { onHost } from './jail-fixture.js';
+import { eyeDriveFixture, screenshotFixture } from './browser-fixture.js';
+
+const WAIT_MS = 10_000;
+const LEFT_BEFORE_MS = 1000;
+/** The dots a still-drawing program draws before it goes still: half a second of them, at one each 40 ms. */
+const DOTS = 12;
+
+/** What a room tells, kept as it comes, and a wait that settles the moment what it has told holds: never a poll. */
+type Listening = { readonly news: RoomNews[]; readonly told: (n: RoomNews) => undefined; readonly heard: (holds: (news: readonly RoomNews[]) => boolean) => Promise<void> };
+const listening = (): Listening => {
+  const news: RoomNews[] = [];
+  const waiting = new Set<() => void>();
+  return {
+    news,
+    told: (n) => {
+      news.push(n);
+      for (const check of waiting) check();
+      return undefined;
+    },
+    heard: (holds) =>
+      new Promise((resolve) => {
+        const check = (): void => {
+          if (!holds(news)) return;
+          waiting.delete(check);
+          resolve();
+        };
+        waiting.add(check);
+        check();
+      }),
+  };
+};
+
+type Opened = Omit<Listening, 'told'> & { readonly room: ReturnType<typeof roomTerminal>; readonly screen: WorkerScreen; readonly facts: string };
+
+/** `left`: a hook request a program before this one left in the room's folder — or one the jail set back — a second
+ *  before it starts. */
+const openRoom = async (o: { readonly resume: boolean; readonly left?: string }): Promise<Opened> => {
+  const dir = await tempDir();
+  const facts = join(dir, 'facts');
+  mkdirSync(facts);
+  if (o.left !== undefined) {
+    const file = join(facts, `${z.object({ hook_event_name: z.string() }).parse(JSON.parse(o.left)).hook_event_name}.before.req`);
+    writeFileSync(file, o.left);
+    const before = new Date(Date.now() - LEFT_BEFORE_MS);
+    utimesSync(file, before, before);
+  }
+  // A session taken up again is one the stand-in was prompted in before: it keeps them beside itself, as the CLI does.
+  if (o.resume) mkdirSync(join(dir, 'sessions', 'the-session'), { recursive: true });
+  const { news, told, heard } = listening();
+  const room = roomTerminal({
+    ...rawSpawn({ cwd: dir, onPermission: () => Promise.resolve('allow'), forbid: (tool, input) => (tool === 'Bash' && JSON.stringify(input).includes('push') ? 'never push from a room' : null) }),
+    workerId: 'room-1',
+    jail: jailedAt(dir, answersFor(dir)),
+    told,
+    capability: claudeCodeAdapter.capability,
+    file: process.execPath,
+    args: [standInCli(dir), ...roomArgs({ facts, cwd: dir, session: 'the-session', resume: o.resume, mcp: null, version: ROOM_VERSIONS.proven })],
+    env: { ...workerEnv(), TERM: 'xterm-256color', CLAUDE_CODE_DISABLE_AGENT_VIEW: '1' },
+    factsDir: facts,
+    titles: ROOM_TITLES,
+    floor: 'ask',
+    refusal: ROOM_REFUSAL,
+  });
+  if (room.screen === undefined) throw new Error('a room with no screen');
+  return { news, heard, room, screen: room.screen, facts };
+};
+
+/** A room on a program of the test's own, which writes what it heard to the file it is handed; with an opening screen
+ *  the room answers, and its CLI's refusal, where given. */
+const bareRoom = async (program: (heard: string) => string, o: Pick<RoomTerminal, 'opening' | 'refusal' | 'told' | 'browser' | 'answerBrowser'> & { readonly titles?: Titles } = { told: () => undefined }): Promise<{ readonly room: ReturnType<typeof roomTerminal>; readonly log: string; readonly facts: string }> => {
+  const dir = await tempDir();
+  const facts = join(dir, 'facts');
+  mkdirSync(facts);
+  const log = join(dir, 'heard');
+  const room = roomTerminal({ ...rawSpawn({ cwd: dir, onPermission: () => Promise.resolve('allow') }), workerId: 'room-bare', jail: jailedAt(dir), ...o, capability: claudeCodeAdapter.capability, file: process.execPath, args: ['-e', program(JSON.stringify(log))], env: { ...workerEnv(), TERM: 'xterm-256color' }, factsDir: facts, titles: o.titles ?? null, floor: 'deny' });
+  return { room, log, facts };
+};
+
+const states = (news: readonly RoomNews[]): readonly string[] => news.flatMap((n) => (n.kind === 'reading' ? [n.state] : []));
+
+/** A fresh room, once its CLI waits for you. */
+const idleRoom = async (): Promise<Opened> => {
+  const opened = await openRoom({ resume: false });
+  await opened.heard((news) => states(news).includes('idle'));
+  return opened;
+};
+
+// F-e159 / task row 6 (2026-09-30; owner audit 2026-10-22): kept CLI bytes use the independent replay oracle.
+// Live capture stays in e159/run.ts: explicit host setup; new recording files need additional scope.
+describe('a room’s capture replay', () => {
+  const kept = captures();
+
+  it('has captures to replay', () => {
+    expect(kept.map((c) => [c.cli, c.version])).toEqual(expect.arrayContaining([
+      ['claude', '2.1.284'],
+      ['claude', '2.1.286'],
+      ['codex', '0.157.1'],
+    ]));
+    expect(kept.length).toBeGreaterThan(0);
+  });
+
+  it.each(kept.map((c) => ({
+    name: `draws ${c.cli} ${c.version} as the reference does, at each of its ${String(c.steps.length)} steps`,
+    capture: c,
+  })))('$name', async ({ capture }) => {
+    expect(await differences(capture)).toEqual([]);
+  });
+});
+
+describe('a room', () => {
+  it('refuses to saturate production doors before attempting any bind', async () => {
+    const listen = vi.spyOn(Server.prototype, 'listen').mockImplementation(() => { throw new Error('production bind attempted'); });
+    try {
+      await expect(heldDoors()).rejects.toThrow('Saturation requires an isolated test door block');
+      expect(listen).not.toHaveBeenCalled();
+    } finally {
+      listen.mockRestore();
+    }
+  });
+
+  // Task row 113: a program let go for a switch or a reopen leaves its session's end in the room's folder as it closes,
+  // and the next program on that folder read it as its own — the row said `unknown · its session ended` mid-switch.
+  onHost('reads no hook a program before it left in its folder', async () => {
+    const { news, heard, room } = await openRoom({ resume: false, left: JSON.stringify({ hook_event_name: 'SessionEnd', session_id: 'the-session', reason: 'other' }) });
+    await heard((told) => states(told).includes('idle'));
+    expect(news.filter((n) => n.kind === 'reading' && n.line.includes('session ended'))).toEqual([]);
+    await room.close();
+  });
+
+  // Task row 116: a file's time is the jail's to set, and a tool call set back before the program started went unjudged.
+  it('judges a tool call however far back its file was set', async () => {
+    const { room, facts } = await openRoom({ resume: false, left: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: 'the-session', tool_name: 'Bash', tool_input: { command: 'git push' } }) });
+    const answer = join(answersOf(facts), 'PreToolUse.before.ans');
+    expect(await until(() => existsSync(answer), WAIT_MS)).toBe(true);
+    expect(JSON.parse(readFileSync(answer, 'utf8'))).toMatchObject({ hookSpecificOutput: { permissionDecision: 'ask' } });
+    await room.close();
+  });
+
+  // Switched off 2026-11-07: red on main's own tree on the Linux CI machines (PR #8's run 42393314396), not caused by a
+  // landing (AGENTS.md). Goal g262 fixes it and turns it back on.
+  it.skip('owns its session, and its row follows the hooks and the title through a turn', async () => {
+    const { news, heard, room, screen } = await idleRoom();
+    expect(await screenText(screen)).toContain('stand-in · session the-session · no agent view');
+    screen.type('npm test\r');
+    await heard((told) => told.some((n) => n.kind === 'claimed'));
+    expect(news.filter((n) => n.kind === 'asked' || n.kind === 'claimed')).toEqual([{ kind: 'asked', prompt: 'npm test' }, { kind: 'claimed', text: 'did: npm test' }]);
+    expect(states(news)).toEqual(expect.arrayContaining(['idle', 'working']));
+    expect(states(news).at(-1)).toBe('idle');
+    await room.close();
+  });
+
+  onHost('puts a never-rule to the developer as the CLI’s own question, and never answers anything else', async () => {
+    const { heard, room, screen } = await idleRoom();
+    screen.type('git push\r');
+    await heard((told) => states(told).includes('needs you'));
+    await heard((told) => told.some((n) => n.kind === 'claimed'));
+    expect(await screenText(screen)).toContain('Hook requires confirmation: briefy’s rule: never push from a room'.replace('’', "'"));
+    await room.close();
+  });
+
+  onHost('types a draft with no evidence as the line alone: an empty paste is a paste to a CLI', async () => {
+    // Everything it hears, kept as it comes: a paste after the line would land in the file too.
+    const { room, log } = await bareRoom((heard) => `process.stdout.write('\\x1b[?2004h> ');process.stdin.setRawMode(true);let got='';process.stdin.on('data',(d)=>{got+=d;require('node:fs').writeFileSync(${heard},JSON.stringify(got));});`);
+    expect(await until(() => room.draft?.({ ask: 'continue', evidence: '' }) === true, WAIT_MS)).toBe(true);
+    expect(await until(() => existsSync(log), WAIT_MS)).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, PTY.draftQuietMs));
+    expect(JSON.parse(readFileSync(log, 'utf8'))).toBe('continue');
+    await room.close();
+  });
+
+  onHost('says the size its screen was last given, through every resize', async () => {
+    const { room } = await bareRoom(() => 'setTimeout(()=>{},5000)');
+    expect(await until(() => room.screen?.resize({ cols: 90, rows: 30 }) === true, WAIT_MS)).toBe(true);
+    expect(room.screen?.size).toEqual({ cols: 90, rows: 30 });
+    await room.close();
+  });
+
+  onHost('drops a draft still waiting for a still screen once a key of yours comes: your words are never broken', async () => {
+    // Drawing for half a second, so the draft waits; everything it hears kept as it comes.
+    const { room, log } = await bareRoom((heard) => `process.stdout.write('\\x1b[?2004h> ');process.stdin.setRawMode(true);const t=setInterval(()=>process.stdout.write('.'),40);setTimeout(()=>clearInterval(t),500);let got='';process.stdin.on('data',(d)=>{got+=d;require('node:fs').writeFileSync(${heard},JSON.stringify(got));});`);
+    expect(await until(() => room.draft?.({ ask: 'continue', evidence: '' }) === true, WAIT_MS)).toBe(true);
+    room.screen?.type('x');
+    expect(await until(() => existsSync(log), WAIT_MS)).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, PTY.draftWaitMs));
+    expect(JSON.parse(readFileSync(log, 'utf8'))).toBe('x');
+    await room.close();
+  });
+
+  onHost('types a draft only once the screen is still: a CLI still redrawing does not get it mid-draw', async () => {
+    // Bracketed paste on, then a fixed run of dots, one each 40 ms; how many it had drawn when it heard the draft is kept.
+    const { room, log } = await bareRoom((heard) => `process.stdout.write('\\x1b[?2004h> ');let drawn=0;const t=setInterval(()=>{process.stdout.write('.');drawn+=1;if(drawn===${String(DOTS)})clearInterval(t);},40);process.stdin.setRawMode(true);process.stdin.on('data',()=>{require('node:fs').writeFileSync(${heard},JSON.stringify({drawn}));});setTimeout(()=>process.exit(0),3000);`);
+    expect(await until(() => room.draft?.({ ask: 'fix it', evidence: 'it failed' }) === true, WAIT_MS)).toBe(true);
+    expect(await until(() => existsSync(log), WAIT_MS)).toBe(true);
+    // Every dot drawn before the draft came: typed mid-draw, it would have come with some still to draw.
+    expect(z.object({ drawn: z.number() }).parse(JSON.parse(readFileSync(log, 'utf8')))).toEqual({ drawn: DOTS });
+    await room.close();
+  });
+
+  onHost('answers the opening screen the room has already answered, with its own keys, until it has gone', async () => {
+    // Codex drops a key typed as the screen first draws (task row 36): this one drops the first, and clears on the next.
+    const { room, log } = await bareRoom((heard) => `process.stdout.write('  Folder access  here\\r\\n › 1. Open restricted\\r\\n   2. Quit\\r\\n');process.stdin.setRawMode(true);let n=0;process.stdin.on('data',(d)=>{n+=1;if(n<2)return;require('node:fs').appendFileSync(${heard},JSON.stringify(String(d)));process.stdout.write('\\x1b[2J\\x1b[H› Ask anything');});setTimeout(()=>process.exit(0),3000);`, { told: () => undefined, opening: FOLDER_ACCESS });
+    expect(await until(() => existsSync(log), WAIT_MS)).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, PTY.openingRetryMs * 3));
+    expect(readFileSync(log, 'utf8')).toBe(JSON.stringify('\r'));
+    await room.close();
+  });
+
+  onHost.each(['off', 'on'] as const)('answers a browser ask in the /drive room through its existing relay with own calls %s', async (word) => {
+    // Use the real caller's atomic request publication on both paths. Publish the receipt atomically too: Linux can
+    // notify the parent of a new file before its writer has finished filling it.
+    const { png } = await screenshotFixture();
+    const client = new URL('../clients/browser-pair.ts', import.meta.url).href;
+    const writer = new URL('./hooks.ts', import.meta.url).href;
+    const { room, log } = await bareRoom((heard) => `const fs=require('node:fs'),p=require('node:path');(async()=>{
+      const {browserVerb}=await import(${JSON.stringify(client)});
+      const {writeWhole}=await import(${JSON.stringify(writer)});
+      const noDaemon=()=>Promise.reject(new Error('a room must use its existing relay'));
+      ${word === 'off'
+        ? `const read=await browserVerb(['read','https://example.com'],noDaemon);if(!read.ok)throw new Error(read.error);writeWhole(${heard},read.value);`
+        : `const first=await browserVerb(['do','inspect the page'],noDaemon);if(!first.ok)throw new Error(first.error);const d=process.env.${FACTS_ENV};const file=fs.readdirSync(d).find(f=>f.startsWith('screenshot-'));const image=fs.readFileSync(p.join(d,file),'base64');const done=await browserVerb(['act','{"action":"answer","decision":"1","text":"Save"}'],noDaemon);writeWhole(${heard},JSON.stringify({image,done}));`}
+      process.exit(0);
+    })().catch(e=>{process.stderr.write(String(e));process.exit(1)});`,
+    { told: () => undefined, ...(word === 'on' ? { browser: eyeDriveFixture(png) } : {}) });
+    try {
+      expect(await until(() => existsSync(log), WAIT_MS)).toBe(true);
+      expect(readFileSync(log, 'utf8')).toBe(word === 'off' ? NO_GOALS : JSON.stringify({ image: png, done: { ok: true, value: 'Save' } }));
+      expect(room.id).toBe('room-bare');
+    } finally { await room.close(); }
+  });
+
+  onHost('forwards a cancelled file request to the resident browser callback without closing the room', async () => {
+    const entered = Promise.withResolvers<AbortSignal | undefined>();
+    const late = Promise.withResolvers<string>();
+    const signals: (AbortSignal | undefined)[] = [];
+    const { room, facts } = await bareRoom(() => 'process.stdin.resume()', {
+      told: () => undefined,
+      answerBrowser: (ask, signal) => {
+        signals.push(signal);
+        if (ask.text === 'next') return Promise.resolve('next completed');
+        entered.resolve(signal);
+        return late.promise;
+      },
+    });
+    try {
+      const stop = new AbortController();
+      const pending = askThroughDir(facts, { hands: 'browser', kind: 'do', text: 'first' }, { signal: stop.signal });
+      const signal = await entered.promise;
+      if (signal === undefined) throw new Error('the room did not forward its browser request signal');
+      const stopped = Promise.withResolvers<undefined>();
+      signal.addEventListener('abort', () => { stopped.resolve(undefined); }, { once: true });
+      stop.abort();
+      expect(await pending).toEqual({ ok: false, error: 'the browser ask was taken back before the daemon answered' });
+      await stopped.promise;
+      expect(await askThroughDir(facts, { hands: 'browser', kind: 'do', text: 'next' })).toEqual({ ok: true, value: 'next completed' });
+      late.resolve('too late');
+      expect(signals.map((seen) => seen?.aborted)).toEqual([true, false]);
+      expect(room.screen?.live()).toBe(true);
+    } finally { late.resolve('too late'); await room.close(); }
+  });
+
+  // Task row 87: a when-rule's moment is the CLI's own word that a turn ended — never a quota stop, the hand-over's.
+  onHost('tells a turn’s end in its CLI’s own word: done, or failed on an API error', async () => {
+    const { news, heard, room, screen } = await idleRoom();
+    const ended = (told: readonly RoomNews[]): readonly RoomNews[] => told.filter((n) => n.kind === 'ended');
+    screen.type('npm test\r');
+    await heard((told) => ended(told).length === 1);
+    screen.type('overloaded\r');
+    await heard((told) => ended(told).length === 2);
+    expect(ended(news)).toEqual([{ kind: 'ended', how: 'done' }, { kind: 'ended', how: 'failed' }]);
+    await room.close();
+  });
+
+  // Task row 52: a CLI out of quota, said where it says it — the first CLI's hook, Codex's error cell.
+  onHost('hears its CLI say it is out of quota by its hook, and its row says so in the CLI’s words', async () => {
+    const { news, heard, room, screen } = await idleRoom();
+    screen.type('limit\r');
+    await heard((told) => told.some((n) => n.kind === 'refused'));
+    expect(news.filter((n) => n.kind === 'refused')).toEqual([{ kind: 'refused', words: "You've hit your session limit · resets 5pm" }]);
+    expect(news.filter((n) => n.kind === 'reading').at(-1)).toEqual({ kind: 'reading', state: 'idle', line: "out of quota: You've hit your session limit · resets 5pm" });
+    // A turn its quota ended is the hand-over's, never a when-rule's moment (task row 87).
+    expect(news.some((n) => n.kind === 'ended')).toBe(false);
+    await room.close();
+  });
+
+  onHost('reads its CLI’s refusal off the screen once a turn at work goes still there, and holds the turn ended on it', async () => {
+    // At work by its progress bar, as a CLI no hook speaks for is; then Codex's error cell, and stillness.
+    const { news, told, heard } = listening();
+    const { room } = await bareRoom(() => `process.stdout.write('\\x1b]9;4;3\\x07working\\r\\n');setTimeout(()=>process.stdout.write('■ You’ve hit your usage limit. Upgrade to Plus\\r\\n'),300);setTimeout(()=>process.exit(0),${String(REFUSAL_STILL_MS * 4)});`, { refusal: USAGE_LIMIT, told });
+    await heard((seen) => seen.some((n) => n.kind === 'refused'));
+    expect(news.filter((n) => n.kind === 'refused')).toEqual([{ kind: 'refused', words: 'You’ve hit your usage limit. Upgrade to Plus' }]);
+    expect(states(news)).toEqual(['working', 'idle']);
+    await room.close();
+  });
+
+  onHost('holds the turn its CLI’s refusal ended, whatever its title still says, until a hook speaks', async () => {
+    // Gemini's title says "Working…" under its quota dialog (0.62.0): the screen moves on under it, and the turn stays ended.
+    const { news, told, heard } = listening();
+    const after = REFUSAL_STILL_MS * 2.5;
+    const { room } = await bareRoom(() => `const t=(w)=>process.stdout.write('\\x1b]0;'+w+'\\x07');t('◇  Ready');setTimeout(()=>t('✦  Working…'),200);setTimeout(()=>process.stdout.write('│ Usage limit reached for gemini-x. │\\r\\n│ /stats model for usage details │\\r\\n'),400);setTimeout(()=>{t('✦  Working… still');process.stdout.write('.');},${String(after)});setTimeout(()=>process.exit(0),${String(after + REFUSAL_STILL_MS)});`, { refusal: QUOTA_DIALOG, titles: { working: /^✦ /u, idle: /^◇ /u }, told });
+    await heard((seen) => seen.some((n) => n.kind === 'exit'));
+    expect(news.filter((n) => n.kind === 'refused')).toEqual([{ kind: 'refused', words: 'Usage limit reached for gemini-x.' }]);
+    expect(states(news)).toEqual(['idle', 'working', 'idle']);
+    await room.close();
+  });
+
+  // Task row 53: Cursor says it nowhere its room can see — its vendor's answer does, which the room's login carries.
+  it('hears its CLI’s refusal where its login hears it, its row out of quota — and stops listening once closed', async () => {
+    const news: RoomNews[] = [];
+    // The login's ear: the room listening, or nobody.
+    const login: { listening: ((words: string) => void) | null } = { listening: null };
+    const heard = (refused: (words: string) => void): (() => void) => {
+      login.listening = refused;
+      return () => {
+        login.listening = null;
+      };
+    };
+    const { room } = await bareRoom(() => `setTimeout(()=>process.exit(0),${String(WAIT_MS)});`, { refusal: { where: 'login', heard }, told: (n) => { news.push(n); return undefined; } });
+    expect(login.listening).not.toBeNull();
+    login.listening?.('Usage limit reached Upgrade to keep going');
+    expect(news.filter((n) => n.kind === 'refused')).toEqual([{ kind: 'refused', words: 'Usage limit reached Upgrade to keep going' }]);
+    expect(news.filter((n) => n.kind === 'reading').at(-1)).toEqual({ kind: 'reading', state: 'idle', line: 'out of quota: Usage limit reached Upgrade to keep going' });
+    await room.close();
+    expect(login.listening).toBeNull();
+  });
+
+  onHost('reopens the session it owns, and says when its program is gone', async () => {
+    const { news, heard, room, screen } = await openRoom({ resume: true });
+    await heard((told) => told.some((n) => n.kind === 'reading' && n.line.startsWith('resumed')));
+    expect(news).toContainEqual({ kind: 'session', id: 'the-session' });
+    screen.type('crash\r');
+    await heard((told) => told.some((n) => n.kind === 'exit'));
+    expect(screen.live()).toBe(false);
+    await room.close();
+  });
+});

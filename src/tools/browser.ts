@@ -1,0 +1,62 @@
+// The paired Chrome, as the front drives it (T4, T5, D2 "callers see goals, not clicks"): `read` a page as the
+// user would see it — signed in as them, in the tab Briefy keeps in a window of its own — `do` a goal on a
+// site, `check` a claim about one. Every answer is one line, a table at most, and findings (D12) — never a
+// transcript of what was clicked. A read is a read (D6: a navigate for a read is allowed and logged); a goal is
+// a write behind the dial, and the driver raises its own cards where D7 says. The backend is the daemon's pick
+// (`browser/backend.ts`, T11): the paired extension, else a Chrome of Briefy's own; the planner speaks through
+// the sealed door and the validator through the cheapest rung — the two doors every tool holds (`types.ts`).
+import { z } from 'zod';
+import { FRONT_CALLER } from '../browser/ahead.js';
+import { goalsFor as goalsOnBackend, type GoalDeps, type Goals } from '../browser/goals.js';
+import { captionOf } from '../harness/pr-captions.js';
+import type { Once } from '../harness/answerer.js';
+import type { Page } from '../browser/read.js';
+import { err, type Result } from '../core/result.js';
+import type { Outcome } from '../drive/drive.js';
+import { chatHands, handsSeed } from './hands.js';
+import type { WorkerDrive } from '../drive/worker.js';
+import { defineTool, type ToolContext } from './types.js';
+
+/** The words under a goal's row while its model plans or checks (task row 100): those turns are most of a goal's time
+ *  (25.1 of 28.1 s on the owner's X search, 2026-10-08), and its steps are said as they run, in the film's words. */
+const PLANNING = 'planning the next steps';
+const CHECKING = 'checking the page';
+const saying = (o: Once, said: string, tell: (text: string) => void): Once => (prompt, max, ms) => {
+  tell(said);
+  return o(prompt, max, ms);
+};
+
+/** A goal that says what it is doing as it goes, where its call has a row to say it under. */
+const told = (seed: ReturnType<typeof handsSeed>, tell: ((text: string) => void) | undefined): ReturnType<typeof handsSeed> & Pick<GoalDeps, 'stepping'> => {
+  if (tell === undefined) return seed;
+  return { ...seed, once: saying(seed.once, PLANNING, tell), cheap: saying(seed.cheap, CHECKING, tell), stepping: (steps) => {
+    const said = captionOf(steps);
+    if (said !== '') tell(said);
+  } };
+};
+
+/** The goals, on the front's own hands (`hands.ts`) and the backend the daemon picks for them (T11). */
+/** The front's goals (T42): on the front's own tab, in its own lane — the tab a line's page is loaded in ahead. */
+const goalsFor = (ctx: ToolContext, worker?: WorkerDrive): Goals => goalsOnBackend({ ...told(handsSeed(ctx, worker), ctx.progress), caller: FRONT_CALLER });
+
+const ONE_OF = 'browser takes one of read, do or check';
+
+export const browser = defineTool({
+  name: 'browser',
+  description:
+    'The user’s own browser through your extension, signed in as they are. read: a URL — the page’s words without its nav, header and footer, up to forty lines or the one table the page is; to report what a page or feed says (“read my feed”, “what’s on this page”), read it and answer from its words. do: a goal on ONE site (“log in and open billing”, “open my feed and read the top 3 posts”) in the user’s own words — add no detail they did not say (a field, a project, a status) and no fallback they did not ask for (never “if it cannot be edited, delete it”: a way they did not ask for is theirs to choose, and they are asked on a card), with url where to start: a URL the user gave or a result returned, else the home of a site the user named — never a path guessed, and never a site guessed from a name (else the first site the goal names, else the page this browser was last left on) — a job across two sites is two goals, the second told what the first found; answers one line, whether it was done, findings, `said`: the screen’s words where it ended, to answer from, and `at`: the URL it ended on; never the steps. show: true when the user asked to watch or be shown it in their browser — the browser window comes to the front. check: a claim about a page (“the pricing page lists three plans”) — holds or does not, with why. A result with `where` ran somewhere else — say so, and never call it the user’s browser or their logins. Use it for docs, dashboards, issues, the app a task runs, anything the user could open in a tab; never guess what a page says or does — a thing one page lacks is not proof it is gone when another run saw it: say what each saw — and never answer from an earlier turn — not a page, not a failure, not a sign-in wall: call it again every time it is asked. NOT for: this repo’s code (delegate) · what the repo’s own files say (read them) · the phone (device).',
+  schema: z.object({ read: z.string().min(1).optional().describe('the URL to read (http or https; a bare host is taken as https)'), do: z.string().min(1).optional().describe('the goal to reach'), check: z.string().min(1).optional().describe('the claim to check'), url: z.string().min(1).optional().describe('where a goal or a check starts'), show: z.boolean().optional().describe('the user asked to watch: the goal runs in front of them') }),
+  permission: 'write',
+  permissionOf: (input) => (input.read !== undefined ? 'read' : 'write'),
+  cost: 'llm',
+  handler: async (input, ctx): Promise<Result<Page | Outcome, string>> => {
+    const goals = goalsFor(ctx);
+    const named = [input.read, input.do, input.check].filter((v) => v !== undefined).length;
+    if (named !== 1) return err(ONE_OF);
+    if (input.read !== undefined) return goals.read(input.read);
+    return chatHands(ctx, (worker) => {
+      const driven = worker === undefined ? goals : goalsFor(ctx, worker);
+      return input.do === undefined ? driven.check(input.check ?? '', input.url) : driven.do(input.do, input.url, { show: input.show === true, ...(ctx.turnLine === undefined || ctx.turnLine === '' ? {} : { said: ctx.turnLine }) });
+    });
+  },
+});

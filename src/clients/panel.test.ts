@@ -1,0 +1,285 @@
+import { describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
+import type { Peer, PeerEnd } from '../browser/channel.js';
+import { boardRow } from '../core/board-row.js';
+import { createBus, type Stamped } from '../core/events.js';
+import { err, ok, type Result } from '../core/result.js';
+import { boardResult, encode } from '../core/rpc.js';
+import { fetchAll } from '../engine/attach.js';
+import { sessionOn } from '../engine/loop-fixture.js';
+import { holderOf } from '../engine/reconnect.js';
+import { resumeRoom } from '../engine/resume-room.js';
+import { boardRow as fixtureRow } from '../evals/board-fixture.js';
+import { freshen } from '../freshen.js';
+import { readLine, type Client } from '../ui/client.js';
+import { emptyTree, reduceTree, restoreTree } from '../ui/tree.js';
+import { served } from './mcp.js';
+import { panelDoor, panelOf, rowsOf } from './panel.js';
+
+const stamp = { seq: 1, at: 0, repo: '' };
+const tick = (ms = 20): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+type Said = Record<string, unknown>;
+/** A peer the test holds both ends of: what the daemon said to it, and a way to speak and to hang up. */
+const fakePeer = (): { readonly peer: Peer; readonly said: Said[]; readonly closed: number[]; readonly speak: (m: unknown) => void; readonly hangUp: () => void } => {
+  const said: Said[] = [];
+  const closed: number[] = [];
+  const ears: { text: (t: string) => void; close: (end: PeerEnd) => void } = { text: () => undefined, close: () => undefined };
+  const peer: Peer = {
+    origin: 'chrome-extension://abc',
+    path: '/front',
+    send: (text) => {
+      const parsed: unknown = JSON.parse(text);
+      said.push(typeof parsed === 'object' && parsed !== null ? Object.fromEntries(Object.entries(parsed)) : {});
+    },
+    close: (code = 1000) => closed.push(code),
+    onText: (l) => (ears.text = l),
+    onClose: (l) => (ears.close = l),
+  };
+  return { peer, said, closed, speak: (m) => { ears.text(JSON.stringify(m)); }, hangUp: () => { ears.close({ by: 'peer', code: null }); } };
+};
+
+type Call = { readonly method: string; readonly params: unknown };
+/** A client of the daemon by script: every call kept, answered from `answers`; events on a bus of the test's. */
+const fakeClient = (answers: Readonly<Record<string, unknown>>): { readonly client: Client; readonly calls: Call[]; readonly emit: (e: Stamped) => void; readonly closed: () => boolean } => {
+  const calls: Call[] = [];
+  const bus = createBus();
+  let closed = false;
+  const answer = (method: string): Result<unknown, string> => (method in answers ? ok(answers[method]) : err(`unknown method: ${method}`));
+  const client: Client = {
+    call: (method, params) => Promise.resolve((calls.push({ method, params }), answer(method))),
+    attach: () => undefined,
+    onEvent: (l) => bus.subscribe(l),
+    close: () => void (closed = true),
+  };
+  return { client, calls, emit: (e) => bus.emit(e), closed: () => closed };
+};
+
+const STATUS = { candidate: 'c', prefixHash: 'h', busy: false, pending: [{ questionId: 'q1', text: 'merge?', options: ['yes', 'no'], consequences: { yes: 'lands it' } }], quota: {}, card: '', adapters: [], terminals: [], theme: 'clay', relay: false, profile: 'manual', shadow: { state: 'off' } };
+const BOARD = [
+  { id: '1', at: 0, updatedAt: 0, brief: 'first line\nsecond', mode: 'implement', state: 'done', workerId: null, adapter: null, model: null, contextTokens: 0, costUsd: 0, lastAction: '', checkpoint: null, rulesHash: '', cardHash: '', summary: '' },
+  { id: '2', at: 0, updatedAt: 0, brief: 'running one', mode: 'implement', state: 'running', workerId: null, adapter: null, model: null, contextTokens: 0, costUsd: 0, lastAction: '', checkpoint: null, rulesHash: '', cardHash: '', summary: '' },
+];
+
+const seated = async (front: () => Promise<Result<Client, string>>): Promise<ReturnType<typeof fakePeer>> => {
+  const p = fakePeer();
+  panelDoor({ front, log: () => undefined }, p.peer);
+  await tick();
+  return p;
+};
+
+/** A panel already seated on a daemon that answers the two calls the seat itself makes, and whatever else the
+ *  case names. One helper because most cases below open exactly this way, and jscpd is a gate. */
+const onDaemon = async (answers: Readonly<Record<string, unknown>> = {}): Promise<{ readonly c: ReturnType<typeof fakeClient>; readonly p: ReturnType<typeof fakePeer> }> => {
+  const c = fakeClient({ status: STATUS, 'board.list': [], ...answers });
+  return { c, p: await seated(() => Promise.resolve(ok(c.client))) };
+};
+
+describe('panelOf', () => {
+  it('maps a turn and its reply, a card taken, and the phone\'s lines; nothing else', () => {
+    expect(panelOf({ type: 'turn.started', turnId: 't1', kind: 'chat', input: 'hi', ...stamp })).toEqual({ type: 'turn', turnId: 't1', kind: 'chat', input: 'hi' });
+    // Front-door E2: another sender's line is never drawn as yours — the panel draws `kind: event` in the daemon's voice.
+    expect(panelOf({ type: 'turn.started', turnId: 't2', kind: 'chat', input: 'hi', from: 'briefy say', ...stamp })).toEqual({ type: 'turn', turnId: 't2', kind: 'event', input: 'briefy say › hi' });
+    expect(panelOf({ type: 'turn.delta', turnId: 't1', text: 'he', ...stamp })).toEqual({ type: 'delta', turnId: 't1', text: 'he' });
+    expect(panelOf({ type: 'turn.done', turnId: 't1', usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, ttftMs: 1, totalMs: 1, ...stamp })).toEqual({ type: 'done', turnId: 't1' });
+    expect(panelOf({ type: 'question.answered', questionId: 'q', answer: 'y', ...stamp })).toEqual({ type: 'answered', questionId: 'q', answer: 'y' });
+    expect(panelOf({ type: 'question.asked', questionId: 'q', text: 'merge?', options: ['y', 'n'], ...stamp })).toEqual({ type: 'line', text: 'merge?', options: ['y', 'n'], questionId: 'q' });
+    // A card with nothing to press has no buttons here either: a line typed in the panel is a turn, not its answer.
+    expect(panelOf({ type: 'question.asked', questionId: 'q', text: 'which database?', options: [], ...stamp })).toEqual({ type: 'line', text: 'which database?\nanswer it in Briefy, in words — a message here is not its answer', questionId: 'q' });
+    expect(panelOf({ type: 'task.failed', taskId: '3', message: 'no', ...stamp })).toEqual({ type: 'line', text: 'task #3 failed: No' });
+    expect(panelOf({ type: 'browser.changed', state: 'connected', tabs: 1, port: 1, recording: '', own: 0, door: '', doorTabs: 0, ours: 0, waiting: 0, ...stamp })).toBeNull();
+  });
+});
+
+describe('rowsOf', () => {
+  it('lists the finished last few and every live task by the brief\'s first line; junk is no rows', () => {
+    expect(rowsOf(BOARD)).toEqual([
+      { id: '1', state: 'done', brief: 'first line' },
+      { id: '2', state: 'running', brief: 'running one' },
+    ]);
+    expect(rowsOf('junk')).toEqual([]);
+  });
+
+  it('keeps older and fact-bearing board rows compatible across every g144 reader', async () => {
+    const older = { ...fixtureRow(0, 'running'), brief: 'compatibility row' };
+    const facts = {
+      change: { added: 12, removed: 3, files: 2 },
+      review: { state: 'reviewed', blocking: 1, other: 2, confidence: 0.8, upTo: 'abc123' },
+      plan: { done: 2, total: 5 },
+    };
+    expect(boardRow.safeParse({ ...older, ...facts, review: { ...facts.review, state: 'done' } }).success).toBe(false);
+    for (const raw of [older, { ...older, ...facts }]) {
+      // The eval fixture produces rows; boardRow and the RPC/event readers parse them.
+      const parsed = boardRow.parse(raw);
+      expect(parsed).toStrictEqual(raw);
+      expect([parsed.change, parsed.review, parsed.plan]).toEqual(raw === older ? [undefined, undefined, undefined] : [facts.change, facts.review, facts.plan]);
+      const events: Stamped[] = [];
+      const replies: unknown[] = [];
+      const reader = {
+        answer: (_id: number, r: Result<unknown, string>): void => { if (r.ok) replies.push(boardResult.parse(r.value)); },
+        event: (e: Stamped): void => { events.push(e); },
+      };
+      const event = { type: 'task.row', taskId: '1', row: raw, ...stamp };
+      readLine(encode({ id: 1, result: [raw] }), reader);
+      readLine(encode({ method: 'event', params: event }), reader);
+      expect(replies).toStrictEqual([[raw]]);
+      expect(events).toStrictEqual([event]);
+
+      // tree.rowed and tree-board have no parser: they consume the event's stampedSchema result.
+      // Cover both restoreRow/taskPatch and the already-held row's livePatch.
+      for (const tree of [emptyTree(), restoreTree(boardResult.parse([{ ...raw, state: 'queued' }]))]) {
+        expect(events.reduce(reduceTree, tree).tasks['1']).toMatchObject({
+          brief: 'compatibility row', state: 'running', branch: 'briefy/task-1', summary: 'did the piece it was given',
+        });
+      }
+      const answers = {
+        hello: { wire: 1, build: 'older build', capabilities: ['rows', 'topics'] },
+        status: { ...STATUS, pending: [] },
+        'repo.attach': { repo: '/r', folder: '/r', note: '' },
+        'board.list': [raw],
+        'board.since': { rows: [raw], ids: ['1'] },
+        'transcript.since': { events: [], more: false },
+        'transcript.tail': [event],
+        'prs.list': [],
+        'daemon.update': 'after this task',
+      };
+      // attach delegates rows to readBoard: drive its legacy-array and boardPage parsers,
+      // plus attach's own stampedSchema parse of a task.row in the tail.
+      for (const reply of [[raw], { rows: [raw], next: null }]) {
+        const fetched = await fetchAll(fakeClient({ ...answers, 'board.list': reply }).client);
+        expect(fetched.rows).toStrictEqual([raw]);
+        expect(fetched.replay).toStrictEqual([event]);
+      }
+      const c = fakeClient(answers);
+      const session = sessionOn(c.client, { repo: '/r', folder: '/r' });
+      const heard = vi.spyOn(session, 'event');
+      expect(await resumeRoom(holderOf(c.client), session, { seq: 1, at: 1 })).toBe(true);
+      expect(heard.mock.calls.flatMap(([e]) => e.type === 'task.row' ? [e.row] : [])).toStrictEqual([raw]);
+      expect(session.state().tree.tasks['1']?.state).toBe('running');
+      heard.mockRestore();
+
+      const mcp = await served({ cwd: '/r', connect: () => Promise.resolve(ok(fakeClient(answers).client)), waitMs: 0, budget: { roundMs: 1, tries: 0 } });
+      expect(await mcp.dispatch('board', {})).toEqual(ok({
+        tasks: [{ id: '1', state: 'running', brief: 'compatibility row', branch: 'briefy/task-1', checkout: '/w', summary: 'did the piece it was given', pr: null }], cards: [],
+      }));
+      // MCP wait invokes waitOn's own boardResult snapshot parser; a missing/rejected row fails this.
+      expect(await mcp.dispatch('wait', { task: '1' })).toEqual(ok({
+        text: 'still working — wait again', task: '1', status: 'working', branch: '', sha: '',
+      }));
+      expect(rowsOf([raw])).toEqual([{ id: '1', state: 'running', brief: 'compatibility row' }]);
+      // The negotiated relay uses keptBoard.fill's separate boardResult call, then typed events.
+      const panel = await onDaemon(answers);
+      try {
+        expect(panel.p.said).toEqual([{ type: 'rows', rows: [{ id: '1', state: 'running', brief: 'compatibility row' }] }]);
+        readLine(encode({ method: 'event', params: { ...event, row: { ...raw, state: 'verifying' } } }), { ...reader, event: panel.c.emit });
+        await tick(150);
+        expect(panel.p.said.at(-1)).toEqual({ type: 'rows', rows: [{ id: '1', state: 'verifying', brief: 'compatibility row' }] });
+        expect(panel.c.calls.filter((call) => call.method === 'board.list')).toHaveLength(1);
+      } finally {
+        panel.p.hangUp();
+      }
+      // freshen has no parser: use the shared RPC parse, and prove its busy-row path avoids repos.list.
+      const updating = fakeClient(answers);
+      const fresh = await freshen({ client: updating.client, build: 'an older build', board: boardResult.parse([raw]), env: {}, start: () => Promise.resolve(err('must keep the busy daemon')) });
+      expect([fresh.restarted, fresh.note]).toEqual([false, 'a newer briefy is installed: after this task']);
+      expect(updating.calls.map((call) => call.method)).toEqual(['daemon.update']);
+    }
+  });
+});
+
+describe('panelDoor', () => {
+  it('says why when the daemon\'s socket does not answer, and closes', async () => {
+    const p = await seated(() => Promise.resolve(err('ECONNREFUSED')));
+    expect(p.said).toEqual([{ type: 'error', code: 'front', text: 'the daemon\'s socket did not answer — ECONNREFUSED' }]);
+    expect(p.closed).toEqual([1000]);
+  });
+
+  it('seats the panel: the cards waiting and the board on hello, then the bus as it comes', async () => {
+    const c = fakeClient({ status: STATUS, 'board.list': BOARD });
+    const p = await seated(() => Promise.resolve(ok(c.client)));
+    expect(p.said).toEqual([
+      { type: 'line', text: 'merge?\nyes — lands it', options: ['yes', 'no'], questionId: 'q1' },
+      { type: 'rows', rows: [{ id: '1', state: 'done', brief: 'first line' }, { id: '2', state: 'running', brief: 'running one' }] },
+    ]);
+    c.emit({ type: 'turn.delta', turnId: 't1', text: 'x', ...stamp });
+    expect(p.said.at(-1)).toEqual({ type: 'delta', turnId: 't1', text: 'x' });
+    // A task event is the board read once more, once per burst.
+    c.emit({ type: 'task.failed', taskId: '2', message: 'no', ...stamp });
+    c.emit({ type: 'task.dismissed', taskId: '2', ...stamp });
+    await tick(150);
+    expect(c.calls.filter((x) => x.method === 'board.list')).toHaveLength(2);
+    expect(p.said.at(-1)?.['type']).toBe('rows');
+  });
+
+  // Scale step 6b: where the daemon sends rows, the board is read once and each `task.row` kept — never read whole again.
+  it('keeps the board from each row as it changes, where the daemon says it sends rows', async () => {
+    const c = fakeClient({ hello: { wire: 1, build: 'b', capabilities: ['rows'] }, status: STATUS, 'board.list': BOARD });
+    const p = await seated(() => Promise.resolve(ok(c.client)));
+    const running = boardResult.parse(BOARD)[1];
+    if (running === undefined) throw new Error('the board fixture holds two rows');
+    c.emit({ type: 'task.row', taskId: '2', row: { ...running, state: 'verifying' }, ...stamp });
+    c.emit({ type: 'task.row', taskId: '1', row: null, ...stamp });
+    c.emit({ type: 'task.failed', taskId: '2', message: 'no', ...stamp });
+    await tick(150);
+    expect(c.calls.filter((x) => x.method === 'board.list')).toHaveLength(1);
+    expect(p.said.at(-1)).toEqual({ type: 'rows', rows: [{ id: '2', state: 'verifying', brief: 'running one' }] });
+  });
+
+  it('a line typed is turn.run, a button is question.answer, an error comes back as a line', async () => {
+    const c = fakeClient({ status: STATUS, 'board.list': [], 'turn.run': { text: 'ok' } });
+    const p = await seated(() => Promise.resolve(ok(c.client)));
+    p.speak({ type: 'turn', input: 'hello there' });
+    p.speak({ type: 'answer', questionId: 'q1', answer: 'yes' });
+    await tick();
+    expect(c.calls.map((x) => x.method)).toEqual(['hello', 'status', 'board.list', 'turn.run', 'question.answer']);
+    expect(c.calls[3]?.params).toMatchObject({ input: 'hello there' });
+    expect(c.calls[3]?.params).toHaveProperty('toolOwner', expect.any(String));
+    expect(c.calls[4]?.params).toEqual({ questionId: 'q1', answer: 'yes' });
+    expect(p.said.at(-1)).toEqual({ type: 'line', text: 'error: unknown method: question.answer' });
+  });
+
+  it('says a turn that refused once — the bus carries that one', async () => {
+    // 2026-09-22 row 7: a command that refuses is a `turn.error` now, so `/merge 2` that did not land reaches
+    // the panel twice — once off the call's own answer and once off the bus — unless the caller keeps quiet.
+    const { c, p } = await onDaemon();
+    p.speak({ type: 'turn', input: '/merge 2' });
+    await tick();
+    c.emit({ type: 'turn.error', turnId: 't1', message: 'task #2 did not merge', ...stamp });
+    await tick();
+    expect(p.said.filter((s) => typeof s['text'] === 'string' && s['text'].includes('did not merge'))).toEqual([{ type: 'line', text: 'error: task #2 did not merge' }]);
+    // …while a call the bus says nothing about is still the caller's to report.
+    expect(p.said.some((s) => s['text'] === 'error: unknown method: turn.run')).toBe(false);
+  });
+
+  it('"this tab" rides every turn until let go, and one said before the seat was taken is heard', async () => {
+    const c = fakeClient({ status: STATUS, 'board.list': [], 'turn.run': { text: 'ok' } });
+    const seat: { take: (r: Result<Client, string>) => void } = { take: () => undefined };
+    const p = fakePeer();
+    panelDoor({ front: () => new Promise((r) => { seat.take = r; }), log: () => undefined }, p.peer);
+    const context = { url: 'https://x/a', title: 'A', selection: 'some words', ref: null };
+    p.speak({ type: 'context', tabId: 7, context });
+    await tick();
+    expect(c.calls).toEqual([]);
+    seat.take(ok(c.client));
+    await tick();
+    p.speak({ type: 'turn', input: 'what is this?' });
+    await tick();
+    expect(c.calls.find((x) => x.method === 'turn.run')?.params).toMatchObject({ input: 'what is this?', context });
+    p.speak({ type: 'context', tabId: 7, context: null });
+    p.speak({ type: 'turn', input: 'and now?' });
+    await tick();
+    expect(c.calls.filter((x) => x.method === 'turn.run').at(-1)?.params).toMatchObject({ input: 'and now?' });
+    expect(c.calls.filter((x) => x.method === 'turn.run').at(-1)?.params).not.toHaveProperty('context');
+    const owners = c.calls.filter((x) => x.method === 'turn.run').map((x) => z.object({ toolOwner: z.string().min(32) }).parse(x.params).toolOwner);
+    expect(new Set(owners).size).toBe(2);
+  });
+
+  it('the panel hanging up closes its seat', async () => {
+    const { c, p } = await onDaemon();
+    expect(c.closed()).toBe(false);
+    p.hangUp();
+    expect(c.closed()).toBe(true);
+    c.emit({ type: 'turn.delta', turnId: 't1', text: 'x', ...stamp });
+    expect(p.said.some((m) => m['type'] === 'delta')).toBe(false);
+  });
+});

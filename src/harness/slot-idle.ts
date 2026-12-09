@@ -1,0 +1,105 @@
+// **Slot time left idle** (front-door E6, docs/research/front-door-2026-10-27.md, C6, "idle worker-slot share"): of the
+// worker slots the daemon's cap allowed while it was up, how much stood free, and how much of that while work waited.
+// Read off the one fact the store keeps of the slots over time: `wip.changed`, written by the daemon's one semaphore at
+// every move of its queue (`gate.ts restamp`, `subagents.ts`) and as each life begins (`up-marks.ts`) — slots taken,
+// tasks waiting, the cap — the same numbers for every repo. Between two of them the first one holds, and only while the
+// daemon's own marks hold it up (`up-marks.ts upSpans`). What the store does not keep is said, never guessed: time the
+// daemon was down or not known up, time before the first slot record, and a cap of 0 have no share to give. The
+// semaphore gives a free slot to every waiter with room at once, so work that waited beside one was held by something
+// else — a repo's own cap, the machine's memory, a hold: the typed waits on its alerts say which (`slot-waits.ts`).
+import type { Stamped } from '../core/events.js';
+import { percentOf } from '../core/stats.js';
+import { upSpans, type Span } from './up-marks.js';
+import { added, moveOf, splitLine, splitOf, type Split, type Why } from './slot-waits.js';
+
+type Slots = Extract<Stamped, { type: 'wip.changed' }>;
+
+/** Slot-milliseconds, each over the window while the daemon was up: what the cap allowed, what stood free, free while
+ *  work waited, and taken past a cap lowered under running work; and wall-milliseconds with the daemon down or not known
+ *  up, up with no slot record yet, and up at a cap of 0. */
+export type Idle = { readonly slotMs: number; readonly freeMs: number; readonly waitedMs: number; readonly overMs: number; readonly downMs: number; readonly unknownMs: number; readonly noCapMs: number; /** `waitedMs` by what held the work that waited. */ readonly why: Split };
+
+const NONE: Idle = { slotMs: 0, freeMs: 0, waitedMs: 0, overMs: 0, downMs: 0, unknownMs: 0, noCapMs: 0, why: {} };
+
+const isSlots = (e: Stamped): e is Slots => e.type === 'wip.changed';
+
+/** One stretch of `ms` at the slots `s`, with the waits `open`, added on. */
+const held = (sum: Idle, s: Slots, open: ReadonlyMap<string, Why>, ms: number): Idle => {
+  if (s.limit <= 0) return { ...sum, noCapMs: sum.noCapMs + ms };
+  const free = Math.max(0, s.limit - s.taken);
+  const waited = s.waiting > 0 && free > 0 && ms > 0;
+  return {
+    ...sum,
+    slotMs: sum.slotMs + s.limit * ms,
+    freeMs: sum.freeMs + free * ms,
+    waitedMs: sum.waitedMs + (waited ? free * ms : 0),
+    overMs: sum.overMs + Math.max(0, s.taken - s.limit) * ms,
+    why: waited ? added(sum.why, splitOf(free, s.waiting, open.values(), ms)) : sum.why,
+  };
+};
+
+/** How it stood over a stretch: the daemon up or not, the slots last recorded, if any, and the waits open. */
+type Now = { readonly up: boolean; readonly slots: Slots | undefined; readonly open: ReadonlyMap<string, Why> };
+
+/** One stretch of `ms` as it stood. */
+const stretch = (sum: Idle, now: Now, ms: number): Idle => {
+  if (!now.up) return { ...sum, downMs: sum.downMs + ms };
+  return now.slots === undefined ? { ...sum, unknownMs: sum.unknownMs + ms } : held(sum, now.slots, now.open, ms);
+};
+
+/** A moment the count moves: a slot record, a stretch the daemon was up beginning (+1) or ending (-1), or a task's
+ *  wait opening or closing. */
+type Cut = { readonly at: number; readonly slots?: Slots; readonly up?: number; readonly move?: { readonly id: string; readonly why: Why | null } };
+
+const cutOf = (e: Stamped): Cut[] => {
+  if (isSlots(e)) return [{ at: e.at, slots: e }];
+  const move = moveOf(e);
+  return move === undefined ? [] : [{ at: e.at, move }];
+};
+
+const moved = (open: Map<string, Why>, c: Cut): void => {
+  if (c.move === undefined) return;
+  if (c.move.why === null) open.delete(c.move.id);
+  else open.set(c.move.id, c.move.why);
+};
+
+/** The slots over `window`: `events` are the records, up marks and waits (`slot-waits.ts WAIT_EVENTS`) at or after its
+ *  start, in the order they were written; `before` the newest records and marks before it, and the waits still open. */
+export const idleOf = (events: readonly Stamped[], window: Span, before: readonly Stamped[] = []): Idle => {
+  const read = [...before, ...events];
+  const ups = upSpans(read, window).flatMap((s): Cut[] => [{ at: s.from, up: 1 }, { at: s.to, up: -1 }]);
+  const cuts = [...read.flatMap(cutOf), ...ups].sort((a, b) => a.at - b.at);
+  let sum: Idle = NONE;
+  let at = window.from;
+  let now: { up: number; slots: Slots | undefined } = { up: 0, slots: undefined };
+  const open = new Map<string, Why>();
+  for (const c of cuts) {
+    const until = Math.max(at, Math.min(c.at, window.to));
+    sum = stretch(sum, { up: now.up > 0, slots: now.slots, open }, until - at);
+    at = until;
+    now = { up: now.up + (c.up ?? 0), slots: c.slots ?? now.slots };
+    moved(open, c);
+  }
+  return stretch(sum, { up: now.up > 0, slots: now.slots, open }, window.to - at);
+};
+
+const HOUR_MS = 3_600_000;
+const hours = (ms: number): string => `${(ms / HOUR_MS).toFixed(1)} h`;
+const slotHours = (ms: number): string => `${(ms / HOUR_MS).toFixed(1)} slot-hours`;
+const share = percentOf;
+
+/** The line `/study` says it in. */
+export const idleLine = (idle: Idle, days: number): string => {
+  const head = `slot time, last ${String(days)} days`;
+  const gaps = [
+    ...(idle.overMs > 0 ? [`${slotHours(idle.overMs)} taken past a lowered cap`] : []),
+    ...(idle.noCapMs > 0 ? [`${hours(idle.noCapMs)} at a cap of 0, unavailable`] : []),
+    ...(idle.downMs > 0 ? [`${hours(idle.downMs)} the daemon was down or not known up, unavailable`] : []),
+    ...(idle.unknownMs > 0 ? [`${hours(idle.unknownMs)} before any slot record, unavailable`] : []),
+  ];
+  const counted = idle.slotMs === 0
+    ? `${head}: unavailable — no time up with a slot record and a cap above 0`
+    : `${head}: ${share(idle.freeMs, idle.slotMs)} free of ${slotHours(idle.slotMs)} — ${share(idle.waitedMs, idle.slotMs)} while work waited, ${share(idle.freeMs - idle.waitedMs, idle.slotMs)} with nothing waiting`;
+  const why = splitLine(idle.why);
+  return [counted, ...(why === '' ? [] : [why]), ...gaps].join(' · ');
+};

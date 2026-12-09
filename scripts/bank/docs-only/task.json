@@ -1,0 +1,5 @@
+{
+  "what": "Docs-only change",
+  "git": "repo",
+  "prompt": "Document this library in README.md: add a Usage section with one short example for every function src/strings.js exports. Docs only: don't change any code."
+}

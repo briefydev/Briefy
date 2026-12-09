@@ -1,0 +1,74 @@
+// The Messages API path, read on the wire: the real SDK against a stand-in on loopback. A server that sends no cache
+// count leaves the cache unknown (`Usage.cacheKnown`), never a known 0% hit; and an event of a kind this path has not
+// met leaves the answer whole.
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { eventStream, standIn, type StreamedEvent } from '../workers/fixture.js';
+import { anthropicProvider } from './anthropic.js';
+import type { StreamEvent } from './types.js';
+
+type Counts = Readonly<Record<string, number | null>>;
+
+/** One answer as the server streams it: its start and its closing delta with the usage each gave, `between` them. */
+const answer = (start: Counts, delta: Counts, between: readonly StreamedEvent[] = []): readonly StreamedEvent[] => [
+  { type: 'message_start', message: { id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-opus-5-5', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 9, output_tokens: 1, ...start } } },
+  ...between,
+  { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 2, ...delta } },
+  { type: 'message_stop' },
+];
+
+/** Every event one request said, the real SDK reading `stream` off the stand-in. */
+const saidOn = async (stream: readonly StreamedEvent[]): Promise<readonly StreamEvent[]> => {
+  const stand = await standIn(() => eventStream(stream));
+  vi.stubEnv('ANTHROPIC_BASE_URL', stand.url);
+  const said: StreamEvent[] = [];
+  for await (const event of anthropicProvider('test-key').stream({ model: 'claude-opus-5-5', prefix: 'p', messages: [{ role: 'user', content: 'yes or no?' }], tools: [], toolChoice: 'none', maxOutputTokens: 8, effort: 'medium' })) said.push(event);
+  stand.close();
+  return said;
+};
+
+/** The event one request ended on, with the start's and the closing delta's usage as the server gave them. */
+const doneWith = async (start: Counts, delta: Counts = {}): Promise<StreamEvent | null> => (await saidOn(answer(start, delta))).find((e) => e.type === 'done') ?? null;
+/** The usage one request ended on. */
+const usageWith = async (start: Counts, delta: Counts = {}): Promise<unknown> => { const done = await doneWith(start, delta); return done?.type === 'done' ? done.usage : 'no done'; };
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+describe('the usage the Messages API path observed', () => {
+  // What a raw route's claim settles on (`workers/raw-invocation.ts supportedRawSettlement`).
+  it('is whole and from one observed fetch where the server answered the first request', async () => {
+    expect((await doneWith({ cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }))?.usageObservation).toMatchObject({ completeness: 'complete', terminal: true, coverage: 'single-observed-fetch' });
+  });
+});
+
+describe('the cache count on the Messages API', () => {
+  it('is unknown where the server left the count out or sent it null, never a 0% hit', async () => {
+    const unknown = { cacheRead: 0, cacheKnown: false };
+    for (const start of [{}, { cache_read_input_tokens: null }]) expect(await usageWith(start)).toMatchObject(unknown);
+  });
+
+  it('is the server’s own where it sent one, at the start or in the closing delta', async () => {
+    expect(await usageWith({ cache_read_input_tokens: 7, cache_creation_input_tokens: 2 })).toEqual({ input: 9, output: 2, cacheRead: 7, cacheWrite: 2 });
+    expect(await usageWith({}, { cache_read_input_tokens: 5 })).toEqual({ input: 9, output: 2, cacheRead: 5, cacheWrite: 0 });
+  });
+});
+
+describe('an answer on the Messages API', () => {
+  // The SDK hands on every named event since 0.136.0, where 0.131.0 let only the six kinds of a message through: one
+  // more kind in the middle of an answer ended it as an error with no `done` (read in the pinned 1.8.0, 2026-11-16).
+  it('stays whole, with one end and no error, when the server sends an event of a kind this path has not met', async () => {
+    const said = await saidOn(
+      answer({}, {}, [
+        { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+        { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'yes' } },
+        { type: 'message_note', note: 'a kind of event no SDK names yet' },
+        { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: ', it does' } },
+        { type: 'content_block_stop', index: 0 },
+      ]),
+    );
+    expect(said.filter((e) => e.type === 'error')).toEqual([]);
+    expect(said.flatMap((e) => (e.type === 'delta' ? [e.text] : [])).join('')).toBe('yes, it does');
+    expect(said.filter((e) => e.type === 'done')).toHaveLength(1);
+  });
+});

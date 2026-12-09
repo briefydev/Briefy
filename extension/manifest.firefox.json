@@ -1,0 +1,50 @@
+{
+  "manifest_version": 2,
+  "name": "Briefy",
+  "version": "0.1.0",
+  "description": "Pairs this browser with the Briefy daemon on this machine: your tabs and your logins, driven from the cockpit.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "briefy@briefy.dev",
+      "strict_min_version": "128.0"
+    }
+  },
+  "permissions": [
+    "tabs",
+    "scripting",
+    "storage",
+    "alarms",
+    "webNavigation",
+    "webRequest",
+    "contextMenus",
+    "nativeMessaging",
+    "tabGroups",
+    "<all_urls>"
+  ],
+  "background": {
+    "page": "background.html",
+    "persistent": true
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "browser_action": {
+    "default_title": "Briefy"
+  },
+  "sidebar_action": {
+    "default_panel": "panel.html",
+    "default_title": "Briefy"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "content-pointed.js"
+      ],
+      "run_at": "document_start"
+    }
+  ]
+}

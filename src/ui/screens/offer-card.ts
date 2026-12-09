@@ -1,0 +1,143 @@
+// The next move under an answer (T19 row 2), as the design of 2026-10-22 draws it (the owner's pick, 21:2x: "restyle the
+// reply's offer"). An offer that asks a question — `Merge into main? [m] · Diff [d]` — is a **decision**, drawn as the
+// reference CLIs draw one: a lavender rule over it, the question bold, what it is about dim, then the options numbered
+// with their keys in a column, `→` on the one Enter takes, and `Not now  esc` last. An offer that asks nothing is a row of
+// chips, three columns apart, each its words and its key. The keys and what they run are `offer.ts`'s, unchanged: a
+// chip is still a shortcut to a line (R7), and the decision is the same chips drawn as the question they are.
+//
+// **An offer's letters wait until you step onto it** (the owner, 2026-11-12; `keymap-offer.ts`): the line you type on is
+// yours, so until `↓` the card draws no `→`; a decision's numbers take an option at once (the owner, 2026-11-30), and
+// one quiet line says so. **A letter is drawn only where it
+// works** (walk 6: `m` under `Merge into main?` was typed into the box): stepped on, or in the dry run, whose letters
+// run at once (`offer.ts offerLettersOf`) — the one reading the keys take. `esc` works either way and stays.
+import type { Chip } from '../offer.js';
+import { NO_BLOCKERS } from '../forms.js';
+import { wrapPlain } from '../markdown.js';
+import { bold, c, p, row, widthOf, type Cell, type Row } from '../paint/model.js';
+import type { Keyed } from '../state.js';
+import { GLYPH } from '../../core/glyphs.js';
+import { plural } from '../../core/words.js';
+import { changeCells } from './diff.js';
+import type { Peek } from './task-card.js';
+import { wrapRuns } from './wrap.js';
+
+/** The gutter every block's words sit behind (`conversation.ts INDENT`). */
+const INDENT = 2;
+/** The columns between an option's words and its key, and between two chips. */
+const GAP = 3;
+const NOT_NOW = 'Not now';
+const ESC = 'esc';
+/** The mark on the option Enter takes — the first until ↑/↓ walk it — the reference CLI's own; the rest keep its column. */
+const ON = '→ ';
+const OFF = '  ';
+
+/** A chip that asks: its words end on a question. */
+const asks = (chip: Chip): boolean => chip.label.trimEnd().endsWith('?');
+
+/** The decision an offer is, or null where it asks nothing: its first question, and every chip as an option. */
+export const decisionOf = (chips: readonly Chip[]): { readonly question: Chip; readonly options: readonly Chip[] } | null => {
+  const question = chips.find(asks);
+  return question === undefined ? null : { question, options: [question, ...chips.filter((chip) => chip !== question)] };
+};
+
+/** The task a chip's line acts on: `/merge 12` → `12`. */
+const TASK_LINE = /^\/[a-z]+ #?(\d+)\b/u;
+const taskOfChip = (chip: Chip): string | null => TASK_LINE.exec(chip.line)?.[1] ?? null;
+
+/** The question as the card's title, the task its line acts on named in it: `Merge into main?` on `/merge 12` is
+ *  `Merge #12 into main?` — a decision says what it is about. A question of more than one sentence already does: `Your
+ *  film is ready — …. Keep it as final?` (`core/made.ts madeAsk`). */
+const titleOf = (chip: Chip): string => {
+  const id = taskOfChip(chip);
+  if (id === null || chip.label.includes('#') || chip.label.includes('. ')) return chip.label;
+  const [first = '', ...rest] = chip.label.split(' ');
+  const asked = first.endsWith('?');
+  return [`${asked ? first.slice(0, -1) : first} #${id}${asked ? '?' : ''}`, ...rest].join(' ');
+};
+
+/** An option's words: the chip's last sentence as a deed — `2 findings. Fix them?` → `Fix them`. */
+const deedOf = (label: string): string => (label.split('. ').at(-1) ?? label).replace(/\?$/u, '');
+
+const lead = (): Cell => p(' '.repeat(INDENT));
+/** The card's columns behind the gutter. */
+const roomOf = (width: number): number => Math.max(1, width - INDENT);
+
+/** How to reach an offer you are not on, said once and quietly at its end: a decision's numbers take an option at once
+ *  (the owner, 2026-11-30), a row of chips is reached with `↓`. */
+const PICK = 'press a number to choose';
+const STEP_ON = '↓ to choose';
+
+/** One option's row: the mark, its number, its words — bold on the one Enter takes — and its key in the column. */
+const optionRows = (o: { readonly label: string; /** '' where the letter would only be typed: none drawn. */ readonly key: string; readonly on: boolean }, i: number, layout: { readonly column: number; readonly fit: number }): readonly Row[] => {
+  const { on } = o;
+  const lines = wrapPlain(o.label, layout.fit);
+  return lines.map((text, n) => {
+    const words = on ? bold(c('t1', text)) : c('t2', text);
+    const prefix = n === 0 ? [c('plan', on ? ON : OFF), c('t3', `${String(i + 1)}. `)] : [p(' '.repeat(ON.length + String(i + 1).length + ON.length))];
+    const key = n === lines.length - 1 && o.key !== '' ? [p(' '.repeat(Math.max(1, layout.column - widthOf(text)))), c('t3', o.key)] : [];
+    return row('base', [lead(), ...prefix, words, ...key]);
+  });
+};
+
+/** The decision, drawn: a blank row off the answer, the rule, the question, what it is about where that is known, a blank
+ *  row, then the options and `Not now`. */
+const decisionRows = (d: NonNullable<ReturnType<typeof decisionOf>>, o: { readonly width: number; readonly facts: Facts; readonly on: number | null; readonly letters: boolean }): readonly Row[] => {
+  const room = roomOf(o.width);
+  const options = [...d.options.map((chip) => ({ label: deedOf(chip.label), key: o.letters ? chip.key : '' })), { label: NOT_NOW, key: ESC }];
+  const digits = String(options.length).length;
+  const column = Math.max(...options.map((x) => widthOf(x.label))) + GAP;
+  // The words give way before the keys do: a key cut off a narrow dock is an option nobody can take.
+  const fit = Math.max(1, room - ON.length - digits - GAP + 1 - ESC.length - GAP);
+  const on = o.on === null ? null : Math.min(o.on, options.length - 1);
+  const laid = options.map((x, i) => ({ ...x, on: i === on }));
+  return [
+    row('base', []),
+    row('base', [lead(), c('plan', '─'.repeat(room))]),
+    ...wrapRuns([bold(c('plan', titleOf(d.question)))], room).map((cells) => row('base', [lead(), ...cells])),
+    ...(o.facts.length === 0 ? [] : wrapRuns(o.facts.flatMap((part, i) => i === 0 ? part : [c('t4', FACT_GAP), ...part]), room).map((cells) => row('base', [lead(), ...cells]))),
+    row('base', []),
+    ...laid.flatMap((x, i) => optionRows(x, i, { column: Math.min(column, fit + GAP), fit })),
+    ...(on === null ? [row('base', [lead(), p(OFF), c('t4', PICK)])] : []),
+  ];
+};
+
+/** The chips that ask nothing, as one row — `Report d   Diff d` — as many whole chips as the row holds. Stepped onto, the
+ *  row wears the `→` and its keys the accent; until then the row ends on how to reach it, its keys dim where they work
+ *  (the dry run) and not drawn where they would only be typed. */
+const chipsRows = (chips: readonly Chip[], o: { readonly width: number; readonly on: boolean; readonly letters: boolean }): readonly Row[] => {
+  const said = chips.flatMap((chip, i) => [...(i === 0 ? [] : [p(' '.repeat(GAP))]), c('t2', chip.label), ...(o.letters ? [p(' '), c(o.on ? 'accent' : 't3', chip.key)] : [])]);
+  const cells = o.on ? said : [...said, p(' '.repeat(GAP)), c('t4', STEP_ON)];
+  return wrapRuns(cells, roomOf(o.width)).map((line, n) => row('base', [n === 0 && o.on ? c('plan', ON) : lead(), ...line]));
+};
+
+/** What a decision is about, part by part — each part's cells, said whole or not at all. */
+type Facts = readonly (readonly Cell[])[];
+const FACT_GAP = ' · ';
+
+/** The latest verdict on a task's review, in the review row's own words (`forms.ts reviewed`: `no blockers`, `2
+ *  must-fix → #9 takes them`); null until one lands — a review still reading says nothing here. */
+const verdictOf = (lines: readonly Keyed[], taskId: string): string | null => {
+  const said = lines.findLast((l) => l.kind === 'pair' && l.verb === 'review' && l.task === taskId && l.result !== '');
+  return said?.kind === 'pair' ? said.result : null;
+};
+
+/** **What a decision about a task is about** (the design of 2026-10-22: `42 files · +1029 −274 · review ✓ no blockers`):
+ *  its change where the client has read it (`Peek`), counted as the diff pane counts it, then its review's verdict
+ *  where one landed. Each is the event's own words (R29); what was not read is not said. */
+const factsOf = (question: Chip, o: { readonly peeks: (taskId: string) => Peek | null; readonly lines: readonly Keyed[]; readonly room: number }): Facts => {
+  const id = taskOfChip(question);
+  if (id === null) return [];
+  const peek = o.peeks(id);
+  const verdict = verdictOf(o.lines, id);
+  const change = peek === null ? [] : [peek.totals === undefined ? [c('t2', plural(peek.files, 'file'))] : changeCells(peek.totals, o.room), ...(peek.locks === undefined ? [] : [[c('t3', peek.locks)]])];
+  return [...change, ...(verdict === null ? [] : [[c('t3', `review ${verdict.startsWith(NO_BLOCKERS) ? GLYPH.ready : GLYPH.failed} ${verdict}`)]])];
+};
+
+/** The offer under an answer: the decision where it asks one, else its chips; nothing where nothing is offered. */
+export const offerRows = (chips: readonly Chip[], o: { readonly width: number; readonly peeks: (taskId: string) => Peek | null; readonly lines: readonly Keyed[]; /** The option `→` stands on, or null until you step onto the offer (`offer.ts offerOnOf`). */ readonly on: number | null; /** The letters run now (`offer.ts offerLettersOf`); absent, once stepped on. */ readonly letters?: boolean | undefined }): readonly Row[] => {
+  if (chips.length === 0) return [];
+  const decision = decisionOf(chips);
+  const letters = o.letters ?? o.on !== null;
+  // Each row is the offer's, so a toast in the corner stands above it, never over a choice (`cockpit-dock.ts choiceRect`).
+  return (decision === null ? chipsRows(chips, { width: o.width, on: o.on !== null, letters }) : decisionRows(decision, { width: o.width, facts: factsOf(decision.question, { ...o, room: roomOf(o.width) }), on: o.on, letters })).map((r) => ({ ...r, choice: true }));
+};

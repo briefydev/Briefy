@@ -1,0 +1,58 @@
+// A line typed while Briefy answers (task row 81), through the real client: it waits in the queue as ever and goes to
+// the daemon for the answer in flight; taken, it stands in the conversation where it went in and the answer goes on
+// under it — queued no longer.
+import { describe, expect, it } from 'vitest';
+import { asStamped, type Stamped } from '../core/events.js';
+import { askedFor, emitted, mount, settle, typeLine } from './drive-fixture.js';
+
+const REPO = '/r/triage';
+const ESC = 27;
+const stamped = (e: Record<string, unknown>, seq: number): Stamped => asStamped(e, { seq, at: Date.now(), repo: REPO });
+
+/** A client with a turn running and nothing written yet. */
+const answering = (): ReturnType<typeof mount> => {
+  const m = mount({ repos: [{ repo: REPO, name: 'triage', attached: true, tasks: 0, counts: {}, branch: 'main' }] });
+  emitted(m, stamped({ type: 'turn.started', turnId: 't1', kind: 'chat', input: 'is anything failing?' }, 1));
+  return m;
+};
+
+describe('a line for the answer in flight', () => {
+  it('is sent for the answer and queued; taken, it stands in the conversation and leaves the queue', () => {
+    const m = mount({ repos: [{ repo: REPO, name: 'triage', attached: true, tasks: 0, counts: {}, branch: 'main' }] });
+    emitted(m, stamped({ type: 'turn.started', turnId: 't1', kind: 'chat', input: 'is anything failing?' }, 1), stamped({ type: 'turn.delta', turnId: 't1', text: 'Looking at the board ', seq: 2 }, 2));
+    typeLine(m, 'only the failing ones');
+    expect(askedFor(m, 'turn.steer')).toEqual([{ input: 'only the failing ones' }]);
+    // The follow-ups box holds it (the design, 2026-10-22), where the live line said `queued · 1`.
+    expect(m.frame().join('\n')).toContain('○ only the failing ones');
+    emitted(m, stamped({ type: 'turn.steered', turnId: 't1', input: 'only the failing ones' }, 3), stamped({ type: 'turn.delta', turnId: 't1', text: 'Nothing is failing. ' }, 4));
+    const frame = m.frame().join('\n');
+    expect(frame).not.toContain('○ only the failing ones');
+    const said = frame.indexOf('❯ only the failing ones');
+    expect(said).toBeGreaterThan(frame.indexOf('Looking at the board'));
+    expect(frame.indexOf('Nothing is failing.')).toBeGreaterThan(said);
+  });
+
+  // The follow-ups box's own keys on an empty line (the design, 2026-10-22): Esc drops the last line and the turn runs on;
+  // Enter stops the answer, and what waits goes next.
+  it('drops the last waiting line on Esc, and on Enter stops the answer so the waiting lines go now', async () => {
+    const m = answering();
+    typeLine(m, '/status');
+    typeLine(m, '/models');
+    expect(m.frame().join('\n')).toContain('○ /models');
+    m.term.feed(String.fromCharCode(ESC));
+    await settle();
+    const frame = m.frame().join('\n');
+    expect(frame).not.toContain('○ /models');
+    expect(frame).toContain('○ /status');
+    expect(askedFor(m, 'turn.cancel')).toEqual([]);
+    m.term.feed('\r');
+    m.app.flush();
+    expect(askedFor(m, 'turn.cancel')).toHaveLength(1);
+  });
+
+  it('keeps a command typed while it answers in the queue alone', () => {
+    const m = answering();
+    typeLine(m, '/status');
+    expect(askedFor(m, 'turn.steer')).toEqual([]);
+  });
+});

@@ -1,0 +1,16 @@
+{
+  "checks": [
+    { "name": "test", "run": "npm run -s test:near", "full": "npm run -s test", "minutes": 5, "scoped": "bun --bun node_modules/vitest/vitest.mjs run --configLoader runner {tests}", "select": "bun scripts/near.mts select --daemon-loop {files}", "of": [".ts"], "covers": ["src/**", "scripts/**", "extension/**", "bin/**", "relay/**", "skills/**", "docs/sdk.md", "package.json", "package-lock.json", "tsconfig.json", "vitest.config.ts", "bunfig.toml", ".githooks/**", ".github/**"] },
+    { "name": "lint", "run": "npm run -s lint:near", "scoped": "NODE_OPTIONS=--max-old-space-size=4096 npx eslint --no-warn-ignored {files}", "of": [".ts"], "covers": ["src/**", "scripts/**", "extension/**", "bin/**", "relay/**", "eslint.config.js", "package.json", "package-lock.json", "tsconfig.json"] },
+    { "name": "typecheck", "run": "npm run -s typecheck", "covers": ["src/**", "scripts/*.mts", "scripts/tsc.sh", "extension/**", "tsconfig.json", "package.json", "package-lock.json"] },
+    { "name": "boot", "run": "bun src/cli.ts --version", "covers": ["src/**", "package.json", "bunfig.toml"] },
+    { "name": "dup", "run": "npm run -s dup", "covers": ["src/**", ".jscpd.json"] },
+    { "name": "knip", "run": "npm run -s knip", "covers": ["src/**", "scripts/**", "extension/**", "knip.json", "package.json", "package-lock.json"] },
+    { "name": "product", "run": "npm run -s knip:product", "covers": ["src/**", "scripts/**", "extension/**", "knip.json", "knip.product.js", "package.json", "package-lock.json"] },
+    { "name": "skills", "run": "npm run -s skills:check", "covers": ["skills/**", ".*-plugin/**", "scripts/skills-check.mjs", "package.json"] },
+    { "name": "screens", "run": "npm run -s screens:near", "covers": ["src/**", "scripts/**", "extension/**"] }
+  ],
+  "slowChecks": [
+    { "name": "full", "verdict": "~/.local/state/briefy-gate/verdicts/{tree}.json" }
+  ]
+}

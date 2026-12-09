@@ -1,0 +1,194 @@
+// Your own Claude Code in a room (rooms P1b, task row 4): the CLI you run every day, on its real terminal, in a
+// worktree of its own. What it is started with, and why (the rooms reference, results.json A1–A12):
+//
+// - **Your own login, as your own `claude` reads it** (task row 106): Briefy never reads, copies or holds it — Anthropic's
+//   terms forbid that — so the CLI runs outside the jail as you run it, where it can reach its login, and every command it
+//   runs is the jail's (`jail-prefix.ts`); its own file tools are held to the jail's lines by its hooks (`jail-calls.ts`).
+//   Its folder is the room's, and the CLI's own switch points it at your login (`login-homes.ts sharedLogin`): no new
+//   sign-in, and no copy of it anywhere.
+//
+// - **Your settings, never the repo's.** Your own settings, skills, commands, agents and MCP servers are copied into
+//   the room's private home (`own-config.ts`) and read as the user source; the repo's settings and `.mcp.json` are
+//   never loaded — a repo's settings approved commands, ran their own hooks and pointed the login elsewhere (the
+//   security pass of 2026-09-25). Its CLAUDE.md is read as instructions, as a worker's is.
+// - **Your permission mode.** No mode flag is passed and never a bypass one: the CLI starts in the mode your own
+//   settings name, and its own dialogs ask you, in the pane. Users revolted against tools that forced bypass (the
+//   reference's B6); the jail is the room's safety, and a never-rule still reaches you as the CLI's own question.
+// - **Its own sandbox off.** Every command it runs is already in Briefy's jail, and macOS cannot nest a sandbox in a
+//   sandbox (measured: `sandbox_apply` refuses) — a vendor sandbox that fails leaves every command failing.
+// - **Agent view off.** A single ← on an empty prompt would move the session to the CLI's own supervisor, out of
+//   the room's terminal and out of the jail (from 2.1.196, the reference's A12).
+// - **A session the room owns.** Its id is chosen before it starts (`--session-id`) and its project folder named
+//   after the room (`CLAUDE_CODE_PROJECT_DIR_NAME`), so a resume finds it wherever the checkout is.
+// - **Hooks that watch** (`hooks.ts roomHookSettings`), and remote control off: the room is driven here.
+// - **Briefy's browser, told** (task row 36): appended to the system prompt at every start, a resume too — the CLI
+//   keeps no system prompt in its session.
+// - **Your memory for the repo** (task row 52): its memory is the folder your own CLI keeps for the repo, opened in the
+//   room's jail to read — never to write (your word, 2026-10-03) — and nothing else of your CLI's home with it
+//   (`claude-memory.ts`, `jail.ts sharedRules`): what you taught your CLI reaches the room, and nothing a room writes
+//   reaches your CLI. On Linux too: bubblewrap binds the folder back read-only (`jail.ts bwrapArgs`, task row 53).
+import { join } from 'node:path';
+import { ok, type Result } from '../core/result.js';
+import { newer } from '../core/update-check.js';
+import { claudeExecutable, onPath, pickedBin } from '../providers/cli-bins.js';
+import type { Capability, RoomCli, RoomDoor, RoomSignIn } from './adapter.js';
+import { settingsChosen, type ChosenSources } from './room-chosen.js';
+import { ROOM_BROWSER_NOTE } from './browser-asks.js';
+import { INSTRUCTIONS_ONLY, QUIET_CLI, seededHome } from './claude-home.js';
+import { spawnEnv } from './env.js';
+import { ROOM_EVENTS, roomHookSettings } from './hooks.js';
+import { endsOf, roomWord, sameNames } from './room-home.js';
+import { claudeChat } from './room-chat.js';
+import { sharedMemoryOf } from './claude-memory.js';
+import { sharedLogin } from '../providers/login-homes.js';
+import { cliLogin } from '../providers/claude-status.js';
+import { outside } from './jail.js';
+import { jailedCommands } from './jail-prefix.js';
+import { seedOwnConfig } from './own-config.js';
+import { leftOutNote, pluginFlags, vetPlugins } from './own-plugins.js';
+import { ROOM_TERMINAL } from './pty-worker.js';
+import type { Titles } from './room-signals.js';
+import { PLAN_LIMIT, type Refusal } from './room-refusal.js';
+import { chosenFlags, firstPrompt, readyCli, type Chosen, type RoomVersions } from './room-cli.js';
+import { roomTerminal } from './room-terminal.js';
+import { wallHook } from './wall-hook.js';
+import { lastChosen, lastEffort } from './session-log.js';
+import { claudeMeter, meterStatusLine, theirStatusLine } from './claude-meter.js';
+import { objectAt } from './own-config.js';
+
+const CLI = 'claude';
+
+/** The versions a room is known to run on (R23, dated 2026-09-27): the oldest with every flag and variable a room
+ *  passes — the project folder's name is from 2.1.234 (the reference's A6) — and the newest it was proven on: a
+ *  hook's `ask` still prompts in the CLI's bypass mode on 2.1.283, measured with one model turn. */
+export const ROOM_VERSIONS: RoomVersions = { oldest: '2.1.234', proven: '2.1.283' };
+
+/** Its title while it works and while it waits (dated, R23): ◐ ◑ from 2.1.228, braille before it; ✳ at the prompt —
+ *  the reference's A5, and the 2.1.283 bundle's own `["◐","◑"]` and `"✳"`. It has no form for a question. */
+export const ROOM_TITLES: Titles = { working: /^[⠀-⣿◐-◓] /u, idle: /^✳ /u };
+
+/** Out of quota, as it says it (task row 52, dated R23): the stop its hook says failed on `rate_limit`, its last message
+ *  one the CLI itself counts as a limit reached — 2.1.287's own list opens with "You've hit your" and "You've reached
+ *  your", and has "You're out of usage credits", "You're out of extra usage" and "Your org is out of usage". Its seat
+ *  and admin words are no quota, and its server's own throttle says "not your usage limit". */
+export const ROOM_REFUSAL: Refusal = { where: 'hook', failed: 'rate_limit', words: PLAN_LIMIT };
+
+/** Flag settings, which outrank your own: the CLI's sandbox off, every hook on (a setting of yours that turned them
+ *  all off would blind the room), remote control off, and the full-screen renderer pinned (the owner, 2026-09-30, on
+ *  the reference's recommendation): it redraws in place, which the room's VT takes ~6× faster than scrolling text, and
+ *  the CLI gates it by install age and flags — pinned, every room draws the same whatever those decide. */
+const ROOM_SETTINGS = { sandbox: { enabled: false }, disableAllHooks: false, disableRemoteControl: true, tui: 'fullscreen' } as const;
+
+/** `--effort` as far back as it was shown here: in the `--help` of 2.1.282, the oldest CLI on this machine (2026-10-01).
+ *  An older one starts on its own effort — a flag it does not know would stop it at launch. */
+const EFFORT_FROM = '2.1.282';
+const EFFORT = (level: string): readonly string[] => ['--effort', level];
+
+/** `autoMemoryDirectory` read from the flag settings, ahead of your own (`policySettings`, then `flagSettings`, …,
+ *  `userSettings`): in the bundle of every CLI on this machine, 2.1.282 (the SDK's own) to 2.1.287 (2026-10-03). An
+ *  older one shares no memory — its jail opens no folder it would not use. */
+const MEMORY_FROM = '2.1.282';
+
+/** The room's command line: the watching hooks, your own settings and servers, your memory for the repo where the
+ *  room shares it, the worktree's instructions, and the session — begun on the id the room chose, with what the form
+ *  chose, or taken up again at the effort it last ran at (`--resume` keeps the model, not the effort:
+ *  `session-log.ts lastEffort`) — or, a switch's (`retune`, task row 113), on the model it chose: `--model` names "the
+ *  model for the current session", a resumed one too (2.1.295's `--help`) — and a new one's first prompt. */
+export const roomArgs = (o: Chosen & { readonly facts: string; readonly cwd: string; readonly session: string; readonly resume: boolean; readonly retune?: true | undefined; readonly mcp: string | null; readonly version: string; readonly first?: string | undefined; readonly memory?: string | undefined; /** `--plugin-dir` flags for your plugins (`own-plugins.ts`). */ readonly plugins?: readonly string[]; /** The jail's wall as its own HTTP hook (`wall-hook.ts`). */ readonly wall?: readonly Readonly<Record<string, unknown>>[]; /** The status line that saves the CLI's own numbers and hands them to yours (`claude-meter.ts`, task row 115). */ readonly statusLine?: Readonly<Record<string, unknown>>; /** The room's word (`room-home.ts roomWord`): Briefy's browser alone where none is given. */ readonly word?: string; /** Its permission dialog is a card too (`hooks.ts PermissionAnswer`): its hook waits for one. */ readonly asks?: boolean }): readonly string[] => {
+  const effort = newer(EFFORT_FROM, o.version) ? undefined : o.effort;
+  return [
+    '--settings', roomHookSettings(o.facts, { ...ROOM_SETTINGS, ...(o.memory === undefined ? {} : { autoMemoryDirectory: o.memory }), ...(o.statusLine === undefined ? {} : { statusLine: o.statusLine }) }, o.wall, { asks: o.asks === true }),
+    '--setting-sources=user',
+    '--add-dir', o.cwd,
+    '--strict-mcp-config',
+    ...(o.mcp === null ? [] : ['--mcp-config', o.mcp]),
+    ...(o.plugins ?? []),
+    '--append-system-prompt', o.word ?? ROOM_BROWSER_NOTE,
+    ...(o.resume ? ['--resume', o.session, ...chosenFlags({ ...(o.retune === true ? { model: o.model } : {}), effort }, EFFORT)] : ['--session-id', o.session, ...chosenFlags({ model: o.model, effort }, EFFORT)]),
+    ...firstPrompt(o),
+  ];
+};
+
+/** Where the CLI keeps a room's session log: its home's `projects/`, under the folder the room names (`CLAUDE_CODE_PROJECT_DIR_NAME`). */
+const sessionLog = (home: string, workerId: string, session: string): string => join(home, 'projects', workerId, `${session}.jsonl`);
+
+/** The CLI a room would run: the one the model lists came from (`cli-bins.ts pickedBin`, task row 63) — yours on the
+ *  PATH unless the one beside this copy is newer, so a room is offered only models its own CLI runs — before any
+ *  refresh, yours on the PATH — a room is your CLI — else the one beside this copy. */
+/** The CLI a room runs, before any check: the one the model lists came from, else yours, else the one beside this copy. */
+const cliFile = (): string | null => {
+  const shipped = claudeExecutable();
+  return pickedBin(CLI) ?? onPath(CLI) ?? ('pathToClaudeCodeExecutable' in shipped ? shipped.pathToClaudeCodeExecutable : null);
+};
+
+const ready = async (): Promise<Result<RoomCli, string>> => {
+  const file = cliFile();
+  const checked = await readyCli({ cli: CLI, file, versions: ROOM_VERSIONS, update: `${CLI} update` });
+  if (!checked.ok) return checked;
+  // Your plugins, vetted by this CLI before every open (task row 87): what stays out is said on the room's first line.
+  const out = leftOutNote(await vetPlugins(checked.value.file));
+  return ok({ ...checked.value, note: [checked.value.note, out].filter((n) => n !== '').join(' · ') });
+};
+
+/** **Sign in on the fly** (2026-10-05): `claude auth login` as you, outside the jail — Anthropic's own sign-in, the one
+ *  way its terms allow (task row 106) — it prints its link and takes the code back pasted, so it works over SSH as it does
+ *  here (2.1.289; a bare `claude login` starts a session instead). Its login screen, where the CLI finds no login: its own
+ *  "Select login method:". */
+const SIGN_IN: RoomSignIn = { command: CLI, args: ['auth', 'login'], screen: /Select login method:/u };
+
+/** Where it keeps a choice made inside it (`room-chosen.ts`, measured on 2.1.289, 2026-10-05): `/model` and `/effort`
+ *  land in its home's `settings.json` at once — the model as an alias, `"fable"`, and the effort per model — and every
+ *  turn's assistant record in its session log names the model and effort the turn ran on. */
+const chosenIn = (home: string, log: string): ChosenSources => ({ file: { path: join(home, 'settings.json'), read: settingsChosen }, turn: () => lastChosen(log) });
+
+export const claudeRoom = (capability: Capability): RoomDoor => ({
+    resident: true,
+  // Its hooks are every room event (`hooks.ts ROOM_EVENTS`): a turn's end and an API error's both.
+  ends: endsOf(sameNames([...ROOM_EVENTS])),
+  ready,
+  signIn: SIGN_IN,
+  // The CLI's own word, in a room's environment (task row 106): signed in where your own `claude` is.
+  signedIn: async () => {
+    const file = cliFile();
+    return file !== null && (await cliLogin('claude-code', file, { ...process.env, ...sharedLogin() })).signedIn === true;
+  },
+  takesModel: true,
+  // A switch to it is the same chat (task row 122): proven on 2.1.296, 2026-10-10 (`room-chat.ts`).
+  chat: '2.1.296',
+  memory: (checkout, cli) => (newer(MEMORY_FROM, cli.version) ? null : sharedMemoryOf(checkout)),
+  open: (o, r) => {
+    // Its commands and its file tools in the jail (task row 106) — the tools held by a wall the CLI itself asks over HTTP,
+    // which nothing in the jail can answer for Briefy (`wall-hook.ts`).
+    const { home, facts, jail } = seededHome(o);
+    const wall = wallHook({ rules: jail.rules, cwd: o.cwd });
+    // Your own config first: your own status line is read from it, to be handed the CLI's numbers too.
+    const mcp = seedOwnConfig(home);
+    // A switch's chat (task row 122): the session begins as the chat so far, written in the CLI's own shape, and is taken
+    // up as its own.
+    const log = sessionLog(home, o.workerId, r.session);
+    if (r.chat !== undefined && !r.resume) claudeChat({ file: log, session: r.session, cwd: o.cwd, version: r.cli.version, chat: r.chat, at: Date.now() });
+    const resume = r.resume || r.chat !== undefined;
+    const room = roomTerminal({
+      ...o,
+      // The CLI outside the jail, so it reads your login itself (task row 106); every command it runs inside it.
+      jail: outside(jail),
+      told: r.told,
+      // Its permission dialog, a card on your phone as well (owner 2026-12-02); answered first at the Mac, it comes down.
+      ...(r.permit === undefined ? {} : { permit: r.permit }),
+      capability,
+      file: r.cli.file,
+      args: roomArgs({ facts, cwd: o.cwd, session: r.session, resume, mcp, plugins: pluginFlags(home), first: r.first, model: o.model, retune: r.retune, effort: (r.retune === true ? r.effort : undefined) ?? (r.resume ? lastEffort(log) : r.effort), version: r.cli.version, memory: r.memory, wall: wall.hooks, word: roomWord(home), asks: r.permit !== undefined, statusLine: meterStatusLine(facts, theirStatusLine(objectAt(join(home, 'settings.json'))?.['statusLine'])) }),
+      env: { ...spawnEnv(o), ...INSTRUCTIONS_ONLY, ...QUIET_CLI, ...ROOM_TERMINAL, CLAUDE_CONFIG_DIR: home, ...sharedLogin(), ...jailedCommands(jail, o.workerId), CLAUDE_CODE_DISABLE_AGENT_VIEW: '1', CLAUDE_CODE_PROJECT_DIR_NAME: o.workerId },
+      factsDir: facts,
+      titles: ROOM_TITLES,
+      floor: 'ask',
+      refusal: ROOM_REFUSAL,
+      signedOut: SIGN_IN.screen,
+      chosen: chosenIn(home, log),
+      meter: claudeMeter(facts),
+      // Its prompt hook's words reach the model (2.1.296, proven against a stand-in, task row 123).
+      tells: true,
+    });
+    return { ...room, close: async () => { wall.close(); await room.close(); } };
+  },
+});

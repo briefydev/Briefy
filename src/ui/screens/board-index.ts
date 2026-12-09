@@ -1,0 +1,104 @@
+// Scalar addresses and column widths for the board's fixed-height rows. Stable task speech shares this
+// index with the next immutable row array; the pane resolves only the rows its window actually shows.
+import { widthOf } from '../paint/model.js';
+import type { BoardKind, BoardRow, BoardSection } from './board-model.js';
+import type { FrameInput } from './frame.js';
+import type { TaskNode } from '../tree.js';
+import { factsOf } from '../../core/board-row.js';
+
+type RowIndex = {
+  readonly positions: ReadonlyMap<string, { readonly pos: number; readonly offset: number }>;
+  readonly sections: Readonly<Record<BoardSection, readonly number[]>>;
+  readonly kinds: ReadonlyMap<BoardKind, number>;
+  readonly idW: number;
+  readonly wordW: number;
+  readonly loud: number;
+  readonly landed: readonly number[];
+};
+const indexes = new WeakMap<readonly BoardRow[], RowIndex>();
+type Day = { readonly start: number; readonly end: number };
+let day: Day | undefined;
+const HALVES = 2;
+/** Local calendar boundaries, retained until midnight; advancing the date handles 23- and 25-hour days. */
+export const boardDay = (now: number): Day => {
+  if (day !== undefined && now >= day.start && now < day.end) return day;
+  const at = new Date(now);
+  const start = at.setHours(0, 0, 0, 0);
+  const end = new Date(at.getFullYear(), at.getMonth(), at.getDate() + 1).getTime();
+  day = { start, end };
+  return day;
+};
+/** Work that reads and lands nothing of its own: a review, and a plan its goal's merge marks merged with it (the
+ *  first-time walk, 2026-11-28: "Done today" counted the goal's two plans as landed work). */
+const READS_ONLY: ReadonlySet<string> = new Set(['review', 'investigate']);
+export const landedToday = (t: TaskNode, now: number): boolean =>
+  !READS_ONLY.has(t.mode) && t.mergedAt !== undefined && t.mergedAt >= boardDay(now).start && t.mergedAt <= now;
+
+/** A merge omitted by the frame's rounded clock still has a deadline, even without a cached row. */
+export const nextMerge = (t: TaskNode | undefined, now: number): number =>
+  t?.state === 'merged' && !READS_ONLY.has(t.mode) && t.mergedAt !== undefined && t.mergedAt > now ? t.mergedAt : Infinity;
+
+/** The lane's new note reads sorted merge scalars, never full rows, on a key or clock frame. */
+export const landedAfter = (rows: readonly BoardRow[], seen: number | undefined): number => {
+  if (seen === undefined) return 0;
+  const times = boardIndex(rows).landed;
+  let from = 0, to = times.length;
+  while (from < to) {
+    const mid = Math.floor((from + to) / HALVES);
+    if ((times[mid] ?? Infinity) <= seen) from = mid + 1;
+    else to = mid;
+  }
+  return times.length - from;
+};
+
+/** The latest check reading already held by the client; a new gate run supersedes its previous result. */
+const boardCheck = (f: Pick<FrameInput, 'watched'>, t: TaskNode): BoardRow['check'] => {
+  const checked = f.watched.checked?.[t.taskId] ?? f.watched.verification?.[t.taskId]?.verdict?.passed;
+  return t.stage === 'verify' ? 'running' : checked === false || t.lastAction.startsWith('gate refused') ? 'failed' : checked === true ? 'passed' : undefined;
+};
+
+/** A task and a PR that opens it share facts. No task or no check evidence stays unavailable. */
+export const boardFacts = (f: Pick<FrameInput, 'watched'>, t: TaskNode | undefined): Pick<BoardRow, 'change' | 'review' | 'plan' | 'mergedAt' | 'tokensSpent' | 'check'> => {
+  if (t === undefined) return {};
+  const check = boardCheck(f, t);
+  return { ...factsOf(t), ...(check === undefined ? {} : { check }) };
+};
+
+export const boardIndex = (rows: readonly BoardRow[]): RowIndex => {
+  const kept = indexes.get(rows);
+  if (kept !== undefined) return kept;
+  const sections: Record<BoardSection, number[]> = { 'needs you': [], running: [], landing: [], 'pull requests': [], 'done today': [] };
+  const positions = new Map<string, { readonly pos: number; readonly offset: number }>();
+  const kinds = new Map<BoardKind, number>();
+  const landed: number[] = [];
+  let idW = 1, wordW = 0, loud = 0;
+  rows.forEach((row, pos) => {
+    const group = sections[row.section];
+    // A hand-built board may repeat a key: selection has always resolved its first occurrence.
+    if (!positions.has(row.key)) positions.set(row.key, { pos, offset: group.length });
+    group.push(pos);
+    kinds.set(row.kind, (kinds.get(row.kind) ?? 0) + 1);
+    idW = Math.max(idW, row.measure?.id ?? widthOf(row.id));
+    wordW = Math.max(wordW, row.measure?.word ?? widthOf(row.word.text));
+    loud += Number(row.loud);
+    if (row.section === 'done today' && row.mergedAt !== undefined) landed.push(row.mergedAt);
+  });
+  landed.sort((a, b) => a - b);
+  const value = { positions, sections, kinds, idW, wordW, loud, landed };
+  indexes.set(rows, value);
+  return value;
+};
+
+const sameRank = (a: BoardRow, b: BoardRow): boolean =>
+  a.key === b.key && a.kind === b.kind && a.section === b.section && a.loud === b.loud && a.mergedAt === b.mergedAt;
+const sameSlot = (a: BoardRow | undefined, b: BoardRow | undefined): boolean => {
+  if (a === undefined || b === undefined || a.measure === undefined || b.measure === undefined) return false;
+  return sameRank(a, b) && a.measure.id === b.measure.id && a.measure.word === b.measure.word;
+};
+
+/** Only known replacements may share an index. Membership, rank or width changes take the full reading. */
+export const keepBoardIndex = (before: readonly BoardRow[], after: readonly BoardRow[], positions: readonly number[]): void => {
+  const kept = indexes.get(before);
+  if (kept === undefined || before.length !== after.length || !positions.every((pos) => sameSlot(before[pos], after[pos]))) return;
+  indexes.set(after, kept);
+};

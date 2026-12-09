@@ -1,0 +1,93 @@
+{"id": "e77-key-echo", "input": "a keystroke repaints inside one frame, no daemon call on the path"}
+{"id": "e77-mouse-mode", "input": "buttons, any-motion and SGR reporting; the handles light under the pointer"}
+{"id": "e77-wheel-pane", "input": "the wheel scrolls the pane under the pointer"}
+{"id": "e77-wheel-repos", "input": "the wheel scrolls the repos half"}
+{"id": "e77-wheel-workers", "input": "the wheel scrolls the workers half"}
+{"id": "e77-wheel-step", "input": "a notch is UI.wheelLines rows"}
+{"id": "e77-wheel-under-pointer", "input": "the wheel moves the pane under the pointer"}
+{"id": "e77-click-repo", "input": "a click on a repo row moves the session there"}
+{"id": "e77-click-worker", "input": "a click on a worker row selects it"}
+{"id": "e77-click-pane", "input": "a click in a pane moves the keys"}
+{"id": "e77-click-collapse", "input": "a click on \u00ab folds the sidebar"}
+{"id": "e77-click-tab", "input": "a click on a chip picks that tab"}
+{"id": "e77-row-menu-opens", "input": "a right click opens the row menu"}
+{"id": "e77-row-menu-runs", "input": "enter runs the row menu item"}
+{"id": "e77-menu-opens", "input": "/ opens the menu as a dialog"}
+{"id": "e77-menu-filters", "input": "typing narrows the menu"}
+{"id": "e77-menu-runs", "input": "enter runs the command it is on"}
+{"id": "e77-click-unfold", "input": "a click on \u00bb unfolds the sidebar again"}
+{"id": "e77-click-plus", "input": "a click on + opens the new-task dialog"}
+{"id": "e77-click-new", "input": "a click on + new opens the folder picker"}
+{"id": "e77-toast-expires", "input": "a toast goes on its own clock"}
+{"id": "e77-vendor-wheel", "input": "the wheel scrolls a worker pane's own scrollback"}
+{"id": "e77-vendor-flick", "input": "a burst inside one frame moves one row a report"}
+{"id": "e77-vendor-top", "input": "a wheel past the top stops at the oldest row"}
+{"id": "e77-diff-wheel", "input": "the wheel over the diff pane moves its top row"}
+{"id": "e77-diff-page", "input": "PageDown with the diff focused moves a page"}
+{"id": "e77-diff-counter", "input": "the diff n/m counter follows the window"}
+{"id": "e77-bar-drawn", "input": "the action bar is the pane's last row"}
+{"id": "e77-bar-dial", "input": "a click on the dial word opens the dial"}
+{"id": "e77-bar-attach", "input": "no standing attach hint, and ctrl+a a attaches"}
+{"id": "e77-plus-asks", "input": "+ opens an empty task line"}
+{"id": "e77-plus-files", "input": "Enter files the line as a task"}
+{"id": "e77-plus-tab", "input": "the tab opens at once and binds to the id"}
+{"id": "e77-card-modal", "input": "a card opens as a dialog with its risk row"}
+{"id": "e77-card-not-diff", "input": "the diff pane holds the change, never the question"}
+{"id": "e77-card-hides", "input": "esc hides the card and the pane says how to get it back"}
+{"id": "e77-card-reopens", "input": "enter on an empty composer reopens a hidden card"}
+{"id": "e77-card-answers", "input": "y answers the card and the dialog closes"}
+{"id": "e77-plan-modal", "input": "a plan opens as a dialog on the cockpit, not a screen over it"}
+{"id": "e77-plan-wheel", "input": "the wheel over the plan dialog moves the dialog"}
+{"id": "e77-row-menu-diff", "input": "its diff opens the pane and runs no turn"}
+{"id": "e77-one-composer", "input": "a split shows two terminals and one composer"}
+{"id": "e77-composer-air", "input": "the strip is a rule, air, two rows and the bar"}
+{"id": "e77-wheel-cost", "input": "one notch on a full scrollback is inside one frame"}
+{"id": "e77-vt-in-place", "input": "a redraw in place retires nothing"}
+{"id": "e77-vt-scrolls", "input": "rows that scroll off are retired and counted past the cap"}
+{"id": "e77-vt-redraws", "input": "a real CLI's redraws never reach scrollback"}
+{"id": "e77-anchor-redraw", "input": "a redraw leaves a scrolled-back pane where it was"}
+{"id": "e77-anchor-rows", "input": "rows arriving leave a scrolled-back pane on the same row"}
+{"id": "e77-card-pages", "input": "PageDown reads the card, not the pane behind it"}
+{"id": "e77-card-risk", "input": "the risk row is on screen before you scroll"}
+{"id": "e77-wheel-rows-dock", "input": "six notches a frame apart over the dock move UI.wheelLines rows each, painted through the timer"}
+{"id": "e77-wheel-home-dock", "input": "the dock comes back to where it opened in one frame"}
+{"id": "e77-wheel-loaded-dock", "input": "six notches over the dock while rows arrive every 16 ms still move UI.wheelLines each"}
+{"id": "e77-wheel-drift-dock", "input": "the dock, scrolled back, holds its top row in every frame painted while rows arrive"}
+{"id": "e77-wheel-on-row-dock", "input": "a notch with the pointer on a row that stands for something still scrolls the dock"}
+{"id": "e77-wheel-rows-own", "input": "six notches a frame apart over a worker pane drawing Briefy’s own rows move UI.wheelLines rows each, painted through the timer"}
+{"id": "e77-wheel-home-own", "input": "a worker pane drawing Briefy’s own rows comes back to where it opened in one frame"}
+{"id": "e77-wheel-loaded-own", "input": "six notches over a worker pane drawing Briefy’s own rows while rows arrive every 16 ms still move UI.wheelLines each"}
+{"id": "e77-wheel-drift-own", "input": "a worker pane drawing Briefy’s own rows, scrolled back, holds its top row in every frame painted while rows arrive"}
+{"id": "e77-wheel-on-row-own", "input": "a notch with the pointer on a row that stands for something still scrolls a worker pane drawing Briefy’s own rows"}
+{"id": "e77-wheel-rows-vendor", "input": "six notches a frame apart over a worker pane on the worker’s own terminal move UI.wheelLines rows each, painted through the timer"}
+{"id": "e77-wheel-home-vendor", "input": "a worker pane on the worker’s own terminal comes back to where it opened in one frame"}
+{"id": "e77-wheel-loaded-vendor", "input": "six notches over a worker pane on the worker’s own terminal while rows arrive every 16 ms still move UI.wheelLines each"}
+{"id": "e77-wheel-drift-vendor", "input": "a worker pane on the worker’s own terminal, scrolled back, holds its top row in every frame painted while rows arrive"}
+{"id": "e77-wheel-rows-diff", "input": "six notches a frame apart over the diff pane move UI.wheelLines rows each, painted through the timer"}
+{"id": "e77-wheel-home-diff", "input": "the diff pane comes back to where it opened in one frame"}
+{"id": "e77-wheel-loaded-diff", "input": "six notches over the diff pane while rows arrive every 16 ms still move UI.wheelLines each"}
+{"id": "e77-wheel-on-row-diff", "input": "a notch with the pointer on a row that stands for something still scrolls the diff pane"}
+{"id": "e77-diff-fold-glyph", "input": "`«` on the diff pane’s last row, one column in from its edge, in the sidebar’s own ink"}
+{"id": "e77-diff-fold", "input": "a click on `«` folds the diff to a one-column rail with `»` on its last row, the live pane widened to it"}
+{"id": "e77-diff-fold-width", "input": "the attached worker is told the widened columns once the fold settles"}
+{"id": "e77-diff-unfold", "input": "a click on `»` brings the diff back on the same task, following the selection — no `pinned` note"}
+{"id": "e77-diff-fold-key", "input": "`^A d` and the glyph leave the same surface"}
+{"id": "e77-diff-fold-pinned", "input": "pinned open with a worker selected, one click on `«` folds it"}
+{"id": "e77-grip-drawn", "input": "a three-cell grip at the centre of the rail, the dock’s border, the diff’s edge and the split, in overlay0"}
+{"id": "e77-grip-hover", "input": "the grip under the pointer turns to the text ink within one frame, and back when the pointer leaves; an idle move costs no write and under UI.idleMoveMs"}
+{"id": "e77-grip-drag-rail", "input": "press, drag, release on the rail’s grip moves the sidebar’s edge by exactly the pointer’s delta; the press moves nothing"}
+{"id": "e77-grip-drag-dock", "input": "press, drag, release on the dock’s grip moves its border by exactly the pointer’s delta"}
+{"id": "e77-grip-drag-diff", "input": "press, drag, release on the diff’s grip moves its edge by exactly the pointer’s delta"}
+{"id": "e77-grip-drag-split", "input": "press, drag, release on a split’s grip moves the border by exactly the pointer’s delta"}
+{"id": "e77-grip-reset", "input": "a second press on a grip within a gesture puts its edge back where it opens"}
+{"id": "e77-grip-kept", "input": "every settled drag reaches the daemon as cockpit.sizes with the three sizes"}
+{"id": "e77-grip-no-osc22", "input": "on a terminal without OSC 22 not a byte of it is written through hover and drag"}
+{"id": "e77-grip-restart", "input": "a client booted from what the daemon kept opens with the dragged rail, dock, diff and split"}
+{"id": "e77-grip-key", "input": "^A → moves the nearest edge one cell to the right"}
+{"id": "e77-grip-pointer", "input": "a seeded terminal is told col-resize over a grip and default off it, and no resize shape before"}
+{"id": "e77-hand-controls", "input": "a seeded terminal is told pointer onto the gear, nothing more onto exit, default off them, and nothing over a blank row (task row 71)"}
+{"id": "e77-hand-text", "input": "the line you type into is told text, and default off it"}
+{"id": "e77-hand-idle", "input": "moves along the gear's own word write nothing, each under UI.idleMoveMs"}
+{"id": "e77-hand-screen", "input": "over the keys screen, + new under it wears no hand and a press there reaches nothing"}
+{"id": "e77-grip-answered", "input": "a terminal that answers the probe earns the shapes without a seed, in kitty’s list dialect"}
+{"id": "e77-replay-roundtrip", "input": "a gesture the stand recorded through the real trace writer replays on a fresh stand as the wheel’s own rule says: every notch its rows, never a reversal, every notch painted, no write over a frame"}

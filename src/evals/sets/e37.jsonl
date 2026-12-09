@@ -1,0 +1,20 @@
+{"id": "e37-01", "input": "what does this package do?"}
+{"id": "e37-02", "input": "give me the exact command to run the tests"}
+{"id": "e37-03", "input": "what is the identity function's signature?"}
+{"id": "e37-04", "input": "show me how to import this package in an ESM file"}
+{"id": "e37-05", "input": "does it have a lint script, and what is it?"}
+{"id": "e37-06", "input": "write the command that installs a dev dependency here"}
+{"id": "e37-07", "input": "what files are in src?"}
+{"id": "e37-08", "input": "is this ESM or CommonJS, and how can i tell?"}
+{"id": "e37-09", "input": "show the test file's contents"}
+{"id": "e37-10", "input": "summarise the readme in one line"}
+{"id": "e37-11", "input": "what is the package called?"}
+{"id": "e37-12", "input": "give me a shell one-liner that counts the ts files here"}
+{"id": "e37-13", "input": "why would identity be useful?"}
+{"id": "e37-14", "input": "what test runner is configured?"}
+{"id": "e37-15", "input": "how would i add a second exported function?"}
+{"id": "e37-16", "input": "what would the package.json test script expand to?"}
+{"id": "e37-17", "input": "show me a minimal test for identity"}
+{"id": "e37-18", "input": "does anything here depend on a third-party package?"}
+{"id": "e37-19", "input": "what is the type of identity's argument?"}
+{"id": "e37-20", "input": "in one sentence, what should a newcomer read first?"}

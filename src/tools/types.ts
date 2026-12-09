@@ -1,0 +1,398 @@
+// Tools are data (R3): schema, handler, permission, cost. Generics are erased at definition time so the
+// registry holds heterogeneous tools without a single cast.
+import type { RequestIdentity } from '../memory/invocation-usage.js';
+import type { z } from 'zod';
+import type { JoinTask } from '../harness/goal-stack.js';
+import type { Mode } from '../core/intent.js';
+import type { Meter } from '../core/meter.js';
+import type { HeldHere } from '../harness/held-work.js';
+import type { Said } from '../harness/delegated.js';
+import type { Once, Zoom } from '../harness/answerer.js';
+import type { DriveRoute } from '../drive/worker.js';
+
+/** How a task is put on a worker: the id, the line, the mode, and where it forks from · against whom it is read
+ *  (A3, A11). The review depends on the same signature, so it is named once. */
+export type StartTask = (taskId: string, line: string, mode: Mode, opts?: { readonly from?: string; readonly against?: string }) => void;
+import type { Assign } from '../harness/assign.js';
+import type { Review } from '../harness/review.js';
+import type { AdapterId } from '../workers/adapter.js';
+import type { RoomCliOffer } from '../harness/rooms-api.js';
+import type { RoomWay } from '../harness/room-login.js';
+import type { RoomPick, SwitchTo } from '../core/rpc.js';
+import type { Effort } from '../harness/effort.js';
+import type { effortSetter } from '../harness/effort-dial.js';
+import type { TestsMode } from '../harness/tests-mode.js';
+import type { SuggestMode } from '../harness/suggest-mode.js';
+import type { OwnCallsWord } from '../core/config.js';
+import type { Profile } from '../harness/modes.js';
+import type { ShadowStatus } from '../harness/shadow.js';
+import type { EventBus, TurnKind } from '../core/events.js';
+import type { Door } from '../core/relay.js';
+import { err, ok, tryCatch, type Result } from '../core/result.js';
+import type { Size } from '../core/cell.js';
+import type { FrameSince, FrameWire, ScreenView } from '../core/rpc.js';
+import { toJsonSchema, type JsonSchema } from '../core/schema.js';
+import type { Curator } from '../memory/curator.js';
+import type { Store } from '../memory/store.js';
+
+/** read: runs silently · yours: the act your own line named, so no second card · write: behind the dial — a card,
+ *  unless the dial says nobody is asked · ask: the tool puts its own question · outward: a card on every dial,
+ *  because it leaves the machine (R11; tasks 2026-09-17 row 1).
+ *
+ *  **`yours` is what `read` was covering for** (2026-09-22 row 1). A merge, a kill, a resume, a move of the dial
+ *  all change something; they carded nobody because the line that asked for them was the developer's own, and
+ *  that was written down as "runs silently". Then the front grew a turn nobody types — the daemon's own news
+ *  (`front-wake.ts`) — and on one of those there is no line, so "you asked for it" is false and the silence was
+ *  a model merging into a developer's checkout unasked. The two readings are now two words, and the gate can
+ *  tell them apart (`dispatch.ts`). */
+export type Permission = 'read' | 'yours' | 'write' | 'ask' | 'outward';
+
+/** free: in-process · io: disk/network · llm: spends model tokens (shown in the tree, R16). */
+type Cost = 'free' | 'io' | 'llm';
+
+/** Everything a client may do to tasks (R25): start, switch, resume.
+ *
+ *  **Four fields left with the commands that were their only callers** (pass 4 §1): `policy` / `setPolicy` were
+ *  `/policy`'s, and a repo declares its own in `.briefy.json`, which is read straight off the checkout
+ *  (`repoPolicy`); `sessions` / `adopt` were `/sessions`' and `/adopt`'s, which the audit cut outright — one
+ *  caller, no flow, no drive note. The pins are what decide a model now, and they stay. */
+/** The pins that decide which model takes a task come straight from A6, not a second copy of it. */
+/** Who asked for a pause, when nobody said otherwise. It lives beside the contract rather than inside the
+ *  runner because two surfaces write it — `/pause` and the leash — and a row that says "by you" about a park
+ *  no person made is the one sentence this item cannot afford (R7, R29). */
+export const BY_YOU = 'by you';
+
+export type TaskControls = Pick<Assign, 'pin' | 'pins' | 'roles'> & Pick<Review, 'reviewMode' | 'setReviewMode' | 'reviewing'> & {
+  /** The loop's door, after the review on record is read against the branch as it stands (`findings.ts reviewRead`). */
+  readonly review: Review['review'];
+  readonly start: StartTask;
+  /** A line begun in this repo's composer (task row 128): its spares warmed now, so a task the line files starts on an
+   *  agent already up — and a daemon nobody is typing to holds none. */
+  readonly warm: () => void;
+  /** A line that is more than one task: planned off the hot path, carded, then run in dependency order (A1). `owner`:
+   *  the owner's own words that made it (task row 102) — absent where the line itself is theirs (`/plan`, a phone). */
+  readonly plan: (line: string, owner?: string, parent?: RequestIdentity) => Result<{ readonly goalId: string; readonly ack: string }, string>;
+  /** One more task on a goal not merged yet: from its branch, landing back on it (`goal-stack.ts`). */
+  readonly join: JoinTask;
+  /** `/recheck gN` and `goal.recheck` (S151/S178): a failed goal's own checks again, nothing new filed (`goal-stack.ts`). */
+  readonly recheck: (goalId: string) => Result<string, string>;
+  /** Row 50: the task on another model — the same session where its adapter can, else at its next checkpoint — and
+   *  at the effort chosen with it. A room is handed over to a new room on the other CLI. */
+  readonly switch: (taskId: string, to: SwitchTo) => Promise<Result<string, string>>;
+  /** What `s` offers a task: each adapter it can move to, with its models and their efforts (row 50). */
+  readonly switchOffers: (taskId: string) => readonly RoomCliOffer[];
+  /** The same as the switch form shows them (task row 113): an agent's CLIs each with where it stands on a login, as `+`'s
+   *  form has them, so the form asks your OK, a sign-in or a key before the switch, never after. */
+  readonly switchWays: (taskId: string) => Promise<readonly RoomCliOffer[]>;
+  /** Where the CLI a switch goes to stands on a login for this task — a key typed in the form kept first — null where it
+   *  can take the task now (`room-login.ts roomGate`). */
+  readonly switchGate: (taskId: string, cli: string, key?: string) => Promise<Result<RoomWay | null, string>>;
+  /** The models this repo can put on a task: what `s` on a worker row cycles, and what a pin may name. */
+  readonly adapters: () => readonly AdapterId[];
+  /** **Why no task can start in this folder yet, and what will run them once one can** (walk 2, 2026-11-28: `/status`
+   *  said `tasks run on: nothing ready here` in a folder not yet a repo, while the doctor named the worker that then ran
+   *  the first task): the pool's own reason and the workers this machine has signed in. Null where the pool runs. */
+  readonly notHere: () => { readonly why: string; readonly installed: readonly AdapterId[] } | null;
+  /** `settled`: what holds now, said to the worker as it goes on (plan step 3: a brief Briefy got wrong, put right).
+   *  `by: 'briefy'` when Briefy wrote those words, as for `tell`: only the person's own ride above the brief (S97). */
+  readonly resume: (taskId: string, settled?: string, by?: 'briefy', ownerResume?: true) => Promise<Result<string, string>>;
+  /** `by: 'briefy'` when Briefy wrote the words, not the person (row 79): the worker reads them all the same. */
+  readonly tell: (taskId: string, text: string, by?: 'briefy') => Result<string, string>;
+  /** A running worker's real terminal, as data (M17 17.2): the rows, the cursor, the size, the last line said.
+   *  A headless worker has none until you attach, and the pane draws Briefy's own rendering instead (P1). */
+  readonly screen: (taskId: string) => Promise<Result<ScreenView, string>>;
+  /** The same terminal as what changed since the client's revision (rooms P1a): the rows it lacks, not all of them. */
+  readonly frame: (taskId: string, since: FrameSince | null) => Promise<Result<FrameWire, string>>;
+  /** Open the vendor's real terminal on this worker's own session (P1, `^A a`): it resumes the conversation the
+   *  worker is having, and nothing about the worker changes. Idempotent — a second attach finds the first. */
+  readonly attach: (taskId: string) => Result<string, string>;
+  /** Close it again (Esc): the pane goes back to Briefy's rendering, the worker carries on where it was. */
+  readonly detach: (taskId: string) => Result<string, string>;
+  /** Raw keys into that terminal — what `a` on the floor sends (17.3); every byte lands as a keystroke. */
+  readonly keys: (taskId: string, bytes: string) => Result<string, string>;
+  /** The floor's live pane sizes the worker's terminal (17.3). */
+  readonly resize: (taskId: string, size: Size) => Result<string, string>;
+  /** Stop after the next checkpoint, resumable by id. `why` is who asked, said in the row it leaves behind:
+   *  the developer by default, and the leash when a task was parked with nobody asked (part E item 4). */
+  readonly pause: (taskId: string, why?: string) => Result<string, string>;
+  /** `door` is the command the kill came through (`/kill`), named in the row's reason; none is the board. */
+  readonly kill: (taskId: string, door?: string) => Result<string, string>;
+  /** The owner's override (S58, `/first`): a queued task goes ahead of every rank and starts when the next slot frees;
+   *  it frees no slot and stops nothing running. */
+  readonly first: (taskId: string) => Result<string, string>;
+  /** A task waiting for a slot held where it stands, its row saying `held: <why>` (S197, `/pause gN`); '' lifts it.
+   *  False for a task that is not waiting for one. */
+  readonly hold: (taskId: string, why: string) => boolean;
+  /** **A room** (rooms P1b, task row 4): your own agent CLI, named as you type it at your shell, on its real terminal in a
+   *  worktree of its own — the task id it opened on, or why none did. */
+  readonly room: (cli: string, pick?: RoomPick) => Promise<Result<string, string>>;
+  /** The CLIs a room opens on here, and what each can be started on — the `+` form's choices (2026-10-01). Absent where
+   *  a runner has no rooms. */
+  readonly roomClis?: () => Promise<readonly RoomCliOffer[]>;
+  /** A room's opening, gated (sign in on the fly, 2026-10-05): a key typed in the form kept, then null where the room
+   *  opens, or the way it waits on — its own login to run first, or a key to take (`room-login.ts roomGate`). */
+  readonly roomGate?: (cli: string, key: string | undefined) => Promise<Result<RoomWay | null, string>>;
+  /** You signed in for a room whose CLI showed its login screen: it opens again on its session, on that login. */
+  readonly roomSignedIn?: (taskId: string) => Promise<Result<string, string>>;
+  /** A room closed for good, its CLI ended and its row failed, awaited — `remove from the crew` on an agent you are done
+   *  with (2026-10-05). Null where the task is no room held here. */
+  readonly roomClose?: (taskId: string, why: string) => Promise<Result<string, string>> | null;
+  /** What a room's CLI last said it has left (task row 115): the board hands it to a client that connects later. */
+  readonly roomMeter?: (taskId: string) => Meter | undefined;
+  /** Whether one of this repo's rooms is mid-turn (task row 128): what an update waits on before the daemon restarts. */
+  readonly roomsAtWork?: () => boolean;
+  /** The tasks holding a worker or a program here now, what a stop would cut (`held-work.ts`): never the board's lanes. */
+  readonly holding?: () => readonly HeldHere[];
+  /** An update's deadline (scale step 4): the task left where it stands, its row paused for the next daemon to take up. */
+  readonly leaveForUpdate?: (taskId: string) => Promise<void>;
+  /** `/done` on a room: its work checked and read by another model, then the ready card; '' is the one room open. */
+  readonly done: (taskId: string) => Promise<Result<string, string>>;
+  /** `/room login <cli>`: a long-lived login for that CLI's rooms, asked on a card that echoes dots and kept sealed. */
+  readonly roomLogin: (cli: string) => Promise<Result<string, string>>;
+  /** What a room of this CLI says as it opens where it will ask you to sign in; empty where a login is there. */
+  readonly roomSignIn: (cli: string) => Promise<string>;
+  /** `/room race <cli> <cli> <prompt>` (rooms P4): two rooms on one prompt; the evidence picks the winner, whose card
+   *  alone is shown. */
+  readonly roomRace: (clis: readonly string[], prompt: string) => Promise<Result<string, string>>;
+  /** `/room spec <cli> <prompt>` (rooms P4): another model writes the tests first, shown to you as the spec; on your
+   *  word the room opens on them. */
+  readonly roomSpec: (cli: string, prompt: string) => Promise<Result<string, string>>;
+  /** **A room's turn ledger** (rooms P2, task row 6): `/turns [task] [n]` — every prompt you sent it and what each turn
+   *  changed, or turn `n`'s own diff. '' is the one room open, and a turn is its number. */
+  readonly turns: (taskId: string, turn: string) => Promise<Result<string, string>>;
+  readonly turnChoices?: (taskId: string) => Promise<Result<readonly import('../core/command-options.js').CommandChoice[], string>>;
+  /** `/undo [task] [n]`: the room's files back to how they were before a turn — its newest that changed a file, or
+   *  turn `n` and every turn after it — what was there kept first. */
+  readonly undo: (taskId: string, turn: string) => Promise<Result<string, string>>;
+  /** `/again <cli> [task] [n]`: a room's turn tried again in another CLI — a new room from where the turn began, the
+   *  same prompt its CLI's first. */
+  readonly again: (cli: string, taskId: string, turn: string) => Promise<Result<string, string>>;
+  /** **The effort dial** (the owner, 2026-09-25): how fast this repo's work goes — `low` · `medium` · `high` — read by
+   *  every worker's leg as it starts, so a change holds from the next leg of every running task. */
+  readonly effort: () => Effort;
+  /** Set it, kept by folder; asks at the first `low` unless an unattended caller passes `askFast: false`. */
+  readonly setEffort: ReturnType<typeof effortSetter>;
+  /** The fast-mode answer changed after its card: `ask` · `yes` · `no` (`effort-dial.ts fastSetter`). */
+  readonly setFast: (word: string) => Promise<string>;
+  /** The `/tests` word in force (task row 60): whether a tester writes failing tests before a worker builds. */
+  readonly testsMode: () => TestsMode;
+  /** `/tests off|auto|on`, kept in the config for every repo. */
+  readonly setTestsMode: (m: TestsMode) => Promise<void>;
+  /** The `/suggest` word (task row 96): read live, kept in the config. */
+  readonly suggestMode: () => SuggestMode;
+  readonly setSuggestMode: (m: SuggestMode) => Promise<void>;
+  /** Briefy's own calls in workers, here (`/own-calls`): read through the one reader off the live config, and kept by
+   *  folder only on the owner's word. On uses code rules for permissions, unanswered worker questions,
+   *  failed-check recourse and review depth without a model call; unsettled permissions ask or park. */
+  readonly ownCalls: () => boolean;
+  readonly setOwnCalls: (said: OwnCallsWord) => Promise<void>;
+  /** The Shift+Tab dial for new tasks. */
+  readonly profile: () => Profile;
+  readonly setProfile: (p: Profile) => void;
+  /** Where this repo stands with full-auto, and the one sentence about it every surface prints (part E item 3,
+   *  split 3). `full-auto` asked for on a repo that has not confirmed it is **shadow**: nobody is asked, as in live
+   *  (the owner, 2026-09-14), but a worker acts under the position below and nothing merges on its own. */
+  readonly shadow: () => ShadowStatus;
+  /** The owner takes the switch, with the rate on screen. Refuses before twenty answers. */
+  readonly confirmFullAuto: () => Promise<Result<string, string>>;
+  /** What a task filed here can hold (tasks 2026-09-17 row 2): a browser, when the daemon has one and a worker can
+   *  host it. Filing reads it before it promises a page; nothing is promised and failed eleven minutes later. */
+  readonly capabilities: () => Promise<{ readonly browser: boolean }>;
+  /** Whether a task of this mode filed now would first run on a key paid per call (`assign.ts Placement.billed`): the one
+   *  start that still waits on your card (the owner, 2026-11-30). No pool, nothing is billed. */
+  readonly billedStart: (mode: Mode) => boolean;
+};
+
+/** The chat's one confirm on an undo (`act undo`): what it takes back, and the key's own confirm words or ''. */
+export type UndoAsk = (undo: { readonly says: string; readonly confirm: string }) => Promise<boolean>;
+
+export type ToolContext = {
+  /** The repo the front serves. `list_files` and `search` never leave it; `read_file` may — a person dropping
+   *  in a file from elsewhere on their own machine is not the front wandering the filesystem on its own. */
+  readonly cwd: string;
+  /** That same repo as git names it — the key memory is scoped by, so recall answers about this repo (A8). */
+  readonly repo: string;
+  readonly bus: EventBus;
+  readonly store: Store;
+  readonly curator: Curator;
+  /** Fire-and-forget: the brief travels to a warm worker while the front is still streaming (§3). */
+  readonly tasks: TaskControls;
+  readonly turnId: string;
+  /** The chat's own run, new at each start: a `turnId` counts from one in every run and in every folder's chat, so
+   *  only the two together name one turn (`core/undo.ts turnEdits`). */
+  readonly run?: string;
+  /** **Who this turn belongs to** (2026-09-22 row 1). Every kind but `event` began with a line somebody typed;
+   *  `event` is the daemon waking the front with what landed, and nobody asked for anything on it. The gate reads
+   *  it to tell an act the developer's line named from one the model thought of on its own. */
+  readonly turnKind: TurnKind;
+  /** The line the person typed this turn, '' on an event turn: what a browser goal is held to (2026-09-24). */
+  readonly turnLine?: string;
+  /** Where the turn was typed: a phone's (the relay, Telegram) runs no program on this machine (security pass 2026-09-25). */
+  readonly turnDoor?: Door;
+  /** Who sent the turn's line when it was not the person at their own composer — a `briefy say` script, an agent, a
+   *  phone (`front-actions.ts lineFrom`): such a line gains none of the reach the dial gives the person's own. */
+  readonly turnFrom?: string;
+  /** Route a question to the user through the TUI; resolves with the chosen answer. */
+  /** `kind: 'question'` draws the card as words to answer (S5); without it the card is a permission to run something. */
+  readonly ask: (text: string, options: readonly string[], extra?: { readonly kind?: 'question'; /** The call the card asks leave for (task row 100): its row says it waits on you. */ readonly callId?: string; /** What the call would change, for the card to show (`ToolDef.shown`). */ readonly input?: unknown }) => Promise<string>;
+  /** **A long call's own step, said under its row as it goes** (task row 100): what a browser goal is doing now. Set by
+   *  the dispatcher for the call in hand; absent outside one. */
+  readonly progress?: (text: string) => void;
+  /** The turn's own stop (the front's): Esc, the next line, or the turn over. A tool that waits — the browser on an
+   *  extension being loaded — stops waiting on it. Absent where there is no turn to stop. */
+  readonly signal?: AbortSignal;
+  /** A chat browser or device goal's temporary browse lease, owned by this call and stopped with its turn. */
+  readonly drive?: DriveRoute;
+  /** File one line as a task through the front's own door — compiled, hashed, contracted, carded in plan mode —
+   *  and answer with the ack (`harness/delegated.ts`). The `delegate` tool's whole handler, so a task the model
+   *  files is the task the composer's `+` would have filed (fix 2). */
+  readonly file: (line: string, said?: Said) => Promise<string>;
+  /** One of Briefy's own slash commands, run as the front and answered in the command's own words — the same
+   *  handler the typed line reaches (`harness/front-commands.ts`), so `kill 77` from the model and `/kill 77` from
+   *  the composer are one act (R7). The front is an operator, and these are its hands (row 1). */
+  readonly command: (line: string, said?: { /** The call that runs it: every card the command raises names it, so its row waits on you. */ readonly callId?: string }) => Promise<Result<string, string>>;
+  /** **`^Z` itself** (the owner, 2026-11-30): the daemon's one undo, answered in its words — `ask` is the one confirm, asked
+   *  of every undo in place of the key's own. Absent where no daemon table serves the front. */
+  readonly undo?: (ask: UndoAsk) => Promise<Result<string, string>>;
+  /** One call on the supervisor's model outside the conversation, tool-less (`front.ts sealed`): what a tool
+   *  that plans puts a page's words to (T5's planner), and the only door such words may take (B7). */
+  readonly sealed: Once;
+  /** The same door with a picture (T6): the eye's one cloud look at a crop of the screen. */
+  readonly zoom: Zoom;
+  /** The same call on the cheapest model that can answer (the ladder's first rung): a verdict, not a plan. */
+  readonly cheap: Once;
+  /** A goal's own doors (`harness/goal-doors.ts`): the planner's turn on a session whose prefix is the user's rules
+   *  alone, and the word that a goal has started so its sessions boot while the page loads. Absent: `sealed`. */
+  readonly goal?: { readonly plan: Once; readonly warm: () => void };
+};
+
+export type ToolDef<S extends z.ZodRawShape, O> = {
+  readonly name: string;
+  readonly description: string;
+  readonly schema: z.ZodObject<S>;
+  readonly permission: Permission;
+  /** The permission this one call needs, where the input decides it — `git log` is a read and `git reset` is a
+   *  write, and one tool holds both. The folder lets an impossible checkout edit refuse without a card.
+   *  Absent, `permission` stands for every call. */
+  readonly permissionOf?: (input: z.output<z.ZodObject<S>>, place?: Pick<ToolContext, 'cwd'>) => Permission | Promise<Permission>;
+  readonly cost: Cost;
+  /** Records turn extras without asking the model to read a result or continue. */
+  readonly recordOnly?: boolean;
+  /** **Its input is words for a reader** — a brief for a worker, a question for the owner, a note for memory, the
+   *  turn's bookkeeping: the call touches nothing those words name, so no rule reads them (decision 11;
+   *  `workers/describe.ts saysOnly`, which a test holds to this). A tool that only records is one. */
+  readonly message?: boolean;
+  /** **The card's sentence for this call**, in words (the owner's run, 2026-09-26: the publish card read
+   *  `act {"verb":"publish","id":"","text":"admin-dashboard-3"}`). Absent, the tool's name and its input. */
+  readonly asked?: (input: z.output<z.ZodObject<S>>) => string;
+  /** **What the call would change, shown on its card** (the walk, 2026-12-08: manual mode asked "change
+   *  public/index.html?" with no lines, where a plain agent CLI shows the diff in its prompt). An edit's file, old text
+   *  and new, in the shape every diff here is drawn from (`ui/screens/edit-diff.ts editOf`); absent, the card is its words. */
+  readonly shown?: (input: z.output<z.ZodObject<S>>) => unknown;
+  /** **The typed line already asked for this very call** (row 12, proof run 20: "create a new private GitHub repo
+   *  named admin-dashboard-20" and then a card asking the same). An outward act the owner's own line names is that
+   *  line's yes; absent, every outward call is a card. */
+  readonly named?: (input: z.output<z.ZodObject<S>>, line: string) => boolean;
+  /** **What this call runs as a program on this machine**, in words for the refusal (`a shell command`), or null.
+   *  A phone's turn runs none (security pass 2026-09-25), and is refused before any card (`dispatch.ts`). */
+  readonly program?: (input: z.output<z.ZodObject<S>>) => string | null;
+  /** **The task this call carries on**, or null (plan step 3): a resume Briefy makes on its own news is its recovery —
+   *  run on full-auto, a card below it, and no more than twice a task (`dispatch.ts recovering`). */
+  readonly recovers?: (input: z.output<z.ZodObject<S>>) => string | null;
+  readonly handler: (input: z.output<z.ZodObject<S>>, ctx: ToolContext) => Promise<Result<O, string>>;
+};
+
+export type Tool = {
+  readonly name: string;
+  readonly description: string;
+  readonly inputSchema: JsonSchema;
+  /** The zod shape survives for providers whose vendor loop builds its own schema (MCP). */
+  readonly shape: z.ZodRawShape;
+  readonly permission: Permission;
+  readonly cost: Cost;
+  /** A final batch consisting only of these calls needs no model continuation. */
+  readonly recordOnly?: boolean;
+  /** Its input is words for a reader, never read by a rule (`ToolDef.message`). */
+  readonly message: boolean;
+  /** What this call needs: the input read, or `permission` where the tool is one thing for every call. An input
+   *  the schema refuses is read as the tool's own permission, and the handler then refuses it in words.
+   *  The dispatcher awaits this answer before deciding whether to raise a card. */
+  readonly permissionOf: (raw: unknown, place?: Pick<ToolContext, 'cwd'>) => Permission | Promise<Permission>;
+  /** What a card asking for this call says (`ToolDef.asked`). */
+  readonly askedOf?: (raw: unknown) => string;
+  /** What that card shows of the call (`ToolDef.shown`). */
+  readonly shownOf?: (raw: unknown) => unknown;
+  /** Whether the typed line names this call (`ToolDef.named`). */
+  readonly namedBy?: (raw: unknown, line: string) => boolean;
+  /** The program this call runs here, in words, or null (`ToolDef.program`). */
+  readonly programOf?: (raw: unknown) => string | null;
+  /** The task this call carries on, or null (`ToolDef.recovers`). */
+  readonly recoversOf?: (raw: unknown) => string | null;
+  readonly invoke: (raw: unknown, ctx: ToolContext) => Promise<Result<unknown, string>>;
+};
+
+/** **A call's input as a person reads it** (task row 102): `args: merge --no-ff main · message: Merge it`, never JSON's
+ *  braces — a card for the model's `git` printed `{"args":["-C","/private/tmp/…","merge",…]}` in a filmed demo. All of
+ *  it: a card asks leave for what it shows, and a tail cut off would be taken unread. */
+export const inWords = (raw: unknown): string => {
+  if (typeof raw === 'string') return raw;
+  if (Array.isArray(raw)) return raw.map(inWords).join(' ');
+  if (typeof raw !== 'object' || raw === null) return String(raw);
+  return Object.entries(raw).map(([k, v]) => `${k}: ${inWords(v)}`).join(' · ');
+};
+
+/** A call no card words were written for: its tool's name, and what it was given in words. */
+export const calledAs = (name: string, raw: unknown): string => {
+  const words = inWords(raw);
+  return words === '' ? name : `${name} — ${words}`;
+};
+
+/** The rest of a card's ask where its call shows something (`ToolDef.shown`): nothing more is passed where it does not. */
+export const shownOn = (tool: Pick<Tool, 'shownOf'>, raw: unknown): readonly [] | readonly [{ readonly input: unknown }] => {
+  const shown = tool.shownOf?.(raw);
+  return shown === undefined ? [] : [{ input: shown }];
+};
+
+export const defineTool = <S extends z.ZodRawShape, O>(def: ToolDef<S, O>): Tool => ({
+  name: def.name,
+  description: def.description,
+  inputSchema: toJsonSchema(def.schema),
+  shape: def.schema.shape,
+  permission: def.permission,
+  permissionOf: (raw, place) => {
+    const parsed = def.permissionOf === undefined ? null : def.schema.safeParse(raw);
+    return parsed?.success === true && def.permissionOf !== undefined ? def.permissionOf(parsed.data, place) : def.permission;
+  },
+  cost: def.cost,
+  recordOnly: def.recordOnly ?? false,
+  message: def.message ?? def.recordOnly ?? false,
+  askedOf: (raw) => {
+    const parsed = def.asked === undefined ? null : def.schema.safeParse(raw);
+    return parsed?.success === true && def.asked !== undefined ? def.asked(parsed.data) : calledAs(def.name, raw);
+  },
+  shownOf: (raw) => {
+    const parsed = def.shown === undefined ? null : def.schema.safeParse(raw);
+    return parsed?.success === true ? def.shown?.(parsed.data) : undefined;
+  },
+  namedBy: (raw, line) => {
+    const parsed = def.named === undefined ? null : def.schema.safeParse(raw);
+    return parsed?.success === true && def.named?.(parsed.data, line) === true;
+  },
+  programOf: (raw) => {
+    const parsed = def.program === undefined ? null : def.schema.safeParse(raw);
+    return parsed?.success === true ? (def.program?.(parsed.data) ?? null) : null;
+  },
+  recoversOf: (raw) => {
+    const parsed = def.schema.safeParse(raw);
+    return parsed.success ? (def.recovers?.(parsed.data) ?? null) : null;
+  },
+  invoke: async (raw, ctx) => {
+    const parsed = def.schema.safeParse(raw);
+    if (!parsed.success) return err(`invalid input for ${def.name}: ${parsed.error.message}`);
+    // A handler that throws stays inside the Result kernel (R9).
+    const outcome = await tryCatch(() => def.handler(parsed.data, ctx));
+    return outcome.ok ? outcome.value : err(`${def.name} threw: ${outcome.error.message}`);
+  },
+});
+
+export const toolOk = <O>(value: O): Result<O, never> => ok(value);

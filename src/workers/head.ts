@@ -1,0 +1,92 @@
+// Who writes a task's branch (1.40). **The worker does not.**
+//
+// A worker's HEAD is detached at its branch's tip, so its commits land in the worktree's own gitdir and the
+// shared ref store is never written by anything inside the jail — which is what lets `gitWritableOf` go back to
+// being the only grant it ever was. Measured: a detached commit leaves the file list of the common dir's `refs`
+// and `logs/refs` byte-identical, and its reflog lands in `.git/worktrees/<id>/logs/HEAD`, inside the gitdir
+// that grant already opens. Nothing new is opened for this.
+//
+// The branch is still cut at spawn, still named `feat/add-dark-mode`, and still what the UI, `/diff` and the
+// merge read (§5). Only the writing moved out here, to the one side of the fence that is trusted.
+import { type Stats, unwatchFile, watchFile } from 'node:fs';
+import { join } from 'node:path';
+import { attempt, ok, type Result } from '../core/result.js';
+import { daemonGit, pinnedGitdir } from './daemon-git.js';
+import { gitDirsOf, type Worktree } from './worktree.js';
+
+/** Where this worktree's HEAD is, and the branch moved to meet it. One owner (R7): the poll, the end of a leg
+ *  and the read before `/diff` are three moments that need this, and three spellings of it are how they come to
+ *  disagree about which way a branch may move.
+ *
+ *  **Not fast-forward-only, on purpose.** A worker that rebases onto origin, amends its last commit or squashes
+ *  its own history leaves a HEAD that is *not* a descendant of the branch's current tip — and those are ordinary
+ *  things the rules file tells workers to do. A fast-forward-only update refuses there, silently freezing the
+ *  branch at the pre-rebase tip while the work moves on, and `/diff` would then be wrong in the other direction
+ *  and no louder about it. So the branch mirrors HEAD whatever shape the history took. That is safe here in a
+ *  way "force-update a branch" normally is not: this branch is the task's own, it was cut by us at spawn, and
+ *  nothing but this worktree has ever written to it.
+ *
+ *  A worktree with no branch of its own — the goal's integration checkout, a caller that passed a bare path —
+ *  has nothing to advance and says so quietly. */
+export const advanceBranch = async (w: Pick<Worktree, 'path' | 'branch' | 'repo'>): Promise<Result<string, Error>> => {
+  if (w.branch === '') return ok('');
+  // `daemonGit`, not `gitIn` (§1.51): `update-ref` runs the `reference-transaction` hook, and a repo that keeps its
+  // hooks in the tree (`core.hooksPath=.githooks`, husky's `.husky/_`) had the daemon run the checkout's own copy —
+  // on `followHead`'s poll, mid-task, with the daemon's permissions (R20 pass 8, blocker 1). This is the one place
+  // the fix's own function sat next to and did not cover, because `UNHOOKED` reached only the two reads.
+  const head = await daemonGit(w.path, ['rev-parse', 'HEAD']);
+  if (!head.ok) return head;
+  const moved = await daemonGit(w.path, ['update-ref', `refs/heads/${w.branch}`, head.value]);
+  return moved.ok ? ok(head.value) : moved;
+};
+
+/** How often `followHead` stats `<gitdir>/HEAD`: well inside the few seconds an owner takes to type `git log`. */
+const FOLLOW_MS = 250;
+
+/** The branch, kept on this worktree's HEAD for as long as the task runs — and once more when it stops.
+ *
+ *  **What the poll is for, since correctness no longer rests on it:** `/diff` advances the branch itself before
+ *  it reads, and a checkout is never reclaimed before its branch has been advanced, so a dropped event here can
+ *  only ever mean *staleness* — never a wrong diff and never lost work. What it buys is that
+ *  `git log feat/add-dark-mode`, typed by the owner in their own terminal while the task is still running,
+ *  answers with the work that exists. That is the whole point of branches that read like theirs, and it is worth
+ *  a poll. Do not delete this as redundant: it is the only reason the branch is *live* rather than merely
+ *  correct by the time the product looks at it.
+ *
+ *  The gitdir, not the checkout: on a detached HEAD the sha is written into `<gitdir>/HEAD`, and the checkout's
+ *  own `.git` is a file pointing there. **Polled by stat, not watched (S177):** Bun's `fs.watch` on that directory
+ *  (FSEvents) heard a commit's HEAD move 0.04–4.7s late, past 3s in 8 of 26 tries and never in 3, however long
+ *  after the watch started the commit came; the stat poll beside it heard all 26 within 0.4s (Bun 1.4.2, in a
+ *  jail, 2026-10-17). How late the watch is depends on the machine, not on this code, which g22 left as it was. It
+ *  reads by path, so the rename git writes a ref with is a new inode at the same name and is seen. The poll was
+ *  here once before, for another reason (6eb09f69, #442), and taken out as outside that task (9702b48f, #455).
+ *
+ *  **One advance at a time.** Each read of HEAD and its `update-ref` run in order. Without that, an advance still
+ *  in flight when `stop` gives its last word could land after it and put the branch back on the older HEAD.
+ *
+ *  `stop` advances one last time, so the end of a task is one call and not two things a caller must remember to
+ *  do in the right order. A poll that cannot start keeps that last word and loses only liveness. */
+export const followHead = (w: Worktree): { readonly stop: () => Promise<void> } => {
+  let queue: Promise<unknown> = Promise.resolve();
+  const advance = (): Promise<unknown> => (queue = queue.then(() => advanceBranch(w)));
+  const last = async (): Promise<void> => {
+    await advance();
+  };
+  // The gitdir Briefy recorded, never the one the worker's `.git` names now (§1.51): a rewritten pointer would
+  // aim this poll at a decoy. A checkout with no recorded pin (one from a previous process) falls back to the
+  // pointer for liveness only — a wrong gitdir misses updates, it does not move a ref.
+  const gitdir = pinnedGitdir(w.path) ?? gitDirsOf(w.path)[0];
+  if (gitdir === undefined) return { stop: last };
+  const file = join(gitdir, 'HEAD');
+  const moved = (now: Stats, was: Stats): void => {
+    if (now.mtimeMs !== was.mtimeMs || now.ino !== was.ino) void advance();
+  };
+  const started = attempt(() => watchFile(file, { interval: FOLLOW_MS, persistent: false }, moved));
+  if (!started.ok) return { stop: last };
+  return {
+    stop: async () => {
+      unwatchFile(file, moved);
+      await last();
+    },
+  };
+};

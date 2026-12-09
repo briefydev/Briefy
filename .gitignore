@@ -1,0 +1,38 @@
+# local agent/editor config dirs are never committed (R18); allow-list the few we track
+.*/
+# The three hosts' plugin folders (T26) are tracked: the one place a dot-folder is Briefy's own.
+!.*-plugin/
+!.githooks/
+!.github/
+# private planning, rules, research (owner's request) — any UPPERCASE root .md except README
+# and the public AGENTS.md, which carries the repo's test policy to every agent in every clone
+/[A-Z]*.md
+!/README.md
+!/AGENTS.md
+# ...and the lowercase working queue: matched by the rule above only on a case-insensitive
+# filesystem, so it is named here too or Linux and CI would track it (R18)
+/todo.md
+/bugs.md
+# session logs name the vendor tools they ran on, so they stay local like the plan (R18)
+notes/sessions/
+docs/research/
+# runtime
+node_modules
+dist/
+dist-firefox/
+dist-safari/
+safari-app/
+# what `bun build --compile` leaves beside the sources (scripts/binary.sh removes it; this catches an interrupted one)
+*.bun-build
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+.env
+.DS_Store
+# Eval samples and dated research evidence stay local.
+evals/results/
+# the herdr reference clone: read for the look, never tracked (R18, R3)
+/vendor-ref/
+# the owner's daily task logs and notes stay on disk, never in the repo (owner, 2026-09-25, before going public)
+/tasks/
+/notes/

@@ -1,0 +1,509 @@
+// The room-only CLIs' doors (rooms P3, task row 19), each driven through the real hooks channel: the CLI's own payload
+// fired through the room's hook command, read by the room's watcher in that CLI's dialect, and the room's answer
+// printed back in the CLI's own words. The command lines each CLI is started with are checked here too; that the real
+// binaries still take them is E160's.
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { PTY } from '../core/budgets.js';
+import { isObject } from '../core/schema.js';
+import { fireHook, keptHooks, tempDir } from './fixture.js';
+import { roomHookCommand, type Hook, type HookAnswer, type HookDialect } from './hooks.js';
+import { paths } from '../core/paths.js';
+import { ROOM_BROWSER_NOTE } from './browser-asks.js';
+import { AI_CREDITS, COPILOT_DIALECT, copilotHome, roomArgs as copilotArgs } from './copilot-room.js';
+import { refusedIn } from './room-refusal.js';
+import { CURSOR_DIALECT, roomArgs as cursorArgs } from './cursor-room.js';
+import { GEMINI_DIALECT, roomArgs as geminiArgs, roomSettings } from './gemini-room.js';
+import { opencodeHome, pluginSource, roomArgs as opencodeArgs } from './opencode-room.js';
+import { DECISION_DIALECT, writeAboveWorktree } from './room-home.js';
+import { roomArgs as aiderArgs } from './aider-room.js';
+import { kiloHome } from './kilo-room.js';
+import { extensionSource, roomArgs as piArgs } from './pi-room.js';
+import { droidHome, roomArgs as droidArgs } from './droid-room.js';
+import { qwenHome, roomSettings as qwenSettings } from './qwen-room.js';
+import { roomArgs as kimiArgs, roomConfig as kimiConfig, roomPlugin as kimiPlugin } from './kimi-room.js';
+import { GROK_DIALECT, grokHome, roomArgs as grokArgs } from './grok-room.js';
+import { crushHome, roomArgs as crushArgs } from './crush-room.js';
+import { GOOSE_DIALECT, gooseHome, roomArgs as gooseArgs } from './goose-room.js';
+import { roomOnlyAdapters } from './index.js';
+
+const RULE = "briefy's rule: never push to main";
+
+it('accepts personal API keys consistently in every room sharing the same vendor key', () => {
+  const doors = roomOnlyAdapters().filter((a) => a.room?.login?.env === 'ANTHROPIC_API_KEY');
+  expect(doors.map((a) => a.capability.id)).toEqual(['aider', 'pi', 'crush', 'goose']);
+  const personal = 'sk-ant-usr-' + 'synthetic-room-key-0123456789';
+  const subscription = 'sk-ant-oat01-' + 'synthetic-subscription-0123456789';
+  for (const door of doors) {
+    expect(door.room?.login?.shape.test(personal)).toBe(true);
+    expect(door.room?.login?.shape.test(subscription)).toBe(false);
+  }
+});
+
+// Amp's execute-mode docs (read 2026-11-03): an access token from Settings starts with sgamp_, and its CLI rejects the
+// session token `amp login` stores — so the card refuses it in those words, with the page that makes the right one.
+it('keeps an Amp access token, and refuses the session token `amp login` stores, saying where to make one', () => {
+  const login = roomOnlyAdapters().find((a) => a.capability.id === 'amp')?.room?.login;
+  expect(login?.shape.test(`sgamp_user_${'a'.repeat(24)}`)).toBe(true);
+  expect(login?.shape.test('a'.repeat(40))).toBe(false);
+  expect(login?.shape.test('sgamp_')).toBe(false);
+  expect(login?.refused).toContain('`amp login`');
+  expect(login?.refused).toContain(login?.make ?? 'no page');
+});
+
+type PluginHooks = Readonly<Record<string, (...args: readonly unknown[]) => Promise<unknown>>>;
+const isHooks = (value: unknown): value is PluginHooks => isObject(value) && Object.values(value).every((f) => typeof f === 'function');
+
+/** A module the room wrote, imported, its export `name` called with `args`. */
+const madeBy = async (file: string, name: string, args: readonly unknown[]): Promise<unknown> => {
+  const loaded: unknown = await import(pathToFileURL(file).href);
+  const make: unknown = isObject(loaded) ? loaded[name] : undefined;
+  if (typeof make !== 'function') throw new Error(`the module exports no ${name}`);
+  return Reflect.apply(make, undefined, [...args]);
+};
+
+/** A module's source written where it can be imported. */
+const written = async (source: string): Promise<string> => {
+  const file = join(await tempDir(), 'briefy-room.mjs');
+  writeFileSync(file, source);
+  return file;
+};
+
+/** The plugin as OpenCode loads it: the module imported, its one export called. */
+const pluginOf = async (file: string): Promise<PluginHooks> => {
+  const made = await madeBy(file, 'BriefyRoom', []);
+  if (!isHooks(made)) throw new Error('the plugin made no hooks');
+  return made;
+};
+
+/** The extension as Pi loads it: its default export given an API that keeps each handler by its event. */
+const extensionOf = async (file: string): Promise<PluginHooks> => {
+  const handlers: Record<string, (...args: readonly unknown[]) => Promise<unknown>> = {};
+  await madeBy(file, 'default', [{ on: (event: string, handler: (...args: readonly unknown[]) => Promise<unknown>) => (handlers[event] = handler) }]);
+  return handlers;
+};
+
+/** A room's watcher in `dialect`, keeping what it heard, answering a tool call with `floor` on the rule. */
+const room = async (dialect: HookDialect | undefined, floor: HookAnswer['permissionDecision']): Promise<{ readonly dir: string; readonly seen: Hook[]; readonly close: () => void }> => {
+  const dir = join(await tempDir(), 'facts');
+  const { seen, watch } = keptHooks(dir, (h) => (h.hook_event_name === 'PreToolUse' ? { permissionDecision: floor, permissionDecisionReason: RULE } : null), 'pass', dialect);
+  return { dir, seen, close: () => { watch.close(); } };
+};
+
+describe('the gemini door', () => {
+  it('reads its tool call as the room’s and asks the rule in its words; its answer is the claim, its dialog needs you', async () => {
+    const r = await room(GEMINI_DIALECT, 'ask');
+    const out = await fireHook(roomHookCommand(r.dir, 'PreToolUse'), { session_id: 's1', hook_event_name: 'BeforeTool', tool_name: 'run_shell_command', tool_input: { command: 'git push origin main' } });
+    expect(JSON.parse(out)).toEqual({ decision: 'ask', reason: RULE, systemMessage: RULE });
+    await fireHook(roomHookCommand(r.dir, 'Stop'), { session_id: 's1', hook_event_name: 'AfterAgent', prompt: 'p', prompt_response: 'pushed nothing' });
+    await fireHook(roomHookCommand(r.dir, 'Notification'), { session_id: 's1', hook_event_name: 'Notification', notification_type: 'ToolPermission', message: 'Allow shell?' });
+    expect(r.seen).toMatchObject([{ hook_event_name: 'PreToolUse', tool_name: 'run_shell_command' }, { hook_event_name: 'Stop', last_assistant_message: 'pushed nothing' }, { hook_event_name: 'Notification', notification_type: 'permission_prompt' }]);
+    r.close();
+  });
+
+  it('starts on the room’s session or takes it up again, and runs a key you gave on the key', () => {
+    expect(geminiArgs({ session: 'u1', resume: false, first: 'again' })).toEqual(['--session-id', 'u1', '--prompt-interactive', 'again']);
+    // Words `/tell` gave reach the session taken up again.
+    expect(geminiArgs({ session: 'u1', resume: true, first: 'told' })).toEqual(['--resume', 'u1', '--prompt-interactive', 'told']);
+    expect(geminiArgs({ session: 'u1', resume: true })).toEqual(['--resume', 'u1']);
+    const own = { ui: { theme: 'x' }, security: { auth: { selectedType: 'oauth-personal' } } };
+    expect(roomSettings(own, 'yours')).toMatchObject({ ui: { theme: 'x', dynamicWindowTitle: true }, hooksConfig: { enabled: true }, general: { enableAutoUpdate: false }, tools: { sandbox: false }, security: { auth: { selectedType: 'oauth-personal' } } });
+    expect(roomSettings(own, 'key')).toMatchObject({ security: { auth: { selectedType: 'gemini-api-key' } } });
+  });
+});
+
+describe('the copilot door', () => {
+  it('reads a call in its own shape and answers in both', async () => {
+    const r = await room(COPILOT_DIALECT, 'ask');
+    const out = await fireHook(roomHookCommand(r.dir, 'PreToolUse'), { hook_event_name: 'PreToolUse', session_id: 's2', toolName: 'bash', toolArgs: '{"command":"git push"}' });
+    expect(JSON.parse(out)).toEqual({ permissionDecision: 'ask', permissionDecisionReason: RULE, hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: RULE } });
+    expect(r.seen).toMatchObject([{ hook_event_name: 'PreToolUse', tool_name: 'bash', tool_input: { command: 'git push' } }]);
+    r.close();
+  });
+
+  it('never updates, never takes remote control, and keeps its token out of what it runs', () => {
+    expect(copilotArgs({ session: 'u2', resume: false })).toEqual(['--session-id', 'u2', '--no-auto-update', '--no-remote', '--secret-env-vars=COPILOT_GITHUB_TOKEN']);
+    const told = copilotArgs({ session: 'u2', resume: true, first: 'x' });
+    expect([told.slice(0, 2), told.slice(-2)]).toEqual([['--resume', 'u2'], ['--interactive', 'x']]);
+  });
+
+  // 1.0.89's own payload, as it fired against a stand-in that answered 402 (2026-10-03): the vendor's error as the CLI
+  // read it, in the error's message.
+  const failed = (said: string, context = 'model_call'): Readonly<Record<string, unknown>> => ({ hook_event_name: 'ErrorOccurred', session_id: 's2', error: { message: said, name: 'Error', stack: `Error: ${said}` }, error_context: context, recoverable: true });
+
+  it('installs its error hook among the room’s, as the turn’s failure', async () => {
+    const home = await tempDir();
+    copilotHome({ home, facts: join(home, 'briefy'), cwd: await tempDir(), token: null, masked: null });
+    const hooks: unknown = JSON.parse(readFileSync(join(home, 'hooks', 'briefy-room.json'), 'utf8'));
+    expect(hooks).toMatchObject({ hooks: { ErrorOccurred: [{ hooks: [{ command: roomHookCommand(join(home, 'briefy'), 'StopFailure') }] }] } });
+  });
+
+  it('hears a model call its quota refused as its own words, or the vendor’s — and no other failure', async () => {
+    const r = await room(COPILOT_DIALECT, 'ask');
+    const quota = [failed('{"code":"quota_exceeded"}'), failed('{"message":"Your budget is spent.","code":"additional_spend_limit_reached"}')];
+    // A rate limit it retries or offers its auto model for, this session's own cap, a server error, a command that
+    // failed printing the code, an error that is no vendor's.
+    const not = [failed('{"code":"user_weekly_rate_limited"}'), failed('{"code":"session_quota_exceeded"}'), failed('{"message":"boom","code":"internal"}'), failed('{"code":"quota_exceeded"}', 'tool_execution'), failed('quota_exceeded')];
+    for (const payload of [...not, ...quota]) await fireHook(roomHookCommand(r.dir, 'StopFailure'), payload);
+    expect(r.seen.map((h) => refusedIn(AI_CREDITS, h))).toEqual(["You've run out of your included AI credits for the month. Manage budget: https://github.com/settings/copilot/features", 'Your budget is spent.']);
+    r.close();
+  });
+});
+
+describe('the cursor door', () => {
+  it('names its conversation the session, refuses the rule in its words, and claims its answer', async () => {
+    const r = await room(CURSOR_DIALECT, 'deny');
+    const out = await fireHook(roomHookCommand(r.dir, 'PreToolUse'), { hook_event_name: 'preToolUse', conversation_id: 'c3', tool_name: 'Shell', tool_input: { command: 'git push' } });
+    expect(JSON.parse(out)).toEqual({ permission: 'deny', user_message: RULE, agent_message: RULE });
+    await fireHook(roomHookCommand(r.dir, 'Stop'), { hook_event_name: 'afterAgentResponse', conversation_id: 'c3', text: 'done' });
+    expect(r.seen).toMatchObject([{ hook_event_name: 'PreToolUse', session_id: 'c3' }, { hook_event_name: 'Stop', last_assistant_message: 'done' }]);
+    r.close();
+  });
+
+  it('takes a session up again only once it has one', () => {
+    const base = ['--plugin-dir', '/p', '--sandbox', 'disabled', '--disable-indexing'];
+    expect(cursorArgs({ plugin: '/p', endpoint: null, session: '', resume: true })).toEqual(base);
+    expect(cursorArgs({ plugin: '/p', endpoint: null, session: 'c3', resume: true })).toEqual([...base, '--resume', 'c3']);
+    expect(cursorArgs({ plugin: '/p', endpoint: null, session: '', resume: false, first: 'go' })).toEqual([...base, '--', 'go']);
+    // A masked room's agent goes to the forwarder, by the one name a server-sent agent URL gives way to.
+    expect(cursorArgs({ plugin: '/p', endpoint: 'http://localhost:4100', session: '', resume: false })).toEqual([...base, '--agent-endpoint', 'http://localhost:4100']);
+  });
+});
+
+describe('the opencode door', () => {
+  it('its plugin tells the room each event in the room’s words, and a refused call throws', async () => {
+    const r = await room(undefined, 'deny');
+    const hooks = await pluginOf(await written(pluginSource(r.dir)));
+    await hooks['event']?.({ event: { type: 'session.created', properties: { info: { id: 'ses_4' } } } });
+    await hooks['chat.message']?.({ sessionID: 'ses_4' }, { parts: [{ type: 'text', text: 'push it' }] });
+    await expect(hooks['tool.execute.before']?.({ tool: 'bash', sessionID: 'ses_4', callID: 'k' }, { args: { command: 'git push' } })).rejects.toThrow(RULE);
+    await hooks['event']?.({ event: { type: 'session.idle', properties: { sessionID: 'ses_4' } } });
+    expect(r.seen).toMatchObject([{ hook_event_name: 'SessionStart', session_id: 'ses_4' }, { hook_event_name: 'UserPromptSubmit', prompt: 'push it' }, { hook_event_name: 'PreToolUse', tool_name: 'bash' }, { hook_event_name: 'Stop' }]);
+    r.close();
+  });
+
+  // Task row 116: its answers come from where the jail cannot write, and a call it cannot stand behind is refused.
+  it('its plugin refuses a call whose request is taken, or that no answer comes for', { timeout: 15_000 }, async () => {
+    const r = await room(undefined, 'deny');
+    r.close();
+    const hooks = await pluginOf(await written(pluginSource(r.dir)));
+    const call = (command: string): Promise<unknown> | undefined => hooks['tool.execute.before']?.({ tool: 'bash', sessionID: 'ses_4', callID: 'k' }, { args: { command } });
+    const taken = call('ls');
+    const requests = (): readonly string[] => readdirSync(r.dir).filter((name) => name.endsWith('.req'));
+    // The plugin writes its request before its first wait (`room-plugin.ts tell`): there as soon as the call is made.
+    expect(requests()).toHaveLength(1);
+    for (const name of requests()) rmSync(join(r.dir, name));
+    await expect(taken).rejects.toThrow('held this call back');
+    await expect(call('ls')).rejects.toThrow('held this call back');
+  });
+
+  it('takes a session up again, or starts on a first prompt', () => {
+    expect(opencodeArgs({ session: 'ses_4', resume: true })).toEqual(['--session', 'ses_4']);
+    // Its session's screen never reads `--prompt`: told words are not put there, and its door says so for `/tell`.
+    expect(opencodeArgs({ session: 'ses_4', resume: true, first: 'told' })).toEqual(['--session', 'ses_4']);
+    const told = Object.fromEntries(roomOnlyAdapters().map((a) => [a.capability.id, a.room?.toldOnResume ?? 'same session']));
+    expect(told).toMatchObject({ opencode: 'dropped', cursor: 'new session', gemini: 'same session', copilot: 'same session' });
+    expect(opencodeArgs({ session: '', resume: false, first: 'go' })).toEqual(['--prompt', 'go']);
+  });
+});
+
+describe('the aider door', () => {
+  it('keeps its histories in the room’s home, out of the change, and takes its chat up again on a reopen', () => {
+    const args = aiderArgs({ home: '/h', resume: true });
+    expect(args).toEqual(expect.arrayContaining(['--no-check-update', '--no-analytics', '--no-gitignore', '--restore-chat-history']));
+    expect(args.slice(args.indexOf('--chat-history-file'), args.indexOf('--chat-history-file') + 2)).toEqual(['--chat-history-file', '/h/chat.history.md']);
+    expect(aiderArgs({ home: '/h', resume: false })).not.toContain('--restore-chat-history');
+  });
+});
+
+describe('the kilo door', () => {
+  it('is OpenCode’s room under its names: the same plugin and flags, no config of yours, the repo’s not read', async () => {
+    const r = await tempDir();
+    const env = kiloHome({ home: r, facts: join(r, 'briefy'), cwd: await tempDir() });
+    expect(env).toMatchObject({ KILO_DISABLE_PROJECT_CONFIG: 'true', KILO_DISABLE_AUTOUPDATE: 'true', KILO_DISABLE_SESSION_INGEST: 'true', KILO_TELEMETRY_LEVEL: 'off', XDG_CONFIG_HOME: join(r, 'xdg') });
+    expect(readFileSync(join(r, 'config', 'plugins', 'briefy-room.js'), 'utf8')).toBe(pluginSource(join(r, 'briefy')));
+    expect(roomOnlyAdapters().find((a) => a.capability.id === 'kilo')?.room?.toldOnResume).toBe('dropped');
+  });
+
+  it('tells each config folder of OpenCode’s and Kilo’s its plugin package is installed, so neither waits on npm to draw', async () => {
+    for (const [home, name, plugin] of [[opencodeHome, 'opencode', '@opencode-ai/plugin'], [kiloHome, 'kilo', '@kilocode/plugin']] as const) {
+      const r = await tempDir();
+      home({ home: r, facts: join(r, 'briefy'), cwd: await tempDir() });
+      for (const dir of [join(r, 'config'), join(r, 'xdg', name)]) {
+        expect(existsSync(join(dir, 'node_modules'))).toBe(true);
+        const lock: unknown = JSON.parse(readFileSync(join(dir, 'package-lock.json'), 'utf8'));
+        expect(lock).toMatchObject({ packages: { '': { dependencies: { [plugin]: '*' } } } });
+      }
+      expect(pluginSource(join(r, 'briefy'))).not.toContain(plugin);
+    }
+  });
+});
+
+describe('the pi door', () => {
+  it('its extension tells the room each event by its session file’s name, and blocks a refused call', async () => {
+    const r = await room(undefined, 'deny');
+    const on = await extensionOf(await written(extensionSource(r.dir)));
+    const ctx = { sessionManager: { getSessionFile: () => '/h/sessions/u7.jsonl' } };
+    await on['session_start']?.({ reason: 'startup' }, ctx);
+    await on['input']?.({ text: 'push it' }, ctx);
+    expect(await on['tool_call']?.({ toolName: 'bash', input: { command: 'git push' } }, ctx)).toEqual({ block: true, reason: RULE });
+    await on['tool_result']?.({ toolName: 'bash', isError: true }, ctx);
+    await on['agent_end']?.({}, ctx);
+    expect(r.seen).toMatchObject([{ hook_event_name: 'SessionStart', session_id: 'u7' }, { hook_event_name: 'UserPromptSubmit', prompt: 'push it' }, { hook_event_name: 'PreToolUse', tool_name: 'bash' }, { hook_event_name: 'PostToolUseFailure' }, { hook_event_name: 'Stop' }]);
+    r.close();
+  });
+
+  it('names its session file up front, new or taken up again, and keeps a first prompt from reading as a flag or a file', () => {
+    const base = ['--no-extensions', '-e', '/h/briefy-room.js', '--session', '/h/sessions/u7.jsonl'];
+    expect(piArgs({ home: '/h', session: 'u7', resume: false })).toEqual(base);
+    expect(piArgs({ home: '/h', session: 'u7', resume: true, first: 'told' })).toEqual([...base, 'told']);
+    expect(piArgs({ home: '/h', session: 'u7', resume: false, first: '--help me' })).toEqual([...base, ' --help me']);
+    expect(piArgs({ home: '/h', session: 'u7', resume: false, first: '@file' })).toEqual([...base, ' @file']);
+  });
+});
+
+describe('the qwen door', () => {
+  it('reads its tool call, the first CLI’s shape, and asks the rule in its words', async () => {
+    const r = await room(undefined, 'ask');
+    const out = await fireHook(roomHookCommand(r.dir, 'PreToolUse'), { hook_event_name: 'PreToolUse', session_id: 'q1', tool_name: 'run_shell_command', tool_input: { command: 'git push' }, tool_use_id: 't1' });
+    expect(JSON.parse(out)).toEqual({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: RULE } });
+    expect(r.seen).toMatchObject([{ hook_event_name: 'PreToolUse', session_id: 'q1', tool_name: 'run_shell_command' }]);
+    r.close();
+  });
+
+  it('carries your base URL where it is Model Studio’s and your model, never a key, and leaves the worktree untrusted', async () => {
+    const yours = { security: { auth: { selectedType: 'qwen-oauth', apiKey: 'sk-yours', baseUrl: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1' } }, model: { name: 'qwen3-coder-plus' } };
+    const settings = qwenSettings(yours);
+    expect(settings).toMatchObject({ security: { auth: { selectedType: 'openai', baseUrl: yours.security.auth.baseUrl }, folderTrust: { enabled: true } }, model: { name: 'qwen3-coder-plus' }, general: { enableAutoUpdate: false }, privacy: { usageStatisticsEnabled: false } });
+    expect(JSON.stringify(settings)).not.toContain('sk-yours');
+    expect(qwenSettings({ security: { auth: { baseUrl: 'https://elsewhere.example/v1' } } })).toMatchObject({ security: { auth: { selectedType: 'openai' } } });
+    expect(JSON.stringify(qwenSettings({ security: { auth: { baseUrl: 'https://elsewhere.example/v1' } } }))).not.toContain('elsewhere');
+    // The Coding Plan is for interactive tools alone (Alibaba's terms, read 2026-10-29): neither its host nor its key.
+    expect(JSON.stringify(qwenSettings({ security: { auth: { baseUrl: 'https://coding-intl.dashscope.aliyuncs.com/v1' } } }))).not.toContain('coding-intl');
+    const shape = roomOnlyAdapters().find((a) => a.capability.id === 'qwen')?.room?.login?.shape;
+    expect(shape?.test(`sk-sp-${'a'.repeat(24)}`)).toBe(false);
+    expect(shape?.test(`sk-${'a'.repeat(24)}`)).toBe(true);
+    const home = await tempDir();
+    const cwd = await tempDir();
+    const held = join(home, 'qwen-held', 'settings.json');
+    expect(qwenHome({ home, facts: join(home, 'briefy'), cwd, masked: null })).toEqual({ QWEN_HOME: join(home, 'qwen'), QWEN_CODE_SYSTEM_SETTINGS_PATH: held });
+    expect(JSON.parse(readFileSync(held, 'utf8'))).toMatchObject({ hooks: { PreToolUse: [{ hooks: [{ type: 'command' }] }] }, disableAllHooks: false });
+    expect(JSON.parse(readFileSync(join(home, 'qwen', 'settings.json'), 'utf8'))).not.toHaveProperty('hooks');
+    expect(JSON.parse(readFileSync(join(home, 'qwen', 'trustedFolders.json'), 'utf8'))).toEqual({ [cwd]: 'DO_NOT_TRUST' });
+    expect(readFileSync(join(home, 'qwen', 'QWEN.md'), 'utf8').endsWith(ROOM_BROWSER_NOTE)).toBe(true);
+  });
+});
+
+describe('the kimi door', () => {
+  it('writes a config whose provider reads its key from the variable, never the key, and the room’s hooks in its plugin', () => {
+    const config = kimiConfig({ id: 'moonshot-ai', api: 'https://api.moonshot.ai/v1' });
+    expect(config).toBe('telemetry = false\n\n[providers."moonshot-ai"]\ntype = "kimi"\nbase_url = "https://api.moonshot.ai/v1"\napi_key_env = "KIMI_API_KEY"\n');
+    const plugin = kimiPlugin('/f');
+    expect(plugin['hooks']).toHaveLength(10);
+    expect(plugin['hooks']).toContainEqual({ event: 'PreToolUse', command: roomHookCommand('/f', 'PreToolUse'), timeout: PTY.roomHookS });
+    expect(plugin['hooks']).toContainEqual(expect.objectContaining({ event: 'Interrupt' }));
+  });
+
+  it('takes its session up again once it has one, and opens a new one bare', () => {
+    expect(kimiArgs({ session: 'k1', resume: true, first: 'told' })).toEqual(['--session', 'k1']);
+    expect(kimiArgs({ session: 'k1', resume: false, first: 'go' })).toEqual([]);
+  });
+});
+
+describe('the grok door', () => {
+  it('reads its camelCase payload as the room’s, its interrupt too, and asks the rule in the first CLI’s words', async () => {
+    const r = await room(GROK_DIALECT, 'ask');
+    const out = await fireHook(roomHookCommand(r.dir, 'PreToolUse'), { hookEventName: 'pre_tool_use', hook_event_name: 'PreToolUse', sessionId: 'g1', toolName: 'run_terminal_command', toolInput: { command: 'git push' } });
+    expect(JSON.parse(out)).toEqual({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: RULE } });
+    await fireHook(roomHookCommand(r.dir, 'Stop'), { hook_event_name: 'Stop', sessionId: 'g1', lastAssistantMessage: 'pushed nothing' });
+    await fireHook(roomHookCommand(r.dir, 'Interrupt'), { hook_event_name: 'StopCancelled', sessionId: 'g1', reason: 'user_interrupt' });
+    expect(r.seen).toMatchObject([{ hook_event_name: 'PreToolUse', session_id: 'g1', tool_name: 'run_terminal_command', tool_input: { command: 'git push' } }, { hook_event_name: 'Stop', last_assistant_message: 'pushed nothing' }, { hook_event_name: 'Interrupt', session_id: 'g1' }]);
+    r.close();
+  });
+
+  it('names its session up front, takes it up again, and keeps its update check and telemetry off', async () => {
+    expect(grokArgs({ session: 'g1', resume: false, first: '-x' })).toEqual(['--session-id', 'g1', '--', '-x']);
+    expect(grokArgs({ session: 'g1', resume: true, first: 'told' })).toEqual(['--resume', 'g1']);
+    const home = await tempDir();
+    expect(grokHome({ home, facts: join(home, 'briefy'), masked: null })).toEqual({ GROK_HOME: join(home, 'grok'), GROK_DISABLE_AUTOUPDATER: '1' });
+    expect(readFileSync(join(home, 'grok', 'config.toml'), 'utf8')).toBe('[cli]\nauto_update = false\n\n[features]\ntelemetry = false\n');
+    expect(readFileSync(join(home, 'grok', 'rules', 'briefy-browser.md'), 'utf8')).toBe(ROOM_BROWSER_NOTE);
+  });
+});
+
+describe('the crush door', () => {
+  it('reads its one hook as the room’s and refuses the rule with its decision, never an allow', async () => {
+    const r = await room(DECISION_DIALECT, 'deny');
+    const out = await fireHook(roomHookCommand(r.dir, 'PreToolUse'), { event: 'PreToolUse', session_id: 'c1', cwd: '/w', tool_name: 'bash', tool_input: { command: 'git push' } });
+    expect(JSON.parse(out)).toEqual({ decision: 'deny', reason: RULE });
+    expect(DECISION_DIALECT.answer({ permissionDecision: 'ask', permissionDecisionReason: RULE })).toBe(JSON.stringify({ reason: RULE }));
+    expect(r.seen).toMatchObject([{ hook_event_name: 'PreToolUse', session_id: 'c1', tool_name: 'bash' }]);
+    r.close();
+  });
+
+  it('keeps its database out of the worktree, its hook and quiet in its config, and takes its latest session up again', async () => {
+    expect(crushArgs({ home: '/h', resume: false })).toEqual(['--data-dir', '/h/data/project']);
+    expect(crushArgs({ home: '/h', resume: true })).toEqual(['--data-dir', '/h/data/project', '--continue']);
+    const home = await tempDir();
+    const env = crushHome({ home, facts: join(home, 'briefy'), cwd: await tempDir(), masked: null });
+    expect(env).toMatchObject({ XDG_CONFIG_HOME: join(home, 'xdg'), CRUSH_DISABLE_METRICS: '1' });
+    const config: unknown = JSON.parse(readFileSync(join(home, 'xdg', 'crush', 'crush.json'), 'utf8'));
+    expect(config).toMatchObject({ options: { disable_metrics: true, disable_provider_auto_update: true }, hooks: { PreToolUse: [{ command: roomHookCommand(join(home, 'briefy'), 'PreToolUse') }] } });
+    expect(readFileSync(join(home, 'xdg', 'crush', 'CRUSH.md'), 'utf8').endsWith(ROOM_BROWSER_NOTE)).toBe(true);
+  });
+});
+
+describe('the goose door', () => {
+  it('reads its own payload as the room’s, keeps its own session id out, and blocks the rule', async () => {
+    const r = await room(GOOSE_DIALECT, 'deny');
+    await fireHook(roomHookCommand(r.dir, 'SessionStart'), { event: 'SessionStart', session_id: '20261003_1' });
+    await fireHook(roomHookCommand(r.dir, 'UserPromptSubmit'), { event: 'UserPromptSubmit', session_id: '20261003_1', message: 'push it' });
+    const out = await fireHook(roomHookCommand(r.dir, 'PreToolUse'), { event: 'PreToolUse', session_id: '20261003_1', tool_name: 'shell', tool_input: { command: 'git push' } });
+    expect(JSON.parse(out)).toEqual({ decision: 'block', reason: RULE });
+    expect(GOOSE_DIALECT.answer({ permissionDecision: 'ask' })).toBe('');
+    expect(r.seen).toMatchObject([{ hook_event_name: 'SessionStart', session_id: '' }, { hook_event_name: 'UserPromptSubmit', prompt: 'push it' }, { hook_event_name: 'PreToolUse', tool_name: 'shell' }]);
+    r.close();
+  });
+
+  it('names its session with the room’s, on its provider’s default model, its hooks in a plugin of the room’s', async () => {
+    expect(gooseArgs({ session: 'u9', resume: false })).toEqual(['session', '--provider', 'anthropic', '--name', 'u9']);
+    expect(gooseArgs({ session: 'u9', resume: true })).toEqual(['session', '--provider', 'anthropic', '--resume', '--name', 'u9']);
+    const home = await tempDir();
+    expect(gooseHome({ home, facts: join(home, 'briefy'), masked: null })).toEqual({ GOOSE_PATH_ROOT: join(home, 'goose'), GOOSE_DISABLE_KEYRING: '1', GOOSE_TELEMETRY_OFF: '1' });
+    expect(readFileSync(join(home, 'goose', '.agents', 'plugins', 'briefy-room', 'hooks', 'hooks.json'), 'utf8')).toContain(JSON.stringify(roomHookCommand(join(home, 'briefy'), 'PreToolUse')));
+    expect(readFileSync(join(home, 'goose', 'config', '.goosehints'), 'utf8').endsWith(ROOM_BROWSER_NOTE)).toBe(true);
+  });
+});
+
+describe('the droid door', () => {
+  it('reads the first CLI’s payload as it comes and asks the rule in its words', async () => {
+    const r = await room(undefined, 'ask');
+    const out = await fireHook(roomHookCommand(r.dir, 'PreToolUse'), { hook_event_name: 'PreToolUse', session_id: 'd1', tool_name: 'Execute', tool_input: { command: 'git push' } });
+    expect(JSON.parse(out)).toEqual({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: RULE } });
+    expect(r.seen).toMatchObject([{ hook_event_name: 'PreToolUse', session_id: 'd1', tool_name: 'Execute' }]);
+    r.close();
+  });
+
+  it('keeps its home, hooks and settings in the room, and never lets a first prompt read as one of its commands', async () => {
+    const home = await tempDir();
+    const env = droidHome({ home, facts: join(home, 'briefy'), cwd: await tempDir(), masked: null });
+    const held = join(home, 'droid-held', 'settings.json');
+    expect(env).toEqual({ FACTORY_HOME_OVERRIDE: home, FACTORY_RUNTIME_SETTINGS_PATH: held, FACTORY_DISABLE_SETTINGS_PERSISTENCE: '1', FACTORY_DISABLE_KEYRING: '1', FACTORY_DROID_AUTO_UPDATE_ENABLED: 'false' });
+    const kept = Object.fromEntries(['settings.json', 'settings.local.json', 'hooks.json', 'mcp.json'].map((name): readonly [string, unknown] => [name, JSON.parse(readFileSync(join(home, '.factory', name), 'utf8'))]));
+    expect(kept).toEqual({ 'settings.json': { cloudSessionSync: false }, 'settings.local.json': {}, 'hooks.json': {}, 'mcp.json': { mcpServers: {} } });
+    expect(JSON.parse(readFileSync(held, 'utf8'))).toMatchObject({ hooks: { PreToolUse: [{ hooks: [{ type: 'command' }] }], Stop: [{ hooks: [{ type: 'command' }] }] } });
+    expect(droidArgs({ session: 'd1', resume: false, first: 'update' })).toEqual(['--', ' update']);
+    expect(droidArgs({ session: 'd1', resume: true, first: 'told' })).toEqual(['--resume', 'd1']);
+  });
+});
+
+describe('Briefy’s browser, told to each room-only CLI', () => {
+  const readied = async (): Promise<{ readonly home: string; readonly cwd: string }> => ({ home: await tempDir(), cwd: await tempDir() });
+
+  it('is Copilot’s personal instruction, after yours', async () => {
+    const { home, cwd } = await readied();
+    copilotHome({ home, facts: join(home, 'briefy'), cwd, token: null, masked: null });
+    expect(readFileSync(join(home, 'copilot-instructions.md'), 'utf8').endsWith(ROOM_BROWSER_NOTE)).toBe(true);
+  });
+
+  it('is OpenCode’s global instruction, after the repo’s it would not read', async () => {
+    const { home, cwd } = await readied();
+    writeFileSync(join(cwd, 'AGENTS.md'), 'the repo’s');
+    opencodeHome({ home, facts: join(home, 'briefy'), cwd });
+    const told = readFileSync(join(home, 'xdg', 'opencode', 'AGENTS.md'), 'utf8');
+    expect(told.endsWith(`the repo’s\n\n${ROOM_BROWSER_NOTE}`)).toBe(true);
+  });
+
+  it('is an AGENTS.md above the worktree for Cursor, only where that folder is Briefy’s own', async () => {
+    const cwd = join(paths.worktrees, 'repo-x', 'feat', 'room-cursor');
+    writeAboveWorktree(cwd);
+    expect(readFileSync(join(paths.worktrees, 'repo-x', 'feat', 'AGENTS.md'), 'utf8')).toBe(ROOM_BROWSER_NOTE);
+    const yours = await tempDir();
+    writeAboveWorktree(join(yours, 'repo'));
+    expect(existsSync(join(yours, 'AGENTS.md'))).toBe(false);
+    writeAboveWorktree(join(paths.worktrees, 'repo-y'));
+    expect(existsSync(join(paths.worktrees, 'AGENTS.md'))).toBe(false);
+  });
+
+  it('is a file Aider reads and never edits', () => {
+    const args = aiderArgs({ home: '/h', resume: false });
+    expect(args.slice(args.indexOf('--read'), args.indexOf('--read') + 2)).toEqual(['--read', join('/h', 'briefy-browser.md')]);
+  });
+});
+
+describe('the room-only adapters', () => {
+  it('are rooms and nothing else, and those whose CLI takes a key of its own ask for one', () => {
+    const adapters = roomOnlyAdapters();
+    expect(adapters.map((a) => [a.capability.id, a.capability.roomOnly, a.room !== undefined])).toEqual([
+      ['gemini', true, true],
+      ['copilot', true, true],
+      ['cursor', true, true],
+      ['opencode', true, true],
+      ['amp', true, true],
+      ['aider', true, true],
+      ['kilo', true, true],
+      ['pi', true, true],
+      ['droid', true, true],
+      ['qwen', true, true],
+      ['kimi', true, true],
+      ['grok', true, true],
+      ['crush', true, true],
+      ['goose', true, true],
+    ]);
+    expect(adapters.map((a) => a.room?.login?.env ?? null)).toEqual(['GEMINI_API_KEY', 'COPILOT_GITHUB_TOKEN', 'CURSOR_API_KEY', 'OPENCODE_API_KEY', 'AMP_API_KEY', 'ANTHROPIC_API_KEY', 'KILO_API_KEY', 'ANTHROPIC_API_KEY', 'FACTORY_API_KEY', 'OPENAI_API_KEY', 'KIMI_API_KEY', 'XAI_API_KEY', 'ANTHROPIC_API_KEY', 'ANTHROPIC_API_KEY']);
+    // Where each key is made, under the key card's ask and the `+` form's field (task rows 107, 108, 125): its vendor's own
+    // page, linked where it is one.
+    expect(Object.fromEntries(adapters.flatMap((a) => (a.room?.login?.make === undefined ? [] : [[a.capability.id, a.room.login.make.split('?')[0]]])))).toEqual({
+      aider: 'https://platform.claude.com/settings/keys',
+      amp: 'ampcode.com → Settings → Security → Access token',
+      copilot: 'https://github.com/settings/personal-access-tokens/new',
+      crush: 'https://platform.claude.com/settings/keys',
+      cursor: 'https://cursor.com/dashboard/api',
+      droid: 'app.factory.ai/settings/api-keys',
+      gemini: 'https://aistudio.google.com/apikey',
+      goose: 'https://platform.claude.com/settings/keys',
+      grok: 'console.x.ai → API keys',
+      kilo: 'app.kilo.ai → your account',
+      kimi: 'platform.kimi.ai → API keys',
+      opencode: 'opencode.ai → Zen → API keys',
+      pi: 'https://platform.claude.com/settings/keys',
+      qwen: 'Alibaba Cloud Model Studio → API keys',
+    });
+  });
+
+  // The security floor (task row 26; task row 106): a CLI that runs on a key reads none of yours — it signs in no way of its
+  // own here, so it runs on a key you made for its agents, masked, or is refused.
+  it('run the key CLIs on a key you made, never a sign-in of their own here', () => {
+    for (const a of roomOnlyAdapters().filter((x) => ['kilo', 'pi', 'droid', 'qwen', 'kimi', 'grok', 'crush', 'goose', 'gemini', 'copilot', 'cursor'].includes(x.capability.id))) expect(a.room?.signedIn).toBeUndefined();
+  });
+
+  // Task row 124: what each CLI reads as your say from the checkout, read-only in its room — by paths inside the checkout,
+  // and held by an empty folder on Linux only where its binary, or its source, took one for nothing there.
+  it('guard the repo’s say each CLI reads, inside the checkout; those told untrusted guard none', () => {
+    const says = roomOnlyAdapters().map((a) => ({ id: a.capability.id, say: a.room?.guarded }));
+    expect(says.filter((s) => s.say === undefined).map((s) => s.id)).toEqual(['gemini', 'opencode', 'kilo', 'qwen', 'goose']);
+    const paths = says.flatMap((s) => [...(s.say?.files ?? []), ...(s.say?.folders ?? [])]);
+    expect(paths.filter((rel) => rel.startsWith('/') || rel.split('/').includes('..'))).toEqual([]);
+    expect(says.filter((s) => s.say?.folderForFile === true).map((s) => s.id)).toEqual(['droid', 'kimi']);
+    expect(Object.fromEntries(says.map((s) => [s.id, s.say]))).toMatchObject({ crush: { files: ['.crushrc', 'crushrc', '.crush.json', 'crush.json'] }, copilot: { folders: ['.github/hooks', '.github/extensions'] }, aider: { files: ['.aider.conf.yml'] } });
+    expect(paths).toContain('.claude/settings.json');
+  });
+});
+
+// Task row 64: a folder with no git greys every CLI you have on the `+` form, and the room-only ones are known by your
+// PATH alone — nothing is run to find them.
+describe('a room-only door, asked whether its CLI is on your PATH', () => {
+  it('finds it under its own name, and says no on a PATH that has none of them', async () => {
+    const dir = await tempDir();
+    writeFileSync(join(dir, 'gemini'), '#!/bin/sh\n', { mode: 0o755 });
+    const was = process.env['PATH'];
+    try {
+      process.env['PATH'] = dir;
+      expect(roomOnlyAdapters().filter((a) => a.room?.onPath?.() === true).map((a) => a.capability.id)).toEqual(['gemini']);
+    } finally {
+      process.env['PATH'] = was;
+    }
+  });
+});

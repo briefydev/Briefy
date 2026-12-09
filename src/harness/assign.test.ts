@@ -1,0 +1,405 @@
+// A9: every finished task already recorded which adapter ran it and how it ended, and nothing read those rows
+// back — the learning wire was built at both ends and connected at neither (R29). This is the reading half; the
+// ordering itself is E28's subject.
+import { describe, expect, it } from 'vitest';
+import { join } from 'node:path';
+import { adapterOf, bootScriptedMany, NO_AUTH, quotaStub, reportEvent, runOne, taskState } from '../evals/kit.js';
+import { createAssign, successRate, tasksHere, type Assign, type AssignOptions, type AssignTask, type Policy } from './assign.js';
+import { asking, serveDiscovery } from './discovery.js';
+import { freshStore, held, savedConfig } from './fixture.js';
+import { createBus } from '../core/events.js';
+import { discovered, EMPTY_CATALOG, setCatalog } from '../providers/catalog.js';
+import { tempDir } from '../workers/fixture.js';
+import { fixLineOf } from './fix-line.js';
+import type { WorkerModel } from './worker-model.js';
+import type { Mode } from '../core/intent.js';
+import { familyOfAdapter, NO_CONTROLS, type AdapterId, type Capability, type WorkerAdapter } from '../workers/adapter.js';
+import type { Quota } from './quota.js';
+import type { RepoPolicy } from './light.js';
+import type { Role } from './roles.js';
+import { onHost } from '../workers/jail-fixture.js';
+import { fakeDone } from './completion-fixture.js';
+
+const row = (adapter: string | null, state: string, repo = '/r'): { readonly adapter: string | null; readonly state: string; readonly repo: string | null } => ({ adapter, state, repo });
+const outcomesFrom = (rows: readonly ReturnType<typeof row>[], repo: string) => {
+  const store = freshStore();
+  for (const [i, row] of rows.entries()) {
+    store.ensureTask(String(i), 'outcome', 'implement');
+    const { state, ...metadata } = row;
+    expect((state === 'done' ? fakeDone(store, String(i), metadata) : store.updateTask(String(i), row)).ok).toBe(true);
+  }
+  const out = store.taskOutcomes(repo);
+  store.close();
+  if (!out.ok) throw out.error;
+  return out.value;
+};
+
+// 2026-11-27: the new-task box read only keys, so a machine signed in to its coding CLI and nothing else was told Briefy
+// "needs a key". The daemon now says whether a filed task has a worker, and says nothing where it cannot know.
+describe('whether a task filed here has a worker', () => {
+  const ranks = (placed: number): Pick<Assign, 'rank'> => ({ rank: () => Array.from({ length: placed }, () => ({ adapter: 'codex', model: null })) });
+
+  it('is said with own calls on and a pool: yes where one would take it, no where none would', () => {
+    expect([tasksHere({ ownCalls: true, assign: ranks(1) }), tasksHere({ ownCalls: true, assign: ranks(0) })]).toEqual([{ tasks: true }, { tasks: false }]);
+  });
+
+  it('is not said with own calls off, or with no pool: the box keeps its own rule there', () => {
+    expect([tasksHere({ ownCalls: false, assign: ranks(1) }), tasksHere({ ownCalls: true, assign: null })]).toEqual([{}, {}]);
+  });
+});
+
+describe('what this repo has seen an adapter do', () => {
+  it('counts done and merged as done, failed as failed', () => {
+    const seen = outcomesFrom([row('codex', 'done'), row('codex', 'merged'), row('codex', 'failed')], '/r');
+    expect(seen.get('codex')).toEqual({ done: 2, failed: 1 });
+  });
+
+  it('is scoped to this repo — another repo teaches this one nothing', () => {
+    const seen = outcomesFrom([row('codex', 'done', '/other'), row('codex', 'done', '/r')], '/r');
+    expect(seen.get('codex')?.done).toBe(1);
+  });
+
+  it('ignores rows with no adapter and states still in flight', () => {
+    const seen = outcomesFrom([{ adapter: null, state: 'done', repo: '/r' }, row('codex', 'running')], '/r');
+    expect(seen.size).toBe(0);
+  });
+});
+
+// Step 3 of the learning plan (2026-10-06): the measured rung ranked by finished count, so the adapter run most stayed
+// first however often it failed. It ranks by a smoothed success rate now, still below the pins and the family rule.
+describe('the measured rung', () => {
+  it('reads success smoothed: two of two is not taken for better than nine of ten', () => {
+    expect(successRate({ done: 9, failed: 1 })).toBeGreaterThan(successRate({ done: 2, failed: 0 }));
+    expect(successRate({ done: 0, failed: 0 })).toBe(0.5);
+  });
+
+  it('puts the adapter likeliest to finish first, not the one run most', () => {
+    const run = (outcomes: ReadonlyMap<AdapterId, { done: number; failed: number }>): string => {
+      const assign = createAssign({ adapters: [VENDOR, LIGHT], quota: quotaOf(), outcomes: () => new Map(outcomes), saved: { policy: 'balanced', pin: '' }, save: () => Promise.resolve(), repoPolicy: () => 'balanced', chosen: () => ({}), front: () => '', fronts: () => [] });
+      return assign.roles().find((r) => r.role === 'worker')?.model ?? '';
+    };
+    // Codex finished more, and failed half of what it was given; the light worker finished every one.
+    expect(run(new Map([['codex', { done: 9, failed: 9 }], ['raw-ollama', { done: 4, failed: 0 }]]))).toContain('raw-ollama');
+    expect(run(new Map([['codex', { done: 9, failed: 0 }], ['raw-ollama', { done: 4, failed: 0 }]]))).toContain('codex');
+  });
+
+  // Task row 125: a measurement is Briefy's word, so it never puts your API key to work — only you do.
+  it('never measures your key into the worker’s seat', () => {
+    const assign = createAssign({ adapters: [VENDOR, KEYED], quota: quotaOf(), outcomes: () => new Map([['codex', { done: 1, failed: 9 }], ['raw-openai', { done: 9, failed: 0 }]]), saved: { policy: 'balanced', pin: '' }, save: () => Promise.resolve(), repoPolicy: () => 'balanced', chosen: () => ({}), front: () => '', fronts: () => [] });
+    expect(assign.roles().find((r) => r.role === 'worker')?.model ?? '').not.toContain('raw-openai');
+  });
+});
+
+// P16: the light placement. Briefy's own worker goes first for a small, well-specified task; the vendor's keeps
+// everything else. Two specs, one small and one large, are the whole of the accept line — and the reason the row
+// shows has to say what was counted, or `light` is an adjective.
+const capabilityOf = (id: AdapterId, over: Partial<Capability> = {}): Capability => ({
+  id,
+  controls: NO_CONTROLS,
+  window: 200_000,
+  toolReliability: 'high',
+  structuredOutput: true,
+  cacheSemantics: 'automatic',
+  rulesFile: 'AGENTS.md',
+  quota: 'plan',
+  bootMs: 0,
+  network: 'daemon',
+  screen: 'stream',
+  attach: false,
+  models: [],
+  ...over,
+});
+
+/** Declared, never spawned: the ranking is a table, and this reads the table. */
+const declared = (id: AdapterId, over: Partial<Capability> = {}): WorkerAdapter => ({
+  capability: capabilityOf(id, over),
+  spawn: () => {
+    throw new Error('the ranking never spawns');
+  },
+});
+
+const quotaOf = (load: Readonly<Record<string, number>> = {}): Quota => quotaStub({ load: (id) => load[id] ?? 0, reason: () => '' });
+
+const VENDOR = declared('codex', { bootMs: 9000, screen: 'pty', attach: true });
+/** Briefy's own worker on this machine: free, so light may put it first. */
+const LIGHT = declared('raw-ollama');
+/** Briefy's own worker on an API key: billed, so only a role that names it puts it first (task row 109). */
+const KEYED = declared('raw-openai', { quota: 'api' });
+
+/** A placement with nothing saved, nothing measured and no front: each test says only what it is about. */
+const optionsOf = (over: Partial<AssignOptions> & Pick<AssignOptions, 'adapters'>): AssignOptions => ({
+  quota: quotaOf(),
+  outcomes: () => new Map(),
+  saved: { policy: 'balanced', pin: '' },
+  save: () => Promise.resolve(),
+  repoPolicy: () => 'balanced',
+  chosen: () => ({}),
+  front: () => '',
+  fronts: () => [],
+  ...over,
+});
+
+const assignOf = (adapters: readonly [WorkerAdapter, ...WorkerAdapter[]], policy: RepoPolicy = 'balanced', load: Readonly<Record<string, number>> = {}, chosen: Readonly<Partial<Record<Role, string>>> = {}): Assign =>
+  createAssign(optionsOf({ adapters, quota: quotaOf(load), repoPolicy: () => policy, chosen: () => chosen }));
+
+const SMALL = 'rename the export in src/harness/light.ts and its one call in src/harness/assign.ts';
+const LARGE = 'rework the placement across src/harness/assign.ts, src/harness/light.ts, src/harness/boot.ts and src/harness/tasks.ts';
+
+const taskOf = (spec: string, mode: Mode = 'implement'): AssignTask => ({ taskId: '1', mode, spec });
+
+// F-e28 ledger — E28/A6/A9, task row 125, audit 2026-10-22. Each original
+// CASES.name, load, policy, pin, against/front and exact reason below maps to
+// "E28 assignment table > $name"; "a measured outcome is cited" keeps both
+// 3/4 outcomes and the no-history negative. The original "on the row" execution
+// maps to "on the row" below: all three original capabilities, e28-live input,
+// API task pin, real boot/run and done/started-reason predicates survive.
+// E70 also reads the chosen worker's reason off task.started; S-e70 and host
+// proof remain pending, so the original E28 execution and registrations stay.
+// Existing quota reason/refusal and all placement/model regressions survive.
+describe('E28 assignment table', () => {
+  type Settings = { readonly policy?: Policy; readonly pin?: readonly [string, string]; readonly against?: AdapterId; readonly front?: AdapterId };
+  const cases: readonly (readonly [string, Readonly<Record<string, number>>, AdapterId, string, Settings?])[] = [
+    ['headroom decides', { codex: 0.8, 'raw-ollama': 0.1 }, 'raw-ollama', 'unused in the window'],
+    ['the busier one waits', { codex: 0.1, 'raw-ollama': 0.9 }, 'codex', 'headroom 20%'],
+    ['a refused route waits for the owner', { codex: Number.POSITIVE_INFINITY, 'raw-ollama': 0.9 }, 'codex', 'headroom 20%'],
+    ['your key takes no work you did not give it', { codex: Number.POSITIVE_INFINITY, 'raw-ollama': Number.POSITIVE_INFINITY, 'raw-openai': 0 }, 'codex', 'headroom 20%'],
+    ['a pin beats better headroom', { codex: 0.9, 'raw-ollama': 0.1 }, 'codex', 'worker: pinned to this task · headroom 20%', { pin: ['1', 'codex'] }],
+    ['a repo pin holds for every task', { codex: 0.9, 'raw-ollama': 0.1 }, 'codex', 'worker: pinned for this repo · headroom 20%', { pin: ['repo', 'codex'] }],
+    ['plan-only demotes the paid path', { codex: 0.9, 'raw-openai': 0.1 }, 'raw-openai', 'worker: follows the model you chose · policy plan-only · unused in the window', { policy: 'plan-only', front: 'raw-openai' }],
+    ['fastest takes the quickest to boot', { codex: 0.1, 'raw-ollama': 0.9 }, 'raw-ollama', 'policy fastest · unused in the window', { policy: 'fastest' }],
+    ['a review stays in the family it reviews', { codex: 0.1, 'raw-openai': 0.9 }, 'codex', 'reviewer: follows the model you chose · headroom 20%', { against: 'codex' }],
+    ['a review ignores a pin on the task it reviews', { codex: 0.1, 'raw-openai': 0.9 }, 'codex', 'reviewer: follows the model you chose · headroom 20%', { pin: ['1', 'raw-openai'], against: 'codex' }],
+    ['the model you chose decides over headroom alone', { codex: 0.1, 'raw-openai': 0.9 }, 'raw-openai', 'worker: follows the model you chose · unused in the window', { front: 'raw-openai' }],
+    ['a pin still wins over the model you chose', { codex: 0.9, 'raw-openai': 0.1 }, 'codex', 'worker: pinned to this task · headroom 20%', { pin: ['1', 'codex'], front: 'raw-openai' }],
+  ];
+  const ranked = (load: Readonly<Record<string, number>>, settings: Settings = {}, outcomes = new Map<AdapterId, { done: number; failed: number }>()): Assign =>
+    createAssign(optionsOf({ adapters: [declared('codex', { window: 100_000, cacheSemantics: 'hidden', bootMs: 9000 }), declared('raw-ollama', { window: 100_000 }), declared('raw-openai', { quota: 'api' })],
+      quota: quotaStub({ load: (id) => load[id] ?? 0, reason: (id) => id === 'codex' ? 'headroom 20%' : 'unused in the window' }),
+      saved: { policy: settings.policy ?? 'balanced', pin: '' }, outcomes: () => outcomes,
+      front: () => settings.front === undefined ? '' : `${familyOfAdapter(settings.front) ?? settings.front}:a-model` }));
+  it.each(cases.map(([name, load, want, reason, settings = {}]) => ({ name, load, want, reason, settings })))('$name', ({ load, want, reason, settings }) => {
+    const assign = ranked(load, settings);
+    if (settings.pin !== undefined) assign.pin(...settings.pin);
+    const task: AssignTask = { taskId: '1', mode: settings.against === undefined ? 'implement' : 'review', ...(settings.against === undefined ? {} : { against: settings.against }) };
+    const actual = assign.rank(task).map((p) => p.adapter);
+    expect(actual[0]).toBe(want);
+    expect(assign.reason(want, task)).toBe(reason);
+    const eligible = want === 'raw-openai' ? ['raw-openai', 'raw-ollama'] : load['codex'] === Number.POSITIVE_INFINITY ? ['codex'] : ['codex', 'raw-ollama'];
+    expect(actual.filter((id) => !eligible.includes(id))).toEqual([]);
+    expect(actual.includes('raw-openai')).toBe(want === 'raw-openai');
+  });
+  it('a measured outcome is cited', () => {
+    const measured = ranked({}, {}, new Map([['codex', { done: 3, failed: 1 }]]));
+    expect(measured.reason('codex', { taskId: '1', mode: 'run' })).toContain('3/4 done here');
+    expect(ranked({}).reason('codex', { taskId: '1', mode: 'run' })).not.toContain('done here');
+  });
+  onHost('on the row', async () => {
+    const capabilities = [
+      capabilityOf('codex', { window: 100_000, cacheSemantics: 'hidden', bootMs: 9000 }),
+      capabilityOf('raw-ollama', { window: 100_000 }),
+      capabilityOf('raw-openai', { quota: 'api' }),
+    ];
+    const b = await bootScriptedMany(capabilities.map((capability) => adapterOf(
+      () => async function* () { yield await Promise.resolve(reportEvent('not spawned in this eval')); },
+      capability,
+    )));
+    const seen: { readonly taskId: string; readonly adapter: string; readonly reason: string }[] = [];
+    const off = b.bus.subscribe((e) => {
+      if (e.type === 'task.started') seen.push(e);
+    });
+    try {
+      b.store.ensureTask('e28-live', 'add a health endpoint', 'implement');
+      b.tasks.pin('e28-live', 'raw-openai');
+      await runOne(b, 'e28-live', 'add a health endpoint');
+      expect(taskState(b, 'e28-live')).toBe('done');
+      expect(seen.map(({ taskId, adapter }) => [taskId, adapter])).toEqual([['e28-live', 'raw-openai']]);
+      expect(seen[0]?.reason).toMatch(/^worker: pinned to this task/u);
+    } finally {
+      off();
+      await b.stop();
+    }
+  });
+});
+
+describe('the light placement (P16)', () => {
+  it('puts Briefy\'s own worker first for a small spec with nothing outward, and says what it counted', () => {
+    const assign = assignOf([VENDOR, LIGHT]);
+    const first = assign.rank(taskOf(SMALL))[0];
+    expect(first?.adapter).toBe('raw-ollama');
+    expect(first?.light).toBe(true);
+    expect(assign.reason('raw-ollama', taskOf(SMALL))).toContain('light: 2 files scoped, nothing outward');
+  });
+
+  it('leaves a large spec with the vendor\'s worker, and says nothing about light', () => {
+    const assign = assignOf([VENDOR, LIGHT]);
+    const first = assign.rank(taskOf(LARGE))[0];
+    expect(first?.adapter).toBe('codex');
+    expect(first?.light).toBeUndefined();
+    expect(assign.reason('codex', taskOf(LARGE))).not.toContain('light');
+  });
+
+  it('keeps saved routes first with fallback placements, even after a login disappears or light work resumes', () => {
+    const store = freshStore();
+    let adapters: readonly WorkerAdapter[] = [VENDOR, LIGHT, KEYED];
+    const assign = createAssign(optionsOf({ store, adapters: () => adapters, chosen: () => ({ worker: 'codex' }) }));
+    try {
+      expect(assign.rank(taskOf(SMALL)).map((p) => p.adapter)).toEqual(['raw-ollama', 'codex']);
+      expect(assign.rank(taskOf(LARGE)).map((p) => p.adapter)).toEqual(['codex', 'raw-ollama']);
+      store.ensureTask('1', 'inspect the saved route', 'implement');
+      for (const saved of [
+        { workerId: 'old-1', adapter: 'codex-native', model: 'saved-model' },
+        { taskPin: 'codex-native:saved-model' },
+        { switchAdapter: 'codex-native', switchModel: 'saved-model' },
+      ]) {
+        store.updateTask('1', { workerId: '', adapter: '', model: '', taskPin: '', switchAdapter: '', switchModel: '', ...saved });
+        expect(assign.rank(taskOf(LARGE))).toEqual([{ adapter: 'codex', model: null }, { adapter: 'raw-ollama', model: null }]);
+        expect(assign.reason('codex', taskOf(LARGE))).toBe('worker wanted codex-native:saved-model — it could not take this');
+      }
+      store.updateTask('1', { switchAdapter: '', switchModel: '', workerId: 'old-1', adapter: 'codex', model: 'saved-vendor' });
+      expect(assign.rank(taskOf(SMALL))).toEqual([
+        { adapter: 'codex', model: 'saved-vendor' },
+        { adapter: 'raw-ollama', model: null, light: true },
+      ]);
+      store.updateTask('1', { adapter: 'raw-ollama', model: 'saved-local' });
+      expect(assign.rank(taskOf(SMALL))).toEqual([
+        { adapter: 'raw-ollama', model: 'saved-local', light: true },
+        { adapter: 'codex', model: null },
+      ]);
+      adapters = [VENDOR, KEYED];
+      expect(assign.rank(taskOf(SMALL))).toEqual([{ adapter: 'codex', model: null }]);
+      adapters = [];
+      expect(assign.rank(taskOf(SMALL))).toEqual([]);
+      adapters = [VENDOR, LIGHT, KEYED];
+      store.updateTask('1', { adapter: 'raw-openai', model: 'saved-key' });
+      expect(assign.rank(taskOf(LARGE))).toEqual([
+        { adapter: 'raw-openai', model: 'saved-key', billed: true },
+        { adapter: 'codex', model: null },
+        { adapter: 'raw-ollama', model: null },
+      ]);
+    } finally { store.close(); }
+  });
+
+  it('has nothing to promote when no light worker is signed in here', () => {
+    expect(assignOf([VENDOR]).rank(taskOf(SMALL))[0]?.light).toBeUndefined();
+  });
+
+  it('will not promote one the vendor has refused: an adapter with no quota left is not a placement', () => {
+    const assign = assignOf([VENDOR, LIGHT], 'balanced', { 'raw-ollama': Number.POSITIVE_INFINITY });
+    expect(assign.rank(taskOf(SMALL))[0]?.adapter).toBe('codex');
+  });
+
+  it('never takes a review off the vendor, however small the spec', () => {
+    expect(assignOf([VENDOR, LIGHT]).rank(taskOf(SMALL, 'review'))[0]?.light).toBeUndefined();
+  });
+
+  it('obeys the repo: full keeps the vendor, light takes a spec that scopes nothing', () => {
+    expect(assignOf([VENDOR, LIGHT], 'full').rank(taskOf(SMALL))[0]?.light).toBeUndefined();
+    expect(assignOf([VENDOR, LIGHT], 'light').rank(taskOf('tidy the module'))[0]?.light).toBe(true);
+  });
+
+  it('never puts a key in front by itself (task row 109): a small task stays on your plan until a role picks the key', () => {
+    const assign = assignOf([VENDOR, KEYED]);
+    expect(assign.rank(taskOf(SMALL))[0]?.adapter).toBe('codex');
+    expect(assign.rank(taskOf(SMALL)).some((p) => p.light === true)).toBe(false);
+  });
+
+  // Task row 125: your plan out, a key at hand — the task waits; it never moves to your key unless you put it there.
+  it('never places a task on your key by itself, even with your plan out — only where you named it', () => {
+    expect(assignOf([VENDOR, KEYED], 'balanced', { codex: Number.POSITIVE_INFINITY }).rank(taskOf(LARGE)).map((p) => p.adapter)).toEqual(['codex']);
+    expect(assignOf([VENDOR, KEYED], 'balanced', { codex: Number.POSITIVE_INFINITY }, { worker: 'raw-openai' }).rank(taskOf(LARGE))[0]?.adapter).toBe('raw-openai');
+  });
+
+  it('keeps a refused subscription on its chosen login until the owner selects another', () => {
+    const other = declared('gemini');
+    for (const load of [0, Number.POSITIVE_INFINITY]) {
+      const assign = assignOf([VENDOR, other, KEYED], 'balanced', { codex: load }, { worker: 'codex' });
+      expect(assign.rank(taskOf(LARGE)).map((p) => p.adapter)).toEqual(['codex']);
+    }
+    const changed = assignOf([VENDOR, other, KEYED], 'balanced', { codex: Number.POSITIVE_INFINITY }, { worker: 'gemini' });
+    expect(changed.rank(taskOf(LARGE)).map((p) => p.adapter)).toEqual(['gemini']);
+  });
+
+  // S115: the day's dollars hold a task that could land on a key, and a task on plans alone only on what they billed.
+  it('marks the placement that bills your key, and no other', () => {
+    const placed = assignOf([VENDOR, KEYED], 'balanced', {}, { worker: 'raw-openai' }).rank(taskOf(LARGE));
+    expect(placed.map((p) => [p.adapter, p.billed ?? false]).toSorted()).toEqual([['raw-openai', true]]);
+  });
+
+  it('runs light on the key the worker role names', () => {
+    const first = assignOf([VENDOR, KEYED], 'balanced', {}, { worker: 'raw-openai' }).rank(taskOf(SMALL))[0];
+    expect(first).toMatchObject({ adapter: 'raw-openai', light: true });
+  });
+});
+
+
+// The worker model (the owner, 2026-10-16; routed by size 2026-10-18): the task's own spec says its size, its line
+// says whether it is a fix round, and the placement carries the model `auto` resolved — the same one the row names.
+// Made-up models (R18).
+describe('the worker model a task is placed on', () => {
+  const OPUS = 'x-opus-5-5', SONNET = 'x-sonnet-5', HAIKU = 'x-haiku-5-5';
+  const PLAN = declared('codex', { models: [OPUS, SONNET, HAIKU] });
+  const placed = (spec: string, o: { readonly mode?: Mode; readonly pick?: WorkerModel } = {}): string | null | undefined =>
+    createAssign(optionsOf({ adapters: [PLAN], repoPolicy: () => 'full', ...(o.pick === undefined ? {} : { workerModel: () => o.pick ?? 'auto' }) }))
+      .rank({ ...taskOf(spec, o.mode), ...(o.mode === 'review' ? { against: `codex:${OPUS}` } : {}) })[0]?.model;
+  const sized = (size: string): string => `change it\nSpec:\nSize: ${size}`;
+
+  it('places trivial work on haiku, small work on sonnet, a large build and an unsized line on opus', () => {
+    expect(placed(sized('trivial'))).toBe(HAIKU);
+    expect(placed(sized('small'))).toBe(SONNET);
+    expect(placed(sized('large'))).toBe(OPUS);
+    expect(placed(LARGE)).toBe(OPUS);
+  });
+
+  it('places a review on sonnet, and a fix round on opus however small its spec reads', () => {
+    expect(placed(sized('small'), { mode: 'review' })).toBe(SONNET);
+    expect(placed(sized('large'), { mode: 'review' })).toBe(SONNET);
+    expect(placed(fixLineOf({ id: '3', brief: sized('trivial') }, [{ path: 'a.ts', line: 1, severity: 'must-fix', claim: 'wrong' }]))).toBe(OPUS);
+    expect(placed(fixLineOf({ id: '4', brief: sized('small') }, [{ path: 'a.ts', line: 1, severity: 'must-fix', claim: 'wrong' }]))).toBe(OPUS);
+  });
+
+  it('places an explicit pick whatever the size says', () => {
+    expect(placed(sized('large'), { pick: 'sonnet' })).toBe(SONNET);
+    expect(placed(sized('large'), { pick: 'haiku' })).toBe(HAIKU);
+    expect(placed(sized('trivial'), { pick: 'opus' })).toBe(OPUS);
+    expect(placed(sized('trivial'), { pick: 'auto' })).toBe(HAIKU);
+  });
+});
+
+// 2026-11-16: a goal resumed at boot placed its next task before the boot's ask of the sign-ins went out, and a pin the
+// kept list lacked ran on the model it fell back to.
+describe('a task whose pin the kept list lacks', () => {
+  onHost('waits for the boot’s one ask about the pin, and is placed on the pin', async () => {
+    const offered = JSON.stringify({ models: [{ slug: 'gpt-6-astra', visibility: 'list', priority: 1 }, { slug: 'gpt-5.6-luna', visibility: 'list', priority: 2 }] });
+    const door = held(offered);
+    const unasked = (): Promise<never> => Promise.reject(new Error('only the one list door is asked here'));
+    setCatalog({ at: new Date().toISOString(), families: { 'codex-thread': ['gpt-5.6-luna'] } });
+    // The vendor's worker reads its models off the live list, as `workers/codex.ts` does.
+    const codex: Capability = { ...capabilityOf('codex'), get models() { return discovered('codex-thread'); } };
+    const b = await bootScriptedMany([adapterOf(() => async function* () { yield await Promise.resolve(reportEvent('placed')); }, codex)]);
+    const pin = 'codex:gpt-6-astra';
+    const models = asking({ auth: NO_AUTH, bus: createBus(), file: join(await tempDir(), 'models.json'), log: () => undefined, probes: { pick: () => Promise.resolve(null), session: unasked, codex: door.call, messagesKey: unasked, responsesKey: unasked }, picks: savedConfig({ roles: { [b.folder]: { worker: pin } } }) });
+    // The daemon's refresher, with what each pick asked it.
+    const fits: (readonly string[])[] = [];
+    const stop = serveDiscovery({ ...models, fit: (wanted) => { fits.push(wanted); return models.fit(wanted); } });
+    const started: string[] = [];
+    const off = b.bus.subscribe((e) => { if (e.type === 'task.started' && e.taskId === 'p1') started.push(`${e.adapter}:${e.model ?? ''}`); });
+    try {
+      await b.front.chooseRole('worker', pin);
+      // The boot's ask, out and not yet answered.
+      models.now();
+      b.store.ensureTask('p1', 'add a health endpoint', 'implement');
+      const ran = runOne(b, 'p1', 'add a health endpoint');
+      await expect.poll(() => fits).toEqual([[pin]]);
+      expect(started).toEqual([]);
+      door.land();
+      await ran;
+      expect(started).toEqual([pin]);
+      expect(door.calls()).toBe(1);
+    } finally {
+      off();
+      stop();
+      setCatalog(EMPTY_CATALOG);
+      await b.stop();
+    }
+  });
+});

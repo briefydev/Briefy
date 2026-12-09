@@ -1,0 +1,59 @@
+// **Routine news without a model** (task row 62, 2026-10-04). Every landing woke the front's model, and on the owner's
+// store 81 such turns called no tool, 69 of them paid a model ~78 output tokens to re-word a line that already named
+// its next command (first token p50 2.3 s, the whole turn 3.6 s). This boots a front on a model and lands news on its
+// bus: a done task and a merge are said as they landed with nothing sent to the model, and a failure is still its.
+import { describe, expect, it, vi } from 'vitest';
+import { bootWithoutOwnCalls } from './own-calls-fixture.js';
+import { NOTHING_SIGNED_IN } from '../providers/auth.js';
+import { until } from '../workers/fixture.js';
+import { listeningModel, onlyModel } from './model-fixture.js';
+import { withRetryOwner } from './retry-fixture.js';
+import { keepRefusals } from './retry-limits.js';
+
+const WAIT_MS = 5_000;
+/** Every message the model was sent, one a turn. */
+const sent: string[] = [];
+/** What the model answers, whatever it was sent: never the news's own words, so a local answer is told apart. */
+const MODEL_SAID = 'the model reported it';
+/** The one model this machine has: the front opens on it, so nothing here is the offline front's own local answer. */
+const MODEL = 'plan-b:model-b';
+vi.mock(import('../providers/index.js'), async (importOriginal) => ({ ...(await importOriginal()), candidates: () => onlyModel(MODEL, () => listeningModel(sent, () => MODEL_SAID)) }));
+
+describe('the front on a model, woken by news', () => {
+  // Front-door E3: news is never a model's turn — in the 24 h to 2026-10-27 13:00 129 news turns held the chat 22 min.
+  // A failure is said as it is too (its line names `/resume`); the next line typed carries every piece of it.
+  it('says a done task, a merge and a failure as they landed, with no model, and carries them into the next line', async () => {
+    // Not the scripted login every eval boots on: that one is no model either, and is said locally whatever the news.
+    const b = await bootWithoutOwnCalls({ auth: NOTHING_SIGNED_IN, workers: 'none', preferred: MODEL });
+    const news = new Set<string>();
+    const answers: string[] = [];
+    b.bus.subscribe((e) => {
+      if (e.type === 'turn.started' && e.kind === 'event') news.add(e.turnId);
+      if (e.type === 'turn.delta' && news.has(e.turnId)) answers.push(e.text);
+    });
+    sent.length = 0;
+    b.bus.emit({ type: 'task.done', taskId: '3', summary: 'added split', confidence: 1, workerId: 'w', kept: { facts: 0, decisions: 0 }, branch: '', firstDone: false, reviewOf: null });
+    await until(() => answers.length === 1, WAIT_MS);
+    b.bus.emit({ type: 'task.merged', taskId: '3', branch: 'feat/split', files: [], auto: false });
+    await until(() => answers.length === 2, WAIT_MS);
+    expect(sent).toEqual([]);
+    expect(answers).toEqual(['task #3 done — added split · /report 3 has the details', 'task #3 merged · /report 3 has the details']);
+    b.bus.emit({ type: 'task.failed', taskId: '4', message: 'verifier: test failed' });
+    await until(() => answers.length === 3, WAIT_MS);
+    expect(sent).toEqual([]);
+    expect(answers[2]).toBe('task #4 failed — verifier: test failed · /resume 4 tries again from its checkpoint');
+    // …and, where the resume door refuses a bare resume, the step it names (the fourth walk, 2026-11-29).
+    b.store.ensureTask('5', 'mend the note', 'implement');
+    b.store.updateTask('5', { state: 'failed', summary: 'verifier: test failed' });
+    await withRetryOwner(b.store, '5', (l) => { keepRefusals(b, { taskId: '5' }, l, { refused: 'failure', status: 'failed', grant: '' }); });
+    b.bus.emit({ type: 'task.failed', taskId: '5', message: 'verifier: test failed' });
+    await until(() => answers.length === 4, WAIT_MS);
+    expect(answers[3]).toBe('task #5 failed — verifier: test failed · /resume 5 <what holds>');
+    // The model still reads what landed: the next typed turn's state carries every line of it.
+    await b.front.run('what landed?');
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain('task #3 merged · /report 3 has the details');
+    expect(sent[0]).toContain('task #4 failed — verifier: test failed');
+    await b.stop();
+  });
+});

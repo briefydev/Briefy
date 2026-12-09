@@ -1,0 +1,111 @@
+// What a task changed, told whole and read in pieces (2026-09-24, task #83). The diff used to be one blob cut at
+// 60,000 characters: a React app's `package-lock.json` alone was 112 KB, so the cut fell inside it and
+// `package.json`, `vite.config.js` and all of `src/` never reached the pane — which then counted what arrived
+// ("3 files +1752" for 14 files +3810) — nor the one-call review, which said clean about code it never saw.
+//
+// Two rules now. **The list is git's own and never cut**: `--numstat` names every file with its counts, whatever
+// the size. **The bodies are read in pieces**: whole files, up to a budget, and any one file on request. And a
+// file nobody reads is not in either: the owner, on the lock file — "remove package lock, no one cares".
+import { ok, type Result } from './result.js';
+
+type Git = (cwd: string, args: readonly string[]) => Promise<Result<string, string>>;
+
+/** One changed file, as git counts it. A binary file counts `-` on both sides, which is 0 here. */
+export type Changed = { readonly file: string; readonly added: number; readonly removed: number };
+
+/** The lock files a package manager writes and nobody reads: one list, for what a diff leaves out here and for the
+ *  installs kept by lockfile (`workers/kept-install.ts`). */
+export const LOCK_FILES = ['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock'] as const;
+
+/** What no diff here shows: the lock file is written by `npm install`, reviewed by nobody, and was the whole
+ *  budget of the change it came with. It stays in the commit — it pins what `npm ci` installs — just not on
+ *  screen or in a review. Glob, so a workspace's every package drops its own. Every manager's, not npm's alone: a
+ *  pnpm or yarn lock is as long and as unread. */
+const QUIET: readonly string[] = LOCK_FILES.map((name) => `:(exclude,glob)**/${name}`);
+/** The same files, asked for alone. */
+const QUIET_ONLY: readonly string[] = LOCK_FILES.map((name) => `:(glob)**/${name}`);
+
+/** The paths a diff reads: the repo, or one file, and never the quiet ones. */
+export const pathsOf = (only?: string): readonly string[] => ['--', only === undefined ? '.' : `:(literal)${only}`, ...QUIET];
+/** The paths a diff reads when it reads some files of a change, never the quiet ones. */
+export const pathsIn = (files: readonly string[]): readonly string[] => ['--', ...files.map((f) => `:(literal)${f}`), ...QUIET];
+
+/** A rename's counts are followed by two paths, where it was and where it went. */
+const RENAME_PATHS = 2;
+
+const count = (n: string | undefined): number => (n === undefined || n === '-' ? 0 : Number(n));
+
+/** `git diff --numstat -z`: `added\tremoved\tpath\0`, or for a rename `added\tremoved\t\0old\0new\0` — the file
+ *  is where it went, and `from` where it was. */
+const entriesOf = (out: string): readonly (Changed & { readonly from: string })[] => {
+  const parts = out.split('\0');
+  const files: (Changed & { readonly from: string })[] = [];
+  for (let i = 0; i < parts.length; i += 1) {
+    const [added, removed, ...name] = (parts[i] ?? '').split('\t');
+    const path = name.length === 0 ? undefined : name.join('\t');
+    if (path === undefined) continue;
+    const from = path === '' ? (parts[i + 1] ?? '') : '';
+    const file = path === '' ? (parts[(i += RENAME_PATHS)] ?? '') : path;
+    if (file !== '') files.push({ file, added: count(added), removed: count(removed), from });
+  }
+  return files;
+};
+export const numstatOf = (out: string): readonly Changed[] => entriesOf(out).map(({ file, added, removed }) => ({ file, added, removed }));
+
+/** **Where each file a range renamed was before it**, by where it went (walk 5, 2026-11-29): the same file on the base is
+ *  there under its old name — a TypeScript conversion's `test/a.test.js` for its `test/a.test.ts` — and a run of the new
+ *  name on the base ran nothing (`throw-probe.ts`). Renames are asked for whatever the repo's diff settings say; a range
+ *  git cannot read has none. */
+export const renamedIn = async (git: Git, repo: string, range: string): Promise<ReadonlyMap<string, string>> => {
+  const r = await git(repo, ['diff', '--numstat', '-z', '-M', range]);
+  return new Map(r.ok ? entriesOf(r.value).flatMap((e) => (e.from === '' ? [] : [[e.file, e.from] as const])) : []);
+};
+
+/** Every file the range changed, with its counts: the list the pane, its summary line and the review read. */
+export const changedIn = async (git: Git, repo: string, range: string): Promise<Result<readonly Changed[], string>> => {
+  const r = await git(repo, ['diff', '--numstat', '-z', range, ...pathsOf()]);
+  return r.ok ? ok(numstatOf(r.value)) : r;
+};
+
+/** **The quiet files a range changed, with their counts** (the first-run walk, 2026-11-28). Left out of the list as
+ *  well as the bodies, a lock file that was committed read as one that was not: a reviewer held to "a lockfile for the
+ *  new dependency is committed" answered that the change's nine files held none, and filed it as a finding. What is not
+ *  shown still exists, and whoever judges the change is told so (`quietSaid`). */
+export const quietIn = async (git: Git, repo: string, range: string): Promise<readonly Changed[]> => {
+  const r = await git(repo, ['diff', '--numstat', '-z', range, '--', ...QUIET_ONLY]);
+  return r.ok ? numstatOf(r.value) : [];
+};
+
+/** Is this path a lock file (`LOCK_FILES`), wherever it stands in the tree? */
+export const isLockFile = (path: string): boolean => LOCK_FILES.some((name) => path === name || path.endsWith(`/${name}`));
+
+/** **The one short line every surface that counts or lists a change says of its lock files** (walk 2, 2026-11-28: the
+ *  offer and the board said "11 files · +63 −28", the merge line "12 files landed", and the review listed 11 with no
+ *  word of the twelfth): they are part of the change, and left out of the counts and the lists. '' where none changed. */
+export const lockSaid = (files: readonly { readonly file: string }[]): string => {
+  const [one] = files;
+  if (one === undefined) return '';
+  return files.length === 1 ? `and ${one.file} — a lock file, not shown` : `and ${String(files.length)} lock files, not shown: ${files.map((f) => f.file).join(', ')}`;
+};
+
+/** Those files as a judge of the change reads them: in the diff's own form, a header each, so every reader that lists
+ *  a change by its `diff --git` lines (`within`, a review read in parts) names them — and one line where a body would be. */
+export const quietSaid = (files: readonly Changed[]): string =>
+  files.map((f) => `diff --git a/${f.file} b/${f.file}\n(a generated lock file, part of this change: +${String(f.added)} −${String(f.removed)}; its body is left out of every diff here)\n`).join('');
+
+/** A unified diff split where each file's own part begins. */
+const partsOf = (diff: string): readonly string[] => diff.split(/^(?=diff --git )/mu).filter((part) => part !== '');
+
+/** Whole files from the front of a diff until the next would pass `budget` — never half a file, which would
+ *  read as that file's whole change. The first file always comes, so a diff of one huge file still shows it. */
+export const within = (diff: string, budget: number): { readonly text: string; readonly files: number; readonly whole: boolean } => {
+  const parts = partsOf(diff);
+  let used = 0;
+  let files = 0;
+  for (const part of parts) {
+    if (files > 0 && used + part.length > budget) break;
+    used += part.length;
+    files += 1;
+  }
+  return { text: parts.slice(0, files).join(''), files, whole: files === parts.length };
+};

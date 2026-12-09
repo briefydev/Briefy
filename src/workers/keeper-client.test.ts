@@ -1,0 +1,129 @@
+// A room's terminal over the holder's socket (`keeper-client.ts`): a size asked for before the holder has answered is
+// kept and sent once it has. A switch's carry (`rooms.ts relaunch`) was refused there, and the new CLI ran at the default
+// 78×40 under a smaller pane, its top cut off where no wheel could reach it (the owner, 2026-10-14, task 187).
+import { describe, expect, it, vi } from 'vitest';
+import { createBus } from '../core/events.js';
+import { looked, rawSpawn } from './fixture.js';
+import { roomAdapters } from './index.js';
+import { jailFor, type JailSpec } from './jail.js';
+import { residentWorker } from './keeper-client.js';
+import { BOUNDARY_CHANGED, keeperOpen, type KeeperOpen } from './keeper-wire.js';
+import { hearKeeperOn } from './keeper-callbacks.js';
+import { PROTOCOL } from './keeper-place.js';
+import type { RoomNews } from './adapter.js';
+import { spawnEnv } from './env.js';
+
+/** The holder, faked: every call it hears, and the `open` it answers only when the test says so. */
+type Holder = { readonly heard: { readonly method: string; readonly value: unknown }[]; answer: (value: unknown) => void; refuse: (why: string) => void };
+const holder = vi.hoisted((): Holder => ({ heard: [], answer: () => undefined, refuse: () => undefined }));
+
+vi.mock('./keeper-link.js', async () => {
+  const { err, ok } = await import('../core/result.js');
+  const call = (method: string, value: unknown): Promise<unknown> => {
+    holder.heard.push({ method, value });
+    if (method !== 'open') return Promise.resolve(ok(null));
+    return new Promise((resolve) => {
+      holder.answer = (v) => { resolve(ok(v)); };
+      holder.refuse = (why) => { resolve(err(why)); };
+    });
+  };
+  // No holder of an older protocol runs here (scale step 3): every room opens on this daemon's own.
+  return { linkKeeper: () => Promise.resolve(ok({ call, tell: () => undefined, close: () => undefined, finish: () => undefined, live: () => true })), linkOlder: () => Promise.resolve(err('no holder answers')) };
+});
+
+const SPEC: JailSpec = { backend: 'off', worktree: '/tmp/room-9', writable: [], net: 'proxied', home: '/tmp/home', denied: [], guarded: [], vendor: [], scratch: '/tmp/private-room-9', sockets: ['/tmp/private-room-9'], pinned: ['/tmp/private-room-9'] };
+const DEFAULT = { cols: 78, rows: 40 };
+const PANE = { cols: 55, rows: 35 };
+
+const opened = (workerId: string, modelCatalog?: string, told: (news: RoomNews) => undefined = () => undefined): ReturnType<typeof residentWorker> => {
+  holder.heard.length = 0;
+  const adapter = roomAdapters([]).find((a) => a.capability.id === 'claude-code');
+  if (adapter === undefined) throw new Error('no claude-code room door');
+  const options = { ...rawSpawn({ cwd: SPEC.worktree, onPermission: () => Promise.resolve('deny' as const) }), workerId, bus: createBus(), vendorHome: null, jail: jailFor(SPEC) };
+  return residentWorker(adapter, options, { room: { session: 's', resume: false, cli: { file: '/bin/false', version: '2.1.299', note: '', ...(modelCatalog === undefined ? {} : { modelCatalog }) }, token: null, told }, jail: SPEC });
+};
+const resizes = (): readonly unknown[] => holder.heard.filter((h) => h.method === 'resize').map((h) => h.value);
+/** The holder has been asked to open the room, and answers: the program started at `size`. The link and every call on
+ *  it are promises that settle at once here, so a turn of the event loop has heard all they do. */
+const answered = async (size: typeof DEFAULT): Promise<KeeperOpen> => {
+  await looked();
+  expect(holder.heard.filter((h) => h.method === 'open')).toHaveLength(1);
+  expect(resizes()).toEqual([]);
+  holder.answer({ size, live: true, news: [] });
+  await looked();
+  return keeperOpen.parse(holder.heard.find((h) => h.method === 'open')?.value);
+};
+/** The one resize the holder heard: the pane's size, for this room. */
+const sentPane = async (workerId: string): Promise<void> => {
+  await looked();
+  expect(resizes()).toEqual([{ workerId, value: PANE }]);
+};
+
+/** A room opened on the holder, not answered yet: the news it is told, as it comes. */
+const hearing = async (workerId: string): Promise<RoomNews[]> => {
+  const news: RoomNews[] = [];
+  opened(workerId, undefined, (n) => {
+    news.push(n);
+    return undefined;
+  });
+  await looked();
+  return news;
+};
+
+describe('a room’s terminal over the holder', () => {
+  it('carries checked startup model settings through the holder’s parsed packet', async () => {
+    const catalog = '{"models":[{"slug":"new-model","supports_reasoning_effort_updates":false}]}';
+    opened('room-codex', catalog);
+    const packet = await answered(DEFAULT);
+    expect(packet.room.cli.modelCatalog).toBe(catalog);
+  });
+
+  it('keeps a size asked for before the holder answered, and sends it once it has', async () => {
+    const w = opened('room-9');
+    // A switch's carry, at once: taken, not refused, and what the terminal says it is from now on.
+    expect(w.screen?.resize(PANE)).toBe(true);
+    expect(w.screen?.size).toEqual(PANE);
+    // The holder answers: the program started at the default, and is told its pane.
+    const packet = await answered(DEFAULT);
+    expect(spawnEnv({ port: packet.port, jail: jailFor(packet.jail) })['TMPDIR']).toBe('/tmp/private-room-9');
+    expect([packet.jail.sockets, packet.jail.pinned]).toEqual([['/tmp/private-room-9'], ['/tmp/private-room-9']]);
+    await sentPane('room-9');
+    expect(w.screen?.size).toEqual(PANE);
+  });
+
+  it('sends nothing when the size asked for early is the one the program started at', async () => {
+    const w = opened('room-10');
+    expect(w.screen?.resize(DEFAULT)).toBe(true);
+    await answered(DEFAULT);
+    expect(resizes()).toEqual([]);
+    // Open, a later size goes straight out.
+    expect(w.screen?.resize(PANE)).toBe(true);
+    await sentPane('room-10');
+  });
+  // The owner, 2026-12-02: an agent read "failed to resume: exit 143" each time Briefy came back to it. The holder closed
+  // its live program for a changed boundary, that program's end reached the room as its own, and the open was refused.
+  it('opens again at once where the holder closed the old program for a changed boundary, whose end is not the room’s', async () => {
+    const news = await hearing('room-12');
+    // The old program, closed by the holder, says its end before the open is answered.
+    await hearKeeperOn(PROTOCOL)('news', { workerId: 'room-12', news: { kind: 'exit', code: 143, said: '' } });
+    holder.refuse(`${BOUNDARY_CHANGED}; its old process was closed — reopen it on the current settings`);
+    await looked();
+    expect(holder.heard.filter((h) => h.method === 'open')).toHaveLength(2);
+    holder.answer({ size: DEFAULT, live: true, news: [] });
+    await looked();
+    expect(news).toEqual([]);
+    // Its own end, after it is open, is the room's.
+    await hearKeeperOn(PROTOCOL)('news', { workerId: 'room-12', news: { kind: 'exit', code: 1, said: 'died' } });
+    expect(news).toEqual([{ kind: 'exit', code: 1, said: 'died' }]);
+  });
+  // The review of that fix: an end said before the answer is the room's own where the open was not refused — a program
+  // that never started says it before the answer that opened it — and it is said once it is attached, not lost.
+  it('says a room’s own early end once it is attached, where its open was answered', async () => {
+    const news = await hearing('room-13');
+    await hearKeeperOn(PROTOCOL)('news', { workerId: 'room-13', news: { kind: 'exit', code: null, said: 'it never started' } });
+    expect(news).toEqual([]);
+    holder.answer({ size: DEFAULT, live: false, news: [] });
+    await looked();
+    expect(news).toEqual([{ kind: 'exit', code: null, said: 'it never started' }]);
+  });
+});

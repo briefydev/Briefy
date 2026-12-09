@@ -1,0 +1,555 @@
+<div align="center">
+
+# Briefy
+
+**Brief it once: it plans, runs your coding agents, reviews and merges. Or drive any agent CLI yourself, side by side.**
+
+[![ci](https://github.com/briefydev/Briefy/actions/workflows/ci.yml/badge.svg)](https://github.com/briefydev/Briefy/actions/workflows/ci.yml)
+[![license](https://img.shields.io/badge/license-Apache--2.0-d97757.svg)](LICENSE)
+![platforms](https://img.shields.io/badge/runs%20on-macOS%20·%20Linux%20·%20WSL2-11111d)
+![agents](https://img.shields.io/badge/your%20agents-16%20CLIs-3fcdb0)
+
+<br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/film-clay.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/readme/film-paper.svg">
+  <img alt="Briefy filmed from the real client at 1.5× speed: one /plan line becomes three tasks, two workers run at once, a worker's live pane, the checks and a review that finds a must-fix and files the fix, and the work ready to merge" src="docs/readme/film-paper.svg" width="880">
+</picture>
+
+<sub>Filmed from the real client at 1.5×. Scripted workers and a scripted reviewer stand in for the models, so the code,
+the tests and the review's note are scripted; the client, the daemon, the worktrees, the sandbox and the checks are real.</sub>
+
+</div>
+
+Briefy is a terminal cockpit for the coding agents you already use. Type one line. Briefy plans it into tasks,
+runs each on an agent in its own git worktree with every command in your OS's sandbox, holds the result to **your**
+repo's own checks, has it reviewed, by another model where you have one, and hands you a branch to merge.
+
+Or open any of 16 agent CLIs on its own tab, drive it yourself, and let Briefy check what it did.
+
+| You, today | You, with Briefy |
+|---|---|
+| one agent at a time, watching its chat | many at once, each in its own worktree and branch |
+| run the tests yourself | the checks your repo has (its own `test`, `lint`, `typecheck`) decide "done"; with none, the task says so |
+| read every diff alone | another model reviews it where you have one; a must-fix goes back for repair. A trivial change gets no review |
+| type the same nudge after every stop | say it once, as a [rule](#rules-that-stick) |
+| your agent CLI *or* a tool around it | [your CLI runs inside Briefy](#your-agents), and Briefy checks its work |
+
+## Install
+
+Briefy has no release yet, so today it runs from a checkout (needs [bun](https://bun.sh) and Node 24+).
+
+```sh
+git clone https://github.com/briefydev/Briefy.git
+cd Briefy && npm install && npm run link    # puts `briefy` on your PATH
+```
+
+Then run `briefy doctor`. To update a checkout, `git pull && npm install` in it.
+
+**The one-line installer is not live yet.** From the first release on it will be:
+
+```sh
+curl -fsSL https://briefy.sh/install.sh | sh
+```
+
+`scripts/install.sh` is written for that release: it checks the
+release's signature and the binary's checksum, puts `briefy` in `~/.local/bin` and runs `briefy doctor --brief`, and a
+copy installed that way updates itself once a day: it restarts between agent turns, or after two minutes if they are still going
+(`"update": { "auto": false }` in `~/.briefy/config.json` makes that a notice instead). It carries no release key yet, so today it stops with
+`this install script carries no release key yet: nothing installed`.
+
+**The npm package is not live yet either.** From the first release on:
+
+```sh
+npm install -g @briefydev/briefy
+```
+
+npm brings the binary built for your machine. An npm install does not update itself: when a newer release is out,
+`briefy` and `briefy doctor` say so, with the line that updates it, `npm install -g @briefydev/briefy@latest`.
+
+**What you need:**
+
+| | |
+|---|---|
+| macOS, Linux or WSL2 | every worker's commands run in the OS sandbox; on Windows, use WSL2 |
+| git | every task is a branch |
+| a sandbox | built in on macOS. Linux: `sudo apt install bubblewrap`; Ubuntu 24.04 and newer also `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` |
+| one model | one of the two agent CLIs that run tasks ([Your agents](#your-agents)), signed in (Codex with `briefy login chatgpt`), your own API key (`/key`), or a local model on [Ollama](https://ollama.com) |
+| OpenSSH 8.1 or newer | for the one-line install only: it checks the release's signature with `ssh-keygen`. macOS has it; Debian and Ubuntu: `sudo apt install openssh-client` |
+
+`briefy doctor` checks the sandbox program, git and your models: one row each, `✓` ready or `✗` with the fix. It does
+not check the Ubuntu setting or your OpenSSH version. A folder that is not a git repo yet
+is not a `✗`: the `repo` row says how it becomes one.
+The `git` row runs Git through the worker shell environment and shows its path and version, or the original
+failure. Briefy checks Git before starting a worker. If Git is missing from the daemon's PATH, doctor reports it;
+that diagnostic alone does not block worker startup. An installed Git that fails or resolves to a different
+executable in the worker shell still blocks startup. On Linux, the Git check retries with `/bin/sh` if the selected
+shell is missing. On macOS, worker shells preserve the daemon's command path instead of letting shell profiles put
+Apple's Git ahead of a working Git.
+
+**Keep the home path short.** Briefy checks that the full worker socket path fits before its daemon starts,
+including when you set `BRIEFY_HOME`. If it is too long, startup stops and names the byte limit and the fix, a
+shorter `BRIEFY_HOME` such as `/tmp/briefy`; doctor marks the daemon `✗` with the same line. A short symlink to a
+longer directory does not help: Briefy checks the resolved path.
+
+## Start
+
+1. **Open it in your project.** `cd your-project && briefy` starts a background daemon and opens the cockpit. Not a
+   git repo yet? Your first task sets up its safety net (git) itself, on a disk inside your Mac, and says so; `^Z`
+   takes it back. A network share is refused; a USB stick, `/Users/Shared`, an iCloud Desktop or Documents folder, a
+   folder over 2 GB, or a repo with no commits that you made yourself is asked on a card. `/init` makes one any time.
+   Your home folder, a whole disk and a synced folder are never offered.
+2. **Watch the dry run.** On the first open, choose who answers you; the welcome card then says what it found.
+   <kbd>Enter</kbd> runs one whole task on a throwaway repo with a scripted worker: free, and nothing of yours is
+   touched. <kbd>Esc</kbd> skips it; `/tour` runs it any time.
+3. **Say what you want**, in your own words: `add rate limiting to the upload route`. `/plan <line>` shows the tasks
+   before anything runs. With own calls on (the default), chat runs in a coding
+   CLI installed and signed in on its own login, or on your own API key: your first line asks which CLI answers, and no
+   switch stands before it. A key's models stand beside your CLIs in `/model`, for the chat and for tasks; with a key
+   and no CLI, your first line asks which of its models answers. With neither, the welcome card,
+   your first line and `briefy doctor` say so and give the ways on: install a CLI and sign in with it, add a key with
+   `/key`, run a local model on Ollama, or add a model server with `/model add`: each stands in `/model` beside your
+   CLIs. With a ChatGPT plan in Briefy as your chat, your first line asks first whether to keep that chat.
+4. **Watch it work.** Workers on the left, sorted by what needs you; the chat in the middle; the board on the right
+   with **Needs you**, **Working**, **Landing**, **Pull requests** and **Done today**. Below
+   full-auto, a card asks before most risky steps.
+5. **Land it.** For **Add rate limiting to the upload route** (#3), use `/diff 3` to read it, `/merge 3` to merge it,
+   or `/pr 3` for a pull request (needs `gh`).
+
+If Briefy cannot save a startup preference, it reports the write error and starts with the last saved settings.
+
+**From the keyboard.** <kbd>F2</kbd> opens the same new-task form as **+** on the tab strip, including from help,
+files or repositories. In the board list, <kbd>n</kbd> opens it too; <kbd>s</kbd> opens the selected task's model
+and effort switcher. If Briefy cannot list available agents or models, the form shows why.
+The worker menu lists each agent once, with its number shortcut beside its name and its setup status in a
+separate column. The **agents** menu groups open sessions above agents you can start; long descriptions wrap.
+The new-task form also wraps its model, effort and workflow details, with each control still clickable on its displayed row.
+
+**One list to reach everything.** <kbd>Ctrl</kbd>+<kbd>Space</kbd> opens the Deck, Briefy's command palette;
+<kbd>Ctrl</kbd>+<kbd>K</kbd> does too when the chat input is empty. It includes **New task**, **Settings**,
+role model pickers and repositories alongside commands, tasks and files. Browse the whole list with the arrow
+keys or mouse wheel, or type to narrow it. <kbd>Enter</kbd>, <kbd>Tab</kbd> or a click takes an action; command
+and file entries keep their usual completion behavior. A search with no results says **No matches**.
+
+Click the context indicator in the bottom bar to open **Usage & context**. It shows the selected
+connection's account limits, reset times and last report, followed by the current chat's context.
+Context means the messages, files and instructions the AI is working with. Press <kbd>d</kbd> for
+recorded token counts and technical details, or <kbd>Esc</kbd> to close. Missing reports stay unknown;
+recorded token totals are not a percentage of your plan. Native account activity appears only on that
+connection's Details page, labeled with its recording period. The bottom bar uses the same account
+readings as the modal and keeps token totals in Details. Enter opens the agent switcher only when
+the modal shows that action; it does nothing in the normal overview.
+
+`/status` gives a short overview of current work, model, mode and cost. Waiting reasons and permission
+warnings stay visible. Use `/status details` for worker limits, usage breakdowns and baseline comparisons.
+Text clients get a short `/help`; use `/help status` for one command, `/help task` for a group, or `/help all`
+for the complete reference. Questions about the current mode show the current choice and any permission warning.
+
+Chat replies, task titles, notices, retry reasons and decision cards reflow to the pane's current width as you resize
+it. Wrapped task titles stay clickable. Tables wrap within their columns, then stack as labelled fields when the
+pane is too narrow.
+
+When a check reports a named failing test and assertion, the work's failure message puts them before the
+counts and keeps their complete wording.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/cockpit-clay.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/readme/cockpit-paper.svg">
+  <img alt="The Briefy cockpit at work, from the real client: the workers in the sidebar, the chat with two tasks ready to merge and a review that found a must-fix, and the board with what needs you and what is working" src="docs/readme/cockpit-paper.svg" width="880">
+</picture>
+
+<sub>The cockpit at work, a frame of the film. Left: the workers. Middle: the chat, where two tasks are ready to merge
+and a review's must-fix went back for repair. Right: the board — what needs you, what is working, what is landing.</sub>
+
+## How one line becomes a branch
+
+```
+your line
+   ↓  router     commands and rules are handled here, with no model call
+   ↓  front      a question gets an answer; work becomes a task
+   ↓  compiler   the task gets a spec: scope, proof, your rules pinned
+   ↓  worker     builds in its own worktree and branch, every command in the sandbox
+   ↓  checks     YOUR test · lint · typecheck, as the branch it lands on declares them
+   ↓  reviewer   another model reads the diff; a must-fix goes back for repair
+                 (by default, a family with only one model reviews itself, and a task sized
+                 trivial from its words, like "add an MIT LICENSE", gets no review)
+   ↓  you        /diff · /merge · /pr
+```
+
+The reviewer must treat a concrete way around a requested guard as must-fix, even when it is rare. Its one independent check should target an input or lifecycle state the worker did not cover, prefer a concrete finding, and test the production caller when the request is end to end. The check source names the request sentence it tests; speculative risks and missing tests alone remain notes.
+
+- **Done means your checks pass.** They are read from `.briefy.json`, or detected; `/checks` shows them and
+  `/checks write` declares them. A standalone task's check commands are read at the tip of the branch it lands on, so
+  its worker cannot change them by editing `.briefy.json`; a task of planned work, or one with no landing branch,
+  reads them at the commit it started from. Where there are none, the checks found in the task's own copy of the repo
+  (such as a new `test` script) are run. The scripts a command calls are the worker's copy: where a check runs
+  `package.json`'s `test`, a worker that edits that script changes what the check runs, so read such an edit before
+  you merge.
+  A repo with no test, lint or typecheck command has no gate, and the task says so: `no checks in this repo · its
+  commit and summary are reviewed`. Nothing is written into your repo to hide that.
+- **Packs hand a worker the know-how its work needs.** A worker reads none of your settings, so it has no skill for a
+  film, a workbook or a deck. Every worker started on the other vendor's CLI gets Briefy's packs (`video`, `excel`,
+  `presentations`) as that CLI's own skills, with no setup. A repo narrows them (`"packs": ["video"]` in
+  `.briefy.json`) or turns them off (`"packs": []`). Packs are Briefy's own, shipped with it and never fetched. [The detail](docs/how-it-works.md#packs).
+- **A check can keep the files it makes.** Where the result of the work is a file — a rendered video, a built
+  workbook, a deck — give its check `"keeps": ["out/final.mp4"]` in `.briefy.json`. After a green run Briefy copies
+  each named file into its own store (`~/.briefy/artifacts`, under the SHA-256 of the file's bytes, until 30 days
+  after the last task that needs it ends, and for good while it is your only copy of work that is done or taken) and
+  the task's checks say `✓ render kept out/final.mp4 44 KB 1a2b3c4d`.
+  A named file the run did not make turns the check red.
+  An entry may also say what the file is declared to be (`{"file": "out/final.mp4", "seconds": [25, 35]}`): Briefy
+  measures a video itself, and one outside its declaration is refused in its own numbers and not stored. It counts
+  a workbook's sheets, formulas and error cells, a deck's slides and a PDF's pages the same way
+  (`{"file": "out/model.xlsx", "errors": 0}`), and draws a PDF's pages on one sheet.
+  Briefy also saves each kept file in your own project folder, so the film, workbook or deck is on your disk with no
+  GitHub needed: a draft in `Exports/Drafts` as soon as its checks pass, and the version you take (`/merge`, or `m` on
+  its offer, "Keep it as final") in `Exports/Final`. Each name says the project, what the file is, a film's shape, the
+  day and a version: `Exports/Drafts/Spring-Sale_9x16_2026-11-29_v01.mp4`. Briefy never replaces a file there, and
+  keeps the folder out of git. The chat, the board, the offer and `/report` all say where each copy is.
+  [The detail](docs/how-it-works.md#files-a-check-keeps), and [where Briefy saves what it makes](docs/how-it-works.md#where-briefy-saves-what-it-makes).
+- **Failures go to the right repair.** Briefy distinguishes outside-service waits, failures proven already red on
+  the base or main, and regressions caused by the change. Worker retries carry the regressions. Failures proven
+  already red get their own repair only on full-auto, in a repo whose `origin` is on github.com, with `gh` signed in
+  and no rule that refuses a push; on any other dial, the default one included, or in any other repo, Briefy names
+  them and files no repair. Verification, branch watches and PR repair reuse matching work, with one repair per
+  incident, even across affected files and daemon restarts. Independent causes in the same run stay separate;
+  matching error text alone does not combine them.
+  A worker sign-in or usage refusal holds affected tasks behind one shared card for that incident, keeping their
+  selected login and billing route. **Check again** rechecks readiness; **Keep paused** leaves them for you to resume.
+- **One loop.** The lean loop was removed. A `.briefy.json` that still says `"loop": "lean"` reads as before: the
+  key is ignored, the default path runs, and `briefy doctor` says so in one line.
+- **Bigger work gets a plan.** It becomes several tasks, run at once where they don't depend on each other, and lands
+  on one branch. For **Improve uploads** (g1), use `/diff g1`, `/merge g1`, `/pr g1`. When its judge passes,
+  `/merge g1` lands it or `/pr g1` opens one pull request from that branch; nothing goes out until you say so. Only
+  full-auto, switched on for a repo with checks, acts unasked, within your rules and once every task's review is clean
+  too: one pull request if the repo is on GitHub, `gh` is signed in and the merge queue is off, otherwise a merge. Its
+  tasks never go out as their own pull requests.
+  Tasks filed through chat keep that order too: “A, then B using A” queues B until A has landed on the shared branch.
+  Follow-up plans index findings from all of this work's landed investigations, including earlier rounds.
+  Worker briefs keep each finding they act on in full, including its file:line and quoted text.
+  If the planner cannot produce an initial plan, Briefy says why and offers one task with your full requirements.
+  A leading build request stays in implement mode even when it mentions a review or PR; explicit review and
+  investigation requests stay read-only.
+  If the initial planner for **Improve uploads** (g1) fails before tasks are filed, `/resume g1` retries planning
+  from the saved request and your decisions.
+- **Red branches get priority.** When a slot frees, fixes for a red main or planned work's branch run before reviews and new
+  build work, unless you have put a task ahead with `/first`. Alerts and repair briefs name the branch that is red;
+  a repair for planned work lands on its branch.
+- **Done needs a change, and so does a review.** A task whose commits change no file is not done: its worker is told so,
+  and where it says there is nothing to do, the task pauses with that reason. Finished work with nothing a review reads —
+  a lock file alone, a merge that changed no file — says `review: none · no changes to review`. Automatic reviews,
+  `/review` and reviews resumed after a restart all skip it.
+- **Review rounds have a stopping point.** One fix runs unasked. If its re-check still finds a must-fix, Briefy
+  asks you to run one more round, accept with follow-up tasks, or split the work (`/effort high` and above run a
+  second fix before asking). Leaving that card unanswered does not start another round, including after a restart.
+- **A must-fix is shown, and tied to what you asked.** Each one is written as a small test and run. One whose test
+  passes is kept as a note. So is one whose test fails on something nobody asked for: the proof step reads your
+  request, your limits and your later answers, names the line the fault breaks, and says so when there is none. A
+  security hole or data loss always holds work back.
+- **Your dials.** `/mode manual|auto-edits|full-auto|plan` sets how much a worker may do before it asks. A folder
+  starts on full-auto, already switched on; money, secrets and anything outward still ask. Full-auto can
+  also land work: on that default, or once you switch it back on for a repo after moving the dial (↵ on full-auto in the dial, or `/mode full-auto` typed yourself;
+  no card asks, and the chat, an agent or a script only moves the dial), Briefy merges a worker's task or planned work by
+  itself when its checks and review pass; until then finished work waits for your `/merge`. With `origin` on GitHub,
+  `gh` signed in and the merge queue off, it pushes the branch, opens a pull request and merges that on GitHub, unless
+  branch protection holds it; say `never push` first and it merges only on your machine.
+  `/effort low…max` trades speed for care. `/tests on` has another model write failing tests before a
+  worker builds (off by default). `/review off` skips the review.
+- **Steer while it runs.** For **Add rate limiting to the upload route** (#3), use `/tell 3 <words>`, `/pause 3`,
+  `/resume 3`, `/kill 3`; `/switch 3 <model>` moves a running task to another model.
+  `/tell` reaches planners and reviewers at a checkpoint too; a resumed planner or reviewer
+  keeps its full original brief and your steering. `/pause g1` holds **Improve uploads** (g1) even while it is still planning;
+  `/resume g1` carries it on. A worker near its task's leg or token cap is told to save what
+  it has and end there, including on its first turn after a resume.
+  Stopping a planning or other read-only task with `/kill` reports `killed by you: stopped with /kill`, without
+  treating your stop as a recurring failure to fix.
+- **A clean stop finishes saving.** A normal daemon shutdown waits for active reviews, PR polling and repair
+  publication, and finishes saving task and conversation records before closing storage. Review feedback
+  interrupted by the stop stays visible on its task as `not delivered`.
+- **Worker records stay with the task.** Research notes, plans, handoffs and deferred work belong in reports or
+  follow-up tasks; commits adding those records are refused. Requested product docs and assets belong in the repo.
+- **A silent start has a limit.** A worker with no activity at the start of a turn is
+  interrupted after five minutes; a card waiting on you holds the clock. Before work has begun, Briefy allows at most
+  two silent attempts across the available routes, then reports the failure and waits for you. For **Add rate limiting
+  to the upload route** (#3), `/resume 3` gives it no new attempts: the task stays paused, and Briefy says to ask for
+  the work again, which files it as a new task. Work already done stays in its checkout or on its branch.
+- **A task held for your word goes on with it.** When #3's checks hold or refuse its report, or it stops on a
+  conflict in its own brief, `/resume 3 <what holds>` carries it on with your words; a bare `/resume 3` is refused and
+  says so. With its corrections spent, ask for the work again.
+
+In depth — merges and conflicts, processes, context and memory: [docs/how-it-works.md](docs/how-it-works.md).
+
+## Your agents
+
+Sixteen agent CLIs open inside Briefy, each on its own real screen, in its own worktree, with every command it runs
+inside the sandbox. Codex and one more vendor's CLI also run as Briefy's own workers. The other fourteen open only as
+yours, and each needs a key or token first, given with `/drive login <cli>` or in the **+** form. Being signed in to
+the CLI already is not enough to open it. `aider`, `pi`, `crush` and `goose` need none of their own while `/key` shows
+the other vendor's API key on. The fourteen:
+
+`gemini` · `copilot` · `cursor` · `opencode` · `amp` · `aider` · `kilo` · `pi` · `droid` · `qwen` · `kimi` · `grok` ·
+`crush` · `goose`
+
+Vibe is no longer offered pending Mistral's written authorization; saved choices remain readable and show a notice.
+
+```
+/drive codex                          your own Codex in a tab, holding every key you type
+^Q                                    the keys back to Briefy; Codex keeps running · ^A a goes back in
+/done                                 typed in Briefy after ^Q: what it committed, your checks, another model's review
+/turns · /undo · /again <cli>         every turn kept · put files back · try a turn again on another CLI
+/drive race codex gemini <prompt>     two CLIs on one prompt; checks and review pick the winner, or you do
+```
+
+While a CLI's tab is in front, everything you type goes to that CLI, a line starting with `/` included: press **^Q**
+first (or the chord `~/.briefy/keys.json` binds instead), then type Briefy's command. While a CLI, or a worker's
+terminal you opened with `^A a`, holds the keys, the bar under it says that key: `ctrl+q to Briefy`, spelled as
+`keys.json` binds it. A narrow window gives that hint up first and keeps its facts.
+
+The opening prompt is kept as turn 1 too: `/turns <task> 1` shows its file diff once it finishes.
+
+Inside agent panes, decorative callout borders use continuous lines so they stay joined between terminal rows.
+Solid blocks in artwork and meters also fill their whole cell, so font line spacing cannot cut through them.
+Text and partial-block shapes stay intact. Dimmed, blinking and animated blocks keep their original paint.
+
+Agent tabs, the agent chooser and the model menu use bundled brand images when the terminal supports
+Kitty graphics, inline images or measured sixel. No custom font is needed. Unknown brands, plain-text
+terminals and screen-reader mode keep readable text. Icons that do not fully fit also stay as text.
+The images follow the same resize and placement handling as other pictures. Agent panes keep the CLI's
+own artwork. A running client must be reopened from the updated installation to load rendering fixes.
+
+Ghostty's `xterm-ghostty` identity enables full colour and compact brand images even when `COLORTERM`
+or `TERM_PROGRAM` is missing. Terminal.app keeps its 256-colour palette and readable text icons.
+`NO_COLOR` and explicit `BRIEFY_CAPS` choices still apply. Inside tmux or screen, colour depth follows
+the multiplexer’s `TERM` and `COLORTERM` rather than an inherited Ghostty name.
+
+**Logins stay theirs.** Each CLI keeps its own login: Briefy never reads, copies or forwards one. An API key you give
+Briefy (`/key`) is sealed on this machine and normally reaches an agent as a placeholder, swapped in at Briefy's own door.
+Cursor rooms receive your key through the CLI's documented `CURSOR_API_KEY`; the CLI handles authentication, and Briefy
+masks the key in terminal recordings, frames and room news.
+Codex can run on your ChatGPT plan through OpenAI's Sign in with ChatGPT (`briefy login chatgpt`). The browser page says Briefy has
+your plan only once OpenAI has issued the token. Where OpenAI turns the sign-in down, Briefy asks once more in the same
+tab, as OpenAI's page for apps says to, and OpenAI's page then says why: a plan that apps may not use (a Free plan, when
+this was tried) ends there, and nothing is kept. Local models on
+Ollama and any OpenAI-compatible server (`/model add <name> <url>`) work too. `/model` opens the picker, one
+tab per role; `/models` prints every model and what each role runs on, including the model smaller tasks run on;
+`/role reviewer <model>` changes one.
+
+Codex agent tabs check the installed CLI's model settings before opening and send effort settings in the format accepted by
+the sharing connection. Model and effort choices stay yours, including when reopening a saved session. After this
+update, existing rooms move to the updated background process when idle; busy turns continue on their current process.
+
+Goal completion checks prefer that reviewer when none of the goal's writers used its model, with own calls on or
+off. The goal judge's row keeps a note naming the chosen model and the reason for its selection, even after later row writes.
+If `/model add` cannot save an endpoint, it reports the write error and leaves the previous configuration in place.
+
+Integrated plan chat applies with own calls off and is off by default; enable it in Settings → models or with `/settings plan-chat on`. Earlier saved plan-chat choices remain enabled. With own calls on, an installed CLI's own chat row needs no switch. Workers and CLI rooms keep their own login behavior.
+
+## Rules that stick
+
+```
+never touch the legacy folder
+when codex finishes a turn, say run the tests and fix what fails
+```
+
+A rule Briefy can match is compiled into something that holds, a check the gate runs or a hook that refuses the call or
+asks you. Any other is kept as advice, and the reply says so. Both are pinned into every applicable brief after. `in every project` or `for the team:` widens one; a team rule is committed to `.briefy.json`.
+
+A rule judges what is done, not what is said. An edit or a command that touches what the rule names is refused; a
+brief, a question or a note that only mentions it is not. `/override m<number> <why>` (the rule's id as `/memory` lists it, `m17`) lets one act through once.
+
+Rules and facts kept for particular planned work apply only to its tasks. Decisions learned from its workers stay with
+that work in briefs and reviews; tasks in other planned work, or standalone tasks, do not inherit them.
+`/memory` shows whether a fact applies to particular planned work, this repo or everywhere.
+
+An instruction or reference kept for particular planned work reaches only its plan, implement, fix and review tasks,
+even when their wording differs. Instructions kept without that scope still follow topic recall.
+Each task also gets up to three past lessons that match its work.
+
+A **when-rule** acts when an agent's turn ends. On your yes, Briefy first tries it on your agents' past sessions on
+this machine and shows how often it would have fired; then you choose whether it drafts the words or sends them.
+`/memory` lists what Briefy keeps, `/why` says where a rule came from, `/forget` drops one.
+
+## Beyond the terminal
+
+- **Your browser, signed in as you.** Ask, *"check that the pricing page lists three plans"*, and Briefy
+  works out the clicks through its extension, a Chromium debug port, or a browser of its own (`/browser`). A risky
+  press like *Delete*, *Send* or *Pay* waits for you. `/login <site>` keeps a password sealed; the model never sees it.
+  `/browser pair` writes one small helper file into your browsers' own folders, so the extension can find Briefy;
+  nothing is written there before you ask.
+  When a target check detects a change before a press, recovery needs a fresh decision on the current page and follows your
+  selected permission mode. An unfinished interaction can request another observation within the same goal's
+  limits; that request never counts as proof that the goal is done.
+  Actions tied to an observed element keep its original meaning through later page reads and mouse positioning.
+  A changed or expired observation requires a fresh decision; moving an unchanged element does not.
+  Controls marked “select by exact value” can select a requested value from their explicitly linked listbox.
+  An already-open listbox can be selected without pressing or editing its hidden or covered opener.
+  Duplicate matches, changed targets and unsupported popup styles stop for a fresh decision.
+  Pages already open before this feature was installed need a reload to load its browser helpers.
+  Saved browser flows need checks of the final page's content to finish without another model check.
+  Reaching a URL alone is not proof of success, including when a flow worked before.
+- **Your phone.** `briefy pair` shows a QR. The board and every card that needs you reach your phone sealed end to end
+  (AES-256-GCM), under a key the relay never sees. `briefy relay` runs the relay on your own network instead.
+- **Another machine.** `briefy --host you@workstation` opens the cockpit here on that machine's daemon, over your own
+  ssh. Its tasks, sandbox and logins stay there.
+- **Your other agents and scripts.** `briefy mcp` makes Briefy an MCP server (`say`, `wait`, `board`);
+  `briefy say "<line>" --wait --json` files work from a script; [docs/sdk.md](docs/sdk.md) covers the socket API.
+- **Work that arrives by itself.** `/every night <line>` runs a line on a clock; `/linear` turns labelled Linear issues
+  into tasks; `/slack` brings Briefy into a Slack DM.
+
+### Turning a feature off
+
+Each of these is on until you turn it off, and `on` brings it back. Nothing is deleted, and what was already kept stays.
+
+| Line | What stops |
+|---|---|
+| `/settings films off` | Pull requests open with no before/after video, and no card offers one. |
+| `/settings phone off` | This machine stops dialing the relay; `briefy pair` says it is off. Your pairing keys stay. |
+| `/settings files off` | A check keeps none of the files it declares (it says so), and a chat line's files are not measured. |
+
+Each line answers with what it stops. The next-line guess has its own word (`/suggest off`), and so has the Mac menu bar
+(`briefy menu off`). A race, a schedule, the dry run and browser work start only when you ask for them.
+
+## Commands
+
+Type `/` to find a command. Commands that need a target open a searchable form with the current task, model, or connection details. Enter continues; Esc goes back. Complete commands with arguments still work as shortcuts.
+
+In `/mode`, arrows preview a choice, Enter applies it, and Esc keeps the current mode. Long results open in reading tabs. Use Page Up/Page Down to read and Esc to return to the form or Settings. Memory and model lists support `/` to search. Settings offers `?` for the full help or error message.
+
+In the terminal UI, `/review <task>` opens the saved findings and diff without starting a reviewer. Use `/review <task> again` when you want a fresh review that spends usage.
+For a long review, Page Up and Page Down move through its contents; Home and End reach either end. The review facts and action keys stay visible. Arrow keys move between hunks and start each new hunk at the top.
+
+Command text fields keep the full text you paste, including line breaks and indentation. Arrow keys move the cursor, Home/End reach the line's ends, and Shift highlights text for replacement. Delete removes the next character; Backspace removes the previous one. Shift+Enter adds a line, and Enter keeps the field. Long fields scroll with the cursor so their controls stay visible when you resize the window.
+
+Task, agent, rename, and message forms use the same draft editing: Left/Right move the cursor, Home/End reach the line's ends, Shift selects text, and Ctrl+_ undoes an edit. Changing workers or models keeps your draft and its insertion point. Long pastes appear as a compact label; submitting sends their full contents.
+
+Reloading the client keeps an open form's purpose, selected agent and model, cursor, selection, and pasted text. It does not submit the form. A typed API key must be entered again after reload; an interrupted request shows a reminder to check its result before retrying.
+
+| In your shell | |
+|---|---|
+| `briefy` | open Briefy in this repo (starts the daemon if needed) |
+| `briefy doctor` | what is ready, what is missing, and how to fix it |
+| `briefy pair` | pair your phone |
+| `briefy --host <machine>` | the cockpit on another machine's daemon |
+| `briefy say "<line>"` · `briefy mcp` | hand work to Briefy from a script or another agent |
+| `briefy login chatgpt` | Sign in with ChatGPT for Codex |
+| `briefy update` · `briefy restart` · `briefy stop` | update an installed release now (a checkout answers with its own pull line) · restart the daemon (open windows reconnect by themselves) · stop it (refused while a task holds a worker, naming it; open windows say Briefy was stopped and start it again only when you press S there) |
+| `briefy menu on` · `briefy menu off` | on a Mac, the daemon shows Briefy's mark (the b and pink cursor) in the menu bar: what it is doing, and **Stop Briefy** (asks first when work would be cut, then stops it with `--force`). The menu has no hide; `off` hides it from a terminal and `on` brings it back within seconds. Only the daemon on `~/.briefy` shows one, so a test run or a second daemon does not |
+| `briefy install` · `briefy uninstall` | start the daemon at login and again after a crash (launchd / systemd); it still exits after 15 minutes with nothing connected or at work |
+| `briefy lid on [--battery]` · `off` · `status` | macOS: keep work running with the lid closed — off until you turn it on (one admin prompt); on the charger only unless `--battery` (then above 10%). A small root job holds sleep off only while Briefy's heartbeat is fresh, so sleep comes back within 30 s of the work ending, a crash or a reboot, and on low battery or heat |
+
+| Inside Briefy | |
+|---|---|
+| `/plan <line>` | plan your words into tasks and show them first |
+| `/diff` · `/merge` · `/pr` | read, land or open a pull request for a task or planned work |
+| `/tell` · `/pause` · `/resume` · `/kill` | steer a running task |
+| `/drive <cli>` · `/done` | drive your own agent CLI, then have it checked |
+| `/review` · `/checks` | a task's review · what a task here must pass |
+| `/mode` · `/effort` · `/tests` | how much a worker may do · how careful · tests first or not |
+| `/model` · `/models` · `/role` · `/key` | which models answer and work · your API keys |
+| `/memory` · `/why` · `/forget` | what Briefy keeps for you |
+| `/settings` · `/help` | every setting · every command |
+
+## Safety
+
+- **The sandbox.** Every command a worker or agent runs is in the OS's own sandbox: seatbelt on macOS, bubblewrap on
+  Linux. The kernel refuses its writes outside the worktree, temp folders, package caches and the agent's own home and
+  git files. Some agents' own process runs outside it
+  ([the table](docs/how-it-works.md#what-briefy-can-control-on-each-route) says which).
+- **The proxy.** A worker's sandboxed commands reach the web only through Briefy's proxy; a chat command you approved
+  reaches https sites directly. A host passes if it is on a short
+  list (model APIs, package registries, git hosts), allowed for this repo, or allowed on a card you answered.
+  HTTP cards name the URL's host and port; approvals cover that port only, and the list covers HTTP 80 and HTTPS 443.
+  Unreadable request authorities are refused without a permission card.
+- **Your logins, never Briefy's.** See [Your agents](#your-agents). Your own CLIs' login
+  files are hidden inside the sandbox. A sign-in you make inside an agent's tab can stay in that agent's own home.
+- **What Briefy itself calls out to, and how to stop it.** No telemetry. Beside the models and CLIs you chose (a key
+  you gave is asked for its vendor's model list): once a day it asks `briefy.sh` whether a newer release is out, and an
+  install made with the one-line installer then updates itself between agent turns; and once a day it fetches a public
+  price list (models.dev, else LiteLLM's file on GitHub, about 5 MB) so a key's models can show a price. In
+  `~/.briefy/config.json`, `"update": { "check": false }` stops the first, `"auto": false` makes it a notice instead of
+  an update, and `"prices": false` stops the second. The phone relay and push gateway are reached only after you pair
+  a phone; the local vision model and the Android helper are downloaded only when you ask for them.
+- **What Briefy writes into your repository's git settings.** Two things, both in the repository's own `.git/config`,
+  never in your global one. `briefy.id`: a random mark that ties this checkout to its memory under `~/.briefy`, written
+  when Briefy first opens there. And, before a task first commits there, `user.name` and `user.email`, copied from the
+  identity git already uses for you (a worker's sandbox cannot read your home's git settings); where git has no
+  identity at all, `briefy <briefy@localhost>`. A repository that names its own identity is left as it is. The copy
+  stays if you later change your global identity: `git config --local --unset user.name` and the same for `user.email`
+  remove it.
+- **A look first, then a card.** The chat first tries a command in a locked box, with no card (not a line you typed as
+  that command, one left running, or one that names a web address): your checkout is
+  read-only (temp folders, ignored build folders and package caches stay writable) and nothing past this machine can be
+  reached (on a Mac, anything listening on this machine can be; on Linux, not even that). If the box turns anything
+  away, or it opens an app, reads your processes or the clipboard, or plays sound, a card shows the exact command
+  first. On your yes, or when the line you typed is that command, it runs as you, outside the box, with your full
+  reach, as a terminal agent runs a command you allowed: it can write your checkout and drive your apps. A command
+  left running takes a card unless the line you typed is that command. Never from a phone. On Briefy's own news only
+  the look runs; on full-auto a card still comes first.
+- **The gate's commands can't be edited by the work.** A worker that edits `.briefy.json` changes nothing it is checked
+  by (see [How one line becomes a branch](#how-one-line-becomes-a-branch)); the scripts a command calls are its own
+  copy. Git hooks or config a worker wrote are ignored.
+- **The repo's config kept out.** Wherever a CLI allows it, an agent does not load the repo's own hooks, settings or MCP
+  servers.
+
+## Honest limits
+
+- **One machine's memory.** One daemon and one SQLite file per machine; `--host` reaches another machine's daemon,
+  but there is no shared team memory yet.
+- **Exported keys.** A program can read keys `export`ed in the shell that started it; no sandbox stops that. Keep
+  secrets out of shells where you run code you don't trust.
+- **One CLI runs outside the sandbox.** The other CLI Briefy runs as a worker must read your own login, which only it
+  may do, so its own process runs as you run it. Every command it starts is in the sandbox, and its file tools are
+  held to the same lines by a hook.
+- **Spend ceilings are advisory, and controls differ by route.** No agent route enforces a maximum per action, so a
+  ceiling stops new work once reported usage reaches it and a running turn can pass it. No route can be steered
+  mid-turn, and some cannot be stopped mid-turn. [The table](docs/how-it-works.md#what-briefy-can-control-on-each-route)
+  says which.
+- **Not every CLI can ask you.** Aider and Amp have no hooks Briefy can use, so the sandbox is their only wall. Some
+  others can refuse a call but not ask you about it.
+- **Not every CLI keeps a repo's config out.** Crush, Droid and Amp load a repo's own settings and servers, Goose
+  its plugins, Aider its `.aider.conf.yml` and Pi its `.pi/settings.json`. Copilot, Cursor, Kimi and Grok load a repo's
+  hooks or servers once you trust the folder on their own screen.
+- **One model family can grade itself.** The reviewer defaults to your model family's
+  *other* model. A family with only one model reviews itself; `/models` says so, and `/role reviewer <model>` crosses
+  to another.
+
+## Contributing
+
+Pull requests are welcome. On your first one, a bot asks you to sign the
+[Contributor License Agreement](.github/CLA.md) with one comment; it is the Apache Foundation's, adapted.
+[AGENTS.md](AGENTS.md) holds the rules every change here follows, by a person or an agent. A security problem goes
+in private, never in an issue: see [the security policy](.github/SECURITY.md).
+
+To run one test file:
+
+```sh
+bun --bun node_modules/vitest/vitest.mjs run --configLoader runner src/core/intent.test.ts
+```
+
+Submit a branch and pull request into main. PR CI runs static checks and the nearest tests; full tests and evals
+run in batches on main. Follow [AGENTS.md](AGENTS.md) for the single check pass appropriate to your workflow; do not
+run the full suite or gate locally.
+
+
+The model picker keeps named native Codex models available when installed CLI chat is selected.
+The installed Codex chat connection and Briefy's native Codex worker login are separate: choose a
+named native model for workers or reviewers. The picker preserves each role's saved model.
+If a separate Briefy instance detects Codex but has native login off, the picker explains the setup step;
+it does not enable a login or copy another instance's settings automatically.
+
+## Authorship
+
+Briefy is a solo project by **Vicky Prasad** ([@vickyshaw29](https://github.com/vickyshaw29)), who set the direction
+and the bar. It is built the way it works: by AI coding workers, none of them trusted, every claim re-checked by the
+gates in this repo and every diff read by a second model.
+
+## License
+
+Apache-2.0: see [LICENSE](LICENSE). Contributions come in under the [Contributor License Agreement](.github/CLA.md).
+
+The compiled binary also carries other projects' code: the Bun runtime and the npm packages Briefy is built on.
+Their licences and notices are in `THIRD-PARTY-NOTICES.txt`, a file on each
+[release](https://github.com/briefydev/Briefy/releases) beside the binaries.
+
+The workers list starts with **Working** selected. Click the text dropdown in its header or press Ctrl+A, then F to choose Working, Needs input, Idle, Done, Failed, or All. Use arrow keys and Enter to select; Escape closes the menu. Idle is separate from paused and finished workers, which remain available under All. Scrollable panes use a thin grey position marker with no visible track.

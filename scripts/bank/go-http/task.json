@@ -1,0 +1,5 @@
+{
+  "what": "Go HTTP handler and tests",
+  "git": "repo",
+  "prompt": "Add two endpoints to the HTTP server in main.go: GET /health answers {\"status\":\"ok\"}, and GET /sum?a=2&b=3 answers {\"sum\":5} for integers a and b; a missing or non-integer a or b answers HTTP 400. Both answer with Content-Type application/json. Keep NewMux() as the place the routes are set up, and add Go tests."
+}

@@ -1,0 +1,72 @@
+// A resident process cannot decide a new rule or browser action from an old daemon's state.
+import { z } from 'zod';
+import { planHeard } from '../providers/plan-limits.js';
+import { stampedSchema } from '../core/events.js';
+import { err, ok, type Result } from '../core/result.js';
+import type { RoomSpawn, SpawnOptions } from './adapter.js';
+import { answerAsk, askSchema } from './browser-asks.js';
+import { keeperLimit, keeperNews } from './keeper-wire.js';
+import { openaiPlanState, openaiToken } from './openai-plan.js';
+import { PROTOCOL } from './keeper-place.js';
+
+const MAX_PORT = 65535;
+/** A permission request as `describePermission` made it on the holder. */
+const permissionShape = z.object({ tool: z.string(), input: z.unknown(), what: z.string(), blastRadius: z.string(), reversible: z.boolean() });
+
+/** `protocol`: the holder the room is on (scale step 3), so a holder lost tells its own rooms alone. */
+type Callbacks = { readonly options: SpawnOptions; readonly room: RoomSpawn; protocol: number };
+const callbacks = new Map<string, Callbacks>();
+type Handle = (value: unknown, at: Callbacks, signal?: AbortSignal) => Promise<Result<unknown, string>>;
+const handles: Readonly<Record<string, Handle>> = {
+  judge: (value, at) => {
+    const call = z.object({ tool: z.string(), input: z.unknown() }).parse(value);
+    return Promise.resolve(ok(at.options.forbid(call.tool, call.input)));
+  },
+  egress: async (value, at) => {
+    const call = z.object({ host: z.string(), workerId: z.string(), port: z.number().int().min(1).max(MAX_PORT).optional() }).parse(value);
+    return ok(await at.options.allowHost?.({ host: call.host, workerId: call.workerId, ...(call.port === undefined ? {} : { port: call.port }) }) ?? false);
+  },
+  browser: async (value, at, signal) => {
+    const call = z.object({ ask: askSchema }).parse(value);
+    return ok(await answerAsk(at.options.browser, call.ask, signal));
+  },
+  // A room's permission dialog, as a card (`room-terminal.ts permitted`): your allow or deny, or null to leave it to the Mac.
+  permission: async (value, at, signal) => {
+    const call = z.object({ req: permissionShape }).parse(value);
+    return ok(at.room.permit === undefined ? null : await at.room.permit(call.req, signal ?? new AbortController().signal));
+  },
+  news: async (value, at) => {
+    const call = z.object({ news: keeperNews }).parse(value);
+    return ok(await at.room.told(call.news) ?? null);
+  },
+  event: (value, at) => {
+    const call = z.object({ event: stampedSchema }).parse(value);
+    at.options.bus.emit(call.event);
+    return Promise.resolve(ok('heard'));
+  },
+};
+
+export const registerKeeper = (options: SpawnOptions, room: RoomSpawn): { readonly unregister: () => void; readonly on: (protocol: number) => void } => {
+  const at: Callbacks = { options, room, protocol: PROTOCOL };
+  callbacks.set(options.workerId, at);
+  return { unregister: () => { if (callbacks.get(options.workerId) === at) callbacks.delete(options.workerId); }, on: (protocol) => { at.protocol = protocol; } };
+};
+/** What the daemon answers the holder of `protocol`. */
+export const hearKeeperOn = (protocol: number) => async (method: string, value: unknown, signal?: AbortSignal): Promise<Result<unknown, string>> => {
+  if (method === 'limit') { planHeard(keeperLimit.parse(value)); return ok('heard'); }
+  if (method === 'lost') {
+    for (const at of [...callbacks.values()].filter((c) => c.protocol === protocol)) {
+      await at.room.told({ kind: 'exit', code: null, said: 'the room holder disconnected; its terminal is unavailable' });
+      at.options.bus.emit({ type: 'worker.screen', workerId: at.options.workerId, seq: 0 });
+    }
+    return ok('disconnected');
+  }
+  if (method === 'token') {
+    const ask = z.object({ turnedAway: z.string().nullable() }).parse(value);
+    return ok({ token: await openaiToken(ask.turnedAway ?? undefined), ...openaiPlanState() });
+  }
+  const who = z.object({ workerId: z.string() }).parse(value);
+  const at = callbacks.get(who.workerId);
+  const handle = handles[method];
+  return at === undefined || handle === undefined ? err('the daemon has not reattached this room') : handle(value, at, signal);
+};

@@ -1,0 +1,255 @@
+import { fakeDone } from './completion-fixture.js';
+// Best of N, chosen by evidence (`race.ts`): one attempt per worker model, each pinned; the best settled one goes out,
+// and each other one is told why it lost.
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ok } from '../core/result.js';
+import type { KeptFile, Stamped } from '../core/events.js';
+import { bootHarness, noTasks } from './fixture.js';
+import type { Profile } from './modes.js';
+import { NO_CLIENT, WITHDRAWN } from './ask.js';
+import { createRaces, raceOf, startRace } from './race.js';
+import { deckKept } from './task-fixture.js';
+import type { AdapterId } from '../workers/adapter.js';
+
+const racing = (h: ReturnType<typeof bootHarness>, adapters: readonly AdapterId[]): { readonly pins: string[]; readonly started: string[]; readonly said: ReturnType<typeof startRace> } => {
+  const pins: string[] = [];
+  const started: string[] = [];
+  const tasks = { ...noTasks, adapters: () => adapters, pin: (id: string, a: string) => { pins.push(`${id}:${a}`); return ok(''); }, start: (id: string) => { started.push(id); } };
+  return { pins, started, said: startRace({ store: h.store, bus: h.bus, tasks }, 'add a dark mode toggle') };
+};
+
+const lastWord = (seen: readonly Stamped[], id: string): string => seen.filter((e): e is Extract<Stamped, { type: 'task.alert' }> => e.type === 'task.alert' && e.taskId === id).at(-1)?.detail ?? '';
+
+const reviewed = (h: ReturnType<typeof bootHarness>, id: string, blocking: number): void => {
+  h.bus.emit({ type: 'task.reviewed', taskId: id, reviewTaskId: '', adapter: 'x', blockers: blocking, blocking, fixTaskId: '', findings: [] });
+};
+
+/** Two attempts racing on a fresh harness, and a merge that notes what it merged. */
+const twoRacing = () => {
+  const h = bootHarness();
+  racing(h, ['codex', 'raw-openai']);
+  const merged: string[] = [];
+  return { h, merged, merge: (id: string) => { merged.push(id); return Promise.resolve(ok('opened')); } };
+};
+
+/** A race of two with the coordinator on, played by `play`: what it merged, and the harness. */
+const raced = async (play: (h: ReturnType<typeof bootHarness>) => void, passed?: Readonly<Record<string, number>>): Promise<{ readonly h: ReturnType<typeof bootHarness>; readonly merged: readonly string[] }> => {
+  const { h, merged, merge } = twoRacing();
+  const cross = passed === undefined ? {} : { cross: () => Promise.resolve(new Map(Object.entries(passed))) };
+  const races = createRaces({ store: h.store, bus: h.bus, merge, ...cross });
+  play(h);
+  await new Promise((r) => setTimeout(r, 0));
+  races.stop();
+  return { h, merged };
+};
+
+describe('a race', () => {
+  it('files the work once per worker model, each pinned to its own', () => {
+    const h = bootHarness();
+    const r = racing(h, ['codex', 'raw-openai']);
+    expect(r.said.ok && r.said.value).toBe('race r1: #1 on codex · #2 on raw-openai — the best by evidence goes out, the rest are told why they lost; where each makes a result to look at, you pick');
+    expect([r.pins, r.started]).toEqual([['1:codex', '2:raw-openai'], ['1', '2']]);
+    // One worker model signed in races two tries on it; none has nothing to race.
+    const alone = racing(bootHarness(), ['codex']);
+    expect([alone.said.ok && alone.said.value.startsWith('race r1: #1 on codex · #2 on codex — '), alone.pins]).toEqual([true, ['1:codex', '2:codex']]);
+    expect(racing(bootHarness(), []).said).toEqual({ ok: false, error: 'a race needs a worker model signed in — this machine has none' });
+  });
+
+  it('ships the attempt with the fewest must-fix once all have settled, and tells the other why it lost', async () => {
+    const { h, merged } = await raced((h) => {
+      expect(fakeDone(h.store, '1', { costUsd: 0.2 }).ok).toBe(true);
+      expect(fakeDone(h.store, '2', { costUsd: 0.5 }).ok).toBe(true);
+      reviewed(h, '1', 2);
+      reviewed(h, '2', 0);
+    });
+    expect(merged).toEqual(['2']);
+    expect(lastWord(h.seen, '1')).toContain('race r1: lost to #2 — 2 must-fix left');
+    expect(lastWord(h.seen, '2')).toContain('race r1: won — 0 must-fix left');
+  });
+
+  // Task row 32, lever 7: running beats reading — a rival's tests passed outranks a review's count.
+  it('ranks the attempt that passes its rival’s tests above the one its review liked better', async () => {
+    const { h, merged } = await raced((h) => {
+      expect(fakeDone(h.store, '1').ok).toBe(true);
+      expect(fakeDone(h.store, '2').ok).toBe(true);
+      reviewed(h, '1', 1);
+      reviewed(h, '2', 0);
+    }, { '1': 1, '2': 0 });
+    expect(merged).toEqual(['1']);
+    expect(lastWord(h.seen, '2')).toContain("lost to #1 — passed 0 of 1 rivals' tests · 0 must-fix left");
+  });
+
+  // Seen live, 2026-11-29, in both orders: a review's must-fix now goes back into the attempt's own session, with no
+  // fix task. Read first, that attempt ran on and the race — which heard only reviews — never decided. Read last, the
+  // race named a winner 40 ms after the attempt was told what to fix.
+  describe('with an attempt its review sent back into its own session', () => {
+    const PENDING = 'review feedback pending for task #1 — continuing in its saved session';
+    // Not the commit the fixture's own `task.done` ends on (`completion-fixture.ts`).
+    const OTHER_COMMIT = 'b'.repeat(40);
+    /** A race of two, both done. Attempt 1's review leaves one must-fix and sends it back, read `first` or `last`;
+     *  attempt 2's leaves `rival`. Then attempt 1 is done `again`: on the commit its review read, or on another. */
+    const sentBack = async (o: { readonly read: 'first' | 'last'; readonly again: 'unchanged' | 'changed' | 'not continued'; readonly rival?: number }) => {
+      const { h, merged, merge } = twoRacing();
+      const races = createRaces({ store: h.store, bus: h.bus, merge });
+      const tick = (): Promise<void> => new Promise((r) => { setTimeout(r, 0); });
+      const doneOn = (id: string): string => {
+        expect(fakeDone(h.store, id, {}, h.bus).ok).toBe(true);
+        return h.seen.filter((e): e is Extract<Stamped, { type: 'task.done' }> => e.type === 'task.done' && e.taskId === id).at(-1)?.completion?.head ?? '';
+      };
+      const head = doneOn('1');
+      doneOn('2');
+      if (o.read === 'last') reviewed(h, '2', o.rival ?? 0);
+      reviewed(h, '1', 1);
+      // What `fix-line.ts fixInSession` does next, before the session runs again; the review's row says what it read.
+      h.store.updateTask('1', { lastAction: PENDING, review: { state: 'reviewed', blocking: 1, other: 0, confidence: null, upTo: o.again === 'changed' ? OTHER_COMMIT : head } });
+      if (o.read === 'first') reviewed(h, '2', o.rival ?? 0);
+      await tick();
+      const whileRunning = [...merged];
+      if (o.again === 'not continued') {
+        const detail = 'review feedback could not continue task #1: its session is gone';
+        h.store.updateTask('1', { lastAction: detail });
+        h.bus.emit({ type: 'task.alert', taskId: '1', kind: 'no-start', detail });
+      } else {
+        // Its session done again: its row's last word is its run's own, and its `task.done` is all the race hears.
+        h.store.updateTask('1', { lastAction: '' });
+        doneOn('1');
+      }
+      await tick();
+      return { h, races, tick, whileRunning, merged };
+    };
+    /** `sentBack`, its race over: nothing merged while attempt 1 ran on, then its rival. */
+    const rivalWon = async (o: Parameters<typeof sentBack>[0]): Promise<Awaited<ReturnType<typeof sentBack>>> => {
+      const r = await sentBack(o);
+      r.races.stop();
+      expect([r.whileRunning, r.merged]).toEqual([[], ['2']]);
+      return r;
+    };
+
+    it.each([['first'], ['last']] as const)('decides nothing while it runs on (read %s), and decides when it is done again on the commit its review read', async (read) => {
+      // It changed nothing, so no review follows: its must-fix stands, and its rival goes out.
+      const r = await rivalWon({ read, again: 'unchanged' });
+      expect(lastWord(r.h.seen, '1')).toContain('race r1: lost to #2 — 1 must-fix left');
+    });
+
+    it('waits for its fresh review where it is done again on another commit, and judges it by that review', async () => {
+      // Its rival's review left one must-fix too. Its own old count is of work that is gone.
+      const r = await sentBack({ read: 'first', again: 'changed', rival: 1 });
+      expect(r.merged).toEqual([]);
+      reviewed(r.h, '1', 0);
+      await r.tick();
+      r.races.stop();
+      expect(r.merged).toEqual(['1']);
+      expect(lastWord(r.h.seen, '2')).toContain('race r1: lost to #1 — 1 must-fix left');
+    });
+
+    it('decides on what stands where its session could not be continued', async () => {
+      await rivalWon({ read: 'last', again: 'not continued' });
+    });
+  });
+
+  it('never ships an attempt that failed, however cheap — and decides nothing before all have settled', async () => {
+    const { merged } = await raced((h) => {
+      expect(fakeDone(h.store, '2', { costUsd: 3 }).ok).toBe(true);
+      reviewed(h, '2', 1);
+      h.store.updateTask('1', { state: 'failed' });
+      h.bus.emit({ type: 'task.failed', taskId: '1', message: 'broke' });
+    });
+    expect(merged).toEqual(['2']);
+  });
+});
+
+// Two cuts, one tap: where every finished attempt made a result Briefy drew, which is better is yours to say.
+describe('a race of results to look at', () => {
+  /** A race of two finished attempts, the first with two must-fix and the second clean, each verified with what its
+   *  `deck` check kept: what was merged, the card you were asked, and the harness. */
+  const drawn = async (kept: readonly (readonly KeptFile[])[], answer: string | Error, o: { readonly profile?: Profile; readonly meanwhile?: (h: ReturnType<typeof bootHarness>) => void } = {}) => {
+    const { h, merged, merge } = twoRacing();
+    const asked: { readonly text: string; readonly options: readonly string[] }[] = [];
+    const dial = o.profile;
+    const pick = (text: string, options: readonly string[]): Promise<string> => { asked.push({ text, options }); o.meanwhile?.(h); return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer); };
+    const races = createRaces({ store: h.store, bus: h.bus, merge, pick, ...(dial === undefined ? {} : { profile: () => dial }) });
+    kept.forEach((files, i) => {
+      const taskId = String(i + 1);
+      expect(fakeDone(h.store, taskId).ok).toBe(true);
+      h.store.appendEvent({ type: 'task.verified', taskId, passed: true, checks: [{ name: 'deck', ok: true, evidence: 'built', rule: '', kept: [...files] }], seq: 900 + i, at: 900 + i });
+    });
+    reviewed(h, '1', 2);
+    reviewed(h, '2', 0);
+    await new Promise((r) => setTimeout(r, 0));
+    races.stop();
+    return { h, merged, asked };
+  };
+
+  it('asks you, each result with where its sheet is, and takes your pick whatever the evidence says', async () => {
+    const { h, merged, asked } = await drawn([[deckKept('ab', 7)], [deckKept('cd', 6)]], '#1');
+    expect(asked).toEqual([{ options: ['#2', '#1'], text: [
+      'race r1: each result passed its checks, and each is drawn on a sheet. Which is the better one is yours to say: open each sheet, then pick.',
+      '#2 (raw-openai) — out/deck.pdf 6 pages · its pages → artifacts/cd/x/sheet.png · 0 must-fix left',
+      '#1 (codex) — out/deck.pdf 7 pages · its pages → artifacts/ab/x/sheet.png · 2 must-fix left',
+    ].join('\n') }]);
+    expect([merged, lastWord(h.seen, '2'), lastWord(h.seen, '1')]).toEqual([['1'], 'race r1: lost to #1 — you picked #1', 'race r1: won — you picked it']);
+  });
+
+  it.each([['a card that came down', WITHDRAWN], ['a card nobody was there for', NO_CLIENT], ['a pick that failed', new Error('no asker')]])('leaves it to the evidence on %s, and says so', async (_what, answer) => {
+    const { h, merged } = await drawn([[deckKept('ab', 7)], [deckKept('cd', 6)]], answer);
+    expect(merged).toEqual(['2']);
+    expect(lastWord(h.seen, '1').startsWith('race r1: lost to #2 — nobody picked, so the evidence did: 2 must-fix left')).toBe(true);
+  });
+
+  it('asks nobody on full-auto: the evidence decides, as it always has', async () => {
+    const { merged, asked } = await drawn([[deckKept('ab', 7)], [deckKept('cd', 6)]], '#1', { profile: 'full-auto' });
+    expect([asked, merged]).toEqual([[], ['2']]);
+  });
+
+  it('never takes a pick that stopped being done while the card stood', async () => {
+    const { h, merged } = await drawn([[deckKept('ab', 7)], [deckKept('cd', 6)]], '#1', { meanwhile: (h) => { expect(h.store.updateTask('1', { state: 'failed' }).ok).toBe(true); } });
+    expect(merged).toEqual(['2']);
+    expect(lastWord(h.seen, '2')).toContain('race r1: won — #1 is no longer done, so the evidence did: ');
+  });
+
+  it('is the evidence’s alone where an attempt made nothing Briefy drew', async () => {
+    const book: KeptFile = { path: 'out/model.xlsx', sha256: 'ef'.repeat(32), bytes: 1, facts: { sheets: 1, formulas: 1, errors: 0, unworked: 0 } };
+    const { h, merged, asked } = await drawn([[book], [deckKept('cd', 6)]], '#1');
+    expect([asked, merged]).toEqual([[], ['2']]);
+    expect(lastWord(h.seen, '1')).toContain('race r1: lost to #2 — 2 must-fix left');
+  });
+});
+
+// The owner's plan, 2026-10-14, step 5 S3: a large task gets a second attempt, unasked, on its arm.
+describe('a large task on full-auto', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  /** Task 1 compiled at `size` on `profile`, the coordinator listening: what was started and every row's brief. */
+  const compiledAs = (size: 'small' | 'large', profile: Profile, patch: { readonly goalId?: string } = {}): { readonly started: readonly string[]; readonly briefs: readonly string[] } => {
+    const h = bootHarness();
+    const started: string[] = [];
+    const races = createRaces({ store: h.store, bus: h.bus, merge: () => Promise.resolve(ok('')), start: (id) => { started.push(id); }, profile: () => profile });
+    h.store.ensureTask('1', 'build the reports page\nSpec:\nSize: large', 'implement');
+    if (patch.goalId !== undefined) h.store.updateTask('1', { goalId: patch.goalId });
+    h.bus.emit({ type: 'task.compiled', taskId: '1', size, acceptance: 5, assumed: 0, asked: 0, lessons: [] });
+    races.stop();
+    const rows = h.store.tasks();
+    return { started, briefs: rows.ok ? rows.value.map((r) => r.brief) : [] };
+  };
+
+  it('gets a second attempt the moment it is compiled: one race of two, so the better goes out', () => {
+    vi.stubEnv('BRIEFY_AUTO_EFFORT', '1');
+    const { started, briefs } = compiledAs('large', 'full-auto');
+    expect(started).toHaveLength(1);
+    expect(briefs).toHaveLength(2);
+    expect(briefs.map(raceOf)).toEqual(['r1', 'r1']);
+    expect(briefs[0]).toContain('Race r1 · attempt 1 of 2');
+    expect(briefs[1]).toContain('Race r1 · attempt 2 of 2');
+  });
+
+  it('never for a small one, on another dial, for a goal’s part, or off its arm', () => {
+    vi.stubEnv('BRIEFY_AUTO_EFFORT', '1');
+    expect(compiledAs('small', 'full-auto').started).toEqual([]);
+    expect(compiledAs('large', 'auto-edits').started).toEqual([]);
+    expect(compiledAs('large', 'full-auto', { goalId: 'g1' }).started).toEqual([]);
+    vi.unstubAllEnvs();
+    expect(compiledAs('large', 'full-auto').started).toEqual([]);
+  });
+});

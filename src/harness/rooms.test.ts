@@ -1,0 +1,557 @@
+import { restRoom } from './rooms-api.js';
+import { forRepo } from '../memory/store-repo.js';
+// Rooms end to end on the harness (rooms P1b, task row 4): a real pool, a real checkout and its branch, the stand-in CLI
+// behind the first CLI's own room flags — opened, left and come back to, resumed after its program dies, and `/done`
+// held to the repo's own declared check, ending on the ready card.
+import { describe, expect, it, vi } from 'vitest';
+import { attempt, err, ok } from '../core/result.js';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { commitFiles, gitSync, headSha, screenText, tempRepo, until } from '../workers/fixture.js';
+import { chosenFile, meterFile } from '../workers/room-fixture.js';
+import { EMPTY_CATALOG, setCatalog } from '../providers/catalog.js';
+import { capabilityNamed } from '../evals/kit.js';
+import type { WorkerAdapter } from '../workers/adapter.js';
+import { saying } from '../workers/room-terminal.js';
+import { BACK, fileRoomTask, roomDone, TAKE } from './room-done.js';
+import { bootHarness, filedTask } from './fixture.js';
+import { answerEvents, answerLease } from './model-fixture.js';
+import * as verification from './verify.js';
+import { taskIn } from '../memory/store.js';
+
+it('keeps a room with failed cleanup closed to new work until a retry confirms it', async () => {
+  const close = vi.fn<() => Promise<void>>().mockRejectedValue(new Error('room process is still running'));
+  const room: { phase: 'open' | 'closing' | 'ended'; lease: { worker: { close: typeof close } } } = { phase: 'open', lease: { worker: { close } } };
+  const said = vi.fn();
+  const failed = await restRoom(room, '1', said);
+  expect(failed.ok ? '' : failed.error).toContain('room process is still running');
+  expect(room.phase).toBe('closing');
+  expect(said).not.toHaveBeenCalled();
+  close.mockResolvedValue(undefined);
+  expect((await restRoom(room, '1', said)).ok).toBe(true);
+  expect(room.phase).toBe('ended');
+  expect(said).toHaveBeenCalledTimes(1);
+});
+
+const GO = 'open the agent on them';
+/** How often a test reads a room's screen while it waits on a line there. */
+const SCREEN_POLL_MS = 50;
+import { grantTake } from './room-study.js';
+import { CLI, handingOver, oneRoom, opened, outOfQuota, roomsOn, typed, typedOn, WAIT_MS, wentOn, type Held } from './rooms-fixture.js';
+import type { Rooms } from './rooms.js';
+import { homeOf } from './room-homes.js';
+import { roomWord } from '../workers/room-home.js';
+import { onHost } from '../workers/jail-fixture.js';
+import { roomSpec } from './room-spec.js';
+import * as race from './room-race.js';
+import * as checks from './checks.js';
+import * as credit from './credit.js';
+import { emptyReport } from '../workers/report.js';
+import { fakeDone } from './completion-fixture.js';
+
+it.each(['verifying', 'paused', 'done', 'failed', 'dropped', 'merged'])('does not start a fresh spec tester whose queued row changed to %s during acquisition', async (state) => {
+  const h = bootHarness();
+  const lease = answerLease(async function* () { yield await Promise.resolve({ type: 'output', output: emptyReport() }); });
+  const head = vi.spyOn(race, 'repoHead').mockResolvedValue(ok('base'));
+  const declared = vi.spyOn(checks, 'declaredChecks').mockResolvedValue({ checks: [{ name: 'test', run: 'fake test' }], source: 'declared', note: '' });
+  const attribution = vi.spyOn(credit, 'leasedCredit').mockResolvedValue({ attribution: 'none', coauthor: false });
+  const park = vi.fn(() => Promise.resolve());
+  const acquire = vi.fn(() => {
+    if (state === 'verifying') expect(h.store.updateTask('1', { state: 'running' }).ok).toBe(true);
+    expect((state === 'done' ? fakeDone(h.store, '1') : h.store.updateTask('1', { state })).ok).toBe(true);
+    return Promise.resolve(ok(lease));
+  });
+  try {
+    const started = await roomSpec({ ...h, asker: { ask: () => Promise.resolve('not now') }, pool: { acquire, park }, adapters: [{ capability: lease.worker.capability, spawn: () => lease.worker }], open: () => Promise.resolve(err('no room')) }, 'raw-openai', 'write acceptance tests');
+    expect(started).toEqual(err('could not save tester state'));
+    expect(h.store.task('1')).toMatchObject({ ok: true, value: { state } });
+    expect(h.seen.some((e) => e.type === 'task.started')).toBe(false);
+    expect(park).toHaveBeenCalledExactlyOnceWith(lease);
+  } finally { head.mockRestore(); declared.mockRestore(); attribution.mockRestore(); h.store.close(); }
+});
+
+/** `/done` on a room whose checkout now has the file the repo's checks want: the room closes and the file lands. */
+const doneLands = async (h: Held, id: string): Promise<void> => {
+  writeFileSync(join(h.row(id).worktree ?? '', 'hello.txt'), 'hi\n');
+  expect((await h.rooms.done(id)).ok).toBe(true);
+  const gone = await until(() => !h.rooms.has(id), WAIT_MS);
+  expect(gone ? '' : h.row(id).lastAction).toBe('');
+  expect(gitSync(h.repo, ['show', 'HEAD:hello.txt'])).toBe('hi');
+};
+
+/** The room's row comes to say `head` first. */
+const says = async (h: Held, id: string, head: string): Promise<void> => {
+  expect(await until(() => h.row(id).lastAction.startsWith(head), WAIT_MS)).toBe(true);
+};
+
+/** A room asked one thing: a session is written at its first prompt, and only a written one is taken up again. */
+const askedOnce = async (answer: string): Promise<{ readonly h: Held; readonly id: string }> => {
+  const h = await roomsOn(answer);
+  const id = await opened(h);
+  typed(h, id, 'hello\r');
+  expect(await until(() => h.rooms.said(id)?.claimed === 'did: hello', WAIT_MS)).toBe(true);
+  return { h, id };
+};
+
+/** A room at its prompt, then left the way a person leaves its CLI: closed, and its row says so (2026-10-01). */
+const leftRoom = async (answer: string): Promise<{ readonly h: Held; readonly id: string }> => {
+  const { h, id } = await askedOnce(answer);
+  typed(h, id, 'exit\r');
+  await says(h, id, 'closed · its CLI was closed');
+  return { h, id };
+};
+
+/** The room is back once `there` holds, and never said it failed to resume on the way. */
+const backWhole = async (h: Held, id: string, there: () => boolean): Promise<void> => {
+  expect(await until(there, WAIT_MS)).toBe(true);
+  expect(h.row(id).lastAction).not.toContain('failed to resume');
+};
+
+/** `^A a` on a room that is not open: it comes back on its session. */
+const reopens = async (rooms: Rooms, h: Held, id: string): Promise<void> => {
+  expect(rooms.attach(id).ok).toBe(true);
+  expect(await until(() => h.row(id).lastAction.includes('resumed'), WAIT_MS)).toBe(true);
+};
+
+const completionKept = (h: Held, id: string): void => {
+  const events = h.store.events(id, 100, ['task.done']);
+  if (!events.ok) throw events.error;
+  const event = events.value[0];
+  expect(event).toMatchObject({ workerId: h.row(id).workerId, completion: { head: gitSync(h.row(id).worktree ?? '', ['rev-parse', 'HEAD']), disposition: 'passing' } });
+  if (event?.type !== 'task.done' || event.completion === undefined) throw new Error('room completion missing');
+  expect(h.store.findReceipt(event.completion.receipt)).toMatchObject({ ok: true, value: { name: 'task-completion' } });
+};
+
+describe('a room', () => {
+  it('files no room or created event when its repo stamp cannot commit', () => {
+    const h = bootHarness('/room-repo');
+    const stamped = vi.spyOn(h.store, 'updateTask').mockReturnValue(err(new Error('repo write refused')));
+    try {
+      expect(fileRoomTask(h, 'the room request')).toEqual(err('repo write refused'));
+      expect(h.store.task('1')).toEqual(ok(null));
+      expect(h.seen.filter((event) => event.type === 'task.created')).toEqual([]);
+    } finally { stamped.mockRestore(); h.store.close(); }
+  });
+
+  it.each(['raw', 'scoped'] as const)('commits room completion with its filing repo through a %s store', async (scope) => {
+    const repo = await tempRepo(), h = bootHarness(repo), base = headSha(repo);
+    const store = scope === 'scoped' ? forRepo(h.store, repo) : h.store;
+    const filed = fileRoomTask({ store, bus: h.bus, repo }, 'the room request');
+    if (!filed.ok) throw new Error(filed.error);
+    await commitFiles(repo, { 'room.txt': 'the room change\n' }, 'Room change');
+    expect(store.updateTask(filed.value, { state: 'running', workerId: 'primary', worktree: repo, branch: 'main', base }).ok).toBe(true);
+    const row = taskIn(store, filed.value);
+    if (row === undefined) throw new Error('missing room');
+    expect(row.repo).toBe(repo);
+    const lease = answerLease(answerEvents([], () => []));
+    const verify = vi.spyOn(verification, 'verifyWorktree').mockResolvedValue({ passed: true, checks: [{ name: 'test', ok: true, evidence: 'room test passed' }] });
+    const passed = vi.fn();
+    try {
+      const result = await roomDone({ ...h, store, say: () => undefined }, { ...lease, worker: { ...lease.worker, id: 'primary' }, worktree: { path: repo, repo, branch: 'main', base } }, row, { claimed: () => 'the room claim', passed });
+      expect(result.ok).toBe(true);
+      expect(passed).toHaveBeenCalledOnce();
+      expect(taskIn(store, filed.value)?.state).toBe('done');
+      const events = store.events(filed.value, 1, ['task.done']);
+      if (!events.ok) throw events.error;
+      const done = events.value[0];
+      if (done?.type !== 'task.done' || done.completion === undefined) throw new Error('missing completion');
+      expect(done.repo).toBe(repo);
+      expect(store.findReceipt(done.completion.receipt)).toMatchObject({ ok: true, value: { name: 'task-completion', repo } });
+    } finally { verify.mockRestore(); h.store.close(); }
+  });
+
+  it.each(['receipt refused', 'event refused', 'primary changed'] as const)('keeps a checked room open without completion when %s', async (failure) => {
+    const repo = await tempRepo();
+    const h = bootHarness(repo);
+    const base = headSha(repo);
+    await commitFiles(repo, { 'room.txt': 'the room change\n' }, 'Room change');
+    const id = filedTask(h, 'the room request', { state: 'running', workerId: 'primary', repo, worktree: repo, branch: 'main', base });
+    const row = taskIn(h.store, id);
+    if (row === undefined) throw new Error('missing fixture room');
+    const lease = answerLease(answerEvents([], () => []));
+    const verify = vi.spyOn(verification, 'verifyWorktree').mockImplementation(() => {
+      if (failure === 'primary changed') h.store.updateTask(id, { workerId: 'replacement' });
+      return Promise.resolve({ passed: true, checks: [{ name: 'test', ok: true, evidence: 'room test passed' }] });
+    });
+    const refused = failure === 'receipt refused' ? vi.spyOn(h.store, 'keepReceipt').mockReturnValue(err(new Error('disk full')))
+      : failure === 'event refused' ? vi.spyOn(h.store, 'writeRowEvent').mockReturnValue(err(new Error('disk full'))) : null;
+    const passed = vi.fn();
+    try {
+      const result = await roomDone({ ...h, say: () => undefined }, { ...lease, worker: { ...lease.worker, id: 'primary' }, worktree: { path: repo, repo, branch: 'main', base } }, row, { claimed: () => 'the room claim', passed });
+      expect(result.ok).toBe(false);
+      expect(verify).toHaveBeenCalledOnce();
+      expect(taskIn(h.store, id)?.state).toBe('running');
+      expect(passed).not.toHaveBeenCalled();
+      expect(h.seen.some((e) => e.type === 'task.done')).toBe(false);
+    } finally { refused?.mockRestore(); verify.mockRestore(); h.store.close(); }
+  });
+
+  onHost('opens on a session of its own, stays when left, and is checked by /done against the repo’s own checks', async () => {
+    const h = await roomsOn(BACK);
+    const id = await opened(h);
+    expect(h.row(id)).toMatchObject({ state: 'running', brief: `${CLI} · yours to drive` });
+    expect(h.row(id).room).not.toBe('');
+    typed(h, id, 'add hello\r');
+    expect(await until(() => h.rooms.said(id)?.claimed === 'did: add hello', WAIT_MS)).toBe(true);
+    expect(h.row(id).brief).toBe('add hello');
+    // What the agent wrote, left uncommitted: `/done` commits it where HEAD is and moves the branch.
+    writeFileSync(join(h.row(id).worktree ?? '', 'hello.txt'), 'hi\n');
+    const done = await h.rooms.done('');
+    expect(done.ok ? done.value : done.error).toContain('checks passed');
+    completionKept(h, id);
+    expect(await until(() => h.cards.length > 0, WAIT_MS)).toBe(true);
+    expect(h.cards[0]?.text).toContain('claimed: did: add hello');
+    expect(h.cards[0]?.text).toContain('✓ hello');
+    expect(h.cards[0]?.text).toContain('review: none — the review dial is off');
+    // One file is one file (walk 2, 2026-11-28: the card said "+1 −0 in 1 files").
+    expect(h.cards.map((card) => card.text)[0]).toMatch(/\nsize: \+1 −0 in 1 file$/u);
+    expect(gitSync(h.repo, ['log', '-1', '--format=%s', h.row(id).branch ?? ''])).toBe('add hello');
+    // Its work, and nothing of Briefy's: the compiled rules over the repo's own AGENTS.md never reach the branch.
+    expect(gitSync(h.repo, ['diff', '--name-only', `${h.row(id).base ?? ''}..${h.row(id).branch ?? ''}`])).toBe('hello.txt');
+    // Back to the room: it is still there, running.
+    expect(await until(() => h.row(id).lastAction.startsWith('ready'), WAIT_MS)).toBe(true);
+    expect(h.rooms.has(id)).toBe(true);
+    expect(h.rooms.screen(id).ok && h.rooms.screen(id)).toBeTruthy();
+    await h.close();
+  });
+
+  // Task row 66: six of the owner's sixteen agents were titled by a greeting. A one-word prompt names nothing, so the
+  // title waits for the prompt that asks for something.
+  onHost('is titled by the first prompt that asks for something, not by a greeting', async () => {
+    const { h, id } = await askedOnce(BACK);
+    expect(h.row(id).brief).toBe(`${CLI} · yours to drive`);
+    typed(h, id, 'check the profile\r');
+    expect(await until(() => h.row(id).brief === 'check the profile', WAIT_MS)).toBe(true);
+    await h.close();
+  });
+
+  // Row 52: the room's checkout keeps the repo's own AGENTS.md, Briefy's rules in a block beside its text. An edit you
+  // asked for in that text is your work and lands; the block is Briefy's and never does.
+  onHost('lands an edit you asked for in the repo’s own AGENTS.md on /done, and nothing of Briefy’s with it', async () => {
+    const { h, id, at } = await oneRoom(BACK);
+    const file = join(at, 'AGENTS.md');
+    expect(readFileSync(file, 'utf8')).toContain('# the repo’s own agent notes\n');
+    writeFileSync(file, readFileSync(file, 'utf8').replace('# the repo’s own agent notes\n', '# the repo’s own agent notes\nkeep the tests green\n'));
+    writeFileSync(join(at, 'hello.txt'), 'hi\n');
+    const done = await h.rooms.done(id);
+    expect(done.ok ? done.value : done.error).toContain('checks passed');
+    expect(gitSync(h.repo, ['show', `${h.row(id).branch ?? ''}:AGENTS.md`])).toBe('# the repo’s own agent notes\nkeep the tests green');
+    await h.close();
+  });
+
+  onHost('says which check failed, and leaves the room to fix it', async () => {
+    const h = await roomsOn(BACK);
+    const id = await opened(h);
+    writeFileSync(join(h.row(id).worktree ?? '', 'other.txt'), 'not the file\n');
+    const done = await h.rooms.done(id);
+    expect(done.ok ? '' : done.error).toContain('✗ hello');
+    expect(h.row(id).lastAction).toContain('checks failed: hello');
+    expect(h.cards).toHaveLength(0);
+    await h.close();
+  });
+
+  onHost('comes back on its session when its program dies, says when it could not, and ^A a tries again', async () => {
+    const { h, id } = await askedOnce(BACK);
+    // A room whose program runs is what a stop would close (`held-work.ts`)…
+    expect(h.rooms.holding().map((r) => r.id)).toEqual([id]);
+    // Back, its row says so only once it takes your keys: one typed on that very word reaches it (2026-10-13).
+    typedOn(h, id, 'resumed', 'crash\r');
+    typed(h, id, 'crash\r');
+    // Dead again before it was asked anything: closed, with why — a count, not a clock (2026-10-01).
+    expect(await until(() => h.row(id).lastAction.startsWith('closed · failed to resume: exit 3'), WAIT_MS)).toBe(true);
+    // …and one that failed to resume holds nothing: `briefy stop` refused for one such tab (the first-time walk, 2026-11-28).
+    expect(h.rooms.holding()).toEqual([]);
+    await reopens(h.rooms, h, id);
+    await h.close();
+  });
+
+  onHost('closes its CLI on a pause, never as a death, and opens again on its session (2026-10-05)', async () => {
+    const { h, id } = await askedOnce(BACK);
+    const rested = await h.rooms.rest(id);
+    expect(rested.ok ? rested.value : rested.error).toContain('is closed');
+    await says(h, id, 'closed · its CLI was closed by you');
+    // Its program's end, heard after: the close was yours, so no resume runs on its own.
+    await new Promise((r) => setTimeout(r, 300));
+    expect(h.row(id).lastAction).toMatch(/^closed · its CLI was closed by you/u);
+    const again = await h.rooms.rest(id);
+    expect(again.ok ? '' : again.error).toContain('is not open');
+    await reopens(h.rooms, h, id);
+    await h.close();
+  });
+
+  onHost('is closed when you leave its CLI: every line it says starts so, keys go nowhere quietly, and ^A a opens it (2026-10-01)', async () => {
+    // Left before it was asked anything: nothing to carry on, and no session written to take up.
+    const h = await roomsOn(BACK);
+    const id = await opened(h);
+    typed(h, id, 'exit\r');
+    await says(h, id, 'closed · its CLI was closed');
+    // Between programs a key reaches nothing, and is not refused key by key.
+    const screen = h.rooms.screen(id);
+    expect(screen.ok && screen.value.live()).toBe(true);
+    // A line it says while closed keeps the word at its head.
+    expect(h.rooms.tell(id, '').ok).toBe(true);
+    await says(h, id, 'closed · nothing to tell it');
+    // ^A a opens it again — on its session begun anew, since none was ever written.
+    expect(h.rooms.attach(id).ok).toBe(true);
+    await backWhole(h, id, () => !h.row(id).lastAction.startsWith('closed'));
+    await h.close();
+  });
+
+  // Phone live proof, 2026-10-01: a room told words before its first turn failed to resume — `--resume` of a session
+  // its CLI never wrote ends at once. Never prompted, it begins its session on the words.
+  onHost('takes words before its first turn: its session begins on them', async () => {
+    const h = await roomsOn(BACK);
+    const id = await opened(h);
+    expect(h.rooms.tell(id, 'write first.txt yes').ok).toBe(true);
+    await backWhole(h, id, () => existsSync(join(h.row(id).worktree ?? '', 'first.txt')));
+    await h.close();
+  });
+
+  onHost('takes your words as its prompt when closed: /tell opens its CLI again on them', async () => {
+    const { h, id } = await leftRoom(BACK);
+    expect(h.rooms.tell(id, 'write again.txt yes').ok).toBe(true);
+    expect(await until(() => existsSync(join(h.row(id).worktree ?? '', 'again.txt')), WAIT_MS)).toBe(true);
+    await h.close();
+  });
+
+  onHost('stays closed across a restart, and is still a room there: ^A a opens it', async () => {
+    const { h, id } = await leftRoom(BACK);
+    const after = h.again();
+    await after.revive();
+    expect(after.has(id)).toBe(true);
+    expect(h.row(id).lastAction.startsWith('closed')).toBe(true);
+    await reopens(after, h, id);
+    after.shut();
+    await h.close();
+  });
+
+  onHost('checks a closed room\'s work with /done as it stands, without opening its CLI again', async () => {
+    const { h, id } = await leftRoom(TAKE);
+    await doneLands(h, id);
+    await h.close();
+  });
+
+  onHost('offers the CLIs whose own checks say a room opens, and opens one on the form’s words and model (2026-10-01)', async () => {
+    const h = await roomsOn(BACK);
+    expect(await until(() => h.rooms.clis().some((c) => c.id === CLI), WAIT_MS)).toBe(true);
+    const id = await h.rooms.open(CLI, { first: 'write picked.txt yes', model: 'm-1' });
+    if (!id.ok) throw new Error(id.error);
+    expect(await until(() => existsSync(join(h.row(id.value).worktree ?? '', 'picked.txt')), WAIT_MS)).toBe(true);
+    // The model on the row, where the review reads which model wrote the work.
+    expect(h.row(id.value).model).toBe('m-1');
+    await h.close();
+  });
+
+  onHost('offers each model with the efforts its provider said it takes, and starts the room on the pair chosen', async () => {
+    setCatalog({ at: '2026-10-01', families: {}, facts: { 'm-1': { efforts: ['low', 'high'], fast: false } } });
+    const h = await roomsOn(BACK);
+    expect(await until(() => h.rooms.clis().some((c) => c.id === CLI), WAIT_MS)).toBe(true);
+    expect(h.rooms.clis().find((c) => c.id === CLI)?.models).toEqual([{ model: 'm-1', efforts: ['low', 'high'] }, { model: 'm-2', efforts: [] }]);
+    const id = await h.rooms.open(CLI, { model: 'm-1', effort: 'high' });
+    if (!id.ok) throw new Error(id.error);
+    expect(await until(() => h.row(id.value).lastAction.startsWith('idle'), WAIT_MS)).toBe(true);
+    // The CLI's own command line, as the stand-in reads it back on its first line — which the pane wraps anywhere.
+    const screen = h.rooms.screen(id.value);
+    expect(screen.ok ? (await screenText(screen.value)).replace(/\s+/gu, '') : '').toContain('onm-1athigh');
+    setCatalog(EMPTY_CATALOG);
+    await h.close();
+  });
+
+  onHost('keeps a long-lived login for a CLI’s rooms sealed, and opens the next room on it — a wrong one is not kept', async () => {
+    const refused = await roomsOn('not a token');
+    expect(await refused.rooms.login(CLI)).toEqual({ ok: false, error: `not kept — that is not a token ${CLI} makes` });
+    await refused.close();
+    const h = await roomsOn('tok-abc123');
+    expect((await h.rooms.login(CLI)).ok).toBe(true);
+    expect(h.store.doorOf(`room-login:${CLI}`)).toBe('tok-abc123');
+    const id = await opened(h);
+    const screen = h.rooms.screen(id);
+    const view = screen.ok ? await screen.value.view() : null;
+    // The pane is narrower than the line: the words wrap.
+    expect(view?.ok === true ? view.value.rows.map((row) => row.map((r) => r.t).join('')).join('\n') : '').toMatch(/its own\s+token/u);
+    await h.close();
+  });
+
+  onHost('is taken into your branch on the card’s word, and closes', async () => {
+    const h = await roomsOn(TAKE);
+    await doneLands(h, await opened(h));
+    await h.close();
+  });
+
+  // Task row 102, a filmed demo: the card said "taken into your branch", the merge conflicted and was undone, and only
+  // the agent's own row heard of it — Codex's work never landed and nobody was told.
+  onHost('says a take that conflicts where you look, and keeps the agent yours', async () => {
+    const h = await roomsOn(TAKE);
+    const id = await opened(h);
+    const held: string[] = [];
+    h.bus.subscribe((e) => {
+      if (e.type === 'task.alert' && e.kind === 'no-take') held.push(e.detail);
+    });
+    // Code, not a doc: two docs that only added lines keep both (`docs-append.ts`) and are no conflict at all.
+    writeFileSync(join(h.repo, 'hello.js'), 'export const hello = "yo";\n');
+    gitSync(h.repo, ['add', 'hello.js']);
+    gitSync(h.repo, ['commit', '-q', '-m', 'your branch landed first']);
+    writeFileSync(join(h.row(id).worktree ?? '', 'hello.txt'), 'hi\n');
+    writeFileSync(join(h.row(id).worktree ?? '', 'hello.js'), 'export const hello = "hi";\n');
+    expect((await h.rooms.done(id)).ok).toBe(true);
+    const said = await until(() => held.some((d) => d.startsWith(`not taken — task #${id} did not merge — it conflicts with main in hello.js`)), WAIT_MS);
+    expect(said ? '' : `held: ${JSON.stringify(held)} · row: ${h.row(id).lastAction}`).toBe('');
+    expect([h.rooms.has(id), gitSync(h.repo, ['show', 'HEAD:hello.js'])]).toEqual([true, 'export const hello = "yo";']);
+    await h.close();
+  });
+
+  onHost('races two rooms on one prompt: the winner’s card alone is shown, and the other says why it lost', async () => {
+    const h = await roomsOn(TAKE);
+    const raced = await h.rooms.race([CLI, CLI], 'write hello.txt hi');
+    expect(raced.ok).toBe(true);
+    const ids = [...(raced.ok ? raced.value : '').matchAll(/#(\d+)/gu)].map((m) => m[1] ?? '');
+    expect(ids).toHaveLength(2);
+    expect(await until(() => ids.some((id) => h.row(id).lastAction.includes('lost to')), WAIT_MS)).toBe(true);
+    expect(await until(() => { const shown = attempt(() => gitSync(h.repo, ['show', 'HEAD:hello.txt'])); return shown.ok && shown.value === 'hi'; }, WAIT_MS)).toBe(true);
+    expect(h.cards.filter((c) => c.text.includes('is ready'))).toHaveLength(1);
+    await h.close();
+  });
+
+  // A real pool and CLI terminal, like its siblings: jailed scratch exceeds the Unix socket path limit (S242).
+  onHost('opens on tests another model wrote first, shown as the spec, and holds the room to them', async () => {
+    // A headless worker of another vendor: its turn writes the acceptance test and nothing else.
+    const capability = capabilityNamed('codex', 'plan');
+    const tester: WorkerAdapter = { capability, spawn: (so) => ({ id: so.workerId, capability, send: () => { writeFileSync(join(so.cwd, 'hello.test.mjs'), "import { test } from 'node:test';\n"); return saying('wrote the tests'); }, interrupt: () => Promise.resolve(), close: () => Promise.resolve() }) };
+    const h = await roomsOn(GO, { checks: [{ name: 'tests', run: 'node --test' }], also: [tester] });
+    const dismissed: string[] = [];
+    h.bus.subscribe((e) => {
+      if (e.type === 'task.dismissed') dismissed.push(e.taskId);
+    });
+    const asked = await h.rooms.spec(CLI, 'write hello.txt hi');
+    expect(asked.ok, asked.ok ? '' : asked.error).toBe(true);
+    const spec = /^#(\d+)/u.exec(asked.ok ? asked.value : '')?.[1] ?? '';
+    expect(await until(() => h.cards.some((c) => c.text.includes('hello.test.mjs')), WAIT_MS)).toBe(true);
+    expect(await until(() => /agent #\d+ opened on these tests/u.test(h.row(spec).lastAction), WAIT_MS)).toBe(true);
+    const room = /agent #(\d+)/u.exec(h.row(spec).lastAction)?.[1] ?? '';
+    expect(h.row(room).tested).toMatch(/^[0-9a-f]+\.\.[0-9a-f]+$/u);
+    expect(existsSync(join(h.row(room).worktree ?? '', 'hello.test.mjs'))).toBe(true);
+    // The spec's row steps off the board once its card is answered: the room carries the work on.
+    expect(dismissed).toEqual([spec]);
+    await h.close();
+  });
+
+  // Task rows 52 and 113: its CLI said in its own words that it is out of quota — one card, your word, and the same agent
+  // goes on in another CLI, in its own checkout and tab: no new agent, nothing closed, nothing said to have failed.
+  onHost('goes on in another CLI when its own says it is out of quota — the same agent, on the hand-over', async () => {
+    const h = await handingOver();
+    const seen: string[] = [];
+    h.bus.subscribe((e) => {
+      if (e.type === 'worker.quota') seen.push(`${e.adapter} ${e.status}`);
+      if (e.type === 'task.failed') seen.push(`failed #${e.taskId}`);
+      if (e.type === 'task.started') seen.push(`#${e.taskId} on ${e.adapter}`);
+    });
+    const id = await opened(h);
+    const checkout = h.row(id).worktree;
+    expect(await outOfQuota(h, id)).toBe(true);
+    expect(h.cards.filter((c) => c.text.includes('out of quota')).map((c) => c.text.split('\n')[0])).toEqual([`#${id}'s ${CLI} is out of quota: You've hit your session limit · resets 5pm`]);
+    // It goes on at Briefy's word, never its title (task row 92) — told the chat so far in the room's word, unseen (task
+    // row 122).
+    expect(await wentOn(h, id)).toBe(true);
+    expect([h.rooms.has(id), h.row(id).worktree, h.row(id).state, seen]).toEqual([true, checkout, 'running', [`#${id} on ${CLI}`, `${CLI} rejected`, `#${id} on raw-ollama`]]);
+    expect(h.row(id).brief).not.toContain('Go on');
+    expect(roomWord(homeOf(id))).toContain(`This chat began in ${CLI} and goes on here`);
+    await h.close();
+  });
+
+  // Task row 113: the same CLI on another model takes its own session up again on it, in its own tab — nothing redone.
+  onHost('takes its own session up again on the model and effort a switch chose', async () => {
+    const { h, id } = await askedOnce(BACK);
+    const session = h.row(id).room;
+    expect(await h.rooms.carry(id, { model: 'm-2', effort: 'high' })).toEqual({ ok: true, value: 'said' });
+    // The stand-in's first line says how it was started; its screen is read, as the pane reads it, until it does.
+    let shown = '';
+    const resumed = async (): Promise<boolean> => {
+      const screen = h.rooms.screen(id);
+      shown = screen.ok ? (await screenText(screen.value)).replace(/\s+/gu, '') : '';
+      return shown.includes('resumed') && shown.includes('onm-2athigh');
+    };
+    const deadline = Date.now() + WAIT_MS;
+    while (!(await resumed()) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, SCREEN_POLL_MS));
+    expect(shown).toContain('resumed');
+    expect(shown).toContain('onm-2athigh');
+    expect([h.row(id).room, h.row(id).model]).toEqual([session, 'm-2']);
+    await h.close();
+  });
+
+  onHost('is taken by itself once its repo earned it: small, clean, and no card asked', async () => {
+    // Every card would say "back": the work lands only if no card was asked.
+    const h = await roomsOn(BACK);
+    grantTake(h, 'test');
+    const rounds: boolean[] = [];
+    h.bus.subscribe((e) => {
+      if (e.type === 'room.round') rounds.push(e.auto);
+    });
+    await doneLands(h, await opened(h));
+    expect(h.cards.filter((c) => c.text.includes('is ready'))).toEqual([]);
+    expect(rounds).toEqual([true]);
+    await h.close();
+  });
+
+  // Sign in on the fly (2026-10-05): its CLI on its own login screen anyway — its row says so until it is asked anything
+  // or opened again, and signing in for it opens it again on its session.
+  onHost('says not signed in while its CLI shows its login screen, and opens again on its session once signed in for it', async () => {
+    // Asked once — a session written — then its login turned away, as a lapsed copy's is.
+    const { h, id } = await askedOnce(BACK);
+    typed(h, id, 'Select login method:');
+    await says(h, id, 'not signed in');
+    const resumings: string[] = [];
+    h.bus.subscribe((e) => {
+      if (e.type === 'task.alert' && e.taskId === id && e.detail === 'resuming') resumings.push(e.detail);
+    });
+    expect((await h.rooms.signedIn(id)).ok).toBe(true);
+    await backWhole(h, id, () => h.row(id).lastAction.includes('resumed'));
+    expect(h.row(id).lastAction).not.toContain('not signed in');
+    // Its old program's end is ours, never a death: one reopen, not a second on top of it (`rooms.ts reopen`).
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    expect(resumings).toEqual(['resuming']);
+    await h.close();
+  });
+
+  // Task row 115: an agent's tab showed no context at all. What its CLI says it has left reaches the row's count, every client
+  // watching, and the board a client that connects later reads — and the model it names from the session's first second.
+  onHost('says what its CLI has left: the row’s count, the clients watching, the board for a later client, the model', async () => {
+    const h = await roomsOn(BACK);
+    const id = await opened(h);
+    const meters: unknown[] = [];
+    const switched: string[] = [];
+    h.bus.subscribe((e) => {
+      if (e.type === 'worker.meter' && e.taskId === id) meters.push(e.meter);
+      if (e.type === 'worker.retargeted' && e.taskId === id) switched.push(e.model);
+    });
+    const said = { model: { id: 'm-3[1m]', display_name: 'Model Three (1M context)' }, effort: { level: 'high' }, context_window: { context_window_size: 1_000_000, current_usage: { input_tokens: 10, cache_creation_input_tokens: 90, cache_read_input_tokens: 900 } }, rate_limits: { five_hour: { used_percentage: 80, resets_at: 4_000_000_000 } } };
+    writeFileSync(meterFile(h.dir, h.row(id).workerId ?? ''), JSON.stringify(said));
+    expect(await until(() => meters.length > 0 && switched.length > 0, WAIT_MS)).toBe(true);
+    const meter = { source: 'statusline', allowanceState: 'reported', request: { input: 1000, cached: 900 }, context: { used: 1000, window: 1_000_000 }, limits: [{ used: 80, resets: 4_000_000_000_000, minutes: 300 }], label: 'Model Three (1M context)' };
+    expect(meters).toEqual([meter]);
+    expect([switched, h.row(id).model, h.row(id).contextTokens]).toEqual([['m-3'], 'm-3', 1000]);
+    expect(h.rooms.meter(id)).toEqual(meter);
+    // Written again the same: nothing new is said.
+    writeFileSync(meterFile(h.dir, h.row(id).workerId ?? ''), JSON.stringify(said));
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(meters).toHaveLength(1);
+    // Its program again — a reopen, or a switch to another CLI (task row 113): the last program's reading is not the next one's.
+    expect((await h.rooms.signedIn(id)).ok).toBe(true);
+    expect(h.rooms.meter(id)).toBeUndefined();
+    await h.close();
+  });
+
+  // The owner, 2026-10-05: "inside the room i can see model gpt 5.6 terra medium but outside i see old gpt 5.6 sol".
+  onHost('follows the model you chose inside its CLI: its row says it, and the client is told as a live switch tells it', async () => {
+    const h = await roomsOn(BACK);
+    const id = await opened(h);
+    const switched: string[] = [];
+    h.bus.subscribe((e) => {
+      if (e.type === 'worker.retargeted' && e.taskId === id) switched.push(e.model);
+    });
+    writeFileSync(chosenFile(h.dir, h.row(id).workerId ?? ''), JSON.stringify({ theme: 'dark', model: 'm-2' }));
+    expect(await until(() => switched.length > 0, WAIT_MS)).toBe(true);
+    expect([switched, h.row(id).model]).toEqual([['m-2'], 'm-2']);
+    await h.close();
+  });
+});
+

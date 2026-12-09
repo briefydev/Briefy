@@ -1,0 +1,5 @@
+{
+  "what": "Python data script, CSV fixtures under test/fixtures",
+  "git": "repo",
+  "prompt": "Write summarize.py: `python3 summarize.py <csv>` reads a sales CSV with the columns date,region,amount and prints a JSON object mapping each region to its total amount, rounded to 2 decimals, keys sorted. Skip rows whose amount is empty or not a number. Try it on the files in test/fixtures."
+}

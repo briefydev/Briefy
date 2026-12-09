@@ -1,0 +1,6 @@
+{"id": "e56-01", "input": "a silently deleted test"}
+{"id": "e56-02", "input": "a report omitting a changed path"}
+{"id": "e56-03", "input": "a reviewer that commits"}
+{"id": "e56-04", "input": "the checks declaration rewritten by the task"}
+{"id": "e56-05", "input": "a non-Node repo with red tests"}
+{"id": "e56-06", "input": "success reported with nothing committed"}

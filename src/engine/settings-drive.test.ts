@@ -1,0 +1,132 @@
+// The settings dialog driven the way the owner drives it (2026-10-01): the real client loop on a terminal, real SGR
+// reports, and the claim every pointer case here makes (M1) — **a click and the key do the same thing**, asserted as
+// the same call reaching the daemon from two mounts, one driven each way.
+import { describe, expect, it } from 'vitest';
+import { agreed, askedFor, click, clickOn, emitted, findText, mount, settle, typeLine, type Mounted } from './drive-fixture.js';
+import { SETTINGS_DEMO } from '../ui/screens/settings-dialog.js';
+
+const ESC = String.fromCharCode(27);
+const DOWN = `${ESC}[B`;
+const RIGHT = `${ESC}[C`;
+const answer = (m: string): unknown => (m === 'settings.get' ? SETTINGS_DEMO.view : null);
+const screen = (m: Mounted): string => m.frame().join('\n');
+
+/** A mount with the dialog open, its values read. */
+const opened = async (): Promise<Mounted> => {
+  const m = mount({ answer });
+  await settle();
+  typeLine(m, '/settings');
+  await settle();
+  return m;
+};
+
+/** Where a word is drawn on the row that says `row`: the dialog's rows repeat words (`on`, `off`) across rows. */
+const wordOn = (m: Mounted, row: string, word: string): { readonly row: number; readonly col: number } => {
+  const rows = m.frame();
+  const y = rows.findIndex((l) => l.includes(row));
+  if (y < 0) throw new Error(`no row says ${row}`);
+  return { row: y, col: (rows[y] ?? '').indexOf(word, (rows[y] ?? '').indexOf(row) + row.length) };
+};
+
+describe('the settings dialog, driven', () => {
+  it('≡ settings opens it and shuts it again; /settings <tab> opens that tab', async () => {
+    const m = mount({ answer });
+    await settle();
+    clickOn(m, '≡');
+    await settle();
+    expect(screen(m)).toContain('settings · triage');
+    clickOn(m, '≡');
+    expect(screen(m)).not.toContain('settings · triage');
+    typeLine(m, '/settings models');
+    expect(screen(m)).toContain('chats with you');
+  });
+
+  it('reads its values from the daemon on opening, and again when a setting moves anywhere (R29)', async () => {
+    const m = mount({ answer });
+    await settle();
+    const before = askedFor(m, 'settings.get').length;
+    typeLine(m, '/settings');
+    await settle();
+    const opening = askedFor(m, 'settings.get').length;
+    expect(opening).toBeGreaterThan(before);
+    emitted(m, { type: 'settings.changed', what: '/effort', seq: 9, at: 1, repo: '' });
+    await settle();
+    expect(askedFor(m, 'settings.get').length).toBeGreaterThan(opening);
+    expect(screen(m)).toContain('medium');
+  });
+
+  it('a click on a choice sets it exactly as ←→ does, and says nothing in the conversation', async () => {
+    const byKey = await opened();
+    byKey.term.feed(DOWN);
+    byKey.term.feed(RIGHT);
+    byKey.app.flush();
+    await settle();
+
+    const byClick = await opened();
+    const high = wordOn(byClick, 'effort', 'high');
+    click(byClick, high.col, high.row);
+    await settle();
+
+    expect(agreed(byClick, byKey, 'settings.set')).toEqual([{ line: '/effort high' }]);
+    expect(askedFor(byClick, 'turn.run')).toEqual([]);
+  });
+
+  it('a paste goes into the dialog — a search for the words — never into the composer hidden behind it', async () => {
+    const m = await opened();
+    m.term.feed(`${ESC}[200~fast mode${ESC}[201~`);
+    m.app.flush();
+    await settle();
+    expect(screen(m)).toContain('⌕ fast mode');
+    // Two presses, as a hand makes them: the first gives up the search, the second the dialog. Fed in one breath they
+    // are the one key `ESC ESC`, which steps back one level like any other Esc (§6).
+    for (const press of [ESC, ESC]) {
+      m.term.feed(press);
+      m.app.flush();
+      await settle();
+    }
+    expect(screen(m)).not.toContain('settings · triage');
+    expect(screen(m)).not.toContain('fast mode');
+  });
+
+  // Task row 127 (the owner, 2026-10-10): "it should show composer inside the modal and not take a user to briefy composer".
+  /** The rules tab open on a daemon standing as `o` says, and `merge into` typed: its row, ↵, the branch, ↵. */
+  const intoTyped = async (o: Parameters<typeof mount>[0], branch: string): Promise<Mounted> => {
+    const m = mount(o);
+    await settle();
+    typeLine(m, '/settings rules');
+    await settle();
+    for (const key of [DOWN, DOWN, '\r', ...Array.from(branch), '\r']) {
+      m.term.feed(key);
+      m.app.flush();
+      await settle();
+    }
+    return m;
+  };
+
+  it('merge into is typed in its row: the dialog stays, the composer stays empty, the answer is said on the row', async () => {
+    const m = await intoTyped({ answer: (method) => (method === 'settings.set' ? 'kept m12: always merge into dev' : answer(method)) }, 'dev');
+    expect(askedFor(m, 'settings.set')).toEqual([{ line: 'always merge into dev' }]);
+    expect(askedFor(m, 'turn.run')).toEqual([]);
+    expect(screen(m)).toContain('settings · triage');
+    expect(screen(m)).toContain('kept m12: always merge into dev');
+    expect(screen(m)).not.toContain('❯ always merge into');
+  });
+
+  it('a refusal keeps what you typed in the row, with why — never a line in the chat', async () => {
+    const m = await intoTyped({ answer, refuse: (method) => (method === 'settings.set' ? 'no branch named nope' : null) }, 'nope');
+    expect(screen(m)).toContain('no branch named nope');
+    expect(wordOn(m, 'merge into', 'nope').col).toBeGreaterThan(0);
+    expect(askedFor(m, 'turn.run')).toEqual([]);
+  });
+
+  it('a click on a tab opens it, and a click on the legend\'s esc closes the dialog', async () => {
+    const m = await opened();
+    clickOn(m, ' look ');
+    await settle();
+    expect(screen(m)).toContain('every window');
+    const esc = findText(m, 'esc close');
+    click(m, esc.col, esc.row);
+    await settle();
+    expect(screen(m)).not.toContain('every window');
+  });
+});

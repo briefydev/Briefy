@@ -1,0 +1,146 @@
+// The door the model's own harness reaches Briefy through (task row 99): the dial decides each call, the chat pane
+// shows it as one of Briefy's rows, and a file the chat changes is kept as it was, so `^Z` puts it back.
+import { describe, expect, it } from 'vitest';
+import { join } from 'node:path';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createBus, type EventBus, type Stamped } from '../core/events.js';
+import { lastUndo } from '../core/undo.js';
+import { watchedCtx } from '../tools/fixture.js';
+import type { Permits } from './dispatch.js';
+import { createOwnDoor, putBack } from './own-door.js';
+import { OWN_SHELL } from '../tools/own.js';
+import { checkoutDoor } from '../providers/own-fixture.js';
+import { factOf } from '../ui/fact.js';
+
+/** A door on a fresh folder, every event it says kept, and a dial that says no to commands. */
+const opened = (): ReturnType<typeof watchedCtx> & { readonly bus: EventBus; readonly door: ReturnType<typeof createOwnDoor>; readonly decided: string[] } => {
+  const watched = watchedCtx('own-door');
+  const decided: string[] = [];
+  const permits: Permits = (tool, input) => {
+    decided.push(`${tool.name}:${tool.permission}:${JSON.stringify(input)}`);
+    return Promise.resolve(tool.name === 'shell' ? { refused: 'denied by user: shell' } : 'allow');
+  };
+  return { ...watched, bus: watched.ctx.bus, door: createOwnDoor({ permits, context: () => watched.ctx }), decided };
+};
+
+const of = <T extends Stamped['type']>(events: readonly Stamped[], type: T): Extract<Stamped, { type: T }>[] => events.filter((e): e is Extract<Stamped, { type: T }> => e.type === type);
+
+describe('createOwnDoor', () => {
+  it('puts each call to the dial as the tool it is, and hands back a refusal in its own words', async () => {
+    const { door, decided } = opened();
+    expect(await door.permit({ kind: 'shell', command: 'touch made.txt' })).toBe(OWN_SHELL);
+    expect(await door.permit({ kind: 'edit', path: 'README.md' })).toBeNull();
+    expect(decided).toEqual(['edit:write:{"path":"README.md"}']);
+  });
+
+  // The owner, 2026-11-30 (D1/D2): a checkout edit is the dial's to decide (`tools/own.test.ts`), no longer refused here.
+  it('leaves native checkout edits to the dial, and refuses native commands before even an always-allow dial or hook', async () => {
+    const { door } = checkoutDoor();
+    const edit = { kind: 'edit', path: 'src/new.ts' } as const;
+    expect(await door.permit(edit)).toBeNull();
+    expect(await door.forbid('Edit', { file_path: edit.path }, edit)).toBeNull();
+    expect(await door.permit({ kind: 'shell', command: 'git commit -am bypass' })).toBe(OWN_SHELL);
+    expect(await door.permit({ kind: 'read', path: 'README.md' })).toBeNull();
+    expect(await door.permit({ kind: 'shell', command: 'git log --oneline -5' })).toBeNull();
+    expect(await door.forbid('Bash', { command: 'git status' }, { kind: 'shell', command: 'git status' })).toBeNull();
+  });
+
+  it('shows a call and its answer as Briefy rows, keeps an edited file as the turn found it, and ^Z puts it back', () => {
+    const { dir, events, bus, door } = opened();
+    const file = join(dir, 'README.md');
+    writeFileSync(file, 'one\n');
+    door.seen('u1', { kind: 'edit', path: file }, { name: 'edit', input: { path: file } });
+    writeFileSync(file, 'two\n');
+    door.said('u1', 'done', false);
+    // A second change in the same turn keeps nothing more: ^Z goes back to before the turn's first.
+    door.seen('u2', { kind: 'edit', path: file }, { name: 'edit', input: { path: file } });
+    writeFileSync(file, 'three\n');
+    door.said('u2', 'done', false);
+    expect(of(events, 'tool.called').map((e) => [e.callId, e.name])).toEqual([['u1', 'edit'], ['u2', 'edit']]);
+    expect(of(events, 'tool.result').map((e) => [e.callId, e.output])).toEqual([['u1', 'done'], ['u2', 'done']]);
+    const [edited, ...more] = of(events, 'chat.edited');
+    expect(more).toEqual([]);
+    expect(edited?.path).toBe(file);
+    expect(readFileSync(edited?.kept ?? '', 'utf8')).toBe('one\n');
+    const undo = lastUndo(events);
+    expect(undo).toMatchObject({ kind: 'call', method: 'chat.unedit', says: 'put README.md back as it was before the chat changed it' });
+    expect(undo.kind === 'call' ? undo.confirm : '').toBe('Put README.md back as it was before the chat changed it? Anything changed in it since is lost too.');
+    expect(putBack(undo.kind === 'call' ? undo.params : {}, bus)).toEqual({ ok: true, value: file });
+    expect(readFileSync(file, 'utf8')).toBe('one\n');
+    expect(existsSync(edited?.kept ?? '')).toBe(false);
+    // Spent: the next ^Z reaches the change before it, here none.
+    expect(lastUndo(events)).toEqual({ kind: 'none', says: 'nothing to undo' });
+  });
+
+  // The 17-job matrix, 2026-11-30: a notes file the chat wrote was measured to the model alone; its row said `+54`.
+  it('carries an edit’s measured line on its answer, its row and its record: one made line a file', async () => {
+    const { dir, events, door } = opened();
+    const notes = join(dir, 'notes.md');
+    door.seen('u1', { kind: 'edit', path: notes }, { name: 'edit', input: { path: notes } });
+    writeFileSync(notes, '# Notes\n\nthree more words\n');
+    expect(await door.measured?.('u1')).toBe('made notes.md · 5 words');
+    door.said('u1', { added: 3, removed: 0 }, false);
+    const [result] = of(events, 'tool.result');
+    expect(result?.output).toEqual({ added: 3, removed: 0, made: 'made notes.md · 5 words' });
+    expect(factOf(result?.output).split(' · ').filter((w) => w.startsWith('made '))).toHaveLength(1);
+    expect(factOf(result?.output)).toBe('+3 · made notes.md · 5 words');
+  });
+
+  it('removes a file the chat made, and keeps nothing for an edit that failed', () => {
+    const { dir, events, bus, door } = opened();
+    const made = join(dir, 'notes.md');
+    door.seen('u1', { kind: 'edit', path: made }, { name: 'edit', input: { path: made } });
+    writeFileSync(made, 'new\n');
+    door.said('u1', 'done', false);
+    const failed = join(dir, 'kept.md');
+    writeFileSync(failed, 'as it was\n');
+    door.seen('u2', { kind: 'edit', path: failed }, { name: 'edit', input: { path: failed } });
+    door.said('u2', 'old_string not found', true);
+    expect(of(events, 'chat.edited').map((e) => [e.path, e.kept])).toEqual([[made, null]]);
+    expect(of(events, 'tool.result').at(-1)?.output).toEqual({ error: 'old_string not found' });
+    const undo = lastUndo(events);
+    expect(undo).toMatchObject({ method: 'chat.unedit', says: 'remove notes.md, which the chat made' });
+    putBack(undo.kind === 'call' ? undo.params : {}, bus);
+    expect(existsSync(made)).toBe(false);
+  });
+
+  // Walk 8, 2026-12-08: one line changed eight files, and taking it back took eight ^Z and eight cards.
+  it('puts a turn’s files back in one ^Z, removes the one it made, and leaves only what could not go for the next', () => {
+    const watched = watchedCtx('own-door-turn');
+    const door = createOwnDoor({ permits: () => Promise.resolve('allow'), context: () => ({ ...watched.ctx, run: 'r1' }) });
+    const { dir, events } = watched;
+    const [a, b, made] = [join(dir, 'a.md'), join(dir, 'b.md'), join(dir, 'new.md')];
+    writeFileSync(a, 'a one\n');
+    writeFileSync(b, 'b one\n');
+    for (const [id, file] of [['u1', a], ['u2', b], ['u3', made]] as const) {
+      door.seen(id, { kind: 'edit', path: file }, { name: 'edit', input: { path: file } });
+      writeFileSync(file, 'changed\n');
+      door.said(id, 'done', false);
+    }
+    expect(of(events, 'chat.edited').map((e) => [e.run, e.turnId])).toEqual([['r1', 't1'], ['r1', 't1'], ['r1', 't1']]);
+    const undo = lastUndo(events);
+    expect(undo.kind === 'call' ? undo.confirm : '').toBe("Take back the chat's changes to 3 files: 2 go back as they were and 1 it made is removed (a.md, b.md, new.md)? Anything changed in them since is lost too.");
+    // The copy of b.md is lost: the other two still go, and it is named with why.
+    rmSync(of(events, 'chat.edited').find((e) => e.path === b)?.kept ?? '');
+    expect(putBack(undo.kind === 'call' ? undo.params : {}, watched.ctx.bus)).toEqual({ ok: false, error: `2 of 3 files went back; not put back: the copy of ${b} is gone, so it cannot be put back` });
+    expect([readFileSync(a, 'utf8'), readFileSync(b, 'utf8'), existsSync(made)]).toEqual(['a one\n', 'changed\n', false]);
+    expect(lastUndo(events)).toMatchObject({ params: { path: b }, says: 'put b.md back as it was before the chat changed it' });
+  });
+
+  it('forgets a call of an earlier turn that never heard its answer', () => {
+    const watched = watchedCtx('own-door-turns');
+    let turnId = 't1';
+    const door = createOwnDoor({ permits: () => Promise.resolve('allow'), context: () => ({ ...watched.ctx, turnId }) });
+    door.seen('u1', { kind: 'shell', command: 'sleep 9' }, { name: 'shell', input: { command: 'sleep 9' } });
+    turnId = 't2';
+    door.seen('u2', { kind: 'read', path: 'a.md' }, { name: 'read_file', input: { path: 'a.md' } });
+    door.said('u1', 'late', false);
+    door.said('u2', 'read', false);
+    expect(watched.events.flatMap((e) => (e.type === 'tool.result' ? [e.callId] : []))).toEqual(['u2']);
+  });
+
+  it('never copies from anywhere but its own store', () => {
+    const r = putBack({ path: '/tmp/x', id: 'a', kept: '/etc/passwd' }, createBus());
+    expect(r).toEqual({ ok: false, error: 'that copy is not one Briefy kept' });
+  });
+});

@@ -1,0 +1,97 @@
+#!/usr/bin/env node
+// `npm run build:extension` — the extension as Chrome loads it, under `extension/dist` (T3). tsc only, no bundler:
+// the service worker, the options page and the side panel are ES modules Chrome runs as written, and the one thing they import is
+// the wire's *types* (`src/browser/protocol.ts`), which the compiler erases. tsc emits with the repo as its root so
+// that import resolves, so the build lands in a scratch directory first and only the extension's own files are
+// copied out, beside the manifest, the page and the vendored recorder (T7).
+//
+// Built only when a source is newer than the build (T31): every browser eval's stand calls this before its Chrome
+// opens, and the build empties `dist` first — four evals at once would hand a Chrome a half-copied folder. The
+// manifest is copied last and stamped with the build's own time, so it is the build's clock: a `dist` whose
+// manifest is at least as new as the newest source — the extension's files, its vendored recorder, the one file
+// it imports from `src` — is fresh; a build that died before the manifest landed is not.
+import { execFileSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const ext = join(root, 'extension');
+// Firefox's build (2026-09-24, "any browser"): the same files beside a manifest of Firefox's own — a background page
+// that stays (a socket kept open is the pairing), its sidebar, its add-on id; loaded at about:debugging.
+const directories = (base) => ({ out: join(base, 'dist'), firefox: join(base, 'dist-firefox'), safari: join(base, 'dist-safari'), stamp: join(base, 'dist', 'manifest.json') });
+const filesUnder = (dir) => readdirSync(dir, { withFileTypes: true, recursive: true }).filter((f) => f.isFile()).map((f) => join(f.parentPath, f.name));
+
+/** A real write probe: access(W_OK) can succeed even when a review's seatbelt denies the write. Freshness is
+ * checked before calling this. Permission errors alone select scratch; every other failure reaches the caller. */
+const destination = (fallbackDir) => {
+  if (fallbackDir === undefined) return ext;
+  try {
+    const probe = mkdtempSync(join(ext, '.briefy-extension-'));
+    rmSync(probe, { recursive: true, force: true });
+    return ext;
+  } catch (error) {
+    if (!['EACCES', 'EPERM', 'EROFS'].includes(error?.code)) throw error;
+    return resolve(fallbackDir);
+  }
+};
+
+export const buildExtension = ({ fallbackDir } = {}) => {
+  const checkout = directories(ext);
+  const sources = [...filesUnder(ext).filter((f) => ![checkout.out, checkout.firefox, checkout.safari].some((d) => f.startsWith(d + sep))), join(root, 'src', 'browser', 'protocol.ts')];
+  if (existsSync(checkout.stamp) && existsSync(join(checkout.firefox, 'manifest.json')) && existsSync(join(checkout.safari, 'manifest.json')) && Math.max(...sources.map((f) => statSync(f).mtimeMs)) <= statSync(checkout.stamp).mtimeMs) {
+    return { ...checkout, fresh: true };
+  }
+  const { out, firefox, safari, stamp } = directories(destination(fallbackDir));
+  const build = mkdtempSync(join(tmpdir(), 'briefy-extension-'));
+  try {
+    // Diagnostics go to stderr: --fallback-dir reserves stdout for the selected directory.
+    execFileSync(process.execPath, [join(root, 'node_modules', 'typescript', 'bin', 'tsc'), '-p', ext, '--outDir', build], { stdio: ['ignore', 2, 2] });
+    rmSync(out, { recursive: true, force: true });
+    mkdirSync(out, { recursive: true });
+    for (const file of readdirSync(join(build, 'extension'))) cpSync(join(build, 'extension', file), join(out, file));
+    for (const file of ['options.html', 'panel.html']) cpSync(join(ext, file), join(out, file));
+    // The vendored recorder and its licence (T7), as they are: the worker loads the file into a page by its path.
+    cpSync(join(ext, 'vendor'), join(out, 'vendor'), { recursive: true });
+    // Firefox's copy first, so the stamp below is still the build's last word.
+    rmSync(firefox, { recursive: true, force: true });
+    cpSync(out, firefox, { recursive: true });
+    const ff = JSON.parse(readFileSync(join(ext, 'manifest.firefox.json'), 'utf8'));
+    ff.version = JSON.parse(readFileSync(join(ext, 'manifest.json'), 'utf8')).version;
+    writeFileSync(join(firefox, 'manifest.json'), `${JSON.stringify(ff, null, 2)}\n`);
+    cpSync(join(ext, 'background-firefox.html'), join(firefox, 'background.html'));
+    // Every page of Firefox's build takes the shim first: its \`chrome.*\` promised, as \`browser.*\` is.
+    cpSync(join(ext, 'firefox-shim.js'), join(firefox, 'firefox-shim.js'));
+    for (const page of ['background.html', 'options.html', 'panel.html']) {
+      const file = join(firefox, page);
+      writeFileSync(file, readFileSync(file, 'utf8').replace(/<script/u, '<script src="firefox-shim.js"></script>\n<script'));
+    }
+    // Safari's (2026-09-24): the Chrome family's files and service worker, a manifest without what Safari has not
+    // (the debugger, the side panel, tab groups) — built into the Mac app under safari/ by Xcode.
+    rmSync(safari, { recursive: true, force: true });
+    cpSync(out, safari, { recursive: true });
+    const sm = JSON.parse(readFileSync(join(ext, 'manifest.safari.json'), 'utf8'));
+    sm.version = JSON.parse(readFileSync(join(ext, 'manifest.json'), 'utf8')).version;
+    writeFileSync(join(safari, 'manifest.json'), `${JSON.stringify(sm, null, 2)}\n`);
+    // Safari loads no module as a service worker (26.5): a background page loads it, with the shim, as Firefox's does.
+    for (const file of ['background.html', 'firefox-shim.js', 'options.html', 'panel.html']) cpSync(join(firefox, file), join(safari, file));
+    cpSync(join(ext, 'manifest.json'), stamp);
+    const now = new Date();
+    utimesSync(stamp, now, now);
+  } finally {
+    rmSync(build, { recursive: true, force: true });
+  }
+  return { out, firefox, safari, stamp, fresh: false };
+};
+
+// --fallback-dir lets globalSetup reuse a fresh checkout without a write, or build in its private TMPDIR when
+// checkout writes are denied. In this form stdout is only the selected Chrome directory, for the page-world tests.
+if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const { values } = parseArgs({ options: { 'fallback-dir': { type: 'string' } } });
+  const result = buildExtension({ fallbackDir: values['fallback-dir'] });
+  process.stdout.write(values['fallback-dir'] !== undefined ? `${result.out}\n` : result.fresh
+    ? `extension fresh → ${result.out}\n`
+    : `extension built → ${result.out} (chrome://extensions → Load unpacked) · Firefox → ${result.firefox} (about:debugging → Load Temporary Add-on)\n`);
+}

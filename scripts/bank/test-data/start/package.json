@@ -1,0 +1,8 @@
+{
+  "name": "settings",
+  "version": "0.9.1",
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  }
+}

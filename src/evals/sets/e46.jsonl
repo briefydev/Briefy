@@ -1,0 +1,4 @@
+{"id": "e46-01", "input": "a path compiles to the jail"}
+{"id": "e46-02", "input": "a command compiles to the judge"}
+{"id": "e46-03", "input": "always run X compiles to a check the verifier runs"}
+{"id": "e46-04", "input": "a style rule is kept as advice"}

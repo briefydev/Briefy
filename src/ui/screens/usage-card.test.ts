@@ -1,0 +1,400 @@
+// The card of what an agent has left (task row 115): opened from the bar's gauge over an agent's tab, drawn as glass
+// over the bar it came from, each row only where its CLI said it; its one act the switch, Esc the way out.
+import { describe, expect, it } from 'vitest';
+import { rowTexts, wideFrame } from '../../evals/frame-fixture.js';
+import { keyContext } from '../../evals/kit.js';
+import { restoreTree } from '../tree.js';
+import { NO_KEYS, routeKey } from '../keymap.js';
+import { escapeKey } from '../keymap-escape.js';
+import { cockpitFrom } from './cockpit-live.js';
+import { cockpitScreen, type Modal } from './cockpit.js';
+import { modalHit, modalRegion } from './cockpit-dialog.js';
+import type { BoardRow } from '../../core/rpc.js';
+import type { Meter } from '../../core/meter.js';
+import type { FrameInput } from './frame.js';
+import { usageModal, usageSwitchAllowed } from './usage-card.js';
+import { cellsWide } from '../paint/lay.js';
+
+const MINUTE = 60_000;
+const NOW = new Date(2026, 9, 10, 13, 5).getTime();
+const STARTED = NOW - 18 * MINUTE;
+
+const AFTER_ANSWER: Meter = {
+  context: { used: 76_000, window: 200_000 },
+  limits: [
+    { used: 7, resets: new Date(2026, 9, 10, 15, 40).getTime(), minutes: 300 },
+    { used: 20, resets: new Date(2026, 9, 13, 9, 0).getTime(), minutes: 10_080 },
+  ],
+  cache: { until: NOW + 4 * MINUTE },
+  label: 'Model Three (200k context)',
+};
+
+const rowOf = (meter: Meter | undefined): BoardRow => ({ id: '159', at: STARTED, updatedAt: NOW, brief: 'an agent', mode: 'implement', state: 'running', workerId: 'w-159', adapter: 'codex', model: 'gpt-x', contextTokens: 76_000, costUsd: 0, lastAction: 'idle', checks: '', checkpoint: null, rulesHash: '', cardHash: '', summary: '', worktree: '/w', branch: 'feat/159', report: null, goalId: null, dependsOn: null, base: null, reviewOf: null, dismissedAt: 0, room: 's-1', name: '', ...(meter === undefined ? {} : { meter }) });
+
+/** The diff the agent's pane already holds: two files, +142 −37 in all. */
+const DIFF = { taskId: '159', hunks: [], files: [{ file: 'a.ts', added: 140, removed: 30 }, { file: 'b.ts', added: 2, removed: 7 }] };
+
+/** An agent's tab with its card open: the tree off the board, as a client that connects reads it, and its diff in hand. */
+const opened = (meter: Meter | undefined, taskId: string | null = '159'): FrameInput => {
+  const base = wideFrame();
+  const live = { ...base.live, tree: restoreTree([rowOf(meter)]), now: NOW };
+  return { ...base, live, extra: { ...base.extra, diff: DIFF }, ui: { ...base.ui, usage: { taskId } } };
+};
+
+/** The card, as the frame builds it. */
+const cardOf = (f: FrameInput): Modal | undefined => cockpitFrom(f).modals?.find((m) => m.id === 'usage');
+const words = (m: Modal | undefined): readonly string[] => (m?.cells ?? []).map((row) => row.map((cell) => cell.text).join('').trimEnd());
+const expectOverviewKeys = (m: Modal | undefined): void => { expect(m?.keys?.map((k) => k.key)).toEqual(['d', 's', '↑↓', 'esc']); };
+
+describe('the card’s rows', () => {
+  it('the model in its CLI’s words; the context and each plan window with its bar; the cache and the session', () => {
+    const m = cardOf(opened(AFTER_ANSWER));
+    expect([m?.id, m?.glass]).toEqual(['usage', true]);
+    const said = words(m);
+    expect(said[2]).toBe('Model Three (200k context)');
+    expect(said.find((l) => l.startsWith('Chat context'))).toMatch(/^Chat context +38% used$/u);
+    expect(said.some((l) => l.includes('76k / 200k'))).toBe(true);
+    expect(said.find((l) => l.startsWith('5-hour'))).toMatch(/^5-hour +7% used$/u);
+    expect(said.find((l) => l.startsWith('Weekly'))).toMatch(/^Weekly +20% used$/u);
+    expect(said).not.toContain('Cache      warm for 4 more min');
+    const detailed = words(cardOf({ ...opened(AFTER_ANSWER), ui: { ...opened(AFTER_ANSWER).ui, usage: { taskId: '159', details: true } } }));
+    expect(detailed).toContain('Cache      warm for 4 more min');
+    expect(detailed).toContain('Session    18 min · +142 −37 lines');
+    // Only account limits have bars; context remains an explicit count.
+    const bar = said[said.findIndex((l) => l.startsWith('Chat context')) + 1] ?? '';
+    expect(bar).toBe('76k / 200k tokens');
+    expect(m?.cells.flat().filter((cell) => cell.ink === 'accent' && /^━+$/u.test(cell.text)).reduce((count, cell) => count + cell.text.length, 0)).toBe(7);
+    expectOverviewKeys(m);
+  });
+
+  it('a CLI that tells Briefy nothing says so in one line — never an empty bar', () => {
+    const said = words(cardOf(opened(undefined)));
+    expect(said).toContain('This connection has not reported usage');
+    expect(said.some((l) => l.includes('limit '))).toBe(false);
+  });
+
+  it('a window used up offers the switch, filled — the one way to keep working before it resets', () => {
+    const out: Meter = { ...AFTER_ANSWER, limits: [{ used: 100, resets: NOW + 90 * MINUTE, minutes: 300 }] };
+    const m = cardOf(opened(out));
+    expect(words(m).at(-1)).toBe('  ⏎ Choose another agent');
+    expect(words(m).find((l) => l.startsWith('5-hour'))).toMatch(/limit reached$/u);
+    expect(m?.picks?.at(-1)).toBe(0);
+  });
+
+  it('a task removed while its card was open is named by its number, never by the chat’s model', () => {
+    const f = opened(AFTER_ANSWER, '404');
+    expect(words(cardOf(f))[2]).toBe('#404');
+  });
+
+  it('the chat’s own card: its gauge alone, no switch to offer', () => {
+    const m = cardOf(opened(undefined, null));
+    expectOverviewKeys(m);
+  });
+});
+
+// Task row 125: the chat's own card says what pays — its model's payer, each plan's windows as an agent last read them,
+// what Briefy billed each key this month — and nothing of a key you never gave it.
+describe('the chat’s own card, what pays', () => {
+  const base = opened(AFTER_ANSWER);
+  const fronts = {
+    chosen: true,
+    fronts: [{ id: 'f:one', model: 'one', mark: '◇', short: 'One', quota: 'api' as const, priced: true, selected: true, paid: 'API key' }],
+    roles: [],
+    workers: [{ id: 'codex', name: 'Agent X', mark: '◇', paid: 'Plan Y' }],
+    keys: [
+      { vendor: 'v1', name: 'First API key', state: 'on' as const, source: 'sealed' as const, spentUsd: 4.2 },
+      { vendor: 'v2', name: 'Second API key', state: 'none' as const, source: '' as const },
+    ],
+  };
+  const said = words(cardOf({ ...base, fronts, status: { ...base.status, model: '◇ One' }, ui: { ...base.ui, usage: { taskId: null, details: true } } }));
+
+  it('names what pays for the chat, each plan’s windows under its name, and what each key was billed', () => {
+    expect(said[2]).toBe('◇ One · API key');
+    const plan = said.indexOf('◇ Agent X · Plan Y');
+    expect(plan).toBeGreaterThan(0);
+    expect(said[plan + 2]).toMatch(/^5-hour +7% used/u);
+    expect(said.some((l) => l.includes('≈$4.20 this month in Briefy'))).toBe(true);
+    expect(said.some((l) => l.includes('Second API key'))).toBe(false);
+  });
+});
+
+// Task row 125: the sidebar names an agent and what pays for it, as the daemon says them — never a bare adapter id.
+describe('an agent in the sidebar', () => {
+  it('is its name and what pays for its work', () => {
+    const base = opened(undefined);
+    const fronts = { chosen: true, fronts: [], roles: [], workers: [{ id: 'codex', name: 'Agent X', mark: '◇', paid: 'Plan Y' }] };
+    const drawn = rowTexts(cockpitScreen(cockpitFrom({ ...base, fronts })));
+    expect(drawn.some((l) => l.includes('◇ Agent X · Plan Y'))).toBe(true);
+  });
+});
+
+/** The rows the glass's lit rim and its foot are drawn on. */
+const glassAt = (drawn: readonly string[]): { readonly rim: number; readonly foot: number } => ({ rim: drawn.findIndex((l) => /╭─{10,}╮/u.test(l)), foot: drawn.findIndex((l) => /╰─{10,}╯/u.test(l)) });
+
+// Task row 125: in the chat's own tab the dock fills the pane, so the room above it was none and the card drew as a sliver
+// on the top row. There it stands over the conversation, its foot on the composer.
+describe('the chat’s own card in its own tab', () => {
+  it('stands whole over the conversation, its foot above the line you type on', () => {
+    const base = opened(undefined, null);
+    const f: FrameInput = { ...base, status: { ...base.status, ctx: { share: 0.12, used: '24k', window: '200k' } }, ui: { ...base.ui, cockpit: { ...base.ui.cockpit, front: true } } };
+    const drawn = rowTexts(cockpitScreen(cockpitFrom(f)));
+    const { rim, foot } = glassAt(drawn);
+    expect(rim).toBeGreaterThan(0);
+    expect(foot - rim).toBeGreaterThan(3);
+    expect(drawn.slice(rim, foot).some((l) => l.includes('Chat context'))).toBe(true);
+    expect(drawn.findIndex((l) => l.includes('❯ '))).toBeGreaterThan(foot);
+  });
+});
+
+describe('the card, drawn and pointed at', () => {
+  const f = opened({ ...AFTER_ANSWER, limits: [{ used: 100, resets: NOW + 90 * MINUTE, minutes: 300 }] });
+  const v = cockpitFrom(f);
+  const size = { cols: f.size.columns, rows: f.size.rows };
+  const drawn = rowTexts(cockpitScreen(v));
+  const { rim, foot } = glassAt(drawn);
+
+  it('glass: a lit rim, a foot, each side half a cell in, flush over the bar it opened from', () => {
+    expect(rim).toBeGreaterThan(0);
+    expect(foot).toBeGreaterThan(rim);
+    const left = drawn[rim]?.indexOf('╭') ?? -1;
+    expect(drawn[foot]?.indexOf('╰')).toBe(left);
+    for (let y = rim + 1; y < foot; y += 1) expect(drawn[y]?.[left]).toBe('│');
+    // Its foot stands right over the dock: the line you type on is never under it.
+    expect(drawn.slice(foot + 1).some((l) => l.includes('Choose another agent'))).toBe(false);
+  });
+
+  it('a press on the button or the legend’s key is that key; on the rest it is swallowed; outside it is Esc', () => {
+    const y = drawn.findIndex((l) => l.includes('Choose another agent'));
+    const x = drawn[y]?.indexOf('Choose') ?? -1;
+    expect(modalHit(v, size, x, y)).toEqual({ id: 'usage', hit: { kind: 'key', key: '↵' } });
+    const legend = drawn.findIndex((l) => l.includes('esc close'));
+    expect(modalHit(v, size, drawn[legend]?.indexOf('esc close') ?? -1, legend)).toEqual({ id: 'usage', hit: { kind: 'key', key: 'esc' } });
+    const title = drawn.findIndex((l) => l.includes('Model Three'));
+    expect(modalHit(v, size, drawn[title]?.indexOf('Model') ?? -1, title)?.hit).toEqual({ kind: 'chrome' });
+    expect(modalHit(v, size, 1, 1)?.hit).toEqual({ kind: 'away' });
+  });
+});
+
+describe('the card’s keys', () => {
+  const ui = { ...keyContext().ui, usage: { taskId: '159' } };
+  it('Enter opens the switch only when the current view offers it; a letter goes nowhere', () => {
+    expect(routeKey(keyContext({ ui, usageSwitch: true, key: { ...NO_KEYS, return: true } }))).toEqual(expect.arrayContaining([{ type: 'patch', patch: { usage: null } }, { type: 'open-switch', taskId: '159' }]));
+    expect(routeKey(keyContext({ ui, input: 'x' }))).toEqual([]);
+  });
+
+  it('keeps Enter quiet in the overview and follows live limit changes', () => {
+    const frames = [opened(AFTER_ANSWER), opened({ ...AFTER_ANSWER, limits: [{ used: 100, resets: NOW + MINUTE, minutes: 300 }] }), opened({ ...AFTER_ANSWER, limits: [{ used: 100, resets: NOW, minutes: 300 }] })];
+    for (const frame of frames) {
+      const offered = cardOf(frame)?.keys?.some((key) => key.key === '↵') === true;
+      const commands = routeKey(keyContext({ ui: frame.ui, usageSwitch: usageSwitchAllowed(frame), key: { ...NO_KEYS, return: true } }));
+      expect(commands.some((command) => command.type === 'open-switch')).toBe(offered);
+    }
+    expect(routeKey(keyContext({ ui, key: { ...NO_KEYS, return: true } }))).toEqual([]);
+    expect(usageSwitchAllowed({ ...opened(AFTER_ANSWER, '404'), ui: { ...ui, usage: { taskId: '404', details: true } } })).toBe(false);
+    expect(usageSwitchAllowed({ ...opened(AFTER_ANSWER), ui: { ...ui, usage: { taskId: '159', details: true } } })).toBe(true);
+  });
+
+  it('Esc closes it', () => {
+    expect(escapeKey(keyContext({ ui, key: { ...NO_KEYS, escape: true } }))).toEqual([{ type: 'patch', patch: { usage: null } }]);
+  });
+
+  it('d toggles diagnostics without opening the switch or typing into the terminal', () => {
+    expect(routeKey(keyContext({ ui, input: 'd' }))).toEqual([{ type: 'patch', patch: { usage: { taskId: '159', details: true }, modalScroll: 0 } }]);
+    expect(routeKey(keyContext({ ui: { ...ui, usage: { taskId: '159', details: true } }, input: 'd' }))).toEqual([{ type: 'patch', patch: { usage: { taskId: '159', details: false }, modalScroll: 0 } }]);
+  });
+
+  it('arrows and page keys scroll the card rather than the terminal beneath it', () => {
+    expect(routeKey(keyContext({ ui, key: { ...NO_KEYS, downArrow: true } }))).toEqual([{ type: 'scroll-modal', by: 1, unit: 'rows' }]);
+    expect(routeKey(keyContext({ ui, key: { ...NO_KEYS, pageUp: true } }))).toEqual([{ type: 'scroll-modal', by: -1, unit: 'pages' }]);
+  });
+});
+
+describe('useful telemetry without invented readings', () => {
+  it('derives headroom and cache reuse, and keeps session totals separate from context', () => {
+    const m: Meter = { ...AFTER_ANSWER, request: { input: 76000, cached: 38000, output: 1000, reasoning: 500 }, totals: { input: 900000, output: 10000 }, costUsd: 1.25, contextAt: NOW - MINUTE };
+    const frame = opened(m);
+    const said = words(cardOf({ ...frame, ui: { ...frame.ui, usage: { taskId: '159', details: true } } }));
+    expect(said).toContain('Headroom   124k tokens');
+    expect(said).toContain('Reuse      50% of last input cached');
+    expect(said).toContain('Last call  76k in · 1.0k out');
+    expect(said).toContain('Tokens     900k in · 10k out');
+    expect(said).toContain('Thinking   0.5k tokens in last output');
+    expect(said).toContain('Cost       ≈$1.25 session estimate');
+    expect(said).toContain('Reading    1 min ago · last request');
+  });
+
+  it('does not turn unknown post-compaction context into zero or fake headroom', () => {
+    const said = words(cardOf(opened({ limits: [], context: { window: 200000 } })));
+    expect(said.some((l) => l.includes('Waiting for the next context reading'))).toBe(true);
+    expect(said.some((l) => l.startsWith('Headroom'))).toBe(false);
+  });
+
+  it('a removed worker never borrows the chat context', () => {
+    const f = opened(undefined, '404');
+    expect(words(cardOf({ ...f, status: { ...f.status, ctx: { share: 0.5, used: '100k', window: '200k' } } })).some((l) => l.startsWith('Chat context'))).toBe(false);
+  });
+
+  it('a different worker has only its own model and readings', () => {
+    const f = opened(AFTER_ANSWER);
+    const other = { ...rowOf({ limits: [], label: 'Opus 5.5', context: { used: 100000, window: 1000000 } }), id: '160', workerId: 'w-160', adapter: 'other-adapter', model: 'opus-5-5' };
+    const said = words(cardOf({ ...f, live: { ...f.live, tree: restoreTree([rowOf(AFTER_ANSWER), other]) }, ui: { ...f.ui, usage: { taskId: '160' } } }));
+    expect(said[2]).toBe('Opus 5.5');
+    expect(said.some((l) => l.includes('10% used'))).toBe(true);
+    expect(said.some((l) => l.includes('Model Three') || l.includes('5-hour limit'))).toBe(false);
+  });
+});
+
+describe('an honest work checkpoint', () => {
+  it('puts the weekly constraint above a nearly empty context, with no promise of more work', () => {
+    const frame = opened({ ...AFTER_ANSWER, context: { used: 19000, window: 1000000 }, limits: [{ used: 99, resets: NOW + 60 * MINUTE, minutes: 10080 }] });
+    const said = words(cardOf(frame));
+    expect(said.indexOf('Watch weekly limit')).toBeLessThan(said.findIndex((l) => l.startsWith('Chat context')));
+    expect(said.join('\n')).toContain('99% used');
+    expect(said.join('\n')).toContain('2% used');
+    expect(said.join('\n')).not.toMatch(/room to continue|available|model room/u);
+  });
+
+  it('distinguishes waiting for the first response, unavailable telemetry and an expired reset', () => {
+    expect(words(cardOf(opened({ limits: [], allowanceState: 'awaiting' })))).toContain('Waiting for the first usage report');
+    expect(words(cardOf(opened({ limits: [], allowanceState: 'unavailable' })))).toContain('This connection has not reported usage');
+    const said = words(cardOf(opened({ limits: [{ used: 100, resets: NOW, minutes: 300 }] })));
+    expect(said).toContain('Reset passed. Waiting for a new report.');
+    expect(said.join('\n')).not.toMatch(/0% used|limit reached/u);
+  });
+
+  it('does not round a near-limit observation into a reached limit or a switch button', () => {
+    const modal = cardOf(opened({ limits: [{ used: 99.6, resets: NOW + MINUTE, minutes: 300 }] }));
+    expect(words(modal).join('\n')).toContain('>99% used');
+    expect(words(modal).join('\n')).not.toContain('limit reached');
+    expect(modal?.picks?.every((pick) => pick === null)).toBe(true);
+  });
+
+  it('uses the latest allowance from the shared connection without borrowing its context', () => {
+    const first = { ...AFTER_ANSWER, allowanceScope: 'default', limitsAt: NOW - MINUTE };
+    const newer = { ...rowOf({ ...first, limitsAt: NOW, context: { used: 19000, window: 1000000 }, limits: [{ used: 99, resets: NOW + MINUTE, minutes: 10080 }] }), id: '160', workerId: 'w-160' };
+    const base = opened(first);
+    const said = words(cardOf({ ...base, live: { ...base.live, tree: restoreTree([rowOf(first), newer]) } }));
+    expect(said.join('\n')).toContain('99% used');
+    expect(said.join('\n')).toContain('38% used');
+    expect(said.join('\n')).not.toContain('2% used');
+  });
+
+  it('does not invent zero spend for a key with no ledger reading', () => {
+    const base = opened(undefined, null);
+    const fronts = { chosen: true, fronts: [], roles: [], keys: [{ vendor: 'v1', name: 'First API key', state: 'on' as const, source: 'sealed' as const }] };
+    const said = words(cardOf({ ...base, fronts, ui: { ...base.ui, usage: { taskId: null, details: true } } })).join('\n');
+    expect(said).toContain('Spend not reported');
+    expect(said).not.toContain('$0.00');
+  });
+
+  it('shows API cost as an estimate instead of an account allowance', () => {
+    // A resumed log can still contain a previous plan's limits. They do not belong to the API connection.
+    const said = words(cardOf(opened({ billing: 'api', costUsd: 1.25, limits: [{ used: 100, resets: NOW + MINUTE, minutes: 300 }] }))).join('\n');
+    expect(said).toContain('Paid per token · API key');
+    expect(said).toContain('≈$1.25');
+    expect(said).not.toContain('Account usage');
+    expect(said).not.toContain('limit reached');
+    expect(said).not.toContain('Choose another agent');
+  });
+
+  it('wraps long diagnostics and missing-data explanations within narrow panes', () => {
+    const base = opened({ ...AFTER_ANSWER, totals: { input: 900000, output: 10000 }, request: { input: 76000, output: 1000, reasoning: 500 } });
+    for (const details of [false, true]) {
+      const frame = { ...base, ui: { ...base.ui, usage: { taskId: '159', details } } };
+      const modal = usageModal(frame, { dock: 32 });
+      expect(modal?.cells.every((row) => cellsWide(row) <= 28)).toBe(true);
+    }
+  });
+
+  it('keeps every reading reachable on a short screen, with the legend still clickable', () => {
+    const base = opened({ ...AFTER_ANSWER, context: { used: 19000, window: 1000000 } });
+    const frame = { ...base, size: { columns: 80, rows: 18 } };
+    const size = { cols: 80, rows: 18 };
+    const initial = cockpitFrom(frame);
+    const region = modalRegion(initial, size);
+    expect(region?.total).toBeGreaterThan(region?.shown ?? 0);
+    const bottom = cockpitFrom({ ...frame, ui: { ...frame.ui, modalScroll: 10000 } });
+    const drawn = rowTexts(cockpitScreen(bottom));
+    expect(drawn.some((row) => row.includes('19k / 1M'))).toBe(true);
+    const y = drawn.findIndex((row) => row.includes('d details'));
+    const x = drawn[y]?.indexOf('d details') ?? -1;
+    expect(modalHit(bottom, size, x, y)).toEqual({ id: 'usage', hit: { kind: 'key', key: 'd' } });
+  });
+});
+
+
+it('keeps small observed counts and the existing context-refresh policy on Details', () => {
+  const f = opened(undefined, null);
+  const screen = { ...f.conversation.screen, held: 19000, window: 1000000, contextPolicy: { kind: 'checkpoint' as const, limit: 120000 }, tokens: { input: 72, output: 300, cacheRead: 4000000 } };
+  const frame = { ...f, conversation: { ...f.conversation, screen }, status: { ...f.status, ctx: { share: 0.019, used: '19k', window: '1M' } } };
+  expect(words(cardOf(frame)).some((row) => row.includes('2% used'))).toBe(true);
+  const said = words(cardOf({ ...frame, ui: { ...frame.ui, usage: { taskId: null, details: true } } }));
+  expect(said).toContain('Briefy     fresh thread after 120k');
+  expect(said).toContain('Handoff    101k tokens until refresh');
+  expect(said).toContain('Seen usage 72 in · 300 out');
+  expect(said).toContain('Cache read 4M tokens in seen turns');
+});
+
+describe('a focused usage overview', () => {
+  const nativeUsage = { input: 72, output: 0, since: NOW - MINUTE, weekReset: null, accountUsed: null, observed: null, stopAt: null, stopped: false, enabled: true };
+  const fronts = { chosen: true, fronts: [], roles: [], nativeUsage };
+
+  it('uses the primary accent and omits the healthy summary and unrelated totals', () => {
+    const frame = { ...opened({ ...AFTER_ANSWER, limitsAt: NOW - 3 * MINUTE }), fronts };
+    const modal = cardOf(frame);
+    expect(words(modal)[0]).toBe('Usage & context');
+    expect(words(modal)).toContain('Account usage');
+    expect(words(modal)).toContain('Last reported 3 min ago');
+    expect(modal?.cells.flat().some((cell) => cell.ink === 'teal')).toBe(false);
+    expect(words(modal).join('\n')).not.toMatch(/Recorded in Briefy|Optional stop|latest reported snapshot|CLI status line/u);
+    const details = cardOf({ ...frame, ui: { ...frame.ui, usage: { taskId: '159', details: true } } });
+    expect(words(details).join('\n')).not.toContain('Recorded in Briefy');
+  });
+
+  it('keeps native records in its own Details page and names the actual period', () => {
+    const base = opened(AFTER_ANSWER);
+    const frame = { ...base, fronts, live: { ...base.live, tree: restoreTree([{ ...rowOf(AFTER_ANSWER), adapter: 'codex-native' }]) } };
+    expect(words(cardOf(frame)).join('\n')).not.toContain('Recorded in Briefy');
+    const detailed = { ...frame, ui: { ...frame.ui, usage: { taskId: '159', details: true } } };
+    const said = words(cardOf(detailed)).join('\n');
+    expect(said).toContain('Recorded in Briefy · Codex');
+    expect(said).toContain('Last 7 days');
+    expect(said).toMatch(/Input +72 tokens/u);
+    expect(said).toMatch(/Output +0 tokens/u);
+    expect(said).not.toContain('Stop new turns');
+    const stopped = words(cardOf({ ...detailed, fronts: { ...fronts, nativeUsage: { ...nativeUsage, weekReset: NOW + MINUTE, stopAt: 85 } } })).join('\n');
+    expect(stopped).toContain('Current account week');
+    expect(stopped).toMatch(/Stop new turns at +85% weekly usage/u);
+  });
+
+  it('keeps the native account report in the overview when no worker meter is available', () => {
+    const base = opened(undefined);
+    const usage = { ...nativeUsage, accountUsed: 42, weekReset: NOW + MINUTE, observed: NOW };
+    const frame = { ...base, fronts: { ...fronts, nativeUsage: usage }, live: { ...base.live, tree: restoreTree([{ ...rowOf(undefined), adapter: 'codex-native' }]) } };
+    const said = words(cardOf(frame)).join('\n');
+    expect(said).toMatch(/Weekly +42% used/u);
+    expect(said).toContain('Last reported just now');
+    expect(said).not.toContain('Recorded in Briefy');
+    const other = words(cardOf({ ...frame, live: base.live })).join('\n');
+    expect(other).not.toContain('42% used');
+    expect(other).toContain('This connection has not reported usage');
+  });
+
+  it('keeps partial limit report ages beside the older limit', () => {
+    const said = words(cardOf(opened({ ...AFTER_ANSWER, limitsAt: NOW, limits: AFTER_ANSWER.limits.map((limit) => ({ ...limit, at: NOW - MINUTE })) })));
+    expect(said.filter((line) => line === 'Last reported 1 min ago')).toHaveLength(2);
+    expect(said).toContain('Last reported just now');
+  });
+
+  it('only shows the scroll hint when needed and keeps the visible footer clickable', () => {
+    for (const rows of [40, 12]) {
+      const base = opened(AFTER_ANSWER);
+      const frame = { ...base, size: { columns: 100, rows } };
+      const view = cockpitFrom(frame);
+      const drawn = rowTexts(cockpitScreen(view));
+      expect(drawn.some((line) => line.includes('↑↓ scroll'))).toBe(rows === 12);
+      const y = drawn.findIndex((line) => line.includes('d details'));
+      expect(modalHit(view, { cols: 100, rows }, drawn[y]?.indexOf('d details') ?? -1, y)).toEqual({ id: 'usage', hit: { kind: 'key', key: 'd' } });
+    }
+  });
+});

@@ -1,0 +1,45 @@
+import { err, type Result } from '../core/result.js';
+import type { BrowserSession } from './browser.js';
+
+type Write = { readonly key: string; readonly since: number };
+type Writes = { readonly active: Set<string>; readonly uncertain: Set<string>; last?: Write };
+const writes = new WeakMap<BrowserSession, Writes>();
+
+/** The site can commit a write and still return an error. Only a subsequent explicit observation
+ * can release an uncertain write. Commands that arrive together never repeat the same pending act. */
+export const observeWrites = (page: BrowserSession): void => {
+  const state = writes.get(page);
+  if (state) {
+    state.uncertain.clear();
+    delete state.last;
+  }
+};
+
+const failedWrite = (page: BrowserSession, since: number): boolean => page.network().some((line) =>
+  line.at >= since && /^(?:[45]\d\d|failed) (?:POST|PUT|PATCH|DELETE) /u.test(line.text));
+
+export const writeOnce = async (page: BrowserSession, action: string, selector: string, run: () => Promise<Result<string, string>>): Promise<Result<string, string>> => {
+  const state: Writes = writes.get(page) ?? { active: new Set(), uncertain: new Set() };
+  writes.set(page, state);
+  // A second selector can address the same submit button. Wait for a fresh observation
+  // before another click when a click's outcome is unknown.
+  const key = action === 'click' ? action : JSON.stringify([action, selector]);
+  if (state.last && failedWrite(page, state.last.since)) state.uncertain.add(state.last.key);
+  if (state.active.has(key)) return err('This browser action is already in progress. Wait for its receipt.');
+  if (state.uncertain.has(key)) {
+    return err('The previous action may have reached the site. Open the saved state or read the page with text before repeating it.');
+  }
+  state.active.add(key);
+  const write = { key, since: Date.now() };
+  try {
+    const result = await run();
+    state.last = write;
+    if (!result.ok || failedWrite(page, write.since)) state.uncertain.add(key);
+    return result;
+  } catch (cause) {
+    state.uncertain.add(key);
+    throw cause;
+  } finally {
+    state.active.delete(key);
+  }
+};

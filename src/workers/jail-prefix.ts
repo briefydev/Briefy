@@ -1,0 +1,126 @@
+// **A CLI outside the jail, every command it runs inside it** (task row 106, 2026-10-09). Claude Code keeps your login in
+// the Keychain (macOS) or `~/.claude/.credentials.json` (Linux), and Anthropic's terms forbid Briefy reading it, so the CLI
+// itself must reach it — and a jail that opened it to the CLI opened it to every process inside (measured: a dummy
+// Keychain item, readable by a zsh in the jail the moment `~/Library/Keychains` was opened). So the CLI runs as your own
+// `claude` does, and each command it starts — its Bash tool, its hooks, its status line, the stdio MCP servers it starts —
+// enters the jail through the CLI's own documented switch, `CLAUDE_CODE_SHELL_PREFIX` ("Command prefix that wraps shell
+// commands Claude Code spawns", code.claude.com/docs/en/env-vars). Measured with one real turn on 2.1.295: the turn ran on
+// your login, and its Bash call found neither the dummy item nor `~/.codex/auth.json` nor `~/.claude`.
+//
+// **Its own home, theirs to read only** (`Jail.forCli`): the CLI's settings could name another prefix in their `env`, so
+// its commands and its file tools write nothing of its home but its hooks' folder and its plans. Measured on 2.1.295: a
+// command's write to its `settings.json` refused, its Bash run as before — the CLI writes its own shell snapshot itself.
+//
+// The CLI hands the script its whole shell line as `$1` ("including environment setup": it sources its shell snapshot
+// first), so the script runs `$1` with the shell the CLI wrote it for.
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { basename, join } from 'node:path';
+import { paths } from '../core/paths.js';
+import { quoted } from '../core/shell.js';
+import { BE_BUN } from '../core/runtime.js';
+import { isObject } from '../core/schema.js';
+import type { Jail, Jailed } from './jail.js';
+import { spawnEnv } from './env.js';
+
+/** The shells the CLI writes its lines for: bash and zsh alone ("Other shells such as fish are not supported"). */
+const SHELLS: readonly string[] = ['zsh', 'bash'];
+const FALLBACKS: readonly string[] = ['/bin/zsh', '/bin/bash', '/usr/bin/zsh', '/usr/bin/bash'];
+
+/** The shell a command runs in: your `$SHELL` where it is bash or zsh, as the CLI itself picks; else the first there is. */
+const commandShell = (env: Readonly<Record<string, string | undefined>> = process.env): string => {
+  const yours = env['SHELL'] ?? '';
+  if (yours !== '' && SHELLS.includes(basename(yours)) && existsSync(yours)) return yours;
+  return FALLBACKS.find((file) => existsSync(file)) ?? '/bin/sh';
+};
+
+const OWNER_RUNS = 0o700;
+
+/** The SDK accepts only an executable path and cannot request a session. This stand-in launcher gives the real CLI
+ *  a detached session with inherited pipes. Its remaining group ends even when the CLI exits before its children.
+ *  On 0.160.0 and 0.166.0 (2026-11-18), spawnSync kept the SDK's abort from reaching that session. Listen while
+ *  the CLI runs, forward interruption to its group, and reap it before closing the inherited stream. Command
+ *  prefixes do not use this launcher. */
+const SESSION = `const { spawn, spawnSync } = require('node:child_process');
+const { writeFileSync } = require('node:fs');
+const receipt = process.env.BRIEFY_SESSION_RECEIPT;
+const record = (state) => { if (receipt) writeFileSync(receipt, state); };
+record('running');
+const child = spawn(process.argv[1], process.argv.slice(2), { detached: true, stdio: 'inherit' });
+let stopped = false, force, members = [];
+const table = () => {
+  const result = spawnSync('ps', ['-axo', 'pid=,ppid=,pgid=,stat=,lstart='], { encoding: 'utf8' });
+  if (result.status !== 0) throw new Error('Cannot verify that the CLI processes ended: ' + result.stderr);
+  return result.stdout.trim().split('\\n').filter(Boolean).map((line) => { const [pid, parent, group, state, ...start] = line.trim().split(/\\s+/); return { pid: Number(pid), parent: Number(parent), group: Number(group), state, start: start.join(' ') }; });
+};
+const kill = (pid, name) => { try { process.kill(pid, name); } catch (error) { if (error.code !== 'ESRCH') throw error; } };
+const alive = () => table().filter((now) => !now.state.startsWith('Z') && members.some((was) => was.pid === now.pid && was.start === now.start));
+const signal = (name) => {
+  if (!child.pid) return;
+  if (!stopped) { kill(-child.pid, name); return; }
+  const current = alive(), groups = new Set(current.filter((p) => members.some((m) => m.pid === p.group)).map((p) => p.group));
+  for (const group of groups) kill(-group, name);
+  for (const p of current) if (!groups.has(p.group)) kill(p.pid, name);
+};
+const stop = () => {
+  if (stopped) return;
+  const rows = table(), ids = new Set([child.pid]);
+  let previous;
+  do { previous = ids.size; for (const p of rows) if (ids.has(p.parent)) ids.add(p.pid); } while (ids.size !== previous);
+  members = rows.filter((p) => ids.has(p.pid)); stopped = true;
+  signal('SIGTERM'); force = setTimeout(() => signal('SIGKILL'), 500);
+};
+process.on('SIGTERM', stop); process.on('SIGINT', stop);
+child.once('error', (error) => { record('ended'); throw error; });
+child.once('close', (status) => {
+  clearTimeout(force); signal('SIGKILL');
+  const deadline = Date.now() + 5000;
+  const wait = () => {
+    const left = stopped ? alive() : table().filter((p) => p.group === child.pid && !p.state.startsWith('Z'));
+    if (left.length === 0) { record('ended'); process.exit(stopped ? 130 : status ?? 1); }
+    else if (Date.now() >= deadline) throw new Error('CLI process group did not end');
+    else setTimeout(wait, 25);
+  };
+  wait();
+});`;
+
+export const sessionCommand = (jailed: Jailed): Jailed => ({ file: process.execPath, args: ['-e', SESSION, '--', jailed.file, ...jailed.args] });
+
+const EXIT_WAIT_MS = 10_000;
+const EXIT_POLL_MS = 25;
+/** The SDK can close its iterator before an aborted child exits. Only the launcher can attest its cleanup finished. */
+export const sessionEnded = async (script: string): Promise<void> => {
+  const deadline = Date.now() + EXIT_WAIT_MS;
+  for (;;) {
+    const state = await readFile(`${script}.exit`, 'utf8').catch((cause: unknown) => { if (isObject(cause) && cause['code'] === 'ENOENT') return 'not-started'; throw cause; });
+    if (state === 'ended' || state === 'not-started') return;
+    if (Date.now() >= deadline) throw new Error('Codex launcher did not confirm that its owned processes ended.');
+    await new Promise((resolve) => { setTimeout(resolve, EXIT_POLL_MS); });
+  }
+};
+
+/** **A one-line script that enters the jail** — a CLI's own (`codex.ts`), or the prefix for a CLI's commands — under
+ *  Briefy's home, which the jail hides: `exec` of the jailed command, `tail` after it ("$@", or "$1"). */
+export const jailScript = (name: string, jailed: Jailed, tail: string, options: { readonly note?: string; readonly session?: boolean } = {}): string => {
+  const { note = '', session = false } = options;
+  const dir = join(paths.home, 'jails');
+  mkdirSync(dir, { recursive: true });
+  const script = join(dir, `${name}.sh`);
+  const prefix = session ? `${BE_BUN}=1 BRIEFY_SESSION_RECEIPT=${quoted(`${script}.exit`)} ` : '';
+  const run = session ? sessionCommand(jailed) : jailed;
+  const command = [run.file, ...run.args];
+  writeFileSync(script, `#!/bin/sh\n${note === '' ? '' : `# ${note}\n`}${prefix}exec ${command.map(quoted).join(' ')} ${tail}\n`, { mode: OWNER_RUNS });
+  chmodSync(script, OWNER_RUNS);
+  return script;
+};
+
+/** The prefix for one worker or room: the line the CLI hands it, run by `shell` inside `jail`, every process under it the
+ *  jail's. */
+export const commandPrefix = (jail: Jail, who: string, shell: string): string => jailScript(`${who}-commands`, jail.wrap(shell, ['-c']), '"$1"', { note: `Every command ${who}'s CLI runs, in Briefy's jail (CLAUDE_CODE_SHELL_PREFIX).` });
+
+/** What a Claude Code outside the jail is started with so its commands are inside it: the prefix, and the shell it writes
+ *  its lines for named, so the two can never differ. */
+export const jailedCommands = (jail: Jail, who: string): Readonly<Record<string, string>> => {
+  const shell = commandShell(spawnEnv({ port: 0, jail }));
+  return { CLAUDE_CODE_SHELL: shell, CLAUDE_CODE_SHELL_PREFIX: commandPrefix(jail, who, shell) };
+};

@@ -1,0 +1,122 @@
+// A checkout's private temporary files, across worker rotations and parked sessions. The parent is Briefy's,
+// never the checkout's: even a reviewer may write here without opening the files it is reviewing.
+import { createHash } from 'node:crypto';
+import { chmodSync, rmSync } from 'node:fs';
+import { chmod, mkdir, rm } from 'node:fs/promises';
+import { dirname, join, relative } from 'node:path';
+import { tmpdir } from 'node:os';
+import { nearestExisting, paths, socketTooLong } from '../core/paths.js';
+import { attempt } from '../core/result.js';
+import { real, realBeside, realFolders } from './jail-paths.js';
+import type { Jail } from './jail.js';
+import { SOCKET_SCRATCH, socketScratch } from './jail-backend.js';
+
+const PRIVATE = 0o700;
+const KEY_CHARS = 16;
+/** Leave room for a normal mkdtemp prefix, its six random characters, and the service's socket filename. */
+const SOCKET_ROOM = 40;
+/** In a lease, the scratch sits straight in the lease's own, its one socket grant: a test run's home lies under that
+ *  too, and its tmp/<key> took 116 bytes of sun_path. A lease holds a handful of scratches, which 32 bits keep apart. */
+const LEASED_KEY_CHARS = 8;
+
+/** **A goal's files** (the owner, 2026-10-28): what one task of a goal leaves for a later one — frame dumps, renders,
+ *  fixtures not for the repo. A task's TMPDIR is its checkout's alone and goes with its worker, so #2192 hunted /tmp for
+ *  11 minutes for the frames #2191 drew, and was parked. This folder is the goal's, open to each of its workers by this
+ *  variable, and kept until the goal ends (`dropGoalFiles`). */
+export const GOAL_FILES = 'BRIEFY_GOAL_FILES';
+const GOAL_ID = /^[\w-]+$/u;
+export const goalFilesOf = (goalId: string, root: string = paths.goalFiles): string => {
+  if (!GOAL_ID.test(goalId)) throw new Error(`goal files: ${goalId} is not a goal id`);
+  return join(root, goalId);
+};
+/** The goal's folder, made private, off the daemon's loop: when its plan is approved and, for a goal already under way,
+ *  when the daemon starts (`reclaim.ts landings`) — a worker's spawn only reads where it is. */
+export const makeGoalFiles = async (goalId: string, root: string = paths.goalFiles): Promise<void> => {
+  const dir = goalFilesOf(goalId, root);
+  await mkdir(dir, { recursive: true, mode: PRIVATE });
+  await chmod(root, PRIVATE);
+  await chmod(dir, PRIVATE);
+};
+export const dropGoalFiles = (goalId: string, root?: string): Promise<void> => rm(goalFilesOf(goalId, root), { recursive: true, force: true });
+/** A task's goal files folder, by its id: null for a task of no goal (`goal-waits.ts goalFilesOfTask`). */
+export type GoalFiles = (taskId: string) => string | null;
+/** …as a worker's jail takes it (`jail.ts`: writable, and named in its environment). */
+export const goalFilesIn = (files: GoalFiles | undefined, taskId: string | null): { readonly goalFiles?: string } => {
+  const dir = taskId === null ? null : files?.(taskId) ?? null;
+  return dir === null ? {} : { goalFiles: dir };
+};
+
+/** Go's build cache too (go-http, 2026-12-05): its default under the home's caches, or one the person set, is outside the
+ *  jail's writable places, and `go test` failed at setup there — as the film's jail puts it in its own home
+ *  (`pr-program.ts toolchainEnv`). Go makes the folder itself. */
+export const scratchEnv = (scratch?: string, goalFiles?: string, cache?: string): Record<string, string> => ({
+  ...(scratch === undefined ? {} : { TMPDIR: scratch, TMP: scratch, TEMP: scratch, [SOCKET_SCRATCH]: scratch, GOCACHE: join(scratch, 'go-build') }),
+  // A jail with no scratch of its own (a goal branch's check, `jail.ts jailForCheckout`) names one: go-http's goal check
+  // (2026-12-05) failed at setup on the home's cache a moment after its task's check passed.
+  ...(scratch === undefined && cache !== undefined ? { GOCACHE: join(cache, 'go-build') } : {}),
+  ...(goalFiles === undefined ? {} : { [GOAL_FILES]: goalFiles }),
+});
+
+/** With lease scratch, hide the daemon's temp files too: read-only host sockets still accept connections. */
+export const inheritedTemp = (scratch?: string): { readonly own: readonly string[]; readonly hidden: readonly string[] } =>
+  scratch === undefined ? { own: [tmpdir()], hidden: [] } : { own: [], hidden: [tmpdir()] };
+
+/** **The temp places a jail writes**: the lease's or the process's own, and the package managers' home folders — or, for
+ *  a jail given `temps` (a typed chat line's, `jail.ts JailSpec.temps`), those alone. */
+export const jailTemps = (s: { readonly temps?: readonly string[]; readonly scratch?: string }, vendor: () => readonly string[]): { readonly own: readonly string[]; readonly hidden: readonly string[]; readonly vendor: readonly string[] } =>
+  s.temps === undefined ? { ...inheritedTemp(s.scratch), vendor: vendor() } : { own: s.temps, hidden: [], vendor: [] };
+
+/** Wrapped commands include checks spawned by the daemon, whose own environment has another TMPDIR. */
+export const inScratch = (wrap: Jail['wrap'], scratch?: string, goalFiles?: string, cache?: string): Jail['wrap'] => scratch === undefined && goalFiles === undefined && cache === undefined ? wrap : (file, args) =>
+  wrap('/usr/bin/env', [...Object.entries(scratchEnv(scratch, goalFiles, cache)).map(([k, v]) => `${k}=${v}`), file, ...args]);
+
+export type Scratches = { readonly for: (checkout: string) => string; readonly drop: (checkout: string) => void; readonly close: () => void };
+
+type Where = { readonly root?: string | undefined; readonly env?: NodeJS.ProcessEnv; readonly home?: string };
+
+/** Where a checkout's scratch goes, refused before anything is made when a socket in it would not fit. `leased` when it
+ *  lies in a lease's own scratch, the host's folder to keep private. */
+export const scratchOf = (checkout: string, o: Where = {}): { readonly dir: string; readonly leased: boolean } => {
+  const lease = o.root === undefined ? socketScratch(o.env) : undefined;
+  const root = realBeside(o.root ?? lease ?? join(o.home ?? paths.home, 'tmp'));
+  // Stable across daemon restarts too: a resident keeper may still hold this checkout and its jail.
+  const key = createHash('sha256').update(checkout).digest('hex').slice(0, lease === undefined ? KEY_CHARS : LEASED_KEY_CHARS);
+  const dir = join(root, key);
+  const long = socketTooLong(join(dir, 's'.repeat(SOCKET_ROOM)));
+  if (long !== '') throw new Error(`worker scratch: ${long}`);
+  return { dir, leased: lease !== undefined };
+};
+
+/** Check the home's full worker socket reservation before boot, even when the daemon itself fits.
+ *  A lease can shorten an individual worker's path; it does not change what this home must support. */
+export const homeSocketTooLong = (home: string): string => {
+  const parent = nearestExisting(home);
+  const canonical = join(real(parent), relative(parent, home));
+  const scratch = attempt(() => scratchOf('', { home: canonical, env: {} }));
+  // The fix is `socketTooLong`'s own sentence, already in the message: said once, as the daemon's socket says it.
+  return scratch.ok ? '' : scratch.error.message;
+};
+
+export const createScratches = (rootPath?: string): Scratches => {
+  const held = new Map<string, string>();
+  const drop = (checkout: string): void => {
+    const dir = held.get(checkout);
+    if (dir === undefined) return;
+    rmSync(dir, { recursive: true, force: true });
+    held.delete(checkout);
+  };
+  return {
+    for: (checkout) => {
+      const { dir, leased } = scratchOf(checkout, { root: rootPath }), root = dirname(dir);
+      realFolders(root, dir);
+      // A lease's own scratch is the host's, made private there: the jail refuses it a mode change.
+      if (!leased) chmodSync(root, PRIVATE);
+      chmodSync(dir, PRIVATE);
+      const at = realBeside(dir);
+      held.set(checkout, at);
+      return at;
+    },
+    drop,
+    close: () => { for (const checkout of held.keys()) drop(checkout); },
+  };
+};

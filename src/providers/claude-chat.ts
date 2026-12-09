@@ -1,0 +1,110 @@
+// The installed CLI takes the existing whole harness and session reader, without loading the SDK runtime.
+import type { Channel } from '../core/channel.js';
+import { err } from '../core/result.js';
+import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
+import { claudeBinaryDriver, claudeUserRefusal } from './claude-binary.js';
+import { claudeControls } from './claude-controls.js';
+import { wholeHarness } from './claude-own.js';
+import { claudeWorkerQuery } from './claude-protocol.js';
+import { claudeSessionProvider, type SessionOptions } from './claude-session.js';
+import type { Candidate, CandidateContext } from './index.js';
+import { mcpManifest, replyTo, type FrontTools, type Served } from './mcp-rpc.js';
+import type { CliTurnOptions, Dispatch, Provider } from './types.js';
+import { PLAN_CHAT_SETUP } from './logins.js';
+import { discovered } from './catalog.js';
+import { shortOf } from './models.js';
+
+/** No `binary`: the installed CLI the driver finds on the PATH. No `frontTools`: the tools go straight to `dispatch`. */
+type ChatOptions = SessionOptions & CliTurnOptions & Pick<CandidateContext, 'planChat'> & { readonly binary?: string; readonly frontTools?: FrontTools | undefined };
+type Transport = Parameters<typeof claudeBinaryDriver>[1];
+type Lease = { readonly owner: string; readonly turn: string };
+const ENDED = 'this chat turn has ended or belongs to another folder';
+
+/** Flags mirror the SDK's existing whole-harness options; auth and environment stay with the installed CLI. */
+const harnessArguments = ({ harness, prefix }: ChatOptions): readonly string[] => {
+  if (harness === undefined) return ['--system-prompt', prefix, '--strict-mcp-config'];
+  const prompt = harness.options.systemPrompt;
+  if (typeof prompt !== 'object' || Array.isArray(prompt) || prompt.type !== 'preset') throw new Error('Installed CLI chat requires the whole harness preset.');
+  return ['--append-system-prompt', prompt.append ?? ''];
+};
+const thinkingArguments = ({ thinks, effort }: ChatOptions): readonly string[] => {
+  if (thinks === true) return [];
+  return effort === 'none' || effort === 'minimal' ? ['--thinking', 'disabled'] : ['--thinking', 'adaptive', '--effort', effort];
+};
+const chatArguments = (o: ChatOptions): readonly string[] => [
+  '--print', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json',
+  '--include-partial-messages', '--permission-prompt-tool', 'stdio', '--no-session-persistence',
+  '--setting-sources', (o.harness?.options.settingSources ?? []).join(','),
+  '--tools', (Array.isArray(o.harness?.options.tools) ? o.harness.options.tools : []).join(','),
+  '--mcp-config', JSON.stringify({ mcpServers: { briefy: { type: 'sdk', name: 'briefy' } } }),
+  ...harnessArguments(o),
+  ...(o.model === 'default' ? [] : ['--model', o.model]),
+  ...thinkingArguments(o),
+  ...(o.tools.length === 0 ? [] : ['--prompt-suggestions']),
+];
+
+const chatQuery = (o: ChatOptions, inbox: Channel<SDKUserMessage>, transport?: Transport) => {
+  let lease: Lease | null = null;
+  const tools = o.harness === undefined ? o.tools : o.tools.filter((t) => o.harness?.hosts(t.name) === true);
+  const call = (mine: Lease | null, name: string, input: unknown): ReturnType<Dispatch> => {
+    // A plan row with own calls off (`index.ts sessionCandidates`): the front's dispatcher, as the SDK session's tools had it.
+    if (o.frontTools === undefined) return o.dispatch(name, input);
+    return mine === null ? Promise.resolve(err(ENDED)) : o.frontTools.callTool({ action: 'call', ...mine, name, input });
+  };
+  const server = (mine: Lease | null, signal?: AbortSignal): Served => ({ tools, name: 'briefy', eras: 'both', rawArguments: true, dispatch: (name, input) =>
+    signal?.aborted === true ? Promise.resolve(err(ENDED)) : call(mine, name, input),
+  });
+  return claudeWorkerQuery(inbox, (observer) => {
+    const driver = claudeBinaryDriver({ ...(o.binary === undefined ? {} : { binary: o.binary }), cwd: o.cwd, persist: false, observer, controls: {
+      ...claudeControls(o.harness?.options ?? {}),
+      // Freeze at receipt, before asynchronous MCP work; a delayed call cannot borrow a newer turn.
+      mcp: { briefy: { manifest: mcpManifest(server(null)), message: (message, signal) => replyTo(server(lease, signal), message) } },
+    } }, transport);
+    return {
+      ...driver, ready: driver.open(() => chatArguments(o)), closed: () => Promise.resolve(),
+      beforeTurn: () => {
+        const owner = o.toolOwner?.();
+        const turn = o.frontTools?.tools(owner).turn;
+        lease = owner === undefined || turn === undefined || turn === null ? null : { owner, turn };
+      },
+      afterTurn: () => { lease = null; },
+    };
+  }, { foregroundOnly: true });
+};
+
+export const claudeChatProvider = (o: ChatOptions, transport?: Transport): Provider => {
+  const provider = claudeSessionProvider(o, (inbox) => chatQuery(o, inbox, transport));
+  return { ...provider, async *stream(req, signal) {
+    if (o.planChat?.() === false) { yield { type: 'error', message: PLAN_CHAT_SETUP }; return; }
+    const refused = claudeUserRefusal(req);
+    if (refused !== null) { yield { type: 'error', message: refused }; return; }
+    yield* provider.stream(req, signal);
+  } };
+};
+
+/** **The installed CLI's own chat is not behind the plan-chat switch** (the owner, 2026-11-19). The switch dates from
+ *  when chat ran on the plan login inside Briefy; since own calls became the default (2026-11-16) this row starts the
+ *  user's own CLI, which holds its login, as a task already does. Left gated, a machine whose one sign-in was that CLI
+ *  listed no chat at all and its first typed line was refused. */
+const UNSWITCHED = (): boolean => true;
+
+/** Listing reads only the already-resolved installation cache; opening owns one persistent CLI session. */
+export const claudeBinaryCandidates = (ctx: CandidateContext): Candidate[] => {
+  if (ctx.ownCalls?.() !== true) return [];
+  const binary = ctx.planBin?.();
+  if (binary === undefined || binary === null) return [];
+  // Its sign-in is the CLI's own command, as the plan rows' is (`index.ts`): without one, a signed-out CLI's card
+  // could only say "sign in with its CLI" and name no command (2026-11-28).
+  const row = { mark: '✳', effort: 'none', cacheMinTokens: null, quota: 'plan', priced: false, sealed: null, signIn: { command: 'claude', args: ['auth', 'login'] } } as const;
+  const open = (model: string) => (): Provider => claudeChatProvider({
+    ...ctx, planChat: UNSWITCHED, binary, model, effort: 'none', thinks: true,
+    ...(ctx.own === undefined ? {} : { harness: wholeHarness(ctx.own, ctx.prefix, ctx.cwd, ctx.tools) }),
+  });
+  // **A row for each model its sign-in lists** (the owner, 2026-11-23: "i cant see claude models to select"; Codex's
+  // rows named eight, this CLI's one named none). The same installed CLI on the same login, told `--model`
+  // (`chatArguments`). Only what the sign-in answered (`catalog.ts discovered`): before it has, the one row.
+  return [
+    { ...row, id: 'claude-binary:cli', model: 'default', short: 'Claude Code · installed CLI', open: open('default') },
+    ...discovered('claude-session').map((model) => ({ ...row, id: `claude-binary:${model}`, model, short: shortOf(model), open: open(model) })),
+  ];
+};

@@ -1,0 +1,63 @@
+// The agents' calls (rooms P1b onward), split from `handlers.ts` at its cap (task row 113): an agent opened on a CLI, the
+// CLIs one opens on, a sign-in it waited on, what a switch offers and the switch itself — gated as an opening is, so no
+// agent is ever moved onto a CLI with no login to run on — and your name for a task and the branch it lands on, each from
+// its own box.
+import { cliFace } from '../providers/index.js';
+import { roomAdapterOf } from '../workers/adapter.js';
+import { err, ok } from '../core/result.js';
+import { intoParams, renameParams, roomParams, sessionParams, switchAsk, taskParams } from '../core/rpc.js';
+import { taskIn } from '../memory/store.js';
+import { sessionFile, sessionRead } from '../workers/room-session.js';
+import type { Booted } from './booted.js';
+import type { RoomWay } from './room-login.js';
+import { renameSaid } from './rename.js';
+import { landOn } from './lands-on.js';
+import { taking, type Handler } from './taking.js';
+
+/** A CLI's login waited on, as a client that can run it is answered: the way, the CLI's id and its name. */
+const waitsOf = (way: RoomWay, cli: string): RoomWay & { readonly id: string; readonly name: string } => ({ ...way, id: roomAdapterOf(cli) ?? cli, name: cliFace(roomAdapterOf(cli) ?? cli).name });
+
+export const roomHandlers = (b: Pick<Booted, 'tasks' | 'store' | 'bus'> & Partial<Pick<Booted, 'repo'>>): readonly (readonly [string, Handler])[] => [
+  // A room (rooms P1b, task row 4): your own CLI on its own terminal in a worktree of its own; answers its task id,
+  // and what it says where its CLI will ask you to sign in (`roomOpened`) — or, nothing opened, the login it waits on.
+  [
+    'task.room',
+    taking(roomParams, 'task.room needs {cli}', async (p) => {
+      const gated = p.hands === true ? ((await b.tasks.roomGate?.(p.cli, p.key)) ?? ok(null)) : ok(null);
+      if (!gated.ok) return gated;
+      if (gated.value !== null) return ok(waitsOf(gated.value, p.cli));
+      const opened = await b.tasks.room(p.cli, p);
+      return opened.ok ? ok({ taskId: opened.value, signIn: await b.tasks.roomSignIn(p.cli), mark: cliFace(roomAdapterOf(p.cli) ?? p.cli).mark }) : opened;
+    }),
+  ],
+  // What the `+` form offers a room on here (2026-10-01), off the rooms' own checks — no CLI is run for it.
+  ['room.clis', async () => ok((await b.tasks.roomClis?.()) ?? [])],
+  // You signed in for a room whose CLI showed its login screen (the bar's `ctrl+q l`): it opens again on that login.
+  ['room.signed', taking(taskParams, 'room.signed needs {taskId}', (p) => b.tasks.roomSignedIn?.(p.taskId) ?? Promise.resolve(err('no agents here')))],
+  // What `s` offers a task (row 50): a worker's adapters, or an agent's CLIs each with where it stands on a login (row 113).
+  ['task.offers', taking(taskParams, 'task.offers needs {taskId}', async (p) => ok(await b.tasks.switchWays(p.taskId)))],
+  // A switch (row 50), gated as an opening is (row 113): a key typed in the form is kept first; a client that can run a
+  // sign-in is answered the login the CLI waits on, signs in, and asks again; any other is told why, and nothing moves.
+  [
+    'task.switch',
+    taking(switchAsk, 'task.switch needs {taskId, adapter}', async ({ taskId, hands, key, ...to }) => {
+      const gated = hands === true || key !== undefined ? await b.tasks.switchGate(taskId, to.adapter, key) : ok(null);
+      if (!gated.ok) return gated;
+      return hands === true && gated.value !== null ? ok(waitsOf(gated.value, to.adapter)) : b.tasks.switch(taskId, to);
+    }),
+  ],
+  // An agent's conversation as its CLI keeps it (2026-12-02, `room-session.ts`): what a phone draws live in place of its
+  // terminal. Read only, after the entries the phone already has; none where its CLI keeps no session file here.
+  [
+    'task.session',
+    taking(sessionParams, 'task.session needs {taskId, after?}', async (p) => {
+      const row = taskIn(b.store, p.taskId);
+      const found = row === undefined ? null : await sessionFile(p.taskId, row.room);
+      return found === null ? err(`#${p.taskId} keeps no conversation a phone can read`) : ok(await sessionRead(found, p.after));
+    }),
+  ],
+  // Your name for a task (task row 66), from its own box (row 113): written and said in one call, or why not.
+  ['task.rename', taking(renameParams, 'task.rename needs {taskId, name}', (p) => renameSaid({ store: b.store, bus: b.bus }, [p.taskId, p.name === '' ? `#${p.taskId}` : p.name]))],
+  // The branch a task lands on (task row 123), from its own box: kept, said where its CLI reads it, or why not.
+  ['task.into', taking(intoParams, 'task.into needs {taskId, branch}', (p) => landOn({ store: b.store, bus: b.bus, repo: b.repo ?? '' }, p.taskId, p.branch))],
+];

@@ -1,0 +1,140 @@
+// The pool's worker contract over the holder's socket: frames and keys reach the same process after a restart.
+import { z } from 'zod';
+import type { Size } from '../core/cell.js';
+import { err, ok, type Result } from '../core/result.js';
+import { frameResult, screenResult } from '../core/rpc.js';
+import { PTY } from '../core/budgets.js';
+import type { RoomNews, RoomSpawn, SpawnOptions, Worker, WorkerAdapter } from './adapter.js';
+import type { JailSpec } from './jail.js';
+import { keeperPacket } from './keeper-packet.js';
+import { BOUNDARY_CHANGED, keeperSize, keeperNews } from './keeper-wire.js';
+import { registerKeeper } from './keeper-callbacks.js';
+import { holderOf, leftOlder, moveAtIdle, ownHolder, type Holder } from './keeper-move.js';
+import { PROTOCOL } from './keeper-place.js';
+import type { KeeperPeer } from './keeper-peer.js';
+import { saying } from './room-terminal.js';
+
+const metadata = z.object({ size: keeperSize, live: z.boolean(), news: z.array(keeperNews) });
+
+export const residentWorker = (a: WorkerAdapter, o: SpawnOptions, at: { readonly room: RoomSpawn; readonly jail: JailSpec }): Worker => {
+  let live = true;
+  let attached = false;
+  let peer: KeeperPeer | null = null;
+  let watch: ReturnType<typeof moveAtIdle> | null = null;
+  const heard: RoomSpawn['told'] = (news) => {
+    if (news.kind === 'exit') live = false;
+    watch?.heard(news);
+    return at.room.told(news);
+  };
+  /** **An end said before the open is answered is the old program's** (the owner, 2026-12-02: an agent read "failed to
+   *  resume: exit 143" on the phone each time Briefy came back to it): the holder closes a live program whose boundary or
+   *  login changed (`keeper-host.ts previousRoom`), and that end — its SIGTERM, 143 — reached the room as its own
+   *  death. The room's own end comes after its open is answered, or in the answer's news. */
+  let answered = false;
+  /** Ends said before the open is answered, kept until its answer says whose they were: the old program's where the open
+   *  was refused for a changed boundary, this room's own otherwise — a program that never started says its end before
+   *  the answer that opened it, and in one read with it (the review of this fix). */
+  const kept: { ends: RoomNews[] } = { ends: [] };
+  const fromHolder: RoomSpawn['told'] = (news) => {
+    if (news.kind !== 'exit' || answered) return heard(news);
+    kept.ends.push(news);
+    return undefined;
+  };
+  const callbacks = registerKeeper(o, { ...at.room, told: fromHolder });
+  let size: Size = { cols: PTY.cols, rows: PTY.rows };
+  /** A size asked for before the holder answered — a switch's carry (`rooms.ts relaunch`), a client's first — kept and
+   *  sent once it has. Refused, the new program stayed at the default 78×40 under a smaller pane (task 187, 2026-10-14). */
+  const early: { size: Size | null } = { size: null };
+  const packet = keeperPacket(o, at.room, { adapter: a.capability.id, jail: at.jail });
+  /** Opened on `h` — and, where it closed the old program for a changed boundary and said to open it again, opened again
+   *  at once on the current one, on its session: said "failed to resume", the room waited closed for words of yours. */
+  const openOn = async (h: Holder): Promise<Result<unknown, string>> => {
+    const connected = await h.link;
+    if (!connected.ok) return connected;
+    const first = await connected.value.call('open', packet);
+    if (first.ok || !first.error.startsWith(BOUNDARY_CHANGED)) return first;
+    // The ends heard so far are the closed program's. An older holder is left for this daemon's own, as before (`where`).
+    kept.ends.length = 0;
+    return h.protocol === PROTOCOL ? connected.value.call('open', packet) : first;
+  };
+  // Where the room runs (scale step 3): an older holder still holding it takes it up again, to move at its idle; one that
+  // will not — its boundary changed, so it closed the old program — leaves it to this daemon's own holder.
+  const where = (async (): Promise<{ readonly holder: Holder; readonly answer: Result<unknown, string> }> => {
+    const found = await holderOf(o.workerId);
+    const answer = await openOn(found);
+    if (answer.ok || found.protocol === PROTOCOL) return { holder: found, answer };
+    await leftOlder(found, o.workerId);
+    const own = ownHolder();
+    return { holder: own, answer: await openOn(own) };
+  })();
+  const link = where.then((w) => w.holder.link);
+  const opened = (async (): Promise<Result<string, string>> => {
+    const { holder, answer } = await where;
+    answered = true;
+    // An end still kept is this program's own — it never started, or died as it was answered: said once it is attached.
+    const own = kept.ends.splice(0);
+    callbacks.on(holder.protocol);
+    const connected = await holder.link;
+    if (!connected.ok) { live = false; void heard({ kind: 'exit', code: null, said: connected.error }); return connected; }
+    peer = connected.value;
+    if (!answer.ok) { live = false; void heard({ kind: 'exit', code: null, said: answer.error }); return answer; }
+    watch = moveAtIdle(holder, at.room.told);
+    const read = metadata.parse(answer.value);
+    live = read.live; size = read.size; attached = true;
+    // Said once: the holder's own account of the room carries its end too, where it had one by then.
+    const ended = read.news.some((news) => news.kind === 'exit');
+    for (const news of [...read.news, ...(ended ? [] : own.slice(0, 1))]) void heard(news);
+    o.bus.emit({ type: 'worker.screen', workerId: o.workerId, seq: 0 });
+    return ok('attached');
+  })();
+  const call = async (method: string, value: unknown = null): Promise<Result<unknown, string>> => {
+    const ready = await opened;
+    if (!ready.ok) return ready;
+    const connected = await link;
+    return connected.ok ? connected.value.call(method, { workerId: o.workerId, value }) : connected;
+  };
+  const tell = (method: string, value: unknown): void => {
+    void call(method, value).then((result) => {
+      if (!result.ok) live = false;
+    });
+  };
+  // Open, the size owed to it goes out — unless the program started at it.
+  void opened.then(() => {
+    const owed = early.size;
+    early.size = null;
+    if (owed !== null && attached && (owed.cols !== size.cols || owed.rows !== size.rows)) { size = owed; tell('resize', owed); }
+  });
+  const read = async <T>(method: string, shape: z.ZodType<T>, value: unknown = null): Promise<Result<T, string>> => {
+    const answer = await call(method, value);
+    const parsed = answer.ok ? shape.safeParse(answer.value) : null;
+    return parsed?.success === true ? ok(parsed.data) : err(answer.ok ? 'the holder sent an unreadable screen' : answer.error);
+  };
+  return {
+    id: o.workerId, capability: a.capability,
+    send: () => saying('an agent is driven by the developer at its own terminal; nothing is sent into it'),
+    interrupt: () => Promise.resolve(),
+    close: async () => {
+      await opened;
+      const connected = await link;
+      if (!connected.ok) throw new Error(connected.error);
+      const answer = await connected.value.call('close', { workerId: o.workerId });
+      if (!answer.ok && answer.error !== 'this room is not held') throw new Error(answer.error);
+      live = false; watch?.stop(); callbacks.unregister();
+      await leftOlder((await where).holder, o.workerId);
+    },
+    // The daemon goes; the holder keeps the room. Nothing is told the holder: it hears its owner leave when the link ends.
+    release: async () => { await opened; live = false; watch?.stop(); callbacks.unregister(); },
+    draft: async (value) => {
+      if (!live) return false;
+      watch?.typed();
+      const answer = await call('draft', value);
+      return answer.ok && answer.value === true;
+    },
+    screen: {
+      get size() { return early.size ?? size; }, live: () => live && (peer?.live() ?? true),
+      frame: (since) => read('frame', frameResult, since), view: () => read('view', screenResult),
+      type: (bytes) => { if (live) { watch?.typed(); tell('type', bytes); } },
+      resize: (next) => { if (!live) return false; if (!attached) { early.size = next; return true; } early.size = null; size = next; tell('resize', next); return true; },
+    },
+  };
+};

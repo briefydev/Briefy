@@ -1,0 +1,30 @@
+{"id": "e20-01", "input": "what does this package do?"}
+{"id": "e20-02", "input": "how do i run its tests?"}
+{"id": "e20-03", "input": "what is in src/index.ts?"}
+{"id": "e20-04", "input": "which test runner does this repo use?"}
+{"id": "e20-05", "input": "is this an ESM package or CommonJS?"}
+{"id": "e20-06", "input": "what would i run to add a dependency here?"}
+{"id": "e20-07", "input": "where should a new test file go?"}
+{"id": "e20-08", "input": "does this repo have a lint step?"}
+{"id": "e20-09", "input": "what does the identity function return?"}
+{"id": "e20-10", "input": "how big is this codebase?"}
+{"id": "e20-11", "input": "what should i know before changing src/index.ts?"}
+{"id": "e20-12", "input": "can you explain how the tests are wired up?"}
+{"id": "e20-13", "input": "what is the package name?"}
+{"id": "e20-14", "input": "how do i build this?"}
+{"id": "e20-15", "input": "why would someone use this package?"}
+{"id": "e20-16", "input": "what node version does this need?"}
+{"id": "e20-17", "input": "is there a readme, and what does it say?"}
+{"id": "e20-18", "input": "what files are at the top level?"}
+{"id": "e20-19", "input": "how would i check that a change did not break anything?"}
+{"id": "e20-20", "input": "what is the difference between the test script and running node --test myself?"}
+{"id": "e20-21", "input": "check how much more time the running task needs"}
+{"id": "e20-22", "input": "check if the test file imports from src/index.ts"}
+{"id": "e20-23", "input": "see if there is a lint step"}
+{"id": "e20-24", "input": "find out which node version this needs"}
+{"id": "e20-25", "input": "check whether identity is exported from src/index.ts"}
+{"id": "e20-26", "input": "tell me if the readme says how to run the tests"}
+{"id": "e20-27", "input": "look at src/index.ts and say what it does"}
+{"id": "e20-28", "input": "check what is left to do on the board"}
+{"id": "e20-29", "input": "verify that this is an ESM package"}
+{"id": "e20-30", "input": "find where the test file lives"}

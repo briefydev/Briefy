@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest';
+import { createBus, type Stamped } from '../core/events.js';
+import { createAsker, WITHDRAWN } from './ask.js';
+import { recording } from './fixture.js';
+
+describe('a front turn\'s cards (2026-09-24)', () => {
+  it('withdraws only the cancelled call and keeps the turn-wide withdrawal', async () => {
+    const bus = createBus(), asker = createAsker(bus), stop = new AbortController();
+    const mine = asker.ask('first call', ['y', 'n'], { id: 'first', stopsWithTurn: 'turn:one', signal: stop.signal });
+    const other = asker.ask('second call', ['y', 'n'], { id: 'second', stopsWithTurn: 'turn:one' });
+    stop.abort();
+    expect(await mine).toBe(WITHDRAWN);
+    expect(asker.pending().map((q) => q.questionId)).toEqual(['second']);
+    expect(asker.closed('first')?.why).toBe('nothing waits on its answer any more');
+    expect(asker.answer('first', 'y')).toBe(false);
+    expect(asker.withdraw('turn:one')).toBe(1);
+    expect(await other).toBe(WITHDRAWN);
+    expect(asker.pending()).toEqual([]);
+  });
+
+  it('raises no card for an already stopped call and preserves a completed answer on later abort', async () => {
+    const bus = createBus(), asker = createAsker(bus), stop = new AbortController();
+    const events: Stamped[] = [];
+    bus.subscribe((event) => events.push(event));
+    const answered = asker.ask('complete', ['y', 'n'], { id: 'complete', signal: stop.signal });
+    expect(asker.answer('complete', 'y')).toBe(true);
+    expect(await answered).toBe('y');
+    stop.abort();
+    expect(await asker.ask('too late', ['y', 'n'], { signal: stop.signal })).toBe(WITHDRAWN);
+    expect(events.filter((event) => event.type === 'question.asked')).toHaveLength(1);
+    expect(events.filter((event) => event.type === 'question.answered')).toHaveLength(1);
+    expect(asker.closed('complete')?.why).toBe('it was already answered: y');
+  });
+
+  it('come down with the turn, and nobody else\'s do', async () => {
+    // The owner's LinkedIn card of 2026-09-23 23:29 outlived its stopped turn by two hours, and the goal behind it
+    // held the front's browser lane: every later read queued behind a card nobody could answer.
+    const { bus, seen: events } = recording();
+    const asker = createAsker(bus);
+    const mine = asker.ask('LinkedIn credentials — sign in manually', ['skip'], { kind: 'question', stopsWithTurn: 'turn:t10' });
+    const other = asker.ask('merge #4?', ['yes', 'no'], { stopsWithTurn: 'turn:t11' });
+    const task = asker.ask('push?', ['yes', 'no'], { taskId: '4', stopsWithTask: true });
+    expect(asker.withdraw('turn:t10')).toBe(1);
+    expect(await mine).toBe(WITHDRAWN);
+    expect(asker.pending().map((q) => q.text)).toEqual(['merge #4?', 'push?']);
+    expect(events.filter((e) => e.type === 'question.answered')).toHaveLength(1);
+    expect(asker.withdraw('4')).toBe(1);
+    expect(await task).toBe(WITHDRAWN);
+    asker.answer(asker.pending()[0]?.questionId ?? '', 'no');
+    expect(await other).toBe('no');
+  });
+});

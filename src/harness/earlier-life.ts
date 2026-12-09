@@ -1,0 +1,112 @@
+// **What an earlier life left, given back at boot** (task rows 83 and 86, 2026-10-07). A clean stop takes away what a run
+// made for itself; a killed or crashed daemon, a cut-short film, a test that ended mid-run do not, and nothing else ever
+// would. Measured that day: six throwaway checkouts of ~24 MB and four folder probes in the owner's temp dir, sixteen
+// terminal files from 8 September on, a jailed CLI's launcher from 29 August, two MCP doors' tokens of daemons long
+// gone, eighteen screenshot folders of tasks finished weeks before, a dropped picture from 24 September, and a
+// `client.log` grown to 2 MB in three weeks.
+//
+// Two moments. **Before this life makes anything** (`clearRunFiles`, `trimLogs`): the files a run keeps while it lives
+// are an earlier run's — the single-daemon guard has passed, and nothing of this one exists yet. **Behind the boot**
+// (`afterBoot`): what is only disk, by age or by a row that says its task is spent.
+import { closeSync, openSync, readSync, statSync, writeFileSync } from 'node:fs';
+import { readdir, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { KEPT, WORKER } from '../core/budgets.js';
+import { removeTree } from '../core/files.js';
+import { attempt, tryCatch } from '../core/result.js';
+import { plural } from '../core/words.js';
+import { taskRows, type Store } from '../memory/store.js';
+import { forgetWorkerPlugins } from '../workers/vendor-home.js';
+import { notLink } from '../workers/jail-paths.js';
+import { EDITS } from './snapshot.js';
+
+const DAY_MS = 86_400_000;
+/** The daemon's own temp folders, by the prefix each maker gives them: a film's or a re-gate's throwaway checkout
+ *  (`throwaway.ts`), a folder probe's own git (`inspect.ts`). A day untouched is an earlier life's. */
+const LEFT: readonly string[] = ['briefy-checkout-', 'briefy-inspect-'];
+/** What a run keeps under the home while it lives, each made again by the next: a terminal's FIFO and tty name
+ *  (`workers/pty.ts` before task row 128: an older Briefy's home still holds them), a jailed CLI's launcher (`workers/codex.ts`), a forwarder's socket (`workers/forward.ts`), an
+ *  MCP door's token (`providers/mcp-http.ts`), a worker's hook answers (`workers/hooks.ts`). */
+const RUN_DIRS: readonly string[] = ['ptys', 'jails', 'bridge', 'mcp', 'answers', 'tmp'];
+/** A task that ends here: its screenshots are read no more once it has been left a week. */
+const ENDED: ReadonlySet<string> = new Set(['done', 'failed', 'merged']);
+
+/** Every entry of `dir` that `spent` names, removed; the names removed. A folder that cannot be read has none. */
+const removeWhere = async (dir: string, spent: (name: string) => Promise<boolean> | boolean): Promise<readonly string[]> => {
+  if (!notLink(dir)) return [];
+  const names = await tryCatch(() => readdir(dir));
+  const gone: string[] = [];
+  for (const name of names.ok ? names.value : []) {
+    if ((await spent(name)) && (await tryCatch(() => removeTree(join(dir, name)))).ok) gone.push(name);
+  }
+  return gone;
+};
+
+/** Untouched `days` before `now`, by the entry's own modified time. */
+const olderThan = (dir: string, now: number, days: number) => async (name: string): Promise<boolean> => {
+  const seen = await tryCatch(() => stat(join(dir, name)));
+  return seen.ok && now - seen.value.mtimeMs >= days * DAY_MS;
+};
+
+/** Remove each of the daemon's own temp folders untouched for a day; the ones it removed, by name. */
+export const sweepTempLeftovers = (dir: string = tmpdir(), now: number = Date.now()): Promise<readonly string[]> => {
+  const aged = olderThan(dir, now, 1);
+  return removeWhere(dir, (name) => LEFT.some((prefix) => name.startsWith(prefix)) && aged(name));
+};
+
+/** Empty each of the home's run folders; how many entries went. Only before this life has made anything. */
+export const clearRunFiles = async (home: string, kept: readonly string[] = []): Promise<number> => {
+  const gone = await Promise.all(RUN_DIRS.filter((dir) => !kept.includes(dir)).map((dir) => removeWhere(join(home, dir), () => true)));
+  return gone.reduce((n, names) => n + names.length, 0);
+};
+
+/** Each log past the cap cut back to its newest part, from the start of a line. Written in place: every writer opens a
+ *  log to append (`cli.ts`, launchd, systemd's `append:`), so the daemon's own next line lands after what is kept. */
+export const trimLogs = (files: readonly string[], kept: { readonly cap: number; readonly keep: number } = { cap: KEPT.logCapBytes, keep: KEPT.logKeptBytes }): readonly string[] =>
+  files.filter((file) => {
+    const size = attempt(() => statSync(file).size);
+    if (!size.ok || size.value <= kept.cap) return false;
+    return attempt(() => {
+      const fd = openSync(file, 'r');
+      const tail = Buffer.alloc(kept.keep);
+      const read = readSync(fd, tail, 0, kept.keep, size.value - kept.keep);
+      closeSync(fd);
+      const text = tail.subarray(0, read).toString('utf8');
+      writeFileSync(file, text.slice(text.indexOf('\n') + 1));
+    }).ok;
+  });
+
+/** The screenshots of each task finished and left `WORKER.reclaimAfterDays`: what showed its work is read no more. A
+ *  folder no row names is not known to be spent, and stays. */
+const spentShots = (store: Pick<Store, 'tasks'>, now: number) => {
+  const cutoff = now - WORKER.reclaimAfterDays * DAY_MS;
+  const rows = new Map(taskRows(store).map((r) => [r.id, r]));
+  return (name: string): boolean => {
+    const row = rows.get(name);
+    return row !== undefined && ENDED.has(row.state) && row.updatedAt <= cutoff;
+  };
+};
+
+/** Behind the boot: the temp dir's leftovers, the plugins a worker's CLI fetched, spent tasks' screenshots and old
+ *  dropped pictures — each line to log, one per kind that removed anything. */
+export const afterBoot = async (o: { readonly store: Pick<Store, 'tasks'>; readonly home: string; readonly tmp?: string; readonly now?: number }): Promise<readonly string[]> => {
+  const now = o.now ?? Date.now();
+  const [temp, plugins, shots, drops, edits] = await Promise.all([
+    sweepTempLeftovers(o.tmp ?? tmpdir(), now),
+    forgetWorkerPlugins(join(o.home, 'vendor')),
+    removeWhere(join(o.home, 'shots'), spentShots(o.store, now)),
+    removeWhere(join(o.home, 'drops'), olderThan(join(o.home, 'drops'), now, WORKER.reclaimAfterDays)),
+    // The copies `^Z` puts back a file the chat changed from (task row 99): a week on, nobody undoes that change.
+    removeWhere(join(o.home, EDITS), olderThan(join(o.home, EDITS), now, WORKER.reclaimAfterDays)),
+  ]);
+  const said: readonly { readonly names: readonly string[]; readonly what: string }[] = [
+    { names: temp, what: `${plural(temp.length, 'temp folder')} an earlier daemon left` },
+    { names: plugins, what: `the plugin downloads in ${plural(plugins.length, 'worker home')}` },
+    { names: shots, what: `the screenshots of ${plural(shots.length, 'task')} finished a week ago or more` },
+    { names: drops, what: `${plural(drops.length, 'dropped picture')} a week old or more` },
+    { names: edits, what: `the copies of ${plural(edits.length, 'file')} the chat changed, kept for ^Z, a week old or more` },
+  ];
+  return said.flatMap(({ names, what }) => (names.length === 0 ? [] : [`boot: removed ${what} (${names.join(', ')})`]));
+};
+

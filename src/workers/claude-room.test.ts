@@ -1,0 +1,124 @@
+// Your own CLI in a room (rooms P1b, task row 4): what it is started with, and the version it is checked for.
+import { chmodSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { RoomCli } from './adapter.js';
+import { claudeCodeAdapter } from './claude-code.js';
+import { roomArgs, ROOM_VERSIONS } from './claude-room.js';
+import { tempDir } from './fixture.js';
+import * as bins from '../providers/cli-bins.js';
+import * as status from '../providers/claude-status.js';
+import * as logins from '../providers/login-homes.js';
+
+// Your own memory folder, stood in for: nothing in this file reads or makes a folder of yours (task row 52).
+vi.mock('./claude-memory.js', async (original) => ({ ...(await original<typeof import('./claude-memory.js')>()), sharedMemoryOf: (): string => '/your/memory' }));
+
+const path = process.env['PATH'];
+afterEach(() => {
+  vi.restoreAllMocks();
+  process.env['PATH'] = path;
+});
+
+/** A CLI on the PATH that says this version. */
+const saying = async (version: string): Promise<void> => {
+  const dir = await tempDir();
+  const cli = join(dir, 'claude');
+  writeFileSync(cli, `#!/bin/sh\necho "${version} (Claude Code)"\n`);
+  chmodSync(cli, 0o755);
+  process.env['PATH'] = `${dir}:${path ?? ''}`;
+};
+
+const ready = async (): Promise<Awaited<ReturnType<NonNullable<typeof claudeCodeAdapter.room>['ready']>>> => {
+  const door = claudeCodeAdapter.room;
+  if (door === undefined) throw new Error('no room door');
+  return door.ready();
+};
+
+describe('a room’s command line', () => {
+  it('begins the session the room chose, in your own permission mode, with its own sandbox off, hooks that watch and the full-screen renderer', () => {
+    const args = roomArgs({ facts: '/f', cwd: '/w', session: 's-1', resume: false, mcp: null, version: '2.1.283' });
+    expect(args).toEqual(expect.arrayContaining(['--session-id', 's-1', '--setting-sources=user', '--strict-mcp-config', '--add-dir', '/w']));
+    expect(args.join(' ')).not.toMatch(/--permission-mode|--dangerously|--resume|--model/u);
+    const settings: unknown = JSON.parse(args[args.indexOf('--settings') + 1] ?? '');
+    expect(settings).toMatchObject({ sandbox: { enabled: false }, disableAllHooks: false, disableRemoteControl: true, tui: 'fullscreen', hooks: { Stop: [{ hooks: [{ type: 'command', timeout: 5 }] }] } });
+  });
+
+  it('points its memory at the folder your own CLI keeps for the repo, where the room shares it (task row 52)', () => {
+    const settingsOf = (args: readonly string[]): unknown => JSON.parse(args[args.indexOf('--settings') + 1] ?? '');
+    const o = { facts: '/f', cwd: '/w', session: 's-1', resume: false, mcp: null, version: '2.1.287' };
+    expect(settingsOf(roomArgs({ ...o, memory: '/home/dev/.claude/projects/-repo/memory' }))).toMatchObject({ autoMemoryDirectory: '/home/dev/.claude/projects/-repo/memory', tui: 'fullscreen' });
+    expect(settingsOf(roomArgs(o))).not.toHaveProperty('autoMemoryDirectory');
+  });
+
+  it('shares your memory with a CLI that reads the setting from its flags, and none with an older one', () => {
+    const cli = (version: string): RoomCli => ({ file: '', version, note: '' });
+    const door = claudeCodeAdapter.room;
+    expect(['2.1.287', '2.1.282', '2.1.281'].map((v) => door?.memory?.('/w', cli(v)))).toEqual(['/your/memory', '/your/memory', null]);
+  });
+
+  it('takes the same session up again rather than beginning one', () => {
+    const args = roomArgs({ facts: '/f', cwd: '/w', session: 's-1', resume: true, mcp: '{"mcpServers":{}}', version: '2.1.283' });
+    expect(args).toEqual(expect.arrayContaining(['--resume', 's-1', '--mcp-config', '{"mcpServers":{}}']));
+    expect(args).not.toContain('--session-id');
+  });
+
+  it('names your plugins to its CLI, and none where you have none (task row 87)', () => {
+    const o = { facts: '/f', cwd: '/w', session: 's-1', resume: false, mcp: null, version: '2.1.292' };
+    expect(roomArgs({ ...o, plugins: ['--plugin-dir', '/h/your-plugins/a_m'] })).toEqual(expect.arrayContaining(['--plugin-dir', '/h/your-plugins/a_m']));
+    expect(roomArgs(o)).not.toContain('--plugin-dir');
+  });
+
+  it('begins a session on the model and effort the + form chose, and takes one up again on its own model at the effort it ran at', () => {
+    const chosen = { facts: '/f', cwd: '/w', session: 's-1', mcp: null, version: '2.1.283', model: 'm-1', effort: 'high', first: 'go' };
+    const args = roomArgs({ ...chosen, resume: false });
+    expect(args.slice(args.indexOf('--session-id'))).toEqual(['--session-id', 's-1', '--model', 'm-1', '--effort', 'high', '--', 'go']);
+    // `--resume` brings the model back and drops the effort (measured on 2.1.286): the effort is passed again, the model never.
+    const resumed = roomArgs({ ...chosen, first: undefined, resume: true });
+    expect(resumed.slice(resumed.indexOf('--resume'))).toEqual(['--resume', 's-1', '--effort', 'high']);
+    expect(roomArgs({ ...chosen, effort: undefined, resume: true }).join(' ')).not.toMatch(/--model|--effort/u);
+  });
+
+  it('starts a CLI older than the effort flag on its own effort, and still on the model chosen', () => {
+    const args = roomArgs({ facts: '/f', cwd: '/w', session: 's-1', resume: false, mcp: null, version: '2.1.250', model: 'm-1', effort: 'high' });
+    expect(args.slice(args.indexOf('--session-id'))).toEqual(['--session-id', 's-1', '--model', 'm-1']);
+  });
+});
+
+describe('the CLI a room opens on', () => {
+  it('asks the public login interface for its selected binary and accepts only confirmed sign-in', async () => {
+    vi.spyOn(bins, 'claudeExecutable').mockReturnValue({ pathToClaudeCodeExecutable: '/stand-in/claude' });
+    vi.spyOn(bins, 'pickedBin').mockReturnValue(null);
+    vi.spyOn(bins, 'onPath').mockReturnValue(null);
+    vi.spyOn(logins, 'sharedLogin').mockReturnValue({ CLAUDE_CONFIG_DIR: '/stand-in/login' });
+    const legacy = vi.spyOn(status, 'claudeLogin').mockResolvedValue(null);
+    const login = vi.spyOn(status, 'cliLogin')
+      .mockResolvedValueOnce({ signedIn: true, billing: 'plan', plan: 'max' })
+      .mockResolvedValueOnce({ signedIn: false, billing: null, plan: null })
+      .mockResolvedValueOnce({ signedIn: null, billing: null, plan: null });
+    const signedIn = claudeCodeAdapter.room?.signedIn;
+    if (signedIn === undefined) throw new Error('no room sign-in check');
+    expect(await signedIn()).toBe(true);
+    expect(await signedIn()).toBe(false);
+    expect(await signedIn()).toBe(false);
+    expect(login).toHaveBeenCalledTimes(3);
+    for (const at of [1, 2, 3]) expect(login).toHaveBeenNthCalledWith(
+      at, 'claude-code', '/stand-in/claude', expect.objectContaining({ CLAUDE_CONFIG_DIR: '/stand-in/login' }),
+    );
+    expect(legacy).not.toHaveBeenCalled();
+  });
+
+  it('is refused below the oldest version a room needs, and says how to update', async () => {
+    await saying('2.1.100');
+    const r = await ready();
+    expect(r.ok ? '' : r.error).toMatch(/2\.1\.100 is older than Briefy needs to drive it \(2\.1\.234 or later\) — run `claude update`/u);
+  });
+
+  it('opens on the version it was proven on with nothing to say, and says so past it', async () => {
+    await saying(ROOM_VERSIONS.proven);
+    const proven = await ready();
+    expect(proven.ok ? proven.value : null).toMatchObject({ version: ROOM_VERSIONS.proven, note: '' });
+    await saying('2.2.0');
+    const later = await ready();
+    expect(later.ok ? later.value.note : '').toContain('newer than Briefy was proven on');
+  });
+});

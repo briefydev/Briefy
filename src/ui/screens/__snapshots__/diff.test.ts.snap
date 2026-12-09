@@ -1,0 +1,1297 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`Changes in clay > 80×24, 34 columns inside > 'binary or mode only' has a settled golden frame within its own rect 1`] = `
+{
+  "frame": " ✓ Extract the…   #31 · agent opus
+ whole branch        up to abcdef0
+                                  
+ Extracted the rate limiter.      
+ Uploads now share one budget.    
+ +84 −12 in 4 files               
+                                  
+ src/http/                        
+   limiter.ts            +42 −0  ✓
+   upload.ts             +6 −12   
+   upload.test.ts        +26 −0   
+ docs/                            
+                                  
+ no lines to show — binary or mode
+                                  
+                                  
+                                  
+                                  
+                                  
+                                  
+ ↑↓ file    ⏎ whole diff          
+ [ ] tabs    esc back             ",
+  "paint": "d03766e7046551226e52b3666f881ae3d4b93bba8fd8014171d18be09c2308ce",
+}
+`;
+
+exports[`Changes in clay > 80×24, 34 columns inside > 'branch, selected file and viewed mark' has a settled golden frame within its own rect 1`] = `
+{
+  "frame": " ✓ Extract the…   #31 · agent opus
+ whole branch        up to abcdef0
+                                  
+ Extracted the rate limiter.      
+ Uploads now share one budget.    
+ +84 −12 in 4 files               
+                                  
+ src/http/                        
+   limiter.ts            +42 −0  ✓
+   upload.ts             +6 −12   
+   upload.test.ts        +26 −0   
+ docs/                            
+                                  
+  − const bucket = new Map()      
+  + import { take } from          
+    './limiter.js'                
+    export const upload = () => t…
+                                  
+                                  
+                                  
+ ↑↓ file    ⏎ whole diff          
+ [ ] tabs    esc back             ",
+  "paint": "3557435167641959a32d4ba168a56f8b8f4b1e05127077ed05a26057b5db06f0",
+}
+`;
+
+exports[`Changes in clay > 80×24, 34 columns inside > 'last folder selected' has a settled golden frame within its own rect 1`] = `
+{
+  "frame": " ✓ Extract the…   #31 · agent opus
+ whole branch        up to abcdef0
+                                  
+ Extracted the rate limiter.      
+ Uploads now share one budget.    
+ +84 −12 in 4 files               
+                                  
+ src/http/                        
+   upload.test.ts        +26 −0   
+ docs/                            
+   deps.md               +10 −0   
+                                  
+  + ioredis                       
+                                  
+                                  
+                                  
+                                  
+                                  
+                                  
+                                  
+ ↑↓ file    ⏎ whole diff          
+ [ ] tabs    esc back             ",
+  "paint": "9aa1e5e4d564a3af9906fc7e2cef7a8a279ecb4471aa1e69e22ad152863c7c3f",
+}
+`;
+
+exports[`Changes in clay > 80×24, 34 columns inside > 'last turn' has a settled golden frame within its own rect 1`] = `
+{
+  "frame": " ✓ Extract the…   #31 · agent opus
+ last turn           up to abcdef0
+                                  
+ Extracted the rate limiter.      
+ Uploads now share one budget.    
+ +84 −12 in 4 files               
+                                  
+ src/http/                        
+   limiter.ts            +42 −0  ✓
+   upload.ts             +6 −12   
+   upload.test.ts        +26 −0   
+ docs/                            
+                                  
+  − const bucket = new Map()      
+  + import { take } from          
+    './limiter.js'                
+    export const upload = () => t…
+                                  
+                                  
+                                  
+ ↑↓ file    ⏎ whole diff          
+ [ ] tabs    esc back             ",
+  "paint": "646a457c3dd7b163f8dab38ec1461a4c93c3e17d18aa70d7638696ff926243c1",
+}
+`;
+
+exports[`Changes in clay > 80×24, 34 columns inside > 'loading a file' has a settled golden frame within its own rect 1`] = `
+{
+  "frame": " ✓ Extract the…   #31 · agent opus
+ whole branch        up to abcdef0
+                                  
+ Extracted the rate limiter.      
+ Uploads now share one budget.    
+ +84 −12 in 4 files               
+                                  
+ src/http/                        
+   limiter.ts            +42 −0  ✓
+   upload.ts             +6 −12   
+   upload.test.ts        +26 −0   
+ docs/                            
+                                  
+ loading…                         
+                                  
+                                  
+                                  
+                                  
+                                  
+                                  
+ ↑↓ file    ⏎ whole diff          
+ [ ] tabs    esc back             ",
+  "paint": "a260047cb015b576361d62ae7b770109ec8a3c26fd38755ca04811c7ab3ae725",
+}
+`;
+
+exports[`Changes in clay > 80×24, 34 columns inside > 'long title, summary and paths' has a settled golden frame within its own rect 1`] = `
+{
+  "frame": " ✓ 一个很长的任…  #31 · agent opus
+ whole branch        up to abcdef0
+                                  
+ A longer report summary that     
+ wraps across more than two lines…
+ +84 −12 in 4 files               
+                                  
+ src/http/                        
+   a-very-…test.ts +12345 −6789   
+                                  
+ no lines to show — binary or mode
+                                  
+                                  
+                                  
+                                  
+                                  
+                                  
+                                  
+                                  
+                                  
+ ↑↓ file    ⏎ whole diff          
+ [ ] tabs    esc back             ",
+  "paint": "849b94ec097376c9ef729badcd5cd9b036e7ba1a5cfe071b4fab9236912b6c37",
+}
+`;
+
+exports[`Changes in clay > 80×24, 34 columns inside > 'uncommitted' has a settled golden frame within its own rect 1`] = `
+{
+  "frame": " ✓ Extract the…   #31 · agent opus
+ uncommitted         up to abcdef0
+                                  
+ Extracted the rate limiter.      
+ Uploads now share one budget.    
+ +84 −12 in 4 files               
+                                  
+ src/http/                        
+   limiter.ts            +42 −0  ✓
+   upload.ts             +6 −12   
+   upload.test.ts        +26 −0   
+ docs/                            
+                                  
+  − const bucket = new Map()      
+  + import { take } from          
+    './limiter.js'                
+    export const upload = () => t…
+                                  
+                                  
+                                  
+ ↑↓ file    ⏎ whole diff          
+ [ ] tabs    esc back             ",
+  "paint": "81e7c4291049a318f47206ac1c0090f08ee046af423378cd732ea9a44231d85d",
+}
+`;
+
+exports[`Changes in clay > 80×24, 34 columns inside > 'unknown counts' has a settled golden frame within its own rect 1`] = `
+{
+  "frame": " ● Extract the…   #31 · agent opus
+ whole branch        up to abcdef0
+                                  
+                                  
+ changes not counted yet          
+                                  
+ src/http/                        
+   limiter.ts            +42 −0  ✓
+   upload.ts             +6 −12   
+   upload.test.ts        +26 −0   
+ docs/                            
+   deps.md               +10 −0   
+                                  
+  − const bucket = new Map()      
+  + import { take } from          
+    './limiter.js'                
+    export const upload = () => t…
+                                  
+                                  
+                                  
+ ↑↓ file    ⏎ whole diff          
+ [ ] tabs    esc back             ",
+  "paint": "bf9b9ed8e7d9c586409b28ef29f9b8e7fe24b58a75f38a5ab6cd9fe9d0752e34",
+}
+`;
+
+exports[`Changes in clay > 80×24, 34 columns inside > 'zero changes' has a settled golden frame within its own rect 1`] = `
+{
+  "frame": " ✓ Extract the…   #31 · agent opus
+ whole branch        up to abcdef0
+                                  
+ Extracted the rate limiter.      
+ Uploads now share one budget.    
+ +0 −0 in 0 files                 
+                                  
+                                  
+ no changes                       
+                                  
+                                  
+                                  
+                                  
+                                  
+                                  
+                                  
+                                  
+                                  
+                                  
+                                  
+ ↑↓ file    ⏎ whole diff          
+ [ ] tabs    esc back             ",
+  "paint": "4ce791455380988e703f4aafe73f73c6e669e423140c80367ad47ee2a7376159",
+}
+`;
+
+exports[`Changes in clay > 120×40, 65 columns inside > 'binary or mode only' has a settled golden frame within its own rect 1`] = `
+{
+  "frame": " ✓ Extract the limiter                           #31 · agent opus
+ whole branch                                       up to abcdef0
+                                                                 
+ Extracted the rate limiter. Uploads now share one budget.       
+ +84 −12 in 4 files                                              
+                                                                 
+ src/http/                                                       
+   limiter.ts                                           +42 −0  ✓
+   upload.ts                                            +6 −12   
+   upload.test.ts                                       +26 −0   
+ docs/                                                           
+   deps.md                                              +10 −0   
+                                                                 
+ no lines to show — binary or mode only                          
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+ ↑↓ file    ⏎ whole diff    [ ] tabs    esc back                 ",
+  "paint": "736558b2154c39aa2ebc2726a057dc150c3f20ca19ca41ddc85258de66db1011",
+}
+`;
+
+exports[`Changes in clay > 120×40, 65 columns inside > 'branch, selected file and viewed mark' has a settled golden frame within its own rect 1`] = `
+{
+  "frame": " ✓ Extract the limiter                           #31 · agent opus
+ whole branch                                       up to abcdef0
+                                                                 
+ Extracted the rate limiter. Uploads now share one budget.       
+ +84 −12 in 4 files                                              
+                                                                 
+ src/http/                                                       
+   limiter.ts                                           +42 −0  ✓
+   upload.ts                                            +6 −12   
+   upload.test.ts                                       +26 −0   
+ docs/                                                           
+   deps.md                                              +10 −0   
+                                                                 
+  − const bucket = new Map()                                     
+  + import { take } from './limiter.js'                          
+    export const upload = () => take()                           
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+ ↑↓ file    ⏎ whole diff    [ ] tabs    esc back                 ",
+  "paint": "46cf1aeac3746a57c576d2f531a8aa9adcb9c4da44e40efd7463ad945535418a",
+}
+`;
+
+exports[`Changes in clay > 120×40, 65 columns inside > 'last folder selected' has a settled golden frame within its own rect 1`] = `
+{
+  "frame": " ✓ Extract the limiter                           #31 · agent opus
+ whole branch                                       up to abcdef0
+                                                                 
+ Extracted the rate limiter. Uploads now share one budget.       
+ +84 −12 in 4 files                                              
+                                                                 
+ src/http/                                                       
+   limiter.ts                                           +42 −0  ✓
+   upload.ts                                            +6 −12   
+   upload.test.ts                                       +26 −0   
+ docs/                                                           
+   deps.md                                              +10 −0   
+                                                                 
+  + ioredis                                                      
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+ ↑↓ file    ⏎ whole diff    [ ] tabs    esc back                 ",
+  "paint": "beef0d8dbbe569cfb8b928ce0cffa430c6a970033098b302782d541fc935c70e",
+}
+`;
+
+exports[`Changes in clay > 120×40, 65 columns inside > 'last turn' has a settled golden frame within its own rect 1`] = `
+{
+  "frame": " ✓ Extract the limiter                           #31 · agent opus
+ last turn                                          up to abcdef0
+                                                                 
+ Extracted the rate limiter. Uploads now share one budget.       
+ +84 −12 in 4 files                                              
+                                                                 
+ src/http/                                                       
+   limiter.ts                                           +42 −0  ✓
+   upload.ts                                            +6 −12   
+   upload.test.ts                                       +26 −0   
+ docs/                                                           
+   deps.md                                              +10 −0   
+                                                                 
+  − const bucket = new Map()                                     
+  + import { take } from './limiter.js'                          
+    export const upload = () => take()                           
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+ ↑↓ file    ⏎ whole diff    [ ] tabs    esc back                 ",
+  "paint": "a9725429e710b70beb2180564d66c66246bc9a79ad8fb2106b7321335d4aa300",
+}
+`;
+
+exports[`Changes in clay > 120×40, 65 columns inside > 'loading a file' has a settled golden frame within its own rect 1`] = `
+{
+  "frame": " ✓ Extract the limiter                           #31 · agent opus
+ whole branch                                       up to abcdef0
+                                                                 
+ Extracted the rate limiter. Uploads now share one budget.       
+ +84 −12 in 4 files                                              
+                                                                 
+ src/http/                                                       
+   limiter.ts                                           +42 −0  ✓
+   upload.ts                                            +6 −12   
+   upload.test.ts                                       +26 −0   
+ docs/                                                           
+   deps.md                                              +10 −0   
+                                                                 
+ loading…                                                        
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+ ↑↓ file    ⏎ whole diff    [ ] tabs    esc back                 ",
+  "paint": "e1f4f156203de6259041b90eb5c4295357c2dea86d78ee5f96125f38a84052bc",
+}
+`;
+
+exports[`Changes in clay > 120×40, 65 columns inside > 'long title, summary and paths' has a settled golden frame within its own rect 1`] = `
+{
+  "frame": " ✓ 一个很长的任务 · extract the limiter safely   #31 · agent opus
+ whole branch                                       up to abcdef0
+                                                                 
+ A longer report summary that wraps across more than two lines   
+ when the Changes pane is narrow. No third line may crowd the…   
+ +84 −12 in 4 files                                              
+                                                                 
+ src/http/                                                       
+   a-very-long-component-name.test.ts             +12345 −6789   
+                                                                 
+ no lines to show — binary or mode only                          
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+ ↑↓ file    ⏎ whole diff    [ ] tabs    esc back                 ",
+  "paint": "6510817062d2a89e4c4d7fe8c8dac26019d296f12f9fd6f3cc80025dbb7f6820",
+}
+`;
+
+exports[`Changes in clay > 120×40, 65 columns inside > 'uncommitted' has a settled golden frame within its own rect 1`] = `
+{
+  "frame": " ✓ Extract the limiter                           #31 · agent opus
+ uncommitted                                        up to abcdef0
+                                                                 
+ Extracted the rate limiter. Uploads now share one budget.       
+ +84 −12 in 4 files                                              
+                                                                 
+ src/http/                                                       
+   limiter.ts                                           +42 −0  ✓
+   upload.ts                                            +6 −12   
+   upload.test.ts                                       +26 −0   
+ docs/                                                           
+   deps.md                                              +10 −0   
+                                                                 
+  − const bucket = new Map()                                     
+  + import { take } from './limiter.js'                          
+    export const upload = () => take()                           
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+ ↑↓ file    ⏎ whole diff    [ ] tabs    esc back                 ",
+  "paint": "e71fe79bf356e56c150b169381621f343a22c0a287f0dc85115ba38454eb60d4",
+}
+`;
+
+exports[`Changes in clay > 120×40, 65 columns inside > 'unknown counts' has a settled golden frame within its own rect 1`] = `
+{
+  "frame": " ● Extract the limiter                           #31 · agent opus
+ whole branch                                       up to abcdef0
+                                                                 
+                                                                 
+ changes not counted yet                                         
+                                                                 
+ src/http/                                                       
+   limiter.ts                                           +42 −0  ✓
+   upload.ts                                            +6 −12   
+   upload.test.ts                                       +26 −0   
+ docs/                                                           
+   deps.md                                              +10 −0   
+                                                                 
+  − const bucket = new Map()                                     
+  + import { take } from './limiter.js'                          
+    export const upload = () => take()                           
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+ ↑↓ file    ⏎ whole diff    [ ] tabs    esc back                 ",
+  "paint": "a4bf2f27eb4eebf61af87909378164956001724381a99771053ab795a8522887",
+}
+`;
+
+exports[`Changes in clay > 120×40, 65 columns inside > 'zero changes' has a settled golden frame within its own rect 1`] = `
+{
+  "frame": " ✓ Extract the limiter                           #31 · agent opus
+ whole branch                                       up to abcdef0
+                                                                 
+ Extracted the rate limiter. Uploads now share one budget.       
+ +0 −0 in 0 files                                                
+                                                                 
+                                                                 
+ no changes                                                      
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+ ↑↓ file    ⏎ whole diff    [ ] tabs    esc back                 ",
+  "paint": "69f9dcc49f8f810d955e016caebdbaad72120058391d1f49f1d0fe843d0a5734",
+}
+`;
+
+exports[`Changes in paper > 80×24, 34 columns inside > 'binary or mode only' has a settled golden frame within its own rect 1`] = `
+{
+  "frame": " ✓ Extract the…   #31 · agent opus
+ whole branch        up to abcdef0
+                                  
+ Extracted the rate limiter.      
+ Uploads now share one budget.    
+ +84 −12 in 4 files               
+                                  
+ src/http/                        
+   limiter.ts            +42 −0  ✓
+   upload.ts             +6 −12   
+   upload.test.ts        +26 −0   
+ docs/                            
+                                  
+ no lines to show — binary or mode
+                                  
+                                  
+                                  
+                                  
+                                  
+                                  
+ ↑↓ file    ⏎ whole diff          
+ [ ] tabs    esc back             ",
+  "paint": "d32ae5b44b0c738d231a0ca708f9298cb4dea530c94da44f6667496c21a03b08",
+}
+`;
+
+exports[`Changes in paper > 80×24, 34 columns inside > 'branch, selected file and viewed mark' has a settled golden frame within its own rect 1`] = `
+{
+  "frame": " ✓ Extract the…   #31 · agent opus
+ whole branch        up to abcdef0
+                                  
+ Extracted the rate limiter.      
+ Uploads now share one budget.    
+ +84 −12 in 4 files               
+                                  
+ src/http/                        
+   limiter.ts            +42 −0  ✓
+   upload.ts             +6 −12   
+   upload.test.ts        +26 −0   
+ docs/                            
+                                  
+  − const bucket = new Map()      
+  + import { take } from          
+    './limiter.js'                
+    export const upload = () => t…
+                                  
+                                  
+                                  
+ ↑↓ file    ⏎ whole diff          
+ [ ] tabs    esc back             ",
+  "paint": "293d973041b59a7bda186c5994ac7dd33fefd32a11ad0f4373ff4f0c5707e318",
+}
+`;
+
+exports[`Changes in paper > 80×24, 34 columns inside > 'last folder selected' has a settled golden frame within its own rect 1`] = `
+{
+  "frame": " ✓ Extract the…   #31 · agent opus
+ whole branch        up to abcdef0
+                                  
+ Extracted the rate limiter.      
+ Uploads now share one budget.    
+ +84 −12 in 4 files               
+                                  
+ src/http/                        
+   upload.test.ts        +26 −0   
+ docs/                            
+   deps.md               +10 −0   
+                                  
+  + ioredis                       
+                                  
+                                  
+                                  
+                                  
+                                  
+                                  
+                                  
+ ↑↓ file    ⏎ whole diff          
+ [ ] tabs    esc back             ",
+  "paint": "57aca3d636fb3f1bacb938603d101d657266b9f1bcfcea5b70f4e4a185eae731",
+}
+`;
+
+exports[`Changes in paper > 80×24, 34 columns inside > 'last turn' has a settled golden frame within its own rect 1`] = `
+{
+  "frame": " ✓ Extract the…   #31 · agent opus
+ last turn           up to abcdef0
+                                  
+ Extracted the rate limiter.      
+ Uploads now share one budget.    
+ +84 −12 in 4 files               
+                                  
+ src/http/                        
+   limiter.ts            +42 −0  ✓
+   upload.ts             +6 −12   
+   upload.test.ts        +26 −0   
+ docs/                            
+                                  
+  − const bucket = new Map()      
+  + import { take } from          
+    './limiter.js'                
+    export const upload = () => t…
+                                  
+                                  
+                                  
+ ↑↓ file    ⏎ whole diff          
+ [ ] tabs    esc back             ",
+  "paint": "7edc27c1e081fcca18a8e034e528ee9177155832d758c770eca4ca77950f7edd",
+}
+`;
+
+exports[`Changes in paper > 80×24, 34 columns inside > 'loading a file' has a settled golden frame within its own rect 1`] = `
+{
+  "frame": " ✓ Extract the…   #31 · agent opus
+ whole branch        up to abcdef0
+                                  
+ Extracted the rate limiter.      
+ Uploads now share one budget.    
+ +84 −12 in 4 files               
+                                  
+ src/http/                        
+   limiter.ts            +42 −0  ✓
+   upload.ts             +6 −12   
+   upload.test.ts        +26 −0   
+ docs/                            
+                                  
+ loading…                         
+                                  
+                                  
+                                  
+                                  
+                                  
+                                  
+ ↑↓ file    ⏎ whole diff          
+ [ ] tabs    esc back             ",
+  "paint": "30c8f9846849f67613964ae91e86195007ab0947a295f456adb3143330fb5776",
+}
+`;
+
+exports[`Changes in paper > 80×24, 34 columns inside > 'long title, summary and paths' has a settled golden frame within its own rect 1`] = `
+{
+  "frame": " ✓ 一个很长的任…  #31 · agent opus
+ whole branch        up to abcdef0
+                                  
+ A longer report summary that     
+ wraps across more than two lines…
+ +84 −12 in 4 files               
+                                  
+ src/http/                        
+   a-very-…test.ts +12345 −6789   
+                                  
+ no lines to show — binary or mode
+                                  
+                                  
+                                  
+                                  
+                                  
+                                  
+                                  
+                                  
+                                  
+ ↑↓ file    ⏎ whole diff          
+ [ ] tabs    esc back             ",
+  "paint": "4f5035813f99ca28a53be6422553eee51211d91ad7a6c946f581caec3a575f3f",
+}
+`;
+
+exports[`Changes in paper > 80×24, 34 columns inside > 'uncommitted' has a settled golden frame within its own rect 1`] = `
+{
+  "frame": " ✓ Extract the…   #31 · agent opus
+ uncommitted         up to abcdef0
+                                  
+ Extracted the rate limiter.      
+ Uploads now share one budget.    
+ +84 −12 in 4 files               
+                                  
+ src/http/                        
+   limiter.ts            +42 −0  ✓
+   upload.ts             +6 −12   
+   upload.test.ts        +26 −0   
+ docs/                            
+                                  
+  − const bucket = new Map()      
+  + import { take } from          
+    './limiter.js'                
+    export const upload = () => t…
+                                  
+                                  
+                                  
+ ↑↓ file    ⏎ whole diff          
+ [ ] tabs    esc back             ",
+  "paint": "0303369c941900d2a69d36f557893fc9ade4256972214b8d8102fc3ef512fe9f",
+}
+`;
+
+exports[`Changes in paper > 80×24, 34 columns inside > 'unknown counts' has a settled golden frame within its own rect 1`] = `
+{
+  "frame": " ● Extract the…   #31 · agent opus
+ whole branch        up to abcdef0
+                                  
+                                  
+ changes not counted yet          
+                                  
+ src/http/                        
+   limiter.ts            +42 −0  ✓
+   upload.ts             +6 −12   
+   upload.test.ts        +26 −0   
+ docs/                            
+   deps.md               +10 −0   
+                                  
+  − const bucket = new Map()      
+  + import { take } from          
+    './limiter.js'                
+    export const upload = () => t…
+                                  
+                                  
+                                  
+ ↑↓ file    ⏎ whole diff          
+ [ ] tabs    esc back             ",
+  "paint": "fec5e819fea4d6f54a46d6bb3a53ea5cd9240e59ad13f437b5a133977bb07a56",
+}
+`;
+
+exports[`Changes in paper > 80×24, 34 columns inside > 'zero changes' has a settled golden frame within its own rect 1`] = `
+{
+  "frame": " ✓ Extract the…   #31 · agent opus
+ whole branch        up to abcdef0
+                                  
+ Extracted the rate limiter.      
+ Uploads now share one budget.    
+ +0 −0 in 0 files                 
+                                  
+                                  
+ no changes                       
+                                  
+                                  
+                                  
+                                  
+                                  
+                                  
+                                  
+                                  
+                                  
+                                  
+                                  
+ ↑↓ file    ⏎ whole diff          
+ [ ] tabs    esc back             ",
+  "paint": "c71fc6bfea1e4e09dcb842b3af9166eeef5ece3051280f00eb9e859533a8d910",
+}
+`;
+
+exports[`Changes in paper > 120×40, 65 columns inside > 'binary or mode only' has a settled golden frame within its own rect 1`] = `
+{
+  "frame": " ✓ Extract the limiter                           #31 · agent opus
+ whole branch                                       up to abcdef0
+                                                                 
+ Extracted the rate limiter. Uploads now share one budget.       
+ +84 −12 in 4 files                                              
+                                                                 
+ src/http/                                                       
+   limiter.ts                                           +42 −0  ✓
+   upload.ts                                            +6 −12   
+   upload.test.ts                                       +26 −0   
+ docs/                                                           
+   deps.md                                              +10 −0   
+                                                                 
+ no lines to show — binary or mode only                          
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+ ↑↓ file    ⏎ whole diff    [ ] tabs    esc back                 ",
+  "paint": "8f8898a1b64c47c78437b1918ae1b20d8965e6ba2a35bd729918feb9ee8a1975",
+}
+`;
+
+exports[`Changes in paper > 120×40, 65 columns inside > 'branch, selected file and viewed mark' has a settled golden frame within its own rect 1`] = `
+{
+  "frame": " ✓ Extract the limiter                           #31 · agent opus
+ whole branch                                       up to abcdef0
+                                                                 
+ Extracted the rate limiter. Uploads now share one budget.       
+ +84 −12 in 4 files                                              
+                                                                 
+ src/http/                                                       
+   limiter.ts                                           +42 −0  ✓
+   upload.ts                                            +6 −12   
+   upload.test.ts                                       +26 −0   
+ docs/                                                           
+   deps.md                                              +10 −0   
+                                                                 
+  − const bucket = new Map()                                     
+  + import { take } from './limiter.js'                          
+    export const upload = () => take()                           
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+ ↑↓ file    ⏎ whole diff    [ ] tabs    esc back                 ",
+  "paint": "8aa37dd58fb653fa3bcb086d19c16a957e70ec02907957c3061c45c49faab49d",
+}
+`;
+
+exports[`Changes in paper > 120×40, 65 columns inside > 'last folder selected' has a settled golden frame within its own rect 1`] = `
+{
+  "frame": " ✓ Extract the limiter                           #31 · agent opus
+ whole branch                                       up to abcdef0
+                                                                 
+ Extracted the rate limiter. Uploads now share one budget.       
+ +84 −12 in 4 files                                              
+                                                                 
+ src/http/                                                       
+   limiter.ts                                           +42 −0  ✓
+   upload.ts                                            +6 −12   
+   upload.test.ts                                       +26 −0   
+ docs/                                                           
+   deps.md                                              +10 −0   
+                                                                 
+  + ioredis                                                      
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+ ↑↓ file    ⏎ whole diff    [ ] tabs    esc back                 ",
+  "paint": "96eb617a3b7c2c169dd48262e9f34516bcbf804cf33f28e9189c04f3076c4951",
+}
+`;
+
+exports[`Changes in paper > 120×40, 65 columns inside > 'last turn' has a settled golden frame within its own rect 1`] = `
+{
+  "frame": " ✓ Extract the limiter                           #31 · agent opus
+ last turn                                          up to abcdef0
+                                                                 
+ Extracted the rate limiter. Uploads now share one budget.       
+ +84 −12 in 4 files                                              
+                                                                 
+ src/http/                                                       
+   limiter.ts                                           +42 −0  ✓
+   upload.ts                                            +6 −12   
+   upload.test.ts                                       +26 −0   
+ docs/                                                           
+   deps.md                                              +10 −0   
+                                                                 
+  − const bucket = new Map()                                     
+  + import { take } from './limiter.js'                          
+    export const upload = () => take()                           
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+ ↑↓ file    ⏎ whole diff    [ ] tabs    esc back                 ",
+  "paint": "675b6bbfc07d72a10824cde3df9f13545981e851b1c6f79e6ce94ed06c0102c2",
+}
+`;
+
+exports[`Changes in paper > 120×40, 65 columns inside > 'loading a file' has a settled golden frame within its own rect 1`] = `
+{
+  "frame": " ✓ Extract the limiter                           #31 · agent opus
+ whole branch                                       up to abcdef0
+                                                                 
+ Extracted the rate limiter. Uploads now share one budget.       
+ +84 −12 in 4 files                                              
+                                                                 
+ src/http/                                                       
+   limiter.ts                                           +42 −0  ✓
+   upload.ts                                            +6 −12   
+   upload.test.ts                                       +26 −0   
+ docs/                                                           
+   deps.md                                              +10 −0   
+                                                                 
+ loading…                                                        
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+ ↑↓ file    ⏎ whole diff    [ ] tabs    esc back                 ",
+  "paint": "4d0e2fd6c2593e16959d682e5e5a0ea4c956240ed3db7e5bbfcbabe896113fb9",
+}
+`;
+
+exports[`Changes in paper > 120×40, 65 columns inside > 'long title, summary and paths' has a settled golden frame within its own rect 1`] = `
+{
+  "frame": " ✓ 一个很长的任务 · extract the limiter safely   #31 · agent opus
+ whole branch                                       up to abcdef0
+                                                                 
+ A longer report summary that wraps across more than two lines   
+ when the Changes pane is narrow. No third line may crowd the…   
+ +84 −12 in 4 files                                              
+                                                                 
+ src/http/                                                       
+   a-very-long-component-name.test.ts             +12345 −6789   
+                                                                 
+ no lines to show — binary or mode only                          
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+ ↑↓ file    ⏎ whole diff    [ ] tabs    esc back                 ",
+  "paint": "63dffe99dd67f5d674b5857bc3374aca7da9b46cd147448fe2e1308f90ebd263",
+}
+`;
+
+exports[`Changes in paper > 120×40, 65 columns inside > 'uncommitted' has a settled golden frame within its own rect 1`] = `
+{
+  "frame": " ✓ Extract the limiter                           #31 · agent opus
+ uncommitted                                        up to abcdef0
+                                                                 
+ Extracted the rate limiter. Uploads now share one budget.       
+ +84 −12 in 4 files                                              
+                                                                 
+ src/http/                                                       
+   limiter.ts                                           +42 −0  ✓
+   upload.ts                                            +6 −12   
+   upload.test.ts                                       +26 −0   
+ docs/                                                           
+   deps.md                                              +10 −0   
+                                                                 
+  − const bucket = new Map()                                     
+  + import { take } from './limiter.js'                          
+    export const upload = () => take()                           
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+ ↑↓ file    ⏎ whole diff    [ ] tabs    esc back                 ",
+  "paint": "3189f74ff57f01c1e2dcd937631213783625a21646c6a7a3273c2bf3dcfb4c20",
+}
+`;
+
+exports[`Changes in paper > 120×40, 65 columns inside > 'unknown counts' has a settled golden frame within its own rect 1`] = `
+{
+  "frame": " ● Extract the limiter                           #31 · agent opus
+ whole branch                                       up to abcdef0
+                                                                 
+                                                                 
+ changes not counted yet                                         
+                                                                 
+ src/http/                                                       
+   limiter.ts                                           +42 −0  ✓
+   upload.ts                                            +6 −12   
+   upload.test.ts                                       +26 −0   
+ docs/                                                           
+   deps.md                                              +10 −0   
+                                                                 
+  − const bucket = new Map()                                     
+  + import { take } from './limiter.js'                          
+    export const upload = () => take()                           
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+ ↑↓ file    ⏎ whole diff    [ ] tabs    esc back                 ",
+  "paint": "252833371e44be351a50be397b57f01e6a18e8e68c0587c269a7606fba7fb619",
+}
+`;
+
+exports[`Changes in paper > 120×40, 65 columns inside > 'zero changes' has a settled golden frame within its own rect 1`] = `
+{
+  "frame": " ✓ Extract the limiter                           #31 · agent opus
+ whole branch                                       up to abcdef0
+                                                                 
+ Extracted the rate limiter. Uploads now share one budget.       
+ +0 −0 in 0 files                                                
+                                                                 
+                                                                 
+ no changes                                                      
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+ ↑↓ file    ⏎ whole diff    [ ] tabs    esc back                 ",
+  "paint": "164fe1e0f8a37b31baaaf73fdb4c798e568ba94477fa940e92eb289a880b088f",
+}
+`;

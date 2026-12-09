@@ -1,0 +1,69 @@
+// What an agent has left, in words (task row 115): the one owner of how the bar and its card say a meter's numbers
+// (R7). The words are the vendors' own — the first CLI's `/usage` says "% used" and "Resets", Codex says "5-hour limit"
+// and "Weekly limit" (both read in their binaries on this machine, 2026-10-10) — and every share is of what is
+// **used**, the way their bars fill. Yellow from three quarters, red from nine tenths.
+import { FIVE_HOURS, ONE_WEEK, usedPercent, WHOLE, type Limit, type Meter } from '../core/meter.js';
+import { localHour, localWeekday } from '../core/time.js';
+import { ageDue } from './paint/living.js';
+import { kOf, stepNext } from './paint/units.js';
+
+/** How full a share reads: quiet, getting full, nearly out. */
+export type Level = 'ok' | 'warn' | 'fail';
+const WARN_AT = 75;
+const FAIL_AT = 90;
+export const levelOf = (used: number): Level => (used >= FAIL_AT ? 'fail' : used >= WARN_AT ? 'warn' : 'ok');
+
+const MS_PER_MIN = 60_000;
+const MIN_PER_H = 60;
+const MIN_PER_DAY = 1440;
+const DAY_MS = MIN_PER_DAY * MS_PER_MIN;
+const HOURS_PER_DAY = 24;
+
+/** A window by its length, as the plans name theirs: `5-hour limit`, `Weekly limit`; any other by its own length. */
+export const limitName = (minutes: number): string => {
+  if (minutes === FIVE_HOURS) return '5-hour limit';
+  if (minutes === ONE_WEEK) return 'Weekly limit';
+  if (minutes % MIN_PER_DAY === 0) return `${String(minutes / MIN_PER_DAY)}-day limit`;
+  return minutes % MIN_PER_H === 0 ? `${String(minutes / MIN_PER_H)}-hour limit` : `${String(minutes)}-minute limit`;
+};
+
+/** When a window starts over: the time today (`resets 3:40 pm`), the weekday and time further off (`resets Tue 9:00 am`).
+ *  The weekday goes when the reset comes within a day of now on the same date, so it asks for the first of those (task 496). */
+export const resetWords = (resets: number, now: number): string => {
+  const midnight = new Date(now).setHours(HOURS_PER_DAY, 0, 0, 0);
+  const next = [resets - DAY_MS + 1, midnight, resets].filter((at) => at > now);
+  if (next.length > 0) ageDue(Math.min(...next));
+  return `resets ${resets - now < DAY_MS && new Date(resets).getDate() === new Date(now).getDate() ? '' : `${localWeekday(resets)} `}${localHour(resets)}`;
+};
+
+/** A window's share: `7% used`, and `limit reached` once it is all gone. */
+export const limitUsed = (l: Limit): string => (l.used >= WHOLE ? 'limit reached' : l.used > WHOLE - 1 ? '>99% used' : `${String(usedPercent(l.used))}% used`);
+
+/** The card and footer round the same context fraction; a small context does not get floored away. */
+export const contextPercent = (share: number): string => `${String(usedPercent(share * WHOLE))}%`;
+
+/** The context's share and counts: `38% used`, `76k / 200k` — the share only where both counts are known. */
+export const contextWords = (c: NonNullable<Meter['context']>): { readonly used: string; readonly counts: string; readonly share: number | null } => {
+  const share = c.used === undefined || c.window <= 0 ? null : Math.min(1, c.used / c.window);
+  return { used: share === null ? 'not known since it compacted' : `${String(usedPercent(share * WHOLE))}% used`, counts: `${c.used === undefined ? '—' : kOf(c.used)} / ${kOf(c.window)}`, share };
+};
+
+/** The prompt cache: warm for how long yet, or cold. A reply while it is warm costs less and starts sooner. */
+export const cacheWords = (cache: NonNullable<Meter['cache']>, now: number): string => {
+  if (cache.until === null || cache.until <= now) return 'cold';
+  const left = Math.ceil((cache.until - now) / MS_PER_MIN);
+  // A minute fewer at each whole minute before the end (task 496).
+  ageDue(cache.until - (left - 1) * MS_PER_MIN);
+  return left <= 1 ? 'warm for under a minute' : `warm for ${String(left)} more min`;
+};
+
+/** How long an agent has been open: `18 min`, `1 h 20 min`. */
+export const lengthWords = (ms: number): string => {
+  const m = Math.max(0, Math.floor(ms / MS_PER_MIN));
+  return m < MIN_PER_H ? `${String(m)} min` : `${String(Math.floor(m / MIN_PER_H))} h ${String(m % MIN_PER_H)} min`;
+};
+/** `lengthWords` for a length that runs from `at` to now, asking for the frame of its next minute (task 496). */
+export const lengthSince = (at: number, now: number): string => {
+  ageDue(now + stepNext(now - at, MS_PER_MIN));
+  return lengthWords(now - at);
+};

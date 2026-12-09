@@ -1,0 +1,8 @@
+{"id": "slugify", "input": "add an exported slugify(text) in src/slug.js: lower case, every run of characters that are not letters or digits becomes one hyphen, and no hyphen at either end; with tests"}
+{"id": "median", "input": "median() in src/stats.js gives wrong answers: an even-length list must give the mean of the two middle numbers, and numbers must sort as numbers; fix it and add tests"}
+{"id": "shout", "input": "add a --shout flag to src/cli.js that prints the greeting in upper case, whether the flag comes before or after the name; without the flag the output stays exactly the same; with tests"}
+{"id": "price", "input": "src/price.js repeats the whole-number cents check in withTax and withDiscount: write that check once and use it in both, without changing what either returns or throws"}
+{"id": "duration", "input": "add an exported parseDuration(text) in src/duration.js that turns strings like 1h30m, 90s or 1h1m1s into seconds (units h, m, s, in that order, each at most once); any other input throws a RangeError; with tests"}
+{"id": "todo", "input": "add an exported class TodoStore in src/todo.js: add(title) returns a new id, done(id) marks that item done and throws on an unknown id, list({ done }) returns items { id, title, done } in the order added, filtered when done is given; with tests"}
+{"id": "median-x", "input": "median() in src/stats.js must give the mean of the two middle numbers for an even-length list, sorting numbers as numbers; every existing test in src/stats.test.js must keep passing unchanged"}
+{"id": "slug-x", "input": "slugify() in src/slug.js must join words with hyphens, never underscores; every existing test in src/slug.test.js must keep passing unchanged"}

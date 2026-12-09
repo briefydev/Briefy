@@ -1,0 +1,346 @@
+import type { WorkerUsageLookup } from '../core/worker-usage.js';
+// One headless session of the vendor's CLI, as worker events (P1). The CLI runs with no terminal of its own:
+// its messages arrive as a structured stream, every tool call reaches Briefy's permission channel before it
+// runs, and a question the model raises is a card rather than a prompt drawn on a screen nobody is at.
+//
+// **This is what leaves one composer on the screen.** A worker on a real terminal draws the vendor's own `›`
+// box and its own status line into the pane, and no amount of cropping makes those go away — they are the
+// picture. Headless there is no picture at all, so the pane is Briefy's rendering by construction, and the
+// vendor's terminal is opened only when the developer asks for it (`claude-attach.ts`).
+import type { CanUseTool, HookCallback, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
+import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import { withAbort } from '../core/abort.js';
+import { WORKER } from '../core/budgets.js';
+import type { ModelTotals, Usage } from '../providers/types.js';
+import { billingOf, consumedIds, cutShort, paid, priced, replayUsage, usageEvent } from './claude-usage.js';
+import { planLimitOf } from '../providers/plan-limits.js';
+import { tryCatch } from '../core/result.js';
+import { contextOf, textDelta, thoughtOf, type Thought } from '../providers/claude-session.js';
+import { writingStep, type Writing } from '../providers/calling.js';
+import { cliNaming } from '../providers/claude-own.js';
+import { fetchRefusal } from './fetch-site.js';
+import { denialOf, type SpawnOptions, type WorkerEvent } from './adapter.js';
+import { walledCall } from './jail-calls.js';
+import { describePermission, inBackground } from './describe.js';
+import { fields } from '../core/json.js';
+import { answerOf, filterOutput } from './filter.js';
+import { isObject } from '../core/schema.js';
+import { pngSizeOf } from '../ui/paint/png.js';
+import { NO_REPORT, parseWorkerOutput, type ReportContext } from './report.js';
+/** The vendor's own question tool: it exists to hand the screen to a developer, and there is no screen. The
+ *  questions and their options come out of its input and go on a card of Briefy's, which is answered from
+ *  memory, by the developer, or parked — and the answer is what the model reads back (P1 accept 2). */
+export const ASK_TOOL = 'AskUserQuestion';
+const askInput = z.object({ questions: z.array(z.object({ question: z.string(), options: z.array(z.object({ label: z.string() })).default([]) })).min(1) });
+
+/** What the session learns as its messages go past: the running cost the vendor reports cumulatively, the id of
+ *  the session itself — the one thing `--resume` needs to open a real terminal on this conversation — and the
+ *  context of the last request the worker itself made, which is what a turn's `usage` says its context is. */
+export type Marks = {
+  readonly usageSeen?: WorkerUsageLookup | undefined;
+  costSoFar: number;
+  sessionId: string;
+  context: number | null;
+  /** Model of the newest request belonging to this worker, excluding subagents. */
+  model?: string;
+  /** Whether the session runs on an API key, as each turn's init says (`apiKeySource`); unknown until the first. */
+  key?: boolean;
+  /** Whether the plan is drawing its extra usage, as the last rate-limit event said; those only come on a change. */
+  credits?: boolean;
+  /** `SpawnOptions.ended`, told of each sub-agent's end. */
+  readonly ended?: ((id: string) => void) | undefined;
+  /** The calls started in the background whose end has not come yet (design #286 slice 10): their result came at
+   *  launch, and their `task_notification` is the result that says they are over. Made at the first one. */
+  background?: Set<string>;
+  /** Each task the CLI started, by its call's tool-use id (S136): a later move to the background names the task alone. */
+  tasks?: Map<string, string>;
+  /** **This turn so far at list price** (step 4, 2026-10-13): each request priced off its own usage as it comes, once
+   *  per message id, a sub-agent's too — priced on a billed session only, its tokens counted on every one. The vendor's figure comes with the turn's result,
+   *  so a key worker read `$0.00` for its whole turn, and a turn cut short never had one. */
+  turn?: { usd: number; usage: Usage; readonly seen: Set<string>; models?: Record<string, Usage> };
+  /** Both headless routes start at {}; absent supports readers without cumulative model totals. */
+  modelTotals?: ModelTotals;
+  /** Replay the original usage event without changing the active turn or cumulative baselines. */
+  resultUsage?: Map<string, Extract<WorkerEvent, { type: 'usage' }>>;
+  /** A cancelled turn's late result must not book its already reported requests again. */
+  cutTurns?: Map<string, { readonly usage: Usage; readonly usd: number; readonly seen: ReadonlySet<string> }>;
+  /** **A resumed session's running total is not its own** (S161): the first result carries the turns its transcript
+   *  saved — `sdk.d.ts` `SDKResultSuccess.total_cost_usd`, "the first result already carries the earlier turns" — and
+   *  the session that ran those billed them. A parked worker reopened on its key booked $1.7312 where $0.2312 was due.
+   *  Until that result sets `costSoFar`, the turn's share of the total is unknown, so it bills its own requests. */
+  resumed?: boolean;
+  /** The worker's own thinking block open now, where one is (`thinking`). */
+  thought?: Thought | null;
+  /** The call the worker's own model is writing now, where one is (`calling`). */
+  writing?: Writing | null;
+};
+
+/** **The worker thinking** (the owner, 2026-10-21: the pane showed nothing of it): its thinking block opening and
+ *  closing, read as the chat reads its own (`claude-session.ts thoughtOf`), and the CLI's running estimate between — the
+ *  pane counts it up as the chat's row does (the owner, 2026-10-23: "everything should look alive"). Never what about:
+ *  this path's thinking display is `omitted`. Null when this message says nothing of a thought. */
+const thinking = (m: SDKMessage, s: Marks): readonly WorkerEvent[] | null => {
+  const was = s.thought ?? null;
+  const thinks = thoughtOf(m, was);
+  if (thinks === null) return null;
+  s.thought = thinks.thought;
+  const ended = thinks.thought === null;
+  const tokens = thinks.thought?.tokens ?? was?.tokens ?? 0;
+  if (was === null || ended) return [{ type: 'thinking', subject: '', ended, tokens }];
+  return tokens === was.tokens ? [] : [{ type: 'thinking', subject: '', ended: false, tokens }];
+};
+
+/** **The call the worker's model is writing** (the owner, 2026-10-23: a 150-line file streamed 754 pieces of its input
+ *  over 25 s and the pane read `quiet`): the chat's own reading of a call being written (`calling.ts writingStep`, task
+ *  row 100), named as the pane names the call that follows (`cliNaming`). A sub-agent's calls are its own. */
+const writtenNow = (m: SDKMessage, s: Marks): readonly WorkerEvent[] => {
+  if (m.type !== 'stream_event' || m.parent_tool_use_id !== null) return [];
+  const step = writingStep(m.event, s.writing ?? null, { naming: cliNaming, cwd: '', now: Date.now() });
+  s.writing = step.writing;
+  return step.out === null ? [] : [{ type: 'calling', id: step.out.id, name: step.out.name, input: step.out.input, lines: step.out.lines }];
+};
+
+/** The session, and the two ends of it: the query to read and the inbox to write. */
+export type Session = Marks & { readonly q: Pick<Query, 'next'>; readonly inbox: { push: (m: SDKUserMessage) => void; close: () => void } };
+
+/** The CLI's word on the plan's window, as a quota event (`providers/plan-limits.ts`, one reading for a worker and the chat). */
+const quotaEvent = (m: Extract<SDKMessage, { type: 'rate_limit_event' }>): WorkerEvent => ({ type: 'quota', ...planLimitOf(m) });
+
+const fromAssistant = (m: Extract<SDKMessage, { type: 'assistant' }>, s: Marks): WorkerEvent[] => {
+  if (!priced(m, s)) return [];
+  const own = m.parent_tool_use_id === null;
+  if (own) s.model = m.message.model;
+  if (own) s.context = contextOf(m.message.usage);
+  const estimate = s.turn === undefined || !paid(s) ? {} : { estimateUsd: s.turn.usd };
+  const context: WorkerEvent[] = own ? [{ type: 'context', contextTokens: contextOf(m.message.usage), model: m.message.model, ...estimate }] : [];
+  const calls = m.message.content.flatMap((block) => (block.type === 'tool_use' ? [block] : []));
+  for (const block of calls) if (inBackground(block.input)) (s.background ??= new Set()).add(block.id);
+  return [...context, ...calls.map((block) => ({ type: 'tool' as const, id: block.id, name: block.name, input: block.input, parent: m.parent_tool_use_id }))];
+};
+
+/** What each tool call gave back, one line each: the results the CLI feeds back to the model, read as they go
+ *  past. Nothing is scraped from a screen — these are the same blocks the model itself reads. */
+const fromUser = (m: Extract<SDKMessage, { type: 'user' }>, s: Marks): WorkerEvent[] => {
+  const content = m.message.content;
+  if (typeof content === 'string') return [];
+  // The message's structured twin is one answer's (`tool_use_result`): only where the message carries one answer.
+  const start = content.filter((block) => block.type === 'tool_result').length === 1 ? startOf(m.tool_use_result) : {};
+  return content.flatMap((block) => (block.type === 'tool_result' ? [{ type: 'result' as const, id: block.tool_use_id, ...answerOf(block.content, { ok: block.is_error !== true }), ...launchOf(block.tool_use_id, s), ...start }, ...picturesOf(block.tool_use_id, block.content)] : []));
+};
+
+/** **Where an edit's change starts in the file** (the design, 2026-10-22: a hunk's lines numbered, as the reference
+ *  CLIs draw it): the CLI's own patch for the edit (`structuredPatch`, read in 2.1.308's stream), one hunk, its first
+ *  line that is not context — before and after. Nothing for any other answer, or a change in several places. */
+const startOf = (v: unknown): { readonly start?: { readonly old: number; readonly new: number } } => {
+  const hunks: readonly unknown[] = isObject(v) && Array.isArray(v['structuredPatch']) ? v['structuredPatch'] : [];
+  const [hunk] = hunks;
+  if (hunks.length !== 1 || !isObject(hunk) || typeof hunk['oldStart'] !== 'number' || typeof hunk['newStart'] !== 'number' || !Array.isArray(hunk['lines'])) return {};
+  const above = hunk['lines'].findIndex((line) => typeof line === 'string' && !line.startsWith(' '));
+  return above < 0 ? {} : { start: { old: hunk['oldStart'] + above, new: hunk['newStart'] + above } };
+};
+
+/** A call in the background answers first at its launch, and says so: the row wears `⇣` whatever its input said (S136). */
+const launchOf = (id: string, s: Marks): { readonly background?: true } => (s.background?.has(id) === true ? { background: true } : {});
+
+/** **The call the CLI sent to the background by itself** (S136): a Bash past its timeout or on Ctrl+B has no flag in its
+ *  input. The stream says it by the call's own id — `task_started` with `is_backgrounded: true` and its `tool_use_id`
+ *  (Claude Code 2.1.300, 2026-10-16) — or, for a move after the start, `task_updated` `patch.is_backgrounded`, which
+ *  names the task alone (`sdk.d.ts`), so each started task keeps its call's id until its notification. */
+const movedOf = (m: SDKMessage, s: Marks): string | undefined => {
+  if (m.type !== 'system') return undefined;
+  if (m.subtype === 'task_started') return m.is_backgrounded === true ? m.tool_use_id : undefined;
+  return m.subtype === 'task_updated' && m.patch.is_backgrounded === true ? s.tasks?.get(m.task_id) : undefined;
+};
+
+/** Each started task's call, kept from its start to its notification. */
+const taskCalls = (m: SDKMessage, s: Marks): void => {
+  if (m.type !== 'system') return;
+  if (m.subtype === 'task_notification') s.tasks?.delete(m.task_id);
+  if (m.subtype === 'task_started' && m.tool_use_id !== undefined) (s.tasks ??= new Map()).set(m.task_id, m.tool_use_id);
+};
+
+/** That call joins the ones whose notification is their end (`endOf`). */
+const backgrounded = (m: SDKMessage, s: Marks): void => {
+  taskCalls(m, s);
+  const id = movedOf(m, s);
+  if (id !== undefined) (s.background ??= new Set()).add(id);
+};
+
+/** The pictures a call gave back (T18 row 9): a PNG the worker read, as the model itself sees it — base64 in the
+ *  result's content — with its size read off its header. Anything that is not a PNG this can size is left out. */
+const picturesOf = (id: string, content: unknown): WorkerEvent[] => {
+  if (!Array.isArray(content)) return [];
+  return content.flatMap((b): WorkerEvent[] => {
+    if (!isObject(b) || b['type'] !== 'image' || !isObject(b['source']) || b['source']['media_type'] !== 'image/png' || typeof b['source']['data'] !== 'string') return [];
+    const png = b['source']['data'];
+    const size = pngSizeOf(Buffer.from(png, 'base64'));
+    return size === null ? [] : [{ type: 'image', id, png, width: size.width, height: size.height }];
+  });
+};
+
+const apiTime = (m: Extract<SDKMessage, { type: 'result' }>): WorkerEvent[] =>
+  Number.isFinite(m.duration_api_ms) && m.duration_api_ms > 0
+    ? [{ type: 'modelTime', source: 'api', sampleId: m.uuid, ms: m.duration_api_ms }] : [];
+
+const fromResult = (m: Extract<SDKMessage, { type: 'result' }>, s: Marks, report?: ReportContext): WorkerEvent[] => {
+  const accounting = [usageEvent(m, s), ...apiTime(m)];
+  if (m.subtype !== 'success') return [...accounting, { type: 'error', message: filterOutput(`${m.subtype}: ${m.errors.join('; ')}`, WORKER.relayedTextChars) }];
+  if (m.is_error) return [...accounting, { type: 'error', message: filterOutput(m.result, WORKER.relayedTextChars) }];
+  const raw = m.structured_output ?? m.result;
+  const structured = parseWorkerOutput(raw);
+  // Preserve a structured mismatch for reportingEvents to diagnose against the current turn.
+  const output = parseWorkerOutput(raw, report) ?? structured;
+  // Only a normalized final message needs its file evidence read from commits at the shared reporting boundary.
+  const final = report !== undefined && (m.structured_output === undefined || m.structured_output === null) && structured === null;
+  return [...accounting, output ? { type: 'output', output, ...(final ? { source: 'final-message' as const } : {}) } : { type: 'error', message: NO_REPORT }];
+};
+
+/** A sub-agent's own end, by its call's id: for one sent to the background the call's result came at launch and
+ *  this came at its end (measured 2026-09-13), so it is the only word that the sub-agent is over. A call started in
+ *  the background — a sub-agent or a `Bash` with `run_in_background`, or one the CLI moved there (`movedOf`) — gets it as its second result, its summary the
+ *  line under it, and only `completed` as a pass: `failed` and `stopped` end it red (design #286 slice 10). For a
+ *  `Bash` that is the host's own stream (Claude Code 2.1.300, the owner's probe, 2026-10-16 05:06 IST): `task_started`
+ *  with the call's `tool_use_id` and `is_backgrounded: true`, the launch result "Command running in background with
+ *  ID: …", the turn's result, then `task_notification` with the same `tool_use_id`. The SDK types that id optional:
+ *  a notification without one ends nothing, and the call runs on. A foreground call's notification
+ *  (`claude-session.ts WORK`) is no result: its own came already. */
+const endOf = (m: SDKMessage, s: Marks): readonly WorkerEvent[] => {
+  if (m.type !== 'system' || m.subtype !== 'task_notification' || m.tool_use_id === undefined) return [];
+  s.ended?.(m.tool_use_id);
+  return s.background?.delete(m.tool_use_id) === true ? [{ type: 'result', id: m.tool_use_id, ...answerOf(m.summary, { ok: m.status === 'completed' }) }] : [];
+};
+
+/** The session's own id, off whatever says it first: `--resume` needs it to open a terminal on this session. */
+const named = (m: SDKMessage, s: Marks): void => {
+  if (s.sessionId === '' && 'session_id' in m && m.session_id !== '') s.sessionId = m.session_id;
+};
+
+export const fromMessage = (m: SDKMessage, s: Marks, report?: ReportContext): readonly WorkerEvent[] => {
+  named(m, s);
+  const text = textDelta(m);
+  // Deltas are fragments of one message: filtering them one by one would trim the newline that joins them.
+  // What arrives whole — an error dump — goes through the same filter a raw tool result does (pain 16).
+  if (text !== null) return [{ type: 'text', text }];
+  billingOf(m, s);
+  if (m.type === 'rate_limit_event') return [quotaEvent(m)];
+  backgrounded(m, s);
+  const writes = writtenNow(m, s);
+  if (writes.length > 0) return writes;
+  // A thought and a background call's end are said by different messages: at most one of them says anything.
+  const said = thinking(m, s) ?? endOf(m, s);
+  if (said.length > 0) return said;
+  if (m.type === 'assistant') return fromAssistant(m, s);
+  if (m.type === 'user') return fromUser(m, s);
+  return m.type === 'result' ? fromResult(m, s, report) : [];
+};
+
+/** What a send uses of a session: the stream it reads, the inbox it writes, and the marks. */
+type Sending = Marks & { readonly q: Pick<Query, 'next'>; readonly inbox: Pick<Session['inbox'], 'push'>; reading?: ReturnType<Query['next']> };
+
+/** An aborted read remains owned by the session until its next send consumes the late frame. */
+const readOn = async (s: Sending, signal?: AbortSignal): ReturnType<Query['next']> => {
+  const reading = s.reading ?? s.q.next();
+  s.reading = reading;
+  const next = await withAbort(reading, signal);
+  delete s.reading;
+  return next;
+};
+
+/** **Whether a result answers this send.** The client starts a turn by itself when a background sub-agent ends after
+ *  its own turn's result, and nothing pulls the stream between sends — so that turn waited in the buffer and the
+ *  next send returned at its result: the leg read a line of prose as its report, and the leg after read the report
+ *  meant for the one before (p15-park, find a). Measured live on SDK 0.3.246 (2026-09-14): a send's own result
+ *  names the uuid it was sent with (`user_message_uuid`), and the client's own turn names none and says where it
+ *  came from (`origin: task-notification`). A result that names neither is an older client's, and is this send's —
+ *  a send that waited for a uuid such a client never echoes would wait for ever. */
+const answers = (m: SDKMessage, uuid: string): boolean => m.type !== 'result' || consumedIds(m).includes(uuid) || (consumedIds(m).length === 0 && m.origin === undefined);
+
+/** A turn nobody here sent still spent the task's money: its usage is kept, and nothing else of its result is. */
+const notOurs = (m: SDKMessage, s: Marks): readonly WorkerEvent[] => m.type === 'result' ? [usageEvent(m, s)] : [];
+
+/** One turn: the brief in, the stream out, ending at the result that answers it — the one the task is judged on. */
+export async function* sendOn(s: Sending, input: string, signal?: AbortSignal, report?: ReportContext): AsyncGenerator<WorkerEvent> {
+  const uuid = randomUUID();
+  s.inbox.push({ type: 'user', message: { role: 'user', content: input }, parent_tool_use_id: null, session_id: s.sessionId, uuid });
+  for (;;) {
+    const next = await tryCatch(() => s.modelTotals === undefined ? withAbort(s.q.next(), signal) : readOn(s, signal));
+    if (!next.ok || next.value.done) {
+      yield* cutShort(s, uuid);
+      yield { type: 'error', message: next.ok ? 'worker session ended' : next.error.message };
+      return;
+    }
+    const m = next.value.value;
+    const replay = replayUsage(m, s);
+    if (replay !== undefined) { yield replay; continue; }
+    const ours = answers(m, uuid);
+    for (const ev of ours ? fromMessage(m, s, report) : notOurs(m, s)) yield ev;
+    if (ours && m.type === 'result') return;
+  }
+}
+
+/** The questions on one `AskUserQuestion` call, each with the labels it offered; empty when the input is not
+ *  shaped like one — a tool the vendor renamed under us must not become a silent allow (R23). */
+export const questionsIn = (input: unknown): readonly { readonly question: string; readonly options: readonly string[] }[] => {
+  const parsed = askInput.safeParse(input);
+  return parsed.success ? parsed.data.questions.map((q) => ({ question: q.question, options: q.options.map((o) => o.label) })) : [];
+};
+
+/** **What a question with options is answered with**, as the worker reads it. The tool never runs — there is
+ *  nothing for it to draw on — so the answer arrives as the reason the call was refused, which is the one
+ *  channel the vendor reads a refusal's prose from.
+ *
+ *  Exported because **both adapters answer the same question** (part E item 3): this path through `canUseTool`,
+ *  and the pseudo-terminal's own `PreToolUse` hook, which had no branch for the question tool at all and walled
+ *  it instead. One sentence, two shapes — never two sentences (R7). `signal`: the call's cancel, where the vendor
+ *  hands one over (`onAsk`). */
+export const answersFor = async (o: Pick<SpawnOptions, 'onAsk'>, input: unknown, signal?: AbortSignal): Promise<string> => {
+  const asked = questionsIn(input);
+  if (asked.length === 0) return 'nobody is at this terminal to answer: put the question in your report’s open_questions, take the safer option and carry on';
+  const answers = await Promise.all(asked.map(async (q) => `- Q: ${q.question}\n  A: ${await o.onAsk(q.question, q.options, signal)}`));
+  return `answered for you, do not ask again — carry on with these answers:\n${answers.join('\n')}`;
+};
+
+const answerQuestions = async (o: Pick<SpawnOptions, 'onAsk'>, input: unknown, signal: AbortSignal): Promise<{ readonly behavior: 'deny'; readonly message: string }> => ({ behavior: 'deny', message: await answersFor(o, input, signal) });
+
+/** What the gate knows about this vendor beside the call itself: the tools that only report, the tools whose
+ *  whole purpose is to hand the screen to a developer and what the worker is told instead, and the worker's own
+ *  private home — which is not "outside the worktree" (2026-09-04, #49). */
+export type Walls = { readonly reporting: ReadonlySet<string>; readonly asksDeveloper: ReadonlyMap<string, string>; readonly own: string };
+
+/** Every tool call, in the one order every worker gets: never-rules first (the hook), then reporting tools, then
+ *  the question channel, then the wall, then the card. Nothing here draws on a screen, so nothing can wait on one.
+ *
+ *  The card is handed the call's own signal: the client aborts it when the CLI cancels the call — read in SDK 0.3.282,
+ *  `control_cancel_request` reaches `handleControlCancelRequest` — so a card the worker no longer waits on comes down
+ *  rather than being answered into nothing (2026-10-01). A question's card the same: the question tool reaches this
+ *  callback with a signal of its own (row 41). */
+export const permissionGate = (o: SpawnOptions, walls: Walls): CanUseTool => async (toolName, input, { signal }) => {
+  if (toolName === ASK_TOOL) return answerQuestions(o, input, signal);
+  // Reporting is the contract, not an effect: it changes nothing a card could protect — but a rule binds first.
+  if (walls.reporting.has(toolName)) return { behavior: 'allow', updatedInput: input };
+  const wall = walls.asksDeveloper.get(toolName);
+  if (wall !== undefined) return { behavior: 'deny', message: wall };
+  const decision = await o.onPermission(describePermission(toolName, fields(input), o.cwd, { ...o.jail, own: walls.own }), signal);
+  const refusal = denialOf(decision);
+  if (refusal !== null) return { behavior: 'deny', message: refusal };
+  if (typeof decision === 'object' && 'edit' in decision && typeof decision.edit === 'object' && decision.edit !== null) return { behavior: 'allow', updatedInput: fields(decision.edit) };
+  return { behavior: 'allow', updatedInput: input };
+};
+
+/** The jail's own lines, then never rules and the fan-out budget, bind before any permission: the hook denies with the
+ *  reason. The hook reaches every call (`canUseTool` does not), so it is where a CLI whose file tools run outside the jail
+ *  is held to the jail's lines (task row 106, `jail-calls.ts`). */
+export const forbidHook =
+  (o: { readonly forbid: (tool: string, input: unknown, id?: string) => string | null | Promise<string | null> } & Partial<Pick<SpawnOptions, 'jail' | 'cwd' | 'allowHost' | 'workerId'>>): HookCallback =>
+  async (input) => {
+    if (input.hook_event_name !== 'PreToolUse') return {};
+    // A worker's; the chat runs in no jail, as you do (`claude-own.ts`).
+    const walled = o.jail === undefined || o.cwd === undefined ? null : walledCall(o.jail.rules, o.cwd, input.tool_name, input.tool_input);
+    if (walled !== null) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: walled } };
+    const reason = await o.forbid(input.tool_name, input.tool_input, input.tool_use_id);
+    if (reason !== null) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `forbidden by rule: ${reason}` } };
+    // The CLI's own fetch leaves outside the proxy: its host is asked here as the proxy would (`fetch-site.ts`).
+    const unreached = await fetchRefusal(o, input.tool_name, input.tool_input);
+    return unreached === null ? {} : { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: unreached } };
+  };

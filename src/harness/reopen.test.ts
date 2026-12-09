@@ -1,0 +1,130 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { err, ok } from '../core/result.js';
+import * as bins from '../providers/cli-bins.js';
+import * as proofs from '../workers/proven-versions.js';
+import { emptyReport } from '../workers/report.js';
+import { taskIn } from '../memory/store.js';
+import { bootHarness, filedTask } from './fixture.js';
+import { answerEvents, answerLease, answerRunner, answerStandins, fakeCompletionTree } from './model-fixture.js';
+import { pausedBy } from './legs.js';
+import { resumeControls, startSaid, UNCONFINED, type Kept } from './reopen.js';
+import { createTaskRunner, type TaskRunner } from './tasks.js';
+import { answerInWorker } from './worker-answer.js';
+
+const lease = answerLease(async function* () { await Promise.resolve(); yield* []; });
+
+// Decision 22: a review's findings go into the writer's saved session only where a resume would reopen it — the checkout
+// still the row's, under the context ceiling, on the CLI and model this task is placed on. Else a fix task.
+describe("whether a finished task's saved session can take its review's findings", () => {
+  const here = mkdtempSync(join(tmpdir(), 'kept-checkout-'));
+  it.each([
+    { case: 'its own checkout and route', kept: {}, worktree: here, why: null },
+    { case: 'another model', kept: { model: 'model-b' }, worktree: here, why: "it would run on codex's own model, not the model-b that wrote it" },
+    { case: 'another CLI', kept: { adapter: 'other-cli' }, worktree: here, why: 'other-cli, which wrote it, is not offered for it now' },
+    { case: 'a context past the ceiling', kept: { contextTokens: 101 }, worktree: here, why: 'its context was 101 tokens, past the 100 a rotation hands over at' },
+    { case: 'a checkout the row moved off', kept: {}, worktree: '/elsewhere', why: 'its checkout is not the one it ran in' },
+    { case: 'a checkout given back', kept: {}, worktree: '', why: 'its checkout is not the one it ran in' },
+  ])('$case', ({ kept, worktree, why }) => {
+    const h = bootHarness();
+    try {
+      const saved: Kept = { adapter: 'codex', model: null, workerId: 'w1', home: here, cwd: here, session: 's1', contextTokens: 10, ceiling: 100, why: 'awaiting feedback', ...kept };
+      const id = filedTask(h, 'persist pending updates', { state: 'done' });
+      h.store.updateTask(id, { workerId: 'w1', worktree, reopen: JSON.stringify(saved) });
+      const { reopens } = resumeControls(answerRunner(h, lease).options, { run: vi.fn<TaskRunner['run']>(), going: new Map(), active: new Map(), rowOf: (taskId) => taskIn(h.store, taskId), held: () => undefined, busy: () => 'busy' });
+      expect(reopens(id)).toBe(why);
+    } finally { h.store.close(); }
+  });
+});
+
+// Plan S1: with the jail off, every task's start says so on its row, not only the daemon log.
+describe("a task's start, with the jail off", () => {
+  afterEach(() => { vi.unstubAllEnvs(); });
+  it('says the worker runs unconfined while BRIEFY_JAIL=off, after what the session said', () => {
+    vi.stubEnv('BRIEFY_JAIL', 'off');
+    expect(startSaid({}, lease)).toBe(` · ${UNCONFINED}`);
+    expect(startSaid({ anew: 'the old one ended' }, lease)).toBe(` · fresh session from its checkpoint: the old one ended · ${UNCONFINED}`);
+  });
+  it('says nothing of it while the jail is on', () => {
+    vi.stubEnv('BRIEFY_JAIL', '');
+    expect(startSaid({}, lease)).not.toContain(UNCONFINED);
+  });
+});
+
+// Plan scenario 12: "Unknown or incompatible protocol behavior must surface a capability limitation, preserve work and
+// block the affected unattended action." A worker on a CLI version its route's controls were not tested on says so on the
+// task's start line where someone can answer, and is held before its first turn where nobody is asked.
+describe("a task's start, on its route's CLI", () => {
+  afterEach(() => { vi.restoreAllMocks(); });
+  const UNTESTED = 'codex 0.169.0 is newer than the versions Briefy was tested on (0.157.1 to 0.166.0)';
+  type Start = { readonly lines: readonly string[]; readonly ran: boolean; readonly turns: number; readonly row: { readonly state: string; readonly summary: string } | null };
+  /** One answer task, its worker spawned on `bin`, which says it is `version`; `nobody`: nobody is asked here;
+   *  `unread`: the task's spend history becomes unreadable once its worker is leased — past the gate's own reading at
+   *  admission, which pauses the row itself (`gate.ts`), so the start's watch (`spend.ts taskWatch`) is what refuses. */
+  const startOn = async (o: { readonly bin: string; readonly version: string; readonly nobody: boolean; readonly unread?: true; /** A control Briefy's own check saw broken on this version. */ readonly broken?: string }): Promise<Start> => {
+    const h = bootHarness();
+    vi.spyOn(bins, 'cliVersion').mockResolvedValue(ok(o.version));
+    if (o.broken !== undefined) vi.spyOn(proofs, 'failedHere').mockResolvedValue({ why: o.broken, held: true, due: false });
+    fakeCompletionTree({ cwd: '/stand-in' });
+    answerStandins();
+    const answered = emptyReport({ summary: 'Named the CLI its route runs' });
+    const turns: string[] = [];
+    const lease = { ...answerLease(answerEvents(turns, () => [{ type: 'output', output: answered }])), bin: o.bin };
+    const { options, acquire } = answerRunner(h, lease);
+    const usage = h.store.usage.bind(h.store);
+    if (o.unread === true) acquire.mockImplementation(() => {
+      vi.spyOn(h.store, 'usage').mockImplementation((filter) => (filter.taskId === undefined ? usage(filter) : err(new Error('ledger unavailable'))));
+      return Promise.resolve(ok(lease));
+    });
+    const runner = createTaskRunner({ ...options, nobodyAsked: () => o.nobody });
+    try {
+      const asked = await answerInWorker({ ...h, runner })('which CLI does this route run?', { mode: 'investigate' });
+      const row = h.store.task('1');
+      return { lines: h.seen.flatMap((e) => (e.type === 'task.started' ? [e.reason] : [])), ran: asked.ok, turns: turns.length, row: row.ok ? row.value : null };
+    } finally {
+      h.store.close();
+      // A second run in one test spies `daemonGit` again: over its own spy it would call itself.
+      vi.restoreAllMocks();
+    }
+  };
+
+  it('says nothing more and holds nothing on a version its route was tested on, with nobody asked', async () => {
+    const tested = await startOn({ bin: '/cli/codex', version: '0.160.0', nobody: true });
+    expect(tested).toMatchObject({ ran: true, turns: 1 });
+    expect(tested.lines).toHaveLength(1);
+    expect(tested.lines).toEqual((await startOn({ bin: '', version: '0.169.0', nobody: true })).lines);
+    expect(tested.lines[0]).not.toContain('tested on');
+  });
+
+  it('runs where someone can answer, and says once that a newer version is untested', async () => {
+    const { lines: [line, ...more], ran, turns } = await startOn({ bin: '/cli/codex', version: '0.169.0', nobody: false });
+    expect({ ran, turns, more }).toEqual({ ran: true, turns: 1, more: [] });
+    expect(line?.split(' · ').filter((part) => part === UNTESTED)).toHaveLength(1);
+    expect(line?.endsWith(` · ${UNTESTED}`)).toBe(true);
+  });
+
+  // 2026-12-02: four tasks were held here by a check that could not start ("this repo tracks no file the check could
+  // use"). A check that proved nothing is a note on the start line; only a control that did not hold holds a task.
+  it('runs where nobody is asked and the check of its version could not start, saying so once on its start line', async () => {
+    const { lines: [line, ...more], ran, turns } = await startOn({ bin: '/cli/codex', version: '0.169.0', nobody: true });
+    expect({ ran, turns, more }).toEqual({ ran: true, turns: 1, more: [] });
+    expect(line).toContain(` · ${UNTESTED} · Briefy’s own check of this version proved nothing either way: the check could not start: `);
+  });
+
+  // …and a control that did not hold still holds the start before its first turn, the row paused and saying why.
+  it('holds a start where nobody is asked on a version whose control did not hold in Briefy’s own check', async () => {
+    const held = await startOn({ bin: '/cli/codex', version: '0.169.0', nobody: true, broken: 'a command wrote outside its sandbox' });
+    expect(held).toMatchObject({ lines: [], ran: false, turns: 0, row: { state: 'paused' } });
+    expect(held.row?.summary).toContain('Briefy’s own check of this version did not pass: a command wrote outside its sandbox');
+  });
+
+  // Every start refused before its first turn ends one way: the row says paused and why, never `queued` with nothing —
+  // in the gate's own words for the same fault (`spend.ts allowanceUnavailable`).
+  it('holds a start whose spend history is lost after admission the same way, its reason on the row', async () => {
+    const held = await startOn({ bin: '/cli/codex', version: '0.160.0', nobody: false, unread: true });
+    expect(held).toMatchObject({ lines: [], ran: false, turns: 0, row: { state: 'paused' } });
+    expect(pausedBy(held.row?.summary ?? '')).toBe('spend allowance unavailable: ledger unavailable; restore readable, complete usage before resuming');
+  });
+});

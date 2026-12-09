@@ -1,0 +1,109 @@
+// A guarded path stays where its reader looks (task row 124): every folder it lies in pinned, on both backends, and on
+// bubblewrap one not there held by an empty read-only folder — each drawn here as the jail's own lines.
+import { describe, expect, it } from 'vitest';
+import { bwrapArgs, jailFor, seatbeltProfile, type JailSpec } from './jail.js';
+import { tempDir } from './fixture.js';
+import { onHost } from './jail-fixture.js';
+import { paths } from '../core/paths.js';
+import { dirname, join } from 'node:path';
+import { existsSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+
+const spec = (over: Partial<JailSpec> = {}): JailSpec => ({ backend: 'seatbelt', worktree: '/wt/task-1', writable: [], net: 'none', home: '/Users/dev', denied: [], guarded: [], vendor: [], ...over });
+
+/** A checkout with the repo's own Copilot settings in it, and the hooks folder it does not have. */
+const checkout = async (): Promise<{ readonly worktree: string; readonly settings: string; readonly hooks: string; readonly build: string }> => {
+  const worktree = await tempDir();
+  const settings = join(worktree, '.github', 'copilot', 'settings.json');
+  mkdirSync(join(worktree, '.github', 'copilot'), { recursive: true });
+  writeFileSync(settings, '{}');
+  const build = join(worktree, 'dist');
+  mkdirSync(build);
+  return { worktree, settings, hooks: join(worktree, '.github', 'hooks'), build };
+};
+
+describe('a guarded path in a writable checkout', () => {
+  it('keeps a checkout under writable scratch read-only except pinned build output', async () => {
+    const { worktree, build } = await checkout();
+    const source = join(worktree, 'source.ts');
+    writeFileSync(source, 'before\n');
+    const at = realpathSync(worktree);
+    const output = realpathSync(build);
+    const specification = spec({ worktree, readOnly: { root: worktree, writable: [build] } });
+    const boundary = jailFor(specification);
+    expect([boundary.rules.reads(source), boundary.rules.writes(source), boundary.rules.writes(join(worktree, 'new.ts')), boundary.rules.writes(worktree)]).toEqual([true, false, false, false]);
+    expect([boundary.rules.writes(join(build, 'out.js')), boundary.rules.writes(build)]).toEqual([true, false]);
+    expect(boundary.rules.writes(dirname(worktree))).toBe(false);
+    const profile = seatbeltProfile(specification);
+    expect(profile).toContain(`(deny file-write* (require-all (subpath "${at}") (require-not (subpath "${output}"))))`);
+    expect(profile).toContain(`(deny file-write* (literal "${output}"))`);
+    expect(profile).toContain(`(literal "${dirname(at)}")`);
+  });
+
+  onHost('mounts the checkout read-only after writable scratch, then opens build output on bubblewrap', async () => {
+    const { worktree, build } = await checkout();
+    const [at, output] = [realpathSync(worktree), realpathSync(build)];
+    const mounts = bwrapArgs(spec({ backend: 'bwrap', worktree, readOnly: { root: worktree, writable: [build] } })).join(' ');
+    const readonly = mounts.indexOf(`--ro-bind ${at} ${at}`);
+    expect(readonly).toBeGreaterThan(mounts.indexOf(`--bind ${at} ${at}`));
+    expect(mounts.indexOf(`--bind ${output} ${output}`)).toBeGreaterThan(readonly);
+  });
+
+  it('has every folder it lies in pinned on seatbelt — one that is there; the checkout itself never', async () => {
+    const c = await checkout();
+    const p = seatbeltProfile(spec({ worktree: c.worktree, guarded: [c.settings, join(c.worktree, 'absent', 'deep', 'x.json')] }));
+    const [github, copilot] = [join(c.worktree, '.github'), join(c.worktree, '.github', 'copilot')].map((d) => realpathSync(d));
+    expect(p).toContain(`(literal "${github ?? ''}")`);
+    expect(p).toContain(`(literal "${copilot ?? ''}")`);
+    expect(p).not.toContain(`(literal "${realpathSync(c.worktree)}")`);
+    expect(p).not.toContain(`(literal "${realpathSync(c.worktree)}/absent`);
+    const rules = jailFor(spec({ worktree: c.worktree, guarded: [c.settings] })).rules;
+    expect([rules.writes(join(c.worktree, '.github')), rules.writes(join(c.worktree, '.github', 'workflows', 'ci.yml')), rules.writes(c.settings)]).toEqual([false, true, false]);
+  });
+
+  onHost('has them bound as mounts of themselves on bubblewrap, right after the checkout and before a hiding inside it', async () => {
+    const c = await checkout();
+    const hidden = join(c.worktree, '.github', 'copilot', 'secret');
+    mkdirSync(hidden);
+    const args = bwrapArgs(spec({ backend: 'bwrap', worktree: c.worktree, guarded: [c.settings], denied: [hidden] })).join(' ');
+    const github = realpathSync(join(c.worktree, '.github'));
+    const pin = args.indexOf(`--bind ${github} ${github}`);
+    expect(pin).toBeGreaterThan(args.indexOf(`--bind ${realpathSync(c.worktree)} `));
+    expect(pin).toBeLessThan(args.indexOf(`--tmpfs ${realpathSync(hidden)}`));
+    expect(args.indexOf(`--ro-bind ${realpathSync(c.settings)}`)).toBeGreaterThan(pin);
+  });
+
+  // A pin is a bind of the folder from your own disk: under the jail's fresh `/tmp` on Linux it would bring yours into it.
+  onHost('pins nothing outside the checkout and its git corners — not the process’s TMPDIR', async () => {
+    const elsewhere = await tempDir();
+    const hook = join(elsewhere, 'repo', '.git', 'hooks', 'pre-commit');
+    mkdirSync(join(hook, '..'), { recursive: true });
+    writeFileSync(hook, '');
+    const args = bwrapArgs(spec({ backend: 'bwrap', guarded: [hook] })).join(' ');
+    expect(args).not.toContain(`--bind ${realpathSync(join(elsewhere, 'repo'))}`);
+    expect(seatbeltProfile(spec({ guarded: [hook] }))).not.toContain(`(literal "${realpathSync(join(elsewhere, 'repo'))}`);
+  });
+
+  onHost('is held, where not there, by an empty read-only folder on bubblewrap — the folders down to it made and pinned first', async () => {
+    const c = await checkout();
+    const factory = join(c.worktree, '.factory', 'settings.json');
+    const jail = jailFor(spec({ backend: 'bwrap', worktree: c.worktree, guarded: [c.hooks, factory], blanks: [c.hooks, factory] }));
+    const args = jail.wrap('true', []).args.join(' ');
+    const empty = join(paths.home, 'empty');
+    expect(existsSync(empty) && existsSync(join(c.worktree, '.factory'))).toBe(true);
+    for (const blank of [c.hooks, factory]) expect(args).toContain(`--ro-bind ${empty} ${join(realpathSync(join(blank, '..')), blank.split('/').at(-1) ?? '')}`);
+    const made = realpathSync(join(c.worktree, '.factory'));
+    expect(args.indexOf(`--bind ${made} ${made}`)).toBeLessThan(args.indexOf(`--ro-bind ${empty}`));
+    // Seatbelt needs none: its rule on the path refuses one made later.
+    expect(seatbeltProfile(spec({ worktree: c.worktree, guarded: [c.hooks], blanks: [c.hooks] }))).not.toContain(empty);
+  });
+
+  onHost('is not held through a link on the way down: no folder is made through it, and nothing is bound there', async () => {
+    const c = await checkout();
+    const elsewhere = await tempDir();
+    symlinkSync(elsewhere, join(c.worktree, '.cursor'));
+    const blank = join(c.worktree, '.cursor', 'deep', 'hooks.json');
+    const args = jailFor(spec({ backend: 'bwrap', worktree: c.worktree, guarded: [blank], blanks: [blank] })).wrap('true', []).args.join(' ');
+    expect(existsSync(join(elsewhere, 'deep'))).toBe(false);
+    expect(args).not.toContain('hooks.json');
+  });
+});

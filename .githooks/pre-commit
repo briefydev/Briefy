@@ -1,0 +1,30 @@
+#!/bin/sh
+# R18 (hard): no local config dirs, no private root docs, no vendor-tool trace in commits
+# The skills for other coding agents (T26) live in `skills/` and the three hosts' plugin folders — the one
+# place tracked files name the hosts, on the owner's word (2026-09-21).
+# Explicit arguments expose the evidence command; Git's ordinary no-argument hook keeps all existing rules.
+# .githooks/pre-commit --staged [--brief <task-brief-file>]
+# .githooks/pre-commit --base <commit> --candidate <commit> [--brief <task-brief-file>]
+# With no --brief, the task's own brief is the one Briefy keeps in this checkout's Git dir (`briefy-task-brief`).
+if [ "$#" -gt 0 ]; then
+  exec bun "$(dirname "$0")/../src/harness/hook-paths.ts" "$@"
+fi
+bun "$(dirname "$0")/../src/harness/hook-paths.ts" --staged || exit 1
+staged=$(git diff --cached --name-only --diff-filter=ACMR)
+bad=$(printf '%s\n' "$staged" \
+  | grep -vE '^\.(githooks|github|claude-plugin|codex-plugin|cursor-plugin)/' \
+  | grep -E '(^|/)\.[^/]+/|^[A-Z][^/]*\.md$' \
+  | grep -vE '^(README|AGENTS)\.md$' || true)
+if [ -n "$bad" ]; then
+  printf 'blocked (R18): private path staged\n%s\n' "$bad" >&2
+  exit 1
+fi
+# content scan: vendor words allowed only in integration code and package manifests
+allow='^(\.githooks/|package(-lock)?\.json|src/(workers|providers)/|skills/|\.(claude|codex|cursor)-plugin/)'
+hits=$(printf '%s\n' "$staged" | grep -vE "$allow" | while read -r f; do
+  [ -n "$f" ] && git show ":$f" | grep -qiE 'claude|anthropic|co-authored-by|generated with' && printf '%s\n' "$f"
+done)
+if [ -n "$hits" ]; then
+  printf 'blocked (R18): vendor-tool trace in staged content (allowed only in src/workers, src/providers, package*.json, skills/ and the plugin folders)\n%s\n' "$hits" >&2
+  exit 1
+fi

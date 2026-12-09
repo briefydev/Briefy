@@ -1,0 +1,3 @@
+{"id": "e48-01", "input": "a deny is counted"}
+{"id": "e48-02", "input": "two overrides in a row demote the rule"}
+{"id": "e48-03", "input": "a worker-inferred rule that never fires decays"}

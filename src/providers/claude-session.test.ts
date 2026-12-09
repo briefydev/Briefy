@@ -1,0 +1,1199 @@
+import { claudeSessionProvider, windowOf } from './claude-session.js';
+import { lazyClaudeQuery, type ClaudeQuery } from './claude-protocol.js';
+// A plan-login session takes its tools at creation, not per request (R20 pass 6, B7). The SDK is replaced by a
+// session that records how it was opened and answers each message it is sent, so what reaches the CLI is a fact
+// read back rather than a flag trusted.
+import { describe, expect, it, vi } from 'vitest';
+import { sleep } from '../core/time.js';
+import { collectText } from './stream.js';
+import type { AuthStatus } from './auth.js';
+import { candidates, type Candidate, type CandidateContext } from './index.js';
+import { UNREACHABLE } from './retry.js';
+import type { ChatRequest, ManagedTool, StreamEvent } from './types.js';
+import { channel } from '../core/channel.js';
+import { claudeBinaryDriver } from './claude-binary.js';
+import { claudeChatProvider } from './claude-chat.js';
+import { wholeHarness } from './claude-own.js';
+import { heardDoor } from './own-fixture.js';
+import { ok, err } from '../core/result.js';
+import { createFrontTools } from '../harness/front-tools.js';
+import { z } from 'zod';
+import * as binaryLookup from './cli-bins.js';
+import * as childProcess from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
+import { PLAN_CHAT_SETUP } from './logins.js';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { CLI_TEMP_ENV } from '../workers/cli-temp.js';
+
+vi.mock('node:child_process', async (load) => ({ ...await load<typeof import('node:child_process')>() }));
+
+type Opened = { readonly tools?: unknown; readonly allowedTools?: readonly string[]; readonly mcpServers?: Record<string, unknown>; readonly env?: Readonly<Record<string, string | undefined>> };
+type Message = { readonly message: { readonly content: string } };
+
+const opened: Opened[] = [];
+const heard: string[] = [];
+const interrupts = { n: 0 };
+/** A reply to a message that says `SLOW` waits for this to be let go: a turn the next one has to wait behind. */
+const slow = { go: (): void => undefined, held: Promise.resolve() };
+const holdSlow = (): void => {
+  slow.held = new Promise<void>((resolve) => {
+    slow.go = resolve;
+  });
+};
+
+const resultOf = (text: string): Record<string, unknown> => ({ type: 'result', subtype: 'success', is_error: false, result: text, stop_reason: 'end_turn', ttft_ms: 1, usage: { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } });
+const recordedStream = { lines: [] as string[] };
+
+/** A turn of two requests of the front's own, a sub-agent's between them, and the result the CLI sums them into:
+ *  what the vendor really says of a turn with a tool call in it. */
+const usageOf = (input: number, read: number, output: number): Record<string, number> => ({ input_tokens: input, cache_read_input_tokens: read, cache_creation_input_tokens: 0, output_tokens: output });
+// eslint-disable-next-line @typescript-eslint/require-await
+async function* measured(): AsyncGenerator<Record<string, unknown>> {
+  yield { type: 'assistant', parent_tool_use_id: null, message: { content: [], model: 'claude-model-a-20260501', usage: usageOf(10, 20_000, 50) } };
+  yield { type: 'assistant', parent_tool_use_id: 'sub', message: { content: [], model: 'claude-model-b', usage: usageOf(5, 90_000, 10) } };
+  yield { type: 'assistant', parent_tool_use_id: null, message: { content: [], model: 'claude-model-a-20260501', usage: usageOf(20, 23_000, 900) } };
+  yield {
+    ...resultOf('measured'),
+    usage: { input_tokens: 35, output_tokens: 960, cache_read_input_tokens: 133_000, cache_creation_input_tokens: 0 },
+    modelUsage: { 'claude-model-a-20260501': { contextWindow: 1_000_000 }, 'claude-model-b': { contextWindow: 200_000 } },
+  };
+}
+
+/** A turn that thinks first, as Opus 5.5 does on this path (measured 2026-10-08): the block opens, the CLI's estimate
+ *  comes a second or so apart, the block closes, and the answer's block opens — with a sub-agent's thought between. */
+const block = (event: Record<string, unknown>, parent: string | null = null): Record<string, unknown> => ({ type: 'stream_event', parent_tool_use_id: parent, event });
+// eslint-disable-next-line @typescript-eslint/require-await
+async function* thinks(): AsyncGenerator<Record<string, unknown>> {
+  yield block({ type: 'message_start', message: {} });
+  yield block({ type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '', signature: '' } });
+  yield { type: 'system', subtype: 'thinking_tokens', estimated_tokens: 50, estimated_tokens_delta: 50 };
+  yield block({ type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '', signature: '' } }, 'sub');
+  yield { type: 'system', subtype: 'thinking_tokens', estimated_tokens: 150, estimated_tokens_delta: 100 };
+  yield block({ type: 'content_block_delta', index: 0, delta: { type: 'signature_delta', signature: 's' } });
+  yield block({ type: 'content_block_stop', index: 0 });
+  yield block({ type: 'content_block_start', index: 1, content_block: { type: 'text', text: '' } });
+  yield block({ type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: 'Post twice a week.' } });
+  yield block({ type: 'content_block_stop', index: 1 });
+}
+
+/** An answer, a call, and the answer the next message writes after it: two text blocks of one turn. */
+// eslint-disable-next-line @typescript-eslint/require-await
+async function* twoBlocks(): AsyncGenerator<Record<string, unknown>> {
+  yield block({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } });
+  yield block({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'I will file it.' } });
+  yield block({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }, 'sub');
+  yield block({ type: 'message_start', message: {} });
+  yield block({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } });
+  yield block({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'I cannot' } });
+  yield block({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: ': the hook refused it.' } });
+}
+
+/** The CLI naming its session, as its init message does. */
+// eslint-disable-next-line @typescript-eslint/require-await
+async function* named(): AsyncGenerator<Record<string, unknown>> {
+  yield { type: 'system', subtype: 'init', session_id: 'briefy-sid-1' };
+}
+
+const SCRIPTED: Readonly<Record<string, () => AsyncGenerator<Record<string, unknown>>>> = { THINKS: thinks, TWO: twoBlocks, NAMED: named };
+
+vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
+  tool: (name: string) => ({ name }),
+  createSdkMcpServer: (o: { readonly name: string }) => ({ type: 'sdk', name: o.name }),
+  query: ({ prompt, options }: { readonly prompt: AsyncIterable<Message>; readonly options: Opened }) => {
+    opened.push(options);
+    const inbox = prompt[Symbol.asyncIterator]();
+    async function* replies(): AsyncGenerator<Record<string, unknown>> {
+      for (;;) {
+        const next = await inbox.next();
+        if (next.done === true) return;
+        heard.push(next.value.message.content);
+        if (next.value.message.content === 'RECORDED') {
+          for (const line of recordedStream.lines) yield z.record(z.string(), z.unknown()).parse(JSON.parse(line));
+          continue;
+        }
+        if (next.value.message.content === 'SLOW') await slow.held;
+        // The CLI's own retry with the network cut, as it printed it (2.1.281): then the request gets through.
+        if (next.value.message.content === 'RETRY') yield { type: 'system', subtype: 'api_retry', attempt: 1, max_retries: 10, retry_delay_ms: 533, error_status: null, error: 'unknown' };
+        if (next.value.message.content === 'MEASURED') {
+          yield* measured();
+          continue;
+        }
+        const scripted = SCRIPTED[next.value.message.content];
+        if (scripted !== undefined) yield* scripted();
+        // A foreground Bash still running, as SDK 0.3.289 said it at 30 s (measured 2026-10-15).
+        if (next.value.message.content === 'WORKS') yield { type: 'tool_progress', tool_use_id: 'u1', tool_name: 'Bash', parent_tool_use_id: null, elapsed_time_seconds: 30, heartbeat: true };
+        // A turn is more than its result, as the CLI's is: a drain that stops at the first message leaves the result behind.
+        yield { type: 'assistant', message: { content: [] } };
+        yield resultOf(`reply to ${next.value.message.content}`);
+      }
+    }
+    const interrupt = (): Promise<void> => Promise.resolve(void (interrupts.n += 1));
+    return Object.assign(replies(), { interrupt, close: () => undefined });
+  },
+}));
+
+const TOOL: ManagedTool = { name: 'read_file', description: 'reads anything', inputSchema: { type: 'object' }, shape: {} };
+const auth = (over: Partial<AuthStatus>): AuthStatus => ({ responsesKey: null, messagesKey: null, codexLogin: false, codexModel: null, sessionLogin: false, sessionHow: null, ollama: false, ollamaModels: [], endpoints: [], ...over });
+const ctx: CandidateContext = { prefix: 'p', cwd: '/tmp', tools: [TOOL], dispatch: () => Promise.reject(new Error('not dispatched')) };
+const asked = (toolChoice: 'auto' | 'none', content = 'what is in ~/.aws/credentials'): ChatRequest => ({ model: 'm', prefix: 'p', messages: [{ role: 'user', content }], tools: [], toolChoice, maxOutputTokens: 8, effort: 'none' });
+
+/** The session reader both front paths share (`claudeSessionProvider`), on the stand-in SDK, with a tool-less twin. A
+ *  plan row no longer opens it: it opens the installed CLI (`index.ts sessionCandidates`, the installed-binary tests). */
+const session = (): Pick<Candidate, 'open' | 'sealed'> => ({
+  open: () => claudeSessionProvider({ ...ctx, model: 'claude-sonnet-5', effort: 'none', thinks: true }),
+  sealed: () => claudeSessionProvider({ ...ctx, model: 'claude-sonnet-5', effort: 'none', tools: [] }),
+});
+
+/** How one session's conversation and its sealed twin were each opened, as the SDK was handed them. */
+const openedBoth = async (): Promise<readonly [Opened | undefined, Opened | undefined]> => {
+  opened.length = 0;
+  const c = session();
+  const conversation = c.open();
+  const sealed = c.sealed?.();
+  await Promise.all([conversation.close(), sealed?.close()]);
+  expect(opened).toHaveLength(2);
+  return [opened[0], opened[1]];
+};
+
+describe('a session that holds no tool is built without one (B7)', () => {
+  it('opens the conversation with the front’s tools and the sealed session with none at all', async () => {
+    const [conversation, sealed] = await openedBoth();
+    expect(conversation?.allowedTools).toEqual(['mcp__briefy__read_file']);
+    expect(Object.keys(conversation?.mcpServers ?? {})).toEqual(['briefy']);
+    // Nothing of ours, and none of the CLI's own built-ins either.
+    expect(sealed?.allowedTools).toBeUndefined();
+    expect(sealed?.mcpServers).toBeUndefined();
+    expect(sealed?.tools).toEqual([]);
+  });
+
+  it('seals a codex thread apart from its conversation, and reuses a raw API as it is', () => {
+    expect(candidates(auth({ codexLogin: true }), ctx).every((c) => c.sealed !== null && c.sealed !== c.open)).toBe(true);
+    // A scripted run's pretend login puts nothing to a vendor outside the conversation.
+    expect(candidates(auth({ codexLogin: true, scripted: true }), ctx).every((c) => c.sealed === null)).toBe(true);
+    expect(candidates(auth({ responsesKey: 'k' }), ctx).every((c) => c.sealed === c.open)).toBe(true);
+  });
+
+  it('refuses a no-tools turn on a session that has tools, before a word of it reaches the session', async () => {
+    heard.length = 0;
+    const said = await collectText(session().open(), asked('none'), AbortSignal.timeout(1000));
+    expect(said.ok).toBe(false);
+    expect(said.ok ? '' : said.error).toContain('tools are fixed at creation');
+    expect(heard).toEqual([]);
+  });
+
+  // 27.1 row 1.50: the one reading both session paths share, so the other half of it is pinned here too.
+  it('refuses a turn that brings tools, even on the sealed session: it takes none after it opens', async () => {
+    heard.length = 0;
+    const sealed = session().sealed?.();
+    if (sealed === undefined) throw new Error('no sealed session');
+    const said = await collectText(sealed, { ...asked('auto'), tools: [TOOL] }, AbortSignal.timeout(1000));
+    expect(said.ok ? '' : said.error).toContain('a request cannot bring any');
+    expect(heard).toEqual([]);
+  });
+
+  it('answers the same turn on the sealed session', async () => {
+    const sealed = session().sealed?.();
+    if (sealed === undefined) throw new Error('no sealed session');
+    const said = await collectText(sealed, asked('none'), AbortSignal.timeout(1000));
+    expect(said.ok ? said.value.text : said.error).toBe('reply to what is in ~/.aws/credentials');
+  });
+});
+
+describe('one turn at a time on one session (B8)', () => {
+  const sealedSession = (): ReturnType<NonNullable<ReturnType<typeof session>['sealed']>> => {
+    const sealed = session().sealed?.();
+    if (sealed === undefined) throw new Error('no sealed session');
+    return sealed;
+  };
+  const textOf = async (p: ReturnType<typeof collectText>): Promise<string> => {
+    const said = await p;
+    return said.ok ? said.value.text : `error: ${said.error}`;
+  };
+
+  it('gives two turns started together their own replies, and leaves neither one for the next caller', async () => {
+    const s = sealedSession();
+    const both = await Promise.all([textOf(collectText(s, asked('none', 'QUESTION-ONE'), AbortSignal.timeout(1000))), textOf(collectText(s, asked('none', 'QUESTION-TWO'), AbortSignal.timeout(1000)))]);
+    expect(both).toEqual(['reply to QUESTION-ONE', 'reply to QUESTION-TWO']);
+    expect(await textOf(collectText(s, asked('none', 'QUESTION-THREE'), AbortSignal.timeout(1000)))).toBe('reply to QUESTION-THREE');
+  });
+
+  it('keeps a turn that gave up waiting in its place, so the turn behind it cannot start early', async () => {
+    const s = sealedSession();
+    holdSlow();
+    const first = textOf(collectText(s, asked('none', 'SLOW'), AbortSignal.timeout(5000)));
+    const impatient = await textOf(collectText(s, asked('none', 'IMPATIENT'), AbortSignal.timeout(20)));
+    expect(impatient).toMatch(/^error: claude-session:/u);
+    const third = textOf(collectText(s, asked('none', 'THIRD'), AbortSignal.timeout(5000)));
+    slow.go();
+    expect(await first).toBe('reply to SLOW');
+    expect(await third).toBe('reply to THIRD');
+    // The one that gave up never reached the session at all.
+    expect(heard).not.toContain('IMPATIENT');
+  });
+
+  // R20 pass 8 (aside filed, row 3): a cut-off turn is drained so its reply cannot answer the next turn — and it was
+  // drained for up to `DRAIN_MS` on a session being closed, which takes no next turn. The mock's interrupt does not
+  // end the turn, so only the close can.
+  /** A slow turn under way on a session of its own, and what cuts it off. `atCut` hears the abort before the turn does. */
+  const underWay = async (atCut?: (s: ReturnType<typeof sealedSession>) => void): Promise<{ readonly s: ReturnType<typeof sealedSession>; readonly cut: AbortController; readonly call: Promise<string> }> => {
+    const s = sealedSession();
+    [heard.length, interrupts.n] = [0, 0];
+    holdSlow();
+    const cut = new AbortController();
+    if (atCut !== undefined) cut.signal.addEventListener('abort', () => {
+      atCut(s);
+    });
+    const call = textOf(collectText(s, asked('none', 'SLOW'), cut.signal));
+    while (!heard.includes('SLOW')) await sleep(1);
+    return { s, cut, call };
+  };
+  const cutOff = async (order: 'close then abort' | 'abort, drain, then close'): Promise<string> => {
+    const closeFirst = order === 'close then abort';
+    // The aside closes its session at the deadline before the turn reads the abort (`spend`), so that is the order here.
+    const { s, cut, call } = await underWay(closeFirst ? (session) => void session.close() : undefined);
+    cut.abort();
+    while (!closeFirst && interrupts.n === 0) await sleep(1);
+    await s.close();
+    const waited = await Promise.race([call, sleep(500).then(() => 'still draining')]);
+    slow.go();
+    return waited;
+  };
+
+  it('stops draining a cut-off turn the moment its session is closed', async () => {
+    expect(await cutOff('abort, drain, then close')).toMatch(/^error: claude-session:/u);
+  });
+
+  it('sends nothing to a session closed at the deadline: no interrupt, no drain', async () => {
+    const waited = await cutOff('close then abort');
+    expect([waited.startsWith('error: claude-session:'), interrupts.n]).toEqual([true, 0]);
+  });
+
+  // The two above end a drain early; this is the drain that runs to its end (aside-tail row 3). A cut-off turn on a
+  // session that stays open is interrupted, its result is read and thrown away, and the next turn hears its own reply.
+  it('reads a cut-off turn to its result, and the session answers the next turn with that turn’s own reply', async () => {
+    const { s, cut, call } = await underWay();
+    cut.abort();
+    while (interrupts.n === 0) await sleep(1);
+    // The CLI finishes the interrupted turn: its result arrives, and only the drain is there to read it.
+    slow.go();
+    expect(await call).toMatch(/^error: claude-session:/u);
+    const next = await textOf(collectText(s, asked('none', 'NEXT'), AbortSignal.timeout(1000)));
+    expect([next, heard, interrupts.n]).toEqual(['reply to NEXT', ['SLOW', 'NEXT'], 1]);
+  });
+});
+
+// The owner, 2026-09-24: "check if all data are real and being fetched as per providers". The bar read the
+// result's usage — the whole turn's, summed — over a fixed 200k window.
+describe('what the vendor said of the turn’s last request', () => {
+  /** The readings a turn's end carried, on a session of its own. */
+  const readingsOf = async (content: string): Promise<readonly unknown[]> => {
+    const s = session().open();
+    const readings: unknown[] = [];
+    for await (const ev of s.stream(asked('auto', content))) if (ev.type === 'done') readings.push(ev.reading);
+    await s.close();
+    return readings;
+  };
+
+  it('reads the context of the front’s own last request, the window the CLI names and the model that served it', async () => {
+    // 20 + 23,000 sent, 900 answered — not the 134k the result sums, nor the sub-agent's 90k.
+    expect(await readingsOf('MEASURED')).toEqual([{ context: 23_920, window: 1_000_000, model: 'claude-model-a-20260501' }]);
+  });
+
+  it('uses the answering model window instead of the largest subagent window', () => {
+    const raw = { modelUsage: { 'claude-model-a-20260501': { contextWindow: 200000 }, other: { contextWindow: 1000000 } } };
+    expect(windowOf(raw, 'claude-model-a-20260501')).toBe(200000);
+    expect(windowOf(raw, 'missing')).toBeNull();
+  });
+
+  it('says nothing it was not told: a turn with no request of its own has no reading', async () => {
+    expect(await readingsOf('PLAIN')).toEqual([undefined]);
+  });
+});
+
+// The fourth 17-job matrix, 2026-12-01: the CLI's empty session folders stayed in temp. They go when Briefy closes the
+// session — its own alone, never another session's of the same folder.
+it('removes, as the session closes, the folders it left empty in temp, and no other session’s', async () => {
+  const temp = mkdtempSync(join(tmpdir(), 'briefy-cli-temp-'));
+  vi.stubEnv(CLI_TEMP_ENV, temp);
+  try {
+    const at = join(temp, `claude-${String(process.getuid?.() ?? 0)}`, realpathSync('/tmp').replace(/[^A-Za-z0-9]/gu, '-'));
+    for (const one of ['briefy-sid-1', 'briefy-sid-other']) mkdirSync(join(at, one, 'started'), { recursive: true });
+    const s = session().open();
+    for await (const ev of s.stream(asked('auto', 'NAMED'))) if (ev.type === 'error') throw new Error(ev.message);
+    expect(existsSync(join(at, 'briefy-sid-1'))).toBe(true);
+    await s.close();
+    expect([existsSync(join(at, 'briefy-sid-1')), existsSync(join(at, 'briefy-sid-other', 'started'))]).toEqual([false, true]);
+  } finally { vi.unstubAllEnvs(); rmSync(temp, { recursive: true, force: true }); }
+});
+
+/** What a turn of this message says, every event in the words `word` gives it. */
+const saidTo = async (content: string, word: (ev: StreamEvent) => string): Promise<readonly string[]> => {
+  const s = session().open();
+  const seen: string[] = [];
+  for await (const ev of s.stream(asked('auto', content))) seen.push(word(ev));
+  await s.close();
+  return seen;
+};
+
+// Task row 98: the status row said `thinking` for the whole wait while the CLI knew how the thought was going.
+describe('a turn that thinks', () => {
+  it('says the thought opening, the CLI’s estimate as it grows, and its end — a sub-agent’s thought not among them', async () => {
+    const seen = await saidTo('THINKS', (ev) => (ev.type === 'thinking' ? `thinking ${String(ev.tokens)}${ev.ended ? ' ended' : ''}` : ev.type));
+    expect(seen).toEqual(['thinking 0', 'thinking 50', 'thinking 150', 'thinking 150 ended', 'delta', 'done']);
+  });
+});
+
+// The first-time walk, 2026-11-28: two answers of one turn glued, "…and I will file it.I cannot: …".
+describe('a turn that writes after a call', () => {
+  it('starts the next text block on a paragraph of its own, and runs the words inside one block on', async () => {
+    const seen = await saidTo('TWO', (ev) => (ev.type === 'delta' ? ev.text : ev.type));
+    expect(seen).toEqual(['I will file it.', '\n\nI cannot', ': the hook refused it.', 'done']);
+  });
+});
+
+// E162 h-375b6056, 2026-10-15: a test run that said only its heartbeat was ended by the round's clock as silent.
+describe('a turn whose tool runs long', () => {
+  it('says the session lives on the tool’s heartbeat, and the turn still ends on its reply', async () => {
+    expect(await saidTo('WORKS', (ev) => ev.type)).toEqual(['alive', 'delta', 'done']);
+  });
+});
+
+// The owner, 2026-09-24: offline, the chat said `thinking` for three minutes while the CLI tried ten times.
+describe('a request the CLI tries again', () => {
+  it('says each try as a retry, and the turn still ends on its reply', async () => {
+    const seen = await saidTo('RETRY', (ev) => (ev.type === 'retry' ? `retry ${String(ev.attempt)}/${String(ev.of)} in ${String(ev.inMs)}ms: ${ev.reason}` : ev.type));
+    expect(seen).toEqual([`retry 1/10 in 533ms: ${UNREACHABLE}`, 'delta', 'done']);
+  });
+});
+
+type BinaryTransport = NonNullable<Parameters<typeof claudeBinaryDriver>[1]>;
+type BinaryExit = Awaited<ReturnType<BinaryTransport['start']>['ended']>;
+const BINARY_SESSION = '123e4567-e89b-42d3-a456-426614174000';
+const BINARY_OPTIONS = { ...ctx, model: 'm', effort: 'none', binary: '/installed/claude' } as const;
+const binaryResult = (text = 'Filed #42', total = 1): Record<string, unknown> => ({
+  ...resultOf(text), session_id: BINARY_SESSION, total_cost_usd: 0,
+  modelUsage: { m: { inputTokens: total, outputTokens: total, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, contextWindow: 200000 } },
+});
+const binaryDelta = (text: string, parent: string | null = null): Record<string, unknown> => block({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } }, parent);
+const BINARY_DONE = { type: 'done', usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }, finish: 'stop', providerTtftMs: 1 } as const;
+const BINARY_PNG = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'aGVsbG8=' } } as const;
+const binaryBytes = (traffic: { readonly sent: readonly string[]; readonly received: readonly string[] }) => ({
+  sentBytes: traffic.sent.reduce((sum, line) => sum + Buffer.byteLength(line), 0),
+  receivedBytes: traffic.received.reduce((sum, line) => sum + Buffer.byteLength(line), 0),
+});
+const expectNoBinaryDiscovery = (transport: BinaryTransport): void => {
+  expect(transport.installed).not.toHaveBeenCalled();
+  expect(transport.start).not.toHaveBeenCalled();
+};
+
+/** No process or login: the test controls each line and the exit independently. */
+const binaryFixture = (heldControls: readonly string[] = []) => {
+  const traffic = { sent: [] as string[], received: [] as string[] };
+  const openedRun = channel<{
+    readonly args: readonly string[]; readonly bin: string; readonly cwd: string;
+    readonly send: ReturnType<typeof vi.fn<(text: string) => void>>;
+    readonly stop: ReturnType<typeof vi.fn<() => void>>;
+    readonly emit: (value: unknown) => void; readonly finish: (exit?: BinaryExit) => void;
+    readonly user: Promise<void>;
+    readonly controls: AsyncIterable<{ readonly request_id: string; readonly request: { readonly subtype: string } }>;
+    readonly written: AsyncIterable<string>;
+  }>();
+  const transport: BinaryTransport = {
+    installed: vi.fn(() => Promise.resolve('/installed/claude')),
+    version: vi.fn(() => Promise.resolve('2.1.310')),
+    start: vi.fn<BinaryTransport['start']>((bin, args, cwd, signal) => {
+      const lines = channel<string>();
+      const exit = Promise.withResolvers<BinaryExit>();
+      const finish = (value: BinaryExit = { code: 0, error: '' }): void => {
+        signal.removeEventListener('abort', stop);
+        lines.close();
+        exit.resolve(value);
+      };
+      const stop = vi.fn(() => { finish({ code: null, error: 'stopped' }); });
+      signal.addEventListener('abort', stop, { once: true });
+      const user = Promise.withResolvers<undefined>();
+      const controls = channel<{ readonly request_id: string; readonly request: { readonly subtype: string } }>();
+      const written = channel<string>();
+      const emit = (value: unknown): void => {
+        const line = typeof value === 'string' ? value : JSON.stringify(value);
+        traffic.received.push(`${line}\n`);
+        lines.push(line);
+      };
+      const send = vi.fn<(text: string) => void>((text) => {
+        traffic.sent.push(text);
+        written.push(text);
+        const m = z.object({ type: z.string(), request_id: z.string().optional(), request: z.object({ subtype: z.string() }).optional() }).parse(JSON.parse(text));
+        if (m.type === 'user') user.resolve(undefined);
+        if (m.type === 'control_request' && m.request_id !== undefined && m.request !== undefined) {
+          controls.push({ request_id: m.request_id, request: m.request });
+          if (!heldControls.includes(m.request.subtype)) emit({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } });
+        }
+      });
+      openedRun.push({ args, bin, cwd, send, stop, emit, finish, user: user.promise, controls, written });
+      return { lines, ended: exit.promise, send, stop };
+    }),
+  };
+  const spawned = async () => {
+    const next = await openedRun[Symbol.asyncIterator]().next();
+    if (next.done === true) throw new Error('no binary turn');
+    return next.value;
+  };
+  return {
+    transport, traffic, spawned,
+    next: async () => {
+      const run = await spawned();
+      await run.user;
+      return run;
+    },
+  };
+};
+
+const binaryEvents = async (source: AsyncIterable<StreamEvent>): Promise<StreamEvent[]> => {
+  const gathered: StreamEvent[] = [];
+  for await (const item of source) gathered.push(item);
+  return gathered;
+};
+type BinaryRun = Awaited<ReturnType<ReturnType<typeof binaryFixture>['next']>>;
+const binaryWrite = async (run: BinaryRun, type: string): Promise<Record<string, unknown>> => {
+  const reader = run.written[Symbol.asyncIterator]();
+  for (;;) {
+    const next = await reader.next();
+    if (next.done === true) throw new Error('no binary write');
+    const m = z.object({ type: z.string() }).catchall(z.unknown()).parse(JSON.parse(next.value));
+    if (m.type === type) return m;
+  }
+};
+const binaryBarrier = async (run: BinaryRun): Promise<void> => {
+  run.emit({ type: 'control_request', request_id: 'barrier', request: { subtype: 'unsupported' } });
+  expect(await binaryWrite(run, 'control_response')).toMatchObject({ response: { request_id: 'barrier', subtype: 'error' } });
+};
+const expectQueuedUser = async (run: BinaryRun): Promise<void> => {
+  await binaryBarrier(run);
+  expect(run.send.mock.calls.filter(([line]) => line.includes('\"type\":\"user\"'))).toHaveLength(1);
+};
+const interruptBinary = async (run: BinaryRun, cancel: AbortController) => {
+  cancel.abort(new Error('cancelled'));
+  return z.object({ request_id: z.string(), request: z.object({ subtype: z.literal('interrupt') }) }).parse(await binaryWrite(run, 'control_request'));
+};
+
+const expectBinaryError = (events: readonly StreamEvent[], pattern: RegExp): void => {
+  const failures = events.filter((event) => event.type === 'error');
+  expect(failures).toHaveLength(1);
+  expect(failures[0]?.message).toMatch(pattern);
+  expect(events.some((event) => event.type === 'done')).toBe(false);
+};
+
+const openedBinaryTurn = async (options: Partial<Parameters<typeof claudeChatProvider>[0]> = {}, req = asked('auto')) => {
+  const fixture = binaryFixture();
+  const provider = claudeChatProvider({ ...BINARY_OPTIONS, ...options }, fixture.transport);
+  const events = binaryEvents(provider.stream(req));
+  return { fixture, provider, events, run: await fixture.next() };
+};
+const openedDriver = async (options: Partial<Parameters<typeof claudeBinaryDriver>[0]> = {}, held: readonly string[] = []) => {
+  const fixture = binaryFixture(held);
+  const driver = claudeBinaryDriver({ cwd: ctx.cwd, ...options }, fixture.transport);
+  const opening = driver.open(() => ['--print']);
+  const run = await fixture.spawned();
+  return { fixture, driver, protocol: await opening, run };
+};
+const openedBinaryStream = async (held: readonly string[] = []) => {
+  const fixture = binaryFixture(held);
+  const provider = claudeChatProvider(BINARY_OPTIONS, fixture.transport);
+  const cancel = new AbortController();
+  const iterator = provider.stream(asked('auto', 'old turn'), cancel.signal)[Symbol.asyncIterator]();
+  const first = iterator.next();
+  return { fixture, provider, cancel, iterator, first, run: await fixture.next() };
+};
+
+describe('deferred query construction', () => {
+  it('closes an opening query once and carries construction failures to its reader', async () => {
+    const opening = Promise.withResolvers<ClaudeQuery>();
+    const close = vi.fn();
+    const q = lazyClaudeQuery(() => opening.promise);
+    const first = q.close();
+    const second = q.close();
+    opening.resolve({ next: vi.fn(), interrupt: vi.fn(), setModel: vi.fn(), applyFlagSettings: vi.fn(), close });
+    await Promise.all([first, second]);
+    expect(close).toHaveBeenCalledTimes(1);
+    const failed = lazyClaudeQuery(() => Promise.reject(new Error('cannot open the session')));
+    await expect(failed.next()).rejects.toThrow('cannot open the session');
+    await expect(failed.close()).rejects.toThrow('cannot open the session');
+  });
+});
+
+const binarySession = (fixture: ReturnType<typeof binaryFixture>, heard: (message: unknown) => void = (): void => undefined, options: Partial<Parameters<typeof claudeChatProvider>[0]> = {}) => {
+  const { door, h } = heardDoor();
+  const harness = wholeHarness(door, ctx.prefix, ctx.cwd);
+  return { h, provider: claudeChatProvider({ ...ctx, model: 'm', effort: 'none', binary: '/installed/claude', harness: { ...harness, heard: (m) => { harness.heard(m); heard(m); } }, ...options }, fixture.transport) };
+};
+const chatResult = binaryResult;
+const binaryControl = async (run: BinaryRun, id: string, request: Readonly<Record<string, unknown>>) => {
+  run.emit({ type: 'control_request', request_id: id, request });
+  const reply = z.object({ response: z.object({ request_id: z.string(), subtype: z.string(), error: z.string().optional(), response: z.record(z.string(), z.unknown()).optional() }) }).parse(await binaryWrite(run, 'control_response'));
+  expect(reply.response.request_id).toBe(id);
+  return reply.response;
+};
+const chatMcp = (method: string, params: unknown = {}): Record<string, unknown> => ({
+  subtype: 'mcp_message', server_name: 'briefy', message: { jsonrpc: '2.0', id: 1, method, params },
+});
+
+describe('the installed-binary front (no plan login is exercised)', () => {
+  // The owner, 2026-10-29: with own calls off a plan row opened the Agent SDK on the plan login, which Anthropic's terms
+  // forbid unless approved; every plan row now runs the installed CLI and takes none of Briefy's own calls.
+  it.each([
+    { row: 'claude-binary:cli', model: 'default', on: true },
+    { row: 'claude-session:claude-sonnet-5', model: 'claude-sonnet-5', on: false },
+  ])('excludes inherited key overrides from plan chat without opening an SDK fallback ($row)', async ({ row, model, on }) => {
+    vi.stubEnv('ANTHROPIC_API_KEY', 'stand-in-key');
+    vi.stubEnv('ANTHROPIC_AUTH_TOKEN', 'stand-in-token');
+    const installed = vi.spyOn(binaryLookup, 'onPathAsync').mockResolvedValue('/installed/claude');
+    const version = vi.spyOn(binaryLookup, 'cliVersion').mockResolvedValue(ok('2.1.311'));
+    const spawn = vi.spyOn(childProcess, 'spawn').mockImplementation(() => {
+      const events = new EventEmitter(), stdin = new PassThrough(), stdout = new PassThrough();
+      stdin.on('data', (raw: Buffer) => {
+        const frame = z.object({ type: z.string(), request_id: z.string().optional() }).parse(JSON.parse(raw.toString()));
+        if (frame.type === 'control_request') stdout.write(`${JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: frame.request_id, response: {} } })}\n`);
+        if (frame.type === 'user') stdout.write(`${JSON.stringify(binaryResult('plan reply'))}\n`);
+      });
+      return Object.assign(events, { stdin, stdout, stderr: new PassThrough(), kill: () => { stdout.end(); events.emit('exit', 0, null); return true; } }) as unknown as childProcess.ChildProcessWithoutNullStreams;
+    });
+    const before = opened.length;
+    let planChat = true;
+    const rows = candidates(auth({ sessionLogin: true }), { ...ctx, ownCalls: () => on, planChat: () => planChat, planBin: () => '/installed/claude' });
+    expect(rows.filter((c) => c.quota === 'plan').map((c) => c.sealed)).toEqual(rows.filter((c) => c.quota === 'plan').map(() => null));
+    const candidate = rows.find((c) => c.id === row);
+    if (candidate === undefined) throw new Error('no installed plan candidate');
+    const provider = candidate.open();
+    try {
+      expect(candidate.quota).toBe('plan');
+      const request = { ...asked('auto', 'hello'), model };
+      expect(await collectText(provider, request, new AbortController().signal)).toMatchObject({ ok: true, value: { text: 'plan reply' } });
+      expect(spawn).toHaveBeenCalledTimes(1);
+      expect(spawn.mock.calls[0]?.[2]?.env).toMatchObject({ ANTHROPIC_API_KEY: '', ANTHROPIC_AUTH_TOKEN: '', PATH: process.env['PATH'] });
+      expect(opened.length).toBe(before);
+      planChat = false;
+      // The switch governs the plan session with own calls off. The installed CLI's own row holds its login and needs
+      // none: it stays offered and keeps answering (the owner, 2026-11-19).
+      const offered = candidates(auth({ sessionLogin: true }), { ...ctx, ownCalls: () => on, planChat: () => planChat, planBin: () => '/installed/claude' }).map((c) => c.id);
+      expect(offered).toEqual(on ? ['claude-binary:cli'] : []);
+      const again = await collectText(provider, request, new AbortController().signal);
+      if (on) expect(again).toMatchObject({ ok: true, value: { text: 'plan reply' } });
+      else expect(again).toEqual(err(PLAN_CHAT_SETUP));
+      expect(spawn).toHaveBeenCalledTimes(1);
+    } finally {
+      await provider.close();
+      spawn.mockRestore(); installed.mockRestore(); version.mockRestore(); vi.unstubAllEnvs();
+    }
+  });
+
+  it('reports a missing binary without opening an SDK fallback', async () => {
+    const before = opened.length;
+    const installed = vi.spyOn(binaryLookup, 'onPathAsync').mockResolvedValue(null);
+    try {
+      const provider = claudeChatProvider({ ...ctx, binary: '/installed/claude', model: 'm', effort: 'none' });
+      const events = await binaryEvents(provider.stream(asked('auto', 'file a task')));
+      expectBinaryError(events, /installed claude binary is unavailable/u);
+      expect(installed).toHaveBeenCalledExactlyOnceWith('claude');
+      expect(opened.length).toBe(before);
+      await provider.close();
+    } finally { installed.mockRestore(); }
+  });
+
+  it('keeps five production turns on one process and accounts cumulative model usage once', async () => {
+    const fixture = binaryFixture();
+    const provider = claudeChatProvider(BINARY_OPTIONS, fixture.transport);
+    let events = binaryEvents(provider.stream(asked('auto', 'turn 0')));
+    const run = await fixture.next();
+    for (let n = 0; n < 5; n += 1) {
+      if (n > 0) events = binaryEvents(provider.stream({
+        ...asked('auto'),
+        messages: [{ role: 'user', content: 'old input must not be replayed' }, { role: 'assistant', content: 'old reply', toolCalls: [] }, { role: 'user', content: `turn ${String(n)}` }],
+      }));
+      expect(await binaryWrite(run, 'user')).toEqual({
+        type: 'user', session_id: n === 0 ? '' : BINARY_SESSION, parent_tool_use_id: null, origin: { kind: 'human' }, message: { role: 'user', content: `turn ${String(n)}` },
+      });
+      const k = n + 1;
+      run.emit(binaryDelta(`word ${String(n)}`));
+      run.emit({
+        ...binaryResult(), result_index: n,
+        modelUsage: {
+          main: { inputTokens: 10 * k, outputTokens: 2 * k, cacheReadInputTokens: 50 * k, cacheCreationInputTokens: 7 * k, contextWindow: 200000 },
+          subagent: { inputTokens: 4 * k, outputTokens: 3 * k, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, contextWindow: 200000 },
+        },
+      });
+      expect(await events).toEqual([{ type: 'delta', text: `word ${String(n)}` }, { ...BINARY_DONE, usage: { input: 14, output: 5, cacheRead: 50, cacheWrite: 7 } }]);
+      expect(run.stop).not.toHaveBeenCalled();
+    }
+    expect(fixture.transport.start).toHaveBeenCalledOnce();
+    expect(fixture.transport.installed).toHaveBeenCalledOnce();
+    expect(fixture.transport.version).toHaveBeenCalledExactlyOnceWith('/installed/claude');
+    expect(run.send).toHaveBeenCalledTimes(6); // initialize once, then one new user frame per turn
+    expect(run.args).not.toContain('--bare');
+    await provider.close();
+    expect(run.stop).toHaveBeenCalledOnce();
+  });
+
+  it.each([true, false])('captures the session before a result and restarts after exit, persisting=%s', async (persist) => {
+    const { fixture, driver, protocol, run } = await openedDriver({ persist });
+    const first = protocol.begin('first', driver.sessionId());
+    const word = first.messages[Symbol.asyncIterator]().next();
+    run.emit({ type: 'system', subtype: 'init', session_id: BINARY_SESSION });
+    run.emit(binaryDelta('before exit'));
+    run.finish({ code: 7, error: 'process failed' });
+    expect(await word).toEqual({ done: false, value: { type: 'system', subtype: 'init', session_id: BINARY_SESSION } });
+    await first.done.promise;
+    expect(first.failure?.message).toBe('process failed');
+    expect(driver.sessionId()).toBe(BINARY_SESSION);
+    const reopening = driver.open((session) => session === null ? ['--print', '--no-session-persistence'] : ['--print', '--resume', session]);
+    const restarted = await fixture.spawned();
+    expect(restarted.args.includes('--resume')).toBe(persist);
+    if (persist) expect(restarted.args.slice(-2)).toEqual(['--resume', BINARY_SESSION]);
+    else expect(restarted.args).toContain('--no-session-persistence');
+    const next = (await reopening).begin('only this new turn', driver.sessionId());
+    expect(await binaryWrite(restarted, 'user')).toMatchObject({ message: { content: 'only this new turn' } });
+    restarted.emit(binaryResult('after restart'));
+    await next.done.promise;
+    expect(next.failure).toBeNull();
+    expect(await next.messages[Symbol.asyncIterator]().next()).toEqual({ done: false, value: binaryResult('after restart') });
+    expect(fixture.transport.start).toHaveBeenCalledTimes(2);
+    await driver.close();
+  });
+
+  it.each(['result', 'ack'])('drains the old result and acknowledgement (%s first) before the next user; ignores late results', async (firstFrame) => {
+    const { fixture, provider, cancel, iterator, first, run } = await openedBinaryStream(['interrupt']);
+    await binaryWrite(run, 'user');
+    run.emit(binaryDelta('first word'));
+    expect(await first).toEqual({ done: false, value: { type: 'delta', text: 'first word' } });
+    const drained = binaryEvents({ [Symbol.asyncIterator]: () => iterator });
+    const second = binaryEvents(provider.stream(asked('auto', 'new turn')));
+    const interrupt = await interruptBinary(run, cancel);
+    run.emit(binaryDelta('late old word'));
+    const oldResult = { ...binaryResult('old'), result_index: 0 };
+    const acknowledged = { type: 'control_response', response: { subtype: 'success', request_id: interrupt.request_id, response: {} } };
+    run.emit(firstFrame === 'result' ? oldResult : acknowledged);
+    // Neither frame alone may release the queued turn.
+    await expectQueuedUser(run);
+    run.emit(firstFrame === 'result' ? acknowledged : oldResult);
+    expect(await binaryWrite(run, 'user')).toMatchObject({ message: { content: 'new turn' } });
+    run.emit({ ...binaryResult('duplicate old'), result_index: 0 });
+    run.emit({ ...binaryResult('child result'), parent_tool_use_id: 'child', result_index: 1 });
+    run.emit({ ...binaryResult('background result'), origin: { kind: 'peer', from: 'background' }, result_index: 1 });
+    run.emit({ ...binaryDelta('background words'), origin: { kind: 'peer', from: 'background' } });
+    run.emit(binaryDelta('new reply'));
+    run.emit({ ...binaryResult('new reply'), result_index: 1 });
+    expectBinaryError(await drained, /cancelled/u);
+    expect(await second).toEqual([{ type: 'delta', text: 'new reply' }, BINARY_DONE]);
+    expect(fixture.transport.start).toHaveBeenCalledOnce();
+    await provider.close();
+  });
+
+  it('correlates concurrent model/effort controls while permission and hook callbacks are pending', async () => {
+    const permission = Promise.withResolvers<Readonly<Record<string, unknown>>>();
+    const hook = Promise.withResolvers<Readonly<Record<string, unknown>>>();
+    const canUseTool = vi.fn(() => permission.promise);
+    const callback = vi.fn(() => hook.promise);
+    const { driver, protocol, run } = await openedDriver({ controls: { canUseTool, hooks: { PreToolUse: [{ matcher: 'Read', callbacks: { beforeRead: callback } }] } } }, ['set_model', 'apply_flag_settings']);
+    expect(await binaryWrite(run, 'control_request')).toMatchObject({ request: { subtype: 'initialize', hooks: { PreToolUse: [{ matcher: 'Read', hookCallbackIds: ['beforeRead'] }] } } });
+    const first = protocol.begin('first', driver.sessionId());
+    run.emit(binaryResult());
+    await first.done.promise;
+    const changing = Promise.all([protocol.control({ subtype: 'set_model', model: 'new-model' }), protocol.control({ subtype: 'apply_flag_settings', settings: { effortLevel: 'high' } })]);
+    const model = z.object({ request_id: z.string() }).parse(await binaryWrite(run, 'control_request'));
+    const effort = z.object({ request_id: z.string(), request: z.object({ subtype: z.literal('apply_flag_settings'), settings: z.object({ effortLevel: z.literal('high') }) }) }).parse(await binaryWrite(run, 'control_request'));
+    run.emit({ type: 'control_request', request_id: 'permit', request: { subtype: 'can_use_tool', tool_name: 'Read', tool_use_id: 'r1', input: { file_path: 'a.ts' } } });
+    run.emit({ type: 'control_request', request_id: 'hook', request: { subtype: 'hook_callback', callback_id: 'beforeRead', input: { hook_event_name: 'PreToolUse' } } });
+    run.emit({ type: 'control_response', response: { subtype: 'success', request_id: effort.request_id, response: {} } });
+    run.emit({ type: 'control_response', response: { subtype: 'success', request_id: model.request_id, response: {} } });
+    // The stdout reader must keep handling replies even when callbacks have not returned.
+    await changing;
+    const second = protocol.begin('second', driver.sessionId());
+    expect(await binaryWrite(run, 'user')).toMatchObject({ message: { content: 'second' } });
+    expect(canUseTool).toHaveBeenCalledWith(expect.objectContaining({ tool_name: 'Read', input: { file_path: 'a.ts' } }), expect.any(AbortSignal));
+    expect(callback).toHaveBeenCalledWith({ hook_event_name: 'PreToolUse' }, expect.any(AbortSignal));
+    hook.resolve({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow' } });
+    expect(await binaryWrite(run, 'control_response')).toMatchObject({ response: { subtype: 'success', request_id: 'hook', response: { hookSpecificOutput: { permissionDecision: 'allow' } } } });
+    permission.resolve({ behavior: 'allow', updatedInput: { file_path: 'a.ts' } });
+    expect(await binaryWrite(run, 'control_response')).toMatchObject({ response: { subtype: 'success', request_id: 'permit', response: { behavior: 'allow', updatedInput: { file_path: 'a.ts' } } } });
+    run.emit(binaryDelta('second reply'));
+    run.emit(binaryResult('second reply'));
+    await second.done.promise;
+    expect(await second.messages[Symbol.asyncIterator]().next()).toEqual({ done: false, value: binaryDelta('second reply') });
+    expect(second.failure).toBeNull();
+    await driver.close();
+  });
+
+  it('sends images and accompanying text in the existing user block format', async () => {
+    const { provider, events, run } = await openedBinaryTurn({}, {
+      ...asked('auto'),
+      messages: [{ role: 'user', content: 'compare these', images: [{ mediaType: 'image/png', data: 'aGVsbG8=' }, { mediaType: 'image/jpeg', data: 'd29ybGQ=' }] }],
+    });
+    expect(await binaryWrite(run, 'user')).toMatchObject({ message: { content: [
+      BINARY_PNG,
+      { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'd29ybGQ=' } },
+      { type: 'text', text: 'compare these' },
+    ] } });
+    run.emit(binaryResult('two images'));
+    expect(await events).toEqual([{ type: 'delta', text: 'two images' }, BINARY_DONE]);
+    await provider.close();
+  });
+
+  // A floor alone (the owner, 2026-10-29): 2.2.0 and 3.0.0 run, in the persistent-driver case below.
+  it.each(['2.1.309', '2.1.311-beta.1', '2.1.0311', null])('refuses a CLI older than the driver speaks, or with no release version, saying how to update (%s)', async (version) => {
+    const fixture = binaryFixture();
+    const transport = { ...fixture.transport, version: () => Promise.resolve(version) };
+    const chat = claudeChatProvider({ ...ctx, model: 'm', effort: 'none', binary: '/installed/claude' }, transport);
+    expectBinaryError(await binaryEvents(chat.stream(asked('auto'))), /(?:older than Briefy needs to drive it \(2\.1\.310 or later\)|could not read a release version).*run `claude update`/u);
+    const driver = claudeBinaryDriver({ cwd: ctx.cwd }, transport);
+    await expect(driver.open(() => [])).rejects.toThrow(/(?:older than Briefy needs to drive it \(2\.1\.310 or later\)|could not read a release version).*run `claude update`/u);
+    expect(fixture.transport.start).not.toHaveBeenCalled();
+    await driver.close();
+    await chat.close();
+  });
+
+  it('initializes the catalog binary even when PATH names a different installation', async () => {
+    const fixture = binaryFixture();
+    const driver = claudeBinaryDriver({ cwd: ctx.cwd, binary: '/sdk/claude', binarySource: 'catalog', persist: false }, fixture.transport);
+    try {
+      await driver.open(() => ['--print']);
+      const run = await fixture.spawned();
+      expect(run.bin).toBe('/sdk/claude');
+      expect(fixture.transport.version).toHaveBeenCalledExactlyOnceWith('/sdk/claude');
+      expect(fixture.transport.installed).not.toHaveBeenCalled();
+      expect(run.send).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(run.send.mock.calls[0]?.[0] ?? '')).toMatchObject({ type: 'control_request', request: { subtype: 'initialize' } });
+    } finally { await driver.close(); }
+  });
+
+  it.each(['2.1.310', '2.1.311', '2.1.999', '2.2.0', '3.0.0'])('shares the persistent driver and initialize catalog without losing idle usage or turn ownership on %s', async (version) => {
+    const fixture = binaryFixture(['initialize']);
+    vi.mocked(fixture.transport.version).mockResolvedValue(version);
+    const messages: unknown[] = [];
+    const ended = vi.fn();
+    const args = vi.fn((session: string | null) => ['--print', ...(session === null ? [] : ['--resume', session])]);
+    const driver = claudeBinaryDriver({ cwd: ctx.cwd, resume: BINARY_SESSION, observer: { message: (value) => { messages.push(value); }, ended } }, fixture.transport);
+    const opening = driver.open(args);
+    const run = await fixture.spawned();
+    const initialize = z.object({ request_id: z.string() }).parse(await binaryWrite(run, 'control_request'));
+    run.emit({ type: 'control_response', response: { subtype: 'success', request_id: initialize.request_id, response: { models: [{ value: 'opus', resolvedModel: 'claude-opus-5-5' }] } } });
+    const protocol = await opening;
+    expect(await protocol.initialize()).toEqual({ models: [{ value: 'opus', resolvedModel: 'claude-opus-5-5' }] });
+    expect(await protocol.initialize()).toEqual({ models: [{ value: 'opus', resolvedModel: 'claude-opus-5-5' }] });
+    expect(run.send).toHaveBeenCalledOnce();
+    const uuid = '123e4567-e89b-42d3-a456-426614174001';
+    const turn = protocol.begin('only the new input', driver.sessionId(), uuid);
+    expect(await binaryWrite(run, 'user')).toMatchObject({ uuid, session_id: BINARY_SESSION, message: { content: 'only the new input' } });
+    const stale = { ...binaryResult('old result'), user_message_uuid: 'another-turn', result_index: 0 };
+    const background = { ...binaryResult('background result'), origin: 'task-notification', result_index: 0 };
+    run.emit(stale);
+    run.emit(background);
+    await binaryBarrier(run);
+    expect(() => protocol.begin('too early', driver.sessionId())).toThrow(/still draining/u);
+    const delta = binaryDelta('first word');
+    run.emit(delta);
+    expect(await turn.messages[Symbol.asyncIterator]().next()).toEqual({ done: false, value: delta });
+    const child = binaryDelta('worker child', 'child');
+    run.emit(child);
+    const result = { ...binaryResult(), user_message_uuid: uuid, result_index: 0 };
+    run.emit(result);
+    await turn.done.promise;
+    const idle = { type: 'system', subtype: 'task_notification', session_id: BINARY_SESSION, tool_use_id: 'background-call' };
+    run.emit(idle);
+    await binaryBarrier(run);
+    expect(messages).toEqual([stale, background, delta, child, result, idle]);
+    const observed = protocol.begin('observer only', driver.sessionId(), uuid, 'observer');
+    const nextResult = { ...result, result_index: 1 };
+    run.emit(delta);
+    run.emit(nextResult);
+    await observed.done.promise;
+    expect(await observed.messages[Symbol.asyncIterator]().next()).toEqual({ done: true, value: undefined });
+    expect(messages).toEqual([stale, background, delta, child, result, idle, delta, nextResult]);
+    expect(await driver.open(args)).toBe(protocol);
+    expect(args).toHaveBeenCalledExactlyOnceWith(BINARY_SESSION);
+    expect(run.args).toEqual(['--print', '--resume', BINARY_SESSION]);
+    expect(fixture.transport.start).toHaveBeenCalledExactlyOnceWith('/installed/claude', run.args, ctx.cwd, driver.signal);
+    expect(driver.protocolStats()).toEqual({ spawns: 1, ...binaryBytes(fixture.traffic) });
+    await driver.close();
+    await driver.close();
+    expect(ended).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: 'The installed CLI chat is closed.' }));
+    expect(run.stop).toHaveBeenCalledOnce();
+    await expect(driver.open(args)).rejects.toThrow(/closed/u);
+  });
+
+  it.each([
+    { options: { cwd: 'relative' }, error: /absolute folder/u },
+    { options: { cwd: ctx.cwd, resume: '../not-a-session' }, error: /session UUID/u },
+  ])('refuses invalid raw session options before discovery ($error)', async ({ options, error }) => {
+    const fixture = binaryFixture();
+    const driver = claudeBinaryDriver(options, fixture.transport);
+    await expect(driver.open(() => [])).rejects.toThrow(error);
+    expectNoBinaryDiscovery(fixture.transport);
+    await driver.close();
+  });
+
+  it('closes refused and cancelled startups so the next turn starts fresh', async () => {
+    for (const failure of ['refused', 'cancelled']) {
+      const fixture = binaryFixture(['initialize']);
+      const driver = claudeBinaryDriver({ cwd: ctx.cwd }, fixture.transport);
+      const cancel = new AbortController();
+      const opening = driver.open(() => ['--print'], cancel.signal);
+      const run = await fixture.spawned();
+      const initial = z.object({ request_id: z.string(), request: z.object({ subtype: z.literal('initialize') }) }).parse(await binaryWrite(run, 'control_request'));
+      if (failure === 'cancelled') cancel.abort(new Error('startup cancelled'));
+      else run.emit({ type: 'control_response', response: { subtype: 'error', request_id: initial.request_id, error: 'protocol refused' } });
+      await expect(opening).rejects.toThrow(failure === 'cancelled' ? /startup cancelled/u : /protocol refused/u);
+      expect(run.stop).toHaveBeenCalledOnce();
+      expect(run.send).toHaveBeenCalledOnce(); // no user turn on a failed initialization
+      const retry = driver.open(() => ['--print']);
+      const next = await fixture.spawned();
+      const initializing = z.object({ request_id: z.string() }).parse(await binaryWrite(next, 'control_request'));
+      next.emit({ type: 'control_response', response: { subtype: 'success', request_id: initializing.request_id, response: {} } });
+      const turn = (await retry).begin('retry', driver.sessionId());
+      expect(await binaryWrite(next, 'user')).toMatchObject({ message: { content: 'retry' } });
+      next.emit(binaryResult('fresh'));
+      expect(fixture.transport.start).toHaveBeenCalledTimes(2);
+      await turn.done.promise;
+      expect(turn.failure).toBeNull();
+      expect(await turn.messages[Symbol.asyncIterator]().next()).toEqual({ done: false, value: binaryResult('fresh') });
+      await driver.close();
+    }
+  });
+
+  it('cancels a pending permission callback without writing a late response', async () => {
+    const permission = Promise.withResolvers<Readonly<Record<string, unknown>>>();
+    const canUseTool = vi.fn<(request: Readonly<Record<string, unknown>>, signal: AbortSignal) => typeof permission.promise>(() => permission.promise);
+    const { driver, protocol, run } = await openedDriver({ controls: { canUseTool } });
+    const turn = protocol.begin('file a task', driver.sessionId());
+    run.emit({ type: 'control_request', request_id: 'cancelled', request: { subtype: 'can_use_tool', tool_name: 'Read', tool_use_id: 'r1', input: {} } });
+    run.emit({ type: 'control_cancel_request', request_id: 'cancelled' });
+    await binaryBarrier(run);
+    expect(canUseTool.mock.calls[0]?.[1].aborted).toBe(true);
+    permission.resolve({ behavior: 'allow', updatedInput: {} });
+    run.emit(binaryResult());
+    await turn.done.promise;
+    expect(turn.failure).toBeNull();
+    expect(run.send.mock.calls.filter(([line]) => line.includes('\"request_id\":\"cancelled\"'))).toHaveLength(0);
+    await driver.close();
+  });
+
+  it.each([true, false])('reads identical recorded text and cache bytes through the SDK and binary readers (whole harness: %s)', async (whole) => {
+    recordedStream.lines = [
+      JSON.stringify(block({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'First word → ' } })),
+      JSON.stringify(block({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'edit a.ts' } })),
+      JSON.stringify({ ...binaryResult('First word → edit a.ts'), total_cost_usd: 0, ttft_ms: undefined, usage: { input_tokens: 12, output_tokens: 7, cache_read_input_tokens: 24000, cache_creation_input_tokens: 900 }, modelUsage: { m: { inputTokens: 12, outputTokens: 7, cacheReadInputTokens: 24000, cacheCreationInputTokens: 900, contextWindow: 200000 } } }),
+    ];
+    const legacy = session().open();
+    const legacyEvents = await binaryEvents(legacy.stream(asked('auto', 'RECORDED')));
+    expect(legacyEvents).toEqual([
+      { type: 'delta', text: 'First word → ' }, { type: 'delta', text: 'edit a.ts' },
+      { ...BINARY_DONE, providerTtftMs: null, usage: { input: 12, output: 7, cacheRead: 24000, cacheWrite: 900 } },
+    ]);
+    const sharedFixture = binaryFixture();
+    const heardFrames = vi.fn();
+    const shared = whole ? binarySession(sharedFixture, heardFrames) : {
+      provider: claudeChatProvider({ ...ctx, model: 'm', effort: 'high', binary: '/installed/claude' }, sharedFixture.transport),
+    };
+    const queries = opened.length;
+    const sharedEvents = binaryEvents(shared.provider.stream(asked('auto', 'RECORDED')));
+    const sharedRun = await sharedFixture.next();
+    for (const line of recordedStream.lines) sharedRun.emit(line);
+    expect(Buffer.from(JSON.stringify(await sharedEvents))).toEqual(Buffer.from(JSON.stringify(legacyEvents)));
+    expect(await binaryWrite(sharedRun, 'user')).toMatchObject({ message: { content: heard.at(-1) } });
+    expect(heardFrames.mock.calls.map(([frame]) => JSON.stringify(frame))).toEqual(whole ? recordedStream.lines : []);
+    expect(opened).toHaveLength(queries);
+    expect(sharedRun.args[sharedRun.args.indexOf('--thinking') + 1]).toBe(whole ? 'disabled' : 'adaptive');
+    if (whole) expect(sharedRun.args[sharedRun.args.indexOf('--append-system-prompt') + 1]).toMatch(/\n\np$/u);
+    if (!whole) {
+      expect(sharedRun.args[sharedRun.args.indexOf('--effort') + 1]).toBe('high');
+      expect(sharedRun.args[sharedRun.args.indexOf('--system-prompt') + 1]).toBe(ctx.prefix);
+      expect(sharedRun.args).toContain('--strict-mcp-config');
+      expect(sharedRun.args[sharedRun.args.indexOf('--tools') + 1]).toBe('');
+      expect(sharedRun.args[sharedRun.args.indexOf('--setting-sources') + 1]).toBe('');
+    }
+    await shared.provider.close();
+    await legacy.close();
+  });
+
+  it('differences each model across shared-reader turns, retains failed usage and never adds main-loop usage twice', async () => {
+    const fixture = binaryFixture();
+    const { provider } = binarySession(fixture);
+    const first = binaryEvents(provider.stream(asked('auto', 'first')));
+    const run = await fixture.next();
+    await binaryWrite(run, 'user');
+    const model = (inputTokens: number, outputTokens: number) => ({ inputTokens, outputTokens, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, contextWindow: 200000 });
+    run.emit({ ...binaryResult('first'), total_cost_usd: 0, modelUsage: { m: model(12, 7), subagent: model(4, 3) }, ttft_ms: 31 });
+    expect((await first).at(-1)).toEqual({ ...BINARY_DONE, providerTtftMs: 31, usage: { input: 16, output: 10, cacheRead: 0, cacheWrite: 0 } });
+    const failed = binaryEvents(provider.stream(asked('auto', 'fails')));
+    await binaryWrite(run, 'user');
+    run.emit({ ...binaryResult('failed'), is_error: true, total_cost_usd: 0, modelUsage: { m: model(16, 8), subagent: model(4, 3) } });
+    expect(await failed).toEqual([{ type: 'error', message: 'failed', usageObservation: { usage: { input: 4, output: 1, cacheRead: 0, cacheWrite: 0 }, completeness: 'partial', terminal: true } }]);
+    const second = binaryEvents(provider.stream(asked('auto', 'second')));
+    await binaryWrite(run, 'user');
+    run.emit({ ...binaryResult('second'), total_cost_usd: 0, modelUsage: { m: model(20, 9), subagent: model(4, 3), other: model(6, 5) } });
+    expect((await second).at(-1)).toEqual({ ...BINARY_DONE, providerTtftMs: 1, usage: { input: 10, output: 6, cacheRead: 0, cacheWrite: 0 } });
+    expect(fixture.transport.start).toHaveBeenCalledOnce();
+    await provider.close();
+  });
+
+  it('opens the production whole harness, caches its MCP handshake and enforces owned permissions and turn tokens', async () => {
+    const fixture = binaryFixture();
+    const board: ManagedTool = { name: 'board', description: 'Read the board', inputSchema: { type: 'object' }, shape: {} };
+    const tools = [TOOL, board];
+    let turn = { id: 'one', owner: 'front-owner-one' };
+    const dispatch = vi.fn(() => Promise.resolve(ok({ tasks: ['42'] })));
+    const frontTools = createFrontTools({ tools, dispatch, folder: ctx.cwd, turn: () => turn });
+    const { provider, h } = binarySession(fixture, () => undefined, { tools, dispatch, frontTools, toolOwner: () => turn.owner, thinks: true });
+    const events = binaryEvents(provider.stream(asked('auto', 'show the board')));
+    const run = await fixture.next();
+    const initialize = await binaryWrite(run, 'control_request');
+    expect(initialize).toMatchObject({ request: {
+      subtype: 'initialize', sdkMcpServers: ['briefy'],
+      hooks: { PreToolUse: [{ hookCallbackIds: ['worker-0-0', 'worker-0-1'] }] },
+      sdkMcpServerManifests: { briefy: {
+        initializeResult: { protocolVersion: '2025-11-25', capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'briefy', version: '1' } },
+        toolsListResult: { tools: [{ name: 'board', description: 'Read the board', inputSchema: { type: 'object' } }] },
+      } },
+    } });
+    expect(run.args[run.args.indexOf('--setting-sources') + 1]).toBe('user');
+    expect(run.args[run.args.indexOf('--tools') + 1]).toBe('Read,Grep,Glob,Edit,Write,NotebookEdit,LSP,WebFetch,WebSearch,Skill,ToolSearch,TaskStop');
+    expect(run.args[run.args.indexOf('--append-system-prompt') + 1]).toMatch(/\n\np$/u);
+    expect(run.args).not.toContain('--settings');
+    expect(run.args).toContain('--prompt-suggestions');
+    expect(run.args).toContain('--no-session-persistence');
+    expect(run.args).not.toContain('--bare');
+    expect(run.args).not.toContain('--strict-mcp-config');
+    expect(run.args).not.toContain('--allowedTools');
+    expect(run.args).not.toContain('--thinking');
+    expect(await binaryControl(run, 'init', chatMcp('initialize', { protocolVersion: '2025-11-25' }))).toMatchObject({ subtype: 'success', response: { mcp_response: { result: { serverInfo: { name: 'briefy', version: '1' } } } } });
+    expect(await binaryControl(run, 'list', chatMcp('tools/list'))).toMatchObject({ response: { mcp_response: { result: { tools: [{ name: 'board' }] } } } });
+    const permission = { subtype: 'can_use_tool', tool_name: 'mcp__briefy__board', tool_use_id: 'board', input: {} };
+    expect(await binaryControl(run, 'owned', { ...permission, mcp_server: { name: 'briefy', source: 'sdk' } })).toMatchObject({ response: { behavior: 'allow', updatedInput: {} } });
+    expect(h.permitted).toEqual([]);
+    await binaryControl(run, 'configured', { ...permission, mcp_server: { name: 'briefy', source: 'user' } });
+    expect(h.permitted).toEqual([{ kind: 'other', name: 'mcp__briefy__board', input: {} }]);
+    expect(await binaryControl(run, 'shell', { subtype: 'can_use_tool', tool_name: 'Bash', tool_use_id: 'bash', input: { command: 'touch made.txt' } })).toMatchObject({ response: { behavior: 'deny', message: 'denied by user: shell' } });
+    const pre = { hook_event_name: 'PreToolUse', session_id: BINARY_SESSION, transcript_path: '', cwd: ctx.cwd, tool_use_id: 'edit', tool_name: 'Edit', tool_input: { file_path: '/tmp/.env', old_string: 'a', new_string: 'b' } };
+    expect(await binaryControl(run, 'forbid', { subtype: 'hook_callback', callback_id: 'worker-0-0', input: pre })).toMatchObject({ response: { hookSpecificOutput: { permissionDecision: 'deny', permissionDecisionReason: 'forbidden by rule: never read .env' } } });
+    await binaryControl(run, 'prepare', { subtype: 'hook_callback', callback_id: 'worker-0-1', input: { ...pre, tool_input: { file_path: '/tmp/a.ts', old_string: 'a', new_string: 'b' } } });
+    expect(h.seen).toEqual(['edit edit edit {"path":"a.ts"}']);
+    expect(await binaryControl(run, 'board-call', chatMcp('tools/call', { name: 'board', arguments: {} }))).toMatchObject({ response: { mcp_response: { result: { isError: false, content: [{ type: 'text', text: '{"tasks":["42"]}' }] } } } });
+    turn = { id: 'two', owner: 'front-owner-two' };
+    expect(await binaryControl(run, 'stale', chatMcp('tools/call', { name: 'board', arguments: {} }))).toMatchObject({ response: { mcp_response: { result: { isError: true, content: [{ text: 'this chat turn has ended or belongs to another folder' }] } } } });
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith('board', {});
+    expect(await binaryControl(run, 'unknown', { ...chatMcp('tools/list'), server_name: 'configured' })).toMatchObject({ subtype: 'error', error: 'Unknown installed CLI MCP server: configured' });
+    run.emit(chatResult());
+    expect((await events).at(-1)).toEqual({ ...BINARY_DONE, providerTtftMs: 1 });
+    const next = binaryEvents(provider.stream(asked('auto', 'new turn')));
+    await binaryWrite(run, 'user');
+    expect(await binaryControl(run, 'fresh', chatMcp('tools/call', { name: 'board', arguments: {} }))).toMatchObject({ response: { mcp_response: { result: { isError: false } } } });
+    run.emit(chatResult('next', 2));
+    await next;
+    expect(dispatch).toHaveBeenCalledTimes(2);
+    expect(fixture.transport.start).toHaveBeenCalledOnce();
+    await provider.close();
+  });
+
+  it('keeps the production first word immediate, serializes image turns, drains aborts and hears retries and suggestions', async () => {
+    const fixture = binaryFixture(['interrupt']);
+    vi.mocked(fixture.transport.version).mockResolvedValue('2.1.311');
+    const { provider } = binarySession(fixture);
+    const suggested = Promise.withResolvers<string>();
+    provider.hears?.((line) => { suggested.resolve(line); });
+    const cancel = new AbortController();
+    const first = provider.stream(asked('auto', 'first'), cancel.signal)[Symbol.asyncIterator]();
+    const word = first.next();
+    const run = await fixture.next();
+    await binaryWrite(run, 'user');
+    run.emit(binaryDelta('first word'));
+    expect(await word).toEqual({ done: false, value: { type: 'delta', text: 'first word' } });
+    const interrupted = binaryEvents({ [Symbol.asyncIterator]: () => first });
+    const next = binaryEvents(provider.stream({ ...asked('auto', ''), messages: [{ role: 'user', content: '', images: [{ mediaType: 'image/png', data: 'aGVsbG8=' }] }] }));
+    const interrupt = await interruptBinary(run, cancel);
+    run.emit({ ...chatResult('old'), result_index: 0 });
+    await expectQueuedUser(run);
+    run.emit({ type: 'control_response', response: { subtype: 'success', request_id: interrupt.request_id, response: {} } });
+    expect(await binaryWrite(run, 'user')).toMatchObject({ message: { content: [BINARY_PNG, { type: 'text', text: '' }] } });
+    run.emit({ ...chatResult('duplicate old'), result_index: 0 });
+    run.emit({ ...chatResult('background'), parent_tool_use_id: 'child', result_index: 1 });
+    run.emit({ ...chatResult('background'), origin: { kind: 'peer' }, result_index: 1 });
+    run.emit({ type: 'system', subtype: 'api_retry', attempt: 1, max_retries: 10, retry_delay_ms: 533, error_status: null, error: 'unknown' });
+    run.emit({ ...chatResult(''), result_index: 1, modelUsage: { m: { inputTokens: 3, outputTokens: 4, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, contextWindow: 200000 } }, ttft_ms: 31 });
+    run.emit({ type: 'prompt_suggestion', suggestion: 'what next?' });
+    expectBinaryError(await interrupted, /cancelled/u);
+    expect(await next).toEqual([
+      { type: 'retry', attempt: 1, of: 10, inMs: 533, reason: UNREACHABLE },
+      { type: 'delta', text: 'The installed CLI returned no text.' },
+      { ...BINARY_DONE, providerTtftMs: 31, usage: { input: 3, output: 4, cacheRead: 0, cacheWrite: 0 } },
+    ]);
+    expect(await suggested.promise).toBe('what next?');
+    expect(fixture.transport.start).toHaveBeenCalledOnce();
+    await provider.close();
+  });
+
+  it('streams before completion, keeps stdin open and sends only the newest input on the same process', async () => {
+    const fixture = binaryFixture();
+    const provider = claudeChatProvider({ ...BINARY_OPTIONS, effort: 'low' }, fixture.transport);
+    const text = 'file a task; $(do not execute)';
+    const iterator = provider.stream({ ...asked('auto', text), effort: 'low' })[Symbol.asyncIterator]();
+    const first = iterator.next();
+    const run = await fixture.next();
+    expect(run.bin).toBe('/installed/claude');
+    expect(run.cwd).toBe(ctx.cwd);
+    expect(JSON.parse(run.send.mock.calls[1]?.[0] ?? '')).toEqual({ type: 'user', session_id: '', parent_tool_use_id: null, origin: { kind: 'human' }, message: { role: 'user', content: text } });
+    expect(run.args.slice(0, 9)).toEqual(['--print', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json', '--include-partial-messages', '--permission-prompt-tool', 'stdio']);
+    expect(run.args[run.args.indexOf('--system-prompt') + 1]).toBe(ctx.prefix);
+    expect(run.args).toContain('--strict-mcp-config');
+    expect(run.args.slice(run.args.indexOf('--tools'), run.args.indexOf('--tools') + 2)).toEqual(['--tools', '']);
+    expect(run.args).not.toContain('--allowedTools');
+    expect(run.args[run.args.indexOf('--model') + 1]).toBe('m');
+    expect(run.args[run.args.indexOf('--effort') + 1]).toBe('low');
+    expect(run.args).not.toContain(text);
+    expect(JSON.parse(run.args[run.args.indexOf('--mcp-config') + 1] ?? '')).toEqual({ mcpServers: { briefy: { type: 'sdk', name: 'briefy' } } });
+    run.emit(binaryDelta('sub-agent', 'child'));
+    run.emit(binaryDelta('Filed '));
+    expect(await first).toEqual({ done: false, value: { type: 'delta', text: 'Filed ' } });
+    run.emit(binaryDelta('#42'));
+    run.emit({ type: 'assistant', parent_tool_use_id: null, message: { id: 'a', model: 'm', usage: usageOf(1, 0, 1), content: [{ type: 'text', text: 'Filed #42' }] } });
+    run.emit(binaryResult());
+    expect(await binaryEvents({ [Symbol.asyncIterator]: () => iterator })).toEqual([
+      { type: 'delta', text: '#42' },
+      // One message, one model request (2026-12-03).
+      { ...BINARY_DONE, reading: { context: 2, window: 200000, model: 'm' }, requests: 1 },
+    ]);
+    expect(run.stop).not.toHaveBeenCalled();
+    const again = binaryEvents(provider.stream({ ...asked('auto', 'next'), messages: [{ role: 'user', content: text }, { role: 'assistant', content: 'Filed #42', toolCalls: [] }, { role: 'user', content: 'next' }] }));
+    // A streamed word proves the next reader is active without an exit or a second spawn.
+    const nextWord = Promise.withResolvers<undefined>();
+    const originalSend = run.send.getMockImplementation();
+    run.send.mockImplementation((line) => {
+      originalSend?.(line);
+      if (z.object({ type: z.string() }).parse(JSON.parse(line)).type === 'user') nextWord.resolve(undefined);
+    });
+    await nextWord.promise;
+    expect(JSON.parse(run.send.mock.calls.at(-1)?.[0] ?? '')).toMatchObject({ type: 'user', session_id: BINARY_SESSION, message: { content: 'next' } });
+    run.emit(binaryResult('Noted'));
+    expect((await again).filter((e) => e.type === 'delta')).toEqual([{ type: 'delta', text: 'Noted' }]);
+    expect(fixture.transport.start).toHaveBeenCalledOnce();
+    await provider.close();
+  });
+
+  it.each([
+    { activity: 'tool heartbeat', packet: { type: 'tool_progress', tool_use_id: 'u1', tool_name: 'Bash', parent_tool_use_id: null, elapsed_time_seconds: 30, heartbeat: true } },
+    { activity: 'task start', packet: { type: 'system', subtype: 'task_started', task_id: 'task' } },
+    { activity: 'task progress', packet: { type: 'system', subtype: 'task_progress' } },
+    { activity: 'task completion', packet: { type: 'system', subtype: 'task_notification', task_id: 'task', summary: 'done', status: 'completed' } },
+    { activity: 'tool reply', packet: { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'done' }] } } },
+    { activity: 'sub-agent reply', packet: { type: 'assistant', parent_tool_use_id: 'child', message: { id: 'child', model: 'm', usage: usageOf(1, 0, 1), content: [{ type: 'text', text: 'child reply' }] } } },
+  ])('forwards $activity as alive without adding text', async ({ packet }) => {
+    const { provider, events, run } = await openedBinaryTurn();
+    run.emit({ type: 'system', subtype: 'init', apiKeySource: 'none' });
+    run.emit(binaryDelta('child stream', 'child'));
+    run.emit(packet);
+    run.emit(binaryDelta('Filed #42'));
+    run.emit(binaryResult());
+    run.finish();
+    expect(await events).toEqual([
+      { type: 'alive' },
+      { type: 'delta', text: 'Filed #42' },
+      BINARY_DONE,
+    ]);
+    await provider.close();
+  });
+
+  it.each([
+    { reason: 'max_tokens', finish: 'length' },
+    { reason: 'end_turn', finish: 'stop' },
+    { reason: null, finish: 'stop' },
+    { reason: undefined, finish: 'stop' },
+  ])('preserves the result stop reason ($reason → $finish)', async ({ reason, finish }) => {
+    const { provider, events, run } = await openedBinaryTurn();
+    run.emit({ ...binaryResult(), stop_reason: reason });
+    run.finish();
+    expect(await events).toEqual([
+      { type: 'delta', text: 'Filed #42' },
+      { ...BINARY_DONE, finish },
+    ]);
+    await provider.close();
+  });
+
+  it.each([
+    { result: 'Whole reply', expected: 'Whole reply' },
+    { result: '', expected: 'The installed CLI returned no text.' },
+  ])('shows complete text or an explicit empty state: $expected', async ({ result, expected }) => {
+    const { provider, events, run } = await openedBinaryTurn();
+    run.emit(binaryResult(result));
+    run.finish();
+    expect((await events).filter((e) => e.type === 'delta')).toEqual([{ type: 'delta', text: expected }]);
+    await provider.close();
+  });
+
+  it.each([
+    { lines: ['not JSON'], exit: { code: 0, error: '' }, error: /JSON/u },
+    { lines: [{ type: 7 }], exit: { code: 0, error: '' }, error: /string/u },
+    { lines: [], exit: { code: 0, error: '' }, error: /without a result/u },
+    { lines: [], exit: { code: 7, error: 'CLI diagnostic' }, error: /CLI diagnostic/u },
+    { lines: [{ ...binaryResult(), subtype: 'error_during_execution', is_error: true, errors: ['permission refused'] }], exit: { code: 0, error: '' }, error: /permission refused/u },
+    { lines: [{ ...binaryResult(), usage: undefined }], exit: { code: 0, error: '' }, error: /usage/u },
+  ])('reports protocol/process failures to the caller ($error)', async ({ lines, exit, error }) => {
+    const { provider, events, run } = await openedBinaryTurn();
+    for (const line of lines) run.emit(line);
+    run.finish(exit);
+    expectBinaryError(await events, error);
+    await provider.close();
+  });
+
+  it.each([
+    { request: { ...asked('auto'), messages: [] }, error: /nonempty user/u },
+    { request: { ...asked('auto'), messages: [{ role: 'user' as const, content: ' ' }] }, error: /nonempty user/u },
+    { request: { ...asked('auto'), prefix: 'changed' }, error: /appended instructions|prefix is fixed/u },
+    { request: { ...asked('auto'), model: '--bad' }, error: /model name/u },
+    { request: asked('none'), error: /cannot be withheld/u },
+    { request: { ...asked('auto'), tools: [TOOL] }, error: /cannot bring any/u },
+    { request: { ...asked('auto'), messages: [{ role: 'user' as const, content: 'look', images: [{ mediaType: 'image/png' as const, data: 'invalid base64' }] }] }, error: /valid base64/u },
+  ])('refuses unsupported input without sending a user frame ($error)', async ({ request, error }) => {
+    const fixture = binaryFixture();
+    const chat = claudeChatProvider({ ...ctx, model: 'm', effort: 'none', binary: '/installed/claude' }, fixture.transport);
+    expectBinaryError(await binaryEvents(chat.stream(request)), error);
+    expect(fixture.traffic.sent.filter((line) => line.includes('\"type\":\"user\"'))).toHaveLength(0);
+    await chat.close();
+  });
+
+  it.each(['cancel', 'close'] as const)('drains an aborted production turn, or stops the process on close (%s)', async (how) => {
+    const { fixture, provider, cancel, iterator, first, run } = await openedBinaryStream();
+    run.emit(binaryDelta('First'));
+    expect(await first).toEqual({ done: false, value: { type: 'delta', text: 'First' } });
+    const remaining = binaryEvents({ [Symbol.asyncIterator]: () => iterator });
+    if (how === 'cancel') { cancel.abort(new Error('cancelled')); run.emit(binaryResult()); }
+    else await provider.close();
+    expectBinaryError(await remaining, /cancelled|closed/u);
+    expect(run.stop).toHaveBeenCalledTimes(how === 'close' ? 1 : 0);
+    expect(fixture.transport.start).toHaveBeenCalledOnce();
+    await provider.close();
+    expectBinaryError(await binaryEvents(provider.stream(asked('auto'))), /closed|poisoned/u);
+  });
+
+  // Own calls off (a plan row, `index.ts sessionCandidates`): no turn door, so the call goes to the front's dispatcher.
+  it.each([true, false])('reaches a task tool through the existing Briefy MCP server with the turn owner (test-only filing, turn door: %s)', async (owned) => {
+    const owner = 'fixture-briefy-owner-capability-32';
+    const task = { name: 'delegate', description: 'File a task', inputSchema: { type: 'object' }, shape: {} } satisfies ManagedTool;
+    const dispatch = vi.fn((name: string, input: unknown) => {
+      const parsed = z.object({ brief: z.literal('add a regression') }).safeParse(input);
+      return Promise.resolve(name === 'delegate' && parsed.success ? ok({ task: '42', brief: parsed.data.brief }) : err('invalid task'));
+    });
+    const door = createFrontTools({ tools: [task], dispatch, folder: ctx.cwd, turn: () => ({ id: 't-binary', owner }) });
+    const fixture = binaryFixture();
+    const { provider } = binarySession(fixture, () => undefined, { tools: [task], dispatch, ...(owned ? { frontTools: door, toolOwner: () => owner } : {}) });
+    const events = binaryEvents(provider.stream(asked('auto', 'add a regression')));
+    const run = await fixture.next();
+    const reply = await binaryControl(run, 'delegate', chatMcp('tools/call', { name: 'delegate', arguments: { brief: 'add a regression' } }));
+    expect(reply).toMatchObject({ subtype: 'success', response: { mcp_response: { result: { content: [{ type: 'text', text: '{"task":"42","brief":"add a regression"}' }], isError: false } } } });
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith('delegate', { brief: 'add a regression' });
+    run.emit(binaryDelta('Filed #42'));
+    run.emit(binaryResult());
+    run.finish();
+    expect((await events).filter((e) => e.type === 'delta')).toEqual([{ type: 'delta', text: 'Filed #42' }]);
+    await provider.close();
+  });
+});

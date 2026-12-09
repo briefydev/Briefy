@@ -1,0 +1,103 @@
+# A release is the compiled binary per platform with its checksum beside it (T13): what `scripts/install.sh`
+# fetches. Three are built where they will run, and each is run there before it is published. The Intel Mac's is
+# the exception (2026-11-26): the machines below have no Intel Mac, so it is built on the Apple Silicon one
+# (`BRIEFY_TARGET`, `scripts/binary.sh`) and run there under Rosetta. The four are published together to the
+# release the tag makes, or none is; with them goes one `THIRD-PARTY-NOTICES.txt`, the licences of the other
+# projects' code the binaries carry (`scripts/notices.mts`). Tag
+# `v<version>` on main; the version inside the binary is the manifest's (`scripts/binary.sh`). The same four go to
+# npm as esbuild ships its own (task row 16: bun only, every install carries bun): `@briefydev/briefy`, only the
+# launcher, and `@briefydev/<os>-<arch>`, one binary each (`scripts/packages.mjs`; scoped since task row 77).
+#
+# Nothing here runs code a tag can move (security pass, 2026-09-25): every action is pinned by its full commit,
+# its version beside it (`src/workflows.test.ts` holds that). The build gets a read-only token, kept out of
+# `.git/config` — `npm ci` runs every dependency's install script — and no bun or npm cache another workflow
+# wrote: the compiler is fetched fresh. Only `publish` can write, and it runs nothing but GitHub's own `gh`.
+#
+# The machines are GitHub's own, as CI's are (`ci.yml`; the owner, 2026-11-28: "dont use Blacksmith ci any more, use
+# github free ci"). While the repository is private they draw on the account's included minutes: on 2026-11-26 GitHub
+# would not start a job here ("recent account payments have failed or your spending limit needs to be increased") and
+# the first tag built nothing.
+name: release
+on:
+  push: { tags: ['v*'] }
+permissions: {}
+jobs:
+  binaries:
+    permissions: { contents: read }
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-24.04, name: briefy-linux-x64 }
+          - { os: ubuntu-24.04-arm, name: briefy-linux-arm64 }
+          - { os: macos-latest, name: briefy-darwin-arm64 }
+          - { os: macos-latest, name: briefy-darwin-x64, target: bun-darwin-x64 }
+    runs-on: "${{ matrix.os }}"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      # Before anything is built: the tag names the manifest's version, and the release key is committed.
+      - run: scripts/release-check.sh "$GITHUB_REF_NAME"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version-file: .nvmrc }
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with: { bun-version: 1.4.2, no-cache: true }
+      - run: npm ci
+      # An Intel binary runs on the Apple Silicon machine only through Rosetta, which a fresh one may not carry.
+      - if: matrix.target == 'bun-darwin-x64'
+        run: softwareupdate --install-rosetta --agree-to-license
+      # `BRIEFY_TARGET` is set only where another platform's binary is built: set empty, it names no platform.
+      - run: |
+          if [ -n "$TARGET" ]; then export BRIEFY_TARGET="$TARGET"; fi
+          scripts/binary.sh "dist/${{ matrix.name }}"
+        env: { TARGET: "${{ matrix.target }}" }
+      - run: dist/${{ matrix.name }} --version && dist/${{ matrix.name }} --help > /dev/null
+      - run: cd dist && (sha256sum ${{ matrix.name }} 2>/dev/null || shasum -a 256 ${{ matrix.name }}) > ${{ matrix.name }}.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: "${{ matrix.name }}"
+          path: |
+            dist/${{ matrix.name }}
+            dist/${{ matrix.name }}.sha256
+          if-no-files-found: error
+      # The binary carries other projects' code, and their licences ask that their text goes where a copy goes
+      # (`scripts/notices.mts`). The file reads the same on every platform, so one machine writes it, as an upload
+      # of its own: `publish` finds it in `dist` with the binaries, and a release with no such file is not made.
+      - if: matrix.name == 'briefy-linux-x64'
+        run: bun scripts/notices.mts dist/THIRD-PARTY-NOTICES.txt
+      - if: matrix.name == 'briefy-linux-x64'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: { name: third-party-notices, path: dist/THIRD-PARTY-NOTICES.txt, if-no-files-found: error }
+  publish:
+    needs: binaries
+    runs-on: ubuntu-24.04
+    permissions: { contents: write }
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with: { path: dist, merge-multiple: true }
+      # A re-run finds the release made: its files are replaced.
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "$GITHUB_REF_NAME" --notes '' || gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+        env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
+  # npm (task row 16): the platforms' packages first, so the command never names a version npm has not got. Skipped
+  # until the repository has an `NPM_TOKEN` secret — an npm automation token that may publish to the `@briefydev`
+  # org. It reads, never writes, the repository; it installs no dependency (the script reads node's own
+  # modules alone), and the token reaches only the publish step.
+  npm:
+    needs: binaries
+    runs-on: ubuntu-24.04
+    permissions: { contents: read }
+    env: { HAS_TOKEN: "${{ secrets.NPM_TOKEN != '' }}" }
+    steps:
+      - if: env.HAS_TOKEN == 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - if: env.HAS_TOKEN == 'true'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version-file: .nvmrc, registry-url: "https://registry.npmjs.org" }
+      - if: env.HAS_TOKEN == 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with: { path: dist, merge-multiple: true }
+      - if: env.HAS_TOKEN == 'true'
+        run: node scripts/packages.mjs dist/npm dist/briefy-darwin-arm64:darwin-arm64 dist/briefy-darwin-x64:darwin-x64 dist/briefy-linux-arm64:linux-arm64 dist/briefy-linux-x64:linux-x64
+      - if: env.HAS_TOKEN == 'true'
+        run: for dir in dist/npm/@briefydev/* dist/npm/briefy; do (cd "$dir" && npm publish --access public); done
+        env: { NODE_AUTH_TOKEN: "${{ secrets.NPM_TOKEN }}" }

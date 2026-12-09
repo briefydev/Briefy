@@ -1,0 +1,221 @@
+// **Each checkout gets the install its own lockfile names** (the owner, 2026-11-28, after the first-run walk).
+//
+// A checkout took its packages from the main checkout whatever the two lockfiles said, and where the main one had none
+// its worker installed them — a model's turns spent on `npm ci` — or, in a room, nobody did and the repo's checks said
+// `tsc: command not found`. A task that landed a new dependency left every checkout after it on the old install, told
+// "already installed: do not install". Only a gate's own checkout was given a clean install (`harness/throwaway.ts`).
+//
+// So, for a checkout that holds a lockfile a clean install is known for:
+//  · the main checkout's install is kept (`deps.ts`, linked or cloned) only where it is the one this lockfile names —
+//    the same lockfile text there, and an install that finished after that lockfile was last written;
+//  · else the install Briefy keeps for this lockfile is cloned in, copy-on-write: the checkout's own, and no disk
+//    until something is written into it;
+//  · else Briefy installs it once, in the jail a worker's own install would run in, and keeps it for the next.
+// A lockfile is known by its bytes, so two checkouts on the same lockfile hold the same install and a changed lockfile
+// is a new one. Where the disk cannot clone, a clean install is the checkout's own and nothing is kept.
+//
+// Nothing is installed where no installer is set (a test, an eval): there a checkout is given what it was before.
+import { createHash } from 'node:crypto';
+import { lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
+import { LOCK_FILES } from '../core/changes.js';
+import { tryCatch } from '../core/result.js';
+import { oneAtATime } from '../core/serialize.js';
+import { cloned, installedIn, markOf, outOfTheWay, sharedRule, siblingOr, SPREAD, type Git, type Ignored, type Installed } from './deps.js';
+import { resealed, RULES_FILES, writeOwnFile } from './rules-files.js';
+
+/** The lockfiles a clean install is known for, in the order a checkout is asked for one (`harness/throwaway.ts FRESH`
+ *  says how each is installed, and is typed to hold exactly these): the one list of them (`core/changes.ts`). */
+export const PACKAGE_LOCKS = LOCK_FILES;
+
+/** A clean install of a checkout from its own lockfile, jailed as a worker's is: true where it finished. */
+type Install = (dir: string) => Promise<boolean>;
+let installer: Install | null = null;
+/** The daemon's installer, set once as it boots (`harness/throwaway.ts freshIn`); null takes it away again. A new one
+ *  is asked afresh: what the last one could not install says nothing of it. */
+export const installsWith = (run: Install | null): void => { installer = run; failedAt.clear(); };
+
+type Lock = { readonly file: string; readonly text: string };
+/** Every file call here is off the daemon's loop (`daemon-loop.test.ts`): a checkout is furnished while others run. */
+const there = async (path: string): Promise<boolean> => (await tryCatch(() => stat(path))).ok;
+const lockIn = async (dir: string): Promise<Lock | null> => {
+  const read = await Promise.all(PACKAGE_LOCKS.map(async (name) => ({ file: join(dir, name), text: await tryCatch(() => readFile(join(dir, name), 'utf8')) })));
+  const first = read.find((r) => r.text.ok);
+  return first?.text.ok === true ? { file: first.file, text: first.text.value } : null;
+};
+
+const KEY_CHARS = 16;
+/** A lockfile as the name its install is kept under: which manager's, and its bytes. */
+const keyOf = (lock: Lock): string => createHash('sha256').update(`${basename(lock.file)}\n${lock.text}`).digest('hex').slice(0, KEY_CHARS);
+
+/** What an install Briefy placed carries: the key of the lockfile it was made from, so it is known without a guess. */
+const MADE_FROM = '.briefy-lock';
+const madeFrom = async (dir: string): Promise<string> => {
+  const read = await tryCatch(() => readFile(join(dir, SPREAD, MADE_FROM), 'utf8'));
+  return read.ok ? read.value.trim() : '';
+};
+
+/** **Whether the main checkout's install is the one this lockfile names**: the same lockfile text there, and an install
+ *  that finished after that lockfile was last written — every manager writes its mark last (`deps.ts DONE_MARKS`), so a
+ *  lockfile newer than the mark is one nobody has installed. An install no manager marks is taken as it is, as before. */
+const mainCurrent = async (repo: string, lock: Lock): Promise<boolean> => {
+  const theirs = await lockIn(repo);
+  if (theirs?.text !== lock.text) return false;
+  const mark = markOf(repo, SPREAD);
+  const written = await tryCatch(() => stat(theirs.file));
+  return mark === null || !written.ok || mark >= written.value.mtimeMs;
+};
+
+/** The packages a checkout holds are the ones its lockfile names: Briefy's own placing for this key, or the main
+ *  checkout's while that is current. */
+const right = async (o: { readonly repo: string; readonly worktree: string }, lock: Lock, key: string): Promise<boolean> => {
+  if (!(await there(join(o.worktree, SPREAD)))) return false;
+  const from = await madeFrom(o.worktree);
+  return from === key || (from === '' && (await mainCurrent(o.repo, lock)));
+};
+
+/** How many installs a repo keeps: this lockfile's, and the ones before it a branch may still be on. */
+const KEPT = 3;
+/** The older installs of a repo, past the newest `KEPT`, let go. */
+const prune = async (root: string): Promise<void> => {
+  const names = await tryCatch(() => readdir(root));
+  if (!names.ok) return;
+  const aged = await Promise.all(names.value.map(async (name) => ({ name, at: (await tryCatch(() => stat(join(root, name)))) })));
+  const kept = aged.flatMap((a) => (a.at.ok ? [{ name: a.name, at: a.at.value.mtimeMs }] : [])).sort((a, b) => b.at - a.at);
+  await Promise.all(kept.slice(KEPT).map((old) => outOfTheWay(join(root, old.name), `install-${old.name}`)));
+};
+
+/** A checkout's finished install kept for the next one on the same lockfile: cloned beside its final name, then
+ *  renamed onto it, so a reader never finds half of one. Where the disk cannot clone, nothing is kept. */
+const keep = async (root: string, key: string, worktree: string): Promise<void> => {
+  const at = join(root, key);
+  if (await there(at)) return;
+  const made = await tryCatch(() => mkdir(root, { recursive: true }));
+  const coming = `${at}.coming`;
+  // One a daemon died on is cleared first: a copy onto a folder that is there goes inside it, and that was kept.
+  await rm(coming, { recursive: true, force: true });
+  if (!made.ok || !(await cloned(join(worktree, SPREAD), coming))) return;
+  if (!(await tryCatch(() => rename(coming, at))).ok) await rm(coming, { recursive: true, force: true });
+  await prune(root);
+};
+
+/** A clean install in the checkout, marked with its lockfile's key and kept. False where none is set, or it failed —
+ *  what a failed one left is removed, so the rules never call half an install installed. */
+const fresh = async (root: string, key: string, worktree: string): Promise<boolean> => {
+  if (installer === null || !(await installer(worktree))) {
+    await rm(join(worktree, SPREAD), { recursive: true, force: true });
+    return false;
+  }
+  await tryCatch(() => writeFile(join(worktree, SPREAD, MADE_FROM), key));
+  await keep(root, key, worktree);
+  return true;
+};
+
+type At = { readonly repo: string; readonly worktree: string; /** Where this repo's installs are kept, under Briefy's home. */ readonly kept: string; readonly ignored: Ignored };
+
+/** **A clean install that failed is not asked of the next checkout at once**: no jail on this machine, no package
+ *  manager, no network — each checkout on that lockfile waited its whole time limit in turn for the same failure. */
+const failedAt = new Map<string, number>();
+const AGAIN_MS = 600_000;
+const failedLately = (id: string): boolean => (failedAt.get(id) ?? Number.NEGATIVE_INFINITY) > Date.now() - AGAIN_MS;
+
+/** **What the checkout held, set aside** — beside the kept installs, same disk — while the right install is made: the
+ *  main checkout's packages, of another lockfile, are still what it ran on before, and a failed install must not leave
+ *  it with none. Null where it held nothing; false where it could not be moved, and is left as it is. */
+const asideOf = async (at: At): Promise<string | null | false> => {
+  const spread = join(at.worktree, SPREAD);
+  if (!(await there(spread))) return null;
+  const to = join(`${at.kept}.aside`, `${basename(at.worktree)}-${String(Date.now())}`);
+  const moved = await tryCatch(async () => {
+    await mkdir(dirname(to), { recursive: true });
+    await rename(spread, to);
+  });
+  return moved.ok ? to : false;
+};
+
+/** What placing a checkout's install came to: its packages already the ones its lockfile names, the kept one cloned
+ *  in, a clean one made, one that could not be made, what it held unmovable (`stuck`), a clean one failed so lately it
+ *  was not asked again (`lately`), or none asked for — no kept one and no installer to make one. */
+type Placing = 'right' | 'kept' | 'fresh' | 'failed' | 'stuck' | 'lately' | 'none';
+
+/** **The install this lockfile names, into the checkout**: the kept one cloned (`have`), else a clean one. What the
+ *  checkout held is set aside first and put back where neither can be made — it is never left with less than it had. */
+const placedRight = async (at: At, key: string, o: { readonly have: boolean }): Promise<Placing> => {
+  const spread = join(at.worktree, SPREAD);
+  const was = await asideOf(at);
+  if (was === false) return 'stuck';
+  const placed = o.have && (await cloned(join(at.kept, key), spread)) ? 'kept' : (await fresh(at.kept, key, at.worktree)) ? 'fresh' : 'failed';
+  if (placed !== 'failed') {
+    if (was !== null) void rm(was, { recursive: true, force: true });
+    return placed;
+  }
+  failedAt.set(`${at.kept}:${key}`, Date.now());
+  if (was !== null) await tryCatch(() => rename(was, spread));
+  return 'failed';
+};
+
+/** The checkout's packages made the ones its lockfile names — one at a time for a lockfile: the second checkout waits
+ *  for the first one's install, and clones it. */
+const placing = (at: At, lock: Lock, key: string, before: () => void = () => undefined): Promise<Placing> =>
+  oneAtATime(`install:${at.kept}:${key}`, async () => {
+    if (await right(at, lock, key)) return 'right';
+    const have = await there(join(at.kept, key));
+    if (!have && installer === null) return 'none';
+    if (!have && failedLately(`${at.kept}:${key}`)) return 'lately';
+    before();
+    return placedRight(at, key, { have });
+  });
+
+/** **What a checkout holds of the repo's installed folders, its packages the ones its lockfile names** (the file
+ *  comment). `given` is what the main checkout gave (`deps.ts installInto`). A checkout with no such lockfile, a repo
+ *  that tracks its packages, and a daemon with neither a kept install nor an installer are given what they were before:
+ *  the main checkout's, else a sibling's from the same lockfile (`deps.ts siblingOr`). */
+export const providedFor = async (git: Git, at: At, given: Installed): Promise<Installed> => {
+  const lock = await lockIn(at.worktree);
+  if (lock === null || !(await at.ignored(SPREAD))) return siblingOr(git, at.repo, at.worktree, given);
+  const placed = await placing(at, lock, keyOf(lock));
+  if (placed === 'right') return given;
+  return placed === 'kept' || placed === 'fresh' ? installedIn(at.worktree) : siblingOr(git, at.repo, at.worktree, given);
+};
+
+/** **The rules' sentence on the packages said anew** where they were swapped under it: "linked … do not install" no
+ *  longer true. Only a file that still holds what Briefy wrote (`rules-files.ts resealed`), and never through a link. */
+const rewordRules = async (dir: string, from: string, to: string): Promise<void> => {
+  if (from === '' || from === to) return;
+  await Promise.all(RULES_FILES.map(async (name) => {
+    const file = join(dir, name);
+    const at = await tryCatch(() => lstat(file));
+    const text = at.ok && at.value.isFile() ? await tryCatch(() => readFile(file, 'utf8')) : null;
+    const said = text?.ok === true ? resealed(text.value, from, to) : null;
+    if (said !== null) await writeOwnFile(file, said);
+  }));
+};
+
+/** **A task's own checks run on the packages its lockfile names now** (2026-11-30): a checkout was given its packages
+ *  once, as it was cut, and a worker that added a package changed the lockfile under them — the task's checks ran on
+ *  the old install, and only the merge's checkout installed afresh (`harness/throwaway.ts freshIn`), so a package left
+ *  out was found at merge, or a check passed that should not have. So before the checks, a checkout whose packages are
+ *  not the ones its lockfile names is given them as a new checkout is: the kept install for that lockfile cloned in,
+ *  else a clean one, in the worker's jail with the registry in reach — into the checkout's own folder, what it held
+ *  (a folder of links into the main checkout's packages among them) set aside first, so the owner's install is never
+ *  written. The one plain line the verdict says; '' where nothing was asked: the same lockfile, no such lockfile, or
+ *  no installer (a test, an eval). */
+export const freshenedFor = async (at: At, o: { readonly before: () => void }): Promise<string> => {
+  const lock = await lockIn(at.worktree);
+  if (lock === null || !(await at.ignored(SPREAD))) return '';
+  const held = await installedIn(at.worktree);
+  const placed = await placing(at, lock, keyOf(lock), o.before);
+  // The rules still said what the checkout held — "linked … do not install" — and now say what it holds.
+  if (placed === 'kept' || placed === 'fresh') await rewordRules(at.worktree, sharedRule(held), sharedRule(await installedIn(at.worktree)));
+  return placed === 'right' || placed === 'none' ? '' : `${SPREAD} did not match ${basename(lock.file)}, ${SAID[placed]}`;
+};
+
+/** What the verdict says of each placing that did something, or tried to, after "node_modules did not match <lockfile>". */
+const SAID: Readonly<Record<Exclude<Placing, 'right' | 'none'>, string>> = {
+  kept: 'so the install kept for it was cloned in before the checks',
+  fresh: 'so it was installed afresh from it before the checks',
+  failed: 'and a clean install from it failed: the checks ran on the packages the checkout had',
+  stuck: 'and what the checkout held could not be set aside, so nothing was installed: the checks ran on the packages it had',
+  lately: 'and a clean install from it failed in the last ten minutes, so it was not tried again: the checks ran on the packages the checkout had',
+};
+

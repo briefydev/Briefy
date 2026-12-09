@@ -1,0 +1,5 @@
+{
+  "what": "Multi-part request (three independent features)",
+  "git": "repo",
+  "prompt": "Three things for the todo CLI: 1) `node todo.js --version` prints the version from package.json; 2) `list` numbers the items starting at 1, like `1. buy milk`; 3) a new `clear` command removes every item."
+}

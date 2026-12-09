@@ -1,0 +1,158 @@
+// The dock's own view model (P6, T19): the conversation as the dock draws it — the wrapped rows and the tail
+// that moves — the one composer with the popup that may stand in its place, and the bar under it. Split from `cockpit-live.ts` at the 300-line cap (R6): that
+// file maps the client's state onto the cockpit's regions, and this one maps it onto the dock alone.
+import { UI } from '../../core/budgets.js';
+import { addressedCard, typingShell } from '../card-model.js';
+import { IN_THE_CARD, inviting } from '../derive.js';
+import { rangeOf } from '../editor.js';
+import { c, row, type Cell, type Row, type RowHit } from '../paint/model.js';
+import { inkOf } from '../theme.js';
+import type { FrameInput } from './frame.js';
+import { dockField, DOCK_ID, talkAside, talkCols, type Dock } from './cockpit-dock.js';
+import { INLINE_ITEMS, trayUp } from '../modal-stack.js';
+import { barAlone, holdingKeys, keysAt, lineRises } from '../breakpoint.js';
+import { actionBar } from './cockpit-bar.js';
+import { workersOf } from './live-sidebar.js';
+import { countsOf } from './sidebar-crew.js';
+import { dockFills, type CockpitTab } from '../cockpit-tree.js';
+import { composerRise, lineRise, type Composer, type Strip } from './cockpit-strip.js';
+import { GLYPHS } from './parts.js';
+import { selectionIn } from './cockpit-own.js';
+import { tailRows } from '../conversation.js';
+import type { Rect } from './layout.js';
+
+/** The line you type into, or the picker that has taken its place. A popup of at most `INLINE_ITEMS` replaces
+ *  the composer's rows where they are: the question about what you typed belongs where you typed it, not over
+ *  the worker's output. Anything larger is the dialog (`cockpit-modals.ts`).  */
+const labelsOf = (popup: NonNullable<FrameInput['popup']>): readonly string[] =>
+  popup.items.map((item) => (typeof item === 'string' ? item : item.label));
+
+/** Whether a secret card has the line: its own field draws it (task row 125, `secret-card.ts`), so the composer shows none
+ *  of it and no caret of its own. */
+const toSecret = (f: FrameInput): boolean => f.question?.secret === true && addressedCard(f.ui, f.question);
+
+/** The dock is its bar alone (`breakpoint.ts barAlone`): no line drawn, and so no caret — it would sit on the bar. One
+ *  reading for the dock's rows, its drawing and the pointer (R7). */
+export const alone = (f: FrameInput): boolean => barAlone(f.ui, { quiet: f.editor.text === '' && inviting(f.placeholder), tasks: f.live.tree.tasks }) || risen(f);
+
+/** The dock is its bar alone (`held`), and its line risen over the pane for a card (`line`). */
+const heldOf = (f: FrameInput): Pick<Dock, 'held' | 'line'> => (alone(f) ? { held: true, ...(risen(f) ? { line: true } : {}) } : {});
+
+/** The dock's line risen over the pane for a card in the tray (`breakpoint.ts lineRises`): the dock keeps the bar's rows,
+ *  and its line is drawn over the pane's last rows, with its caret. */
+const risen = (f: FrameInput): boolean => lineRises(f.ui, f.live.tree.tasks) && trayUp(f);
+
+/** The line the composer draws, what it says while empty, and its caret — the caret the composer's whenever it has the
+ *  keys, and the worker's while you are attached. A secret card's line is none of it: the card draws it. The editor's
+ *  own **index**, not a count of cells: the composer resolves a press to an index and draws the caret from one, and a
+ *  draft holding a wide glyph makes those two different numbers (1.37). */
+const lineOf = (f: FrameInput): { readonly text: string; readonly placeholder: string; readonly cursor?: number } =>
+  toSecret(f) ? { text: '', placeholder: IN_THE_CARD } : { text: f.editor.text, placeholder: f.placeholder, ...(!alone(f) || risen(f) ? { cursor: f.editor.cursor } : {}) };
+
+/** The guess at your next line, where the frame has one (task row 96): the composer draws it in the placeholder's place. */
+const guessPart = (f: FrameInput): { readonly guess?: string } => (typeof f.guess === 'string' ? { guess: f.guess } : {});
+
+/** The hint at the line's right end (the design, 2026-10-22): `^C` stops Briefy's turn whatever is typed (`keymap-cockpit.ts
+ *  ctrlC`), and an empty line that only invites says the two ways in. Nowhere else: a line addressed to a worker or a card
+ *  has its own words. */
+const STOP_HINT = 'ctrl+c to stop';
+const WAYS_IN = '@ files · / commands';
+const hintPart = (f: FrameInput): { readonly hint?: string } => {
+  if (f.conversation.screen.busy) return { hint: STOP_HINT };
+  return f.editor.text === '' && inviting(f.placeholder) ? { hint: WAYS_IN } : {};
+};
+
+const composerOf = (f: FrameInput): Composer => {
+  // The `/` menu is a dialog whatever its size (§4.10), so the composer keeps the line you are typing on and
+  // the list opens above it — you can still see what you typed while you choose.
+  const popup = f.popup?.kind === 'menu' ? null : f.popup;
+  // The range the pointer made, derived from the editor's two ends rather than stored beside them, and only
+  // while the composer has the keys: a highlight in a box whose caret belongs to a worker says nothing (1.38).
+  const range = !holdingKeys(f.ui) ? rangeOf(f.editor) : null;
+  const picked = range === null ? {} : { selection: range };
+  const line = lineOf(f);
+  // Shell mode holds through a picker: `!c` lists your past `!` lines on these rows, and the rules stay its colour.
+  const shell = typingShell(f.editor.text, f.ui, f.question) ? { shell: true } : {};
+  const guess = guessPart(f);
+  if (popup === null) return { ...line, ...guess, ...picked, ...shell, ...hintPart(f) };
+  const labels = labelsOf(popup);
+  if (labels.length > INLINE_ITEMS) return { ...line, ...picked, ...shell };
+  // One or two items, on the composer's own rows, named by what kind of list they are: a picker that does not
+  // say what it is is a word appearing where you were typing.
+  const mark = inkOf(shell.shell === true ? 'shell' : 'accent');
+  return {
+    text: '',
+    rows: labels.map((label, i) => [c(mark, i === popup.index ? `${GLYPHS.prompt} ` : '  '), c(inkOf('text'), label), c(inkOf('overlay0'), `  ${popup.kind}`)]),
+    ...shell,
+  };
+};
+
+/** Folded on a worker tab only: on the Briefy tab the conversation is the tab, and is never folded away. */
+const folded = (f: FrameInput): boolean => f.ui.cockpit.dockCollapsed && !f.ui.cockpit.front;
+
+/** The rows a folded dock rises over the panes to show its whole draft, up to the composer's six
+ *  (`layout.ts Cockpit.rise`) — or, for a card in the tray over a terminal, the line's glass whole (`risen`). `width` is
+ *  `dockField`'s, the columns the draft wraps to. */
+export const riseOf = (f: FrameInput, width: number): number => {
+  if (risen(f)) return lineRise(composerOf(f), width);
+  return folded(f) && !holdingKeys(f.ui) ? composerRise(composerOf(f), width) : 0;
+};
+
+/** The one composer and the status line, inside the dock (P6). The line the bar says is derived once, off the
+ *  same focused pane the composer's placeholder reads (`engine/session.ts`), so what the row says and what
+ *  `ctrl+a a` would attach to are one fact — and the diff pane, which is not a leaf of the tab's tree, leaves
+ *  it naming nothing rather than naming a worker it is not showing. */
+const stripOf = (f: FrameInput, width: number): Strip => ({ composer: composerOf(f), bar: actionBar({ ...f.status, crew: crewOf(f) }, width) });
+
+/** The crew's counts the bar says (the design, 2026-10-22): the sidebar header's own, off the same rows (R7). */
+const crewOf = (f: FrameInput): NonNullable<FrameInput['status']['crew']> => {
+  const counts = countsOf(workersOf(f));
+  return { working: counts.working, asking: counts.asking };
+};
+
+/** The conversation as the dock draws it: the wrapped rows and, under them, **the tail that moves** — every
+ *  running task's last calls and living row, the turn's own working row, the queue (`conversation.ts`) — ending
+ *  on the last row that says something. A transcript keeps a blank row after a turn, and the dock sits its last
+ *  words on the line you type on — so a trailing blank is a row of the conversation you cannot see spent saying
+ *  nothing at all. The tail is not memoised with the transcript: it is the part that changes every frame.
+ *  `width`: the dock's own, which the transcript is wrapped to — the tail was laid out to the whole screen's and
+ *  cut by the dock, so a row that sets its end against the width lost it (the retry line's count, 2026-09-25). */
+const talkRowsOf = (f: FrameInput, width = f.conversation.width): readonly Row[] => {
+  const end = f.talk.map((r) => r.cells.map((cell) => cell.text).join('').trim()).findLastIndex((text) => text !== '') + 1;
+  // The live edge keeps its rows whether or not anything is on them (A5): they are the dock's, not the transcript's.
+  const rows = [...(end > 0 ? f.talk.slice(0, end) : [row('base', [c('t4', 'nothing yet')])]), ...tailRows({ ...f.conversation, width })];
+  return rows.slice(-UI.streamLines);
+};
+
+export const talkOf = (f: FrameInput): readonly (readonly Cell[])[] => talkRowsOf(f).map((r) => r.cells);
+
+/** What each row of the conversation stands for, where it stands for something (T19 rows 6–7): the `why` fold,
+ *  a code block's caption, a task id — read by the pointer where the dock drew them, as a pane's rows are. */
+const hitsOf = (rows: readonly Row[]): readonly (RowHit | null)[] => rows.map((r) => r.hit ?? null);
+
+/** The dock: this repo's supervisor conversation, the composer, and the status line under it. Its rows are
+ *  `f.talk` — the same wrapped conversation the transcript pane used to draw — and its width is the dock's own,
+ *  which `engine/session.ts` wraps them to. */
+export const dockOf = (f: FrameInput, tab: CockpitTab, rect: Rect): Dock => {
+  const rows = talkRowsOf(f, talkCols(dockField(rect)));
+  const h = f.ui.hover;
+  return {
+    title: f.live.repo,
+    ...selectionIn(f, DOCK_ID),
+    lines: rows.map((r) => r.cells),
+    hits: hitsOf(rows),
+    choices: rows.flatMap((r, i) => (r.choice === true ? [i] : [])),
+    strip: stripOf(f, dockField(rect)),
+    back: tab.panes[DOCK_ID]?.back ?? 0,
+    ...(tab.panes[DOCK_ID]?.unseen === undefined ? {} : { unseen: tab.panes[DOCK_ID].unseen }),
+    ...(keysAt(f.ui) === DOCK_ID ? { focused: true } : {}),
+    ...(folded(f) ? { collapsed: true } : {}),
+    // A dock that fills the work area anyway (the Briefy tab, a zoomed dock) is not taller for your turn and goes back to
+    // nothing: its edge promised "back to your size in 20s" for a change that never came (the first-time walk, 2026-11-28).
+    aside: dockFills(f.ui.cockpit, f.ui.cockpitAt.dock) ? [] : talkAside(f, rect.h),
+    ...heldOf(f),
+    // The row under the pointer lifts here as in a pane (T18 row 4): the hover names the dock, and the pane
+    // shape the dock draws through reads the row off its own window.
+    ...(h?.pane === DOCK_ID ? { hover: { row: h.row, column: h.column } } : {}),
+  };
+};

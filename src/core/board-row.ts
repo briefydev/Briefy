@@ -1,0 +1,82 @@
+// One task's row as a client reads it (moved out of `rpc.ts` in scale step 6b): the board's answer, and since step 6b
+// the `task.row` event that says a row changed, share it — and `events.ts` cannot import `rpc.ts`'s neighbours.
+import { z } from 'zod';
+import { meterSchema } from './meter.js';
+import { waitReason } from './wait.js';
+
+/** Board and goal rows share the head the store gives them (R7). */
+const rowHead = { id: z.string(), at: z.number(), updatedAt: z.number() };
+
+const count = z.number().int().nonnegative();
+/** What the work changed, as `changes.ts changedIn` counts it: the quiet files left out (board data, 2026-10-24). */
+export const rowChange = z.object({ added: count, removed: count, files: count });
+/** What its review said: `failed` is a review that read nothing (`reviewed.ts`). `other` is neither blocking nor overruled;
+ *  `upTo` is the head it read, '' where the review does not know it. */
+export const rowReview = z.object({ state: z.enum(['none', 'reviewed', 'failed']), blocking: count, other: count, confidence: z.number().min(0).max(1).nullable(), upTo: z.string() });
+/** Its worker's plan: the steps done of all it holds (`worker-plan.ts`). */
+export const rowPlan = z.object({ done: count, total: count });
+export type RowChange = z.infer<typeof rowChange>;
+export type RowReview = z.infer<typeof rowReview>;
+export type RowPlan = z.infer<typeof rowPlan>;
+type Facts = { readonly change?: RowChange; readonly review?: RowReview; readonly plan?: RowPlan; readonly mergedAt?: number; readonly tokensSpent?: number };
+/** A row's facts, each only where it has one: what the kept row holds and the board answers, one reading (R7). */
+export const factsOf = (row: { readonly [K in keyof Facts]?: Facts[K] | undefined }): Facts => ({
+  ...(row.change === undefined ? {} : { change: row.change }), ...(row.review === undefined ? {} : { review: row.review }), ...(row.plan === undefined ? {} : { plan: row.plan }),
+  ...(row.mergedAt === undefined ? {} : { mergedAt: row.mergedAt }), ...(row.tokensSpent === undefined ? {} : { tokensSpent: row.tokensSpent }),
+});
+
+export const boardRow = z.object({
+  ...rowHead,
+  brief: z.string(),
+  mode: z.string(),
+  state: z.string(),
+  workerId: z.string().nullable(),
+  adapter: z.string().nullable(),
+  model: z.string().nullable(),
+  contextTokens: z.number(),
+  costUsd: z.number(),
+  lastAction: z.string(),
+  /** Bounded executor termination evidence; absent on older rows and before any executor ends. */
+  executorExit: z.string().optional(),
+  checks: z.string().default(''),
+  /** What the check's last red run said, bounded (`harness/progress.ts`); absent while it is green, and from an older daemon. */
+  excerpt: z.string().optional(),
+  /** Legacy bodies parse from older daemons; current board rows omit them. */
+  checkpoint: z.string().nullable().default(null),
+  rulesHash: z.string(),
+  cardHash: z.string(),
+  summary: z.string(),
+  worktree: z.string().nullable().default(null),
+  branch: z.string().nullable().default(null),
+  report: z.string().nullable().default(null),
+  /** The saved body is fetched only through board.report; absent from older daemons. */
+  reported: z.boolean().optional(),
+  goalId: z.string().nullable().default(null),
+  dependsOn: z.string().nullable().default(null),
+  base: z.string().nullable().default(null),
+  reviewOf: z.string().nullable().default(null),
+  /** When the row was removed from the crew (row 20); 0 while it is in it. */
+  dismissedAt: z.number().default(0),
+  /** The session a room owns (rooms P1b, task row 4); '' for a task that is not a room, and from an older daemon. */
+  room: z.string().default(''),
+  /** Your name for it (task row 66); '' while it has none, and from an older daemon. */
+  name: z.string().default(''),
+  /** The branch it lands on (task row 123, `lands-on.ts`); null on a row filed before it was kept, absent from an older daemon. */
+  landsOn: z.string().nullable().optional(),
+  /** What its agent's CLI last said it has left (task row 115): the daemon's own, never stored — absent where none spoke. */
+  meter: meterSchema.optional(),
+  /** Absent from an older daemon, and where nothing has counted it yet: unknown, never a zero. */
+  change: rowChange.optional(),
+  review: rowReview.optional(),
+  plan: rowPlan.optional(),
+  /** The successful merge's time, independent of later row writes; absent where an older daemon never kept it. */
+  mergedAt: z.number().nonnegative().optional(),
+  /** The weighted tokens the task has spent over all its runs, as its watch counts them against `KILL.maxTaskTokens`
+   *  (`watch.ts Before.kept`): absent before its first leg spends, and from an older daemon — unknown, never a zero. */
+  tokensSpent: count.optional(),
+  /** What holds it while it waits and what lifts it (E4, `harness/row-wait.ts`): absent while it is not waiting, and from an older daemon. */
+  wait: waitReason.optional(),
+  /** Its work is finished and Briefy's own review of it is still out (`harness/review-out.ts`): said by the whole board
+   *  (`board.list` asked for no page), and absent on every other row, in a `task.row`, and from an older daemon. */
+  reviewing: z.boolean().optional(),
+});

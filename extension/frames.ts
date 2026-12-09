@@ -1,0 +1,101 @@
+// The frames of a watched tab (T38): the scripts go into every frame, each frame's mirror is told its number —
+// the browser's own `frameId`, 0 for the top document — so its refs carry it (`f3.e7`) and the document above
+// learns which `<iframe>` holds which; and what each frame did is kept by frame: when it last committed a
+// document and finished loading one, and which step its runner was on. The daemon asks by number
+// (`protocol.ts`: `frame` on `snapshot`, `get_text`, `run`); `pages.ts` answers from the frame named.
+import type { Numbers } from '../src/browser/protocol.js';
+import { installCode } from './content-code.js';
+import { installFacts } from './content-facts.js';
+import { installGuards } from './content-guards.js';
+import { installFrame } from './content-frame.js';
+import { installLook } from './content-look.js';
+import { installMirror } from './content-mirror.js';
+import { installRunner } from './content-runner.js';
+import { installSettle } from './content-settle.js';
+import { installTree } from './content-tree.js';
+import { installTyping } from './content-typing.js';
+import { installWords } from './content-words.js';
+
+export const TOP_FRAME = 0;
+
+/** Per tab and frame: when the frame last committed a document, when it finished loading one, and the step
+ *  its runner was on last (`stepped`). */
+const committed = new Map<string, number>();
+const completed = new Map<string, number>();
+const stepped = new Map<string, number>();
+/** Frames below the top document that are between the start of a navigation and its commit or its error: a
+ *  frame on its way, whose new document has no scripts yet — a tree read now would list an empty box for it. */
+const navigating = new Set<string>();
+const key = (tabId: number, frameId: number): string => `${String(tabId)}:${String(frameId)}`;
+
+export const frameNavigating = (tabId: number, frameId: number): void => { if (frameId !== TOP_FRAME) navigating.add(key(tabId, frameId)); };
+/** A frame's new document committed. A frame below the top stays on its way until its scripts are in and it is
+ *  named (`frameNamed`): a tree read between the two listed its iframe with no frame under it, `(closed)` — the
+ *  cross-site frame E121 reads, at load 40 (2026-10-13). */
+export const frameCommitted = (tabId: number, frameId: number): void => { committed.set(key(tabId, frameId), Date.now()); };
+/** Off its way: named, or its navigation failed. */
+export const frameNamed = (tabId: number, frameId: number): void => { navigating.delete(key(tabId, frameId)); };
+/** How many of the tab's frames are on their way right now. */
+export const framesPending = (tabId: number): number => [...navigating].filter((k) => k.startsWith(`${String(tabId)}:`)).length;
+/** How long a tree waits for the frames on their way (T38) before it is read without them; polled at `FRAMES_POLL_MS`. */
+export const FRAMES_WAIT_MS = 1000;
+export const FRAMES_POLL_MS = 25;
+export const frameCompleted = (tabId: number, frameId: number): void => { completed.set(key(tabId, frameId), Date.now()); };
+export const steppedTo = (tabId: number, frameId: number, done: number): void => { stepped.set(key(tabId, frameId), done); };
+export const steppedAt = (tabId: number, frameId: number): number => stepped.get(key(tabId, frameId)) ?? 0;
+export const forgetTab = (tabId: number): void => {
+  for (const m of [committed, completed, stepped, navigating]) for (const k of m.keys()) if (k.startsWith(`${String(tabId)}:`)) m.delete(k);
+};
+
+/** How long a document that a step left is given to commit its next one and load it: a link to a slow site. */
+export const LOAD_WAIT_MS = 10_000;
+const LOAD_POLL_MS = 100;
+/** The frame's next document, loaded: a commit after `since`, then loaded — the tab's `status` for the top
+ *  document, the frame's own `onCompleted` below it — or false when none came within `LOAD_WAIT_MS`. */
+export const loaded = async (tabId: number, frameId: number, since: number): Promise<boolean> => {
+  const until = Date.now() + LOAD_WAIT_MS;
+  while (Date.now() < until) {
+    const tab = await chrome.tabs.get(tabId).catch(() => null);
+    if (tab === null) return false;
+    const done = frameId === TOP_FRAME ? tab.status === 'complete' : (completed.get(key(tabId, frameId)) ?? 0) > since;
+    if ((committed.get(key(tabId, frameId)) ?? 0) > since && done) return true;
+    await new Promise((r) => setTimeout(r, LOAD_POLL_MS));
+  }
+  return false;
+};
+
+/** The page scripts into the frames named — every frame of the tab, or the ones listed: the tree script (T39)
+ *  and the frame script (T38), the look (T6) and the mirror first so no fact is posted before anyone listens, the words script (T46), the
+ *  settle script (T45), the typing script (T41) and the runner beside them in the same world; the facts script and the code names' half (T6) in the page's own.
+ *  Each script installs itself once; a second injection into the same document leaves. A frame that takes no
+ *  script — a `chrome://` page, a blank one — is an error the caller reads. `real` (T6 row 3): a site known to
+ *  refuse a script's click gets a runner whose first click asks for a real press straight away. */
+export const scriptsInto = async (tabId: number, frames: { readonly allFrames: true } | { readonly frameIds: readonly number[] }, n: Numbers, o: { readonly real: boolean }): Promise<void> => {
+  const target = 'allFrames' in frames ? { tabId, allFrames: true } : { tabId, frameIds: [...frames.frameIds] };
+  const real = o.real;
+  await chrome.scripting.executeScript({ target, func: installTree, injectImmediately: true });
+  await chrome.scripting.executeScript({ target, func: installFrame, injectImmediately: true });
+  await chrome.scripting.executeScript({ target, func: installLook, injectImmediately: true });
+  await chrome.scripting.executeScript({ target, func: installGuards, injectImmediately: true });
+  await chrome.scripting.executeScript({ target, func: installMirror, args: [n.snapshotRefs, n.snapshotChars], injectImmediately: true });
+  await chrome.scripting.executeScript({ target, func: installWords, injectImmediately: true });
+  await chrome.scripting.executeScript({ target, func: installSettle, args: [{ idleMs: n.idleMs, frames: n.settleFrames, ms: n.settleMs, optionsMs: n.optionsMs }], injectImmediately: true });
+  await chrome.scripting.executeScript({ target, func: installTyping, injectImmediately: true });
+  await chrome.scripting.executeScript({ target, func: installRunner, args: [n.waitMs, { ms: n.trustMs, real }], injectImmediately: true });
+  await chrome.scripting.executeScript({ target, func: installCode, world: 'MAIN', injectImmediately: true });
+  await chrome.scripting.executeScript({ target, func: installFacts, args: [n.idleMs, n.settleMs], world: 'MAIN', injectImmediately: true });
+};
+
+/** Every frame below the top document, as the browser lists them now — the ones showing the browser's own error
+ *  page left out: no script goes in there, and asking costs a wait. */
+export const framesBelow = async (tabId: number): Promise<readonly number[]> => {
+  const all = await chrome.webNavigation.getAllFrames({ tabId }).catch(() => null);
+  return (all ?? []).filter((f) => f.frameId !== TOP_FRAME && f.documentLifecycle === 'active' && !f.errorOccurred).map((f) => f.frameId);
+};
+
+/** Each frame's mirror told its number (T38): it gives its refs the number and says it up to the document above,
+ *  so that one's iframe rows carry `holds`. A frame with no mirror — one the scripts could not go into — does
+ *  not answer, and is nobody's: its iframe row stays without `holds`, and the daemon lists it `(closed)`. */
+export const nameFrames = async (tabId: number, frameIds: readonly number[]): Promise<void> => {
+  await Promise.all(frameIds.map((frameId) => chrome.tabs.sendMessage(tabId, { type: 'frame', id: frameId }, { frameId }).catch(() => null)));
+};

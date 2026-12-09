@@ -1,0 +1,10 @@
+{"id":"e2-01","input":"add a memory route to the router","paragraph":"I want the router to recognise sentences like 'remember that…' and route them as memory instead of chat. Please add that route to the deterministic router and keep the existing tests passing."}
+{"id":"e2-02","input":"fix the socket framing bug","paragraph":"There's a bug in how the daemon splits incoming socket data into lines when a JSON message spans two chunks. Fix the framing so partial lines are buffered correctly."}
+{"id":"e2-03","input":"make recall case-insensitive","paragraph":"Recall returns nothing when the query differs only in case from the stored memory. Make the SQLite FTS5 recall case-insensitive without breaking the BM25 ordering."}
+{"id":"e2-04","input":"rename the budgets file","paragraph":"The latency budgets file has an unclear name; rename it to something clearer and update every import so the build and lint stay green."}
+{"id":"e2-05","input":"add an eval for the daemon","paragraph":"We have evals for latency and output; add one that exercises the daemon over its unix socket with the same runner kernel the other evals use."}
+{"id":"e2-06","input":"speed up codex workers","paragraph":"Codex workers are slow because each turn spawns a new codex exec process. Investigate whether the thread can be kept warm and reduce per-turn latency."}
+{"id":"e2-07","input":"test the ink client reducer","paragraph":"The Ink client's state reducer has no coverage for tool events. Add tests that feed tool.called and tool.result events and assert the rendered lines."}
+{"id":"e2-08","input":"document the memory store","paragraph":"Write a short doc for the SQLite FTS5 memory store: schema, recall query shape, and why the curator is the only writer."}
+{"id":"e2-09","input":"remove the co-author trailer from the last commit","paragraph":"The last commit accidentally carries a co-author trailer, which our rules forbid. Amend it so the trailer is gone and the hook passes."}
+{"id":"e2-10","input":"split the router file","paragraph":"src/core/router.ts is getting long; split it by responsibility so each file stays well under 300 lines, and extend the router tests first."}

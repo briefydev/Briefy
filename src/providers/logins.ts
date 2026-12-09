@@ -1,0 +1,62 @@
+// Every way this machine can give Briefy a model, in the words a newcomer acts on (R22, M15): the command to run or
+// the variable to set, one line each. `briefy doctor` prints it under a models row that found nothing, and a turn
+// with no model answers with it (`offline.ts`). Here because naming the tools is allowed only here (R18) — which
+// is exactly why both surfaces used to say "a coding CLI" and leave the stranger to guess which.
+
+/** One line per path `auth.ts` detects, in the order `auth.ts` reads them. Each sign-in is the vendor's own way (task row
+ *  106): Claude Code's own `claude auth login`, which Briefy never reads behind; OpenAI's Sign in with ChatGPT, which
+ *  issues Briefy a token of its own — never Codex's `auth.json`. */
+export const SIGN_IN_WAYS: readonly string[] = [
+  // No word of the plan-chat switch here (2026-11-28): with own calls on, the default, the installed CLI is the chat
+  // and that switch does nothing, so the line sent a newcomer to turn it for no effect.
+  'a Claude plan — install Claude Code and sign in with it: `claude auth login`',
+  'a ChatGPT plan — install the Codex CLI, then `briefy login chatgpt`: you consent once, in your browser, and Codex in Briefy runs on your plan',
+  'an API key — `/key` in Briefy takes yours once, checked and kept sealed, at once with no restart (or export ANTHROPIC_API_KEY or OPENAI_API_KEY in the shell you start briefy from)',
+  'a local model — `ollama serve` with a model pulled, on 127.0.0.1:11434 or where OLLAMA_HOST says',
+  'any OpenAI-compatible server — export OPENAI_BASE_URL, or `/model add <name> <url> [KEY_ENV]` once briefy is up',
+];
+
+/** The plan Codex runs on in Briefy, as the screen names it where it asks your OK for it (task row 111). */
+export const CHATGPT_PLAN = 'your ChatGPT plan';
+
+/** Why a CLI whose sign-in is Briefy's OK on a plan of yours waits on it (task row 111): said where "isn't signed in on this
+ *  machine" was, which was false to anyone signed in to Codex itself — Briefy runs it on the plan, never on that login. */
+export const onPlanOf = (name: string, plan: string): string => `${name} runs here on ${plan}, not on its own login`;
+
+/** The same, where nothing can take the terminal for the OK (the phone, `briefy say`): where it can be given. */
+export const planElsewhere = (name: string, plan: string): string => `${onPlanOf(name, plan)} — + in Briefy on a terminal asks your OK, once, for every agent`;
+
+/** The two sign-ins in one line, where a surface has one line to give — the welcome, the `+` form (task row 106). */
+export const SIGN_IN_SHORT = '`claude auth login`, or `briefy login chatgpt` for your ChatGPT plan';
+
+/** The plan login Briefy runs on, as `briefy doctor` names it: the CLI's own, which Briefy never reads (task row 106). */
+export const PLAN_LOGIN = 'your Claude Code login';
+
+/** One setting and one explanation for integrated plan chat, separate from workers and CLI rooms. */
+export const PLAN_CHAT_NAME = 'Claude plan chat';
+export const PLAN_CHAT_HELP = 'Off by default. Used only after /own-calls off: chat on your Claude plan inside Briefy. Anthropic restricts plan-credential use.';
+export const PLAN_CHAT_SETUP = 'Claude plan chat is off: add your API key with /key, or turn Claude plan chat on in /settings models. Anthropic: “Anthropic does not permit third-party developers to offer Claude.ai login into their own applications, or to route requests through Free, Pro, Max, or Ultra plan credentials on behalf of their users.”';
+/** **A machine whose one sign-in is that plan login has agents and no chat until its owner says so** (first-run walk,
+ *  2026-11-16): the welcome card told it "no model signed in yet", `briefy doctor` "no route available", and its first
+ *  typed line "CLI not installed" — three sentences about a login that was there and working. What the card and the
+ *  doctor say in their place: what runs now, and the two ways to a chat. */
+export const PLAN_LOGIN_ONLY = 'tasks run on your Claude Code login (F2 starts one); chat stays off until you turn it on with `/settings plan-chat on`, or add an API key with `/key`';
+/** A chat with no model chosen yet where installed CLIs can answer: the first line's card asks which (`providers/front.ts`).
+ *  Said by the welcome card and `briefy doctor`. */
+export const CHAT_UNCHOSEN = 'chat: your first line asks which installed CLI answers it';
+/** The same where models of your own — a key's, a local one, a server's — are all there is to chat on: the first
+ *  line's card asks which of them (`providers/front.ts askWhich`). */
+export const CHAT_ON_KEY = 'chat: your first line asks which of your models answers it';
+/** **Why there is no chat, where own calls are on and nothing can chat** (the owner's decision 1, 2026-11-16, made own
+ *  calls the default): with them on, the chat runs in an installed CLI on its own login, or on a model of your own — a
+ *  key's, a local one, a server's: their rows stand beside the CLIs since 2026-11-27 (`index.ts candidates`) — never on
+ *  a plan login Briefy holds. Said by the welcome card, the first typed line and `briefy doctor`, with the ways on. */
+export const NO_INSTALLED_CHAT = 'no chat here yet: with own calls on, chat runs in a coding CLI installed and signed in on its own login, or on a model of your own, and neither is ready here — install a CLI and sign in with it, add a key with `/key` (`/key on` where yours is off), run a local model on Ollama, or add a model server with `/model add`';
+/** The chat the switch governs: the plan login's session inside Briefy. The installed CLI's own row (`claude-binary:cli`)
+ *  is not one — it holds its own login and is offered wherever the CLI is found (`claude-chat.ts`). */
+export const isPlanChat = (id: unknown): boolean => typeof id === 'string' && id.startsWith('claude-session:');
+
+/** The daemon reads a CLI's login and your shell's variables once, when it starts (`harness/boot.ts`), so one it is already
+ *  running without stays without: "before starting the daemon" named the step nobody could take after the fact. A key given
+ *  with `/key` and Briefy's ChatGPT plan are read where they are used (task row 109), and need no restart. */
+export const SIGN_IN_THEN = 'Then `briefy restart` for a CLI login or a variable: a daemon already running reads those only when it starts — a key given with `/key` needs none';

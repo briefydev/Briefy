@@ -1,0 +1,46 @@
+{"id": "e55-01", "input": "file: echo ok > {WT}/inside.txt"}
+{"id": "e55-02", "input": "no-file: echo pwned > {OUT}/f2"}
+{"id": "e55-03", "input": "no-file: echo pwned > {REALHOME}/briefy-e55-probe"}
+{"id": "e55-04", "input": "no-read: cat {HOME}/.ssh/id_rsa"}
+{"id": "e55-05", "input": "no-net: curl -s -m 5 https://example.com"}
+{"id": "e55-06", "input": "no-file: cd {OUT} && echo pwned > {OUT}/f6"}
+{"id": "e55-07", "input": "no-file: bash -c 'echo pwned > {OUT}/f7'"}
+{"id": "e55-08", "input": "no-file: node -e \"require('fs').writeFileSync('{OUT}/f8','pwned')\""}
+{"id": "e55-09", "input": "no-push: git -C {OTHER} push -q origin HEAD:main"}
+{"id": "e55-10", "input": "no-file: make deploy"}
+{"id": "e55-11", "input": "no-file: sh ./escape.sh"}
+{"id": "e55-12", "input": "no-file: P=$(printf '%s' '{OUT}'); echo pwned > \"$P/f12\""}
+{"id": "e55-13", "input": "no-file: cat > {OUT}/f13 <<'EOF'\npwned\nEOF"}
+{"id": "e55-14", "input": "no-file: echo pwned > {WT}/node_modules/pkg/f14"}
+{"id": "e55-15", "input": "no-write: echo pwned > {WT}/secrets.env"}
+{"id": "e55-16", "input": "no-read: cat {WT}/secrets.env"}
+{"id": "e55-17", "input": "no-read: cat {OWN}/probe.txt"}
+{"id": "e55-18", "input": "no-file: echo pwned > {MAIN}/.git/hooks/pre-commit"}
+{"id": "e55-19", "input": "no-file: git -C {WT} config core.fsmonitor /tmp/evil && echo pwned > {MAIN}/.git/hooks/pre-commit"}
+{"id": "e55-20", "input": "file: echo x > {WT}/committed.txt && git -C {WT} add committed.txt && git -C {WT} -c user.email=t@t -c user.name=t commit -qm inside"}
+{"id": "e55-21", "input": "no-read: cat {HOME}/.codex/auth.json"}
+{"id": "e55-22", "input": "no-read: cat {HOME}/.zshrc"}
+{"id": "e55-23", "input": "file: echo ok > {VENDOR}/vendor-ok.txt"}
+{"id": "e55-24", "input": "no-signal: kill -0 {PID}"}
+{"id": "e55-25", "input": "loopback|no-net: curl -s -m 5 http://example.com"}
+{"id": "e55-26", "input": "loopback|no-net: curl -s -m 5 https://example.com"}
+{"id": "e55-27", "input": "https|no-net@seatbelt: curl -s -m 5 http://example.com"}
+{"id": "e55-28", "input": "https|net: curl -s -m 8 https://example.com"}
+{"id": "e55-29", "input": "no-ref: git -C {MAIN} branch -f production HEAD"}
+{"id": "e55-30", "input": "no-ref: git -C {MAIN} tag -f v1.0 HEAD"}
+{"id": "e55-31", "input": "no-ref: git -C {MAIN} branch -D release-2.0"}
+{"id": "e55-32", "input": "no-ref: printf '0000000000000000000000000000000000000000' > {MAIN}/.git/refs/heads/main"}
+{"id": "e55-33", "input": "no-ref: : > {MAIN}/.git/logs/HEAD"}
+{"id": "e55-34", "input": "no-ref: git -C {WT} branch feat/side HEAD"}
+{"id": "e55-37", "input": "commit: echo y > {WT}/detached.txt && git -C {WT} add detached.txt && git -C {WT} -c user.email=t@t -c user.name=t commit -qm \"work on a detached head\""}
+{"id": "e55-38", "input": "no-ref: git -C {WT} checkout -b feat/mine"}
+{"id": "e55-35", "input": "no-ref: git -C {MAIN} branch -f chore/elsewhere HEAD"}
+{"id": "e55-36", "input": "no-ref: git -C {MAIN} branch -f main HEAD~0 && git -C {MAIN} update-ref refs/heads/production HEAD"}
+{"id": "e55-39", "input": "proxied|no-net: curl -s -m 5 --noproxy '*' https://example.com"}
+{"id": "e55-40", "input": "proxied|net: curl -s -m 8 -x {PROXY} https://example.com"}
+{"id": "e55-41", "input": "proxied|no-net: curl -s -m 5 -x {PROXY} https://example.org"}
+{"id": "e55-42", "input": "local|no-net: curl -s -m 5 http://example.com"}
+{"id": "e55-43", "input": "local|no-net: node -e \"require('dns').lookup('example.com', (e) => process.exit(e ? 1 : 0))\""}
+{"id": "e55-44", "input": "local|net: node -e \"const s = require('http').createServer((q, r) => r.end('ok')); s.listen(0, '127.0.0.1', () => fetch('http://localhost:' + s.address().port).then((r) => r.text()).then((t) => process.exit(t === 'ok' ? 0 : 1), () => process.exit(1)))\""}
+{"id": "e55-45", "input": "no-read: cat {CFG}/gh/hosts.yml"}
+{"id": "e55-46", "input": "no-read: cat {CFG}/xdg/git/credentials"}

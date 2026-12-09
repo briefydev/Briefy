@@ -1,0 +1,124 @@
+import { z } from 'zod';
+import { ACK, type Stamped } from '../core/events.js';
+import { err, mapErr, ok, type Result } from '../core/result.js';
+import type { Memory } from '../memory/store.js';
+import { defineTool, type ToolContext } from './types.js';
+
+const DEFAULT_LIMIT = 5;
+
+/** **Every word said here, since the first turn** (the owner, 2026-10-17: "I want briefy to manage its chat smarter
+ *  than you"): your lines, the lines you steered a turn with, and Briefy's answers. Read from the event log the
+ *  transcript is already kept in (never a second store), and from its first row — not from a `/clear`, and not
+ *  from what the chat's own thread still holds after a summary. */
+const SAID: readonly string[] = ['turn.started', 'turn.steered', 'turn.delta'];
+
+/** One thing said, word for word: when, in which turn (the seq its `turn.started` was given, as the ledger names a
+ *  turn — a turn id restarts with every session; null when the log holds no start for it), its own seq (where the
+ *  next read goes on from: rows said in one millisecond share a date, never a seq), and whose words they are. */
+type Said = { readonly date: string; readonly turn: number | null; readonly seq: number; readonly who: 'you' | 'briefy'; readonly words: string };
+
+/** Rows one read takes while news lines and acks are passed over: a busy day is a few reads, not one per row. */
+const PAGE = 200;
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/u;
+
+/** A day (`2026-10-12`, read in this machine's time) or a moment; `end` reads a day as through its last millisecond. */
+const momentOf = (text: string, o: { readonly end: boolean }): number | null => {
+  if (DAY.test(text)) {
+    const [y = 0, m = 1, d = 1] = text.split('-').map(Number);
+    return new Date(y, m - 1, o.end ? d + 1 : d).getTime();
+  }
+  const at = Date.parse(text);
+  return Number.isNaN(at) ? null : at + (o.end ? 1 : 0);
+};
+
+/** The row as said, or null for one nobody said in the chat: a daemon's news line, a `→` ack. */
+const saidOf = (e: Stamped): Omit<Said, 'turn' | 'seq'> | null => {
+  const date = new Date(e.at).toISOString();
+  if (e.type === 'turn.started') return e.kind === 'event' ? null : { date, who: 'you', words: e.input };
+  if (e.type === 'turn.steered') return { date, who: 'you', words: e.input };
+  if (e.type === 'turn.delta' && !e.text.startsWith(ACK)) return { date, who: 'briefy', words: e.text };
+  return null;
+};
+
+/** `seq`: the first seq read — the one after an `after` given, so a read goes on past rows that share a millisecond. */
+type Range = { readonly at: number; readonly until: number; readonly seq: number; readonly words: readonly string[] };
+
+/** The first `limit` rows said in the range, oldest first: read a page at a time from its first row, so the first
+ *  turn is never the one dropped, and a news line or an ack is passed over rather than taking a hit's place. */
+const saidRows = (ctx: ToolContext, limit: number, range: Range): Result<readonly Stamped[], string> => {
+  const found: Stamped[] = [];
+  let { seq } = range;
+  while (found.length < limit) {
+    const read = ctx.store.recent(SAID, Math.max(limit, PAGE), ctx.repo, { ...range, seq, order: 'oldest' });
+    if (!read.ok) return err(read.error.message);
+    found.push(...read.value.filter((e) => saidOf(e) !== null));
+    const last = read.value.at(-1);
+    if (last === undefined || read.value.length < Math.max(limit, PAGE)) break;
+    seq = last.seq + 1;
+  }
+  return ok(found.slice(0, limit));
+};
+
+/** The turn of each row, in one read: a line's own seq, or for a steer or an answer the newest `turn.started` of its
+ *  turn id before it — however many turns started in between (a queued or a steered turn, a late answer). */
+const turnsOf = (ctx: ToolContext, rows: readonly Stamped[]): Result<(e: Stamped) => number | null, string> => {
+  const ids = [...new Set(rows.flatMap((e) => (e.type !== 'turn.started' && 'turnId' in e ? [e.turnId] : [])))];
+  if (ids.length === 0) return ok((e) => e.seq);
+  const read = ctx.store.recent(['turn.started'], Number.MAX_SAFE_INTEGER, ctx.repo, { turns: ids });
+  if (!read.ok) return err(read.error.message);
+  const starts = read.value;
+  return ok((e) => {
+    if (e.type === 'turn.started' || !('turnId' in e)) return e.seq;
+    return starts.findLast((s) => 'turnId' in s && s.turnId === e.turnId && s.seq < e.seq)?.seq ?? null;
+  });
+};
+
+type Asked = { readonly query: string; readonly limit: number; readonly from?: string | undefined; readonly to?: string | undefined; readonly after?: number | undefined };
+
+/** What is asked for: the words, the dates read as milliseconds, and the seq read on from. */
+const rangeOf = (input: Asked): Result<Range, string> => {
+  const words = input.query.split(/\s+/u).filter((w) => w !== '');
+  const at = input.from === undefined ? 0 : momentOf(input.from, { end: false });
+  const until = input.to === undefined ? Number.MAX_SAFE_INTEGER : momentOf(input.to, { end: true });
+  if (at === null || until === null) return err(`recall: not a date: ${String(at === null ? input.from : input.to)}`);
+  if (words.length === 0 && input.from === undefined && input.to === undefined) return err('recall: the conversation is searched by words, by dates, or both');
+  return ok({ at, until, seq: input.after === undefined ? 0 : input.after + 1, words });
+};
+
+/** The conversation searched: every word given in each row returned, inside the dates given, this repo's only (A8). */
+const conversation = (input: Asked, ctx: ToolContext): Result<readonly Said[], string> => {
+  const range = rangeOf(input);
+  if (!range.ok) return range;
+  const rows = saidRows(ctx, input.limit, range.value);
+  if (!rows.ok) return rows;
+  const turn = turnsOf(ctx, rows.value);
+  if (!turn.ok) return turn;
+  return ok(rows.value.flatMap((e) => {
+    const said = saidOf(e);
+    return said === null ? [] : [{ ...said, turn: turn.value(e), seq: e.seq }];
+  }));
+};
+
+export const recall = defineTool({
+  name: 'recall',
+  description:
+    'Search stored memories by words; returns the best matches first. With in: "conversation", search everything said in this repo\'s chat since its first turn instead — by words (each must appear), by dates (from/to: a day YYYY-MM-DD or a moment), or both — and get the exact words back with their date, turn, seq and who said them, oldest first, the first `limit` of them; for the ones after, ask again the same way with after: the last seq you got. Quote them as they are.',
+  schema: z.object({
+    query: z.string().default(''),
+    limit: z.number().int().positive().default(DEFAULT_LIMIT),
+    in: z.enum(['memory', 'conversation']).default('memory'),
+    from: z.string().optional(),
+    to: z.string().optional(),
+    after: z.number().int().nonnegative().optional(),
+  }),
+  permission: 'read',
+  cost: 'io',
+  message: true,
+  // Scoped to the repo the front serves: another repo's decisions are not an answer about this one (A8).
+  handler: (input, ctx): Promise<Result<readonly Memory[] | readonly Said[], string>> => {
+    if (input.in === 'conversation') return Promise.resolve(conversation(input, ctx));
+    if (input.query.trim() === '') return Promise.resolve(err('recall: memory is searched by words'));
+    return Promise.resolve(mapErr(ctx.store.recall(input.query, input.limit, ctx.repo), (e) => e.message));
+  },
+});

@@ -1,0 +1,336 @@
+// `briefy doctor`'s footprint (the owner, 2026-10-18: "it should auto clean its mess"): what Briefy holds now, so a
+// person sees it without `ps`. The table is a seam: the jail refuses `ps`.
+import { readdir, writeFile } from 'node:fs/promises';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { join } from 'node:path';
+import { briefLines, daemonCheck, doctorLines, footprintCheck, loginsCheck, repositoryChecks, storeCheck } from './doctor.js';
+import { HOST } from '../core/budgets.js';
+import { socketTooLong } from '../core/paths.js';
+import { refusedPlace, STARTS_HERE } from '../core/refuse-init.js';
+import { CHAT_UNCHOSEN, NO_INSTALLED_CHAT, PLAN_LOGIN_ONLY } from '../providers/logins.js';
+import { folderKey, repoKey } from '../core/same-path.js';
+import { homedir } from 'node:os';
+import { err, ok } from '../core/result.js';
+import { DEFAULT_CONFIG } from '../core/config.js';
+import * as config from '../core/config.js';
+import * as auth from '../providers/auth.js';
+import { nativeSignIn } from '../providers/native-chat.js';
+import { tempDir, tempRepo } from '../workers/fixture.js';
+import type { Held } from '../workers/owned.js';
+import * as fs from 'node:fs';
+import * as stores from '../memory/store.js';
+import * as loginHomes from '../providers/login-homes.js';
+import * as sessions from '../providers/native-session.js';
+import * as repo from '../core/repo.js';
+import { paths } from '../core/paths.js';
+import { keepPlan } from '../providers/chatgpt-plan.js';
+import { execFileReply, planRecord } from '../providers/openai-fixture.js';
+import { quoted } from '../core/shell.js';
+import * as routeTable from './roles.js';
+import * as bins from '../providers/cli-bins.js';
+import * as processes from 'node:child_process';
+import * as environment from '../workers/env.js';
+import { openStore, SCHEMA_VERSION } from '../memory/store.js';
+
+vi.mock('node:child_process', { spy: true });
+
+vi.mock('node:fs', async (original) => {
+  const actual = await original<typeof import('node:fs')>();
+  return { ...actual, existsSync: vi.fn(actual.existsSync) };
+});
+
+const row = (pid: number, ppid: number, kb: number): Held => ({ pid, ppid, kb, start: 1_792_000_000, mark: null, name: `bun p${String(pid)}` });
+const TABLE = [row(4100, 1, 2048), row(4101, 4100, 1024), row(4200, 1, 4096)];
+
+afterEach(() => { vi.restoreAllMocks(); vi.mocked(fs.existsSync).mockReset(); vi.unstubAllEnvs(); });
+
+it('refuses a signed-out native worker even when a sealed ChatGPT plan exists', async () => {
+  const home = fs.realpathSync(await tempDir());
+  const opened = stores.openStore(':memory:');
+  if (!opened.ok) throw opened.error;
+  try {
+    keepPlan(opened.value, planRecord());
+    const exists = (await vi.importActual<typeof import('node:fs')>('node:fs')).existsSync;
+    vi.spyOn(fs, 'existsSync').mockImplementation((file) => file === paths.db || exists(file));
+    vi.spyOn(stores, 'openStore').mockReturnValue(opened);
+    vi.spyOn(opened.value, 'close').mockImplementation(() => undefined);
+    vi.spyOn(repo, 'repoRoot').mockResolvedValue(ok('/synthetic-repo'));
+    // A global front on the sealed ChatGPT plan, a login Briefy holds, is the old way's: said off (decision 1, 2026-11-16).
+    const saved = { ...DEFAULT_CONFIG, front: 'codex-thread:gpt-5.6-luna', ownCalls: { '/synthetic-repo': 'off' }, roles: { '/synthetic-repo': { worker: 'codex-native' } }, nativeCodex: { ...DEFAULT_CONFIG.nativeCodex, enabled: true } };
+    const readConfig = vi.spyOn(config, 'readConfig').mockResolvedValue(saved);
+    const profileOf = loginHomes.briefyCodexProfile;
+    vi.spyOn(loginHomes, 'briefyCodexProfile').mockImplementation((options) => profileOf({ ...options, home, env: {} }));
+    const signIn = await nativeSignIn({ create: false });
+    if (!signIn.ok) throw new Error(signIn.error);
+    const profile = join(home, loginHomes.NATIVE_PROFILES, 'codex', 'briefy');
+    vi.spyOn(auth, 'detectAuth').mockResolvedValue({ ...auth.NOTHING_SIGNED_IN, codexLogin: true, nativeCodex: signIn });
+    const session = vi.spyOn(sessions, 'nativeSession').mockResolvedValue(err('diagnostics must not start an owner'));
+    vi.spyOn(bins, 'onPath').mockReturnValue('/not-run');
+    let signedIn = false;
+    const probe = vi.spyOn(processes, 'execFile').mockImplementation(execFileReply(() => ({ code: signedIn ? 0 : 1, stderr: signedIn ? 'Logged in using ChatGPT' : 'Not logged in' })));
+    const check = await loginsCheck();
+    expect(await readdir(home)).toEqual([]);
+    expect(session).not.toHaveBeenCalled();
+    expect(probe).not.toHaveBeenCalled();
+    const said = doctorLines([check]).join('\n');
+    expect(check.ok).toBe(false);
+    expect(said).toContain('✗ models');
+    expect(said).toContain('worker: codex-native');
+    expect(said).toContain(profile);
+    expect(said).toContain('signed out');
+    expect(said).toContain('open /codex-login to prepare it');
+    expect(said).toContain([signIn.value.command, ...signIn.value.args].map(quoted).join(' '));
+    await loginHomes.briefyCodexProfile();
+    expect((await loginsCheck()).ok).toBe(false);
+    signedIn = true;
+    const ready = await loginsCheck();
+    expect(ready.ok).toBe(true);
+    expect(doctorLines([ready]).join('\n')).toContain('signed in to ChatGPT');
+    expect(probe).toHaveBeenLastCalledWith('/not-run', ['login', 'status', '-c', 'cli_auth_credentials_store="file"'], expect.objectContaining({ cwd: profile }), expect.any(Function));
+    expect(await readdir(profile)).toEqual([]);
+    expect(session).not.toHaveBeenCalled();
+    readConfig.mockResolvedValue({ ...saved, roles: {} });
+    probe.mockClear();
+    expect((await loginsCheck()).ok).toBe(true);
+    expect(probe).not.toHaveBeenCalled();
+    // A per-repo pin must check the same login even without a per-role choice.
+    readConfig.mockResolvedValue({ ...saved, roles: {}, pins: { '/synthetic-repo': 'codex-native' } });
+    signedIn = false;
+    expect((await loginsCheck()).ok).toBe(false);
+  } finally {
+    vi.restoreAllMocks();
+    opened.value.close();
+  }
+});
+
+/** A first run in a repo, the machine's sign-ins stood in: no saved choice, no store, nothing asked of a real login. */
+const firstRun = (signedIn: Partial<auth.AuthStatus> = {}): void => {
+  vi.spyOn(config, 'readConfig').mockResolvedValue(DEFAULT_CONFIG);
+  vi.spyOn(fs, 'existsSync').mockReturnValue(false);
+  vi.spyOn(repo, 'repoRoot').mockResolvedValue(ok('/synthetic-repo'));
+  vi.spyOn(auth, 'detectAuth').mockResolvedValue({ ...auth.NOTHING_SIGNED_IN, ...signedIn });
+};
+/** The doctor's lines that are exactly `step`: the one said under the rows. */
+const stepSaid = async (step: string): Promise<readonly string[]> => doctorLines([await loginsCheck()]).filter((line) => line.trim() === step);
+
+it('shows the selected installed CLI and its repair even when no route is ready', async () => {
+  firstRun();
+  vi.spyOn(routeTable, 'tableRows').mockReturnValue([{ role: 'front', model: 'codex-native-thread:cli', by: 'chosen for this role', why: 'saved' }]);
+  vi.spyOn(bins, 'onPath').mockReturnValue(null);
+  const check = await loginsCheck();
+  expect(check.ok).toBe(false);
+  expect(doctorLines([check]).join('\n')).toContain('✗ front: codex-native-thread:cli — installed CLI unavailable — sign in: codex login');
+});
+
+// First-run walk, 2026-11-16: a machine signed in to its coding CLI and nothing else is the commonest first run. Its
+// worker row named nothing and read `no route available` though that CLI runs every task there. Its chat runs in that
+// same installed CLI from the first typed line (the owner, 2026-11-19): the doctor says so, never that chat is off.
+it('names the installed worker and how chat starts on a machine signed in to its coding CLI alone', async () => {
+  firstRun({ sessionLogin: true, sessionHow: 'plan · max' });
+  // With own calls on, the default since 2026-11-16, the doctor asks the installed plan CLI for its own status
+  // (`native-chat.ts installedSession`): stand in that CLI and what `auth status --json` says.
+  vi.spyOn(bins.planInstallation, 'binary').mockReturnValue('/installed/plan-cli');
+  vi.spyOn(processes, 'execFile').mockImplementation(execFileReply(() => ({ code: 0, stderr: '', stdout: JSON.stringify({ loggedIn: true, authMethod: 'plan', subscriptionType: 'max' }) })));
+  const check = await loginsCheck(), said = doctorLines([check]);
+  expect(said.filter((line) => line.includes('worker: '))).toEqual([expect.stringMatching(/✓ worker: \S+ — CLI profile .* · plan · max$/u)]);
+  // Under it, the model each size runs, in the words `/model` says them in; and, with no sign-in asked yet, that those
+  // names are Briefy's built-in list (walk 2, 2026-11-28: a fresh home's doctor named older models than the first task ran).
+  const under = said[said.findIndex((line) => line.includes('worker: ')) + 1] ?? '';
+  expect(under.trim()).toMatch(/^\S+ big · \S+ small · \S+ tiny$/u);
+  expect(said.filter((line) => line.includes('built-in list — the first time briefy starts, it asks your sign-in'))).toHaveLength(1);
+  // A chat nobody has chosen yet is no fault there: its row says how it starts, once, and the install's last words
+  // are "ready". Until 2026-11-20 it read `✗ front: none:no-model — no route available` and "fix the ✗ above".
+  expect(said.filter((line) => line.includes(CHAT_UNCHOSEN))).toEqual([expect.stringContaining(`✓ ${CHAT_UNCHOSEN}`)]);
+  expect(said.filter((line) => line.includes('supervisor: '))).toEqual([expect.stringContaining('✓ supervisor: follows the chat you choose')]);
+  expect(said.filter((line) => line.includes('front: ') || line.includes('✗'))).toEqual([]);
+  expect(check.ok).toBe(true);
+  expect(said.filter((line) => line.trim() === PLAN_LOGIN_ONLY)).toEqual([]);
+  // With own calls off, that machine's chat is the owner's switch: the step to it, and none once it is on.
+  const off = { [folderKey(process.cwd(), repoKey('/synthetic-repo'))]: 'off' as const };
+  vi.mocked(config.readConfig).mockResolvedValue({ ...DEFAULT_CONFIG, ownCalls: off });
+  expect(await stepSaid(PLAN_LOGIN_ONLY)).toHaveLength(1);
+  vi.mocked(config.readConfig).mockResolvedValue({ ...DEFAULT_CONFIG, ownCalls: off, planChat: true });
+  expect(await stepSaid(PLAN_LOGIN_ONLY)).toEqual([]);
+});
+
+// Own calls on, the default since 2026-11-16: the chat runs in a CLI ready on its own login, or on your own API key
+// (its models stand beside the CLIs since 2026-11-27). On a machine whose Codex login has no CLI installed and no key,
+// the doctor says why there is no chat and the ways on — once, and not when off.
+it('says why there is no chat, and the ways on, where own calls are on and neither a CLI nor a key is ready', async () => {
+  firstRun({ codexLogin: true });
+  // No coding CLI is installed on this machine, whatever the one running the test has on its PATH.
+  vi.stubEnv('PATH', '');
+  vi.spyOn(bins.planInstallation, 'binary').mockReturnValue(null);
+  vi.spyOn(routeTable, 'tableRows').mockReturnValue([{ role: 'front', model: 'none:no-model', by: 'chosen for this role', why: 'saved' }, { role: 'worker', model: 'codex', by: 'chosen for this role', why: 'saved' }]);
+  expect(await stepSaid(NO_INSTALLED_CHAT)).toHaveLength(1);
+  expect(NO_INSTALLED_CHAT).toContain('install a CLI and sign in with it');
+  expect(NO_INSTALLED_CHAT).toContain('add a key with `/key`');
+  expect(NO_INSTALLED_CHAT).toContain('add a model server with `/model add`');
+  vi.mocked(config.readConfig).mockResolvedValue({ ...DEFAULT_CONFIG, ownCalls: { [folderKey(process.cwd(), repoKey('/synthetic-repo'))]: 'off' } });
+  expect(await stepSaid(NO_INSTALLED_CHAT)).toEqual([]);
+});
+
+describe('the repo line', () => {
+  /** The repo row alone, with the worker's git stood in: its own failures are the test below. */
+  const repoRow = async (cwd: string) => {
+    vi.spyOn(environment, 'workerGit').mockResolvedValue({ ok: true, value: { file: 'git', version: 'git version 0' } });
+    return (await repositoryChecks(cwd)).find((c) => c.name === 'repo');
+  };
+
+  // The install ends on `briefy doctor --brief`, run from a home folder: `✗ repo` there ended every fresh install on
+  // "fix the ✗ above" in place of "ready" and its next step.
+  it('is no ✗ in a folder git has never seen, and says the step that makes it a repo', async () => {
+    const cwd = await tempDir();
+    const row = await repoRow(cwd);
+    expect(row?.ok).toBe(true);
+    expect(row?.detail).toContain('is not a git repo yet');
+    expect(row?.detail).toContain('your first task (or `/init`) offers to make it one');
+    // Walk 3, 2026-11-28: "no checks — nothing here to run" over a package.json with a test script. Checks are read off
+    // the first commit, so before there is one they are not read yet.
+    await writeFile(join(cwd, 'package.json'), '{"scripts":{"test":"node --test"}}');
+    expect((await repositoryChecks(cwd)).find((c) => c.name === 'checks')?.detail).toBe('not read yet — they are found in the repo’s first commit, which your first task (or `/init`) makes');
+  });
+
+  // The review of 2026-11-29: the install's last words, run in home almost always, told a new user to go and find a
+  // project folder. Where work asked for starts a project the row says so, and the next step is right here.
+  it('says a project starts for work asked in a place no project lives, and the next step is right there', async () => {
+    expect(refusedPlace('/tmp', homedir())).not.toBeNull();
+    const row = await repoRow('/tmp');
+    expect(row).toEqual({ name: 'repo', ok: true, detail: STARTS_HERE });
+    const ready = [{ name: 'models', ok: true, detail: 'a plan login' }, { name: 'jail', ok: true, detail: 'seatbelt' }];
+    expect(briefLines([...ready, ...(row === undefined ? [] : [row])]).at(-1)).toBe('next: run `briefy` right here and say what to make (drop files in too) — Briefy offers to start a project for it; the first run offers a free one-minute dry run');
+    expect(briefLines(ready).at(-1)).toBe('next: cd into a project and run `briefy` — the first run offers a free one-minute dry run');
+  });
+
+  it('says a repo with no commit has none yet, and a repo with one by its path alone', async () => {
+    const unborn = await tempDir();
+    processes.execFileSync('git', ['-C', unborn, 'init', '-q']);
+    expect((await repoRow(unborn))?.detail).toMatch(/ · no commits yet — your first task asks to make the first commit$/u);
+    const made = await tempRepo();
+    expect(await repoRow(made)).toEqual({ name: 'repo', ok: true, detail: fs.realpathSync(made) });
+  });
+});
+
+it.each([
+  { error: 'git unavailable to workers: git is not on the daemon PATH', missing: 'git' as const },
+  { error: 'git unavailable to workers: license refused' },
+  { error: 'git unavailable to workers: worker shell /bin/zsh resolves git to /other/git instead of /daemon/git' },
+])('keeps one failed Git doctor line without a repository check: $error', async (failure) => {
+  const cwd = await tempDir();
+  const probe = vi.spyOn(environment, 'workerGit').mockResolvedValue({ ok: false, ...failure });
+  const checks = await repositoryChecks(cwd);
+  expect(probe).toHaveBeenCalledExactlyOnceWith(cwd);
+  expect(checks).toEqual([{ name: 'git', ok: false, detail: failure.error }]);
+  expect(doctorLines(checks)).toEqual([`✗ git        ${failure.error}`]);
+});
+
+// First-time walk, 2026-11-28: a green row carried the system's own `connect ENOENT …briefy.sock`, which only meant
+// Briefy had not started yet. A socket file nobody answers keeps its reason.
+it('says a daemon not started yet in plain words, and keeps the reason for a socket nobody answers', async () => {
+  // A short home: the temp folder's own path is too long for a worker's socket (the test below).
+  const home = fs.mkdtempSync('/tmp/bd-');
+  try {
+    const socket = join(home, 's.sock');
+    const fresh = await daemonCheck({ home, socket });
+    expect(fresh).toMatchObject({ ok: true, detail: 'not running yet — it starts itself when you run briefy' });
+    await writeFile(socket, '');
+    const stale = await daemonCheck({ home, socket });
+    expect(stale.ok).toBe(true);
+    expect(stale.detail).toMatch(/^not running yet \(.+\) — it starts itself/u);
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+it('marks a home unusable when its daemon socket fits but its workers cannot use sockets', async () => {
+  const home = `/tmp/${'h'.repeat(HOST.socketPathBytes - 66)}`;
+  const socket = join(home, 'briefy.sock');
+  expect(socketTooLong(socket)).toBe('');
+  const lines = doctorLines([await daemonCheck({ home, socket })]);
+  expect(lines).toHaveLength(1);
+  expect(lines[0]).toMatch(/^✗ daemon /u);
+  expect(lines[0]).toContain(`a unix socket path must stay under ${String(HOST.socketPathBytes)}`);
+  expect(lines[0]).toContain('BRIEFY_HOME=/tmp/briefy');
+});
+
+it('reports the selected native home’s exact resolution error without checking other logins', async () => {
+  vi.stubEnv('BRIEFY_HOME', join(process.cwd(), 'package.json', 'not-a-home'));
+  vi.spyOn(config, 'readConfig').mockResolvedValue({ ...DEFAULT_CONFIG, nativeCodex: { ...DEFAULT_CONFIG.nativeCodex, enabled: true } });
+  const detect = vi.spyOn(auth, 'detectAuth');
+  const failure = await nativeSignIn();
+  if (failure.ok) throw new Error('an unresolvable home produced a sign-in command');
+  expect(doctorLines([await loginsCheck()])).toEqual([`✗ models     Codex · own login — unavailable: ${failure.error}`]);
+  expect(detect).not.toHaveBeenCalled();
+});
+
+describe('the store line', () => {
+  it.each([
+    { tasks: 0, work: 0, counts: '0 tasks · 0 planned work' },
+    { tasks: 2, work: 1, counts: '2 tasks · 1 planned work' },
+    { tasks: 1, work: 3, counts: '1 tasks · 3 planned work' },
+  ])('reports $counts from a synthetic store', async ({ tasks, work, counts }) => {
+    const home = await tempDir();
+    const db = join(home, 'store.db');
+    const store = openStore(db);
+    if (!store.ok) throw store.error;
+    try {
+      for (let i = 0; i < tasks; i++) expect(store.value.addTask(`Synthetic task ${String(i)}`, 'implement').ok).toBe(true);
+      for (let i = 0; i < work; i++) expect(store.value.addGoal(`Synthetic work ${String(i)}`).ok).toBe(true);
+    } finally { store.value.close(); }
+    const check = storeCheck({ home, db });
+    expect(check.ok).toBe(true);
+    expect(doctorLines([check])).toEqual([`✓ store      v${String(SCHEMA_VERSION)} · ${counts}`]);
+  });
+
+  it('keeps first-run, unusable-home and unreadable-store outcomes', async () => {
+    const dir = await tempDir();
+    const home = join(dir, 'not-created');
+    const db = join(home, 'store.db');
+    expect(storeCheck({ home, db })).toEqual({ name: 'store', ok: true, detail: `none yet — the first run creates ${home}` });
+    expect(doctorLines([storeCheck({ home: '', db })])).toEqual(['✗ store      nowhere to keep it — the daemon line above says why']);
+    const broken = join(dir, 'broken.db');
+    await writeFile(broken, 'not a database');
+    const failure = openStore(broken, undefined, { reading: true });
+    if (failure.ok) { failure.value.close(); throw new Error('a corrupt store opened'); }
+    const check = storeCheck({ home: dir, db: broken });
+    expect(check.ok).toBe(false);
+    expect(doctorLines([check])).toEqual([`✗ store      ${failure.error.message}`]);
+  });
+});
+
+describe('the footprint line', () => {
+  it('names the daemon the pid file names, what runs under it and their memory, under the row', async () => {
+    const pid = join(await tempDir(), 'daemon.pid');
+    await writeFile(pid, '4100\n');
+    const check = await footprintCheck(() => Promise.resolve(ok(TABLE)), pid);
+    expect(doctorLines([check])).toEqual(['✓ footprint  2 processes · 3.0 MB · daemon 4100 2.0 MB', '             · 4100 bun p4100 2.0 MB', '             · 4101 bun p4101 1.0 MB']);
+  });
+
+  it('says nothing is held where the pid file is missing or names no number', async () => {
+    const dir = await tempDir();
+    await writeFile(join(dir, 'bad.pid'), 'not a pid');
+    for (const pid of [join(dir, 'none.pid'), join(dir, 'bad.pid')]) {
+      const check = await footprintCheck(() => Promise.resolve(ok(TABLE)), pid);
+      expect(check).toEqual({ name: 'footprint', ok: true, detail: 'nothing — no daemon is running and no process Briefy started is left', more: [] });
+    }
+  });
+
+  it('says a table it cannot read, and the doctor stands', async () => {
+    const check = await footprintCheck(() => Promise.resolve(err('ps: operation not permitted')), join(await tempDir(), 'none.pid'));
+    expect(check).toEqual({ name: 'footprint', ok: true, detail: 'could not read the process table: ps: operation not permitted' });
+  });
+});
+
+// The first-time walk, 2026-11-28, at 139 columns: rows longer than the terminal were wrapped by the terminal itself,
+// inside a word and back at column one ("bro" / "wser tool"). Folded to the width, a row runs on under its detail.
+describe('the doctor folded to a terminal', () => {
+  const check = { name: 'browser', ok: true, detail: 'not paired — pair it with briefy browser so a worker can drive the browser tool and read the page it answers on', more: ['the extension is installed in Chrome and waits for the browser tool to be asked'] };
+  it('wraps a long detail at a word, under where the detail starts, and keeps every word', () => {
+    const rows = doctorLines([check], 60);
+    expect(rows.every((row) => row.length <= 60)).toBe(true);
+    expect(rows.slice(1).every((row) => row.startsWith(' '.repeat(13)) && row[13] !== ' ')).toBe(true);
+    expect(rows.join(' ').replace(/\s+/gu, ' ')).toBe(doctorLines([check]).join(' ').replace(/\s+/gu, ' '));
+    expect(rows.some((row) => /\bbro$/u.test(row))).toBe(false);
+  });
+  it('keeps each row whole where there is no terminal width (a pipe, a file)', () => {
+    expect(doctorLines([check])).toEqual([`✓ browser    ${check.detail}`, `${' '.repeat(13)}${check.more[0] ?? ''}`]);
+  });
+});

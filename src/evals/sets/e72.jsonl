@@ -1,0 +1,7 @@
+{"id": "e72-01", "input": "grid: the fixture's known cells land where it painted them, through script inside the jail"}
+{"id": "e72-02", "input": "card first: the tool call is a card before the effect; allowed, it lands; the escape the card allowed is refused by the jail"}
+{"id": "e72-03", "input": "facts: the turn ends on the stop hook with the report from the file, the log's tokens, the model, the notification"}
+{"id": "e72-04", "input": "deny: a card answered no leaves nothing behind, and the turn still ends with its report"}
+{"id": "e72-05", "input": "checkpoint: a typed checkpoint request comes back as a checkpoint"}
+{"id": "e72-06", "input": "interrupt and close: escape reaches the program; close takes the whole process group and leaves no request behind"}
+{"id": "e72-07", "input": "interrupt: escape ends a running turn here, with no output and no error, and the next turn still runs"}

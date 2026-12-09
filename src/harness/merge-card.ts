@@ -1,0 +1,211 @@
+// `/merge` on a dirty tree: **one card**, not two commands (pass 4 §1).
+//
+// What it replaces. `/merge` read your checkout, found uncommitted changes and refused with a sentence naming
+// two other commands — "`/commit <message> or /stash, then /merge 4`". So the developer read a refusal, chose
+// between two commands they had to already know, typed one of them, thought of a commit message, and then typed
+// the merge again. Three lines and a decision, to get back to the thing they had already asked for.
+//
+// The card is raised at the moment the answer matters, on the merge that is already in flight: it names the
+// paths that are actually in the way, says what each answer costs, and **finishes the merge** with the answer.
+// That is the part neither command could do — the merge was abandoned by the refusal, and nothing remembered it.
+//
+// It is raised only where a person asked. A disposition merge runs unattended (M16 16.4) and there is nobody at
+// the keyboard to answer a card, so that path keeps a refusal — one that names this card rather than the two
+// commands step 3 deletes.
+import { err, ok, type Result } from '../core/result.js';
+import { plural } from '../core/words.js';
+import { WORKER } from '../core/budgets.js';
+import { NO_CLIENT, WITHDRAWN, type Asker } from './ask.js';
+import { blockingIn, mustFixLine } from './severity.js';
+import { REVIEW_UNREAD } from './reviewed.js';
+
+/** How many of the paths in the way the card names before it says "and N more". Enough to recognise the change
+ *  you forgot you had made; short enough that the card's one line is still a line. */
+const NAMED = 3;
+
+const COMMIT = 'commit';
+const STASH = 'stash';
+const CANCEL = 'cancel';
+
+/** What the card is for: the paths in the way, what is waiting on them, and the two ways to clear them. The two
+ *  acts are handed in as thunks — this module raises a card and decides, git belongs to `results.ts`. */
+export type Blocked = {
+  readonly asker: Asker | undefined;
+  /** One read of the checkout: the paths `git status --porcelain` named, as it named them. */
+  readonly status: () => Promise<Result<readonly string[], string>>;
+  /** What is waiting: `task #4` or `goal g1`, in the words the rest of the results loop uses. */
+  readonly label: string;
+  /** The branch the merge would land on — already known by the time the checkout is read, because the merge
+   *  target is decided before anything else (`mergeTarget`). */
+  readonly onto: string;
+  /** The paths the merge writes in your checkout, as `git diff --name-only` names them: what an untracked path is
+   *  weighed against (S20). */
+  readonly touched: () => Promise<Result<readonly string[], string>>;
+  readonly commit: (message: string) => Promise<Result<string, string>>;
+  /** Sets the checkout aside, and comes back with the stash it took. */
+  readonly stash: () => Promise<Result<string, string>>;
+};
+
+/** What clearing the checkout did: a line for the merge's own answer ('' where there is nothing to say), and the stash
+ *  it took — put back once the merge is over (`results.ts putAsideBack`), null where it took none. */
+export type Cleared = { readonly said: string; readonly stash: string | null };
+
+export const NOTHING_CLEARED: Cleared = { said: '', stash: null };
+
+/** `src/auth.ts, README.md and 4 more`: the first few, and a count of the rest. */
+const shortList = (items: readonly string[]): string => {
+  const shown = items.slice(0, NAMED).join(', ');
+  return items.length <= NAMED ? shown : `${shown} and ${String(items.length - NAMED)} more`;
+};
+
+/** The paths as a person would name them, off git's own porcelain (`XY path`), so a rename or an untracked file
+ *  reads as the file and not as git's status letters. */
+const named = (paths: readonly string[]): string => shortList(paths.map((line) => line.slice(NAME_AT).split(' -> ').at(-1) ?? line));
+/** Porcelain v1 puts two status letters and a space before the path. */
+const NAME_AT = 3;
+
+/** The commit the card would make. It says what it is and what it was in front of, because a message briefy
+ *  wrote has to be readable a month later by someone who was not here — and it is the developer's own history
+ *  it is being written into. */
+export const commitMessage = (label: string): string => `Your own changes, committed before merging ${label}`;
+
+/** What each answer costs, under the row it belongs to (§4a S5: the consequence is a line under the row you are
+ *  on). Each says the whole of it — what is written, where it lands, and how to get it back. */
+const consequencesFor = (b: Blocked, paths: readonly string[]): Readonly<Record<string, string>> => ({
+  [COMMIT]: `commits ${plural(paths.length, 'path')} on ${b.onto} as "${commitMessage(b.label)}", then merges`,
+  [STASH]: `sets ${plural(paths.length, 'path')} aside, merges, then puts them back — where they do not go back cleanly, the stash keeps them`,
+  [CANCEL]: `nothing is committed, stashed or merged; ${b.label} stays ready and your changes stay as they are`,
+});
+
+/** The one line the card asks. The paths are named here rather than left to the consequence rows because the
+ *  first question anybody has is "*what* is uncommitted" — a card that makes you leave it to go and look is a
+ *  card that has not answered anything. */
+const question = (b: Blocked, paths: readonly string[]): string =>
+  `${named(paths)} ${paths.length === 1 ? 'is' : 'are'} uncommitted in your checkout, and merging ${b.label} would land on top of ${paths.length === 1 ? 'it' : 'them'} — what should happen to your changes?`;
+
+/** The refusal the unattended path keeps. It names the card rather than two commands, so a developer who reads
+ *  it in a log is pointed at the thing that still exists (step 3 deletes `/commit` and `/stash`). */
+const dirtyRefusal = (label: string): string =>
+  `your checkout has uncommitted changes, and merging ${label} would land on top of them — run \`/merge\` yourself and the card offers to commit them, set them aside, or leave it`;
+
+/** **What the review found, said where the merge is decided** (T57 row 4).
+ *
+ *  A review's blocking findings used to reach the row and nowhere else. The front said *"merge 1 to land it"*,
+ *  the merge asked only about the checkout, and work with four `must-fix` against it landed — the developer was
+ *  never in a position to decide, because nothing on the way to `/merge` mentioned them. The card names them at
+ *  the one moment the answer matters, and the merge waits on it.
+ *
+ *  Unattended there is nobody to answer, so the merge is refused in the same words rather than landing blocked
+ *  work by default — that is precisely what this row exists to stop. */
+export type Standing = {
+  readonly asker: Asker | undefined;
+  readonly label: string;
+  /** How to read them: `/review 4 reads them`. */
+  readonly reads: string;
+  readonly findings: readonly { readonly severity: string; readonly path: string; readonly line: number }[];
+  readonly unread?: boolean;
+};
+
+const LAND = 'merge anyway';
+const LEAVE = 'leave it';
+/** **The safe answer comes first** (Microsoft's dialog guidelines: "select the safest response to be the default";
+ *  GNOME HIG: Return never sets off what cannot be undone). A card's bar starts on its first option, so a bare Enter
+ *  or `1` leaves the work ready, and landing it takes a deliberate move or its digit. */
+const SAFE_FIRST = [LEAVE, LAND] as const;
+
+/** `src/slug.js:12, README.md:1 and 2 more` — where they are, in the order the review reported them. */
+export const places = (findings: readonly { readonly path: string; readonly line: number }[]): string => shortList(findings.map((f) => `${f.path}:${String(f.line)}`));
+
+/** The existing hook-card deadline, shared by both merge decisions; timeout always leaves the branch ready. */
+const askBefore = async (asker: Asker, text: string, options: readonly string[], extra: NonNullable<Parameters<Asker['ask']>[2]> & { readonly id: string }): Promise<string> => {
+  const clock = setTimeout(() => asker.answer(extra.id, WITHDRAWN), WORKER.askTimeoutMs);
+  clock.unref();
+  try { return await asker.ask(text, options, extra); }
+  finally { clearTimeout(clock); }
+};
+
+export const clearFindings = async (s: Standing): Promise<Result<string, string>> => {
+  const found = blockingIn(s.findings);
+  if (found.length === 0 && s.unread !== true) return ok('');
+  const blocking = found.length === 0 ? '' : `${mustFixLine(found.length)} from the review of ${s.label} ${found.length === 1 ? 'is' : 'are'} still standing — ${places(found)}`;
+  const line = [s.unread === true ? `${s.label} is ${REVIEW_UNREAD}` : '', blocking].filter((l) => l !== '').join(' · ');
+  if (s.asker === undefined) return err(`${line}; ${s.reads}, and \`/merge\` typed yourself offers to land it anyway`);
+  const answer = await askBefore(s.asker, `${line}. Merge ${s.label} anyway?`, SAFE_FIRST, {
+    id: `findings-${s.label}`,
+    consequences: { [LAND]: `lands ${s.label} ${s.unread === true ? 'without a completed review' : `with ${mustFixLine(found.length)} unfixed`}`, [LEAVE]: `nothing is merged; ${s.reads}, and ${s.label} stays ready` },
+  });
+  if (answer === LAND) return ok('');
+  const why = [WITHDRAWN, NO_CLIENT].includes(answer) ? 'nobody answered the findings card' : 'the findings card was not approved';
+  return err(`${line}; ${why}, so nothing was merged — ${s.reads}`);
+};
+
+/** **A branch that changes the hooks your checkout runs** (the owner, 2026-09-25; `hook-paths.ts`). The merge
+ *  commits in your checkout and git runs the hooks from the tree it commits, so the branch's hooks would run as you,
+ *  outside any jail. It is the one card the unattended merge still raises — full-auto's exception beside money — so
+ *  the caller hands the asker it has either way. A card nobody answers comes down on the clock every card has
+ *  (`WORKER.askTimeoutMs`), so the checkout's lock is never held for ever, and the work stays ready. */
+export type Hooked = { readonly asker: Asker | undefined; readonly id: string; readonly label: string; readonly paths: readonly string[] };
+
+export const clearHooks = async (h: Hooked): Promise<Result<string, string>> => {
+  if (h.paths.length === 0) return ok('');
+  const line = `${h.label} changes the git hooks your checkout runs — ${shortList(h.paths)}`;
+  const later = `/diff ${h.id} reads them, and \`/merge ${h.id}\` asks again`;
+  if (h.asker === undefined) return err(`${line}; nobody is attached to ask, so nothing was merged — ${later}`);
+  const answer = await askBefore(h.asker, `${line}. Merging commits in your checkout, so git would run them as you, outside any jail. This is asked on full-auto too: beside money, it is the one thing Briefy never decides for you. Merge ${h.label}?`, SAFE_FIRST, {
+    id: `hooks-${h.id}`,
+    consequences: { [LAND]: `lands ${h.label}, and your checkout runs its hooks from then on`, [LEAVE]: `nothing is merged; ${later}` },
+  });
+  if (answer === LAND) return ok('');
+  return err(answer === WITHDRAWN || answer === NO_CLIENT ? `${line}; nobody answered the card, so nothing was merged — ${later}` : `nothing was merged — ${later}`);
+};
+
+/** Porcelain's mark for a path git does not track. */
+const UNTRACKED = '?? ';
+
+/** Whether the merge writes `path` or anything under it: an untracked `notes/` is in the way of a merge that adds
+ *  `notes/a.md`, and so is an untracked file `notes`. */
+const writes = (touched: readonly string[], path: string): boolean => {
+  const under = path.endsWith('/') ? path : `${path}/`;
+  return touched.some((t) => t === path || t.startsWith(under));
+};
+
+/** **Untracked, and nothing the merge writes** (S20): why the checkout is in nobody's way, said on the merge's own line.
+ *  Your branch moves up to the merge fast-forward (`merge-into.ts landHere`), which leaves a file it does not write where
+ *  it was. Null where a path is tracked, the merge writes one, or what it writes cannot be read: the card, as ever. */
+const outOfTheWay = async (b: Blocked, paths: readonly string[]): Promise<string | null> => {
+  if (!paths.every((p) => p.startsWith(UNTRACKED))) return null;
+  const touched = await b.touched();
+  if (!touched.ok || paths.some((p) => writes(touched.value, p.slice(NAME_AT)))) return null;
+  const one = paths.length === 1;
+  return `${named(paths)} ${one ? 'is' : 'are'} untracked and the merge writes nothing there, so ${one ? 'it was' : 'they were'} left as ${one ? 'it is' : 'they are'}`;
+};
+
+/** The answer the card was given, done: a commit leaves nothing to put back, a stash its own. */
+const answered = async (b: Blocked, answer: string, paths: readonly string[]): Promise<Result<Cleared, string>> => {
+  if (answer === COMMIT) {
+    const made = await b.commit(commitMessage(b.label));
+    return made.ok ? ok(NOTHING_CLEARED) : made;
+  }
+  if (answer !== STASH) return err(`nothing was merged and nothing was changed — ${plural(paths.length, 'path')} still uncommitted in your checkout`);
+  const stash = await b.stash();
+  return stash.ok ? ok({ said: '', stash: stash.value }) : stash;
+};
+
+/** Read the checkout; where it is dirty, raise the card and do what it was answered with. `ok` means the
+ *  checkout is clear and the merge may go on — including the ordinary case where it was clean and nothing was
+ *  asked at all, and the one where all that is there is untracked and the merge writes none of it (S20); `err` is
+ *  the sentence the person reads, and nothing has been written.
+ *
+ *  With no client attached there is nobody to answer, and `denyAll` resolves every open card with `parked` — so
+ *  an unanswerable card falls through to cancel rather than holding the checkout's lock for ever. */
+export const clearForMerge = async (b: Blocked): Promise<Result<Cleared, string>> => {
+  const read = await b.status();
+  if (!read.ok) return read;
+  const paths = read.value;
+  if (paths.length === 0) return ok(NOTHING_CLEARED);
+  const aside = await outOfTheWay(b, paths);
+  if (aside !== null) return ok({ said: aside, stash: null });
+  if (b.asker === undefined) return err(dirtyRefusal(b.label));
+  const answer = await b.asker.ask(question(b, paths), [COMMIT, STASH, CANCEL], { consequences: consequencesFor(b, paths) });
+  return answered(b, answer, paths);
+};

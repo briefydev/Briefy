@@ -1,0 +1,10 @@
+{"id": "e171-click-paint", "input": "click→paint p95 under 100 ms under the scaled load"}
+{"id": "e171-loop-hold", "input": "no daemon loop hold over 100 ms under the scaled load"}
+{"id": "e171-memory-flat", "input": "daemon, clients and workers resident memory flat over the run"}
+{"id": "e171-leftovers", "input": "no workload process alive after cleanup"}
+{"id": "e171-check-memory", "input": "every check lane at the heaviest check tree weighed within the least machine budget met"}
+{"id": "e171-incident", "input": "the chat held while 13 say --task, 13 /status, /resume→/merge and 129 news come at once: answers p95 under 1 s, p99 under 2 s, none lost, each sender named, a request-id retry filed once, a stale stop stopping nothing"}
+{"id": "e171-record", "input": "the record written with every reading taken"}
+{"id": "e171-idle", "input": "the daemon idles out once its work is over"}
+{"id": "render-100", "input": "E15: 100 tasks reduce in a median of five at most 1 ms/event, with bounded rows and width and every task drawn"}
+{"id": "e171-board", "input": "board input-to-paint cost at 2000 tasks is within 20% of 30 tasks, and at 20000 within 20% of 2000, with no calls; absolute times are reported for a quiet real-terminal check before merge"}

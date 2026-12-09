@@ -1,0 +1,111 @@
+// Both exec CLIs, 0.160.0 and 0.166.0, repeat the session's cumulative usage on resume (2026-11-18).
+// Read the exact session's saved counter before each turn, including a replacement worker's first turn.
+// Compare the stream with the saved total: a CLI reporting a turn's share instead also remains correct.
+import { lstat, readdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { z } from 'zod';
+import type { ThreadEvent } from '@openai/codex-sdk';
+import { recordOf } from '../core/schema.js';
+import { EMPTY_USAGE, type Usage } from '../providers/types.js';
+import { scanBack } from './session-log.js';
+import type { Relayed } from './codex.js';
+
+const count = z.number().nonnegative();
+const counters = z.object({ input_tokens: count, output_tokens: count, cached_input_tokens: count, cache_write_input_tokens: count });
+const record = z.object({ type: z.string().optional(), payload: z.object({ type: z.string(), role: z.string().optional(), turn_id: z.string().optional(), info: z.object({ total_token_usage: z.unknown(), last_token_usage: z.unknown().optional() }).nullish() }) });
+const UNKNOWN = 'Codex usage is unknown for this turn; its spend must not be treated as zero.';
+type Reading = { readonly total: Usage; readonly initial: Usage | null; readonly turn: string; readonly current: boolean };
+const fields = ['input', 'output', 'cacheRead', 'cacheWrite'] as const;
+const usageOf = (value: unknown): Usage | null => {
+  const parsed = counters.safeParse(value);
+  if (!parsed.success) return null;
+  const u = parsed.data;
+  return { input: u.input_tokens, output: u.output_tokens, cacheRead: u.cached_input_tokens, cacheWrite: u.cache_write_input_tokens };
+};
+const delta = (after: Usage, before: Usage): Usage | null => {
+  if (fields.some((key) => after[key] < before[key])) return null;
+  return { input: after.input - before.input, output: after.output - before.output, cacheRead: after.cacheRead - before.cacheRead, cacheWrite: after.cacheWrite - before.cacheWrite };
+};
+const initialOf = (info: { readonly total_token_usage?: unknown; readonly last_token_usage?: unknown }): Usage | null => {
+  const total = usageOf(info.total_token_usage), last = usageOf(info.last_token_usage);
+  return total === null || last === null ? null : delta(total, last);
+};
+const responseItem = (line: z.infer<typeof record>): boolean => line.type === 'response_item' && (line.payload.role === 'assistant' || ['function_call', 'custom_tool_call'].includes(line.payload.type));
+
+/** No newest-file guess: another session in the same home must never become this one's baseline. The folder is
+ *  walked off the daemon's loop (`daemon-loop.test.ts`): a home keeps every session it ever ran. */
+const rollout = async (home: string | null, session: string | null): Promise<string | null> => {
+  if (home === null || session === null) return null;
+  const entries = await readdir(join(home, 'sessions'), { recursive: true, withFileTypes: true }).catch(() => []);
+  const found = entries.find((entry) => entry.isFile() && entry.name.endsWith(`${session}.jsonl`));
+  const file = found === undefined ? null : join(found.parentPath, found.name);
+  return file !== null && (await lstat(file)).isFile() ? file : null;
+};
+
+const reading = async (home: string | null, session: string | null): Promise<Reading | null> => {
+  const file = await rollout(home, session);
+  if (file === null) return null;
+  const state: { total: Usage | null; initial: Usage | null; turn: string; seen: boolean; skipped: boolean; response: boolean } = { total: null, initial: null, turn: '', seen: false, skipped: false, response: false };
+  await scanBack(file, (line) => {
+    const parsed = record.safeParse(recordOf(line));
+    if (!parsed.success) return undefined;
+    const p = parsed.data.payload;
+    if (p.type === 'token_count' && p.info !== undefined && p.info !== null) {
+      if (!state.seen) state.total = usageOf(p.info.total_token_usage);
+      state.seen = true; state.initial = initialOf(p.info); state.response = false;
+    }
+    if (responseItem(parsed.data)) state.response = true;
+    if (p.type !== 'task_started') return undefined;
+    if (!state.seen) { state.skipped = true; return undefined; }
+    state.turn = p.turn_id ?? '';
+    return true;
+  });
+  return state.total === null || state.turn === '' ? null : { total: state.total, initial: state.response ? state.initial : null, turn: state.turn, current: !state.skipped };
+};
+
+const same = (a: Usage, b: Usage): boolean => fields.every((key) => a[key] === b[key]);
+const newlyUsed = (before: Reading | null, after: Reading): Usage | null => {
+  const initial = before?.total ?? after.initial;
+  return initial === null ? null : delta(after.total, initial);
+};
+
+const unknownUsage = (): Relayed => ({ type: 'relayed', events: [{ type: 'error', message: UNKNOWN }] });
+const completedUsage = (o: { readonly before: Reading | null; readonly after: Reading | null; readonly reported: unknown; readonly session: string | null; readonly model: string | null }): Relayed => {
+  const { before, after } = o, reported = usageOf(o.reported);
+  if (after === null || !after.current || before?.turn === after.turn || reported === null) return unknownUsage();
+  // An interrupted first response may save no counter. The next turn's first response supplies its own baseline:
+  // total minus last-request usage. That recovers this turn without inventing a cost for the interrupted one.
+  const used = newlyUsed(before, after);
+  if (used === null || !(same(reported, after.total) || same(reported, used))) return unknownUsage();
+  return { type: 'relayed', events: [{ type: 'usage', usage: used, sourceKey: JSON.stringify(['codex-exec-turn', o.session, after.turn]), contextTokens: null, costUsd: 0, window: null, model: o.model }] };
+};
+
+/** Missing/reset counters are a limitation, never a zero row. Receipts survive a replay or a new worker.
+ *  Awaited before the turn starts: the saved counter read here is the one the turn has not yet added to. */
+type Turn = { completed: boolean; failed: boolean };
+const failedUsage = (turn: Turn, message?: string): readonly Relayed[] => {
+  if (turn.failed) return [];
+  turn.failed = true;
+  const unknown = turn.completed ? [] : [unknownUsage()];
+  return message === undefined ? unknown : [...unknown, { type: 'relayed', events: [{ type: 'error', message }] }];
+};
+export const codexTurnUsage = async (o: { readonly home: string | null; readonly session: string | null; readonly model: string | null }): Promise<(events: AsyncIterable<ThreadEvent>) => AsyncGenerator<ThreadEvent | Relayed>> => {
+  const before = o.session === null ? { total: EMPTY_USAGE, initial: EMPTY_USAGE, turn: '', current: true } : await reading(o.home, o.session);
+  return async function* (events) {
+    let session = o.session;
+    const turn: Turn = { completed: false, failed: false };
+    try {
+      for await (const event of events) {
+        if (event.type === 'thread.started') session = event.thread_id;
+        if (event.type === 'turn.failed' || event.type === 'error') yield* failedUsage(turn);
+        if (event.type !== 'turn.completed') { yield event; continue; }
+        turn.completed = true;
+        yield completedUsage({ before, after: await reading(o.home, session), reported: event.usage, session, model: o.model });
+      }
+    } catch (cause) {
+      // A non-zero SDK exit after turn.failed wraps the reason the vendor already gave.
+      yield* failedUsage(turn, cause instanceof Error ? cause.message : String(cause));
+    }
+    if (!turn.completed && !turn.failed) yield unknownUsage();
+  };
+};

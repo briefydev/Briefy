@@ -1,0 +1,50 @@
+{"id":"e0-01","input":"what does rule R1 say?"}
+{"id":"e0-02","input":"which module owns file12.ts?"}
+{"id":"e0-03","input":"rename the variable x to count in the router"}
+{"id":"e0-04","input":"is the prefix cached on turn two?"}
+{"id":"e0-05","input":"summarise the project card in one line"}
+{"id":"e0-06","input":"add a test for the stats percentile function"}
+{"id":"e0-07","input":"how many modules are in area3?"}
+{"id":"e0-08","input":"what's 17 * 23?"}
+{"id":"e0-09","input":"open a PR that pins Node 24"}
+{"id":"e0-10","input":"list the rules touched by module 5"}
+{"id":"e0-11","input":"why do sessions rotate instead of compacting?"}
+{"id":"e0-12","input":"fix the failing eslint rule in file7.ts"}
+{"id":"e0-13","input":"what is the ttft budget?"}
+{"id":"e0-14","input":"which files were touched on 2026-08-03?"}
+{"id":"e0-15","input":"write a one-line commit subject for adding jscpd"}
+{"id":"e0-16","input":"what does the curator do?"}
+{"id":"e0-17","input":"delegate: measure codex boot time"}
+{"id":"e0-18","input":"is R24 about replies or prompts?"}
+{"id":"e0-19","input":"how many symbols does module 9 export?"}
+{"id":"e0-20","input":"ok thanks"}
+{"id":"e0-21","input":"what is the max file length?"}
+{"id":"e0-22","input":"show me the owner rule of module 13"}
+{"id":"e0-23","input":"start a worktree for branch m1"}
+{"id":"e0-24","input":"which provider has the largest cache minimum?"}
+{"id":"e0-25","input":"one word: are boolean params allowed?"}
+{"id":"e0-26","input":"what changed in module 21?"}
+{"id":"e0-27","input":"run the tests for area2"}
+{"id":"e0-28","input":"how long is the handoff budget?"}
+{"id":"e0-29","input":"which rule forbids boolean parameters?"}
+{"id":"e0-30","input":"draft a commit body for touching R7 and R9"}
+{"id":"e0-31","input":"is area5 bigger than area6?"}
+{"id":"e0-32","input":"summarise modules 0-3 in a table"}
+{"id":"e0-33","input":"fix the flaky test in file4.ts"}
+{"id":"e0-34","input":"what is the p95 first-token budget?"}
+{"id":"e0-35","input":"who owns module 18?"}
+{"id":"e0-36","input":"start a review session on the last diff"}
+{"id":"e0-37","input":"what's the sum of exports across modules 0-4?"}
+{"id":"e0-38","input":"is compaction allowed?"}
+{"id":"e0-39","input":"rename area1 to core"}
+{"id":"e0-40","input":"what does the project card say about file19.ts?"}
+{"id":"e0-41","input":"list the files touched on 2026-08-10"}
+{"id":"e0-42","input":"check quota for the codex worker"}
+{"id":"e0-43","input":"which module exports the most symbols?"}
+{"id":"e0-44","input":"why is the first token budget 500 ms?"}
+{"id":"e0-45","input":"open the board"}
+{"id":"e0-46","input":"how many rules are there?"}
+{"id":"e0-47","input":"delegate: add jscpd to CI"}
+{"id":"e0-48","input":"what does rule R14 cap?"}
+{"id":"e0-49","input":"reply with one word: ready?"}
+{"id":"e0-50","input":"bye"}

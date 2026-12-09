@@ -1,0 +1,281 @@
+import { describe, expect, it, onTestFinished } from 'vitest';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Mode } from '../core/intent.js';
+import { err } from '../core/result.js';
+import { SCRIPTED } from '../evals/scripted.js';
+import { BRIEFY_COAUTHOR } from '../workers/coauthor.js';
+import { commitFiles, fixtureRepo, gitIn, headSha, workedCheckout } from '../workers/fixture.js';
+import { advanceBranch } from '../workers/head.js';
+import { unjailed } from '../workers/jail.js';
+import { emptyCheckpoint, emptyReport, NO_REPORT, type WorkerOutput } from '../workers/report.js';
+import type { Capability, WorkerEvent } from '../workers/adapter.js';
+import { keepReported, salvaged } from './salvage.js';
+import { leg } from './legs.js';
+import { bootHarness, keepRule } from './fixture.js';
+import { legProgress } from './task-fixture.js';
+
+/** A real detached task checkout and leg, with only the worker's stream scripted. No helper commits its report. */
+const reportedTask = async (o: { readonly mode?: Mode; readonly answer?: true; readonly attribution?: string; readonly subject?: string; readonly files?: Readonly<Record<string, string>>; readonly capability?: Capability } = {}) => {
+  const repo = await fixtureRepo({ ...o.files, 'a.txt': 'before\n', 'gone.txt': 'remove\n', 'from.txt': 'rename\n', 'AGENTS.md': 'Keep the public API.\n', '.briefy.json': JSON.stringify({ checks: [], attribution: o.attribution ?? 'none', identity: 'Project Helper <helper@example.test>' }) }, o.subject ?? 'Keep the base');
+  gitIn(repo, ['config', 'user.name', 'Project Owner']);
+  gitIn(repo, ['config', 'user.email', 'owner@example.test']);
+  const { w } = await workedCheckout('fix/report-save', { repo });
+  const h = bootHarness(repo), mode = o.mode ?? 'implement';
+  onTestFinished(() => { h.store.close(); });
+  h.store.ensureTask('7', 'Update a.txt', mode);
+  let ending: WorkerOutput | null = emptyReport({ summary: 'Keep the update' });
+  const p = { ...legProgress('7', {
+    taskId: '7', worktree: w, mode, adapter: SCRIPTED.id, model: 'chosen-model', jail: unjailed(), port: 0, warm: false,
+    ...(o.answer === undefined ? {} : { answer: o.answer }),
+    worker: {
+      id: 'report-worker', capability: o.capability ?? SCRIPTED, interrupt: () => Promise.resolve(), close: () => Promise.resolve(),
+      async *send(): AsyncGenerator<WorkerEvent> { await Promise.resolve(); yield ending === null ? { type: 'error', message: NO_REPORT } : { type: 'output', output: ending }; },
+    },
+  }), briefId: 'signed-brief' };
+  return { h, p, repo, w, send: (output: WorkerOutput | null = ending) => { ending = output; return leg(h, p, { input: 'Update a.txt', onAlert: () => undefined }); } };
+};
+
+it('saves before normalizing the report, keeps file notes, follows HEAD and runs no checkout hooks', async () => {
+  const t = await reportedTask();
+  writeFileSync(join(t.w.path, 'a.txt'), 'after\n');
+  writeFileSync(join(t.w.path, 'new.txt'), 'new\n');
+  rmSync(join(t.w.path, 'gone.txt'));
+  gitIn(t.w.path, ['mv', 'from.txt', 'to.txt']);
+  const own = join(t.w.path, 'AGENTS.md');
+  writeFileSync(own, readFileSync(own, 'utf8').replace('Keep the public API.', 'Keep the public API and its types.'));
+  const fired = join(t.repo, 'hook-fired');
+  for (const hook of ['pre-commit', 'prepare-commit-msg', 'commit-msg', 'post-commit', 'post-index-change', 'reference-transaction'])
+    writeFileSync(join(t.repo, '.git', 'hooks', hook), `#!/bin/sh\ntouch '${fired}'\nexit 1\n`, { mode: 0o755 });
+  const ran = await t.send(emptyReport({ summary: 'Save the edited files', changes: [{ path: 'a.txt', kind: 'modified', note: 'Preserve this explanation' }, { path: 'imaginary.txt', kind: 'added', note: 'not written' }] }));
+  expect(ran.error).toBeNull();
+  expect(ran.kept).toBe(headSha(t.w.path));
+  expect(existsSync(fired)).toBe(false);
+  expect(ran.output).toMatchObject({ kind: 'report', unheld: ['imaginary.txt'] });
+  if (ran.output?.kind !== 'report') throw new Error('the saved report was lost');
+  expect(ran.output.changes).toContainEqual({ path: 'a.txt', kind: 'modified', note: 'Preserve this explanation', added: 1, removed: 1 });
+  const kinds = ran.output.changes.map(({ path, kind }) => [path, kind]);
+  for (const changed of [['gone.txt', 'deleted'], ['new.txt', 'added']]) expect(kinds).toContainEqual(changed);
+  expect(gitIn(t.w.path, ['show', 'HEAD:AGENTS.md'])).toBe('Keep the public API and its types.');
+  expect(gitIn(t.w.path, ['rev-list', '--count', `${t.w.base}..HEAD`])).toBe('1');
+  expect(gitIn(t.w.path, ['log', '-1', '--format=%an <%ae>%n%cn <%ce>'])).toBe('Project Owner <owner@example.test>\nProject Owner <owner@example.test>');
+  expect(gitIn(t.w.path, ['log', '-1', '--format=%B'])).toBe('Save the edited files');
+  expect((await advanceBranch(t.w)).ok).toBe(true);
+  expect(gitIn(t.repo, ['rev-parse', t.w.branch])).toBe(headSha(t.w.path));
+  expect(gitIn(t.repo, ['rev-parse', 'main'])).toBe(t.w.base);
+});
+
+// The third walk, 2026-11-28: the user's history read `add single HTML page and tested page-logic module for the we…` —
+// a report's headline cut mid-word under a `…`. A subject is a whole short phrase, the whole headline under it.
+it('commits a long headline under a whole subject, the headline whole as its body', async () => {
+  const t = await reportedTask();
+  writeFileSync(join(t.w.path, 'a.txt'), 'after\n');
+  const headline = 'Save the edited files with their notes kept, and the page-logic module for the web view';
+  expect((await t.send(emptyReport({ summary: headline }))).error).toBeNull();
+  expect(gitIn(t.w.path, ['log', '-1', '--format=%B'])).toBe(`Save the edited files with their notes kept\n\n${headline}`);
+});
+
+type Reported = Awaited<ReturnType<typeof reportedTask>>;
+/** The message of the commit a report made of a new edit, the worker's own wording in it. */
+const committedAs = async (t: Reported, commit: string): Promise<string> => {
+  writeFileSync(join(t.w.path, 'a.txt'), `${commit}\n`);
+  expect((await t.send(emptyReport({ summary: 'Keep the update', commit }))).error).toBeNull();
+  return gitIn(t.w.path, ['log', '-1', '--format=%B']);
+};
+
+// The final race, 2026-12-03: Briefy worded each task's commit from its headline, the repo's hook asked the body for an
+// ID, and five landings titled by those commits were refused. The worker read the repo: its wording is the commit's.
+// No hook is asked at the report (the third read): the worker's own report would start a program outside its jail.
+it('commits with the worker’s own message where it reads as one, runs no hook for it, and else words it from the headline', async () => {
+  const t = await reportedTask();
+  const fired = join(t.repo, 'hook-fired');
+  writeFileSync(join(t.repo, '.git', 'hooks', 'commit-msg'), `#!/bin/sh\ntouch '${fired}'\nexit 1\n`, { mode: 0o755 });
+  const own = 'Update the note\n\nThe old note was stale.\n\nRefs: SHOP-41';
+  expect(await committedAs(t, own)).toBe(own);
+  expect(await committedAs(t, 'Update the note\r\n\r\nRefs: SHOP-42\n')).toBe('Update the note\n\nRefs: SHOP-42');
+  const untaken = ['Update the note\nRefs: SHOP-41', `${'Update the note and '.repeat(4)}\n\nRefs: SHOP-41`, `Update the note\n\n${'long '.repeat(900)}`, 'Update the note\n\nA \0 byte', ' \n', ''];
+  for (const commit of untaken) expect(await committedAs(t, commit)).toBe('Keep the update');
+  expect(existsSync(fired)).toBe(false);
+});
+
+it('writes Briefy’s lines itself, whatever the worker’s message says of them', async () => {
+  const t = await reportedTask({ attribution: 'model' });
+  expect(await committedAs(t, 'Update the note\n\nRefs: SHOP-41\nBriefy-Task: 99\nBriefy-Model: another')).toBe('Update the note\n\nRefs: SHOP-41\nBriefy-Task: 7\nBriefy-Brief: signed-brief\nBriefy-Model: chosen-model');
+});
+
+it('takes a subject only as the repo’s history writes them: a plain one never stands where the convention is kept', async () => {
+  const t = await reportedTask({ subject: 'chore: keep the base' });
+  expect(await committedAs(t, 'Update the note\n\nRefs: SHOP-41')).toBe('fix: Keep the update');
+  expect(await committedAs(t, 'fix(notes): update the note\n\nRefs: SHOP-41')).toBe('fix(notes): update the note\n\nRefs: SHOP-41');
+});
+
+it('accepts worker-created commits and repeated reports without adding empty commits', async () => {
+  const t = await reportedTask();
+  await commitFiles(t.w.path, { 'a.txt': 'already committed\n' }, 'Save the worker change');
+  const before = headSha(t.w.path);
+  for (let turn = 0; turn < 2; turn += 1) expect((await t.send()).error).toBeNull();
+  expect(headSha(t.w.path)).toBe(before);
+  expect(gitIn(t.w.path, ['rev-list', '--count', `${t.w.base}..HEAD`])).toBe('1');
+});
+
+it('retains checkpoint work on disk and saves it at the next reported ending', async () => {
+  const t = await reportedTask();
+  writeFileSync(join(t.w.path, 'a.txt'), 'from the checkpoint\n');
+  const cp = emptyCheckpoint({ goal: 'Update a.txt', done: ['write the file'], remaining: ['report it'] });
+  expect((await t.send(cp)).output).toEqual(cp);
+  expect(headSha(t.w.path)).toBe(t.w.base);
+  expect(readFileSync(join(t.w.path, 'a.txt'), 'utf8')).toBe('from the checkpoint\n');
+  expect((await t.send(emptyReport({ summary: 'Keep checkpoint work' }))).error).toBeNull();
+  expect(gitIn(t.w.path, ['show', 'HEAD:a.txt'])).toBe('from the checkpoint');
+});
+
+// Only an implement task claims committed work (`verify.ts`, `task-completion.ts completionTidy`): a run task that
+// changed a lockfile, an investigation or a browse reports and commits nothing, as a review and an answer do.
+it.each([{ mode: 'review' as const }, { answer: true as const }, { mode: 'run' as const }, { mode: 'investigate' as const }, { mode: 'browse' as const }])('does not commit for a session that commits nothing: %j', async (options) => {
+  const t = await reportedTask(options);
+  writeFileSync(join(t.w.path, 'a.txt'), 'left for the read-only verifier\n');
+  await t.send();
+  expect(headSha(t.w.path)).toBe(t.w.base);
+  expect(readFileSync(join(t.w.path, 'a.txt'), 'utf8')).toContain('left for the read-only verifier');
+});
+
+// A good report must not fail on a path `git add` refuses: the worker's own commit used to carry each of these. The
+// file stays on disk, ignored; the commit holds the deletion the worker staged.
+it.each([
+  { name: 'a file it untracked', files: {}, ignored: 'gone.txt', before: (dir: string) => { gitIn(dir, ['rm', '--cached', '-q', 'gone.txt']); }, keeps: ['.gitignore'] },
+  { name: 'a secret-named file it untracked', files: { '.env': 'TOKEN=fixture\n' }, ignored: '.env', before: (dir: string) => { gitIn(dir, ['rm', '--cached', '-q', '.env']); }, keeps: ['.gitignore'] },
+  { name: 'the old name of a rename, written again', files: {}, ignored: 'from.txt', before: (dir: string) => { gitIn(dir, ['mv', 'from.txt', 'to.txt']); writeFileSync(join(dir, 'from.txt'), 'local only\n'); }, keeps: ['.gitignore', 'to.txt'] },
+])('saves the deletion the worker staged where it also ignored $name', async ({ files, ignored, before, keeps }) => {
+  const t = await reportedTask({ files });
+  before(t.w.path);
+  const onDisk = readFileSync(join(t.w.path, ignored), 'utf8');
+  writeFileSync(join(t.w.path, '.gitignore'), `${ignored}\n`);
+  expect((await t.send()).error).toBeNull();
+  const kept = gitIn(t.w.path, ['ls-tree', '-r', '--name-only', 'HEAD']).split('\n');
+  for (const path of keeps) expect(kept).toContain(path);
+  expect(kept).not.toContain(ignored);
+  expect(readFileSync(join(t.w.path, ignored), 'utf8')).toBe(onDisk);
+});
+
+it('saves a rules file the worker rewrote whole, without the block Briefy wrote into it', async () => {
+  const t = await reportedTask();
+  writeFileSync(join(t.w.path, 'AGENTS.md'), 'Keep the public API, rewritten whole.\n');
+  const ran = await t.send();
+  expect(ran.error).toBeNull();
+  expect(gitIn(t.w.path, ['show', 'HEAD:AGENTS.md'])).toBe('Keep the public API, rewritten whole.');
+});
+
+// Workers are no longer asked to commit, so a worker that finished and ended without a report has no commit of its
+// own for the rescue to judge (`salvage.ts salvaged`). Its work is saved first; a read-only session's still is not.
+it('saves the work a worker left without a report, so the rescue has it to judge', async () => {
+  const t = await reportedTask();
+  writeFileSync(join(t.w.path, 'a.txt'), 'finished, never reported\n');
+  const ran = await t.send(null);
+  expect(ran.output).toBeNull();
+  expect(ran.error).toBe(NO_REPORT);
+  expect(ran.kept).toBe(headSha(t.w.path));
+  expect(gitIn(t.w.path, ['show', 'HEAD:a.txt'])).toBe('finished, never reported');
+  expect(gitIn(t.w.path, ['rev-list', '--count', `${t.w.base}..HEAD`])).toBe('1');
+  const rescued = await salvaged(err(NO_REPORT), { cwd: t.w.path, base: t.w.base, tested: '' });
+  expect(rescued).toMatchObject({ ok: true, value: { confidence: 0, changes: [{ path: 'a.txt', kind: 'modified' }] } });
+  const review = await reportedTask({ mode: 'review' });
+  writeFileSync(join(review.w.path, 'a.txt'), 'a reviewer changes nothing\n');
+  expect((await review.send(null)).error).toBe(NO_REPORT);
+  expect(headSha(review.w.path)).toBe(review.w.base);
+});
+
+it('carries only the attribution and identity the owner selected', async () => {
+  const t = await reportedTask({ attribution: 'model' });
+  keepRule(t.h, 'allow co-author lines', t.repo);
+  writeFileSync(join(t.w.path, 'a.txt'), 'credited\n');
+  expect((await t.send()).error).toBeNull();
+  const body = gitIn(t.w.path, ['log', '-1', '--format=%B']);
+  for (const line of ['Briefy-Task: 7', 'Briefy-Brief: signed-brief', 'Briefy-Model: chosen-model']) expect(body).toContain(line);
+  expect(body).toContain(`${BRIEFY_COAUTHOR.slice(0, BRIEFY_COAUTHOR.indexOf(':'))}: Project Helper <helper@example.test>`);
+});
+
+it('holds a failed save and preserves staged secrets and the task files', async () => {
+  const t = await reportedTask();
+  writeFileSync(join(t.w.path, '.env'), 'SECRET=fixture\n');
+  gitIn(t.w.path, ['add', '.env']);
+  writeFileSync(join(t.w.path, 'a.txt'), 'still here\n');
+  const ran = await t.send();
+  expect(ran.output).toBeNull();
+  expect(ran.error).toContain('excluded files are staged');
+  expect(headSha(t.w.path)).toBe(t.w.base);
+  expect(gitIn(t.w.path, ['show', ':.env'])).toBe('SECRET=fixture');
+  expect(readFileSync(join(t.w.path, 'a.txt'), 'utf8')).toBe('still here\n');
+});
+
+it('does not save for an aborted turn or a replaced owner', async () => {
+  const t = await reportedTask();
+  writeFileSync(join(t.w.path, 'a.txt'), 'retained after stop\n');
+  const stop = new AbortController(); stop.abort();
+  expect((await keepReported(t.h, t.p, emptyReport(), stop.signal)).ok).toBe(false);
+  const replaced = { ...t.p, lease: { ...t.p.lease, ownerCheck: () => err('owner replaced') } };
+  expect(await keepReported(t.h, replaced, emptyReport(), new AbortController().signal)).toEqual(err('owner replaced'));
+  expect(headSha(t.w.path)).toBe(t.w.base);
+});
+
+// The owner, 2026-11-25: on the default dial a task filed to read starts on a whole-session route with no card, as a
+// build task does, "and Briefy says so if it changed files". Nothing here changes what becomes of those files.
+describe('a task filed to read that left tracked files changed', () => {
+  /** A route whose one approval covers the whole session: no call after it is ruled, so no call can say the filing. */
+  const WHOLE_SESSION: Capability = { ...SCRIPTED, controls: { ...SCRIPTED.controls, permissions: 'at-spawn' } };
+  const FILED = {
+    investigate: 'an investigate task is filed to read and report, not to change the checkout',
+    browse: 'a browse task is filed to drive a browser, not to change the checkout',
+    run: "a run task is filed to run the project's own tooling, not to change the checkout",
+  } as const;
+  const UNCOMMITTED = 'none is committed or landed by this report';
+  const COMMITTED = 'they can land with its planned work, or on /merge';
+
+  /** The task above with its events written to the store as the daemon writes them, and the filing lines it was told. */
+  const filedTo = async (mode: Mode, capability: Capability = WHOLE_SESSION) => {
+    const t = await reportedTask({ mode, capability });
+    t.h.bus.subscribe((e) => void t.h.store.appendEvent(e));
+    return { ...t, said: () => t.h.seen.flatMap((e) => (e.type === 'task.alert' && e.kind === 'misfiled' ? [`#${e.taskId} ${e.detail}`] : [])) };
+  };
+  const edit = (dir: string, path: string): void => { writeFileSync(join(dir, path), `changed by a task filed to read: ${path}\n`); };
+
+  it.each(['investigate', 'browse', 'run'] as const)('says once how many files a %s task left uncommitted, and that its report commits and lands none', async (mode) => {
+    const t = await filedTo(mode);
+    edit(t.w.path, 'a.txt');
+    edit(t.w.path, 'staged.txt');
+    gitIn(t.w.path, ['add', 'staged.txt']);
+    edit(t.w.path, 'build-output.log');
+    for (let report = 0; report < 2; report += 1) expect((await t.send()).error).toBeNull();
+    expect(t.said()).toEqual([`#7 ${FILED[mode]} — it left 2 changed files uncommitted in its checkout: ${UNCOMMITTED}`]);
+    // What becomes of them is as it was: nothing committed, nothing taken back.
+    expect([headSha(t.w.path), gitIn(t.w.path, ['diff', '--name-only', 'HEAD'])]).toEqual([t.w.base, 'a.txt\nstaged.txt']);
+  });
+
+  it('says what its own commits changed, which its branch holds unchecked', async () => {
+    const t = await filedTo('investigate');
+    await commitFiles(t.w.path, { 'a.txt': 'committed by a task filed to read\n' }, 'Change a file');
+    expect((await t.send()).error).toBeNull();
+    expect(t.said()).toEqual([`#7 ${FILED.investigate} — its commits changed 1 file, kept on its branch unchecked: ${COMMITTED}`]);
+  });
+
+  it('says both in the one line where it committed some and left others', async () => {
+    const t = await filedTo('run');
+    await commitFiles(t.w.path, { 'a.txt': 'committed\n', 'b.txt': 'committed too\n' }, 'Change two files');
+    edit(t.w.path, 'gone.txt');
+    expect((await t.send()).error).toBeNull();
+    expect(t.said()).toEqual([`#7 ${FILED.run} — it left 1 changed file uncommitted in its checkout: ${UNCOMMITTED}; its commits changed 2 files, kept on its branch unchecked: ${COMMITTED}`]);
+  });
+
+  it('says nothing of a task that changed nothing, or only wrote files git does not track', async () => {
+    const clean = await filedTo('investigate'), built = await filedTo('run');
+    edit(built.w.path, 'coverage.txt');
+    for (const t of [clean, built]) expect((await t.send()).error).toBeNull();
+    expect([clean.said(), built.said()]).toEqual([[], []]);
+  });
+
+  it.each([{ mode: 'implement' as const }, { mode: 'review' as const }, { mode: 'investigate' as const, capability: SCRIPTED }])('says nothing where each call is ruled, or the filing is to build or to judge: %j', async ({ mode, capability }) => {
+    const t = await filedTo(mode, capability);
+    edit(t.w.path, 'a.txt');
+    await t.send();
+    expect(t.said()).toEqual([]);
+  });
+});

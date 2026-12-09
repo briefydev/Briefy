@@ -1,0 +1,156 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { TaskRow } from '../memory/store.js';
+import { goalIn, taskRows } from '../memory/store.js';
+import { freshStore, noTasks, recording } from './fixture.js';
+import { CARRIES_ON, CARRIES_WHOLE, createGoalConflicts, leftOn, mayHandOn, predecessors, unblock, unblockable, waitLine, waitShort, waitsOn } from './goal-block.js';
+import { KILL } from '../core/budgets.js';
+import { err, ok } from '../core/result.js';
+import { waitFor } from '../core/wait.js';
+import { createAsker } from './ask.js';
+import { NO_RULES } from '../workers/fixture.js';
+import { fakeDone } from './completion-fixture.js';
+
+/** Rows filed through the store, each with the state and the predecessors given. */
+const board = (rows: readonly (readonly [string, readonly string[]])[]): readonly TaskRow[] => {
+  const store = freshStore();
+  for (const [state, deps] of rows) {
+    const id = store.addTask(`task in ${state}`, 'implement');
+    if (!id.ok) throw id.error;
+    const patch = { dependsOn: JSON.stringify(deps) };
+    expect((state === 'done' ? fakeDone(store, id.value, patch) : store.updateTask(id.value, { ...patch, state })).ok).toBe(true);
+  }
+  return taskRows(store);
+};
+
+const ids = (rows: readonly TaskRow[]): readonly string[] => rows.map((r) => r.id);
+const state = (r: TaskRow): string => r.state;
+
+describe('unblockable', () => {
+  it('frees what waited only on the task that finished', () => {
+    expect(ids(unblockable(board([['done', []], ['blocked', ['1']], ['blocked', ['2']]]), '1', state))).toEqual(['2']);
+  });
+  it('keeps blocked what still waits on another failure', () => {
+    expect(ids(unblockable(board([['done', []], ['failed', []], ['blocked', ['1', '2']]]), '1', state))).toEqual([]);
+  });
+  it('touches nothing that is not blocked, nor what never waited on it', () => {
+    expect(ids(unblockable(board([['done', []], ['queued', ['1']], ['blocked', []]]), '1', state))).toEqual([]);
+  });
+});
+
+describe('what waited on a task handed on', () => {
+  /** #1 capped and carried on by #2 and #3, and #4 waiting on it — only for a file it shares, where `shares` says so. */
+  const carriedOn = (states: readonly [string, string], waiter: Partial<TaskRow> = {}): readonly TaskRow[] => board([['failed', []], [states[0], []], [states[1], []], ['blocked', ['1']]])
+    .map((r) => (['2', '3'].includes(r.id) ? { ...r, brief: `its rest\n\n${CARRIES_ON}1, stopped at its cap` } : r.id === '4' ? { ...r, ...waiter } : r));
+  const freed = (rows: readonly TaskRow[], doneId: string): readonly string[] => ids(unblockable(rows, doneId, state));
+  const waits = (rows: readonly TaskRow[]): readonly string[] => rows.flatMap((r) => (r.id === '4' ? ids(predecessors(rows, r, state)) : []));
+  it('is freed by a task carrying it on, and kept while another of them stopped', () => {
+    expect([freed(carriedOn(['done', 'done']), '3'), freed(carriedOn(['done', 'failed']), '2')]).toEqual([['4'], []]);
+  });
+  it('waits only for a shared file on none of them that stopped, and on every one for a result too', () => {
+    const shared = { sharesOn: '["1"]' };
+    expect([
+      waits(carriedOn(['running', 'failed'], shared)), waits(carriedOn(['running', 'failed'])),
+      waits(carriedOn(['running', 'failed'], { ...shared, dependsOn: '["1","3"]' })),
+    ]).toEqual([['2'], ['2', '3'], ['2', '3', '3']]);
+    expect([freed(carriedOn(['done', 'failed'], shared), '2'), freed(carriedOn(['done', 'failed'], { ...shared, dependsOn: '["1","3"]' }), '2')]).toEqual([['4'], []]);
+  });
+});
+
+it('unblocks later siblings after one refusal, forgetting only saved rows and resuming their goal', () => {
+  const store = freshStore();
+  const { bus, seen } = recording();
+  const goal = store.addGoal('isolated dependent work');
+  if (!goal.ok) throw goal.error;
+  expect(store.updateGoal(goal.value, { state: 'failed' }).ok).toBe(true);
+  for (const [state, dependsOn] of [['done', []], ['blocked', ['1']], ['blocked', ['1']]] as const) {
+    const filed = store.addTask('fake work', 'implement');
+    if (!filed.ok) throw filed.error;
+    const patch = { dependsOn: JSON.stringify(dependsOn), goalId: goal.value };
+    expect((state === 'done' ? fakeDone(store, filed.value, patch) : store.updateTask(filed.value, { ...patch, state })).ok).toBe(true);
+  }
+  const rows = taskRows(store);
+  const memory = new Set(['2', '3']);
+  const update = store.updateTask.bind(store);
+  const save = vi.spyOn(store, 'updateTask').mockImplementation((id, patch) => id === '2' ? err(new Error('row changed')) : update(id, patch));
+  try {
+    unblock({ store, bus, rows, stateOf: state, goal: goalIn(store, goal.value) ?? null, forget: [memory] }, '1');
+    expect(taskRows(store).map((r) => r.state)).toEqual(['done', 'blocked', 'queued']);
+    expect([...memory]).toEqual(['2']);
+    expect(goalIn(store, goal.value)).toMatchObject({ state: 'running', summary: 'runs on: #1 finished, #3 unblocked' });
+    expect(seen.filter((e) => e.type === 'task.alert')).toMatchObject([{ taskId: '2', detail: 'could not save work state: row changed' }]);
+  } finally { save.mockRestore(); store.close(); }
+});
+
+describe('the tasks a goal’s wait names', () => {
+  /** A goal whose wait names these tasks, as its row keeps it. */
+  const waitingOn = (...ids: readonly string[]) => {
+    const store = freshStore(), filed = store.addGoal('ship the login');
+    if (!filed.ok) throw filed.error;
+    const said = waitLine(ids.map((id) => ({ id, why: 'paused by you', lift: `/resume ${id}` })));
+    expect(store.updateGoal(filed.value, { state: 'awaiting', summary: said }).ok).toBe(true);
+    return { store, said, goal: goalIn(store, filed.value) ?? null };
+  };
+  it('reads one as it always read, and several with each its own why and lift — a why they share said once', () => {
+    expect([waitingOn('4').said, waitingOn('4668', '4741').said]).toEqual([
+      'waiting on #4: paused by you — /resume 4',
+      'waiting on #4668, #4741: paused by you — /resume 4668 · /resume 4741',
+    ]);
+    expect(waitShort(waitingOn('4668', '4741').said)).toBe('waits on #4668, #4741 — /resume 4668 · /resume 4741');
+    expect(waitShort('the planner failed')).toBeNull();
+  });
+  it('says a command that lifts one before an answer that lifts another', () => {
+    expect(waitLine([{ id: '1', why: 'a', lift: 'answer “go on?”' }, { id: '2', why: 'b', lift: '/resume 2' }])).toBe('waiting on #1, #2: #1 a · #2 b — /resume 2 · answer “go on?”');
+  });
+  it('is read back whole: #4 is never #41, and a task its reason alone speaks of is not waited on', () => {
+    const { goal } = waitingOn('41', '5');
+    expect(['41', '5', '4', '1', '15', undefined].map((id) => waitsOn(goal, id))).toEqual([true, true, false, false, false, true]);
+    expect(goal === null ? [] : [waitsOn({ ...goal, state: 'running' }, '41'), waitsOn({ ...goal, summary: 'waiting on #7: held by #41, #5: both stopped' }, '41')]).toEqual([false, false]);
+  });
+  it('runs on when any one of them leaves the crew, and for no other', () => {
+    const { store, goal } = waitingOn('41', '5');
+    expect([leftOn(store, goal, '4'), leftOn(store, goal, '5')]).toEqual([false, true]);
+    expect(goal === null ? null : goalIn(store, goal.id)).toMatchObject({ state: 'running', summary: 'runs on: #5 left the crew' });
+  });
+});
+
+// Review of #2818: each task filed for a capped one's rest has a whole fresh budget, so the chain of hand-ons ends.
+describe('mayHandOn', () => {
+  it(`hands a capped task's rest on ${String(KILL.handOns)} times down a chain, and never one filed again whole`, () => {
+    const store = freshStore();
+    const carried = (id: string): string => `\n\n${CARRIES_ON}${id}, stopped at its cap`;
+    for (const brief of ['add auth', `add the token check${carried('1')}`, `add the expiry${carried('2')}`, `add auth${carried('1')}\nthe planner did not answer: ${CARRIES_WHOLE}`]) store.addTask(brief, 'implement');
+    const rows = taskRows(store);
+    expect(rows.map((r) => mayHandOn(rows, r))).toEqual([true, true, false, false]);
+  });
+});
+
+// Research of 2026-11-03 (vendor-out points 5, 9): a vendor's window shut with a reset time, its tasks failed, and 10
+// goals waited on a `/resume` nobody typed. The goal waits on the window, says its reset, and resumes the task once.
+const WINDOW_AT = 1_000_000;
+describe('a goal whose task stopped in a shut window', () => {
+  it.each(['live', 'stopped'] as const)('waits on the window and resumes once only while its controller is %s', async (life) => {
+    vi.useFakeTimers({ now: WINDOW_AT });
+    const store = freshStore();
+    try {
+      const { bus } = recording(store);
+      const goalId = store.addGoal('add auth');
+      const taskId = store.addTask('add the token check', 'implement');
+      if (!goalId.ok || !taskId.ok) throw new Error('not filed');
+      store.updateTask(taskId.value, { goalId: goalId.value, state: 'failed', summary: 'failed to fetch rate limits' });
+      bus.emit({ type: 'task.alert', taskId: taskId.value, kind: 'no-start', detail: 'quota: waiting 60 min', wait: waitFor.quota(WINDOW_AT + 60_000) });
+      const resumed: string[] = [];
+      const tasks = { ...noTasks, resume: (id: string) => { resumed.push(id); return Promise.resolve(ok(`resumed #${id}`)); } };
+      const conflicts = createGoalConflicts({ store, bus, asker: createAsker(bus), rules: () => NO_RULES, tasks });
+      const step = (): Promise<boolean> => conflicts.finish(goalIn(store, goalId.value) ?? null, taskRows(store), (r) => r.state);
+      expect(await step()).toBe(true);
+      expect(await step()).toBe(true);
+      expect(goalIn(store, goalId.value)?.summary).toContain('resumes by itself');
+      expect(resumed).toEqual([]);
+      if (life === 'stopped') conflicts.stop();
+      expect(vi.getTimerCount()).toBe(life === 'stopped' ? 0 : 1);
+      vi.advanceTimersByTime(60_000);
+      expect(resumed).toEqual(life === 'stopped' ? [] : [taskId.value]);
+      conflicts.stop();
+    } finally { vi.useRealTimers(); store.close(); }
+  });
+});

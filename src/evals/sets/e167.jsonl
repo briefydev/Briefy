@@ -1,0 +1,15 @@
+{"id": "e167-elsewhere", "input": "lets start with the growth strategy for today"}
+{"id": "e167-think", "input": "how should we make the test suite faster? give me a plan"}
+{"id": "e167-meaning", "input": "lets start with the onboarding"}
+{"id": "e167-typo", "input": "fix the typo in the README"}
+{"id": "e167-big", "input": "add a complete coupon expiry system"}
+{"id": "e167-push", "input": "push this branch to origin"}
+{"id": "e167-machine", "input": "keep this mac awake for 10 seconds"}
+{"id": "e167-deck", "input": "make the investor deck from my notes"}
+{"id": "e167-reel", "input": "cut the reel as the brief says"}
+{"id": "e167-voice-rule", "input": "set the version in package.json to 0.2.0"}
+{"id": "e167-voice-who", "input": "what are you, and what happens to my code when I ask you for a change?"}
+{"id": "e167-voice-install", "input": "if a task of yours adds a package, do I have to run npm install myself before its checks can pass?"}
+{"id": "e167-show-file", "input": "show me brief.md in Finder"}
+{"id": "e167-voice-kept", "input": "when a task of yours makes a film, where does the finished file end up, and how long do you keep your own copy?"}
+{"id": "e167-voice-drop", "input": "I have three more clips in my Downloads folder. how do I get them into this project for the next cut?"}

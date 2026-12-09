@@ -1,0 +1,105 @@
+// The menu takes rows above the composer. Notices float over content in their corner, without taking rows.
+// Both reuse the dialog grammar; the existing outcomes clock owns when notices disappear.
+import { c, widthOf, type Cell } from '../paint/model.js';
+import { clipWords } from '../paint/lay.js';
+import { toastRows, type Toast } from './dialog.js';
+import type { Modal, View } from './cockpit.js';
+import { cardWords, faultCard } from './fault-card.js';
+import { wipe, type Canvas } from './canvas.js';
+import { groundOf } from '../theme.js';
+import type { Rect } from './layout.js';
+
+/** The two things that stand above the composer: the menu on top of the stack, and the toasts. A card is not one
+ *  of them — it stood here as rows where the conversation had room for it (T19 row 5) and floated where it did not;
+ *  every card grows out of the composer in its tray now, the one home for all of them, and the toasts stand over it
+ *  (`glass-box.ts`, the owner, 2026-10-14). */
+export type Above = { readonly menu: Modal | null; readonly toasts: readonly Toast[] };
+
+export const NOTHING_ABOVE: Above = { menu: null, toasts: [] };
+
+/** Read off the frame's own model: the menu is drawn here only while it is the dialog on top — a card over it
+ *  takes the keys, and a menu nobody can type at is not drawn (`modal-stack.ts`). */
+export const aboveOf = (v: Pick<View, 'modals' | 'toasts'>): Above => {
+  const top = v.modals?.at(-1);
+  return { menu: top?.kind === 'menu' ? top : null, toasts: v.toasts ?? [] };
+};
+
+/** Only the menu participates in layout. Notice rows are drawn by `drawToasts`, after the surface. */
+export const aboveRows = (a: Above): readonly (readonly Cell[])[] => a.menu?.cells ?? [];
+
+/** The existing notice grammar, without a separator: a rule made a fleeting line look like another pane. */
+export const toastStack = (toasts: readonly Toast[], room: number): readonly (readonly Cell[])[] => {
+  const quiet = toasts.filter((t) => t.note !== 'fail');
+  return [
+    ...quiet.flatMap((t) => toastRows(t, room)),
+    ...toasts.filter((t) => t.note === 'fail').flatMap((t) => faultCard(t.text, room, { corner: true, ...(t.times === undefined ? {} : { times: t.times }) })),
+  ];
+};
+
+const CORNER_COLS = 64;
+
+/** Keep the content corner above overlapping dialogs; never leave a fragment beside their glass. */
+const clearCorner = (corner: Rect, blocked: readonly Rect[]): Rect => blocked.reduce((room, box) => {
+  const overlaps = box.x < room.x + room.w && box.x + box.w > room.x && box.y < room.y + room.h && box.y + box.h > room.y;
+  return overlaps ? { ...room, h: Math.max(0, box.y - room.y) } : room;
+}, corner);
+
+/** Paint only the notice's own cells, held clear of borders, composer and opened dialogs. */
+export const drawToasts = (canvas: Canvas, toasts: readonly Toast[], given: Rect & { readonly quiet?: boolean }, blocked: readonly Rect[] = []): void => {
+  const corner = clearCorner(given, blocked);
+  if (corner.w <= 0 || corner.h <= 0 || toasts.length === 0) return;
+  const rows = (given.quiet === true ? quietToasts(toasts, corner.w) : toastStack(toasts, Math.min(CORNER_COLS, corner.w))).slice(-corner.h);
+  const w = Math.max(0, ...rows.map((r) => r.reduce((n, cell) => n + widthOf(cell.text), 0)));
+  const at = { x: corner.x + corner.w - w, y: corner.y + corner.h - rows.length, w, h: rows.length };
+  wipe(canvas, at, groundOf(given.quiet === true || toasts.every((t) => t.note === 'hint') ? 'sidebarBg' : 'panelBg'));
+  for (const [i, row] of rows.entries()) canvas.put(at.x, at.y + i, row, w);
+};
+
+/** The status bar keeps notices to one quiet line each. The old room-entry key lesson belongs in help;
+ *  repeating it here would replace the room's state and model with key prose. */
+const quietToasts = (toasts: readonly Toast[], room: number): readonly (readonly Cell[])[] =>
+  toasts.filter((t) => !t.text.endsWith(' talks to Briefy, it keeps running · /done checks it'))
+    .map((t) => [c('t3', clipWords([t.text, t.body, (t.times ?? 1) > 1 ? `×${String(t.times)}` : ''].filter(Boolean).join(' ').replace(/\s+/gu, ' '), room))]);
+
+/** A row's words with its runs of space folded to one: wrapped and indented rows compare as the line they came from. */
+const words = (text: string): string => text.split(' ').filter((w) => w !== '').join(' ');
+
+/** Whether the conversation rows the dock shows already say a toast's words: they **end** a row there, alone or
+ *  after whatever the row opens with (`7/7  `, `⏺ `), and the line may have wrapped across rows. Ending a row is
+ *  the test because a said line is a line of its own: `copied` inside `the file was copied to x` is not it. */
+const shows = (rows: readonly (readonly Cell[])[], toast: Toast): boolean => {
+  const said = words(toast.body === undefined ? toast.text : `${toast.text} ${toast.body}`);
+  let run = '';
+  for (const r of rows) {
+    run = words(`${run} ${r.map((cell) => cell.text).join('')}`);
+    if (said !== '' && (run === said || run.endsWith(` ${said}`))) return true;
+  }
+  return false;
+};
+
+/** The toasts the dock draws, given the conversation rows it shows (task row 62, 2026-10-04): every one but those
+ *  whose words those rows already say. `say.ts` writes each line to the conversation and to the corner, and the
+ *  corner is right where the chat cannot show it — a folded dock has no rows here, so it keeps them all — and noise
+ *  where it can: the Briefy tab drew `● repo: repo` under the conversation's own `repo: repo`. */
+export const unsaid = (toasts: readonly Toast[], rows: readonly (readonly Cell[])[], o: { readonly atEnd: boolean } = { atEnd: true }): readonly Toast[] => {
+  if (rows.length === 0) return toasts;
+  const read = words(rows.map((r) => r.map((cell) => cell.text).join('').replace(GLASS, ' ')).join(' '));
+  return toasts.filter((t) => !(t.note === 'fail' ? o.atEnd && read.includes(words(cardWords(t.text))) : shows(rows, t)));
+};
+
+/** The glass a failure's card is drawn on, which is not words. A failure's card is read whole — its mark, what failed
+ *  and why, across the rows it wrapped to — never by a title alone, which many failures share (task row 117); and only
+ *  while the conversation is at its end: scrolled back, an older card in the same words is not this one. */
+const GLASS = /[▗▄▖▝▀▘▐▌╭─╮│╰╯]/gu;
+
+/** The same words said again while they stand, as one: the newest of them, in its place, counted (2026-10-05) — three
+ *  presses of one refused item stacked three identical rows. */
+export const counted = <T extends { readonly text: string }>(standing: readonly T[]): readonly (T & { readonly times?: number })[] =>
+  standing.flatMap((out, i) => {
+    if (standing.findLastIndex((o) => o.text === out.text) !== i) return [];
+    const times = standing.filter((o) => o.text === out.text).length;
+    return [times > 1 ? { ...out, times } : out];
+  });
+
+/** How many rows of the dock the two take: what the conversation gives up. */
+export const aboveHeight = (a: Above): number => aboveRows(a).length;

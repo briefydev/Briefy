@@ -1,0 +1,59 @@
+#!/bin/sh
+# R18 (hard): rescan everything being pushed — catches --no-verify commits and other tools
+# R19: each message is held to commit-msg's own R18 and R19 (`commit-msg <file> trace`), so Briefy's co-author line passes
+# exactly as a commit passes it — its identity HEAD's `.briefy.json`, never one the commits being pushed name
+zero=0000000000000000000000000000000000000000
+status=0
+hooks=$(dirname "$0")
+remote=${1:-origin}
+msg=$(mktemp)
+trap 'rm -f "$msg"' EXIT
+while read -r _lref lsha _rref rsha; do
+  [ "$lsha" = "$zero" ] && continue
+  # Every branch is held to the commits the remote has not got (`--not --remotes`, git-lfs's own walk) and
+  # each one's files (`-c` keeps a merge's own): never every commit to the root (1,817 matching on main, a commit-msg run
+  # each, 25 minutes a push), nor `git diff <sha>`, which diffs the working tree.
+  if [ "$rsha" = "$zero" ]; then
+    set -- "$lsha" --not --remotes="$remote"; files=$(git log --format= --name-only -c "$@" | sort -u)
+  else
+    set -- "$lsha" --not "$rsha" --remotes="$remote"; files=$(git log --format= --name-only -c "$@" | sort -u)
+  fi
+  m=$(git log --format='%H' -i -E --grep='claude|anthropic|co-authored-by|signed-off-by|generated with|🤖' "$@" | while read -r c; do
+    git log -1 --format=%B "$c" > "$msg"
+    said=$(sh "$hooks/commit-msg" "$msg" trace 2>&1) || printf '%s %s\n' "$(git log -1 --format='%h %s' "$c")" "$said"
+  done)
+  [ -n "$m" ] && { printf 'blocked (R18/R19): commit messages the commit-msg hook refuses\n%s\n' "$m" >&2; status=1; }
+  p=$(printf '%s\n' "$files" | grep -vE '^\.(githooks|github|claude-plugin|codex-plugin|cursor-plugin)/' | grep -E '(^|/)\.[^/]+/|^[A-Z][^/]*\.md$' | grep -vE '^(README|AGENTS)\.md$')
+  [ -n "$p" ] && { printf 'blocked (R18): private paths in pushed commits\n%s\n' "$p" >&2; status=1; }
+  c=$(git grep -ilE 'claude|anthropic|co-authored-by|generated with' "$lsha" -- . \
+      ':(exclude).githooks' ':(exclude)package.json' ':(exclude)package-lock.json' ':(exclude)src/workers' ':(exclude)src/providers' \
+      ':(exclude)skills' ':(exclude).claude-plugin' ':(exclude).codex-plugin' ':(exclude).cursor-plugin')
+  [ -n "$c" ] && { printf 'blocked (R18): vendor-tool trace in pushed tree\n%s\n' "$c" >&2; status=1; }
+  case "$_rref" in refs/heads/dev|refs/heads/main) full="${_rref#refs/heads/} $lsha" ;; refs/heads/queue/*) queued="${_rref#refs/heads/queue/} $lsha" ;; esac
+  # The merge queue (`scripts/gate.sh --queue`, root-fix step 1): with it on, main moves only by the queue's own landing…
+  if [ "$_rref" = refs/heads/main ] && [ "$(git config briefy.queue)" = on ] && [ -z "${BRIEFY_QUEUE_LAND:-}" ]; then
+    printf 'blocked: main moves only through the merge queue (git config briefy.queue on): git push origin HEAD:queue/<name>, and scripts/gate.sh status says when it lands\n' >&2
+    status=1
+  # …and only to a tree whose whole suite ran green on record (the owner, 2026-10-29: lock main against every direct push,
+  # even one he approves): the queue's own word is one anyone can type, and three pushes by hand with it that day left
+  # main red on tests and evals and the queue sent seven entries back for main's own red.
+  elif [ "$_rref" = refs/heads/main ] && [ "$(git config briefy.queue)" = on ] && ! awk -v t="$(git rev-parse "$lsha^{tree}")" '$1 == t && $5 == "green" { f = 1 } END { exit !f }' "${BRIEFY_GATE_STATE:-$HOME/.local/state/briefy-gate}/full" 2>/dev/null; then
+    printf 'blocked: main moves only to a tree whose full run is green on record, and %s has none: git push origin HEAD:queue/<name>\n' "$(git rev-parse --short "$lsha")" >&2
+    status=1
+  fi
+done
+# The queue's own landing ran the whole suite on that tree before it pushed: no second run.
+[ -z "${BRIEFY_QUEUE_LAND:-}" ] || full=""
+# A push to dev or main starts the whole suite on it, once, in the background (`scripts/gate.sh --full`): the gate
+# before the push is the near one, in seconds. Detached into a session of its own, so it outlives the push and the
+# shell that ran it. `git config briefy.fullRun off` turns it off on this machine (when CI runs the suite instead).
+if [ "$status" = 0 ] && [ -n "${full:-}" ] && [ "$(git config briefy.fullRun)" != off ] && [ -x scripts/gate.sh ]; then
+  node -e "require('node:child_process').spawn(process.argv[1], process.argv.slice(2), { detached: true, stdio: 'ignore' }).unref()" scripts/gate.sh --full $full
+fi
+# A push to `queue/<name>` starts the queue, detached the same way, from the main checkout's own copy of the script: an
+# older branch's copy must not be the one that decides what lands.
+if [ "$status" = 0 ] && [ -n "${queued:-}" ] && [ "$(git config briefy.queue)" = on ]; then
+  top=$(cd "$(git rev-parse --git-common-dir)/.." && pwd)
+  [ ! -x "$top/scripts/gate.sh" ] || (cd "$top" && node -e "require('node:child_process').spawn(process.argv[1], process.argv.slice(2), { detached: true, stdio: 'ignore' }).unref()" "$top/scripts/gate.sh" --queue $queued)
+fi
+exit $status

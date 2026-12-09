@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Briefy — this Chrome</title>
+    <style>
+      :root { color-scheme: dark; }
+      body { margin: 0; padding: 32px; background: #1e1e2e; color: #cdd6f4; font: 14px/1.5 -apple-system, "Segoe UI", system-ui, sans-serif; max-width: 560px; }
+      h1 { font-size: 16px; font-weight: 600; margin: 0 0 8px; }
+      p { margin: 0 0 16px; color: #a6adc8; }
+      code { font-family: ui-monospace, Menlo, monospace; color: #d97757; }
+      #status { margin-top: 20px; padding-top: 16px; border-top: 1px solid #313244; color: #a6adc8; white-space: pre-wrap; }
+    </style>
+  </head>
+  <body>
+    <h1>Briefy in this Chrome</h1>
+    <p>Nothing to type: the daemon hands this extension its key through the browser. Run <code>briefy</code> in a terminal and the line below says <code>connected</code>.</p>
+    <div id="status">waiting for the daemon's key…</div>
+    <script type="module" src="options.js"></script>
+  </body>
+</html>

@@ -1,0 +1,151 @@
+// Native login selection for the existing glass chat. Neither this wrapper nor the dispatcher handles vendor tokens.
+import { ok, type Result } from '../core/result.js';
+import { codexThreadProvider, type CodexOptions } from './codex-thread.js';
+import { briefyCodexProfile, claudeHome, codexHome } from './login-homes.js';
+import { nativeSession } from './native-session.js';
+import { nativeAdmission, nativeProblem } from './native-control.js';
+import type { Provider } from './types.js';
+import { execFile } from 'node:child_process';
+import { access } from 'node:fs/promises';
+import { quoted } from '../core/shell.js';
+import { splitIdentity, workerOfFront } from '../workers/adapter.js';
+import { keyIn, keysOf, type AuthStatus } from './auth.js';
+import type { Config } from '../core/config.js';
+import { claudeLogin } from './claude-status.js';
+import { claudeExecutable, onPath, planInstallation } from './cli-bins.js';
+import { profileStamp } from './native-policy.js';
+
+const signInFor = (profile: string) => ({ command: '/usr/bin/env', args: [`CODEX_HOME=${profile}`, 'codex', 'login', '-c', 'cli_auth_credentials_store="file"'] });
+export const nativeSignIn = async (o: { readonly create?: boolean } = {}): Promise<Result<{ readonly command: string; readonly args: readonly string[] }, string>> => {
+  const profile = await briefyCodexProfile(o);
+  return profile.ok ? ok(signInFor(profile.value)) : profile;
+};
+
+export type NativeLoginStatus = { readonly ready: boolean; readonly profile: string; readonly detail: string; readonly signIn: ReturnType<typeof signInFor> };
+
+/** Only fixed method labels leave here: API-mode status includes a masked key on stderr. */
+const codexStatus = (bin: string, profile?: string): Promise<'chatgpt' | 'apiKey' | 'signedOut' | 'unavailable'> => new Promise((resolve) => {
+  const options = profile === undefined ? {} : {
+    cwd: profile, env: { HOME: profile, CODEX_HOME: profile, PATH: process.env['PATH'] ?? '/usr/bin:/bin', LANG: 'en_US.UTF-8' },
+  };
+  execFile(bin, ['login', 'status', ...(profile === undefined ? [] : ['-c', 'cli_auth_credentials_store="file"'])], { ...options, encoding: 'utf8', timeout: 10000, maxBuffer: 65536 }, (error, stdout, stderr) => {
+    const text = `${stdout}\n${stderr}`.trim();
+    resolve(error === null && text === 'Logged in using ChatGPT' ? 'chatgpt'
+      : error === null && text.startsWith('Logged in using an API key - ') ? 'apiKey'
+      : text === 'Not logged in' ? 'signedOut' : 'unavailable');
+  });
+});
+
+/** Vendor status only: never prepare a runtime/catalog, start an owner or create a missing profile. */
+export const nativeStatus = async (): Promise<Result<NativeLoginStatus, string>> => {
+  const profile = await briefyCodexProfile({ create: false });
+  if (!profile.ok) return profile;
+  const base = { profile: profile.value, signIn: signInFor(profile.value) };
+  const present = await access(profile.value).then(() => true, () => false);
+  if (!present) return ok({ ...base, ready: false, detail: 'signed out (profile does not exist; open /codex-login to prepare it)' });
+  // Refuse unsafe profile settings before the CLI loads them; do not apply a forced login method that could log out.
+  const safe = await profileStamp(profile.value);
+  if (!safe.ok) return safe;
+  const bin = onPath('codex');
+  const method = bin === null ? 'unavailable' : await codexStatus(bin, profile.value);
+  return ok({ ...base, ready: method === 'chatgpt', detail: method === 'chatgpt' ? 'signed in to ChatGPT' : method === 'apiKey' ? 'API key login; ChatGPT sign-in required' : method === 'signedOut' ? 'signed out' : 'status unavailable' });
+};
+
+export type LoginRow = { readonly ready: boolean; readonly line: string };
+type RoleRoute = { readonly role: string; readonly model: string };
+type Plan = { readonly held: boolean; readonly signedIn: boolean };
+type HeldDoors = { readonly plan: boolean; readonly keys: ReadonlySet<string> };
+const sealedKey = (auth: AuthStatus, config: Config, held: HeldDoors, vendor: 'openai' | 'anthropic'): string | null =>
+  config.keys[vendor] === 'off' ? null : keyIn(auth, vendor) ?? (held.keys.has(vendor) ? 'sealed' : null);
+
+/** Presence placeholders list routes without opening a provider or reading a sealed key. */
+export const availableLogins = (auth: AuthStatus, config: Config, held: HeldDoors, signIn: AuthStatus['nativeCodex']): AuthStatus => ({
+  ...auth,
+  codexLogin: held.plan || (config.keys['openai'] !== 'off' && (auth.codexLogin || held.keys.has('openai'))),
+  responsesKey: sealedKey(auth, config, held, 'openai'),
+  messagesKey: sealedKey(auth, config, held, 'anthropic'),
+  ...(signIn === undefined ? {} : { nativeCodex: signIn }),
+});
+
+const report = ({ ready, detail, repair }: { readonly ready: boolean; readonly detail: string; readonly repair: string }): LoginRow => ({ ready, line: `${detail}${ready ? '' : ` — sign in: ${repair}`}` });
+
+/** The vendor prints status on stderr, including a masked key in API mode. Only fixed method labels leave here. */
+const installedStatus = async (): Promise<LoginRow> => {
+  const bin = onPath('codex');
+  if (bin === null) return report({ ready: false, detail: 'installed CLI unavailable', repair: 'codex login' });
+  const method = await codexStatus(bin);
+  const ready = method === 'chatgpt' || method === 'apiKey';
+  return report({ ready, detail: `installed CLI profile ${codexHome()} · ${ready ? `signed in using ${method === 'chatgpt' ? 'ChatGPT' : 'API key'}` : method === 'signedOut' ? 'signed out' : 'status unavailable'}`, repair: 'codex login' });
+};
+
+const privateStatus = async (): Promise<LoginRow> => {
+  const state = await nativeStatus();
+  if (!state.ok) return { ready: false, line: `private profile unavailable: ${state.error}` };
+  const { ready, profile, detail, signIn } = state.value;
+  return report({ ready, detail: `private profile ${profile} · ${detail}`, repair: [signIn.command, ...signIn.args].map(quoted).join(' ') });
+};
+
+const sessionStatus = (state: { readonly signedIn: boolean; readonly how?: string | null } | null): LoginRow =>
+  report({ ready: state?.signedIn === true, detail: `CLI profile ${claudeHome()} · ${state === null ? 'status unavailable' : state.signedIn ? state.how ?? 'signed in' : 'signed out'}`, repair: 'claude auth login' });
+
+const installedSession = async (bin: string | null = planInstallation.binary()): Promise<LoginRow> => {
+  return sessionStatus(bin === null ? null : await claudeLogin(bin));
+};
+
+const sdkSession = (): Promise<LoginRow> => {
+  const exe = claudeExecutable();
+  return installedSession('pathToClaudeCodeExecutable' in exe ? exe.pathToClaudeCodeExecutable : null);
+};
+
+const storeStatus = (auth: AuthStatus, plan: Plan): LoginRow => plan.held
+  ? report({ ready: plan.signedIn, detail: `sealed ChatGPT plan · ${plan.signedIn ? 'signed in' : 'signed out or lapsed'}`, repair: 'briefy login chatgpt' })
+  : report({ ready: keysOf(auth).codexLogin, detail: 'OpenAI API key', repair: 'briefy login chatgpt' });
+
+/** One probe per distinct login, even when several roles share it. Unknown authentication fails closed.
+ * Worker admission and recovery request fresh session facts from the binary their SDK runs, not boot's snapshot. */
+export const roleLogins = async (rows: readonly RoleRoute[], auth: AuthStatus, plan: Plan, o: boolean | { readonly ownCalls: boolean; readonly freshSession?: boolean } = false): Promise<readonly LoginRow[]> => {
+  const ownCalls = typeof o === 'boolean' ? o : o.ownCalls;
+  const freshSession = typeof o !== 'boolean' && o.freshSession === true;
+  let native: Promise<LoginRow> | undefined;
+  let installed: Promise<LoginRow> | undefined;
+  let session: Promise<LoginRow> | undefined;
+  const keys = keysOf(auth);
+  const byAdapter: Readonly<Record<string, () => LoginRow | Promise<LoginRow>>> = {
+    'codex-native': () => native ??= privateStatus(),
+    codex: () => storeStatus(auth, plan),
+    'claude-code': () => ownCalls ? session ??= installedSession() : freshSession ? session ??= sdkSession() : sessionStatus({ signedIn: auth.sessionLogin, how: auth.sessionHow }),
+    'raw-openai': () => report({ ready: keys.responsesKey !== null, detail: 'OpenAI API key', repair: '/key openai' }),
+    'raw-anthropic': () => report({ ready: keys.messagesKey !== null, detail: 'Claude API key', repair: '/key claude' }),
+    'claude-code-key': () => report({ ready: keys.messagesKey !== null, detail: 'Claude API key', repair: '/key claude' }),
+    'raw-ollama': () => ({ ready: auth.ollama, line: 'local model · no vendor sign-in' }),
+  };
+  const loginFor = async (model: string): Promise<LoginRow> => {
+    if (model === 'codex-native-thread:cli') return installed ??= installedStatus();
+    if (model === 'claude-binary:cli') return session ??= installedSession();
+    const adapter = splitIdentity(workerOfFront(model) ?? model).adapter;
+    const check = byAdapter[adapter];
+    if (check !== undefined) return check();
+    if (model.startsWith('openai-compat:')) return { ready: auth.endpoints.some((e) => model.startsWith(`openai-compat:${e.name}:`)), line: 'configured endpoint · its own authentication' };
+    return { ready: false, line: model === '' || model === 'none:no-model' ? 'no route available' : 'installed CLI owns its sign-in · status unknown' };
+  };
+  return Promise.all(rows.map(async (row) => {
+    const state = await loginFor(row.model);
+    return { ready: state.ready, line: `${row.role}: ${row.model || 'none'} — ${state.line}` };
+  }));
+};
+
+const connect = async () => {
+  const session = await nativeSession();
+  if (!session.ok) { nativeProblem(session.error); return session; }
+  return ok(session.value.server);
+};
+
+export const nativeChat = (options: CodexOptions): Provider => {
+  const provider = codexThreadProvider({ ...options, native: { connect, before: nativeAdmission } });
+  return { ...provider, async *stream(request, signal) {
+    for await (const event of provider.stream(request, signal)) {
+      if (event.type === 'error') nativeProblem(event.message);
+      yield event;
+    }
+  } };
+};

@@ -1,0 +1,392 @@
+// The daemon's half of the pairing with the user's own Chrome (T3, D1): the door the extension keeps a socket
+// open to, the code that pairs it, the beat that keeps it, and the one fact the cockpit draws — `browser ·
+// connected · 12 tabs`. Since Chrome 136 the debugging port is ignored on the default profile, so an extension
+// in the user's Chrome is the only way to their logins and tabs; this is what it talks to.
+//
+// **Pairing** (T33) is the extension's own doing: the daemon binds a free loopback port once and keeps it with a
+// token in `config.json`; the browser hands both to the extension through the native messaging host the daemon
+// registered (`clients/browser-host.ts`, `browser.key`), and the socket's handshake proves the token both ways
+// without sending it (`browser/handshake.ts`). Nothing is typed or pasted; `/browser pair` is the human line — the
+// state, and the one load step. **The beat** is a `ping` every twenty seconds, answered with the tab list: Chrome ≥
+// 116 keeps a service worker alive while its socket is talking, and two beats unanswered is a session that is over.
+// The extension reconnects by itself, with backoff, so a daemon restarted on the same port and token is back without
+// anyone touching Chrome. **The calls** (T4) — `snapshot`, `get_text`, `navigate` — go out under an id and come back
+// as `answer`s (`browser/calls.ts`); the facts a read tab pushes are fanned from the same place, and the wire's
+// numbers are said once per session. **The front door** (T10) is the side panel's: the same port and token at
+// `DOORS.front`, and behind it a seat among the daemon's clients (`clients/panel.ts`).
+import { statSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { createCalls, type Calls } from '../browser/calls.js';
+import { CLOSE, listenChannel, type Channel, type Peer } from '../browser/channel.js';
+import { CALL_TIMEOUT_MS, DOORS, HEARTBEAT_MS, MISSED_BEATS, NUMBERS, toExtension, type Answer, type Asked, type BrowserState, type FromExtension, type Key, type Tab, type ToExtension } from '../browser/protocol.js';
+import { fromExtensionPage, newToken, onRequest, parsed, seconds } from './browser-wire.js';
+import type { Config } from '../core/config.js';
+import type { EventBus } from '../core/events.js';
+import { err, ok, type Result } from '../core/result.js';
+import { writeOwnerOnly } from '../core/paths.js';
+import { ownPort } from '../workers/env.js';
+import { browserBackends } from '../browser/backend.js';
+import { browserLine } from './browser-line.js';
+import type { Client } from '../ui/client.js';
+import { ASKED_FILE, KEY_FILE } from './browser-host.js';
+import { stepFor } from './browser-steps.js';
+import type { Installed } from '../browser/chrome-find.js';
+import type { PersonBrowser } from '../browser/default-browser.js';
+import { panelDoor } from './panel.js';
+import { handshake } from '../browser/handshake.js';
+import { forgetAhead } from '../browser/preopened.js';
+
+export type BrowserDeps = {
+  readonly config: () => Config;
+  readonly save: (patch: Partial<Config>) => Promise<void>;
+  readonly bus: EventBus;
+  readonly log: (line: string) => void;
+  /** A test's beat; the daemon's is `HEARTBEAT_MS`. */
+  readonly heartbeatMs?: number;
+  /** How long a session gone may take to say hello again and be a reconnect, not a disconnect (2026-09-24: a
+   *  reload of the extension had flashed the cockpit "disconnected" and logged two drops) — the daemon's is
+   *  `RELOAD_GRACE_MS`; absent, a drop is said at once, as a test wants it. */
+  readonly graceMs?: number;
+  /** A seat among the daemon's clients for the side panel (T10, `clients/panel.ts`): a fresh connection to the
+   *  daemon's own socket. A process with none — an eval's stand — has no front door. */
+  readonly front?: () => Promise<Result<Client, string>>;
+  /** The tabs in the daemon's own Chrome (T11, `browser/backend.ts`), read for the one word on the browser; a
+   *  process with none says 0. */
+  readonly own?: () => number;
+  /** The person's browser adopted through its debug door (T44): its name while the connection stands, '' else;
+   *  and the tabs Briefy has in it. */
+  readonly door?: () => string;
+  readonly doorTabs?: () => number;
+  /** How many callers wait for a turn in the browser (T42, `browser/read.ts`); a process with none says 0. */
+  readonly waiting?: () => number;
+  /** The extensions page opened in a browser of the user's, for the one load step (T33): the browser's name, or ''
+   *  where this machine has none to open. A process with no browsers — a test's stand — opens nothing. */
+  readonly openExtensions?: () => string;
+  /** The home the host script answers from (`browser-host.ts`): the key is kept there as a file whenever the link
+   *  knows it, and the script's touch there says an extension asked. A process with none keeps no file. */
+  readonly home?: string;
+  /** Where the extension is already loaded in a browser of the person's (`chrome-find.ts installedIn`), read when a
+   *  step is spelled; null where it is not — a process with none (a test's stand) never looks. */
+  readonly installed?: () => Installed | null;
+  /** The browser the person uses (`browser/default-browser.ts`): one that takes no Chrome extension is told what it
+   *  takes instead. Absent in a test's link, where every browser is of the Chrome family. */
+  readonly used?: () => PersonBrowser | null;
+  /** Firefox's debugging page opened in Firefox, where its add-on is loaded (`clients/browser-host.ts`). */
+  readonly openFirefox?: () => string;
+  /** The Briefy app opened, whose window leads to Safari's extension settings. */
+  readonly openSafari?: () => string;
+};
+
+export type BrowserLink = {
+  readonly status: () => BrowserState;
+  /** Every browser Briefy is connected in now, by name (2026-09-24, the owner: "if the user is using more than one
+   *  browser, it should ask which to connect"): the one driven first, then the ones waiting. */
+  readonly browsers: () => readonly string[];
+  /** The browser named driven from here on, and kept driven — bringing another to the front no longer moves it —
+   *  until it goes; false when none by that name is connected. */
+  readonly drive: (name: string) => boolean;
+  /** The key the host hands the extension (T33): the door bound if it is not, the token minted if there is none. */
+  readonly key: () => Promise<Result<Key, string>>;
+  /** `/browser pair`, `briefy browser pair`: the human line — the state, and the one load step when nothing is on.
+   *  `open` is what opens the extensions page in the person's browser: the human line and the door card pass it;
+   *  a line composed to say why a goal failed never does. The step was opened whenever it was *spelled* — the
+   *  picker's error lines went through it too — so a run with nobody to act (full-auto, a worker's ask) threw
+   *  Brave onto its extensions page and then reported done (the owner's other machine, 2026-09-21). */
+  readonly pair: (o?: { readonly open?: boolean }) => string;
+  /** An extension asked for the key a moment ago and is not on the socket yet: worth a short wait, not a card. */
+  readonly coming: () => boolean;
+  /** One call to the paired Chrome (T4), answered or an error in words — no session, no answer in time. A `run`
+   *  (T5) says how long its steps may take on top of `CALL_TIMEOUT_MS`. */
+  readonly ask: (call: Asked, o?: { readonly extraMs?: number }) => Promise<Result<Answer, string>>;
+  /** The facts every read tab pushes, as they come; the unsubscribe comes back. */
+  readonly onFact: Calls['onFact'];
+  /** A recorded tab's events, as they come (T7). */
+  readonly onRecorded: Calls['onRecorded'];
+  /** The recorder's word for the cockpit's browser row (T7) — `recording · 3 · 1.2 MB` — or '' when off. */
+  readonly recording: (word: string) => void;
+  /** Something the word is made of moved outside the link — the own Chrome came up or went (T11): said again
+   *  if it changed. */
+  readonly refresh: () => void;
+  readonly stop: () => Promise<void>;
+};
+
+/** An extension that asked for the key this recently is loaded and on its way; longer, and no browser has it open
+ *  (two of its half-minute alarms went by without an ask). */
+const ASKED_RECENTLY_MS = 60_000;
+const MS_PER_S = 1000;
+
+type Live = { channel: Channel | null; peer: Peer | null; tabs: number; ours: number; asked: number; missed: number; beat: ReturnType<typeof setInterval> | null; said: string; recording: string };
+
+export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> => {
+  const live: Live = { channel: null, peer: null, tabs: 0, ours: 0, asked: 0, missed: 0, beat: null, said: '', recording: '' };
+  const calls = createCalls();
+  const token = (): string => d.config().browser.token;
+  /** The key as the host script hands it over, or gone where the door is not bound: a file naming a dead port is
+   *  worse than none, which sends the script to ask the daemon. The owner's alone: the token opens the /front door. */
+  const keep = async (key: Key | null): Promise<void> => {
+    if (d.home === undefined) return;
+    const file = join(d.home, KEY_FILE);
+    await (key === null ? rm(file, { force: true }) : writeOwnerOnly(file, JSON.stringify(key))).catch((e: unknown) => { d.log(`browser: cannot keep the key at ${file} — ${String(e)}`); });
+  };
+  /** When the host script last answered an extension (its touch), else 0. */
+  const scriptAsked = (): number => {
+    if (d.home === undefined) return 0;
+    try {
+      return statSync(join(d.home, ASKED_FILE)).mtimeMs;
+    } catch {
+      return 0;
+    }
+  };
+  /** The other doors' word (T11, T44): the own Chrome's tabs, the person's browser through its door and Briefy's tabs
+   *  in it; and (T42) how many of the extension's tabs are Briefy's own, and how many callers wait for a turn. */
+  const others = (): Pick<BrowserState, 'own' | 'door' | 'doorTabs' | 'ours' | 'waiting'> => ({ own: d.own?.() ?? 0, door: d.door?.() ?? '', doorTabs: d.doorTabs?.() ?? 0, ours: live.peer === null ? 0 : live.ours, waiting: d.waiting?.() ?? 0 });
+  const status = (): BrowserState => ({ state: token() === '' ? 'not paired' : live.peer === null ? 'disconnected' : 'connected', tabs: live.peer === null ? 0 : live.tabs, port: live.channel?.port ?? d.config().browser.port, recording: live.peer === null ? '' : live.recording, ...others() });
+  /** Said on the bus when it changed and not otherwise: a beat that found the same tabs is not news. */
+  const say = (): void => {
+    const now = status();
+    const line = JSON.stringify(now);
+    if (line === live.said) return;
+    live.said = line;
+    d.bus.emit({ type: 'browser.changed', ...now });
+  };
+  /** Every word to the extension goes through the contract: what is on the wire is what `protocol.ts` says. */
+  const tell = (peer: Peer, m: ToExtension): void => {
+    peer.send(JSON.stringify(toExtension.parse(m)));
+  };
+  const stopBeat = (): void => {
+    if (live.beat !== null) clearInterval(live.beat);
+    live.beat = null;
+  };
+  /** A session gone a moment ago: said as a disconnect only if no hello comes within the grace. */
+  let away: { readonly at: number; readonly timer: ReturnType<typeof setTimeout> } | null = null;
+  const announce = (why: string): void => {
+    d.log(`browser: disconnected — ${why}`);
+    say();
+  };
+  const drop = (why: string): void => {
+    stopBeat();
+    const gone = live.peer;
+    live.peer = null;
+    forgetAhead();
+    live.tabs = 0;
+    live.ours = 0;
+    gone?.close(CLOSE.normal);
+    calls.dropAll(why);
+    // Another browser with Briefy in it is waiting: it is the one driven now (its next beat brings its tabs).
+    const next = [...standby].at(-1);
+    const grace = d.graceMs ?? 0;
+    // The browser the person chose is theirs no longer once it is gone for good — not while a reload brings it back.
+    const gonePick = (): void => {
+      if (gone !== null && nameOf(gone) === kept) kept = '';
+    };
+    if (next !== undefined || grace === 0) {
+      announce(why);
+      gonePick();
+      if (next !== undefined) promote(next, []);
+      return;
+    }
+    // A reload: the worker's socket closes and the new one says hello within a second — one reconnect, not two lines.
+    away = { at: Date.now(), timer: setTimeout(() => { away = null; announce(why); gonePick(); }, grace) };
+  };
+  const tabsSeen = (tabs: readonly Tab[]): void => {
+    live.tabs = tabs.length;
+    live.ours = tabs.filter((t) => t.briefy).length;
+    say();
+  };
+  const heard = (text: string): void => {
+    const m = parsed(text);
+    if (m === null) return;
+    if (m.type === 'pong') live.missed = 0;
+    if (m.type === 'pong' || m.type === 'tabs') tabsSeen(m.tabs);
+    if (m.type === 'answer') calls.answered(m.id, m.answer);
+    if (m.type === 'fact') calls.pushed(m.tabId, m.fact, m.frame);
+    if (m.type === 'recorded') calls.recorded(m);
+    if (m.type === 'error') d.log(`browser: the extension says ${m.code} — ${m.text}`);
+  };
+  const beat = (): void => {
+    // A browser waiting is beaten too: its worker lives while its socket talks, and a dead one is heard closing.
+    for (const p of standby) tell(p, { type: 'ping', t: Date.now() });
+    if (live.peer === null) return;
+    if (live.missed >= MISSED_BEATS) {
+      drop(`${String(MISSED_BEATS)} beats unanswered`);
+      return;
+    }
+    live.missed += 1;
+    tell(live.peer, { type: 'ping', t: Date.now() });
+  };
+  /** Every other browser with Briefy in it (2026-09-24, the owner: "whichever browser he is using"): paired, kept
+   *  open — never closed for the newer one, which had two browsers throw each other off for ever — and waiting.
+   *  The one the person brings to the front is driven (`focused`); the one driven is `live.peer`. */
+  const standby = new Set<Peer>();
+  /** Each browser's name, as its hello said it: what the log calls it whenever it is driven. */
+  const names = new WeakMap<Peer, string>();
+  /** The browser the person chose to drive, while it is connected; '' for the one in front. */
+  let kept = '';
+  const nameOf = (p: Peer): string => [names.get(p) ?? '', p.origin].find((x) => x !== '') ?? 'a browser';
+  /** When each browser's worker started, as its hello said: a reconnect from a worker just started is a reload. */
+  const started = new WeakMap<Peer, number>();
+  const bench = (peer: Peer): void => {
+    standby.add(peer);
+    peer.onText((text) => {
+      const m = parsed(text);
+      // A browser the person chose is kept driven: the one they bring to the front only waits (`drive`).
+      if (m?.type === 'focused' && (kept === '' || kept === names.get(peer))) promote(peer, m.tabs);
+      // A call it was asked before it stepped back is still answered.
+      else if (m?.type === 'answer') calls.answered(m.id, m.answer);
+    });
+    peer.onClose(() => {
+      standby.delete(peer);
+    });
+  };
+  const promote = (peer: Peer, tabs: readonly Tab[]): void => {
+    standby.delete(peer);
+    seat(peer, tabs);
+  };
+  /** A session that said hello: driven when no other is, or when its browser is the one in front; else it waits. */
+  const adopt = (peer: Peer, hello: Extract<FromExtension, { type: 'hello' }>): void => {
+    names.set(peer, hello.browser ?? '');
+    if (hello.started !== undefined) started.set(peer, hello.started);
+    if (live.peer !== null && hello.focused !== true) {
+      bench(peer);
+      d.log(`browser: ${hello.browser ?? 'another browser'} paired too — waiting until it is the one in front`);
+      return;
+    }
+    seat(peer, hello.tabs);
+  };
+  /** The peer driven from here; the one before it steps back and waits, never closed. */
+  const seat = (peer: Peer, tabs: readonly Tab[]): void => {
+    const was = live.peer;
+    stopBeat();
+    if (was !== peer) forgetAhead();
+    live.peer = peer;
+    if (was !== null && was !== peer) bench(was);
+    const back = away;
+    if (back !== null) clearTimeout(back.timer);
+    away = null;
+    live.missed = 0;
+    peer.onText(heard);
+    peer.onClose(() => {
+      if (live.peer === peer) drop('the extension closed the socket');
+    });
+    live.beat = setInterval(beat, d.heartbeatMs ?? HEARTBEAT_MS);
+    tell(peer, { type: 'welcome', ...NUMBERS });
+    d.log(back === null ? `browser: connected from ${whoIs(peer)} · ${String(tabs.length)} tab${tabs.length === 1 ? '' : 's'}` : `browser: ${whoIs(peer)} reconnected in ${seconds(Date.now() - back.at)}${workerAge(peer)}`);
+    tabsSeen(tabs);
+  };
+  /** A peer by its browser's name, else its origin. */
+  const whoIs = (peer: Peer): string => {
+    const name = names.get(peer) ?? '';
+    return name === '' ? peer.origin || 'this machine' : name;
+  };
+  /** How old the worker behind a peer is, as its hello said: a worker just started is a reload. */
+  const workerAge = (peer: Peer): string => {
+    const at = started.get(peer);
+    return at === undefined ? '' : ` · its worker ${seconds(Date.now() - at)} old`;
+  };
+  /** Both doors open with the handshake (`browser/handshake.ts`): each side proves it knows the token, and neither
+   *  sends it. Then a hello at the front door (T10) is the side panel's, seated by `clients/panel.ts`. */
+  const greet = (peer: Peer): void => {
+    handshake(peer, { token: token(), port: live.channel?.port ?? 0 }, (text) => {
+      if (peer.path === DOORS.front) {
+        panelDoor({ front: d.front ?? (() => Promise.resolve(err('no front door in this process'))), log: d.log }, peer);
+        return true;
+      }
+      const m = parsed(text);
+      if (m?.type === 'hello') adopt(peer, m);
+      return m?.type === 'hello';
+    });
+  };
+  const admit = (url: URL, origin: string): boolean => (url.pathname === DOORS.socket || url.pathname === DOORS.front) && token() !== '' && fromExtensionPage(origin);
+  const listenOn = async (port: number): Promise<Result<Channel, string>> => {
+    const bound = await listenChannel({ port, admit, onPeer: greet, onRequest });
+    if (bound.ok) live.channel = bound.value;
+    else d.log(`browser: cannot listen on 127.0.0.1:${String(port)} — ${bound.error}; the next ask for the key picks a port again`);
+    return bound;
+  };
+  /** The key, to the host that asked for the extension: the door bound on a free port if the kept one could not
+   *  be, the token minted once; both kept so a restarted daemon is found where the extension last saw it. */
+  const key = async (): Promise<Result<Key, string>> => {
+    const channel = live.channel === null ? await listenOn(0) : ok(live.channel);
+    if (!channel.ok) return channel;
+    const port = channel.value.port;
+    const kept = token() === '' ? newToken() : token();
+    if (port !== d.config().browser.port || kept !== token()) await d.save({ browser: { ...d.config().browser, port, token: kept } });
+    if (live.asked === 0) d.log('browser: the extension asked for the key');
+    live.asked = Date.now();
+    await keep({ port, token: kept });
+    say();
+    return ok({ port, token: kept });
+  };
+  /** The human line: what is on, or what to do — and the extensions page opened where there is a step to take. */
+  /** The step spelled — with the extensions page opened for the person where `open` — for an extension loaded or not. */
+  const step = (o: { readonly open: boolean }): string => stepFor(d, o);
+  const coming = (): boolean => live.peer === null && Date.now() - Math.max(live.asked, scriptAsked()) < ASKED_RECENTLY_MS;
+  const pair = (o: { readonly open?: boolean } = {}): string => {
+    const s = status();
+    if (s.state === 'connected') return browserLine(s, browserBackends()?.kept() ?? '');
+    if (coming()) return `browser: the extension asked for the key ${String(Math.round((Date.now() - Math.max(live.asked, scriptAsked())) / MS_PER_S))} s ago and is not on the socket yet — it connects on its own; if it never does, its options page says why`;
+    return step({ open: o.open === true });
+  };
+  // A paired machine listens from boot: the extension reconnects on its own, and nobody touches Chrome. The key
+  // file says the door as it is — bound, or gone so the script asks the daemon, which binds one again.
+  // A port kept from before task row 103 sits where a test server's `listen(0)` can land: it is traded for one of
+  // Briefy's own, and the key file says the new one, which is where the extension asks first (`background.ts paired`).
+  if (token() !== '') {
+    const kept = d.config().browser.port;
+    const bound = await listenOn(ownPort(kept) ? kept : 0);
+    if (bound.ok && bound.value.port !== kept) await d.save({ browser: { ...d.config().browser, port: bound.value.port } });
+    await keep(bound.ok ? { port: bound.value.port, token: token() } : null);
+  }
+  live.said = JSON.stringify(status());
+  return {
+    status,
+    browsers: () => [live.peer, ...standby].flatMap((p) => (p === null ? [] : [nameOf(p)])),
+    drive: (name) => {
+      const peer = [live.peer, ...standby].find((p) => p !== null && nameOf(p) === name) ?? null;
+      if (peer === null) return false;
+      kept = name;
+      if (peer !== live.peer) promote(peer, []);
+      return true;
+    },
+    key,
+    pair,
+    coming,
+    ask: (call, o = {}) => {
+      const peer = live.peer;
+      if (peer === null) return Promise.resolve(err(status().state === 'not paired' ? step({ open: false }) : 'browser: disconnected — the extension is not on its socket; is its browser open?'));
+      return calls.ask((m) => { tell(peer, m); }, call, CALL_TIMEOUT_MS + (o.extraMs ?? 0));
+    },
+    onFact: calls.onFact,
+    onRecorded: calls.onRecorded,
+    recording: (word) => {
+      live.recording = word;
+      say();
+    },
+    refresh: say,
+    stop: async () => {
+      stopBeat();
+      forgetAhead();
+      if (away !== null) clearTimeout(away.timer);
+      away = null;
+      live.peer?.close(CLOSE.normal);
+      live.peer = null;
+      for (const p of standby) p.close(CLOSE.normal);
+      standby.clear();
+      await live.channel?.close();
+      live.channel = null;
+    },
+  };
+};
+
+let running: BrowserLink | null = null;
+
+/** The daemon's one link, for the answers that read it — `status`, `/browser` — or null in a process that
+ *  started none: a test's front, an eval's daemon. One per process because one machine has one Chrome. */
+export const browserLink = (): BrowserLink | null => running;
+
+export const startBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> => {
+  running = await createBrowserLink(d);
+  forgetAhead();
+  return running;
+};

@@ -1,0 +1,532 @@
+// The workflows that build and ship Briefy (security pass, 2026-09-25). An action named by a tag runs whatever the
+// tag points at on the day the job runs, and tags move (tj-actions/changed-files, 2025) — so each is pinned by its
+// full commit, its version in a comment beside it. And the release's write token is not handed to what builds the
+// binary: `npm ci` runs every dependency's install script, and the compiler is a third party's download.
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { runInNewContext } from 'node:vm';
+import { describe, expect, it, vi } from 'vitest';
+import { nightlyDecision } from '../scripts/ci-nightly.mjs';
+import { err, ok } from './core/result.js';
+import type { Gh } from './harness/gh.js';
+
+const DIR = join(import.meta.dirname, '..', '.github', 'workflows');
+const USES = /^\s*(?:-\s*)?uses:\s*(\S+)/u;
+const PINNED = /@[0-9a-f]{40}$/u;
+/** A job's name line under `jobs:`, at the two-space indent this repo writes them at. */
+const JOB = /^ {2}([a-z][\w-]*):\s*$/gmu;
+
+const text = (file: string): string => readFileSync(join(DIR, file), 'utf8');
+
+/** Evaluate the workflow's actual job conditions with GitHub's relevant expression functions. */
+const enabled = (body: string, context: Record<string, unknown>): unknown => {
+  const raw = /^ {4}if: (.+)$/mu.exec(body)?.[1] ?? '';
+  const expression = raw === '>-' ? /^ {4}if: >-\n((?: {6}.+\n)+)/mu.exec(body)?.[1] ?? '' : raw;
+  return runInNewContext(expression.replace(/^\s*\$\{\{|\}\}\s*$/gu, ''), {
+    cancelled: () => false, failure: () => false, endsWith: (value: string, suffix: string) => value.endsWith(suffix),
+    ...context,
+  });
+};
+
+/** Each job's body by its name, and what stands above `jobs:` — the workflow's own permissions. */
+const jobsOf = (yml: string): { readonly top: string; readonly jobs: ReadonlyMap<string, string> } => {
+  const [top = '', rest = ''] = yml.split(/^jobs:\s*$/mu);
+  const names = [...rest.matchAll(JOB)];
+  return { top, jobs: new Map(names.map((m, i) => [m[1] ?? '', rest.slice(m.index, names[i + 1]?.index ?? rest.length)])) };
+};
+
+/** A workflow whose own grant is nothing — each job asks for what it needs — and the jobs of it that hold a write token. */
+const granted = (file: string, write: RegExp): { readonly jobs: ReadonlyMap<string, string>; readonly writers: readonly (readonly [string, string])[] } => {
+  const { top, jobs } = jobsOf(text(file));
+  expect(top).toMatch(/^permissions: \{\}\s*$/mu);
+  return { jobs, writers: [...jobs].filter(([, body]) => write.test(body)) };
+};
+
+/** Literal scalars in this repo's inline or block `with:` mappings; expressions stay whole. */
+const inputOf = (body: string, name: string): string =>
+  [...body.matchAll(/\b(ref|repository):\s*(\$\{\{.*?\}\}|"[^"]*"|'[^']*'|[^,\s}]+)/gu)]
+    .find((m) => m[1] === name)?.[2]?.replace(/^['"]|['"]$/gu, '') ?? '';
+
+/** A checked-in branch inventory: no network, credentials or clone-specific refs in worker/CI tests.
+ * Cached origin/HEAD names main; update this inventory deliberately when repository branches change. */
+const BRANCHES = new Set(['main']);
+const literal = (ref: string): boolean => ref !== '' && !ref.includes('$');
+const branchName = (ref: string): string => ref.replace(/^refs\/heads\//u, '');
+
+/** A PR base must already exist, even if another job creates a branch for --head. */
+const missingBases = (source: string): string[] =>
+  [...source.matchAll(/\bgh pr (?:list|create|edit)\b[^\n]*/gu)].flatMap((command) => {
+    const ref = /--base(?:=|\s+)(\$\{\{.*?\}\}|"[^"]*"|'[^']*'|[^\s)]+)/u.exec(command[0])?.[1]?.replace(/^['"]|['"]$/gu, '') ?? '';
+    return literal(ref) && !BRANCHES.has(branchName(ref)) ? [`base: ${ref}`] : [];
+  });
+
+const missingFilters = (source: string): string[] =>
+  [...source.matchAll(/\bbranches:\s*\[([^\]]*)\]/gu)].flatMap((list) =>
+    (list[1] ?? '').split(',').flatMap((value) => {
+      const ref = value.trim().replace(/^['"]|['"]$/gu, '');
+      return literal(ref) && !/[*?![\]]/u.test(ref) && !BRANCHES.has(branchName(ref)) ? [`branches: ${ref}`] : [];
+    }),
+  );
+
+const missingBranches = (yml: string): string[] => {
+  const source = yml.replace(/^\s*#.*$/gmu, '');
+  const created = new Set([...source.matchAll(/\bgit (?:switch -[cC]|checkout -[bB]) ([\w./-]+)/gu)].map((m) => m[1]));
+  const missing: string[] = [];
+  const checkRef = (kind: string, ref: string): void => {
+    if (!literal(ref) || BRANCHES.has(branchName(ref)) || created.has(branchName(ref))) return;
+    // Checkout accepts commits and release tags too; an explicit heads ref always means a branch.
+    if (!ref.startsWith('refs/heads/') && /^(?:refs\/tags\/|[0-9a-f]{40}$|v\d+\.\d+\.\d+(?:[-+][\w.-]+)?$)/u.test(ref)) return;
+    missing.push(`${kind}: ${ref}`);
+  };
+  for (const body of jobsOf(source).jobs.values()) {
+    // Reusable local workflows receive refs too, including sdks-latest, which the push job creates.
+    if (/^ {4}uses: \.\//mu.test(body)) checkRef('workflow', inputOf(body, 'ref'));
+    for (const step of body.split(/^ {6}- /mu)) {
+      if (!/\buses:\s*actions\/checkout@/u.test(step)) continue;
+      const repository = inputOf(step, 'repository');
+      if (repository !== '' && repository !== '${{ github.repository }}') continue;
+      checkRef('checkout', inputOf(step, 'ref'));
+    }
+  }
+  return [...missing, ...missingBases(source), ...missingFilters(source)];
+};
+
+/** Run the workflow's own initialization script against a repository with no signature branch. */
+const claStorage = () => {
+  const branches = new Map([['heads/trunk', 'trusted-base-sha']]);
+  const getRef = vi.fn(({ ref }: { ref: string }) => {
+    const sha = branches.get(ref);
+    if (sha === undefined) return Promise.reject(Object.assign(new Error(`Branch ${ref} not found`), { status: 404 }));
+    return Promise.resolve({ data: { object: { sha } } });
+  });
+  const createRef = vi.fn(({ ref, sha }: { ref: string; sha: string }) => {
+    branches.set(ref.replace(/^refs\//u, ''), sha);
+    return Promise.resolve();
+  });
+  const run = async (): Promise<void> => {
+    const workflow = text('cla.yml');
+    const script = /^ {10}script: \|\n((?: {12}[^\n]*\n)+)/mu.exec(workflow)?.[1];
+    if (script === undefined) throw new Error('CLA branch initialization script missing');
+    const result: unknown = runInNewContext(`(async () => {${script}})()`, {
+      github: { rest: { git: { getRef, createRef } } },
+      context: { repo: { owner: 'owner', repo: 'repo' }, payload: { repository: { default_branch: 'trunk' } } },
+    });
+    await result;
+  };
+  return { branches, getRef, createRef, run };
+};
+
+describe('the workflows', () => {
+  it('install pinned CI runtime from npm without depending on release-asset downloads', () => {
+    const { jobs } = jobsOf(text('ci.yml'));
+    for (const name of ['nightly', 'gates', 'near', 'tests', 'evals', 'suspects']) {
+      const body = jobs.get(name) ?? '';
+      expect(body, name).toMatch(/uses: actions\/setup-node@[\s\S]+npm install --global --prefix "\$RUNNER_TEMP\/bun" bun@1\.4\.2/u);
+      expect(body, name).toContain('echo "$RUNNER_TEMP/bun/bin" >> "$GITHUB_PATH"');
+      expect(body, name).not.toContain('uses: oven-sh/setup-bun@');
+    }
+  });
+
+  it('batch full CI on changed main, preserve quick checks and restore landings with one switch', () => {
+    const { top, jobs } = jobsOf(text('ci.yml'));
+    expect([...top.matchAll(/^ {4}- cron: "([^"]+)"$/gmu)].map((match) => match[1])).toEqual(['0 */2 * * *']);
+    expect(top).toMatch(/^ {2}workflow_dispatch:/mu);
+    const cases = [
+      ['push', '', 'false', false, false, ['gates']],
+      ['push', 'false', 'true', false, true, ['gates']],
+      ['push', 'true', 'false', false, false, ['gates', 'tests', 'evals']],
+      ['push', 'true', 'false', false, true, ['gates', 'tests', 'evals', 'suspects']],
+      ['schedule', '', 'false', false, false, []],
+      ['schedule', '', 'true', false, false, ['gates', 'tests', 'evals']],
+      ['schedule', '', 'true', false, true, ['gates', 'tests', 'evals', 'suspects']],
+      ['workflow_dispatch', '', 'false', false, false, ['gates', 'tests', 'evals']],
+      ['workflow_call', '', 'false', false, false, ['gates', 'tests', 'evals']],
+      ['pull_request', '', 'false', false, false, ['gates', 'near']],
+      ['pull_request', '', 'false', true, false, ['gates', 'near', 'tests']],
+    ] as const;
+    for (const [event, landing, moved, full, red, expected] of cases) {
+      const context = {
+        github: { event_name: event }, inputs: { ref: '' }, vars: { FULL_ON_LANDING: landing }, failure: () => red,
+        needs: { nightly: { outputs: { run: moved } }, near: { outputs: { full: String(full) } } },
+      };
+      expect(['gates', 'near', 'tests', 'evals', 'suspects'].filter((name) =>
+        enabled(jobs.get(name) ?? '', context)), `${event}/${landing}/${moved}/${String(full)}/${String(red)}`).toEqual(expected);
+      expect(enabled(jobs.get('nightly') ?? '', context), `preflight ${event}/${landing}`).toBe(
+        event === 'schedule' || (event === 'push' && landing === 'true'),
+      );
+    }
+    const called = { github: { event_name: 'schedule' }, inputs: { ref: 'sdks-latest' }, vars: {}, needs: {} };
+    for (const name of ['gates', 'tests', 'evals']) expect(enabled(jobs.get(name) ?? '', called), name).toBe(true);
+    expect(enabled(jobs.get('nightly') ?? '', called)).toBe(false);
+    for (const name of ['gates', 'tests', 'evals', 'suspects']) expect(jobs.get(name)).toMatch(/needs:.*nightly/u);
+    expect(jobs.get('nightly')).toContain('bun scripts/ci-nightly.mts');
+    expect(jobs.get('nightly')).not.toContain('npm ci');
+    expect(jobs.get('suspects')).toContain('green: "${{ needs.nightly.outputs.green }}"');
+    expect(jobs.get('suspects')).toContain('bun scripts/near.mts suspects "$green" "$GITHUB_SHA" $red');
+    expect(jobs.get('suspects')).toContain('git log --first-parent --format=\'- %h %s\' "$green..$GITHUB_SHA"');
+    expect(jobs.get('suspects')).not.toContain('event=push');
+    expect(jobs.get('suspects')).not.toContain('$GITHUB_SHA^1');
+    expect(jobs.get('tests')).toContain('shard: [1, 2, 3, 4]');
+  });
+
+  it('skip CLA sign for owner and bot PR authors while retaining contributor signing and comment rechecks', () => {
+    const sign = jobsOf(text('cla.yml')).jobs.get('sign') ?? '';
+    for (const [author, expected] of [['vickyshaw29', false], ['dependabot[bot]', false], ['new-person', true], ['robot', true]] as const) {
+      expect(enabled(sign, {
+        github: { event_name: 'pull_request_target', event: { pull_request: { user: { login: author } } } },
+      }), author).toBe(expected);
+    }
+    for (const [body, expected] of [['recheck', true], ['I have read the CLA Document and I hereby sign the CLA', true], ['hello', false]] as const) {
+      expect(enabled(sign, {
+        github: { event_name: 'issue_comment', event: { pull_request: { user: {} }, issue: { pull_request: {}, user: { login: 'contributor' } }, comment: { body } } },
+      }), body).toBe(expected);
+    }
+    for (const author of ['vickyshaw29', 'dependabot[bot]']) {
+      expect(enabled(sign, {
+        github: { event_name: 'issue_comment', event: { pull_request: { user: {} }, issue: { pull_request: {}, user: { login: author } }, comment: { body: 'recheck' } } },
+      }), author).toBe(false);
+    }
+  });
+
+  it('pin every action by its full commit', () => {
+    // A workflow of this repository's own (`./.github/workflows/…`) runs at the commit that calls it: nothing to pin.
+    const loose = readdirSync(DIR).flatMap((f) =>
+      text(f)
+        .split('\n')
+        .map((l) => USES.exec(l)?.[1] ?? '')
+        .filter((u) => u !== '' && !u.startsWith('./') && !PINNED.test(u))
+        .map((u) => `${f}: ${u}`),
+    );
+    expect(loose).toEqual([]);
+  });
+
+  it('name existing repository branches in checkouts, reusable workflows, PR bases and event filters', () => {
+    const missing = readdirSync(DIR).flatMap((file) => missingBranches(text(file)).map((ref) => `${file}: ${ref}`));
+    expect(missing).toEqual([]);
+  });
+
+  it('distinguishes required branches from tags, expressions, external refs and created output branches', () => {
+    const workflow = `on:
+  pull_request: { branches: [main, missing, 'release/**'] }
+  push: { tags: ['v*'] }
+jobs:
+  build:
+    steps:
+      - uses: actions/checkout@pinned
+        with: { ref: missing }
+      - uses: actions/checkout@pinned
+        with:
+          ref: 'refs/heads/missing'
+      - uses: actions/checkout@pinned
+        with: { ref: main }
+      - uses: actions/checkout@pinned
+        with: { ref: refs/heads/main }
+      - uses: actions/checkout@pinned
+        with: { ref: refs/tags/v1.0.0 }
+      - uses: actions/checkout@pinned
+        with: { ref: "v1.0.0" }
+      - uses: actions/checkout@pinned
+        with: { ref: 0123456789012345678901234567890123456789 }
+      - uses: actions/checkout@pinned
+        with: { ref: "\${{ inputs.ref }}" }
+      - uses: actions/checkout@pinned
+        with: { repository: other/repo, ref: external }
+      - uses: other/action@external
+      - run: git switch -C output
+      - uses: actions/checkout@pinned
+        with: { ref: output }
+      - run: gh pr create --head output --base main
+      - run: gh pr list --base 'missing'
+      - run: gh pr create --base=missing --head output
+      - run: gh pr edit 1 --base output
+  gates:
+    uses: ./.github/workflows/ci.yml
+    with: { ref: output }
+  missing:
+    uses: ./.github/workflows/ci.yml
+    with: { ref: missing }
+`;
+    expect(missingBranches(workflow)).toEqual([
+      'checkout: missing', 'checkout: refs/heads/missing', 'workflow: missing',
+      'base: missing', 'base: missing', 'base: output', 'branches: missing',
+    ]);
+  });
+
+  // `pull_request_target` hands a stranger's pull request a write token: checking out or running its code there is
+  // how such a workflow is taken over. The CLA job reads the authors through the API and nothing else.
+  it('give the CLA bot its write token without ever checking out or running a pull request', () => {
+    const { writers } = granted('cla.yml', /contents: write/u);
+    expect(writers.map(([name]) => name)).toEqual(['sign']);
+    for (const [, body] of writers) expect(body).not.toMatch(/actions\/checkout|run:|npm |bun |setup-node|setup-bun/u);
+  });
+
+  it('initialize the missing CLA branch from the default branch before checking signatures', async () => {
+    const storage = claStorage();
+    await storage.run();
+    expect(storage.branches.get('heads/cla-signatures')).toBe('trusted-base-sha');
+    expect(storage.createRef).toHaveBeenCalledExactlyOnceWith({
+      owner: 'owner', repo: 'repo', ref: 'refs/heads/cla-signatures', sha: 'trusted-base-sha',
+    });
+    const steps = [...text('cla.yml').matchAll(/^\s*- (?:name: ([^\n]+)|uses: ([^\n]+))/gmu)].map((m) => m[1] ?? m[2]);
+    expect(steps.slice(0, 2)).toEqual([
+      'Initialize CLA signature branch',
+      'contributor-assistant/github-action@ca4a40a7d1004f18d9960b404b97e5f30a505a08 # v2.6.1',
+    ]);
+  });
+
+  it('preserve existing CLA signatures when initialization runs again', async () => {
+    const storage = claStorage();
+    storage.branches.set('heads/cla-signatures', 'signed-contributors-sha');
+    await storage.run();
+    expect(storage.branches.get('heads/cla-signatures')).toBe('signed-contributors-sha');
+    expect(storage.createRef).not.toHaveBeenCalled();
+  });
+
+  it('accept a concurrent CLA branch creation only after verifying it exists', async () => {
+    const storage = claStorage();
+    storage.createRef.mockImplementationOnce(() => {
+      storage.branches.set('heads/cla-signatures', 'concurrent-signatures-sha');
+      return Promise.reject(Object.assign(new Error('Reference already exists'), { status: 422 }));
+    });
+    await storage.run();
+    expect(storage.getRef).toHaveBeenLastCalledWith({ owner: 'owner', repo: 'repo', ref: 'heads/cla-signatures' });
+    expect(storage.branches.get('heads/cla-signatures')).toBe('concurrent-signatures-sha');
+  });
+
+  it('surface CLA storage permission errors and unsuccessful branch creation', async () => {
+    const denied = claStorage();
+    denied.getRef.mockRejectedValueOnce(Object.assign(new Error('Forbidden'), { status: 403 }));
+    await expect(denied.run()).rejects.toMatchObject({ status: 403 });
+    expect(denied.createRef).not.toHaveBeenCalled();
+    const invalid = claStorage();
+    invalid.createRef.mockRejectedValueOnce(Object.assign(new Error('Validation failed'), { status: 422 }));
+    await expect(invalid.run()).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('give the release its write token only in the job that publishes — never where the binary is built', () => {
+    const { jobs, writers } = granted('release.yml', /contents: write/u);
+    expect(writers.map(([name]) => name)).toEqual(['publish']);
+    for (const [, body] of writers) expect(body).not.toMatch(/npm ci|binary\.sh|setup-bun|actions\/checkout/u);
+    // What builds keeps no token in `.git/config` for `npm ci` to find, and no compiler out of a cache another
+    // workflow wrote.
+    const build = jobs.get('binaries') ?? '';
+    expect(build).toContain('persist-credentials: false');
+    expect(build).toContain('no-cache: true');
+  });
+
+  // 2026-11-16: nothing stopped a tag pushed before the release key was committed (binaries that trust no update), or
+  // a tag that is not the manifest's version (an npm version never replaced). The check runs before any build step.
+  it('check the tag and the release key before a release builds anything (scripts/release-check.sh)', () => {
+    const build = jobsOf(text('release.yml')).jobs.get('binaries') ?? '';
+    const steps = [...build.matchAll(/^ {6}- (?:run|uses): (.+)$/gmu)].map((m) => m[1]);
+    expect(steps.slice(0, 2)).toEqual([expect.stringMatching(/^actions\/checkout@/u), 'scripts/release-check.sh "$GITHUB_REF_NAME"']);
+  });
+
+  // A binary carries other projects' code, whose licences ask that their text goes where a copy goes. One machine of
+  // the four writes the file, a machine the matrix really has, and uploads it or fails; the job that publishes
+  // attaches all it was handed.
+  it('write the third-party notices once and put them on the release beside the binaries (scripts/notices.mts)', () => {
+    const { jobs } = jobsOf(text('release.yml'));
+    const build = jobs.get('binaries') ?? '';
+    expect(build).toContain('name: briefy-linux-x64 }');
+    const once = "      - if: matrix.name == 'briefy-linux-x64'\n        ";
+    expect(build.split(once).slice(1).map((step) => step.slice(0, step.indexOf('\n')))).toEqual([
+      'run: bun scripts/notices.mts dist/THIRD-PARTY-NOTICES.txt',
+      expect.stringMatching(/^uses: actions\/upload-artifact@/u),
+    ]);
+    expect(build).toContain('        with: { name: third-party-notices, path: dist/THIRD-PARTY-NOTICES.txt, if-no-files-found: error }\n');
+    expect(jobs.get('publish')).toContain('gh release create "$GITHUB_REF_NAME" dist/* ');
+  });
+
+  it('give the daily SDK job its write tokens only where no package runs, and keep none where the registry is asked (row 63)', () => {
+    const { jobs, writers } = granted('sdks.yml', /(contents|pull-requests): write/u);
+    expect(writers.map(([name]) => name).sort()).toEqual(['pr', 'push']);
+    for (const [, body] of writers) expect(body).not.toMatch(/npm |bun |setup-node|setup-bun/u);
+    const bump = jobs.get('bump') ?? '';
+    expect(bump).toContain('persist-credentials: false');
+    expect(bump).toContain('.githooks/commit-msg');
+    // The branch goes through main's own gates before main is asked to take it — and the same versions are not pushed,
+    // gated and asked for again while a request for them is open; a merged or closed one is never the one edited.
+    expect(jobs.get('gates')).toContain('uses: ./.github/workflows/ci.yml');
+    expect(jobs.get('push')).toContain('git diff --quiet FETCH_HEAD');
+    expect(jobs.get('pr')).toContain('--state open');
+    // With no request open the same versions failed the gates or were never asked for: they are cut from main again
+    // and gated again, so a repair that lands on main is tried (2026-11-15: main held the repair, the branch held the
+    // same two files, and nothing was gated). The push job reads the request and holds no write to it.
+    expect(jobs.get('push')).toMatch(/open=\$\(gh pr list --head sdks-latest --base main --state open [^\n]*\)\n\s+if \[ -n "\$open" \] && git fetch /u);
+    expect(jobs.get('push')).toContain('permissions: { contents: write, pull-requests: read }');
+    expect(text('ci.yml')).toMatch(/^ {2}workflow_call:/mu);
+  });
+
+  // A pull request runs static gates and its nearest tests; main runs the whole suite and evals in a batch.
+  // Red main names its suspects so they are reverted first. A pull request that changes how
+  // the suite is built or picked runs the whole suite. macOS's weekly cron is paused until December (November's
+  // included minutes were 94% gone on the 7th), named in the comment so it goes back as one `schedule:` line and the
+  // matrices still name it, or macOS never runs. Machines: GitHub's own, or the one CI_RUNNER names.
+  it('preserve PR nearest tests, full-run platforms, Linux setup and concurrency', () => {
+    const { top, jobs } = jobsOf(text('ci.yml'));
+    expect(top).toMatch(/^ {2}push: \{ branches: \[main\] \}$/mu);
+    const weekly = /macOS's weekly run \(cron "([^"]+)"/u.exec(top)?.[1] ?? '';
+    expect(weekly).toMatch(/^\d+ \d+ \* \* [0-6]$/u);
+    expect(top).toContain(`group: "ci-\${{ github.event.pull_request.number || ((github.event_name == 'push' || github.event_name == 'schedule') && github.ref) || github.run_id }}"`);
+    expect(top).toContain("cancel-in-progress: ${{ github.event_name == 'pull_request' }}");
+    // A fork's pull request goes to GitHub's own machine whatever CI_RUNNER names: never a stranger's code on the owner's machine.
+    const runner = "github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || vars.CI_RUNNER || 'ubuntu-24.04'";
+    expect(top).toContain('Require approval for all outside collaborators');
+    const near = jobs.get('near') ?? '';
+    expect(near).toContain("if: github.event_name == 'pull_request'");
+    expect(near).toContain('BRIEFY_NEAR_MS');
+    expect(near).toContain('run: bun scripts/near.mts test');
+    expect(near).toMatch(/scripts\/near\\\.mts\|src\/test-near\\\.ts\|\\\.github\/workflows\//u);
+    const suspects = jobs.get('suspects') ?? '';
+    expect(suspects).toContain('bun scripts/near.mts suspects');
+    // A job's log is coloured, and `gh api` prints nothing for a body with escape codes: the red files are read by curl.
+    expect(suspects).toContain('curl -fsSL -H "Authorization: Bearer $GH_TOKEN" "$GITHUB_API_URL/$api/jobs/$job/logs"');
+    expect(suspects).not.toMatch(/gh api "\$api\/jobs\/\$job\/logs"/u);
+    for (const name of ['near', 'suspects']) expect(jobs.get(name)).toContain(`runs-on: "\${{ ${runner} }}"`);
+    // `tests` is the suite cut into side-by-side jobs (its matrix adds the cut), on the same platforms as the rest.
+    for (const name of ['gates', 'tests', 'evals']) {
+      const body = jobs.get(name) ?? '';
+      expect(body).toContain('fail-fast: false');
+      expect(body).toContain(`os: "\${{ fromJSON(github.event.schedule == '${weekly}' && '[\\"macos-latest\\"]' || '[\\"ubuntu-24.04\\"]') }}"`);
+      expect(body).toContain(`runs-on: "\${{ matrix.os == 'macos-latest' && 'macos-latest' || ${runner} }}"`);
+      // Inline and multiline apt-get commands belong to a Linux-only step.
+      const apt = body.split(/^ {6}- /mu).filter((step) => /\bapt-get\b/u.test(step));
+      expect(apt.length).toBeGreaterThan(0);
+      for (const step of apt) expect(step).toMatch(/^(?: {8})?if: runner\.os == 'Linux'$/mu);
+      const jail = apt.find((step) => step.includes('install -y bubblewrap')) ?? '';
+      expect(jail).toMatch(/sudo apt-get update\n\s+sudo apt-get install -y bubblewrap/u);
+    }
+  });
+});
+
+const MAIN = `328749b${'0'.repeat(33)}`;
+const NIGHTLY = { GITHUB_REPOSITORY: 'example/briefy', GITHUB_SHA: MAIN, CI_NIGHTLY_OS: 'ubuntu-24.04' };
+const previousRun = (id = 1) => ({ id, head_sha: MAIN, head_branch: 'main', event: 'schedule', status: 'completed', conclusion: 'success' });
+const completeJobs = (platform = 'ubuntu-24.04', sha = MAIN) => [
+  `gates (${platform})`, `evals (${platform})`, ...[1, 2, 3, 4].map((shard) => `tests ${String(shard)}/4 (${platform})`),
+].map((name) => ({ name, head_sha: sha, status: 'completed', conclusion: 'success' }));
+
+/** GitHub's API shape at the existing runner boundary; never an account or a subprocess. */
+const ciReader = (runs: readonly unknown[], jobs: Readonly<Record<number, unknown>> = {}) => vi.fn<Gh>().mockImplementation((_cwd, args) => {
+  const id = /\/runs\/(\d+)\/jobs/u.exec(args[1] ?? '')?.[1];
+  return Promise.resolve(ok(JSON.stringify(id === undefined ? [{ workflow_runs: runs }] : [{ jobs: jobs[Number(id)] ?? [] }])));
+});
+
+describe('scheduled CI on unchanged main (ported from bec49d06)', () => {
+  it('finds the last full green through skipped schedules and gates-only pushes', async () => {
+    const runs = Array.from({ length: 9 }, (_, i) => ({ ...previousRun(9 - i), event: i % 2 === 0 ? 'schedule' : 'push' }));
+    const skipped = completeJobs().map((job) => ({ ...job, conclusion: 'skipped' }));
+    const jobs = Object.fromEntries(runs.map((run) => [run.id, run.id === 1 ? completeJobs() : run.event === 'push' ? completeJobs().slice(0, 1) : skipped]));
+    const reader = ciReader(runs, jobs);
+    expect(await nightlyDecision(reader, '.', NIGHTLY)).toEqual(ok({
+      run: false, green: MAIN, reason: `${MAIN} passed on ubuntu-24.04 in CI run 1; main unchanged`,
+    }));
+    expect(reader).toHaveBeenCalledTimes(10);
+    expect(reader.mock.calls.at(-1)?.[1]).toEqual([
+      'api', 'repos/example/briefy/actions/runs/1/jobs?filter=latest&per_page=100', '--paginate', '--slurp',
+    ]);
+  });
+
+  it('reads every history and jobs page using compatible pagination flags', async () => {
+    const jobs = completeJobs();
+    const reader = vi.fn<Gh>()
+      .mockResolvedValueOnce(ok(JSON.stringify([{ workflow_runs: [] }, { workflow_runs: [previousRun()] }])))
+      .mockResolvedValueOnce(ok(JSON.stringify([{ jobs: jobs.slice(0, 3) }, { jobs: jobs.slice(3) }])));
+    expect(await nightlyDecision(reader, '.', NIGHTLY)).toMatchObject(ok({ run: false, green: MAIN }));
+    expect(reader.mock.calls[0]?.[1]).toEqual([
+      'api', 'repos/example/briefy/actions/workflows/ci.yml/runs?branch=main&status=success&per_page=100',
+      '--paginate', '--slurp',
+    ]);
+    expect(reader).toHaveBeenCalledTimes(2);
+  });
+
+  it('runs changed main using the older full green as the entire batch boundary', async () => {
+    const older = 'a'.repeat(40);
+    for (const event of ['push', 'schedule', 'workflow_dispatch', 'workflow_call']) {
+      const reader = ciReader([
+        { ...previousRun(3), event: 'push' },
+        { ...previousRun(2), head_sha: older, event },
+        previousRun(1),
+      ], { 3: completeJobs().slice(0, 1), 2: completeJobs('ubuntu-24.04', older), 1: completeJobs() });
+      expect(await nightlyDecision(reader, '.', NIGHTLY)).toEqual(ok({
+        run: true, green: older, reason: `${older} passed on ubuntu-24.04 in CI run 2; main moved`,
+      }));
+      expect(reader).toHaveBeenCalledTimes(3);
+    }
+  });
+
+  it('runs an empty history with an explicit reason and no invented green boundary', async () => {
+    expect(await nightlyDecision(ciReader([]), '.', NIGHTLY)).toEqual(ok({
+      run: true, green: '', reason: 'no successful full CI run on main for ubuntu-24.04',
+    }));
+  });
+
+  it('requires separate full green evidence for weekly macOS', async () => {
+    for (const [platform, skip] of [['ubuntu-24.04', false], ['macos-latest', true]] as const) {
+      const reader = ciReader([previousRun()], { 1: completeJobs(platform) });
+      expect(await nightlyDecision(reader, '.', { ...NIGHTLY, CI_NIGHTLY_OS: 'macos-latest' })).toMatchObject(ok({ run: !skip }));
+    }
+  });
+
+  it('rejects missing, red, skipped, running, duplicate or different-commit checks as green receipts', async () => {
+    const jobs = completeJobs();
+    const incomplete = [
+      [],
+      ...jobs.map((_, missing) => jobs.filter((_, i) => i !== missing)),
+      jobs.map((job, i) => i === 0 ? { ...job, conclusion: 'failure' } : job),
+      jobs.map((job, i) => i === 0 ? { ...job, conclusion: 'skipped' } : job),
+      jobs.map((job, i) => i === 0 ? { ...job, status: 'in_progress', conclusion: null } : job),
+      jobs.map((job, i) => i === 0 ? { ...job, head_sha: 'b'.repeat(40) } : job),
+      [...jobs, ...jobs.slice(0, 1)],
+    ];
+    for (const evidence of incomplete) {
+      expect(await nightlyDecision(ciReader([previousRun()], { 1: evidence }), '.', NIGHTLY)).toMatchObject(ok({ run: true, green: '' }));
+    }
+  });
+
+  it('excludes other branches, PR events and failed or unfinished workflows', async () => {
+    const runs = [
+      { ...previousRun(), head_branch: 'topic' },
+      { ...previousRun(), event: 'pull_request' },
+      { ...previousRun(), conclusion: 'failure' },
+      { ...previousRun(), status: 'in_progress' },
+    ];
+    const reader = ciReader(runs, { 1: completeJobs() });
+    expect(await nightlyDecision(reader, '.', NIGHTLY)).toMatchObject(ok({ run: true, green: '' }));
+    expect(reader).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses unusable inputs before calling GitHub', async () => {
+    const reader = ciReader([]);
+    for (const bad of [{ GITHUB_REPOSITORY: '../repo' }, { GITHUB_SHA: '328749b' }, { CI_NIGHTLY_OS: 'unknown' }]) {
+      expect(await nightlyDecision(reader, '.', { ...NIGHTLY, ...bad })).toMatchObject({ ok: false });
+    }
+    expect(reader).not.toHaveBeenCalled();
+  });
+
+  it('reports API and malformed-response failures instead of silently skipping', async () => {
+    const readers = [
+      vi.fn<Gh>().mockResolvedValue(err('API unavailable')),
+      vi.fn<Gh>().mockResolvedValueOnce(ok(JSON.stringify([{ workflow_runs: [previousRun()] }]))).mockResolvedValueOnce(err('jobs unavailable')),
+      vi.fn<Gh>().mockResolvedValue(ok('not JSON')),
+      vi.fn<Gh>().mockResolvedValue(ok('{}')),
+      vi.fn<Gh>().mockResolvedValue(ok('[{}]')),
+      vi.fn<Gh>().mockResolvedValue(ok('[{"workflow_runs":{}}]')),
+      vi.fn<Gh>().mockResolvedValue(ok(JSON.stringify([{ workflow_runs: [previousRun()] }, { workflow_runs: [{}] }]))),
+      ciReader([{}]),
+      ciReader([{ ...previousRun(), head_sha: 'not-a-sha' }]),
+      ciReader([previousRun()], { 1: [{}] }),
+    ];
+    const failures: Awaited<ReturnType<typeof nightlyDecision>>[] = [];
+    for (const reader of readers) failures.push(await nightlyDecision(reader, '.', NIGHTLY));
+    expect(failures).toEqual([
+      err('cannot read CI history: API unavailable'), err('cannot read CI run 1: jobs unavailable'),
+      err('GitHub did not return JSON'), err('GitHub did not return a list'),
+      err('GitHub returned an invalid CI record'), err('GitHub returned an invalid CI record'),
+      err('GitHub returned an invalid CI record'), err('GitHub returned an invalid CI record'),
+      err('GitHub returned an invalid CI record'),
+      err('GitHub returned an invalid CI record'),
+    ]);
+  });
+});

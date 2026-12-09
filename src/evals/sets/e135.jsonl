@@ -1,0 +1,5 @@
+{"id":"e135-page-keys","input":"PgUp over a thirty-line answer moves the conversation, PgDn brings it back"}
+{"id":"e135-home","input":"^End and ^L bring the conversation back to its live end"}
+{"id":"e135-new-mark","input":"a turn answered behind a paged-up reader raises ▼ n new over the composer, and the live end clears it"}
+{"id":"e135-answer-length","input":"a long answer says how many lines it is; a short one says nothing"}
+{"id":"e135-keys-move","input":"Tab takes the keys to the pane: the conversation stays where it was, and reads again on return"}

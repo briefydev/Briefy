@@ -1,0 +1,145 @@
+// Raw Responses API. Also the shape any OpenAI-compatible endpoint (Ollama) will reuse.
+import { observeFetch, SDK_RETRIES, withCoverage, type FetchTransport } from './fetch-observation.js';
+import type OpenAI from 'openai';
+import { ownNaming, writing, wrote, type Writing, type Wrote } from './calling.js';
+import { once, streamOn, type Step } from './stream.js';
+import { EMPTY_USAGE, parseToolInput, type ChatMessage, type ChatRequest, type Finish, type Image, type Provider, type StreamEvent, type ToolSpec, type Usage } from './types.js';
+import { capabilityOf, roomToReason } from './models.js';
+
+/** One cache key per user keeps OpenAI's automatic prefix cache routed to the same shard. */
+const CACHE_KEY = 'briefy-front';
+
+/** The vendor's own root, named: left to the SDK, `OPENAI_BASE_URL` in the environment would move every priced
+ *  row onto a server of the developer's own without a word. That server is a candidate of its own (D18). */
+export const OPENAI_URL = 'https://api.openai.com/v1';
+
+/** The model the response names. The SDK types it as always there; a compatible server (Ollama, a local stub)
+ *  may name none, and an absent one read as a name threw in every turn's `turn.done` (E103, 2026-09-26). */
+const servedBy = (r: { readonly model?: unknown }): string | null => (typeof r.model === 'string' && r.model !== '' ? r.model : null);
+
+/** The cache halves of a usage block as the server sent them. Ollama's `/v1/responses` sends `cached_tokens` and no
+ *  `cache_write_tokens` at all (ollama 42e911b openai/responses.go:1199): read as none, not as `undefined`, which
+ *  turned every sum after it — the leg's usage, the task's spend — into NaN (task row 52). */
+const cacheOf = (d: { readonly cached_tokens?: number; readonly cache_write_tokens?: number }): Pick<Usage, 'cacheRead' | 'cacheWrite' | 'cacheKnown'> => ({ cacheRead: d.cached_tokens ?? 0, cacheWrite: d.cache_write_tokens ?? 0, ...(d.cached_tokens === undefined ? { cacheKnown: false as const } : {}) });
+
+/** One request per call: its usage is the context it held, with its answer — the cached part is inside
+ *  `input_tokens` on this API. The API names no window; the response names the model that served it. */
+const done = (r: OpenAI.Responses.Response, finish: Finish): StreamEvent => ({
+  type: 'done',
+  finish,
+  ...(r.usage ? {} : { usageKnown: false as const }),
+  providerTtftMs: null,
+  usage: r.usage ? { input: r.usage.input_tokens, output: r.usage.output_tokens, ...cacheOf(r.usage.input_tokens_details) } : { ...EMPTY_USAGE, cacheKnown: false },
+  ...(r.usage ? { reading: { context: r.usage.input_tokens + r.usage.output_tokens, window: null, model: servedBy(r) } } : {}),
+});
+
+const onFinish = (ev: OpenAI.Responses.ResponseStreamEvent): StreamEvent | null => {
+  if (ev.type === 'response.completed') return done(ev.response, ev.response.output.some((o) => o.type === 'function_call') ? 'tool' : 'stop');
+  if (ev.type === 'response.incomplete') return done(ev.response, 'length');
+  if (ev.type === 'response.failed') return { type: 'error', message: ev.response.error?.message ?? 'response failed', usageObservation: { usage: ev.response.usage ? { input: ev.response.usage.input_tokens, output: ev.response.usage.output_tokens, ...cacheOf(ev.response.usage.input_tokens_details) } : null, completeness: ev.response.usage ? 'complete' : 'unknown', terminal: true } };
+  if (ev.type === 'error') return { type: 'error', message: ev.message };
+  return null;
+};
+
+const OWN = { naming: ownNaming, cwd: '' } as const;
+
+/** **A function call the model is writing** (task row 100): an output item opening, its arguments as they come. */
+const writingOf = (ev: OpenAI.Responses.ResponseStreamEvent, w: Writing | null): Wrote => {
+  if (ev.type === 'response.output_item.added' && ev.item.type === 'function_call') return wrote(writing(ev.output_index, ev.item.call_id, ev.item.name), ev.item.arguments, { ...OWN, now: Date.now() });
+  if (w !== null && ev.type === 'response.function_call_arguments.delta' && ev.output_index === w.index) return wrote(w, ev.delta, { ...OWN, now: Date.now() });
+  return { writing: ev.type === 'response.output_item.done' ? null : w, out: null };
+};
+
+const step = (ev: OpenAI.Responses.ResponseStreamEvent, w: Writing | null): Step<Writing | null> => {
+  const call = writingOf(ev, w);
+  if (call.out !== null) return { state: call.writing, out: call.out };
+  if (ev.type === 'response.output_text.delta') return { state: call.writing, out: { type: 'delta', text: ev.delta } };
+  if (ev.type === 'response.output_item.done' && ev.item.type === 'function_call') {
+    return { state: call.writing, out: { type: 'tool_call', call: { id: ev.item.call_id, name: ev.item.name, input: parseToolInput(ev.item.arguments) } } };
+  }
+  return { state: call.writing, out: onFinish(ev) };
+};
+
+/** A user turn's content: the text alone, or the pictures (T6) before it as input parts. */
+const userContent = (text: string, images: readonly Image[]): string | OpenAI.Responses.ResponseInputMessageContentList =>
+  images.length === 0 ? text : [...images.map((i): OpenAI.Responses.ResponseInputImage => ({ type: 'input_image', image_url: `data:${i.mediaType};base64,${i.data}`, detail: 'auto' })), { type: 'input_text', text }];
+
+const toInput = (m: ChatMessage): OpenAI.Responses.ResponseInputItem[] => {
+  switch (m.role) {
+    case 'user':
+      return [{ role: 'user', content: userContent(m.content, m.images ?? []) }];
+    case 'assistant':
+      return [
+        ...(m.content === '' ? [] : [{ role: 'assistant' as const, content: m.content }]),
+        ...m.toolCalls.map((c) => ({ type: 'function_call' as const, call_id: c.id, name: c.name, arguments: JSON.stringify(c.input) })),
+      ];
+    case 'tool':
+      return [{ type: 'function_call_output', call_id: m.callId, output: m.output }];
+  }
+};
+
+const toTool = (t: ToolSpec): OpenAI.Responses.FunctionTool => ({
+  type: 'function',
+  name: t.name,
+  description: t.description,
+  parameters: t.inputSchema,
+  strict: false,
+});
+
+/** Reasoning counts toward the cap (openai 7.5.0, responses.d.ts), so a request that reasons keeps room to (row 53). */
+const room = (req: ChatRequest): number => (req.effort === 'none' ? req.maxOutputTokens : roomToReason(req.model, req.maxOutputTokens));
+
+type Client = { readonly client: OpenAI; readonly fetch: FetchTransport };
+async function* streamOpenai(client: () => Promise<Client>, req: ChatRequest, signal?: AbortSignal): AsyncGenerator<StreamEvent> {
+  const base = await client(), observed = observeFetch(base.fetch);
+  const scoped = base.client.withOptions({ fetch: observed.fetch });
+  const events = streamOn(
+    () => Promise.resolve(scoped),
+    (c) =>
+      c.responses.create(
+        {
+          model: req.model,
+          instructions: req.prefix,
+          input: req.messages.flatMap(toInput),
+          tools: req.tools.map(toTool),
+          tool_choice: req.toolChoice === 'none' ? 'none' : 'auto',
+          max_output_tokens: room(req),
+          // A model whose API takes no reasoning — the price list says so (task row 63) — is sent none: priced now, it
+          // can be a cheap rung of the ladder, and an effort it does not take is a 400.
+          ...(capabilityOf(req.model)?.fastestEffort === null ? {} : { reasoning: { effort: req.effort } }),
+          text: { verbosity: 'low' },
+          store: false,
+          prompt_cache_key: CACHE_KEY,
+          stream: true,
+        },
+        signal ? { signal } : {},
+      ),
+    step,
+    null,
+  );
+  yield* withCoverage(events, observed, (event) => (event.type === 'done' ? { usage: event.usageKnown === false ? null : event.usage, completeness: event.usageKnown === false ? 'unknown' as const : 'complete' as const, terminal: true } : event.usageObservation));
+}
+
+/** What a server says of the window it runs a model at, asked once its answer is in: Ollama says it at a door of
+ *  its own (`auth.ts` `ollamaWindow`); the vendor's API says none. */
+type WindowOf = (model: string) => Promise<number | null>;
+
+/** The answer's reading with the window the server says, where it says one (task row 52). */
+async function* windowed(events: AsyncIterable<StreamEvent>, windowOf: WindowOf, model: string): AsyncGenerator<StreamEvent> {
+  for await (const ev of events) yield ev.type === 'done' && ev.reading !== undefined ? { ...ev, reading: { ...ev.reading, window: await windowOf(model) } } : ev;
+}
+
+/** `baseURL` points the same client at any OpenAI-compatible server: Ollama's `/v1`, an endpoint of the
+ *  developer's own, or the vendor's root — always given, never left to the environment. `windowOf`: where that
+ *  server says the window it runs a model at. */
+export const openaiProvider = (apiKey: string, baseURL: string, windowOf?: WindowOf): Provider => {
+  const client = once(() => import('openai').then((m) => { const transport = globalThis.fetch; return { client: new m.default({ apiKey, baseURL, fetch: transport, maxRetries: SDK_RETRIES }), fetch: transport }; }));
+  return {
+    id: 'openai',
+    toolMode: 'dispatch',
+    keepsHistory: false,
+    outputCap: room,
+    stream: (req, signal) => (windowOf === undefined ? streamOpenai(client, req, signal) : windowed(streamOpenai(client, req, signal), windowOf, req.model)),
+    close: () => Promise.resolve(),
+  };
+};

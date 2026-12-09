@@ -1,0 +1,5 @@
+{
+  "what": "Refactor across several files",
+  "git": "repo",
+  "prompt": "orders.js, invoice.js and report.js each format money with their own copy of the same code. Move it into one shared helper, money.js exporting formatMoney(cents), use it in all three files, and keep the behaviour exactly the same."
+}

@@ -1,0 +1,58 @@
+// **A tool call held to the jail's lines** (task row 106, 2026-10-09). Claude Code now runs outside the jail so it can read
+// its own login (`jail-prefix.ts`), and its built-in file tools run in its own process — Anthropic's own words for its
+// sandbox: "Built-in file and web tools … follow permission rules instead" (code.claude.com/docs/en/sandboxing). So
+// every such call is asked here, before it runs, against the same lines the kernel draws for the commands (`jail.ts
+// jailRules`): a read of a login, a key or Briefy's own home is refused, and so is a write outside the worktree, its git
+// corners, its own home and the scratch — whatever the dial or a rule of yours says, as the jail refused them before.
+// Claude's own `Read` rules reach Grep and Glob only "best-effort" (code.claude.com/docs/en/permissions), so a search is
+// held here too: from a folder that holds anything closed, it is refused whole.
+import { isAbsolute, resolve } from 'node:path';
+import type { JailRules } from './jail.js';
+import { fieldOf as field } from './tool-calls.js';
+
+type Touch = { readonly path: string; readonly how: 'read' | 'write' | 'search' };
+
+/** A glob's fixed head — the folders before its first wildcard — where the pattern names its own place. */
+const headOf = (pattern: string): string => {
+  const parts = pattern.split('/');
+  const wild = parts.findIndex((p) => /[*?[{]/u.test(p));
+  return (wild < 0 ? parts : parts.slice(0, wild)).join('/') || '/';
+};
+
+/** Each file tool's own field for its path, and what it does there (`file_path` for Read, Edit, Write, `notebook_path` for
+ *  NotebookEdit — code.claude.com/docs/en/permissions). */
+const FILE_FIELDS: Readonly<Record<string, { readonly field: string; readonly how: Touch['how'] }>> = {
+  Read: { field: 'file_path', how: 'read' },
+  Write: { field: 'file_path', how: 'write' },
+  Edit: { field: 'file_path', how: 'write' },
+  MultiEdit: { field: 'file_path', how: 'write' },
+  NotebookEdit: { field: 'notebook_path', how: 'write' },
+};
+/** The searches, from their `path`, and the field a pattern of their own may name a place in. */
+const SEARCH_PATTERNS: Readonly<Record<string, string>> = { Grep: 'glob', Glob: 'pattern' };
+
+/** What a call of Claude Code's own tools reaches on disk, by the tools' own fields. */
+const touchesOf = (tool: string, input: unknown, cwd: string): readonly Touch[] => {
+  const one = FILE_FIELDS[tool];
+  if (one !== undefined) {
+    const path = field(input, one.field);
+    return path === null ? [] : [{ path: resolve(cwd, path), how: one.how }];
+  }
+  const patternField = SEARCH_PATTERNS[tool];
+  if (patternField === undefined) return [];
+  const pattern = field(input, patternField);
+  const named: readonly Touch[] = pattern !== null && isAbsolute(pattern) ? [{ path: headOf(pattern), how: 'search' }] : [];
+  return [{ path: resolve(cwd, field(input, 'path') ?? '.'), how: 'search' }, ...named];
+};
+
+/** What a call outside the lines is told, whichever route made it. */
+export const walledWords = (path: string): string => `Briefy's jail keeps ${path} from every agent — a login, a key, Briefy's own home, or a place outside your worktree`;
+
+/** Why the jail refuses this call, or null where it is the jail's to allow. */
+export const walledCall = (rules: JailRules, cwd: string, tool: string, input: unknown): string | null => {
+  for (const t of touchesOf(tool, input, cwd)) {
+    const ok = t.how === 'read' ? rules.reads(t.path) : t.how === 'write' ? rules.writes(t.path) : rules.searches(t.path);
+    if (!ok) return walledWords(t.path);
+  }
+  return null;
+};

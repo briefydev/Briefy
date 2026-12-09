@@ -1,0 +1,5 @@
+{
+  "what": "Unusual test command (make check, a custom runner)",
+  "git": "repo",
+  "prompt": "Add a --reverse flag (sort in descending order) and a --unique flag (drop repeated lines) to sort_lines.py, and add checks for both."
+}

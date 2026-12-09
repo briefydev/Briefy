@@ -1,0 +1,1002 @@
+// A14 (plan.md 25.13): a task's checkout was reached only by a typed `/drop`, so a merged task kept its
+// worktree forever — 1,481 directories for 22 tasks on the owner's machine. The gate is the filesystem, not an
+// event: the directory is gone, and the branch that carries the work is not.
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, readlinkSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { createBus, type Stamped } from '../core/events.js';
+import { ok } from '../core/result.js';
+import { WORKER } from '../core/budgets.js';
+import { dropTask, mergeTask, revertMerge } from './results.js';
+import { prTask } from './pr-open.js';
+import { diffOf } from './branch-diff.js';
+import { createGiveBacks, givenBack, landings, reclaimOnMerge, reclaimSpent, rowBranches } from './reclaim.js';
+// The repo, the store and the finished task are the product's own shape, so one fixture builds them and both
+// files that act on a finished task read it (R7, and jscpd is a gate).
+import { board, git, readyTask, type Ready } from './task-fixture.js';
+import { DECLARATION } from './checks.js';
+import { approvedGoal, bootPlanned, stoppableWorker } from '../evals/scripted.js';
+import { adapterOf, toolEvent } from '../evals/kit.js';
+import type { WorkerAdapter } from '../workers/adapter.js';
+import { commitFiles, tempRepo, workedCheckout } from '../workers/fixture.js';
+import { emptyReport } from '../workers/report.js';
+import type { Worktree } from '../workers/worktree.js';
+import { createAsker } from './ask.js';
+import * as results from './results.js';
+import * as rulesFiles from '../workers/rules-files.js';
+import { err } from '../core/result.js';
+import * as scratchFiles from '../workers/scratch.js';
+import { bootHarness, noTasks, recording } from './fixture.js';
+import { fakeDone } from './completion-fixture.js';
+
+it('retains resumable goal scratch through pauses and failures, and removes it on an actual drop', () => {
+  const h = bootHarness();
+  const drop = vi.spyOn(scratchFiles, 'dropGoalFiles').mockResolvedValue();
+  const listening = landings({ ...h, repo: '', tasks: noTasks });
+  try {
+    for (const state of ['awaiting', 'failed'] as const) h.bus.emit({ type: 'goal.dropped', goalId: 'g1', state, reason: 'can resume' });
+    expect(drop).not.toHaveBeenCalled();
+    h.bus.emit({ type: 'goal.dropped', goalId: 'g1', reason: 'removed by you' });
+    expect(drop).toHaveBeenCalledExactlyOnceWith('g1');
+  } finally { listening.stop(); drop.mockRestore(); h.store.close(); }
+});
+
+it('names every branch a task or goal row holds, whatever became of it', () => {
+  const h = bootHarness();
+  const [task, goal] = [h.store.addTask('edit a file', 'implement'), h.store.addGoal('ship it')];
+  if (!task.ok || !goal.ok) throw new Error('no rows');
+  h.store.updateTask(task.value, { branch: 'feat/edit-a-file', state: 'failed' });
+  h.store.updateGoal(goal.value, { branch: 'feat/ship-it' });
+  expect([...rowBranches(h.store)].sort()).toEqual(['feat/edit-a-file', 'feat/ship-it']);
+  h.store.close();
+});
+
+/** A ready task, landed: what every case that is about what happens *after* a merge starts from. */
+const mergedTask = async (): Promise<Ready> => {
+  const r = await readyTask();
+  expect((await mergeTask({ store: r.store, bus: createBus() }, r.repo, r.id)).ok).toBe(true);
+  return r;
+};
+
+/** A ready task merged outside `/merge` — before the sweep existed, or on GitHub: the row says merged, and the
+ *  checkout is still on disk. */
+const landedElsewhere = (r: Ready): void => {
+  git(r.repo, ['merge', '--no-ff', '-q', '-m', 'merge', `feat/task-${r.id}`]);
+  r.store.updateTask(r.id, { state: 'merged' });
+};
+
+/** What a sweep answers: nothing done, and one checkout given back. */
+const NONE = { swept: 0, kept: 0, checkouts: [] };
+const ONE = { swept: 1, kept: 0, checkouts: [] };
+
+/** The moment a goal given up today is `reclaimAfterDays` old (P15). */
+const afterTheWait = (): number => Date.now() + WORKER.reclaimAfterDays * 86_400_000;
+
+/** Resuming a finished row queues it before the next run can pause. */
+const pausedAgain = (r: Ready): void => {
+  for (const state of ['queued', 'running', 'paused']) expect(r.store.updateTask(r.id, { state }).ok).toBe(true);
+};
+
+/** The ready task, put under a goal that was given up or landed — with whatever its own row says besides. */
+const underGoal = (r: Ready, state: 'dropped' | 'merged', task: { readonly state?: string } = {}): void => {
+  const goal = r.store.addGoal(`a goal that was ${state}`);
+  if (!goal.ok) throw new Error('no goal');
+  // The task is the goal's before the goal ends, as it runs: the other way round, a clock that ticked between the two
+  // read the task as moved after its goal landed, and kept it (red 1 run in 4, 2026-09-26).
+  r.store.updateTask(r.id, { goalId: goal.value, ...task });
+  r.store.updateGoal(goal.value, { state, repo: r.repo });
+};
+const underDroppedGoal = (r: Ready, task: { readonly state?: string } = {}): void => {
+  underGoal(r, 'dropped', task);
+};
+
+/** A pool that wants no spare, and the checkouts it was offered all the same (`pool.ts recycle`). */
+const noSpare = (): { readonly offered: string[]; readonly recycle: (w: Worktree) => Promise<boolean> } => {
+  const offered: string[] = [];
+  return { offered, recycle: (w) => { offered.push(w.path); return Promise.resolve(false); } };
+};
+
+/** Swept now: its one checkout given back. */
+const sweptNow = async (r: Ready): Promise<void> => {
+  expect(await reclaimSpent(r.store, r.repo)).toEqual(ONE);
+  expect(existsSync(r.path)).toBe(false);
+};
+
+/** Swept once the wait is over, and nothing was taken. */
+const keptAfterTheWait = async (r: Ready): Promise<void> => {
+  expect(await reclaimSpent(r.store, r.repo, afterTheWait())).toEqual(NONE);
+  expect(existsSync(r.path)).toBe(true);
+};
+
+/** The shape the history took: one line per commit, `<parents> <subject>`, newest first. */
+const shape = (repo: string): readonly string[] => git(repo, ['log', '-3', '--format=%p|%s']).split('\n').filter((l) => l !== '');
+
+describe('how a branch lands is the repo\u2019s own choice', () => {
+  it('squashes a task by default, and does what the declaration says instead when there is one', async () => {
+    const { repo } = await mergedTask();
+    // One commit, one parent: what GitHub defaults to, and what one task is on the developer's branch.
+    const [landed = ''] = shape(repo);
+    expect(landed.split('|')[0]?.trim().split(' ')).toHaveLength(1);
+    expect(git(repo, ['log', '-1', '--format=%B'])).toContain('Briefy-Task: 1');
+    expect(git(repo, ['diff', '--name-only', 'HEAD~1', 'HEAD'])).toContain('WORK.md');
+
+    // The same work on a repo that asked for `merge`: two parents, the task's own commit kept underneath.
+    const second = await readyTask();
+    writeFileSync(join(second.repo, DECLARATION), `${JSON.stringify({ checks: [], merge: 'merge' })}\n`);
+    git(second.repo, ['add', '-A']);
+    git(second.repo, ['commit', '-qm', 'declare how work lands here']);
+    expect((await mergeTask({ store: second.store, bus: createBus() }, second.repo, second.id)).ok).toBe(true);
+    expect(shape(second.repo)[0]?.split('|')[0]?.trim().split(' ')).toHaveLength(2);
+  });
+
+  it('lands the same way where nobody is looking', async () => {
+    // The two halves of `/merge` meet here: the card clears a dirty tree (pass 4 §1) and the strategy lands it
+    // (§5). A disposition merge raises no card — there is nobody to answer one — but a clean tree needs no
+    // clearing, so it must reach the landing all the same and land it the way the repo asked.
+    const { repo, store, id } = await readyTask();
+    expect((await mergeTask({ store, bus: createBus() }, repo, id, { auto: true })).ok).toBe(true);
+    expect(shape(repo)[0]?.split('|')[0]?.trim().split(' ')).toHaveLength(1);
+    expect(board(store, id)?.state).toBe('merged');
+  });
+
+  // With the jail off the workers ran unconfined: the merge nobody typed is held in those words and nothing moves,
+  // and the same merge typed lands as ever.
+  it('holds the unattended merge while the jail is off, and lands the one typed', async () => {
+    const { repo, store, id } = await readyTask();
+    const [history, state] = [shape(repo), board(store, id)?.state];
+    vi.stubEnv('BRIEFY_JAIL', 'off');
+    try {
+      const held = await mergeTask({ store, bus: createBus() }, repo, id, { auto: true });
+      expect(held.ok ? '' : held.error).toContain('the jail is off (BRIEFY_JAIL=off)');
+      expect([shape(repo), board(store, id)?.state]).toEqual([history, state]);
+      const typed = await mergeTask({ store, bus: createBus() }, repo, id);
+      expect([typed.ok, board(store, id)?.state]).toEqual([true, 'merged']);
+    } finally { vi.unstubAllEnvs(); }
+  });
+});
+
+// The first-run walk, 2026-11-28: two pieces of work left sixteen branches in `git branch` — seven of them
+// `chore/are-reviewing-change…`, for reviews that had committed nothing, and a merged goal's own with each of its tasks'.
+describe('a branch nothing can advance again leaves your branch list', () => {
+  /** A finished task's repo, with a branch cut at HEAD for each row filed here and those rows as the store holds them. */
+  const withBranches = async () => {
+    const r = await readyTask();
+    const { repo, store } = r;
+    const filed = (mode: string, branch: string, patch: Parameters<typeof store.updateTask>[1]): string => {
+      const row = store.addTask(`work on ${branch}`, mode);
+      if (!row.ok) throw row.error;
+      git(repo, ['branch', branch]);
+      const done = patch.state === 'done' ? fakeDone(store, row.value, { branch, repo, worktree: '' }) : store.updateTask(row.value, { branch, repo, worktree: '', ...patch });
+      if (!done.ok) throw done.error;
+      return row.value;
+    };
+    const goal = store.addGoal('a goal that merged');
+    if (!goal.ok) throw goal.error;
+    git(repo, ['branch', 'feat/the-goal']);
+    expect(store.updateGoal(goal.value, { branch: 'feat/the-goal', repo, worktree: '', state: 'merged' }).ok).toBe(true);
+    return { ...r, goal: goal.value, review: filed('review', 'chore/review-of-it', { state: 'done' }), plan: filed('investigate', 'chore/plan-of-it', { state: 'failed' }), part: filed('implement', 'feat/a-part', { state: 'merged' }), stopped: filed('implement', 'feat/stopped-work', { state: 'failed' }), lands: filed('implement', 'feat/lands-here', { state: 'merged', landsOn: 'feat/kept-target' }) };
+  };
+  const listed = (repo: string): readonly string[] => git(repo, ['branch', '--format=%(refname:short)']).split('\n').filter((b) => b !== '').toSorted();
+
+  it('takes a finished review’s, a plan’s, a merged task’s and a merged goal’s branch out, each tip kept in Briefy’s ref', async () => {
+    const w = await withBranches();
+    git(w.repo, ['branch', 'feat/kept-target']);
+    const tip = git(w.repo, ['rev-parse', 'feat/the-goal']);
+    await reclaimSpent(w.store, w.repo);
+    // What stays: your own branch, the first task's (finished, not merged: its work is still yours to land), work that
+    // was stopped unmerged, and a branch other work lands on.
+    expect(listed(w.repo)).toEqual(['feat/kept-target', 'feat/stopped-work', `feat/task-${w.id}`, 'main'].toSorted());
+    expect(git(w.repo, ['rev-parse', `refs/briefy/goals/${w.goal}`])).toBe(tip);
+    for (const id of [w.review, w.plan, w.part, w.lands]) expect(git(w.repo, ['rev-parse', `refs/briefy/tasks/${id}`])).toBe(tip);
+    // Read through Briefy's ref, named by the branch it was.
+    const diff = await diffOf(w.store, w.repo, w.goal);
+    expect(diff.ok && diff.value).toContain('branch feat/the-goal');
+    w.store.close();
+  });
+
+  it('leaves a branch a row still at work names, though a spent row names it too', async () => {
+    const w = await withBranches();
+    const busy = w.store.addTask('still at work on the goal’s branch', 'implement');
+    if (!busy.ok) throw busy.error;
+    w.store.updateTask(busy.value, { branch: 'feat/the-goal', repo: w.repo, state: 'running' });
+    await reclaimSpent(w.store, w.repo);
+    expect(listed(w.repo)).toContain('feat/the-goal');
+    w.store.close();
+  });
+});
+
+describe('a merged task gives its checkout back', () => {
+  it('keeps a room checkout and reports the save refusal when the room resumes during its merge', async () => {
+    const { repo, store, path, id } = await readyTask();
+    const { bus, seen } = recording(store);
+    const transaction = store.transaction.bind(store);
+    const save = vi.spyOn(store, 'transaction').mockImplementation((work) => {
+      // The owner's input commits before reconciliation takes its synchronous transaction.
+      expect(store.updateTask(id, { state: 'running', room: 'resumed-room' }).ok).toBe(true);
+      return transaction(work);
+    });
+    onTestFinished(() => { save.mockRestore(); store.close(); });
+    expect(await mergeTask({ store, bus }, repo, id)).toEqual(err(`task #${id} landed in git, but its merged state could not be saved: invalid task source state: running -> merged`));
+    expect(git(repo, ['show', 'HEAD:WORK.md'])).toBe('the worker wrote this\n');
+    expect(board(store, id)).toMatchObject({ state: 'running', room: 'resumed-room', worktree: path });
+    expect(existsSync(path)).toBe(true);
+    expect(git(repo, ['show-ref', '--verify', `refs/heads/feat/task-${id}`])).toContain(` refs/heads/feat/task-${id}`);
+    expect(git(repo, ['for-each-ref', 'refs/briefy/tasks/'])).toBe('');
+    expect(seen.filter((e) => e.type === 'task.merged')).toEqual([]);
+    expect(seen.some((e) => e.type === 'task.alert' && e.detail.includes('could not save work state'))).toBe(true);
+  });
+
+  it('removes the worktree on merge, and its branch from your list — the tip kept where Briefy reads it', async () => {
+    const { repo, store, path, id } = await readyTask();
+    expect(existsSync(path)).toBe(true);
+    const tip = git(repo, ['rev-parse', `feat/task-${id}`]);
+    const merged = await mergeTask({ store, bus: createBus() }, repo, id);
+    // The work landed in your branch; its own branch leaves `git branch` (task row 107), its tip kept in Briefy's ref.
+    expect({ listed: git(repo, ['branch', '--list', 'feat/*']), kept: git(repo, ['rev-parse', `refs/briefy/tasks/${id}`]) }).toEqual({ listed: '', kept: tip });
+    expect({ merged: merged.ok, there: existsSync(path), worktree: board(store, id)?.worktree }).toEqual({ merged: true, there: false, worktree: '' });
+  });
+
+  it('sweeps at boot the checkouts a merge could not reclaim', async () => {
+    const ready = await readyTask();
+    const { repo, store, path } = ready;
+    // What every machine that merged before this landed looks like: the row says merged, the directory is still there.
+    landedElsewhere(ready);
+    expect(existsSync(path)).toBe(true);
+    await sweptNow(ready);
+    // Nothing left to do on the second boot.
+    expect(await reclaimSpent(store, repo)).toEqual(NONE);
+  });
+
+  it('sweeps a merged room task’s clean checkout', async () => {
+    const ready = await readyTask();
+    landedElsewhere(ready);
+    ready.store.updateTask(ready.id, { room: 'merged-session' });
+    await sweptNow(ready);
+    expect(board(ready.store, ready.id)?.worktree).toBe('');
+  });
+
+  it('leaves /diff, /pr and the undo working after the checkout is gone', async () => {
+    // The first cut of A14 broke all three: they routed through a guard that demanded a worktree, so the moment
+    // the work actually landed they answered "has no work yet" — and revertMerge only runs on a merged task, so
+    // it had become unreachable in every case it exists for (R20 review).
+    const { repo, store, id } = await mergedTask();
+    const diff = await diffOf(store, repo, id);
+    expect(diff.ok).toBe(true);
+    // Read through Briefy's ref, and named by the branch it was.
+    expect(diff.ok && diff.value).toContain(`branch feat/task-${id}`);
+    const undone = await revertMerge({ store, bus: createBus() }, repo, id);
+    expect(undone.ok).toBe(true);
+    expect(board(store, id)?.state).toBe('done');
+    // Mergeable again: the branch is back, and Briefy's ref for it gone.
+    expect(git(repo, ['branch', '--list', 'feat/*'])).toContain(`feat/task-${id}`);
+    expect(git(repo, ['for-each-ref', 'refs/briefy/tasks/'])).toBe('');
+  });
+
+  it.each(['historical proof', 'changed request', 'damaged receipt'])('refuses undo before changing git when completion has %s', async (refusal) => {
+    const { repo, store, id } = await mergedTask();
+    const bus = createBus((event) => store.nextSeq(event)).forRepo(repo), seen: Stamped[] = [];
+    bus.subscribe((event) => seen.push(event));
+    if (refusal === 'historical proof') {
+      const read = store.events.bind(store);
+      const history = vi.spyOn(store, 'events').mockImplementation((...args) => {
+        const saved = read(...args);
+        return saved.ok ? ok(saved.value.map((e) => e.type === 'task.done' ? { ...e, completion: undefined } : e)) : saved;
+      });
+      onTestFinished(() => { history.mockRestore(); });
+    } else if (refusal === 'changed request') {
+      bus.emit({ type: 'task.told', taskId: id, text: 'feedback after landing' });
+    } else {
+      const history = store.events(id, 1, ['task.done']);
+      const event = history.ok ? history.value[0] : undefined;
+      if (event?.type !== 'task.done' || event.completion === undefined) throw new Error('missing fixture proof');
+      const receipt = store.findReceipt(event.completion.receipt);
+      if (!receipt.ok || receipt.value === null) throw new Error('missing fixture receipt');
+      expect(store.keepReceipt({ ...receipt.value, body: '{}' }).ok).toBe(true);
+    }
+    const head = git(repo, ['rev-parse', 'HEAD']), before = store.task(id), facts = store.byKind('project', repo);
+    try {
+      const result = await revertMerge({ store, bus }, repo, id);
+      expect(result.ok).toBe(false);
+      expect(git(repo, ['rev-parse', 'HEAD'])).toBe(head);
+      expect(readFileSync(join(repo, 'WORK.md'), 'utf8')).toBe('the worker wrote this\n');
+      expect(store.task(id)).toEqual(before);
+      expect(store.byKind('project', repo)).toEqual(facts);
+      expect(seen.filter((e) => e.type === 'task.reverted')).toEqual([]);
+    } finally { store.close(); }
+  });
+
+  it('reports a committed revert whose row save was refused instead of claiming undo succeeded', async () => {
+    const { repo, store, id } = await mergedTask();
+    const bus = createBus();
+    const seen: Stamped[] = [];
+    bus.subscribe((e) => seen.push(e));
+    const before = board(store, id);
+    const head = git(repo, ['rev-parse', 'HEAD']);
+    const save = vi.spyOn(store, 'writeRowEvent').mockReturnValue(err(new Error('row changed')));
+    try {
+      const undone = await revertMerge({ store, bus }, repo, id);
+      expect(undone).toEqual(err(`the revert commit was made, but could not save the undone state of task #${id}: row changed`));
+      expect(git(repo, ['rev-parse', 'HEAD'])).not.toBe(head);
+      expect(git(repo, ['log', '-1', '--format=%B'])).toContain('This reverts commit');
+      expect(board(store, id)).toEqual(before);
+      expect(git(repo, ['branch', '--list', 'feat/*'])).toBe('');
+      expect(seen.some((e) => e.type === 'task.reverted')).toBe(false);
+      expect(seen.some((e) => e.type === 'task.alert' && e.detail.includes('row changed'))).toBe(true);
+    } finally { save.mockRestore(); store.close(); }
+  });
+
+  it('gives back a dropped goal’s finished task at once, and the branch names the tip the worker left', async () => {
+    // P15: a goal's tasks never merge on their own, so nothing gave their checkouts back. A worker's HEAD is
+    // detached (1.40), so its last commit is on no branch until the reclaim advances one onto it.
+    const { repo, store, path, id } = await readyTask();
+    git(path, ['checkout', '-q', '--detach']);
+    writeFileSync(join(path, 'LAST.md'), 'the last thing the worker did\n');
+    git(path, ['add', '-A']);
+    git(path, ['commit', '-q', '-m', 'last']);
+    const tip = git(path, ['rev-parse', 'HEAD']).trim();
+    underDroppedGoal({ repo, store, path, id });
+
+    // Dropped this minute, the task ended: gone at once (2026-10-20 — it waited a week, and the disk filled), and the
+    // branch — the only record left — names the worker's tip.
+    await sweptNow({ repo, store, path, id });
+    expect(git(repo, ['rev-parse', `feat/task-${id}`]).trim()).toBe(tip);
+    expect(board(store, id)?.worktree).toBe('');
+  });
+
+  it('keeps the checkout of a spent goal’s task that was taken up again', async () => {
+    // R20 review: `/resume` takes any task, and resuming one leaves its goal's row where it was — so the goal's
+    // age alone would have removed the checkout of a task somebody is working in again.
+    const ready = await readyTask();
+    pausedAgain(ready);
+    underDroppedGoal(ready, { state: 'paused' });
+    // The runner holds its run: the goal's age says nothing about the task (`reclaimSpent`'s `running`).
+    expect(await reclaimSpent(ready.store, ready.repo, afterTheWait(), (id) => id === ready.id)).toEqual(NONE);
+    expect(existsSync(ready.path)).toBe(true);
+  });
+
+  it('gives back a merged goal’s tasks’ checkouts at once — the goal’s branch holds their work', async () => {
+    // 2026-09-26: a merged goal waited the week a dropped one does, and a day of proof runs kept every checkout
+    // with its installed packages — 23 GB, and a full disk.
+    const ready = await readyTask();
+    underGoal(ready, 'merged');
+    await sweptNow(ready);
+  });
+
+  it('sweeps again each time a merge is said on the bus — GitHub’s included', async () => {
+    const ready = await readyTask();
+    const { repo, store, path, id } = ready;
+    const bus = createBus();
+    const giveBack = reclaimOnMerge(store, bus, repo);
+    // The attach sweep, queued first, has found nothing to give back.
+    expect(await reclaimSpent(store, repo)).toEqual(NONE);
+    // What a merge on GitHub leaves (`pr-watch.ts landed`): the row merged, the checkout still on disk.
+    landedElsewhere(ready);
+    bus.emit({ type: 'task.merged', taskId: id, branch: `feat/task-${id}`, files: [], auto: true });
+    await vi.waitFor(() => {
+      expect(existsSync(path)).toBe(false);
+    });
+    giveBack.stop();
+  });
+
+  it('gives back a finished fix of a merged task — its commits went out with that task', async () => {
+    // Proof run 17: four fixes pushed to PRs that then merged kept their checkouts, never merged themselves.
+    const ready = await readyTask();
+    const fixed = ready.store.addTask('the task the fix was for', 'implement');
+    if (!fixed.ok) throw fixed.error;
+    ready.store.updateTask(fixed.value, { state: 'merged' });
+    ready.store.updateTask(ready.id, { reviewOf: fixed.value });
+    await sweptNow(ready);
+  });
+
+  // A task of its own kept its checkout for good, and whatever its worker built in it (task row 83), then for a week:
+  // on 2026-10-20 187 checkouts filled the owner's disk. `/diff` reads its branch, a merge lands its branch (a rebase
+  // replays in a throwaway of it), and `/resume` cuts a checkout from it — so the sweep gives back what is on disk now.
+  it('gives back a finished task of its own at once, and keeps its branch', async () => {
+    const { store, repo, path, id } = await readyTask();
+    expect(await reclaimSpent(store, repo)).toEqual(ONE);
+    expect([existsSync(path), board(store, id)?.worktree]).toEqual([false, '']);
+    expect(git(repo, ['rev-parse', '--verify', '--quiet', `feat/task-${id}`]).trim()).not.toBe('');
+  });
+
+  it('keeps, however long ago, a room — a done one comes back in its checkout — and a task the runner holds', async () => {
+    const room = await readyTask();
+    room.store.updateTask(room.id, { room: 'a-session' });
+    await keptAfterTheWait(room);
+    const paused = await readyTask();
+    pausedAgain(paused);
+    expect(await reclaimSpent(paused.store, paused.repo, afterTheWait(), (id) => id === paused.id)).toEqual(NONE);
+    expect(existsSync(paused.path)).toBe(true);
+  });
+
+  // 2026-11-11: 28 paused tasks, 2 to 12 days old, were most of 26 GB — a paused task kept its checkout for ever.
+  it('gives back a paused task’s checkout once it waited the week untouched: its branch stays', async () => {
+    const paused = await readyTask();
+    pausedAgain(paused);
+    // Paused today: it is where its owner left it.
+    expect(await reclaimSpent(paused.store, paused.repo)).toEqual(NONE);
+    expect(existsSync(paused.path)).toBe(true);
+    expect(await reclaimSpent(paused.store, paused.repo, afterTheWait())).toEqual(ONE);
+    expect([existsSync(paused.path), board(paused.store, paused.id)?.worktree, board(paused.store, paused.id)?.state]).toEqual([false, '', 'paused']);
+    expect(git(paused.repo, ['rev-parse', '--verify', '--quiet', `feat/task-${paused.id}`]).trim()).not.toBe('');
+  });
+
+  it('keeps a paused task’s checkout that holds work nobody committed, however long it waited', async () => {
+    const paused = await readyTask();
+    pausedAgain(paused);
+    writeFileSync(join(paused.path, 'UNSAVED.md'), 'typed and never committed\n');
+    expect(await reclaimSpent(paused.store, paused.repo, afterTheWait())).toEqual({ swept: 0, kept: 1, checkouts: [{ id: paused.id, kind: 'task', path: paused.path }] });
+    expect(existsSync(join(paused.path, 'UNSAVED.md'))).toBe(true);
+  });
+
+  it('keeps a finished task of its own whose checkout holds work nobody committed, as it ends and on the sweep', async () => {
+    const ready = await readyTask();
+    writeFileSync(join(ready.path, 'UNSAVED.md'), 'typed and never committed\n');
+    const pool = noSpare();
+    expect(await givenBack(ready.store, ready.repo, pool, ready.id)).toBe('kept');
+    expect(await reclaimSpent(ready.store, ready.repo, afterTheWait())).toEqual({ swept: 0, kept: 1, checkouts: [{ id: ready.id, kind: 'task', path: ready.path }] });
+    // Never offered as a slot either: a slot is cleaned of every untracked file.
+    expect({ there: existsSync(join(ready.path, 'UNSAVED.md')), offered: pool.offered }).toEqual({ there: true, offered: [] });
+  });
+});
+
+// 2026-10-20: after weeks of work 187 checkouts filled the owner's disk — 67 of reviews and investigations, which commit
+// nothing, and 58 finished tasks, each waiting a week. A task's checkout is given back as the task ends (`givenBack`).
+describe('a task’s checkout is given back the moment it ends', () => {
+  it('leaves no checkout when a review or a done task ends and no spare is wanted, and keeps the branch', async () => {
+    const review = await readyTask();
+    review.store.updateTask(review.id, { mode: 'review' });
+    const done = await readyTask();
+    const pool = noSpare();
+    const back = [await givenBack(review.store, review.repo, pool, review.id), await givenBack(done.store, done.repo, pool, done.id)];
+    expect({ back, offered: pool.offered, there: [existsSync(review.path), existsSync(done.path)], rows: [board(review.store, review.id)?.worktree, board(done.store, done.id)?.worktree] })
+      .toEqual({ back: ['gone', 'gone'], offered: [review.path, done.path], there: [false, false], rows: ['', ''] });
+    expect(git(done.repo, ['rev-parse', '--verify', '--quiet', `feat/task-${done.id}`]).trim()).not.toBe('');
+  });
+
+  // Review of #933: `reclaim` cleared the row only below a recycle no test took, so a row left on the moved path passed.
+  it('hands a done task’s checkout to a pool that wants a spare, and removes nothing the slot now is', async () => {
+    const done = await readyTask();
+    const offered: string[] = [];
+    const takes = { recycle: (w: Worktree): Promise<boolean> => { offered.push(w.path); return Promise.resolve(true); } };
+    expect(await givenBack(done.store, done.repo, takes, done.id)).toBe('gone');
+    expect({ offered, row: board(done.store, done.id)?.worktree, there: existsSync(done.path) }).toEqual({ offered: [done.path], row: '', there: true });
+  });
+
+  // Review of #933: a `/resume` says `running` only once it holds a checkout, and its checkout is the one the task
+  // left (`pool.ts checkoutFor`) — a give-back reading the row alone moved it away under the resumed worker.
+  it('leaves the checkout to a /resume that started first, and holds back one that starts while it is given back', async () => {
+    const { store, repo, path, id } = await readyTask();
+    let going = true;
+    let resumed: Promise<boolean> | undefined;
+    const pool = { recycle: (): Promise<boolean> => { resumed = backs.settled(id).then(() => existsSync(path)); return Promise.resolve(false); } };
+    const failed: unknown[] = [];
+    const backs = createGiveBacks({ store, repo, pool, going: () => going, failed: (_, e) => failed.push(e) });
+    // Each give-back is awaited only after what runs beside it is checked: the order and the hold are what this proves.
+    const first = backs.ended(id);
+    // One give-back at a time per repo, in the order asked: one asked after it answers once it has been through.
+    expect(await givenBack(store, repo, pool, 'no such task')).toBeNull();
+    await first;
+    expect({ there: existsSync(path), row: board(store, id)?.worktree, resumed }).toEqual({ there: true, row: path, resumed: undefined });
+    going = false;
+    const second = backs.ended(id);
+    await vi.waitFor(() => { expect(resumed).not.toBeUndefined(); });
+    await second;
+    // The run that asked while the checkout was being given back starts only once it is gone: it cuts its own.
+    expect({ there: await resumed, row: board(store, id)?.worktree, failed }).toEqual({ there: false, row: '', failed: [] });
+  });
+
+  it('leaves a task still at work where it is', async () => {
+    const paused = await readyTask();
+    pausedAgain(paused);
+    const pool = noSpare();
+    expect(await givenBack(paused.store, paused.repo, pool, paused.id)).toBeNull();
+    expect({ there: existsSync(paused.path), offered: pool.offered }).toEqual({ there: true, offered: [] });
+  });
+
+  it('runs a /resume after its checkout was given back, in a checkout of its branch at the tip it left', async () => {
+    const repo = await tempRepo();
+    const ran: { readonly cwd: string; readonly work: boolean }[] = [];
+    const worker = adapterOf((o) => async function* send() {
+      ran.push({ cwd: o.cwd, work: existsSync(join(o.cwd, 'WORK.md')) });
+      if (ran.length === 1) await commitFiles(o.cwd, { 'WORK.md': 'the worker wrote this\n' }, 'work');
+      yield toolEvent('Write', { file_path: 'WORK.md' });
+      yield { type: 'output', output: emptyReport({ summary: 'wrote WORK.md', changes: [{ path: 'WORK.md', kind: 'added', note: '' }] }) };
+    });
+    const b = await bootPlanned(repo, [worker], { tasks: [] });
+    if (b.runner === null) throw new Error('this boot has no runner');
+    await b.runner.run('1', 'write WORK.md', 'implement');
+    // The run ended: its checkout is gone, its row points at none, and its branch holds the work.
+    await vi.waitFor(() => {
+      expect(board(b.store, '1')?.worktree).toBe('');
+    });
+    const branch = board(b.store, '1')?.branch ?? '';
+    expect({ there: existsSync(ran[0]?.cwd ?? ''), work: git(repo, ['show', `${branch}:WORK.md`]) }).toEqual({ there: false, work: 'the worker wrote this\n' });
+    const resumed = await b.runner.resume('1');
+    await b.stop();
+    expect({ resumed: resumed.ok || resumed.error, work: ran.map((r) => r.work) }).toEqual({ resumed: true, work: [false, true] });
+  }, 60_000);
+});
+
+/** The 2026-09-05 break-it pass, four rows of one shape: the results loop said a merge, a drop or a push had
+ *  gone a way it had not. Every one of them is git exiting 0, or git's own text, read as something else — so
+ *  each of these drives the real command against a real repo rather than seeding a row. */
+describe('/merge, /drop and /pr say what git actually did', () => {
+  it('refuses a merge that would land nothing, and leaves the work on the board', async () => {
+    const { repo, store, path, id } = await readyTask();
+    // Merged by hand and then reverted: the branch is an ancestor of HEAD, so `git merge --no-ff` exits 0 with
+    // "Already up to date." and makes no commit — while WORK.md is in no tree, before or after.
+    git(repo, ['merge', '--ff-only', `feat/task-${id}`]);
+    git(repo, ['revert', '--no-edit', 'HEAD']);
+    const bus = createBus();
+    const seen: string[] = [];
+    bus.subscribe((e) => seen.push(e.type));
+    const merged = await mergeTask({ store, bus }, repo, id);
+    expect(merged.ok).toBe(false);
+    expect(merged.ok ? '' : merged.error).toContain('nothing to merge');
+    // Nothing announced, nothing taken away: the task is still there to take (R29 — the event rode the lie).
+    expect(seen).not.toContain('task.merged');
+    expect(existsSync(path)).toBe(true);
+    expect(board(store, id)?.state).toBe('done');
+  });
+
+  it('names the branch it merged into, and refuses when there is no branch to name', async () => {
+    const { repo, store, id } = await readyTask();
+    const onto = git(repo, ['symbolic-ref', '--short', 'HEAD']).trim();
+    git(repo, ['checkout', '-q', '--detach', 'HEAD']);
+    const nowhere = await mergeTask({ store, bus: createBus() }, repo, id);
+    expect(nowhere.ok).toBe(false);
+    expect(nowhere.ok ? '' : nowhere.error).toContain('on no branch');
+    git(repo, ['checkout', '-q', onto]);
+    expect((await mergeTask({ store, bus: createBus() }, repo, id)).ok).toBe(true);
+    expect(git(repo, ['log', '-1', '--format=%B'])).toContain(`Briefy-Task: ${id}`);
+  });
+
+  it('still merges a task whose checkout was given back — the branch is the work', async () => {
+    const { repo, store, path, id } = await readyTask();
+    expect((await dropTask({ store, bus: createBus() }, id)).ok).toBe(true);
+    expect(existsSync(path)).toBe(false);
+    expect((await mergeTask({ store, bus: createBus() }, repo, id)).ok).toBe(true);
+    expect(existsSync(join(repo, 'WORK.md'))).toBe(true);
+  });
+
+  // Play-test, 2026-09-30: a wrong-base worker's decisions outlived the work they were about.
+  it('forgets the decisions a dropped task taught, and keeps its lessons and everyone else’s', async () => {
+    const { store, id } = await readyTask();
+    const keep = (text: string, kind: 'decision' | 'project', source: string): void => {
+      store.insertMemory({ text, kind, source, provenance: 'worker', why: 'it ran 3 times' });
+    };
+    keep('unknown codes are skipped', 'decision', `task:${id}`);
+    keep('tmpdir is a symlink on macOS', 'project', `task:${id}`);
+    keep('fixed coupons stack', 'decision', 'task:99');
+    const dropped = await dropTask({ store, bus: createBus() }, id);
+    expect(dropped.ok ? dropped.value : '').toContain('forgot the decision it taught');
+    const left = (kind: 'decision' | 'project'): readonly string[] => { const r = store.byKind(kind); return r.ok ? r.value.map((m) => m.text) : []; };
+    expect(left('decision')).toEqual(['fixed coupons stack']);
+    expect(left('project')).toEqual(['tmpdir is a symlink on macOS']);
+  });
+
+  // Step 1 of the learning plan (2026-10-06): the undo of a merge takes back the credit the task was given at done.
+  it('takes back the decisions of a task whose merge was undone, and says so on the undo', async () => {
+    const { repo, store, id } = await readyTask();
+    store.insertMemory({ text: 'unknown codes are skipped', kind: 'decision', source: `task:${id}`, provenance: 'worker', why: 'it ran 3 times' });
+    expect((await mergeTask({ store, bus: createBus() }, repo, id)).ok).toBe(true);
+    const undone = await revertMerge({ store, bus: createBus() }, repo, id);
+    expect(undone.ok ? undone.value : '').toContain('took back 1 decision it made');
+    const left = store.byKind('decision');
+    expect(left.ok ? left.value.map((m) => m.text) : ['?']).toEqual([]);
+  });
+
+  it('drops a checkout that is already gone from disk, and stops pointing at it', async () => {
+    const { store, path, id } = await readyTask();
+    await rm(path, { recursive: true, force: true });
+    const dropped = await dropTask({ store, bus: createBus() }, id);
+    expect(dropped.ok).toBe(true);
+    expect(dropped.ok ? dropped.value : '').not.toContain('fatal');
+    expect(board(store, id)?.worktree).toBe('');
+  });
+
+  it('gives the reason a push failed, not the tail of the advice under it', async () => {
+    const { repo, store, id } = await readyTask();
+    const pushed = await prTask({ store, bus: createBus() }, repo, id);
+    expect(pushed.ok).toBe(false);
+    expect(pushed.ok ? '' : pushed.error).toContain('publication origin is missing; no push or PR create was attempted');
+    expect(store.prOf(id)).toEqual(ok(null));
+  });
+});
+
+// P11 gap 3 — **briefy's own merge goes through the rules table too.** A rule that stops a worker running
+// `git merge` but does not stop briefy merging is not a rule, it is a suggestion. Both paths into `mergeTask`
+// are here: the typed `/merge`, and the disposition merge that runs unattended under full-auto (`by.auto`).
+describe('a standing rule holds on briefy’s own merge', () => {
+  const ruled = async (text: string): Promise<Ready> => {
+    const r = await readyTask();
+    r.store.insertMemory({ kind: 'rule', text, source: 'test' });
+    return r;
+  };
+
+  it('refuses a typed /merge in the owner’s own words, and the branch does not land', async () => {
+    const { repo, store, id } = await ruled('never merge to main');
+    const head = git(repo, ['rev-parse', 'HEAD']).trim();
+    const merged = await mergeTask({ store, bus: createBus() }, repo, id);
+    expect(merged.ok).toBe(false);
+    expect(merged.ok ? '' : merged.error).toContain('never merge to main');
+    // Nothing moved: the refusal is before the merge, not a revert after it.
+    expect(git(repo, ['rev-parse', 'HEAD']).trim()).toBe(head);
+    expect(board(store, id)?.state).toBe('done');
+  });
+
+  it('refuses the disposition’s unattended merge the same way, under full-auto', async () => {
+    const { repo, store, id } = await ruled('never merge to main');
+    const auto = await mergeTask({ store, bus: createBus() }, repo, id, { auto: true });
+    expect(auto.ok).toBe(false);
+    expect(auto.ok ? '' : auto.error).toContain('never merge to main');
+  });
+
+  // The owner's own sentence. An `ask` rule does not forbid the merge — it makes briefy ask first, every time.
+  it('raises a card for an “ask me” rule and merges only on yes', async () => {
+    const asked: string[] = [];
+    const asker = (answer: string) => ({ ask: (text: string) => { asked.push(text); return Promise.resolve(answer); }, answer: () => true, pending: () => [], denyAll: () => 0, withdraw: () => 0, waitedOn: () => [], unask: () => 0, closed: () => undefined });
+    const no = await ruled("don't merge to main without my permission");
+    const refused = await mergeTask({ store: no.store, bus: createBus(), asker: asker('deny') }, no.repo, no.id);
+    expect(refused.ok).toBe(false);
+    expect(asked[0] ?? '').toContain('briefy is about to merge');
+    expect(asked[0] ?? '').toContain("don't merge to main without my permission");
+    const yes = await ruled("don't merge to main without my permission");
+    expect((await mergeTask({ store: yes.store, bus: createBus(), asker: asker('allow') }, yes.repo, yes.id)).ok).toBe(true);
+  });
+
+  it('says nothing and merges as before when no rule names the act', async () => {
+    const { repo, store, id } = await ruled('never deploy to cloudflare');
+    expect((await mergeTask({ store, bus: createBus() }, repo, id)).ok).toBe(true);
+  });
+});
+
+describe('a checkout holding work nobody committed is never reclaimed (R20 pass 7, B3)', () => {
+  const UNCOMMITTED = 'UNCOMMITTED.md';
+  const WAIT = { timeout: 15_000 } as const;
+
+  /** Two dirty finished tasks on one card, with answers persisted as they are in the daemon. */
+  const dirtyPair = async () => {
+    const ready = await readyTask();
+    const added = ready.store.addTask('another finished checkout', 'implement');
+    if (!added.ok) throw added.error;
+    const { w } = await workedCheckout(`feat/task-${added.value}`, { repo: ready.repo });
+    expect(fakeDone(ready.store, added.value, { worktree: w.path, branch: w.branch, repo: ready.repo }).ok).toBe(true);
+    for (const path of [ready.path, w.path]) writeFileSync(join(path, UNCOMMITTED), 'uncommitted work\n');
+    const bus = createBus(() => ready.store.nextSeq());
+    const alerts: Extract<Stamped, { type: 'task.alert' }>[] = [];
+    bus.subscribe((e) => {
+      ready.store.appendEvent(e);
+      if (e.type === 'task.alert') alerts.push(e);
+    });
+    const asker = createAsker(bus);
+    let back: ReturnType<typeof reclaimOnMerge> | undefined;
+    onTestFinished(() => {
+      back?.stop();
+      asker.denyAll();
+      vi.restoreAllMocks();
+    });
+    const attach = (): void => {
+      back?.stop();
+      back = reclaimOnMerge(ready.store, bus, ready.repo, { asker });
+    };
+    const nextCard = async () => {
+      await vi.waitFor(() => { expect(asker.pending()).toHaveLength(1); });
+      const card = asker.pending()[0];
+      if (card === undefined) throw new Error('no cleanup card');
+      return card;
+    };
+    return { ...ready, other: { id: added.value, path: w.path }, asker, alerts, attach, nextCard };
+  };
+
+  it.each([
+    ['task', '', 'Short abcdefghijabcdefghijabcdefghijabcdefghijabcd…'],
+    ['task', `  Named\n\t ${'abcdefghij'.repeat(8)}`, 'Named abcdefghijabcdefghijabcdefghijabcdefghijabcd…'],
+    ['goal', '', 'Short abcdefghijabcdefghijabcdefghijabcdefghijabcd…'],
+  ] as const)('shows only a short label for a finished %s with name %j', async (kind, name, expected) => {
+    const r = await dirtyPair();
+    const brief = ` \tShort\t  ${'abcdefghij'.repeat(8)}\nConstraint: ${'keep this out of the card '.repeat(10)}\nEvidence: ${'also private to the brief '.repeat(10)}`;
+    r.store.updateTask(r.id, { name, brief });
+    let id = r.id;
+    if (kind === 'goal') {
+      const goal = r.store.addGoal(brief);
+      if (!goal.ok) throw goal.error;
+      id = goal.value;
+      r.store.updateTask(r.id, { worktree: '' });
+      r.store.updateGoal(id, { state: 'merged', repo: r.repo, worktree: r.path, branch: `feat/task-${r.id}` });
+    }
+    r.attach();
+    const card = await r.nextCard();
+    const prefix = `${kind} ${kind === 'task' ? '#' : ''}${id}:`;
+    expect(card.text.split('\n').find((line) => line.startsWith(prefix))).toBe(`${prefix} ${expected} — 1 file uncommitted: ${UNCOMMITTED} (${r.path})`);
+    expect(card.text).not.toContain('Constraint:');
+    expect(card.text).not.toContain('Evidence:');
+  });
+
+  it('shows the readable checkout when another checkout cannot be read', async () => {
+    const r = await dirtyPair();
+    const read = rulesFiles.rulesEditedIn;
+    vi.spyOn(rulesFiles, 'rulesEditedIn').mockImplementation((path) =>
+      path === r.path ? Promise.reject(new Error('checkout unreadable')) : read(path));
+    r.attach();
+    const readable = await r.nextCard();
+    expect(readable.text).toContain('1 checkout');
+    expect(readable.text).toContain(`task #${r.other.id}:`);
+    expect(readable.text).not.toContain(`task #${r.id}:`);
+    expect(readable.questionId).toBe(`reclaim:${encodeURIComponent(r.repo)}:${r.other.id}`);
+    expect(r.alerts.map((e) => [e.taskId, e.detail])).toEqual([[r.id, 'checkout cleanup failed: checkout unreadable']]);
+  });
+
+  it('deletes the other checkouts after a removal fails and offers the failed checkout again', async () => {
+    const r = await dirtyPair();
+    const reclaim = results.reclaim;
+    const fault = vi.spyOn(results, 'reclaim').mockImplementation((store, repo, row, recycle) =>
+      row.id === r.id && row.uncommitted === 'discard' ? Promise.resolve('refused') : reclaim(store, repo, row, recycle));
+    r.attach();
+    const card = await r.nextCard();
+    expect(card.text).toContain('2 checkouts');
+    expect(r.asker.answer(card.questionId, 'delete')).toBe(true);
+    await vi.waitFor(() => { expect(board(r.store, r.other.id)?.worktree).toBe(''); });
+    expect(existsSync(r.other.path)).toBe(false);
+    expect(board(r.store, r.id)?.worktree).toBe(r.path);
+    expect(readFileSync(join(r.path, UNCOMMITTED), 'utf8')).toBe('uncommitted work\n');
+    expect(r.alerts.map((e) => e.detail).join('\n')).toContain(`could not remove checkout ${r.id} at ${r.path}`);
+    fault.mockRestore();
+    r.attach();
+    const retry = await r.nextCard();
+    expect(retry.text).toContain('1 checkout');
+    expect(retry.questionId).toBe(`reclaim:${encodeURIComponent(r.repo)}:${r.id}`);
+  });
+
+  /** A worker that writes a file, commits nothing, and waits to be stopped — what a task `/kill g1` stops mid-leg
+   *  leaves in its checkout, and what the kill tells the owner stays. */
+  const leavesWork = (): WorkerAdapter =>
+    stoppableWorker(async function* send(stopped, o) {
+      writeFileSync(join(o.cwd, UNCOMMITTED), 'two hours of a worker, never committed\n');
+      yield toolEvent('Write', { file_path: UNCOMMITTED });
+      await stopped;
+    });
+
+  it('keeps a killed goal’s task checkout and its uncommitted file past the wait, and counts it', async () => {
+    const b = await bootPlanned(await tempRepo(), [leavesWork()], { tasks: [{ line: 'write the file', mode: 'implement', depends_on: [] }] });
+    const goalId = approvedGoal(b, 'write the file');
+    const task = (): ReturnType<typeof board> => {
+      const rows = b.store.tasks();
+      return rows.ok ? rows.value.find((r) => r.goalId === goalId) : undefined;
+    };
+    await vi.waitFor(() => {
+      expect(existsSync(join(task()?.worktree ?? '/nowhere', UNCOMMITTED))).toBe(true);
+    }, WAIT);
+    expect(b.tasks.kill(goalId).ok).toBe(true);
+    await vi.waitFor(() => {
+      expect(task()?.summary).toContain('killed by you');
+    }, WAIT);
+    const checkout = task()?.worktree ?? '';
+
+    // Seven days on, the sweep reaches the goal and every task of it: the goal's own clean checkout goes, and the
+    // killed task's stays, still on its row, with the file in it.
+    const swept = await reclaimSpent(b.store, b.repo, afterTheWait());
+    expect(existsSync(join(checkout, UNCOMMITTED))).toBe(true);
+    expect(task()?.worktree).toBe(checkout);
+    expect(swept).toEqual({ swept: 1, kept: 1, checkouts: [{ id: task()?.id, kind: 'task', path: checkout }] });
+    await b.stop();
+  });
+
+  it('keeps a merged task’s checkout that still holds an uncommitted file, on the merge and on every sweep after', async () => {
+    const { repo, store, path, id } = await readyTask();
+    writeFileSync(join(path, UNCOMMITTED), 'left behind after the commit\n');
+    expect((await mergeTask({ store, bus: createBus() }, repo, id)).ok).toBe(true);
+    expect(existsSync(join(path, UNCOMMITTED))).toBe(true);
+    expect(await reclaimSpent(store, repo)).toEqual({ swept: 0, kept: 1, checkouts: [{ id, kind: 'task', path }] });
+    expect(existsSync(join(path, UNCOMMITTED))).toBe(true);
+    expect(board(store, id)?.worktree).toBe(path);
+  });
+
+  it('asks once about dirty finished checkouts, remembers keep across restart, and deletes only the newly listed checkout', async () => {
+    const { repo, store, path, id } = await readyTask();
+    writeFileSync(join(path, UNCOMMITTED), 'keep this work\n');
+    const cards: Extract<Stamped, { type: 'question.asked' }>[] = [];
+    const cardAt = (index: number): (typeof cards)[number] => {
+      const card = cards[index];
+      if (card === undefined) throw new Error(`no card at ${String(index)}`);
+      return card;
+    };
+    const alerts: string[] = [];
+    const addDirty = async (line: string, kind: 'implement' | 'review' = 'implement'): Promise<{ readonly id: string; readonly path: string; readonly branch: string; readonly tip: string }> => {
+      const filed = store.addTask(line, kind);
+      if (!filed.ok) throw filed.error;
+      const branch = `feat/task-${filed.value}`;
+      const { w } = await workedCheckout(branch, { repo });
+      writeFileSync(join(w.path, 'LAST.md'), 'last committed work\n');
+      git(w.path, ['add', 'LAST.md']);
+      git(w.path, ['commit', '-qm', 'last commit']);
+      const tip = git(w.path, ['rev-parse', 'HEAD']).trim();
+      if (kind === 'review') git(w.path, ['checkout', '-q', '--detach']);
+      writeFileSync(join(w.path, 'NEW.md'), 'discard this work\n');
+      expect(fakeDone(store, filed.value, { worktree: w.path, branch: kind === 'review' ? null : branch, repo }).ok).toBe(true);
+      return { id: filed.value, path: w.path, branch, tip };
+    };
+    const attach = (): { readonly asker: ReturnType<typeof createAsker>; readonly stop: () => void; readonly merge: () => void } => {
+      const bus = createBus(() => store.nextSeq());
+      bus.subscribe((e) => {
+        const recorded = store.appendEvent(e);
+        if (!recorded.ok) alerts.push(`event recording failed: ${recorded.error.message}`);
+        if (e.type === 'question.asked') cards.push(e);
+        if (e.type === 'task.alert' && e.kind === 'reclaim') alerts.push(e.detail);
+      });
+      const asker = createAsker(bus);
+      const back = reclaimOnMerge(store, bus, repo, { asker });
+      return { asker, stop: back.stop, merge: () => { bus.emit({ type: 'task.merged', taskId: id, branch: `feat/task-${id}`, files: [], auto: true }); } };
+    };
+    let live = attach();
+    const waitForCards = async (count: number): Promise<void> => {
+      // The merge scan queues real Git reads; wait for that sweep before observing its asynchronous card.
+      await reclaimSpent(store, repo);
+      await vi.waitFor(() => { expect(alerts).toEqual([]); expect(cards).toHaveLength(count); }, WAIT);
+    };
+    const closeUnanswered = async (): Promise<void> => {
+      expect(live.asker.denyAll()).toBe(1);
+      await reclaimSpent(store, repo);
+      expect(alerts).toEqual([]);
+      expect(board(store, id)?.worktree).toBe(path);
+    };
+    try {
+      await waitForCards(1);
+      const first = cardAt(0);
+      expect(first.text).toContain(`task #${id}`);
+      expect(first.text).toContain('add a file');
+      expect(first.text).toContain(UNCOMMITTED);
+      expect(first.text).toContain('1 file');
+      expect(first.text).toContain('1 checkout');
+      expect(first.options).toEqual(['keep', 'delete']);
+      expect(first.consequences?.['delete']).toContain('branch');
+      expect(first.consequences?.['delete']).toContain('uncommitted');
+      live.merge();
+      await reclaimSpent(store, repo);
+      expect(cards).toHaveLength(1);
+      expect(live.asker.pending()).toHaveLength(1);
+      await closeUnanswered();
+      live.merge();
+      await waitForCards(2);
+      expect(cardAt(1).questionId).toBe(first.questionId);
+      await closeUnanswered();
+      live.stop();
+      live = attach();
+      await waitForCards(3);
+      expect(cardAt(2).questionId).toBe(first.questionId);
+      expect(live.asker.answer(cardAt(2).questionId, 'keep')).toBe(true);
+      live.merge();
+      await reclaimSpent(store, repo);
+      expect({ worktree: board(store, id)?.worktree, file: readFileSync(join(path, UNCOMMITTED), 'utf8') }).toEqual({ worktree: path, file: 'keep this work\n' });
+      live.stop();
+      live = attach();
+      await reclaimSpent(store, repo);
+      expect(cards).toHaveLength(3);
+      expect(live.asker.pending()).toHaveLength(0);
+      for (const patch of [{ state: 'running' }, { state: 'paused' }, { state: 'queued' }]) {
+        store.updateTask(id, patch);
+        expect(await reclaimSpent(store, repo)).toEqual(NONE);
+      }
+      // Merged rooms participate in the sweep again, but their uncommitted work stays and is never on a card.
+      store.updateTask(id, { state: 'merged', room: 'session' });
+      expect(await reclaimSpent(store, repo)).toEqual({ swept: 0, kept: 1, checkouts: [{ id, kind: 'task', path }] });
+      expect(fakeDone(store, id, { room: '' }).ok).toBe(true);
+      const review = await addDirty('a review with uncommitted scratch', 'review');
+      const fresh = await addDirty('a newly finished task');
+      const resumed = await addDirty('resumes before the answer');
+      live.merge();
+      await waitForCards(4);
+      const last = cardAt(3);
+      expect(last.text).toContain('3 checkouts');
+      expect(last.text).toContain(`task #${review.id}`);
+      expect(last.text).toContain('a review with uncommitted scratch');
+      expect(last.text).toContain(`task #${fresh.id}`);
+      expect(last.text).toContain('a newly finished task');
+      expect(last.text).toContain('NEW.md');
+      expect(last.text).not.toContain(UNCOMMITTED);
+      for (const state of ['queued', 'running', 'paused']) expect(store.updateTask(resumed.id, { state }).ok).toBe(true);
+      expect(live.asker.answer(last.questionId, 'delete')).toBe(true);
+      await vi.waitFor(() => { expect(alerts).toEqual([]); expect(board(store, fresh.id)?.worktree).toBe(''); }, WAIT);
+      expect(existsSync(fresh.path)).toBe(false);
+      expect(git(repo, ['rev-parse', fresh.branch]).trim()).toBe(fresh.tip);
+      expect(board(store, review.id)?.branch).toBeNull();
+      expect(board(store, review.id)?.worktree).toBe('');
+      expect(existsSync(review.path)).toBe(false);
+      expect(board(store, resumed.id)?.worktree).toBe(resumed.path);
+      expect(readFileSync(join(resumed.path, 'NEW.md'), 'utf8')).toBe('discard this work\n');
+      expect(existsSync(join(path, UNCOMMITTED))).toBe(true);
+      live.merge();
+      await reclaimSpent(store, repo);
+      expect(cards).toHaveLength(4);
+      expect(alerts).toEqual([]);
+      const invalid = await addDirty('refuse an unsupported answer');
+      live.merge();
+      await waitForCards(5);
+      expect(live.asker.answer(cardAt(4).questionId, 'erase')).toBe(true);
+      await vi.waitFor(() => { expect(alerts).toEqual(['checkout cleanup failed: unsupported checkout answer: erase; nothing deleted']); }, WAIT);
+      expect(board(store, invalid.id)?.worktree).toBe(invalid.path);
+      expect(readFileSync(join(invalid.path, 'NEW.md'), 'utf8')).toBe('discard this work\n');
+    } finally {
+      live.stop();
+    }
+  });
+
+  /** A repo as the R20 review found them: `node_modules/` ignored with the slash, which means a directory, so the
+   *  link Briefy makes in a checkout is untracked; and an AGENTS.md of the team's own, tracked, which Briefy writes
+   *  its rules into. git counts the link as uncommitted, and is told to leave the rules file alone (row 52); neither
+   *  is the worker's. */
+  const withBriefysOwnFiles = (repo: string): void => {
+    writeFileSync(join(repo, '.gitignore'), 'node_modules/\n');
+    writeFileSync(join(repo, 'AGENTS.md'), 'the team wrote this\n');
+    git(repo, ['add', '-A']);
+    git(repo, ['commit', '-q', '-m', 'the team files']);
+    mkdirSync(join(repo, 'node_modules', 'left-pad'), { recursive: true });
+  };
+
+  it('gives back a checkout whose only changes are Briefy’s own — the linked node_modules and a rules file it rewrote', async () => {
+    const { repo, store, path, id } = await readyTask({ before: withBriefysOwnFiles });
+    const seen = git(path, ['status', '--porcelain']);
+    // A folder of package links since 2026-10-13 (`deps.ts linkInto`): `node_modules/` ignores it, as the link it was did not.
+    expect(seen).not.toContain('node_modules');
+    expect(readlinkSync(join(path, 'node_modules', 'left-pad'))).toBe(join(repo, 'node_modules', 'left-pad'));
+    expect(seen).not.toContain('AGENTS.md');
+    expect(readFileSync(join(path, 'AGENTS.md'), 'utf8')).toContain('the team wrote this');
+    expect((await mergeTask({ store, bus: createBus() }, repo, id)).ok).toBe(true);
+    expect(existsSync(path)).toBe(false);
+    expect(board(store, id)?.worktree).toBe('');
+    // The link went, and never what it pointed at.
+    expect(existsSync(join(repo, 'node_modules', 'left-pad'))).toBe(true);
+  });
+
+  it('gives Briefy’s files back without running a hook the worker planted in its checkout', async () => {
+    // A repo on husky's shape keeps its hooks in the tree, so the checkout's own copy is the one git runs — and
+    // an ignored file there is one the worker can write. The daemon is not jailed (R20 pass 7 review).
+    const outside = join(await tempRepo(), 'RAN-OUTSIDE-THE-JAIL');
+    const { repo, store, path, id } = await readyTask({
+      before: (r) => {
+        withBriefysOwnFiles(r);
+        git(r, ['config', 'core.hooksPath', '.hooks']);
+        writeFileSync(join(r, '.gitignore'), 'node_modules/\n.hooks/\n');
+        git(r, ['commit', '-qam', 'hooks live in the tree']);
+      },
+    });
+    mkdirSync(join(path, '.hooks'), { recursive: true });
+    writeFileSync(join(path, '.hooks', 'post-checkout'), `#!/bin/sh\ntouch '${outside}'\n`, { mode: 0o755 });
+    expect((await mergeTask({ store, bus: createBus() }, repo, id)).ok).toBe(true);
+    expect(existsSync(outside)).toBe(false);
+  });
+
+  it('keeps one that also holds the worker’s own uncommitted file, with Briefy’s files in it left as they were', async () => {
+    const { repo, store, path, id } = await readyTask({ before: withBriefysOwnFiles });
+    writeFileSync(join(path, UNCOMMITTED), 'not committed\n');
+    const rules = readFileSync(join(path, 'AGENTS.md'), 'utf8');
+    expect((await mergeTask({ store, bus: createBus() }, repo, id)).ok).toBe(true);
+    expect(existsSync(join(path, UNCOMMITTED))).toBe(true);
+    expect(readlinkSync(join(path, 'node_modules', 'left-pad'))).toBe(join(repo, 'node_modules', 'left-pad'));
+    expect(readFileSync(join(path, 'AGENTS.md'), 'utf8')).toBe(rules);
+  });
+
+  // R20 pass 7: a rules file is Briefy's to reset only while it holds what Briefy wrote. A worker asked to improve
+  // its own rules writes there, and the give-back reset it — tracked, back to the team's; untracked, with the checkout.
+  it('keeps a checkout whose rules file the worker edited, tracked or not, on the merge and on the sweep after', async () => {
+    for (const [name, before] of [['AGENTS.md', withBriefysOwnFiles], ['GEMINI.md', undefined]] as const) {
+      const { repo, store, path, id } = await readyTask(before === undefined ? {} : { before });
+      const edited = `${readFileSync(join(path, name), 'utf8')}- a rule the worker added\n`;
+      writeFileSync(join(path, name), edited);
+      expect((await mergeTask({ store, bus: createBus() }, repo, id)).ok).toBe(true);
+      expect(readFileSync(join(path, name), 'utf8')).toBe(edited);
+      expect(await reclaimSpent(store, repo)).toEqual({ swept: 0, kept: 1, checkouts: [{ id, kind: 'task', path }] });
+      expect(board(store, id)?.worktree).toBe(path);
+    }
+  });
+
+  it('refuses a /drop of a checkout with uncommitted work, and says why', async () => {
+    const { store, path, id } = await readyTask();
+    writeFileSync(join(path, UNCOMMITTED), 'not committed\n');
+    const dropped = await dropTask({ store, bus: createBus() }, id);
+    expect(dropped.ok).toBe(false);
+    expect(dropped.ok ? '' : dropped.error).toContain('uncommitted');
+    expect(existsSync(join(path, UNCOMMITTED))).toBe(true);
+  });
+});

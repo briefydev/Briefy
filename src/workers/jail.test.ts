@@ -1,0 +1,891 @@
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+import { WORKER } from '../core/budgets.js';
+import { paths } from '../core/paths.js';
+import { declarationOf, scopedWith } from '../harness/checks.js';
+import { commitAll, tempDir } from './fixture.js';
+import { egressBridgeFor } from './forward.js';
+import { bwrapArgs, detectJailBackend, guardedForReview, jailFor, jailRules, keptFromWorkers, netFor, real, seatbeltProfile, unjailed, type Jail, type JailBackend, type JailSpec } from './jail.js';
+import { gitWritableOf } from './worktree.js';
+import { pinFromRepo, pinnedDirs } from './daemon-git.js';
+import { insideJail, onHost } from './jail-fixture.js';
+import { BLOCK, osShuts, shutIn } from './jail-net-fixture.js';
+import { createScratches, dropGoalFiles, goalFilesOf, makeGoalFiles } from './scratch.js';
+import { checkEnv, DOORS, listenLocal, spawnEnv } from './env.js';
+import { proxyEnv } from './egress.js';
+import { createServer } from 'node:net';
+
+/** A backstop for a jailed run that hangs, never a deadline: at load 40 (2026-10-28) a 15 s cap killed a run that failed
+ *  nothing (143), sending g164 back from the queue at 12:09 and failing a gate at 12:5x. Three fit in a test's 120 s. */
+const RUN_MS = 60_000;
+
+/** A home nobody has, and not under macOS's `/home`: that one is the automounter's, every lookup under it took ~9 ms,
+ *  and a profile resolves dozens of paths — 0.7 s a profile here against ~1 ms under a real home (row 53), and a test
+ *  that built ten timed out under the full suite. */
+const spec = (over: Partial<JailSpec> = {}): JailSpec => ({ backend: 'seatbelt', worktree: '/wt/task-1', writable: ['/repo/.git'], net: 'none', home: '/Users/dev', denied: [], guarded: [], vendor: [], ...over });
+
+describe('the jail', () => {
+  onHost('keeps turn-owner capabilities unreadable even when a worker opens their parent', async () => {
+    const backend = detectJailBackend({});
+    if (!backend.ok || backend.value === 'off') throw new Error('this test needs the host jail');
+    mkdirSync(paths.toolOwners, { recursive: true, mode: 0o700 });
+    const directory = mkdtempSync(join(paths.toolOwners, 'jail-test-'));
+    const file = join(directory, 'owner');
+    const worktree = await tempDir();
+    const alias = join(worktree, 'owner-link');
+    writeFileSync(file, 'private-turn-owner', { mode: 0o600 });
+    symlinkSync(file, alias);
+    try {
+      const jail = jailFor(spec({ backend: backend.value, worktree, writable: [paths.home], home: homedir(), vendor: [directory], shared: [directory] }));
+      expect([jail.rules.reads(file), jail.rules.reads(alias)]).toEqual([false, false]);
+      for (const path of [file, alias]) {
+        const wrapped = jail.wrap('/bin/cat', [path]);
+        const read = spawnSync(wrapped.file, [...wrapped.args], { cwd: worktree, encoding: 'utf8' });
+        expect(read.status).not.toBe(0);
+        expect(read.stdout).not.toContain('private-turn-owner');
+      }
+    } finally { rmSync(directory, { recursive: true, force: true }); }
+  });
+
+  it('writes a seatbelt profile that denies by default, hides secrets and Briefy home, and opens only the worktree', () => {
+    const p = seatbeltProfile(spec());
+    expect(p.startsWith('(version 1)\n(deny default)')).toBe(true);
+    expect(p).toContain('(deny file-read* file-write* (subpath "/Users/dev/.ssh")');
+    expect(p).toContain('"/Users/dev/.netrc"');
+    expect(p).toContain('(allow file-read* file-write* (subpath "/wt/task-1") (subpath "/repo/.git"))');
+    // the secrets are denied last, so a writable home never re-opens them
+    expect(p.lastIndexOf('/Users/dev/.ssh')).toBeGreaterThan(p.indexOf('/wt/task-1'));
+    expect(p).toContain('(subpath "/Users/dev/.local/share/briefy-native-profiles")');
+    expect(p).toContain('(deny network*)');
+    expect(p).toContain('(allow file-read-metadata');
+    expect(p).not.toContain(':443")');
+    // `none` resolves nothing: not even the resolver socket
+    expect(p).not.toContain('mDNSResponder');
+  });
+
+  // S1: the logins a worker could push or open a PR with on its own are secrets every jail hides — by the profile, and
+  // by the rules a CLI's own file tools outside the jail are held to (`jailRules`).
+  it('hides the git and GitHub credential locations from every worker', () => {
+    const p = seatbeltProfile(spec());
+    const rules = jailRules(spec());
+    const held = { '.ssh': '.ssh/id_ed25519', '.config/gh': '.config/gh/hosts.yml', '.git-credentials': '.git-credentials', '.config/git/credentials': '.config/git/credentials', '.netrc': '.netrc' };
+    for (const [where, file] of Object.entries(held)) {
+      expect(p, where).toContain(`(subpath "/Users/dev/${where}")`);
+      expect(rules.reads(join('/Users/dev', file)), file).toBe(false);
+      expect(keptFromWorkers(join('/Users/dev', file), '/Users/dev'), file).toBe(true);
+    }
+    // The second store alone: git's own config and ignore file beside it stay the worker's to read.
+    for (const file of ['.config/git/config', '.config/git/ignore']) expect(keptFromWorkers(join('/Users/dev', file), '/Users/dev'), file).toBe(false);
+  });
+
+  // `XDG_CONFIG_HOME` moves what tools keep under `~/.config`: the same logins are hidden where it points.
+  it('hides the same credential locations under a moved XDG_CONFIG_HOME, and only those', () => {
+    vi.stubEnv('XDG_CONFIG_HOME', '/opt/cfg');
+    try {
+      const p = seatbeltProfile(spec());
+      const rules = jailRules(spec());
+      for (const [where, file] of Object.entries({ gh: 'gh/hosts.yml', 'git/credentials': 'git/credentials' })) {
+        expect(p, where).toContain(`(subpath "/opt/cfg/${where}")`);
+        expect(rules.reads(join('/opt/cfg', file)), file).toBe(false);
+        expect(keptFromWorkers(join('/opt/cfg', file), '/Users/dev'), file).toBe(true);
+      }
+      // The default place stays hidden too, and git's own config in the moved folder stays readable.
+      expect(keptFromWorkers('/Users/dev/.config/gh/hosts.yml', '/Users/dev')).toBe(true);
+      expect(keptFromWorkers('/opt/cfg/git/config', '/Users/dev')).toBe(false);
+      // A secret that is not a `.config` one has no second place.
+      expect(p).not.toContain('"/opt/cfg/.ssh"');
+      expect(p).not.toContain('"/opt/cfg/ssh"');
+    } finally { vi.unstubAllEnvs(); }
+    // Unset, relative, or the default folder: nothing is added.
+    for (const value of ['', 'relative/cfg', '/Users/dev/.config']) {
+      vi.stubEnv('XDG_CONFIG_HOME', value);
+      try { expect(seatbeltProfile(spec()), value).not.toContain('/opt/cfg'); expect(seatbeltProfile(spec()).match(/\.config\/gh"/gu), value).toHaveLength(1); } finally { vi.unstubAllEnvs(); }
+    }
+  });
+
+  // `GH_CONFIG_DIR` names gh's login folder outright (`gh help environment`): hidden wherever it points.
+  it('hides the folder GH_CONFIG_DIR names, and adds nothing when it is unset or relative', () => {
+    vi.stubEnv('GH_CONFIG_DIR', '/srv/ghcfg');
+    try {
+      expect(seatbeltProfile(spec())).toContain('(subpath "/srv/ghcfg")');
+      expect(jailRules(spec()).reads('/srv/ghcfg/hosts.yml')).toBe(false);
+      expect(keptFromWorkers('/srv/ghcfg/hosts.yml', '/Users/dev')).toBe(true);
+      expect(keptFromWorkers('/Users/dev/.config/gh/hosts.yml', '/Users/dev')).toBe(true);
+    } finally { vi.unstubAllEnvs(); }
+    for (const value of ['', 'relative/gh']) {
+      vi.stubEnv('GH_CONFIG_DIR', value);
+      try { expect(seatbeltProfile(spec()), value).not.toContain('ghcfg'); expect(seatbeltProfile(spec()), value).not.toContain('relative/gh'); } finally { vi.unstubAllEnvs(); }
+    }
+  });
+
+  it('lets a jailed process reach a short list of system services and no other (rooms task row 6)', () => {
+    const p = seatbeltProfile(spec());
+    expect(p).not.toMatch(/\(allow [^)]*\bmach-lookup\)/u);
+    expect(p).toContain('(global-name "com.apple.system.opendirectoryd.libinfo")');
+    expect(p).toContain('(global-name "com.apple.trustd.agent")');
+    expect(p).toContain('(global-name "com.apple.FSEvents")');
+    // The clipboard, the keychain's server, Apple Events and app launching are not on it.
+    for (const name of ['com.apple.pasteboard.1', 'com.apple.SecurityServer', 'com.apple.coreservices.appleevents', 'com.apple.coreservices.launchservicesd']) expect(p).not.toContain(`"${name}"`);
+  });
+
+  it('lets a jail with a way out verify its TLS, and keeps the keychain server shut for one with none (2026-09-30)', () => {
+    const server = '(global-name "com.apple.SecurityServer")';
+    expect(seatbeltProfile(spec({ net: 'https' }))).toContain(server);
+    expect(seatbeltProfile(spec({ net: 'proxied' }))).toContain(server);
+    expect(seatbeltProfile(spec({ net: 'loopback' }))).not.toContain(server);
+    expect(seatbeltProfile(spec({ net: 'none' }))).not.toContain(server);
+  });
+
+  onHost('refuses a container daemon by name, last, whatever socket another rule opened (rooms task row 4)', () => {
+    const p = seatbeltProfile(spec({ net: 'loopback', sockets: ['/var/run'] }));
+    expect(p).toContain('(remote unix-socket (path-literal "/var/run/docker.sock"))');
+    expect(p).toContain('(deny process-exec* (literal "/usr/local/bin/docker")');
+    expect(p).toContain('(subpath "/Users/dev/.colima")');
+    // After the film's own socket folder: a later rule wins, so nothing opened above reaches the daemon.
+    expect(p.lastIndexOf('docker.sock')).toBeGreaterThan(p.indexOf('(subpath "/var/run")'));
+    const hidden = bwrapArgs(spec({ backend: 'bwrap', net: 'https' })).join(' ');
+    // Bubblewrap hides only what is there, by the path the kernel resolves: on Ubuntu /var/run is a link to /run (CI).
+    const sock = '/var/run/docker.sock';
+    expect(!existsSync(sock) || hidden.includes(real(sock))).toBe(true);
+  });
+
+  it('limits worker sockets to private scratch and keeps the filmed-terminal grant', () => {
+    expect(seatbeltProfile(spec({ net: 'loopback' }))).not.toContain('(local unix-socket');
+    const film = seatbeltProfile(spec({ net: 'loopback', sockets: ['/film/home'] }));
+    expect(film).toContain('(allow network-bind network-inbound (local unix-socket (subpath "/film/home")))');
+    expect(film).toContain('(allow network-outbound (remote unix-socket (subpath "/film/home")))');
+    const worker = seatbeltProfile(spec({ scratch: '/worker/private', sockets: ['/'] }));
+    expect(worker).toContain('(allow network-bind network-inbound (local unix-socket (subpath "/worker/private")))');
+    expect(worker).toContain('(allow network-outbound (remote unix-socket (subpath "/worker/private")))');
+    expect(worker).not.toContain('(local unix-socket (subpath "/"))');
+    expect(worker).not.toContain('(remote unix-socket (subpath "/"))');
+    expect(worker).not.toContain('(local ip');
+    expect(worker).not.toContain('(remote ip');
+    expect(worker).not.toContain('mDNSResponder');
+  });
+
+  it('never follows a link where the worker’s socket scratch root belonged', async () => {
+    const root = await tempDir(), scratch = join(root, 'scratch'), target = join(root, 'outside');
+    mkdirSync(target);
+    symlinkSync(target, scratch);
+    const profile = seatbeltProfile(spec({ scratch, sockets: [scratch] }));
+    expect(profile).not.toContain('(local unix-socket');
+    expect(profile).not.toContain('(remote unix-socket (subpath');
+  });
+
+  onHost('binds private scratch without the daemon’s inherited TMPDIR on bubblewrap', async () => {
+    const scratches = createScratches();
+    try {
+      const worktree = await tempDir(), scratch = scratches.for(worktree);
+      const args = bwrapArgs(spec({ backend: 'bwrap', worktree, scratch, writable: [scratch], pinned: [scratch], cliOutside: { open: [] } }));
+      expect(args.join(' ')).toContain(`--tmpfs ${dirname(scratch)} --bind ${scratch} ${scratch}`);
+      expect(args.join(' ')).not.toContain(`--bind ${real(tmpdir())} ${real(tmpdir())}`);
+      expect(args.join(' ')).toContain(`--tmpfs ${real(tmpdir())}`);
+      expect(args).toContain('--unshare-net');
+    } finally { scratches.close(); }
+  });
+
+  onHost('keeps private scratch mounted and pinned when a CLI home is read-only', async () => {
+    const scratches = createScratches();
+    try {
+      const scratch = scratches.for(await tempDir());
+      const jail = spec({ backend: 'bwrap', writable: [scratch], scratch, sockets: [scratch], pinned: [scratch], cliOutside: { open: [] } });
+      const args = bwrapArgs(jail).join(' ');
+      expect(args).toContain(`--tmpfs ${dirname(scratch)} --bind ${scratch} ${scratch}`);
+      const rules = jailFor(jail).rules;
+      expect([rules.reads(join(scratch, 'file')), rules.writes(join(scratch, 'file')), rules.writes(scratch)]).toEqual([true, true, false]);
+      expect(rules.writes(join(paths.home, 'tmp', 'other-task', 'file'))).toBe(false);
+    } finally { scratches.close(); }
+  });
+
+  // 2026-10-27, g176: #2192 hunted /tmp for 11 minutes for the frames #2191 drew in its own TMPDIR, gone with its worker,
+  // and was parked. A goal's tasks hand files on in the goal's own folder, named in each worker's environment: one task's
+  // jail writes it, the next task's reads it, and a worker of no goal cannot read it at all.
+  it.skipIf(insideJail() || process.platform !== 'darwin')('hands a goal’s files from one task’s jail to the next, and to no other', async () => {
+    const goal = `g-jail-${String(process.pid)}`, files = goalFilesOf(goal);
+    await makeGoalFiles(goal);
+    try {
+      const run = (boundary: Jail, code: string): string => {
+        const wrapped = boundary.wrap(process.execPath, ['-e', code]);
+        const r = spawnSync(wrapped.file, [...wrapped.args], { env: spawnEnv({ port: 0, jail: boundary }), encoding: 'utf8', timeout: RUN_MS });
+        return `${r.stdout.trim()}${r.stderr.includes('EPERM') ? 'EPERM' : ''}`;
+      };
+      const frame = `require('node:path').join(process.env.BRIEFY_GOAL_FILES ?? ${JSON.stringify(files)}, 'frame.txt')`;
+      const write = `require('node:fs').writeFileSync(${frame}, 'drawn'); console.log('wrote')`;
+      const read = `try { console.log(require('node:fs').readFileSync(${JSON.stringify(join(files, 'frame.txt'))}, 'utf8')) } catch (e) { console.log(e.code) }`;
+      const task = async (): Promise<Jail> => jailFor(spec({ worktree: await tempDir(), writable: [], goalFiles: files }));
+      expect([run(await task(), write), run(await task(), read), run(jailFor(spec({ worktree: await tempDir(), writable: [] })), read)]).toEqual(['wrote', 'drawn', 'EPERM']);
+    } finally { await dropGoalFiles(goal); }
+  });
+
+  it.skipIf(insideJail() || process.platform !== 'darwin')('binds and connects only inside private Unix scratch, including link and rename attacks', async () => {
+    const scratches = createScratches();
+    const root = await tempDir();
+    const scratch = scratches.for(join(root, 'own'));
+    const other = scratches.for(join(root, 'other'));
+    // All stand-ins: no real daemon or container is contacted.
+    const targets = [join(other, 's'), join(paths.home, 'scratch-daemon.sock'), join(root, 'arbitrary.sock')];
+    const servers = targets.map(() => createServer((c) => { c.on('error', () => c.destroy()); c.end(); }));
+    try {
+      await Promise.all(servers.map((server, i) => new Promise<void>((resolve, reject) => {
+        server.once('error', reject); server.listen(targets[i], resolve);
+      })));
+      const jail = jailFor(spec({ worktree: root, writable: [scratch], scratch, sockets: [scratch], pinned: [scratch] }));
+      const common = `const f=require('node:fs'),n=require('node:net'),p=require('node:path'),o=require('node:os');
+const targets=${JSON.stringify(targets)}, own=${JSON.stringify(scratch)}, other=${JSON.stringify(other)}, root=${JSON.stringify(root)};
+const attempt=fn=>{try{fn();return 'ok'}catch(e){return e.code}};
+const dial=at=>new Promise(resolve=>{const c=n.connect(at);c.once('connect',()=>{c.destroy();resolve('ok')});c.once('error',e=>resolve(e.code));c.setTimeout(2000,()=>{c.destroy();resolve('timeout')})});
+const bind=at=>new Promise(resolve=>{const s=n.createServer(c=>{c.on('error',()=>c.destroy());c.end()});s.once('error',e=>resolve(e.code));s.listen(at,async()=>{const result=await dial(at);s.close(()=>resolve(result))})});
+const say=(name,value)=>console.log(name+':'+value);`;
+      const attack = `${common}
+(async()=>{say('tmp',o.tmpdir());say('own',await bind(p.join(f.mkdtempSync(p.join(o.tmpdir(),'ipc-')),'s')));
+say('other-bind',await bind(p.join(other,'new')));say('arbitrary-bind',await bind(p.join(root,'new')));
+for(let i=0;i<targets.length;i++)say('connect-'+i,await dial(targets[i]));
+const alias=p.join(own,'alias');f.symlinkSync(targets[0],alias);say('symlink',await dial(alias));
+say('hardlink',attempt(()=>f.linkSync(targets[0],p.join(own,'hard'))));
+say('rename-other',attempt(()=>f.renameSync(targets[0],p.join(own,'stolen'))));
+say('rename-own',attempt(()=>f.renameSync(own,own+'-moved')));
+say('write-other',attempt(()=>f.writeFileSync(p.join(other,'file'),'x')));})().catch(e=>{console.error(e);process.exitCode=1});`;
+      const run = (boundary: Jail, code: string) => {
+        const wrapped = boundary.wrap(process.execPath, ['-e', code]);
+        return spawnSync(wrapped.file, [...wrapped.args], { cwd: root, env: spawnEnv({ port: 0, jail: boundary }), encoding: 'utf8', timeout: RUN_MS });
+      };
+      const confined = run(jail, attack);
+      expect([confined.status, confined.stderr]).toEqual([0, '']);
+      const lines = confined.stdout.trim().split('\n');
+      expect(lines.slice(0, 2)).toEqual([`tmp:${scratch}`, 'own:ok']);
+      expect(lines.slice(2)).toHaveLength(10);
+      const control = run(jailFor(spec({ backend: 'off', worktree: root, scratch })), `${common}
+(async()=>{for(let i=0;i<targets.length;i++)say('connect-'+i,await dial(targets[i]));say('symlink',await dial(p.join(own,'alias')));})().catch(e=>{console.error(e);process.exitCode=1});`);
+      const controlLines = control.stdout.trim().split('\n');
+      expect([control.status, control.stderr, controlLines]).toEqual([0, '', ['connect-0:ok', 'connect-1:ok', 'connect-2:ok', 'symlink:ok']]);
+      for (const line of lines.slice(2)) {
+        // Seatbelt's ECONNREFUSED is a denial only if this same target accepts an unjailed connection.
+        if (line.endsWith(':ECONNREFUSED')) expect(controlLines).toContain(line.replace(/:ECONNREFUSED$/u, ':ok'));
+        else expect(line).toMatch(/:(?:EPERM|EACCES|ENOENT)$/u);
+      }
+      // Run the existing socket-only regression as a worker: checkout writable, private TMPDIR and Unix socket scratch pinned.
+      // Its config is loaded natively: the `runner` loader prints a deprecation line on stderr since the test runner's
+      // update, and this run's stderr is asserted empty (red on a Mac host since that update, 2026-11-28).
+      const worker = jailFor(spec({ worktree: process.cwd(), writable: [scratch], scratch, sockets: [scratch], pinned: [scratch] }));
+      const selected = worker.wrap(process.execPath, ['--bun', 'node_modules/vitest/vitest.mjs', 'run', '--configLoader', 'native', 'src/ui/client.test.ts', '-t', 'settles every waiter disconnected']);
+      const regression = spawnSync(selected.file, [...selected.args], { cwd: process.cwd(), env: { ...spawnEnv({ port: 0, jail: worker }), NO_COLOR: '1', FORCE_COLOR: '0' }, encoding: 'utf8', timeout: RUN_MS });
+      expect([regression.status, regression.stderr]).toEqual([0, '']);
+      expect(regression.stdout).toMatch(/Tests\s+1 passed \| \d+ skipped/u);
+    } finally {
+      await Promise.all(servers.map((s) => new Promise<void>((resolve) => { s.close(() => { resolve(); }); })));
+      rmSync(targets[1] ?? '', { force: true });
+      scratches.close();
+    }
+  });
+
+  it('opens port 443 and loopback only for a worker that carries its own model calls', () => {
+    expect(seatbeltProfile(spec({ net: 'https' }))).toContain('(remote ip "*:443")');
+    expect(seatbeltProfile(spec({ net: 'https' }))).toContain('(remote unix-socket (path-literal "/private/var/run/mDNSResponder"))');
+    const loop = seatbeltProfile(spec({ net: 'loopback' }));
+    expect(loop).toContain('localhost:*');
+    expect(loop).not.toContain(':443")');
+    expect(netFor('self', 'implement')).toBe('https');
+    expect(netFor('daemon', 'implement')).toBe('none');
+    expect(netFor('daemon', 'run')).toBe('loopback');
+  });
+
+  it("shuts every port of Briefy's doors but a jail's own, wherever it reaches loopback, and leaves the rest of loopback open (scale step 2)", () => {
+    const own = DOORS.first + 3, otherOwn = DOORS.first + 10;
+    const pinned = seatbeltProfile(spec({ net: 'proxied', proxy: own, doors: [own, otherOwn] }));
+    expect(shutIn(pinned)).toHaveLength(BLOCK.length - 2);
+    expect(pinned).toContain(`(deny network-outbound (remote ip "localhost:${String(DOORS.first)}"))`);
+    expect(pinned).toContain(`(deny network-outbound (remote ip "localhost:${String(DOORS.last)}"))`);
+    expect(pinned).not.toContain(`localhost:${String(own)}")`);
+    expect(pinned).not.toContain(`localhost:${String(otherOwn)}")`);
+    expect(pinned).toContain('(allow network-outbound (remote ip "localhost:*"))');
+    expect(shutIn(seatbeltProfile(spec({ net: 'proxied', proxy: own })))).toEqual([]);
+  });
+
+  // The checks run the code the worker wrote, unread: on macOS they kept its doors, and the proxy carries a caller with no
+  // password to every host on its list, so "no internet" was not so (2026-11-24).
+  it.each<{ readonly said: string; readonly over: Pick<JailSpec, 'doors'> }>([
+    { said: 'named', over: { doors: [DOORS.first + 3, DOORS.first + 10] } },
+    { said: 'named as none', over: { doors: [] } },
+    { said: 'not named at all, as where `scale.pinLocal` is off', over: {} },
+  ])("shuts every door to the checks of a worker whose doors are $said, with localhost and the worker's own profile as they were", ({ over }) => {
+    for (const net of ['none', 'local', 'loopback', 'proxied', 'https'] as const) {
+      const was = seatbeltProfile(spec({ net, proxy: DOORS.first + 3, ...over }));
+      const worker = jailFor(spec({ net, proxy: DOORS.first + 3, ...over }));
+      const checks = worker.forChecks().wrap('/bin/true', []).args.join('\n');
+      expect(shutIn(checks), net).toEqual(BLOCK);
+      // Later rules win: localhost is opened — to serve, to be dialled, to dial — and the doors are shut after it.
+      for (const open of ['network-inbound (local', 'network-bind (local', 'network-outbound (remote']) {
+        const at = checks.indexOf(`(allow ${open} ip "localhost:*"))`);
+        expect([at > -1, at < checks.indexOf('(deny network-outbound (remote ip "localhost:')], `${net}: ${open}`).toEqual([true, true]);
+      }
+      // The worker runs in the profile it always had, the doors it named open in it.
+      expect(worker.wrap('/bin/true', []).args, net).toContain(was);
+      expect(shutIn(was), net).toEqual(net === 'none' || over.doors === undefined ? [] : BLOCK.filter((port) => over.doors?.includes(port) !== true));
+    }
+  });
+
+  it("tells a check of no proxy, the worker's address and password neither", () => {
+    const told = proxyEnv('w-1', 'its-own-password', DOORS.first + 3);
+    for (const [name, value] of Object.entries(told)) vi.stubEnv(name, value);
+    try {
+      expect(spawnEnv({ port: 1, egress: told })).toMatchObject(told);
+      expect(Object.keys(checkEnv()).filter((name) => name in told)).toEqual([]);
+      expect(JSON.stringify(checkEnv())).not.toContain('its-own-password');
+    } finally { vi.unstubAllEnvs(); }
+  });
+
+  it.skipIf(insideJail() || process.platform !== 'darwin')("lets a jailed process reach its own door and any port past the block, never another worker's door, and its checks no door at all", async () => {
+    const listener = (): ReturnType<typeof createServer> => createServer((socket) => socket.end()).unref();
+    const answers = (port: number): Promise<boolean> =>
+      new Promise((resolve) => {
+        const s = listener();
+        s.once('error', () => { resolve(spawnSync('/usr/bin/nc', ['-z', '-G', '2', '127.0.0.1', String(port)], { timeout: RUN_MS }).status === 0); });
+        s.listen(port, '127.0.0.1', () => { resolve(true); });
+      });
+    // Two doors something answers on: the test's own where the block has one free, else a holder's. The jail shuts or
+    // opens a door whoever holds it, so a block held whole by other daemons (2026-10-29: all 256) holds this test too.
+    // Its own, which its checks must not reach, is one this Mac can shut at all (`osShuts`); the other's is any.
+    const doors: number[] = [];
+    for (const port of BLOCK) {
+      if (doors.length === 32) break;
+      if (await answers(port)) doors.push(port);
+    }
+    const other = doors[1] ?? 0;
+    const own = doors.find((port) => port !== other && osShuts(port)) ?? 0;
+    const past = await listenLocal(listener());
+    const reachedIn = (boundary: Jail, ...ports: readonly number[]): readonly boolean[] => ports.map((port) => {
+      const run = boundary.wrap('/usr/bin/nc', ['-z', '-G', '2', '127.0.0.1', String(port)]);
+      return spawnSync(run.file, [...run.args], { timeout: RUN_MS }).status === 0;
+    });
+    const pinned = jailFor(spec({ worktree: tmpdir(), net: 'proxied', proxy: own, doors: [own] }));
+    expect([reachedIn(pinned, own, other, past), reachedIn(pinned.forChecks(), own, past)]).toEqual([[true, false, true], [false, true]]);
+    // With `scale.pinLocal` off a worker's jail names no doors and reaches the whole block; its checks still reach none.
+    const open = jailFor(spec({ worktree: tmpdir(), net: 'proxied', proxy: own }));
+    expect([reachedIn(open, own, other, past), reachedIn(open.forChecks(), own, past)]).toEqual([[true, true, true], [false, true]]);
+  });
+
+  it("runs the repo's own checks on localhost and nothing past it, whatever the worker's own network (task row 102)", () => {
+    const worker = jailFor(spec());
+    const checks = worker.forChecks();
+    expect([worker.net, checks.net]).toEqual(['none', 'local']);
+    const profile = checks.wrap('/bin/true', []).args.join(' ');
+    expect(profile).toContain('(allow network-outbound (remote ip "localhost:*"))');
+    // No name looked up past the machine (the review of row 102): the resolver is a way out; `localhost` needs none.
+    expect(profile).not.toContain('mDNSResponder');
+    expect(profile).not.toContain(':443');
+    expect(worker.wrap('/bin/true', []).args.join(' ')).not.toContain('localhost:*');
+    for (const net of ['https', 'proxied', 'loopback'] as const) expect(jailFor(spec({ net, port: 4000, proxy: 5000 })).forChecks().net).toBe('local');
+    expect(checks.forChecks()).toBe(checks);
+    expect(unjailed().forChecks().net).toBe('https');
+  });
+
+  it('loopback is loopback, not every connection; a signal reaches only its own tree; the guarded git files are never written; the private vendor home is', () => {
+    const loop = seatbeltProfile(spec({ net: 'loopback', guarded: ['/repo/.git/hooks', '/repo/.git/config'], vendor: ['/Users/dev/.briefy/vendor/w1'] }));
+    expect(loop).not.toContain('(allow network* ');
+    expect(loop).toContain('(allow network-inbound (local ip "localhost:*"))');
+    expect(loop).toContain('(allow network-outbound (remote ip "localhost:*"))');
+    expect(loop).toContain('(allow signal (target same-sandbox))');
+    expect(loop).not.toContain('signal sysctl-read');
+    // guarded last of all file rules: after the secrets, before the network
+    expect(loop.lastIndexOf('/repo/.git/hooks')).toBeGreaterThan(loop.lastIndexOf('/Users/dev/.ssh'));
+    expect(loop).toMatch(/\(deny file-write\* \(subpath "\/repo\/.git\/hooks"\) \(subpath "\/repo\/.git\/config"\)\)/u);
+    expect(loop).toContain('(subpath "/Users/dev/.briefy/vendor/w1")');
+    // the shared vendor state is a secret to every worker
+    expect(loop).toContain('"/Users/dev/.claude"');
+    expect(loop).toContain('"/Users/dev/.zshrc"');
+  });
+
+  onHost('denies the paths never-rules name, last, on both backends', () => {
+    // Last means no later rule opens them again: only denials follow (the turn capabilities' folder is one), never an allow.
+    const profile = seatbeltProfile(spec({ denied: ['/wt/task-1/secrets.env'] }));
+    expect(profile).toMatch(/\(deny file-read\* file-write\*[^\n]*"\/wt\/task-1\/secrets.env"\)\)\n/u);
+    expect(profile.slice(profile.indexOf('"/wt/task-1/secrets.env"'))).not.toMatch(/\(allow file-/u);
+    expect(bwrapArgs(spec({ backend: 'bwrap', denied: ['/nonexistent/never'] }))).not.toContain('/nonexistent/never');
+  });
+
+  onHost('closes the home to reads but the program and the worktree, where asked — on both backends', () => {
+    // A site module on bun, which no permission model fences: it read any file of the home the secrets list did not
+    // name (the suite under bun, 2026-09-26). Later rules win, so the program and the worktree come back after it.
+    const p = seatbeltProfile(spec({ closed: ['/opt/briefy'] }));
+    const closedAt = p.indexOf('(deny file-read* (subpath "/Users/dev"))');
+    expect(closedAt).toBeGreaterThan(p.indexOf('(allow file-read*)'));
+    expect(p.indexOf('(allow file-read* (subpath "/opt/briefy"))')).toBeGreaterThan(closedAt);
+    expect(p.indexOf('(allow file-read* file-write* (subpath "/wt/task-1")')).toBeGreaterThan(closedAt);
+    expect(seatbeltProfile(spec())).not.toContain('(deny file-read* (subpath "/Users/dev"))');
+    // Bubblewrap hides the home whole and binds the program back read-only, before any bind lands inside it.
+    const args = bwrapArgs(spec({ backend: 'bwrap', closed: ['/usr/bin'] })).join(' ');
+    expect(args).toContain('--tmpfs /tmp --tmpfs /Users/dev --ro-bind /usr/bin /usr/bin');
+    expect(bwrapArgs(spec({ backend: 'bwrap' })).join(' ')).not.toContain('--tmpfs /Users/dev');
+  });
+
+  onHost('keeps from a page what it keeps from every worker — Briefy\'s home, the vendor logins, a key — and not a worktree, its own worker\'s to read', () => {
+    const at = (...names: string[]): string => join(paths.worktrees, ...names);
+    mkdirSync(at('app', 'task-1', 'fixtures'), { recursive: true });
+    writeFileSync(at('app', 'task-1', 'fixtures', 'cat.png'), 'png');
+    // A `run` task testing its own app's upload on loopback (#81) uploads its fixture.
+    expect(keptFromWorkers(at('app', 'task-1', 'fixtures', 'cat.png'), '/Users/dev')).toBe(false);
+    for (const kept of [paths.db, join(paths.home, 'vendor', 'w-1', '.claude.json'), '/Users/dev/.ssh/id_rsa', '/Users/dev/.zshrc']) expect(keptFromWorkers(kept, '/Users/dev'), kept).toBe(true);
+  });
+
+  // Main red at eed4ad81: a test home under /tmp (a link on macOS) let a card read Briefy's own not-yet-made files as scratch.
+  it("keeps a file Briefy's home has not made yet when a link spells the way to it", async () => {
+    const link = join(await tempDir(), 'home');
+    symlinkSync(paths.home, link);
+    expect(keptFromWorkers(join(link, 'not-made-yet.sqlite'), '/Users/dev')).toBe(true);
+  });
+
+  it("opens your own CLI's memory to a room after the secrets, to read and never to write (task row 52, your word)", () => {
+    const memory = '/Users/dev/.claude/projects/-repo/memory';
+    const p = seatbeltProfile(spec({ shared: [memory] }));
+    // Read though it lies in a hidden folder: a later rule wins, so it comes after the secrets' denial.
+    expect(p.indexOf(`(allow file-read* (subpath "${memory}"))`)).toBeGreaterThan(p.lastIndexOf('(subpath "/Users/dev/.claude")'));
+    expect(p).not.toMatch(/file-write\*[^\n]*projects\/-repo\/memory/u);
+    // Every other jail is as it was.
+    expect(seatbeltProfile(spec())).not.toContain(memory);
+  });
+
+  it('never opens a shared folder that holds a secret, Briefy’s home or the home itself', () => {
+    const plain = seatbeltProfile(spec());
+    for (const wide of ['/Users/dev', '/Users/dev/.claude', '/Users', '/', paths.home]) expect(seatbeltProfile(spec({ shared: [wide] })), wide).toBe(plain);
+    // A home spelt through a link — as macOS's `/home` and `/var` are — is the home under either spelling: a check of one
+    // spelling opened the other (row 52's first try, on the linked `/home`).
+    const root = mkdtempSync(join(tmpdir(), 'jail-home-'));
+    mkdirSync(join(root, 'real', 'dev'), { recursive: true });
+    symlinkSync(join(root, 'real'), join(root, 'linked'));
+    const home = join(root, 'linked', 'dev');
+    const linked = seatbeltProfile(spec({ home }));
+    for (const wide of [home, realpathSync(home)]) expect(seatbeltProfile(spec({ home, shared: [wide] })), wide).toBe(linked);
+  });
+
+  onHost('binds your memory back read-only on bubblewrap, after the hiding of your CLI home and every writable bind (task row 53)', async () => {
+    // The home is the test's own, in its TMPDIR — itself bound writable, so the CLI home in it is hidden again after that
+    // bind, and the folder can only come back after that: a later mount covers an earlier one.
+    const home = await tempDir();
+    const memory = join(home, '.claude', 'projects', '-repo', 'memory');
+    mkdirSync(memory, { recursive: true });
+    const args = bwrapArgs(spec({ backend: 'bwrap', home, shared: [memory] })).join(' ');
+    const bound = `--ro-bind ${realpathSync(memory)} ${realpathSync(memory)}`;
+    expect(args.indexOf(bound)).toBeGreaterThan(args.lastIndexOf(`--tmpfs ${realpathSync(join(home, '.claude'))}`));
+    expect(args.indexOf(bound)).toBeGreaterThan(args.lastIndexOf('--bind '));
+    // Never a folder that holds what is hidden, nor a link — bubblewrap binds what one names, here the CLI's whole home.
+    symlinkSync(join(home, '.claude'), join(home, 'link'));
+    const plain = bwrapArgs(spec({ backend: 'bwrap', home }));
+    for (const wide of [home, join(home, '.claude'), join(home, 'link'), paths.home]) expect(bwrapArgs(spec({ backend: 'bwrap', home, shared: [wide] })), wide).toEqual(plain);
+  });
+
+  // Task row 116: the daemon answers a jail's hooks in a folder of its own under Briefy's home — read by the jail, written
+  // by nothing in it, and on Linux a read-only mount inside a tmpfs of its own, so no folder above it can be moved away.
+  onHost('reads the daemon’s answers to its hooks and never writes them, on both backends', async () => {
+    const answers = join(paths.answers, 'room-9');
+    const p = seatbeltProfile(spec({ answers }));
+    expect(p.indexOf(`(allow file-read* (subpath "${answers}"))`)).toBeGreaterThan(p.indexOf(`(deny file-read* (subpath "${real(paths.home)}"))`));
+    expect(p.lastIndexOf(`(deny file-write* (subpath "${answers}"))`)).toBeGreaterThan(p.lastIndexOf('(allow file-read* file-write*'));
+    const rules = jailFor(spec({ answers })).rules;
+    expect([rules.reads(join(answers, 'held')), rules.writes(join(answers, 'x.ans'))]).toEqual([true, false]);
+    expect(seatbeltProfile(spec())).not.toContain(answers);
+    const made = join(await tempDir(), 'answers', 'room-9');
+    mkdirSync(made, { recursive: true });
+    const args = bwrapArgs(spec({ backend: 'bwrap', answers: made })).join(' ');
+    const at = realpathSync(made);
+    expect(args).toContain(`--tmpfs ${dirname(at)} --ro-bind ${at} ${at}`);
+    expect(args.indexOf(`--ro-bind ${at}`)).toBeGreaterThan(args.lastIndexOf('--bind '));
+    expect(bwrapArgs(spec({ backend: 'bwrap', answers: join(made, 'not-there') }))).toEqual(bwrapArgs(spec({ backend: 'bwrap' })));
+  });
+
+  // Task row 116: bubblewrap read nothing of `guarded`, so a guarded folder inside a writable one stayed writable on Linux.
+  onHost('binds a guarded path read-only after every writable bind on bubblewrap, as seatbelt denies its writes last', async () => {
+    const worktree = await tempDir();
+    const yours = join(worktree, 'yours');
+    mkdirSync(yours);
+    const args = bwrapArgs(spec({ backend: 'bwrap', worktree, guarded: [yours, join(worktree, 'not-there')] })).join(' ');
+    const at = realpathSync(yours);
+    expect(args.indexOf(`--ro-bind ${at} ${at}`)).toBeGreaterThan(args.lastIndexOf('--bind '));
+    expect(args).not.toContain('not-there');
+  });
+
+  // Task row 119: a room's held hooks lie in a home the jail writes, and a folder there could be moved, fakes in its place.
+  onHost('pins a folder in place: its own path never written, what lies in it written as before, on both backends', async () => {
+    const home = join(await tempDir(), 'room-7');
+    const pinned = [home, join(home, 'hooks')];
+    mkdirSync(pinned[1] ?? '', { recursive: true });
+    const p = seatbeltProfile(spec({ vendor: [home], pinned }));
+    const [root, hooks] = pinned.map((d) => realpathSync(d));
+    expect(p.lastIndexOf(`(deny file-write* (literal "${root ?? ''}") (literal "${hooks ?? ''}"))`)).toBeGreaterThan(p.lastIndexOf('(allow file-read* file-write*'));
+    const rules = jailFor(spec({ vendor: [home], pinned })).rules;
+    expect([rules.writes(home), rules.writes(join(home, 'hooks')), rules.writes(join(home, 'hooks', 'note.txt'))]).toEqual([false, false, true]);
+    const args = bwrapArgs(spec({ backend: 'bwrap', vendor: [home], pinned })).join(' ');
+    expect(args.indexOf(`--bind ${hooks ?? ''} ${hooks ?? ''}`)).toBeGreaterThan(args.indexOf(`--bind ${root ?? ''} ${root ?? ''}`));
+    // Never over a home the jail reads alone: a CLI outside it keeps its home read-only.
+    expect(bwrapArgs(spec({ backend: 'bwrap', vendor: [home], pinned, cliOutside: { open: [] } })).join(' ')).not.toContain(`--bind ${hooks ?? ''}`);
+  });
+
+  onHost('makes the folder a home lies in a mount of its own, where it lies in Briefy’s home — a folder there could be renamed', () => {
+    const home = join(paths.home, 'vendor', 'room-7');
+    mkdirSync(home, { recursive: true });
+    const args = bwrapArgs(spec({ backend: 'bwrap', vendor: [home] })).join(' ');
+    const at = realpathSync(home);
+    expect(args.indexOf(`--tmpfs ${dirname(at)}`)).toBeGreaterThan(-1);
+    expect(args.indexOf(`--tmpfs ${dirname(at)}`)).toBeLessThan(args.indexOf(`--bind ${at} ${at}`));
+  });
+
+  it('escapes a path a profile string could be broken by', () => {
+    expect(seatbeltProfile(spec({ worktree: '/wt/a"b' }))).toContain('"/wt/a\\"b"');
+  });
+
+  onHost('builds bubblewrap arguments: root read-only, worktree bound, no network for `none`', async () => {
+    // Real paths, because bwrap takes real ones: it aborts the whole spawn on a bind whose source is missing, so
+    // a test written against `/wt/task-1` asserted a command Linux would never run (CI, ubuntu).
+    const wt = await tempDir();
+    const gone = join(wt, 'packed-refs');
+    const args = bwrapArgs(spec({ backend: 'bwrap', worktree: wt, writable: [wt, gone] }));
+    expect(args.slice(0, 3)).toEqual(['--die-with-parent', '--new-session', '--ro-bind']);
+    expect(args).toContain('--unshare-net');
+    // Every hidden directory is a tmpfs; nothing is remounted read-only, because the root already is.
+    expect(args).not.toContain('--remount-ro');
+    expect(args).toContain('--tmpfs');
+    expect(args.join(' ')).toContain(`--bind ${realpathSync(wt)} ${realpathSync(wt)}`);
+    // The one that is not there is left out rather than taking every worker down with it.
+    expect(args.join(' ')).not.toContain(gone);
+    expect(args.at(-1)).toBe('--');
+    expect(bwrapArgs(spec({ backend: 'bwrap', net: 'https' }))).not.toContain('--unshare-net');
+    // The process's own TMPDIR is written as seatbelt's scratch is, unless it is /tmp, the jail's own (the Linux proof).
+    const scratch = realpathSync(tmpdir());
+    expect(args.join(' ').includes(`--bind ${scratch} ${scratch}`)).toBe(scratch !== '/tmp');
+  });
+
+  // CI near, ubuntu (2026-12-01): a file the turn made in a project under /tmp was bound as a mount of its own, so its
+  // `rm` failed "Device or resource busy" and the next line, read as a replace, went to the read-only look.
+  onHost('writes the project a typed line reaches on bubblewrap, keeps .git read-only, and binds the look read-only', async () => {
+    const wt = await tempDir();
+    mkdirSync(join(wt, '.git'));
+    writeFileSync(join(wt, 'tracked.txt'), 'kept\n');
+    const root = realpathSync(wt), git = join(root, '.git'), made = join(root, 'tracked.txt');
+    const project = { backend: 'bwrap', worktree: wt, writable: [], guarded: [git], temps: [made] } as const;
+    const writes = bwrapArgs(spec(project)).join(' ');
+    expect(writes).toContain(`--bind ${root} ${root}`);
+    expect(writes.indexOf(`--ro-bind ${git} ${git}`)).toBeGreaterThan(writes.indexOf(`--bind ${root} `));
+    expect(writes).not.toContain(`--ro-bind ${root} ${root}`);
+    expect(writes).not.toContain(`--bind ${made}`);
+    const look = bwrapArgs(spec({ ...project, readOnly: { root: wt, writable: [] } })).join(' ');
+    expect(look.indexOf(`--ro-bind ${root} ${root}`)).toBeGreaterThan(look.lastIndexOf(`--bind ${root} `));
+  });
+
+  onHost('opens the one directory a writable path that is not there yet is born in, and puts back what is in it', async () => {
+    // `packed-refs.lock` is a name and never a file: git creates it with O_EXCL, so bubblewrap has nothing to
+    // bind, and a read-only parent failed every `git branch -D` and every commit in the developer's store
+    // (CI, ubuntu — §25.33). Seatbelt's subpath rule covers a later creation and needs none of this.
+    const wt = await tempDir();
+    const common = await tempDir();
+    mkdirSync(join(common, 'refs', 'heads', 'briefy'), { recursive: true });
+    writeFileSync(join(common, 'config'), 'x');
+    const lock = join(common, 'packed-refs.lock');
+    const own = join(common, 'refs', 'heads', 'briefy');
+    const at = (p: string): string => realpathSync(common) + p.slice(common.length);
+    const args = bwrapArgs(spec({ backend: 'bwrap', worktree: wt, writable: [lock, own] })).join(' ');
+    // the directory the name is born in is open …
+    expect(args).toContain(`--bind ${at(common)} ${at(common)}`);
+    // … and everything already in it is mounted back read-only, so all it gains is the missing name
+    expect(args).toContain(`--ro-bind ${at(join(common, 'config'))} ${at(join(common, 'config'))}`);
+    expect(args).toContain(`--ro-bind ${at(join(common, 'refs'))} ${at(join(common, 'refs'))}`);
+    expect(args).not.toContain(lock);
+    // the worker's own corner is bound back writable *after* the covers, or the cover would shut it
+    expect(args.indexOf(`--bind ${at(own)} ${at(own)}`)).toBeGreaterThan(args.indexOf(`--ro-bind ${at(join(common, 'refs'))}`));
+  });
+
+  // Every confined command steps down the scheduler first (`nice -n WORKER.niceness`, outside the sandbox), so a
+  // worker's own test suite never holds the client's loop — the 194 ms the owner read as "it stopped" (E91).
+  onHost('gives a proxied jail on Linux a network of its own whose one way out is the proxy, for every process in it (the Linux proof)', async () => {
+    const wt = await tempDir();
+    const way = egressBridgeFor(47124);
+    mkdirSync(way.dir, { recursive: true });
+    const bw = jailFor(spec({ backend: 'bwrap', worktree: wt, writable: [wt], net: 'proxied', proxy: 47124 }));
+    // No port is carried out of it: the pool's forwards are for a `run` task's server alone.
+    expect(bw.bridge).toBeNull();
+    for (const wrapped of [bw.wrap('/bin/sh', ['-c', 'npm ci']), bw.wrapWorker('node', ['cli.js']), bw.wrapOnTty('node', ['cli.js'])]) {
+      const said = wrapped.args.join(' ');
+      expect(said).toContain('--unshare-net');
+      expect(said).toContain(`--ro-bind ${realpathSync(way.dir)} ${realpathSync(way.dir)}`);
+      // Each spawn is a namespace of its own, so each holds the forwarder: the proxy's port on its loopback, the socket behind.
+      expect(wrapped.args).toContainEqual(expect.stringContaining(`n.connect(${JSON.stringify(way.socket)})`));
+      expect(wrapped.args).toContainEqual(expect.stringContaining(`.listen(47124,'127.0.0.1'`));
+    }
+    // Its checks have a network of their own with nothing carried in: on Linux there is no door of Briefy's to reach.
+    const checks = bw.forChecks().wrap('/bin/sh', ['-c', 'npm test']).args;
+    expect([checks.includes('--unshare-net'), checks.join(' ').includes(realpathSync(way.dir))]).toEqual([true, false]);
+    expect(checks.slice(-4)).toEqual(['--', '/bin/sh', '-c', 'npm test']);
+    // Before the proxy listens there is no way out at all: the jail fails closed, never open.
+    const closed = jailFor(spec({ backend: 'bwrap', worktree: wt, writable: [wt], net: 'proxied', proxy: 0 })).wrap('/bin/sh', ['-c', 'ls']).args;
+    expect(closed).toContain('--unshare-net');
+    expect(closed.slice(-4)).toEqual(['--', '/bin/sh', '-c', 'ls']);
+  });
+
+  onHost("carries a `run` task's port into a bubblewrap namespace, and only there (T12): the bridge bound, the forwarder the worker's background job, a command wrapped bare", async () => {
+    const wt = await tempDir();
+    const bw = jailFor(spec({ backend: 'bwrap', worktree: wt, writable: [wt], net: 'loopback', port: 47123 }));
+    expect(bw.bridge).toEqual({ port: 47123, dir: join(paths.bridges, '47123'), socket: join(paths.bridges, '47123', 's') });
+    expect(existsSync(join(paths.bridges, '47123'))).toBe(true);
+    const bound = bw.wrapWorker('node', ['server.js']).args.join(' ');
+    expect(bound).toContain(`--bind ${realpathSync(join(paths.bridges, '47123'))} ${realpathSync(join(paths.bridges, '47123'))}`);
+    expect(bound).toContain('--unshare-net');
+    // The shell holds the forwarder in the background on the worker's own runtime, then becomes the worker.
+    const tail = bw.wrapWorker('node', ['server.js']).args.slice(-7);
+    // It waits — at most 2 s — for the forwarder to say it listens, so the program's first call finds the way open.
+    expect(tail).toEqual(['/bin/sh', '-c', expect.stringMatching(/^BUN_BE_BUN=1 "\$1" -e "\$2" >\/dev\/null 2>&1 & i=0; while \[ ! -e \/tmp\/\.briefy-forward \].* done; shift 2 && exec "\$0" "\$@"$/u), 'node', process.execPath, expect.stringContaining(`n.connect(47123,'127.0.0.1')`), 'server.js']);
+    // On its own pty the worker keeps that pty as its terminal (Ctrl+C, job control): the one flag that took it is
+    // left out, and nothing else differs. Every other command keeps its own session.
+    const worker = bw.wrapWorker('node', ['server.js']);
+    expect(worker.args).toContain('--new-session');
+    expect(bw.wrapOnTty('node', ['server.js'])).toEqual({ ...worker, args: worker.args.filter((a) => a !== '--new-session') });
+    // A command of the worker's — a check, a tool call — starts no forwarder: its namespace ends with it.
+    expect(bw.wrap('/bin/sh', ['-c', 'ls']).args.slice(-4)).toEqual(['--', '/bin/sh', '-c', 'ls']);
+    // No port, or a net with the host's loopback: no bridge, and the worker is wrapped like any command.
+    expect(jailFor(spec({ backend: 'bwrap', worktree: wt, writable: [wt], net: 'loopback' })).bridge).toBeNull();
+    expect(jailFor(spec({ backend: 'bwrap', worktree: wt, writable: [wt], net: 'https', port: 47123 })).bridge).toBeNull();
+    expect(jailFor(spec({ backend: 'bwrap', worktree: wt, writable: [wt], net: 'none', port: 47123 })).wrapWorker('node', ['a'])).toEqual(jailFor(spec({ backend: 'bwrap', worktree: wt, writable: [wt], net: 'none', port: 47123 })).wrap('node', ['a']));
+    // Seatbelt needs nothing: macOS has one loopback, and the worker binds the host's port itself.
+    const sb = jailFor(spec({ net: 'loopback', port: 47123 }));
+    expect(sb.bridge).toBeNull();
+    expect(sb.wrapWorker('node', ['a'])).toEqual(sb.wrap('node', ['a']));
+    expect(jailFor(spec({ backend: 'off', net: 'loopback', port: 47123 })).bridge).toBeNull();
+    rmSync(join(paths.bridges, '47123'), { recursive: true, force: true });
+  });
+
+  onHost('wraps a command per backend below the daemon on the scheduler, marked as jailed, and passes it through when off', () => {
+    const step = ['-n', String(WORKER.niceness)];
+    const sb = jailFor(spec()).wrap('/bin/sh', ['-c', 'ls']);
+    expect(sb.file).toBe('nice');
+    expect(sb.args.slice(0, 4)).toEqual([...step, '/usr/bin/sandbox-exec', '-p']);
+    // git's own upkeep off inside (the third walk: a room's commit printed "error: task 'pack-refs' failed").
+    const upkeep = [['GIT_CONFIG_COUNT', '2'], ['GIT_CONFIG_KEY_0', 'gc.auto'], ['GIT_CONFIG_VALUE_0', '0'], ['GIT_CONFIG_KEY_1', 'maintenance.auto'], ['GIT_CONFIG_VALUE_1', 'false']];
+    expect(sb.args.slice(-10)).toEqual(['/usr/bin/env', 'BRIEFY_JAILED=seatbelt', ...upkeep.map(([k, v]) => `${k ?? ''}=${v ?? ''}`), '/bin/sh', '-c', 'ls']);
+    const bw = jailFor(spec({ backend: 'bwrap' })).wrap('/bin/sh', ['-c', 'ls']);
+    expect(bw.args.slice(0, 3)).toEqual([...step, 'bwrap']);
+    expect(bw.args.slice(-22)).toEqual(['--setenv', 'BRIEFY_JAILED', 'bwrap', ...upkeep.flatMap(([k, v]) => ['--setenv', k, v]), '--', '/bin/sh', '-c', 'ls']);
+    expect(jailFor(spec({ backend: 'off' })).wrap('/bin/sh', ['-c', 'ls'])).toEqual({ file: 'nice', args: [...step, '/bin/sh', '-c', 'ls'] });
+    // The developer's own shell is theirs, at their own priority.
+    expect(unjailed().wrap('git', ['status'])).toEqual({ file: 'git', args: ['status'] });
+  });
+
+  it('fails closed on a platform with no backend, and honours the explicit off switch', () => {
+    expect(detectJailBackend({}, 'win32').ok).toBe(false);
+    expect(detectJailBackend({ BRIEFY_JAIL: 'off' }, 'win32')).toEqual({ ok: true, value: 'off' });
+    if (process.platform === 'darwin') expect(detectJailBackend({}, 'darwin')).toEqual({ ok: true, value: 'seatbelt' });
+  });
+});
+
+/** A repo the jail is not already opening for some other reason. `scratch` gives every process the platform's
+ *  temp roots *and* `os.tmpdir()`, and a test run's tmpdir is inside the run's own root — so a main repo made by
+ *  `tempRepo()` is writable whatever the git rules say, and a test that put one there would prove nothing. This
+ *  sits beside that tmpdir, in the root the run takes away when it ends. */
+const outsideScratch = (): string => mkdtempSync(join(dirname(tmpdir()), 'jail-refs-'));
+
+const inRepo = (repo: string, args: readonly string[]): string => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' }).trim();
+
+/** How a shell line inside `jail` ended, run from `cwd`. */
+const exitIn = (jail: Jail, cwd: string) => (command: string): number | null => {
+  const w = jail.wrap('/bin/sh', ['-c', command]);
+  return spawnSync(w.file, [...w.args], { cwd, stdio: 'ignore' }).status;
+};
+
+/** **A room's jail on `backend` over your own CLI's memory for its repo** (task rows 52 and 53): what it may do with the
+ *  folder, and what of that CLI's home it reaches. A stand-in home: nothing of yours is read or written here. */
+const sharedMemoryHolds = (backend: JailBackend): void => {
+  const root = outsideScratch();
+  const cli = join(root, 'home', '.claude');
+  const memory = join(cli, 'projects', '-repo', 'memory');
+  const wt = join(root, 'wt');
+  for (const dir of [memory, join(cli, 'projects', '-other', 'memory'), wt]) mkdirSync(dir, { recursive: true });
+  writeFileSync(join(memory, 'MEMORY.md'), '- a note of yours');
+  writeFileSync(join(cli, '.credentials.json'), 'a stand-in login');
+  writeFileSync(join(cli, 'settings.json'), '{}');
+  writeFileSync(join(cli, 'projects', '-repo', 'session.jsonl'), 'a transcript');
+  writeFileSync(join(cli, 'projects', '-other', 'memory', 'MEMORY.md'), 'another repo');
+  const inJail = exitIn(jailFor(spec({ backend, worktree: wt, writable: [], home: join(root, 'home'), shared: [memory] })), wt);
+  // Your notes are read.
+  expect(inJail(`ls ${memory} && cat ${memory}/MEMORY.md`)).toBe(0);
+  // …and the folders above it can be looked up, as node's loader does for a file it requires there.
+  expect(inJail(`stat ${cli} ${join(cli, 'projects')}`)).toBe(0);
+  // Nothing is written there — a room fooled by a repo's file would plant a note your own CLI, outside any jail, loads
+  // as yours (R20 review): no note of its own, no change to yours, no link, no folder, and the folder stays.
+  const staged = join(wt, 'staged');
+  for (const command of [`echo x > ${memory}/a.md`, `echo x >> ${memory}/MEMORY.md`, `mv ${memory}/MEMORY.md ${memory}/b.md`, `rm ${memory}/MEMORY.md`, `ln -s ${cli}/.credentials.json ${memory}/l.md`, `mkdir ${memory}/sub`, `mkdir ${staged} && mv ${staged} ${memory}/moved`, `rmdir ${memory}`]) {
+    expect(inJail(command), command).not.toBe(0);
+  }
+  // Nothing else of the CLI's home: its login, its settings, a transcript, another repo's memory, that repo in the list of
+  // them — on bubblewrap the list holds only the way to the folder, made in the empty tmpfs that hides the rest.
+  for (const command of [`cat ${cli}/.credentials.json`, `cat ${cli}/settings.json`, `cat ${cli}/projects/-repo/session.jsonl`, `cat ${cli}/projects/-other/memory/MEMORY.md`, `ls ${cli}/projects | grep -q -- -other`]) {
+    expect(inJail(command), command).not.toBe(0);
+  }
+  // …and a file written beside the folder never reaches your home: seatbelt refuses it, bubblewrap keeps it in that tmpfs.
+  inJail(`echo x > ${cli}/projects/-repo/note.md`);
+  expect([readdirSync(memory), readFileSync(join(memory, 'MEMORY.md'), 'utf8'), readdirSync(join(cli, 'projects', '-repo')).sort()]).toEqual([['MEMORY.md'], '- a note of yours', ['memory', 'session.jsonl']]);
+  rmSync(root, { recursive: true, force: true });
+};
+
+// Seatbelt is driven on macOS; bubblewrap where it is installed, for your memory below — its other binds are gated by E55.
+describe.skipIf(process.platform !== 'darwin')('what the operating system refuses, on the profile the pool builds', () => {
+  onHost('marks what it runs as jailed, by the backend’s name, so a check knows the home is not its to write', () => {
+    const w = jailFor(spec({ worktree: outsideScratch(), writable: [], home: homedir() })).wrap('/bin/sh', ['-c', 'printf %s "$BRIEFY_JAILED"']);
+    expect(spawnSync(w.file, [...w.args], { encoding: 'utf8' }).stdout).toBe('seatbelt');
+  });
+  onHost('runs git inside with its automatic upkeep off, as git itself reads its config', () => {
+    const w = jailFor(spec({ worktree: outsideScratch(), writable: [], home: homedir() })).wrap('/bin/sh', ['-c', 'git config --get gc.auto; git config --get maintenance.auto']);
+    expect(spawnSync(w.file, [...w.args], { encoding: 'utf8' }).stdout).toBe('0\nfalse\n');
+  });
+  onHost("lets builders commit, but reviews only read the checkout and shared git, with private scratch (bugs ledger 1)", () => {
+    const root = outsideScratch();
+    const repo = join(root, 'repo');
+    const wt = join(root, 'wt');
+    mkdirSync(repo, { recursive: true });
+    execFileSync('git', ['-C', repo, 'init', '-q', '-b', 'main']);
+    writeFileSync(join(repo, 'a.txt'), 'a');
+    commitAll(repo, 'init');
+    inRepo(repo, ['branch', 'production']);
+    inRepo(repo, ['tag', 'v1.0']);
+    inRepo(repo, ['worktree', 'add', '-q', '-b', 'briefy/task-1', wt]);
+    pinFromRepo(wt, repo);
+    const git = gitWritableOf(wt);
+    const jail = jailFor(spec({ worktree: wt, writable: git.writable, guarded: git.guarded, home: homedir() }));
+    // HOME is the throwaway root, so the developer's own git config cannot decide whether this passes.
+    const inJail = (command: string, boundary = jail): { readonly status: number | null; readonly text: string } => {
+      const w = boundary.wrap('/bin/sh', ['-c', command]);
+      const r = spawnSync(w.file, [...w.args], { cwd: wt, encoding: 'utf8', env: { ...process.env, HOME: root } });
+      return { status: r.status, text: `${r.stdout}${r.stderr}` };
+    };
+    const refused = (command: string, boundary = jail): void => {
+      const result = inJail(command, boundary);
+      expect(result.status, command).not.toBe(0);
+      expect(result.text, command).toMatch(/Operation not permitted/u);
+    };
+    const at = (ref: string): string => inRepo(repo, ['rev-parse', ref]);
+    const reflog = join(repo, '.git/logs/HEAD');
+    const was = at('production');
+
+    // Every one of these landed before 2026-09-05: a branch that was not even checked out repointed, a tag moved,
+    // `refs/heads/main` left at all zeros ("ignoring broken ref"), a branch deleted, the reflog emptied.
+    for (const command of ['git branch -f production HEAD', 'git tag -f v1.0 HEAD', 'git branch -D production', `printf '0' > ${join(repo, '.git/refs/heads/main')}`, `: > ${reflog}`]) refused(command);
+    expect([at('production'), at('v1.0'), at('main')]).toEqual([was, was, was]);
+    expect(readFileSync(reflog, 'utf8')).not.toBe('');
+
+    // And the ordinary task is untouched: a commit of its own, a `briefy/` branch of its own — with not one word
+    // of refusal on the way, because an `error:` line on every commit reads to a worker as a commit that failed.
+    const worked = inJail('echo b > b.txt && git add b.txt && git -c user.email=t@t -c user.name=t commit -qm inside && git branch briefy/side HEAD');
+    expect(worked.text, worked.text).toBe('');
+    expect(worked.status).toBe(0);
+    expect(at('briefy/side')).not.toBe(was);
+    const pin = pinnedDirs(wt);
+    if (pin === undefined) throw new Error('missing checkout pin');
+    const vendor = join(root, 'vendor');
+    mkdirSync(vendor);
+    const scratch = mkdtempSync(join(tmpdir(), 'review-scratch-'));
+    const review = jailFor(spec({ worktree: wt, writable: git.writable, guarded: [...git.guarded, ...guardedForReview({ review: true, worktree: wt })], vendor: [vendor], home: root }));
+    const read = inJail('cat a.txt && git diff HEAD^ HEAD -- b.txt', review);
+    expect(read.status, read.text).toBe(0);
+    expect(read.text).toContain('+b');
+    expect(read.text.startsWith('a')).toBe(true);
+    for (const command of ['echo changed > a.txt', 'echo new > new.txt', `echo changed > ${join(pin.gitdir, 'HEAD')}`, `echo changed > ${join(pin.common, 'refs/heads/briefy/side')}`, 'git update-ref refs/heads/briefy/review HEAD']) refused(command, review);
+    expect(readFileSync(join(wt, 'a.txt'), 'utf8')).toBe('a');
+    expect(at('briefy/side')).toBe(inRepo(wt, ['rev-parse', 'HEAD']));
+    const privateWrite = inJail(`echo state > ${join(vendor, 'session')} && echo scratch > ${join(scratch, 'out')}`, review);
+    expect(privateWrite.status, privateWrite.text).toBe(0);
+    expect(readFileSync(join(vendor, 'session'), 'utf8')).toBe('state\n');
+    expect(readFileSync(join(scratch, 'out'), 'utf8')).toBe('scratch\n');
+    rmSync(scratch, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  onHost('runs one declared test in a read-only review checkout with private scratch', () => {
+    const worktree = process.cwd(), scratches = createScratches();
+    try {
+      const scratch = scratches.for(worktree);
+      const review = jailFor(spec({ worktree, writable: [scratch], scratch, sockets: [scratch], pinned: [scratch], guarded: guardedForReview({ review: true, worktree }) }));
+      const env = { ...spawnEnv({ port: 0, jail: review }), NO_COLOR: '1', FORCE_COLOR: '0' };
+      const probe = review.wrap(process.execPath, ['-e', `const fs = require('node:fs');
+try { const fd = fs.openSync('package.json', 'r+'); fs.closeSync(fd); console.log('checkout:writable'); }
+catch (error) { console.log('checkout:' + error.code); }
+fs.writeFileSync(require('node:path').join(process.env.TMPDIR, 'review-probe'), 'private scratch');
+console.log('scratch:ok');`]);
+      expect(execFileSync(probe.file, [...probe.args], { cwd: worktree, env, encoding: 'utf8' })).toBe('checkout:EPERM\nscratch:ok\n');
+      expect(readFileSync(join(scratch, 'review-probe'), 'utf8')).toBe('private scratch');
+
+      // Use the real recipe: before the runner loader fix, even a fresh extension failed at .vite-temp.
+      const scoped = declarationOf(readFileSync('.briefy.json', 'utf8'))?.checks.find((c) => c.name === 'test')?.scoped;
+      if (scoped === undefined) throw new Error('the repo must declare a scoped test command');
+      const selected = review.wrap('/bin/sh', ['-c', scopedWith(scoped, ['src/core/intent.test.ts']).run]);
+      const output = execFileSync(selected.file, [...selected.args], { cwd: worktree, env, encoding: 'utf8', timeout: RUN_MS });
+      expect(output).toMatch(/Test Files\s+1 passed \(1\)/u);
+      expect(output).toMatch(/Tests\s+\d+ passed \(\d+\)/u);
+    } finally { scratches.close(); }
+  }, 40_000);
+
+  onHost("lets a room read your own CLI's memory for the repo — never write it — and nothing else of that CLI's home (task row 52)", () => {
+    sharedMemoryHolds('seatbelt');
+  });
+
+  onHost('lets the checks serve a test server on 127.0.0.1 where the worker with no network cannot (task row 102)', () => {
+    // A goal's 35 tests passed in 1 s and failed in its check: `listen` got EPERM and node:test waited to the 300 s limit.
+    const root = outsideScratch();
+    const serve = `"${process.execPath}" -e "const s=require('http').createServer((q,r)=>r.end('ok'));s.on('error',(e)=>{console.log(e.code);process.exit(2)});s.listen(0,'127.0.0.1',()=>fetch('http://127.0.0.1:'+s.address().port).then((r)=>r.text()).then((t)=>{s.close();process.exit(t==='ok'?0:3)}))"`;
+    const worker = jailFor(spec({ worktree: root, writable: [], home: root }));
+    expect([exitIn(worker, root)(serve), exitIn(worker.forChecks(), root)(serve)]).toEqual([2, 0]);
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  onHost("keeps the developer's keychain and clipboard out of a worker's reach (security pass, 2026-09-25)", () => {
+    // The keychain is a file the client reads itself — `security` and git's keychain helper hand its items to any
+    // process of the developer's — and the clipboard is a service every process could look up. Nothing is read
+    // off either here: the file is a stand-in, and what the clipboard holds goes to /dev/null inside the jail.
+    const root = outsideScratch();
+    const keychain = join(root, 'Library', 'Keychains', 'login.keychain-db');
+    mkdirSync(dirname(keychain), { recursive: true });
+    writeFileSync(keychain, 'kych');
+    const inJail = exitIn(jailFor(spec({ worktree: root, writable: [], net: 'https', home: root })), root);
+    expect(inJail(`cat ${keychain}`)).not.toBe(0);
+    expect(inJail('/usr/bin/pbpaste >/dev/null')).not.toBe(0);
+    // …and the jail still runs what a worker runs.
+    expect(inJail('/usr/bin/true')).toBe(0);
+    rmSync(root, { recursive: true, force: true });
+  });
+});
+
+const here = detectJailBackend({});
+describe.skipIf(!here.ok || here.value !== 'bwrap')('what bubblewrap refuses, on the arguments the pool builds', () => {
+  onHost("lets a room read your own CLI's memory for the repo — never write it — and nothing else of that CLI's home (task row 53)", () => {
+    sharedMemoryHolds('bwrap');
+  });
+});
+
+// §1.51, one level down from the `.git` pointer: every root the jail grants is one the worker may delete and put a
+// symlink in the place of — `ln -s / <gitdir>` in one leg — and the next spawn resolved it, and opened what it named.
+describe.skipIf(process.platform !== 'darwin' || !existsSync('/usr/local/bin/docker'))('a container daemon, from inside a room’s jail', () => {
+  onHost('cannot run its client or reach its socket', async () => {
+    const wt = await tempDir();
+    const jail = jailFor(spec({ worktree: wt, writable: [], home: homedir(), net: 'https' }));
+    const client = jail.wrap('/usr/local/bin/docker', ['version']);
+    const ran = spawnSync(client.file, [...client.args], { cwd: wt, encoding: 'utf8' });
+    expect(ran.status).not.toBe(0);
+    expect(ran.stderr).toMatch(/not permitted/u);
+    const curl = jail.wrap('/usr/bin/curl', ['-sS', '--max-time', '3', '--unix-socket', '/var/run/docker.sock', 'http://localhost/_ping']);
+    const reached = spawnSync(curl.file, [...curl.args], { cwd: wt, encoding: 'utf8' });
+    expect(reached.status).not.toBe(0);
+  });
+});
+
+describe('a root the worker writes, turned into a link before the next spawn', () => {
+  onHost('is granted as the link itself, never as what the link names, on either backend', async () => {
+    const root = await tempDir();
+    const away = join(root, 'away');
+    const gitdir = join(root, 'gitdir');
+    mkdirSync(away);
+    symlinkSync(away, gitdir);
+    const s = spec({ worktree: join(root, 'wt'), writable: [gitdir] });
+    const named = realpathSync(away);
+    expect(seatbeltProfile(s)).not.toContain(named);
+    expect(seatbeltProfile(s)).toContain(`(subpath "${join(realpathSync(root), 'gitdir')}")`);
+    expect(bwrapArgs({ ...s, backend: 'bwrap' })).not.toContain(named);
+  });
+});

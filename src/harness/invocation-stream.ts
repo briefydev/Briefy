@@ -1,0 +1,93 @@
+// Accounting wraps an observable stream, not its SDK's hidden retries. A receipt precedes inner dispatch.
+import { createHash, randomUUID } from 'node:crypto';
+import { ok, toError, type Result } from '../core/result.js';
+import type { InvocationStart, InvocationObservation, InvocationStore } from '../memory/invocation-usage.js';
+import type { ChatRequest, Provider, StreamEvent, Usage } from '../providers/types.js';
+import { capSent, mostOf } from '../workers/raw.js';
+import type { CallReserve } from './call-room.js';
+
+/** `reserve`: a call made for a request and no leg, held to its request's room at its most tokens (`call-room.ts`). */
+type Options = { readonly store: InvocationStore; readonly start: InvocationStart; readonly signal?: AbortSignal; readonly cost?: (usage: Usage) => number | null; readonly reserve?: CallReserve };
+type Context = Omit<InvocationStart, 'id' | 'requestHash'> & Pick<Options, 'store' | 'cost' | 'reserve'>;
+/** `attempt`: the last number a retry of this call said (`triesTold`). */
+type Observed = { failed: boolean; completed: boolean; failure: string | null; attempt: number };
+const readingModel = (event: StreamEvent): { readonly model?: string } => {
+  if (event.type !== 'done') return {};
+  const model = event.reading?.model;
+  return model === undefined || model === null ? {} : { model };
+};
+const observationOf = (event: StreamEvent): InvocationObservation | null => {
+  if (event.usageObservation !== undefined) return { ...event.usageObservation, terminal: event.usageObservation.terminal ?? event.type === 'done', ...readingModel(event) };
+  if (event.type !== 'done') return null;
+  return { usage: event.usageKnown === false ? null : event.usage, completeness: event.usageKnown === false ? 'unknown' : 'complete', terminal: true, ...readingModel(event) };
+};
+const priced = (options: Options, observation: InvocationObservation): InvocationObservation => {
+  const cost = observation.usage === null ? null : options.cost?.(observation.usage);
+  return { ...observation, ...(cost === undefined || cost === null ? {} : { costUsd: cost }) };
+};
+const counted = (tries: number | null | undefined): number => (tries !== null && tries !== undefined && Number.isSafeInteger(tries) && tries > 0 ? tries : 0);
+/** **The tries an event tells of, where it numbers them**: a transport's own count at its end (`fetch-observation.ts`), or
+ *  a retry's number — every try since the last number said, or all of a count begun again, so one never heard is still
+ *  counted. None where it says no number: nothing can count those. */
+const triesTold = (event: StreamEvent, state: Observed): number => {
+  if (event.type !== 'retry') return counted(event.usageObservation?.retries);
+  const attempt = counted(event.attempt), told = attempt > state.attempt ? attempt - state.attempt : attempt;
+  state.attempt = attempt;
+  return told;
+};
+/** **A call that reserved on its own row holds its reservation once more for each try counted** (`invocationRetried`;
+ *  the owner, 2026-11-25), and once ended holds no other work for them. A retry nobody numbered, any other problem, and
+ *  every problem of a call its leg's claim holds are marked as they always were, and hold admission as they did. */
+const markProblem = (options: Options, event: StreamEvent, state: Observed): Result<void, Error> => {
+  const told = options.reserve === undefined ? 0 : triesTold(event, state);
+  if (told > 0) return options.store.invocationRetried(options.start.id, told);
+  const reason = event.usageObservation?.incompleteReason ?? (event.type === 'retry' ? 'provider retry has no proven aggregate usage coverage' : undefined);
+  return reason === undefined ? ok(undefined) : options.store.markInvocationIncomplete(options.start.id, reason);
+};
+/** The most dollars a call's reservation may cost (`mostOf`): its output cap, and its input sent or written to the cache,
+ *  whichever is dearer. Zero where its route bills none; null where nobody said how it is priced. */
+const mostUsd = (options: Options, provider: Provider, request: ChatRequest): number | null => {
+  if (options.cost === undefined) return null;
+  const output = capSent(request, provider), input = mostOf(request, provider) - output, none = { input: 0, output, cacheRead: 0, cacheWrite: 0 };
+  return Math.max(options.cost({ ...none, input }) ?? 0, options.cost({ ...none, cacheWrite: input }) ?? 0);
+};
+const recordEvent = (options: Options, event: StreamEvent, state: Observed): void => {
+  if (event.type === 'error') state.failed = true;
+  const marked = markProblem(options, event, state);
+  if (!marked.ok) { state.failure = marked.error.message; return; }
+  const observation = observationOf(event);
+  if (observation === null) return;
+  const saved = options.store.observeInvocation(options.start.id, priced(options, observation));
+  if (!saved.ok) state.failure = saved.error.message;
+};
+const end = (options: Options, state: Observed): void => {
+  const outcome = options.signal?.aborted === true ? 'cancelled' : !state.completed ? 'closed' : state.failed ? 'error' : 'success';
+  const saved = options.store.endInvocation(options.start.id, { outcome });
+  if (!saved.ok) throw new Error(`invocation finalization failed: ${saved.error.message}`);
+};
+export async function* invocationStream(provider: Provider, request: ChatRequest, options: Options): AsyncGenerator<StreamEvent> {
+  const { reserve, start } = options;
+  const admitted = options.store.beginInvocation(start, reserve === undefined ? undefined : () => reserve(start, mostOf(request, provider)), mostUsd(options, provider, request));
+  if (!admitted.ok || !admitted.value.inserted) { yield { type: 'error', message: admitted.ok ? 'this invocation was already dispatched; it will not be sent again' : admitted.error.message }; return; }
+  const state: Observed = { failed: false, completed: false, failure: null, attempt: 0 };
+  try {
+    for await (const event of provider.stream(request, options.signal)) {
+      recordEvent(options, event, state);
+      if (state.failure !== null) { state.failed = true; break; }
+      yield event;
+    }
+    state.completed = true;
+  } catch (cause: unknown) { state.failed = true; state.completed = true; state.failure = toError(cause).message; }
+  finally { end(options, state); }
+  if (state.failure !== null) yield { type: 'error', message: `invocation accounting: ${state.failure}` };
+}
+const startOf = (context: Context, request: ChatRequest): InvocationStart => ({
+  id: randomUUID(), parent: context.parent, dispatchId: context.dispatchId, taskId: context.taskId, goalId: context.goalId,
+  workerId: context.workerId, path: context.path, role: context.role, model: context.model,
+  requestHash: createHash('sha256').update(JSON.stringify(request)).digest('hex'),
+  inputHash: createHash('sha256').update(JSON.stringify(request)).digest('hex'),
+});
+export const invocationProvider = (provider: Provider, context: Context): Provider => ({
+  ...provider,
+  stream: (request, signal) => invocationStream(provider, request, { store: context.store, start: startOf(context, request), ...(signal === undefined ? {} : { signal }), ...(context.cost === undefined ? {} : { cost: context.cost }), ...(context.reserve === undefined ? {} : { reserve: context.reserve }) }),
+});

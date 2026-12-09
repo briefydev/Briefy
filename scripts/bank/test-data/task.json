@@ -1,0 +1,5 @@
+{
+  "what": "Repo with data files under test/ beside the tests",
+  "git": "repo",
+  "prompt": "Config files should support a `defaults` object: any top-level key the file leaves out is taken from `defaults`, and `defaults` itself is not in the loaded config. Add a test for it with a new example file in test/data."
+}

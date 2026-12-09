@@ -1,0 +1,5 @@
+{
+  "what": "Task in a folder that is not a git repo",
+  "git": "none",
+  "prompt": "make index.md here: a list that links every other .md file in this folder, using each file's first heading as the link text"
+}

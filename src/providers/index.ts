@@ -1,0 +1,343 @@
+// The list of front candidates this machine can run right now (R22): keys and logins, never assumptions.
+import { anthropicProvider } from './anthropic.js';
+import { acpCandidates } from './acp.js';
+import { cachedOllamaModels, endpointsNow, keysOf, ollamaV1, ollamaWindow, type AuthStatus, type Endpoint } from './auth.js';
+import { wholeHarness } from './claude-own.js';
+import { claudeBinaryCandidates, claudeChatProvider } from './claude-chat.js';
+import type { FrontTools } from './mcp-rpc.js';
+import { codexThreadProvider } from './codex-thread.js';
+import { releaseServer, warmServer } from './codex-app.js';
+import { ok } from '../core/result.js';
+import { nativeChat, nativeSignIn } from './native-chat.js';
+import { nativeProblem } from './native-control.js';
+import { COMPAT, compatFamily, discovered, mergeModels, offered } from './catalog.js';
+import { capabilityOf, costUsd, isModelId, MODELS, modelIds, shortOf, type Known } from './models.js';
+import { sessionPlanNow, keyNow, planNow } from './keys.js';
+import { offlineCandidate } from './offline.js';
+import { OPENAI_URL, openaiProvider } from './openai.js';
+import type { Billing, CliTurnOptions, Dispatch, Effort, ManagedTool, OwnDoor, Provider, Usage } from './types.js';
+
+export type Candidate = {
+  readonly id: string;
+  readonly model: string;
+  /** One glyph for the model's family, so a client can mark a row without knowing a vendor's name (R18). */
+  readonly mark: string;
+  /** The model with its family prefix dropped — what a row and the status bar print. */
+  readonly short: string;
+  readonly effort: Effort;
+  /** From the R23 table; null when the path hides the model's cache semantics (plan sessions). */
+  readonly cacheMinTokens: number | null;
+  /** plan: $0 within the login's window · api: priced per token from the R23 table · local: a model on this
+   *  machine, $0 (D18). */
+  readonly quota: Billing;
+  /** Priced — by the R23 table, or on a key by the fetched price list (task row 63) — **and served by its vendor**.
+   *  False for a model nothing has priced, for every local model, and for every model an endpoint of the developer's
+   *  own serves — even one whose name the table knows, because that server's price is not the vendor's. Still
+   *  pickable; on a key the picker says "price unknown" beside it rather than inventing a number, and `/models` says
+   *  `cost: ?`. */
+  readonly priced: boolean;
+  /** The vendor's own login, for the client to hand the terminal to when this login has lapsed (S5 card). */
+  readonly signIn?: { readonly command: string; readonly args: readonly string[] };
+  /** Lazy: plan sessions spawn a CLI on construction, so only selected candidates may open. */
+  readonly open: () => Provider;
+  /** The same model on a session that holds **no tool of any kind** — none of ours and none of the vendor's —
+   *  built that way rather than asked per call, because a session path takes its tools at creation and a
+   *  request's `tools: []` never reached it (R20 pass 6, B7: a worker's question was put to a session that
+   *  could read any file on the machine and start a task). **What every aside is put to, and the only thing** —
+   *  a plan, a spec, a worker's question (27.1 row 1.50). Null where the path cannot build one, and then the
+   *  aside is refused rather than opened on `open`. The codex CLI turns its tools off only by config, so its
+   *  sealed thread reads what to turn off from the CLI itself — every feature it has on, and every MCP server
+   *  the person's config names (`codex-sealed.ts`, 2026-09-24); null had put a codex supervisor's planner out. */
+  readonly sealed: (() => Provider) | null;
+};
+
+export type CandidateContext = CliTurnOptions & {
+  readonly prefix: string;
+  readonly cwd: string;
+  readonly tools: readonly ManagedTool[];
+  readonly dispatch: Dispatch;
+  /** The existing repo switch reader, supplied by TaskControls.ownCalls. */
+  readonly ownCalls?: () => boolean;
+  /** The one global opt-in for integrated Claude plan chat; absent means off. Workers and rooms do not read it. */
+  readonly planChat?: () => boolean;
+  readonly cliBin?: () => string | null;
+  readonly planBin?: () => string | null;
+  /** The existing front's turn-token boundary, also used by persistent CLI-hosted MCP callbacks. */
+  readonly frontTools?: FrontTools;
+  readonly acpBin?: (front: string) => string | null;
+  /** The door the model's own harness reaches Briefy through (task row 99): where it is given, the chat runs in its
+   *  maker's whole harness on a path that has one. */
+  readonly own?: OwnDoor;
+};
+
+/** The Codex model the dated list names (R23, verified 2026-09-02): the row until the login's catalog has answered,
+ *  which then lists itself (`catalog.ts offered`). */
+const CODEX_MODELS: readonly string[] = ['gpt-5.6-luna'];
+
+/** The models a Claude plan sign-in can name (R23: dated options, verified 2026-08-30 against the vendor's
+ *  model list — the plan path hides pricing and cache, so the priced table stays API-only; a model the plan
+ *  does not carry fails its first turn and the login card says so). The rows only until the login has said what it
+ *  offers; then its own list, in its own order, is the picker (`catalog.ts offered`, task row 58). */
+const SESSION_MODELS: readonly string[] = ['claude-sonnet-5', 'claude-opus-5-5', 'claude-opus-5', 'claude-fable-5', 'claude-haiku-4-5'];
+
+const CLAUDE_MARK = '✳';
+const OPENAI_MARK = '⬢';
+/** A model on this machine, and a server of the developer's own: neither is a vendor, so neither wears one's glyph. */
+const LOCAL_MARK = '⌂';
+const COMPAT_MARK = '⬡';
+/** A CLI you drive that is neither vendor's: the command you type for it, unmarked by any family. */
+const OTHER_MARK = '◇';
+
+/** How a CLI you drive is named on screen (task row 64): its maker's name for it and the glyph its models wear in the
+ *  picker — said here because the screen may not spell either (R18), so both travel to it as data. `warm`: its mark
+ *  wears the theme's warm hue. Any other CLI is the command you type for it. */
+export type CliFace = { readonly name: string; readonly mark: string; readonly warm?: true };
+/** The other CLIs by their products' own names (task row 107): `gemini`, `copilot` and `cursor` stood in lowercase beside
+ *  Claude Code and Codex, the command where every other answer had a name. The command you type is `ROOM_WORDS`'. */
+const NAMED: Readonly<Record<string, string>> = { gemini: 'Gemini', copilot: 'Copilot', cursor: 'Cursor', opencode: 'OpenCode', amp: 'Amp', aider: 'Aider', kilo: 'Kilo Code', pi: 'Pi', droid: 'Droid', qwen: 'Qwen Code', kimi: 'Kimi', grok: 'Grok', crush: 'Crush', goose: 'Goose' };
+const FACES: Readonly<Record<string, CliFace>> = { 'claude-code': { name: 'Claude Code', mark: CLAUDE_MARK, warm: true }, 'claude-code-key': { name: 'Claude Code', mark: CLAUDE_MARK, warm: true }, codex: { name: 'Codex', mark: OPENAI_MARK }, ...Object.fromEntries(Object.entries(NAMED).map(([id, name]) => [id, { name, mark: OTHER_MARK }])) };
+export const cliFace = (id: string): CliFace => FACES[id === 'codex-native' ? 'codex' : id] ?? { name: id, mark: OTHER_MARK };
+
+/** **Who runs, and on what** (task row 125): each agent as the sidebar names it — its name, its mark, and what pays for its
+ *  work — said as data, since the screen may not spell a vendor (R18). Briefy's own workers are named Briefy, wearing the
+ *  mark of the key they run on. Where what pays is not Briefy's to know — a CLI on a login of its own — it says nothing. */
+export type WorkerFace = CliFace & { readonly id: string; readonly paid: string };
+const PLAN_WORDS: Readonly<Record<string, string>> = { max: 'Max', pro: 'Pro', team: 'Team', enterprise: 'Enterprise' };
+/** Your API key, as an agent's line says it: the sidebar is 26 columns, and `✳ Claude Code · API key` was cut to `API ke`
+ *  (task row 126). The cards and the picker, which have the room, say `API key`. */
+const KEY_WORD = 'key';
+const OWN: Readonly<Record<string, CliFace & { readonly paid: string }>> = {
+  'raw-anthropic': { name: 'Briefy', mark: CLAUDE_MARK, paid: KEY_WORD },
+  'raw-openai': { name: 'Briefy', mark: OPENAI_MARK, paid: KEY_WORD },
+  'raw-ollama': { name: 'Briefy', mark: LOCAL_MARK, paid: 'this machine' },
+};
+const paidOf = (id: string): string => {
+  if (id === 'claude-code') return PLAN_WORDS[sessionPlanNow() ?? ''] ?? '';
+  if (id === 'claude-code-key') return KEY_WORD;
+  if (id === 'codex-native') return 'ChatGPT';
+  if (id === 'codex') return planNow() ? 'ChatGPT' : keyNow('openai') === null ? '' : KEY_WORD;
+  return '';
+};
+/** **What pays for a worker's task, in a sentence's words** — what the board the chat reads says beside each task
+ *  (step 4): seeing `$0.00` on a key worker mid-turn, the chat told the owner it "runs on your plan login" (2026-10-12,
+ *  t15). `your API key`, `your Max plan`, `this machine`; '' where it is not Briefy's to know. */
+export const paysFor = (adapter: string): string => {
+  const paid = OWN[adapter]?.paid ?? paidOf(adapter);
+  if (paid === KEY_WORD) return 'your API key';
+  return paid === '' || paid === 'this machine' ? paid : `your ${paid} plan`;
+};
+/** What pays for a chat model (task row 125): your plan by its name, your key, or this machine. */
+export const frontPaid = (c: { readonly id: string; readonly quota: Billing }): string => {
+  if (c.quota === 'api') return 'API key';
+  if (c.quota === 'local') return 'this machine';
+  if (c.id.startsWith('claude-session:')) return PLAN_WORDS[sessionPlanNow() ?? ''] ?? 'plan';
+  return /^(?:codex-thread|codex-native-thread):/u.test(c.id) ? 'ChatGPT' : 'plan';
+};
+
+/** These fronts use the same default connection as their CLI rooms. Per-room keys stay separate. */
+export const frontAllowance = (c: { readonly id: string; readonly quota: Billing }): { readonly allowanceAdapter?: string } => {
+  if (c.quota !== 'plan') return {};
+  if (c.id.startsWith('claude-session:')) return { allowanceAdapter: 'claude-code' };
+  return c.id.startsWith('codex-thread:') ? { allowanceAdapter: 'codex' } : {};
+};
+
+const shutToOwnPrompts = (id: string): boolean => id.startsWith('claude-session:');
+/** **No call carrying Briefy's own prompt goes out on the Claude plan login** (S116, task row 106): Anthropic does not
+ *  let a third party's program route requests through Free, Pro or Max plan credentials on its users' behalf. On
+ *  2026-10-15 a supervisor on the ChatGPT plan put an aside to `claude-session:claude-opus-5-5` all the same. Every
+ *  one of Briefy's own calls — an aside, a spec, a judge, a goal's step — opens `sealed` and nothing else does, so that
+ *  door is shut. Integrated chat is separately controlled by the explicit plan-chat setting. A supervisor there
+ *  is refused (`unsealed`), never moved to another login. */
+export const forOwnPrompts = (c: Candidate): Candidate => (shutToOwnPrompts(c.id) ? { ...c, sealed: null } : c);
+
+/** Why a candidate with no sealed session takes none of Briefy's own calls, and what to do about it: the Claude plan
+ *  login is shut to them by its terms (`forOwnPrompts`) though it opens one well enough; any other has no tool-less
+ *  session at all. Either way `/role supervisor` moves them — never this code, which leaves the login as it is. */
+export const unsealed = (id: string): string =>
+  shutToOwnPrompts(id)
+    ? `${id} is on the Claude plan login, which is never used for Briefy's own prompts (asides, specs, judges, goals): Anthropic's terms do not allow a third party's program to route them through a plan — \`/role supervisor <model>\` picks a key or another vendor's plan for them`
+    : `${id} cannot open a session without tools, so nothing is put to it outside the conversation — \`/role supervisor <model>\` picks one that can`;
+
+export const workerFaces = (): readonly WorkerFace[] => [
+  ...Object.entries(FACES).map(([id, face]) => ({ id, ...face, paid: paidOf(id) })),
+  { id: 'codex-native', ...cliFace('codex-native'), paid: 'ChatGPT' },
+  ...Object.entries(OWN).map(([id, face]) => ({ id, ...face })),
+];
+/** Your own API keys as every surface says them (task row 109): from here, beside the CLIs' own names. */
+export { keyRows, loginsBehind, onPlan } from './keys.js';
+
+/** The placeholder a server that wants no key is sent: the SDK refuses an empty string. */
+const NO_KEY = 'none';
+
+/** What the R23 table says of a model, or nothing: a discovered model runs on the path's defaults. A plan path is read
+ *  off the table alone — its CLI maps an effort its own way (thinking off where the API refuses it) — and a key's off
+ *  whatever priced it (`capabilityOf`), whose effort is its API's. */
+const tabled = (model: string, known: Known | null = isModelId(model) ? MODELS[model] : null): { readonly effort: Effort; readonly cacheMinTokens: number | null; readonly priced: boolean } => ({
+  effort: known?.fastestEffort ?? 'none',
+  cacheMinTokens: known?.cacheMinTokens ?? null,
+  priced: known !== null,
+});
+
+const raw = (family: 'openai-api' | 'anthropic-api', mark: string, open: () => Provider, ids: readonly string[]): Candidate[] =>
+  offered(ids, family, { datedFirst: true }).map((model) => ({
+    id: `${family}:${model}`,
+    model,
+    mark,
+    short: shortOf(model),
+    ...tabled(model, capabilityOf(model)),
+    quota: 'api',
+    open,
+    // A raw API holds nothing between calls: the tools are the request's, and an empty list sends none.
+    sealed: open,
+  }));
+
+/** Whether the chat's session thinks as its CLI does by default (task row 95): every model but one the table says takes
+ *  no effort — the plan's Haiku 4.5, which, let think, spent a minute and 11,616 tokens on a one-line count and got it
+ *  wrong (2026-10-08). */
+const thinksInChat = (model: string): boolean => !(isModelId(model) && MODELS[model].fastestEffort === null);
+
+const sessionCandidates = (ctx: CandidateContext): Candidate[] =>
+  offered(SESSION_MODELS, 'claude-session').map((model) => {
+    const known = tabled(model);
+    // Explicit plan-chat opt-in only (2026-11-08): the installed binary keeps its login and receives this chat's
+    // prompts and MCP tools. Opt-in is the user's saved choice, not vendor permission. No sealed door is exposed.
+    const open = (): Provider => claudeChatProvider({ model, effort: known.effort, ...(thinksInChat(model) ? { thinks: true } : {}), ...ctx, frontTools: undefined, ...(ctx.own === undefined ? {} : { harness: wholeHarness(ctx.own, ctx.prefix, ctx.cwd) }) });
+    return { id: `claude-session:${model}`, model, mark: CLAUDE_MARK, short: shortOf(model), ...known, quota: 'plan', signIn: { command: 'claude', args: ['auth', 'login'] }, open, sealed: null };
+  });
+
+/** The row of the login's own default where its config names no model. */
+const UNNAMED = 'default';
+
+/** The model a codex row answers on, for the reasoning it is asked for (task row 63 review): its own name — or, for the
+ *  login's own default its config names nowhere, the CLI's own first choice: its catalog's first row. */
+export const answersOnOf = (label: string, configured: string | null): string => (configured === null && label === UNNAMED ? (discovered('codex-thread')[0] ?? label) : label);
+
+/** The login's catalog (the dated model until it has answered), then the login's own default where the catalog does
+ *  not carry it. The default is spawned without a `model` — the CLI's config decides — so a row that *is* the
+ *  default hands over null. */
+const codexCandidates = (auth: AuthStatus, ctx: CandidateContext): Candidate[] => {
+  const own = auth.codexModel ?? UNNAMED;
+  return mergeModels(offered(CODEX_MODELS, 'codex-thread'), [own]).map((label) => {
+    const model = label === own ? null : label;
+    // The front's tools, served to the thread (`mcp-http.ts`): the codex front had none — no browser, no board, no act.
+    const answersOn = answersOnOf(label, auth.codexModel);
+    const open = (): Provider => codexThreadProvider({ model, answersOn, prefix: ctx.prefix, cwd: ctx.cwd, tools: ctx.tools, dispatch: ctx.dispatch, ...(ctx.own === undefined ? {} : { own: ctx.own }) });
+    // Sealed (B7): the CLI's own tools and the person's MCP servers off by config, read-only — the planner's door.
+    const sealed = (): Provider => codexThreadProvider({ model, answersOn, prefix: ctx.prefix, cwd: ctx.cwd, sealed: true });
+    // A scripted login (evals) is no login: its turns answer as no model does, never through the real codex — kept as
+    // the front since a plan sign-in is kept at first run (2026-10-01), every typed line ran it: the owner's tokens on
+    // a local eval, a codex with no login waiting an hour on CI (E91).
+    const scripted = auth.scripted === true;
+    return { id: `codex-thread:${label}`, model: label, mark: OPENAI_MARK, short: label, ...tabled(label), quota: 'plan', signIn: { command: 'codex', args: ['login'] }, open: scripted ? offlineCandidate().open : open, sealed: scripted ? null : sealed };
+  });
+};
+
+/** Separate identities keep sharing-cap refusals and API billing choices off the explicit native login.
+ *  Unresolvable homes offer no native choices and show their exact error on the fix card and unavailable list. */
+const nativeCandidates = (signIn: NonNullable<AuthStatus['nativeCodex']>, ctx: CandidateContext): Candidate[] => {
+  if (!signIn.ok) { nativeProblem(signIn.error); return []; }
+  return offered(CODEX_MODELS, 'codex-native-thread').map((model) => ({
+    id: `codex-native-thread:${model}`, model, mark: OPENAI_MARK, short: `${model} · own login`, ...tabled(model), quota: 'plan', signIn: signIn.value,
+    open: () => nativeChat({ model, answersOn: model, ...ctx }),
+    sealed: () => nativeChat({ model, answersOn: model, prefix: ctx.prefix, cwd: ctx.cwd, sealed: true }),
+  }));
+};
+
+/** Only built connections are selectable. */
+export const OWN_CLI_CHAT = 'codex-native-thread:cli';
+
+/** Each CLI that could chat here and why it does not: offered rows are named as available, the rest by their cause. */
+export const unavailableCliChats = async (installed: readonly string[] = []): Promise<string> => {
+  const signIn = await nativeSignIn();
+  const missing = 'unavailable: CLI not installed';
+  return [
+    ...(signIn.ok ? [] : [`Codex · own login — unavailable: ${signIn.error}`]),
+    `Claude Code — ${installed.includes('claude-binary:cli') ? 'available: installed CLI · your plan' : missing}`,
+    ...['cursor', 'copilot'].map((id) => `${cliFace(id).name} — ${installed.includes(`acp:${id}`) ? 'available: installed CLI · your plan' : 'unavailable: CLI not installed'}`),
+    ...['grok', 'droid', 'kilo', 'goose', 'opencode', 'kimi', 'amp', 'crush', 'aider', 'pi'].map((id) => `${cliFace(id).name} — unavailable: chat connection not built`),
+  ].join('\n');
+};
+
+/** The installed CLI's default model and login, on the existing app-server and dynamic tool connection.
+ *  No private profile, catalog assumption, credential reader or forwarder participates in this path. */
+const ownCliCandidates = (ctx: CandidateContext): Candidate[] => {
+  const bin = ctx.cliBin?.() ?? null;
+  if (bin === null) return [];
+  const open = (): Provider => {
+    const owner = {};
+    const provider = codexThreadProvider({
+      model: null, prefix: ctx.prefix, cwd: ctx.cwd, tools: ctx.tools, dispatch: ctx.dispatch,
+      native: { connect: () => warmServer(bin, {}, { ownLogin: true, owner }), before: () => Promise.resolve(ok(undefined)), mcp: true }, ...(ctx.toolOwner === undefined ? {} : { toolOwner: ctx.toolOwner }),
+    });
+    return { ...provider, close: async () => { try { await provider.close(); } finally { releaseServer(owner); } } };
+  };
+  return [{
+    id: OWN_CLI_CHAT, model: 'default', mark: OPENAI_MARK, short: `${cliFace('codex').name} · installed CLI`,
+    effort: 'none', cacheMinTokens: null, quota: 'plan', priced: false, signIn: { command: 'codex', args: ['login'] },
+    open, sealed: null,
+  }];
+};
+
+/** What the price table cannot speak for (D18): a local model, and a model an endpoint of the developer's own
+ *  serves. Effort and cache stay the path's defaults; the row is unpriced whatever its name, because the table's
+ *  prices are the vendor's. A raw API holds nothing between calls, so the sealed session is the open one. */
+const unpriced = (id: string, model: string, mark: string, o: { readonly short: string; readonly quota: Billing; readonly open: () => Provider }): Candidate => ({ id, model, mark, short: o.short, effort: 'none', cacheMinTokens: null, quota: o.quota, priced: false, open: o.open, sealed: o.open });
+
+/** Every tag Ollama has pulled, as detected — never a default the machine may not have (A7): `ollama:<tag>`, $0,
+ *  on the same `/v1` root the local worker opens, the window on the bar the one Ollama says it runs the model at.
+ *  The probe's live list first (A8: a model pulled while the daemon runs is a row on the next look), the boot's
+ *  when the probe has nothing to say — the local worker's own rule, because an empty list is a timed-out probe,
+ *  not an emptied machine. */
+const localCandidates = (auth: AuthStatus): Candidate[] => {
+  const live = cachedOllamaModels();
+  return (live.length === 0 ? auth.ollamaModels : live).map((model) => unpriced(`ollama:${model}`, model, LOCAL_MARK, { short: model, quota: 'local', open: () => openaiProvider(NO_KEY, ollamaV1(), ollamaWindow) }));
+};
+
+/** Every model an endpoint of the developer's own last listed (`discover.ts`, through the catalog):
+ *  `openai-compat:<name>:<model>`, metered by someone — the row says `cost: ?` (D18). The endpoints are read
+ *  live rather than off `auth`: `/model add` names one while the daemon runs. */
+const endpointCandidates = (endpoints: readonly Endpoint[]): Candidate[] =>
+  endpoints.flatMap((e) => discovered(compatFamily(e.name)).map((model) => unpriced(`${COMPAT}:${e.name}:${model}`, model, COMPAT_MARK, { short: `${model} @ ${e.name}`, quota: 'api', open: () => openaiProvider(e.key, e.url) })));
+
+/** USD for one call on this candidate: 0 on a plan login and a local model, the dated table's price — or the fetched
+ *  list's (task row 63) — on a priced API row, and null where nothing here can know it: an endpoint of the developer's
+ *  own, a model the key offers that neither has met (D18). Never a vendor's price for a model served from somewhere else. */
+export const spentOn = (c: Pick<Candidate, 'model' | 'quota' | 'priced'>, u: Usage): number | null => (c.quota !== 'api' ? 0 : c.priced ? costUsd(c.model, u) : null);
+
+/** **Your own API keys' models** (task row 109), read live on the daemon's own logins: a key kept or switched off is a
+ *  row here on the next look. The same rows whichever way the chat is listed. */
+const keyCandidates = (auth: AuthStatus): Candidate[] => {
+  const { responsesKey, messagesKey } = keysOf(auth);
+  return [
+    ...(responsesKey === null ? [] : raw('openai-api', OPENAI_MARK, () => openaiProvider(responsesKey, OPENAI_URL), modelIds('openai'))),
+    ...(messagesKey === null ? [] : raw('anthropic-api', CLAUDE_MARK, () => anthropicProvider(messagesKey), modelIds('anthropic'))),
+  ];
+};
+
+/** **With own calls on: your installed CLIs, and the models of each API key you keep on** (the owner, 2026-11-27: "why
+ *  dont i see claude api key option", then "if i want to switch to api mode how can i do that"). The list held the CLIs
+ *  alone, so a key that was on had no row anywhere — the picker offers only a key you lack — and what `/key` says of it,
+ *  "its models are the api key rows in /model", named rows that were not there. A key is yours to choose as a CLI is:
+ *  its rows stand last, under their own heading (`front.ts listCandidates`), and a chat or a task is on one only by your
+ *  word — a pick, the first line's card, or the chat you chose before (`front.ts chosenBefore`).
+ *
+ *  **And what else is yours: a local model, and a model server you added** (2026-11-27). They had no row either, so
+ *  `/model add` answered "/use openai-compat:<name>:<model> answers you on one" for a row `/use` did not know, and a
+ *  machine with a local model alone was told nothing can chat. */
+export const candidates = (auth: AuthStatus, ctx: CandidateContext): Candidate[] => {
+  if (ctx.ownCalls?.() === true) return auth.scripted === true ? [] : [...ownCliCandidates(ctx), ...acpCandidates(ctx), ...claudeBinaryCandidates(ctx), ...(auth.nativeCodex === undefined ? [] : nativeCandidates(auth.nativeCodex, ctx)), ...keyCandidates(auth), ...localCandidates(auth), ...endpointCandidates(endpointsNow())];
+  return legacyCandidates(auth, ctx);
+};
+
+/** Today's rows, also available to the keep-choice caller while the repo's installed-CLI switch is on.
+ *  Listing remains lazy; compare exact row IDs, since installed destinations may share a legacy family. */
+export const legacyCandidates = (auth: AuthStatus, ctx: CandidateContext): Candidate[] => {
+  const out: Candidate[] = [];
+  const { codexLogin } = keysOf(auth);
+  out.push(...keyCandidates(auth));
+  if (auth.sessionLogin && ctx.planChat?.() === true) out.push(...sessionCandidates(ctx));
+  if (codexLogin) out.push(...codexCandidates(auth, ctx));
+  if (auth.nativeCodex !== undefined && auth.scripted !== true) out.push(...nativeCandidates(auth.nativeCodex, ctx));
+  out.push(...localCandidates(auth), ...endpointCandidates(endpointsNow()));
+  return out;
+};

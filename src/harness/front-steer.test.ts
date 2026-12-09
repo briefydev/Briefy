@@ -1,0 +1,36 @@
+// A line for the answer in flight (task row 81): handed to the turn where the front's path can take it, left queued
+// where it cannot. Where it stands in the conversation is the path's own stream's to say (`turn.steered`).
+import { describe, expect, it } from 'vitest';
+import type { Provider } from '../providers/types.js';
+import { steered, steerHandler } from './front-steer.js';
+
+const path = (takes: boolean | null): Provider => ({
+  id: 'codex-thread',
+  toolMode: 'managed',
+  keepsHistory: true,
+  stream: async function* () {
+    await Promise.resolve();
+    yield* [];
+  },
+  ...(takes === null ? {} : { steer: () => Promise.resolve(takes) }),
+  close: () => Promise.resolve(),
+});
+
+describe('a line for the answer in flight', () => {
+  it('goes to the turn where one is answering and its path takes lines', async () => {
+    expect(await steered({ provider: path(true), live: true }, 'only the failing ones')).toBe(true);
+  });
+
+  it('stays queued where nothing answers, where the path cannot steer, or where the turn refused it', async () => {
+    expect(await steered({ provider: path(true), live: false }, 'x')).toBe(false);
+    expect(await steered({ provider: path(null), live: true }, 'x')).toBe(false);
+    expect(await steered({ provider: path(false), live: true }, 'x')).toBe(false);
+  });
+
+  it('answers `turn.steer` with whether the line was taken', async () => {
+    const handler = steerHandler((input) => Promise.resolve(input === 'yes'));
+    expect(await handler({ input: 'yes' })).toEqual({ ok: true, value: true });
+    expect(await handler({ input: 'no' })).toEqual({ ok: true, value: false });
+    expect(await handler({})).toMatchObject({ ok: false });
+  });
+});

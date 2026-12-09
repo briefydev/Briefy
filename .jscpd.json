@@ -1,0 +1,10 @@
+{
+  "path": ["src"],
+  "format": ["typescript", "tsx"],
+  "minTokens": 30,
+  "minLines": 3,
+  "threshold": 0,
+  "gitignore": true,
+  "reporters": ["consoleFull"],
+  "ignore": ["**/node_modules/**", "**/dist/**"]
+}

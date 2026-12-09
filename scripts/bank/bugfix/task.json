@@ -1,0 +1,5 @@
+{
+  "what": "Bug fix in an existing repo with a failing test",
+  "git": "repo",
+  "prompt": "the tests are failing, fix it"
+}

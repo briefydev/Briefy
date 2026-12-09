@@ -1,0 +1,5 @@
+{"id": "e19-full", "input": "every part of the brief: the project card, the recalled task rules, the siblings, the handoff"}
+{"id": "e19-no-card", "input": "the project card left out"}
+{"id": "e19-no-recall", "input": "the recalled task rules left out"}
+{"id": "e19-no-siblings", "input": "the siblings left out"}
+{"id": "e19-no-handoff", "input": "the handoff left out"}

@@ -1,0 +1,32 @@
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { defineConfig } from 'vitest/config';
+
+// The harness tests boot daemons, spawn processes and wait on real files: 5 s is a fast laptop's budget, not a
+// loaded CI runner's, and a test whose own `waitFor` budget equalled the timeout could never reach it (CI).
+//
+// Every test that boots a daemon, spawns the pool or scans a repo writes under BRIEFY_HOME and under the OS
+// temp dir. Unset, that was the developer's own ~/.briefy — 2,242 orphaned worktree roots, a rewritten store
+// and 28,000 temp repos found on 2026-09-02. A run gets one home of its own (`src/test-home.ts` makes it and
+// takes it away); `scripts/evals.sh` does the same for the evals. Beside the real home, not under `os.tmpdir()`:
+// the jail treats the platform's temp roots as scratch, and a unix socket path is capped near 100 bytes, which
+// macOS's temp dir half spends.
+// The home and the temp dir are siblings under one root, never nested: the jail denies every read under Briefy's
+// home, and a temp repo a jailed worker must read has to stay outside it (E55).
+const root = join(homedir(), `.briefy-test.${String(process.pid)}`);
+
+// The suite runs on bun, the one runtime Briefy runs on (task row 16; `npm test` starts vitest under `bun --bun`): a
+// suite green on node alone missed what bun does differently — its `realpath` opens the file it resolves (a daemon
+// frozen on a macOS privacy prompt, a denied file said as missing) and a site module's reads went unfenced there
+// (2026-09-26). zod is transformed with the tests: vitest's loader on bun dropped its `export * as z` binding and
+// `z` read undefined.
+export default defineConfig({
+  test: {
+    include: ['src/**/*.test.{ts,tsx}'],
+    testTimeout: 20_000,
+    hookTimeout: 20_000,
+    env: { BRIEFY_HOME: join(root, 'home'), TMPDIR: join(root, 'tmp') },
+    globalSetup: ['src/test-home.ts'],
+    server: { deps: { inline: ['zod'] } },
+  },
+});

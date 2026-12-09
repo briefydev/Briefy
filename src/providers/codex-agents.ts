@@ -1,0 +1,172 @@
+// The threads a Codex chat turn starts, counted with the turn and stopped with it (2026-11-16). The chat keeps the CLI's
+// own loop and its sub-agent tool (`collaboration.spawn_agent`): the plan respects the chosen agent's loop, and counts
+// all of one request's work in its one budget. Before this, a sub-agent's tokens were in no turn's usage, and one the
+// chat left running ran on after its turn had ended.
+// Measured on CLI 0.166.0 with a stand-in model server (no model), on the bridged chat (`codex-native-thread:cli`): a
+// sub-agent is announced on its parent's thread as an `item/started` of type `subAgentActivity` (`kind: "started"`, its
+// `agentThreadId`; the item's id is the spawn call's), and `kind: "completed"` when it ends; its own turn starts and ends
+// on its own thread; its usage comes as `thread/tokenUsage/updated` on its own thread and is left out of the parent's
+// total; `turn/interrupt` on its own thread stops it, archiving the parent stops it, and Esc on the parent's turn does
+// not. A request the CLI was making for it when it was stopped never reports its usage.
+import { isObject } from '../core/schema.js';
+import { GONE, type AppServer, type Notice } from './codex-app.js';
+import { asUsage, codexTurnUsage, HEARD_NOTHING, heardOf, minus, NO_TOKENS, partialUsage, usageOf, type Breakdown } from './codex-heard.js';
+import { addUsage, EMPTY_USAGE, type StreamEvent, type Usage } from './types.js';
+
+/** Put into the turn's inbox when a sub-agent's usage moves, so the turn says the new sum. */
+const SPENT = 'briefy/sub-agent-spent';
+
+/** One thread a turn started: the turn it runs now, whether it was stopped mid-way, and its usage — where it is counted
+ *  from, and its sum now. */
+type Child = { turn: string | null; running: boolean; cut: boolean; base: Breakdown | null; total: Breakdown | null; readonly off: () => void };
+type Done = Extract<StreamEvent, { type: 'done' }>;
+
+type Agents = {
+  /** A notice on the chat's own thread: a thread it starts is watched from here on. */
+  readonly observe: (n: Notice) => void;
+  /** Every thread still running is interrupted; settles once none runs, or after the drain. */
+  readonly stop: () => Promise<void>;
+  /** A turn's event, its usage with what the threads it started spent. */
+  readonly counted: (e: StreamEvent) => StreamEvent;
+  /** Said before the turn's end, where it watched any thread: its usage with theirs, and why it is short where one was
+   *  stopped before its usage came. That request's usage is then incomplete (`invocation-stream.ts`), never zero. */
+  readonly ending: (measured: Done) => readonly StreamEvent[];
+  /** Stops listening; what each thread came to is kept for the chat's next turn. */
+  readonly close: () => void;
+};
+
+/** A turn's watcher: the process, what each thread the chat started came to by its turns before (kept on the chat's
+ *  thread, so one taken up again counts from there), the drain, and the turn's inbox. */
+type Watch = { readonly server: AppServer; readonly booked: Map<string, Breakdown>; readonly drainMs: number; readonly inbox: { readonly push: (n: Notice) => void } };
+
+const text = (v: unknown): string => (typeof v === 'string' ? v : '');
+const turnOf = (n: Notice): Readonly<Record<string, unknown>> => (isObject(n.params['turn']) ? n.params['turn'] : {});
+
+/** A sub-agent's activity said on its parent's thread: the thread, and whether it started or ended. */
+const activityOf = (n: Notice): { readonly id: string; readonly kind: string } | null => {
+  const item = n.params['item'];
+  if (n.method !== 'item/started' || !isObject(item) || item['type'] !== 'subAgentActivity') return null;
+  const id = text(item['agentThreadId']);
+  return id === '' ? null : { id, kind: text(item['kind']) };
+};
+
+/** What a notice on a sub-agent's own thread does to what is known of it. A request open when its turn is cut, or when
+ *  its process goes, never reports: the notices do not say whether one was (a finished request's usage came after the
+ *  tool call that followed it, 2026-11-16), so every turn cut mid-way counts as one. */
+const STEPS: Readonly<Record<string, (c: Child, n: Notice) => void>> = {
+  'turn/started': (c, n) => {
+    const id = text(turnOf(n)['id']);
+    c.turn = id === '' ? null : id;
+    c.running = true;
+  },
+  'turn/completed': (c, n) => {
+    c.turn = null;
+    c.running = false;
+    c.cut ||= turnOf(n)['status'] === 'interrupted';
+  },
+  'thread/tokenUsage/updated': (c, n) => {
+    const u = usageOf(n.params['tokenUsage']);
+    if (u === null) return;
+    // First heard of now: it counts from before its last request, which is nothing for a thread just started.
+    c.base ??= minus(u.total, u.last);
+    c.total = u.total;
+  },
+  [GONE]: (c) => {
+    c.cut ||= c.running;
+    c.running = false;
+    c.turn = null;
+  },
+};
+
+const cutSaid = (cut: number): string => (cut === 1 ? 'a sub-agent of this chat turn was stopped before its usage was reported' : `${String(cut)} sub-agents of this chat turn were stopped before their usage was reported`);
+
+export const watchAgents = (w: Watch): Agents => {
+  const children = new Map<string, Child>();
+  let stopping: Promise<void> | null = null;
+  let settle = (): void => undefined;
+  const interrupt = (id: string, c: Child): void => {
+    if (stopping !== null && c.running && c.turn !== null) void w.server.call('turn/interrupt', { threadId: id, turnId: c.turn });
+  };
+  const heard = (id: string, n: Notice): void => {
+    const c = children.get(id);
+    if (c === undefined) return;
+    observe(n);
+    STEPS[n.method]?.(c, n);
+    if (n.method === 'turn/started') interrupt(id, c);
+    if (n.method === 'thread/tokenUsage/updated') w.inbox.push({ method: SPENT, params: {} });
+    settle();
+  };
+  const watch = (id: string, o: { readonly running: boolean }): void => {
+    const known = children.get(id);
+    if (known !== undefined) { known.running ||= o.running; return; }
+    const booked = w.booked.get(id) ?? null;
+    children.set(id, { turn: null, running: o.running, cut: false, base: booked, total: booked, off: w.server.listen(id, (n) => { heard(id, n); }) });
+  };
+  const observe = (n: Notice): void => {
+    const said = activityOf(n);
+    if (said?.kind === 'started') watch(said.id, { running: true });
+    const ended = said?.kind === 'completed' ? children.get(said.id) : undefined;
+    // Ended before its own turn was heard of: nothing of it runs.
+    if (ended?.turn === null) ended.running = false;
+  };
+  for (const id of w.booked.keys()) watch(id, { running: false });
+  const spent = (): Usage => [...children.values()].reduce((sum, c) => (c.base === null || c.total === null ? sum : addUsage(sum, asUsage(minus(c.total, c.base)))), EMPTY_USAGE);
+  const counted = (e: StreamEvent): StreamEvent => {
+    if (children.size === 0) return e;
+    if (e.type === 'done') return { ...e, usage: addUsage(e.usage, spent()) };
+    const o = e.usageObservation;
+    if (o === undefined) return e;
+    return o.usage === null ? e : { ...e, usageObservation: { ...o, usage: addUsage(o.usage, spent()) } };
+  };
+  const stop = (): Promise<void> => {
+    if (stopping !== null) return stopping;
+    stopping = new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, w.drainMs);
+      timer.unref();
+      settle = () => {
+        if ([...children.values()].some((c) => c.running)) return;
+        clearTimeout(timer);
+        resolve();
+      };
+    });
+    for (const [id, c] of children) interrupt(id, c);
+    settle();
+    return stopping;
+  };
+  const ending = (measured: Done): readonly StreamEvent[] => {
+    if (children.size === 0) return [];
+    const cut = [...children.values()].filter((c) => c.cut || c.running).length;
+    const usage = measured.usageKnown === false ? null : addUsage(measured.usage, spent());
+    return [{ type: 'alive', usageObservation: { usage, completeness: usage === null ? 'unknown' : 'partial', ...(cut === 0 ? {} : { incompleteReason: cutSaid(cut) }) } }];
+  };
+  const close = (): void => {
+    for (const [id, c] of children) {
+      c.off();
+      w.booked.set(id, c.total ?? NO_TOKENS);
+    }
+  };
+  return { observe, stop, counted, ending, close };
+};
+
+/** The notifications of one turn, read in order until the server ends it: each usage it says carries what the threads it
+ *  started spent, and its end is said once they are stopped. The thread's usage moves on with it. True where the turn
+ *  was ended here on a try the server would have made again (`codex-heard.ts retryStep`). */
+export async function* relayed(inbox: AsyncIterable<Notice>, t: { readonly model: string | null; before: Breakdown | null }, turnId: string, agents: Agents): AsyncGenerator<StreamEvent, boolean> {
+  const turn = { turnId, model: t.model, before: t.before };
+  let heard = HEARD_NOTHING;
+  let cut = false;
+  for await (const n of inbox) {
+    const step = heardOf(n, heard, turn);
+    heard = step.heard;
+    if (n.method === SPENT) yield agents.counted(partialUsage(codexTurnUsage(heard, turn)));
+    if (step.ended) {
+      await agents.stop();
+      yield* agents.ending(codexTurnUsage(heard, turn));
+    }
+    yield* step.out.map(agents.counted);
+    cut = step.ended && n.method === 'error';
+    if (step.ended) break;
+  }
+  if (heard.usage !== null) t.before = heard.usage.total;
+  return cut;
+}

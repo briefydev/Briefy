@@ -1,0 +1,383 @@
+// The user's own choices (R22): which front to use, how tasks are assigned, what is reviewed. One small JSON file;
+// absence of a field means "the default".
+import { readFile, rename } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { z } from 'zod';
+import { DEFAULT_MARKS, DEFAULT_THEME } from './theme.js';
+import { limitsSchema } from './limits.js';
+import { attempt, err, ok, tryCatch, type Result } from './result.js';
+import { isObject } from './schema.js';
+import { cockpitSizes } from './rpc.js';
+import { paths, writeOwnerOnly } from './paths.js';
+import { oneAtATime } from './serialize.js';
+import { stampOf } from '../providers/file-stamp.js';
+import { isPlanChat } from '../providers/logins.js';
+import { FEATURES, FEATURE_NAMES, isFeature, type Feature } from './features.js';
+
+const INDENT = 2;
+const MAX_PERCENT = 100;
+
+const schema = z.object({
+  front: z.string().nullable().default(null),
+  /** Integrated plan chat is opt-in; files predating this setting retain an explicit plan chat choice. */
+  planChat: z.boolean().default(false),
+  /** Explicit native Codex option; usage stops are the user's choice and default off. */
+  nativeCodex: z.object({ enabled: z.boolean().default(false), stopAt: z.number().int().min(1).max(MAX_PERCENT).nullable().default(null), noticeReset: z.number().nonnegative().default(0), noticeChoice: z.enum(['', 'pending', 'keep-going', 'stop']).default(''), ordinaryAllowed: z.boolean().nullable().default(null), spendStopped: z.boolean().default(false) }).prefault({}),
+  /** How tasks are assigned (A6): the cost policy, and the adapter this repo is pinned to ('' = none). */
+  policy: z.string().default('balanced'),
+  /** Kept for stores written before pins were per repo; `pins` is what is read and written now. */
+  pin: z.string().default(''),
+  /** Which model each repo is pinned to, by the repo's own path (A6, A8). */
+  pins: z.record(z.string(), z.string()).default({}),
+  /** A model chosen per role, per repo (16.5b): `{ '/path/to/repo': { reviewer: 'codex' } }`. Absent is the
+   *  normal case — every role answers without being configured, and this only records a developer's override. */
+  roles: z.record(z.string(), z.record(z.string(), z.string())).default({}),
+  /** Whether finished work is reviewed on another model automatically (A3). */
+  review: z.string().default('on'),
+  /** Whether a tester writes failing tests before a worker builds (task row 60, `harness/tests-mode.ts`): `off`,
+   *  `auto` (large tasks) or `on`. A word, as `review` is: one this build does not know reads as the default, off. */
+  tests: z.string().default('off'),
+  /** How much of the guess at your next line the composer shows (task row 96, `harness/suggest-mode.ts`): `sure`,
+   *  `every` or `off`. A word, as `tests` is: one this build does not know reads as the default, sure. */
+  suggest: z.string().default('sure'),
+  /** Bone or Paper (M17 17.0): what every client of this daemon paints in. A word, so an older build reads a newer file. */
+  theme: z.string().default(DEFAULT_THEME),
+  /** How a worker's state is marked — `dots` or `symbols` (`core/theme.ts marksOf`) — set by `/marks` or the settings
+   *  dialog, and painted by every client like the theme. A word, for the same reason. */
+  marks: z.string().default(DEFAULT_MARKS),
+  /** Every repo this daemon has attached, most recent last (17.1): what `repos.list` still lists after a restart, so one
+   *  session reaches every repo the developer ever opened here, not only the ones with tasks in the store. */
+  repos: z.array(z.string()).default([]),
+  /** Repos that have left the sidebar — `/repo archive` and `/repo remove` both write this one list (E7). Kept
+   *  rather than only removed from `repos`: a task in the store names the repo it ran in for ever, and that alone
+   *  is enough to make the row again — so leaving has to be a fact of its own or it lasts until the next
+   *  `repos.list`. `/repo add`, the picker or `^Z` clears it; a boot or a reconnect does not (2026-09-15). */
+  archived: z.array(z.string()).default([]),
+  /** **Repos where the owner has confirmed full-auto** with the agreement rate in front of them (part E item 3,
+   *  shadow mode). A repo dialled to full-auto that is *not* in this list is in **shadow**: the dial says
+   *  full-auto because that is what was asked for, the supervisor runs and decides nothing, every question is
+   *  still a card, and `auto-edits` is what actually governs a worker until the owner takes the switch.
+   *
+   *  One list rather than a state per repo: the state is the dial and this bit, derived (`harness/shadow.ts`),
+   *  because a stored state machine is one that can disagree with the dial the owner is looking at. */
+  fullAuto: z.array(z.string()).default([]),
+  /** The dial, by folder: what the owner last asked for in each. It lived in the attachment alone, so the
+   *  re-attach after a folder became a repo — and every daemon restart — began at `auto-edits` and asked for
+   *  everything the owner had just said not to ask about (2026-09-16). A word this build does not know is read
+   *  as the default (`harness/modes.ts asProfile`). */
+  dials: z.record(z.string(), z.string()).default({}),
+  /** **The effort dial**, by folder like the dial above (the owner, 2026-09-25): `low` · `medium` · `high`, how fast
+   *  work goes and what it buys (`harness/effort.ts`). Absent is `medium`; a word this build does not know is too. */
+  efforts: z.record(z.string(), z.string()).default({}),
+  /** **The worker model**, by folder (the owner, 2026-10-16): `auto` · `opus` · `sonnet` · `haiku` (`harness/worker-model.ts`). Absent is `auto`. */
+  workerModels: z.record(z.string(), z.string()).default({}),
+  /** **Briefy's own calls: in workers**, by folder (the no-key handoff's step 1, the owner, 2026-10-24): `on` · `off`,
+   *  said by `/own-calls` or the settings dialog, and read only through `ownCallsInWorkers` below. On, the default:
+   *  code rules decide permissions, unanswered worker questions, failed-check recourse and review depth, without
+   *  a model call; unsettled permissions ask or park. A word per folder rather than a list, so an `off` said here stays
+   *  off now that `OWN_CALLS_DEFAULT` is on; absent, or a word this build does not know, is that default. */
+  ownCalls: z.record(z.string(), z.string()).default({}),
+  /** The owner's one answer to the fast-mode card (asked the first time a folder goes to `low`): `yes` · `no` · ''
+   *  while never asked. Fast mode bills usage credits, not the plan, so it is theirs to say — once, for every repo. */
+  fastMode: z.string().default(''),
+  /** The owner's one answer to the model-fallback card (`harness/capacity.ts`, asked the first time a model is down):
+   *  `move` · `wait` · '' while never asked. Whether a task may go to the next model of the same login is theirs to
+   *  say — once, for every repo; a word this build does not know is never asked. */
+  modelFallback: z.string().default(''),
+  /** The owner's one answer to keeping today's API or ChatGPT chat: '' while never asked.
+   *  Kept separately from the model-fallback answer so neither choice overwrites the other. */
+  keepChat: z.string().default(''),
+  /** **Repos whose every PR Briefy reviews** (`harness/pr-review.ts`), by folder: `/review prs on` adds one. Reviews
+   *  are posted on GitHub, so the list is the owner's standing word for it — absent, only `/review pr <n>` reviews. */
+  prReviews: z.array(z.string()).default([]),
+  /** **Linear teams whose issues are work** (`harness/linear.ts`, plan step 2c), by folder: `/linear team ENG` binds
+   *  one. The key is not here — it is sealed in the store (`/linear connect`); absent a team, Linear is never asked. */
+  linearTeams: z.record(z.string(), z.string()).default({}),
+  /** **The Slack door** (`clients/slack.ts`, plan step 2c): the folder its lines are typed in, the one Slack user who
+   *  may drive it — paired by the code `/slack connect` prints — and the direct message they paired from, where Briefy
+   *  answers. The two tokens are sealed in the store. */
+  slack: z.object({ folder: z.string().default(''), user: z.string().default(''), channel: z.string().default('') }).prefault({}),
+  /** **Lines on a clock** (`harness/every.ts`), by folder: `/every night <line>` adds one; `last` is when it last ran. */
+  schedules: z.array(z.object({ folder: z.string(), when: z.string(), line: z.string(), last: z.number().default(0) })).default([]),
+  /** The cockpit's three dragged sizes, by folder (T20): the sidebar's columns, the dock's rows, the diff pane's
+   *  columns — `{ "/path": { "sidebar": 30, "dock": 12, "diff": 40 } }`. A field left out is that edge at its
+   *  default; the diff is absent until it is dragged, because its default is a share of whatever terminal the
+   *  client has. Per folder, like the dial, and read back at attach. */
+  sizes: z.record(z.string(), cockpitSizes).default({}),
+  /** What this daemon may run at once, and what it may spend (P14): `{ "limits": { "workers": 8, "dayUsd": 40 } }`.
+   *  Every field is optional and absence is the default, so a file written before limits existed reads exactly
+   *  as it did. The machine's own ceiling still applies over the top of whatever is written here — a number the
+   *  hardware cannot hold is answered with both numbers, never silently obeyed (`core/limits.ts`). */
+  limits: limitsSchema.prefault({}),
+  /** The relay this daemon dials (M14): where, as whom, the two tokens — the daemon's and the phone's — and the key
+   *  only this daemon and its phones hold (`core/seal.ts`). Empty url = no relay; the keys are made once
+   *  (`harness/relay-keys.ts`). */
+  relay: z.object({ url: z.string().default(''), id: z.string().default(''), daemonToken: z.string().default(''), phoneToken: z.string().default(''), sealKey: z.string().default(''), /** The phones' push tickets (`harness/relay-push.ts`). */ pushTickets: z.array(z.string()).default([]), /** Their Live Activities' tickets (`harness/relay-activity.ts`). */ activityTickets: z.array(z.string()).default([]), /** When the last push that ended them was accepted (unix ms), 0 for never. */ activityEndedAt: z.number().default(0), /** When the day's summary is pushed, `HH:MM` on this machine's clock; '' for never (`harness/relay-summary.ts`). */ summaryAt: z.string().default(''), /** When the last one was weighed (unix ms): one a day, across restarts. */ summarySent: z.number().default(0) }).prefault({}),
+  /** OpenAI-compatible servers of the developer's own (D18): `[{ "name": "local", "url": "http://…/v1", "keyEnv":
+   *  "MY_KEY" }]`, written by `/model add`. The key itself is never here — `keyEnv` names the variable that holds
+   *  it, '' for a server that takes none — and an endpoint whose variable is not set is not listed (R22). */
+  endpoints: z.array(z.object({ name: z.string(), url: z.string(), keyEnv: z.string().default('') })).default([]),
+  /** Your own API keys switched off, by vendor (task row 109, `providers/keys.ts`): `{ "<vendor>": "off" }`, written by
+   *  `/key off`. Absent is on. The key itself is never here — it is sealed in the store, or your shell's variable. */
+  keys: z.record(z.string(), z.string()).default({}),
+  /** API refusals survive a restart: reset times only; null waits for an explicit provider fix. */
+  keyLimits: z.record(z.string(), z.number().int().positive().nullable()).default({}),
+  /** What you said once to do when a plan or a credit runs out (task row 125): `<vendor>.plan` → `key`, `<vendor>.credit` → `plan`. */
+  whenOut: z.record(z.string(), z.string()).default({}),
+  /** Code-context servers of the developer's own (owner, 2026-10-01: the RAG gap): MCP servers every headless
+   *  worker is given, by a command it starts in its jail or a url — `[{ "name": "code", "command": ["index-server",
+   *  "--stdio"] }]`, written by `/context add`. Briefy runs no index of its own; whichever server is named is the index. */
+  context: z.array(z.object({ name: z.string(), command: z.array(z.string()).default([]), url: z.string().default('') })).default([]),
+  /** The paired Chrome's door (T3): the loopback port the daemon listens on for the extension, and the token that
+   *  admits it — both written the first time an extension asks for the key (T33), 0 and '' until then. The token is this machine's own
+   *  secret, kept where the relay's are. */
+  /** `always` (T44; T11, T33 before it): the one door kept, by `/browser always extension|door|own` — the
+   *  extension in the person's browser, the person's browser through its debug door, or Briefy's own window —
+   *  and '' while none is: the whose-browser card asks. Nothing else sets it: a card taken by a dial, `/browser
+   *  open` and "Briefy's own window" for this daemon's life are not kept. The old `ownAlways: true` is read once
+   *  as `always: 'own'` and never written again. */
+  browser: z.object({ port: z.number().int().default(0), token: z.string().default(''), always: z.enum(['', 'extension', 'door', 'own']).default('') }).prefault({}),
+  /** The local eye (T6 row 5, D18): false until `/eye on` was asked for and its card answered. Nothing is
+   *  downloaded, started or asked while this is false, and `/eye off` writes it back. */
+  eye: z.object({ local: z.boolean().default(false) }).prefault({}),
+  /** The first run (task row 54): `toured` is '' until the dry run is watched (`done`) or turned down (`skipped`),
+   *  and the welcome card is never offered again after either; `tips` are the one-time tips already shown. */
+  onboarding: z.object({ toured: z.enum(['', 'done', 'skipped']).default(''), tips: z.array(z.string()).default([]) }).prefault({}),
+  /** Learning (2026-09-24, `browser/learn.ts`), both off until `/learn` turns one on: `idle` — while nothing runs, a
+   *  site's search found in a throwaway browser; `decisions` — each plan kept on this machine for a local picker. */
+  learn: z.object({ idle: z.boolean().default(false), decisions: z.boolean().default(false) }).prefault({}),
+  /** **Scale step 2's switches** (design §4.7, §4.3; each goes back to the old way by a word, locked handoff §4
+   *  "Rollback"): the proxy and the login forwarders on a thread of their own (`egressThread`), each worker's proxy
+   *  address with a password of its own (`egressTokens`), the tunnels a worker may hold open at once (`tunnels`; null,
+   *  Briefy's own number; 0, no limit), and each proxied worker held to a port of its own of the proxy, its
+   *  jail shut to every other port of Briefy's reserved block (`pinLocal`, `workers/env.ts DOORS`). Step 3's (design §4.4):
+   *  a graceful stop lets the holder's rooms run on (`releaseRooms`); the holder runs from a bundle of its own, never the
+   *  checkout (`holderBundle`); a holder that answers late, or speaks another protocol, no longer stops the boot
+   *  (`holderTolerant`). Step 4's: an update waits two minutes for its safe point, then leaves what still works for the
+   *  next daemon, a task cut mid-check to be checked again there (`rollingUpdate`). Step 5's: a worker weighed by its
+   *  physical footprint, not its resident size (`weighFootprint`); and the count made by memory alone, the fixed six and
+   *  cores−1 gone (`countFollowsMemory`, off until steps 1–2 pass their live gates: the owner, 2026-10-23). Step 6b's: every
+   *  row change said to the clients that read rows, and the topics they ask for (`subscriptions`); off, the
+   *  daemon names none of it in its hello, and every client listens and reads the board as before. Step 6d's: the cards a
+   *  daemon before this one left up closed at boot, and a phone paired for push keeping cards open a day with no client
+   *  here (`keptCards`). */
+  scale: z.object({ egressThread: z.boolean().default(true), egressTokens: z.boolean().default(true), tunnels: z.number().int().nonnegative().nullable().default(null), pinLocal: z.boolean().default(true), releaseRooms: z.boolean().default(true), holderBundle: z.boolean().default(true), holderTolerant: z.boolean().default(true), rollingUpdate: z.boolean().default(true), weighFootprint: z.boolean().default(true), countFollowsMemory: z.boolean().default(false), subscriptions: z.boolean().default(true), keptCards: z.boolean().default(true) }).prefault({}),
+  /** A newer Briefy, said once and snoozed (T30, `core/update-check.ts`): `check` false turns it off; `auto` false
+   *  leaves only that line where an install would update itself (`harness/self-update.ts`); the rest is the
+   *  daemon's own bookkeeping — the latest version seen and when, the snooze and its rung, the version that ran last.
+   *  `prices` false: the public price lists are not fetched (`harness/pricing.ts`) — the daemon's one other call out
+   *  that is nobody's model, said and switched beside the update's (2026-11-27). */
+  update: z.object({ check: z.boolean().default(true), auto: z.boolean().default(true), prices: z.boolean().default(true), latest: z.string().default(''), checkedAt: z.number().default(0), snoozedUntil: z.number().default(0), snoozes: z.number().int().default(0), ran: z.string().default('') }).prefault({}),  /** The features turned off, by their word (`core/features.ts`; `/settings films|phone|files on|off`): none by default.
+   *  A list of words, so a build that does not know one leaves it in the file and on. */
+  off: z.array(z.string()).default([]),
+});
+
+export type Config = z.infer<typeof schema>;
+
+const DEFAULTS: Config = schema.parse({});
+
+/** What a boot that must not touch the developer's file uses instead (evals, tests). */
+export const DEFAULT_CONFIG: Config = DEFAULTS;
+
+export type OwnCallsWord = 'on' | 'off';
+
+/** **Which way a folder that never said runs Briefy's own model calls**: `on`, in the worker's own session. Own calls
+ *  is the one path on every route (the owner's decision 1, 2026-11-16): the plan login allows none of Briefy's separate
+ *  calls (`providers/own-route.ts`), and every measured run used this way. `off`, Briefy's own separate calls, is kept
+ *  only as a word a folder says — the way out until that path is deleted after the launch gate. */
+const OWN_CALLS_DEFAULT: OwnCallsWord = 'on';
+
+/** **The one reader** of which way a folder runs Briefy's own model calls (handoff step 1): true, in workers and rules;
+ *  false, the old way a folder said `off` to. Every later step asks this and nothing else — no flag beside it — so the
+ *  old way can be deleted in one place once the launch gate has passed. It reads only the config it is handed, the one its caller already holds
+ *  (`choices.ts liveConfig`, `heldConfig`): no file, no git, no store. */
+export const ownCallsInWorkers = (config: Pick<Config, 'ownCalls'>, folder: string): boolean => {
+  const said = config.ownCalls[folder];
+  return (said === 'on' || said === 'off' ? said : OWN_CALLS_DEFAULT) === 'on';
+};
+
+/** **The one fallback where no config is handed** (a test's or an eval's boot, a module built without one): the
+ *  default, through the reader above, so no caller keeps an `off` of its own (the owner's decision 1, 2026-11-16). */
+export const ownCallsOr = (config: (() => Pick<Config, 'ownCalls'>) | undefined, folder: string): boolean => ownCallsInWorkers(config?.() ?? DEFAULTS, folder);
+
+/** The owner's word for one folder, kept as a word — every other folder's as it was. */
+export const ownCallsKept = (config: Pick<Config, 'ownCalls'>, folder: string, said: OwnCallsWord): Pick<Config, 'ownCalls'> => ({ ownCalls: { ...config.ownCalls, [folder]: said } });
+
+/** **The one reader** of whether a feature runs (`core/features.ts`): on until its word is in `off`. */
+export const featureOn = (config: Pick<Config, 'off'>, name: Feature): boolean => !config.off.includes(name);
+
+/** What `briefy pair` and `briefy relay` say while the phone link is off: nothing is written, nothing dialed. */
+export const PHONE_OFF = 'the phone link is off here · /settings phone on turns it on, then pair again';
+/** What a check that declares files to keep says, passed, while made files are off (`harness/kept.ts`). */
+export const FILES_OFF = 'made files are off, so none was kept · /settings files on turns them on';
+/** The relay the daemon dials: the kept one, with no address while the phone link is off — its keys and a phone's
+ *  tickets stay in the file, so turning it on again needs no new pairing. */
+export const relayOf = (config: Pick<Config, 'relay' | 'off'>): Config['relay'] => (featureOn(config, 'phone') ? config.relay : { ...config.relay, url: '' });
+
+/** One bad field must not cost the rest. `safeParse` is all-or-nothing over the object, and a single wrong type
+ *  — `"review": true` where a word belongs — used to discard the whole file. On the next boot the front choice,
+ *  the policy, every per-repo pin, every per-role model, the theme, every remembered repo and both of the
+ *  relay's tokens were gone, and the file that held them had been rewritten with the defaults (R27,
+ *  2026-09-04). Each key is read on its own now, so a field Briefy cannot read costs only that field. */
+const salvage = (value: unknown): Config => {
+  if (!isObject(value)) return DEFAULTS;
+  const fields = fieldsOf({ ...value, ...alwaysBefore(value) });
+  if (!Object.hasOwn(value, 'planChat')) {
+    fields['planChat'] = isPlanChat(fields['front']) || (isObject(fields['roles']) && Object.values(fields['roles']).some((roles) => isObject(roles) && isPlanChat(roles['front'])));
+  }
+  const whole = schema.safeParse({ ...archivedBefore(value), ...fields });
+  if (!whole.success) return DEFAULTS;
+  unread.set(whole.data, new Set(Object.keys(value).filter((key) => !(key in fields))));
+  return whole.data;
+};
+
+/** The fields of a file each config read from one could not be read from: their default stands in it. */
+const unread = new WeakMap<Config, ReadonlySet<string>>();
+
+/** Whether a config holds these fields as the file has them — false for the defaults a missing, torn or broken file
+ *  answers, and for a field whose own value could not be read. */
+export const readWhole = (config: Config, ...fields: readonly (keyof Config)[]): boolean => {
+  const lost = unread.get(config);
+  return config !== DEFAULTS && !fields.some((f) => lost?.has(f) === true);
+};
+
+/** Each field of `source` the schema can read, on its own. */
+const fieldsOf = (source: Record<string, unknown>): Record<string, unknown> => {
+  const kept: Record<string, unknown> = {};
+  for (const [key, field] of Object.entries(schema.shape)) {
+    if (!(key in source)) continue;
+    const one = field.safeParse(source[key]);
+    if (one.success) kept[key] = one.data;
+  }
+  return kept;
+};
+
+/** `archived` was called `forgotten` for the five days `/repo forget` existed (E7). A file written by that build
+ *  is still the developer's only copy of which repos they had put away, so the old key is read once — and never
+ *  written again: the next `save` writes `archived` and the old field simply stops being read. Without this every
+ *  archived repo came back as a row on the first boot after the upgrade. */
+const LEGACY_ARCHIVED = 'forgotten';
+const archivedBefore = (value: Record<string, unknown>): Record<string, unknown> => {
+  const before = z.array(z.string()).safeParse(value[LEGACY_ARCHIVED]);
+  return before.success ? { archived: before.data } : {};
+};
+
+/** `browser.ownAlways` was the one kept answer before T44 gave the door its own; a file that holds it as true is
+ *  read as `always: 'own'` once, and the next `save` writes `always`. */
+const LEGACY_OWN_ALWAYS = 'ownAlways';
+const alwaysBefore = (value: Record<string, unknown>): Record<string, unknown> => {
+  const browser = value['browser'];
+  if (!isObject(browser) || browser[LEGACY_OWN_ALWAYS] !== true || 'always' in browser) return {};
+  return { browser: { ...browser, always: 'own' } };
+};
+
+/** What the file holds, whether it was readable at all — a file that is not JSON is not a file to overwrite — and
+ *  whether it was read: a file that is missing, could not be opened or is not JSON answers the defaults instead. */
+const readFileConfig = async (path: string): Promise<{ readonly config: Config; readonly readable: boolean; readonly read: boolean }> => {
+  const raw = await tryCatch(() => readFile(path, 'utf8'));
+  if (!raw.ok) return { config: DEFAULTS, readable: true, read: false };
+  const json = attempt((): unknown => JSON.parse(raw.value));
+  return json.ok ? { config: salvage(json.value), readable: true, read: true } : { config: DEFAULTS, readable: false, read: false };
+};
+
+/** This process's reads and writes of one config file, one at a time. */
+const inTurn = <T>(path: string, work: () => Promise<T>): Promise<T> => oneAtATime(`config:${resolve(path)}`, work);
+
+/** **A read takes its turn with this process's writes** (2026-11-27). A write fills the file in place — emptied, then
+ *  written — and a read between the two is read as no config at all: the defaults, so no relay and no phone's ticket,
+ *  and a card asked just then is pushed to nobody, with nothing said. On CI a pushed card went missing three times in
+ *  two days (`harness/relay-push.test.ts`), once with ten seconds waited for it. That this is why is read from the
+ *  code — the one path found that sends none and says nothing — and not proven. Another process's write is not waited
+ *  for: only this process's are. */
+export const readConfig = (path: string): Promise<Config> => inTurn(path, async () => (await readFileConfig(path)).config);
+
+/** The config as this process last read or wrote it, by the file's own path, with the file's stamp at that moment:
+ *  what `settings.get` answers from. */
+const held = new Map<string, { readonly stamp: string; readonly config: Config }>();
+
+/** The config from memory while the file is the one held: each call stats the file, and reads it again only when its
+ *  stamp moved — another process wrote it (`briefy pair`, `briefy relay`) or a person repaired it by hand. The stamp
+ *  is taken before the read, so a write that lands during it moves the stamp for the next call. Only a file that was
+ *  really read is held: a missing, unopenable or broken one answers the defaults and is read again next time. A write
+ *  that lands while a read is out wins. */
+export const heldConfig = async (path: string): Promise<Config> => {
+  const key = resolve(path);
+  const stamp = stampOf(key)?.stamp;
+  const kept = held.get(key);
+  if (kept !== undefined && kept.stamp === stamp) return kept.config;
+  const { config, read } = await inTurn(path, () => readFileConfig(path));
+  const meanwhile = held.get(key);
+  if (meanwhile !== undefined && meanwhile !== kept) return meanwhile.config;
+  if (read && stamp !== undefined) held.set(key, { stamp, config });
+  else held.delete(key);
+  return config;
+};
+
+/** Where a config Briefy could not read is kept, rather than lost: it is the only copy of the developer's own
+ *  settings, and a human can repair it by hand where a machine cannot (R27). */
+const UNREADABLE_SUFFIX = '.unreadable';
+
+/** The file's stamp while it still holds `text`, or undefined. A stamp taken after a write proves nothing alone:
+ *  another process may have written between the two. So the stamp is taken first and the file read back after it —
+ *  a write that landed before the stamp shows in the bytes, and one that lands after it moves the stamp. */
+const stampHolding = async (path: string, text: string): Promise<string | undefined> => {
+  const stamp = stampOf(resolve(path))?.stamp;
+  const back = await tryCatch(() => readFile(path, 'utf8'));
+  return back.ok && back.value === text ? stamp : undefined;
+};
+
+/** What a write changes: the fields it sets, or how to make them from what the file holds when its turn comes — null
+ *  where nothing is to change, and nothing is written. */
+type FilePatch = Partial<Config> | ((now: Config) => Partial<Config> | null);
+
+/** A patch is merged over what the file already holds, so choosing a front never forgets the policy. The file
+ *  holds the browser's token and the relay's two, so it is the owner's alone (`writeOwnerOnly`). This process's writes
+ *  take turns: two at once each read the file before the other wrote it, and the later put the earlier's field back. */
+export const writeConfig = (path: string, patch: FilePatch): Promise<Result<void, string>> => inTurn(path, () => written(path, patch));
+
+const written = async (path: string, patch: FilePatch): Promise<Result<void, string>> => {
+  const { config, readable } = await readFileConfig(path);
+  const change = typeof patch === 'function' ? patch(config) : patch;
+  if (change === null) return ok(undefined);
+  if (!readable) await tryCatch(() => rename(path, `${path}${UNREADABLE_SUFFIX}`));
+  const next = { ...config, ...change };
+  const text = `${JSON.stringify(next, null, INDENT)}\n`;
+  const r = await tryCatch(() => writeOwnerOnly(path, text));
+  // A write that failed, a file that cannot be stamped after it, or one another process wrote over it leaves the file
+  // unknown: the next read of the memory reads the file again.
+  const key = resolve(path);
+  const stamp = r.ok ? await stampHolding(path, text) : undefined;
+  if (stamp !== undefined) held.set(key, { stamp, config: next });
+  else held.delete(key);
+  return r.ok ? ok(undefined) : err(r.error.message);
+};
+
+/** Whether a feature is off, read off the file where no config is in hand (a check's thread, a tool, the CLI). */
+export const featureOff = async (name: Feature, path: string = paths.config): Promise<boolean> => !featureOn(await heldConfig(path), name);
+
+const FEATURE_USAGE = `usage: /settings ${FEATURES.join('|')} on|off`;
+/** What turning each off stops, said once as it is turned off. */
+const OFF_MEANS: Readonly<Record<Feature, string>> = {
+  films: 'pull requests open with no before/after video, and none is offered',
+  phone: 'this machine stops dialing the relay, and `briefy pair` pairs no phone',
+  files: 'a check keeps no files, and a chat line’s files are not measured',
+};
+const standing = (config: Pick<Config, 'off'>, name: Feature): string => `${FEATURE_NAMES[name]} ${featureOn(config, name) ? 'on' : 'off'}`;
+
+/** The features as `/settings` says them, in one line. */
+export const featuresSaid = async (path: string = paths.config): Promise<string> => {
+  const config = await heldConfig(path);
+  return `features · ${FEATURES.map((name) => standing(config, name)).join(' · ')} · /settings ${FEATURES.join('|')} on|off`;
+};
+
+/** `/settings films|phone|files [on|off]`: the word kept in `off`, or taken out of it; bare, where it stands. Null
+ *  where the first word names no feature: the line is some other setting's. */
+export const featureSaid = async (rest: readonly string[], path: string = paths.config): Promise<Result<string, string> | null> => {
+  const [name, how, ...more] = rest;
+  if (!isFeature(name)) return null;
+  if (more.length > 0 || (how !== undefined && how !== 'on' && how !== 'off')) return err(FEATURE_USAGE);
+  if (how === undefined) return ok(`${standing(await readConfig(path), name)} · /settings ${name} on|off`);
+  const saved = await writeConfig(path, (now) => (featureOn(now, name) === (how === 'on') ? null : { off: how === 'on' ? now.off.filter((f) => f !== name) : [...now.off, name] }));
+  if (!saved.ok) return err(`${FEATURE_NAMES[name]}: not kept — ${saved.error}`);
+  return ok(how === 'on' ? `${FEATURE_NAMES[name]} on` : `${FEATURE_NAMES[name]} off: ${OFF_MEANS[name]} · /settings ${name} on brings it back`);
+};

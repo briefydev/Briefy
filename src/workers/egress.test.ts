@@ -1,0 +1,262 @@
+// The jail's one way out (rooms task row 6): the proxy opens a tunnel only to port 443 and only where the policy says
+// yes, and it tells the policy which worker asks — the user a jailed process was given in its HTTPS_PROXY, known by the
+// password given with it (scale step 2). A worker holds so many tunnels open at once, and no more.
+import { IncomingMessage, request, ServerResponse } from 'node:http';
+import { Socket, type Server } from 'node:net';
+import { describe, expect, it, vi } from 'vitest';
+import type { Asker } from '../harness/ask.js';
+import { egressPolicy } from '../harness/egress-policy.js';
+import { createBus } from '../core/events.js';
+import { openStore } from '../memory/store.js';
+import * as env from './env.js';
+import { createEgress, onList, type DoorOf, type Egress, type EgressAsk, type EgressRules } from './egress.js';
+import { until } from './fixture.js';
+import { connectVia, tunnelVia, unresolvable } from './mask-fixture.js';
+
+// Real proxy listeners use the existing isolated test block, outside the jail's production-door denies.
+await vi.hoisted(async () => (await import('./door-fixture.js')).testDoorBlock());
+
+const WAIT_MS = 2000;
+
+/** The user and password a client told `env` sends: the userinfo of its HTTPS_PROXY. */
+const userOf = (egress: Egress, workerId: string): string => {
+  const url = new URL(egress.env(workerId)['HTTPS_PROXY'] ?? '');
+  return `${decodeURIComponent(url.username)}:${decodeURIComponent(url.password)}`;
+};
+
+const proxyOn = async (allow: (ask: EgressAsk) => boolean, doorOf?: DoorOf, rules?: EgressRules): Promise<{ readonly port: number; readonly asks: EgressAsk[]; readonly egress: Egress }> => {
+  const asks: EgressAsk[] = [];
+  const egress = createEgress(
+    (ask) => {
+      asks.push(ask);
+      return Promise.resolve(allow(ask));
+    },
+    doorOf,
+    rules,
+  );
+  await until(() => egress.port() > 0, WAIT_MS);
+  return { port: egress.port(), asks, egress };
+};
+
+/** A door that holds every connection open and answers nothing — a tunnel that stays — until its client hangs up. */
+const holdingDoor: DoorOf = (host) =>
+  host === 'door.test'
+    ? (socket) => {
+        socket.once('end', () => socket.destroy());
+      }
+    : null;
+
+/** A proxy that listens nowhere (`doorAgain` held), on the real policy over a store of its own, every card answered no:
+ *  each request is handed to its server as a client's would be, and `hand` settles once the proxy ends it — with its status line or code, and its body. */
+const handedTo = (door?: DoorOf) => {
+  const opened = openStore(':memory:');
+  if (!opened.ok) throw opened.error;
+  const ask = vi.fn<Asker['ask']>(() => Promise.resolve('no'));
+  const bus = createBus();
+  const policy = vi.fn(egressPolicy({ store: opened.value, asker: { ask, withdraw: () => 0 }, bus, repo: '/repo' }));
+  let server: Server | undefined;
+  const listen = vi.spyOn(env, 'doorAgain').mockImplementation((given) => {
+    server = given;
+    return { first: Promise.resolve(0), bound: Promise.resolve(0) };
+  });
+  const egress = createEgress(policy, door);
+  const hand = (url: string, method: string, headers: IncomingMessage['headers']) => {
+    const req = new IncomingMessage(new Socket());
+    req.url = url;
+    req.method = method;
+    req.headers = headers;
+    const res = new ServerResponse(req);
+    const client = new Socket();
+    return new Promise<{ readonly status: string | number | undefined; readonly body: string }>((resolve) => {
+      if (method === 'CONNECT') {
+        vi.spyOn(client, 'end').mockImplementation((chunk) => { const body = typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString(); resolve({ status: body.split('\r\n')[0], body }); return client; });
+        server?.emit('connect', req, client, Buffer.alloc(0));
+      } else {
+        vi.spyOn(res, 'end').mockImplementation((chunk?: string) => { resolve({ status: res.statusCode, body: chunk ?? '' }); return res; });
+        server?.emit('request', req, res);
+      }
+    });
+  };
+  return { ask, bus, policy, egress, hand, close: () => { egress.close?.(); listen.mockRestore(); opened.value.close(); } };
+};
+
+describe('the egress proxy', () => {
+  it('reads request authorities before asking, and refuses unreadable hosts without a card', async () => {
+    const door = vi.fn<DoorOf>((host) => host === 'registry.npmjs.org' ? () => undefined : null);
+    const { ask, policy, egress, hand, close } = handedTo(door);
+    const headers = { 'proxy-authorization': `Basic ${Buffer.from(userOf(egress, 'w-authority')).toString('base64')}` };
+    const send = (url: string, method = 'GET', authenticated = true) => hand(url, method, authenticated ? headers : {});
+    try {
+      expect((await send('http://example.com:8080/x')).status).toBe(403);
+      expect((await send('example.net:443', 'CONNECT')).status).toBe('HTTP/1.1 403 Forbidden');
+      expect((await send('example.com:22', 'CONNECT')).status).toBe('HTTP/1.1 403 Forbidden');
+      expect((await send('http://registry.npmjs.org/@types%2fnode')).status).toBe(403);
+      expect(door).toHaveBeenCalledWith('registry.npmjs.org', 'w-authority');
+      expect((await send('http://example.com/x?mail=a@b.c')).status).toBe(403);
+      expect((await send('http://github.com:8080/')).status).toBe(403);
+      expect((await send('http://github.com:8080/', 'GET', false)).status).toBe(403);
+      expect((await send('http://github.com:443/')).status).toBe(403);
+      const malformed = [
+        await send('http://:8080/x'),
+        await send('http://example.org:0/x'),
+        await send('http://example.org:99999/x'),
+        await send('http:///example.org/x'),
+        await send('/x'),
+        await send('http://user@example.org/x'),
+        await send('http://user%40example.org/x'),
+        await send(':443', 'CONNECT'),
+        await send('example.org:443/path', 'CONNECT'),
+      ];
+      expect(ask.mock.calls.map(([text, options]) => ({ text, options }))).toEqual([
+        { text: 'a worker wants to reach example.com:8080', options: ['allow once', 'always for this repo', 'no'] },
+        { text: 'a worker wants to reach example.net', options: ['allow once', 'always for this repo', 'no'] },
+        { text: 'a worker wants to reach example.com:80', options: ['allow once', 'always for this repo', 'no'] },
+        { text: 'a worker wants to reach github.com:8080', options: ['allow once', 'always for this repo', 'no'] },
+        { text: 'a worker wants to reach github.com:443', options: ['allow once', 'always for this repo', 'no'] },
+      ]);
+      expect(ask.mock.calls[0]?.[2]?.outcomes).toEqual({
+        'allow once': "example.com and its hosts on port 8080 for this worker's life",
+        'always for this repo': 'example.com and its hosts on port 8080 for every worker of this repo, until you revoke it',
+        no: 'refused — its request fails',
+      });
+      expect(policy.mock.calls.map(([asked]) => asked)).toEqual([
+        { host: 'example.com', port: 8080, workerId: 'w-authority' },
+        { host: 'example.net', workerId: 'w-authority' },
+        { host: 'example.com', port: 80, workerId: 'w-authority' },
+        { host: 'github.com', port: 8080, workerId: 'w-authority' },
+        { host: 'github.com', port: 443, workerId: 'w-authority' },
+      ]);
+      for (const refused of malformed) {
+        expect(refused.body).toContain('Request refused: no readable host and port.');
+        expect(String(refused.status)).toContain('403');
+      }
+    } finally {
+      close();
+    }
+  });
+
+  // Not refused, not unrecorded (the owner's call: refusing could break a tool): a caller without its worker's password
+  // reaches the list, and each site and port it reaches is said once, as a worker's first reach is.
+  it("records a listed host reached by a caller without its worker's password, once per site and port, and lets it through", async () => {
+    const { ask, bus, egress, hand, close } = handedTo();
+    const said: string[][] = [];
+    bus.subscribe((e) => { if (e.type === 'task.alert') said.push([e.taskId, e.kind, e.detail, e.why ?? '']); });
+    const borrowed = { 'proxy-authorization': `Basic ${Buffer.from('w-1:x').toString('base64')}` };
+    let refused = 0;
+    const reach = (authority: string, headers: IncomingMessage['headers'] = {}): void => { void hand(authority, 'CONNECT', headers).then(() => { refused += 1; }); };
+    try {
+      userOf(egress, 'w-1');
+      for (const host of [unresolvable('npmjs.org'), unresolvable('npmjs.org'), `b.${unresolvable('npmjs.org')}`]) reach(`${host}:443`);
+      reach(`${unresolvable('github.com')}:443`, borrowed);
+      expect(await until(() => said.length >= 2, WAIT_MS)).toBe(true);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(said).toEqual([
+        ['', 'reached', "a caller without its worker's password reached npmjs.org:443 without asking — on Briefy's list of hosts", `${unresolvable('npmjs.org')}:443`],
+        ['', 'reached', "a caller without its worker's password reached github.com:443 without asking — on Briefy's list of hosts", `${unresolvable('github.com')}:443`],
+      ]);
+      expect([refused, ask.mock.calls.length]).toEqual([0, 0]);
+    } finally {
+      close();
+    }
+  });
+
+  it('refuses a host the policy refuses, and names the worker that asked', async () => {
+    const p = await proxyOn(() => false);
+    expect(await connectVia(p.port, 'example.com:443', userOf(p.egress, 'w-7'))).toContain('403');
+    expect(p.asks).toEqual([{ host: 'example.com', workerId: 'w-7' }]);
+  });
+
+  it('refuses any port but 443 without asking', async () => {
+    const p = await proxyOn(() => true);
+    expect(await connectVia(p.port, 'example.com:22', userOf(p.egress, 'w-7'))).toContain('403');
+    expect(p.asks).toEqual([]);
+  });
+
+  it('tells a worker the proxy, with the worker as its user and a password of its own, the same each time', async () => {
+    const egress = createEgress(() => Promise.resolve(true));
+    await until(() => egress.port() > 0, WAIT_MS);
+    const url = new URL(egress.env('w-3')['HTTPS_PROXY'] ?? '');
+    expect([url.username, url.host]).toEqual(['w-3', `127.0.0.1:${String(egress.port())}`]);
+    expect(url.password.length).toBeGreaterThan(20);
+    expect(egress.env('w-3')['HTTPS_PROXY']).toBe(url.href.replace(/\/$/u, ''));
+    expect(new URL(egress.env('w-4')['HTTPS_PROXY'] ?? '').password).not.toBe(url.password);
+    expect(egress.env('w-3')['NO_PROXY']).toContain('127.0.0.1');
+  });
+
+  it("lends no worker's allow once to a process that names it without its password", async () => {
+    // The policy says yes to w-1 alone, as an "allow once" answered for w-1 does.
+    const p = await proxyOn(({ workerId }) => workerId === 'w-1', holdingDoor);
+    const borrowed = ['w-1:x', `w-1:${userOf(p.egress, 'w-2').split(':')[1] ?? ''}`, 'w-1:', ''];
+    const lines = await Promise.all(borrowed.map(async (user) => connectVia(p.port, 'door.test:443', user)));
+    expect(lines.filter((line) => line.includes('403'))).toHaveLength(borrowed.length);
+    // Never asked as w-1: no card for it, no answer of its lent.
+    expect(p.asks).toEqual([]);
+    expect(await connectVia(p.port, 'door.test:443', userOf(p.egress, 'w-1'))).toContain('200');
+    expect(p.asks).toEqual([{ host: 'door.test', workerId: 'w-1' }]);
+  });
+
+  it('opens no tunnel past a worker\'s limit, and one again once one closes', async () => {
+    const p = await proxyOn(() => true, holdingDoor, { tokens: true, tunnels: 2 });
+    const user = userOf(p.egress, 'w-1');
+    const held = await Promise.all([tunnelVia(p.port, 'door.test:443', user), tunnelVia(p.port, 'door.test:443', user)]);
+    expect(held.map((t) => t.line.split(' ')[1])).toEqual(['200', '200']);
+    expect(await connectVia(p.port, 'door.test:443', user)).toContain('429');
+    // Another worker's are its own.
+    expect(await connectVia(p.port, 'door.test:443', userOf(p.egress, 'w-2'))).toContain('200');
+    held[0].socket.destroy();
+    let again = '';
+    for (let tries = 0; tries < 100 && !again.includes('200'); tries += 1) again = await connectVia(p.port, 'door.test:443', user);
+    expect(again).toContain('200');
+    for (const t of held) t.socket.destroy();
+  });
+
+  it('names the worker by its user alone, and limits nothing, where the config turns both off', async () => {
+    const p = await proxyOn(() => true, holdingDoor, { tokens: false, tunnels: 0 });
+    expect(new URL(p.egress.env('w-5')['HTTPS_PROXY'] ?? '').password).toBe('x');
+    expect(await connectVia(p.port, 'door.test:443', 'w-5:anything')).toContain('200');
+    expect(p.asks).toEqual([{ host: 'door.test', workerId: 'w-5' }]);
+  });
+
+  it('carries no plain http call to a host a door answers as: that host is reached over https alone', async () => {
+    const p = await proxyOn(() => true, holdingDoor);
+    const status = await new Promise<number>((resolve) => {
+      request({ host: '127.0.0.1', port: p.port, path: 'http://door.test/v1/x', headers: { host: 'door.test' } }, (res) => {
+        resolve(res.statusCode ?? 0);
+      }).end();
+    });
+    expect(status).toBe(403);
+    expect(p.asks).toEqual([]);
+  });
+
+  it('lets the list through by domain, never by a lookalike or a retired vendor', () => {
+    expect(onList('registry.npmjs.org')).toBe(true);
+    expect(onList('github.com')).toBe(true);
+    expect(onList('evilgithub.com')).toBe(false);
+    expect(onList('example.com')).toBe(false);
+    // The film tool's fonts, by their exact hosts — never the rest of Google's APIs.
+    expect([onList('fonts.googleapis.com'), onList('fonts.gstatic.com'), onList('storage.googleapis.com'), onList('googleapis.com')]).toEqual([true, true, false, false]);
+    for (const host of ['api.mistral.ai', 'chat.mistral.ai', 'console.mistral.ai']) {
+      expect(onList(host)).toBe(false);
+      expect(onList(`sub.${host}`)).toBe(false);
+      expect(onList(host, 80)).toBe(false);
+      expect(onList(`sub.${host}`, 80)).toBe(false);
+    }
+  });
+
+  it("holds a worker to its own port: no other worker's password counts there, and a spare is no one's until given", async () => {
+    const p = await proxyOn(() => true, holdingDoor);
+    const own = (await p.egress.own?.('w-1')) ?? 0;
+    const spare = (await p.egress.own?.(null)) ?? 0;
+    expect(p.egress.portFor?.('w-1')).toBe(own);
+    expect(new URL(p.egress.env('w-1')['HTTPS_PROXY'] ?? '').port).toBe(String(own));
+    expect(await connectVia(own, 'door.test:443', userOf(p.egress, 'w-2'))).toContain('403');
+    expect(await connectVia(spare, 'door.test:443', userOf(p.egress, 'w-2'))).toContain('403');
+    expect(p.asks).toEqual([]);
+    expect(await connectVia(own, 'door.test:443', userOf(p.egress, 'w-1'))).toContain('200');
+    p.egress.bind?.(spare, 'w-2');
+    expect(await connectVia(spare, 'door.test:443', userOf(p.egress, 'w-2'))).toContain('200');
+    expect(p.asks).toEqual([{ host: 'door.test', workerId: 'w-1' }, { host: 'door.test', workerId: 'w-2' }]);
+    p.egress.release?.('w-1');
+    expect(p.egress.portFor?.('w-1')).toBe(p.port);
+  });
+});

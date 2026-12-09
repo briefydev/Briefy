@@ -1,0 +1,22 @@
+# The relay on Cloudflare Workers (M14.1; hosted, 2026-10-01): one Durable Object per daemon id, SQLite-backed (the
+# free plan's kind), its daemon socket hibernating between messages. No secrets it needs: the first daemon to dial an id
+# claims it, and every key stays on the Mac and the phone (`src/core/seal.ts`). Deploy from this directory:
+#   npx wrangler deploy
+# Then on the Mac: `briefy pair https://<this worker>.workers.dev`.
+name = "briefy-relay"
+main = "../src/harness/relay-worker.ts"
+compatibility_date = "2026-08-01"
+
+[[durable_objects.bindings]]
+name = "RELAY"
+class_name = "RelayDaemon"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RelayDaemon"]
+
+# A phone's requests need a pass when PASS_KEY is set: the base64url SPKI of the P-256 key passes are signed with
+# (`relay/README.md`, "The pass"). Unset, nothing is checked. A public key, so a var, not a secret.
+# The secret ERASE_KEY (`wrangler secret put`), optional, lets its holder erase a Mac's claim (`relay/README.md`).
+# [vars]
+# PASS_KEY = ""

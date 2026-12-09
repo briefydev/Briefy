@@ -1,0 +1,104 @@
+// `scripts/publish-latest.sh`, run for real on a release of the test's own: a checkout with its tag, a key made here,
+// a stand-in for the hosting CLI that hands back the four checksums the release workflow uploads, and a site to commit
+// into. Nothing is fetched and nothing leaves the machine. What it signs is read back as an install reads it
+// (`self-update.ts latestRelease`), and it signs nothing the tag's binaries or the site's install script could not
+// check: on 2026-11-16, run from a tree whose key was never committed, it put an install script on the site that
+// refused every install and said the release goes live.
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { delimiter, join } from 'node:path';
+import { describe, expect } from 'vitest';
+import { fixtureRepo, gitIn, tempDir, tempRepo } from '../workers/fixture.js';
+import { onHost } from '../workers/jail-fixture.js';
+import { committed, releaseKey } from './release-fixture.js';
+import { latestRelease } from './self-update.js';
+
+const ROOT = join(import.meta.dirname, '..', '..');
+const VERSION = '9.9.9';
+const TAG = `v${VERSION}`;
+/** The four the release workflow builds, and the sum the stand-in gives each: its place in the list, 64 digits. */
+const PLATFORMS = ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64'];
+const sumOf = (platform: string): string => String(PLATFORMS.indexOf(platform) + 1).padStart(64, '0');
+const script = (name: string): string => readFileSync(join(ROOT, 'scripts', name), 'utf8');
+
+/** A stand-in for the hosting CLI, alone in a folder for the PATH: `release download … -D <dir>` writes each
+ *  platform's `.sha256` there as `sha256sum` writes one — the sum, two spaces, the file's name. */
+const hostingCli = async (): Promise<string> => {
+  const dir = await tempDir();
+  const sums = PLATFORMS.map((p) => `echo "${sumOf(p)}  briefy-${p}" > "$out/briefy-${p}.sha256"`);
+  writeFileSync(join(dir, 'gh'), ['#!/bin/sh', 'while [ $# -gt 1 ]; do [ "$1" = -D ] && out=$2; shift; done', ...sums, ''].join('\n'), { mode: 0o755 });
+  return dir;
+};
+
+type Carrier = 'binary' | 'install';
+type Release = {
+  /** Which carry the public half of the key that signs: the tag's binary, the checkout's install script. */
+  readonly carrying: readonly Carrier[];
+  /** The tag the checkout has, and the tag the script is asked for. */
+  readonly tagged: string;
+  readonly asked: string;
+  /** How they carry it: as their release key, or as the backup beside another release key (2026-11-27). */
+  readonly as: 'release' | 'backup';
+};
+const WHOLE: Release = { carrying: ['binary', 'install'], tagged: TAG, asked: TAG, as: 'release' };
+
+/** The script run on a checkout that is `release`: how it ended, what it said, and the site it was given. */
+const published = async (release: Release) => {
+  const key = await releaseKey();
+  const pub = committed(key);
+  const carried = (by: Carrier): string => (release.carrying.includes(by) ? pub : '');
+  const other = committed(await releaseKey());
+  /** A carrier's two lines: the key that signs here as its release key, or as the backup of `other`. */
+  const lines = (by: Carrier): { readonly key: string; readonly backup: string } => (release.as === 'release' ? { key: carried(by), backup: '' } : { key: other, backup: carried(by) });
+  const repo = await fixtureRepo({
+    'package.json': `${JSON.stringify({ name: 'briefy', version: VERSION }, null, 2)}\n`,
+    'src/core/release-sig.ts': `export const RELEASE_KEY = '${lines('binary').key}';\nexport const BACKUP_KEY = '${lines('binary').backup}';\n`,
+    'scripts/install.sh': script('install.sh').replace(/^KEY='.*'$/mu, `KEY='${lines('install').key}'`).replace(/^BACKUP_KEY='.*'$/mu, `BACKUP_KEY='${lines('install').backup}'`),
+    'scripts/publish-latest.sh': script('publish-latest.sh'),
+  }, 'a release');
+  gitIn(repo, ['tag', release.tagged]);
+  const site = await tempRepo();
+  const env = { ...process.env, PATH: `${await hostingCli()}${delimiter}${process.env['PATH'] ?? ''}`, BRIEFY_SIGNING_KEY: key.file };
+  const ran = spawnSync('sh', [join(repo, 'scripts', 'publish-latest.sh'), release.asked, site], { env, encoding: 'utf8' });
+  return { code: ran.status, said: ran.stderr, site, key, pub };
+};
+
+describe('a release made the newest (scripts/publish-latest.sh)', () => {
+  // It runs the script, git and the key tool: a program test, so the host's (AGENTS.md, `test-policy.test.ts`).
+  onHost('signs what the tag built: an install reads it, one platform to a line, and the site gets the keyed install script', async () => {
+    const r = await published(WHOLE);
+    expect(r.code, r.said).toBe(0);
+    const files = Object.fromEntries(PLATFORMS.map((p) => [p, { url: `https://github.com/briefydev/Briefy/releases/download/${TAG}/briefy-${p}`, sha256: sumOf(p) }]));
+    expect(await latestRelease({ base: `file://${r.site}/`, key: r.key.pub })).toEqual({ ok: true, value: { version: VERSION, files } });
+    // `scripts/install.sh` reads a platform's url and its sum off the one line that names the platform.
+    const lines = readFileSync(join(r.site, 'latest.json'), 'utf8').split('\n');
+    expect(PLATFORMS.map((p) => lines.filter((l) => l.includes(`"${p}":`) && l.includes(`/briefy-${p}"`) && l.includes(sumOf(p))).length)).toEqual([1, 1, 1, 1]);
+    expect(readFileSync(join(r.site, 'install.sh'), 'utf8')).toContain(`KEY='${r.pub}'`);
+    expect(gitIn(r.site, ['log', '-1', '--format=%s'])).toBe(`briefy ${VERSION}`);
+    expect(gitIn(r.site, ['status', '--porcelain'])).toBe('');
+  });
+
+  onHost('signs with the backup key where the tag\'s binaries and the install script carry it as their backup', async () => {
+    const r = await published({ ...WHOLE, as: 'backup' });
+    expect(r.code, r.said).toBe(0);
+    expect((await latestRelease({ base: `file://${r.site}/`, key: r.key.pub })).ok).toBe(true);
+    expect(readFileSync(join(r.site, 'install.sh'), 'utf8')).toContain(`\nBACKUP_KEY='${r.pub}'\n`);
+  });
+
+  onHost.each<{ readonly name: string; readonly release: Release; readonly why: string }>([
+    { name: 'a tag whose binaries carry no key', release: { ...WHOLE, carrying: ['install'] }, why: `the binaries ${TAG} built do not carry` },
+    { name: 'a backup key the tag\'s binaries do not carry', release: { ...WHOLE, as: 'backup', carrying: ['install'] }, why: `the binaries ${TAG} built do not carry` },
+    { name: 'an install script without the key', release: { ...WHOLE, carrying: ['binary'] }, why: 'scripts/install.sh in this checkout does not carry' },
+    { name: 'a tag built from another version', release: { ...WHOLE, tagged: 'v9.9.8', asked: 'v9.9.8' }, why: `says ${VERSION}, not 9.9.8` },
+    { name: 'a tag this checkout has not got', release: { ...WHOLE, asked: 'v1.2.3' }, why: 'no tag v1.2.3' },
+    // An installed copy reads a candidate as newer than its final (`update-check.ts newer`), and would stay on it.
+    { name: 'a pre-release', release: { ...WHOLE, tagged: `${TAG}-rc.1`, asked: `${TAG}-rc.1` }, why: `${VERSION}-rc.1 is a pre-release` },
+  ])('signs nothing for $name, and the site is left as it was', async ({ release, why }) => {
+    const r = await published(release);
+    expect(r.code, r.said).toBe(1);
+    expect(r.said).toContain(why);
+    expect(r.said).toContain('nothing signed');
+    expect(['latest.json', 'latest.json.sig', 'install.sh'].filter((f) => existsSync(join(r.site, f)))).toEqual([]);
+    expect(gitIn(r.site, ['log', '--format=%s'])).toBe('init');
+  });
+});

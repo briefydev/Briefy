@@ -1,0 +1,59 @@
+// The 17-job matrix, 2026-11-30: "read ~/.claude/skills/…/xlsx? It holds secrets." on three jobs. The chat reads an agent
+// CLI's skills, commands, agents and plugins unasked, as a plain agent CLI does; its logins, keys and the rest still ask.
+import { describe, expect, it } from 'vitest';
+import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { ownTool } from '../tools/own.js';
+import { agentReads, agentShared } from './agent-homes.js';
+import { jailFor, keptFromWorkers } from './jail.js';
+import { tempDir } from './fixture.js';
+
+describe('an agent CLI\'s own folders, as the chat reads them', () => {
+  it('reads its skills, commands, agents, plugins and prompts, which every worker is still kept from', () => {
+    const home = '/Users/dev';
+    for (const file of ['.claude/skills/synced/a/xlsx/SKILL.md', '.claude/commands/ship.md', '.claude/agents/review.md', '.claude/plugins/p/hooks.js', '.codex/prompts/fix.md']) {
+      expect(agentShared(join(home, file), home), file).toBe(true);
+      expect(keptFromWorkers(join(home, file), home), file).toBe(true);
+    }
+  });
+
+  it('never its logins, settings, transcripts or a file named as a key or credential', async () => {
+    const home = '/Users/dev';
+    for (const file of ['.claude/.credentials.json', '.claude/settings.json', '.claude/projects/x/s.jsonl', '.codex/auth.json', '.claude.json', '.ssh/id_ed25519', '.claude/skills', '.claude/skills/k/credentials.json', '.claude/plugins/p/.env', '.claude/skills/k/server.pem']) {
+      expect(agentShared(join(home, file), home), file).toBe(false);
+    }
+    // A link from the skills folder to a login is the login: it is placed where the disk has it.
+    const dir = await tempDir(), skills = join(dir, '.claude', 'skills');
+    mkdirSync(join(dir, '.ssh'), { recursive: true }); mkdirSync(skills, { recursive: true });
+    writeFileSync(join(dir, '.ssh', 'id_rsa'), 'k'); symlinkSync(join(dir, '.ssh', 'id_rsa'), join(skills, 'key'));
+    expect(agentShared(join(skills, 'key'), dir)).toBe(false);
+  });
+
+  it('decides the chat\'s read of a skill as a plain read, and of a login as a card', () => {
+    const skill = ownTool({ kind: 'read', path: join(homedir(), '.claude', 'skills', 'xlsx', 'SKILL.md') }, '/repo');
+    expect(skill.tool.permission).toBe('read');
+    for (const login of [join(homedir(), '.claude', '.credentials.json'), join(homedir(), '.codex', 'auth.json')]) {
+      const secret = ownTool({ kind: 'read', path: login }, '/repo');
+      expect(secret.tool.permission, login).toBe('outward');
+      expect(secret.tool.askedOf?.(secret.input), login).toBe(`read ${login}? It holds secrets.`);
+    }
+  });
+
+  // The coordinator, 2026-11-30: the chat's shell could not list ~/.claude/skills ("Operation not permitted").
+  it('opens those folders to a jail to read and never write, and keeps a credential there closed with what lies beside it', async () => {
+    const home = await tempDir();
+    const files = ['.claude/skills/a/SKILL.md', '.claude/skills/b/SKILL.md', '.claude/skills/b/.env', '.claude/plugins/p/x.md', '.claude/.credentials.json', '.codex/prompts/fix.md'];
+    // The review of #572: a plugin's data, a marketplace's git store, and names a login goes by stay closed too.
+    const closed = ['.claude/plugins/data/p/state.json', '.claude/plugins/marketplaces/m/.git/config', '.claude/commands/c/oauth_token.txt', '.claude/agents/g/.mcp.json', '.claude/agents/h/settings.local.json', '.claude/prompts/k/my-apikey.txt', '.claude/output-styles/s/auth.md'];
+    files.push(...closed, '.claude/plugins/marketplaces/m/README.md');
+    for (const f of files) { mkdirSync(join(home, f, '..'), { recursive: true }); writeFileSync(join(home, f), 'x'); }
+    const shared = await agentReads(home);
+    expect([...shared].sort()).toEqual([join(home, '.claude/plugins/p'), join(home, '.claude/skills/a'), join(home, '.codex/prompts')]);
+    const jail = jailFor({ backend: 'seatbelt', worktree: join(home, 'work'), home, writable: [], net: 'local', denied: [], guarded: [], vendor: [], shared });
+    const read = (f: string): boolean => jail.rules.reads(join(home, f));
+    expect(files.filter(read)).toEqual(['.claude/skills/a/SKILL.md', '.claude/plugins/p/x.md', '.codex/prompts/fix.md']);
+    expect(closed.filter((f) => agentShared(join(home, f), home))).toEqual([]);
+    expect(files.filter((f) => jail.rules.writes(join(home, f)))).toEqual([]);
+  });
+});

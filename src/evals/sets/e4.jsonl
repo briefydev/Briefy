@@ -1,0 +1,10 @@
+{"id":"e4-01","input":"what is 2+2?"}
+{"id":"e4-02","input":"what does the delegate tool do?"}
+{"id":"e4-03","input":"fix the flaky test in file4.ts"}
+{"id":"e4-04","input":"is compaction allowed?"}
+{"id":"e4-05","input":"summarise the project in one line"}
+{"id":"e4-06","input":"rename area1 to core"}
+{"id":"e4-07","input":"how many tools do you have?"}
+{"id":"e4-08","input":"why is the first token budget 500 ms?"}
+{"id":"e4-09","input":"open a PR that pins Node 24"}
+{"id":"e4-10","input":"ok thanks"}

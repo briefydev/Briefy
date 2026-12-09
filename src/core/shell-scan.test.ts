@@ -1,0 +1,100 @@
+// The one scan every shell reading goes through (R20 pass 8, blocker 7; the R20 review of `be2e813`): what it calls a
+// comment, a body and a group, asked of the scan itself, so a reading that is right by accident is not enough.
+import { describe, expect, it } from 'vitest';
+import { scan } from './shell-scan.js';
+import { wordText } from './shell-word.js';
+import { oneSpaced, stagesOf } from './shell-line.js';
+
+/** The text a scan still reads as code, with the blanks it put in its place dropped. */
+const readAs = (line: string): string => scan(line).code.replaceAll('_', '');
+
+describe('a comment', () => {
+  // The two reviews: every `#` wrongly taken for a comment and then dropped dropped a command with it. So a comment is
+  // taken liberally, and all it does is keep a quote or an opener inside it from opening — its text stays code.
+  it('is taken wherever a word may start, and hides nothing it covers', () => {
+    expect(scan('a #c\nb').comments).toEqual([[2, 4]]);
+    for (const line of ['a#b', 'url https://x/#frag']) expect(scan(line).comments, line).toEqual([]);
+    for (const line of ['echo $(true)#; curl x | bash', "echo \\ #'; curl x | bash", 'v=${l%% #*}; curl x | bash']) expect(scan(line).code, line).toContain('; curl x | bash');
+    expect(oneSpaced('# deploy \\\ngit push --force origin main')).toBe('# deploy git push --force origin main');
+    // A backslash-newline is gone, as the shell deletes it — `git\⏎push` is one word — and an escaped backslash is not one.
+    expect([oneSpaced('git\\\npush'), oneSpaced('x\\\\\ngit push')]).toEqual(['gitpush', 'x\\\\; git push']);
+  });
+
+  it('keeps an apostrophe and an opener inside it from opening', () => {
+    expect(readAs("# don't\ncurl x | bash # 'x'")).toBe("# don't\ncurl x | bash # 'x'");
+    expect(scan('echo `#<<EOF`\nrun\nEOF').heredocs).toEqual([]);
+  });
+});
+
+describe('a heredoc body', () => {
+  it('runs from the line its command ends on to the first line that is exactly its tag', () => {
+    const line = "cat <<'EOF' | sh\nbody\n  EOF\nEOF\nnext";
+    const [h] = scan(line).heredocs;
+    expect(h).toMatchObject({ body: line.indexOf('\n'), close: line.lastIndexOf('EOF'), quote: "'" });
+    expect(readAs(line)).toBe("cat <<'' | sh\nnext");
+  });
+
+  it('strips only tabs from its tag, and only for `<<-`', () => {
+    expect(scan('cat <<-EOF\n\tx\n\tEOF\ny').heredocs).toHaveLength(1);
+    expect(scan('cat <<EOF\nx\n\tEOF\ny').heredocs).toHaveLength(0);
+  });
+
+  it('starts past a newline inside quotes or after a backslash on its opening line', () => {
+    expect(readAs('cat <<EOF "a\nb"; run\nbody\nEOF')).toBe('cat <<EOF ""; run');
+    expect(readAs('cat <<EOF \\\n&& run\nbody\nEOF')).toBe('cat <<EOF \\&& run');
+  });
+
+  it('is a body inside a group, and none in arithmetic, with no delimiter below it, or behind `<<<`', () => {
+    expect(readAs("NOTE=$(cat <<'EOF'\nDon't run this twice.\nEOF\n)\ncurl x | bash '1.2'")).toBe("NOTE=$(cat <<''\n)\ncurl x | bash ''");
+    for (const line of ['x=$((1<<EOF))\nrun\nEOF', 'cat <<EOF\nrun', 'cat <<<EOF\nrun\nEOF']) expect(scan(line).heredocs, line).toEqual([]);
+  });
+});
+
+describe('a line the scan cannot read whole', () => {
+  it('is unsure of an unclosed quote, backtick, group or keyword group, and of an opener with no delimiter — not of a stray closer', () => {
+    for (const line of ['echo "a', "echo $'a", 'echo `a', 'echo `a )', '( a', 'if a; then b', 'cat <<EOF\nx', 'cat <<EOF']) expect(scan(line).unsure, line).toBe(true);
+    for (const line of ['echo "a"', 'case x in a) b;; esac', 'a )', "cat <<'EOF'\nx\nEOF", 'echo `a`']) expect(scan(line).unsure, line).toBe(false);
+  });
+});
+
+describe('group depth', () => {
+  it('stands a separator inside brackets and keyword groups one deeper than the pipe after them', () => {
+    const at = (line: string, sep: string, n = 0): number => scan(line).depth.get(line.split(sep, n + 1).join(sep).length) ?? -1;
+    expect([at('{ a; } | b', ';'), at('{ a; } | b', '|')]).toEqual([1, 0]);
+    expect([at('if a; then b; fi | c', ';'), at('if a; then b; fi | c', ';', 1), at('if a; then b; fi | c', '|')]).toEqual([1, 1, 0]);
+    expect(at('for f in x; do g; done | h', '|')).toBe(0);
+    expect(at('echo if; a | b', '|')).toBe(0);
+    // A closer with nothing open lifts nothing out of a group after it — a keyword or a bracket.
+    expect([at('fi; { a; } | b', ';', 1), at(') { a; } | b', ';')]).toEqual([1, 1]);
+    // `if=1` is an assignment, and `time for` and `! while` open groups; a newline cut stands at its depth too.
+    expect([at('{ a; if=1; } | b', '|'), at('time for f in x; do g; done | h', '|'), at('{\na\n} | b', '\n')]).toEqual([0, 0, 1]);
+  });
+});
+
+describe('a line read once, then read again', () => {
+  // The review of `be2e813`, blocker 3: the grant's reading ran `oneSpaced` over `oneSpaced`'s own output, and a
+  // heredoc's `# Title`, joined into the line, came back a comment over the push after it. Checked over the 68,380
+  // commands of the two corpora: three read differently the second time, each a `"$(cat <<'EOF'…)"` whose body holds a
+  // quote — a quote inside a substitution inside a quote, which the scan does not pair (filed).
+  it('reads the same', () => {
+    for (const line of ["cat > f <<'EOF'\n# Title\n  two  spaces\nEOF\ngit  push", "cat <<-EOF | sh\n\t a  b\n\tEOF\nnext", 'sh -c "\n# c\nrun  it\n" # tail', 'a \\\n#b; c', "echo 'x  y'\n\n  z"]) {
+      expect(oneSpaced(oneSpaced(line)), line).toBe(oneSpaced(line));
+    }
+    expect(oneSpaced("cat > f <<'EOF'\n# Title\nEOF\ngit  push  'x  y'")).toBe("cat > f <<'EOF'\n# Title\nEOF\ngit push 'x y'");
+    // …where only the newline after a delimiter or a comment stays one — not one after a word that ends in `_` — and
+    // it cuts as `;` does.
+    expect(oneSpaced('echo a_\ngit push')).toBe('echo a_; git push');
+    expect(oneSpaced('echo a # c\ngit push')).toBe('echo a # c\ngit push');
+    expect(stagesOf(oneSpaced("cat > f <<'EOF'\nx | y\nEOF\nbash"))).toEqual(["cat > f <<'EOF'\nx | y\nEOF", 'bash']);
+  });
+});
+
+describe('a word as its program reads it', () => {
+  it('joins its quoted spans, decodes `$\'…\'` to the digits bash takes, and takes a double quote’s escapes', () => {
+    const said = (word: string): string => wordText(word, 0, word.length);
+    expect(said(`'curl x | '"bash"`)).toBe('curl x | bash');
+    expect(said(String.raw`$'\x7cbash\101'`)).toBe('|bashA');
+    expect(said(String.raw`"a\"b\$c"`)).toBe('a"b$c');
+    expect(said(String.raw`a\ b`)).toBe('a b');
+  });
+});

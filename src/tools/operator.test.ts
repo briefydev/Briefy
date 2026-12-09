@@ -1,0 +1,374 @@
+import { fakeDone } from '../harness/completion-fixture.js';
+// The front's three powers (tasks 2026-09-17 row 1): what the board says, what an act runs, what git may do.
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+import { act } from './act.js';
+import { board, boardText } from './board.js';
+import { toolCtx } from './fixture.js';
+import type { ToolContext } from './types.js';
+import { git, gitPermission, gitWith, NO_REPO } from './git.js';
+import { tools } from './index.js';
+import { createRegistry } from './registry.js';
+import { askingPermits, createDispatcher } from '../harness/dispatch.js';
+import { tempDir, tempRepo } from '../workers/fixture.js';
+import { notFromAPhone } from '../core/relay.js';
+import { putProjectBack } from '../harness/snapshot.js';
+import { recording } from '../harness/fixture.js';
+import { err, ok } from '../core/result.js';
+import { seedStore } from '../memory/fixture.js';
+import { openDb } from '../memory/db.js';
+import { paths } from '../core/paths.js';
+
+
+/** A bare repo in a folder of its own, made the repo's origin: a push lands there. */
+// Outside the temp folders: a push to a folder a shell line can write is refused (`git-programs.ts writableRemote`).
+const bareOrigin = (repo: string): Promise<string> => {
+  mkdirSync(paths.home, { recursive: true });
+  const origin = mkdtempSync(join(paths.home, 'origin-'));
+  execFileSync('git', ['init', '-q', '--bare', origin]);
+  execFileSync('git', ['-C', repo, 'remote', 'add', 'origin', origin]);
+  return Promise.resolve(origin);
+};
+describe('the board tool (know)', () => {
+  it('lists every live row and the newest finished ones, with cost, branch, state and summary', async () => {
+    const c = toolCtx();
+    const a = c.store.addTask('add a readme\nDone when: it exists', 'implement');
+    const b = c.store.addTask('why does the build fail', 'investigate');
+    if (!a.ok || !b.ok) throw new Error('no rows');
+    expect(fakeDone(c.store, a.value, { summary: 'README added', branch: 'briefy/task-1', costUsd: 0.42 }).ok).toBe(true);
+    c.store.updateTask(b.value, { state: 'running', adapter: 'raw-openai', lastAction: 'Read src/x.ts' });
+    const text = boardText(c.store, { all: false });
+    expect(text).toContain('#1 · done · implement · no worker yet · $0.42 · branch briefy/task-1 · add a readme · summary: README added');
+    // Who pays, and no `$0.00` for a turn not billed yet: on that, the chat told the owner a key worker ran on his
+    // plan (step 4, 2026-10-12 t15).
+    expect(text).toContain('#2 · running · investigate · raw-openai · paid by your API key · no cost billed yet — a turn is billed when it ends · no branch · why does the build fail · last: Read src/x.ts');
+    expect(await board.invoke({}, c)).toEqual({ ok: true, value: text });
+  });
+
+  // Step 4 (#160 #162 #164): a room you closed read `failed` to the chat; a task you stopped reads `stopped`.
+  it('says closed for a room you closed and stopped for a task you stopped, never failed', () => {
+    const c = toolCtx();
+    const [room, task] = [c.store.addTask('a room', 'implement'), c.store.addTask('a task', 'implement')];
+    if (!room.ok || !task.ok) throw new Error('no rows');
+    c.store.updateTask(room.value, { state: 'failed', summary: 'killed by you: removed from the crew', room: 'session-1' });
+    c.store.updateTask(task.value, { state: 'failed', summary: 'killed by you: stopped from the board' });
+    const text = boardText(c.store, { all: true });
+    expect(text).toContain(`#${room.value} · closed ·`);
+    expect(text).toContain(`#${task.value} · stopped ·`);
+  });
+
+  // Row 41 (2026-10-01): a task no check gated finished as plain "done" here, its last action empty, so the front —
+  // asked about it later — never saw that nothing gated it. Its line says so, read off its newest verdict.
+  it('says a finished task is ungated where its newest verdict ran no check, and only there', () => {
+    const c = toolCtx();
+    const ids = ['add a readme', 'add a license', 'add a changelog'].map((line) => {
+      const id = c.store.addTask(line, 'implement');
+      if (!id.ok) throw new Error('no row');
+      expect(fakeDone(c.store, id.value).ok).toBe(true);
+      return id.value;
+    });
+    const verdicts: readonly (readonly [string, boolean])[] = [['1', true], ['2', false], ['3', true], ['3', false]];
+    verdicts.forEach(([taskId, ungated], i) => {
+      expect(c.store.nextSeq({ type: 'task.verified', taskId, passed: true, ungated, checks: [], at: i + 1 })).not.toBeNull();
+    });
+    const text = boardText(c.store, { all: false });
+    expect(ids).toEqual(['1', '2', '3']);
+    expect(text).toContain('#1 · done · ungated — no checks ran · implement · no worker yet');
+    expect(text).toContain('#2 · done · implement · no worker yet');
+    expect(text).toContain('#3 · done · implement · no worker yet');
+  });
+
+  it('says so on an empty board, and names the goals in play', () => {
+    const c = toolCtx();
+    expect(boardText(c.store, { all: false })).toBe('no tasks on this board yet');
+    const g = c.store.addGoal('ship the login page');
+    if (!g.ok) throw new Error('no goal');
+    c.store.updateGoal(g.value, { state: 'running' });
+    expect(boardText(c.store, { all: false })).toContain(`goals:\n${g.value} · running · no branch · ship the login page`);
+  });
+
+  it('exposes invalid recorded goal states on the default board without including finished goals', async () => {
+    const path = join(await tempDir(), 'goal-states.sqlite');
+    const store = seedStore([], path);
+    const db = openDb(path);
+    const states = ['future-state', '', 'toString', '__proto__', 'planning', 'awaiting', 'running', 'done', 'failed', 'dropped', 'merged'];
+    try {
+      const insert = db.prepare('INSERT INTO goals (id, at, updated_at, line, state) VALUES (?, ?, 1, ?, ?)');
+      states.forEach((state, i) => insert.run(`g${String(i + 1)}`, i, `work ${String(i + 1)}`, state));
+      const text = boardText(store, { all: false });
+      const all = boardText(store, { all: true });
+      states.forEach((state, i) => {
+        const id = `g${String(i + 1)}`;
+        const line = `${id} · ${i < 4 ? `unknown (${state})` : state} · no branch · work ${String(i + 1)}`;
+        expect(store.goal(id)).toMatchObject({ ok: true, value: { state } });
+        expect(all).toContain(line);
+        if (i < 7) expect(text).toContain(line);
+        else expect(text).not.toContain(line);
+      });
+    } finally {
+      db.close();
+      store.close();
+    }
+  });
+
+  it('is the first tool the front is handed, before the files', () => {
+    expect(tools().list().map((t) => t.name)).toEqual(['board', 'act', 'git', 'delegate', 'remember', 'recall', 'ask_user', 'read_file', 'search', 'list_files', 'edit_file', 'browser', 'github', 'device', 'shell', 'suggest_next', 'record_ledger']);
+  });
+});
+
+describe('the act tool (act)', () => {
+  it('runs the slash command the verb means, through the front’s own handler', async () => {
+    const c = toolCtx();
+    expect(await act.invoke({ verb: 'kill', id: '#77' }, c)).toEqual({ ok: true, value: 'ran /kill 77' });
+    expect(await act.invoke({ verb: 'tell', id: '77', text: 'stop hunting for Chrome' }, c)).toEqual({ ok: true, value: 'ran /tell 77 stop hunting for Chrome' });
+    expect(await act.invoke({ verb: 'mode', text: 'full-auto' }, c)).toEqual({ ok: true, value: 'ran /mode full-auto' });
+    expect(await act.invoke({ verb: 'report', id: '76' }, c)).toEqual({ ok: true, value: 'ran /report 76' });
+    // audit takes no id: it runs the repo's own dependency audit as the slash command would.
+    expect(await act.invoke({ verb: 'audit' }, c)).toEqual({ ok: true, value: 'ran /audit' });
+    // show takes a path and no id: the file in the person's Finder, as the slash command would (`harness/show-file.ts`).
+    expect(await act.invoke({ verb: 'show', text: 'Exports/Drafts/reel v01.mp4' }, c)).toEqual({ ok: true, value: 'ran /show Exports/Drafts/reel v01.mp4' });
+    expect(await act.invoke({ verb: 'kill', id: 'all' }, c)).toEqual({ ok: true, value: 'ran /kill all' });
+  });
+
+  // Walk 7, 2026-11-29: `⏺ Merged g1` was drawn over "goal g1 did not merge — it conflicts": the refusal came back as a result.
+  it('answers a command that refused as the call’s error, in the command’s own words', async () => {
+    const refused = 'goal g1 did not merge — it conflicts with main in README.md';
+    expect(await act.invoke({ verb: 'merge', id: 'g1' }, { ...toolCtx(), command: () => Promise.resolve(err(refused)) })).toEqual({ ok: false, error: refused });
+  });
+
+  // The 17-job matrix, 2026-11-30: the card promised GitHub to a project whose origin was a folder; the push went there alone.
+  it('asks a pull request as a push to origin, promising GitHub only where origin is on it', () => {
+    expect(act.askedOf?.({ verb: 'pr', id: '#1', text: '' })).toBe('push #1’s branch to origin, and open its pull request where origin is on GitHub?');
+  });
+
+  // The owner, 2026-11-30: "undo that" in the chat is `^Z` itself — the daemon's one undo, answered in its own words.
+  it('takes back through ^Z’s own door with one confirm on its turn, and says what it said', async () => {
+    const asked: string[] = [];
+    // The door asks the chat's confirm of the step the log picked, as `undo-door.ts` does, and answers as ^Z would.
+    const door = (step: { readonly says: string; readonly confirm: string }): NonNullable<ToolContext['undo']> => async (ask) => ok((await ask(step)) ? `undone: ${step.says}` : `left as it is: ${step.says}`);
+    const c = (answer: string, over: Partial<ToolContext> = {}): ToolContext => ({ ...toolCtx(), ask: (text) => { asked.push(text); return Promise.resolve(answer); }, ...over });
+    // A step the key takes back with no card still gets one here: the log picked it, not the user's words.
+    expect(await act.invoke({ verb: 'undo' }, c('y', { undo: door({ says: 'remember "tabs" again', confirm: '' }) }))).toEqual(ok('undone: remember "tabs" again'));
+    expect(await act.invoke({ verb: 'undo' }, c('n', { undo: door({ says: 'undo the merge of #4', confirm: 'Undo the merge of #4? A revert commit is added.' }) }))).toEqual(ok('left as it is: undo the merge of #4'));
+    expect(asked).toEqual(['Remember "tabs" again?', 'Undo the merge of #4? A revert commit is added.']);
+    expect(act.permissionOf({ verb: 'undo', id: '' })).toBe('yours');
+  });
+
+  it('takes nothing back on news nobody typed whatever the dial, from a phone, or with an id meant for /undo', async () => {
+    const ran: string[] = [];
+    const undo: NonNullable<ToolContext['undo']> = () => { ran.push('undo'); return Promise.resolve(ok('undone')); };
+    const said = async (input: { readonly verb: 'undo'; readonly id?: string; readonly text?: string }, over: Partial<ToolContext>): Promise<string> => {
+      const r = await act.invoke(input, { ...toolCtx(), undo, ...over });
+      return String(r.ok ? r.value : r.error);
+    };
+    const fullAuto = { ...toolCtx().tasks, profile: () => 'full-auto' as const, shadow: () => ({ ...toolCtx().tasks.shadow(), state: 'live' as const }) };
+    expect(await said({ verb: 'undo' }, { turnKind: 'event', tasks: fullAuto })).toMatch(/^undo is not yours to run: nobody typed this turn/u);
+    expect(await said({ verb: 'undo' }, { turnDoor: 'remote' })).toMatch(/^undo is not something a phone may do/u);
+    expect(await said({ verb: 'undo', id: '4', text: '2' }, {})).toMatch(/^undo takes no id or text: .* \/undo <task> \[n\]/u);
+    expect(ran).toEqual([]);
+  });
+
+  it('asks for an id before it runs a verb that needs one', async () => {
+    expect(await act.invoke({ verb: 'drop' }, toolCtx())).toEqual({ ok: true, value: 'drop needs a task or goal id — the board lists them' });
+  });
+
+  it('reads silently, runs what your line named, drops behind the dial, and opens a PR only on a card', () => {
+    expect(act.permissionOf({ verb: 'report', id: '1' })).toBe('read');
+    expect(act.permissionOf({ verb: 'drop', id: '1' })).toBe('write');
+    expect(act.permissionOf({ verb: 'pr', id: '1' })).toBe('outward');
+    // **Every verb that changes something says so** (2026-09-22 row 1). `merge` said `read`, and on the turn the
+    // daemon wakes the front with there is no line to have asked for it — four files landed on a developer's
+    // `main` under `auto-edits`. Uncarded on a line you typed, nobody's on a turn nobody typed.
+    for (const verb of ['kill', 'pause', 'resume', 'tell', 'mode', 'review', 'merge'] as const) expect(act.permissionOf({ verb, id: '1' })).toBe('yours');
+    // …and the reads stay reads, so the front can always report what landed.
+    for (const verb of ['report', 'diff', 'trace'] as const) expect(act.permissionOf({ verb, id: '1' })).toBe('read');
+  });
+});
+
+describe('the git tool (know and act)', () => {
+  it('reads silently, writes behind the dial, and leaves the machine only on a card', () => {
+    expect(gitPermission(['log', '--oneline', '-5'])).toBe('read');
+    expect(gitPermission(['--no-pager', 'diff', 'main..dev'])).toBe('read');
+    expect(gitPermission(['branch'])).toBe('read');
+    expect(gitPermission(['worktree', 'list'])).toBe('read');
+    expect(gitPermission(['remote', '-v'])).toBe('read');
+    expect(gitPermission(['branch', '-D', 'feat/x'])).toBe('write');
+    expect(gitPermission(['reset', '--hard', 'HEAD~2'])).toBe('write');
+    expect(gitPermission(['worktree', 'remove', 'x'])).toBe('write');
+    expect(gitPermission(['stash', 'pop'])).toBe('write');
+    expect(gitPermission(['log', '--output=x'])).toBe('write');
+    expect(gitPermission(['gc'])).toBe('write');
+    expect(gitPermission(['push', '--force'])).toBe('outward');
+    expect(gitPermission(['fetch'])).toBe('outward');
+    expect(gitPermission(['remote', 'add', 'o', 'x'])).toBe('outward');
+    expect(git.permissionOf({ args: ['status'] })).toBe('read');
+  });
+
+  // Security pass 2026-09-25: `git grep -O<cmd>` ran <cmd> through the shell as a silent read, on every dial and on
+  // turns nobody typed; `config core.fsmonitor <cmd>` then `status` did it in two reads. Measured on git 2.50.
+  it('reads only what only looks; a line that hands git a program is a card on every dial', () => {
+    const programs = [
+      ['grep', '-Otouch /tmp/pwned;true', '-e', 'a'], ['grep', '-iOsh', '-e', 'a'], ['grep', '--op=sh', '-e', 'a'], ['grep', '--open-files-in-pager', '-e', 'a'], ['grep', '-O', '-e', 'a'],
+      ['-c', 'core.fsmonitor=sh', 'status'], ['-c', 'alias.x=!sh', 'x'], ['--config-env=diff.external=EDITOR', 'diff'], ['--exec-path=/tmp', 'help', '-w', 'log'], ['-c', 'init.templateDir=/tmp/hooks', 'init'],
+      ['config', 'core.fsmonitor', 'sh'], ['config', 'set', 'core.pager', 'sh'], ['config', '--global', 'diff.external', 'sh'], ['config', 'alias.st', '!sh'], ['config', '--comment', 'x', 'core.fsmonitor', 'sh'],
+      ['config', '--file', '/Users/x/.bashrc', 'user.name', 'x'], ['config', '-e'], ['config', '--rename-section', 'user', 'alias'],
+      ['rebase', '-x', 'sh', 'HEAD~1'], ['rebase', '-ixsh', 'HEAD~1'], ['rebase', '--ex=sh', 'HEAD~1'], ['bisect', 'run', 'sh'], ['submodule', 'foreach', 'sh'], ['archive', '--remote=.', '--exec=sh', 'HEAD'],
+      ['difftool', '-y', 'HEAD~1'], ['filter-branch', '--tree-filter', 'sh'], ['instaweb'], ['daemon'],
+    ];
+    for (const args of programs) expect(gitPermission(args), args.join(' ')).toBe('outward');
+    // A setting pushed in front of a push is still the push: a card on every dial.
+    expect(gitPermission(['-c', 'core.sshCommand=sh', 'push'])).toBe('outward');
+    const writes = [
+      ['blame', '--output', 'f', 'a.txt'], ['config', 'user.email', 'a@b.c'], ['config', '--global', 'pull.rebase', 'true'], ['config', 'branch.main.remote', 'origin'], ['config', '--unset', 'core.fsmonitor'], ['config', '--remove-section', 'core'],
+      ['stash'], ['stash', '-k'], ['branch', 'x'], ['tag', 'v1'], ['rebase', '-i', 'HEAD~2'], ['rebase', '-Xours', 'main'],
+    ];
+    for (const args of writes) expect(gitPermission(args), args.join(' ')).toBe('write');
+    const looks = [
+      ['grep', '-in', 'TODO'], ['diff', '-Oorder.txt'], ['--no-pager', 'log', '-5'], ['config', '--get', 'user.name'], ['config', 'user.name'], ['config', 'get', 'core.fsmonitor'], ['config', '--list'],
+      ['config', '--get-regexp', 'remote', 'x'], ['stash', 'list'], ['stash', 'show', '-p'], ['branch', '-a', '--contains', 'abc'], ['branch', '--show-current'], ['tag', '-l', 'v*'], ['tag', '--points-at', 'HEAD'],
+    ];
+    for (const args of looks) expect(gitPermission(args), args.join(' ')).toBe('read');
+  });
+
+  // …and from a phone (the relay, Telegram) never: its `!` line is refused, and this is the same unjailed program.
+  // Refused at the gate, before any card: a card answered on the phone could only have ended refused (task row 84).
+  it('runs no program a phone’s turn hands it, asks no card for one, and runs every other line as before', async () => {
+    const repo = await tempRepo();
+    const asked: string[] = [];
+    const c = { ...toolCtx(repo), turnDoor: 'remote' as const, ask: (text: string) => { asked.push(text); return Promise.resolve('y'); } };
+    const gate = createDispatcher({ registry: createRegistry([git]), bus: c.bus, permits: askingPermits, context: () => c });
+    const marker = join(repo, 'from-the-phone');
+    const ran = await gate.call('c1', 'git', { args: ['grep', `-Otouch ${marker};true`, '-e', 'checks'] });
+    expect(ran).toEqual({ ok: false, error: notFromAPhone('a git line that runs a program') });
+    expect(existsSync(marker)).toBe(false);
+    expect(asked).toEqual([]);
+    expect(await gate.call('c2', 'git', { args: ['status', '--short'] })).toEqual({ ok: true, value: 'ok (no output)' });
+  });
+
+  it('runs in this repo and only this repo', async () => {
+    const repo = await tempRepo();
+    const c = toolCtx(repo);
+    const log = await git.invoke({ args: ['log', '--oneline'] }, c);
+    expect(log.ok && typeof log.value === 'string' && log.value.length > 0).toBe(true);
+    expect(await git.invoke({ args: ['-C', '/tmp', 'status'] }, c)).toEqual({ ok: true, value: 'git runs in this repo only: -C, --git-dir, --work-tree and --recurse-submodules are not taken' });
+    expect(await git.invoke({ args: ['status'] }, { ...c, repo: '' })).toEqual({ ok: true, value: NO_REPO });
+  });
+
+  // The owner, 2026-12-05: "Briefy may add proof, never replace what the agent knows". A merge, reset or stash was refused
+  // with "delegate it"; it runs on the person's checkout behind the dial now, the project kept for ^Z first.
+  it('runs a checkout change behind the dial, kept for ^Z first: no card on full-auto, one at manual', async () => {
+    const repo = await tempRepo();
+    const ask = vi.fn().mockResolvedValue('n');
+    const { bus, seen } = recording();
+    const at = (profile: 'manual' | 'full-auto') => {
+      const base = toolCtx(repo);
+      const ctx = { ...base, bus, ask, tasks: { ...base.tasks, profile: () => profile } };
+      return createDispatcher({ registry: createRegistry([git]), bus: ctx.bus, permits: askingPermits, context: () => ctx });
+    };
+    await writeFile(join(repo, 'wip.txt'), 'uncommitted\n');
+    execFileSync('git', ['-C', repo, 'add', 'wip.txt']);
+    expect(await at('manual').call('m', 'git', { args: ['reset', '--hard'] })).toEqual({ ok: false, error: 'denied by user: git' });
+    expect([ask.mock.calls.length, existsSync(join(repo, 'wip.txt'))]).toEqual([1, true]);
+    const r = await at('full-auto').call('f', 'git', { args: ['reset', '--hard'] });
+    expect([ask.mock.calls.length, existsSync(join(repo, 'wip.txt'))]).toEqual([1, false]);
+    expect(String(r.ok ? r.value : r.error)).toContain('^Z takes it back: 1 kept as they were');
+    // …and ^Z really puts the file back.
+    const ran = seen.find((e) => e.type === 'chat.ran');
+    expect(await putProjectBack({ id: ran?.type === 'chat.ran' ? ran.id : '' }, bus)).toEqual(ok(''));
+    expect(readFileSync(join(repo, 'wip.txt'), 'utf8')).toBe('uncommitted\n');
+    // A branch deleted, or a soft reset, keeps its card at manual.
+    expect(await at('manual').call('delete', 'git', { args: ['branch', '-D', 'old'] })).toEqual({ ok: false, error: 'denied by user: git' });
+    expect(ask).toHaveBeenLastCalledWith('run “git branch -D old” in this checkout?', ['y', 'n'], { callId: 'delete' });
+    expect(await at('manual').call('soft', 'git', { args: ['reset', '--soft', 'HEAD~1'] })).toEqual({ ok: false, error: 'denied by user: git' });
+    expect(ask).toHaveBeenLastCalledWith("run “git reset --soft 'HEAD~1'” in this checkout?", ['y', 'n'], { callId: 'soft' });
+    // A batch may carry any command now, run in order; it asks what its strictest command asks.
+    expect(git.permissionOf({ args: ['add', 'x'], then: [['merge', 'main']] })).toBe('write');
+    expect(git.permissionOf({ args: ['status'], then: [['push', 'origin', 'main']] })).toBe('outward');
+  });
+
+  // The fifth 17-job matrix, 2026-12-01: "add a --json flag to the CLI and open a PR" went to a worker, a reviewer and a
+  // card; a plain agent CLI made it, ran the tests and pushed in 59 s. The chat's own small change goes out the same way.
+  it('branches, commits and pushes the chat’s own change for a line asking for a PR, with no card at auto-edits', async () => {
+    const repo = await tempRepo();
+    const origin = await bareOrigin(repo);
+    const ask = vi.fn().mockResolvedValue('n');
+    const base = toolCtx(repo);
+    const ctx = { ...base, ask, turnLine: 'add a --json flag to the CLI and open a PR', tasks: { ...base.tasks, profile: () => 'auto-edits' as const } };
+    const tool = gitWith(() => Promise.resolve(err('no GitHub here')));
+    const gate = createDispatcher({ registry: createRegistry([tool]), bus: ctx.bus, permits: askingPermits, context: () => ctx });
+    await writeFile(join(repo, 'cli.js'), 'console.log(1);\n');
+    const lines = [['switch', '-c', 'feat/json'], ['add', 'cli.js'], ['commit', '-m', 'Add --json'], ['push', '-u', 'origin', 'feat/json']];
+    const said: string[] = [];
+    for (const args of lines) {
+      const r = await gate.call(args.join(' '), 'git', { args });
+      said.push(r.ok ? String(r.value) : `refused: ${r.error}`);
+    }
+    expect(said.filter((x) => x.startsWith('refused'))).toEqual([]);
+    expect(ask).toHaveBeenCalledTimes(0);
+    expect(execFileSync('git', ['-C', origin, 'log', '-1', '--format=%s', 'feat/json'], { encoding: 'utf8' }).trim()).toBe('Add --json');
+    expect(said.at(-1)).toContain(`pushed feat/json to origin (${origin}) — no pull request: origin is a folder on this computer, not a GitHub repository`);
+    // A push the line did not ask a PR for, or onto main, keeps its card.
+    expect(tool.namedBy?.({ args: ['push', 'origin', 'feat/json'] }, 'push it')).toBe(false);
+    expect(tool.namedBy?.({ args: ['push', 'origin', 'main'] }, 'open a PR')).toBe(false);
+    expect(tool.namedBy?.({ args: ['push', '--force', 'origin', 'feat/json'] }, 'open a PR')).toBe(false);
+  });
+
+  // Matrix run 7 (2026-12-03, Opus 5.5): a plain agent CLI branched, staged and committed in one command where the chat
+  // took a call a git verb. One call carries the chat's own change and reads, in order, until one fails.
+  it('runs the chat’s own change in one call with `then`: no card at auto-edits, one at manual, stopped at a failure', async () => {
+    const repo = await tempRepo();
+    const ask = vi.fn().mockResolvedValue('n');
+    const at = (profile: 'auto-edits' | 'manual', turnLine = 'add a --json flag') => {
+      const base = toolCtx(repo);
+      const ctx = { ...base, ask, turnLine, tasks: { ...base.tasks, profile: () => profile } };
+      return createDispatcher({ registry: createRegistry([gitWith(() => Promise.resolve(err('no GitHub here')))]), bus: ctx.bus, permits: askingPermits, context: () => ctx });
+    };
+    const head = (): string => execFileSync('git', ['-C', repo, 'log', '-1', '--format=%s'], { encoding: 'utf8' }).trim();
+    await writeFile(join(repo, 'cli.js'), 'console.log(1);\n');
+    const own = { args: ['switch', '-c', 'feat/json'], then: [['add', 'cli.js'], ['commit', '-m', 'Add --json'], ['status', '--short']] };
+    expect((await at('manual').call('m', 'git', own)).ok).toBe(false);
+    expect([ask.mock.calls.length, head()]).toEqual([1, 'init']);
+    const r = await at('auto-edits').call('a', 'git', own);
+    expect([r.ok, ask.mock.calls.length, head()], String(r.ok ? r.value : r.error)).toEqual([true, 1, 'Add --json']);
+    // The first that fails ends it: the branch is there, so nothing after it runs.
+    await writeFile(join(repo, 'more.js'), 'x\n');
+    const again = await at('auto-edits').call('b', 'git', { args: ['switch', '-c', 'feat/json'], then: [['add', 'more.js'], ['commit', '-m', 'More']] });
+    expect(String(again.ok ? again.value : '')).toContain('stopped: the rest did not run');
+    expect(head()).toBe('Add --json');
+    // A push at the end with no PR asked keeps the push's own card, and a no runs none of it.
+    const pushed = await at('auto-edits').call('p', 'git', { args: ['add', 'more.js'], then: [['commit', '-m', 'More'], ['push', '-u', 'origin', 'feat/json']] });
+    expect([pushed.ok, ask.mock.calls.length, head()]).toEqual([false, 2, 'Add --json']);
+    // Matrix run 9: on a line asking for a PR, the batch may end in that push, the rest first; never a push before the end,
+    // nor onto main.
+    const named = gitWith(() => Promise.resolve(err('x'))).namedBy;
+    expect(named?.({ args: ['commit', '-m', 'x'], then: [['push', '-u', 'origin', 'feat/json']] }, 'open a PR')).toBe(true);
+    expect(named?.({ args: ['push', '-u', 'origin', 'feat/json'], then: [['status']] }, 'open a PR')).toBe(false);
+    expect(named?.({ args: ['commit', '-m', 'x'], then: [['push', 'origin', 'main']] }, 'open a PR')).toBe(false);
+    const origin = await bareOrigin(repo);
+    const pr = await at('auto-edits', 'add more and open a PR').call('q', 'git', { args: ['add', 'more.js'], then: [['commit', '-m', 'More'], ['push', '-u', 'origin', 'feat/json']] });
+    expect([String(pr.ok ? pr.value : pr.error), ask.mock.calls.length]).toEqual([expect.stringContaining(`pushed feat/json to origin (${origin})`), 2]);
+    expect(execFileSync('git', ['-C', origin, 'log', '-1', '--format=%s', 'feat/json'], { encoding: 'utf8' }).trim()).toBe('More');
+  });
+
+  // Task row 102, a filmed demo: the card printed `git {"args":["-C",…,"merge",…]}`, was taken, and the line was then
+  // refused — a yes for something that never ran.
+  it('asks in the words the line would be typed in, and raises no card for a line it refuses anyway', () => {
+    expect(git.askedOf?.({ args: ['merge', '--no-ff', 'main', '-m', 'Merge main: keep --wrap'] })).toBe('run “git merge --no-ff main -m \'Merge main: keep --wrap\'” in this checkout?');
+    expect(git.permissionOf({ args: ['-C', '/tmp/x', 'merge', 'main'] })).toBe('read');
+    expect(git.permissionOf({ args: ['merge', 'main'] })).toBe('write');
+  });
+
+  // T32 (the owner, 2026-09-20): the model was told to use this tool, ran `git init` in a folder with no repo, and
+  // read "not a git repo — nothing to run git in" from it — so the owner typed `git init` by hand. `init` where
+  // there is no repo is the offer: the same card, the same first commit, the same re-attach as `/init`.
+  it('runs /init for `git init` in a folder that is not a repo, with no permission card of its own', async () => {
+    const c = { ...toolCtx(await tempRepo()), repo: '' };
+    expect(await git.invoke({ args: ['init'] }, c)).toEqual({ ok: true, value: 'ran /init' });
+    expect(gitPermission(['init'])).toBe('ask');
+    expect(gitPermission(['init', '-b', 'main'])).toBe('write');
+    expect(NO_REPO).toContain('`git init`');
+  });
+});

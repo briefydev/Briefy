@@ -1,0 +1,39 @@
+#!/bin/sh
+# No vendor-tool trace in messages; subjects are at most 60 characters and describe the change.
+# R19: no attribution trailers but Briefy's own co-author line, exactly as HEAD's `.briefy.json` `identity` names it —
+# never the staged one, which the commit being judged could rewrite (src/harness/checks.ts declaredAt reads HEAD too) —
+# Briefy's own where it names none or none a line can carry, its old address too (src/workers/coauthor.ts)
+# A `#` line is git's own comment only in a message written in its editor; a commit made with `-m` or `--no-verify`
+# keeps it, so a message as committed (`trace`, pre-push's) is read whole.
+if [ "${2:-}" = trace ]; then msg=$(cat "$1"); else msg=$(grep -v '^#' "$1"); fi
+if printf '%s\n' "$msg" | grep -qiE 'claude|anthropic|generated with|🤖'; then
+  printf 'blocked (R18): commit message mentions the vendor tool\n' >&2
+  exit 1
+fi
+identity=$(git show HEAD:.briefy.json 2>/dev/null \
+  | sed -n 's/.*"identity"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
+legacy=''
+if ! printf '%s\n' "$identity" | grep -qE '^[^<>[:space:]]([^<>]*[^<>[:space:]])? <[^<>[:space:]@]+@[^<>[:space:]@]+>$'; then
+  identity='Briefy <350147645+briefy-app[bot]@users.noreply.github.com>'
+  legacy='Co-authored-by: Briefy <briefy@briefy.sh>'
+fi
+if printf '%s\n' "$msg" | grep -vxF -e "Co-authored-by: $identity" -e "$legacy" | grep -qiE '^(Co-Authored-By|Signed-off-by):'; then
+  printf 'blocked (R19): remove Co-Authored-By / Signed-off-by trailers but "Co-authored-by: %s"\n' "$identity" >&2
+  exit 1
+fi
+# `commit-msg <file> trace`: R18 and R19 alone, as pre-push holds every commit it pushes to them — this one reading of
+# the identity, HEAD's, for both. Subject rules judge a message as it is written, so they stay this hook's own.
+[ "${2:-}" = trace ] && exit 0
+subject=$(printf '%s\n' "$msg" | grep -m1 -v '^[[:space:]]*$')
+if [ "${#subject}" -gt 60 ]; then
+  printf 'blocked (R20): subject is %s chars, max 60\n' "${#subject}" >&2
+  exit 1
+fi
+# R20: a subject says what changed in words, never by a handle (the owner, 2026-10-29: "the commits, PRs etc should look
+# meaningfull instead of just g123"): no goal or task id (g123, #123, task 12), no id placeholder (gN, #N), no branch
+# (carry/…, feat/…, fix/…, queue/…) — the same handles src/ui/links.ts namesWork reads. Only the trailer
+# `Briefy-Task: <id>` keeps an id.
+if printf '%s\n' "$subject" | grep -qE '(^|[^[:alnum:]_/.#-])g([0-9]+|N)([^[:alnum:]_]|$)|#([0-9]+|N)([^[:alnum:]_]|$)|(^|[^[:alnum:]_])task [0-9]+([^[:alnum:]_]|$)|(^|[^[:alnum:]_/.-])(carry|feat|fix|queue)/[[:alnum:]_.-]'; then
+  printf 'blocked (R20): the subject names a goal or task id, a branch or an id placeholder; say what changed in words\n' >&2
+  exit 1
+fi

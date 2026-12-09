@@ -1,0 +1,7 @@
+{"id": "e50-01", "input": "kill a running task"}
+{"id": "e50-02", "input": "kill a queued task with no worker"}
+{"id": "e50-03", "input": "kill a finished task"}
+{"id": "e50-04", "input": "kill a task that does not exist"}
+{"id": "e50-05", "input": "kill a whole goal"}
+{"id": "e50-06", "input": "kill a paused task"}
+{"id": "e50-07", "input": "kill a task waiting on the WIP semaphore"}

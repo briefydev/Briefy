@@ -1,0 +1,4 @@
+{"id":"e138-01","input":"a review the sandbox refused every read to does not end `done`"}
+{"id":"e138-02","input":"no verdict is filed from a review that read nothing, and the task is told"}
+{"id":"e138-03","input":"`/review N` afterwards reads no record and files a fresh review"}
+{"id":"e138-04","input":"a review that did read the change still lands its verdict"}

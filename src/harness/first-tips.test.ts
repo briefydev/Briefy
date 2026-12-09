@@ -1,0 +1,108 @@
+import { describe, expect, it } from 'vitest';
+import { startTips } from './first-tips.js';
+import { briefLines } from './doctor.js';
+import { createBus, type Stamped } from '../core/events.js';
+import { DEFAULT_CONFIG, type Config } from '../core/config.js';
+
+const verified = (o: { readonly passed: boolean }) => ({ type: 'task.verified' as const, taskId: '1', passed: o.passed, checks: [] });
+type Tip = Extract<Stamped, { type: 'tour.step' }>;
+/** Every tip the bus says, in order. */
+const heard = (bus: ReturnType<typeof createBus>): Tip[] => {
+  const tips: Tip[] = [];
+  bus.subscribe((e) => {
+    if (e.type === 'tour.step') tips.push(e);
+  });
+  return tips;
+};
+/** The same red twice in one repo: a tip must still be said only once. */
+const redTwice = (bus: ReturnType<typeof createBus>): void => {
+  const app = bus.forRepo('/app');
+  app.emit(verified({ passed: false }));
+  app.emit(verified({ passed: false }));
+};
+
+/** Tips started on a bus of their own with the default config, nothing saved, no repo skipped. */
+const tipping = (more: Partial<Parameters<typeof startTips>[0]> = {}): { readonly bus: ReturnType<typeof createBus>; readonly tips: Tip[] } => {
+  const bus = createBus(0);
+  const tips = heard(bus);
+  startTips({ bus, config: () => DEFAULT_CONFIG, save: () => Promise.resolve(), skip: () => false, ...more });
+  return { bus, tips };
+};
+
+describe('one-time tips (task row 54)', () => {
+  it('says each moment once, in its own repo, and stays out of the dry run', async () => {
+    const bus = createBus(0);
+    let config: Config = DEFAULT_CONFIG;
+    const tips = heard(bus);
+    startTips({ bus, config: () => config, save: (p) => { config = { ...config, ...(typeof p === 'function' ? p(config) : p) }; return Promise.resolve(); }, skip: (repo) => repo === '/dry' });
+    bus.forRepo('/dry').emit(verified({ passed: false }));
+    expect(tips).toEqual([]);
+    redTwice(bus);
+    await Promise.resolve();
+    expect(tips.map((t) => t.repo)).toEqual(['/app']);
+    expect(tips[0]?.of).toBe(0);
+    expect(config.onboarding.tips).toEqual(['red']);
+    bus.forRepo('/app').emit(verified({ passed: true }));
+    expect(tips).toHaveLength(1);
+  });
+
+  // The first-time walk, 2026-11-28: the tip said a check was red, never which one or why.
+  it('names the red check and what it said', () => {
+    const { bus, tips } = tipping();
+    bus.forRepo('/app').emit({ type: 'task.verified', taskId: '16', passed: false, ungated: false, checks: [{ name: 'test', ok: true, evidence: 'pass 5', rule: '' }, { name: 'typecheck', ok: false, evidence: 'sh: tsc: command not found', rule: '' }] });
+    bus.forRepo('/app').emit({ type: 'task.failed', taskId: '16', message: 'verifier: typecheck failed' });
+    expect(tips[0]?.text).toBe('typecheck ✗ (sh: tsc: command not found), so task #16 is not done — nothing reaches your branch until your own checks pass');
+  });
+
+  // The third 17-job matrix, 2026-11-30: the tip said "not done" at the verdict, and the throw-probe then found the only red
+  // already red on the base and took the work. It waits through the probe's words, and is dropped where the red was the base's.
+  it('says a red verdict once its refusal stands, and nothing where its only red was already red on the base', () => {
+    const { bus, tips } = tipping();
+    const app = bus.forRepo('/app');
+    const red = { type: 'task.verified' as const, passed: false, ungated: false, checks: [{ name: 'test', ok: false, evidence: 'ℹ pass 5\nℹ fail 1', rule: '' }] };
+    app.emit({ ...red, taskId: '1' });
+    app.emit({ type: 'task.alert', taskId: '1', kind: 'declared', detail: 'main is red at e6de254c before this change' });
+    app.emit({ type: 'task.alert', taskId: '1', kind: 'declared', detail: 'passed apart from 1 test already failing on main — the throw-probe: …', onBase: { tests: 1, branch: 'main' } });
+    app.emit({ type: 'task.done', taskId: '1', summary: 'added --json', confidence: null, workerId: 'w', reviewOf: null, kept: { facts: 0, decisions: 0 }, branch: 'b', firstDone: true });
+    expect(tips).toEqual([]);
+    app.emit({ ...red, taskId: '2' });
+    app.emit({ type: 'task.alert', taskId: '2', kind: 'declared', detail: 'set aside from worker retry' });
+    expect(tips).toEqual([]);
+    app.emit({ type: 'task.failed', taskId: '2', message: 'verifier: test failed' });
+    expect(tips.map((t) => t.text)).toEqual(['test ✗ (tests: 1 failed, 5 passed), so task #2 is not done — nothing reaches your branch until your own checks pass']);
+  });
+
+  // Walk 3, 2026-11-28: the ready tip came at `task.done`, while the review still ran and `m` was not offered, three rows
+  // long. It comes with the offer — a clean verdict, or no review to come — for a task of its own, naming that task.
+  it('says the ready tip when the merge offer is there, for a task of its own, in one short row', () => {
+    const { bus, tips } = tipping({ own: (id) => id !== '8' });
+    const app = bus.forRepo('/app');
+    const reviewed = { type: 'task.reviewed' as const, taskId: '3', reviewTaskId: '4', adapter: 'w:m', blockers: 0, blocking: 0, fixTaskId: '', findings: [] };
+    app.emit({ type: 'task.done', taskId: '3', summary: 'fixed', confidence: null, workerId: 'w', reviewOf: null, kept: { facts: 0, decisions: 0 }, branch: 'b', firstDone: true });
+    app.emit({ ...reviewed, blocking: 1, blockers: 1 });
+    app.emit({ ...reviewed, taskId: '8' });
+    expect(tips).toEqual([]);
+    app.emit(reviewed);
+    expect(tips.map((t) => [t.taskId, t.text])).toEqual([['3', 'ready to take: ↓ onto its offer · d shows the diff · m merges it']]);
+  });
+
+  it('says a tip once while its write is in flight, and a failed write neither repeats it nor rejects unhandled', async () => {
+    const bus = createBus(0);
+    const tips = heard(bus);
+    const writes: Config[] = [];
+    // The config learns nothing until a write lands; this one never does.
+    startTips({ bus, config: () => DEFAULT_CONFIG, save: (p) => { writes.push({ ...DEFAULT_CONFIG, ...(typeof p === 'function' ? p(DEFAULT_CONFIG) : p) }); return Promise.reject(new Error('read only')); }, skip: () => false });
+    redTwice(bus);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(tips).toHaveLength(1);
+    expect(writes.map((c) => c.onboarding.tips)).toEqual([['red']]);
+  });
+
+  it('ends an install on what needs fixing, or on ready and the next step', () => {
+    const fine = [{ name: 'models', ok: true, detail: 'a plan login' }, { name: 'jail', ok: true, detail: 'seatbelt' }, { name: 'gh', ok: true, detail: 'gh 2' }];
+    expect(briefLines(fine)).toEqual(['✓ ready — models: a plan login · jail: seatbelt', 'next: cd into a project and run `briefy` — the first run offers a free one-minute dry run']);
+    const broken = briefLines([...fine, { name: 'git', ok: false, detail: 'not found' }]);
+    expect(broken[0]).toContain('✗ git');
+    expect(broken).toHaveLength(2);
+  });
+});

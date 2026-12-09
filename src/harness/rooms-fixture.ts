@@ -1,0 +1,112 @@
+// Rooms as a test or an eval holds them (rooms P1b, task row 4): a real pool, a real checkout and its branch, the
+// stand-in CLI behind the first CLI's own room flags (`room-fixture.ts`) — a repo whose checks say `hello.txt` must be
+// there, every card answered one word, and the review loop's own answer with its dial off.
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { KILL, WORKER } from '../core/budgets.js';
+import type { EventBus } from '../core/events.js';
+import { attempt } from '../core/result.js';
+import { createSemaphore } from '../core/semaphore.js';
+import { openStore, type Store, type TaskRow } from '../memory/store.js';
+import type { WorkerAdapter } from '../workers/adapter.js';
+import { createBrowsers } from '../workers/browsers.js';
+import { commitAll, NO_RULES, tempDir, tempRepo, until } from '../workers/fixture.js';
+import { createPool } from '../workers/pool.js';
+import { standInDoor } from '../workers/room-fixture.js';
+import { createWarmth } from '../workers/warmth.js';
+import { capabilityNamed } from '../evals/kit.js';
+import { createQuota } from './quota.js';
+import { createRooms, type Rooms } from './rooms.js';
+import { GO_ON } from './room-handover.js';
+import { answering } from './task-fixture.js';
+
+export const WAIT_MS = 15_000;
+export const CLI = 'raw-openai';
+const MODELS: readonly string[] = ['m-1', 'm-2'];
+
+export type Held = { /** Where the stand-in keeps what a room's CLI writes of itself (`room-fixture.ts standInDoor`). */ readonly dir: string; readonly rooms: Rooms; readonly store: Store; readonly bus: EventBus; readonly repo: string; readonly cards: readonly { readonly text: string }[]; readonly row: (id: string) => TaskRow; readonly close: () => Promise<void>; /** A second holder of the same repo's rooms, on the same store and pool: what a daemon's restart builds. */ readonly again: () => Rooms };
+
+/** A repo whose checks say `hello.txt` must be there, and the rooms of it; every card answered `answer`. */
+export const roomsOn = async (answer: string, o: { readonly checks?: readonly { readonly name: string; readonly run: string }[]; readonly also?: readonly WorkerAdapter[] } = {}): Promise<Held> => {
+  const repo = await tempRepo();
+  writeFileSync(join(repo, '.briefy.json'), JSON.stringify({ checks: o.checks ?? [{ name: 'hello', run: 'test -f hello.txt' }] }));
+  // The repo's own agents file, tracked: a checkout Briefy cuts writes its compiled rules over it.
+  writeFileSync(join(repo, 'AGENTS.md'), '# the repo’s own agent notes\n');
+  commitAll(repo, 'declare the check');
+  const dir = await tempDir();
+  const opened = openStore(':memory:');
+  if (!opened.ok) throw opened.error;
+  const store = opened.value;
+  const { asker, bus, cards } = answering(answer);
+  // The review loop with its dial off, as the daemon's says it (`review.ts unreviewed`): nothing reads the work.
+  bus.subscribe((e) => {
+    if (e.type === 'task.done') bus.emit({ type: 'task.unreviewed', taskId: e.taskId, why: 'off' });
+  });
+  // Two models, as the `+` form offers them (`rooms.ts clis`): the stand-in says which it was started on.
+  const capability = capabilityNamed(CLI, 'api', MODELS);
+  const adapter: WorkerAdapter = { capability, spawn: () => { throw new Error('a room spawns no worker'); }, room: standInDoor(dir, capability) };
+  const pool = createPool({ repo, adapters: [adapter, ...(o.also ?? [])], browsers: createBrowsers({ taskOf: () => null, lifts: () => [], shotsFor: () => '', installed: () => Promise.resolve(false) }), rules: () => NO_RULES, profile: () => 'auto-edits', size: () => 0, fanOut: () => KILL.fanOut, bus, onPermission: () => Promise.resolve('allow' as const), onAsk: () => Promise.resolve(''), forbid: () => null, ephemeral: true, jail: 'off', denied: () => [], guards: () => [], spareModel: () => null, warmth: createWarmth({ idleMs: WORKER.idleSpareMs }), weigh: { afterMs: WORKER.weighAfterMs, into: () => undefined }, fleet: createSemaphore({ all: () => KILL.wipLimit, here: () => KILL.wipLimit }), parkAfterMs: WORKER.parkAfterMs, named: () => [] });
+  const quota = createQuota([adapter, ...(o.also ?? [])], store, bus);
+  const holder = (): Rooms => createRooms({ store, bus, asker, repo, pool, adapters: [adapter, ...(o.also ?? [])], quota });
+  const rooms = holder();
+  const row = (id: string): TaskRow => {
+    const rows = store.tasks();
+    const found = rows.ok ? rows.value.find((r) => r.id === id) : undefined;
+    if (found === undefined) throw new Error(`no row ${id}`);
+    return found;
+  };
+  return { dir, rooms, store, bus, repo, cards, row, again: holder, close: async () => { rooms.shut(); await pool.close(); } };
+};
+
+/** Rooms whose cards carry a room on in a second CLI, `raw-ollama`, on its own stand-in (task rows 50, 52 and 113). */
+export const handingOver = async (): Promise<Held> => {
+  const capability = capabilityNamed('raw-ollama', 'plan');
+  const other: WorkerAdapter = { capability, spawn: () => { throw new Error('a room spawns no worker'); }, room: standInDoor(await tempDir(), capability) };
+  return roomsOn('go on in raw-ollama', { also: [other] });
+};
+
+/** Its CLI says it is out of quota, and the card carries it on in `raw-ollama` (`handingOver`, task row 113): whether
+ *  its row came to say so. */
+export const outOfQuota = (h: Held, id: string): Promise<boolean> => {
+  typed(h, id, 'limit\r');
+  return until(() => h.row(id).adapter === 'raw-ollama', WAIT_MS);
+};
+
+/** The CLI it was handed to went on at Briefy's word (task row 122): the turn refused goes on there. */
+export const wentOn = (h: Held, id: string): Promise<boolean> => until(() => h.rooms.said(id)?.claimed === `did: ${GO_ON}`, WAIT_MS);
+
+/** One room open at its prompt, every card answered `answer`, and where its checkout is. */
+export const oneRoom = async (answer: string): Promise<{ readonly h: Held; readonly id: string; readonly at: string }> => {
+  const h = await roomsOn(answer);
+  const id = await opened(h);
+  return { h, id, at: h.row(id).worktree ?? '' };
+};
+
+export const opened = async (h: Held): Promise<string> => {
+  const id = await h.rooms.open(CLI);
+  if (!id.ok) throw new Error(id.error);
+  if (!(await until(() => h.row(id.value).lastAction.startsWith('idle'), WAIT_MS))) throw new Error(`room #${id.value} never came to its prompt`);
+  return id.value;
+};
+
+export const typed = (h: Held, id: string, keys: string): void => {
+  const screen = h.rooms.screen(id);
+  if (!screen.ok) throw new Error(screen.error);
+  screen.value.type(keys);
+};
+
+/** Keys typed the moment its row first says `word`, as you would type on it. Its new program says "resumed" before
+ *  the room takes keys, and the row said it then too: typed on it, 8 runs in 20 lost the key (2026-10-13). */
+export const typedOn = (h: Held, id: string, word: string, keys: string): void => {
+  const stop = h.bus.subscribe((e) => {
+    if (e.type !== 'task.alert' || e.taskId !== id || !e.detail.includes(word)) return;
+    stop();
+    typed(h, id, keys);
+  });
+};
+
+/** What a session's prompt hooks told the stand-in, one answer a line, as it keeps them beside its session (task row 123). */
+export const toldIn = (dir: string, session: string): string => {
+  const read = attempt(() => readFileSync(join(dir, 'sessions', `${session}.told`), 'utf8'));
+  return read.ok ? read.value : '';
+};

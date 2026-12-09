@@ -1,0 +1,145 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`the board-pane row-menu sheet > clay, 34 columns, inline confirmation golden 1`] = `
+[
+  "                                   | #9ca7a2 | #252530",
+  " #31 · ready · reviewed, no…       | #9ca7a2,#848c88 | #252530",
+  "                                   | #9ca7a2 | #252530",
+  " Merge into main?  ⏎ yes · esc no  | #9ca7a2,#ebf9f2 bold,#b7c2bd | #454f42,#444f41,#444e41,#434e40,#434d40,#424d40,#424d3f,#424c3f,#414c3e,#414b3e,#404b3d,#404a3d,#3f4a3c",
+  " land it on another branch         | #9ca7a2,#b7c2bd | #252530",
+  " open a pull request               | #9ca7a2,#b7c2bd | #252530",
+  "                                   | #9ca7a2 | #252530",
+  " changes                        d  | #9ca7a2,#b7c2bd,#848c88 | #252530",
+  " open in editor                 o  | #9ca7a2,#b7c2bd,#848c88 | #252530",
+  " copy branch name               b  | #9ca7a2,#b7c2bd,#848c88 | #252530",
+  "                                   | #9ca7a2 | #252530",
+  " remove from the crew              | #9ca7a2,#b7c2bd | #252530",
+  "                                   | #9ca7a2 | #252530",
+]
+`;
+
+exports[`the board-pane row-menu sheet > clay, 34 columns, menu golden 1`] = `
+[
+  "                                   | #9ca7a2 | #252530",
+  " #31 · ready · reviewed, no…       | #9ca7a2,#848c88 | #252530",
+  "                                   | #9ca7a2 | #252530",
+  " merge it                       m  | #9ca7a2,#ebf9f2 bold,#848c88 | #454f42,#444f41,#444e41,#434e40,#434d40,#424d40,#424d3f,#424c3f,#414c3e,#414b3e,#404b3d,#404a3d,#3f4a3c",
+  " land it on another branch         | #9ca7a2,#b7c2bd | #252530",
+  " open a pull request               | #9ca7a2,#b7c2bd | #252530",
+  "                                   | #9ca7a2 | #252530",
+  " changes                        d  | #9ca7a2,#b7c2bd,#848c88 | #252530",
+  " open in editor                 o  | #9ca7a2,#b7c2bd,#848c88 | #252530",
+  " copy branch name               b  | #9ca7a2,#b7c2bd,#848c88 | #252530",
+  "                                   | #9ca7a2 | #252530",
+  " remove from the crew              | #9ca7a2,#b7c2bd | #252530",
+  "                                   | #9ca7a2 | #252530",
+]
+`;
+
+exports[`the board-pane row-menu sheet > clay, 65 columns, inline confirmation golden 1`] = `
+[
+  "                                         | #9ca7a2 | #252530",
+  " #31 · ready · reviewed, no blockers     | #9ca7a2,#848c88 | #252530",
+  "                                         | #9ca7a2 | #252530",
+  " Merge into main?        ⏎ yes · esc no  | #9ca7a2,#ebf9f2 bold,#b7c2bd | #454f42,#444f42,#444f41,#444e41,#434e41,#434e40,#434d40,#424d3f,#424c3f,#414c3e,#404b3e,#404b3d,#3f4a3c",
+  " land it on another branch               | #9ca7a2,#b7c2bd | #252530",
+  " open a pull request                     | #9ca7a2,#b7c2bd | #252530",
+  "                                         | #9ca7a2 | #252530",
+  " changes                              d  | #9ca7a2,#b7c2bd,#848c88 | #252530",
+  " open in editor                       o  | #9ca7a2,#b7c2bd,#848c88 | #252530",
+  " copy branch name                     b  | #9ca7a2,#b7c2bd,#848c88 | #252530",
+  "                                         | #9ca7a2 | #252530",
+  " remove from the crew                    | #9ca7a2,#b7c2bd | #252530",
+  "                                         | #9ca7a2 | #252530",
+]
+`;
+
+exports[`the board-pane row-menu sheet > clay, 65 columns, menu golden 1`] = `
+[
+  "                                         | #9ca7a2 | #252530",
+  " #31 · ready · reviewed, no blockers     | #9ca7a2,#848c88 | #252530",
+  "                                         | #9ca7a2 | #252530",
+  " merge it                             m  | #9ca7a2,#ebf9f2 bold,#848c88 | #454f42,#444f42,#444f41,#444e41,#434e41,#434e40,#434d40,#424d3f,#424c3f,#414c3e,#404b3e,#404b3d,#3f4a3c",
+  " land it on another branch               | #9ca7a2,#b7c2bd | #252530",
+  " open a pull request                     | #9ca7a2,#b7c2bd | #252530",
+  "                                         | #9ca7a2 | #252530",
+  " changes                              d  | #9ca7a2,#b7c2bd,#848c88 | #252530",
+  " open in editor                       o  | #9ca7a2,#b7c2bd,#848c88 | #252530",
+  " copy branch name                     b  | #9ca7a2,#b7c2bd,#848c88 | #252530",
+  "                                         | #9ca7a2 | #252530",
+  " remove from the crew                    | #9ca7a2,#b7c2bd | #252530",
+  "                                         | #9ca7a2 | #252530",
+]
+`;
+
+exports[`the board-pane row-menu sheet > paper, 34 columns, inline confirmation golden 1`] = `
+[
+  "                                   | #645d54 | #fffdf9",
+  " #31 · ready · reviewed, no…       | #645d54,#7e766b | #fffdf9",
+  "                                   | #645d54 | #fffdf9",
+  " Merge into main?  ⏎ yes · esc no  | #645d54,#1e1b18 bold,#4b463f | #d6e8da,#d6e7da,#d6e7d9,#d5e7d9",
+  " land it on another branch         | #645d54,#4b463f | #fffdf9",
+  " open a pull request               | #645d54,#4b463f | #fffdf9",
+  "                                   | #645d54 | #fffdf9",
+  " changes                        d  | #645d54,#4b463f,#7e766b | #fffdf9",
+  " open in editor                 o  | #645d54,#4b463f,#7e766b | #fffdf9",
+  " copy branch name               b  | #645d54,#4b463f,#7e766b | #fffdf9",
+  "                                   | #645d54 | #fffdf9",
+  " remove from the crew              | #645d54,#4b463f | #fffdf9",
+  "                                   | #645d54 | #fffdf9",
+]
+`;
+
+exports[`the board-pane row-menu sheet > paper, 34 columns, menu golden 1`] = `
+[
+  "                                   | #645d54 | #fffdf9",
+  " #31 · ready · reviewed, no…       | #645d54,#7e766b | #fffdf9",
+  "                                   | #645d54 | #fffdf9",
+  " merge it                       m  | #645d54,#1e1b18 bold,#7e766b | #d6e8da,#d6e7da,#d6e7d9,#d5e7d9",
+  " land it on another branch         | #645d54,#4b463f | #fffdf9",
+  " open a pull request               | #645d54,#4b463f | #fffdf9",
+  "                                   | #645d54 | #fffdf9",
+  " changes                        d  | #645d54,#4b463f,#7e766b | #fffdf9",
+  " open in editor                 o  | #645d54,#4b463f,#7e766b | #fffdf9",
+  " copy branch name               b  | #645d54,#4b463f,#7e766b | #fffdf9",
+  "                                   | #645d54 | #fffdf9",
+  " remove from the crew              | #645d54,#4b463f | #fffdf9",
+  "                                   | #645d54 | #fffdf9",
+]
+`;
+
+exports[`the board-pane row-menu sheet > paper, 65 columns, inline confirmation golden 1`] = `
+[
+  "                                         | #645d54 | #fffdf9",
+  " #31 · ready · reviewed, no blockers     | #645d54,#7e766b | #fffdf9",
+  "                                         | #645d54 | #fffdf9",
+  " Merge into main?        ⏎ yes · esc no  | #645d54,#1e1b18 bold,#4b463f | #d6e8da,#d6e7da,#d6e7d9,#d5e7d9",
+  " land it on another branch               | #645d54,#4b463f | #fffdf9",
+  " open a pull request                     | #645d54,#4b463f | #fffdf9",
+  "                                         | #645d54 | #fffdf9",
+  " changes                              d  | #645d54,#4b463f,#7e766b | #fffdf9",
+  " open in editor                       o  | #645d54,#4b463f,#7e766b | #fffdf9",
+  " copy branch name                     b  | #645d54,#4b463f,#7e766b | #fffdf9",
+  "                                         | #645d54 | #fffdf9",
+  " remove from the crew                    | #645d54,#4b463f | #fffdf9",
+  "                                         | #645d54 | #fffdf9",
+]
+`;
+
+exports[`the board-pane row-menu sheet > paper, 65 columns, menu golden 1`] = `
+[
+  "                                         | #645d54 | #fffdf9",
+  " #31 · ready · reviewed, no blockers     | #645d54,#7e766b | #fffdf9",
+  "                                         | #645d54 | #fffdf9",
+  " merge it                             m  | #645d54,#1e1b18 bold,#7e766b | #d6e8da,#d6e7da,#d6e7d9,#d5e7d9",
+  " land it on another branch               | #645d54,#4b463f | #fffdf9",
+  " open a pull request                     | #645d54,#4b463f | #fffdf9",
+  "                                         | #645d54 | #fffdf9",
+  " changes                              d  | #645d54,#4b463f,#7e766b | #fffdf9",
+  " open in editor                       o  | #645d54,#4b463f,#7e766b | #fffdf9",
+  " copy branch name                     b  | #645d54,#4b463f,#7e766b | #fffdf9",
+  "                                         | #645d54 | #fffdf9",
+  " remove from the crew                    | #645d54,#4b463f | #fffdf9",
+  "                                         | #645d54 | #fffdf9",
+]
+`;

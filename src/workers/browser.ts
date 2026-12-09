@@ -1,0 +1,205 @@
+// **The browser is the daemon's, outside the jail** (tasks 2026-09-17 row 2, the design's capability table). "Run
+// it in the browser" was impossible by construction: `browse` was only a permission profile, no worker had a
+// browser, and the jail — `(deny network*)`, LaunchServices refused — stopped every one #77 tried to start:
+// sixteen launches, a Swift WKWebView, then jsdom as a fake, on g1, g3, #73 (3.5 M tokens), #74 and #77.
+//
+// So one headless Chromium runs **here**, started by the daemon, and a worker drives it through a tool
+// (`browser-tool.ts`): open, click, type, read the page, screenshot, console, network. The worker never runs a
+// browser binary (`harness/machine.ts` refuses it), never holds the owner's cookies — a fresh, ephemeral profile
+// per task — and never reaches a host the task was not granted: loopback, the hosts its brief names, the hosts
+// a permit of the owner's names (`harness/hosts.ts`), and nothing else; every other request is refused at the
+// page. Playwright's headless shell, installed once by `briefy setup browser` (~95 MB), is what runs it.
+import { existsSync, readdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+import type { Browser, BrowserContext, Page } from 'playwright-core';
+import { BROWSER } from '../core/budgets.js';
+import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
+import { lookScript } from '../browser/page-scripts.js';
+import { isLoopback } from '../core/hosts.js';
+import { pageControls } from './browser-controls.js';
+
+/** What a page did, one line each, newest last: what the worker reads back and the report can quote. */
+type Line = { readonly at: number; readonly text: string };
+
+export type BrowserSession = {
+  /** Navigate. The host must be granted; a refused host says which rule would permit it. */
+  readonly open: (url: string) => Promise<Result<string, string>>;
+  readonly click: (selector: string) => Promise<Result<string, string>>;
+  readonly type: (selector: string, text: string) => Promise<Result<string, string>>;
+  readonly select: (selector: string, label: string) => Promise<Result<string, string>>;
+  readonly controls: () => Promise<Result<string, string>>;
+  /** Where the page is now: what decides whether a press can change anything beyond this machine. */
+  readonly at: () => string;
+  /** The control a selector addresses, by its own words: the browser's accessible name (`ariaSnapshot`), else the
+   *  code name the look script gives a nameless icon (T6 row 2), else ''. Read before a press, never the selector. */
+  readonly control: (selector: string) => Promise<Result<string, string | { readonly missing: string }>>;
+  /** The page as text: its title, its URL, and the body's inner text, clipped. */
+  readonly text: () => Promise<Result<string, string>>;
+  /** A PNG written under `shots`, and its path: what a report shows. */
+  readonly screenshot: () => Promise<Result<string, string>>;
+  readonly console: () => readonly Line[];
+  readonly network: () => readonly Line[];
+  readonly close: () => Promise<void>;
+};
+
+export type SessionOptions = {
+  /** Whether a host may be reached from this task's page: loopback, the brief's hosts, the owner's permits. */
+  readonly allow: (host: string) => boolean;
+  /** What a refused host is told: the rule that would permit it, in the owner's grammar. */
+  readonly lift: (host: string) => string;
+  /** Where screenshots go: the worker's own facts directory, which its report can name. */
+  readonly shots: string;
+};
+
+/** The registry Playwright keeps its browsers in, from the path it would run the full build at; the headless shell
+ *  lives beside it under the same revision. `PLAYWRIGHT_BROWSERS_PATH` moves both, and `executablePath` reads it.
+ *  Playwright is loaded on this first look, never at boot: 35 MB the daemon does not hold until a page is asked for. */
+const registryOf = async (): Promise<{ readonly root: string; readonly revision: string } | null> => {
+  const { chromium } = await import('playwright-core');
+  const full = attempt(() => chromium.executablePath());
+  if (!full.ok) return null;
+  const build = full.value.split(/[\\/]/u).find((p) => /^chromium-\d+$/u.test(p));
+  if (build === undefined) return null;
+  const at = full.value.indexOf(build);
+  return { root: dirname(full.value.slice(0, at + build.length)), revision: build.slice('chromium-'.length) };
+};
+
+/** Playwright's own installer, for the copy installed under `root`. Found beside its `package.json`, which the
+ *  package still exports: from 1.63 its exports name no `cli.js`, so asking for that path threw and `briefy setup
+ *  browser` said no installer was there — from every checkout (CI, 2026-10-02). */
+export const installerOf = (root: string): string =>
+  join(dirname(createRequire(join(root, 'package.json')).resolve('playwright-core/package.json')), 'cli.js');
+
+/** The one thing `briefy setup browser` installs, where it is expected — or null, and the reason in words. */
+export const browserInstalled = async (): Promise<Result<string, string>> => {
+  const registry = await registryOf();
+  if (registry === null) return err('playwright-core cannot say where its browsers live');
+  const shell = join(registry.root, `chromium_headless_shell-${registry.revision}`);
+  const full = join(registry.root, `chromium-${registry.revision}`);
+  const found = [shell, full].find((dir) => existsSync(dir) && readdirSync(dir).length > 0);
+  return found === undefined ? err(`no headless Chromium at ${shell} — \`briefy setup browser\` installs one`) : ok(found);
+};
+
+const hostOf = (url: string): string => {
+  const parsed = attempt(() => new URL(url));
+  return parsed.ok ? parsed.value.hostname : '';
+};
+
+const keep = (lines: Line[], text: string): void => {
+  lines.push({ at: Date.now(), text });
+  if (lines.length > BROWSER.keptLines) lines.splice(0, lines.length - BROWSER.keptLines);
+};
+
+const clip = (text: string): string => (text.length <= BROWSER.textChars ? text : `${text.slice(0, BROWSER.textChars)}\n… (${String(text.length - BROWSER.textChars)} more characters)`);
+
+const said = async (act: () => Promise<string>): Promise<Result<string, string>> => {
+  const r = await tryCatch(act);
+  return r.ok ? ok(r.value) : err(r.error.message.split('\n')[0] ?? 'failed');
+};
+
+/** The page's state after an act, in one line: where it is and what it says. */
+const where = async (page: Page): Promise<string> => `${await page.title()} — ${page.url()}`;
+
+const wire = (page: Page, o: SessionOptions, logs: { readonly console: Line[]; readonly network: Line[] }): void => {
+  page.on('console', (m) => {
+    keep(logs.console, `${m.type()}: ${m.text()}`);
+  });
+  page.on('pageerror', (e) => {
+    keep(logs.console, `error: ${e.message}`);
+  });
+  page.on('response', (r) => {
+    keep(logs.network, `${String(r.status())} ${r.request().method()} ${r.url()}`);
+  });
+  page.on('requestfailed', (r) => {
+    keep(logs.network, `failed ${r.method()} ${r.url()} — ${r.failure()?.errorText ?? ''}`);
+  });
+  // Every request the page makes, not only the ones the worker asked for: a script that fetches a host the task
+  // was not granted is refused at the page, and the network log says so — the allowlist is the page's, not the URL bar's.
+  void page.route('**/*', (route) => {
+    const host = hostOf(route.request().url());
+    if (isLoopback(host) || o.allow(host)) return route.continue();
+    keep(logs.network, `refused ${route.request().method()} ${route.request().url()} — ${o.lift(host)}`);
+    return route.abort('blockedbyclient');
+  });
+};
+
+/** One session: one browser, one ephemeral context, one page. Opened on the first act, closed with the task. */
+export const openBrowserSession = async (o: SessionOptions): Promise<Result<BrowserSession, string>> => {
+  const installed = await browserInstalled();
+  if (!installed.ok) return installed;
+  const { chromium } = await import('playwright-core');
+  const launched = await tryCatch(async (): Promise<{ readonly browser: Browser; readonly context: BrowserContext; readonly page: Page }> => {
+    const browser = await chromium.launch({ headless: true });
+    const context = await browser.newContext({ viewport: { width: BROWSER.width, height: BROWSER.height } });
+    return { browser, context, page: await context.newPage() };
+  });
+  if (!launched.ok) return err(`the browser did not start: ${launched.error.message.split('\n')[0] ?? ''}`);
+  const { browser, page } = launched.value;
+  const logs: { readonly console: Line[]; readonly network: Line[] } = { console: [], network: [] };
+  wire(page, o, logs);
+  // The look script on every document, so a nameless control can still be named; a build without it names none.
+  const look = await lookScript();
+  if (look.ok) await page.addInitScript(look.value);
+  let shots = 0;
+  const controls = () => said(() => pageControls(page));
+  return ok({
+    open: (url) => {
+      const host = hostOf(url);
+      if (host === '') return Promise.resolve(err(`not a URL: ${url}`));
+      if (!isLoopback(host) && !o.allow(host)) return Promise.resolve(err(`${host} is not a host this task may reach — ${o.lift(host)}`));
+      return said(async () => {
+        await page.goto(url, { waitUntil: 'load', timeout: BROWSER.navigateMs });
+        return where(page);
+      });
+    },
+    click: (selector) => said(async () => {
+      await page.click(selector, { timeout: BROWSER.actMs, strict: selector.startsWith('role=') });
+      return where(page);
+    }),
+    at: () => page.url(),
+    control: async (selector) => {
+      const el = page.locator(selector).first();
+      const named = await said(async () => {
+        const aria = (await el.ariaSnapshot({ timeout: BROWSER.actMs })).split('\n')[0] ?? '';
+        const own = aria.replace(/^-\s*/u, '').trim();
+        if (/"[^"]+"/u.test(own)) return own;
+        const code = await el.evaluate((node) => {
+          const mark: unknown = Reflect.get(globalThis, '__briefyLook');
+          const fn: unknown = typeof mark === 'object' && mark !== null ? Reflect.get(mark, 'codeNameOf') : undefined;
+          const name: unknown = typeof fn === 'function' ? Reflect.apply(fn, mark, [node]) : '';
+          return typeof name === 'string' ? name : '';
+        });
+        return code === '' ? own : `${own.replace(/:$/u, '')} "${code}"`;
+      });
+      // A name that cannot be read still goes through the ordinary permission check.
+      // An absent target already had its full wait. A count is an immediate check.
+      if (!named.ok && await el.count().catch(() => undefined) === 0) return err({ missing: named.error });
+      return named;
+    },
+    type: (selector, text) => said(async () => {
+      await page.fill(selector, text, { timeout: BROWSER.actMs, strict: selector.startsWith('role=') });
+      return where(page);
+    }),
+    select: (selector, label) => said(async () => {
+      const chosen = await page.selectOption(selector, { label }, { timeout: BROWSER.actMs, strict: true });
+      return `${await where(page)}\nSelected ${JSON.stringify(label)} (value ${JSON.stringify(chosen[0])})`;
+    }),
+    controls,
+    text: () => said(async () => {
+      const [heading, body, choices] = await Promise.all([where(page), page.innerText('body'), controls()]);
+      return [heading, clip(body), choices.ok ? choices.value : ''].filter(Boolean).join('\n');
+    }),
+    screenshot: () => said(async () => {
+      shots += 1;
+      const path = join(o.shots, `shot-${String(shots)}.png`);
+      await page.screenshot({ path, fullPage: false });
+      return path;
+    }),
+    console: () => logs.console,
+    network: () => logs.network,
+    close: async () => {
+      await tryCatch(() => browser.close());
+    },
+  });
+};

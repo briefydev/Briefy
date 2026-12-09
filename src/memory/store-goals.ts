@@ -1,0 +1,134 @@
+// Goals on disk (A1): one row per commanded line — the plan the developer approved, and the state the AO drives it
+// through. Tasks point back with `goal_id`, so the board stays one table and the tree groups by it.
+import type { Db } from './db.js';
+import { attempt, type Result } from '../core/result.js';
+import type { RowHead, RowWork } from './rows.js';
+import { rowHead, rowWork, str } from './rows.js';
+import { guardLifecycle, lifecycleSources, LIFECYCLE, type LifecyclePatch } from '../core/lifecycle.js';
+
+/** The id is 'g1', 'g2', … — never a task id, so `/diff g1` and `/diff 1` can never mean the same thing. */
+export type GoalRow = RowHead &
+  RowWork & {
+    readonly line: string;
+    /** Raw persisted value, including an unrecognized value from another build or a damaged row. */
+    readonly state: string;
+    /** The plan as JSON, empty until the planner answers; what the card showed is what ran. */
+    readonly plan: string;
+    /** The commit the goal branch started at, so "what did this goal change" is one diff. */
+    readonly base: string | null;
+    /** The repo this goal belongs to (A8). */
+    readonly repo: string | null;
+    /** **The owner's own words that made it** (task row 102), kept as the door that filed it knew them: the line they
+     *  typed, the chat line a delegate answered, '' where nobody typed one. Never looked up by time — `/plan` was a
+     *  command turn, the lookup took the chat question before it, and the plan built the question. */
+    readonly owner: string;
+  };
+
+export type GoalPatch = Partial<Pick<GoalRow, 'state' | 'plan' | 'summary' | 'worktree' | 'branch' | 'base' | 'report' | 'repo' | 'landed' | 'gated' | 'owner'>> & LifecyclePatch;
+
+export type GoalStore = {
+  addGoal(line: string, owner?: string): Result<string, Error>;
+  updateGoal(id: string, patch: GoalPatch): Result<void, Error>;
+  goals(): Result<readonly GoalRow[], Error>;
+  /** **One goal's row, read by its key** (scale step 1): null where the store holds none. `goals()` read every goal,
+   *  plans and all, to find one. */
+  goal(id: string): Result<GoalRow | null, Error>;
+};
+
+/** One goal's row, or undefined where the store holds none — or cannot be read: what `taskIn` is for a task. */
+export const goalIn = (store: Pick<GoalStore, 'goal'>, goalId: string): GoalRow | undefined => {
+  const row = store.goal(goalId);
+  return row.ok ? (row.value ?? undefined) : undefined;
+};
+
+/** v39 (S2): what the merge gate passed — the same column tasks grew, for the same reason `landed` is on both (R7). */
+export const GOALS_V39: readonly string[] = ['ALTER TABLE goals ADD COLUMN gated TEXT'];
+
+/** v36 (task row 102): the owner's own words, with the goal they made. */
+export const GOALS_V36: readonly string[] = ["ALTER TABLE goals ADD COLUMN owner TEXT NOT NULL DEFAULT ''"];
+
+/** v28 (T72): the commit that landed this goal — the same column tasks grew, because a goal merges through the
+ *  same function and its undo reads the same field (R7). */
+export const GOALS_V28: readonly string[] = ['ALTER TABLE goals ADD COLUMN landed TEXT'];
+
+/** Added after v13 (A8): which repo this goal belongs to. */
+export const GOALS_V14: readonly string[] = ['ALTER TABLE goals ADD COLUMN repo TEXT'];
+
+/** v15, for goals, on the same rule as tasks: one repo in the store means the legacy rows are that repo's;
+ *  several means they are nobody's, and are stamped so rather than shown to everybody (§13). */
+export const GOALS_V15: readonly string[] = [
+  "UPDATE goals SET repo = COALESCE((SELECT r FROM (SELECT DISTINCT repo AS r FROM goals WHERE repo IS NOT NULL) WHERE (SELECT COUNT(DISTINCT repo) FROM goals WHERE repo IS NOT NULL) = 1), '') WHERE repo IS NULL",
+];
+
+/** Added after v9 (the goal's own branch, A2): additive, like every step — an upgrade never drops a board. */
+export const GOALS_V10: readonly string[] = [
+  'ALTER TABLE goals ADD COLUMN worktree TEXT',
+  'ALTER TABLE goals ADD COLUMN branch TEXT',
+  'ALTER TABLE goals ADD COLUMN base TEXT',
+  'ALTER TABLE goals ADD COLUMN report TEXT',
+];
+
+/** Added after v8, additive as every step is: an upgrade never drops a developer's board. */
+export const GOALS_V9: readonly string[] = [
+  "CREATE TABLE IF NOT EXISTS goals (id TEXT PRIMARY KEY, at INTEGER NOT NULL, updated_at INTEGER NOT NULL, line TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'planning', plan TEXT NOT NULL DEFAULT '', summary TEXT NOT NULL DEFAULT '')",
+  'ALTER TABLE tasks ADD COLUMN goal_id TEXT',
+  'ALTER TABLE tasks ADD COLUMN depends_on TEXT',
+];
+
+const goalRow = (row: Record<string, unknown>): GoalRow => ({
+  ...rowHead(row),
+  ...rowWork(row),
+  line: String(row['line']),
+  state: String(row['state']),
+  plan: String(row['plan']),
+  base: str(row['base']),
+  repo: str(row['repo']),
+  owner: str(row['owner']) ?? '',
+});
+
+/** The columns a patch may set, in the order the update names them. */
+const PATCHED = ['state', 'plan', 'summary', 'worktree', 'branch', 'base', 'report', 'repo', 'landed', 'gated', 'owner'] as const;
+
+/** The `upkeep` mark holding the highest goal number ever made, as `short-jobs.ts TASK_HIGH` does for tasks: a goal's
+ *  rows gone never hand its id to the next one. */
+const GOAL_HIGH = 'goal_high';
+
+/** v70: the mark starts above every goal a row, a task or an event names, and every goal made raises it. */
+export const GOALS_HIGH_V70: readonly string[] = [
+  `INSERT INTO upkeep (name, value) SELECT '${GOAL_HIGH}', COALESCE(MAX(n), 0) FROM (SELECT MAX(CAST(SUBSTR(id, 2) AS INTEGER)) AS n FROM goals WHERE id GLOB 'g[0-9]*' UNION ALL SELECT MAX(CAST(SUBSTR(goal_id, 2) AS INTEGER)) FROM tasks WHERE goal_id GLOB 'g[0-9]*' UNION ALL SELECT MAX(CAST(SUBSTR(json_extract(body, '$.goalId'), 2) AS INTEGER)) FROM events WHERE json_extract(body, '$.goalId') GLOB 'g[0-9]*' UNION ALL SELECT value FROM upkeep WHERE name = '${GOAL_HIGH}') WHERE true ON CONFLICT (name) DO UPDATE SET value = MAX(value, excluded.value)`,
+  `CREATE TRIGGER goals_high AFTER INSERT ON goals WHEN NEW.id GLOB 'g[0-9]*' BEGIN
+    INSERT INTO upkeep (name, value) VALUES ('${GOAL_HIGH}', CAST(SUBSTR(NEW.id, 2) AS INTEGER)) ON CONFLICT (name) DO UPDATE SET value = MAX(value, excluded.value);
+  END`,
+];
+
+export const goalStore = (db: Db): GoalStore => {
+  const insert = db.prepare('INSERT INTO goals (id, at, updated_at, line, owner) VALUES (?, ?, ?, ?, ?)');
+  const nextId = db.prepare(`SELECT MAX(COALESCE(MAX(CAST(SUBSTR(id, 2) AS INTEGER)), 0), COALESCE((SELECT value FROM upkeep WHERE name = '${GOAL_HIGH}'), 0)) + 1 AS next FROM goals WHERE id GLOB 'g[0-9]*'`);
+  const select = db.prepare('SELECT * FROM goals ORDER BY at ASC');
+  const selectOne = db.prepare('SELECT * FROM goals WHERE id = ?');
+  const update = db.prepare('UPDATE goals SET state = COALESCE(?, state), plan = COALESCE(?, plan), summary = COALESCE(?, summary), worktree = COALESCE(?, worktree), branch = COALESCE(?, branch), base = COALESCE(?, base), report = COALESCE(?, report), repo = COALESCE(?, repo), landed = COALESCE(?, landed), gated = COALESCE(?, gated), owner = COALESCE(?, owner), updated_at = ? WHERE id = ? AND (? IS NULL OR state IN (SELECT value FROM json_each(?)))');
+  const read = (id: string): GoalRow | null => {
+    const row = selectOne.get(id);
+    return row === undefined ? null : goalRow(row);
+  };
+  return {
+    addGoal: (line, owner = '') =>
+      attempt(() => {
+        const id = `g${String(Number(nextId.get()?.['next'] ?? 1))}`;
+        insert.run(id, Date.now(), Date.now(), line, owner);
+        return id;
+      }),
+    updateGoal: (id, p) =>
+      attempt(() => {
+        const allowed = lifecycleSources('goal', p.state, p.fromStates);
+        const sources = allowed === null ? null : JSON.stringify(allowed);
+        if (Number(update.run(...PATCHED.map((k) => p[k] ?? null), Date.now(), id, sources, sources).changes) === 0) {
+          const row = read(id);
+          guardLifecycle('goal', row?.state ?? LIFECYCLE.goal.initial, p.state, p.fromStates);
+          if (row !== null) throw new Error(`goal ${id} changed during its update`);
+        }
+      }),
+    goals: () => attempt(() => select.all().map(goalRow)),
+    goal: (id) => attempt(() => read(id)),
+  };
+};

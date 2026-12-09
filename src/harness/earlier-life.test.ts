@@ -1,0 +1,110 @@
+// What an earlier life left is given back, and nothing else (task rows 83 and 86): the daemon's own temp folders a day
+// on, the run folders before this life makes any, a log past its cap, and a spent task's screenshots and old drops.
+import { describe, expect, it } from 'vitest';
+import { afterBoot, clearRunFiles, sweepTempLeftovers, trimLogs } from './earlier-life.js';
+import { filedTask, freshStore } from './fixture.js';
+import { WORKER } from '../core/budgets.js';
+import { tempDir } from '../workers/fixture.js';
+import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { keeperFiles } from '../workers/keeper-identity.js';
+
+/** A day and a second after now: read once the folders are made, so each of them is older than the day. */
+const dayOn = (): number => Date.now() + 86_400_000 + 1000;
+
+describe('the temp dir an earlier life left', () => {
+  it('loses a checkout and a probe a day old, and keeps everything else', async () => {
+    const dir = await tempDir();
+    const made = ['briefy-checkout-AbC123', 'briefy-inspect-XyZ789', 'briefy-review-Q1w2E3', 'someone-elses'];
+    for (const name of made) mkdirSync(join(dir, name, 'app'), { recursive: true });
+    expect([...(await sweepTempLeftovers(dir, dayOn()))].sort()).toEqual(['briefy-checkout-AbC123', 'briefy-inspect-XyZ789']);
+    expect(made.map((name) => existsSync(join(dir, name)))).toEqual([false, false, true, true]);
+  });
+
+  it('leaves one made within the day: a film or a gate may still run in it', async () => {
+    const dir = await tempDir();
+    mkdirSync(join(dir, 'briefy-checkout-Now001', 'app'), { recursive: true });
+    expect(await sweepTempLeftovers(dir)).toEqual([]);
+    expect(existsSync(join(dir, 'briefy-checkout-Now001', 'app'))).toBe(true);
+  });
+});
+
+describe('what a run keeps in the home while it lives', () => {
+  it('preserves profile folders behind linked run and aged-cleanup roots', async () => {
+    const home = await tempDir(), outside = await tempDir(), store = freshStore();
+    const profiles = ['tmp', 'drops'].map((name) => join(outside, name, 'codex', 'briefy'));
+    for (const [index, name] of ['tmp', 'drops'].entries()) {
+      const profile = profiles[index];
+      if (profile === undefined) throw new Error('missing synthetic profile');
+      mkdirSync(profile, { recursive: true });
+      writeFileSync(join(profile, 'auth.json'), 'synthetic sign-in');
+      symlinkSync(join(profile, '..'), join(home, name));
+    }
+    try {
+      await clearRunFiles(home);
+      await afterBoot({ store, home, tmp: join(home, 'unused'), now: Date.now() + (WORKER.reclaimAfterDays + 1) * 86_400_000 });
+      expect(profiles.map((profile) => existsSync(join(profile, 'auth.json')))).toEqual([true, true]);
+      expect(profiles.map((profile) => readFileSync(join(profile, 'auth.json'), 'utf8'))).toEqual(['synthetic sign-in', 'synthetic sign-in']);
+    } finally { store.close(); }
+  });
+
+  it('keeps the live holder’s hook answers, jail launchers and proxy bridges', async () => {
+    const home = await tempDir();
+    const files = ['answers/room-1/a.ans', 'jails/room-1.sh', 'bridge/egress-4100/s', 'tmp/room-1/kept', 'mcp/dead-token'];
+    for (const file of files) { mkdirSync(join(home, file, '..'), { recursive: true }); writeFileSync(join(home, file), 'x'); }
+    expect(await clearRunFiles(home, keeperFiles({ pids: [1], from: [], older: [], lost: [], blind: false }))).toBe(1);
+    // A holder that did not answer the boot's probe may still use them all (scale step 3): kept as for a live one.
+    expect(keeperFiles({ pids: [], from: [], older: [], lost: ['the room holder did not answer'], blind: true })).toEqual(keeperFiles({ pids: [1], from: [], older: [], lost: [], blind: false }));
+    expect(files.map((file) => existsSync(join(home, file)))).toEqual([true, true, true, true, false]);
+  });
+
+  it('is cleared before this life makes any, and the folders themselves stay', async () => {
+    const home = await tempDir();
+    const made = ['ptys/room-1.fifo', 'ptys/room-1.tty', 'jails/codex-3.sh', 'mcp/token.json', 'bridge/4100/s', 'tmp/task-1/temp', 'shots/7/a.png'];
+    for (const file of made) {
+      mkdirSync(join(home, file, '..'), { recursive: true });
+      writeFileSync(join(home, file), 'x');
+    }
+    expect(await clearRunFiles(home, keeperFiles({ pids: [], from: [], older: [], lost: [], blind: false }))).toBe(6);
+    expect(made.map((file) => existsSync(join(home, file)))).toEqual([false, false, false, false, false, false, true]);
+    expect(['ptys', 'jails', 'mcp', 'bridge', 'tmp'].every((dir) => existsSync(join(home, dir)))).toBe(true);
+  });
+});
+
+describe('a log', () => {
+  it('past its cap is cut back to its newest lines, whole; one under it is left as it is', async () => {
+    const dir = await tempDir();
+    const [big, small] = [join(dir, 'daemon.log'), join(dir, 'client.log')];
+    writeFileSync(big, Array.from({ length: 100 }, (_, i) => `line ${String(i)}`).join('\n') + '\n');
+    writeFileSync(small, 'one line\n');
+    expect(trimLogs([big, small, join(dir, 'none.log')], { cap: 500, keep: 100 })).toEqual([big]);
+    const kept = readFileSync(big, 'utf8');
+    expect(kept.length).toBeLessThanOrEqual(100);
+    expect(kept.startsWith('line ')).toBe(true);
+    expect(kept.endsWith('line 99\n')).toBe(true);
+    expect(readFileSync(small, 'utf8')).toBe('one line\n');
+  });
+});
+
+describe('behind the boot', () => {
+  it('removes a spent task’s screenshots, old drops and old copies of the chat’s edits, and keeps a task at work, a recent one and a folder no row names', async () => {
+    const home = await tempDir();
+    const store = freshStore();
+    const ids = Object.fromEntries(['merged', 'done', 'running'].map((state) => [state, filedTask({ store }, state, { state })]));
+    for (const id of Object.values(ids)) mkdirSync(join(home, 'shots', id), { recursive: true });
+    mkdirSync(join(home, 'shots', 'nobody'), { recursive: true });
+    mkdirSync(join(home, 'drops'), { recursive: true });
+    writeFileSync(join(home, 'drops', '1-shot.png'), 'png');
+    mkdirSync(join(home, 'edits'), { recursive: true });
+    writeFileSync(join(home, 'edits', 'c0ffee'), 'README as it was');
+    const weekOn = Date.now() + (WORKER.reclaimAfterDays + 1) * 86_400_000;
+    expect(await afterBoot({ store, home, tmp: home, now: Date.now() })).toEqual([]);
+    const lines = await afterBoot({ store, home, tmp: home, now: weekOn });
+    expect(lines.some((l) => l.includes('screenshots of 2 tasks'))).toBe(true);
+    expect(readdirSync(join(home, 'shots')).sort()).toEqual([ids['running'], 'nobody'].sort());
+    expect(readdirSync(join(home, 'drops'))).toEqual([]);
+    // A copy of a file the chat changed (task row 99): a week on, nobody undoes that change.
+    expect(lines.some((l) => l.includes('the copies of 1 file the chat changed'))).toBe(true);
+    expect(readdirSync(join(home, 'edits'))).toEqual([]);
+  });
+});

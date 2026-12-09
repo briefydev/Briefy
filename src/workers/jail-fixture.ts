@@ -1,0 +1,62 @@
+// A test inside one of Briefy's own jails (2026-10-13): a goal's check and a worker's own test run both run this suite
+// in one, and the jail marks what it runs (`jail-backend.ts JAILED`), as Codex marks its own (`CODEX_SANDBOX`).
+import { spawn } from 'node:child_process';
+import { it } from 'vitest';
+import type { z } from 'zod';
+import { attempt } from '../core/result.js';
+import { ended as unreaped } from '../pid.js';
+import { JAILED, socketScratch } from './jail-backend.js';
+
+/** Whether this run is inside a Briefy jail: the mark it set, whichever backend. */
+export const insideJail = (env: NodeJS.ProcessEnv = process.env): boolean => (env[JAILED] ?? '') !== '';
+
+/** **A test that needs the machine itself**: a jail inside the jail (macOS refuses one under any rule but `allow
+ *  default`), a terminal, `ps` (setuid root), a socket outside private scratch, Docker's socket, the home. It skips inside a jail, so in
+ *  the merge gate's jailed checks too; it runs on the host in `scripts/gate.sh --full`, the full run `.githooks/pre-push`
+ *  starts after a push to dev or main. */
+export const onHost = it.skipIf(insideJail());
+
+/** Only a socket fixture using mkdtemp(tmpdir()), with no host process, terminal or nested sandbox. A lease's
+ *  scratch opt-in runs it under the real jail; an old jail without that grant keeps it skipped. No permission mock. */
+export const onSocket = it.skipIf(insideJail() && socketScratch() === undefined);
+
+/** The only PID-based signal in tests: an absent or malformed PID must never address the runner's process group. */
+const checkedPid = (pid: number | undefined): number => {
+  if (pid === undefined || !Number.isSafeInteger(pid) || pid <= 1) throw new RangeError('test signal requires an integer pid above 1');
+  return pid;
+};
+export const signalPid = (pid: number | undefined, signal?: string | number): true => process.kill(checkedPid(pid), signal);
+
+/** An explicitly selected group, validated before negation so zero never signals the test runner's own group. */
+export const signalGroup = (pgid: number | undefined, signal?: string | number): true => process.kill(-checkedPid(pgid), signal);
+
+/** What `program`, run by this runtime in a process of its own, printed as JSON, read by `schema`: `args` follow it,
+ *  so `process.argv[1]` is the first. An exit but 0, or a word on stderr, fails it. What an `onHost` case runs beside
+ *  itself where it needs writers on one store at once, as the daemon and `briefy memory` may be. */
+export const ranAlone = <T>(program: string, args: readonly string[], schema: z.ZodType<T>): Promise<T> =>
+  new Promise<T>((resolve, reject) => {
+    const child = spawn(process.execPath, ['-e', program, ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
+    let output = '';
+    let error = '';
+    child.stdout.on('data', (chunk: Buffer) => { output += chunk.toString(); });
+    child.stderr.on('data', (chunk: Buffer) => { error += chunk.toString(); });
+    child.once('error', reject);
+    child.once('exit', (code) => {
+      if (code !== 0 || error !== '') reject(new Error(`a program run alone exited ${String(code)}: ${error}`));
+      else {
+        const parsed = schema.safeParse(JSON.parse(output));
+        if (parsed.success) resolve(parsed.data);
+        else reject(parsed.error);
+      }
+    });
+  });
+
+const answers = (pid: number): boolean => attempt(() => signalPid(pid, 0)).ok;
+/** Whether the process `pid` has ended: a signal 0 sent to it fails, or it is a zombie no parent has collected yet,
+ *  which still answers one (`pid.ts ended`) — a runner whose sh a group kill took first waits so on launchd
+ *  (check-lane.test, 2026-10-28). What an `onHost` case asks of a process it ran.
+ *
+ *  The signal is asked again after the table: a zombie collected between the two readings answered the first and
+ *  has no row, which read as alive, and a case's cleanup then killed it and failed ESRCH (raw-tools.test, 2026-11-18). */
+export const ended = (pid: number | undefined): boolean =>
+  pid === undefined || !answers(pid) || unreaped(pid) || !answers(pid);

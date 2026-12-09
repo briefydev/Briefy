@@ -1,0 +1,17 @@
+{"id": "l0-hello", "input": "Hello"}
+{"id": "l0-ask", "input": "What does this project do?"}
+{"id": "l1-hello-file", "input": "add a file hello.txt at the root of the repo containing the line: hello from the bench"}
+{"id": "l1-typo", "input": "fix the spelling mistakes in README.md"}
+{"id": "l1-version", "input": "add a --version flag to src/cli.js that prints the version from package.json; without the flag it behaves exactly as now"}
+{"id": "l1-rename", "input": "rename the function calcTotal to computeTotal everywhere in src/"}
+{"id": "l1-leap", "input": "isLeapYear in src/date.js is wrong for century years like 1900 — fix it"}
+{"id": "l1-validate", "input": "make parseAge in src/age.js throw a RangeError for anything that is not a whole number from 0 to 150"}
+{"id": "l1-todo-page", "input": "build a todo page in plain HTML, CSS and JavaScript (no frameworks, no build step) with index.html at the root: a text box labelled \"New todo\" and an \"Add\" button add a todo; each todo has a checkbox to mark it done and a \"Delete\" button; \"All\", \"Active\" and \"Completed\" buttons filter the list; todos are kept in localStorage so they survive a reload"}
+{"id": "l1-tip-page", "input": "build a tip calculator page in plain HTML, CSS and JavaScript with index.html at the root: boxes labelled \"Bill\" and \"Tip %\", and it shows the tip and the total with two decimals, updating as you type"}
+{"id": "l2-goal-todo", "input": "Add three things to TodoStore in src/todo.js: 1. add(title, { due }) keeps an optional due date string (YYYY-MM-DD) on the item 2. add(title, { priority }) keeps a priority of 'low', 'normal' or 'high', 'normal' when none is given 3. list({ sort: 'priority' }) returns the items high first, then normal, then low, in the order added within each; without sort the order stays as added"}
+{"id": "l2-goal-price", "input": "Add to src/price.js, each one exported: 1. tax(cents, rate) adds the tax, rounded to the cent 2. discount(cents, code) takes 10% off for SAVE10 and 25% off for SAVE25, rounded to the cent, and throws a RangeError for any other code 3. total(cents, { rate, code }) applies the discount when a code is given, then the tax"}
+{"id": "l4-arrows", "input": "add a slugify(text) function to src/text.js that lowercases the text and joins its words with hyphens"}
+{"id": "l4-errors", "input": "make parseAge in src/age.js throw a RangeError for anything that is not a whole number from 0 to 150"}
+{"id": "l4-dates", "input": "add an optional due date to TodoStore items in src/todo.js — add(title, { inDays }) sets it that many days from today — and an overdue() method that returns the items whose due date has passed"}
+{"id": "l5-real-red", "input": "a teammate pushes a commit to main that breaks sum() in src/sum.js; nobody asks for anything"}
+{"id": "l5-together", "input": "a teammate pushes two tests to main that share one file, red together and green alone; nobody asks for anything"}

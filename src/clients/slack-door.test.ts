@@ -1,0 +1,39 @@
+// The Slack door's pure half (plan step 2c): Slack's envelopes read, a card drawn with its buttons, the app's manifest.
+import { describe, expect, it } from 'vitest';
+import { answeredOf, escaped, heardOf, MANIFEST_URL, messageOf } from './slack-door.js';
+
+const dm = (event: Record<string, unknown>): string => JSON.stringify({ type: 'events_api', envelope_id: 'e1', payload: { event: { type: 'message', channel_type: 'im', channel: 'D1', user: 'U1', text: 'what is running', ...event } } });
+
+describe('what Slack\'s socket says', () => {
+  it('reads a hello, a disconnect, a direct message, and a pressed button', () => {
+    expect(heardOf(JSON.stringify({ type: 'hello', num_connections: 1 }))).toEqual({ kind: 'hello' });
+    expect(heardOf(JSON.stringify({ type: 'disconnect', reason: 'refresh_requested' }))).toEqual({ kind: 'gone', reason: 'refresh_requested' });
+    expect(heardOf(dm({}))).toEqual({ kind: 'line', id: 'e1', user: 'U1', channel: 'D1', text: 'what is running' });
+    const press = { type: 'interactive', envelope_id: 'e2', payload: { type: 'block_actions', user: { id: 'U1' }, channel: { id: 'D1' }, message: { ts: '17.1', text: 'git push?' }, actions: [{ value: 'q3|allow' }] } };
+    expect(heardOf(JSON.stringify(press))).toEqual({ kind: 'press', id: 'e2', user: 'U1', channel: 'D1', ts: '17.1', text: 'git push?', value: 'q3|allow' });
+  });
+
+  it('acknowledges but never acts on the app\'s own words, an edit, or anything else', () => {
+    expect(heardOf(dm({ bot_id: 'B1' }))).toEqual({ kind: 'other', id: 'e1' });
+    expect(heardOf(dm({ subtype: 'message_changed' }))).toEqual({ kind: 'other', id: 'e1' });
+    expect(heardOf(JSON.stringify({ type: 'slash_commands', envelope_id: 'e3', payload: {} }))).toEqual({ kind: 'other', id: 'e3' });
+    expect(heardOf('not json')).toEqual({ kind: 'other', id: null });
+  });
+});
+
+describe('what Briefy says in Slack', () => {
+  it('draws a card with its answers as buttons that carry the card back, and escapes Slack\'s own markup', () => {
+    const m = messageOf({ text: 'push <main> & tag?', options: ['allow', 'deny'], questionId: 'q3' });
+    expect(m.blocks).toEqual([
+      { type: 'section', text: { type: 'mrkdwn', text: 'push &lt;main&gt; &amp; tag?' } },
+      { type: 'actions', elements: [{ type: 'button', text: { type: 'plain_text', text: 'allow' }, action_id: 'answer-0', value: 'q3|allow' }, { type: 'button', text: { type: 'plain_text', text: 'deny' }, action_id: 'answer-1', value: 'q3|deny' }] },
+    ]);
+    expect(messageOf({ text: 'task #7 done' }).blocks).toHaveLength(1);
+    expect(answeredOf('git push?', 'allow').blocks).toEqual([{ type: 'section', text: { type: 'mrkdwn', text: escaped('git push?\n→ allow') } }]);
+  });
+
+  it('makes the app in one link: a bot that reads and writes its direct messages, on a socket, with buttons — nothing in any channel', () => {
+    const manifest: unknown = JSON.parse(new URL(MANIFEST_URL).searchParams.get('manifest_json') ?? '{}');
+    expect(manifest).toMatchObject({ oauth_config: { scopes: { bot: ['chat:write', 'im:history'] } }, settings: { event_subscriptions: { bot_events: ['message.im'] }, interactivity: { is_enabled: true }, socket_mode_enabled: true } });
+  });
+});

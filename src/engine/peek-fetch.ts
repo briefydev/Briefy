@@ -1,0 +1,75 @@
+// A finished task's first changed lines, for its card (task row 62, 2026-10-04). The conversation said `#1 done ·
+// d diff · m merge` and the change itself was a key away, in a pane that takes the screen: what you were asked to
+// merge was the one thing the room did not show. Each card that waits on a merge reads its change once, with the
+// same `task.hunks` call the diff pane opens on (`harness/branch-diff.ts hunksAnswer`, the list and the files that
+// fit), and keeps the first file's first changed lines (`screens/task-card.ts peekOf`).
+//
+// **Once per attachment, newest first, and never into another repo** (the R20 review): what was asked is kept per
+// attachment as the timeline's reads are (`timeline-fetch.ts`). Only the newest few cards are read: an attach onto
+// a long conversation asked for every finished task's diff at once. An answer that fails is not asked again; the
+// card simply draws without its peek. **Routed as the refresh routes** (task row 112): an answer for
+// a project since left goes into that project's cache, and the call is the one the diff pane waits on when both read
+// the same task at once (`effects.ts`, `attached-reads.ts sharedCalls`). Peeks stay only while that project's
+// retained conversation or cards name their task, including when a delayed answer reaches its cache.
+import type { Client } from '../ui/client.js';
+import type { Extra } from '../ui/live.js';
+import { reviewAnswer } from '../ui/review-wire.js';
+import type { Screen } from '../ui/state.js';
+import { totalsOf } from '../ui/screens/diff.js';
+import { lockSaid } from '../core/changes.js';
+import { peekOf, readyTasks } from '../ui/screens/task-card.js';
+import { askedFrom, oncePerAttachment, type Routed } from './attached-reads.js';
+
+/** The cards read on one attachment, newest first: the ones a person is looking at. */
+const PEEKS_READ = 3;
+
+type Deps = Pick<Routed<Extra>, 'setExtra' | 'asked'> & {
+  readonly client: Pick<Client, 'call'>;
+  readonly state: () => { readonly screen: Screen; readonly attached_seq: number; readonly extra: Extra; readonly attached: { readonly repo: string } };
+  readonly changed: () => void;
+};
+
+/** Retention follows every remaining reference, not the three newest cards selected for reading. */
+export const peeksKept = (peeks: Extra['peeks'], screen: Screen, repo: string): Extra['peeks'] => {
+  const entries = Object.entries(peeks);
+  if (entries.length === 0) return peeks;
+  const tasks = new Set([
+    ...screen.lines.flatMap((l) => l.kind === 'pair' && l.task !== undefined ? [l.task] : l.kind === 'compiled' ? [l.taskId] : []),
+    ...[...screen.questions, ...screen.closing].flatMap((q) => q.taskId !== undefined && (q.repo === undefined || q.repo === repo) ? [q.taskId] : []),
+  ]);
+  const kept = entries.filter(([taskId]) => tasks.has(taskId));
+  return kept.length === entries.length ? peeks : Object.fromEntries(kept);
+};
+
+export const peekEffect = (d: Deps): (() => void) => {
+  const attachment = (): number => d.state().attached_seq;
+  // An answer lands where it was asked for: on screen, in the cache of the project left, or nowhere after a reconnect.
+  const read = (taskId: string): void => {
+    const to = askedFrom(d);
+    void d.client.call('task.hunks', { taskId }).then((r) => {
+      const shaped = reviewAnswer.safeParse(r.ok ? r.value : null);
+      const first = shaped.success ? shaped.data.hunks[0] : undefined;
+      if (!shaped.success || first === undefined) return;
+      const listed = shaped.data.files;
+      const counted = listed === undefined ? peekOf(first, 1) : peekOf(first, listed.length, totalsOf(listed));
+      const locks = lockSaid(shaped.data.quiet ?? []);
+      const peek = locks === '' ? counted : { ...counted, locks };
+      if (to.put((x) => {
+        const peeks = { ...x.peeks, [taskId]: peek };
+        const now = d.state();
+        return { ...x, peeks: to.here() ? peeksKept(peeks, now.screen, now.attached.repo) : peeks };
+      })) d.changed();
+    });
+  };
+  const fetch = oncePerAttachment({ seq: attachment, wanted: () => readyTasks(d.state().screen.lines).slice(-PEEKS_READ), read });
+  let previous: { readonly screen: Screen; readonly peeks: Extra['peeks'] } | null = null;
+  return () => {
+    const { screen, extra, attached } = d.state();
+    if (previous?.screen !== screen || previous.peeks !== extra.peeks) {
+      const peeks = peeksKept(extra.peeks, screen, attached.repo);
+      previous = { screen, peeks };
+      if (peeks !== extra.peeks) d.setExtra((x) => ({ ...x, peeks }));
+    }
+    fetch();
+  };
+};

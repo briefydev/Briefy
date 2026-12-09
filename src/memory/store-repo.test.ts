@@ -1,0 +1,552 @@
+// The events a view replays are the ones its bus stamped (2026-09-21): a bare folder is keyed '' in the store
+// and stamped by its folder on the bus, and reading '' as "no filter" opened it on every repo's transcript.
+import { describe, expect, it, vi } from 'vitest';
+import { fakeDone, preparedDone } from '../harness/completion-fixture.js';
+import { freshStore } from '../harness/fixture.js';
+import { join } from 'node:path';
+import { tempDir } from '../workers/fixture.js';
+import { openDb } from './db.js';
+import { openStore, type Store, type TaskPatch, type TaskRow } from './store.js';
+import { forRepo } from './store-repo.js';
+import { taskStore } from './store-tasks.js';
+import { SCOPES } from './store-events.js';
+import type { Stamped } from '../core/events.js';
+import type { Result } from '../core/result.js';
+import { boardHandlers } from '../harness/board-list.js';
+
+const reads = vi.hoisted(() => ({ rows: 0, queries: 0, indexRows: 0, indexQueries: 0, bulkBodies: 0, failWrites: false }));
+const expectTaskReads = (rows: number, queries = rows): void => { expect([reads.rows, reads.queries]).toEqual([rows, queries]); };
+const completeMeasured = (complete: () => Result<void, Error>): void => {
+  expect(complete().ok).toBe(true);
+  expectTaskReads(2);
+  reads.rows = reads.queries = 0;
+};
+const snapshot = vi.hoisted(() => ({ after: (): void => undefined }));
+vi.mock('./db.js', async (load) => {
+  const real = await load<typeof import('./db.js')>();
+  return { ...real, openDb: (path: string) => {
+    const db = real.openDb(path);
+    return { ...db, prepare: (sql: string): ReturnType<typeof db.prepare> => {
+      const s = db.prepare(sql);
+      if (sql.startsWith('UPDATE tasks SET') || sql === 'DELETE FROM tasks WHERE id = ?' || sql.startsWith('DELETE FROM events')) return { ...s, run: (...p) => {
+        if (reads.failWrites) throw new Error('task write refused');
+        return s.run(...p);
+      } };
+      const task = /SELECT\b.*\bFROM tasks\b/isu.test(sql);
+      if (!task && !/SELECT\b.*\bFROM task_keys\b/isu.test(sql)) return s;
+      const count = (n: number): void => {
+        if (task) { reads.rows += n; reads.queries += 1; }
+        else { reads.indexRows += n; reads.indexQueries += 1; }
+      };
+      return { ...s,
+        all: (...p) => { const rows = s.all(...p); count(rows.length); if (task) reads.bulkBodies += rows.filter((r) => Object.hasOwn(r, 'report')).length; if (sql.includes('ORDER BY at ASC, rowid ASC')) snapshot.after(); return rows; },
+        get: (...p) => { const row = s.get(...p); count(Number(row !== undefined)); return row; },
+      };
+    } };
+  } };
+});
+
+const A = '/r/api';
+const B = '/r/site';
+const BARE = '/home/f_test';
+const TYPES = ['turn.started'];
+const TAIL = 10;
+
+const turn = (seq: number, input: string, repo?: string): Stamped => ({ type: 'turn.started', turnId: `t${String(seq)}`, kind: 'chat', input, seq, at: seq, ...(repo === undefined ? {} : { repo }) });
+
+const inputs = (rows: ReturnType<ReturnType<typeof freshStore>['recent']>): readonly string[] => (rows.ok ? rows.value.map((e) => ('input' in e ? String(e.input) : '')) : ['unreadable']);
+const nextOf = (value: unknown): unknown => typeof value === 'object' && value !== null && 'next' in value ? value.next : null;
+const taskFrom = (rows: Result<readonly TaskRow[], Error>, id: string): TaskRow => {
+  if (!rows.ok) throw rows.error;
+  const row = rows.value.find((r) => r.id === id);
+  if (row === undefined) throw new Error(`task #${id} missing from listing`);
+  return row;
+};
+const countsOf = (store: Store) => {
+  const rows = store.taskCounts();
+  if (!rows.ok) throw rows.error;
+  return new Map(rows.value.map((r) => [`${r.repo}:${r.state}:${String(r.review)}`, { n: r.n, until: r.until }]));
+};
+const expectEmptyTasks = (store: Store): void => {
+  expect(store.tasks()).toEqual({ ok: true, value: [] });
+  expect(store.taskCounts()).toEqual({ ok: true, value: [] });
+  expect(store.taskOutcomes(A)).toEqual({ ok: true, value: new Map() });
+};
+const filedHistory = async (n: number, patch: (i: number) => TaskPatch = () => ({ repo: A, adapter: 'codex', state: 'done' })) => {
+  const path = join(await tempDir(), 'briefy.db');
+  const store = freshStore(path);
+  for (let i = 1; i <= n; i += 1) {
+    const next = patch(i);
+    store.ensureTask(String(i), `task ${String(i)}`, 'implement');
+    expect((next.state === 'done' ? fakeDone(store, String(i), next) : store.updateTask(String(i), next)).ok).toBe(true);
+  }
+  return { path, store, reopen: () => {
+    store.close();
+    const live = freshStore(path);
+    return { live, view: forRepo(live, A) };
+  } };
+};
+
+describe('forRepo: the events a view replays', () => {
+  const stamped = (): ReturnType<typeof freshStore> => {
+    const store = freshStore();
+    for (const e of [turn(1, 'legacy'), turn(2, 'in api', A), turn(3, 'in site', B), turn(4, 'in the bare folder', BARE), turn(5, 'api again', A), turn(6, 'stamped empty', '')]) expect(store.appendEvent(e).ok).toBe(true);
+    return store;
+  };
+
+  // 2026-09-25: `from` asks by meaning — "this week" — and a view that dropped it read all time (found replaying the
+  // owner's store: a repo with nothing done this week was counted fifteen verdicts).
+  it('reads from a seq or a moment through the view, as the raw store does', () => {
+    const store = stamped();
+    expect(inputs(forRepo(store, A).recent(TYPES, TAIL, A, { at: 3 }))).toEqual(['api again']);
+    expect(inputs(forRepo(store, A).recent(TYPES, TAIL, A, { seq: 5 }))).toEqual(['api again']);
+    expect(inputs(store.recent(TYPES, TAIL, undefined, { at: 5 }))).toEqual(['api again', 'stamped empty']);
+  });
+
+  it('a repo replays its own stamp; a bare folder replays its folder’s, never every repo’s', () => {
+    const store = stamped();
+    expect(inputs(forRepo(store, A).recent(TYPES, TAIL))).toEqual(['in api', 'api again']);
+    expect(inputs(forRepo(store, B).recent(TYPES, TAIL))).toEqual(['in site']);
+    // The bare view: the store keyed '' (no tasks, no goals), the events by the folder the bus stamps.
+    expect(inputs(forRepo(store, '', BARE).recent(TYPES, TAIL))).toEqual(['in the bare folder']);
+  });
+
+  it('the raw store: no repo is everything, and "" is only what carries no stamp — the key absent, or empty', () => {
+    const store = stamped();
+    expect(inputs(store.recent(TYPES, TAIL))).toEqual(['legacy', 'in api', 'in site', 'in the bare folder', 'api again', 'stamped empty']);
+    expect(inputs(store.recent(TYPES, TAIL, ''))).toEqual(['legacy', 'stamped empty']);
+    // A path that is a prefix of another, or has a `_` in it, matches itself alone (the escape, R20).
+    expect(store.appendEvent(turn(7, 'in f_tes', '/home/f_tes')).ok).toBe(true);
+    expect(store.appendEvent(turn(8, 'in fxtest', '/home/fxtest')).ok).toBe(true);
+    expect(inputs(store.recent(TYPES, TAIL, BARE))).toEqual(['in the bare folder']);
+    expect(inputs(store.recent(TYPES, TAIL, '/home/f_tes'))).toEqual(['in f_tes']);
+  });
+});
+
+// 2026-10-23: a quiet repo's tail read back through every row of the log — 200–460 ms on the owner's 80,227 rows, held
+// on the daemon's loop at every switch to it. Its stamp is read through the stamp's own index now, made where missing
+// at a writer's open: the plan says so, whatever the rows. That index's first shape (stamp, seq) walked the whole repo
+// for a rare type — the owner's 60,069 rows of Briefy for 1,561 `task.edited`, a 274-542 ms hold every ten minutes
+// (live, the same day): the type is sought in the index now, and the first shape is dropped at a writer's open.
+describe('a repo’s rows, by the stamp’s index', () => {
+  it('seeks a repo’s rows of a type through the index a writer’s open made', async () => {
+    const path = join(await tempDir(), 'events.db');
+    const opened = openStore(path);
+    if (!opened.ok) throw opened.error;
+    opened.value.close();
+    const earlier = openDb(path);
+    earlier.exec("CREATE INDEX events_repo ON events (json_extract(body, '$.repo'), seq)");
+    earlier.close();
+    const again = openStore(path);
+    if (!again.ok) throw again.error;
+    again.value.close();
+    const db = openDb(path);
+    const plan = db.prepare(`EXPLAIN QUERY PLAN SELECT seq FROM events WHERE type IN (SELECT value FROM json_each(?)) AND ${SCOPES.repo} ORDER BY seq DESC LIMIT 5`).all(JSON.stringify(TYPES), A).map((row) => String(row['detail']));
+    const made = db.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'events_repo%'").all().map((row) => String(row['name']));
+    db.close();
+    expect(plan.join(' · ')).toContain('INDEX events_repo_type (<expr>=? AND type=?');
+    expect(made).toEqual(['events_repo_type']);
+  });
+});
+
+// The rows a view lists (2026-10-01): a bare folder owns no task and no goal — nothing is filed there
+// (`delegated.ts beforeFiling`) — and `''` is every bare folder at once. Read as the folder's, one folder's failed
+// goal sat on the board of every bare folder opened after it: the owner's `ni1` showed another folder's g2.
+const listed = <T>(rows: Result<readonly T[], Error>, of: (row: T) => string): readonly string[] => (rows.ok ? rows.value.map(of) : ['unreadable']);
+
+describe('forRepo: the rows a view lists', () => {
+  it('forgets completed tasks from kept views with bounded reads, and never files their ids again', async () => {
+    for (const n of [0, 256]) {
+      const { store } = await filedHistory(n, () => ({ repo: B, adapter: 'codex', state: 'done' }));
+      const remaining = Math.max(0, n - 1);
+      const view = forRepo(store, A);
+      const demo = view.addTask('dry run', 'implement');
+      if (!demo.ok) throw demo.error;
+      expect(fakeDone(store, demo.value, { adapter: 'codex', state: 'done' }).ok).toBe(true);
+      expect(view.taskCounts()).toMatchObject({ ok: true, value: [{ repo: A, state: 'done', n: 1 }] });
+      expect(view.taskOutcomes(A)).toEqual({ ok: true, value: new Map([['codex', { done: 1, failed: 0 }]]) });
+      reads.rows = reads.queries = reads.indexRows = reads.indexQueries = 0;
+      expect(store.forgetTasks([demo.value, '1', demo.value, 'absent'])).toEqual({ ok: true, value: undefined });
+      expectEmptyTasks(view);
+      expect(store.tasksIn(A)).toEqual({ ok: true, value: { rows: [], next: null } });
+      expect(store.taskCounts(B)).toMatchObject({ ok: true, value: remaining === 0 ? [] : [{ repo: B, state: 'done', n: remaining }] });
+      expect(store.taskOutcomes(B)).toEqual({ ok: true, value: new Map(remaining === 0 ? [] : [['codex', { done: remaining, failed: 0 }]]) });
+      expect([reads.rows, reads.queries]).toEqual([0, 0]);
+      expect(reads.indexRows).toBeLessThanOrEqual(3);
+      expect(reads.indexQueries).toBeLessThanOrEqual(5);
+      expect(listed(store.tasks(), (r) => r.id)).toEqual(Array.from({ length: remaining }, (_, i) => String(i + 2)));
+      if (n === 0) expect(store.taskCounts()).toEqual({ ok: true, value: [] });
+      // Advance SQLite's rowid; the forgotten highest numeric id still stays taken (`short-jobs.ts TASK_HIGH`).
+      expect(store.ensureTask('later', 'a later row', 'implement').ok).toBe(true);
+      const next = String(Number(demo.value) + 1);
+      expect(view.addTask('my first task', 'implement')).toEqual({ ok: true, value: next });
+      expect(view.tasks()).toMatchObject({ ok: true, value: [{ id: next, brief: 'my first task', state: 'queued' }] });
+      expect(view.taskCounts()).toMatchObject({ ok: true, value: [{ repo: A, state: 'queued', n: 1 }] });
+      expect(view.taskOutcomes(A)).toEqual({ ok: true, value: new Map() });
+      store.close();
+    }
+  });
+
+  it.each([16, 256])('deletes and forgets tasks from kept lookups, counts and outcomes without reading unrelated history (%i tasks)', async (n) => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(0);
+    try {
+      const history = await filedHistory(n, (i) => {
+        clock.mockReturnValue(i + 10);
+        return { repo: i <= 4 ? A : B, adapter: i === 2 || i === 4 ? 'raw-ollama' : 'codex', state: i === 2 ? 'failed' : 'done' };
+      });
+      const { live, view } = history.reopen();
+      reads.rows = reads.queries = reads.indexRows = reads.indexQueries = 0;
+      reads.failWrites = true;
+      expect(live.deleteTask('1')).toMatchObject({ ok: false, error: { message: 'task write refused' } });
+      expect(live.forgetTasks(['1'])).toMatchObject({ ok: false, error: { message: 'task write refused' } });
+      reads.failWrites = false;
+      expect(live.task('1')).toMatchObject({ ok: true, value: { id: '1', repo: A, state: 'done' } });
+      expect(listed(view.tasks(), (r) => r.id)).toEqual(['1', '2', '3', '4']);
+      expect(countsOf(view)).toEqual(new Map([[`${A}:done:false`, { n: 3, until: 14 }], [`${A}:failed:false`, { n: 1, until: 12 }]]));
+      expect(view.taskOutcomes(A)).toEqual({ ok: true, value: new Map([['codex', { done: 2, failed: 0 }], ['raw-ollama', { done: 1, failed: 1 }]]) });
+      const before = [view.tasks(), view.taskCounts(), view.taskOutcomes(A)];
+      expect(live.ensureTask('unrelated', 'another repository', 'implement')).toEqual({ ok: true, value: undefined });
+      expect(fakeDone(live, 'unrelated', { repo: B, state: 'done', adapter: 'codex' })).toEqual({ ok: true, value: undefined });
+      reads.rows = reads.queries = reads.indexRows = reads.indexQueries = 0;
+      const after = [view.tasks(), view.taskCounts(), view.taskOutcomes(A)];
+      // Returning retained rows needs no body reads; deep equality below intentionally follows their body getters.
+      expect([reads.rows, reads.queries, reads.indexRows, reads.indexQueries]).toEqual([0, 0, 4, 1]);
+      expect(after).toEqual(before);
+      reads.rows = reads.queries = reads.indexRows = reads.indexQueries = 0;
+      expect(live.forgetTasks(['1', '4', '4', 'absent'])).toEqual({ ok: true, value: undefined });
+      expect(view.tasksIn(A, { limit: 1 })).toMatchObject({ ok: true, value: { rows: [{ id: '2' }] } });
+      expect(countsOf(view)).toEqual(new Map([[`${A}:failed:false`, { n: 1, until: 12 }], [`${A}:done:false`, { n: 1, until: 13 }]]));
+      const outcomes = view.taskOutcomes(A);
+      expect(outcomes.ok && [...outcomes.value]).toEqual([['raw-ollama', { done: 0, failed: 1 }], ['codex', { done: 1, failed: 0 }]]);
+      expect(live.deleteTask('3')).toEqual({ ok: true, value: undefined });
+      expect(live.deleteTask('3')).toEqual({ ok: true, value: undefined });
+      expect(live.deleteTask('absent')).toEqual({ ok: true, value: undefined });
+      expect(view.taskOutcomes(A)).toEqual({ ok: true, value: new Map([['raw-ollama', { done: 0, failed: 1 }]]) });
+      expect(live.forgetTasks(['2'])).toEqual({ ok: true, value: undefined });
+      expectEmptyTasks(view);
+      expect([reads.rows, reads.queries]).toEqual([0, 0]);
+      expect(reads.indexRows).toBeLessThanOrEqual(12);
+      expect(reads.indexQueries).toBeLessThanOrEqual(16);
+      expect(listed(forRepo(live, B).tasks(), (r) => r.id)).toHaveLength(n - 3);
+      expect(live.taskOutcomes(B)).toEqual({ ok: true, value: new Map([['codex', { done: n - 3, failed: 0 }]]) });
+      expect(live.task('1')).toEqual({ ok: true, value: null });
+      live.close();
+      const reopened = freshStore(history.path);
+      expectEmptyTasks(forRepo(reopened, A));
+      expect(reopened.ensureTask('1', 'filed again', 'implement')).toEqual({ ok: true, value: undefined });
+      expect(fakeDone(reopened, '1', { repo: A, state: 'done', adapter: 'codex' })).toEqual({ ok: true, value: undefined });
+      expect(listed(forRepo(reopened, A).tasks(), (r) => r.brief)).toEqual(['filed again']);
+      expect(reopened.taskOutcomes(A)).toEqual({ ok: true, value: new Map([['codex', { done: 1, failed: 0 }]]) });
+      reopened.close();
+    } finally {
+      clock.mockRestore();
+      reads.failWrites = false;
+    }
+  });
+
+  it('keeps tied placement outcomes in filing order as tasks finish, merge and retry', () => {
+    const store = freshStore();
+    store.ensureTask('1', 'filed first', 'implement');
+    store.ensureTask('2', 'filed second', 'implement');
+    store.updateTask('1', { repo: A, adapter: 'codex' });
+    expect(fakeDone(store, '2', { repo: A, adapter: 'raw-ollama', state: 'done' }).ok).toBe(true);
+    const completeFirst = preparedDone(store, '1');
+    const order = (): readonly string[] => {
+      const out = store.taskOutcomes(A);
+      if (!out.ok) throw out.error;
+      return [...out.value.keys()];
+    };
+    reads.rows = reads.queries = 0;
+    expect(order()).toEqual(['raw-ollama']);
+    // The guarded completion reads its before row and refreshes its derived contribution.
+    completeMeasured(completeFirst);
+    expect(order()).toEqual(['codex', 'raw-ollama']);
+    store.updateTask('1', { state: 'merged' });
+    expect(order()).toEqual(['codex', 'raw-ollama']);
+    expect(store.updateTask('1', { state: 'queued' }).ok).toBe(true);
+    expect(order()).toEqual(['raw-ollama']);
+    expect(store.updateTask('1', { state: 'running' }).ok).toBe(true);
+    expect(order()).toEqual(['raw-ollama']);
+    store.updateTask('1', { state: 'failed' });
+    expect(order()).toEqual(['codex', 'raw-ollama']);
+    // Merged, queued retry, running and failed each refresh only their own contribution.
+    expectTaskReads(4);
+    store.close();
+  });
+
+  it('keeps exact counts without task scans, including a transition queued during initialization', async () => {
+    let at = 0;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => at);
+    try {
+      for (const n of [16, 256]) {
+        const { path, store: seed } = await filedHistory(n, (i) => {
+          at = i + 10;
+          return { repo: A, adapter: 'codex', state: 'done' };
+        });
+        seed.close();
+        const changed = Promise.withResolvers<Result<void, Error>>();
+        snapshot.after = () => {
+          snapshot.after = () => undefined;
+          queueMicrotask(() => {
+            at = 500;
+            changed.resolve(live.updateTask('1', { state: 'failed' }));
+          });
+        };
+        const live = freshStore(path);
+        expect(await changed.promise).toEqual({ ok: true, value: undefined });
+        reads.rows = reads.queries = reads.indexRows = reads.indexQueries = 0;
+        expect(countsOf(live)).toEqual(new Map([[`${A}:failed:false`, { n: 1, until: 500 }], [`${A}:done:false`, { n: n - 1, until: n + 10 }]]));
+        expect(live.taskOutcomes(A)).toEqual({ ok: true, value: new Map([['codex', { done: n - 1, failed: 1 }]]) });
+        expect([reads.rows, reads.queries, reads.indexRows, reads.indexQueries]).toEqual([0, 0, 0, 0]);
+        at = 600;
+        expect(live.updateTask('1', { repo: B, reviewOf: '2' }).ok).toBe(true);
+        at = 700;
+        expect(live.updateTask(String(n), { reviewOf: '2' }).ok).toBe(true);
+        expect(countsOf(live)).toEqual(new Map([[`${B}:failed:true`, { n: 1, until: 600 }], [`${A}:done:false`, { n: n - 2, until: n + 9 }], [`${A}:done:true`, { n: 1, until: 700 }]]));
+        at = 800;
+        expect(live.updateTask('2', { lastAction: 'still current' }).ok).toBe(true);
+        reads.failWrites = true;
+        expect(live.updateTask('2', { state: 'failed' })).toMatchObject({ ok: false, error: { message: 'task write refused' } });
+        reads.failWrites = false;
+        expect(countsOf(forRepo(live, A))).toEqual(new Map([[`${A}:done:false`, { n: n - 2, until: 800 }], [`${A}:done:true`, { n: 1, until: 700 }]]));
+        expect(countsOf(forRepo(live, ''))).toEqual(new Map());
+        expect([reads.rows, reads.queries]).toEqual([3, 3]);
+        expect(reads.indexRows).toBeLessThanOrEqual(12);
+        expect(reads.indexQueries).toBeLessThanOrEqual(12);
+        live.close();
+      }
+    } finally {
+      clock.mockRestore();
+      reads.failWrites = false;
+      snapshot.after = () => undefined;
+    }
+  });
+
+  it('serves repository tasks and shared-store boards with bounded reads after writes, moves and reopen', async () => {
+    for (const n of [16, 256]) {
+      const { path, store: seed } = await filedHistory(n, (i) => ({ repo: i <= 2 ? A : B }));
+      const body = 'saved report '.repeat(1000);
+      expect(seed.updateTask('2', { brief: 'task 2\nlong brief body', report: body, checkpoint: body, summary: 'saved summary' }).ok).toBe(true);
+      seed.close();
+      reads.bulkBodies = 0;
+      const store = freshStore(path);
+      expect(reads.bulkBodies).toBe(0);
+      const view = forRepo(store, A);
+      const page = view.tasksIn(A, { limit: 2 });
+      if (!page.ok) throw page.error;
+      for (const rows of [store.tasks(), view.tasks(), { ok: true, value: page.value.rows } as const]) {
+        const row = taskFrom(rows, '2');
+        reads.rows = reads.queries = 0;
+        expect(row.report).toBe(body);
+        expect(row.checkpoint).toBe(body);
+        expect(row.brief).toBe('task 2\nlong brief body');
+        // Each field reads the current body through its own indexed lookup.
+        expect([reads.rows, reads.queries]).toEqual([3, 3]);
+      }
+      const list = new Map(boardHandlers(store, A, undefined)).get('board.list');
+      if (list === undefined) throw new Error('board.list is absent');
+      reads.rows = reads.queries = reads.indexRows = reads.indexQueries = 0;
+      expect(listed(view.tasks(), (r) => r.id)).toEqual(['1', '2']);
+      const first = await list({ limit: 1 });
+      expect(first).toMatchObject({ ok: true, value: { rows: [{ id: '1', brief: 'task 1', state: 'queued' }] } });
+      const cursor = first.ok ? nextOf(first.value) : null;
+      expect(typeof cursor).toBe('string');
+      const whole = await list({});
+      expect([reads.rows, reads.queries, reads.indexRows, reads.indexQueries]).toEqual([0, 0, 6, 3]);
+      expect(whole).toMatchObject({ ok: true, value: [{ id: '1' }, { id: '2', summary: 'saved summary' }] });
+      const complete = preparedDone(store, '2', { state: 'done', brief: 'changed\nbody', report: 'saved report' });
+      reads.rows = reads.queries = 0;
+      completeMeasured(complete);
+      expect(store.updateTask('3', { repo: A }).ok).toBe(true);
+      expect(store.updateTask('1', { repo: B }).ok).toBe(true);
+      expect(store.ensureTask('2', 'must not replace', 'review').ok).toBe(true);
+      expect(await list({ limit: 2, after: cursor })).toMatchObject({ ok: true, value: { rows: [{ id: '2', brief: 'changed', state: 'done', reported: true }, { id: '3' }], next: null } });
+      expect(await list(undefined)).toMatchObject({ ok: true, value: [{ id: '2', brief: 'changed', state: 'done', reported: true }, { id: '3' }] });
+      expect(view.tasksIn(B)).toMatchObject({ ok: true, value: { rows: [{ id: '2' }, { id: '3' }], next: null } });
+      expect(listed(store.tasks(), (r) => r.id)).toHaveLength(n);
+      // Each repo move refreshes only its own row; board/index reads add no body reads.
+      expectTaskReads(2);
+      reads.rows = reads.queries = 0;
+      expect(store.updateTask('absent', { state: 'done' })).toMatchObject({ ok: false, error: { message: 'task completion requires writeRowEvent and a receipt' } });
+      expect(store.updateTask('absent', { lastAction: 'no row to update' }).ok).toBe(true);
+      expect([reads.rows, reads.queries]).toEqual([0, 1]);
+      reads.rows = reads.queries = reads.indexRows = reads.indexQueries = 0;
+      expect(store.rekeyRepo(A, B)).toEqual({ ok: true, value: { facts: 0, tasks: 2 } });
+      expect(await list({})).toEqual({ ok: true, value: [] });
+      expect(forRepo(store, B).tasksIn(B, { limit: 2 })).toMatchObject({ ok: true, value: { rows: [{ id: '1' }, { id: '2', state: 'done' }] } });
+      expect(store.taskCounts(A)).toEqual({ ok: true, value: [] });
+      const counted = store.taskCounts(B);
+      expect(counted.ok && new Map(counted.value.map((r) => [r.state, r.n]))).toEqual(new Map([['queued', n - 1], ['done', 1]]));
+      expect(reads.indexRows).toBeLessThanOrEqual(12);
+      expect(reads.indexQueries).toBeLessThanOrEqual(12);
+      expect([reads.rows, reads.queries]).toEqual([0, 0]);
+      expect(store.ensureTask('new', 'new task', 'implement')).toEqual({ ok: true, value: undefined });
+      expect(store.updateTask('new', { repo: A })).toEqual({ ok: true, value: undefined });
+      reads.rows = reads.queries = reads.indexRows = reads.indexQueries = 0;
+      expect(await list({})).toMatchObject({ ok: true, value: [{ id: 'new', brief: 'new task', state: 'queued' }] });
+      expect(store.taskCounts(A)).toMatchObject({ ok: true, value: [{ repo: A, state: 'queued', n: 1 }] });
+      expect(store.deleteTask('new')).toEqual({ ok: true, value: undefined });
+      expect(await list({})).toEqual({ ok: true, value: [] });
+      expect(store.taskCounts(A)).toEqual({ ok: true, value: [] });
+      expect([reads.rows, reads.queries, reads.indexRows, reads.indexQueries]).toEqual([0, 0, 1, 2]);
+      store.close();
+    }
+  });
+
+  it('keeps completed outcomes current with bounded task reads as history grows', async () => {
+    for (const n of [16, 256]) {
+      const history = await filedHistory(n);
+      const { live, view } = history.reopen();
+      reads.rows = reads.queries = 0;
+      expect(view.taskOutcomes(B)).toEqual({ ok: true, value: new Map([['codex', { done: n, failed: 0 }]]) });
+      expect(forRepo(live, '').taskOutcomes(A)).toEqual({ ok: true, value: new Map() });
+      expect([reads.rows, reads.queries]).toEqual([0, 0]);
+      expect(live.updateTask('1', { state: 'failed' }).ok).toBe(true);
+      expect(live.updateTask('1', { state: 'failed' }).ok).toBe(true);
+      expect(live.updateTask('2', { state: 'merged' }).ok).toBe(true);
+      expect(view.taskOutcomes(A)).toEqual({ ok: true, value: new Map([['codex', { done: n - 1, failed: 1 }]]) });
+      expect(live.updateTask('1', { repo: B, adapter: 'raw-ollama' }).ok).toBe(true);
+      expect(live.taskOutcomes(A)).toEqual({ ok: true, value: new Map([['codex', { done: n - 1, failed: 0 }]]) });
+      expect(live.taskOutcomes(B)).toEqual({ ok: true, value: new Map([['raw-ollama', { done: 0, failed: 1 }]]) });
+      expect(live.updateTask('1', { state: 'queued' }).ok).toBe(true);
+      expect(live.taskOutcomes(B)).toEqual({ ok: true, value: new Map() });
+      expect([reads.rows, reads.queries]).toEqual([5, 5]);
+      reads.rows = reads.queries = 0;
+      expect(live.updateTask('1', { state: 'running' }).ok).toBe(true);
+      expect(live.taskOutcomes(B)).toEqual({ ok: true, value: new Map() });
+      expect([reads.rows, reads.queries]).toEqual([1, 1]);
+      live.close();
+    }
+  });
+
+  it('a bare folder lists no task and no goal, whatever the store holds with no repo; a repo lists its own', () => {
+    const store = freshStore();
+    expect(forRepo(store, A).addTask('add a license', 'implement').ok).toBe(true);
+    expect(forRepo(store, A).addGoal('ship v1').ok).toBe(true);
+    // What another bare folder's view wrote (no stamp at all), and a row v15 stamped as belonging to no repo.
+    expect(forRepo(store, '', '/home/f_1').addTask('build a todo app', 'implement').ok).toBe(true);
+    expect(forRepo(store, '', '/home/f_1').addGoal('a todo app, planned').ok).toBe(true);
+    const legacy = store.addTask('a row from before repos were told apart', 'implement');
+    expect(legacy.ok && store.updateTask(legacy.value, { repo: '' }).ok).toBe(true);
+    const bare = forRepo(store, '', BARE);
+    expect([listed(bare.tasks(), (t) => t.brief), listed(bare.goals(), (g) => g.line)]).toEqual([[], []]);
+    expect([listed(forRepo(store, A).tasks(), (t) => t.brief), listed(forRepo(store, A).goals(), (g) => g.line)]).toEqual([['add a license'], ['ship v1']]);
+    // Nothing is lost: the store keeps every row, and no folder claims the ones that belong to no repo.
+    expect(listed(store.tasks(), (t) => t.brief)).toHaveLength(3);
+  });
+});
+
+// g52: a board read every repo's rows to show its own, all at once. A view's tasks are read by the index now, a page
+// at a time, and every page read through equals the whole list exactly as it was — same rows, same order.
+describe('forRepo: a repo’s tasks, paged', () => {
+  const filed = (perRepo: number): ReturnType<typeof freshStore> => {
+    const store = freshStore();
+    for (let i = 0; i < perRepo; i += 1) for (const repo of [A, B]) expect(forRepo(store, repo).addTask(`${repo} ${String(i)}`, 'implement').ok).toBe(true);
+    return store;
+  };
+  const allPages = (view: ReturnType<typeof forRepo>, limit: number, between: () => void = () => undefined): readonly string[] => {
+    const ids: string[] = [];
+    let after: string | undefined;
+    for (;;) {
+      const page = view.tasksIn('', { limit, ...(after === undefined ? {} : { after }) });
+      if (!page.ok) throw page.error;
+      expect(page.value.rows.length).toBeLessThanOrEqual(limit);
+      ids.push(...page.value.rows.map((t) => t.id));
+      if (page.value.next === null) return ids;
+      after = page.value.next;
+      between();
+    }
+  };
+
+  it('every page read through is the whole list: the same rows in the same order as filtering every repo’s', () => {
+    const store = filed(25);
+    const filteredOfAll = listed(store.tasks(), (t) => (t.repo === A ? t.id : '')).filter((id) => id !== '');
+    expect(listed(forRepo(store, A).tasks(), (t) => t.id)).toEqual(filteredOfAll);
+    for (const limit of [1, 7, 25, 50]) expect(allPages(forRepo(store, A), limit)).toEqual(filteredOfAll);
+  });
+
+  it('a page holds what was asked whether the repo has 100 rows or 1,000, and the last says no page follows', () => {
+    for (const perRepo of [100, 1000]) {
+      const page = forRepo(filed(perRepo), A).tasksIn(A, { limit: 20 });
+      expect(page.ok && [page.value.rows.length, page.value.rows.every((t) => t.repo === A)]).toEqual([20, true]);
+    }
+    const last = forRepo(filed(20), A).tasksIn(A, { limit: 20 });
+    expect(last.ok && [last.value.rows.length, last.value.next]).toEqual([20, null]);
+  });
+
+  // Review of #819: `at > ? OR (at = ? AND rowid > ?)` searched the index on `repo=?` alone, so page k walked every
+  // row of the k-1 pages before it. The page the store prepares must start its index range at the cursor.
+  it('a later page starts at its cursor in the index, never walking the rows of the pages before it', async () => {
+    const path = join(await tempDir(), 'briefy.db');
+    freshStore(path).close();
+    const db = openDb(path);
+    const prepared: string[] = [];
+    taskStore({ ...db, prepare: (sql) => (prepared.push(sql), db.prepare(sql)) });
+    const page = prepared.find((sql) => sql.includes('LIMIT ?')) ?? '';
+    const numbers = Array.from({ length: page.split('?').length - 2 }, () => 1);
+    const plan = db.prepare(`EXPLAIN QUERY PLAN ${page}`).all(A, ...numbers).map((r) => String(r['detail']));
+    db.close();
+    expect(plan).toContain('SEARCH task_keys USING INDEX task_keys_repo_at (repo=? AND at>?)');
+  });
+
+  it('a row filed or changed between two pages is neither repeated nor skipped', () => {
+    const store = filed(10);
+    const view = forRepo(store, A);
+    let round = 0;
+    const read = allPages(view, 3, () => {
+      round += 1;
+      expect(view.addTask(`filed between pages ${String(round)}`, 'implement').ok).toBe(true);
+      // A row already shown, changed: its place is its filing, so it moves nowhere.
+      expect(view.updateTask(listed(view.tasks(), (t) => t.id)[0] ?? '', { state: 'running' }).ok).toBe(true);
+    });
+    expect(read).toEqual(listed(view.tasks(), (t) => t.id));
+    expect(new Set(read).size).toBe(read.length);
+  });
+
+  it('refuses a cursor naming no row and a limit out of bounds, rather than reading from the start; a bare folder pages nothing', () => {
+    const view = forRepo(filed(3), A);
+    for (const after of ['', 'abc', '12', '1:2:3', '-1:2']) expect(view.tasksIn(A, { after, limit: 2 })).toMatchObject({ ok: false, error: { message: `no page starts after '${after}': ask again from the first page` } });
+    for (const limit of [0, -1, 1.5, 501]) expect(view.tasksIn(A, { limit })).toMatchObject({ ok: false, error: { message: `a page holds 1 to 500 tasks, not ${String(limit)}` } });
+    expect(forRepo(filed(3), '', BARE).tasksIn(A, { limit: 2 })).toEqual({ ok: true, value: { rows: [], next: null } });
+  });
+
+  // `task(id)` is `tasks()` for one id: a row of another repo, or of a bare folder, is not there.
+  it('reads one row by its id where it is this repo’s, and none of another’s', () => {
+    const store = filed(2);
+    const read = (repo: string, id: string): string | null => {
+      const row = forRepo(store, repo).task(id);
+      return row.ok ? (row.value?.brief ?? null) : 'unreadable';
+    };
+    expect([read(A, '1'), read(B, '1'), read(B, '2'), read(A, '9'), read('', '1')]).toEqual([`${A} 0`, null, `${B} 0`, null, null]);
+  });
+
+  it('reads a goal and its tasks by the goal\'s key where they are this repo\'s, and none of another\'s (scale step 1)', () => {
+    const store = filed(2);
+    const goal = forRepo(store, A).addGoal('ship v1');
+    if (!goal.ok) throw goal.error;
+    for (const id of ['1', '3', '2']) expect(store.updateTask(id, { goalId: goal.value }).ok).toBe(true);
+    const tasksOf = (repo: string): readonly string[] => listed(forRepo(store, repo).goalTasks(goal.value), (t) => t.id);
+    const lineOf = (repo: string): string | null => {
+      const row = forRepo(store, repo).goal(goal.value);
+      return row.ok ? (row.value?.line ?? null) : 'unreadable';
+    };
+    // Filing order, as `tasks()` lists them, and only this repo's: task 2 is B's.
+    expect([tasksOf(A), tasksOf(B), tasksOf('')]).toEqual([['1', '3'], ['2'], []]);
+    expect([lineOf(A), lineOf(B), lineOf('')]).toEqual(['ship v1', null, null]);
+  });
+});
+
+describe('forRepo: the facts a view lists (row 53)', () => {
+  // The judge and the verifier's rule checks list facts naming no repo (`judge.ts`, `tasks.ts`, `room-done.ts`), and
+  // through a view that listed every repo's, a rule kept for one repo bound the workers of all of them.
+  it('lists its own repo’s facts and those kept everywhere — never another repo’s', () => {
+    const store = freshStore();
+    for (const [text, repo] of [['the api serves on 8080', A], ['the site builds with vite', B], ['every repo here uses git', '']] as const) expect(store.insertMemory({ text, kind: 'project', source: 'scan', repo }).ok).toBe(true);
+    const texts = (rows: ReturnType<typeof store.byKind>): readonly string[] => [...listed(rows, (m) => m.text)].sort();
+    expect(texts(forRepo(store, A).byKind('project'))).toEqual(['every repo here uses git', 'the api serves on 8080']);
+    expect(texts(forRepo(store, '', BARE).byKind('project'))).toEqual(['every repo here uses git']);
+    // A repo named is read as asked, and the raw store with none still reads every repo's, as an export does.
+    expect(texts(forRepo(store, A).byKind('project', B))).toEqual(['every repo here uses git', 'the site builds with vite']);
+    expect(texts(store.byKind('project'))).toHaveLength(3);
+  });
+});

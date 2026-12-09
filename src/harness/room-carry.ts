@@ -1,0 +1,112 @@
+// **A switch keeps the agent** (task row 113; the owner, 2026-10-09: "we should start in the same tab without loosing any
+// context because thats like handoff to another model"). A switch to another CLI used to file a new agent and close the
+// old one as killed: its tab went blank and said `failed`, its row `stopped`, and the work went on under another number in
+// another tab. Now the agent stays itself — its number, tab, name, checkout, branch and turn ledger — and only its program
+// changes: the CLI before is let go with its checkout kept (`pool.park`), and the one chosen takes that checkout up
+// (`pool.ts checkoutFor`). Two CLIs never share a home (`room-homes.ts homeAside`). The same CLI on another model takes
+// its own session up again on it (`RoomSpawn.retune`). Another CLI is handed the chat (task row 122, `wayOf`). Split from
+// `rooms.ts` at its cap (R6).
+import { randomUUID } from 'node:crypto';
+import type { AdapterId, RoomCli, RoomDoor, RoomSpawn } from '../workers/adapter.js';
+import type { Leased } from '../workers/pool.js';
+import type { Store, TaskRow } from '../memory/store.js';
+import { err, ok, type Result } from '../core/result.js';
+import type { EventBus } from '../core/events.js';
+import { newer } from '../core/update-check.js';
+import { SWITCH_STEP, SWITCH_STEPS, switchingRow } from '../core/words.js';
+import { cliFace } from '../providers/index.js';
+import { carriedInto } from '../workers/room-home.js';
+import { homeAside, homeOf } from './room-homes.js';
+import { roomRefused } from './room-login.js';
+import { roomStarted, type Carried, type Carry, type Handed } from './rooms-api.js';
+import { rowSaved } from './row-news.js';
+
+/** A carry with its CLI found and checked: the door it opens through, and the binary that answered its check. */
+export type Target = Carry & { readonly adapter: AdapterId; readonly door: RoomDoor; readonly cli: RoomCli };
+
+/** What a carry changes of a room it holds: its CLI, and what the CLI before said, which the next one never said. */
+type Swapping = { adapter: AdapterId; door: RoomDoor; claimed: string; said: string };
+
+/** A switch's CLI found and checked while the room's own still runs — a CLI that cannot open here leaves the room as it
+ *  was — or why it cannot take the room: none held here, one opening now, no such CLI, no key for one that runs on one. */
+export const targetFor = async (o: { readonly store: Pick<Store, 'doorOf'>; readonly doorOf: (cli: AdapterId) => RoomDoor | undefined }, at: { readonly taskId: string; readonly h: { readonly adapter: AdapterId; readonly phase: string } | undefined }, to: Carry): Promise<Result<Target, string>> => {
+  if (at.h === undefined) return err(`#${at.taskId} is not an agent here`);
+  if (at.h.phase === 'resuming' || at.h.phase === 'closing') return err(`#${at.taskId} is opening — switch it once it is up`);
+  const adapter = to.adapter ?? at.h.adapter;
+  const door = o.doorOf(adapter);
+  if (door === undefined) return err(`${adapter} cannot be driven here`);
+  const refused = roomRefused(o, door, adapter);
+  const checked = refused === null ? await door.ready() : err(refused);
+  return checked.ok ? ok({ ...to, adapter, door, cli: checked.value }) : checked;
+};
+
+/** The words a CLI starts on, where there are any. */
+export const saying = (first: string | undefined): { readonly first?: string } => (first === undefined ? {} : { first });
+
+/** **How the chat reaches the CLI a switch hands the room to** (task row 122): as the CLI's own session, where its door
+ *  draws a chat written there (`RoomDoor` `chat`) and there is one; else unseen in the room's word; else — a room with no
+ *  word of its own — typed as its first words. */
+const wayOf = (to: Target, h: Handed): 'chat' | 'word' | 'typed' => {
+  if (to.door.chat !== undefined && !newer(to.door.chat, to.cli.version) && h.chat.length > 0) return 'chat';
+  return to.door.ownWord === false ? 'typed' : 'word';
+};
+const handedBy = (to: Target | undefined): { readonly handed: Handed; readonly way: 'chat' | 'word' | 'typed' } | null => (to?.handed === undefined ? null : { handed: to.handed, way: wayOf(to, to.handed) });
+
+/** The words the CLI a switch opens starts on: the hand-over, where it is typed; else your line, where you gave one. */
+export const firstOf = (to: Target): string | undefined => {
+  const by = handedBy(to);
+  return by?.way === 'typed' ? by.handed.typed : to.first;
+};
+
+/** What a carry asks of the pool beyond a reopening: the model, where one was chosen. */
+export const tunedTo = (to: Target | undefined): { readonly model?: string } => (to?.model === undefined ? {} : { model: to.model });
+
+/** …and of the CLI's door: the effort chosen, and that both are a switch's — passed on a session taken up again too, over
+ *  what that session last ran on — and the chat its session begins as, where it takes one. */
+export const retuneOf = (to: Target | undefined): Pick<RoomSpawn, 'effort' | 'retune' | 'chat'> => {
+  if (to === undefined) return {};
+  const by = handedBy(to);
+  return { retune: true, ...(to.effort === undefined ? {} : { effort: to.effort }), ...(by?.way === 'chat' ? { chat: by.handed.chat } : {}) };
+};
+
+/** A switch's step, said on the room's row as every room line is (`core/words.ts switchingRow`): its box draws the bar
+ *  off it. */
+const stepped = (o: Stepping, taskId: string, n: number, step: string): void => {
+  const line = switchingRow(n, step);
+  o.store.updateTask(taskId, { lastAction: line });
+  o.bus.emit({ type: 'task.alert', taskId, kind: 'room', detail: line });
+};
+type Stepping = { readonly store: Pick<Store, 'updateTask'>; readonly bus: Pick<EventBus, 'emit'> };
+
+/** The session the room opens on: its own, on its own CLI; on another, the home the one before ran on set aside, and a
+ *  session of the new CLI's on the row — it never takes up another CLI's. A switch says its steps as it goes. */
+export const carriedTo = async (o: Stepping, at: { readonly taskId: string; readonly session: string }, h: Swapping, to: Target | undefined): Promise<string> => {
+  if (to === undefined) return at.session;
+  const starting = `starting ${cliFace(to.adapter).name}`;
+  if (to.adapter === h.adapter) {
+    stepped(o, at.taskId, SWITCH_STEPS, starting);
+    return at.session;
+  }
+  stepped(o, at.taskId, SWITCH_STEP.carrying, 'carrying the chat over');
+  await homeAside(at.taskId, h.adapter);
+  // Where the chat and the work stand, in the room's word of the home the new CLI opens on — unseen in its chat.
+  const by = handedBy(to);
+  if (by !== null && by.way !== 'typed') carriedInto(homeOf(at.taskId), by.way === 'chat' ? by.handed.word : by.handed.unseen);
+  Object.assign(h, { adapter: to.adapter, door: to.door, claimed: '', said: '' });
+  const session = randomUUID();
+  o.store.updateTask(at.taskId, { room: session });
+  stepped(o, at.taskId, SWITCH_STEPS, starting);
+  return session;
+};
+
+/** The carry landed: the row says the CLI and model it runs on now, and every client hears a start — its tab and row wear
+ *  the new CLI. A CLI that takes no first words on its command line has the hand-over put in its prompt, for you to send
+ *  (`Worker.draft`): its first line as yours, the rest as one paste. */
+export const carriedOn = async (o: { readonly store: Pick<Store, 'updateTask'>; readonly bus: Pick<EventBus, 'emit'> }, l: Leased, r: { readonly row: TaskRow; readonly first: string | undefined; readonly to: Target | undefined }): Promise<Carried> => {
+  if (r.to === undefined) return 'said';
+  if (!rowSaved(o.bus, r.row.id, o.store.updateTask(r.row.id, { state: 'running', fromStates: ['running', 'done'], workerId: l.worker.id, adapter: l.adapter, model: l.model, dismissedAt: 0 }))) return 'unsaid';
+  roomStarted(o.bus, { taskId: r.row.id, lease: l, row: r.row }, [`your own ${r.to.adapter} ${r.to.cli.version}`, r.to.cli.note].filter((w) => w !== '').join(' · '));
+  if (r.first === undefined || r.to.door.takesFirst !== false) return handedBy(r.to)?.way === 'chat' ? 'chat' : 'said';
+  const [ask = '', ...rest] = r.first.split('\n');
+  return await l.worker.draft?.({ ask, evidence: rest.join('\n').trim() }) === true ? 'drafted' : 'unsaid';
+};

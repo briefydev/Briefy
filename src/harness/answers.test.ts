@@ -1,0 +1,684 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { WORKER } from '../core/budgets.js';
+import { alsoAnswers, createAsker, UNASKED } from './ask.js';
+import { createAnswerer, ownersWord } from './answers.js';
+import type { Supervisor } from './answerer.js';
+import type { Stamped } from '../core/events.js';
+import { seedStore } from '../memory/fixture.js';
+import { forRepo } from '../memory/store-repo.js';
+import { err } from '../core/result.js';
+import { bootHarness as boot, filedTask, keepRule, workerStarted } from './fixture.js';
+
+const QUESTION = 'should the endpoint be versioned?';
+
+/** A question on a card for task 3, raised and still up, and the answer its run is waiting for. */
+const cardUp = async (b: ReturnType<typeof boot>, answerer = createAnswerer(b)): Promise<{ readonly pending: Promise<string> }> => {
+  const pending = answerer.answer('3', [QUESTION]);
+  await new Promise((r) => setTimeout(r, 5));
+  expect(b.asker.pending().map((q) => q.text)).toEqual([QUESTION]);
+  return { pending };
+};
+
+/** What a case adds to the answerer: the dial, and the supervisor it runs. */
+type Extra = Partial<Pick<Parameters<typeof createAnswerer>[0], 'dial' | 'supervisor'>>;
+
+/** Task 3 asking a question mid-turn, the way a worker does, and the answer it will be handed. `vendor`: the call's own
+ *  cancel, as the worker's stream hands it over. */
+const midTurn = (b: ReturnType<typeof boot>, extra: Extra = {}, vendor?: AbortSignal): { readonly answerer: ReturnType<typeof createAnswerer>; readonly said: Promise<string> } => {
+  const answerer = createAnswerer({ ...b, ...extra });
+  return { answerer, said: answerer.ask('3', QUESTION, ['/v1', '/v2'], vendor) };
+};
+
+/** A tick: what a card's raise is behind its ask, and a close behind the cancel that caused it. */
+const tick = (): Promise<unknown> => new Promise((r) => setTimeout(r, 5));
+
+/** …with its card up: the raise is a tick behind the ask, and three tests were waiting that tick apart (R7). */
+const midTurnUp = async (b: ReturnType<typeof boot>, extra: Extra = {}, vendor?: AbortSignal): Promise<ReturnType<typeof midTurn>> => {
+  const m = midTurn(b, extra, vendor);
+  await tick();
+  return m;
+};
+
+/** Task 3's worker asked mid-turn and was parked by the clock, and its checkpoint now carries the same words. */
+const checkpointAfterClock = async (b: ReturnType<typeof boot>, extra: Extra = {}): Promise<{ readonly said: string; readonly checkpoint: Promise<string> }> => {
+  const { answerer, said } = midTurn(b, extra);
+  await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs);
+  const checkpoint = answerer.answer('3', [QUESTION]);
+  await vi.advanceTimersByTimeAsync(0);
+  return { said: await said, checkpoint };
+};
+
+/** How many cards were ever put up. */
+const raised = (b: ReturnType<typeof boot>): number => b.seen.filter((e) => e.type === 'question.asked').length;
+
+/** The card, still up, answered late — and what the next ask of its words by task `asking` reads, on that one card
+ *  with no second raised. `meanwhile` is what happens between the answer and that ask. */
+const answeredLate = async (b: ReturnType<typeof boot>, answerer: ReturnType<typeof createAnswerer>, card: ReturnType<ReturnType<typeof boot>['asker']['pending']>[number] | undefined, o: { readonly asking: string; readonly meanwhile: () => void }): Promise<string> => {
+  expect(b.asker.pending()).toEqual([card]);
+  expect(b.asker.answer(card?.questionId ?? '', 'yes, /v2')).toBe(true);
+  await vi.advanceTimersByTimeAsync(0);
+  o.meanwhile();
+  const next = answerer.answer(o.asking, [QUESTION]);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(raised(b)).toBe(1);
+  return next;
+};
+
+/** Who answered each question so far, in the one word `task.answered` carries. */
+const sources = (b: ReturnType<typeof boot>): readonly string[] => b.seen.flatMap((e) => (e.type === 'task.answered' ? [e.from] : []));
+
+describe('worker questions', () => {
+  it.each([1, 0.4])('scopes answers and supervisor context to stored task membership at confidence %s', async (confidence) => {
+    const b = boot('/repo');
+    const rule = 'the database migrations run with prisma migrate deploy';
+    const broad = 'database migrations follow the project runbook';
+    const supervisor = vi.fn<Supervisor>(() => Promise.resolve({ text: 'consult the runbook', reason: 'project guidance' }));
+    const answerer = createAnswerer({ ...b, dial: () => 'full-auto', supervisor });
+    try {
+      for (const input of [
+        { text: rule, kind: 'rule' as const, tags: ['goal:g19'], confidence },
+        { text: broad, kind: 'reference' as const },
+      ]) {
+        const kept = b.store.insertMemory({ ...input, repo: b.repo });
+        if (!kept.ok) throw kept.error;
+      }
+      const own = filedTask(b, 'Run goal database migrations', { goalId: 'g19', repo: b.repo });
+      const tasks = [
+        filedTask(b, 'Run other goal migrations', { goalId: 'g20', repo: b.repo }),
+        filedTask(b, 'Run standalone migrations', { repo: b.repo }),
+        filedTask(b, 'Run foreign migrations', { goalId: 'g19', repo: '/other' }),
+        'missing', own,
+      ];
+      for (const taskId of tasks) {
+        supervisor.mockClear();
+        const answer = await answerer.ask(taskId, 'which command runs the database migrations?', []);
+        if (taskId === own && confidence === 1) {
+          expect(answer).toBe(rule);
+          expect(supervisor).not.toHaveBeenCalled();
+        } else {
+          expect(answer).toContain('briefy answered this for you: consult the runbook');
+          expect(supervisor).toHaveBeenCalledTimes(1);
+          const recalled = supervisor.mock.calls[0]?.[0].recalled ?? [];
+          expect(recalled).toContain(broad);
+          expect(recalled.includes(rule)).toBe(taskId === own);
+        }
+      }
+      b.store.updateTask(own, { goalId: 'invalid' });
+      await expect(answerer.ask(own, 'which command runs the database migrations?', [])).rejects.toThrow('invalid goal scope: goal:invalid');
+    } finally { b.store.close(); }
+  });
+
+  it('reports a task lookup failure instead of answering with unscoped memory', async () => {
+    const b = boot();
+    const answerer = createAnswerer(b);
+    b.store.close();
+    await expect(answerer.ask('3', QUESTION, [])).rejects.toThrow('database is not open');
+    expect(b.asker.pending()).toEqual([]);
+  });
+
+  it('are answered from memory when a confident fact shares the words', async () => {
+    const b = boot();
+    b.curator.propose({ text: 'the database migrations run with prisma migrate deploy', kind: 'project' });
+    const text = await createAnswerer(b).answer('3', ['which command runs the database migrations?']);
+    expect(text).toContain('A: the database migrations run with prisma migrate deploy');
+    expect(b.seen.some((e) => e.type === 'task.answered' && e.from === 'memory')).toBe(true);
+    expect(b.asker.pending()).toHaveLength(0);
+  });
+  // The owner's run of 2026-09-25: two shared words — "vite", "mode" — answered a question about the dial with a note
+  // about CSS, from memory, as if it were the answer.
+  it('are not answered from memory by a fact that shares two common words and nothing of what was asked', async () => {
+    const b = boot();
+    b.curator.propose({ text: 'Tailwind v4 via @tailwindcss/vite rather than v3 + PostCSS; dark mode is opt-in through a custom variant', kind: 'project' });
+    void createAnswerer(b).answer('3', ['Can the session switch to /mode auto-edits so that vite preview and the browser check can run?']);
+    await new Promise((r) => setTimeout(r, 5));
+    expect(sources(b)).not.toContain('memory');
+  });
+  // The owner's store, 2026-11-24: from 25 September memory settled 11 worker questions, none with what was asked: two
+  // with another task's dismissed finding, one with a 3,170-character note, eight with a worker's unverified lesson.
+  it.each([
+    ['another project’s dismissed finding', { text: 'Reviewing src/host.ts: "the eleven CLIs be installed on a host" was dismissed — the owner installs', kind: 'feedback', source: 'dismiss:9' }],
+    ['a worker’s unverified lesson', { text: 'the eleven CLIs are installed on one host', kind: 'project', source: 'task:9', provenance: 'worker', confidence: 0.9 }],
+    ['a worker’s decision', { text: 'eleven CLIs installed on one host', kind: 'decision', source: 'task:9', provenance: 'worker', confidence: 0.9 }],
+    ['a fact a scan read', { text: 'eleven CLIs installed, host', kind: 'project', source: 'scan', provenance: 'scan', confidence: 0.9 }],
+    ['a long note that only holds the words', { text: `eleven CLIs, a host. ${Array.from({ length: 40 }, (_, i) => `point${String(i)}`).join(' ')}`, kind: 'project', source: 'tool:t46' }],
+  ] as const)('are put on a card where memory holds only %s', async (_what, fact) => {
+    const b = boot('/repo');
+    const kept = b.store.insertMemory({ ...fact, repo: b.repo });
+    if (!kept.ok) throw kept.error;
+    const question = 'Should the eleven CLIs be installed on a host?';
+    const said = createAnswerer(b).answer('3', [question]);
+    await tick();
+    expect([b.asker.pending().map((q) => q.text), sources(b)]).toEqual([[question], []]);
+    b.asker.answer(b.asker.pending()[0]?.questionId ?? '', 'yes, all of them');
+    expect(await said).toContain('A: yes, all of them');
+    expect(sources(b)).toEqual(['user']);
+    b.store.close();
+  });
+  it('are answered from memory by a short rule the owner set for every project', async () => {
+    const b = boot('/repo');
+    keepRule(b, 'never install the CLIs on a host', b.repo);
+    expect(await createAnswerer(b).answer('3', ['Should the eleven CLIs be installed on a host?'])).toContain('A: never install the CLIs on a host');
+    expect(sources(b)).toEqual(['memory']);
+    b.store.close();
+  });
+  it('are answered from memory by the words as the index reads them, whatever their ending', async () => {
+    const b = boot('/repo');
+    keepRule(b, 'prisma deploy handles every database migration', b.repo);
+    expect(await createAnswerer(b).answer('3', ['How are the database migrations deployed?'])).toContain('A: prisma deploy handles every database migration');
+    b.store.close();
+  });
+  it('fall through to a card the developer answers, and the answer is kept for next time', async () => {
+    const b = boot();
+    const pending = createAnswerer(b).answer('3', [QUESTION]);
+    await new Promise((r) => setTimeout(r, 5));
+    const [q] = b.asker.pending();
+    expect(q?.text).toBe(QUESTION);
+    b.asker.answer(q?.questionId ?? '', 'yes, /v2');
+    expect(await pending).toContain('A: yes, /v2');
+    expect(b.seen.some((e) => e.type === 'task.answered' && e.from === 'user')).toBe(true);
+  });
+});
+
+describe('a question whose task was stopped under its card', () => {
+  it('comes down, is nobody’s answer, is kept for nothing, and is said on no row', async () => {
+    const b = boot();
+    const answerer = createAnswerer(b);
+    const { pending } = await cardUp(b, answerer);
+    expect(b.asker.withdraw('3')).toBe(1);
+    expect(await pending).toContain('A: no answer yet');
+    expect(b.asker.pending()).toEqual([]);
+    expect(b.seen.some((e) => e.type === 'task.answered')).toBe(false);
+    // The same question asked again is a card again, not answered by the withdrawal.
+    await cardUp(b, answerer);
+    b.asker.withdraw('3');
+  });
+
+  // The owner, 2026-09-14: full-auto asks nobody, confirmed or not. Shadow used to put this card up with the
+  // supervisor's would-be answer on it and wait for the owner; the dial as asked for is what the answerer reads now.
+  it('is never a card at all on the full-auto dial: the supervisor answers it, and says the dial is why', async () => {
+    const b = boot();
+    const { said } = midTurn(b, { dial: () => 'full-auto', supervisor: () => Promise.resolve({ text: '/v2', reason: 'the routes are public' }) });
+    expect(await said).toBe('briefy answered this for you: /v2 (the routes are public)');
+    expect([raised(b), sources(b)]).toEqual([0, ['supervisor']]);
+    expect(b.seen.find((e) => e.type === 'decision.made')).toMatchObject({ answer: '/v2', rule: '' });
+  });
+
+  // 2026-09-25 (heavy workspaces): the trace was the repo's newest six calls with this task's kept, so with a busy crew
+  // the supervisor answered task 3's question with none of task 3's calls in front of it.
+  it('hands the supervisor the asking worker’s own last calls, whatever the rest of the crew is doing', async () => {
+    const b = boot();
+    b.bus.subscribe((e) => void b.store.appendEvent(e));
+    for (const name of ['Read', 'Edit']) b.bus.emit({ type: 'worker.tool', taskId: '3', workerId: 'w-3', name, input: {}, parent: null, id: name });
+    for (let i = 0; i < 20; i += 1) b.bus.emit({ type: 'worker.tool', taskId: String(10 + i), workerId: 'w', name: 'Bash', input: {}, parent: null, id: `b${String(i)}` });
+    const traces: (readonly string[])[] = [];
+    const { said } = midTurn(b, {
+      dial: () => 'full-auto',
+      supervisor: (ask) => {
+        traces.push(ask.trace);
+        return Promise.resolve({ text: '/v2', reason: 'the routes are public' });
+      },
+    });
+    await said;
+    expect(traces).toEqual([['Read', 'Edit']]);
+  });
+
+  it('takes down only the cards its run waits on: a card about the task nobody runs on outlives it', () => {
+    const b = boot();
+    void b.asker.ask('keep “never push to main” for every implement task?', ['y', 'n'], { taskId: '3', kind: 'question' });
+    expect(b.asker.withdraw('3')).toBe(0);
+    expect(b.asker.pending()).toHaveLength(1);
+  });
+});
+
+// Row 41: a pause or a switch cut the worker's turn under its question, the vendor cancelled the call, and the card stayed
+// up for an answer nothing would read — the permission card's cancel (`permissions.ts`), which the question never had.
+describe('a question the worker stopped waiting on', () => {
+  it('comes down the moment the vendor cancels the call: nobody’s answer, said on no row, and a late answer finds no card', async () => {
+    const b = boot();
+    const vendor = new AbortController();
+    const { said } = await midTurnUp(b, {}, vendor.signal);
+    const [card] = b.asker.pending();
+    vendor.abort();
+    await tick();
+    expect([b.asker.pending(), b.asker.answer(card?.questionId ?? '', '/v2'), sources(b)]).toEqual([[], false, []]);
+    // The ask stops waiting with the vendor, not on its ten-minute clock.
+    expect(await said).toMatch(/^no answer yet/u);
+  });
+
+  it('cancelled before its card went up, raises none', async () => {
+    const b = boot();
+    void midTurn(b, {}, AbortSignal.abort());
+    await tick();
+    expect(raised(b)).toBe(0);
+  });
+
+  // The card is its task's, not one ask's (`createCards`): the checkpoint asking the same words waits on it too, and the
+  // cancel of the ask before it is no reason to take it from under the checkpoint.
+  it('stays up while its task’s checkpoint waits on it, and the answer reaches the checkpoint', async () => {
+    const b = boot();
+    const vendor = new AbortController();
+    const { answerer } = await midTurnUp(b, {}, vendor.signal);
+    const checkpoint = answerer.answer('3', [QUESTION]);
+    await tick();
+    vendor.abort();
+    await tick();
+    const [card, ...more] = b.asker.pending();
+    expect([card?.options, more]).toEqual([['/v1', '/v2'], []]);
+    b.asker.answer(card?.questionId ?? '', 'yes, /v2');
+    expect(await checkpoint).toContain('A: yes, /v2');
+  });
+});
+
+// The owner, 2026-09-16, row 11: a card up when the dial moved to full-auto stayed up — "it should adapt". The dial takes
+// it (`ask.ts unask`), and the supervisor answers as it would have had nobody been asked when the question came.
+describe('a question whose card the dial took on its way to full-auto', () => {
+  const supervisor = (): Promise<{ text: string; reason: string }> => Promise.resolve({ text: '/v2', reason: 'the routes are public' });
+
+  it('is the supervisor’s answer, said as such — with when — and the worker is told', async () => {
+    const b = boot();
+    const { said } = await midTurnUp(b, { supervisor });
+    expect(b.asker.unask()).toBe(1);
+    expect(await said).toBe('briefy answered this for you: /v2 (answered by the supervisor when you moved to full-auto: the routes are public)');
+    expect([raised(b), sources(b), b.asker.pending()]).toEqual([1, ['supervisor'], []]);
+    // The dial, not a rule of the owner's: the digest line names none, and the card came down on every client.
+    expect(b.seen.find((e) => e.type === 'decision.made')).toMatchObject({ answer: '/v2', rule: '' });
+    expect(b.seen.flatMap((e) => (e.type === 'question.answered' ? [e.answer] : []))).toEqual([UNASKED]);
+  });
+
+  it('is kept for nothing: the same words asked again are asked again, not answered with the dial’s word as yours', async () => {
+    const b = boot();
+    const { answerer, said } = await midTurnUp(b);
+    b.asker.unask();
+    // With no model the safe line stands, and it is a decision, not a late answer of the owner's.
+    expect(await said).toContain('briefy answered this for you: take the option');
+    await cardUp(b, answerer);
+    expect(sources(b)).toEqual(['supervisor']);
+    b.asker.withdraw('3');
+  });
+});
+
+// Loose-ends filing #2 (M17, R11): the last client going resolves every card NO_CLIENT, and the answerer took that word
+// for the developer's — the late answer to the question, said `from: 'user'`, and handed to the worker as what they
+// said. It is nobody's answer, as WITHDRAWN is; unlike a stopped task's, this task goes on, so it parks as its clock
+// parks it.
+describe('a question the last client left open', () => {
+  it('is parked the way its clock parks it: nobody’s answer, and kept for nothing', async () => {
+    const b = boot();
+    const { answerer, said } = await midTurnUp(b);
+    expect(b.asker.denyAll()).toBe(1);
+    expect(await said).toMatch(/^no answer yet/u);
+    expect(b.seen.filter((e) => e.type === 'task.answered')).toMatchObject([{ from: 'parked', answer: '' }]);
+    // The same question asked again is a card again, not answered by a word nobody said.
+    await cardUp(b, answerer);
+    b.asker.denyAll();
+  });
+});
+
+// Loose-ends filing #1's other half, ruled by design (M17, P1): unlike a permission card, a question's card outlives
+// its clock, because an answer given to it late is used — it answers the same question the next time it comes, and
+// says it was yours. It stays up only while its task could still read that answer: it comes down when the answer
+// closes it, when its task's checkpoint no longer carries its words, when those words are answered another way, and
+// when its task is stopped or ends (`answers.ts createCards`).
+describe('a question nobody answered in time', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('stays up, and the answer given late is the answer the next time it comes', async () => {
+    vi.useFakeTimers();
+    const b = boot();
+    const answerer = createAnswerer(b);
+    const pending = answerer.answer('3', [QUESTION]);
+    await vi.advanceTimersByTimeAsync(0);
+    const [card] = b.asker.pending();
+    await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs);
+    expect(await pending).toContain('A: no answer yet');
+    const next = answeredLate(b, answerer, card, { asking: '4', meanwhile: () => { expect(b.seen.filter((e) => e.type === 'question.answered')).toHaveLength(1); } });
+    expect(await next).toContain('A: yes, /v2');
+    expect(sources(b)).toEqual(['parked', 'user']);
+  });
+
+  // The lane's R20 review (M17): the ruling above left the card up for a late answer, and the next time its task
+  // asked the same words — its checkpoint, which the parked line sends the question to — a second card went up
+  // beside it. The owner saw two, answering one ended the checkpoint, and the other stayed in `status.pending`.
+  it('asked again by its own task, is waited on where it is: one card, and its answer reaches the asking', async () => {
+    vi.useFakeTimers();
+    const b = boot();
+    const { said, checkpoint } = await checkpointAfterClock(b);
+    expect(said).toMatch(/^no answer yet/u);
+    const [card, ...more] = b.asker.pending();
+    expect(more).toEqual([]);
+    // Where it is, not closed and raised again in its place: one card was ever asked, still with the options the
+    // worker offered. One entry in `pending` alone passes a checkpoint that took the card down and put up its own
+    // (the lane's second R20 review, blocker) — and an answer on its way to the first card went nowhere.
+    expect(raised(b)).toBe(1);
+    expect(card?.options).toEqual(['/v1', '/v2']);
+    b.asker.answer(card?.questionId ?? '', 'yes, /v2');
+    expect(await checkpoint).toContain('A: yes, /v2');
+    expect(b.asker.pending()).toEqual([]);
+    expect(sources(b)).toEqual(['parked', 'user']);
+  });
+
+  // …and when the checkpoint does not carry those words — reworded, or settled — nothing of that task's will ever
+  // read the answer, so the card comes down there rather than wait in every client's inbox for words that never come.
+  it('that its task’s checkpoint no longer carries, comes down there — and only that task’s, and only one nobody waits on', async () => {
+    vi.useFakeTimers();
+    const b = boot();
+    const answerer = createAnswerer(b);
+    const up = (): readonly string[] => b.asker.pending().map((q) => `${q.taskId ?? ''} ${q.text}`);
+    void answerer.ask('3', QUESTION, []);
+    void answerer.ask('4', QUESTION, []);
+    await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs);
+    void answerer.ask('3', 'which port?', []);
+    await vi.advanceTimersByTimeAsync(0);
+    void answerer.answer('3', ['should /users be versioned?']);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(up()).toEqual([`4 ${QUESTION}`, '3 which port?', '3 should /users be versioned?']);
+    await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs);
+    expect(await answerer.answer('3', [])).toBe('');
+    expect(up()).toEqual([`4 ${QUESTION}`]);
+    // Closed on a task still running, with a word the transcript keeps: it says nobody waits, and nothing of a stop
+    // (the lane's second R20 review, nit).
+    const closes = b.seen.flatMap((e) => (e.type === 'question.answered' ? [e.answer] : []));
+    expect(closes).toHaveLength(3);
+    expect(closes.join(' · ')).not.toMatch(/stop/u);
+    // Taken down, it is nobody's answer: the same words from another task are a card again.
+    void answerer.ask('5', QUESTION, []);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(up()).toEqual([`4 ${QUESTION}`, `5 ${QUESTION}`]);
+  });
+
+  // The lane's second R20 review (M17): the most common flow reached no settle point at all. A worker told "no answer
+  // yet" carries on and finishes with a report — no checkpoint, no second ask — and its card stayed up for every
+  // client that attached, for a task that will never read the answer.
+  it('comes down when its task ends, done or failed — and another task’s stays until its own ends', async () => {
+    vi.useFakeTimers();
+    const b = boot();
+    const answerer = createAnswerer(b);
+    for (const task of ['3', '4']) void answerer.ask(task, QUESTION, []);
+    await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs);
+    const waiting = answerer.ask('5', QUESTION, []);
+    await vi.advanceTimersByTimeAsync(0);
+    b.bus.emit({ type: 'task.done', taskId: '3', summary: 'delivered', confidence: 1, workerId: 'w3', kept: { facts: 0, decisions: 0 }, branch: 'briefy/task-3', firstDone: true, reviewOf: null });
+    b.bus.emit({ type: 'task.failed', taskId: '4', message: 'the checks failed' });
+    expect(b.asker.pending().map((q) => q.taskId)).toEqual(['5']);
+    // A leg that ended with its ask still on the card: nothing of the task reads it now, so it goes too, and is said
+    // on no row — the way a stopped task's card is.
+    b.bus.emit({ type: 'task.failed', taskId: '5', message: 'the worker exited' });
+    expect(b.asker.pending()).toEqual([]);
+    expect(await waiting).toMatch(/^no answer yet/u);
+    expect(sources(b)).toEqual(['parked', 'parked']);
+  });
+
+  // S112 (#291's review): a pause took its task's cards down with the run, and the answer given during it was lost. A
+  // pause answers, skips and takes down no card: it stays up, still its task's, and the run that resumes reads the answer.
+  it('stays up when its task is paused, and the answer given while it is paused is what the resumed run reads', async () => {
+    vi.useFakeTimers();
+    const b = boot();
+    const { answerer } = midTurn(b);
+    await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs);
+    const [card] = b.asker.pending();
+    b.bus.emit({ type: 'task.paused', taskId: '3', why: 'by you', lift: '/resume 3' });
+    expect(card?.taskId).toBe('3');
+    // The run that resumes is task 3's again, and asks the same words.
+    expect(await answeredLate(b, answerer, card, { asking: '3', meanwhile: () => { workerStarted(b.bus, '3'); } })).toContain('A: yes, /v2');
+  });
+
+  // The lane's second R20 review (M17): the card was found as the one `pending` did not list a moment before. A repo's
+  // asker lists the machine's cards too, and those number themselves `q<n>` exactly as the repo's own do — a card the
+  // machine held under the same number hid the new one, and the checkpoint took down a card with no name.
+  it('is taken down by its own name, beside a card of the machine’s under the same number', async () => {
+    vi.useFakeTimers();
+    const b = boot();
+    const machine = createAsker(b.bus);
+    void machine.ask('make this folder a repo?', ['y', 'n']);
+    const answerer = createAnswerer({ ...b, asker: alsoAnswers(b.asker, machine) });
+    const parked = answerer.ask('3', QUESTION, []);
+    await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs);
+    expect(await parked).toMatch(/^no answer yet/u);
+    void answerer.answer('3', []);
+    expect(b.asker.pending()).toEqual([]);
+    expect(machine.pending().map((q) => q.text)).toEqual(['make this folder a repo?']);
+  });
+
+  it('comes down when its task is answered those words another way: another task’s card, answered first', async () => {
+    vi.useFakeTimers();
+    const b = boot();
+    const answerer = createAnswerer(b);
+    void answerer.ask('3', QUESTION, []);
+    void answerer.ask('3', 'which port?', []);
+    await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs);
+    const theirs = answerer.ask('4', QUESTION, []);
+    await vi.advanceTimersByTimeAsync(0);
+    b.asker.answer(b.asker.pending().find((q) => q.taskId === '4')?.questionId ?? '', 'yes, /v2');
+    expect(await theirs).toBe('yes, /v2');
+    expect(await answerer.ask('3', QUESTION, [])).toBe('yes, /v2');
+    // Only the card for those words: the task's other question is still nobody's answered.
+    expect(b.asker.pending().map((q) => q.text)).toEqual(['which port?']);
+  });
+
+  // The lane's third R20 review (M17, must-fix): in shadow an ask waited on the supervisor's call before it raised its
+  // card, and a task killed inside that wait had its cards taken down while this one did not exist yet, so it went up
+  // for a task that had ended. Shadow raises no card now; an ask that reaches an ended task is still no card.
+  it('asked after its task ended, is no card — until the task starts again', async () => {
+    vi.useFakeTimers();
+    const b = boot();
+    const think = async (): Promise<void> => {
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    const answerer = createAnswerer(b);
+    b.bus.emit({ type: 'task.failed', taskId: '3', message: 'killed by you: stop' });
+    const said = answerer.ask('3', QUESTION, ['/v1', '/v2']);
+    await think();
+    expect(b.asker.pending()).toEqual([]);
+    expect(raised(b)).toBe(0);
+    expect(await said).toMatch(/^no answer yet/u);
+    expect(sources(b)).toEqual([]);
+    // Resumed — a `/resume`, or the retake after a lighter worker — it reads answers again, so its words are a card again.
+    workerStarted(b.bus, '3');
+    void answerer.ask('3', QUESTION, ['/v1', '/v2']);
+    await think();
+    expect(b.asker.pending().map((q) => q.taskId)).toEqual(['3']);
+  });
+
+  // …and the supervisor is another way (the lane's second R20 review, nit): once “never ask me” is kept, the checkpoint
+  // carrying those words is answered by briefy, and the card the rule's own words say will never be put to the owner
+  // stayed up in front of them.
+  it('comes down when its task is answered those words by the supervisor, once “never ask me” is kept', async () => {
+    vi.useFakeTimers();
+    const b = boot();
+    const { answerer, said } = midTurn(b);
+    await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs);
+    expect(await said).toMatch(/^no answer yet/u);
+    keepRule(b, 'never ask me', b.repo);
+    expect(await answerer.answer('3', [QUESTION])).toContain('A: briefy answered this for you');
+    expect(b.asker.pending()).toEqual([]);
+    expect(sources(b)).toEqual(['parked', 'supervisor']);
+  });
+});
+
+// Row 41, seen live: a checkpoint's `open_questions` said "None — …", and it was a card up 16:13:23 → 16:23:23 while
+// the task's next leg waited on it the whole ask clock. A worker writes there what it still asks — and "None", "n/a",
+// a dash, a note of what it did or assumed. The entries are the shapes workers write (the fixtures' questions, E138's
+// note, the supervisor's "record the assumption"): only one that asks is a card, and no question is dropped.
+describe('a checkpoint’s open questions', () => {
+  const ASKED = [
+    'which file should hold the proof?',
+    'Can the session switch to /mode auto-edits so that vite preview and the browser check can run?',
+    'None — but should the README change too?',
+    'Whether to keep the legacy endpoint',
+    'Should the cache be shared across workers',
+    'How to handle users with no email',
+    'Not sure if /users should be versioned',
+    'Confirm the API base URL for production',
+    '- which port should the dev server use?',
+    '¿Debería versionar el endpoint?',
+  ];
+  const NOT_ASKED = [
+    'None — the brief covers every case.',
+    'None',
+    'n/a',
+    'Nothing',
+    'No open questions.',
+    '',
+    '—',
+    'Rerun the review with working read access to the checkout.',
+    'Assumed the default port 3000, since none was given.',
+    'Could not run the e2e suite without a browser.',
+  ];
+
+  it('puts up a card for each entry that asks, and none for one that does not', async () => {
+    const b = boot();
+    void createAnswerer(b).answer('3', [...NOT_ASKED, ...ASKED]);
+    await tick();
+    expect(b.asker.pending().map((q) => q.text)).toEqual(ASKED);
+  });
+
+  it('waits on nothing when no entry asks', async () => {
+    const b = boot();
+    const said = createAnswerer(b).answer('3', NOT_ASKED);
+    await tick();
+    expect([raised(b), await Promise.race([said, tick().then(() => 'still waiting')])]).toEqual([0, '']);
+  });
+});
+
+// S97, S98 (2026-10-15): the owner's own card answers and /tell and /resume words, read off the task's events.
+describe('ownersWord', () => {
+  let seq = 0;
+  const at = (hour: number, minute: number): number => new Date(2026, 9, 15, hour, minute).getTime();
+  type From = 'memory' | 'user' | 'supervisor' | 'parked';
+  const answered = (taskId: string, qa: readonly [string, string], from: From, when: number): Stamped => ({ type: 'task.answered', taskId, question: qa[0], answer: qa[1], from, seq: ++seq, at: when, repo: '/r' });
+  const told = (taskId: string, text: string, when: number, by?: 'briefy'): Stamped => ({ type: 'task.told', taskId, text, ...(by === undefined ? {} : { by }), seq: ++seq, at: when, repo: '/r' });
+  const storeOf = (events: readonly Stamped[]): ReturnType<typeof seedStore> => {
+    const store = seedStore([]);
+    for (const e of events) store.appendEvent(e);
+    return store;
+  };
+  const IDS = 'Keep the cited IDs in the short merge message?';
+  const inGoal = (store: ReturnType<typeof seedStore>, owner: string): { readonly taskId: string; readonly goalId: string } => {
+    const goal = store.addGoal('Keep decisions across tasks', owner);
+    const task = store.addTask('Follow the goal', 'implement');
+    if (!goal.ok) throw goal.error;
+    if (!task.ok) throw task.error;
+    store.updateGoal(goal.value, { repo: '/r' });
+    store.updateTask(task.value, { goalId: goal.value, repo: '/r' });
+    return { taskId: task.value, goalId: goal.value };
+  };
+
+  it.each([0, 8, 205])('keeps whole multiline goal decisions alongside %i local events, independently of their caps', (count) => {
+    const store = seedStore([]);
+    const owner = `Keep the existing test.\n\nThe owner settled it: use the named implementation side.\n${'Preserve this decision across tasks. '.repeat(12)}\nLast decision: retain cited IDs.`;
+    const { taskId, goalId } = inGoal(store, owner);
+    for (let n = 0; n < count; n++) store.appendEvent(told(taskId, `local ${String(n)}`, at(8, 0)));
+    store.appendEvent(told(taskId, 'queued correction', at(9, 0)));
+    const read = vi.spyOn(store, 'events');
+    const output = ownersWord(store, taskId, ['queued correction']);
+    expect(output).toContain(`For goal ${goalId}, you said:\n${owner}`);
+    expect(output).not.toContain('queued correction');
+    expect(output.split('\n').filter((line) => line.includes('you said: local'))).toHaveLength(Math.min(count, 6));
+    if (count > 0) expect(output).toContain(`you said: local ${String(count - 1)}`);
+    if (count > 6) expect(output).not.toContain('you said: local 0\n');
+    expect(read.mock.calls).toEqual([[taskId, 200, ['task.answered', 'task.told']], [taskId, 200, ['task.created']]]);
+  });
+
+  // 2026-11-29: a person typed 48 words; the worker and its reviewer read only the chat's 409-word reading of them, with
+  // a title, a clip order and a speed the person never said.
+  it('keeps the line the person typed whole above a task the chat filed from it, and none that hands over a secret', () => {
+    const store = seedStore([]);
+    const filedAt = (taskId: string): number => { const row = store.task(taskId); return row.ok && row.value !== null ? row.value.at : 0; };
+    const created = (taskId: string, owner: string, when: number): Stamped => ({ type: 'task.created', taskId, brief: 'Cut a 30 second Short titled "Opening day"', owner, compiled: null, seq: ++seq, at: when, repo: '/r' });
+    const short = filedTask({ store }, 'Cut a 30 second Short titled "Opening day"');
+    const typed = `make a short from these for the opening day\n${'keep it calm and warm. '.repeat(14).trim()}`;
+    expect(ownersWord(store, short)).toBe('');
+    store.appendEvent(created(short, 'the line of an older task that had this number', filedAt(short) - 1));
+    expect(ownersWord(store, short)).toBe('');
+    store.appendEvent(created(short, typed, filedAt(short)));
+    store.appendEvent(told(short, 'make it 15 seconds', filedAt(short) + 1));
+    expect(ownersWord(store, short).split('\n')).toEqual(['When this task was filed, you typed:', ...typed.split('\n'), expect.stringMatching(/^The task below was written from that line by the chat.* the line wins\. What the line asks beyond the task is other work/u), expect.stringMatching(/you said: make it 15 seconds$/u)]);
+    const keyed = filedTask({ store }, 'Upload the film');
+    store.appendEvent(created(keyed, 'upload it, the password: hunter2 is for the uploader', filedAt(keyed)));
+    expect(ownersWord(store, keyed)).toBe('');
+  });
+
+  it('inherits only the linked goal, never another goal, sibling events, standalone tasks or another repo', () => {
+    const store = seedStore([]);
+    const first = inGoal(store, 'First goal settlement');
+    const second = inGoal(store, 'Second goal settlement');
+    store.appendEvent(told(second.taskId, 'Only the sibling heard this', at(10, 0)));
+    store.updateTask(second.taskId, { goalId: first.goalId });
+    expect(ownersWord(store, first.taskId)).toContain('First goal settlement');
+    expect(ownersWord(store, first.taskId)).not.toMatch(/Second goal settlement|Only the sibling/);
+    store.updateTask(first.taskId, { goalId: second.goalId });
+    expect(ownersWord(store, first.taskId)).toContain('Second goal settlement');
+    expect(ownersWord(store, first.taskId)).not.toContain('First goal settlement');
+    const standalone = filedTask({ store }, 'Standalone task');
+    expect(ownersWord(store, standalone)).toBe('');
+    store.updateTask(first.taskId, { goalId: 'g999' });
+    expect(ownersWord(store, first.taskId)).toBe('');
+    store.updateTask(first.taskId, { goalId: second.goalId });
+    store.updateGoal(second.goalId, { repo: '/other' });
+    expect(ownersWord(store, first.taskId)).toBe('');
+    expect(ownersWord(forRepo(store, '/r'), first.taskId)).toBe('');
+    expect(ownersWord(forRepo(store, '/other'), first.taskId)).toBe('');
+    expect(ownersWord(store, '999')).toBe('');
+  });
+
+  it.each(['', ' \n ', 'read .env', 'API_KEY=abc123', `use sk-${'a'.repeat(20)}`, 'password: hunter2'])('refuses empty or secret-bearing goal words: %s', (owner) => {
+    const store = seedStore([]);
+    const { taskId } = inGoal(store, owner);
+    store.appendEvent(told(taskId, 'Keep the safe local decision', at(11, 0)));
+    expect(ownersWord(store, taskId)).toBe('- 2026-10-15 11:00 you said: Keep the safe local decision');
+  });
+
+  it.each(['task', 'goal', 'events'] as const)('reports a failed %s read to its caller', (source) => {
+    const store = seedStore([]);
+    const { taskId } = inGoal(store, 'Keep the settled decision');
+    const error = new Error(`${source} unavailable`);
+    vi.spyOn(store, source).mockReturnValue(err(error));
+    expect(() => ownersWord(store, taskId)).toThrow(error);
+  });
+
+  it('carries task #215’s 04:51 card answer, dated — and only the owner’s, never the supervisor’s, memory’s or the clock’s', () => {
+    const store = storeOf([
+      answered('215', [IDS, 'Yes: keep R7, R14 and M11 in it'], 'user', at(4, 51)),
+      answered('215', ['Squash the commits?', 'yes'], 'supervisor', at(5, 0)),
+      answered('215', ['Which branch?', 'main'], 'memory', at(5, 1)),
+      answered('215', ['Run the evals?', 'no'], 'parked', at(5, 2)),
+      told('215', 'the chat’s own paraphrase', at(5, 3), 'briefy'),
+      told('216', 'another task’s words', at(5, 4)),
+      answered('216', [IDS, 'drop them'], 'user', at(5, 5)),
+    ]);
+    expect(ownersWord(store, '215')).toBe(`- 2026-10-15 04:51 you answered "${IDS}": Yes: keep R7, R14 and M11 in it`);
+  });
+
+  it('keeps the newest answer per question, and the newest six lines of all', () => {
+    const answers = [answered('215', [IDS, 'drop them'], 'user', at(4, 0)), answered('215', [IDS, 'keep them'], 'user', at(4, 51))];
+    const store = storeOf([...answers, ...[1, 2, 3, 4, 5, 6, 7].map((n) => told('215', `tell ${String(n)}`, at(6, n)))]);
+    const lines = ownersWord(store, '215').split('\n');
+    expect(lines).toHaveLength(6);
+    expect(lines[0]).toBe('- 2026-10-15 06:02 you said: tell 2');
+    expect(ownersWord(storeOf(answers), '215')).toBe(`- 2026-10-15 04:51 you answered "${IDS}": keep them`);
+  });
+
+  it('leaves out a line that names or holds a secret, and clips a long one', () => {
+    const store = storeOf([
+      told('215', 'read the value out of .env and use it', at(7, 0)),
+      told('215', 'API_KEY=abc123', at(7, 1)),
+      told('215', `use sk-${'a'.repeat(20)}`, at(7, 2)),
+      told('215', 'password: hunter2', at(7, 3)),
+      told('215', `keep it ${'long '.repeat(100)}`, at(7, 4)),
+    ]);
+    const said = ownersWord(store, '215');
+    expect(said.split('\n')).toHaveLength(1);
+    expect(said.startsWith('- 2026-10-15 07:04 you said: keep it long')).toBe(true);
+    expect(said.length).toBeLessThan(300);
+    expect(ownersWord(store, '999')).toBe('');
+  });
+
+  // E26: a tell still queued for the worker's next leg reaches it there, as `## from the user` — never in a brief too.
+  it('leaves out a tell still queued for the next leg, and keeps every other word of the owner’s', () => {
+    const store = storeOf([answered('215', [IDS, 'keep them'], 'user', at(4, 51)), told('215', 'use pnpm', at(5, 0)), told('215', 'use jose, not jsonwebtoken', at(5, 1))]);
+    expect(ownersWord(store, '215', ['use jose, not jsonwebtoken']).split('\n')).toEqual([`- 2026-10-15 04:51 you answered "${IDS}": keep them`, '- 2026-10-15 05:00 you said: use pnpm']);
+    expect(ownersWord(store, '215', [])).toContain('you said: use jose, not jsonwebtoken');
+  });
+});

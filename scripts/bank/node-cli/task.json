@@ -1,0 +1,5 @@
+{
+  "what": "Node CLI from scratch (empty repo)",
+  "git": "repo",
+  "prompt": "Build a small Node.js command-line tool here: `node count.js <file>` prints the line, word and character counts of the file as `<lines> <words> <chars>` on one line, like wc. If the file does not exist, print a message on stderr and exit with code 1. Add tests that `node --test` runs."
+}

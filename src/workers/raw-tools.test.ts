@@ -1,0 +1,286 @@
+import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import * as processes from 'node:child_process';
+import { PassThrough } from 'node:stream';
+import { promisify } from 'node:util';
+import { runInNewContext } from 'node:vm';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { RAW } from '../core/budgets.js';
+import { killGroup } from '../core/shell.js';
+import type { SpawnOptions } from './adapter.js';
+import { rawSpawn, tempDir, until } from './fixture.js';
+import { callRawTool, RAW_TOOLS, runCommand } from './raw-tools.js';
+import { ended, onHost, signalPid } from './jail-fixture.js';
+import { jailRules, unjailed } from './jail.js';
+
+// Shared socket helpers can load before this file's process mocks. They must not cache the real PID table reader.
+await vi.hoisted(async () => { await import('./door-fixture.js'); });
+
+vi.mock('node:child_process', async (original) => {
+  const { spawn, ...rest } = await original<typeof import('node:child_process')>();
+  const { promisify } = await import('node:util');
+  const execute = vi.fn(rest.execFile);
+  Object.defineProperty(execute, promisify.custom, { value: vi.fn(promisify(rest.execFile)) });
+  return { ...rest, execFile: execute, spawn: vi.fn(spawn) };
+});
+
+afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
+
+const commandChild = (exitCode: number | null = null) => {
+  const child = new processes.ChildProcess();
+  const stdout = new PassThrough(), stderr = new PassThrough();
+  Object.defineProperties(child, { pid: { value: 601 }, exitCode: { value: exitCode }, stdout: { value: stdout }, stderr: { value: stderr } });
+  const end = (text: string): void => { stdout.write(text); child.emit('exit', 0, null); child.emit('close', 0, null); };
+  return { child, stdout, stderr, end };
+};
+
+describe('command group termination', () => {
+  beforeEach(() => { vi.mocked(promisify(processes.execFile)).mockClear().mockResolvedValue({ stdout: '601 S\n', stderr: '' }); });
+
+  it('keeps cross-realm signal errors usable for zombie checks and missing-group fallback', async () => {
+    const { child } = commandChild();
+    const listed = vi.mocked(promisify(processes.execFile)).mockResolvedValue({ stdout: '601 Z\n', stderr: '' });
+    const denied: unknown = runInNewContext('Object.assign(new Error("denied"), { code: "EPERM" })');
+    const missing: unknown = runInNewContext('Object.assign(new Error("gone"), { code: "ESRCH" })');
+    const kill = vi.spyOn(process, 'kill').mockImplementationOnce(() => { throw denied; });
+    await killGroup(child, 'SIGKILL');
+    expect(listed).toHaveBeenCalledExactlyOnceWith('ps', ['-A', '-o', 'pgid=,stat='], { encoding: 'utf8' });
+    listed.mockResolvedValue({ stdout: '601 S\n', stderr: '' });
+    kill.mockImplementationOnce(() => { throw denied; });
+    await expect(killGroup(child, 'SIGKILL')).rejects.toBe(denied);
+    kill.mockImplementationOnce(() => { throw missing; }).mockReturnValueOnce(true);
+    await killGroup(child, 'SIGKILL');
+    expect(kill.mock.calls).toEqual([[-601, 'SIGKILL'], [-601, 'SIGKILL'], [-601, 'SIGKILL'], [601, 'SIGKILL']]);
+    expect(listed).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['601 Z\n601 Z+\n', false],
+    ['602 S\n', false],
+    ['601 Z\n601 S\n', true],
+    ['601 S\n', true],
+    ['unreadable row\n', true],
+    [null, true],
+  ])('distinguishes a zombie-only group from a denied live group: %s', async (table, denied) => {
+    const { child } = commandChild(0);
+    const listed = vi.mocked(promisify(processes.execFile));
+    if (table === null) listed.mockRejectedValue(new Error('table denied'));
+    else listed.mockResolvedValue({ stdout: table, stderr: '' });
+    const kill = vi.spyOn(process, 'kill').mockImplementation(() => { throw Object.assign(new Error('denied'), { code: 'EPERM' }); });
+    if (denied) await expect(killGroup(child, 'SIGKILL')).rejects.toThrow('denied');
+    else await killGroup(child, 'SIGKILL');
+    expect(kill.mock.calls).toEqual([[-601, 'SIGKILL']]);
+    expect(listed).toHaveBeenCalledWith('ps', ['-A', '-o', 'pgid=,stat='], { encoding: 'utf8' });
+  });
+
+  it.each([null, 0])('reports unexpected group failures with exit code %s without a pid fallback', async (exitCode) => {
+    const { child } = commandChild(exitCode);
+    const kill = vi.spyOn(process, 'kill').mockImplementation(() => { throw Object.assign(new Error('denied'), { code: 'EPERM' }); });
+    await expect(killGroup(child, 'SIGKILL')).rejects.toThrow('denied');
+    expect(kill.mock.calls).toEqual([[-601, 'SIGKILL']]);
+  });
+
+  it.each(['ESRCH', 'EPERM'])('falls back only for a missing group and handles fallback %s', async (code) => {
+    const { child } = commandChild();
+    const kill = vi.spyOn(process, 'kill')
+      .mockImplementationOnce(() => { throw Object.assign(new Error('no group'), { code: 'ESRCH' }); })
+      .mockImplementationOnce(() => { throw Object.assign(new Error('pid signal failed'), { code }); });
+    if (code === 'ESRCH') await killGroup(child, 'SIGKILL');
+    else await expect(killGroup(child, 'SIGKILL')).rejects.toThrow('pid signal failed');
+    expect(kill.mock.calls).toEqual([[-601, 'SIGKILL'], [601, 'SIGKILL']]);
+  });
+
+  it('never falls back to the pid of an exited child when its group is gone', async () => {
+    const { child } = commandChild(0);
+    const kill = vi.spyOn(process, 'kill').mockImplementation(() => { throw Object.assign(new Error('gone'), { code: 'ESRCH' }); });
+    await killGroup(child, 'SIGKILL');
+    expect(kill).toHaveBeenCalledExactlyOnceWith(-601, 'SIGKILL');
+  });
+
+  it.each([null, 'EPERM'])('cleans an unowned command group on normal exit and reports cleanup error %s', async (code) => {
+    vi.useFakeTimers();
+    const { child, end } = commandChild(0);
+    const spawn = vi.mocked(processes.spawn).mockReturnValueOnce(child);
+    const kill = vi.spyOn(process, 'kill').mockImplementation(() => {
+      if (code !== null) throw Object.assign(new Error('group denied'), { code });
+      return true;
+    });
+    const running = runCommand('/worktree', 'stand-in', unjailed(), { env: {} });
+    end('ready');
+    const result = await running;
+    if (code === null) expect(result).toEqual({ ok: true, value: 'ready' });
+    else {
+      expect(result.ok).toBe(false);
+      expect(!result.ok && result.error).toContain('group denied');
+    }
+    expect(kill.mock.calls).toEqual([[-601, 'SIGKILL']]);
+    expect(spawn).toHaveBeenCalledWith('/bin/sh', ['-c', 'stand-in'], expect.objectContaining({ detached: true }));
+    await vi.runAllTimersAsync();
+  });
+
+  it('waits for the zombie-group reading before returning a command’s result', async () => {
+    const { child, end } = commandChild(0);
+    vi.mocked(processes.spawn).mockReturnValueOnce(child);
+    const table = Promise.withResolvers<{ stdout: string; stderr: string }>();
+    const listed = vi.mocked(promisify(processes.execFile)).mockReturnValue(Object.assign(table.promise, { child }));
+    vi.spyOn(process, 'kill').mockImplementation(() => { throw Object.assign(new Error('zombie group'), { code: 'EPERM' }); });
+    let finished = false;
+    const running = runCommand('/worktree', 'stand-in', unjailed(), { env: {} }).then((result) => { finished = true; return result; });
+    end('ready');
+    expect(await until(() => listed.mock.calls.length > 0, 5000)).toBe(true);
+    expect(finished).toBe(false);
+    table.resolve({ stdout: '601 Z\n', stderr: '' });
+    expect(await running).toEqual({ ok: true, value: 'ready' });
+  });
+
+  it('returns an owner’s asynchronous cleanup failure rather than leaving its command pending', async () => {
+    const { child } = commandChild(0);
+    vi.mocked(processes.spawn).mockReturnValueOnce(child);
+    const running = runCommand('/worktree', 'stand-in', unjailed(), { env: {}, own: () => ({
+      stop: () => undefined,
+      close: () => Promise.reject(new Error('owner cleanup refused')),
+    }) });
+    child.emit('close', 0, null);
+    const result = await running;
+    expect(result.ok ? result.value : result.error).toContain('could not stop command group: owner cleanup refused');
+    expect(result.ok).toBe(false);
+  });
+
+  it('settles a timed-out command when signalling its live group is refused without a close event', async () => {
+    vi.useFakeTimers();
+    const { child, stdout, stderr } = commandChild();
+    vi.mocked(processes.spawn).mockReturnValueOnce(child);
+    vi.spyOn(process, 'kill').mockImplementation(() => { throw Object.assign(new Error('live group denied'), { code: 'EPERM' }); });
+    const settled = vi.fn();
+    void runCommand('/worktree', 'stand-in', unjailed(), { env: {} }).then(settled);
+    await vi.advanceTimersByTimeAsync(RAW.toolTimeoutMs);
+    expect(settled).toHaveBeenCalledExactlyOnceWith({ ok: false, error: '\n\ncould not stop command group: live group denied' });
+    expect(stdout.destroyed && stderr.destroyed).toBe(true);
+    child.emit('close', 0, null);
+    await vi.runAllTimersAsync();
+    expect(settled).toHaveBeenCalledTimes(1);
+  });
+
+  onHost('ends the background job of an unowned shell when the shell exits', async () => {
+    const result = await runCommand(await tempDir(), 'sleep 600 >/dev/null 2>&1 & echo $!', unjailed());
+    const pid = result.ok ? Number(result.value) : undefined;
+    try {
+      expect(result.ok).toBe(true);
+      expect(pid).toBeGreaterThan(1);
+      expect(await until(() => ended(pid), 5000)).toBe(true);
+    } finally { if (pid !== undefined && !ended(pid)) signalPid(pid, 'SIGKILL'); }
+  });
+});
+
+const spawnOptions = (cwd: string, asked: string[]): SpawnOptions =>
+  rawSpawn({
+    cwd,
+    onPermission: (req) => {
+      asked.push(req.what);
+      return Promise.resolve(req.what.includes('rm ') ? 'deny' : 'allow');
+    },
+    forbid: (_tool, input) => (JSON.stringify(input).includes('secret') ? 'never touch secret files' : null),
+  });
+
+describe('raw worker tools', () => {
+  it('carries the leg mark through the tool boundary into shell launch options', async () => {
+    const bash = RAW_TOOLS.find((tool) => tool.spec.name === 'bash');
+    if (bash === undefined) throw new Error('no shell tool');
+    const handler = vi.spyOn(bash, 'handler').mockResolvedValue({ ok: true, value: 'stand-in' });
+    try {
+      const o = { ...spawnOptions(await tempDir(), []), leg: '500.1792000000.1' };
+      expect(await callRawTool(o, 'bash', { command: 'echo ready' })).toEqual({ ok: true, value: 'stand-in' });
+      expect(handler).toHaveBeenCalledWith({ command: 'echo ready' }, expect.objectContaining({ leg: o.leg }));
+    } finally { handler.mockRestore(); }
+  });
+
+  // `$$`, `$&`, `` $` `` and `$'` in a replacement string are commands to the language: a file got other text than was sent.
+  it.each(['echo $$', '\\$&', "r'^\\d+$'", 'a$`b'])('write the new text of an edit as it was sent: %s', async (text) => {
+    const cwd = await tempDir();
+    await writeFile(join(cwd, 'a.txt'), 'A\nOLD\nTAIL\n');
+    expect((await callRawTool(spawnOptions(cwd, []), 'edit_file', { path: 'a.txt', old: 'OLD', new: text })).ok).toBe(true);
+    expect(await readFile(join(cwd, 'a.txt'), 'utf8')).toBe(`A\n${text}\nTAIL\n`);
+  });
+
+  /** A checkout with links out of it: to a key, to a file that is nobody's secret, to one outside every line, and to one of its own. */
+  const linked = async (): Promise<{ readonly cwd: string; readonly home: string }> => {
+    const [cwd, home] = [await tempDir(), await tempDir()];
+    await mkdir(join(home, '.ssh'));
+    await writeFile(join(home, '.ssh', 'id_ed25519'), 'a key');
+    await writeFile(join(home, 'notes.md'), 'yours');
+    await writeFile(join(cwd, 'own.txt'), 'mine');
+    for (const [name, to] of [['key', join(home, '.ssh', 'id_ed25519')], ['notes', join(home, 'notes.md')], ['hosts', '/etc/hosts'], ['own', join(cwd, 'own.txt')]] as const) await symlink(to, join(cwd, name));
+    return { cwd, home };
+  };
+
+  it('follow a link only where the jail’s lines let this worker, and raise no card for one they refuse', async () => {
+    const { cwd, home } = await linked();
+    const asked: string[] = [];
+    const rules = jailRules({ backend: 'seatbelt', worktree: cwd, writable: [], net: 'none', home, denied: [], guarded: [], vendor: [] });
+    const o: SpawnOptions = { ...spawnOptions(cwd, asked), jail: { ...unjailed(), backend: 'seatbelt', rules } };
+    const held = [await callRawTool(o, 'read_file', { path: 'key' }), await callRawTool(o, 'write_file', { path: 'hosts', content: 'x' }), await callRawTool(o, 'edit_file', { path: 'hosts', old: 'localhost', new: 'x' })];
+    expect(held.map((r) => !r.ok && r.error.startsWith('Briefy\'s jail keeps '))).toEqual([true, true, true]);
+    expect(asked).toEqual([]);
+    expect(await callRawTool(o, 'read_file', { path: 'notes' })).toEqual({ ok: true, value: 'yours' });
+    expect((await callRawTool(o, 'write_file', { path: 'own', content: 'changed' })).ok).toBe(true);
+    expect(await readFile(join(cwd, 'own.txt'), 'utf8')).toBe('changed');
+  });
+
+  it.each(['seatbelt', 'off'] as const)('make no file through a link to what is not there yet, however it is spelled (%s)', async (backend) => {
+    // A login's folder, closed on both: a test's own temp folders are the jail's scratch, and written.
+    const { cwd, home } = await linked(), away = join(home, '.ssh');
+    const asked: string[] = [];
+    const rules = backend === 'off' ? unjailed().rules : jailRules({ backend, worktree: cwd, writable: [], net: 'none', home, denied: [], guarded: [], vendor: [] });
+    const o: SpawnOptions = { ...spawnOptions(cwd, asked), jail: { ...unjailed(), backend, rules } };
+    await symlink(join(away, 'made'), join(cwd, 'straight'));
+    await symlink('straight', join(cwd, 'twice'));
+    await mkdir(join(away, 'deep'));
+    await symlink(join(away, 'deep'), join(cwd, 'folder'));
+    await symlink('folder/../made', join(cwd, 'back'));
+    await symlink(join(away, 'absent'), join(cwd, 'gone'));
+    await symlink('round', join(cwd, 'round'));
+    await symlink('many/many', join(cwd, 'many'));
+    // Each once cost the daemon minutes: a long target walked again at every level, and a long chain that ends nowhere.
+    await symlink(Array(200).fill('long').join('/'), join(cwd, 'long'));
+    for (let i = 0; i < 60; i += 1) await symlink(`l${String(i + 1)}/${Array(100).fill('x').join('/')}`, join(cwd, `l${String(i)}`));
+    await symlink('later.txt', join(cwd, 'mine'));
+    for (const path of ['straight', 'twice', 'back', 'gone/x', 'round', 'many', 'long', 'l0']) expect([path, (await callRawTool(o, 'write_file', { path, content: 'x' })).ok]).toEqual([path, false]);
+    expect((await readdir(away)).sort()).toEqual(['deep', 'id_ed25519']);
+    expect((await callRawTool(o, 'write_file', { path: 'mine', content: 'x' })).ok).toBe(true);
+    expect(await readFile(join(cwd, 'later.txt'), 'utf8')).toBe('x');
+  });
+
+  it('keep a guarded name that is itself a link to what is not there yet', async () => {
+    const { cwd, home } = await linked();
+    await symlink(join(cwd, 'elsewhere.txt'), join(cwd, 'kept'));
+    const rules = jailRules({ backend: 'seatbelt', worktree: cwd, writable: [], net: 'none', home, denied: [], guarded: [join(cwd, 'kept')], vendor: [] });
+    expect([rules.writes(join(cwd, 'kept')), rules.writes(join(cwd, 'elsewhere.txt'))]).toEqual([false, true]);
+  });
+
+  it('with no jail, still keep to the worktree’s own files', async () => {
+    const { cwd } = await linked();
+    const o = spawnOptions(cwd, []);
+    expect((await Promise.all(['key', 'notes', 'hosts'].map((path) => callRawTool(o, 'read_file', { path })))).map((r) => r.ok)).toEqual([false, false, false]);
+    expect(await callRawTool(o, 'read_file', { path: 'own' })).toEqual({ ok: true, value: 'mine' });
+  });
+
+  onHost('stay inside the worktree, pass the gate, honour never rules, and cap output', async () => {
+    const cwd = await tempDir();
+    const asked: string[] = [];
+    const o = spawnOptions(cwd, asked);
+    await writeFile(join(cwd, 'a.txt'), 'hello world\n');
+    expect(await callRawTool(o, 'read_file', { path: 'a.txt' })).toEqual({ ok: true, value: 'hello world' });
+    expect((await callRawTool(o, 'read_file', { path: '../outside' })).ok).toBe(false);
+    expect((await callRawTool(o, 'edit_file', { path: 'a.txt', old: 'world', new: 'there' })).ok).toBe(true);
+    expect(await callRawTool(o, 'read_file', { path: 'a.txt' })).toEqual({ ok: true, value: 'hello there' });
+    expect((await callRawTool(o, 'write_file', { path: 'secret.env', content: 'x' })).ok).toBe(false);
+    expect((await callRawTool(o, 'bash', { command: 'rm a.txt' })).ok).toBe(false);
+    const listed = await callRawTool(o, 'list_files', {});
+    expect(listed.ok && listed.value).toBe('a.txt');
+    const echoed = await callRawTool(o, 'bash', { command: 'printf "%s" "$(seq 1 5000)"' });
+    expect(echoed.ok && echoed.value.length).toBeLessThan(7000);
+    // The task's own port reaches the raw worker's shell the way it reaches a vendor CLI's (`env.ts spawnEnv`).
+    expect(await callRawTool({ ...o, port: 43117 }, 'bash', { command: 'echo "$PORT"' })).toEqual({ ok: true, value: '43117' });
+    expect(asked).toEqual(['Edit a.txt', 'run: rm a.txt', 'run: printf "%s" "$(seq 1 5000)"', 'run: echo "$PORT"']);
+  });
+});

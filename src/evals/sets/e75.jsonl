@@ -1,0 +1,10 @@
+{"id": "e75-not-now", "input": "declining leaves the folder byte-for-byte"}
+{"id": "e75-card-says", "input": "the card asks about the outcome, git words underneath"}
+{"id": "e75-commits", "input": "accepting makes exactly one commit"}
+{"id": "e75-keeps-secrets-out", "input": "the .env and the key stay out of it"}
+{"id": "e75-counts-are-gits", "input": "the card's numbers are the commit's"}
+{"id": "e75-transition", "input": "the folder becoming a repo is an event"}
+{"id": "e75-init-again", "input": "/init raises it again with no restart"}
+{"id": "e75-refuses", "input": "home and a folder holding repos are refused"}
+{"id": "e75-free", "input": "an empty folder is asked, unless nobody is asked"}
+{"id": "e75-by-hand", "input": "a repo made by hand is found by the next call, no restart"}

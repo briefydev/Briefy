@@ -1,0 +1,291 @@
+// The native messaging host (T33): how the extension is handed the daemon's key with no hand on it. A browser
+// spawns a program it finds registered under a name in its `NativeMessagingHosts` folder — and only for the
+// extension whose id the registration allows — and talks to it over stdin and stdout, each message a 4-byte
+// little-endian length and the JSON. The daemon writes that registration on every start: a shell script under
+// its home, and a manifest in each installed browser's folder naming the script and the extension's id. The
+// script answers from the key file the link keeps beside it (`clients/browser.ts`) in plain sh: macOS holds a
+// browser's child that reads ~/Documents or ~/Desktop — where a checkout often lives — on a privacy prompt
+// nobody sees (measured 2026-09-24: the owner's Brave started it, it hung in `openat` for an hour). Only with no
+// key file yet does it run `briefy browser host`: that reads the extension's one ask, asks the daemon
+// `browser.key` on its socket, writes the one answer and exits. It never
+// starts the daemon — a browser opening is not a reason to boot Briefy; the extension asks again on its own
+// beat (`extension/background.ts`) and finds the daemon once it is up. The extension's id is fixed by the `key`
+// in its manifest, so it is the same in every browser on every machine, and computed here from that key the
+// way the browser computes it (the SHA-256 of the public key, its first 32 hex digits spelled a–p).
+import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { access, chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { personChromes } from '../browser/chrome-find.js';
+import { defaultBrowser } from '../browser/default-browser.js';
+import { fromHost, HOST_NAME, toHost, type FromHost } from '../browser/protocol.js';
+import { DIST } from '../browser/page-scripts.js';
+import { compiled, self } from '../core/runtime.js';
+import { asLaunched } from '../workers/owned.js';
+import { HOST_PROGRAM_SOURCE } from './host-program.js';
+import { paths } from '../core/paths.js';
+import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
+import type { Client } from '../ui/client.js';
+
+/** The folder the extension is loaded from, said in the one hand step. */
+export const EXTENSION_DIR = fileURLToPath(DIST);
+/** The host script's name under the home. */
+const HOST_FILE = 'native-host';
+/** The host program beside it (`host-program.ts`): what the script runs while there is no key file yet. */
+const PROGRAM_FILE = 'native-host.mjs';
+/** The key the script answers with, beside it: written by the link whenever it knows the port and the token. */
+export const KEY_FILE = 'browser-key.json';
+/** Touched by the script on every ask: an extension is on its way (`clients/browser.ts coming`). */
+export const ASKED_FILE = 'browser-asked';
+const LENGTH_BYTES = 4;
+const ID_HEX = 32;
+const HEX = 16;
+const A = 'a'.charCodeAt(0);
+const EXECUTABLE = 0o755;
+const INDENT = 2;
+/** Every Chromium brand answers to the `chrome://` spelling of its own pages. */
+const EXTENSIONS_PAGE = 'chrome://extensions';
+/** Where the debug toggle is (T44): "Allow remote debugging for this browser instance", Chromium ≥ 144. */
+const INSPECT_PAGE = 'chrome://inspect/#remote-debugging';
+
+/** A brand by a word in its binary's path, and where it keeps user-level hosts on each platform — every folder it
+ *  reads. Chrome for Testing is the evals' browser (`evals/browser-stand.ts`), never a person's. Brave on macOS
+ *  reads **Google Chrome's** folder, not its own (measured 2026-09-24, Brave 1.95: a probe host in
+ *  `BraveSoftware/Brave-Browser` was never started, the same one in `Google/Chrome` was, within seconds) — so
+ *  Briefy had registered where Brave never looks since T33, and the loaded extension could never pair. */
+type Brand = { readonly word: RegExp; readonly mac: string; readonly linux: string; readonly also?: { readonly mac: string; readonly linux: string } };
+/** Chrome's own folder: the one the forks that keep no folder of their own read, as Brave does. */
+const CHROME_DIR = { mac: 'Google/Chrome', linux: 'google-chrome' };
+const BRANDS: readonly Brand[] = [
+  { word: /chrome for testing/iu, mac: 'Google/Chrome for Testing', linux: 'google-chrome-for-testing' },
+  { word: /chrome beta/iu, mac: 'Google/Chrome Beta', linux: 'google-chrome-beta' },
+  { word: /chrome dev|chrome-unstable/iu, mac: 'Google/Chrome Dev', linux: 'google-chrome-unstable' },
+  { word: /chrome canary/iu, mac: 'Google/Chrome Canary', linux: 'google-chrome-canary' },
+  { word: /google[ -]chrome/iu, mac: 'Google/Chrome', linux: 'google-chrome' },
+  { word: /chromium/iu, mac: 'Chromium', linux: 'chromium' },
+  { word: /edge beta|edge-beta/iu, mac: 'Microsoft Edge Beta', linux: 'microsoft-edge-beta' },
+  { word: /edge dev|edge-dev/iu, mac: 'Microsoft Edge Dev', linux: 'microsoft-edge-dev' },
+  { word: /edge canary/iu, mac: 'Microsoft Edge Canary', linux: 'microsoft-edge-canary' },
+  { word: /edge/iu, mac: 'Microsoft Edge', linux: 'microsoft-edge' },
+  // The rest of the family (2026-09-24): each its own folder, and Chrome's too — Brave taught that a fork may read
+  // only Chrome's, and a manifest in a folder a browser never reads costs nothing.
+  { word: /\/arc\.app\//iu, mac: 'Arc/User Data', linux: 'arc', also: CHROME_DIR },
+  { word: /vivaldi/iu, mac: 'Vivaldi', linux: 'vivaldi', also: CHROME_DIR },
+  { word: /opera gx/iu, mac: 'com.operasoftware.OperaGX', linux: 'opera', also: CHROME_DIR },
+  { word: /opera/iu, mac: 'com.operasoftware.Opera', linux: 'opera', also: CHROME_DIR },
+  { word: /\/comet\.app\//iu, mac: 'Comet', linux: 'comet', also: CHROME_DIR },
+  { word: /\/dia\.app\//iu, mac: 'Dia/User Data', linux: 'dia', also: CHROME_DIR },
+  { word: /brave/iu, mac: 'BraveSoftware/Brave-Browser', linux: 'BraveSoftware/Brave-Browser', also: CHROME_DIR },
+];
+
+/** The extension's id, from the `key` in its manifest — null where the build is not there to read. */
+export const extensionId = async (dir: string = EXTENSION_DIR): Promise<string | null> => {
+  const read = await tryCatch(() => readFile(join(dir, 'manifest.json'), 'utf8'));
+  const manifest = read.ok ? attempt((): unknown => JSON.parse(read.value)) : null;
+  const key = manifest?.ok === true && typeof manifest.value === 'object' && manifest.value !== null && 'key' in manifest.value && typeof manifest.value.key === 'string' ? manifest.value.key : null;
+  if (key === null) return null;
+  const hex = createHash('sha256').update(Buffer.from(key, 'base64')).digest('hex').slice(0, ID_HEX);
+  return hex.replace(/[0-9a-f]/gu, (c) => String.fromCharCode(A + parseInt(c, HEX)));
+};
+
+/** The `NativeMessagingHosts` folders a binary's brand reads, under `home` — none for a binary of no known brand. */
+export const hostDirsFor = (binary: string, home: string = homedir(), platform: NodeJS.Platform = process.platform): readonly string[] => {
+  const brand = BRANDS.find((b) => b.word.test(binary));
+  if (brand === undefined) return [];
+  const dir = (f: { readonly mac: string; readonly linux: string }): string => (platform === 'darwin' ? join(home, 'Library', 'Application Support', f.mac, 'NativeMessagingHosts') : join(home, '.config', f.linux, 'NativeMessagingHosts'));
+  return [dir(brand), ...(brand.also === undefined ? [] : [dir(brand.also)])];
+};
+
+const shellQuoted = (word: string): string => `'${word.replace(/'/gu, "'\\''")}'`;
+
+/** The key's four length bytes and the key itself, in sh (a native message is a 4-byte little-endian length and
+ *  the JSON): the inner printf spells each byte as an octal escape, the outer one writes it. */
+const FRAMED = String.raw`printf "$(printf '\\%03o\\%03o\\%03o\\%03o' $((n & 255)) $((n >> 8 & 255)) $((n >> 16 & 255)) $((n >> 24 & 255)))"`;
+
+/** The host script: the key file answered in plain sh — nothing outside this home read — and, only while there is
+ *  no key file yet, the host program beside it on this runtime's binary. */
+export const hostScript = (home: string): string => {
+  // The program on the runtime's own binary — node or bun, outside any checkout — or, compiled, the binary's verb.
+  const run = compiled ? self('browser', ['host']) : { file: process.execPath, args: [join(home, PROGRAM_FILE)] };
+  const at = (file: string): string => shellQuoted(join(home, file));
+  return [
+    '#!/bin/sh',
+    "# Briefy's native messaging host — written by the daemon on every start; do not edit.",
+    `export BRIEFY_HOME=${shellQuoted(home)}`,
+    `touch ${at(ASKED_FILE)} 2>/dev/null`,
+    `k=$(cat ${at(KEY_FILE)} 2>/dev/null)`,
+    `[ -n "$k" ] || exec ${[run.file, ...run.args].map(shellQuoted).join(' ')}`,
+    'n=${#k}',
+    FRAMED,
+    `printf '%s' "$k"`,
+    '',
+  ].join('\n');
+};
+
+/** The registration written: the script under the home, and the manifest in each folder given. The folders are
+ *  the installed browsers' (`daemon.ts`) or the stand's throwaway one (`evals/browser-stand.ts`). */
+export const registerHost = async (o: { readonly home: string; readonly dirs: readonly string[]; readonly id: string; readonly firefox?: readonly string[] }): Promise<Result<string, string>> => {
+  const file = join(o.home, HOST_FILE);
+  const manifest = { name: HOST_NAME, description: 'Briefy: hands its extension the daemon\'s port and token', path: file, type: 'stdio', allowed_origins: [`chrome-extension://${o.id}/`] };
+  // Firefox names the add-on that may call the host by its id, not by an origin (2026-09-24, "any browser").
+  const forFirefox = { name: HOST_NAME, description: manifest.description, path: file, type: 'stdio', allowed_extensions: [FIREFOX_ADDON] };
+  const wrote = await tryCatch(async () => {
+    await writeFile(file, hostScript(o.home));
+    await chmod(file, EXECUTABLE);
+    await writeFile(join(o.home, PROGRAM_FILE), HOST_PROGRAM_SOURCE);
+    for (const dir of o.dirs) {
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, `${HOST_NAME}.json`), `${JSON.stringify(manifest, null, INDENT)}\n`);
+    }
+    for (const dir of o.firefox ?? []) {
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, `${HOST_NAME}.json`), `${JSON.stringify(forFirefox, null, INDENT)}\n`);
+    }
+  });
+  return wrote.ok ? ok(file) : err(`browser: cannot write the host registration — ${wrote.error.message}`);
+};
+
+/** Briefy's Firefox add-on, by the id its manifest gives it (`extension/manifest.firefox.json`). */
+export const FIREFOX_ADDON = 'briefy@briefy.dev';
+/** Where Firefox reads user-level hosts — one folder for every profile — when Firefox is installed here. */
+const FIREFOX_APPS = ['/Applications/Firefox.app', '/Applications/Firefox Developer Edition.app', '/Applications/Firefox Nightly.app', '/usr/bin/firefox'];
+const firefoxHostDirs = (home: string = homedir(), platform: NodeJS.Platform = process.platform): readonly string[] => {
+  if (!FIREFOX_APPS.some((a) => existsSync(a))) return [];
+  return [platform === 'darwin' ? join(home, 'Library', 'Application Support', 'Mozilla', 'NativeMessagingHosts') : join(home, '.mozilla', 'native-messaging-hosts')];
+};
+
+/** The browsers a person has here: every brand of the Chrome family found, the evals' Chrome for Testing left out. */
+const usersBrowsers = (): readonly string[] => personChromes().filter((b) => !BRANDS[0]?.word.test(b));
+
+/** The home a person's Briefy lives in when nothing moved it: the one that speaks for their browsers. */
+const personsHome = (): string => join(homedir(), '.briefy');
+
+/** **Why a daemon's start leaves the host unregistered**, in its log's words, or null where it registers. A throwaway
+ *  home never does (below). Nor does the person's own home before they have asked once (2026-11-27): the first start
+ *  wrote a file into every browser's own folder, unasked and unsaid, for people who never pair a browser. A home that
+ *  holds a host already — `/browser pair` wrote it — is registered again on every start, so an update or a new browser
+ *  finds it current. */
+export const unregisteredAtStart = (home: string, o: { readonly persons: string; readonly had: boolean }): string | null => {
+  if (home !== o.persons) return `browser: the host is not registered from ${home} — only ${o.persons} speaks for your browsers; /browser pair registers this one`;
+  return o.had ? null : 'browser: no host is registered yet, and none is written unasked — /browser pair registers it in your browsers';
+};
+
+/** The registration for this machine, on every daemon start: the browsers found, the extension's id read. Only
+ *  the person's own home registers on its own — a browser has one host by this name, and a throwaway home (an
+ *  eval, a test, the dev loop) that took it pointed the person's browser at a home deleted a minute later
+ *  (measured 2026-09-24: E127's daemon had, and the loaded extension said "host not found" all night). `asked`
+ *  is `/browser pair`: the person naming this daemon, whatever its home. */
+export const registerForThisMachine = async (home: string, log: (line: string) => void, o: { readonly asked?: boolean } = {}): Promise<void> => {
+  // Asked of the disk without holding the daemon's loop (`daemon-loop.test.ts`): this runs at every start.
+  const had = o.asked === true || (await access(join(home, HOST_FILE)).then(() => true, () => false));
+  const why = o.asked === true ? null : unregisteredAtStart(home, { persons: personsHome(), had });
+  if (why !== null) {
+    log(why);
+    return;
+  }
+  const id = await extensionId();
+  if (id === null) {
+    log(`browser: no extension build at ${EXTENSION_DIR} — \`npm run build:extension\`; the host is not registered`);
+    return;
+  }
+  const dirs = usersBrowsers().flatMap((b) => hostDirsFor(b));
+  const firefox = firefoxHostDirs();
+  const wrote = await registerHost({ home, dirs, id, firefox });
+  const all = dirs.length + firefox.length;
+  log(wrote.ok ? `browser: host registered in ${String(all)} folder${all === 1 ? '' : 's'} · extension ${id}${firefox.length === 0 ? '' : ` · Firefox add-on ${FIREFOX_ADDON}`}` : wrote.error);
+};
+
+/** A page of the browser's own opened in the first browser of the user's — by the app on macOS, so a closed one
+ *  opens as itself and not as the daemon's child — and its name; '' with none to open. */
+const openInBrowser = (page: string): string => {
+  // A drive of a throwaway home (`scripts/live-drive.mts`) must not throw pages open in the person's own browser.
+  if (process.env['BRIEFY_OPEN_PAGES'] === 'never') return '';
+  // The one the person uses when it takes the extension (2026-09-24, "whichever browser he is using"), else the first.
+  const used = defaultBrowser();
+  const [binary] = usersBrowsers();
+  if (process.platform === 'darwin' && used?.kind === 'chromium') return launched('open', ['-b', used.id, page], used.name);
+  if (binary === undefined) return '';
+  const name = basename(binary);
+  return process.platform === 'darwin' ? launched('open', ['-a', name, page], name) : launched(binary, [page], name);
+};
+/** The extensions page, where the extension is loaded. */
+export const openExtensions = (): string => openInBrowser(EXTENSIONS_PAGE);
+
+/** The Briefy app that carries Safari's extension (`npm run build:safari -- --install`), opened — its window has the
+ *  one button to Safari's settings; its name, or '' where it is not installed. */
+const SAFARI_APP = join(homedir(), 'Applications', 'Briefy.app');
+export const openSafariApp = (): string => {
+  if (process.env['BRIEFY_OPEN_PAGES'] === 'never' || !existsSync(SAFARI_APP)) return '';
+  return launched('open', [SAFARI_APP], 'Briefy');
+};
+
+/** A program started and let go, as a person would start it — never the daemon's child to wait on, nor marked as one
+ *  for its sweep (`workers/owned.ts`): your browser is yours; `name` said back. */
+const launched = (file: string, args: readonly string[], name: string): string => {
+  const child = spawn(file, [...args], { detached: true, stdio: 'ignore', env: asLaunched(process.env) });
+  child.on('error', () => undefined);
+  child.unref();
+  return name;
+};
+
+/** Firefox's own build of the add-on (`npm run build:extension`), beside the Chrome family's. */
+export const FIREFOX_DIR = join(dirname(EXTENSION_DIR), 'dist-firefox');
+/** Where Firefox loads an add-on that is not signed yet: its debugging page, opened in Firefox; its name, or ''. */
+const FIREFOX_DEBUGGING = 'about:debugging#/runtime/this-firefox';
+export const openFirefoxDebugging = (): string => {
+  if (process.env['BRIEFY_OPEN_PAGES'] === 'never') return '';
+  return process.platform === 'darwin' ? launched('open', ['-a', 'Firefox', FIREFOX_DEBUGGING], 'Firefox') : launched('firefox', [FIREFOX_DEBUGGING], 'Firefox');
+};
+/** The inspect page, where the debug door's one checkbox is (T44). */
+export const openInspect = (): string => openInBrowser(INSPECT_PAGE);
+
+const frame = (m: FromHost): Buffer => {
+  const body = Buffer.from(JSON.stringify(fromHost.parse(m)));
+  const head = Buffer.alloc(LENGTH_BYTES);
+  head.writeUInt32LE(body.length);
+  return Buffer.concat([head, body]);
+};
+
+/** One framed message off a stream, or null when the stream ended first. */
+export const readFrame = (input: NodeJS.ReadableStream): Promise<Buffer | null> =>
+  new Promise((resolve) => {
+    const chunks: Buffer[] = [];
+    let got = 0;
+    const done = (b: Buffer | null): void => {
+      input.removeListener('data', onData);
+      input.removeListener('end', onEnd);
+      resolve(b);
+    };
+    const onData = (chunk: Buffer): void => {
+      chunks.push(chunk);
+      got += chunk.length;
+      if (got < LENGTH_BYTES) return;
+      const all = Buffer.concat(chunks);
+      const length = all.readUInt32LE(0);
+      if (all.length >= LENGTH_BYTES + length) done(all.subarray(LENGTH_BYTES, LENGTH_BYTES + length));
+    };
+    const onEnd = (): void => { done(null); };
+    input.on('data', onData);
+    input.on('end', onEnd);
+  });
+
+/** `briefy browser host`, as the browser runs it: the ask read, the daemon asked, the answer written. The daemon
+ *  is reached on this home's socket and not started; its absence is the answer. */
+export const hostVerb = async (o: { readonly input: NodeJS.ReadableStream; readonly output: NodeJS.WritableStream; readonly connect: () => Promise<Result<Client, string>> }): Promise<void> => {
+  const asked = await readFrame(o.input);
+  const ask = asked === null ? null : attempt((): unknown => JSON.parse(asked.toString()));
+  const answer = async (): Promise<FromHost> => {
+    if (ask === null || !ask.ok || !toHost.safeParse(ask.value).success) return { error: 'the host takes one ask: {"type":"key"}' };
+    const client = await o.connect();
+    if (!client.ok) return { error: `the daemon is not up on ${paths.socket} — run briefy` };
+    const key = await client.value.call('browser.key');
+    client.value.close();
+    if (!key.ok) return { error: key.error };
+    const read = fromHost.safeParse(key.value);
+    return read.success ? read.data : { error: 'the daemon answered browser.key with something that is not a key' };
+  };
+  o.output.write(frame(await answer()));
+};

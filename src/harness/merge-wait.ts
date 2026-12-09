@@ -1,0 +1,279 @@
+// **What unfinished work waits on, said where its merge is refused** (task row 102). A goal read `running` for the five
+// minutes its own checks took — every task `merge`, the goal `running`, `/merge g1` refused with no word on why — and a
+// failed goal said `failed` and nothing else, so the chat guessed a cause that was not the one.
+//
+// **And what a fix still out holds back** (S117, the owner, 2026-10-15). `/merge 271` landed at 14:50 though its re-check
+// had filed must-fix #272 at 14:46:38: a re-check's verdict, and the next round's fix, go on the task the fix answers to
+// (`review.ts verdict`), and the merge read only the row it was asked for. So the merge reads every task it carries —
+// the task a fix fixes, the work a conflict's fix brings in, a goal's tasks — and reads it again before the branch moves.
+import type { Finding } from '../core/hunks.js';
+import { attempt, ok, type Result } from '../core/result.js';
+import { taskIn, taskRows, type Store, type TaskRow } from '../memory/store.js';
+import { completionEvidence } from '../memory/task-completion.js';
+import { goalWork } from '../memory/short-jobs.js';
+import { FIX_MARKER } from './integrate.js';
+import { LAND_MARKER } from './land-fix.js';
+import { clip, DONE_STATES, idsOf, TERMINAL } from './landing.js';
+import { outOfCrew } from './crew.js';
+import { findingsOf, paneOf, reviewFinished, runningReview } from './findings.js';
+import { fixesWhat, clearedBy, clearNewestAt } from './fix-line.js';
+import { fixesOf } from './review.js';
+import { awaitsGoalJudgment } from './goal-check.js';
+import { clearFindings, places, type Standing } from './merge-card.js';
+import { blockingIn, mustFixLine } from './severity.js';
+import { shortHash } from './identity.js';
+import type { Profile } from '../core/profile.js';
+
+type Unfinished = { readonly id: string; readonly kind: 'task' | 'goal'; readonly state: string; readonly report: string | null };
+type MergeRow = Unfinished & { readonly summary: string; readonly goalId?: string | null };
+type Requested = { readonly auto?: boolean; /** A take's notes, said on its merge line (`disposition.ts`). */ readonly note?: string };
+/** How a merge was asked for: `auto` by the disposition, unattended — with `dial`, its dial asked again before the branch
+ *  moves (`dialStill`). */
+export type MergeBy = Requested & { readonly dial?: () => string | null };
+/** The disposition's merge (`pr-auto.ts`): publish or merge one row, the dial it was taken on read again by `by.dial`. */
+export type AutoMerge = (id: string, by?: Pick<MergeBy, 'dial' | 'note'>) => Promise<Result<string, string>>;
+
+const WHY_CHARS = 400;
+
+const strings = (v: unknown): readonly string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+
+/** A failed goal's own words for why (`goals.ts report`): its notes — a red branch with each red check's last words,
+ *  work that never reached it — else the tasks that did not finish. */
+const whyFailed = (report: string | null): string => {
+  const read = attempt((): unknown => JSON.parse(report ?? '{}'));
+  const parsed: Record<string, unknown> = read.ok && typeof read.value === 'object' && read.value !== null ? Object.fromEntries(Object.entries(read.value)) : {};
+  const notes = strings(parsed['notes']);
+  const failed = strings(parsed['tasks']).filter((t) => /^#\S+ (?:failed|blocked)\b/u.test(t));
+  const why = [...notes, ...failed].join(' · ');
+  return why === '' ? 'its report names no cause' : clip(why, WHY_CHARS);
+};
+
+/** Why this row does not merge yet, in what it is waiting on. */
+export const unfinishedWhy = (store: Pick<Store, 'tasks' | 'task'>, row: Unfinished): string => {
+  if (row.kind === 'task') return `task #${row.id} is ${row.state}; only finished work merges (its report was verified)`;
+  if (row.state === 'failed') return `goal ${row.id} failed — ${whyFailed(row.report)} · /report ${row.id} reads it all; /recheck ${row.id} checks its branch again, as work filed on it or a task of it landing does`;
+  if (row.state !== 'running') return `goal ${row.id} is ${row.state}; only finished work merges`;
+  const working = taskRows(store).filter((t) => goalWork(t, row.id) && !TERMINAL.has(t.state)).map((t) => `#${t.id}`);
+  if (working.length > 0) return `goal ${row.id} is still working — ${working.join(', ')} not finished yet; /merge ${row.id} once it reports`;
+  return `goal ${row.id} is landing its work and checking its own branch now — /merge ${row.id} once it reports`;
+};
+
+/** The owner's request alone may settle a completion judgment. Other meanings of awaiting stay as they are. */
+export const ownerMergeWord = (row: MergeRow, by: Requested): string =>
+  by.auto !== true && row.kind === 'goal' && awaitsGoalJudgment(row)
+    ? `Completion judge: ${row.summary.replace(/\s+/gu, ' ').trim()}\nMerging goal ${row.id} on the owner's word.\n`
+    : '';
+
+/** The existing row refusal and review hold, with one snapshot of what the branch carries. */
+export const mergeWait = (store: Pick<Store, 'tasks' | 'task'>, row: MergeRow, by: Requested & { readonly reviewing?: (taskId: string) => boolean }): string | null => {
+  const word = ownerMergeWord(row, by);
+  if (row.state !== 'done' && word === '') return unfinishedWhy(store, row);
+  // A goal's task brings its siblings too: the goal remains the unit the owner merges.
+  if (row.kind === 'task' && typeof row.goalId === 'string') return `task #${row.id} belongs to goal ${row.goalId}; its branch carries that goal's other work too — /merge ${row.goalId} (or /diff ${row.id} to read this task alone)`;
+  const carried = carriedBy(store, row.id);
+  // A task out of the crew is work the goal waits on no longer (`crew.ts outOfCrew`, as `goals.ts` judges it): 2026-10-28,
+  // g187's removed round-2 fix refused the owner's `/merge g187` as "awaiting; only finished work merges".
+  if (row.state !== 'done' && carried.some((r) => !DONE_STATES.has(r.state) && !outOfCrew(r))) return unfinishedWhy(store, row);
+  return blockerOf(store, { id: row.id, label: row.kind === 'goal' ? `goal ${row.id}` : `task #${row.id}` }, by.reviewing, carried);
+};
+
+/** A task steered after it finished was verified against an earlier request: its merge waits for a resume, which runs
+ *  its checks again. Only the request is asked — the commit is the merged tree's to vouch for (`merge-into.ts gated`),
+ *  so a hunk you took back still lands. A goal, and a task with no completion evidence, are not held here. */
+const steeredSince = (store: Pick<Store, 'task' | 'events' | 'findReceipt'>, row: MergeRow): string | null => {
+  const task = row.kind === 'task' ? taskIn(store, row.id) : undefined;
+  const read = attempt(() => task === undefined ? null : completionEvidence(store, task));
+  if (!read.ok) return `task #${row.id} did not merge: ${read.error.message}`;
+  return read.value?.current === false ? `task #${row.id} did not merge: its request changed after its completion evidence was recorded; nothing landed — /resume ${row.id} has it verified again, then /merge ${row.id}` : null;
+};
+/** Everything on the board that refuses this merge before git is touched. */
+export const mergeHeld = (store: Pick<Store, 'tasks' | 'task' | 'events' | 'findReceipt'>, row: MergeRow, by: Parameters<typeof mergeWait>[2]): string | null => mergeWait(store, row, by) ?? steeredSince(store, row);
+
+/** The rows one row's branch carries besides its own work: the task a review's fix answers to (`review.ts fixesWhat` —
+ *  a fix is cut from that task's branch, a still-stands fix from the fix before it), the work a conflict's fix brings in
+ *  (`land-fix.ts`, `integrate.ts`: its `dependsOn`), a goal's tasks — and what each of those carries in turn. */
+const carriedBy = (store: Pick<Store, 'tasks' | 'task'>, id: string): readonly TaskRow[] => {
+  const all = taskRows(store);
+  const seen = new Map<string, TaskRow>();
+  const under = (row: TaskRow): readonly TaskRow[] => {
+    const fixed = fixesWhat(all, row);
+    const brought = row.brief.includes(LAND_MARKER) || row.brief.includes(FIX_MARKER) ? idsOf(row.dependsOn).flatMap((d) => all.filter((r) => r.id === d)) : [];
+    return [...(fixed === null ? [] : [fixed]), ...brought];
+  };
+  const walk = (rows: readonly TaskRow[]): void => {
+    for (const row of rows.filter((r) => r.id !== id && !seen.has(r.id))) {
+      seen.set(row.id, row);
+      walk(under(row));
+    }
+  };
+  const own = all.find((r) => r.id === id);
+  walk(own === undefined ? all.filter((r) => goalWork(r, id)) : under(own));
+  return [...seen.values()];
+};
+
+/** A fix still on its way: not finished, failed or dropped — what the merge waits on, and what a must-fix it took
+ *  is still in the hands of (`review-size.ts standsUnchanged`). */
+export const fixOpen = (fix: TaskRow): boolean => !TERMINAL.has(fix.state) && fix.state !== 'dropped';
+
+/** What the fixes against `of` say about merging `row` — null where none holds it back. One still on its way does. So
+ *  does a later round, done, where the row is an earlier round of the same task's fixes: a still-stands fix is cut from
+ *  the fix before it, so it lands both, and the row alone lands what its re-check found wanting. A done fix of the row's
+ *  own is no news: a clean re-check has already moved the row's branch to it (`recheck.ts takeFix`). */
+const fixesSay = (row: { readonly id: string; readonly label: string }, of: TaskRow, fixes: readonly TaskRow[], what: string): string | null => {
+  const mine = of.id === row.id;
+  const round = fixes.some((f) => f.id === row.id);
+  for (const fix of fixes.filter((f) => f.id !== row.id)) {
+    if (fixOpen(fix)) return mine ? `${row.label} has must-fix fix #${fix.id} still ${fix.state} against ${what} — /merge ${fix.id} once it is done (it carries ${row.label} too)` : `${row.label} carries task #${of.id}, and must-fix fix #${fix.id} against ${what} is still ${fix.state} — /merge ${fix.id} once it is done (it carries both)`;
+    if (round && fix.state === 'done' && Number(fix.id) > Number(row.id)) return `${row.label} carries task #${of.id}, and must-fix fix #${fix.id} against ${what} is done and not in this branch — /merge ${fix.id} instead (it carries both)`;
+  }
+  return null;
+};
+
+/** What a fix against `of` is fixing, as the redirect says it: `its 1 must-fix at src/a.ts:3` — the finding the merge
+ *  waits on and where it is, so nobody has to open `/review` to learn why — else `it`, where the row keeps none. */
+const fixedWhat = (store: Pick<Store, 'tasks' | 'task'>, of: TaskRow): string => {
+  const found = blockingIn(paneOf(store, of.id).findings);
+  return found.length === 0 ? 'it' : `its ${mustFixLine(found.length)} at ${places(found)}`;
+};
+
+/** **What holds this merge back**, read off the board as it is now: a review still out on the row or a task it carries,
+ *  else a must-fix fix filed against either that is still on its way — named, with what it fixes and where, and the
+ *  merge that lands it. */
+const blockerOf = (store: Pick<Store, 'tasks' | 'task'>, row: { readonly id: string; readonly label: string }, reviewing?: (taskId: string) => boolean, carried = carriedBy(store, row.id)): string | null => {
+  const all = taskRows(store);
+  const active = (id: string): boolean => reviewing?.(id) === true || runningReview(all, id) !== undefined;
+  if (active(row.id)) return `${row.label} is still being reviewed — /merge ${row.id} once its verdict is in (seconds); a must-fix then asks you first`;
+  const out = carried.find((c) => active(c.id));
+  if (out !== undefined) return `${row.label} carries task #${out.id}, which is still being reviewed — /merge ${row.id} once its verdict is in (seconds); a must-fix then asks you first`;
+  const own = all.filter((r) => r.id === row.id);
+  for (const of of [...own, ...carried]) {
+    const said = fixesSay(row, of, fixesOf(store, of.id), fixedWhat(store, of));
+    if (said !== null) return said;
+  }
+  return null;
+};
+
+/** Whether a finished fix's branch is in the history of the branch being merged. */
+type Lands = (branch: string) => Promise<boolean>;
+
+/** **What still stands on a task when its merge is decided** (S215): its review's findings, less each must-fix whose own
+ *  fix (`review.ts verdict` tags it) is finished and in the branch being merged. On g69 and g71 the re-check that clears
+ *  the row could not move it, so `/merge` asked about four must-fix their fixes had already landed on the goal branch,
+ *  and waited for ever. A rejected newest-tip clearance keeps all findings standing: ancestry alone cannot settle them.
+ *  One no fix took, one a re-check proved anew, or one whose fix is not in this branch still asks. */
+const standingAt = async (store: Pick<Store, 'tasks' | 'task'>, id: string, tip: { readonly lands: Lands; readonly staleClearance: boolean }): Promise<readonly Finding[]> => {
+  const findings = paneOf(store, id).findings;
+  if (tip.staleClearance) return findings;
+  const tagged = new Set(findings.map((f) => f.fix));
+  const landed = new Set<string>();
+  for (const fix of fixesOf(store, id).filter((f) => tagged.has(f.id) && DONE_STATES.has(f.state))) {
+    if (fix.branch !== null && fix.branch !== '' && (await tip.lands(fix.branch))) landed.add(fix.id);
+  }
+  return findings.filter((f) => f.fix === undefined || !landed.has(f.fix));
+};
+
+/** Review holds after `results.ts clearCarried` verifies the clear newest fix's exact tip and ancestry. */
+export type CarriedReview = { readonly id: string; readonly label: string; readonly reads: string; readonly findings: readonly Finding[]; readonly unread: boolean };
+
+type CarriedReads = {
+  readonly head: (branch: string) => Promise<Result<string, string>>;
+  readonly lands: Lands;
+  readonly clean: (row: TaskRow, claimed: boolean) => Promise<string | null>;
+};
+const carriedUnread = (store: Store, row: TaskRow, at: { readonly staleClearance: boolean }): boolean | undefined => {
+  if (at.staleClearance || row.review?.state === 'failed') return true;
+  if (blockingIn(findingsOf(store, row.id)).length > 0) return false;
+  return undefined;
+};
+/** Read the newest exact-tip clearance before deciding which historical findings still hold delivery. */
+export const carriedReviewHolds = async (store: Store, row: { readonly id: string; readonly label: string }, reads: CarriedReads): Promise<readonly CarriedReview[]> => {
+  const all = taskRows(store), holds: CarriedReview[] = [];
+  for (const carried of [...all.filter((task) => task.id === row.id), ...carriedBy(store, row.id)]) {
+    const newest = clearedBy(all, carried);
+    // Keep the old review rows as history; only a current exact-tip fix settles their delivery hold.
+    if (newest !== undefined && await clearNewestAt(newest, reads) && await reads.clean(newest, true) === null) continue;
+    // Rejected clearance keeps older findings standing, even where their fix commits are carried.
+    const findings = await standingAt(store, carried.id, { lands: reads.lands, staleClearance: newest !== undefined });
+    const unread = carriedUnread(store, carried, { staleClearance: newest !== undefined }) ?? await reads.clean(carried, false) !== null;
+    holds.push({ id: carried.id, label: carried.id === row.id ? row.label : `task #${carried.id} (carried by ${row.label})`, reads: unread ? `/review ${carried.id} again buys another` : `/review ${carried.id} reads them`, findings, unread });
+  }
+  return holds;
+};
+
+/** Host execution requires a completed, clear review even where the owner may ordinarily merge without one. */
+export const hostReview = async (store: Store, row: { readonly id: string; readonly label: string }, o: { readonly still: () => string | null | Promise<string | null>; readonly reviews: () => Promise<readonly CarriedReview[]> }): Promise<string | null> => {
+  const held = await o.still();
+  if (held !== null) return held;
+  const reviews = await o.reviews();
+  if (reviews.some((c) => c.id === row.id) && !reviewFinished(store, row.id)) return `${row.label} needs a completed review before its host tests run — /review ${row.id}, then /merge ${row.id}`;
+  const blocked = reviews.find((c) => c.unread || blockingIn(c.findings).length > 0);
+  return blocked === undefined ? null : `${row.label} needs a clear review before its host tests run — /review ${blocked.id}`;
+};
+
+/** Ask only about holds the verified snapshot still carries; the final check compares fresh facts with these. */
+export const askCarried = async (reviews: readonly CarriedReview[], asker: Standing['asker'], auto = false): Promise<Result<string, string>> => {
+  for (const review of reviews) {
+    // An automatic merge of work its review did not read was taken with that as its note (`disposition.ts unreadTaken`,
+    // owner 2026-12-05): only standing must-fix refuse it here.
+    const standing = await clearFindings({ ...review, asker, unread: review.unread && !auto });
+    if (!standing.ok) return standing;
+  }
+  return ok('');
+};
+
+/** The blocking findings standing on unsettled carried rows, each said once as its own text. */
+const blockingNow = (rows: readonly CarriedReview[]): ReadonlySet<string> =>
+  new Set(rows.flatMap((r) => blockingIn(r.findings).map((f) => `${r.id} ${JSON.stringify(f)}`)));
+
+const unreadNow = (rows: readonly CarriedReview[]): readonly string[] => rows.filter((r) => r.unread).map((r) => r.id);
+
+/** **The work this merge checked is still the work there is** (front-door D30/D20): resumed, stopped or dropped while its
+ *  gate ran, the row says what holds now — a merge of the generation it replaced would land stale work. */
+const movedOn = (store: Pick<Store, 'task'>, row: { readonly id: string; readonly label: string }, began: string | undefined): string | null => {
+  const state = taskIn(store, row.id)?.state;
+  return state === began ? null : `${row.label} is ${state ?? 'gone'} now, not the ${began ?? ''} work this merge checked — /merge ${row.id} once it is done again`;
+};
+
+/** The branch's tip as the merge began on it ('' where it named none), and a read of it now. */
+type Tip = { readonly began: string; readonly now: () => Promise<string> };
+
+const shaOf = (sha: string): string => (sha === '' ? 'nothing' : shortHash(sha));
+
+/** **The commits this merge checked are still the work there is** (front-door D30/D20): a task resumed and done again
+ *  while its gate ran reads `done` like the generation it replaced, and only its branch says it moved on. The tip it
+ *  began on, else the merge's own commit (a rebase lands by replaying the branch itself, `merge-way.ts replay`). */
+const tipMoved = async (row: { readonly id: string; readonly label: string }, tip: Tip | undefined, made: string | undefined): Promise<string | null> => {
+  if (tip === undefined) return null;
+  const now = await tip.now();
+  return now === tip.began || now === made ? null : `${row.label}'s branch is at ${shaOf(now)} now, not the ${shaOf(tip.began)} this merge checked — /merge ${row.id} checks the work there now`;
+};
+
+/** **An automatic merge asks its dial again** (front-door E4: silence is never consent): what the dial says now, as the
+ *  refusal where it no longer says full-auto — the owner turned it off while the checks ran, and `/merge` is theirs. */
+export const dialStill = (profile: () => Profile, id: string) => (): string | null => {
+  const now = profile();
+  return now === 'full-auto' ? null : `the dial is ${now} now, not the full-auto this merge was taken on — /merge ${id} lands it`;
+};
+
+/** What the last read compares with what the merge began on: the reviews, the branch's tip, and an automatic merge's dial. */
+type Reads = Pick<MergeBy, 'dial'> & { readonly before: readonly CarriedReview[]; readonly now: () => Promise<readonly CarriedReview[]>; readonly tip?: Tip };
+
+/** **Read again just before the branch moves** (S117): the merge waits on cards and checks for minutes, and a verdict can
+ *  land meanwhile. Taken before anything is asked, it answers then with what holds the merge back now — a fix filed, a
+ *  review started, or a must-fix found that was not standing when the merge was cleared. One dismissed is no news.
+ *  `made` is the commit the merge is about to move the branch to, where it has one. */
+export const stillClear = (store: Pick<Store, 'tasks' | 'task'>, row: { readonly id: string; readonly label: string }, reads: Reads, reviewing?: (taskId: string) => boolean): ((made?: string) => Promise<string | null>) => {
+  const before = blockingNow(reads.before);
+  const unread = new Set(unreadNow(reads.before));
+  const began = taskIn(store, row.id)?.state;
+  return async (made) => {
+    const moved = reads.dial?.() ?? movedOn(store, row, began);
+    if (moved !== null) return moved;
+    const now = await reads.now();
+    const failed = unreadNow(now).find((id) => !unread.has(id));
+    if (failed !== undefined) return `task #${failed} is not reviewed — its review did not read the change while the merge was checked; /merge ${row.id} asks again`;
+    const on = [...blockingNow(now)].find((f) => !before.has(f))?.split(' ')[0];
+    const whose = on === row.id ? 'it' : `task #${on ?? ''}, which it carries,`;
+    return blockerOf(store, row, reviewing) ?? (on === undefined ? await tipMoved(row, reads.tip, made) : `a review of ${whose} found a must-fix while it was checked — /review ${on} reads it, and /merge ${row.id} asks again`);
+  };
+};

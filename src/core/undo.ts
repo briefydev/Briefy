@@ -1,0 +1,299 @@
+// Undo (§12 phase 4). Every destructive thing Briefy does has an inverse, or says plainly that it has none —
+// and the difference is written down here rather than guessed at the moment someone presses `^Z`.
+//
+// The rule that matters: **refuse rather than guess**. An inverse that might do the wrong thing in the state the
+// repo is in now is not offered at all. Undoing a merge is itself a change to your branch, so it is offered with
+// what it will do said out loud; undoing a push is not offered, because it cannot be done from here.
+import { basename } from 'node:path';
+import type { Stamped } from './events.js';
+import { err, ok, type Result } from './result.js';
+
+export type Undo =
+  | { readonly kind: 'call'; readonly method: string; readonly params: Record<string, unknown>; readonly says: string; readonly confirm: string }
+  | { readonly kind: 'none'; readonly says: string };
+
+/** A repo's rows set aside because its folder turned out to hold a different repo (`renew.ts`): the inverse is
+ *  the same move the other way, and the mark comes back with them. A repo that moved or came back is already
+ *  where it should be, so those are not undone. */
+const renewInverse = (e: Extract<Stamped, { type: 'repo.renewed' }>): Undo | null =>
+  e.how === 'moved' || e.how === 'back' ? null : { kind: 'call', method: 'repo.renew.undo', params: { path: e.path, previous: e.previous }, says: `keep the old ${e.name}'s tasks and notes for this folder`, confirm: '' };
+
+/** The events that changed something, newest first, and what putting each back would mean. */
+/** A fork filed off the timeline (T18 row 6): stopped before it goes further. Any other filed task is what you
+ *  typed, and stays. */
+const forkInverse = (e: Extract<Stamped, { type: 'task.created' }>): Undo | null =>
+  FORK.test(e.brief) ? { kind: 'call', method: 'task.kill', params: { taskId: e.taskId }, says: `stop the fork #${e.taskId} before it goes further`, confirm: '' } : null;
+
+/** Each line you sent, by its key, and the tasks it filed, oldest first (`delegated.ts Said.line`) — and each such task's line. */
+type Line = { readonly id: string; readonly text: string };
+/** A project Briefy made for a line (`repo.initialised` `made`): what taking the line back takes back with it. */
+type MadeFor = { readonly folder: string; readonly place: string; readonly copies: readonly { readonly at: string; readonly source: string; readonly bytes: number }[]; readonly ignore: string };
+/** A safety net Briefy set up for a line with no card (`repo.initialised` `setup`). */
+type BornFor = { readonly folder: string; readonly ignore: string };
+/** Drops a line copied into a project Briefy made (`files.copied`). */
+type CopiedFor = { readonly folder: string; readonly commit: string; readonly files: MadeFor['copies'] };
+type Lines = { readonly tasks: ReadonlyMap<string, readonly string[]>; readonly of: ReadonlyMap<string, Line>; readonly made: ReadonlyMap<string, MadeFor>; readonly born: ReadonlyMap<string, BornFor>; readonly copied: ReadonlyMap<string, readonly CopiedFor[]> };
+
+/** A line's words as its confirm quotes them: one line, and short, with each `@path` mention (a dropped file's
+ *  `ui/drop.ts mentionsFor`) shown by its file name — the person's words, not a temp folder's path. */
+const QUOTED = 60;
+const MENTION = /(?<=^|\s)@(\S+)/gu;
+const quoted = (text: string): string => {
+  const one = text.replace(MENTION, (_, path: string) => `@${basename(path)}`).replace(/\s+/gu, ' ').trim();
+  return `“${one.length > QUOTED ? `${one.slice(0, QUOTED - 1)}…` : one}”`;
+};
+
+/** What else the line's confirm says goes: the project made for it, or the safety net set up for it — and the copies its
+ *  drops made in a project, with the commit that keeps them rewound. */
+const backSaid = (made: MadeFor | undefined, born: BornFor | undefined, copied: readonly CopiedFor[] = []): string => {
+  const n = copied.reduce((sum, c) => sum + c.files.length, 0);
+  const copies = n === 0 ? '' : `, and the ${n === 1 ? 'copy' : `${String(n)} copies`} it made ${n === 1 ? 'goes' : 'go'}, with the commit that keeps ${n === 1 ? 'it' : 'them'}. Your originals stay where they are`;
+  if (made !== undefined) return ', and Briefy takes back the folder it made, with its safety net and the copies. Your originals stay where they are';
+  return born === undefined ? copies : `, and the safety net goes: its .git folder and the .gitignore Briefy wrote. Your files stay as they are${copies}`;
+};
+
+/** **A line you sent, taken back whole** (the owner, 2026-11-30: setup and the start have no card, so `^Z` is how a line
+ *  is taken back): every task it filed stops, in one confirm. The stops it makes are spent (`line.undone`), so no later
+ *  `^Z` restarts them (`spends`). */
+const lineInverse = (line: Line, lines: Lines, tasks: readonly string[]): Undo => {
+  const named = tasks.map((id) => `#${id}`).join(' and ');
+  // A line whose copies were kept but whose work never started (a stop after the copy commit) has nothing to stop.
+  const stops = tasks.length === 0 ? 'nothing was started' : `${named} ${tasks.length === 1 ? 'stops' : 'stop'}`;
+  const made = lines.made.get(line.id);
+  const born = lines.born.get(line.id);
+  return { kind: 'call', method: 'line.undo', params: { line: line.id, tasks: [...tasks], ...(made === undefined ? {} : { made }), ...(born === undefined ? {} : { born }) }, says: `take back your line ${quoted(line.text)}: ${stops}`, confirm: `Take back your line ${quoted(line.text)}? ${stops}${backSaid(made, born, lines.copied.get(line.id))}.` };
+};
+
+const createdInverse = (e: Extract<Stamped, { type: 'task.created' }>, lines: Lines): Undo | null =>
+  e.line === undefined ? forkInverse(e) : lineInverse(e.line, lines, lines.tasks.get(e.line.id) ?? [e.taskId]);
+
+/** **A stop of a task a line filed takes the line back, not a restart** (cards2-6): `^Z` after `/kill 3` is the line's one
+ *  undo; `/resume 3` is how it starts again. Any other stop restarts the task, as it always has. */
+const killedInverse = (e: Extract<Stamped, { type: 'task.failed' }>, lines: Lines): Undo => {
+  const line = lines.of.get(e.taskId);
+  return line === undefined ? { kind: 'call', method: 'task.resume', params: { taskId: e.taskId }, says: `restart #${e.taskId} from its last checkpoint`, confirm: '' } : lineInverse(line, lines, lines.tasks.get(line.id) ?? [e.taskId]);
+};
+
+/** A task's own two inverses: a merge reverted, a kill restarted — and the line that filed it, taken back. */
+const taskInverse = (e: Stamped, lines: Lines): Undo | null => {
+  if (e.type === 'task.merged') {
+    return {
+      kind: 'call',
+      method: 'task.revert',
+      params: { taskId: e.taskId },
+      says: `undo the merge of #${e.taskId}`,
+      confirm: `Undo the merge of #${e.taskId}? A revert commit is added to ${e.into ?? 'your branch'}; nothing is rewritten.`,
+    };
+  }
+  if (e.type === 'task.failed' && e.message.startsWith('killed')) return killedInverse(e, lines);
+  // Copies kept for a line whose work never started: the line is still its own `^Z` (a stop after the copy commit).
+  if (e.type === 'files.copied') return e.line === undefined ? null : lineInverse(e.line, lines, lines.tasks.get(e.line.id) ?? []);
+  return e.type === 'task.created' ? createdInverse(e, lines) : null;
+};
+
+type Edited = Extract<Stamped, { type: 'chat.edited' }>;
+
+/** What an undo says it will do, as the question its confirm opens with. */
+const asked = (says: string): string => `${says[0]?.toUpperCase() ?? ''}${says.slice(1)}?`;
+
+/** **A file the chat changed itself** (task row 99): put back as the turn found it, or removed where the turn made it.
+ *  Anything changed in it since goes too, so it is said and asked first. */
+const editInverse = (e: Edited): Extract<Undo, { kind: 'call' }> => {
+  const name = basename(e.path);
+  const says = e.kept === null ? `remove ${name}, which the chat made` : `put ${name} back as it was before the chat changed it`;
+  return { kind: 'call', method: 'chat.unedit', params: { path: e.path, id: e.id, kept: e.kept }, says, confirm: `${asked(says)} Anything changed in it since is lost too.` };
+};
+
+/** How many of a turn's files its confirm names before it counts the rest. */
+const NAMED = 3;
+
+/** What taking a turn's files back does, said in one line: `files` is each file once, as the turn first found it. */
+const turnSays = (files: readonly Edited[]): string => {
+  const names = files.map((e) => basename(e.path));
+  const listed = names.length > NAMED ? `${names.slice(0, NAMED).join(', ')} and ${String(names.length - NAMED)} more` : names.join(', ');
+  const made = files.filter((e) => e.kept === null).length;
+  const back = files.length - made;
+  if (made === 0) return `put ${String(back)} files back as they were before the chat changed them (${listed})`;
+  if (back === 0) return `remove ${String(made)} files the chat made (${listed})`;
+  return `take back the chat's changes to ${String(files.length)} files: ${String(back)} ${back === 1 ? 'goes back as it was' : 'go back as they were'} and ${String(made)} it made ${made === 1 ? 'is' : 'are'} removed (${listed})`;
+};
+
+/** **A turn's files, taken back in one step** (walk 8, 2026-12-08: one "rename it everywhere" line took eight `^Z` and
+ *  eight cards). `edits` is the turn's, newest first, and they go back in that order: a file changed twice ends as the
+ *  turn first found it, and one the turn made is removed. A turn that changed one file keeps that file's own words. */
+const turnInverse = (edits: readonly [Edited, ...Edited[]]): Undo => {
+  // Each file once, by its oldest edit: a later entry of the same path takes the earlier one's place.
+  const files = [...new Map<string, Edited>(edits.map((e) => [e.path, e])).values()].reverse();
+  const one = editInverse(files[0] ?? edits[0]);
+  if (edits.length === 1) return one;
+  const params = { files: edits.map((e) => ({ path: e.path, id: e.id, kept: e.kept })) };
+  if (files.length === 1) return { ...one, params };
+  const says = turnSays(files);
+  return { kind: 'call', method: 'chat.unedit', params, says, confirm: `${asked(says)} Anything changed in them since is lost too.` };
+};
+
+/** **A turn's files, put back one by one** (`chat.unedit`, `turnInverse`'s `files`): `put` is the one-file put-back,
+ *  called for each in the order given. One that cannot go back is named with why, and the rest still go — each is
+ *  spent on its own, so the next `^Z` offers only what is left. Any other params are one file's, and go to `put` whole. */
+export const putEach = (params: unknown, put: (file: unknown) => Result<string, string>): Result<string, string> => {
+  const files: unknown = typeof params === 'object' && params !== null && 'files' in params ? params.files : undefined;
+  if (!Array.isArray(files)) return put(params);
+  const done = files.map((file: unknown) => put(file));
+  const not = done.flatMap((d) => (d.ok ? [] : [d.error]));
+  if (not.length === 0) return ok(done.flatMap((d) => (d.ok ? [d.value] : [])).join(', '));
+  return err(`${String(done.length - not.length)} of ${String(done.length)} files went back; not put back: ${not.join(' · ')}`);
+};
+
+/** What `^Z` after leaving says it will do: the row, and the chat where leaving cleared it (task row 104). */
+const backSays = (e: Extract<Stamped, { type: 'repo.left' }>): string => {
+  if (e.label !== undefined) return `list ${e.label} in /repo again`;
+  const back = `put ${e.name} back in the sidebar${e.chat === undefined ? '' : ', with its chat'}`;
+  return e.removed ? `${back} — its worktrees stay given back` : back;
+};
+
+/** **A line the chat ran with an undo snapshot instead of a card** (`harness/snapshot.ts`): the project put back as it
+ *  was before the line ran. Anything changed in those files since goes too, so it is said and asked first. */
+const ranInverse = (e: Extract<Stamped, { type: 'chat.ran' }>): Undo => {
+  const n = e.changed === 1 ? '1 file goes' : `${String(e.changed)} files go`;
+  const says = `take back ${quoted(e.command)}: ${n} back as ${e.changed === 1 ? 'it was' : 'they were'} before it ran`;
+  return { kind: 'call', method: 'chat.unrun', params: { id: e.id }, says, confirm: `Take back ${quoted(e.command)}? ${n} back as ${e.changed === 1 ? 'it was' : 'they were'} before it ran; anything changed in ${e.changed === 1 ? 'it' : 'them'} since is lost too.` };
+};
+
+const inverseOf = (e: Stamped, lines: Lines): Undo | null => {
+  if (e.type === 'repo.renewed') return renewInverse(e);
+  if (e.type === 'chat.edited') return editInverse(e);
+  if (e.type === 'chat.ran') return ranInverse(e);
+  const task = taskInverse(e, lines);
+  if (task !== null) return task;
+  // The curator is the only writer, so putting a memory back is proposing it again — with what it said.
+  if (e.type === 'memory.forgotten') {
+    return { kind: 'call', method: 'memory.restore', params: { text: e.text, kind: e.kind, here: e.here }, says: `remember "${e.text}" again`, confirm: '' };
+  }
+  // A project that left briefy (E7). The row and the chat leaving started again are the whole of what leaving did, so
+  // putting both back is the whole of the inverse (task row 104) — and where `remove` also gave briefy's own checkouts
+  // back, this says so rather than letting "undone" imply they are coming with it. Nothing here asks git for anything.
+  if (e.type === 'repo.left') return { kind: 'call', method: 'repo.restore', params: { path: e.path, ...(e.chat === undefined ? {} : { chat: e.chat }) }, says: backSays(e), confirm: '' };
+  // **An answer briefy gave a worker instead of asking you** (part E item 3). The inverse is not a git
+  // operation: it is telling the worker the answer is withdrawn. Whether it is still *inside* its window is
+  // decided by the handler, where a clock already is — giving `lastUndo` a `now` it has no other use for would
+  // change its signature for every caller to serve one branch.
+  if (e.type === 'decision.made') {
+    return {
+      kind: 'call',
+      method: 'decision.reverse',
+      params: { taskId: e.taskId },
+      says: `withdraw the answer briefy gave #${e.taskId}`,
+      confirm: `Withdraw briefy's answer to #${e.taskId}? The worker is told it no longer stands and to undo anything that depended on it; the question comes back to you.`,
+    };
+  }
+  return null;
+};
+
+/** Things that happened and cannot be taken back: named, so `^Z` says why instead of doing nothing. */
+const IRREVERSIBLE: Readonly<Record<string, string>> = {
+  'task.reviewed': 'a review is a reading, not a change — there is nothing to undo',
+  'goal.merged': 'a whole plan of tasks merged: undo them one at a time, newest first',
+};
+
+const CHANGED: ReadonlySet<string> = new Set(['task.merged', 'task.failed', 'memory.forgotten', 'task.reviewed', 'goal.merged', 'repo.left', 'repo.renewed', 'decision.made', 'task.created', 'chat.edited', 'chat.ran', 'files.copied']);
+
+/** A task the timeline overlay forked from a turn (T18 row 6): its brief opens with these words. Filing it is
+ *  the one filing `^Z` takes back — stopping the fork before it has done anything — because it was a keypress
+ *  on an overlay, not a line you typed. */
+const FORK = /^fork #\d+ from turn \d+/u;
+
+/** What a newer event has already put back, keyed as `isSpent` reads it: a chat edit by its `chat.unedited`, and a
+ *  project that left by its row coming back (task row 104) — a second `^Z` restored the chat again over any `/clear`
+ *  made since, and reopened the folder's thread for nothing. */
+const spends = (e: Stamped, spent: Set<string>): void => {
+  if (e.type === 'chat.unedited') spent.add(e.id);
+  if (e.type === 'chat.unran') spent.add(`ran:${e.id}`);
+  if (e.type === 'repo.joined') spent.add(`row:${e.path}`);
+};
+/** **A line taken back is spent whole, wherever its events fall** (the owner, 2026-11-30): the stop the undo made may land
+ *  after its `line.undone`, so these are read over the whole tail first — that stop is never offered as a restart. */
+const lineSpends = (e: Stamped, spent: Set<string>): void => {
+  if (e.type !== 'line.undone') return;
+  spent.add(`line:${e.line}`);
+  for (const id of e.tasks) spent.add(`task:${id}`);
+};
+/** The key a thing put back is spent under, or null for a thing nothing spends. */
+const spentKey = (e: Stamped): string | null => {
+  if (e.type === 'chat.edited') return e.id;
+  if (e.type === 'chat.ran') return `ran:${e.id}`;
+  if (e.type === 'repo.left') return `row:${e.path}`;
+  if (e.type === 'task.created' || e.type === 'files.copied') return e.line === undefined ? null : `line:${e.line.id}`;
+  return e.type === 'task.failed' ? `task:${e.taskId}` : null;
+};
+const isSpent = (e: Stamped, spent: ReadonlySet<string>): boolean => {
+  const key = spentKey(e);
+  return key !== null && spent.has(key);
+};
+
+/** A birth Briefy made for a line: a project made for it, or a safety net set up for it. */
+const birthOf = (e: Extract<Stamped, { type: 'repo.initialised' }>, made: Map<string, MadeFor>, born: Map<string, BornFor>): void => {
+  if (e.made?.key !== undefined) made.set(e.made.key, { folder: e.folder, place: e.made.place, copies: e.made.copies ?? [], ignore: e.made.ignore ?? '' });
+  if (e.setup !== undefined) born.set(e.setup.line, { folder: e.folder, ignore: e.setup.ignore });
+};
+
+/** Every line's tasks, and every line already taken back, read over the whole tail before the walk. */
+const linesOf = (tail: readonly Stamped[], spent: Set<string>): Lines => {
+  const tasks = new Map<string, string[]>();
+  const of = new Map<string, Line>();
+  const made = new Map<string, MadeFor>();
+  const born = new Map<string, BornFor>();
+  const copied = new Map<string, CopiedFor[]>();
+  for (const e of tail) {
+    lineSpends(e, spent);
+    if (e.type === 'repo.initialised') birthOf(e, made, born);
+    if (e.type === 'files.copied' && e.line !== undefined) {
+      copied.set(e.line.id, [...(copied.get(e.line.id) ?? []), { folder: e.folder, commit: e.commit, files: e.files }]);
+    }
+    if (e.type !== 'task.created' || e.line === undefined) continue;
+    tasks.set(e.line.id, [...(tasks.get(e.line.id) ?? []), e.taskId]);
+    of.set(e.taskId, e.line);
+  }
+  return { tasks, of, made, born, copied };
+};
+
+/** **What taking a line back takes, read from the log** (the review of 2026-11-30): its tasks, and the project made or the
+ *  safety net set up for it — never from the request that asks, which `line.undo` does not trust (`undo-door.ts`). */
+export const lineBack = (tail: readonly Stamped[], line: string): { readonly tasks: readonly string[]; readonly made?: MadeFor; readonly born?: BornFor; readonly copied: readonly CopiedFor[] } => {
+  const lines = linesOf(tail, new Set());
+  const made = lines.made.get(line);
+  const born = lines.born.get(line);
+  return { tasks: lines.tasks.get(line) ?? [], ...(made === undefined ? {} : { made }), ...(born === undefined ? {} : { born }), copied: lines.copied.get(line) ?? [] };
+};
+
+/** **The rest of a turn's edits behind its newest, newest first** — up to the first other thing `^Z` would take back or
+ *  name, so one step takes what that many presses took, in the same order. A turn is its chat's run and its number in
+ *  it (`chat.edited` `run`): an edit that names no run stands alone, as every edit did before 2026-12-09. */
+const turnEdits = (newest: Edited, older: readonly Stamped[], sofar: ReadonlySet<string>, lines: Lines): readonly [Edited, ...Edited[]] => {
+  const spent = new Set(sofar);
+  const edits: [Edited, ...Edited[]] = [newest];
+  for (const e of older) {
+    spends(e, spent);
+    if (!CHANGED.has(e.type) || isSpent(e, spent)) continue;
+    if (e.type === 'chat.edited' && newest.run !== undefined && e.run === newest.run && e.turnId === newest.turnId) edits.push(e);
+    else if (IRREVERSIBLE[e.type] !== undefined || inverseOf(e, lines) !== null) break;
+  }
+  return edits;
+};
+
+/** The last thing worth undoing, from the tail of the event log — newest first, so what put a thing back is met
+ *  before the thing. */
+export const lastUndo = (tail: readonly Stamped[]): Undo => {
+  const spent = new Set<string>();
+  const lines = linesOf(tail, spent);
+  const newestFirst = [...tail].reverse();
+  for (const [at, e] of newestFirst.entries()) {
+    spends(e, spent);
+    if (!CHANGED.has(e.type) || isSpent(e, spent)) continue;
+    const named = IRREVERSIBLE[e.type];
+    if (named !== undefined) return { kind: 'none', says: named };
+    if (e.type === 'chat.edited') return turnInverse(turnEdits(e, newestFirst.slice(at + 1), spent, lines));
+    const inverse = inverseOf(e, lines);
+    if (inverse !== null) return inverse;
+  }
+  return { kind: 'none', says: 'nothing to undo' };
+};

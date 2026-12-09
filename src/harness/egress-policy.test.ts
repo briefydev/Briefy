@@ -1,0 +1,551 @@
+// Who may reach which host (rooms task row 6; the owner's call: ask on a card). The list goes through without a card;
+// any other host is one card per worker, however many connections wait on it; "always for this repo" is a grant every
+// later worker of the repo reads; a no holds for that worker and is never asked twice.
+import { describe, expect, it, vi } from 'vitest';
+import { createBus, type Stamped } from '../core/events.js';
+import { createCurator } from '../memory/curator.js';
+import { seedStore } from '../memory/fixture.js';
+import { openStore } from '../memory/store.js';
+import { err } from '../core/result.js';
+import type { EgressPolicy } from '../workers/egress.js';
+import { closedLine, createAsker } from './ask.js';
+import { fakeDone } from './completion-fixture.js';
+import { ALWAYS, egressOn, egressPolicy, ONCE, type EgressDeps } from './egress-policy.js';
+import { filedTask } from './fixture.js';
+import { announce, pausedOutcome } from './legs.js';
+import { requestTaskStop } from './task-stop.js';
+
+const REPO = '/repo';
+
+/** The proxy's engine is not under test: the daemon's half is, as the pool tells it a worker is let go. */
+const link = vi.hoisted(() => ({ release: vi.fn<(workerId: string) => void>() }));
+vi.mock('../workers/egress-link.js', async (real) => ({ ...(await real<object>()), egressThrough: (allows: EgressPolicy) => ({ allows, port: () => 0, env: () => ({}), release: link.release }) }));
+
+/** A store of its own, and an asker that answers every card `answer` at once — or, with none, whose cards wait for the
+ *  test's answers, in the order they were raised. */
+const heldCards = (answer?: string, dial: Pick<EgressDeps, 'fullAuto' | 'tainted'> = {}) => {
+  const opened = openStore(':memory:');
+  if (!opened.ok) throw new Error('no store');
+  const cards: string[] = [];
+  const answers: ((said: string) => void)[] = [];
+  const withdrawn: string[] = [];
+  /** The cards up, oldest first, as a client draws them: the head is the one shown. */
+  const up: string[] = [];
+  const asker = { pending: () => up.map((questionId) => ({ questionId, text: '', options: [] })), withdraw: (key: string) => { withdrawn.push(key); return 1; }, ask: (text: string, _options: readonly string[], extra?: { readonly id?: string }) => { cards.push(text); up.push(extra?.id ?? text); return answer === undefined ? new Promise<string>((resolve) => { answers.push(resolve); }) : Promise.resolve(answer); } };
+  const bus = createBus();
+  const said: Extract<Stamped, { type: 'task.alert' }>[] = [];
+  bus.subscribe((e) => { if (e.type === 'task.alert') said.push(e); });
+  const decided: Extract<Stamped, { type: 'supervisor.decided' }>[] = [];
+  bus.subscribe((e) => { if (e.type === 'supervisor.decided') decided.push(e); });
+  return { store: opened.value, bus, said, cards, answers, withdrawn, decided, up, allowed: egressPolicy({ store: opened.value, asker, bus, repo: REPO, ...dial }) };
+};
+
+describe('the egress policy', () => {
+  it('lets a listed host through without a card', async () => {
+    const p = heldCards('no');
+    expect(await p.allowed({ host: 'api.github.com', workerId: 'w-1' })).toBe(true);
+    expect(p.cards).toEqual([]);
+    expect(await p.allowed({ host: 'api.github.com', workerId: 'w-1', port: 80 })).toBe(true);
+    expect(await p.allowed({ host: 'api.github.com', workerId: 'w-1', port: 8080 })).toBe(false);
+    expect(p.cards).toEqual(['a worker wants to reach github.com (api.github.com:8080)']);
+  });
+
+  // S1 (Rule of Two): a worker that read untrusted input can send out through a listed host or a grant as well as a new
+  // one. Neither raises a card, but each is a task alert, once per worker, site and port: a grant's drawn, the list's traced.
+  it('records a listed host and a granted one on the task the first time its worker reaches each, and never a card', async () => {
+    const p = heldCards('no');
+    const task = p.store.addTask('install the deps', 'implement');
+    if (!task.ok) throw task.error;
+    p.store.updateTask(task.value, { state: 'running', workerId: 'w-1' });
+    for (const host of ['registry.npmjs.org', 'registry.npmjs.org', 'www.npmjs.org']) expect(await p.allowed({ host, workerId: 'w-1' })).toBe(true);
+    expect(await p.allowed({ host: 'api.github.com', workerId: 'w-1', port: 80 })).toBe(true);
+    const now = Date.now();
+    const grant = p.store.grant({ repo: REPO, tool: 'egress', target: 'example.com:443', createdAt: now, expiresAt: now + 60_000, source: 'egress:w-0' });
+    if (!grant.ok) throw grant.error;
+    expect(await p.allowed({ host: 'cdn.example.com', workerId: 'w-1' })).toBe(true);
+    expect(await p.allowed({ host: 'example.com', workerId: 'w-1' })).toBe(true);
+    expect(p.cards).toEqual([]);
+    expect(p.said.map((e) => [e.taskId, e.kind, e.detail, e.why])).toEqual([
+      [task.value, 'reached', "reached npmjs.org:443 without asking — on Briefy's list of hosts", 'registry.npmjs.org:443'],
+      [task.value, 'reached', "reached github.com:80 without asking — on Briefy's list of hosts", 'api.github.com:80'],
+      [task.value, 'granted', 'reached example.com:443 without asking — an "always for this repo" you gave covers it', 'cdn.example.com:443'],
+    ]);
+    // Another worker's first reach is its own line; a refused host is a card, never this line.
+    expect(await p.allowed({ host: 'registry.npmjs.org', workerId: 'w-2' })).toBe(true);
+    expect(await p.allowed({ host: 'refused.example.net', workerId: 'w-2' })).toBe(false);
+    expect(p.said.map((e) => e.detail).slice(3)).toEqual(["reached npmjs.org:443 without asking — on Briefy's list of hosts"]);
+    // The task's own next worker reaches the same host: its row said so already (2026-12-08).
+    p.store.updateTask(task.value, { workerId: 'w-3' });
+    expect(await p.allowed({ host: 'registry.npmjs.org', workerId: 'w-3' })).toBe(true);
+    expect(p.said).toHaveLength(4);
+  });
+
+  // A record that cannot be written is never an answer: the host keeps the one it had, the reach is kept for when writes
+  // land again, and the store is not tried at every connection meanwhile — a locked one holds the loop for seconds.
+  it('answers the same while a record cannot be written, and keeps each reach once when writes land again', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const p = heldCards('no');
+      const now = Date.now();
+      const grant = p.store.grant({ repo: REPO, tool: 'egress', target: 'example.com:443', createdAt: now, expiresAt: now + 3_600_000, source: 'egress:w-0' });
+      if (!grant.ok) throw grant.error;
+      const emit = vi.spyOn(p.bus, 'emit').mockImplementation(() => { throw new Error('database is locked'); });
+      expect(await p.allowed({ host: 'registry.npmjs.org', workerId: '' })).toBe(true);
+      expect(await p.allowed({ host: 'registry.npmjs.org', workerId: '' })).toBe(true);
+      expect(await p.allowed({ host: 'example.com', workerId: 'w-1' })).toBe(true);
+      expect(await p.allowed({ host: 'refused.example.net', workerId: 'w-1' })).toBe(false);
+      expect(await p.allowed({ host: 'refused.example.net', workerId: '' })).toBe(false);
+      expect(emit).toHaveBeenCalledTimes(1);
+      // A closed store takes nothing and says so by null.
+      vi.setSystemTime(now + 60_000);
+      emit.mockReset().mockReturnValue(null);
+      expect(await p.allowed({ host: 'registry.npmjs.org', workerId: '' })).toBe(true);
+      expect(emit).toHaveBeenCalledTimes(1);
+      vi.setSystemTime(now + 120_000);
+      emit.mockRestore();
+      const again = { host: 'registry.npmjs.org', workerId: '' };
+      expect(await Promise.all([p.allowed(again), p.allowed(again)])).toEqual([true, true]);
+      expect(p.said.map((e) => [e.kind, e.why])).toEqual([['reached', 'registry.npmjs.org:443'], ['granted', 'example.com:443']]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('asks once for a worker and a host, however many connections wait', async () => {
+    const p = heldCards(ONCE);
+    const both = await Promise.all([p.allowed({ host: 'example.com', workerId: 'w-1' }), p.allowed({ host: 'example.com', workerId: 'w-1' }), p.allowed({ host: 'example.com', workerId: 'w-1', port: 8080 })]);
+    expect(both).toEqual([true, true, true]);
+    expect(await p.allowed({ host: 'example.com', workerId: 'w-1' })).toBe(true);
+    expect(await p.allowed({ host: 'example.com', workerId: 'w-1', port: 8080 })).toBe(true);
+    expect(await p.allowed({ host: 'cdn.example.com', workerId: 'w-1', port: 8080 })).toBe(true);
+    expect(await p.allowed({ host: 'example.com', workerId: 'w-1', port: 8081 })).toBe(true);
+    expect(p.cards).toEqual(['a worker wants to reach example.com', 'a worker wants to reach example.com:8080', 'a worker wants to reach example.com:8081']);
+  });
+
+  it('holds a no for that worker, never asking twice', async () => {
+    const p = heldCards('no');
+    expect(await p.allowed({ host: 'example.com', workerId: 'w-1' })).toBe(false);
+    expect(await p.allowed({ host: 'example.com', workerId: 'w-1' })).toBe(false);
+    expect(p.cards).toHaveLength(1);
+  });
+
+  it('keeps "always for this repo" for every later worker', async () => {
+    const p = heldCards(ALWAYS);
+    expect(await p.allowed({ host: 'example.com', workerId: 'w-1', port: 8080 })).toBe(true);
+    const later = egressPolicy({ store: p.store, asker: { withdraw: () => 0, ask: vi.fn(() => Promise.resolve('no')) }, bus: p.bus, repo: REPO });
+    expect(await later({ host: 'cdn.example.com', workerId: 'w-2', port: 8080 })).toBe(true);
+    expect(await later({ host: 'example.com', workerId: 'w-1' })).toBe(false);
+    expect(await later({ host: 'example.com', workerId: 'w-2', port: 80 })).toBe(false);
+    expect(await later({ host: 'example.com', workerId: 'w-2', port: 8081 })).toBe(false);
+    expect(await p.allowed({ host: 'example.com', workerId: 'w-1' })).toBe(true);
+    expect(await p.allowed({ host: 'example.com', workerId: 'w-2' })).toBe(true);
+    expect(p.cards).toEqual(['a worker wants to reach example.com:8080', 'a worker wants to reach example.com']);
+    const now = Date.now();
+    const legacy = p.store.grant({ repo: REPO, tool: 'egress', target: 'legacy.example', createdAt: now, expiresAt: now + 60_000, source: 'egress:w-old' });
+    if (!legacy.ok) throw legacy.error;
+    expect(await later({ host: 'legacy.example', workerId: 'w-3' })).toBe(true);
+    expect(await later({ host: 'legacy.example', workerId: 'w-3', port: 80 })).toBe(true);
+    expect(await later({ host: 'legacy.example', workerId: 'w-3', port: 8080 })).toBe(false);
+  });
+
+  it('asks about a site once for all its hosts: a CDN is one card, not one each (2026-09-30)', async () => {
+    const p = heldCards(ONCE);
+    expect(await p.allowed({ host: 'eu1.cdn.example.com', workerId: 'w-1' })).toBe(true);
+    expect(await p.allowed({ host: 'us2.cdn.example.com', workerId: 'w-1' })).toBe(true);
+    expect(p.cards).toEqual(['a worker wants to reach example.com (eu1.cdn.example.com)']);
+  });
+
+  // Front-door E4: a task's worker replaced while its card was up asked again under the new name — #2085 had four cards up
+  // for one site at once (2026-10-27). One open card per task and site; the next worker joins it.
+  it('joins a card still up for the same task and site when its worker is replaced, and asks a new one after', async () => {
+    const { store, cards, answers, allowed } = heldCards();
+    const task = store.addTask('research merge queues', 'implement');
+    if (!task.ok) throw task.error;
+    store.updateTask(task.value, { state: 'running', workerId: 'w-1' });
+    const first = allowed({ host: 'devin.ai', workerId: 'w-1' });
+    store.updateTask(task.value, { workerId: 'w-2' });
+    const second = allowed({ host: 'devin.ai', workerId: 'w-2' });
+    expect(cards).toEqual([`#${task.value} wants to reach devin.ai`]);
+    answers[0]?.(ONCE);
+    expect(await Promise.all([first, second])).toEqual([true, true]);
+    // Once is that worker's: a third worker of the task, with no card up, is asked.
+    store.updateTask(task.value, { workerId: 'w-3' });
+    const third = allowed({ host: 'devin.ai', workerId: 'w-3' });
+    answers[1]?.(ONCE);
+    expect(await third).toBe(true);
+    expect(cards).toHaveLength(2);
+  });
+
+  // Front-door E4: two tasks wanting one site raised two cards at once, one decision asked twice. One card is up per site;
+  // "always for this repo" answers every task waiting on it, and "once" or "no" stay the worker's, the next task asked after.
+  it('raises one card for a site two tasks want: always answers both, once or no only its own', async () => {
+    const { store, cards, answers, allowed } = heldCards();
+    const [a, , c] = ['read the docs', 'read the docs too', 'and once more'].map((brief, i) => {
+      const id = store.addTask(brief, 'implement');
+      if (!id.ok) throw id.error;
+      store.updateTask(id.value, { state: 'running', workerId: `w-${String(i + 1)}` });
+      return id.value;
+    });
+    const both = [allowed({ host: 'docs.rs', workerId: 'w-1' }), allowed({ host: 'static.docs.rs', workerId: 'w-2' })];
+    expect(cards).toEqual([`#${a ?? ''} wants to reach docs.rs`]);
+    answers[0]?.(ALWAYS);
+    expect(await Promise.all(both)).toEqual([true, true]);
+    expect(cards).toHaveLength(1);
+    const no = allowed({ host: 'notes.example.org', workerId: 'w-1' });
+    const next = allowed({ host: 'notes.example.org', workerId: 'w-3' });
+    answers[1]?.('no');
+    expect(await no).toBe(false);
+    await vi.waitFor(() => { expect(cards).toEqual([`#${a ?? ''} wants to reach docs.rs`, `#${a ?? ''} wants to reach example.org (notes.example.org)`, `#${c ?? ''} wants to reach example.org (notes.example.org)`]); });
+    answers[2]?.(ONCE);
+    expect(await next).toBe(true);
+  });
+
+  it('asks another worker again after a once', async () => {
+    const p = heldCards(ONCE);
+    await p.allowed({ host: 'example.com', workerId: 'w-1' });
+    await p.allowed({ host: 'example.com', workerId: 'w-2' });
+    expect(p.cards).toHaveLength(2);
+  });
+});
+
+/** The policy as the daemon wires it, on the real asker and a store of its own. */
+const proxied = () => {
+  const store = seedStore([]);
+  const bus = createBus();
+  const asker = createAsker(bus);
+  const raised: string[] = [];
+  bus.subscribe((e) => { if (e.type === 'question.asked') raised.push(e.text); });
+  const { allows, release } = egressOn({ store, asker, bus, repo: REPO });
+  if (allows === undefined || release === undefined) throw new Error('the proxy has no policy');
+  const move = (id: string, patch: Parameters<typeof store.updateTask>[1]): void => {
+    const saved = store.updateTask(id, patch);
+    if (!saved.ok) throw saved.error;
+  };
+  return {
+    store, bus, asker, raised, release, move,
+    reach: (workerId: string, host = 'docs.example.com') => allows({ host, workerId }),
+    running: (workerId: string): string => filedTask({ store }, `read the docs on ${workerId}`, { state: 'running', workerId }),
+    /** The runner's own word on a run's end: a failure, or a pause. */
+    ends: (id: string, why: string): void => { announce({ store, bus, curator: createCurator(store, bus, REPO), repo: REPO }, id, err(why), ''); },
+    stop: (id: string): void => {
+      const row = store.task(id);
+      if (!row.ok || row.value === null) throw new Error(`no task #${id}`);
+      const saved = requestTaskStop({ store, bus }, row.value, 'stopped from the board');
+      if (!saved.ok) throw saved.error;
+    },
+    /** The one card up: its name. */
+    card: (): string => asker.pending()[0]?.questionId ?? '',
+    up: () => asker.pending().map((q) => q.text),
+    /** What the connections get once the one card up is answered. */
+    answered: (word: string, ...asks: readonly Promise<boolean>[]): Promise<readonly boolean[]> => {
+      if (!asker.answer(asker.pending()[0]?.questionId ?? '', word, 'owner')) throw new Error('no card is up');
+      return Promise.all(asks);
+    },
+    grants: () => { const read = store.grants(REPO); return read.ok ? read.value.map((g) => g.target) : read.error; },
+  };
+};
+type Proxied = ReturnType<typeof proxied>;
+/** One task running, and the card its worker's reach raised. */
+const asked = () => {
+  const p = proxied();
+  const id = p.running('w-1');
+  return { p, id, reached: p.reach('w-1') };
+};
+/** Two, the second waiting behind the first's card. */
+const queued = () => {
+  const a = asked();
+  return { ...a, next: a.p.running('w-2'), waited: a.p.reach('w-2') };
+};
+const asksFor = (id: string): string => `#${id} wants to reach example.com (docs.example.com)`;
+const OVER = 'nothing waits on its answer any more';
+
+const ENDS: readonly (readonly [string, (p: Proxied, id: string) => void, string])[] = [
+  ['finishes', (p, id) => { const done = fakeDone(p.store, id, {}, p.bus); if (!done.ok) throw done.error; }, OVER],
+  ['fails', (p, id) => { p.ends(id, 'its checks are red'); }, OVER],
+  ['is stopped by you', (p, id) => { p.stop(id); }, 'its task was stopped'],
+  ['is stopped by a watch', (p, id) => { p.bus.emit({ type: 'task.alert', taskId: id, kind: 'kill', detail: 'over its cap' }); }, 'its task was stopped'],
+  ['is dismissed', (p, id) => { p.move(id, { state: 'dropped', dismissedAt: Date.now() }); p.bus.emit({ type: 'task.dismissed', taskId: id }); }, OVER],
+  ['is merged on GitHub', (p, id) => { p.move(id, { state: 'merged' }); p.bus.emit({ type: 'task.merged', taskId: id, branch: 'b', files: [], auto: false }); }, OVER],
+  ['has its worker let go with its end never said', (p, id) => { p.move(id, { state: 'failed' }); p.release('w-1'); }, OVER],
+];
+
+// Recheck of 2026-11-25: 21 of these cards stood after their task had ended, for up to a day, and ten were then answered
+// "always for this repo": a week's grant no running task asked for.
+describe('a host card whose task ends', () => {
+  it.each(ENDS)('comes down when it %s: what waited is refused, and a late answer gives nothing', async (_, end, why) => {
+    const { p, id, reached } = asked();
+    const card = p.card();
+    expect(p.up()).toEqual([asksFor(id)]);
+    end(p, id);
+    expect(p.up()).toEqual([]);
+    expect(p.asker.answer(card, ALWAYS, 'owner')).toBe(false);
+    expect(await reached).toBe(false);
+    expect(closedLine(p.asker.closed(card))).toBe(`#${id}'s card is closed — ${why}`);
+    expect(p.grants()).toEqual([]);
+  });
+
+  it.each([ALWAYS, ONCE])('lets nothing through on “%s” said as it ends', async (word) => {
+    const { p, id, reached } = asked();
+    const said = p.answered(word, reached);
+    p.ends(id, 'its checks are red');
+    expect(await said).toEqual([false]);
+    expect(p.grants()).toEqual([]);
+  });
+
+  it.each([
+    ['ends', (p: Proxied, id: string) => { p.ends(id, 'its checks are red'); }],
+    ['lets its worker go', (p: Proxied, id: string) => { p.move(id, { state: 'failed' }); p.release('w-1'); }],
+  ] as const)('refuses what waited though the card’s closing cannot be written, as the task %s', async (_, end) => {
+    const { p, id, reached } = asked();
+    const emit = p.bus.emit.bind(p.bus);
+    const full = vi.spyOn(p.bus, 'emit').mockImplementation((e) => {
+      if (e.type === 'question.answered') throw new Error('database or disk is full');
+      return emit(e);
+    });
+    end(p, id);
+    expect(await reached).toBe(false);
+    expect(p.grants()).toEqual([]);
+    full.mockRestore();
+    const next = p.running('w-2');
+    const again = p.reach('w-2');
+    expect(p.raised.at(-1)).toBe(asksFor(next));
+    expect(await p.answered(ONCE, again)).toEqual([true]);
+  });
+
+  it('raises no new card once its task is stopped, and keeps no “no” for the worker', async () => {
+    const p = proxied();
+    const id = p.running('w-1');
+    p.stop(id);
+    expect(await p.reach('w-1')).toBe(false);
+    expect(p.raised).toEqual([]);
+    p.move(id, { stopReason: '', stopRevision: 2 });
+    const again = p.reach('w-1');
+    expect(p.up()).toEqual([asksFor(id)]);
+    expect(await p.answered(ONCE, again)).toEqual([true]);
+  });
+
+  it('leaves the card of a task still running, whichever other task ends', async () => {
+    const { p, id, reached } = asked();
+    p.ends(p.running('w-2'), 'its checks are red');
+    p.release('w-2');
+    expect(p.up()).toEqual([asksFor(id)]);
+    expect(await p.answered(ONCE, reached)).toEqual([true]);
+  });
+
+  it.each(ENDS)('hands the site to the next task, on a card of its own, when the first %s', async (_, end) => {
+    const { p, id, next, reached, waited } = queued();
+    end(p, id);
+    await vi.waitFor(() => { expect(p.up()).toEqual([asksFor(next)]); });
+    expect(p.grants()).toEqual([]);
+    expect(await p.answered(ALWAYS, reached, waited)).toEqual([false, true]);
+    expect(p.grants()).toEqual(['example.com:443']);
+  });
+
+  it.each(['no', ALWAYS])('refuses a task that ended while it waited behind another card, with no card of its own (%s)', async (word) => {
+    const { p, id, next, reached, waited } = queued();
+    p.ends(next, 'its checks are red');
+    expect(await p.answered(word, reached, waited)).toEqual([word === ALWAYS, false]);
+    expect(p.raised).toEqual([asksFor(id)]);
+  });
+});
+
+describe('a host card that stays up', () => {
+  it.each<readonly [string, (p: Proxied, id: string) => void]>([
+    ['handed over', () => undefined],
+    ['paused', (p, id) => { p.ends(id, pausedOutcome('by you')); }],
+    ['queued again', (p, id) => { p.move(id, { state: 'queued' }); }],
+  ])('is kept for a task that is %s: its next worker joins it', async (_, hold) => {
+    const { p, id, reached } = asked();
+    hold(p, id);
+    p.release('w-1');
+    expect(link.release).toHaveBeenLastCalledWith('w-1');
+    expect(p.up()).toEqual([asksFor(id)]);
+    p.store.updateTask(id, { state: 'queued' });
+    p.move(id, { state: 'running', workerId: 'w-2' });
+    expect(await p.answered(ALWAYS, reached, p.reach('w-2'))).toEqual([true, true]);
+    expect(p.raised).toEqual([asksFor(id)]);
+    expect(p.grants()).toEqual(['example.com:443']);
+  });
+
+  // A card its task's run waited on would hold a pause and a tell behind it for as long as nobody answers.
+  it('is none that holds a pause, and a room at work again leaves it up', async () => {
+    const { p, id, reached } = asked();
+    expect(p.asker.waitedOn(id)).toEqual([]);
+    expect(p.asker.withdraw(id)).toBe(0);
+    expect(await p.answered(ONCE, reached)).toEqual([true]);
+  });
+
+  it('is unchanged with no task to end', async () => {
+    const p = proxied();
+    const reached = p.reach('w-9');
+    p.ends(p.running('w-1'), 'its checks are red');
+    p.release('w-9');
+    expect(p.up()).toEqual(['a worker wants to reach example.com (docs.example.com)']);
+    expect(await p.answered(ALWAYS, reached)).toEqual([true]);
+  });
+});
+
+describe('a host card closed with no answer', () => {
+  it('is refused and keeps no “no”: the next try asks again, and a person’s no is held', async () => {
+    const { p, reached } = asked();
+    const joined = p.reach('w-1');
+    expect(p.asker.denyAll()).toBe(1);
+    expect(await Promise.all([reached, joined])).toEqual([false, false]);
+    const again = p.reach('w-1');
+    expect(await p.answered('no', again)).toEqual([false]);
+    expect(await p.reach('w-1')).toBe(false);
+    expect(p.raised).toHaveLength(2);
+  });
+
+  it('that could not be raised is no “no” kept for who waited on it', async () => {
+    const p = heldCards();
+    const ask = vi.fn<() => Promise<string>>().mockRejectedValueOnce(new Error('database is locked')).mockResolvedValue(ONCE);
+    const allowed = egressPolicy({ store: p.store, asker: { withdraw: () => 0, ask }, bus: p.bus, repo: REPO });
+    const both = await Promise.allSettled([allowed({ host: 'example.com', workerId: 'w-1' }), allowed({ host: 'example.com', workerId: 'w-1' })]);
+    expect(both.map((b) => b.status === 'fulfilled' && b.value)).toEqual([false, false]);
+    expect(await allowed({ host: 'example.com', workerId: 'w-1' })).toBe(true);
+  });
+});
+
+/** A task running on `workerId` in the policy's store: its id. */
+const running = (p: ReturnType<typeof heldCards>, workerId: string): string => {
+  const task = p.store.addTask('cut the reel', 'implement');
+  if (!task.ok) throw task.error;
+  p.store.updateTask(task.value, { state: 'running', workerId });
+  return task.value;
+};
+
+type Held = ReturnType<typeof heldCards>;
+/** Full-auto taken under a card: the dial up, then said live — and what `waiting` asked let through. */
+const takenFullAuto = async (dial: { full: boolean }, p: Held, waiting: Promise<boolean>): Promise<void> => {
+  dial.full = true;
+  p.bus.emit({ type: 'shadow.changed', state: 'live', line: '', mayConfirm: false });
+  expect(await waiting).toBe(true);
+};
+/** `work` on cards answered `answer` below full-auto, nothing tainted, under fake timers. */
+const onTimers = async (work: (p: Held) => Promise<void>, answer?: string): Promise<void> => {
+  vi.useFakeTimers();
+  try {
+    await work(heldCards(answer, { fullAuto: () => false, tainted: () => null }));
+  } finally {
+    vi.useRealTimers();
+  }
+};
+/** `taskId` resumed: the next call from `workerId` raises a second card. */
+const askedOnResume = async (p: Held, taskId: string, workerId: string): Promise<void> => {
+  p.bus.emit({ type: 'task.resumed', taskId });
+  void p.allowed({ host: 'fonts.bunny.net', workerId });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(p.cards).toHaveLength(2);
+};
+
+// The owner, 2026-11-29: host cards follow the dial. Under full-auto really taken a new site goes through and is said;
+// shadow, a task that read a secret, and every dial below full-auto still ask.
+describe('a site under the dial in force', () => {
+  /** A running task on worker w-1, under the dial `on` says, its taint `secret`. */
+  const onDial = (on: { full: boolean }, secret: string | null = null, answer?: string) => {
+    const p = heldCards(answer, { fullAuto: () => on.full, tainted: () => secret });
+    return { ...p, taskId: running(p, 'w-1') };
+  };
+
+  it('lets a new site through under full-auto, says it once on the row and in the decisions, and writes no grant', async () => {
+    const p = onDial({ full: true });
+    expect([await p.allowed({ host: 'fonts.bunny.net', workerId: 'w-1' }), await p.allowed({ host: 'fonts.bunny.net', workerId: 'w-1' })]).toEqual([true, true]);
+    expect(p.cards).toEqual([]);
+    expect(p.said.map((e) => [e.taskId, e.kind, e.detail])).toEqual([[p.taskId, 'granted', 'reached bunny.net:443 without asking — full-auto is on']]);
+    expect(p.decided.map((e) => [e.taskId, e.outcome, e.what])).toEqual([[p.taskId, 'allowed', 'reach bunny.net:443 (full-auto is on)']]);
+    const g = p.store.matchGrant({ repo: REPO, tool: 'egress', target: 'bunny.net:443', now: Date.now() });
+    expect(g.ok && g.value).toBe(null);
+  });
+
+  it('asks in shadow or below full-auto, and for a task that read a secret even under full-auto', async () => {
+    for (const p of [onDial({ full: false }, null, 'no'), onDial({ full: true }, '.env', 'no')]) {
+      expect(await p.allowed({ host: 'fonts.bunny.net', workerId: 'w-1' })).toBe(false);
+      expect(p.cards).toHaveLength(1);
+      expect(p.decided).toEqual([]);
+    }
+  });
+
+  it('takes a card down as allowed when full-auto is taken under it, and never on a move into shadow', async () => {
+    const dial = { full: false };
+    const p = onDial(dial);
+    const waiting = p.allowed({ host: 'fonts.bunny.net', workerId: 'w-1' });
+    await vi.waitFor(() => { expect(p.cards).toHaveLength(1); });
+    p.bus.emit({ type: 'shadow.changed', state: 'shadow', line: '', mayConfirm: true });
+    await takenFullAuto(dial, p, waiting);
+    expect(p.withdrawn).toEqual([expect.stringMatching(new RegExp(`^egress:${p.taskId}:`, 'u'))]);
+    expect(p.said.map((e) => e.detail)).toEqual(['reached bunny.net:443 without asking — full-auto is on']);
+    expect(p.cards).toHaveLength(1);
+  });
+});
+
+// The owner's cards step, 2026-11-30: a new site's card waits 3 minutes while it is shown; past them the worker goes on
+// without the site, nothing pauses, and the task's next resume asks again.
+describe('a site card nobody answers', () => {
+  it('counts only while shown, lapses after 3 minutes as not answered, holds for that worker, and asks again on resume', () => onTimers(async (p) => {
+    const taskId = running(p, 'w-1');
+    // Another card heads the queue: this one's wait counts for nothing.
+    p.up.push('someone else');
+    const waiting = p.allowed({ host: 'fonts.bunny.net', workerId: 'w-1' });
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(p.withdrawn).toEqual([]);
+    p.up.shift();
+    await vi.advanceTimersByTimeAsync(3 * 60_000);
+    expect(await waiting).toBe(false);
+    expect(p.withdrawn).toHaveLength(1);
+    expect(p.said.filter((e) => e.kind === 'skipped').map((e) => e.detail)).toEqual([`went on without bunny.net: nobody answered its card — /resume ${taskId} asks again`]);
+    // The same worker goes on without it, and no new card goes up.
+    expect(await p.allowed({ host: 'fonts.bunny.net', workerId: 'w-1' })).toBe(false);
+    expect(p.cards).toHaveLength(1);
+    await askedOnResume(p, taskId, 'w-1');
+  }));
+
+  it('is let through by an answer before the limit, and says no skip', () => onTimers(async (p) => {
+    running(p, 'w-1');
+    expect(await p.allowed({ host: 'fonts.bunny.net', workerId: 'w-1' })).toBe(true);
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(p.said.filter((e) => e.kind === 'skipped')).toEqual([]);
+  }, ONCE));
+});
+
+// The review of #543: what the dial let through is never kept for the worker, a lapse holds for the task and not for the
+// worker that raised it, and a task waiting behind another's card is let through when full-auto is taken.
+describe('a site the dial decided', () => {
+
+  it('asks the same worker again once the dial moves down after a lift', async () => {
+    const dial = { full: false };
+    const p = heldCards(undefined, { fullAuto: () => dial.full, tainted: () => null });
+    running(p, 'w-1');
+    const first = p.allowed({ host: 'fonts.bunny.net', workerId: 'w-1' });
+    await vi.waitFor(() => { expect(p.cards).toHaveLength(1); });
+    dial.full = true;
+    p.bus.emit({ type: 'profile.changed', profile: 'full-auto' });
+    expect(await first).toBe(true);
+    dial.full = false;
+    void p.allowed({ host: 'fonts.bunny.net', workerId: 'w-1' });
+    await vi.waitFor(() => { expect(p.cards).toHaveLength(2); });
+  });
+
+  it('lets a clean task behind a tainted task\u2019s card through when full-auto is taken', async () => {
+    const dial = { full: false };
+    const p = heldCards(undefined, { fullAuto: () => dial.full, tainted: (taskId) => (taskId === tainted ? '.env' : null) });
+    const tainted = running(p, 'w-1');
+    running(p, 'w-2');
+    void p.allowed({ host: 'fonts.bunny.net', workerId: 'w-1' });
+    await vi.waitFor(() => { expect(p.cards).toHaveLength(1); });
+    await takenFullAuto(dial, p, p.allowed({ host: 'fonts.bunny.net', workerId: 'w-2' }));
+    expect(p.cards).toHaveLength(1);
+  });
+
+  it('holds a lapse for every worker of the task until its resume', () => onTimers(async (p) => {
+    const taskId = running(p, 'w-1');
+    const first = p.allowed({ host: 'fonts.bunny.net', workerId: 'w-1' });
+    await vi.advanceTimersByTimeAsync(3 * 60_000 + 5_000);
+    expect(await first).toBe(false);
+    // A rotation: the task runs on another worker now.
+    p.store.updateTask(taskId, { state: 'running', workerId: 'w-2' });
+    expect(await p.allowed({ host: 'fonts.bunny.net', workerId: 'w-2' })).toBe(false);
+    expect(p.cards).toHaveLength(1);
+    await askedOnResume(p, taskId, 'w-2');
+  }));
+});

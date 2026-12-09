@@ -1,0 +1,402 @@
+// The repo's own test policy (AGENTS.md "Tests and evals", the owner, 2026-10-20), held by the compiler's reading of
+// every test file rather than by review. A test that needs a server or another program is `onHost`; a test that
+// only listens on and connects to a Unix socket is `onSocket` (`workers/jail-fixture.ts`).
+import { readFileSync } from 'node:fs';
+import ts from 'typescript';
+import { describe, expect, it } from 'vitest';
+import { type EvalHead, headerOf, policyBreaks } from './test-policy.js';
+
+/** Where a test gets a server or another program from, and by what names. A server listens only once a
+ *  `createServer` made it, so the maker is what is read; a client's connect to loopback works in a jail and is not
+ *  held. `fork` runs this very runtime and is let through, as a spawn of `process.execPath` and of git are. */
+type Starter = { readonly module: RegExp; readonly names: ReadonlySet<string>; readonly what: string };
+const PROCESS = 'a process';
+const STARTERS: readonly Starter[] = [
+  { module: /^(?:net|http|https|http2|tls)$/u, names: new Set(['createServer', 'createSecureServer']), what: 'a server' },
+  { module: /^child_process$/u, names: new Set(['spawn', 'spawnSync', 'exec', 'execSync', 'execFile', 'execFileSync']), what: PROCESS },
+];
+
+/** git, and this runtime by its own path, run inside a jail: a spawn whose program is either is not held. */
+const LET_THROUGH = /^[`'"]*(?:git\b|\$\{process\.execPath\}|process\.execPath\b)/u;
+/** `it.skipIf(insideJail())` and `it.runIf(!insideJail())`, read off the condition's text. */
+const JAILED = /(?<!!)\binsideJail\(\)/u;
+const NOT_JAILED = '!insideJail()';
+const CASES: ReadonlySet<string> = new Set(['it', 'test']);
+const HOOKS: ReadonlySet<string> = new Set(['beforeAll', 'beforeEach', 'afterAll', 'afterEach']);
+const MOCK = /^vi\.(?:mock|doMock)$/u;
+
+/** One test file as the rule reads it: the starters it imports by name or as a namespace, and the names marking a
+ *  case — `onHost` or `onSocket` however imported, and a local bound to a hosted `it`. */
+type Reading = {
+  readonly source: ts.SourceFile;
+  readonly nodes: readonly ts.Node[];
+  readonly direct: Map<string, Starter>;
+  readonly spaces: Map<string, Starter>;
+  readonly hosts: Set<string>;
+  readonly sockets: Set<string>;
+  readonly checker: () => ts.TypeChecker;
+};
+
+const descendants = (node: ts.Node): readonly ts.Node[] => {
+  const all: ts.Node[] = [];
+  const visit = (n: ts.Node): void => {
+    all.push(n);
+    ts.forEachChild(n, visit);
+  };
+  ts.forEachChild(node, visit);
+  return all;
+};
+
+const bare = (spec: string): string => spec.replace(/^node:/u, '');
+
+/** The modules a file swaps for a mock: what it imports from one starts nothing. */
+const mockedIn = (nodes: readonly ts.Node[]): ReadonlySet<string> =>
+  new Set(nodes.filter(ts.isCallExpression).filter((c) => MOCK.test(c.expression.getText()))
+    .map((c) => c.arguments[0]).filter((a): a is ts.StringLiteral => a !== undefined && ts.isStringLiteral(a)).map((a) => bare(a.text)));
+
+/** The name a binding is exported by, whatever the file calls it. */
+const exportedAs = (e: ts.ImportSpecifier): string => (e.propertyName ?? e.name).text;
+
+const namedIn = (clause: ts.ImportClause): readonly ts.ImportSpecifier[] =>
+  clause.namedBindings !== undefined && ts.isNamedImports(clause.namedBindings) ? clause.namedBindings.elements : [];
+
+/** The names a whole module is bound to: its default, and `* as` its namespace. */
+const spacesIn = (clause: ts.ImportClause): readonly string[] =>
+  [clause.name?.text, clause.namedBindings !== undefined && ts.isNamespaceImport(clause.namedBindings) ? clause.namedBindings.name.text : undefined]
+    .filter((n): n is string => n !== undefined);
+
+const bind = (r: Reading, spec: string, clause: ts.ImportClause): void => {
+  const named = namedIn(clause);
+  for (const e of named) if (exportedAs(e) === 'onHost') r.hosts.add(e.name.text);
+  for (const e of named) if (exportedAs(e) === 'onSocket') r.sockets.add(e.name.text);
+  const starter = STARTERS.find((s) => s.module.test(bare(spec)));
+  if (starter === undefined) return;
+  for (const e of named) if (!e.isTypeOnly && starter.names.has(exportedAs(e))) r.direct.set(e.name.text, starter);
+  for (const name of spacesIn(clause)) r.spaces.set(name, starter);
+};
+
+/** `skipIf(insideJail())` or `runIf(!insideJail())`: a call that keeps what it wraps out of the jail. */
+const jailChecked = (e: ts.CallExpression): boolean => {
+  if (!ts.isPropertyAccessExpression(e.expression)) return false;
+  const how = e.expression.name.text;
+  const cond = e.arguments[0]?.getText() ?? '';
+  return (how === 'skipIf' && JAILED.test(cond)) || (how === 'runIf' && cond.includes(NOT_JAILED));
+};
+
+/** Whether a case, a describe or an alias has one of these markers, or a `skipIf`/`runIf` on the jail. */
+const hosted = (e: ts.Expression, hosts: ReadonlySet<string>): boolean => {
+  if (ts.isIdentifier(e)) return hosts.has(e.text);
+  if (ts.isCallExpression(e) && jailChecked(e)) return true;
+  return (ts.isCallExpression(e) || ts.isPropertyAccessExpression(e)) && hosted(e.expression, hosts);
+};
+
+const bindAlias = (r: Reading, d: ts.VariableDeclaration): void => {
+  if (!ts.isIdentifier(d.name) || d.initializer === undefined) return;
+  if (hosted(d.initializer, r.hosts)) r.hosts.add(d.name.text);
+  else if (hosted(d.initializer, r.sockets)) r.sockets.add(d.name.text);
+};
+
+/** Only socket-marked files need types: resolve computed paths and server bindings with the compiler. */
+const checkerFor = (source: ts.SourceFile): (() => ts.TypeChecker) => {
+  let checker: ts.TypeChecker | undefined;
+  return () => {
+    if (checker !== undefined) return checker;
+    const options: ts.CompilerOptions = { target: ts.ScriptTarget.Latest, module: ts.ModuleKind.NodeNext, types: ['node'], skipLibCheck: true };
+    const host = ts.createCompilerHost(options);
+    const load = host.getSourceFile.bind(host);
+    host.getSourceFile = (file, ...args) => file === source.fileName ? source : load(file, ...args);
+    checker = ts.createProgram([source.fileName], options, host).getTypeChecker();
+    return checker;
+  };
+};
+
+const read = (file: string, text: string): Reading => {
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  const nodes = descendants(source);
+  const r: Reading = { source, nodes, direct: new Map(), spaces: new Map(), hosts: new Set(), sockets: new Set(), checker: checkerFor(source) };
+  const mocked = mockedIn(nodes);
+  for (const s of source.statements.filter(ts.isImportDeclaration)) {
+    const clause = s.importClause;
+    if (clause !== undefined && clause.phaseModifier !== ts.SyntaxKind.TypeKeyword && ts.isStringLiteral(s.moduleSpecifier) && !mocked.has(bare(s.moduleSpecifier.text))) bind(r, s.moduleSpecifier.text, clause);
+  }
+  for (const d of nodes.filter(ts.isVariableDeclaration)) bindAlias(r, d);
+  return r;
+};
+
+/** The starter a callee names: by the name it was imported as, or as a member of a module imported whole. */
+const starterOf = (callee: ts.Expression, r: Reading): Starter | undefined => {
+  if (ts.isIdentifier(callee)) return r.direct.get(callee.text);
+  if (!ts.isPropertyAccessExpression(callee) || !ts.isIdentifier(callee.expression)) return undefined;
+  const space = r.spaces.get(callee.expression.text);
+  return space?.names.has(callee.name.text) === true ? space : undefined;
+};
+
+/** What a call starts, if anything: a server, or a program that is neither git nor this runtime. */
+const starts = (call: ts.CallExpression, r: Reading): string | null => {
+  const starter = starterOf(call.expression, r);
+  if (starter === undefined) return null;
+  const first = call.arguments[0];
+  const program = first !== undefined && ts.isArrayLiteralExpression(first) ? first.elements[0] : first;
+  return starter.what === PROCESS && program !== undefined && LET_THROUGH.test(program.getText()) ? null : starter.what;
+};
+
+/** A socket exemption needs a listen on this server, and every such listen must take a string path. */
+const unixServer = (call: ts.CallExpression, r: Reading): boolean => {
+  const checker = r.checker();
+  const binding = ts.isVariableDeclaration(call.parent) ? checker.getSymbolAtLocation(call.parent.name) : undefined;
+  const listens = r.nodes.filter(ts.isCallExpression).filter((c) => {
+    const callee = c.expression;
+    if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== 'listen') return false;
+    return callee.expression === call || (binding !== undefined && checker.getSymbolAtLocation(callee.expression) === binding);
+  });
+  return listens.length > 0 && listens.every((c) => {
+    const path = c.arguments[0];
+    if (path === undefined) return false;
+    const type = checker.getTypeAtLocation(path);
+    return (type.isUnion() ? type.types : [type]).every((t) => (t.flags & ts.TypeFlags.StringLike) !== 0);
+  });
+};
+
+const rootOf = (e: ts.Expression): string | null =>
+  ts.isIdentifier(e) ? e.text : ts.isPropertyAccessExpression(e) || ts.isCallExpression(e) ? rootOf(e.expression) : null;
+
+/** What a call holding a site in its arguments is to vitest: a case, a describe, a hook — or nothing. */
+type Role = 'case' | 'describe' | 'hook';
+const roleOf = (n: ts.Node, child: ts.Node, r: Reading): Role | null => {
+  if (!ts.isCallExpression(n) || !n.arguments.some((a) => a === child)) return null;
+  const root = rootOf(n.expression) ?? '';
+  if (CASES.has(root) || r.hosts.has(root) || r.sockets.has(root)) return 'case';
+  if (root === 'describe') return 'describe';
+  return HOOKS.has(root) ? 'hook' : null;
+};
+
+/** `if (insideJail()) return;` before the site, in the block that holds it — or `insideJail() || …` to its left,
+ *  which a `skipIf` reads before a probe the file runs as it loads. */
+const guarded = (n: ts.Node, child: ts.Node): boolean =>
+  (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.BarBarToken && n.right === child && JAILED.test(n.left.getText())) ||
+  (ts.isBlock(n) && n.statements.slice(0, Math.max(0, n.statements.findIndex((s) => s === child))).some((s) =>
+    ts.isIfStatement(s) && JAILED.test(s.expression.getText()) && (ts.isReturnStatement(s.thenStatement) || (ts.isBlock(s.thenStatement) && s.thenStatement.statements.some(ts.isReturnStatement)))));
+
+/** The name a helper declares, when the site sits in its body: its callers are then where the site runs. */
+const helperOf = (n: ts.Node): string | null => {
+  if (ts.isFunctionDeclaration(n) && n.name !== undefined) return n.name.text;
+  const fn = ts.isVariableDeclaration(n) && n.initializer !== undefined && (ts.isArrowFunction(n.initializer) || ts.isFunctionExpression(n.initializer));
+  return fn && ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) ? n.name.text : null;
+};
+
+/** Where a site runs: held on the host, in a helper whose callers decide, or loose — at the first unhosted case or
+ *  hook it sits in, or at the site itself when it runs as the file loads. */
+type Landing = { readonly held: true } | { readonly helper: string; readonly at: ts.Node } | { readonly loose: ts.Node };
+
+/** Whether a node a site climbs through has an allowed marker or keeps the site out of the jail. */
+const holds = (n: ts.Node, child: ts.Node, role: Role | null, markers: ReadonlySet<string>): boolean =>
+  (role !== null && ts.isCallExpression(n) && hosted(n.expression, markers)) || guarded(n, child);
+
+const land = (site: ts.Node, r: Reading, markers: ReadonlySet<string>): Landing => {
+  let passed: ts.Node | null = null;
+  for (let child = site, n = site.parent; ; child = n, n = n.parent) {
+    if (ts.isSourceFile(n)) return { loose: passed ?? site };
+    const role = roleOf(n, child, r);
+    if (holds(n, child, role, markers)) return { held: true };
+    if (role === 'case' || role === 'hook') passed ??= n;
+    const helper = passed === null ? helperOf(n) : null;
+    if (helper !== null) return { helper, at: n };
+  }
+};
+
+/** The declaration of `name` a scope holds itself: a statement of its block or file, or a parameter of its function. */
+const declares = (scope: ts.Node, name: string): ts.Node | undefined => {
+  const named = (d: ts.NamedDeclaration): boolean => d.name !== undefined && ts.isIdentifier(d.name) && d.name.text === name;
+  if (ts.isFunctionLike(scope)) return scope.parameters.find(named);
+  if (!ts.isBlock(scope) && !ts.isSourceFile(scope)) return undefined;
+  return scope.statements.flatMap((s): readonly ts.NamedDeclaration[] => ts.isVariableStatement(s) ? s.declarationList.declarations : ts.isFunctionDeclaration(s) ? [s] : []).find(named);
+};
+
+/** The declaration a name at `n` reads: the nearest scope's own — none when nothing around it declares the name. */
+const bindingOf = (n: ts.Node, name: string): ts.Node | undefined => {
+  for (let at = n.parent; ; at = at.parent) {
+    const d = declares(at, name);
+    if (d !== undefined || ts.isSourceFile(at)) return d;
+  }
+};
+
+/** Each place a helper is named: by itself, or as the property a stand hands it out by (`s.alive()`) — its own
+ *  declaration, the shorthand `{ alive }` that hands it out, and a name another declaration of it shadows aside (a
+ *  case's own `const server = '…'` beside a hosted case's `server` helper), so only a case that calls it is held. */
+const callsOf = (name: string, at: ts.Node, r: Reading): readonly ts.Node[] =>
+  r.nodes.filter((n) => ts.isIdentifier(n) && n.text === name && helperOf(n.parent) === null
+    && !ts.isShorthandPropertyAssignment(n.parent) && !ts.isPropertySignature(n.parent) && [at, undefined].includes(bindingOf(n, name)));
+
+type Site = { readonly node: ts.Node; readonly what: string; readonly socketOnly: boolean };
+
+/** Each place in a test file where a server or a program starts without a policy marker, as `file:line what`. */
+const unhosted = (file: string, text: string): readonly string[] => {
+  const r = read(file, text);
+  const sites: Site[] = r.nodes.filter(ts.isCallExpression).flatMap((c) => {
+    const what = starts(c, r);
+    return what === null ? [] : [{ node: c, what, socketOnly: r.sockets.size > 0 && what !== PROCESS && unixServer(c, r) }];
+  });
+  const sockets = new Set([...r.hosts, ...r.sockets]);
+  const seen = new Set<string>();
+  const out = new Set<string>();
+  for (const site of sites) {
+    const { node, what, socketOnly } = site;
+    const l = land(node, r, socketOnly ? sockets : r.hosts);
+    if ('loose' in l) out.add(`${file}:${String(r.source.getLineAndCharacterOfPosition(l.loose.getStart(r.source)).line + 1)} ${what}`);
+    if ('helper' in l) {
+      const key = `${l.helper}@${String(l.at.pos)} ${what} ${socketOnly ? 'socket' : 'host'}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      sites.push(...callsOf(l.helper, l.at, r).map((c) => ({ ...site, node: c })));
+    }
+  }
+  return [...out];
+};
+
+const MAY_START = /createServer|createSecureServer|child_process/u;
+
+describe('a server or program test needs onHost, or onSocket for only a Unix socket (AGENTS.md)', () => {
+  it('refuses a fresh one: a server in a case, a program in a hook, a helper a case calls, one the file starts as it loads', () => {
+    const fresh = [
+      "import { createServer as serve } from 'node:net';",
+      "import { spawnSync } from 'node:child_process';",
+      "import { beforeAll, describe, it } from 'vitest';",
+      "it('a', () => { serve().listen(0); });",
+      "describe('b', () => { beforeAll(() => { spawnSync('sleep', ['1']); }); it('c', () => {}); });",
+      'const up = async () => serve();',
+      "it('d', async () => { await up(); });",
+      "spawnSync('ps');",
+      "const stand = () => { const alive = () => spawnSync('ps'); return { alive }; };",
+      "it('e', () => { stand(); });",
+      "it('f', () => { expect(stand().alive()).toBe(1); });",
+      "const has = (tool: string) => spawnSync(tool).status === 0;",
+      "it.skipIf(!has('cargo') || insideJail())('g', () => {});",
+      "it('h', () => { serve().listen('/tmp/s.sock'); });",
+    ].join('\n');
+    expect(unhosted('a.test.ts', fresh)).toEqual(['a.test.ts:4 a server', 'a.test.ts:5 a process', 'a.test.ts:8 a process', 'a.test.ts:14 a server', 'a.test.ts:7 a server', 'a.test.ts:11 a process', 'a.test.ts:13 a process']);
+  });
+
+  it('refuses onSocket for programs, TCP listeners and servers without a verified string path', () => {
+    const unsafe = [
+      "import { createServer } from 'node:net';",
+      "import { spawn, execFileSync } from 'node:child_process';",
+      "import { onSocket, onSocket as socket } from './jail-fixture.js';",
+      "onSocket('a', () => { spawn('ps'); });",
+      "socket('b', () => { createServer().listen(8080); });",
+      'const sockets = socket.each([1]);',
+      "sockets('c', () => { const server = createServer(); server.listen(8080); });",
+      "onSocket('d', () => { createServer(); });",
+      "const mixed = () => { const server = createServer(); server.listen('/tmp/s.sock'); execFileSync('ps'); };",
+      "onSocket('e', mixed);",
+      'const uncertain = (path: string | number) => createServer().listen(path);',
+      "onSocket('f', () => { uncertain(8080); });",
+      "socket('g', () => { const server = createServer(); server.listen('/tmp/s.sock'); server.listen(8080); });",
+      "socket('h', () => { const server = createServer(); const path = 8080; server.listen(path); });",
+      "onSocket('i', () => { createServer().listen(missing); });",
+      "const both = () => { createServer().listen('/tmp/s.sock'); createServer().listen(8080); };",
+      "onSocket('j', both);",
+    ].join('\n');
+    expect(unhosted('unsafe.test.ts', unsafe)).toEqual([
+      'unsafe.test.ts:4 a process', 'unsafe.test.ts:5 a server', 'unsafe.test.ts:7 a server', 'unsafe.test.ts:8 a server',
+      'unsafe.test.ts:13 a server', 'unsafe.test.ts:14 a server', 'unsafe.test.ts:15 a server',
+      'unsafe.test.ts:10 a process', 'unsafe.test.ts:12 a server', 'unsafe.test.ts:17 a server',
+    ]);
+  });
+
+  it('lets through onHost, onSocket, a hosted describe or alias, a jail guard or a jail check first, a mocked module, git, this runtime and a client', () => {
+    const held = [
+      "import * as net from 'node:net';",
+      "import { execFileSync, spawn } from 'node:child_process';",
+      "import { onHost as host, onSocket, onSocket as socket, insideJail } from './jail-fixture.js';",
+      "import { join } from 'node:path';",
+      "vi.mock('node:http');",
+      "import { createServer } from 'node:http';",
+      "host('a', () => { net.createServer(); spawn('ps'); });",
+      "describe.skipIf(insideJail())('b', () => { it('c', () => { spawn('sleep'); }); });",
+      'const hosted = it.runIf(!insideJail());',
+      "hosted('d', () => { spawn('ps'); });",
+      "it('e', () => { if (insideJail()) return; spawn('ps'); });",
+      "it('f', () => { createServer(); net.connect(1); execFileSync('git', ['status']); spawn(process.execPath, ['-e', '1']); });",
+      'it(\'g\', () => { spawn(`"${process.execPath}" -e 1`); });',
+      "const has = (tool: string) => execFileSync(tool).length > 0;",
+      "it.skipIf(insideJail() || !has('cargo'))('h', () => {});",
+      "onSocket('i', () => { net.createServer().listen('/tmp/s.sock'); net.connect('/tmp/s.sock'); });",
+      "socket('j', () => { const path = join('/tmp', 's.sock'); const server = net.createServer(); server.listen(path); });",
+      'const sockets = socket.each([1]);',
+      'sockets(\'k\', () => { net.createServer().listen(`/tmp/s${1}.sock`); });',
+      // jail.test.ts, 2026-10-29: a hosted case's `server` helper, and another case's own string of that name.
+      "it.skipIf(insideJail())('l', () => { const server = () => net.createServer(); server(); });",
+      "it('m', () => { const server = '(global-name)'; expect(server).toBe('(global-name)'); });",
+    ].join('\n');
+    expect(unhosted('b.test.ts', held)).toEqual([]);
+  });
+
+  // A scan of every test file, near-picked for each changed one: 28 s under load at 23:18 on 2026-10-27.
+  it('holds every test file here', { timeout: 120_000 }, () => {
+    const tests = ts.sys.readDirectory('src', ['.ts', '.tsx']).filter((f) => /\.test\.tsx?$/u.test(f));
+    expect(tests.flatMap((f) => { const text = readFileSync(f, 'utf8'); return MAY_START.test(text) ? unhosted(f, text) : []; })).toEqual([]);
+  });
+});
+
+const FLOW = '// User flow: the developer does a thing end to end.\n// E1 — what it gates.';
+/** A CI workflow that runs the CI set and nothing else. */
+const CI = '      - run: npm run eval:ci';
+
+/** An evals.sh whose CI set is `evals`, each with a reason unless `bare` names it. */
+const script = (evals: readonly string[], bare: readonly string[] = []): string =>
+  ['# The CI set:', ...evals.filter((e) => !bare.includes(e)).map((e) => `# ${e}: a flow no unit test holds`), `CI_EVALS="${evals.join(' ')}"`, 'MORE_EVALS="e900"'].join('\n');
+const heads = (names: readonly string[], header = FLOW): readonly EvalHead[] => names.map((name) => ({ name, header }));
+const numbered = (n: number): readonly string[] => Array.from({ length: n }, (_, i) => `e${String(i + 1)}`);
+
+describe('the test policy', () => {
+  it('keeps a CI set of 20 with a reason and a flow header each', () => {
+    expect(policyBreaks(script(numbered(20)), CI, heads(numbered(20)))).toEqual([]);
+  });
+
+  it('refuses a CI list over 20', () => {
+    expect(policyBreaks(script(numbered(21)), CI, heads(numbered(21)))).toEqual(['CI runs 21 evals (CI_EVALS), at most 20: move the rest to MORE_EVALS']);
+  });
+
+  it('counts every set the workflow runs toward the 20, and wants a reason for each eval in them', () => {
+    const both = `${script(numbered(19))}\n# The stopwatch set:\nTIMING_EVALS="e7r e22"`;
+    const timing = `${CI}\n      - run: npm run eval:timing`;
+    expect(policyBreaks(both, timing, heads([...numbered(19), 'e7r', 'e22']))).toEqual([
+      'CI runs 21 evals (CI_EVALS + TIMING_EVALS), at most 20: move the rest to MORE_EVALS',
+      'e7r is in TIMING_EVALS with no "# e7r: why" line above it',
+      'e22 is in TIMING_EVALS with no "# e22: why" line above it',
+    ]);
+    // The same set on demand, or only named in a comment, is not run by CI.
+    expect(policyBreaks(both, `${CI}\n      # once: npm run eval:timing`, heads([...numbered(19), 'e7r', 'e22']))).toEqual([]);
+    expect(policyBreaks(both, `${CI}\n      - run: scripts/evals.sh scale`, heads(numbered(19)))).toEqual([
+      'CI runs the scale set and scripts/evals.sh has no SCALE_EVALS="…" line',
+    ]);
+  });
+
+  it('refuses a CI eval with no reason, or a reason with no words', () => {
+    expect(policyBreaks(script(['e1', 'e2'], ['e2']), CI, heads(['e1', 'e2']))).toEqual(['e2 is in CI_EVALS with no "# e2: why" line above it']);
+    expect(policyBreaks('# e1:\nCI_EVALS="e1"', CI, heads(['e1']))).toEqual(['e1 is in CI_EVALS with no "# e1: why" line above it']);
+    // A reason only counts in the comment run straight above the list.
+    expect(policyBreaks('# e1: a flow\n\nCI_EVALS="e1"', CI, heads(['e1']))).toEqual(['e1 is in CI_EVALS with no "# e1: why" line above it']);
+  });
+
+  it('refuses a reason for an eval CI does not run, a CI eval with no entry, and a script with no CI list', () => {
+    expect(policyBreaks('# e1: a flow\n# e7: gone\nCI_EVALS="e1"', CI, heads(['e1']))).toEqual(['"# e7:" gives a reason for an eval CI_EVALS does not run']);
+    expect(policyBreaks(script(['e1', 'e2']), CI, heads(['e1']))).toEqual(['e2 is in CI_EVALS and has no src/evals/e2/run.ts']);
+    expect(policyBreaks('MORE_EVALS="e1"', CI, heads(['e1']))).toEqual(['CI runs the ci set and scripts/evals.sh has no CI_EVALS="…" line']);
+  });
+
+  it('refuses a CI eval, or one numbered above e171, with no "// User flow:" header', () => {
+    const bare = [...heads(['e1']), ...heads(['e171', 'e172', 'e180b', 'e9'], '// E — no flow named')];
+    expect(policyBreaks(script(['e1', 'e9']), CI, bare)).toEqual([
+      'src/evals/e172 has no "// User flow:" line in its header (numbered above e171)',
+      'src/evals/e180b has no "// User flow:" line in its header (numbered above e171)',
+      'src/evals/e9 has no "// User flow:" line in its header (a CI eval)',
+    ]);
+  });
+
+  it('reads the header as the comment lines the entry opens with, not a comment after its imports', () => {
+    expect(headerOf(`${FLOW}\nimport x from 'y';\n// later`)).toBe(FLOW);
+    const late = headerOf(`// E9 — what it gates.\nimport x from 'y';\n// User flow: too late.`);
+    expect(policyBreaks(script(['e9']), CI, [{ name: 'e9', header: late }])).toEqual(['src/evals/e9 has no "// User flow:" line in its header (a CI eval)']);
+  });
+});

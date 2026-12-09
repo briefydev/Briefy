@@ -1,0 +1,47 @@
+// What a first commit must never swallow without it being said out loud (bugs.md row 4: a live `.env` and a
+// private key went into "first commit (briefy initialised this repo)" with nothing but a count on screen).
+import { describe, expect, it } from 'vitest';
+import { ignoreFor } from './ignore.js';
+import { riskOf } from './secrets.js';
+
+describe('what is risky in a working tree', () => {
+  it('knows a secret by its name, wherever it sits', () => {
+    for (const p of ['.env', '.env.local', 'server.pem', 'deploy.key', 'config/id_rsa', 'app/.ssh/known_hosts', 'gcp-credentials.json', 'service-account-x.json', '.netrc']) {
+      expect(riskOf(p), p).toBe('secret');
+    }
+  });
+
+  it('knows bulk from a secret, and leaves ordinary files alone', () => {
+    expect(riskOf('node_modules/x/index.js')).toBe('bulk');
+    expect(riskOf('target/debug/app')).toBe('bulk');
+    expect(riskOf('src/index.ts')).toBe(null);
+    expect(riskOf('README.md')).toBe(null);
+    // `.env.example` is the one everybody commits on purpose; the ignore file un-ignores it by name.
+    expect(ignoreFor({ manifests: [], dirs: [] })).toContain('!.env.example');
+  });
+});
+
+describe('the ignore file a folder gets before its first commit', () => {
+  it('always covers the secrets, whatever the folder is', () => {
+    const plain = ignoreFor({ manifests: [], dirs: [] });
+    for (const line of ['.env', '*.pem', '*.key', 'id_rsa']) expect(plain).toContain(line);
+  });
+
+  it('adds what the ecosystem needs, from the manifests actually present', () => {
+    expect(ignoreFor({ manifests: ['package.json'], dirs: [] })).toContain('node_modules/');
+    expect(ignoreFor({ manifests: ['Cargo.toml'], dirs: [] })).toContain('target/');
+    expect(ignoreFor({ manifests: ['pyproject.toml'], dirs: [] })).toContain('.venv/');
+    expect(ignoreFor({ manifests: ['Cargo.toml'], dirs: [] })).not.toContain('node_modules/');
+  });
+
+  // A `node_modules` with no `package.json` beside it is still thousands of files nobody meant to commit.
+  it('covers bulk it can see even when no manifest explains it', () => {
+    expect(ignoreFor({ manifests: [], dirs: ['node_modules', 'src'] })).toContain('node_modules/');
+  });
+
+  it('says once what it is, and repeats no line', () => {
+    const both = ignoreFor({ manifests: ['package.json'], dirs: ['node_modules'] });
+    const lines = both.split('\n').filter((l) => l !== '' && !l.startsWith('#'));
+    expect(new Set(lines).size).toBe(lines.length);
+  });
+});

@@ -1,0 +1,5 @@
+{"id": "e47-01", "input": "a clean goal reaches done"}
+{"id": "e47-02", "input": "a failing task makes its goal wait on it"}
+{"id": "e47-03", "input": "a goal parked at its ceiling comes back when a task moves"}
+{"id": "e47-04", "input": "/kill drops a running goal"}
+{"id": "e47-05", "input": "a restart picks a parked goal up without refiling its tasks"}

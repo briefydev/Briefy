@@ -1,0 +1,5 @@
+{
+  "what": "Static web page (empty folder, not a git repo)",
+  "git": "none",
+  "prompt": "Make a tip calculator web page here: index.html with inputs for the bill amount and the tip percent, showing the tip and the total as you type. Plain HTML, CSS and JavaScript: no framework, no build step, nothing loaded from a CDN. Put the math in tip.js as an ES module exporting tipAndTotal(bill, percent), which returns { tip, total } rounded to cents, and load it from the page."
+}

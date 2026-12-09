@@ -1,0 +1,115 @@
+name: sdks
+# The vendor SDKs Briefy ships on, moved to their latest releases once a day (task row 63): a vendor ships a model to its
+# newest CLI first, and two of the SDKs carry one. The change rides a branch of its own, `sdks-latest`, through the same
+# gates as main (`ci.yml`), and is offered to main as a pull request once they pass — one request, its body refreshed
+# after changed versions pass the gates. No login runs in CI, so the request asks for `npm run drive:live` on a machine
+# with them before merging.
+#
+# A schedule runs the copy of this file on the default branch, and the gates it calls are that branch's `ci.yml`.
+# Opening the request needs the repository's "Allow GitHub Actions to create and approve pull requests" (Settings →
+# Actions → General); without it the branch is still pushed and the last job says why it stopped. GitHub may also refuse
+# this workflow's own token a push that carries a change to a workflow file ("refusing to allow a GitHub App to create or
+# update workflow"); the branch is made anew each time to stay clear of that, and if it is refused all the same, the
+# `push` job needs a token with the workflows permission.
+#
+# Nothing new since the request that is open — the same versions — is not pushed, gated or asked for again.
+on:
+  schedule: [{ cron: "23 5 * * *" }]
+  workflow_dispatch: {}
+# Nothing by default; each job asks for what it needs, and a job that holds a write token runs no package.
+permissions: {}
+concurrency: { group: sdks, cancel-in-progress: false }
+jobs:
+  # What is newer, worked out read-only with no token kept: the registry asked, package.json and the lockfile written
+  # (`--package-lock-only --ignore-scripts`: nothing unpacked, no package's code run), the message checked by the
+  # repository's own commit hook.
+  bump:
+    runs-on: "${{ vars.CI_RUNNER || 'ubuntu-24.04' }}"
+    timeout-minutes: 15
+    permissions: { contents: read }
+    outputs: { moved: "${{ steps.bump.outputs.moved }}" }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { ref: main, persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version-file: .nvmrc }
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with: { bun-version: 1.4.2, no-cache: true }
+      - id: bump
+        run: |
+          bun scripts/sdk-bump.mts --message sdk-bump.txt
+          if [ -f sdk-bump.txt ]; then echo "moved=yes" >> "$GITHUB_OUTPUT"; else echo "moved=no" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.bump.outputs.moved == 'yes'
+        run: sh .githooks/commit-msg sdk-bump.txt
+      - if: steps.bump.outputs.moved == 'yes'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sdk-bump
+          path: |
+            package.json
+            package-lock.json
+            sdk-bump.txt
+
+  # The write token, and nothing that runs a package: the two files the bump wrote, committed onto main's tip as
+  # `sdks-latest` — made anew, its old self (and the request on it) gone first — unless they are the ones it holds and
+  # a request for them is open. The same versions with no request open failed the gates or were never asked for: the
+  # branch is cut again from main as it is now and gated again. On 2026-11-15 main held the repair for the one test
+  # the versions had failed the day before, the branch held the same two files, and nothing was gated or asked for.
+  # The request is only read here (`pull-requests: read`); a lookup that fails stops the job before anything is pushed.
+  push:
+    needs: bump
+    if: needs.bump.outputs.moved == 'yes'
+    runs-on: "${{ vars.CI_RUNNER || 'ubuntu-24.04' }}"
+    timeout-minutes: 5
+    permissions: { contents: write, pull-requests: read }
+    outputs: { pushed: "${{ steps.push.outputs.pushed }}" }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { ref: main }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with: { name: sdk-bump, path: bumped }
+      - id: push
+        env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
+        run: |
+          cp bumped/package.json bumped/package-lock.json .
+          open=$(gh pr list --head sdks-latest --base main --state open --json number --jq '.[0].number')
+          if [ -n "$open" ] && git fetch --quiet origin sdks-latest 2> /dev/null && git diff --quiet FETCH_HEAD -- package.json package-lock.json; then
+            echo "pushed=no" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git config user.name briefy-sdks
+          git config user.email sdks@briefy.local
+          git switch -C sdks-latest
+          git add package.json package-lock.json
+          git commit -F bumped/sdk-bump.txt
+          git push --quiet origin --delete sdks-latest 2> /dev/null || true
+          git push origin sdks-latest
+          echo "pushed=yes" >> "$GITHUB_OUTPUT"
+
+  # Main's reusable CI jobs on the new branch. `actions: read` is the most any job asks (its `suspects`, which
+  # never runs on this call): GitHub refuses to start a called workflow whose job asks for more than its caller gives.
+  gates:
+    needs: push
+    if: needs.push.outputs.pushed == 'yes'
+    permissions: { contents: read, actions: read }
+    uses: ./.github/workflows/ci.yml
+    with: { ref: sdks-latest }
+
+  # The request into main, or the body of the open one refreshed, after CI passes.
+  pr:
+    needs: gates
+    runs-on: "${{ vars.CI_RUNNER || 'ubuntu-24.04' }}"
+    timeout-minutes: 5
+    permissions: { contents: read, pull-requests: write }
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with: { name: sdk-bump, path: bumped }
+      - env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
+        run: |
+          tail -n +3 bumped/sdk-bump.txt > body.md
+          open=$(gh pr list --head sdks-latest --base main --state open --json number --jq '.[0].number')
+          if [ -n "$open" ]; then
+            gh pr edit "$open" --body-file body.md
+          else
+            gh pr create --base main --head sdks-latest --title "$(head -n 1 bumped/sdk-bump.txt)" --body-file body.md
+          fi

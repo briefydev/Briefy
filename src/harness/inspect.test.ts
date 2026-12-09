@@ -1,0 +1,95 @@
+// What a first commit would take, counted by git itself and without writing anything into the folder.
+import { describe, expect, it } from 'vitest';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { countFiles, inspect } from './inspect.js';
+import { repoInside } from '../workers/fixture.js';
+
+const NODE_MODULE_FILES = 50;
+
+const fixture = (): string => {
+  const root = mkdtempSync(join(tmpdir(), 'briefy-inspect-fx-'));
+  mkdirSync(join(root, 'src'));
+  mkdirSync(join(root, 'node_modules', 'big'), { recursive: true });
+  writeFileSync(join(root, '.env'), 'SECRET=live\n');
+  writeFileSync(join(root, 'server.pem'), 'key\n');
+  writeFileSync(join(root, 'package.json'), '{"name":"f"}\n');
+  writeFileSync(join(root, 'src', 'a.ts'), 'x\n');
+  for (let i = 0; i < NODE_MODULE_FILES; i += 1) writeFileSync(join(root, 'node_modules', 'big', `f${String(i)}.js`), 'x\n');
+  return root;
+};
+
+describe('what the card is told before the first commit', () => {
+  it('takes the source, skips the bulk, and names the secrets it kept out', async () => {
+    const root = fixture();
+    const r = await inspect(root);
+    expect(r.probed).toBe(true);
+    expect(r.takes).toBe(2);
+    // The count is git's own, not ours: `--ignored=matching` would collapse this to one line.
+    expect(r.skips.find((s) => s.name === 'node_modules')?.count).toBe(NODE_MODULE_FILES);
+    expect(r.protected).toEqual(['.env', 'server.pem']);
+    // Nothing the ignore file missed: `risky` is the loud case and this folder is not it.
+    expect(r.risky).toEqual([]);
+  });
+
+  // The daemon was started in a scratch folder the owner then deleted; git read its own cwd before the folder
+  // it was asked about, and every probe after that said `Unable to read current working directory` — shown as a
+  // macOS privacy refusal (2026-09-16). The probe runs in the folder it asks about, wherever the process stands.
+  it('answers for the folder it is asked about while the process stands in a folder that is gone', async () => {
+    const root = fixture();
+    const gone = mkdtempSync(join(tmpdir(), 'briefy-inspect-gone-'));
+    const was = process.cwd();
+    process.chdir(gone);
+    rmSync(gone, { recursive: true, force: true });
+    try {
+      expect((await inspect(root)).takes).toBe(2);
+    } finally {
+      process.chdir(was);
+    }
+  });
+
+  // "not now" has to mean it. Nothing may be written into the folder to produce the numbers.
+  it('leaves the folder bit-identical', async () => {
+    const root = fixture();
+    const before = readdirSync(root).sort();
+    await inspect(root);
+    await countFiles(root);
+    expect(readdirSync(root).sort()).toEqual(before);
+    expect(before).not.toContain('.gitignore');
+    expect(before).not.toContain('.git');
+  });
+
+  // Its own git went nowhere: four were left in the owner's temp dir by 2026-10-07, one per offer (task row 83).
+  it('takes its own probe away with it', async () => {
+    const root = fixture();
+    const probes = (): readonly string[] => readdirSync(tmpdir()).filter((name) => /^briefy-inspect-[^-]+$/u.test(name));
+    const before = probes();
+    expect((await inspect(root)).probed).toBe(true);
+    expect(probes()).toEqual(before);
+  });
+
+  // With `--untracked-files=all`, a directory that still arrives whole is one git refused to descend into.
+  // A folder git could not be read is not an empty one. Before this was told apart, a failed probe read as
+  // `takes: 0` and took the born-for-free branch, which committed everything in it (R20 review).
+  it('says it could not tell, rather than saying there is nothing there', async () => {
+    const gone = join(tmpdir(), 'briefy-inspect-missing-', 'nope');
+    const r = await inspect(gone);
+    expect(r.probed).toBe(false);
+    expect(r.takes).toBe(0);
+  });
+
+  it('finds a repo hiding inside the folder', async () => {
+    const root = fixture();
+    repoInside(root, 'inner');
+    expect((await inspect(root)).nested).toEqual(['inner/']);
+  });
+
+  it('counts outside the generated directories, never the bulk inside them', async () => {
+    const root = fixture();
+    // server.pem, package.json, src/a.ts — never the fifty under node_modules, and not the dotfiles: this is
+    // the shared walker, which skips them. The number the card shows is git's, and it counts `.env` too.
+    expect(await countFiles(root)).toBe(3);
+    expect((await inspect(root)).skips.some((s) => s.name === '.env')).toBe(true);
+  });
+});

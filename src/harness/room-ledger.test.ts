@@ -1,0 +1,141 @@
+import { existsSync, readFileSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { gitSync, headSha, tempDir, workedCheckout } from '../workers/fixture.js';
+import { RULES_FILES } from '../workers/rules-files.js';
+import { readTurns, sweepLedgers, turnLedger, turnRef } from './room-ledger.js';
+
+const put = (dir: string, file: string, text: string): void => {
+  writeFileSync(join(dir, file), text);
+};
+const read = (dir: string, file: string): string => readFileSync(join(dir, file), 'utf8');
+const LONG_AGO = new Date('2020-01-01T00:00:00Z');
+/** A rules file Briefy writes into every checkout it cuts, kept out of git's sight. */
+const OWN = RULES_FILES[0];
+
+describe('the turn ledger (rooms P2, task row 6)', () => {
+  it('keeps the checkout before and after each turn, and undoes turns newest first — new files and a shell’s edits too', async () => {
+    const { repo, w } = await workedCheckout();
+    const head = headSha(w.path);
+    const ledger = turnLedger(w);
+    put(w.path, 'a.txt', 'one\n');
+    await ledger.asked('make a say two');
+    put(w.path, 'a.txt', 'two\n');
+    put(w.path, 'new.txt', 'new\n');
+    await ledger.ended();
+    await ledger.asked('add b');
+    put(w.path, 'b.txt', 'b\n');
+    await ledger.ended();
+    const turns = await ledger.turns();
+    expect(turns.map((t) => [t.n, t.asked])).toEqual([[1, 'make a say two'], [2, 'add b']]);
+    // A turn's own diff is its `after` read against its parent, the `before`.
+    expect(gitSync(repo, ['diff', '--name-only', `${turnRef(w.branch, 1, 'after')}^`, turnRef(w.branch, 1, 'after')]).split('\n')).toEqual(['a.txt', 'new.txt']);
+    const second = await ledger.undo(null);
+    expect(second.ok && second.value).toMatch(/^back to before turn 2 · 1 file back as it was/u);
+    expect(existsSync(join(w.path, 'b.txt'))).toBe(false);
+    expect(read(w.path, 'a.txt')).toBe('two\n');
+    const first = await ledger.undo(null);
+    expect(first.ok && first.value).toMatch(/^back to before turn 1 · 2 files back as they were/u);
+    expect(read(w.path, 'a.txt')).toBe('one\n');
+    expect(existsSync(join(w.path, 'new.txt'))).toBe(false);
+    // Nothing of yours moved: HEAD, the branch, and nothing staged.
+    expect(headSha(w.path)).toBe(head);
+    expect(gitSync(w.path, ['diff', '--cached', '--name-only'])).toBe('');
+    expect((await ledger.turns()).map((t) => t.undone !== null)).toEqual([true, true]);
+    expect(read(w.path, 'a.txt')).toBe('one\n');
+  });
+
+  it('keeps what was there when a turn is undone, and a named turn takes every turn after it back too', async () => {
+    const { w } = await workedCheckout();
+    const ledger = turnLedger(w);
+    for (const n of [1, 2, 3]) {
+      await ledger.asked(`turn ${String(n)}`);
+      put(w.path, `f${String(n)}.txt`, `${String(n)}\n`);
+      await ledger.ended();
+    }
+    put(w.path, 'mine.txt', 'my own edit\n');
+    const undone = await ledger.undo(2);
+    expect(undone.ok).toBe(true);
+    expect(['f1.txt', 'f2.txt', 'f3.txt', 'mine.txt'].map((f) => existsSync(join(w.path, f)))).toEqual([true, false, false, false]);
+    expect(gitSync(w.path, ['show', `${turnRef(w.branch, 2, 'undone')}:mine.txt`])).toBe('my own edit');
+    expect((await ledger.turns()).map((t) => t.undone !== null)).toEqual([false, true, true]);
+    expect(await ledger.undo(9)).toEqual({ ok: false, error: 'it has no turn 9 — /turns lists them' });
+  });
+
+  it('passes over a turn that changed nothing, and ends an unsaid turn at the next prompt', async () => {
+    const { w } = await workedCheckout();
+    const ledger = turnLedger(w);
+    await ledger.asked('only a question');
+    await ledger.ended();
+    expect(await ledger.undo(null)).toEqual({ ok: false, error: 'no turn of its own has changed a file yet — nothing to undo' });
+    await ledger.asked('an edit, then an interrupt no hook says');
+    put(w.path, 'half.txt', 'half\n');
+    await ledger.asked('the next prompt');
+    const [, interrupted] = await ledger.turns();
+    expect(interrupted?.after).not.toBeNull();
+    expect(gitSync(w.path, ['show', `${interrupted?.after ?? ''}:half.txt`])).toBe('half');
+  });
+
+  it('writes only what differs: Briefy’s own files and a linked node_modules are left alone', async () => {
+    const { w } = await workedCheckout();
+    const ledger = turnLedger(w);
+    const modules = await tempDir();
+    symlinkSync(modules, join(w.path, 'node_modules'));
+    put(w.path, OWN, 'briefy’s compiled rules\n');
+    utimesSync(join(w.path, OWN), LONG_AGO, LONG_AGO);
+    await ledger.asked('touch a file');
+    put(w.path, 'x.txt', 'x\n');
+    await ledger.ended();
+    expect((await ledger.undo(null)).ok).toBe(true);
+    expect(statSync(join(w.path, OWN)).mtime).toEqual(LONG_AGO);
+    expect(read(w.path, OWN)).toBe('briefy’s compiled rules\n');
+    expect(existsSync(join(w.path, 'node_modules'))).toBe(true);
+  });
+
+  it('is read back from its refs by a new ledger — a restart loses no turn — and swept once its branch is gone', async () => {
+    const { repo, w } = await workedCheckout('feat/kept');
+    const ledger = turnLedger(w);
+    await ledger.asked('first\n\nwith a second paragraph');
+    await ledger.ended();
+    const again = await readTurns(w);
+    expect(again.map((t) => [t.n, t.asked, t.after !== null])).toEqual([[1, 'first\n\nwith a second paragraph', true]]);
+    gitSync(repo, ['update-ref', 'refs/briefy/room/feat/gone/1/before', headSha(repo)]);
+    await sweepLedgers(repo);
+    expect(gitSync(repo, ['for-each-ref', '--format=%(refname)', 'refs/briefy/room/'])).toBe([turnRef('feat/kept', 1, 'after'), turnRef('feat/kept', 1, 'before')].join('\n'));
+  });
+
+  // Task row 113: a switch hands the next CLI each ask with the answer it got, so each turn keeps its CLI's last word.
+  it('keeps what its CLI said at each turn’s end — read as the end is kept — and reads it back after a restart', async () => {
+    const { w } = await workedCheckout();
+    const ledger = turnLedger(w);
+    let said = '';
+    await ledger.asked('add a.txt');
+    const ended = ledger.ended(() => said);
+    // The CLI's last word lands just after the turn's end: it is read as the snapshot is written.
+    said = 'wrote a.txt\n\nand a test for it';
+    expect((await ended)?.said).toBe('wrote a.txt\n\nand a test for it');
+    await ledger.asked('go on');
+    await ledger.ended();
+    expect((await readTurns(w)).map((t) => [t.asked, t.said])).toEqual([['add a.txt', 'wrote a.txt\n\nand a test for it'], ['go on', '']]);
+  });
+
+  // The owner's agent answered a phone's `Hi` and its turn kept no word (2026-11-30): the end is heard first, the word after.
+  it('keeps a word heard after its turn’s end was kept with that end — once, the turn’s files as they were', async () => {
+    const { w } = await workedCheckout();
+    const ledger = turnLedger(w);
+    await ledger.said('before any turn');
+    await ledger.asked('add a.txt');
+    put(w.path, 'a.txt', 'one\n');
+    // A turn still open keeps its word at its end, never before it.
+    await ledger.said('too early');
+    const ended = await ledger.ended();
+    expect(ended?.said).toBe('');
+    await ledger.said('wrote a.txt');
+    await ledger.said('a later word is another’s');
+    const [turn] = await ledger.turns();
+    expect([turn?.said, turn?.after === ended?.after]).toEqual(['wrote a.txt', false]);
+    expect(gitSync(w.repo, ['diff', '--name-only', `${turn?.before ?? ''}..${turn?.after ?? ''}`])).toBe('a.txt');
+    // After a restart it is read back from the ref.
+    expect((await readTurns(w)).map((t) => [t.asked, t.said])).toEqual([['add a.txt', 'wrote a.txt']]);
+  });
+});

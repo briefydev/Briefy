@@ -1,0 +1,34 @@
+import { checkCancellation } from '../core/abort.js';
+import { LATENCY } from '../core/budgets.js';
+import { err, ok, type Result } from '../core/result.js';
+import { onPlan, spentOn, unsealed, type Candidate } from '../providers/index.js';
+import type { ChatRequest, Image, Provider } from '../providers/types.js';
+import type { RequestIdentity } from '../memory/invocation-usage.js';
+import type { Store } from '../memory/store.js';
+import { accountingParent } from './accounting-parent.js';
+import { spend, type Asides } from './aside.js';
+import type { GoalDoor } from './goal-doors.js';
+import { OWN_CALLS_ROUTED } from './goal-doors.js';
+import { invocationProvider } from './invocation-stream.js';
+import { callReserveOn, type RequestLimits } from './call-room.js';
+import type { Bill } from './ladder.js';
+import { ASIDE } from './spend.js';
+export type AsideCall = { readonly who: Candidate; readonly turn: { readonly prompt: string; readonly images: readonly Image[] }; readonly maxOutputTokens: number; readonly how?: { readonly ms?: number; readonly bill?: Bill; readonly door?: GoalDoor } };
+/** `limits`: the fleet's, which a side call's request is fixed at and held to before it is sent (`call-room.ts`). */
+type Deps = { readonly store: Store; readonly repo: string; readonly ownCalls: () => boolean; readonly asides: Pick<Asides, 'take'>; readonly prefix: () => string; readonly limits?: RequestLimits };
+const billed = (bill?: Bill): { readonly taskId: string | null; readonly goalId: string | null; readonly role: string } => ({ taskId: bill?.taskId ?? null, goalId: bill?.goalId ?? null, role: bill?.role ?? '' });
+const metered = (o: Deps, call: AsideCall, at: { readonly provider: Provider; readonly parent: RequestIdentity }): Provider => invocationProvider(at.provider, { store: o.store, parent: at.parent, dispatchId: null, ...billed(call.how?.bill), workerId: ASIDE, path: call.who.id, model: call.who.model, cost: (usage) => spentOn(call.who, usage), ...(o.limits === undefined ? {} : { reserve: callReserveOn(o.store, o.limits) }) });
+const requestOf = (call: AsideCall, door: GoalDoor): ChatRequest => ({ model: call.who.model, prefix: door.prefix, messages: [{ role: 'user', content: call.turn.prompt, ...(call.turn.images.length === 0 ? {} : { images: call.turn.images }) }], tools: [], toolChoice: 'none', maxOutputTokens: call.maxOutputTokens, effort: call.who.effort });
+const run = async (o: Deps, call: AsideCall): Promise<Result<string, string>> => {
+  checkCancellation();
+  const { who, how } = call;
+  if (who.sealed === null) return err(unsealed(who.id));
+  const parent = accountingParent(o.store, o.repo, how?.bill);
+  if (!parent.ok) return err(parent.error.message);
+  const door = how?.door ?? { id: who.id, open: who.sealed, prefix: o.prefix() }, provider = o.asides.take(door);
+  if (provider === null) return err('the front is closed, so nothing is put to a model');
+  const result = await spend(metered(o, call, { provider, parent: parent.value }), requestOf(call, door), AbortSignal.timeout(how?.ms ?? LATENCY.turnTimeoutMs));
+  checkCancellation();
+  return result.ok ? ok(result.value.text) : result;
+};
+export const putAsideTo = (o: Deps, call: AsideCall): Promise<Result<string, string>> => o.ownCalls() ? Promise.resolve(err(OWN_CALLS_ROUTED)) : onPlan(call.who.id, () => run(o, call));

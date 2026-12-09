@@ -1,0 +1,115 @@
+// A pick, through the real client (§6): what it sends, what it asks for afterwards, and whether the dialog is
+// still there when it lands. The owner's report was "it does not save" — and the picker closing on the pick is
+// most of why: what was saved could only be seen by reopening it.
+import { describe, expect, it } from 'vitest';
+import { mount, until } from './loop-fixture.js';
+import { mount as drive } from './drive-fixture.js';
+import { frontList } from '../evals/frame-fixture.js';
+import type { FrontListResult } from '../core/rpc.js';
+import { SHOWN_ROLES } from '../core/roles.js';
+import { asStamped } from '../core/events.js';
+
+const FRONTS: FrontListResult = frontList();
+/** What the daemon answers once `worker` has been set to the second row. */
+const AFTER: FrontListResult = frontList({ worker: 'v:big', by: 'chosen for this role' });
+
+/** Everything the frame says about the picker: its title, and the row each candidate is on. */
+const shown = (frame: () => string): { readonly title: string; readonly small: string; readonly big: string } => {
+  const rows = frame().split('\n');
+  return { title: frame(), small: rows.find((l) => l.includes('small')) ?? '', big: rows.find((l) => l.includes('big')) ?? '' };
+};
+
+/** A client with the picker open, `/model` typed the way a developer opens it; `answer` is what the daemon says
+ *  to `front.list` from then on. */
+const opened = async (answer: (method: string) => unknown): Promise<ReturnType<typeof mount>> => {
+  const mounted = mount({ fronts: FRONTS }, answer);
+  await until(() => mounted.frame() !== '');
+  mounted.term.feed('/model\r');
+  mounted.app.flush();
+  return mounted;
+};
+
+describe('picking a model for a role', () => {
+  it('sends role.set with the role and the row, refetches, and leaves the dialog open with the tick moved', async () => {
+    // Tab moves who the picker is for; `2` takes the second row.
+    const { fake, term, app, frame } = await opened((method) => (method === 'front.list' ? AFTER : null));
+    // One Tab per role the picker passes on the way, counted from the table rather than typed as a number: a
+    // role added to `ROLES` moves every tab after it, and a test that pinned the count would fail for the one
+    // reason that is not a defect.
+    for (let i = 0; i < SHOWN_ROLES.indexOf('worker'); i += 1) term.feed('\t');
+    app.flush();
+    // Before the pick the tick is on what `worker` follows, which is the front's own row.
+    const was = shown(frame);
+    expect(was.title).toContain('model for worker');
+    expect(was.small).toContain('✔');
+    term.feed('2');
+    await until(() => fake.calls.includes('front.list'));
+    app.flush();
+    expect(fake.asked.find((a) => a.method === 'role.set')?.params).toEqual({ role: 'worker', id: 'v:big' });
+    // Still on screen, and the tick has moved to the picked row with the rule that decided it.
+    const now = shown(frame);
+    expect(now.title).toContain('model for worker');
+    expect(now.big).toContain('✔');
+    expect(now.big).toMatch(/✔\s+chosen/u);
+    expect(now.small).not.toContain('✔');
+    app.quit();
+  });
+
+  it('the first-run picker still closes on its pick — it exists to choose the front', async () => {
+    const { term, app, frame } = mount({ fronts: { ...FRONTS, chosen: false } });
+    await until(() => frame() !== '');
+    expect(frame()).toContain('welcome to briefy');
+    term.feed('2');
+    app.flush();
+    expect(frame()).not.toContain('welcome to briefy');
+    app.quit();
+  });
+
+  // The live walk on 81ca9b5a: the first line in a new folder, sent by the pick, was not in the history after a stop.
+  it('sends the line typed at the first-run picker once, and keeps it once for ↑ after a stop', async () => {
+    const { fake, term, app, frame } = drive({ fronts: { ...FRONTS, chosen: false } });
+    await until(() => frame().length > 0);
+    term.feed('add a stats');
+    app.flush();
+    term.feed('\r');
+    await until(() => fake.asked.some((a) => a.method === 'turn.run'));
+    term.feed('\x1b');
+    app.flush();
+    term.feed('\x1b');
+    app.flush();
+    expect(fake.asked.filter((a) => a.method === 'turn.run').map((a) => a.params)).toEqual([{ input: 'add a stats' }]);
+    expect(app.state().editor.history.filter((h) => h === 'add a stats')).toHaveLength(1);
+    expect(app.state().editor.text).toBe('');
+    app.quit();
+  });
+});
+
+describe('a sign-in answered what it offers while the picker was open (2026-09-16, R29)', () => {
+  it('the client reads the list again and the new row is drawn, without a key being pressed', async () => {
+    // The daemon's list grew by one row once discovery landed: what `front.list` answers from then on.
+    const grown: FrontListResult = { ...FRONTS, fronts: [...FRONTS.fronts, { id: 'v:astra', model: 'astra', mark: '', short: 'astra', quota: 'plan', priced: false, selected: false }] };
+    let landed = false;
+    const { fake, app, frame } = await opened((method) => (method === 'front.list' && landed ? grown : null));
+    expect(frame()).toContain('model for briefy');
+    expect(frame()).not.toContain('astra');
+    landed = true;
+    fake.emit(asStamped({ type: 'models.discovered', models: 3, asked: '2026-09-16T00:00:00.000Z' }, { seq: 9 }));
+    await until(() => fake.calls.includes('front.list'));
+    await until(() => frame().includes('astra'));
+    expect(frame()).toContain('astra');
+    expect(frame()).toContain('model for briefy');
+    app.quit();
+  });
+});
+
+describe('a pick a vendor retired, moved (task row 63)', () => {
+  it('is said once, in the conversation, with the list it came with', async () => {
+    const { fake, app, frame } = mount({ fronts: FRONTS }, () => null);
+    await until(() => frame() !== '');
+    fake.emit(asStamped({ type: 'models.discovered', models: 3, asked: '2026-10-14T19:00:00.000Z', moved: 'gpt-5.5 retired · your picks now use gpt-6.1-sol' }, { seq: 9 }));
+    await until(() => frame().includes('gpt-6.1-sol'));
+    // Wrapped at the pane's width: the words, then the model on the next row.
+    expect(frame()).toContain('gpt-5.5 retired · your picks now use');
+    app.quit();
+  });
+});

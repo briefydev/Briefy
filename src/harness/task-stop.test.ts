@@ -1,0 +1,136 @@
+import { expect, it, onTestFinished, vi } from 'vitest';
+import { join } from 'node:path';
+import { err } from '../core/result.js';
+import { openDb } from '../memory/db.js';
+import { forRepo } from '../memory/store-repo.js';
+import { rewind } from '../memory/fixture.js';
+import { tempDir } from '../workers/fixture.js';
+import { freshStore, recording } from './fixture.js';
+import { afterRestart, goOn } from './restart.js';
+import { nativeSessionAuthority } from './native-authority.js';
+import { clearStoppedTask, finishTaskStop, requestTaskStop, resumeTaskRow, taskStopReason } from './task-stop.js';
+
+const setup = (path?: string) => {
+  const store = freshStore(path);
+  let closed = false;
+  const close = (): void => { if (!closed) { closed = true; store.close(); } };
+  onTestFinished(close);
+  const { bus, seen } = recording();
+  const task = store.addTask('keep this work', 'implement');
+  if (!task.ok) throw task.error;
+  const row = () => { const found = store.task(task.value); if (!found.ok || found.value === null) throw new Error('task missing'); return found.value; };
+  return { store, bus, seen, id: task.value, row, close };
+};
+
+it('keeps committed stop through reopening and excludes it from automatic restart work', async () => {
+  const path = join(await tempDir(), 'stop.sqlite');
+  const s = setup(path);
+  s.store.updateTask(s.id, { repo: '/r', state: 'running', base: 'base' });
+  expect(requestTaskStop(s, s.row(), 'stop from board').ok).toBe(true);
+  expect(s.seen.filter((e) => e.type === 'task.alert' && e.kind === 'kill')).toHaveLength(1);
+  s.close();
+  const reopened = freshStore(path);
+  try {
+    expect(reopened.task(s.id)).toMatchObject({ value: { stopReason: 'stop from board', stopRevision: 1 } });
+    const found = afterRestart(reopened, s.bus, '/r', undefined);
+    expect([found.cut, found.queued, found.refiled]).toEqual([[], [], []]);
+    const resumed = vi.fn(() => Promise.resolve(undefined));
+    const recovery = goOn(found, { store: reopened, bus: s.bus, dial: () => 'full-auto', resume: resumed, updated: [] });
+    recovery.stop();
+    expect(resumed).not.toHaveBeenCalled();
+    expect(nativeSessionAuthority(reopened, '/r', s.id).ok).toBe(false);
+    expect(resumeTaskRow({ store: reopened, bus: s.bus }, s.id).ok).toBe(false);
+  } finally { reopened.close(); }
+});
+
+it('refuses a stale explicit resume after a newer stop and permits the current generation', () => {
+  const s = setup();
+  expect(requestTaskStop(s, s.row(), 'first stop').ok).toBe(true);
+  const first = s.row().stopRevision;
+  expect(requestTaskStop(s, s.row(), 'newer stop').ok).toBe(true);
+  expect(resumeTaskRow(s, s.id, first).ok).toBe(false);
+  expect(s.row()).toMatchObject({ stopRevision: 2, stopReason: 'newer stop' });
+  expect(resumeTaskRow(s, s.id, 2).ok).toBe(true);
+  expect(s.row().stopReason).toBeUndefined();
+  expect(s.row().stopRevision).toBe(3);
+  expect(taskStopReason(s.store, s.id)).toBe('');
+  expect(s.seen.filter((e) => e.type === 'task.resumed')).toHaveLength(1);
+});
+
+
+it('requires the owner-facing resume and refuses its stale task snapshot', () => {
+  const s = setup();
+  requestTaskStop(s, s.row(), 'first stop');
+  const snapshot = s.row();
+  expect(clearStoppedTask(s, snapshot).ok).toBe(false);
+  requestTaskStop(s, s.row(), 'newer stop');
+  expect(clearStoppedTask(s, snapshot, true).ok).toBe(false);
+  expect(taskStopReason(s.store, s.id)).toContain('newer stop');
+  expect(clearStoppedTask(s, s.row(), true).ok).toBe(true);
+  expect(taskStopReason(s.store, s.id)).toBe('');
+});
+
+it('rolls a failed stop event back with its row and denies starts through another repo view', async () => {
+  const path = join(await tempDir(), 'stop-failure.sqlite');
+  const s = setup(path);
+  s.store.updateTask(s.id, { repo: '/r' });
+  const raw = openDb(path);
+  raw.exec("CREATE TRIGGER reject_stop BEFORE INSERT ON events WHEN NEW.type = 'task.alert' BEGIN SELECT RAISE(ABORT, 'disk unavailable'); END");
+  const view = forRepo(s.store, '/r');
+  expect(requestTaskStop({ store: view, bus: s.bus }, s.row(), 'stop now').ok).toBe(false);
+  expect(s.row().stopReason).toBeUndefined();
+  expect(s.seen).toHaveLength(0);
+  expect(taskStopReason(s.store, s.id)).toContain('stop could not be saved');
+  expect(nativeSessionAuthority(view, '/r', s.id).ok).toBe(false);
+  expect(resumeTaskRow(s, s.id).ok).toBe(false);
+  raw.exec('DROP TRIGGER reject_stop');
+  raw.close();
+  const refused = resumeTaskRow(s, s.id, 0);
+  expect(refused.ok).toBe(false);
+  expect(refused.ok ? '' : refused.error.message).toContain('retry stop');
+  expect(taskStopReason(view, s.id)).toContain('stop could not be saved');
+  expect(requestTaskStop(s, s.row(), 'saved after recovery').ok).toBe(true);
+  expect(resumeTaskRow(s, s.id, 1).ok).toBe(true);
+  expect(taskStopReason(view, s.id)).toBe('');
+});
+
+it('preserves a stop when its explicit resume commit fails', () => {
+  const s = setup();
+  requestTaskStop(s, s.row(), 'stop now');
+  const write = vi.spyOn(s.store, 'writeRowEvent').mockReturnValue(err(new Error('resume commit failed')));
+  expect(resumeTaskRow(s, s.id, 1).ok).toBe(false);
+  expect(s.row()).toMatchObject({ stopRevision: 1, stopReason: 'stop now' });
+  write.mockRestore();
+});
+
+it('migrates an old task without inventing historical stop authority', async () => {
+  const path = join(await tempDir(), 'old-stop.sqlite');
+  const s = setup(path);
+  s.close();
+  const raw = openDb(path);
+  rewind(raw, 56);
+  raw.close();
+  const migrated = freshStore(path);
+  try {
+    expect(taskStopReason(migrated, s.id)).toBe('');
+    expect(migrated.task(s.id)).toMatchObject({ value: { id: s.id } });
+  } finally { migrated.close(); }
+});
+
+
+it('still contains every immediate path when durable stop and first cleanup fail', () => {
+  const cancel = vi.fn(), withdraw = vi.fn(), interrupt = vi.fn();
+  const stop = vi.fn(() => { throw new Error('first cleanup failed'); });
+  const result = finishTaskStop(err(new Error('stop commit failed')), stop, [cancel, withdraw, interrupt]);
+  expect(result).toEqual(err('stop commit failed'));
+  expect([stop.mock.calls.length, cancel.mock.calls.length, withdraw.mock.calls.length, interrupt.mock.calls.length]).toEqual([1, 1, 1, 1]);
+});
+
+it('rejects automatic recovery captured before a stop followed by explicit resume', () => {
+  const s = setup();
+  requestTaskStop(s, s.row(), 'stop now');
+  expect(resumeTaskRow(s, s.id, 1).ok).toBe(true);
+  expect(resumeTaskRow(s, s.id, undefined, 0).ok).toBe(false);
+  expect(taskStopReason(s.store, s.id, 0)).toContain('stop authority changed');
+  expect(s.row()).toMatchObject({ stopRevision: 2 });
+});
