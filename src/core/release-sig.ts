@@ -10,7 +10,7 @@ import { attempt } from './result.js';
 
 /** The release key's public half, as `ssh-keygen` writes a `.pub` line; '' until the owner makes the key
  *  (`scripts/release-key.sh` writes it here and into `scripts/install.sh`). With none, no update is trusted. */
-export const RELEASE_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAi0yiZ9iy6GIv9DuoqBqjeiAxSpy7cBWlK+oehZbX4R';
+export const RELEASE_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIL7iVINoyELNjQi1QDo0Tb7LiyNqa/OJbtDyXSOwIGiq';
 /** The backup key's public half, '' until the owner adds one (`scripts/release-key.sh --backup <file.pub>` writes it
  *  here and into `scripts/install.sh`): a second key, made and kept on another machine. A binary built with the
  *  release key alone could never take an update again once that one key was lost. */

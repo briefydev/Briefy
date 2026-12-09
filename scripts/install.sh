@@ -15,7 +15,7 @@
 set -eu
 
 # The release key's public half: `scripts/release-key.sh` writes it here and into `src/core/release-sig.ts`.
-KEY='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAi0yiZ9iy6GIv9DuoqBqjeiAxSpy7cBWlK+oehZbX4R'
+KEY='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIL7iVINoyELNjQi1QDo0Tb7LiyNqa/OJbtDyXSOwIGiq'
 # The backup key's public half, '' until there is one: `scripts/release-key.sh --backup <file.pub>` writes it here and
 # into `src/core/release-sig.ts`. A release that either key signed is believed, so the release key can be lost and
 # a release still be made that every install takes.
