@@ -31,7 +31,10 @@ await runEval<Metrics>({
   run: async () => {
     const repo = await tempRepo();
     const db = join(await mkdtemp(join(tmpdir(), 'briefy-e58-')), 'store.sqlite');
-    const boot = (): Promise<Booted> => bootOn(repo, db, [stuck]);
+    // On a dial that asks: a folder nobody dialled is on full-auto, switched on (`shadow.ts DEFAULT_PROFILE`, the owner
+    // 2026-12-04), and there a restart carries what it cut short on by itself (`restart.ts goOn`) — no pause is left to
+    // read. Every other dial leaves the pause for the owner's `/resume`, which is what this gate reads.
+    const boot = (): Promise<Booted> => bootOn(repo, db, [stuck], { dial: 'auto-edits' });
     const first = await boot();
     const ids = Array.from({ length: KILL.wipLimit }, (_, i) => String(i + 1));
     for (const id of ids) void first.runner?.run(id, `task ${id}`, 'implement');

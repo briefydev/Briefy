@@ -30,7 +30,7 @@ export const NO_DOORS: DoorLook = { look: () => null, full: () => null };
 
 /** A cold pool with one scripted adapter and an in-memory store; throws on failure because an eval cannot continue without it. */
 /** Scripted workers run on a throwaway repo, never on the repo the eval is started from: the verifier must see the fixture's checks, not ours. */
-export const bootScriptedMany = async (adapters: readonly WorkerAdapter[], cwd?: string, more: Pick<BootOptions, 'ownCalls'> = {}): Promise<Booted> => {
+export const bootScriptedMany = async (adapters: readonly WorkerAdapter[], cwd?: string, more: Pick<BootOptions, 'ownCalls' | 'dial'> = {}): Promise<Booted> => {
   const b = await mustBoot({ cwd: cwd ?? (await tempRepo()), db: ':memory:', auth: NO_AUTH, workers: 'cold', adapters, preferred: null, ...more });
   // A scripted eval measures the thing it names: the review loop is E27's subject and nobody else's tool calls.
   await b.tasks.setReviewMode('off');

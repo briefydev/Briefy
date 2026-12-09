@@ -11,7 +11,8 @@
 // disposition; the door to it was locked from the inside.
 //
 // So this drives the whole of what "leave it to it" now means, on real boots and real git:
-//   1. the switch is **one card**, raised where the owner moved the dial, and it is theirs alone to answer
+//   1. the switch is **one act**, the owner's own where they moved the dial — ↵ on full-auto, and no card for it
+//      (the owner, 2026-11-30); left untaken, the repo stays in shadow
 //   2. a merge that breaks the developer's tree **never lands**: checked on a trial first, with the check that broke named
 //   3. the undo reverts the merge's **own commit**, not the newest thing that looks like it
 //   4. the work leaves the machine only where a **standing rule** says so
@@ -34,7 +35,7 @@ import { caseGroup, held, mustBoot, NO_AUTH, OK_COLUMN, runEval, write, type Che
 const GUARD = "node -e \"const f=require('fs');process.exit(f.existsSync('a.txt')&&f.existsSync('b.txt')?1:0)\"";
 const REPO = { '.briefy.json': JSON.stringify({ checks: [{ name: 'guard', run: GUARD }] }), 'README.md': 'e132\n' };
 
-/** Long enough for the card the dial raises to be answered and the one bit written down — no model, no git. */
+/** Long enough for a card raised off the dial move to have gone up, were there one — no model, no git. */
 const SETTLE_MS = 50;
 
 const store = (): Store => {
@@ -66,34 +67,34 @@ const deps = (s: Store) => ({ store: s, bus: createBus() });
 
 // ── 1. the switch ───────────────────────────────────────────────────────────────────────────────────────────
 
-/** The dial moved to full-auto on a real boot, with the owner at the card. `answer` is what they press, or null
- *  to leave it standing — which is the developer who dialled and then went to lunch. */
-const dialled = async (answer: string | null): Promise<{ readonly state: string; readonly cards: readonly string[] }> => {
-  const b = await mustBoot({ cwd: await fixtureRepo(REPO, 'init'), db: ':memory:', auth: NO_AUTH, workers: 'none', preferred: null });
+/** The dial moved to full-auto on a real boot, by an owner who had it on a position that asks. `owner` is whether they
+ *  then take the switch — ↵ on full-auto in the dial, the one call it makes (`profile.confirm`) — or leave it, which is
+ *  the developer who dialled and then went to lunch. The boot starts on `auto-edits`: a folder nobody dialled is on
+ *  full-auto and switched on already (`shadow.ts DEFAULT_PROFILE`, the owner 2026-12-04), with no switch left to take. */
+const dialled = async (owner: 'takes it' | 'leaves it'): Promise<{ readonly state: string; readonly cards: readonly string[]; readonly said: string }> => {
+  const b = await mustBoot({ cwd: await fixtureRepo(REPO, 'init'), db: ':memory:', auth: NO_AUTH, workers: 'none', preferred: null, dial: 'auto-edits' });
   const cards: string[] = [];
   b.bus.subscribe((e) => {
-    if (e.type === 'question.asked') {
-      cards.push(e.text);
-      if (answer !== null) b.asker.answer(e.questionId, answer);
-    }
+    if (e.type === 'question.asked') cards.push(e.text);
   });
   b.tasks.setProfile('full-auto');
-  // The card is raised off the dial move, so a turn of the loop is enough for it to have been raised, answered
-  // and written down; nothing here waits on a model or on git.
+  const took = owner === 'takes it' ? await b.tasks.confirmFullAuto() : null;
+  // A card would be raised off the dial move, so a turn of the loop is enough for one to have gone up; nothing here
+  // waits on a model or on git.
   await new Promise((r) => setTimeout(r, SETTLE_MS));
   const { state } = b.tasks.shadow();
   await b.stop();
-  return { state, cards };
+  return { state, cards, said: took === null ? '' : took.ok ? took.value : took.error };
 };
 
 const theSwitch = async (): Promise<Checks & { readonly ok: boolean }> => {
-  const [taken, left] = [await dialled('switch it on'), await dialled(null)];
-  write(`  card: ${taken.cards[0] ?? '(none raised)'}`);
+  const [taken, left] = [await dialled('takes it'), await dialled('leaves it')];
+  write(`  taken: ${taken.said}`);
   return held([
-    ['moving the dial to full-auto raises exactly one card', taken.cards.length === 1],
-    ['…which says what it will do without asking again: merge finished work', (taken.cards[0] ?? '').includes('merges itself')],
-    ['answered yes, full-auto is in force — not shadow, not a countdown', taken.state === 'live'],
-    ['left unanswered it stays in shadow, and nothing merges on its own', left.state === 'shadow' && left.cards.length === 1],
+    ['moving the dial to full-auto and taking the switch raises no card: it is one act of the owner’s own', taken.cards.length === 0],
+    ['…which says what it will do without asking again: merge finished work', taken.said.includes('merges itself')],
+    ['taken, full-auto is in force — not shadow, not a countdown', taken.state === 'live'],
+    ['left untaken it stays in shadow, and nothing merges on its own', left.state === 'shadow' && left.cards.length === 0],
   ]);
 };
 
@@ -234,10 +235,10 @@ await runEval<Checks>({
   casesPath: 'src/evals/sets/e132.jsonl',
   defaultLimit: 5,
   columns: [OK_COLUMN, { key: 'passed', label: 'accept lines held', align: 'right' }],
-  footer: 'gate: the dial reaches full-auto in one card · a merge that breaks the tree never lands and names the check · the undo reverts the merge’s own commit · nothing is pushed without the owner’s rule · a finished goal merges itself',
+  footer: 'gate: the dial reaches full-auto in one act of the owner’s, with no card · a merge that breaks the tree never lands and names the check · the undo reverts the merge’s own commit · nothing is pushed without the owner’s rule · a finished goal merges itself',
   run: async () => [
     await caseGroup('e132', 'walk-away', [
-      ['e132-01 the switch is one card', theSwitch],
+      ['e132-01 the switch is one act', theSwitch],
       ['e132-02 a red merge never lands', redMerge],
       ['e132-03 the undo reverts the merge’s own commit', theUndo],
       ['e132-04 the work leaves the machine only under a rule', thePush],
