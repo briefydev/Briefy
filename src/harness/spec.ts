@@ -79,7 +79,7 @@ export type Spec = {
   readonly testsNote?: string;
 };
 
-export const WORKER_WRITER = 'Writer: worker';
+const WORKER_WRITER = 'Writer: worker';
 const SIZE = 'Size: ';
 const LEGS = 'Legs: ';
 const SCOPE = 'Scope: ';

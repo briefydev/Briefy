@@ -50,6 +50,13 @@ const DOORS: DoorLook = {
 
 /** A task asking for a slot, as the runner files it. */
 const asked = (taskId: string): AssignTask => ({ taskId, mode: 'implement' });
+/** Task 1's lease on a raw-openai worker in `/r`, as a supervised leg is handed it: each case supplies who the worker
+ *  is and what its turn does. */
+const leasedOne = (worker: Pick<Leased['worker'], 'id' | 'capability' | 'send'>): Leased => ({
+  adapter: 'raw-openai', model: null, taskId: '1', mode: 'implement', port: 0, warm: false,
+  jail: unjailed(), worktree: { repo: '/r', path: '/r', branch: 'feat/work', base: '' },
+  worker: { close: () => Promise.resolve(), interrupt: () => Promise.resolve(), ...worker },
+});
 const nativeDispatch = (store: OneSlot['store'], taskId: string, dispatchId: string) => ({
   ...reservationIdentity(store, taskId), workerId: `codex-native-${dispatchId}`, dispatchId, adapter: 'codex-native', billed: false, proof: 'ledger' as const,
 });
@@ -229,19 +236,14 @@ describe('a freed slot, by rank', () => {
     const h = oneSlot({ rank: () => [{ adapter: 'raw-openai', model: null, billed: true }] });
     const identity = reservationIdentity(h.store, '1');
     const received: SendOptions[] = [];
-    const lease: Leased = {
-      adapter: 'raw-openai', model: null, taskId: '1', mode: 'implement', port: 0, warm: false,
-      jail: unjailed(), worktree: { repo: '/r', path: '/r', branch: 'feat/work', base: '' },
-      worker: {
-        id: identity.workerId, capability: capabilityNamed('raw-openai', 'api'),
-        close: () => Promise.resolve(), interrupt: () => Promise.resolve(),
-        async *send(...args): AsyncGenerator<WorkerEvent> {
-          const options = args[3];
-          if (options !== undefined) received.push(options);
-          yield await Promise.resolve({ type: 'error', message: 'fixture stops before model dispatch' });
-        },
+    const lease = leasedOne({
+      id: identity.workerId, capability: capabilityNamed('raw-openai', 'api'),
+      async *send(...args): AsyncGenerator<WorkerEvent> {
+        const options = args[3];
+        if (options !== undefined) received.push(options);
+        yield await Promise.resolve({ type: 'error', message: 'fixture stops before model dispatch' });
       },
-    };
+    });
     try {
       await withTaskOwner(h.store, '1', async () => {
         await leg({ store: h.store, bus: h.seen.bus, spendAllowed: (p, dispatch) => h.gate.reserveToday(asked(p.taskId), p.lease.worker.id, dispatch) }, legProgress('1', lease), { input: 'work', onAlert: () => undefined });
@@ -260,16 +262,11 @@ describe('a freed slot, by rank', () => {
   it('admits a checkpoint asked after a tell, paid for under the request as it stands', async () => {
     const h = oneSlot({ rank: () => [{ adapter: 'raw-openai', model: null }] });
     const sent: string[] = [];
-    const lease: Leased = {
-      adapter: 'raw-openai', model: null, taskId: '1', mode: 'implement', port: 0, warm: false,
-      jail: unjailed(), worktree: { repo: '/r', path: '/r', branch: 'feat/work', base: '' },
-      worker: {
-        // A plan route that reports its usage: one that reports none is never claimed for, and never met this.
-        id: reservationIdentity(h.store, '1').workerId, capability: { ...capabilityNamed('raw-openai', 'plan'), controls: { ...NO_CONTROLS, usage: 'after-turn' } },
-        close: () => Promise.resolve(), interrupt: () => Promise.resolve(),
-        async *send(input): AsyncGenerator<WorkerEvent> { sent.push(input); yield await Promise.resolve({ type: 'text', text: 'working' }); },
-      },
-    };
+    const lease = leasedOne({
+      // A plan route that reports its usage: one that reports none is never claimed for, and never met this.
+      id: reservationIdentity(h.store, '1').workerId, capability: { ...capabilityNamed('raw-openai', 'plan'), controls: { ...NO_CONTROLS, usage: 'after-turn' } },
+      async *send(input): AsyncGenerator<WorkerEvent> { sent.push(input); yield await Promise.resolve({ type: 'text', text: 'working' }); },
+    });
     const env: Parameters<typeof leg>[0] = { store: h.store, bus: h.seen.bus, spendAllowed: (p, dispatch) => h.gate.reserveToday(asked(p.taskId), p.lease.worker.id, dispatch), spendSettled: (p, dispatch) => { h.gate.settleSpend(p.taskId, dispatch); } };
     try {
       await withTaskOwner(h.store, '1', async () => {

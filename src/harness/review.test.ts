@@ -936,6 +936,11 @@ describe('worker reviews keep depth by size', () => {
       expect(w.r.h.seen.some((e) => e.type === 'review.priced' && e.taskId === w.id && e.reviewTaskId === early)).toBe(true);
       return { w, kill, early };
     };
+    /** The job filed early is the only one, and nothing was stopped. */
+    const oneJobKept = ({ w, kill }: Pick<Awaited<ReturnType<typeof begun>>, 'w' | 'kill'>): void => {
+      expect(w.pending).toHaveLength(1);
+      expect(kill).not.toHaveBeenCalled();
+    };
     it('is stopped through the runner when the end reviews nothing', async () => {
       const { w, kill, early } = await begun();
       try {
@@ -957,8 +962,7 @@ describe('worker reviews keep depth by size', () => {
         expect(await until(() => w.r.h.seen.some((e, i) => i > done && e.type === 'review.priced' && e.taskId === w.id), 10_000)).toBe(true);
         finishReviewJobs(w, { size: 'small' });
         expect(await until(() => w.r.h.seen.some((e) => e.type === 'task.reviewed' && e.taskId === w.id), 10_000)).toBe(true);
-        expect(w.pending).toHaveLength(1);
-        expect(kill).not.toHaveBeenCalled();
+        oneJobKept({ w, kill });
       } finally { w.loop.stop(); }
     });
     it('answers the end when nothing moved: no second job, nothing stopped, and the end says it is reviewing', async () => {
@@ -967,8 +971,7 @@ describe('worker reviews keep depth by size', () => {
         finishReviewJobs(w, { size: 'small' });
         reportDone(w.r.h, w.id);
         expect(await until(() => w.r.h.seen.some((e) => e.type === 'task.reviewed'), 10_000)).toBe(true);
-        expect(w.pending).toHaveLength(1);
-        expect(kill).not.toHaveBeenCalled();
+        oneJobKept({ w, kill });
         const done = w.r.h.seen.findIndex((e) => e.type === 'task.done' && e.taskId === w.id);
         expect(w.r.h.seen.findIndex((e, i) => i > done && e.type === 'review.priced' && e.taskId === w.id && e.reviewTaskId === '')).toBeGreaterThan(done);
       } finally { w.loop.stop(); }

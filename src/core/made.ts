@@ -281,7 +281,7 @@ const leadOf = (made: Made): MadeFile | undefined => made.files.find((f) => f.ad
 /** **Whether the work made nothing new**: every file of its version has the very bytes of one already in the person's
  *  folder (`again`). The task for a 30-second Short kept only the first Reel's bytes again, and was offered as "Your film
  *  is ready — 15.0 s" (2026-11-29): Briefy held the fact and said the opposite. */
-export const madeAgain = (made: Made): boolean => made.files.length > 0 && made.files.every((f) => f.again);
+const madeAgain = (made: Made): boolean => made.files.length > 0 && made.files.every((f) => f.again);
 /** That nothing new was made, and the earlier file: after "No" or "no", as the sentence has it. */
 const againSaid = (f: MadeFile): string => `new ${KIND[f.kind]} was made: its checks kept the one already in your folder, ${f.drafts.at(-1) ?? ''}`;
 
@@ -296,15 +296,6 @@ export const madeAsk = (made: Made): string | null => {
   const measures = first.facts === undefined ? fileSize(first.bytes) : partsOf(first.facts).join(' · ');
   if (madeAgain(made)) return `No ${againSaid(first)} — ${measures}${more}. Keep the work anyway?`;
   return `Your ${KIND[first.kind]} is ready — ${measures} — ${readySaid(first)}${more}. Keep it as final?`;
-};
-
-/** **Where the work's file is, for a sentence about the work** (`harness/no-checks.ts`): `saved as a draft: Exports/Drafts/…`,
- *  or why it is not in the person's folder, of the file the offer leads with (`leadOf`) — or, where the work made nothing
- *  new, that no new one was made and the earlier file; '' where it made no file. */
-export const madeReady = (made: Made): string => {
-  const first = leadOf(made);
-  if (first === undefined) return '';
-  return madeAgain(made) ? `no ${againSaid(first)}` : readySaid(first);
 };
 
 /** A file as its reviewer is told it: its path, Briefy's measures, its whole fingerprint — so a reviewer that opens a file
