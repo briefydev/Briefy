@@ -252,10 +252,13 @@ describe('a name this front does not have (bugs.md, 2026-09-05)', () => {
 // nothing else — read by anything but the dial dialog, full-auto in force. The dialog's own sentence rides with it.
 describe('/mode on a repo in shadow (R20 pass 6, filed)', () => {
   const DIAL = 'mode full-auto · manual · auto-edits · full-auto · plan';
+  // A folder nobody dialled is on full-auto, switched on (the owner, 2026-12-04: `shadow.ts switchedOn`), and is never in
+  // shadow. Each case starts on a dial that was moved, where full-auto asked for again waits for the person's own act.
+  const moved = (): ReturnType<typeof offlineFront> => offlineFront({ dial: 'auto-edits' });
 
   // The owner, 2026-11-30: only the person's own line switches full-auto on; an agent's or a script's only moves the dial.
   it('says the shadow state and its rate, in the sentence the dial dialog shows, both when set and when asked', async () => {
-    const b = await offlineFront();
+    const b = await moved();
     const set = text(await b.front.run('/mode full-auto', { from: 'an agent' }));
     const asked = text(await b.front.run('/mode'));
     const line = b.tasks.shadow().line;
@@ -272,7 +275,7 @@ describe('/mode on a repo in shadow (R20 pass 6, filed)', () => {
   // the owner through a question and through `/status` — and both still said `mode full-auto` alone. Its second
   // review: the sentence rode on a line of its own, and a question about the dial is answered in one line (P8, E78).
   it('and says it the same way, on the dial’s own line, when asked in words and in /status', async () => {
-    const b = await offlineFront();
+    const b = await moved();
     await b.front.run('/mode full-auto', { from: 'briefy say' });
     const dial = `mode full-auto — ${b.tasks.shadow().line}`;
     // E78's own two questions about the dial, asked where E78 never asks them: in shadow.
@@ -288,7 +291,7 @@ describe('/mode on a repo in shadow (R20 pass 6, filed)', () => {
     await b.stop();
   });
   it('switches full-auto on in one act when the person types it, with no card', async () => {
-    const b = await offlineFront();
+    const b = await moved();
     const cards: Stamped[] = [];
     b.bus.subscribe((e) => { if (e.type === 'question.asked') cards.push(e); });
     const said = text(await b.front.run('/mode full-auto'));

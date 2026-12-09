@@ -246,9 +246,10 @@ const askingRung = (before: () => void = () => undefined): Rung => {
 
 type Asking = { readonly b: Booted; readonly seen: readonly Stamped[]; readonly runner: TaskRunner };
 
-/** The two silent models under a supervisor that asks before the task starts — what the owner's task #2 had. */
+/** The two silent models under a supervisor that asks before the task starts — what the owner's task #2 had. Below
+ *  full-auto, where a new folder starts (the owner, 2026-12-04) and nobody is asked before a start (`never.ts nobodyAskedFor`). */
 const twoSilentAsking = async (rung: Rung, adapters: readonly WorkerAdapter[] = [silent('raw-openai'), silent('raw-ollama')]): Promise<Asking> => {
-  const b = await bootWithoutOwnCalls({ adapters, supervisor: [rung] });
+  const b = await bootWithoutOwnCalls({ adapters, supervisor: [rung], dial: 'auto-edits' });
   if (!b.runner) throw new Error('no runner');
   const seen: Stamped[] = [];
   b.bus.subscribe((e) => {

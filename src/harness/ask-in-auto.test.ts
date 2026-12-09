@@ -278,7 +278,9 @@ describe('a pre-start card the task went on without comes down', () => {
     const dir = await mkdtemp(join(tmpdir(), 'unborn-'));
     execFileSync('git', ['init', '-q', dir]);
     await writeFile(join(dir, 'a.txt'), 'x\n');
-    const b = await mustBoot({ cwd: dir, db: ':memory:', auth: NO_AUTH, workers: 'cold', adapters: [quietWorker()], preferred: null });
+    // Below full-auto, where the first-commit card goes up: at full-auto, a new folder's dial (the owner, 2026-12-04),
+    // nobody is asked and the gate answers the pool's request on the dial, with no card (`permissions.ts judged`).
+    const b = await mustBoot({ cwd: dir, db: ':memory:', auth: NO_AUTH, workers: 'cold', adapters: [quietWorker()], preferred: null, dial: 'auto-edits' });
     const failed: string[] = [];
     b.bus.subscribe((e) => { if (e.type === 'task.failed') failed.push(e.message); });
     const run = runOne(b, '5', 'add a line to a.txt');

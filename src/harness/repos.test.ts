@@ -120,8 +120,9 @@ const onBare = async (prefix: string, how: Turning = {}): Promise<{ readonly sto
   const turns = { n: 0 };
   const models = vi.spyOn(providers, 'candidates').mockImplementation((_auth, ctx) => onlyModel('scripted:chat', () => delegating(ctx, turns, how)));
   onTestFinished(() => { models.mockRestore(); });
-  // The git card's own cases: a disk that asks, as a USB stick does (the owner, 2026-11-30: a local disk asks nothing).
-  const beside = await bareBeside(prefix, { ownCalls: 'off', preferred: 'scripted:chat', disk: () => Promise.resolve('ask') });
+  // The git card's own cases: a disk that asks, as a USB stick does (the owner, 2026-11-30: a local disk asks nothing),
+  // on a dial that asks — at full-auto, where a new folder starts (2026-12-04), the folder is made a repo unasked.
+  const beside = await bareBeside(prefix, { ownCalls: 'off', preferred: 'scripted:chat', disk: () => Promise.resolve('ask'), dial: 'auto-edits' });
   const card = new Promise<string>((asked) => beside.stood.shared.bus.subscribe((e) => { if (e.type === 'question.asked' && e.questionId === initCardId(beside.bare)) asked(e.questionId); }));
   return { ...beside, turns, card };
 };
