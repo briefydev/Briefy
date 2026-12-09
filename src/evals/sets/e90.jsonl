@@ -1,16 +1,30 @@
 {"id": "e90-120x40-boot", "input": "boot at 120x40"}
 {"id": "e90-120x40-line", "input": "line at 120x40"}
 {"id": "e90-120x40-git", "input": "git at 120x40"}
-{"id": "e90-120x40-card", "input": "card at 120x40"}
-{"id": "e90-120x40-way-out", "input": "way-out at 120x40"}
-{"id": "e90-120x40-permission", "input": "permission at 120x40"}
+{"id": "e90-120x40-question", "input": "question at 120x40"}
+{"id": "e90-120x40-push", "input": "push at 120x40"}
 {"id": "e90-120x40-report", "input": "report at 120x40"}
 {"id": "e90-120x40-plan", "input": "plan at 120x40"}
 {"id": "e90-80x24-boot", "input": "boot at 80x24"}
 {"id": "e90-80x24-line", "input": "line at 80x24"}
 {"id": "e90-80x24-git", "input": "git at 80x24"}
-{"id": "e90-80x24-card", "input": "card at 80x24"}
-{"id": "e90-80x24-way-out", "input": "way-out at 80x24"}
-{"id": "e90-80x24-permission", "input": "permission at 80x24"}
+{"id": "e90-80x24-question", "input": "question at 80x24"}
+{"id": "e90-80x24-push", "input": "push at 80x24"}
 {"id": "e90-80x24-report", "input": "report at 80x24"}
 {"id": "e90-80x24-plan", "input": "plan at 80x24"}
+{"id": "e90-cards-120x40-boot", "input": "boot at 120x40, on a dial that asks"}
+{"id": "e90-cards-120x40-line", "input": "line at 120x40, on a dial that asks"}
+{"id": "e90-cards-120x40-git", "input": "git at 120x40, on a dial that asks"}
+{"id": "e90-cards-120x40-card", "input": "card at 120x40, on a dial that asks"}
+{"id": "e90-cards-120x40-way-out", "input": "way-out at 120x40, on a dial that asks"}
+{"id": "e90-cards-120x40-permission", "input": "permission at 120x40, on a dial that asks"}
+{"id": "e90-cards-120x40-report", "input": "report at 120x40, on a dial that asks"}
+{"id": "e90-cards-120x40-plan", "input": "plan at 120x40, on a dial that asks"}
+{"id": "e90-cards-80x24-boot", "input": "boot at 80x24, on a dial that asks"}
+{"id": "e90-cards-80x24-line", "input": "line at 80x24, on a dial that asks"}
+{"id": "e90-cards-80x24-git", "input": "git at 80x24, on a dial that asks"}
+{"id": "e90-cards-80x24-card", "input": "card at 80x24, on a dial that asks"}
+{"id": "e90-cards-80x24-way-out", "input": "way-out at 80x24, on a dial that asks"}
+{"id": "e90-cards-80x24-permission", "input": "permission at 80x24, on a dial that asks"}
+{"id": "e90-cards-80x24-report", "input": "report at 80x24, on a dial that asks"}
+{"id": "e90-cards-80x24-plan", "input": "plan at 80x24, on a dial that asks"}

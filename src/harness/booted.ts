@@ -70,8 +70,8 @@ export type BootOptions = {
   /** The `/suggest` word fixed for this boot (task row 96). Omitted: the developer's own, or `off` on a store in memory
    *  — an eval or a test pays for no guess it did not ask for. */
   readonly suggest?: SuggestMode;
-  /** The dial a folder nobody dialled starts on, where a test of another position says it. Omitted: `DEFAULT_PROFILE`
-   *  (full-auto, switched on). A given position is a dial moved, so full-auto given here waits for its card. */
+  /** The dial a folder nobody dialled starts on, where a test of another position or the dry run (`dry-run.ts bootFor`)
+   *  says it. Omitted: `DEFAULT_PROFILE` (full-auto, switched on). A given position is a dial moved, so full-auto given here waits for its card. */
   readonly dial?: Profile;
   /** warm: spare workers boot now (daemon) · cold: workers spawn on demand · none: no worker pool (evals, tests). */
   readonly workers?: 'warm' | 'cold' | 'none';

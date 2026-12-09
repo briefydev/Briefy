@@ -88,6 +88,9 @@ describe('the dry run', () => {
   onHost.each(['off', 'on'] as const)('runs the real loop with own calls %s and says each stage once, in order', async (ownCalls) => {
     const s = await stand(ownCalls);
     const { folder, taskId } = await startedToReady(s);
+    // The work waits for the `m` the sixth caption asks for: on the default dial, full-auto, it merged itself a second
+    // after the review, under the diff `d` had opened (E163, 2026-12-09).
+    expect(s.dry.bootFor(folder)).toMatchObject({ dial: 'auto-edits' });
     expect(s.steps.map((x) => x.n), JSON.stringify({ trace: s.trace, tasks: taskRows(s.shared.store).map((row) => ({ id: row.id, state: row.state, adapter: row.adapter, model: row.model, action: row.lastAction, report: row.report, failures: s.shared.store.events(row.id, 10, ['task.failed']) })) })).toEqual([0, 1, 2, 3, 4, 5, 6]);
     expect(s.steps.every((x) => x.of === 7)).toBe(true);
     // Tests first is shown here and is off for a real task: the caption says both, never that every task gets it.
