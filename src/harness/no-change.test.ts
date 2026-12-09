@@ -75,15 +75,13 @@ describe('a line that asks for no change', () => {
   });
 
   // The owner, 2026-12-05: a filed task is never dropped for the judge's "nothing to change"; it runs, with a note.
-  it('reaches its worker all the same: the row is never dropped for it', async () => {
-    const { sent, state, summary } = await ranWith(JSON.stringify({ accept: [] }), 'Hello', JSON.stringify({ size: 'trivial', nothing: 'a greeting' }));
-    expect([sent.length > 0, state === 'dropped', summary.startsWith('nothing to change in')]).toEqual([true, false, false]);
-  }, 30_000);
-
   // The plan's second review (S5): a dropped row is no state a goal settles in, so a goal's part dropped here left its
   // goal waiting for good with no reason said. A goal's part goes to its worker as own-calls tasks do.
-  it('never drops a goal’s part sized as no change: it goes to its worker like any part of the plan', async () => {
-    const { sent, state, summary } = await ranWith(JSON.stringify({ accept: [] }), 'Hello', JSON.stringify({ size: 'trivial', nothing: 'a greeting' }), { goal: true });
+  it.each([
+    ['reaches its worker all the same: the row is never dropped for it', undefined],
+    ['never drops a goal’s part sized as no change: it goes to its worker like any part of the plan', { goal: true }],
+  ] as const)('%s', async (_name, held) => {
+    const { sent, state, summary } = await ranWith(JSON.stringify({ accept: [] }), 'Hello', JSON.stringify({ size: 'trivial', nothing: 'a greeting' }), held);
     expect([sent.length > 0, state === 'dropped', summary.startsWith('nothing to change in')]).toEqual([true, false, false]);
   }, 30_000);
 

@@ -44,6 +44,11 @@ const news = (turnId: string, tokens: number, text = NEWS_TEXT, said = tokens ==
 ];
 
 const screenOf = (events: readonly Stamped[]): Screen => events.reduce(reduce, initial('front'));
+/** The card's review rows once `events` are in are the verdict's one row: no review head is left standing beside it. */
+const oneVerdictRow = (events: readonly Stamped[]): void => {
+  const reviews = rowsText(screenOf(events)).map(inside).filter((r) => r.includes('review ·'));
+  expect(reviews).toEqual([expect.stringMatching(/^ +review · one call · no blockers$/u)]);
+};
 
 describe('one task, one card', () => {
   // The owner, 2026-10-14: the chat said the open card again and argued with it ("is queued… Type /resume 186").
@@ -111,16 +116,14 @@ describe('one task, one card', () => {
     const out = rowsText(screenOf([...FILED, DONE, priced]), { reviewing: (id) => id === '1' });
     expect(out.find((r) => r.startsWith('╭'))).toMatch(/^╭─+ in review ─╮$/u);
     expect(out.join('\n')).not.toMatch(/ready to merge|no review on record/u);
-    const reviews = rowsText(screenOf([...FILED, DONE, priced, REVIEWED])).map(inside).filter((r) => r.includes('review ·'));
-    expect(reviews).toEqual([expect.stringMatching(/^ +review · one call · no blockers$/u)]);
+    oneVerdictRow([...FILED, DONE, priced, REVIEWED]);
   });
 
   // 2026-12-04: a review asked while the checks ran is priced as its reviewer job (#4); the end says its own head, and may
   // file another job (#5) where the early answer could not be taken. One verdict answers them all: no head is left open.
   it.each([[['']], [['', '5']]])('a review asked early (#4) leaves no head open under its verdict (end heads %j)', (later) => {
     const head = (id: string) => ev({ type: 'review.priced', taskId: '1', reviewTaskId: id, ms: 0, costUsd: 0, tokens: 0 });
-    const reviews = rowsText(screenOf([...FILED, head('4'), DONE, ...later.map(head), REVIEWED])).map(inside).filter((r) => r.includes('review ·'));
-    expect(reviews).toEqual([expect.stringMatching(/^ +review · one call · no blockers$/u)]);
+    oneVerdictRow([...FILED, head('4'), DONE, ...later.map(head), REVIEWED]);
   });
 });
 

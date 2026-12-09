@@ -18,13 +18,10 @@ export type Route = { readonly kind: TurnKind; readonly rule: string };
 const FILLER =
   /^(?:[^\p{L}\p{N}/]+|(?:okay|ok|yes|yeah|yep|no|nope|now|also|and|or|but|so|then|please|just|simply|first|firstly|meanwhile|next|before that|after that|at least|good|great|nice|perfect|cool|fine|looks good|lets|let's|can you|could you|would you|will you|can we|could we|kindly|go ahead and|you can|you should|you need to|you have to|i want you to|i want you|i want to|i need you to|i need to)\b[\s,:;-]*)+/iu;
 
+/** The shape of a slash command: `/model`, `/kill 3`. Never `/Users/me/repo/a.ts`, which is a path — the slash straight
+ *  after the word says so. */
 const SLASH = /^\/[a-z]+\b(?!\/)/iu;
 const COMMAND = new RegExp(`${SLASH.source}|^turn (on|off)\\b`, 'iu');
-
-/** A line that *is* a slash command: `/model`, `/kill 3`. Never `/Users/me/repo/a.ts`, which is a path — the
- *  slash straight after the word says so. One owner for the shape (R7): the router reads it here, and the
- *  verifier asks the same question of a task's brief. */
-export const isSlashCommand = (text: string): boolean => SLASH.test(text.trim());
 
 /** `delegate: …` is the composer's `+` typed out: file it, ask no model. `core/intent.ts` strips the prefix. */
 const DELEGATE = /^delegate:\s*\S/iu;

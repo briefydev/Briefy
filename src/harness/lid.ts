@@ -18,7 +18,7 @@ import type { Hold } from './awake.js';
 
 /** The two answers `briefy lid on` gives: on the charger only (the default), or on battery too (`--battery`). */
 export type LidWant = 'plugged' | 'battery';
-export const LID_WANTS: readonly LidWant[] = ['plugged', 'battery'];
+const LID_WANTS: readonly LidWant[] = ['plugged', 'battery'];
 const isWant = (s: string): s is LidWant => LID_WANTS.some((w) => w === s);
 
 /** The job's name, and where the install puts its two files. */
@@ -28,7 +28,7 @@ export const LID_PLIST = `/Library/LaunchDaemons/${LID_LABEL}.plist`;
 
 /** How often launchd runs the script, how often the daemon touches the beat, and how old a beat may be. */
 const RUN_EVERY_S = 10;
-export const BEAT_EVERY_MS = 5000;
+const BEAT_EVERY_MS = 5000;
 export const FRESH_S = 20;
 /** Below this, on battery, the Mac sleeps with the lid shut as it always did. */
 export const BATTERY_FLOOR = 10;

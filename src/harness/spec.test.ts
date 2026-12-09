@@ -182,6 +182,10 @@ describe('the code-made floor, kept as the spec (own calls on)', () => {
     const compile = createCompiler({ ...h, repo, config: () => settings.value, rungs, nobodyAsked: () => false, judge: arbiterOn(size) });
     return { h, rungs, size, compile, settings };
   };
+  /** The floor was the code's own: no model rung asked, no size judged, no path looked up. */
+  const madeNoCalls = (w: ReturnType<typeof world>): void => {
+    expect([w.rungs.mock.calls.length, w.size.mock.calls.length, vi.mocked(paths.pathsAt).mock.calls.length]).toEqual([0, 0, 0]);
+  };
 
   // 2026-12-08: the worker was asked to write a spec in its first reply, and its prose was read as spec lines
   // ("Interface: I'll start by reading the relevant files."). The floor is the spec, kept at once; none is asked.
@@ -296,7 +300,7 @@ Evidence: report every Accept and Omission line with the command you ran to prov
     expect(splitSpec(out.brief).spec).toContain('Omission: WHEN a value crosses the new boundary, THE SYSTEM SHALL carry a type, never `any`');
     expect(splitSpec(out.brief).spec).toContain('Omission: WHEN this task is done, THE SYSTEM SHALL preserve chromatic fidelity');
     expect(buildBrief(w.h.store, { line: out.brief }).droppedItems['spec']).toEqual([]);
-    expect([w.rungs.mock.calls.length, w.size.mock.calls.length, vi.mocked(paths.pathsAt).mock.calls.length]).toEqual([0, 0, 0]);
+    madeNoCalls(w);
     expect(parseSpec(out.brief)?.writer).toBeUndefined();
     expect(w.h.store.task('1')).toMatchObject({ ok: true, value: { brief: out.brief } });
     expect(w.h.seen.filter((e) => e.type === 'task.compiled')).toEqual([
@@ -305,7 +309,7 @@ Evidence: report every Accept and Omission line with the command you ran to prov
     expect(raceOf(out.brief)).toBe(race);
     // Compiled again (a restart, a resume), the floor comes out the same: nothing grows on reuse.
     expect((await w.compile({ ...ask, line: out.brief })).brief).toBe(out.brief);
-    expect([w.rungs.mock.calls.length, w.size.mock.calls.length, vi.mocked(paths.pathsAt).mock.calls.length]).toEqual([0, 0, 0]);
+    madeNoCalls(w);
   });
 
   it('refreshes same-writer notes without reserializing multiline fields or race tails', async () => {
@@ -326,7 +330,7 @@ Race r1 · attempt 2 of 2 · scripted
     const first = await w.compile({ ...ask, line: carried });
     expect(first).toEqual({ brief: expected, refused: '' });
     expect(await w.compile({ ...ask, line: first.brief })).toEqual(first);
-    expect([w.rungs.mock.calls.length, w.size.mock.calls.length, vi.mocked(paths.pathsAt).mock.calls.length]).toEqual([0, 0, 0]);
+    madeNoCalls(w);
   });
 
   it('starts on the current policy without waiting for a draft begun before the switch changed', async () => {

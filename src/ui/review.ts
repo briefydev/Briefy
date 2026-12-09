@@ -96,7 +96,7 @@ const ACTIONS: Readonly<Record<string, NonNullable<ReviewAction>>> = {
 
 /** The two keys that act on one press and cannot be taken back from the pane: `m` lands the task, `r`/`n` commits a
  *  hunk's reversal. */
-export type Armed = 'merge' | 'reject';
+type Armed = 'merge' | 'reject';
 
 const ARMED_SAYS: Readonly<Record<Armed, (r: Review, key: string) => string>> = {
   merge: (r, key) => `press ${key} again to merge task #${r.taskId} · any other key cancels`,

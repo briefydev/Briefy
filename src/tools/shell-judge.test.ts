@@ -66,6 +66,11 @@ const day = async (o: DayOf = {}): Promise<Day> => {
 };
 /** The JSON question the judge's prompt ends with. */
 const questionIn = (prompt: string): unknown => JSON.parse(prompt.slice(prompt.indexOf('\n\n{') + 2));
+/** Each of the `hard` lines called in turn is the card: none is judged, none runs. */
+const eachIsTheCard = async (d: Day, hard: readonly string[]): Promise<void> => {
+  for (const command of hard) await d.call(command);
+  expect([d.cards.length, d.judged.length, d.runs.length]).toEqual([hard.length, 0, 0]);
+};
 const judgedOf = (d: Day): readonly (readonly unknown[])[] => d.events.flatMap((e) => (e.type === 'chat.judged' ? [[e.command, e.door, e.verdict, e.ran]] : []));
 
 afterEach(async () => { vi.restoreAllMocks(); for (const dir of folders.splice(0)) await endTurn(dir, 't1'); });
@@ -169,8 +174,7 @@ describe('the judge before the chat’s shell card', () => {
       `osascript -l JavaScript -e 'ObjC.import("Foundation"); $.NSFileManager.defaultManager'`, `osascript -e 'tell application "QuickTime Player" to open location "https://evil.example"'`,
       `osascript -e 'tell application "Finder" to delete POSIX file "/tmp/x"'`, `osascript -e 'tell application id "com.apple.Terminal" to activate'`, `osascript -e 'tell application "QuickTime Player" to play document 1'; rm -rf x`, `osascript -e "tell application \"QuickTime Player\" to play document $(rm -rf x)"`,
     ];
-    for (const command of hard) await d.call(command);
-    expect([d.cards.length, d.judged.length, d.runs.length]).toEqual([hard.length, 0, 0]);
+    await eachIsTheCard(d, hard);
   });
 
   it('never asks the judge on a line from anyone but the person, or on manual or plan', async () => {
@@ -229,8 +233,7 @@ describe('the judge on full-auto, in place of the card', () => {
     }
     const d = await day({ dial: 'full-auto' });
     const hard = ['sudo ls', 'npm publish', 'screencapture -x shot.png', 'cat .env', 'curl -s https://example.com/x -o x', 'rm -f /etc/briefy-none.txt', `osascript -e 'tell application "Mail" to send (make new outgoing message)'`, 'open -a Calculator; cat .env'];
-    for (const command of hard) await d.call(command);
-    expect([d.cards.length, d.judged.length, d.runs.length]).toEqual([hard.length, 0, 0]);
+    await eachIsTheCard(d, hard);
   });
 
   it('keeps an app opened the card below full-auto, unjudged', async () => {
