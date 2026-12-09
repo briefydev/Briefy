@@ -1,6 +1,6 @@
 {
   "name": "briefy",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Brief it once: it plans, runs your coding agents, reviews and merges. Or drive any agent CLI yourself, side by side.",
   "license": "Apache-2.0",
   "private": true,
