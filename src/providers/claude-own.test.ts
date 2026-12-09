@@ -3,7 +3,8 @@
 import type { CanUseTool, HookCallback, HookInput } from '@anthropic-ai/claude-agent-sdk';
 import { describe, expect, it } from 'vitest';
 import { join } from 'node:path';
-import { ownCallOf, shownOf, wholeHarness } from './claude-own.js';
+import { ownCallOf, shownOf } from './claude-calls.js';
+import { wholeHarness } from './claude-own.js';
 import { checkoutDoor, heardDoor } from './own-fixture.js';
 import { claudeControls } from './claude-controls.js';
 
