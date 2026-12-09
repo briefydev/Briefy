@@ -298,15 +298,6 @@ export const madeAsk = (made: Made): string | null => {
   return `Your ${KIND[first.kind]} is ready — ${measures} — ${readySaid(first)}${more}. Keep it as final?`;
 };
 
-/** **Where the work's file is, for a sentence about the work** (`harness/no-checks.ts`): `saved as a draft: Exports/Drafts/…`,
- *  or why it is not in the person's folder, of the file the offer leads with (`leadOf`) — or, where the work made nothing
- *  new, that no new one was made and the earlier file; '' where it made no file. */
-export const madeReady = (made: Made): string => {
-  const first = leadOf(made);
-  if (first === undefined) return '';
-  return madeAgain(made) ? `no ${againSaid(first)}` : readySaid(first);
-};
-
 /** A file as its reviewer is told it: its path, Briefy's measures, its whole fingerprint — so a reviewer that opens a file
  *  of that name knows whether it is these bytes — and its picture. */
 const reviewSaid = (f: MadeFile, dir: string): string =>
