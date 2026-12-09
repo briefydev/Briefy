@@ -28,7 +28,7 @@ import { askGoalParts, RECORD } from '../../harness/goal-part-recovery.js';
 import { mergeTask, revertMerge } from '../../harness/results.js';
 import { fakeDone, fakeGoalDone } from '../../harness/completion-fixture.js';
 import { commitAll, fixtureRepo, gitIn, tempDir } from '../../workers/fixture.js';
-import { caseGroup, held, mustBoot, NO_AUTH, OK_COLUMN, runEval, write, type Checks } from '../kit.js';
+import { caseGroup, held, mustBoot, NO_AUTH, observed, OK_COLUMN, runEval, write, type Checks } from '../kit.js';
 
 /** A repo whose declared check passes now and fails the moment both files exist — a semantic conflict, which is
  *  the thing a merge makes and neither branch could have caught on its own. */
@@ -72,11 +72,7 @@ const deps = (s: Store) => ({ store: s, bus: createBus() });
  *  the developer who dialled and then went to lunch. The boot starts on `auto-edits`: a folder nobody dialled is on
  *  full-auto and switched on already (`shadow.ts DEFAULT_PROFILE`, the owner 2026-12-04), with no switch left to take. */
 const dialled = async (owner: 'takes it' | 'leaves it'): Promise<{ readonly state: string; readonly cards: readonly string[]; readonly said: string }> => {
-  const b = await mustBoot({ cwd: await fixtureRepo(REPO, 'init'), db: ':memory:', auth: NO_AUTH, workers: 'none', preferred: null, dial: 'auto-edits' });
-  const cards: string[] = [];
-  b.bus.subscribe((e) => {
-    if (e.type === 'question.asked') cards.push(e.text);
-  });
+  const { b, seen } = observed(await mustBoot({ cwd: await fixtureRepo(REPO, 'init'), db: ':memory:', auth: NO_AUTH, workers: 'none', preferred: null, dial: 'auto-edits' }));
   b.tasks.setProfile('full-auto');
   const took = owner === 'takes it' ? await b.tasks.confirmFullAuto() : null;
   // A card would be raised off the dial move, so a turn of the loop is enough for one to have gone up; nothing here
@@ -84,7 +80,7 @@ const dialled = async (owner: 'takes it' | 'leaves it'): Promise<{ readonly stat
   await new Promise((r) => setTimeout(r, SETTLE_MS));
   const { state } = b.tasks.shadow();
   await b.stop();
-  return { state, cards, said: took === null ? '' : took.ok ? took.value : took.error };
+  return { state, cards: seen.flatMap((e) => (e.type === 'question.asked' ? [e.text] : [])), said: took === null ? '' : took.ok ? took.value : took.error };
 };
 
 const theSwitch = async (): Promise<Checks & { readonly ok: boolean }> => {
