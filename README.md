@@ -10,7 +10,7 @@
 
 <br>
 
-<!-- film: the video's link goes on the next line, alone -->
+https://github.com/user-attachments/assets/fd7a2d43-ec96-4640-b6ff-f7140ca80ed9
 
 <sub>A 65-second film of one real run on a scratch Rust project, filmed from the real client and cut for time. Each part
 shows the run's own clock and its playback speed. Real models did the work. The agent CLI's name is shown as "your
