@@ -381,6 +381,13 @@ const reviewedClear = async (h: ReturnType<typeof recordedHarness>, taskId: stri
   h.bus.emit({ type: 'task.reviewed', taskId, reviewTaskId: '', adapter: 'raw-openai', blockers: 0, blocking: 0, fixTaskId: '', findings: [] });
 };
 
+/** `id` reviewed clear on the stand `s` and taken, the one merge made: the note on that merge, and every hold said. */
+const takenClear = async (s: Awaited<ReturnType<typeof fullAuto>>, id: string): Promise<readonly unknown[]> => {
+  await reviewedClear(s.h, id, s.cwd);
+  await vi.waitFor(() => { expect(s.merged).toEqual([id]); });
+  return [s.noted.get(id), s.h.seen.filter((e) => e.type === 'task.alert' && e.kind === 'no-take')];
+};
+
 /** A finished task reviewed clear, held — never merged — with `says` (of its id) in its hold. */
 const heldSaying = async (o: { readonly brief: string; readonly row: Parameters<typeof filedTask>[2]; readonly says: (id: string) => string; readonly dial?: () => Profile; readonly shadowed?: () => boolean }): Promise<void> => {
   const { h, merged, cwd } = await fullAuto({ name: 'test', run: 'true' }, o.dial, o.shadowed);
@@ -456,24 +463,20 @@ describe('a verdict no check ran', () => {
   // The bank run of 2026-12-05: five finished, reviewed tasks in repos with no checks sat unmerged on "nothing mechanical
   // vouches". Full-auto takes them, and the same words go on the merge line as a note.
   it('takes work where the repo declares no checks, with those words as a note on its merge', async () => {
-    const { h, merged, cwd, noted } = await fullAuto(null);
-    const id = filedTask(h, 'the work, no checks anywhere', { state: 'done', branch: 'briefy/task-none', adapter: 'codex', model: 'm1', landsOn: 'main' });
-    h.bus.emit({ type: 'task.verified', taskId: id, passed: true, ungated: true, checks: [] });
-    await reviewedClear(h, id, cwd);
-    await vi.waitFor(() => { expect(merged).toEqual([id]); });
-    expect([noted.get(id), h.seen.filter((e) => e.type === 'task.alert' && e.kind === 'no-take')]).toEqual(['nothing mechanical vouches for this diff: main has no checks yet — .briefy.json declares none and none can be detected; declare one and finished work merges itself', []]);
+    const s = await fullAuto(null);
+    const id = filedTask(s.h, 'the work, no checks anywhere', { state: 'done', branch: 'briefy/task-none', adapter: 'codex', model: 'm1', landsOn: 'main' });
+    s.h.bus.emit({ type: 'task.verified', taskId: id, passed: true, ungated: true, checks: [] });
+    expect(await takenClear(s, id)).toEqual(['nothing mechanical vouches for this diff: main has no checks yet — .briefy.json declares none and none can be detected; declare one and finished work merges itself', []]);
   });
 
   // The read of the second build: where only the checks the task's own `.briefy.json` added ran, the hold said "no checks
   // ran" beside a green one. It says none of the project's did.
   it('says none of the project’s checks ran where only the task’s own did, as a note on the merge', async () => {
-    const { h, merged, cwd, noted } = await fullAuto({ name: 'pytest', run: 'pytest -q' });
-    const id = filedTask(h, 'the work, only its own checks ran', { state: 'done', branch: 'briefy/task-own', adapter: 'codex', model: 'm1' });
+    const s = await fullAuto({ name: 'pytest', run: 'pytest -q' });
+    const id = filedTask(s.h, 'the work, only its own checks ran', { state: 'done', branch: 'briefy/task-own', adapter: 'codex', model: 'm1' });
     const contract = { name: 'checks', ok: true, ungated: true, evidence: 'ungated — none of the project’s checks ran · .briefy.json: pytest', rule: '' };
-    h.bus.emit({ type: 'task.verified', taskId: id, passed: true, ungated: true, checks: [contract], own: [{ name: 'render-short', ok: true, evidence: 'rendered', rule: '' }] });
-    await reviewedClear(h, id, cwd);
-    await vi.waitFor(() => { expect(merged).toEqual([id]); });
-    expect([noted.get(id), h.seen.filter((e) => e.type === 'task.alert' && e.kind === 'no-take')]).toEqual(['ungated — none of the project’s checks ran on it', []]);
+    s.h.bus.emit({ type: 'task.verified', taskId: id, passed: true, ungated: true, checks: [contract], own: [{ name: 'render-short', ok: true, evidence: 'rendered', rule: '' }] });
+    expect(await takenClear(s, id)).toEqual(['ungated — none of the project’s checks ran on it', []]);
   });
 
   // Step 4 (#179): full-auto merged a task whose `test` read ✗, because the judge had taken its report. And front-door E5:
@@ -504,13 +507,12 @@ describe('a verdict no check ran', () => {
 describe('an automatic merge asks its dial again', () => {
   it('hands the merge a read of the dial now, which refuses once full-auto is off', async () => {
     let dial: Profile = 'full-auto';
-    const { h, merged, dials, cwd } = await fullAuto({ name: 'test', run: 'true' }, () => dial);
-    const id = filedTask(h, 'the work, taken on full-auto', { state: 'done', branch: 'briefy/task-dial', adapter: 'codex', model: 'm1' });
-    await reviewedClear(h, id, cwd);
-    await vi.waitFor(() => { expect(merged).toEqual([id]); });
-    expect(dials.map((read) => read())).toEqual([null]);
+    const s = await fullAuto({ name: 'test', run: 'true' }, () => dial);
+    const id = filedTask(s.h, 'the work, taken on full-auto', { state: 'done', branch: 'briefy/task-dial', adapter: 'codex', model: 'm1' });
+    await takenClear(s, id);
+    expect(s.dials.map((read) => read())).toEqual([null]);
     dial = 'auto-edits';
-    expect(dials.map((read) => read())).toEqual([`the dial is auto-edits now, not the full-auto this merge was taken on — /merge ${id} lands it`]);
+    expect(s.dials.map((read) => read())).toEqual([`the dial is auto-edits now, not the full-auto this merge was taken on — /merge ${id} lands it`]);
   });
 });
 
@@ -557,6 +559,13 @@ describe('where the work stands when nothing more will happen to it', () => {
     };
     const said = (): readonly { readonly taskId: string; readonly detail: string }[] => h.seen.flatMap((e) => (e.type === 'task.alert' && e.kind === 'no-take' ? [{ taskId: e.taskId, detail: e.detail }] : []));
     return { h, of, verdict, said, merged, noted };
+  };
+  /** That task on full-auto with no finding left on its row, and then nobody read it: `why`. */
+  const nobodyRead = async (why: Extract<Stamped, { type: 'task.unreviewed' }>['why']) => {
+    const s = await reviewedOn('full-auto');
+    s.h.store.updateTask(s.of, { reviewFindings: '' });
+    s.h.bus.emit({ type: 'task.unreviewed', taskId: s.of, why });
+    return s;
   };
 
   describe('session feedback narration', () => {
@@ -769,9 +778,7 @@ describe('where the work stands when nothing more will happen to it', () => {
   // A merge of a branch that changes no file is refused (`results.ts mergeTarget`, a squash with nothing to commit), and a
   // review of one reads nothing: neither is offered.
   it('says a finished task whose branch changes no file is handed back, and only the command that works on it', async () => {
-    const s = await reviewedOn('full-auto');
-    s.h.store.updateTask(s.of, { reviewFindings: '' });
-    s.h.bus.emit({ type: 'task.unreviewed', taskId: s.of, why: 'unchanged' });
+    const s = await nobodyRead('unchanged');
     expect(s.said()).toEqual([{ taskId: s.of, detail: `handed back — nothing more will happen to this on its own · nothing read this: its branch changes no file · /report ${s.of} has the detail · /drop ${s.of} gives its checkout back` }]);
   });
 
@@ -782,9 +789,7 @@ describe('where the work stands when nothing more will happen to it', () => {
     { why: 'waived', note: 'not reviewed: the judge saw the task line and the report, not the diff, and asked for no review' },
     { why: 'unread', note: 'review could not be read: it read nothing, and once more when asked again' },
   ] as const)('takes a finished task nobody read on full-auto, with why as a note on its merge ($why)', async ({ why, note }) => {
-    const s = await reviewedOn('full-auto');
-    s.h.store.updateTask(s.of, { reviewFindings: '' });
-    s.h.bus.emit({ type: 'task.unreviewed', taskId: s.of, why });
+    const s = await nobodyRead(why);
     await vi.waitFor(() => { expect(s.merged).toEqual([s.of]); });
     expect([s.noted.get(s.of), s.said()]).toEqual([note, []]);
   });
