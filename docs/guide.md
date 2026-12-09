@@ -6,7 +6,16 @@ covers merges and conflicts, files, packs and what Briefy can control on each ro
 
 ## Install
 
-Briefy has no release yet, so today it runs from a checkout (needs [bun](https://bun.sh) and Node 24+).
+```sh
+curl -fsSL https://briefy.sh/install.sh | sh
+```
+
+The script (`scripts/install.sh`) checks the release's signature and the binary's checksum, puts `briefy` in
+`~/.local/bin` and runs `briefy doctor --brief`. Nothing else is installed: the binary carries its own runtime. A
+copy installed that way updates itself once a day: it restarts between agent turns, or after two minutes if they are still going
+(`"update": { "auto": false }` in `~/.briefy/config.json` makes that a notice instead).
+
+**From a checkout** (needs [bun](https://bun.sh) and Node 24+), to change Briefy itself or to run the newest commit:
 
 ```sh
 git clone https://github.com/briefydev/Briefy.git
@@ -15,19 +24,7 @@ cd Briefy && npm install && npm run link    # puts `briefy` on your PATH
 
 Then run `briefy doctor`. To update a checkout, `git pull && npm install` in it.
 
-**The one-line installer is not live yet.** From the first release on it will be:
-
-```sh
-curl -fsSL https://briefy.sh/install.sh | sh
-```
-
-`scripts/install.sh` is written for that release: it checks the
-release's signature and the binary's checksum, puts `briefy` in `~/.local/bin` and runs `briefy doctor --brief`, and a
-copy installed that way updates itself once a day: it restarts between agent turns, or after two minutes if they are still going
-(`"update": { "auto": false }` in `~/.briefy/config.json` makes that a notice instead). It carries no release key yet, so today it stops with
-`this install script carries no release key yet: nothing installed`.
-
-**The npm package is not live yet either.** From the first release on:
+**The npm package is not live yet.** Once it is:
 
 ```sh
 npm install -g @briefydev/briefy

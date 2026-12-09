@@ -26,22 +26,23 @@ You can also open any of 16 agent CLIs in a tab, drive it yourself, and have Bri
 
 ## Status
 
-Briefy has no release yet. Today it runs from a checkout; the one-line installer and the npm package
-(`@briefydev/briefy`) are written and not live. Daily use so far is on macOS. Linux and WSL2 are supported and less
-tested. [Limits](#limits) lists what Briefy does not do.
+Briefy's first release is out, and the one-line installer below is live. The npm package (`@briefydev/briefy`) is
+written and not live. Daily use so far is on macOS. Linux and WSL2 are supported and less tested.
+[Limits](#limits) lists what Briefy does not do.
 
 ## Get started
 
-You need macOS, Linux or WSL2; git; [bun](https://bun.sh); Node 24 or newer; and one model. A model is an agent CLI
-that Briefy can run tasks on, signed in; or your own API key; or a local model on [Ollama](https://ollama.com).
-Linux also needs bubblewrap (`sudo apt install bubblewrap`). [The guide](docs/guide.md#install) has the rest:
-Ubuntu 24.04's extra setting, what `briefy doctor` checks, and the installer that is not live yet.
+You need macOS, Linux or WSL2; git; and one model. A model is an agent CLI that Briefy can run tasks on, signed in;
+or your own API key; or a local model on [Ollama](https://ollama.com). Linux also needs bubblewrap
+(`sudo apt install bubblewrap`). [The guide](docs/guide.md#install) has the rest: Ubuntu 24.04's extra setting, what
+`briefy doctor` checks, and how to run Briefy from its code.
 
 ```sh
-git clone https://github.com/briefydev/Briefy.git
-cd Briefy && npm install && npm run link    # puts `briefy` on your PATH
-briefy doctor                               # one row per need: ✓ ready, or ✗ with the fix
+curl -fsSL https://briefy.sh/install.sh | sh
 ```
+
+The script checks the release's signature and the program's checksum, puts `briefy` in `~/.local/bin`, and runs a
+short `briefy doctor` check: ✓ ready, or ✗ with the fix. After that Briefy updates itself.
 
 Then open it in a project:
 
