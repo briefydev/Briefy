@@ -1088,6 +1088,14 @@ describe('a plan that carries the goal', () => {
     return { prompts: source.prompts(), plan: made.ok ? made.value : null, error: made.ok ? '' : made.error };
   };
 
+  /** The plan one answer ended with, taken on the first ask (one prompt) and with no error. */
+  const firstAnswer = async (answer: object, word: OwnCallsWord = 'off'): Promise<Plan | null> => {
+    const { prompts, plan, error } = await plannedFor([answer], 'high', word);
+    expect(prompts).toHaveLength(1);
+    expect(error).toBe('');
+    return plan;
+  };
+
   // #3868's supplied answer shape; its historical prompt/payload is not available in this checkout.
   it.each(['off', 'on'] as const)('keeps every carry #3868 wrote, card ones too, and says those not from the goal, planning %s', async (word) => {
     const h = bootHarness();
@@ -1147,9 +1155,7 @@ describe('a plan that carries the goal', () => {
 
   it.each(carryCases)('keeps $mismatch in a carry as written on the first answer, with a note, own calls $word', async ({ carry, word }) => {
     const reworded = { tasks: [task({ line: 'fix the pane quote cut-off', carries: [carry] })] };
-    const { prompts, plan, error } = await plannedFor([reworded], 'high', word);
-    expect(prompts).toHaveLength(1);
-    expect(error).toBe('');
+    const plan = await firstAnswer(reworded, word);
     expect(plan?.tasks[0]).toMatchObject({ carries: [carry], rules: [RULE] });
     expect(plan?.notes).toEqual([`note: carried as written, not word for word from the goal — task 1: ${carry}`]);
   });
@@ -1158,9 +1164,7 @@ describe('a plan that carries the goal', () => {
   // a second worker planned the whole goal again.
   it.each(['Goal: ', 'Owner: ', "The owner's own words: "].flatMap((label) => (['off', 'on'] as const).map((word) => ({ label, word }))))('takes a literal carry behind the "$label" source label on the first answer, own calls $word', async ({ label, word }) => {
     const labelled = { tasks: [task({ line: 'fix the pane quote cut-off', carries: [`${label}${S41}`] })] };
-    const { prompts, plan, error } = await plannedFor([labelled], 'high', word);
-    expect(prompts).toHaveLength(1);
-    expect(error).toBe('');
+    const plan = await firstAnswer(labelled, word);
     expect(plan?.tasks[0]?.carries).toEqual([`${label}${S41}`]);
   });
 
@@ -1188,9 +1192,7 @@ describe('a plan that carries the goal', () => {
 
   it('takes a plan that says a task comes after another and waits on none on its first answer, saying both on the card', async () => {
     const loose = { tasks: [task({ line: 'fix the pane quote cut-off', carries: ['planner-authored specification'] }), task({ line: 'fix S42 after S41 is reviewed and landed' })] };
-    const { prompts, plan, error } = await plannedFor([loose]);
-    expect(prompts).toHaveLength(1);
-    expect(error).toBe('');
+    const plan = await firstAnswer(loose);
     expect(plan?.tasks.map((t) => t.depends_on)).toEqual([[], []]);
     expect(plan?.notes).toEqual([
       'note: carried as written, not word for word from the goal — task 1: planner-authored specification',

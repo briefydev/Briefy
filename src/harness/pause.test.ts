@@ -152,9 +152,9 @@ describe('/pause on a running worker', () => {
       const seen = await pausedAt([pending], (e) => e.type === 'worker.tool');
       expect(sent).toHaveLength(2);
       expect(sent[1]).toContain(ASKED);
-      expect(seen.filter((e) => e.type === 'task.told')).toEqual([]);
+      expect(countOf(seen, (e) => e.type === 'task.told')).toBe(0);
       // The spec is the one the code made as the task started: the worker's first words add no second one.
-      expect(seen.filter((e) => e.type === 'task.compiled')).toHaveLength(1);
+      expect(countOf(seen, (e) => e.type === 'task.compiled')).toBe(1);
     } finally { vi.restoreAllMocks(); }
   });
 

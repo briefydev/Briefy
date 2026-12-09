@@ -33,11 +33,15 @@ const LINE = 'add a readme and then a licence';
 
 const frameWords = (frame: FrameInput): string => planFrame(frame).map((row) => row.line.map((cell) => cell.text).join('')).join('\n');
 const manualCard = (h: ReturnType<typeof bootHarness>) => createCard({ ...h, replan: () => Promise.resolve(null), dial: () => 'manual' });
-
-it('keeps live and restored plan cards visible on the worker tab and attributed to briefy', async () => {
+/** The manual card already raised for `PLAN` as goal `g1`, on a harness of its own. */
+const manualRaised = () => {
   const h = bootHarness();
   const card = manualCard(h);
-  const answer = card('g1', LINE, PLAN, '');
+  return { h, card, answer: card('g1', LINE, PLAN, '') };
+};
+
+it('keeps live and restored plan cards visible on the worker tab and attributed to briefy', async () => {
+  const { h, card, answer } = manualRaised();
   try {
     await vi.waitFor(() => { expect(h.asker.pending()).toHaveLength(1); });
     const pending = h.asker.pending()[0];
@@ -66,9 +70,7 @@ it('keeps live and restored plan cards visible on the worker tab and attributed 
 
 // The owner, 2026-12-05: eight rounds, a gone client's counted too, dropped a goal nobody chose to drop.
 it('raises a plan card no client answered again, past any count, and takes the answer that comes', async () => {
-  const h = bootHarness();
-  const card = manualCard(h);
-  const answer = card('g1', LINE, PLAN, '');
+  const { h, card, answer } = manualRaised();
   const asked = new Set<string>();
   const next = async (): Promise<string> => {
     await vi.waitFor(() => { const q = h.asker.pending()[0]; expect(q !== undefined && !asked.has(q.questionId)).toBe(true); });
