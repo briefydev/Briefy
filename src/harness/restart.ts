@@ -231,7 +231,7 @@ const inQueueOrder = (store: Store, rows: TaskRow[]): readonly TaskRow[] => {
  *  `refiled`: the reviews filed and never started (`filedReview`). */
 type Restarted = { readonly cut: readonly string[]; readonly queued: readonly TaskRow[]; readonly reread?: readonly RecoveryRequest[]; readonly refiled?: readonly string[] };
 /** A task the restart cut short is paused and said so, and true where only the restart paused it — all but a room,
- *  which is not paused: it comes back on its own session (`rooms.ts revive`). */
+ *  which is not paused (`rooms.ts revive`). A listed row is live: whose pause it was is read before the pause is written. */
 const cutShort = (store: Store, bus: EventBus, r: TaskRow, left: readonly string[]): boolean => {
   // Restore the handoff's pause before goals and reviews read it. It is update recovery on every dial,
   // retaining its exact summary, never an ordinary stranded row or a crash-only full-auto restart.
@@ -240,7 +240,7 @@ const cutShort = (store: Store, bus: EventBus, r: TaskRow, left: readonly string
     return false;
   }
   if (!wasRunning(r) || r.room !== '') return false;
-  return paused(store, bus, r, left) && pausedAtRestart(r) === null;
+  const own = pausedAtRestart(r) === null; return paused(store, bus, r, left) && own;
 };
 
 const repairIdle = (o: { readonly store: Store; readonly bus: EventBus; readonly onPerson: ReadonlySet<string | undefined>; readonly left: readonly string[] }, row: TaskRow): boolean => {
