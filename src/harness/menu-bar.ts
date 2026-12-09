@@ -26,7 +26,7 @@ import { join } from 'node:path';
 import { self, type Command } from '../core/runtime.js';
 
 /** How often the daemon writes what it is doing, and the script reads it and checks its parent. */
-export const MENU_TICK_MS = 3000;
+const MENU_TICK_MS = 3000;
 /** How often the item is started again after it quit by itself, in one daemon's life: a Mac with no screen session
  *  (an ssh login) fails each time, and that is no reason to try forever. */
 const MAX_STARTS = 3;

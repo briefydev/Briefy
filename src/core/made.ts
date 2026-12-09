@@ -281,7 +281,7 @@ const leadOf = (made: Made): MadeFile | undefined => made.files.find((f) => f.ad
 /** **Whether the work made nothing new**: every file of its version has the very bytes of one already in the person's
  *  folder (`again`). The task for a 30-second Short kept only the first Reel's bytes again, and was offered as "Your film
  *  is ready — 15.0 s" (2026-11-29): Briefy held the fact and said the opposite. */
-export const madeAgain = (made: Made): boolean => made.files.length > 0 && made.files.every((f) => f.again);
+const madeAgain = (made: Made): boolean => made.files.length > 0 && made.files.every((f) => f.again);
 /** That nothing new was made, and the earlier file: after "No" or "no", as the sentence has it. */
 const againSaid = (f: MadeFile): string => `new ${KIND[f.kind]} was made: its checks kept the one already in your folder, ${f.drafts.at(-1) ?? ''}`;
 
