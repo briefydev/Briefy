@@ -1,24 +1,26 @@
 // User flow: first run — `briefy` in a folder git never saw, through the first task, to a plan approved.
-// E90 — the first-run journey (16Sept_Problems.md §B: "none of the gates drives it"). `briefy` in a folder git
-// has never seen → the first line → the git card (row 12) → `y` → the folder born → the pre-start card → its answer → the worker's card →
-// the report → a goal-shaped line → the plan dialog → approval, through the real client on a real daemon over a
-// real socket, at the owner's window and the smallest one the captures gate. Every claim is read off the frame
-// the terminal would show and off the events the wire carried, and a red check quotes the frame's last rows.
+// E90 — the first-run journey (16Sept_Problems.md §B: "none of the gates drives it"), on the dial a new folder starts
+// on. `briefy` in a folder git has never seen → the first line → the folder made a repo → task #1 filed and started →
+// the one thing its spec leaves open → the worker's push → the report → a goal-shaped line → its plan approved,
+// through the real client on a real daemon over a real socket, at the owner's window and the smallest one the
+// captures gate. Every claim is read off the frame the terminal would show and off the events the wire carried, and a
+// red check quotes the frame's last rows.
 //
-// On fb53388 — the build the owner drove on 2026-09-16 — three of these steps are red: the first-run picker came
-// back under the card and ate every key (D1), the answer typed at the card became task #2 (D2), and `2` on the
-// plan dialog planned again for ever (D6). The fixes landed one by one, each with its unit test; this is the
-// gate that reads them together, the way a person meets them.
+// **Nobody is asked on that dial.** A folder nobody dialled is on full-auto, switched on (`shadow.ts DEFAULT_PROFILE`,
+// the owner 2026-12-04: "make briefy full auto a default now"). Until then a new folder started on auto-edits and this
+// journey met four cards — the git card, the pre-start card, the worker's permission, the plan dialog — and answered
+// each. A new user meets none of them now, so each of those steps is the check that the act happened unasked and was
+// said: the folder is a repo, the open question is assumed in the brief, the push is parked with what lifts it, the
+// plan is approved by the supervisor. The cards themselves — letters typed at one (D1, D2), Esc and the way back, the
+// plan dialog's digits (D6) — are what a dial that asks draws, and keep the unit tests their fixes landed with.
 import type { Stamped } from '../../core/events.js';
-import { PLAN_ANSWERS } from '../../core/goal.js';
-import { walkable } from '../../ui/card-model.js';
+import { DEFAULT_PROFILE } from '../../harness/shadow.js';
 import type { Asked } from '../daemon-fixture.js';
 import { runJourney } from '../journey.js';
-import { ANSWER, ASKED, CORNER_CLEAR_MS, count, DONE, KEY, LINE, PLAN_LINES, screen, stand, type, until, type Stand } from './stand.js';
-import { RIGHT } from '../../ui/screens/glass.js';
+import { ASKED, ASSUMED, count, DONE, KEY, LINE, PLAN_LINES, PUSH, screen, stand, type, until, type Stand } from './stand.js';
 
 /** The steps, in the order the journey meets them — and the case ids, one per step per size. */
-const STEPS = ['boot', 'line', 'git', 'card', 'way-out', 'permission', 'report', 'plan'] as const;
+const STEPS = ['boot', 'line', 'git', 'question', 'push', 'report', 'plan'] as const;
 type Step = (typeof STEPS)[number];
 
 /** The first task line, and the goal-shaped one. Typed with the composer's `delegate:` prefix — the `+` dialog
@@ -27,178 +29,120 @@ type Step = (typeof STEPS)[number];
 const GOAL = `${PLAN_LINES[0]}, then ${PLAN_LINES[1]}`;
 const typedAsTask = (line: string): string => `delegate: ${line}`;
 
-/** What the screen says at each moment — the composer's own words (`ui/derive.ts`), the dialogs' titles. */
+/** What the screen says at each moment — the composer's own words (`ui/derive.ts`), the client's line for a birth. */
 const INVITE = 'Ask Briefy, or / for commands';
-/** The git card's question for an empty folder (`offer-init.ts cardFor`, row 12) — the whole of it on the wire,
- *  its last words on the frame, where the dialog wraps the sentence at a word on the narrow shape — and the key
- *  that says yes. */
-const MAKE_IT_ONE = 'is an empty folder with no git project. Make it one?';
+/** The git card's question for an empty folder, as the dialog would show it (`offer-init.ts cardFor`, row 12): what
+ *  must not be on the frame where nobody is asked. */
 const MAKE_IT_ONE_SHOWN = 'Make it one?';
-const YES = 'y';
+/** What the client says of a folder made a repo (`engine/repo-events.ts`). */
+const BORN_SHOWN = 'is a git project now';
 const PICKER = 'model for briefy';
 /** The line a kept plan default says at boot (`engine/picks.ts keepSignedIn`). */
 const KEPT = 'via your plan sign-in';
-/** A worker's permission card says `is asking` in its title; the pre-start question wears the reference's chip,
- *  `#1 asks` (`dialog.ts`, row 10, 2026-09-16). */
+/** A worker's permission card says `is asking` in its title (`dialog.ts`): what must not be drawn for the push. */
 const ASKING = '#1 is asking';
-const ASKS = '#1 asks';
-/** The card's own legend: on screen exactly while the card is drawn. `#1 asks` alone is also the toast that names
- *  the card in the corner (T18 row 5, `#1 asks a question`), which stands for `UI.toastMs` after the card is
- *  hidden — so a hidden card was read as still up on every run since (found under T19, 2026-09-18). */
-const CARD_UP = 'esc hide';
-const TYPE_ANSWER = 'Type your answer, then Enter';
-const WAY_BACK = 'A card is waiting — Enter brings it back';
-const ANSWER_OR_TYPE = 'Answer the card, or type';
-/** The plan dialog's second answer, pressed by its digit. */
-const WITH_CARDS = '2';
-const APPROVED_AS = PLAN_ANSWERS[1]?.answer ?? '';
+/** The word a goal's plan wears on the frame once it is approved, over its tasks. */
+const APPROVED_SHOWN = 'approved';
+/** The supervisor's own row for a plan it approved where nobody is asked (`plan-card.ts unattended`). */
+const APPROVED_BY = 'approved the plan';
 
 type Note = (step: Step, what: string, ok: boolean) => void;
+type Of<T extends Stamped['type']> = Extract<Stamped, { type: T }>;
 
 const has = (st: Stand, text: string): boolean => screen(st).includes(text);
-/** The words on screen as one run of text, the dialog's edges and its row breaks read as spaces: a sentence the
- *  dialog wrapped onto a second row — `… Make it` then `one?` at 80 columns — is still the sentence it says. */
+/** The words on screen as one run of text, the pane's edges and its row breaks read as spaces: a sentence the
+ *  pane wrapped onto a second row at 80 columns is still the sentence it says. */
 const reads = (st: Stand, text: string): boolean => screen(st).replace(/[│╭╮╰╯]/gu, ' ').replace(/\s+/gu, ' ').includes(text);
+/** Every card the wire raised. On the dial a new folder starts on there is none, from the first line to the plan. */
 const asked = (st: Stand): readonly Asked[] => st.heard.filter((e): e is Asked => e.type === 'question.asked');
-const answers = (st: Stand): readonly string[] => st.heard.flatMap((e) => (e.type === 'question.answered' ? [e.answer] : []));
-/** The cards by what they are, not by their place: the git card comes first now (row 12), the pre-start card
- *  after the folder is born, the worker's permission after that. */
-const gitCard = (st: Stand): Asked | undefined => asked(st).find((q) => q.text.includes(MAKE_IT_ONE));
-const preStart = (st: Stand): Asked | undefined => asked(st).find((q) => q.text.includes(ASKED));
-const pushCard = (st: Stand): Asked | undefined => asked(st).find((q) => q.kind === 'permission');
-const created = (st: Stand): readonly Extract<Stamped, { type: 'task.created' }>[] => st.heard.filter((e): e is Extract<Stamped, { type: 'task.created' }> => e.type === 'task.created');
-
-/** Item 7: every answer row of the open card is inside the frame — never scrolled off under the window. Read
- *  off the card the wire raised, through the one model the dialog draws its rows from (`card-model.ts`). */
-const rowsInside = (st: Stand, note: Note, step: Step, card: Asked | undefined): void => {
-  // The four fields the model walks a card by, as the client's own reducer lifts them off the event (`ui/state.ts`).
-  const rows = card === undefined ? [] : walkable({ questionId: card.questionId, text: card.text, options: card.options, ...(card.kind === undefined ? {} : { kind: card.kind }), ...(card.input === undefined ? {} : { input: card.input }) }).map((c) => c.label);
-  note(step, `every answer row of the card is inside the frame (${rows.join(' · ')})`, rows.length > 0 && rows.every((label) => has(st, label)));
-};
-
-/** What the composer's own row says: the text after the lowest `❯ ` on the frame — the echoed lines above it in
- *  the conversation open with the same mark — up to the dock's border, or the glass's right side the line stands
- *  inside (`composer-glass.ts`, 2026-10-14). */
-const PROMPT = '❯ ';
-const LINE_ENDS = new RegExp(`[│┌└${RIGHT}]`, 'u');
-const composerSays = (st: Stand): string => {
-  const row = st.app.frame().filter((r) => r.includes(PROMPT)).at(-1) ?? '';
-  return (row.split(PROMPT).at(-1) ?? '').split(LINE_ENDS)[0]?.trim() ?? '';
-};
-
-/** The whole sentence, or — where the row has no room for it — its head cut at a word and marked so
- *  (`cockpit-strip.ts`, `clipWords`): what a person at eighty columns reads, and never a word cut in half. */
-const namesTheWay = (shown: string, text: string): boolean => shown === text || (shown.endsWith('…') && shown.length > 1 && text.startsWith(shown.slice(0, -1)));
-
-/** The composer names the way — to answer, or back to a hidden card — polled up to `CORNER_CLEAR_MS`. */
-const saysTheWay = async (st: Stand, note: Note, step: Step, text: string): Promise<void> => {
-  const said = await until(st, () => namesTheWay(composerSays(st), text), CORNER_CLEAR_MS);
-  note(step, `the composer names the way: ${text}`, said);
-};
+const created = (st: Stand): readonly Of<'task.created'>[] => st.heard.filter((e): e is Of<'task.created'> => e.type === 'task.created');
+const compiled = (st: Stand): Of<'task.compiled'> | undefined => st.heard.find((e): e is Of<'task.compiled'> => e.type === 'task.compiled' && e.taskId === '1');
+/** What the supervisor did in the person's place for task #1 and did not let through (`permissions.ts parkedByTheDial`). */
+const parked = (st: Stand): Of<'supervisor.decided'> | undefined => st.heard.find((e): e is Of<'supervisor.decided'> => e.type === 'supervisor.decided' && e.taskId === '1' && e.outcome === 'parked');
 
 /** A second tab is drawn by its ordinal — `2` on the strip's row (`cockpit-live.ts tabsOf`); the task's tab is `#1`. */
 const secondTab = (st: Stand): boolean => /(^|\s)2(\s|$)/u.test(st.app.frame()[0] ?? '');
 
 /** 1. Boot: the stand's default rides a plan sign-in, so no picker is asked (owner, 2026-10-01) — the room
- *  says what answers and how to change it, over the composer's invitation. */
+ *  says what answers and how to change it, over the composer's invitation, and the bar says the dial. */
 const boot = async (st: Stand, note: Note): Promise<boolean> => {
   const up = await until(st, () => has(st, KEPT) && has(st, INVITE));
   note('boot', "the composer's invitation is on screen and the kept model is named with /model", up);
   note('boot', 'no first-run picker over a plan sign-in', !has(st, PICKER));
+  note('boot', `the bar says the dial a new folder starts on: ${DEFAULT_PROFILE}`, has(st, DEFAULT_PROFILE));
   return up;
 };
 
-/** 2. The first line: at the auto-edits default the git card goes up in the empty folder's own words (row 12: "it
- *  never asked for the git prompt though it's a new folder"), and nothing is made or filed until it is answered. */
+/** 2. The first line: Enter sends it, and no git card stands between it and the work — nobody is asked whether the
+ *  empty folder may become a repo (row 12: "in fully auto mode nothing should be asked"). */
 const line = async (st: Stand, note: Note): Promise<boolean> => {
   await type(st, typedAsTask(LINE));
   note('line', 'the typed line shows in the composer', has(st, LINE));
   await type(st, KEY.enter);
-  const up = await until(st, () => gitCard(st) !== undefined && reads(st, MAKE_IT_ONE_SHOWN));
-  note('line', 'the git card is drawn, in the empty folder\'s words', up);
-  rowsInside(st, note, 'line', gitCard(st));
-  note('line', 'nothing is made before the answer — no repo.initialised, no task', count(st, (e) => e.type === 'repo.initialised') === 0 && created(st).length === 0);
-  return up;
+  const born = await until(st, () => count(st, (e) => e.type === 'repo.initialised') > 0);
+  note('line', 'no git card goes up for the empty folder: nobody is asked, on the wire or on the frame', born && asked(st).length === 0 && !reads(st, MAKE_IT_ONE_SHOWN));
+  return born;
 };
 
-/** 3. `y` on the git card: the folder is born, the line is filed as #1 on the re-attached session, nothing else opens. */
+/** 3. The folder is born a repo, unasked, and said so; the line is filed as #1 on the re-attached session, nothing else opens. */
 const git = async (st: Stand, note: Note): Promise<boolean> => {
-  await type(st, YES);
+  const said = await until(st, () => reads(st, BORN_SHOWN));
   const filed = await until(st, () => created(st).length > 0);
-  note('git', '`y` answers the git card — question.answered y', answers(st)[0] === YES);
   note('git', 'the folder is born a repo — repo.initialised on the wire, once', count(st, (e) => e.type === 'repo.initialised') === 1);
+  note('git', 'the screen says the folder is a git project now', said);
   note('git', 'the line is kept and filed as task #1, with that line', filed && created(st)[0]?.taskId === '1' && (created(st)[0]?.brief.includes(LINE) ?? false));
   note('git', 'no second tab opens on the re-attach', filed && !secondTab(st));
   note('git', 'the first-run picker does not come back after the re-attach (D1)', !has(st, PICKER));
   return filed;
 };
 
-/** 4. The pre-start card: drawn whole, addressed from its first frame, and the letters typed at it are its answer. */
-const card = async (st: Stand, note: Note): Promise<boolean> => {
-  // The pre-start card is not the first card any more — the git card was (row 12) — so it is found by its text.
-  const up = await until(st, () => has(st, ASKED) && preStart(st) !== undefined);
-  note('card', 'the pre-start card is drawn with its question', up && has(st, ASKS));
-  rowsInside(st, note, 'card', preStart(st));
-  await saysTheWay(st, note, 'card', TYPE_ANSWER);
-  await wayOut(st, note);
-  const before = answers(st).length;
-  await type(st, ANSWER);
-  note('card', 'the letters typed at the card show in the composer (D1)', has(st, `❯ ${ANSWER}`));
-  await type(st, KEY.enter);
-  const answered = await until(st, () => answers(st).length > before);
-  note('card', 'Enter answers the card with the typed text — question.answered on the wire', answered && answers(st).at(-1) === ANSWER);
-  note('card', 'the answer files no new task (D2)', created(st).length === 1);
-  return answered;
+/** The brief as compiled says the open question and what was assumed for it. */
+const carries = (brief: string): boolean => brief.includes(ASKED) && brief.includes(ASSUMED);
+
+/** 4. The one thing the spec leaves open: no pre-start card — it is assumed, the brief says so for the report to
+ *  restate (`spec-pins.ts settle`), and the task starts with nothing waited for. */
+const question = async (st: Stand, note: Note): Promise<boolean> => {
+  const started = await until(st, () => compiled(st) !== undefined && count(st, (e) => e.type === 'task.started' && e.taskId === '1') > 0);
+  const spec = compiled(st);
+  note('question', 'no pre-start card goes up: the open question is assumed, not asked — task.compiled 1 assumed, 0 asked', spec?.assumed === 1 && spec.asked === 0 && asked(st).length === 0);
+  note('question', 'the brief carries the question with what was assumed for it', carries(spec?.brief ?? ''));
+  note('question', 'the task starts with no answer waited for — task.started #1 on the wire', started);
+  note('question', 'the line is one task: nothing else is filed while it starts', created(st).length === 1);
+  return started;
 };
 
-/** 8. The way out, and back: Esc hides the card and the composer says how to bring it back; Enter does. */
-const wayOut = async (st: Stand, note: Note): Promise<void> => {
-  await type(st, KEY.esc);
-  // One answer so far: the git card's `y`; the pre-start card hidden is still pending, not answered.
-  note('way-out', 'Esc hides the card, which stays pending', !has(st, CARD_UP) && answers(st).length === 1);
-  await saysTheWay(st, note, 'way-out', WAY_BACK);
-  await type(st, KEY.enter);
-  note('way-out', 'Enter brings the card back, rows and all', has(st, ASKS) && has(st, CARD_UP));
-  rowsInside(st, note, 'way-out', preStart(st));
+/** 5. The worker's push: it leaves the machine, so it is not done and nobody is asked — parked, with what lifts it. */
+const push = async (st: Stand, note: Note): Promise<boolean> => {
+  const said = await until(st, () => parked(st) !== undefined);
+  const row = parked(st);
+  note('push', "the worker's push is not done: supervisor.decided parked on the wire, naming the push", said && (row?.what.includes(PUSH.what) ?? false));
+  note('push', '…with what lifts it on the same row', (row?.lift ?? '') !== '');
+  note('push', 'no permission card goes up for it: nobody is asked', !asked(st).some((q) => q.kind === 'permission') && !has(st, ASKING));
+  return said;
 };
 
-/** 5. The worker's card: a push asks on every dial; `y` answers it allow. */
-const permission = async (st: Stand, note: Note): Promise<boolean> => {
-  const up = await until(st, () => count(st, (e) => e.type === 'permission.request') > 0 && pushCard(st) !== undefined && has(st, ASKING));
-  note('permission', "the worker's permission card is drawn, naming the push", up && has(st, 'git push'));
-  rowsInside(st, note, 'permission', pushCard(st));
-  await saysTheWay(st, note, 'permission', ANSWER_OR_TYPE);
-  const before = answers(st).length;
-  await type(st, YES);
-  const allowed = await until(st, () => answers(st).length > before);
-  note('permission', '`y` answers it — question.answered allow', allowed && answers(st).at(-1) === 'allow');
-  return up && allowed;
-};
-
-/** 6. The report: verified, done, and said so where the eye is. */
+/** 6. The report: verified, done, and said so where the eye is — with not one card raised on the way. */
 const report = async (st: Stand, note: Note): Promise<boolean> => {
   const ended = await until(st, () => count(st, (e) => (e.type === 'task.done' || e.type === 'task.failed') && e.taskId === '1') > 0);
+  // Said by its title, never `#1` (the owner, 2026-10-29). Read at once: the news that follows scrolls it off 24 rows.
+  const said = await until(st, () => has(st, DONE));
   note('report', 'task.verified passed for #1', st.heard.some((e) => e.type === 'task.verified' && e.taskId === '1' && e.passed));
   note('report', 'the report lands — task.done #1', ended && count(st, (e) => e.type === 'task.done' && e.taskId === '1') === 1);
-  // Said by its title, never `#1` (the owner, 2026-10-29).
-  const said = await until(st, () => has(st, DONE));
   note('report', 'the bar says #1 is done, by its title', said);
+  note('report', 'not one card went up from the first line to the report', asked(st).length === 0);
   return ended;
 };
 
-/** 7. A goal: the plan dialog with its four rows; `2` approves it once, and the daemon plans no second time. */
+/** 7. A goal: its plan is approved by the supervisor, unasked — no plan dialog — and the daemon plans no second time. */
 const plan = async (st: Stand, note: Note): Promise<boolean> => {
   await type(st, typedAsTask(GOAL));
   await type(st, KEY.enter);
-  const planned = await until(st, () => count(st, (e) => e.type === 'goal.planned') > 0 && has(st, APPROVED_AS));
-  const planCard = asked(st).find((q) => q.kind === 'plan');
-  note('plan', "the plan dialog is on screen with the goal's tasks", planned && PLAN_LINES.every((l) => has(st, l)));
-  rowsInside(st, note, 'plan', planCard);
-  await saysTheWay(st, note, 'plan', ANSWER_OR_TYPE);
-  await type(st, WITH_CARDS);
   const approved = await until(st, () => count(st, (e) => e.type === 'goal.approved') > 0);
+  const shown = await until(st, () => has(st, APPROVED_SHOWN) && PLAN_LINES.every((l) => has(st, l)));
   const tasks = st.heard.find((e) => e.type === 'goal.approved');
-  note('plan', "`2` approves the plan — goal.approved with the plan's tasks", approved && tasks?.type === 'goal.approved' && tasks.taskIds.length === PLAN_LINES.length);
+  note('plan', "the plan is approved — goal.approved with the plan's tasks", approved && tasks?.type === 'goal.approved' && tasks.taskIds.length === PLAN_LINES.length);
+  note('plan', 'no plan dialog goes up: the supervisor approved it, and its row says so', !asked(st).some((q) => q.kind === 'plan') && st.heard.some((e) => e.type === 'supervisor.decided' && e.what.includes(APPROVED_BY)));
+  note('plan', "the screen says the plan is approved, with the goal's tasks", shown);
   note('plan', 'the daemon planned once — no second goal.planned (D6)', count(st, (e) => e.type === 'goal.planned') === 1);
   return approved;
 };
@@ -207,8 +151,8 @@ const JOURNEY: readonly (readonly [Step, (st: Stand, note: Note) => Promise<bool
   ['boot', boot],
   ['line', line],
   ['git', git],
-  ['card', card],
-  ['permission', permission],
+  ['question', question],
+  ['push', push],
   ['report', report],
   ['plan', plan],
 ];
@@ -220,5 +164,5 @@ await runJourney({
   kinds: STEPS,
   candidate: 'first-run',
   title: 'the first-run journey',
-  footer: 'gate: the first-run journey through the real client on a real daemon, at 120x40 and 80x24 — a fresh folder, the first line, the git card in the empty folder’s words answered y, the folder born, the pre-start card answered in words, the worker’s card, the report, a goal’s plan approved once; every card’s rows inside the frame, the composer naming the way out',
+  footer: 'gate: the first-run journey through the real client on a real daemon, at 120x40 and 80x24, on the dial a new folder starts on (full-auto, where nobody is asked) — a fresh folder, the first line, the folder born a repo with no git card, the line filed and started, its open question assumed in the brief, the worker’s push parked with what lifts it, the report, a goal’s plan approved by the supervisor and planned once; not one card raised',
 });
