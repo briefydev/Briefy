@@ -717,6 +717,14 @@ describe('a turn ends with a receipt of what Briefy itself checked', () => {
     expect(await doneOf(acting([edit, failing]), 'fix it')).toMatchObject({ receipt: 'checked: tests 2 failed' });
   });
 
+  // A fresh install's bug hunt (2026-12-10): cargo prints one result line a test binary, the doc-tests' last, and that
+  // last count read as the run's said "tests 0 passed" of 48. A count line printed more than once is several runs.
+  it('says no number where the runner printed its count line more than once', async () => {
+    const result = (n: number): string => `test result: ok. ${String(n)} passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s`;
+    const cargo: Step = { name: 'shell', input: { command: 'cargo test' }, output: [31, 13, 4, 0].map(result).join('\n\n') };
+    expect(await doneOf(acting([edit, cargo]), 'fix it')).toMatchObject({ receipt: 'checked: tests passed' });
+  });
+
   it('carries none where the turn made and changed nothing, and counts Briefy’s own end-of-turn run by its id', async () => {
     expect(await doneOf(acting([]), 'which node?')).not.toHaveProperty('receipt');
     // The run the chat's checked hook draws: a command no runner's name is in still counts, by the id only Briefy gives.

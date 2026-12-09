@@ -21,7 +21,7 @@ export const isCode = (path: string): boolean => CODE.has(extname(path).slice(1)
 /** The id prefix of the test run Briefy makes itself at a turn's end (the chat's checked hook, `providers/`): never a vendor's. */
 export const CHECKED_ID = 'checked-';
 
-/** How the last test run after the last code change ended, with the runner's own count where it printed one. */
+/** How the last test run after the last code change ended, with the runner's own count where it printed one total: a count line printed more than once is several runs (cargo's one a test binary, a workspace's one a package), and none of them is the total. */
 type Tested = { readonly ok: boolean; readonly count: number | null };
 export type Receipt = { readonly codeChanged: boolean; readonly tested: Tested | null; readonly made: readonly MadeFact[] };
 
@@ -29,8 +29,8 @@ export type Receipt = { readonly codeChanged: boolean; readonly tested: Tested |
 const RECEIPT_CHARS = 400;
 const COUNT = { passed: /(?<!\d)(\d+) passed/gu, failed: /(?<!\d)(\d+) failed/gu };
 const lastCount = (text: string, by: RegExp): number | null => {
-  const n = [...text.matchAll(by)].at(-1)?.[1];
-  return n === undefined ? null : Number(n);
+  const counted = text.split('\n').filter((l) => l.match(by) !== null), last = counted.at(-1) ?? '';
+  return counted.filter((l) => l.replace(/\d+/gu, '#') === last.replace(/\d+/gu, '#')).length === 1 ? Number.parseInt(last.match(by)?.at(-1) ?? '', 10) : null;
 };
 const textOf = (output: unknown): string => (typeof output === 'string' ? output : isObject(output) && typeof output['error'] === 'string' ? output['error'] : '');
 const failedOutput = (output: unknown): boolean => isObject(output) && 'error' in output;
