@@ -21,25 +21,17 @@ export const isCode = (path: string): boolean => CODE.has(extname(path).slice(1)
 /** The id prefix of the test run Briefy makes itself at a turn's end (the chat's checked hook, `providers/`): never a vendor's. */
 export const CHECKED_ID = 'checked-';
 
-/** How the last test run after the last code change ended, with the runner's own count where it printed one. */
-type Tested = { readonly ok: boolean; readonly count: number | null };
+/** How the last test run after the last code change ended: its exit, the one thing every runner says the same way. A
+ *  count read out of a runner's free text was a guess: after `cargo test` it said "tests 0 passed" (2026-12-10). */
+type Tested = { readonly ok: boolean };
 export type Receipt = { readonly codeChanged: boolean; readonly tested: Tested | null; readonly made: readonly MadeFact[] };
 
 /** The line's whole length on the event: a screen clips it to its own width. */
 const RECEIPT_CHARS = 400;
-const COUNT = { passed: /(?<!\d)(\d+) passed/gu, failed: /(?<!\d)(\d+) failed/gu };
-const lastCount = (text: string, by: RegExp): number | null => {
-  const n = [...text.matchAll(by)].at(-1)?.[1];
-  return n === undefined ? null : Number(n);
-};
-const textOf = (output: unknown): string => (typeof output === 'string' ? output : isObject(output) && typeof output['error'] === 'string' ? output['error'] : '');
 const failedOutput = (output: unknown): boolean => isObject(output) && 'error' in output;
 
-/** A test run's end, off its result: passed or failed, and the count the runner printed for that. */
-const testedOf = (output: unknown): Tested => {
-  const ok = !failedOutput(output);
-  return { ok, count: lastCount(textOf(output), ok ? COUNT.passed : COUNT.failed) };
-};
+/** A test run's end, off its result: passed or failed. */
+const testedOf = (output: unknown): Tested => ({ ok: !failedOutput(output) });
 
 type Call = { readonly name: string; readonly input: Readonly<Record<string, unknown>> };
 const EDIT_TOOLS: ReadonlySet<string> = new Set(['edit', 'edit_file']);
@@ -140,10 +132,7 @@ const unmet = (asked: Asked, made: readonly string[]): Asked => {
   };
 };
 
-const testsSaid = (t: Tested): string => {
-  const said = t.ok ? 'passed' : 'failed';
-  return `tests ${t.count === null ? said : `${String(t.count)} ${said}`}`;
-};
+const testsSaid = (t: Tested): string => `tests ${t.ok ? 'passed' : 'failed'}`;
 const fileSaid = (f: MadeFact): string => `${f.verb} ${f.path} (${f.facts.split(' · ').join(', ')})`;
 const MEDIA = /\.(?:mp4|m4v|mov|webm|mkv|avi|mp3|wav|m4a|aac|flac|ogg|opus|aiff?|png|jpe?g|gif|webp|tiff?|bmp|heic)$/iu;
 
