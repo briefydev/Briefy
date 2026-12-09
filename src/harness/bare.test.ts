@@ -157,7 +157,11 @@ describe('a folder that is not a repo', () => {
     const cards = declining(s);
     const a = await attach(s.repos, bare, home);
     expect(a.repo).not.toBe('');
-    const said = await s.repos.of(a.folder)?.front.run('add a README to this folder', AS_TASK);
+    // Asked below full-auto: on full-auto, where a new folder starts (the owner, 2026-12-04), nobody is asked and the
+    // first commit is made unasked (`offer-init.ts unaskedFor`).
+    const there = s.repos.of(a.folder);
+    there?.tasks.setProfile('auto-edits');
+    const said = await there?.front.run('add a README to this folder', AS_TASK);
     expect(cards).toHaveLength(1);
     const text = said?.ok === true ? said.value.text : '';
     expect(text).not.toContain('not started');
