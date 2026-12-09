@@ -154,7 +154,8 @@ const settled = (state: string) => async (): Promise<Checks & { readonly ok: boo
   write(`  card: ${card.text}`);
   return held([
     ['the merge card names the must-fix and where it is', card.text.includes('1 must-fix') && card.text.includes(`${FILE}:${String(AT)}`)],
-    ['…and offers to land it anyway or leave it', card.options.join('|') === 'merge anyway|leave it'],
+    // The safe answer first, so a bare Enter or `1` leaves the work ready (`harness/merge-card.ts SAFE_FIRST`).
+    ['…and offers to leave it or land it anyway, the safe answer first', card.options.join('|') === 'leave it|merge anyway'],
     ['leaving it lands nothing, and the task is still there to take later', m.typed.includes(`/review ${d.id} reads them`) && !m.landed && stateOf(d) === 'done'],
     ['unattended refuses rather than landing it by default', m.unattended.includes('1 must-fix') && m.cards.length <= 1],
   ]);
