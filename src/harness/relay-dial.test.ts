@@ -19,8 +19,8 @@ import { seal, sealContext, unseal } from '../core/seal.js';
 const REFUSED = 'not something a phone may do';
 const textOf = (a: RelayAnswer): string => JSON.stringify(a.result ?? a.error ?? '');
 /** A front offline, its handlers, and a phone's dial to it. */
-const phoneFront = async () => {
-  const b = await offlineFront();
+const phoneFront = async (o: Parameters<typeof offlineFront>[0] = {}) => {
+  const b = await offlineFront(o);
   const { handlers } = handlersFor(b);
   const dial = { url: '', id: 'phone-test', ...TEST_TOKENS, token: '', bus: b.bus, route: (method: string) => handlers.get(method) ?? null, log: () => undefined };
   return { b, handlers, dial };
@@ -58,7 +58,8 @@ describe('a turn from the phone', () => {
 // had no dial. A phone lowers it toward more asking — lifting shadow with it — and never raises it.
 describe('the dial from a phone', () => {
   it('moves toward more asking, out of shadow, and never back up or to full-auto', async () => {
-    const { b, dial } = await phoneFront();
+    // A dial that was moved: full-auto asked for on it is in shadow, as a folder nobody dialled never is (`shadow.ts switchedOn`).
+    const { b, dial } = await phoneFront({ dial: 'auto-edits' });
     const phone = async (input: string): Promise<string> => textOf(await answerOf(dial, { id: input, method: 'turn.run', params: { input } }));
     b.tasks.setProfile('full-auto');
     // In shadow: the dial reads full-auto, and a bare `/mode` from the phone is still answered.
