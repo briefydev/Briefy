@@ -8,7 +8,8 @@ import { fakeTerm, type FakeTerm } from '../engine/fake.js';
 import type { Client } from '../ui/client.js';
 import { openClient, wireTo } from './client-fixture.js';
 import { scoreChecks, type Check, type Metrics } from './daemon-fixture.js';
-import { OK_COLUMN, runEval } from './kit.js';
+import { OK_COLUMN, runEval, type EvalCase } from './kit.js';
+import type { Group } from './runner.js';
 
 /** The two windows a journey is driven at: the owner's, and the smallest herdr's captures are gated at. */
 const SIZES: readonly Size[] = [
@@ -45,24 +46,26 @@ export type Note<S extends string> = (step: S, what: string, ok: boolean) => voi
 export type Steps<S extends string, St> = readonly (readonly [S, (st: St, note: Note<S>) => Promise<boolean>])[];
 
 type Journey<S extends string, St> = {
+  /** The eval it is a journey of. */
   readonly id: string;
+  /** The word its case ids carry after the eval's, where the eval holds a second journey (E90's `e90-cards-120x40-boot`). */
+  readonly as?: string;
   readonly stand: (size: Size) => Promise<St & { readonly app: App; readonly close: () => Promise<void> }>;
   readonly steps: Steps<S, St>;
   /** Every case kind the steps note — a step may note under another's name (E90's `way-out`, said inside `card`). */
   readonly kinds: readonly S[];
   readonly candidate: string;
   readonly title: string;
-  readonly footer: string;
 };
 
-const caseId = (id: string, size: Size, step: string): string => `${id}-${String(size.cols)}x${String(size.rows)}-${step}`;
+const caseId = (j: { readonly id: string; readonly as?: string }, size: Size, step: string): string => `${[j.id, ...(j.as === undefined ? [] : [j.as])].join('-')}-${String(size.cols)}x${String(size.rows)}-${step}`;
 
 /** One size, end to end. */
 const at = async <S extends string, St>(j: Journey<S, St>, size: Size): Promise<readonly Check[]> => {
   const st = await j.stand(size);
   const checks: Check[] = [];
   const note: Note<S> = (step, what, ok) => {
-    checks.push([caseId(j.id, size, step), ok ? what : `${what} — screen: ${lastRows(st)}`, ok]);
+    checks.push([caseId(j, size, step), ok ? what : `${what} — screen: ${lastRows(st)}`, ok]);
   };
   try {
     let stopped: S | null = null;
@@ -76,17 +79,40 @@ const at = async <S extends string, St>(j: Journey<S, St>, size: Size): Promise<
   return checks;
 };
 
-/** The eval: the journey at every size, its checks scored as one candidate. */
-export const runJourney = <S extends string, St>(j: Journey<S, St>): Promise<void> =>
-  runEval<Metrics>({
-    id: j.id,
-    casesPath: `src/evals/sets/${j.id}.jsonl`,
-    defaultLimit: j.kinds.length * SIZES.length,
-    columns: [OK_COLUMN, { key: 'steps', label: 'steps held', align: 'right' }],
-    footer: j.footer,
-    run: async (cases) => {
+/** A journey as an eval holds it, its own step and stand types folded away: the case ids its kinds and sizes make,
+ *  and its checks at every size scored as one candidate over those cases. */
+type Held = { readonly ids: ReadonlySet<string>; readonly scored: (cases: readonly EvalCase[]) => Promise<readonly Group<Metrics>[]> };
+
+export const journey = <S extends string, St>(j: Journey<S, St>): Held => {
+  const ids = new Set(SIZES.flatMap((size) => j.kinds.map((kind) => caseId(j, size, kind))));
+  return {
+    ids,
+    scored: async (cases) => {
       const results: Check[] = [];
       for (const size of SIZES) results.push(...(await at(j, size)));
-      return scoreChecks({ evalId: j.id, candidate: j.candidate, title: j.title, cases, results });
+      return scoreChecks({ evalId: j.id, candidate: j.candidate, title: j.title, cases: cases.filter((c) => ids.has(c.id)), results });
+    },
+  };
+};
+
+/** The eval: every journey it holds at every size, one candidate each (E90: the dial a new folder starts on, and a
+ *  dial that asks). The set is one file, and a case is the journey's whose id it carries — one that is nobody's
+ *  stops the eval, as a case no step noted always failed it. */
+export const runJourneys = (o: { readonly id: string; readonly footer: string; readonly journeys: readonly Held[] }): Promise<void> =>
+  runEval<Metrics>({
+    id: o.id,
+    casesPath: `src/evals/sets/${o.id}.jsonl`,
+    defaultLimit: o.journeys.reduce((n, j) => n + j.ids.size, 0),
+    columns: [OK_COLUMN, { key: 'steps', label: 'steps held', align: 'right' }],
+    footer: o.footer,
+    run: async (cases) => {
+      const stray = cases.find((c) => !o.journeys.some((j) => j.ids.has(c.id)));
+      if (stray !== undefined) throw new Error(`${o.id}: no journey holds the case ${stray.id}`);
+      const groups: Group<Metrics>[] = [];
+      for (const j of o.journeys) groups.push(...(await j.scored(cases)));
+      return groups;
     },
   });
+
+/** The eval of one journey. */
+export const runJourney = <S extends string, St>(j: Journey<S, St> & { readonly footer: string }): Promise<void> => runJourneys({ id: j.id, footer: j.footer, journeys: [journey(j)] });
