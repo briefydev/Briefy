@@ -1065,6 +1065,8 @@ describe('the inspector metadata', () => {
 // Shared original fixture: 12 tasks, eight failed/killed, waiting 10, selected 9, fold 3, widths 0/80;
 // alternating codex/raw-openai, subagent tools, headroom 80%, context 20k steps, cost $0.1 steps, window 200k.
 // The completed-crew twin appends all 12 original done events and clears waiting. Nothing else is retired.
+// 2026-12-05: a stop of yours (`killed by you`) is no failure and leaves the red group (`live.ts factsOf`, its case in
+// `ui/tree.test.ts`), so the eight end on a red check, and the last predicate is named for what it still holds: a failure.
 describe('E33 screen (R11, pain 15, §4a S4)', () => {
   const events = Array.from({ length: 12 }, (_, i): Stamped[] => {
     const taskId = String(i + 1), workerId = `codex-${taskId}`;
@@ -1074,7 +1076,7 @@ describe('E33 screen (R11, pain 15, §4a S4)', () => {
       stamp({ type: 'task.started', taskId, workerId, adapter: i % 2 === 0 ? 'codex' : 'raw-openai', cwd: '/w', rulesHash: 'a', cardHash: 'b', reason: 'headroom 80%', light: false }),
       stamp({ type: 'worker.tool', id: '', taskId, workerId, name: 'searching the codebase', input: {}, parent: `sub-${taskId}` }),
       stamp({ type: 'worker.usage', taskId, workerId, usage: { input: 10, output: 10, cacheRead: 0, cacheWrite: 0 }, contextTokens: 20_000 * (i + 1), costUsd: 0.1 * (i + 1), model: null }),
-      ...(i < 8 ? [stamp({ type: 'task.failed', taskId, message: 'killed by you' }, i + 1)] : []),
+      ...(i < 8 ? [stamp({ type: 'task.failed', taskId, message: 'verifier: test failed' }, i + 1)] : []),
     ];
   }).flat();
   const live: LiveInput = { tree: events.reduce(reduceTree, emptyTree()), waiting: new Set(['10']), stopping: new Set(), now: 12, windowTokens: 200_000, selected: '9', repo: 'p-map', adapters: ['raw-openai', 'raw-ollama'] };
@@ -1094,7 +1096,7 @@ describe('E33 screen (R11, pain 15, §4a S4)', () => {
     expect(failed?.tasks.map((t) => t.id)).toEqual(['1', '2', '3']);
     expect(failed?.note.map((cell) => cell.text).join('')).toContain('5 more');
   });
-  it('a killed task is never drawn as done', () => {
+  it('a failed task is never drawn as done', () => {
     expect(model.groups.filter((g) => g.group === 'done' || g.group === 'ready')).toEqual([]);
     expect(model.groups.find((g) => g.group === 'failed')?.tasks.map((t) => t.id)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8']);
   });
