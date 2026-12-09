@@ -10,10 +10,11 @@
 
 <br>
 
-<img alt="A 44-second film of one real Briefy run. A /plan line is typed; the planner files three tasks; workers build a Vec3 module and a PPM writer; one worker's live pane; its checks, cargo test with 10 passed; a review by another model; the third task building on the first two; the branch merged into main; and the picture the finished ray tracer draws, three shaded spheres on a checkered floor." src="docs/readme/film.svg" width="880">
+<!-- film: the video's link goes on the next line, alone -->
 
-<sub>One real run on a scratch Rust project, filmed from the real client and cut into nine scenes. Each scene shows its
-speed and the run's own clock. Real models did the work. The agent CLI's name is shown as "your agent".</sub>
+<sub>A 65-second film of one real run on a scratch Rust project, filmed from the real client and cut for time. Each part
+shows the run's own clock and its playback speed. Real models did the work. The agent CLI's name is shown as "your
+agent".</sub>
 
 </div>
 
