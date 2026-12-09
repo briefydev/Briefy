@@ -270,16 +270,17 @@ export const titledText = (text: string, titled: Lookup, literals: readonly Span
   let first: Said | null = null;
   const heard: Heard[] = [];
   const refs = [...text.matchAll(WORDED_REF)].filter((m) => !literals.some((s) => m.index >= s.from && m.index < s.to));
-  const again = new Set(refs.map(idOf).filter((id, i, all) => all.indexOf(id) !== i));
   const said = new Set<string>();
   for (const m of refs) {
     const id = idOf(m);
     // **A title is said once** (walk 7, 2026-11-29: one answer drew a goal's 60-character title five times, and
-    // `#24's` as "Fix the lost-update race in src/store.js…'s"): the first mention says the title, with its id where the
-    // answer names it again; a later mention, and an id a possessive follows, stay the short id the answer wrote.
+    // `#24's` as "Fix the lost-update race in src/store.js…'s"): the first mention says the title; a later mention, and
+    // an id a possessive follows, stay the short id the answer wrote. **A later mention never changes an earlier one**:
+    // the first took its id after it — `… (#24)` — once the answer named it again, so a row already drawn was written
+    // over, and the rows under it moved, when the second mention streamed in (`screens/streamed.test.ts`, task row 81).
     const short = said.has(id) || POSSESSIVE.test(text.slice(m.index + m[0].length));
     said.add(id);
-    const { shown, drawn, next } = short ? { shown: m[0], drawn: m[0], next: m.index + m[0].length } : titledMention(text, m, { title: titled(id) || MISSING_TITLE, again: again.has(id) });
+    const { shown, drawn, next } = short ? { shown: m[0], drawn: m[0], next: m.index + m[0].length } : placed(text, m.index + m[0].length, titled(id) || MISSING_TITLE);
     out = short ? out + text.slice(from, m.index) : saidOnce(out + text.slice(from, m.index), shown);
     first ??= { id, from: out.length, to: out.length + shown.length };
     heard.push({ id, shown });
@@ -289,12 +290,6 @@ export const titledText = (text: string, titled: Lookup, literals: readonly Span
   return { text: out + text.slice(from), first, heard };
 };
 const idOf = (m: RegExpMatchArray): string => m[1] ?? m[2] ?? '';
-/** The first mention as its title — with its id after it where the text names it again (`titledText`). */
-const titledMention = (text: string, m: RegExpMatchArray & { readonly index: number }, o: { readonly title: string; readonly again: boolean }): { readonly shown: string; readonly drawn: string; readonly next: number } => {
-  const at = placed(text, m.index + m[0].length, o.title);
-  const ref = m[1] === undefined ? idOf(m) : `#${idOf(m)}`;
-  return o.again && at.drawn !== '' ? { ...at, drawn: `${at.drawn} (${ref})` } : at;
-};
 const POSSESSIVE = /^['’]s\b/u;
 
 /** An id drawn as its `title`, the id's text ending at `after`: the words that show it, what is drawn in the id's place,

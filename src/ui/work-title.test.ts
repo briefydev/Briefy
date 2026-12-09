@@ -135,11 +135,13 @@ describe('what a piece of work is called', () => {
   });
 
   // Walk 7, 2026-11-29: one answer drew a goal's long title five times, and `#24's diff` as "Fix the lost-update race in
-  // src/store.js…'s diff". A title is said once, with its id where the answer names it again; an owner's `'s` keeps the id.
+  // src/store.js…'s diff". A title is said once; a later mention keeps the id the answer wrote, and an owner's `'s` too.
+  // The first mention is never drawn again for a later one: it took `(#24)` after it, and moved rows a streamed answer
+  // had already drawn (`screens/streamed.test.ts`).
   it('says a title once per text and keeps the id a possessive or a later mention says', () => {
     const titled = (id: string): string => ({ '24': 'Fix the lost-update race…', g1: 'add three commands' })[id] ?? '';
     expect(titledText("#24 merged. g1 conflicts. #24 changed store.js, which g1 also saves through; read #24's diff.", titled).text).toBe(
-      "Fix the lost-update race… (#24) merged. add three commands (g1) conflicts. #24 changed store.js, which g1 also saves through; read #24's diff.",
+      "Fix the lost-update race… merged. add three commands conflicts. #24 changed store.js, which g1 also saves through; read #24's diff.",
     );
     expect(titledText("Review #17's summary", titled).text).toBe("Review #17's summary");
     expect(titledText('#24 merged', titled).heard).toEqual([{ id: '24', shown: 'Fix the lost-update race…' }]);
@@ -181,7 +183,7 @@ describe('what a piece of work is called', () => {
   it('titles prose while preserving executable references, code and link destinations', () => {
     const titled = (id: string): string => titleOf(id, AT);
     const said = titledText('goal g187: /merge g187; /resume #2658; /pr --draft g187. See [task #2658](https://example.test/g187#2658), `goal g187`, PR #2658 and g187.ts.\n```\n/merge g187\n```\n#2658 waits.', titled);
-    expect(said.text).toBe('Fix the root cause of ghost workers that read "working" for ever: /merge g187; /resume #2658; /pr --draft g187. See [dark-mode (#2658)](https://example.test/g187#2658), `goal g187`, PR #2658 and g187.ts.\n```\n/merge g187\n```\n#2658 waits.');
+    expect(said.text).toBe('Fix the root cause of ghost workers that read "working" for ever: /merge g187; /resume #2658; /pr --draft g187. See [dark-mode](https://example.test/g187#2658), `goal g187`, PR #2658 and g187.ts.\n```\n/merge g187\n```\n#2658 waits.');
     expect(said.heard.map((h) => h.id)).toEqual(['g187', '2658', '2658']);
     const cells = titledCells([c('t1', 'Run /merge '), c('accent', 'g187'), c('t1', '; task '), c('accent', '#2658')], titled);
     expect(cells.cells.map((cell) => cell.text).join('')).toBe('Run /merge g187; dark-mode');
@@ -270,9 +272,9 @@ describe('what a piece of work is called', () => {
     const rows = wrapRuns([c('t1', named.text)], 12).map((cells) => row('base', cells));
     const heard = heardRows(rows, named.heard);
     const linked = rows.map((r, i) => titledCells(r.cells, () => '', heard[i]).first?.id).filter((id) => id !== undefined);
-    // The title is said once, with its id; the later `#1` is that id, its own press.
-    expect(named.text).toBe('See Research 全部の変更 and design (#1); then Review all results; again #1.');
-    expect(linked).toEqual(['1', '1', '1', '1', '2', '2', '1']);
+    // The title is said once; the later `#1` is its id, its own press.
+    expect(named.text).toBe('See Research 全部の変更 and design; then Review all results; again #1.');
+    expect(linked).toEqual(['1', '1', '1', '2', '2', '1']);
     expect(titledCells([c('t1', 'unrelated research')], () => '', heardRows([row('base', [c('t1', 'unrelated research')])], named.heard)[0]).first).toBeNull();
     const missing = titledText('See g98; then g99.', () => '');
     const missingRows = wrapRuns([c('t1', missing.text)], 8).map((cells) => row('base', cells));
