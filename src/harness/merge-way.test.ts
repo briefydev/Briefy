@@ -139,12 +139,13 @@ const recordingGit = (messages: string[]): typeof inRepo => (cwd, args) => {
   return inRepo(cwd, args);
 };
 
-/** A task whose branch's commits cite "R6, R9. M11.", landed as `kind` with `message` under this repo's own hook. */
-const citedUnderOwnHook = async (kind: Landable['kind'], message: string): Promise<{ readonly repo: string; readonly landed: Landed }> => {
+/** A task whose branch's commits cite "R6, R9. M11.", landed as `kind` with `message` under this repo's own hook, by
+ *  the repo's own git or the one given. */
+const citedUnderOwnHook = async (kind: Landable['kind'], message: string, repoGit = inRepo): Promise<{ readonly repo: string; readonly landed: Landed }> => {
   const r = await readyTask();
   commitMore(r.path, 'R6, R9. M11.');
   withHook(r.repo, OWN_HOOK);
-  const landed = await landWork(gits, r.repo, rowOf(r, kind), { message });
+  const landed = await landWork({ ...gits, repo: repoGit }, r.repo, rowOf(r, kind), { message });
   if (!landed.ok) throw new Error(landed.error);
   return { repo: r.repo, landed: landed.value };
 };
@@ -195,18 +196,14 @@ describe('a landing message the repo’s commit-msg hook refuses', () => {
     ['7', "Land the task's work", 'task'],
     ['g157', "Land the goal's work", 'goal'],
   ] as const)('lands with only what it does, in words, after the hook refuses the short subject: %s', async (id, numbered, kind) => {
-    const r = await readyTask();
-    commitMore(r.path, 'R6, R9. M11.');
-    withHook(r.repo, OWN_HOOK);
     const subject = kind === 'goal' ? `Fix ${vendor}` : `Fixed ${vendor}`;
     const message = `${landingMessage(id, `Fix ${vendor}. Keep #7 and #203 in view.`, kind === 'goal' ? `#7 done: Fixed ${vendor}` : `Fixed ${vendor}`)}\n${BRIEFY_COAUTHOR}`;
     const asked: string[] = [];
-    const landed = await landWork({ ...gits, repo: recordingGit(asked) }, r.repo, rowOf(r, kind), { message });
-    if (!landed.ok) throw new Error(landed.error);
-    expect(lastMessage(r.repo)).toBe(`${numbered}\n\nR6, R9. M11.\n\nBriefy-Task: ${id}\n${BRIEFY_COAUTHOR}`);
-    expect(landed.value.dropped).toEqual(kind === 'goal' ? [subject, `- Fixed ${vendor}`] : [subject]);
+    const { repo, landed } = await citedUnderOwnHook(kind, message, recordingGit(asked));
+    expect(lastMessage(repo)).toBe(`${numbered}\n\nR6, R9. M11.\n\nBriefy-Task: ${id}\n${BRIEFY_COAUTHOR}`);
+    expect(landed.dropped).toEqual(kind === 'goal' ? [subject, `- Fixed ${vendor}`] : [subject]);
     expect(asked.map((m) => m.split('\n')[0])).toEqual([subject, subject, subject, subject, numbered]);
-    expect(existsSync(join(r.repo, 'WORK.md'))).toBe(true);
+    expect(existsSync(join(repo, 'WORK.md'))).toBe(true);
   });
 
   it('under this repo’s own hook: a goal’s merge commit lands with the subject cut to 50, its trace, and the IDs its commits cite', async () => {
