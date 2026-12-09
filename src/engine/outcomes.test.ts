@@ -236,11 +236,20 @@ describe('the review pane, and the two keys that replace three commands', () => 
     expect(frame).toContain('x');
   });
 
-  it('leaves the pane before it merges, so the card it may raise is on a screen you can answer', async () => {
-    const m = await reviewing();
-    m.term.feed('m');
+  /** One press of a key on the pane, and the loop settled after it. */
+  const press = async (m: Mounted, key: string): Promise<void> => {
+    m.term.feed(key);
     m.app.flush();
     await settle();
+  };
+
+  // `m` and `r` cannot be taken back from the pane, so each asks for a second press (`review.ts confirmKey`): the first
+  // only arms it, and nothing reaches the daemon until the same key again.
+  it('leaves the pane before it merges, so the card it may raise is on a screen you can answer', async () => {
+    const m = await reviewing();
+    await press(m, 'm');
+    expect(askedFor(m, 'task.merge')).toEqual([]);
+    await press(m, 'm');
     expect(askedFor(m, 'task.merge')).toEqual([{ taskId: ID }]);
     // The review is a full screen over the cockpit, so a dialog raised while it is up is drawn behind it. The
     // cockpit is back before the merge is asked for.
@@ -249,9 +258,9 @@ describe('the review pane, and the two keys that replace three commands', () => 
 
   it('takes a hunk back with r, as a commit of yours', async () => {
     const m = await reviewing();
-    m.term.feed('r');
-    m.app.flush();
-    await settle();
+    await press(m, 'r');
+    expect(askedFor(m, 'task.reject')).toEqual([]);
+    await press(m, 'r');
     expect(askedFor(m, 'task.reject')).toEqual([{ taskId: ID, file: 'src/limit.ts', lines: HUNKS.hunks[0]?.lines }]);
   });
 
