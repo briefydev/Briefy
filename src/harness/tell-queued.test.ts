@@ -282,10 +282,13 @@ it.each([
     expect(await until(() => (board(b.store, original.id)?.worktree ?? '') === '', 10_000)).toBe(true);
     expect(plainRow(board(b.store, original.id))).toMatchObject({ id: original.id, branch: original.branch, brief: original.brief, state: 'done' });
   };
-  /** Nothing to read: no reviewer is bought, the ending is said, and the checkout goes back with it. */
+  /** Nothing to read: no reviewer is bought, the ending is said, and the checkout goes back with it. The review says
+   *  its own note; then, on full-auto — where a folder nobody dialled is (`shadow.ts DEFAULT_PROFILE`, 2026-12-04) — the
+   *  loop's closing word stands on the row over it (`disposition.ts nobodyRead`). */
   const unread = async (original: CompletedFeedback): Promise<void> => {
     expect(await until(() => !b.tasks.reviewing('1'), 10_000)).toBe(true);
-    expect(board(b.store, '1')?.lastAction).toBe('review: none · no changes to review');
+    expect(seen.flatMap((e) => (e.type === 'task.alert' && e.taskId === '1' && e.kind === 'declared' ? [e.detail] : []))).toContain('review: none · no changes to review');
+    expect(board(b.store, '1')?.lastAction).toBe('handed back — nothing more will happen to this on its own · nothing read this: its branch changes no file · /report 1 has the detail · /drop 1 gives its checkout back');
     expect(calls).toBe(0);
     expect(started).toEqual([]);
     expect(reviews).toEqual([]);

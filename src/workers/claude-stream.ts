@@ -18,7 +18,7 @@ import { planLimitOf } from '../providers/plan-limits.js';
 import { tryCatch } from '../core/result.js';
 import { contextOf, textDelta, thoughtOf, type Thought } from '../providers/claude-session.js';
 import { writingStep, type Writing } from '../providers/calling.js';
-import { cliNaming } from '../providers/claude-own.js';
+import { cliNaming } from '../providers/claude-calls.js';
 import { fetchRefusal } from './fetch-site.js';
 import { denialOf, type SpawnOptions, type WorkerEvent } from './adapter.js';
 import { walledCall } from './jail-calls.js';

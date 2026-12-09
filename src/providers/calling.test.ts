@@ -4,7 +4,7 @@ import type Anthropic from '@anthropic-ai/sdk';
 import { describe, expect, it } from 'vitest';
 import { changeLines, deltaIn, linesIn, ownNaming, writing, wrote, writingStep, type Writing } from './calling.js';
 import { scanned, UNREAD, type Fields } from './partial-json.js';
-import { writtenAs } from './claude-own.js';
+import { writtenAs } from './claude-calls.js';
 import type { StreamEvent } from './types.js';
 import { weighed } from '../harness/speed-fixture.js';
 
