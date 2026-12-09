@@ -188,7 +188,10 @@ describe('a folder that is not a repo', () => {
     const { s, home, bare } = await withBare('bare-slash-plan');
     const filed = filedOn(s);
     const said = await (await bootedOn(s, bare, home))?.front.run(`/plan ${GOAL_LINE}`);
-    expect(said?.ok === true ? said.value.text : '').toBe('this folder is not a git project yet — /init sets one up');
+    // **A refusal, never an answer** (2026-12-10, a fresh install): `/plan` has a surface of its own, so the screen keeps
+    // its answer out of the conversation and only a refusal joins it (`ui/state.ts refused`). Handed down as answer
+    // text, this line was shown nowhere: `/plan <line>` in a new folder did nothing at all.
+    expect(said?.ok === false ? said.error : '').toBe('this folder is not a git project yet — /init sets one up');
     expect(filed()).toEqual([]);
     await s.close();
   });
