@@ -14,12 +14,13 @@
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
 import { constants, type Stats } from 'node:fs';
-import { copyFile, lstat, mkdir, readFile, readdir, readlink, realpath, rm, symlink, writeFile } from 'node:fs/promises';
-import { dirname, isAbsolute, join, normalize, resolve, sep } from 'node:path';
+import { copyFile, lstat, mkdir, readFile, readdir, readlink, rm, symlink, writeFile } from 'node:fs/promises';
+import { dirname, isAbsolute, join, normalize, sep } from 'node:path';
 import type { EventBus } from '../core/events.js';
 import { repoRoot } from '../core/repo.js';
 import { paths } from '../core/paths.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
+import { realOf } from './git-programs.js';
 import { MAX_BYTES, MAX_ENTRIES } from './goal-external-files.js';
 import { holdsAHome } from './shell.js';
 
@@ -80,13 +81,9 @@ const listed = async (root: string, from: string, cap: { readonly entries: numbe
   return (await walk(from)) ? found : null;
 };
 
-const realOr = async (path: string): Promise<string> => {
-  const r = await tryCatch(() => realpath(path));
-  return r.ok ? r.value : resolve(path);
-};
 /** A project root that may be kept and put back: a real folder, none that holds a home, none in Briefy's own home. */
 const keepable = async (root: string): Promise<boolean> => {
-  const [real, own] = await Promise.all([realOr(root), realOr(paths.home)]);
+  const [real, own] = await Promise.all([realOf(root), realOf(paths.home)]);
   return real === root && (await lstatOr(root))?.isDirectory() === true && !(await holdsAHome(real)) && real !== own && !real.startsWith(`${own}${sep}`);
 };
 
@@ -128,7 +125,7 @@ const copied = async (root: string, dir: string, was: ReadonlyMap<string, string
 export const takeSnap = async (cwd: string, now = Date.now()): Promise<Snap | null> => {
   await sweepOld(now);
   const top = await repoRoot(cwd);
-  const root = await realOr(top.ok && top.value !== '' ? top.value : cwd);
+  const root = await realOf(top.ok && top.value !== '' ? top.value : cwd);
   if (!(await keepable(root))) return null;
   const was = await listed(root, '', CLONED);
   if (was === null) return null;
