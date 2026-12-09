@@ -351,6 +351,11 @@ describe('a failing test, put to the throw-probe first', () => {
     const next = await afterRefusal({ ...h, judge, probe, ...(ownCalls === undefined ? {} : { config: () => ({ ownCalls: { [h.repo]: ownCalls } }) }), ...(o.nobody === undefined ? {} : { nobodyAsked: () => true }) }, o.task ?? TASK, { v: o.v ?? red(), report: REPORT }, l);
     return { h, next, asked, l, probedWith };
   };
+  /** Nobody ruled on it: the judge was asked for no recourse, and no supervisor decision was said. */
+  const undecided = (h: Pick<ReturnType<typeof bootHarness>, 'seen'>, asked: ReturnType<typeof judgeSaying>['asked']): void => {
+    expect(asked.recourse).toEqual([]);
+    expect(h.seen.some((e) => e.type === 'supervisor.decided')).toBe(false);
+  };
   /** A runner's own count of a red run that named no failing file (a crash at load, a runner whose files no words
    *  read). */
   const COUNTED = 'ℹ tests 1\nℹ pass 0\nℹ fail 1';
@@ -586,11 +591,7 @@ describe('a failing test, put to the throw-probe first', () => {
   });
 
   it.each(['on', 'off'] as const)('reachable with own-calls %s: back to the worker with the lines it reached, the round counted, and the judge never asked', async (ownCalls) => {
-    const h = bootHarness();
-    const { judge, asked } = unjudged();
-    const { probe, asked: probedWith } = probing([REACHED]);
-    const l = fresh();
-    const next = await afterRefusal({ ...h, judge, probe, config: () => ({ ownCalls: { [h.repo]: ownCalls } }) }, TASK, { v: red(), report: REPORT }, l);
+    const { next, asked, l, probedWith } = await probedOn([REACHED], { ownCalls });
     expect(probedWith).toEqual([[{ name: 'test', failing: ['sum.test.mjs'] }]]);
     expect('retry' in next && next.retry).toContain('The throw-probe’s note: sum.test.mjs reached the change at sum.mjs:3 — green on the base, red with the change');
     expect(l.retries).toBe(1);
@@ -905,8 +906,7 @@ describe('a failing test, put to the throw-probe first', () => {
       expect('outcome' in again && !again.outcome.ok && again.outcome.error).toBe(`verifier: test failed — red with no failing test file named, and its retry is spent: ${v.checks[0]?.evidence.split('\n').join(' · ') ?? ''}`);
       // One that named no file is never probed: there is nothing to probe it with.
       expect(probedWith).toEqual([]);
-      expect(asked.recourse).toEqual([]);
-      expect(h.seen.some((e) => e.type === 'supervisor.decided')).toBe(false);
+      undecided(h, asked);
     }
   });
 
@@ -930,8 +930,7 @@ describe('a failing test, put to the throw-probe first', () => {
     const { h, next, asked, probedWith } = await probedOn([ZERO], { v: red([{ name: 'e2e', ok: false, evidence: COUNTED }]), nobody: true });
     expect(probedWith).toEqual([[{ name: 'test', failing: ['sum.test.mjs'] }]]);
     expect('outcome' in next && !next.outcome.ok && next.outcome.error).toBe(`held: test, e2e unresolved — sum.test.mjs: 0 hits from 2 throws planted in the changed lines (0 passed, 1 failed with them in); e2e: ${NONE_NAMED}`);
-    expect(asked.recourse).toEqual([]);
-    expect(h.seen.some((e) => e.type === 'supervisor.decided')).toBe(false);
+    undecided(h, asked);
   });
 
   it('inconclusive with someone to ask: the owner’s card carries the evidence, and their word decides', async () => {

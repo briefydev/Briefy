@@ -171,6 +171,16 @@ const counts = (w: ReturnType<typeof observing>) => ({
   fast: w.fast.mock.calls.length, slow: w.slow.mock.calls.length,
   alone: w.alone.mock.calls.length, started: w.started.mock.calls.length,
 });
+/** What one red commit healed once leaves counted: its scoped run and its run alone once each, the slow verdict read
+ *  three times, one heal started. */
+const ONE_HEAL = { fast: 1, slow: 3, alone: 1, started: 1 };
+
+/** What each row filed asks for, as its brief says it. */
+const askedOf = (w: ReturnType<typeof observing>): readonly string[] => {
+  const rows = w.h.store.tasks();
+  if (!rows.ok) throw rows.error;
+  return rows.value.map((r) => parseBriefLine(r.brief).task);
+};
 
 /** End a heal with durable completion evidence before the next observation. */
 const endHeal = (h: ReturnType<typeof bootHarness>, id: string, state: 'done' | 'failed' = 'done'): void => {
@@ -281,7 +291,7 @@ describe('slow observations of main', () => {
       expect(brief).toContain('do not rerun this check');
       expect(brief).toContain('That verdict and the log paths in it are host-only proof, not for you to read');
       expect(lastSaid(w.h.seen)).toContain('healing it in #1');
-      expect(counts(w)).toEqual({ fast: 1, slow: 3, alone: 1, started: 1 });
+      expect(counts(w)).toEqual(ONE_HEAL);
       const executable = w.fast.mock.calls[0]?.[2].checks.map((c) => c.name);
       expect(executable).toEqual(expect.arrayContaining(['test', 'lint', 'typecheck']));
       expect(executable).not.toContain('full');
@@ -424,7 +434,7 @@ describe('slow observations of main', () => {
     expect(mainWatch.healerOf(w.h.store, missing)).toBe('1');
     const task = w.h.store.task('1');
     expect(task.ok && parseBriefLine(task.value?.brief ?? '').task).toContain(`Run only them: \`never execute this '${missing}'\``);
-    expect(counts(w)).toEqual({ fast: 1, slow: 3, alone: 1, started: 1 });
+    expect(counts(w)).toEqual(ONE_HEAL);
   });
 
   it('names an unmatched alone-red file in the red commit’s one heal beside a matched one', async () => {
@@ -435,7 +445,7 @@ describe('slow observations of main', () => {
     w.alone.mockResolvedValue(files);
     await w.tick(3);
     expect([mainWatch.healerOf(w.h.store, 'src/a.test.ts'), mainWatch.healerOf(w.h.store, missing)]).toEqual(['1', '1']);
-    expect(counts(w)).toEqual({ fast: 1, slow: 3, alone: 1, started: 1 });
+    expect(counts(w)).toEqual(ONE_HEAL);
   });
 
   it('keeps one main repair for six affected files through restart, naming another cause in that run in the same heal', async () => {
@@ -448,9 +458,7 @@ describe('slow observations of main', () => {
     await w.tick();
     // One red commit, one open fixer: the heal names both causes.
     expect(w.started).toHaveBeenCalledTimes(1);
-    const rows = w.h.store.tasks();
-    if (!rows.ok) throw rows.error;
-    expect(rows.value.map((r) => parseBriefLine(r.brief).task)).toEqual([
+    expect(askedOf(w)).toEqual([
       expect.stringMatching(/❯ setup src\/setup\.ts:8:1[\s\S]*❯ other src\/schema\.ts:8:1/u),
     ]);
     const remaining = 'src/b.test.ts';
@@ -480,10 +488,9 @@ describe('one red commit', () => {
     w.alone.mockResolvedValue(['src/a.test.ts']);
     await w.tick(3);
     expect(w.started).toHaveBeenCalledTimes(1);
-    const rows = w.h.store.tasks();
-    if (!rows.ok) throw rows.error;
-    expect(rows.value).toHaveLength(1);
-    expect(parseBriefLine(rows.value[0]?.brief ?? '').task).toMatch(/`test` fails[\s\S]*`dup` fails/u);
+    const asked = askedOf(w);
+    expect(asked).toHaveLength(1);
+    expect(asked[0] ?? '').toMatch(/`test` fails[\s\S]*`dup` fails/u);
     filing.land();
     await claim;
   });

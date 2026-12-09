@@ -93,7 +93,11 @@ const started = async (adapter: typeof claudeCodeKeyAdapter, checkpoint = true, 
   const cwd = await fixtureRepo({ 'a.txt': 'a\n', ...files }, 'base');
   // A task on your key is the old way, said off at boot: it follows the chat onto the key (task row 125), and with own
   // calls on, the default since the owner's decision 1 (2026-11-16), no chat runs on a key, so the key takes no task.
-  const b = await mustBoot({ adapters: [adapter], turnMs: TURN_MS, cwd, db: ':memory:', auth: { ...NO_AUTH, messagesKey: 'sk-ant-test' }, preferred: null, workers: 'cold', tests: 'off', ownCalls: 'off' });
+  // The dial is said, with someone there to answer: a folder nobody dialled is on full-auto (`shadow.ts DEFAULT_PROFILE`,
+  // 2026-12-04), where the first task on a CLI version Briefy was not shipped tested on waits for Briefy's own check
+  // of its controls (`route-proof.ts`). This SDK stand-in ends a turn only on an interrupt, so that check ran its whole
+  // two minutes before task 7's first turn — past every case's time here.
+  const b = await mustBoot({ adapters: [adapter], turnMs: TURN_MS, cwd, db: ':memory:', auth: { ...NO_AUTH, messagesKey: 'sk-ant-test' }, preferred: null, workers: 'cold', tests: 'off', ownCalls: 'off', dial: 'auto-edits' });
   const failed: string[] = [];
   b.bus.subscribe((e: Stamped) => {
     if (e.type === 'task.failed' && e.taskId === '7') failed.push(e.message);

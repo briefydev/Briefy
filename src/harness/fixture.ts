@@ -41,8 +41,9 @@ export const EVERY_DIAL = ['manual', 'auto-edits', 'full-auto', 'plan'] as const
  *  `front.run` reads it this way and two had written it out identically (R7). */
 export const turnText = (r: Result<{ readonly text: string }, string>): string => (r.ok ? r.value.text : r.error);
 
-/** A front with nothing signed in, on a throwaway repo: the offline front answers, and no vendor is paid for a test. */
-export const offlineFront = async (o: Pick<BootOptions, 'ownCalls'> = {}): Promise<Booted> => {
+/** A front with nothing signed in, on a throwaway repo: the offline front answers, and no vendor is paid for a test.
+ *  `dial`: a position the dial was moved to, for a case about shadow — a folder nobody dialled is never in it. */
+export const offlineFront = async (o: Pick<BootOptions, 'ownCalls' | 'dial'> = {}): Promise<Booted> => {
   const r = await bootFront({ cwd: await tempRepo(), db: ':memory:', preferred: null, auth: { ...NO_AUTH, codexLogin: false }, ...o });
   if (!r.ok) throw new Error(r.error);
   return r.value;

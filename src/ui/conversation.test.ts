@@ -37,7 +37,7 @@ describe('chat reflow on resize', () => {
   const look = { depth: 'truecolor', theme: 'clay' } as const;
   const title = 'Research and design only; attend to the complete retry and recovery behavior in every client';
   const failure = "goal g165 failed — the goal branch fails its own checks: test ✗ (FAIL src/harness/front-wake.test.ts > the goal news > names a waiting goal · AssertionError: expected 'g11 waits on #166' to be 'goal g11 waits on #166')";
-  const shownFailure = "planned work failed — the goal branch fails its own checks: test ✗ (FAIL src/harness/front-wake.test.ts > the goal news > names a waiting goal · AssertionError: expected 'planned work (g11) waits on planned work (#166)' to be 'goal g11 waits on #166')";
+  const shownFailure = "planned work failed — the goal branch fails its own checks: test ✗ (FAIL src/harness/front-wake.test.ts > the goal news > names a waiting goal · AssertionError: expected 'planned work waits on planned work' to be 'goal g11 waits on #166')";
   const news = (words: string): Screen => ({
     ...initial('front'),
     lines: [{ kind: 'note', text: `event: ${words}`, news: 't1', seq: 1 }, { kind: 'reply', turnId: 't1', text: words, done: true, seq: 2 }],
@@ -663,8 +663,8 @@ describe('chat reflow on resize', () => {
                                ││                                                                                           │ 
                                ││ ✕ planned work failed — the goal branch fails its own checks: test ✗ (FAIL                │ 
                                ││   src/harness/front-wake.test.ts > the goal news > names a waiting goal ·                 │ 
-                               ││   AssertionError: expected 'planned work (g11) waits on planned work (#166)' to be 'goal  │ 
-                               ││   g11 waits on #166')                                                                     │ 
+                               ││   AssertionError: expected 'planned work waits on planned work' to be 'goal g11 waits on  │ 
+                               ││   #166')                                                                                  │ 
                                ││                                                                                           │ 
                                ││                                                                                           │ 
                                ││╭─────────────────────────────────────────────────────────────────────────────────────────╮│ 
@@ -704,7 +704,7 @@ describe('chat reflow on resize', () => {
                                ││                                                                                                         ││                                                                 │
                                ││ ✕ planned work failed — the goal branch fails its own checks: test ✗ (FAIL                              ││                                                                 │
                                ││   src/harness/front-wake.test.ts > the goal news > names a waiting goal · AssertionError: expected      ││                                                                 │
-                               ││   'planned work (g11) waits on planned work (#166)' to be 'goal g11 waits on #166')                     ││                                                                 │
+                               ││   'planned work waits on planned work' to be 'goal g11 waits on #166')                                  ││                                                                 │
                                ││                                                                                                         ││                                                                 │
                                ││                                                                                                         ││                                                                 │
                                ││╭───────────────────────────────────────────────────────────────────────────────────────────────────────╮││                                                                 │
@@ -743,8 +743,8 @@ describe('chat reflow on resize', () => {
                                ││   its own checks: test ✗ (FAIL                    │ 
                                ││   src/harness/front-wake.test.ts > the goal news  │ 
                                ││   > names a waiting goal · AssertionError:        │ 
-                               ││   expected 'planned work (g11) waits on planned   │ 
-                               ││   work (#166)' to be 'goal g11 waits on #166')    │ 
+                               ││   expected 'planned work waits on planned work'   │ 
+                               ││   to be 'goal g11 waits on #166')                 │ 
                                ││                                                   │ 
                                ││                                                   │ 
                                ││╭─────────────────────────────────────────────────╮│ 

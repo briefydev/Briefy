@@ -157,7 +157,11 @@ describe('a folder that is not a repo', () => {
     const cards = declining(s);
     const a = await attach(s.repos, bare, home);
     expect(a.repo).not.toBe('');
-    const said = await s.repos.of(a.folder)?.front.run('add a README to this folder', AS_TASK);
+    // Asked below full-auto: on full-auto, where a new folder starts (the owner, 2026-12-04), nobody is asked and the
+    // first commit is made unasked (`offer-init.ts unaskedFor`).
+    const there = s.repos.of(a.folder);
+    there?.tasks.setProfile('auto-edits');
+    const said = await there?.front.run('add a README to this folder', AS_TASK);
     expect(cards).toHaveLength(1);
     const text = said?.ok === true ? said.value.text : '';
     expect(text).not.toContain('not started');
@@ -184,7 +188,10 @@ describe('a folder that is not a repo', () => {
     const { s, home, bare } = await withBare('bare-slash-plan');
     const filed = filedOn(s);
     const said = await (await bootedOn(s, bare, home))?.front.run(`/plan ${GOAL_LINE}`);
-    expect(said?.ok === true ? said.value.text : '').toBe('this folder is not a git project yet — /init sets one up');
+    // **A refusal, never an answer** (2026-12-10, a fresh install): `/plan` has a surface of its own, so the screen keeps
+    // its answer out of the conversation and only a refusal joins it (`ui/state.ts refused`). Handed down as answer
+    // text, this line was shown nowhere: `/plan <line>` in a new folder did nothing at all.
+    expect(said?.ok === false ? said.error : '').toBe('this folder is not a git project yet — /init sets one up');
     expect(filed()).toEqual([]);
     await s.close();
   });

@@ -32,8 +32,16 @@ const roomBefore = async (who: string, real: RealToken): Promise<{ readonly api:
   return { api, m };
 };
 
+/** Everything told to the thread so far, done there: a revoke or a key's change takes hold on the thread as it reads it,
+ *  and the thread reads what it is told in order — so a proxy made after them listens only once they are done. */
+const settled = async (): Promise<void> => {
+  const egress = egressThrough(() => Promise.resolve(false), { tokens: true, tunnels: 1 });
+  await egress.listening?.();
+  egress.close?.();
+};
+
 /** A proxy whose policy answers `said` — refuses every host, unless told — each ask kept; listening, and `who`'s
- *  `name:password`. */
+ *  `name:password`, known on the thread. */
 const proxyFor = async (who: string, said: () => Promise<boolean> = () => Promise.resolve(false)): Promise<{ readonly egress: Egress; readonly asks: EgressAsk[]; readonly port: number; readonly user: string }> => {
   const asks: EgressAsk[] = [];
   const egress = egressThrough(
@@ -46,6 +54,9 @@ const proxyFor = async (who: string, said: () => Promise<boolean> = () => Promis
   const port = (await egress.listening?.()) ?? 0;
   const via = new URL(egress.env(who)['HTTPS_PROXY'] ?? '');
   expect(via.port).toBe(String(port));
+  // `env` tells the thread this worker's password by message and does not wait (`egress-link.ts`): a connection made at
+  // once can be read there first, as no one's — refused off the list with nothing asked (Linux, 2026-12-09).
+  await settled();
   return { egress, asks, port, user: `${via.username}:${via.password}` };
 };
 
@@ -62,14 +73,6 @@ const unhandledIn = async (run: () => Promise<void>): Promise<readonly unknown[]
     process.off('unhandledRejection', heard);
   }
   return unhandled;
-};
-
-/** Everything told to the thread so far, done there: a revoke or a key's change takes hold on the thread as it reads it,
- *  and the thread reads what it is told in order — so a proxy made after them listens only once they are done. */
-const settled = async (): Promise<void> => {
-  const egress = egressThrough(() => Promise.resolve(false), { tokens: true, tunnels: 1 });
-  await egress.listening?.();
-  egress.close?.();
 };
 
 describe('the egress thread', () => {

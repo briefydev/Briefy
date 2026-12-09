@@ -10,9 +10,9 @@
 // set, so a worker writing *through* the link is refused by the kernel (E55, M11.1) — the link never punctures it.
 //
 // **A spare gets a clone instead** (task row 7, 2026-09-26). A link is read-only to the worker, and more writes
-// into an installed folder than `npm install`: Vite keeps its cache in `node_modules/.vite`, cargo builds into
-// `target`, and through a link every one of them is refused (the films measured it: Vite 8 answered 504 for every
-// dependency, `harness/throwaway.ts`). A copy-on-write clone — APFS's clonefile, a reflink on Linux — is the
+// into an installed folder than `npm install`: Vite keeps its cache in `node_modules/.vite`, and through a link
+// every one of them is refused (the films measured it: Vite 8 answered 504 for every dependency,
+// `harness/throwaway.ts`). A copy-on-write clone — APFS's clonefile, a reflink on Linux — is the
 // checkout's own and costs no disk until something is written into it; it costs time, seconds for a large
 // `node_modules`, so it is made for a spare, in the background, and a checkout made on the path of a task still
 // links. Where the disk cannot clone, a spare links too. A clone is a snapshot: one the developer has installed
@@ -35,8 +35,10 @@ import type { Compiled } from '../memory/compile.js';
 const run = promisify(execFile);
 
 /** Where a package manager puts what it installed. Only names, never globs: a link is cheap, a wrong link is a
- *  worker editing the wrong tree. */
-const INSTALLED = new Set(['node_modules', '.venv', 'venv', 'vendor', 'target', '.bundle', '.tox', '.gradle']);
+ *  worker editing the wrong tree. **cargo's `target` is not one** (2026-12-10): it is what a build writes, every
+ *  time, and a build through a link is refused in the jail — a goal's checkout got the repo's as a link, its own
+ *  `cargo test` could not open the build lock, and finished work read as `cargo test ✗`. A checkout builds its own. */
+const INSTALLED = new Set(['node_modules', '.venv', 'venv', 'vendor', '.bundle', '.tox', '.gradle']);
 
 /** Whether git ignores this name. A directory git already ignores is one git cannot see through the link
  *  either, so a worker's `git add -A` can never commit it and a diff can never contain it. Anything git tracks

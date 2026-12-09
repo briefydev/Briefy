@@ -5,6 +5,7 @@ import type { ProposalInput } from './kinds.js';
 import { neverPaths, neverRules } from '../harness/never.js';
 import { whyOf } from '../harness/why.js';
 import { createCurator } from './curator.js';
+import { memoryRef } from './rules.js';
 
 describe('curator', () => {
   it('writes new facts, refuses exact repeats, supersedes corrections, keeps digit changes distinct', () => {
@@ -195,9 +196,10 @@ describe('curator', () => {
     const theirs = createCurator(store, bus, '/repos/b');
     const kept = theirs.propose({ text: 'the deploy key lives in ~/.ssh/payments_ed25519', kind: 'project', tags: [], source: 'user' });
     const id = kept.ok ? kept.value.id : 0;
-    // An id is small and the store reuses them, so one typed in the wrong repo used to reach straight in.
-    expect(whyOf(store, String(id), '/repos/a')).toBeNull();
-    expect(whyOf(store, String(id), '/repos/b')).not.toBeNull();
+    // An id is small and the store reuses them, so one typed in the wrong repo used to reach straight in. A kept line's
+    // id is typed `m1` (`rules.ts memoryIdOf`, walk 7): a bare `1` is a task's, and names no memory row in either repo.
+    expect(whyOf(store, memoryRef(id), '/repos/a')).toBeNull();
+    expect(whyOf(store, memoryRef(id), '/repos/b')).not.toBeNull();
     const crossed = mine.forget(id);
     expect(crossed.ok).toBe(false);
     expect(crossed.ok ? '' : crossed.error).toContain('/repos/b');

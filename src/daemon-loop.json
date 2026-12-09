@@ -39,7 +39,7 @@
   "src/harness/merge-way.ts": {"fs": 1},
   "src/harness/never.ts": {"fs": 1},
   "src/harness/offer-init.ts": {"fs": 1},
-  "src/harness/own-door.ts": {"fs": 9},
+  "src/harness/own-door.ts": {"fs": 8},
   "src/harness/page-look.ts": {"fs": 1},
   "src/harness/permissions.ts": {"fs": 3},
   "src/harness/pr-app.ts": {"fs": 2},

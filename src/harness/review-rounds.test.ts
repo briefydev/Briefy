@@ -91,6 +91,16 @@ const rounds = (unasked?: number) => {
   const row = (id: string) => { const r = taskIn(h.store, id); if (r === undefined) throw new Error('missing task'); return r; };
   return { h, decisions, more, filed, said, repaired, once, row, goesOn: (id: string, found: readonly At[]) => decisions.continues(row(id), found) };
 };
+/** `body` run where, at the default of two unasked rounds, one task was repaired once and its second verdict has just
+ *  left the same must-fix standing, owing no decision. */
+const afterSecondVerdict = (body: (r: ReturnType<typeof rounds> & { readonly id: string }) => void): void => {
+  const r = rounds(2);
+  const id = r.once([at('a.ts')]);
+  try {
+    r.said(id, 2, [at('a.ts')]);
+    body({ ...r, id });
+  } finally { ended(r.h, r.decisions); }
+};
 
 it('asks after a repair that made no progress, and goes on after one that did', async () => {
   const { h, decisions, filed, said, repaired, row } = rounds();
@@ -146,29 +156,23 @@ it('at the default buys one repair, and asks the owner about whatever its verdic
 // A re-check that could not be made files the old must-fixes again, word for word, and owes no decision. At the default
 // it is the second verdict, where a third round used to be free to read the fix it left.
 it('holds no read back for a verdict that owed no decision, once: a read that fails again asks', () => {
-  const { h, decisions, said, once, row } = rounds(2);
-  const id = once([at('a.ts')]);
-  try {
-    said(id, 2, [at('a.ts')]);
+  afterSecondVerdict(({ h, decisions, said, row, id }) => {
     expect([decisions.allowed(row(id), 3), decisions.hold(row(id)), h.asker.pending()]).toEqual([false, false, []]);
     // A read that fails the same way again asks, as every verdict past the unasked rounds does.
     said(id, 3, [at('a.ts')]);
     expect([decisions.hold(row(id)), h.asker.pending().length]).toEqual([true, 1]);
-  } finally { ended(h, decisions); }
+  });
 });
 
 // The second read, 2026-12-03: a verdict sent for a fix under three rounds, the daemon stopped before its session took
 // the findings up, and it came back at two. No round was left to take them in, and nothing said so.
 it('after a restart, asks about feedback nobody took up where no round is left to take it in', () => {
-  const { h, decisions, more, said, once } = rounds(2);
-  const id = once([at('a.ts')]);
-  try {
-    said(id, 2, [at('a.ts')]);
+  afterSecondVerdict(({ h, decisions, more, id }) => {
     h.store.updateTask(id, { lastAction: `${REVIEW_FEEDBACK} pending` });
     const before = h.asker.pending().length;
     decisions.recover();
     expect([before, more.mock.calls.length, h.asker.pending().length]).toEqual([0, 0, 1]);
-  } finally { ended(h, decisions); }
+  });
 });
 
 it('a granted round whose re-check could not be made brings the card back with no word of a stuck repair', async () => {

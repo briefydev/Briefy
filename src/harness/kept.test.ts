@@ -21,6 +21,8 @@ const green: Check = { name: 'render', ok: true, evidence: 'rendered' };
  *  as a path on this machine. */
 const AT = join(SHA.slice(0, 2), SHA, 'final.mp4');
 const copyIn = (store: string): string => join(store, AT);
+/** The film as a check says it kept: its path, its fingerprint, its size, and where the store has it. */
+const KEPT = { path: VIDEO, sha256: SHA, bytes: BYTES.length, at: AT };
 
 /** A checkout the render has run in, and an empty store: `made` is what the run left at the declared path — the file,
  *  nothing, a link to a file outside, a second name of a file outside, or the file in a folder that is a link out. */
@@ -44,7 +46,7 @@ describe('a check keeps the files it makes', () => {
   it('copies a declared file into the store under its fingerprint and names it on the check', async () => {
     const t = await rendered('the file');
     const kept = await keeping(t.cwd, render, green, { store: t.store });
-    expect(kept).toEqual({ ...green, kept: [{ path: VIDEO, sha256: SHA, bytes: BYTES.length, at: AT }] });
+    expect(kept).toEqual({ ...green, kept: [KEPT] });
     // The verdict's event carries it, so the store holds which file this exact run made.
     expect(verifiedCheck(kept).kept).toEqual(kept.kept);
     expect(await readFile(copyIn(t.store), 'utf8')).toBe(BYTES);
@@ -92,7 +94,7 @@ describe('a check keeps the files it makes', () => {
     expect(await keeping(t.cwd, { name: 'lint' }, green, { store: t.store, config })).toBe(green);
     expect((await keeping((await rendered('nothing')).cwd, render, green, { store: t.store, config })).ok).toBe(true);
     await writeFile(config, JSON.stringify({ off: [] }));
-    expect((await keeping(t.cwd, render, green, { store: t.store, config })).kept).toEqual([{ path: VIDEO, sha256: SHA, bytes: BYTES.length, at: AT }]);
+    expect((await keeping(t.cwd, render, green, { store: t.store, config })).kept).toEqual([KEPT]);
   });
 });
 
@@ -112,7 +114,7 @@ describe('a kept film is measured before it is kept', () => {
       if (program === 'ffmpeg') await writeFile(args.at(-1) ?? '', 'a picture');
       return program === 'ffmpeg' ? { ok: true, out: '', said: '' } : reads(3)();
     };
-    expect((await keeping(t.cwd, declared, green, { store: t.store, probe })).kept).toEqual([{ path: VIDEO, sha256: SHA, bytes: BYTES.length, at: AT, facts: FILM, sheet: join(dirname(AT), 'sheet.png') }]);
+    expect((await keeping(t.cwd, declared, green, { store: t.store, probe })).kept).toEqual([{ ...KEPT, facts: FILM, sheet: join(dirname(AT), 'sheet.png') }]);
     // Both programs were given one room under the store's parts, and the copy in it: never the checkout, never the place it is kept.
     const [reader, maker] = ran;
     expect(ran.map((one) => one.program)).toEqual(['ffprobe', 'ffmpeg']);
@@ -125,7 +127,7 @@ describe('a kept film is measured before it is kept', () => {
   it('keeps a measured film with no sheet where none could be made', async () => {
     const t = await rendered('the file');
     const probe = (program: string) => (program === 'ffmpeg' ? Promise.resolve({ ok: false, out: '', said: 'ffmpeg: not found' }) : reads(3)());
-    expect((await keeping(t.cwd, declared, green, { store: t.store, probe })).kept).toEqual([{ path: VIDEO, sha256: SHA, bytes: BYTES.length, at: AT, facts: FILM }]);
+    expect((await keeping(t.cwd, declared, green, { store: t.store, probe })).kept).toEqual([{ ...KEPT, facts: FILM }]);
   });
 
   it('leaves a film another task kept where a later keeping of the same bytes is refused', async () => {
@@ -149,7 +151,7 @@ describe('a kept film is measured before it is kept', () => {
 
   it('keeps a film that declares no measure where there is no reader, with none said', async () => {
     const t = await rendered('the file');
-    expect((await keeping(t.cwd, render, green, { store: t.store, probe: noReader })).kept).toEqual([{ path: VIDEO, sha256: SHA, bytes: BYTES.length, at: AT }]);
+    expect((await keeping(t.cwd, render, green, { store: t.store, probe: noReader })).kept).toEqual([KEPT]);
   });
 });
 

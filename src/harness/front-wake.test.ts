@@ -39,7 +39,8 @@ describe('what the daemon wakes the front with', () => {
     const accepted = stamped({ type: 'task.review-accepted', taskId: '7', reviewTaskId: '9', adapter: 'reviewer', upTo: 'tip', followups: '#12', findings: [{ path: 'save.ts', line: 9, severity: 'must-fix', claim: 'shutdown loses updates' }] });
     expect(wakeLine(accepted)).toBe('owner accepted 1 must-fix on #7; follow-up tasks #12 — the review findings remain open there');
     expect(formOf(accepted)).toMatchObject({ verb: 'owner accepted', task: '7', result: '1 must-fix remain open in follow-up tasks #12' });
-    const tree = reduceTree(emptyTree(), accepted);
+    // Only the daemon makes a row (`ui/tree.ts filed`, 2026-12-09): the acceptance is said on the row its filing made.
+    const tree = [stamped({ type: 'task.created', taskId: '7', brief: 'save on shutdown', compiled: null }), accepted].reduce(reduceTree, emptyTree());
     expect(tree.tasks['7']?.lastAction).toBe('Owner accepted open findings; follow-up tasks #12');
     expect(REPLAYED_EVENTS).toContain(accepted.type);
   });

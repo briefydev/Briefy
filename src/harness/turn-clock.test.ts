@@ -242,7 +242,7 @@ it('stops fallthrough after two silent attempts and retains the charge on owner 
       close: nothing, interrupt: nothing, startup: () => 'opening worker thread and executor',
       async *send(_input: string, signal?: AbortSignal): AsyncGenerator<WorkerEvent> {
         sent.push(o.adapter);
-        await new Promise((resolve) => { signal?.addEventListener('abort', resolve, { once: true }); });
+        await waitForAbort(signal);
         yield { type: 'error', message: 'interrupted' };
       },
     },

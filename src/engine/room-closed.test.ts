@@ -21,15 +21,18 @@ const inRoom = async (detail: string): Promise<ReturnType<typeof mount>> => {
   return m;
 };
 
-/** In the room, its bar standing on its state: the keys are its CLI's. */
+/** In the room, the keys its CLI's: the bar says the way back, as it does while a terminal holds them. */
 const shownIn = async (detail: string): Promise<ReturnType<typeof mount>> => {
   const m = await inRoom(detail);
-  await until(() => m.frame().includes(YOUR_TURN));
+  await until(() => m.frame().includes(WAY_BACK));
   return m;
 };
 
-/** The bar's head over a room at its own prompt (`status.ts ROOM_WORDS`): its fact, where `ctrl+q briefy` stood (slice 6a). */
+/** The bar's head over a room at its own prompt (`status.ts ROOM_WORDS`): its fact. */
 const YOUR_TURN = '#110 your turn';
+/** The one key the bar says, while a terminal holds the keys (the owner, 2026-11-28, `status.ts leaveHint`): kept after
+ *  the room's state as the bar narrows (`cockpit-bar.ts WAITING_LADDER`), so it stands alone at eighty columns. */
+const WAY_BACK = 'ctrl+q to Briefy';
 
 /** The next key typed goes into the room's CLI, not Briefy's composer. */
 const takesTheKey = async (m: ReturnType<typeof mount>): Promise<void> => {
@@ -56,13 +59,19 @@ describe('a room whose CLI closes under your keys', () => {
 
 // The owner, 2026-10-01: "i see worker composer disabled? … then what is the point of showing the composer?"
 describe('a room you are in', () => {
-  it('has the dock as its state under it — no line to type on, no dial, no key prose — and takes your first key', async () => {
+  it('has the dock as its state under it — no line to type on, no dial, no key but the way back — and takes your first key', async () => {
     const m = await shownIn('idle · your turn');
     const shown = m.frame();
-    expect(shown).toContain(YOUR_TURN);
-    expect(shown).not.toContain('ctrl+q');
+    // No key prose but the way back, said once.
+    expect(shown).toContain(WAY_BACK);
+    expect(shown.split('ctrl+')).toHaveLength(2);
     expect(shown).not.toContain('Message #110');
     expect(shown).not.toContain('shift+tab');
+    // With room for both, its state stands beside the way back.
+    m.term.resize({ cols: 140, rows: 40 });
+    await until(() => m.frame().includes(YOUR_TURN));
+    expect(m.frame()).toContain(YOUR_TURN);
+    expect(m.frame()).toContain(WAY_BACK);
     // Its keys are the room's from the first one, before its first screen has come.
     await takesTheKey(m);
   });
@@ -107,7 +116,7 @@ describe('a room’s tab is its CLI', () => {
     await until(() => m.fake.calls.filter((c) => c === 'task.attach').length >= 2);
     m.fake.emit(reading(5, 'resuming'));
     m.fake.emit(reading(6, 'idle · your turn'));
-    await until(() => m.frame().includes(YOUR_TURN));
+    await until(() => m.frame().includes(WAY_BACK));
     await takesTheKey(m);
   });
 

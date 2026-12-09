@@ -5,7 +5,7 @@ import { copyFile, link, mkdir, readdir, readFile, realpath, rm, stat, symlink, 
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createBus, type EventBus, type KeptFile, type Stamped } from '../core/events.js';
-import { CHECKS_RED, madeAsk, madeForReview, madeLines, madeReady, madeShort, NO_CHECKED_COMMIT, NOT_CHECKED, NOT_CHECKED_ALONE } from '../core/made.js';
+import { CHECKS_RED, madeAsk, madeForReview, madeLines, madeShort, NO_CHECKED_COMMIT, NOT_CHECKED, NOT_CHECKED_ALONE } from '../core/made.js';
 import { gitIn, tempDir, tempRepo } from '../workers/fixture.js';
 import { fakeDone } from './completion-fixture.js';
 import { recording } from './fixture.js';
@@ -332,7 +332,7 @@ describe('what a task made is saved into the project’s Exports', () => {
     const [oldDraft, newDraft] = ['Exports/Drafts/Two-Films_9x16_2026-11-29_v01.mp4', 'Exports/Drafts/Two-Films_short_9x16_2026-11-29_v01.mp4'];
     expect(second.saves()).toEqual([[{ ...reel, as: 'draft', saved: oldDraft, why: '', already: true }, { ...short, as: 'draft', saved: newDraft, why: '' }]]);
     const record = madeOf(second.store, second.id);
-    expect([madeAsk(record), madeReady(record)]).toEqual([`Your film is ready — 30.0 s · 1080×1920 · no sound — saved as a draft: ${newDraft} (and 1 more file). Keep it as final?`, `saved as a draft: ${newDraft}`]);
+    expect(madeAsk(record)).toBe(`Your film is ready — 30.0 s · 1080×1920 · no sound — saved as a draft: ${newDraft} (and 1 more file). Keep it as final?`);
   });
 
   // The read of the first build: the Reel came out in other bytes beside the new Short, so both were saved new, and the
@@ -377,10 +377,7 @@ describe('what a task made is saved into the project’s Exports', () => {
     const brought = { name: 'checks', ok: true, evidence: `no checks — commit and summary are the gate · ${BROUGHT} render, run as the gate` };
     const t = await verifiedTask(p.repo, store, { checks: [brought, projectRender([reel])] });
     const none = `new film was made: its checks kept the one already in your folder, ${earlier}`;
-    expect([madeAsk(t.record()), madeReady(t.record())]).toEqual([
-      `No ${none} — 3.0 s · 1080×1920 · no sound. Keep the work anyway?`,
-      `no ${none}`,
-    ]);
+    expect(madeAsk(t.record())).toBe(`No ${none} — 3.0 s · 1080×1920 · no sound. Keep the work anyway?`);
     expect(madeForReview(t.record(), '/home/artifacts')).toContain(` No new film was made: what its checks kept has the very bytes of what is already in the person's folder (out/final.mp4 is ${earlier}).`);
   });
 

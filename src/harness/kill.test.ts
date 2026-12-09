@@ -53,12 +53,13 @@ const noStarts = (seen: readonly Stamped[]): readonly Stamped[] => seen.filter((
 const endings = (seen: readonly Stamped[]): readonly string[] => seen.filter((e) => e.type === 'task.failed' && e.taskId === '1').map((e) => (e.type === 'task.failed' ? e.message : ''));
 
 /** Start it, stop it **while its worker boots**, and wait for it to be over. The kill waits for the pool to be
- *  asked: one that lands before that is a kill on a queued task, which is the last block's subject. */
-const killedRun = async (b: Booted, runner: TaskRunner): Promise<Result<unknown, string>> => {
+ *  asked: one that lands before that is a kill on a queued task, which is the last block's subject. `door`: the door
+ *  the stop came through, where it names one. */
+const killedRun = async (b: Booted, runner: TaskRunner, door?: string): Promise<Result<unknown, string>> => {
   const booting = untilEvent(b, (e) => e.type === 'task.alert' && e.detail === WARMING);
   const running = runner.run('1', 'do a thing', 'implement');
   await booting;
-  runner.kill('1');
+  runner.kill('1', door);
   return running;
 };
 
@@ -220,11 +221,7 @@ describe('a live worker asked to stop', () => {
   });
   it('says a stop Briefy made while its worker was starting as Briefy’s, never yours (g305)', async () => {
     const { b, seen, runner } = await twoSilent();
-    const booting = untilEvent(b, (e) => e.type === 'task.alert' && e.detail === WARMING);
-    const running = runner.run('1', 'do a thing', 'implement');
-    await booting;
-    runner.kill('1', 'stopped by Briefy: its early review no longer wanted');
-    await running;
+    await killedRun(b, runner, 'stopped by Briefy: its early review no longer wanted');
     await b.stop();
     expect(endings(seen)).toEqual(['stopped by Briefy: its early review no longer wanted']);
   });
@@ -249,9 +246,10 @@ const askingRung = (before: () => void = () => undefined): Rung => {
 
 type Asking = { readonly b: Booted; readonly seen: readonly Stamped[]; readonly runner: TaskRunner };
 
-/** The two silent models under a supervisor that asks before the task starts — what the owner's task #2 had. */
+/** The two silent models under a supervisor that asks before the task starts — what the owner's task #2 had. Below
+ *  full-auto, where a new folder starts (the owner, 2026-12-04) and nobody is asked before a start (`never.ts nobodyAskedFor`). */
 const twoSilentAsking = async (rung: Rung, adapters: readonly WorkerAdapter[] = [silent('raw-openai'), silent('raw-ollama')]): Promise<Asking> => {
-  const b = await bootWithoutOwnCalls({ adapters, supervisor: [rung] });
+  const b = await bootWithoutOwnCalls({ adapters, supervisor: [rung], dial: 'auto-edits' });
   if (!b.runner) throw new Error('no runner');
   const seen: Stamped[] = [];
   b.bus.subscribe((e) => {

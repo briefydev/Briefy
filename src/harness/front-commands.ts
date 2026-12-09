@@ -179,7 +179,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   },
   '/plan': (o, _front, rest) => {
     const planned = o.tasks.plan(rest.join(' '), undefined, o.parentRequest);
-    return planned.ok ? planned.value.ack : planned.error;
+    return planned.ok ? planned.value.ack : err(planned.error);
   },
   '/memory': (o, _front, rest) => {
     const kind = asKind(rest[0] ?? '');

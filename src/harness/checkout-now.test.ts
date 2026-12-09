@@ -1,8 +1,8 @@
 // The checkout in one line (S6/S62, S16): the branch, its commit, its upstream as last fetched, the tree, a merge.
+import { describe, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
 import { checkoutLine, UNSAFE_CHECKOUT } from './checkout-now.js';
 import { commitAll, gitIn, headSha, tempDir, tempRepo } from '../workers/fixture.js';
 
