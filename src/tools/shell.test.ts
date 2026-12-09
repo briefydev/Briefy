@@ -75,6 +75,9 @@ const dialAt = (profile: Profile): Partial<ToolContext> => {
   return { tasks: { ...base.tasks, profile: () => profile, shadow: () => ({ state: 'live', line: '', mayConfirm: false }) } };
 };
 
+/** The pid a started program's answer names (`running on, pid N: …`). */
+const pidOf = (r: Awaited<ReturnType<typeof shell.invoke>>): number => Number(/pid (\d+)/u.exec(r.ok ? String(r.value) : '')?.[1]);
+
 describe('the shell tool', () => {
   onHost('runs one line in the repo’s folder and answers what it printed, or how it ended', async () => {
     const dir = await folder();
@@ -89,7 +92,7 @@ describe('the shell tool', () => {
   onHost('starts a command that keeps running, answers its pid at once, leaves it running, and stops it when asked', async () => {
     const ctx = toolCtx(await folder());
     const r = await shell.invoke({ command: 'sleep 30', background: true }, ctx);
-    const pid = Number(/pid (\d+)/u.exec(r.ok ? String(r.value) : '')?.[1]);
+    const pid = pidOf(r);
     // At once, by the command itself: answered while the 30 s sleep it started is still alive, not after it ended.
     expect(r).toEqual({ ok: true, value: `running on, pid ${String(pid)}: shell with stop: ${String(pid)} stops it` });
     expect(() => signalPid(pid, 0)).not.toThrow();
@@ -108,7 +111,7 @@ describe('the shell tool', () => {
   onHost('kills a program that ignores the stop, and says so only once it has ended', async () => {
     const ctx = toolCtx(await folder()), command = "trap '' TERM; while :; do sleep 1; done";
     const r = await shell.invoke({ command, background: true }, { ...ctx, turnLine: command });
-    const pid = Number(/pid (\d+)/u.exec(r.ok ? String(r.value) : '')?.[1]);
+    const pid = pidOf(r);
     expect(await shell.invoke({ command: `kill ${String(pid)}`, stop: pid }, ctx)).toEqual({ ok: true, value: `killed pid ${String(pid)} and what it started: it did not end when told to stop` });
     expect(() => signalPid(pid, 0)).toThrow();
   });
