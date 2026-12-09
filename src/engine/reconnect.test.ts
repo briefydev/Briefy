@@ -51,6 +51,8 @@ const mortal = (o: { readonly pending?: readonly (typeof CARD)[]; readonly tail?
 };
 
 const session = (client: Client): ReturnType<typeof sessionOn> => sessionOn(client, { repo: '/a', candidate: 'fake:a', adapters: [] });
+/** The status bar's word for a session: what the person reads while the daemon is gone, busy or stopped. */
+const bar = (s: ReturnType<typeof session>): string => statusLineOf(s.state(), liveInputOf(s.state(), { windowTokens: 1, alive: false }, 0)).subject.head;
 
 /** Polled until true, or thrown at after half a second: the reconnect tries every 5 ms here. */
 const POLL = { timeout: 500, interval: 5 };
@@ -187,7 +189,6 @@ describe('createReconnect', () => {
     const r = createReconnect(holder, { session: s, again: () => Promise.resolve(next()), say: (t) => { said.push(t); }, settle: () => { settled += 1; }, everyMs: 5, ...o });
     return { first, holder, s, said, settled: () => settled, stop: r.stop };
   };
-  const bar = (s: ReturnType<typeof session>): string => statusLineOf(s.state(), liveInputOf(s.state(), { windowTokens: 1, alive: false }, 0)).subject.head;
 
   // The walk, 2026-12-08: Briefy's own dropped check was offered in the deck as `queued · #2`. A removed row is not
   // fetched again, so the state it left with is stale; the board hides it, and the deck now follows the board.
@@ -696,12 +697,11 @@ describe('a stop you asked for', () => {
     const cards = (): readonly string[] => s.state().screen.questions.map((q) => q.questionId);
     return { s, asked, said, cards, frames: () => frames, stop: r.stop };
   };
-  const head = (s: ReturnType<typeof session>): string => statusLineOf(s.state(), liveInputOf(s.state(), { windowTokens: 1, alive: false }, 0)).subject.head;
 
   it('puts its card in front of one the stopped daemon left, and never says the stop as a failed link', async () => {
     const w = knocking(STOPPED_ON_PURPOSE);
     await until(() => w.cards().length === 2);
-    expect([w.cards(), head(w.s), w.said]).toEqual([[STOPPED_CARD, CARD.questionId], WAS_STOPPED, []]);
+    expect([w.cards(), bar(w.s), w.said]).toEqual([[STOPPED_CARD, CARD.questionId], WAS_STOPPED, []]);
     // Drawn when it goes up: one frame for the socket's death, one for the card — the repeat walk (2026-11-28) had
     // the card up and the screen still saying "reconnecting" until a key was pressed. Later knocks draw nothing.
     const drawn = w.frames();
@@ -714,7 +714,7 @@ describe('a stop you asked for', () => {
     const w = knocking(STOPPED_ON_PURPOSE);
     await until(() => w.cards().includes(STOPPED_CARD));
     expect(answeredHere(w.s, { questionId: STOPPED_CARD, answer: 'S' })).toBe(true);
-    expect([w.cards(), head(w.s)]).toEqual([[CARD.questionId], GONE]);
+    expect([w.cards(), bar(w.s)]).toEqual([[CARD.questionId], GONE]);
     await until(() => w.cards().includes(STOPPED_CARD));
     // One knock carried the start; the card came back only after the two knocks its start was given.
     const at = w.asked.findIndex((o) => o?.start === 'now');
@@ -727,7 +727,7 @@ describe('a stop you asked for', () => {
   it('says nothing of a stop for a daemon that only died', async () => {
     const w = knocking('ECONNREFUSED');
     await until(() => w.asked.length >= 3);
-    expect([w.cards(), head(w.s), starts(w.asked), w.frames()]).toEqual([[CARD.questionId], GONE, 0, 1]);
+    expect([w.cards(), bar(w.s), starts(w.asked), w.frames()]).toEqual([[CARD.questionId], GONE, 0, 1]);
     w.stop();
   });
 });
