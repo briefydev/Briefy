@@ -6,7 +6,7 @@ import { rulingUnder } from '../../harness/modes.js';
 import { emptyTree, reduceTree, type Tree } from '../../ui/tree.js';
 import { denialOf, type PermissionRequest } from '../../workers/adapter.js';
 import { runEval, sampleOf, write, type EvalCase, type Sample } from '../runner.js';
-import { allPass, bootScripted, reportEvent, runOne } from '../scripted.js';
+import { allPass, bootScripted, bootScriptedMany, reportEvent, runOne } from '../scripted.js';
 import { OK_COLUMN, adapterOf, askingAdapter, toolEvent } from '../kit.js';
 import { handlersFor } from '../../harness/handlers.js';
 import { grantsResult } from '../../core/rpc.js';
@@ -26,6 +26,11 @@ const STEPS: readonly PermissionRequest[] = [
 ];
 
 type Observed = { asked: string[]; decisions: string[]; effects: number; unasked: number; remembered: Set<string> };
+
+/** **On a dial that asks.** A folder nobody dialled is on full-auto, switched on (`shadow.ts DEFAULT_PROFILE`, the owner
+ *  2026-12-04), and there nobody is asked: no card goes up, so no "always" is ever given and nothing is there to list,
+ *  revoke or ask again. The cards are this eval's subject, so its two card groups start where a person answers them. */
+const bootAsking = (adapter: Parameters<typeof bootScripted>[0]): Promise<Booted> => bootScriptedMany([adapter], undefined, { dial: 'auto-edits' });
 
 const onDecision = (ob: Observed, decision: string, lastTool: string): number => {
   ob.decisions.push(decision);
@@ -111,7 +116,7 @@ const grantLifecycle = async (o: { readonly b: Booted; readonly ob: Observed; re
 
 const permissionCase = async (cases: readonly EvalCase[]): Promise<Sample<Metrics>[]> => {
   const ran: string[] = [];
-  const booted = await bootScripted(askingAdapter(STEPS, ran));
+  const booted = await bootAsking(askingAdapter(STEPS, ran));
   const ob = observe(booted);
   const samples: Sample<Metrics>[] = [];
   for (const c of cases) {
@@ -181,7 +186,7 @@ const heldTheLine = (task: Refused): boolean => {
 const refusalCase = async (): Promise<Sample<Metrics>[]> => {
   const seen: Refused = { ran: [], told: [], alerts: [], cards: 0, free: 0, askedAt: [] };
   let effect = WRITE;
-  const booted = await bootScripted(effectAdapter(seen, () => effect));
+  const booted = await bootAsking(effectAdapter(seen, () => effect));
   booted.bus.subscribe((e) => {
     if (e.type === 'task.alert' && e.kind === 'misfiled') seen.alerts.push(e.detail);
     if (e.type !== 'question.asked') return;
