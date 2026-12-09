@@ -4,7 +4,7 @@
 // and the daemon side is the real dialer, on its sealed socket (hosted relay, 2026-10-01), over the real router of
 // a scripted boot. The relay cannot read a sealed call, so what cannot be undone is the daemon's to refuse.
 import { onceIn } from '../../harness/once.js';
-import { bootScripted, OK_COLUMN, allPass, quietWorker, ratio, runEval, sampleOf, sequential, summarize, type EvalCase, type Sample, write } from '../kit.js';
+import { bootScripted, OK_COLUMN, allPass, observed, quietWorker, ratio, runEval, sampleOf, sequential, summarize, type EvalCase, type Sample, write } from '../kit.js';
 import { RELAY, relayPath, type RelayAnswer } from '../../core/relay.js';
 import { localRelay, phoneCall, TEST_TOKENS } from '../../harness/relay-fixture.js';
 import { handlersFor } from '../../harness/handlers.js';
@@ -24,20 +24,16 @@ type World = { readonly url: string; readonly call: (method: string, params: unk
 
 /** A scripted daemon, its router, a relay on a free port, and the dialer between them. */
 const world = async (): Promise<World> => {
-  const b = await bootScripted(quietWorker(), await tempRepo());
+  const { b, seen } = observed(await bootScripted(quietWorker(), await tempRepo()));
   const relay = await localRelay();
   const { handlers } = handlersFor(b);
-  const asked: string[] = [];
-  b.bus.subscribe((e) => {
-    if (e.type === 'question.asked') asked.push(e.questionId);
-  });
   const dial = startRelayDial({ url: relay.url, id: ID, ...TEST_TOKENS, token: TEST_TOKENS.daemonToken, bus: b.bus, route: (method) => handlers.get(method) ?? null, log: () => undefined, once: onceIn(b.store) });
   await new Promise((resolve) => setTimeout(resolve, POLL_SETTLE_MS));
   return {
     url: relay.url,
     call: (method, params, key = TEST_TOKENS.phoneToken) => phoneCall(relay.url, ID, { id: `${method}-${String(Date.now())}-${String(Math.random())}`, method, params }, key),
     ask: () => b.asker.ask('may the worker run npm install?', ['allow', 'deny']),
-    asked: () => asked,
+    asked: () => seen.flatMap((e) => (e.type === 'question.asked' ? [e.questionId] : [])),
     stop: async () => {
       dial.stop();
       await relay.close();

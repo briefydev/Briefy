@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBus } from '../core/events.js';
-import { bareMadeRepo, madeIn, quietWorker, readyToMerge, untilEvent } from './kit.js';
+import { bareMadeRepo, madeIn, observed, quietWorker, readyToMerge, untilEvent } from './kit.js';
 import { bootScripted } from './scripted.js';
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -88,12 +88,10 @@ it('lists the files a run made in a folder that match, and none of git’s own',
 it('makes a plain folder a repo with no card, and its workers start', async () => {
   const bare = mkdtempSync(join(tmpdir(), 'briefy-bare-'));
   writeFileSync(join(bare, 'notes.txt'), 'a plain folder\n');
-  const b = await bootScripted(quietWorker(), bare);
-  const asked: string[] = [];
-  b.bus.subscribe((e) => { if (e.type === 'question.asked') asked.push(e.text); });
+  const { b, seen } = observed(await bootScripted(quietWorker(), bare));
   try {
     expect([b.repo, Boolean(b.runner)]).toEqual(['', false]);
     await bareMadeRepo(b, bare);
-    expect([b.repo !== '', Boolean(b.runner), existsSync(join(bare, '.git')), asked]).toEqual([true, true, true, []]);
+    expect([b.repo !== '', Boolean(b.runner), existsSync(join(bare, '.git')), seen.flatMap((e) => (e.type === 'question.asked' ? [e.text] : []))]).toEqual([true, true, true, []]);
   } finally { await b.stop(); }
 });
