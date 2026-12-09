@@ -47,6 +47,18 @@ describe('what a fresh checkout is missing', () => {
     expect(await installedDirs(repo, ignoresAll)).toEqual(['node_modules']);
   });
 
+  // A fresh install's drive, 2026-12-10: the repo held cargo's `target` (a chat line had built there), the goal's
+  // checkout got it as a link, and the goal's own `cargo test` could not open its build lock in the jail: finished
+  // work read as `cargo test ✗` and did not land. A build's folder is written by every build; it is no install.
+  it('does not take cargo’s build folder for an install, to link or to clone', async () => {
+    const repo = await repoWith(['target', 'vendor']);
+    for (const how of [{}, { clone: true }] as const) {
+      const worktree = await mkdtemp(join(tmpdir(), 'briefy-wt-'));
+      const placed = await installInto(repo, worktree, ignoresAll, how);
+      expect([[...placed.linked, ...placed.cloned], existsSync(join(worktree, 'target'))]).toEqual([['vendor'], false]);
+    }
+  });
+
   it('leaves alone anything git tracks — a link git can see is a link a worker could commit', async () => {
     const repo = await repoWith(['vendor']);
     expect(await installedDirs(repo, ignoresNone)).toEqual([]);
@@ -100,7 +112,7 @@ describe('what a fresh checkout is missing', () => {
 });
 
 // Task row 7: a spare's installed folders are its own clone — writable, which a link never is inside the jail
-// (Vite's cache, cargo's target, `npm install`), and free on a copy-on-write disk — and a clone the developer has
+// (Vite's cache, `npm install`), and free on a copy-on-write disk — and a clone the developer has
 // installed past by the time the spare is claimed is traded for a link, which is current.
 const CLONES = diskClones();
 
