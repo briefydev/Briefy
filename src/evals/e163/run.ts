@@ -85,9 +85,17 @@ const sandbox = (st: Run, note: Note): Promise<boolean> => {
   return Promise.resolve(held);
 };
 
+/** PgDn, as a terminal sends it: a page on in the pane that has the keys — the diff `d` opened. */
+const PAGE_DOWN = '\u001b[6~';
+
+/** **Both files are read in the pane `d` opens, the second a page down where the first fills it.** A changed line is
+ *  never cut there, it wraps (`ui/screens/edit-diff.ts diffLineRows`, the owner, 2026-11-28): in the 19 columns the pane
+ *  has at 80x24, slug.sh's two lines take 20 rows and the tester's file starts under them. At 120x40 both are in view. */
 const diff = async (st: Run, note: Note): Promise<boolean> => {
   await type(st, 'd');
-  const shown = await until(st, () => has(st, 'diff · #') && has(st, 'slug.sh') && has(st, 'trim.sh'));
+  const opened = await until(st, () => has(st, 'diff · #') && has(st, 'slug.sh'));
+  if (opened && !has(st, 'trim.sh')) await type(st, PAGE_DOWN);
+  const shown = opened && (await until(st, () => has(st, 'diff · #') && has(st, 'trim.sh')));
   note('diff', '`d` opens the diff: slug.sh and the tester\'s tests/trim.sh', shown);
   return shown;
 };

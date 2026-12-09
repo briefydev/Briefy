@@ -173,13 +173,13 @@ export const createDryRun = (d: DryRunDeps): DryRun => {
     await putAway(was);
   };
 
-  /** The live run's folder gets the scripted worker. **Any other folder of the runs' boots signed out, with no worker**
-   *  (walk 6, 2026-11-29): an ended run's repo that came back up booted on the real login and looked up models and quota
-   *  for six minutes. Nothing booted there can spend. */
+  /** The live run's folder gets the scripted worker, on a dial that waits for the `m` its sixth caption asks for: on the
+   *  default, full-auto, the task merged itself a second after the review and emptied the diff `d` had opened (E163, 2026-12-09).
+   *  **Any other folder of the runs' boots signed out, with no worker** (walk 6, 2026-11-29): an ended run's repo that came back up booted on the real login and looked up models and quota for six minutes. Nothing booted there can spend. */
   const bootFor = (cwd: string): Partial<BootOptions> => {
     if (folder !== '' && sameKey(cwd, folder)) return { adapters: [dryRunAdapter((p) => {
       told(p);
-    })], supervisor: [{ name: 'dry-run:tester', ask: (input) => Promise.resolve(ok(dryRunReview(input))) }], auth: NOTHING_SIGNED_IN, preferred: null, tests: 'on' };
+    })], supervisor: [{ name: 'dry-run:tester', ask: (input) => Promise.resolve(ok(dryRunReview(input))) }], auth: NOTHING_SIGNED_IN, preferred: null, tests: 'on', dial: 'auto-edits' };
     return owns(cwd) ? { adapters: [], supervisor: [], auth: NOTHING_SIGNED_IN, preferred: null } : {};
   };
 
