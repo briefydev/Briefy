@@ -13,12 +13,19 @@ const harness = (answers: readonly Result<Called, string>[]) => {
   const call = (i: CallInput): Promise<Result<Called, string>> => { asked.push(i.diff); return Promise.resolve(answers[n++] ?? ok(FOUND)); };
   return { asked, kill, early: createEarlyReview({ call, kill }) };
 };
+/** The question `+a` asked early for task 1, as its checks begin. */
+const askEarly = (h: ReturnType<typeof harness>): void => { h.early.start('1', () => Promise.resolve(input('+a'))); };
+/** That question asked early and again at the task's end, which must be answered FOUND: the harness it ran on. */
+const sameQuestion = async (answers: readonly Result<Called, string>[]): Promise<ReturnType<typeof harness>> => {
+  const h = harness(answers);
+  askEarly(h);
+  expect(await h.early.answer('1', input('+a'), '')).toEqual(ok(FOUND));
+  return h;
+};
 
 describe('the quick review asked while the checks run', () => {
   it('the same question, answered: the end takes it, with no second ask and nothing stopped', async () => {
-    const h = harness([ok(FOUND)]);
-    h.early.start('1', () => Promise.resolve(input('+a')));
-    expect(await h.early.answer('1', input('+a'), '')).toEqual(ok(FOUND));
+    const h = await sameQuestion([ok(FOUND)]);
     expect(h.asked).toEqual(['+a']);
     expect(h.kill).not.toHaveBeenCalled();
   });
@@ -32,9 +39,7 @@ describe('the quick review asked while the checks run', () => {
     expect(h.kill).toHaveBeenCalledExactlyOnceWith('9', expect.any(String));
   });
   it('an early ask that failed is never the answer: the end asks again', async () => {
-    const h = harness([err('a passing network fault'), ok(FOUND)]);
-    h.early.start('1', () => Promise.resolve(input('+a')));
-    expect(await h.early.answer('1', input('+a'), '')).toEqual(ok(FOUND));
+    const h = await sameQuestion([err('a passing network fault'), ok(FOUND)]);
     expect(h.asked).toEqual(['+a', '+a']);
   });
   it('a dropped or replaced start is no longer live, and its job is stopped even when filed after the stop', () => {
@@ -61,15 +66,16 @@ describe('the quick review asked while the checks run', () => {
 describe('what the end is told', () => {
   it('the end waits on an early ask only where one stands and asked something', async () => {
     const h = harness([ok(FOUND)]);
-    expect(await h.early.waits('1')).toBe(false);
+    const waits = (): Promise<boolean> => h.early.waits('1');
+    expect(await waits()).toBe(false);
     h.early.start('1', () => Promise.resolve(null));
-    expect(await h.early.waits('1')).toBe(false);
-    h.early.start('1', () => Promise.resolve(input('+a')));
-    expect(await h.early.waits('1')).toBe(true);
+    expect(await waits()).toBe(false);
+    askEarly(h);
+    expect(await waits()).toBe(true);
     await h.early.answer('1', input('+a'), '');
-    expect(await h.early.waits('1')).toBe(false);
-    h.early.start('1', () => Promise.resolve(input('+a')));
+    expect(await waits()).toBe(false);
+    askEarly(h);
     h.early.drop('1');
-    expect(await h.early.waits('1')).toBe(false);
+    expect(await waits()).toBe(false);
   });
 });

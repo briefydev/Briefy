@@ -55,6 +55,19 @@ const replayed = (rec: ReturnType<typeof recovery>, job: ReviewerJob & Required<
   rec.d.review.mockImplementation(async (_of, jobs) => { answers.push(await replayFindings(job, jobs)); });
   return answers;
 };
+/** A task filed in `state` on `branch`, with a quick review's answer saved for it over saved-base..saved-head. */
+const answeredEarly = (brief: string, state: TaskRow['state'], branch: string) => {
+  const r = reviewerHarness({ word: 'on', answer: JSON.stringify({ findings: [FOUND] }) });
+  const target = filedTask(r.h, brief, { state, branch, base: 'task-base' });
+  return { r, target, id: save(r.job, row(r.h.store, target), { base: 'saved-base', head: 'saved-head', answer: 'findings' }) };
+};
+/** …whose reviewer job had started when the daemon restarted on it. */
+const cutByRestart = (...task: Parameters<typeof answeredEarly>): ReturnType<typeof answeredEarly> => {
+  const saved = answeredEarly(...task);
+  started(saved.r.h.store, saved.id);
+  afterRestart(saved.r.h.store, saved.r.h.bus, '', undefined);
+  return saved;
+};
 
 describe('review recovery dispatch', () => {
   it('returns a saved spend refusal without starting a replacement or waiting again', async () => {
@@ -74,11 +87,7 @@ describe('review recovery dispatch', () => {
   });
   // 2026-12-04: a quick review asked while the checks ran (`review-early.ts`), cut by a restart, is never a verdict.
   it('never publishes a saved answer for a task the restart left unfinished, and marks its job asked again', async () => {
-    const r = reviewerHarness({ word: 'on', answer: JSON.stringify({ findings: [FOUND] }) });
-    const target = filedTask(r.h, 'early handoff', { state: 'running', branch: 'b', base: 'task-base' });
-    const id = save(r.job, row(r.h.store, target), { base: 'saved-base', head: 'saved-head', answer: 'findings' });
-    started(r.h.store, id);
-    afterRestart(r.h.store, r.h.bus, '', undefined);
+    const { r, target, id } = cutByRestart('early handoff', 'running', 'b');
     expect(row(r.h.store, target).state).toBe('paused');
     const publish = vi.fn(() => Promise.resolve()), check = vi.fn(() => Promise.resolve(ok(true)));
     await savedReview({ store: r.h.store, bus: r.h.bus, jobFor: () => r.job, publish, check, missed: vi.fn() })(row(r.h.store, target), [row(r.h.store, id)]);
@@ -87,19 +96,13 @@ describe('review recovery dispatch', () => {
     expect(row(r.h.store, id).summary).toBe(ASKED_AGAIN);
   });
   it.each([['running', 'failed'], ['done', 'queued']] as const)('at boot, an untaken quick review for a task left %s ends as %s', (state, ends) => {
-    const r = reviewerHarness({ word: 'on', answer: JSON.stringify({ findings: [FOUND] }) });
-    const target = filedTask(r.h, 'early handoff', { state, branch: 'b', base: 'task-base' });
-    const id = save(r.job, row(r.h.store, target), { base: 'saved-base', head: 'saved-head', answer: 'findings' });
+    const { r, id } = answeredEarly('early handoff', state, 'b');
     expect(untaken(row(r.h.store, id))).toBe(true);
     endLeftShortJobs(r.h.store, r.h.bus);
     expect(row(r.h.store, id).state).toBe(ends);
   });
   it.each([true, false])('checks the saved immutable diff before replaying a review (changed: %s)', async (changed) => {
-    const r = reviewerHarness({ word: 'on', answer: JSON.stringify({ findings: [FOUND] }) });
-    const target = filedTask(r.h, 'blocked handoff', { state: 'done', branch: 'advanced-branch', base: 'task-base' });
-    const id = save(r.job, row(r.h.store, target), { base: 'saved-base', head: 'saved-head', answer: 'findings' });
-    started(r.h.store, id);
-    afterRestart(r.h.store, r.h.bus, '', undefined);
+    const { r, target, id } = cutByRestart('blocked handoff', 'done', 'advanced-branch');
     const git = vi.spyOn(results, 'git').mockImplementation((_repo, args) => Promise.resolve(ok(args[0] === 'rev-parse' ? 'saved-base\nsaved-head' : changed ? '0\t0\tsrc/a.ts\0' : '')));
     const publish = vi.fn(() => Promise.resolve());
     const replay = savedReview({ store: r.h.store, bus: r.h.bus, jobFor: () => r.job, publish, check: (task, input) => reviewWork({ ...r.h, repo: '' }, task, input), missed: vi.fn() });
