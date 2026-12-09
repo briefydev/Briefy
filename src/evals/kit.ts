@@ -171,8 +171,8 @@ export const runningRows = (b: Booted): number => {
 };
 
 /** A scripted boot on a store file, review off: what an eval that restarts a daemon needs twice. `more` is the
- *  planner, the supervisor rungs and the machine's load a case names, where it names them. */
-export const bootOn = async (repo: string, db: string, adapters: readonly WorkerAdapter[], more: Pick<BootOptions, 'planner' | 'supervisor' | 'load'> = {}): Promise<Booted> => {
+ *  planner, the supervisor rungs, the machine's load and the dial a case names, where it names them. */
+export const bootOn = async (repo: string, db: string, adapters: readonly WorkerAdapter[], more: Pick<BootOptions, 'planner' | 'supervisor' | 'load' | 'dial'> = {}): Promise<Booted> => {
   const b = await mustBoot({ cwd: repo, db, workers: 'cold', adapters, preferred: null, auth: NO_AUTH, ...more });
   await b.tasks.setReviewMode('off');
   return b;

@@ -55,17 +55,22 @@ const stateOf = (b: Booted, id: string): { readonly state: string; readonly summ
 };
 
 /** One daemon killed and booted again, and the tree a client that arrives afterwards would hold: the board
- *  first, then the tail over it — `session.ts`'s own two steps, in its own order. */
+ *  first, then the tail over it — `session.ts`'s own two steps, in its own order.
+ *
+ *  **On a dial that asks.** A folder nobody dialled is on full-auto, switched on (`shadow.ts DEFAULT_PROFILE`, the owner
+ *  2026-12-04), and there the restart carries the task on by itself (`restart.ts goOn`): the pause it wrote is lifted
+ *  before any client reads it. Every other dial leaves it for the owner's `/resume`, which is what these screens say. */
+const ASKS = { dial: 'auto-edits' } as const;
 const restarted = async (): Promise<Restarted> => {
   const repo = await tempRepo();
   const db = join(await mkdtemp(join(tmpdir(), 'briefy-e137-')), 'store.sqlite');
-  const first = await bootOn(repo, db, [slowWorker(LEG_MS)]);
+  const first = await bootOn(repo, db, [slowWorker(LEG_MS)], ASKS);
   const id = '1';
   first.store.ensureTask(id, LINE, 'implement');
   first.tasks.start(id, LINE, 'implement');
   for (let i = 0; i < POLLS && runningRows(first) === 0; i += 1) await sleep(SETTLE_MS);
   // The daemon dies here: no stop, no cleanup — the store is what a SIGKILL leaves behind.
-  const b = await bootOn(repo, db, [slowWorker(LEG_MS)]);
+  const b = await bootOn(repo, db, [slowWorker(LEG_MS)], ASKS);
   const { rows, replay } = await fetchAll(clientOn(handlersFor(b).handlers));
   return { b, id, tree: replay.reduce(reduceTree, restoreTree(rows)), replay };
 };
