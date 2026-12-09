@@ -339,7 +339,9 @@ describe('review jobs on the existing worker path', () => {
 
   // Everything after a review brief's `Spec:` took the spec's 800-token cap unless a worker wrote the spec, so a long
   // spec Briefy wrote pushed the diff and the answer instructions out of the quick review's brief (`spec.ts REVIEW_HEAD`).
-  it('keeps the diff and the answer instructions whole beside a long writer-less spec, and caps only the spec', async () => {
+  // The spec is whole as well: its own cap dropped lines from its end, the owner's Done-when among them, without a word,
+  // so it carries no cap now (the owner, 2026-12-05, `brief.ts WHOLE`).
+  it('keeps the diff and the answer instructions whole beside a long writer-less spec, and the spec whole too', async () => {
     const r = reviewerHarness({ word: 'on', answer: ANSWER });
     const line = 'divide safely\nDone when: dividing by zero is refused';
     const doneWhen = Array.from({ length: 80 }, (_, i) => `case ${String(i)} returns its exact quotient without rounding`);
@@ -350,7 +352,8 @@ describe('review jobs on the existing worker path', () => {
     expect(built.text).toContain(`The diff:\n${diff}`);
     expect(built.text).toContain('Return one report with the requested findings in report.findings and the check source in report.review_check.');
     expect(built.droppedItems['review']).toEqual([]);
-    expect(built.droppedItems['spec']?.length).toBeGreaterThan(0);
+    expect(built.droppedItems['spec']).toEqual([]);
+    expect(built.text).toContain(doneWhen.at(-1));
     // A full session's asks sit after the spec in the same way.
     expect(buildBrief(r.h.store, { line: reviewLineOf({ id: '7', brief, base: 'abc' }), mode: 'review' }).text).toContain('Done when: findings listed by severity with file:line, and review_check source or a specific reason no check can run returned in the same report');
   });
