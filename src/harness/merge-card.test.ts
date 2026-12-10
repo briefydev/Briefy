@@ -108,6 +108,20 @@ describe('/merge on a dirty tree asks once, and the answer carries the merge', (
     expect(git(r.repo, ['log', '--format=%s', '-n', '5'])).toContain(commitMessage(`task #${r.id}`));
   });
 
+  // The developer drive, 2026-12-10: "commit" put an untracked scratch file into history beside the edit.
+  it('commits your edits and leaves untracked files the merge does not write where they are', async () => {
+    const r = await merging('commit', { before: (t) => {
+      writeFileSync(join(t.repo, 'scratch.txt'), 'scratch\n');
+      mkdirSync(join(t.repo, 'notes'));
+      writeFileSync(join(t.repo, 'notes', 'a.md'), 'a note\n');
+    } });
+    landed(r);
+    expect(r.cards[0]?.costs['commit']).toMatch(/^commits 1 path on \S+ as .*, leaves notes\/.*scratch\.txt untracked as they are, then merges$/u);
+    expect(git(r.repo, ['status', '--porcelain']).trim().split('\n')).toEqual(['?? notes/', '?? scratch.txt']);
+    expect(git(r.repo, ['log', '--name-only', '--format=', '-n', '5'])).not.toMatch(/scratch\.txt|notes\//u);
+    expect(readFileSync(join(r.repo, 'MINE.md'), 'utf8')).toBe(HALF);
+  });
+
   it('sets your changes aside, merges, and puts them back — your untracked files with them (S20)', async () => {
     const r = await merging('stash', { before: (t) => {
       writeFileSync(join(t.repo, 'NOTES.md'), 'my own notes\n');
