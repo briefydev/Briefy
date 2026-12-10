@@ -187,6 +187,8 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   Follow-up plans index findings from all of this work's landed investigations, including earlier rounds.
   Worker briefs keep each finding they act on in full, including its file:line and quoted text.
   If the planner cannot produce an initial plan, Briefy says why and offers one task with your full requirements.
+  Words you add with `/tell g1 …` while **Improve uploads** (g1) is still planning are planned again before its plan
+  is shown or run, so a change of mind is never lost to a plan made from your first words.
   A leading build request stays in implement mode even when it mentions a review or PR; explicit review and
   investigation requests stay read-only.
   If the initial planner for **Improve uploads** (g1) fails before tasks are filed, `/resume g1` retries planning

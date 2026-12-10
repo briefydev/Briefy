@@ -20,7 +20,8 @@ import { err, ok } from '../core/result.js';
 import { goalIn, taskIn, type TaskPatch } from '../memory/store.js';
 import { emptyCheckpoint, emptyReport } from '../workers/report.js';
 import { commitFiles, gitIn, headSha, tempRepo } from '../workers/fixture.js';
-import { createPlanner, type Once, type Planner } from './planner.js';
+import { createPlanner, type Once, type Planner, type PlanResult } from './planner.js';
+import { keepOwner } from './plan-card.js';
 import { fakeCompletionTree, workerReplies } from './model-fixture.js';
 import { ownCallsInWorkers } from '../core/config.js';
 import { board } from './task-fixture.js';
@@ -102,6 +103,58 @@ it('reports a refused planning failure without sending goal.dropped for an uncha
     expect(h.seen.some((e) => e.type === 'goal.dropped')).toBe(false);
   } finally { refused.mockRestore(); planning.mockRestore(); s.goals.stop(); h.store.close(); }
 });
+
+// The auto drive (2026-12-10): "drop the Delete all button" was kept on the goal while its planner ran, the planner was
+// stopped, and the goal ran one task made from the words it began with. Words you add while it plans are planned again.
+const SAID = 'add a Delete all button and a summary command', DROP = 'drop the Delete all button';
+/** A goal whose first planner waits for `answer`; every later one plans the summary command alone. */
+const planningHeld = async () => {
+  const asked: string[] = [];
+  let answer: (r: PlanResult) => void = () => undefined, step: ((text: string) => void) | undefined;
+  const planner: Planner = (_line, owner = '', followup) => {
+    asked.push(owner);
+    step ??= followup?.step;
+    return asked.length === 1 ? new Promise((resolve) => { answer = resolve; }) : Promise.resolve(ok(parsePlan('{"tasks":[{"line":"add the summary command"}]}') ?? { tasks: [] }));
+  };
+  const s = goalRunnerOn(bootHarness(), { plan: null, answer: 'y', planner });
+  expect(s.goals.plan(SAID).ok).toBe(true);
+  await vi.waitFor(() => { expect(asked).toHaveLength(1); }, WAIT);
+  const added = (): void => { expect(keepOwner(s.h.store, { id: 'g1', owner: SAID }, DROP, s.h.bus).ok).toBe(true); };
+  const summaryOnly = async (): Promise<void> => {
+    await vi.waitFor(() => { expect(s.started).toHaveLength(1); }, WAIT);
+    expect([asked, s.started[0]?.line.includes('add the summary command')]).toEqual([[SAID, `${SAID}\n${DROP}`], true]);
+  };
+  return { s, asked, added, summaryOnly, answer: (r: PlanResult): void => { answer(r); }, step: (text: string): void => { step?.(text); } };
+};
+/** `body` on a goal whose first planner waits, then the summary command alone planned from your latest words. */
+const plannedAgain = async (body: (p: Awaited<ReturnType<typeof planningHeld>>) => Promise<void>): Promise<void> => {
+  const p = await planningHeld();
+  try {
+    await body(p);
+    await p.summaryOnly();
+  } finally { p.s.goals.stop(); p.s.h.store.close(); }
+};
+const STOPPED = err('worker returned no report or checkpoint');
+it.each<[string, PlanResult]>([
+  ['is stopped', STOPPED],
+  ['answers from the words it began with', ok(parsePlan('{"tasks":[{"line":"add the Delete all button"},{"line":"add the summary command"}]}') ?? { tasks: [] })],
+])('plans again from your latest words when its planner %s after you added some', (_name, first) => plannedAgain((p) => {
+  p.added();
+  p.answer(first);
+  return Promise.resolve();
+}));
+// …and under your pause it asks its planner nothing more until you resume it, and says it waits: a step the planner said
+// after your pause leaves it on no planning list (the review of PR #29).
+it('asks its planner nothing more while you pause it, then plans from your latest words when you resume', () => plannedAgain(async (p) => {
+  expect(p.s.goals.pause('g1').ok).toBe(true);
+  p.added();
+  p.step('reading the code');
+  p.answer(STOPPED);
+  await p.s.goals.whenIdle?.();
+  const news = p.s.h.seen.filter((e) => e.type === 'goal.planning' || e.type === 'goal.waiting');
+  expect([p.asked.length, p.s.started.length, news.at(-1)?.type]).toEqual([1, 0, 'goal.waiting']);
+  expect(p.s.goals.unpause('g1').ok).toBe(true);
+}));
 
 const session = (answer: string, profile?: Profile): GoalSession => runnerOn(bootHarness(), answer, profile);
 

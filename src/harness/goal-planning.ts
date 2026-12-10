@@ -43,9 +43,7 @@ export const planningOf = (o: Pick<GoalsOptions, 'bus' | 'planner'>, goalId: str
 };
 
 /** Input failures stop before the planner; only a model failure may fall back to a single task (R21). */
-export const initialGoalPlan = async (
-  o: Pick<GoalsOptions, 'repo' | 'planner' | 'bus'>, goalId: string, line: string, owner: string,
-): Promise<Result<{ readonly plan: Plan; readonly note: string }, string>> => {
+export const initialGoalPlan = async (o: Pick<GoalsOptions, 'repo' | 'planner' | 'bus'>, { id: goalId, line, owner }: Pick<GoalRow, 'id' | 'line' | 'owner'>): Promise<Result<{ readonly plan: Plan; readonly note: string }, string>> => {
   const inputs = await goalInputs(o, goalId, [line, owner]);
   if (!inputs.ok) return inputs;
   const asked = inputs.value(line);
