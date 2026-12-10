@@ -237,6 +237,6 @@ export const unreadPatch = (was: TaskNode | undefined, detail: string): Partial<
 export const reviewPatch = (e: Extract<Stamped, { type: 'review.priced' | 'task.reviewed' | 'task.review-accepted' }>, was: TaskNode | undefined): Partial<TaskNode> => (e.type === 'review.priced' && was?.stage === 'verify' ? {} : {
   stage: e.type === 'review.priced' ? 'review' : '',
   checks: [],
-  ...(e.type === 'task.reviewed' ? standingRow({ ...e, room: was?.room === true }) : {}),
+  ...(e.type === 'task.reviewed' ? { ...standingRow({ ...e, room: was?.room === true }), fixedBy: e.fixTaskId } : {}),
   ...(e.type === 'task.review-accepted' ? { lastAction: `Owner accepted open findings; follow-up tasks ${e.followups}` } : {}),
 });

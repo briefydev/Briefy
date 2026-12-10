@@ -55,12 +55,14 @@ describe('one-time tips (task row 54)', () => {
   });
 
   // The third 17-job matrix, 2026-11-30: the tip said "not done" at the verdict, and the throw-probe then found the only red
-  // already red on the base and took the work. It waits through the probe's words, and is dropped where the red was the base's.
+  // already red on the base and took the work. It waits for the task's next step, and is dropped where the red was the
+  // base's. The developer drive, 2026-12-10: any other event about the task (a row update) said it 20 s early.
   it('says a red verdict once its refusal stands, and nothing where its only red was already red on the base', () => {
     const { bus, tips } = tipping();
     const app = bus.forRepo('/app');
     const red = { type: 'task.verified' as const, passed: false, ungated: false, checks: [{ name: 'test', ok: false, evidence: 'ℹ pass 5\nℹ fail 1', rule: '' }] };
     app.emit({ ...red, taskId: '1' });
+    app.emit({ type: 'task.change-unavailable', taskId: '1', detail: 'change counts unavailable: busy' });
     app.emit({ type: 'task.alert', taskId: '1', kind: 'declared', detail: 'main is red at e6de254c before this change' });
     app.emit({ type: 'task.alert', taskId: '1', kind: 'declared', detail: 'passed apart from 1 test already failing on main — the throw-probe: …', onBase: { tests: 1, branch: 'main' } });
     app.emit({ type: 'task.done', taskId: '1', summary: 'added --json', confidence: null, workerId: 'w', reviewOf: null, kept: { facts: 0, decisions: 0 }, branch: 'b', firstDone: true });
