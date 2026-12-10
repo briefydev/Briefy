@@ -14,6 +14,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { reduceTree, emptyTree, type Tree } from '../ui/tree.js';
 import type { Stamped } from '../core/events.js';
 import { fromMessage, permissionGate, questionsIn, sendOn, steerOn, ASK_TOOL, type Marks } from './claude-stream.js';
+import { claudeSdkMessage } from '../providers/claude-messages.js';
 import type { SpawnOptions, WorkerEvent } from './adapter.js';
 import { createBus } from '../core/events.js';
 import { fields } from '../core/json.js';
@@ -472,13 +473,13 @@ const drained = async (events: AsyncGenerator<WorkerEvent>): Promise<readonly Wo
 describe('a line steered into the send that is running', () => {
   const steering = (results: (first: string, steered: string) => readonly SDKMessage[]) => {
     let first = '', steered = '', pulled: SDKMessage[] | null = null;
-    const took: boolean[] = [];
+    const took: boolean[] = [], back = vi.fn();
     const s = {
-      costSoFar: 0, sessionId: SESSION_ID, context: null, took,
+      costSoFar: 0, sessionId: SESSION_ID, context: null, took, back,
       inbox: { push: (m: { readonly uuid?: string }): void => { first = m.uuid ?? ''; } },
       q: {
         next: (): Promise<IteratorResult<SDKMessage, void>> => {
-          if (pulled === null) { took.push(steerOn(s, 'and add a test')); pulled = [...results(first, steered)]; }
+          if (pulled === null) { took.push(steerOn(s, 'and add a test', back)); pulled = [...results(first, steered)]; }
           const m = pulled.shift();
           return Promise.resolve(m === undefined ? { done: true, value: undefined } : { done: false, value: m });
         },
@@ -487,26 +488,38 @@ describe('a line steered into the send that is running', () => {
     };
     return s;
   };
+  const said = (events: readonly WorkerEvent[]) => [events.filter((e) => e.type === 'output').length, events.filter((e) => e.type === 'error').map((e) => e.message)];
+  // The CLI's word that a stop cancelled a line no turn had begun, as 2.1.341 sends it (2026-12-10).
+  const cancelled = (uuid: string): SDKMessage => claudeSdkMessage({ type: 'command_lifecycle', command_uuid: uuid, state: 'cancelled', uuid: randomUUID() });
 
   it('ends at the one result that answers both its own line and the steered one', async () => {
     const s = steering((first, steered) => [{ ...answering(first), user_message_uuids: [first, steered] }]);
     const events = await drained(sendOn(s, 'a leg'));
-    expect([s.took, events.filter((e) => e.type === 'output').length, events.filter((e) => e.type === 'error'), steerOn(s, 'after it')]).toEqual([[true], 1, [], false]);
+    expect([s.took, said(events), s.back.mock.calls.length, steerOn(s, 'after it', s.back)]).toEqual([[true], [1, []], 0, false]);
   });
 
-  it('ends at a stopped turn’s result: its interrupt lets go of the steered line', async () => {
-    let stop = (): void => undefined;
-    const s = steering((first) => { stop(); return [answering(first)]; });
-    const held: { readonly took: readonly boolean[]; steered?: Set<string> } = s;
-    stop = () => { held.steered?.clear(); };
+  // The review of 2026-12-10: a stop cleared the lines it waited on, and a steered line's own turn, stopped, ended in a
+  // result the send no longer waited for — fifteen minutes to the leg's clock. A stop now cancels a line no turn has begun,
+  // and the CLI names each one: the send waits on it no more, and its words go back to the runner.
+  it.each([
+    ['after its own line’s result', (first: string, steered: string): readonly SDKMessage[] => [answering(first), cancelled(steered)]],
+    ['before it', (first: string, steered: string): readonly SDKMessage[] => [cancelled(steered), answering(first)]],
+  ])('gives back a line a stop cancelled %s, and reports from its own line', async (_when, results) => {
+    const s = steering(results);
     const events = await drained(sendOn(s, 'a leg'));
-    expect([events.filter((e) => e.type === 'output').length, events.filter((e) => e.type === 'error')]).toEqual([1, []]);
+    expect([said(events), s.back.mock.calls.length]).toEqual([[1, []], 1]);
   });
 
   it('waits for the turn the steered line runs as, and reports from that one', async () => {
     const s = steering((first, steered) => [answering(first), { ...answering(steered), result: 'done with the test too' }]);
     const events = await drained(sendOn(s, 'a leg'));
-    expect([events.filter((e) => e.type === 'output').length, events.filter((e) => e.type === 'usage').length, events.filter((e) => e.type === 'error')]).toEqual([1, 2, []]);
+    expect([said(events), events.filter((e) => e.type === 'usage').length, s.back.mock.calls.length]).toEqual([[1, []], 2, 0]);
+  });
+
+  it('gives back a line no turn answered before its session ended', async () => {
+    const s = steering((first) => [answering(first)]);
+    const events = await drained(sendOn(s, 'a leg'));
+    expect([said(events), s.back.mock.calls.length]).toEqual([[0, ['worker session ended']], 1]);
   });
 });
 

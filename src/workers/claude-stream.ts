@@ -56,8 +56,9 @@ export type Marks = {
   background?: Set<string>;
   /** Each task the CLI started, by its call's tool-use id (S136): a later move to the background names the task alone. */
   tasks?: Map<string, string>;
-  /** The lines steered into the send that is running (`steerOn`) that no result has answered yet; absent between sends. */
-  steered?: Set<string>;
+  /** The lines steered into the send that is running (`steerOn`) that no result has answered yet, each with the way its
+   *  words go back to the runner; absent between sends. */
+  steered?: Steered;
   /** **This turn so far at list price** (step 4, 2026-10-13): each request priced off its own usage as it comes, once
    *  per message id, a sub-agent's too — priced on a billed session only, its tokens counted on every one. The vendor's figure comes with the turn's result,
    *  so a key worker read `$0.00` for its whole turn, and a turn cut short never had one. */
@@ -262,34 +263,53 @@ const answers = (m: SDKMessage, uuid: string): boolean => m.type !== 'result' ||
 /** A turn nobody here sent still spent the task's money: its usage is kept, and nothing else of its result is. */
 const notOurs = (m: SDKMessage, s: Marks): readonly WorkerEvent[] => m.type === 'result' ? [usageEvent(m, s)] : [];
 
+type Steered = Map<string, () => void>;
 /** **A line steered into the send that is running** (`claude-protocol.ts steer`): the send then ends only once a result
  *  has answered it too — a line that came as the turn was ending is the turn after, and its answer is the send's.
- *  Decided at once, never across an await, so the result it races cannot be read in between. */
-export const steerOn = (s: Pick<Sending, 'q' | 'steered'>, text: string): boolean => {
+ *  Decided at once, never across an await, so the result it races cannot be read in between. `back` hands its words
+ *  back to the runner where no turn took them: a stop cancelled the line (`settles`), or the send ended first (`sendOn`). */
+export const steerOn = (s: Pick<Sending, 'q' | 'steered'>, text: string, back: () => void): boolean => {
   const uuid = randomUUID();
   if (s.steered === undefined || s.q.steer?.(text, uuid) !== true) return false;
-  s.steered.add(uuid);
+  s.steered.set(uuid, back);
   return true;
 };
 
-/** Whether `m` is a result that leaves this send nothing more to wait for: its own line answered, and every line steered. */
-const lastOf = (m: SDKMessage, uuid: string, steered: Set<string>, asked: { answered: boolean }): boolean => {
-  if (m.type !== 'result' || !(answers(m, uuid) || consumedIds(m).some((id) => steered.has(id)))) return false;
-  asked.answered ||= answers(m, uuid);
-  for (const id of consumedIds(m)) steered.delete(id);
-  return asked.answered && steered.size === 0;
+/** The CLI's word that a stop cancelled a line no turn had begun (`cancel_queued`; measured on 2.1.341, 2026-12-10). */
+const cancelledLine = z.object({ type: z.literal('command_lifecycle'), state: z.literal('cancelled'), command_uuid: z.string() });
+
+/** A result that answers the send's own line, or one steered into it. */
+const answersAny = (m: SDKMessage, uuid: string, steered: Steered): m is Extract<SDKMessage, { type: 'result' }> =>
+  m.type === 'result' && (answers(m, uuid) || consumedIds(m).some((id) => steered.has(id)));
+
+/** What `m` settles of this send: `last` where it leaves nothing more to wait for — its own line answered, and every
+ *  line steered answered or cancelled, a cancelled one's words handed back — `short` where it settles one short of that. */
+const settles = (m: SDKMessage, uuid: string, steered: Steered, asked: { answered: boolean }): 'last' | 'short' | null => {
+  const gone = cancelledLine.safeParse(m), cancelled = gone.success && steered.has(gone.data.command_uuid) ? gone.data.command_uuid : null;
+  if (cancelled !== null) { steered.get(cancelled)?.(); steered.delete(cancelled); }
+  else if (!answersAny(m, uuid, steered)) return null;
+  else { asked.answered ||= answers(m, uuid); for (const id of consumedIds(m)) steered.delete(id); }
+  return asked.answered && steered.size === 0 ? 'last' : 'short';
 };
 
 /** One turn: the brief in, the stream out, ending at the result that answers it — the one the task is judged on — and
  *  at the one that answers the last line steered into it, where one was (`steerOn`). */
 export async function* sendOn(s: Sending, input: string, signal?: AbortSignal, report?: ReportContext): AsyncGenerator<WorkerEvent> {
-  const steered = new Set<string>();
+  const steered: Steered = new Map();
   s.steered = steered;
-  try { yield* sendOnce(s, input, steered, { signal, report }); } finally { if (s.steered === steered) delete s.steered; }
+  try { yield* sendOnce(s, input, steered, { signal, report }); } finally {
+    if (s.steered === steered) delete s.steered;
+    // A line no turn answered before the send ended — its session closed, or its read was stopped — is the runner's again.
+    for (const back of steered.values()) back();
+  }
 }
 
-async function* sendOnce(s: Sending, input: string, steered: Set<string>, o: { readonly signal?: AbortSignal | undefined; readonly report?: ReportContext | undefined }): AsyncGenerator<WorkerEvent> {
+/** The send's spend, said as it comes: its report and errors are the last answering result's (`sendOnce`). */
+const spendOf = (ev: WorkerEvent): boolean => ev.type === 'usage' || ev.type === 'modelTime';
+
+async function* sendOnce(s: Sending, input: string, steered: Steered, o: { readonly signal?: AbortSignal | undefined; readonly report?: ReportContext | undefined }): AsyncGenerator<WorkerEvent> {
   const uuid = randomUUID(), asked = { answered: false };
+  let said: readonly WorkerEvent[] = [];
   s.inbox.push({ type: 'user', message: { role: 'user', content: input }, parent_tool_use_id: null, session_id: s.sessionId, uuid });
   for (;;) {
     const next = await tryCatch(() => s.modelTotals === undefined ? withAbort(s.q.next(), o.signal) : readOn(s, o.signal));
@@ -301,10 +321,16 @@ async function* sendOnce(s: Sending, input: string, steered: Set<string>, o: { r
     const m = next.value.value;
     const replay = replayUsage(m, s);
     if (replay !== undefined) { yield replay; continue; }
-    // A result short of the last is the send's spend, and only that: the report is the last one's.
-    const last = lastOf(m, uuid, steered, asked), ours = m.type === 'result' ? last : answers(m, uuid);
-    for (const ev of ours ? fromMessage(m, s, o.report) : notOurs(m, s)) yield ev;
-    if (last) return;
+    const settled = settles(m, uuid, steered, asked);
+    if (m.type !== 'result') yield* fromMessage(m, s, o.report);
+    else if (settled === null) yield* notOurs(m, s);
+    else {
+      // A result short of the last is the send's spend at once; its report is said only where no later result answers.
+      const evs = fromMessage(m, s, o.report);
+      yield* evs.filter(spendOf);
+      said = evs.filter((ev) => !spendOf(ev));
+    }
+    if (settled === 'last') { yield* said; return; }
   }
 }
 

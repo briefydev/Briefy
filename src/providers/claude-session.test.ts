@@ -1,5 +1,6 @@
 import { claudeSessionProvider, windowOf } from './claude-session.js';
-import { lazyClaudeQuery, type ClaudeQuery } from './claude-protocol.js';
+import { ClaudeProtocol, claudeWorkerQuery, lazyClaudeQuery, type BinaryObserver, type BinaryProcess, type ClaudeQuery } from './claude-protocol.js';
+import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 // A plan-login session takes its tools at creation, not per request (R20 pass 6, B7). The SDK is replaced by a
 // session that records how it was opened and answers each message it is sent, so what reaches the CLI is a fact
 // read back rather than a flag trusted.
@@ -533,6 +534,40 @@ describe('deferred query construction', () => {
     await opening.promise;
     await Promise.resolve();
     expect([early, q.steer?.('and add a test', 'u2'), steer.mock.calls]).toEqual([false, true, [['and add a test', 'u2']]]);
+  });
+
+  // The review of 2026-12-10: a line is steered only into a turn whose own line has begun (its `init`), on a CLI that can
+  // cancel a waiting line; a stop with lines to cancel asks for that; and a result the CLI named for the steered line,
+  // listing the turn's own, still ends the turn — a stop waits on it.
+  it('steers only into a begun turn on a CLI that cancels waiting lines, and ends a turn it ran with one', async () => {
+    const lines = channel<string>(), sent: Record<string, unknown>[] = [];
+    const emit = (value: unknown): void => { lines.push(JSON.stringify(value)); };
+    const proc: BinaryProcess = {
+      lines, ended: new Promise<BinaryExit>(() => undefined), stop: () => undefined,
+      send: (text) => {
+        const m = z.object({ type: z.string(), request_id: z.string().optional() }).loose().parse(JSON.parse(text));
+        sent.push(m);
+        if (m.type === 'control_request') emit({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } });
+      },
+    };
+    const inbox = channel<SDKUserMessage>(), LEG = '00000000-0000-4000-8000-000000000001';
+    const protocol = (observer: BinaryObserver): ClaudeProtocol => new ClaudeProtocol(proc, {}, { spawns: 0, sentBytes: 0, receivedBytes: 0 }, { session: () => undefined, observer });
+    const q = claudeWorkerQuery(inbox, (observer) => ({ ready: Promise.resolve(protocol(observer)), sessionId: () => null, close: () => Promise.resolve(), closed: () => Promise.resolve() }));
+    inbox.push({ type: 'user', message: { role: 'user', content: 'a leg' }, parent_tool_use_id: null, session_id: '', uuid: LEG });
+    await vi.waitFor(() => { expect(sent).toHaveLength(1); });
+    const unbegun = q.steer?.('too soon', 's-0');
+    const said = [unbegun];
+    for (const capabilities of [['interrupt_receipt_v1'], ['interrupt_cancel_queued_v1', 'msg_lifecycle_v1']]) {
+      emit({ type: 'system', subtype: 'init', apiKeySource: 'none', capabilities });
+      await q.next();
+      said.push(q.steer?.('and add a test', `s-${String(said.length)}`));
+    }
+    const stopping = q.interrupt({ cancelQueued: true });
+    emit({ ...binaryResult('stopped'), user_message_uuid: 's-2', user_message_uuids: [LEG, 's-2'] });
+    await stopping;
+    expect([said, sent.map((m) => [m['type'], m['uuid'] ?? m['request'], m['priority']])]).toEqual([[false, false, true], [
+      ['user', LEG, undefined], ['user', 's-2', 'next'], ['control_request', { subtype: 'interrupt', cancel_queued: true }, undefined],
+    ]]);
   });
 });
 

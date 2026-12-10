@@ -41,11 +41,10 @@ export const saveTell = (bus: EventBus, event: Extract<Parameters<EventBus['emit
 type Teller = {
   readonly asker: Pick<Asker, 'waitedOn'>;
   readonly bus: EventBus;
-  /** The words each task reads at its next checkpoint (`tasks.ts proceed`). */
-  readonly told: Map<string, string[]>;
+  /** The words each task reads at its next checkpoint (`tasks.ts proceed`), and a steered line no turn took. */ readonly told: Map<string, string[]>;
   /** Stop the leg now, so the words are read at the checkpoint that follows. */
   readonly interrupt: (taskId: string, verb: string) => Result<string, string>;
-  /** Take the words into the turn the worker runs, never between legs (`Worker.steer`): false where none took them. */ readonly steer: (taskId: string, text: string) => boolean;
+  /** Take the words into the turn the worker runs, never between legs (`Worker.steer`): false where none took them. */ readonly steer: (taskId: string, text: string, back: () => void) => boolean;
   /** The leg is already asked to stop, or over, or waits on a person (`pause-hold.ts`): the words wait for the next leg,
    *  and a second interrupt would cut the checkpoint ask short or the leg that takes over (S150). */
   readonly between: (taskId: string) => boolean;
@@ -83,8 +82,9 @@ export const tellRunning = (t: Teller, taskId: string, text: string, by?: 'brief
   // Said while a card waits, it is said in answer to that card: marked, so it is never offered as a lesson (`learned.ts`).
   const saved = saveTell(t.bus, { type: 'task.told', taskId, text, ...(by === undefined ? {} : { by }), ...(card === undefined ? {} : { atCard: true }) });
   if (!saved.ok) return saved;
-  if (t.steer(taskId, text)) return ok(`task #${taskId} reads your message in the turn it is running`);
-  t.told.set(taskId, [...(t.told.get(taskId) ?? []), text]);
+  const keep = (): void => { t.told.set(taskId, [...(t.told.get(taskId) ?? []), text]); };
+  if (t.steer(taskId, text, keep)) return ok(`task #${taskId} reads your message in the turn it is running`);
+  keep();
   if (card !== undefined) return ok(`task #${taskId} is waiting on your answer to its card; it reads your message at its next checkpoint, after you answer`);
   return t.between(taskId) ? ok(`task #${taskId} is between legs — your message is queued for its next leg`) : t.interrupt(taskId, 'will read your message at its next checkpoint');
 };

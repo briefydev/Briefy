@@ -448,13 +448,16 @@ describe('whose words the chat’s tell carries', () => {
   });
 
   // The drive of 2026-12-10: a message to a worker at work cut its turn for a checkpoint. Where the worker takes it into
-  // the turn it is running, nothing is cut and nothing queued — and the log still says whose words they were.
-  it('takes a message into the turn the worker is running, with no interrupt and nothing queued', () => {
+  // the turn it is running, nothing is cut and nothing queued — and the log still says whose words they were. A line a
+  // stop then cancels before any turn took it is queued for the next leg, as one never steered is.
+  it('takes a message into the turn the worker is running, with no interrupt and nothing queued until it comes back', () => {
     const { bus, seen } = recording();
-    const interrupt = vi.fn(() => ok('')), steer = vi.fn(() => true);
+    const interrupt = vi.fn(() => ok('')), steer = vi.fn<(id: string, text: string, back: () => void) => boolean>(() => true);
     const t = { asker: { waitedOn: () => [] }, bus, told: new Map<string, string[]>(), interrupt, between: () => false, steer };
     expect(tellRunning(t, '4', 'use pnpm')).toEqual(ok('task #4 reads your message in the turn it is running'));
-    expect([steer.mock.calls, interrupt.mock.calls.length, t.told.size, seen.filter((e) => e.type === 'task.told').length]).toEqual([[['4', 'use pnpm']], 0, 0, 1]);
+    expect([steer.mock.calls.map((c) => c.slice(0, 2)), interrupt.mock.calls.length, t.told.size, seen.filter((e) => e.type === 'task.told').length]).toEqual([[['4', 'use pnpm']], 0, 0, 1]);
+    steer.mock.calls[0]?.[2]();
+    expect([t.told.get('4'), interrupt.mock.calls.length]).toEqual([['use pnpm'], 0]);
   });
 
   // S9: a line said while the task waited on a card answers that card, and is never offered back as a standing line.

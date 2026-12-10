@@ -58,10 +58,11 @@ describe('the controls a route declares', () => {
     expect(routesThatCan('permissions').can).toEqual(['codex', 'codex-native', 'raw-openai', 'raw-anthropic', 'raw-ollama']);
     for (const id of ['claude-code', 'claude-code-key'] as const) expect(declared(id).permissions).toBe('none');
     expect(routesThatCan('usage').can).toHaveLength(7);
-    // No route takes a line mid-turn; only the routes whose calls Briefy makes itself hold each one to its room.
-    expect(routesThatCan('steer')).toMatchObject({ can: [] });
+    // Only the plan's installed CLI takes a line into the turn it runs; only the routes whose calls Briefy makes itself
+    // hold each one to its room.
+    expect(routesThatCan('steer')).toMatchObject({ can: ['claude-code'] });
     expect(routesThatCan('spendCap')).toMatchObject({ can: ['raw-openai', 'raw-anthropic', 'raw-ollama'] });
-    expect(routesThatCan('steer').cannot).toHaveLength(21);
+    expect(routesThatCan('steer').cannot).toHaveLength(20);
   });
 
   it('are the native session’s own, not the exec route’s by inheritance', () => {
