@@ -49,6 +49,7 @@ export type DispositionInput = {
    *  read `blockers`, which counted `severity === 'blocker'` alone, so `full-auto` would take a diff with four
    *  `must-fix` against it and say `no blockers` on the row (T57 row 1). */
   readonly blocking: number;
+  /** Briefy's one retry of them is over (`spentOn`): on full-auto they are a note on the take, never a hold (owner, 2026-12-05). */ readonly spent?: boolean;
   /** Every adapter that ran a leg of this task — not just the last one. A task that rotated at 60% of its
    *  window was written by two models, and the row only remembers the second (R20 review, blocker). */
   readonly wroteIt: readonly string[];
@@ -77,7 +78,7 @@ const sameModelOf = (i: DispositionInput): { readonly shared: boolean; readonly 
 
 /** The whole policy, pure: every branch returns the sentence the row will carry. */
 export const disposeOf = (i: DispositionInput): Verdict => {
-  if (i.blocking > 0) return { take: false, why: `review found ${mustFixLine(i.blocking)} — they wait for you` };
+  if (i.blocking > 0 && !(i.profile === 'full-auto' && i.spent === true)) return { take: false, why: `review found ${mustFixLine(i.blocking)} — they wait for you` };
   if (i.profile !== 'full-auto') return { take: false, why: `profile ${i.profile} — ready to take, /merge lands it` };
   if (i.goalId !== null) return { take: false, why: `part of goal ${i.goalId}, which merges as one` };
   if (i.state !== 'done') return { take: false, why: `the task is ${i.state}, and only verified work merges` };
@@ -87,11 +88,13 @@ export const disposeOf = (i: DispositionInput): Verdict => {
 /** **How the review was placed, and what checked it, said on the take**: `done` is verified work and only a red of the
  *  project's own declared check holds, so a review that is not independent, and a project with no checks or none that ran,
  *  are notes on the merge, never a hold (owner, 2026-12-05). Every model that touched the diff counts (R20 review). */
+/** What a take says of the must-fix it lands: none, or those its spent fix round left, said again as a note. */
+const standing = (blocking: number): readonly [string, string] => (blocking === 0 ? ['no blockers', ''] : ['fix round spent', `${mustFixLine(blocking)} stand after the fix round`]);
 const placed = (i: DispositionInput): Verdict => {
   const same = sameModelOf(i), how = same.shared ? 'reviewed in a fresh session of the only model set up' : 'independently reviewed';
   const who = i.reviewedBy === '' || i.wroteIt.length === 0 ? 'cannot tell which model wrote this or which reviewed it' : same.held ? `reviewed by ${i.reviewedBy}, which also wrote part of this — not independent` : '';
-  const notes = [who, i.note ?? (i.declaredChecks === 0 ? noChecks(null) : '')].filter((n) => n !== '');
-  return { take: true, why: `verified · ${who === '' ? how : 'reviewed'} · no blockers · ${i.declaredChecks === 0 ? 'no checks declared' : 'checks declared'}${notes.map((n) => ` · note: ${n}`).join('')}`, ...(notes.length === 0 ? {} : { note: notes.join(' · ') }) };
+  const [said, left] = standing(i.blocking), notes = [who, i.note ?? (i.declaredChecks === 0 ? noChecks(null) : ''), left].filter((n) => n !== '');
+  return { take: true, why: `verified · ${who === '' ? how : 'reviewed'} · ${said} · ${i.declaredChecks === 0 ? 'no checks declared' : 'checks declared'}${notes.map((n) => ` · note: ${n}`).join('')}`, ...(notes.length === 0 ? {} : { note: notes.join(' · ') }) };
 };
 
 /** The writers, known to their model, whose reviewer in the owner's roles collides with them: their own model is the
@@ -123,7 +126,7 @@ const gateHold = (store: Store, taskId: string, o: { readonly queued: boolean })
 const heldOn = (v: Verdict, hold: string | null): Verdict => (v.take && hold !== null ? { take: false, why: hold } : v);
 
 /** What a review says of a task, as the disposition reads it. */
-type Reviewed = { readonly type: 'task.reviewed' | 'task.review-accepted'; readonly taskId: string; readonly adapter: string; readonly blockers: number; readonly blocking: number; readonly reviewTaskId: string; readonly fixTaskId: string };
+type Reviewed = { readonly type: 'task.reviewed' | 'task.review-accepted'; readonly taskId: string; readonly adapter: string; readonly blockers: number; readonly blocking: number; readonly reviewTaskId: string; readonly fixTaskId: string; readonly inSession?: boolean | undefined };
 /** Acceptance authorizes disposition; it supplies no new reviewer evidence. */
 const dispositionReview = (e: Stamped): Reviewed | undefined => e.type === 'task.review-accepted' ? { ...e, blockers: 0, blocking: 0, fixTaskId: '' } : e.type === 'task.reviewed' ? e : undefined;
 type Conflict = Extract<Stamped, { readonly type: 'merge.conflicted' }>;
@@ -297,6 +300,8 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
   };
   /** The fix filed against this task, if one was: the closing word names what it did. */
   const lastFixOf = (row: TaskRow): TaskRow | null => fixesOf(o.store, row.id).at(-1) ?? null;
+  /** Briefy's one retry of a review's must-fix is over: it filed no fix nor sent them to the session, and no finished fix waits outside the branch (`standsAt`). */
+  const spentOn = async (row: TaskRow, e: Reviewed): Promise<boolean> => { const fix = lastFixOf(row); return e.fixTaskId === '' && e.inSession !== true && (fix?.state !== 'done' || (await git(o.cwd, ['merge-base', '--is-ancestor', fix.branch ?? '', row.branch ?? ''])).ok); };
   /** The legacy callback prepares the repo; publication policy never depends on its result. */
   const prepareGoal = async (row: TaskRow): Promise<void> => { if (row.goalId !== null) await o.perTask?.(row.goalId); };
   /** An empty fix identity can mean the findings went back into this task's own session (decision 22). Delivery may
@@ -324,7 +329,7 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
     const input = {
       profile: o.profile(),
       state: row.state,
-      blocking: blockingOf(e),
+      blocking: blockingOf(e), spent: await spentOn(row, e),
       wroteIt,
       reviewedBy: reviewerIdentity(o.store, e.reviewTaskId, e.adapter),
       soleModel: soleModels(wroteIt, o.reviewerFor),
@@ -456,18 +461,12 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
     else void o.resume?.(id, why, 'briefy');
   };
   const unsubscribe = o.bus.subscribe((e) => {
-    if (e.type === 'merge.conflicted') {
-      conflicts.set(e.workId, e);
-      return;
-    }
+    if (e.type === 'merge.conflicted') { conflicts.set(e.workId, e); return; }
     if (e.type === 'task.alert' && e.kind === 'queue-out' && e.why !== undefined) {
       sentBack(e.taskId, e.why);
       return;
     }
-    if (e.type === 'task.unreviewed') {
-      nobodyRead(e.taskId, e.why);
-      return;
-    }
+    if (e.type === 'task.unreviewed') { nobodyRead(e.taskId, e.why); return; }
     if (e.type === 'task.failed') { fixFailed(e.taskId); return; }
     if (e.type === 'task.done') { void decidedAgain({ store: o.store, cwd: o.cwd, ours, newest: newestReview, decide: (r) => decide(r).catch(heldOnThrow(r)) }, e.taskId); return; }
     const review = dispositionReview(e);

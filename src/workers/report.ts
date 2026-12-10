@@ -95,7 +95,9 @@ export const reportSchema = z.object({
  *  the successor does not look again. */
 const checkpointSchema = z.object({
   kind: z.literal('checkpoint'),
-  goal: z.string(),
+  // Defaulted like every field after it: the ask names no `goal` (`CHECKPOINT_PROMPT`), and a planner told mid-plan that
+  // answered it field by field was refused as no report, the owner's change of mind lost with it (auto drive, 2026-12-10).
+  goal: z.string().default(''),
   done: z.array(z.string()).default([]),
   remaining: z.array(z.string()).default([]),
   decisions: z.array(z.string()).default([]),

@@ -78,13 +78,11 @@ export const shownSince = (read: Result<DiffRead, string>, previous: { readonly 
 const UNCHANGED_SINCE = 'nothing changed since its review';
 
 /** **A must-fix a finished leg left as it was still stands, and its row says so** (the fifth walk, 2026-11-29). A review's
- *  own check failed on #7, its must-fix went back into the task's session (decision 22), and the worker answered "No code
- *  change: the review's proof fails on its own usage step" with nothing committed. The leg's done cleared the row's word
- *  (`task-completion.ts`), a review with nothing new to read reads nothing (`shownSince`), and the board said done while
- *  `/merge` asked about the must-fix. A worker's word is a claim, never a settlement: what the review found stands, said on
- *  the row as its verdict said it (S137), a hold the chat hears with the done — until the owner overrules it (`/dismiss`,
- *  the merge's card) or a review of new work clears it. A room's must-fix is its driver's; one being read waits for it.
- *  One a fix still on its way took is that fix's, as the verdict that filed it said (`fixTaskId`): a `/tell` leg of the
+ *  own check failed on #7, its must-fix went back into the task's session, the worker answered with nothing committed, and
+ *  the board said done while `/merge` asked about the must-fix (`shownSince` reads nothing new). A worker's word is a claim,
+ *  never a settlement: what the review found stands, said on the row as its verdict said it (S137) — on full-auto a note on
+ *  its merge, the session's round being over (`proof-conflict.ts decidedAgain`, owner 2026-12-05). A room's must-fix is its
+ *  driver's; one being read waits for it. One a fix still on its way took is that fix's (`fixTaskId`): a `/tell` leg of the
  *  task beside it never says "no fix task" over the fix's work. A failed or dropped fix took nothing away. */
 export const standsUnchanged = (d: WorkDeps, row: TaskRow): void => {
   const all = taskRows(d.store);

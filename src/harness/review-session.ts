@@ -1,7 +1,7 @@
 // The review task's one filing path, shared by full branch reviews and bounded reviewer jobs.
 import { ownCallsInWorkers, type Config } from '../core/config.js';
 import type { EventBus, Stamped } from '../core/events.js';
-import { asMode, parseBriefLine, type Mode } from '../core/intent.js';
+import { asMode, frameBriefLine, parseBriefLine, type Mode } from '../core/intent.js';
 import { taskIn, type Store, type TaskRow } from '../memory/store.js';
 import { FOR_AN_UPDATE, liftSaid } from '../core/words.js';
 import { columnOf } from '../core/board.js';
@@ -65,13 +65,14 @@ export const reviewLineOf = (row: Pick<TaskRow, 'id' | 'brief' | 'base'>, diff: 
   const asked = parseBriefLine(line);
   const resolution = row.brief.startsWith(LAND_MARKER);
   return [
-    `Review the change task #${row.id} made on this branch: ${asked.task}`,
-    ...settledScope(row.id, at.owner),
+    // Framed (`intent.ts frameBriefLine`): unframed, the goal's quoted "Done when:" lines ended the task, and the owner's later words went (auto drive, 2026-12-10).
+    frameBriefLine(`Review the change task #${row.id} made on this branch: ${asked.task}`),
+    ...settledScope(row.id, at.owner).map(frameBriefLine),
     // **What the task made leads, beside the owner's words** (the walk of 2026-11-29): the reviewer compares the two
     // first (`core/made.ts madeForReview`), and the spec and the diff come after.
-    ...(at.kept === undefined || at.kept === '' ? [] : [at.kept]),
-    ...clausesOf(asked, spec),
-    ...scopeRules(line).map((rule) => `Constraint: ${rule}`),
+    ...(at.kept === undefined || at.kept === '' ? [] : [frameBriefLine(at.kept)]),
+    ...clausesOf(asked, spec).map(frameBriefLine),
+    ...scopeRules(line).map((rule) => frameBriefLine(`Constraint: ${rule}`)),
     // The spec ends here and the review job begins (`spec.ts REVIEW_HEAD`): the brief caps only the spec above it.
     ...(spec === '' ? [] : [reviewedSpec(spec, asked.doneWhen), REVIEW_HEAD]),
     ...(resolution ? ['Review only the conflict resolutions and subsequent edits this task made; main’s incoming changes and earlier branch work are already reviewed. An empty remerge diff means there are no conflict resolution changes to review.'] : []),

@@ -26,7 +26,8 @@ import { createReview, fixesOf, type Review } from './review.js';
 import { reviewLineOf } from './review-session.js';
 import { captureReviewInput, referenceReviewInput } from './clean-review.js';
 import { fixLineOf, fixesIn, fixNotice, noFix } from './fix-line.js';
-import { omissionsFor, withSpec, type Spec } from './spec.js';
+import { omissionsFor, splitSpec, withSpec, type Spec } from './spec.js';
+import { frameBriefLine, parseBriefLine } from '../core/intent.js';
 import { EVIDENCE_RULE } from '../core/worker-instructions.js';
 import { REVIEW, WORKER } from '../core/budgets.js';
 import { DOCS_MARKER } from './goal-docs.js';
@@ -1264,8 +1265,10 @@ describe('the reviewer’s request', () => {
     expect(settled).toBeGreaterThan(0);
     expect(line).toContain(`The owner's decisions on scope for task #${id}`);
     expect(line).toContain('none of them is to be asked again');
-    expect(line).toContain(`For goal ${goal.value}, you said:\n${inherited}`);
-    expect(line.indexOf(inherited)).toBeLessThan(line.indexOf('Accept: WHEN a todo is added'));
+    const said = `For goal ${goal.value}, you said:\n${inherited}`;
+    expect(line).toContain(frameBriefLine(said));
+    expect(parseBriefLine(splitSpec(line).line).task).toContain(said);
+    expect(line.indexOf(frameBriefLine(said))).toBeLessThan(line.indexOf('Accept: WHEN a todo is added'));
     expect(line).toContain("They never lift repository rules, the sandbox, a card or a secret's protection");
     for (const [when, question, answer] of settledOn) {
       const said = line.indexOf(`- ${localMinute(when)} you answered "${question}": ${answer}`);
@@ -1278,6 +1281,18 @@ describe('the reviewer’s request', () => {
     // With nothing said by the owner, the line is what it was.
     expect(reviewLineOf({ id, brief: BRIEF, base: 'abc123' }, 'git', { owner: '' })).toBe(reviewLineOf({ id, brief: BRIEF, base: 'abc123' }));
     expect(reviewLineOf({ id, brief: BRIEF, base: 'abc123' })).not.toContain('are settled');
+  });
+
+  // The auto drive, 2026-12-10: the owner's words quote the goal's line, its own "Done when:" lines with it. Read back
+  // unframed, the reviewer's task ended at the first of them: the change of mind after them was dropped, the old
+  // done-when became the review's own, and the review asked for the button the owner had dropped.
+  it('keeps the owner’s later words whole after the goal line they quote, and none of its clauses as the review’s', () => {
+    const owner = 'Original goal line:\nAdd a delete-all button\nDone when: the delete-all button empties the bills\nConstraint: confirm first\n\nFor goal g2, you said:\ndrop the delete-all button, keep only the summary command';
+    const read = parseBriefLine(splitSpec(reviewLineOf({ id: '20', brief: BRIEF, base: 'abc123' }, 'git', { owner })).line);
+    expect(read.task).toContain(owner);
+    expect(read.doneWhen).toEqual([]);
+    expect(read.constraints).toContain('do not touch the fixtures');
+    expect(read.constraints).not.toContain('confirm first');
   });
 });
 

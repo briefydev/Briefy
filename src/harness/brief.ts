@@ -14,7 +14,7 @@ import { protectedBriefScope } from './goal-requirements.js';
 // dead weight on its fixture and moves no cap: `core/budgets.ts BRIEF` changes only as a decision of the owner's.
 import { assembleBrief, OWNERS_SEGMENT, REVIEW_SEGMENT, type Assembled, type SegmentSpec } from '../core/brief.js';
 import { BRIEF, WORKER } from '../core/budgets.js';
-import type { Intent, Mode } from '../core/intent.js';
+import { parseBriefLine, type Intent, type Mode } from '../core/intent.js';
 import { approxTokens, CHARS_PER_TOKEN, contentWords } from '../core/tokens.js';
 import { cited, compileMemory } from '../memory/compile.js';
 import { recallInContext, taskMemoryContext, type Store } from '../memory/store.js';
@@ -263,7 +263,7 @@ export const buildBrief = (store: Store, input: BriefInput): Brief => {
   const repo = scope.repo;
   const context = taskMemoryContext(store, repo, input.taskId);
   const task = taskRules(store, line, context);
-  const carried = scope.words !== '' && line.includes(scope.words);
+  const carried = scope.words !== '' && parseBriefLine(line).task.includes(scope.words);
   const segments: readonly SegmentSpec[] = [
     // Stable first, in cache-key order: the house rules, then this repo's card. `assembleBrief` puts every
     // stable segment in front whatever order they are declared in, so this is the readable order, not the

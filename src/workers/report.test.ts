@@ -95,7 +95,6 @@ describe('worker output', () => {
       { kind: 'report', summary: 42, brief: 'current.signed' },
       '{"kind":"report",',
       '[]', 'null', '   ',
-      { kind: 'checkpoint' },
     ]) expect(parseWorkerOutput(raw, context)).toBeNull();
   });
   it('preserves checkpoints and SDK structured report evidence under a report context', () => {
@@ -106,6 +105,15 @@ describe('worker output', () => {
       const structured = { kind: 'report', summary, findings: [], done_when: [{ criterion: 'upload retries', met: true, evidence: 'passed', command: 'check-upload' }] };
       expect(parseWorkerOutput(structured, context)).toEqual({ ...parseWorkerOutput(structured), brief: 'current.signed' });
     }
+  });
+  // The auto drive, 2026-12-10: a planner told mid-plan answered the checkpoint ask field by field — the ask names no
+  // `goal` — and was failed as "no report or checkpoint", the owner's change of mind lost with it. An empty one still
+  // parses; rotation refuses one that names neither the work nor what is left (`rotation.ts unusable`).
+  it('reads a checkpoint written to its ask, which names no goal', () => {
+    const asked = { kind: 'checkpoint', done: ['read the plan'], remaining: ['drop the delete-all button'], decisions: ['keep only the summary command'] };
+    expect(parseWorkerOutput(asked)).toMatchObject({ kind: 'checkpoint', goal: '', remaining: ['drop the delete-all button'], decisions: ['keep only the summary command'] });
+    expect(parseWorkerOutput(JSON.stringify(asked), { brief: 'current.signed' })).toEqual(parseWorkerOutput(asked));
+    expect(parseWorkerOutput({ kind: 'checkpoint' })).toMatchObject({ kind: 'checkpoint', goal: '', remaining: [] });
   });
   // S80: a review that left its confidence out was read as 0.5 and printed as the reviewer's own word.
   it('keeps a confidence left out as unknown, never a number the worker did not say', () => {
