@@ -104,7 +104,7 @@ const reaches = async (): Promise<Checks & { readonly ok: boolean }> => {
   ]);
 };
 
-/** A refusal's words — or `MERGED`, which is the one thing the drive must never see again. */
+/** A refusal's words — or `MERGED`, which a person's `/merge` over a standing must-fix must never see unasked. */
 const refusal = (r: Result<string, string>): string => (r.ok ? 'MERGED' : r.error);
 
 const stateOf = (d: Drove): string => {
@@ -122,15 +122,16 @@ const fixedTo = async (state: string): Promise<Drove & { readonly fix: string }>
   return { ...d, fix };
 };
 
-/** A typed `/merge` answered `leave it`, then the unattended one: what each said, every card raised, and whether the
- *  checkout's branch moved. */
-const bothMerges = async (d: Drove): Promise<{ readonly typed: string; readonly unattended: string; readonly cards: readonly Card[]; readonly landed: boolean }> => {
+/** A typed `/merge` answered `leave it`, then the unattended one: what each said, every card raised, whether the typed
+ *  one left the task done and unlanded, and whether the checkout's branch moved by the end. */
+const bothMerges = async (d: Drove): Promise<{ readonly typed: string; readonly unattended: string; readonly cards: readonly Card[]; readonly left: boolean; readonly landed: boolean }> => {
   const before = headSha(d.repo);
   const { asker, bus, cards } = answering('leave it');
   const typed = refusal(await mergeTask({ store: d.h.store, bus, asker }, d.repo, d.id));
+  const left = headSha(d.repo) === before && stateOf(d) === 'done';
   const unattended = refusal(await mergeTask({ store: d.h.store, bus: createBus(), asker }, d.repo, d.id, { auto: true }));
   write(`  typed: ${typed}\n  unattended: ${unattended}\n  cards: ${String(cards.length)} · after: state ${stateOf(d)}`);
-  return { typed, unattended, cards, landed: headSha(d.repo) !== before };
+  return { typed, unattended, cards, left, landed: headSha(d.repo) !== before };
 };
 
 /** The fix is still queued (#346, S117): both merges are sent to it — no card, nothing landed — and the redirect
@@ -146,7 +147,9 @@ const queued = async (): Promise<Checks & { readonly ok: boolean }> => {
   ]);
 };
 
-/** The drive's ending: `/merge`, on a task with a `must-fix` standing against it and its fix `dropped` or `failed`. */
+/** The drive's ending: `/merge`, on a task with a `must-fix` standing against it and its fix `dropped` or `failed`. The
+ *  unattended merge is full-auto's own take, which weighed the must-fix first and carries it as its note
+ *  (`merge-wait.ts askCarried`, owner 2026-12-05): it lands with no second card. */
 const settled = (state: string) => async (): Promise<Checks & { readonly ok: boolean }> => {
   const d = await fixedTo(state);
   const m = await bothMerges(d);
@@ -156,8 +159,8 @@ const settled = (state: string) => async (): Promise<Checks & { readonly ok: boo
     ['the merge card names the must-fix and where it is', card.text.includes('1 must-fix') && card.text.includes(`${FILE}:${String(AT)}`)],
     // The safe answer first, so a bare Enter or `1` leaves the work ready (`harness/merge-card.ts SAFE_FIRST`).
     ['…and offers to leave it or land it anyway, the safe answer first', card.options.join('|') === 'leave it|merge anyway'],
-    ['leaving it lands nothing, and the task is still there to take later', m.typed.includes(`/review ${d.id} reads them`) && !m.landed && stateOf(d) === 'done'],
-    ['unattended refuses rather than landing it by default', m.unattended.includes('1 must-fix') && m.cards.length <= 1],
+    ['leaving it lands nothing, and the task is still there to take later', m.typed.includes(`/review ${d.id} reads them`) && m.left],
+    ['the unattended take lands it without asking again', m.unattended === 'MERGED' && m.landed && m.cards.length === 1],
   ]);
 };
 

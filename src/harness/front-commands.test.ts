@@ -134,7 +134,8 @@ describe('a short status with details on request', () => {
       expect(details).toContain('all time:');
       expect(details).toContain('fleet ·');
       expect(details).toContain('usage today (last 24 h):');
-      expect(details).toContain('baseline:');
+      // No baseline is recorded, so no comparison is said (developer drive, 2026-12-10): only real numbers stand there.
+      expect(details).not.toContain('baseline:');
       expect(details).not.toContain('not read:');
       b.store.addUsage({ taskId: null, workerId: 'front', role: '', path: 'front', input: 900, output: 300, cacheRead: 40_000, cacheWrite: 0, costUsd: 0.25 });
       expect(text(await b.front.run('/status')).split('\n').at(-1)).toBe('today: 1k tokens + 40k cache · $0.25 billed · /status details for more');
