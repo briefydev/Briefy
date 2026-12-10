@@ -2,6 +2,7 @@
 // never produced anything, and the rotation read that as the vendor failing: it announced "produced nothing;
 // the other model takes it", started the other model, and put a permission card on the screen for work that had
 // just been called off (R27 session).
+import { existsSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { adapterOf, observeMany, untilEvent, type WorkerAdapter, type WorkerEvent } from '../evals/kit.js';
 import type { Booted } from './boot.js';
@@ -304,6 +305,21 @@ describe('a task killed while it compiled', () => {
     expect(a.b.asker.answer(question, 'use the default store')).toBe(false);
     expect(a.b.asker.pending()).toEqual([]);
     await endedOnce(a, running, { end: 'killed by you: stopped while its worker was starting', warmed: 1 });
+  });
+
+  it('keeps the checkout and branch its worker was given on its row, so the sweep can give them back', async () => {
+    const a = await twoSilentAsking(askingRung());
+    const { run: running } = await onCard(a);
+    if (!a.seen.some((e) => e.type === 'pool.state' && e.state === 'warming')) await untilEvent(a.b, (e) => e.type === 'pool.state' && e.state === 'warming');
+    a.runner.kill('1');
+    await running;
+    // Developer drive, 2026-12-10: a review stopped 0.3 s into its start was parked in a checkout and on a branch its
+    // row never named, and both stayed in the developer's repo after everything else was swept.
+    const row = board(a.b.store, '1'), kept = existsSync(row?.worktree ?? '');
+    await a.b.stop();
+    expect(row?.state).toBe('failed');
+    expect(row?.branch ?? '').not.toBe('');
+    expect(kept).toBe(true);
   });
 
   it('while the supervisor was still expanding the line: no card goes up for it, and it ends the same once', async () => {
