@@ -19,7 +19,6 @@
 //
 // **It is code, not a model**, and deliberately: a memory turn never touches a model (R1, `harness/front.ts`),
 // and the eval that gates this string-matches the compiled form, which a model's wording cannot be held to. §26.
-import type { TurnKind } from '../core/events.js';
 import { correctionRest } from '../core/router.js';
 import { whereSaid } from '../core/words.js';
 import { compileRule } from './ratchet.js';
@@ -297,8 +296,8 @@ export const contradicts = (a: string, b: string): boolean => {
 /** **The one call the curator makes** (P13): the owner's line in, one or more compiled rules out, each with the
  *  enforcer that will hold it. Never empty — a line nothing can be made of comes back as itself, as advice.
  *
- *  **A rule is a sentence** (2026-10-01). Every line is offered to this before any model sees it (`asMemory`), and
- *  a paste is a line too: one of 200 KB held the daemon's loop 89 s in the grammar below. A line longer than any
+ *  **A rule is a sentence** (2026-10-01). A kept line is read by this, and a paste is a line too: one of 200 KB
+ *  held the daemon's loop 89 s in the grammar below. A line longer than any
  *  rule is phrased is never read by it (`rules.ts pasted`) — it comes back as typed, as advice. */
 export const readOwnWords = (line: string): readonly OwnRule[] => {
   const said = line.replace(/\s+/gu, ' ').trim();
@@ -307,22 +306,15 @@ export const readOwnWords = (line: string): readonly OwnRule[] => {
   return rules.length === 0 ? [{ text: line.trim(), strength: 'advice' }] : rules;
 };
 
-// ── is this line a rule at all? ─────────────────────────────────────────────────────────────────────────────
+// ── is a kept line a rule? ───────────────────────────────────────────────────────────────────────────────────
 //
-// **The owner's own words have to reach the curator before they can be understood there** — and mostly they did
-// not. Of E80's 55 phrasings that compile to a real enforcer, the router read 13 as memory; the rest were
-// answered as chat, or filed as **work**: "don't merge to main" became a task and a worker was spawned to go and
-// do it (§25). The router is E1's labelled set of the owner's real messages and is not widened here — `core`
-// depends on nothing, and a second list of openers beside the grammar is exactly the drift R7 exists to stop.
-//
-// So the reading that already exists is asked one more question, by the layer above both: **could this line be
-// compiled into something an enforcer holds?** If it could, it was a preference. If it compiles only to
-// `advice`, it is left exactly where the router put it — "fix the login bug" is work and "don't worry about the
-// tests" is a remark, and filing either as a rule would be the router losing them in silence.
-
-/** The kinds a standing rule may be re-read out of. A slash line is a command and a goal is several pieces of
- *  work; `memory` is already there. */
-const REREADABLE: ReadonlySet<TurnKind> = new Set<TurnKind>(['chat', 'unknown', 'task']);
+// **Which line is kept is the chat's model's to decide, never this grammar's** (developer drive, 2026-12-10). Every line
+// the router left to the model was once re-read here first and kept, with no model, when it compiled to an enforcer: the
+// owner's words had not reached the curator (§25). They do now — the model keeps them with `remember`, and the router
+// keeps a line that asks in so many words (`#`, `remember`, `note:`, `rule:`). The re-read kept a question as a rule:
+// "Do not change anything. If I asked you to change one script …, which checks would run?" became "never change
+// anything. when I asked you …", and the chat refused every change until `/forget m19`. What is left here is what a
+// kept line compiles to (`keep.ts kindOf`).
 
 /** Does this line compile to a rule something can actually enforce? */
 /** A line that names a task by its number is an order about that task, never a standing rule (2026-09-25: "Stop #92
@@ -332,5 +324,3 @@ const NAMES_A_TASK = /(?:^|\s)#\d+\b/u;
  *  correction of the last edit (S47/S67/S108): "Not that edit: keep the retry loop" was kept as "never that edit: …". */
 export const standingLine = (input: string): boolean => !NAMES_A_TASK.test(input) && correctionRest(input) === null && (isWhen(input) || readOwnWords(input).some((r) => r.strength !== 'advice'));
 
-/** Should a line the router read as `read` be kept as memory instead (P13)? */
-export const asMemory = (read: TurnKind, input: string): boolean => REREADABLE.has(read) && standingLine(input);

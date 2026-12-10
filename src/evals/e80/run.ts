@@ -17,7 +17,7 @@
 // `notes/` is git-ignored and lives only in the owner's checkout, so the provenance check is `evals/mined.ts`,
 // shared with E81: it runs where the notes are and reports **not run** where they are not. A skip is not a pass.
 import { z } from 'zod';
-import { asMemory, readOwnWords } from '../../memory/own-words.js';
+import { readOwnWords } from '../../memory/own-words.js';
 import { route } from '../../core/router.js';
 import { OK_COLUMN, atLeast, ratio, runEval, sampleOf, write, type EvalCase, type Sample } from '../kit.js';
 import { corpus, gated, minedFrom, minedRow } from '../mined.js';
@@ -33,15 +33,11 @@ const rowSchema = minedRow.extend({
 type Row = z.infer<typeof rowSchema>;
 type Metrics = { readonly voice: string; readonly got: readonly string[]; readonly held: readonly string[]; readonly reaches: boolean };
 
-/** **Does the line even reach the curator?** A rule understood perfectly by a compiler nothing sends it to is
- *  not a feature. Every row that compiles to a real enforcer must be read as memory; every row that compiles
- *  only to advice must be left exactly where the router put it, because stealing a task or a remark and filing
- *  it as a rule is the failure next door. */
-const reaches = (row: Row): boolean => {
-  const read = route(row.input).kind;
-  const enforced = row.held.some((h) => h !== 'advice');
-  return enforced ? read === 'memory' || asMemory(read, row.input) : !asMemory(read, row.input);
-};
+/** **Does the line go where it should?** Which line is kept is the chat's model's to decide, with `remember` (developer
+ *  drive, 2026-12-10: a word-pattern re-read before the model kept a question as a rule), and a string match cannot judge
+ *  a model. What it can judge: a row that compiles only to advice is never kept with no model, because stealing a task or
+ *  a remark and filing it as a rule is the failure next door. A row with a real enforcer is the model's to keep. */
+const reaches = (row: Row): boolean => row.held.some((h) => h !== 'advice') || route(row.input).kind !== 'memory';
 
 const VOICE_WIDTH = 10;
 
@@ -52,7 +48,7 @@ const judge = (row: Row): Sample<Metrics> => {
   const lands = reaches(row);
   const ok = got.join('|') === row.expect.map((t) => t.trim()).join('|') && held.join('|') === row.held.join('|') && lands;
   write(`  ${ok ? 'ok ' : 'BAD'} ${row.id} ${row.voice.padEnd(VOICE_WIDTH)} “${row.input}” → ${got.map((t, i) => `${t} [${held[i] ?? ''}]`).join(' · ')}`);
-  if (!ok) write(`      wanted → ${row.expect.map((t, i) => `${t} [${row.held[i] ?? ''}]`).join(' · ')}${lands ? '' : ` · and it never reaches memory (routed as ${route(row.input).kind})`}`);
+  if (!ok) write(`      wanted → ${row.expect.map((t, i) => `${t} [${row.held[i] ?? ''}]`).join(' · ')}${lands ? '' : ` · and it is kept with no model (routed as ${route(row.input).kind})`}`);
   return sampleOf({ evalId: 'e80', candidate: 'own words', caseId: row.id, ok, metrics: { voice: row.voice, got, held, reaches: lands } });
 };
 
@@ -64,8 +60,8 @@ await runEval<Metrics>({
   id: 'e80',
   casesPath: CASES,
   defaultLimit: LIMIT,
-  columns: [OK_COLUMN, { key: 'voices', label: 'verbatim · variant · translated', align: 'right' }, { key: 'mined', label: 'source line found in the note', align: 'right' }, { key: 'reaches', label: 'reaches memory', align: 'right' }],
-  footer: `gate: ≥ ${String(GATE * PERCENT)}% of the owner's own phrasings reach memory and compile to the expected form and enforcer, judged by string match, never by a model`,
+  columns: [OK_COLUMN, { key: 'voices', label: 'verbatim · variant · translated', align: 'right' }, { key: 'mined', label: 'source line found in the note', align: 'right' }, { key: 'reaches', label: 'goes where it should', align: 'right' }],
+  footer: `gate: ≥ ${String(GATE * PERCENT)}% of the owner's own phrasings compile to the expected form and enforcer, and no advice is kept with no model, judged by string match, never by a model`,
   run: async (cases: readonly EvalCase[]) => {
     const rows = await corpus(CASES, rowSchema, cases);
     const samples = rows.map(judge);

@@ -155,9 +155,9 @@ describe('the four things that mean the owner had to say something again', () =>
     expect(candidateOf(h.store, { type: 'task.reviewed', taskId: '1', reviewTaskId: '', adapter: 'a', blockers: 1, blocking: 1, fixTaskId: '3', findings: [], seq: 2, at: 2 })).toBe(null);
   });
 
-  it('reads what the owner changed after it landed, in the words of their own commit (S5)', () => {
-    const c = candidateOf(store(), { type: 'task.edited', taskId: '1', sha: 'abc', files: ['src/ui/editor.ts'], subject: 'keep the caret on the glyph', seq: 4, at: 4 });
-    expect(c).toMatchObject({ source: 'edited', shall: 'do it the way you corrected #1 after it landed: keep the caret on the glyph', paths: ['src/ui/editor.ts'] });
+  // Developer drive, 2026-12-10: a new feature in the same files came back as "#16: you changed its work after it landed".
+  it('learns nothing from a later commit to the same files: that is a number, never a correction', () => {
+    expect(candidateOf(store(), { type: 'task.edited', taskId: '1', sha: 'abc', files: ['src/ui/editor.ts'], subject: 'Colour the list command', seq: 4, at: 4 })).toBe(null);
   });
 
   it('reads a merge the owner undid', () => {
@@ -577,17 +577,6 @@ describe('a note to one task is never offered as a standing line (S9)', () => {
     createLoop({ store: h.store, bus: h.bus, curator: h.curator, asker: h.asker, repo: h.repo });
     await tell(h, '2', 'use pnpm instead of npm');
     expect(kept(h)).toEqual(['use pnpm instead of npm']);
-  });
-
-  it('holds an edit after landing to the same rule: one task’s edit is not offered, the same edit on a second is', async () => {
-    const h = running(looped('y'), '1', '2');
-    const edited = (taskId: string): Stamped => ({ type: 'task.edited', taskId, sha: `s${taskId}`, files: ['src/ui/editor.ts'], subject: 'keep the caret on the glyph', seq: 1, at: 1 });
-    h.bus.emit(edited('1'));
-    await settled();
-    expect(proposals(h)).toBe(0);
-    h.bus.emit(edited('2'));
-    await settled();
-    expect(kept(h)).toEqual(['do it the way you corrected #2 after it landed: keep the caret on the glyph']);
   });
 
   it('holds a review’s finding to the same rule: one task’s merged fix is not offered', async () => {

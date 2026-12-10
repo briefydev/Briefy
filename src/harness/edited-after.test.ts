@@ -12,10 +12,8 @@ import type { Stamped } from '../core/events.js';
 import { err } from '../core/result.js';
 import { BRIEFY_COAUTHOR, BRIEFY_LEGACY_COAUTHOR } from '../workers/coauthor.js';
 import { commitFiles, fixtureRepo, gitSync, headSha } from '../workers/fixture.js';
-import { NO_CLIENT } from './ask.js';
-import { digestText } from './digest.js';
 import { watchEdits } from './edited-after.js';
-import { bootHarness, recordedHarness, type TestHarness } from './fixture.js';
+import { bootHarness, type TestHarness } from './fixture.js';
 import { git } from './results.js';
 
 /** A repo where task 1 landed `src/a.ts` on main, and three commits after it: Briefy's, the owner's to another file, and
@@ -144,24 +142,6 @@ const watched = (repo: string, landed: string): Watched => {
 
 const logs = (g: Counted): readonly Call[] => g.calls.filter((c) => c.args[0] === 'log');
 
-const shallOf =(subject: string): string => `do it the way you corrected #1 after it landed: ${subject}`;
-
-/** An edit said before this rule, with the proposal made from it. */
-const saidBefore = (h: TestHarness, d: { readonly sha: string; readonly subject: string; readonly seq: number }): void => {
-  const at = Date.now();
-  h.store.appendEvent({ type: 'task.edited', taskId: '1', sha: d.sha, files: ['src/a.ts'], subject: d.subject, seq: d.seq, at, repo: h.repo });
-  h.store.appendEvent({ type: 'feedback.proposed', taskId: '1', shall: shallOf(d.subject), source: 'edited', mode: 'implement', paths: ['src/a.ts'], seq: d.seq, at, repo: h.repo });
-};
-
-/** The card the loop put up for an edit's proposal, answered `answer`. */
-const cardAnswered = async (h: TestHarness, subject: string, answer: string): Promise<void> => {
-  const text = `#1: you changed its work after it landed. Keep it as a standing line for every implement task touching src/a.ts?\n  ${shallOf(subject)}`;
-  const asking = h.asker.ask(text, ['y', 'n'], { taskId: '1', kind: 'question' });
-  const card = h.seen.findLast((e) => e.type === 'question.asked');
-  if (card?.type === 'question.asked') h.asker.answer(card.questionId, answer);
-  await asking;
-};
-
 describe('what the owner changed after a task landed', () => {
   it('is said once for each of their commits to its files — never Briefy’s, never another file — read off the loop', async () => {
     const { repo, landed, owners } = await landedThenEdited();
@@ -183,31 +163,6 @@ describe('what the owner changed after a task landed', () => {
     const { repo, landed, shas } = await briefysThenOwners();
     const edits = (await editsOf(repo, landed)).map((e) => e.sha);
     expect(edits.toSorted()).toEqual([shas.owner, shas.branch].toSorted());
-  });
-
-  it('withdraws the proposals made from Briefy’s commits that nobody answered, and keeps every other (S204)', async () => {
-    const { repo, landed, shas } = await briefysThenOwners();
-    const h = recordedHarness();
-    h.store.ensureTask('1', 'count things', 'implement');
-    // Merged a fortnight ago: older than the week a new edit is read in, as #222 was when its proposal was made.
-    merged(h, landed, Date.now() - 1_209_600_000);
-    saidBefore(h, { sha: shas.docs ?? '', subject: 'docs: progress check reds alone', seq: 2 });
-    saidBefore(h, { sha: shas.land ?? '', subject: 'Land task #2 on goal/g1: raise the count', seq: 3 });
-    saidBefore(h, { sha: shas.tidy ?? '', subject: 'tidy the count', seq: 4 });
-    saidBefore(h, { sha: shas.owner ?? '', subject: 'name the count a, not x', seq: 5 });
-    h.store.appendEvent({ type: 'feedback.proposed', taskId: '1', shall: 'keep the composer small', source: 'tell', mode: 'implement', paths: [], seq: 6, at: Date.now(), repo: h.repo });
-    // Kept on a `y`, refused on an `n`: both answered. A card nobody was there for is no answer.
-    h.curator.propose({ text: shallOf('Land task #2 on goal/g1: raise the count'), kind: 'feedback', tags: ['mode:implement'], source: 'test' });
-    await cardAnswered(h, 'tidy the count', 'n');
-    await cardAnswered(h, 'docs: progress check reds alone', NO_CLIENT);
-    await ticked(h, repo);
-    const withdrawn = h.seen.filter((e) => e.type === 'feedback.withdrawn');
-    expect(withdrawn).toEqual([expect.objectContaining({ type: 'feedback.withdrawn', taskId: '1', shall: shallOf('docs: progress check reds alone'), why: `${(shas.docs ?? '').slice(0, 8)} is Briefy’s own commit, not your correction` })]);
-    const digest = digestText(h.store, h.repo, Date.now());
-    expect(digest).not.toContain('docs: progress check reds alone');
-    expect(digest).toContain(shallOf('name the count a, not x'));
-    expect(digest).toContain(shallOf('tidy the count'));
-    expect(digest).toContain('keep the composer small');
   });
 });
 
