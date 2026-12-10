@@ -522,6 +522,18 @@ describe('deferred query construction', () => {
     await expect(failed.next()).rejects.toThrow('cannot open the session');
     await expect(failed.close()).rejects.toThrow('cannot open the session');
   });
+
+  // The drive of 2026-12-10: a line for the turn that is running reaches the opened session, and none before it opens.
+  it('steers the opened query, and nothing before it opens', async () => {
+    const opening = Promise.withResolvers<ClaudeQuery>();
+    const steer = vi.fn(() => true);
+    const q = lazyClaudeQuery(() => opening.promise);
+    const early = q.steer?.('too soon', 'u1');
+    opening.resolve({ next: vi.fn(), interrupt: vi.fn(), setModel: vi.fn(), applyFlagSettings: vi.fn(), close: vi.fn(), steer });
+    await opening.promise;
+    await Promise.resolve();
+    expect([early, q.steer?.('and add a test', 'u2'), steer.mock.calls]).toEqual([false, true, [['and add a test', 'u2']]]);
+  });
 });
 
 const binarySession = (fixture: ReturnType<typeof binaryFixture>, heard: (message: unknown) => void = (): void => undefined, options: Partial<Parameters<typeof claudeChatProvider>[0]> = {}) => {

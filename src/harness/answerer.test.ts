@@ -72,7 +72,7 @@ const room = (o: { readonly says?: string | null; readonly rule?: boolean; reado
   const spoke: Spoke[] = [];
   const told: { taskId: string; text: string; by: 'briefy' }[] = [];
   const interrupt = vi.fn(() => ok('interrupted'));
-  const teller = { asker, bus: h.bus.forRepo(REPO), told: new Map<string, string[]>(), interrupt, between: () => false };
+  const teller = { asker, bus: h.bus.forRepo(REPO), told: new Map<string, string[]>(), interrupt, between: () => false, steer: () => false };
   let refused: string | null = null;
   const tell = (taskId: string, text: string, by: 'briefy'): Result<string, string> => {
     if (refused === 'is not running') return tellPaused({ bus: teller.bus, kept: new Map(), row: undefined, repo: REPO }, taskId, text, by);

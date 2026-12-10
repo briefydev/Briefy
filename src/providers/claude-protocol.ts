@@ -99,6 +99,15 @@ export class ClaudeProtocol {
     catch (cause) { this.fail(toError(cause)); }
     return turn;
   }
+  /** **A line taken into the turn that is running** (`priority: 'next'`): the CLI reads it at the turn's next step, or runs it
+   *  as the turn after where the turn is already ending, and a result names it (`user_message_uuids`). Measured on the
+   *  installed CLI 2.1.341 (2026-12-10): sent during a tool call, one result, its text the steered line's answer. False
+   *  where no turn is open: the caller keeps the line for the next one. */
+  steer(content: string, sessionId: string | null, uuid: string): boolean {
+    if (this.turn === null || this.turn.complete || this.failure !== null) return false;
+    this.send({ type: 'user', session_id: sessionId ?? '', parent_tool_use_id: null, origin: { kind: 'human' }, priority: 'next', message: { role: 'user', content }, uuid });
+    return true;
+  }
   async interrupt(turn: Turn): Promise<void> {
     // The acknowledgement and the turn's result are separate frames; both must drain.
     await Promise.all([this.control({ subtype: 'interrupt' }), turn.done.promise]);
@@ -215,19 +224,21 @@ type WorkerSource = {
 };
 
 /** Both readers need this small query surface, independent of the SDK's runtime. */
-export type ClaudeQuery = Pick<Query, 'next' | 'interrupt' | 'setModel' | 'applyFlagSettings'> & { readonly close: () => void | Promise<void> };
+export type ClaudeQuery = Pick<Query, 'next' | 'interrupt' | 'setModel' | 'applyFlagSettings'> & { readonly close: () => void | Promise<void>; /** `ClaudeProtocol.steer`, where the reader has one. */ readonly steer?: (content: string, uuid: string) => boolean };
 
 /** Start loading immediately, retain failures for the reader, and close even during construction. */
 export const lazyClaudeQuery = (open: () => Promise<ClaudeQuery>): ClaudeQuery => {
   const ready = open();
   // A warm session can fail before its first next(); that caller must still receive the failure.
-  void ready.catch(() => undefined);
+  let opened: ClaudeQuery | null = null;
+  void ready.then((q) => { opened = q; }, () => undefined);
   let closing: Promise<void> | null = null;
   return {
     next: async () => (await ready).next(),
     interrupt: async () => (await ready).interrupt(),
     setModel: async (model) => (await ready).setModel(model),
     applyFlagSettings: async (settings) => (await ready).applyFlagSettings(settings),
+    steer: (content, uuid) => opened?.steer?.(content, uuid) ?? false,
     close: () => closing ??= ready.then((q) => q.close()),
   };
 };
@@ -246,9 +257,11 @@ export const claudeWorkerQuery = (inbox: Channel<SDKUserMessage>, open: (observe
   let turn: ReturnType<ClaudeProtocol['begin']> | null = null;
   const failed = (cause: unknown): void => { failure ??= toError(cause); messages.close(); };
   const source = open({ ...options, message: (value) => { messages.push(claudeSdkMessage(value)); }, ended: failed });
+  // Held once ready, so a steer is decided at once: an await between it and the send would let the turn's result in.
+  let ready: ClaudeProtocol | null = null;
   const pumping = (async (): Promise<void> => {
     try {
-      const protocol = await source.ready;
+      const protocol = ready = await source.ready;
       for await (const message of inbox) {
         source.beforeTurn?.();
         turn = protocol.begin(message.message.content, source.sessionId(), message.uuid, 'observer');
@@ -271,6 +284,7 @@ export const claudeWorkerQuery = (inbox: Channel<SDKUserMessage>, open: (observe
       if (turn === null) await protocol.control({ subtype: 'interrupt' });
       else await protocol.interrupt(turn);
     },
+    steer: (content, uuid) => ready?.steer(content, source.sessionId(), uuid) ?? false,
     setModel: async (model) => { await (await source.ready).control({ subtype: 'set_model', model }); },
     applyFlagSettings: async (settings) => { await (await source.ready).control({ subtype: 'apply_flag_settings', settings }); },
     close: () => {

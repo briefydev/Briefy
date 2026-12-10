@@ -13,7 +13,7 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { reduceTree, emptyTree, type Tree } from '../ui/tree.js';
 import type { Stamped } from '../core/events.js';
-import { fromMessage, permissionGate, questionsIn, sendOn, ASK_TOOL, type Marks } from './claude-stream.js';
+import { fromMessage, permissionGate, questionsIn, sendOn, steerOn, ASK_TOOL, type Marks } from './claude-stream.js';
 import type { SpawnOptions, WorkerEvent } from './adapter.js';
 import { createBus } from '../core/events.js';
 import { fields } from '../core/json.js';
@@ -465,6 +465,41 @@ const drained = async (events: AsyncGenerator<WorkerEvent>): Promise<readonly Wo
   for await (const e of events) seen.push(e);
   return seen;
 };
+
+// The drive of 2026-12-10: a message to a worker at work cut its turn for a checkpoint. It now goes into the turn the CLI
+// is running (`steerOn`), and the send ends only once every line it carries is answered — in one result, or in the turn
+// the CLI runs the steered line as, whose report is the one the leg is judged by.
+describe('a line steered into the send that is running', () => {
+  const steering = (results: (first: string, steered: string) => readonly SDKMessage[]) => {
+    let first = '', steered = '', pulled: SDKMessage[] | null = null;
+    const took: boolean[] = [];
+    const s = {
+      costSoFar: 0, sessionId: SESSION_ID, context: null, took,
+      inbox: { push: (m: { readonly uuid?: string }): void => { first = m.uuid ?? ''; } },
+      q: {
+        next: (): Promise<IteratorResult<SDKMessage, void>> => {
+          if (pulled === null) { took.push(steerOn(s, 'and add a test')); pulled = [...results(first, steered)]; }
+          const m = pulled.shift();
+          return Promise.resolve(m === undefined ? { done: true, value: undefined } : { done: false, value: m });
+        },
+        steer: (_text: string, uuid: string): boolean => { steered = uuid; return true; },
+      },
+    };
+    return s;
+  };
+
+  it('ends at the one result that answers both its own line and the steered one', async () => {
+    const s = steering((first, steered) => [{ ...answering(first), user_message_uuids: [first, steered] }]);
+    const events = await drained(sendOn(s, 'a leg'));
+    expect([s.took, events.filter((e) => e.type === 'output').length, events.filter((e) => e.type === 'error'), steerOn(s, 'after it')]).toEqual([[true], 1, [], false]);
+  });
+
+  it('waits for the turn the steered line runs as, and reports from that one', async () => {
+    const s = steering((first, steered) => [answering(first), { ...answering(steered), result: 'done with the test too' }]);
+    const events = await drained(sendOn(s, 'a leg'));
+    expect([events.filter((e) => e.type === 'output').length, events.filter((e) => e.type === 'usage').length, events.filter((e) => e.type === 'error')]).toEqual([1, 2, []]);
+  });
+});
 
 describe('a turn the client starts by itself (p15-park find a)', () => {
   it('is not the answer to the next send: that send ends at its own result, with its own report', async () => {

@@ -18,7 +18,7 @@ import { attempt, err, ok, tryCatch } from '../core/result.js';
 import { sleep } from '../core/time.js';
 import { isObject } from '../core/schema.js';
 import type { Capability, SpawnOptions, Worker, WorkerAdapter, WorkerEvent, WorkerScreen } from './adapter.js';
-import { ASK_TOOL, forbidHook, permissionGate, sendOn, type Session } from './claude-stream.js';
+import { ASK_TOOL, forbidHook, permissionGate, sendOn, steerOn, type Session } from './claude-stream.js';
 import { spawnEnv } from './env.js';
 import { hookSettings } from './hooks.js';
 import { killGroup, quoted } from '../core/shell.js';
@@ -54,9 +54,10 @@ import { checkoutsIn } from './slots.js';
 const capabilityOn = (id: 'claude-code' | 'claude-code-key', quota: 'plan' | 'api', family: Family): Capability => ({
   // `interrupt` is the session's own (`q.interrupt`); the forbid hook sees every call, but permission prompts
   // skip allowed reads and may be answered by the vendor's auto mode. No universal Briefy permission gate.
-  // Usage is one event at the result (`claude-stream.ts usageEvent`); nothing steers a turn or caps its spend.
+  // Usage is one event at the result (`claude-stream.ts usageEvent`); a line steers the running turn (`steerOn`), and
+  // nothing caps its spend.
   // The CLI itself runs outside the jail (`ownSpawn`, task row 106); only its commands enter it (`jailedCommands`).
-  id, controls: { stop: 'turn', steer: 'none', permissions: 'none', usage: 'after-turn', spendCap: 'advisory', confinement: 'commands', egress: 'commands' },
+  id, controls: { stop: 'turn', steer: 'mid-turn', permissions: 'none', usage: 'after-turn', spendCap: 'advisory', confinement: 'commands', egress: 'commands' },
   window: 200_000,
   windowOf: claudeCodeWindow,
   toolReliability: 'high',
@@ -431,7 +432,7 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
       capability: pay.capability,
       send: (input, signal, report) => turn.track(stoppedBy(sendOn(session, input, signal, report), signal, interrupt)),
       dial,
-      interrupt,
+      interrupt, steer: (text) => steerOn(session, text),
       // Where this session is on disk, for the worker that takes it up after a stop (5a): its transcript is in this home.
       kept: () => (session.sessionId === '' ? null : { home, cwd: o.cwd, session: session.sessionId }),
       ...(o.resume === undefined ? {} : { resumed: o.resume }),

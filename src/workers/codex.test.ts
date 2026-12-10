@@ -305,7 +305,7 @@ describe('what codex finished with', () => {
     const told = new Map<string, string[]>();
     const beside = createBeside({
       told, killed: () => false, stop: () => undefined,
-      tell: (id, text) => { tellRunning({ ...h, told, interrupt, between: () => true }, id, text, 'briefy'); },
+      tell: (id, text) => { tellRunning({ ...h, told, interrupt, between: () => true, steer: () => false }, id, text, 'briefy'); },
     });
     try {
       const compile = createCompiler({ ...h, repo, config: () => ownCallsKept(DEFAULT_CONFIG, repo, 'on'), rungs, nobodyAsked: () => false, judge: arbiterOn(size) });
