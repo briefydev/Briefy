@@ -379,6 +379,6 @@ export const runClient = (raw: ClientProps, term: Term): Client & Pick<Session, 
     },
     quit: finish,
     done,
-    parting: () => partingLine(openRooms(s.state().tree.tasks), { stopped: actions.stopped() }),
+    parting: () => partingLine(openRooms(s.state().tree.tasks), { stopped: actions.stopped(), remote: s.props.there !== undefined }),
   };
 };
