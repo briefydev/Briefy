@@ -536,9 +536,9 @@ describe('deferred query construction', () => {
     expect([early, q.steer?.('and add a test', 'u2'), steer.mock.calls]).toEqual([false, true, [['and add a test', 'u2']]]);
   });
 
-  // The review of 2026-12-10: a line is steered only into a turn whose own line has begun (its `init`), on a CLI that can
-  // cancel a waiting line; a stop with lines to cancel asks for that; and a result the CLI named for the steered line,
-  // listing the turn's own, still ends the turn — a stop waits on it.
+  // The review of 2026-12-10: a line is steered only into a turn whose own line has begun — its `started` frame, never
+  // another turn's `init` — on a CLI that can cancel a waiting line; a stop with lines to cancel asks for that; and a
+  // result the CLI named for the steered line, listing the turn's own, still ends the turn — a stop waits on it.
   it('steers only into a begun turn on a CLI that cancels waiting lines, and ends a turn it ran with one', async () => {
     const lines = channel<string>(), sent: Record<string, unknown>[] = [];
     const emit = (value: unknown): void => { lines.push(JSON.stringify(value)); };
@@ -557,15 +557,16 @@ describe('deferred query construction', () => {
     await vi.waitFor(() => { expect(sent).toHaveLength(1); });
     const unbegun = q.steer?.('too soon', 's-0');
     const said = [unbegun];
-    for (const capabilities of [['interrupt_receipt_v1'], ['interrupt_cancel_queued_v1', 'msg_lifecycle_v1']]) {
-      emit({ type: 'system', subtype: 'init', apiKeySource: 'none', capabilities });
+    const can = ['interrupt_cancel_queued_v1', 'msg_lifecycle_v1'], begun = { type: 'command_lifecycle', state: 'started', command_uuid: LEG, uuid: '00000000-0000-4000-8000-000000000002' };
+    for (const frame of [{ type: 'system', subtype: 'init', apiKeySource: 'none', capabilities: can }, begun, { type: 'system', subtype: 'init', apiKeySource: 'none', capabilities: ['interrupt_receipt_v1'] }]) {
+      emit(frame);
       await q.next();
       said.push(q.steer?.('and add a test', `s-${String(said.length)}`));
     }
     const stopping = q.interrupt({ cancelQueued: true });
     emit({ ...binaryResult('stopped'), user_message_uuid: 's-2', user_message_uuids: [LEG, 's-2'] });
     await stopping;
-    expect([said, sent.map((m) => [m['type'], m['uuid'] ?? m['request'], m['priority']])]).toEqual([[false, false, true], [
+    expect([said, sent.map((m) => [m['type'], m['uuid'] ?? m['request'], m['priority']])]).toEqual([[false, false, true, false], [
       ['user', LEG, undefined], ['user', 's-2', 'next'], ['control_request', { subtype: 'interrupt', cancel_queued: true }, undefined],
     ]]);
   });

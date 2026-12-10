@@ -516,10 +516,11 @@ describe('a line steered into the send that is running', () => {
     expect([said(events), events.filter((e) => e.type === 'usage').length, s.back.mock.calls.length]).toEqual([[1, []], 2, 0]);
   });
 
-  it('gives back a line no turn answered before its session ended', async () => {
+  // Its own line answered, a send whose session then ends stops at that report, as it did before any line was steered.
+  it('ends at its own report, giving back a line no turn answered, when its session ends', async () => {
     const s = steering((first) => [answering(first)]);
     const events = await drained(sendOn(s, 'a leg'));
-    expect([said(events), s.back.mock.calls.length]).toEqual([[0, ['worker session ended']], 1]);
+    expect([said(events), s.back.mock.calls.length]).toEqual([[1, []], 1]);
   });
 });
 

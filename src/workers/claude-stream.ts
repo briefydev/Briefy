@@ -315,6 +315,8 @@ async function* sendOnce(s: Sending, input: string, steered: Steered, o: { reado
     const next = await tryCatch(() => s.modelTotals === undefined ? withAbort(s.q.next(), o.signal) : readOn(s, o.signal));
     if (!next.ok || next.value.done) {
       yield* cutShort(s, uuid);
+      // Its own line answered, the send ends at that report; a steered line no turn finished goes back (`sendOn`).
+      if (asked.answered) { yield* said; return; }
       yield { type: 'error', message: next.ok ? 'worker session ended' : next.error.message };
       return;
     }

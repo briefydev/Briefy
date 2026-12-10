@@ -38,7 +38,7 @@ const metadata = z.object({
   session_id: z.uuid().optional(), parent_tool_use_id: z.string().nullable().optional(),
   result_index: z.number().int().nonnegative().optional(),
   user_message_uuid: z.string().optional(), user_message_uuids: z.array(z.string()).optional(),
-  subtype: z.string().optional(), capabilities: z.array(z.string()).optional(),
+  subtype: z.string().optional(), capabilities: z.array(z.string()).optional(), state: z.string().optional(), command_uuid: z.string().optional(),
   origin: z.union([z.object({ kind: z.string() }), z.string()]).optional(),
 });
 type Pending = { readonly resolve: (value: JsonObject) => void; readonly reject: (cause: Error) => void };
@@ -110,7 +110,7 @@ export class ClaudeProtocol {
   /** **A line taken into the turn that is running** (`priority: 'next'`): the CLI reads it at the turn's next step, or runs it
    *  as the turn after where the turn is already ending, and a result names it (`user_message_uuids`). Measured on the
    *  installed CLI 2.1.341 (2026-12-10): sent during a tool call, one result, its text the steered line's answer. False
-   *  where no turn is open, or its line has not begun (its `init`: a stop could cancel it unanswered), or the CLI cannot
+   *  where no turn is open, or its own line has not begun (a stop could cancel it unanswered), or the CLI cannot
    *  cancel a waiting line (`STEERS`): the caller keeps the line for the next one. */
   steer(content: string, sessionId: string | null, uuid: string): boolean {
     if (!this.steers || this.turn?.started !== true || this.turn.complete || this.failure !== null) return false;
@@ -122,13 +122,12 @@ export class ClaudeProtocol {
     // The acknowledgement and the turn's result are separate frames; both must drain.
     await Promise.all([this.control(interruptOf(o)), turn.done.promise]);
   }
-  /** What any frame says of the session: its id; and a turn's `init`, what the CLI can do and that the open turn's own
-   *  line has begun. */
+  /** What any frame says of the session: its id; what the CLI can do (a turn's `init`); and that the open turn's own
+   *  line has begun — its `started` lifecycle frame, never another turn's `init`, which can come while it still waits. */
   private heard(m: z.infer<typeof metadata>, type: string): void {
     if (m.session_id !== undefined) this.notifications.session(m.session_id);
-    if (type !== 'system' || m.subtype !== 'init') return;
-    this.steers = STEERS.every((c) => m.capabilities?.includes(c) === true);
-    if (this.turn !== null) this.turn.started = true;
+    if (type === 'system' && m.subtype === 'init') this.steers = STEERS.every((c) => m.capabilities?.includes(c) === true);
+    if (type === 'command_lifecycle' && m.state === 'started' && this.turn !== null && m.command_uuid === this.turn.uuid) this.turn.started = true;
   }
   private fail(cause: Error): void {
     const first = this.failure === null;
