@@ -454,7 +454,7 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
       if (!goals.ok) return;
       for (const goal of goals.value) revive(goal);
     },
-    plan: (line, owner = line, parent) => planParentGoal(o.store, { line, owner, ...(parent === undefined ? {} : { parent }) }, (id) => { void preparing.run(id, () => shutdown.run(() => run(id, line, owner))); }),
+    plan: (line, owner = line, parent) => planParentGoal(o.store, { line, owner, ...(parent === undefined ? {} : { parent }) }, (id) => { void preparing.run(id, () => shutdown.run(() => run(id, line, owner))); }, { unattended: o.profile() === 'full-auto' }),
     stop: () => { if (stopped) return; stopped = true; conflicts.stop(); unsubscribe(); card.stop(); shutdown.stop(); }, whenIdle: async () => { do { const pending = [...chains]; await Promise.all([preparing.whenIdle(), ...pending.map(([, chain]) => chain)]); for (const [id, chain] of pending) if (chains.get(id) === chain) chains.delete(id); } while (chains.size > 0 || preparing.busy()); await shutdown.drain(); },
   };
 };

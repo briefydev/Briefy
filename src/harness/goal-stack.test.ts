@@ -10,10 +10,10 @@ import { goalIn, taskIn } from '../memory/store.js';
 import { initial, reduce } from '../ui/state.js';
 import { commitFiles, fixtureRepo, gitSync, NO_RULES } from '../workers/fixture.js';
 import { unjailed } from '../workers/jail.js';
-import { bootHarness, filedTask, goalRunnerOn, noTasks, recordedHarness, reportDone, settled, workerStarted } from './fixture.js';
+import { bootHarness, filedTask, freshStore, goalRunnerOn, noTasks, recordedHarness, reportDone, settled, workerStarted } from './fixture.js';
 import { holderOf, joinGoal, openGoalBranch, type Joining } from './goal-stack.js';
 import { delegated } from './delegated.js';
-import { filePlanTasks } from './goal-planning.js';
+import { filePlanTasks, planParentGoal } from './goal-planning.js';
 import { queuedAgain } from './goal-waits.js';
 import { answerRunner } from './model-fixture.js';
 import { withRetryOwner } from './retry-fixture.js';
@@ -331,5 +331,16 @@ describe('the filing door', () => {
     const said = await delegated({ cwd: repo, repo, store: h.store, bus: h.bus, tasks, asker: h.asker, offer: () => Promise.resolve(err('no offer in this test')) }, 'In src/cli.js, attribute each coupon line in engine order', { spec: { doneWhen: [], constraints: [] } });
     expect(joins).toEqual(['g1']);
     expect(said).toBe('→ implement #12 on goal g1 — src/cli.js is only on goal g1, not merged yet');
+  });
+});
+
+// The developer drive, 2026-12-10: on full-auto the plan runs with no card (`plan-card.ts unattended`), and the line
+// that filed it said "the plan card follows".
+describe('the line that files planned work', () => {
+  it('promises the plan card only where one will be shown', () => {
+    const store = freshStore();
+    const acks = [{}, { unattended: true }].map((o) => { const r = planParentGoal(store, { line: 'add search', owner: 'add search' }, () => undefined, o); return r.ok ? r.value.ack : r.error; });
+    expect(acks.map((a) => a.split(' — ')[1])).toEqual(['the plan card follows', 'full-auto runs its plan with no card']);
+    store.close();
   });
 });

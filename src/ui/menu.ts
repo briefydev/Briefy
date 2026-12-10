@@ -86,12 +86,21 @@ const usageItem = (draft: string): readonly MenuItem[] => {
  *  any pair of letters no command begins with) and the menu was gone, which reads exactly like the key having
  *  broken it. It carries the draft as its `insert`, so ⏎ still submits what you actually typed and the router
  *  gives its own answer for it. */
-const nothingMatches = (draft: string): MenuItem => ({ label: `no command matches ${draft}`, hint: '', help: 'keep typing, or esc to close', insert: draft });
+const nothingMatches = (draft: string, help = 'keep typing, or esc to close'): MenuItem => ({ label: `no command matches ${draft}`, hint: '', help, insert: draft });
 
-/** Items for what is typed: every command on a bare `/`, prefix matches as you type, a near-miss when nothing
- *  matches, and the one row above when not even that does. */
-/** The names that match what has been typed: the exact one, else every prefix, else the near misses, else the
- *  one row that says nothing matches. */
+/** One letter begins a word in nearly every help, so a search starts at two. */
+const SHORTEST_WORD = 2;
+
+/** The commands whose help has a word beginning with what was typed after `/`: the developer drive (2026-12-10)
+ *  typed `/cli`, found `/clear` alone, and never met `/drive`, the command that starts a CLI. They follow the row
+ *  that says no name matches, so ⏎ still sends what you typed and never runs a command only its help named. */
+const described = (typed: string): readonly Command[] => {
+  const word = typed.slice(1).toLowerCase();
+  return word.length < SHORTEST_WORD ? [] : LISTED.filter((c) => c.help.toLowerCase().split(/[^\p{L}\p{N}]+/u).some((w) => w.startsWith(word)));
+};
+
+/** The names that match what has been typed: the exact one, else every prefix, else the near misses, then the
+ *  commands whose help says the word. */
 const nameItems = (draft: string, o: { readonly bare: boolean }): readonly MenuItem[] => {
   const { bare } = o;
   const typed = bare ? '/' : (ALIASES[draft] ?? draft);
@@ -99,8 +108,10 @@ const nameItems = (draft: string, o: { readonly bare: boolean }): readonly MenuI
   if (exact.length > 0 && !bare) return exact.map(itemOf);
   const prefix = LISTED.filter((c) => c.name.startsWith(typed));
   if (prefix.length > 0) return prefix.map(itemOf);
-  const near = LISTED.filter((c) => withinOneEdit(c.name.slice(0, typed.length), typed)).map(itemOf);
-  return near.length > 0 ? near : [nothingMatches(draft)];
+  const near = LISTED.filter((c) => withinOneEdit(c.name.slice(0, typed.length), typed));
+  const said = described(typed).filter((c) => !near.includes(c)).map(itemOf);
+  if (near.length > 0) return [...near.map(itemOf), ...said];
+  return [nothingMatches(draft, said.length === 0 ? undefined : '↓ the commands below say it in their help'), ...said];
 };
 
 export const slashItems = (draft: string): readonly MenuItem[] => {

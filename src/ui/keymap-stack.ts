@@ -13,6 +13,7 @@ import { settingsKey } from './settings-keys.js';
 import { commandKey } from './command-keys.js';
 import type { Command, KeyContext } from './keymap.js';
 import { patch } from './keymap-cmd.js';
+import { atLiveEnd } from './cockpit-tree.js';
 import { leaves, ptyKeys, typed } from './keymap-cockpit.js';
 import { asked, leaveToggle, lineKeys } from './leave-toggle.js';
 import { typingIn } from './card-home.js';
@@ -125,6 +126,12 @@ const confirmationKey = (c: KeyContext): readonly Command[] | null => {
   return menu?.kind === 'board' && menu.confirm !== undefined ? (c.key.escape ? [patch({ rowMenu: null })] : rowMenuKey(c, menu)) : null;
 };
 
+/** ^L is readline's redraw: the region with the keys home, as `^End` does (`ui.scroll` alone moved nothing on the cockpit,
+ *  T62 row 2) — under a dialog too, which takes every key (`keys.ts` lists it for always): the loop drew the screen again
+ *  already (`loop.ts apply`), and the new-task form said "^L is not bound" (developer drive, 2026-12-10). */
+export const redraw = (c: KeyContext): Command[] => [patch({ scroll: 0, screen: null, cockpit: atLiveEnd(c.ui.cockpit) })];
+const orRedraw = (c: KeyContext, keys: readonly Command[] | null): readonly Command[] | null => (keys?.length === 0 && c.key.ctrl && c.input === 'l' ? redraw(c) : keys);
+
 export const firstKeys = (c: KeyContext): readonly Command[] | null => {
   if (globalNewTask(c)) return [{ type: 'open-new-task' }];
   // The sheet covers cards and dialogs, so its advertised answer must reach it first.
@@ -135,5 +142,5 @@ export const firstKeys = (c: KeyContext): readonly Command[] | null => {
   if (c.key.super === true && c.input.toLowerCase() === 'c') return [];
   if (c.focus === 'pty' && c.attachedScreen) return heldKeys(c);
   // Nothing open over the panes: Esc and Enter on Briefy's own line (`leave-toggle.ts lineKeys`).
-  return beforeComposer(c, topModal(c));
+  return orRedraw(c, beforeComposer(c, topModal(c)));
 };

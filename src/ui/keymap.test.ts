@@ -77,6 +77,7 @@ describe('E61 chord groups', () => {
     ['e61-control / ^C clears the draft', at(withText(ctrl('c'))), ['edit'], editing('clear')],
     ['e61-control / ^D deletes forward with text', at(withText(ctrl('d'))), ['edit'], editing('delete')],
     ['e61-control / ^L redraws', at(ctrl('l')), ['patch'], (c) => c.some((x) => x.type === 'patch' && 'scroll' in x.patch)],
+    ['e61-control / ^L redraws under the new-task form', at({ ...ctrl('l'), ui: { ...keyContext().ui, newTask: '' } }), ['patch'], (c) => c.some((x) => x.type === 'patch' && 'scroll' in x.patch)],
     ['e61-control / ^Z undoes the last thing that changed something', at(ctrl('z')), ['call'], (c) => c.some((x) => x.type === 'call' && x.method === 'undo')],
     ['e61-control / Esc interrupts', at({ key: { ...NO_KEYS, escape: true }, busy: true }), ['call'], (c) => c.some((x) => x.type === 'call' && x.method === 'turn.cancel')],
     ['e61-control / Esc Esc rewinds the draft', at(withText({ key: { ...NO_KEYS, escape: true }, now: 10_000, ui: { ...keyContext().ui, lastEsc: 9900 } })), ['clearDraft']],

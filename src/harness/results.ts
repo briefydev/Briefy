@@ -256,7 +256,7 @@ const clearedToMerge = async (deps: MergeDeps, repo: string, row: Work & { reado
   // **A dirty checkout is a question, not a refusal** (pass 4 §1). It used to answer with a sentence naming
   // two commands you then had to type, and the merge you had asked for was gone; the card offers commit,
   // stash or cancel with the consequence under each, and carries this merge on with the answer.
-  const cleared = await clearForMerge({ asker, status: () => checkout(repo, { to: '/merge', needs: 'any' }), touched: () => writtenBy(repo, row.branch), label: label(row), onto: onto.value, commit: (message) => commitCheckout(repo, message), stash: () => stashCheckout(git, repo, label(row)) });
+  const cleared = await clearForMerge({ asker, status: () => checkout(repo, { to: '/merge', needs: 'any' }), touched: () => writtenBy(repo, row.branch), label: label(row), onto: onto.value, commit: (message, keep) => commitCheckout(repo, message, keep), stash: () => stashCheckout(git, repo, label(row)) });
   return cleared.ok ? ok({ onto: onto.value, cleared: cleared.value }) : err(cleared.error);
 };
 
@@ -364,23 +364,20 @@ const checkout = async (repo: string, want: { readonly to: string; readonly need
   // Never trimmed at the front: porcelain's first column is a space for a change not staged (` M MINE.md`), and the
   // card reads each path from the fourth character on.
   const paths = dirty.value.split('\n').filter((l) => l !== '');
-  // No command named: `/commit` and `/stash` go in step 3, and a refusal that sends you to a command that has
-  // been deleted is worse than one that sends you nowhere. The merge has a card of its own (`merge-card.ts`);
-  // the undo, which is the only other caller, has git.
+  // The merge has a card of its own (`merge-card.ts`); the undo, the only other caller, has git.
   if (want.needs === 'clean' && paths.length > 0) return err(`your checkout has uncommitted changes, and ${want.to} needs a clean one — commit them or set them aside first`);
   return want.needs === 'changes' && paths.length === 0 ? err(`nothing to ${want.to} — your checkout is clean`) : ok(paths);
 };
 
-/** One of the two ways to clear your own checkout; the other is `merge-stash.ts stashCheckout`. Not exported since pass
- *  4 cut `/commit` and `/stash`: the **card** is the only caller, and it reaches them through `clearForMerge`'s thunks
- *  rather than by name (R7). */
-const commitCheckout = async (repo: string, message: string): Promise<Result<string, string>> => {
+/** The card's commit (`clearForMerge`), one of two ways to clear your checkout with `merge-stash.ts stashCheckout`: all
+ *  but `keep`, untracked paths the merge does not write, which stay where they are. */
+const commitCheckout = async (repo: string, message: string, keep: readonly string[]): Promise<Result<string, string>> => {
   const paths = await checkout(repo, { to: 'commit', needs: 'changes' });
   if (!paths.ok) return paths;
-  const added = await git(repo, ['add', '-A']);
+  const added = await git(repo, ['add', '-A', '--', '.', ...keep.map((p) => `:(exclude,literal)${p}`)]);
   if (!added.ok) return added;
   const committed = await git(repo, ['commit', '-m', message]);
-  return committed.ok ? ok(`committed ${String(paths.value.length)} changed paths`) : err(committed.error);
+  return committed.ok ? ok(`committed ${String(paths.value.length - keep.length)} changed paths`) : err(committed.error);
 };
 
 /** A merge undone: the row `done` again, and mergeable — its branch back where it was set aside (task row 107). */

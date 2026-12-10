@@ -216,7 +216,7 @@ describe('the credit a plan gives with a key', () => {
 
   it('is said on the key for a plan that includes it, and nowhere else', () => {
     useSessionPlan('max');
-    expect(keyRows().find((r) => r.vendor === 'anthropic')?.perk).toContain('$100–$200 of API credit a month');
+    expect(keyRows().find((r) => r.vendor === 'anthropic')?.perk).toBe('your plan includes $100 (Max) or $200 (Ultra) of API credit a month · claim it on claude.ai');
     expect(keyRows().find((r) => r.vendor === 'openai')?.perk).toBeUndefined();
     useSessionPlan('pro');
     expect(keyRows().find((r) => r.vendor === 'anthropic')?.perk).toBeUndefined();

@@ -15,6 +15,7 @@ import { gh, type Gh } from '../harness/gh.js';
 import { notOnGithub } from '../harness/pr-publication.js';
 import { pushedOnly } from '../harness/pr-publication-remote.js';
 import { lfsFirst, NESTED, plantedConfig, shutEnv, shutGit } from '../harness/git-shut.js';
+import { pushSaid } from './git-push-said.js';
 
 const OUTPUT_CHARS = 12_000;
 
@@ -310,8 +311,12 @@ export const gitWith = (g: Gh): UndoableEdit => ({ ...defineTool({
   // refused by the handler below — a yes for something that was never going to run. This tool's alone: `gitPermission`
   // also judges the lines a model's own harness runs unjailed (`own.ts gitRead`), where no handler refuses anything.
   permissionOf: (input) => (commandsIn(input).some(elsewhere) ? 'read' : prTail(input) !== null ? gitPermission(commandsIn(input).at(-1) ?? []) : chainPermission(input)),
-  // The line as it would be typed (task row 102): the card printed its JSON.
-  asked: (input) => `run “${commandsIn(input).map((args) => `git ${args.map((a) => (/^[\w./:=@%+,-]+$/u.test(a) ? a : quoted(a))).join(' ')}`).join(' && ')}” in this checkout?`,
+  // The line as it would be typed (task row 102): the card printed its JSON. A push says where it goes (`git-push-said.ts`).
+  asked: (input, place) => {
+    const line = `run “${commandsIn(input).map((args) => `git ${args.map((a) => (/^[\w./:=@%+,-]+$/u.test(a) ? a : quoted(a))).join(' ')}`).join(' && ')}” in this checkout?`;
+    const push = commandsIn(input).map(verbOf).find((l) => l.verb === 'push' && l.lead.length === 0);
+    return push === undefined || place === undefined ? line : pushSaid(place.repo, push.rest).then((said) => `${line}${said}`);
+  },
   // The line asked for a PR: its push is that line's yes (`dispatch.ts lineAsked`), as a named publish is.
   named: (input, line) => (chained(input) ? prTail(input) : prPush(input.args)) !== null && asksForPr(line),
   // A phone's turn hands git no program: its `!` line is refused, and this is the same one.

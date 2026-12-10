@@ -6,7 +6,7 @@
 // The chord column is as wide as the widest chord that will fit, and what a key does wraps under it: a row that
 // ran past the terminal put the action hard against the chord and cut the sentence (R27 pass).
 import { build, padEnd, widest } from '../paint/lay.js';
-import { c, type Row, type RowHit, type Screen } from '../paint/model.js';
+import { c, widthOf, type Row, type RowHit, type Screen } from '../paint/model.js';
 import { groupRule, rightAt } from './parts.js';
 import { wrapRuns } from './wrap.js';
 import type { Binding } from '../keys.js';
@@ -19,9 +19,12 @@ const KEY_MAX = 30;
 const bindingRows = (b: Binding, keyWidth: number, width: number): readonly Row[] => {
   const room = Math.max(GAP + GAP, width - INDENT - keyWidth - GAP);
   const [first = [], ...rest] = wrapRuns([c('t2', b.action)], room);
+  const under = (line: typeof first): Row => build('base').pad(INDENT + keyWidth + GAP).putAll(line).row();
+  // Beside its words, a chord past the column pushed them off the row's end (developer drive, 2026-12-10).
+  if (widthOf(b.keys) > keyWidth) return [build('base').pad(INDENT).put('accent', b.keys).row(), ...[first, ...rest].map(under)];
   const head = build('base').pad(INDENT).put('accent', padEnd(b.keys, keyWidth)).pad(GAP);
   for (const cell of first) head.put(cell.ink, cell.text);
-  return [head.row(), ...rest.map((line) => build('base').pad(INDENT + keyWidth + GAP).putAll(line).row())];
+  return [head.row(), ...rest.map(under)];
 };
 
 /** **What a first day needs** (task row 54; the owner's shorter help, 2026-11-28), in a few words each, above everything
@@ -34,6 +37,7 @@ const START_HERE: readonly { readonly keys: string; readonly when: string; reado
   { keys: '^C', when: 'always', says: 'stop what runs · twice: quit' },
   { keys: '/', when: 'input', says: 'every command, as a menu — /tour runs the dry run again' },
   { keys: '@path · @5', when: 'input', says: 'mention a file, or a task by its number' },
+  { keys: 'click ▸ agents · /drive', when: 'always', says: 'start a CLI of your own to drive here' },
   { keys: '^Q', when: 'always', says: 'back to Briefy from a CLI you drive · again: back to the CLI' },
   { keys: '^Space', when: 'always', says: 'the Deck: commands, tasks and files in one list' },
   { keys: 'F2', when: 'always', says: 'a new task' },

@@ -212,9 +212,11 @@ const PLAN_NAMES: Readonly<Record<string, string>> = { max: 'Max plan', pro: 'Pr
 /** The plan beside a vendor's key, by its name — `Max plan`, `ChatGPT plan` — or null where you hold none (task row 125). */
 export const planNameOf = (vendor: KeyVendor): string | null => (vendor === 'anthropic' ? (claudePlan === null ? null : (PLAN_NAMES[claudePlan] ?? 'plan')) : planNow() ? 'ChatGPT plan' : null);
 /** What a plan gives with a key, said where the key is offered — and only for a plan that has it (task row 125; the owner:
- *  "If someone doesnt have api credit we can simply hide it"). "Free, Pro, and Enterprise plans aren't eligible." Max 5x
- *  gets $100, Max 20x $200, Team up to $500 pooled (support.claude.com/en/articles/17154008, read 2026-10-10). */
-const CREDIT: Readonly<Record<string, string>> = { max: 'your Max plan includes $100–$200 of API credit a month', team: 'your Team plan includes API credit each month' };
+ *  "If someone doesnt have api credit we can simply hide it"). "Monthly API credits for Max, Ultra, and Team plans": Max
+ *  $100, Ultra $200, Team per seat pooled up to $500; "Free, Pro, and Enterprise plans aren't eligible"; claimed by linking
+ *  a Console organization on claude.ai (support.claude.com/en/articles/17154008, read again 2026-12-10). The CLI names no
+ *  `ultra` in reach here, so `max` says both. */
+const CREDIT: Readonly<Record<string, string>> = { max: 'your plan includes $100 (Max) or $200 (Ultra) of API credit a month · claim it on claude.ai', team: 'your Team plan includes API credit each month · claim it on claude.ai' };
 const perkOf = (vendor: KeyVendor): string | null => (vendor === 'anthropic' && claudePlan !== null ? (CREDIT[claudePlan] ?? null) : null);
 
 /** A list call refused for the key itself — its status or the vendor's words for it. */

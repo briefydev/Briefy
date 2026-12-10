@@ -38,9 +38,19 @@ describe('slash menu and mentions', () => {
   // than closing. Where it went is the *answer's* business (`noSuchCommand`), not the menu's.
   it('offers nothing for a command that was cut', () => {
     for (const name of ['/board', '/hunks', '/grants', '/cost']) {
-      const items = slashItems(name);
-      expect(items.map((i) => i.label), name).toEqual([`no command matches ${name}`]);
+      const [first, ...rest] = slashItems(name);
+      expect(first, name).toMatchObject({ label: `no command matches ${name}`, insert: name });
+      expect(rest.map((i) => i.label), name).not.toContain(name);
     }
+  });
+  // The developer drive, 2026-12-10: `/cli` found `/clear` alone. The commands whose help says the word follow the
+  // near misses; where no name is near, they follow the row that sends what you typed, so ⏎ never runs one of them.
+  it('finds commands by what their help says, after the names', () => {
+    expect(slashItems('/cli').map((i) => i.label)).toEqual(expect.arrayContaining(['/clear', '/drive', '/agents']));
+    expect(slashItems('/cli')[0]?.label).toBe('/clear');
+    const [typed, ...said] = slashItems('/cost');
+    expect(typed).toMatchObject({ label: 'no command matches /cost', insert: '/cost', help: '↓ the commands below say it in their help' });
+    expect(said.map((i) => i.label)).toContain('/status');
   });
   it('narrows as you type and never closes: a draft that matches nothing still says so (§A3)', () => {
     // Every further character filters the list; none of them may make the dialog disappear (§6).

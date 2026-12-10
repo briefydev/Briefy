@@ -1,17 +1,11 @@
-// `/merge` on a dirty tree: **one card**, not two commands (pass 4 §1).
-//
-// What it replaces. `/merge` read your checkout, found uncommitted changes and refused with a sentence naming
-// two other commands — "`/commit <message> or /stash, then /merge 4`". So the developer read a refusal, chose
-// between two commands they had to already know, typed one of them, thought of a commit message, and then typed
-// the merge again. Three lines and a decision, to get back to the thing they had already asked for.
+// `/merge` on a dirty tree: **one card**, not two commands (pass 4 §1). A refusal naming `/commit` and `/stash` left
+// the developer to choose one, type it, then type the merge again; the merge itself was abandoned with the refusal.
 //
 // The card is raised at the moment the answer matters, on the merge that is already in flight: it names the
 // paths that are actually in the way, says what each answer costs, and **finishes the merge** with the answer.
-// That is the part neither command could do — the merge was abandoned by the refusal, and nothing remembered it.
 //
 // It is raised only where a person asked. A disposition merge runs unattended (M16 16.4) and there is nobody at
-// the keyboard to answer a card, so that path keeps a refusal — one that names this card rather than the two
-// commands step 3 deletes.
+// the keyboard to answer a card, so that path keeps a refusal that names this card.
 import { err, ok, type Result } from '../core/result.js';
 import { plural } from '../core/words.js';
 import { WORKER } from '../core/budgets.js';
@@ -41,7 +35,7 @@ export type Blocked = {
   /** The paths the merge writes in your checkout, as `git diff --name-only` names them: what an untracked path is
    *  weighed against (S20). */
   readonly touched: () => Promise<Result<readonly string[], string>>;
-  readonly commit: (message: string) => Promise<Result<string, string>>;
+  readonly commit: (message: string, keep: readonly string[]) => Promise<Result<string, string>>;
   /** Sets the checkout aside, and comes back with the stash it took. */
   readonly stash: () => Promise<Result<string, string>>;
 };
@@ -71,8 +65,8 @@ export const commitMessage = (label: string): string => `Your own changes, commi
 
 /** What each answer costs, under the row it belongs to (§4a S5: the consequence is a line under the row you are
  *  on). Each says the whole of it — what is written, where it lands, and how to get it back. */
-const consequencesFor = (b: Blocked, paths: readonly string[]): Readonly<Record<string, string>> => ({
-  [COMMIT]: `commits ${plural(paths.length, 'path')} on ${b.onto} as "${commitMessage(b.label)}", then merges`,
+const consequencesFor = (b: Blocked, paths: readonly string[], kept: readonly string[]): Readonly<Record<string, string>> => ({
+  [COMMIT]: `commits ${plural(paths.length - kept.length, 'path')} on ${b.onto} as "${commitMessage(b.label)}"${kept.length === 0 ? '' : `, leaves ${shortList(kept)} untracked as ${kept.length === 1 ? 'it is' : 'they are'}`}, then merges`,
   [STASH]: `sets ${plural(paths.length, 'path')} aside, merges, then puts them back — where they do not go back cleanly, the stash keeps them`,
   [CANCEL]: `nothing is committed, stashed or merged; ${b.label} stays ready and your changes stay as they are`,
 });
@@ -83,8 +77,7 @@ const consequencesFor = (b: Blocked, paths: readonly string[]): Readonly<Record<
 const question = (b: Blocked, paths: readonly string[]): string =>
   `${named(paths)} ${paths.length === 1 ? 'is' : 'are'} uncommitted in your checkout, and merging ${b.label} would land on top of ${paths.length === 1 ? 'it' : 'them'} — what should happen to your changes?`;
 
-/** The refusal the unattended path keeps. It names the card rather than two commands, so a developer who reads
- *  it in a log is pointed at the thing that still exists (step 3 deletes `/commit` and `/stash`). */
+/** The refusal the unattended path keeps: it names the card, the one way to clear the checkout there is. */
 const dirtyRefusal = (label: string): string =>
   `your checkout has uncommitted changes, and merging ${label} would land on top of them — run \`/merge\` yourself and the card offers to commit them, set them aside, or leave it`;
 
@@ -180,10 +173,17 @@ const outOfTheWay = async (b: Blocked, paths: readonly string[]): Promise<string
   return `${named(paths)} ${one ? 'is' : 'are'} untracked and the merge writes nothing there, so ${one ? 'it was' : 'they were'} left as ${one ? 'it is' : 'they are'}`;
 };
 
+/** **A commit takes your changes, not every file lying about** (developer drive, 2026-12-10: "commit" put an untracked
+ *  scratch file into history): untracked paths the merge does not write stay. None where its writes cannot be read. */
+const untrackedKept = async (b: Blocked, paths: readonly string[]): Promise<readonly string[]> => {
+  const touched = await b.touched();
+  return touched.ok ? paths.filter((p) => p.startsWith(UNTRACKED) && !writes(touched.value, p.slice(NAME_AT))).map((p) => p.slice(NAME_AT)) : [];
+};
+
 /** The answer the card was given, done: a commit leaves nothing to put back, a stash its own. */
-const answered = async (b: Blocked, answer: string, paths: readonly string[]): Promise<Result<Cleared, string>> => {
+const answered = async (b: Blocked, answer: string, paths: readonly string[], kept: readonly string[]): Promise<Result<Cleared, string>> => {
   if (answer === COMMIT) {
-    const made = await b.commit(commitMessage(b.label));
+    const made = await b.commit(commitMessage(b.label), kept);
     return made.ok ? ok(NOTHING_CLEARED) : made;
   }
   if (answer !== STASH) return err(`nothing was merged and nothing was changed — ${plural(paths.length, 'path')} still uncommitted in your checkout`);
@@ -206,6 +206,7 @@ export const clearForMerge = async (b: Blocked): Promise<Result<Cleared, string>
   const aside = await outOfTheWay(b, paths);
   if (aside !== null) return ok({ said: aside, stash: null });
   if (b.asker === undefined) return err(dirtyRefusal(b.label));
-  const answer = await b.asker.ask(question(b, paths), [COMMIT, STASH, CANCEL], { consequences: consequencesFor(b, paths) });
-  return answered(b, answer, paths);
+  const kept = await untrackedKept(b, paths);
+  const answer = await b.asker.ask(question(b, paths), [COMMIT, STASH, CANCEL], { consequences: consequencesFor(b, paths, kept) });
+  return answered(b, answer, paths, kept);
 };

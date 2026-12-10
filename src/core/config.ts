@@ -200,6 +200,17 @@ export const ownCallsInWorkers = (config: Pick<Config, 'ownCalls'>, folder: stri
  *  default, through the reader above, so no caller keeps an `off` of its own (the owner's decision 1, 2026-11-16). */
 export const ownCallsOr = (config: (() => Pick<Config, 'ownCalls'>) | undefined, folder: string): boolean => ownCallsInWorkers(config?.() ?? DEFAULTS, folder);
 
+/** **A folder's role choices** (16.5b): its own, wherever it has any (a cleared one too) — and a folder never set up takes
+ *  the one chat every folder that chose one chose: a second repo asked "choose who answers" again (developer drive,
+ *  2026-12-10). Where folders chose differently, a new one is left to its card. The one reader of `roles` by folder. */
+export const rolesIn = (config: Pick<Config, 'roles'>, folder: string): Readonly<Record<string, string>> => {
+  const own = config.roles[folder];
+  if (own !== undefined) return own;
+  const fronts = new Set(Object.values(config.roles).flatMap((r) => (r['front'] === undefined ? [] : [r['front']])));
+  const [only] = fronts;
+  return fronts.size === 1 && only !== undefined ? { front: only } : {};
+};
+
 /** The owner's word for one folder, kept as a word — every other folder's as it was. */
 export const ownCallsKept = (config: Pick<Config, 'ownCalls'>, folder: string, said: OwnCallsWord): Pick<Config, 'ownCalls'> => ({ ownCalls: { ...config.ownCalls, [folder]: said } });
 

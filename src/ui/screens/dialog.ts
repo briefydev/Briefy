@@ -15,7 +15,7 @@
 // the next line"): a label, a description and the legend all wrap to the dialog's width.
 //
 // The `/` menu takes rows above the composer. Toasts reuse this grammar over content in their corner.
-import { clipWords, padEnd } from '../paint/lay.js';
+import { clipClauses, clipWords, padEnd } from '../paint/lay.js';
 import { bold, c, widthOf, type Cell, type Ink } from '../paint/model.js';
 import { wrapHung, wrapPlain } from '../markdown.js';
 import { groundOf, inkOf, type ChromeInk } from '../theme.js';
@@ -214,20 +214,20 @@ const HALF = 2;
 export const MENU_ROWS = 12;
 
 /** The menu's rows: `/name` in a name column measured off the widest of the whole list — never off the rows
- *  shown, or the column would jump as typing narrows the list — then the description, **cut to the row with `…`,
- *  never wrapped**: one row a command, as the reference CLI lists them. A wrapped description made every item two
+ *  shown, or the column would jump as typing narrows the list — then the description, **cut to the row, at a
+ *  clause where `cut` says the helps are written in them, never wrapped**: one row a command, as the reference CLI lists them. A wrapped description made every item two
  *  rows, and a dock with four rows to give showed two commands (task row 62, 2026-10-04). The row the bar is on is
  *  all accent, the rest all quiet, as the reference draws them. **Windowed** to `shown` — the rows the dock can
  *  hold or lend it above (`cockpit-live.ts widthsOf`), the bar's row kept in view the way every list here keeps
  *  it: a list of twenty-five commands drew its rows off the top of the screen. `picks` says which item each row is. */
-export const menuRows = (items: readonly MenuRow[], o: { readonly bar: number; readonly room: number; readonly widest: number; readonly shown: number }): { readonly rows: readonly (readonly Cell[])[]; readonly picks: readonly number[] } => {
+export const menuRows = (items: readonly MenuRow[], o: { readonly bar: number; readonly room: number; readonly widest: number; readonly shown: number; readonly cut?: 'clauses' }): { readonly rows: readonly (readonly Cell[])[]; readonly picks: readonly number[] } => {
   const column = Math.min(o.widest + MENU_GAP, Math.floor(o.room / HALF));
   const left = Math.max(1, o.room - MENU_INDENT - column);
   const [first, last] = wholeItems(items.map(() => 1), o.bar, o.shown);
   const shown = items.slice(first, last + 1);
   const rowOf = (item: MenuRow, at: number): readonly Cell[] => {
     const name = widthOf(item.typed) > column - MENU_GAP ? clipWords(item.typed, column - MENU_GAP) : item.typed;
-    return [c(inkOf(at === o.bar ? 'accent' : 'overlay1'), `${pad(MENU_INDENT)}${padEnd(name, column)}${clipWords(item.help, left)}`)];
+    return [c(inkOf(at === o.bar ? 'accent' : 'overlay1'), `${pad(MENU_INDENT)}${padEnd(name, column)}${o.cut === 'clauses' ? clipClauses(item.help, left) : clipWords(item.help, left)}`)];
   };
   return { rows: shown.map((item, i) => rowOf(item, first + i)), picks: shown.map((_, i) => first + i) };
 };

@@ -6,7 +6,7 @@ import { rowFacts, rowNews } from './row-news.js';
 import { aheadOfLine } from '../browser/ahead.js';
 import { themeOf, type Theme } from '../core/theme.js';
 import { groundOf } from '../ui/paint/paint.js';
-import type { Config } from '../core/config.js'; import { saidOwnCalls, settleOwnCalls } from './own-calls-auto.js';
+import { rolesIn, type Config } from '../core/config.js'; import { saidOwnCalls, settleOwnCalls } from './own-calls-auto.js';
 import { homedir } from 'node:os';
 import { createBus, type EventBus, type RootBus } from '../core/events.js';
 import { recordRequestLog } from './request-diagnostics.js';
@@ -195,7 +195,7 @@ export const attachRepo = async (shared: Shared, o: BootOptions): Promise<Result
   // repo went under `''`, shared by every bare folder at once, and `git init` lost it: proof run 12's
   // `/role worker …` came back as the chat's own model on every task while the table had named the pick (T55's
   // open point). A repo's folder is its root, so every choice a repo already holds reads as before.
-  const roles = (): Readonly<Partial<Record<Role, string>>> => shared.config().roles[folder] ?? {};
+  const roles = (): Readonly<Partial<Record<Role, string>>> => rolesIn(shared.config(), folder);
   // The boot's `/tests` default (evals, the dry run) holds until the existing control chooses a live config word.
   let testsOverride = o.tests;
   const testsNow = (): TestsMode => testsOverride ?? testsModeOf(shared.config().tests);

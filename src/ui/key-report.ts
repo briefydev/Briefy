@@ -6,6 +6,7 @@ import { MEANINGS } from './keymap-config.js';
 import type { Caps } from './caps.js';
 import { capsLine } from './caps.js';
 import { foldRow } from './markdown.js';
+import { keysScreen } from './screens/keys.js';
 
 const COLUMN = 22;
 const ESC = '\u001b';
@@ -20,12 +21,18 @@ export const visible = (bytes: string): string =>
 const LEAD = '  ';
 const SAYS_AT = LEAD.length + COLUMN;
 
-/** The report, folded to `width` where there is one — a terminal's columns; a pipe keeps each row whole. */
+/** The columns the keys sheet is laid out to where there are none: a pipe, a file. */
+const PIPED_COLS = 120;
+
+/** The report, folded to `width` where there is one — a terminal's columns; a pipe is laid out to `PIPED_COLS`. Every key
+ *  is the `?` sheet's (`keysScreen`): start here, then each place under its own heading, below its head (its `esc back` is
+ *  the overlay's). A row a key wrote with `(input)` at its end, padded to a column long keys ran into (`^Jnewline`), made
+ *  ~70 rows hard to learn (developer drive, 2026-12-10). */
 export const keyReport = (caps: Caps, width?: number): readonly string[] => [
   ...foldRow(capsLine(caps), width, 0),
   '',
-  'every key this build knows:',
-  ...BINDINGS.flatMap((b) => foldRow(`${LEAD}${b.keys.padEnd(COLUMN)}${b.action}  (${b.when})`, width, SAYS_AT)),
+  'every key this build knows — start here, then where each one works:',
+  ...keysScreen(BINDINGS, width ?? PIPED_COLS).rows.slice(1).map((row) => row.cells.map((cell) => cell.text).join('').trimEnd()),
   '',
   'chords that mean two things, and what decides which:',
   ...MEANINGS.flatMap((m) => foldRow(`${LEAD}${m.chord.padEnd(COLUMN)}${m.action} — ${m.note}`, width, SAYS_AT)),

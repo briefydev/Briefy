@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { chmod, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { featureOff, featureOn, featureSaid, featuresSaid, heldConfig, ownCallsInWorkers, ownCallsKept, ownCallsOr, PHONE_OFF, readConfig, relayOf, writeConfig } from './config.js';
+import { featureOff, featureOn, featureSaid, featuresSaid, heldConfig, ownCallsInWorkers, ownCallsKept, ownCallsOr, rolesIn, PHONE_OFF, readConfig, relayOf, writeConfig } from './config.js';
 import { featureWord, FEATURES } from './features.js';
 import { KEYS } from '../providers/keys.js';
 import { isPlanChat } from '../providers/logins.js';
@@ -117,6 +117,16 @@ describe('config', () => {
     expect(ownCallsInWorkers({ ownCalls: { '/a': 'yes' } }, '/a')).toBe(true);
     // Where no config is handed at all, the one fallback reads the same default; a word handed is kept.
     expect([ownCallsOr(undefined, '/a'), ownCallsOr(() => ({ ownCalls: { '/a': 'off' } }), '/a')]).toEqual([true, false]);
+  });
+
+  // The developer drive, 2026-12-10: a second repo asked "choose who answers" again.
+  it('gives a folder never set up the one chat every other folder chose, and keeps every folder’s own', () => {
+    const roles = { '/a': { front: 'cli:x', reviewer: 'r' }, '/b': { worker: 'w' }, '/cleared': {} };
+    expect(rolesIn({ roles }, '/a')).toEqual({ front: 'cli:x', reviewer: 'r' });
+    expect(rolesIn({ roles }, '/new')).toEqual({ front: 'cli:x' });
+    expect([rolesIn({ roles }, '/b'), rolesIn({ roles }, '/cleared')]).toEqual([{ worker: 'w' }, {}]);
+    expect(rolesIn({ roles: { ...roles, '/c': { front: 'cli:y' } } }, '/new')).toEqual({});
+    expect(rolesIn({ roles: {} }, '/new')).toEqual({});
   });
 
   it('runs every feature until its word is turned off, and keeps each word alone', async () => {

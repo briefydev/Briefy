@@ -65,6 +65,7 @@ export const BINDINGS: readonly Binding[] = [
   { keys: '⌥C · ç', action: 'the constraints in force (/memory rule)', when: 'input' },
   { keys: '⌥E · → on a Deck file', action: 'the files screen: type to filter · ↑↓ · Enter mentions the file · PgUp PgDn scroll the preview', when: 'input' },
   { keys: 'j k · y n e d · esc q', action: 'move · keep · take it back · edit it yourself · dismiss · back to the cockpit', when: 'review' },
+  { keys: 'click ▸ agents · /drive', action: 'start a CLI of your own to drive here, in its own copy of your repo: ▸ agents at the top right, or /drive alone, lists the ones open and the CLIs to start one on · /drive <cli> starts that one', when: 'always' },
   { keys: '^Q', action: 'Briefy and the CLI you drive, back and forth: in your agent\'s CLI, the first opens Briefy\'s line over it and the second the Briefy tab and its board — the CLI keeps running · in a worker\'s own terminal, the Briefy tab at once · on the Briefy tab, back into the CLI you left · on any other tab, the Briefy tab. Attached, every other key — Esc and chords included — is the CLI\'s, as in its own terminal', when: 'always' },
   { keys: 'PgUp PgDn · ^End', action: 'scroll the pane your keys are in · back to its live end', when: 'always' },
   { keys: '↑↓ Enter · y a n · 1-9 · v e · space', action: 'answer a card: walk and take · once · always · no · pick · view · edit — or space, then your words, which is the only way a typed line reaches a card', when: 'card' },

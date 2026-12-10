@@ -90,12 +90,13 @@ describe('the welcome card (task row 54)', () => {
   });
 
   // The owner's shorter help, 2026-11-28: send, a new line, stop and quit, the commands, a mention, the way back from a CLI,
-  // the Deck, a new task, back, and this help — each a key the table has, at the place the table has it.
+  // the Deck, a new task, back, and this help — each a key the table has, at the place the table has it. The way into a
+  // CLI joined them (developer drive, 2026-12-10: the help named ^Q, and nothing said how to start one).
   it('opens the keys sheet on the handful a first day needs, each one a key the table has', () => {
     const rows = text(keysScreen(BINDINGS, 120).rows);
     const start = rows.findIndex((r, i) => i > 0 && r.includes('start here'));
     expect(start).toBeGreaterThan(0);
-    expect(rows.slice(start + 1, start + 11).map((r) => r.trim().split(/\s{2,}/u)[0])).toEqual(['Enter', '\\ Enter · ⇧Enter · ⌥Enter · ^J', '^C', '/', '@path · @5', '^Q', '^Space', 'F2', 'Esc', '?']);
+    expect(rows.slice(start + 1, start + 12).map((r) => r.trim().split(/\s{2,}/u)[0])).toEqual(['Enter', '\\ Enter · ⇧Enter · ⌥Enter · ^J', '^C', '/', '@path · @5', 'click ▸ agents · /drive', '^Q', '^Space', 'F2', 'Esc', '?']);
   });
 });
 

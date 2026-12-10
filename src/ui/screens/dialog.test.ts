@@ -579,6 +579,16 @@ describe('the menu’s window', () => {
     }
   });
 
+  // The developer drive, 2026-12-10: cut at any word, every row ended in `…`. A row now ends at a whole clause.
+  it('cuts a description at its last whole clause that fits, and marks a cut only inside its first', () => {
+    const row = (help: string): string => (menuRows([{ typed: '/x', help }], { bar: 0, room: 40, widest: 2, shown: 1, cut: 'clauses' }).rows[0] ?? []).map((cell) => cell.text).join('').slice(6);
+    expect(row('what this does — and a long detail that cannot fit')).toBe('what this does');
+    expect(row('your checkout: branch and status · a name moves it')).toBe('your checkout: branch and status');
+    expect(row('one first clause far too long for the room it is given')).toMatch(/…$/u);
+    expect(row('who tests: off (the default; checks gate) or on')).toBe('who tests');
+    expect(row('a short one: (all of it fits')).toBe('a short one: (all of it fits');
+  });
+
   it('a bar on the first item shows what follows it; a bar in the middle keeps neighbours on both sides', () => {
     expect(window(0, 7).picks).toEqual([0, 1, 2, 3, 4, 5, 6]);
     const mid = window(10, 7).picks;

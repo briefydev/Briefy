@@ -20,7 +20,7 @@ import { chatBack, sinceStart } from './chat-start.js';
 import { renewUndo } from './renew.js';
 import { asKind, listMemories } from '../memory/view.js';
 import { ONE_FACT } from '../memory/kinds.js';
-import { ownCallsInWorkers, readConfig } from '../core/config.js';
+import { ownCallsInWorkers, readConfig, rolesIn } from '../core/config.js';
 import { MEMORY, WORKER } from '../core/budgets.js';
 import { paths } from '../core/paths.js';
 import { withSentPictures } from './sent-pictures.js';
@@ -112,7 +112,7 @@ const handlers = new Map<string, Handler>([['front.tools', frontToolsHandler(b)]
   // The picker row that stands for a role's model: the candidate itself for the roles that call from the daemon,
   // the row that runs it for the roles that spawn (`rowOfWorker`); '' when no row does.
   handlers.set('front.list', async () => { const [config, usage] = await Promise.all([readConfig(paths.config), nativeUsage()]); const ownCalls = ownCallsInWorkers(config, b.folder), fronts = front.list(), known = logins();
-    return ok({ notice: nativePickerNotice(b.auth, { enabled: config.nativeCodex.enabled }, fronts), chosen: ownCalls ? config.roles[b.folder]?.['front'] !== undefined : config.front !== null, fronts: fronts.map((f) => ({ ...f, paid: frontPaid(f), ...frontAllowance(f), ...(ownCalls && known[f.id] !== undefined ? { login: known[f.id] } : {}) })), roles: b.tasks.roles().map((r) => ({ ...r, front: spawns(r.role) ? rowOfWorker(fronts, r.model) : r.model })), keys: withSpend(keyRows(), store), ...tasksHere({ ownCalls, assign: b.assign }), workers: workerFaces().map(({ id, name, mark, paid }) => ({ id, name, mark, paid })), nativeUsage: usage }); });
+    return ok({ notice: nativePickerNotice(b.auth, { enabled: config.nativeCodex.enabled }, fronts), chosen: ownCalls ? rolesIn(config, b.folder)['front'] !== undefined : config.front !== null, fronts: fronts.map((f) => ({ ...f, paid: frontPaid(f), ...frontAllowance(f), ...(ownCalls && known[f.id] !== undefined ? { login: known[f.id] } : {}) })), roles: b.tasks.roles().map((r) => ({ ...r, front: spawns(r.role) ? rowOfWorker(fronts, r.model) : r.model })), keys: withSpend(keyRows(), store), ...tasksHere({ ownCalls, assign: b.assign }), workers: workerFaces().map(({ id, name, mark, paid }) => ({ id, name, mark, paid })), nativeUsage: usage }); });
   handlers.set('role.set', roleSet(b, front));
   handlers.set('front.select', async (params) => {
     const p = frontParams.safeParse(params);

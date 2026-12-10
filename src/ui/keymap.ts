@@ -18,10 +18,10 @@ import { leaveToggle, nowhere } from './leave-toggle.js';
 import { boardHasKeys, boardKey, toChat, TYPED, type BoardKey } from './keymap-board.js';
 import { diffKey } from './keymap-diff.js';
 import { modeKey, scrollKey } from './keymap-dialogs.js';
-import { dialogKey, firstKeys } from './keymap-stack.js';
+import { dialogKey, firstKeys, redraw } from './keymap-stack.js';
 import { call, patch, quitArmed, stopShown } from './keymap-cmd.js';
 import { chordName } from './keymap-chord.js';
-import { atLiveEnd, type Cockpit, type DiffPin, type PaneRoom } from './cockpit-tree.js';
+import type { Cockpit, DiffPin, PaneRoom } from './cockpit-tree.js';
 import type { Arrow, Edge, Grabbed } from './edges.js';
 import type { Browse, BrowseAsk } from './browse.js';
 import { escapeKey } from './keymap-escape.js';
@@ -387,15 +387,13 @@ export type KeyContext = {
   readonly boardPane?: import('./screens/board-model.js').Board;
 };
 
+
 const GLOBAL_CTRL: Readonly<Record<string, (c: KeyContext) => Command[]>> = {
-  // ^L is readline's redraw: back to the bottom with nothing open over it. It wrote `ui.scroll` alone — the
-  // floor's number, which the cockpit's regions do not read — so "back to the bottom" moved nothing on the only
-  // surface there is (T62 row 2). It brings the region with the keys home, exactly as `^End` does.
   // `^A` is the one prefix and it always arms — never one thing here and another there. `^A ^A` is the cockpit,
   // `^A a` gives the editor its start-of-line back, and every other suffix is herdr's. The composer yields it
   // because this table is read before `inputKey` in `routed()`.
   a: () => [patch({ prefix: true })],
-  l: (c) => [patch({ scroll: 0, screen: null, cockpit: atLiveEnd(c.ui.cockpit) })],
+  l: redraw,
   // `^T`, `^B` and `^O` were the floor's — the tasks screen, the board, the transcript, each a full screen over
   // the room. **The cockpit is the only screen** (§3), so they are gone rather than left half-working: a chord
   // that opens a surface the design no longer has is a chord that loses the one you were on. `/board` still

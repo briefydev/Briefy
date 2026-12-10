@@ -91,7 +91,7 @@ const notToRecover = (taskId: string, failures: readonly string[]): Decision | n
 };
 /** One card, y or n, in the call's own words. */
 const carded = async (tool: Tool, input: unknown, ctx: ToolContext): Promise<Decision> =>
-  (await ctx.ask(tool.askedOf?.(input) ?? calledAs(tool.name, input), ['y', 'n'], ...shownOn(tool, input))) === 'y' ? 'allow' : { refused: `denied by user: ${tool.name}` };
+  (await ctx.ask((await tool.askedOf?.(input, ctx)) ?? calledAs(tool.name, input), ['y', 'n'], ...shownOn(tool, input))) === 'y' ? 'allow' : { refused: `denied by user: ${tool.name}` };
 const recovering = async (tool: Tool, input: unknown, ctx: ToolContext): Promise<Decision | null> => {
   const taskId = ctx.turnKind === 'event' ? (tool.recoversOf?.(input) ?? null) : null;
   if (taskId === null) return null;
