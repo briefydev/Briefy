@@ -42,17 +42,15 @@ export const planningOf = (o: Pick<GoalsOptions, 'bus' | 'planner'>, goalId: str
   return o.planner(asked, owner, { ...followup, step, goalId });
 };
 
-/** Input failures stop before the planner; only a model failure may fall back to a single task (R21). */
-export const initialGoalPlan = async (
-  o: Pick<GoalsOptions, 'repo' | 'planner' | 'bus'>, goalId: string, line: string, owner: string,
-): Promise<Result<{ readonly plan: Plan; readonly note: string }, string>> => {
+/** Input failures stop before the planner; only a model failure may fall back to a single task (R21), carrying your words. */
+export const initialGoalPlan = async (o: Pick<GoalsOptions, 'repo' | 'planner' | 'bus'>, { id: goalId, line, owner }: Pick<GoalRow, 'id' | 'line' | 'owner'>): Promise<Result<{ readonly plan: Plan; readonly note: string }, string>> => {
   const inputs = await goalInputs(o, goalId, [line, owner]);
   if (!inputs.ok) return inputs;
-  const asked = inputs.value(line);
-  const answer = await planningOf(o, goalId, line)(asked, inputs.value(owner));
+  const asked = inputs.value(line), said = inputs.value(owner);
+  const answer = await planningOf(o, goalId, line)(asked, said);
   const planned = answer.ok && answer.value.tasks.length === 0 ? err('the planner returned an empty initial plan') : answer;
   const headline = asked.split('\n')[0] ?? '';
-  const plan = planned.ok ? planned.value : { tasks: singlePlan(asked, modeOf(headline, { goalFallback: true })).tasks.map((task) => task.mode === 'implement' ? { ...task, line: headline, carries: [asked] } : task) };
+  const plan = planned.ok ? planned.value : { tasks: singlePlan(asked, modeOf(headline, { goalFallback: true })).tasks.map((task) => task.mode === 'implement' ? { ...task, line: headline, carries: [asked, ...(asked.includes(said) ? [] : [said])] } : task) };
   return ok({ plan: planWithInputs(plan, inputs.value), note: planned.ok ? '' : `the planner did not answer (${clip(planned.error, PLAN.predecessorChars)}) — this runs as one task` });
 };
 

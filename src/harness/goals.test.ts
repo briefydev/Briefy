@@ -20,7 +20,8 @@ import { err, ok } from '../core/result.js';
 import { goalIn, taskIn, type TaskPatch } from '../memory/store.js';
 import { emptyCheckpoint, emptyReport } from '../workers/report.js';
 import { commitFiles, gitIn, headSha, tempRepo } from '../workers/fixture.js';
-import { createPlanner, type Once, type Planner } from './planner.js';
+import { createPlanner, type Once, type Planner, type PlanResult } from './planner.js';
+import { keepOwner } from './plan-card.js';
 import { fakeCompletionTree, workerReplies } from './model-fixture.js';
 import { ownCallsInWorkers } from '../core/config.js';
 import { board } from './task-fixture.js';
@@ -101,6 +102,29 @@ it('reports a refused planning failure without sending goal.dropped for an uncha
     expect(goalIn(h.store, 'g1')?.state).toBe('planning');
     expect(h.seen.some((e) => e.type === 'goal.dropped')).toBe(false);
   } finally { refused.mockRestore(); planning.mockRestore(); s.goals.stop(); h.store.close(); }
+});
+
+// The auto drive (2026-12-10): "drop the Delete all button" was kept on the goal while its planner ran, the planner was
+// stopped, and the goal ran one task made from the words it began with. Words you add while it plans are planned again.
+it.each<[string, PlanResult]>([
+  ['is stopped', err('worker returned no report or checkpoint')],
+  ['answers from the words it began with', ok(parsePlan('{"tasks":[{"line":"add the Delete all button"},{"line":"add the summary command"}]}') ?? { tasks: [] })],
+])('plans again from your latest words when its planner %s after you added some', async (_name, first) => {
+  const asked: string[] = [], said = 'add a Delete all button and a summary command';
+  let answer: (r: PlanResult) => void = () => undefined;
+  const planner: Planner = (_line, owner = '') => {
+    asked.push(owner);
+    return asked.length === 1 ? new Promise((resolve) => { answer = resolve; }) : Promise.resolve(ok(parsePlan('{"tasks":[{"line":"add the summary command"}]}') ?? { tasks: [] }));
+  };
+  const s = goalRunnerOn(bootHarness(), { plan: null, answer: 'y', planner });
+  try {
+    expect(s.goals.plan(said).ok).toBe(true);
+    await vi.waitFor(() => { expect(asked).toHaveLength(1); }, WAIT);
+    expect(keepOwner(s.h.store, { id: 'g1', owner: said }, 'drop the Delete all button', s.h.bus).ok).toBe(true);
+    answer(first);
+    await vi.waitFor(() => { expect(s.started).toHaveLength(1); }, WAIT);
+    expect([asked, s.started[0]?.line.includes('add the summary command')]).toEqual([[said, `${said}\ndrop the Delete all button`], true]);
+  } finally { s.goals.stop(); s.h.store.close(); }
 });
 
 const session = (answer: string, profile?: Profile): GoalSession => runnerOn(bootHarness(), answer, profile);
