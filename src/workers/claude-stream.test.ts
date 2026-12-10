@@ -501,10 +501,12 @@ describe('a line steered into the send that is running', () => {
   // The review of 2026-12-10: a stop cleared the lines it waited on, and a steered line's own turn, stopped, ended in a
   // result the send no longer waited for — fifteen minutes to the leg's clock. A stop now cancels a line no turn has begun,
   // and the CLI names each one: the send waits on it no more, and its words go back to the runner.
+  // Its own line answered, a send whose session then ends stops at that report, as it did before any line was steered.
   it.each([
-    ['after its own line’s result', (first: string, steered: string): readonly SDKMessage[] => [answering(first), cancelled(steered)]],
-    ['before it', (first: string, steered: string): readonly SDKMessage[] => [cancelled(steered), answering(first)]],
-  ])('gives back a line a stop cancelled %s, and reports from its own line', async (_when, results) => {
+    ['a stop cancelled after its own line’s result', (first: string, steered: string): readonly SDKMessage[] => [answering(first), cancelled(steered)]],
+    ['a stop cancelled before it', (first: string, steered: string): readonly SDKMessage[] => [cancelled(steered), answering(first)]],
+    ['no turn answered before its session ended', (first: string): readonly SDKMessage[] => [answering(first)]],
+  ])('gives back a line %s, and reports from its own line', async (_when, results) => {
     const s = steering(results);
     const events = await drained(sendOn(s, 'a leg'));
     expect([said(events), s.back.mock.calls.length]).toEqual([[1, []], 1]);
@@ -514,13 +516,6 @@ describe('a line steered into the send that is running', () => {
     const s = steering((first, steered) => [answering(first), { ...answering(steered), result: 'done with the test too' }]);
     const events = await drained(sendOn(s, 'a leg'));
     expect([said(events), events.filter((e) => e.type === 'usage').length, s.back.mock.calls.length]).toEqual([[1, []], 2, 0]);
-  });
-
-  // Its own line answered, a send whose session then ends stops at that report, as it did before any line was steered.
-  it('ends at its own report, giving back a line no turn answered, when its session ends', async () => {
-    const s = steering((first) => [answering(first)]);
-    const events = await drained(sendOn(s, 'a leg'));
-    expect([said(events), s.back.mock.calls.length]).toEqual([[1, []], 1]);
   });
 });
 
