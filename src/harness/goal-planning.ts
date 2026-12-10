@@ -310,9 +310,9 @@ export const createGoalPlanning = (o: Options): {
   };
 };
 
-export const planParentGoal = (store: Store, input: { readonly line: string; readonly owner: string; readonly parent?: RequestIdentity }, start: (id: string) => void): Result<{ readonly goalId: string; readonly ack: string }, string> => {
+export const planParentGoal = (store: Store, input: { readonly line: string; readonly owner: string; readonly parent?: RequestIdentity }, start: (id: string) => void, o: { readonly unattended?: boolean } = {}): Result<{ readonly goalId: string; readonly ack: string }, string> => {
   const filed = fileParentGoal(store, input);
   if (!filed.ok) return err(filed.error.message);
   start(filed.value);
-  return ok({ goalId: filed.value, ack: `→ goal ${filed.value}: planning "${clip(input.line, PLAN.predecessorChars)}" — the plan card follows` });
+  return ok({ goalId: filed.value, ack: `→ goal ${filed.value}: planning "${clip(input.line, PLAN.predecessorChars)}" — ${o.unattended === true ? 'full-auto runs its plan with no card' : 'the plan card follows'}` });
 };
