@@ -32,7 +32,7 @@ const SUMMARY_CHARS = 200;
 const WHY_CHARS = 1500;
 /** The user's own words for a goal, as the news carries them: a goal line and its feedback rounds, not a document. */
 const WORDS_CHARS = 1200;
-/** A goal's open review notes, as the front is told them (`leftOpen`): ten long ones whole, then cut. */
+/** A goal's open review findings, as the front is told them (`leftOpen`): ten long ones whole, then cut. */
 const NOTES_CHARS = 4000;
 /** One event by its name. Read here, never written: the runner alone says a task is done (`grading.test.ts`). */
 type Of<K extends Stamped['type']> = Extract<Stamped, { readonly type: K }>;
@@ -106,8 +106,8 @@ const mergedLine = (e: Of<'task.merged'>): string => `task #${e.taskId} merged${
 
 /** A goal merged, and where: the branch it went into where the event knows it, and the checkout only where Briefy made
  *  the merge commit there — a PR GitHub merged landed nothing in it. */
-/** What a goal done left open: the count drawn, its reviews' notes whole on the front's own line for it to judge (`routine`). */
-const leftOpen = (e: Of<'goal.done'>): string => (e.open === undefined || e.open.length === 0 ? '' : ` · its reviews left ${plural(e.open.length, 'note')} open\n${FRONT_ONLY}those notes, each in full at /report <task>: ${clip(e.open.join(' · '), NOTES_CHARS)}`);
+/** What a goal ended with open: the count drawn, its reviews' findings whole on the front's own line for it to judge (`routine`). */
+const leftOpen = (e: Of<'goal.done'>): string => (e.open === undefined || e.open.length === 0 ? '' : ` · its reviews left ${plural(e.open.length, 'finding')} open\n${FRONT_ONLY}those findings, each in full at /report <task>: ${clip(e.open.join(' · '), NOTES_CHARS)}`);
 const goalMergedLine = (e: Of<'goal.merged'>): string => `goal ${e.goalId} merged${e.into === undefined ? '' : ` into ${e.into}`}${e.sha === undefined || e.sha === '' ? '' : ' — it landed in the checkout'}${e.note === undefined ? '' : ` · note: ${e.note}`}`;
 
 /** **Never "clean" while one stands** (T57 row 3). This line read the verdict's `blockers`, which counted
@@ -164,7 +164,7 @@ export const wakeLine = (e: Stamped, gates: Gates = NO_GATES, goalOf: GoalOf = N
   // A goal done says its tally and two commands, never its summary: every task's own, said as each landed, read as noise
   // glued in one paragraph (the first-time walk, 2026-11-28). Failed, its why first (task row 102: cut off, the chat named
   // a cause of its own). Merged, it is said once: the `/merge` that asked for it says nothing more (`endedNews`).
-  if (e.type === 'goal.done') return e.failed === 0 ? `goal ${e.goalId} done · ${goalTally(e)} — /merge ${e.goalId} lands it, /diff ${e.goalId} reads it${leftOpen(e)}` : `goal ${e.goalId} failed — ${wholeWhy(e.summary, e.goalId)} · ${goalTally(e)}`;
+  if (e.type === 'goal.done') return e.failed === 0 ? `goal ${e.goalId} done · ${goalTally(e)} — /merge ${e.goalId} lands it, /diff ${e.goalId} reads it${leftOpen(e)}` : `goal ${e.goalId} failed — ${wholeWhy(e.summary, e.goalId)} · ${goalTally(e)}${leftOpen(e)}`;
   if (e.type === 'goal.merged') return goalMergedLine(e);
   if (e.type === 'goal.dropped') return interruption(e);
   if (e.type === 'goal.waiting') return waitingLine(e);
@@ -179,7 +179,7 @@ const waitingLine = (e: Of<'goal.waiting'>): string =>
  *  output tokens each, p50 3.6 s, a third of the front's turns, and 12 of the 14 read only re-worded the line). News of a
  *  landing that went as meant — done, merged, paused, reviewed with no must-fix, a goal done with nothing failed — is
  *  said as it landed, free, and the model reads it in the next typed turn's news. What wants judgment — a failure, a
- *  hold, a park, a must-fix, a goal dropped, failed or with review notes left open (developer drive, 2026-12-10), a race
+ *  hold, a park, a must-fix, a goal dropped, failed or with review findings left open (developer drive, 2026-12-10), a race
  *  — goes to the model. Read off the event, never off the words: the line is for a reader, the event is the fact. */
 const SAID_AS_IS: ReadonlySet<string> = new Set(['task.done', 'task.merged', 'goal.merged', 'task.paused', 'task.review-accepted']);
 const routine = (e: Stamped): boolean => {
@@ -192,24 +192,21 @@ const routine = (e: Stamped): boolean => {
 /** One line of the front's news, and whether it is routine (`routine`). */
 type News = { readonly line: string; readonly routine: boolean };
 
-/** A verdict, kept for the finish it lets through: one that ran no check, or one the judge took over red, is said
- *  on the done line. */
+/** A verdict, kept for the finish it lets through: one that ran no check, or the judge took over red, is said done. */
 const heardVerdict = (gates: Map<string, string>, e: Of<'task.verified'>): void => {
   const gate = verdictGate(e);
   if (gate === null) gates.delete(e.taskId);
   else gates.set(e.taskId, gate);
 };
-/** **What the take and the publication said after the verdict**: a red that was already red on the base is said as a pass
- *  apart from it (`recourse.ts unrelated`), and Briefy's own word on the pull request — no PR where origin is no GitHub,
- *  and whether origin holds the branch (`lands-on.ts sayPublished`) — rides the done line, whatever the worker said. */
+/** **What the take and the publication said after the verdict**: a red already red on the base is a pass apart from it
+ *  (`recourse.ts unrelated`), and Briefy's word on the pull request (`lands-on.ts sayPublished`) rides the done line. */
 const heardAfter = (gates: Map<string, string>, e: Stamped): void => {
   if (e.type === 'task.alert' && e.onBase !== undefined) gates.set(e.taskId, passedApartFromBase(e.onBase));
   if (e.type === 'task.landing' && e.published !== undefined) gates.set(e.taskId, [gates.get(e.taskId), e.published].filter((part) => part !== undefined).join(' · '));
 };
 
-/** **What an answer to the news is** (T67 row 1). On one family the front answered *"review of #3: 0 blockers"*
- *  with the bare text `merge 3`, the kill with `drop 6` — seven tokens, and not a sentence a person can read as
- *  the front's. The ask rides the model's copy of the turn only; the transcript keeps the news as it landed. */
+/** **What an answer to the news is** (T67 row 1: the front answered "review of #3: 0 blockers" with a bare `merge 3`,
+ *  no sentence a person reads as the front's). The ask rides the model's copy only; the transcript keeps the news. */
 export const EVENT_ASK = 'Tell the developer this news in one plain sentence: what happened, with its count, and the next command they can type for it. Never answer with the command alone.';
 
 const WORD = /\S+/gu;
@@ -227,9 +224,8 @@ export type Wake = { readonly stop: () => void };
  *  says it without its model (`routine`); one line that is not sends the whole batch to the model. */
 export type WakeOptions = { readonly bus: EventBus; readonly push: (input: string, routine: boolean) => Promise<void>; readonly taskOf?: TaskOf; readonly liftOf?: LiftOf };
 
-/** A race's news: its rooms are its to judge while it runs — the checks or the review of one are not news, and a merge
- *  is offered for no one's (seen live 2026-09-30: "merge it with /merge 5" over a room still racing, from its review
- *  and then from its done line) — and as it settles, the winner. */
+/** A race's news: while it runs its rooms' checks and reviews are not news and no merge is offered (2026-09-30: "merge it
+ *  with /merge 5" over a room still racing); as it settles, the winner. */
 const racing = (): { readonly heard: (e: Stamped) => string | null | undefined } => {
   const held = new Set<string>();
   return {

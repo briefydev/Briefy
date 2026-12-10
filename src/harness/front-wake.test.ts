@@ -293,8 +293,8 @@ describe('a goal waiting on a stopped task', () => {
     // goal said only that it merged): the count drawn, the notes whole on the front's own line, for it to tell and judge.
     const open = ['#3 nit src/server.js:33 — PATCH cannot change a priority', '#5 nit src/server.js:71 — an empty limit blocks every request'];
     const leftOpen = wakeLine(stamped({ type: 'goal.done', goalId: 'g1', state: 'done', summary: '#3 done: a', done: 2, failed: 0, notes: 0, open })) ?? '';
-    expect(leftOpen).toBe(`goal g1 done · 2 done · 0 failed — /merge g1 lands it, /diff g1 reads it · its reviews left 2 notes open\n${FRONT_ONLY}those notes, each in full at /report <task>: ${open.join(' · ')}`);
-    expect(shownNews(leftOpen)).toBe('goal g1 done · 2 done · 0 failed — /merge g1 lands it, /diff g1 reads it · its reviews left 2 notes open');
+    expect(leftOpen).toBe(`goal g1 done · 2 done · 0 failed — /merge g1 lands it, /diff g1 reads it · its reviews left 2 findings open\n${FRONT_ONLY}those findings, each in full at /report <task>: ${open.join(' · ')}`);
+    expect(shownNews(leftOpen)).toBe('goal g1 done · 2 done · 0 failed — /merge g1 lands it, /diff g1 reads it · its reviews left 2 findings open');
     const line = formOf(waiting);
     // The line says the goal's id, which the chat draws as the goal's words (`ui/work-title.ts`), never `goal g11`.
     expect(line?.kind === 'pair' && `${line.verb} ${line.subject}`).toBe('g11 waits on #166');

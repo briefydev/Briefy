@@ -514,7 +514,7 @@ const eventSchema = z.discriminatedUnion('type', [
   /** The goal's work all landed and its own branch is being checked now (task row 102): what it waits on, said.
    *  Its stored line travels with it: the client may never have seen its planning. Empty on older events. */
   z.object({ type: z.literal('goal.checking'), goalId: z.string(), branch: z.string(), line: z.string().default('') }),
-  z.object({ type: z.literal('goal.done'), goalId: z.string(), summary: z.string(), done: z.number(), failed: z.number(), notes: z.number().default(0), state: z.enum(['done', 'failed']).optional(), completion: z.string().optional(), /** The review notes its own tasks left open (`goal-report.ts openNotes`). */ open: z.array(z.string()).optional() }),
+  z.object({ type: z.literal('goal.done'), goalId: z.string(), summary: z.string(), done: z.number(), failed: z.number(), notes: z.number().default(0), state: z.enum(['done', 'failed']).optional(), completion: z.string().optional(), /** The review findings its own tasks left standing (`goal-report.ts openNotes`). */ open: z.array(z.string()).optional() }),
   z.object({ type: z.literal('worker.quota'), adapter: z.string(), status: z.enum(['allowed', 'allowed_warning', 'rejected']), utilization: z.number().nullable(), resetsAt: z.number().nullable(), window: z.string() }),
   /** `/theme` wrote the config; every open client repaints in the same commit (R29 — a write alone reaches only the next client). */
   z.object({ type: z.literal('theme.changed'), theme: z.string(), /** Running agents whose CLI read its colours once and keeps them until it starts again (codex): their panes keep the old look, and the client says so (row 90). */ kept: z.number().optional() }),
