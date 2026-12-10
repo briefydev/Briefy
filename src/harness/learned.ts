@@ -26,7 +26,7 @@
 // row was written (`learned.test.ts`, and E81 over the owner's own corrections).
 import type { EventBus, Stamped } from '../core/events.js';
 import { correctionRest } from '../core/router.js';
-import { answersOnly, NO_CLIENT, UNASKED, WITHDRAWN, type Asker } from './ask.js';
+import { answersOnly, type Asker } from './ask.js';
 import type { Curator } from '../memory/curator.js';
 import { parseWorkerOutput } from '../workers/report.js';
 import { taskIn, taskRows, type Store } from '../memory/store.js';
@@ -40,7 +40,7 @@ export type Candidate = {
   readonly shall: string;
   /** Where it came from. The word rides the proposal, because "the verifier refused this" and "you said this
    *  yourself" are not equally strong and the owner reads the difference on the card. */
-  readonly source: 'review' | 'tell' | 'reversal' | 'edited';
+  readonly source: 'review' | 'tell' | 'reversal';
   readonly taskId: string;
   readonly mode: string;
   readonly paths: readonly string[];
@@ -199,8 +199,7 @@ export const candidateOf = (store: Pick<Store, 'tasks' | 'task'>, e: Stamped): C
   if (e.type === 'task.reverted') {
     return { shall: `not land ${e.summary} the way #${e.taskId} did — its merge was undone`, source: 'reversal', taskId: e.taskId, ...workOf(store, e.taskId) };
   }
-  // The owner's own commit after it landed (`edited-after.ts`, S5): their words for the correction are its subject.
-  if (e.type === 'task.edited') return { shall: `do it the way you corrected #${e.taskId} after it landed: ${e.subject}`, source: 'edited', taskId: e.taskId, mode: workOf(store, e.taskId).mode, paths: e.files };
+  // Not the owner's later commit to its files (`edited-after.ts`): same files in a week is not a correction (2026-12-10).
   return null;
 };
 
@@ -212,7 +211,6 @@ const SAYS: Readonly<Record<Candidate['source'], string>> = {
   review: 'the review found this and you merged its fix',
   tell: 'you had to say this mid-task',
   reversal: 'you undid a merge briefy decided on',
-  edited: 'you changed its work after it landed',
 };
 
 const cardText = (c: Candidate): string =>
@@ -272,10 +270,10 @@ export const oneOff = (c: Pick<Candidate, 'source' | 'shall'>): boolean => {
   return ONE_OFF.test(c.shall) || POINTS.test(words) || answersOnly(words) || (verb !== '' && answersOnly(words.slice(verb.length)));
 };
 
-/** A lesson as two tasks would say it: the task it was said on is the one word that differs (`edited`'s "#4"). */
+/** A lesson as two tasks would say it: the task it was said on is the one word that differs (a reversal's "#4"). */
 const gist = (c: Candidate): string => `${c.source}\n${c.mode}\n${c.shall.replaceAll(`#${c.taskId}`, '#')}`;
-/** The events a lesson that needs a second task is read back from: a tell, the owner's edit, their merge of a fix. */
-const SAID = ['task.told', 'task.edited', 'task.merged'];
+/** The events a lesson that needs a second task is read back from: a tell, and the owner's merge of a fix. */
+const SAID = ['task.told', 'task.merged'];
 
 /** **A line for every task of a kind needs two tasks to say so** (S9). In three days a tell offered as a standing line
  *  was refused twelve times out of twelve — and an edit's subject four times, a review's finding three: "report", "fix
@@ -297,52 +295,13 @@ const twice = (store: Pick<Store, 'recent' | 'tasks' | 'task'>, repo: string, he
   });
 };
 
-// ── taking back what was not the owner's (S204) ──────────────────────────────────────────────────────────────
-
-type Proposed = Extract<Stamped, { type: 'feedback.proposed' }>;
-type Edited = Extract<Stamped, { type: 'task.edited' }>;
-
-/** A card's answers that are not the owner's: taken down, nobody there, the dial moved (`ask.ts`). */
-const NOT_ANSWERS: readonly string[] = [WITHDRAWN, NO_CLIENT, UNASKED];
-/** A cap on the cards read back since a proposal; a read that reaches it is taken as answered. */
-const CARDS_READ = 20_000;
-const SHORT_SHA = 8;
+// ── what a withdrawal names (the digest reads it) ───────────────────────────────────────────────────────────────
 
 /** One proposal, as a withdrawal names it. */
 export const proposalKey = (p: { readonly taskId: string; readonly shall: string }): string => `${p.taskId}\n${p.shall}`;
 
 /** The proposals these events withdraw, by `proposalKey`. */
 export const withdrawnIn = (events: readonly Stamped[]): ReadonlySet<string> => new Set(events.flatMap((e) => (e.type === 'feedback.withdrawn' ? [proposalKey(e)] : [])));
-
-/** Whether the owner answered a proposal: kept on their `y`, or its card answered either way. A read that fails is an
- *  answer, so a proposal is never withdrawn on a guess. */
-const answered = (store: Pick<Store, 'recent' | 'byKind'>, repo: string, p: Proposed): boolean => {
-  const kept = store.byKind('feedback', repo);
-  if (!kept.ok || kept.value.some((m) => m.text === p.shall)) return true;
-  const cards = store.recent(['question.asked', 'question.answered'], CARDS_READ, undefined, { at: p.at });
-  if (!cards.ok || cards.value.length >= CARDS_READ) return true;
-  const text = cardText({ ...p, source: 'edited' });
-  const asked = new Set(cards.value.flatMap((e) => (e.type === 'question.asked' && e.taskId === p.taskId && e.text === text ? [e.questionId] : [])));
-  return cards.value.some((e) => e.type === 'question.answered' && asked.has(e.questionId) && !NOT_ANSWERS.includes(e.answer));
-};
-
-/** **A proposal made from Briefy's own commit is withdrawn** (S204): `edits` were said as the owner's corrections and
- *  were Briefy's (`edited-after.ts`). Each proposal made from one is withdrawn once, unless the owner already answered
- *  it — their `y` or `n` stands, whatever it was asked about. */
-export const withdrawProposals = (d: { readonly store: Pick<Store, 'recent' | 'byKind' | 'tasks' | 'task'>; readonly bus: EventBus; readonly repo: string }, edits: readonly Edited[]): void => {
-  if (edits.length === 0) return;
-  const rows = d.store.recent([PROPOSED, 'feedback.withdrawn'], SEEN, d.repo);
-  if (!rows.ok) return;
-  const gone = new Set(withdrawnIn(rows.value));
-  const proposed = rows.value.flatMap((e) => (e.type === 'feedback.proposed' && e.source === 'edited' ? [e] : []));
-  for (const edit of edits) {
-    const shall = candidateOf(d.store, edit)?.shall;
-    for (const p of proposed.filter((q) => q.shall === shall && !gone.has(proposalKey(q)) && !answered(d.store, d.repo, q))) {
-      gone.add(proposalKey(p));
-      d.bus.emit({ type: 'feedback.withdrawn', taskId: p.taskId, shall: p.shall, why: `${edit.sha.slice(0, SHORT_SHA)} is Briefy’s own commit, not your correction` });
-    }
-  }
-};
 
 export type Loop = { readonly stop: () => void };
 

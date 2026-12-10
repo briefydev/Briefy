@@ -9,7 +9,6 @@ import { compileIntent } from '../core/intent.js';
 import { route } from '../core/router.js';
 import { addressIn } from '../drive/scope.js';
 import { keep } from '../memory/keep.js';
-import { asMemory } from '../memory/own-words.js';
 import { needsBrowser } from './delegated.js';
 import { bootHarness } from './fixture.js';
 import { phoneRefusal } from './front-commands.js';
@@ -22,7 +21,6 @@ import { onHost } from '../workers/jail-fixture.js';
  *  turn's curator keeps what it read, and the second keep of a line is a cheaper path than the first. */
 const READERS: Readonly<Record<string, () => Read>> = {
   'route (every line)': () => route,
-  'asMemory (every line)': () => (line) => asMemory('chat', line),
   'selfCommand (every line)': () => selfCommand,
   'phoneRefusal (a command from a phone)': () => phoneRefusal,
   'keep (a memory turn)': () => {

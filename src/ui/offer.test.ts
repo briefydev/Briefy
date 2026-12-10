@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { route } from '../core/router.js';
 import { kindOf } from '../memory/keep.js';
-import { asMemory } from '../memory/own-words.js';
 import { guessOf, offerRow, offersOf } from './offer.js';
 import { ASK_AGAIN, CORRECTION_HELD, RETRIES_SPENT, STARTUP_UNSETTLED } from '../core/words.js';
 import { decisionOf } from './screens/offer-card.js';
@@ -248,8 +247,8 @@ describe('a correction that also reads as a rule', () => {
   it('asks once whether to keep what follows it, and keeps nothing until asked', () => {
     const said = 'Not that edit: never touch the lockfile';
     expect(offersOf({ reply, said, tasks: [], selected: null, before: [said] })).toEqual([{ key: 'k', label: 'Keep “never touch the lockfile” as a rule too?', line: '# never touch the lockfile' }]);
-    // The front keeps a line only when it reads as memory (`front.ts forcedKind`): this one is the model's.
-    expect([route(said).kind, asMemory(route(said).kind, said)]).toEqual(['chat', false]);
+    // The front keeps a line only when the router reads it as memory (`front-actions.ts forcedKind`): this one is the model's.
+    expect(route(said).kind).toBe('chat');
   });
   it('asks nothing of a correction with no rule in it', () => {
     expect(offersOf({ reply, said: 'Not that edit: put the old timeout back', tasks: [], selected: null })).toEqual([]);

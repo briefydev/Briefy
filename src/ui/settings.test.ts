@@ -19,8 +19,7 @@ import { dialogRule, QUIET } from '../harness/settings-handlers.js';
 import { settingsSetParams, type SettingsView } from '../core/rpc.js';
 import { limitOfRule } from '../core/limits.js';
 import { liftOf } from '../memory/rules.js';
-import { route } from '../core/router.js';
-import { asMemory, readOwnWords } from '../memory/own-words.js';
+import { readOwnWords } from '../memory/own-words.js';
 import { PLAN_CHAT_SETUP } from '../providers/logins.js';
 import { stand } from '../engine/loop-fixture.js';
 import { compose, renderGrid } from '../engine/grid.js';
@@ -216,10 +215,10 @@ describe('a ceiling: typed, kept as the rule that sets it', () => {
     expect(press({ at: { ...TASKS_HERE, input: '' }, key: { return: true } })).toEqual([settled({ ...TASKS_HERE, input: null })]);
   });
 
-  it('every rule a ceiling becomes is one the router keeps as memory and the limits read', () => {
+  it('every rule a ceiling becomes is one the dialog keeps, with no model, and the limits read', () => {
     const lines = typedLines(['here', 'goal', 'day']);
     expect(lines).toEqual(['# run at most 8 workers here', 'spend up to $8 per planned work', 'spend up to $8 a day']);
-    for (const line of lines) expect(route(line).kind === 'memory' || asMemory(route(line).kind, line)).toBe(true);
+    for (const line of lines) expect(dialogRule(line)).toBe(true);
     expect(limitOfRule('run at most 8 workers here')).toEqual({ here: 8 });
     expect(lines.slice(1).map(liftOf)).toEqual([{ kind: 'spend', usd: 8, per: 'goal' }, { kind: 'spend', usd: 8, per: 'day' }]);
     expect(lines.slice(1).map(readOwnWords)).toEqual([

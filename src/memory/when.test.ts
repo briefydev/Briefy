@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { route } from '../core/router.js';
 import { compileMemory } from './compile.js';
 import { seedStore } from './fixture.js';
-import { asMemory } from './own-words.js';
+import { standingLine } from './own-words.js';
 import { ackFor, readBackOf } from './rules.js';
 import { isWhen, whenEffect, whenOf } from './when.js';
 
@@ -36,10 +36,10 @@ describe('the grammar', () => {
 });
 
 describe('the doors a rule goes through', () => {
-  it('keeps the line as memory where the router left it to the model, and leaves a question to it', () => {
+  // The chat's model keeps it with `remember` (developer drive, 2026-12-10): no word pattern keeps it before the model.
+  it('leaves the line to the model, which keeps it as a when-rule, and a question as a question', () => {
     expect(route(RULE).kind).toBe('chat');
-    expect(asMemory('chat', RULE)).toBe(true);
-    expect(asMemory('chat', 'when does the build run?')).toBe(false);
+    expect([standingLine(RULE), standingLine('when does the build run?')]).toEqual([true, false]);
   });
 
   it('says what the rule does in the ack and the read-back, never that nothing can enforce it', () => {

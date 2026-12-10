@@ -8,8 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { MEMORY } from '../core/budgets.js';
 import { bootHarness, standingTable } from '../harness/fixture.js';
 import { compileStanding, judgeOf, rulingOn, type Facts } from '../harness/judge.js';
-import { asMemory, contradicts, readOwnWords, standingLine } from './own-words.js';
-import { route } from '../core/router.js';
+import { contradicts, readOwnWords, standingLine } from './own-words.js';
 import { splitCondition } from './conditions.js';
 import { compileRule } from './ratchet.js';
 import { createBus } from '../core/events.js';
@@ -294,28 +293,26 @@ describe('the read-back, and what is kept (P13)', () => {
   });
 });
 
-describe('the owner\u2019s words reach the curator at all (P13)', () => {
-  const lands = (line: string): boolean => route(line).kind === 'memory' || asMemory(route(line).kind, line);
-
-  // Before this, "don't merge to main" was filed as a **task** and a worker was spawned to go and merge it
-  // (§25). The grammar is what tells a preference from a piece of work, because it is what can enforce one.
-  it('reads a preference as memory however it was written', () => {
+describe('what a kept line compiles to (P13)', () => {
+  // Kept by the chat's model with `remember` (developer drive, 2026-12-10), never by this grammar before it: the
+  // grammar still tells a preference it can enforce from a piece of work, whoever keeps the line.
+  it('reads a preference as a rule however it was written', () => {
     for (const line of ["don't merge to main", "plz don't touch the prod db", 'cloudflare is off limits', 'no deploys on fridays', 'merge only when tests are green', 'spend up to $100 a goal', 'hands off .env', 'nunca toques .env']) {
-      expect([line, lands(line)]).toEqual([line, true]);
+      expect([line, standingLine(line)]).toEqual([line, true]);
     }
   });
 
-  // …and the failure next door: a task or a remark stolen from the router and filed as a rule nothing holds.
-  it('leaves work and remarks exactly where the router put them', () => {
+  // …and the failure next door: a task or a remark read as a rule nothing holds.
+  it('reads no rule in work or a remark', () => {
     for (const line of ['fix the login bug', "don't worry about the tests", 'never mind, carry on', 'deploy to cloudflare', 'remove the legacy folder', 'keep functions short', 'i dont want this old screen']) {
-      expect([line, asMemory(route(line).kind, line)]).toEqual([line, false]);
+      expect([line, standingLine(line)]).toEqual([line, false]);
     }
   });
 
   // S47/S67/S108: "Not that edit: keep the retry loop …" was kept as the rule "never that edit: keep the retry loop …".
   it('never reads a correction of the last edit as a standing rule', () => {
     for (const line of ['Not that edit: keep the retry loop and drop the new flag', 'not that change, never touch the lockfile']) {
-      expect([line, standingLine(line), lands(line)]).toEqual([line, false, false]);
+      expect([line, standingLine(line)]).toEqual([line, false]);
     }
   });
 });
@@ -326,18 +323,18 @@ describe('an order is not a rule', () => {
   const ORDER = 'Stop #92 now - main has no scaffold or shell yet, it would build on nothing. Then open a PR for g4 so the scaffold goes up as PR 1, and merge it. Then resume #86 for the shell as the next PR. Only after the shell is merged, re-file Overview on top of main.';
 
   it('a line that names a task by its number is an order about it, never kept', () => {
-    expect(asMemory('task', ORDER)).toBe(false);
-    expect(asMemory('chat', 'stop #7, it is looping')).toBe(false);
+    expect(standingLine(ORDER)).toBe(false);
+    expect(standingLine('stop #7, it is looping')).toBe(false);
   });
 
   it('"only after" makes a rule of an act the grammar knows, and of nothing else', () => {
-    expect(asMemory('chat', 'deploy only after the tests are green')).toBe(true);
-    expect(asMemory('chat', 'Stop the scaffold now and only after the shell is merged file the overview')).toBe(false);
+    expect(standingLine('deploy only after the tests are green')).toBe(true);
+    expect(standingLine('Stop the scaffold now and only after the shell is merged file the overview')).toBe(false);
   });
 });
 
-// 2026-10-01: one 200 KB chat line held the daemon's loop for 89 s in this grammar. Every line is offered to it
-// before any model (`front.ts forcedKind`), and a paste is a line too.
+// 2026-10-01: one 200 KB chat line held the daemon's loop for 89 s in this grammar. A kept line is read by it, and a
+// paste is a line too.
 describe('a rule is a sentence', () => {
   const sized = (chars: number): string => `never touch ${'a'.repeat(chars - 'never touch '.length)}`;
 

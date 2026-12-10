@@ -1,23 +1,21 @@
 // Row 41 — **a lift is said whole.** A line that denies, doubts, reports, asks about or conditions a grant was kept as
 // the grant: "nobody said .env is fine" read as `.env is fine`, which the secret floor reads as leave to send `.env` out
 // of the jail and the browser as leave to open a host. Only a line whose whole shape grants lifts a floor; anything else
-// is kept as typed, as advice, and lifts nothing. Every reader a line meets on its way to a floor is asked: the router
-// and the re-read that files it as memory, the compiler that names its enforcer, the judge, and the floors themselves.
+// is kept as typed, as advice, and lifts nothing. Every reader a kept line meets on its way to a floor is asked: the
+// compiler that names its enforcer, the judge, and the floors themselves.
 import { describe, expect, it } from 'vitest';
 import { BUDGET } from '../core/budgets.js';
-import { route } from '../core/router.js';
 import { bootHarness, keepRule, standingTable } from '../harness/fixture.js';
 import { floorOf, goalCeiling, liftsIn } from '../harness/floors.js';
 import type { PermissionRequest } from '../workers/adapter.js';
 import { allowFor } from '../workers/browsers.js';
 import { worldChangeReach } from '../workers/describe.js';
-import { asMemory, readOwnWords } from './own-words.js';
+import { readOwnWords } from './own-words.js';
 import { liftOf } from './rules.js';
 
-/** What each reader made of one line: whether it reaches memory unasked, what the curator keeps and how strongly, and
- *  the lift the floors read off it. */
-const readings = (line: string): { readonly memory: boolean; readonly kept: readonly string[]; readonly lift: ReturnType<typeof liftOf> } => ({
-  memory: asMemory(route(line).kind, line),
+/** What each reader made of one line once kept (the chat's model keeps it, since 2026-12-10): what the curator keeps and
+ *  how strongly, and the lift the floors read off it. */
+const readings = (line: string): { readonly kept: readonly string[]; readonly lift: ReturnType<typeof liftOf> } => ({
   kept: readOwnWords(line).map((r) => `${r.text} [${r.strength}]`),
   lift: liftOf(line),
 });
@@ -109,17 +107,16 @@ const SAID: readonly (readonly [string, string])[] = [
 
 describe('a lift is read only off a line that grants it whole (row 41)', () => {
   it('keeps every line that denies, doubts, reports, asks or conditions a grant as typed, as advice, lifting nothing', () => {
-    for (const line of DENIED) expect([line, readings(line)]).toEqual([line, { memory: false, kept: [`${line} [advice]`], lift: null }]);
+    for (const line of DENIED) expect([line, readings(line)]).toEqual([line, { kept: [`${line} [advice]`], lift: null }]);
   });
 
   it('still reads every grant the owner is told to write', () => {
-    for (const [line, names] of GRANTED) expect([line, readings(line)]).toEqual([line, { memory: true, kept: [`${line} [permit]`], lift: { kind: 'permit', names } }]);
+    for (const [line, names] of GRANTED) expect([line, readings(line)]).toEqual([line, { kept: [`${line} [permit]`], lift: { kind: 'permit', names } }]);
     for (const [line, compiled] of SAID) expect([line, readOwnWords(line)]).toEqual([line, [{ text: compiled, strength: 'permit' }]]);
     for (const per of ['a', 'per', 'each']) {
       for (const period of ['goal', 'planned work', 'planned-work', 'PLANNED   WORK', 'day']) {
         const line = `spend up to $12.50 ${per} ${period} without asking`;
         expect(readings(line), line).toEqual({
-          memory: true,
           kept: [`spend up to $12.5 ${period === 'day' ? 'a day' : 'per planned work'} [permit]`],
           lift: { kind: 'spend', usd: 12.5, per: period === 'day' ? 'day' : 'goal' },
         });

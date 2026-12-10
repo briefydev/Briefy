@@ -17,6 +17,7 @@
 import { correctionRest, route, unsureKindRest } from '../core/router.js';
 import { asksForPr, resumeHold, resumeLift, stoppedByYou, whereSaid } from '../core/words.js';
 import { typingRule } from './rule-draft.js';
+import { standingLine } from '../memory/own-words.js';
 import { LEGACY_WORK_FAILED_NOTICE, WORK_FAILED_NOTICE } from './screens/news-said.js';
 import type { Keyed } from './state.js';
 import type { TaskNode, Tree } from './tree.js';
@@ -185,7 +186,7 @@ const forRepeat = (i: OfferInput): readonly Chip[] => {
  *  too is the owner's to say, not the router's to guess. One key keeps it; until it is pressed nothing is kept. */
 const forCorrection = (i: OfferInput): readonly Chip[] => {
   const rest = correctionRest(i.said) ?? '';
-  return rest !== '' && typingRule(rest) ? [{ key: 'k', label: `Keep “${rest}” as a rule too?`, line: `# ${rest}` }] : [];
+  return rest !== '' && standingLine(rest) ? [{ key: 'k', label: `Keep “${rest}” as a rule too?`, line: `# ${rest}` }] : [];
 };
 
 /** **A memory line unsure of its kind, answered** (S47/S67/S108, "when unsure, ask once"): the keeper kept nothing and

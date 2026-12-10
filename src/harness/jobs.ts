@@ -4,7 +4,7 @@
 // nobody else is asking. The same job asked again while one runs shares it (design §4.3: "coalesce the same job").
 import { err, ok, type Result } from '../core/result.js';
 import { askThread, threadHub, type Ear } from '../workers/thread-hub.js';
-import type { EditsAsk, EditsRead, SweepAsk, SweepRead } from './edits-read.js';
+import type { EditsAsk, EditsRead } from './edits-read.js';
 import type { FromThread, TapeAsk, ToThread } from './jobs-wire.js';
 import type { Line, TapeBytes } from '../memory/tape.js';
 import type { Store } from '../memory/store.js';
@@ -44,13 +44,6 @@ export const editsOff = async (ask: EditsAsk): Promise<Result<EditsRead, string>
   const r = await job(`edited-after look of ${ask.cwd}`, (k) => ({ k, t: 'edits', ask }), EDITS_MS);
   if (!r.ok) return r;
   return r.value.t === 'edits' ? ok(r.value.read) : err(ASKED_ELSE);
-};
-
-/** The edited-after watch's one-time sweep of a repo (`edits-read.ts sweepEdits`). */
-export const sweepOff = async (ask: SweepAsk): Promise<Result<SweepRead, string>> => {
-  const r = await job(`edited-after sweep of ${ask.cwd}`, (k) => ({ k, t: 'sweep', ask }), EDITS_MS);
-  if (!r.ok) return r;
-  return r.value.t === 'sweep' ? ok(r.value.read) : err(ASKED_ELSE);
 };
 
 /** The main watch's read of the default branch's tip (`main-tip.ts readTip`). */
