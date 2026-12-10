@@ -77,10 +77,16 @@ describe('a reply as blocks', () => {
     expect(widest(draw(`| id | what |\n|---|---|\n| #1 | ${'x'.repeat(200)} |`))).toBeLessThanOrEqual(40);
     const five = ['| a | b | c | d | e |', '|---|---|---|---|---|', `| ${['x'.repeat(40), 'y'.repeat(40), 'z'.repeat(40), 'w'.repeat(40), 'v'.repeat(40)].join(' | ')} |`].join('\n');
     expect(widest(draw(five, 80))).toBeLessThanOrEqual(80);
-    // Two wide columns share the room: neither is crushed to a word a row beside the other at full width.
+    // Two wide columns share the room, in proportion to their words: neither is crushed to a word a row beside the other.
     const two = texts(draw(`| | first | second |\n|---|---|---|\n| risk | ${'a missing price makes the total wrong '.repeat(2)}| ${'the code match is exact so it is skipped '.repeat(2)}|`, 78));
-    expect(two[0]).toMatch(/^ {8}first {31}second$/u);
+    expect(two[0]).toMatch(/^ {8}first {29}second$/u);
     expect(two.length).toBeLessThanOrEqual(5);
+    // A short column gives back what its one long cell held to the sentences beside it (developer drive, 2026-12-10:
+    // `README (#10), whole goal` kept its column 24 cells wide, the sentences stood 23 and six rows deep each).
+    const notes = Array.from({ length: 5 }, (_, i) => `| #${String(i)} | export (#${String(i)}) | ${'the export ignores the extra words and prints the list '.repeat(2)}|`);
+    const review = texts(draw(['| Review | Of | What it noted |', '|---|---|---|', ...notes, '| #11, #12 | README (#10), whole goal | No findings. |'].join('\n'), 60));
+    expect((review[1] ?? '').trim().split(/\s+/u).map((rule) => rule.length)).toEqual([6, 10, 38]);
+    expect(review.length).toBeLessThanOrEqual(26);
     // Too narrow for each column's longest word: one `head: value` line a cell, never a word cut across two rows.
     const narrow = texts(draw('| Point | total | withCoupon |\n|---|---|---|\n| Test cover | cart.test.js:5 covers it | cart.test.js:9 covers one |', 30));
     expect(narrow).toEqual(['  Point: Test cover', '  total: cart.test.js:5 covers', '  it', '  withCoupon: cart.test.js:9', '  covers one']);

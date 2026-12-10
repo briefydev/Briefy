@@ -146,18 +146,33 @@ const calloutRows = (block: Extract<Block, { kind: 'callout' }>, w: ReplyWidth):
   return [indent([c(ink, GLYPHS.quote), p(' '), bold(c(ink, name))]), ...barred(block.inner, w, ink)];
 };
 
-/** **A table wider than the room**: its wide columns come down to one width between them, the widest that lets the
- *  table fit, and a column narrower than that keeps its own — never below `floors`, the room each column's longest
- *  word needs. Taken from the widest column alone, as it was, the room came out of one column until it stood at eight
- *  cells: a row comparing two things in a sentence each drew one sentence a word a row, twelve rows deep, beside the
- *  other at full width (the live room, 2026-11-26). */
-const fit = (widths: readonly number[], floors: readonly number[], cols: number): readonly number[] => {
+/** **A table wider than the room**, laid out as a browser lays out an automatic table: each column its `floors`, the
+ *  room its longest word needs, then the room left shared in proportion to what each column wants past that. Taken
+ *  from the widest column alone, the room came out of one column until it stood at eight cells: a sentence a word a row
+ *  beside the other at full width (the live room, 2026-11-26). Brought down to one width between the wide columns, a
+ *  short column kept the whole width of its one long cell while the sentences beside it stood twenty-three cells and
+ *  six rows deep each (developer drive, 2026-12-10: 35 rows for a six-row table at 60 columns). Null where the room left
+ *  is under a tenth of what the columns want (`WORD_BY_WORD`): they would fit only word by word, and the table stacks. */
+const fit = (widths: readonly number[], floors: readonly number[], cols: number): readonly number[] | null => {
   const room = cols - TABLE_GAP * Math.max(0, widths.length - 1);
-  const at = (cap: number): readonly number[] => widths.map((w, j) => Math.max(floors[j] ?? 0, Math.min(w, cap)));
-  let cap = widths.reduce((n, w) => Math.max(n, w), 0);
-  while (cap > 1 && at(cap).reduce((n, w) => n + w, 0) > room) cap -= 1;
-  return at(cap);
+  const sum = (xs: readonly number[]): number => xs.reduce((n, x) => n + x, 0);
+  if (sum(widths) <= room) return widths;
+  const lows = widths.map((w, j) => Math.min(w, Math.max(1, floors[j] ?? 0)));
+  const wants = widths.map((w, j) => w - (lows[j] ?? 0));
+  const spare = Math.max(0, room - sum(lows)), wanted = Math.max(1, sum(wants));
+  if (spare * WORD_BY_WORD < wanted) return null;
+  const given = wants.map((want) => Math.floor((want * spare) / wanted));
+  // What the rounding left, a cell at a time to the column still wanting the most.
+  for (let left = spare - sum(given); left > 0; left -= 1) {
+    const short = wants.map((want, k) => want - (given[k] ?? 0));
+    const j = short.indexOf(Math.max(...short));
+    given[j] = (given[j] ?? 0) + 1;
+  }
+  return lows.map((low, j) => low + (given[j] ?? 0));
 };
+
+/** Below a tenth of what its columns want past their longest words, a table fits only word by word (`fit`). */
+const WORD_BY_WORD = 10;
 
 /** The widest word a cell holds, to a limit: a path or a hash longer than that is broken where it reaches the edge. */
 const WORD_MAX = 24;
@@ -199,6 +214,7 @@ const tableRows = (block: Extract<Block, { kind: 'table' }>, w: ReplyWidth): rea
   const floors = Array.from({ length: count }, (_, j) => all.reduce((n, r) => Math.max(n, wordWide(r[j])), 0));
   if (floors.reduce((n, f) => n + Math.max(f, 1), 0) + Math.max(0, count - 1) * TABLE_GAP > w.full - BODY) return stacked(block, count, w);
   const widths = fit(Array.from({ length: count }, (_, j) => all.reduce((n, r) => Math.max(n, cellsWide(r[j] ?? [])), 0)), floors, w.full - BODY);
+  if (widths === null) return stacked(block, count, w);
   // The side its rule set a column to; with none, quantities go to the right, under one another.
   const sides = widths.map((_, j): Align => block.align[j] ?? (block.rows.length > 0 && block.rows.every((r) => QUANTITY.test(plain(r[j]))) ? 'right' : 'left'));
   const line = (cells: readonly Runs[], ink: Ink | null): readonly Row[] => {
