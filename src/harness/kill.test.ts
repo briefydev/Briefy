@@ -163,11 +163,14 @@ describe('a task killed while it waited', () => {
 // nowhere but the toast: every other client, and the relay, and the phone, went on drawing `working` until the
 // outcome arrived. `kill` is the kind the supervisor's own kill already uses, so this adds no event and no kind.
 /** A task whose worker is genuinely **active** — `begin` sets the lease and emits `task.started` together, and
- *  killing before that is the `starting` branch the first block above already covers. */
+ *  killing before that is the `starting` branch the first block above already covers. It waits for the event itself:
+ *  a one-second wait that then went on let the kill land while the worker still started, on a busy machine
+ *  (GitHub's Linux runner, 2026-12-10: "stopped while starting" where the door was expected). */
 const active = async (controls?: RouteControls): Promise<Awaited<ReturnType<typeof twoSilent>> & { readonly running: ReturnType<TaskRunner['run']> }> => {
   const { b, seen, runner } = await twoSilent(controls);
+  const started = untilEvent(b, (e) => e.type === 'task.started');
   const running = runner.run('1', 'do a thing', 'implement');
-  for (let i = 0; i < WAIT_TICKS && !seen.some((e) => e.type === 'task.started'); i += 1) await new Promise((r) => setTimeout(r, TICK_MS));
+  await started;
   return { b, seen, runner, running };
 };
 
