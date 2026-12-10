@@ -943,6 +943,20 @@ describe('spares belong to the daemon, not to each repo', () => {
     // A node process idling: tens of megabytes, not a guess and not zero.
     expect(weighed[0]).toBeGreaterThan(1_048_576);
   });
+
+  // The developer drive, 2026-12-10: every line begun in the composer warms the pool, and a warm with nothing to do said
+  // `ready` again for every CLI — 618 kept events in 50 minutes at rest.
+  it('says ready once a refill warmed a spare, and nothing on a warm that had nothing to do', async () => {
+    const stand = await poolOn({ spareModel: () => null });
+    const readies = (): number => stand.events.filter((e) => e.type === 'pool.state' && e.state === 'ready' && e.residentMb === undefined).length;
+    await stand.pool.warm();
+    const first = readies();
+    await stand.pool.warm();
+    await stand.pool.warm();
+    const after = readies();
+    await stand.pool.close();
+    expect([first > 0, after]).toEqual([true, first]);
+  });
 });
 
 // P10: the tester is a rotation on the same adapter to a *different* model, and the builder comes back on its own —

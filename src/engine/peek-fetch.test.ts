@@ -1,5 +1,6 @@
-// The card's peek is read once per finished task and attachment (task row 62): one `task.hunks` call, never again on
-// a redraw, none for a task already merged, read again after a switch, and an answer from before a switch dropped.
+// The card's peek is read once per finish and attachment (task row 62): one `task.hunks` call, never again on a redraw,
+// none for a task already merged, read again after a switch or a round that ran it again, and an answer from before a
+// switch dropped.
 import { describe, expect, it } from 'vitest';
 import { fakeClient, TEST_CAPS } from '../evals/frame-fixture.js';
 import { asStamped } from '../core/events.js';
@@ -78,6 +79,20 @@ describe('the card\'s peek', () => {
     expect(s.calls).toEqual(['task.hunks {"taskId":"1"}']);
     // Changed on purpose (2026-10-22): the peek keeps the whole change's totals, what the decision to merge it says.
     expect(s.extra().peeks['1']).toEqual({ file: 'slug.sh', files: 1, lines: ['-old', '+new'], totals: { files: 1, added: 1, removed: 1 } });
+  });
+
+  // The developer drive, 2026-12-10: a fix round ran #13 again, and its second offer said the first finish's `+118 −2`.
+  it('reads a task again when it finishes again after running', async () => {
+    const s = stand([finished('1', 1)]);
+    s.run();
+    await s.answer();
+    const running: Keyed = { kind: 'pair', key: 'done:1', ink: 'accent', verb: '#1', subject: 'slug trims spaces', fact: '', result: '', right: '', task: '1', live: { taskId: '1', says: 'doing' }, seq: 1 };
+    s.show({ lines: [running] });
+    s.run();
+    s.show({ lines: [finished('1', 1)] });
+    s.run();
+    s.run();
+    expect(s.calls).toEqual(['task.hunks {"taskId":"1"}', 'task.hunks {"taskId":"1"}']);
   });
 
   it('never reads a task that is merged already, and only the newest cards', () => {

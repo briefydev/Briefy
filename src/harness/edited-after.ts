@@ -2,13 +2,12 @@
 // number). The surest word on what a task got wrong is the owner's own next commit to the files it landed: a review is a
 // model's opinion, a `/tell` is said mid-task, but an edit after the merge is the correction itself. Every ten minutes,
 // for each task merged in the last week, the commits on the branch it landed on that touch its files are read; one that
-// is the owner's own is said once as `task.edited`. `learned.ts` offers it as a standing line on the owner's `y`, and the
-// week's numbers say how many merges were left untouched.
+// is the owner's own is said once as `task.edited`, and the week's numbers say how many merges were left untouched.
 //
-// **Briefy's own commits are not the owner's corrections** (S204). After the g33/g34 merges this said days-old tasks were
-// corrected by "Land task #616 on goal/…" and by a goal worker's "docs: progress check reds alone", and the loop offered
-// that docs subject as a standing line. How a commit is told apart is the reading's (`edits-read.ts`). The proposals
-// already made from such commits, and not answered, are withdrawn once.
+// **It is a number, never a lesson** (developer drive, 2026-12-10). Offered as a standing line, a later commit to the same
+// files was read as a correction of the task: a new feature in src/cli.js came back as "#16: you changed its work after
+// it landed … do it the way you corrected #16: Colour the list command". Same files in a week is not a correction.
+// **Briefy's own commits are not the owner's edits** (S204); how a commit is told apart is the reading's (`edits-read.ts`).
 //
 // **Off the loop** (scale step 1, design §4.1). The git logs and the walk run on the jobs thread (`jobs.ts`); here the
 // loop only reads the landings from the store, says each edit once and keeps the marks. A look goes on from where the
@@ -20,9 +19,8 @@ import { ok, type Result } from '../core/result.js';
 import type { Store } from '../memory/store.js';
 import { BRIEFY_COAUTHOR, BRIEFY_LEGACY_COAUTHOR } from '../workers/coauthor.js';
 import { declaredIdentity } from './checks.js';
-import { readEdits, sweepEdits, type Commit, type EditsAsk, type EditsRead, type Git, type Landed, type SweepAsk, type SweepRead } from './edits-read.js';
-import { editsOff, sweepOff } from './jobs.js';
-import { withdrawProposals } from './learned.js';
+import { readEdits, type Commit, type EditsAsk, type EditsRead, type Git, type Landed } from './edits-read.js';
+import { editsOff } from './jobs.js';
 import { everyLook, type Away, type Looks } from './looks.js';
 
 const EVERY_MS = 600_000;
@@ -59,27 +57,8 @@ const editedIn = (store: Pick<Store, 'recent'>, repo: string): readonly Edited[]
 type Watch = { readonly cwd: string; readonly store: Store; readonly bus: EventBus; readonly repo: string; readonly everyMs?: number; readonly git?: Git };
 
 /** Where a look is read: on the jobs thread — or, given a git of its own as a test gives one, here on that git. */
-type Readers = { readonly look: (ask: EditsAsk) => Promise<Result<EditsRead, string>>; readonly sweep: (ask: SweepAsk) => Promise<Result<SweepRead, string>> };
-const readersOf = (run: Git | undefined): Readers =>
-  run === undefined ? { look: editsOff, sweep: sweepOff } : { look: async (ask) => ok(await readEdits(ask, run)), sweep: async (ask) => ok(await sweepEdits(ask, run)) };
-
-/** The edits said before that were not the owner's, read again under this rule, and the unanswered proposals made from
- *  them withdrawn (`learned.ts withdrawProposals`). A one-time sweep, so it reads each landing whole. */
-const withdrawBriefys = async (d: Watch, said: readonly Edited[], o: { readonly coauthors: readonly string[]; readonly read: Readers }): Promise<void> => {
-  const tasks = new Set(said.map((e) => e.taskId));
-  const landings = landedIn(d.store, d.repo, 0).filter((m) => tasks.has(m.taskId));
-  if (landings.length === 0) return;
-  const read = await o.read.sweep({ cwd: d.cwd, coauthors: o.coauthors, landings });
-  if (!read.ok) {
-    log(`edited-after: Briefy's own commits were not read again (${read.error}); the next start reads them`);
-    return;
-  }
-  const notOwners = landings.flatMap((l, i) => {
-    const others = new Set(read.value.others[i]?.shas ?? []);
-    return said.filter((e) => e.taskId === l.taskId && others.has(e.sha));
-  });
-  withdrawProposals(d, notOwners);
-};
+const readerOf = (run: Git | undefined): ((ask: EditsAsk) => Promise<Result<EditsRead, string>>) =>
+  run === undefined ? editsOff : async (ask) => ok(await readEdits(ask, run));
 
 /** Each of the owner's edits to a landing said once. */
 const sayOnce = (d: Watch, said: Set<string>, l: Landed, owners: readonly Commit[]): void => {
@@ -91,27 +70,23 @@ const sayOnce = (d: Watch, said: Set<string>, l: Landed, owners: readonly Commit
   }
 };
 
-/** The watch: each landed task's later commits read, each edit said once (seeded from what was said before a restart),
- *  and, on its first look, what was said of Briefy's commits before S204 taken back. A look goes on from where the last
+/** The watch: each landed task's later commits read, each edit said once (seeded from what was said before a restart).
+ *  A look goes on from where the last
  *  one that read a landing in full stopped (its branch's tip then), so it costs what changed on the branch, never the
  *  whole history since the landing: an unmoved branch costs one `rev-parse`. The mark moves only once both logs were read
  *  and every edit in them said; a look that fails leaves it, and the next reads the same commits again. */
 export const watchEdits = (d: Watch): Looks => {
-  const read = readersOf(d.git);
-  const before = editedIn(d.store, d.repo);
-  const said = new Set(before.map((e) => `${e.taskId}:${e.sha}`));
+  const read = readerOf(d.git);
+  const said = new Set(editedIn(d.store, d.repo).map((e) => `${e.taskId}:${e.sha}`));
   const marks = new Map<string, string>();
-  let swept = false;
   const look = async (away: Away): Promise<void> => {
     const coauthors = await away(coauthorsIn(d.cwd));
-    if (!swept) await withdrawBriefys(d, before, { coauthors, read: { look: read.look, sweep: (ask) => away(read.sweep(ask)) } });
-    swept = true;
     const landings = landedIn(d.store, d.repo, Date.now() - EDIT_WINDOW_MS);
     const markOf = (l: Landed): { readonly mark?: string } => {
       const mark = marks.get(`${l.taskId}:${l.sha}`);
       return mark === undefined ? {} : { mark };
     };
-    const asked = await away(read.look({ cwd: d.cwd, coauthors, landings: landings.map((l) => ({ ...l, ...markOf(l) })), cap: WHOLE_READS }));
+    const asked = await away(read({ cwd: d.cwd, coauthors, landings: landings.map((l) => ({ ...l, ...markOf(l) })), cap: WHOLE_READS }));
     if (!asked.ok) {
       log(`edited-after: a look was not read (${asked.error}); the next one reads the same commits`);
       return;

@@ -4,15 +4,14 @@
 // "in this project", "in every project", "for the team" — so the words stay the one way a rule says where it holds
 // (`core/words.ts whereSaid`), from the phone and from a script as much as from here.
 //
-// "Is this a rule" is the daemon's own reading, not a second one (R7): the router, the front's re-read of a line it left to
-// the model (`own-words.ts asMemory`), and the kind a kept line takes (`keep.ts kindOf`).
+// "Is this a rule" is the daemon's own reading, not a second one (R7): the router, which keeps a line with no model, and
+// the kind a kept line takes (`keep.ts kindOf`). Every other line is the chat's model's to keep or not.
 import { MEMORY } from '../core/budgets.js';
 import type { SettingsView } from '../core/rpc.js';
 import { route } from '../core/router.js';
 import { whereSaid, type Where } from '../core/words.js';
 
 import { kindOf, memoryLine } from '../memory/keep.js';
-import { asMemory } from '../memory/own-words.js';
 
 /** Where a rule said with no place holds: your `new rules apply to …` rule, as the settings view carries it. */
 type Fresh = SettingsView['rules']['fresh'];
@@ -20,8 +19,7 @@ type Fresh = SettingsView['rules']['fresh'];
 /** Whether the line typed will be kept as a rule. A line past a rule's length is a paste, and never one (`rules.ts`). */
 export const typingRule = (text: string): boolean => {
   if (text.length > MEMORY.ruleChars || text.trim() === '') return false;
-  const read = route(text).kind;
-  return (read === 'memory' || asMemory(read, text)) && kindOf(text) === 'rule';
+  return route(text).kind === 'memory' && kindOf(text) === 'rule';
 };
 
 /** The words each place is written in, at the end of the line — and how the bar names it. */

@@ -52,7 +52,9 @@ describe('quitting', () => {
     expect(quitAsk('^C', [])).toBe('press ^C again to quit');
     expect(partingLine(['141', '142'])).toBe('left briefy · #141 #142 keep running · run briefy to come back');
     expect(partingLine(['1', '2', '3', '4', '5'])).toBe('left briefy · 5 rooms keep running · run briefy to come back');
-    expect(partingLine([])).toBe('');
+    // The developer drive, 2026-12-10: `/quit` said nothing, and the daemon ran on unsaid.
+    expect(partingLine([])).toBe('left briefy · its daemon stops by itself after 15 idle minutes · briefy stop ends it now');
+    expect(partingLine([], { remote: true })).toBe('');
   });
 
   // `✕ exit` (2026-10-05): the daemon went too, so nothing runs on — the rooms open again with the next `briefy`.

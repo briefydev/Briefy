@@ -201,6 +201,8 @@ export const peekRows = (peek: Peek, width: number): readonly Row[] => {
 
 /** The tasks whose card waits on a merge: finished and not merged since. The client reads their peek once
  *  (`engine/peek-fetch.ts`). */
+/** The tasks whose card is running now: a fix round runs a finished one again (`engine/peek-fetch.ts`). */
+export const runningTasks = (lines: readonly Keyed[]): readonly string[] => lines.flatMap((l) => (l.kind === 'pair' && isState(l) && l.live !== undefined && l.task !== undefined ? [l.task] : []));
 export const readyTasks = (lines: readonly Keyed[]): readonly string[] => {
   const merged = new Set(lines.flatMap((l) => (l.kind === 'pair' && l.key.startsWith('merged:') && l.task !== undefined ? [l.task] : [])));
   return lines.flatMap((l) => (l.kind === 'pair' && isState(l) && l.task !== undefined && finishedRow(l) && !merged.has(l.task) ? [l.task] : []));

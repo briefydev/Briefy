@@ -4,14 +4,13 @@
 import type { Result } from '../core/result.js';
 import type { Line, TapeBytes } from '../memory/tape.js';
 import type { Failed } from '../workers/thread-serve.js';
-import type { EditsAsk, EditsRead, SweepAsk, SweepRead } from './edits-read.js';
+import type { EditsAsk, EditsRead } from './edits-read.js';
 import type { TipAsk, TipRead } from './main-tip.js';
 
 /** What the daemon asks, under the key `k` its answer comes back with. A picture to keep is the client's own params,
  *  checked on the thread. */
 export type ToThread = { readonly k: number } & (
   | { readonly t: 'edits'; readonly ask: EditsAsk }
-  | { readonly t: 'sweep'; readonly ask: SweepAsk }
   | { readonly t: 'tip'; readonly ask: TipAsk }
   | { readonly t: 'frame'; readonly ask: unknown }
   | { readonly t: 'tape'; readonly ask: TapeAsk }
@@ -25,7 +24,6 @@ export type TapeAsk = { readonly taskId: string; readonly had: TapeBytes | null;
 export type FromThread =
   | ({ readonly k: number } & (
       | { readonly t: 'edits'; readonly read: EditsRead }
-      | { readonly t: 'sweep'; readonly read: SweepRead }
       | { readonly t: 'tip'; readonly read: TipRead }
       | { readonly t: 'frame'; readonly kept: Result<string, string> }
       | { readonly t: 'tape'; readonly made: TapeBytes & { readonly events: number } }
