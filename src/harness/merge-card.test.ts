@@ -260,17 +260,12 @@ describe('a must-fix is said on the merge card', () => {
 
   // Owner, 2026-12-05: only money, publishing, deleting, secrets and the project's own red check hold work. An unattended
   // merge is full-auto's take, which already weighed the must-fix and carries them as its note (`disposition.ts disposeOf`).
-  it('lands unattended what full-auto took, asking nothing of the must-fix its take already weighed', async () => {
-    const r = await mergingReviewed('merge anyway', { auto: true });
-    expect(r.cards).toEqual([]);
-    expect(r.ok, r.said).toBe(true);
-    expect([r.landed, r.state]).toEqual([true, 'merged']);
-  });
-
-  it('asks nothing when the review found only notes', async () => {
-    const r = await mergingReviewed('leave it', { findings: FOUND.slice(2) });
-    expect(r.cards).toEqual([]);
-    expect(r.ok, r.said).toBe(true);
+  it.each([
+    ['lands unattended what full-auto took, asking nothing of the must-fix its take already weighed', 'merge anyway', { auto: true }],
+    ['asks nothing when the review found only notes', 'leave it', { findings: FOUND.slice(2) }],
+  ])('%s', async (_name, word, o) => {
+    const r = await mergingReviewed(word, o);
+    expect([r.cards, r.ok, r.landed, r.state], r.said).toEqual([[], true, true, 'merged']);
   });
 });
 
