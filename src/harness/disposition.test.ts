@@ -5,6 +5,7 @@ import { identityOf as identity } from '../workers/adapter.js';
 import { commitFiles, fixtureRepo, gitSync } from '../workers/fixture.js';
 import type { EventBus, Stamped } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
+import { KILLED_BY_YOU } from '../core/words.js';
 import { emptyReport, type Report } from '../workers/report.js';
 import * as reviewRecords from './clean-review-record.js';
 import * as gitOutput from '../core/git-output.js';
@@ -174,12 +175,16 @@ describe('what a restart picks up again', () => {
   const review = (taskId: string, blocking: number, seq: number, round: { readonly fixTaskId?: string; readonly inSession?: true } = {}): Stamped => ({ type: 'task.reviewed', taskId, reviewTaskId: '', adapter: 'raw-openai', blockers: blocking, blocking, fixTaskId: round.fixTaskId ?? '', ...(round.inSession === undefined ? {} : { inSession: true }), findings: [], seq, at: seq });
 
   // …and work whose must-fix its review sends nowhere more, or sent back into its session: the take decides it again
-  // (`retryOver`, `proof-conflict.ts decidedAgain`). A fix the store does not hold is not a round that is over.
+  // (`retryOver`, `proof-conflict.ts decidedAgain`). A fix the store does not hold is not a round that is over, and one
+  // you stopped is yours to settle, as a dropped one is; a fix that failed on its own ends the round.
   it('is the newest review of work still done, clear of blockers, past its round or back from its session, with no PR — nothing else', () => {
-    const [clear, published, spent, merged, cleared, fixing, inSession] = [filed('done'), filed('done'), filed('done'), filed('merged'), filed('done'), filed('done'), filed('done')];
-    const reviews = [review(clear, 0, 1), review(published, 0, 2), review(spent, 0, 3), review(spent, 2, 4), review(merged, 0, 5), review(cleared, 1, 6), review(cleared, 0, 7), review(fixing, 2, 8, { fixTaskId: '99' }), review(inSession, 2, 9, { inSession: true })];
+    const [clear, published, spent, merged, cleared, fixing, inSession, lostFix, stoppedFix] = [filed('done'), filed('done'), filed('done'), filed('merged'), filed('done'), filed('done'), filed('done'), filed('done'), filed('done')];
+    const [lost, stopped] = [filed('failed'), filed('failed')];
+    store.updateTask(lost, { summary: 'the worker exited' });
+    store.updateTask(stopped, { summary: `${KILLED_BY_YOU}: stopped with /kill` });
+    const reviews = [review(clear, 0, 1), review(published, 0, 2), review(spent, 0, 3), review(spent, 2, 4), review(merged, 0, 5), review(cleared, 1, 6), review(cleared, 0, 7), review(fixing, 2, 8, { fixTaskId: '99' }), review(inSession, 2, 9, { inSession: true }), review(lostFix, 2, 10, { fixTaskId: lost }), review(stoppedFix, 2, 11, { fixTaskId: stopped })];
     const picked = unfinishedOf(reviews, taskRows(store), (id) => id === published);
-    expect(picked.map((e) => e.taskId)).toEqual([clear, spent, cleared, inSession]);
+    expect(picked.map((e) => e.taskId)).toEqual([clear, spent, cleared, inSession, lostFix]);
   });
 
   // The review of PR #27 (2026-12-10): a fix on its way, or work since its review read it, is no spent retry — a restart
@@ -217,20 +222,22 @@ describe('what a restart picks up again', () => {
     return id;
   };
   // A must-fix sent back into the task's session, and the daemon stopped: the restart decides the work again — taken
-  // once that round changed nothing, never while it is still owed (the review of PR #27, 2026-12-10).
+  // once that round changed nothing, never while it is still owed (the review of PR #27, 2026-12-10). A must-fix past its
+  // one retry is taken too, and a take whose merge throws says so on the row: it was silent, its must-fix a note.
   it.each([
-    { what: 'its round changed nothing', said: 'finished', merges: 1 },
-    { what: 'its round is still owed', said: 'review feedback pending for task #1 — continuing in its saved session', merges: 0 },
+    { what: 'its round changed nothing', said: 'finished', merges: 1, inSession: true },
+    { what: 'its round is still owed', said: 'review feedback pending for task #1 — continuing in its saved session', merges: 0, inSession: true },
+    { what: 'its retry is over and its merge throws', said: 'finished', merges: 1, after: 'not taken — the merge crashed' },
   ])('decides again on a restart work whose must-fix went into its session: $what', async (c) => {
     const store = freshStore(), cwd = await fixtureRepo({ 'README.md': 'base\n' }, 'base');
     const id = await finishedReviewed(store, cwd);
     const upTo = gitSync(cwd, ['rev-parse', 'task/finished']).trim();
     store.updateTask(id, { lastAction: c.said, review: { state: 'reviewed', blocking: 1, other: 0, confidence: null, upTo }, reviewFindings: JSON.stringify([{ path: 'a.ts', line: 1, severity: 'must-fix', claim: 'x' }]) });
-    recording(store).bus.forRepo(cwd).emit({ type: 'task.reviewed', taskId: id, reviewTaskId: '', adapter: 'raw-openai', blockers: 1, blocking: 1, fixTaskId: '', inSession: true, findings: [] });
-    const merge = vi.fn(() => Promise.resolve(ok('merged')));
+    recording(store).bus.forRepo(cwd).emit({ type: 'task.reviewed', taskId: id, reviewTaskId: '', adapter: 'raw-openai', blockers: 1, blocking: 1, fixTaskId: '', ...(c.inSession === true ? { inSession: true } : {}), findings: [] });
+    const merge = vi.fn(() => (c.after === undefined ? Promise.resolve(ok('merged')) : Promise.reject(new Error('the merge crashed'))));
     try {
       await booted(store, cwd, { merge, quiet: () => vi.waitFor(() => { expect(merge).toHaveBeenCalledTimes(c.merges); }) });
-      expect(merge).toHaveBeenCalledTimes(c.merges);
+      await vi.waitFor(() => { expect([merge.mock.calls.length, taskIn(store, id)?.lastAction]).toEqual([c.merges, c.after ?? c.said]); });
     } finally {
       vi.restoreAllMocks();
       store.close();

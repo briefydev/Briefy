@@ -135,7 +135,7 @@ const RESUME_READ = 200;
 export const unfinishedOf = (reviews: readonly Stamped[], rows: readonly TaskRow[], hasPr: (taskId: string) => boolean): readonly Reviewed[] => {
   const newest = new Map<string, Reviewed>();
   for (const e of reviews) { const review = dispositionReview(e); if (review !== undefined) newest.set(review.taskId, review); }
-  return [...newest.values()].filter((e) => rows.find((r) => r.id === e.taskId)?.state === 'done' && (blockingOf(e) === 0 || e.inSession === true || roundOver((id) => rows.find((r) => r.id === id)?.state, e)) && !hasPr(e.taskId));
+  return [...newest.values()].filter((e) => rows.find((r) => r.id === e.taskId)?.state === 'done' && (blockingOf(e) === 0 || e.inSession === true || roundOver((id) => rows.find((r) => r.id === id), e)) && !hasPr(e.taskId));
 };
 
 export type DispositionOptions = {
@@ -328,11 +328,11 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
     return work !== null && landing?.ok === true && (await queueOf({ git, store: o.store }, o.cwd, work, landing.value)).ref !== null;
   };
   /** The merge — or the PR, on a repo that publishes. It enforces its own mechanics — a dirty checkout, a conflict — and
-   *  a refusal there is a hold with the mechanic's own words on the row, never a crash and never a silent nothing. */
+   *  a refusal or a throw there is a hold with the mechanic's own words on the row, never a crash and never a silent nothing. */
   const taken = async (taskId: string, note?: string): Promise<void> => {
     if (await unchangedConflict(taskId)) return;
-    const merged = await o.merge(taskId, { dial: dialStill(o.profile, taskId), ...(note === undefined ? {} : { note }) });
-    if (!merged.ok) held(taskId, merged.error);
+    const merged = await tryCatch(() => o.merge(taskId, { dial: dialStill(o.profile, taskId), ...(note === undefined ? {} : { note }) })), refused = merged.ok ? merged.value : err(merged.error.message);
+    if (!refused.ok) held(taskId, refused.error);
   };
   /** What a verdict that takes nothing leaves said — past its retry a must-fix is a note, so the hold it names is said. It
    *  tried nothing, so words the row carries already are not said again (430 stored repeats, 2026-12-08). */
@@ -341,7 +341,7 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
     // Shadow's hold goes on the row alone — `shadow-held`, which the live row takes and the chat never says: the done line
     // already offered `/merge N` (`shadow.ts heldInShadow`).
     else if (o.shadowed?.() === true && row.goalId === null && blockingOf(e) === 0) say(e.taskId, `not taken — ${heldInShadow(e.taskId)}`, 'shadow-held');
-    else if (o.profile() === 'full-auto' && roundOver((id) => taskIn(o.store, id)?.state, e)) standReviewed(row);
+    else if (o.profile() === 'full-auto' && roundOver((id) => taskIn(o.store, id), e)) standReviewed(row);
   };
   const decideOnce = async (e: Reviewed): Promise<void> => {
     const decided = taskIn(o.store, e.taskId)?.state === 'merged' ? null : await verdictFor(e);

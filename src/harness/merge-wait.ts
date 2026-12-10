@@ -23,7 +23,7 @@ import { awaitsGoalJudgment } from './goal-check.js';
 import { clearFindings, places, type Standing } from './merge-card.js';
 import { blockingIn, mustFixLine } from './severity.js';
 import { shortHash } from './identity.js';
-import type { Profile } from '../core/profile.js';
+import type { Profile } from '../core/profile.js'; import { KILLED_BY_YOU } from '../core/words.js';
 
 type Unfinished = { readonly id: string; readonly kind: 'task' | 'goal'; readonly state: string; readonly report: string | null };
 type MergeRow = Unfinished & { readonly summary: string; readonly goalId?: string | null };
@@ -116,12 +116,12 @@ const carriedBy = (store: Pick<Store, 'tasks' | 'task'>, id: string): readonly T
  *  is still in the hands of (`review-size.ts standsUnchanged`). */
 export const fixOpen = (fix: TaskRow): boolean => !TERMINAL.has(fix.state) && fix.state !== 'dropped';
 
-/** The fix round a review filed is over, or never began: no fix task, or one that failed. One you dropped is yours. */
-export const roundOver = (stateOf: (id: string) => string | undefined, e: { readonly fixTaskId: string }): boolean => e.fixTaskId === '' || stateOf(e.fixTaskId) === 'failed';
+/** The fix round a review filed is over, or never began: no fix task, or one that failed. One you dropped or stopped is yours. */
+export const roundOver = (rowOf: (id: string) => Pick<TaskRow, 'state' | 'summary'> | undefined, e: { readonly fixTaskId: string }): boolean => { const fix = rowOf(e.fixTaskId); return e.fixTaskId === '' || (fix?.state === 'failed' && !fix.summary.startsWith(KILLED_BY_YOU)); };
 /** Briefy's one retry is over: no session round, its fix round over (`roundOver`), no fix on its way, and the branch is
  *  the commit the review read — only reviewed commits land, and a fix that never reached the branch stays unlanded. */
 export const retryOver = async (cwd: string, store: Store, row: TaskRow, e: { readonly fixTaskId: string; readonly inSession?: true | undefined }): Promise<boolean> =>
-  e.inSession !== true && roundOver((id) => taskIn(store, id)?.state, e) && !fixesOf(store, row.id).some(fixOpen) && await readAtHead(cwd, row);
+  e.inSession !== true && roundOver((id) => taskIn(store, id), e) && !fixesOf(store, row.id).some(fixOpen) && await readAtHead(cwd, row);
 
 /** What the fixes against `of` say about merging `row` — null where none holds it back. One still on its way does. So
  *  does a later round, done, where the row is an earlier round of the same task's fixes: a still-stands fix is cut from
