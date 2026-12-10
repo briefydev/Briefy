@@ -13,7 +13,8 @@ import { openEvalFront } from '../evals/front-fixture.js';
 import { parseJsonl } from '../evals/runner.js';
 import { NO_AUTH } from '../evals/scripted.js';
 import { tempRepo } from '../workers/fixture.js';
-import { finishedSaid, selfCommand } from './front-self.js';
+import { DEFAULT_LIMITS } from '../core/limits.js';
+import { finishedSaid, fleetText, selfCommand } from './front-self.js';
 
 type About = '/model' | '/mode' | '/status';
 
@@ -311,5 +312,16 @@ describe('what has finished, counted as it was asked', () => {
     const rows = [{ goalId: null, mode: 'implement' }, { goalId: null, mode: 'review' }, ...['investigate', 'implement', 'implement', 'review'].map((mode) => ({ goalId: 'g1', mode }))];
     expect(finishedSaid(rows)).toBe('2 finished (6 tasks, counting their reviews and plans)');
     expect(finishedSaid([{ goalId: null, mode: 'implement' }])).toBe('1 finished');
+  });
+});
+
+// Developer drive, 2026-12-10: `/status details` said "fleet · 0/1 running" right over "limits · 6 workers at once",
+// and nothing on screen, in the log or in the chat's state said why. The plan's pace had pressed it; the reason was read
+// for queued rows and dropped everywhere else.
+describe('a fleet pressed below its limit', () => {
+  const fleet = (slowed: string) => () => ({ wip: { taken: 0, waiting: 0, limit: 1 }, view: { limits: DEFAULT_LIMITS, asked: 6, holds: 8, note: '', rules: {} }, quota: '', slowed });
+  it('says what presses it, beside the number', () => {
+    expect(fleetText({ fleet: fleet('plan 96% used') }).split('\n')[0]).toBe('fleet · 0/1 running · 0 queued · slowed: plan 96% used');
+    expect(fleetText({ fleet: fleet('') }).split('\n')[0]).toBe('fleet · 0/1 running · 0 queued');
   });
 });
