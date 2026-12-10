@@ -3,7 +3,7 @@
 // daemon's half: it asks with a time limit per job, and keeps the store, the bus and every mark to itself. Plain data
 // in, plain data out; a job that throws fails only itself, with why.
 //
-// - `edits`: what the edited-after watch reads of one look (`edits-read.ts readEdits`), and its one-time sweep.
+// - `edits`: what the edited-after watch reads of one look (`edits-read.ts readEdits`).
 // - `tip`: the main watch's read of the default branch's tip (`main-tip.ts`), loaded only when a look first asks it.
 // - `frame`: the client's picture for its next start, checked cell by cell and written (`core/screen-cache.ts`).
 // - `tape` and `decode`: a finished task's stream sealed into its tape, and a tape read back (`memory/tape.ts`); the
@@ -12,15 +12,13 @@
 import { keepScreen } from '../core/screen-cache.js';
 import { decoded, linesOf, tapeOf } from '../memory/tape.js';
 import { serveThread } from '../workers/thread-serve.js';
-import { readEdits, sweepEdits } from './edits-read.js';
+import { readEdits } from './edits-read.js';
 import type { FromThread, ToThread } from './jobs-wire.js';
 
 const answer = async (m: ToThread): Promise<FromThread> => {
   switch (m.t) {
     case 'edits':
       return { k: m.k, t: 'edits', read: await readEdits(m.ask) };
-    case 'sweep':
-      return { k: m.k, t: 'sweep', read: await sweepEdits(m.ask) };
     case 'tip':
       return { k: m.k, t: 'tip', read: await (await import('./main-tip.js')).readTip(m.ask) };
     case 'frame':

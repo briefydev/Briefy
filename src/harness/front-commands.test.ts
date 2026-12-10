@@ -101,7 +101,8 @@ describe('a short status with details on request', () => {
   it('names a kept line m17, apart from task 17, and forgets nothing for a bare number', async () => {
     const b = await offlineFront();
     try {
-      const keep = async (rule: string): Promise<string> => /^kept (m\d+) /u.exec(text(await b.front.run(rule)))?.[1] ?? '';
+      // Kept with `#`: a bare rule is the chat's model's to keep since the developer drive (2026-12-10).
+      const keep = async (rule: string): Promise<string> => /^kept (m\d+) /u.exec(text(await b.front.run(`# ${rule}`)))?.[1] ?? '';
       const ref = await keep('never push to main');
       expect(ref).toMatch(/^m\d+$/u);
       expect(text(await b.front.run(`/why ${ref}`)).split('\n')[0]).toBe(`${ref} rule: never push to main`);

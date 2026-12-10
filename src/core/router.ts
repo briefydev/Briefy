@@ -7,7 +7,7 @@
 // the front already knew; "check if he fixed it" is a question in one repo and a task in another, and no regex
 // can tell which. The costly miss is a question read as work — a worker, a worktree, real money — and the model
 // reading the line is the only thing that can avoid it. The `+` dialog and a `delegate:` line still file a task
-// with no model on the path (`harness/front.ts forcedKind`).
+// with no model on the path (`harness/front-actions.ts forcedKind`).
 import type { TurnKind } from './events.js';
 import { whereSaid } from './words.js';
 import { preferenceOf } from './prefer.js';
@@ -50,8 +50,8 @@ export const saysNoWork = (text: string): boolean => {
  *  on", "please don't" and a dozen more openers did, with no model on the path: "from now on: buttons that delete or
  *  undo things must be red. remember that as a rule" was kept as it stood — the colon and the asking words too — as
  *  feedback for every repo, and answered "kept m18". Those lines are the model's now, like any other: it keeps what
- *  should be kept with `remember`, in clean words, and says so. A line that compiles to something an enforcer holds
- *  is still a rule with no model on the path (`memory/own-words.ts asMemory`), and so is a preference (`prefer.ts`).
+ *  should be kept with `remember`, in clean words, and says so — a line that compiles to a rule too, since the
+ *  developer drive of 2026-12-10 (a question was kept as one). A preference is still a rule with no model (`prefer.ts`).
  *
  *  `note:` and `rule:` carry their own boundary, because they already end on one: a word boundary after a colon
  *  demands a *word* character next, so `rule: never push to main`, written with the space everyone types, matched
