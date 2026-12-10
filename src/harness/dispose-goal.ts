@@ -57,9 +57,10 @@ export const disposeGoal = (i: GoalInput): Verdict => {
   if (i.profile !== 'full-auto') return { take: false, why: `profile ${i.profile} — ready to take, /merge ${i.goalId} lands it` };
   if (i.state !== 'done') return { take: false, why: `it is ${i.state}, and only finished work merges` };
   if (i.branch === null || i.branch === '') return { take: false, why: 'this work never got a branch, so nothing was integrated' };
-  // No declared checks is a note on the merge, never a hold: only a red of the project's own check holds (owner, 2026-12-05).
-  const none = noChecks('the branch it lands on');
-  return heldBy(i.tasks, i.goalId) ?? (i.declaredChecks === 0 ? { take: true, why: `every task verified and reviewed · note: ${none}`, note: none } : { take: true, why: `every task verified and independently reviewed · the goal branch passes ${DECLARATION}` });
+  // No declared checks, and must-fix past a task's fix round (`disposition.ts placed`), are notes, never holds (owner, 2026-12-05).
+  const notes = [...(i.declaredChecks === 0 ? [noChecks('the branch it lands on')] : []), ...i.tasks.flatMap((t) => ((t.verdict?.standing ?? '') === '' ? [] : [`task #${t.id}: ${t.verdict?.standing ?? ''}`]))];
+  const how = i.declaredChecks === 0 ? 'every task verified and reviewed' : `every task verified and independently reviewed · the goal branch passes ${DECLARATION}`;
+  return heldBy(i.tasks, i.goalId) ?? { take: true, why: `${how}${notes.map((n) => ` · note: ${n}`).join('')}`, ...(notes.length === 0 ? {} : { note: notes.join(' · ') }) };
 };
 
 /** The first of a goal's tasks that is not takeable on its own, said in that task's own words — or null when

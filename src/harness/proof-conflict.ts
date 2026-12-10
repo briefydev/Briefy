@@ -54,22 +54,21 @@ const outranking = async (said: string, proof: string, at: { readonly cwd: strin
   return quoted === null ? null : `the request's own words "${quoted}"`;
 };
 
-/** **A must-fix set down while its task ran is decided again** (the fifth 17-job matrix, 2026-12-01): the review's own
- *  check contradicted the request and became a note above, the leg changed nothing, so no review reads it again
- *  (`review-size.ts standsUnchanged`), and the verdict that blocked stayed the last word: the PR asked for was never
- *  pushed. A task done on the very commit its newest review read, that review blocking and no must-fix standing now, is
- *  decided as the review now stands (`disposition.ts`). New work is a new review's to decide. */
-type Verdict = { readonly blocking: number; readonly blockers: number; readonly fixTaskId: string };
+/** **A task done on the very commit its newest blocking review read is decided again** (17-job matrix, 2026-12-01): no review
+ *  reads it again (`review-size.ts standsUnchanged`). With no must-fix standing now (one set down above) it is decided clear;
+ *  after a session round that changed nothing, Briefy's one retry is over (`disposition.ts retryOver`). */
+type Verdict = { readonly blocking: number; readonly blockers: number; readonly fixTaskId: string; readonly inSession?: true | undefined };
 type Again<R> = { readonly store: Store; readonly cwd: string; readonly ours: (row: TaskRow | undefined) => boolean; readonly newest: (taskId: string) => R | undefined; readonly decide: (r: R) => Promise<void> };
-/** Done, its newest review blocking, and none of that review's must-fix standing now. */
-const setDownSince = (row: TaskRow | undefined, newest: Verdict | undefined, store: Store): row is TaskRow =>
-  row?.state === 'done' && newest !== undefined && Math.max(newest.blocking, newest.blockers) > 0 && blockingIn(findingsOf(store, row.id)).length === 0;
+const standsNow = <R extends Verdict>(store: Store, row: TaskRow, newest: R | undefined): R | null => {
+  if (row.state !== 'done' || (row.review?.upTo ?? '') === '' || newest === undefined || Math.max(newest.blocking, newest.blockers) === 0) return null;
+  if (blockingIn(findingsOf(store, row.id)).length === 0) return { ...newest, blockers: 0, blocking: 0, fixTaskId: '' };
+  return newest.inSession === true ? { ...newest, inSession: undefined } : null;
+};
 export const decidedAgain = async <R extends Verdict>(d: Again<R>, taskId: string): Promise<void> => {
-  const row = taskIn(d.store, taskId), newest = d.newest(taskId);
-  if (!d.ours(row) || newest === undefined || !setDownSince(row, newest, d.store)) return;
-  const upTo = row.review?.upTo ?? '';
+  const row = taskIn(d.store, taskId), now = row !== undefined && d.ours(row) ? standsNow(d.store, row, d.newest(taskId)) : null;
+  if (row === undefined || now === null) return;
   const head = await git(d.cwd, ['rev-parse', '--verify', '--quiet', `${row.branch ?? ''}^{commit}`]);
-  if (upTo !== '' && head.ok && head.value.trim() === upTo) await d.decide({ ...newest, blockers: 0, blocking: 0, fixTaskId: '' });
+  if (head.ok && head.value.trim() === row.review?.upTo) await d.decide(now);
 };
 
 /** The worker's words when its conflict is settled this way, or null where the conflict is not the review's check

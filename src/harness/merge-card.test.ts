@@ -258,12 +258,13 @@ describe('a must-fix is said on the merge card', () => {
     expect([r.landed, r.state]).toEqual([false, 'done']);
   });
 
-  it('refuses unattended rather than landing blocked work by default', async () => {
+  // Owner, 2026-12-05: only money, publishing, deleting, secrets and the project's own red check hold work. An unattended
+  // merge is full-auto's take, which already weighed the must-fix and carries them as its note (`disposition.ts disposeOf`).
+  it('lands unattended what full-auto took, asking nothing of the must-fix its take already weighed', async () => {
     const r = await mergingReviewed('merge anyway', { auto: true });
     expect(r.cards).toEqual([]);
-    expect(r.ok).toBe(false);
-    expect(r.said).toContain('2 must-fix');
-    expect([r.landed, r.state]).toEqual([false, 'done']);
+    expect(r.ok, r.said).toBe(true);
+    expect([r.landed, r.state]).toEqual([true, 'merged']);
   });
 
   it('asks nothing when the review found only notes', async () => {
@@ -356,11 +357,13 @@ it.each([
 });
 
 // go-http (2026-12-05): full-auto took work whose review read nothing twice, with that as its note, and the unattended merge
-// refused it again on "is not reviewed". An automatic merge lets an unread review through; a standing must-fix still refuses.
-it('lets an automatic merge through an unread review, and still refuses one with a must-fix standing', async () => {
+// refused it again on "is not reviewed". An automatic merge asks nothing its take already weighed — an unread review or a
+// must-fix standing after the fix round; only a merge you asked for asks about either.
+it('lets an automatic merge through an unread review or a standing must-fix, and asks you of both on yours', async () => {
   const unread = { id: '1', label: 'task #1', reads: '/review 1 again buys another', findings: [], unread: true };
-  const said = await Promise.all([askCarried([unread], undefined, true), askCarried([unread], undefined), askCarried([{ ...unread, findings: [{ severity: 'must-fix', path: 'a.ts', line: 1, claim: 'x' }] }], undefined, true)]);
-  expect(said.map((r) => r.ok)).toEqual([true, false, false]);
+  const standing = { ...unread, unread: false, findings: [{ severity: 'must-fix', path: 'a.ts', line: 1, claim: 'x' }] };
+  const said = await Promise.all([askCarried([unread], undefined, true), askCarried([unread], undefined), askCarried([standing], undefined, true), askCarried([standing], undefined)]);
+  expect(said.map((r) => r.ok)).toEqual([true, false, true, false]);
 });
 
 // An interrupted merge must not make a clean checkout out of the owner's hidden changes.

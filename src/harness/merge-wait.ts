@@ -18,6 +18,7 @@ import { outOfCrew } from './crew.js';
 import { findingsOf, paneOf, reviewFinished, runningReview } from './findings.js';
 import { fixesWhat, clearedBy, clearNewestAt } from './fix-line.js';
 import { fixesOf } from './review.js';
+import { git } from '../core/git-output.js';
 import { awaitsGoalJudgment } from './goal-check.js';
 import { clearFindings, places, type Standing } from './merge-card.js';
 import { blockingIn, mustFixLine } from './severity.js';
@@ -114,6 +115,15 @@ const carriedBy = (store: Pick<Store, 'tasks' | 'task'>, id: string): readonly T
 /** A fix still on its way: not finished, failed or dropped — what the merge waits on, and what a must-fix it took
  *  is still in the hands of (`review-size.ts standsUnchanged`). */
 export const fixOpen = (fix: TaskRow): boolean => !TERMINAL.has(fix.state) && fix.state !== 'dropped';
+
+/** Briefy's one retry is over: the review sends its must-fix nowhere more (no fix, no session round), no fix is on its way,
+ *  and each done fix is in the task's branch — a re-check that could not be made leaves it out (`recheck.ts recheckFix`). */
+export const filedNoRound = (e: { readonly fixTaskId: string; readonly inSession?: true | undefined }): boolean => e.fixTaskId === '' && e.inSession !== true;
+export const retryOver = async (cwd: string, store: Store, row: TaskRow, e: Parameters<typeof filedNoRound>[0]): Promise<boolean> => {
+  const fixes = fixesOf(store, row.id), done = fixes.filter((f) => f.state === 'done' && (f.branch ?? '') !== '');
+  const carried = async (f: TaskRow): Promise<boolean> => (await git(cwd, ['merge-base', '--is-ancestor', f.branch ?? '', row.branch ?? ''])).ok;
+  return filedNoRound(e) && !fixes.some(fixOpen) && (await Promise.all(done.map(carried))).every(Boolean);
+};
 
 /** What the fixes against `of` say about merging `row` — null where none holds it back. One still on its way does. So
  *  does a later round, done, where the row is an earlier round of the same task's fixes: a still-stands fix is cut from
@@ -212,10 +222,9 @@ export const hostReview = async (store: Store, row: { readonly id: string; reado
 
 /** Ask only about holds the verified snapshot still carries; the final check compares fresh facts with these. */
 export const askCarried = async (reviews: readonly CarriedReview[], asker: Standing['asker'], auto = false): Promise<Result<string, string>> => {
-  for (const review of reviews) {
-    // An automatic merge of work its review did not read was taken with that as its note (`disposition.ts unreadTaken`,
-    // owner 2026-12-05): only standing must-fix refuse it here.
-    const standing = await clearFindings({ ...review, asker, unread: review.unread && !auto });
+  // An automatic merge is full-auto's take, which weighed these and carries them as its note (`disposition.ts disposeOf`).
+  for (const review of auto ? [] : reviews) {
+    const standing = await clearFindings({ ...review, asker });
     if (!standing.ok) return standing;
   }
   return ok('');

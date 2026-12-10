@@ -88,8 +88,8 @@ const dirtyRefusal = (label: string): string =>
  *  never in a position to decide, because nothing on the way to `/merge` mentioned them. The card names them at
  *  the one moment the answer matters, and the merge waits on it.
  *
- *  Unattended there is nobody to answer, so the merge is refused in the same words rather than landing blocked
- *  work by default — that is precisely what this row exists to stop. */
+ *  A `/merge` with nobody to answer is refused in the same words. Full-auto's own take never asks: it already weighed
+ *  them and carries them as its note (`merge-wait.ts askCarried`). */
 export type Standing = {
   readonly asker: Asker | undefined;
   readonly label: string;

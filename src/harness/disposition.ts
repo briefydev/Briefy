@@ -35,7 +35,7 @@ import { timedOutOnly } from './verify-scope.js';
 import { claimsOf, createRootCause } from './root-cause.js';
 import { watchPhases } from './phase-watch.js';
 import { REVIEW_UNREAD } from './reviewed.js';
-import { dialStill, type AutoMerge } from './merge-wait.js';
+import { dialStill, filedNoRound, retryOver, type AutoMerge } from './merge-wait.js';
 import { heldInShadow } from './shadow.js';
 import { isGoalId } from '../core/goal.js';
 import type { Mode } from '../core/intent.js';
@@ -59,25 +59,25 @@ export type DispositionInput = {
   readonly soleModel?: readonly string[];
   /** How many checks the repo's contract declares right now: zero is a note on the take, never a hold (owner, 2026-12-05). */
   readonly declaredChecks: number; /** What the take notes of its checks: none declared (`no-checks.ts`), or none ran; absent, the plain sentence where none are declared. */ readonly note?: string;
-  readonly goalId: string | null;
+  readonly goalId: string | null; /** Briefy's one retry of the must-fix is over (`merge-wait.ts retryOver`): on full-auto a note on the take. */ readonly over?: boolean;
   /** Legacy publishing capability hint, retained for callers. A goal's members always wait for the goal. */
   readonly perTask?: boolean;
 };
 
-export type Verdict = { readonly take: boolean; readonly why: string; /** A take's notes, said on its merge line. */ readonly note?: string };
+export type Verdict = { readonly take: boolean; readonly why: string; /** A take's notes, said on its merge line. */ readonly note?: string; /** A take's must-fix left standing after its fix round: what a goal's take says of it. */ readonly standing?: string };
 
 /** **A review on a model that wrote part of this** (decided 2026-11-16, on the plan's "a fresh session can use the same
  *  subscription. Another model is optional"). Where the owner's roles give that writer no other reviewer, a review in a
  *  fresh session on its model is the review there is, and the dial decides as for any task. Where another is set up and
  *  the review still ran on the writer's model, that is a placement fault, said as a note on the merge (`disposeOf`). */
-const sameModelOf = (i: DispositionInput): { readonly shared: boolean; readonly held: boolean } => {
-  const shared = i.wroteIt.filter((wrote) => collide(wrote, i.reviewedBy));
-  return { shared: shared.length > 0, held: shared.some((wrote) => !(i.soleModel ?? []).includes(wrote)) };
+const sameModelOf = (i: DispositionInput): { readonly shared: boolean; readonly who: string } => {
+  const shared = i.wroteIt.filter((wrote) => collide(wrote, i.reviewedBy)), held = shared.some((wrote) => !(i.soleModel ?? []).includes(wrote));
+  return { shared: shared.length > 0, who: i.reviewedBy === '' || i.wroteIt.length === 0 ? 'cannot tell which model wrote this or which reviewed it' : held ? `reviewed by ${i.reviewedBy}, which also wrote part of this — not independent` : '' };
 };
 
 /** The whole policy, pure: every branch returns the sentence the row will carry. */
 export const disposeOf = (i: DispositionInput): Verdict => {
-  if (i.blocking > 0) return { take: false, why: `review found ${mustFixLine(i.blocking)} — they wait for you` };
+  if (i.blocking > 0 && !(i.profile === 'full-auto' && i.over === true)) return { take: false, why: `review found ${mustFixLine(i.blocking)} — they wait for you` };
   if (i.profile !== 'full-auto') return { take: false, why: `profile ${i.profile} — ready to take, /merge lands it` };
   if (i.goalId !== null) return { take: false, why: `part of goal ${i.goalId}, which merges as one` };
   if (i.state !== 'done') return { take: false, why: `the task is ${i.state}, and only verified work merges` };
@@ -89,9 +89,9 @@ export const disposeOf = (i: DispositionInput): Verdict => {
  *  are notes on the merge, never a hold (owner, 2026-12-05). Every model that touched the diff counts (R20 review). */
 const placed = (i: DispositionInput): Verdict => {
   const same = sameModelOf(i), how = same.shared ? 'reviewed in a fresh session of the only model set up' : 'independently reviewed';
-  const who = i.reviewedBy === '' || i.wroteIt.length === 0 ? 'cannot tell which model wrote this or which reviewed it' : same.held ? `reviewed by ${i.reviewedBy}, which also wrote part of this — not independent` : '';
-  const notes = [who, i.note ?? (i.declaredChecks === 0 ? noChecks(null) : '')].filter((n) => n !== '');
-  return { take: true, why: `verified · ${who === '' ? how : 'reviewed'} · no blockers · ${i.declaredChecks === 0 ? 'no checks declared' : 'checks declared'}${notes.map((n) => ` · note: ${n}`).join('')}`, ...(notes.length === 0 ? {} : { note: notes.join(' · ') }) };
+  const { who } = same, [said, left] = i.blocking === 0 ? ['no blockers', ''] : ['fix round over', `${mustFixLine(i.blocking)} stand after the fix round`];
+  const notes = [who, i.note ?? (i.declaredChecks === 0 ? noChecks(null) : ''), left].filter((n) => n !== '');
+  return { take: true, why: `verified · ${who === '' ? how : 'reviewed'} · ${said} · ${i.declaredChecks === 0 ? 'no checks declared' : 'checks declared'}${notes.map((n) => ` · note: ${n}`).join('')}`, ...(notes.length === 0 ? {} : { note: notes.join(' · ') }), ...(left === '' ? {} : { standing: left }) };
 };
 
 /** The writers, known to their model, whose reviewer in the owner's roles collides with them: their own model is the
@@ -123,20 +123,19 @@ const gateHold = (store: Store, taskId: string, o: { readonly queued: boolean })
 const heldOn = (v: Verdict, hold: string | null): Verdict => (v.take && hold !== null ? { take: false, why: hold } : v);
 
 /** What a review says of a task, as the disposition reads it. */
-type Reviewed = { readonly type: 'task.reviewed' | 'task.review-accepted'; readonly taskId: string; readonly adapter: string; readonly blockers: number; readonly blocking: number; readonly reviewTaskId: string; readonly fixTaskId: string };
+type Reviewed = { readonly type: 'task.reviewed' | 'task.review-accepted'; readonly taskId: string; readonly adapter: string; readonly blockers: number; readonly blocking: number; readonly reviewTaskId: string; readonly fixTaskId: string; readonly inSession?: true | undefined };
 /** Acceptance authorizes disposition; it supplies no new reviewer evidence. */
 const dispositionReview = (e: Stamped): Reviewed | undefined => e.type === 'task.review-accepted' ? { ...e, blockers: 0, blocking: 0, fixTaskId: '' } : e.type === 'task.reviewed' ? e : undefined;
 type Conflict = Extract<Stamped, { readonly type: 'merge.conflicted' }>;
 /** How many of the newest reviews a restart reads back: a day's worth of tasks on a busy repo. */
 const RESUME_READ = 200;
 
-/** **What a lost run left where nothing will pick it up** (`resumeFinished`): each task's newest review, of work still
- *  done — neither merged nor dropped — clear of blockers, and with no PR (`hasPr` true where one is kept, or where the
- *  store cannot say: a PR that may exist is never opened twice). */
+/** **What a lost run left where nothing will pick it up** (`resumeFinished`): each task's newest review, of work still done,
+ *  clear of blockers or past its retry (`merge-wait.ts filedNoRound`), with no PR (`hasPr` true where one is kept or the store cannot say). */
 export const unfinishedOf = (reviews: readonly Stamped[], rows: readonly TaskRow[], hasPr: (taskId: string) => boolean): readonly Reviewed[] => {
   const newest = new Map<string, Reviewed>();
   for (const e of reviews) { const review = dispositionReview(e); if (review !== undefined) newest.set(review.taskId, review); }
-  return [...newest.values()].filter((e) => rows.find((r) => r.id === e.taskId)?.state === 'done' && blockingOf(e) === 0 && !hasPr(e.taskId));
+  return [...newest.values()].filter((e) => rows.find((r) => r.id === e.taskId)?.state === 'done' && (blockingOf(e) === 0 || filedNoRound(e)) && !hasPr(e.taskId));
 };
 
 export type DispositionOptions = {
@@ -208,21 +207,9 @@ const reviewerIdentity = (store: Store, reviewTaskId: string, adapter: string): 
  *  is already the promise, and narrating it would be noise (R24). */
 const surprising = (profile: Profile, blocking: number): boolean => profile === 'full-auto' && blocking === 0;
 
-/** **Where the work stands, once Briefy has done all it will do** (2026-09-22 drive, row 5).
- *
- *  Full-auto's whole promise is that you can leave the task to it. On the drive the promise ran out in silence:
- *  the review of #6 found three must-fix, the auto-filed fix #8 fixed the one inside its scope and said plainly
- *  that the other two were outside it — and then nothing. #8 was never reviewed (one fix round is the rule) and
- *  never merged, #6 was never merged, and no line anywhere said so. In the one mode you are meant to walk away
- *  from, you come back to two unmerged branches, two open blockers and no closing word.
- *
- *  `surprising` above is why: it asks for `blocking === 0`, so the one hold that *needed* saying — the one with
- *  findings against it — was the one hold that said nothing.
- *
- *  So this is the last thing the loop says: which task stopped, what was found against it, what the one fix
- *  round did, and the two commands that finish it by hand. The fix's branch carries the work it fixed (it forks
- *  from it), so one `/merge` lands both — and where the fix did not finish, the original branch is what there is
- *  to land. */
+/** **Where the work stands, once Briefy has done all it will do** (2026-09-22 drive, row 5): which task stopped, what
+ *  stands against it, what its fix did, and the commands that finish it by hand — said, never a silent hold. On
+ *  full-auto, must-fix past Briefy's one retry are a note on the take instead (`retryOver`). */
 /** **The endings that produce no review at all** (row 5, second half): no change to read (`review-size.ts`), a review waived — a trivial task's, which
  *  nothing reads (`review-size.ts notReviewed`); the drive's own task #3, `review: none`, then never merged and never
  *  mentioned — and `/review off`.
@@ -290,10 +277,10 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
     o.bus.emit({ type: 'task.alert', taskId, kind, detail: said });
   };
   const held = (taskId: string, why: string): void => { say(taskId, `not taken — ${why}`); };
-  /** The closing word, said once, at the moment nothing more will happen to this task (row 5). */
+  /** The closing word, said once, at the moment nothing more will happen to this task (row 5) — not again at a restart. */
   const stands = (of: TaskRow, fix: TaskRow | null, unread: Unread | null = null): void => {
-    if (of.lastAction.includes(FIX_CAP)) return;
-    say(of.id, standsAt(of, fix, blockingIn(findingsOf(o.store, of.id)).length, unread));
+    const line = standsAt(of, fix, blockingIn(findingsOf(o.store, of.id)).length, unread);
+    if (!of.lastAction.includes(FIX_CAP) && of.lastAction !== line) say(of.id, line);
   };
   /** The fix filed against this task, if one was: the closing word names what it did. */
   const lastFixOf = (row: TaskRow): TaskRow | null => fixesOf(o.store, row.id).at(-1) ?? null;
@@ -304,8 +291,9 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
   const standReviewed = (row: TaskRow): void => {
     const current = taskIn(o.store, row.id) ?? row;
     const feedback = fixedIn(o.store, current) ?? current;
+    // A goal's own task is the goal's to land and to say (`dispose-goal.ts`): never handed back with a /merge of its own.
     if (
-      ['queued', 'running', 'verifying'].includes(feedback.state) ||
+      current.goalId !== null || ['queued', 'running', 'verifying'].includes(feedback.state) ||
       (feedback.state === 'done' && feedback.lastAction.startsWith(`${REVIEW_FEEDBACK} pending`)) ||
       feedback.lastAction.startsWith(`${REVIEW_FEEDBACK} could not continue`)
     ) return;
@@ -324,7 +312,7 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
     const input = {
       profile: o.profile(),
       state: row.state,
-      blocking: blockingOf(e),
+      blocking: blockingOf(e), over: await retryOver(o.cwd, o.store, row, e),
       wroteIt,
       reviewedBy: reviewerIdentity(o.store, e.reviewTaskId, e.adapter),
       soleModel: soleModels(wroteIt, o.reviewerFor),

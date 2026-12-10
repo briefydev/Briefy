@@ -82,6 +82,15 @@ describe('disposeGoal', () => {
     expect(disposeGoal({ ...takeable, declaredChecks: 0, tasks: [{ id: '2', verdict: heldBack }] }).take).toBe(false);
   });
 
+  // The drive of 2026-12-10: a task's must-fix left standing after its fix round is that task's note on full-auto (owner,
+  // 2026-12-05), and the goal that lands it says so on its own merge — never "reviewed" and nothing more.
+  it('takes a goal whose task stands with must-fix after its fix round, naming them on its merge', () => {
+    const standing: Verdict = { ...took, standing: '1 must-fix stand after the fix round' };
+    const v = disposeGoal({ ...takeable, tasks: [{ id: '1', verdict: took }, { id: '2', verdict: standing }] });
+    expect([v.take, v.note]).toEqual([true, 'task #2: 1 must-fix stand after the fix round']);
+    expect(v.why).toContain('note: task #2: 1 must-fix stand after the fix round');
+  });
+
   // The whole point of asking each task as well: a goal's own gate cannot see that one of its tasks was reviewed
   // by the model that wrote it, and a goal is not a way for work to reach the developer's branch unreviewed.
   it('never takes a goal holding a task that was not takeable itself, and names the task', () => {
