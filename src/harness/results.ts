@@ -239,7 +239,7 @@ const clearedToMerge = async (deps: MergeDeps, repo: string, row: Work & { reado
   // **What the review found is said before anything else is asked** (T57 row 4). A developer who answers
   // "leave it" should not first have been asked about their checkout, and a merge that lands over standing
   // `must-fix` is the defect this row exists to stop.
-  const standing = await askCarried(how.reviews, asker, how.auto === true);
+  const standing = await askCarried(how.reviews, asker, { auto: how.auto === true, weighed: (id) => id === row.id || taskIn(deps.store, id)?.goalId === row.id });
   if (!standing.ok) return standing;
   const onto = await mergeTarget(repo, row, how.into);
   if (!onto.ok) return onto;

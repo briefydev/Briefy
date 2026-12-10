@@ -18,6 +18,7 @@ import { outOfCrew } from './crew.js';
 import { findingsOf, paneOf, reviewFinished, runningReview } from './findings.js';
 import { fixesWhat, clearedBy, clearNewestAt } from './fix-line.js';
 import { fixesOf } from './review.js';
+import { readAtHead } from './proof-conflict.js';
 import { awaitsGoalJudgment } from './goal-check.js';
 import { clearFindings, places, type Standing } from './merge-card.js';
 import { blockingIn, mustFixLine } from './severity.js';
@@ -115,6 +116,13 @@ const carriedBy = (store: Pick<Store, 'tasks' | 'task'>, id: string): readonly T
  *  is still in the hands of (`review-size.ts standsUnchanged`). */
 export const fixOpen = (fix: TaskRow): boolean => !TERMINAL.has(fix.state) && fix.state !== 'dropped';
 
+/** The fix round a review filed is over, or never began: no fix task, or one that failed. One you dropped or stopped (its saved stop, `task-stop.ts`) is yours. */
+export const roundOver = (rowOf: (id: string) => Pick<TaskRow, 'state' | 'stopReason'> | undefined, e: { readonly fixTaskId: string }): boolean => { const fix = rowOf(e.fixTaskId); return e.fixTaskId === '' || (fix?.state === 'failed' && (fix.stopReason ?? '') === ''); };
+/** Briefy's one retry is over: no session round, its fix round over (`roundOver`), no fix on its way, and the branch is
+ *  the commit the review read — only reviewed commits land, and a fix that never reached the branch stays unlanded. */
+export const retryOver = async (cwd: string, store: Store, row: TaskRow, e: { readonly fixTaskId: string; readonly inSession?: true | undefined }): Promise<boolean> =>
+  e.inSession !== true && roundOver((id) => taskIn(store, id), e) && !fixesOf(store, row.id).some(fixOpen) && await readAtHead(cwd, row);
+
 /** What the fixes against `of` say about merging `row` — null where none holds it back. One still on its way does. So
  *  does a later round, done, where the row is an earlier round of the same task's fixes: a still-stands fix is cut from
  *  the fix before it, so it lands both, and the row alone lands what its re-check found wanting. A done fix of the row's
@@ -211,11 +219,11 @@ export const hostReview = async (store: Store, row: { readonly id: string; reado
 };
 
 /** Ask only about holds the verified snapshot still carries; the final check compares fresh facts with these. */
-export const askCarried = async (reviews: readonly CarriedReview[], asker: Standing['asker'], auto = false): Promise<Result<string, string>> => {
-  for (const review of reviews) {
-    // An automatic merge of work its review did not read was taken with that as its note (`disposition.ts unreadTaken`,
-    // owner 2026-12-05): only standing must-fix refuse it here.
-    const standing = await clearFindings({ ...review, asker, unread: review.unread && !auto });
+export const askCarried = async (reviews: readonly CarriedReview[], asker: Standing['asker'], take?: { readonly auto: boolean; readonly weighed: (id: string) => boolean }): Promise<Result<string, string>> => {
+  // An automatic merge is full-auto's take, which weighed its own rows' reviews and carries what stands as its note
+  // (`disposition.ts disposeOf`); a row it carries unweighed still refuses on its must-fix, an unread review let through.
+  for (const review of reviews.filter((r) => take?.auto !== true || !take.weighed(r.id))) {
+    const standing = await clearFindings({ ...review, asker, unread: review.unread && take?.auto !== true });
     if (!standing.ok) return standing;
   }
   return ok('');
