@@ -1,9 +1,9 @@
 // How a finished branch lands, in the way the repo asked for (§5, `.briefy.json` `merge`) — and what landed.
 //
-// The default is one commit on the developer's branch for each piece of work, saying what it did: a task squashes, and so
-// does a goal (developer drive, 2026-12-10: a goal of four tasks put nine commits on main, each task's work twice, its own
-// commit and the `Merge:` that took it into the goal's branch). Those stay in Briefy's ref for the goal (`set-aside.ts`).
-// A repo that wants the merge commit says so once, in a file its whole team shares (`merge`).
+// The default is per unit, not per repo. A **task** squashes: that is what GitHub defaults to, and one task is
+// one commit on the developer's branch saying what it did. A **goal** keeps `--no-ff`, so the goal stays one
+// node in the history with its tasks' commits under it, which is the whole shape `/merge <goal>` exists to
+// preserve. A repo that wants something else says so once, in a file its whole team shares.
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -371,8 +371,9 @@ const reworded = async (git: Gits, repo: string, way: MergeWay, o: { readonly ro
 };
 
 /** **How this branch lands** (§5, task row 93): the team's word in `.briefy.json`, then your rule — `always squash
- *  merges` (`core/prefer.ts`) — then the default, one squashed commit for a task and a goal alike. */
-export const wayFor = async (repo: string, preferred: MergeWay | null): Promise<MergeWay> => (await declaredIdentity(repo)).merge ?? preferred ?? 'squash';
+ *  merges` (`core/prefer.ts`) — then the unit's own default: a task squashes, a goal keeps its merge commit. */
+export const wayFor = async (repo: string, row: Pick<Landable, 'kind'>, preferred: MergeWay | null): Promise<MergeWay> =>
+  (await declaredIdentity(repo)).merge ?? preferred ?? (row.kind === 'goal' ? 'merge' : 'squash');
 
 /** What landed: its paths, which way it moved the declaration, and — where yours was kept — the worker's own tip,
  *  whose version is then offered (`declared-offer.ts`); '' where nothing was kept. `dropped`, `why` and `own`: the lines the
@@ -385,7 +386,7 @@ export type Landed = { readonly files: readonly string[]; readonly moved: Ratche
  *  its event, so the event carries them too (R29). */
 export const landWork = async (git: Gits, repo: string, row: Landable, how: { readonly message: string; readonly preferred?: MergeWay | null }): Promise<Result<Landed, string>> => {
   const { message } = how;
-  const way = await wayFor(repo, how.preferred ?? null);
+  const way = await wayFor(repo, row, how.preferred ?? null);
   const moved = await movedBy(git.repo, repo, row.branch);
   const keep = loosens(moved);
   const theirs = keep ? await git.repo(repo, ['rev-parse', row.branch]) : ok('');

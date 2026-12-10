@@ -89,7 +89,7 @@ const into: TypedRow = {
 const NO_RULE = 'default';
 
 const WAYS: readonly { readonly word: MergeWay; readonly label: string; readonly line: string; readonly means: string }[] = [
-  { word: 'squash', label: 'squash', line: '# always squash merges', means: 'squash: each task or planned work lands as one commit' },
+  { word: 'squash', label: 'squash', line: '# always squash merges', means: 'squash: each task lands as one commit' },
   { word: 'merge', label: 'merge commit', line: '# always use merge commits', means: 'merge commit: a task’s commits land under one merge commit' },
   { word: 'rebase', label: 'rebase', line: '# always rebase merges', means: 'rebase: the commits are replayed, with no merge commit' },
 ];
@@ -102,7 +102,7 @@ const way: ChoiceRow = {
   choices: [{ word: NO_RULE, label: 'default' }, ...WAYS.map((w) => ({ word: w.word, label: w.label }))],
   current: (s) => (s.view === null ? '' : (heldOf(s, 'way')?.value ?? NO_RULE)),
   choose: (word, s) => (word === NO_RULE ? unsaid(heldOf(s, 'way')) : placed(WAYS.find((w) => w.word === word)?.line ?? '', heldOf(s, 'way'))),
-  means: (word, s) => (word === NO_RULE ? 'default: a task, and planned work, each squashed to one commit' : `${WAYS.find((w) => w.word === word)?.means ?? ''}${whose(heldOf(s, 'way'))}`),
+  means: (word, s) => (word === NO_RULE ? 'default: a task is squashed to one commit, planned work keeps a merge commit' : `${WAYS.find((w) => w.word === word)?.means ?? ''}${whose(heldOf(s, 'way'))}`),
 };
 
 /** **The rules tab**: each row says where its own rule holds, so the head names the one thing they share — every one of

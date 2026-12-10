@@ -112,7 +112,7 @@ const landHere = async (gits: Gits, repo: string, row: Landable & { readonly id:
     // **A replay lands the branch as it stands then** (`merge-way.ts replay`), and leaves the branch at the merge's own
     // commit, which the last read takes as the work it checked: so the tip is asked before anything is replayed — work
     // resumed meanwhile, or still running, is refused here and never replayed into the merge (front-door E4, D30).
-    const held = (await wayFor(trial.value.dir, how.preferred)) === 'rebase' ? await how.still() : null;
+    const held = (await wayFor(trial.value.dir, row, how.preferred)) === 'rebase' ? await how.still() : null;
     if (held !== null) return err(`${row.label} did not merge: ${held}; nothing landed`);
     const merged = await landWork(gits, trial.value.dir, row, how);
     // **Named**, like every other refusal on the way here (row 7): the one sentence that has to stand alone in a corner
@@ -176,7 +176,7 @@ export const landElsewhere = async (git: Git, repo: string, l: Landing): Promise
  *  past it — the way it lands (`wayFor`) the team's word, then yours, then the unit's own. */
 export const landWhere = async (o: { readonly store: Pick<Store, 'byKind'>; readonly gits: Gits; readonly repo: string; readonly into: string | null; readonly message: string; readonly still: Still; readonly queue?: string | null }, row: Landable & { readonly id: string; readonly brief?: string }): Promise<Result<Landed2, string>> => {
   const preferred = preferencesFor(o.store, o.repo).way?.value ?? null;
-  const way = await wayFor(o.repo, preferred);
+  const way = await wayFor(o.repo, row, preferred);
   const queue = o.queue ?? null;
   // Briefy's co-author line where the credit allows it (`credit.ts`), after what a squash keeps of the commits it folds;
   // a hook that refuses the message lands the merge in short.
