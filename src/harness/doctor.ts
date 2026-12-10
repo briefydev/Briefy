@@ -37,7 +37,7 @@ import { foldRow } from '../ui/markdown.js';
 import { folderState, repoRoot } from '../core/repo.js';
 import { placeSaid, STARTS_HERE } from '../core/refuse-init.js';
 import { repoKey, folderKey } from '../core/same-path.js';
-import { ownCallsInWorkers } from '../core/config.js';
+import { ownCallsInWorkers, rolesIn } from '../core/config.js';
 import { assignmentInput, type Outcomes } from './assign.js';
 import { candidates } from '../providers/index.js';
 import { cliInstallation, planInstallation, startingFront, unchosenSaid } from '../providers/front.js';
@@ -163,11 +163,11 @@ const doctorRoles = async (config: Config, auth: AuthStatus, place: { readonly c
   const cli = cliInstallation(), acp = acpInstallation();
   if (ownCalls) await Promise.all([cli.ready(), planInstallation.ready(), acp.ready()]);
   const available = candidates(auth, { cwd, prefix: '', tools: [], dispatch: () => Promise.resolve(err('diagnostics do not dispatch tools')), ownCalls: () => ownCalls, planChat: () => config.planChat, cliBin: cli.binary, planBin: planInstallation.binary, acpBin: acp.binary });
-  const front = startingFront(available, ownCalls ? config.roles[folder]?.['front'] ?? null : config.front, { ownCalls })?.candidate.id ?? '';
+  const front = startingFront(available, ownCalls ? rolesIn(config, folder)['front'] ?? null : config.front, { ownCalls })?.candidate.id ?? '';
   const adapters = adaptersFor(auth, { ownCalls, planInstalled: planInstallation.binary() !== null });
   const parked = KEYS.filter((k) => config.keys[k.vendor] === 'off').flatMap((k) => [k.worker, ...(k.cli === undefined ? [] : [k.cli])]);
   const input = assignmentInput({
-    chosen: () => config.roles[folder] ?? {}, front: () => front, fronts: () => available.map((c) => c.id),
+    chosen: () => rolesIn(config, folder), front: () => front, fronts: () => available.map((c) => c.id),
     workerModel: () => workerModelOf(config, folder), adapters, outcomes: () => outcomes,
   }, '', pinFor(config, repo), parked);
   // **A worker row that names nothing is not a missing route** (first-run walk, 2026-11-16): the task goes to the

@@ -3,7 +3,7 @@
 //
 // It sits apart from `boot.ts` because that file is at its line cap (R6, §23.5) and this is a whole
 // responsibility of its own — the one place that reads and writes `config.json`, for every caller that boots.
-import { DEFAULT_CONFIG, readConfig, writeConfig, type Config } from '../core/config.js';
+import { DEFAULT_CONFIG, readConfig, rolesIn, writeConfig, type Config } from '../core/config.js';
 import { listeners } from '../core/listeners.js';
 import { paths } from '../core/paths.js';
 import { isObject } from '../core/schema.js';
@@ -101,7 +101,7 @@ const savedOf = (config: Config): Choices['saved'] => ({ policy: asPolicy(config
 
 /** One notice per attachment, even when several saved choices name the same retired CLI. */
 export const savedAdapterNotice = (config: Config, folder: string, rows: readonly TaskRow[]): string | null => {
-  const choices = [config.front ?? '', config.pin, config.pins[folder] ?? '', ...Object.values(config.roles[folder] ?? {}),
+  const choices = [config.front ?? '', config.pin, config.pins[folder] ?? '', ...Object.values(rolesIn(config, folder)),
     ...rows.flatMap((row) => [row.adapter ?? '', row.switchAdapter ?? '', row.taskPin ?? ''])];
   return choices.map(retiredAdapterNotice).find((line) => line !== null) ?? null;
 };

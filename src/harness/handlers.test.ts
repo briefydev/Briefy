@@ -338,17 +338,21 @@ describe('a pick in the picker', () => {
     try {
       const list = handlersFor(b).handlers.get('front.list');
       if (list === undefined) throw new Error('no front.list handler');
-      for (const [mode, front, folder, chosen] of [
-        ['on', null, b.folder, true],
-        ['on', null, '/another-repo', false],
-        ['on', 'openai-api:test', '/another-repo', false],
-        ['off', null, b.folder, false],
-        ['off', 'openai-api:test', b.folder, true],
+      // A folder never set up takes the one chat chosen elsewhere (developer drive, 2026-12-10: a second repo asked
+      // "choose who answers" again); repos that chose differently leave it to the card.
+      for (const [mode, front, roles, chosen] of [
+        ['on', null, { [b.folder]: { front: 'codex-native-thread:cli' } }, true],
+        ['on', null, { '/another-repo': { front: 'codex-native-thread:cli' } }, true],
+        ['on', 'openai-api:test', { '/another-repo': { front: 'codex-native-thread:cli' } }, true],
+        ['on', null, { '/one': { front: 'codex-native-thread:cli' }, '/two': { front: 'openai-api:test' } }, false],
+        ['on', null, { [b.folder]: {}, '/another-repo': { front: 'codex-native-thread:cli' } }, false],
+        ['off', null, { [b.folder]: { front: 'codex-native-thread:cli' } }, false],
+        ['off', 'openai-api:test', { [b.folder]: { front: 'codex-native-thread:cli' } }, true],
       ] as const) {
-        read.mockResolvedValue({ ...config.DEFAULT_CONFIG, front, ownCalls: { [b.folder]: mode }, roles: { [folder]: { front: 'codex-native-thread:cli' } } });
+        read.mockResolvedValue({ ...config.DEFAULT_CONFIG, front, ownCalls: { [b.folder]: mode }, roles });
         const listed = await list({});
         if (!listed.ok) throw new Error(listed.error);
-        expect(frontListResult.parse(listed.value), `${mode}, ${String(front)}, ${folder}`).toMatchObject({ chosen });
+        expect(frontListResult.parse(listed.value), `${mode}, ${String(front)}, ${JSON.stringify(roles)}`).toMatchObject({ chosen });
       }
     } finally {
       read.mockRestore();
