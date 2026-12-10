@@ -310,12 +310,12 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
     if (filed.ok) advance(goalId); else if (stillAccepted(goalId, expected)) fail(goalId, filed.error);
   };
 
-  /** Planned from the goal's words as you left them: words you add while it plans are planned again, at once or, under your
-   *  pause, when you resume it (`reoffer` finds no plan) — never a plan made from the words before them (auto drive, 2026-12-10). */
+  /** Planned from the goal's words as you left them: words added while it plans are planned again, at once or, under your pause
+   *  (said as waiting, as the card says it), once you resume (`reoffer` finds no plan) — never from older words (auto drive, 2026-12-10). */
   const run = async (g: Pick<GoalRow, 'id' | 'line' | 'owner'>): Promise<void> => {
     const prepared = await initialGoalPlan(o, g); if (stopped || discardGoalPlan(o.store, g.id)) return;
     const note = prepared.ok ? await noteWithStack(o.store, o.repo, prepared.value.plan.tasks.map((t) => t.line), prepared.value.note) : '', now = goalRow(g.id);
-    if (now !== null && now.owner !== g.owner) { if (!pausedByOwner(now)) await run(now); return; }
+    if (now !== null && now.owner !== g.owner) { if (pausedByOwner(now)) o.bus.emit({ type: 'goal.waiting', goalId: g.id, taskId: '', reason: now.summary, words: now.owner }); else await run(now); return; }
     if (!prepared.ok) { fail(g.id, prepared.error); return; }
     // The card retains a late answer under the owner's pause without approving or starting it.
     const approved = await card(g.id, g.line, prepared.value.plan, note); if (approved !== null) await approve(g.id, approved);

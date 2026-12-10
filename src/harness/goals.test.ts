@@ -110,9 +110,10 @@ const SAID = 'add a Delete all button and a summary command', DROP = 'drop the D
 /** A goal whose first planner waits for `answer`; every later one plans the summary command alone. */
 const planningHeld = async () => {
   const asked: string[] = [];
-  let answer: (r: PlanResult) => void = () => undefined;
-  const planner: Planner = (_line, owner = '') => {
+  let answer: (r: PlanResult) => void = () => undefined, step: ((text: string) => void) | undefined;
+  const planner: Planner = (_line, owner = '', followup) => {
     asked.push(owner);
+    step ??= followup?.step;
     return asked.length === 1 ? new Promise((resolve) => { answer = resolve; }) : Promise.resolve(ok(parsePlan('{"tasks":[{"line":"add the summary command"}]}') ?? { tasks: [] }));
   };
   const s = goalRunnerOn(bootHarness(), { plan: null, answer: 'y', planner });
@@ -123,7 +124,7 @@ const planningHeld = async () => {
     await vi.waitFor(() => { expect(s.started).toHaveLength(1); }, WAIT);
     expect([asked, s.started[0]?.line.includes('add the summary command')]).toEqual([[SAID, `${SAID}\n${DROP}`], true]);
   };
-  return { s, asked, added, summaryOnly, answer: (r: PlanResult): void => { answer(r); } };
+  return { s, asked, added, summaryOnly, answer: (r: PlanResult): void => { answer(r); }, step: (text: string): void => { step?.(text); } };
 };
 const STOPPED = err('worker returned no report or checkpoint');
 it.each<[string, PlanResult]>([
@@ -137,15 +138,18 @@ it.each<[string, PlanResult]>([
     await p.summaryOnly();
   } finally { p.s.goals.stop(); p.s.h.store.close(); }
 });
-// …and under your pause it asks its planner nothing more until you resume it (the review of PR #29).
+// …and under your pause it asks its planner nothing more until you resume it, and says it waits: a step the planner said
+// after your pause leaves it on no planning list (the review of PR #29).
 it('asks its planner nothing more while you pause it, then plans from your latest words when you resume', async () => {
   const p = await planningHeld();
   try {
     expect(p.s.goals.pause('g1').ok).toBe(true);
     p.added();
+    p.step('reading the code');
     p.answer(STOPPED);
     await p.s.goals.whenIdle?.();
-    expect([p.asked.length, p.s.started.length]).toEqual([1, 0]);
+    const news = p.s.h.seen.filter((e) => e.type === 'goal.planning' || e.type === 'goal.waiting');
+    expect([p.asked.length, p.s.started.length, news.at(-1)?.type]).toEqual([1, 0, 'goal.waiting']);
     expect(p.s.goals.unpause('g1').ok).toBe(true);
     await p.summaryOnly();
   } finally { p.s.goals.stop(); p.s.h.store.close(); }
