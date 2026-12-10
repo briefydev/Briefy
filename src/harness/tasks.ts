@@ -337,10 +337,10 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
   /** The task's progress on the lease it holds now, which a checkpoint ask resumed across a park has moved. */
   const onHeld = (p: Progress): Progress => ({ ...p, lease: active.get(p.taskId) ?? p.lease });
 
-  /** A task stopped while its worker was starting: the worker parked if one was leased, and the stop said on the row. */
+  /** A task stopped while its worker was starting: the worker parked if one was leased, its checkout and branch on the row so the sweep gives them back (developer drive, 2026-12-10: a review stopped 0.3 s into its start left both for good), and the stop said on the row. */
   const stoppedStarting = async (taskId: string, acquired: Awaited<ReturnType<typeof leaseFor>>): Promise<Attempt> => {
     const outcome: Result<Report, string> = err(stopWords(userKills.get(taskId) ?? rowOf(taskId)?.stopReason, 'killed by you: stopped while its worker was starting'));
-    if (acquired.ok) await o.pool.park(acquired.value); announce(o, taskId, outcome, acquired.ok ? acquired.value.worker.id : ''); return { outcome: err('stopped while starting'), touched: false };
+    if (acquired.ok) { board(o, taskId, { worktree: acquired.value.worktree.path, branch: acquired.value.worktree.branch }); await o.pool.park(acquired.value); } announce(o, taskId, outcome, acquired.ok ? acquired.value.worker.id : ''); return { outcome: err('stopped while starting'), touched: false };
   };
 
   /** What the first leg runs on, once the tests are written: the brief — or, back from `/resume` on a park it shelved
@@ -383,7 +383,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
     // `was`, read before `identify` stamped it: a row no identity had stamped, run `from` somewhere, forked where its lease was cut (`keptBase`).
     // Leased, and not the task's to give back yet (`begin` sets it): a throw in here parks the worker itself, or it stayed open (an independent read, 2026-11-29).
     const began = await startedOrBack(o.pool, acquired.value, () => active.get(s.taskId) === acquired.value, async () => begin(s, acquired.value, id, { base: await keptBase(acquired.value, was, s.options.from), handed: await handedTo(s.options, acquired.value, s.options.checkpoint), projection, why: o.assign.reason(acquired.value.adapter, s.wanted), untested: advisedStart(o, { taskId: s.taskId, lease: acquired.value }, await proving.start(s.taskId, acquired.value, await untestedOn(acquired.value, o.nobodyAsked), () => userKills.has(s.taskId))) }));
-    if (!began.ok) { await o.pool.park(acquired.value); return { outcome: err(began.error), touched: false, refused: true }; }
+    if (!began.ok) { board(o, s.taskId, { worktree: acquired.value.worktree.path, branch: acquired.value.worktree.branch }); await o.pool.park(acquired.value); return { outcome: err(began.error), touched: false, refused: true }; }
     const tested = await testedFirst(o, { p: began.value, fresh, hold: (lease) => active.set(s.taskId, lease), testing, stopped: () => userKills.get(s.taskId), parked: parking.resumed }); flushAnswers(s.taskId);
     const first = await firstOf(s, tested, l);
     if ('outcome' in first) return first;

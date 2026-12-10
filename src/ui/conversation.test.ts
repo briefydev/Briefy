@@ -1969,13 +1969,14 @@ describe('the flow map (UITodo C)', () => {
   });
 
   // The review of task #331: a finish's questions were joined with ` · ` and cut at 72, so only the first was seen.
-  it('draws a finish as its headline and each question that needs you on rows of its own, whole at 80 columns', () => {
+  it('draws a finish as its headline and each open question on rows of its own, whole at 80 columns', () => {
     const long = 'Should a cancelled upload be retried on the next launch, or dropped with a note in the log for the user?';
     const s = reduce(reduce(filed(), started('1', 3)), { type: 'task.done', taskId: '1', summary: 'Added a health endpoint in 3f9a2c1d. I read the routes first.', confidence: 1, workerId: 'w1', kept: { facts: 1, decisions: 0 }, branch: 'briefy/task-1', firstDone: false, reviewOf: null, needs: ['Keep the old route?', long], seq: 4, at, repo: '' });
     const rows = drawn(s);
     const flat = rows.map((r) => r.replace(/[│╭╮╰╯─]/gu, ' ').trim()).join(' ').replace(/\s+/gu, ' ');
     expect(flat).toContain('Added a health endpoint.');
-    expect(flat).toContain('needs you');
+    // A note, never "needs you": nothing waits on it (developer drive, 2026-12-10).
+    expect([flat.includes('open questions'), flat.includes('needs you')]).toEqual([true, false]);
     expect(rows.filter((r) => r.includes('• ')).length).toBe(2);
     expect(flat).toContain('• Keep the old route?');
     expect(flat).toContain(`• ${long}`);

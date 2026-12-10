@@ -184,6 +184,14 @@ it.each(['saved', 'receipt failure', 'event failure'] as const)('keeps goal comp
   try {
     reportDone(s.h, '1');
     await thirdStarted(s);
+    // What its review left (developer drive, 2026-12-10): one note open, one the owner overruled, one whose fix finished,
+    // and one handed to a fix that never did — that one still stands (`merge-wait.ts standingAt`).
+    const note = (claim: string, more: object = {}): object => ({ path: 'a.ts', line: 3, severity: 'nit', claim, ...more });
+    const fix = s.h.store.addTask('fix it', 'implement');
+    if (!fix.ok) throw fix.error;
+    const finished = fakeDone(s.h.store, fix.value);
+    if (!finished.ok) throw finished.error;
+    s.h.store.updateTask('1', { reviewFindings: JSON.stringify([note('still open'), note('overruled', { superseded: 'fine as it is' }), note('fixed', { fix: fix.value }), note('its fix never finished', { fix: '99' })]) });
     reportDone(s.h, '3');
     await vi.waitFor(() => { expect(goalOf(s.h)?.state).toBe(ending === 'saved' ? 'done' : 'awaiting'); }, WAIT);
     const events = s.h.seen.filter((e) => e.type === 'goal.done');
@@ -191,6 +199,7 @@ it.each(['saved', 'receipt failure', 'event failure'] as const)('keeps goal comp
     if (ending === 'saved') {
       const event = events[0]; if (event?.type !== 'goal.done' || event.completion === undefined) throw new Error('missing durable completion');
       expect(s.h.store.findReceipt(event.completion)).toMatchObject({ ok: true, value: { name: 'goal-completion' } });
+      expect(event.open).toEqual(['#1 nit a.ts:3 — still open', '#1 nit a.ts:3 — its fix never finished']);
     }
   } finally { saved.mockRestore(); written.mockRestore(); s.goals.stop(); }
 });

@@ -250,15 +250,13 @@ export const budgetText = (o: FrontOptions, said: string): string => {
   ].join('\n');
 };
 
-/** The fleet, and the six limits behind it (P14). Two facts a developer asked for and could not get: how many
- *  workers are running out of how many, and **what the limits actually are** — six numbers that were constants
- *  in `core/budgets.ts` with no command, no config field and no rule able to reach one of them.
- *
- *  The ceiling note is the honest half: ask for twenty on a machine that holds eight and both numbers are read
- *  back, because a limit silently lowered is a limit the owner will misread for weeks. */
+/** The fleet, and the six limits behind it (P14): how many workers run out of how many, and what the limits are. A
+ *  limit silently lowered is one the owner misreads for weeks, so the ceiling note reads both numbers back, and a fleet
+ *  pressed below its limit says what presses it: "0/1 running" over "6 workers at once" said nothing (2026-12-10). */
 export const fleetText = (o: Pick<FrontOptions, 'fleet'>): string => {
   const f = o.fleet();
-  return [`fleet · ${fleetLine(f.wip)}${f.quota === '' ? '' : ` · ${f.quota}`}`, ...limitLines(f.view)].join('\n');
+  const pressed = f.slowed === undefined || f.slowed === '' ? '' : ` · slowed: ${f.slowed}`;
+  return [`fleet · ${fleetLine(f.wip)}${pressed}${f.quota === '' ? '' : ` · ${f.quota}`}`, ...limitLines(f.view)].join('\n');
 };
 
 /** The dial said in words, with where this repo's full-auto stands on the same line. Every route **the daemon**

@@ -317,9 +317,11 @@ export const createPool = (o: PoolOptions): Pool => {
   };
 
   const refill = (adapter: WorkerAdapter): Promise<void> => oneAtATime(`pool-warm:${o.repo}:${adapter.capability.id}`, async () => {
-    const id = adapter.capability.id;
-    const count = (): number => spares.get(id)?.length ?? 0;
-    if (isShort(adapter)) o.bus.emit({ type: 'pool.state', adapter: id, state: 'warming', spares: count() });
+    const id = adapter.capability.id; const count = (): number => spares.get(id)?.length ?? 0;
+    // Nothing said where nothing is short: a refill with nothing to do said `ready` again for every CLI at every line
+    // begun in the composer, 618 kept events in 50 minutes at rest (developer drive, 2026-12-10).
+    if (!isShort(adapter)) return;
+    o.bus.emit({ type: 'pool.state', adapter: id, state: 'warming', spares: count() });
     while (isShort(adapter)) {
       const booted = await boot(adapter);
       if (!booted.ok) o.bus.emit({ type: 'pool.state', adapter: id, state: 'empty', spares: count() });

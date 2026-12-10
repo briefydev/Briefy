@@ -43,13 +43,14 @@ type RepoLimits = { readonly declared: LimitPatch; readonly rules: () => readonl
  *  machine will actually hold (the addendum). */
 type LimitView = { readonly limits: Limits; readonly asked: number; readonly holds: number; readonly note: string; /** What the owner's own rules set — read back on `/status` (P14). */ readonly rules: LimitPatch };
 
-/** What `/status` is asked for, and what the bar's right side needs (P14): the live queue, the limits behind
- *  it, and the one line a shut vendor window is worth. */
+/** What `/status` is asked for, and what the bar's right side needs (P14): the live queue, the limits behind it, the
+ *  one line a shut vendor window is worth, and why fewer run than the limit (`slowed`: `plan 96% used`, or ''). */
 export type FleetStatus = {
   readonly wip: { readonly taken: number; readonly waiting: number; readonly limit: number };
   readonly view: LimitView;
   /** `quota: waiting 4 min`, or '' — the ordinary case. */
   readonly quota: string;
+  readonly slowed?: string;
 };
 
 export type Fleet = {

@@ -30,7 +30,7 @@ type Memo = Extract<Line, { readonly kind: 'memo' }>;
 /** Files a merge names before it folds the rest into a count. */
 const MERGED_FILES = 4;
 /** The head of what a finished task left you to decide: a row of its own, a question a row under it. */
-const NEEDS_YOU = 'needs you';
+const OPEN_QUESTIONS = 'open questions';
 
 /** A pair's drawn words are each one line (`markdown.ts flat`): they wrap to the pane, never cut at a count, so a
  *  worker's multi-line summary, a goal's reason or a heredoc's command reaches the row as words, never as a raw `\n`
@@ -80,8 +80,9 @@ const keptOf = (e: Extract<Stamped, { type: 'task.done' }>): string => {
  *
  *  **The headline, and what needs you** (the owner, 2026-10-15): the first row is the report's headline, never the
  *  worker's story (`headlineOf` — a summary stored before the contract held is its first sentence), and where the
- *  worker left you questions the rows under it are `needs you` and one line each, whole — never joined and cut, which
- *  hid every question after the first. Where it left none, the line is the headline alone. What the line said before —
+ *  worker left questions the rows under it are `open questions` and one line each, whole — never joined and cut, which
+ *  hid every question after the first. A note, never `needs you`: nothing waits on them, the board said "Needs you 0"
+ *  beside it and the work merged (developer drive, 2026-12-10); a question that holds work is a card. Where it left none, the line is the headline alone. What the line said before —
  *  `verified` (the path's own guarantee: `tasks.ts` announces `task.done` only where `verifyWorktree` passed), or
  *  `ungated` where no check ran (row 41, `tested.ts`), the tester's files, what the curator kept — is the trace's now,
  *  with the verifier's own sentence (§25.79 row 1): off the face, never lost. */
@@ -100,7 +101,7 @@ const finished = (e: Extract<Stamped, { type: 'task.done' }>, tests: TestsSaid):
     why: [gate, tests.why].filter((part) => part !== '').join(' — '),
   });
   // Each question is one flat line of its own (`pair` flattens a field whole, which would join them back up).
-  return needs.length === 0 ? done : { ...done, result: [NEEDS_YOU, ...needs.map((q) => `• ${flat(q)}`)].join('\n') };
+  return needs.length === 0 ? done : { ...done, result: [OPEN_QUESTIONS, ...needs.map((q) => `• ${flat(q)}`)].join('\n') };
 };
 
 /** The one moment the product rewrites the working tree without being asked reads differently from the one the

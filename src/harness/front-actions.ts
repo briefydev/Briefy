@@ -11,7 +11,6 @@ import { PHONE_FROM, type Door } from '../core/relay.js';
 import { route, saysNoWork } from '../core/router.js';
 import { sameKey } from '../core/same-path.js';
 import { TAKEN } from '../core/words.js';
-import { asMemory } from '../memory/own-words.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { Store } from '../memory/store.js';
 import type { LaterOutcome } from '../memory/store-later.js';
@@ -29,13 +28,10 @@ import { workNamed } from './review-name.js';
  *  The forced kind was the bypass; it keeps its purpose and loses the bypass. */
 const FORCEABLE: ReadonlySet<TurnKind> = new Set<TurnKind>(['chat', 'unknown']);
 
-/** …and **a line that compiles to an enforceable rule is a rule** (P13, `memory/own-words.ts asMemory`): the
- *  owner's own words have to reach the curator before they can be understood there, and before this they mostly
- *  did not — "don't merge to main" was filed as a task and a worker was spawned to go and do it (§25). It is
- *  tested here rather than in the router because the router is `core`, which depends on nothing. */
+/** No word pattern keeps a line as a rule here: the chat's model reads it and keeps what should be kept with `remember`.
+ *  The re-read that did (P13) kept a question as a standing rule, "never change anything …" (developer drive, 2026-12-10). */
 export const forcedKind = (input: string, forced: 'task' | undefined): TurnKind => {
   const read = route(input).kind;
-  if (asMemory(read, input)) return 'memory';
   // …and a line with no work in it is never the box's to file: "Hey" goes to the conversation, which answers it or
   // says plainly why it cannot (`core/router.ts saysNoWork`).
   return forced !== undefined && FORCEABLE.has(read) && !saysNoWork(input) ? forced : read;

@@ -231,7 +231,7 @@ export const attachRepo = async (shared: Shared, o: BootOptions): Promise<Result
   };
   const front = createFront({
     auth, cwd: o.cwd, bus, registry: toolsFor(o.registry), preferred, chat: chatChoice(shared), remember: (id) => save({ front: id }), roles, chooseRole, theme, chooseTheme: (t) => shared.save({ theme: t }).then(() => regroundAll(groundOf(t))), context: { servers: () => shared.config().context, keep: (context) => shared.save({ context }) }, elsewhere, addEndpoint: keepEndpoint(shared, { bus: shared.bus, file: catalogPath(), log: () => undefined }), keys, ahead: aheadOfLine,
-    fleet: () => ({ wip: shared.slots.state(), view: shared.limits.view(body.repo), quota: body.workers === null ? '' : body.workers.quota.backoff(body.workers.ids()).line }),
+    fleet: () => ({ wip: shared.slots.state(), view: shared.limits.view(body.repo), quota: body.workers === null ? '' : body.workers.quota.backoff(body.workers.ids()).line, slowed: shared.limits.slowed() }),
     growth: { now: () => growth.now, grow: () => grow({ again: true }) }, undo, fileIn: (at, line, said) => shared.fileIn?.current(at, line, said) ?? Promise.resolve(NO_DOOR),
     // Read through to the body the folder has now, never copied: the front outlives a bare folder's body (`grow`).
     get repo() { return body.repo; }, get store() { return body.store; }, get curator() { return body.curator; }, get asker() { return body.asker; },

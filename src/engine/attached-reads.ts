@@ -15,7 +15,7 @@ export const oncePerAttachment = (o: {
   readonly wanted: () => readonly string[];
   /** Read one task for this attachment; an answer that lands under a later one is the reader's to drop. */
   readonly read: (taskId: string, seq: number) => void;
-}): (() => void) & { readonly retain: (ids: ReadonlySet<string>) => void } => {
+}): (() => void) & { readonly retain: (ids: ReadonlySet<string>) => void; readonly forget: (ids: readonly string[]) => void } => {
   let asked = { seq: -1, tasks: new Set<string>() };
   const run = (): void => {
     const seq = o.seq();
@@ -29,6 +29,8 @@ export const oncePerAttachment = (o: {
   return Object.assign(run, {
     /** Forget history with no remaining owner, so reopening it reads a fresh window. */
     retain: (ids: ReadonlySet<string>): void => { for (const id of asked.tasks) if (!ids.has(id)) asked.tasks.delete(id); },
+    /** Forget these, so the next time they are wanted they are read again: work running again (`peek-fetch.ts`). */
+    forget: (ids: readonly string[]): void => { for (const id of ids) asked.tasks.delete(id); },
   });
 };
 

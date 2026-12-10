@@ -2,6 +2,7 @@
 // never produced anything, and the rotation read that as the vendor failing: it announced "produced nothing;
 // the other model takes it", started the other model, and put a permission card on the screen for work that had
 // just been called off (R27 session).
+import { existsSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { adapterOf, observeMany, untilEvent, type WorkerAdapter, type WorkerEvent } from '../evals/kit.js';
 import type { Booted } from './boot.js';
@@ -269,6 +270,14 @@ const onCard = async (a: Asking): Promise<{ readonly run: ReturnType<TaskRunner[
   return { run };
 };
 
+/** A task on its pre-start card with its worker warming: a kill now stops a worker that is starting. */
+const warmingOnCard = async (): Promise<{ readonly a: Asking; readonly running: ReturnType<TaskRunner['run']> }> => {
+  const a = await twoSilentAsking(askingRung());
+  const { run: running } = await onCard(a);
+  if (!a.seen.some((e) => e.type === 'pool.state' && e.state === 'warming')) await untilEvent(a.b, (e) => e.type === 'pool.state' && e.state === 'warming');
+  return { a, running };
+};
+
 /** A kill that landed before the line was sized: no worker was asked for, so the row ends as a queued one. */
 const QUEUED = { end: 'killed by you while queued', warmed: 0 } as const;
 
@@ -294,9 +303,7 @@ const endedOnce = async (a: Asking, running: Promise<unknown>, { end, warmed }: 
 // written, so a kill under the card stops a worker that is starting — the same end as `a task you killed` above.
 describe('a task killed while it compiled', () => {
   it('with its pre-start card up: ends once, as a worker stopped while starting — no spec written after it, the card taken down', async () => {
-    const a = await twoSilentAsking(askingRung());
-    const { run: running } = await onCard(a);
-    if (!a.seen.some((e) => e.type === 'pool.state' && e.state === 'warming')) await untilEvent(a.b, (e) => e.type === 'pool.state' && e.state === 'warming');
+    const { a, running } = await warmingOnCard();
     const question = a.b.asker.pending()[0]?.questionId ?? '';
     const killed = a.runner.kill('1');
     expect(killed.ok && killed.value).toContain('its worker was still starting');
@@ -304,6 +311,19 @@ describe('a task killed while it compiled', () => {
     expect(a.b.asker.answer(question, 'use the default store')).toBe(false);
     expect(a.b.asker.pending()).toEqual([]);
     await endedOnce(a, running, { end: 'killed by you: stopped while its worker was starting', warmed: 1 });
+  });
+
+  it('keeps the checkout and branch its worker was given on its row, so the sweep can give them back', async () => {
+    const { a, running } = await warmingOnCard();
+    a.runner.kill('1');
+    await running;
+    // Developer drive, 2026-12-10: a review stopped 0.3 s into its start was parked in a checkout and on a branch its
+    // row never named, and both stayed in the developer's repo after everything else was swept.
+    const row = board(a.b.store, '1'), kept = existsSync(row?.worktree ?? '');
+    await a.b.stop();
+    expect(row?.state).toBe('failed');
+    expect(row?.branch ?? '').not.toBe('');
+    expect(kept).toBe(true);
   });
 
   it('while the supervisor was still expanding the line: no card goes up for it, and it ends the same once', async () => {

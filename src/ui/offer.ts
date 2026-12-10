@@ -17,6 +17,7 @@
 import { correctionRest, route, unsureKindRest } from '../core/router.js';
 import { asksForPr, resumeHold, resumeLift, stoppedByYou, whereSaid } from '../core/words.js';
 import { typingRule } from './rule-draft.js';
+import { standingLine } from '../memory/own-words.js';
 import { LEGACY_WORK_FAILED_NOTICE, WORK_FAILED_NOTICE } from './screens/news-said.js';
 import type { Keyed } from './state.js';
 import type { TaskNode, Tree } from './tree.js';
@@ -38,7 +39,7 @@ export type OfferInput = {
   /** The line that asked for it — yours, or the daemon's news. */
   readonly said: string;
   /** The board's rows, as the tree holds them: the state decides the chip. */
-  readonly tasks: readonly { readonly taskId: string; readonly state: string; readonly paused: boolean; /** The branch it lands on (task row 123), '' or absent where not said. */ readonly landsOn?: string; /** The goal it belongs to, which lands it; '' or absent for a task of its own. */ readonly goal?: string; /** What its review counted (`board-row.ts rowReview`); absent where none read it. */ readonly review?: { readonly blocking: number; readonly other: number }; /** The mode it was filed in ('' unknown): a plan or a review has nothing of its own to merge. */ readonly mode?: string; /** **Its take, as you are asked it**, where it made a file (`core/made.ts madeAsk`): `Your film is ready — … Keep it as final?`. */ readonly ask?: string; /** Its review is out now (`stage` `review`, as the sidebar reads it): what it finds is not in yet. */ readonly reviewing?: boolean; /** No plain resume carries it on (`words.ts resumeHold`). */ readonly held?: boolean; /** A stop you made (`words.ts stoppedByYou`): no resume is offered under it. */ readonly stopped?: boolean; /** **Its request asked for a pull request** (`asksForPr`): what `/pr` does then — `push` where origin is no GitHub. */ readonly pr?: 'pr' | 'push' }[];
+  readonly tasks: readonly { readonly taskId: string; readonly state: string; readonly paused: boolean; /** The branch it lands on (task row 123), '' or absent where not said. */ readonly landsOn?: string; /** The goal it belongs to, which lands it; '' or absent for a task of its own. */ readonly goal?: string; /** What its review counted (`board-row.ts rowReview`); absent where none read it. */ readonly review?: { readonly blocking: number; readonly other: number }; /** The fix task its review filed (`task.reviewed` `fixTaskId`): its findings are that task's now. */ readonly fixedBy?: string; /** The mode it was filed in ('' unknown): a plan or a review has nothing of its own to merge. */ readonly mode?: string; /** **Its take, as you are asked it**, where it made a file (`core/made.ts madeAsk`): `Your film is ready — … Keep it as final?`. */ readonly ask?: string; /** Its review is out now (`stage` `review`, as the sidebar reads it): what it finds is not in yet. */ readonly reviewing?: boolean; /** No plain resume carries it on (`words.ts resumeHold`). */ readonly held?: boolean; /** A stop you made (`words.ts stoppedByYou`): no resume is offered under it. */ readonly stopped?: boolean; /** **Its request asked for a pull request** (`asksForPr`): what `/pr` does then — `push` where origin is no GitHub. */ readonly pr?: 'pr' | 'push' }[];
   readonly selected: string | null;
   /** The reply is memory's answer (`state.ts memoryTurn`): its `#13` is a kept line's number, never a task's. */
   readonly memory?: boolean;
@@ -50,8 +51,6 @@ export type OfferInput = {
 };
 
 const TASK_REF = /#(\d+)\b/u;
-/** The daemon already filed the fix: offering it again would file a second. */
-const FIX_FILED = /\bfix task #\d+ filed\b/iu;
 /** `3 must-fix issues`, `1 blocker`: work a review says is not ready — its merge is not the next move (the first run,
  *  2026-09-30: "Merge? [m]" under "the review found 3 must-fix, fix task #4 filed"). `no must-fix` is not this. */
 const MUST_FIX = /\b[1-9]\d*\s+(?:must-fix|blockers?)\b/iu;
@@ -89,8 +88,10 @@ const waitingTake = (i: OfferInput): string | null => i.tasks.findLast((t) => t.
 
 /** The chips a task's state earns: what can be done with it next, and nothing the daemon would refuse. The board
  *  beside the Briefy tab offers the same chips on the row it has lit (R7): one table of next moves. */
-/** **Only work that changes something has a diff to read** (the repeat walk, 2026-11-28: `Diff d` under a finished plan). */
-const diffOf = (id: string, row: OfferInput['tasks'][number]): readonly Chip[] => (NOTHING_TO_MERGE.has(row.mode ?? '') ? [] : [{ key: 'd', label: 'Diff', line: `/diff ${id}` }]);
+/** **Only work that changes something has a diff to read** (the repeat walk, 2026-11-28: `Diff d` under a finished plan).
+ *  Finished work is read whole before it is merged (developer drive, 2026-12-10: `/diff` put it in a 46-column pane, cut
+ *  with "…"): `/review` opens the full-screen review, every hunk with its findings, `m` merging from there. */
+const diffOf = (id: string, row: OfferInput['tasks'][number]): readonly Chip[] => (NOTHING_TO_MERGE.has(row.mode ?? '') ? [] : [{ key: 'd', label: 'Diff', line: `${row.state === 'done' ? '/review' : '/diff'} ${id}` }]);
 /** …never under a row no plain resume carries on (`words.ts resumeHold`): "Resume?" stood under "ordinary
  *  resume cannot replenish it" (the fourth walk, 2026-11-29). What carries that work on is your own words —
  *  `/resume 7 <what holds>`, or the work asked for again — which is no chip. Nor under a stop you made, which the news
@@ -146,13 +147,13 @@ export const waitsOnMerge = (row: Merging): boolean => row.state === 'done' && m
 /** **The findings chip, off the task's own review** (`2 findings. Fix them? [y]`): the count its review wrote on the row,
  *  never a number in the reply's words — "14 findings" in an audit's own report drew `Fix them? [y]` under g176's audit
  *  task (the owner's screenshot, 2026-10-27 21:24), and `y` would have filed a fix beside the goal that owns that work.
- *  None for a goal's task (its goal fixes its own), and none once the daemon has filed the fix. */
+ *  None for a goal's task (its goal fixes its own), and none once its review filed a fix (`fixedBy`). */
 /** Only while the work waits on you (the first-time walk, 2026-11-28: the offer stood on after the merge), and on no card
  *  that asks about it already (`forTask`). */
 const foundIn = (row: OfferInput['tasks'][number] | undefined): number => (row?.state !== 'done' || row.paused || inGoal(row) ? 0 : (row.review?.blocking ?? 0) + (row.review?.other ?? 0));
-const forFindings = (i: OfferInput, id: string | null, row: OfferInput['tasks'][number] | undefined): readonly Chip[] => {
+const forFindings = (id: string | null, row: OfferInput['tasks'][number] | undefined): readonly Chip[] => {
   const n = foundIn(row);
-  if (id === null || n === 0 || FIX_FILED.test(i.reply)) return [];
+  if (id === null || n === 0 || (row?.fixedBy ?? '') !== '') return [];
   const what = `${String(n)} finding${n === 1 ? '' : 's'}`;
   return [{ key: 'y', label: `${what}. Fix ${n === 1 ? 'it' : 'them'}?`, line: `fix the ${what} of #${id}` }];
 };
@@ -185,7 +186,7 @@ const forRepeat = (i: OfferInput): readonly Chip[] => {
  *  too is the owner's to say, not the router's to guess. One key keeps it; until it is pressed nothing is kept. */
 const forCorrection = (i: OfferInput): readonly Chip[] => {
   const rest = correctionRest(i.said) ?? '';
-  return rest !== '' && typingRule(rest) ? [{ key: 'k', label: `Keep “${rest}” as a rule too?`, line: `# ${rest}` }] : [];
+  return rest !== '' && standingLine(rest) ? [{ key: 'k', label: `Keep “${rest}” as a rule too?`, line: `# ${rest}` }] : [];
 };
 
 /** **A memory line unsure of its kind, answered** (S47/S67/S108, "when unsure, ask once"): the keeper kept nothing and
@@ -202,21 +203,24 @@ export const offersOf = (i: OfferInput): readonly Chip[] => {
   if (i.reply.trim() === '') return [];
   const id = taskOf(i);
   const row = id === null ? undefined : i.tasks.find((t) => t.taskId === id);
-  const findings = forFindings(i, id, row);
+  const findings = forFindings(id, row);
   // A title can be any words; only the daemon's event input makes its status authoritative.
   const failed = LEGACY_WORK_FAILED_NOTICE.test(`${i.said}\n${i.reply}`) || (i.said.startsWith('event: ') && WORK_FAILED_NOTICE.test(i.said));
   const notYet = MUST_FIX.test(i.reply) || failed;
   // A take of what the work made says the file, and keeps it as final: the same key, the same line (the owner, 2026-11-29).
   const task = id !== null && row !== undefined ? forTask(id, row).filter((chip) => !notYet || (chip.key !== 'm' && chip.key !== 'o')).map((chip) => (chip.key === 'm' && row.ask !== undefined ? { ...chip, label: row.ask } : chip)) : [];
-  return oneKeyEach([...(blocks(row) ? [...findings, ...task] : [...task, ...findings]), ...forUnsureKind(i), ...forCorrection(i), ...forRepeat(i)]);
+  // **The answer to a line never offers that line again** (developer drive, 2026-12-10): "Fix them" chosen drew "3 findings.
+  // Fix them?" under its own answer, and a refused `/merge 18` drew "Merge #18 into main?" under the refusal.
+  const asked = i.said.trim();
+  return oneKeyEach([...(blocks(row) ? [...findings, ...task] : [...task, ...findings]), ...forUnsureKind(i), ...forCorrection(i), ...forRepeat(i)].filter((chip) => chip.line !== asked));
 };
 
 /** A task as the chips read it: its state, and whether a card is holding its clock. */
-export const offerRow = (tree: { readonly tasks: Readonly<Record<string, Pick<TaskNode, 'state' | 'paused' | 'landsOn' | 'goal' | 'review' | 'mode' | 'stage' | 'summary'> & Partial<Pick<TaskNode, 'brief' | 'publishes' | 'pushed'>>>> }, taskId: string, made?: MadeHeld): OfferInput['tasks'][number] => {
+export const offerRow = (tree: { readonly tasks: Readonly<Record<string, Pick<TaskNode, 'state' | 'paused' | 'landsOn' | 'goal' | 'review' | 'mode' | 'stage' | 'summary'> & Partial<Pick<TaskNode, 'brief' | 'publishes' | 'pushed' | 'fixedBy'>>>> }, taskId: string, made?: MadeHeld): OfferInput['tasks'][number] => {
   const t = tree.tasks[taskId];
   if (t === undefined) return { taskId, state: '', paused: false, landsOn: '', goal: '' };
   const ask = madeAsk(madeIn(made, taskId));
-  return { taskId, state: t.state, paused: t.paused.open > 0, landsOn: t.landsOn, goal: t.goal, mode: t.mode, reviewing: reviewOut(t), ...(resumeHold(t.summary) === null ? {} : { held: true }), ...(t.state === 'failed' && stoppedByYou(t.summary) ? { stopped: true } : {}), ...(t.review?.state === 'reviewed' ? { review: t.review } : {}), ...(ask === null ? {} : { ask }), ...prOf(t) };
+  return { taskId, state: t.state, paused: t.paused.open > 0, landsOn: t.landsOn, goal: t.goal, mode: t.mode, reviewing: reviewOut(t), ...(resumeHold(t.summary) === null ? {} : { held: true }), ...(t.state === 'failed' && stoppedByYou(t.summary) ? { stopped: true } : {}), ...(t.review?.state === 'reviewed' ? { review: t.review } : {}), ...(t.fixedBy === undefined ? {} : { fixedBy: t.fixedBy }), ...(ask === null ? {} : { ask }), ...prOf(t) };
 };
 
 /** The latest reply's chips, off the room and the tree (R7: one reading for the frame and for the keys): the
