@@ -649,14 +649,16 @@ control a route lacks is stated here rather than silently doing nothing.
 | --- | --- | --- | --- | --- | --- |
 | Codex worker | turn | none | at-spawn | after-turn | advisory |
 | Codex worker, native session | turn | none | at-spawn | after-turn | advisory |
-| The other vendor's CLI worker, on its plan | turn | none | none | after-turn | advisory |
+| The other vendor's CLI worker, on its plan | turn | mid-turn | none | after-turn | advisory |
 | The other vendor's CLI worker, on your key | turn | none | none | after-turn | advisory |
 | Key and local model workers | none | none | per-call | during-turn | hard |
 | The fourteen CLIs that open only as yours | none | none | none | none | advisory |
 
 - **Stop**: `turn` means Briefy can end the turn that is running; `none` means it cannot: a key or local
   model worker stops when its turn ends, and stopping one of the fourteen CLIs closes that CLI at once.
-- **Steer**: no route takes a line into a turn already running. What you tell a running task reaches its next turn.
+- **Steer**: `mid-turn` means what you tell a running task goes into the turn it is running, as a line typed into
+  that CLI while it works does. Where it cannot — the CLI is too old to cancel a waiting line, the task is between
+  turns or waits on a card, or a stop cancels the line — it reaches the next turn, as it does on every `none` route.
 - **Permissions**: `per-call` means every tool call passes Briefy's rules and cards; `at-spawn` means one approval
   covers the whole session. On `manual` that approval is one card. On `auto-edits` and `full-auto` the dial grants it
   with no card and says so once, for a build task and for a task filed to investigate, browse or run alike; a review is

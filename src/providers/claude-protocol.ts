@@ -37,13 +37,20 @@ const cancel = z.object({ request_id: z.string() });
 const metadata = z.object({
   session_id: z.uuid().optional(), parent_tool_use_id: z.string().nullable().optional(),
   result_index: z.number().int().nonnegative().optional(),
-  user_message_uuid: z.string().optional(),
+  user_message_uuid: z.string().optional(), user_message_uuids: z.array(z.string()).optional(),
+  subtype: z.string().optional(), capabilities: z.array(z.string()).optional(), state: z.string().optional(), command_uuid: z.string().optional(),
   origin: z.union([z.object({ kind: z.string() }), z.string()]).optional(),
 });
 type Pending = { readonly resolve: (value: JsonObject) => void; readonly reject: (cause: Error) => void };
-type Turn = { readonly messages: Channel<unknown>; readonly done: PromiseWithResolvers<undefined>; readonly uuid?: string; readonly delivery: 'turn' | 'observer'; failure: Error | null; complete: boolean };
+type Turn = { readonly messages: Channel<unknown>; readonly done: PromiseWithResolvers<undefined>; readonly uuid?: string; readonly delivery: 'turn' | 'observer'; failure: Error | null; complete: boolean; started?: true };
+// Lines that reach the CLI close together run as one turn named for the last of them; its result lists them all.
 const matchesTurn = (m: z.infer<typeof metadata>, uuid: string | undefined): boolean =>
-  uuid === undefined || m.user_message_uuid === undefined || m.user_message_uuid === uuid;
+  uuid === undefined || m.user_message_uuid === undefined || m.user_message_uuid === uuid || m.user_message_uuids?.includes(uuid) === true;
+/** What a steered line needs of the CLI (its `system/init` `capabilities`): a stop that cancels the lines no turn has
+ *  begun (`cancel_queued`), and a `command_lifecycle` frame naming each one it cancels. */
+const STEERS = ['interrupt_cancel_queued_v1', 'msg_lifecycle_v1'];
+type Stop = { readonly cancelQueued?: boolean };
+const interruptOf = (o: Stop = {}): JsonObject => ({ subtype: 'interrupt', ...(o.cancelQueued === true ? { cancel_queued: true } : {}) });
 const humanOrigin = (origin: z.infer<typeof metadata>['origin']): boolean =>
   origin === undefined || (typeof origin === 'string' ? origin : origin.kind) === 'human';
 const childStream = (m: z.infer<typeof metadata>, type: string): boolean =>
@@ -58,6 +65,7 @@ export class ClaudeProtocol {
   private failure: Error | null = null;
   private closing: Promise<void> | null = null;
   private initialized: Promise<JsonObject> | null = null;
+  private steers = false;
   private readonly reader: Promise<void>;
   constructor(
     private readonly process: BinaryProcess,
@@ -99,9 +107,27 @@ export class ClaudeProtocol {
     catch (cause) { this.fail(toError(cause)); }
     return turn;
   }
-  async interrupt(turn: Turn): Promise<void> {
+  /** **A line taken into the turn that is running** (`priority: 'next'`): the CLI reads it at the turn's next step, or runs it
+   *  as the turn after where the turn is already ending, and a result names it (`user_message_uuids`). Measured on the
+   *  installed CLI 2.1.341 (2026-12-10): sent during a tool call, one result, its text the steered line's answer. False
+   *  where no turn is open, or its own line has not begun (a stop could cancel it unanswered), or the CLI cannot
+   *  cancel a waiting line (`STEERS`): the caller keeps the line for the next one. */
+  steer(content: string, sessionId: string | null, uuid: string): boolean {
+    if (!this.steers || this.turn?.started !== true || this.turn.complete || this.failure !== null) return false;
+    this.send({ type: 'user', session_id: sessionId ?? '', parent_tool_use_id: null, origin: { kind: 'human' }, priority: 'next', message: { role: 'user', content }, uuid });
+    return true;
+  }
+  /** `cancelQueued` where lines were steered: one no turn has begun is cancelled, never run after the stop. */
+  async interrupt(turn: Turn, o: Stop = {}): Promise<void> {
     // The acknowledgement and the turn's result are separate frames; both must drain.
-    await Promise.all([this.control({ subtype: 'interrupt' }), turn.done.promise]);
+    await Promise.all([this.control(interruptOf(o)), turn.done.promise]);
+  }
+  /** What any frame says of the session: its id; what the CLI can do (a turn's `init`); and that the open turn's own
+   *  line has begun — its `started` lifecycle frame, never another turn's `init`, which can come while it still waits. */
+  private heard(m: z.infer<typeof metadata>, type: string): void {
+    if (m.session_id !== undefined) this.notifications.session(m.session_id);
+    if (type === 'system' && m.subtype === 'init') this.steers = STEERS.every((c) => m.capabilities?.includes(c) === true);
+    if (type === 'command_lifecycle' && m.state === 'started' && this.turn !== null && m.command_uuid === this.turn.uuid) this.turn.started = true;
   }
   private fail(cause: Error): void {
     const first = this.failure === null;
@@ -165,7 +191,7 @@ export class ClaudeProtocol {
   }
   private deliver(value: unknown, type: string): void {
     const m = metadata.parse(value);
-    if (m.session_id !== undefined) this.notifications.session(m.session_id);
+    this.heard(m, type);
     const foreground = this.foreground(m, type);
     const observer = this.notifications.observer;
     if (observer !== undefined && ((foreground && !childStream(m, type)) || observer.foregroundOnly !== true)) observer.message(value);
@@ -215,19 +241,21 @@ type WorkerSource = {
 };
 
 /** Both readers need this small query surface, independent of the SDK's runtime. */
-export type ClaudeQuery = Pick<Query, 'next' | 'interrupt' | 'setModel' | 'applyFlagSettings'> & { readonly close: () => void | Promise<void> };
+export type ClaudeQuery = Pick<Query, 'next' | 'setModel' | 'applyFlagSettings'> & { readonly interrupt: (o?: Stop) => Promise<unknown>; readonly close: () => void | Promise<void>; /** `ClaudeProtocol.steer`, where the reader has one. */ readonly steer?: (content: string, uuid: string) => boolean };
 
 /** Start loading immediately, retain failures for the reader, and close even during construction. */
 export const lazyClaudeQuery = (open: () => Promise<ClaudeQuery>): ClaudeQuery => {
   const ready = open();
   // A warm session can fail before its first next(); that caller must still receive the failure.
-  void ready.catch(() => undefined);
+  let opened: ClaudeQuery | null = null;
+  void ready.then((q) => { opened = q; }, () => undefined);
   let closing: Promise<void> | null = null;
   return {
     next: async () => (await ready).next(),
-    interrupt: async () => (await ready).interrupt(),
+    interrupt: async (o) => (await ready).interrupt(o),
     setModel: async (model) => (await ready).setModel(model),
     applyFlagSettings: async (settings) => (await ready).applyFlagSettings(settings),
+    steer: (content, uuid) => opened?.steer?.(content, uuid) ?? false,
     close: () => closing ??= ready.then((q) => q.close()),
   };
 };
@@ -246,9 +274,11 @@ export const claudeWorkerQuery = (inbox: Channel<SDKUserMessage>, open: (observe
   let turn: ReturnType<ClaudeProtocol['begin']> | null = null;
   const failed = (cause: unknown): void => { failure ??= toError(cause); messages.close(); };
   const source = open({ ...options, message: (value) => { messages.push(claudeSdkMessage(value)); }, ended: failed });
+  // Held once ready, so a steer is decided at once: an await between it and the send would let the turn's result in.
+  let ready: ClaudeProtocol | null = null;
   const pumping = (async (): Promise<void> => {
     try {
-      const protocol = await source.ready;
+      const protocol = ready = await source.ready;
       for await (const message of inbox) {
         source.beforeTurn?.();
         turn = protocol.begin(message.message.content, source.sessionId(), message.uuid, 'observer');
@@ -266,11 +296,12 @@ export const claudeWorkerQuery = (inbox: Channel<SDKUserMessage>, open: (observe
       if (next.done && failure !== null) throw failure;
       return next;
     },
-    interrupt: async () => {
+    interrupt: async (o) => {
       const protocol = await source.ready;
-      if (turn === null) await protocol.control({ subtype: 'interrupt' });
-      else await protocol.interrupt(turn);
+      if (turn === null) await protocol.control(interruptOf(o));
+      else await protocol.interrupt(turn, o);
     },
+    steer: (content, uuid) => ready?.steer(content, source.sessionId(), uuid) ?? false,
     setModel: async (model) => { await (await source.ready).control({ subtype: 'set_model', model }); },
     applyFlagSettings: async (settings) => { await (await source.ready).control({ subtype: 'apply_flag_settings', settings }); },
     close: () => {

@@ -81,7 +81,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
   const userKills = new Map<string, string>(); let halted = false;
   // The spec written beside a worker that started on its sized line (S205): told as Briefy's own message, and one the
   // developer's answer refused pauses the worker as `/pause` does — queued for its first leg where none has it yet.
-  const beside = createBeside({ told, killed: (id) => userKills.has(id), tell: (id, text) => void tellRunning({ asker: o.asker, bus: o.bus, told, interrupt, between: (i) => holds.isCut(i) || waits(i) }, id, text, 'briefy'), stop: (id, why) => { if (!askWorker(id, 'pauses: its spec was refused', () => pauses.set(id, why)).ok) pauses.set(id, why); } });
+  const beside = createBeside({ told, killed: (id) => userKills.has(id), tell: (id, text) => void tellRunning({ asker: o.asker, bus: o.bus, told, interrupt, steer, between: (i) => holds.isCut(i) || waits(i) }, id, text, 'briefy'), stop: (id, why) => { if (!askWorker(id, 'pauses: its spec was refused', () => pauses.set(id, why)).ok) pauses.set(id, why); } });
   /** Tasks between taking a slot and having a worker: a kill here is answered as "asked to stop", and honoured. */
   const starting = new Set<string>();
   /** Tasks with a run under way, from its ask to its end (`legs.ts oneRun`): `active` holds one only once a worker has it.
@@ -497,7 +497,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
   const run: TaskRunner['run'] = (taskId, said, mode, options) => { const identity = creationRefusal(o, taskId, options?.taskAt); if (identity !== null) return Promise.resolve(err(identity)); const revision = options?.stopRevision ?? rowOf(taskId)?.stopRevision ?? 0; let entered = false; return withoutCancellation(() => halted ? Promise.resolve(err(BY_A_RESTART)) : options?.answer === true && mode !== 'investigate' && mode !== 'review' ? Promise.resolve(err('a worker answer must be investigate or review')) : oneRun(going, taskId, busy(taskId), () => heldRun(o, rowOf(taskId)) ?? ownedTaskRun(o.store, taskId, busy(taskId), () => { entered = true; return back.settled(taskId).then(() => halted ? err(BY_A_RESTART) : runOnce(taskId, said, mode, { ...options, stopRevision: revision })).catch(async (cause: unknown) => { const lease = active.get(taskId), held = cause instanceof WorkerCleanupError ? cleanupHold(cause) : await gaveBack(o.pool, lease); if (held === null) spent(taskId); const outcome = err(held ?? toError(cause).message); announce(o, taskId, outcome, lease?.worker.id ?? ''); return outcome; }); })).finally(() => { if (entered && !halted) void back.ended(taskId); })); };
 
   // On one line: this file is at its 300-line cap (R6).
-  const interrupt = (taskId: string, verb: string): Result<string, string> => { if (!active.has(taskId)) return err(`task #${taskId} is not running`); holds.cut(taskId); return ok(`task #${taskId} ${verb}`); };
+  const interrupt = (taskId: string, verb: string): Result<string, string> => { if (!active.has(taskId)) return err(`task #${taskId} is not running`); holds.cut(taskId); return ok(`task #${taskId} ${verb}`); }; const steer = (taskId: string, text: string, back: () => void): boolean => !holds.isCut(taskId) && !waits(taskId) && active.get(taskId)?.worker.steer?.(text, back) === true;
 
   /** A control asked of the worker that is running — a pause, a switch — and the note the runner keeps for the
    *  next checkpoint. The note is kept only where the ask was taken: written before it, a `/pause` refused as
@@ -543,7 +543,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
     // A task waiting on your card is not interrupted by a tell, and a line that only answers is sent back to the card
     // (`tell-card.ts`), and nor is one between legs: no leg to cut, it is asked to stop or over, or waits on a person (S150).
     // A paused task keeps the words for its next leg (S46).
-    tell: (taskId, text, by) => (active.has(taskId) ? (notWhileTesting(taskId) ?? tellRunning({ asker: o.asker, bus: o.bus, told, interrupt, between: (id) => holds.isCut(id) || waits(id) }, taskId, text, by)) : tellPaused({ bus: o.bus, kept, row: rowOf(taskId), repo: o.repo, resumable }, taskId, text, by)),
+    tell: (taskId, text, by) => (active.has(taskId) ? (notWhileTesting(taskId) ?? tellRunning({ asker: o.asker, bus: o.bus, told, interrupt, steer, between: (id) => holds.isCut(id) || waits(id) }, taskId, text, by)) : tellPaused({ bus: o.bus, kept, row: rowOf(taskId), repo: o.repo, resumable }, taskId, text, by)),
     // A queued task is paused where it stands (S197): out of the slot queue, or a row with no run under way; else its worker's.
     pause: (taskId, why = BY_YOU) => gate.pause(taskId, why) ?? (going.has(taskId) || active.has(taskId) ? null : pauseIdle(o, rowOf(taskId), why)) ?? askWorker(taskId, 'pauses at next checkpoint', () => pauses.set(taskId, why)),
     // `/kill` says what is true (M11.5, E50): a worker is asked to stop and the row says stopped when it has; a task

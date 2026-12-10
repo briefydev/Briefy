@@ -448,6 +448,10 @@ export type Worker = {
    *  `soft`: a cut made to hand the worker a message, not a person's stop. A route whose usage is only known once the
    *  vendor reports it may hold a soft cut until the running turn has reported, so the cut loses no usage. */
   interrupt(o?: { readonly soft?: true }): Promise<void>;
+  /** **A person's line taken into the turn that is running** (`RouteControls.steer`: `mid-turn`), as Claude Code and Codex
+   *  take one typed while they work: the turn goes on and answers it. False where no turn took it, and the runner keeps
+   *  it for the next; `back` hands it back where no turn takes it after all. Absent where the route has no way. */
+  readonly steer?: (text: string, back: () => void) => boolean;
   /** **How hard the next turn thinks** (the effort dial, 2026-09-25): set before a leg, on the session that is
    *  already warm, so a spare taken for a small task and one taken for a large one differ without a respawn. Null
    *  asks for the vendor's own default — a model its provider says takes no effort. Absent where the vendor has no

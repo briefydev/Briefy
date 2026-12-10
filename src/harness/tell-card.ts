@@ -1,14 +1,12 @@
-// **A tell never answers a card, and never takes one away** (a live session, 2026-10-01). A worker's card was up — run
-// ./setup.sh — and "allow", said to the front, which has no way to answer a card, reached the task as a tell. The tell
-// interrupted the worker under its card, the vendor ended the waiting call as "rejected by the user", and the card,
-// answered "allowed once" a minute later, answered into nothing. Every door's tell reaches the runner's (`tasks.ts`),
-// so the two rules are kept here, once:
+// **A tell never answers a card, and never takes one away** (a live session, 2026-10-01). "allow", said to the front
+// while a worker's card was up, reached the task as a tell and interrupted the worker under its card: the vendor ended
+// the waiting call as "rejected by the user", and the card's answer a minute later went into nothing. Every door's tell
+// reaches the runner's (`tasks.ts`), so the two rules are kept here, once:
 //
 //  - a line that only answers (`ask.ts answersOnly`) is never a tell to a task waiting on a card: it is refused, with
 //    where that card is answered, in words the front can say back as they are;
-//  - a line with an act in it is kept for the task's next checkpoint as every tell is, but without the interrupt: the
-//    card stays the person's to answer, and the worker reads the words once it has gone on. A chat line typed at the
-//    vendor's own prompt is queued the same way and never resolves the prompt.
+//  - a line with an act in it is kept for the task's next checkpoint, without the interrupt: the card stays the person's
+//    to answer, and the worker reads it once it has gone on; typed at the vendor's own prompt, it never resolves that.
 import type { EventBus } from '../core/events.js';
 import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
 import { ASK_AGAIN, CANNOT_GO_ON, plural, resumeHold, resumeWith } from '../core/words.js';
@@ -43,10 +41,10 @@ export const saveTell = (bus: EventBus, event: Extract<Parameters<EventBus['emit
 type Teller = {
   readonly asker: Pick<Asker, 'waitedOn'>;
   readonly bus: EventBus;
-  /** The words each task reads at its next checkpoint (`tasks.ts proceed`). */
-  readonly told: Map<string, string[]>;
+  /** The words each task reads at its next checkpoint (`tasks.ts proceed`), and a steered line no turn took. */ readonly told: Map<string, string[]>;
   /** Stop the leg now, so the words are read at the checkpoint that follows. */
   readonly interrupt: (taskId: string, verb: string) => Result<string, string>;
+  /** Take the words into the turn the worker runs, never between legs (`Worker.steer`): false where none took them. */ readonly steer: (taskId: string, text: string, back: () => void) => boolean;
   /** The leg is already asked to stop, or over, or waits on a person (`pause-hold.ts`): the words wait for the next leg,
    *  and a second interrupt would cut the checkpoint ask short or the leg that takes over (S150). */
   readonly between: (taskId: string) => boolean;
@@ -76,15 +74,17 @@ const answerAt = (kind: string | undefined): string => (kind === 'permission' ? 
 export const cardsWaitLine = (cards: readonly ReturnType<Asker['pending']>[number][]): string =>
   [`${plural(cards.length, 'card')} ${cards.length === 1 ? 'waits' : 'wait'} on your answer, and a message does not answer one:`, ...cards.map((c) => `  ${c.taskId === undefined ? 'briefy' : `#${c.taskId}`}: ${c.text.split('\n')[0] ?? ''} — ${answerAt(c.kind)}`)].join('\n');
 
-/** A tell to a task that is running: refused when it only answers the card the task waits on, kept without an
- *  interrupt while a card is up or between legs, and otherwise the interrupt it always was. */
+/** A tell to a running task: refused when it only answers its card; taken into the turn its worker runs, as an agent CLI
+ *  takes a line typed while it works (2026-12-10); else kept, with the interrupt unless a card is up or it is between legs. */
 export const tellRunning = (t: Teller, taskId: string, text: string, by?: 'briefy'): Result<string, string> => {
   const card = t.asker.waitedOn(taskId)[0];
   if (card !== undefined && answersOnly(text)) return err(`task #${taskId} is waiting on your answer to its card, and a message does not answer it — answer the card itself: ${answerAt(card.kind)}`);
   // Said while a card waits, it is said in answer to that card: marked, so it is never offered as a lesson (`learned.ts`).
   const saved = saveTell(t.bus, { type: 'task.told', taskId, text, ...(by === undefined ? {} : { by }), ...(card === undefined ? {} : { atCard: true }) });
   if (!saved.ok) return saved;
-  t.told.set(taskId, [...(t.told.get(taskId) ?? []), text]);
+  const keep = (): void => { t.told.set(taskId, [...(t.told.get(taskId) ?? []), text]); };
+  if (t.steer(taskId, text, keep)) return ok(`task #${taskId} reads your message in the turn it is running`);
+  keep();
   if (card !== undefined) return ok(`task #${taskId} is waiting on your answer to its card; it reads your message at its next checkpoint, after you answer`);
   return t.between(taskId) ? ok(`task #${taskId} is between legs — your message is queued for its next leg`) : t.interrupt(taskId, 'will read your message at its next checkpoint');
 };

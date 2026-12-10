@@ -18,7 +18,7 @@ import { attempt, err, ok, tryCatch } from '../core/result.js';
 import { sleep } from '../core/time.js';
 import { isObject } from '../core/schema.js';
 import type { Capability, SpawnOptions, Worker, WorkerAdapter, WorkerEvent, WorkerScreen } from './adapter.js';
-import { ASK_TOOL, forbidHook, permissionGate, sendOn, type Session } from './claude-stream.js';
+import { ASK_TOOL, forbidHook, permissionGate, sendOn, steerOn, type Session } from './claude-stream.js';
 import { spawnEnv } from './env.js';
 import { hookSettings } from './hooks.js';
 import { killGroup, quoted } from '../core/shell.js';
@@ -54,9 +54,10 @@ import { checkoutsIn } from './slots.js';
 const capabilityOn = (id: 'claude-code' | 'claude-code-key', quota: 'plan' | 'api', family: Family): Capability => ({
   // `interrupt` is the session's own (`q.interrupt`); the forbid hook sees every call, but permission prompts
   // skip allowed reads and may be answered by the vendor's auto mode. No universal Briefy permission gate.
-  // Usage is one event at the result (`claude-stream.ts usageEvent`); nothing steers a turn or caps its spend.
+  // Usage is one event at the result (`claude-stream.ts usageEvent`); on the plan's installed CLI a line steers the running
+  // turn (`steerOn`), and nothing caps its spend.
   // The CLI itself runs outside the jail (`ownSpawn`, task row 106); only its commands enter it (`jailedCommands`).
-  id, controls: { stop: 'turn', steer: 'none', permissions: 'none', usage: 'after-turn', spendCap: 'advisory', confinement: 'commands', egress: 'commands' },
+  id, controls: { stop: 'turn', steer: quota === 'plan' ? 'mid-turn' : 'none', permissions: 'none', usage: 'after-turn', spendCap: 'advisory', confinement: 'commands', egress: 'commands' },
   window: 200_000,
   windowOf: claudeCodeWindow,
   toolReliability: 'high',
@@ -423,15 +424,15 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
       await exited(child, WORKER.parkExitMs); await cleanup; const terminal = await detached; if (!terminal.ok) throw new Error(terminal.error);
       if (cleanupError !== null) throw cleanupError;
     };
-    const interrupt = async (): Promise<void> => {
-      await tryCatch(() => q.interrupt());
-    };
+    // A stop cancels the lines steered into the send that no turn has begun (`steerOn`): none runs after it, and each
+    // one's words go back to the runner. Read at once, before the send it stops can end.
+    const interrupt = async (): Promise<void> => { const cancelQueued = (session.steered?.size ?? 0) > 0; await tryCatch(() => q.interrupt({ cancelQueued })); };
     return {
       id: o.workerId,
       capability: pay.capability,
       send: (input, signal, report) => turn.track(stoppedBy(sendOn(session, input, signal, report), signal, interrupt)),
       dial,
-      interrupt,
+      interrupt, steer: (text, back) => steerOn(session, text, back),
       // Where this session is on disk, for the worker that takes it up after a stop (5a): its transcript is in this home.
       kept: () => (session.sessionId === '' ? null : { home, cwd: o.cwd, session: session.sessionId }),
       ...(o.resume === undefined ? {} : { resumed: o.resume }),
@@ -454,7 +455,7 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
         held.cut();
         const running = turn.over();
         if (running !== null) {
-          await tryCatch(() => q.interrupt());
+          await interrupt();
           await Promise.race([running, sleep(WORKER.parkExitMs)]);
         }
         await close();
