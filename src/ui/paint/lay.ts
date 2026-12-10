@@ -94,6 +94,20 @@ export const clipWords = (text: string, cols: number): string => {
   return `${(atWord(text, room) || takeCells(text, room)).trimEnd().replace(/…$/u, '')}…`;
 };
 
+/** **Cut at the last whole clause that fits** — one ends at ` — `, ` · `, `; ` or `: `, outside brackets — and by
+ *  `clipWords` only where the first does not: the `/` menu's helps cut at any word ended every row in `…` (developer
+ *  drive, 2026-12-10), and a cut inside brackets left `(the default` open. */
+export const clipClauses = (text: string, cols: number): string => {
+  if (widthOf(text) <= cols) return text;
+  let said = '', fit = '';
+  for (const part of text.split(/(?= — | · |; |: )/u)) {
+    said = `${said}${part}`;
+    if (widthOf(said) > cols) break;
+    if (said.split('(').length === said.split(')').length) fit = said;
+  }
+  return fit === '' ? clipWords(text, cols) : fit;
+};
+
 /** Cut in the **middle**, never the tail (the addendum A4): a path keeps its first folder and its basename, a
  *  command its verb and its last argument — `src/deeply/…/component.tsx`, never `src/deeply/deeply/deepl…`. The
  *  tail gets the larger half, because the end of a path is the part a reader recognises. */

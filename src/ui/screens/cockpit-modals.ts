@@ -69,7 +69,7 @@ const menuModal = (f: FrameInput, o: Widths): Modal | null => {
   if (popup === null) return null;
   const items = popup.items.map((item) => (typeof item === 'string' ? { typed: item, help: '' } : popup.kind === 'deck' ? deckRow(item) : { typed: item.hint === '' ? item.label : `${item.label} ${item.hint}`, help: item.help }));
   const help = popup.kind === 'menu' ? quiet('↵ open · ? full help · esc back', { room: o.dock, kind: 'menu' }) : [];
-  const drawn = menuRows(items.length === 0 ? [{ typed: 'No matches', help: 'Try another word' }] : items, { bar: popup.index, room: o.dock, widest: MENU_WIDEST, shown: Math.max(1, o.menuRoom - help.length) });
+  const drawn = menuRows(items.length === 0 ? [{ typed: 'No matches', help: 'Try another word' }] : items, { bar: popup.index, room: o.dock, widest: MENU_WIDEST, shown: Math.max(1, o.menuRoom - help.length), ...(popup.kind === 'menu' ? { cut: 'clauses' as const } : {}) });
   return { id: 'menu', kind: 'menu', title: popup.kind, cells: [...drawn.rows, ...help], picks: [...drawn.picks, ...help.map(() => null)] };
 };
 
