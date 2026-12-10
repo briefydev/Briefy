@@ -270,6 +270,14 @@ const onCard = async (a: Asking): Promise<{ readonly run: ReturnType<TaskRunner[
   return { run };
 };
 
+/** A task on its pre-start card with its worker warming: a kill now stops a worker that is starting. */
+const warmingOnCard = async (): Promise<{ readonly a: Asking; readonly running: ReturnType<TaskRunner['run']> }> => {
+  const a = await twoSilentAsking(askingRung());
+  const { run: running } = await onCard(a);
+  if (!a.seen.some((e) => e.type === 'pool.state' && e.state === 'warming')) await untilEvent(a.b, (e) => e.type === 'pool.state' && e.state === 'warming');
+  return { a, running };
+};
+
 /** A kill that landed before the line was sized: no worker was asked for, so the row ends as a queued one. */
 const QUEUED = { end: 'killed by you while queued', warmed: 0 } as const;
 
@@ -295,9 +303,7 @@ const endedOnce = async (a: Asking, running: Promise<unknown>, { end, warmed }: 
 // written, so a kill under the card stops a worker that is starting — the same end as `a task you killed` above.
 describe('a task killed while it compiled', () => {
   it('with its pre-start card up: ends once, as a worker stopped while starting — no spec written after it, the card taken down', async () => {
-    const a = await twoSilentAsking(askingRung());
-    const { run: running } = await onCard(a);
-    if (!a.seen.some((e) => e.type === 'pool.state' && e.state === 'warming')) await untilEvent(a.b, (e) => e.type === 'pool.state' && e.state === 'warming');
+    const { a, running } = await warmingOnCard();
     const question = a.b.asker.pending()[0]?.questionId ?? '';
     const killed = a.runner.kill('1');
     expect(killed.ok && killed.value).toContain('its worker was still starting');
@@ -308,9 +314,7 @@ describe('a task killed while it compiled', () => {
   });
 
   it('keeps the checkout and branch its worker was given on its row, so the sweep can give them back', async () => {
-    const a = await twoSilentAsking(askingRung());
-    const { run: running } = await onCard(a);
-    if (!a.seen.some((e) => e.type === 'pool.state' && e.state === 'warming')) await untilEvent(a.b, (e) => e.type === 'pool.state' && e.state === 'warming');
+    const { a, running } = await warmingOnCard();
     a.runner.kill('1');
     await running;
     // Developer drive, 2026-12-10: a review stopped 0.3 s into its start was parked in a checkout and on a branch its
