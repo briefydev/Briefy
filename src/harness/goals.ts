@@ -310,15 +310,15 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
     if (filed.ok) advance(goalId); else if (stillAccepted(goalId, expected)) fail(goalId, filed.error);
   };
 
-  /** Planned from the goal's words as you left them: words you add while it plans are planned again (the auto drive, 2026-12-10). */
-  const run = async (g: GoalRow): Promise<void> => {
-    const prepared = await initialGoalPlan(o, g), now = goalRow(g.id) ?? g; if (stopped || discardGoalPlan(o.store, g.id)) return;
-    if (now.owner !== g.owner) { await run(now); return; }
+  /** Planned from the goal's words as you left them: words you add while it plans are planned again, at once or, under your
+   *  pause, when you resume it (`reoffer` finds no plan) — never a plan made from the words before them (auto drive, 2026-12-10). */
+  const run = async (g: Pick<GoalRow, 'id' | 'line' | 'owner'>): Promise<void> => {
+    const prepared = await initialGoalPlan(o, g); if (stopped || discardGoalPlan(o.store, g.id)) return;
+    const note = prepared.ok ? await noteWithStack(o.store, o.repo, prepared.value.plan.tasks.map((t) => t.line), prepared.value.note) : '', now = goalRow(g.id);
+    if (now !== null && now.owner !== g.owner) { if (!pausedByOwner(now)) await run(now); return; }
     if (!prepared.ok) { fail(g.id, prepared.error); return; }
-    const { plan, note: preparation } = prepared.value;
     // The card retains a late answer under the owner's pause without approving or starting it.
-    const note = await noteWithStack(o.store, o.repo, plan.tasks.map((t) => t.line), preparation);
-    const approved = await card(g.id, g.line, plan, note); if (approved !== null) await approve(g.id, approved);
+    const approved = await card(g.id, g.line, prepared.value.plan, note); if (approved !== null) await approve(g.id, approved);
   };
   const preparing = pendingPlans();
   const planning = createGoalPlanning({ ...o, rowOf: goalRow, rowsOf, stateOf, card, approve, advance });
@@ -455,7 +455,7 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
       if (!goals.ok) return;
       for (const goal of goals.value) revive(goal);
     },
-    plan: (line, owner = line, parent) => planParentGoal(o.store, { line, owner, ...(parent === undefined ? {} : { parent }) }, (id) => { const g = goalRow(id); if (g !== null) void preparing.run(id, () => shutdown.run(() => run(g))); }, { unattended: o.profile() === 'full-auto' }),
+    plan: (line, owner = line, parent) => planParentGoal(o.store, { line, owner, ...(parent === undefined ? {} : { parent }) }, (id) => { void preparing.run(id, () => shutdown.run(() => run(goalRow(id) ?? { id, line, owner }))); }, { unattended: o.profile() === 'full-auto' }),
     stop: () => { if (stopped) return; stopped = true; conflicts.stop(); unsubscribe(); card.stop(); shutdown.stop(); }, whenIdle: async () => { do { const pending = [...chains]; await Promise.all([preparing.whenIdle(), ...pending.map(([, chain]) => chain)]); for (const [id, chain] of pending) if (chains.get(id) === chain) chains.delete(id); } while (chains.size > 0 || preparing.busy()); await shutdown.drain(); },
   };
 };

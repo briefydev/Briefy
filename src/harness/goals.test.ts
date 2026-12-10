@@ -106,25 +106,49 @@ it('reports a refused planning failure without sending goal.dropped for an uncha
 
 // The auto drive (2026-12-10): "drop the Delete all button" was kept on the goal while its planner ran, the planner was
 // stopped, and the goal ran one task made from the words it began with. Words you add while it plans are planned again.
-it.each<[string, PlanResult]>([
-  ['is stopped', err('worker returned no report or checkpoint')],
-  ['answers from the words it began with', ok(parsePlan('{"tasks":[{"line":"add the Delete all button"},{"line":"add the summary command"}]}') ?? { tasks: [] })],
-])('plans again from your latest words when its planner %s after you added some', async (_name, first) => {
-  const asked: string[] = [], said = 'add a Delete all button and a summary command';
+const SAID = 'add a Delete all button and a summary command', DROP = 'drop the Delete all button';
+/** A goal whose first planner waits for `answer`; every later one plans the summary command alone. */
+const planningHeld = async () => {
+  const asked: string[] = [];
   let answer: (r: PlanResult) => void = () => undefined;
   const planner: Planner = (_line, owner = '') => {
     asked.push(owner);
     return asked.length === 1 ? new Promise((resolve) => { answer = resolve; }) : Promise.resolve(ok(parsePlan('{"tasks":[{"line":"add the summary command"}]}') ?? { tasks: [] }));
   };
   const s = goalRunnerOn(bootHarness(), { plan: null, answer: 'y', planner });
-  try {
-    expect(s.goals.plan(said).ok).toBe(true);
-    await vi.waitFor(() => { expect(asked).toHaveLength(1); }, WAIT);
-    expect(keepOwner(s.h.store, { id: 'g1', owner: said }, 'drop the Delete all button', s.h.bus).ok).toBe(true);
-    answer(first);
+  expect(s.goals.plan(SAID).ok).toBe(true);
+  await vi.waitFor(() => { expect(asked).toHaveLength(1); }, WAIT);
+  const added = (): void => { expect(keepOwner(s.h.store, { id: 'g1', owner: SAID }, DROP, s.h.bus).ok).toBe(true); };
+  const summaryOnly = async (): Promise<void> => {
     await vi.waitFor(() => { expect(s.started).toHaveLength(1); }, WAIT);
-    expect([asked, s.started[0]?.line.includes('add the summary command')]).toEqual([[said, `${said}\ndrop the Delete all button`], true]);
-  } finally { s.goals.stop(); s.h.store.close(); }
+    expect([asked, s.started[0]?.line.includes('add the summary command')]).toEqual([[SAID, `${SAID}\n${DROP}`], true]);
+  };
+  return { s, asked, added, summaryOnly, answer: (r: PlanResult): void => { answer(r); } };
+};
+const STOPPED = err('worker returned no report or checkpoint');
+it.each<[string, PlanResult]>([
+  ['is stopped', STOPPED],
+  ['answers from the words it began with', ok(parsePlan('{"tasks":[{"line":"add the Delete all button"},{"line":"add the summary command"}]}') ?? { tasks: [] })],
+])('plans again from your latest words when its planner %s after you added some', async (_name, first) => {
+  const p = await planningHeld();
+  try {
+    p.added();
+    p.answer(first);
+    await p.summaryOnly();
+  } finally { p.s.goals.stop(); p.s.h.store.close(); }
+});
+// …and under your pause it asks its planner nothing more until you resume it (the review of PR #29).
+it('asks its planner nothing more while you pause it, then plans from your latest words when you resume', async () => {
+  const p = await planningHeld();
+  try {
+    expect(p.s.goals.pause('g1').ok).toBe(true);
+    p.added();
+    p.answer(STOPPED);
+    await p.s.goals.whenIdle?.();
+    expect([p.asked.length, p.s.started.length]).toEqual([1, 0]);
+    expect(p.s.goals.unpause('g1').ok).toBe(true);
+    await p.summaryOnly();
+  } finally { p.s.goals.stop(); p.s.h.store.close(); }
 });
 
 const session = (answer: string, profile?: Profile): GoalSession => runnerOn(bootHarness(), answer, profile);
