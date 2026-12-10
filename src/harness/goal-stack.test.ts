@@ -10,11 +10,10 @@ import { goalIn, taskIn } from '../memory/store.js';
 import { initial, reduce } from '../ui/state.js';
 import { commitFiles, fixtureRepo, gitSync, NO_RULES } from '../workers/fixture.js';
 import { unjailed } from '../workers/jail.js';
-import { bootHarness, filedTask, goalRunnerOn, noTasks, recordedHarness, reportDone, settled, workerStarted } from './fixture.js';
+import { bootHarness, filedTask, freshStore, goalRunnerOn, noTasks, recordedHarness, reportDone, settled, workerStarted } from './fixture.js';
 import { holderOf, joinGoal, openGoalBranch, type Joining } from './goal-stack.js';
 import { delegated } from './delegated.js';
 import { filePlanTasks, planParentGoal } from './goal-planning.js';
-import { openStore } from '../memory/store.js';
 import { queuedAgain } from './goal-waits.js';
 import { answerRunner } from './model-fixture.js';
 import { withRetryOwner } from './retry-fixture.js';
@@ -339,9 +338,7 @@ describe('the filing door', () => {
 // that filed it said "the plan card follows".
 describe('the line that files planned work', () => {
   it('promises the plan card only where one will be shown', () => {
-    const opened = openStore(':memory:');
-    if (!opened.ok) throw opened.error;
-    const store = opened.value;
+    const store = freshStore();
     const acks = [{}, { unattended: true }].map((o) => { const r = planParentGoal(store, { line: 'add search', owner: 'add search' }, () => undefined, o); return r.ok ? r.value.ack : r.error; });
     expect(acks.map((a) => a.split(' — ')[1])).toEqual(['the plan card follows', 'full-auto runs its plan with no card']);
     store.close();
