@@ -24,15 +24,6 @@ cd Briefy && npm install && npm run link    # puts `briefy` on your PATH
 
 Then run `briefy doctor`. To update a checkout, `git pull && npm install` in it.
 
-**The npm package is not live yet.** Once it is:
-
-```sh
-npm install -g @briefydev/briefy
-```
-
-npm brings the binary built for your machine. An npm install does not update itself: when a newer release is out,
-`briefy` and `briefy doctor` say so, with the line that updates it, `npm install -g @briefydev/briefy@latest`.
-
 **What you need:**
 
 | | |

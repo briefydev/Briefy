@@ -26,8 +26,8 @@ You can also open any of 16 agent CLIs in a tab, drive it yourself, and have Bri
 
 ## Status
 
-Briefy's first release is out, and the one-line installer below is live. The npm package (`@briefydev/briefy`) is
-written and not live. Daily use so far is on macOS. Linux and WSL2 are supported and less tested.
+Briefy is released: the one-line installer below installs it and keeps it up to date. Daily use so far is on
+macOS. Linux and WSL2 are supported and less tested.
 [Limits](#limits) lists what Briefy does not do.
 
 ## Get started
