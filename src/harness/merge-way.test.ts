@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createBus } from '../core/events.js';
+import type { MergeWay } from '../core/prefer.js';
 import type { Result } from '../core/result.js';
 import { decoyGit } from '../workers/fixture.js';
 import { declarationText } from './checks.js';
@@ -141,11 +142,11 @@ const recordingGit = (messages: string[]): typeof inRepo => (cwd, args) => {
 
 /** A task whose branch's commits cite "R6, R9. M11.", landed as `kind` with `message` under this repo's own hook, by
  *  the repo's own git or the one given. */
-const citedUnderOwnHook = async (kind: Landable['kind'], message: string, repoGit = inRepo): Promise<{ readonly repo: string; readonly landed: Landed }> => {
+const citedUnderOwnHook = async (kind: Landable['kind'], message: string, repoGit = inRepo, preferred: MergeWay | null = null): Promise<{ readonly repo: string; readonly landed: Landed }> => {
   const r = await readyTask();
   commitMore(r.path, 'R6, R9. M11.');
   withHook(r.repo, OWN_HOOK);
-  const landed = await landWork({ ...gits, repo: repoGit }, r.repo, rowOf(r, kind), { message });
+  const landed = await landWork({ ...gits, repo: repoGit }, r.repo, rowOf(r, kind), { message, preferred });
   if (!landed.ok) throw new Error(landed.error);
   return { repo: r.repo, landed: landed.value };
 };
@@ -206,14 +207,19 @@ describe('a landing message the repo’s commit-msg hook refuses', () => {
     expect(existsSync(join(repo, 'WORK.md'))).toBe(true);
   });
 
-  it('under this repo’s own hook: a goal’s merge commit lands with the subject cut to 50, its trace, and the IDs its commits cite', async () => {
+  // A goal lands as one commit (developer drive, 2026-12-10: nine on main for a goal of four tasks); a merge commit where
+  // the repo or your rule asks for one.
+  it.each([
+    [null, 1],
+    ['merge', 2],
+  ] as const)('under this repo’s own hook: a goal (way %s) lands with the subject cut to 50, its trace, and the IDs its commits cite', async (preferred, parents) => {
     const message = landingMessage('g1', 'Hold every landing to the hook of the repo it lands in. Name nothing else.', '#212 done: Quote the 🤖 footer · #213 done: Keep the rest');
     expect(message).toBe('Hold every landing to the hook of the repo it lands in\n\n- Quote the 🤖 footer\n- Keep the rest\n\nBriefy-Task: g1');
     // Refused for its words (R18), the message whole with its IDs is refused too, and it lands in short.
-    const { repo, landed } = await citedUnderOwnHook('goal', message);
+    const { repo, landed } = await citedUnderOwnHook('goal', message, inRepo, preferred);
     expect(landed.why).toBe('blocked (R18): commit message mentions the vendor tool');
     expect(lastMessage(repo)).toBe('Hold every landing to the hook of the repo\n\nR6, R9. M11.\n\nBriefy-Task: g1');
-    expect(git(repo, ['rev-list', '--parents', '-n', '1', 'HEAD']).trim().split(' ')).toHaveLength(3);
+    expect(git(repo, ['rev-list', '--parents', '-n', '1', 'HEAD']).trim().split(' ')).toHaveLength(1 + parents);
   });
 
   // Goals g197, g199 and g205 (2026-10-29): a goal's summary starts "#2651 done: …", the hook reads a `#` line as git's
@@ -244,8 +250,13 @@ describe('a landing message the repo’s commit-msg hook refuses', () => {
   });
 
   // A branch that loosens the declaration lands with yours put back (`keep`): a squash then commits after `putBack`, and a
-  // goal's `--no-ff` stops at `--no-commit` — both refused by the hook, undone with `reset --merge`, and made once more.
-  it.each(['task', 'goal'] as const)('a %s that loosens .briefy.json lands in short with your declaration kept', async (kind) => {
+  // merge commit, where one is asked for, stops at `--no-commit` — both refused by the hook, undone with `reset --merge`,
+  // and made once more.
+  it.each([
+    ['task', null],
+    ['goal', null],
+    ['goal', 'merge'],
+  ] as const)('a %s (way %s) that loosens .briefy.json lands in short with your declaration kept', async (kind, preferred) => {
     const yours = declarationText([{ name: 'guard', run: 'true' }]);
     const r = await readyTask({ before: (repo) => {
       writeFileSync(join(repo, '.briefy.json'), yours);
@@ -256,11 +267,11 @@ describe('a landing message the repo’s commit-msg hook refuses', () => {
     git(r.path, ['commit', '-q', '-am', 'drop the guard']);
     withHook(r.repo, refusing('acmecode'));
     const id = kind === 'goal' ? 'g7' : '7';
-    const landed = await landWork(gits, r.repo, rowOf(r, kind), { message: landingMessage(id, 'Fix it.', 'Fixed it\nQuoted acmecode.') });
+    const landed = await landWork(gits, r.repo, rowOf(r, kind), { message: landingMessage(id, 'Fix it.', 'Fixed it\nQuoted acmecode.'), preferred });
     if (!landed.ok) throw new Error(landed.error);
     expect([landed.value.why, landed.value.theirs === '', lastMessage(r.repo)]).toEqual(['blocked: names acmecode', false, `${kind === 'goal' ? 'Fix it' : 'Fixed it'}\n\nBriefy-Task: ${id}`]);
     expect([git(r.repo, ['show', 'HEAD:.briefy.json']), existsSync(join(r.repo, 'WORK.md')), git(r.repo, ['status', '--porcelain'])]).toEqual([yours, true, '']);
-    expect(git(r.repo, ['rev-list', '--parents', '-n', '1', 'HEAD']).trim().split(' ')).toHaveLength(kind === 'goal' ? 3 : 2);
+    expect(git(r.repo, ['rev-list', '--parents', '-n', '1', 'HEAD']).trim().split(' ')).toHaveLength(preferred === 'merge' ? 3 : 2);
   });
 
   it('a hook that could not be asked is no refusal: nothing lands in short, and the first failure is said with why', async () => {

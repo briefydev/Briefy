@@ -258,7 +258,7 @@ describe('the gate on the merged tree', () => {
     return repo;
   };
 
-  /** `/merge 1`'s landing into the checkout: a task squashes, a goal keeps its merge commit (`merge-way.ts wayFor`). */
+  /** `/merge 1`'s landing into the checkout: a task and a goal each squash to one commit (`merge-way.ts wayFor`). */
   const landed = (repo: string, kind: 'task' | 'goal', read = git): ReturnType<typeof landWhere> =>
     landWhere({ store: store([]), gits: { repo: read, checkout: inCheckout }, repo, into: null, message: 'Merge task #1', still: () => null }, { branch: 'briefy/task-1', worktree: null, kind, label: 'task #1', id: '1' });
 
