@@ -424,9 +424,8 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
       await exited(child, WORKER.parkExitMs); await cleanup; const terminal = await detached; if (!terminal.ok) throw new Error(terminal.error);
       if (cleanupError !== null) throw cleanupError;
     };
-    const interrupt = async (): Promise<void> => {
-      await tryCatch(() => q.interrupt());
-    };
+    // A stopped turn waits on no line steered into it (`steerOn`): the CLI may drop one it had not begun.
+    const interrupt = async (): Promise<void> => { session.steered?.clear(); await tryCatch(() => q.interrupt()); };
     return {
       id: o.workerId,
       capability: pay.capability,

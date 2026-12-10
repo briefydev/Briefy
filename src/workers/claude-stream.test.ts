@@ -494,6 +494,15 @@ describe('a line steered into the send that is running', () => {
     expect([s.took, events.filter((e) => e.type === 'output').length, events.filter((e) => e.type === 'error'), steerOn(s, 'after it')]).toEqual([[true], 1, [], false]);
   });
 
+  it('ends at a stopped turn’s result: its interrupt lets go of the steered line', async () => {
+    let stop = (): void => undefined;
+    const s = steering((first) => { stop(); return [answering(first)]; });
+    const held: { readonly took: readonly boolean[]; steered?: Set<string> } = s;
+    stop = () => { held.steered?.clear(); };
+    const events = await drained(sendOn(s, 'a leg'));
+    expect([events.filter((e) => e.type === 'output').length, events.filter((e) => e.type === 'error')]).toEqual([1, []]);
+  });
+
   it('waits for the turn the steered line runs as, and reports from that one', async () => {
     const s = steering((first, steered) => [answering(first), { ...answering(steered), result: 'done with the test too' }]);
     const events = await drained(sendOn(s, 'a leg'));
