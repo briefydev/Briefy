@@ -512,7 +512,7 @@ describe('a goal done and waiting on your merge', () => {
     const watched = [ev({ type: 'goal.planning', goalId: 'g1', line: 'add search and export', step: '' }), doneOf('g1')].reduce(reduceWatched, f.watched);
     const b = boardOf({ ...f, watched }, { focused: false });
     expect(goalRow(b)).toMatchObject({ section: 'needs you', kind: 'ready', title: 'add search and export', word: { text: 'ready' }, loud: true });
-    expect(goalRow(b)?.chips.map((chip) => chip.line)).toEqual(['/merge g1', '/diff g1']);
+    expect(goalRow(b)?.chips.map((chip) => chip.line)).toEqual(['/merge g1', '/review g1']);
     expect([goalRow(b)?.time, goalRow(b)?.wordDue]).toEqual([undefined, undefined]);
     expect(needsYou(b)).toBe(1);
     // Merged, dropped or done with failures, nothing of it waits on you.

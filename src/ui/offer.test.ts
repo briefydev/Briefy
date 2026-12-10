@@ -19,7 +19,7 @@ describe('the next move as a chip (T19 row 2)', () => {
     const chips = offersOf({ reply: 'review of #23: 1 must-fix — both in src/limit.ts', said: 'review #23', tasks: [reviewed('23', 1, 1)], selected: null });
     expect(chips).toEqual([
       { key: 'y', label: '2 findings. Fix them?', line: 'fix the 2 findings of #23' },
-      { key: 'd', label: 'Diff', line: '/diff 23' },
+      { key: 'd', label: 'Diff', line: '/review 23' },
     ]);
   });
   // The first-time walk, 2026-11-28: "1 finding. Fix them?" stood first — Enter's choice — over one note the reviewer had
@@ -27,7 +27,7 @@ describe('the next move as a chip (T19 row 2)', () => {
   it('puts the merge before notes that block nothing, says one finding as one, and offers no fix once the work landed', () => {
     expect(offersOf({ reply: 'review of #23: no must-fix · 1 note', said: '', tasks: [reviewed('23', 0, 1)], selected: null })).toEqual([
       { key: 'm', label: 'Merge?', line: '/merge 23' },
-      { key: 'd', label: 'Diff', line: '/diff 23' },
+      { key: 'd', label: 'Diff', line: '/review 23' },
       { key: 'y', label: '1 finding. Fix it?', line: 'fix the 1 finding of #23' },
     ]);
     expect(keysOf({ reply: 'merged task #23', said: '', tasks: [{ ...reviewed('23', 0, 1), state: 'merged' }], selected: null })).toEqual(['d']);
@@ -89,18 +89,25 @@ describe('the next move as a chip (T19 row 2)', () => {
     const kept = { reply: 'kept #13 for linkbox2: never change package.json', said: 'never change package.json', tasks: [row('13', 'done')], selected: null };
     expect([keysOf(kept), keysOf({ ...kept, memory: true })]).toEqual([['m', 'd'], []]);
   });
+  // Read off the row its review wrote (`fixedBy`), not off the reply's words: "fix task #9 filed" is said nowhere now.
   it('does not offer a fix the daemon has already filed', () => {
-    expect(offersOf({ reply: 'review of #7: 1 blocker — fix task #9 filed', said: '', tasks: [reviewed('7', 1, 0), row('9', 'running')], selected: null }).map((c) => c.key)).toEqual(['d']);
+    expect(keysOf({ reply: 'review of #7: 1 must-fix → #9 takes them', said: '', tasks: [{ ...reviewed('7', 1, 0), fixedBy: '9' }, row('9', 'running')], selected: null })).toEqual(['d']);
+  });
+  // The developer drive, 2026-12-10: "Fix them" chosen drew "3 findings. Fix them?" under its own answer, and a refused
+  // `/merge 18` drew the same merge offer under the refusal.
+  it('never offers again the line its answer is to', () => {
+    expect(keysOf({ reply: 'Sent the 2 findings to #23.', said: 'fix the 2 findings of #23', tasks: [reviewed('23', 1, 1)], selected: null })).toEqual(['m', 'd']);
+    expect(keysOf({ reply: 'not merge #3 into main: red on the merged tree; nothing landed', said: '/merge 3', tasks: [row('3', 'done')], selected: null })).toEqual(['d']);
   });
   // The owner's screenshot, 2026-10-27 21:24: g176's own audit task #2188 reported "14 findings" in its summary, and the
   // chat drew `14 findings. Fix them? [y]` and `Merge [m]` under it — a fix filed beside the goal, or one piece of the goal
   // landed by itself. Chips come off the row's typed fields: its goal, and what its review counted.
   it('offers no fix for a number in the words and no merge for a goal’s task', () => {
     const news = 'task #2188 done — Board pane P1 audit: comparison table, 14 findings and 5 Board-only build tasks · on branch chore/audit-board-rows: it lands with goal g176 · /report 2188 has the details';
-    expect(offersOf({ reply: news, said: '', tasks: [{ ...row('2188', 'done'), goal: 'g176' }], selected: null })).toEqual([{ key: 'd', label: 'Diff', line: '/diff 2188' }]);
+    expect(offersOf({ reply: news, said: '', tasks: [{ ...row('2188', 'done'), goal: 'g176' }], selected: null })).toEqual([{ key: 'd', label: 'Diff', line: '/review 2188' }]);
     expect(offersOf({ reply: 'it found 3 issues in the plan', said: '', tasks: [row('5', 'done')], selected: '5' }).map((c) => c.key)).toEqual(['m', 'd']);
     const inGoal = offersOf({ reply: 'its notes are on the row', said: 'how did #6 go', tasks: [{ ...reviewed('6', 0, 3), goal: 'g1' }], selected: null });
-    expect(inGoal.map((c) => c.line)).toEqual(['/diff 6']);
+    expect(inGoal.map((c) => c.line)).toEqual(['/review 6']);
   });
   // The first run, 2026-09-30: "Merge? [m]" sat under "the review found 3 must-fix issues, and a fix task (#4) has
   // been filed". A must-fix standing makes the merge not the next move; its review coming back clean makes it one.
@@ -115,7 +122,7 @@ describe('the next move as a chip (T19 row 2)', () => {
       'goal g1 failed — its branch fails its own checks: test ✗ (…)',
     ];
     for (const failed of legacyFailures) {
-      expect(offersOf({ reply: `${failed}\nTask #3 added that test.`, said: '', tasks, selected: null }), failed).toEqual([{ key: 'd', label: 'Diff', line: '/diff 3' }]);
+      expect(offersOf({ reply: `${failed}\nTask #3 added that test.`, said: '', tasks, selected: null }), failed).toEqual([{ key: 'd', label: 'Diff', line: '/review 3' }]);
     }
     for (const failed of [
       ...legacyFailures,
@@ -125,8 +132,8 @@ describe('the next move as a chip (T19 row 2)', () => {
       'Fix parser — drops tokens failed — checks red',
       'Fix parser — drops tokens — preserve whitespace (g1) failed — its branch fails its own checks: test ✗ (…)',
     ]) {
-      expect(offersOf({ reply: `${failed}\nTask #3 added that test.`, said: `event: ${failed}`, tasks, selected: null }), failed).toEqual([{ key: 'd', label: 'Diff', line: '/diff 3' }]);
-      expect(offersOf({ reply: 'Task #3 added that test; see /why g1.', said: `event: ${failed}`, tasks, selected: null }), failed).toEqual([{ key: 'd', label: 'Diff', line: '/diff 3' }]);
+      expect(offersOf({ reply: `${failed}\nTask #3 added that test.`, said: `event: ${failed}`, tasks, selected: null }), failed).toEqual([{ key: 'd', label: 'Diff', line: '/review 3' }]);
+      expect(offersOf({ reply: 'Task #3 added that test; see /why g1.', said: `event: ${failed}`, tasks, selected: null }), failed).toEqual([{ key: 'd', label: 'Diff', line: '/review 3' }]);
     }
     for (const success of [
       'Goal g1 is done: all 4 tasks landed.',
@@ -151,7 +158,7 @@ describe('the next move as a chip (T19 row 2)', () => {
       ]) {
         expect(offersOf({ reply: `${success}\nTask #3 added the test.`, said, tasks, selected: null }), success).toEqual([
           { key: 'm', label: 'Merge?', line: '/merge 3' },
-          { key: 'd', label: 'Diff', line: '/diff 3' },
+          { key: 'd', label: 'Diff', line: '/review 3' },
         ]);
       }
     }
@@ -276,21 +283,21 @@ describe('work whose request asked for a pull request', () => {
   const ASKED = 'Add a --json flag to the CLI, then open a PR.\nConstraint: Never add co-author lines to commits or the PR\nDone when: A PR is open with the change';
   it('leads with opening it, or with the push where origin is no GitHub; the merge stays an option', () => {
     const chips = offered(ASKED, 'pr');
-    expect(chips.map((c) => [c.label, c.line])).toEqual([['Open the pull request for #1?', '/pr 1'], ['Merge into main?', '/merge 1'], ['Diff', '/diff 1']]);
+    expect(chips.map((c) => [c.label, c.line])).toEqual([['Open the pull request for #1?', '/pr 1'], ['Merge into main?', '/merge 1'], ['Diff', '/review 1']]);
     expect(decisionOf(chips)?.question.line).toBe('/pr 1');
     expect(offered(ASKED).map((c) => c.label)).toHaveLength(3);
     expect(offered(ASKED, 'push').map((c) => c.label)[0]).toBe('Push the branch of #1 to origin?');
   });
   // The third 17-job matrix, 2026-11-30: "Push the branch of #1 to origin?" under a head origin/json-flag already held.
   it('offers no push origin already holds: the merge comes first', () => {
-    expect(offersOf({ reply: 'task #1 is ready', said: '', tasks: [offerRow(node(ASKED, 'push', 'json-flag'), '1')], selected: null }).map((c) => c.line)).toEqual(['/merge 1', '/diff 1']);
+    expect(offersOf({ reply: 'task #1 is ready', said: '', tasks: [offerRow(node(ASKED, 'push', 'json-flag'), '1')], selected: null }).map((c) => c.line)).toEqual(['/merge 1', '/review 1']);
     expect(offered(ASKED, 'pr').map((c) => c.line)[0]).toBe('/pr 1');
     // The fourth matrix, 2026-12-01: once Briefy pushed it and opened its PR as the work finished, no PR is offered again.
-    expect(offersOf({ reply: 'task #1 is ready', said: '', tasks: [offerRow(node(ASKED, 'pr', 'briefy/task-1'), '1')], selected: null }).map((c) => c.line)).toEqual(['/merge 1', '/diff 1']);
+    expect(offersOf({ reply: 'task #1 is ready', said: '', tasks: [offerRow(node(ASKED, 'pr', 'briefy/task-1'), '1')], selected: null }).map((c) => c.line)).toEqual(['/merge 1', '/review 1']);
   });
   it('offers the merge first where the request asked for none, or refused one', () => {
     for (const brief of ['Add a --json flag to the CLI', 'Add a --json flag; never open a PR', 'Add a flag and don’t make a pull request']) {
-      expect(offered(brief, 'pr').map((c) => c.line), brief).toEqual(['/merge 1', '/diff 1']);
+      expect(offered(brief, 'pr').map((c) => c.line), brief).toEqual(['/merge 1', '/review 1']);
     }
   });
 });

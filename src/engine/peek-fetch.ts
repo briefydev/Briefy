@@ -4,8 +4,10 @@
 // same `task.hunks` call the diff pane opens on (`harness/branch-diff.ts hunksAnswer`, the list and the files that
 // fit), and keeps the first file's first changed lines (`screens/task-card.ts peekOf`).
 //
-// **Once per attachment, newest first, and never into another repo** (the R20 review): what was asked is kept per
-// attachment as the timeline's reads are (`timeline-fetch.ts`). Only the newest few cards are read: an attach onto
+// **Once per finish, newest first, and never into another repo** (the R20 review): what was asked is kept per
+// attachment as the timeline's reads are (`timeline-fetch.ts`), and forgotten while its card runs again, so work that
+// runs again is read again when it finishes (developer drive, 2026-12-10: a fix round's offer said `+118 −2`, the
+// first finish's count, over `+199 −2`). Only the newest few cards are read: an attach onto
 // a long conversation asked for every finished task's diff at once. An answer that fails is not asked again; the
 // card simply draws without its peek. **Routed as the refresh routes** (task row 112): an answer for
 // a project since left goes into that project's cache, and the call is the one the diff pane waits on when both read
@@ -17,7 +19,7 @@ import { reviewAnswer } from '../ui/review-wire.js';
 import type { Screen } from '../ui/state.js';
 import { totalsOf } from '../ui/screens/diff.js';
 import { lockSaid } from '../core/changes.js';
-import { peekOf, readyTasks } from '../ui/screens/task-card.js';
+import { peekOf, readyTasks, runningTasks } from '../ui/screens/task-card.js';
 import { askedFrom, oncePerAttachment, type Routed } from './attached-reads.js';
 
 /** The cards read on one attachment, newest first: the ones a person is looking at. */
@@ -70,6 +72,7 @@ export const peekEffect = (d: Deps): (() => void) => {
       previous = { screen, peeks };
       if (peeks !== extra.peeks) d.setExtra((x) => ({ ...x, peeks }));
     }
+    fetch.forget(runningTasks(screen.lines));
     fetch();
   };
 };

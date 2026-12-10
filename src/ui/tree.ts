@@ -70,7 +70,8 @@ export type TaskNode = Readonly<Partial<Pick<BoardRow, 'report' | 'change' | 're
   readonly brief: string;
   readonly state: TaskState;
   readonly workers: readonly string[];
-  readonly summary: string;
+  /** `fixedBy`: the fix task its latest review filed, '' where it filed none (`task.reviewed` `fixTaskId`). */
+  readonly summary: string; readonly fixedBy?: string;
   readonly startedAt: number;
   readonly endedAt: number | null;
   /** What was injected, so "which rules did this run with" is one glance (pain 10): short rules/card hashes. */
