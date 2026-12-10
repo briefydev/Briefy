@@ -195,23 +195,3 @@ export const readEdits = async (ask: EditsAsk, run: Git = git): Promise<EditsRea
   });
   return { landings, said: r.said, left: ask.landings.length - plans.size };
 };
-
-/** What the sweep asks: every landing that has edits said of it before this process, read whole. */
-export type SweepAsk = { readonly cwd: string; readonly coauthors: readonly string[]; readonly landings: readonly Landed[] };
-
-/** Per landing, the commits on its files after it that are not the owner's — Briefy's, or a merge — in the order asked;
- *  none for a landing git could not read. */
-export type SweepRead = { readonly others: readonly { readonly taskId: string; readonly shas: readonly string[] }[] };
-
-/** The edits said before, read again under S204's rule: each landing's edits from the landing to its branch's tip now. */
-export const sweepEdits = async (ask: SweepAsk, run: Git = git): Promise<SweepRead> => {
-  const r = readingOf(ask.cwd, ask.coauthors, run);
-  const plans = await Promise.all(ask.landings.map((l) => planOf(r, l, undefined)));
-  const edits = await editsOf(r, plans.flatMap((p) => (p === null ? [] : [p])));
-  const others = ask.landings.map((l, i) => {
-    const p = plans[i] ?? null;
-    const e = p === null ? null : (edits.get(p) ?? null);
-    return { taskId: l.taskId, shas: [...(e?.others ?? [])] };
-  });
-  return { others };
-};

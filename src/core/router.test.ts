@@ -14,8 +14,7 @@ import { controlCommand, correctionRest, route, saysNoWork, unsureKindRest } fro
 // Walk 8 (2026-12-09): seven rows first labelled memory are labelled chat — e1-013, 086, 147, 155, 157, 182, 203. Each
 // is plain speech with no asking word ("from now on please dont reply like a story…", "make it a strict rule i cant
 // dictate every time…"), which the router kept raw; the model reads them now and keeps what should be kept, in clean
-// words (e1-086 alone compiles to a rule, which the front re-reads: `memory/own-words.ts asMemory`). The
-// zero-stolen-chat gate below holds the router to that.
+// words, a rule too (e1-086). The zero-stolen-chat gate below holds the router to that.
 describe('E1 routing corpus', () => {
   const labelled = z.object({ id: z.string(), input: z.string(), label: z.enum(['chat', 'task', 'memory', 'command', 'unknown']) });
   const corpus = readFileSync(new URL('../evals/sets/e1.jsonl', import.meta.url), 'utf8')
@@ -81,7 +80,7 @@ describe('the task-control rule', () => {
     for (const line of ['from now on: buttons that delete or undo things must be red. remember that as a rule', 'from now on use tabs', "don't forget to run lint", 'make it a strict rule that we squash', 'always run lint', 'i prefer tabs', 'my editor is neovim', 'be very careful with migrations', 'tell me in short', "please don't overexplain", 'your role is reviewer']) {
       expect(route(line), line).toEqual({ kind: 'chat', rule: 'default' });
     }
-    // A rule an enforcer can hold is the front's to re-read, with no model (`memory/own-words.ts asMemory`): not here.
+    // A rule an enforcer can hold is the model's too, since the developer drive of 2026-12-10: no re-read keeps it first.
     expect(route('never push to main')).toEqual({ kind: 'chat', rule: 'default' });
   });
 

@@ -12,11 +12,12 @@ import { rowsOf, type ChoiceRow, type SettingsInput } from './settings-model.js'
 import { TABS, tabNamed } from './settings-rows.js';
 
 describe('a line that will be kept as a rule (row 93)', () => {
-  it('is read as the daemon reads it — the router, the front’s re-read, the kind it is kept as', () => {
-    for (const line of ['never merge into master', 'in this project, never merge into master', "don't merge to master", 'no co-author lines', 'always squash merges']) {
+  it('is read as the daemon reads it — the router, then the kind it is kept as', () => {
+    for (const line of ['# never merge into master', 'rule: in this project, never merge into master', 'no co-author lines', 'always squash merges']) {
       expect(typingRule(line), line).toBe(true);
     }
-    for (const line of ['remember the api lives in src/api', 'what are my rules?', '!ls', '', `never ${'x'.repeat(600)}`]) {
+    // The chat's model keeps these or not (developer drive, 2026-12-10): no bar says "rule" before it has read them.
+    for (const line of ['never merge into master', "don't merge to master", 'remember the api lives in src/api', 'what are my rules?', '!ls', '', `never ${'x'.repeat(600)}`]) {
       expect(typingRule(line), line).toBe(false);
     }
   });
@@ -51,7 +52,7 @@ describe('a line that will be kept as a rule (row 93)', () => {
   it('takes ⇥ for its place on a rule line, and leaves ⇥ its own job on any other', () => {
     const tab = (text: string): ReturnType<typeof routeKey> => routeKey(keyContext({ key: { ...NO_KEYS, tab: true }, editor: { ...emptyEditor(), text, cursor: text.length } }));
     // With no rule on it, a rule stays in its project (task row 97): ⇥ offers the other place first.
-    expect(tab('never push to main')).toEqual([{ type: 'edit', action: { type: 'set', text: 'never push to main in every project' } }]);
+    expect(tab('# never push to main')).toEqual([{ type: 'edit', action: { type: 'set', text: '# never push to main in every project' } }]);
     expect(tab('what changed today').some((c) => c.type === 'edit')).toBe(false);
   });
 });
@@ -62,8 +63,9 @@ describe('a correction said twice (row 93)', () => {
     expect(offer('stop adding so many comments', ['Stop adding so many comments!'])).toEqual(['k # stop adding so many comments']);
     expect(offer('stop adding so many comments', [])).toEqual([]);
     expect(offer('stop adding so many comments', ['stop running the whole suite'])).toEqual([]);
-    // Kept the first time — a rule the front reads as one — so there is nothing to offer.
-    expect(offer("don't merge to master", ["don't merge to master"])).toEqual([]);
+    // Kept the first time with `#`, so there is nothing to offer; said bare twice, it is the owner's to keep (2026-12-10).
+    expect(offer("# don't merge to master", ["# don't merge to master"])).toEqual([]);
+    expect(offer("don't merge to master", ["don't merge to master"])).toEqual(["k # don't merge to master"]);
     expect(offer('how is it going', ['how is it going'])).toEqual([]);
   });
 });

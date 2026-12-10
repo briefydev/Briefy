@@ -976,12 +976,12 @@ describe('local turns', () => {
     await r.value.stop();
   });
 
-  // P13: the composer is the path the owner writes a rule on, and Enter is the whole of keeping it. A line in
-  // their own words comes back as the **read-back** — the compiled rules, each with the enforcer that holds it —
+  // P13: the composer is the path the owner writes a rule on, and `#` then Enter is the whole of keeping it (a bare line
+  // is the model's, since 2026-12-10). A line in their own words comes back as the **read-back** — the compiled rules, each with the enforcer that holds it —
   // and nothing is enforced that was not on that line.
   it('reads a rule in the owner’s own words back in one line, on Enter', async () => {
     const f = await bootedAt('/tmp');
-    const turn = await f.front.run("plz don't touch the prod db");
+    const turn = await f.front.run("# plz don't touch the prod db");
     expect(turn.ok && turn.value.text).toBe('kept everywhere: m1 never touch the prod db (refused by the judge). Right? — say it again differently to correct it');
     const rules = f.store.byKind('rule');
     expect(rules.ok && rules.value.map((m) => m.text)).toEqual(['never touch the prod db']);
@@ -1310,7 +1310,8 @@ describe('a forced kind: task only overrides what the router guessed at', () => 
     expect(asked.ok && asked.value.text).toContain('chat:');
     const stopped = await front.front.run('stop all tasks', forced);
     expect(stopped.ok && stopped.value.text).not.toContain('→ ');
-    const rule = await front.front.run('never push to main', forced);
+    // A rule kept with no model says so in its own words (`#`): a bare "never push to main" is the model's (2026-12-10).
+    const rule = await front.front.run('# never push to main', forced);
     // The composer's ack names the enforcer, as every other ack path already did (P11's last two lines, P12).
     // The id is whatever follows the attach's own scan fact — the number is the store's, not the test's.
     expect(rule.ok && rule.value.text).toMatch(/^kept m\d+ /u);
@@ -1342,6 +1343,14 @@ describe('a forced kind: task only overrides what the router guessed at', () => 
   it('leaves a greeting or bare filler to the conversation, whatever box it was typed in', () => {
     expect(['Hey', 'hi there', 'thanks!', 'ok'].map((line) => forcedKind(line, 'task'))).toEqual(['chat', 'chat', 'chat', 'chat']);
     expect(['hey, fix the login page', 'why does the limiter drop packets'].map((line) => forcedKind(line, 'task'))).toEqual(['task', 'task']);
+  });
+
+  // Developer drive, 2026-12-10: this question was kept as rule m19, "never change anything. when I asked you …", with
+  // no model turn, and the chat refused every change until `/forget m19`. A line that reads like a rule is the model's.
+  it('keeps no line as a rule before the model reads it, only one that asks to be kept in so many words', () => {
+    const question = 'Do not change anything. If I asked you to change one script here, say scripts/blocks.mts, which checks would Briefy run before it merges?';
+    expect([question, "don't merge to main", 'never push to main'].map((line) => forcedKind(line, undefined))).toEqual(['chat', 'chat', 'chat']);
+    expect(['# never push to main', 'rule: never push to main', 'no co-author lines'].map((line) => forcedKind(line, undefined))).toEqual(['memory', 'memory', 'memory']);
   });
 });
 
