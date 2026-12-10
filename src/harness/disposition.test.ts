@@ -5,7 +5,6 @@ import { identityOf as identity } from '../workers/adapter.js';
 import { commitFiles, fixtureRepo, gitSync } from '../workers/fixture.js';
 import type { EventBus, Stamped } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
-import { KILLED_BY_YOU } from '../core/words.js';
 import { emptyReport, type Report } from '../workers/report.js';
 import * as reviewRecords from './clean-review-record.js';
 import * as gitOutput from '../core/git-output.js';
@@ -181,7 +180,8 @@ describe('what a restart picks up again', () => {
     const [clear, published, spent, merged, cleared, fixing, inSession, lostFix, stoppedFix] = [filed('done'), filed('done'), filed('done'), filed('merged'), filed('done'), filed('done'), filed('done'), filed('done'), filed('done')];
     const [lost, stopped] = [filed('failed'), filed('failed')];
     store.updateTask(lost, { summary: 'the worker exited' });
-    store.updateTask(stopped, { summary: `${KILLED_BY_YOU}: stopped with /kill` });
+    // A fix stopped while it waited for a slot ends in other words (`gate.ts slotFailed`): its saved stop is what counts.
+    store.updateTask(stopped, { summary: 'stopped by you: stopped with /kill', stopReason: 'stopped with /kill' });
     const reviews = [review(clear, 0, 1), review(published, 0, 2), review(spent, 0, 3), review(spent, 2, 4), review(merged, 0, 5), review(cleared, 1, 6), review(cleared, 0, 7), review(fixing, 2, 8, { fixTaskId: '99' }), review(inSession, 2, 9, { inSession: true }), review(lostFix, 2, 10, { fixTaskId: lost }), review(stoppedFix, 2, 11, { fixTaskId: stopped })];
     const picked = unfinishedOf(reviews, taskRows(store), (id) => id === published);
     expect(picked.map((e) => e.taskId)).toEqual([clear, spent, cleared, inSession, lostFix]);
