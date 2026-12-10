@@ -289,6 +289,12 @@ describe('a goal waiting on a stopped task', () => {
     expect(wakeLine(stamped({ type: 'goal.waiting', goalId: 'g12', taskId: '176', reason: 'waiting on #176: conflict', words: '' }))).toBe(`goal g12 waits on #176\n${FRONT_ONLY}nobody typed this goal: every line of it is Briefy’s`);
     // A goal done says its tally and its commands, never every task's summary glued into one paragraph.
     expect(wakeLine(stamped({ type: 'goal.done', goalId: 'g1', state: 'done', summary: '#5 done: a · #6 done: b', done: 2, failed: 0, notes: 0 }))).toBe('goal g1 done · 2 done · 0 failed — /merge g1 lands it, /diff g1 reads it');
+    // …and what its reviews left open (developer drive, 2026-12-10: five notes, each a count behind its own /report, and the
+    // goal said only that it merged): the count drawn, the notes whole on the front's own line, for it to tell and judge.
+    const open = ['#3 nit src/server.js:33 — PATCH cannot change a priority', '#5 nit src/server.js:71 — an empty limit blocks every request'];
+    const leftOpen = wakeLine(stamped({ type: 'goal.done', goalId: 'g1', state: 'done', summary: '#3 done: a', done: 2, failed: 0, notes: 0, open })) ?? '';
+    expect(leftOpen).toBe(`goal g1 done · 2 done · 0 failed — /merge g1 lands it, /diff g1 reads it · its reviews left 2 notes open\n${FRONT_ONLY}those notes, each in full at /report <task>: ${open.join(' · ')}`);
+    expect(shownNews(leftOpen)).toBe('goal g1 done · 2 done · 0 failed — /merge g1 lands it, /diff g1 reads it · its reviews left 2 notes open');
     const line = formOf(waiting);
     // The line says the goal's id, which the chat draws as the goal's words (`ui/work-title.ts`), never `goal g11`.
     expect(line?.kind === 'pair' && `${line.verb} ${line.subject}`).toBe('g11 waits on #166');
@@ -444,6 +450,7 @@ describe('which news is routine', () => {
     ['a done task beside a failure, in one batch', [{ ...done, branch: '' }, failed], false],
     ['a done task and a review with a must-fix', [done, reviewed(1)], false],
     ['a goal with a failure', [goal(1)], false],
+    ['a goal done with a review note left open', [{ type: 'goal.done', goalId: 'g2', summary: 'all of it', done: 2, failed: 0, notes: 0, open: ['#3 nit a.ts:1 — x'] }], false],
     ['a dropped goal', [{ type: 'goal.dropped', goalId: 'g2', reason: 'the folder is gone' }], false],
     ['a hold', [{ type: 'task.alert', taskId: '1', kind: 'no-take', detail: 'the review was by the model that wrote it' }], false],
     ['a park', [{ type: 'task.alert', taskId: '1', kind: 'no-start', detail: 'x', why: 'plan profile: which db?' }], false],
