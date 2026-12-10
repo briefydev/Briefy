@@ -3,7 +3,8 @@ import { requireGoalParts } from '../memory/goal-parts.js';
 import type { EventBus } from '../core/events.js';
 import { parsePlan } from '../core/goal.js';
 import { attempt, mapErr, ok, type Result } from '../core/result.js';
-import type { Store, GoalRow, TaskRow } from '../memory/store.js';
+import { taskIn, taskRows, type Store, type GoalRow, type TaskRow } from '../memory/store.js';
+import { findingsOf, foundLines } from './findings.js';
 import { goalDelivery, goalRequest, keepGoalCompletion, type GoalProof } from '../memory/goal-completion.js';
 import { goalParent } from '../memory/goal-requirements.js';
 import type { Worktree } from '../workers/worktree.js';
@@ -136,6 +137,13 @@ const sameRevision = async (goal: Worktree | null, at: At): Promise<void> => {
   if (now.value.head !== at.revision?.head || now.value.tree !== at.revision.tree) throw new Error('goal revision changed during judgment');
 };
 
+/** The review findings a goal's own tasks left standing, `#3 nit src/a.ts:12 — what`: none overruled, nor handed to a fix
+ *  that finished — one whose fix failed or was dropped still stands, as at a merge (`merge-wait.ts standingAt`). */
+const openNotes = (store: Store, goalId: string): string[] => {
+  const stands = (f: { readonly superseded?: string; readonly fix?: string }): boolean => f.superseded === undefined && (f.fix === undefined || !DONE_STATES.has(taskIn(store, f.fix)?.state ?? ''));
+  return taskRows(store).filter((r) => r.goalId === goalId && r.reviewOf === null && r.dismissedAt === 0).flatMap((r) => foundLines(findingsOf(store, r.id).filter(stands)).map((l) => `#${r.id} ${l}`));
+};
+
 export const saveGoalReport = async (o: {
   readonly store: Store; readonly bus: EventBus; readonly goal: Worktree | null;
   readonly at: At; readonly proof: Omit<GoalProof, 'request' | 'revision' | 'delivery'>;
@@ -152,7 +160,7 @@ export const saveGoalReport = async (o: {
   const { state, summary, report, done, failed, notes } = o.proof;
   const saved = o.store.writeRowEvent(
     { kind: 'goal', id: row.value.id, expectedState: 'running', patch: { state, fromStates: ['running'], summary, report } },
-    { type: 'goal.done', goalId: row.value.id, state, summary, done, failed, notes, completion: completion.value, repo: row.value.repo ?? '', at: Date.now() },
+    { type: 'goal.done', goalId: row.value.id, state, summary, done, failed, notes, completion: completion.value, open: openNotes(o.store, row.value.id), repo: row.value.repo ?? '', at: Date.now() },
     o.bus.inject,
   );
   if (!rowSaved(o.bus, row.value.id, saved)) throw saved.error;
