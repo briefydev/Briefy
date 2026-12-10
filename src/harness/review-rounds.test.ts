@@ -9,9 +9,9 @@ import { createReviewDecision, REVIEW_MOVES } from './review-rounds.js';
 afterEach(() => { vi.restoreAllMocks(); });
 
 /** `rounds`: the verdicts a task gets unasked — three, as the dial's full review gives (`effort.ts reviewRounds`), unless a case says. */
-const reviewing = (h: ReturnType<typeof recordedHarness>, rounds = 3, unattended = false) => {
+const reviewing = (h: ReturnType<typeof recordedHarness>, rounds = 3) => {
   const more = vi.fn<Parameters<typeof createReviewDecision>[0]['more']>(() => Promise.resolve(ok('continued')));
-  const decisions = createReviewDecision({ ...h, start: () => undefined, more, rounds: () => rounds, unattended: () => unattended });
+  const decisions = createReviewDecision({ ...h, start: () => undefined, more, rounds: () => rounds });
   return { more, decisions, tasks: vi.spyOn(h.store, 'tasks'), goals: vi.spyOn(h.store, 'goals'), events: vi.spyOn(h.store, 'events') };
 };
 
@@ -80,14 +80,14 @@ it.each(['unused', 'reserved', 'unread'] as const)('does not recover an old %s t
 const at = (path: string, claim = 'shutdown loses an unsaved update') => ({ path, line: 1, severity: 'must-fix' as const, claim });
 type At = ReturnType<typeof at>;
 /** Reviewed tasks with their verdicts said one by one, and the repairs run between them. */
-const rounds = (unasked?: number, unattended = false) => {
+const rounds = (unasked?: number) => {
   const h = recordedHarness();
   const filed = (findings: readonly At[], room = '') => filedTask(h, 'guard the head', { state: 'done', room, reviewFindings: JSON.stringify(findings), review: { state: 'reviewed', blocking: findings.length, other: 0, confidence: 1, upTo: 'tip' } });
   const said = (id: string, round: number, findings: readonly At[], owed: { readonly decisionRequired?: true; readonly blockers?: number } = {}): void => { h.bus.emit({ type: 'task.reviewed', taskId: id, reviewTaskId: `review-${id}-${String(round)}`, adapter: 'reviewer', blockers: findings.length, blocking: findings.length, fixTaskId: '', findings: [...findings], ...owed }); };
   const repaired = (id: string): void => { h.bus.emit({ type: 'task.started', taskId: id, workerId: 'writer', adapter: 'writer-cli', cwd: '/r', rulesHash: '', cardHash: '', reason: '', light: false }); };
   /** One reviewed task, its first verdict said and a repair of it run. */
   const once = (findings: readonly At[], room = ''): string => { const id = filed(findings, room); said(id, 1, findings); repaired(id); return id; };
-  const { decisions, more } = reviewing(h, unasked, unattended);
+  const { decisions, more } = reviewing(h, unasked);
   const row = (id: string) => { const r = taskIn(h.store, id); if (r === undefined) throw new Error('missing task'); return r; };
   return { h, decisions, more, filed, said, repaired, once, row, goesOn: (id: string, found: readonly At[]) => decisions.continues(row(id), found) };
 };
@@ -150,21 +150,6 @@ it('at the default buys one repair, and asks the owner about whatever its verdic
     await Promise.resolve();
     // Its card says whether that one repair moved anything: what its reader decides on.
     expect(h.asker.pending().map((c) => c.text.split('\n').filter((l) => l.startsWith('Must-fixes per round') || l.startsWith('The last repair')))).toEqual([['Must-fixes per round: 1: 1 · 2: 1', 'The last repair made no progress: the same must-fixes still stand.']]);
-  } finally { ended(h, decisions); }
-});
-
-// Owner, 2026-12-05: on full-auto nobody is asked, and only money, publishing, deleting, secrets and the project's own red
-// check hold work. The rounds spent, what stands is the take's note (`disposition.ts retryOver`), never a card that waits.
-it('on full-auto raises no card when the rounds are spent, and buys no round past them', async () => {
-  const { h, decisions, said, repaired, filed, row, more } = rounds(2, true);
-  const id = filed([at('a.ts')]);
-  try {
-    said(id, 1, [at('a.ts')]);
-    repaired(id);
-    said(id, 2, [at('a.ts')], { decisionRequired: true });
-    expect([decisions.allowed(row(id), 3), decisions.hold(row(id))]).toEqual([false, true]);
-    await Promise.resolve();
-    expect([h.asker.pending(), more.mock.calls]).toEqual([[], []]);
   } finally { ended(h, decisions); }
 });
 

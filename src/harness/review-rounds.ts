@@ -23,7 +23,6 @@ type Options = {
   readonly more: (row: TaskRow) => Promise<Result<string, string>>;
   /** Verdicts a task gets before its must-fixes wait for the owner, by the dial as it now stands (`effort.ts reviewRounds`). */
   readonly rounds: () => number;
-  /** Nobody is asked (full-auto): the rounds spent, what stands is the take's note (`disposition.ts retryOver`). */ readonly unattended?: (() => boolean) | undefined;
 };
 type ReviewDecision = {
   readonly allowed: (row: TaskRow, round: number) => boolean;
@@ -194,7 +193,6 @@ export const createReviewDecision = (o: Options): ReviewDecision => {
     });
   };
   const raise = (row: TaskRow, d: Decision, history: History): void => {
-    if (o.unattended?.() === true) return;
     if (o.asker === undefined) { say(row.id, 'Review needs an owner decision; the question card is unavailable.'); return; }
     const text = cardText(row, history);
     owners.set(d.questionId, row.id);

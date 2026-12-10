@@ -343,10 +343,17 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
     else if (o.shadowed?.() === true && row.goalId === null && blockingOf(e) === 0) say(e.taskId, `not taken — ${heldInShadow(e.taskId)}`, 'shadow-held');
     else if (o.profile() === 'full-auto' && roundOver((id) => taskIn(o.store, id)?.state, e)) standReviewed(row);
   };
-  const decide = async (e: Reviewed): Promise<void> => {
-    const decided = await verdictFor(e);
+  const decideOnce = async (e: Reviewed): Promise<void> => {
+    const decided = taskIn(o.store, e.taskId)?.state === 'merged' ? null : await verdictFor(e);
     if (decided === null) return;
     if (!decided.verdict.take) { if (!(await publishedAsAsked(o, decided.row, blockingOf(e)))) notTaken(decided.row, decided.verdict, e); } else await taken(e.taskId, decided.verdict.note);
+  };
+  /** One decision per task at a time, on the row the one before left; merged work has nothing left to decide (2026-12-10). */
+  const deciding = new Map<string, Promise<void>>();
+  const decide = (e: Reviewed): Promise<void> => {
+    const next = (deciding.get(e.taskId) ?? Promise.resolve()).then(() => decideOnce(e));
+    deciding.set(e.taskId, next.catch(() => undefined));
+    return next;
   };
   /** A hold from a throw is still a hold: it obeys the same narration rule, and it cannot throw again from inside a
    *  rejection handler and take the daemon with it (R20 review). */
@@ -356,11 +363,9 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
       held(e.taskId, error instanceof Error ? error.message : String(error));
     });
   };
-  /** **A restart loses nothing finished** (proof run 18, 2026-09-30): the daemon died with a PR in flight, and the task it
-   *  was for — done, reviewed, no blockers — was never taken again, since its review is an event nothing reads twice. At
-   *  start the newest review of each such task of this repo's decides it once more. An unchanged conflict waits on its
-   *  first refusal's fix, without another merge or line. A PR the lost run half made is adopted by its branch, not
-   *  opened twice (`pr-open.ts`). */
+  /** **A restart loses nothing finished** (proof run 18, 2026-09-30): a review is an event nothing reads twice, so at start
+   *  the newest review of each task `unfinishedOf` picks decides it once more. An unchanged conflict waits on its first
+   *  refusal's fix; a PR the lost run half made is adopted by its branch, not opened twice (`pr-open.ts`). */
   const resumeFinished = (): void => {
     if (o.repo === undefined || o.profile() !== 'full-auto') return;
     const read = o.store.recent(['task.reviewed', 'task.review-accepted'], RESUME_READ, o.repo);

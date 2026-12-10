@@ -17,7 +17,7 @@ import { fakeDone, fakeGoalDone } from './completion-fixture.js';
 import type { Profile } from './modes.js';
 import * as checks from './checks.js';
 import { fixCap, fixInSession } from './fix-line.js';
-import { retryOver } from './merge-wait.js';
+import * as mergeWait from './merge-wait.js';
 import * as landed from './landed.js';
 import * as landsOn from './lands-on.js';
 import { createLandFix, LAND_MARKER, refusedLanding } from './land-fix.js';
@@ -182,9 +182,9 @@ describe('what a restart picks up again', () => {
     expect(picked.map((e) => e.taskId)).toEqual([clear, spent, cleared, inSession]);
   });
 
-  // The review of PR #27 (2026-12-10): a fix not carried into the task's branch, or work since its review read it, is no
-  // spent retry — a restart would have merged commits nobody read.
-  it('is over only with each done fix in the branch, and the branch at the commit its review read', async () => {
+  // The review of PR #27 (2026-12-10): a fix on its way, or work since its review read it, is no spent retry — a restart
+  // would have merged commits nobody read. A done fix that never reached the branch lands nothing unreviewed.
+  it('is over only with no fix on its way, and the branch at the commit its review read', async () => {
     const store = freshStore(), cwd = await fixtureRepo({ 'README.md': 'base\n' }, 'base');
     const id = filedTask({ store }, 'the work', { state: 'done', branch: 'task/w', repo: cwd });
     gitSync(cwd, ['checkout', '-qb', 'task/w']);
@@ -194,15 +194,15 @@ describe('what a restart picks up again', () => {
     gitSync(cwd, ['checkout', '-q', 'main']);
     const row = taskIn(store, id);
     if (row === undefined) throw new Error('the task disappeared');
-    filedTask({ store }, 'fix the work', { state: 'done', branch: 'fix/w', repo: cwd, reviewOf: id, mode: 'implement' });
+    const fix = filedTask({ store }, 'fix the work', { state: 'running', branch: 'fix/w', repo: cwd, reviewOf: id, mode: 'implement' });
     const readAt = (): void => { store.updateTask(id, { review: { state: 'reviewed', blocking: 1, other: 0, confidence: null, upTo: gitSync(cwd, ['rev-parse', 'task/w']).trim() } }); };
-    const over = (): Promise<boolean> => retryOver(cwd, store, taskIn(store, id) ?? row, { fixTaskId: '' });
+    const over = (): Promise<boolean> => mergeWait.retryOver(cwd, store, taskIn(store, id) ?? row, { fixTaskId: '' });
     readAt();
-    const uncarried = await over();
+    const fixing = await over();
+    store.updateTask(fix, { state: 'failed' });
+    const unlanded = await over();
     gitSync(cwd, ['branch', '-f', 'task/w', 'fix/w']);
-    const moved = await over();
-    readAt();
-    expect([uncarried, moved, await over()]).toEqual([false, false, true]);
+    expect([fixing, unlanded, await over()]).toEqual([false, true, false]);
   });
 
   /** A finished task of `cwd`'s on its way to main, reviewed clear, its take reading no merge queue. */
@@ -608,7 +608,7 @@ describe('where the work stands when nothing more will happen to it', () => {
       h.bus.emit({ type: 'task.reviewed', taskId: of, reviewTaskId: '', adapter: 'raw-openai', blockers: 2, blocking: 2, fixTaskId, findings: FINDINGS });
     };
     const said = (): readonly { readonly taskId: string; readonly detail: string }[] => h.seen.flatMap((e) => (e.type === 'task.alert' && e.kind === 'no-take' ? [{ taskId: e.taskId, detail: e.detail }] : []));
-    return { h, of, verdict, said, merged, noted };
+    return { h, of, verdict, said, merged, noted, cwd };
   };
   /** That task on full-auto with no finding left on its row, and then nobody read it: `why`. */
   const nobodyRead = async (why: Extract<Stamped, { type: 'task.unreviewed' }>['why']) => {
@@ -806,7 +806,8 @@ describe('where the work stands when nothing more will happen to it', () => {
         await settled();
         expect(taskIn(h.store, of)?.lastAction).toBe(`2 must-fix standing — stopped after 3 fix rounds; no fourth round — /review ${of} reads them · /merge ${of} lands the work with them`);
       }
-      expect(vouching).toHaveBeenCalledTimes(2);
+      // One decision per task at a time: the second verdict is weighed once the first is decided.
+      await vi.waitFor(() => { expect(vouching).toHaveBeenCalledTimes(2); });
       expect(merge).not.toHaveBeenCalled();
       expect(h.seen.filter((e) => e.type === 'task.alert')).toMatchObject([{ taskId: of, kind: 'no-take', detail: `2 must-fix standing — stopped after 3 fix rounds; no fourth round — /review ${of} reads them · /merge ${of} lands the work with them` }]);
     } finally {
@@ -817,6 +818,28 @@ describe('where the work stands when nothing more will happen to it', () => {
 
   // Owner, 2026-12-05: only money, publishing, deleting, secrets and the project's own red check hold work. Must-fix its
   // review sends nowhere more stand after Briefy's one retry: full-auto takes the work with them as its note.
+  // A fix that failed ends Briefy's one retry: full-auto decides the task again and takes it, its must-fix the note.
+  it('takes on full-auto work whose fix failed, its must-fix the note', async () => {
+    const s = await reviewedOn('full-auto', 'briefy/task-1');
+    const fix = filedTask(s.h, 'fix the retry loop', { state: 'running', reviewOf: s.of, mode: 'implement' });
+    // The verdict that filed the fix decides first, on the fix at work; the fake merge here never marks the row merged.
+    const read: Promise<boolean>[] = [], real = mergeWait.retryOver;
+    const reads = vi.spyOn(mergeWait, 'retryOver').mockImplementation((...args) => {
+      const p = real(...args);
+      if (args[0] === s.cwd) read.push(p); // an earlier test's decision may still be finishing on its own repo
+      return p;
+    });
+    s.verdict(fix);
+    await vi.waitFor(() => { expect(read).toHaveLength(1); });
+    await Promise.all(read);
+    await settled();
+    reads.mockRestore();
+    s.h.store.updateTask(fix, { state: 'failed' });
+    s.h.bus.emit({ type: 'task.failed', taskId: fix, message: 'the worker exited' });
+    await vi.waitFor(() => { expect(s.merged).toEqual([s.of]); });
+    expect([s.noted.get(s.of)?.includes('2 must-fix stand unfixed'), s.said()]).toEqual([true, []]);
+  });
+
   // Never past the commit its review read: what came since is a new review's (the review of PR #27, 2026-12-10).
   it('takes on full-auto work whose fix round is spent, its must-fix the note, never past what its review read — and on a watched dial says nothing (R24)', async () => {
     // The watched twin decides first: the full-auto take's own repo is several git runs behind it.
