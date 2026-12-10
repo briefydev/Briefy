@@ -221,13 +221,13 @@ const cacheSaid = (rows: readonly Pick<UsageRow, 'cacheRead' | 'cacheWrite' | 'c
 
 /** **The day's usage, and the owner's baseline beside it** (the 2026-10-16 usage accounting): the tokens by kind
  *  and model, the tool calls and cache hits since `dayStart` — the day `costText`'s dollars are counted over, so
- *  the two lines reconcile — then each comparison with its unit, period and denominator. A ledger that cannot be
- *  summed is its error, said. */
+ *  the two lines reconcile — then, once a dated baseline is recorded, each comparison (with none, six "unavailable"
+ *  lines in inside words ended `/status details`: developer drive, 2026-12-10). A ledger unread is its error, said. */
 export const usageText = (o: Pick<FrontOptions, 'store'>, now: number = Date.now()): string => {
   const since = dayStart(now);
   const day = usageOf(o.store, { since });
   const lines = day.ok ? usageLines(day.value) : [day.error.message];
-  return [`usage today (last 24 h): ${lines[0] ?? ''}`, ...lines.slice(1).map((l) => `  ${l}`), ...comparisonLines(OWNER_BASELINE, measuredSamples(o.store, since), 'last 24 h')].join('\n');
+  return [`usage today (last 24 h): ${lines[0] ?? ''}`, ...lines.slice(1).map((l) => `  ${l}`), ...(OWNER_BASELINE === null ? [] : comparisonLines(OWNER_BASELINE, measuredSamples(o.store, since), 'last 24 h'))].join('\n');
 };
 
 /** What has been spent here, then the ceilings actually in force (2026-09-24 drive). It opened on a goal ceiling

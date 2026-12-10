@@ -356,12 +356,11 @@ describe('what a task and a day used, by kind and model', () => {
     });
   });
 
-  it('says a day with nothing used, and an unrecorded baseline, in words', () => {
+  // With no dated baseline recorded, the comparisons are unavailable lines in inside words (developer drive, 2026-12-10):
+  // the day's usage is said alone. `comparisonLines` itself is held in `spend-usage.test.ts`.
+  it('says a day with nothing used in words, and no comparison while no baseline is recorded', () => {
     const store = freshStore();
-    const text = usageText({ store }, Date.now()).split('\n');
-    expect(text[0]).toBe('usage today (last 24 h): no usage recorded');
-    expect(text[1]).toBe("baseline: unavailable — the owner's dated baseline is not recorded");
-    expect(text.slice(2).every((l) => l.includes(': unavailable — ') && l.includes('baseline: unavailable — no baseline'))).toBe(true);
+    expect(usageText({ store }, Date.now())).toBe('usage today (last 24 h): no usage recorded');
     store.close();
   });
 
