@@ -284,7 +284,7 @@ export type ToolDef<S extends z.ZodRawShape, O> = {
   readonly message?: boolean;
   /** **The card's sentence for this call**, in words (the owner's run, 2026-09-26: the publish card read
    *  `act {"verb":"publish","id":"","text":"admin-dashboard-3"}`). Absent, the tool's name and its input. */
-  readonly asked?: (input: z.output<z.ZodObject<S>>) => string;
+  readonly asked?: (input: z.output<z.ZodObject<S>>, place?: Pick<ToolContext, 'repo'>) => string | Promise<string>;
   /** **What the call would change, shown on its card** (the walk, 2026-12-08: manual mode asked "change
    *  public/index.html?" with no lines, where a plain agent CLI shows the diff in its prompt). An edit's file, old text
    *  and new, in the shape every diff here is drawn from (`ui/screens/edit-diff.ts editOf`); absent, the card is its words. */
@@ -319,7 +319,7 @@ export type Tool = {
    *  The dispatcher awaits this answer before deciding whether to raise a card. */
   readonly permissionOf: (raw: unknown, place?: Pick<ToolContext, 'cwd'>) => Permission | Promise<Permission>;
   /** What a card asking for this call says (`ToolDef.asked`). */
-  readonly askedOf?: (raw: unknown) => string;
+  readonly askedOf?: (raw: unknown, place?: Pick<ToolContext, 'repo'>) => string | Promise<string>;
   /** What that card shows of the call (`ToolDef.shown`). */
   readonly shownOf?: (raw: unknown) => unknown;
   /** Whether the typed line names this call (`ToolDef.named`). */
@@ -366,9 +366,9 @@ export const defineTool = <S extends z.ZodRawShape, O>(def: ToolDef<S, O>): Tool
   cost: def.cost,
   recordOnly: def.recordOnly ?? false,
   message: def.message ?? def.recordOnly ?? false,
-  askedOf: (raw) => {
+  askedOf: (raw, place) => {
     const parsed = def.asked === undefined ? null : def.schema.safeParse(raw);
-    return parsed?.success === true && def.asked !== undefined ? def.asked(parsed.data) : calledAs(def.name, raw);
+    return parsed?.success === true && def.asked !== undefined ? def.asked(parsed.data, place) : calledAs(def.name, raw);
   },
   shownOf: (raw) => {
     const parsed = def.shown === undefined ? null : def.schema.safeParse(raw);

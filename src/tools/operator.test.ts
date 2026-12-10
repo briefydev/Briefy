@@ -361,6 +361,18 @@ describe('the git tool (know and act)', () => {
     expect(git.permissionOf({ args: ['merge', 'main'] })).toBe('write');
   });
 
+  // The developer drive, 2026-12-10: "run “git push -u origin main” in this checkout?" said neither where origin points
+  // nor how many commits go.
+  it('says where a push goes and how many commits are new there, never a token in the address', async () => {
+    const repo = await tempRepo();
+    execFileSync('git', ['-C', repo, 'remote', 'add', 'origin', 'https://me:s3cret@example.com/me/app.git']);
+    const said = await git.askedOf?.({ args: ['push', '-u', 'origin', 'HEAD'] }, { repo });
+    const commits = execFileSync('git', ['-C', repo, 'rev-list', '--count', 'HEAD'], { encoding: 'utf8' }).trim();
+    expect(said).toBe(`run “git push -u origin HEAD” in this checkout? origin is https://example.com/me/app.git · ${commits} commit${commits === '1' ? '' : 's'} new to it, as of the last fetch`);
+    expect(await git.askedOf?.({ args: ['push', 'nowhere', 'HEAD'] }, { repo })).toBe('run “git push nowhere HEAD” in this checkout?');
+    expect(await git.askedOf?.({ args: ['push', '--delete', 'origin', 'old'] }, { repo })).toBe('run “git push --delete origin old” in this checkout? origin is https://example.com/me/app.git');
+  });
+
   // T32 (the owner, 2026-09-20): the model was told to use this tool, ran `git init` in a folder with no repo, and
   // read "not a git repo — nothing to run git in" from it — so the owner typed `git init` by hand. `init` where
   // there is no repo is the offer: the same card, the same first commit, the same re-attach as `/init`.
