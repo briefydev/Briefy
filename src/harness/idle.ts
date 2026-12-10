@@ -10,7 +10,7 @@
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 
 const MINUTE_MS = 60_000;
-const IDLE_MINUTES = 15;
+export const IDLE_MINUTES = 15;
 
 /** How long a daemon with nothing to do waits before it goes. */
 export const IDLE_MS = IDLE_MINUTES * MINUTE_MS;
