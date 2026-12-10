@@ -35,7 +35,7 @@ import { timedOutOnly } from './verify-scope.js';
 import { claimsOf, createRootCause } from './root-cause.js';
 import { watchPhases } from './phase-watch.js';
 import { REVIEW_UNREAD } from './reviewed.js';
-import { dialStill, filedNoRound, retryOver, type AutoMerge } from './merge-wait.js';
+import { dialStill, roundOver, retryOver, type AutoMerge } from './merge-wait.js';
 import { heldInShadow } from './shadow.js';
 import { isGoalId } from '../core/goal.js';
 import type { Mode } from '../core/intent.js';
@@ -64,7 +64,7 @@ export type DispositionInput = {
   readonly perTask?: boolean;
 };
 
-export type Verdict = { readonly take: boolean; readonly why: string; /** A take's notes, said on its merge line. */ readonly note?: string; /** A take's must-fix left standing after its fix round: what a goal's take says of it. */ readonly standing?: string };
+export type Verdict = { readonly take: boolean; readonly why: string; /** A take's notes, said on its merge line. */ readonly note?: string; /** A take's must-fix left standing: what a goal's take says of it. */ readonly standing?: string; /** Briefy's one retry of its must-fix was over (`retryOver`). */ readonly over?: boolean };
 
 /** **A review on a model that wrote part of this** (decided 2026-11-16, on the plan's "a fresh session can use the same
  *  subscription. Another model is optional"). Where the owner's roles give that writer no other reviewer, a review in a
@@ -89,7 +89,7 @@ export const disposeOf = (i: DispositionInput): Verdict => {
  *  are notes on the merge, never a hold (owner, 2026-12-05). Every model that touched the diff counts (R20 review). */
 const placed = (i: DispositionInput): Verdict => {
   const same = sameModelOf(i), how = same.shared ? 'reviewed in a fresh session of the only model set up' : 'independently reviewed';
-  const { who } = same, [said, left] = i.blocking === 0 ? ['no blockers', ''] : ['fix round over', `${mustFixLine(i.blocking)} stand after the fix round`];
+  const { who } = same, [said, left] = i.blocking === 0 ? ['no blockers', ''] : ['must-fix noted', `${mustFixLine(i.blocking)} stand unfixed`];
   const notes = [who, i.note ?? (i.declaredChecks === 0 ? noChecks(null) : ''), left].filter((n) => n !== '');
   return { take: true, why: `verified · ${who === '' ? how : 'reviewed'} · ${said} · ${i.declaredChecks === 0 ? 'no checks declared' : 'checks declared'}${notes.map((n) => ` · note: ${n}`).join('')}`, ...(notes.length === 0 ? {} : { note: notes.join(' · ') }), ...(left === '' ? {} : { standing: left }) };
 };
@@ -131,11 +131,11 @@ type Conflict = Extract<Stamped, { readonly type: 'merge.conflicted' }>;
 const RESUME_READ = 200;
 
 /** **What a lost run left where nothing will pick it up** (`resumeFinished`): each task's newest review, of work still done,
- *  clear of blockers or past its retry (`merge-wait.ts filedNoRound`), with no PR (`hasPr` true where one is kept or the store cannot say). */
+ *  clear of blockers, past its round (`merge-wait.ts roundOver`) or back from its session, with no PR (`hasPr` true where one is kept or the store cannot say). */
 export const unfinishedOf = (reviews: readonly Stamped[], rows: readonly TaskRow[], hasPr: (taskId: string) => boolean): readonly Reviewed[] => {
   const newest = new Map<string, Reviewed>();
   for (const e of reviews) { const review = dispositionReview(e); if (review !== undefined) newest.set(review.taskId, review); }
-  return [...newest.values()].filter((e) => rows.find((r) => r.id === e.taskId)?.state === 'done' && (blockingOf(e) === 0 || filedNoRound(e)) && !hasPr(e.taskId));
+  return [...newest.values()].filter((e) => rows.find((r) => r.id === e.taskId)?.state === 'done' && (blockingOf(e) === 0 || e.inSession === true || roundOver((id) => rows.find((r) => r.id === id)?.state, e)) && !hasPr(e.taskId));
 };
 
 export type DispositionOptions = {
@@ -277,13 +277,12 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
     o.bus.emit({ type: 'task.alert', taskId, kind, detail: said });
   };
   const held = (taskId: string, why: string): void => { say(taskId, `not taken — ${why}`); };
+  const heldOnce = (taskId: string, why: string): void => { if (taskIn(o.store, taskId)?.lastAction !== `not taken — ${why}`) held(taskId, why); };
   /** The closing word, said once, at the moment nothing more will happen to this task (row 5) — not again at a restart. */
   const stands = (of: TaskRow, fix: TaskRow | null, unread: Unread | null = null): void => {
     const line = standsAt(of, fix, blockingIn(findingsOf(o.store, of.id)).length, unread);
     if (!of.lastAction.includes(FIX_CAP) && of.lastAction !== line) say(of.id, line);
   };
-  /** The fix filed against this task, if one was: the closing word names what it did. */
-  const lastFixOf = (row: TaskRow): TaskRow | null => fixesOf(o.store, row.id).at(-1) ?? null;
   /** The legacy callback prepares the repo; publication policy never depends on its result. */
   const prepareGoal = async (row: TaskRow): Promise<void> => { if (row.goalId !== null) await o.perTask?.(row.goalId); };
   /** An empty fix identity can mean the findings went back into this task's own session (decision 22). Delivery may
@@ -297,7 +296,7 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
       (feedback.state === 'done' && feedback.lastAction.startsWith(`${REVIEW_FEEDBACK} pending`)) ||
       feedback.lastAction.startsWith(`${REVIEW_FEEDBACK} could not continue`)
     ) return;
-    stands(current, lastFixOf(current));
+    stands(current, fixesOf(o.store, current.id).at(-1) ?? null); // the closing word names what its last fix did
   };
   /** The verdict on a reviewed task of this repo's, or null for one that is not the loop's (a room's, a race's). */
   const verdictFor = async (e: Reviewed): Promise<{ readonly row: TaskRow; readonly verdict: Verdict } | null> => {
@@ -312,7 +311,7 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
     const input = {
       profile: o.profile(),
       state: row.state,
-      blocking: blockingOf(e), over: await retryOver(o.cwd, o.store, row, e),
+      blocking: blockingOf(e), over: blockingOf(e) > 0 && await retryOver(o.cwd, o.store, row, e),
       wroteIt,
       reviewedBy: reviewerIdentity(o.store, e.reviewTaskId, e.adapter),
       soleModel: soleModels(wroteIt, o.reviewerFor),
@@ -320,7 +319,7 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
     };
     if (row.goalId !== null) wouldTake.set(row.id, heldOn(disposeOf({ ...input, goalId: null }), hold));
     await prepareGoal(row);
-    return heldOn(disposeOf({ ...input, goalId: row.goalId }), hold);
+    return { ...heldOn(disposeOf({ ...input, goalId: row.goalId }), hold), over: input.over };
   };
   /** Whether the merge queue takes this task's merge — asked as the merge itself asks it (`results.ts mergeTask`). */
   const queueTakes = async (id: string): Promise<boolean> => {
@@ -335,13 +334,14 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
     const merged = await o.merge(taskId, { dial: dialStill(o.profile, taskId), ...(note === undefined ? {} : { note }) });
     if (!merged.ok) held(taskId, merged.error);
   };
-  /** What a verdict that takes nothing leaves said. It tried nothing, so words the row carries already are not said again (430 stored repeats, 2026-12-08). */
+  /** What a verdict that takes nothing leaves said — past its retry a must-fix is a note, so the hold it names is said. It
+   *  tried nothing, so words the row carries already are not said again (430 stored repeats, 2026-12-08). */
   const notTaken = (row: TaskRow, verdict: Verdict, e: Reviewed): void => {
-    if (surprising(o.profile(), blockingOf(e))) { if (taskIn(o.store, e.taskId)?.lastAction !== `not taken — ${verdict.why}`) held(e.taskId, verdict.why); }
+    if (surprising(o.profile(), verdict.over === true ? 0 : blockingOf(e))) heldOnce(e.taskId, verdict.why);
     // Shadow's hold goes on the row alone — `shadow-held`, which the live row takes and the chat never says: the done line
     // already offered `/merge N` (`shadow.ts heldInShadow`).
     else if (o.shadowed?.() === true && row.goalId === null && blockingOf(e) === 0) say(e.taskId, `not taken — ${heldInShadow(e.taskId)}`, 'shadow-held');
-    else if (o.profile() === 'full-auto' && e.fixTaskId === '') standReviewed(row);
+    else if (o.profile() === 'full-auto' && roundOver((id) => taskIn(o.store, id)?.state, e)) standReviewed(row);
   };
   const decide = async (e: Reviewed): Promise<void> => {
     const decided = await verdictFor(e);
@@ -356,8 +356,6 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
       held(e.taskId, error instanceof Error ? error.message : String(error));
     });
   };
-  /** Taken where the verdict takes it; nothing said where it does not. */
-  const takenAgain = (e: Reviewed): Promise<void> => decide(e);
   /** **A restart loses nothing finished** (proof run 18, 2026-09-30): the daemon died with a PR in flight, and the task it
    *  was for — done, reviewed, no blockers — was never taken again, since its review is an event nothing reads twice. At
    *  start the newest review of each such task of this repo's decides it once more. An unchanged conflict waits on its
@@ -366,12 +364,11 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
   const resumeFinished = (): void => {
     if (o.repo === undefined || o.profile() !== 'full-auto') return;
     const read = o.store.recent(['task.reviewed', 'task.review-accepted'], RESUME_READ, o.repo);
-    const unfinished = unfinishedOf(read.ok ? read.value : [], taskRows(o.store), (id) => {
-      const pr = o.store.prOf(id);
-      return !pr.ok || pr.value !== null;
-    });
-    for (const e of unfinished) void takenAgain(e).catch(heldOnThrow(e));
+    for (const e of unfinishedOf(read.ok ? read.value : [], taskRows(o.store), hasPr)) void (e.inSession === true ? again(e.taskId) : decide(e)).catch(heldOnThrow(e));
   };
+  /** A PR kept for the task, or a store that cannot say: its watch lands the work and answers its fixes (`pr-fix.ts`). */
+  const hasPr = (id: string): boolean => { const pr = o.store.prOf(id); return !pr.ok || pr.value !== null; };
+  const again = (taskId: string): Promise<void> => decidedAgain({ store: o.store, cwd: o.cwd, ours, newest: newestReview, decide: (r) => decide(r).catch(heldOnThrow(r)) }, taskId);
   /** A task's newest stored review, in the window `resumeFinished` reads. */
   const newestReview = (taskId: string): Reviewed | undefined => {
     const read = o.store.recent(['task.reviewed', 'task.review-accepted'], RESUME_READ, o.repo);
@@ -406,17 +403,12 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
   const roots = o.file === undefined || o.repo === undefined ? null : [createRootCause({ store: o.store, bus: o.bus, repo: o.repo, file: o.file, ...(o.daemon === undefined ? {} : { claimed: claimsOf(o.daemon) }) }), watchPhases({ store: o.store, bus: o.bus, repo: o.repo, file: o.file })];
   // Best of N (`race.ts`): each race decided once its attempts have settled, the winner taken as a lone task is.
   const races = createRaces({ store: o.store, bus: o.bus, merge: wonRace, cross: (done) => crossPassed(o.cwd, done), profile: o.profile, ...(o.start === undefined ? {} : { start: o.start }), ...(o.pick === undefined ? {} : { pick: o.pick }) });
-  /** A fix that could not finish is the end of the loop: one fix round is the rule (`review.ts REVIEW.fixRounds`),
-   *  and nothing re-reads a fix that did not land — the line names the state it ended in. A fix that *did* land is
-   *  re-checked (`recheck.ts`), and that verdict on the fixed task is what closes the loop. */
+  /** A fix that could not finish ends Briefy's one retry (`review.ts REVIEW.fixRounds`): its task is decided again on its
+   *  newest review — on full-auto taken, its must-fix the note (owner, 2026-12-05). A fix that landed is re-checked. */
   const fixFailed = (taskId: string): void => {
-    if (o.profile() !== 'full-auto') return;
-    const fix = taskIn(o.store, taskId);
-    const of = fix === undefined ? null : fixedIn(o.store, fix);
-    // A fix of an open PR is the PR watch's to land (row 1): it pushes and answers it, so nothing stands here.
-    const pr = of === null ? null : o.store.prOf(of.id);
-    if (pr?.ok === true && pr.value !== null && pr.value.state !== 'merged') return;
-    if (fix !== undefined && of !== null) stands(of, fix);
+    const fix = o.profile() === 'full-auto' ? taskIn(o.store, taskId) : undefined, of = fix === undefined ? null : fixedIn(o.store, fix);
+    const newest = of === null || hasPr(of.id) ? undefined : newestReview(of.id);
+    if (newest !== undefined) void decide(newest).catch(heldOnThrow(newest));
   };
   /** **The third moment** (row 5, second half): a task nothing will read. The two above are what a *review*
    *  produces, and a waived review or an off dial produces none — so the loop was over and said nothing, which
@@ -457,7 +449,7 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
       return;
     }
     if (e.type === 'task.failed') { fixFailed(e.taskId); return; }
-    if (e.type === 'task.done') { void decidedAgain({ store: o.store, cwd: o.cwd, ours, newest: newestReview, decide: (r) => decide(r).catch(heldOnThrow(r)) }, e.taskId); return; }
+    if (e.type === 'task.done') { void again(e.taskId); return; }
     const review = dispositionReview(e);
     if (review !== undefined) void decide(review).catch(heldOnThrow(review));
   });

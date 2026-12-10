@@ -17,6 +17,7 @@ import { fakeDone, fakeGoalDone } from './completion-fixture.js';
 import type { Profile } from './modes.js';
 import * as checks from './checks.js';
 import { fixCap, fixInSession } from './fix-line.js';
+import { retryOver } from './merge-wait.js';
 import * as landed from './landed.js';
 import * as landsOn from './lands-on.js';
 import { createLandFix, LAND_MARKER, refusedLanding } from './land-fix.js';
@@ -172,12 +173,36 @@ describe('what a restart picks up again', () => {
   const filed = (state: string): string => filedTask({ store }, `a task left ${state}`, { state });
   const review = (taskId: string, blocking: number, seq: number, round: { readonly fixTaskId?: string; readonly inSession?: true } = {}): Stamped => ({ type: 'task.reviewed', taskId, reviewTaskId: '', adapter: 'raw-openai', blockers: blocking, blocking, fixTaskId: round.fixTaskId ?? '', ...(round.inSession === undefined ? {} : { inSession: true }), findings: [], seq, at: seq });
 
-  // …and work whose must-fix its review sends nowhere more: Briefy's one retry is over, and the take decides it (`retryOver`).
-  it('is the newest review of work still done, clear of blockers or past its retry, with no PR — nothing else', () => {
+  // …and work whose must-fix its review sends nowhere more, or sent back into its session: the take decides it again
+  // (`retryOver`, `proof-conflict.ts decidedAgain`). A fix the store does not hold is not a round that is over.
+  it('is the newest review of work still done, clear of blockers, past its round or back from its session, with no PR — nothing else', () => {
     const [clear, published, spent, merged, cleared, fixing, inSession] = [filed('done'), filed('done'), filed('done'), filed('merged'), filed('done'), filed('done'), filed('done')];
     const reviews = [review(clear, 0, 1), review(published, 0, 2), review(spent, 0, 3), review(spent, 2, 4), review(merged, 0, 5), review(cleared, 1, 6), review(cleared, 0, 7), review(fixing, 2, 8, { fixTaskId: '99' }), review(inSession, 2, 9, { inSession: true })];
     const picked = unfinishedOf(reviews, taskRows(store), (id) => id === published);
-    expect(picked.map((e) => e.taskId)).toEqual([clear, spent, cleared]);
+    expect(picked.map((e) => e.taskId)).toEqual([clear, spent, cleared, inSession]);
+  });
+
+  // The review of PR #27 (2026-12-10): a fix not carried into the task's branch, or work since its review read it, is no
+  // spent retry — a restart would have merged commits nobody read.
+  it('is over only with each done fix in the branch, and the branch at the commit its review read', async () => {
+    const store = freshStore(), cwd = await fixtureRepo({ 'README.md': 'base\n' }, 'base');
+    const id = filedTask({ store }, 'the work', { state: 'done', branch: 'task/w', repo: cwd });
+    gitSync(cwd, ['checkout', '-qb', 'task/w']);
+    await commitFiles(cwd, { 'a.txt': 'work\n' }, 'work');
+    gitSync(cwd, ['checkout', '-qb', 'fix/w']);
+    await commitFiles(cwd, { 'a.txt': 'fixed\n' }, 'fix');
+    gitSync(cwd, ['checkout', '-q', 'main']);
+    const row = taskIn(store, id);
+    if (row === undefined) throw new Error('the task disappeared');
+    filedTask({ store }, 'fix the work', { state: 'done', branch: 'fix/w', repo: cwd, reviewOf: id, mode: 'implement' });
+    const readAt = (): void => { store.updateTask(id, { review: { state: 'reviewed', blocking: 1, other: 0, confidence: null, upTo: gitSync(cwd, ['rev-parse', 'task/w']).trim() } }); };
+    const over = (): Promise<boolean> => retryOver(cwd, store, taskIn(store, id) ?? row, { fixTaskId: '' });
+    readAt();
+    const uncarried = await over();
+    gitSync(cwd, ['branch', '-f', 'task/w', 'fix/w']);
+    const moved = await over();
+    readAt();
+    expect([uncarried, moved, await over()]).toEqual([false, false, true]);
   });
 
   /** A finished task of `cwd`'s on its way to main, reviewed clear, its take reading no merge queue. */
@@ -191,6 +216,26 @@ describe('what a restart picks up again', () => {
     recording(store).bus.forRepo(cwd).emit({ type: 'task.reviewed', taskId: id, reviewTaskId: '', adapter: 'raw-openai', blockers: 0, blocking: 0, fixTaskId: '', findings: [] });
     return id;
   };
+  // A must-fix sent back into the task's session, and the daemon stopped: the restart decides the work again — taken
+  // once that round changed nothing, never while it is still owed (the review of PR #27, 2026-12-10).
+  it.each([
+    { what: 'its round changed nothing', said: 'finished', merges: 1 },
+    { what: 'its round is still owed', said: 'review feedback pending for task #1 — continuing in its saved session', merges: 0 },
+  ])('decides again on a restart work whose must-fix went into its session: $what', async (c) => {
+    const store = freshStore(), cwd = await fixtureRepo({ 'README.md': 'base\n' }, 'base');
+    const id = await finishedReviewed(store, cwd);
+    const upTo = gitSync(cwd, ['rev-parse', 'task/finished']).trim();
+    store.updateTask(id, { lastAction: c.said, review: { state: 'reviewed', blocking: 1, other: 0, confidence: null, upTo }, reviewFindings: JSON.stringify([{ path: 'a.ts', line: 1, severity: 'must-fix', claim: 'x' }]) });
+    recording(store).bus.forRepo(cwd).emit({ type: 'task.reviewed', taskId: id, reviewTaskId: '', adapter: 'raw-openai', blockers: 1, blocking: 1, fixTaskId: '', inSession: true, findings: [] });
+    const merge = vi.fn(() => Promise.resolve(ok('merged')));
+    try {
+      await booted(store, cwd, { merge, quiet: () => vi.waitFor(() => { expect(merge).toHaveBeenCalledTimes(c.merges); }) });
+      expect(merge).toHaveBeenCalledTimes(c.merges);
+    } finally {
+      vi.restoreAllMocks();
+      store.close();
+    }
+  });
   type Boot = { readonly merge: (bus: EventBus) => ReturnType<DispositionOptions['merge']>; readonly beside?: (bus: EventBus) => { readonly stop: () => void }; readonly quiet?: () => Promise<void> };
   /** One boot, until `quiet`: `cwd`'s full-auto disposition, and what runs `beside` it, on a bus of its own. */
   const booted = async (store: Store, cwd: string, o: Boot): Promise<void> => {
@@ -552,9 +597,13 @@ describe('where the work stands when nothing more will happen to it', () => {
     { path: 'src/util.js', line: 40, severity: 'must-fix', claim: 'remove(id) never reports a miss' },
   ];
   /** A done task with both must-fix on its row, the verdict that found them, and every hold said about anything. */
-  const reviewedOn = async (dial: Profile) => {
-    const { h, merged, noted } = await fullAuto({ name: 'test', run: 'true' }, () => dial);
+  const reviewedOn = async (dial: Profile, readAt?: string) => {
+    const { h, merged, noted, cwd } = await fullAuto({ name: 'test', run: 'true' }, () => dial);
     const of = filedTask(h, 'add a line to the README', { state: 'done', branch: 'briefy/task-1', adapter: 'codex', model: 'm1', summary: 'added the line', reviewFindings: JSON.stringify(FINDINGS) });
+    if (readAt !== undefined) {
+      await reviewableProse(h.store, cwd, of);
+      h.store.updateTask(of, { review: { state: 'reviewed', blocking: 2, other: 0, confidence: null, upTo: gitSync(cwd, ['rev-parse', readAt]).trim() } });
+    }
     const verdict = (fixTaskId: string): void => {
       h.bus.emit({ type: 'task.reviewed', taskId: of, reviewTaskId: '', adapter: 'raw-openai', blockers: 2, blocking: 2, fixTaskId, findings: FINDINGS });
     };
@@ -692,7 +741,7 @@ describe('where the work stands when nothing more will happen to it', () => {
 
     // A running task has findings in its session on every loop now (decision 22), so no closing word is said over it. A
     // re-check that could not be made sends them nowhere (`backInSession`): over work not verified, the loop's closing word.
-    // (A done task is never paused: `lifecycle.ts` refuses the move, so `done` is the take below.)
+    // (A done task is never paused: `lifecycle.ts` refuses the move; a done one is taken past its retry, R24 below.)
     it.each(['failed'] as const)('preserves the stopped-loop wording without correction (%s)', (state) => narrated({
       inSession: false,
       before: (s) => {
@@ -705,19 +754,6 @@ describe('where the work stands when nothing more will happen to it', () => {
         expect(s.h.seen.filter((e) => e.type === 'task.alert')).toMatchObject([{ taskId: s.of, kind: 'no-take', detail }]);
       },
     }));
-
-    // …and over verified work Briefy's one retry is over: full-auto takes it, its must-fix the note (owner, 2026-12-05).
-    it('takes done work whose re-check could not be made, its must-fix the note on the take', async () => {
-      const s = feedbackOn();
-      try {
-        await fixInSession(s.h, s.row, { blockers: FINDINGS, settled: 'no', signal: new AbortController().signal });
-        s.review(false);
-        await vi.waitFor(() => { expect(s.merge).toHaveBeenCalledTimes(1); });
-        const [id, by] = s.merge.mock.calls[0] ?? [];
-        expect([id, by?.note?.includes('2 must-fix stand after the fix round')]).toEqual([s.of, true]);
-        expect(s.h.seen.filter((e) => e.type === 'task.alert' && e.kind === 'no-take')).toEqual([]);
-      } finally { s.stop(); }
-    });
 
     it.each(['running', 'pending'] as const)('says no closing word over findings in the writer session (%s)', (at) => narrated({
       before: (s) => Promise.resolve(s.h.store.updateTask(s.of, at === 'running' ? { state: 'running' } : { lastAction: `review feedback pending for task #${s.of} — continuing in its saved session` })),
@@ -781,14 +817,16 @@ describe('where the work stands when nothing more will happen to it', () => {
 
   // Owner, 2026-12-05: only money, publishing, deleting, secrets and the project's own red check hold work. Must-fix its
   // review sends nowhere more stand after Briefy's one retry: full-auto takes the work with them as its note.
-  it('takes on full-auto work whose fix round is spent, its must-fix the note — and on a watched dial says nothing (R24)', async () => {
+  // Never past the commit its review read: what came since is a new review's (the review of PR #27, 2026-12-10).
+  it('takes on full-auto work whose fix round is spent, its must-fix the note, never past what its review read — and on a watched dial says nothing (R24)', async () => {
     // The watched twin decides first: the full-auto take's own repo is several git runs behind it.
     const watched = await reviewedOn('auto-edits');
     watched.verdict('');
-    const auto = await reviewedOn('full-auto');
+    const [auto, moved] = [await reviewedOn('full-auto', 'briefy/task-1'), await reviewedOn('full-auto', 'main')];
     auto.verdict('');
-    await vi.waitFor(() => { expect(auto.merged).toEqual([auto.of]); });
-    expect([auto.noted.get(auto.of)?.includes('2 must-fix stand after the fix round'), auto.said()]).toEqual([true, []]);
+    moved.verdict('');
+    await vi.waitFor(() => { expect([auto.merged, moved.said().length]).toEqual([[auto.of], 1]); });
+    expect([auto.noted.get(auto.of)?.includes('2 must-fix stand unfixed'), auto.said(), moved.merged]).toEqual([true, [], []]);
     expect([watched.merged, watched.said()]).toEqual([[], []]);
   });
 

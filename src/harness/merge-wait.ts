@@ -19,6 +19,7 @@ import { findingsOf, paneOf, reviewFinished, runningReview } from './findings.js
 import { fixesWhat, clearedBy, clearNewestAt } from './fix-line.js';
 import { fixesOf } from './review.js';
 import { git } from '../core/git-output.js';
+import { readAtHead } from './proof-conflict.js';
 import { awaitsGoalJudgment } from './goal-check.js';
 import { clearFindings, places, type Standing } from './merge-card.js';
 import { blockingIn, mustFixLine } from './severity.js';
@@ -116,13 +117,14 @@ const carriedBy = (store: Pick<Store, 'tasks' | 'task'>, id: string): readonly T
  *  is still in the hands of (`review-size.ts standsUnchanged`). */
 export const fixOpen = (fix: TaskRow): boolean => !TERMINAL.has(fix.state) && fix.state !== 'dropped';
 
-/** Briefy's one retry is over: the review sends its must-fix nowhere more (no fix, no session round), no fix is on its way,
- *  and each done fix is in the task's branch — a re-check that could not be made leaves it out (`recheck.ts recheckFix`). */
-export const filedNoRound = (e: { readonly fixTaskId: string; readonly inSession?: true | undefined }): boolean => e.fixTaskId === '' && e.inSession !== true;
-export const retryOver = async (cwd: string, store: Store, row: TaskRow, e: Parameters<typeof filedNoRound>[0]): Promise<boolean> => {
+/** The fix round a review filed is over, or never began: no fix task, or one that failed or was dropped. */
+export const roundOver = (stateOf: (id: string) => string | undefined, e: { readonly fixTaskId: string }): boolean => e.fixTaskId === '' || ['failed', 'dropped'].includes(stateOf(e.fixTaskId) ?? '');
+/** Briefy's one retry is over: no session round, its fix round over (`roundOver`), no fix on its way, each done fix in the
+ *  branch — a failed re-check leaves one out (`recheck.ts recheckFix`) — and the branch is the commit the review read. */
+export const retryOver = async (cwd: string, store: Store, row: TaskRow, e: { readonly fixTaskId: string; readonly inSession?: true | undefined }): Promise<boolean> => {
   const fixes = fixesOf(store, row.id), done = fixes.filter((f) => f.state === 'done' && (f.branch ?? '') !== '');
   const carried = async (f: TaskRow): Promise<boolean> => (await git(cwd, ['merge-base', '--is-ancestor', f.branch ?? '', row.branch ?? ''])).ok;
-  return filedNoRound(e) && !fixes.some(fixOpen) && (await Promise.all(done.map(carried))).every(Boolean);
+  return e.inSession !== true && roundOver((id) => taskIn(store, id)?.state, e) && !fixes.some(fixOpen) && (await Promise.all(done.map(carried))).every(Boolean) && await readAtHead(cwd, row);
 };
 
 /** What the fixes against `of` say about merging `row` — null where none holds it back. One still on its way does. So
@@ -221,10 +223,11 @@ export const hostReview = async (store: Store, row: { readonly id: string; reado
 };
 
 /** Ask only about holds the verified snapshot still carries; the final check compares fresh facts with these. */
-export const askCarried = async (reviews: readonly CarriedReview[], asker: Standing['asker'], auto = false): Promise<Result<string, string>> => {
-  // An automatic merge is full-auto's take, which weighed these and carries them as its note (`disposition.ts disposeOf`).
-  for (const review of auto ? [] : reviews) {
-    const standing = await clearFindings({ ...review, asker });
+export const askCarried = async (reviews: readonly CarriedReview[], asker: Standing['asker'], take?: { readonly auto: boolean; readonly weighed: (id: string) => boolean }): Promise<Result<string, string>> => {
+  // An automatic merge is full-auto's take, which weighed its own rows' reviews and carries what stands as its note
+  // (`disposition.ts disposeOf`); a row it carries unweighed still refuses on its must-fix, an unread review let through.
+  for (const review of reviews.filter((r) => take?.auto !== true || !take.weighed(r.id))) {
+    const standing = await clearFindings({ ...review, asker, unread: review.unread && take?.auto !== true });
     if (!standing.ok) return standing;
   }
   return ok('');

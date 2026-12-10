@@ -357,13 +357,14 @@ it.each([
 });
 
 // go-http (2026-12-05): full-auto took work whose review read nothing twice, with that as its note, and the unattended merge
-// refused it again on "is not reviewed". An automatic merge asks nothing its take already weighed — an unread review or a
-// must-fix standing after the fix round; only a merge you asked for asks about either.
-it('lets an automatic merge through an unread review or a standing must-fix, and asks you of both on yours', async () => {
+// refused it again on "is not reviewed". An automatic merge asks nothing its take weighed — an unread review or a must-fix
+// standing on its own row; a row it carries unweighed still refuses on its must-fix; a merge you asked for asks of both.
+it('lets an automatic merge through what its take weighed, refuses an unweighed must-fix, and asks you of both on yours', async () => {
   const unread = { id: '1', label: 'task #1', reads: '/review 1 again buys another', findings: [], unread: true };
   const standing = { ...unread, unread: false, findings: [{ severity: 'must-fix', path: 'a.ts', line: 1, claim: 'x' }] };
-  const said = await Promise.all([askCarried([unread], undefined, true), askCarried([unread], undefined), askCarried([standing], undefined, true), askCarried([standing], undefined)]);
-  expect(said.map((r) => r.ok)).toEqual([true, false, true, false]);
+  const [weighed, unweighed] = [{ auto: true, weighed: () => true }, { auto: true, weighed: () => false }];
+  const said = await Promise.all([askCarried([unread], undefined, weighed), askCarried([unread], undefined, unweighed), askCarried([unread], undefined), askCarried([standing], undefined, weighed), askCarried([standing], undefined, unweighed), askCarried([standing], undefined)]);
+  expect(said.map((r) => r.ok)).toEqual([true, true, false, true, false, false]);
 });
 
 // An interrupted merge must not make a clean checkout out of the owner's hidden changes.
