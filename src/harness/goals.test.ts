@@ -126,34 +126,35 @@ const planningHeld = async () => {
   };
   return { s, asked, added, summaryOnly, answer: (r: PlanResult): void => { answer(r); }, step: (text: string): void => { step?.(text); } };
 };
+/** `body` on a goal whose first planner waits, then the summary command alone planned from your latest words. */
+const plannedAgain = async (body: (p: Awaited<ReturnType<typeof planningHeld>>) => Promise<void>): Promise<void> => {
+  const p = await planningHeld();
+  try {
+    await body(p);
+    await p.summaryOnly();
+  } finally { p.s.goals.stop(); p.s.h.store.close(); }
+};
 const STOPPED = err('worker returned no report or checkpoint');
 it.each<[string, PlanResult]>([
   ['is stopped', STOPPED],
   ['answers from the words it began with', ok(parsePlan('{"tasks":[{"line":"add the Delete all button"},{"line":"add the summary command"}]}') ?? { tasks: [] })],
-])('plans again from your latest words when its planner %s after you added some', async (_name, first) => {
-  const p = await planningHeld();
-  try {
-    p.added();
-    p.answer(first);
-    await p.summaryOnly();
-  } finally { p.s.goals.stop(); p.s.h.store.close(); }
-});
+])('plans again from your latest words when its planner %s after you added some', (_name, first) => plannedAgain((p) => {
+  p.added();
+  p.answer(first);
+  return Promise.resolve();
+}));
 // …and under your pause it asks its planner nothing more until you resume it, and says it waits: a step the planner said
 // after your pause leaves it on no planning list (the review of PR #29).
-it('asks its planner nothing more while you pause it, then plans from your latest words when you resume', async () => {
-  const p = await planningHeld();
-  try {
-    expect(p.s.goals.pause('g1').ok).toBe(true);
-    p.added();
-    p.step('reading the code');
-    p.answer(STOPPED);
-    await p.s.goals.whenIdle?.();
-    const news = p.s.h.seen.filter((e) => e.type === 'goal.planning' || e.type === 'goal.waiting');
-    expect([p.asked.length, p.s.started.length, news.at(-1)?.type]).toEqual([1, 0, 'goal.waiting']);
-    expect(p.s.goals.unpause('g1').ok).toBe(true);
-    await p.summaryOnly();
-  } finally { p.s.goals.stop(); p.s.h.store.close(); }
-});
+it('asks its planner nothing more while you pause it, then plans from your latest words when you resume', () => plannedAgain(async (p) => {
+  expect(p.s.goals.pause('g1').ok).toBe(true);
+  p.added();
+  p.step('reading the code');
+  p.answer(STOPPED);
+  await p.s.goals.whenIdle?.();
+  const news = p.s.h.seen.filter((e) => e.type === 'goal.planning' || e.type === 'goal.waiting');
+  expect([p.asked.length, p.s.started.length, news.at(-1)?.type]).toEqual([1, 0, 'goal.waiting']);
+  expect(p.s.goals.unpause('g1').ok).toBe(true);
+}));
 
 const session = (answer: string, profile?: Profile): GoalSession => runnerOn(bootHarness(), answer, profile);
 
