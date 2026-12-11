@@ -319,7 +319,8 @@ describe('the picker — chips for the roles, `✔` in the green on the current,
   const f = (): FrameInput => on({ fronts: frontList() }, { picking: true });
 
   it('at 120x40 and at 80x24: the roles as chips, how the rows are paid for once over them, the model and its tick', () => {
-    const body = ['  briefy   tester   worker   reviewer', '', ' your plans', ' ❯ 1. small ✔', '   2. big', ''];
+    // With no model on this machine listed, its one offer row closes the list (outside first-run test, 2026-12-11).
+    const body = ['  briefy   tester   worker   reviewer', '', ' your plans', ' ❯ 1. small ✔', '   2. big', '', ' on this machine · free', '   3. Ollama · get a model on this machine', ''];
     for (const size of [WIDE, NARROW]) {
       const dialog = boxOf(at(f(), size));
       const keys = [' ↵ choose · / search · pgup/pgdn page · tab role · esc close'];

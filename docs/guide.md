@@ -286,7 +286,8 @@ Codex can run on your ChatGPT plan through OpenAI's Sign in with ChatGPT (`brief
 your plan only once OpenAI has issued the token. Where OpenAI turns the sign-in down, Briefy asks once more in the same
 tab, as OpenAI's page for apps says to, and OpenAI's page then says why: a plan that apps may not use (a Free plan, when
 this was tried) ends there, and nothing is kept. Local models on
-Ollama and any OpenAI-compatible server (`/model add <name> <url>`) work too. `/model` opens the picker, one
+Ollama and any OpenAI-compatible server (`/model add <name> <url>`) work too; they answer the chat, not workers. Until
+Ollama lists a pulled model, Briefy's picker ends with one row that says how to get one. `/model` opens the picker, one
 tab per role; `/models` prints every model and what each role runs on, including the model smaller tasks run on;
 `/role reviewer <model>` changes one.
 

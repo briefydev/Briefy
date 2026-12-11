@@ -162,8 +162,15 @@ export const pickTarget = (fronts: FrontListResult, pickFor: number, shown?: rea
  *  its models' rows already. */
 export const keyOffers = (fronts: FrontListResult): NonNullable<FrontListResult['keys']> => (fronts.keys ?? []).filter((k) => k.state !== 'on' || k.refused === true);
 
-/** Every row the picker walks: the models, then the keys it offers. */
-export const pickerRows = (fronts: FrontListResult): number => fronts.fronts.length + keyOffers(fronts).length;
+/** **A model on this machine, offered** (outside first-run test, 2026-12-11: no local row showed unless Ollama already ran
+ *  a pulled model): while no Ollama model is listed, one row under the keys says how to get one; once one is pulled, its
+ *  models are the rows. `local` is a search's word on it (`picker-search.ts`), which reads the whole list. */
+export type PickerList = FrontListResult & { readonly local?: boolean };
+export const LOCAL_OFFER = { label: 'Ollama · get a model on this machine', steps: 'install Ollama from ollama.com and `ollama pull` a model; it shows in /model once pulled · /model add <name> <url> adds another server' } satisfies { readonly label: string; readonly steps: string };
+export const localOffered = (fronts: PickerList): boolean => fronts.local ?? !fronts.fronts.some((f) => f.id.startsWith('ollama:'));
+
+/** Every row the picker walks: the models, then the keys it offers, then a model on this machine where none is listed. */
+export const pickerRows = (fronts: PickerList): number => fronts.fronts.length + keyOffers(fronts).length + (localOffered(fronts) ? 1 : 0);
 
 /** Where the picker's bar is: the walked position when the arrows have moved, else the row with the tick (`currentOf`)
  *  (frame, reader and keymap all read this one — a bar the reader cannot see broke screen-reader parity, R20 review). */
