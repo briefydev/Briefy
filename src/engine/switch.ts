@@ -112,7 +112,7 @@ export const landed = (s: Session, a: Attachment, carried: readonly Question[], 
   const before = s.state();
   s.reattach(a, o);
   s.setExtra((x) => ({ ...x, waiting: a.waiting ?? [] }));
-  showUpdate(s, a.update);
+  showUpdate({ setExtra: s.setExtra, focused: () => s.state().ui.focused }, a.update);
   for (const e of a.tail) s.event(e, { replayed: true });
   s.dispatch({ type: 'local.reopen', older: a.older === true });
   restored(s, a, carried);

@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { UI } from '../core/budgets.js';
 import { emptyExtra, type Extra } from '../ui/live.js';
-import { showUpdate } from './update-shown.js';
+import { showUpdate, updateSeen } from './update-shown.js';
 import { asStamped } from '../core/events.js';
 import { clickOn, mount } from './drive-fixture.js';
 import { until } from './loop-fixture.js';
@@ -39,7 +39,8 @@ describe('the update pill in a running client', () => {
     vi.useFakeTimers();
     try {
       let x: Extra = emptyExtra;
-      const s = { setExtra: (f: (e: Extra) => Extra): void => { x = f(x); } };
+      let focused = true;
+      const s = { setExtra: (f: (e: Extra) => Extra): void => { x = f(x); }, focused: () => focused };
       const updated = { kind: 'updated' as const, version: '0.2.0', how: '' };
       showUpdate(s, updated);
       vi.advanceTimersByTime(UI.toastMs - 1);
@@ -54,6 +55,16 @@ describe('the update pill in a running client', () => {
       expect(x.update).toEqual(out);
       showUpdate(s, undefined);
       expect(x.update).toEqual(out);
+      // Come while the window was away, its time starts when the window has the keys again (VS Code's toasts wait so).
+      focused = false;
+      const later = { kind: 'updated' as const, version: '0.4.0', how: '' };
+      showUpdate(s, later);
+      vi.advanceTimersByTime(UI.toastMs * 10);
+      expect(x.update).toEqual(later);
+      focused = true;
+      updateSeen();
+      vi.advanceTimersByTime(UI.toastMs);
+      expect(x.update).toBeNull();
     } finally { vi.useRealTimers(); }
   });
 });
