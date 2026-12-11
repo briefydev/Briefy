@@ -79,11 +79,11 @@ type OnBase = NonNullable<Extract<Stamped, { type: 'task.alert' }>['onBase']>;
 /** How many events back a task's take over its newest verdict is looked for. */
 const TAKE_READ = 20;
 /** **Where the newest verdict's only red was already red on the base** (`recourse.ts unrelated`): the take said so after
- *  that verdict, on its alert. Undefined where it did not, or where the store cannot say. */
+ *  that verdict, on its alert. Undefined where it did not, or where the store cannot say. Read newest first: the store gives oldest first. */
 export const onBaseOf = (store: Pick<Store, 'events'>, taskId: string): OnBase | undefined => {
   const read = store.events(taskId, TAKE_READ, ['task.verified', 'task.alert']);
   if (!read.ok) return undefined;
-  for (const e of read.value) {
+  for (const e of [...read.value].reverse()) {
     if (e.type === 'task.verified') return undefined;
     if (e.type === 'task.alert' && e.onBase !== undefined) return e.onBase;
   }
