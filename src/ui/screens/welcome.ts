@@ -18,13 +18,17 @@ export const WELCOME: readonly Welcome[] = [
   { text: '/ commands · ? keys · ^A ? chords · ⇧⇥ profile' },
 ];
 
-/** What the first open says of the dial a new folder starts on (`shadow.ts DEFAULT_PROFILE`, README "Get started"). */
-export const FULL_AUTO = 'a new folder starts on full-auto · before its first push it asks how done work goes to GitHub · ⇧⇥ changes it';
+/** What the first open says of the dial a new folder starts on (`shadow.ts DEFAULT_PROFILE`, README "Get started"), and
+ *  the key that turns it. One row of the 49 columns an 80x24 pane has: its first form took three, and the card's
+ *  greeting and `ready:` went off the top of a new user's pane with nothing installed (e163, 2026-12-11). */
+export const FULL_AUTO = 'full-auto (⇧⇥) · asks before its first push';
 
 /** The welcome card (Zellij's rule: one question, Enter takes the default): what is already ready, and the one
  *  choice — watch the dry run, or skip it. Nothing is asked that a default can answer. Its two keys are offered only
  *  while nothing above it takes them (`held`): on the first open the CLI picker said `↵ choose` over `⏎ watch a
- *  one-minute dry run`, and Enter chose a CLI (walk 2, 2026-11-28). They are there the moment the picker is answered. */
+ *  one-minute dry run`, and Enter chose a CLI (walk 2, 2026-11-28). They are there the moment the picker is answered.
+ *  No blank row stands above them: their key column sets them apart, and the card is the height that fit an 80x24 pane
+ *  before the dial's line joined it — the room keeps its newest rows, so a taller card loses its top. */
 const welcomeCard = (found: readonly string[], o: { readonly held?: boolean; readonly signedOut?: string } = {}): readonly Welcome[] => [
   { text: 'Hi — I am Briefy. Brief me once: I plan, run your coding agents, review and merge.', ink: 't1' },
   // The first of `found` is the model (`tour-routes.ts offered`). A CLI its own status calls signed out is not ready, and
@@ -34,7 +38,6 @@ const welcomeCard = (found: readonly string[], o: { readonly held?: boolean; rea
   // Said before the first merge, not after it (outside test, 2026-12-11): on full-auto, work on GitHub goes out unasked.
   { text: FULL_AUTO, ink: 't3' },
   ...(o.held === true ? [] : [
-    { text: '' },
     { key: '⏎', text: 'watch a one-minute dry run first — free, on a throwaway repo, nothing of yours touched' },
     { key: 'esc', text: 'skip it and type your own task' },
   ]),
