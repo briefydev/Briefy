@@ -35,12 +35,14 @@ const open = (size: { readonly cols: number; readonly rows: number }) => {
   const key = (flags: Partial<KeyFlags>): void => { for (const c of routeKey(s.keyContext('', { ...NO_KEYS, ...flags }))) run(c); };
   const frame = (): readonly string[] => cockpitScreen(cockpitFrom(s.frame())).rows.map((r) => r.cells.map((c) => c.text).join(''));
   const atTop = () => ({ pick: s.state().ui.pick, visible: frame().some((row) => row.includes('model-00')) });
+  /** Whether a row with `text` is drawn — under the bar, with `barred`. */
+  const shows = (text: string, barred = false): boolean => frame().some((row) => row.includes(text) && (!barred || row.includes('❯')));
   const click = (x: number, y: number): void => {
     const cell = `${String(x + 1)};${String(y + 1)}`;
     mouse(`\u001b[<0;${cell}M`);
     mouse(`\u001b[<0;${cell}m`);
   };
-  return { s, mouse, click, key, frame, taken, atTop };
+  return { s, mouse, click, key, frame, taken, atTop, shows };
 };
 
 /** Whether a dialog wears its scroll mark: its right border drawn heavy (`dialog-box.ts`). Read right of the sidebar,
@@ -49,18 +51,19 @@ const open = (size: { readonly cols: number; readonly rows: number }) => {
 const PAST_SIDEBAR = 40;
 const marked = (rows: readonly string[]): boolean => rows.some((row) => row.includes(MARK.whole, PAST_SIDEBAR));
 
+/** The last row: after 45 models and the key offer, the model on this machine, offered where none is listed (2026-12-11). */
+const LAST = 46;
+
 describe.each([{ cols: 80, rows: 24 }, { cols: 120, rows: 35 }])('a tall model picker at $cols × $rows', (size) => {
   it('wheel reaches every API row and key offer, clamps at either end, and leaves the model unchanged', () => {
-    const { s, mouse, frame, taken, atTop } = open(size);
+    const { s, mouse, frame, taken, atTop, shows } = open(size);
     const paneScroll = s.state().ui.cockpit;
-    expect(frame().some((row) => row.includes('model-44'))).toBe(false);
+    expect(shows('model-44')).toBe(false);
     expect(marked(frame())).toBe(true);
     for (let i = 0; i < 30; i += 1) mouse('\u001b[<65;40;8M');
     // The last row is the model on this machine, offered where none is listed (2026-12-11).
-    expect(s.state().ui.pick).toBe(46);
-    expect(frame().some((row) => row.includes('model-44'))).toBe(true);
-    expect(frame().some((row) => row.includes('+ Last API key'))).toBe(true);
-    expect(frame().some((row) => row.includes('Ollama · get a model'))).toBe(true);
+    expect(s.state().ui.pick).toBe(LAST);
+    expect([shows('model-44'), shows('+ Last API key'), shows('Ollama · get a model')]).toEqual([true, true, true]);
     expect(taken).toEqual([]);
     expect(s.state().ui.cockpit).toEqual(paneScroll);
     expect(s.state().extra.fronts?.fronts[0]?.selected).toBe(true);
@@ -69,16 +72,15 @@ describe.each([{ cols: 80, rows: 24 }, { cols: 120, rows: 35 }])('a tall model p
   });
 
   it('page keys and Home/End keep the highlighted choice visible, including after an arrow step', () => {
-    const { s, key, frame, atTop } = open(size);
+    const { s, key, atTop, shows } = open(size);
     key({ pageDown: true });
     expect(s.state().ui.pick).toBeGreaterThan(0);
     key({ end: true });
-    expect(s.state().ui.pick).toBe(46);
-    expect(frame().some((row) => row.includes('Ollama · get a model') && row.includes('❯'))).toBe(true);
+    expect([s.state().ui.pick, shows('Ollama · get a model', true)]).toEqual([LAST, true]);
     key({ upArrow: true });
-    expect(frame().some((row) => row.includes('+ Last API key') && row.includes('❯'))).toBe(true);
+    expect(shows('+ Last API key', true)).toBe(true);
     key({ upArrow: true });
-    expect(frame().some((row) => row.includes('model-44') && row.includes('❯'))).toBe(true);
+    expect(shows('model-44', true)).toBe(true);
     key({ pageUp: true });
     expect(s.state().ui.pick).toBeLessThan(44);
     key({ home: true });

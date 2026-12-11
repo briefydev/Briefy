@@ -10,7 +10,7 @@ import { cliAnswers } from './cli-judge.js';
 import type { Candidate } from './index.js';
 
 /** How long the pick waits on the word (measured: 3 s on a warm plan login, 12 ms to "Not logged in"); a slower model is said so. */
-export const PROOF_MS = 20_000;
+const PROOF_MS = 20_000;
 const QUESTION = 'Reply with the single word ok.';
 
 type Seams = { readonly cli?: typeof cliAnswers };
