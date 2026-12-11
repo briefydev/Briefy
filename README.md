@@ -66,10 +66,10 @@ changes the answer, and `briefy doctor` says it. Say `never push` to keep merges
 
 | Mode | What it does |
 |---|---|
-| `manual` | every side effect asks |
-| `auto-edits` | edits and safe shell commands run in the task's own worktree; the rest asks |
-| `full-auto` | runs and asks nobody; a worker's own outward reach still waits for you |
-| `plan` | read only; produces a plan you approve |
+| `manual` | every edit, command and outside action asks you first |
+| `auto-edits` | edits and safe commands run in the task's own worktree · the rest asks first |
+| `full-auto` | runs without asking · actions outside the project wait for you · on GitHub, Briefy pushes, opens the PR and merges it |
+| `plan` | read only · makes a plan for you to approve |
 
 ## How it works
 
