@@ -143,6 +143,20 @@ describe('the repo’s explicit CLI chat choice', () => {
     expect(h.store.tasks()).toEqual(before);
   });
 
+  it('holds a line with an API key in it before it is stored, steered or sent, and sends it only on your word', async () => {
+    const { front, h, requests } = choosing(liveConfig({ ...DEFAULT_CONFIG, planChat: true, ownCalls: { '/a': 'off' } }, () => Promise.resolve()));
+    const key = `sk-proj-${'xY_7-'.repeat(8)}`;
+    const take = vi.spyOn(h.store, 'takeRequest');
+    const ask = vi.spyOn(h.asker, 'ask').mockResolvedValueOnce('Don’t send it').mockResolvedValueOnce('Send the line anyway');
+    expect(turnText(await front.run(`use ${key} for the tests`))).toContain('Not sent');
+    expect(turnText(await front.run(key, { door: 'remote' }))).toContain('Keys are kept at the terminal');
+    expect(await front.steer(key)).toBe(false);
+    expect([requests.length, take.mock.calls.length, ask.mock.calls.length]).toEqual([0, 0, 1]);
+    expect(JSON.stringify(h.seen)).not.toContain(key);
+    await front.run(`use ${key} for the tests`);
+    expect([requests.length, ask.mock.calls.length]).toEqual([1, 2]);
+  });
+
   it('uses one durable boundary for direct named retries and gives each unnamed call its own UUID', async () => {
     // The old way, said off: own calls are on by default since the owner's decision 1 (2026-11-16).
     const { front, h, requests } = choosing(liveConfig({ ...DEFAULT_CONFIG, planChat: true, ownCalls: { '/a': 'off' } }, () => Promise.resolve()));

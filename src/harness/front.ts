@@ -14,7 +14,7 @@ import { keptFor as kept } from './team-rule.js';
 import { taskIn } from '../memory/store.js';
 import { calledOf, chooseFront, cliChoice, cliInstallation, listCandidates, planInstallation, selectFront, startingFront } from '../providers/front.js';
 import { refitOnKeys, stopPlanChat } from './front-refit.js';
-import { candidates, forOwnPrompts, type Candidate, type CandidateContext } from '../providers/index.js';
+import { candidates, forOwnPrompts, keyHeld, keysIn, type Candidate, type CandidateContext } from '../providers/index.js';
 import { acpInstallation } from '../providers/acp.js';
 import { chosenFirst, rungsOf, type Bill, type Rung } from './ladder.js';
 import { goalDoors, isGoalId, OWN_CALLS_ROUTED } from './goal-doors.js';
@@ -338,7 +338,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
     settings: { line: async (line) => saidIn(await command(o, front, line)), fleet: o.fleet },
     join: requests.join,
     holdsRequest: requests.holds,
-    run: (input, opts = {}) => requests.run({ ref: opts.ref ?? randomUUID(), input }, opts.signal, (caller) => {
+    run: (input, opts = {}) => keyHeld(input, { ...(doorOf(opts) === 'remote' ? {} : { ask: (text, options, outcomes) => asker.ask(text, options, { kind: 'question', outcomes }) }), keep: (spec, key) => o.keys?.keep(spec, key) ?? Promise.resolve(err('API keys are the daemon’s to keep — this boot holds none')) }).then((held) => held !== null ? local(o, `t${String(n += 1)}`, { kind: 'command', input: held.input, answer: () => held.said }).then((r) => (r.ok ? ok({ ...r.value, filed: [] }) : r)) : requests.run({ ref: opts.ref ?? randomUUID(), input }, opts.signal, (caller) => {
       opts = { ...opts, signal: caller };
       const kind = forcedKind(input, opts.as);
       // Before delegation, not after it (M16 16.0). "what model are you running on" is a question about Briefy,
@@ -369,7 +369,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
         o.ahead?.(input);
         return onLine(kind, input, { tab: opts.context, ...(caller.request === undefined ? {} : { parent: caller.request }) });
       }, { input, from: opts.from });
-    }),
+    })),
     // **News is never a turn of the conversation's, nor a model's** (front-door E3): in the 24 h to 2026-10-27 13:00, 129
     // news turns held the lane for 22 min, every line typed meanwhile behind them. It is said as it is — each line
     // already names its next command, `/resume 7`, `/merge 7` — and the next line typed carries it in its state
@@ -385,7 +385,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
       asides.follow();
     },
     // A line the answer took is the owner's too: a goal that answer files carries it (task row 102's review).
-    steer: (input) => steeredKept({ provider: session.provider, live: inFlight !== null && turnKind === 'chat' }, input, (said) => (turnLine = `${turnLine}\n${said}`)),
+    steer: (input) => keysIn(input).length > 0 ? Promise.resolve(false) : steeredKept({ provider: session.provider, live: inFlight !== null && turnKind === 'chat' }, input, (said) => (turnLine = `${turnLine}\n${said}`)),
     cancel: (why, only) => {
       // Esc reaches a `+` line too; a move (`/clear`, the folder grown into a repo) never stops the line that grew it.
       const boxed = typeof why === 'object' ? 0 : boxes.stop(only);
