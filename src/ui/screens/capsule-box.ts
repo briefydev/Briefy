@@ -1,10 +1,11 @@
 // **The capsule's glass** (`capsule.ts`, the owner's design 2026-10-13): `+`'s box as one floating bar of frosted glass —
-// the usage card's rounded rim (`glass-box.ts`): a lit top edge, quiet sides and foot, the body on the `raise` ground and
-// a column of shadow down its right side — centred over the screen, with its status line under it on the screen's own
-// ground. It stands where its tallest state fits, so the panel grows down out of the bar and never moves it.
+// the usage card's rounded rim (`glass-box.ts`): a lit top edge, quiet sides and foot, the body on the `raise` ground —
+// centred over the screen, with its status line under it on the screen's own ground. It stands where its tallest state
+// fits, so the panel grows down out of the bar and never moves it. No shadow column: on a terminal whose own ground is
+// lighter than `sink` it read as a black bar stuck to the rim (the owner, 2026-12-11).
 //
 //     ╭──────────────────────────────────────────────╮
-//     │ ◆ Briefy ⌄ │ fix the login redirect loop▌  ↵ │
+//     │ ◆ Briefy ⌄  fix the login redirect loop▌   ↵ │
 //     ╰──────────────────────────────────────────────╯
 //       ‹ opus-5-5 › · medium · ▸ you merge
 //
@@ -30,16 +31,14 @@ const INSET = 2;
 const SIDES = 2;
 /** The rim and the foot. */
 const EDGES = 2;
-/** The shadow's one column. */
-const SHADOW = 1;
 /** The bar stands a little above the middle — where the eye already is — as a launcher's does. */
 const LIFT = 0.3;
 
 /** Where the glass lands, its rows and the rows under it: centred across, its top where the tallest state fits. */
 const placed = (m: Modal, cap: Capsule, where: Where): { readonly glass: Rect; readonly under: Rect } => {
   const { held, size } = where;
-  const w = Math.min(size.cols - SHADOW, cap.width + INSET * SIDES);
-  const x = Math.max(0, Math.floor((size.cols - w - SHADOW) / SIDES));
+  const w = Math.min(size.cols, cap.width + INSET * SIDES);
+  const x = Math.max(0, Math.floor((size.cols - w) / SIDES));
   const y = held.y + Math.max(0, Math.min(Math.floor(held.h * LIFT), held.h - cap.tallest));
   const h = Math.min(held.y + held.h - y, m.cells.length + EDGES);
   const below = Math.max(0, Math.min(cap.under.length, held.y + held.h - y - h));
@@ -64,7 +63,6 @@ export const drawCapsule = (canvas: Canvas, m: Modal, cap: Capsule, where: Where
   const { x, y, w, h } = glass;
   if (w <= 0 || h <= 0) return glass;
   const last = x + w - 1;
-  if (last + SHADOW < where.size.cols) canvas.ground({ x: last + SHADOW, y: y + 1, w: SHADOW, h: h - 1 }, 'sink');
   wipe(canvas, { x: x + 1, y: y + 1, w: w - SIDES, h: h - EDGES }, 'raise');
   canvas.put(x, y, [{ ink: 'sheen', text: `╭${'─'.repeat(w - SIDES)}╮` }], w);
   canvas.put(x, y + h - 1, [{ ink: 'track', text: `╰${'─'.repeat(w - SIDES)}╯` }], w);
@@ -78,7 +76,7 @@ export const drawCapsule = (canvas: Canvas, m: Modal, cap: Capsule, where: Where
   cap.under.slice(0, under.h).forEach((cells, i) => {
     canvas.put(x + INSET, under.y + i, cells, w - INSET);
   });
-  return { x, y, w: w + SHADOW, h: h + under.h };
+  return { x, y, w, h: h + under.h };
 };
 
 /** What the pointer is on: a row — its index over the glass's rows then those under it, and the column from where its

@@ -316,13 +316,13 @@ describe('the cockpit, driven', () => {
   it('+ opens an empty task line that says who does it and how the work comes back', async () => {
     const { term, app, frame } = await atPlus();
     const open = frame().join('\n');
-    expect(open).toContain('◆ Briefy ⌄ │');
+    expect(open).toContain('◆ Briefy ⌄  ');
     expect(open).toContain('one line — what should be done');
     expect(open).toContain('▸ you merge');
     // Nothing typed is nothing to file: the box stays, and says what it wants.
     term.feed('\r');
     app.flush();
-    expect(frame().join('\n')).toContain('◆ Briefy ⌄ │');
+    expect(frame().join('\n')).toContain('◆ Briefy ⌄  ');
     expect(frame().join('\n')).toContain('type what the task is');
     app.quit();
   });
@@ -399,7 +399,7 @@ describe('the cockpit, driven', () => {
     expect(frame()[0] ?? '').not.toContain('#…');
     expect(f).toContain('that is a command; type it in the composer');
     // In place: the box is still up, with what was typed still in it.
-    expect(f).toContain('◆ Briefy ⌄ │ /model');
+    expect(f).toContain('◆ Briefy ⌄  /model');
     app.quit();
   });
 

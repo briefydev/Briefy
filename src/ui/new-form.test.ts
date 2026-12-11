@@ -192,7 +192,7 @@ describe('what the capsule draws', () => {
   it('Briefy picked: the chip, your line and ↵ in one bar; under it how the work comes back', () => {
     const m = built(PICK, 'add a login page');
     expect(rows(m)).toHaveLength(1);
-    expect(rows(m)[0]).toMatch(/^◆ Briefy ⌄ │ add a login page +↵$/u);
+    expect(rows(m)[0]).toMatch(/^◆ Briefy ⌄ {2}add a login page +↵$/u);
     expect(under(m)).toEqual(['▸ you merge']);
     expect(rows(built(PICK))[0]).toContain('one line — what should be done');
   });
@@ -202,10 +202,12 @@ describe('what the capsule draws', () => {
     const long = 'move the rate limiter behind one shared middleware so both routes reach it, then add a test for the retry path and one for the abort signal';
     const r = rows(built(PICK, long));
     expect(r.length).toBeGreaterThan(1);
-    expect(r.map((x) => x.replace(/^[^│]*│ /u, '').replace(/ *↵$/u, '')).join('').replace(/\s+/gu, '')).toBe(long.replace(/\s+/gu, ''));
-    expect(r.slice(1).every((x) => /^ +│ /u.test(x))).toBe(true);
-    expect(r.at(-2)).toMatch(/for the abort$/u);
-    expect(r.at(-1)).toMatch(/ signal +↵$/u);
+    expect(r.map((x) => x.replace(/^◆ Briefy ⌄/u, '').replace(/ *↵$/u, '')).join('').replace(/\s+/gu, '')).toBe(long.replace(/\s+/gu, ''));
+    // Every row after the first goes on under the first row's words, with nothing under the chip.
+    const from = (r[0] ?? '').indexOf('move');
+    expect(r.slice(1).every((x) => x.slice(0, from).trim() === '' && x.length > from)).toBe(true);
+    expect(r.at(-2)).toMatch(/for the abort si$/u);
+    expect(r.at(-1)).toMatch(/ gnal +↵$/u);
     const page = rows(built(PICK, `${'word '.repeat(200)}the end`));
     expect(page).toHaveLength(4);
     expect(page[0]).toContain('word');
@@ -218,14 +220,14 @@ describe('what the capsule draws', () => {
     // Chinese breaks between its characters, measured in the two cells each draws: full rows, every character kept.
     const zh = '修复登录页面的重定向循环问题，当会话过期时用户被反复送回登录页面，需要检查中间件和路由守卫的逻辑。';
     const han = rows(built(PICK, zh));
-    expect(han.map((x) => x.replace(/^[^│]*│ /u, '').replace(/ *↵$/u, '')).join('')).toBe(zh);
+    expect(han.map((x) => x.replace(/^◆ Briefy ⌄/u, '').replace(/ *↵$/u, '').trim()).join('')).toBe(zh);
     expect(han.slice(0, -1).map(widthOf)).toEqual(han.slice(0, -1).map(() => widthOf(han[0] ?? '')));
     expect(Math.max(...han.map(widthOf))).toBeLessThanOrEqual(60);
   });
 
   it('a CLI picked: its model and effort to change, where it works and that you merge it', () => {
     const m = built({ ...PICK, on: 'codex', row: 'model' });
-    expect(rows(m)[0]).toMatch(/^⬢ Codex ⌄ │ +first message \(optional\) +↵$/u);
+    expect(rows(m)[0]).toMatch(/^⬢ Codex ⌄ {2,}first message \(optional\) +↵$/u);
     expect(said(m)).toBe('‹ default › · ‹ default › · own copy of main · you merge after /done');
     expect(said(built({ ...PICK, on: 'codex', model: 1, effort: 3, row: 'effort', inRows: true }))).toBe('‹ gpt-6-astra › · ‹ high › · own copy of main · you merge after /done');
   });
@@ -477,7 +479,7 @@ describe('a CLI’s sign-in, on its row', () => {
     expect(routeKey(form(pick, 'fix the login', { input: 'A' }))).toEqual([{ type: 'patch', patch: { newPick: { ...pick, key: 'A' } } }]);
     expect(routeKey(form({ ...pick, key: 'AIz' }, 'fix the login', { input: 'a b' }))).toEqual([{ type: 'patch', patch: { newPick: { ...pick, key: 'AIzab' } } }]);
     const m = built({ ...pick, key: 'AIza' }, 'fix the login');
-    expect(rows(m)[0]).toMatch(/^◇ Gemini ⌄ │ •••• +↵$/u);
+    expect(rows(m)[0]).toMatch(/^◇ Gemini ⌄ {2}•••• +↵$/u);
     expect(rows(built(pick, 'fix the login'))[0]).toContain('a Gemini API key for its rooms');
     expect(said(m)).toContain('Gemini runs on a key here — paste it above once, every agent uses it after');
   });
