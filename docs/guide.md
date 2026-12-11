@@ -203,8 +203,10 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   also land work: on that default, or once you switch it back on for a repo after moving the dial (↵ on full-auto in the dial, or `/mode full-auto` typed yourself;
   no card asks, and the chat, an agent or a script only moves the dial), Briefy merges a worker's task or planned work by
   itself when its checks and review pass; until then finished work waits for your `/merge`. With `origin` on GitHub,
-  `gh` signed in and the merge queue off, it pushes the branch, opens a pull request and merges that on GitHub, unless
-  branch protection holds it; say `never push` first and it merges only on your machine.
+  `gh` signed in and the merge queue off, it asks once, before the repo's first push, how finished work goes out: `pr`
+  opens pull requests that you merge, `merge` also merges them on GitHub once GitHub's own CI is green (never with no CI,
+  and never past branch protection), and `local` merges only on your machine. `/github pr|merge|local` changes it and
+  `briefy doctor` shows it; say `never push` and it merges only on your machine.
   `/effort low…max` trades speed for care. `/tests on` has another model write failing tests before a
   worker builds (off by default). `/review off` skips the review.
 - **Steer while it runs.** For **Add rate limiting to the upload route** (#3), use `/tell 3 <words>`, `/pause 3`,

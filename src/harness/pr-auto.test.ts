@@ -15,6 +15,7 @@ import { recording } from './fixture.js';
 import type { Gh } from './gh.js';
 import type { Profile } from './modes.js';
 import { createPrRoad } from './pr-auto.js';
+import type { Publishing, PublishingDoor } from '../core/config.js';
 import { publicationService } from './pr-publication-fixture.js';
 import { publishRepo } from './publish-repo.js';
 import { answering, bareOrigin, git, prLines, readyTask } from './task-fixture.js';
@@ -23,7 +24,7 @@ const GITHUB = 'https://github.com/owner/dashboard.git';
 
 /** The road on full-auto for a ready task's repo, and every call it made to GitHub, which answers yes to each. Cards
  *  are answered yes, or — given an asker — left to whoever answers that one. */
-const fullAuto = (r: Awaited<ReturnType<typeof readyTask>>, own?: { readonly asker: Asker; readonly bus: EventBus; readonly dial?: Profile; readonly gh?: (args: readonly string[]) => Promise<Result<string, string>> | null }): { readonly gh: Gh; readonly road: ReturnType<typeof createPrRoad>; readonly asked: readonly string[] } => {
+const fullAuto = (r: Awaited<ReturnType<typeof readyTask>>, own?: { readonly asker: Asker; readonly bus: EventBus; readonly dial?: Profile; readonly publishing?: PublishingDoor; readonly gh?: (args: readonly string[]) => Promise<Result<string, string>> | null }): { readonly gh: Gh; readonly road: ReturnType<typeof createPrRoad>; readonly asked: readonly string[] } => {
   const { asker, bus } = own ?? answering('yes');
   const asked: string[] = [];
   const service = publicationService();
@@ -35,11 +36,60 @@ const fullAuto = (r: Awaited<ReturnType<typeof readyTask>>, own?: { readonly ask
     git(r.repo, ['remote', 'add', 'origin', GITHUB]);
     return Promise.resolve(ok(''));
   };
-  const road = createPrRoad({ store: r.store, bus, asker, curator: createCurator(r.store, bus, r.repo), cwd: r.repo, repo: r.repo, dial: () => own?.dial ?? 'full-auto', auto: () => true, start: () => undefined, everyMs: 3_600_000, gh });
+  const road = createPrRoad({ store: r.store, bus, asker, curator: createCurator(r.store, bus, r.repo), cwd: r.repo, repo: r.repo, dial: () => own?.dial ?? 'full-auto', auto: () => true, start: () => undefined, everyMs: 3_600_000, gh, ...(own?.publishing === undefined ? {} : { publishing: own.publishing }) });
   return { road, asked, gh };
 };
 
+/** An origin on GitHub that a push reaches: a bare repo stands in for it. */
+const onGitHub = (repo: string): void => {
+  git(repo, ['config', `url.${bareOrigin(repo)}.insteadOf`, GITHUB]);
+  git(repo, ['remote', 'set-url', 'origin', GITHUB]);
+  git(repo, ['push', '-q', 'origin', 'main']);
+};
+
+/** A folder's `/github` word, held here: what it says now, and every word kept. */
+const door = (said: Publishing | null): PublishingDoor & { readonly kept: Publishing[] } => {
+  let now = said;
+  const kept: Publishing[] = [];
+  return { kept, now: () => Promise.resolve(now), keep: (w) => { kept.push(w); now = w; return Promise.resolve(); } };
+};
+
 describe('the full-auto road', () => {
+  // The owner, 2026-12-11: an outside test saw full-auto push, open a PR and merge on GitHub unasked. Asked once per repo.
+  it.each([
+    { answer: 'keep local', kept: ['local'], pr: false, ok: true },
+    { answer: 'open PRs', kept: ['pr'], pr: true, ok: true },
+    { answer: 'later, maybe', kept: [], pr: false, ok: false },
+  ])('asks before the first push how work goes to GitHub, and on "$answer" keeps $kept', async ({ answer, kept, pr, ok: done }) => {
+    const r = await readyTask();
+    onGitHub(r.repo);
+    const bus = createBus(), asker = createAsker(bus), publishing = door(null);
+    const { road, asked } = fullAuto(r, { asker, bus, publishing });
+    try {
+      const merged = road.merge(r.id, {});
+      await vi.waitFor(() => { expect(asker.pending().map((c) => c.options)).toEqual([['open PRs', 'merge', 'keep local']]); });
+      asker.answer(asker.pending()[0]?.questionId ?? '', answer, 'owner');
+      const r2 = await merged;
+      expect([r2.ok, publishing.kept, asked.some((a) => a.startsWith('pr create'))]).toEqual([done, kept, pr]);
+      if (!r2.ok) expect(r2.error).toBe('not published — how work goes to GitHub here is not answered: /github pr, merge or local');
+    } finally {
+      await road.stop();
+    }
+  });
+
+  it('asks nothing where the repo said already', async () => {
+    const r = await readyTask();
+    onGitHub(r.repo);
+    const bus = createBus(), asker = createAsker(bus);
+    const { road, asked } = fullAuto(r, { asker, bus, publishing: door('pr') });
+    try {
+      expect((await road.merge(r.id, {})).ok).toBe(true);
+      expect([asker.pending(), asked.some((a) => a.startsWith('pr create'))]).toEqual([[], true]);
+    } finally {
+      await road.stop();
+    }
+  });
+
   it.each(['off', 'on'])('keeps publishing capability separate from goal-member publication with the queue %s', async (queue) => {
     const r = await readyTask();
     git(r.repo, ['remote', 'add', 'origin', 'https://github.com/owner/repo.git']);

@@ -27,7 +27,7 @@ import { asReviewMode } from './review.js';
 import { asEffort, EFFORTS, effortLine, FAST_WORDS, fastWordOf } from './effort.js';
 import { asTestsMode, TESTS_MODES, TESTS_SAID, testsLine } from './tests-mode.js';
 import { asSuggestMode, SUGGEST_MODES, SUGGEST_SAID, suggestLine } from './suggest-mode.js';
-import { marksSaid, ownCallsSaid, settingsCommand } from './settings-said.js';
+import { marksSaid, ownCallsSaid, settingsCommand } from './settings-said.js'; import { githubSaid, publishingDoor } from '../core/config.js';
 import { publishRepo } from './publish-repo.js';
 import { dropTask, mergeTask, reportOf } from './results.js';
 import { removeRow } from './crew.js';
@@ -104,7 +104,6 @@ const addSaid = async (o: FrontOptions, rest: readonly string[]): Promise<Answer
   return added.ok ? listedSaid(e.name, e.url, added.value) : err(added.error);
 };
 
-/** Slash commands are answered from state, never from a model (R1). */
 /** `/drive <cli>` typed outside the cockpit: the CLI opened, and what it says where it will ask you to sign in. */
 const openedLine = async (o: FrontOptions, cli: string): Promise<string> => {
   const opened = await o.tasks.room(cli);
@@ -205,7 +204,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
     o.bus.emit({ type: 'theme.changed', theme: wanted, ...(kept > 0 ? { kept } : {}) });
     return `theme ${wanted}`;
   },
-  '/marks': (_o, _front, rest) => marksSaid(rest), '/own-calls': (o, _front, rest) => ownCallsSaid(o.tasks, rest),
+  '/marks': (_o, _front, rest) => marksSaid(rest), '/own-calls': (o, _front, rest) => ownCallsSaid(o.tasks, rest), '/github': (o, _front, rest) => githubSaid(publishingDoor(folderKey(o.cwd, o.repo)), rest),
   '/settings': settingsCommand,
   '/relay': async () => {
     const { relay } = await readConfig(paths.config);
@@ -373,7 +372,7 @@ export const phoneRefusal = (input: string, dial: Profile | null = null): string
 /** The commands whose answer can move a setting the settings dialog shows: after each one that worked comes
  *  `settings.changed` (R29), whichever door the line came in by — typed, the phone, or the dialog's own. A bare name
  *  only reads, and says nothing. */
-const MOVES: ReadonlySet<string> = new Set(['/effort', '/review', '/tests', '/suggest', '/theme', '/marks', '/own-calls', '/settings', '/browser', '/learn', '/eye', '/linear', '/slack', '/context', '/login', '/model']);
+const MOVES: ReadonlySet<string> = new Set(['/effort', '/review', '/tests', '/suggest', '/theme', '/marks', '/own-calls', '/github', '/settings', '/browser', '/learn', '/eye', '/linear', '/slack', '/context', '/login', '/model']);
 const moved = async (o: FrontOptions, name: string, answer: Promise<Answer> | Answer): Promise<Answer> => {
   const said = await answer;
   if (typeof said === 'string' || said.ok) o.bus.emit({ type: 'settings.changed', what: name });

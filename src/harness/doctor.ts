@@ -37,7 +37,7 @@ import { foldRow } from '../ui/markdown.js';
 import { folderState, repoRoot } from '../core/repo.js';
 import { placeSaid, STARTS_HERE } from '../core/refuse-init.js';
 import { repoKey, folderKey } from '../core/same-path.js';
-import { ownCallsInWorkers, rolesIn } from '../core/config.js';
+import { ownCallsInWorkers, PUBLISHING_SAID, publishingDoor, rolesIn } from '../core/config.js';
 import { assignmentInput, type Outcomes } from './assign.js';
 import { candidates } from '../providers/index.js';
 import { cliInstallation, planInstallation, startingFront, unchosenSaid } from '../providers/front.js';
@@ -264,10 +264,13 @@ const repoCheck = async (cwd: string, git: string): Promise<Check> => {
   return { name: 'repo', ok: true, detail: `${top.ok ? top.value.stdout.trim() : cwd}${after}` };
 };
 
+/** How full-auto's finished work goes to GitHub from here, and the command that changes it (the owner, 2026-12-11). */
+const publishCheck = async (cwd: string): Promise<Check> => { const root = await repoRoot(cwd), w = await publishingDoor(folderKey(cwd, root.ok ? repoKey(root.value) : '')).now();
+  return { name: 'github', ok: true, detail: w === null ? 'not chosen — full-auto asks before its first push · /github pr|merge|local' : `${w}: ${PUBLISHING_SAID[w]} · /github changes it` }; };
 /** A git failure is said once; repository checks only run after the worker's executable has worked. */
 export const repositoryChecks = async (cwd: string): Promise<readonly Check[]> => {
   const git = await workerGit(cwd);
-  return git.ok ? [{ name: 'git', ok: true, detail: `${git.value.file} · ${git.value.version}` }, await repoCheck(cwd, git.value.file), ...await checksCheck(cwd)] : [{ name: 'git', ok: false, detail: git.error }];
+  return git.ok ? [{ name: 'git', ok: true, detail: `${git.value.file} · ${git.value.version}` }, await repoCheck(cwd, git.value.file), ...await checksCheck(cwd), await publishCheck(cwd)] : [{ name: 'git', ok: false, detail: git.error }];
 };
 
 const worktreesCheck = async (): Promise<Check> => {

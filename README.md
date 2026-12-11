@@ -60,8 +60,9 @@ cd your-project && briefy
 
 **A new folder starts on full-auto.** On full-auto a worker edits and runs commands in its worktree without asking,
 and Briefy merges finished work itself once its checks and review pass. Where `origin` is on GitHub and `gh` is signed
-in, that merge is a push, a pull request, and a merge on GitHub once CI is green. Say `never push` to keep merges on
-your machine. `/mode` changes the dial:
+in, Briefy asks once per repo, before its first push, how finished work goes out: open PRs that you merge, merge PRs
+on GitHub once GitHub's own CI is green on them (never with no CI), or keep merges on your machine. `/github` shows or
+changes the answer, and `briefy doctor` says it. Say `never push` to keep merges on your machine. `/mode` changes the dial:
 
 | Mode | What it does |
 |---|---|

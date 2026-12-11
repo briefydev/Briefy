@@ -7,7 +7,7 @@
 //
 // Full-auto does every step on its own and logs it; every other dial asks one card per step. The owner's own
 // words win over both, through the same judge every act of Briefy's goes through (P11).
-import { declaredIdentity } from './checks.js';
+import { declaredIdentity } from './checks.js'; import type { PublishingDoor } from '../core/config.js';
 import type { PrPatch } from '../memory/store-prs.js';
 import type { PrRow } from '../memory/store.js';
 import { captureOwnPermission, type OwnPermission } from './judge.js';
@@ -33,7 +33,7 @@ import { createPrActs } from './pr-cards.js';
 import { log } from '../core/log.js';
 import { rowSaved } from './row-news.js';
 
-export type PrWatchDeps = PrKnownDeps & { readonly everyMs?: number };
+export type PrWatchDeps = PrKnownDeps & { readonly everyMs?: number; /** This folder's `/github` word; absent (a test's), full-auto merges as before. */ readonly publishing?: PublishingDoor };
 type Watching = PrWatchDeps & Knowing;
 export type PrWatch = { /** A read/repair in flight or an open row queued for this watch's next tick. */ readonly owns: (workId: string) => boolean; /** Stop admission immediately, then settle the active tick and repair publications. */ readonly stop: () => Promise<void>; readonly drain: () => Promise<void>; /** One pass now — what the timer does, for a test or an eval. */ readonly tick: () => Promise<void> };
 
@@ -192,8 +192,8 @@ const greenTogether = async (d: PrWatchDeps, pr: PrRow): Promise<boolean> => {
 const standing = (view: PrView): string => (ranOn(view) > 0 ? 'is green on the commit Briefy pushed' : 'has no GitHub check');
 
 const mergeApproved = async (d: PrWatchDeps, pr: PrRow, o: { readonly automatic: boolean; readonly view: PrView }): Promise<boolean> => {
-  if (o.automatic) return true;
-  const answer = await d.asker.ask(`${n(pr)} ${standing(o.view)} — merge it on GitHub?`, ['merge', 'not now'], { taskId: pr.workId, kind: 'question' });
+  if (o.automatic && (d.publishing === undefined || ((await d.publishing.now()) === 'merge' && ranOn(o.view) > 0))) return true;
+  const answer = o.automatic ? 'yours' : await d.asker.ask(`${n(pr)} ${standing(o.view)} — merge it on GitHub?`, ['merge', 'not now'], { taskId: pr.workId, kind: 'question' });
   if (answer === 'merge') return true;
   sayPr(d, pr.workId, `${n(pr)} ${standing(o.view)} — merge it when you like · ${pr.url}`);
   return false;
@@ -211,8 +211,8 @@ const refusedMerge = (d: PrWatchDeps, pr: PrRow, at: { readonly view: PrView; re
   sayPrState(d, pr, { state: 'waiting', fromStates: ['open', 'waiting'] }, `${n(pr)} waits — GitHub would not merge it: ${at.why.said} · ${pr.url}`);
 };
 
-/** **Green on the head Briefy pushed.** Full-auto merges it on GitHub; every other dial asks. The owner's rule is
- *  asked either way — "never merge PRs to main" stops it at the open PR — and on full-auto a rule that says "ask"
+/** **Green on the head Briefy pushed.** Full-auto merges it on GitHub where you chose that (`/github merge`), and only
+ *  on GitHub's own green; every other dial asks. The owner's rule is asked either way — "never merge PRs to main" stops it at the open PR — and on full-auto a rule that says "ask"
  *  refuses, because full-auto raises no cards. True once there is an outcome; until then a restart must retry
  *  through this same path. A red gate keeps its own fix/stop marks, and a network outage stays retryable. */
 const ready = async (d: Watching, pr: PrRow, view: PrView): Promise<boolean> => {

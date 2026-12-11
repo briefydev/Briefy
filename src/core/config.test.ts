@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { chmod, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { githubSaid, publishingDoor, PUBLISHING_SAID } from './config.js';
 import { featureOff, featureOn, featureSaid, featuresSaid, heldConfig, ownCallsInWorkers, ownCallsKept, ownCallsOr, rolesIn, PHONE_OFF, readConfig, relayOf, writeConfig } from './config.js';
 import { featureWord, FEATURES } from './features.js';
 import { KEYS } from '../providers/keys.js';
@@ -20,7 +21,7 @@ const heldMarks = async (path: string): Promise<readonly [string, number]> => [(
 describe('config', () => {
   it('reads an absent or broken file as "not chosen" and round-trips a choice', async () => {
     const path = join(await mkdtemp(join(tmpdir(), 'briefy-cfg-')), 'config.json');
-    const defaults = { nativeCodex: { enabled: false, stopAt: null, noticeReset: 0, noticeChoice: '', ordinaryAllowed: null, spendStopped: false }, front: null, policy: 'balanced', pin: '', pins: {}, roles: {}, review: 'on', tests: 'off', suggest: 'sure', theme: 'clay', repos: [], archived: [], fullAuto: [], dials: {}, efforts: {}, workerModels: {}, ownCalls: {}, fastMode: '', modelFallback: '', keepChat: '', prReviews: [], linearTeams: {}, marks: 'dots', slack: { folder: '', user: '', channel: '' }, schedules: [], sizes: {}, limits: {}, relay: { url: '', id: '', daemonToken: '', phoneToken: '', sealKey: '', pushTickets: [], activityTickets: [], activityEndedAt: 0, summaryAt: '', summarySent: 0 }, endpoints: [], keys: {}, keyLimits: {}, context: [], browser: { port: 0, token: '', always: '' }, eye: { local: false }, onboarding: { toured: '', tips: [] }, learn: { idle: false, decisions: false }, update: { check: true, auto: true, prices: true, latest: '', checkedAt: 0, snoozedUntil: 0, snoozes: 0, ran: '' }, whenOut: {}, scale: { egressThread: true, egressTokens: true, tunnels: null, pinLocal: true, releaseRooms: true, holderBundle: true, holderTolerant: true, rollingUpdate: true, weighFootprint: true, countFollowsMemory: false, subscriptions: true, keptCards: true }, off: [] };
+    const defaults = { nativeCodex: { enabled: false, stopAt: null, noticeReset: 0, noticeChoice: '', ordinaryAllowed: null, spendStopped: false }, front: null, policy: 'balanced', pin: '', pins: {}, roles: {}, review: 'on', tests: 'off', suggest: 'sure', theme: 'clay', repos: [], archived: [], fullAuto: [], dials: {}, efforts: {}, workerModels: {}, ownCalls: {}, publishing: {}, fastMode: '', modelFallback: '', keepChat: '', prReviews: [], linearTeams: {}, marks: 'dots', slack: { folder: '', user: '', channel: '' }, schedules: [], sizes: {}, limits: {}, relay: { url: '', id: '', daemonToken: '', phoneToken: '', sealKey: '', pushTickets: [], activityTickets: [], activityEndedAt: 0, summaryAt: '', summarySent: 0 }, endpoints: [], keys: {}, keyLimits: {}, context: [], browser: { port: 0, token: '', always: '' }, eye: { local: false }, onboarding: { toured: '', tips: [] }, learn: { idle: false, decisions: false }, update: { check: true, auto: true, prices: true, latest: '', checkedAt: 0, snoozedUntil: 0, snoozes: 0, ran: '' }, whenOut: {}, scale: { egressThread: true, egressTokens: true, tunnels: null, pinLocal: true, releaseRooms: true, holderBundle: true, holderTolerant: true, rollingUpdate: true, weighFootprint: true, countFollowsMemory: false, subscriptions: true, keptCards: true }, off: [] };
     expect(await readConfig(path)).toEqual({ ...defaults, planChat: false });
     expect((await writeConfig(path, { front: 'x:y' })).ok).toBe(true);
     expect(await readConfig(path)).toEqual({ ...defaults, planChat: false, front: 'x:y' });
@@ -249,5 +250,18 @@ describe('config', () => {
     await writeFile(path, 'not json');
     expect((await writeConfig(path, () => null)).ok).toBe(true);
     expect(await readFile(path, 'utf8')).toBe('not json');
+  });
+});
+
+// The owner, 2026-12-11: how full-auto sends finished work to GitHub is asked once per repo, and `/github` changes it.
+describe('/github: how full-auto sends finished work to GitHub, by folder', () => {
+  it('says it is not chosen, keeps a word for its folder alone, and refuses a word it does not know', async () => {
+    const path = join(await mkdtemp(join(tmpdir(), 'briefy-cfg-github-')), 'config.json');
+    const door = publishingDoor('/a', path), other = publishingDoor('/b', path);
+    expect(await githubSaid(door, [])).toEqual({ ok: true, value: 'github: not chosen — asked before the first push · /github pr|merge|local' });
+    expect(await githubSaid(door, ['merge'])).toEqual({ ok: true, value: `github merge: ${PUBLISHING_SAID.merge}` });
+    expect([await door.now(), await other.now()]).toEqual(['merge', null]);
+    expect(await githubSaid(door, ['always'])).toEqual({ ok: false, error: 'no such word: always · /github pr|merge|local' });
+    expect(await door.now()).toBe('merge');
   });
 });

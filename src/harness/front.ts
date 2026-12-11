@@ -440,8 +440,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
       await ready();
       return cliLoginStatuses({ cli: cli.binary(), plan: planInstallation.binary(), acp: acp.binary });
     },
-    // **Ready after an answer** (outside test, 2026-12-11): a pick asks the model one word (`providers/answers.ts`). One that
-    // does not answer is kept and said so; a CLI's sign-in card comes now, not after a first line fails twice.
+    // **Ready after an answer** (2026-12-11): a pick asks one word (`providers/answers.ts`); a row that does not answer is kept, said so.
     select: async (id, opts) => { if (o.tasks.ownCalls()) await ready(); const r = await selectFront(selection, id, opts), c = session.candidate, proof = r.ok && o.answers !== undefined ? await o.answers(c) : r; if (proof.ok || !r.ok) return r;
       if (c.signIn !== undefined) o.bus.emit({ type: 'login.lapsed', candidate: c.id, model: calledOf(c), signIn: { command: c.signIn.command, args: [...c.signIn.args] }, alternative: null }); return ok(`${calledOf(c)} did not answer: ${proof.error}${c.signIn === undefined ? '' : ' — l on its card signs you in'}`); },
     sealed,

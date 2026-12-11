@@ -52,7 +52,7 @@ import { createLedger } from './ledger.js';
 import { heldRuns, landings, namedCheckouts, rowBranches } from './reclaim.js'; import { heldNames } from '../workers/branch-names.js';
 import { carriedOnAsked } from './start-notes.js';
 import { createCompiler } from './spec-expand.js';
-import { dialMovedTo, neverGuards, neverHides, neverRules, nobodyAskedFor } from './never.js'; import { constraintGate } from './spec-paths.js'; import { folderGuards, folderRules } from './folder-rules.js';
+import { publishingDoor } from '../core/config.js'; import { dialMovedTo, neverGuards, neverHides, neverRules, nobodyAskedFor } from './never.js'; import { constraintGate } from './spec-paths.js'; import { folderGuards, folderRules } from './folder-rules.js';
 import type { Profile } from './modes.js';
 import { egressOn, egressRulesOf, permissionGate } from './permissions.js';
 import { segments } from './prefix-segments.js';
@@ -304,7 +304,7 @@ const bodyOn = async (sh: Shell, { repo, announce }: Recovered, ready?: () => Pr
     // rule to hold, and with no card to raise "don't merge to main without my permission" would have had nothing
     // to do but refuse it. Same table as a worker's `git merge`, same card.
     // **On GitHub, full-auto publishes** (row 1): push, PR, and the watch takes it to merged; elsewhere it merges here.
-    const road = createPrRoad({ store, bus, asker, curator, cwd: o.cwd, repo, ...(o.gh === undefined ? {} : { gh: o.gh }), dial: () => dial.profile, auto: () => inForce(dial.profile, sh.shadow()) === 'full-auto', start: tasks.start, front, ownCalls: () => ownCallsInWorkers(config(), folder), films: () => featureOn(config(), 'films'), ...(booted.film === undefined ? {} : { film: booted.film }) });
+    const road = createPrRoad({ store, bus, asker, curator, cwd: o.cwd, repo, publishing: publishingDoor(folder), ...(o.gh === undefined ? {} : { gh: o.gh }), dial: () => dial.profile, auto: () => inForce(dial.profile, sh.shadow()) === 'full-auto', start: tasks.start, front, ownCalls: () => ownCallsInWorkers(config(), folder), films: () => featureOn(config(), 'films'), ...(booted.film === undefined ? {} : { film: booted.film }) });
     const disposition = createDisposition({ store, bus, pick: (text, options) => asker.ask(text, options, { dialTakes: true }), cwd: o.cwd, repo, profile: () => inForce(dial.profile, sh.shadow()), shadowed: () => sh.shadow() === 'shadow', merge: road.merge, reviewerFor: (against) => workers?.assign.roles(against).find((r) => r.role === 'reviewer')?.model ?? '', perTask: road.perTask, start: tasks.start, resume: tasks.resume, join: tasks.join, file: (line) => front.file(line), daemon: shared, publish: (id) => prTask({ store, bus, unattended: true, ...(o.gh === undefined ? {} : { gh: o.gh }) }, o.cwd, id, { video: 'none' }) });
     dial.disposition = disposition;
     // **The loop that ends re-explaining** (part E item 2): one subscriber, so nothing that emits a rejection, a
