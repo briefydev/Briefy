@@ -241,12 +241,12 @@ export const budgetText = (o: FrontOptions, said: string): string => {
   const spent = rows.reduce((n, r) => n + r.costUsd, 0);
   const { goalUsd, dayUsd, taskRequestTokens, goalRequestTokens } = o.fleet().view.limits;
   const asked = Number(said.replace(/^\$/u, ''));
-  const raise = said === '' ? [] : [Number.isFinite(asked) && asked > 0 ? `to set this work's ceiling, say "spend up to $${asked.toFixed(USD_DECIMALS)} per planned work" — kept as a rule; your newest one counts` : `"${said}" is not an amount`];
+  const raise = said === '' ? [] : [Number.isFinite(asked) && asked > 0 ? `To set the limit for planned work, say "spend up to $${asked.toFixed(USD_DECIMALS)} per planned work". It is kept as a rule, and your newest one counts.` : `"${said}" is not an amount`];
   return [
-    `spent in this repo: $${spent.toFixed(USD_DECIMALS)} over ${String(rows.length)} task${rows.length === 1 ? '' : 's'}`,
-    `ceilings · $${goalUsd.toFixed(USD_DECIMALS)} per planned work · $${dayUsd.toFixed(USD_DECIMALS)} a day of billed money (an API key, a plan's extra usage) — past one, work stops and asks; where nothing is billed, a plan's day is its own window's and the request's token line below holds; work that can bill a key also stops at ${humanTokens(dayTokens(dayUsd))} tokens a day, raised with its dollars`,
+    `Spent in this repo: $${spent.toFixed(USD_DECIMALS)} over ${String(rows.length)} task${rows.length === 1 ? '' : 's'}`,
+    `Limits: $${goalUsd.toFixed(USD_DECIMALS)} per planned work · $${dayUsd.toFixed(USD_DECIMALS)} a day of billed money (an API key or a plan's extra usage) · past either, work stops and asks · work billed to a key also stops at ${humanTokens(dayTokens(dayUsd))} tokens a day, which rises with the dollar limit · on a plan with nothing billed, only the request limit below applies`,
     // One request, one budget (the architecture plan; decisions 19 and 20): its line, by kind, and what happens at it.
-    `a request — a line you type, and every task, review, fix and call it leads to — may spend ${humanTokens(taskRequestTokens)} weighted tokens, or ${humanTokens(goalRequestTokens)} for planned work; at that line no new step starts, its work is kept, and you are asked to carry it on (full-auto stays paused); "limits": { "taskRequestTokens": n, "goalRequestTokens": n } in ~/.briefy/config.json sets them`,
+    `Each request may spend ${humanTokens(taskRequestTokens)} weighted tokens, or ${humanTokens(goalRequestTokens)} for planned work. A request is a line you type and every task, review, fix and call it leads to. At the limit no new step starts, the work is kept, and you are asked whether to continue (full-auto stays paused). Change them in ~/.briefy/config.json: "limits": { "taskRequestTokens": n, "goalRequestTokens": n }`,
     ...raise,
   ].join('\n');
 };

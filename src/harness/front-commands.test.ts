@@ -360,16 +360,17 @@ describe('/budget', () => {
   it('leads with what was spent, reads the ceilings in force, and names the rule that raises one rather than pretending', async () => {
     const b = await bootScripted(quietWorker());
     const bare = text(await b.front.run('/budget')).split('\n');
-    expect(bare[0]).toMatch(/^spent in this repo: \$0\.\d\d over 0 tasks$/u);
-    expect(bare[1]).toMatch(/^ceilings · \$\d+\.\d\d per planned work · \$\d+\.\d\d a day/u);
+    expect(bare[0]).toMatch(/^Spent in this repo: \$0\.\d\d over 0 tasks$/u);
+    expect(bare[1]).toMatch(/^Limits: \$\d+\.\d\d per planned work · \$\d+\.\d\d a day/u);
     // S115: the day's token line is only for work that can bill a key, so a plan's day is never told a dollar rule.
-    expect(bare[1]).toContain("a plan's day is its own window's");
+    expect(bare[1]).toContain('on a plan with nothing billed, only the request limit below applies');
     // One request, one budget: said with its two numbers, what happens at the line, and how they are set.
-    expect(bare[2]).toContain(`may spend ${humanTokens(BUDGET.perTaskRequestTokens)} weighted tokens, or ${humanTokens(BUDGET.perGoalRequestTokens)} for planned work; at that line no new step starts`);
+    expect(bare[2]).toContain(`may spend ${humanTokens(BUDGET.perTaskRequestTokens)} weighted tokens, or ${humanTokens(BUDGET.perGoalRequestTokens)} for planned work. A request is a line you type`);
+    expect(bare[2]).toContain('At the limit no new step starts');
     const asked = text(await b.front.run('/budget 10'));
     const sentence = /say "([^"]+)"/u.exec(asked)?.[1] ?? '';
     expect(sentence).toBe('spend up to $10.00 per planned work');
-    expect(asked).toContain(`to set this work's ceiling, say "${sentence}" — kept as a rule; your newest one counts`);
+    expect(asked).toContain(`To set the limit for planned work, say "${sentence}". It is kept as a rule, and your newest one counts.`);
     expect(liftOf(sentence)).toEqual({ kind: 'spend', usd: 10, per: 'goal' });
     expect(readOwnWords(sentence)).toEqual([{ text: 'spend up to $10 per planned work', strength: 'permit' }]);
     expect(asked).not.toMatch(/\bgoal\b/u);
@@ -381,11 +382,11 @@ describe('/budget', () => {
       if (!kept.ok) throw kept.error;
     }
     const saved = text(await b.front.run('/budget')).split('\n');
-    expect(saved[1]).toMatch(/^ceilings · \$7\.00 per planned work · \$25\.00 a day/u);
+    expect(saved[1]).toMatch(/^Limits: \$7\.00 per planned work · \$25\.00 a day/u);
     // A goal's own token line is retired (2026-11-16): its request's allowance, said on the next line, holds it.
-    expect(saved[1]).toContain("a plan's day is its own window's and the request's token line below holds");
+    expect(saved[1]).toContain('on a plan with nothing billed, only the request limit below applies');
     expect(saved[1]).not.toContain('tokens per planned work is the line');
-    expect(saved[1]).toContain(`${humanTokens(dayTokens(25))} tokens a day, raised with its dollars`);
+    expect(saved[1]).toContain(`${humanTokens(dayTokens(25))} tokens a day, which rises with the dollar limit`);
     await b.stop();
   });
 });
