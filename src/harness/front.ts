@@ -144,7 +144,7 @@ export type Front = FrontTools & Pick<Taken, 'again'> & {
   readonly loginStatus: () => Promise<Readonly<Record<string, CliLogin>>>;
   /** Switch the live front; history starts over on the new path. */
   /** `fresh`: reopen even the login that already answers — after a sign-in, the old session is the lapsed one. */
-  readonly select: (id: string, o?: { readonly fresh?: boolean }) => Promise<Result<string, string>>;
+  readonly select: (id: string, o?: { readonly fresh?: boolean; readonly signedOut?: boolean }) => Promise<Result<string, string>>;
   /** This repo has left briefy (`/repo archive|remove`): the session kept ahead for its supervisor closes. Only that
    *  — the conversation stays up for a client still standing in the repo (aside-tail row 1). */
   readonly repoLeft: () => void;
@@ -440,9 +440,9 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
       await ready();
       return cliLoginStatuses({ cli: cli.binary(), plan: planInstallation.binary(), acp: acp.binary });
     },
-    // **Ready after an answer** (2026-12-11): a pick asks one word (`providers/answers.ts`); a row that does not answer is kept, said so.
+    // **Ready after an answer** (2026-12-11): a pick asks one word (`providers/answers.ts`); a row that does not answer is kept, said in its CLI's words, and offered a sign-in only where its own status reads signed out (a model its plan refuses is no sign-in).
     select: async (id, opts) => { if (o.tasks.ownCalls()) await ready(); const r = await selectFront(selection, id, opts), c = session.candidate, proof = r.ok && o.answers !== undefined ? await o.answers(c) : r; if (proof.ok || !r.ok) return r;
-      if (c.signIn !== undefined) o.bus.emit({ type: 'login.lapsed', candidate: c.id, model: calledOf(c), signIn: { command: c.signIn.command, args: [...c.signIn.args] }, alternative: null }); return ok(`${calledOf(c)} did not answer: ${proof.error}${c.signIn === undefined ? '' : ' — l on its card signs you in'}`); },
+      const signIn = opts?.signedOut === true ? c.signIn : undefined; if (signIn !== undefined) o.bus.emit({ type: 'login.lapsed', candidate: c.id, model: calledOf(c), signIn: { command: signIn.command, args: [...signIn.args] }, alternative: null }); return ok(`${calledOf(c)} did not answer: ${proof.error}${signIn === undefined ? '' : ' — l on its card signs you in'}`); },
     sealed,
     goal: { plan: goal.plan, quick: goal.quick, warm: goal.warm, forBill: goal.forBill },
     zoom,
