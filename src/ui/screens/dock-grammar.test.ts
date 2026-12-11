@@ -164,8 +164,8 @@ describe('the dock in the reference CLI’s grammar', () => {
     expect(edgeOf(`╰${FOOT_120}`)?.color).toBe(paintOf(LOOK, 'track').color);
     expect(edgeOf(`╰${FOOT_120}`)?.color).not.toBe(paintOf(LOOK, 'raised').color);
     const hint = painted.find((l) => l.some((span) => span.text.includes(PLACEHOLDER))) ?? [];
-    const placeholder = hint.find((span) => span.text.includes(PLACEHOLDER));
-    expect([placeholder?.color, placeholder?.bg]).toEqual(['#848c88', undefined]);
+    expect(hint.find((span) => span.text.includes(PLACEHOLDER))).toMatchObject({ color: '#848c88' });
+    expect(hint.filter((span) => span.text.includes(PLACEHOLDER)).map((span) => span.bg)).toEqual([undefined]);
     const bar = (painted.at(-1) ?? []).filter((span) => span.text.trim() !== '' && !'│└┘'.includes(span.text.trim()));
     // The owner, 2026-09-24: the mode and the model in the theme's own colour; every other word the one dim step.
     const warm = paintOf(LOOK, 'accent').color;
