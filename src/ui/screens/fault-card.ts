@@ -1,5 +1,7 @@
 // Error cards use the same thin rounded border as the composer and card tray.
-// Partial-block edges can leave visible seams between terminal cells.
+// Partial-block edges can leave visible seams between terminal cells. So does a fill inside the line: the line runs
+// through the middle of its cells, and a body of its own (`blush`, until 2026-12-11) stopped half a cell inside it on
+// all four sides (the owner: "same UI problems from all four sides"). The body keeps the pane's ground.
 //
 // The words are `harness/fault.ts`'s: what failed as the title, in the strong step beside the one red mark on the
 // card; why, in the content step; and the step to take behind an arrow, its commands and keys in the accent — the
@@ -39,11 +41,10 @@ const TYPED = /(`[^`]+`|(?<=^|\s)\/[a-z]+(?= |,|$)(?: [#m]?\d+)?|\^[A-Z](?: [a-z
 /** Code is said without its backticks; nothing else in the words is markup (`__main__` stays as it is). */
 const plainCode = (text: string): string => text.replaceAll('`', '');
 
-const glassed = (cell: Cell): Cell => ({ ...cell, surface: 'blush' });
-const air = (n: number): Cell => glassed(p(' '.repeat(Math.max(0, n))));
+const air = (n: number): Cell => p(' '.repeat(Math.max(0, n)));
 
 /** A row of the body: its side, the words padded to the card's width on the glass, and the other side. */
-const bodyRow = (cells: readonly Cell[], inner: number): readonly Cell[] => [c('blushed', LEFT), air(GLASS_SIDE - 1), ...cells.map(glassed), air(inner - cellsWide(cells)), air(GLASS_SIDE - 1), c('blushed', RIGHT)];
+const bodyRow = (cells: readonly Cell[], inner: number): readonly Cell[] => [c('blushed', LEFT), air(GLASS_SIDE - 1), ...cells, air(inner - cellsWide(cells)), air(GLASS_SIDE - 1), c('blushed', RIGHT)];
 
 const edgeRow = (edge: typeof RIM, ink: Ink, w: number): readonly Cell[] => [c(ink, Array.from({ length: w }, (_, i) => edgeAt(edge, i, w)).join(''))];
 
