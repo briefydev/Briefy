@@ -314,6 +314,20 @@ jobs:
     expect(build).toContain('no-cache: true');
   });
 
+  // 2026-12-11: the newest release is signed and put on briefy.sh in the workflow, after one approval. The key and the
+  // site's deploy key reach only that job, which waits in the `release` environment and runs no package or compiler.
+  it('sign the newest release only in the job the release environment holds, after publish, building nothing', () => {
+    const { jobs } = jobsOf(text('release.yml'));
+    const holders = [...jobs].filter(([, body]) => /secrets\.(RELEASE_SIGNING|SITE_DEPLOY)/u.test(body)).map(([name]) => name);
+    expect(holders).toEqual(['latest']);
+    const latest = (jobs.get('latest') ?? '').replace(/^\s*#.*$/gmu, '');
+    expect(latest).toMatch(/^ {4}environment: release$/mu);
+    expect(latest).toMatch(/^ {4}needs: publish$/mu);
+    expect(latest).toContain('persist-credentials: false');
+    expect(latest).toContain('scripts/publish-latest.sh "$GITHUB_REF_NAME"');
+    expect(latest).not.toMatch(/npm |binary\.sh|setup-bun|setup-node|cache/u);
+  });
+
   // 2026-11-16: nothing stopped a tag pushed before the release key was committed (binaries that trust no update), or
   // a tag that is not the manifest's version (an npm version never replaced). The check runs before any build step.
   it('check the tag and the release key before a release builds anything (scripts/release-check.sh)', () => {

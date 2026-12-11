@@ -77,6 +77,45 @@ jobs:
       # A re-run finds the release made: its files are replaced.
       - run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "$GITHUB_REF_NAME" --notes '' || gh release upload "$GITHUB_REF_NAME" dist/* --clobber
         env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
+  # **The release made the newest, after one approval** (the owner, 2026-12-11: no passphrase typed by hand each
+  # release). This job waits in the `release` environment until its required reviewer approves it, and only `v*` tags
+  # may enter it (`scripts/release-key.sh --ci` sets up both, and the three secrets). Then it runs
+  # `scripts/publish-latest.sh` as the owner's machine did: `latest.json` from the release's sums, signed with the
+  # release key, and with its `.sig` and `install.sh` committed to the site briefy.sh serves. The push uses a deploy
+  # key that may write to that one repository, against GitHub's pinned host key. The release key is decrypted only in
+  # the runner's temp folder, gone with the machine. No dependency, compiler or cache runs here.
+  latest:
+    needs: publish
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - run: |
+          [ -n "$KEY" ] && [ -n "$SITE_KEY" ] || { echo "::error::the release environment has no RELEASE_SIGNING_KEY or SITE_DEPLOY_KEY: run scripts/release-key.sh --ci once"; exit 1; }
+          umask 077
+          key="$RUNNER_TEMP/briefy-release"
+          printf '%s\n' "$KEY" > "$key"
+          ssh-keygen -p -q -P "$PASSPHRASE" -N '' -f "$key"
+          ssh-keygen -y -f "$key" > "$key.pub"
+          printf '%s\n' "$SITE_KEY" > "$RUNNER_TEMP/site-key"
+          printf 'github.com %s\n' "$GITHUB_HOST_KEY" > "$RUNNER_TEMP/known_hosts"
+          export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/site-key -o IdentitiesOnly=yes -o UserKnownHostsFile=$RUNNER_TEMP/known_hosts"
+          git clone -q --depth 1 git@github.com:briefydev/briefydev.github.io.git "$RUNNER_TEMP/site"
+          BRIEFY_SIGNING_KEY="$key" scripts/publish-latest.sh "$GITHUB_REF_NAME" "$RUNNER_TEMP/site"
+          git -C "$RUNNER_TEMP/site" push -q origin HEAD
+        env:
+          KEY: "${{ secrets.RELEASE_SIGNING_KEY }}"
+          PASSPHRASE: "${{ secrets.RELEASE_SIGNING_PASSPHRASE }}"
+          SITE_KEY: "${{ secrets.SITE_DEPLOY_KEY }}"
+          GH_TOKEN: "${{ github.token }}"
+          # `gh api meta` .ssh_keys, 2026-12-11.
+          GITHUB_HOST_KEY: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
   # npm (task row 16): the platforms' packages first, so the command never names a version npm has not got. Skipped
   # until the repository has an `NPM_TOKEN` secret — an npm automation token that may publish to the `@briefydev`
   # org. It reads, never writes, the repository; it installs no dependency (the script reads node's own
