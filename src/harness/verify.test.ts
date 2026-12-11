@@ -1167,7 +1167,7 @@ describe('a task runs the checks that cover what it changed, and each test file 
     expect('retry' in next ? next.retry : '').not.toContain('Not checked');
     expect(refusals.retries).toBe(1);
     const repeated = await afterRefusal(deps, task, refused, refusals);
-    expect('outcome' in repeated && !repeated.outcome.ok ? repeated.outcome.error : '').toBe('verifier: test failed — the same check refused it twice with the same output');
+    expect('outcome' in repeated && !repeated.outcome.ok ? repeated.outcome.error : '').toBe(`verifier: test failed — the same check refused it twice with the same output — it said last: ${check.evidence.split('\n')[0] ?? ''}`);
     expect(probe).not.toHaveBeenCalled();
   });
 

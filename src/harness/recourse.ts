@@ -25,7 +25,7 @@ import { correctionCause, keepRefusals, refusalDecision, type DurableRefusals } 
 // **A change the probe finds empty** — no path at all between base and head — had nothing to test, so the whole
 //     refusal is the judge's: a "done" that changed nothing is a false done (eval e9). A change of docs, JSON or tests
 //     alone is not empty, and its "adds no code" stays inconclusive.
-import { WORKER } from '../core/budgets.js';
+import { REVIEW, WORKER } from '../core/budgets.js';
 import { ownCallsOr } from '../core/config.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import type { StartTask } from '../tools/types.js';
@@ -194,6 +194,8 @@ type Settled = Exclude<Recourse, { readonly kind: 'ask' }>;
 /** A judge that still says ask with nobody to ask is unsure, and unsure ends the task rather than waits on nobody. */
 const settled = (said: Recourse): Settled => (said.kind === 'ask' ? { kind: 'kill', why: 'the judge could not settle it and nobody could be asked' } : said);
 
+/** What the first refusing check said, in the ending itself: a root-cause task read only the check's name and guessed (2026-12-11). */
+const saidLast = (v: Verification, why: string): string => [v.checks.find((c) => !c.ok)?.evidence.split('\n')[0]?.slice(0, REVIEW.claimChars) ?? ''].map((e) => (e === '' || why.includes(e) ? '' : ` — it said last: ${e}`)).join('');
 /** `by`: whose word it is — the judge's unless the throw-probe's evidence said it. `onBase`: every red was already red on
  *  the base, so the take is said as a pass apart from those tests (`words.ts passedApartFromBase`). */
 type OnBase = { readonly tests: number; readonly branch: string };
@@ -207,7 +209,7 @@ const acted = (o: Deps, p: Task, { v, report }: Refused, said: Settled & { reado
     o.bus.emit({ type: 'task.alert', taskId: p.taskId, kind: 'declared', detail: `${head} — the ${by}: ${said.why}`, ...(said.onBase === undefined ? {} : { onBase: said.onBase }) });
     return { outcome: ok(report) };
   }
-  const ended = `${refusedBy(failed)}${said.why === '' ? '' : ` — ${said.why}`}`;
+  const ended = `${refusedBy(failed)}${said.why === '' ? '' : ` — ${said.why}`}${saidLast(v, said.why)}`;
   return { outcome: err(said.why === NOBODY_ANSWERED ? pausedOutcome(ended) : ended) };
 };
 

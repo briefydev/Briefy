@@ -21,9 +21,7 @@ type Kept = {
 };
 
 const noted = (notes: readonly string[]): Check => ({ name: CONSTRAINTS, ok: true, warning: true, evidence: `warning: ${[...new Set(notes)].join(' ')}` });
-
-/** The rules against the change: none where the brief has no file rule, else a pass, with a note for each file a rule
- *  seems to forbid, each rule that cannot be resolved, or a change that cannot be read. */
+/** The rules against the change: none where the brief has no file rule, else a pass, noting what a rule may forbid. */
 export const constraintsKept = async (o: Kept): Promise<readonly Check[]> => {
   const rules = fileRules(o.brief);
   if (rules.length === 0) return [];

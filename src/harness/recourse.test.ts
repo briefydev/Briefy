@@ -112,7 +112,7 @@ describe('what the judge’s word does to the task', () => {
       v: { passed: false, checks: [{ name: 'committed', ok: false, evidence }] },
       report: { ...REPORT, changes: [...changes], summary },
     }, fresh());
-    expect(next).toEqual({ outcome: err('verifier: committed failed — the refusal stands') });
+    expect(next).toEqual({ outcome: err(`verifier: committed failed — the refusal stands — it said last: ${evidence}`) });
     expect(asked.recourse).toHaveLength(1);
   });
 
@@ -142,7 +142,7 @@ describe('what the judge’s word does to the task', () => {
     const h = bootHarness();
     const { judge } = judgeSaying({ recourse: { kind: 'kill', why: 'not getting there' } });
     const next = await afterRefusal({ ...h, judge }, TASK, { v: refusedBy('FAIL sum'), report: REPORT }, fresh());
-    expect('outcome' in next && !next.outcome.ok && next.outcome.error).toBe('verifier: test failed — not getting there');
+    expect('outcome' in next && !next.outcome.ok && next.outcome.error).toBe('verifier: test failed — not getting there — it said last: FAIL sum');
   });
 });
 
@@ -232,12 +232,12 @@ describe('the owner’s card, when the judge says ask', () => {
     const stop = bootHarness();
     answering(stop, 'kill');
     const stopped = await afterRefusal({ ...stop, judge }, TASK, { v: refusedBy('FAIL sum'), report: REPORT }, fresh());
-    expect('outcome' in stopped && !stopped.outcome.ok && stopped.outcome.error).toBe('verifier: test failed — the owner stopped it');
+    expect('outcome' in stopped && !stopped.outcome.ok && stopped.outcome.error).toBe('verifier: test failed — the owner stopped it — it said last: FAIL sum');
     const nobody = bootHarness();
     answering(nobody, WITHDRAWN);
     const gone = await afterRefusal({ ...nobody, judge }, TASK, { v: refusedBy('FAIL sum'), report: REPORT }, fresh());
     // A card nobody answered pauses the task with the reason, never fails it (owner, 2026-12-05).
-    expect('outcome' in gone && !gone.outcome.ok && gone.outcome.error).toBe(pausedOutcome('verifier: test failed — nobody answered the card'));
+    expect('outcome' in gone && !gone.outcome.ok && gone.outcome.error).toBe(pausedOutcome('verifier: test failed — nobody answered the card — it said last: FAIL sum'));
   });
 });
 
@@ -327,7 +327,7 @@ describe('a failing test, put to the throw-probe first', () => {
   const UNSURE: Evidence = { kind: 'inconclusive', file: 'sum.test.mjs', why: 'red on the base too' };
   /** The judge's kill, and the verifier's failure it ends in — the prefix the light worker's hand-back reads. */
   const KILL: Recourse = { kind: 'kill', why: 'not getting there' };
-  const KILLED = 'verifier: test failed — not getting there';
+  const KILLED = 'verifier: test failed — not getting there — it said last: FAIL sum.test.mjs';
   const probing = (evidence: readonly Evidence[] | Error): { readonly probe: Probe; readonly asked: Parameters<Probe>[1][] } => {
     const asked: Parameters<Probe>[1][] = [];
     return { asked, probe: (_id, tests) => { asked.push(tests); return evidence instanceof Error ? Promise.reject(evidence) : Promise.resolve(evidence); } };
@@ -607,9 +607,10 @@ describe('a failing test, put to the throw-probe first', () => {
     return { again: await afterRefusal({ ...h, judge: unjudged().judge, probe }, TASK, { v: second, report: REPORT }, l), l };
   };
 
+  // The ending says what the check said too: a root-cause task handed only "constraints failed" guessed (2026-12-11).
   it('reachable twice with the same output: never a third round, the loop’s own rule', async () => {
     const { again } = await twice(REACHED, red());
-    expect('outcome' in again && !again.outcome.ok && again.outcome.error).toBe('verifier: test failed — the same check refused it twice with the same output');
+    expect('outcome' in again && !again.outcome.ok && again.outcome.error).toBe('verifier: test failed — the same check refused it twice with the same output — it said last: FAIL sum.test.mjs');
   });
 
   // Walk 5's review: a file the change left unable to load (an export it dropped, two files importing it) was ruled as a
@@ -674,7 +675,7 @@ describe('a failing test, put to the throw-probe first', () => {
     await recoveredGoal(h, goal);
     if (owner !== null) {
       const blocked = await afterRefusal({ ...h, judge: judgeSaying({ recourse: KILL }).judge, probe: () => Promise.resolve([goal]), nobodyAsked: () => true }, TASK, { v: red([{ name: 'typecheck', ok: false, evidence: 'TS2322' }]), report: REPORT }, fresh());
-      expect('outcome' in blocked && !blocked.outcome.ok && blocked.outcome.error).toBe('verifier: typecheck failed — not getting there');
+      expect('outcome' in blocked && !blocked.outcome.ok && blocked.outcome.error).toBe('verifier: typecheck failed — not getting there — it said last: TS2322');
     }
   });
 
@@ -808,7 +809,7 @@ describe('a failing test, put to the throw-probe first', () => {
     });
     const l = fresh();
     const next = await afterRefusal({ ...h, judge: unjudged().judge, probe: probing([REACHED]).probe, nobodyAsked: () => true }, { ...TASK, taskId: heal.id }, { v: red(), report: REPORT }, l);
-    expect(next).toEqual({ outcome: err('verifier: test failed — the retries are spent') });
+    expect(next).toEqual({ outcome: err('verifier: test failed — the retries are spent — it said last: FAIL sum.test.mjs') });
     expect(l.retries).toBe(0);
   });
 
