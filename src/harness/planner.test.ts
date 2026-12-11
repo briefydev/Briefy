@@ -442,8 +442,8 @@ describe('the planner’s prompt', () => {
       expectExpandedFollowup(h, literal, rule);
       const carried = parseBriefLine(built.line);
       expect(carried.constraints).toContain(`how you work, never what you build: ${rule}`);
-      expect(carried.doneWhen).toContain(`settled as the goal brief words it: ${literal}`);
-      expect(carried.doneWhen).toContain(`settled as the goal brief words it: ${FINDING_TEXTS[2]}`);
+      expect(carried.doneWhen).toContain(`exactly as the goal says: ${literal}`);
+      expect(carried.doneWhen).toContain(`exactly as the goal says: ${FINDING_TEXTS[2]}`);
     } finally {
       s.goals.stop();
     }
@@ -784,8 +784,8 @@ describe('the owner’s own words', () => {
         expect(row.brief).toContain('Every page remains usable');
         const intent = parseBriefLine(row.brief);
         expect(intent.constraints).toContain('how you work, never what you build: Use the existing components');
-        expect(intent.doneWhen).toContain(`settled as the goal brief words it: ${specification}`);
-        expect(intent.doneWhen).toContain(`settled as the goal brief words it: ${shared}`);
+        expect(intent.doneWhen).toContain(`exactly as the goal says: ${specification}`);
+        expect(intent.doneWhen).toContain(`exactly as the goal says: ${shared}`);
         // The filed brief, whole; launching a goal's task then adds where its goal's files are (`goal-waits.ts`).
         expect(s.h.seen.find((e) => e.type === 'task.created' && e.taskId === row.id)).toMatchObject({ brief: row.brief.replace(`\n\n${GOAL_FILES_LINE}`, '') });
         expect(row.brief).toContain(GOAL_FILES_LINE);

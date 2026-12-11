@@ -58,7 +58,7 @@ describe('`/` previews and ranks (T19 row 3)', () => {
     expect(previewOf('/merge', context({ selected: { taskId: '12', state: 'done' } }))).toBe('merge #12 into main');
     expect(previewOf('/merge', context({ selected: { taskId: '12', state: 'running' } }))).toBe('#12 is running — only finished work merges');
     expect(previewOf('/merge', context())).toBeNull();
-    expect(previewOf('/model', context())).toBe('sonnet-5 answers you — pick another, or one per role');
+    expect(previewOf('/model', context())).toBe('Chat model: sonnet-5 · pick another, or one per role');
     expect(previewOf('/status', context())).toBe('sonnet-5 · auto-edits · 2 running');
     expect(previewOf('/motion', context({ motion: false }))).toBe('off now — turns it on');
     expect(previewOf('/budget', context())).toBeNull();

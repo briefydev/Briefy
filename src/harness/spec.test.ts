@@ -83,7 +83,7 @@ describe('multiline brief framing', () => {
     expect(splitSpec(full)).toEqual({ line, spec: rendered });
     expect(parseSpec(line)).toBeNull();
     expect(parseSpec(full)?.acceptance).toEqual(spec.acceptance);
-    expect(parseSpec(full)?.acceptance.at(-1)?.shall).toBe(`settled as the goal brief words it: ${passage}`);
+    expect(parseSpec(full)?.acceptance.at(-1)?.shall).toBe(`exactly as the goal says: ${passage}`);
     expect(parseBriefLine(workerLine(`${full}\nRace r1 · attempt 1 of 2 · codex`))).toEqual(intent);
     expect(workerLine(`${full}\nRace r1 · attempt 1 of 2 · codex`)).toBe(`${line}\nRace r1 · attempt 1 of 2 · codex`);
   });
@@ -692,7 +692,7 @@ describe('the omission list', () => {
     const S42 = 'S42: settled lives on its own fold row';
     const brief = briefOf({ line: 'fix the pane quote cut-off', mode: 'implement', carries: [S41, S42], rules: ['If load is over 12, wait before a test run.'] });
     const spec = floorSpec({ line: brief, mode: 'implement', size: 'large', doneWhen: parseBriefLine(brief).doneWhen, checks: [], feedback: [], lessons: [] });
-    expect(spec.acceptance.map((a) => a.shall).filter((s) => s.includes('S4'))).toEqual([`settled as the goal brief words it: ${S41}`, `settled as the goal brief words it: ${S42}`]);
+    expect(spec.acceptance.map((a) => a.shall).filter((s) => s.includes('S4'))).toEqual([`exactly as the goal says: ${S41}`, `exactly as the goal says: ${S42}`]);
     expect(spec.acceptance.some((a) => a.shall.includes('load'))).toBe(false);
     const task = specInput({ card: '', mode: 'implement', line: brief }).parts.find((p) => p.name === 'line')?.text ?? '';
     expect(task).toContain(S41);

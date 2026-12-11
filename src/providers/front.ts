@@ -105,9 +105,9 @@ export const calledOf = (c: Pick<Candidate, 'model' | 'short'>): string => (c.mo
 
 const appliedFront = async (o: Selection, next: Candidate, opts?: { readonly fresh?: boolean }): Promise<Result<string, string>> => {
   const same = next.id === o.current();
-  if (same && opts?.fresh !== true) return ok(`${calledOf(next)} answers you`);
+  if (same && opts?.fresh !== true) return ok(`Chat model: ${calledOf(next)}`);
   await o.apply(next, same ? 'signed in again' : 'chosen by the user');
-  return ok(same ? `${calledOf(next)} answers you again` : `${calledOf(next)} answers you now`);
+  return ok(same ? `Chat model: ${calledOf(next)} · signed in again` : `Chat model is now ${calledOf(next)}`);
 };
 
 /** A choice made durable before its provider opens: kept as this repo's, and still wanted once the write landed. */
@@ -137,7 +137,7 @@ const selectingFront = async (o: Selection, next: Candidate, opts?: { readonly f
 export const selectFront = (o: Selection, id: string, opts?: { readonly fresh?: boolean }): Promise<Result<string, string>> => {
   if (o.cancelled?.() === true) return Promise.resolve(err('Chat choice cancelled'));
   const next = o.available().find((c) => c.id === id);
-  if (next === undefined) return Promise.resolve(err(`no such front: ${id}`));
+  if (next === undefined) return Promise.resolve(err(`No chat model named ${id}`));
   let durable = false;
   const done = selectingFront({ ...o, keep: async (chosen) => { await o.keep(chosen); durable = true; } }, next, opts);
   selections.set(o.keep, { id, done, durable: () => durable });

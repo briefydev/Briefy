@@ -110,7 +110,7 @@ const ON_TASK: Readonly<Record<string, (id: string, state: string, x: PreviewCon
   '/review': (id) => `what the review of #${id} found — /review ${id} again buys a fresh one`,
 };
 const ON_STATE: Readonly<Record<string, (x: PreviewContext) => string | null>> = {
-  '/model': (x) => (x.model === '' ? null : `${x.model} answers you — pick another, or one per role`),
+  '/model': (x) => (x.model === '' ? null : `Chat model: ${x.model} · pick another, or one per role`),
   '/mode': (x) => `${x.profile} now`,
   '/status': (x) => `${x.model === '' ? '' : `${x.model} · `}${x.profile} · ${String(x.running)} running`,
   '/repo': (x) => (x.branch === '' ? null : `your checkout on ${x.branch}`),

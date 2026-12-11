@@ -236,7 +236,7 @@ describe('the repo’s explicit CLI chat choice', () => {
     expect(turnText(await front.run('/settings plan-chat off'))).toBe(`${PLAN_CHAT_NAME} off`);
     expect(settings.config().planChat).toBe(false);
     expect(front.list()).toEqual([]);
-    expect(await front.select(plan)).toEqual(err(`no such front: ${plan}`));
+    expect(await front.select(plan)).toEqual(err(`No chat model named ${plan}`));
     expect(h.seen.filter((e) => e.type === 'models.discovered').map((e) => e.models)).toEqual([5, 0]);
     expect(h.seen.filter((e) => e.type === 'settings.changed').map((e) => e.what)).toEqual(['/settings', '/settings']);
     const changes = h.seen.filter((e) => e.type === 'models.discovered' || e.type === 'settings.changed').length;
@@ -359,7 +359,7 @@ describe('the repo’s explicit CLI chat choice', () => {
       fronts: [id, 'codex-native-thread:picked'], front: current.front?.candidate ?? id,
     }) });
     current.front = front;
-    expect(turnText(await front.run(`/role ${role} ${picked}`))).toContain(picked);
+    expect(turnText(await front.run(`/role ${role} ${picked}`))).toContain(role === 'front' ? 'Chat model is now picked' : picked);
     expect(settings.config().roles['/a']?.[role]).toBe(picked);
     const saved = settings.config();
     write.mockClear();
@@ -721,7 +721,7 @@ describe('the repo’s explicit CLI chat choice', () => {
     const settings = liveConfig({ ...DEFAULT_CONFIG, ownCalls: { '/a': 'on', '/b': 'on' } }, () => Promise.resolve());
     const a = choosing(settings);
     const ask = vi.spyOn(a.h.asker, 'ask').mockResolvedValueOnce(answer).mockResolvedValue('Codex · installed CLI');
-    expect(turnText(await a.front.run('why is the sky blue'))).toContain('no such front');
+    expect(turnText(await a.front.run('why is the sky blue'))).toContain('No chat model named');
     expect(settings.config().roles).toEqual({});
     expect(a.requests).toHaveLength(0);
     expect(turnText(await a.front.run('why is the sea blue'))).toBe('same bytes\n');
@@ -923,7 +923,7 @@ describe('the repo’s explicit CLI chat choice', () => {
     expect(h.seen.filter((e) => e.type === 'login.lapsed')).toEqual([expect.objectContaining({ candidate: second, model: 'test-model', signIn: { command: 'vendor', args: ['login'] }, alternative: null })]);
     // Picked all the same: the choice is the person's, and the card says how it answers.
     expect(front.candidate).toBe(second);
-    expect(await front.select(first, { fresh: true })).toEqual(ok('test-model answers you now'));
+    expect(await front.select(first, { fresh: true })).toEqual(ok('Chat model is now test-model'));
     expect(h.seen.filter((e) => e.type === 'login.lapsed')).toHaveLength(1);
     expect(asked).toEqual([second, second, first]);
     expect(status).toHaveBeenCalledTimes(2);

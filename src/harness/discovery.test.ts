@@ -374,10 +374,10 @@ describe('asked again when the list is read on an old catalog (task row 58: "the
     await onServedFront(async ({ door, booted, said }) => {
       // The chat's rows are the live list's, each an offline stand-in, so no vendor opens for a test.
       vi.spyOn(providers, 'candidates').mockImplementation(() => discovered('codex-thread').map((model) => ({ ...offlineCandidate(), id: `codex-thread:${model}`, model })));
-      expect(await said('/use codex-thread:gpt-6-astra')).toMatch(/^front: /u);
+      expect(await said('/use codex-thread:gpt-6-astra')).toBe('Chat model is now gpt-6-astra');
       expect(booted.front.candidate).toBe('codex-thread:gpt-6-astra');
       expect(door.asks()).toBe(1);
-      expect(await said('/use codex-thread:gpt-9-nova')).toBe('no such front: codex-thread:gpt-9-nova');
+      expect(await said('/use codex-thread:gpt-9-nova')).toBe('No chat model named codex-thread:gpt-9-nova');
       expect(door.asks()).toBe(2);
       await said('/use codex-thread:gpt-9-nova');
       expect(door.asks()).toBe(2);

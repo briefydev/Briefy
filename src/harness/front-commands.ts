@@ -96,7 +96,7 @@ const taskWord = (word: string | undefined): string => (word ?? '').replace(/^#/
  *  now. Words that are not one (`core/commands.ts endpointOf`) are the usage line, never a guess. */
 const ADD_USAGE = 'usage: /model add <name> <url> [KEY_ENV] — an OpenAI-compatible server; KEY_ENV names the variable holding its key, none for a server that takes none';
 const listedSaid = (name: string, url: string, models: readonly string[]): string =>
-  models.length === 0 ? `endpoint ${name} added · ${url} · it listed no models` : `endpoint ${name} added · ${url} · ${String(models.length)} model${models.length === 1 ? '' : 's'} · /models lists them, /use ${COMPAT}:${name}:<model> answers you on one`;
+  models.length === 0 ? `endpoint ${name} added · ${url} · it listed no models` : `endpoint ${name} added · ${url} · ${String(models.length)} model${models.length === 1 ? '' : 's'} · /models lists them, /use ${COMPAT}:${name}:<model> makes one the chat model`;
 const addSaid = async (o: FrontOptions, rest: readonly string[]): Promise<Answer> => {
   const e = endpointOf(rest);
   if (e === null) return ADD_USAGE;
@@ -175,7 +175,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   '/use': async (_o, front, rest) => {
     await fitDiscovered([rest.join(' ')]);
     const r = await front.select(rest.join(' '));
-    return r.ok ? `front: ${r.value}` : r.error;
+    return r.ok ? r.value : r.error;
   },
   '/plan': (o, _front, rest) => {
     const planned = o.tasks.plan(rest.join(' '), undefined, o.parentRequest);
