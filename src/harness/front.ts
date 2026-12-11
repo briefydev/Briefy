@@ -14,7 +14,7 @@ import { keptFor as kept } from './team-rule.js';
 import { taskIn } from '../memory/store.js';
 import { calledOf, chooseFront, cliChoice, cliInstallation, listCandidates, planInstallation, selectFront, startingFront } from '../providers/front.js';
 import { refitOnKeys, stopPlanChat } from './front-refit.js';
-import { candidates, forOwnPrompts, keyHeld, keysIn, type Candidate, type CandidateContext } from '../providers/index.js';
+import { candidates, forOwnPrompts, keyGate, keysIn, type Candidate, type CandidateContext } from '../providers/index.js';
 import { acpInstallation } from '../providers/acp.js';
 import { chosenFirst, rungsOf, type Bill, type Rung } from './ladder.js';
 import { goalDoors, isGoalId, OWN_CALLS_ROUTED } from './goal-doors.js';
@@ -338,7 +338,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
     settings: { line: async (line) => saidIn(await command(o, front, line)), fleet: o.fleet },
     join: requests.join,
     holdsRequest: requests.holds,
-    run: (input, opts = {}) => keyHeld(input, { ...(doorOf(opts) === 'remote' ? {} : { ask: (text, options, outcomes) => asker.ask(text, options, { kind: 'question', outcomes }) }), keep: (spec, key) => o.keys?.keep(spec, key) ?? Promise.resolve(err('API keys are the daemon’s to keep — this boot holds none')) }).then((held) => held !== null ? local(o, `t${String(n += 1)}`, { kind: 'command', input: held.input, answer: () => held.said }).then((r) => (r.ok ? ok({ ...r.value, filed: [] }) : r)) : requests.run({ ref: opts.ref ?? randomUUID(), input }, opts.signal, (caller) => {
+    run: (input, opts = {}) => keyGate(input, { ...(doorOf(opts) === 'remote' ? {} : { ask: (text, options, outcomes) => asker.ask(text, options, { kind: 'question', outcomes }) }), keep: (spec, key) => o.keys?.keep(spec, key) ?? Promise.resolve(err('API keys are the daemon’s to keep — this boot holds none')) }, (held) => local(o, `t${String(n += 1)}`, { kind: 'command', input: held.input, answer: () => held.said }).then((r) => (r.ok ? ok({ ...r.value, filed: [] }) : r)), () => requests.run({ ref: opts.ref ?? randomUUID(), input }, opts.signal, (caller) => {
       opts = { ...opts, signal: caller };
       const kind = forcedKind(input, opts.as);
       // Before delegation, not after it (M16 16.0). "what model are you running on" is a question about Briefy,

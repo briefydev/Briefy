@@ -57,3 +57,8 @@ export const keyHeld = async (line: string, d: KeyHeldDeps): Promise<{ readonly 
   }
   return { input, said: `${kept.join('\n')}\nYour line was not sent.` };
 };
+
+/** A line with no key goes on at once, in the same tick, so it is queued before anything reads the queue; only a line
+ *  holding one waits on `keyHeld` (the 0.1.5 release run, 2026-12-11: a status read found no line waiting). */
+export const keyGate = <T>(line: string, d: KeyHeldDeps, held: (h: { readonly input: string; readonly said: string }) => Promise<T>, pass: () => Promise<T>): Promise<T> =>
+  keysIn(line).length === 0 ? pass() : keyHeld(line, d).then((h) => (h === null ? pass() : held(h)));
