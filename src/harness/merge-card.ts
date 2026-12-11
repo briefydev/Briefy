@@ -162,15 +162,15 @@ const writes = (touched: readonly string[], path: string): boolean => {
   return touched.some((t) => t === path || t.startsWith(under));
 };
 
-/** **Untracked, and nothing the merge writes** (S20): why the checkout is in nobody's way, said on the merge's own line.
- *  Your branch moves up to the merge fast-forward (`merge-into.ts landHere`), which leaves a file it does not write where
- *  it was. Null where a path is tracked, the merge writes one, or what it writes cannot be read: the card, as ever. */
+/** **Untracked — or, unattended, any edit — and nothing the merge writes** (S20; full-auto refused on any edit, 2026-12-11):
+ *  your branch moves up fast-forward (`merge-into.ts landHere`), which keeps a file it does not write, and git refuses one
+ *  it would. Null where a person is asked about a tracked path, the merge writes one, or its writes cannot be read. */
 const outOfTheWay = async (b: Blocked, paths: readonly string[]): Promise<string | null> => {
-  if (!paths.every((p) => p.startsWith(UNTRACKED))) return null;
+  if (!paths.every((p) => p.startsWith(UNTRACKED)) && b.asker !== undefined) return null;
   const touched = await b.touched();
   if (!touched.ok || paths.some((p) => writes(touched.value, p.slice(NAME_AT)))) return null;
   const one = paths.length === 1;
-  return `${named(paths)} ${one ? 'is' : 'are'} untracked and the merge writes nothing there, so ${one ? 'it was' : 'they were'} left as ${one ? 'it is' : 'they are'}`;
+  return `${named(paths)} ${one ? 'is' : 'are'} ${paths.every((p) => p.startsWith(UNTRACKED)) ? 'untracked' : 'uncommitted'} and the merge writes nothing there, so ${one ? 'it was' : 'they were'} left as ${one ? 'it is' : 'they are'}`;
 };
 
 /** **A commit takes your changes, not every file lying about** (developer drive, 2026-12-10: "commit" put an untracked
