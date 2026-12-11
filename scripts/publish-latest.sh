@@ -1,12 +1,13 @@
 #!/bin/sh
-# A release made the newest, by the owner's hand and never by CI (2026-10-13: the release key stays on the owner's
-# machine, so a leaked CI secret cannot sign an update). After a tag's workflow put the four binaries and their
-# `.sha256` on the GitHub release (`.github/workflows/release.yml`), this writes `latest.json` from those sums —
-# one platform to a line, which `scripts/install.sh` reads — signs it with the release key (`ssh-keygen -Y sign`,
-# namespace briefy-release; `src/core/release-sig.ts` checks it), and puts it, its `.sig` and `install.sh` in a
-# checkout of the site briefy.sh is served from (briefydev/briefydev.github.io, its CNAME). It commits there and
-# pushes nothing: `git push` in the site is the step that makes the release live, and every install's daily check
-# finds it.
+# A release made the newest. Since 2026-12-11 the release workflow's `latest` job runs this once the owner approves
+# it in the `release` environment, and pushes the site (`scripts/release-key.sh --ci` sets that up); by hand, as
+# below, it stays the way when that job cannot run or the backup key signs. After a tag's workflow put the four
+# binaries and their `.sha256` on the GitHub release (`.github/workflows/release.yml`), this writes `latest.json`
+# from those sums — one platform to a line, which `scripts/install.sh` reads — signs it with the release key
+# (`ssh-keygen -Y sign`, namespace briefy-release; `src/core/release-sig.ts` checks it), and puts it, its `.sig` and
+# `install.sh` in a checkout of the site briefy.sh is served from (briefydev/briefydev.github.io, its CNAME). It
+# commits there and pushes nothing: `git push` in the site is the step that makes the release live, and every
+# install's daily check finds it.
 #
 #     scripts/publish-latest.sh v0.2.0 ../briefydev.github.io
 #

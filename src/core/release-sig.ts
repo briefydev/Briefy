@@ -1,8 +1,9 @@
 // **Every update is signed** (the owner, 2026-10-13: "checksum + signature: latest.json is signed, and the binary
-// carries the public key"). The release's `latest.json` is signed on the owner's machine with `ssh-keygen -Y sign`
-// (`scripts/publish-latest.sh`), never in CI; `scripts/install.sh` checks it with `ssh-keygen -Y verify` and this
-// binary checks the same `.sig` here, with `node:crypto` alone. Ed25519, not openssl: macOS ships LibreSSL 3.3.6,
-// which has no Ed25519 ("Algorithm ed25519 not found", measured 2026-10-13); OpenSSH has had `-Y` since 8.1.
+// carries the public key"). The release's `latest.json` is signed with `ssh-keygen -Y sign`
+// (`scripts/publish-latest.sh`, run by the release workflow once the owner approves, or by hand); `scripts/install.sh`
+// checks it with `ssh-keygen -Y verify` and this binary checks the same `.sig` here, with `node:crypto` alone.
+// Ed25519, not openssl: macOS ships LibreSSL 3.3.6, which has no Ed25519 ("Algorithm ed25519 not found", measured
+// 2026-10-13); OpenSSH has had `-Y` since 8.1.
 // The format is OpenSSH's PROTOCOL.sshsig: an armored blob of `SSHSIG`, version, public key, namespace, reserved,
 // hash and signature, over `SSHSIG` + namespace + reserved + hash + H(message).
 import { createHash, createPublicKey, verify } from 'node:crypto';
