@@ -53,7 +53,7 @@ export const handsSeed = (ctx: ToolContext, worker?: WorkerDrive): Omit<DeviceGo
     return said === SKIP || said === WITHDRAWN ? '' : said;
   },
   choose: (what, options) => ctx.ask(what, options, { kind: 'question' }),
-  // A line somebody typed has somebody there: whose browser is asked of them, whatever the dial (`backend.ts`).
+  // A line somebody typed has somebody there: the own window is headed for them, whatever the dial (`backend.ts`).
   present: ctx.turnKind !== 'event',
   ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
   log,

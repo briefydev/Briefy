@@ -38,8 +38,8 @@ export type GoalDeps = Omit<DriveDeps, 'open' | 'words' | 'replay'> & {
   /** Who is asking (T42): the front, a task by its id, a replay — each on a tab of its own and in a lane of its
    *  own; '' for a caller with no name, who shares the nameless tab. */
   readonly caller?: string;
-  /** The caller's question with options (T33 reopened): whose browser, asked of the person through their own
-   *  channel — the front's question, a worker's ask. Absent for a caller with nobody to ask. */
+  /** The caller's question with options: which browser, where Briefy is connected in two, asked of the person through
+   *  their own channel — the front's question, a worker's ask. Absent for a caller with nobody to ask. */
   readonly choose?: (what: string, options: readonly string[]) => Promise<string>;
   /** The eye's cloud look (T6): the sealed door with a picture — null in a process with no front. */
   readonly zoom: Zoom | null;
@@ -49,7 +49,7 @@ export type GoalDeps = Omit<DriveDeps, 'open' | 'words' | 'replay'> & {
   readonly local?: LocalEye | null;
   /** The store's logins (T43): read by the hand that fills a `secret` step; null with no store. */
   readonly secrets?: Secrets | null;
-  /** Somebody typed the line this call serves (`backend.ts Caller`): whose browser is asked of them, on any dial. */
+  /** Somebody typed the line this call serves (`backend.ts Caller`): the own window is headed for them, on any dial. */
   readonly present?: boolean;
   /** The caller's stop (Esc, its turn over): a wait for the person's browser gives up on it. */
   readonly signal?: AbortSignal;

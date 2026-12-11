@@ -100,9 +100,6 @@ export const KEY = {
   why: 'w',
   /** Back to the live end of the region the keys are in — where the rows you have not read are (T62 row 2). */
   liveEnd: 'ctrl+end',
-  /** The one action the checks surface offers: declare what was detected. A word, not a letter, because it
-   *  writes a file and commits it, and the audit names it `write`. */
-  write: 'w',
 } as const;
 
 export const OPTION_DIGITS: readonly string[] = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];

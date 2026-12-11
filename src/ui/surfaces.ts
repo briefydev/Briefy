@@ -31,7 +31,6 @@ export const SURFACE: Readonly<Record<string, Surface>> = {
   '/report': 'modal',
   '/why': 'modal',
   '/memory': 'modal',
-  '/checks': 'modal',
   '/model': 'modal',
   '/mode': 'modal',
   '/help': 'modal',
@@ -63,25 +62,19 @@ export const commandOf = (line: string): string => {
 /** The argument after the command name, trimmed — `/report 3` → `3`, `/memory` → `''`. */
 export const argOf = (line: string): string => line.trim().slice(commandOf(line).length).trim();
 
-/** The three modals a command **asks the daemon for**, and the kind each opens. The other modals in the table
+/** The two modals a command **asks the daemon for**, and the kind each opens. The other modals in the table
  *  above are already on screen state of their own — the picker, the dial, the plan — so they are opened where
- *  that state lives; these three have no state until something is fetched, which is what an `Ask` is. */
-const ASKS: Readonly<Record<string, 'report' | 'memory' | 'checks'>> = { '/report': 'report', '/memory': 'memory', '/checks': 'checks' };
-
-/** An argument that is an **act**, not a subject. `/report 3` and `/memory rule` name what the surface should be
- *  about; `/checks write` tells the daemon to write the declaration — and opening a modal for it meant the one
- *  action the checks surface offers was swallowed by the client and never reached a handler at all. Found by
- *  driving the key through the real loop (M1); it had only ever been driven as a bare RPC. */
-const ACTS: Readonly<Record<string, ReadonlySet<string>>> = { '/checks': new Set(['write', 'ci']) };
+ *  that state lives; these two have no state until something is fetched, which is what an `Ask` is. `/checks` is
+ *  a line the chat answers: as a dialog a card hid it, and it showed nothing (live drive, 2026-12-11). */
+const ASKS: Readonly<Record<string, 'report' | 'memory'>> = { '/report': 'report', '/memory': 'memory' };
 
 /** The ask a typed line makes, or null. Reads the table above rather than a second list: a command that stops
  *  being a modal stops opening one, in one edit (R7). */
-export const askOf = (line: string): { readonly kind: 'report' | 'memory' | 'checks'; readonly arg: string } | null => {
+export const askOf = (line: string): { readonly kind: 'report' | 'memory'; readonly arg: string } | null => {
   const name = commandOf(line);
   const kind = ASKS[name];
-  const arg = argOf(line);
-  if (kind === undefined || SURFACE[name] !== 'modal' || ACTS[name]?.has(arg) === true) return null;
-  return { kind, arg };
+  if (kind === undefined || SURFACE[name] !== 'modal') return null;
+  return { kind, arg: argOf(line) };
 };
 
 /** Rows the table calls a toast whose answer is, today, still a **read** — and a read does not belong in a corner

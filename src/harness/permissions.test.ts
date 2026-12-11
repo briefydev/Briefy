@@ -341,9 +341,16 @@ describe('a task doing more than its filing covered is said once', () => {
     expect([g.asked(), g.alerts()]).toEqual([[], []]);
   });
 
+  /** A worker on a task row the store holds, filed for `mode`: the misfiled line is about a filing, so it needs one. */
+  const filed = (g: Gate, mode: WorkerRef['mode'], workerId = 'w1'): WorkerRef => {
+    const row = g.store.addTask(`a task filed to ${mode}`, mode);
+    if (!row.ok) throw row.error;
+    return { workerId, taskId: row.value, mode };
+  };
+
   it('says which filing, what it did, and what became of it — then stays quiet', async () => {
     const g = gateFor('full-auto', null);
-    const browse: WorkerRef = { ...REF, mode: 'browse' };
+    const browse = filed(g, 'browse');
     expect(await g.ask(browse)).toBe('allow');
     expect(await g.ask(browse, { ...WRITE, input: { file_path: 'package.json' }, what: 'Write package.json' })).toBe('allow');
     expect(g.alerts()).toEqual(['a browse task is filed to drive a browser, not to write files — allowed by full-auto']);
@@ -352,8 +359,8 @@ describe('a task doing more than its filing covered is said once', () => {
   it('says a card is up when one is, and one worker’s line is not another’s', async () => {
     const g = gateFor('auto-edits', 'allow');
     const commit = shellReq('git commit -am probe');
-    expect(await g.ask({ ...REF, mode: 'browse' }, commit)).toBe('allow');
-    expect(await g.ask({ workerId: 'w2', taskId: '41', mode: 'investigate' }, commit)).toBe('allow');
+    expect(await g.ask(filed(g, 'browse'), commit)).toBe('allow');
+    expect(await g.ask(filed(g, 'investigate', 'w2'), commit)).toBe('allow');
     expect(g.alerts()).toEqual([
       'a browse task is filed to drive a browser, not to change the checkout — a card is up',
       'an investigate task is filed to read and report, not to change the checkout — a card is up',
@@ -366,13 +373,21 @@ describe('a task doing more than its filing covered is said once', () => {
   it('raises no card for reversible work in the worktree or the jail’s scratch, and says the filing once', async () => {
     // A card, were one raised, is refused: the call would come back denied, not hang the test.
     const g = gateFor('auto-edits', 'deny');
-    const investigate: WorkerRef = { ...REF, mode: 'investigate' };
+    const investigate = filed(g, 'investigate');
     const cwd = process.cwd();
     for (const [tool, input] of [['Bash', { command: 'npm run typecheck > /tmp/tc.log 2>&1' }], ['Bash', { command: 'cp src/cli.ts /tmp/cli.ts.bak' }], ['Write', { file_path: `${cwd}/probe.txt` }]] as const) {
       expect(await g.ask(investigate, describePermission(tool, input, cwd))).toBe('allow');
     }
     expect(g.asked()).toEqual([]);
     expect(g.alerts()).toEqual(['an investigate task is filed to read and report, not to change the checkout — allowed by auto-edits']);
+  });
+
+  // Live drive, 2026-12-11: the chat's own browser drive ran under a made-up id with no task row, and "#chat-<uuid> a
+  // browse task is filed to …" was drawn raw. Nobody filed it, so there is no filing to say it strayed from.
+  it('says nothing for a worker no task row was filed for', async () => {
+    const g = gateFor('full-auto', null);
+    expect(await g.ask({ workerId: 'w1', taskId: 'chat-ad5fec87', mode: 'browse' }, { ...WRITE, input: { file_path: 'package.json' }, what: 'Write package.json' })).toBe('allow');
+    expect(g.alerts()).toEqual([]);
   });
 
   it('never fires for a task that stayed inside its filing', async () => {

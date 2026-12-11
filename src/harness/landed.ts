@@ -12,7 +12,7 @@ import { isGoalId } from '../core/goal.js';
 import { attempt, err, mapErr, ok, tryCatch, type Result } from '../core/result.js';
 import { preferencesFor } from '../memory/preferences.js';
 import { latestCompletion } from '../memory/task-completion.js';
-import { taskRows, type GoalRow, type Store, type TaskRow } from '../memory/store.js';
+import { taskIn, taskRows, type GoalRow, type Store, type TaskRow } from '../memory/store.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { goalTasksMerged } from './goal-tasks.js';
 import { awaitsGoalJudgment } from './goal-check.js';
@@ -249,6 +249,8 @@ const workRead = (store: Store, id: string): Result<Work | null, Error> => {
   return ok(g === undefined ? null : goalWork(g));
 };
 
+/** What `/merge` and `/drop` take for a task: its goal where it is part of one, which merges as one. */
+export const heldWorkId = (store: Store, taskId: string): string => taskIn(store, taskId)?.goalId ?? taskId;
 /** A task or a goal by its id, null where there is none or it cannot be read. */
 export const workOf = (store: Store, id: string): Work | null => {
   const read = workRead(store, id);

@@ -99,7 +99,12 @@ const room = (o: { readonly profile?: Profile; readonly dial?: Profile; readonly
   });
   return {
     ask: (req) => gate(REF, req),
-    askIn: (mode, req) => gate({ ...REF, mode }, req),
+    // On a task row filed for `mode`: what a worker was filed for is read off its row.
+    askIn: (mode, req) => {
+      const row = store.addTask(`a task filed to ${mode}`, mode);
+      if (!row.ok) throw row.error;
+      return gate({ ...REF, taskId: row.value, mode }, req);
+    },
     keep: (text) => {
       keepRule({ store }, text, REPO);
     },

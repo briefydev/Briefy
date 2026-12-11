@@ -137,9 +137,9 @@ const schema = z.object({
    *  secret, kept where the relay's are. */
   /** `always` (T44; T11, T33 before it): the one door kept, by `/browser always extension|door|own` — the
    *  extension in the person's browser, the person's browser through its debug door, or Briefy's own window —
-   *  and '' while none is: the whose-browser card asks. Nothing else sets it: a card taken by a dial, `/browser
-   *  open` and "Briefy's own window" for this daemon's life are not kept. The old `ownAlways: true` is read once
-   *  as `always: 'own'` and never written again. */
+   *  and '' while none is: the extension or the door where one is there, else Briefy's own window, nobody asked.
+   *  Nothing else sets it: `/browser open` is not kept. The old `ownAlways: true` is read once as `always: 'own'`
+   *  and never written again. */
   browser: z.object({ port: z.number().int().default(0), token: z.string().default(''), always: z.enum(['', 'extension', 'door', 'own']).default('') }).prefault({}),
   /** The local eye (T6 row 5, D18): false until `/eye on` was asked for and its card answered. Nothing is
    *  downloaded, started or asked while this is false, and `/eye off` writes it back. */

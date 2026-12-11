@@ -195,6 +195,25 @@ describe('a branch nothing can advance again leaves your branch list', () => {
     w.store.close();
   });
 
+  // Live drive, 2026-12-11: a task stopped 12 s in left `feat/delete-all-bills` behind for good, though it held nothing.
+  it('takes a stopped task’s branch out where it holds nothing of its own, and leaves one with work of its own', async () => {
+    const w = await withBranches();
+    const stopped = (branch: string): string => {
+      const row = w.store.addTask(`stopped on ${branch}`, 'implement');
+      if (!row.ok) throw row.error;
+      git(w.repo, ['branch', branch]);
+      expect(w.store.updateTask(row.value, { branch, repo: w.repo, worktree: '', state: 'failed', landsOn: 'main' }).ok).toBe(true);
+      return row.value;
+    };
+    const empty = stopped('feat/delete-all-bills');
+    stopped('feat/stopped-with-work');
+    git(w.repo, ['update-ref', 'refs/heads/feat/stopped-with-work', git(w.repo, ['commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'work of its own']).trim()]);
+    await reclaimSpent(w.store, w.repo);
+    expect(listed(w.repo).filter((b) => b.startsWith('feat/stopped-with') || b === 'feat/delete-all-bills')).toEqual(['feat/stopped-with-work']);
+    expect(git(w.repo, ['rev-parse', `refs/briefy/tasks/${empty}`])).toBe(git(w.repo, ['rev-parse', 'main']));
+    w.store.close();
+  });
+
   it('leaves a branch a row still at work names, though a spent row names it too', async () => {
     const w = await withBranches();
     const busy = w.store.addTask('still at work on the goal’s branch', 'implement');

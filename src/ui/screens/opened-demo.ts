@@ -1,7 +1,6 @@
 // The three command surfaces with something in them (pass 4 §2), the way `gate.ts` keeps `GATE_DEMO` and
 // `WHY_DEMO` beside the screens they are for. One set of rows, so the model tests and the key tests are looking
 // at the same report rather than at two that drifted apart.
-import type { ChecksView } from './checks-screen.js';
 import type { MemoryView } from './memory-screen.js';
 import type { Report } from './report.js';
 import { KEY } from '../keys.js';
@@ -44,14 +43,4 @@ export const MEMORY_DEMO: MemoryView = {
   grants: [{ id: 9, tool: 'Bash', target: 'npm test', state: 'until 2026-10-11', used: USED }],
   at: 0,
   keys: [{ key: KEY.forget, label: 'forget · revoke' }, { key: KEY.why, label: 'why' }, { key: 'esc', label: 'back' }],
-};
-
-export const CHECKS_DEMO: ChecksView = {
-  path: '/repo/.briefy.json',
-  source: 'declared',
-  note: '.briefy.json: test',
-  declared: [{ name: 'test', run: 'npm test' }],
-  detected: [{ name: 'test', run: 'npm test' }, { name: 'lint', run: 'npm run lint' }],
-  policy: 'balanced',
-  keys: [{ key: KEY.write, label: 'declare what was detected', strong: true }, { key: 'esc', label: 'back' }],
 };
