@@ -440,9 +440,9 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
       await ready();
       return cliLoginStatuses({ cli: cli.binary(), plan: planInstallation.binary(), acp: acp.binary });
     },
-    // **Ready after an answer** (2026-12-11): a pick asks one word (`providers/answers.ts`); a row that does not answer is kept, said so.
+    // **Ready after an answer** (2026-12-11): a pick asks one word (`providers/answers.ts`); a row that does not answer is kept, said in its CLI's words, and offered a sign-in only where its CLI's status, read then, says signed out (a model its plan refuses is no sign-in). Its CLI is the one whose own row signs in with the same command.
     select: async (id, opts) => { if (o.tasks.ownCalls()) await ready(); const r = await selectFront(selection, id, opts), c = session.candidate, proof = r.ok && o.answers !== undefined ? await o.answers(c) : r; if (proof.ok || !r.ok) return r;
-      if (c.signIn !== undefined) o.bus.emit({ type: 'login.lapsed', candidate: c.id, model: calledOf(c), signIn: { command: c.signIn.command, args: [...c.signIn.args] }, alternative: null }); return ok(`${calledOf(c)} did not answer: ${proof.error}${c.signIn === undefined ? '' : ' — l on its card signs you in'}`); },
+      const logins = c.signIn === undefined ? {} : await cliLoginStatuses({ cli: cli.binary(), plan: planInstallation.binary(), acp: acp.binary }), signIn = available().some((f) => f.signIn?.command === c.signIn?.command && logins[f.id]?.signedIn === false) ? c.signIn : undefined; if (signIn !== undefined) o.bus.emit({ type: 'login.lapsed', candidate: c.id, model: calledOf(c), signIn: { command: signIn.command, args: [...signIn.args] }, alternative: null }); return ok(`${calledOf(c)} did not answer: ${proof.error}${signIn === undefined ? '' : ' — l on its card signs you in'}`); },
     sealed,
     goal: { plan: goal.plan, quick: goal.quick, warm: goal.warm, forBill: goal.forBill },
     zoom,
