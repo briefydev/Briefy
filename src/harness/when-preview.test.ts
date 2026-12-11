@@ -123,7 +123,8 @@ describe('the card', () => {
 describe('in a booted daemon', () => {
   it('keeps a line typed into the composer as a when-rule, says what it does, and its cards set how it acts', async () => {
     const booted = await offlineFront();
-    const said = await booted.front.run(RULE);
+    // Typed with #, as a person keeps a rule with no model turn: a bare line is the chat's model's to keep (#20).
+    const said = await booted.front.run(`# ${RULE}`);
     // Typed with no place, it stays in its project (task row 97).
     expect(said.ok && said.value.text).toMatch(/^kept m\d+ for \S+: when any agent stops on an API error, say continue — when an agent’s turn fails on an API error, briefy puts “continue” in its prompt for you to send/u);
     const card = async (text: RegExp): Promise<string> => {

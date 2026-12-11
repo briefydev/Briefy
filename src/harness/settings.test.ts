@@ -342,15 +342,15 @@ describe('the dialog\'s door — the command table, no turn, and the event every
 });
 
 // The dialog changes a ceiling the way the owner does — a rule in their own words (`harness/limits.ts`: rules are
-// read live) — never a second setter beside it. Money is P12's grammar; the worker count is a `#` line, because the
-// router reads a bare "run at most 8 workers" as a question for a model (checked on this machine, 2026-10-01).
+// read live) — never a second setter beside it. Typed in the composer, each is a `#` line: a bare one is the chat
+// model's to keep (#20, 2026-12-10).
 describe('a ceiling moved from the dialog is a rule, and the reading moves with it', () => {
   // A repo's rules join the fleet when its workers boot, so this boots them. A worker count from a rule is the repo's
   // own (`here`): a repo may not raise the daemon's ceiling across every repo (`harness/limits.ts`).
   it('spend up to $N a goal and a day, and # run at most N workers here', async () => {
     const b = await bootScripted(quietWorker(), await tempRepo());
     const said: string[] = [];
-    for (const line of ['spend up to $8 a goal', 'spend up to $30 a day', '# run at most 3 workers here']) said.push(turnText(await b.front.run(line)));
+    for (const line of ['# spend up to $8 a goal', '# spend up to $30 a day', '# run at most 3 workers here']) said.push(turnText(await b.front.run(line)));
     expect(b.front.settings.fleet().view.limits).toMatchObject({ goalUsd: 8, dayUsd: 30, here: 3, workers: DEFAULT_LIMITS.workers });
     expect(turnText(await b.front.run('/settings'))).toContain(`limits · $8 per planned work · $30 a day · ${String(DEFAULT_LIMITS.workers)} tasks at once`);
     // A worker count is advice to the compiler and a number to the fleet: the ack says the number, never "nothing
