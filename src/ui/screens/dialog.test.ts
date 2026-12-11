@@ -439,7 +439,7 @@ const aboveComposer = (f: FrameInput, o: { readonly x: number; readonly w: numbe
 };
 
 describe('the `/` menu — rows above the composer’s rule, a name column then the description, no title, no box', () => {
-  const popup = { kind: 'menu' as const, index: 0, items: [{ label: '/model', hint: '', help: 'which model is answering you, and which models tasks can run on', insert: '/model' }, ...slashItems('/diff'), { label: '/status', hint: '', help: 'the model answering you, the dial, what is running', insert: '/status' }] };
+  const popup = { kind: 'menu' as const, index: 0, items: [{ label: '/model', hint: '', help: 'Show the chat model and the models tasks can use', insert: '/model' }, ...slashItems('/diff'), { label: '/status', hint: '', help: 'Show work, model, mode and cost', insert: '/status' }] };
   const f = (): FrameInput => on({ popup });
 
   it.each(['clay', 'paper'] as const)('keeps every palette role readable in a narrow dock in %s', (theme) => {
@@ -461,9 +461,9 @@ describe('the `/` menu — rows above the composer’s rule, a name column then 
     // to the row with `…` — one row a command (task row 62; it wrapped to a second row before).
     expect(aboveComposer(at(f(), WIDE), { x: X, w: WIDE_W }).slice(-4)).toEqual(
       frame([
-        `  ${'/model'.padEnd(42)}which model is answering you, and which…`,
-        `  ${'/diff <id>'.padEnd(42)}what this work changed on its branch`,
-        `  ${'/status'.padEnd(42)}the model answering you, the dial, what is…`,
+        `  ${'/model'.padEnd(42)}Show the chat model and the models tasks can…`,
+        `  ${'/diff <id>'.padEnd(42)}Show what a task changed on its branch`,
+        `  ${'/status'.padEnd(42)}Show work, model, mode and cost`,
         ' ↵ open · ? full help · esc back',
       ]),
     );
@@ -476,9 +476,9 @@ describe('the `/` menu — rows above the composer’s rule, a name column then 
   it('at 80x24: the name column takes half the row at most, and a description is cut to the row with `…`', () => {
     expect(aboveComposer(at(f(), NARROW), { x: X, w: NARROW_W }).slice(-4)).toEqual(
       frame([
-        `  ${'/model'.padEnd(25)}which model is…`,
-        `  ${'/diff <id>'.padEnd(25)}what this work…`,
-        `  ${'/status'.padEnd(25)}the model answering…`,
+        `  ${'/model'.padEnd(25)}Show the chat model…`,
+        `  ${'/diff <id>'.padEnd(25)}Show what a task…`,
+        `  ${'/status'.padEnd(25)}Show work, model,…`,
         ' ↵ open · ? full help · esc back',
       ]),
     );

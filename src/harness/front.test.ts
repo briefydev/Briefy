@@ -383,11 +383,12 @@ describe('the repo’s explicit CLI chat choice', () => {
     expect(settings.config()).toBe(cleared);
     expect(write).not.toHaveBeenCalled();
     expect(requests).toEqual([]);
-    // Bare /help is the short starting point now; the whole reference, /role's usage with it, is /help all.
-    const help = turnText(await front.run('/help all'));
-    expect(help).toContain('/role <role> [model|clear]');
-    expect(help).toContain('bare /role <role> shows the choice');
-    expect(help).toContain('/role <role> clear clears it');
+    // Bare /help is the short starting point; /help all lists every command on one line each, and /help role says
+    // how /role is used, option by option.
+    expect(turnText(await front.run('/help all'))).toContain('/role <role> [model|clear] — Choose the model for a role');
+    const help = turnText(await front.run('/help role'));
+    expect(help).toContain('/role <role>: show the choice');
+    expect(help).toContain('/role <role> clear: clear it');
     expect(help).toContain('/role reviewer clear');
   });
 

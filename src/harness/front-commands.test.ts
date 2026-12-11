@@ -92,7 +92,7 @@ describe('a short status with details on request', () => {
       expect(text(await b.front.run('/help')).split('\n')).toHaveLength(7);
       expect(text(await b.front.run('/help status'))).toContain('usage: /status [details]');
       expect(text(await b.front.run('/help all'))).toContain('/diff <id>');
-      expect(text(await b.front.run('/help unknown'))).toContain('unknown help topic: unknown');
+      expect(text(await b.front.run('/help unknown'))).toContain('No help topic named unknown.');
     } finally { await b.stop(); }
   });
 
@@ -403,7 +403,8 @@ describe('a bare /review', () => {
 
   // The rest is /review's own help, so the line it points to has every form the old sentence listed (task #310 review).
   it('leaves the pull request forms to its help, which names them', () => {
-    const help = COMMANDS.find((c) => c.name === '/review')?.help ?? '';
+    const review = COMMANDS.find((c) => c.name === '/review');
+    const help = `${review?.help ?? ''}\n${review?.more ?? ''}`;
     for (const form of ['/review <task> again', 'on or off', '/review pr <n>', '/review prs on|off']) expect(help).toContain(form);
   });
 });
