@@ -18,6 +18,22 @@ const exec = promisify(execFile);
  *  lane, 2026-09-16, verified on this Mac). Every git this file spawns is asked in the C locale, which is the
  *  sentence the readings below were measured on; `LC_ALL` outranks `LANG` and `LANGUAGE` both. */
 export const GIT_ENV: Readonly<Record<string, string>> = { LC_ALL: 'C' };
+
+/** **A git step a stop kills, waited out**: `execFile` with a signal answers the moment it sends the kill, and a `git add`
+ *  still dying wrote into the `.git` a stop had just taken back (`init-repo.ts takenBack`). This settles once git has
+ *  exited, killed or not — or at once, where it never started. */
+export const gitUntilExit = (folder: string, args: readonly string[], signal?: AbortSignal): Promise<Result<unknown, Error>> => new Promise((settle) => {
+  let failed: Error | null = null;
+  let closed = false;
+  const git = execFile('git', ['-C', folder, ...args], signal === undefined ? {} : { signal }, (e) => {
+    if (e === null || closed || git.pid === undefined) settle(e === null ? ok(undefined) : err(e));
+    else failed = e;
+  });
+  git.once('close', () => {
+    closed = true;
+    if (failed !== null) settle(err(failed));
+  });
+});
 const run = (file: string, args: readonly string[]): Promise<{ readonly stdout: string; readonly stderr: string }> => exec(file, [...args], { encoding: 'utf8', env: { ...process.env, ...GIT_ENV } });
 
 /** macOS serves /tmp, /var and /etc through /private, so the same file has two spellings and only one of them
