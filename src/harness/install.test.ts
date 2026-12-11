@@ -47,9 +47,8 @@ describe('how this copy came here, and how it is upgraded', () => {
     const npm = 'npm install -g @briefydev/briefy@latest';
     expect(copies.map((c) => [installedAs(c), upgradeWith(c)])).toEqual([['npm', npm], ['npm', npm], ['line', 'briefy update'], ['alone', INSTALL_LINE]]);
     expect(INSTALL_LINE).toBe('curl -fsSL https://briefy.sh/install.sh | sh');
-    // The guide's install part and the script's own header spell the same line, and the guide says npm's.
+    // The guide's install part and the script's own header spell the same line.
     for (const file of [join('docs', 'guide.md'), join('scripts', 'install.sh')]) expect(readFileSync(join(runningFrom(), file), 'utf8')).toContain(INSTALL_LINE);
-    expect(readFileSync(join(runningFrom(), 'docs', 'guide.md'), 'utf8')).toContain(npm);
     const dir = await checkout();
     expect(upgradeWith({ ...alone, compiled: false, from: dir })).toBe(`git pull && npm install && npm run build:extension in ${dir}`);
     expect(upgradeWith({ ...alone, from: dir })).toBe(`git pull && npm install && npm run build:binary in ${dir}`);

@@ -96,7 +96,7 @@ const SHORTEST_WORD = 2;
  *  that says no name matches, so ⏎ still sends what you typed and never runs a command only its help named. */
 const described = (typed: string): readonly Command[] => {
   const word = typed.slice(1).toLowerCase();
-  return word.length < SHORTEST_WORD ? [] : LISTED.filter((c) => c.help.toLowerCase().split(/[^\p{L}\p{N}]+/u).some((w) => w.startsWith(word)));
+  return word.length < SHORTEST_WORD ? [] : LISTED.filter((c) => c.help.toLowerCase().split(/[^\p{L}\p{N}]+/u).some((w) => w.length >= word.length && w.startsWith(word)));
 };
 
 /** The names that match what has been typed: the exact one, else every prefix, else the near misses, then the
