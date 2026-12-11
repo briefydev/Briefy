@@ -160,7 +160,7 @@ const unavailableSaid = (id: string): string => {
   const spec = keyOfRow(id);
   if (spec === undefined) return `${id} is unavailable; your repo’s choice is unchanged. Choose another installed CLI with /use.`;
   const word = spec.words[0] ?? spec.vendor;
-  const why = { off: `is off — /key ${word} on brings it back`, none: `is not kept here — /key ${word} pastes one`, on: 'does not list that model now' }[keyState(spec)] ?? 'is not on';
+  const why = { off: `is off — /key ${word} on brings it back`, none: `is not kept here — /key ${word} opens a hidden box for one`, on: 'does not list that model now' }[keyState(spec)] ?? 'is not on';
   return `${id} is unavailable: your ${spec.name} ${why}. Your repo’s choice is unchanged; /use picks another.`;
 };
 

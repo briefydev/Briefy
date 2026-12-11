@@ -186,6 +186,16 @@ describe('the conversation ledger', () => {
     expect(items(w)).toEqual([expect.objectContaining({ kind: 'decision', words: '/merge 12', turn: seq, from: 'command' }), expect.objectContaining({ words: '/mode full-auto' })]);
   });
 
+  // 0.1.4: a key typed on `/key`'s own line was kept as a decision, and the ledger quotes decisions to the model every turn.
+  it('never keeps a /key line, whose words may be a key, and leaves out one kept before', () => {
+    const w = world();
+    turn(w, 'command', '/key openai sk-proj-typed-on-the-line');
+    turn(w, 'command', '/key openai off');
+    w.bus.emit({ type: 'ledger.noted', kind: 'decision', words: '/key openai sk-proj-kept-by-an-older-briefy', about: '', turn: 1, from: 'command', ref: '' });
+    turn(w, 'command', '/merge 3');
+    expect(items(w).map((i) => i.words)).toEqual(['/merge 3']);
+  });
+
   it('keeps a line filed as a task as a promise, done when it lands and dropped when it is dismissed', () => {
     const w = world();
     turn(w, 'task', 'add a retry');

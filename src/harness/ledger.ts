@@ -41,9 +41,9 @@ export type LedgerDeps = {
 
 const ROWS: readonly string[] = ['ledger.noted', 'ledger.marked'];
 
-/** One ledger row onto the items: a noted one is open, its seq its id; a marked one is settled. */
+/** One ledger row onto the items: a noted one is open, its seq its id, but not a command's that no longer acts (an old `/key <key>`); a marked one is settled. */
 const foldLedger = (items: readonly LedgerItem[], e: Stamped): readonly LedgerItem[] => {
-  if (e.type === 'ledger.noted') return [...items, { id: e.seq, at: e.at, kind: e.kind, words: e.words, about: e.about, turn: e.turn, from: e.from, ref: e.ref, status: 'open', by: null, mark: 0 }];
+  if (e.type === 'ledger.noted') return e.from === 'command' && !acts(e.words) ? items : [...items, { id: e.seq, at: e.at, kind: e.kind, words: e.words, about: e.about, turn: e.turn, from: e.from, ref: e.ref, status: 'open', by: null, mark: 0 }];
   if (e.type !== 'ledger.marked') return items;
   return items.map((i) => (i.id === e.item && i.status === 'open' ? { ...i, status: e.status, by: e.by, mark: e.seq } : i));
 };

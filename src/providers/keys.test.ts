@@ -288,7 +288,7 @@ describe('where a key comes from, said', () => {
     expect(keysFromSaid([
       { vendor: 'anthropic', name: 'Claude API key', state: 'on', source: 'env' },
       { vendor: 'openai', name: 'OpenAI API key', state: 'on', source: 'sealed', refused: true },
-    ])).toEqual(['Claude API key · from your shell', 'OpenAI API key · pasted with /key · refused by its vendor at the last ask — /key pastes a new one']);
+    ])).toEqual(['Claude API key · from your shell', 'OpenAI API key · pasted with /key · refused by its vendor at the last ask — /key <vendor> opens a hidden box for a new one']);
     expect(keysFromSaid([{ vendor: 'anthropic', name: 'Claude API key', state: 'off', source: 'env' }, { vendor: 'openai', name: 'OpenAI API key', state: 'none', source: '' }])).toEqual([]);
   });
 
@@ -297,7 +297,7 @@ describe('where a key comes from, said', () => {
     expect(keysHere(new Set(['anthropic']), none, { ANTHROPIC_API_KEY: SHELL_KEY }, [])).toEqual(['your Claude API key (from your shell: ANTHROPIC_API_KEY, used over the one pasted with /key)']);
     // Switched off says so, and not what its vendor said of it: nothing runs on it either way.
     expect(keysHere(new Set(['openai']), (v) => v === 'openai', {}, ['openai'])).toEqual(['your OpenAI API key (pasted with /key, switched off — /key on)']);
-    expect(keysHere(new Set(), none, { OPENAI_API_KEY: SHELL_KEY }, ['openai'])).toEqual(['your OpenAI API key (from your shell: OPENAI_API_KEY, refused by its vendor at the last ask — /key pastes a new one)']);
+    expect(keysHere(new Set(), none, { OPENAI_API_KEY: SHELL_KEY }, ['openai'])).toEqual(['your OpenAI API key (from your shell: OPENAI_API_KEY, refused by its vendor at the last ask — /key <vendor> opens a hidden box for a new one)']);
     expect(keysHere(new Set(), none, {}, [])).toEqual([]);
   });
 });

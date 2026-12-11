@@ -22,7 +22,8 @@ export type Command = {
    *  to stay, while the menu stops offering a name whose answer is somewhere you already are. */
   readonly menu?: boolean;
   /** Nothing the conversation decided (`harness/ledger.ts`), whatever it is typed with: it only shows what is there,
-   *  or it is the ledger's own edit (`/ledger strike`), which the ledger keeps as itself and not as a decision. */
+   *  or it is the ledger's own edit (`/ledger strike`), which the ledger keeps as itself and not as a decision, or its
+   *  words may be a secret (`/key <vendor> <key>` typed on one line): a decision is quoted to the model every turn. */
   readonly reads?: true;
 };
 
@@ -72,7 +73,7 @@ export const COMMANDS: readonly Command[] = [
   { name: '/tests', args: '[off|auto|on]', help: 'whether a tester writes failing tests before a worker builds: off (the default; your checks still gate every merge), auto (large tasks only) or on (every task that writes code)' , group: 'model' },
   { name: '/switch', args: '<task> <model> [effort] [line]', help: 'a running task on another model, at the effort you name: the same provider moves live on its session — nothing redone — another goes at its checkpoint with the handoff; a CLI you drive is handed to the other CLI, carrying your asks and what changed · s on its row opens the picker' , group: 'model' },
   { name: '/model', args: '[add <name> <url> [KEY_ENV]]', help: 'which model is answering you, and which models tasks can run on · add names an OpenAI-compatible server of yours; KEY_ENV is the variable holding its key, none for a server that takes none' , group: 'model' },
-  { name: '/key', args: '[vendor] [off|on|forget]', help: 'your own API key: paste it once on a card, checked and kept sealed, and the chat, tasks and agents can run on it at once — nothing moves until you pick its rows in /model · off puts every role on it back on your plan and keeps it, on brings them back, forget deletes it · no argument says each key' , group: 'model' },
+  { name: '/key', args: '[vendor] [off|on|forget]', help: 'your own API key: paste it once on a card, checked and kept sealed, and the chat, tasks and agents can run on it at once — nothing moves until you pick its rows in /model · off puts every role on it back on your plan and keeps it, on brings them back, forget deletes it · no argument says each key' , group: 'model', reads: true },
   { name: '/mode', args: '[manual|auto-edits|full-auto|plan]', help: 'how much a worker may do before it asks; no argument shows the current dial' , group: 'model' },
   { name: '/effort', args: '[low|medium|high|xhigh|max]', help: 'how fast work goes here: low is fastest (quick review, lighter thinking), high is careful, xhigh and max think harder still for long work; no argument shows what is set' , group: 'model' },
   // repo
