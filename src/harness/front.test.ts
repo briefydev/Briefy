@@ -900,15 +900,18 @@ describe('the repo’s explicit CLI chat choice', () => {
     const asked: string[] = [];
     const answers = (c: providers.Candidate): Promise<Result<number, string>> => { asked.push(c.id); return Promise.resolve(c.id === second ? err('Not logged in · Please run /login') : ok(5)); };
     const { front, h } = chat(liveConfig({ ...DEFAULT_CONFIG, front: first, ownCalls: { '/a': 'off' } }, () => Promise.resolve()), '/a', undefined, { more: { answers } });
+    // Read when the answer fails, and matched by the sign-in command: `first` is the row whose CLI the status names.
+    const status = vi.spyOn(keyStatus, 'cliLoginStatuses').mockResolvedValueOnce({ [first]: { signedIn: true, billing: 'plan', plan: null } }).mockResolvedValueOnce({ [first]: { signedIn: false, billing: null, plan: null } });
     expect(await front.select(second)).toEqual(ok('test-model did not answer: Not logged in · Please run /login'));
     expect(h.seen.filter((e) => e.type === 'login.lapsed')).toEqual([]);
-    expect(await front.select(second, { signedOut: true })).toEqual(ok('test-model did not answer: Not logged in · Please run /login — l on its card signs you in'));
+    expect(await front.select(second)).toEqual(ok('test-model did not answer: Not logged in · Please run /login — l on its card signs you in'));
     expect(h.seen.filter((e) => e.type === 'login.lapsed')).toEqual([expect.objectContaining({ candidate: second, model: 'test-model', signIn: { command: 'vendor', args: ['login'] }, alternative: null })]);
     // Picked all the same: the choice is the person's, and the card says how it answers.
     expect(front.candidate).toBe(second);
     expect(await front.select(first, { fresh: true })).toEqual(ok('test-model answers you now'));
     expect(h.seen.filter((e) => e.type === 'login.lapsed')).toHaveLength(1);
     expect(asked).toEqual([second, second, first]);
+    expect(status).toHaveBeenCalledTimes(2);
     expect(requests).toEqual([]);
     // A server `/model add` wrote that did not answer is a failed line, not an answer (`briefy say` exited 0 on it).
     const added = await front.run('/model add box http://127.0.0.1:9/v1');
