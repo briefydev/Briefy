@@ -148,7 +148,8 @@ describe('a turn that failed on its login', () => {
     const r = await settled(s, [plan], TURN, lapsed);
     expect(r.ok && r.value.text).toBe('hello');
     expect(reasons(seen)).toEqual(['reopened after a failed login']);
-    expect(said(seen)).toContain('session reopened');
+    // Quietly: a first failure on a CLI never signed in read "the login had lapsed" (outside test, 2026-12-11).
+    expect(said(seen)).not.toContain('lapsed');
     expect(s.candidate.id).toBe('plan-a:model-a');
   });
 

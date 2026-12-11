@@ -222,19 +222,25 @@ describe('turn.run while another turn answers', () => {
   // Front-door E1: 41 `/merge` turns held their callers 86 min on 2026-10-27, up to 10.2 min each. A merge that is
   // still running — here, waiting on the checkout another merge holds — is answered as taken, and how it ended comes
   // as news once it is over; nothing waits on its caller.
-  it('answers a /merge still running as taken, and says how it ended as news', async () => {
+  it('answers a /merge still running as taken, and says how it ended as news; a merge of no task fails at once', async () => {
     const b = await offlineFront();
     const [t, started] = [tableOf(b), startedOn(b)];
+    const task = b.store.addTask('add it', 'implement');
+    if (!task.ok) throw task.error;
+    const merge = `/merge ${task.value}`;
     let release = (): void => undefined;
     const checkout = oneAtATime(b.repo, () => new Promise<void>((resolve) => { release = resolve; }));
-    const answer = await Promise.race([t.call('turn.run', { input: '/merge 99' }), new Promise<null>((resolve) => { setTimeout(() => { resolve(null); }, WAIT_MS / 2); })]);
-    expect(answer === null ? 'still held' : turnResult.parse(answer.ok ? answer.value : null).text).toBe(`/merge 99 ${TAKEN}`);
+    const answer = await Promise.race([t.call('turn.run', { input: merge }), new Promise<null>((resolve) => { setTimeout(() => { resolve(null); }, WAIT_MS / 2); })]);
+    expect(answer === null ? 'still held' : turnResult.parse(answer.ok ? answer.value : null).text).toBe(`${merge} ${TAKEN}`);
+    // Outside test, 2026-12-11: behind a merge like that one, `/merge 99` read "taken" too, and `briefy say` exited 0.
+    const none = await t.call('turn.run', { input: '/merge 99' });
+    expect(none.ok ? turnResult.parse(none.value).text : none.error).toContain('no task #99');
     // Kept from the moment it is taken until it ends, so a restart meanwhile leaves it to the next daemon.
-    expect(kept(b)).toEqual(['/merge 99']);
+    expect(kept(b)).toEqual([merge]);
     release();
     await checkout;
-    // Its refusal's own words, which name the work: no `/merge 99` echo for the chat to draw as the next command.
-    expect(await until(() => started.some((l) => l.startsWith('event: ') && l.includes('#99') && !l.includes('/merge 99')), WAIT_MS)).toBe(true);
+    // Its refusal's own words, which name the work: no `/merge N` echo for the chat to draw as the next command.
+    expect(await until(() => started.some((l) => l.startsWith('event: ') && l.includes(`#${task.value}`) && !l.includes(merge)), WAIT_MS)).toBe(true);
     expect(kept(b)).toEqual([]);
     await b.stop();
   });
@@ -394,6 +400,10 @@ describe('turn.run while another turn answers', () => {
     const run = vi.fn(() => Promise.resolve(ok('must not run')));
     const say = vi.fn();
     const kept = vi.spyOn(store, 'keepLater').mockReturnValue(err(new Error('disk full')));
+    // The goal it names is there: a merge of no goal is refused before it is kept (outside test, 2026-12-11).
+    const goal = store.addGoal('ship it', 'a goal'); if (!goal.ok) throw goal.error;
+    const row = store.goal(goal.value);
+    vi.spyOn(store, 'goal').mockReturnValue(row);
     const later = createLater(createActions(bus), { store, repo: 'merge-storage-error', run, ending: () => ({ news: (r) => r.ok ? r.value : r.error, say }) });
     const answer = await later.take('/merge g165', 'here', answerNow);
     expect(answer).toEqual(err('/merge g165 was not taken: could not save it for restart — disk full'));
@@ -440,6 +450,9 @@ describe('turn.run while another turn answers', () => {
     const { bus, seen } = recording(store);
     const repo = 'merge-finish-failure';
     const save = vi.spyOn(store, 'finishLater').mockReturnValue(err(new Error('disk full')));
+    const goal = store.addGoal('ship it', 'a goal'); if (!goal.ok) throw goal.error;
+    const row = store.goal(goal.value);
+    vi.spyOn(store, 'goal').mockReturnValue(row);
     let release: (r: Result<string, string>) => void = () => undefined;
     const result = new Promise<Result<string, string>>((resolve) => { release = resolve; });
     const later = createLater(createActions(bus), {

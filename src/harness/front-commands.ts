@@ -97,11 +97,11 @@ const taskWord = (word: string | undefined): string => (word ?? '').replace(/^#/
 const ADD_USAGE = 'usage: /model add <name> <url> [KEY_ENV] — an OpenAI-compatible server; KEY_ENV names the variable holding its key, none for a server that takes none';
 const listedSaid = (name: string, url: string, models: readonly string[]): string =>
   models.length === 0 ? `endpoint ${name} added · ${url} · it listed no models` : `endpoint ${name} added · ${url} · ${String(models.length)} model${models.length === 1 ? '' : 's'} · /models lists them, /use ${COMPAT}:${name}:<model> answers you on one`;
-const addSaid = async (o: FrontOptions, rest: readonly string[]): Promise<string> => {
+const addSaid = async (o: FrontOptions, rest: readonly string[]): Promise<Answer> => {
   const e = endpointOf(rest);
   if (e === null) return ADD_USAGE;
   const added = await o.addEndpoint(e);
-  return added.ok ? listedSaid(e.name, e.url, added.value) : added.error;
+  return added.ok ? listedSaid(e.name, e.url, added.value) : err(added.error);
 };
 
 /** Slash commands are answered from state, never from a model (R1). */

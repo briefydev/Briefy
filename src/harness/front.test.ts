@@ -19,7 +19,7 @@ import { chatChoice, liveConfig, roleChooser } from './choices.js';
 import { DEFAULT_CONFIG, ownCallsInWorkers, readConfig, writeConfig } from '../core/config.js';
 import { DEFAULT_LIMITS } from '../core/limits.js';
 import { DEFAULT_THEME } from '../core/theme.js';
-import { err, ok } from '../core/result.js';
+import { err, ok, type Result } from '../core/result.js';
 import { cancellationSignal } from '../core/abort.js';
 import { CANCELLED } from './dispatch.js';
 import { createElsewhere } from './repo-rows.js';
@@ -890,17 +890,25 @@ describe('the repo’s explicit CLI chat choice', () => {
     expect(requests).toHaveLength(3);
   });
 
-  // Outside test, 2026-12-11: a CLI its own status called signed out was picked as ready, and the first line failed twice.
-  it('offers the sign-in card at the pick of a model its CLI calls signed out, and not after a sign-in just made', async () => {
+  // Outside test, 2026-12-11: a signed-out CLI was picked as ready, and its first line failed twice. A pick asks one word.
+  it('asks a picked model one word, and offers the sign-in card at once where it does not answer', async () => {
     const requests: ChatRequest[] = [];
     const [first, second] = ['openai-api:gpt-5.6-luna', 'openai-api:gpt-5-nano'] as const;
     vi.spyOn(providers, 'candidates').mockReturnValue([first, second].map((id) => ({ ...offlineCandidate(), id, model: 'test-model', open: () => model(requests), sealed: null, signIn: { command: 'vendor', args: ['login'] } })));
-    const { front, h } = chat(liveConfig({ ...DEFAULT_CONFIG, front: first, ownCalls: { '/a': 'off' } }, () => Promise.resolve()), '/a');
-    expect(await front.select(second, { signedOut: true })).toEqual(ok('test-model is not signed in — l on its card signs you in'));
+    const asked: string[] = [];
+    const answers = (c: providers.Candidate): Promise<Result<number, string>> => { asked.push(c.id); return Promise.resolve(c.id === second ? err('Not logged in · Please run /login') : ok(5)); };
+    const { front, h } = chat(liveConfig({ ...DEFAULT_CONFIG, front: first, ownCalls: { '/a': 'off' } }, () => Promise.resolve()), '/a', undefined, { more: { answers } });
+    expect(await front.select(second)).toEqual(ok('test-model did not answer: Not logged in · Please run /login — l on its card signs you in'));
     expect(h.seen.filter((e) => e.type === 'login.lapsed')).toEqual([expect.objectContaining({ candidate: second, model: 'test-model', signIn: { command: 'vendor', args: ['login'] }, alternative: null })]);
+    // Picked all the same: the choice is the person's, and the card says how it answers.
+    expect(front.candidate).toBe(second);
     expect(await front.select(first, { fresh: true })).toEqual(ok('test-model answers you now'));
     expect(h.seen.filter((e) => e.type === 'login.lapsed')).toHaveLength(1);
+    expect(asked).toEqual([second, first]);
     expect(requests).toEqual([]);
+    // A server `/model add` wrote that did not answer is a failed line, not an answer (`briefy say` exited 0 on it).
+    const added = await front.run('/model add box http://127.0.0.1:9/v1');
+    expect([added.ok, turnText(added)]).toEqual([false, 'not added']);
   });
 
   it.each(['openai-api:gpt-5.6-luna', 'ollama:test-model'])('keeps switch-off %s request and reply bytes, without a CLI question or role write', async (id) => {

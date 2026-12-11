@@ -377,7 +377,6 @@ const recovered = async (s: Session, available: readonly Candidate[], t: Turn, f
   if (key === undefined) {
     await s.provider.close();
     open(s, s.candidate, 'reopened after a failed login');
-    s.o.bus.emit({ type: 'turn.delta', turnId: t.turnId, text: 'the login had lapsed — session reopened.\n\n' });
     const again = await modelTurn(s, t);
     if (again.ok || !loginFailed(again.error)) return again;
   }
