@@ -38,8 +38,8 @@ const LINES: readonly ((v: SettingsView, now: Now) => string)[] = [
   (v) => `limits · ${usd(v.limits.goalUsd)} per planned work · ${usd(v.limits.dayUsd)} a day · ${String(v.limits.workers)} tasks at once`,
   (v, now) => `look · theme ${now.theme} · marks ${v.marks}`,
   (v) => `browser · ${v.browser === '' ? 'a card asks which one' : `always ${v.browser}`} · learn sites ${onOff(v, (x) => x.learn.idle)} · keep plans ${onOff(v, (x) => x.learn.decisions)} · local eye ${onOff(v, (x) => x.eye)}`,
-  (v) => `doors · Linear ${linearSaid(v)} · Slack ${slackSaid(v)} · phone ${v.relay ? 'set up' : 'not set up'} · code search: ${listed(v.context)} · site logins: ${listed(v.logins)} · ChatGPT plan: ${v.chatgpt ? 'connected' : 'not connected'} · API keys: ${listed((v.keys ?? []).filter((k) => k.state !== 'none').map((k) => `${k.name} ${k.state}`))} · agent keys in use: ${String(v.maskedLogins)}`,
-  (v) => `about · briefy ${v.about.version === '' ? 'from source' : v.about.version} · sandbox ${v.about.jail} · ${v.about.home}`,
+  (v) => `connections · Linear ${linearSaid(v)} · Slack ${slackSaid(v)} · phone ${v.relay ? 'set up' : 'not set up'} · code search: ${listed(v.context)} · site logins: ${listed(v.logins)} · ChatGPT plan: ${v.chatgpt ? 'connected' : 'not connected'} · API keys: ${listed((v.keys ?? []).filter((k) => k.state !== 'none').map((k) => `${k.name} ${k.state}`))} · agent keys in use: ${String(v.maskedLogins)}`,
+  (v) => `about · Briefy ${v.about.version === '' ? 'from source' : v.about.version} · sandbox ${v.about.jail} · ${v.about.home}`,
   () => 'in the terminal, ^A s or ≡ settings at the foot of the sidebar opens them as a dialog',
 ];
 

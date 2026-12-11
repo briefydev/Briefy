@@ -55,16 +55,16 @@ describe('`@` completes files (T19 row 3)', () => {
 
 describe('`/` previews and ranks (T19 row 3)', () => {
   it('says what a command would do now, on the row selected and the state the client knows', () => {
-    expect(previewOf('/merge', context({ selected: { taskId: '12', state: 'done' } }))).toBe('merge #12 into main');
-    expect(previewOf('/merge', context({ selected: { taskId: '12', state: 'running' } }))).toBe('#12 is running — only finished work merges');
+    expect(previewOf('/merge', context({ selected: { taskId: '12', state: 'done' } }))).toBe('Merge #12 into main');
+    expect(previewOf('/merge', context({ selected: { taskId: '12', state: 'running' } }))).toBe('#12 is running · only finished work can be merged');
     expect(previewOf('/merge', context())).toBeNull();
     expect(previewOf('/model', context())).toBe('Chat model: sonnet-5 · pick another, or one per role');
     expect(previewOf('/status', context())).toBe('sonnet-5 · auto-edits · 2 running');
-    expect(previewOf('/motion', context({ motion: false }))).toBe('off now — turns it on');
+    expect(previewOf('/motion', context({ motion: false }))).toBe('Motion is off · this turns it on');
     expect(previewOf('/budget', context())).toBeNull();
     // Never "continue" a row the resume door refuses a bare resume of (the fourth walk, 2026-11-29).
     const failed = (hold: 'word' | 'none' | null): string | null => previewOf('/resume', context({ selected: { taskId: '12', state: 'failed' }, holdOf: () => hold }));
-    expect([failed(null), failed('word'), failed('none')]).toEqual(['continue #12 from its last checkpoint', '#12 waits for your word: /resume 12 <what holds>', '#12 cannot go on from where it stopped — ask for the work again: it is filed as a new task']);
+    expect([failed(null), failed('word'), failed('none')]).toEqual(['Continue #12 from its last checkpoint', '#12 waits for your word: /resume 12 <what holds>', '#12 cannot continue from where it stopped · ask for the work again: it is filed as a new task']);
   });
   it('ranks a repeated command first, then the ones that act on the selected row, then the registry’s order', () => {
     const items = slashItems('/');
@@ -76,7 +76,7 @@ describe('`/` previews and ranks (T19 row 3)', () => {
     const onRow = rankMenu(items, { recent: {}, now: NOW, preview: context({ selected: { taskId: '3', state: 'done' } }) });
     expect(onRow.slice(0, 2).map((i) => i.label)).toEqual(['/diff', '/merge']);
     expect(onRow.findIndex((i) => i.label === '/forget')).toBeGreaterThan(onRow.findIndex((i) => i.label === '/tell'));
-    expect(onRow.find((i) => i.label === '/merge')?.help).toBe('merge #3 into main');
+    expect(onRow.find((i) => i.label === '/merge')?.help).toBe('Merge #3 into main');
     expect(onRow.find((i) => i.label === '/budget')?.help).toBe(items.find((i) => i.label === '/budget')?.help);
   });
 });

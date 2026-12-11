@@ -168,7 +168,7 @@ export const OWN_SESSION = 'its own session takes them';
 
 /** What a command still running when it is answered says it is (`harness/front-actions.ts takenLine`): nothing it did
  *  yet can be taken back, so no corner offers `^Z` over it (`engine/say.ts cornerSaid`). */
-export const TAKEN = 'taken · its checks run now, and how it ends comes as news';
+export const TAKEN = 'accepted · its checks run now, and the result appears here when they finish';
 /** A kill you made, as a person reads it (T66 row 2): the row stays `failed` in the store, where a goal and `/resume`
  *  read it, but a stop you asked for is not a failure — the words say `stopped` and how. `killed by you: stopped
  *  with /kill` reads `by you with /kill`; anything that is not a kill reads null. */
