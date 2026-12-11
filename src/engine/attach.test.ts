@@ -168,7 +168,7 @@ describe('attachHere', () => {
   // every goal's ask, so the room titles a goal the same however long ago it was planned.
   it('titles a goal and its own steps by the ask `status` said, past the reach of the replayed tail', () => {
     const goal = { goalId: 'g1', line: 'add a search command that finds links by words' };
-    const asked = statusOr({ ok: true, value: { candidate: 'fake:model', prefixHash: 'h', busy: false, bootAt: 0, pending: [], waiting: [], quota: {}, card: '', adapters: [], terminals: [], theme: 'clay', relay: false, shadow: { state: 'off', line: '', mayConfirm: false }, ready: [], asks: [goal] } }, { repo: '/demo', candidate: '', adapters: [], terminals: [] });
+    const asked = statusOr({ ok: true, value: { candidate: 'fake:model', prefixHash: 'h', busy: false, bootAt: 0, pending: [], waiting: [], quota: {}, card: '', adapters: [], terminals: [], theme: 'clay', relay: false, shadow: { state: 'off', line: '', mayConfirm: false }, ready: [], update: null, asks: [goal] } }, { repo: '/demo', candidate: '', adapters: [], terminals: [] });
     const board = [{ ...boardRow(4, 'done'), brief: 'Read the code and plan goal g1', goalId: 'g1' }, { ...boardRow(7, 'done'), brief: 'Skeleton: route a search command to a stub', goalId: 'g1' }];
     const titled = (asks: typeof asked.asks): readonly string[] => {
       const { s } = stand({ props: { board, ...(asks === undefined ? {} : { asks }) } });

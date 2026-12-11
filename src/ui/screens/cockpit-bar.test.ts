@@ -68,6 +68,28 @@ describe('the dial’s key and the crew’s counts', () => {
   });
 });
 
+// The update pill (the owner, 2026-12-11: Ghostty's, at the bottom right): the row's last word, a capsule on a ground
+// of its own, which a press runs `/update` from; given up after the spend and before the gauge.
+describe('the update pill', () => {
+  const OUT: StatusLine = { ...RUNNING, update: { kind: 'out', version: '0.2.0', how: '' } };
+  it('ends the row in the accent\'s capsule, and a press on it is the pill\'s', () => {
+    const bar = actionBar(OUT, WIDE);
+    const last = bar.cells.at(-1);
+    expect([last?.text, last?.surface, last?.ink]).toEqual([' ↑ 0.2.0 available ', 'spot', 'onaccent']);
+    expect(textOf(bar.cells)).toHaveLength(WIDE);
+    expect(bar.spans.filter((sp) => sp.item === 'update')).toEqual([{ item: 'update', from: WIDE - ' ↑ 0.2.0 available '.length, to: WIDE }]);
+    expect([actionBar({ ...OUT, update: { kind: 'getting', version: '0.2.0', how: '' } }, WIDE).cells.at(-1)?.surface, actionBar({ ...OUT, update: { kind: 'failed', version: '0.2.0', how: 'x' } }, WIDE).cells.at(-1)?.surface]).toEqual(['chip', 'warn']);
+  });
+  it('goes after the spend and before the gauge on a narrowing bar', () => {
+    const rows = Array.from({ length: WIDE - 20 }, (_, i) => at(OUT, WIDE - i)).map((t) => ({ spend: t.includes(OUT.spend), pill: t.includes('available'), gauge: t.includes('ctx') }));
+    expect(OUT.spend).not.toBe('');
+    expect(rows.filter((r) => r.spend && !r.pill)).toEqual([]);
+    expect(rows.filter((r) => r.pill && !r.gauge)).toEqual([]);
+    expect(rows.some((r) => r.pill && !r.spend) && rows.some((r) => r.gauge && !r.pill)).toBe(true);
+    expect(at(RUNNING, WIDE)).not.toContain('available');
+  });
+});
+
 // Task row 85: the hint wears the composer's shell ink while a `!` line is typed, and outlasts the parts a narrow bar
 // gives up first — over a pink composer it is the sentence that says why.
 describe('shell mode on the bar', () => {

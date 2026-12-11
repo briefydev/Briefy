@@ -46,7 +46,7 @@ import { frontAllowance, frontPaid, keyRows, loginsBehind, workerFaces } from '.
 import { withSpend } from './key-spend.js';
 import { spawns } from './roles.js';
 import { roleSet } from './role-command.js';
-import { browserLink } from '../clients/browser.js';
+import { browserLink } from '../clients/browser.js'; import { updatePill } from '../clients/update-pill.js';
 import { prTask } from './pr-open.js';
 import { settingsHandlers } from './settings-handlers.js';
 import { closedLine } from './ask.js';
@@ -90,7 +90,7 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
   // so the table built again for a folder grown into a repo still counts the line answering on this one (`serve.ts`).
   const turns = lines.get(b) ?? { n: 0 }; lines.set(b, turns);
 const handlers = new Map<string, Handler>([['front.tools', frontToolsHandler(b)]]);
-  handlers.set('status', () => Promise.resolve(ok({ build: buildStamp(), candidate: front.candidate, prefixHash: front.prefixHash, busy: turns.n > 0, bootAt: BOOT_AT, pending: asker.pending(), waiting: front.waiting(), quota: b.quota?.view() ?? {}, card: compileMemory(store, b.repo).card, adapters: b.adapters, terminals: b.terminals, theme: b.theme(), relay: relayUp(), effort: b.tasks.effort(), profile: b.tasks.profile(), shadow: b.tasks.shadow(), ...(b.sizes.read() === null ? {} : { sizes: b.sizes.read() }), browser: browserLink()?.status(), ready: readyGoals(store, b.repo), asks: goalAsks(store, b.repo) })));
+  handlers.set('status', () => Promise.resolve(ok({ build: buildStamp(), candidate: front.candidate, prefixHash: front.prefixHash, busy: turns.n > 0, bootAt: BOOT_AT, pending: asker.pending(), waiting: front.waiting(), quota: b.quota?.view() ?? {}, card: compileMemory(store, b.repo).card, adapters: b.adapters, terminals: b.terminals, theme: b.theme(), relay: relayUp(), effort: b.tasks.effort(), profile: b.tasks.profile(), shadow: b.tasks.shadow(), ...(b.sizes.read() === null ? {} : { sizes: b.sizes.read() }), browser: browserLink()?.status(), ready: readyGoals(store, b.repo), asks: goalAsks(store, b.repo), update: updatePill()?.shown() ?? null })));
   // **A second line waits its turn** (row 41): the front's lane answers them one at a time, in the order they
   // came. Refused only past `FRONT.linesWaiting` waiting for the conversation (`front-lane.ts FULL`) — an action never
   // waits, so a burst of them is never refused — in the words a client says itself (`saidOnTheBus`).

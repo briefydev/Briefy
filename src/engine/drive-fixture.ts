@@ -32,6 +32,8 @@ export type Stand = {
   readonly refuse?: (method: string, params?: unknown) => string | null;
   /** The layout the daemon kept for this folder (T20): what `status` answers on attach. */
   readonly sizes?: ClientProps['sizes'];
+  /** Where an update stands as `status` said it at launch (the status line's pill). */
+  readonly update?: ClientProps['update'];
   /** How the client opens the daemon's socket again once `fake.die()` killed it (T36): absent, it never does. */
   readonly again?: ClientProps['again'];
   readonly reload?: ClientProps['reload'];
@@ -49,6 +51,9 @@ export type Mounted = {
 };
 
 const reloadHooks = (o: Stand): Pick<ClientProps, 'reload' | 'resume'> => ({ ...(o.reload === undefined ? {} : { reload: o.reload }), ...(o.resume === undefined ? {} : { resume: o.resume }) });
+
+/** What `status` said at launch beyond the defaults: the folder's kept layout, where an update stands. */
+const statusKept = (o: Stand): Pick<ClientProps, 'sizes' | 'update'> => ({ ...(o.sizes === undefined ? {} : { sizes: o.sizes }), ...(o.update === undefined ? {} : { update: o.update }) });
 
 export const mount = (o: Stand = {}): Mounted => {
   const here = o.repo ?? '/r/triage';
@@ -68,7 +73,7 @@ export const mount = (o: Stand = {}): Mounted => {
     tail: [...(o.tail ?? [])],
     windowTokens: 1000,
     caps: { depth: '16', mouse: true, links: true, notify: false, reader: false, ascii: false, images: 'none', pointer: false, theme: 'clay', ...o.caps },
-    ...(o.sizes === undefined ? {} : { sizes: o.sizes }),
+    ...statusKept(o),
     ...(o.again === undefined ? {} : { again: o.again }),
     ...reloadHooks(o),
   };

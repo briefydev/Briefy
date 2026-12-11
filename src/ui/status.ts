@@ -29,6 +29,7 @@ import { contextPercent, levelOf, limitName, limitUsed, resetWords } from './usa
 import { allowanceFor, limitsDue, nativeConnection } from './usage-readings.js';
 import { ctrlOf, KEY } from './keys.js';
 import { LEAVE } from './keymap-config.js';
+import { pillWords, type UpdateShown } from '../core/update-check.js';
 
 /** The front a machine with no model falls back to (`providers/offline.ts`): named by its own words on the bar. */
 const OFFLINE = offlineCandidate();
@@ -71,9 +72,13 @@ export type StatusLine = {
   /** The crew at a glance (the design, 2026-10-22): how many work and how many wait on you — the sidebar's own counts
    *  (`sidebar-crew.ts crewCounts`), set by the frame that counted them. Absent, or both nought, the bar says none. */
   readonly crew?: { readonly working: number; readonly asking: number };
+  /** Where this copy's update stands (`core/update-check.ts`): the pill at the row's right end, which runs `/update`. */
+  readonly update?: UpdateShown;
 };
 
 export type StatusInput = {
+  /** Where this copy's update stands (`ui/live.ts Extra.update`): the pill, null or absent for none. */
+  readonly update?: UpdateShown | null;
   readonly profile: Profile;
   /** The dial reads full-auto and it is not switched on here (`shadow.ts`): it merges nothing itself. */
   readonly shadowed?: boolean;
@@ -371,6 +376,7 @@ export const statusOf = (i: StatusInput): StatusLine => {
     subject: subjectOf(i, worker),
     ...gaugeOf(i, worker),
     hint: hintOf(i),
+    ...(i.update === undefined || i.update === null ? {} : { update: i.update }),
   };
 };
 
@@ -380,7 +386,7 @@ const contextSaid = (ctx: StatusLine['ctx']): string => (ctx.share !== null ? `c
 /** The same line as one sentence, for the reader (E62). It draws no bar — it has no columns to shed into — so
  *  it says every part, from the same parts, and cannot come to disagree with the row sighted people read. */
 export const statusSaid = (s: StatusLine): string =>
-  [s.dial === undefined ? '' : `${s.dial.word} mode`, [[s.subject.head, s.subject.branch].filter((t) => t !== '').join(' · '), s.subject.duration, s.subject.next].filter((t) => t !== '').join(' '), s.limit?.text ?? '', contextSaid(s.ctx), s.billed === undefined || s.billed === '' ? s.model : `${s.model} on your ${ON_KEY}`, s.spend]
+  [s.dial === undefined ? '' : `${s.dial.word} mode`, [[s.subject.head, s.subject.branch].filter((t) => t !== '').join(' · '), s.subject.duration, s.subject.next].filter((t) => t !== '').join(' '), s.limit?.text ?? '', contextSaid(s.ctx), s.billed === undefined || s.billed === '' ? s.model : `${s.model} on your ${ON_KEY}`, s.spend, s.update === undefined ? '' : pillWords(s.update)]
     .filter((t) => t !== '')
     .join(', ');
 

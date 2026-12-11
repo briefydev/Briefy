@@ -1,0 +1,75 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_CONFIG, type Config } from '../core/config.js';
+import type { UpdateShown } from '../core/update-check.js';
+import { UPDATE_SAID } from '../harness/safe-update.js';
+import { startUpdatePill, updatePill } from './update-pill.js';
+
+const HOW = 'curl -fsSL https://briefy.sh/install | sh';
+
+/** A pill on a config held here: `set` moves its update block as a check would, `said` is every word it emitted. */
+const pill = (o: { readonly version?: string | null; readonly update?: Partial<Config['update']>; readonly miss?: string } = {}) => {
+  const held = { config: DEFAULT_CONFIG, checks: 0 };
+  const set = (u: Partial<Config['update']>): void => { held.config = { ...held.config, update: { ...held.config.update, ...u } }; };
+  set(o.update ?? {});
+  const said: (UpdateShown | null)[] = [];
+  const p = startUpdatePill({
+    how: () => HOW,
+    version: () => (o.version === undefined ? '0.2.0' : o.version),
+    config: () => held.config,
+    save: (patch) => Promise.resolve(void (held.config = { ...held.config, ...patch })),
+    emit: (shown) => said.push(shown),
+    check: () => Promise.resolve(o.miss ?? '').finally(() => { held.checks += 1; }),
+  });
+  return { p, said, set, checks: () => held.checks, cfg: () => held.config };
+};
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('the update pill (2026-12-11)', () => {
+  it('says the version the daemon came up on for an hour after an upgrade, never on a first run', () => {
+    vi.useFakeTimers();
+    const up = pill({ update: { ran: '0.1.0' } });
+    expect([up.p.shown(), up.cfg().update.ran, updatePill()]).toEqual([{ kind: 'updated', version: '0.2.0', how: '' }, '0.2.0', up.p]);
+    vi.advanceTimersByTime(3_600_000);
+    expect([up.p.shown(), up.said.at(-1)]).toEqual([null, null]);
+    for (const ran of ['', '0.2.0', '0.3.0']) {
+      const r = pill({ update: { ran } });
+      expect([r.p.shown(), r.cfg().update.ran]).toEqual([null, '0.2.0']);
+    }
+  });
+
+  it('says a release out once the config holds one, each change once, and an update under way over it', () => {
+    const r = pill();
+    r.p.settle();
+    expect(r.said).toEqual([]);
+    r.set({ latest: '0.3.0' });
+    r.p.settle();
+    r.p.settle();
+    const out = { kind: 'out', version: '0.3.0', how: HOW };
+    expect(r.said).toEqual([out]);
+    r.p.phase({ kind: 'getting', version: '0.3.0', how: '' });
+    r.p.phase(null);
+    expect(r.said).toEqual([out, { kind: 'getting', version: '0.3.0', how: '' }, out]);
+    r.set({ check: false });
+    r.p.settle();
+    expect(r.said.at(-1)).toBeNull();
+  });
+
+  it('answers `/update` with where it stands, asking the release now only where no update is under way', async () => {
+    const r = pill();
+    expect([await r.p.answer(), r.checks()]).toEqual(['briefy 0.2.0 is the latest · what\'s new: https://github.com/briefydev/Briefy/releases/tag/v0.2.0', 1]);
+    r.set({ latest: '0.3.0' });
+    expect(await r.p.answer()).toBe(`briefy 0.3.0 is out — this is 0.2.0 · update with: ${HOW} · what's new: https://github.com/briefydev/Briefy/releases/tag/v0.3.0`);
+    r.p.phase({ kind: 'restart', version: '0.3.0', how: '' });
+    expect([await r.p.answer(), r.checks()]).toEqual([`briefy 0.3.0 is installed · ${UPDATE_SAID} · what's new: https://github.com/briefydev/Briefy/releases/tag/v0.3.0`, 2]);
+    r.p.phase({ kind: 'failed', version: '0.3.0', how: 'the binary did not download' });
+    expect(await r.p.answer()).toBe('updating to 0.3.0 failed: the binary did not download · /update tries again');
+    expect(r.checks()).toBe(3);
+    expect(await pill({ miss: 'no answer from https://briefy.sh/latest.json' }).p.answer()).toBe('briefy 0.2.0 · the release did not answer: no answer from https://briefy.sh/latest.json');
+    const off = pill({ update: { check: false } });
+    expect([await off.p.answer(), off.checks()]).toEqual(['briefy 0.2.0 · update checks are off (update.check in the config)', 0]);
+    expect(await pill({ version: null }).p.answer()).toBe(`this copy has no version to compare: it updates with ${HOW}`);
+  });
+});

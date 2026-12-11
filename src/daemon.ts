@@ -50,7 +50,7 @@ import { reconcileRepoKeys } from './harness/repo-reconcile.js';
 import { probeStuck, sameKey } from './core/same-path.js';import { plural } from './core/words.js';
 import { extensionId, openExtensions, openFirefoxDebugging, openInspect, openSafariApp, registerForThisMachine } from './clients/browser-host.js';
 import { defaultBrowser } from './browser/default-browser.js';
-import { buildStamp, runningVersion } from './harness/install.js';
+import { buildStamp, runningVersion, upgradeWith } from './harness/install.js'; import { startUpdatePill } from './clients/update-pill.js';
 import { updateNotice } from './harness/update-notice.js';
 import { browserLink, startBrowserLink } from './clients/browser.js';
 import { RELOAD_GRACE_MS } from './clients/browser-wire.js';
@@ -194,10 +194,10 @@ const start = async (standing: (folder: string) => number, windows: () => number
   welcome.start();
   // Each repo an update paused work in boots and resumes its own rows.
   goOnEverywhere(shared.value.store, { of: repos.of, attach: repos.attach }, log);
-  // A newer Briefy (T30 row 3): the release looked at every hour and asked once a day, the line once on attach,
-  // snoozed after; an install updates itself and the daemon restarts onto it at its next safe point (2026-10-13).
-  const notice = updateNotice({ config: shared.value.config, save: shared.value.save, version: runningVersion, restart: () => { void update.request(); }, log });
-  const { route, update } = router(repos, { greet: notice.greet, starts: { hold: shared.value.hold, waiting: (taskId) => shared.value.slots.positionOf(taskId) > 0 }, update: { rolling: () => shared.value.config().scale.rollingUpdate, roomsHold: () => !shared.value.config().scale.releaseRooms } });
+  // A newer Briefy (T30 row 3): the release looked at every hour and asked once a day; an install updates itself and the
+  // daemon restarts onto it at its next safe point (2026-10-13); the status line's pill says where it stands (2026-12-11).
+  const pill = startUpdatePill({ config: shared.value.config, save: shared.value.save, version: runningVersion, how: () => upgradeWith(), emit: (shown) => bus.emit({ type: 'update.changed', shown }), check: () => notice.check({ now: true }) }), notice = updateNotice({ config: shared.value.config, save: async (patch) => { await shared.value.save(patch); pill.settle(); }, version: runningVersion, restart: () => { void update.request(); }, phase: pill.phase, log });
+  const { route, update } = router(repos, { starts: { hold: shared.value.hold, waiting: (taskId) => shared.value.slots.positionOf(taskId) > 0 }, update: { rolling: () => shared.value.config().scale.rollingUpdate, roomsHold: () => !shared.value.config().scale.releaseRooms } });
   notice.watch();
   // Every repo at once (§0e 13.8), and the folders beside them (31.2a): the two calls that span attachments,
   // answered by the daemon itself because no one attachment owns the answer.

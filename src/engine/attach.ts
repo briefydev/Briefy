@@ -60,6 +60,8 @@ export type Attachment = {
   readonly sizes?: StatusResult['sizes'];
   /** The paired Chrome as `status` said it (T3): the sidebar's `browser` row; absent where the daemon has no link. */
   readonly browser?: StatusResult['browser'];
+  /** Where this copy's update stands, as `status` said it: the status line's pill. */
+  readonly update?: StatusResult['update'];
   /** The goals done and waiting on your merge, as `status` said them; absent where a fixture did not say. */
   readonly ready?: StatusResult['ready'];
   /** Every goal's ask, as `status` said them (`goalAsks`): the chat's names, past the tail's reach. Absent, none. */
@@ -428,7 +430,7 @@ export const fetchAttachment = async (client: Client, cwd: string, o: { readonly
 
 /** What `status` says of the repo just attached, or — where it did not answer — what the attach itself said, and
  *  nothing for what only `status` knows. */
-export const statusOr = (s: Result<StatusResult, string>, attached: { readonly repo: string; readonly candidate: string; readonly adapters: readonly string[]; readonly terminals: readonly string[] }, now: number = Date.now()): Pick<Attachment, 'candidate' | 'adapters' | 'terminals' | 'relay' | 'pending' | 'waiting' | 'shadow' | 'sizes' | 'browser' | 'statusLost' | 'ready' | 'asks'> =>
+export const statusOr = (s: Result<StatusResult, string>, attached: { readonly repo: string; readonly candidate: string; readonly adapters: readonly string[]; readonly terminals: readonly string[] }, now: number = Date.now()): Pick<Attachment, 'candidate' | 'adapters' | 'terminals' | 'relay' | 'pending' | 'waiting' | 'shadow' | 'sizes' | 'browser' | 'statusLost' | 'ready' | 'asks' | 'update'> =>
   s.ok
-    ? { candidate: s.value.candidate, adapters: s.value.adapters, terminals: s.value.terminals, relay: s.value.relay, pending: s.value.pending.map((q) => questionOf(q, attached.repo)), waiting: s.value.waiting, shadow: s.value.shadow, ready: s.value.ready, asks: s.value.asks, ...(s.value.sizes === undefined ? {} : { sizes: s.value.sizes }), ...(s.value.browser === undefined ? {} : { browser: s.value.browser }) }
+    ? { candidate: s.value.candidate, adapters: s.value.adapters, terminals: s.value.terminals, relay: s.value.relay, pending: s.value.pending.map((q) => questionOf(q, attached.repo)), waiting: s.value.waiting, shadow: s.value.shadow, ready: s.value.ready, asks: s.value.asks, ...(s.value.sizes === undefined ? {} : { sizes: s.value.sizes }), ...(s.value.browser === undefined ? {} : { browser: s.value.browser }), update: s.value.update }
     : { candidate: attached.candidate, adapters: attached.adapters, terminals: attached.terminals, relay: false, pending: [], statusLost: { error: s.error, at: now } };

@@ -1,19 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_CONFIG, type Config } from '../core/config.js';
 import { err, ok, type Result } from '../core/result.js';
-import { mkdtemp } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { attachHere } from '../engine/attach.js';
-import { wireTo } from '../evals/client-fixture.js';
-import { listen, standUp } from '../evals/daemon-fixture.js';
-import { onSocket } from '../workers/jail-fixture.js';
-import { router } from './serve.js';
-import { upgradeWith } from './install.js';
+import type { UpdateShown } from '../core/update-check.js';
 import type { Updated } from './self-update.js';
 import { updateNotice } from './update-notice.js';
 
-type Rig = { readonly notice: ReturnType<typeof updateNotice>; readonly asked: () => number; readonly cfg: () => Config; readonly installed: string[]; readonly restarts: () => number; readonly logged: string[] };
+type Rig = { readonly notice: ReturnType<typeof updateNotice>; readonly asked: () => number; readonly cfg: () => Config; readonly installed: string[]; readonly restarts: () => number; readonly logged: string[]; readonly phases: (UpdateShown | null)[] };
 
 const rig = (o: { readonly tag: string | (() => Promise<string>); readonly env?: NodeJS.ProcessEnv; readonly version?: string | null; readonly auto?: boolean; readonly install?: Result<Updated, string>; readonly update?: Partial<Config['update']>; readonly now?: () => number }): Rig => {
   let cfg: Config = { ...DEFAULT_CONFIG, update: { ...DEFAULT_CONFIG.update, auto: o.auto ?? true, ...o.update } };
@@ -21,6 +13,7 @@ const rig = (o: { readonly tag: string | (() => Promise<string>); readonly env?:
   let restarts = 0;
   const installed: string[] = [];
   const logged: string[] = [];
+  const phases: (UpdateShown | null)[] = [];
   const notice = updateNotice({
     config: () => cfg,
     save: (patch) => {
@@ -40,97 +33,54 @@ const rig = (o: { readonly tag: string | (() => Promise<string>); readonly env?:
     restart: () => {
       restarts += 1;
     },
+    phase: (p) => phases.push(p),
     log: (line) => logged.push(line),
     now: o.now ?? (() => 5000),
     env: o.env ?? {},
   });
-  return { notice, asked: () => asked, cfg: () => cfg, installed, restarts: () => restarts, logged };
+  return { notice, asked: () => asked, cfg: () => cfg, installed, restarts: () => restarts, logged, phases };
 };
 
 const DAY = 86_400_000;
-const LINE = `briefy 9.9.9 is out · ${upgradeWith()}`;
 
 describe('the update notice (T30)', () => {
-  it('asks the release when due, keeps the answer, and greets once', async () => {
+  it('asks the release when due, keeps the answer, and asks again at once when told to', async () => {
     const r = rig({ tag: '2.0.0' });
     await r.notice.check();
     expect(r.asked()).toBe(1);
-    // e128-ladder and e128-starts-over: original inputs and negative twins.
-    for (const days of [[0, 1 / DAY, 1, 1 + 1 / DAY, 3, 3 + 1 / DAY, 10, 17], [0, 3, 4, 5]]) {
-      let now = 1_000_000;
-      let tag = 'v9.9.9';
-      const seen: number[] = [];
-      const walk = rig({ tag: () => { seen.push(now); return Promise.resolve(tag); }, now: () => now });
-      const said: string[] = [];
-      for (const day of days) {
-        now = 1_000_000 + Math.round(day * DAY);
-        if (day === 5) tag = 'v10.0.0';
-        await walk.notice.check();
-        said.push(await walk.notice.greet());
-      }
-      expect(said).toEqual(days.length === 8 ? [LINE, '', LINE, '', LINE, '', LINE, LINE] : [LINE, LINE, '', `briefy 10.0.0 is out · ${upgradeWith()}`]);
-      expect(seen).toEqual((days.length === 8 ? [0, 1, 3, 10, 17] : [0, 3, 4, 5]).map((day) => 1_000_000 + day * DAY));
+    // e128-ladder: asked once a day, whatever the hour it is looked at.
+    let now = 1_000_000;
+    const seen: number[] = [];
+    const walk = rig({ tag: () => { seen.push(now); return Promise.resolve('v9.9.9'); }, now: () => now });
+    for (const day of [0, 1 / DAY, 1, 1 + 1 / DAY, 3, 3 + 1 / DAY, 10, 17]) {
+      now = 1_000_000 + Math.round(day * DAY);
+      await walk.notice.check();
     }
+    expect(seen).toEqual([0, 1, 3, 10, 17].map((day) => 1_000_000 + day * DAY));
     expect(r.cfg().update).toMatchObject({ latest: '2.0.0', checkedAt: 5000 });
-    expect(await r.notice.greet()).toBe(`briefy 2.0.0 is out · ${upgradeWith()}`);
-    expect(await r.notice.greet()).toBe('');
     await r.notice.check();
     expect(r.asked()).toBe(1);
+    // `/update` asks now, not due or not, and says why a release that did not answer did not.
+    expect(await r.notice.check({ now: true })).toBe('');
+    expect(r.asked()).toBe(2);
+    expect(await rig({ tag: '' }).notice.check({ now: true })).toBe('no answer');
   });
 
-  it('never asks under a test or an eval set, nor with no version to compare, nor with the check off', async () => {
+  it('never asks under a test or an eval set, nor with the check off; a rejected page is a miss', async () => {
     for (const env of [{ NODE_ENV: 'test' }, { VITEST: '1' }, { BRIEFY_EVAL_SET: 'ci' }]) {
       const r = rig({ tag: '2.0.0', env });
-      await r.notice.check();
+      await r.notice.check({ now: true });
       expect(r.asked()).toBe(0);
-      expect(await r.notice.greet()).toBe('');
     }
     const none = rig({ tag: '2.0.0', version: null });
     await none.notice.check();
-    expect(await none.notice.greet()).toBe('');
-    expect(none.installed).toEqual([]);
+    expect([none.installed, none.phases]).toEqual([[], []]);
     // e128-unchanged: a rejected page is distinct from an error Result.
     for (const o of [{ tag: 'v9.9.9', update: { check: false } }, { tag: () => Promise.reject(new Error('no network')) }, { tag: 'v0.1.0' }]) {
       const r = rig(o);
-      await r.notice.check();
-      expect(await r.notice.greet()).toBe('');
+      expect(await r.notice.check({ now: true })).toBe(o.tag === 'v0.1.0' || o.update?.check === false ? '' : 'the release did not answer');
       expect(r.asked()).toBe(o.update?.check === false ? 0 : 1);
-      expect(r.installed).toEqual([]);
-    }
-  });
-
-  onSocket('delivers the update and upgrade once in the real attach note (e128)', async () => {
-    const cwd = await mkdtemp(join(tmpdir(), 'e128-'));
-    const stood = await standUp(cwd);
-    let r = rig({ tag: '', update: { ran: '0.0.9' } });
-    const route = router(stood.repos, { greet: () => r.notice.greet() }).route;
-    const attach = route('repo.attach', { cwd });
-    if (attach === null) throw new Error('repo.attach was not routed');
-    const socket = await listen({ ...stood, routes: new Map([['repo.attach', attach]]) }, 'e128-');
-    const wire = await wireTo(socket.path);
-    // E128 sent {cwd} afresh each time, rather than moving an attached client.
-    const note = async (): Promise<string> => {
-      wire.attach('');
-      return (await attachHere(wire, cwd)).note;
-    };
-    try {
-      await r.notice.check();
-      expect(await note()).toBe('updated to 0.1.0');
-      expect(await note()).toBe('');
-      r = rig({ tag: 'v9.9.9', update: { ran: '0.0.9' } });
-      await r.notice.check();
-      expect(await note()).toBe(`updated to 0.1.0 · ${LINE}`);
-      expect(await note()).toBe('');
-      for (const o of [{ tag: 'v9.9.9', update: { check: false } }, { tag: () => Promise.reject(new Error('no network')) }, { tag: 'v0.1.0' }, { tag: 'v9.9.9', env: { BRIEFY_EVAL_SET: 'ci' } }]) {
-        r = rig(o);
-        await r.notice.check();
-        expect(await note()).toBe('');
-        expect(r.asked()).toBe(o.update?.check === false || o.env !== undefined ? 0 : 1);
-      }
-    } finally {
-      wire.close();
-      await socket.close();
-      await stood.close();
+      expect([r.installed, r.phases]).toEqual([[], []]);
     }
   });
 });
@@ -140,28 +90,29 @@ describe('an install updates itself (2026-10-13)', () => {
     const r = rig({ tag: '2.0.0', install: ok({ from: '0.1.0', to: '2.0.0' }) });
     await r.notice.check();
     expect([r.installed, r.restarts()]).toEqual([['0.1.0→2.0.0'], 1]);
+    expect(r.phases).toEqual([{ kind: 'getting', version: '2.0.0', how: '' }, { kind: 'restart', version: '2.0.0', how: '' }]);
   });
 
   it('restarts nothing where nothing was installed: a checkout, an npm install, this version already', async () => {
     const r = rig({ tag: '2.0.0' });
     await r.notice.check();
     expect([r.installed, r.restarts()]).toEqual([['0.1.0→2.0.0'], 0]);
+    expect(r.phases.at(-1)).toBeNull();
     const same = rig({ tag: '0.1.0' });
     await same.notice.check();
     expect(same.installed).toEqual([]);
   });
 
-  it('with auto off, only the line', async () => {
+  it('with auto off, nothing is fetched: the release is only kept for the pill to say it is out', async () => {
     const r = rig({ tag: '2.0.0', auto: false });
     await r.notice.check();
-    expect([r.installed, r.restarts()]).toEqual([[], 0]);
-    expect(await r.notice.greet()).toBe(`briefy 2.0.0 is out · ${upgradeWith()}`);
+    expect([r.installed, r.restarts(), r.phases, r.cfg().update.latest]).toEqual([[], 0, [], '2.0.0']);
   });
 
-  it('a failed update is logged, the daemon stays, and the line still says it is out', async () => {
+  it('a failed update is logged and said with why, and the daemon stays', async () => {
     const r = rig({ tag: '2.0.0', install: err('the 2.0.0 binary did not download') });
     await r.notice.check();
     expect([r.restarts(), r.logged]).toEqual([0, ['update to 2.0.0: the 2.0.0 binary did not download']]);
-    expect(await r.notice.greet()).toBe(`briefy 2.0.0 is out · ${upgradeWith()}`);
+    expect(r.phases.at(-1)).toEqual({ kind: 'failed', version: '2.0.0', how: 'the 2.0.0 binary did not download' });
   });
 });

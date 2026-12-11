@@ -268,6 +268,8 @@ export const runClient = (raw: ClientProps, term: Term): Client & Pick<Session, 
     cornerNamed(e, actions.say);
     // A row removed from the crew lets the selection, the keys and its tabs go with it (`room-open.ts leftCrew`).
     if (e.type === 'task.dismissed') leftCrew(s, e.taskId);
+    // Where this copy's update stands (2026-12-11): the daemon's word, kept for the whole window — the status line's pill.
+    if (e.type === 'update.changed') s.setExtra((x) => ({ ...x, update: e.shown }));
     if (e.type === 'models.discovered') void actions.frontsChanged();
     // A pick a vendor's retirement moved (task row 63): said once, where the conversation is.
     if (e.type === 'models.discovered' && e.moved !== undefined) s.dispatch({ type: 'local.note', text: e.moved });

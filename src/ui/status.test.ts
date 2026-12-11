@@ -478,3 +478,13 @@ describe('account scope in the bottom bar', () => {
     expect(statusOf({ ...base, fronts: { ...fronts, nativeUsage: { ...usage, accountUsed: null } } }).limit).toBeUndefined();
   });
 });
+
+// The daemon's word on an update (2026-12-11) reaches the row as the pill, and the reader hears it in the same words.
+describe('the update pill on the status line', () => {
+  it('is drawn from what the daemon last said, and gone when it says none', () => {
+    const shown = { kind: 'restart', version: '0.2.0', how: '' } as const;
+    const line = statusOf(inputOf({ update: shown }));
+    expect([line.update, actionBar(line, 140).cells.at(-1)?.text, statusSaid(line).endsWith('0.2.0 ready')]).toEqual([shown, ' ↻ 0.2.0 ready ', true]);
+    expect([statusOf(inputOf({ update: null })).update, statusOf(inputOf()).update]).toEqual([undefined, undefined]);
+  });
+});
