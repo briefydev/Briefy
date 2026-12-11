@@ -14,6 +14,13 @@ import { planFrame } from './frame.js';
 import { frameInput, workerStarted } from '../../evals/frame-fixture.js';
 import { emptyTree, reduceTree } from '../tree.js';
 
+/** A task on the screen with the agents focused, in full colour: its focused row is a lift, and its own rows are base. */
+const withAgent = (): ReturnType<typeof planFrame> => {
+  const f = frameInput();
+  const live = { ...f.live, tree: workerStarted({ taskId: '60', workerId: 'w60', at: 1 }).reduce(reduceTree, emptyTree()) };
+  return planFrame({ ...f, live, look: { depth: 'truecolor', theme: 'clay' }, ui: { ...f.ui, focus: 'agents' } });
+};
+
 describe('where a ground is painted', () => {
   it('gives the cockpit no ground at all: every row is the terminal’s own background', () => {
     for (const depth of ['truecolor', '256'] as const) {
@@ -23,8 +30,9 @@ describe('where a ground is painted', () => {
   });
 
   it('still paints the surfaces that are lifts: the strip, a chip, a focused row', () => {
-    const rows = planFrame({ ...frameInput(), look: { depth: 'truecolor', theme: 'clay' } });
-    // The ground rides on the cells rather than on the row, so the strip's own panel colour is a cell's `bg`.
+    // A focused row, since the composer stands on the room's own ground (2026-12-11) and the empty front has no lift.
+    const rows = withAgent();
+    // The ground rides on the cells rather than on the row, so the lift's own colour is a cell's `bg`.
     const painted = rows.flatMap((r) => r.line).filter((span) => span.bg !== undefined);
     expect(painted.length).toBeGreaterThan(0);
   });
@@ -33,9 +41,7 @@ describe('where a ground is painted', () => {
     // Only a *full screen* pads to the terminal's height, and that padding is where the seam appeared: painted
     // rows above, unpainted filler below. A base row and a filler row must agree.
     // A task on the screen, so it has base rows of its own: the key strip that was its only one is gone (slice 6a).
-    const f = frameInput();
-    const live = { ...f.live, tree: workerStarted({ taskId: '60', workerId: 'w60', at: 1 }).reduce(reduceTree, emptyTree()) };
-    const rows = planFrame({ ...f, live, look: { depth: 'truecolor', theme: 'clay' }, ui: { ...f.ui, focus: 'agents' } });
+    const rows = withAgent();
     const filler = rows.findLast((r) => r.line.length === 0);
     const base = rows.find((r) => r.line.length > 0 && r.row?.surface === 'base');
     expect(filler?.bg).toBeDefined();
