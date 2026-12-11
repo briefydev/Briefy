@@ -165,7 +165,7 @@ export const workerFaces = (): readonly WorkerFace[] => [
 ];
 /** Your own API keys as every surface says them (task row 109): from here, beside the CLIs' own names. */
 export { keyRows, loginsBehind, onPlan } from './keys.js';
-export { keyHeld, keysIn } from './key-in-line.js';
+export { keyGate, keyHeld, keysIn } from './key-in-line.js';
 
 /** The placeholder a server that wants no key is sent: the SDK refuses an empty string. */
 const NO_KEY = 'none';
