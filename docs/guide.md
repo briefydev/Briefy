@@ -115,7 +115,7 @@ The workers list starts with **Working** selected. Click the text dropdown in it
 
 ```
 your line
-   ↓  router     commands and rules are handled here, with no model call
+   ↓  router     commands, and rules starting rule:, remember or #, are handled here with no model call
    ↓  front      a question gets an answer; work becomes a task
    ↓  compiler   the task gets a spec: scope, proof, your rules pinned
    ↓  worker     builds in its own worktree and branch, every command in the sandbox
@@ -305,11 +305,12 @@ it does not enable a login or copy another instance's settings automatically.
 ## Rules that stick
 
 ```
-never touch the legacy folder
-when codex finishes a turn, say run the tests and fix what fails
+rule: never touch the legacy folder
+rule: when codex finishes a turn, say run the tests and fix what fails
 ```
 
-A rule Briefy can match is compiled into something that holds, a check the gate runs or a hook that refuses the call or
+A line that starts with `rule:`, `remember` or `#` is kept at once, with no model call. A rule in other words goes to the
+chat's model, which keeps it when it reads as one. A rule Briefy can match is compiled into something that holds, a check the gate runs or a hook that refuses the call or
 asks you. Any other is kept as advice, and the reply says so. Both are pinned into every applicable brief after. `in every project` or `for the team:` widens one; a team rule is committed to `.briefy.json`.
 
 A rule judges what is done, not what is said. An edit or a command that touches what the rule names is refused; a

@@ -157,7 +157,7 @@ describe('a turn that failed on its login', () => {
     const other = candidate('plan-b:model-b', () => answering('from the other login'));
     const { s, seen } = session(plan);
     const r = await settled(s, [plan, other], TURN, lapsed);
-    expect(!r.ok && r.error).toContain("model-a's login has expired");
+    expect(!r.ok && r.error).toContain('model-a is not signed in');
     // The developer chooses: sign in here with the vendor's own command, or answer on the other login.
     const card = seen.find((e) => e.type === 'login.lapsed');
     expect(card).toMatchObject({ candidate: 'plan-a:model-a', model: 'model-a', alternative: { id: 'plan-b:model-b', model: 'model-b' } });
@@ -171,7 +171,7 @@ describe('a turn that failed on its login', () => {
     const [mine, other] = [cli('cli-a:cli', 'First CLI', failing), cli('cli-b:cli', 'Second CLI', () => answering('hello'))];
     const { s, seen } = session(mine);
     const r = await settled(s, [mine, other], TURN, lapsed);
-    expect(!r.ok && r.error).toContain("First CLI's login has expired");
+    expect(!r.ok && r.error).toContain('First CLI is not signed in');
     expect(seen.find((e) => e.type === 'login.lapsed')).toMatchObject({ candidate: 'cli-a:cli', model: 'First CLI', alternative: { id: 'cli-b:cli', model: 'Second CLI' } });
   });
 

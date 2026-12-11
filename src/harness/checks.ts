@@ -243,7 +243,7 @@ export const declaredChecks = async (cwd: string, ref: string, can: Can = runnab
   const text = await t.read(DECLARATION);
   if (text !== null) return fromDeclaration(text);
   const { checks, unrun } = await detect(t, can);
-  if (checks.length > 0) return { checks, source: 'detected', note: `detected ${checks.map((c) => c.name).join(' · ')} — /checks write declares them in ${DECLARATION}${andUnrun(unrun)}` };
+  if (checks.length > 0) return { checks, source: 'detected', note: `detected ${checks.map((c) => c.name).join(' · ')} — if your CI runs more, /checks write starts ${DECLARATION} to add it${andUnrun(unrun)}` };
   return { checks: [], source: 'none', note: `no checks — ${unrun.length === 0 ? 'nothing here to run, so' : `${unrun.join('; ')};`} commit and summary are the gate`, unrun };
 };
 

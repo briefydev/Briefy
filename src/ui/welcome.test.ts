@@ -5,7 +5,7 @@ import { stand } from '../engine/loop-fixture.js';
 import { compose, renderGrid } from '../engine/grid.js';
 import { routeKey } from './keymap.js';
 import { transcriptBlocks } from './conversation.js';
-import { stepRows, WELCOME, welcomeRows, welcomeShown } from './screens/welcome.js';
+import { FULL_AUTO, stepRows, WELCOME, welcomeRows, welcomeShown } from './screens/welcome.js';
 import { keysFor, keysScreen, NO_KEYS as NOTHING_BOUND, type KeysAt, type KeysOf } from './screens/keys.js';
 import { planFrame } from './screens/frame.js';
 import { BINDINGS } from './keys.js';
@@ -39,11 +39,21 @@ describe('the welcome card (task row 54)', () => {
     expect(routeKey(keyContext({ ui, focus: 'worker', key: { ...NO_KEYS, escape: true } }))).toEqual([{ type: 'tour', action: 'leave' }]);
   });
 
-  it('draws the two choices as keys, with what is ready above them', () => {
-    const rows = text(welcomeRows(cardLines, 100));
+  it('draws the two choices as keys, with what is ready and the starting dial above them', () => {
+    const rows = text(welcomeRows(cardLines, 200));
     expect(rows[1]).toBe('ready: m via your plan sign-in · sandbox: seatbelt');
-    expect(rows[3]?.startsWith('⏎    watch a one-minute dry run first')).toBe(true);
-    expect(rows[4]).toBe('esc  skip it and type your own task');
+    expect(rows[2]).toBe(FULL_AUTO);
+    expect(rows[4]?.startsWith('⏎    watch a one-minute dry run first')).toBe(true);
+    expect(rows[5]).toBe('esc  skip it and type your own task');
+  });
+
+  // Outside test, 2026-12-11: a CLI its own status called signed out was picked, the card said `ready:` over it, and the
+  // first line failed twice. The card says it is signed out, and `ready:` keeps only what is.
+  it('says a signed-out chat model is not ready, and keeps the rest under ready', () => {
+    const list = frontList();
+    const fronts = { ...list, fronts: list.fronts.map((f) => (f.selected ? { ...f, login: { signedIn: false, billing: null, plan: null } } : f)) };
+    const rows = text(welcomeRows(welcomeShown(card, { ui: keyContext().ui, question: null, popup: null, fronts }).lines, 200));
+    expect(rows.slice(1, 3)).toEqual(['small is signed out — pick it, then l on its card signs you in', 'ready: sandbox: seatbelt']);
   });
 
   it('stays above a note: the model a first run kept is said under it, never instead of it', () => {

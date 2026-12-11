@@ -497,9 +497,10 @@ const LOGIN_GUTTER = 4;
 
 /** What the card says: a login that lapsed, or a key of yours the vendor refused — which no sign-in mends (2026-10-14). */
 const loginWords = (l: Login): { readonly title: string; readonly why: string; readonly act: string; readonly how: string } => {
-  if (l.key !== undefined) return { title: 'API key refused', why: `your ${l.key.name} was refused`, act: 'paste a new key', how: `runs /key ${l.key.word} here, then send your line again` };
+  if (l.key !== undefined) return { title: 'API key refused', why: `your ${l.key.name} was refused — your line did not reach it`, act: 'paste a new key', how: `runs /key ${l.key.word} here, then send your line again` };
   const how = l.signIn === null ? 'sign in with its CLI, then /use it again' : `runs \`${[l.signIn.command, ...l.signIn.args].join(' ')}\` here, then ${l.model} answers again`;
-  return { title: 'sign in needed', why: `${l.model}'s login has expired`, act: 'sign in now', how };
+  // Not "has expired" (outside test, 2026-12-11): it comes on a pick too, for a CLI that was never signed in.
+  return { title: 'sign in needed', why: `${l.model} is not signed in`, act: 'sign in now', how };
 };
 
 /** The login card (§4a S5, the same band as a permission): the login that lapsed, and the ways out. Signing in
@@ -508,7 +509,7 @@ const loginRows = (l: Login, width: number): Row[] => {
   const w = loginWords(l);
   return [
     ...band([c('warn', GLYPH.card), p('  '), c('t1', w.title)], width, 1),
-    ...band([c('t2', `${w.why} — your line did not reach it`)], width),
+    ...band([c('t2', w.why)], width),
     ...band([c('accent', 'l'), p('  '), c('t2', w.act), p('  '), c('t3', w.how)], width),
     ...(l.alternative === null ? [] : band([c('accent', 'u'), p('  '), c('t2', `use ${l.alternative.model} instead`)], width)),
     ...band([c('accent', 'n'), p('  '), c('t2', 'not now')], width),

@@ -54,7 +54,8 @@ export const createPicks = (d: Deps): Picks => {
  *  nothing is asked — the ticked row is kept the way Enter on it keeps it (`front.select` writes the choice), and
  *  the room says what answers and how to change it. An api-key or local default, or `briefy pick`, still asks. */
 export const keepSignedIn = async (client: Pick<Client, 'call'>, list: FrontListResult | null): Promise<{ readonly list: FrontListResult | null; readonly note: string | null }> => {
-  const ticked = list === null || list.chosen ? undefined : list.fronts.find((f) => f.selected && f.quota === 'plan');
+  // A CLI whose own status says signed out is not kept unasked (2026-12-11): the picker shows it so, and its pick signs in.
+  const ticked = list === null || list.chosen ? undefined : list.fronts.find((f) => f.selected && f.quota === 'plan' && f.login?.signedIn !== false);
   if (list === null || ticked === undefined) return { list, note: null };
   const r = await client.call('front.select', { id: ticked.id });
   return r.ok ? { list: { ...list, chosen: true }, note: `on ${ticked.short === '' ? ticked.model : ticked.short} via your plan sign-in · /model to change` } : { list, note: null };

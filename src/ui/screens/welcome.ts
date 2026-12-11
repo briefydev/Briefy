@@ -5,6 +5,7 @@ import { wrapPlain } from '../markdown.js';
 import { c, p, row, type Cell, type Ink, type Row } from '../paint/model.js';
 import type { Screen } from '../state.js';
 import { topModal, type Facts } from '../modal-stack.js';
+import { rowName } from './model-words.js';
 
 /** One line of the empty pane: plain words, or a key and what pressing it does. */
 export type Welcome = { readonly text: string; readonly key?: string; readonly ink?: Ink };
@@ -17,13 +18,21 @@ export const WELCOME: readonly Welcome[] = [
   { text: '/ commands · ? keys · ^A ? chords · ⇧⇥ profile' },
 ];
 
+/** What the first open says of the dial a new folder starts on (`shadow.ts DEFAULT_PROFILE`, README "Get started"). */
+export const FULL_AUTO = 'a new folder starts on full-auto: done work merges unasked, on GitHub as a push, a PR and its merge · ⇧⇥ changes it';
+
 /** The welcome card (Zellij's rule: one question, Enter takes the default): what is already ready, and the one
  *  choice — watch the dry run, or skip it. Nothing is asked that a default can answer. Its two keys are offered only
  *  while nothing above it takes them (`held`): on the first open the CLI picker said `↵ choose` over `⏎ watch a
  *  one-minute dry run`, and Enter chose a CLI (walk 2, 2026-11-28). They are there the moment the picker is answered. */
-const welcomeCard = (found: readonly string[], o: { readonly held?: boolean } = {}): readonly Welcome[] => [
+const welcomeCard = (found: readonly string[], o: { readonly held?: boolean; readonly signedOut?: string } = {}): readonly Welcome[] => [
   { text: 'Hi — I am Briefy. Brief me once: I plan, run your coding agents, review and merge.', ink: 't1' },
-  { text: `ready: ${found.join(' · ')}`, ink: 't3' },
+  // The first of `found` is the model (`tour-routes.ts offered`). A CLI its own status calls signed out is not ready, and
+  // the card said `ready:` over it until a first line failed (outside test, 2026-12-11).
+  ...(o.signedOut === undefined ? [] : [{ text: `${o.signedOut} is signed out — pick it, then l on its card signs you in`, ink: 'warn' as const }]),
+  { text: `ready: ${(o.signedOut === undefined ? found : found.slice(1)).join(' · ')}`, ink: 't3' },
+  // Said before the first merge, not after it (outside test, 2026-12-11): on full-auto, work on GitHub goes out unasked.
+  { text: FULL_AUTO, ink: 't3' },
   ...(o.held === true ? [] : [
     { text: '' },
     { key: '⏎', text: 'watch a one-minute dry run first — free, on a throwaway repo, nothing of yours touched' },
@@ -45,7 +54,9 @@ export const quietRoom = (lines: Screen['lines']): boolean => {
  *  which the keys reach first (`modal-stack.ts topModal`, the one order the frame and the router share, R7). */
 export const welcomeShown = (offer: { readonly found: readonly string[] } | null, f: Facts): { readonly lines: readonly Welcome[]; readonly key: string } => {
   const held = offer !== null && topModal(f) !== null;
-  return offer === null ? { lines: WELCOME, key: '' } : { lines: welcomeCard(offer.found, { held }), key: `${offer.found.join('|')}|${String(held)}` };
+  const on = f.fronts?.fronts.find((x) => x.selected);
+  const signedOut = on?.login?.signedIn === false ? rowName(on) : undefined;
+  return offer === null ? { lines: WELCOME, key: '' } : { lines: welcomeCard(offer.found, { held, ...(signedOut === undefined ? {} : { signedOut }) }), key: `${offer.found.join('|')}|${String(held)}|${signedOut ?? ''}` };
 };
 
 const KEY_WIDTH = 5;

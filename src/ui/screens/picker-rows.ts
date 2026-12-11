@@ -57,5 +57,6 @@ export const offerSaid = (k: { readonly state: string; readonly refused?: boolea
 /** The offer's own name: a key to add wears `+`; one you hold — off, or refused — is said by its name. */
 export const offerLabel = (k: { readonly name: string; readonly state: string; readonly refused?: boolean | undefined }): string => (k.state === 'off' || k.refused === true ? k.name : `+ ${k.name}`);
 
-/** The first start's one line: what the choice is, and that it is not final. */
-export const WELCOME = 'Choose who answers. Change it later with /model.';
+/** The first start's one line: what the choice is, that it is not final, and where a model of your own comes from — the
+ *  README sells a local model as a way in, and the picker named none (outside test, 2026-12-11). */
+export const WELCOME = 'Choose who answers. Change it later with /model. Ollama models show here once pulled; /model add adds a server.';
