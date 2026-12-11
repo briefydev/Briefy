@@ -129,7 +129,7 @@ describe('chat reflow on resize', () => {
     ['long-asking', news('The task is paused.'), [{ key: 'r', label: `Resume ${title}?`, line: '/resume 2085' }], `Resume #2085 ${title}?`],
     ['code-caption', code, [], language],
     ['retry', retry, [], `Service unavailable: ${title} · retrying in 3s · attempt 3/10`],
-    ['login', login, [], `${title}'s login has expired — your line did not reach it`],
+    ['login', login, [], `${title} is not signed in`],
     ['table', table, [], title],
     ['titled-reply', titledReply, [], `${title} is paused.`],
     ['wide-table', wideTable, [], title],
@@ -902,7 +902,7 @@ describe('chat reflow on resize', () => {
                                ││                                                                                           │ 
                                ││  ┃  sign in needed                                                                        │ 
                                ││     Research and design only; attend to the complete retry and recovery behavior in       │ 
-                               ││     every client's login has expired — your line did not reach it                         │ 
+                               ││     every client is not signed in                                                         │ 
                                ││     l  sign in now  sign in with its CLI, then /use it again                              │ 
                                ││     n  not now                                                                            │ 
                                ││                                                                                           │ 
@@ -941,8 +941,8 @@ describe('chat reflow on resize', () => {
                                ││                                                                                                         ││                                                                 │
                                ││                                                                                                         ││                                                                 │
                                ││  ┃  sign in needed                                                                                      ││                                                                 │
-                               ││     Research and design only; attend to the complete retry and recovery behavior in every client's      ││                                                                 │
-                               ││     login has expired — your line did not reach it                                                      ││                                                                 │
+                               ││     Research and design only; attend to the complete retry and recovery behavior in every client is     ││                                                                 │
+                               ││     not signed in                                                                                       ││                                                                 │
                                ││     l  sign in now  sign in with its CLI, then /use it again                                            ││                                                                 │
                                ││     n  not now                                                                                          ││                                                                 │
                                ││                                                                                                         ││                                                                 │
@@ -977,11 +977,11 @@ describe('chat reflow on resize', () => {
                                ││                                                   │ 
                                ││                                                   │ 
                                ││                                                   │ 
+                               ││                                                   │ 
                                ││  ┃  sign in needed                                │ 
                                ││     Research and design only; attend to the       │ 
                                ││     complete retry and recovery behavior in       │ 
-                               ││     every client's login has expired — your line  │ 
-                               ││     did not reach it                              │ 
+                               ││     every client is not signed in                 │ 
                                ││     l  sign in now  sign in with its CLI, then    │ 
                                ││     /use it again                                 │ 
                                ││     n  not now                                    │ 
@@ -1893,7 +1893,7 @@ describe('the conversation on the screens layer', () => {
     const s = reduce(initial('x'), { type: 'login.lapsed', candidate: 'plan-a:model-a', model: 'model-a', signIn: { command: 'vendor', args: ['login'] }, alternative: { id: 'plan-b:model-b', model: 'model-b' }, seq: 1, at: 0, repo: '' });
     const rows = text(tailLines({ screen: s, width: 100, now: 0, turnStartedAt: null, queue: [], welcome: [], look: { depth: 'truecolor', theme: 'clay' } }));
     expect(rows.join('\n')).toContain('sign in needed');
-    expect(rows.join('\n')).toContain("model-a's login has expired");
+    expect(rows.join('\n')).toContain('model-a is not signed in');
     expect(rows.join('\n')).toContain('l  sign in now  runs `vendor login` here');
     expect(rows.join('\n')).toContain('u  use model-b instead');
     expect(rows.join('\n')).toContain('n  not now');
@@ -1909,7 +1909,7 @@ describe('the conversation on the screens layer', () => {
     expect(rows).toContain('your Vendor API key was refused — your line did not reach it');
     expect(rows).toContain('l  paste a new key  runs /key vendor here, then send your line again');
     expect(rows).not.toContain('sign in');
-    expect(rows).not.toContain('login has expired');
+    expect(rows).not.toContain('not signed in');
   });
 });
 

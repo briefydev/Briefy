@@ -890,6 +890,19 @@ describe('the repo’s explicit CLI chat choice', () => {
     expect(requests).toHaveLength(3);
   });
 
+  // Outside test, 2026-12-11: a CLI its own status called signed out was picked as ready, and the first line failed twice.
+  it('offers the sign-in card at the pick of a model its CLI calls signed out, and not after a sign-in just made', async () => {
+    const requests: ChatRequest[] = [];
+    const [first, second] = ['openai-api:gpt-5.6-luna', 'openai-api:gpt-5-nano'] as const;
+    vi.spyOn(providers, 'candidates').mockReturnValue([first, second].map((id) => ({ ...offlineCandidate(), id, model: 'test-model', open: () => model(requests), sealed: null, signIn: { command: 'vendor', args: ['login'] } })));
+    const { front, h } = chat(liveConfig({ ...DEFAULT_CONFIG, front: first, ownCalls: { '/a': 'off' } }, () => Promise.resolve()), '/a');
+    expect(await front.select(second, { signedOut: true })).toEqual(ok('test-model is not signed in — l on its card signs you in'));
+    expect(h.seen.filter((e) => e.type === 'login.lapsed')).toEqual([expect.objectContaining({ candidate: second, model: 'test-model', signIn: { command: 'vendor', args: ['login'] }, alternative: null })]);
+    expect(await front.select(first, { fresh: true })).toEqual(ok('test-model answers you now'));
+    expect(h.seen.filter((e) => e.type === 'login.lapsed')).toHaveLength(1);
+    expect(requests).toEqual([]);
+  });
+
   it.each(['openai-api:gpt-5.6-luna', 'ollama:test-model'])('keeps switch-off %s request and reply bytes, without a CLI question or role write', async (id) => {
     const requests: ChatRequest[] = [];
     available(requests, id);

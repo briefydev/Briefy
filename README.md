@@ -74,7 +74,8 @@ your machine. `/mode` changes the dial:
 
 <img alt="The Briefy cockpit 64 seconds into the filmed run: two workers in the sidebar, the chat with the plan, its three tasks and the first finished task, and the board with three tasks under Working" src="docs/readme/cockpit.svg" width="880">
 
-1. **Route.** A command or a rule is handled with no model call. A question gets an answer. Work becomes a task.
+1. **Route.** A command, or a rule that starts with `rule:`, `remember` or `#`, is handled with no model call. A question
+   gets an answer. Work becomes a task.
 2. **Plan.** Larger work becomes several tasks on one shared branch. A task that needs another task's result starts
    when that task has landed there.
 3. **Build.** Each task gets a worker in its own git worktree, on its own branch. Every command the worker runs is
@@ -94,11 +95,12 @@ While a task runs, `/tell 3 <words>` steers it, `/pause 3` and `/resume 3` hold 
 Say a rule once, in the chat:
 
 ```
-never touch the legacy folder
-when codex finishes a turn, say run the tests and fix what fails
+rule: never touch the legacy folder
+rule: when codex finishes a turn, say run the tests and fix what fails
 ```
 
-A rule Briefy can match becomes a check the gate runs, or a hook that refuses the call or asks you. Any other rule is
+A line that starts with `rule:`, `remember` or `#` is kept at once, with no model call. A rule in other words goes to
+the chat's model, which keeps it when it reads as one. A rule Briefy can match becomes a check the gate runs, or a hook that refuses the call or asks you. Any other rule is
 kept as advice, and the reply says so. Both are pinned into every brief they apply to. `/memory` lists what
 Briefy keeps, `/why` says where a rule came from, and `/forget` drops one.
 

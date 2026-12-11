@@ -25,6 +25,15 @@ describe('the first run keeps a signed-in default', () => {
     expect(kept.note).toBe('on small via your plan sign-in · /model to change');
   });
 
+  // Outside test, 2026-12-11: a CLI its own status calls signed out was kept unasked and said ready; the picker shows it so.
+  it('asks when the ticked plan row is signed out by its own CLI', async () => {
+    const c = client();
+    const plan = fresh('plan');
+    const list = { ...plan, fronts: plan.fronts.map((f) => (f.selected ? { ...f, login: { signedIn: false, billing: null, plan: null } } : f)) };
+    expect(await keepSignedIn(c, list)).toEqual({ list, note: null });
+    expect(c.calls).toEqual([]);
+  });
+
   it('asks as before when the default is an api key or local, or the list is already chosen', async () => {
     for (const list of [fresh('api'), fresh('local'), frontList(), null]) {
       const c = client();

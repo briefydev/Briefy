@@ -388,7 +388,7 @@ const recovered = async (s: Session, available: readonly Candidate[], t: Turn, f
   const next = rankCandidates(available).find((c) => family(c.id) !== family(s.candidate.id) && !(s.o.tasks.ownCalls() && onKey(c) && !onKey(s.candidate)));
   const signIn = s.candidate.signIn === undefined ? null : { command: s.candidate.signIn.command, args: [...s.candidate.signIn.args] };
   s.o.bus.emit({ type: 'login.lapsed', candidate: s.candidate.id, model: calledOf(s.candidate), signIn, alternative: next === undefined ? null : { id: next.id, model: calledOf(next) }, ...(key === undefined ? {} : { key: { name: key.name, word: key.words[0] ?? key.vendor } }) });
-  return err(key === undefined ? `${calledOf(s.candidate)}'s login has expired (${first})` : `${key.name} was refused (${first})`);
+  return err(key === undefined ? `${calledOf(s.candidate)} is not signed in (${first})` : `${key.name} was refused (${first})`);
 };
 
 /** What a model turn came back as, settled: a login failure is recovered from, a throw closes the turn on the
