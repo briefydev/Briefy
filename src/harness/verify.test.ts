@@ -93,15 +93,16 @@ const uncapped = (): void => {
 };
 
 // 2026-11-16: a Constraint that forbids a file was read only against the worker's plan, written before it had read any
-// code; a worker that planned one file and edited a forbidden one passed. The commits are read against the same rules.
+// code; a worker that planned one file and edited a forbidden one passed. The commits are read against the same rules,
+// and since 2026-12-11 what they find is a note, never a refusal: live, a rule allowing the README refused its edit twice.
 describe('the owner’s file rules, held to the change itself', () => {
   const kept = (v: Verification): Check | undefined => v.checks.find((c) => c.name === 'constraints');
   const ruled = (dir: string, base: string, rule: string): Promise<Verification> => verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', brief: `edit a.ts${rule}`, report: report([]) });
-  it('refuses a commit touching a file a Constraint forbids, naming the file and the rule, and under its old name after a move', async () => {
+  it('notes, and never refuses, a commit touching a file a Constraint forbids, naming the file and the rule, and under its old name after a move', async () => {
     const { dir, base } = await committedRepo({ 'a.ts': 'a', 'x.ts': 'x' });
     const touched = await ruled(dir, base, '\nConstraint: Never touch x.ts');
-    expect([touched.passed, kept(touched)?.ok]).toEqual([false, false]);
-    expect(kept(touched)?.evidence).toContain('the change touches x.ts, which a Constraint forbids: Never touch x.ts — undo that change');
+    expect([touched.passed, kept(touched)?.ok, kept(touched)?.warning]).toEqual([true, true, true]);
+    expect(kept(touched)?.evidence).toContain('warning: the change touches x.ts, which a Constraint may forbid: Never touch x.ts');
     const tip = headSha(dir);
     gitSync(dir, ['mv', 'x.ts', 'y.ts']);
     commitAll(dir, 'move it');
