@@ -23,4 +23,11 @@ describe('the update pill in a running client', () => {
       await until(() => !m.frame().some((row) => row.includes('available')));
     } finally { m.app.quit(); }
   });
+
+  it('stands from the first frame where the status the window launched on already says it', async () => {
+    const m = mount({ update: { kind: 'failed', version: '0.2.0', how: 'the binary did not download' } });
+    try {
+      await until(() => m.frame().some((row) => row.includes('✕ update failed')));
+    } finally { m.app.quit(); }
+  });
 });
