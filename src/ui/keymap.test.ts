@@ -415,7 +415,7 @@ describe('↑ takes a queued line back (C3)', () => {
     const turn = 't7';
     const stop = call('turn.cancel', { turnId: turn });
     // …and says how to quit, so a second ^C while that stands quits (walk 5).
-    expect(routeKey(keyContext({ input: 'c', key: { ...NO_KEYS, ctrl: true }, busy: true, turn, now: 50_000 }))).toEqual([stop, { type: 'patch', patch: { lastCtrlC: 50_000, ctrlCTurn: turn } }, { type: 'say', text: 'press ^C again to quit', note: 'hint' }]);
+    expect(routeKey(keyContext({ input: 'c', key: { ...NO_KEYS, ctrl: true }, busy: true, turn, now: 50_000 }))).toEqual([stop, { type: 'patch', patch: { lastCtrlC: 50_000, ctrlCTurn: turn } }, { type: 'say', text: 'Press ^C again to quit', note: 'hint' }]);
     expect(routeKey(keyContext({ key: { ...NO_KEYS, escape: true }, busy: true, queued: 0, turn }))).toEqual([stop]);
     expect(routeKey(keyContext({ key: { ...NO_KEYS, return: true }, busy: true, queued: 2, turn }))).toEqual([stop]);
   });
@@ -653,7 +653,7 @@ describe('no key reaches a worker (the owner, 2026-09-20)', () => {
     const cmds = routeKey(keyContext(ctrl('c')));
     expect(cmds.some((c) => c.type === 'call')).toBe(false);
     // What it still does with nothing of Briefy's own in flight: arm the quit.
-    expect(cmds).toContainEqual({ type: 'say', text: 'press ^C again to quit', note: 'hint' });
+    expect(cmds).toContainEqual({ type: 'say', text: 'Press ^C again to quit', note: 'hint' });
   });
 
   it('and no key at all calls task.pause or task.kill', () => {
@@ -678,7 +678,7 @@ describe('^C ^C from every pane', () => {
   const press = (cockpit: Cockpit, o: { readonly asked?: number; readonly busy?: boolean; readonly draft?: string; readonly was?: string | null } = {}): readonly Command[] =>
     routeKey(keyContext({ input: 'c', key: { ...NO_KEYS, ctrl: true }, now: AT, busy: o.busy ?? true, turn: 't9', editor: reduceEditor(emptyEditor(), { type: 'set', text: o.draft ?? '' }), ui: { ...keyContext().ui, cockpit, lastCtrlC: o.asked ?? 0, ctrlCTurn: o.was === undefined ? 't9' : o.was } }));
   const STOP = call('turn.cancel', { turnId: 't9' });
-  const ASK = { type: 'say', text: 'press ^C again to quit', note: 'hint' } as const;
+  const ASK = { type: 'say', text: 'Press ^C again to quit', note: 'hint' } as const;
 
   it.each(PANES.map((cockpit) => ({ cockpit, pane: `${cockpit.front ? 'front' : 'worker'} ${tabOf(cockpit).boardTab ?? 'changes'}` })))('stops the turn and says how to quit, and the next press while that stands quits — $pane', ({ cockpit }) => {
     expect(press(cockpit, { was: null })).toEqual([STOP, { type: 'patch', patch: { lastCtrlC: AT, ctrlCTurn: 't9' } }, ASK]);

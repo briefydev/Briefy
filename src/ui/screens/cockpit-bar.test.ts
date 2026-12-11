@@ -314,7 +314,7 @@ describe('where the bar is drawn, and where the pointer finds it', () => {
       const canvas = canvasOf(RECT.w, h, 'none');
       drawComposer(canvas, pill, { x: 1, y: 0, w: RECT.w - 2, h });
       const rows = canvas.rowsOut();
-      const at = rows.findIndex((r) => textOf(r.cells).includes('updated to 0.2.0'));
+      const at = rows.findIndex((r) => textOf(r.cells).includes('Updated to 0.2.0'));
       const mark = rows[at]?.cells.find((cell) => cell.text.includes('✓'));
       return { last: at === h - 1, surface: mark?.surface, ink: mark?.ink };
     };

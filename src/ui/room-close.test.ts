@@ -47,26 +47,26 @@ describe('quitting', () => {
 
   it('names the rooms that run on, in the ask and in the line left behind', () => {
     expect(openRooms(tasks)).toEqual(['141', '142']);
-    expect(quitAsk('^C', ['141', '142'])).toBe('press ^C again to quit · #141 #142 keep running');
-    expect(quitAsk('^C', ['141'])).toBe('press ^C again to quit · #141 keeps running');
-    expect(quitAsk('^C', [])).toBe('press ^C again to quit');
-    expect(partingLine(['141', '142'])).toBe('left briefy · #141 #142 keep running · run briefy to come back');
-    expect(partingLine(['1', '2', '3', '4', '5'])).toBe('left briefy · 5 rooms keep running · run briefy to come back');
+    expect(quitAsk('^C', ['141', '142'])).toBe('Press ^C again to quit · #141 #142 keep running');
+    expect(quitAsk('^C', ['141'])).toBe('Press ^C again to quit · #141 keeps running');
+    expect(quitAsk('^C', [])).toBe('Press ^C again to quit');
+    expect(partingLine(['141', '142'])).toBe('Left Briefy · #141 #142 keep running · run briefy to come back');
+    expect(partingLine(['1', '2', '3', '4', '5'])).toBe('Left Briefy · 5 agents keep running · run briefy to come back');
     // The developer drive, 2026-12-10: `/quit` said nothing, and the daemon ran on unsaid.
-    expect(partingLine([])).toBe('left briefy · its daemon stops by itself after 15 idle minutes · briefy stop ends it now');
+    expect(partingLine([])).toBe('Left Briefy · the background service stops after 15 idle minutes · briefy stop ends it now');
     expect(partingLine([], { remote: true })).toBe('');
   });
 
   // `✕ exit` (2026-10-05): the daemon went too, so nothing runs on — the rooms open again with the next `briefy`.
   it('says Briefy stopped when `✕ exit` took the daemon with it', () => {
-    expect(partingLine(['141', '142'], { stopped: true })).toBe('briefy stopped · #141 #142 open again on their sessions when you run briefy');
-    expect(partingLine(['141'], { stopped: true })).toBe('briefy stopped · #141 opens again on its session when you run briefy');
-    expect(partingLine([], { stopped: true })).toBe('briefy stopped');
+    expect(partingLine(['141', '142'], { stopped: true })).toBe('Briefy stopped · #141 #142 open again on their sessions when you run briefy');
+    expect(partingLine(['141'], { stopped: true })).toBe('Briefy stopped · #141 opens again on its session when you run briefy');
+    expect(partingLine([], { stopped: true })).toBe('Briefy stopped');
   });
 
   it('asks with the open rooms off the keys’ own rows', () => {
     const c = keyContext({ rows: [{ ...ROOM, resting: true }, { taskId: '58', adapter: 'codex', state: 'running', room: true, closed: true }], now: 5_000 });
-    expect(ctrlC(c)).toContainEqual({ type: 'say', text: 'press ^C again to quit · #57 keeps running', note: 'hint' });
+    expect(ctrlC(c)).toContainEqual({ type: 'say', text: 'Press ^C again to quit · #57 keeps running', note: 'hint' });
   });
 });
 

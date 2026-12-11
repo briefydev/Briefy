@@ -44,4 +44,4 @@ export const notesOf = (version: string): string => `https://github.com/briefyde
 
 /** The pill's words, short enough for the status line. */
 export const pillWords = (u: UpdateShown): string =>
-  ({ out: `${u.version} available`, getting: `updating to ${u.version}`, restart: `${u.version} ready`, updated: `updated to ${u.version}`, failed: 'update failed' })[u.kind];
+  ({ out: `${u.version} available`, getting: `Updating to ${u.version}`, restart: `${u.version} ready`, updated: `Updated to ${u.version}`, failed: 'Update failed' })[u.kind];

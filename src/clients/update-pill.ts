@@ -33,11 +33,11 @@ export type UpdatePill = {
 const UPDATED_FOR_MS = 60_000;
 
 const WORDS: Readonly<Record<UpdateShown['kind'], (u: UpdateShown, current: string) => string>> = {
-  out: (u, current) => `briefy ${u.version} is out — this is ${current} · update with: ${u.how} · what's new: ${notesOf(u.version)}`,
-  getting: (u) => `downloading briefy ${u.version} · ${UPDATE_SAID}`,
-  restart: (u) => `briefy ${u.version} is installed · ${UPDATE_SAID} · what's new: ${notesOf(u.version)}`,
-  updated: (u) => `updated to ${u.version} · what's new: ${notesOf(u.version)}`,
-  failed: (u) => `updating to ${u.version} failed: ${u.how} · /update tries again`,
+  out: (u, current) => `Briefy ${u.version} is available · you have ${current} · update with ${u.how} · what’s new: ${notesOf(u.version)}`,
+  getting: (u) => `Downloading Briefy ${u.version} · ${UPDATE_SAID}`,
+  restart: (u) => `Briefy ${u.version} is installed · ${UPDATE_SAID} · what’s new: ${notesOf(u.version)}`,
+  updated: (u) => `Updated to ${u.version} · what’s new: ${notesOf(u.version)}`,
+  failed: (u) => `Updating to ${u.version} failed: ${u.how} · /update tries again`,
 };
 
 let running: UpdatePill | null = null;
