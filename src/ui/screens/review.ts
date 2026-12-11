@@ -35,6 +35,9 @@ export type Review = {
   /** The change's lock files, said once under the head and never listed (`changes.ts lockSaid`). */
   readonly locks?: string;
   readonly keys: readonly Hint[];
+  /** What the first press of `m` or `r` armed, over the keys (`ui/review.ts confirmKey`): the screen covers the room the
+   *  line was said in, so the press looked dead and the second one never came (e163, 2026-12-11). */
+  readonly said?: string;
 };
 
 const SIGN_INK = { ' ': 't3', '−': 'fail', '+': 'ok' } as const;
@@ -83,22 +86,25 @@ const reviewFoot = (keys: readonly Hint[], width: number, paging = false): reado
   ...hintRows(keys, Math.max(1, width - 1), { key: 'accent', label: 't3', gap: FOOT_GAP }).map((cells) => row('base', [p(' '), ...cells])),
 ];
 const FOOT_GAP = 3;
+/** The armed press's line over the keys, where one is armed (`Review.said`). */
+const saidRows = (said: string | undefined, width: number): readonly Row[] => (said === undefined ? [] : [row('base', [p(' '), c('warn', clipWords(said, Math.max(1, width - 1)))])]);
 
 export const reviewScreen = (v: Review, width: number = RIGHT, viewport?: { readonly rows: number; readonly top: number }): Screen & { readonly room: Room } => {
   const head = [...reviewHead(v, width), ...(v.locks === undefined ? [] : [row('base', [p(' '), c('t3', clipWords(v.locks, Math.max(1, width - 1)))])]), row('base', [p(' ')])];
   const body = v.files.flatMap((f) => fileRows(f, width));
+  const said = saidRows(v.said, width);
   let foot = reviewFoot(v.keys, width);
-  const height = viewport?.rows ?? head.length + body.length + foot.length;
-  const paging = head.length + body.length + foot.length > height;
+  const height = viewport?.rows ?? head.length + body.length + said.length + foot.length;
+  const paging = head.length + body.length + said.length + foot.length > height;
   if (paging) foot = reviewFoot([{ key: 'PgUp/PgDn', label: 'scroll' }, { key: 'Home/End', label: 'ends' }, ...v.keys], width, true);
-  const shown = Math.max(1, height - head.length - foot.length);
+  const shown = Math.max(1, height - head.length - said.length - foot.length);
   const top = clampBack(viewport?.top ?? 0, { total: body.length, shown });
   if (paging) foot = [row('base', [p(' '), c('t4', `${String(top + 1)}–${String(Math.min(body.length, top + shown))} of ${String(body.length)} rows`)]), ...foot.slice(1)];
   return {
     id: 'S9',
     name: `briefy — review ${v.of.split(' ')[0] ?? ''}`,
     room: { total: body.length, shown, from: top },
-    rows: [...head, ...windowOf(body, { shown, back: top, anchor: 'top' }), ...foot],
+    rows: [...head, ...windowOf(body, { shown, back: top, anchor: 'top' }), ...said, ...foot],
   };
 };
 

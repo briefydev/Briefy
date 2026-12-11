@@ -2,7 +2,7 @@
 // E163 — the first run's dry run (task row 54), through the real client on a real daemon over a real socket, the
 // first run wired the way `daemon.ts` wires it (`first-run.ts`). A fresh install in a repo of the person's own:
 // the welcome card says what is ready → ⏎ → the dry run's repo, every caption in order off the real events → the
-// sandbox refuses for real → `d` shows the diff → `m` merges → the last caption is the last line → one Esc goes
+// sandbox refuses for real → `d` opens its review → `m`, `m` merges → the last caption is the last line → one Esc goes
 // home with the dry run's row gone → nothing was spent, the person's repo is untouched, the card never comes back.
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -85,23 +85,21 @@ const sandbox = (st: Run, note: Note): Promise<boolean> => {
   return Promise.resolve(held);
 };
 
-/** PgDn, as a terminal sends it: a page on in the pane that has the keys — the diff `d` opened. */
-const PAGE_DOWN = '\u001b[6~';
-
-/** **Both files are read in the pane `d` opens, the second a page down where the first fills it.** A changed line is
- *  never cut there, it wraps (`ui/screens/edit-diff.ts diffLineRows`, the owner, 2026-11-28): in the 19 columns the pane
- *  has at 80x24, slug.sh's two lines take 20 rows and the tester's file starts under them. At 120x40 both are in view. */
+/** **`d` on the finished dry run opens its review** (`ui/offer.ts diffOf`, 2026-12-10: the narrow diff pane cut lines):
+ *  the full-screen review, both files of the change listed — slug.sh open with its hunk and what the reviewer said, the
+ *  tester's tests/trim.sh under it — and `m` merging from there. At 80x24 as at 120x40, both are on the one screen. */
 const diff = async (st: Run, note: Note): Promise<boolean> => {
   await type(st, 'd');
-  const opened = await until(st, () => has(st, 'diff · #') && has(st, 'slug.sh'));
-  if (opened && !has(st, 'trim.sh')) await type(st, PAGE_DOWN);
-  const shown = opened && (await until(st, () => has(st, 'diff · #') && has(st, 'trim.sh')));
-  note('diff', '`d` opens the diff: slug.sh and the tester\'s tests/trim.sh', shown);
+  const shown = await until(st, () => has(st, 'review #') && has(st, 'slug.sh') && has(st, 'tests/trim.sh'));
+  note('diff', '`d` opens the review: slug.sh and the tester\'s tests/trim.sh', shown);
   return shown;
 };
 
+/** **`m` twice from the review**: the first press arms the merge and says so, the second lands it and gives the cockpit
+ *  back (`ui/review.ts confirmKey`, `ui/review-actions.ts mergeIt`) — one slip must not merge. */
 const merge = async (st: Run, note: Note): Promise<boolean> => {
   await type(st, 'm');
+  if (await until(st, () => has(st, 'press m again to merge'))) await type(st, 'm');
   const merged = await until(st, () => steps(st).some((s) => s.n === MERGED) && has(st, `${String(MERGED)}/${String(MERGED)} merged`));
   const last = st.heard.findLastIndex((e) => e.type === 'turn.done') < st.heard.findIndex((e) => e.type === 'tour.step' && e.n === MERGED);
   note('merge', '`m` merges; the last caption lands after the last reply and is on screen', merged && last);
