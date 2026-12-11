@@ -15,11 +15,11 @@ import { archiveRepo, ARCHIVE, REMOVE, removeRepo, type LeaveAsk } from './repo-
 import type { GoneRepo } from './repo-rows.js';
 import { plural } from '../core/words.js';
 import { localDay } from '../core/time.js';
-import type { FrontOptions } from './front.js';
+import type { Front, FrontOptions } from './front.js'; import { ciChecksBrief } from '../core/ci-checks.js';
 import { settled } from './offer-init.js';
 
 /** The same shape `front-commands.ts` stores in its table; `front` is unused by this group and stays for it. */
-export type RepoCommand = (o: FrontOptions, rest: readonly string[]) => Promise<Answer> | Answer;
+export type RepoCommand = (o: FrontOptions, rest: readonly string[], front?: Pick<Front, 'file'>) => Promise<Answer> | Answer;
 
 /** What `/repo` reads off its front. The two words that make a project leave are answered **here** and not in
  *  the client's own `/repo <name>` (`engine/switch.ts`), because the config, the store and briefy's own home are
@@ -61,7 +61,6 @@ export const repoCommand = (o: RepoAsk, rest: readonly string[]): Promise<string
   return word === ARCHIVE ? archiveRepo(ask, target) : removeRepo(ask, target);
 };
 
-
 export const REPO_COMMANDS: Readonly<Record<string, RepoCommand>> = {
   '/codex-login': (_o, rest) => configureNative(rest),
   // Declining the offer used to be final: the note said "run briefy again", and nothing in the session could
@@ -79,7 +78,8 @@ export const REPO_COMMANDS: Readonly<Record<string, RepoCommand>> = {
     const written = await exportManagedSection(compileMemory(o.store, o.repo), o.cwd, basename(o.cwd));
     return written.ok ? `rules exported to ${written.value.join(', ')}` : written.error.message;
   },
-  '/checks': async (o, rest) => {
+  '/checks': async (o, rest, front) => {
+    if (rest[0] === 'ci' && front !== undefined) return front.file(ciChecksBrief((await declaredChecks(o.cwd, 'HEAD')).note));
     if (rest[0] === 'write') {
       const written = await declareChecks(o.cwd);
       return written.ok ? written.value.note : written.error;

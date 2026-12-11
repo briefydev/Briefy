@@ -76,7 +76,7 @@ export const COMMANDS: readonly Command[] = [
   { name: '/mode', args: '[manual|auto-edits|full-auto|plan]', help: 'how much a worker may do before it asks; no argument shows the current dial' , group: 'model' },
   { name: '/effort', args: '[low|medium|high|xhigh|max]', help: 'how fast work goes here: low is fastest (quick review, lighter thinking), high is careful, xhigh and max think harder still for long work; no argument shows what is set' , group: 'model' },
   // repo
-  { name: '/checks', args: '[write]', help: 'what a task here must pass — declared in .briefy.json or detected; `write` declares the detected ones (or none) and commits it' , group: 'repo' },
+  { name: '/checks', args: '[write|ci]', help: 'what a task here must pass — declared in .briefy.json or detected; `write` declares the detected ones (or none) and commits it; `ci` has your agent declare the checks your CI runs, each in check-only form' , group: 'repo' },
   { name: '/audit', args: '', help: 'run this repo\'s own dependency audit (npm, pnpm or bun — nothing bundled) and list the known vulnerabilities, worst first, with the fix each has' , group: 'repo' },
   { name: '/show', args: '[path]', help: 'show a file or folder of this project in Finder, your file manager — bare, the project folder itself; only what is inside the project is shown' , group: 'repo', menu: false, reads: true },
   { name: '/repo', args: '[name|add|archive|remove] [path]', help: 'your own checkout: branch, what is uncommitted, the last commits, and the repos whose folder is gone · a name moves this session to that repo · add <path> adopts a folder · archive <name> drops the row and keeps everything · remove <name> also gives back what briefy holds under ~/.briefy, never your folder' , group: 'repo' },

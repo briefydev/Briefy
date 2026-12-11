@@ -96,6 +96,7 @@ describe('reading a typed line', () => {
     // An argument that *acts* is not a subject: `/checks write` must reach the daemon, not re-open the surface.
     // Swallowed here, the one action that surface offers never ran at all (M1, found driving the key).
     expect(askOf('/checks write')).toBeNull();
+    expect(askOf('/checks ci')).toBeNull();
     // The other modals already hold state of their own, so they are opened where that state lives.
     expect(askOf('/model')).toBeNull();
     expect(askOf('/plan do the thing')).toBeNull();

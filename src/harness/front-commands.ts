@@ -399,8 +399,8 @@ export const command = (o: FrontOptions, front: Front, input: string): Promise<A
   const said = saidAs(input);
   const [name = '', ...rest] = said.trim().split(/\s+/u);
   const own = REPO_COMMANDS[name];
-  // The repo group takes no `front`, so it is adapted here rather than carrying an argument it never reads.
-  const handler = own === undefined ? COMMANDS[name] : (opts: FrontOptions, _f: Front, args: readonly string[]) => own(opts, args);
+  // The repo group takes `front` only to file work (`/checks ci`), so it is adapted here.
+  const handler = own === undefined ? COMMANDS[name] : (opts: FrontOptions, f: Front, args: readonly string[]) => own(opts, args, f);
   // `/help` is the one name with no handler of its own: its answer *is* this list. Every other name rode the same
   // branch and got all forty-five lines — `/hlep`, the `/usage` and `/compact` typed here out of habit, and every
   // "turn on …" line — with nothing saying the name was wrong and the request gone (bugs.md, R27, 2026-09-05).

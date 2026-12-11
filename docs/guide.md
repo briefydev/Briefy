@@ -129,7 +129,9 @@ your line
 The reviewer must treat a concrete way around a requested guard as must-fix, even when it is rare. Its one independent check should target an input or lifecycle state the worker did not cover, prefer a concrete finding, and test the production caller when the request is end to end. The check source names the request sentence it tests; speculative risks and missing tests alone remain notes.
 
 - **Done means your checks pass.** They are read from `.briefy.json`, or detected; `/checks` shows them and
-  `/checks write` declares them. A standalone task's check commands are read at the tip of the branch it lands on, so
+  `/checks write` declares them. Detection reads project files, not CI: `/checks ci` has your agent read the CI and
+  declare what it runs, each check in a form that only reports (`ruff check --no-fix`, `prettier --check`), and the
+  task's own gate runs them before they land. A standalone task's check commands are read at the tip of the branch it lands on, so
   its worker cannot change them by editing `.briefy.json`; a task of planned work, or one with no landing branch,
   reads them at the commit it started from. Where there are none, the checks found in the task's own copy of the repo
   (such as a new `test` script) are run. The scripts a command calls are the worker's copy: where a check runs
