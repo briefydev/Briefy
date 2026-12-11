@@ -354,7 +354,7 @@ describe('correction authority across supervised runs', () => {
     { ending: 'an update, then resumes no worker started for', whys: [FOR_AN_UPDATE, CORRECTION_HELD, '— the vendor refused its login'], moves: true },
     { ending: 'a refused login', whys: ['— the vendor refused its login', BY_A_RESTART], moves: false },
     { ending: 'a failure, then your pause', whys: ['failed', BY_YOU], moves: false },
-    { ending: 'a startup unresolved', whys: ['worker said nothing; startup correction outcome remains unresolved'], moves: false },
+    { ending: 'a startup unresolved', whys: [`worker said nothing; ${STARTUP_UNSETTLED}`], moves: false },
   ])('reads what its last worker ended with: $ending', async ({ whys, moves }) => {
     await withRetryTask('read the task', 'investigate', async (h) => {
       await correctionSent(h);
@@ -511,7 +511,7 @@ describe('correction authority across supervised runs', () => {
           expect('retry' in next && next.retry).toContain('nothing failed');
           if ('retry' in next) corrections += 1;
         }
-        await expect(afterRefusal(h, p, refused, l)).rejects.toThrow('correction retries are spent');
+        await expect(afterRefusal(h, p, refused, l)).rejects.toThrow('no fix attempts are left');
         expect(corrections).toBe(2);
         expect(retryDispatchHold(h.store, '1')).toBe(CORRECTION_HELD);
       });

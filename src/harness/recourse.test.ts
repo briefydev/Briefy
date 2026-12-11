@@ -188,7 +188,7 @@ describe('what the judge is shown', () => {
     const l = fresh();
     await afterRefusal({ ...h, judge }, TASK, { v: refusedBy('FAIL sum (12ms)'), report: REPORT }, l);
     await afterRefusal({ ...h, judge }, TASK, { v: refusedBy('FAIL sum (9ms)'), report: REPORT }, l);
-    await expect(afterRefusal({ ...h, judge }, TASK, { v: refusedBy('FAIL product'), report: REPORT }, l)).rejects.toThrow('correction retries are spent');
+    await expect(afterRefusal({ ...h, judge }, TASK, { v: refusedBy('FAIL product'), report: REPORT }, l)).rejects.toThrow('no fix attempts are left');
     expect(l.retries).toBe(2);
     expect(asked.recourse.map((a) => [a.repeated, a.retries])).toEqual([[false, 0], [true, 1], [false, 2]]);
   });
