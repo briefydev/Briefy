@@ -3,15 +3,12 @@
 // and what `/update` answers. The steps of an install's own update come from `harness/update-notice.ts`; a release out
 // that this copy does not take by itself is read off the config's `update` block; the version the daemon came up on,
 // newer than the one that ran before, is said for an hour after it started.
-import type { Config } from '../core/config.js';
 import { newer, notesOf, outOf, type UpdateShown } from '../core/update-check.js';
 import { UPDATE_SAID } from '../harness/safe-update.js';
+import type { NoticeDeps } from '../harness/update-notice.js';
 
-export type PillDeps = {
-  readonly config: () => Config;
-  readonly save: (patch: Partial<Config>) => Promise<void>;
-  /** This copy's version, null where none is known. */
-  readonly version: () => string | null;
+/** The config and this copy's version as the notice takes them, and: */
+export type PillDeps = Pick<NoticeDeps, 'config' | 'save' | 'version'> & {
   /** How this copy updates where it does not update itself (`harness/install.ts upgradeWith`). */
   readonly how: () => string;
   /** Said to every client when what the pill shows changed. */
