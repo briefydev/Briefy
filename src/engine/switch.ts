@@ -16,6 +16,7 @@ import type { Question } from '../ui/state.js';
 import { keptTimelines } from '../ui/screens/live-extra.js';
 import { FAILED, type Tell } from '../ui/live.js';
 import { statusAgain } from './status-again.js';
+import { showUpdate } from './update-shown.js';
 
 /** `/repo add <path>`: the word that adopts a folder rather than naming a known repo. */
 const ADD = 'add ';
@@ -110,7 +111,8 @@ export const restored = (s: Session, a: Pick<Attachment, 'pending' | 'statusLost
 export const landed = (s: Session, a: Attachment, carried: readonly Question[], o: { readonly asked?: boolean } = {}): void => {
   const before = s.state();
   s.reattach(a, o);
-  s.setExtra((x) => ({ ...x, waiting: a.waiting ?? [], ...(a.update === undefined ? {} : { update: a.update }) }));
+  s.setExtra((x) => ({ ...x, waiting: a.waiting ?? [] }));
+  showUpdate({ setExtra: s.setExtra, focused: () => s.state().ui.focused }, a.update);
   for (const e of a.tail) s.event(e, { replayed: true });
   s.dispatch({ type: 'local.reopen', older: a.older === true });
   restored(s, a, carried);

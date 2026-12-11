@@ -2,7 +2,7 @@
 // this copy's update stands, one word for every client — on `status` when it attaches and on `update.changed` after —
 // and what `/update` answers. The steps of an install's own update come from `harness/update-notice.ts`; a release out
 // that this copy does not take by itself is read off the config's `update` block; the version the daemon came up on,
-// newer than the one that ran before, is said for an hour after it started.
+// newer than the one that ran before, is said for a minute after it started.
 import { newer, notesOf, outOf, type UpdateShown } from '../core/update-check.js';
 import { UPDATE_SAID } from '../harness/safe-update.js';
 import type { NoticeDeps } from '../harness/update-notice.js';
@@ -28,8 +28,9 @@ export type UpdatePill = {
   readonly answer: () => Promise<string>;
 };
 
-/** How long the daemon says the version it came up on: long enough for a window that reloaded onto it to show it. */
-const UPDATED_FOR_MS = 3_600_000;
+/** How long the daemon says the version it came up on: long enough for the window that reloaded onto it to show it,
+ *  and no longer (the owner, 2026-12-11: "update should be removed after sometime" — an hour stood too long). */
+const UPDATED_FOR_MS = 60_000;
 
 const WORDS: Readonly<Record<UpdateShown['kind'], (u: UpdateShown, current: string) => string>> = {
   out: (u, current) => `briefy ${u.version} is out — this is ${current} · update with: ${u.how} · what's new: ${notesOf(u.version)}`,

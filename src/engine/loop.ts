@@ -3,6 +3,7 @@
 // reduce the state, the planner plans, the grid composes, the emitter writes what changed. No framework: a
 // change marks the frame dirty, and the frame is painted at most once per FRAME_MS, immediately when idle.
 import { reloadCall, restoreClient, takeUpdate, updateCard } from './reload.js';
+import { showUpdate, updateSeen } from './update-shown.js';
 import { secretTakes } from '../ui/card-model.js';
 import { openRooms, partingLine } from '../ui/parting.js';
 import { coalesce, FRAME_MS } from '../ui/coalesce.js';
@@ -217,6 +218,8 @@ export const runClient = (raw: ClientProps, term: Term): Client & Pick<Session, 
   // Sixty seconds of input bytes and frame times, when the environment asks for them (T21, `trace.ts`).
   const trace = inputTrace({ env: process.env, size: term.size(), sizes: props.sizes });
   const s = createSession(props, term.size());
+  const pillWindow = { setExtra: s.setExtra, focused: () => s.state().ui.focused };
+  showUpdate(pillWindow, props.update);
   // The cockpit comes back the way you left it (T20): the sidebar's width, the dock's height, the diff's width, the
   // first tab's splits and your agents' tabs, as the daemon kept them for this folder — the same reading a switch makes.
   s.patch({ cockpitAt: sizedAt(s.state().ui.cockpitAt, props.sizes), cockpit: cockpitKept(s.state().ui.cockpit, props.sizes, s.state().tree) });
@@ -268,8 +271,8 @@ export const runClient = (raw: ClientProps, term: Term): Client & Pick<Session, 
     cornerNamed(e, actions.say);
     // A row removed from the crew lets the selection, the keys and its tabs go with it (`room-open.ts leftCrew`).
     if (e.type === 'task.dismissed') leftCrew(s, e.taskId);
-    // Where this copy's update stands (2026-12-11): the daemon's word, kept for the whole window — the status line's pill.
-    if (e.type === 'update.changed') s.setExtra((x) => ({ ...x, update: e.shown }));
+    // Where this copy's update stands (2026-12-11): the daemon's word — the status line's pill (`update-shown.ts`).
+    if (e.type === 'update.changed') showUpdate(pillWindow, e.shown);
     if (e.type === 'models.discovered') void actions.frontsChanged();
     // A pick a vendor's retirement moved (task row 63): said once, where the conversation is.
     if (e.type === 'models.discovered' && e.moved !== undefined) s.dispatch({ type: 'local.note', text: e.moved });
@@ -307,7 +310,9 @@ export const runClient = (raw: ClientProps, term: Term): Client & Pick<Session, 
   }, (e) => e.type === 'worker.screen');
   const focusChanged = ({ focused }: { readonly focused: boolean }): void => {
     s.patch({ focused });
-    if (focused) void reconnect?.check(); // a window looked at again checks its crew against the daemon's board at once (S208)
+    // A window looked at again checks its crew against the daemon's board at once (S208), and an "updated" pill that came
+    // while it was away starts its time (`update-shown.ts`).
+    if (focused) { void reconnect?.check(); updateSeen(); }
     const line = away.changed(focused);
     if (line !== null) actions.say(line);
   };

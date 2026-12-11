@@ -26,9 +26,10 @@ describe('an error on glass (task row 117)', () => {
       const card = faultCard(PUSH, 100, o);
       expect([card[0], card.at(-1)].map((r) => r?.map((cell) => cell.ink))).toEqual([['blushed'], ['blushed']]);
     }
-    // The body is the failure's glass, the rim is its last cell, and the one red thing is the mark.
+    // The body keeps the pane's ground (2026-12-11: a fill of its own stopped half a cell inside the line on all four
+    // sides), the rim is its last cell, and the one red thing is the mark.
     const title = rows[1] ?? [];
-    expect(title.some((cell) => cell.surface === 'blush')).toBe(true);
+    expect(rows.filter((r) => r.some((cell) => cell.surface !== undefined))).toEqual([]);
     expect(title.at(-1)).toMatchObject({ text: '│', ink: 'blushed' });
     expect(title.find((cell) => cell.text === '✕')?.ink).toBe('fail');
     // What you type is in the accent, without its backticks.

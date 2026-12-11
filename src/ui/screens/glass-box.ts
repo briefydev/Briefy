@@ -178,12 +178,14 @@ export const drawTray = (canvas: Canvas, m: Modal | null, t: TrayRoom): Rect => 
 };
 
 /** The tray's glass: its rim lit in its tint, its body and sides down to its last row — which is its foot where it
- *  stands on the bar alone, and the composer's own row where it grows out of the line. */
+ *  stands on the bar alone, and the composer's own row where it grows out of the line. Its body keeps the dock's own
+ *  ground, the composer's: a body of its own (`raise`, until 2026-12-11) stopped half a cell inside every edge line and
+ *  a row above the line you answer on — a seam on all four sides, and a card that was not one shape with its line. */
 const drawSheet = (canvas: Canvas, at: Rect, o: { readonly rim: Ink; readonly foot: boolean }): void => {
   const { x, y, w, h } = at;
   const foot = o.foot ? 1 : 0;
   for (let i = 0; i < w; i += 1) canvas.glyph(x + i, y, { ink: o.rim, text: edgeAt(RIM, i, w) });
-  wipe(canvas, { x: x + 1, y: y + 1, w: w - SIDES, h: h - 1 - foot }, 'raise');
+  wipe(canvas, { x: x + 1, y: y + 1, w: w - SIDES, h: h - 1 - foot });
   for (let row = y + 1; row < y + h - foot; row += 1) {
     canvas.glyph(x, row, { ink: 'track', text: LINE_SIDE });
     canvas.glyph(x + w - 1, row, { ink: 'track', text: LINE_SIDE });

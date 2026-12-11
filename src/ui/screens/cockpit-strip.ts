@@ -26,7 +26,7 @@ import { indexOfCell, NO_WRAP, placeOf, runsOf, topRow, wrapDraft, type DraftRow
 import { c, widthOf, type Caret, type Cell, type Ink } from '../paint/model.js';
 import { GLYPHS } from './parts.js';
 import { drawGlass } from './composer-glass.js';
-import type { ActionBar } from './cockpit-bar.js';
+import { edgeBar, type ActionBar } from './cockpit-bar.js';
 import type { Canvas } from './canvas.js';
 import type { Rect } from './layout.js';
 
@@ -208,7 +208,7 @@ export const drawComposer = (canvas: Canvas, s: Strip, rect: Rect, o: Fit = {}):
   const { draft, bar } = shape;
   edges(canvas, { shell: s.composer.shell === true, rect, shape, glass: o.glass === true });
   const caret = typedRows(canvas, s.composer, draft);
-  if (s.bar !== undefined) canvas.put(draft.x, bar, s.bar.cells, draft.w);
+  if (s.bar !== undefined) canvas.put(draft.x, bar, (bar === canvas.rows - 1 ? edgeBar(s.bar) : s.bar).cells, draft.w);
   return { caret, row: draft.y };
 };
 

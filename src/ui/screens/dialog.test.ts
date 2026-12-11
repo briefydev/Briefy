@@ -198,6 +198,15 @@ describe('a permission card — in the tray, its rim amber, the risk row, the co
     expect(cellOf(on, '↵ take it').ink).toBe('t3');
   });
 
+  // Its own body (`raise`) stood half a cell inside every edge line and stopped a row above the line you answer on: a
+  // seam on all four sides (the owner, 2026-12-11). It keeps the dock's ground now, as the composer's glass does.
+  it('paints no ground of its own, from its rim down to the line you answer on', () => {
+    const d = trayOf(at(f(), WIDE));
+    const rows = screenOf(at(f(), WIDE)).rows.slice(d.y, d.line + 1);
+    expect(rows).toHaveLength(d.line + 1 - d.y);
+    expect(rows.filter((r) => r.cells.some((cell) => cell.surface === 'raise'))).toEqual([]);
+  });
+
   it('at 120x40 with the bar on the second row, whose consequence is the quiet line under it', () => {
     expect(trayOf(at(f(), WIDE, { choice: 1 })).rows.slice(4, 10)).toEqual(
       frame([' Do you want to proceed?', '   1. Yes, once', ' ❯ 2. Yes, and remember this', '      this repo, this exact line, for 7 days', '   3. No, nothing runs', '   4. No, and tell it what to do differently']),

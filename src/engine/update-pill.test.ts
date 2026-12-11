@@ -1,6 +1,9 @@
 // The update pill on the whole screen (the owner, 2026-12-11: Ghostty's, "in the bottom right of the terminal"): the
 // daemon's `update.changed` drawn at the status line's right end in a real client, and a press on it sending `/update`.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { UI } from '../core/budgets.js';
+import { emptyExtra, type Extra } from '../ui/live.js';
+import { showUpdate, updateSeen } from './update-shown.js';
 import { asStamped } from '../core/events.js';
 import { clickOn, mount } from './drive-fixture.js';
 import { until } from './loop-fixture.js';
@@ -29,5 +32,39 @@ describe('the update pill in a running client', () => {
     try {
       await until(() => m.frame().some((row) => row.includes('✕ update failed')));
     } finally { m.app.quit(); }
+  });
+
+  // The owner, 2026-12-11: "updated pill should be removed after few seconds, but its staying on screen all the time".
+  it('takes "updated" away a corner card\'s time after it came, and never brings that one back; the rest stand', () => {
+    vi.useFakeTimers();
+    try {
+      let x: Extra = emptyExtra;
+      let focused = true;
+      const s = { setExtra: (f: (e: Extra) => Extra): void => { x = f(x); }, focused: () => focused };
+      const updated = { kind: 'updated' as const, version: '0.2.0', how: '' };
+      showUpdate(s, updated);
+      vi.advanceTimersByTime(UI.toastMs - 1);
+      expect(x.update).toEqual(updated);
+      vi.advanceTimersByTime(1);
+      expect(x.update).toBeNull();
+      showUpdate(s, updated);
+      expect(x.update).toBeNull();
+      const out = { kind: 'out' as const, version: '0.3.0', how: '' };
+      showUpdate(s, out);
+      vi.advanceTimersByTime(UI.toastMs * 10);
+      expect(x.update).toEqual(out);
+      showUpdate(s, undefined);
+      expect(x.update).toEqual(out);
+      // Come while the window was away, its time starts when the window has the keys again (VS Code's toasts wait so).
+      focused = false;
+      const later = { kind: 'updated' as const, version: '0.4.0', how: '' };
+      showUpdate(s, later);
+      vi.advanceTimersByTime(UI.toastMs * 10);
+      expect(x.update).toEqual(later);
+      focused = true;
+      updateSeen();
+      vi.advanceTimersByTime(UI.toastMs);
+      expect(x.update).toBeNull();
+    } finally { vi.useRealTimers(); }
   });
 });

@@ -28,11 +28,13 @@ afterEach(() => {
 });
 
 describe('the update pill (2026-12-11)', () => {
-  it('says the version the daemon came up on for an hour after an upgrade, never on a first run', () => {
+  it('says the version the daemon came up on for a minute after an upgrade, never on a first run', () => {
     vi.useFakeTimers();
     const up = pill({ update: { ran: '0.1.0' } });
     expect([up.p.shown(), up.cfg().update.ran, updatePill()]).toEqual([{ kind: 'updated', version: '0.2.0', how: '' }, '0.2.0', up.p]);
-    vi.advanceTimersByTime(3_600_000);
+    vi.advanceTimersByTime(59_000);
+    expect(up.p.shown()?.kind).toBe('updated');
+    vi.advanceTimersByTime(1_000);
     expect([up.p.shown(), up.said.at(-1)]).toEqual([null, null]);
     for (const ran of ['', '0.2.0', '0.3.0']) {
       const r = pill({ update: { ran } });
