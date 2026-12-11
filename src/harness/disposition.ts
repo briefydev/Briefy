@@ -116,9 +116,9 @@ const gateHold = (store: Store, taskId: string, o: { readonly queued: boolean })
   // person's `/merge` (front-door E5). A check that failed still holds, and so does a merge that goes round the queue.
   if (o.queued && verdict !== undefined && timedOutOnly(verdict.checks)) return null;
   const onBase = onBaseOf(store, taskId), gate = verdictGate(verdict, onBase);
-  // A run that ran nothing is no red: a note on the take (`verdictOn`), never a hold (owner, 2026-12-05).
-  if (gate === null || saysUngated(gate)) return null;
-  return onBase !== undefined ? `nothing mechanical vouches for this diff: it ${gate} — yours to /merge or /drop` : `nothing mechanical vouches for this diff: ${gate}, and the judge took it anyway — yours to /merge or /drop`;
+  // A run that ran nothing is no red, nor one whose every red was red on the base first: a note on the take (`verdictOn`), never a hold (owner, 2026-12-05).
+  if (gate === null || saysUngated(gate) || onBase !== undefined) return null;
+  return `nothing mechanical vouches for this diff: ${gate}, and the judge took it anyway — yours to /merge or /drop`;
 };
 const heldOn = (v: Verdict, hold: string | null): Verdict => (v.take && hold !== null ? { take: false, why: hold } : v);
 
@@ -305,7 +305,7 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
   };
   /** The policy's verdict on `row` as `e` reviewed it, with the holds the policy's inputs do not carry. */
   const verdictOn = async (row: TaskRow, e: Reviewed): Promise<Verdict> => {
-    const vouching = await vouchingFor(o.cwd, row.branch), ran = verdictGate(newestVerdict(o.store, row.id));
+    const vouching = await vouchingFor(o.cwd, row.branch), ran = verdictGate(newestVerdict(o.store, row.id), onBaseOf(o.store, row.id));
     const hold = gateHold(o.store, row.id, { queued: await queueTakes(row.id) }) ?? (e.type === 'task.reviewed' && blockingOf(e) === 0 ? await cachedCleanReviewHold(o.store, o.cwd, row, { claimed: true }) : null);
     const wroteIt = ranOn(o.store, row);
     const input = {
@@ -315,7 +315,7 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
       wroteIt,
       reviewedBy: reviewerIdentity(o.store, e.reviewTaskId, e.adapter),
       soleModel: soleModels(wroteIt, o.reviewerFor),
-      declaredChecks: vouching, ...(vouching === 0 ? { note: noChecks(row.landsOn) } : saysUngated(ran) ? { note: `${ran ?? ''} on it` } : {}),
+      declaredChecks: vouching, ...(vouching === 0 ? { note: noChecks(row.landsOn) } : ran === null ? {} : { note: saysUngated(ran) ? `${ran} on it` : ran }),
     };
     if (row.goalId !== null) wouldTake.set(row.id, heldOn(disposeOf({ ...input, goalId: null }), hold));
     await prepareGoal(row);

@@ -553,6 +553,16 @@ describe('a verdict no check ran', () => {
     await vi.waitFor(() => { expect(held()).toContain('accepted over red checks: test'); });
     expect(merged).toEqual([]);
   });
+
+  // Live drive, 2026-12-11: a goal's task whose only red was a teammate's, already red on main, held the goal "yours to
+  // /merge" — and still after its own fix went green. A red that was there before the work is not the work's.
+  it('takes a verdict whose every red was already red on the base, and says so on the merge', async () => {
+    const s = await fullAuto({ name: 'test', run: 'true' });
+    const id = filedTask(s.h, 'the work, red only where main is', { state: 'done', branch: 'briefy/task-base', adapter: 'codex', model: 'm1' });
+    s.h.bus.emit({ type: 'task.verified', taskId: id, passed: false, checks: [{ name: 'test', ok: false, evidence: '4 failed', rule: '' }] });
+    s.h.bus.emit({ type: 'task.alert', taskId: id, kind: 'declared', detail: 'passed apart from 4 tests already failing on main — the throw-probe: red on the base too', onBase: { tests: 4, branch: 'main' } });
+    expect(await takenClear(s, id)).toEqual(['passed apart from 4 tests already failing on main', []]);
+  });
 });
 
 // Front-door E4: the dial was read once, before the merge's checks ran for minutes; the owner turning full-auto off

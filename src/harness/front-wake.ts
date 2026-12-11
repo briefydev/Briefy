@@ -102,7 +102,7 @@ const nextAfter = (e: Of<'task.failed'>, liftOf: LiftOf): string => {
  *  its own tool's name, on the first run (2026-09-30). A merge that lists no files says nothing of them (task row 62,
  *  2026-10-04): GitHub's merge of a PR is one (`pr-watch.ts landed` has no checkout to list), and "nothing to list"
  *  sent the model off to explain it — "merged into main via PR #4". The PR's own words are on its row (`sayPr`). */
-const mergedLine = (e: Of<'task.merged'>): string => `task #${e.taskId} merged${e.auto ? ' by Briefy' : ''}${e.files.length === 0 ? '' : ` — ${String(e.files.length)} file${e.files.length === 1 ? '' : 's'} landed in the checkout`}${e.note === undefined ? '' : ` · note: ${e.note}`} · /report ${e.taskId} has the details`;
+const mergedLine = (e: Of<'task.merged'>): string => `task #${e.taskId} merged${e.auto ? ' by Briefy' : ''}${e.files.length === 0 ? '' : ` — ${String(e.files.length)} file${e.files.length === 1 ? '' : 's'} landed ${e.into === undefined ? 'in the checkout' : `on ${e.into}`}`}${e.note === undefined ? '' : ` · note: ${e.note}`} · /report ${e.taskId} has the details`;
 
 /** A goal merged, and where: the branch it went into where the event knows it, and the checkout only where Briefy made
  *  the merge commit there — a PR GitHub merged landed nothing in it. */
