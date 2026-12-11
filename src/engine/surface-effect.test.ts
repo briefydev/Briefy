@@ -65,7 +65,7 @@ describe('the surface fetch follows its modal', () => {
     const s = stand();
     s.patch(typed('6'));
     s.run();
-    const other = reading('checks', '');
+    const other = reading('memory', '');
     s.patch({ screen: other }); // a screen an event raised
     await s.answer();
     expect(s.ui().screen).toBe(other);

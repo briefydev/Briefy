@@ -28,7 +28,7 @@ import { blockingIn, blockingOf, mustFixLine } from './severity.js';
 import { newestVerdict, onBaseOf, saysUngated, verdictGate } from './nothing-ran.js';
 import { git } from '../core/git-output.js';
 import { landingOf } from './lands-on.js';
-import { label, tipOf, workOf, type Work } from './landed.js';
+import { label, mergedAs, tipOf, workOf, type Work } from './landed.js';
 import { LAND_MARKER } from './land-fix.js';
 import { queueOf } from './merge-queue.js';
 import { timedOutOnly } from './verify-scope.js';
@@ -102,11 +102,9 @@ const soleModels = (wroteIt: readonly string[], reviewerFor: ((against: string) 
 export type Disposition = { readonly stop: () => void };
 
 /** **A verdict where no check ran vouches for nothing** (row 41, 2026-10-01): a pytest that collected no tests is
- *  `ungated` on the task's row, and a take on the checks the contract *names* would have merged it a step later as a
- *  pass — nor one where only the task's own checks ran, said so (`saysUngated`: never "no checks ran" beside a green
- *  `render-short`). **Nor does one the judge took over red checks** (step 4, #179: full-auto merged a task whose `test` read ✗).
- *  Read off the task's newest verdict, and held only where the policy would otherwise take it, so every other hold
- *  keeps its own reason. */
+ *  `ungated` on the task's row, and a take on the checks the contract *names* would have merged it as a pass — nor one
+ *  where only the task's own checks ran (`saysUngated`). **Nor one the judge took over red checks** (step 4, #179:
+ *  full-auto merged a task whose `test` read ✗). Held only where the policy would otherwise take it. */
 const gateHold = (store: Store, taskId: string, o: { readonly queued: boolean }): string | null => {
   if (taskIn(store, taskId)?.review?.state === 'failed') return REVIEW_UNREAD;
   const verdict = newestVerdict(store, taskId);
@@ -115,10 +113,10 @@ const gateHold = (store: Store, taskId: string, o: { readonly queued: boolean })
   // (`queue-out.ts`). On 2026-10-27 58 tasks were accepted with their full test run timed out, and each waited for a
   // person's `/merge` (front-door E5). A check that failed still holds, and so does a merge that goes round the queue.
   if (o.queued && verdict !== undefined && timedOutOnly(verdict.checks)) return null;
-  const onBase = onBaseOf(store, taskId), gate = verdictGate(verdict, onBase);
+  const onBase = onBaseOf(store, taskId), gate = verdictGate(verdict, onBase), work = mergedAs(store, taskId);
   // A run that ran nothing is no red, nor one whose every red was red on the base first: a note on the take (`verdictOn`), never a hold (owner, 2026-12-05).
   if (gate === null || saysUngated(gate) || onBase !== undefined) return null;
-  return `nothing mechanical vouches for this diff: ${gate}, and the judge took it anyway — yours to /merge or /drop`;
+  return `nothing mechanical vouches for this diff: ${gate}, and the judge took it anyway — yours to /merge ${work} or /drop ${work}`;
 };
 const heldOn = (v: Verdict, hold: string | null): Verdict => (v.take && hold !== null ? { take: false, why: hold } : v);
 

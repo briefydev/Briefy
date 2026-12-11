@@ -7,17 +7,13 @@
 // its way there (T33: it asked for the key and is a moment from the socket; waited for, a few seconds at most);
 // the door when its toggle is on (T44: the person ticked "Allow remote debugging for this browser instance" at
 // `chrome://inspect`, and their browser answers on the port it wrote — signed in as them, no extension); else
-// **whose browser is the person's question** (T33 reopened, 2026-09-20: the own Chrome had opened without a word
-// on a full-auto repo, and a goal ran signed in to nothing while the person was never shown the one load step).
-// The question is asked through the caller's own channel with three answers — my browser, by loading the
-// extension (the page is open, the steps are on the card, the goal waits for it to connect); my browser, by one
-// checkbox (the inspect page is open, the tick is spelled, the browser's own "Allow" is named; the goal waits
-// for the door); or Briefy's own window, signed in to nothing, for this daemon's life — and it is a question,
-// not a permission: no dial takes it, and nothing on the card is kept. `/browser always extension|door|own` is
-// the one keeper (`config.json browser.always`). A full-auto caller with nobody to ask gets the door when it is
-// open, else the own Chrome headless for that run, kept nowhere. `/browser open` allows the own Chrome for this
-// daemon's life. Every backend says where it ran, so a goal's line can. One picker per process, as there is one
-// link.
+// **Briefy's own window, signed in to nothing, at once**, and the line says so with the way to use yours (`IN_OWN`).
+// It was a card — whose browser? — and a vague brief waited 8 minutes on it (live drive, 2026-12-11): choosing a
+// browser is none of what may hold work (the owner, 2026-12-05), and the own window is the least it can reach. The
+// 2026-09-20 fault (the own Chrome opened without a word) is answered by the word on its line. `/browser always
+// extension|door|own` is the one keeper (`config.json browser.always`). Headless where nobody typed the line on
+// full-auto, headed where a person may have to sign in. Every backend says where it ran, so a goal's line can. One
+// picker per process, as there is one link.
 import { err, ok, type Result } from '../core/result.js';
 import { sleep } from '../core/time.js';
 import type { Profile } from '../harness/modes.js';
@@ -61,10 +57,9 @@ export type BackendDeps = Pick<BrowserDeps, 'config' | 'save'> & {
   readonly door: DoorDeps | null;
 };
 
-/** Who the caller is: the question it can ask, and the dial it is on — headless where nobody is asked. `present`:
- *  somebody typed the line this call serves, so whose browser is theirs to say on every dial, full-auto too — the
- *  dial is how much a *worker* may do alone, not a licence to open a window signed in to nothing under a person's
- *  nose (2026-09-23 23:27: the owner moved to full-auto mid-conversation and the next read ran in the own Chrome,
+/** Who the caller is: the question it can ask (which of two connected browsers), and the dial it is on. `present`:
+ *  somebody typed the line this call serves, so the own window is headed for them on every dial, full-auto too
+ *  (2026-09-23 23:27: the owner moved to full-auto mid-conversation and the next read ran in the own Chrome,
  *  headless, where "sign in manually" could not be done). `signal`: the caller's stop — a wait gives up on it. */
 export type Caller = { readonly choose: Choose | null; readonly profile: (() => Profile) | null; readonly present?: boolean; readonly signal?: AbortSignal };
 
@@ -98,37 +93,19 @@ const POLL_MS = 100;
 const DOOR_POLL_MS = 500;
 const MS_PER_S = 1000;
 const STOPPED = 'browser: stopped waiting for your browser — the turn was stopped';
-/** The three answers, as the card offers them. */
-export const MINE_EXTENSION = 'my browser — load the extension';
-export const MINE_DOOR = 'my browser — one checkbox';
-export const OWN_NOW = "Briefy's own window";
-/** Where a call ran, for the goal's line: the extension says nothing, the other two say what they are. */
-export const IN_OWN = "in Briefy's own browser — not your logins";
+/** Where a call ran, for the goal's line: the extension says nothing, the other two say what they are — the own one
+ *  with the way to use yours, since nobody was asked. */
+export const IN_OWN = "in Briefy's own browser — not your logins · /browser pair says how to use yours";
 export const IN_DOOR = 'in your browser, over its debug door';
 export const KEPT_DOORS: readonly Door[] = ['extension', 'door', 'own'];
 
 /** The checkbox step, spelled (T44): where the box is and what the browser asks after. */
 export const doorStep = (browser: string): string => `${browser === '' ? 'in your browser' : `in ${browser}`}, open chrome://inspect/#remote-debugging and tick "Allow remote debugging for this browser instance" — the browser then asks "Allow remote debugging?" once, for Briefy: Allow`;
 
-/** The question, with the load step the link spells (the extensions page opened, the three steps), the checkbox
- *  step, and what each answer means, on the card itself: a person who has never heard of Developer mode is told
- *  where it is. */
-const question = (load: string, tick: string): string => [
-  load,
-  ...(tick === '' ? [] : [`Or one checkbox: ${tick}.`]),
-  'Or Briefy can open a browser of its own — a fresh window, signed in to nothing.',
-  `${MINE_EXTENSION} — Briefy waits while you load it (up to three minutes), then runs there, signed in as you`,
-  ...(tick === '' ? [] : [`${MINE_DOOR} — the inspect page opens for you; Briefy waits for the tick and the Allow (up to three minutes), then runs in your browser, signed in as you, no extension`]),
-  `${OWN_NOW} — Briefy's own window, for as long as this daemon runs; /browser always keeps one of the three`,
-].join('\n\n');
-
 const backendsOn = (d: BackendDeps): Backends => {
-  /** The own Chrome allowed for this daemon's life: "Briefy's own window" on the card, or `/browser open`. */
-  let allowedNow = false;
   /** The browser the person picked when Briefy was in more than one; '' before any pick. */
   let chosenBrowser = '';
   const kept = (): Door | '' => d.config().browser.always;
-  const allowed = (): boolean => allowedNow || kept() === 'own';
   const connected = (): BrowserLink | null => {
     const ext = d.extension();
     return ext !== null && ext.status().state === 'connected' ? ext : null;
@@ -156,26 +133,10 @@ const backendsOn = (d: BackendDeps): Backends => {
    *  Spelled only — the card is the one place the page is opened for the person (`open`), because a line that
    *  says why a goal failed is read by nobody who can act on it: a full-auto run, a worker's ask, a replay. */
   const step = (o: { readonly open?: boolean } = {}): string => d.extension()?.pair(o) ?? 'browser: no extension link in this process';
-  /** The ways in, for a caller with nobody to ask. */
-  const waysIn = (): string => `${step()}${d.door === null ? '' : ` — or ${d.door.step({ open: false })}`} — or /browser open lets Briefy open a browser of its own`;
-  /** The person's answer, or the way with nobody there to answer: a full-auto caller gets the own Chrome
-   *  headless for this run and it is kept nowhere; a caller with no channel is told the ways in. */
-  const chosen = async (caller: Caller): Promise<Result<Door, string>> => {
+  /** The kept door, else Briefy's own window: nobody is asked (live drive, 2026-12-11). */
+  const chosen = (): Door => {
     const k = kept();
-    if (k !== '') return ok(k);
-    if (allowed() || (caller.profile?.() === 'full-auto' && caller.present !== true)) return ok('own');
-    return caller.choose === null ? err(waysIn()) : asked(caller.choose, caller.signal);
-  };
-  /** The card asked, and its answer read as a door; "Briefy's own window" allows the own Chrome for this daemon's life. */
-  const asked = async (choose: Choose, signal?: AbortSignal): Promise<Result<Door, string>> => {
-    const answers = [MINE_EXTENSION, ...(d.door === null ? [] : [MINE_DOOR]), OWN_NOW];
-    const said = await choose(question(step({ open: true }), d.door === null ? '' : d.door.step({ open: false })), answers);
-    if (signal?.aborted === true) return err(STOPPED);
-    if (said === OWN_NOW) allowedNow = true;
-    // A card taken down, or words that are none of the three, is no answer: nothing opens (the own Chrome was
-    // what everything that was not the extension or the door fell to).
-    if (!answers.includes(said)) return err(`browser: whose browser was not answered — ${said === '' ? 'no answer' : said}`);
-    return ok(said === MINE_EXTENSION ? 'extension' : said === MINE_DOOR ? 'door' : 'own');
+    return k === '' ? 'own' : k;
   };
   /** The own Chrome, for a caller allowed it. */
   const ownChrome = (): Result<OwnChrome, string> => (d.own === null ? err(`browser: no Chrome on this machine to open — ${step()}`) : ok(d.own));
@@ -246,8 +207,7 @@ const backendsOn = (d: BackendDeps): Backends => {
           if (stopped()) return err(STOPPED);
           if (opened !== null) return throughDoor(0, caller.signal);
         }
-        const answer = await chosen(caller);
-        return answer.ok ? afterAnswer(caller, answer.value) : answer;
+        return afterAnswer(caller, chosen());
       };
       return {
         ask: async (call, o = {}) => {
@@ -273,7 +233,6 @@ const backendsOn = (d: BackendDeps): Backends => {
     },
     open: async () => {
       if (d.own === null) return err(`browser: no Chrome on this machine to open — ${step()}`);
-      allowedNow = true;
       const up = await d.own.up();
       return up.ok ? ok(`browser: own Chrome up · ${String(d.own.tabs())} tab${d.own.tabs() === 1 ? '' : 's'}`) : up;
     },
@@ -284,7 +243,7 @@ const backendsOn = (d: BackendDeps): Backends => {
     },
     always: async (always) => {
       await d.save({ browser: { ...d.config().browser, always } });
-      return always === '' ? 'browser: nothing kept — whose browser is asked again' : `browser: always ${always === 'extension' ? 'the extension in your browser' : always === 'door' ? 'your browser through its debug door' : "Briefy's own window"} — /browser always off asks again`;
+      return always === '' ? "browser: nothing kept — your browser where Briefy is connected in it, else Briefy's own window" : `browser: always ${always === 'extension' ? 'the extension in your browser' : always === 'door' ? 'your browser through its debug door' : "Briefy's own window"} — /browser always off undoes it`;
     },
     kept,
     now: () => {

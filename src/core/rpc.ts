@@ -282,8 +282,6 @@ export const boardSince = z.object({ rows: boardResult, ids: z.array(z.string())
 
 /** `/checks` as a surface: what the repo declares, what briefy detects, and the worker weight it asks for. Both
  *  halves at once — the declaration alone cannot say whether it is missing something (pass 4 §2). */
-const checkShape = z.object({ name: z.string(), run: z.string() });
-export const checksResult = z.object({ path: z.string(), source: z.string(), note: z.string(), declared: z.array(checkShape), detected: z.array(checkShape), policy: z.string() });
 /** An "always" a card was answered with, as the memory modal's own section lists it (pass 4 §1). */
 export const grantsResult = z.array(z.object({ id: z.number(), tool: z.string(), target: z.string(), state: z.string(), used: z.number() }));
 export const grantParams = z.object({ id: z.number().int().positive() });

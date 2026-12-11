@@ -6,7 +6,6 @@
 // ask lives on `ui.surface` the moment you type the line, and the answer arrives one round trip later. That is
 // the same two-part shape `ui.files` + `extra.files` already has, and it is what lets the modal open instantly
 // and fill in, rather than the line appearing to do nothing until the socket answers.
-import { checksScreen, type ChecksView } from './checks-screen.js';
 import { memoryScreen, rowAt, type MemoryView } from './memory-screen.js';
 import { reportScreen, type Report } from './report.js';
 import { gateScreen, whyScreen } from './gate.js';
@@ -17,7 +16,7 @@ import type { ScreenView } from './from-events.js';
 import type { Titles } from '../work-title.js';
 
 /** What a command opened, once its answer is in. */
-export type Opened = { readonly kind: 'report'; readonly report: Report } | { readonly kind: 'memory'; readonly memory: MemoryView } | { readonly kind: 'checks'; readonly checks: ChecksView };
+export type Opened = { readonly kind: 'report'; readonly report: Report } | { readonly kind: 'memory'; readonly memory: MemoryView };
 
 /** Everything `ui.screen` may hold: an event's view, or a command's. */
 export type Viewed = ScreenView | Opened;
@@ -38,7 +37,7 @@ export const barred = (v: Viewed, surface: Ask | null): Viewed => {
 };
 
 /** Whether this view is a command's rather than an event's — what tells the key router which keys apply. */
-const OPENED: ReadonlySet<string> = new Set<Opened['kind']>(['report', 'memory', 'checks']);
+const OPENED: ReadonlySet<string> = new Set<Opened['kind']>(['report', 'memory']);
 export const isOpened = (v: Viewed | null): v is Opened => v !== null && OPENED.has(v.kind);
 
 /** The screen a view draws as — **one owner** (R7). Three surfaces read it: the cockpit's dialog, the reader's
@@ -52,7 +51,6 @@ export const walkOf = (v: Viewed, width?: number): readonly (number | null)[] =>
 export const keysOf = (v: Viewed): readonly Hint[] => {
   if (v.kind === 'report') return [...v.report.keys, { key: 'r', label: 'reading tab' }];
   if (v.kind === 'memory') return v.memory.keys.map((k) => k.key === 'd' ? { ...k, label: rowAt(v.memory)?.kind === 'grant' ? 'revoke grant' : 'forget memory' } : k);
-  if (v.kind === 'checks') return v.checks.keys;
   return v.kind === 'why' ? v.why.keys.map((k) => k.key === '/override' ? { key: 'o', label: 'override once' } : k.key === '/forget' ? { key: 'd', label: 'forget memory' } : k) : v.kind === 'gate' ? v.gate.keys : [];
 };
 
@@ -70,8 +68,6 @@ export const screenOfView = (v: Viewed, width?: number, titles?: Titles, o: { re
       return reportScreen(v.report, width, o);
     case 'memory':
       return memoryScreen(v.memory, width);
-    case 'checks':
-      return checksScreen(v.checks, width);
   }
 };
 
@@ -90,8 +86,6 @@ export const aboutOf = (v: Viewed | null): string => {
       return `report:${v.report.id}`;
     case 'memory':
       return `memory:${v.memory.kind}`;
-    case 'checks':
-      return `checks:${v.checks.path}`;
   }
 };
 
@@ -102,6 +96,5 @@ const READING: readonly Hint[] = [{ key: 'esc', label: 'back' }];
 
 export const reading = (kind: Opened['kind'], arg: string): Opened => {
   if (kind === 'report') return { kind, report: { id: arg, summary: 'reading…', branch: '', worktree: '', tests: '', changes: [], doneWhen: [], decisions: [], lessons: [], openQuestions: [], risks: [], findings: [], cost: { total: '', split: '', reviews: [], usage: [], short: '' }, keys: READING } };
-  if (kind === 'memory') return { kind, memory: { kind: arg, kept: [], grants: [], at: 0, keys: READING } };
-  return { kind, checks: { path: '.briefy.json', source: '', note: 'reading…', declared: [], detected: [], policy: '', keys: READING } };
+  return { kind, memory: { kind: arg, kept: [], grants: [], at: 0, keys: READING } };
 };

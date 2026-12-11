@@ -551,6 +551,8 @@ describe('a verdict no check ran', () => {
       return;
     }
     await vi.waitFor(() => { expect(held()).toContain('accepted over red checks: test'); });
+    // The line names the work it is yours to merge or drop (live drive, 2026-12-11: it was cut at "/merge or").
+    expect(held()).toContain(`yours to /merge ${id} or /drop ${id}`);
     expect(merged).toEqual([]);
   });
 

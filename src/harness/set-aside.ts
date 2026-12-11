@@ -15,8 +15,7 @@ const has = async (git: Git, repo: string, ref: string): Promise<boolean> => (aw
 
 /** The tip kept, then the branch deleted — never the other way round, so the work is never out of reach. */
 const setAside = async (git: Git, repo: string, row: { readonly id: string; readonly branch: string }): Promise<void> => {
-  const kept = await git(repo, ['update-ref', asideRef(row.id), `refs/heads/${row.branch}`]);
-  if (kept.ok) await git(repo, ['branch', '-D', row.branch]);
+  if ((await git(repo, ['update-ref', asideRef(row.id), `refs/heads/${row.branch}`])).ok) await git(repo, ['branch', '-D', row.branch]);
 };
 
 /** Out of your branch list once nothing can advance it again: a task merged with a commit of its own, its checkout
@@ -39,7 +38,7 @@ type Spent = { readonly id: string; readonly kind: 'task' | 'goal'; readonly sta
 const READS: ReadonlySet<string> = new Set(['review', 'investigate']);
 const OVER: ReadonlySet<string> = new Set(['done', 'failed', 'dropped', 'merged']);
 /** Nothing can advance its branch again: its checkout is given back, and it is merged — a task, a goal's task, a goal —
- *  or it is a task that only read and is over. Work that is unmerged and yours (a stopped task, a dropped goal) is not. */
+ *  or it is a task that only read and is over. Work that is unmerged and yours (a stopped task with commits, a dropped goal) is not. */
 const spent = (r: Spent): boolean =>
   (r.worktree === null || r.worktree === '') && (r.state === 'merged' || (r.kind === 'task' && READS.has(r.mode ?? '') && OVER.has(r.state)));
 
@@ -49,11 +48,13 @@ const spent = (r: Spent): boolean =>
  *  for reviews that had committed nothing. Every spent row's branch is set aside as a merged task's is: the tip kept in
  *  Briefy's ref, where `/diff`, `/report` and the undo read it, then the branch gone. Never a branch a row still at
  *  work names too, nor one any work lands on — that one is yours — and git itself refuses one a checkout stands on.
- *  How many left the list. */
+ *  A stopped task's branch with nothing of its own (its tip on the branch it lands on) is spent too (live drive,
+ *  2026-12-11: a task stopped 12 s in left `feat/delete-all-bills` behind for good). How many left the list. */
 export const setAsideSpent = async (git: Git, repo: string, rows: readonly Spent[]): Promise<number> => {
-  const live = new Set([...rows.filter((r) => !spent(r)).map((r) => r.branch ?? ''), ...rows.map((r) => r.landsOn ?? '')]);
+  const empty = new Set((await Promise.all(rows.filter((r) => r.kind === 'task' && (r.state === 'failed' || r.state === 'dropped') && (r.worktree ?? '') === '' && (r.branch ?? '') !== '' && (r.landsOn ?? '') !== '').map(async (r) => ((await has(git, repo, `refs/heads/${r.branch ?? ''}`)) && (await git(repo, ['merge-base', '--is-ancestor', `refs/heads/${r.branch ?? ''}`, r.landsOn ?? ''])).ok ? r.id : ''))))), over = (r: Spent): boolean => spent(r) || empty.has(r.id);
+  const live = new Set([...rows.filter((r) => !over(r)).map((r) => r.branch ?? ''), ...rows.map((r) => r.landsOn ?? '')]);
   let gone = 0;
-  for (const row of rows.filter(spent)) {
+  for (const row of rows.filter(over)) {
     const branch = row.branch ?? '';
     if (branch === '' || live.has(branch) || !(await has(git, repo, `refs/heads/${branch}`))) continue;
     await setAside(git, repo, { id: row.id, branch });
@@ -65,6 +66,5 @@ export const setAsideSpent = async (git: Git, repo: string, rows: readonly Spent
 /** `^Z` on a merge: the branch back at the tip it was set aside at, so the task can be merged again. */
 export const putBack = async (git: Git, repo: string, row: { readonly id: string; readonly branch: string }): Promise<void> => {
   if (row.branch === '' || (await has(git, repo, `refs/heads/${row.branch}`)) || !(await has(git, repo, asideRef(row.id)))) return;
-  const back = await git(repo, ['branch', row.branch, asideRef(row.id)]);
-  if (back.ok) await git(repo, ['update-ref', '-d', asideRef(row.id)]);
+  if ((await git(repo, ['branch', row.branch, asideRef(row.id)])).ok) await git(repo, ['update-ref', '-d', asideRef(row.id)]);
 };

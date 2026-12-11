@@ -11,9 +11,9 @@ const fresh = (quota: 'plan' | 'api' | 'local'): FrontListResult => {
   return { ...list, fronts: list.fronts.map((f) => (f.selected ? { ...f, quota } : f)) };
 };
 
-const client = (): { readonly calls: unknown[][]; readonly call: (method: string, params?: unknown) => Promise<ReturnType<typeof ok<string>>> } => {
+const client = (said = 'small answers you'): { readonly calls: unknown[][]; readonly call: (method: string, params?: unknown) => Promise<ReturnType<typeof ok<string>>> } => {
   const calls: unknown[][] = [];
-  return { calls, call: (method, params) => (calls.push([method, params]), Promise.resolve(ok('small answers you'))) };
+  return { calls, call: (method, params) => (calls.push([method, params]), Promise.resolve(ok(said))) };
 };
 
 describe('the first run keeps a signed-in default', () => {
@@ -22,7 +22,13 @@ describe('the first run keeps a signed-in default', () => {
     const kept = await keepSignedIn(c, fresh('plan'));
     expect(c.calls).toEqual([['front.select', { id: 'v:small' }]]);
     expect(kept.list?.chosen).toBe(true);
-    expect(kept.note).toBe('on small via your plan sign-in · /model to change');
+    expect(kept.note).toBe('small answers you · /model to change');
+  });
+
+  // Live drive, 2026-12-11: a kept row that did not answer its one word was still said "via your plan sign-in".
+  it('says what the pick said where the kept row did not answer', async () => {
+    const kept = await keepSignedIn(client('small did not answer: Not logged in — l on its card signs you in'), fresh('plan'));
+    expect(kept.note).toBe('small did not answer: Not logged in — l on its card signs you in · /model to change');
   });
 
   // Outside test, 2026-12-11: a CLI its own status calls signed out was kept unasked and said ready; the picker shows it so.

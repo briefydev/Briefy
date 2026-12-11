@@ -124,7 +124,7 @@ const label = (d: Decision): 'allow' | 'deny' | 'always' | 'edit' => (d === 'ask
  *  row and in the chip, so a mode guessed wrong is a line the developer reads instead of a worker retrying into
  *  a wall they were never shown (the owner, 2026-09-03: "is our supervisor making any mistake?"). */
 const sayMisfiled = (deps: Deps, said: Set<string>, taskId: string | null, o: { readonly ruling: Ruling; readonly outcome: string }): void => {
-  if (!o.ruling.scope || taskId === null || said.has(taskId)) return;
+  if (!o.ruling.scope || taskId === null || said.has(taskId) || taskIn(deps.store, taskId) === undefined) return;
   said.add(taskId);
   deps.bus.emit({ type: 'task.alert', taskId, kind: 'misfiled', detail: `${o.ruling.why} — ${o.outcome}` });
 };

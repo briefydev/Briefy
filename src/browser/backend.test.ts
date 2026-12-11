@@ -3,12 +3,14 @@ import type { BrowserLink } from '../clients/browser.js';
 import { DEFAULT_CONFIG, type Config } from '../core/config.js';
 import { ok, type Result } from '../core/result.js';
 import type { OwnChrome } from './backend-chrome.js';
-import { backendFor, doorStep, IN_DOOR, IN_OWN, MINE_DOOR, MINE_EXTENSION, OWN_NOW, startBackends, type Backends, type Door } from './backend.js';
+import { backendFor, doorStep, IN_DOOR, IN_OWN, startBackends, type Backends, type Door } from './backend.js';
 import type { Answer, Asked, BrowserState } from './protocol.js';
 import { forgetAhead } from './preopened.js';
 
 const STEP = 'Briefy\'s extension is not in your browser yet — load it once';
 const TICK = doorStep('Brave Browser');
+/** What a person would answer a card: no card asks whose browser now, so it is never read. */
+const ANY = 'any answer';
 
 /** A link that answers by name, in the state given. */
 const linkIn = (state: BrowserState['state'], asked: string[], opened: number[] = [], browsers?: readonly string[]): BrowserLink => ({
@@ -71,17 +73,11 @@ const person = (s: Stood, answer: string) => (what: string, options: readonly st
 const manual = { profile: () => 'manual' as const };
 const auto = { profile: () => 'full-auto' as const };
 
-/** The person's one choice opened their headed browser once. */
-const expectOwnChoice = (s: Stood): void => {
-  expect(s.questions).toHaveLength(1);
-  expect(s.asked).toEqual(['own:navigate']);
-};
-
 /** A cancelled browser wait must neither ask another question nor dispatch a command. */
 const cancellation = (): { readonly asked: string[]; readonly stop: AbortController; readonly choose: () => Promise<string>; readonly stopped: (pending: Promise<Result<Answer, string>>) => Promise<void> } => {
   const asked: string[] = [];
   const stop = new AbortController();
-  const choose = vi.fn(() => Promise.resolve(OWN_NOW));
+  const choose = vi.fn(() => Promise.resolve(ANY));
   const stopped = async (pending: Promise<Result<Answer, string>>): Promise<void> => {
     expect(text(await pending)).toBe('browser: stopped waiting for your browser — the turn was stopped');
     expect(choose).not.toHaveBeenCalled();
@@ -98,7 +94,7 @@ describe('the backend picked (T11, T33, T44)', () => {
       return Promise.resolve(ok({ of: 'navigate', tabId: 7, url: 'https://x' }));
     } };
     let current: BrowserLink = selected;
-    const choices = vi.fn(() => Promise.resolve(OWN_NOW));
+    const choices = vi.fn(() => Promise.resolve(ANY));
     const lookups = vi.fn(() => current);
     const stop = new AbortController();
     const b = startBackends({ extension: lookups, own: null, door: null, config: () => DEFAULT_CONFIG, save: () => Promise.resolve() })
@@ -122,7 +118,7 @@ describe('the backend picked (T11, T33, T44)', () => {
   it.each(['open', 'shut'] as const)('does not reopen a CDP browser for cancelled cleanup (door %s)', async (door) => {
     const s = stand({ state: 'disconnected', own: true, door });
     const stop = new AbortController();
-    const b = s.b.for({ choose: person(s, OWN_NOW), ...manual, signal: stop.signal });
+    const b = s.b.for({ choose: person(s, ANY), ...manual, signal: stop.signal });
     await b.ask(NAV);
     const before = { asked: [...s.asked], questions: [...s.questions], opened: [...s.opened] };
     stop.abort();
@@ -138,28 +134,13 @@ describe('the backend picked (T11, T33, T44)', () => {
     const s = stand({ state, door, own: true, ...(always === '' ? {} : { always }) });
     const stop = new AbortController();
     stop.abort();
-    const b = s.b.for({ choose: person(s, OWN_NOW), ...manual, signal: stop.signal });
+    const b = s.b.for({ choose: person(s, ANY), ...manual, signal: stop.signal });
     expect(text(await b.ask(NAV))).toBe('browser: stopped waiting for your browser — the turn was stopped');
     expect([s.asked, s.questions, s.opened]).toEqual([[], [], []]);
     expect(b.where?.()).toBe('');
     // A later turn still gets its normal browser; stopping one caller disables nothing globally.
-    expect((await s.b.for({ choose: person(s, OWN_NOW), ...manual }).ask(NAV)).ok).toBe(true);
+    expect((await s.b.for({ choose: person(s, ANY), ...manual }).ask(NAV)).ok).toBe(true);
     expect(s.asked).toHaveLength(1);
-  });
-
-  it('ignores a browser-choice answer after cancellation, including its permission for later calls', async () => {
-    const s = stand({ state: 'disconnected', own: true });
-    const stop = new AbortController();
-    const entered = Promise.withResolvers<undefined>();
-    const answer = Promise.withResolvers<string>();
-    const pending = s.b.for({ ...manual, signal: stop.signal, choose: () => { entered.resolve(undefined); return answer.promise; } }).ask(NAV);
-    await entered.promise;
-    stop.abort();
-    answer.resolve(OWN_NOW);
-    expect(text(await pending)).toBe('browser: stopped waiting for your browser — the turn was stopped');
-    expect(s.asked).toEqual([]);
-    await s.b.for({ ...manual, choose: person(s, OWN_NOW) }).ask(NAV);
-    expectOwnChoice(s);
   });
 
   it('does not select a connected browser from a cancelled question', async () => {
@@ -224,7 +205,7 @@ describe('the backend picked (T11, T33, T44)', () => {
     const b = startBackends({ extension: () => link, own: chromeIn('own', asked), door, config: () => cfg, save: () => Promise.resolve() });
     setTimeout(() => { state = 'connected'; }, 300);
     const questions: string[] = [];
-    expect(text(await b.for({ choose: (what) => { questions.push(what); return Promise.resolve(OWN_NOW); }, ...manual }).ask(NAV))).toBe('extension');
+    expect(text(await b.for({ choose: (what) => { questions.push(what); return Promise.resolve(ANY); }, ...manual }).ask(NAV))).toBe('extension');
     expect(questions).toEqual([]);
     expect(asked).toEqual(['extension:navigate']);
   });
@@ -239,109 +220,71 @@ describe('the backend picked (T11, T33, T44)', () => {
 
   it('is the own Chrome without a question once "own" is kept, headless on full-auto and headed otherwise', async () => {
     const s = stand({ state: 'not paired', own: true, door: 'open', always: 'own' });
-    const a = s.b.for({ choose: person(s, MINE_EXTENSION), ...auto });
+    const a = s.b.for({ choose: person(s, ANY), ...auto });
     expect(text(await a.ask(NAV))).toBe('own');
-    expect(text(await s.b.for({ choose: person(s, MINE_EXTENSION), ...manual }).ask(NAV))).toBe('own');
+    expect(text(await s.b.for({ choose: person(s, ANY), ...manual }).ask(NAV))).toBe('own');
     expect(s.asked).toEqual(['own:navigate:headless', 'own:navigate']);
     expect(s.questions).toEqual([]);
     expect(a.where?.()).toBe(IN_OWN);
   });
 
-  it('asks the person whose browser — the load step, the checkbox, three answers — and keeps nothing of "this time"', async () => {
+  // Live drive, 2026-12-11: a vague brief waited 8 minutes on "whose browser?". Choosing a browser holds no work:
+  // Briefy's own window, signed in to nothing, opens at once, and its line says how to use yours.
+  it('opens Briefy’s own window at once, asking nothing and keeping nothing; its line says how to use yours', async () => {
     const s = stand({ state: 'disconnected', own: true, door: 'shut' });
-    const b = s.b.for({ choose: person(s, OWN_NOW), ...manual });
+    const b = s.b.for({ choose: person(s, ANY), ...manual });
     expect(text(await b.ask(NAV))).toBe('own');
     expect(text(await b.ask(NAV))).toBe('own');
-    expect(s.questions).toEqual([`${STEP} | ${MINE_EXTENSION} / ${MINE_DOOR} / ${OWN_NOW}`]);
-    expect(s.cfg().browser.always).toBe('');
-    // Another caller on the same daemon is not asked again: "this time" is this daemon's life.
-    expect(text(await s.b.for({ choose: person(s, MINE_EXTENSION), ...manual }).ask(NAV))).toBe('own');
-    expect(s.questions).toHaveLength(1);
-    expect(b.where?.()).toBe(IN_OWN);
-    // With no door in the process the card has two answers.
-    const two = stand({ state: 'disconnected', own: true });
-    expect(text(await two.b.for({ choose: person(two, OWN_NOW), ...manual }).ask(NAV))).toBe('own');
-    expect(two.questions).toEqual([`${STEP} | ${MINE_EXTENSION} / ${OWN_NOW}`]);
+    expect([s.questions, s.opened, s.cfg().browser.always, b.where?.()]).toEqual([[], [], '', IN_OWN]);
+    expect(s.asked).toEqual(['own:navigate', 'own:navigate']);
   });
 
-  it('"one checkbox": the inspect page is opened, the door waited for, then the goal runs there — signed in as the person', async () => {
-    const s = stand({ state: 'not paired', own: true, door: 'shut' });
-    const choose = (_what: string, options: readonly string[]): Promise<string> => {
-      s.questions.push(options.join('/'));
-      setTimeout(() => { s.door.open = true; }, 600);
-      return Promise.resolve(MINE_DOOR);
-    };
-    const b = s.b.for({ choose, ...manual });
+  it('kept "door": the inspect page is opened, the door waited for, then the goal runs there — signed in as the person', async () => {
+    const s = stand({ state: 'not paired', own: true, door: 'shut', always: 'door' });
+    setTimeout(() => { s.door.open = true; }, 600);
+    const b = s.b.for({ choose: person(s, ANY), ...manual });
     expect(text(await b.ask(NAV))).toBe('door');
-    // The card opened the extensions page (2) as it was asked, then the inspect page (1) on the answer.
-    expect([s.opened, b.where?.(), s.cfg().browser.always]).toEqual([[2, 1], IN_DOOR, '']);
-    // The next call finds the door open and asks nothing.
-    expect(text(await s.b.for({ choose, ...manual }).ask(NAV))).toBe('door');
-    expect(s.questions).toHaveLength(1);
+    expect([s.opened, b.where?.(), s.questions]).toEqual([[1], IN_DOOR, []]);
   });
 
-  it('/browser always keeps one door and only that; off asks again', async () => {
+  it('/browser always keeps one door and only that; off goes back to the one connected, else the own window', async () => {
     const s = stand({ state: 'not paired', own: true, door: 'shut' });
-    expect(await s.b.always('door')).toBe('browser: always your browser through its debug door — /browser always off asks again');
+    expect(await s.b.always('door')).toBe('browser: always your browser through its debug door — /browser always off undoes it');
     expect(s.cfg().browser.always).toBe('door');
     expect(s.b.kept()).toBe('door');
-    expect(await s.b.always('')).toBe('browser: nothing kept — whose browser is asked again');
+    expect(await s.b.always('')).toBe("browser: nothing kept — your browser where Briefy is connected in it, else Briefy's own window");
     expect(s.cfg().browser.always).toBe('');
   });
 
-  it('the extensions page is opened for the card alone: a line that says why a goal failed is spelled, never opened', async () => {
-    // A caller with no card and no Chrome to open is told the ways in — and Brave stays where it was. Before,
-    // every spelling of the step opened the page, so a run nobody could act on threw the person's browser onto
-    // its extensions page and then reported done (the owner's other machine, 2026-09-21).
+  it('never opens the extensions page: a line that says why a goal failed is spelled, never opened', async () => {
+    // A caller with no Chrome to open is told the ways in — and Brave stays where it was. Before, every spelling of
+    // the step opened the page, so a run nobody could act on threw the person's browser onto its extensions page and
+    // then reported done (the owner's other machine, 2026-09-21).
     const none = stand({ state: 'not paired', own: false });
-    const said = text(await none.b.for({ choose: null, ...auto }).ask(NAV));
-    expect(said).toContain(STEP);
-    expect(none.opened).toEqual([]);
-    const ways = text(await none.b.for({ choose: null, ...manual }).ask(NAV));
-    expect(ways).toContain(STEP);
-    expect(none.opened).toEqual([]);
-    // The card is the one place the page is opened: the person is there to take the step.
-    const card = stand({ state: 'not paired', own: true });
-    expect(text(await card.b.for({ choose: person(card, OWN_NOW), ...manual }).ask(NAV))).toBe('own');
-    expect(card.opened).toEqual([2]);
+    expect(text(await none.b.for({ choose: null, ...auto }).ask(NAV))).toContain(STEP);
+    expect(text(await none.b.for({ choose: person(none, ANY), ...manual }).ask(NAV))).toContain(STEP);
+    expect([none.opened, none.questions]).toEqual([[], []]);
   });
 
-  it('a full-auto caller with nobody asked gets the own Chrome headless for the run, and nothing is kept', async () => {
-    const s = stand({ state: 'not paired', own: true, door: 'shut' });
-    expect(text(await s.b.for({ choose: person(s, MINE_EXTENSION), ...auto }).ask(NAV))).toBe('own');
-    expect(s.questions).toEqual([]);
-    expect(s.cfg().browser.always).toBe('');
-    expect(s.asked).toEqual(['own:navigate:headless']);
-    // The next caller on a dial that asks is asked: full-auto's silence allowed nothing.
-    expect(text(await s.b.for({ choose: person(s, OWN_NOW), ...manual }).ask(NAV))).toBe('own');
-    expect(s.questions).toHaveLength(1);
-  });
-
-  it('a person at the keys is asked on full-auto too, and the own window they pick is headed — they may have to sign in', async () => {
+  it('a full-auto caller with nobody at the keys gets the own Chrome headless; a person at the keys gets it headed', async () => {
     // 2026-09-23 23:27: the owner moved the dial to full-auto mid-conversation, the next read ran in the own Chrome
     // headless with no word, and "sign in manually" came back for a window nobody could see.
     const s = stand({ state: 'not paired', own: true, door: 'shut' });
-    expect(text(await s.b.for({ choose: person(s, OWN_NOW), ...auto, present: true }).ask(NAV))).toBe('own');
-    expectOwnChoice(s);
-  });
-
-  it('a card taken down, or words that are none of the answers, opens nothing', async () => {
-    // A withdrawn card had read as "not the extension, not the door" — the own Chrome.
-    const s = stand({ state: 'not paired', own: true, door: 'shut' });
-    const said = text(await s.b.for({ choose: person(s, 'withdrawn: nothing is waiting on an answer'), ...manual }).ask(NAV));
-    expect(said).toBe('browser: whose browser was not answered — withdrawn: nothing is waiting on an answer');
-    expect(s.asked).toEqual([]);
+    expect(text(await s.b.for({ choose: person(s, ANY), ...auto }).ask(NAV))).toBe('own');
+    expect(text(await s.b.for({ choose: person(s, ANY), ...auto, present: true }).ask(NAV))).toBe('own');
+    expect(text(await s.b.for({ choose: person(s, ANY), ...manual }).ask(NAV))).toBe('own');
+    expect([s.asked, s.questions, s.cfg().browser.always]).toEqual([['own:navigate:headless', 'own:navigate', 'own:navigate'], [], '']);
   });
 
   it('a stop ends the wait for the extension being loaded, at once and not three minutes on', async () => {
-    const s = stand({ state: 'disconnected', own: true, door: 'shut' });
+    const s = stand({ state: 'disconnected', own: true, door: 'shut', always: 'extension' });
     const stop = new AbortController();
     // On a fake clock (rule 3: steps of it, not a stopwatch): a second of it past the stop, not the three minutes.
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     try {
       setTimeout(() => { stop.abort(); }, 200);
       let said: string | null = null;
-      void s.b.for({ choose: person(s, MINE_EXTENSION), ...manual, signal: stop.signal }).ask(NAV).then((r) => { said = text(r); });
+      void s.b.for({ choose: person(s, ANY), ...manual, signal: stop.signal }).ask(NAV).then((r) => { said = text(r); });
       await vi.advanceTimersByTimeAsync(1_200);
       expect(said).toBe('browser: stopped waiting for your browser — the turn was stopped');
     } finally {
@@ -350,36 +293,36 @@ describe('the backend picked (T11, T33, T44)', () => {
     expect(s.asked).toEqual([]);
   });
 
-  it('"load the extension": waits for the extension the person loads, then runs there; a coming extension is waited for before any question', async () => {
+  it('kept "extension": waits for the extension the person loads, then runs there; a coming extension is waited for first', async () => {
     const asked: string[] = [];
     const questions: string[] = [];
     let state: BrowserState['state'] = 'disconnected';
     const link: BrowserLink = { ...linkIn('disconnected', asked), status: () => ({ state, tabs: 0, port: 0, recording: '', own: 0, door: '', doorTabs: 0, ours: 0, waiting: 0 }), coming: () => false };
-    const b = startBackends({ extension: () => link, own: chromeIn('own', asked), door: null, config: () => DEFAULT_CONFIG, save: () => Promise.resolve() });
+    const kept: Config = { ...DEFAULT_CONFIG, browser: { ...DEFAULT_CONFIG.browser, always: 'extension' } };
+    const b = startBackends({ extension: () => link, own: chromeIn('own', asked), door: null, config: () => kept, save: () => Promise.resolve() });
     const choose = (_what: string, options: readonly string[]): Promise<string> => {
       questions.push(options.join('/'));
-      setTimeout(() => { state = 'connected'; }, 300);
-      return Promise.resolve(MINE_EXTENSION);
+      return Promise.resolve(ANY);
     };
+    setTimeout(() => { state = 'connected'; }, 300);
     const mine = b.for({ choose, ...manual });
     expect(text(await mine.ask(NAV))).toBe('extension');
     expect(mine.where?.()).toBe('');
-    expect(questions).toHaveLength(1);
+    expect(questions).toHaveLength(0);
     // Coming: asked for the key a moment ago — no question, a short wait, the extension.
     state = 'disconnected';
     const coming: BrowserLink = { ...link, coming: () => state !== 'connected' };
     const b2 = startBackends({ extension: () => coming, own: chromeIn('own', asked), door: null, config: () => DEFAULT_CONFIG, save: () => Promise.resolve() });
     setTimeout(() => { state = 'connected'; }, 300);
     expect(text(await b2.for({ choose, ...manual }).ask(NAV))).toBe('extension');
-    expect(questions).toHaveLength(1);
+    expect(questions).toHaveLength(0);
     expect(asked).toEqual(['extension:navigate', 'extension:navigate']);
   });
 
-  it('says the ways in when the caller has nobody to ask, and on a machine with no Chrome to open', async () => {
+  it('gives a caller with nobody to ask the own window, and says the ways in on a machine with no Chrome to open', async () => {
     const s = stand({ state: 'not paired', own: true, door: 'shut' });
-    expect(text(await s.b.for({ choose: null, profile: null }).ask(NAV))).toBe(`${STEP} — or ${TICK} — or /browser open lets Briefy open a browser of its own`);
+    expect(text(await s.b.for({ choose: null, profile: null }).ask(NAV))).toBe('own');
     expect(s.cfg().browser.always).toBe('');
-    expect(s.asked).toEqual([]);
     const none = stand({ state: 'not paired', own: false, always: 'own' });
     expect(text(await none.b.for({ choose: null, profile: null }).ask(NAV))).toBe(`browser: no Chrome on this machine to open — ${STEP}`);
     expect(orError(await none.b.open())).toBe(`browser: no Chrome on this machine to open — ${STEP}`);
