@@ -34,11 +34,10 @@ describe('the one composer, inside the dock', () => {
     // …and a quick turn ends on its answer, right over the glass (the glass chat, 2026-10-14): no `✳ … · done` line.
     expect(rows.at(-6) ?? '').toContain('I can file both as one task');
     expect(rows.some((row) => /✳ .* · done/u.test(row))).toBe(false);
-    // The background fills the whole composer box, including its top, bottom and sides.
-    // The status bar and dock border keep their own ground.
+    // The glass paints no ground of its own (2026-12-11): its lines run through the middle of their rows, so a fill
+    // under the whole box stood half a row past both lines on a room painted darker.
     const raised = (back: number): boolean => screen.rows.at(-back)?.cells.some((cell) => cell.surface === 'raise') === true;
-    for (const back of [3, 4, 5]) expect(raised(back)).toBe(true);
-    for (const back of [1, 2]) expect(raised(back)).toBe(false);
+    for (const back of [1, 2, 3, 4, 5]) expect(raised(back)).toBe(false);
   });
 
   it('is under every pane, so a worker’s own terminal reaches the pane’s own border', () => {

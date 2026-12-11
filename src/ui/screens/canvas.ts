@@ -146,9 +146,10 @@ export const canvasOf = (cols: number, rows: number, ground: Surface): Canvas =>
 
 /** A rectangle wiped to a ground — glyphs and all. Setting the ground alone left whatever was under the box
  *  showing through it: the sidebar's own rule came up the middle of the context menu (the capture diff). Three
- *  callers — the context menu, a dialog and the rows a folded dock raises above itself — two in other files (R7). */
-export const wipe = (canvas: Canvas, rect: Rect, surface: Surface): void => {
-  canvas.ground(rect, surface);
+ *  callers — the context menu, a dialog and the rows a folded dock raises above itself — two in other files (R7).
+ *  With no ground named, only the glyphs go: the box then stands on the room's own ground, row by row. */
+export const wipe = (canvas: Canvas, rect: Rect, surface?: Surface): void => {
+  if (surface !== undefined) canvas.ground(rect, surface);
   for (let y = rect.y; y < rect.y + rect.h; y += 1) canvas.put(rect.x, y, [c('plain', ' '.repeat(Math.max(0, rect.w)))], rect.w);
 };
 

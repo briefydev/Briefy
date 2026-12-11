@@ -1,8 +1,9 @@
 // **The capsule's glass** (`capsule.ts`, the owner's design 2026-10-13): `+`'s box as one floating bar of frosted glass —
-// the usage card's rounded rim (`glass-box.ts`): a lit top edge, quiet sides and foot, the body on the `raise` ground —
-// centred over the screen, with its status line under it on the screen's own ground. It stands where its tallest state
-// fits, so the panel grows down out of the bar and never moves it. No shadow column: on a terminal whose own ground is
-// lighter than `sink` it read as a black bar stuck to the rim (the owner, 2026-12-11).
+// the usage card's rounded rim (`glass-box.ts`): a lit top edge, quiet sides and foot — centred over the screen, with its
+// status line under it. It stands where its tallest state fits, so the panel grows down out of the bar and never moves it.
+// It wipes the words under it and keeps the room's own ground (the owner, 2026-12-11): its lines run through the middle
+// of their cells, so a body on `raise` left half a row of the darker room inside every edge ("black padding inside"),
+// and a shadow column on `sink` read as a black bar stuck to the rim.
 //
 //     ╭──────────────────────────────────────────────╮
 //     │ ◆ Briefy ⌄  fix the login redirect loop▌   ↵ │
@@ -63,7 +64,7 @@ export const drawCapsule = (canvas: Canvas, m: Modal, cap: Capsule, where: Where
   const { x, y, w, h } = glass;
   if (w <= 0 || h <= 0) return glass;
   const last = x + w - 1;
-  wipe(canvas, { x: x + 1, y: y + 1, w: w - SIDES, h: h - EDGES }, 'raise');
+  wipe(canvas, glass);
   canvas.put(x, y, [{ ink: 'sheen', text: `╭${'─'.repeat(w - SIDES)}╮` }], w);
   canvas.put(x, y + h - 1, [{ ink: 'track', text: `╰${'─'.repeat(w - SIDES)}╯` }], w);
   visible(m, cap, h - EDGES).forEach((index, i) => {
@@ -72,7 +73,7 @@ export const drawCapsule = (canvas: Canvas, m: Modal, cap: Capsule, where: Where
     canvas.put(x + INSET, y + 1 + i, m.cells[index] ?? [], w - INSET * SIDES);
   });
   // The footer owns the glass's width: clear it before writing so conversation text cannot read as part of its status.
-  wipe(canvas, under, 'none');
+  wipe(canvas, under);
   cap.under.slice(0, under.h).forEach((cells, i) => {
     canvas.put(x + INSET, under.y + i, cells, w - INSET);
   });
