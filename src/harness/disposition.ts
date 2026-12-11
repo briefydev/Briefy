@@ -28,7 +28,7 @@ import { blockingIn, blockingOf, mustFixLine } from './severity.js';
 import { newestVerdict, onBaseOf, saysUngated, verdictGate } from './nothing-ran.js';
 import { git } from '../core/git-output.js';
 import { landingOf } from './lands-on.js';
-import { label, mergedAs, tipOf, workOf, type Work } from './landed.js';
+import { heldWorkId, label, tipOf, workOf, type Work } from './landed.js';
 import { LAND_MARKER } from './land-fix.js';
 import { queueOf } from './merge-queue.js';
 import { timedOutOnly } from './verify-scope.js';
@@ -113,7 +113,7 @@ const gateHold = (store: Store, taskId: string, o: { readonly queued: boolean })
   // (`queue-out.ts`). On 2026-10-27 58 tasks were accepted with their full test run timed out, and each waited for a
   // person's `/merge` (front-door E5). A check that failed still holds, and so does a merge that goes round the queue.
   if (o.queued && verdict !== undefined && timedOutOnly(verdict.checks)) return null;
-  const onBase = onBaseOf(store, taskId), gate = verdictGate(verdict, onBase), work = mergedAs(store, taskId);
+  const onBase = onBaseOf(store, taskId), gate = verdictGate(verdict, onBase), work = heldWorkId(store, taskId);
   // A run that ran nothing is no red, nor one whose every red was red on the base first: a note on the take (`verdictOn`), never a hold (owner, 2026-12-05).
   if (gate === null || saysUngated(gate) || onBase !== undefined) return null;
   return `nothing mechanical vouches for this diff: ${gate}, and the judge took it anyway — yours to /merge ${work} or /drop ${work}`;

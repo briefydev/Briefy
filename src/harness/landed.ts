@@ -250,7 +250,7 @@ const workRead = (store: Store, id: string): Result<Work | null, Error> => {
 };
 
 /** What `/merge` and `/drop` take for a task: its goal where it is part of one, which merges as one. */
-export const mergedAs = (store: Store, taskId: string): string => taskIn(store, taskId)?.goalId ?? taskId;
+export const heldWorkId = (store: Store, taskId: string): string => taskIn(store, taskId)?.goalId ?? taskId;
 /** A task or a goal by its id, null where there is none or it cannot be read. */
 export const workOf = (store: Store, id: string): Work | null => {
   const read = workRead(store, id);

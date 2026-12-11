@@ -268,12 +268,12 @@ describe('the backend picked (T11, T33, T44)', () => {
 
   it('a full-auto caller with nobody at the keys gets the own Chrome headless; a person at the keys gets it headed', async () => {
     // 2026-09-23 23:27: the owner moved the dial to full-auto mid-conversation, the next read ran in the own Chrome
-    // headless with no word, and "sign in manually" came back for a window nobody could see.
+    // headless with no word, and "sign in manually" came back for a window nobody could see. A caller with nobody to
+    // ask at all gets the own window too.
     const s = stand({ state: 'not paired', own: true, door: 'shut' });
-    expect(text(await s.b.for({ choose: person(s, ANY), ...auto }).ask(NAV))).toBe('own');
-    expect(text(await s.b.for({ choose: person(s, ANY), ...auto, present: true }).ask(NAV))).toBe('own');
-    expect(text(await s.b.for({ choose: person(s, ANY), ...manual }).ask(NAV))).toBe('own');
-    expect([s.asked, s.questions, s.cfg().browser.always]).toEqual([['own:navigate:headless', 'own:navigate', 'own:navigate'], [], '']);
+    const callers = [{ choose: person(s, ANY), ...auto }, { choose: person(s, ANY), ...auto, present: true }, { choose: person(s, ANY), ...manual }, { choose: null, profile: null }];
+    for (const caller of callers) expect(text(await s.b.for(caller).ask(NAV))).toBe('own');
+    expect([s.asked, s.questions, s.cfg().browser.always]).toEqual([['own:navigate:headless', 'own:navigate', 'own:navigate', 'own:navigate'], [], '']);
   });
 
   it('a stop ends the wait for the extension being loaded, at once and not three minutes on', async () => {
@@ -319,10 +319,7 @@ describe('the backend picked (T11, T33, T44)', () => {
     expect(asked).toEqual(['extension:navigate', 'extension:navigate']);
   });
 
-  it('gives a caller with nobody to ask the own window, and says the ways in on a machine with no Chrome to open', async () => {
-    const s = stand({ state: 'not paired', own: true, door: 'shut' });
-    expect(text(await s.b.for({ choose: null, profile: null }).ask(NAV))).toBe('own');
-    expect(s.cfg().browser.always).toBe('');
+  it('says the ways in on a machine with no Chrome to open', async () => {
     const none = stand({ state: 'not paired', own: false, always: 'own' });
     expect(text(await none.b.for({ choose: null, profile: null }).ask(NAV))).toBe(`browser: no Chrome on this machine to open — ${STEP}`);
     expect(orError(await none.b.open())).toBe(`browser: no Chrome on this machine to open — ${STEP}`);
