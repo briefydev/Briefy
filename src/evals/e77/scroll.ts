@@ -286,7 +286,7 @@ export const plusChecks = async (): Promise<readonly Check[]> => {
   const strip = app.frame()[STRIP_ROW] ?? '';
   app.quit();
   return [
-    { id: 'e77-plus-asks', what: '`+` opens an empty task line that says who does it and how the work comes back', ok: opened.includes('one line — what should be done') && opened.includes('◆ Briefy ⌄ │') && opened.includes('▸ you merge'), detail: opened.includes('◆ Briefy ⌄') ? 'empty, Briefy on its chip' : 'not the task box' },
+    { id: 'e77-plus-asks', what: '`+` opens an empty task line that says who does it and how the work comes back', ok: opened.includes('one line — what should be done') && opened.includes('◆ Briefy ⌄  ') && opened.includes('▸ you merge'), detail: opened.includes('◆ Briefy ⌄') ? 'empty, Briefy on its chip' : 'not the task box' },
     { id: 'e77-plus-files', what: 'Enter files the line as a task rather than letting the router guess', ok: JSON.stringify(sent) === JSON.stringify({ input: 'add a README', kind: 'task' }), detail: JSON.stringify(sent ?? 'nothing sent') },
     { id: 'e77-plus-tab', what: 'the tab is on the strip at once, and its own line’s answer binds it to the id', ok: pending.includes('#…') && strip.includes('#57') && !strip.includes('#…'), detail: `${pending.trim().slice(0, DETAIL)} → ${strip.trim().slice(0, DETAIL)}` },
   ];

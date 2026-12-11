@@ -365,9 +365,10 @@ describe('`+`’s new-task dialog — the line you type into', () => {
   it('goes on under itself when it is longer than the bar', () => {
     const long = 'move the rate limiter behind one shared middleware so both routes reach it, then add a test for the retry path and one for the abort signal';
     const screen = rowTexts(screenOf(at(on({}, { newTask: long }), NARROW))).join('\n');
-    expect(screen).toContain('Briefy ⌄ │ move the rate');
-    expect(screen).toMatch(/for the abort +│/u);
-    expect(screen).toMatch(/ signal +↵ │/u);
+    expect(screen).toContain('Briefy ⌄  move the rate');
+    // It wraps in cells, as the composer does: one row ends mid-word and the next goes on under it.
+    expect(screen).toMatch(/for the abort si +│/u);
+    expect(screen).toMatch(/ {2}gnal +↵ │/u);
   });
 });
 

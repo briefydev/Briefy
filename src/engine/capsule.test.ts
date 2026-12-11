@@ -85,7 +85,7 @@ describe('the capsule starts what the old box started', () => {
       m.term.feed('\t');
       expect(text(m)).toContain('⌕');
       m.term.feed('2');
-      expect(text(m)).toContain('✳ Kimi Code ⌄ │ fix the login');
+      expect(text(m)).toContain('✳ Kimi Code ⌄  fix the login');
       m.term.feed(`${DOWN}${RIGHT}${DOWN}${RIGHT}${RIGHT}${RIGHT}`);
       expect(text(m)).toContain('‹ kimi-k3 › · ‹ high ›');
       expect(await submittedRoom(m)).toEqual({ cli: 'kimi', prompt: 'fix the login', model: 'kimi-k3', effort: 'high', hands: true });
@@ -100,7 +100,7 @@ describe('the capsule starts what the old box started', () => {
       const rows = m.frame();
       const at = rows.findIndex((row) => row.includes('⬢ Codex') && row.includes('ready'));
       click(m, rows[at]?.indexOf('⬢ Codex') ?? 0, at);
-      expect(text(m)).toContain('⬢ Codex ⌄ │ fix the login');
+      expect(text(m)).toContain('⬢ Codex ⌄  fix the login');
       clickOn(m, '↵');
       await until(() => room(m) !== undefined);
       expect(room(m)).toEqual({ cli: 'codex', prompt: 'fix the login', hands: true });
@@ -119,14 +119,14 @@ describe('the capsule holds workers, and nothing else', () => {
       m.term.feed('gem');
       expect(text(m)).toContain('❯   ◇ Gemini');
       m.term.feed('\r');
-      expect(text(m)).toContain('◇ Gemini ⌄ │');
+      expect(text(m)).toContain('◇ Gemini ⌄  ');
       // A lone Esc is read once the terminal has had its moment to finish a sequence (`loop.ts ESCAPE_MS`).
       m.term.feed(`\t${ESC}`);
       await settle();
-      expect(text(m)).toContain('◇ Gemini ⌄ │');
+      expect(text(m)).toContain('◇ Gemini ⌄  ');
       m.term.feed(ESC);
       await settle();
-      expect(text(m)).not.toContain('⌄ │');
+      expect(text(m)).not.toContain('◇ Gemini ⌄');
     } finally { m.app.quit(); }
   });
 
@@ -137,7 +137,7 @@ describe('the capsule holds workers, and nothing else', () => {
     const m = stand({ fronts, front: () => fronts });
     try {
       await plus(m);
-      expect(text(m)).toContain('◆ Briefy ⌄ │');
+      expect(text(m)).toContain('◆ Briefy ⌄  ');
       m.term.feed('\t');
       expect(text(m)).toMatch(/◆ Briefy +does it for you/u);
       expect(text(m)).not.toMatch(/◆ Briefy +does it for you · needs a key ›/u);
@@ -149,13 +149,13 @@ describe('the capsule holds workers, and nothing else', () => {
     const m = stand({ fronts: NO_KEY, front: () => fronts });
     try {
       await plus(m);
-      expect(text(m)).toContain('✳ Kimi Code ⌄ │');
+      expect(text(m)).toContain('✳ Kimi Code ⌄  ');
       m.term.feed('\t');
       expect(text(m)).toMatch(/◆ Briefy +does it for you · needs a key ›/u);
       m.term.feed(ESC);
       fronts = KEYED;
       m.fake.emit(asStamped({ type: 'models.discovered', models: 2, asked: 'now' }, { seq: 9 }));
-      await until(() => text(m).includes('◆ Briefy ⌄ │'));
+      await until(() => text(m).includes('◆ Briefy ⌄  '));
     } finally { m.app.quit(); }
   });
 });

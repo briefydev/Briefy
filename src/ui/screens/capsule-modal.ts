@@ -29,6 +29,8 @@ const WIDE = 60;
 /** The glass's own rows: the rim and the foot. */
 const EDGES = 2;
 const BETWEEN = ' · ';
+/** Air between the worker chip and the line: a gap, not a rule — a drawn bar read as a second edge (the owner, 2026-12-11). */
+const GAP = '  ';
 /** A panel row's lead — `❯ ` on the row the bar is on — and the air between its names and what they say. */
 const LEAD = 2;
 const AIR = 2;
@@ -104,7 +106,7 @@ const LINE_ROWS = 4;
 /** The worker on the chip, as the list names it — Briefy, or a CLI the daemon has not named yet by its id. */
 const chipWho = (pick: NewPick): Who => whoOf(pick).find((w) => w.id === pick.on) ?? { id: pick.on, name: nameOf(pick, pick.on), mark: '', warm: false, way: 'ready', unavailable: '' };
 
-/** The bar: `◆ Briefy ⌄ │ the line▌   ↵` — the chip opens the panel, ↵ starts; a key-run CLI's line is its key, as dots.
+/** The bar: `◆ Briefy ⌄  the line▌   ↵` — the chip opens the panel, ↵ starts; a key-run CLI's line is its key, as dots.
  *  A long line wraps like the composer and follows the caret as it moves. The action stays on the last visible row. */
 const barLines = (f: FrameInput, pick: NewPick, width: number): readonly Laid[] => {
   const who = chipWho(pick);
@@ -112,13 +114,13 @@ const barLines = (f: FrameInput, pick: NewPick, width: number): readonly Laid[] 
   const draft = draftOf(f.ui);
   const secret = askingKey(pick);
   const typed = secret ? MASK.repeat((pick.key ?? '').length) : draft.text;
-  const room = Math.max(1, width - cellsWide(chip.cells) - ' │ '.length - ' ↵'.length);
+  const room = Math.max(1, width - cellsWide(chip.cells) - GAP.length - ' ↵'.length);
   const lines = fieldText({ text: typed, cols: Math.max(1, room - 1), rows: LINE_ROWS, cursor: secret ? typed.length : draft.cursor, selection: secret ? null : rangeOf(draft), placeholder: placeholderOf(pick) });
   const go = typed !== '' || pick.on !== TASK;
   const enter: Part = { cells: [c('plain', ' '), go ? bold(c(inkOf('accent'), '↵')) : c(inkOf('overlay0'), '↵')], act: 'enter' };
   const under = part('plain', ' '.repeat(cellsWide(chip.cells)));
   return lines.map((line, i) =>
-    laid([i === 0 ? chip : under, part('surface0', ' │ '), { cells: [...line, c('plain', ' '.repeat(Math.max(0, room - cellsWide(line))))] }, i === lines.length - 1 ? enter : part('plain', '')]),
+    laid([i === 0 ? chip : under, part('plain', GAP), { cells: [...line, c('plain', ' '.repeat(Math.max(0, room - cellsWide(line))))] }, i === lines.length - 1 ? enter : part('plain', '')]),
   );
 };
 

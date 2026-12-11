@@ -177,9 +177,11 @@ const holdTabRoundTrips = (base: FrameInput, { front }: { readonly front: boolea
 // Full-screen integration baseline: outside paint is checked here once per theme and size,
 // rather than frozen again in every board scenario. Re-taken on 2026-11-28 for two changes outside the board made on
 // purpose: the chat tab reads `briefy` alone, and the focused repo's row has half a cell of its ground above and below.
+// Re-taken on 2026-12-11 for one more: the composer paints no ground of its own. Old against new, the only cells that
+// moved were its three rows' grounds, `raise` to the room's (315 at 200 columns, 168 at 120, in both themes).
 const MAIN_OUTSIDE = {
-  clay: { 200: '3cdeddaa770c3cc4f6466aafe5254d4d9651ac253c5f59785333059daa0530f1', 120: '99394d5d1dcdf6e390e37aac247ec70b59402ee5b6022d0ccf0f12662729c5d6' },
-  paper: { 200: 'f77a8fb9b587e3d0b1665d22eace2c0ac7fdaf53c68d8eb63057dace2411f1fc', 120: '84783d2057969bd8a3d14d9c6cb9232a02404cf82a03ae0700d6c485d3b6a021' },
+  clay: { 200: 'ffb5997c6cc043cb74d1cb62e25018ebcdba3b085258c9a1cfceb3abc9fc4ed5', 120: '91ecfcf462dd1b9a0f6548df04a95462727f6e83c2d5c66622d1816ec75345dc' },
+  paper: { 200: '2b0c58977b25a2dd7d307accd158f98f26eea9c9ee5ed57c42021ddb0c9ce0ca', 120: '0113614b606cf42b45fa3488c82f1b6603a8756b06fadfc88521100855456247' },
 };
 /** One list followed down to row 1000: its lane's heading stays on top, and one line says what is below. */
 const checkLongLanes = (pane: Pane, words: readonly string[]): void => {
