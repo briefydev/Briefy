@@ -110,6 +110,15 @@ const stopsKept = (b: Booted): (() => readonly string[]) => {
   return () => stops;
 };
 
+/** The goal a `/merge` names is there, whatever its id: a merge of no goal is refused before it is kept (outside first-run
+ *  test, 2026-12-11), so a test of what happens after it is kept stands one real goal's row behind every id. */
+const aGoalIn = (store: ReturnType<typeof freshStore>): void => {
+  const goal = store.addGoal('ship it', 'a goal');
+  if (!goal.ok) throw goal.error;
+  const row = store.goal(goal.value);
+  vi.spyOn(store, 'goal').mockReturnValue(row);
+};
+
 describe('turn.run while another turn answers', () => {
   // 2026-10-28: four held `!` lines outlived their test daemons by a day, forking sleep 50 times a second.
   onHost('stops a held shell line and its whole process group before the daemon closes, and says which line stopped', async () => {
@@ -400,10 +409,7 @@ describe('turn.run while another turn answers', () => {
     const run = vi.fn(() => Promise.resolve(ok('must not run')));
     const say = vi.fn();
     const kept = vi.spyOn(store, 'keepLater').mockReturnValue(err(new Error('disk full')));
-    // The goal it names is there: a merge of no goal is refused before it is kept (outside test, 2026-12-11).
-    const goal = store.addGoal('ship it', 'a goal'); if (!goal.ok) throw goal.error;
-    const row = store.goal(goal.value);
-    vi.spyOn(store, 'goal').mockReturnValue(row);
+    aGoalIn(store);
     const later = createLater(createActions(bus), { store, repo: 'merge-storage-error', run, ending: () => ({ news: (r) => r.ok ? r.value : r.error, say }) });
     const answer = await later.take('/merge g165', 'here', answerNow);
     expect(answer).toEqual(err('/merge g165 was not taken: could not save it for restart — disk full'));
@@ -450,9 +456,7 @@ describe('turn.run while another turn answers', () => {
     const { bus, seen } = recording(store);
     const repo = 'merge-finish-failure';
     const save = vi.spyOn(store, 'finishLater').mockReturnValue(err(new Error('disk full')));
-    const goal = store.addGoal('ship it', 'a goal'); if (!goal.ok) throw goal.error;
-    const row = store.goal(goal.value);
-    vi.spyOn(store, 'goal').mockReturnValue(row);
+    aGoalIn(store);
     let release: (r: Result<string, string>) => void = () => undefined;
     const result = new Promise<Result<string, string>>((resolve) => { release = resolve; });
     const later = createLater(createActions(bus), {
