@@ -69,7 +69,7 @@ export const hostLogins = (deps: { readonly asker: Asker; readonly bus: EventBus
     if (cli === null) return null;
     const who = taskId === '' ? 'a worker' : `#${taskId}`;
     const needs = `${who} needs a logged-in ${cli} on the host`;
-    cards.wait({ taskId, question: `${needs}: no login is visible inside the jail, so its login check was not run. Sign in on the host, or tell it to use a stand-in or report that part as host-only.`, options: ['ok'] }).gaveUp();
+    cards.wait({ taskId, question: `${needs}: no sign-in is visible inside the sandbox, so its sign-in check did not run. Sign in on this machine, or tell it to use a stand-in or to report that part as host-only.`, options: ['ok'] }).gaveUp();
     return { refused: `${needs}, and no login is visible inside the jail, so \`${commandOf(req)}\` was not run. The owner has a card for it: do not probe again — use a stand-in, or report that part as host-only` };
   };
 };

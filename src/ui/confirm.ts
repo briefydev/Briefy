@@ -39,7 +39,7 @@ const elsewhere = (f: Facts): Pick<Confirm, 'other'> =>
 
 const merged = (f: Facts): Words => {
   // A goal is merged by its own id (`g1`), never as a task's `#g1`.
-  const title = `merge ${workLabel(f.id)}`;
+  const title = `Merge ${workLabel(f.id)}`;
   const { onto, work } = namesOf(f.task);
   if (!f.auto) return { title, risk: `lands on ${onto} now · undo is a revert commit`, question: `Merge ${work} into ${onto}?`, no: 'No, not yet', yes: 'Yes, merge it', ...elsewhere(f) };
   const why = heldWhy(f.task);
@@ -53,10 +53,10 @@ const merged = (f: Facts): Words => {
  *  task closes where it stands, and a running one loses what it did since its last checkpoint (`tasks.ts kill`). */
 const stopped = (f: Facts): Words => {
   const state = f.task?.state ?? '';
-  if (state === 'queued') return { title: `cancel #${f.id}`, risk: 'leaves the queue before it starts', question: 'Cancel it?', no: 'No, keep it', yes: 'Yes, cancel it' };
-  if (f.task?.room === true) return { title: `stop #${f.id} for good`, risk: 'CLI closes for good · checkout and branch stay', question: 'Stop it for good?', no: 'No, keep it', yes: 'Yes, stop it for good' };
+  if (state === 'queued') return { title: `Cancel #${f.id}`, risk: 'leaves the queue before it starts', question: 'Cancel it?', no: 'No, keep it', yes: 'Yes, cancel it' };
+  if (f.task?.room === true) return { title: `Stop #${f.id} for good`, risk: 'CLI closes for good · checkout and branch stay', question: 'Stop it for good?', no: 'No, keep it', yes: 'Yes, stop it for good' };
   const risk = state === 'paused' ? 'closes where it stands · worktree stays' : 'work since the last checkpoint is lost · worktree stays';
-  return { title: `stop #${f.id}`, risk, question: 'Stop it now?', no: 'No, keep it', yes: 'Yes, stop it' };
+  return { title: `Stop #${f.id}`, risk, question: 'Stop it now?', no: 'No, keep it', yes: 'Yes, stop it' };
 };
 
 /** A removal is for good: the row does not come back to the board or the crew. An agent's CLI still open closes first
@@ -64,12 +64,12 @@ const stopped = (f: Facts): Words => {
 const removed = (f: Facts): Words => {
   const open = f.task?.room === true && f.task.state !== 'done' && f.task.state !== 'merged' && f.task.state !== 'failed';
   const risk = open ? 'CLI closes · row leaves board and crew for good' : 'row leaves board and crew for good';
-  return { title: `remove #${f.id}`, risk, question: `Remove it? /report ${f.id} still knows it.`, no: 'No, keep it', yes: 'Yes, remove it' };
+  return { title: `Remove #${f.id}`, risk, question: `Remove it? /report ${f.id} still knows it.`, no: 'No, keep it', yes: 'Yes, remove it' };
 };
 
 const WORDS: Readonly<Record<AskKind, (f: Facts) => Words>> = {
   merge: merged,
-  pr: (f) => ({ title: `pull request for #${f.id}`, risk: 'pushes its branch to GitHub · cannot be taken back', question: 'Push and open the pull request?', no: 'No, not now', yes: 'Yes, push and open it' }),
+  pr: (f) => ({ title: `Pull request for #${f.id}`, risk: 'pushes its branch to GitHub · cannot be taken back', question: 'Push and open the pull request?', no: 'No, not now', yes: 'Yes, push and open it' }),
   stop: stopped,
   remove: removed,
 };

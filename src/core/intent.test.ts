@@ -91,7 +91,7 @@ describe('intent compiler', () => {
     expect([modeOf(upon), kindAssumed(upon, 'run')]).toEqual(['run', 'a run that commits nothing, since the line opens with build']);
     expect([kindAssumed('build the site', 'run'), kindAssumed('Fix the two tests', 'implement')]).toEqual([null, null]);
     const filed = compileIntent('Fix the flaky test from PR #8, keep the names');
-    expect(openingsOf(filed, { defaults: DEFAULT_DONE[filed.mode], kind: review })).toEqual([{ question: 'change code, or only read and report?', assumption: review }]);
+    expect(openingsOf(filed, { defaults: DEFAULT_DONE[filed.mode], kind: review })).toEqual([{ question: 'Change code, or only read and report?', assumption: review }]);
     expect(openingsOf(filed, { defaults: DEFAULT_DONE[filed.mode], kind: null })).toEqual([]);
     // A refused goal's fallback lets a leading build verb win, and repair is one.
     expect(modeOf('Repair the four tests switched off in PR #8', { goalFallback: true })).toBe('implement');
