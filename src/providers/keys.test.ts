@@ -287,16 +287,18 @@ describe('where a key comes from, said', () => {
   it('names each key that is on with its source for `/models`, and none that is off or missing', () => {
     expect(keysFromSaid([
       { vendor: 'anthropic', name: 'Claude API key', state: 'on', source: 'env' },
-      { vendor: 'openai', name: 'OpenAI API key', state: 'on', source: 'sealed' },
-    ])).toEqual(['Claude API key · from your shell', 'OpenAI API key · pasted with /key']);
+      { vendor: 'openai', name: 'OpenAI API key', state: 'on', source: 'sealed', refused: true },
+    ])).toEqual(['Claude API key · from your shell', 'OpenAI API key · pasted with /key · refused by its vendor at the last ask — /key pastes a new one']);
     expect(keysFromSaid([{ vendor: 'anthropic', name: 'Claude API key', state: 'off', source: 'env' }, { vendor: 'openai', name: 'OpenAI API key', state: 'none', source: '' }])).toEqual([]);
   });
 
-  it('tells `briefy doctor` which key this shell hands Briefy, over a pasted one, and which you switched off', () => {
+  it('tells `briefy doctor` which key this shell hands Briefy, over a pasted one, which you switched off, and which was refused', () => {
     const none = (): boolean => false;
-    expect(keysHere(new Set(['anthropic']), none, { ANTHROPIC_API_KEY: SHELL_KEY })).toEqual(['your Claude API key (from your shell: ANTHROPIC_API_KEY, used over the one pasted with /key)']);
-    expect(keysHere(new Set(['openai']), (v) => v === 'openai', {})).toEqual(['your OpenAI API key (pasted with /key, switched off — /key on)']);
-    expect(keysHere(new Set(), none, {})).toEqual([]);
+    expect(keysHere(new Set(['anthropic']), none, { ANTHROPIC_API_KEY: SHELL_KEY }, [])).toEqual(['your Claude API key (from your shell: ANTHROPIC_API_KEY, used over the one pasted with /key)']);
+    // Switched off says so, and not what its vendor said of it: nothing runs on it either way.
+    expect(keysHere(new Set(['openai']), (v) => v === 'openai', {}, ['openai'])).toEqual(['your OpenAI API key (pasted with /key, switched off — /key on)']);
+    expect(keysHere(new Set(), none, { OPENAI_API_KEY: SHELL_KEY }, ['openai'])).toEqual(['your OpenAI API key (from your shell: OPENAI_API_KEY, refused by its vendor at the last ask — /key pastes a new one)']);
+    expect(keysHere(new Set(), none, {}, [])).toEqual([]);
   });
 });
 
@@ -310,12 +312,13 @@ describe('a key its vendor refuses', () => {
     process.env[second.env] = '';
     ring({ [first.door]: CLAUDE_KEY, [second.door]: OPENAI_KEY });
     expect(refusedNow()).toEqual([undefined, undefined]);
-    keysAsked({ answered: [second.family], failed: [`${first.family}: 401 {"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}`] });
+    // Each landing also says who is refused now, for the catalog file `briefy doctor` reads.
+    expect(keysAsked({ answered: [second.family], failed: [`${first.family}: 401 {"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}`] })).toEqual([first.vendor]);
     expect(refusedNow()).toEqual([true, undefined]);
     // Not reached: nothing is known about the key, so nothing changes.
-    keysAsked({ answered: [], failed: [`${first.family}: fetch failed`, `${second.family}: fetch failed`] });
+    expect(keysAsked({ answered: [], failed: [`${first.family}: fetch failed`, `${second.family}: fetch failed`] })).toEqual([first.vendor]);
     expect(refusedNow()).toEqual([true, undefined]);
-    keysAsked({ answered: [first.family], failed: [] });
+    expect(keysAsked({ answered: [first.family], failed: [] })).toEqual([]);
     expect(refusedNow()).toEqual([undefined, undefined]);
   });
 

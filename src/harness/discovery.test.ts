@@ -12,7 +12,8 @@ import { catalog, discovered, EMPTY_CATALOG, keepCatalog, setCatalog, type Catal
 import type { Probes } from '../providers/discover.js';
 import { tempDir } from '../workers/fixture.js';
 import { bootFront, type Booted } from './boot.js';
-import { asking, fitDiscovered, healDiscovered, keepEndpoint, loadDiscovered, refreshDiscovered, serveDiscovery, STALE_MS, type Asking } from './discovery.js';
+import { asking, fitDiscovered, healDiscovered, keepEndpoint, landOne, loadDiscovered, refreshDiscovered, serveDiscovery, STALE_MS, type Asking } from './discovery.js';
+import { KEYS } from '../providers/keys.js';
 import { held, recording, savedConfig, turnText } from './fixture.js';
 import type { Picks } from './model-moves.js';
 import { roleRows } from './roles.js';
@@ -154,6 +155,18 @@ describe('discovery around the boot', () => {
     expect(seen[0]?.type === 'models.discovered' && seen[0].models).toBe(2);
     expect(logged).toEqual([]);
     await booted.stop();
+  });
+
+  it('keeps in the file which vendors refused their key, and clears it when the key answers (2026-12-11)', async () => {
+    // `briefy doctor` is a process of its own: the file is how it hears what the daemon's last ask was told.
+    const file = await scratch();
+    const o = { bus: createBus(), file, log: () => undefined, probes: PROBES };
+    const openai = KEYS.find((k) => k.vendor === 'openai');
+    if (openai === undefined) throw new Error('OpenAI takes a key');
+    await landOne(o, { catalog: EMPTY_CATALOG, answered: [], failed: [`${openai.family}: 401 Incorrect API key provided`] });
+    expect(JSON.parse(await readFile(file, 'utf8'))).toMatchObject({ refused: ['openai'] });
+    await landOne(o, { catalog: EMPTY_CATALOG, answered: [openai.family], failed: [] });
+    expect(JSON.parse(await readFile(file, 'utf8'))).toMatchObject({ refused: [] });
   });
 
   it('the next daemon opens from the file the last one kept — the picker never waits on a sign-in (R1)', async () => {

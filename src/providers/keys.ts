@@ -16,7 +16,7 @@ import type { AdapterId } from '../workers/adapter.js';
 import { z } from 'zod';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import { KEY_FROM, SHELL_KEYS, shellKeysIn } from './shell-keys.js';
-import type { Family } from './catalog.js';
+import { catalog, type Family } from './catalog.js';
 import { localDay, localHour } from '../core/time.js';
 import { MANAGE_USAGE } from './chatgpt-signin.js';
 import { planHeard, planSpent, USAGE_LIMIT } from './plan-limits.js';
@@ -233,13 +233,15 @@ export const KEY_REFUSED = /\b40[13]\b|authenticat|invalid.{0,16}key|incorrect a
 /** **The keys their vendor refused at the last ask of its model list** (2026-11-27: the owner's key had been refused for
  *  two weeks — `401 invalid x-api-key` in the daemon's log at every refresh — and every surface said `on`). Told by each
  *  landing (`harness/discovery.ts land`): refused where the key's own list call was, cleared where it answered; a list
- *  that could not be reached says nothing either way. For this daemon's life: the next refresh says it again. */
+ *  that could not be reached says nothing either way. For this daemon's life: the next refresh says it again. The vendors
+ *  refused now come back, for the catalog the landing keeps (`catalog.ts refused`), which `briefy doctor` reads. */
 const refusedKeys = new Set<KeyVendor>();
-export const keysAsked = (asked: { readonly answered: readonly string[]; readonly failed: readonly string[] }): void => {
+export const keysAsked = (asked: { readonly answered: readonly string[]; readonly failed: readonly string[] }): readonly KeyVendor[] => {
   for (const spec of KEYS) {
     if (asked.answered.includes(spec.family)) refusedKeys.delete(spec.vendor);
     else if (asked.failed.some((line) => line.startsWith(`${spec.family}:`) && KEY_REFUSED.test(line))) refusedKeys.add(spec.vendor);
   }
+  return KEYS.flatMap((spec) => (refusedKeys.has(spec.vendor) ? [spec.vendor] : []));
 };
 
 /** **A shell's keys, taken** (`keys.shell`, sent by `start.ts connectHere`): each new value is used from the next call on,
@@ -284,17 +286,28 @@ export const keyRows = (): readonly KeyRow[] =>
     return { vendor: spec.vendor, name: spec.name, state, source, ...(state === 'on' && refusedKeys.has(spec.vendor) ? { refused: true as const } : {}), ...(perk === null ? {} : { perk }) };
   });
 
+/** A key its vendor refused at the last ask, said where the key is named (the live walk, 2026-12-11: doctor ticked it,
+ *  and the chat read it as in use). */
+const REFUSED_SAID = 'refused by its vendor at the last ask — /key pastes a new one';
+
 /** **Where each key that is on comes from** (2026-12-11), as `/models` says it: a shell's wins over a pasted one. */
 export const keysFromSaid = (rows: readonly KeyRow[] = keyRows()): readonly string[] =>
-  rows.flatMap((k) => (k.state === 'on' && k.source !== '' ? [`${k.name} · ${KEY_FROM[k.source]}`] : []));
+  rows.flatMap((k) => (k.state === 'on' && k.source !== '' ? [`${k.name} · ${KEY_FROM[k.source]}${k.refused === true ? ` · ${REFUSED_SAID}` : ''}`] : []));
+
+/** What doctor says after a key's name: where it comes from, then what stands in its way. */
+const keyNotes = (k: KeySpec, o: { readonly mine: boolean; readonly sealed: boolean; readonly off: boolean; readonly refused: boolean }): string => [
+  o.mine ? `${KEY_FROM.env}: ${k.env}${o.sealed ? ', used over the one pasted with /key' : ''}` : KEY_FROM.sealed,
+  ...(o.off ? ['switched off — /key on'] : o.refused ? [REFUSED_SAID] : []),
+].join(', ');
 
 /** **Your keys as `briefy doctor` says them** (task row 109; 2026-12-11): this shell's — the one any `briefy` opened here hands
- *  the daemon (`shell-keys.ts`) — over the one pasted with `/key`, and whether you switched it off. */
-export const keysHere = (sealed: ReadonlySet<string>, off: (vendor: KeyVendor) => boolean, shell: Readonly<Record<string, string>> = shellKeysIn(process.env)): readonly string[] =>
+ *  the daemon (`shell-keys.ts`) — over the one pasted with `/key`, whether you switched it off, and whether its vendor refused
+ *  it when the daemon last asked (`catalog.ts refused`, kept in the file doctor reads). */
+export const keysHere = (sealed: ReadonlySet<string>, off: (vendor: KeyVendor) => boolean, shell: Readonly<Record<string, string>> = shellKeysIn(process.env), refused: readonly string[] = catalog().refused ?? []): readonly string[] =>
   KEYS.flatMap((k) => {
     const mine = shell[k.env] !== undefined;
     if (!mine && !sealed.has(k.vendor)) return [];
-    return [`your ${k.name} (${mine ? `${KEY_FROM.env}: ${k.env}${sealed.has(k.vendor) ? ', used over the one pasted with /key' : ''}` : KEY_FROM.sealed}${off(k.vendor) ? ', switched off — /key on' : ''})`];
+    return [`your ${k.name} (${keyNotes(k, { mine, sealed: sealed.has(k.vendor), off: off(k.vendor), refused: refused.includes(k.vendor) })})`];
   });
 
 /** The key a room runs on where it was given none of its own: Briefy's for a vendor whose key that room's CLI reads under the

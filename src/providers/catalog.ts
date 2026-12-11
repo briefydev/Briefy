@@ -52,13 +52,16 @@ export type Catalog = {
    *  where it stands and its list is cut per version, so a binary that has changed since is a list to ask again
    *  (`cli-bins.ts movedBins`). Absent in a file written before stamps were kept, which is asked again once. */
   readonly stamps?: Readonly<Partial<Record<Cli, string>>>;
+  /** The vendors whose API key its own list call refused at that ask (`keys.ts keysAsked`): no key, only who refused —
+   *  so `briefy doctor`, a process of its own, can say what the daemon heard (2026-12-11). Absent in an older file. */
+  readonly refused?: readonly string[];
 };
 
 export const EMPTY_CATALOG: Catalog = { at: '', families: {} };
 
 const factsFile = z.object({ efforts: z.array(z.string()).default([]), fast: z.boolean().default(false), retires: z.object({ at: z.string(), to: z.string(), by: z.string() }).optional().catch(undefined) });
 const perCliFile = z.object({ claude: z.string().optional(), codex: z.string().optional() }).optional();
-const catalogFile = z.object({ at: z.string(), families: z.record(z.string(), z.array(z.string())), facts: z.record(z.string(), factsFile).optional(), bins: perCliFile, stamps: perCliFile });
+const catalogFile = z.object({ at: z.string(), families: z.record(z.string(), z.array(z.string())), facts: z.record(z.string(), factsFile).optional(), bins: perCliFile, stamps: perCliFile, refused: z.array(z.string()).optional() });
 
 /** A family a vendor's sign-in feeds — a key or a plan login — as against an endpoint of the developer's own. */
 export type SignIn = (typeof FAMILIES)[number];
@@ -105,7 +108,7 @@ const keptFacts = (raw: Readonly<Record<string, z.infer<typeof factsFile>>>): Re
 const fromFile = (data: z.infer<typeof catalogFile>): Catalog => {
   const families: Partial<Record<Family, readonly string[]>> = {};
   for (const [name, models] of Object.entries(data.families)) if (isFamily(name)) families[name] = models;
-  return { at: data.at, families, ...(data.facts === undefined ? {} : { facts: keptFacts(data.facts) }), ...binsAs(perCli(data.bins), perCli(data.stamps)) };
+  return { at: data.at, families, ...(data.facts === undefined ? {} : { facts: keptFacts(data.facts) }), ...binsAs(perCli(data.bins), perCli(data.stamps)), ...(data.refused === undefined ? {} : { refused: data.refused }) };
 };
 
 /** The cached catalog under the daemon's home, if there is one that parses; an unreadable file is an empty
