@@ -177,7 +177,7 @@ const runningLine = (o: FrontOptions): string => {
   const goalsSaid = running.length === 0 ? '' : ` · ${running.map((g) => `goal ${g.id} ${lifecycleState('goal', g.state) ? g.state : `unknown (${g.state})`}`).join(' · ')}`;
   // It ended "· /board lists them" long after pass 4 cut `/board` (2026-10-01). Nothing is named in its place: the
   // board is the sidebar, and a phone, a script or a direct message has none — the model, asked, reads the board.
-  if (head === undefined) return `${rows.length === 0 ? 'nothing is running — no task has been filed in this repo yet' : `nothing is running · ${finishedSaid(rows)}`}${goalsSaid}`;
+  if (head === undefined) return `${rows.length === 0 ? 'Nothing is running · no tasks in this repo yet' : `Nothing is running · ${finishedSaid(rows)}`}${goalsSaid}`;
   return `${counts.join(' · ')}${goalsSaid} · #${head.id} ${titleOf(head.id, o.store) || 'planned work'}`;
 };
 
@@ -265,15 +265,15 @@ export const fleetText = (o: Pick<FrontOptions, 'fleet'>): string => {
  *  shadow read as full-auto in force (R20 pass 6 review; R7). The client draws the bare word in places that do not
  *  come through here — the status bar's dial item and the new-task dialog's `runs on … · full-auto` — and those
  *  still say full-auto in shadow; they are the ui's to carry (R20 pass 6, second review, routed). */
-export const modeText = (o: Pick<FrontOptions, 'tasks'>, choices = false): string => dialSaid(`mode ${o.tasks.profile()}${choices ? ` · ${PROFILES.join(' · ')}` : ''}`, o.tasks.shadow());
+export const modeText = (o: Pick<FrontOptions, 'tasks'>, choices = false): string => dialSaid(`Mode: ${o.tasks.profile()}${choices ? ` · ${PROFILES.join(' · ')}` : ''}`, o.tasks.shadow());
 
 /** Where the chat and the tasks run, in the overview's few words (walk 3, 2026-11-28, the owner: "show only whats
  *  needed"): the long sentence with the pool's whole reason is `modelText`, kept for `/status details` and a question. */
 const whereShort = (o: Pick<FrontOptions, 'tasks'>, front: Front): string => {
   const here = names(o.tasks.adapters());
   const not = here === '' ? o.tasks.notHere() : null;
-  const tasks = not === null ? `tasks: ${here === '' ? 'nothing ready here' : here}` : not.why === NOT_A_REPO ? `tasks: ${FIRST_TASK}` : `tasks: ${not.why}`;
-  return `chat: ${chatName(front)} · ${tasks}`;
+  const tasks = not === null ? `Tasks: ${here === '' ? 'nothing ready here' : here}` : not.why === NOT_A_REPO ? `Tasks: ${FIRST_TASK}` : `Tasks: ${not.why}`;
+  return `Chat: ${chatName(front)} · ${tasks}`;
 };
 
 /** The day's usage in one phrase (walk 3: the overview's spend row ran to three rows of all-time totals and turns
@@ -285,7 +285,7 @@ const todayShort = (o: Pick<FrontOptions, 'store'>, now: number = Date.now()): s
   const cache = rows.value.reduce((n, r) => n + r.cacheRead + r.cacheWrite, 0);
   const billed = spentToday(o.store, now);
   const used = rows.value.length === 0 ? 'nothing used yet' : `${humanTokens(tokens)} tokens${cache === 0 ? '' : ` + ${humanTokens(cache)} cache`}${billed > 0 ? ` · $${billed.toFixed(USD_DECIMALS)} billed` : ''}`;
-  return `today: ${used} · /status details for more`;
+  return `Today: ${used} · /status details for more`;
 };
 
 /** **The overview is what this user needs now, in at most four rows** (walk 3, 2026-11-28, the owner, marked
@@ -308,7 +308,7 @@ const readyText = (o: FrontOptions): readonly string[] => {
   const done = (goals.ok ? goals.value : []).filter((g) => g.state === 'done').map((g) => g.id);
   const all = [...ready, ...done];
   const first = all[0];
-  return first === undefined ? [] : [`ready to merge: ${all.join(', ')} · /merge ${first.replace(/^#/u, '')}`];
+  return first === undefined ? [] : [`Ready to merge: ${all.join(', ')} · /merge ${first.replace(/^#/u, '')}`];
 };
 
 /** **A line is answered from Briefy's own state only when it can mean nothing else** (2026-10-01). The filter

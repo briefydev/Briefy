@@ -163,7 +163,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
       return taken.ok ? taken.value : dialSaid(taken.error, o.tasks.shadow());
     }
     // Read after the move: the state is derived from the dial, so this is where the repo stands now.
-    return dialSaid(`mode ${wanted}`, o.tasks.shadow());
+    return dialSaid(`Mode: ${wanted}`, o.tasks.shadow());
   },
   '/budget': (o, _front, rest) => budgetText(o, rest[0] ?? ''),
   // **What `/board` and `/cost` folded into** (pass 4 §1). The board's own listing is gone with the command: the

@@ -1280,16 +1280,16 @@ describe('slash commands', () => {
   it.each([
     ['e65-01', 'what model are you running on?', 'chat:'],
     ['e65-02', 'how much have we spent', 'tokens over'],
-    ['e65-03', 'what mode are you in', 'mode full-auto'],
+    ['e65-03', 'what mode are you in', 'Mode: full-auto'],
     ['e65-04', "what's running", 'tokens over'],
     ['e65-05', 'which model is answering me', 'chat:'],
-    ['e65-06', 'what are your permissions set to', 'mode full-auto'],
+    ['e65-06', 'what are your permissions set to', 'Mode: full-auto'],
     ['e65-07', 'anything running?', 'tokens over'],
     ['e65-08', 'what are you doing?', 'tokens over'],
     ['e65-09', 'status', 'tokens over'],
     ['e65-10', "what's going on?", 'tokens over'],
     ['spend punctuation', 'how much have we spent?', 'tokens over'],
-    ['mode punctuation', 'what mode are you in?', 'mode full-auto'],
+    ['mode punctuation', 'what mode are you in?', 'Mode: full-auto'],
   ])('answers what model it is running on from its own state, not from the model — %s: %s', async (_id, question, answer) => {
     const front = await bootedAt(await tempRepo());
     const kinds = kindsOf(front);
