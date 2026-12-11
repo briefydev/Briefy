@@ -141,13 +141,15 @@ describe('the dock in the reference CLI’s grammar', () => {
     expect(reply[1]?.bold).not.toBe(true);
   });
 
-  it.each([[120, 40], [80, 24]])('fills the composer through its top and bottom edges at %ix%i', (columns, rows) => {
+  // No ground of its own (the owner, 2026-12-11): its lines run through the middle of their rows, so a fill under the
+  // whole box stood half a row past both lines on a darker room. Here the room is the terminal's own: nothing painted.
+  it.each([[120, 40], [80, 24]])('draws the composer\'s edges on the room\'s own ground at %ix%i', (columns, rows) => {
     const view = cockpitFrom(framed(columns, rows));
     const painted = cockpitScreen(view).rows.flatMap((row) => paintRow(row, LOOK));
     for (const corner of ['╭', '╰']) {
       const edge = painted.find((span) => span.text.includes(`${corner}─`));
       expect(edge).toBeDefined();
-      expect(edge?.bg).toBe('#1f1e2e');
+      expect(edge?.bg).toBeUndefined();
     }
   });
 
@@ -162,7 +164,8 @@ describe('the dock in the reference CLI’s grammar', () => {
     expect(edgeOf(`╰${FOOT_120}`)?.color).toBe(paintOf(LOOK, 'track').color);
     expect(edgeOf(`╰${FOOT_120}`)?.color).not.toBe(paintOf(LOOK, 'raised').color);
     const hint = painted.find((l) => l.some((span) => span.text.includes(PLACEHOLDER))) ?? [];
-    expect(hint.find((span) => span.text.includes(PLACEHOLDER))).toMatchObject({ color: '#848c88', bg: '#1f1e2e' });
+    const placeholder = hint.find((span) => span.text.includes(PLACEHOLDER));
+    expect([placeholder?.color, placeholder?.bg]).toEqual(['#848c88', undefined]);
     const bar = (painted.at(-1) ?? []).filter((span) => span.text.trim() !== '' && !'│└┘'.includes(span.text.trim()));
     // The owner, 2026-09-24: the mode and the model in the theme's own colour; every other word the one dim step.
     const warm = paintOf(LOOK, 'accent').color;
