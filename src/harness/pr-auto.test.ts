@@ -54,6 +54,14 @@ const door = (said: Publishing | null): PublishingDoor & { readonly kept: Publis
   return { kept, now: () => Promise.resolve(now), keep: (w) => { kept.push(w); now = w; return Promise.resolve(); } };
 };
 
+/** A task ready to merge in a repo on GitHub, on full-auto, with the choice of how work goes there held by `publishing`. */
+const onTheRoad = async (publishing: ReturnType<typeof door>) => {
+  const r = await readyTask();
+  onGitHub(r.repo);
+  const bus = createBus(), asker = createAsker(bus);
+  return { r, asker, ...fullAuto(r, { asker, bus, publishing }) };
+};
+
 describe('the full-auto road', () => {
   // The owner, 2026-12-11: an outside test saw full-auto push, open a PR and merge on GitHub unasked. Asked once per repo.
   it.each([
@@ -61,10 +69,8 @@ describe('the full-auto road', () => {
     { answer: 'open PRs', kept: ['pr'], pr: true, ok: true },
     { answer: 'later, maybe', kept: [], pr: false, ok: false },
   ])('asks before the first push how work goes to GitHub, and on "$answer" keeps $kept', async ({ answer, kept, pr, ok: done }) => {
-    const r = await readyTask();
-    onGitHub(r.repo);
-    const bus = createBus(), asker = createAsker(bus), publishing = door(null);
-    const { road, asked } = fullAuto(r, { asker, bus, publishing });
+    const publishing = door(null);
+    const { r, asker, road, asked } = await onTheRoad(publishing);
     try {
       const merged = road.merge(r.id, {});
       await vi.waitFor(() => { expect(asker.pending().map((c) => c.options)).toEqual([['open PRs', 'merge', 'keep local']]); });
@@ -78,10 +84,7 @@ describe('the full-auto road', () => {
   });
 
   it('asks nothing where the repo said already', async () => {
-    const r = await readyTask();
-    onGitHub(r.repo);
-    const bus = createBus(), asker = createAsker(bus);
-    const { road, asked } = fullAuto(r, { asker, bus, publishing: door('pr') });
+    const { r, asker, road, asked } = await onTheRoad(door('pr'));
     try {
       expect((await road.merge(r.id, {})).ok).toBe(true);
       expect([asker.pending(), asked.some((a) => a.startsWith('pr create'))]).toEqual([[], true]);

@@ -216,7 +216,7 @@ export const rolesIn = (config: Pick<Config, 'roles'>, folder: string): Readonly
 };
 
 /** The ways full-auto's finished work can go, as `/github` takes them, and what each does. */
-export const PUBLISHING = ['pr', 'merge', 'local'] as const;
+const PUBLISHING = ['pr', 'merge', 'local'] as const;
 export type Publishing = (typeof PUBLISHING)[number];
 export const PUBLISHING_SAID: Readonly<Record<Publishing, string>> = {
   pr: 'push and open a PR; you merge it',
@@ -227,7 +227,7 @@ export const PUBLISHING_SAID: Readonly<Record<Publishing, string>> = {
 export const PUBLISHING_ASK = 'How should full-auto send finished work to GitHub from this repo? Asked once — /github changes it.';
 export const PUBLISHING_ANSWERS: Readonly<Record<string, Publishing>> = { 'open PRs': 'pr', merge: 'merge', 'keep local': 'local' };
 /** A folder's word on publishing, or null where it has not said one this build knows. */
-export const publishingIn = (config: Pick<Config, 'publishing'>, folder: string): Publishing | null => PUBLISHING.find((w) => w === config.publishing[folder]) ?? null;
+const publishingIn = (config: Pick<Config, 'publishing'>, folder: string): Publishing | null => PUBLISHING.find((w) => w === config.publishing[folder]) ?? null;
 
 /** The owner's word for one folder, kept as a word — every other folder's as it was. */
 export const ownCallsKept = (config: Pick<Config, 'ownCalls'>, folder: string, said: OwnCallsWord): Pick<Config, 'ownCalls'> => ({ ownCalls: { ...config.ownCalls, [folder]: said } });
