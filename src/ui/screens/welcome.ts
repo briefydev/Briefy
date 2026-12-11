@@ -19,7 +19,7 @@ export const WELCOME: readonly Welcome[] = [
 ];
 
 /** What the first open says of the dial a new folder starts on (`shadow.ts DEFAULT_PROFILE`, README "Get started"). */
-export const FULL_AUTO = 'a new folder starts on full-auto: done work merges unasked, on GitHub as a push, a PR and its merge · ⇧⇥ changes it';
+export const FULL_AUTO = 'a new folder starts on full-auto · before its first push it asks how done work goes to GitHub · ⇧⇥ changes it';
 
 /** The welcome card (Zellij's rule: one question, Enter takes the default): what is already ready, and the one
  *  choice — watch the dry run, or skip it. Nothing is asked that a default can answer. Its two keys are offered only

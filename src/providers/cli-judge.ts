@@ -80,6 +80,27 @@ const MODEL_REFUSED = /model/iu;
 /** The seams a test sets: where the CLI is, its version, and the spawn. */
 type Seams = { readonly find?: () => Promise<string | null>; readonly version?: (bin: string) => Promise<Result<string, string>>; readonly print?: typeof printOnce };
 export type CliAsk = { readonly system: string; readonly prompt: string; readonly ms: number };
+
+const said = z.object({ is_error: z.boolean().optional(), result: z.string().optional() });
+/** What a failed print run said — its own result line where it gave one ("Not logged in · Please run /login") — or
+ *  null for a clean answer. */
+const failedWords = (p: Printed): string | null => {
+  const r = (() => { try { return said.safeParse(JSON.parse(p.out)).data; } catch { return undefined; } })();
+  if (p.code === 0 && r?.is_error !== true) return null;
+  const words = (r?.result ?? p.err.trim()).slice(0, SAID_CHARS);
+  return words === '' ? `the CLI ended ${String(p.code)}` : words;
+};
+/** **One word from the installed CLI on its own login** (prove before ready, 2026-12-11): the judge's door, asked a
+ *  question any model answers, with a short system prompt of its own (measured: about a third of the CLI's own prompt's
+ *  cost). How long the answer took, or what the CLI said — a signed-out CLI says "Not logged in" in 12 ms. */
+export const cliAnswers = async (model: string | null, ms: number, o: Pick<Seams, 'find' | 'print'> = {}): Promise<Result<number, string>> => {
+  const bin = await (o.find ?? (() => onPathAsync('claude')))();
+  if (bin === null) return err('CLI not installed');
+  const started = Date.now();
+  const p = await (o.print ?? printOnce)(bin, ['-p', ...(model === null ? [] : ['--model', model]), '--tools', '', '--max-turns', '1', '--no-session-persistence', '--output-format', 'json', '--system-prompt', 'Reply with the single word ok.', '--setting-sources', 'user', '--strict-mcp-config'], 'ok?', ms);
+  const failed = failedWords(p);
+  return failed === null ? ok(Date.now() - started) : err(failed);
+};
 export const cliJudge = (o: Seams = {}): { readonly ask: (q: CliAsk) => Promise<Result<string, string>>; readonly spent: () => JudgeSpent | null } => {
   let spent: JudgeSpent | null = null;
   const print = o.print ?? printOnce;

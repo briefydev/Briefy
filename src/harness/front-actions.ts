@@ -105,12 +105,10 @@ export const later = (kind: TurnKind, input: string): boolean => {
 /** The task or goal a command names, as the commands take one: `5` of `/merge #5`. */
 const namedIn = (input: string): string => TASK_WORD.exec(input.trim().split(/\s+/u)[1] ?? '')?.[1] ?? '';
 
+/** What a kept command names, and the store's row of it: none where no task or goal has that id. */
+const rowNamed = (store: Pick<Store, 'task' | 'goal'>, input: string): { readonly id: string; readonly row: ReturnType<Store['task'] | Store['goal']> } => { const id = namedIn(input); return { id, row: isGoalId(id) ? store.goal(id) : store.task(id) }; };
 /** Whether what a kept command names has merged: one cut after it landed is not run again. */
-const merged = (store: Pick<Store, 'task' | 'goal'>, input: string): boolean => {
-  const id = namedIn(input);
-  const row = isGoalId(id) ? store.goal(id) : store.task(id);
-  return row.ok && row.value?.state === 'merged';
-};
+const merged = (store: Pick<Store, 'task' | 'goal'>, input: string): boolean => { const { row } = rowNamed(store, input); return row.ok && row.value?.state === 'merged'; };
 
 /** How a command taken for later ended, as one line of news — or nothing, for a task or a goal it merged: that
  *  `task.merged` or `goal.merged` is news already (`front-wake.ts mergedLine`), and the same landing would be said twice
@@ -276,6 +274,8 @@ export const createLater = (actions: Pick<Actions, 'line'>, l: Later): Taken => 
   };
   return {
     take: async (input, door, answer) => {
+      // A merge of nothing is said at once (outside test, 2026-12-11): queued behind another, `/merge 999` read "taken", exit 0.
+      const { id: named, row } = rowNamed(l.store, input); if (row.ok && row.value === null) return err(isGoalId(named) ? `no goal ${named}` : `no task #${named}`);
       const id = randomUUID();
       const kept = l.store.keepLater(id, l.repo, input);
       if (!kept.ok) return err(`${input.trim()} was not taken: could not save it for restart — ${kept.error.message}`);

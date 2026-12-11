@@ -186,7 +186,7 @@ describe('a room whose CLI shows its login screen anyway', () => {
 
 // Task row 111: Codex's sign-in is Briefy's OK on your plan — the terminal's line said "isn't signed in" to someone signed in to it.
 describe('picking a CLI whose sign-in is Briefy’s OK on a plan', () => {
-  const PLAN = { command: 'briefy', args: ['login', 'chatgpt', '--no-restart'], plan: 'your ChatGPT plan' };
+  const PLAN = { command: 'briefy', args: ['login', 'chatgpt'], plan: 'your ChatGPT plan' };
   const ON_PLAN = { ...WAITS, signIn: PLAN };
   const WHY = 'Codex runs here on your ChatGPT plan, not on its own login — allow it once, in your browser; every agent uses it after';
 

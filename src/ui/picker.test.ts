@@ -4,6 +4,7 @@
 // picking a worker model left the mark where it already was. The dialog closed on the pick, so the saved state
 // was only visible on reopening. And the title said `worker` while the keys were still answering for the front,
 // because the title read `roleAt(pickFor)` and the keys read `pickTarget`.
+import { LOCAL_OFFER } from './derive.js';
 import { searchedPicker } from './picker-search.js';
 import { describe, expect, it } from 'vitest';
 import { planFrame } from './screens/frame.js';
@@ -105,13 +106,14 @@ describe('what a row says about where its model comes from (2026-09-16: every mo
       { id: 'v:small', model: 'small', mark: '✳', short: 'small', quota: 'plan', priced: false, selected: true },
       { id: 'k:luna', model: 'luna', mark: '⬢', short: 'luna', quota: 'api', priced: true, selected: false },
     ]);
-    expect(lines.map((l) => l.trimEnd())).toEqual([' your plans', expect.stringMatching(/small ✔\s+✳$/u), '', ' API keys', expect.stringMatching(/luna\s+⬢$/u)]);
+    // …and, with no model on this machine listed, the one row that says how to get one (outside first-run test, 2026-12-11).
+    expect(lines.map((l) => l.trimEnd())).toEqual([' your plans', expect.stringMatching(/small ✔\s+✳$/u), '', ' API keys', expect.stringMatching(/luna\s+⬢$/u), '', ' on this machine · free', expect.stringMatching(/Ollama · get a model on this machine$/u)]);
   });
 
   it('a heading is nobody’s row: a press on it picks nothing', () => {
     const f = frameInput();
     const modal = modalsOf({ ...f, fronts: list(), ui: { ...f.ui, picking: true, pickFor: 0, pick: -1 } }, WIDTHS).at(-1);
-    expect(modal?.picks).toEqual([null, 0, 1]);
+    expect(modal?.picks).toEqual([null, 0, 1, null, null, 2]);
   });
 
   it('a model the price table has not met, on a key, says so rather than inventing a number', () => {
@@ -146,8 +148,8 @@ describe('what a pick sends', () => {
 
 describe('public installed-CLI status', () => {
   it.each([
-    { legacyIndex: 1, knownIndex: 0, headings: [' installed CLIs', ' your plans'], picks: [null, 0, null, null, 1] },
-    { legacyIndex: 0, knownIndex: 1, headings: [' your plans', ' installed CLIs'], picks: [null, 0, null, null, 1] },
+    { legacyIndex: 1, knownIndex: 0, headings: [' installed CLIs', ' your plans'], picks: [null, 0, null, null, 1, null, null, 2] },
+    { legacyIndex: 0, knownIndex: 1, headings: [' your plans', ' installed CLIs'], picks: [null, 0, null, null, 1, null, null, 2] },
   ])('preserves each mixed-metadata group and selectable row (legacy index: $legacyIndex)', ({ legacyIndex, knownIndex, headings, picks }) => {
     const base = list();
     const [first, legacy] = base.fronts;
@@ -239,7 +241,15 @@ describe('your own API keys in the picker', () => {
     const lines = picker(0, fronts).lines;
     expect(lines.some((l) => l.includes('+ First API key'))).toBe(true);
     expect(lines.some((l) => l.includes('Second API key') && l.includes('off · ↵ turns it on'))).toBe(true);
-    expect(lines.some((l) => l.includes('Third API key'))).toBe(false);
+    expect(lines.some((l) => l.includes('+ Third API key') || l.includes('Third API key off'))).toBe(false);
+  });
+
+  // An outside review, 2026-12-11: a key in your shell wins over a pasted one, as each vendor's CLI lets it — so the
+  // picker says which is used, over the rows that run on it.
+  it('names over the API rows a key that comes from your shell, and nothing more for one you pasted', () => {
+    const heading = (k: NonNullable<FrontListResult['keys']>): string | undefined => picker(0, list({ keys: k })).lines.find((l) => l.startsWith(' API keys'))?.trimEnd();
+    expect(heading(keys)).toBe(' API keys · Third API key from your shell');
+    expect(heading([{ vendor: 'v1', name: 'First API key', state: 'none', source: '' }, { vendor: 'v3', name: 'Third API key', state: 'on', source: 'sealed' }])).toBe(' API keys');
   });
 
   // 2026-11-27: a key its vendor refuses read `on` on every surface for two weeks, while every call on it failed.
@@ -267,9 +277,12 @@ describe('your own API keys in the picker', () => {
 
   it('walks onto them with the arrows and round to the top', () => {
     const down = (pick: number): readonly Command[] => pickerKey(keyContext({ fronts, key: { ...NO_KEYS, downArrow: true }, ui: { ...keyContext().ui, picking: true, pickFor: 0, pick } }));
-    const last = fronts.fronts.length + 1;
+    // The last is the model on this machine, offered after the keys (2026-12-11); Enter on it says how to get one.
+    const last = fronts.fronts.length + 2;
     expect(down(last - 1)).toEqual([{ type: 'patch', patch: { pick: last } }]);
     expect(down(last)).toEqual([{ type: 'patch', patch: { pick: 0 } }]);
+    expect(press(last)).toEqual([{ type: 'say', text: `a model on this machine: ${LOCAL_OFFER.steps}` }]);
+    expect(LOCAL_OFFER.steps).toContain('`ollama pull` a model');
   });
 });
 
@@ -325,13 +338,15 @@ it('heads each installed CLI’s models with its name, and no row repeats what i
   ] });
   const drawn = (list: typeof fronts, to = 0): readonly string[] => picker(to, list).lines.map((l) => l.trimEnd().replace(/\s+/gu, ' '));
   // One CLI's models at a time: the one you are on (the owner: "i select [one] then i am able to select both … why?").
-  expect(drawn(fronts)).toEqual([' installed CLIs', ' ❯ 1. Acme ✔ max plan', ' 2. Codex ChatGPT plan', '', ' Acme models', ' 3. big-5']);
+  expect(drawn(fronts)).toEqual([' installed CLIs', ' ❯ 1. Acme ✔ max plan', ' 2. Codex ChatGPT plan', '', ' Acme models', ' 3. big-5', '', ' on this machine · free', ' 4. Ollama · get a model on this machine']);
   const other = { ...fronts, fronts: fronts.fronts.map((x) => ({ ...x, selected: x.id === 'codex-native-thread:cli' })) };
-  expect(drawn(other)).toEqual([' installed CLIs', ' 1. Acme max plan', ' ❯ 2. Codex ✔ ChatGPT plan', '', ' Codex models', ' 3. gpt-6.1-sol']);
+  expect(drawn(other)).toEqual([' installed CLIs', ' 1. Acme max plan', ' ❯ 2. Codex ✔ ChatGPT plan', '', ' Codex models', ' 3. gpt-6.1-sol', '', ' on this machine · free', ' 4. Ollama · get a model on this machine']);
   // A digit takes the row drawn there, by its place in the whole list; a search reads every row.
   const f = frameInput();
   expect(pickerKey(keyContext({ fronts: other, input: '3', ui: { ...f.ui, picking: true, pickFor: 0, pick: -1 } }))).toEqual([{ type: 'pick', index: 3, role: 'front' }]);
   expect(searchedPicker(other, 'big', 'front').indexes).toEqual([2]);
+  // The model on this machine is drawn 4th and taken by 4 (2026-12-11).
+  expect(pickerKey(keyContext({ fronts: other, input: '4', ui: { ...f.ui, picking: true, pickFor: 0, pick: -1 } }))).toEqual([{ type: 'say', text: `a model on this machine: ${LOCAL_OFFER.steps}` }]);
   // For a role that spawns, a CLI whose own row is chat only keeps its models listed: they are the only way to it.
   expect(drawn(fronts, tab('worker')).filter((l) => l.endsWith('models'))).toEqual([' Codex models']);
 });

@@ -121,7 +121,7 @@ describe('a room’s CLI on its own login screen', () => {
   // Task row 106: each sign-in its vendor's own way — Claude Code's own `claude auth login`, and for Codex Briefy's own Sign
   // in with ChatGPT, consented once in your browser (Codex's own `auth.json` is never read now).
   it('is signed in its vendor’s own way, as you: Claude Code’s own login, Briefy’s Sign in with ChatGPT for Codex', () => {
-    expect([codex?.args.slice(-3), codex?.headless]).toEqual([['login', 'chatgpt', '--no-restart'], undefined]);
+    expect([codex?.args.slice(-2), codex?.headless]).toEqual([['login', 'chatgpt'], undefined]);
     expect([first?.args, first?.headless]).toEqual([['auth', 'login'], undefined]);
   });
 

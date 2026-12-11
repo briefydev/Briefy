@@ -129,7 +129,9 @@ your line
 The reviewer must treat a concrete way around a requested guard as must-fix, even when it is rare. Its one independent check should target an input or lifecycle state the worker did not cover, prefer a concrete finding, and test the production caller when the request is end to end. The check source names the request sentence it tests; speculative risks and missing tests alone remain notes.
 
 - **Done means your checks pass.** They are read from `.briefy.json`, or detected; `/checks` shows them and
-  `/checks write` declares them. A standalone task's check commands are read at the tip of the branch it lands on, so
+  `/checks write` declares them. Detection reads project files, not CI: `/checks ci` has your agent read the CI and
+  declare what it runs, each check in a form that only reports (`ruff check --no-fix`, `prettier --check`), and the
+  task's own gate runs them before they land. A standalone task's check commands are read at the tip of the branch it lands on, so
   its worker cannot change them by editing `.briefy.json`; a task of planned work, or one with no landing branch,
   reads them at the commit it started from. Where there are none, the checks found in the task's own copy of the repo
   (such as a new `test` script) are run. The scripts a command calls are the worker's copy: where a check runs
@@ -203,8 +205,10 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   also land work: on that default, or once you switch it back on for a repo after moving the dial (↵ on full-auto in the dial, or `/mode full-auto` typed yourself;
   no card asks, and the chat, an agent or a script only moves the dial), Briefy merges a worker's task or planned work by
   itself when its checks and review pass; until then finished work waits for your `/merge`. With `origin` on GitHub,
-  `gh` signed in and the merge queue off, it pushes the branch, opens a pull request and merges that on GitHub, unless
-  branch protection holds it; say `never push` first and it merges only on your machine.
+  `gh` signed in and the merge queue off, it asks once, before the repo's first push, how finished work goes out: `pr`
+  opens pull requests that you merge, `merge` also merges them on GitHub once GitHub's own CI is green (never with no CI,
+  and never past branch protection), and `local` merges only on your machine. `/github pr|merge|local` changes it and
+  `briefy doctor` shows it; say `never push` and it merges only on your machine.
   `/effort low…max` trades speed for care. `/tests on` has another model write failing tests before a
   worker builds (off by default). `/review off` skips the review.
 - **Steer while it runs.** For **Add rate limiting to the upload route** (#3), use `/tell 3 <words>`, `/pause 3`,
@@ -274,15 +278,20 @@ or `TERM_PROGRAM` is missing. Terminal.app keeps its 256-colour palette and read
 `NO_COLOR` and explicit `BRIEFY_CAPS` choices still apply. Inside tmux or screen, colour depth follows
 the multiplexer’s `TERM` and `COLORTERM` rather than an inherited Ghostty name.
 
-**Logins stay theirs.** Each CLI keeps its own login: Briefy never reads, copies or forwards one. An API key you give
+**Logins stay theirs.** Each CLI keeps its own login: Briefy never reads, copies or forwards one. It asks the CLI whether it
+is signed in when you pick it and when a task starts, so a new sign-in needs no restart. An API key you give
 Briefy (`/key`) is sealed on this machine and normally reaches an agent as a placeholder, swapped in at Briefy's own door.
+A key exported in your shell is handed to Briefy by the next `briefy` you open there, and wins over a pasted one, as
+each vendor's own CLI lets it; the picker, `/models` and `briefy doctor` say which key is in use. A shell that sends a
+vendor's calls to another server (its `*_BASE_URL` variable) hands that key to no one.
 Cursor rooms receive your key through the CLI's documented `CURSOR_API_KEY`; the CLI handles authentication, and Briefy
 masks the key in terminal recordings, frames and room news.
 Codex can run on your ChatGPT plan through OpenAI's Sign in with ChatGPT (`briefy login chatgpt`). The browser page says Briefy has
 your plan only once OpenAI has issued the token. Where OpenAI turns the sign-in down, Briefy asks once more in the same
 tab, as OpenAI's page for apps says to, and OpenAI's page then says why: a plan that apps may not use (a Free plan, when
 this was tried) ends there, and nothing is kept. Local models on
-Ollama and any OpenAI-compatible server (`/model add <name> <url>`) work too. `/model` opens the picker, one
+Ollama and any OpenAI-compatible server (`/model add <name> <url>`) work too; they answer the chat, not workers. Until
+Ollama lists a pulled model, Briefy's picker ends with one row that says how to get one. `/model` opens the picker, one
 tab per role; `/models` prints every model and what each role runs on, including the model smaller tasks run on;
 `/role reviewer <model>` changes one.
 

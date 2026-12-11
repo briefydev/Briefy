@@ -9,8 +9,9 @@ import type { FrameInput } from './frame.js';
 
 /** Before the daemon has listed the CLIs on this machine. */
 export const READING = 'reading the agent CLIs on this machine…';
-/** It listed none: nothing here can sign an agent in yet (task row 106 — seen live on a home with no login). */
-export const NONE_HERE = `no agent can start here yet — sign in with ${SIGN_IN_SHORT}, then \`briefy restart\` · \`briefy doctor\` says what it found`;
+/** It listed none: nothing here can sign an agent in yet (task row 106 — seen live on a home with no login). Open again, the
+ *  form asks the daemon anew (`engine/room-open.ts offered`), which finds a CLI installed or signed in since: no restart. */
+export const NONE_HERE = `no agent can start here yet — sign in with ${SIGN_IN_SHORT}, then open this again · \`briefy doctor\` says what it found`;
 
 /** A key is drawn as dots, as `/room login`'s card echoes it. */
 export const MASK = '•';

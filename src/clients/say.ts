@@ -107,6 +107,32 @@ const FAILED_EXIT = 1;
 /** A call that failed, by whether the daemon is still there. */
 const failedExit = (error: string): number => (error.startsWith(DISCONNECTED) ? UNREACHABLE_EXIT : FAILED_EXIT);
 
+/** **A failure in the shape asked for** (outside test, 2026-12-11): under `--json` a line no model could answer said
+ *  plain words on stderr and nothing on stdout, so a program read no answer at all. The words still go to stderr. */
+const failedSaid = (d: Pick<Deps, 'out' | 'fail'>, a: Pick<SayArgs, 'json'>, error: string, exit: number = failedExit(error)): number => {
+  d.fail(error);
+  if (a.json) d.out(JSON.stringify(sayJson({ text: error, task: null, status: exit === UNREACHABLE_EXIT ? 'unreachable' : 'failed', branch: '', sha: '', card: null })));
+  return exit;
+};
+
+/** **A card the line's own turn stops on ends the say** (outside test, 2026-12-11): the first line in a new folder asked
+ *  which CLI chats, and `say` sat on that card with no word and no end. A card of this repo's chat — one no task or goal
+ *  holds — is said with where it is answered, and stays open in briefy; the turn goes on there once it is. */
+const orCard = async (c: Holder, repo: string, turn: ReturnType<typeof runTurn>): Promise<Awaited<ReturnType<typeof runTurn>> | Said> => {
+  let off = (): void => undefined;
+  const card = new Promise<Said>((resolve) => {
+    off = c.onEvent((e) => {
+      if (e.type !== 'question.asked' || e.taskId !== undefined || e.goalId !== undefined || e.repo !== repo) return;
+      resolve({ text: e.text, task: null, status: 'asked', branch: '', sha: '', card: { questionId: e.questionId, text: e.text, options: e.options, ...(e.kind === undefined ? {} : { kind: e.kind }) } });
+    });
+  });
+  try {
+    return await Promise.race([turn, card]);
+  } finally {
+    off();
+  }
+};
+
 /** Every way a `say` ends, as its exit code — the old meanings kept: 0 answered or done, 1 failed or a card. */
 const EXIT: Readonly<Record<Said['status'], number>> = { answered: 0, done: 0, failed: FAILED_EXIT, asked: FAILED_EXIT, paused: PAUSED_EXIT, unreachable: UNREACHABLE_EXIT, working: TIMEOUT_EXIT };
 
@@ -179,10 +205,7 @@ const spoken = (s: Said | Quit, o: Saying & { readonly task: string | null }): n
 /** What became of the line sent under `ref`: said, and the task it filed waited on where `--wait` asks for that. */
 const lookedUp = async (c: Holder, ref: string, o: Saying): Promise<number> => {
   const row = await askedAbout(c, ref);
-  if (!row.ok) {
-    o.d.fail(row.error);
-    return FAILED_EXIT;
-  }
+  if (!row.ok) return failedSaid(o.d, o.a, row.error, FAILED_EXIT);
   const going = goingOf(row.value.filed, row.value.goal, row.value.tasks);
   if (o.a.wait && row.value.phase === 'answered' && going.task !== null) return spoken(await afterTurn(c, { text: row.value.answer, ...going }, o), { ...o, task: going.task });
   o.d.out(o.a.json ? JSON.stringify(row.value) : requestWords(row.value));
@@ -192,25 +215,24 @@ const lookedUp = async (c: Holder, ref: string, o: Saying): Promise<number> => {
 /** `briefy say`, end to end: connect, attach here, the bare answer or the turn, the wait; what was said goes to
  *  `out`, the exit code comes back. `--json` is a program's whatever its streams are: no card is drawn for it, and
  *  no bare line answers one. */
+/** The line sent: answered bare at a terminal where it can be, else its turn — or the card that turn stopped on. */
+const sentLine = async (c: Holder, o: Saying, at: { readonly folder: string; readonly repo: string }): Promise<Awaited<ReturnType<typeof runTurn>> | Said> => {
+  const { a, d } = o;
+  const bare = o.io === undefined || a.task === true ? null : await bareAnswer(c, at.folder, a.line);
+  return bare ?? orCard(c, at.repo, runTurn(c, { input: a.line, via: 'say', ...(a.task === true ? { kind: 'task' as const } : {}), ...(a.requestId === undefined ? {} : { ref: a.requestId }) }, () => openAgain(c, d)));
+};
+
 export const sayLine = async (a: SayArgs, d: Deps): Promise<number> => {
   const client = await d.connect();
-  if (!client.ok) {
-    d.fail(`cannot reach the daemon: ${client.error}`);
-    return UNREACHABLE_EXIT;
-  }
+  if (!client.ok) return failedSaid(d, a, `cannot reach the daemon: ${client.error}`, UNREACHABLE_EXIT);
   const o: Saying = { a, d, io: a.json ? undefined : d.tty };
   return holding(client.value, async (c) => {
     const at = await attachFolder(c, d.cwd);
-    if (!at.ok) {
-      d.fail(at.error);
-      return failedExit(at.error);
-    }
+    if (!at.ok) return failedSaid(d, a, at.error);
     if (a.line === '' && a.requestId !== undefined) return lookedUp(c, a.requestId, o);
-    const first = (o.io === undefined || a.task === true ? null : await bareAnswer(c, at.value.folder, a.line)) ?? (await runTurn(c, { input: a.line, via: 'say', ...(a.task === true ? { kind: 'task' as const } : {}), ...(a.requestId === undefined ? {} : { ref: a.requestId }) }, () => openAgain(c, d)));
-    if (!first.ok) {
-      d.fail(first.error);
-      return failedExit(first.error);
-    }
+    const first = await sentLine(c, o, at.value);
+    if ('status' in first) return spoken(first, { ...o, task: null });
+    if (!first.ok) return failedSaid(d, a, first.error);
     return spoken(await afterTurn(c, first.value, o), { ...o, task: first.value.task });
   });
 };

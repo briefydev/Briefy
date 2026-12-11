@@ -7,21 +7,27 @@ import { bold, c, type Cell } from '../paint/model.js';
 import { inkOf } from '../theme.js';
 import { BLANK, options, quiet, type Option } from './dialog.js';
 import { iconPrefix } from '../paint/icons.js';
+import { KEY_FROM } from '../../providers/shell-keys.js';
 
 /** How a row is paid for. */
 export type Paid = 'plan' | 'local' | 'api';
 
 const HEADING: Readonly<Record<Paid, string>> = { plan: 'your plans', local: 'on this machine · free', api: 'API keys' };
 
-const heading = (paid: Paid, planHeading: string | undefined): string => paid === 'plan' ? planHeading ?? HEADING.plan : HEADING[paid];
+const heading = (paid: Paid, planHeading: string | undefined, apiHeading: string | undefined): string => paid === 'plan' ? planHeading ?? HEADING.plan : paid === 'api' ? apiHeading ?? HEADING.api : HEADING[paid];
+
+/** **The API keys' heading names a key from your shell** (2026-12-11, an outside review): a shell's key wins over a pasted
+ *  one, as each vendor's own CLI lets it, so the picker says which is used rather than leave a bill to surprise. */
+export const apiHeadingOf = (keys: readonly { readonly name: string; readonly state: string; readonly source: string }[] = []): string =>
+  [HEADING.api, ...keys.filter((k) => k.state === 'on' && k.source === 'env').map((k) => `${k.name} ${KEY_FROM.env}`)].join(' · ');
 
 const identified = (rows: readonly (readonly Cell[])[], identity: { readonly id: string; readonly mark: string } | undefined): readonly (readonly Cell[])[] =>
   identity === undefined ? rows : rows.map((row) => row.flatMap((cell) => iconPrefix(cell, identity)));
 
 /** The rows, with a quiet heading where how they are paid for changes, and which option each row stands for. */
-export const groupedRows = (o: { readonly items: readonly Option[]; readonly paid: readonly Paid[]; readonly bar: number; readonly room: number; readonly explanations?: readonly (string | undefined)[]; readonly planHeadings?: readonly (string | undefined)[]; readonly identities?: readonly { readonly id: string; readonly mark: string }[] }): { readonly cells: readonly (readonly Cell[])[]; readonly picks: readonly (number | null)[] } => {
+export const groupedRows = (o: { readonly items: readonly Option[]; readonly paid: readonly Paid[]; readonly bar: number; readonly room: number; readonly explanations?: readonly (string | undefined)[]; readonly planHeadings?: readonly (string | undefined)[]; readonly apiHeading?: string; readonly identities?: readonly { readonly id: string; readonly mark: string }[] }): { readonly cells: readonly (readonly Cell[])[]; readonly picks: readonly (number | null)[] } => {
   const drawn = options(o.items, { bar: o.bar, room: o.room, kind: 'opened' }).map((rows, i) => identified(rows, o.identities?.[i]));
-  const headings = o.paid.map((paid, i) => heading(paid, o.planHeadings?.[i]));
+  const headings = o.paid.map((paid, i) => heading(paid, o.planHeadings?.[i], o.apiHeading));
   const cells: (readonly Cell[])[] = [];
   const picks: (number | null)[] = [];
   drawn.forEach((rows, i) => {

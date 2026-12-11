@@ -56,11 +56,11 @@ describe('the registry is in group order', () => {
   // an MCP host, which have no row menu (g171 waited on #2348, and only ^A X in the client could take it off the board).
   // `/show` came typed, off the menu, on 2026-11-29: a file or folder of the project in the person's Finder — the chat's
   // jailed shell reaches no app, so its act and a typed line share this one way (`harness/show-file.ts`).
-  it('is seventy-three, of which the menu lists fifty-five', () => {
-    expect(COMMANDS).toHaveLength(73);
+  it('is seventy-four, of which the menu lists fifty-five', () => {
+    expect(COMMANDS).toHaveLength(74);
     expect(MENU_COMMANDS).toHaveLength(55);
     // …plus `/exit` and `/clear`, which the client answers itself, for the twenty-five the audit kept.
-    expect(COMMANDS.filter((c) => c.menu === false).map((c) => c.name)).toEqual(['/show', '/use', '/role', '/models', '/pin', '/room', '/remove', '/theme', '/marks', '/context', '/relay', '/chatgpt', '/codex-login', '/own-calls', '/decisions', '/override', '/export', '/dismiss']);
+    expect(COMMANDS.filter((c) => c.menu === false).map((c) => c.name)).toEqual(['/show', '/github', '/use', '/role', '/models', '/pin', '/room', '/remove', '/theme', '/marks', '/context', '/relay', '/chatgpt', '/codex-login', '/own-calls', '/decisions', '/override', '/export', '/dismiss']);
     expect(MENU_COMMANDS.map((c) => c.name)).toContain('/drive');
     // On by default since the owner's decision 1 (2026-11-16); the help says so, and says off is the old way.
     expect(commandNamed('/own-calls')?.help).toBe('For this project — on by default: Briefy’s plan, reviews and final check run in your agents’ own sessions, and its code rules decide permissions, unanswered worker questions, failed-check recourse and review depth without a model call; unsettled permissions ask you or park; off goes back to Briefy’s own separate calls, kept until that way is removed; no argument says where it stands');

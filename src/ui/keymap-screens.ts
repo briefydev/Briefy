@@ -2,7 +2,7 @@
 // store. Pure, like the keymap that routes here: a keypress and the screen in, the commands out.
 import type { FrontListResult } from '../core/rpc.js';
 import { shownRoles } from '../core/roles.js';
-import { keyOffers, pickerBar, pickerRows, pickTarget } from './derive.js';
+import { keyOffers, LOCAL_OFFER, localOffered, pickerBar, pickerRows, pickTarget, type PickerList } from './derive.js';
 import { backToTask, taskModelPicker } from './task-setup.js';
 import type { Command, Focus, KeyContext, Ui } from './keymap.js';
 import { call, patch } from './keymap-cmd.js';
@@ -117,15 +117,17 @@ export const pickerKey = (c: KeyContext): Command[] => {
   return pickerTake(c, list, { bar, indexes: narrowed.indexes, role });
 };
 
-const pickerTake = (c: KeyContext, list: FrontListResult, o: { readonly bar: number; readonly indexes: readonly number[]; readonly role: ReturnType<typeof pickTarget> }): Command[] => {
+const pickerTake = (c: KeyContext, list: PickerList, o: { readonly bar: number; readonly indexes: readonly number[]; readonly role: ReturnType<typeof pickTarget> }): Command[] => {
   const index = c.key.return ? o.bar : OPTION_DIGITS.indexOf(c.input);
   return list.fronts[index] ? [{ type: 'pick', index: o.indexes[index] ?? index, role: o.role }] : keyTaken(list, index);
 };
 
-/** A key the picker offers (task row 109), taken: pasted on its card, or switched on — the picker closes for the card. */
-const keyTaken = (list: FrontListResult, index: number): Command[] => {
+/** A key the picker offers (task row 109), taken: pasted on its card, or switched on — the picker closes for the card. The
+ *  model on this machine, taken, says how to get one: it is a download of gigabytes, so it is yours to start. */
+const keyTaken = (list: PickerList, index: number): Command[] => {
   const offer = keyOffers(list)[index - list.fronts.length];
-  return offer === undefined ? [] : [{ type: 'line', text: `/key ${offer.vendor} ${offer.state === 'off' ? 'on' : 'pick'}` }];
+  if (offer === undefined) return localOffered(list) && index === pickerRows(list) - 1 ? [{ type: 'say', text: `a model on this machine: ${LOCAL_OFFER.steps}` }] : [];
+  return [{ type: 'line', text: `/key ${offer.vendor} ${offer.state === 'off' ? 'on' : 'pick'}` }];
 };
 
 /** Esc on the picker. On the **first-run** picker — no front chosen yet — it keeps the default, and keeping it is

@@ -732,10 +732,11 @@ describe('what boot hands the constructors it wires (R20 pass 6)', () => {
     const b = await counted();
     started(b);
     await b.front.select('remembers:n');
-    // The front was the supervisor: the kept session is the new model's now, and the old model's is closed.
-    expect(sessions).toEqual({ opened: 2, closed: 1 });
+    // The front was the supervisor: the kept session is the new model's now, and the old model's is closed. The pick's
+    // one word (`providers/answers.ts`) opened one more of its own, closed once answered.
+    expect(sessions).toEqual({ opened: 3, closed: 2 });
     await b.front.chooseRole('supervisor', 'unsealed:m');
-    expect(sessions).toEqual({ opened: 2, closed: 2 });
+    expect(sessions).toEqual({ opened: 3, closed: 3 });
     await b.stop();
   });
 
@@ -773,8 +774,10 @@ describe('what boot hands the constructors it wires (R20 pass 6)', () => {
   it('opens nothing at a switch or a role move in a repo whose supervisor was never needed', async () => {
     const b = await counted();
     await b.front.select('remembers:n');
+    // Only the pick's one word, closed once answered: no session is kept for a supervisor nobody needed.
+    expect(sessions).toEqual({ opened: 1, closed: 1 });
     await b.front.chooseRole('supervisor', 'remembers:m');
-    expect(sessions.opened).toBe(0);
+    expect(sessions.opened).toBe(1);
     await b.stop();
   });
 });

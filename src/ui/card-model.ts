@@ -35,7 +35,7 @@ const PERMISSION_SHORT: Readonly<Record<string, string>> = { allow: 'once', alwa
 const LETTER_SHORT: Readonly<Record<string, string>> = { y: 'yes', n: 'no', R: 'reload' };
 /** The verifier's card (fix 5, `harness/recourse.ts`): its three answers by their own letter — `r` retry · `a`
  *  accept · `k` kill — the way a permission's are `y a n`. A digit still takes the row by its place. */
-const VERB_KEYS: Readonly<Record<string, string>> = { retry: 'r', accept: 'a', kill: 'k' };
+const VERB_KEYS: Readonly<Record<string, string>> = { retry: 'r', accept: 'a', kill: 'k', merge: 'm', 'keep local': 'l' };
 
 /** A card that will accept a typed answer: one with a kind of its own, or one that offers no options at all. */
 export const takesWords = (q: Question | null): q is Question => q !== null && (q.kind !== undefined || q.options.length === 0);

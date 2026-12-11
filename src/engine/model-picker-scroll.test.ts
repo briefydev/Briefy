@@ -56,9 +56,11 @@ describe.each([{ cols: 80, rows: 24 }, { cols: 120, rows: 35 }])('a tall model p
     expect(frame().some((row) => row.includes('model-44'))).toBe(false);
     expect(marked(frame())).toBe(true);
     for (let i = 0; i < 30; i += 1) mouse('\u001b[<65;40;8M');
-    expect(s.state().ui.pick).toBe(45);
+    // The last row is the model on this machine, offered where none is listed (2026-12-11).
+    expect(s.state().ui.pick).toBe(46);
     expect(frame().some((row) => row.includes('model-44'))).toBe(true);
     expect(frame().some((row) => row.includes('+ Last API key'))).toBe(true);
+    expect(frame().some((row) => row.includes('Ollama · get a model'))).toBe(true);
     expect(taken).toEqual([]);
     expect(s.state().ui.cockpit).toEqual(paneScroll);
     expect(s.state().extra.fronts?.fronts[0]?.selected).toBe(true);
@@ -71,8 +73,10 @@ describe.each([{ cols: 80, rows: 24 }, { cols: 120, rows: 35 }])('a tall model p
     key({ pageDown: true });
     expect(s.state().ui.pick).toBeGreaterThan(0);
     key({ end: true });
-    expect(s.state().ui.pick).toBe(45);
-    expect(frame().some((row) => row.includes('+ Last API key'))).toBe(true);
+    expect(s.state().ui.pick).toBe(46);
+    expect(frame().some((row) => row.includes('Ollama · get a model') && row.includes('❯'))).toBe(true);
+    key({ upArrow: true });
+    expect(frame().some((row) => row.includes('+ Last API key') && row.includes('❯'))).toBe(true);
     key({ upArrow: true });
     expect(frame().some((row) => row.includes('model-44') && row.includes('❯'))).toBe(true);
     key({ pageUp: true });

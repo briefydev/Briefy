@@ -517,7 +517,7 @@ const mergeOnGreen = async (s: Stand): Promise<readonly string[]> => {
   return s.h.calls.find((call) => call[1] === 'merge') ?? [];
 };
 
-const stand = async (o: { readonly auto?: boolean; readonly rule?: string; readonly answer?: string; readonly workflows?: boolean; readonly beforePr?: (r: Ready) => void } = {}): Promise<Stand & { readonly cards: readonly { readonly text: string }[] }> => {
+const stand = async (o: { readonly auto?: boolean; readonly rule?: string; readonly answer?: string; readonly workflows?: boolean; readonly publishing?: PrWatchDeps['publishing']; readonly beforePr?: (r: Ready) => void } = {}): Promise<Stand & { readonly cards: readonly { readonly text: string }[] }> => {
   const r = await readyTask();
   o.beforePr?.(r);
   const origin = bareOrigin(r.repo);
@@ -537,7 +537,7 @@ const stand = async (o: { readonly auto?: boolean; readonly rule?: string; reado
   if (o.rule !== undefined) r.store.insertMemory({ kind: 'rule', text: o.rule, source: 'test' });
   expect((await prTask({ store: r.store, bus, gh }, r.repo, r.id)).ok).toBe(true);
   const started: string[] = [];
-  const deps: PrWatchDeps = { store: r.store, bus, asker: card.asker, curator: createCurator(r.store, bus, r.repo), cwd: r.repo, repo: r.repo, auto: () => o.auto ?? true, start: (id) => { started.push(id); }, gh, everyMs: 3_600_000 };
+  const deps: PrWatchDeps = { store: r.store, bus, asker: card.asker, curator: createCurator(r.store, bus, r.repo), cwd: r.repo, repo: r.repo, auto: () => o.auto ?? true, start: (id) => { started.push(id); }, gh, everyMs: 3_600_000, ...(o.publishing === undefined ? {} : { publishing: o.publishing }) };
   const watch = createPrWatch(deps);
   return { ...r, bus, h, watch, started, said, cards: card.cards, deps };
 };
@@ -2290,6 +2290,20 @@ describe('the PR watch, on full-auto', () => {
       expect(readPublication(s.store, s.repo, s.id)).toMatchObject({ value: { state: 'creating' } });
       if (change === 'progress') expect(requiredPr(s).answering).toEqual([{ key: 'new-thread', thread: 'new-thread' }]);
     } finally { await news.close(); }
+  });
+
+  // The owner, 2026-12-11: full-auto merges on GitHub only where `/github merge` said so, and only on GitHub's own green.
+  it.each([
+    { said: 'pr', checks: true, merged: false },
+    { said: 'merge', checks: false, merged: false },
+    { said: 'merge', checks: true, merged: true },
+  ] as const)('merges on GitHub where this repo said $said, with a GitHub check $checks: $merged', async ({ said, checks, merged }) => {
+    const s = await stand({ publishing: { now: () => Promise.resolve(said), keep: () => Promise.resolve() } });
+    if (checks) s.h.checks = [{ name: 'test', state: 'pass', url: '' }];
+    await s.watch.tick();
+    expect(s.h.calls.some((c) => c[1] === 'merge')).toBe(merged);
+    if (!merged) expect(s.said.at(-1)).toMatch(/ — merge it when you like · /u);
+    void s.watch.stop();
   });
 
   it('the owner’s "never merge to main" stops it at the open PR', async () => {

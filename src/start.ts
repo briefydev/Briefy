@@ -11,6 +11,7 @@ import { spawnDaemon } from './core/runtime.js';
 import { sleep } from './core/time.js';
 import { daemonBehind } from './pid.js';
 import { connect, type Client } from './ui/client.js';
+import { shellKeysIn } from './providers/shell-keys.js';
 
 const CONNECT_ATTEMPTS = 120;
 const CONNECT_INTERVAL_MS = 250;
@@ -46,8 +47,15 @@ const didNotStart = async (reason: string): Promise<string> => {
 };
 
 /** This machine's daemon, on a socket that looks at the process its pid file names: killed or replaced, the socket is
- *  gone within a second; running but answering nothing, it is busy (`ui/client.ts connect`). */
-export const connectHere = (): Promise<Result<Client, string>> => connect(paths.socket, CLIENT, daemonBehind(paths.pid));
+ *  gone within a second; running but answering nothing, it is busy (`ui/client.ts connect`). Reached, it is handed this
+ *  shell's API keys first (`providers/shell-keys.ts`), so a key exported after the daemon started is the one it uses —
+ *  no restart. A daemon older than the call answers that it does not know it, and nothing else changes. */
+export const connectHere = async (): Promise<Result<Client, string>> => {
+  const reached = await connect(paths.socket, CLIENT, daemonBehind(paths.pid));
+  const keys = shellKeysIn(process.env);
+  if (reached.ok && Object.keys(keys).length > 0) await reached.value.call('keys.shell', keys);
+  return reached;
+};
 
 export const connectOrStart = async (b: Booting = { to: process.stdout }): Promise<Result<Client, string>> => {
   // A home no daemon can be started in is not a daemon that is slow to start, and the wait, the boot line and

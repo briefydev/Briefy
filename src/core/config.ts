@@ -77,6 +77,10 @@ const schema = z.object({
    *  a model call; unsettled permissions ask or park. A word per folder rather than a list, so an `off` said here stays
    *  off now that `OWN_CALLS_DEFAULT` is on; absent, or a word this build does not know, is that default. */
   ownCalls: z.record(z.string(), z.string()).default({}),
+  /** **How full-auto's finished work goes to GitHub**, by folder (the owner, 2026-12-11, after an outside test found it
+   *  pushed, opened a PR and merged unasked): a `Publishing` word, asked once before a repo's first push, changed with
+   *  `/github`, said by `briefy doctor`. Absent is not asked yet; a word this build does not know is too. */
+  publishing: z.record(z.string(), z.string()).default({}),
   /** The owner's one answer to the fast-mode card (asked the first time a folder goes to `low`): `yes` · `no` · ''
    *  while never asked. Fast mode bills usage credits, not the plan, so it is theirs to say — once, for every repo. */
   fastMode: z.string().default(''),
@@ -210,6 +214,20 @@ export const rolesIn = (config: Pick<Config, 'roles'>, folder: string): Readonly
   const [only] = fronts;
   return fronts.size === 1 && only !== undefined ? { front: only } : {};
 };
+
+/** The ways full-auto's finished work can go, as `/github` takes them, and what each does. */
+export const PUBLISHING = ['pr', 'merge', 'local'] as const;
+export type Publishing = (typeof PUBLISHING)[number];
+export const PUBLISHING_SAID: Readonly<Record<Publishing, string>> = {
+  pr: 'push and open a PR; you merge it',
+  merge: 'push, open a PR, and merge it once GitHub CI is green on it (never on no CI)',
+  local: 'merge into your checkout here; nothing is pushed',
+};
+/** The one-time card before a repo's first push (`harness/pr-auto.ts`): its question, and its answers, Enter's first. */
+export const PUBLISHING_ASK = 'How should full-auto send finished work to GitHub from this repo? Asked once — /github changes it.';
+export const PUBLISHING_ANSWERS: Readonly<Record<string, Publishing>> = { 'open PRs': 'pr', merge: 'merge', 'keep local': 'local' };
+/** A folder's word on publishing, or null where it has not said one this build knows. */
+export const publishingIn = (config: Pick<Config, 'publishing'>, folder: string): Publishing | null => PUBLISHING.find((w) => w === config.publishing[folder]) ?? null;
 
 /** The owner's word for one folder, kept as a word — every other folder's as it was. */
 export const ownCallsKept = (config: Pick<Config, 'ownCalls'>, folder: string, said: OwnCallsWord): Pick<Config, 'ownCalls'> => ({ ownCalls: { ...config.ownCalls, [folder]: said } });
@@ -391,4 +409,20 @@ export const featureSaid = async (rest: readonly string[], path: string = paths.
   const saved = await writeConfig(path, (now) => (featureOn(now, name) === (how === 'on') ? null : { off: how === 'on' ? now.off.filter((f) => f !== name) : [...now.off, name] }));
   if (!saved.ok) return err(`${FEATURE_NAMES[name]}: not kept — ${saved.error}`);
   return ok(how === 'on' ? `${FEATURE_NAMES[name]} on` : `${FEATURE_NAMES[name]} off: ${OFF_MEANS[name]} · /settings ${name} on brings it back`);
+};
+
+/** **A folder's word on publishing, read and kept in the file each time** (the owner, 2026-12-11): `/github` and the
+ *  one-time card before a repo's first push both write it, and the daemon's held copy would not see the other's word. */
+export type PublishingDoor = { readonly now: () => Promise<Publishing | null>; readonly keep: (w: Publishing) => Promise<void> };
+export const publishingDoor = (folder: string, path: string = paths.config): PublishingDoor => ({
+  now: async () => publishingIn(await readConfig(path), folder),
+  keep: async (w) => { await writeConfig(path, (c) => ({ publishing: { ...c.publishing, [folder]: w } })); },
+});
+/** `/github [pr|merge|local]`: how full-auto's finished work goes to GitHub from this folder, said and kept. */
+export const githubSaid = async (door: PublishingDoor, rest: readonly string[]): Promise<Result<string, string>> => {
+  const said = rest[0] ?? '', wanted = PUBLISHING.find((w) => w === said);
+  if (said !== '' && wanted === undefined) return err(`no such word: ${said} · /github ${PUBLISHING.join('|')}`);
+  if (wanted !== undefined) await door.keep(wanted);
+  const w = wanted ?? (await door.now());
+  return ok(w === null ? `github: not chosen — asked before the first push · /github ${PUBLISHING.join('|')}` : `github ${w}: ${PUBLISHING_SAID[w]}`);
 };

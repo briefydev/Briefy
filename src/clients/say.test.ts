@@ -299,6 +299,29 @@ describe('briefy say (T26)', () => {
       expect(JSON.parse(r.out[0] ?? '')).toMatchObject({ task: '7', status: 'answered', text: '→ implement #7' });
     }
   });
+
+  // Outside test, 2026-12-11: no model reached, `--json` printed nothing on stdout, only words on stderr.
+  it('a line no model could answer fails in the shape asked for: its words on stderr, and --json a failed status', async () => {
+    const d = daemonOf('never'), calls: string[] = [];
+    const run = (o: { readonly json: boolean }): Promise<Said> => said(d, 'never touch the legacy folder', { ...o, connect: () => Promise.resolve(ok(replying(d, calls, { 'turn.run': () => err('no chat here yet') }))) });
+    expect(await run({ json: false })).toEqual({ code: 1, out: ['! no chat here yet'] });
+    const json = await run({ json: true });
+    expect([json.code, json.out[0], JSON.parse(json.out[1] ?? '')]).toEqual([1, '! no chat here yet', { text: 'no chat here yet', task: null, status: 'failed', branch: '', sha: '' }]);
+  });
+
+  // Outside test, 2026-12-11: the first line in a new folder asked which CLI chats, and `say` sat on that card unsaid.
+  it('a card the line\'s own turn stops on ends the say with where it is answered, exit 1; another repo\'s card does not', async () => {
+    const d = daemonOf('never');
+    const card = { type: 'question.asked', questionId: 'c1', text: 'Which installed CLI should provide chat for this repo?', options: ['First CLI', 'Second CLI'] } as const;
+    const client: Client = { ...d.client, call: (method, params) => {
+      if (method !== 'turn.run') return d.client.call(method, params);
+      const ask = (questionId: string, repo: string): void => { const e = { ...card, questionId, repo, options: [...card.options] }; d.bus.emit(e); };
+      setTimeout(() => { ask('c0', '/elsewhere'); ask('c1', '/r'); }, 10);
+      return new Promise(() => undefined);
+    } };
+    const r = await ended(said(d, 'never touch the legacy folder', { json: true, connect: () => Promise.resolve(ok(client)) }));
+    expect([r.code, JSON.parse(r.out[0] ?? '')]).toEqual([1, expect.objectContaining({ status: 'asked', task: null, question: card.text, options: card.options })]);
+  });
 });
 
 describe('briefy say --wait, when the daemon goes (row 41)', () => {

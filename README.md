@@ -60,8 +60,9 @@ cd your-project && briefy
 
 **A new folder starts on full-auto.** On full-auto a worker edits and runs commands in its worktree without asking,
 and Briefy merges finished work itself once its checks and review pass. Where `origin` is on GitHub and `gh` is signed
-in, that merge is a push, a pull request, and a merge on GitHub once CI is green. Say `never push` to keep merges on
-your machine. `/mode` changes the dial:
+in, Briefy asks once per repo, before its first push, how finished work goes out: open PRs that you merge, merge PRs
+on GitHub once GitHub's own CI is green on them (never with no CI), or keep merges on your machine. `/github` shows or
+changes the answer, and `briefy doctor` says it. Say `never push` to keep merges on your machine. `/mode` changes the dial:
 
 | Mode | What it does |
 |---|---|
@@ -119,8 +120,10 @@ Briefy keeps, `/why` says where a rule came from, and `/forget` drops one.
 | Codex, and one more vendor's CLI | run Briefy's tasks as workers, and open as a tab you drive |
 | `gemini` · `copilot` · `cursor` · `opencode` · `amp` · `aider` · `kilo` · `pi` · `droid` · `qwen` · `kimi` · `grok` · `crush` · `goose` | open as a tab you drive; each needs its key or token first (`/drive login <cli>`) |
 
-Each CLI keeps its own login: Briefy never reads, copies or forwards one. A model can also come from your own API
-key (`/key`), a local model on Ollama, or any OpenAI-compatible server (`/model add <name> <url>`).
+Each CLI keeps its own login: Briefy never reads, copies or forwards one, and sees a new sign-in without a restart.
+Codex tasks run on Briefy's own ChatGPT sign-in (`briefy login chatgpt`) or your OpenAI key. A model can also come from
+your own API key (`/key`, or exported in the shell you open briefy from, which wins; `/models` says which is used), a
+local model on Ollama, or any OpenAI-compatible server (`/model add <name> <url>`).
 
 ## Beyond the terminal
 

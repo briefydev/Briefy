@@ -1,16 +1,12 @@
-// **Full-auto: done means merged** (row 1, decisions of 2026-09-24). Until now full-auto merged finished work into
-// the owner's own checkout and never published it (`modes.ts`, plan §13). For a repo on GitHub that is half the
-// job: the owner comes back to work that never left the machine. Now full-auto pushes, opens the PR, and the
-// watch (`pr-watch.ts`) takes it the rest of the way — fixing red CI, comments and conflicts, then merging on
-// GitHub when CI is green on the commit it pushed.
-//
-// It is Briefy that publishes, never a worker: a worker's push is still a card in every mode (`modes.ts OUTWARD`).
-// And the owner's words win: "never push" keeps it local — the merge into the checkout, as before — and
-// "never merge PRs to main" stops it at the open PR. The first time it publishes in a repo it says so, once.
+// **Full-auto on a GitHub repo** (row 1, 2026-09-24; asked first since 2026-12-11): before a repo's first push it asks
+// once how finished work goes out — PRs you merge, PRs merged on GitHub's own green, or merged here — and the watch
+// (`pr-watch.ts`) takes a PR on, fixing red CI, comments and conflicts. Briefy publishes, never a worker (`modes.ts
+// OUTWARD`), and your words win: "never push" keeps it here; "never merge PRs to main" stops it at the open PR.
 import { err } from '../core/result.js';
+import { PUBLISHING_ANSWERS, PUBLISHING_ASK, PUBLISHING_SAID, type Publishing, type PublishingDoor } from '../core/config.js'; import type { Asker } from './ask.js';
 import { ownAct, refusedOwn, rulesSay } from './judge.js';
-import { gh as realGh } from './gh.js';
-import { prTask, rearmWaitingPrs, sayPr, type PrDeps } from './pr-open.js';
+import { gh as realGh, type Gh } from './gh.js';
+import { prTask, rearmWaitingPrs, type PrDeps } from './pr-open.js';
 import { git, mergeTask } from './results.js';
 import type { AutoMerge } from './merge-wait.js';
 import { reofferDeclared } from './declared-offer.js';
@@ -49,24 +45,24 @@ export const publishes = async (d: Pick<PrDeps, 'store' | 'gh'>, cwd: string): P
 /** Whether full-auto's work goes out as a PR here: the repo publishes, and no merge queue stands before its main. */
 const opensPr = async (d: PrDeps, cwd: string): Promise<boolean> => !(await queueOn(git, cwd)) && (await publishes(d, cwd));
 
-const FIRST = 'full-auto now pushes and merges here — say "never push" to stop';
+/** **Asked once per repo, before its first push** (the owner, 2026-12-11): Enter opens PRs you merge, `m` merges on GitHub's
+ *  own green, `l` keeps it here — one card for all tasks done while it is up; with no door (a test's), as before. */
+const asked = async (asker: Asker, door: PublishingDoor, id: string): Promise<Publishing | null> => {
+  const w = PUBLISHING_ANSWERS[await asker.ask(PUBLISHING_ASK, Object.keys(PUBLISHING_ANSWERS), { taskId: id, consequences: { 'open PRs': PUBLISHING_SAID.pr, merge: PUBLISHING_SAID.merge, 'keep local': PUBLISHING_SAID.local } })] ?? null; if (w !== null) await door.keep(w); return w; };
 
-/** The disposition's merge, on full-auto: publish where the repo publishes, else `merge` as ever. No asker — full-
- *  auto raises no cards, so a rule that says "ask me before a PR" refuses rather than waits. With the repo's merge queue
- *  on, `merge` is the road: it puts the work in the queue (`merge-queue.ts`), and a PR GitHub merged would move main past
- *  it — PR #19 (2026-10-28 04:34) took a goal's 74 files to main with no full run, and main was red. */
-const publishOrMerge = (d: PrDeps & { readonly repo: string; readonly lift: RepoOffers['lift'] }, cwd: string, merge: AutoMerge): AutoMerge => async (id, by) => {
+/** The disposition's merge, on full-auto: publish where the repo publishes, as `/github` says, else `merge` as ever. A
+ *  rule that says "ask me before a PR" refuses rather than waits. With the repo's merge queue on, `merge` is the road
+ *  (`merge-queue.ts`): PR #19 (2026-10-28) took a goal's 74 files to main past it with no full run, and main was red. */
+const publishOrMerge = (d: PrDeps & { readonly gh: Gh; readonly repo: string; readonly lift: RepoOffers['lift']; readonly choose: (id: string) => Promise<Publishing | null> }, cwd: string, merge: AutoMerge): AutoMerge => async (id, by) => {
   if (!(await opensPr(d, cwd))) return merge(id, by);
   // …and a pull request is a privileged effect as much as a merge (front-door E4): the dial the disposition took it on is
   // asked again before it opens, so full-auto turned off meanwhile opens none (`merge-wait.ts dialStill`).
-  const off = by?.dial?.() ?? null;
-  if (off !== null) return err(`not published — ${off}`);
+  const way = await d.choose(id), off = by?.dial?.() ?? null;
+  if (off !== null || way === null) return err(`not published — ${off ?? 'how work goes to GitHub here is not answered: /github pr, merge or local'}`);
+  if (way === 'local') return merge(id, by);
   d.lift(id);
-  const before = d.store.prsOf(d.repo);
-  const opened = await prTask({ store: d.store, bus: d.bus, unattended: true, ...(d.gh === undefined ? {} : { gh: d.gh }) }, cwd, id, { video: 'auto' });
-  if (!opened.ok) return err(`not published — ${opened.error}`);
-  if (before.ok && before.value.length === 0) sayPr(d, id, FIRST);
-  return opened;
+  const opened = await prTask({ store: d.store, bus: d.bus, unattended: true, gh: d.gh }, cwd, id, { video: 'auto' });
+  return opened.ok ? opened : err(`not published — ${opened.error}`);
 };
 
 /** A goal whose owner asked for a GitHub repo lands nowhere before there is one, nor here while it cannot be reached
@@ -120,8 +116,10 @@ export const createPrRoad = (d: Omit<PrWatchDeps, 'gh'> & { readonly dial: () =>
     offers.lift(id);
     return mergeTask({ store: d.store, bus: d.bus, asker: d.asker }, d.cwd, id, { ...by, auto: true });
   };
+  let asking: Promise<Publishing | null> | null = null; const door = d.publishing;
+  const choose = async (id: string): Promise<Publishing | null> => (door === undefined ? 'merge' : ((await door.now()) ?? (asking ??= asked(d.asker, door, id).finally(() => { asking = null; }))));
   let stopped = false;
   const stop = (): Promise<void> => { if (!stopped) { stopped = true; reviews.stop(); issues.stop(); linear.stop(); main.stop(); clock.stop(); edits.stop(); offers.stop(); } return watch.stop(); };
   // Preserve the queue's provisioning hold. With either setting, goal members wait for the judged goal landing.
-  return { ...watch, stop, drain: stop, merge: unlessHeld(offers.waits, publishOrMerge({ ...own, lift: offers.lift }, d.cwd, unlessHeld(offers.unreached, here))), publishes: () => publishes(own, d.cwd), perTask: offers.perTask };
+  return { ...watch, stop, drain: stop, merge: unlessHeld(offers.waits, publishOrMerge({ ...own, lift: offers.lift, choose }, d.cwd, unlessHeld(offers.unreached, here))), publishes: () => publishes(own, d.cwd), perTask: offers.perTask };
 };

@@ -70,10 +70,12 @@ describe('the ways to give briefy a model', () => {
   it('names the command to run or the variable to set for every path detection reads', () => {
     const all = SIGN_IN_WAYS.join('\n');
     for (const said of ['`claude auth login`', 'Claude Code', '`briefy login chatgpt`', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY', '`ollama serve`', 'OLLAMA_HOST', 'OPENAI_BASE_URL', '`/model add <name> <url> [KEY_ENV]`']) expect(all).toContain(said);
-    expect(SIGN_IN_THEN).toContain('`briefy restart`');
+    // No restart (2026-12-11): it said "`briefy restart` for a CLI login or a variable", false since logins are read live.
+    expect(SIGN_IN_THEN).toContain('No restart needed');
+    expect(SIGN_IN_THEN).toContain('own calls off');
   });
 
-  it('is what a turn with no model answers, with the restart instead of "before starting the daemon"', async () => {
+  it('is what a turn with no model answers, with when no restart is needed instead of "before starting the daemon"', async () => {
     let text = '';
     const stream = offlineCandidate().open().stream({ model: 'no model', prefix: '', messages: [], tools: [], maxOutputTokens: 1, effort: 'none' });
     for await (const e of stream) if (e.type === 'delta') text += e.text;

@@ -27,7 +27,7 @@ import { asReviewMode } from './review.js';
 import { asEffort, EFFORTS, effortLine, FAST_WORDS, fastWordOf } from './effort.js';
 import { asTestsMode, TESTS_MODES, TESTS_SAID, testsLine } from './tests-mode.js';
 import { asSuggestMode, SUGGEST_MODES, SUGGEST_SAID, suggestLine } from './suggest-mode.js';
-import { marksSaid, ownCallsSaid, settingsCommand } from './settings-said.js';
+import { marksSaid, ownCallsSaid, settingsCommand } from './settings-said.js'; import { githubSaid, publishingDoor } from '../core/config.js';
 import { publishRepo } from './publish-repo.js';
 import { dropTask, mergeTask, reportOf } from './results.js';
 import { removeRow } from './crew.js';
@@ -97,14 +97,13 @@ const taskWord = (word: string | undefined): string => (word ?? '').replace(/^#/
 const ADD_USAGE = 'usage: /model add <name> <url> [KEY_ENV] — an OpenAI-compatible server; KEY_ENV names the variable holding its key, none for a server that takes none';
 const listedSaid = (name: string, url: string, models: readonly string[]): string =>
   models.length === 0 ? `endpoint ${name} added · ${url} · it listed no models` : `endpoint ${name} added · ${url} · ${String(models.length)} model${models.length === 1 ? '' : 's'} · /models lists them, /use ${COMPAT}:${name}:<model> answers you on one`;
-const addSaid = async (o: FrontOptions, rest: readonly string[]): Promise<string> => {
+const addSaid = async (o: FrontOptions, rest: readonly string[]): Promise<Answer> => {
   const e = endpointOf(rest);
   if (e === null) return ADD_USAGE;
   const added = await o.addEndpoint(e);
-  return added.ok ? listedSaid(e.name, e.url, added.value) : added.error;
+  return added.ok ? listedSaid(e.name, e.url, added.value) : err(added.error);
 };
 
-/** Slash commands are answered from state, never from a model (R1). */
 /** `/drive <cli>` typed outside the cockpit: the CLI opened, and what it says where it will ask you to sign in. */
 const openedLine = async (o: FrontOptions, cli: string): Promise<string> => {
   const opened = await o.tasks.room(cli);
@@ -205,7 +204,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
     o.bus.emit({ type: 'theme.changed', theme: wanted, ...(kept > 0 ? { kept } : {}) });
     return `theme ${wanted}`;
   },
-  '/marks': (_o, _front, rest) => marksSaid(rest), '/own-calls': (o, _front, rest) => ownCallsSaid(o.tasks, rest),
+  '/marks': (_o, _front, rest) => marksSaid(rest), '/own-calls': (o, _front, rest) => ownCallsSaid(o.tasks, rest), '/github': (o, _front, rest) => githubSaid(publishingDoor(folderKey(o.cwd, o.repo)), rest),
   '/settings': settingsCommand,
   '/relay': async () => {
     const { relay } = await readConfig(paths.config);
@@ -373,7 +372,7 @@ export const phoneRefusal = (input: string, dial: Profile | null = null): string
 /** The commands whose answer can move a setting the settings dialog shows: after each one that worked comes
  *  `settings.changed` (R29), whichever door the line came in by — typed, the phone, or the dialog's own. A bare name
  *  only reads, and says nothing. */
-const MOVES: ReadonlySet<string> = new Set(['/effort', '/review', '/tests', '/suggest', '/theme', '/marks', '/own-calls', '/settings', '/browser', '/learn', '/eye', '/linear', '/slack', '/context', '/login', '/model']);
+const MOVES: ReadonlySet<string> = new Set(['/effort', '/review', '/tests', '/suggest', '/theme', '/marks', '/own-calls', '/github', '/settings', '/browser', '/learn', '/eye', '/linear', '/slack', '/context', '/login', '/model']);
 const moved = async (o: FrontOptions, name: string, answer: Promise<Answer> | Answer): Promise<Answer> => {
   const said = await answer;
   if (typeof said === 'string' || said.ok) o.bus.emit({ type: 'settings.changed', what: name });
@@ -400,8 +399,8 @@ export const command = (o: FrontOptions, front: Front, input: string): Promise<A
   const said = saidAs(input);
   const [name = '', ...rest] = said.trim().split(/\s+/u);
   const own = REPO_COMMANDS[name];
-  // The repo group takes no `front`, so it is adapted here rather than carrying an argument it never reads.
-  const handler = own === undefined ? COMMANDS[name] : (opts: FrontOptions, _f: Front, args: readonly string[]) => own(opts, args);
+  // The repo group takes `front` only to file work (`/checks ci`), so it is adapted here.
+  const handler = own === undefined ? COMMANDS[name] : (opts: FrontOptions, f: Front, args: readonly string[]) => own(opts, args, f);
   // `/help` is the one name with no handler of its own: its answer *is* this list. Every other name rode the same
   // branch and got all forty-five lines — `/hlep`, the `/usage` and `/compact` typed here out of habit, and every
   // "turn on …" line — with nothing saying the name was wrong and the request gone (bugs.md, R27, 2026-09-05).

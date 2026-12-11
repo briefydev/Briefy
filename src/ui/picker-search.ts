@@ -2,7 +2,7 @@ import type { Role } from '../core/roles.js';
 import type { FrontListResult } from '../core/rpc.js';
 import { spawns } from '../harness/roles.js';
 import { runsNoWorker } from '../workers/adapter.js';
-import { keyOffers } from './derive.js';
+import { keyOffers, localOffered, type PickerList } from './derive.js';
 import { currentOf } from './screens/model-words.js';
 
 /** A terminal may deliver the search opener and its first words in one read. */
@@ -34,7 +34,7 @@ const unfit = (list: FrontListResult, role: Role): ((f: FrontListResult['fronts'
 /** Visible rows retain their original indexes, so filtering never changes which model a click chooses. With `role`
  *  and no search, another CLI's models are not listed (`closedModel`); a search reads every row — but never one the
  *  role cannot run on (`unfit`). */
-export const searchedPicker = (list: FrontListResult, query: string | null | undefined, role?: Role): { readonly list: FrontListResult; readonly indexes: readonly number[] } => {
+export const searchedPicker = (list: FrontListResult, query: string | null | undefined, role?: Role): { readonly list: PickerList; readonly indexes: readonly number[] } => {
   const words = (query ?? '').toLowerCase().split(/\s+/u).filter(Boolean);
   const shut = role === undefined || words.length > 0 ? (): boolean => false : closedModel(list, role);
   const cannot = role === undefined ? (): boolean => false : unfit(list, role);
@@ -42,5 +42,7 @@ export const searchedPicker = (list: FrontListResult, query: string | null | und
   const matches = (text: string): boolean => words.every((word) => text.toLowerCase().includes(word));
   const fronts = list.fronts.flatMap((f, i) => !closed(f) && matches(`${f.id} ${f.model} ${f.short} ${f.paid ?? f.quota}`) ? [{ f, i }] : []);
   const keys = keyOffers(list).flatMap((k, i) => matches(`${k.name} ${k.vendor} api key`) ? [{ k, i: list.fronts.length + i }] : []);
-  return { list: { ...list, fronts: fronts.map((x) => x.f), keys: keys.map((x) => x.k) }, indexes: [...fronts.map((x) => x.i), ...keys.map((x) => x.i)] };
+  // Only for a role that chats: a model on this machine runs no worker.
+  const local = localOffered(list) && (role === undefined || !spawns(role)) && matches('ollama local model on this machine');
+  return { list: { ...list, fronts: fronts.map((x) => x.f), keys: keys.map((x) => x.k), local }, indexes: [...fronts.map((x) => x.i), ...keys.map((x) => x.i), ...(local ? [list.fronts.length + keyOffers(list).length] : [])] };
 };

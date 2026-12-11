@@ -72,7 +72,7 @@ const ASKS: Readonly<Record<string, 'report' | 'memory' | 'checks'>> = { '/repor
  *  about; `/checks write` tells the daemon to write the declaration — and opening a modal for it meant the one
  *  action the checks surface offers was swallowed by the client and never reached a handler at all. Found by
  *  driving the key through the real loop (M1); it had only ever been driven as a bare RPC. */
-const ACTS: Readonly<Record<string, ReadonlySet<string>>> = { '/checks': new Set(['write']) };
+const ACTS: Readonly<Record<string, ReadonlySet<string>>> = { '/checks': new Set(['write', 'ci']) };
 
 /** The ask a typed line makes, or null. Reads the table above rather than a second list: a command that stops
  *  being a modal stops opening one, in one edit (R7). */

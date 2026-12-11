@@ -9,7 +9,7 @@ import type { Result } from '../core/result.js';
 import type { Role } from './roles.js';
 import type { Curator } from '../memory/curator.js';
 import type { Store } from '../memory/store.js';
-import type { AuthStatus, ConfiguredEndpoint } from '../providers/auth.js';
+import type { AuthStatus, ConfiguredEndpoint } from '../providers/auth.js'; import type { Candidate } from '../providers/index.js';
 import type { KeyDoor } from './front-refit.js';
 import type { Registry } from '../tools/registry.js';
 import type { TaskControls, ToolContext } from '../tools/types.js';
@@ -26,6 +26,7 @@ import type { ChatChoice } from './choices.js';
 type Growing = { readonly now: () => Promise<Result<unknown, string>> | null; readonly grow: () => Promise<Result<unknown, string>> };
 
 export type FrontOptions = {
+  /** A picked model asked one word before it is called ready (`providers/answers.ts`); absent, a pick is not asked. */ readonly answers?: (c: Candidate) => Promise<Result<number, string>>;
   readonly parentRequest?: RequestIdentity;
   readonly auth: AuthStatus;
   readonly cwd: string;

@@ -21,12 +21,12 @@ import { searchedPicker } from '../picker-search.js';
 import { MENU_COMMANDS } from '../../core/commands.js';
 import { c, widthOf, type Cell } from '../paint/model.js';
 import { ROLE_LABEL, shownRoles, type Role } from '../../core/roles.js';
-import { keyOffers, pickerBar, pickTarget } from '../derive.js';
+import { keyOffers, LOCAL_OFFER, localOffered, pickerBar, pickTarget } from '../derive.js';
 import { addressedCard, barAt, choicesFor, walkable } from '../card-model.js';
 import { secretCard } from './secret-card.js';
 import type { MenuItem } from '../menu.js';
 import type { FrontListResult } from '../../core/rpc.js';
-import { groupedRows, offerLabel, offerSaid, WELCOME, type Paid } from './picker-rows.js';
+import { apiHeadingOf, groupedRows, offerLabel, offerSaid, WELCOME, type Paid } from './picker-rows.js';
 import { OPTION_DIGITS } from '../keys.js';
 import { riskOf } from '../forms.js';
 import type { Question } from '../state.js';
@@ -46,6 +46,8 @@ import { taskModelPicker } from '../task-setup.js';
 import { confirmModal } from './confirm-modal.js';
 
 /** `↑↓ select` and `esc close` — every dialog answers its own keys on its own legend (§6 "no dead ends"). */
+/** The heading the offered model on this machine is drawn under. */
+const LOCAL_PAID: readonly Paid[] = ['local'];
 const WALK: Key = { key: '↑↓', word: 'select' };
 const CLOSE: Key = { key: 'esc', word: 'close' };
 
@@ -109,10 +111,12 @@ const pickerFor = (f: FrameInput, o: Widths, at: { readonly original: FrontListR
     }),
     // Your own API keys (task row 109): one to paste where a vendor has none, one to turn on where it is off.
     ...keyOffers(fronts).map((k) => ({ label: offerLabel(k), description: offerSaid(k) })),
+    // A model on this machine, where none is listed (outside first-run test, 2026-12-11).
+    ...(localOffered(fronts) ? [{ label: LOCAL_OFFER.label }] : []),
   ];
-  const paid: readonly Paid[] = [...fronts.fronts.map((x) => x.quota), ...keyOffers(fronts).map((): Paid => 'api')];
+  const paid: readonly Paid[] = [...fronts.fronts.map((x) => x.quota), ...keyOffers(fronts).map((): Paid => 'api'), ...(localOffered(fronts) ? LOCAL_PAID : [])];
   // Headed off the whole list: a CLI row this role does not list (`picker-search.ts unfit`) still names its models' group.
-  const drawn = groupedRows({ items: rows, paid, bar, room: o.wide, identities: fronts.fronts, planHeadings: fronts.fronts.map((x) => groupOf(x, original.fronts)) });
+  const drawn = groupedRows({ items: rows, paid, bar, room: o.wide, identities: fronts.fronts, planHeadings: fronts.fronts.map((x) => groupOf(x, original.fronts)), apiHeading: apiHeadingOf(original.keys) });
   const notice = fronts.notice ? [...quiet(fronts.notice, { room: o.wide, kind: 'opened' }), BLANK] : [];
   return {
     id: 'picker',

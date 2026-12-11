@@ -11,7 +11,7 @@ import type { Program } from '../ui/handover.js';
 import { ok, type Result } from '../core/result.js';
 import { fakeClient } from '../evals/frame-fixture.js';
 
-const PLAN = { command: 'briefy', args: ['login', 'chatgpt', '--no-restart'], plan: 'your ChatGPT plan' };
+const PLAN = { command: 'briefy', args: ['login', 'chatgpt'], plan: 'your ChatGPT plan' };
 const WAITS = { login: 'signs-in', signIn: PLAN, id: 'codex', name: 'Codex' };
 const KEYED = { login: 'key', asks: 'a Gemini API key for its rooms', id: 'gemini', name: 'Gemini' };
 const SWITCHED = '#7 now on Codex · context kept';
@@ -46,7 +46,7 @@ describe('Enter on the switch form (task row 113)', () => {
     const r = rig([WAITS, SWITCHED]);
     switchFromForm(r.s, r.d, { taskId: '7', adapter: 'codex', note: 'carry on' });
     await until(() => r.s.state().ui.newTask === null);
-    expect(r.handed.map((p) => [p.command, ...p.args])).toEqual([['briefy', 'login', 'chatgpt', '--no-restart']]);
+    expect(r.handed.map((p) => [p.command, ...p.args])).toEqual([['briefy', 'login', 'chatgpt']]);
     expect(r.asked()).toEqual([{ taskId: '7', adapter: 'codex', note: 'carry on', hands: true }, { taskId: '7', adapter: 'codex', note: 'carry on', hands: true }]);
     expect(r.said).toEqual(['Codex runs here on your ChatGPT plan, not on its own login — allow it once, in your browser; every agent uses it after', SWITCHED]);
   });

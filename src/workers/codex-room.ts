@@ -172,7 +172,7 @@ const chosenIn = (home: string): ChosenSources => ({
 /** A switch's choices over what a resumed session last ran on (task row 113): each one that was made. */
 const over = (last: Chosen, chose: Chosen): Chosen => ({ ...last, ...(chose.model === undefined ? {} : { model: chose.model }), ...(chose.effort === undefined ? {} : { effort: chose.effort }) });
 
-const briefyLogin = self('login', ['chatgpt', '--no-restart']);
+const briefyLogin = self('login', ['chatgpt']);
 /** Briefy's OK on your plan, not Codex's own login (task row 111): the screen says which, since you may be signed in to Codex. */
 const SIGN_IN: RoomSignIn = { command: briefyLogin.file, args: briefyLogin.args, screen: /Sign in with Device Code|Provide your own API key/u, plan: CHATGPT_PLAN };
 /** Signed out, as its screen says it: its own login screen, or Briefy's door saying it holds no token for it (task row
