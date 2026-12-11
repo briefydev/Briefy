@@ -171,6 +171,17 @@ const pillOf = (u: UpdateShown): Cell => {
   return look.loud === true ? bold(cell) : cell;
 };
 
+/** **The bar on the screen's last row** keeps no ground: a terminal that paints its margin with the edge row's ground
+ *  (the owner's Ghostty, `window-padding-color = extend`) drew the filled pill there stretched down into it, 2026-12-11.
+ *  A capsule's words take its ground's colour instead. */
+const BARE: Partial<Readonly<Record<Surface, Ink>>> = { spot: 'accent' };
+const bare = (cell: Cell): Cell => {
+  if (cell.surface === undefined) return cell;
+  const { surface, ...rest } = cell;
+  return { ...rest, ink: BARE[surface] ?? cell.ink };
+};
+export const edgeBar = (bar: ActionBar): ActionBar => ({ ...bar, cells: bar.cells.map(bare) });
+
 /** The plan's word, the gauge and its counts: each opens the card of what the agent has left (task row 115). */
 const usageParts = (s: StatusLine, gone: ReadonlySet<Shed>): readonly Part[] => {
   const item = usageItem(s);

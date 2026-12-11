@@ -306,6 +306,24 @@ describe('where the bar is drawn, and where the pointer finds it', () => {
     expect(row).not.toContain('Enter b');
   });
 
+  // The owner's Ghostty (`window-padding-color = extend`) paints its margin with the edge row's grounds when every cell of
+  // that row has one: the filled pill on the screen's last row stood stretched down into it (2026-12-11).
+  it('draws the update pill with no ground of its own on the screen\'s last row, filled anywhere else', () => {
+    const pill: Strip = { ...strip, bar: actionBar({ ...RUNNING, update: { kind: 'updated', version: '0.2.0', how: '' } }, RECT.w - 4) };
+    const pillIn = (h: number): { readonly last: boolean; readonly surface: string | undefined; readonly ink: string | undefined } => {
+      const canvas = canvasOf(RECT.w, h, 'none');
+      drawComposer(canvas, pill, { x: 1, y: 0, w: RECT.w - 2, h });
+      const rows = canvas.rowsOut();
+      const at = rows.findIndex((r) => textOf(r.cells).includes('updated to 0.2.0'));
+      const mark = rows[at]?.cells.find((cell) => cell.text.includes('✓'));
+      return { last: at === h - 1, surface: mark?.surface, ink: mark?.ink };
+    };
+    expect(pillIn(5)).toEqual({ last: false, surface: 'spot', ink: 'onaccent' });
+    const edge = pillIn(4);
+    expect([edge.last, edge.ink]).toEqual([true, 'accent']);
+    expect(edge.surface).not.toBe('spot');
+  });
+
   /** A folded composer drawn into `h` rows inside a box, as the canvas's rows of text. */
   const folded = (h: number, fit: Fit): readonly string[] => {
     const canvas = canvasOf(RECT.w, h + 2, 'none');
