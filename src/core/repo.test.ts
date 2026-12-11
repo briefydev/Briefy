@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { ok } from './result.js';
 import { refusal, withoutGit } from './git-fixture.js';
-import { asideFolder, asideLabel, folderState, fromHome, GIT_ENV, goneFrom, leftBriefy, mainCheckoutOf, previousKey, renewedLine, repoIdOf, repoRoot, underHome } from './repo.js';
+import { asideFolder, asideLabel, folderState, fromHome, GIT_ENV, gitUntilExit, goneFrom, leftBriefy, mainCheckoutOf, previousKey, renewedLine, repoIdOf, repoRoot, underHome } from './repo.js';
 
 describe('underHome', () => {
   it('is a tilde under the home, the home itself, or the path as it is', () => {
@@ -183,5 +183,17 @@ describe('repoIdOf', () => {
     execFileSync('git', ['-C', repo, 'worktree', 'add', '-q', '--detach', wt]);
     expect(realpathSync(mainCheckoutOf(wt))).toBe(repo);
     expect(mainCheckoutOf(repo)).toBe(repo);
+  });
+});
+
+describe('gitUntilExit', () => {
+  // A stopped `git add` was answered before it exited, and wrote into the `.git` the stop then took back (init-repo.test.ts).
+  it('settles a stopped step as failed once git has exited, and a finished one as done', async () => {
+    const stop = new AbortController();
+    // `hash-object --stdin` waits on its input for ever: only the stop ends it.
+    const waiting = gitUntilExit(tmpdir(), ['hash-object', '--stdin'], stop.signal);
+    stop.abort();
+    expect((await waiting).ok).toBe(false);
+    expect((await gitUntilExit(tmpdir(), ['--version'])).ok).toBe(true);
   });
 });

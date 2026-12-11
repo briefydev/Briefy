@@ -16,7 +16,7 @@ import { ensureBorn } from '../workers/born.js';
 import { DISKS, type Disks } from './copied-in.js';
 import { CANCELLED } from './dispatch.js';
 import type { Inspection } from './inspect.js';
-import type { FolderState } from '../core/repo.js';
+import { gitUntilExit, type FolderState } from '../core/repo.js';
 
 const run = promisify(execFile);
 
@@ -81,9 +81,9 @@ const takenBack = async (folder: string, made: Made, stop: AbortSignal): Promise
   throw stop.reason instanceof Error ? stop.reason : new Error(CANCELLED);
 };
 
-/** A git step the stop kills where it is: `git add` over gigabytes of clips is the long one. */
+/** A git step the stop kills where it is, and waits out (`repo.ts gitUntilExit`): `git add` over gigabytes is the long one. */
 const step = (folder: string, args: readonly string[], stop: AbortSignal | undefined): Promise<Result<unknown, Error>> =>
-  tryCatch(() => run('git', ['-C', folder, ...args], stop === undefined ? {} : { signal: stop }));
+  gitUntilExit(folder, args, stop);
 
 /** `git init` where there is no repo, the ignore file where there is none, then the first commit of what is
  *  there. Safe to call on a repo that already exists with no commits — that is the unborn case, and it wants
