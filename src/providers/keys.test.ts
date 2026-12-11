@@ -312,14 +312,12 @@ describe('a key its vendor refuses', () => {
     process.env[second.env] = '';
     ring({ [first.door]: CLAUDE_KEY, [second.door]: OPENAI_KEY });
     expect(refusedNow()).toEqual([undefined, undefined]);
-    // Each landing also says who is refused now, for the catalog file `briefy doctor` reads.
-    expect(keysAsked({ answered: [second.family], failed: [`${first.family}: 401 {"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}`] })).toEqual([first.vendor]);
-    expect(refusedNow()).toEqual([true, undefined]);
+    // Each landing also says who is refused now, for the catalog file `briefy doctor` reads: [that, the rows].
+    const landed = (asked: Parameters<typeof keysAsked>[0]): readonly unknown[] => [keysAsked(asked), refusedNow()];
+    expect(landed({ answered: [second.family], failed: [`${first.family}: 401 {"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}`] })).toEqual([[first.vendor], [true, undefined]]);
     // Not reached: nothing is known about the key, so nothing changes.
-    expect(keysAsked({ answered: [], failed: [`${first.family}: fetch failed`, `${second.family}: fetch failed`] })).toEqual([first.vendor]);
-    expect(refusedNow()).toEqual([true, undefined]);
-    expect(keysAsked({ answered: [first.family], failed: [] })).toEqual([]);
-    expect(refusedNow()).toEqual([undefined, undefined]);
+    expect(landed({ answered: [], failed: [`${first.family}: fetch failed`, `${second.family}: fetch failed`] })).toEqual([[first.vendor], [true, undefined]]);
+    expect(landed({ answered: [first.family], failed: [] })).toEqual([[], [undefined, undefined]]);
   });
 
   it('is said only of a key that is on: switched off, its row says off', () => {
