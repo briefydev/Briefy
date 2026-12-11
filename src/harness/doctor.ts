@@ -19,9 +19,9 @@ import { homeSocketTooLong } from '../workers/scratch.js';
 import { footprint, heldTable, type Held } from '../workers/owned.js';
 import { openStore, SCHEMA_VERSION } from '../memory/store.js';
 import { holdsPlan, planStatus } from '../providers/chatgpt-plan.js';
-import { detectAuth, keyIn, type AuthStatus } from '../providers/auth.js';
+import { detectAuth, type AuthStatus } from '../providers/auth.js';
 import { availableLogins, nativeSignIn, roleLogins, type LoginRow } from '../providers/native-chat.js';
-import { KEYS } from '../providers/keys.js';
+import { KEYS, keysHere } from '../providers/keys.js';
 import { CHAT_ON_KEY, CHAT_UNCHOSEN, NO_INSTALLED_CHAT, PLAN_LOGIN, PLAN_LOGIN_ONLY, SIGN_IN_THEN, SIGN_IN_WAYS } from '../providers/logins.js';
 import { listed, loadCatalog } from '../providers/catalog.js';
 import { loadPrices } from '../providers/prices.js';
@@ -126,13 +126,6 @@ const heldDoors = (repo: string): { readonly plan: boolean; readonly signedIn: b
   return held;
 };
 
-/** Your own API keys, each where it comes from and whether you switched it off (task row 109): your shell's wins. */
-const keysFound = (auth: AuthStatus, config: Config, sealed: ReadonlySet<string>): readonly string[] =>
-  KEYS.flatMap((k) => {
-    const shell = keyIn(auth, k.vendor) !== null;
-    if (!shell && !sealed.has(k.vendor)) return [];
-    return [`your ${k.name} (${shell ? `your shell's ${k.env}` : 'sealed in Briefy'}${config.keys[k.vendor] === 'off' ? ', switched off — /key on' : ''})`];
-  });
 
 type HeldDoors = ReturnType<typeof heldDoors>;
 /** The ChatGPT plan Briefy keeps itself (`briefy login chatgpt`), only where it keeps one: on every other machine the
@@ -140,7 +133,7 @@ type HeldDoors = ReturnType<typeof heldDoors>;
 const keptPlan = (held: HeldDoors): string => (held.plan ? `ChatGPT plan kept in Briefy: ${held.signedIn ? 'signed in' : 'lapsed — briefy login chatgpt signs in again'}` : '');
 const foundLogins = (auth: AuthStatus, config: Config, held: HeldDoors): readonly string[] => [
   planLogin(auth), keptPlan(held),
-  ...keysFound(auth, config, held.keys), auth.ollama ? `Ollama (${String(auth.ollamaModels.length)} models)` : '',
+  ...keysHere(held.keys, (vendor) => config.keys[vendor] === 'off'), auth.ollama ? `Ollama (${String(auth.ollamaModels.length)} models)` : '',
   ...auth.endpoints.map((e) => `an endpoint of yours: ${e.name} at ${e.url}`),
 ].filter((f) => f !== '');
 

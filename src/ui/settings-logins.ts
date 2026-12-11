@@ -3,6 +3,7 @@
 // and Briefy never reads it.
 import { connected, flag, kept, ON_OFF, typed, type ChoiceRow, type GoRow, WAITING } from './settings-model.js';
 import { PLAN_CHAT_HELP, PLAN_CHAT_NAME } from '../providers/logins.js';
+import { KEY_FROM } from '../providers/shell-keys.js';
 
 export const planChat: ChoiceRow = {
   kind: 'choice',
@@ -64,11 +65,11 @@ export const apiKeys: GoRow = {
   kind: 'go',
   id: 'keys',
   name: 'API keys',
-  help: 'Your own keys, pasted once with /key and kept sealed — used only once you pick their rows in /model.',
+  help: 'Your own keys, pasted with /key and sealed, or from your shell, which wins — used once picked in /model.',
   shown: (s) => {
     if (s.view === null) return WAITING;
     const held = (s.view.keys ?? []).filter((k) => k.state !== 'none');
-    return held.length === 0 ? { text: 'none', tone: 'quiet' } : { text: held.map((k) => `${k.name} ${k.refused === true ? 'refused' : k.state}`).join(' · '), tone: 'plain' };
+    return held.length === 0 ? { text: 'none', tone: 'quiet' } : { text: held.map((k) => `${k.name} ${k.refused === true ? 'refused' : k.state}${k.source === 'env' ? ` ${KEY_FROM.env}` : ''}`).join(' · '), tone: 'plain' };
   },
   verb: (s) => ((s.view?.keys ?? []).some((k) => k.state !== 'none') ? 'show' : 'add one'),
   go: () => typed('/key'),

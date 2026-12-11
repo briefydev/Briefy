@@ -278,8 +278,12 @@ or `TERM_PROGRAM` is missing. Terminal.app keeps its 256-colour palette and read
 `NO_COLOR` and explicit `BRIEFY_CAPS` choices still apply. Inside tmux or screen, colour depth follows
 the multiplexer’s `TERM` and `COLORTERM` rather than an inherited Ghostty name.
 
-**Logins stay theirs.** Each CLI keeps its own login: Briefy never reads, copies or forwards one. An API key you give
+**Logins stay theirs.** Each CLI keeps its own login: Briefy never reads, copies or forwards one. It asks the CLI whether it
+is signed in when you pick it and when a task starts, so a new sign-in needs no restart. An API key you give
 Briefy (`/key`) is sealed on this machine and normally reaches an agent as a placeholder, swapped in at Briefy's own door.
+A key exported in your shell is handed to Briefy by the next `briefy` you open there, and wins over a pasted one, as
+each vendor's own CLI lets it; the picker, `/models` and `briefy doctor` say which key is in use. A shell that sends a
+vendor's calls to another server (its `*_BASE_URL` variable) hands that key to no one.
 Cursor rooms receive your key through the CLI's documented `CURSOR_API_KEY`; the CLI handles authentication, and Briefy
 masks the key in terminal recordings, frames and room news.
 Codex can run on your ChatGPT plan through OpenAI's Sign in with ChatGPT (`briefy login chatgpt`). The browser page says Briefy has

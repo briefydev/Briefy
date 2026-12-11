@@ -60,7 +60,7 @@ describe('a room that runs on a key alone', () => {
 // Sign in on the fly (the owner, 2026-10-05): where a CLI's agents stand on a login, asked before anything opens, so the
 // `+` form says it on the CLI's row, and an opening waits on the sign-in it needs instead of stranding you in a room.
 describe('where a CLI’s agents stand on a login', () => {
-  const SIGN_IN = { command: 'briefy', args: ['login', 'chatgpt', '--no-restart'] };
+  const SIGN_IN = { command: 'briefy', args: ['login', 'chatgpt'] };
   const doorsWith = ({ codexSigned }: { readonly codexSigned: boolean }): Readonly<Record<string, RoomDoor>> => ({ codex: own({ signed: codexSigned, signIn: { ...SIGN_IN, screen: /Sign in/u }, login: KEY_LOGIN }), gemini: KEYED, copilot: KEYED, aider: KEYLESS });
   const kept: string[] = [];
   const logins = (token: string | null, { codexSigned = false }: { readonly codexSigned?: boolean } = {}) =>

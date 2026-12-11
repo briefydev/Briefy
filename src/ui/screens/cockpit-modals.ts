@@ -26,7 +26,7 @@ import { addressedCard, barAt, choicesFor, walkable } from '../card-model.js';
 import { secretCard } from './secret-card.js';
 import type { MenuItem } from '../menu.js';
 import type { FrontListResult } from '../../core/rpc.js';
-import { groupedRows, offerLabel, offerSaid, WELCOME, type Paid } from './picker-rows.js';
+import { apiHeadingOf, groupedRows, offerLabel, offerSaid, WELCOME, type Paid } from './picker-rows.js';
 import { OPTION_DIGITS } from '../keys.js';
 import { riskOf } from '../forms.js';
 import type { Question } from '../state.js';
@@ -116,7 +116,7 @@ const pickerFor = (f: FrameInput, o: Widths, at: { readonly original: FrontListR
   ];
   const paid: readonly Paid[] = [...fronts.fronts.map((x) => x.quota), ...keyOffers(fronts).map((): Paid => 'api'), ...(localOffered(fronts) ? LOCAL_PAID : [])];
   // Headed off the whole list: a CLI row this role does not list (`picker-search.ts unfit`) still names its models' group.
-  const drawn = groupedRows({ items: rows, paid, bar, room: o.wide, identities: fronts.fronts, planHeadings: fronts.fronts.map((x) => groupOf(x, original.fronts)) });
+  const drawn = groupedRows({ items: rows, paid, bar, room: o.wide, identities: fronts.fronts, planHeadings: fronts.fronts.map((x) => groupOf(x, original.fronts)), apiHeading: apiHeadingOf(original.keys) });
   const notice = fronts.notice ? [...quiet(fronts.notice, { room: o.wide, kind: 'opened' }), BLANK] : [];
   return {
     id: 'picker',

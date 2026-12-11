@@ -384,6 +384,19 @@ describe('a bare attachment re-reads its folder around every call', () => {
   });
 });
 
+// 2026-12-11: every `briefy` hands its shell's keys as it connects, before it has attached anywhere (`start.ts connectHere`).
+describe('a shell\'s keys', () => {
+  it('are taken by the daemon itself, before any folder is attached, and a call with none changes nothing', async () => {
+    const stood = await standUp(repoKey(mkdtempSync(join(tmpdir(), 'briefy-serve-keys-'))));
+    try {
+      const handler = router(stood.repos).route('keys.shell', {});
+      expect(await handler?.({})).toEqual(ok([]));
+    } finally {
+      await stood.close();
+    }
+  });
+});
+
 // The owner, 2026-10-13: two windows started in a removed folder held its chat while the sidebar listed another
 // project, and a whole design conversation searched the wrong one. `briefy` started there opens a listed folder.
 describe('briefy started in a folder you removed', () => {

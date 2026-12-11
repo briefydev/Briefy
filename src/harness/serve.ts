@@ -25,6 +25,7 @@ import { BUG } from './fault.js';
 import { homedir } from 'node:os';
 import { megabytes } from '../core/words.js';
 import { laterRunning } from './front-actions.js';
+import { takeShellKeys } from '../providers/keys.js';
 
 export type Route = (method: string, params: unknown) => Handler | null;
 
@@ -171,6 +172,7 @@ export const router = (repos: Repos, o: RouterOptions = {}): { readonly route: R
       if (method === 'repo.attach') return attach;
       if (method === 'daemon.update') return async (asked) => ok(await update.request({ ifNoCard: ifNoCard(asked) }));
       if (method === 'client.frame') return (input) => frameOff(input);
+      if (method === 'keys.shell') return takeShellKeys; // the daemon's, not a repo's: sent before any attach (`start.ts`)
       const wanted = repoOf(params);
       const attached = repos.of(wanted);
       // "unknown method: board.list" was the answer to every call naming a repo this daemon has not attached —

@@ -120,8 +120,10 @@ Briefy keeps, `/why` says where a rule came from, and `/forget` drops one.
 | Codex, and one more vendor's CLI | run Briefy's tasks as workers, and open as a tab you drive |
 | `gemini` · `copilot` · `cursor` · `opencode` · `amp` · `aider` · `kilo` · `pi` · `droid` · `qwen` · `kimi` · `grok` · `crush` · `goose` | open as a tab you drive; each needs its key or token first (`/drive login <cli>`) |
 
-Each CLI keeps its own login: Briefy never reads, copies or forwards one. A model can also come from your own API
-key (`/key`), a local model on Ollama, or any OpenAI-compatible server (`/model add <name> <url>`).
+Each CLI keeps its own login: Briefy never reads, copies or forwards one, and sees a new sign-in without a restart.
+Codex tasks run on Briefy's own ChatGPT sign-in (`briefy login chatgpt`) or your OpenAI key. A model can also come from
+your own API key (`/key`, or exported in the shell you open briefy from, which wins; `/models` says which is used), a
+local model on Ollama, or any OpenAI-compatible server (`/model add <name> <url>`).
 
 ## Beyond the terminal
 

@@ -16,6 +16,7 @@ import { humanTokens } from './front-format.js';
 import { eyeModelRow } from '../browser/eye-said.js';
 import type { TaskRow, UsageRow } from '../memory/store.js';
 import { endpointsNow } from '../providers/auth.js';
+import { keysFromSaid } from '../providers/keys.js';
 import { costUsd } from '../providers/models.js';
 import { ROLE_LABEL } from '../core/roles.js';
 import { roleRunsSaid, type RoleRow } from './roles.js';
@@ -135,7 +136,7 @@ export const modelsText = (o: FrontOptions, front: Front): string => {
   const all = o.tasks.roles();
   const plans = o.tasks.ownCalls() || !supervisorShown(front, all);
   const roles = all.filter((r) => r.role !== 'supervisor' || !plans).map((r) => rowOf(o, front, r, { rows: all, plans }));
-  const endpoints = endpointsNow().map((e) => `endpoint ${e.name} · ${e.url}`);
+  const endpoints = [...keysFromSaid(), ...endpointsNow().map((e) => `endpoint ${e.name} · ${e.url}`)];
   const eye = [eyeModelRow()].filter((l) => l !== '');
   const rows = front.list().map((c) => `${c.selected ? '✔' : ' '} ${c.mark} ${c.id} · ${costOf(c)}`);
   const none = rows.length === 0 ? ['nothing to run on: no key, no plan login, no local model, no endpoint — `briefy doctor` says what it can see'] : [];

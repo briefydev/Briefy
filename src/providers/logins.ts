@@ -11,7 +11,7 @@ export const SIGN_IN_WAYS: readonly string[] = [
   // and that switch does nothing, so the line sent a newcomer to turn it for no effect.
   'a Claude plan — install Claude Code and sign in with it: `claude auth login`',
   'a ChatGPT plan — install the Codex CLI, then `briefy login chatgpt`: you consent once, in your browser, and Codex in Briefy runs on your plan',
-  'an API key — `/key` in Briefy takes yours once, checked and kept sealed, at once with no restart (or export ANTHROPIC_API_KEY or OPENAI_API_KEY in the shell you start briefy from)',
+  'an API key — `/key` in Briefy takes yours once, checked and kept sealed, at once with no restart (or export ANTHROPIC_API_KEY or OPENAI_API_KEY in the shell you open briefy from)',
   'a local model — `ollama serve` with a model pulled, on 127.0.0.1:11434 or where OLLAMA_HOST says',
   'any OpenAI-compatible server — export OPENAI_BASE_URL, or `/model add <name> <url> [KEY_ENV]` once briefy is up',
 ];
@@ -56,7 +56,8 @@ export const NO_INSTALLED_CHAT = 'no chat here yet: with own calls on, chat runs
  *  is not one — it holds its own login and is offered wherever the CLI is found (`claude-chat.ts`). */
 export const isPlanChat = (id: unknown): boolean => typeof id === 'string' && id.startsWith('claude-session:');
 
-/** The daemon reads a CLI's login and your shell's variables once, when it starts (`harness/boot.ts`), so one it is already
- *  running without stays without: "before starting the daemon" named the step nobody could take after the fact. A key given
- *  with `/key` and Briefy's ChatGPT plan are read where they are used (task row 109), and need no restart. */
-export const SIGN_IN_THEN = 'Then `briefy restart` for a CLI login or a variable: a daemon already running reads those only when it starts — a key given with `/key` needs none';
+/** **No restart** (2026-12-11; it said "`briefy restart` for a CLI login or a variable", which an outside review took at its
+ *  word). A CLI's own login is asked at each pick and each task (`keys.ts loginsBehind`, `login-refused.ts`), a `/key` key and
+ *  Briefy's ChatGPT plan where they are used, and a shell's key comes with the next `briefy` opened there (`shell-keys.ts`).
+ *  Only the old way, with own calls off, reads a Claude plan login at the start (`auth.ts detectAuth`). */
+export const SIGN_IN_THEN = 'No restart needed: Briefy sees a new sign-in or `/key` key at once, and a key exported in your shell when you next open briefy there (with own calls off, a Claude plan sign-in needs `briefy restart`)';

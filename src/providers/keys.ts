@@ -1,9 +1,11 @@
 // **Your own API key, held by Briefy** (task row 109, 2026-10-09; the owner: "make api key part even smoother"): pasted once
 // on a card (`/key`, `harness/key-said.ts`), checked with the vendor's own model list, kept sealed (`memory/store-secrets.ts`),
 // and read here, live, by everything that calls a vendor with a key — the chat, the API worker, Codex on a key, and the rooms
-// whose CLI takes the same key — so a key reaches each of them at once, with no restart. A key in the shell that started
-// the daemon still works and wins: it is what a script or CI starts briefy with. A key can be switched off without being
-// forgotten: every role on it goes back to your plan, and switched on again they come back.
+// whose CLI takes the same key — so a key reaches each of them at once, with no restart. A key in your shell still works
+// and wins, as every vendor's own CLI lets it: the newest one a `briefy` handed in from its shell (`shell-keys.ts`), else
+// the one the daemon started with — what a script or CI starts briefy with. Every surface says which is used (`keySource`).
+// A key can be switched off without being forgotten: every role on it goes back to your plan, and switched on again
+// they come back.
 //
 // The vendors' own terms allow it (CLAUDE.md rule 8, read 2026-10-09; the task file's row 109 table). Anthropic: "This does not
 // restrict how customers provision and manage their own API keys … provided the resulting usage is billed to the key owner"
@@ -11,7 +13,9 @@
 // guides/production-best-practices). Never a key Briefy ships; never one person's key for another.
 import { createKeyLimits } from './key-limits.js';
 import type { AdapterId } from '../workers/adapter.js';
-import { attempt, err, type Result } from '../core/result.js';
+import { z } from 'zod';
+import { attempt, err, ok, type Result } from '../core/result.js';
+import { KEY_FROM, SHELL_KEYS, shellKeysIn } from './shell-keys.js';
 import type { Family } from './catalog.js';
 import { localDay, localHour } from '../core/time.js';
 import { MANAGE_USAGE } from './chatgpt-signin.js';
@@ -61,11 +65,11 @@ export type KeySpec = {
 };
 
 export const KEYS: readonly KeySpec[] = [
-  { vendor: 'anthropic', name: 'Claude API key', words: ['claude', 'anthropic'], env: 'ANTHROPIC_API_KEY', door: 'api-key:anthropic', shape: /^sk-ant-(?:api\d{2}|usr)-[\w-]{20,}$/u, make: 'https://platform.claude.com/settings/keys', family: 'anthropic-api', worker: 'raw-anthropic', cli: 'claude-code-key', rooms: true, plan: { adapter: 'claude-code', family: 'claude-session', installed: { family: 'claude-binary', models: true } }, broke: /credit balance is too low/iu, limit: { words: /you have reached your (?:specified (?:workspace )?)?API usage limits|enforced_spend_limit_reached/iu, page: 'https://platform.claude.com/settings/billing', where: 'platform.claude.com → Billing → Spend limits' }, maker: 'Claude' },
+  { vendor: 'anthropic', name: 'Claude API key', words: ['claude', 'anthropic'], env: SHELL_KEYS.anthropic.env, door: 'api-key:anthropic', shape: /^sk-ant-(?:api\d{2}|usr)-[\w-]{20,}$/u, make: 'https://platform.claude.com/settings/keys', family: 'anthropic-api', worker: 'raw-anthropic', cli: 'claude-code-key', rooms: true, plan: { adapter: 'claude-code', family: 'claude-session', installed: { family: 'claude-binary', models: true } }, broke: /credit balance is too low/iu, limit: { words: /you have reached your (?:specified (?:workspace )?)?API usage limits|enforced_spend_limit_reached/iu, page: 'https://platform.claude.com/settings/billing', where: 'platform.claude.com → Billing → Spend limits' }, maker: 'Claude' },
   // S206: Codex said the plan's limit as `stream disconnected before completion: The ChatGPT user has reached their
   // Subscription Sharing usage limit. … or use an API key instead.` — read as a lapsed login and a lost network. Its words
   // take Briefy's own sentence for it too (`spentSaid`), whose "API key" read as a login once more.
-  { vendor: 'openai', name: 'OpenAI API key', words: ['openai', 'gpt'], env: 'OPENAI_API_KEY', door: 'api-key:openai', shape: /^sk-[\w-]{20,}$/u, make: 'https://platform.openai.com/api-keys', family: 'openai-api', worker: 'raw-openai', rooms: false, plan: { adapter: 'codex', family: 'codex-thread', installed: { family: 'codex-native-thread', models: false }, usage: MANAGE_USAGE, spent: { name: 'ChatGPT plan', limit: 'subscription sharing limit', words: /subscription_sharing_usage_limit_exceeded|reached (?:their|your) Subscription Sharing usage limit|ChatGPT plan: (?:weekly usage limit|subscription sharing limit) reached/iu } }, broke: /insufficient_quota|credit_balance_exhausted|exceeded your current quota/iu, maker: 'OpenAI' },
+  { vendor: 'openai', name: 'OpenAI API key', words: ['openai', 'gpt'], env: SHELL_KEYS.openai.env, door: 'api-key:openai', shape: /^sk-[\w-]{20,}$/u, make: 'https://platform.openai.com/api-keys', family: 'openai-api', worker: 'raw-openai', rooms: false, plan: { adapter: 'codex', family: 'codex-thread', installed: { family: 'codex-native-thread', models: false }, usage: MANAGE_USAGE, spent: { name: 'ChatGPT plan', limit: 'subscription sharing limit', words: /subscription_sharing_usage_limit_exceeded|reached (?:their|your) Subscription Sharing usage limit|ChatGPT plan: (?:weekly usage limit|subscription sharing limit) reached/iu } }, broke: /insufficient_quota|credit_balance_exhausted|exceeded your current quota/iu, maker: 'OpenAI' },
 ];
 
 export const apiLimits = createKeyLimits(KEYS);
@@ -167,6 +171,7 @@ export const keysChanged = (): void => {
 export const useKeyRing = (next: KeyRing | null): void => {
   ring = next;
   refusedKeys.clear();
+  handed.clear();
   apiLimits.bind(next?.limits?.saved ?? {}, next?.limits?.keep);
   keysChanged();
 };
@@ -177,8 +182,12 @@ export const onKeysChanged = (heard: () => void): (() => void) => {
   return () => listeners.delete(heard);
 };
 
+/** The newest key each variable was handed by a shell you opened `briefy` from (`handShellKeys`), by variable. */
+const handed = new Map<string, string>();
+
+/** Your shell's key for this vendor: the newest handed in, else the daemon's own start's. */
 const fromEnv = (spec: KeySpec): string | null => {
-  const value = process.env[spec.env];
+  const value = handed.get(spec.env) ?? process.env[spec.env];
   return value === undefined || value === '' ? null : value;
 };
 
@@ -233,6 +242,30 @@ export const keysAsked = (asked: { readonly answered: readonly string[]; readonl
   }
 };
 
+/** **A shell's keys, taken** (`keys.shell`, sent by `start.ts connectHere`): each new value is used from the next call on,
+ *  a key its vendor refused before is asked about again, and every reader is told, as a pasted key tells them. An unset
+ *  variable takes nothing away — a script or a terminal with no key never pulls one from work that runs on it; `/key off`
+ *  does. The vendors whose key changed come back. */
+export const handShellKeys = (given: Readonly<Record<string, string>>): readonly KeyVendor[] => {
+  const changed = KEYS.flatMap((spec) => {
+    const value = given[spec.env];
+    if (value === undefined || value === '' || value === fromEnv(spec)) return [];
+    handed.set(spec.env, value);
+    refusedKeys.delete(spec.vendor);
+    return [spec.vendor];
+  });
+  if (changed.length > 0) keysChanged();
+  return changed;
+};
+
+const shellParams = z.record(z.string(), z.string());
+
+/** The daemon's `keys.shell` call: a shell's keys in, the vendors whose key changed out — never a key. */
+export const takeShellKeys = (params: unknown): Promise<Result<readonly KeyVendor[], string>> => {
+  const p = shellParams.safeParse(params);
+  return Promise.resolve(p.success ? ok(handShellKeys(p.data)) : err('keys.shell needs {VARIABLE: key}'));
+};
+
 type KeyState = 'none' | 'on' | 'off';
 export type KeySource = '' | 'env' | 'sealed';
 /** A key as every surface says it: its name, whether it is on, and where it comes from — never the key. */
@@ -249,6 +282,19 @@ export const keyRows = (): readonly KeyRow[] =>
     const perk = perkOf(spec.vendor);
     const state: KeyState = source === '' ? 'none' : keyOff(spec.vendor) ? 'off' : 'on';
     return { vendor: spec.vendor, name: spec.name, state, source, ...(state === 'on' && refusedKeys.has(spec.vendor) ? { refused: true as const } : {}), ...(perk === null ? {} : { perk }) };
+  });
+
+/** **Where each key that is on comes from** (2026-12-11), as `/models` says it: a shell's wins over a pasted one. */
+export const keysFromSaid = (rows: readonly KeyRow[] = keyRows()): readonly string[] =>
+  rows.flatMap((k) => (k.state === 'on' && k.source !== '' ? [`${k.name} · ${KEY_FROM[k.source]}`] : []));
+
+/** **Your keys as `briefy doctor` says them** (task row 109; 2026-12-11): this shell's — the one any `briefy` opened here hands
+ *  the daemon (`shell-keys.ts`) — over the one pasted with `/key`, and whether you switched it off. */
+export const keysHere = (sealed: ReadonlySet<string>, off: (vendor: KeyVendor) => boolean, shell: Readonly<Record<string, string>> = shellKeysIn(process.env)): readonly string[] =>
+  KEYS.flatMap((k) => {
+    const mine = shell[k.env] !== undefined;
+    if (!mine && !sealed.has(k.vendor)) return [];
+    return [`your ${k.name} (${mine ? `${KEY_FROM.env}: ${k.env}${sealed.has(k.vendor) ? ', used over the one pasted with /key' : ''}` : KEY_FROM.sealed}${off(k.vendor) ? ', switched off — /key on' : ''})`];
   });
 
 /** The key a room runs on where it was given none of its own: Briefy's for a vendor whose key that room's CLI reads under the

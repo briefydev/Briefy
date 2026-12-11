@@ -4,7 +4,7 @@ import * as processes from 'node:child_process';
 import { keyAuth, keyIn, keysOf, NOTHING_SIGNED_IN } from './auth.js';
 import { workerFaces } from './index.js';
 import { err, ok, type Result } from '../core/result.js';
-import { apiLimits, cliLogin, cliLoginStatuses, heardSpent, KEYS, keyNow, keyRows, keysAsked, keysChanged, keySource, keyVendorOf, onKeysChanged, onPlan, parkedWorkers, planBackSaid, sharedKeyFor, specOf, spentHold, useSessionPlan, useKeyRing, type KeyVendor } from './keys.js';
+import { apiLimits, cliLogin, cliLoginStatuses, handShellKeys, heardSpent, keyNow, keyRows, KEYS, keysAsked, keysChanged, keysFromSaid, keysHere, keySource, type KeyVendor, keyVendorOf, onKeysChanged, onPlan, parkedWorkers, planBackSaid, sharedKeyFor, specOf, spentHold, takeShellKeys, useKeyRing, useSessionPlan } from './keys.js';
 import * as claudeStatus from './claude-status.js';
 import { planOut, plansBack, SPENT_PLAN, SPENT_SPEC } from './openai-fixture.js';
 import { onPlanLimit, planSpent, planTry, USAGE_LIMIT } from './plan-limits.js';
@@ -228,6 +228,78 @@ describe('the credit a plan gives with a key', () => {
 // Task row 125: each agent as the sidebar names it, with what pays for its work where Briefy knows it.
 // 2026-11-27: the owner's key had been refused for two weeks — `401 invalid x-api-key` in the daemon's log at every
 // refresh — and every surface said `on`.
+// An outside review, 2026-12-11: a daemon keeps the shell it first started from, so a key exported later read "none" until
+// `briefy restart`, while `briefy doctor` in that shell said it was found. Each `briefy` hands its shell's keys now.
+describe('a shell\'s keys, handed to the daemon already running', () => {
+  const NEWER = 'sk-ant-api03-from-a-newer-shell-0123456789';
+
+  it('uses the newest one handed over the daemon\'s own start and the pasted one, and says it is the shell\'s', () => {
+    process.env['ANTHROPIC_API_KEY'] = SHELL_KEY;
+    ring({ 'api-key:anthropic': CLAUDE_KEY });
+    let told = 0;
+    const stop = onKeysChanged(() => { told += 1; });
+    expect(handShellKeys({ ANTHROPIC_API_KEY: NEWER })).toEqual(['anthropic']);
+    expect([keyNow('anthropic'), keySource('anthropic'), told]).toEqual([NEWER, 'env', 1]);
+    // The same key again changes nothing and tells nobody.
+    expect(handShellKeys({ ANTHROPIC_API_KEY: NEWER })).toEqual([]);
+    expect(told).toBe(1);
+    stop();
+  });
+
+  it('reaches a daemon that started with no key, and a shell with none takes nothing away', () => {
+    process.env['ANTHROPIC_API_KEY'] = '';
+    ring({});
+    expect(keyNow('anthropic')).toBeNull();
+    handShellKeys({ ANTHROPIC_API_KEY: SHELL_KEY });
+    expect(keyNow('anthropic')).toBe(SHELL_KEY);
+    expect(handShellKeys({})).toEqual([]);
+    expect(handShellKeys({ ANTHROPIC_API_KEY: '' })).toEqual([]);
+    expect(keyNow('anthropic')).toBe(SHELL_KEY);
+  });
+
+  it('asks again about a key its vendor refused, and a switched-off vendor stays off', () => {
+    process.env['ANTHROPIC_API_KEY'] = '';
+    const [claude] = KEYS;
+    if (claude === undefined) throw new Error('a vendor takes a key');
+    ring({ [claude.door]: CLAUDE_KEY });
+    keysAsked({ answered: [], failed: [`${claude.family}: 401 invalid x-api-key`] });
+    expect(keyRows()[0]?.refused).toBe(true);
+    handShellKeys({ ANTHROPIC_API_KEY: SHELL_KEY });
+    expect(keyRows()[0]?.refused).toBeUndefined();
+    ring({ [claude.door]: CLAUDE_KEY }, ['anthropic']);
+    handShellKeys({ ANTHROPIC_API_KEY: SHELL_KEY });
+    expect(keyNow('anthropic')).toBeNull();
+  });
+
+  it('is forgotten with the ring a daemon starts on, and takes only the key variables it reads', async () => {
+    process.env['ANTHROPIC_API_KEY'] = '';
+    process.env['OPENAI_API_KEY'] = '';
+    ring({});
+    expect(await takeShellKeys({ OPENAI_API_KEY: OPENAI_KEY, HOME: '/elsewhere' })).toEqual(ok(['openai']));
+    expect(keyNow('openai')).toBe(OPENAI_KEY);
+    ring({});
+    expect(keyNow('openai')).toBeNull();
+    expect((await takeShellKeys(['not', 'a', 'map'])).ok).toBe(false);
+  });
+});
+
+describe('where a key comes from, said', () => {
+  it('names each key that is on with its source for `/models`, and none that is off or missing', () => {
+    expect(keysFromSaid([
+      { vendor: 'anthropic', name: 'Claude API key', state: 'on', source: 'env' },
+      { vendor: 'openai', name: 'OpenAI API key', state: 'on', source: 'sealed' },
+    ])).toEqual(['Claude API key · from your shell', 'OpenAI API key · pasted with /key']);
+    expect(keysFromSaid([{ vendor: 'anthropic', name: 'Claude API key', state: 'off', source: 'env' }, { vendor: 'openai', name: 'OpenAI API key', state: 'none', source: '' }])).toEqual([]);
+  });
+
+  it('tells `briefy doctor` which key this shell hands Briefy, over a pasted one, and which you switched off', () => {
+    const none = (): boolean => false;
+    expect(keysHere(new Set(['anthropic']), none, { ANTHROPIC_API_KEY: SHELL_KEY })).toEqual(['your Claude API key (from your shell: ANTHROPIC_API_KEY, used over the one pasted with /key)']);
+    expect(keysHere(new Set(['openai']), (v) => v === 'openai', {})).toEqual(['your OpenAI API key (pasted with /key, switched off — /key on)']);
+    expect(keysHere(new Set(), none, {})).toEqual([]);
+  });
+});
+
 describe('a key its vendor refuses', () => {
   const [first, second] = KEYS;
   if (first === undefined || second === undefined) throw new Error('two vendors take a key');

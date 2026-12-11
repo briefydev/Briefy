@@ -241,7 +241,15 @@ describe('your own API keys in the picker', () => {
     const lines = picker(0, fronts).lines;
     expect(lines.some((l) => l.includes('+ First API key'))).toBe(true);
     expect(lines.some((l) => l.includes('Second API key') && l.includes('off · ↵ turns it on'))).toBe(true);
-    expect(lines.some((l) => l.includes('Third API key'))).toBe(false);
+    expect(lines.some((l) => l.includes('+ Third API key') || l.includes('Third API key off'))).toBe(false);
+  });
+
+  // An outside review, 2026-12-11: a key in your shell wins over a pasted one, as each vendor's CLI lets it — so the
+  // picker says which is used, over the rows that run on it.
+  it('names over the API rows a key that comes from your shell, and nothing more for one you pasted', () => {
+    const heading = (k: NonNullable<FrontListResult['keys']>): string | undefined => picker(0, list({ keys: k })).lines.find((l) => l.startsWith(' API keys'))?.trimEnd();
+    expect(heading(keys)).toBe(' API keys · Third API key from your shell');
+    expect(heading([{ vendor: 'v1', name: 'First API key', state: 'none', source: '' }, { vendor: 'v3', name: 'Third API key', state: 'on', source: 'sealed' }])).toBe(' API keys');
   });
 
   // 2026-11-27: a key its vendor refuses read `on` on every surface for two weeks, while every call on it failed.
