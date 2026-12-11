@@ -258,10 +258,14 @@ describe('/github: how full-auto sends finished work to GitHub, by folder', () =
   it('says it is not chosen, keeps a word for its folder alone, and refuses a word it does not know', async () => {
     const path = join(await mkdtemp(join(tmpdir(), 'briefy-cfg-github-')), 'config.json');
     const door = publishingDoor('/a', path), other = publishingDoor('/b', path);
-    expect(await githubSaid(door, [])).toEqual({ ok: true, value: 'github: not chosen — asked before the first push · /github pr|merge|local' });
+    expect(await githubSaid(door, [])).toEqual({ ok: true, value: 'github: not chosen — asked before the first push · /github pr|merge|local|ask' });
     expect(await githubSaid(door, ['merge'])).toEqual({ ok: true, value: `github merge: ${PUBLISHING_SAID.merge}` });
     expect([await door.now(), await other.now()]).toEqual(['merge', null]);
-    expect(await githubSaid(door, ['always'])).toEqual({ ok: false, error: 'no such word: always · /github pr|merge|local' });
+    expect(await githubSaid(door, ['always'])).toEqual({ ok: false, error: 'no such word: always · /github pr|merge|local|ask' });
     expect(await door.now()).toBe('merge');
+    // 2026-12-12: `ask` takes the word back, the settings row's way to the default; the other folder's word stays.
+    await githubSaid(other, ['local']);
+    expect((await githubSaid(door, ['ask'])).ok).toBe(true);
+    expect([await door.now(), await other.now()]).toEqual([null, 'local']);
   });
 });

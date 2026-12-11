@@ -126,7 +126,7 @@ it.each(['settings', 'dial'] as const)('keeps %s choices and the full key legend
   const canvas = canvasOf(size.columns, size.rows, 'base');
   drawModal(canvas, modal, { held: { x: 0, y: 1, w: size.columns, h: 11 }, size: { cols: size.columns, rows: size.rows } });
   const drawn = canvas.rowsOut().map((row) => row.cells.map((cell) => cell.text).join('')).join('\n');
-  expect(drawn).toContain(id === 'settings' ? 'mode' : '4. plan');
+  expect(drawn).toContain(id === 'settings' ? 'Mode' : '4. plan');
   expect(drawn).toContain(id === 'settings' ? 'esc close' : 'esc keep current mode');
   if (id === 'settings') expect(drawn).toContain('? details');
 });
@@ -389,21 +389,21 @@ describe('the settings — one opened dialog: six tabs as chips, every value on 
     for (const size of [WIDE, NARROW]) {
       const x = at(f(), size);
       const d = boxOf(x);
-      expect(d.edge).toBe(edge(`settings · ${named(x)}`, d.w));
-      expect(d.rows.slice(0, 3)).toEqual(['  work   rules   models   connections   look   about', '', ` this project · ${named(x)}`]);
-      // The shared name column now fits "budget per planned work", three cells wider than the old longest label.
-      expect(d.rows[3]).toMatch(/^ ❯ mode {22}manual {3}auto-edits {3}full-auto {3}plan$/u);
-      const budget = boxOf(at(f({ row: 8 }), size)).rows.find((row) => row.includes('budget per planned work'));
-      expect(budget).toMatch(/^ ❯ budget per planned work {3}… +↵ change$/u);
+      expect(d.edge).toBe(edge(`Settings · ${named(x)} · changes save automatically`, d.w));
+      expect(d.rows.slice(0, 3)).toEqual(['  Work   Rules   Models   Connections   Look   About', '', ` This project · ${named(x)}`]);
+      // The shared name column fits the longest name and the • a value changed from its default wears after it.
+      expect(d.rows[3]).toMatch(/^ ❯ Mode • {20}manual {3}auto-edits {3}full-auto {3}plan$/u);
+      const budget = boxOf(at(f({ row: 9 }), size)).rows.find((row) => row.includes('Planned work budget'));
+      expect(budget).toMatch(/^ ❯ Planned work budget {7}… +↵ change$/u);
       expect(budget?.indexOf('…')).toBe(d.rows[3]?.indexOf('manual'));
       expect(d.rows.at(-1)).toBe(' ←→ change · ? details · ↑↓ move · tab next tab · / search · esc close');
     }
     // At 80x24 the list is windowed round the bar; at 120x40 the whole tab stands, both groups.
-    expect(boxOf(at(f(), WIDE)).rows).toContain(' every project');
+    expect(boxOf(at(f(), WIDE)).rows).toContain(' All projects');
   });
 
   it('wears one look for "you are here": the open tab and the value on the bar are the accent\'s fill, a value in force elsewhere green', () => {
-    expect(cellOf(at(f(), WIDE), ' work ')).toMatchObject({ ink: 'onaccent', surface: 'spot' });
+    expect(cellOf(at(f(), WIDE), ' Work ')).toMatchObject({ ink: 'onaccent', surface: 'spot' });
     expect(cellOf(at(f(), WIDE), ' auto-edits ')).toMatchObject({ ink: 'onaccent', surface: 'spot' });
     expect(cellOf(at(f({ row: 1 }), WIDE), ' auto-edits ')).toMatchObject({ ink: 'ok', paint: { bold: true } });
     expect(cellOf(at(f({ row: 1 }), WIDE), ' manual ').ink).toBe('t3');
@@ -415,15 +415,15 @@ describe('the settings — one opened dialog: six tabs as chips, every value on 
   });
 
   it('says under the list what the row the bar is on is for, and what the value in force means', () => {
-    const rows = boxOf(at(f({ row: 1 }), WIDE)).rows;
+    const rows = boxOf(at(f({ row: 2 }), WIDE)).rows;
     const rule = rows.findIndex((r) => r.includes('╌╌╌'));
-    expect(rows.slice(rule + 1, rule + 2)).toEqual([' How fast work goes here, and how much checking it buys.']);
+    expect(rows.slice(rule + 1, rule + 2)).toEqual([' How fast work goes in this project, and how much checking it gets.']);
   });
 
   it('searches every tab, under the line it types into, the tab each row lives on said as its group', () => {
     const rows = boxOf(at(f({ search: 'rev' }), WIDE)).rows;
-    expect(rows.slice(2, 5)).toEqual([' ⌕ rev', '', ' work']);
-    expect(rows).toContain(' models');
+    expect(rows.slice(2, 5)).toEqual([' ⌕ rev', '', ' Work']);
+    expect(rows).toContain(' Models');
     expect(rows.at(-1)).toBe(' ←→ change · ↑↓ move · esc clear the search');
   });
 });

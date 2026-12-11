@@ -34,11 +34,11 @@ describe('the settings dialog, driven', () => {
     await settle();
     clickOn(m, '≡');
     await settle();
-    expect(screen(m)).toContain('settings · triage');
+    expect(screen(m)).toContain('Settings · triage');
     clickOn(m, '≡');
-    expect(screen(m)).not.toContain('settings · triage');
+    expect(screen(m)).not.toContain('Settings · triage');
     typeLine(m, '/settings models');
-    expect(screen(m)).toContain('chats with you');
+    expect(screen(m)).toContain('Chat model');
   });
 
   it('reads its values from the daemon on opening, and again when a setting moves anywhere (R29)', async () => {
@@ -58,12 +58,13 @@ describe('the settings dialog, driven', () => {
   it('a click on a choice sets it exactly as ←→ does, and says nothing in the conversation', async () => {
     const byKey = await opened();
     byKey.term.feed(DOWN);
+    byKey.term.feed(DOWN);
     byKey.term.feed(RIGHT);
     byKey.app.flush();
     await settle();
 
     const byClick = await opened();
-    const high = wordOn(byClick, 'effort', 'high');
+    const high = wordOn(byClick, 'Effort', 'high');
     click(byClick, high.col, high.row);
     await settle();
 
@@ -84,7 +85,7 @@ describe('the settings dialog, driven', () => {
       m.app.flush();
       await settle();
     }
-    expect(screen(m)).not.toContain('settings · triage');
+    expect(screen(m)).not.toContain('Settings · triage');
     expect(screen(m)).not.toContain('fast mode');
   });
 
@@ -107,7 +108,7 @@ describe('the settings dialog, driven', () => {
     const m = await intoTyped({ answer: (method) => (method === 'settings.set' ? 'kept m12: always merge into dev' : answer(method)) }, 'dev');
     expect(askedFor(m, 'settings.set')).toEqual([{ line: 'always merge into dev' }]);
     expect(askedFor(m, 'turn.run')).toEqual([]);
-    expect(screen(m)).toContain('settings · triage');
+    expect(screen(m)).toContain('Settings · triage');
     expect(screen(m)).toContain('kept m12: always merge into dev');
     expect(screen(m)).not.toContain('❯ always merge into');
   });
@@ -115,18 +116,18 @@ describe('the settings dialog, driven', () => {
   it('a refusal keeps what you typed in the row, with why — never a line in the chat', async () => {
     const m = await intoTyped({ answer, refuse: (method) => (method === 'settings.set' ? 'no branch named nope' : null) }, 'nope');
     expect(screen(m)).toContain('no branch named nope');
-    expect(wordOn(m, 'merge into', 'nope').col).toBeGreaterThan(0);
+    expect(wordOn(m, 'Merge into', 'nope').col).toBeGreaterThan(0);
     expect(askedFor(m, 'turn.run')).toEqual([]);
   });
 
   it('a click on a tab opens it, and a click on the legend\'s esc closes the dialog', async () => {
     const m = await opened();
-    clickOn(m, ' look ');
+    clickOn(m, ' Look ');
     await settle();
-    expect(screen(m)).toContain('every window');
+    expect(screen(m)).toContain('All windows');
     const esc = findText(m, 'esc close');
     click(m, esc.col, esc.row);
     await settle();
-    expect(screen(m)).not.toContain('every window');
+    expect(screen(m)).not.toContain('All windows');
   });
 });

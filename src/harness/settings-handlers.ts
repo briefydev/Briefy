@@ -23,7 +23,7 @@ import { readSettings } from './settings-view.js';
 
 /** The commands a choice in the dialog runs, and nothing else — `/model` for a server of yours typed in its row (task row
  *  127), whose answer the row says. */
-export const QUIET: ReadonlySet<string> = new Set(['/effort', '/review', '/tests', '/suggest', '/theme', '/marks', '/own-calls', '/settings', '/browser', '/learn', '/eye', '/model', '/codex-login']);
+export const QUIET: ReadonlySet<string> = new Set(['/effort', '/review', '/github', '/tests', '/suggest', '/theme', '/marks', '/own-calls', '/settings', '/browser', '/learn', '/eye', '/model', '/codex-login']);
 /** A rule the rules tab sets back to Briefy's default, by its id: forgotten by the one curator, with no line in the chat. */
 const FORGET = /^\/forget\s+(\S+)$/u;
 

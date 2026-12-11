@@ -396,6 +396,8 @@ export const settingsView = z.object({
   suggest: z.string().default('sure'),
   /** Whether Briefy reviews every pull request opened in this folder (`/review prs on`). */
   prReviews: z.boolean(),
+  /** This folder's `/github` word, or `ask` where none is kept: the one-time card asks before the first push. */
+  publishing: z.string().default('ask'),
   /** Briefy's own calls in workers, for this folder (`config.ts ownCallsInWorkers`, `/own-calls`); a daemon that
    *  predates it says nothing, which reads as off. */
   ownCallsInWorkers: z.boolean().default(false),

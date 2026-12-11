@@ -34,7 +34,7 @@ export const PLAN_LOGIN = 'your Claude Code login';
 
 /** One setting and one explanation for integrated plan chat, separate from workers and CLI rooms. */
 export const PLAN_CHAT_NAME = 'Claude plan chat';
-export const PLAN_CHAT_HELP = 'Off by default. Used only after /own-calls off: chat on your Claude plan inside Briefy. Anthropic restricts plan-credential use.';
+export const PLAN_CHAT_HELP = 'Chat on your Claude plan inside Briefy. Anthropic restricts this use.';
 export const PLAN_CHAT_SETUP = 'Claude plan chat is off: add your API key with /key, or turn Claude plan chat on in /settings models. Anthropic: “Anthropic does not permit third-party developers to offer Claude.ai login into their own applications, or to route requests through Free, Pro, Max, or Ultra plan credentials on behalf of their users.”';
 /** **A machine whose one sign-in is that plan login has agents and no chat until its owner says so** (first-run walk,
  *  2026-11-16): the welcome card told it "no model signed in yet", `briefy doctor` "no route available", and its first

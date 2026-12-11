@@ -5,6 +5,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { fakeClient, frontList } from '../evals/frame-fixture.js';
 import { sessionOn } from './loop-fixture.js';
 import { openCommandFlow, commandAction } from './command-flow.js';
+import { settingsTarget } from '../ui/command-spec.js';
+import { TABS } from '../ui/settings-rows.js';
+import { rowsOf } from '../ui/settings-model.js';
 import { readCommand, readText } from './command-read.js';
 import { lineOf } from '../ui/command-form.js';
 import { tabOf, dropTab, newTab, selectedIn } from '../ui/cockpit-tree.js';
@@ -20,6 +23,16 @@ const pending = () => {
 };
 
 describe('command flow actions and navigation', () => {
+  // 2026-12-12: a bare `/own-calls` still pointed at the row taken out on 2026-11-26 and opened settings on its first row.
+  it('opens settings on the row each bare setting command names, and leaves `/own-calls` to its own answer', () => {
+    for (const [command, id] of Object.entries(settingsTarget)) {
+      const s = sessionOn(fakeClient(() => '').client);
+      expect(openCommandFlow(s, command)).toBe(true);
+      const at = s.state().ui.settings;
+      expect([command, at === null ? '' : rowsOf(TABS[at.tab])[at.row]?.id]).toEqual([command, id]);
+    }
+    expect(openCommandFlow(sessionOn(fakeClient(() => '').client), '/own-calls')).toBe(false);
+  });
   it.each(['rename', 'tell', 'into'] as const)('shows a completed %s action on its visible parent form and cannot send it twice', async (kind) => {
     const fake = fakeClient(() => `Completed ${kind} for #7`);
     const s = sessionOn(fake.client);

@@ -66,7 +66,13 @@ export type ChoiceRow = Named & {
   readonly means: (word: string, s: SettingsInput) => string;
   /** ↵ where it means more than "the next one": the dial's `switch full-auto on`, when the daemon offers it. */
   readonly enter?: (s: SettingsInput) => { readonly verb: string; readonly commands: readonly Command[] } | null;
+  /** Briefy's own choice where you made none (2026-12-12, the owner: "extremely vague"): the help line says it, and a
+   *  row set to another is marked, as Gemini CLI's and VS Code's settings mark what you changed. */
+  readonly standard?: string;
 };
+
+/** Whether a choice row holds a word other than its default: what the row's mark says. */
+export const changed = (row: SettingRow, s: SettingsInput): boolean => row.kind === 'choice' && row.standard !== undefined && ![row.standard, ''].includes(row.current(s));
 
 /** One value and one act: a model opens its list, a door connects or shows itself. */
 export type GoRow = Named & {

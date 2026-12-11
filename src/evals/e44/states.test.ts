@@ -200,12 +200,13 @@ describe('every herdr reference state against our own frame', () => {
         const got = gridOfScreen(cockpitScreen(view), { cols, rows, look: LOOK });
         if (name === '11-modal') {
           const text = got.map((row) => row.map((cell) => cell.ch).join(''));
-          expect(text.some((line) => /budget per planned work +\$20/u.test(line))).toBe(true);
-          if (cols === 120) expect(text.some((line) => /budget per day +\$50/u.test(line))).toBe(true);
-          const focusedAt = text.findIndex((line) => line.includes('❯ mode'));
+          // At 80x24 the list is windowed round the bar, and the Work tab's last rows stand below it.
+          expect(text.some((line) => /Fast mode +ask {3}yes {3}no/u.test(line))).toBe(true);
+          if (cols === 120) expect(text.some((line) => /Planned work budget +\$20/u.test(line)) && text.some((line) => /Daily budget +\$50/u.test(line))).toBe(true);
+          const focusedAt = text.findIndex((line) => line.includes('❯ Mode'));
           expect(focusedAt).toBeGreaterThanOrEqual(0);
           const focused = text[focusedAt] ?? '';
-          expect(got[focusedAt]?.[focused.indexOf('mode')]).toMatchObject({ fg: paintOf(LOOK, inkOf('accent')).color, bold: true });
+          expect(got[focusedAt]?.[focused.indexOf('Mode')]).toMatchObject({ fg: paintOf(LOOK, inkOf('accent')).color, bold: true });
           expect(got[focusedAt]?.[focused.indexOf('auto-edits')]).toMatchObject({ fg: paintOf(LOOK, inkOf('panelBg')).color, bg: surfaceBackground(groundOf('selectionBg'), LOOK), bold: true });
         }
         const diffs = differences(want, got, { cols, rows, mask: maskFor(view, cols, rows) });
