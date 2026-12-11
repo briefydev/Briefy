@@ -65,7 +65,11 @@ describe('the review pane', () => {
     await reviewer.onKey('m', none);
     expect(calls('task.merge')).toBe(0);
     expect(said.at(-1)).toBe('press m again to merge task #7 · any other key cancels');
+    // On the review screen itself, which covers the room the line is said in (e163, 2026-12-11).
+    const shown = (): string => (held === null ? '' : reviewScreen(liveReview({ review: held, brief: 'add a' })).rows.map((row) => text(row.cells)).join('\n'));
+    expect(shown()).toContain('press m again to merge task #7');
     await reviewer.onKey('j', none);
+    expect(shown()).not.toContain('press m again');
     expect(held).toMatchObject({ at: 1, armed: null });
     await reviewer.onKey('m', none);
     expect(calls('task.merge')).toBe(0);

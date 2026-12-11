@@ -55,10 +55,10 @@ describe('the catalog file under the daemon home', () => {
     expect(await loadCatalog(file)).toEqual({ at: '2026-09-16T01:00:00.000Z', families: { 'codex-thread': ['gpt-6-astra'], 'claude-session': [] } });
   });
 
-  it('keeps the binary each CLI’s list came from, the file it was, and a model’s retirement (row 63)', async () => {
+  it('keeps the binary each CLI’s list came from, the file it was, a model’s retirement (row 63), and who refused a key', async () => {
     const file = join(home, 'bins.json');
     const facts = { 'gpt-5.5': { efforts: ['low'], fast: false, retires: { at: '2026-10-14T19:00:00Z', to: 'gpt-6.1-sol', by: 'codex-thread' } } };
-    const kept = { at: '2026-10-04T04:26:44.349Z', families: { 'codex-thread': ['gpt-6.1-sol', 'gpt-5.5'] }, facts, bins: { codex: '/home/dev/bin/codex' }, stamps: { codex: '7:9154:1.5:2.5' } };
+    const kept = { at: '2026-10-04T04:26:44.349Z', families: { 'codex-thread': ['gpt-6.1-sol', 'gpt-5.5'] }, facts, bins: { codex: '/home/dev/bin/codex' }, stamps: { codex: '7:9154:1.5:2.5' }, refused: ['openai'] };
     await keepCatalog(file, kept);
     expect(await loadCatalog(file)).toEqual(kept);
   });

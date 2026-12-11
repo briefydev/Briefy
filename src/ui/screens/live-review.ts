@@ -66,6 +66,7 @@ const hunkReview = ({ review, brief }: ReviewInput): ReviewView => {
     model: review.reviewer === '' ? NOT_REVIEWED : review.reviewer,
     files: filesOf(review),
     keys: REVIEW_KEYS,
+    ...((review.armed ?? null) === null ? {} : { said: review.said }),
   };
 };
 

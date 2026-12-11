@@ -43,8 +43,16 @@ describe('the welcome card (task row 54)', () => {
     const rows = text(welcomeRows(cardLines, 200));
     expect(rows[1]).toBe('ready: m via your plan sign-in · sandbox: seatbelt');
     expect(rows[2]).toBe(FULL_AUTO);
-    expect(rows[4]?.startsWith('⏎    watch a one-minute dry run first')).toBe(true);
-    expect(rows[5]).toBe('esc  skip it and type your own task');
+    expect(rows[3]?.startsWith('⏎    watch a one-minute dry run first')).toBe(true);
+    expect(rows[4]).toBe('esc  skip it and type your own task');
+  });
+
+  // e163, 2026-12-11: the dial's line took three rows of an 80x24 pane (49 columns), and the greeting and `ready:` went
+  // off the top of a new user's pane. One row for it, and no blank one: the card is the height that fit before.
+  it('keeps the dial to one row of an 80x24 pane, with no blank row in the card', () => {
+    const PANE = 49;
+    expect(welcomeRows([{ text: FULL_AUTO }], PANE)).toHaveLength(1);
+    expect(cardLines.filter((l) => l.text === '')).toEqual([]);
   });
 
   // Outside test, 2026-12-11: a CLI its own status called signed out was picked, the card said `ready:` over it, and the

@@ -47,9 +47,9 @@ export type Refresh = {
 /** What landed, made current, kept, and said — the tail every discovery shares. A door that did not answer is one
  *  line in the daemon's log — a person going looking for why a model is not listed finds it there — never a
  *  failed boot: the picker still has the dated rows and whatever the last refresh kept. */
-const land = async (o: Refresh, landed: Landed, current: Catalog): Promise<void> => {
+const land = async (o: Refresh, landed: Landed, given: Catalog): Promise<void> => {
+  const current: Catalog = { ...given, refused: keysAsked(landed) };
   setCatalog(current);
-  keysAsked(landed);
   for (const line of landed.failed) o.log(`models: ${line}`);
   const kept = await tryCatch(() => keepCatalog(o.file, current));
   if (!kept.ok) o.log(`models: ${o.file} was not written — ${kept.error.message}`);
