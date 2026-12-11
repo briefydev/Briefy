@@ -288,7 +288,7 @@ export const keyRows = (): readonly KeyRow[] =>
 
 /** A key its vendor refused at the last ask, said where the key is named (the live walk, 2026-12-11: doctor ticked it,
  *  and the chat read it as in use). */
-const REFUSED_SAID = 'refused by its vendor at the last ask — /key pastes a new one';
+const REFUSED_SAID = 'refused by its vendor at the last ask — /key <vendor> opens a hidden box for a new one';
 
 /** **Where each key that is on comes from** (2026-12-11), as `/models` says it: a shell's wins over a pasted one. */
 export const keysFromSaid = (rows: readonly KeyRow[] = keyRows()): readonly string[] =>

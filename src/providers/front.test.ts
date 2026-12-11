@@ -327,7 +327,7 @@ describe('remembering keep or move', () => {
 
     it.each([
       { kept: true, off: true, why: `your ${CLAUDE.name} is off — /key claude on brings it back` },
-      { kept: false, off: false, why: `your ${CLAUDE.name} is not kept here — /key claude pastes one` },
+      { kept: false, off: false, why: `your ${CLAUDE.name} is not kept here — /key claude opens a hidden box for one` },
       { kept: true, off: false, why: `your ${CLAUDE.name} does not list that model now` },
     ])('says why, and the way back, where no such CLI is here: $why', async ({ kept, off, why }) => {
       const f = chatSelection('move');
