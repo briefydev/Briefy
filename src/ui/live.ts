@@ -8,6 +8,7 @@ import type { Notifier, TurnMark } from './notify.js';
 import type { ReviewHunk } from './review.js';
 import type { Peek } from './screens/task-card.js';
 import type { Recent } from './complete.js';
+import type { UpdateShown } from '../core/update-check.js';
 
 /** Client-side state that is not a reducer: what is queued, when the turn began, the pool, the repo's files. */
 /** One changed file as git counts it (`task.hunks` `files`). */
@@ -20,6 +21,9 @@ export type DiffFile = { readonly file: string; readonly added: number; readonly
 export type DiffView = { readonly taskId: string; readonly hunks: readonly ReviewHunk[]; readonly files?: readonly DiffFile[]; /** Its lock files, out of `files` and every count, said in one line (`changes.ts lockSaid`). */ readonly quiet?: readonly DiffFile[]; readonly loaded?: readonly string[]; /** Lazy read failures belong to their file, not the whole change or review. */ readonly fileErrors?: Readonly<Record<string, string>>; readonly seq?: number; readonly review?: Pick<import('./review.js').Review, 'findings' | 'reviewer' | 'checkout'>; /** Why git's answer never came (task row 62, the R20 review): a task with no branch, a branch gone. A pane that read nothing says so, instead of reading for ever. */ readonly unread?: string };
 
 export type Extra = {
+  /** Where this copy's update stands, as the daemon last said it (`core/update-check.ts`): the status line's pill. Kept
+   *  across folders — one machine runs one Briefy. */
+  readonly update?: UpdateShown | null;
   readonly queue: readonly string[];
   /** The lines another sender's `briefy say`, agent or phone has waiting for the conversation's turn (front-door E2):
    *  drawn in the follow-ups box beside your own, with who sent each (`front.waiting`). */

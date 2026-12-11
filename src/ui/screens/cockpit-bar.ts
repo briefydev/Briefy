@@ -23,7 +23,8 @@
 import { between, cellsWide, clipWords } from '../paint/lay.js';
 import { inkOf } from '../theme.js';
 import { gaugeLine } from '../paint/meters.js';
-import { c, widthOf, type Cell } from '../paint/model.js';
+import { bold, c, widthOf, type Cell, type Ink, type Surface } from '../paint/model.js';
+import { pillWords, type UpdateShown } from '../../core/update-check.js';
 import type { HintItem, StatusLine } from '../status.js';
 import { contextPercent, levelOf, type Level } from '../usage.js';
 import { WHOLE } from '../../core/meter.js';
@@ -32,7 +33,7 @@ import { GLYPH } from '../../core/glyphs.js';
 /** Which word of the bar the pointer is on: the dial, the hint (only one of the two is ever on the row at a time —
  *  `status.ts` allows one standing hint), and the gauge with the plan's word before it, which opens the card of what the
  *  agent has left (task row 115). */
-export type BarItem = 'dial' | 'usage' | HintItem;
+export type BarItem = 'dial' | 'usage' | 'update' | HintItem;
 
 /** The row, and where each of its words landed in the bar's own columns. The hit test reads the spans rather
  *  than measuring the row again, so a click cannot land on a word the frame drew somewhere else (E35's rule). */
@@ -46,12 +47,12 @@ export type ActionBar = { readonly cells: readonly Cell[]; readonly spans: reado
  *  Past that only the dial's mark is left, and then the field itself is the limit. */
 /** The dial's key (`shift+tab`, the design of 2026-10-22) is prose about a key, and goes first of all; the crew's counts
  *  are facts you glance down for, and outlast the gauge. */
-type Shed = 'keys' | 'hint' | 'tokens' | 'billed' | 'model' | 'duration' | 'next' | 'spend' | 'gauge' | 'crew' | 'limit' | 'state' | 'word';
-const LADDER: readonly Shed[] = ['keys', 'hint', 'tokens', 'billed', 'model', 'duration', 'next', 'spend', 'gauge', 'crew', 'limit', 'state', 'word'];
+type Shed = 'keys' | 'hint' | 'tokens' | 'billed' | 'model' | 'duration' | 'next' | 'spend' | 'update' | 'gauge' | 'crew' | 'limit' | 'state' | 'word';
+const LADDER: readonly Shed[] = ['keys', 'hint', 'tokens', 'billed', 'model', 'duration', 'next', 'spend', 'update', 'gauge', 'crew', 'limit', 'state', 'word'];
 /** News that waits for you — the cards behind a terminal whose keys you hold (`ui/breakpoint.ts`) — and the way out of
  *  that terminal are not standing hints: they go after everything but the dial's word, the state included, so the
  *  one key that matters there is the last a short bar gives up (2026-10-01). */
-const WAITING_LADDER: readonly Shed[] = ['keys', 'tokens', 'billed', 'model', 'duration', 'next', 'spend', 'gauge', 'crew', 'limit', 'state', 'hint', 'word'];
+const WAITING_LADDER: readonly Shed[] = ['keys', 'tokens', 'billed', 'model', 'duration', 'next', 'spend', 'update', 'gauge', 'crew', 'limit', 'state', 'hint', 'word'];
 /** **Prose goes before facts; a mode does not** (the owner, 2026-10-16). A hint that says what Enter does right now is a
  *  mode, like the dial's word — the shell's `! shell` (Enter runs a command on this machine) and a rule's (Enter saves a
  *  rule), marked `last` in `status.ts` — so it is kept after the facts, with news that waits for you and the way out of
@@ -151,7 +152,24 @@ const rightOf = (s: StatusLine, gone: ReadonlySet<Shed>): readonly Part[] => [
   ...usageParts(s, gone),
   ...(gone.has('model') || s.model === '' ? [] : [word(modelWord(s, gone), DOT, usageItem(s), warm)]),
   ...(gone.has('spend') || s.spend === '' ? [] : [word(s.spend, DOT)]),
+  ...(gone.has('update') || s.update === undefined ? [] : [{ item: 'update' as const, cells: [pillOf(s.update)], sep: GAP }]),
 ];
+
+/** **The update pill** (the owner, 2026-12-11: Ghostty's, "in the bottom right of the terminal nice looking"): a capsule
+ *  at the row's very end — the accent's own ground where there is news for you, a quiet chip while it downloads and
+ *  waits for its restart, the warning's where it failed. A press runs `/update`. */
+const PILL: Readonly<Record<UpdateShown['kind'], { readonly mark: string; readonly ink: Ink; readonly surface: Surface; readonly loud?: true }>> = {
+  out: { mark: GLYPH.take, ink: 'onaccent', surface: 'spot', loud: true },
+  getting: { mark: '↓', ink: 't2', surface: 'chip' },
+  restart: { mark: '↻', ink: 't2', surface: 'chip' },
+  updated: { mark: GLYPH.ready, ink: 'onaccent', surface: 'spot', loud: true },
+  failed: { mark: GLYPH.failed, ink: 'warn', surface: 'warn' },
+};
+const pillOf = (u: UpdateShown): Cell => {
+  const look = PILL[u.kind];
+  const cell: Cell = { ...c(look.ink, ` ${look.mark} ${pillWords(u)} `), surface: look.surface };
+  return look.loud === true ? bold(cell) : cell;
+};
 
 /** The plan's word, the gauge and its counts: each opens the card of what the agent has left (task row 115). */
 const usageParts = (s: StatusLine, gone: ReadonlySet<Shed>): readonly Part[] => {

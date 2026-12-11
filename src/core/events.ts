@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import { memoryKind, provenance } from '../memory/kinds.js';
 import { browserState } from '../browser/protocol.js';
+import { updateShown } from './update-check.js';
 import { attempt } from './result.js';
 import { begin } from './drift.js';
 import { meterSchema } from './meter.js';
@@ -254,6 +255,9 @@ const eventSchema = z.discriminatedUnion('type', [
    *  of tabs — the same shape `status` answers on attach (`browser/protocol.ts`). The daemon's, not a repo's:
    *  one machine has one Chrome, so every client's sidebar hears it. */
   z.object({ type: z.literal('browser.changed'), ...browserState.shape }),
+  /** Where this copy's update stands changed (`core/update-check.ts`): the pill at the status line's right end, or
+   *  none. The daemon's, not a repo's: one machine runs one Briefy, so every client hears it. */
+  z.object({ type: z.literal('update.changed'), shown: updateShown.nullable() }),
   z.object({ type: z.literal('browser.actionTime'), taskId: z.string(), startedAt: z.number(), endedAt: z.number(), pageMs: z.number().nonnegative(), permissionMs: z.number().nonnegative() }),
   z.object({ type: z.literal('worker.modelTime'), taskId: z.string(), workerId: z.string(), sampleId: z.string(), source: z.enum(['api', 'response-item']), ms: z.number().nonnegative(), startedAt: z.number().optional() }),
   /** A visit to the user's app was recorded and kept as a test (T7, D13): the session's id on the store, the

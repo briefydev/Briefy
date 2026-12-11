@@ -43,7 +43,7 @@ import { dialSaid, shadowDigestLine } from './shadow.js';
 import { githubReview } from './pr-review.js';
 import { startRace } from './race.js';
 import type { Front, FrontOptions } from './front.js';
-import { browserSaid } from '../clients/browser-said.js';
+import { browserSaid } from '../clients/browser-said.js'; import { updatePill } from '../clients/update-pill.js';
 import { recordSaid } from '../browser/sessions.js';
 import { replaySaidFor } from '../browser/replay.js';
 import { eyeSaidFor } from '../browser/eye-said.js';
@@ -136,6 +136,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   // The paired Chrome (T3): the daemon's one link, read here so the room can say it and pair it (the front is the
   // only channel); the sidebar draws the same fact off `browser.changed`.
   '/browser': (_o, _front, rest) => browserSaid(rest),
+  '/update': () => updatePill()?.answer() ?? 'updates are the daemon\'s: run briefy update', // the status line's pill, pressed
   // The local eye (T6 row 5, D18): off until it is asked for, one card before a byte, gone on `/eye off`.
   '/eye': (o, _front, rest) => eyeSaidFor(rest, (what, options) => o.asker.ask(what, options)),
   // Learning (2026-09-24): idle search discovery and the planner's decisions kept — both off until turned on here.

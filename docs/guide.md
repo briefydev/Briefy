@@ -13,7 +13,9 @@ curl -fsSL https://briefy.sh/install.sh | sh
 The script (`scripts/install.sh`) checks the release's signature and the binary's checksum, puts `briefy` in
 `~/.local/bin` and runs `briefy doctor --brief`. Nothing else is installed: the binary carries its own runtime. A
 copy installed that way updates itself once a day: it restarts between agent turns, or after two minutes if they are still going
-(`"update": { "auto": false }` in `~/.briefy/config.json` makes that a notice instead).
+(`"update": { "auto": false }` in `~/.briefy/config.json` makes that a notice instead). A pill at the right end of the
+status line says where an update stands — a release out, downloading, ready and waiting for the restart, updated, or
+failed — and a press on it runs `/update`, which checks now and links the release notes.
 
 **From a checkout** (needs [bun](https://bun.sh) and Node 24+), to change Briefy itself or to run the newest commit:
 
@@ -99,6 +101,7 @@ the modal shows that action; it does nothing in the normal overview.
 
 `/status` gives a short overview of current work, model, mode and cost. Waiting reasons and permission
 warnings stay visible. Use `/status details` for worker limits, usage breakdowns and baseline comparisons.
+`/update` checks for a newer Briefy now and says where its update stands, with a link to what is new.
 Text clients get a short `/help`; use `/help status` for one command, `/help task` for a group, or `/help all`
 for the complete reference. Questions about the current mode show the current choice and any permission warning.
 

@@ -68,10 +68,7 @@ const removedSaid = (where: string, l: Landing, b: Pick<Booted, 'repo' | 'folder
 type Joined = Omit<z.infer<typeof attachedResult>, 'note'>;
 
 /** One handler table per attachment, built once and kept: a client's calls land in its own repo (A8). */
-/** What the daemon adds to an attach's note beside the folder's own words (T30): a newer Briefy, an upgrade —
- *  once each; a router with none greets with nothing. */
 export type RouterOptions = {
-  readonly greet?: () => Promise<string>;
   /** The daemon's queue of starts, held while an update waits (S107). */ readonly starts?: Starts;
   /** How an update waits (`safe-update.ts UpdateRules`). */ readonly update?: UpdateRules;
 };
@@ -122,7 +119,7 @@ export const router = (repos: Repos, o: RouterOptions = {}): { readonly route: R
     if (!joined.ok) return joined;
     const j = joined.value;
     const own = removedSaid(where, land, j) ?? ready.value;
-    return ok({ repo: j.repo, folder: j.folder, note: await noted(own), candidate: j.candidate, adapters: j.adapters, terminals: j.terminals });
+    return ok({ repo: j.repo, folder: j.folder, note: own, candidate: j.candidate, adapters: j.adapters, terminals: j.terminals });
   };
   /** The folder's attachment, booted here, as the client draws it. */
   const joining = async (at: string, a: { readonly adopt: boolean }): Promise<Result<Joined, string>> => {
@@ -132,8 +129,6 @@ export const router = (repos: Repos, o: RouterOptions = {}): { readonly route: R
     const b = booted.value;
     return ok({ repo: b.repo, folder: b.folder, candidate: b.front.candidate, adapters: [...b.adapters], terminals: [...b.terminals] });
   };
-  /** The note with the boot row (T30) beside the folder's own words: a newer Briefy or an upgrade, said once. */
-  const noted = async (own: string): Promise<string> => [own, (await o.greet?.()) ?? ''].filter((l) => l !== '').join(' · ');
   // Built at once, as before, but never kept here: the daemon's first attachment goes idle like any other.
   tableFor(repos.all()[0] ?? repos.of('') ?? (() => { throw new Error('no repo attached'); })());
   /** **A bare attachment re-reads its folder around every call** (T32). It answers for a folder git had never

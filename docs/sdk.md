@@ -174,7 +174,7 @@ Params are JSON objects; `?` marks one you may leave out. A method that names a 
 
 | Method | Params | What it does |
 |---|---|---|
-| `status` | — | the daemon as it stands: its build, the front model, whether a turn runs, the cards waiting (`pending`), the lines waiting for the conversation's turn (`waiting`), quota, the theme, the dial, the paired browser |
+| `status` | — | the daemon as it stands: its build, the front model, whether a turn runs, the cards waiting (`pending`), the lines waiting for the conversation's turn (`waiting`), quota, the theme, the dial, the paired browser, where an update stands (`update`) |
 | `turn.run` | `input`, `kind?` (`task`), `door?` (`here`, `remote`), `ref?`, `toolOwner?` | Returns the reply in `text` and any task IDs in `filed` — and in `tasks` those a wait is on, where they are several. A named request that starts planning before it files a task also returns its `goal` ID. `kind: task` files the line as work. `door: remote` accepts the commands available on a phone and refuses shell commands starting with `!`. `toolOwner` binds the initiating client's MCP bridge as described under `front.tools`. |
 | `turn.steer` | `input` | a line for the answer running now, taken into it where the front's path can (`turn.steered` says where it went in); answers `true` when taken, `false` when it waits for the next turn |
 | `turn.join` | `ref` | the answer of the line sent under that `ref` (`turn.run`'s `ref?`), waited on while it still runs: a socket that closed mid-line comes back for it and never sends the line again. A `ref` is kept in the store past a restart (`briefy say --request-id`): the same `ref` again on `turn.run` or `turn.join` answers the first answer, on other words it is refused, and a line a stopped daemon took and never answered is refused with where to look; refused when no daemon ever took the ref |
@@ -379,7 +379,8 @@ Every event has `type`, `seq` and `at`, and `repo` unless it is the daemon's own
   files copied into a project Briefy made, with no card — `folder`, the `commit` that keeps them, each copy's `at`,
   `source` and `bytes` in `files`, and the `line` (its `id` and `text`, as on `task.created`), by which `^Z` on the line takes back the copies still as they were copied),
   `repo.joined`, `repo.left`, `repo.renewed`,
-  `browser.changed`, `browser.recorded`, `login.kept`, `login.forgotten`, `login.lapsed`, `relay.changed`,
+  `browser.changed`, `update.changed` (where this copy's update stands, as `status` says it in `update`: `shown` is
+  `out`, `getting`, `restart`, `updated` or `failed` with its `version` and `how`, or null), `browser.recorded`, `login.kept`, `login.forgotten`, `login.lapsed`, `relay.changed`,
   `store.degraded`, `daemon.up` (the daemon is up, as it has been `since` its process started: at boot and every ten
   minutes, kept and never replayed, so a gap between one life's last mark and the next one's start reads as down).
   A stop you asked for is no event: it is the stop record in the home (the file `<home>/daemon.stopped`), there from

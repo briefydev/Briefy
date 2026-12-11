@@ -1,13 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_CONFIG } from './config.js';
-import { CHECK_EVERY_MS, dueForCheck, greeting, LADDER_MS, newer, noticed, updateLine, upgradedLine } from './update-check.js';
+import { CHECK_EVERY_MS, dueForCheck, newer, notesOf, noticed, outOf, pillWords, updateShown } from './update-check.js';
 
 const s0 = DEFAULT_CONFIG.update;
-const DAY = 86_400_000;
 /** How this copy upgrades (`harness/install.ts upgradeWith`), as the caller says it. */
 const HOW = 'the way it was installed';
 
-describe('a newer Briefy, said once (T30)', () => {
+describe('a newer Briefy (T30)', () => {
   it('reads versions as numbers by dot, a tag without its v', () => {
     expect(newer('0.2.0', '0.1.9')).toBe(true);
     expect(newer('0.10.0', '0.9.0')).toBe(true);
@@ -22,57 +21,22 @@ describe('a newer Briefy, said once (T30)', () => {
     expect(dueForCheck({ ...s0, check: false }, 1000)).toBe(false);
   });
 
-  // The ladder as a table over timestamps: shown at t, silent until t + 1 d; shown, silent 2 d; then a week each.
-  it('says the line once, then snoozes it a day, two, a week — and a newer release starts over', () => {
-    const t = 1_000_000;
-    let s = noticed(s0, '0.2.0', t);
-    expect(s).toMatchObject({ latest: '0.2.0', checkedAt: t, snoozes: 0 });
-    const rows: [number, string][] = [];
-    for (const at of [t, t + 1, t + DAY, t + DAY + 1, t + 3 * DAY, t + 3 * DAY + 1, t + 10 * DAY, t + 17 * DAY]) {
-      const r = updateLine(s, '0.1.0', at, HOW);
-      rows.push([at - t, r.line]);
-      s = r.next;
-    }
-    expect(rows).toEqual([
-      [0, 'briefy 0.2.0 is out · the way it was installed'],
-      [1, ''],
-      [DAY, 'briefy 0.2.0 is out · the way it was installed'],
-      [DAY + 1, ''],
-      [3 * DAY, 'briefy 0.2.0 is out · the way it was installed'],
-      [3 * DAY + 1, ''],
-      [10 * DAY, 'briefy 0.2.0 is out · the way it was installed'],
-      [17 * DAY, 'briefy 0.2.0 is out · the way it was installed'],
-    ]);
-    expect(LADDER_MS).toEqual([DAY, 2 * DAY, 7 * DAY]);
-    // Snoozed for a week, 0.3.0 lands: said the next morning.
-    const fresh = noticed(s, '0.3.0', t + 18 * DAY);
-    expect(fresh).toMatchObject({ latest: '0.3.0', snoozes: 0, snoozedUntil: 0 });
-    expect(updateLine(fresh, '0.1.0', t + 18 * DAY, HOW).line).toBe('briefy 0.3.0 is out · the way it was installed');
-    // The same release seen again changes nothing but the clock.
-    expect(noticed(s, '0.2.0', t + 19 * DAY)).toEqual({ ...s, checkedAt: t + 19 * DAY });
+  it('keeps the newest release seen, and an older or empty answer moves only the clock', () => {
+    const s = noticed(s0, '0.2.0', 5);
+    expect(s).toMatchObject({ latest: '0.2.0', checkedAt: 5 });
+    expect(noticed(s, '0.1.0', 9)).toEqual({ ...s, checkedAt: 9 });
+    expect(noticed(s, '', 9)).toEqual({ ...s, checkedAt: 9 });
   });
 
-  it('says nothing when this copy is the latest, when nothing is known, or when the check is off', () => {
-    expect(updateLine(noticed(s0, '0.1.0', 5), '0.1.0', 5, HOW).line).toBe('');
-    expect(updateLine(s0, '0.1.0', 5, HOW).line).toBe('');
-    expect(updateLine({ ...noticed(s0, '0.2.0', 5), check: false }, '0.1.0', 5, HOW).line).toBe('');
+  it('shows a release out only where it is newer than this copy and the check is on', () => {
+    const s = noticed(s0, '0.2.0', 5);
+    expect(outOf(s, '0.1.0', HOW)).toEqual({ kind: 'out', version: '0.2.0', how: HOW });
+    expect([outOf(s, '0.2.0', HOW), outOf(s, null, HOW), outOf(s0, '0.1.0', HOW), outOf({ ...s, check: false }, '0.1.0', HOW)]).toEqual([null, null, null, null]);
   });
 
-  it('says "updated to" once after an upgrade, never on the first run', () => {
-    const first = upgradedLine(s0, '0.1.0');
-    expect(first).toEqual({ line: '', next: { ...s0, ran: '0.1.0' } });
-    const same = upgradedLine(first.next, '0.1.0');
-    expect(same.line).toBe('');
-    const up = upgradedLine(first.next, '0.2.0');
-    expect(up).toEqual({ line: 'updated to 0.2.0', next: { ...s0, ran: '0.2.0' } });
-    expect(upgradedLine(up.next, '0.2.0').line).toBe('');
-  });
-
-  it('greets with the upgrade and the newer release together, and moves both states on', () => {
-    const s = { ...noticed(s0, '0.3.0', 0), ran: '0.1.0' };
-    const g = greeting(s, '0.2.0', 0, HOW);
-    expect(g.line).toBe('updated to 0.2.0 · briefy 0.3.0 is out · the way it was installed');
-    expect(g.next).toMatchObject({ ran: '0.2.0', snoozes: 1, snoozedUntil: DAY });
-    expect(greeting(g.next, '0.2.0', 1, HOW).line).toBe('');
+  it('words every state of the pill short, and links its notes by tag', () => {
+    const said = (['out', 'getting', 'restart', 'updated', 'failed'] as const).map((kind) => pillWords(updateShown.parse({ kind, version: '0.2.0' })));
+    expect(said).toEqual(['0.2.0 available', 'updating to 0.2.0', '0.2.0 ready', 'updated to 0.2.0', 'update failed']);
+    expect(notesOf('0.2.0')).toBe('https://github.com/briefydev/Briefy/releases/tag/v0.2.0');
   });
 });

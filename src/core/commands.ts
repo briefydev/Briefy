@@ -96,6 +96,7 @@ export const COMMANDS: readonly Command[] = [
   { name: '/eye', args: '[on|off]', help: 'look at a control your page gives no name with a model on this machine instead of the one answering you — on fetches it after one card that says the size, off removes it; no argument says where it stands' , group: 'system' },
   { name: '/record', args: '[url|off]', help: 'record every visit to your app in your own Chrome as a test — a url turns it on, off stops it; no argument says what is recorded and kept' , group: 'system' },
   { name: '/replay', args: '[url] [#recording|all]', help: 'replay recorded visits against your app and say what differs — page, route, console, network; a url tests that build, #recording selects one visit, and all is the default' , group: 'system' },
+  { name: '/update', args: '', help: 'check for a newer Briefy now and say where its update stands: out, downloading, installed and waiting for a restart, done or failed — with what is new; the status line\'s pill runs it' , group: 'system', reads: true },
   { name: '/help', args: '[topic]', help: 'common commands; name a command, group or all for details' , group: 'system', reads: true },
   // Typed, and off the menu (`menu: false`). The relay and a script have no dialogs, so the typed form stays a
   // handler for every one of them; what the menu does not list is a choice about the **menu**, which is a list of things

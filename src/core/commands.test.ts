@@ -56,9 +56,10 @@ describe('the registry is in group order', () => {
   // an MCP host, which have no row menu (g171 waited on #2348, and only ^A X in the client could take it off the board).
   // `/show` came typed, off the menu, on 2026-11-29: a file or folder of the project in the person's Finder — the chat's
   // jailed shell reaches no app, so its act and a typed line share this one way (`harness/show-file.ts`).
-  it('is seventy-four, of which the menu lists fifty-five', () => {
-    expect(COMMANDS).toHaveLength(74);
-    expect(MENU_COMMANDS).toHaveLength(55);
+  // `/update` came on the menu on 2026-12-11: what the status line's update pill runs — a check now, and where it stands.
+  it('is seventy-five, of which the menu lists fifty-six', () => {
+    expect(COMMANDS).toHaveLength(75);
+    expect(MENU_COMMANDS).toHaveLength(56);
     // …plus `/exit` and `/clear`, which the client answers itself, for the twenty-five the audit kept.
     expect(COMMANDS.filter((c) => c.menu === false).map((c) => c.name)).toEqual(['/show', '/github', '/use', '/role', '/models', '/pin', '/room', '/remove', '/theme', '/marks', '/context', '/relay', '/chatgpt', '/codex-login', '/own-calls', '/decisions', '/override', '/export', '/dismiss']);
     expect(MENU_COMMANDS.map((c) => c.name)).toContain('/drive');
