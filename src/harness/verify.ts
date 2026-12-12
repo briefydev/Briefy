@@ -605,16 +605,16 @@ export const verifyWorktree = async ({ cwd, base, mode, report, jail, brief = ''
   // A worker that added a package changed the lockfile under the packages the checkout was cut with: the right ones
   // first, or the checks run on the old (`kept-install.ts freshenedFor`). A receipt names the install it ran on.
   const installed = await installedFor(cwd, repo, ownInstall);
-  // The checks read the checkout and never the report (`gate-run.ts`): what the progress watch may already have run on
-  // this very tree, each pass then taken from its receipt and nothing started again.
-  const { from, contract, gate, touched, exists, run, ran, own, keep } = await gateChecks({ cwd, base, jail, ruleChecks, tested, repo, full, goalTests, checksRef });
+  // The tree is read before any check runs, so what a check leaves behind (`.build/`, `__pycache__`) is never the work's.
+  // The checks read the checkout and never the report (`gate-run.ts`), each pass on this tree taken from its receipt.
+  const tidy = await clean(cwd, repo), { from, contract, gate, touched, exists, run, ran, own, keep } = await gateChecks({ cwd, base, jail, ruleChecks, tested, repo, full, goalTests, checksRef });
   // The tester's tests against deliberate breaks of the work, once all is green (`mutants.ts`): a warning, never a refusal.
   // Only the test files the task wrote — the tester's among them — never the near set (`ownForm`).
   // The project's test checks alone: one of the task's own that fails on any edit would "catch" every deliberate break.
   const mutated = await mutantsFor({ cwd, from, tested, green: [...ran, ...own].every((c) => c.ok), tests: gate.filter((c) => runsTests(c) && !own.some((o) => o.name === c.name)).flatMap((c) => { const form = ownForm(c, touched, exists); return form === null ? [] : [async () => (await run(c, form.run)).ok]; }) });
   // Every command this verification runs — the contract's — so the scripts behind them are guarded.
   const [summary, ...deeper] = await whatChanged({ cwd, base, from, report, tested, brief, commands: [...[...gate, ...ruleChecks].map((c) => c.run), ...gate.flatMap((c) => [c.scoped, c.wider, c.select].filter((line) => line !== undefined))] });
-  const committed = treeAndLog('committed', await clean(cwd, repo), await committedSince({ cwd, base: from, wants: 'a commit', claimed: claimedBy(report), brief })); const said = gatedBy(saidInstalled(contract, installed), ran, own);
+  const committed = treeAndLog('committed', tidy, await committedSince({ cwd, base: from, wants: 'a commit', claimed: claimedBy(report), brief })); const said = gatedBy(saidInstalled(contract, installed), ran, own);
   const checks = [...answers, committed, ...(summary === undefined ? [] : [summary]), said, ...ran, ...ownRefused(own), ...assumptions(parseSpec(brief), report), ...deeper, ...mutated, ...(await lookedAt(said, browse))];
   await keep(ran, checks); return { passed: [...checks, ...own].every((c) => c.ok), checks, ...(own.length === 0 ? {} : { own }), ...ungatedIf(said), ...timedOutBeside(checks, own) };
 };

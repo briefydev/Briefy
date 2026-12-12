@@ -262,7 +262,7 @@ export const branchedRepo = async (o: { readonly files: Readonly<Record<string, 
   return { repo, base };
 };
 
-/** A repo whose one declared check fails, and the text that makes it pass. E9 needs it to prove a report the
+/** A repo whose one check, declared in `.briefy.json` (only a declared check holds work), fails, and the text that makes it pass. E9 needs it to prove a report the
  *  verifier must refuse; P16's hand-back needs the same checkout to prove what happens when a light worker
  *  cannot get past that refusal. One owner (R7): two copies of a red repo drift into two different reds. */
 export const RED_TEST = 'sum.test.mjs';
@@ -270,7 +270,7 @@ const RED = 'import test from "node:test"; import assert from "node:assert"; tes
 export const GREEN = 'import test from "node:test"; import assert from "node:assert"; test("sum", () => { assert.equal(1 + 1, 2); });\n';
 
 export const redRepo = (name: string): Promise<string> =>
-  fixtureRepo({ 'package.json': JSON.stringify({ name, type: 'module', scripts: { test: `node --test ${RED_TEST}` } }), [RED_TEST]: RED }, 'red');
+  fixtureRepo({ 'package.json': JSON.stringify({ name, type: 'module', scripts: { test: `node --test ${RED_TEST}` } }), [RED_TEST]: RED, '.briefy.json': JSON.stringify({ checks: [{ name: 'test', run: `node --test ${RED_TEST}` }] }) }, 'red');
 
 /** A committed repo sitting inside another folder — what `git add -A` would swallow as a gitlink with no
  *  `.gitmodules`, and therefore what the offer must refuse. Synchronous, because the tests that need it are

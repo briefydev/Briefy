@@ -12,6 +12,7 @@ import type { SpawnOptions } from './adapter.js';
 import { mcpResult } from './browser-schema.js';
 import { browserToolShape, BROWSER_TOOL, BROWSER_TOOL_DESCRIPTION, runBrowserTool, type BrowserAccess, type BrowserReply } from './browser-tool.js';
 import { GOAL_SPECS, goalInputOf, runGoalTool } from './goal-tools.js';
+import { OUTSIDE_SPEC, runOutside } from './outside.js';
 
 export type ContextServer = Config['context'][number];
 
@@ -37,6 +38,7 @@ type Tool = { readonly name: string; readonly description: string; readonly sche
 export const workerToolsFor = (browser: BrowserAccess): readonly Tool[] => [
   { name: BROWSER_TOOL, description: BROWSER_TOOL_DESCRIPTION, schema: z.object(browserToolShape), run: (input, signal) => runBrowserTool(browser, z.object(browserToolShape).parse(input), signal) },
   ...GOAL_SPECS.map((g): Tool => ({ name: g.name, description: g.description, schema: z.object(g.shape), run: (input, signal) => runGoalTool(g, browser, goalInputOf(z.object(g.shape).parse(input)), signal) })),
+  ...(browser.outside === undefined ? [] : [{ name: OUTSIDE_SPEC.name, description: OUTSIDE_SPEC.description, schema: z.object(OUTSIDE_SPEC.shape), run: (input: unknown, signal?: AbortSignal) => runOutside(browser.outside, z.object(OUTSIDE_SPEC.shape).parse(input).command, signal) }]),
 ];
 
 /** **Briefy's tools reach a worker over its own CLI link** (2026-12-12): the CLI asks for them as an SDK server on the
