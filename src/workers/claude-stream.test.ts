@@ -13,6 +13,7 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { reduceTree, emptyTree, type Tree } from '../ui/tree.js';
 import type { Stamped } from '../core/events.js';
+import { SESSION_ENDED } from '../core/fault.js';
 import { fromMessage, permissionGate, questionsIn, sendOn, steerOn, ASK_TOOL, type Marks } from './claude-stream.js';
 import { claudeSdkMessage } from '../providers/claude-messages.js';
 import type { SpawnOptions, WorkerEvent } from './adapter.js';
@@ -656,7 +657,7 @@ describe.each([false, true])('a key worker’s turn at list price while it runs 
     const s = { ...sessionOf([() => [REQUEST]]), ...(cumulative ? { modelTotals: {} } : {}) };
     const events = await drained(sendOn(s, 'a leg'));
     expect(events.filter((e) => e.type === 'usage')).toEqual([{ type: 'usage', sourceKey: anySource, settlement: interruptedSettlement(REQUEST.message.id), usage: { input: u.input_tokens, output: u.output_tokens, cacheRead: u.cache_read_input_tokens ?? 0, cacheWrite: u.cache_creation_input_tokens ?? 0 }, contextTokens: CONTEXT_TOKENS, costUsd: PRICE, window: null, model: REQUEST.message.model }]);
-    expect(events.at(-1)).toEqual({ type: 'error', message: 'worker session ended' });
+    expect(events.at(-1)).toEqual({ type: 'error', message: 'worker session ended', fault: SESSION_ENDED });
     expect(s.costSoFar).toBeCloseTo(PRICE);
   });
 

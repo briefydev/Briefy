@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { FRONT, LATENCY } from '../core/budgets.js';
 import type { EventBus, Stamped, TurnKind } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
+import type { Fault } from '../core/fault.js';
 import type { ChatMessage, ChatRequest, Finish, Image, Provider, Reading, ReplayBlock, StreamEvent, ToolCall, Usage } from '../providers/types.js';
 import { bareModel, shortOf } from '../providers/models.js';
 import { addUsage, EMPTY_USAGE } from '../providers/types.js';
@@ -60,7 +61,7 @@ export type TurnResult = {
   readonly held?: number;
 };
 
-type Round = { readonly text: string; readonly calls: readonly ToolCall[]; readonly usage: Usage; readonly finish: Finish; readonly error: string | null; readonly reading: Reading | null; readonly replay: readonly ReplayBlock[] | undefined; readonly requests: number | null };
+type Round = { readonly text: string; readonly calls: readonly ToolCall[]; readonly usage: Usage; readonly finish: Finish; readonly error: string | null; /** The error's fault, while the error is its maker's words. */ readonly fault?: Fault | undefined; readonly reading: Reading | null; readonly replay: readonly ReplayBlock[] | undefined; readonly requests: number | null };
 
 /** The clock is per round, not per turn: a permission card answered slowly must not abort the next round. */
 const clockMs = (t: TurnOptions): number => (t.provider.toolMode === 'managed' ? LATENCY.managedRoundTimeoutMs : LATENCY.turnTimeoutMs);
@@ -140,7 +141,7 @@ const runRound = async (t: TurnOptions, messages: readonly ChatMessage[], round:
   const calls: ToolCall[] = [];
   let usage = EMPTY_USAGE;
   let finish: Finish = 'unknown';
-  let error: string | null = null;
+  let error: string | null = null, fault: Fault | undefined;
   let reading: Reading | null = null;
   let replay: readonly ReplayBlock[] | undefined;
   let requests: number | undefined;
@@ -173,13 +174,15 @@ const runRound = async (t: TurnOptions, messages: readonly ChatMessage[], round:
         ({ requests } = ev);
         break;
       case 'error':
-        error = ev.message;
+        ({ message: error, fault } = ev);
         break;
     }
   }
   clock.stop();
-  return { text, calls, usage, finish, error: error === null ? null : gaveUp(error, trying, signal, t), reading, replay, requests: requestsOf(t, requests) };
+  return { text, calls, usage, finish, ...roundError(error, fault, (e) => gaveUp(e, trying, signal, t)), reading, replay, requests: requestsOf(t, requests) };
 };
+/** The round's error as the turn says it, with its maker's fault only while the words are still the maker's. */
+const roundError = (error: string | null, fault: Fault | undefined, say: (error: string) => string): Pick<Round, 'error' | 'fault'> => { const said = error === null ? null : say(error); return said === error ? { error, fault } : { error: said }; };
 
 const toolResults = async (t: TurnOptions, calls: readonly ToolCall[]): Promise<ChatMessage[]> =>
   Promise.all(
@@ -208,13 +211,13 @@ const cutOr = (t: TurnOptions, reason: unknown, error: string, so: SoFar): strin
 
 /** A turn that ended on an error, said on the bus. One the person stopped says so: the vendor's "The operation
  *  was aborted." read as a failure (2026-09-23). */
-const failed = (t: TurnOptions, error: string, so: SoFar): Result<TurnResult, string> => {
+const failed = (t: TurnOptions, error: string, so: SoFar, fault?: Fault): Result<TurnResult, string> => {
   // A stop with a reason of its own says it; Esc's has none, and is the owner's. A line gone on elsewhere (a folder
   // born mid-turn, `repos.ts`) is `moved`: not a failure, and not drawn as one.
   const reason: unknown = t.signal?.aborted === true ? t.signal.reason : undefined;
   const moved = MOVED.safeParse(reason);
   const message = moved.success ? moved.data.moved : cutOr(t, reason, error, so);
-  t.bus.emit({ type: 'turn.error', turnId: t.turnId, message, ...(moved.success ? { moved: true } : {}) });
+  t.bus.emit({ type: 'turn.error', turnId: t.turnId, message, ...(moved.success ? { moved: true } : message === error && fault !== undefined ? { fault } : {}) });
   return err(message);
 };
 const MOVED = z.object({ moved: z.string() });
@@ -338,7 +341,7 @@ const turnOf = async (t: TurnOptions, ran: readonly string[], open: () => readon
     asks = plus(asks, r.requests);
     finish = r.finish;
     reading = r.reading ?? reading;
-    if (r.error !== null) return failed(t, r.error, soFar(ran, open(), started, [r.text, ...messages.slice(asked).map((m) => (m.role === 'assistant' ? m.content : ''))]));
+    if (r.error !== null) return failed(t, r.error, soFar(ran, open(), started, [r.text, ...messages.slice(asked).map((m) => (m.role === 'assistant' ? m.content : ''))]), r.fault);
     if (await endsOn(t, r, round)) {
       text = r.text;
       ending = { unrun: last ? r.calls : [], spent: last };

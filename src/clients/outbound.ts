@@ -42,7 +42,7 @@ const doneText = (e: Extract<Stamped, { type: 'task.done' }>): string => {
 /** A failure in the words its card says it in (`harness/fault.ts faultOf`): what failed, and what to do now — never
  *  the vendor's raw text, which can run to pages; the card keeps the rest. */
 const failedText = (e: Extract<Stamped, { type: 'task.failed' }>): string => {
-  const f = faultOf(e.message);
+  const f = faultOf(e.message, e.fault);
   return `task #${e.taskId} failed: ${clipWords(f.what, HEADLINE_CHARS)}${f.next === '' ? '' : ` — ${clipWords(f.next, HEADLINE_CHARS)}`}`;
 };
 

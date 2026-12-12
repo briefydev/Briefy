@@ -21,7 +21,7 @@ import { WORKER } from '../core/budgets.js';
 import { watchHooks, type Hook, type HookAnswer } from './hooks.js';
 import { openTerminal, type TerminalProgram } from './terminal-open.js';
 import { asMarkdown, type Render } from './render.js';
-import { NO_REPORT, outputShapesFor, parseWorkerOutput, type ReportContext, type WorkerOutput } from './report.js';
+import { NO_REPORT_ERROR, outputShapesFor, parseWorkerOutput, type ReportContext, type WorkerOutput } from './report.js';
 import { tailLog, type LogRecord, type LogTail } from './session-log.js';
 
 export type PtyWorkerOptions = SpawnOptions &
@@ -271,7 +271,7 @@ export const ptyWorker = (o: PtyWorkerOptions): Worker => {
     return [
       // A CLI on its plan login is not billed per token: the ledger keeps the tokens, the dollars are the plan's.
       { type: 'usage', usage: turn.usage, contextTokens: turn.contextTokens, costUsd: 0, window: o.windowOf(model), model: turn.model },
-      output ? { type: 'output', output, ...(turn.report === undefined ? {} : { source: 'final-message' as const }) } : { type: 'error', message: NO_REPORT },
+      output ? { type: 'output', output, ...(turn.report === undefined ? {} : { source: 'final-message' as const }) } : NO_REPORT_ERROR,
     ];
   };
 

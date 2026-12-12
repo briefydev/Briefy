@@ -5,6 +5,7 @@ import { memoryKind, provenance } from '../memory/kinds.js';
 import { browserState } from '../browser/protocol.js';
 import { updateShown } from './update-check.js';
 import { attempt } from './result.js';
+import { faultSchema } from './fault.js';
 import { begin } from './drift.js';
 import { meterSchema } from './meter.js';
 import { boardRow } from './board-row.js';
@@ -107,7 +108,7 @@ const eventSchema = z.discriminatedUnion('type', [
    *  it as a turn in flight (`engine/attach.ts`, bugs.md #4, 2026-09-05). */
   /** `moved`: the turn ended on purpose, its line gone on elsewhere (a folder that became a repo mid-turn) — said as a
    *  note, never as a failure: every first run drew it red (2026-09-26). */
-  z.object({ type: z.literal('turn.error'), turnId: z.string(), message: z.string(), moved: z.literal(true).optional() }),
+  z.object({ type: z.literal('turn.error'), turnId: z.string(), message: z.string(), moved: z.literal(true).optional(), /** What failed, why and what to do now, as the code that failed said it (`core/fault.ts`); absent where it said only words. */ fault: faultSchema.optional() }),
   /** The front's vendor failed a request and is trying again by itself (`providers/retry.ts`): the chat draws it
    *  under the working row, the reference CLI's `⎿ … · retrying in 4s · attempt 3/10`, until the turn speaks or ends.
    *  `attempt`/`of` null: waiting for the network, no count; `inMs` null: the vendor did not say its wait. */
@@ -338,7 +339,7 @@ const eventSchema = z.discriminatedUnion('type', [
    *  screen draws it and no client replays it. */
   z.object({ type: z.literal('daemon.up'), since: z.number() }),
   z.object({ type: z.literal('task.done'), taskId: z.string(), summary: z.string(), /** `null`: the report left it out, unknown (S80). */ confidence: z.number().nullable(), workerId: z.string(), kept: z.object({ facts: z.number(), decisions: z.number() }).default({ facts: 0, decisions: 0 }), /** The branch the finished work waits on: the row and the done line both name it (R29 — a fact rides its event). */ branch: z.string().default(''), /** The repo's first finished task: the one moment the done line teaches that work waits on a branch until /merge. */ firstDone: z.boolean().default(false), /** The task this one reviewed, when it is a review: its verdict is announced by `task.reviewed`, so it does not need announcing twice. */ reviewOf: z.string().nullable().default(null), /** **Needs you**: the report's open questions, the one thing the done line says beside its headline (the owner, 2026-10-15). Optional, not defaulted: every emitter of a done that asks nothing stays as it is. */ needs: z.array(z.string()).optional(), /** Durable evidence for worker completions; absent on historical events. */ completion: completionRef.optional() }),
-  z.object({ type: z.literal('task.failed'), taskId: z.string(), message: z.string() }),
+  z.object({ type: z.literal('task.failed'), taskId: z.string(), message: z.string(), /** As `turn.error`'s: the fault its maker said it in. */ fault: faultSchema.optional() }),
   /** One worker turn ended without a report, even if the task continues or git salvage succeeds. Trace only:
    *  bounded metadata from the adapter, never agent text, a task failure, or a change to the row's reading. */
   z.object({ type: z.literal('task.worker-outcome'), taskId: z.string(), workerId: z.string(), outcome: z.literal('no-report'), diagnostic: z.string() }),

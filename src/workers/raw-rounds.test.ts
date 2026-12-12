@@ -7,7 +7,7 @@ import type { StreamEvent, ToolCall } from '../providers/types.js';
 import type { WorkerEvent } from './adapter.js';
 import { rawSpawn, tempDir } from './fixture.js';
 import { rawAdapter } from './raw.js';
-import { emptyCheckpoint, NO_REPORT } from './report.js';
+import { emptyCheckpoint, NO_REPORT_ERROR } from './report.js';
 
 const USAGE = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 };
 const LISTS: ToolCall = { id: 'c1', name: 'list_files', input: {} };
@@ -40,5 +40,5 @@ it('is told its last round, and what it hands back then is its leg’s', async (
 
 it('ends as every route does where it hands back nothing, so its work is kept and checked', async () => {
   const leg = await legOf(LISTS);
-  expect([leg.end, leg.rounds]).toEqual([{ type: 'error', message: NO_REPORT }, RAW.maxRounds]);
+  expect([leg.end, leg.rounds]).toEqual([NO_REPORT_ERROR, RAW.maxRounds]);
 });

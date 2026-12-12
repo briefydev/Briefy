@@ -5,7 +5,7 @@ import type { ThreadEvent, ThreadOptions } from '@openai/codex-sdk';
 import type { SpawnOptions, Worker, WorkerEvent } from './adapter.js';
 import { codexAdapterFor, finalTextOf, workerEvents } from './codex.js';
 import { fireHook, rawSpawn, tempDir } from './fixture.js';
-import { NO_REPORT, parseWorkerOutput, type ReportContext } from './report.js';
+import { NO_REPORT_ERROR, parseWorkerOutput, type ReportContext } from './report.js';
 import { VITEST_PASS } from '../harness/test-run-fixture.js';
 import { unjailed } from './jail.js';
 import { fromMessage, type Marks } from './claude-stream.js';
@@ -278,11 +278,11 @@ describe('what codex finished with', () => {
       { result: '{"kind":"report","summary":"done","brief":"wrong.signed"}', report: context, expected: { type: 'output', output: { kind: 'report', brief: 'wrong.signed' } } },
       { result: REPORT, report: { ...context, checkpoint: true }, expected: { type: 'output', output: { kind: 'report' } } },
       { result: '{"kind":"report","summary":"done","brief":"wrong.signed"}', report: { ...context, checkpoint: true }, expected: { type: 'output', output: { kind: 'report', brief: 'wrong.signed' } } },
-      { result: '{"summary":', report: context, expected: { type: 'error', message: NO_REPORT } },
-      { result: '', report: context, expected: { type: 'error', message: NO_REPORT } },
-      { result: 'Stopped with checks remaining.', report: { ...context, checkpoint: true }, expected: { type: 'error', message: NO_REPORT } },
+      { result: '{"summary":', report: context, expected: NO_REPORT_ERROR },
+      { result: '', report: context, expected: NO_REPORT_ERROR },
+      { result: 'Stopped with checks remaining.', report: { ...context, checkpoint: true }, expected: NO_REPORT_ERROR },
       { result: 'Here is the handoff:\n{"kind":"checkpoint","goal":"finish retries","remaining":["check uploads"]}', report: { ...context, checkpoint: true }, expected: { type: 'output', source: 'final-message', output: { kind: 'checkpoint', remaining: ['check uploads'] } } },
-      { result: 'Added retry handling.', report: undefined, expected: { type: 'error', message: NO_REPORT } },
+      { result: 'Added retry handling.', report: undefined, expected: NO_REPORT_ERROR },
     ];
     for (const { result, report, expected, failure, warning } of cases) {
       const events: WorkerEvent[] = [];
@@ -359,8 +359,25 @@ describe('what codex finished with', () => {
 
   it('still says so when a run really produced nothing', async () => {
     const out = await drain([{ type: 'turn.started' }]);
-    expect(out).toHaveLength(1);
-    expect(out[0]?.type === 'error' ? out[0].message : '').toContain('no report or checkpoint');
+    expect(out).toEqual([NO_REPORT_ERROR]);
+    expect(NO_REPORT_ERROR.fault).toEqual({ what: 'The agent stopped without a report', why: 'It never said what it did, so its work could not be checked.', next: 'Send it again', fix: { again: true } });
+  });
+
+  // The plan's wave 6: the SDK's own words when `codex exec` quits are read where they are caught, into what failed,
+  // why and what to do now — the words themselves kept whole for the store.
+  it('says why its program quit, from its own last words, beside the SDK’s whole message', async () => {
+    const quit = async (said: string): Promise<readonly WorkerEvent[]> => {
+      const out: WorkerEvent[] = [];
+      const thrown = async function* (): AsyncGenerator<ThreadEvent> { await Promise.resolve(); yield* []; throw new Error(said); };
+      for await (const e of workerEvents(thrown())) out.push(e);
+      return out;
+    };
+    const logged = 'Codex Exec exited with code 1: Reading prompt from stdin...\n2026-08-27T14:18:30.965025Z ERROR codex_models_manager::manager: failed to refresh available models: timeout waiting for child process to exit\n';
+    expect(await quit(logged)).toEqual([{ type: 'error', message: logged, fault: { what: 'Codex stopped', why: 'Failed to refresh available models: timeout waiting for child process to exit.', next: 'Send it again', fix: { again: true } } }]);
+    const ways = await Promise.all(['Codex Exec exited with code 1: Reading prompt from stdin...\n', 'Codex Exec exited with code 1: Reading prompt from stdin...\nline a\nline b'].map(quit));
+    expect(ways.map((out) => (out[0]?.type === 'error' ? out[0].fault?.why : null))).toEqual(['Its program quit with code 1 before it answered.', 'Its program quit with code 1:\nline a\nline b']);
+    // Anything else it threw is said as it came, with no fault to guess at.
+    expect(await quit('spawn codex ENOENT')).toEqual([{ type: 'error', message: 'spawn codex ENOENT' }]);
   });
 });
 

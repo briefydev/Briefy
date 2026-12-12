@@ -7,6 +7,7 @@
 import { isObject } from '../core/schema.js';
 import { spentPlanIn } from './keys.js';
 import { codexRetry } from './retry.js';
+import { failedEvent } from './stream.js';
 import { EMPTY_USAGE, type Reading, type StreamEvent, type Usage } from './types.js';
 import { GONE, type Notice } from './codex-app.js';
 import { headingOf } from '../core/sentences.js';
@@ -118,7 +119,7 @@ const endStep = (n: Notice, h: Heard, t: TurnOf): Step => {
   if (status === 'completed') return ending(h, codexTurnUsage(h, t));
   if (status === 'interrupted') return ending(h, { type: 'error', message: 'interrupted' });
   const why = isObject(turn['error']) ? text(turn['error']['message']) : '';
-  return ending(h, { type: 'error', message: why === '' ? `the turn ${status}` : why });
+  return ending(h, failedEvent(why === '' ? `the turn ${status}` : why));
 };
 
 /** A try the server makes again by itself is news; one it gives up on, the turn's own end says. A plan whose usage is
@@ -126,7 +127,7 @@ const endStep = (n: Notice, h: Heard, t: TurnOf): Step => {
 const retryStep = (n: Notice, h: Heard): Step => {
   if (n.params['willRetry'] !== true) return nothing(h);
   const said = isObject(n.params['error']) ? text(n.params['error']['message']) : '';
-  if (spentPlanIn(said) !== undefined) return ending(h, { type: 'error', message: said });
+  if (spentPlanIn(said) !== undefined) return ending(h, failedEvent(said));
   return { heard: h, out: [codexRetry(said) ?? { type: 'retry', attempt: null, of: null, inMs: null, reason: said }], ended: false };
 };
 

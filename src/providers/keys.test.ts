@@ -4,7 +4,7 @@ import * as processes from 'node:child_process';
 import { keyAuth, keyIn, keysOf, NOTHING_SIGNED_IN } from './auth.js';
 import { workerFaces } from './index.js';
 import { err, ok, type Result } from '../core/result.js';
-import { apiLimits, cliLogin, cliLoginStatuses, handShellKeys, heardSpent, keyNow, keyRows, KEYS, keysAsked, keysChanged, keysFromSaid, keysHere, keySource, type KeyVendor, keyVendorOf, onKeysChanged, onPlan, parkedWorkers, planBackSaid, sharedKeyFor, specOf, spentHold, takeShellKeys, useKeyRing, useSessionPlan } from './keys.js';
+import { apiLimits, cliLogin, cliLoginStatuses, handShellKeys, heardSpent, keyNow, keyRows, KEYS, keysAsked, keysChanged, keysFromSaid, keysHere, keySource, type KeyVendor, keyVendorOf, onKeysChanged, onPlan, parkedWorkers, planBackSaid, sharedKeyFor, specOf, heldFault, spentHold, spentSaid, takeShellKeys, useKeyRing, useSessionPlan } from './keys.js';
 import * as claudeStatus from './claude-status.js';
 import { planOut, plansBack, SPENT_PLAN, SPENT_SPEC } from './openai-fixture.js';
 import { onPlanLimit, planSpent, planTry, USAGE_LIMIT } from './plan-limits.js';
@@ -364,6 +364,9 @@ describe('a plan whose usage is spent', () => {
     planOut(resets);
     expect(spentHold(ON_PLAN)).toContain('— resets ');
     expect(spentHold(ON_PLAN, resets + 1)).toBeNull();
+    // The plan's wave 6: the held turn's error carries the hold as its fault — what, why and the reset — with no command.
+    expect(heldFault(ON_PLAN)).toEqual({ fault: spentSaid(SPENT_SPEC, resets) });
+    expect([heldFault(`${SPENT_SPEC.family}:m1`), heldFault(ON_PLAN, resets + 1)]).toEqual([{}, {}]);
   });
 
   it('is heard once from its own words, never re-armed by the sentence a held call was told', () => {

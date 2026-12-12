@@ -27,7 +27,8 @@ import { fields } from '../core/json.js';
 import { answerOf, filterOutput } from './filter.js';
 import { isObject } from '../core/schema.js';
 import { pngSizeOf } from '../ui/paint/png.js';
-import { NO_REPORT, parseWorkerOutput, type ReportContext } from './report.js';
+import { NO_REPORT_ERROR, parseWorkerOutput, type ReportContext } from './report.js';
+import { SESSION_ENDED } from '../core/fault.js';
 import type { ClaudeQuery } from '../providers/claude-protocol.js';
 /** The vendor's own question tool: it exists to hand the screen to a developer, and there is no screen. The
  *  questions and their options come out of its input and go on a card of Briefy's, which is answered from
@@ -197,7 +198,7 @@ const fromResult = (m: Extract<SDKMessage, { type: 'result' }>, s: Marks, report
   const output = parseWorkerOutput(raw, report) ?? structured;
   // Only a normalized final message needs its file evidence read from commits at the shared reporting boundary.
   const final = report !== undefined && (m.structured_output === undefined || m.structured_output === null) && structured === null;
-  return [...accounting, output ? { type: 'output', output, ...(final ? { source: 'final-message' as const } : {}) } : { type: 'error', message: NO_REPORT }];
+  return [...accounting, output ? { type: 'output', output, ...(final ? { source: 'final-message' as const } : {}) } : NO_REPORT_ERROR];
 };
 
 /** A sub-agent's own end, by its call's id: for one sent to the background the call's result came at launch and
@@ -317,7 +318,7 @@ async function* sendOnce(s: Sending, input: string, steered: Steered, o: { reado
       yield* cutShort(s, uuid);
       // Its own line answered, the send ends at that report; a steered line no turn finished goes back (`sendOn`).
       if (asked.answered) { yield* said; return; }
-      yield { type: 'error', message: next.ok ? 'worker session ended' : next.error.message };
+      yield next.ok ? { type: 'error', message: 'worker session ended', fault: SESSION_ENDED } : { type: 'error', message: next.error.message };
       return;
     }
     const m = next.value.value;

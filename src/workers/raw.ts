@@ -10,7 +10,7 @@ import { addUsage, type ChatMessage, type ChatRequest, EMPTY_USAGE, type Provide
 import type { AdapterId, Capability, SpawnOptions, WorkerAdapter, WorkerEvent, SendOptions } from './adapter.js';
 import { callRawTool, RAW_TOOLS, REPORT_TOOL } from './raw-tools.js';
 import { shownTo } from './mask.js';
-import { NO_REPORT, parseWorkerOutput, type ReportContext } from './report.js';
+import { NO_REPORT_ERROR, parseWorkerOutput, type ReportContext } from './report.js';
 
 export type RawSpec = {
   readonly id: AdapterId;
@@ -159,7 +159,7 @@ async function* leg({ spec, provider, o, history }: Session, input: string, sign
     }
     if (r.calls.length === 0) history.push({ role: 'user', content: 'Continue with the tools, and call `report` when done.' });
   }
-  yield { type: 'error', message: NO_REPORT };
+  yield NO_REPORT_ERROR;
 }
 
 async function* sendRaw(session: Session, input: string, options: { readonly signal: AbortSignal | undefined; readonly report: ReportContext | undefined; readonly invocation: WorkerInvocation | undefined; readonly room: SendOptions['callRoom'] }): AsyncGenerator<WorkerEvent> {

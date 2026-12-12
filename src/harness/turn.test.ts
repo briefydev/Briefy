@@ -14,6 +14,7 @@ import type { Probe } from './kept-facts.js';
 import { madeLines } from './made-here.js';
 import { askedOf, mismatchOf, receiptLine } from './turn-checked.js';
 import * as checks from './checks.js';
+import { tryAgain, type Fault } from '../core/fault.js';
 
 /** Round 1 calls `recall`, round 2 answers with the result — the shape of every tool-using chat turn. */
 const fakeProvider = (): Provider => {
@@ -41,7 +42,7 @@ const fakeProvider = (): Provider => {
 
 /** A path that hosts no tools of ours (a plan login's thread) and answers in words only — keeping what it was
  *  sent, and failing the way a stopped vendor stream does when told to. */
-const toolless = (reply: string, o: { readonly sent?: ChatRequest[]; readonly fail?: string; readonly doing?: string; readonly thinks?: true } = {}): Provider => ({
+const toolless = (reply: string, o: { readonly sent?: ChatRequest[]; readonly fail?: string; readonly fault?: Fault; readonly doing?: string; readonly thinks?: true } = {}): Provider => ({
   id: 'codex-thread',
   toolMode: 'none',
   keepsHistory: true,
@@ -49,7 +50,7 @@ const toolless = (reply: string, o: { readonly sent?: ChatRequest[]; readonly fa
   async *stream(req: ChatRequest): AsyncGenerator<StreamEvent> {
     o.sent?.push(req);
     if (o.fail !== undefined) {
-      yield { type: 'error', message: o.fail };
+      yield o.fault === undefined ? { type: 'error', message: o.fail } : { type: 'error', message: o.fail, fault: o.fault };
       return;
     }
     if (o.doing !== undefined) yield { type: 'doing', text: o.doing };
@@ -255,17 +256,28 @@ describe('a turn with pictures, and a turn stopped (2026-09-24)', () => {
     expect(r.ok && r.value.messages[0]).toEqual({ role: 'user', content: '@shot.png what is this' });
   });
 
+  /** What the provider's catch said of a request that closed early (`providers/stream.ts failedEvent`). */
+  const CUT = tryAgain('The answer stopped early', 'The request was closed before the model finished.');
   /** A turn stopped before its vendor answered, the stop carrying `reason` (none: Esc's). */
   const stoppedWith = async (reason?: unknown): Promise<Erred> => {
     const stop = new AbortController();
     stop.abort(reason);
-    return erred(toolless('', { fail: 'session: The operation was aborted.' }), { signal: stop.signal });
+    return erred(toolless('', { fail: 'session: The operation was aborted.', fault: CUT }), { signal: stop.signal });
   };
 
   it('says "stopped" for a turn the person stopped, not the vendor\'s "The operation was aborted."', async () => {
     const { error, said } = await stoppedWith();
     expect(error).toMatch(new RegExp(`^${STOPPED}, \\d+ s in\\. Ran: no tool\\. It had said nothing yet\\.$`, 'u'));
-    expect(said).toMatchObject({ message: error });
+    // The vendor's fault was about its own words; the person's stop says itself, with no "send it again" on it.
+    expect(said).toMatchObject({ type: 'turn.error', message: error });
+    expect(said).not.toHaveProperty('fault');
+  });
+
+  // The plan's wave 6: the vendor's failure reaches the chat with its maker's what, why and next beside its words.
+  it('says a vendor’s failure on the bus as its maker said it, its words as they came', async () => {
+    const { error, said } = await erred(toolless('', { fail: 'session: The operation was aborted.', fault: CUT }));
+    expect(error).toBe('session: The operation was aborted.');
+    expect(said).toMatchObject({ type: 'turn.error', message: error, fault: CUT });
   });
 
   it('says a line that went on elsewhere as moved — a note, never a failure (every first run drew it red)', async () => {
