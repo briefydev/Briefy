@@ -4,7 +4,7 @@ import type { Plan } from '../core/goal.js';
 import { ok } from '../core/result.js';
 import { requireGoalParts } from '../memory/goal-parts.js';
 import { requireCompletedGoalParts } from '../memory/goal-parts-completion.js';
-import { expect } from 'vitest';
+import { expect, vi } from 'vitest';
 import { goalIn, type GoalRow, type Store } from '../memory/store.js';
 import { fakeDone, fakeGoalDone, recordLegacyParts } from './completion-fixture.js';
 import { filePlanTasks, goalApprovalBasis } from './goal-plan-filing.js';
@@ -75,3 +75,7 @@ export const existingGoalDone = async (o: Approving, goalId: string, summary: st
   await recordExistingGoalParts(o, goalId);
   partsDone(o.store, goalId, summary);
 };
+
+/** Waits until a goal's runner has started exactly `ids`, in order (`fixture.ts goalRunnerOn`'s `started`). */
+export const startedAre = (s: { readonly started: readonly { readonly taskId: string }[] }, ids: readonly string[]): Promise<void> =>
+  vi.waitFor(() => { expect(s.started.map((t) => t.taskId)).toEqual(ids); }, { timeout: 15_000 });
