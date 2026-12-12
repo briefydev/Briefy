@@ -10,11 +10,10 @@
 
 <br>
 
-https://github.com/user-attachments/assets/fd7a2d43-ec96-4640-b6ff-f7140ca80ed9
+https://github.com/user-attachments/assets/db6ac9d8-b88f-452c-91e9-46ff2539732e
 
-<sub>A 65-second film of one real run on a scratch Rust project, filmed from the real client and cut for time. Each part
-shows the run's own clock and its playback speed. Real models did the work. The agent CLI's name is shown as "your
-agent".</sub>
+<sub>A 60-second film of one real run of Briefy 0.1.8 on a scratch Rust project, filmed from the real client and cut for
+time. Real models did the work. The agent CLI's name is shown as "your agent".</sub>
 
 </div>
 
