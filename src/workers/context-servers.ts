@@ -3,15 +3,13 @@
 // inside the worker's jail and reaches the network only through the egress proxy — a new site is a card, as for
 // any tool. Its tools are pre-approved: the developer chose the server, and a context server only reads.
 import type { Config } from '../core/config.js';
-import { mkdtemp, realpath, rm } from 'node:fs/promises';
-import { join } from 'node:path';
 import { z } from 'zod';
-import { inside } from '../core/files.js';
-import { makeHome, paths, writeOwnerOnly } from '../core/paths.js';
 import { err, mapErr, tryCatch } from '../core/result.js';
-import { turnBridge } from '../core/runtime.js';
 import { toJsonSchema } from '../core/schema.js';
+import type { BinaryControls } from '../providers/claude-protocol.js';
+import { mcpManifest, replyTo, type Served } from '../providers/mcp-rpc.js';
 import type { SpawnOptions } from './adapter.js';
+import { mcpResult } from './browser-schema.js';
 import { browserToolShape, BROWSER_TOOL, BROWSER_TOOL_DESCRIPTION, runBrowserTool, type BrowserAccess, type BrowserReply } from './browser-tool.js';
 import { GOAL_SPECS, goalInputOf, runGoalTool } from './goal-tools.js';
 
@@ -41,32 +39,27 @@ export const workerToolsFor = (browser: BrowserAccess): readonly Tool[] => [
   ...GOAL_SPECS.map((g): Tool => ({ name: g.name, description: g.description, schema: z.object(g.shape), run: (input, signal) => runGoalTool(g, browser, goalInputOf(z.object(g.shape).parse(input)), signal) })),
 ];
 
-/** The owner file carries only Briefy's tool capability, outside the worktree; never a vendor credential. */
-export const workerMcpBridge = (o: SpawnOptions): { readonly open: () => Promise<Readonly<Record<string, unknown>>>; readonly close: () => Promise<void> } => {
+/** **Briefy's tools reach a worker over its own CLI link** (2026-12-12): the CLI asks for them as an SDK server on the
+ *  control channel, answered here, outside the jail. A stdio bridge the CLI started went into the jail with every other
+ *  command (`jail-prefix.ts`), where it could read neither its owner file nor the daemon's socket: no Claude Code worker
+ *  had Briefy's tools from 2026-11-07. The lease keeps its rule — a call runs only once the pool binds it to its task. */
+export const workerMcpBridge = (o: SpawnOptions): { readonly servers: Readonly<Record<string, unknown>>; readonly mcp?: BinaryControls['mcp']; readonly close: () => Promise<void> } => {
   const tools = o.browser === undefined ? [] : workerToolsFor(o.browser);
   if (tools.length > 0 && o.toolBridge === undefined) throw new Error('Worker browser tools need their task-owned MCP bridge.');
-  const lease = tools.length === 0 ? undefined : o.toolBridge?.register(tools.map((t) => ({ name: t.name, description: t.description, inputSchema: toJsonSchema(t.schema) })), async (name, input, signal) => {
+  const specs = tools.map((t) => ({ name: t.name, description: t.description, inputSchema: toJsonSchema(t.schema) }));
+  const lease = tools.length === 0 ? undefined : o.toolBridge?.register(specs, async (name, input, signal) => {
     const t = tools.find((tool) => tool.name === name);
     return t === undefined ? err(`no worker tool named ${name}`) : mapErr(await tryCatch(() => t.run(input, signal)), (cause) => cause.message);
   });
-  let directory: string | null = null;
+  const context = contextForClaude(o.context ?? []).mcpServers;
+  if (lease === undefined) return { servers: context, close: () => Promise.resolve() };
+  const served = (signal?: AbortSignal): Served => ({ tools: specs, name: OWN_SERVER, eras: 'both', rawArguments: true, result: mcpResult,
+    instructions: 'These are your own tools for this task. Cards are the person’s to answer, on their screen.',
+    dispatch: (name, input) => lease.call(name, input, signal),
+  });
   return {
-    open: async (): Promise<Readonly<Record<string, unknown>>> => {
-      const context = contextForClaude(o.context ?? []).mcpServers;
-      if (lease === undefined) return context;
-      await makeHome(paths.toolOwners);
-      const root = await realpath(paths.toolOwners);
-      if (inside(await realpath(o.cwd), root).ok) throw new Error('Worker tool-owner files must be outside the project.');
-      directory = await mkdtemp(join(root, 'worker-'));
-      const owner = join(directory, 'owner');
-      await writeOwnerOnly(owner, lease.owner);
-      // The bridge's launch is every bridge's (`core/runtime.ts turnBridge`): it names the home with the owner file.
-      const launch = turnBridge(owner);
-      return { ...context, briefy: { type: 'stdio', ...launch, env: { ...launch.env, BRIEFY_PROJECT_FOLDER: o.projectFolder ?? o.cwd } } };
-    },
-    close: async (): Promise<void> => {
-      lease?.close();
-      if (directory !== null) await rm(directory, { recursive: true, force: true });
-    },
+    servers: { ...context, [OWN_SERVER]: { type: 'sdk', name: OWN_SERVER } },
+    mcp: { [OWN_SERVER]: { manifest: mcpManifest(served()), message: (message, signal) => replyTo(served(signal), message) } },
+    close: () => { lease.close(); return Promise.resolve(); },
   };
 };

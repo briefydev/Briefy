@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChildProcess } from 'node:child_process';
 import { PipedProcess } from './piped-process-fixture.js';
 import type { SpawnOptions as ProcessOptions } from 'node:child_process';
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { WORKER } from '../core/budgets.js';
@@ -667,8 +667,10 @@ describe('own-calls plan workers on the shared persistent driver', () => {
     } finally { await worker.close(); }
   });
 
-  it('registers task-owned browser/device tools and removes the private capability file on close', async () => {
-    const { session, png } = await screenshotFixture();
+  // 2026-12-12: the stdio bridge the CLI started went into the jail, where it read neither its owner file nor the
+  // daemon's socket, so no worker had these tools. They come over the worker's own CLI link now, and only once bound.
+  it('serves task-owned browser/device tools over its own CLI link, once the pool binds its task', async () => {
+    const { session } = await screenshotFixture();
     const folder = await tempDir();
     const bridge = createToolBridge(folder);
     const leases: ToolLease[] = [];
@@ -677,33 +679,26 @@ describe('own-calls plan workers on the shared persistent driver', () => {
       const lease = bridge.register(tools, dispatch); leases.push(lease); return lease;
     } } });
     const run = await binaryRun();
-    const config = z.object({ mcpServers: z.object({ briefy: z.object({ env: z.object({ BRIEFY_HOME: z.string(), BRIEFY_TOOL_OWNER_FILE: z.string() }) }) }) }).parse(JSON.parse(run.args[run.args.indexOf('--mcp-config') + 1] ?? ''));
-    // Every bridge is told its home: one left to inherit it looks in ~/.briefy, whatever home its Briefy runs on.
-    expect(config.mcpServers.briefy.env.BRIEFY_HOME).toBe(paths.home);
-    const file = config.mcpServers.briefy.env.BRIEFY_TOOL_OWNER_FILE;
-    const owner = await readFile(file, 'utf8');
+    /** One MCP request the CLI sends on its control channel, and the result the worker answers it with. */
+    const ask = async (id: string, method: string, params: Record<string, unknown> = {}): Promise<unknown> => {
+      run.frame({ type: 'control_request', request_id: id, request: { subtype: 'mcp_message', server_name: 'briefy', message: { jsonrpc: '2.0', id, method, params } } });
+      const reply = z.object({ response: z.object({ request_id: z.literal(id), response: z.object({ mcp_response: z.object({ result: z.unknown() }).loose() }) }) }).parse(await run.next('control_response'));
+      return reply.response.response.mcp_response.result;
+    };
     try {
-      expect((await stat(file)).mode & 0o777).toBe(0o600);
-      expect(file.startsWith(`${folder}/`)).toBe(false);
-      expect(JSON.stringify(run.args)).not.toContain(owner);
-      const door = bridge.door(owner);
-      if (door === null) throw new Error('missing registered tools');
-      expect(door.tools(owner).tools.map((t) => t.name)).toEqual(['browser', 'browser_do', 'browser_check', 'browser_read', 'device_do', 'device_check', 'device_read']);
-      expect(door.tools(owner).turn).toBeNull();
-      // The pool, not the worker, supplies the task claim.
+      expect(JSON.parse(run.args[run.args.indexOf('--mcp-config') + 1] ?? '')).toEqual({ mcpServers: { briefy: { type: 'sdk', name: 'briefy' } } });
+      expect((await run.next('control_request'))['request']).toMatchObject({ subtype: 'initialize', sdkMcpServers: ['briefy'] });
+      const listed = z.object({ tools: z.array(z.object({ name: z.string() })) }).parse(await ask('list', 'tools/list'));
+      expect(listed.tools.map((t) => t.name)).toEqual(['browser', 'browser_do', 'browser_check', 'browser_read', 'device_do', 'device_check', 'device_read']);
+      // Before the pool binds it to a task, a call runs nothing.
+      const shot = { name: 'browser', arguments: { action: 'screenshot' } };
+      expect(await ask('early', 'tools/call', shot)).toEqual({ content: [{ type: 'text', text: 'this worker’s tools are not bound to a running task' }], isError: true });
       leases[0]?.bind('task-a');
-      const token = door.tools(owner).turn;
-      if (token === null) throw new Error('task claim did not bind tools');
-      expect(await door.callTool({ action: 'call', owner, turn: token, name: 'browser', input: { action: 'screenshot' } })).toMatchObject({ ok: true, value: { content: [{ type: 'text' }, { type: 'image', mimeType: 'image/png', data: png }] } });
-      const invalid = await door.callTool({ action: 'call', owner, turn: token, name: 'browser', input: { action: 'unusable' } });
-      expect(invalid.ok).toBe(false);
-      if (invalid.ok) throw new Error('invalid browser action accepted');
-      expect(invalid.error).toContain('action');
-      expect(invalid.error).toContain('Invalid option');
-      expect((await door.callTool({ action: 'call', owner, turn: token, name: 'browser', input: { action: 'screenshot' } })).ok).toBe(true);
+      expect(await ask('shot', 'tools/call', shot)).toMatchObject({ content: [{ type: 'text' }, { type: 'image', mimeType: 'image/png' }] });
+      const bad = z.object({ isError: z.literal(true), content: z.tuple([z.object({ type: z.literal('text'), text: z.string() })]) }).parse(await ask('bad', 'tools/call', { name: 'browser', arguments: { action: 'unusable' } }));
+      expect(bad.content[0].text).toContain('Invalid option');
     } finally { await worker.close(); }
-    expect(bridge.door(owner)).toBeNull();
-    await expect(stat(file)).rejects.toThrow('ENOENT');
+    expect(bridge.door(leases[0]?.owner)).toBeNull();
   });
 
   it('refuses a CLI older than the driver speaks visibly before starting a worker process', async () => {
