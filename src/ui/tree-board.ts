@@ -238,5 +238,5 @@ export const reviewPatch = (e: Extract<Stamped, { type: 'review.priced' | 'task.
   stage: e.type === 'review.priced' ? 'review' : '',
   checks: [],
   ...(e.type === 'task.reviewed' ? { ...standingRow({ ...e, room: was?.room === true }), fixedBy: e.fixTaskId } : {}),
-  ...(e.type === 'task.review-accepted' ? { lastAction: `Owner accepted open findings; follow-up tasks ${e.followups}` } : {}),
+  ...(e.type === 'task.review-accepted' ? { lastAction: e.noted ?? `Owner accepted open findings; follow-up tasks ${e.followups}` } : {}),
 });

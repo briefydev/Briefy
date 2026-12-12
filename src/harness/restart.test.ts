@@ -379,7 +379,7 @@ const repairCompletionBoot = (store: Store, path: string, id: string, cut: numbe
       expect(store.task(id)).toMatchObject({ value: { state: 'running' } });
       expect(seen.some((e) => e.type === 'task.paused')).toBe(false);
       const resume = vi.fn(() => Promise.resolve());
-      goOn(found, { store, bus, dial: () => 'full-auto', resume, updated: [] });
+      goOn(found, { store, bus, resume, updated: [] });
       expect(resume).not.toHaveBeenCalled();
     }
   } finally {
@@ -717,8 +717,12 @@ describe('task assignments across daemon boots (S243)', () => {
       expect(rowOf(second.store, '2')).toMatchObject({ switchAdapter: 'codex', switchModel: premium, effort: 'xhigh' });
       expect(second.tasks.pin('7', `codex:${standard}`).ok).toBe(true);
       await second.front.chooseRole('worker', `codex-native:${codex}`);
-      for (const id of ['1', '2', '3']) expect(await second.runner?.resume(id)).toEqual(err(pausedOutcome('by you')));
-      expect(started).toEqual([
+      // The restart carries its cut work (#1, #3) on by itself (`restart.ts goOn`), each run on its recorded CLI and
+      // model; #2 had failed before it, and is resumed by hand.
+      await vi.waitFor(() => { expect(['1', '3'].map((id) => rowOf(second.store, id).summary)).toEqual([pausedOutcome('by you'), pausedOutcome('by you')]); }, 10_000);
+      expect(await second.runner?.resume('2')).toEqual(err(pausedOutcome('by you')));
+      const on = new Map(started.map((s) => [s.id, s]));
+      expect(['1', '2', '3'].map((id) => on.get(id))).toEqual([
         { id: '1', adapter: 'codex', model: premium },
         { id: '2', adapter: 'codex', model: premium },
         { id: '3', adapter: 'codex', model: standard },
@@ -1085,24 +1089,22 @@ describe('rows a restart finds queued', () => {
     });
     try {
       b = await attachedTo(shared, options);
-      expect(shared.slots.state().waiting).toBe(3);
+      // The three carried waits, and the task the restart cut, which goes on by itself on every dial (`restart.ts goOn`).
+      expect(shared.slots.state().waiting).toBe(4);
       expect(rowOf(b.store, first).lastAction).toContain('put first by you');
       expect(rowOf(b.store, card).lastAction).toBe(`waiting — briefy restarted before anyone picked this up; /resume ${card} starts it as you wrote it`);
       expect(rowOf(b.store, stopped)).toMatchObject({ state: 'paused', summary: pausedOutcome('by you') });
-      expect(rowOf(b.store, running)).toMatchObject({ state: 'paused', summary: `paused by a restart — /resume ${running}` });
+      expect(rowOf(b.store, running).state).toBe('queued');
       for (const id of [first, middle, later]) expect(rowOf(b.store, id).summary).toBe('');
-      const finished = untilEvent(b, (e) => e.type === 'task.paused' && e.taskId === later);
+      const finished = untilEvent(b, (e) => e.type === 'task.paused' && e.taskId === later), cutDone = untilEvent(b, (e) => e.type === 'task.paused' && e.taskId === running);
       shared.slots.release(cwd, 'busy');
       await finished;
-      expect(seen.flatMap((e) => e.type === 'task.started' ? [e.taskId] : [])).toEqual([first, middle, later]);
+      await cutDone;
+      expect(seen.flatMap((e) => e.type === 'task.started' ? [e.taskId] : [])).toEqual([first, middle, later, running]);
       const notices = seen.filter((e) => e.type === 'task.alert' && e.detail === 'carried over the restart — waiting for a worker');
       expect(notices.map((e) => 'taskId' in e ? e.taskId : '')).toEqual([first, middle, later]);
       afterRestart(b.store, b.bus, cwd, undefined);
       expect(seen.filter((e) => e.type === 'task.alert' && e.detail === 'carried over the restart — waiting for a worker')).toHaveLength(3);
-      const resumed = untilEvent(b, (e) => e.type === 'task.paused' && e.taskId === running);
-      await b.tasks.resume(running);
-      await resumed;
-      expect(seen.flatMap((e) => e.type === 'task.started' ? [e.taskId] : [])).toEqual([first, middle, later, running]);
     } finally {
       await b?.stop();
       await shared.close();
@@ -1183,7 +1185,7 @@ describe('rows a restart finds queued', () => {
       const found = afterRestart(store, bus, REPO, undefined);
       const queued: string[] = [];
       expect(found.queued.flatMap((r) => r.id)).toEqual([reopened, shut, unsaid]);
-      const restarting = goOn(found, { store, bus, dial: () => 'auto-edits', resume: () => Promise.resolve(), queue: (id) => Promise.resolve(void queued.push(id)), updated: [] }, now);
+      const restarting = goOn(found, { store, bus, resume: () => Promise.resolve(), queue: (id) => Promise.resolve(void queued.push(id)), updated: [] }, now);
       expect(queued).toEqual([reopened, unsaid]);
       expect(rowOf(store, shut).lastAction).toBe('quota: waiting 1 min');
       if (action === 'pause') store.updateTask(shut, { state: 'paused', summary: 'paused by you; /resume to continue' });
@@ -1208,7 +1210,7 @@ describe('rows a restart finds queued', () => {
     try {
       const queue = vi.fn(() => Promise.resolve());
       const found = afterRestart(store, bus, REPO, undefined);
-      goOn(found, { store, bus, dial: () => 'full-auto', resume: () => Promise.resolve(), queue, updated: [] });
+      goOn(found, { store, bus, resume: () => Promise.resolve(), queue, updated: [] });
       expect(queue).not.toHaveBeenCalled();
       expect(store.task(id)).toEqual(before);
       expect(seen.some((e) => e.type === 'task.alert' && (e.kind === 'no-start' || e.detail.startsWith('carried over')))).toBe(false);
@@ -1326,7 +1328,7 @@ describe('the checkouts a restart finds on the board', () => {
 
 // **Crash-only** (the owner, 2026-09-26): a daemon updated or killed mid-goal left every task paused for a `/resume`.
 describe('work a restart interrupted', () => {
-  it('is handed back as what may go on — on full-auto it does, on any other dial it waits', () => {
+  it('is handed back as what goes on, on every dial', () => {
     const store = freshStore();
     const { bus } = recording();
     const running = filed(store, 'add a README', { state: 'running', workerId: 'w-1' });
@@ -1340,10 +1342,8 @@ describe('work a restart interrupted', () => {
     };
     // …and a command the person had answered as taken, a `/merge`, goes on on any dial: they asked for it already.
     let again = 0;
-    goOn(cut, { store, bus, dial: () => 'auto-edits', resume, updated: [], again: () => { again += 1; } });
-    expect([resumed, again]).toEqual([[], 1]);
-    goOn(cut, { store, bus, dial: () => 'full-auto', resume, updated: [] });
-    expect(resumed).toEqual([running]);
+    goOn(cut, { store, bus, resume, updated: [], again: () => { again += 1; } });
+    expect([resumed, again]).toEqual([[running], 1]);
   });
 
   // #2344 (2026-10-28): an update paused a short reviewer job, the next daemon resumed it, and its answer reached nobody.
@@ -1370,7 +1370,7 @@ describe('work a restart interrupted', () => {
     expect([rowOf(store, job).state, seen.some((e) => e.type === 'task.failed' && e.taskId === job), rowOf(store, planner.value).state]).toEqual(['failed', true, 'failed']);
     const resumed: string[] = [];
     const reviews: string[] = [];
-    goOn(cut, { store, bus, dial: () => 'full-auto', resume: (id) => { resumed.push(id); return Promise.resolve(); }, review: (id) => { reviews.push(id); }, updated: pausedForUpdate(store) });
+    goOn(cut, { store, bus, resume: (id) => { resumed.push(id); return Promise.resolve(); }, review: (id) => { reviews.push(id); }, updated: pausedForUpdate(store) });
     expect([resumed, reviews]).toEqual([[], [reviewed]]);
     expect([ownerReview, ownerAnswer.value].map((id) => store.task(id))).toEqual(held);
     expect(seen.filter((e) => e.type === 'task.failed').map((e) => e.taskId)).toEqual([job, planner.value]);
@@ -1446,7 +1446,7 @@ describe('work a restart interrupted', () => {
     });
     const resume = vi.fn<TaskRunner['resume']>((id) => { started.push(id); return new Promise(() => undefined); });
     const reviews: unknown[] = [];
-    goOn(found, { store, bus, dial: () => 'manual', resume: () => Promise.resolve(), review: (request) => { reviews.push(request); }, updated: pausedForUpdate(store), ...queueAfterRestart({ runner: { run, resume }, assign: { rank: () => [], pin: () => ok('') }, offers: () => [] }, { store, bus }) });
+    goOn(found, { store, bus, resume: () => Promise.resolve(), review: (request) => { reviews.push(request); }, updated: pausedForUpdate(store), ...queueAfterRestart({ runner: { run, resume }, assign: { rank: () => [], pin: () => ok('') }, offers: () => [] }, { store, bus }) });
     await vi.waitFor(() => { expect(started).toEqual([...waiters, job.value]); });
     expect(run).toHaveBeenCalledWith(job.value, brief, 'review', { from: 'feature/readme', against: 'writer:model-a' });
     expect([rowOf(store, job.value).state, seen.some((e) => e.type === 'task.failed' && e.taskId === job.value), reviews]).toEqual(['queued', false, [reviewed]]);
@@ -1473,7 +1473,7 @@ describe('work a restart interrupted', () => {
     const loop = createReview({ store, bus, repo: REPO, start, reviewerFor: () => '', saved: 'off', save: () => Promise.resolve() });
     try {
       const restartReview = (): void => {
-        goOn(afterRestart(store, bus, REPO, undefined), { store, bus, updated: [], dial: () => 'manual', resume: () => Promise.resolve(), refile: loop.resumeFiled, ...queueAfterRestart({ runner: { run, resume: vi.fn() }, assign: { rank: () => [], pin: () => ok('') }, offers: () => [] }, { store, bus, repo: REPO }) });
+        goOn(afterRestart(store, bus, REPO, undefined), { store, bus, updated: [], resume: () => Promise.resolve(), refile: loop.resumeFiled, ...queueAfterRestart({ runner: { run, resume: vi.fn() }, assign: { rank: () => [], pin: () => ok('') }, offers: () => [] }, { store, bus, repo: REPO }) });
       };
       if (via === 'restart') restartReview();
       else {
@@ -1515,7 +1515,7 @@ describe('work a restart interrupted', () => {
     const restarted = afterRestart(store, bus, REPO, undefined);
     expect(store.task(review)).toEqual(before);
     expect(seen.filter((event) => event.type === 'task.alert' && event.taskId === review)).toEqual([]);
-    goOn(restarted, { store, bus, dial: () => 'auto-edits', resume: () => Promise.resolve(), refile: (id) => { refiled.push(id); }, updated: [] });
+    goOn(restarted, { store, bus, resume: () => Promise.resolve(), refile: (id) => { refiled.push(id); }, updated: [] });
     expect(refiled).toEqual([review]);
   });
 
@@ -1547,7 +1547,7 @@ describe('work a restart interrupted', () => {
     const updated = pausedForUpdate(store);
     expect(updated).toEqual([forUpdate]);
     const resumed: string[] = [];
-    goOn(cut, { store, bus, dial: () => 'auto-edits', resume: (id) => Promise.resolve(void resumed.push(id)), updated });
+    goOn(cut, { store, bus, resume: (id) => Promise.resolve(void resumed.push(id)), updated });
     expect(resumed).toEqual([forUpdate]);
     expect(rowOf(store, forUpdate)).toMatchObject({ state: 'paused', summary: pausedOutcome(FOR_AN_UPDATE), checkpoint, branch: 'feat/recovery', goalId: 'g1' });
     expect(rowOf(store, userPaused)).toMatchObject({ state: 'paused', summary: pausedOutcome('by you') });
@@ -1584,7 +1584,7 @@ describe('work a restart interrupted', () => {
     afterRestart(store, bus, REPO, undefined);
     const updated = pausedForUpdate(store);
 
-    goOn({ cut: [], queued: [] }, { store, bus, dial: () => 'auto-edits', updated, resume: (id) => Promise.resolve(resumeOn({ runner, relaunch: (t) => backToGoal({ store, bus }, t, (goal) => { relaunched.push(goal); }), refile: loop.resumeFiled }, id, '')) });
+    goOn({ cut: [], queued: [] }, { store, bus, updated, resume: (id) => Promise.resolve(resumeOn({ runner, relaunch: (t) => backToGoal({ store, bus }, t, (goal) => { relaunched.push(goal); }), refile: loop.resumeFiled }, id, '')) });
 
     await vi.waitFor(() => { expect(starts).toHaveLength(3); });
     expect(starts).toEqual([
@@ -1671,13 +1671,11 @@ describe('a task the last daemon left claimed by its native run', () => {
     return { next: await mustBoot(options), sent };
   };
 
-  it('runs again after a restart where its record proves no agent was ever started', async () => {
+  it('runs again by itself after a restart where its record proves no agent was ever started', async () => {
     const { next, sent } = await leftClaimed(0);
     try {
-      expect(rowOf(next.store, '1')).toMatchObject({ state: 'paused', summary: 'paused by a restart — /resume 1' });
-      const resumed = await next.runner?.resume('1');
-      expect(resumed).toMatchObject({ ok: true, value: { summary: 'inspected it' } });
-      expect([sent.length, rowOf(next.store, '1').state]).toEqual([1, 'done']);
+      expect(await until(() => rowOf(next.store, '1').state === 'done', 10_000)).toBe(true);
+      expect(sent.length).toBe(1);
     } finally { await next.stop(); }
   });
 

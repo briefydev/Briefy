@@ -59,7 +59,8 @@ describe('a goal whose owner asked for GitHub', () => {
     // the chat says it.
     { line: REWRITE, taskName: undefined, title: '“Build a polished admin dashboard web app from scratch…”' },
     { line: '', taskName: 'Ship the dashboard', title: '“Ship the dashboard”' },
-    { line: '', taskName: undefined, title: '“planned work”' },
+    // No words to show: the work goes by its id.
+    { line: '', taskName: undefined, title: '“g1”' },
   ])('publication notices for $title', ({ line, taskName, title }) => {
     const card = `${title} asked for GitHub — a card asks before a private repo admin-dashboard-8 is made; its tasks wait`;
     it.each([

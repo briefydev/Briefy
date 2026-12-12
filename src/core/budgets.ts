@@ -48,9 +48,9 @@ export const PLAN = {
   boardLines: 6, // running tasks the planner is shown, so it does not plan work that is already moving
 } as const;
 
-/** The existing review loop: bounded fix rounds on the newest tip, then the findings wait for the owner. */
+/** The review loop: one fix round on the newest tip, then what stands is a note and the work goes on. */
 export const REVIEW = {
-  fixRounds: 3, verdicts: { byDefault: 2, fullReview: 3 }, // fix rounds counted across the whole chain, including reviews and fixes of earlier fixes; the verdicts a task gets before its must-fixes wait for the owner — the review and the read of one fix, one fix more where the dial asks the full review (`effort.ts reviewRounds`)
+  fixRounds: 3, verdicts: 2, // fix rounds counted across the whole chain, including reviews and fixes of earlier fixes; the verdicts a task gets before what stands is a note — the review and the read of its one fix, on every dial (`review-rounds.ts note`)
   findingsShown: 12, // findings a verdict event carries; a fix brief carries every blocker whole (S41)
   claimChars: 300, // longest claim quoted onto a row or an event
   oneCallChars: 48_000, // of the diff a one-call review reads (~12k tokens); past it the tail is cut and said so
@@ -447,6 +447,7 @@ export const RAW = {
   maxRounds: 40, // tool rounds per leg before the worker must report or checkpoint
   toolOutputChars: 6000, // a tool result longer than this keeps its head and tail (pain 4)
   toolTimeoutMs: 120_000, // one shell command
+  outsideMs: 600_000, // one command a worker runs outside the sandbox: a whole SwiftPM or Bazel build (`workers/outside.ts`)
   maxOutputTokens: 4000, // one model round, on a model whose max output the provider table does not name (`outputRoom`)
   // Tool outputs a round is shown whole; older ones are masked in steps of this (`workers/mask.ts`). The Complexity
   // Trap's tuned M on SWE-bench Verified (2025): a dated option (R23), re-measured on E162, never a law.

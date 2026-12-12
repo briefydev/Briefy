@@ -282,10 +282,10 @@ export const proofBody = (store: Store, work: BodyInput): string => {
     ...((work.video ?? '') === '' ? [] : ['', work.video ?? '']),
     ...(row === undefined ? ['', '<sub>Opened by Briefy</sub>'] : ['', footer(store, row)]),
   ].join('\n');
-  // GitHub owns bare #numbers here; only an explicit task reference names Briefy's work.
-  // Code, paths, destinations, commands and the board's hidden markers keep their spelling.
-  const said = body.split(/(```[\s\S]*?```|`[^`]*`|<!--[\s\S]*?-->|\]\([^)]*\)|https?:\/\/\S+|\/[a-z]+ g\d+\b|\b(?:[\w.-]+\/)*[\w-]+\.\w+\b|(?<!\btask )#\d+\b)/giu).map((part, i) => i % MARKDOWN_PAIR === 1 ? part : titledText(part, (id) => wholeTitleOf(id, store) || 'planned work').text
-    .replace(/\b(?:the )?goal branch\b/giu, 'its branch')
-    .replace(/\bgoals?\b(?!\/)/giu, 'planned work')).join('');
+  // GitHub owns bare #numbers here, and links them to its own issues: an explicit `task #N` or `gN` that Briefy holds a
+  // title for is said by that title, so GitHub links nothing wrong. Every other word stays as written — "goal" is never
+  // "planned work", and an id Briefy holds no title for stays an id (the owner's pick, 2026-12-12). Code, paths,
+  // destinations, commands and the board's hidden markers keep their spelling.
+  const said = body.split(/(```[\s\S]*?```|`[^`]*`|<!--[\s\S]*?-->|\]\([^)]*\)|https?:\/\/\S+|\/[a-z]+ g\d+\b|\b(?:[\w.-]+\/)*[\w-]+\.\w+\b|(?<!\btask )#\d+\b)/giu).map((part, i) => i % MARKDOWN_PAIR === 1 ? part : titledText(part, (id) => wholeTitleOf(id, store)).text).join('');
   return said.length <= BODY_MAX ? said : `${said.slice(0, BODY_MAX)}\n…`;
 };

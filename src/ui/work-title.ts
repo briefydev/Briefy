@@ -19,7 +19,7 @@ import { FIX_MARKER } from '../harness/integrate.js';
 import { LAND_MARKER } from '../harness/land-fix.js';
 import { ID_REF, inWords } from './links.js';
 import { clipWords } from './paint/lay.js';
-import { c, widthOf, type Cell, type Ink, type Row } from './paint/model.js';
+import { c, widthOf, type Cell, type Ink } from './paint/model.js';
 import type { Store, TaskRow } from '../memory/store.js';
 
 /** What titles are read off: each task as the client holds it, and each goal's ask (`forms.ts rememberName`). */
@@ -176,10 +176,10 @@ const rowsIn = (at: Titles | StoredTitles): Rows => (stored(at) ? storedIn(at) :
 const titleIn = (id: string, at: Reading, depth: number): string => {
   if (isGoalId(id)) return goalTitle(id, at);
   const t = at.task(id);
-  return t === undefined ? '' : titledText(taskTitle(t, at, depth), () => '').text;
+  return t === undefined ? '' : taskTitle(t, at, depth);
 };
 
-/** **What `id` is called**: its title — '' where nothing is held; display callers say "planned work" there. Publishers read
+/** **What `id` is called**: its title — '' where nothing is held, and a drawing then keeps the id as said. Publishers read
  *  the same titles from stored rows that the client reads from its replay. */
 export const titleOf = (id: string, at: Titles | StoredTitles): string => titleIn(id, { ...rowsIn(at), cut: label }, 0);
 /** **The same title with every word of its ask**, for a page that is read, never a row that is glanced at: a pull
@@ -205,17 +205,15 @@ export type Said = { readonly id: string; readonly from: number; readonly to: nu
 const SAID_ALONE = /^(?:#(\d+)|(g\d+))$/u;
 const WORDED_REF = new RegExp(`(?:\\b(?:[Tt]ask|[Gg]oal) )?(?:${ID_REF.source})`, 'gu');
 const KIND_BEFORE = /\b(?:[Tt]ask|[Gg]oal) $/u;
-const MISSING_TITLE = 'planned work';
 type Span = { readonly from: number; readonly to: number };
 /** Literal code, command arguments, paths and link destinations keep the identities their readers execute. */
 const LITERAL = /```[\s\S]*?(?:```|$)|`[^`\n]*(?:`|$)|(?:https?|file):\/\/[^\s<>]+|\]\([^)]*\)|\b(?:[\w.-]+\/)*[\w-]+\.\w+\b|\b(?:PR|pull request|issue|fixes|closes|resolves|refs) #\d+\b|(?<![\w/])\/[a-z][\w-]*(?:[ \t]+(?:--?[\w-]+(?:=[\w./-]+)?|g\d+|#?\d+)\b)+/giu;
 const literalSpans = (text: string): readonly Span[] => [...text.matchAll(LITERAL)].map((m) => ({ from: m.index, to: m.index + m[0].length }));
 
-/** An id's complete title; the caller lays it out at the pane's current width. */
+/** An id's complete title, or the id as said where it has none; the caller lays it out at the pane's current width. */
 export const shownId = (said: string, titled: Lookup): string => {
   const m = SAID_ALONE.exec(said);
-  const title = m === null ? '' : titled(m[1] ?? m[2] ?? '');
-  return m === null ? said : title || MISSING_TITLE;
+  return (m === null ? '' : titled(m[1] ?? m[2] ?? '')) || said;
 };
 
 /** **A pair's head as it is drawn**: its id verb as its work's title, its subject's ids too; and a pair about its own work
@@ -229,46 +227,12 @@ export const titledHead = (verb: string, subject: string, o: { readonly titled: 
  *  with their asides too, which a label drops first (`phraseCut`). */
 const opensWith = (said: string, shown: string): boolean => [said, withoutAsides(said)].some((words) => words.startsWith(shown.replace(/…$/u, '')));
 
-/** An id a text said, and the title it reads as now. */
-export type Heard = { readonly id: string; readonly shown: string };
-
-/** Titles keep their task press after wrapping: locate their complete words across rows, then let the existing
- *  cell matcher own each visible part. Whitespace is layout; offsets still point into the original drawn text. */
-export const heardRows = (rows: readonly Row[], heard: readonly Heard[] = []): readonly (readonly Heard[])[] => {
-  const out: Heard[][] = rows.map(() => []);
-  if (heard.length === 0) return out;
-  let joined = '';
-  const laid = rows.map((r) => {
-    const text = r.cells.map((cell) => cell.text).join('');
-    const from = joined.length;
-    const offsets = Array.from({ length: text.length }, (_, i) => i).filter((i) => !/\s/u.test(text.charAt(i)));
-    joined += offsets.map((i) => text.charAt(i)).join('');
-    return { text, from, offsets };
-  });
-  // References were heard in text order: never match inside an earlier reference's title.
-  let after = 0;
-  for (const h of heard) {
-    const needle = h.shown.replace(/\s/gu, '');
-    if (needle === '') continue;
-    const at = joined.indexOf(needle, after);
-    if (at < 0) continue;
-    after = at + needle.length;
-    laid.forEach((line, i) => {
-      const from = Math.max(0, at - line.from);
-      const to = Math.min(line.offsets.length, at + needle.length - line.from);
-      if (from < to) out[i]?.push({ id: h.id, shown: line.text.slice(line.offsets[from], (line.offsets[to - 1] ?? 0) + 1) });
-    });
-  }
-  return out;
-};
-
 /** **`text` as it is drawn**: each id it says — and a `task` or `goal` before it — as its work's title, before it is laid
- *  out, so a wrapped line is wrapped as it reads; and what it titled, which a press finds it by (`titledCells`). */
-export const titledText = (text: string, titled: Lookup, literals: readonly Span[] = literalSpans(text)): { readonly text: string; readonly first: Said | null; readonly heard: readonly Heard[] } => {
+ *  out, so a wrapped line is wrapped as it reads; and where the first id it titled stands, which a press finds (`titledCells`). */
+export const titledText = (text: string, titled: Lookup, literals: readonly Span[] = literalSpans(text)): { readonly text: string; readonly first: Said | null } => {
   let out = '';
   let from = 0;
   let first: Said | null = null;
-  const heard: Heard[] = [];
   const refs = [...text.matchAll(WORDED_REF)].filter((m) => !literals.some((s) => m.index >= s.from && m.index < s.to));
   const said = new Set<string>();
   for (const m of refs) {
@@ -278,16 +242,17 @@ export const titledText = (text: string, titled: Lookup, literals: readonly Span
     // an id a possessive follows, stay the short id the answer wrote. **A later mention never changes an earlier one**:
     // the first took its id after it — `… (#24)` — once the answer named it again, so a row already drawn was written
     // over, and the rows under it moved, when the second mention streamed in (`screens/streamed.test.ts`, task row 81).
-    const short = said.has(id) || POSSESSIVE.test(text.slice(m.index + m[0].length));
+    // An id with no title stays as it was said: `#3` is never "planned work" (the owner's pick, 2026-12-12).
+    const title = titled(id);
+    const short = title === '' || said.has(id) || POSSESSIVE.test(text.slice(m.index + m[0].length));
     said.add(id);
-    const { shown, drawn, next } = short ? { shown: m[0], drawn: m[0], next: m.index + m[0].length } : placed(text, m.index + m[0].length, titled(id) || MISSING_TITLE);
+    const { shown, drawn, next } = short ? { shown: m[0], drawn: m[0], next: m.index + m[0].length } : placed(text, m.index + m[0].length, title);
     out = short ? out + text.slice(from, m.index) : saidOnce(out + text.slice(from, m.index), shown);
     first ??= { id, from: out.length, to: out.length + shown.length };
-    heard.push({ id, shown });
     out += drawn;
     from = next;
   }
-  return { text: out + text.slice(from), first, heard };
+  return { text: out + text.slice(from), first };
 };
 const idOf = (m: RegExpMatchArray): string => m[1] ?? m[2] ?? '';
 const POSSESSIVE = /^['’]s\b/u;
@@ -317,11 +282,11 @@ const withoutKind = (prev: Cell, cell: Cell, titled: Lookup, o: { readonly liter
 
 /** **The cells as they are drawn**: every id they say as its work's title (the owner, 2026-10-29: "users should see what is
  *  happening or what the agent is working on instead of goals or g121 etc"), and where the first one stands — its title,
- *  or neutral words where it has none — so the row's press opens that work. A cell that already links keeps its words.
- *  Already rendered rows only recover presses: their commands and code may now be split across wrapped cells. */
-export const titledCells = (cells: readonly Cell[], titled: Lookup, heard: readonly Heard[] = [], o: { readonly rendered?: boolean } = {}): { readonly cells: readonly Cell[]; readonly first: Said | null } => {
+ *  or the id as said where it has none — so the row's press opens that work. A cell that already links keeps its words.
+ *  Already rendered rows only find their press, on the first id they say. */
+export const titledCells = (cells: readonly Cell[], titled: Lookup, o: { readonly rendered?: boolean } = {}): { readonly cells: readonly Cell[]; readonly first: Said | null } => {
   const original = cells.map((cell) => cell.text).join('');
-  if (o.rendered === true) return { cells, first: heardIn(original, heard) };
+  if (o.rendered === true) return { cells, first: idIn(original) };
   const out: Cell[] = [];
   let first: Said | null = null;
   const literals = literalSpans(original);
@@ -336,12 +301,8 @@ export const titledCells = (cells: readonly Cell[], titled: Lookup, heard: reado
     out.push({ ...cell, text: said.text });
   }
   const text = out.map((c) => c.text).join('');
-  return { cells: out, first: first ?? heardIn(text, heard) };
+  return { cells: out, first: first ?? idIn(text) };
 };
-
-/** A literal identity, else the first title this row says from before it was laid out (`titledText`). */
-const heardIn = (text: string, heard: readonly Heard[]): Said | null =>
-  idIn(text) ?? heard.map((h) => ({ id: h.id, from: text.indexOf(h.shown), to: text.indexOf(h.shown) + h.shown.length })).filter((h) => h.from >= 0).sort((a, b) => a.from - b.from)[0] ?? null;
 
 /** The first id `text` says, where it has no title to be said by. */
 const idIn = (text: string): Said | null => {
