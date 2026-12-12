@@ -20,29 +20,24 @@ const incrementalWork = () => {
   return { store: h.store, id: filedTask(h, 'save updates', { branch: 'work', base: 'original', state: 'done' }) };
 };
 
-it('an authorized extra fix preserves the newest-fix completion guard', () => {
+it('a fix round follows only the newest fix, finished and unlanded, and stops at the cap', () => {
   const h = recordedHarness();
   opened.push(h.store);
   const root = filedTask(h, 'persist updates');
   let previous = root;
-  for (const state of ['done', 'done', 'paused']) {
-    previous = filedTask(h, fixLineOf({ id: root, brief: 'persist updates' }, [{ path: 'save.ts', line: 7, severity: 'must-fix', claim: 'updates are lost' }]), { reviewOf: previous, state, branch: `fix-${previous}` });
-  }
-  const row = taskIn(h.store, previous);
-  if (row === undefined) throw new Error('missing fix');
-  expect(fixChainRefusal(taskRows(h.store).filter((r) => r.id !== root), row, { additional: true })).toContain('(paused)');
+  const file = (state: string) => { previous = filedTask(h, fixLineOf({ id: root, brief: 'persist updates' }, [{ path: 'save.ts', line: 7, severity: 'must-fix', claim: 'updates are lost' }]), { reviewOf: previous, state, branch: `fix-${previous}` }); };
+  const chain = () => taskRows(h.store).filter((r) => r.id !== root);
+  const newest = () => { const row = taskIn(h.store, previous); if (row === undefined) throw new Error('missing fix'); return row; };
+  for (const state of ['done', 'paused']) file(state);
+  expect(fixChainRefusal(chain(), newest())).toContain('(paused)');
   reportDone(h, previous);
-  const done = taskIn(h.store, previous);
-  if (done === undefined) throw new Error('missing finished fix');
-  expect(done.state).toBe('done');
-  const chain = taskRows(h.store).filter((r) => r.id !== root);
-  expect(fixChainRefusal(chain, done)).toContain('no fourth round');
-  expect(fixChainRefusal(chain, done, { additional: true })).toBeNull();
+  expect(newest().state).toBe('done');
+  expect(fixChainRefusal(chain(), newest())).toBeNull();
   // A newest fix that landed with its task (2026-11-26) closes the chain, and says so: nothing of it is left to finish.
   expect(h.store.updateTask(previous, { state: 'merged', fromStates: ['done'] }).ok).toBe(true);
-  const landed = taskIn(h.store, previous);
-  if (landed === undefined) throw new Error('missing landed fix');
-  expect(fixChainRefusal(taskRows(h.store).filter((r) => r.id !== root), landed, { additional: true })).toBe(`newest fix #${previous} has already landed; another round is new work on landed code — file it as a task of its own`);
+  expect(fixChainRefusal(chain(), newest())).toBe(`newest fix #${previous} has already landed; another round is new work on landed code — file it as a task of its own`);
+  file('done');
+  expect(fixChainRefusal(chain(), newest())).toContain('no fourth round');
 });
 
 it('pins every incremental read to the preceding reviewed tip', async () => {

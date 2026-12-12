@@ -43,7 +43,7 @@ describe('the running-task row (C4)', () => {
 
   it('ticks as text from the live fact: the verb, both counters and the spend', () => {
     const s = FILED.reduce(reduce, initial('front'));
-    expect(text(s, { live: () => RUNNING })).toMatch(/⏺ planned work build a small todo app +│\n│ {3}⎿ {2}✳ bash npm test · 3m12s · \$0\.84 · 45s since last event/u);
+    expect(text(s, { live: () => RUNNING })).toMatch(/⏺ #62 +build a small todo app +│\n│ {3}⎿ {2}✳ bash npm test · 3m12s · \$0\.84 · 45s since last event/u);
   });
 
   it('keeps one fact a row and sheds the clock when narrow, and says everything from 60 columns up', () => {
@@ -65,7 +65,7 @@ describe('the running-task row (C4)', () => {
     expect(text(s, { live: () => RUNNING })).not.toContain('✳');
     // Its headline alone: never the trace's `verified · kept 1 fact` (the owner, 2026-10-15), nor the keys, which are
     // the `?` overlay's (slice 6a, design #286).
-    expect(text(s, { live: () => RUNNING })).toMatch(/⏺ planned work the todo app runs/u);
+    expect(text(s, { live: () => RUNNING })).toMatch(/⏺ #62 +the todo app runs/u);
     expect(text(s, { live: () => RUNNING })).not.toContain('d diff');
     expect(text(s, { live: () => RUNNING })).not.toContain('verified');
   });
@@ -83,7 +83,7 @@ describe('the review row (C5)', () => {
     const s = [...FILED, DONE, ev({ type: 'review.priced', taskId: '62', reviewTaskId: '65', ms: 120_000, costUsd: 0, tokens: 12_000 })].reduce(reduce, initial('front'));
     const live = (taskId: string): LiveFact | null => (taskId === '65' ? { ...RUNNING, elapsed: '2m00s' } : null);
     // Inside #62's card since task row 62: one dim row under the task's own, never a block of its own.
-    expect(text(s, { live })).toMatch(/⏺ planned work the todo app runs +│\n(?:.*\n)*│ {6}review · #65 · reading the diff · 2m00s/u);
+    expect(text(s, { live })).toMatch(/⏺ #62 +the todo app runs +│\n(?:.*\n)*│ {6}review · #65 · reading the diff · 2m00s/u);
     expect(text(s, { live })).not.toContain('⏺ review');
     const judged = reduce(s, ev({ type: 'task.reviewed', taskId: '62', reviewTaskId: '65', adapter: 'raw-ollama', blockers: 0, fixTaskId: '', findings: [] }));
     expect(text(judged, { live })).not.toContain('reading the diff');

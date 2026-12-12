@@ -4,7 +4,7 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { WORKER } from '../core/budgets.js';
-import { paths } from '../core/paths.js';
+import { paths, toolHome } from '../core/paths.js';
 import { declarationOf, scopedWith } from '../harness/checks.js';
 import { commitAll, tempDir } from './fixture.js';
 import { egressBridgeFor } from './forward.js';
@@ -50,12 +50,13 @@ describe('the jail', () => {
     } finally { rmSync(directory, { recursive: true, force: true }); }
   });
 
-  it('writes a seatbelt profile that denies by default, hides secrets and Briefy home, and opens only the worktree', () => {
+  it('writes a seatbelt profile that denies by default, hides secrets and Briefy home, and opens only the worktree and the tool home', () => {
+    mkdirSync(toolHome(), { recursive: true });
     const p = seatbeltProfile(spec());
     expect(p.startsWith('(version 1)\n(deny default)')).toBe(true);
     expect(p).toContain('(deny file-read* file-write* (subpath "/Users/dev/.ssh")');
     expect(p).toContain('"/Users/dev/.netrc"');
-    expect(p).toContain('(allow file-read* file-write* (subpath "/wt/task-1") (subpath "/repo/.git"))');
+    expect(p).toContain(`(allow file-read* file-write* (subpath "/wt/task-1") (subpath "/repo/.git") (subpath "${realpathSync(toolHome())}"))`);
     // the secrets are denied last, so a writable home never re-opens them
     expect(p.lastIndexOf('/Users/dev/.ssh')).toBeGreaterThan(p.indexOf('/wt/task-1'));
     expect(p).toContain('(subpath "/Users/dev/.local/share/briefy-native-profiles")');
@@ -887,5 +888,17 @@ describe('a root the worker writes, turned into a link before the next spawn', (
     expect(seatbeltProfile(s)).not.toContain(named);
     expect(seatbeltProfile(s)).toContain(`(subpath "${join(realpathSync(root), 'gitdir')}")`);
     expect(bwrapArgs({ ...s, backend: 'bwrap' })).not.toContain(named);
+  });
+});
+
+// A program put in `~/.bun/bin` or `~/.yarn/bin` runs outside the jail at the person's next command: those homes are
+// never opened. npm's and pnpm's caches hold no program of the person's PATH, and stay open.
+describe('the package managers’ homes a jail opens', () => {
+  it('opens the npm and pnpm caches, never ~/.bun or ~/.yarn', async () => {
+    const home = realpathSync(await tempDir());
+    for (const dir of ['.npm', '.bun', '.yarn', '.local/share/pnpm']) mkdirSync(join(home, dir), { recursive: true });
+    const profile = seatbeltProfile(spec({ home }));
+    expect([join(home, '.npm'), join(home, '.local/share/pnpm')].every((dir) => profile.includes(dir))).toBe(true);
+    expect([join(home, '.bun'), join(home, '.yarn')].some((dir) => profile.includes(dir))).toBe(false);
   });
 });

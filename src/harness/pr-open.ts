@@ -289,7 +289,7 @@ const prOnce = (d: PrDeps, repo: string, id: string, o: Video = {}): Promise<Res
     const live = liveOf(d, row);
     if (!live.ok) return live;
     return live.value === null ? initial(d, repo, row, o) : again(d, repo, row, live.value);
-  })).then((r) => r.ok ? r : err(r.error.replace(/^(?:no )?(?:goal g\d+|task #\d+)/u, (ref) => titledText(ref, (workId) => titleOf(workId, d.store) || 'planned work').text)));
+  })).then((r) => r.ok ? r : err(r.error.replace(/^(?:no )?(?:goal g\d+|task #\d+)/u, (ref) => titledText(ref, (workId) => titleOf(workId, d.store)).text)));
 
 /** Push the work and open (or update) its PR — and where GitHub could not be reached, wait for it and make the same PR
  *  when it answers (`pr-offline.ts`), with the video the owner already chose. */

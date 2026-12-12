@@ -129,7 +129,7 @@ const planned = async (effort: Effort, answer: string | readonly string[] = PLAN
 const asked = async (effort: Effort): Promise<string> => (await planned(effort)).prompt;
 
 // The owner, 2026-10-23: the chat sat blank ~50 s while a goal planned, and its card listed 1 to 3 while each line said
-// "uses task 0's result" — the 0-based index the planner is told to write.
+// "uses task 0's result". The planner is told the card's number now, and a line is taken as written (2026-12-12).
 describe('the planner while it plans', () => {
   it.each(['investigate', 'review'] as const)('checkpoints a told %s answer and delivers messages once without cancelling it', async (mode) => {
     const h = bootHarness();
@@ -279,7 +279,8 @@ describe('the planner while it plans', () => {
     const planner = createPlanner({ once, store: h.store, repo: '', ownCalls: () => ownCallsInWorkers({ ownCalls: { '/repo': word } }, '/repo'), worker });
     const made = await planner('build a url shortener', 'Keep the existing links.', { step: (s) => steps.push(s) });
     expect(steps).toEqual(['reading the project card', step]);
-    expect(made.ok && made.value.tasks.map((t) => t.line)).toEqual(['lay down the skeleton', "add the routes; uses task 1's result: its store.ts"]);
+    // A line is taken as written, never renumbered (the owner's pick, 2026-12-12).
+    expect(made.ok && made.value.tasks.map((t) => t.line)).toEqual(['lay down the skeleton', "add the routes; uses task 0's result: its store.ts"]);
     expect(made.ok && made.value.tasks[1]?.depends_on).toEqual([0]);
     expect(once).toHaveBeenCalledTimes(directCalls);
     expect(run).toHaveBeenCalledTimes(workerCalls);
@@ -377,9 +378,9 @@ describe('the planner’s prompt', () => {
   });
 
   it('plans a skeleton, then parts at once, below high; at high it orders work as it always did', async () => {
-    expect(await asked('low')).toContain('make task 0 a small skeleton');
-    expect(await asked('medium')).toContain('depends only on task 0');
-    expect(await asked('high')).not.toContain('task 0 a small skeleton');
+    expect(await asked('low')).toContain('make the first task (index 0) a small skeleton');
+    expect(await asked('medium')).toContain('depends only on that first task');
+    expect(await asked('high')).not.toContain('a small skeleton');
   });
 
   it('accepts an empty remaining-work answer without retrying it as a schema error', async () => {
@@ -941,7 +942,8 @@ describe('a chain of tasks, only some of which need each other', () => {
   // another's output; they shared only scripts/evals.sh, and #1323-#1325 waited 5-6 hours behind a held #1322.
   it('asks about a "uses task N\'s result" that names nothing it takes, where the tasks share only a registration file', () => {
     const moves = { tasks: [t('move E33 into vitest', [], ['scripts/evals.sh', 'src/evals/e33/run.ts']), t('move E34 into vitest; uses task 0\'s result', [0], ['scripts/evals.sh', 'src/evals/e34/run.ts']), t('move E35 into vitest; uses task 1\'s result', [1], ['scripts/evals.sh', 'src/evals/e35/run.ts'])] };
-    expect(unneeded(moves)).toEqual(['task 1 waits on task 0: move E34 into vitest; uses task 0\'s result', 'task 2 waits on task 1: move E35 into vitest; uses task 1\'s result']);
+    // Briefy's own note numbers tasks as the card does, from 1; the line in it is as written.
+    expect(unneeded(moves)).toEqual(['task 2 waits on task 1: move E34 into vitest; uses task 0\'s result', 'task 3 waits on task 2: move E35 into vitest; uses task 1\'s result']);
   });
 
   it('asks about no link where either task names no files or is not an implement task', () => {
@@ -958,7 +960,7 @@ describe('a chain of tasks, only some of which need each other', () => {
   it('is told not to chain tasks that share nothing, and to say a result it needs in its line', async () => {
     const prompt = await asked('high');
     expect(prompt).toContain('Never chain tasks that share no file');
-    expect(prompt).toContain('lists that task\'s index (0-based) and says so in its line ("uses task 0\'s result")');
+    expect(prompt).toContain('lists that task\'s index (0-based) in depends_on and says so in its line, naming the task by its number on the plan card, which counts from 1 (depends_on [0] reads "uses task 1\'s result")');
   });
 });
 

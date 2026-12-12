@@ -5,10 +5,9 @@
 // they stand:
 //
 // - the `delegate` call whose answer names a task that has a card — the card is what it filed;
-// - the compiled block — the card is drawn where it stood, and its done-when and limits are the card's oldest facts;
-// - a one-line reply after the filing that only names that task again — the card takes the chips it offered.
+// - the compiled block — the card is drawn where it stood, and its done-when and limits are the card's oldest facts.
 //
-// A reply that asks something, or says more than one line, is the chat's own words and always stays.
+// A reply is the chat's own words and always stays, as written, however short (the owner's pick, 2026-12-12).
 import type { Keyed } from '../state.js';
 import type { CallPlan } from './call-rows.js';
 import { c, type Row } from '../paint/model.js';
@@ -25,17 +24,6 @@ export const saidByCard = (l: Call, calls: CallPlan, carded: ReadonlySet<string>
   const answer = calls.answers.get(l.seq);
   const task = answer === undefined ? null : oneTaskIn(answer.fact);
   return task !== null && carded.has(task);
-};
-
-/** The longest reply that can be only the filing said again: one line, short of a paragraph. */
-const ECHO_MOST = 160;
-
-/** The task a reply only names again, or null: one line, no question, naming exactly one task that has a card. */
-export const echoedTask = (text: string, carded: ReadonlySet<string>): string | null => {
-  const said = text.trim();
-  if (said === '' || said.length > ECHO_MOST || said.includes('\n') || said.includes('?')) return null;
-  const task = oneTaskIn(said);
-  return task !== null && carded.has(task) ? task : null;
 };
 
 /** A card with no state row yet leads with what it is: its number and the task as it compiled (`task-card.ts NO_HEAD`). */

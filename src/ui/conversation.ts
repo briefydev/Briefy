@@ -23,12 +23,12 @@ import type { Look } from './caps.js';
 import { GLYPH } from '../core/glyphs.js';
 import { localTime } from '../core/time.js';
 import { paintRow } from './paint/paint.js';
-import { heardRows, titledCells, titledHead, titledText, type Heard } from './work-title.js';
+import { titledCells, titledHead, titledText } from './work-title.js';
 import { c, owned, p, row, unbold, widthOf, type Cell, type Ink, type Row } from './paint/model.js';
 import { duration, shortClock, waitedSaid } from './paint/units.js';
 import { blocksOf, revealed } from './screens/blocks.js';
 import { flowStep, foldAt, foldSource, shownOf } from './screens/streamed.js';
-import { calledAfter, filedBefore, quiet, unechoed } from './screens/said-turn.js';
+import { calledAfter, quiet } from './screens/said-turn.js';
 import { queuedOf, queueRows } from './screens/chat.js';
 import { statusRowOf } from './front-row.js';
 import type { LiveFact } from './screens/live-fact.js';
@@ -46,7 +46,7 @@ import type { Chip } from './offer.js';
 import { olderRows, quietRoom, stepRows, welcomeRows, type Welcome } from './screens/welcome.js';
 import { cardFactRows, cardFoldId, cardPlan, cardStateOf, factText, failedState, framedCard, landedIn, peekRows, readyTasks, waitingIn, waitsFact, type Card, type Peek } from './screens/task-card.js';
 import { FRAME_COLUMNS, framed } from './screens/card-frame.js';
-import { compiledFacts, compiledLead, echoedTask, saidByCard } from './screens/card-said.js';
+import { compiledFacts, compiledLead, saidByCard } from './screens/card-said.js';
 import { newsPlan, noticeRows } from './screens/news-said.js';
 import { offerRows } from './screens/offer-card.js';
 export { welcomeShown } from './screens/welcome.js';
@@ -85,7 +85,7 @@ export type ConversationInput = {
 type Live = (taskId: string) => LiveFact | null;
 export { elsewhereOf, liveKeyOf, liveRowsOf, reviewingOf } from './screens/live-fact.js';
 
-type Draw = { /** What a piece of work is called (`work-title.ts`), '' where the client holds nothing of it; and what a reply drawn now titled. */ readonly titled: (id: string) => string; readonly heard?: readonly Heard[]; readonly width: number; readonly look: Look; readonly verbose: boolean; readonly reveal: number; /** How far the streaming reply's flow has reached (task row 81, `engine/motion.ts`); none, the whole of it. */ readonly flow: Flow | null; readonly live: Live; /** A finished task's first changed lines, where the client has read them (task row 62). */ readonly peeks: (taskId: string) => Peek | null; /** Every card's facts open: a reading that is linear — the transcript, a screen reader — has no fold to press (task row 62). */ readonly open: boolean; /** The folder a `path:line` in a reply links into (T18 row 7); none, no links. */ readonly repoPath: string | undefined; /** The latest reply's chips (T19 row 2), drawn under it once it has settled. */ readonly offer: readonly Chip[]; /** The decision's option `→` stands on (`keymap-offer.ts offerOnOf`). */ readonly offerOn: number | null; /** The offer's letters run now (`offer.ts offerLettersOf`): drawn only then; undefined, once stepped on. */ readonly offerLetters: boolean | undefined; /** The folds a press set (T19 row 6): `why ▸` open where the map says so. */ readonly folds: Readonly<Record<string, boolean>>; /** Each call's answer and the calls still out (task row 100, `call-rows.ts`). */ readonly calls: CallPlan; /** The clock a call out ticks by; none, a call out draws as its row alone. */ readonly now: number | null; /** The conversation's lines: what a decision says of the task it is about (`offer-card.ts`). */ readonly lines: readonly Keyed[]; /** Drawn inside a card's frame (`card-frame.ts`): the frame's bottom edge says the steps, so the live row's rail does not. */ readonly inFrame: boolean; /** Motion is on: a live row's star breathes and its clock runs between frames (`paint/moving.ts`). */ readonly alive: boolean; /** A finished task that waits on no merge of its own: its card says done, never ready to merge. Undefined, none. */ readonly elsewhere: ((taskId: string) => boolean) | undefined; /** A finished task whose review is still out: its card says in review, never ready to merge. Undefined, none. */ readonly reviewing: ((taskId: string) => boolean) | undefined; /** The rows of conversation the dock shows at rest (`cockpit-dock.ts talkRowsAt`): an answer longer says how long it is. Undefined, the dock as it opens. */ readonly room: number | undefined };
+type Draw = { /** What a piece of work is called (`work-title.ts`), '' where the client holds nothing of it. */ readonly titled: (id: string) => string; readonly width: number; readonly look: Look; readonly verbose: boolean; readonly reveal: number; /** How far the streaming reply's flow has reached (task row 81, `engine/motion.ts`); none, the whole of it. */ readonly flow: Flow | null; readonly live: Live; /** A finished task's first changed lines, where the client has read them (task row 62). */ readonly peeks: (taskId: string) => Peek | null; /** Every card's facts open: a reading that is linear — the transcript, a screen reader — has no fold to press (task row 62). */ readonly open: boolean; /** The folder a `path:line` in a reply links into (T18 row 7); none, no links. */ readonly repoPath: string | undefined; /** The latest reply's chips (T19 row 2), drawn under it once it has settled. */ readonly offer: readonly Chip[]; /** The decision's option `→` stands on (`keymap-offer.ts offerOnOf`). */ readonly offerOn: number | null; /** The offer's letters run now (`offer.ts offerLettersOf`): drawn only then; undefined, once stepped on. */ readonly offerLetters: boolean | undefined; /** The folds a press set (T19 row 6): `why ▸` open where the map says so. */ readonly folds: Readonly<Record<string, boolean>>; /** Each call's answer and the calls still out (task row 100, `call-rows.ts`). */ readonly calls: CallPlan; /** The clock a call out ticks by; none, a call out draws as its row alone. */ readonly now: number | null; /** The conversation's lines: what a decision says of the task it is about (`offer-card.ts`). */ readonly lines: readonly Keyed[]; /** Drawn inside a card's frame (`card-frame.ts`): the frame's bottom edge says the steps, so the live row's rail does not. */ readonly inFrame: boolean; /** Motion is on: a live row's star breathes and its clock runs between frames (`paint/moving.ts`). */ readonly alive: boolean; /** A finished task that waits on no merge of its own: its card says done, never ready to merge. Undefined, none. */ readonly elsewhere: ((taskId: string) => boolean) | undefined; /** A finished task whose review is still out: its card says in review, never ready to merge. Undefined, none. */ readonly reviewing: ((taskId: string) => boolean) | undefined; /** The rows of conversation the dock shows at rest (`cockpit-dock.ts talkRowsAt`): an answer longer says how long it is. Undefined, the dock as it opens. */ readonly room: number | undefined };
 
 /** Your turn, the way a terminal shows one (the owner, 2026-09-07): the prompt glyph, then the words, on the
  *  left margin like everything else, wrapped under the words. No block, no side and no clock — a transcript is
@@ -211,16 +211,13 @@ type Flow = { readonly key: number; readonly shown: number };
  *  far as the flow has reached, in whole words (`shownOf`, task row 81), folded where the finished reply will fold. */
 const replySaid = (l: { readonly turnId: string; readonly text: string; readonly done: boolean; readonly seq: number; readonly memory?: true }, d: Draw, o: Around): Row[] => {
   const w = { prose: d.width, full: d.width };
-  // **The answer to a memory line says memory's own numbers** (the first-run walk, 2026-11-28): `kept #8 for linkbox:
-  // never change package.json` was drawn `kept Resolve merge for linkbox: …`, task 8's title put where rule 8 stood. A
-  // kept line is `m8` now (`memory/rules.ts memoryRef`), but an answer saved before that still says `#8` when the log is
-  // read again, so the answer to a memory line is still drawn as written. Only work is said by its title.
-  const said = (text: string): string => (o.filed === true ? unechoed(text) : text), echo = (text: string): string => (l.memory === true ? said(text) : titledText(said(text), d.titled).text);
-  d = { ...d, heard: l.memory === true ? [] : titledText(l.text, d.titled).heard };
+  // **A reply is drawn as written** (the owner's pick, 2026-12-12): its `#3` stays `#3`, a press on it still opens that
+  // task (`taskLinked`), and no line of it is dropped for repeating a filing its card says. Briefy adds facts beside the
+  // words — the card, the press — and never rewrites them.
   // A reply a later line stands under — a tool's row after the words that led to it — is written: no cursor, no word
   // held back, though its turn runs on.
-  if (l.done || o.last !== true) return writtenRows({ ...l, text: echo(l.text) }, d, { ...o, w });
-  const shown = echo(shownOf(l.text, reachOf(l, d.flow)));
+  if (l.done || o.last !== true) return writtenRows(l, d, { ...o, w });
+  const shown = shownOf(l.text, reachOf(l, d.flow));
   if (shown.trim() === '') return [];
   const whole = blocksOf(foldSource(shown));
   const folded = foldRows(l.turnId, whole, d, { w, at: foldAt(whole), cursor: true });
@@ -302,17 +299,12 @@ const chipRows = (d: Draw): Row[] => [...offerRows(d.offer, { width: d.width, pe
  *  names a task (`#12`) a press on that id, which selects it (T19 row 7): the same hit a crew row carries, so
  *  the sidebar and the reply agree on what a task id does. A row already owned — a code block's caption, the
  *  `why` fold — keeps its own. */
-const linkedRows = (rows: readonly Row[], d: Pick<Draw, 'repoPath' | 'titled' | 'heard'>): Row[] => {
-  const heard = heardRows(rows, d.heard);
-  return rows.map((r, i) => taskLinked(d.repoPath === undefined ? r : { ...r, cells: linkedCells(r.cells, d.repoPath) }, { ...d, heard: heard[i] ?? [] }));
-};
+const linkedRows = (rows: readonly Row[], d: Pick<Draw, 'repoPath'>): Row[] => rows.map((r) => taskLinked(d.repoPath === undefined ? r : { ...r, cells: linkedCells(r.cells, d.repoPath) }));
 
-/** **Work is said by its title** (the owner, 2026-10-29: "users should see what is happening or what the agent is working on
- *  instead of goals or g121 etc"): each id a row says — `#12`, `g125`, and a `task` or `goal` before it — reads as the
- *  title of the work it names (`work-title.ts`), before wrapping; the first one is still the row's press, on its id. The
- *  daemon says ids, which its own readers and every link go by; only what is drawn says words. */
-const taskLinked = (r: Row, d: Pick<Draw, 'titled' | 'heard'>): Row => {
-  const said = titledCells(r.cells, (): string => '', d.heard, { rendered: true });
+/** **A reply's ids are its presses** (T19 row 7): the first `#12` or `g125` a row says, as written, selects that work. A
+ *  reply is never retitled (the owner's pick, 2026-12-12): the work's title is the card's and the board's to say. */
+const taskLinked = (r: Row): Row => {
+  const said = titledCells(r.cells, (): string => '', { rendered: true });
   return r.hit !== undefined || said.first === null ? r : owned({ ...r, cells: said.cells }, { kind: 'task', id: said.first.id, span: { from: said.first.from, to: said.first.to } });
 };
 
@@ -409,30 +401,25 @@ const linesDrawn = (lines: readonly Keyed[], d: Draw): { readonly rowsAt: (n: nu
   const news = newsPlan(lines, cards);
   const ready = new Set(readyTasks(lines));
   const carded = new Set([...cards.at.values()].map((card) => card.task));
-  // A reply after the filing that only names the filed task again draws nothing; its card says it (`card-said.ts`).
-  const echo = (n: number): string | null => {
-    const l = lines[n];
-    return l?.kind === 'reply' && l.done && filedBefore(lines, n) ? echoedTask(unechoed(l.text), carded) : null;
-  };
-  // The card that took the latest answer's place offers its chips (`news-said.ts`, and an echo the card says).
-  const offered = news.into.get(latest) ?? echo(latest) ?? null;
+  // The card that took the latest answer's place offers its chips (`news-said.ts`).
+  const offered = news.into.get(latest) ?? null;
   // A call its card says, or one inside a run of look-ups the run's first line says, draws nothing where it stands.
   const unsaid = (l: Keyed): boolean => l.kind === 'call' && (saidByCard(l, d.calls, carded) || runs.inside.has(l.seq));
   const rowsAt = (n: number): Row[] | null => {
     const l = lines[n];
     if (l === undefined || cards.folded.has(n) || news.hidden.has(n)) return null;
-    if (unsaid(l) || echo(n) !== null) return null;
+    if (unsaid(l)) return null;
     const run = runs.at.get(n);
     if (run !== undefined) return lookedRows(run, d);
     const card = cards.at.get(n);
-    const reply = l.kind === 'reply' ? { last: n === lines.length - 1, filed: filedBefore(lines, n), preamble: calledAfter(lines, n) } : {};
+    const reply = l.kind === 'reply' ? { last: n === lines.length - 1, preamble: calledAfter(lines, n) } : {};
     return card === undefined ? rowsOf(l, { prev: turnBefore(lines, n), latest: n === latest, brief: news.brief.has(n), ...reply }, d) : cardRows(lines, card, d, { ready: ready.has(card.task), chips: offered === card.task });
   };
   return { rowsAt, isCard: (n) => cards.at.has(n) };
 };
 
 /** Where a line stands: the turn before it, and whether it is the latest reply — the one that offers (T19 row 2). */
-type Around = { readonly prev: Keyed | undefined; readonly latest: boolean; /** A free answer of news (`news-said.ts`): a notice a line. */ readonly brief?: boolean; /** The conversation's newest line: a reply only there is still being written. */ readonly last?: boolean; /** The turn filed a task above it, and led into a tool call after it (`said-turn.ts`, task row 81). */ readonly filed?: boolean; readonly preamble?: boolean };
+type Around = { readonly prev: Keyed | undefined; readonly latest: boolean; /** A free answer of news (`news-said.ts`): a notice a line. */ readonly brief?: boolean; /** The conversation's newest line: a reply only there is still being written. */ readonly last?: boolean; /** The reply led into a tool call after it (`said-turn.ts`, task row 81). */ readonly preamble?: boolean };
 
 const rowsOf = (l: Keyed, around: Around, d: Draw): Row[] => (isFact(l) ? factRows(l, around, d) : saidRows(l, around, d));
 
@@ -450,7 +437,7 @@ const continues = (l: Keyed, prev: Keyed | undefined): boolean => prev !== undef
 /** The conversation as **blocks** — each a run of rows that belongs together — before the blank rows are laid
  *  between them. Exported for the gate that asserts the rhythm (E76's B7): a gate that found blocks by looking
  *  for blank rows would be asserting the blank rows it was sent to check, so it reads this instead. */
-export type TranscriptOptions = { readonly look: Look; /** What each piece of work is called (`work-title.ts titleOf`); none, "planned work". */ readonly titled?: (id: string) => string; readonly verbose?: boolean; /** The streaming reply's flow (task row 81); absent, every reply draws whole. */ readonly flow?: Flow | null; /** Every card open (task row 62): the transcript and the reader, which have no fold to press. */ readonly open?: boolean; /** A finished task's first changed lines (task row 62); absent, no card peeks. */ readonly peeks?: Readonly<Record<string, Peek>>; readonly reveal?: number; /** What each live row's task is doing now; absent, every live row draws as settled. */ readonly live?: Live; /** The folder a `path:line` in a reply links into (T18 row 7). */ readonly repoPath?: string; /** The chips under the latest reply (T19 row 2, `offer.ts`); absent, none. */ readonly offer?: readonly Chip[]; /** The decision's option `→` stands on; absent, the first. */ readonly offerOn?: number | null; /** The offer's letters run now (`offer.ts offerLettersOf`); absent, once stepped on. */ readonly offerLetters?: boolean; /** The folds a press set (T19 row 6): `ui.callFolds`; absent, every `why` is shut. */ readonly folds?: Readonly<Record<string, boolean>>; /** The clock a call out ticks by (task row 100); absent, a call out is its row alone. */ readonly now?: number; /** Motion is on: live rows move between frames; absent, they stand still. */ readonly alive?: boolean; /** A task that, finished, waits on no merge of its own (`board-waits.ts landsElsewhere`: a plan, a review, a goal's task); absent, none. */ readonly elsewhere?: (taskId: string) => boolean; /** A finished task whose review is still out (`board-waits.ts reviewOut`); absent, none. */ readonly reviewing?: (taskId: string) => boolean; /** The rows of conversation the dock shows at rest; absent, the dock as it opens (`TALK_AT_REST`). */ readonly room?: number };
+export type TranscriptOptions = { readonly look: Look; /** What each piece of work is called (`work-title.ts titleOf`); none, the id as said. */ readonly titled?: (id: string) => string; readonly verbose?: boolean; /** The streaming reply's flow (task row 81); absent, every reply draws whole. */ readonly flow?: Flow | null; /** Every card open (task row 62): the transcript and the reader, which have no fold to press. */ readonly open?: boolean; /** A finished task's first changed lines (task row 62); absent, no card peeks. */ readonly peeks?: Readonly<Record<string, Peek>>; readonly reveal?: number; /** What each live row's task is doing now; absent, every live row draws as settled. */ readonly live?: Live; /** The folder a `path:line` in a reply links into (T18 row 7). */ readonly repoPath?: string; /** The chips under the latest reply (T19 row 2, `offer.ts`); absent, none. */ readonly offer?: readonly Chip[]; /** The decision's option `→` stands on; absent, the first. */ readonly offerOn?: number | null; /** The offer's letters run now (`offer.ts offerLettersOf`); absent, once stepped on. */ readonly offerLetters?: boolean; /** The folds a press set (T19 row 6): `ui.callFolds`; absent, every `why` is shut. */ readonly folds?: Readonly<Record<string, boolean>>; /** The clock a call out ticks by (task row 100); absent, a call out is its row alone. */ readonly now?: number; /** Motion is on: live rows move between frames; absent, they stand still. */ readonly alive?: boolean; /** A task that, finished, waits on no merge of its own (`board-waits.ts landsElsewhere`: a plan, a review, a goal's task); absent, none. */ readonly elsewhere?: (taskId: string) => boolean; /** A finished task whose review is still out (`board-waits.ts reviewOut`); absent, none. */ readonly reviewing?: (taskId: string) => boolean; /** The rows of conversation the dock shows at rest; absent, the dock as it opens (`TALK_AT_REST`). */ readonly room?: number };
 
 /** The options as one drawing: every default in one place, so the block walk below stays a walk. */
 const drawOf = (width: number, o: TranscriptOptions, screen: ConversationInput['screen']): Draw => ({ titled: o.titled ?? ((): string => ''), width, look: o.look, verbose: o.verbose === true, reveal: o.reveal ?? REVEAL_DONE, flow: o.flow ?? null, live: o.live ?? ((): null => null), peeks: (id) => o.peeks?.[id] ?? null, open: o.open === true || o.verbose === true, repoPath: o.repoPath, offer: o.offer ?? [], offerOn: o.offerOn ?? null, offerLetters: o.offerLetters, folds: o.folds ?? {}, calls: callPlan(screen), now: o.now ?? null, lines: screen.lines, inFrame: false, alive: o.alive === true, elsewhere: o.elsewhere, reviewing: o.reviewing, room: o.room });

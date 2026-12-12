@@ -30,13 +30,12 @@ import type { CallInput } from './review-call.js';
 import { createEarlyReview } from './review-early.js';
 import { notRead, reviewMissing, reviewRan } from './reviewed.js';
 import { blockingIn, reviewFailed, standingRow } from './severity.js';
-import { DEFAULT_EFFORT, reviewRounds, reviewWay, type Effort } from './effort.js';
+import { DEFAULT_EFFORT, reviewWay, type Effort } from './effort.js';
 import type { TestsMode } from './tests-mode.js';
 import { depthOf, reviewWork, startWithChanges, resumeFiledReview, endUnreviewed, readsAgain, unreadOn, type Unread, shownSince, standsUnchanged, waivedTrivial, quickBySize } from './review-size.js';
 import { FIX_UNCHANGED, recheckFix, shownFirst } from './recheck.js';
 import { reviewInBatches } from './review-batches.js';
 import { createFlight } from './review-flight.js';
-import { passedChecks, passedTestFiles, refuted } from './refute.js';
 import { findingsOf as storedFindings, reviewOnRecord, reviewRead, runningReview, supersededKept } from './findings.js';
 import { clip, fixableIn, fixedIn, fixesIn, fixInSession, fixLineOf, landedOf, owedBy, reviewAt, reviewTarget, fixOwnerRefusal, fixChainRefusal, noFix, fixNotice, backInSession, fixCap, keepRecheck, feedbackAttempt, reviewedTip, reviewBefore, continueReviewFeedback, type FixAttempt, type ReviewFeedback } from './fix-line.js';
 import { untestedOf } from './mutants.js';
@@ -45,7 +44,7 @@ import type { RecoveryRequest } from './job-request.js';
 import type { JobInput } from '../memory/short-jobs.js';
 import { DEFAULT_CONFIG, ownCallsOr, type Config } from '../core/config.js';
 import type { Asker } from './ask.js';
-import { createReviewDecision, reviewDecisionNotice } from './review-rounds.js';
+import { createReviewDecision, reviewDecisionNotice, ROUNDS_SPENT } from './review-rounds.js';
 import { reviewWarnings } from './review-warnings.js';
 import { filedProvers } from './review-owed.js';
 import { billedReview, findingsWithCheck, reportOf, reviewable, reviewerUnavailable, reviewLineOf, shortReview, refusedReview, verifiedTests, type ReviewAt, type ReviewerJob } from './review-session.js';
@@ -136,7 +135,7 @@ export const createReview = (o: ReviewOptions): Review => {
     if (!row.branch) return err(`task #${row.id} has no branch to review`);
     const pending = runningReview(rows(), row.id);
     if (pending !== undefined) return ok(pending.id);
-    if (decisions.hold(row)) return err('Review needs the owner’s decision before another round.');
+    if (decisions.hold(row)) return err(ROUNDS_SPENT);
     const wrote = row.adapter === null ? '' : identityOf(row.adapter, row.model);
     // Only the full session may fall back to the owner's reviewer without a writer exclusion. Persist that
     // choice in its existing start event too, so recovery and /resume do not reintroduce the refusal.
@@ -157,8 +156,7 @@ export const createReview = (o: ReviewOptions): Review => {
     // A room's findings go back to the one driving it, on its ready card — never to a worker of Briefy's (task row 4).
     const ownerRefusal = fixOwnerRefusal(o, root, blockers);
     if (ownerRefusal !== null) return noFix(ownerRefusal);
-    const additional = decisions.additional(root);
-    const earlier = fixesOf(o.store, root.id), chainRefusal = fixChainRefusal(earlier, of, { additional });
+    const earlier = fixesOf(o.store, root.id), chainRefusal = fixChainRefusal(earlier, of);
     if (chainRefusal !== null) return noFix(chainRefusal);
     const landed = landedOf(earlier);
     const fix = file(fixLineOf(root, blockers, landed), 'implement', of, { from: landed?.branch ?? root.branch ?? '' });
@@ -179,9 +177,8 @@ export const createReview = (o: ReviewOptions): Review => {
    *  the event counts and every screen says (T57 row 1). */
   /** `settled: 'no'` — a re-check that could not be made: what the review found stands, and no round is filed on it.
    *  `confidence` and `upTo` (the head it read) go on the board row's review where the review knows them. */
-  const effectiveFindings = (row: TaskRow, found: readonly Finding[]): readonly Finding[] => refuted(supersededKept(storedFindings(o.store, row.id), found), { green: passedChecks(o.store, row.id), picked: passedTestFiles(o.store, row.id) });
+  const effectiveFindings = (row: TaskRow, found: readonly Finding[]): readonly Finding[] => supersededKept(storedFindings(o.store, row.id), found);
   const verdict = (reviewed: TaskRow, v: { readonly found: readonly Finding[]; readonly cited: readonly Finding[]; readonly by: string; readonly reviewTaskId: string; readonly of: TaskRow; readonly settled?: 'no'; readonly confidence?: number | null | undefined; readonly upTo?: string | null; readonly reviewInput?: string; readonly checkReceipt?: string; readonly check?: ReviewCheckAnswer; readonly rootHead?: string; readonly fixHead?: string }): void => {
-    // A claim that the build fails, where the branch's own checks passed, is refuted (`refute.ts`).
     // What the owner overruled stays so, restated or not (S146), before anything else reads the list.
     const found = effectiveFindings(reviewed, v.found);
     const takes = fixableIn(found);
@@ -217,7 +214,7 @@ export const createReview = (o: ReviewOptions): Review => {
     else track(fixInSession(o, reviewed, { blockers: takes, settled: v.settled, signal: feedback.signal }).then(() => undefined));
   };
 
-  const decisions = createReviewDecision({ ...o, rounds: () => reviewRounds(effortNow()), more: (row) => continueReviewFeedback(o, row, { signal: feedback.signal, findings: storedFindings(o.store, row.id), review: () => start(row), file: (blockers) => fixFor(row, fixesOf(o.store, row.id).at(-1) ?? row, blockers) }) });
+  const decisions = createReviewDecision({ ...o, rounds: () => REVIEW.verdicts, more: (row) => continueReviewFeedback(o, row, { signal: feedback.signal, findings: storedFindings(o.store, row.id), review: () => start(row), file: (blockers) => fixFor(row, fixesOf(o.store, row.id).at(-1) ?? row, blockers) }) });
   queueMicrotask(() => { if (!feedback.signal.aborted) decisions.recover(); });
 
   /** The decisions applicable to this task (T27): what a revert is refused against, and what a one-call ask carries. */
@@ -336,11 +333,11 @@ export const createReview = (o: ReviewOptions): Review => {
    *  not readable, the verdict says what stands. Fresh must-fixes file the next bounded round. Resolves to why it could
    *  not be made, '' where it was. */
   const rechecked = async (fix: TaskRow, of: TaskRow, jobs?: readonly TaskRow[], at?: JobInput): Promise<string> => {
-    if (decisions.hold(of)) return 'Review needs the owner’s decision before another round.';
+    if (decisions.hold(of)) return ROUNDS_SPENT;
     const current = () => reviewCurrent(of) && reviewCurrent(fix), rootHead = await reviewHead(o.repo, of); if (!current()) return 'the review loop or owner changed'; if (!rootHead.ok) { sayNoReview(of.id, '', rootHead.error); return rootHead.error; }
     const job = { ...jobFor(fix, of), current }, input = recheckInput({ store: o.store, of, fix, job: { ...job, ...(at === undefined ? {} : { inputState: { ...job.inputState, ...at } }) }, rungs: rungsFor(of.id), jobs });
     const last = decisions.last(of, input.work.last);
-    const r = await recheckFix(o.repo, { ...input.work, last, stops: (found) => !decisions.continues(of, effectiveFindings(of, found)), unread: () => { o.store.updateTask(of.id, { review: reviewFailed(of.review) }); }, carried: (head) => { carriedDraft(o, { taskId: of.id, fixId: fix.id, head }); } }, input.ask, input.prover); if (!current()) return 'the review loop or owner changed'; if (r.why === FIX_UNCHANGED) { tookNothing(o.store, of, fix); if (decisions.unchanged(of, fix.id)) return r.why; }
+    const r = await recheckFix(o.repo, { ...input.work, last, stops: (found) => !decisions.continues(of, effectiveFindings(of, found)), unread: () => { o.store.updateTask(of.id, { review: reviewFailed(of.review) }); }, carried: (head) => { carriedDraft(o, { taskId: of.id, fixId: fix.id, head }); } }, input.ask, input.prover); if (!current()) return 'the review loop or owner changed'; if (r.why === FIX_UNCHANGED) tookNothing(o.store, of, fix);
     billedReview(o, of);
     if (endedUnsettled({ ...o, unread: (why) => { sayNoReview(of.id, '', why); } }, { of, fix, result: r, jobs })) return r.why;
     // A second round is for a blocker the re-check proves on the fix's own commit, never for the review's old words
@@ -404,9 +401,9 @@ export const createReview = (o: ReviewOptions): Review => {
     if (!changed.ok) { sayNoReview(row.id, '', `cannot read the diff: ${changed.error}`); return; }
     if (!changed.value) { const why = await unreadOn(o, row); if (why !== null) unreviewed(row, why); return; }
     // Failed verdicts clear upTo: the record owes a read unless a replacement review is already running.
-    // A round the owner granted that left the reviewed commit as it was is never read again: there is nothing to show.
-    // Any other leg that left it so — a worker's "no code change" — says on its row what still stands (`standsUnchanged`).
-    if ((await priorReview(row)) !== null && (await reviewRead(o.store, o.repo, row.id, undefined)) !== null) { if (!decisions.unchanged(row, row.id)) standsUnchanged(o, row); return; }
+    // A leg that left the reviewed commit as it was — a worker's "no code change" — is never read again: there is nothing
+    // to show, and its row says what still stands (`standsUnchanged`).
+    if ((await priorReview(row)) !== null && (await reviewRead(o.store, o.repo, row.id, undefined)) !== null) { standsUnchanged(o, row); return; }
     if (decisions.hold(row)) return;
     await byEffort(row);
   };

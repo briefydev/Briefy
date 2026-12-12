@@ -8,7 +8,7 @@ import type { Store, TaskRow, TaskPatch } from '../memory/store.js';
 import { taskAcceptedPart, completionRequest, rebriefedRequest, requiredTask, keepCompletion, taskCompletionPolicy } from '../memory/task-completion.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import type { Report } from '../workers/report.js';
-import { clean, type Verification } from './verify.js';
+import type { Verification } from './verify.js';
 import { pausedBy, type Leg, type Progress, type TaskRunnerOptions } from './legs.js';
 import { rowSaved } from './row-news.js';
 import { OWNERS_READ, steeringAtInput } from './answers.js';
@@ -139,9 +139,6 @@ export const beforeCompletion = async (store: Store, id: string, cwd: string, ex
 };
 
 const unchanged = (before: Revision, now: Revision): boolean => before.head === now.head && before.tree === now.tree;
-/** Run and investigation modes may produce uncommitted output; only implementation claims a clean committed tree. */
-export const completionTidy = async (cwd: string, row: Pick<TaskRow, 'mode' | 'repo'>): Promise<boolean> =>
-  row.mode !== 'implement' || (await clean(cwd, row.repo ?? undefined)).ok;
 const sameRequest = (store: Store, at: At): boolean => {
   const row = store.task(at.row.id);
   if (!row.ok) throw row.error;
@@ -150,7 +147,6 @@ const sameRequest = (store: Store, at: At): boolean => {
 const dispositionOf = (v: Verification): CompletionRef['disposition'] => !v.passed ? 'accepted' : v.ungated === true ? 'ungated' : 'passing';
 /** The primary worker's report stays whole. A tester, browser or judge supplies evidence, never a replacement claim. */
 export const recordCompletion = async (o: { readonly store: Store; readonly cwd: string; readonly at: At }, report: Report, verification: Verification): Promise<Result<CompletionRef, string>> => {
-  if (!(await completionTidy(o.cwd, o.at.row))) return err('completion revision changed during verification');
   const now = await completionRevision(o.cwd);
   if (!now.ok) return now;
   if (!unchanged(o.at.revision, now.value)) {

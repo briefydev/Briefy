@@ -165,7 +165,7 @@ const theTakeStillTakes = (): Promise<Checks & { readonly ok: boolean }> =>
 // re-check still finds them. That re-check is the last thing that will happen, so it is where the loop speaks.
 
 /** Two must-fix the reviewer stands by. Neither claims a check fails (`refute.ts` sets that down where the checks
- *  passed) nor names the jail or the host (`refute.ts hostOnly`), so both stand through the fix and its re-check. */
+ *  passed) nor names the jail or the host, so both stand through the fix and its re-check. */
 const STANDING: Found = [
   { path: WORK_FILE, line: 1, severity: 'must-fix', claim: 'NaN in either argument is returned as the greatest' },
   { path: WORK_FILE, line: 1, severity: 'must-fix', claim: 'two numeric strings are compared as text, so "9" beats "10"' },

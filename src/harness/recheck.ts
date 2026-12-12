@@ -16,7 +16,6 @@ import { carryTo } from './carry.js';
 import { foundLines, supersededKept, unfixed } from './findings.js';
 import type { Called } from './review-call.js';
 import { touchedFiles } from './review-files.js';
-import { hostOnly } from './refute.js';
 import { git } from './results.js';
 import { blockingIn, REQUESTED_GUARD_RULE } from './severity.js';
 import { CLEAN_CHECK_ASK } from '../workers/review-check.js';
@@ -108,7 +107,7 @@ const askAt = async (repo: string, w: RecheckWork, read: FixRead): Promise<Param
  *  (`shownFirst`), with `why`. Ten stored verdicts (27 Oct to 8 Nov) dropped the re-check's new must-fix here and filed
  *  the ones it had called fixed as still standing (#4323). */
 const proofAt = async (repo: string, w: RecheckWork, i: { readonly read: FixRead; readonly called: Called; readonly inputState: JobInput; readonly prover: Rung | null | undefined }): Promise<{ readonly found: readonly Finding[]; readonly why: string }> => {
-  const said = hostOnly(supersededKept(w.had, i.called.findings));
+  const said = supersededKept(w.had, i.called.findings);
   if (i.prover === undefined) return { found: said, why: '' };
   const asked = requested(w.of.brief, w.owner);
   if (!asked.ok) return { found: said, why: asked.error };
@@ -156,7 +155,7 @@ type FirstVerdict = { readonly found: readonly Finding[]; readonly upTo?: string
  *  `prover`: read only when something blocks — the ladder is billed per read (`review.ts rungsFor`). */
 export const shownFirst = async <V extends FirstVerdict>(repo: string, v: V, o: { readonly brief: string; readonly owner?: () => string; readonly found: readonly Finding[]; readonly prover: () => Rung | null | undefined; readonly job: () => ReviewerJob }): Promise<V> => {
   const head = v.upTo ?? '';
-  if (v.rootHead !== undefined || v.settled === 'no' || head === '' || blockingIn(hostOnly(o.found)).length === 0) return v;
+  if (v.rootHead !== undefined || v.settled === 'no' || head === '' || blockingIn(o.found).length === 0) return v;
   const prover = o.prover();
   if (prover === undefined) return v;
   const asked = requested(o.brief, o.owner);
@@ -196,7 +195,6 @@ export const recheckFix = async (repo: string, w: RecheckWork, ask: RecheckAsk, 
   // A must-fix the re-check still sees holds the work back only where a test shows it on the fix's own commit: on the
   // proof run of 2026-09-26 a Settings page went back to the owner over "nothing guarantees…" and "duplicates logic".
   // A blocker the owner overruled and the re-check restates holds nothing back (S146).
-  // A run the jail cannot make is the host gate's, never a blocker the fix could clear (S202, `refute.ts hostOnly`).
   const proof = await proofAt(repo, w, { read: read.value, called: called.value, inputState: input.inputState, prover });
   const { found: findings, why } = proof;
   const head = read.value.sha;

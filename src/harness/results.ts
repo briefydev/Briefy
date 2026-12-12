@@ -35,7 +35,7 @@ import { taskUsage } from './spend.js';
 import { taskUsageLines } from './spend-usage.js';
 import { requestLines } from './request-spend.js';
 import { timeLines, timeOf } from './task-time.js';
-import { askCarried, carriedReviewHolds, mergeHeld, ownerMergeWord, stillClear, type CarriedReview, type MergeBy } from './merge-wait.js';
+import { askCarried, carriedReviewHolds, mergeHeld, ownerMergeWord, reviewingNote, stillClear, type CarriedReview, type MergeBy } from './merge-wait.js';
 import { checkoutBranch, label, landedOutside, markMerged, reconcileMerged, stillMerging, tipOf, whileMerging } from './landed.js';
 import { refusedLanding } from './land-fix.js';
 import { putBack, readThrough, setAsideMerged } from './set-aside.js';
@@ -270,6 +270,8 @@ const writtenBy = async (repo: string, branch: string): Promise<Result<readonly 
 /** `reviewing` is the review loop's (`review.ts`): absent — a test, an eval — nothing is ever in flight. */
 type MergeDeps = OwnDeps & { readonly reviewing?: (taskId: string) => boolean };
 
+/** A take's notes, and what the owner's /merge says of a review still running on the work (`merge-wait.ts reviewingNote`). */
+const mergeNote = (deps: MergeDeps, id: string, by: MergeBy): string => [by.note ?? '', by.auto === true ? '' : reviewingNote(deps.store, id, deps.reviewing)].filter((n) => n !== '').join(' · ');
 export const mergeTask = (deps: MergeDeps & { readonly bus: EventBus }, repo: string, id: string, by: MergeBy = {}): Promise<Result<string, string>> =>
   whileMerging(id, () => oneAtATime(repo, () => withBranch(deps.store, id, (row) => pushedAgain(deps, repo, row) ?? withRecoveredCheckout(git, repo, label(row), async () => {
     const onWord = (reply: Result<string, string>): Result<string, string> => reply.ok ? ok(`${ownerMergeWord(row, by)}${reply.value}`) : reply;
@@ -307,7 +309,8 @@ export const mergeTask = (deps: MergeDeps & { readonly bus: EventBus }, repo: st
     // before the fast-forward, so it goes back on whatever the merge left.
     const back = await putAsideBack(git, repo, cleared.stash);
     if (!landed.ok) return err(`${await refusedLanding(deps, { repo, onto }, row, landed.error)}${said(back)}`);
-    const was = { onto, into: landing.value, auto: by.auto === true, ...(by.note === undefined ? {} : { note: by.note }), said: [cleared.said, host.value, back], landed: landed.value, tip: reviews.tip.began };
+    const note = mergeNote(deps, row.id, by);
+    const was = { onto, into: landing.value, auto: by.auto === true, ...(note === '' ? {} : { note }), said: [cleared.said, host.value, back], landed: landed.value, tip: reviews.tip.began };
     if (queue.ref !== null) return onWord(await queuedSaid(deps, repo, row, { ...was, ref: queue.ref, said: [behind, ...was.said] }));
     return onWord(await mergedSaid(deps, repo, row, was));
   }))));
@@ -336,7 +339,7 @@ const landedRow = async (deps: { readonly store: Store; readonly bus: EventBus }
 const queuedSaid = async (deps: MergedDeps, repo: string, row: Landing, was: Was & { readonly ref: string }): Promise<Result<string, string>> => {
   markQueued(deps, row, { sha: was.landed.sha, ref: was.ref });
   await offerTheirs(deps, repo, row, was.landed);
-  return ok(`${label(row)} (${row.branch}) waits in the merge queue as ${was.ref}: main moves to it once the whole suite passes with it, and it is merged then${was.said.map((part) => said(part)).join('')}${said(was.landed.line)}`);
+  return ok(`${label(row)} (${row.branch}) waits in the merge queue as ${was.ref}: main moves to it once the whole suite passes with it, and it is merged then${said(was.note ?? '')}${was.said.map((part) => said(part)).join('')}${said(was.landed.line)}`);
 };
 
 const mergedSaid = async (deps: MergedDeps, repo: string, row: Landing, was: Was): Promise<Result<string, string>> => {
