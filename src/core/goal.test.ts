@@ -12,7 +12,7 @@ describe('the brief of a planned task', () => {
 
   it('gives each carried finding its own line of done, in order and word for word', () => {
     const done = parseBriefLine(brief).doneWhen;
-    expect(done.filter((d) => d.startsWith('settled as the goal brief words it: '))).toEqual([`settled as the goal brief words it: ${S41}`, `settled as the goal brief words it: ${S42}\n  and nowhere else`]);
+    expect(done.filter((d) => d.startsWith('exactly as the goal says: '))).toEqual([`exactly as the goal says: ${S41}`, `exactly as the goal says: ${S42}\n  and nowhere else`]);
     expect(brief).toContain(`${S42}\n|   and nowhere else`);
     expect(done).toContain('existing tests still pass');
   });
@@ -33,7 +33,7 @@ describe('the brief of a planned task', () => {
 
   it('keeps reserved headings inside carried passages and worker rules', () => {
     const passage = 'Owner words\nDone when: preserve the heading\nSpec:\nConstraint: quoted, not a new clause\n| literal marker\n\nlast line  ';
-    const carried = `settled as the goal brief words it: ${passage}`;
+    const carried = `exactly as the goal says: ${passage}`;
     const rule = `how you work, never what you build: ${passage}`;
     const framed = briefOf({ line: 'fix framing', mode: 'implement', carries: [passage], rules: [passage] });
     expect(parseBriefLine(framed).constraints).toEqual([rule]);

@@ -87,36 +87,36 @@ const landsOf = (id: string, x: PreviewContext): string => x.landsOn?.(id) ?? ''
 /** What `/resume` would do with this row: never "continue" one the door refuses a bare resume of (the fourth walk). */
 const resumePreview = (id: string, state: string, hold: 'word' | 'none' | null): string => {
   if (hold === 'word') return `#${id} waits for your word: ${resumeWith(id)}`;
-  if (hold === 'none') return `#${id} cannot go on from where it stopped — ${ASK_AGAIN}`;
-  return state === 'failed' ? `continue #${id} from its last checkpoint` : `#${id} is ${state}`;
+  if (hold === 'none') return `#${id} cannot continue from where it stopped · ${ASK_AGAIN}`;
+  return state === 'failed' ? `Continue #${id} from its last checkpoint` : `#${id} is ${state}`;
 };
 
 /** One line of what a command would do **now** — the row you are on, the model that answers, the dial — or
  *  null where the client knows nothing the help does not already say. */
 const ON_TASK: Readonly<Record<string, (id: string, state: string, x: PreviewContext) => string>> = {
-  '/diff': (id) => `what #${id} changed on its branch`,
-  '/merge': (id, state, x) => (state === 'done' ? `merge #${id} into ${landsOf(id, x) || (x.branch === '' ? 'your branch' : x.branch)}` : `#${id} is ${state} — only finished work merges`),
-  '/into': (id, _state, x) => (landsOf(id, x) === '' ? `the branch #${id} lands on when you merge it` : `#${id} lands on ${landsOf(id, x)} — name another branch to land it there`),
-  '/pr': (id) => `push #${id}'s branch and open a pull request`,
-  '/report': (id) => `the full report on #${id}`,
-  '/drop': (id) => `remove #${id}'s worktree; its branch stays`,
-  '/remove': (id, state) => (state === 'running' ? `#${id} is running — /kill stops it` : `take #${id} off the board, with what waits on it`),
+  '/diff': (id) => `Show what #${id} changed on its branch`,
+  '/merge': (id, state, x) => (state === 'done' ? `Merge #${id} into ${landsOf(id, x) || (x.branch === '' ? 'your branch' : x.branch)}` : `#${id} is ${state} · only finished work can be merged`),
+  '/into': (id, _state, x) => (landsOf(id, x) === '' ? `Choose the branch #${id} merges into` : `#${id} merges into ${landsOf(id, x)} · name another branch to change it`),
+  '/pr': (id) => `Push #${id}'s branch and open a pull request`,
+  '/report': (id) => `Show the full report on #${id}`,
+  '/drop': (id) => `Remove #${id}'s worktree · its branch stays`,
+  '/remove': (id, state) => (state === 'running' ? `#${id} is running · /kill stops it` : `Remove #${id} from the board, with the work that waits on it`),
   '/resume': (id, state, x) => resumePreview(id, state, x.holdOf?.(id) ?? null),
-  '/tell': (id, state) => (state === 'running' ? `say something to #${id}; it reads it at its next checkpoint` : `#${id} is ${state} — nothing to tell it`),
-  '/pause': (id, state) => (state === 'running' ? `pause #${id} at its next checkpoint` : state === 'queued' ? `keep #${id} from starting until you /resume it` : `#${id} is ${state}`),
-  '/kill': (id, state) => (state === 'running' ? `stop #${id} now; its worktree stays` : `#${id} is ${state}`),
-  '/trace': (id) => `the last events of #${id}`,
-  '/rename': (id) => `a name of yours for #${id} — its row, its tab and every command take it`,
-  '/review': (id) => `what the review of #${id} found — /review ${id} again buys a fresh one`,
+  '/tell': (id, state) => (state === 'running' ? `Send #${id} a message · it reads it at its next checkpoint` : `#${id} is ${state} · it cannot take a message`),
+  '/pause': (id, state) => (state === 'running' ? `Pause #${id} at its next checkpoint` : state === 'queued' ? `Keep #${id} from starting until you /resume it` : `#${id} is ${state}`),
+  '/kill': (id, state) => (state === 'running' ? `Stop #${id} now · its worktree stays` : `#${id} is ${state}`),
+  '/trace': (id) => `Show the latest events of #${id}`,
+  '/rename': (id) => `Give #${id} a name of your own · its row, tab and commands use it`,
+  '/review': (id) => `Show what the review of #${id} found · /review ${id} again runs a new one`,
 };
 const ON_STATE: Readonly<Record<string, (x: PreviewContext) => string | null>> = {
-  '/model': (x) => (x.model === '' ? null : `${x.model} answers you — pick another, or one per role`),
-  '/mode': (x) => `${x.profile} now`,
+  '/model': (x) => (x.model === '' ? null : `Chat model: ${x.model} · pick another, or one per role`),
+  '/mode': (x) => `Mode: ${x.profile}`,
   '/status': (x) => `${x.model === '' ? '' : `${x.model} · `}${x.profile} · ${String(x.running)} running`,
-  '/repo': (x) => (x.branch === '' ? null : `your checkout on ${x.branch}`),
-  '/theme': (x) => `${x.theme} now`,
-  '/motion': (x) => `${x.motion ? 'on' : 'off'} now — turns it ${x.motion ? 'off' : 'on'}`,
-  '/details': (x) => `${x.details ? 'every fold open' : 'looking folded, cuts shut'} now · ctrl+o`,
+  '/repo': (x) => (x.branch === '' ? null : `Your checkout is on ${x.branch}`),
+  '/theme': (x) => `Theme: ${x.theme}`,
+  '/motion': (x) => `Motion is ${x.motion ? 'on' : 'off'} · this turns it ${x.motion ? 'off' : 'on'}`,
+  '/details': (x) => `${x.details ? 'Every fold is open' : 'Folds are closed'} · ctrl+o`,
 };
 
 export const previewOf = (name: string, x: PreviewContext): string | null => {

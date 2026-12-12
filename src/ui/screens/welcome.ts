@@ -14,8 +14,8 @@ export type Welcome = { readonly text: string; readonly key?: string; readonly i
  *  lines, in the quiet step** (§1) — a hint inside a pane, not a page. The keys it names are the cockpit's own. */
 export const WELCOME: readonly Welcome[] = [
   { text: 'Tell me what you want done — one line is enough.' },
-  { text: 'I brief a worker, run it in a worktree, verify and report. Or just ask about this repo.' },
-  { text: '/ commands · ? keys · ^A ? chords · ⇧⇥ profile' },
+  { text: 'I brief a worker, run it in a worktree, verify and report. Or ask about this repo.' },
+  { text: '/ commands · ? keys · ^A ? chords · ⇧⇥ mode' },
 ];
 
 /** What the first open says of the dial a new folder starts on (`shadow.ts DEFAULT_PROFILE`, README "Get started"), and

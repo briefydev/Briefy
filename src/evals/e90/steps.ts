@@ -22,7 +22,7 @@ const INVITE = 'Ask Briefy, or / for commands';
 export const MAKE_IT_ONE_SHOWN = 'Make it one?';
 const PICKER = 'model for briefy';
 /** The line a kept plan default says at boot (`engine/picks.ts keepSignedIn`). */
-const KEPT = 'answers you';
+const KEPT = '/model to change';
 /** A worker's permission card says `is asking` in its title (`dialog.ts`): drawn for the push on a dial that asks,
  *  and not where the push is parked. */
 export const ASKING = '#1 is asking';

@@ -59,7 +59,7 @@ describe('remembering keep or move', () => {
     // The line sent again acts on the word: the kept chat, and no question.
     expect([await f.make()(), f.state.current, f.ask.mock.calls.length]).toEqual([ok(undefined), f.legacy.id, 1]);
     const own = { ...f.cli, id: 'acp:own', model: 'default', short: 'Some CLI · installed CLI' };
-    expect(await selectFront({ ...f.selection, available: () => [own] }, own.id)).toEqual(ok('Some CLI answers you now'));
+    expect(await selectFront({ ...f.selection, available: () => [own] }, own.id)).toEqual(ok('Chat model is now Some CLI'));
   });
 
   it('says the word that leads out where an answer leads nowhere, and names it on the card', async () => {
@@ -152,7 +152,7 @@ describe('remembering keep or move', () => {
     expect(result.ok).toBe(!failure);
     const expected = failure ? err('could not remember this repo’s chat choice: read only') : ok(undefined);
     expect(await turn).toEqual(expected);
-    expect(await selectFront(f.selection, 'unavailable:choice')).toEqual(err('no such front: unavailable:choice'));
+    expect(await selectFront(f.selection, 'unavailable:choice')).toEqual(err('No chat model named unavailable:choice'));
     expect(await f.choice()).toEqual(expected);
     expect(f.keep).toHaveBeenCalledTimes(1);
     expect(f.apply.mock.calls.map(([next]) => next.id)).toEqual(failure ? [] : [f.cli.id]);

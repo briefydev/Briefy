@@ -38,8 +38,8 @@ const wasDefaulted = (intent: Intent, defaults: readonly string[]): boolean => i
  *  asked of a line however much else it says: a task that may not change code ends done with nothing fixed. */
 export const openingsOf = (intent: Intent, o: { readonly defaults: readonly string[]; readonly kind?: string | null }): readonly Opening[] => {
   const thin = intent.constraints.length === 0 && wasDefaulted(intent, o.defaults);
-  const kind = o.kind === undefined || o.kind === null ? [] : [{ question: 'change code, or only read and report?', assumption: o.kind }];
-  return [...kind, ...(thin ? [{ question: 'what counts as done?', assumption: intent.doneWhen.join(' · ') }] : [])];
+  const kind = o.kind === undefined || o.kind === null ? [] : [{ question: 'Change code, or only read and report?', assumption: o.kind }];
+  return [...kind, ...(thin ? [{ question: 'What counts as done?', assumption: intent.doneWhen.join(' · ') }] : [])];
 };
 
 /** The row's own sentence: short, and every assumption in it, because an assumption nobody reads is one nobody

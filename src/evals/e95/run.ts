@@ -83,7 +83,7 @@ const undetected = async (): Promise<Checks & { readonly ok: boolean }> => {
     [`no local row on a machine with no tags: ${bare.map((c) => c.id).join(' ')}`, !bare.some((c) => c.id.startsWith(`${LOCAL}:`))],
     ['a stale catalog entry for an endpoint nobody has is not a row', !bare.some((c) => c.id.startsWith(`${COMPAT}:`))],
     [`a local model nobody has cannot be selected: ${ghost.ok ? ghost.value : ghost.error}`, !ghost.ok],
-    [`nor an endpoint's: ${gone}`, gone.startsWith('no such front')],
+    [`nor an endpoint's: ${gone}`, gone.startsWith('No chat model named')],
   ]);
 };
 
@@ -118,7 +118,7 @@ const localTags = async (port: number): Promise<Checks & { readonly ok: boolean 
     [`/model lists both: ${listed.join(' ')}`, TAGS.every((t) => listed.includes(`${LOCAL}:${t}`))],
     ['the picker says each is on this machine at $0', b.front.list().filter((f) => f.id.startsWith(`${LOCAL}:`)).every((f) => f.quota === 'local' && !f.priced)],
     ['/models lists both at $0', TAGS.every((t) => models.includes(`${LOCAL}:${t} · cost: $0`))],
-    [`/use takes one: ${used}`, used === `front: ${TAGS[0]} answers you now` && b.front.candidate === `${LOCAL}:${TAGS[0]}`],
+    [`/use takes one: ${used}`, used === `Chat model is now ${TAGS[0]}` && b.front.candidate === `${LOCAL}:${TAGS[0]}`],
     [`a local model is not a rung: ${rungs.join(' ') || 'no rungs'}`, !rungs.some((r) => r.startsWith(`${LOCAL}:`))],
   ]);
 };
@@ -200,7 +200,7 @@ const modelAdd = async (port: number): Promise<Checks & { readonly ok: boolean }
     [`the answer names what it listed: ${added}`, added.startsWith(`endpoint box added · ${url} · 2 models`)],
     [`its models are rows on the same front: ${listed.filter((id) => id.startsWith(`${COMPAT}:`)).join(' ')}`, SERVED.every((m) => listed.includes(`${COMPAT}:box:${m}`))],
     ['the bus said the list changed once', discovered === 1],
-    [`/use takes one: ${used}`, used === `front: ${SERVED[1]} answers you now`],
+    [`/use takes one: ${used}`, used === `Chat model is now ${SERVED[1]}`],
     [`a key nobody set is said, and nothing is listed for it: ${unset}`, unset.includes('BRIEFY_E95_UNSET_KEY is not set') && !after.some((id) => id.startsWith(`${COMPAT}:paid:`))],
   ]);
 };

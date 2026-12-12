@@ -35,11 +35,11 @@ const ALIASES: Readonly<Record<string, string>> = { '/quit': '/exit', '/q': '/ex
  *  from this list as much as merging is. `/quit` stays an alias rather than a row — it is gone as a command
  *  (pass 4 §1), and a name the menu completes to `/exit` is a softer landing than a refusal. */
 const CLIENT_OWN: readonly Command[] = [
-  { name: '/exit', args: '', help: 'leave briefy (the daemon keeps running)', group: 'system' },
-  { name: '/clear', args: '', help: 'start a new conversation — the room and the model start fresh; tasks, the board and memory stay', group: 'system' },
-  { name: '/motion', args: '', help: 'motion off or on: the shimmer, the star, the flashes (T18)', group: 'system' },
-  { name: '/details', args: '', help: 'every fold of a worker pane open, or shut again (ctrl+o)', group: 'system' },
-  { name: '/tour', args: '', help: 'the dry run again: one whole task on a throwaway repo, free', group: 'system' },
+  { name: '/exit', args: '', help: 'Leave Briefy', more: 'Your tasks keep running in the background.', group: 'system' },
+  { name: '/clear', args: '', help: 'Start a new conversation', more: 'The chat starts fresh. Tasks, the board and memory stay.', group: 'system' },
+  { name: '/motion', args: '', help: 'Turn motion off or on', more: 'The shimmer, the star and the flashes.', group: 'system' },
+  { name: '/details', args: '', help: 'Open or close every fold of a worker pane', more: 'Ctrl+O does the same.', group: 'system' },
+  { name: '/tour', args: '', help: 'Run the free dry run again', more: 'One whole task on a throwaway repo.', group: 'system' },
 ];
 
 /** What the menu offers: the commands that asked to be listed, and the client's own two. The eight typed-only
@@ -96,7 +96,7 @@ const SHORTEST_WORD = 2;
  *  that says no name matches, so ⏎ still sends what you typed and never runs a command only its help named. */
 const described = (typed: string): readonly Command[] => {
   const word = typed.slice(1).toLowerCase();
-  return word.length < SHORTEST_WORD ? [] : LISTED.filter((c) => c.help.toLowerCase().split(/[^\p{L}\p{N}]+/u).some((w) => w.length >= word.length && w.startsWith(word)));
+  return word.length < SHORTEST_WORD ? [] : LISTED.filter((c) => `${c.help} ${c.more ?? ''}`.toLowerCase().split(/[^\p{L}\p{N}]+/u).some((w) => w.length >= word.length && w.startsWith(word)));
 };
 
 /** The names that match what has been typed: the exact one, else every prefix, else the near misses, then the

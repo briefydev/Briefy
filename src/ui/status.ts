@@ -117,7 +117,7 @@ export type StatusInput = {
 
 /** What the bar says while the socket is gone (T36 row 2): in the place of the state, because there is no state
  *  to read — the screen is the last one the daemon drew, and every word about a worker on it is that old. */
-export const GONE = 'the daemon is gone — reconnecting';
+export const GONE = 'Lost the background service · reconnecting';
 /** A stop you asked for (`briefy stop`): the fact, as the row says facts; the key is on its card (`engine/stopped.ts`). */
 const WAS_STOPPED = 'Briefy was stopped — it starts again only when you say so on its card';
 /** …and while the daemon still runs but answers nothing: alive, so the screen waits on it for a while (`CLIENT.busyMs`). */

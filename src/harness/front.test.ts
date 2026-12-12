@@ -236,7 +236,7 @@ describe('the repo’s explicit CLI chat choice', () => {
     expect(turnText(await front.run('/settings plan-chat off'))).toBe(`${PLAN_CHAT_NAME} off`);
     expect(settings.config().planChat).toBe(false);
     expect(front.list()).toEqual([]);
-    expect(await front.select(plan)).toEqual(err(`no such front: ${plan}`));
+    expect(await front.select(plan)).toEqual(err(`No chat model named ${plan}`));
     expect(h.seen.filter((e) => e.type === 'models.discovered').map((e) => e.models)).toEqual([5, 0]);
     expect(h.seen.filter((e) => e.type === 'settings.changed').map((e) => e.what)).toEqual(['/settings', '/settings']);
     const changes = h.seen.filter((e) => e.type === 'models.discovered' || e.type === 'settings.changed').length;
@@ -359,7 +359,7 @@ describe('the repo’s explicit CLI chat choice', () => {
       fronts: [id, 'codex-native-thread:picked'], front: current.front?.candidate ?? id,
     }) });
     current.front = front;
-    expect(turnText(await front.run(`/role ${role} ${picked}`))).toContain(picked);
+    expect(turnText(await front.run(`/role ${role} ${picked}`))).toContain(role === 'front' ? 'Chat model is now picked' : picked);
     expect(settings.config().roles['/a']?.[role]).toBe(picked);
     const saved = settings.config();
     write.mockClear();
@@ -383,11 +383,12 @@ describe('the repo’s explicit CLI chat choice', () => {
     expect(settings.config()).toBe(cleared);
     expect(write).not.toHaveBeenCalled();
     expect(requests).toEqual([]);
-    // Bare /help is the short starting point now; the whole reference, /role's usage with it, is /help all.
-    const help = turnText(await front.run('/help all'));
-    expect(help).toContain('/role <role> [model|clear]');
-    expect(help).toContain('bare /role <role> shows the choice');
-    expect(help).toContain('/role <role> clear clears it');
+    // Bare /help is the short starting point; /help all lists every command on one line each, and /help role says
+    // how /role is used, option by option.
+    expect(turnText(await front.run('/help all'))).toContain('/role <role> [model|clear] — Choose the model for a role');
+    const help = turnText(await front.run('/help role'));
+    expect(help).toContain('/role <role>: show the choice');
+    expect(help).toContain('/role <role> clear: clear it');
     expect(help).toContain('/role reviewer clear');
   });
 
@@ -720,7 +721,7 @@ describe('the repo’s explicit CLI chat choice', () => {
     const settings = liveConfig({ ...DEFAULT_CONFIG, ownCalls: { '/a': 'on', '/b': 'on' } }, () => Promise.resolve());
     const a = choosing(settings);
     const ask = vi.spyOn(a.h.asker, 'ask').mockResolvedValueOnce(answer).mockResolvedValue('Codex · installed CLI');
-    expect(turnText(await a.front.run('why is the sky blue'))).toContain('no such front');
+    expect(turnText(await a.front.run('why is the sky blue'))).toContain('No chat model named');
     expect(settings.config().roles).toEqual({});
     expect(a.requests).toHaveLength(0);
     expect(turnText(await a.front.run('why is the sea blue'))).toBe('same bytes\n');
@@ -922,7 +923,7 @@ describe('the repo’s explicit CLI chat choice', () => {
     expect(h.seen.filter((e) => e.type === 'login.lapsed')).toEqual([expect.objectContaining({ candidate: second, model: 'test-model', signIn: { command: 'vendor', args: ['login'] }, alternative: null })]);
     // Picked all the same: the choice is the person's, and the card says how it answers.
     expect(front.candidate).toBe(second);
-    expect(await front.select(first, { fresh: true })).toEqual(ok('test-model answers you now'));
+    expect(await front.select(first, { fresh: true })).toEqual(ok('Chat model is now test-model'));
     expect(h.seen.filter((e) => e.type === 'login.lapsed')).toHaveLength(1);
     expect(asked).toEqual([second, second, first]);
     expect(status).toHaveBeenCalledTimes(2);
@@ -1279,16 +1280,16 @@ describe('slash commands', () => {
   it.each([
     ['e65-01', 'what model are you running on?', 'chat:'],
     ['e65-02', 'how much have we spent', 'tokens over'],
-    ['e65-03', 'what mode are you in', 'mode full-auto'],
+    ['e65-03', 'what mode are you in', 'Mode: full-auto'],
     ['e65-04', "what's running", 'tokens over'],
     ['e65-05', 'which model is answering me', 'chat:'],
-    ['e65-06', 'what are your permissions set to', 'mode full-auto'],
+    ['e65-06', 'what are your permissions set to', 'Mode: full-auto'],
     ['e65-07', 'anything running?', 'tokens over'],
     ['e65-08', 'what are you doing?', 'tokens over'],
     ['e65-09', 'status', 'tokens over'],
     ['e65-10', "what's going on?", 'tokens over'],
     ['spend punctuation', 'how much have we spent?', 'tokens over'],
-    ['mode punctuation', 'what mode are you in?', 'mode full-auto'],
+    ['mode punctuation', 'what mode are you in?', 'Mode: full-auto'],
   ])('answers what model it is running on from its own state, not from the model — %s: %s', async (_id, question, answer) => {
     const front = await bootedAt(await tempRepo());
     const kinds = kindsOf(front);

@@ -73,7 +73,8 @@ describe('`/effort` takes the new words', () => {
   it('the command list and help advertise every word', () => {
     const row = commandNamed('/effort');
     expect(row?.args).toBe(`[${EFFORTS.join('|')}]`);
-    expect(row?.help).toContain('xhigh and max');
+    // The one line stays short; every word is in what `/help /effort` shows under it.
+    expect(row?.more).toContain('xhigh and max');
   });
 });
 

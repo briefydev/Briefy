@@ -36,7 +36,7 @@ describe('a newer Briefy (T30)', () => {
 
   it('words every state of the pill short, and links its notes by tag', () => {
     const said = (['out', 'getting', 'restart', 'updated', 'failed'] as const).map((kind) => pillWords(updateShown.parse({ kind, version: '0.2.0' })));
-    expect(said).toEqual(['0.2.0 available', 'updating to 0.2.0', '0.2.0 ready', 'updated to 0.2.0', 'update failed']);
+    expect(said).toEqual(['0.2.0 available', 'Updating to 0.2.0', '0.2.0 ready', 'Updated to 0.2.0', 'Update failed']);
     expect(notesOf('0.2.0')).toBe('https://github.com/briefydev/Briefy/releases/tag/v0.2.0');
   });
 });

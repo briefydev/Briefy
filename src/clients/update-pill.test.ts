@@ -63,11 +63,11 @@ describe('the update pill (2026-12-11)', () => {
     const r = pill();
     expect([await r.p.answer(), r.checks()]).toEqual(['briefy 0.2.0 is the latest · what\'s new: https://github.com/briefydev/Briefy/releases/tag/v0.2.0', 1]);
     r.set({ latest: '0.3.0' });
-    expect(await r.p.answer()).toBe(`briefy 0.3.0 is out — this is 0.2.0 · update with: ${HOW} · what's new: https://github.com/briefydev/Briefy/releases/tag/v0.3.0`);
+    expect(await r.p.answer()).toBe(`Briefy 0.3.0 is available · you have 0.2.0 · update with ${HOW} · what’s new: https://github.com/briefydev/Briefy/releases/tag/v0.3.0`);
     r.p.phase({ kind: 'restart', version: '0.3.0', how: '' });
-    expect([await r.p.answer(), r.checks()]).toEqual([`briefy 0.3.0 is installed · ${UPDATE_SAID} · what's new: https://github.com/briefydev/Briefy/releases/tag/v0.3.0`, 2]);
+    expect([await r.p.answer(), r.checks()]).toEqual([`Briefy 0.3.0 is installed · ${UPDATE_SAID} · what’s new: https://github.com/briefydev/Briefy/releases/tag/v0.3.0`, 2]);
     r.p.phase({ kind: 'failed', version: '0.3.0', how: 'the binary did not download' });
-    expect(await r.p.answer()).toBe('updating to 0.3.0 failed: the binary did not download · /update tries again');
+    expect(await r.p.answer()).toBe('Updating to 0.3.0 failed: the binary did not download · /update tries again');
     expect(r.checks()).toBe(3);
     expect(await pill({ miss: 'no answer from https://briefy.sh/latest.json' }).p.answer()).toBe('briefy 0.2.0 · the release did not answer: no answer from https://briefy.sh/latest.json');
     const off = pill({ update: { check: false } });

@@ -125,8 +125,8 @@ describe('each board row offers what a developer does with it next', () => {
       expect(press({ upArrow: true })).toContainEqual({ type: 'patch', patch: { rowMenu: { ...menu, at } } });
       menu = { ...menu, at };
     }
-    expect(box(rowMenuAct(menu, 0, FROM), task())?.title).toBe('merge #141');
-    expect(box(rowMenuAct(menu, 6, FROM), task())?.title).toBe('remove #141');
+    expect(box(rowMenuAct(menu, 0, FROM), task())?.title).toBe('Merge #141');
+    expect(box(rowMenuAct(menu, 6, FROM), task())?.title).toBe('Remove #141');
     // Sidebar menus retain their original, ungrouped order.
     const worker: RowMenuAt = { kind: 'worker', index: 0, x: 0, y: 0, at: 1 };
     expect(rowMenuKey(keyContext({ key: { ...NO_KEYS, downArrow: true } }), worker))
@@ -226,7 +226,7 @@ describe('what cannot be undone asks first, in words that fit the row and the di
   it('a merge says where it lands; on full-auto, why full-auto held it back', () => {
     const done = task({ state: 'done', lastAction: 'not taken — review found 2 must-fix issues — they wait for you' });
     // A row that never said where it lands (one filed before task row 123) is named the way it always was.
-    expect(box(act('merge', 'merge it'), done)).toMatchObject({ title: 'merge #141', risk: 'lands on your branch now · undo is a revert commit', question: 'Merge briefy/141-login into your branch?', no: 'No, not yet', yes: 'Yes, merge it', at: 0, about: 'add a login page' });
+    expect(box(act('merge', 'merge it'), done)).toMatchObject({ title: 'Merge #141', risk: 'lands on your branch now · undo is a revert commit', question: 'Merge briefy/141-login into your branch?', no: 'No, not yet', yes: 'Yes, merge it', at: 0, about: 'add a login page' });
     expect(box(act('merge', 'merge it'), done, true)).toMatchObject({ risk: 'full-auto held it back: review found 2 must-fix issues — they wait for you', question: 'Merge briefy/141-login into your branch anyway?', yes: 'Yes, merge anyway' });
     expect(box(act('merge', 'merge it'), task({ state: 'done', lastAction: 'checks passed' }), true)?.risk).toBe('full-auto has not merged it');
     // The sixth walk, 2026-11-29: a hold that names full-auto itself says it once, never "full-auto held it back: full-auto …".
@@ -245,14 +245,14 @@ describe('what cannot be undone asks first, in words that fit the row and the di
 
   it('a pull request says it pushes; a stop says what it costs this row', () => {
     expect(box(act('merge', 'open a pull request'), task({ state: 'done' }))?.risk).toBe('pushes its branch to GitHub · cannot be taken back');
-    expect(box(act('working', 'stop'), task())).toMatchObject({ title: 'stop #141', risk: 'work since the last checkpoint is lost · worktree stays', yes: 'Yes, stop it' });
+    expect(box(act('working', 'stop'), task())).toMatchObject({ title: 'Stop #141', risk: 'work since the last checkpoint is lost · worktree stays', yes: 'Yes, stop it' });
     expect(box(act('resume', 'stop'), task({ state: 'paused' }))?.risk).toBe('closes where it stands · worktree stays');
-    expect(box(act('queued', 'cancel it'), task({ state: 'queued' }))).toMatchObject({ title: 'cancel #141', risk: 'leaves the queue before it starts', yes: 'Yes, cancel it' });
-    expect(box(act('working', 'stop'), task({ room: true }))).toMatchObject({ title: 'stop #141 for good', risk: 'CLI closes for good · checkout and branch stay' });
+    expect(box(act('queued', 'cancel it'), task({ state: 'queued' }))).toMatchObject({ title: 'Cancel #141', risk: 'leaves the queue before it starts', yes: 'Yes, cancel it' });
+    expect(box(act('working', 'stop'), task({ room: true }))).toMatchObject({ title: 'Stop #141 for good', risk: 'CLI closes for good · checkout and branch stay' });
   });
 
   it('a removal says it is for good, and that an open agent closes first; the name shows which work it is', () => {
-    expect(box(act('failed', 'remove from the crew'), task({ state: 'failed', name: 'login' }))).toMatchObject({ title: 'remove #141', risk: 'row leaves board and crew for good', question: 'Remove it? /report 141 still knows it.', about: 'login · add a login page' });
+    expect(box(act('failed', 'remove from the crew'), task({ state: 'failed', name: 'login' }))).toMatchObject({ title: 'Remove #141', risk: 'row leaves board and crew for good', question: 'Remove it? /report 141 still knows it.', about: 'login · add a login page' });
     expect(box(act('failed', 'remove from the crew'), task({ state: 'running', room: true }))?.risk).toBe('CLI closes · row leaves board and crew for good');
   });
 });

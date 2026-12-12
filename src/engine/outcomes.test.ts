@@ -86,7 +86,7 @@ describe('an outcome is a toast, not a paragraph', () => {
     const taken = mount();
     type(taken, '/merge 5');
     answered(taken, { kind: 'command', input: '/merge 5', text: `/merge 5 ${TAKEN}` });
-    expect(taken.frame().join('\n')).toContain('/merge 5 taken');
+    expect(taken.frame().join('\n')).toContain('/merge 5 accepted');
     expect(taken.frame().join('\n')).not.toContain('^Z undoes');
   });
 

@@ -92,7 +92,7 @@ describe('a short status with details on request', () => {
       expect(text(await b.front.run('/help')).split('\n')).toHaveLength(7);
       expect(text(await b.front.run('/help status'))).toContain('usage: /status [details]');
       expect(text(await b.front.run('/help all'))).toContain('/diff <id>');
-      expect(text(await b.front.run('/help unknown'))).toContain('unknown help topic: unknown');
+      expect(text(await b.front.run('/help unknown'))).toContain('No help topic named unknown.');
     } finally { await b.stop(); }
   });
 
@@ -121,14 +121,14 @@ describe('a short status with details on request', () => {
     const b = await offlineFront();
     try {
       const summary = text(await b.front.run('/status')).split('\n');
-      expect(summary[0]).toContain('nothing is running');
+      expect(summary[0]).toContain('Nothing is running');
       // Four short rows (walk 3, the owner: "show only whats needed"): the all-time ledger and the cache are details.
       expect(summary).toHaveLength(4);
       // Names a person reads, never ids (first-time walk, 2026-11-28: `front: <candidate id> · workers: <adapter ids>`).
-      expect(summary[1]).toMatch(/^chat: .+ · tasks/u);
+      expect(summary[1]).toMatch(/^Chat: .+ · Tasks/u);
       expect(summary[1]).not.toContain(b.front.candidate);
-      expect(summary[2]).toMatch(/^mode /u);
-      expect(summary[3]).toBe('today: nothing used yet · /status details for more');
+      expect(summary[2]).toMatch(/^Mode: /u);
+      expect(summary[3]).toBe('Today: nothing used yet · /status details for more');
       expect(summary.join('\n')).not.toMatch(/baseline:|unrelated-red|ceilings|usage today|all time|no price is known/u);
       const details = text(await b.front.run('/status details'));
       expect(details).toContain('all time:');
@@ -138,7 +138,7 @@ describe('a short status with details on request', () => {
       expect(details).not.toContain('baseline:');
       expect(details).not.toContain('not read:');
       b.store.addUsage({ taskId: null, workerId: 'front', role: '', path: 'front', input: 900, output: 300, cacheRead: 40_000, cacheWrite: 0, costUsd: 0.25 });
-      expect(text(await b.front.run('/status')).split('\n').at(-1)).toBe('today: 1k tokens + 40k cache · $0.25 billed · /status details for more');
+      expect(text(await b.front.run('/status')).split('\n').at(-1)).toBe('Today: 1k tokens + 40k cache · $0.25 billed · /status details for more');
     } finally { await b.stop(); }
   });
 
@@ -149,7 +149,7 @@ describe('a short status with details on request', () => {
       const done = (mode: string): string => { const t = b.store.addTask(`work for ${mode}`, mode); if (!t.ok) throw t.error; const saved = fakeWorkerDone(b.store, t.value, b.bus); if (!saved.ok) throw saved.error; return t.value; };
       const [one, two] = [done('implement'), done('implement')];
       done('review');
-      expect(text(await b.front.run('/status')).split('\n')).toContain(`ready to merge: #${one}, #${two} · /merge ${one}`);
+      expect(text(await b.front.run('/status')).split('\n')).toContain(`Ready to merge: #${one}, #${two} · /merge ${one}`);
     } finally { await b.stop(); }
   });
 });
@@ -165,7 +165,7 @@ describe('the running line counts goals (row 10)', () => {
       vi.spyOn(front.store, 'goals').mockReturnValue(ok(goals.value.map((g) => ({ ...g, state }))));
       const said = await front.front.run('what is running');
       const word = state === 'running' ? state : `unknown (${state})`;
-      expect(said.ok && said.value.text).toContain(`nothing is running — no task has been filed in this repo yet · goal ${g.value} ${word}`);
+      expect(said.ok && said.value.text).toContain(`Nothing is running · no tasks in this repo yet · goal ${g.value} ${word}`);
     } finally {
       vi.restoreAllMocks();
       await front.stop();
@@ -186,7 +186,7 @@ describe('the running line says the work you asked for, by its title once', () =
       };
       const first = async (): Promise<string> => text(await b.front.run('/status')).split('\n')[0] ?? '';
       filed('Check that Briefy’s controls work on this version of the CLI', 'dropped');
-      expect(await first()).toBe('nothing is running — no task has been filed in this repo yet');
+      expect(await first()).toBe('Nothing is running · no tasks in this repo yet');
       const id = filed('add a search command (find links by text in the title or url) and an export command', 'running');
       // A phone draws no titles: the id stays, to `/tell` or `/kill` it by; the chat says it once (`work-title.ts`).
       expect(await first()).toBe(`1 running · #${id} add a search command and an export command`);
@@ -216,7 +216,7 @@ describe('the same lines through the real turn (R29)', () => {
     const status = await b.front.run("what's running");
     // One line, from state (§27 P8): it used to come back as the whole of `/status` — the model line, the dial
     // line, the spend line and every row of the board — for a question that had one answer.
-    expect(status.ok && status.value.text).toContain('nothing is running');
+    expect(status.ok && status.value.text).toContain('Nothing is running');
     expect(status.ok && status.value.text.split('\n')).toHaveLength(1);
     expect(status.ok && status.value.text).not.toContain(OFFLINE_OLD);
     // The live hijack of 2026-10-01 ("what branch am I on?" → "nothing is running", in 0.2 s), an idea, and two
@@ -253,7 +253,7 @@ describe('a name this front does not have (bugs.md, 2026-09-05)', () => {
 // R20 pass 6, filed: `/mode` on a repo that asked for full-auto and never confirmed it answered `mode full-auto` and
 // nothing else — read by anything but the dial dialog, full-auto in force. The dialog's own sentence rides with it.
 describe('/mode on a repo in shadow (R20 pass 6, filed)', () => {
-  const DIAL = 'mode full-auto · manual · auto-edits · full-auto · plan';
+  const DIAL = 'Mode: full-auto · manual · auto-edits · full-auto · plan';
   // A folder nobody dialled is on full-auto, switched on (the owner, 2026-12-04: `shadow.ts switchedOn`), and is never in
   // shadow. Each case starts on a dial that was moved, where full-auto asked for again waits for the person's own act.
   const moved = (): ReturnType<typeof offlineFront> => offlineFront({ dial: 'auto-edits' });
@@ -266,10 +266,10 @@ describe('/mode on a repo in shadow (R20 pass 6, filed)', () => {
     const line = b.tasks.shadow().line;
     expect(line).toContain('not switched on: finished work waits for your /merge');
     // The walk, 2026-11-30: the act's answer says what it changed, so the chat cannot read it as "the dial is still on plan".
-    expect([set, asked]).toEqual([`the dial now points at full-auto; it is not on until you press ↵ on full-auto in the dial, or type /mode full-auto at Briefy — ${line}`, `mode full-auto — ${line}`]);
+    expect([set, asked]).toEqual([`the dial now points at full-auto; it is not on until you press ↵ on full-auto in the dial, or type /mode full-auto at Briefy — ${line}`, `Mode: full-auto — ${line}`]);
     expect(b.tasks.shadow().state).toBe('shadow');
     // Off full-auto there is no run to speak of, and the answer is the dial alone again.
-    expect(text(await b.front.run('/mode manual'))).toBe('mode manual');
+    expect(text(await b.front.run('/mode manual'))).toBe('Mode: manual');
     await b.stop();
   });
 
@@ -279,7 +279,7 @@ describe('/mode on a repo in shadow (R20 pass 6, filed)', () => {
   it('and says it the same way, on the dial’s own line, when asked in words and in /status', async () => {
     const b = await moved();
     await b.front.run('/mode full-auto', { from: 'briefy say' });
-    const dial = `mode full-auto — ${b.tasks.shadow().line}`;
+    const dial = `Mode: full-auto — ${b.tasks.shadow().line}`;
     // E78's own two questions about the dial, asked where E78 never asks them: in shadow.
     const questions = ['what mode are you in', 'what are your permissions set to'];
     const said: (readonly [string, number])[] = [];
@@ -288,7 +288,7 @@ describe('/mode on a repo in shadow (R20 pass 6, filed)', () => {
       said.push([answer, voiceOf(q, answer).lines]);
     }
     expect(said).toEqual(questions.map(() => [dial, 1]));
-    expect(text(await b.front.run('/status')).split('\n')).toContain(`mode full-auto — ${b.tasks.shadow().line}`);
+    expect(text(await b.front.run('/status')).split('\n')).toContain(`Mode: full-auto — ${b.tasks.shadow().line}`);
     expect(text(await b.front.run('/status details')).split('\n')).toContain(`${DIAL} — ${b.tasks.shadow().line}`);
     await b.stop();
   });
@@ -360,16 +360,17 @@ describe('/budget', () => {
   it('leads with what was spent, reads the ceilings in force, and names the rule that raises one rather than pretending', async () => {
     const b = await bootScripted(quietWorker());
     const bare = text(await b.front.run('/budget')).split('\n');
-    expect(bare[0]).toMatch(/^spent in this repo: \$0\.\d\d over 0 tasks$/u);
-    expect(bare[1]).toMatch(/^ceilings · \$\d+\.\d\d per planned work · \$\d+\.\d\d a day/u);
+    expect(bare[0]).toMatch(/^Spent in this repo: \$0\.\d\d over 0 tasks$/u);
+    expect(bare[1]).toMatch(/^Limits: \$\d+\.\d\d per planned work · \$\d+\.\d\d a day/u);
     // S115: the day's token line is only for work that can bill a key, so a plan's day is never told a dollar rule.
-    expect(bare[1]).toContain("a plan's day is its own window's");
+    expect(bare[1]).toContain('on a plan with nothing billed, only the request limit below applies');
     // One request, one budget: said with its two numbers, what happens at the line, and how they are set.
-    expect(bare[2]).toContain(`may spend ${humanTokens(BUDGET.perTaskRequestTokens)} weighted tokens, or ${humanTokens(BUDGET.perGoalRequestTokens)} for planned work; at that line no new step starts`);
+    expect(bare[2]).toContain(`may spend ${humanTokens(BUDGET.perTaskRequestTokens)} weighted tokens, or ${humanTokens(BUDGET.perGoalRequestTokens)} for planned work. A request is a line you type`);
+    expect(bare[2]).toContain('At the limit no new step starts');
     const asked = text(await b.front.run('/budget 10'));
     const sentence = /say "([^"]+)"/u.exec(asked)?.[1] ?? '';
     expect(sentence).toBe('spend up to $10.00 per planned work');
-    expect(asked).toContain(`to set this work's ceiling, say "${sentence}" — kept as a rule; your newest one counts`);
+    expect(asked).toContain(`To set the limit for planned work, say "${sentence}". It is kept as a rule, and your newest one counts.`);
     expect(liftOf(sentence)).toEqual({ kind: 'spend', usd: 10, per: 'goal' });
     expect(readOwnWords(sentence)).toEqual([{ text: 'spend up to $10 per planned work', strength: 'permit' }]);
     expect(asked).not.toMatch(/\bgoal\b/u);
@@ -381,11 +382,11 @@ describe('/budget', () => {
       if (!kept.ok) throw kept.error;
     }
     const saved = text(await b.front.run('/budget')).split('\n');
-    expect(saved[1]).toMatch(/^ceilings · \$7\.00 per planned work · \$25\.00 a day/u);
+    expect(saved[1]).toMatch(/^Limits: \$7\.00 per planned work · \$25\.00 a day/u);
     // A goal's own token line is retired (2026-11-16): its request's allowance, said on the next line, holds it.
-    expect(saved[1]).toContain("a plan's day is its own window's and the request's token line below holds");
+    expect(saved[1]).toContain('on a plan with nothing billed, only the request limit below applies');
     expect(saved[1]).not.toContain('tokens per planned work is the line');
-    expect(saved[1]).toContain(`${humanTokens(dayTokens(25))} tokens a day, raised with its dollars`);
+    expect(saved[1]).toContain(`${humanTokens(dayTokens(25))} tokens a day, which rises with the dollar limit`);
     await b.stop();
   });
 });
@@ -403,7 +404,8 @@ describe('a bare /review', () => {
 
   // The rest is /review's own help, so the line it points to has every form the old sentence listed (task #310 review).
   it('leaves the pull request forms to its help, which names them', () => {
-    const help = COMMANDS.find((c) => c.name === '/review')?.help ?? '';
+    const review = COMMANDS.find((c) => c.name === '/review');
+    const help = `${review?.help ?? ''}\n${review?.more ?? ''}`;
     for (const form of ['/review <task> again', 'on or off', '/review pr <n>', '/review prs on|off']) expect(help).toContain(form);
   });
 });
@@ -454,7 +456,7 @@ describe('a /command line that goes on with sentences (S22)', () => {
     expect(status).toContain('unknown status view: what — use /status or /status details');
     expect(status.split('\n').at(-1)).toBe('not read: “is running? Also, why did task 3 fail?” — /status ran without these words; say them on a line of their own');
     // The words it did read are not said back: `manual` set the dial, and only the sentence after it went unread.
-    expect(text(await b.front.run('/mode manual and then start the login work. It is urgent.'))).toBe('mode manual\nnot read: “and then start the login work. It is urgent.” — /mode ran without these words; say them on a line of their own');
+    expect(text(await b.front.run('/mode manual and then start the login work. It is urgent.'))).toBe('Mode: manual\nnot read: “and then start the login work. It is urgent.” — /mode ran without these words; say them on a line of their own');
     expect(b.tasks.profile()).toBe('manual');
     // `/model [add <name> <url> [KEY_ENV]]` declares one word, not the four its group holds: `what` is the one read.
     const model = text(await b.front.run('/model what is sonnet doing'));

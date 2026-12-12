@@ -13,7 +13,7 @@ const EXIT_WAIT_MS = 1500;
 export const createExit = (o: { readonly client: Pick<Client, 'call'>; readonly say: Say; readonly quit: () => void }): { readonly exit: () => void; /** The daemon answered the stop: the parting says nothing runs on. */ readonly stopped: () => boolean } => {
   let stopped = false;
   const exit = (): void => {
-    o.say('stopping briefy and every agent in it…');
+    o.say('Stopping Briefy and every agent in it…');
     void Promise.race([o.client.call('daemon.stop'), sleep(EXIT_WAIT_MS)]).then((r) => {
       stopped = r?.ok === true;
       o.quit();

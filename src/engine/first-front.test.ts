@@ -11,7 +11,7 @@ const fresh = (quota: 'plan' | 'api' | 'local'): FrontListResult => {
   return { ...list, fronts: list.fronts.map((f) => (f.selected ? { ...f, quota } : f)) };
 };
 
-const client = (said = 'small answers you'): { readonly calls: unknown[][]; readonly call: (method: string, params?: unknown) => Promise<ReturnType<typeof ok<string>>> } => {
+const client = (said = 'Chat model: small'): { readonly calls: unknown[][]; readonly call: (method: string, params?: unknown) => Promise<ReturnType<typeof ok<string>>> } => {
   const calls: unknown[][] = [];
   return { calls, call: (method, params) => (calls.push([method, params]), Promise.resolve(ok(said))) };
 };
@@ -22,7 +22,7 @@ describe('the first run keeps a signed-in default', () => {
     const kept = await keepSignedIn(c, fresh('plan'));
     expect(c.calls).toEqual([['front.select', { id: 'v:small' }]]);
     expect(kept.list?.chosen).toBe(true);
-    expect(kept.note).toBe('small answers you · /model to change');
+    expect(kept.note).toBe('Chat model: small · /model to change');
   });
 
   // Live drive, 2026-12-11: a kept row that did not answer its one word was still said "via your plan sign-in".

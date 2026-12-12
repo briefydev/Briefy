@@ -22,7 +22,7 @@ const shownRole = (rows: readonly RoleRow[], role: Role): string => {
  *  knows that pick was already asked about. */
 const chosenRole = async (o: FrontOptions, front: Front, role: Role, said: string): Promise<Answer> => {
   if (said.toLowerCase() === AUTO) return `use /role ${role} clear to clear the saved choice`;
-  if (role === 'front' && said !== 'clear') return fitDiscovered([said]).then(() => front.select(said)).then((r) => r.ok ? `front: ${said}` : `no such front: ${said}`);
+  if (role === 'front' && said !== 'clear') return fitDiscovered([said]).then(() => front.select(said)).then((r) => r.ok ? r.value : `No chat model named ${said}`);
   const model = roleWord(role, said === 'clear' ? '' : said, { now: o.tasks.roles().find((r) => r.role === role) });
   if (!model.ok) return model;
   await fitDiscovered([model.value]);

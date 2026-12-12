@@ -168,7 +168,7 @@ export const OWN_SESSION = 'its own session takes them';
 
 /** What a command still running when it is answered says it is (`harness/front-actions.ts takenLine`): nothing it did
  *  yet can be taken back, so no corner offers `^Z` over it (`engine/say.ts cornerSaid`). */
-export const TAKEN = 'taken · its checks run now, and how it ends comes as news';
+export const TAKEN = 'accepted · its checks run now, and the result appears here when they finish';
 /** A kill you made, as a person reads it (T66 row 2): the row stays `failed` in the store, where a goal and `/resume`
  *  read it, but a stop you asked for is not a failure — the words say `stopped` and how. `killed by you: stopped
  *  with /kill` reads `by you with /kill`; anything that is not a kill reads null. */
@@ -264,7 +264,7 @@ export const WAITS_FOR_START = 'waits for your start';
 /** **A filing whose setup outlives its answer** (front-door E1): its row, while its checks are read and its checkout made
  *  ready before its worker (`harness/preparing.ts`), and what the line that filed it is answered with meanwhile. */
 export const PREPARING_ROW = 'preparing';
-export const PREPARING_SAID = `${PREPARING_ROW} · its checks and checkout are set up now, then its worker starts — a setup that fails comes as news, with how to start it again`;
+export const PREPARING_SAID = `${PREPARING_ROW} · setting up its checkout and checks, then its worker starts · if setup fails, you’ll see why and how to start it again`;
 /** A run with no test in it (`harness/nothing-ran.ts`), as the verdict's evidence opens and the task's timeline says it. */
 export const RAN_NOTHING = 'ran nothing';
 /** A run killed at its time cap (`checkLimitMs`), as the row and the task's timeline say it: no word about the work. */
@@ -310,12 +310,14 @@ export const pauseLift = (why: string, taskId: string): string => (noResume(why)
 export const pauseEnd = (why: string): string => (noResume(why) ? ASK_AGAIN : '/resume to continue');
 /** A start that stayed silent through every try it had: the allowance for those is spent, and no resume gives it back
  *  (it read "…allowance is exhausted; /resume to continue", and that resume was held at once). */
-export const STARTUP_SPENT = 'remaining startup correction allowance is exhausted';
+export const STARTUP_SPENT = 'no start attempts are left';
 /** A start whose correction was granted, then ended before any record settled it (`retry-limits.ts endedStartup`). */
-export const STARTUP_UNSETTLED = 'startup correction outcome remains unresolved';
+export const STARTUP_UNSETTLED = 'its last start ended before Briefy could tell whether it worked';
 /** A correction asked for past the task's allowance (`retry-limits.ts grantRefusal`). */
-export const RETRIES_SPENT = 'the task correction retries are spent';
-const NO_RESUME_SAID: readonly string[] = [CORRECTION_HELD, CORRECTION_HELD_ONCE, STARTUP_SPENT, STARTUP_UNSETTLED, RETRIES_SPENT];
+export const RETRIES_SPENT = 'no fix attempts are left';
+/** These holds as rows written before the words above said them: still read as the holds they are. */
+const SAID_ONCE: readonly string[] = [CORRECTION_HELD_ONCE, 'remaining startup correction allowance is exhausted', 'startup correction outcome remains unresolved', 'the task correction retries are spent'];
+const NO_RESUME_SAID: readonly string[] = [CORRECTION_HELD, STARTUP_SPENT, STARTUP_UNSETTLED, RETRIES_SPENT, ...SAID_ONCE];
 /** Whether a pause's own words — its why, or the row's summary that holds it — say that no resume carries it on. */
 export function noResume(said: string): boolean {
   return NO_RESUME_SAID.some((words) => said.includes(words));
