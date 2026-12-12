@@ -112,6 +112,9 @@ const bareBeside = async (prefix: string, over: Partial<Omit<BootOptions, 'cwd'>
   const bare = repoKey(mkdtempSync(join(tmpdir(), prefix)));
   const stood = await standUp(madeRepo(), over);
   onTestFinished(() => stood.close());
+  // The folder's chat chosen before, as a repo's saved choice: its first turn takes it, with no card for the choice.
+  const preferred = over.preferred;
+  if (preferred !== undefined && preferred !== null) await stood.shared.save((config) => ({ roles: { ...config.roles, [bare]: { front: preferred } } }));
   return { stood, bare, before: await attachedTo(stood, bare) };
 };
 
@@ -122,7 +125,7 @@ const onBare = async (prefix: string, how: Turning = {}): Promise<{ readonly sto
   onTestFinished(() => { models.mockRestore(); });
   // The git card's own cases: a disk that asks, as a USB stick does (the owner, 2026-11-30: a local disk asks nothing),
   // on a dial that asks — at full-auto, where a new folder starts (2026-12-04), the folder is made a repo unasked.
-  const beside = await bareBeside(prefix, { ownCalls: 'off', preferred: 'scripted:chat', disk: () => Promise.resolve('ask'), dial: 'auto-edits' });
+  const beside = await bareBeside(prefix, { preferred: 'scripted:chat', disk: () => Promise.resolve('ask'), dial: 'auto-edits' });
   const card = new Promise<string>((asked) => beside.stood.shared.bus.subscribe((e) => { if (e.type === 'question.asked' && e.questionId === initCardId(beside.bare)) asked(e.questionId); }));
   return { ...beside, turns, card };
 };
@@ -417,20 +420,6 @@ describe('createRepos', () => {
     });
   });
 
-  // aside-tail row 1: `/repo archive|remove` said the repo had left and nothing told that repo's attachment, so the
-  // session its front keeps ahead for the supervisor outlived the repo. The word is typed in another repo, whose bus
-  // it is said on — so it is heard where every attachment is, and only the one that left lets go.
-  it('tells the front of the repo that left, typed from another repo, and no other front', async () => {
-    await withTwo(async (stood, other) => {
-      const [here, there] = [stood.repos.all()[0], await stood.repos.attach(other)];
-      if (here === undefined || !there.ok) throw new Error('two repos did not attach');
-      const [stayed, left] = [vi.spyOn(here.front, 'repoLeft'), vi.spyOn(there.value.front, 'repoLeft')];
-      const said = await here.front.run(`/repo archive ${other}`);
-      expect(said.ok ? said.value.text : said.error).toContain('is out of the sidebar');
-      expect([stayed.mock.calls.length, left.mock.calls.length]).toEqual([0, 1]);
-    });
-  });
-
   // The owner deleted a repo and made a new folder at its path while a pane stayed attached: the pane kept the
   // old repo's pool, board and card, and a task typed into it ran `git config --local` in a folder with no `.git`
   // (2026-09-15). A cached attachment answers for a folder only while the folder is what it booted in.
@@ -592,18 +581,13 @@ describe('createRepos', () => {
     const started = new Promise<void>((said) => b.stood.shared.bus.subscribe((e) => { if (e.type === 'turn.started' && e.input === LINE) said(); }));
     const ran = call('turn.run', { input: LINE, toolOwner: owner });
     await started;
-    // The chat's own door opens only where own calls are on: on for the bridge's calls, each body's in its turn.
-    const bare = vi.spyOn(b.before.tasks, 'ownCalls').mockReturnValue(true);
     const listed = await call('front.tools', { action: 'list', owner });
     const token = listed.ok && typeof listed.value === 'object' && listed.value !== null && 'turn' in listed.value ? listed.value.turn : null;
     const filing = call('front.tools', { action: 'call', owner, turn: token, name: 'delegate', input: BRIEF });
     const card = await b.card;
-    bare.mockRestore();
     b.stood.shared.asker.answer(card, 'y');
     const filed = await filing;
-    const grown = vi.spyOn(b.before.tasks, 'ownCalls').mockReturnValue(true);
     const board = await call('front.tools', { action: 'call', owner, turn: token, name: 'board', input: {} });
-    grown.mockRestore();
     ended.resolve(undefined);
     await ran;
     expect({ repo: b.before.repo, filed: filed.ok && typeof filed.value === 'string' && filed.value.startsWith('→ '), board: board.ok ? 'answered' : board.error, rows: filedIn(b.stood, b.bare), turns: b.turns.n }).toEqual({ repo: b.bare, filed: true, board: 'answered', rows: 1, turns: 1 });
@@ -650,7 +634,7 @@ describe('createRepos', () => {
     const opened = { n: 0 };
     const models = vi.spyOn(providers, 'candidates').mockImplementation((_auth, ctx) => onlyModel('scripted:chat', () => { opened.n += 1; return delegating(ctx, { n: 0 }); }));
     onTestFinished(() => { models.mockRestore(); });
-    const { before } = await bareBeside('briefy-grows-refit-', { ownCalls: 'off', preferred: 'scripted:chat' });
+    const { before } = await bareBeside('briefy-grows-refit-', { preferred: 'scripted:chat' });
     await before.front.close();
     const was = opened.n;
     await before.front.refit();

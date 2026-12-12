@@ -3,7 +3,6 @@
 // (R6, §27.1 row 1.27 and 1.33): a declaration costs the same in either file, and the one that boots a repo is
 // the one that cannot afford it.
 import type { OfferDeps } from './offer-init.js';
-import type { OnceFor } from './worker-parent-call.js';
 import type { ChatTurn } from './chat-browse-owner.js';
 import type { ContextServer } from '../workers/context-servers.js';
 import type { Machine } from '../core/limits.js';
@@ -23,7 +22,7 @@ import { gitWritableOf, removeWorktree } from '../workers/worktree.js';
 import { adaptersFor } from '../workers/index.js';
 import type { Curator } from '../memory/curator.js';
 import type { Store } from '../memory/store.js';
-import type { Config, OwnCallsWord } from '../core/config.js';
+import type { Config } from '../core/config.js';
 import type { Result } from '../core/result.js';
 import { compileMemory } from '../memory/compile.js';
 import { createGoals, type Goals } from './goals.js';
@@ -32,9 +31,7 @@ import type { Front } from './front.js';
 import type { Handler } from './taking.js';
 import type { Elsewhere } from './repo-rows.js';
 import { answerInWorker } from './worker-answer.js';
-import type { Bill, Rung } from './ladder.js';
 import type { TestsMode } from './tests-mode.js';
-import type { Once, Zoom } from './answerer.js';
 import type { Quota } from './quota.js';
 import { NO_WORKER, type Assign, type Policy, type RoleReads } from './assign.js';
 import type { Rooms } from './rooms.js';
@@ -94,19 +91,6 @@ export type BootOptions = {
   /** Fix the native login choice for this boot before auth detection. Evals still start from DEFAULT_CONFIG
    *  when they pass `preferred`, without reading or writing the developer's choices. */
   readonly nativeCodex?: boolean;
-  /** This boot's own-calls word for its folder, kept before anything reads the switch (`own-calls-auto.ts`): a test or
-   *  an eval that measures the old way says `off`, as own calls are on by default since the owner's decision 1
-   *  (2026-11-16). The front is chosen at boot by the switch, so a word said after boot comes too late for it. */
-  readonly ownCalls?: OwnCallsWord;
-  /** The ladder the spec compiler expands a task line on (M17 E1, E6) — the supervisor's, cheapest rung first.
-   *  An **empty** ladder is the seam every test and eval takes (`evals/scripted.ts mustBoot`): the deterministic
-   *  floor still writes a spec and the verifier still runs it, and no unit test spends a real call on one.
-   *  Omitted, the daemon uses every model it can field. */
-  readonly supervisor?: readonly Rung[];
-  /** Test seam: the supervisor's one call, for a case whose subject **is** what the supervisor answers — shadow
-   *  mode's agreement rate (E83), which measures nothing if the model half cannot speak. Omitted, it is the
-   *  front's own aside, which is what the daemon always uses (part E item 3). */
-  readonly once?: Once;
   /** Test seam: the machine the no-second-writer fence reads before an earlier life's checkout is taken (front-door
    *  E4). Omitted, this host's (`owned.ts THIS_FENCE`), whose `ps` a seatbelt jail refuses: a restart test that is not
    *  about the fence states a machine with nothing on it, as it states `machine` and `load`. */
@@ -190,7 +174,7 @@ export type RoleDeps = Required<RoleReads>;
 
 /** What `boot.ts bootWorkers` is handed: the repo's own store, bus and asker, the daemon's shared limits, and the boxes
  *  through which it reaches a front that is built after it. Here rather than beside it for the reason this file gives. */
-export type WorkerDeps = { store: Store; config: () => Config; bus: EventBus; asker: Asker; curator: Curator; profile: () => Profile; /** The colours the panes are painted in, told to a program on a worker's real terminal (`vt-talk.ts`). */ ground: () => Ground; /** The effort dial (2026-09-25): every leg reads it as it starts, and the pool reads fast mode off it at a spawn. */ effort: () => Effort; /** The `/tests` word (task row 60), read as each task compiles. */ tests: () => TestsMode; /** Whether a spawn goes in fast mode now: the dial at `low` and the owner's yes (`effort.ts wantsFast`). */ fast: () => boolean; /** The developer's code-context servers (`/context`), read at each spawn. */ context: () => readonly ContextServer[]; repo: string; slots: Semaphore; limits: Fleet; warmth: Warmth; saved: { policy: Policy; pin: string }; save: (patch: { policy?: Policy; pin?: string }) => Promise<void>; /** The live config's own save, for the owner's one model-fallback answer (`capacity.ts`). */ keep: (patch: Pick<Config, 'modelFallback'>) => Promise<void>; roles: RoleDeps; /** The supervisor's ladder for the spec compiler (M17 E1, E6) — read when a task starts, not at boot: the front does not exist yet. */ rungs: (bill?: Bill) => readonly Rung[]; /** One call on the supervisor's model, outside the conversation — the front's own aside, reached through the same box `rungs` is and for the same reason: the front is built after this. What the judge's model half, the supervisor's answerer and the arbiter at the gates all run on (part E item 3, fix 3). */ once: Once; onceFor?: OnceFor; /** The same door with a picture (T6): the eye's cloud look, on the front's supervisor; absent on a boot with no front. */ zoom?: Zoom; /** The proxy's rules for this repo's workers, from the config (scale step 2): read when the pool is made. */ egress?: EgressRules; /** A graceful stop lets the holder's rooms run on (`scale.releaseRooms`), read at the stop. */ keepRooms?: () => boolean; /** Where this repo stands with full-auto (part E item 3, split 3). The gate and the pool read `inForce` off it — full-auto asked for is not full-auto in force. Whether anyone is asked is not read off it: that is the dial as asked for (`never.ts nobodyAskedFor`). */ shadow: () => ShadowState };
+export type WorkerDeps = { store: Store; config: () => Config; bus: EventBus; asker: Asker; curator: Curator; profile: () => Profile; /** The colours the panes are painted in, told to a program on a worker's real terminal (`vt-talk.ts`). */ ground: () => Ground; /** The effort dial (2026-09-25): every leg reads it as it starts, and the pool reads fast mode off it at a spawn. */ effort: () => Effort; /** The `/tests` word (task row 60), read as each task compiles. */ tests: () => TestsMode; /** Whether a spawn goes in fast mode now: the dial at `low` and the owner's yes (`effort.ts wantsFast`). */ fast: () => boolean; /** The developer's code-context servers (`/context`), read at each spawn. */ context: () => readonly ContextServer[]; repo: string; slots: Semaphore; limits: Fleet; warmth: Warmth; saved: { policy: Policy; pin: string }; save: (patch: { policy?: Policy; pin?: string }) => Promise<void>; /** The live config's own save, for the owner's one model-fallback answer (`capacity.ts`). */ keep: (patch: Pick<Config, 'modelFallback'>) => Promise<void>; roles: RoleDeps; /** The proxy's rules for this repo's workers, from the config (scale step 2): read when the pool is made. */ egress?: EgressRules; /** A graceful stop lets the holder's rooms run on (`scale.releaseRooms`), read at the stop. */ keepRooms?: () => boolean; /** Where this repo stands with full-auto (part E item 3, split 3). The gate and the pool read `inForce` off it — full-auto asked for is not full-auto in force. Whether anyone is asked is not read off it: that is the dial as asked for (`never.ts nobodyAskedFor`). */ shadow: () => ShadowState };
 
 /** What a folder that is not a repo is told, by the pool and by every repo call (`handlers.ts`): one sentence. It names
  *  `/init`, as the README, the doctor and the git card do, and not a bare `git init`: `/init` also writes the

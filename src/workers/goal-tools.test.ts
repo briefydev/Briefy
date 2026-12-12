@@ -23,7 +23,7 @@ describe('goal tools', () => {
     const access = browserAccessFixture({
       goals: () => goalMethodsFixture(drive),
       device: () => goalMethodsFixture(drive),
-      gate: () => ({ ownCalls: () => true, once: null, card: () => Promise.resolve(null), line: 'check the screen' }),
+      gate: () => ({ card: () => Promise.resolve(null), line: 'check the screen' }),
       worker: () => worker,
     });
     const tool = GOAL_SPECS.find((g) => g.name === name);
@@ -53,7 +53,6 @@ describe('goal tools', () => {
     const oldFinished = Promise.withResolvers<undefined>();
     const signals: AbortSignal[] = [];
     const acts: string[] = [];
-    const supporting = vi.fn(() => Promise.resolve(ok('unused')));
     const factory = vi.spyOn(browserGoals, 'goalsFor').mockImplementation((seed) => {
       if (seed.signal === undefined) throw new Error('the goal has no drive signal');
       const signal = seed.signal;
@@ -76,7 +75,7 @@ describe('goal tools', () => {
     let permit = false;
     const browsers = createBrowsers({
       taskOf: () => ({ brief: 'inspect the page', mode: 'browse' }), lifts: () => [], shotsFor: () => '',
-      seed: { once: supporting, cheap: supporting, zoom: null, ownCalls: () => true, profile: () => 'manual', memory: () => [], flows: createFlows(), looks: null, sites: null, workflows: null, spent: () => 0, log: () => undefined },
+      seed: { profile: () => 'manual', memory: () => [], flows: createFlows(), looks: null, sites: null, workflows: null, spent: () => 0, log: () => undefined },
     });
     const access = browsers.accessFor(() => 'cancel-goal', {
       onPermission: async (_req, signal) => {
@@ -115,7 +114,6 @@ describe('goal tools', () => {
       expect((await runBrowserTool(access, { action: 'answer', decision: '2', text: 'send again' })).content).toEqual([{ type: 'text', text: 'done' }]);
       expect(acts).toEqual(['send again']);
       expect(factory).toHaveBeenCalledTimes(2);
-      expect(supporting).toHaveBeenCalledTimes(0);
     } finally { releaseOld.resolve(undefined); await browsers.closeAll(); factory.mockRestore(); }
   });
 

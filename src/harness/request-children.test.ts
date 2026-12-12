@@ -47,7 +47,7 @@ describe('a child of existing work spends its request', () => {
   }); });
 
   it('files a batched review’s parts under the request of the work they review, in one commit', () => {
-    const r = reviewerHarness({ word: 'on', answer: '{"findings":[]}' });
+    const r = reviewerHarness({ answer: '{"findings":[]}' });
     const { line, root } = typed(r.h.store);
     const job = { ...r.job, of: rowOf(r.h.store, root) };
     const parts = value(prepareReviewers([1, 2].map((n) => ({ job, prompt: `Review part ${String(n)} of the change`, tokens: 500 }))));

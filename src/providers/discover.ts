@@ -35,7 +35,7 @@ const CATALOG_BYTES = 8_388_608;
 const DEFAULT_ALIAS = 'default';
 
 const run = promisify(execFile);
-type DiscoveryMode = { readonly ownCalls?: boolean; readonly messagesKey?: string | null };
+type DiscoveryMode = { readonly messagesKey?: string | null };
 
 /** What each door answers, raw: the seam `discoverAll` takes so a test states the vendors' shapes itself. */
 export type Probes = {
@@ -179,15 +179,14 @@ const endpointDoor = (e: Endpoint, p: Probes): Door => ({ family: compatFamily(e
  *  one placeholder row to someone signed in to Codex itself. A boot that names its logins asks it where it names Codex's. */
 const wantsCodex = (auth: AuthStatus): boolean => keysOf(auth).codexLogin || auth.live === true;
 
-/** Whether the plan's own list is asked: on its login, or with own calls on wherever its CLI was found. A key alone
- *  has its CLI picked (`spokenFor`) and asks no plan list: its models are the key's own door's. */
-const asksSession = (auth: AuthStatus, bins: Readonly<Partial<Record<Cli, string>>>, mode: DiscoveryMode): boolean => auth.sessionLogin || (mode.ownCalls === true && bins.claude !== undefined);
+/** Whether the plan's own list is asked: on its login, or wherever its CLI was found. */
+const asksSession = (auth: AuthStatus, bins: Readonly<Partial<Record<Cli, string>>>): boolean => auth.sessionLogin || bins.claude !== undefined;
 
 const doors = (auth: AuthStatus, p: Probes, bins: Readonly<Partial<Record<Cli, string>>>, mode: DiscoveryMode): Door[] => {
   // The daemon's keys as they stand now (task row 109): one switched off is not asked, and its rows go with it.
   const { messagesKey, responsesKey, codexLogin } = keysOf(auth);
   return [
-    ...(asksSession(auth, bins, mode) ? [{ family: 'claude-session' as const, ask: async (): Promise<Answer> => { const rows = await p.session(bins.claude ?? null, { ...mode, messagesKey }); return { models: sessionModels(rows), facts: sessionFacts(rows) }; } }] : []),
+    ...(asksSession(auth, bins) ? [{ family: 'claude-session' as const, ask: async (): Promise<Answer> => { const rows = await p.session(bins.claude ?? null, { ...mode, messagesKey }); return { models: sessionModels(rows), facts: sessionFacts(rows) }; } }] : []),
     // Wherever a Codex was picked (`wantsCodex`); on a token, a missing Codex is a line in the log.
     ...(codexLogin || bins.codex !== undefined ? [{ family: 'codex-thread' as const, ask: async (): Promise<Answer> => { const out = await p.codex(bins.codex ?? null); return { models: codexModels(out), facts: codexFacts(out) }; } }] : []),
     ...(auth.nativeCodex?.ok === true && auth.scripted !== true ? [{ family: 'codex-native-thread' as const, ask: async (): Promise<Answer> => { const out = await (p.nativeCodex ?? liveNativeCodex)(); return { models: codexModels(out), facts: codexFacts(out) }; } }] : []),
@@ -208,19 +207,19 @@ export type Landed = {
 /** The family each CLI's list feeds. */
 const FAMILY_OF: Readonly<Record<Cli, Family>> = { claude: 'claude-session', codex: 'codex-thread' };
 
-/** **The CLIs a sign-in here speaks for**, each picked a binary: the first vendor's on its plan login or with own
- *  calls on — and on its key (2026-11-16): a key's worker spawns that CLI too (`workers/index.ts onYourKey`), and with
- *  no pick made for it the spawn was handed the SDK's — 2.1.289 that day, beside an installed 2.1.325 — which the
- *  vendor answers on its newest model with "400 … version 2.1.290 or newer is required". Codex wherever its list is
- *  wanted (`wantsCodex`). */
-const spokenFor = (auth: AuthStatus, mode: DiscoveryMode): readonly Cli[] => [
-  ...(auth.sessionLogin || mode.ownCalls === true || keysOf(auth).messagesKey !== null ? ['claude' as const] : []),
+/** **The CLIs a sign-in here speaks for**, each picked a binary: the first vendor's always — its installed CLI is the
+ *  plan's worker, and a key's worker spawns that CLI too (`workers/index.ts onYourKey`): with no pick made for it the
+ *  spawn was handed the SDK's — 2.1.289 that day, beside an installed 2.1.325 — which the vendor answers on its newest
+ *  model with "400 … version 2.1.290 or newer is required" (2026-11-16). Codex wherever its list is wanted
+ *  (`wantsCodex`). */
+const spokenFor = (auth: AuthStatus): readonly Cli[] => [
+  'claude' as const,
   ...(wantsCodex(auth) ? ['codex' as const] : []),
 ];
 
 /** The binary each of those CLIs runs on, and is asked its list on where it has one. */
 const picked = async (auth: AuthStatus, probes: Probes, mode: DiscoveryMode): Promise<Partial<Record<Cli, string>>> => {
-  const found = await Promise.all(spokenFor(auth, mode).map(async (cli) => [cli, await probes.pick(cli, mode)] as const));
+  const found = await Promise.all(spokenFor(auth).map(async (cli) => [cli, await probes.pick(cli, mode)] as const));
   return Object.fromEntries(found.filter(([, bin]) => bin !== null));
 };
 

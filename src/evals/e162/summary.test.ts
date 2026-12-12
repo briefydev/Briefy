@@ -49,7 +49,6 @@ import * as keys from '../../providers/keys.js';
 import { EFFORTS, type Effort } from '../../harness/effort.js';
 import { DEFAULT_TESTS, type TestsMode } from '../../harness/tests-mode.js';
 import * as repo from '../../core/repo.js';
-import { checkpointLimit, WORKER } from '../../core/budgets.js';
 
 const launch = vi.hoisted(() => vi.fn());
 const runnerBoot = vi.hoisted(() => vi.fn());
@@ -229,7 +228,7 @@ describe('what a sample records beside its totals', () => {
     const firstCaptured = (read: Parameters<typeof runtimeDuring>[0]['findReceipt']) => runtimeDuring({ findReceipt: read }, seen, 'current')?.[0];
     const captured = runtimeDuring({ findReceipt: () => ok(receipt) }, seen, 'before');
     expect(captured).toMatchObject([
-      { session: 'before', taskId: '1', workerId: 'w', route: 'codex-native', runtimes: [NATIVE_RUNTIME_IDENTITY], windows: [{ window: 1000, windowCeiling: checkpointLimit(1000), checkpoint: null }], issues: [] },
+      { session: 'before', taskId: '1', workerId: 'w', route: 'codex-native', runtimes: [NATIVE_RUNTIME_IDENTITY], windows: [{ window: 1000, checkpoint: null }], issues: [] },
       { taskId: '2', route: 'other-route', runtimes: null, windows: null },
     ]);
     expect(JSON.stringify(captured)).not.toMatch(/private-owner-token|private\/profile/u);
@@ -257,9 +256,9 @@ describe('what a sample records beside its totals', () => {
 
 describe('two files compared as one workload', () => {
   const pins = [{ role: 'worker', identity: 'codex-native:gpt-6.1-sol' }] as const;
-  const mechanisms = { review: 'on', tests: 'on', repoMap: 'off', planMap: 'off', oneTurn: 'on', pageLook: 'off', rotateAt: '200000', masking: 'unknown' };
+  const mechanisms = { review: 'on', tests: 'on', repoMap: 'off', planMap: 'off', oneTurn: 'on', pageLook: 'off', masking: 'unknown' };
   const arm = (name: string, over: Record<string, unknown>, task = 'h-1') =>
-    ({ arm: name, samples: [readSchema.parse({ candidate: name, ok: true, metrics: { ...sample({ ok: true }).metrics, task, effort: 'high', loop: 'default', models: ['worker:gpt-6.1-sol'], pins, bank: 'history', declaration: 'd1', revision: 'r1', version: 'v1', tool: 'briefy', door: 'runner · fresh store', ownCalls: false, mechanisms, workerRuntimes: [{ session: 'current', taskId: '1', workerId: 'w', route: 'codex-native', runtimes: [NATIVE_RUNTIME_IDENTITY], windows: [{ window: 1000000, windowCeiling: 200000, checkpoint: 200000 }], issues: [] }], ...over } })] });
+    ({ arm: name, samples: [readSchema.parse({ candidate: name, ok: true, metrics: { ...sample({ ok: true }).metrics, task, effort: 'high', loop: 'default', models: ['worker:gpt-6.1-sol'], pins, bank: 'history', declaration: 'd1', revision: 'r1', version: 'v1', tool: 'briefy', door: 'runner · fresh store', mechanisms, workerRuntimes: [{ session: 'current', taskId: '1', workerId: 'w', route: 'codex-native', runtimes: [NATIVE_RUNTIME_IDENTITY], windows: [{ window: 1000000, checkpoint: 200000 }], issues: [] }], ...over } })] });
 
   it('says nothing when every recorded setting matches', () => {
     expect(mismatches(arm('a', {}), arm('b', {}))).toEqual([]);
@@ -269,7 +268,7 @@ describe('two files compared as one workload', () => {
     const unknown = arm('a', { workerRuntimes: null }), other = arm('b', { workerRuntimes: null, mechanisms: { ...mechanisms, repoMap: 'on' } });
     expect(mismatches(unknown, other)).toEqual(['workerRuntime', 'checkpointPolicy'].map((name) => `NOT CONFIRMED: ${name} was not recorded by either arm — task h-1`));
     expect(removals(unknown, other)).toEqual([]);
-    const captured = [{ session: 'current', taskId: '1', workerId: 'w', route: 'codex-native', runtimes: [NATIVE_RUNTIME_IDENTITY], windows: [{ window: 1000, windowCeiling: 600, checkpoint: null }], issues: [] }];
+    const captured = [{ session: 'current', taskId: '1', workerId: 'w', route: 'codex-native', runtimes: [NATIVE_RUNTIME_IDENTITY], windows: [{ window: 1000, checkpoint: null }], issues: [] }];
     expect(mismatches(arm('a', { workerRuntimes: captured }), arm('b', { workerRuntimes: captured }))).toEqual(['NOT CONFIRMED: checkpointPolicy was not recorded by either arm — task h-1']);
   });
 
@@ -324,7 +323,6 @@ describe('two files compared as one workload', () => {
   it('accepts and names a difference in exactly one mechanism, as a removal test and not a mismatch', () => {
     expect(mismatches(arm('a', {}), arm('b', off({ review: 'off' })))).toEqual([]);
     expect(removals(arm('a', {}), arm('b', off({ review: 'off' })))).toEqual(['REMOVAL TEST: review — a: on · b: off — task h-1']);
-    expect(removals(arm('a', {}), arm('b', { ownCalls: true }))).toEqual(['REMOVAL TEST: ownCalls — a: off · b: on — task h-1']);
     expect(removals(arm('a', {}), arm('b', {}))).toEqual([]);
     for (const mismatch of [{ effort: 'low' }, { revision: 'another-head' }, { version: null }, { models: ['another-model'] }]) {
       expect(removals(arm('a', {}), arm('b', { ...off({ review: 'off' }), ...mismatch }))).toEqual([]);
@@ -348,11 +346,11 @@ describe('two files compared as one workload', () => {
 
   it('flags a mechanism either arm did not record as unknown, never as matched or removed', () => {
     const unrecorded = Object.fromEntries(Object.entries(mechanisms).filter(([name]) => name !== 'review'));
-    expect(mismatches(arm('a', {}), arm('b', { mechanisms: unrecorded, ownCalls: null }))).toEqual(['NOT CONFIRMED: mechanism state not recorded — review (a: on · b: not reported), ownCalls (a: off · b: not reported) — task h-1']);
+    expect(mismatches(arm('a', {}), arm('b', { mechanisms: unrecorded }))).toEqual(['NOT CONFIRMED: mechanism state not recorded — review (a: on · b: not reported) — task h-1']);
     expect(removals(arm('a', {}), arm('b', { mechanisms: { ...unrecorded, tests: 'off' } }))).toEqual([]);
     expect(mismatches(arm('a', { mechanisms: null }), arm('b', { mechanisms: null }))).toEqual([`NOT CONFIRMED: mechanism state not recorded — ${MECHANISMS.map((n) => `${n} (a: not reported · b: not reported)`).join(', ')} — task h-1`]);
     // A rival has none of Briefy's switches: its comparison is matched on the other settings alone.
-    expect(mismatches(arm('a', {}), arm('b', { tool: 'cli', mechanisms: null, ownCalls: null }))).toEqual([]);
+    expect(mismatches(arm('a', {}), arm('b', { tool: 'cli', mechanisms: null }))).toEqual([]);
   });
 });
 
@@ -662,7 +660,6 @@ describe("E162's controls before hand-over", () => {
     const unattended = vi.spyOn(scripted, 'unattended').mockResolvedValue();
     try {
       vi.stubEnv('BENCH_ROLES', undefined);
-      vi.stubEnv('BENCH_OWN_CALLS', undefined);
       vi.stubEnv('BENCH_TESTS', undefined);
       vi.stubEnv('BENCH_EFFORT', undefined);
       const seed = storeAt(paths.db);
@@ -678,7 +675,7 @@ describe("E162's controls before hand-over", () => {
         if (failAllocation) vi.spyOn(store, 'addTask').mockReturnValue(err(new Error('fixture allocation failed')));
         return Promise.resolve({
           store, bus, auth: NOTHING_SIGNED_IN,
-          tasks: { setReviewMode: () => Promise.resolve(), reviewMode: () => 'off', ownCalls: () => false, roles: () => [], effort: () => 'medium', testsMode: () => 'on' },
+          tasks: { setReviewMode: () => Promise.resolve(), reviewMode: () => 'off', roles: () => [], effort: () => 'medium', testsMode: () => 'on' },
           front: { candidate: '' },
           runner: {
             run: (id: string, line: string, kind: string) => {
@@ -721,7 +718,6 @@ describe("E162's controls before hand-over", () => {
   }));
 
   const controls = () => {
-    let ownCalls = false;
     // Where both doors boot (`arm-briefy.ts byRunner`, `door-chat.ts booted`): the product's default, off.
     let tests: TestsMode = DEFAULT_TESTS;
     let effort: Effort = 'medium';
@@ -729,8 +725,6 @@ describe("E162's controls before hand-over", () => {
     const order: string[] = [];
     const tasks = {
       reviewMode: () => 'on' as const,
-      ownCalls: () => ownCalls,
-      setOwnCalls: vi.fn((word: 'on' | 'off') => { ownCalls = word === 'on'; order.push(`own-calls:${word}`); return Promise.resolve(); }),
       roles: () => roles,
       testsMode: () => tests,
       setTestsMode: vi.fn((word: TestsMode) => { tests = word; order.push(`tests:${word}`); return Promise.resolve(); }),
@@ -835,35 +829,29 @@ describe("E162's controls before hand-over", () => {
   ])('leaves unset knobs alone, and applies tests=$tests and effort=$effort once before roles and hand-over', async ({ tests, effort }) => {
     const b = controls();
     const defaults = await prepareBriefy(b, {});
-    expect(b.tasks.setOwnCalls).not.toHaveBeenCalled();
     expect(b.tasks.setTestsMode).not.toHaveBeenCalled();
     expect(b.tasks.setEffort).not.toHaveBeenCalled();
     expect(b.front.settings.line).not.toHaveBeenCalled();
     expect(defaults.line).toContain('pinned=none · tests=off · effort=medium');
-    const settings = await prepareBriefy(b, { BENCH_OWN_CALLS: 'on', BENCH_TESTS: tests, BENCH_EFFORT: effort, BENCH_ROLES: 'front=codex-native-thread:gpt-6.1-sol,worker=codex-native:gpt-6.1-sol' });
+    const settings = await prepareBriefy(b, { BENCH_TESTS: tests, BENCH_EFFORT: effort, BENCH_ROLES: 'front=codex-native-thread:gpt-6.1-sol,worker=codex-native:gpt-6.1-sol' });
     b.order.push('task line');
-    expect(b.tasks.setOwnCalls).toHaveBeenCalledExactlyOnceWith('on');
     if (tests === undefined) expect(b.tasks.setTestsMode).not.toHaveBeenCalled();
     else expect(b.tasks.setTestsMode).toHaveBeenCalledExactlyOnceWith(tests);
     if (effort === undefined) expect(b.tasks.setEffort).not.toHaveBeenCalled();
     else expect(b.tasks.setEffort).toHaveBeenCalledExactlyOnceWith(effort, { askFast: false });
-    expect(b.order).toEqual(['own-calls:on', ...(tests === undefined ? [] : [`tests:${tests}`]), ...(effort === undefined ? [] : [`effort:${effort}`]), '/role front codex-native-thread:gpt-6.1-sol', '/role worker codex-native:gpt-6.1-sol', 'task line']);
-    expect(settings.line).toContain(`own-calls=on · pinned=front=codex-native-thread:gpt-6.1-sol,worker=codex-native:gpt-6.1-sol · tests=${tests ?? 'off'} · effort=${effort ?? 'medium'}`);
+    expect(b.order).toEqual([...(tests === undefined ? [] : [`tests:${tests}`]), ...(effort === undefined ? [] : [`effort:${effort}`]), '/role front codex-native-thread:gpt-6.1-sol', '/role worker codex-native:gpt-6.1-sol', 'task line']);
+    expect(settings.line).toContain(`pinned=front=codex-native-thread:gpt-6.1-sol,worker=codex-native:gpt-6.1-sol · tests=${tests ?? 'off'} · effort=${effort ?? 'medium'}`);
     expect(settings.tests).toBe(tests ?? 'off');
   });
 
   it('records the mechanism switches as the product reads them, and hands them on before hand-over', async () => {
     const tasks = { reviewMode: () => 'off' as const, testsMode: () => 'on' as const };
     try {
-      vi.stubEnv('BRIEFY_CHECKPOINT_TOKENS', undefined);
-      expect(mechanismsOf(tasks, {})).toEqual({ review: 'off', tests: 'on', repoMap: 'off', planMap: 'off', oneTurn: 'off', pageLook: 'off', rotateAt: String(WORKER.checkpointTokens), masking: 'unknown' });
-      vi.stubEnv('BRIEFY_CHECKPOINT_TOKENS', '100000');
+      expect(mechanismsOf(tasks, {})).toEqual({ review: 'off', tests: 'on', repoMap: 'off', planMap: 'off', oneTurn: 'off', pageLook: 'off', masking: 'unknown' });
       const arms = { BRIEFY_REPO_MAP: '1', BRIEFY_PLAN_MAP: '1', BRIEFY_ONE_TURN: '1', BRIEFY_BEHAVIOUR: '1' };
-      expect(mechanismsOf(tasks, arms)).toEqual({ review: 'off', tests: 'on', repoMap: 'on', planMap: 'on', oneTurn: 'on', pageLook: 'on', rotateAt: '100000', masking: 'unknown' });
-      expect(checkpointLimit(1_000_000)).toBe(100_000);
-      vi.stubEnv('BRIEFY_CHECKPOINT_TOKENS', 'off');
+      expect(mechanismsOf(tasks, arms)).toEqual({ review: 'off', tests: 'on', repoMap: 'on', planMap: 'on', oneTurn: 'on', pageLook: 'on', masking: 'unknown' });
       vi.stubEnv('BRIEFY_MASK_OUTPUTS', '0');
-      expect(mechanismsOf(tasks, {})).toMatchObject({ rotateAt: 'off', masking: 'off' });
+      expect(mechanismsOf(tasks, {})).toMatchObject({ masking: 'off' });
     } finally { vi.unstubAllEnvs(); }
     // Unset BENCH_TESTS records the product's default the doors boot at; BENCH_TESTS=on records the tester on.
     expect((await prepareBriefy(controls(), {})).mechanisms).toMatchObject({ review: 'on', tests: 'off' });

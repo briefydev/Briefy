@@ -81,15 +81,14 @@ describe('what a step will hit, read before it runs (security pass 2026-09-25)',
     expect([gated(shell, 1, film, { own: true }), gated(tui, 0, film, { own: true })]).toEqual([false, false]);
   });
 
-  it.each(['https://app.example/', 'com.example.app'])('worker Submit is gated for browser and device presses at %s, preserving the off and own-screen paths', (where) => {
+  it.each(['https://app.example/', 'com.example.app'])('Submit is gated for browser and device presses at %s, preserving the own-screen path', (where) => {
     for (const step of ['click', 'tap', 'pointer'] as const) {
       const steps: readonly PlanStep[] = [step === 'pointer' ? { step, path: [{ ref: 'e1' }] } : { step, ref: 'e1' }];
       const screen = look(where);
       const submit = { ...screen, kept: { ...screen.kept, lines: ['button "Submit application" [e1]'] } };
-      expect(gated(steps, 0, submit)).toBe(false);
-      expect(gated(steps, 0, submit, { worker: true })).toBe(true);
-      expect(gated(steps, 0, submit, { own: true, worker: true })).toBe(false);
-      expect(gated(steps, 0, { ...submit, where: 'http://localhost:3000/' }, { worker: true })).toBe(false);
+      expect(gated(steps, 0, submit)).toBe(true);
+      expect(gated(steps, 0, submit, { own: true })).toBe(false);
+      expect(gated(steps, 0, { ...submit, where: 'http://localhost:3000/' })).toBe(false);
     }
   });
 

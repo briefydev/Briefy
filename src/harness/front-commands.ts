@@ -27,7 +27,7 @@ import { asReviewMode } from './review.js';
 import { asEffort, EFFORTS, effortLine, FAST_WORDS, fastWordOf } from './effort.js';
 import { asTestsMode, TESTS_MODES, TESTS_SAID, testsLine } from './tests-mode.js';
 import { asSuggestMode, SUGGEST_MODES, SUGGEST_SAID, suggestLine } from './suggest-mode.js';
-import { marksSaid, ownCallsSaid, settingsCommand } from './settings-said.js'; import { githubSaid, publishingDoor } from '../core/config.js';
+import { marksSaid, settingsCommand } from './settings-said.js'; import { githubSaid, publishingDoor } from '../core/config.js';
 import { publishRepo } from './publish-repo.js';
 import { mergeTask, reportOf } from './results.js';
 import { dropTask } from './drop-work.js';
@@ -132,7 +132,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   '/model': (o, front, rest) => (rest[0] === 'add' ? addSaid(o, rest.slice(1)) : modelRowsText(o, front, rest[0] ?? '')),
   '/models': (o, front) => modelsText(o, front),
   // Your own API key (task row 109): pasted once on a card, kept sealed, switched off and on, forgotten — no restart.
-  '/key': (o, front, rest) => keySaid({ ...o, front, chosen: () => (o.tasks.ownCalls() ? o.roles().front : undefined) }, rest),
+  '/key': (o, front, rest) => keySaid({ ...o, front, chosen: () => o.roles().front }, rest),
   // The paired Chrome (T3): the daemon's one link, read here so the room can say it and pair it (the front is the
   // only channel); the sidebar draws the same fact off `browser.changed`.
   '/browser': (_o, _front, rest) => browserSaid(rest),
@@ -201,7 +201,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
     o.bus.emit({ type: 'theme.changed', theme: wanted, ...(kept > 0 ? { kept } : {}) });
     return `theme ${wanted}`;
   },
-  '/marks': (_o, _front, rest) => marksSaid(rest), '/own-calls': (o, _front, rest) => ownCallsSaid(o.tasks, rest), '/github': (o, _front, rest) => githubSaid(publishingDoor(folderKey(o.cwd, o.repo)), rest),
+  '/marks': (_o, _front, rest) => marksSaid(rest), '/github': (o, _front, rest) => githubSaid(publishingDoor(folderKey(o.cwd, o.repo)), rest),
   '/settings': settingsCommand,
   '/relay': async () => {
     const { relay } = await readConfig(paths.config);
@@ -209,7 +209,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
     return `relay: ${relay.url} as ${relay.id}\n${phoneLine(relay, relay.id)}`;
   },
   // Briefy's own ChatGPT plan (task row 106): whose, where its usage is managed, how it is signed in and out — never a token.
-  '/chatgpt': (o) => chatgptLine(o.store, o.tasks.roles(), o.auth, o.tasks.ownCalls()),
+  '/chatgpt': (o) => chatgptLine(o.store, o.tasks.roles(), o.auth),
   // The other half of "never ask me" (P12): no card was ever raised, so this is the only place the owner sees
   // what was decided in their name — and which parks are still waiting on a rule being written.
   // …and, while full-auto is still in shadow, the rate that says whether briefy is ready to be trusted with it
@@ -367,7 +367,7 @@ export const phoneRefusal = (input: string, dial: Profile | null = null): string
 /** The commands whose answer can move a setting the settings dialog shows: after each one that worked comes
  *  `settings.changed` (R29), whichever door the line came in by — typed, the phone, or the dialog's own. A bare name
  *  only reads, and says nothing. */
-const MOVES: ReadonlySet<string> = new Set(['/effort', '/review', '/tests', '/suggest', '/theme', '/marks', '/own-calls', '/github', '/settings', '/browser', '/learn', '/eye', '/linear', '/slack', '/context', '/login', '/model']);
+const MOVES: ReadonlySet<string> = new Set(['/effort', '/review', '/tests', '/suggest', '/theme', '/marks', '/github', '/settings', '/browser', '/learn', '/eye', '/linear', '/slack', '/context', '/login', '/model']);
 const moved = async (o: FrontOptions, name: string, answer: Promise<Answer> | Answer): Promise<Answer> => {
   const said = await answer;
   if (typeof said === 'string' || said.ok) o.bus.emit({ type: 'settings.changed', what: name });

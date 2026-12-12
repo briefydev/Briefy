@@ -28,10 +28,10 @@ export type { Outcomes } from '../memory/task-state.js';
 export const NO_WORKER = 'no worker can run this: no CLI login is ready, and no role is set to an API key — `/key` gives Briefy your API key, `/model` puts the worker on one of its models, `/chatgpt sign in` lets Codex run tasks on your ChatGPT plan, `briefy doctor` names every other way';
 
 /** **Whether a task filed here now has a worker to run on**, as `front.list` says it (`tasks`): the ranking a filed task
- *  gets, asked for one nobody has named yet. Said with own calls on and a pool; nothing where either is missing, and the
- *  client keeps its own rule (`ui/capsule.ts briefyReady`). */
-export const tasksHere = (o: { readonly ownCalls: boolean; readonly assign: Pick<Assign, 'rank'> | null }): { readonly tasks?: boolean } =>
-  (o.ownCalls && o.assign !== null ? { tasks: o.assign.rank({ taskId: '', mode: 'implement' }).length > 0 } : {});
+ *  gets, asked for one nobody has named yet. Said with a pool; nothing without one, and the client keeps its own rule
+ *  (`ui/capsule.ts briefyReady`). */
+export const tasksHere = (o: { readonly assign: Pick<Assign, 'rank'> | null }): { readonly tasks?: boolean } =>
+  (o.assign !== null ? { tasks: o.assign.rank({ taskId: '', mode: 'implement' }).length > 0 } : {});
 
 /** balanced: headroom decides · fastest: the quickest to boot · plan-only: a paid path is the last resort, never
  *  a surprise on the bill. (There was a fourth, `cheapest`, which ranked identically to plan-only in every case —

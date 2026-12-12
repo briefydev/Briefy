@@ -1,9 +1,8 @@
 // What an aside is handed (task #445's probe): the rules, the stable parts, the changing ones — in that order, never
 // cut to fit, a held card pointed to, and nothing of one ask in another's message.
 import { describe, expect, it } from 'vitest';
-import { ASIDE_INPUT } from '../core/budgets.js';
 import { ok, type Result } from '../core/result.js';
-import { askInput, type Ask, type Once } from './answerer.js';
+import type { Once } from './answerer.js';
 import { assembled, putAside, type AsideInput } from './aside-input.js';
 
 const CARD = 'a node cli that sums numbers';
@@ -92,30 +91,5 @@ describe('one aside on a door', () => {
     const d = door(`you are the supervisor.\n${CARD}`);
     await putAside(d.once, input, { budget: 100, maxOutputTokens: 8 });
     expect(d.prompts[0]).not.toContain(CARD);
-  });
-});
-
-// The answerer's input: everything its decision needs, and nothing of a second worker's question.
-describe('two workers asking at once', () => {
-  const ask = (n: string): Ask => ({ question: `question ${n}?`, options: [`yes ${n}`, `no ${n}`], brief: `brief ${n}`, card: CARD, recalled: [`fact ${n}`], trace: [`call ${n}`] });
-  /** Each worker's question put on one door, one after the other: the prompts the door was put, in order. */
-  const asked = async (...workers: readonly string[]): Promise<readonly string[]> => {
-    const d = door();
-    for (const n of workers) await putAside(d.once, askInput(ask(n)), { budget: ASIDE_INPUT.answerer, maxOutputTokens: 8 });
-    return d.prompts;
-  };
-
-  it('carries every input the answer is decided on', async () => {
-    const [a = ''] = await asked('one');
-    for (const piece of [CARD, 'brief one', 'fact one', 'call one', 'question one?', 'yes one · no one']) expect(a).toContain(piece);
-  });
-
-  it('shares the rules and the card as one leading run of bytes, and neither carries the other’s own parts', async () => {
-    const [a = '', b = ''] = await asked('one', 'two');
-    const shared = a.slice(0, a.indexOf('the owner asked for:'));
-    expect(shared).toContain(CARD);
-    expect(b.startsWith(shared)).toBe(true);
-    for (const piece of ['brief one', 'fact one', 'call one', 'question one?']) expect(b).not.toContain(piece);
-    for (const piece of ['brief two', 'fact two', 'call two', 'question two?']) expect(a).not.toContain(piece);
   });
 });

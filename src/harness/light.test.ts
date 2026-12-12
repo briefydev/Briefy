@@ -143,8 +143,7 @@ describe('the light worker\'s one hand-back', () => {
 
   onHost('re-places the task on the vendor\'s worker with the spec and the failures, once', async () => {
     const told: string[] = [];
-    // These scripted workers write no spec of their own: the old way, said off (own calls are on by default since 2026-11-16).
-    const { b, seen } = await observeMany([claimsDone(), fixesIt(told)], await lightRepo(), { ownCalls: 'off' });
+    const { b, seen } = await observeMany([claimsDone(), fixesIt(told)], await lightRepo());
     await runOne(b, '1', `fix the failing expectation in ${RED_TEST}`);
     const state = taskState(b, '1');
     const retries = b.store.taskRetries('1');

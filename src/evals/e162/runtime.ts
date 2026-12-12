@@ -1,15 +1,13 @@
 // Worker observations only: missing routes, runtime proofs and windows remain unknown.
-// The window-derived ceiling is not proof that checkpointing was enabled; current events never say so.
 import { z } from 'zod';
 import type { Stamped } from '../../core/events.js';
 import type { Store } from '../../memory/store.js';
 import { assignmentRuntime } from '../../memory/native-assignment.js';
-import { checkpointLimit } from '../../core/budgets.js';
 
 export const runtimeSchema = z.object({
   session: z.enum(['before', 'current']), taskId: z.string(), workerId: z.string(), route: z.string().nullable(),
   runtimes: z.array(z.object({ version: z.string().min(1), sha256: z.string().regex(/^[a-f0-9]{64}$/u) })).min(1).readonly().nullable(),
-  windows: z.array(z.object({ window: z.number().positive(), windowCeiling: z.number().positive(), checkpoint: z.number().positive().nullable() })).min(1).readonly().nullable(),
+  windows: z.array(z.object({ window: z.number().positive(), checkpoint: z.number().positive().nullable() })).min(1).readonly().nullable(),
   issues: z.array(z.string()).readonly(),
 });
 export type Runtime = z.infer<typeof runtimeSchema>;
@@ -63,6 +61,6 @@ export const runtimeDuring = (store: Pick<Store, 'findReceipt'>, seen: readonly 
     }
     return { session, taskId: worker.taskId, workerId: worker.workerId, route: worker.route,
       runtimes: runtimes.length === 0 ? null : [...new Map(runtimes.map((runtime) => [JSON.stringify(runtime), runtime])).values()],
-      windows: worker.windows.size === 0 ? null : [...worker.windows].sort((a, b) => a - b).map((window) => ({ window, windowCeiling: checkpointLimit(window), checkpoint: null })), issues };
+      windows: worker.windows.size === 0 ? null : [...worker.windows].sort((a, b) => a - b).map((window) => ({ window, checkpoint: null })), issues };
   });
 };

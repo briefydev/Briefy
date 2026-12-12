@@ -6,7 +6,6 @@
 // (`pr-body.ts`), so a way back from here would leave them unset for whichever side loads second.
 import { SPEC } from '../core/budgets.js';
 import { approxTokens } from '../core/tokens.js';
-import type { Pin } from './spec-pins.js';
 
 /** The same assertion spellings the verifier already counts, with spacing ignored only for comparison: `expect(`,
  *  `assert…(`, `assert x`, `assert_eq!(`, `self.assertEqual(`, Go's `t.Errorf(` and testify's `require.Equal(`. */
@@ -15,6 +14,8 @@ const compact = (text: string): string => text.replace(/\s+/gu, '');
 export const assertionLines = (text: string): readonly string[] => text.split('\n').filter((line) => ASSERTING.test(line)).map(compact);
 
 /** Exact lines from one changed block. Unequal sides stay together rather than inventing a one-to-one match. */
+/** One existing test line, by where it is: `src/core/branch.test.ts:59` and the line as written. */
+type Pin = { readonly at: string; readonly text: string };
 type PinChange = { readonly before: readonly Pin[]; readonly after: readonly Pin[] };
 const HUNK = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/u;
 const hunkPins = (path: string, text: string): PinChange => {

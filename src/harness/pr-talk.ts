@@ -15,7 +15,6 @@ import type { Gh } from './gh.js';
 import type { Rung } from './ladder.js';
 import { OWN_MARK } from './pr-read.js';
 import { keepOrAsk, type KeepDeps } from './keep-or-ask.js';
-import { ownCallsInWorkers } from '../core/config.js';
 import { reviewerAsk, reviewerOutput, type ReviewerJob } from './review-session.js';
 import { namedJob } from './review-name.js';
 
@@ -80,7 +79,7 @@ const NOTED = { kept: ' Noted for every review of this repo from now on.', asked
 const answerOne = async (d: TalkDeps, rung: Rung | null, o: { readonly n: number; readonly root: LineComment; readonly reply: LineComment }): Promise<void> => {
   const { root, reply } = o;
   const got = await reviewerAsk(namedJob(d.job, `Reply on PR #${String(o.n)}`, root.path), rung, [ASK, `File ${root.path}, line ${String(root.line ?? 0)}:`, root.hunk.slice(-HUNK_CHARS), 'Your comment:', root.body.replace(OWN_MARK, '').trim(), 'Their reply:', reply.body.trim()].join('\n\n'), TOKENS);
-  const workers = d.job !== undefined && ownCallsInWorkers(d.job.config(), d.job.folder);
+  const workers = d.job !== undefined;
   const schema = workers ? said.extend({ answer: z.string(), learn: z.string() }) : said;
   const read = reviewerOutput(got, schema, { strict: workers, invalid: 'PR thread reply: the reviewer left no usable reply', failedPrefix: 'PR thread reply: ' });
   if (read === null || read.answer.trim() === '') return;
@@ -103,7 +102,7 @@ export type Talk = { readonly look: (pr: { readonly number: number }) => Promise
 export const reviewTalk = (d: TalkDeps): Talk => ({
   look: async (pr) => {
     const rung = d.rungs()[0] ?? null;
-    if (rung === null && (d.job === undefined || !ownCallsInWorkers(d.job.config(), d.job.folder))) return;
+    if (rung === null && d.job === undefined) return;
     for (const open of unanswered(await commentsOn(d.gh, d.cwd, pr.number))) await answerOne(d, rung, { n: pr.number, ...open });
   },
 });

@@ -64,8 +64,6 @@ export type DriveDeps = {
   readonly once: DriveOnce;
   /** The validator: the cheapest rung that can answer. */
   readonly cheap: DriveOnce;
-  /** The folder's existing switch, read at the act: worker predictions never grant an irreversible press. */
-  readonly ownCalls?: () => boolean;
   /** A plan the planner answered, for the decisions kept when the person turned that on (`browser/learn.ts`). */
   readonly decided?: (d: { readonly goal: string; readonly where: string; readonly tree: string; readonly text: string; readonly steps: readonly PlanStep[] }) => void;
   readonly profile: () => Profile;
@@ -93,7 +91,7 @@ export type DriveDeps = {
   readonly stepping?: (steps: readonly PlanStep[]) => void;
   readonly log: (line: string) => void;
   /** A goal has started (browser speed, 2026-10-05): the model's sessions open now, while the page loads, not inside
-   *  the goal's clock (`harness/goal-doors.ts`). Absent where the doors keep nothing ahead. */
+   *  the goal's clock. Absent where the doors keep nothing ahead. */
   readonly warm?: () => void;
 };
 

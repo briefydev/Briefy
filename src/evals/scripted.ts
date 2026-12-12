@@ -6,7 +6,6 @@ import { err, ok, type Result } from '../core/result.js';
 import type { Plan } from '../core/goal.js';
 import { emptyCheckpoint, type Report } from '../workers/report.js';
 import { bootFront, type Booted, type BootOptions } from '../harness/boot.js';
-import type { Rung } from '../harness/ladder.js';
 import { detectAuth, NOTHING_SIGNED_IN, type AuthStatus } from '../providers/auth.js';
 import { createBus } from '../core/events.js';
 import { catalogPath, refreshDiscovered } from '../harness/discovery.js';
@@ -29,7 +28,7 @@ export const NO_DOORS: DoorLook = { look: () => null, full: () => null };
 
 /** A cold pool with one scripted adapter and an in-memory store; throws on failure because an eval cannot continue without it. */
 /** Scripted workers run on a throwaway repo, never on the repo the eval is started from: the verifier must see the fixture's checks, not ours. */
-export const bootScriptedMany = async (adapters: readonly WorkerAdapter[], cwd?: string, more: Pick<BootOptions, 'ownCalls' | 'dial'> = {}): Promise<Booted> => {
+export const bootScriptedMany = async (adapters: readonly WorkerAdapter[], cwd?: string, more: Pick<BootOptions, 'dial'> = {}): Promise<Booted> => {
   const b = await mustBoot({ cwd: cwd ?? (await tempRepo()), db: ':memory:', auth: NO_AUTH, workers: 'cold', adapters, preferred: null, ...more });
   // A scripted eval measures the thing it names: the review loop is E27's subject and nobody else's tool calls.
   await b.tasks.setReviewMode('off');
@@ -83,24 +82,15 @@ const onNamed = async ({ front }: Booted, named: string): Promise<void> => {
 export const mustBoot = async (o: BootOptions): Promise<Booted> => {
   // No eval and no unit test spends a real supervisor call compiling a spec (M17 E1). The deterministic floor
   // still writes one and the verifier still runs its checks, so the wiring is exercised end to end; the
-  // expansion itself is proved against fake providers in `harness/spec.test.ts`. A caller that wants the real
-  // ladder passes its own `supervisor` rungs (M17 E6). And the tester is on, as every eval was written against it
+  // expansion itself is proved against fake providers in `harness/spec.test.ts`.
+  // And the tester is on, as every eval was written against it
   // (task row 60 made it the owner's `/tests` word, off by default): a boot default, never written to the shared
   // eval home, so no eval's word reaches the next one. An eval about `/tests` passes its own or changes the live control.
   const named = await namedFront(o);
-  const booted: Result<Booted, string> = await bootFront({ supervisor: [], machine: EVAL_MACHINE, tests: 'on', doors: NO_DOORS, ...(o.auth?.scripted === true ? { sweeper: SCRIPTED_MACHINE } : {}), ...o, ...(named === null ? {} : { preferred: named }) });
+  const booted: Result<Booted, string> = await bootFront({ machine: EVAL_MACHINE, tests: 'on', doors: NO_DOORS, ...(o.auth?.scripted === true ? { sweeper: SCRIPTED_MACHINE } : {}), ...o, ...(named === null ? {} : { preferred: named }) });
   if (!booted.ok) throw new Error(booted.error);
   if (named !== null) await onNamed(booted.value, named);
   return booted.value;
-};
-
-/** **A boot that drives the real compiler**: scripted workers, a scripted supervisor ladder, and the review loop
- *  off — what an eval about what the pipeline *hands a worker* needs, as against what a worker then does (E130,
- *  E131). One owner, because six lines of boot in two evals is two stands that drift (R7, and jscpd is a gate). */
-export const bootOnLadder = async (o: { readonly repo: string; readonly adapters: readonly WorkerAdapter[]; readonly rungs: readonly Rung[] }): Promise<Booted> => {
-  const b = await mustBoot({ cwd: o.repo, db: ':memory:', auth: NO_AUTH, workers: 'cold', adapters: [...o.adapters], preferred: null, supervisor: o.rungs });
-  await b.tasks.setReviewMode('off');
-  return b;
 };
 
 export const reportEvent = (summary: string): WorkerEvent => ({

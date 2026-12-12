@@ -14,7 +14,6 @@ import { ASKED_AGAIN } from '../memory/short-jobs.js';
 import { captureReviewInput } from './clean-review.js';
 import { atReviewedHead } from './review-state.js';
 import { emptyReport } from '../workers/report.js';
-import { DEFAULT_CONFIG } from '../core/config.js';
 
 afterEach(() => { vi.restoreAllMocks(); });
 const FOUND = { path: 'src/a.ts', line: 1, severity: 'must-fix', claim: 'standing blocker' };
@@ -153,9 +152,8 @@ describe('immutable review verdicts', () => {
       branch: 'resolution-ref', base: reviewRef('base'), adapter: 'writer-cli', model: 'model-a',
     });
     const started: string[] = [];
-    // A decision, one call or a conclude by the reviewer's own model: the old way, said off: own calls are on by default since the owner's decision 1 (2026-11-16).
     const loop = createReview({
-      store: h.store, bus: h.bus, repo: '/r', config: () => ({ ...DEFAULT_CONFIG, ownCalls: { '/r': 'off' } }), saved: 'on', save: () => Promise.resolve(),
+      store: h.store, bus: h.bus, repo: '/r', saved: 'on', save: () => Promise.resolve(),
       effort: () => effort, reviewerFor: () => 'review-cli:model-b',
       start: (id) => { started.push(id); },
       rungs: () => [{ name: 'plan-session:model-b', ask: () => {
@@ -218,7 +216,7 @@ describe('immutable review verdicts', () => {
   });
 
   it('replays original evidence but refuses to clear a branch that has moved on', async () => {
-    const r = reviewerHarness({ word: 'on', answer: '{"findings":[]}' });
+    const r = reviewerHarness({ answer: '{"findings":[]}' });
     const target = filedTask(r.h, 'change a', { branch: 'task-ref', base: reviewRef('base'), state: 'done', reviewFindings: JSON.stringify([FOUND]) });
     const of = taskIn(r.h.store, target);
     if (of === undefined) throw new Error('missing task');
@@ -230,7 +228,7 @@ describe('immutable review verdicts', () => {
     afterRestart(r.h.store, r.h.bus, '', undefined);
     const git = vi.spyOn(results, 'git').mockImplementation((_repo, args) => Promise.resolve(documentationRead(args) ?? ok(`${reviewRef('new-head')}\n`)));
     const ended = Promise.withResolvers<undefined>();
-    const loop = createReview({ ...r.job.session, repo: '/r', folder: '/r', config: r.job.config, saved: 'on', save: () => Promise.resolve(), reviewerFor: () => 'review-cli:model-b', settled: () => { ended.resolve(undefined); } });
+    const loop = createReview({ ...r.job.session, repo: '/r', saved: 'on', save: () => Promise.resolve(), reviewerFor: () => 'review-cli:model-b', settled: () => { ended.resolve(undefined); } });
     try {
       expect(loop.recover(target).ok).toBe(true);
       await ended.promise;

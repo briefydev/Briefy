@@ -92,10 +92,6 @@ export const legEffort = (dial: Effort, p: { readonly role: string; readonly mod
  *  so the dial reaches the chat as the effort level alone: terser and fewer tool calls at `low`, today's at `high`. */
 export const frontEffort = (dial: Effort): ModelEffort => dial;
 
-/** How a review is bought: one read of the diff that blocks only on must-fix, the depth judge's call, or a session. */
-export type ReviewWay = 'quick' | 'judged' | 'session';
-export const reviewWay = (dial: Effort): ReviewWay => (dial === 'low' ? 'quick' : dial === 'medium' ? 'judged' : 'session');
-
 
 /** Fast mode — Opus served at up to 2.5× the output speed, billed to usage credits and never to the plan — is a
  *  `low` thing only, and only after the owner has said yes to its card, which is asked once and remembered. */

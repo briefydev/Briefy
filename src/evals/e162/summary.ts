@@ -60,7 +60,6 @@ export type Metrics = Evidence & Setting & {
   readonly taskTimes: readonly TaskTiming[] | null;
   readonly workerRuntimes: readonly Runtime[] | null;
   readonly effort: string;
-  readonly ownCalls: boolean | null;
   readonly pins: readonly Pin[];
   /** Briefy's mechanism switches (`briefy-settings.ts MECHANISMS`) and its door and store (`door-chat.ts doorWord`);
    *  null for a rival and wherever none was read. */
@@ -143,7 +142,6 @@ export const readSchema = z.object({
     taskTimes: z.array(taskTimingSchema).readonly().nullable().default(null),
     workerRuntimes: z.array(runtimeSchema).readonly().nullable().default(null),
     effort: z.string().default('not reported'),
-    ownCalls: z.boolean().nullable().default(null),
     pins: z.array(z.object({ role: z.enum(ROLES), identity: z.string() })).readonly().default([]),
     // Not in a file written before 2026-11-10: read as not recorded, which no reading below takes for a number.
     revision: z.string().nullable().default(null),
@@ -261,11 +259,8 @@ const checkpointSettings = (m: Read['metrics']): readonly string[] => {
     : windows.map((window) => window.checkpoint === null ? UNKNOWN : `${session}:${route}:${String(window.window)}:${String(window.checkpoint)}`));
 };
 const BRIEFY_SETTINGS: typeof SETTINGS = { door: (m) => [m.door ?? UNKNOWN], workerRuntime: runtimeSettings, checkpointPolicy: checkpointSettings };
-/** Each mechanism switch as a sample says it (`briefy-settings.ts MECHANISMS`); Briefy's own calls are `ownCalls`. */
-const MECHANISM: Readonly<Record<string, (m: Read['metrics']) => readonly string[]>> = {
-  ...Object.fromEntries(MECHANISMS.map((name) => [name, (m: Read['metrics']) => [m.mechanisms?.[name] ?? UNKNOWN]])),
-  ownCalls: (m) => [m.ownCalls === null ? UNKNOWN : m.ownCalls ? 'on' : 'off'],
-};
+/** Each mechanism switch as a sample says it (`briefy-settings.ts MECHANISMS`). */
+const MECHANISM: Readonly<Record<string, (m: Read['metrics']) => readonly string[]>> = Object.fromEntries(MECHANISMS.map((name) => [name, (m: Read['metrics']) => [m.mechanisms?.[name] ?? UNKNOWN]]));
 
 type ComparisonArm = { readonly arm: string; readonly samples: readonly Read[] };
 const wordsOf = (samples: readonly Read[], of: (m: Read['metrics']) => readonly string[]): readonly string[] =>

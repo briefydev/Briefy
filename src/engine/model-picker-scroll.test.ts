@@ -152,7 +152,7 @@ it('draws installed ACP fronts in the plans group and leaves absent transports o
   const { s, frame } = open({ cols: 120, rows: 35 });
   const rows = (installed: readonly string[]) => candidates(NOTHING_SIGNED_IN, {
     cwd: '/repo', prefix: '', tools: [], dispatch: () => Promise.reject(new Error('picker cannot call a tool')),
-    ownCalls: () => true, acpBin: (id) => installed.includes(id) ? `/installed/${id}` : null,
+    acpBin: (id) => installed.includes(id) ? `/installed/${id}` : null,
   }).map((c) => ({ ...c, selected: false, paid: frontPaid(c) }));
   s.set({ extra: { ...s.state().extra, fronts: { chosen: true, fronts: rows(['cursor', 'copilot']), roles: [] } } });
   const shown = frame().join('\n');

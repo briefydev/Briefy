@@ -178,7 +178,7 @@ own. The terminal it was typed in moves there once Briefy has answered, and noth
 is filed, Briefy takes back the folder it made and files nothing. Drops over 2 GB, or ones that would leave the disk
 under 10 GB free, ask once, naming the size and what it takes of the disk; not now, or Esc, makes nothing, and ↑ brings
 the line back. The new project keeps the settings of the folder the line was typed in: the dial (and full-auto switched
-on), the effort, the worker model, Briefy's own calls, each role's model (the chat's CLI among them), the pin and the
+on), the effort, the worker model, each role's model (the chat's CLI among them), the pin and the
 window's edges, so the chat answers there on the CLI you chose, with no card asking which. If its first commit fails for
 good, Briefy takes back what it made there — the safety net, its ignore file and the copies — and says so. `^Z` in the
 project takes the line back in one confirm: its tasks stop, and the folder goes — only what Briefy made, while nothing
@@ -772,8 +772,8 @@ measured.
 | --- | --- | --- |
 | The checkout | private data | — |
 | Browser `open`, `text`, `console`, `network`, `screenshot` on a page not on this machine | untrusted input | The page can only be loopback, a host the brief names, or a host you permitted |
-| Browser `click` on a page not on this machine | a change outside | Judged by the control's own words: a look ahead, else a card. With own calls on there is no look ahead: such a press, a submit among them, asks on a card; full-auto refuses it, and "never ask me" may let it through and lists it |
-| Browser `type` or `select` on a page not on this machine | a way out (a page can send as you type) | Judged before it acts, as a press is: a look ahead, else a card. With own calls on it asks on a card; full-auto refuses it, and "never ask me" may let it through and lists it |
+| Browser `click` on a page not on this machine | a change outside | Judged by the control's own words, with no look ahead: such a press, a submit among them, asks on a card; full-auto refuses it, and "never ask me" may let it through and lists it |
+| Browser `type` or `select` on a page not on this machine | a way out (a page can send as you type) | Judged before it acts, as a press is: it asks on a card; full-auto refuses it, and "never ask me" may let it through and lists it |
 | Web fetch | untrusted input and a way out (the URL carries data) | Codex worker: the proxy's card. The other vendor's CLI worker, headless: the same egress policy is asked in its hook (the list, a grant for this repo, or a card). Its attach terminal: you are at it, and the CLI's own prompts are yours |
 | Context servers (`/context add`) | untrusted input and a way out (its queries reach its server) | Allowed without a card. A server started by command runs in the jail on every route (on the other vendor's CLI through its command prefix, `jail-prefix.ts`), so a new site is the proxy's card. A server named by URL is reached at that URL alone, which you chose when you added it; on the other vendor's CLI routes that call leaves outside the proxy |
 | Hosts on the egress list, and hosts allowed always for this repo | a way out | The list is never asked: model APIs, package registries and code hosts are on it. An "always for this repo" answer lasts 7 days, then the host is asked again |
@@ -1141,7 +1141,7 @@ When you open a CLI yourself, more of it is yours:
   even when every other check passes: it ends `held: test unresolved — …`. Where you can be asked, a card comes up
   first: **retry** sends the work back within its correction limit, while **accept**, or no answer, still ends held.
   If something else is red too, that can still go back to the worker, but accepting it does not lift the hold.
-- **Tests that cannot start are compared with the base.** With own calls on (the default), a test check
+- **Tests that cannot start are compared with the base.** A test check
   that fails while starting — a setup error, a missing package or module, a runner refused permission — runs again
   on the task's branch and base, even when no failing file is named. The same startup error on both is not the change's: the check
   stays red but does not hold the task by itself, the remaining checks decide it, and the done card says `tests could

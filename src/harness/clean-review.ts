@@ -7,11 +7,10 @@ import { sameKey } from '../core/same-path.js';
 import { hashOf } from '../core/prefix.js';
 import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
 import { taskIn, type Store, type TaskRow } from '../memory/store.js';
-import { identityOf, sameModel, splitIdentity } from '../workers/adapter.js';
+import { identityOf, splitIdentity } from '../workers/adapter.js';
 import { ownersWord } from './answers.js';
 import { protectedTaskGoal } from './goal-requirements.js';
 import { inputBasis } from './task-completion.js';
-import type { Rung } from './ladder.js';
 import { fileReviewTask, reviewerUnavailable, type ReviewerJob } from './review-session.js';
 import { atReviewedHead } from './review-state.js';
 import { reviewFact } from './severity.js';
@@ -77,19 +76,17 @@ const matchesTask = (input: Binding, row: TaskRow, repo: string): boolean => inp
 
 type VerdictBinding = { readonly by: string; readonly of: TaskRow; readonly reviewTaskId: string; readonly upTo?: string | null; readonly reviewInput?: string };
 export const reviewWriter = (row: TaskRow): string => row.adapter === null ? '' : identityOf(row.adapter, row.model);
-type ReviewerAt = { readonly workers: boolean; readonly configured: () => string; readonly rungs: readonly Rung[] };
-const independentReviewer = (wrote: string, at: ReviewerAt): boolean =>
-  at.workers ? reviewerUnavailable(wrote, at.configured()) === null : at.rungs.some((rung) => !sameModel(splitIdentity(wrote).model, splitIdentity(rung.name).model));
+type ReviewerAt = { readonly configured: () => string };
+const independentReviewer = (wrote: string, at: ReviewerAt): boolean => reviewerUnavailable(wrote, at.configured()) === null;
 /** **A small change's one call needs a model to make it, not a second model** (the owner's go, 2026-12-03). In the
  *  final race every builder task ran on one model, so each of its 8 changes got a full reviewer session (about 65 s and
- *  225k tokens), though 7 of them moved 17 to 137 lines. With workers on, the call is a short job in a fresh session:
- *  on another model where the owner's roles give one, else on the writer's own (`review-session.ts sessionAsk`), and
- *  `own` has the row say which. A writer whose model is unknown, and a run with no workers and no rung of another
- *  model, keep the full session. `disclose`: the caller about to spend the call says that the writer's own model
+ *  225k tokens), though 7 of them moved 17 to 137 lines. The call is a short job in a fresh session: on another model
+ *  where the owner's roles give one, else on the writer's own (`review-session.ts sessionAsk`), and `own` has the row
+ *  say which. A writer whose model is unknown keeps the full session. `disclose`: the caller about to spend the call says that the writer's own model
  *  reads it, as the full session says it (`review-warnings.ts before`). */
 export const quickReviewer = (wrote: string, at: ReviewerAt & { readonly disclose?: () => void }): { readonly callable: boolean; readonly own: boolean } => {
   const independent = independentReviewer(wrote, at);
-  const own = !independent && at.workers && splitIdentity(wrote).model !== '';
+  const own = !independent && splitIdentity(wrote).model !== '';
   if (own) at.disclose?.();
   return { callable: independent || own, own };
 };
@@ -130,7 +127,7 @@ export const admitReview = async <V extends VerdictBinding & { readonly found: r
 
 
 type ReviewDeps = Deps & Parameters<typeof fileReviewTask>[0];
-export const capturedReviewJob = (d: ReviewDeps, row: TaskRow, settings: Pick<ReviewerJob, 'folder' | 'config' | 'stopped'>): ReviewerJob => {
+export const capturedReviewJob = (d: ReviewDeps, row: TaskRow, settings: Pick<ReviewerJob, 'stopped'>): ReviewerJob => {
   const input = captureReviewInput(d, row);
   return { ...settings, inputState: { reviewInput: input }, session: d, of: row, ...(row.branch === null ? {} : { from: row.branch }), wrote: row.adapter === null ? '' : identityOf(row.adapter, row.model), onFiled: (id) => { referenceReviewInput(d, row.id, id, { key: input, price: { ms: 0, costUsd: 0, tokens: 0 } }); } };
 };

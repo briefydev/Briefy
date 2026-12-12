@@ -56,7 +56,7 @@ const replayed = (rec: ReturnType<typeof recovery>, job: ReviewerJob & Required<
 };
 /** A task filed in `state` on `branch`, with a quick review's answer saved for it over saved-base..saved-head. */
 const answeredEarly = (brief: string, state: TaskRow['state'], branch: string) => {
-  const r = reviewerHarness({ word: 'on', answer: JSON.stringify({ findings: [FOUND] }) });
+  const r = reviewerHarness({ answer: JSON.stringify({ findings: [FOUND] }) });
   const target = filedTask(r.h, brief, { state, branch, base: 'task-base' });
   return { r, target, id: save(r.job, row(r.h.store, target), { base: 'saved-base', head: 'saved-head', answer: 'findings' }) };
 };
@@ -70,7 +70,7 @@ const cutByRestart = (...task: Parameters<typeof answeredEarly>): ReturnType<typ
 
 describe('review recovery dispatch', () => {
   it('returns a saved spend refusal without starting a replacement or waiting again', async () => {
-    const r = reviewerHarness({ word: 'on', answer: JSON.stringify({ findings: [FOUND] }) });
+    const r = reviewerHarness({ answer: JSON.stringify({ findings: [FOUND] }) });
     const id = save(r.job), why = 'spend allowance unavailable: native usage is incomplete';
     r.h.store.updateTask(id, { state: 'paused', summary: pausedOutcome(why) });
     const answer = await reviewerAsk({ ...r.job, replay: row(r.h.store, id) }, null, BRIEF, 100);
@@ -113,7 +113,7 @@ describe('review recovery dispatch', () => {
   });
 
   it('holds legacy recovery to the actual diff and reports unreadable saved ranges', async () => {
-    const r = reviewerHarness({ word: 'on', answer: '{}' });
+    const r = reviewerHarness({ answer: '{}' });
     const id = filedTask(r.h, 'blocked handoff', { state: 'done', branch: 'handoff', base: 'base' });
     const start = vi.fn(() => ok('started'));
     const git = vi.spyOn(results, 'git').mockImplementation((_repo, args) => Promise.resolve(ok(args[0] === 'rev-parse' ? 'base\nhandoff' : '')));
@@ -136,7 +136,7 @@ describe('review recovery dispatch', () => {
   // Wave 7: no model reads a fix again. A saved re-check is ended, and the fix's round ends as now (`round-check.ts`),
   // holding both tasks until it has.
   it('ends a saved re-check of a fix and ends the fix’s round instead, holding both tasks until it has', async () => {
-    const r = reviewerHarness({ word: 'off', answer: JSON.stringify({ findings: [FOUND] }) });
+    const r = reviewerHarness({ answer: JSON.stringify({ findings: [FOUND] }) });
     const { store, bus } = r.h;
     const target = filedTask(r.h, 'original task', { state: 'done', reviewFindings: '[]' });
     const fix = filedTask(r.h, 'its fix', { state: 'done', reviewOf: target, branch: 'original-fix', base: 'fork' });
@@ -157,7 +157,7 @@ describe('review recovery dispatch', () => {
   });
 
   it('combines completed batch siblings with replayed parts before returning a verdict', async () => {
-    const r = reviewerHarness({ word: 'on', answer: JSON.stringify({ findings: [FOUND] }) });
+    const r = reviewerHarness({ answer: JSON.stringify({ findings: [FOUND] }) });
     const target = filedTask(r.h, 'review the whole change', { state: 'done' });
     const input = { batchId: 'one-change', batchSize: 2, answer: 'findings', head: 'original-head' } as const;
     const first = save(r.job, row(r.h.store, target), input, BRIEF.replace('saved fix', 'part one'));
@@ -174,7 +174,7 @@ describe('review recovery dispatch', () => {
   });
 
   it.each(['notes', 'summary', 'earlier'] as const)('replays a targetless request with its answer in %s, keeping its name and original head', async (answerIn) => {
-    const r = reviewerHarness({ word: 'on', answerIn, answer: '{"tests":[]}' });
+    const r = reviewerHarness({ answerIn, answer: '{"tests":[]}' });
     const job = { ...r.job, inputState: { head: 'first-head' } };
     const name = 'Prove PR #7 · Fix the login';
     const original = reviewerAsk({ ...job, name, onFiled: (id) => { started(r.h.store, id); }, session: { ...r.job.session, start: () => undefined } }, null, 'Write proof tests', 100);
@@ -200,7 +200,7 @@ describe('review recovery dispatch', () => {
   // The owner, 2026-10-28 22:24: a review no worker took when the daemon stopped keeps its row. The review it was for is
   // asked again and waits on that same row — never a second one, and never the older review on record.
   it('waits on a kept job no worker took instead of filing another, whatever review is on record', async () => {
-    const r = reviewerHarness({ word: 'on', answer: JSON.stringify({ findings: [FOUND] }) });
+    const r = reviewerHarness({ answer: JSON.stringify({ findings: [FOUND] }) });
     const record = { state: 'reviewed', blocking: 0, other: 0, confidence: null, upTo: 'older-head' } as const;
     const target = filedTask(r.h, 'the reviewed task', { state: 'done', reviewFindings: '[]', review: record });
     const id = save(r.job, row(r.h.store, target), { head: 'saved-head', answer: 'findings' });
@@ -223,7 +223,7 @@ describe('review recovery dispatch', () => {
     { title: '', brief: 'Recover the pending review', shown: 'Recover the pending review' },
     { title: '', brief: '', shown: 'planned work' },
   ])('asks nothing again where a review already waits or its work is paused, titled as "$shown", and asks the rest', async ({ title, brief, shown }) => {
-    const r = reviewerHarness({ word: 'on', answer: '{}' });
+    const r = reviewerHarness({ answer: '{}' });
     const start = vi.fn((row: TaskRow) => ok(`#${row.id} started`));
     const ask = legacyAsk({ store: r.h.store, repo: '', round: vi.fn(() => Promise.resolve()), start });
     const waiting = filedTask(r.h, 'the task a review waits for', { state: 'done' });
@@ -243,7 +243,7 @@ describe('review recovery dispatch', () => {
   });
 
   it('keeps incomplete batch recovery pending and reports database and boot dispatch failures', () => {
-    const r = reviewerHarness({ word: 'on', answer: '{"findings":[]}' });
+    const r = reviewerHarness({ answer: '{"findings":[]}' });
     const target = filedTask(r.h, 'the task', { state: 'done' });
     const id = save(r.job, row(r.h.store, target), { batchId: 'partial', batchSize: 2 });
     started(r.h.store, id);

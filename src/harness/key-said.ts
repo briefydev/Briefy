@@ -35,7 +35,7 @@ const turned = async (door: KeyDoor, specs: readonly KeySpec[], to: KeySwitch): 
 
 /** The chat, as `/key` reaches it: its models, and the move to one (`front.ts`). */
 type Chat = { readonly list: () => readonly { readonly id: string; readonly model: string; readonly short: string; readonly selected: boolean }[]; readonly select: (id: string) => Promise<Result<string, string>> };
-type KeyOptions = { readonly asker: Pick<Asker, 'ask'>; readonly front?: Chat; /** The row this repo chose for its chat beside the installed CLIs, or undefined: with own calls off, or none chosen. */ readonly chosen?: () => string | undefined };
+type KeyOptions = { readonly asker: Pick<Asker, 'ask'>; readonly front?: Chat; /** The row this repo chose for its chat beside the installed CLIs, or undefined: none chosen. */ readonly chosen?: () => string | undefined };
 
 /** The one question after a key works (task row 125; the owner: "its user's choice when to use api or max plan"): your answer
  *  is the move, and no answer moves nothing. */

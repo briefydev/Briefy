@@ -17,7 +17,6 @@ import { goalsOn, type GoalDeps, type Goals } from '../browser/goals.js';
 import { startBackends, type Backend } from '../browser/backend.js';
 import type { Asked } from '../browser/protocol.js';
 import type { LookStore } from '../memory/store-looks.js';
-import type { LocalEye } from '../browser/eye.js';
 import type { Image } from '../providers/types.js';
 import { waitingNow } from '../browser/read.js';
 import { browserLink, startBrowserLink, type BrowserDeps, type BrowserLink } from '../clients/browser.js';
@@ -185,7 +184,7 @@ export const inWorker = async (chrome: Chrome, expression: string): Promise<unkn
 /** A planner by script: the prompt in, the plan out — with the refs read off the tree the prompt carries. */
 export type Script = (prompt: string) => unknown;
 export type Rig = { readonly goals: Goals; readonly calls: Asked[]; readonly planned: string[]; readonly cards: PermissionRequest[]; readonly logged: string[]; /** Every picture the eye put to a model (T6): what a gate counts and measures. */ readonly looked: Image[] };
-export type RigOptions = { readonly plan: Script; /** Who the goals are for (T42): a tab and a lane of its own; nameless without. */ readonly caller?: string; /** The planner's `ask` answered by script (T43): the person's words, '' for nobody. */ readonly question?: (what: string) => string; /** The store's logins (T43): what a `secret` step is filled with, and whether the planner is told one is kept. */ readonly secrets?: GoalDeps['secrets']; readonly login?: GoalDeps['login']; readonly verdict?: Result<string, string>; /** The validator by script, off the evidence it is shown; `verdict` is one word for every case. */ readonly judge?: (prompt: string) => Result<string, string>; readonly profile?: Profile; readonly card?: (req: PermissionRequest) => boolean; readonly flows?: Flows; readonly sites?: Sites | null; readonly workflows?: Workflows | null; /** The eye by script (T6): the name it answers for a crop, as slowly as the case wants. No cloud eye at all unless one is given. */ readonly look?: (prompt: string) => string | Promise<string>; /** What the eye already knows, shared between two rigs to gate "once". */ readonly looks?: LookStore | null; /** The local eye (T6 row 5), when the case turned one on. */ readonly local?: LocalEye | null };
+export type RigOptions = { readonly plan: Script; /** Who the goals are for (T42): a tab and a lane of its own; nameless without. */ readonly caller?: string; /** The planner's `ask` answered by script (T43): the person's words, '' for nobody. */ readonly question?: (what: string) => string; /** The store's logins (T43): what a `secret` step is filled with, and whether the planner is told one is kept. */ readonly secrets?: GoalDeps['secrets']; readonly login?: GoalDeps['login']; readonly verdict?: Result<string, string>; /** The validator by script, off the evidence it is shown; `verdict` is one word for every case. */ readonly judge?: (prompt: string) => Result<string, string>; readonly profile?: Profile; readonly card?: (req: PermissionRequest) => boolean; readonly flows?: Flows; readonly sites?: Sites | null; readonly workflows?: Workflows | null; /** The eye by script (T6): the name it answers for a crop, as slowly as the case wants. No cloud eye at all unless one is given. */ readonly look?: (prompt: string) => string | Promise<string>; /** What the eye already knows, shared between two rigs to gate "once". */ readonly looks?: LookStore | null; };
 
 /** The goals on the stand's link with a scripted planner and validator (E98, E100, E102; R7): every call, prompt,
  *  card and log line kept. A fresh flow cache unless one is handed in; no site modules and no workflows unless
@@ -205,7 +204,6 @@ export const goalRig = (s: Eyes, o: RigOptions): Rig => {
     once: (prompt) => { planned.push(prompt); return Promise.resolve(ok(JSON.stringify(o.plan(prompt)))); },
     zoom: o.look === undefined ? null : async (prompt, image) => { looked.push(image); return ok(await (o.look?.(prompt) ?? '')); },
     looks: o.looks ?? null,
-    local: o.local ?? null,
     cheap: (prompt) => Promise.resolve(o.judge?.(prompt) ?? o.verdict ?? PASS),
     profile: () => o.profile ?? 'full-auto',
     mode: 'browse',

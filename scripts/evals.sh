@@ -89,7 +89,7 @@ export EVALS_RUN
 CI_EVALS="e90 e163 e126 e6 e29 e21 e64 e58 e132 e9 e26 e47 e50 e66 e129 e137 e143"
 # Remaining on-demand evals after unit transfers: four at a time (`scripts/evals.sh more`); E144 stays in card-close.test.ts.
 # E85/E86/E128/E139/E164 retired after their unit coverage landed (F-e85/F-e86/F-e128/F-e139/F-e164).
-MORE_EVALS="e2 e3 e5b e8 e10 e11 e13 e15 e16 e18 e23 e25 e27 e28 e38 e41 e42 e45 e46 e48 e52 e55 e56 e57 e62 e67 e70 e71 e75 e80 e81 e82 e83 e88 e95 e102 e104 e107 e110 e113 e115 e116 e117 e119 e120 e121 e122 e127 e130 e131 e133 e134 e135 e136 e138 e140 e141 e142 e145 e146 e148 e150 e152 e168 e172"
+MORE_EVALS="e2 e5b e8 e10 e11 e13 e15 e16 e18 e23 e25 e27 e28 e38 e41 e42 e45 e46 e48 e52 e55 e56 e57 e62 e67 e70 e71 e75 e80 e81 e82 e83 e88 e95 e102 e104 e107 e110 e113 e115 e116 e117 e119 e120 e121 e122 e127 e133 e134 e135 e136 e138 e140 e141 e142 e145 e146 e148 e150 e152 e168 e172"
 # The evals whose asserts are a clock (T31): a measured duration against a ceiling in ms — a boot within 3 s
 # (E22), a keystroke's frame (E36, E77, E91, E93, E94), an answer from the phone in time (E7r), the interrupt
 # ending a leg (E72), the extension on the socket within 5 s (E96), a page idle in time (E97, E114), a goal's or a
@@ -104,7 +104,7 @@ MORE_EVALS="e2 e3 e5b e8 e10 e11 e13 e15 e16 e18 e23 e25 e27 e28 e38 e41 e42 e45
 # Alone, in the order they had in the CI set; on demand since 2026-10-20 (`scripts/evals.sh timing`), as the 20-eval
 # cap counts every set CI runs and speed is proven in the scale eval.
 TIMING_EVALS="e7r e22 e36 e72 e77 e91 e93 e94 e96 e97 e98 e100 e101 e103 e105 e106 e112 e114 e123 e124 e125 e147 e151 e154 e155 e157 e158"
-VENDOR_EVALS="e0 e4 e5 e12 e17 e19 e20 e37 e57 e74 e92 e108 e118 e153 e156 e159 e160 e161 e162 e165 e167 e169"
+VENDOR_EVALS="e0 e4 e5 e12 e17 e19 e20 e37 e57 e74 e92 e108 e118 e153 e156 e159 e160 e161 e162 e165 e167"
 # The flaky set (2026-10-14): evals red now and then on a tree that did not change — E149 red in the gate on 13 Oct
 # 17:05 and 23:40 and 14 Oct 10:47, green on the next run each time, its terminal film (case 09) red alone twice and
 # then green four times on one commit. A red set that is not the change sends every agent into reruns, and an agent

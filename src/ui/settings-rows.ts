@@ -17,7 +17,7 @@ import { rolePicker } from './modal-stack.js';
 import { ceiling, flag, folderName, isAmount, kept, ON_OFF, type ChoiceRow, type GoRow, type SettingsInput, type Tab, type TypedRow, WAITING } from './settings-model.js';
 import { lookTab, aboutTab } from './settings-look.js';
 import { publish, rulesTab } from './settings-rules.js';
-import { apiKeys, chatgpt, planChat } from './settings-logins.js';
+import { apiKeys, chatgpt } from './settings-logins.js';
 import { connections } from './settings-connections.js';
 import { nativeContinue, nativeLogin, nativeStop, nativeWeek } from './settings-native.js';
 
@@ -268,13 +268,11 @@ const servers: TypedRow = {
   verb: 'add one',
 };
 
-// `/own-calls` has no row here (the owner, 2026-11-26): it switches back to the old way while that still exists, and a
-// control for a switch-over is not a setting a user is asked to understand. The command still answers.
 const models: Tab = {
   name: 'Models',
   groups: [
     { head: here, rows: SHOWN_ROLES.map((r) => roleRow(r)) },
-    { head: () => 'Sign-ins · all projects', rows: [chatgpt, apiKeys, servers, planChat] },
+    { head: () => 'Sign-ins · all projects', rows: [chatgpt, apiKeys, servers] },
     { head: () => 'Codex · all projects', rows: [nativeLogin, nativeStop, nativeWeek, nativeContinue] },
   ],
 };

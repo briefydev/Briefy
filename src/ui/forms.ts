@@ -204,9 +204,7 @@ const misfiled = (e: Extract<Stamped, { type: 'task.alert' }>): Pair => {
  *  the row. That is the line — not "every alert is noise" (R20 review) and not "draw them all". */
 /** `rotate` joined them (§27 P8): a worker changed under your task for a reason you would act on — the verifier
  *  would not take a lighter worker's report (`relight.ts`), or a worker rotated off its task may still be running
- *  (`pool.ts`). The detail — which session replaced which — stays on `worker.rotated`, which the room does not draw.
- *  **`ceiling` is not here** (design 286, UI slice 1): a hand-over at the context ceiling (`watch.ts`) is the
- *  supervisor's housekeeping, said on the task row and in the trace; context is the status bar's, never the chat's. */
+ *  (`pool.ts`). The detail — which session replaced which — stays on `worker.rotated`, which the room does not draw. */
 const ACTED: ReadonlySet<string> = new Set(['trajectory', 'model-mismatch', 'rotate', 'granted']);
 
 /** What briefy **decided**, rather than what stopped: the three above, what it read the checks contract as

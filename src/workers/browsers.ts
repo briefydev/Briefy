@@ -56,19 +56,18 @@ type Channels = Pick<SpawnOptions, 'onPermission' | 'onAsk'>;
 /** The one place the two answers a goal needs are made from a worker's channels: a card allowed is one the gate
  *  did not refuse; a question answered with nothing is no answer. */
 const answersOn = (channels: Channels, signal?: AbortSignal): Pick<GoalDeps, 'card' | 'question'> & Required<Pick<GoalDeps, 'choose'>> => ({ card: async (req) => denialOf(await channels.onPermission(req, signal)) === null, question: (what) => channels.onAsk(what, [], signal), choose: (what, options) => channels.onAsk(what, options, signal) });
-/** A cancelled goal cannot submit another decision into a newer drive while its old work unwinds. */
-const driveSeed = (worker: WorkerDrive | null, signal?: AbortSignal): Pick<GoalDeps, 'signal'> & Partial<Pick<GoalDeps, 'once' | 'cheap' | 'zoom'>> => {
-  const lifetime = signal ?? worker?.signal();
-  const scope = lifetime === undefined ? {} : { signal: lifetime };
-  if (worker === null) return scope;
-  const once: WorkerDrive['once'] = (...args) => lifetime?.aborted === true ? Promise.resolve(err(BROWSER_STOPPED)) : worker.once(...args);
-  const zoom: WorkerDrive['zoom'] = (...args) => lifetime?.aborted === true ? Promise.resolve(err(BROWSER_STOPPED)) : worker.zoom(...args);
-  return { ...scope, once, cheap: once, zoom };
+/** The goal's model doors, on the task's own worker: a cancelled goal cannot submit another decision into a newer drive
+ *  while its old work unwinds. */
+const driveSeed = (worker: WorkerDrive, signal?: AbortSignal): Pick<GoalDeps, 'signal' | 'once' | 'cheap' | 'zoom'> => {
+  const lifetime = signal ?? worker.signal();
+  const once: WorkerDrive['once'] = (...args) => lifetime.aborted ? Promise.resolve(err(BROWSER_STOPPED)) : worker.once(...args);
+  const zoom: WorkerDrive['zoom'] = (...args) => lifetime.aborted ? Promise.resolve(err(BROWSER_STOPPED)) : worker.zoom(...args);
+  return { signal: lifetime, once, cheap: once, zoom };
 };
-/** The driver's deps a daemon holds once for every task: the two model doors, the dial, the store's memory of a
- *  site and its kept flows, the site modules, what the calls cost. The link is read at the call, the mode is the
- *  task's, the cards are the worker's. */
-export type GoalSeed = Pick<GoalDeps, 'once' | 'zoom' | 'cheap' | 'ownCalls' | 'profile' | 'flows' | 'looks' | 'sites' | 'workflows' | 'spent' | 'log'> & Pick<ReturnType<typeof storeSeed>, 'memory'>;
+/** The driver's deps a daemon holds once for every task: the dial, the store's memory of a site and its kept flows, the
+ *  site modules, what the calls cost. The link is read at the call, the mode is the task's, the model doors and the
+ *  cards are the task's worker's. */
+export type GoalSeed = Pick<GoalDeps, 'profile' | 'flows' | 'looks' | 'sites' | 'workflows' | 'spent' | 'log'> & Pick<ReturnType<typeof storeSeed>, 'memory'>;
 
 /** The modes that hold a browser (the design's table): every one but review, which reads a diff and nothing else. */
 const HOLDS: ReadonlySet<string> = new Set(['investigate', 'implement', 'browse', 'run']);
@@ -127,20 +126,19 @@ export const createBrowsers = (o: BrowsersOptions): Browsers => {
       return opening;
   };
   /** What a task's goals run with, on its worker's channels — or null for a task that holds no goals. */
-  const seedFor = (taskId: string, channels: Channels, signal?: AbortSignal): (GoalSeed & Pick<GoalDeps, 'card' | 'question' | 'mode' | 'caller' | 'signal'> & Required<Pick<GoalDeps, 'choose'>>) | null => {
+  const seedFor = (taskId: string, channels: Channels, signal?: AbortSignal): (GoalSeed & Pick<GoalDeps, 'card' | 'question' | 'mode' | 'caller' | 'signal' | 'once' | 'cheap' | 'zoom'> & Required<Pick<GoalDeps, 'choose'>>) | null => {
     const task = heldTask(taskId);
     // The task is the caller (T42): its own tab, its own lane, beside the other tasks' and the front's.
     if (task === null || o.seed === undefined || !HOLDS.has(task.mode) || o.holds?.(task) === false) return null;
     const seed = o.seed;
-    const worker = seed.ownCalls?.() === true ? driveFor(taskId) : null;
-    const drive = driveSeed(worker, signal);
+    const drive = driveSeed(driveFor(taskId), signal);
     return { ...seed, ...drive, memory: (origin) => seed.memory(origin, taskId), ...answersOn(channels, drive.signal), mode: task.mode, caller: callerOf(taskId) };
   };
-  /** What judges a press on the task's headless page (task #81): the gate's own answer on the worker's channels, the
-   *  seed's sealed door for the look ahead where a front holds one, and the owner's line — the brief's first. */
+  /** What judges a press on the task's headless page (task #81): the gate's own answer on the worker's channels, and
+   *  the owner's line — the brief's first. */
   const gateFor = (taskId: string, channels: Channels, signal?: AbortSignal): Gate | null => {
     const task = heldTask(taskId);
-    return task === null ? null : { card: async (req) => denialOf(await channels.onPermission(req, signal)), once: o.seed?.once ?? null, line: task.brief.split('\n')[0] ?? '', ...(o.seed?.ownCalls === undefined ? {} : { ownCalls: o.seed.ownCalls }) };
+    return task === null ? null : { card: async (req) => denialOf(await channels.onPermission(req, signal)), line: task.brief.split('\n')[0] ?? '' };
   };
   /** The goals for a task, on its worker's channels. */
   const goalsFor = (taskId: string, channels: Channels, signal?: AbortSignal): Goals | null => {
@@ -150,13 +148,13 @@ export const createBrowsers = (o: BrowsersOptions): Browsers => {
   /** The phone's goals for a task (T22): the same seed and cards, the target chosen through the worker's question. */
   const deviceFor = (taskId: string, channels: Channels, signal?: AbortSignal): DeviceGoals | null => {
     const seed = seedFor(taskId, channels, signal);
-    return seed === null ? null : deviceGoalsOn({ ...seed, ...(seed.ownCalls?.() === true ? { eye: workerEye(seed.zoom) } : {}) });
+    return seed === null ? null : deviceGoalsOn({ ...seed, eye: workerEye(seed.zoom) });
   };
   return {
     offered: installed,
     forTask,
     bind: (taskId, brief) => {
-      if (o.seed?.ownCalls?.() !== true) return err('cannot bind a PR film without own calls in workers on');
+      if (o.seed === undefined) return err('cannot bind a PR film: this daemon holds no browser seed');
       if (heldTask(taskId) !== null) return err('this card already holds browser work; no second film ran');
       jobs.set(taskId, { brief, mode: 'browse' });
       return ok(undefined);
@@ -177,7 +175,7 @@ export const createBrowsers = (o: BrowsersOptions): Browsers => {
       worker: () => {
         const taskId = taskOf();
         if (taskId === null || seedFor(taskId, channels) === null) return null;
-        return drives.get(taskId) ?? (o.seed?.ownCalls?.() === true ? driveFor(taskId) : null);
+        return drives.get(taskId) ?? driveFor(taskId);
       },
     }),
     appOf: (taskId) => apps.get(taskId) ?? null,

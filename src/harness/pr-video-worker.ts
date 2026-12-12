@@ -117,7 +117,7 @@ const filmOnLease = async (d: FilmDeps, o: FilmWorkers, job: { readonly w: FilmJ
       turn: (input, signal) => filmTurn(d, o, { lease: held, input, signal }),
       permissions: (signal) => ({ profile: o.profile, card: async (req) => denialOf(await channels.onPermission(req, signal)) === null, question: (what) => channels.onAsk(what, [], signal) }),
     };
-    return await make({ ...d, ownCalls: () => true, worker }).take(w);
+    return await make({ ...d, worker }).take(w);
   } finally {
     try {
       await o.browsers.close(w.id);
@@ -127,8 +127,8 @@ const filmOnLease = async (d: FilmDeps, o: FilmWorkers, job: { readonly w: FilmJ
   }
 };
 
-/** The off path is the original filmer. On, one existing slot holds both sides and is always returned; no new
- *  task, transport, timer or background work is created. Queue under the job's name, keeping the original
+/** One existing slot holds both sides and is always returned; no new task, transport, timer or background work is
+ *  created; why nothing is filmed is the filmer's own. Queue under the job's name, keeping the original
  *  task's placement and cards intact. */
 export const workerFilmer = (d: FilmDeps, o: FilmWorkers, make: typeof filmer = filmer): Filmer => {
   const original = make(d);
@@ -136,7 +136,6 @@ export const workerFilmer = (d: FilmDeps, o: FilmWorkers, make: typeof filmer = 
   return {
     why: original.why,
     take: async (w) => {
-      if (d.ownCalls?.() !== true) return original.take(w);
       if (filming.has(w.id)) return err('this task is already being filmed; no second film ran');
       const ready = readyFilm(d, o, w);
       if (!ready.ok) return ready;

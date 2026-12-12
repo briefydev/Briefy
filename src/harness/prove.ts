@@ -20,7 +20,6 @@ import { git } from './results.js';
 import { checkoutAt } from './throwaway.js';
 import { withoutAnsi } from '../workers/filter.js';
 import type { Check } from './verify.js';
-import { ownCallsInWorkers } from '../core/config.js';
 import { reviewerAsk, reviewerOutput, type ReviewerJob } from './review-session.js';
 import { sameKey } from '../core/same-path.js';
 import { tryCatch } from '../core/result.js';
@@ -94,7 +93,7 @@ const written = async (rung: Rung | null, cwd: string, o: { readonly head: strin
     [...askOf(o), await reviewCheckContext(cwd, o.head), `Files in the repo: ${await filesAt(cwd, o.head)}`, ...files].join('\n\n'),
     TOKENS,
   );
-  const workers = request !== undefined && (request.replay !== undefined || ownCallsInWorkers(request.config(), request.folder));
+  const workers = request !== undefined;
   const schema = workers ? strictAnswer : answer;
   const read = reviewerOutput(said, schema, { strict: workers, invalid: 'proof writer answered something other than tests', failedPrefix: 'proof writer: ' });
   const all = read?.tests ?? [];

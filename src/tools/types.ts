@@ -24,7 +24,6 @@ import type { Effort } from '../harness/effort.js';
 import type { effortSetter } from '../harness/effort-dial.js';
 import type { TestsMode } from '../harness/tests-mode.js';
 import type { SuggestMode } from '../harness/suggest-mode.js';
-import type { OwnCallsWord } from '../core/config.js';
 import type { Profile } from '../harness/modes.js';
 import type { ShadowStatus } from '../harness/shadow.js';
 import type { EventBus, TurnKind } from '../core/events.js';
@@ -182,11 +181,6 @@ export type TaskControls = Pick<Assign, 'pin' | 'pins' | 'roles'> & Pick<Review,
   /** The `/suggest` word (task row 96): read live, kept in the config. */
   readonly suggestMode: () => SuggestMode;
   readonly setSuggestMode: (m: SuggestMode) => Promise<void>;
-  /** Briefy's own calls in workers, here (`/own-calls`): read through the one reader off the live config, and kept by
-   *  folder only on the owner's word. On uses code rules for permissions, unanswered worker questions,
-   *  failed-check recourse and review depth without a model call; unsettled permissions ask or park. */
-  readonly ownCalls: () => boolean;
-  readonly setOwnCalls: (said: OwnCallsWord) => Promise<void>;
   /** The Shift+Tab dial for new tasks. */
   readonly profile: () => Profile;
   readonly setProfile: (p: Profile) => void;
@@ -262,8 +256,7 @@ export type ToolContext = {
   readonly zoom: Zoom;
   /** The same call on the cheapest model that can answer (the ladder's first rung): a verdict, not a plan. */
   readonly cheap: Once;
-  /** A goal's own doors (`harness/goal-doors.ts`): the planner's turn on a session whose prefix is the user's rules
-   *  alone, and the word that a goal has started so its sessions boot while the page loads. Absent: `sealed`. */
+  /** A goal's own doors: the planner's turn, and the word that a goal has started. Absent: `sealed`. */
   readonly goal?: { readonly plan: Once; readonly warm: () => void };
 };
 

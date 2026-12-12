@@ -11,7 +11,7 @@ import { matchesGlob, posix } from 'node:path';
 import { tryCatch } from '../core/result.js';
 import { parseBriefLine } from '../core/intent.js';
 import { WORKER_RULE } from '../core/goal.js';
-import { splitSpec, type Spec } from './spec.js';
+import { splitSpec } from './spec.js';
 import { treeAt } from '../workers/daemon-git.js';
 
 export const FILE_SCOPE_RULE = 'File:line citations in prose or findings are evidence, not an allowed-file list. Explicit owner Scope lines and Constraints govern edits; otherwise use the files needed for the requested change. Files lists are implementation plans, not exclusive limits.';
@@ -60,26 +60,6 @@ export const bare = (s: string): string => {
   return text.slice(0, end).replace(/(?<!\/)\/+$/u, '');
 };
 
-/** The spec with every path it names checked, and what went said in `dropped`. */
-export const realPaths = (spec: Spec, o: Scope): Spec => {
-  const known = o.known;
-  if (known === null) return spec;
-  const missing = (s: string): boolean => isPath(bare(s)) && !known.has(bare(s));
-  const said: string[] = [];
-  const keep = (label: string, items: readonly string[], spared: (s: string) => boolean): readonly string[] =>
-    items.flatMap((s) => {
-      const gone = missing(s) && !spared(s);
-      if (gone) said.push(`${label} ${bare(s)} — no such path in the repo`);
-      return gone ? [] : [bare(s)];
-    });
-  const allowed = scopeNames(o, spec.files);
-  const files = keep('Scope', spec.files, (s) => allowed.has(bare(s)));
-  const follow = keep('Follow', spec.follow === '' ? [] : [spec.follow], () => false)[0] ?? '';
-  const outOfScope = keep('Out of scope', spec.outOfScope, () => false);
-  const same = said.length === 0 && files.every((s, i) => s === spec.files[i]) && follow === spec.follow && outOfScope.every((s, i) => s === spec.outOfScope[i]);
-  return same ? spec : { ...spec, files: [...files], outOfScope: [...outOfScope], follow, dropped: [...spec.dropped, ...said] };
-};
-
 /** Explicit restrictions include files named as scope; check instructions and rules-file sources impose no scope.
  *  `named` introduces a target directly; `named in` cites the source of the rules.
  *  **A verb's word behind a determiner is a noun, and targets nothing** (the fourth walk, 2026-11-29): "Run only the
@@ -107,10 +87,6 @@ const namesIn = (text: string, known: ReadonlySet<string>, o: { readonly citatio
     .map(([s]) => bare(s));
 };
 export const inside = (file: string, path: string): boolean => file === path || file.startsWith(`${path}/`) || matchesGlob(file, path);
-/** The names a new file may be created under: the owner's lines (never the generated spec below them, which would
- *  grant itself scope) and the base files those lines cite. */
-const scopeNames = (o: Scope, files: readonly string[]): ReadonlySet<string> =>
-  new Set(namesIn(`${splitSpec(o.line).line}\n${o.cited ?? ''}`, new Set(files.map(bare))));
 
 /** Extend the brief's scope with names in files it directly cites, as they were at the task base.
  *  Reuse the existing lexer and base-tree reader; neither worker edits nor transitive citations grant scope. */

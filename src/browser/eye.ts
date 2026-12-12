@@ -12,8 +12,7 @@
 //   it, so the second goal on a site plans from a named screen.
 //
 // The look itself is a crop of the screen around the element's box — one capture, every crop cut from it, each
-// ≤ 400 image tokens by the ⌈w/28⌉×⌈h/28⌉ rule — put to the cloud through the front's sealed door (`zoom`), or
-// to the local eye when the user turned one on (`eye-local.ts`, opt-in, D18). The answer is the element's name;
+// ≤ 400 image tokens by the ⌈w/28⌉×⌈h/28⌉ rule — put to the worker's own look (`zoom`). The answer is the element's name;
 // its point is its own box, which the tree already knows. Nothing here is a step and nothing here clicks: the
 // name goes on the ref, and the click path is the same one as before.
 import { EYE } from '../core/budgets.js';
@@ -25,20 +24,15 @@ import type { Box, Ref } from './protocol.js';
 /** What a look found: the element's name, where it pointed in the crop's own 0–1000, and which eye answered. */
 export type Seen = { readonly name: string; readonly x: number; readonly y: number; readonly source: 'cloud' | 'local' | 'kept' };
 
-/** The local eye, when one is on (row 5): the same question, answered on this machine. `stop` is the goal
- *  ending — the weights leave this machine's memory with the goal that needed them. */
-export type LocalEye = { readonly on: () => boolean; readonly name: (crop: string) => Promise<string>; readonly stop?: () => void };
-
 /** What an eye is built from besides the picture: the doors it may ask, what it already knows, and the log.
  *  A tab's own `crops` is bound where the tab is (`execute.ts`), so nothing here knows a tab. */
 export type EyeSeed = Omit<EyeDeps, 'crops'>;
 
-export type EyeDeps = {
+type EyeDeps = {
   /** One picture of the tab, cut into the crops asked for — the backend's `capture` call. */
   readonly crops: (clips: readonly Box[]) => Promise<readonly string[]>;
   /** The cloud look: the front's sealed door with a picture (D18: the planner's own family, no new model). */
   readonly zoom: Zoom | null;
-  readonly local: LocalEye | null;
   /** What the eye already knows, and where it writes what it learns; null in a process with no store. */
   readonly store: LookStore | null;
   readonly log: (line: string) => void;
@@ -62,7 +56,7 @@ const HALF = 2;
 
 /** What the words of a look ask for: the element in the middle of the crop, named as a person would name it.
  *  Two or three words; the crop is the picture, and nothing else about the page is said. */
-export const LOOK_PROMPT = [
+const LOOK_PROMPT = [
   'This is a crop of a web page around one control, in the middle of the picture.',
   'Name that control the way a person would call it: two or three words, lower case, no punctuation — "settings", "delete account", "auto-renew toggle".',
   'Answer with the name alone and nothing else. If the middle of the picture holds no control you can name, answer: unknown',
@@ -157,21 +151,16 @@ export const createEye = (d: EyeDeps): Eye => {
     });
   };
 
-  /** The eye that answers: the local one when the user turned it on (row 5), else the cloud through the sealed
-   *  door — or nobody, in a process with neither. */
-  const asked = (crop: string): Promise<string> | null => {
-    const local = d.local?.on() === true ? d.local : null;
-    if (local !== null) return local.name(crop);
-    return d.zoom === null ? null : d.zoom(LOOK_PROMPT, { mediaType: 'image/jpeg', data: crop }, EYE.nameTokens, EYE.lookMs).then((r) => (r.ok ? r.value : ''));
-  };
+  /** The eye that answers: the look on `zoom`, or nobody in a process with none. */
+  const asked = (crop: string): Promise<string> | null =>
+    d.zoom === null ? null : d.zoom(LOOK_PROMPT, { mediaType: 'image/jpeg', data: crop }, EYE.nameTokens, EYE.lookMs).then((r) => (r.ok ? r.value : ''));
   /** One look, paid: the crop to whichever eye is on, the name kept for every later visit. */
   const lookAt = async (origin: string, ref: Ref, crop: string): Promise<Seen | null> => {
     if (crop === '') return null;
-    const local = d.local?.on() === true ? d.local : null;
     const said = await asked(crop);
     if (said === null) return null;
     const name = nameFrom(said);
-    const seen: Seen = { name, x: ROUND / HALF, y: ROUND / HALF, source: local !== null ? 'local' : 'cloud' };
+    const seen: Seen = { name, x: ROUND / HALF, y: ROUND / HALF, source: 'cloud' };
     d.log(`browser: the eye looked at ${ref.role} [${ref.ref}] on ${origin} — ${name === '' ? 'nothing it could name' : `"${name}"`} · ${seen.source}`);
     if (name !== '') d.store?.keepLook({ origin, print: printOf(ref), name, x: seen.x, y: seen.y, source: seen.source }, Date.now());
     return seen;
@@ -181,7 +170,7 @@ export const createEye = (d: EyeDeps): Eye => {
   const start = (origin: string, refs: readonly Ref[], view: View): void => {
     const site = siteOf(origin);
     const fresh = unnamed(refs).filter((r) => !site.has(printOf(r)));
-    if (fresh.length === 0 || (d.zoom === null && d.local === null)) return;
+    if (fresh.length === 0 || d.zoom === null) return;
     looks += fresh.length;
     const shot = d.crops(fresh.map((r) => cropFor(r.box, view)));
     for (const [i, ref] of fresh.entries()) hold(site, printOf(ref), shot.then(async (crops) => lookAt(origin, ref, crops[i] ?? '')).catch(() => null));

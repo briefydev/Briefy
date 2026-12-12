@@ -44,7 +44,7 @@ describe('the review on record', () => {
   });
 
   it('waits for a short job’s caller to record its verdict, and reads a full fallback past the short report', async () => {
-    const r = reviewerHarness({ word: 'on', answer: '{"findings":[]}' });
+    const r = reviewerHarness({ answer: '{"findings":[]}' });
     const id = filedTask(r.h, 'add remove(id)', { state: 'done', branch: 'writer-branch' });
     const row = taskIn(r.h.store, id);
     if (row === undefined) throw new Error('missing task');

@@ -64,9 +64,9 @@ const spawnedFiles = (): readonly string[] => {
 };
 
 /** Full-auto the owner has taken: the one dial on which a write asks nobody. */
-const fullAuto = (ownCalls = false): Partial<ToolContext> => {
+const fullAuto = (): Partial<ToolContext> => {
   const base = toolCtx();
-  return { tasks: { ...base.tasks, ownCalls: () => ownCalls, profile: () => 'full-auto', shadow: () => ({ state: 'live', line: '', mayConfirm: false }) } };
+  return { tasks: { ...base.tasks, profile: () => 'full-auto', shadow: () => ({ state: 'live', line: '', mayConfirm: false }) } };
 };
 
 /** The dial at `profile`, in force as asked (no shadow). */
@@ -243,24 +243,21 @@ describe('the shell tool', () => {
 
 describe('the shell behind its card', () => {
   // The owner, 2026-11-30: a yes runs the command as plain agent CLIs run one they were allowed — the checkout too.
-  onHost('writes nothing on a no or in a check, and runs a yes or the typed command free, with own calls off or on', async () => {
+  onHost('writes nothing on a no or in a check, and runs a yes or the typed command free', async () => {
     const dir = await fixtureRepo({ 'a.txt': 'before\n', '.gitignore': 'dist/\n' }, 'base');
     const write = 'echo after > a.txt';
-    for (const ownCalls of [false, true]) {
-      const turn = fullAuto(ownCalls);
-      const no = behindTheGate(dir, 'n', turn);
-      expect((await no.gate.call('no', 'shell', { command: write })).ok).toBe(false);
-      expect((await no.gate.call('check', 'shell', { command: write, check: true })).ok).toBe(false);
-      expect(no.asked).toHaveLength(1);
-      expect(readFileSync(join(dir, 'a.txt'), 'utf8')).toBe('before\n');
-      for (const [turnLine, answer] of [['', 'y'], [write, 'n']] as const) {
-        gitIn(dir, ['checkout', '--', 'a.txt']);
-        const yes = behindTheGate(dir, answer, { ...turn, turnLine });
-        expect(await yes.gate.call('yes', 'shell', { command: write })).toEqual({ ok: true, value: 'exit 0, no output\nchanged a.txt · 1 word' });
-        expect(yes.asked).toHaveLength(turnLine === '' ? 1 : 0);
-        expect(readFileSync(join(dir, 'a.txt'), 'utf8')).toBe('after\n');
-      }
+    const turn = fullAuto();
+    const no = behindTheGate(dir, 'n', turn);
+    expect((await no.gate.call('no', 'shell', { command: write })).ok).toBe(false);
+    expect((await no.gate.call('check', 'shell', { command: write, check: true })).ok).toBe(false);
+    expect(no.asked).toHaveLength(1);
+    expect(readFileSync(join(dir, 'a.txt'), 'utf8')).toBe('before\n');
+    for (const [turnLine, answer] of [['', 'y'], [write, 'n']] as const) {
       gitIn(dir, ['checkout', '--', 'a.txt']);
+      const yes = behindTheGate(dir, answer, { ...turn, turnLine });
+      expect(await yes.gate.call('yes', 'shell', { command: write })).toEqual({ ok: true, value: 'exit 0, no output\nchanged a.txt · 1 word' });
+      expect(yes.asked).toHaveLength(turnLine === '' ? 1 : 0);
+      expect(readFileSync(join(dir, 'a.txt'), 'utf8')).toBe('after\n');
     }
   });
 

@@ -210,15 +210,13 @@ export const createRepos = (o: ReposOptions): Repos => {
     });
   });
 
-  // **A repo that left briefy lets go of what it keeps ahead** (aside-tail row 1). `/repo archive|remove` is typed
-  // in whichever repo you stand in and said on that repo's bus, so the attachment that left never heard it, and the
-  // session its front keeps open for the supervisor outlived the repo. Heard here, where every attachment is. The
-  // attachment itself is not stopped: a client may still stand in the repo it archived.
+  // **A repo that left briefy starts its conversation again** (task row 104). `/repo archive|remove` is typed in whichever
+  // repo you stand in and said on that repo's bus, so it is heard here, where every attachment is. The attachment itself
+  // is not stopped: a client may still stand in the repo it archived.
   o.shared.bus.subscribe((e) => {
     if (e.type !== 'repo.left') return;
     const here = [...attached.values()].filter((b) => sameKey(b.repo, e.path));
-    for (const booted of here) booted.front.repoLeft();
-    // **…and its conversation starts again** (task row 104): a folder out of the sidebar opens on a fresh chat, the old
+    // A folder out of the sidebar opens on a fresh chat, the old
     // one kept for `^Z`. Where someone stands in it, its front marks the start after a new thread; where nobody does,
     // the mark goes into the folder's own stream. A set-aside is a line of `/repo`, a chat nobody can stand in.
     if (e.label !== undefined) return;

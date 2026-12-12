@@ -47,7 +47,7 @@ const chatQuery = (o: ChatOptions, inbox: Channel<SDKUserMessage>, transport?: T
   let lease: Lease | null = null;
   const tools = o.harness === undefined ? o.tools : o.tools.filter((t) => o.harness?.hosts(t.name) === true);
   const call = (mine: Lease | null, name: string, input: unknown): ReturnType<Dispatch> => {
-    // A plan row with own calls off (`index.ts sessionCandidates`): the front's dispatcher, as the SDK session's tools had it.
+    // A kept plan chat's row (`index.ts sessionCandidates`): the front's dispatcher, as the SDK session's tools had it.
     if (o.frontTools === undefined) return o.dispatch(name, input);
     return mine === null ? Promise.resolve(err(ENDED)) : o.frontTools.callTool({ action: 'call', ...mine, name, input });
   };
@@ -83,14 +83,13 @@ export const claudeChatProvider = (o: ChatOptions, transport?: Transport): Provi
 };
 
 /** **The installed CLI's own chat is not behind the plan-chat switch** (the owner, 2026-11-19). The switch dates from
- *  when chat ran on the plan login inside Briefy; since own calls became the default (2026-11-16) this row starts the
- *  user's own CLI, which holds its login, as a task already does. Left gated, a machine whose one sign-in was that CLI
+ *  when chat ran on the plan login inside Briefy; this row starts the user's own CLI, which holds its login, as a task
+ *  already does. Left gated, a machine whose one sign-in was that CLI
  *  listed no chat at all and its first typed line was refused. */
 const UNSWITCHED = (): boolean => true;
 
 /** Listing reads only the already-resolved installation cache; opening owns one persistent CLI session. */
 export const claudeBinaryCandidates = (ctx: CandidateContext): Candidate[] => {
-  if (ctx.ownCalls?.() !== true) return [];
   const binary = ctx.planBin?.();
   if (binary === undefined || binary === null) return [];
   // Its sign-in is the CLI's own command, as the plan rows' is (`index.ts`): without one, a signed-out CLI's card

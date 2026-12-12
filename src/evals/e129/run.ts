@@ -10,7 +10,6 @@
 // were stored on no row, and the merge never mentioned them. This eval drives a real one-call review — a real
 // repo, a real diff read through git, a scripted rung answering with one `must-fix` and one `nit` — and asks
 // the four surfaces the drive asked, plus the merge the drive ended in.
-import { reviewFixtureOptions } from '../../harness/own-calls-fixture.js';
 import { createBus, type Stamped } from '../../core/events.js';
 import type { Finding } from '../../core/hunks.js';
 import { ok, type Result } from '../../core/result.js';
@@ -54,7 +53,7 @@ const drive = async (): Promise<Drove> => {
   const id = filedTask(h, withSpec('add a test file for slugify', { ...SPEC }), { branch: 'briefy/task-1', base, state: 'done', adapter: 'vendor-cli', model: 'model-a', summary: 'done: added it', repo, report: reportJson([FILE]) });
   const started: string[] = [];
   const rungs: readonly Rung[] = [{ name: 'plan-session:model-b', ask: () => Promise.resolve(ok(ANSWER)) }];
-  const review = createReview({ ...reviewFixtureOptions({ store: h.store, bus: h.bus, repo }), start: (_id, brief) => started.push(brief), reviewerFor: () => '', judge: judgeSaying({ depth: 'one-call' }).judge, rungs: () => rungs });
+  const review = createReview({ store: h.store, bus: h.bus, repo, saved: 'on', save: () => Promise.resolve(), start: (_id, brief) => started.push(brief), reviewerFor: () => '', judge: judgeSaying({ depth: 'one-call' }).judge, rungs: () => rungs });
   h.bus.emit({ type: 'task.done', taskId: id, summary: 'done: added it', confidence: 1, workerId: 'w', kept: { facts: 0, decisions: 0 }, branch: 'briefy/task-1', firstDone: false, reviewOf: null });
   await until(() => h.seen.some((e) => e.type === 'task.reviewed'), WAIT_MS);
   review.stop();

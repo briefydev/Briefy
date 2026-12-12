@@ -46,7 +46,6 @@ export type Outcome = RunSaid & {
   readonly usageIssues?: readonly string[];
   readonly legacyTokens?: number | null;
   readonly effort?: string;
-  readonly ownCalls?: boolean;
   readonly pins?: readonly Pin[];
   /** Briefy's mechanism switches as the run had them (`briefy-settings.ts MECHANISMS`); a rival has none. */
   readonly mechanisms?: Mechanisms;

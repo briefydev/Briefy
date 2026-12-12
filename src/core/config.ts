@@ -71,12 +71,6 @@ const schema = z.object({
   efforts: z.record(z.string(), z.string()).default({}),
   /** **The worker model**, by folder (the owner, 2026-10-16): `auto` · `opus` · `sonnet` · `haiku` (`harness/worker-model.ts`). Absent is `auto`. */
   workerModels: z.record(z.string(), z.string()).default({}),
-  /** **Briefy's own calls: in workers**, by folder (the no-key handoff's step 1, the owner, 2026-10-24): `on` · `off`,
-   *  said by `/own-calls` or the settings dialog, and read only through `ownCallsInWorkers` below. On, the default:
-   *  code rules decide permissions, unanswered worker questions, failed-check recourse and review depth, without
-   *  a model call; unsettled permissions ask or park. A word per folder rather than a list, so an `off` said here stays
-   *  off now that `OWN_CALLS_DEFAULT` is on; absent, or a word this build does not know, is that default. */
-  ownCalls: z.record(z.string(), z.string()).default({}),
   /** **How full-auto's finished work goes to GitHub**, by folder (the owner, 2026-12-11, after an outside test found it
    *  pushed, opened a PR and merged unasked): a `Publishing` word, asked once before a repo's first push, changed with
    *  `/github`, said by `briefy doctor`. Absent is not asked yet; a word this build does not know is too. */
@@ -183,27 +177,6 @@ const DEFAULTS: Config = schema.parse({});
 /** What a boot that must not touch the developer's file uses instead (evals, tests). */
 export const DEFAULT_CONFIG: Config = DEFAULTS;
 
-export type OwnCallsWord = 'on' | 'off';
-
-/** **Which way a folder that never said runs Briefy's own model calls**: `on`, in the worker's own session. Own calls
- *  is the one path on every route (the owner's decision 1, 2026-11-16): the plan login allows none of Briefy's separate
- *  calls (`providers/own-route.ts`), and every measured run used this way. `off`, Briefy's own separate calls, is kept
- *  only as a word a folder says — the way out until that path is deleted after the launch gate. */
-const OWN_CALLS_DEFAULT: OwnCallsWord = 'on';
-
-/** **The one reader** of which way a folder runs Briefy's own model calls (handoff step 1): true, in workers and rules;
- *  false, the old way a folder said `off` to. Every later step asks this and nothing else — no flag beside it — so the
- *  old way can be deleted in one place once the launch gate has passed. It reads only the config it is handed, the one its caller already holds
- *  (`choices.ts liveConfig`, `heldConfig`): no file, no git, no store. */
-export const ownCallsInWorkers = (config: Pick<Config, 'ownCalls'>, folder: string): boolean => {
-  const said = config.ownCalls[folder];
-  return (said === 'on' || said === 'off' ? said : OWN_CALLS_DEFAULT) === 'on';
-};
-
-/** **The one fallback where no config is handed** (a test's or an eval's boot, a module built without one): the
- *  default, through the reader above, so no caller keeps an `off` of its own (the owner's decision 1, 2026-11-16). */
-export const ownCallsOr = (config: (() => Pick<Config, 'ownCalls'>) | undefined, folder: string): boolean => ownCallsInWorkers(config?.() ?? DEFAULTS, folder);
-
 /** **A folder's role choices** (16.5b): its own, wherever it has any (a cleared one too) — and a folder never set up takes
  *  the one chat every folder that chose one chose: a second repo asked "choose who answers" again (developer drive,
  *  2026-12-10). Where folders chose differently, a new one is left to its card. The one reader of `roles` by folder. */
@@ -229,9 +202,6 @@ export const PUBLISHING_ANSWERS: Readonly<Record<string, Publishing>> = { 'open 
 /** A folder's word on publishing, or null where it has not said one this build knows. */
 export const publishingIn = (config: Pick<Config, 'publishing'>, folder: string): Publishing | null => PUBLISHING.find((w) => w === config.publishing[folder]) ?? null;
 
-/** The owner's word for one folder, kept as a word — every other folder's as it was. */
-export const ownCallsKept = (config: Pick<Config, 'ownCalls'>, folder: string, said: OwnCallsWord): Pick<Config, 'ownCalls'> => ({ ownCalls: { ...config.ownCalls, [folder]: said } });
-
 /** **The one reader** of whether a feature runs (`core/features.ts`): on until its word is in `off`. */
 export const featureOn = (config: Pick<Config, 'off'>, name: Feature): boolean => !config.off.includes(name);
 
@@ -242,6 +212,11 @@ export const FILES_OFF = 'made files are off, so none was kept · /settings file
 /** The relay the daemon dials: the kept one, with no address while the phone link is off — its keys and a phone's
  *  tickets stay in the file, so turning it on again needs no new pairing. */
 export const relayOf = (config: Pick<Config, 'relay' | 'off'>): Config['relay'] => (featureOn(config, 'phone') ? config.relay : { ...config.relay, url: '' });
+
+/** Fields a build before this one wrote and this one reads as nothing, silently: the next write leaves them out.
+ *  `ownCalls` was each folder's `on` or `off` for Briefy's own calls; own calls in the worker's own session are the one
+ *  way now, so a folder that said `off` runs them there like every other. */
+const RETIRED: ReadonlySet<string> = new Set(['ownCalls']);
 
 /** One bad field must not cost the rest. `safeParse` is all-or-nothing over the object, and a single wrong type
  *  — `"review": true` where a word belongs — used to discard the whole file. On the next boot the front choice,
@@ -256,7 +231,7 @@ const salvage = (value: unknown): Config => {
   }
   const whole = schema.safeParse({ ...archivedBefore(value), ...fields });
   if (!whole.success) return DEFAULTS;
-  unread.set(whole.data, new Set(Object.keys(value).filter((key) => !(key in fields))));
+  unread.set(whole.data, new Set(Object.keys(value).filter((key) => !(key in fields) && !RETIRED.has(key))));
   return whole.data;
 };
 

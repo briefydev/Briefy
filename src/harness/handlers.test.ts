@@ -236,13 +236,12 @@ const errorOf = (r: Result<unknown, string>): string => (r.ok ? '' : r.error);
 
 describe('the daemon’s front tool door', () => {
   it('binds warm worker tools to one task, revokes release and rejects other owners and folders', async () => {
-    let on = true;
     const tools = [{ name: 'browser', description: 'Task browser', inputSchema: { type: 'object' } }];
     const dispatch = vi.fn(() => Promise.resolve(ok('task image')));
     const workerTools = createToolBridge('/repo');
     const lease = workerTools.register(tools, dispatch);
     const front = createFrontTools({ folder: '/repo', tools: [], dispatch: vi.fn(() => Promise.resolve(err('no front tools'))), turn: () => null });
-    const handler = frontToolsHandler({ front, workerTools, tasks: { ownCalls: () => on } });
+    const handler = frontToolsHandler({ front, workerTools });
     const list = { action: 'list', owner: lease.owner };
     const read = async () => {
       const r = await handler(list);
@@ -257,12 +256,8 @@ describe('the daemon’s front tool door', () => {
     expect(await handler(call)).toEqual(ok('task image'));
     expect(dispatch).toHaveBeenCalledExactlyOnceWith('browser', { action: 'screenshot' });
     for (const owner of [undefined, 'b'.repeat(64)]) expect((await handler({ ...call, owner })).ok).toBe(false);
-    const other = frontToolsHandler({ front, workerTools: createToolBridge('/other'), tasks: { ownCalls: () => true } });
+    const other = frontToolsHandler({ front, workerTools: createToolBridge('/other') });
     expect((await other(call)).ok).toBe(false);
-    // A plan worker runs the installed CLI with own calls off too (the owner, 2026-10-29): its task's tools still answer.
-    on = false;
-    expect(await handler(call)).toEqual(ok('task image'));
-    on = true;
     lease.bind('task-a');
     expect((await read()).turn).toBe(turn);
     expect(() => { lease.bind('task-b'); }).toThrow('cannot move to another task');
@@ -272,20 +267,16 @@ describe('the daemon’s front tool door', () => {
     next.bind('task-b');
     next.close();
     expect((await handler({ ...call, owner: next.owner })).ok).toBe(false);
-    expect(dispatch).toHaveBeenCalledTimes(2);
+    expect(dispatch).toHaveBeenCalledTimes(1);
   });
 
-  it.each([false, true])('checks the repo switch and forwards the call with its signal (present: %s)', async (signalled) => {
+  it.each([false, true])('forwards the call with its signal (present: %s)', async (signalled) => {
     const signal = signalled ? new AbortController().signal : undefined;
-    let on = false;
     const front = {
       tools: vi.fn(() => ({ tools: [], turn: null })),
       callTool: vi.fn(() => Promise.resolve(err('turn refused'))),
     };
-    const handler = frontToolsHandler({ front, tasks: { ownCalls: () => on } });
-    expect(await handler({ action: 'list' })).toEqual(err('chat tools are off for this folder'));
-    expect(front.tools).toHaveBeenCalledTimes(0);
-    on = true;
+    const handler = frontToolsHandler({ front });
     expect(await handler({ action: 'list' })).toEqual(ok({ tools: [], turn: null }));
     expect(front.tools).toHaveBeenCalledTimes(1);
     const call = { action: 'call', turn: 'owner', name: 'board', input: {} };
@@ -304,9 +295,6 @@ describe('the daemon’s front tool door', () => {
     expect(front.callTool).toHaveBeenCalledTimes(0);
     expect(await handler(call, signal)).toEqual(err('turn refused'));
     expect(front.callTool).toHaveBeenCalledExactlyOnceWith(call, signal);
-    on = false;
-    expect(await handler(call)).toEqual(err('chat tools are off for this folder'));
-    expect(front.callTool).toHaveBeenCalledTimes(1);
   });
 
   it.each(['list', 'call'] as const)('answers a repo-stamped %s without forwarding the envelope', async (action) => {
@@ -316,7 +304,7 @@ describe('the daemon’s front tool door', () => {
       tools: vi.fn(() => listed),
       callTool: vi.fn(() => Promise.resolve(ok({ rows: [] }))),
     };
-    const handler = frontToolsHandler({ front, tasks: { ownCalls: () => true } });
+    const handler = frontToolsHandler({ front });
     const call = { action: 'call', owner, turn: 't1', name: 'board', input: { repo: 'tool argument', answer: 'y' } };
     const params = action === 'list' ? { action, owner } : call;
     expect(await handler({ repo: '/attached', ...params })).toEqual(ok(action === 'list' ? listed : { rows: [] }));
@@ -339,19 +327,17 @@ describe('a pick in the picker', () => {
       if (list === undefined) throw new Error('no front.list handler');
       // A folder never set up takes the one chat chosen elsewhere (developer drive, 2026-12-10: a second repo asked
       // "choose who answers" again); repos that chose differently leave it to the card.
-      for (const [mode, front, roles, chosen] of [
-        ['on', null, { [b.folder]: { front: 'codex-native-thread:cli' } }, true],
-        ['on', null, { '/another-repo': { front: 'codex-native-thread:cli' } }, true],
-        ['on', 'openai-api:test', { '/another-repo': { front: 'codex-native-thread:cli' } }, true],
-        ['on', null, { '/one': { front: 'codex-native-thread:cli' }, '/two': { front: 'openai-api:test' } }, false],
-        ['on', null, { [b.folder]: {}, '/another-repo': { front: 'codex-native-thread:cli' } }, false],
-        ['off', null, { [b.folder]: { front: 'codex-native-thread:cli' } }, false],
-        ['off', 'openai-api:test', { [b.folder]: { front: 'codex-native-thread:cli' } }, true],
+      for (const [front, roles, chosen] of [
+        [null, { [b.folder]: { front: 'codex-native-thread:cli' } }, true],
+        [null, { '/another-repo': { front: 'codex-native-thread:cli' } }, true],
+        ['openai-api:test', { '/another-repo': { front: 'codex-native-thread:cli' } }, true],
+        [null, { '/one': { front: 'codex-native-thread:cli' }, '/two': { front: 'openai-api:test' } }, false],
+        [null, { [b.folder]: {}, '/another-repo': { front: 'codex-native-thread:cli' } }, false],
       ] as const) {
-        read.mockResolvedValue({ ...config.DEFAULT_CONFIG, front, ownCalls: { [b.folder]: mode }, roles });
+        read.mockResolvedValue({ ...config.DEFAULT_CONFIG, front, roles });
         const listed = await list({});
         if (!listed.ok) throw new Error(listed.error);
-        expect(frontListResult.parse(listed.value), `${mode}, ${String(front)}, ${JSON.stringify(roles)}`).toMatchObject({ chosen });
+        expect(frontListResult.parse(listed.value), `${String(front)}, ${JSON.stringify(roles)}`).toMatchObject({ chosen });
       }
     } finally {
       read.mockRestore();
@@ -377,7 +363,7 @@ describe('a pick in the picker', () => {
     const list = handlersFor(b).handlers.get('front.list');
     if (list === undefined) throw new Error('no front.list handler');
     try {
-      read.mockResolvedValue({ ...config.DEFAULT_CONFIG, ownCalls: { [b.folder]: 'on' } });
+      read.mockResolvedValue(config.DEFAULT_CONFIG);
       const listed = await list({});
       if (!listed.ok) throw new Error(listed.error);
       const wire: unknown = JSON.parse(JSON.stringify(listed.value));
@@ -395,12 +381,6 @@ describe('a pick in the picker', () => {
       // The reading that said something new was told, so an open picker reads the list again (walk 2, 2026-11-28: the
       // first-run picker kept the marks without words); one that said the same was not.
       expect(told).toEqual(['models.discovered']);
-      // Another project's switch is not this folder's: this one says off (on is the default since 2026-11-16, and a
-      // folder that never said would rightly show its login facts).
-      read.mockResolvedValue({ ...config.DEFAULT_CONFIG, ownCalls: { '/other-project': 'on', [b.folder]: 'off' } });
-      const other = await list({});
-      if (!other.ok) throw new Error(other.error);
-      expect(frontListResult.parse(other.value).fronts.map((f) => f.login)).toEqual(ids.map(() => undefined));
     } finally {
       read.mockRestore(); rows.mockRestore(); status.mockRestore(); roles.mockRestore();
       await b.stop();
@@ -416,23 +396,17 @@ describe('a pick in the picker', () => {
     expect(said?.ok === true ? String(said.value) : '').toContain('tester and reviewer run on');
   });
 
-  // With own calls on there is no supervisor to choose for. The typed `/role supervisor <model>` said so; the same
-  // pick over the wire (a phone, a script) saved a choice nothing reads and answered as if it were set.
-  it('refuses a supervisor pick over the wire where own calls are on, as the typed command does', async () => {
+  // There is no supervisor to choose for. The typed `/role supervisor <model>` said so; the same pick over the wire
+  // (a phone, a script) saved a choice nothing reads and answered as if it were set.
+  it('refuses a supervisor pick over the wire, as the typed command does', async () => {
     const b = await idleOn(await tempRepo(), ['m-one']);
-    const own = vi.spyOn(b.tasks, 'ownCalls');
     const pick = { role: 'supervisor', id: identityOf(ONE, 'm-one') };
     const before = b.tasks.roles().find((r) => r.role === 'supervisor');
-    own.mockReturnValue(true);
     const refused = await handlersFor(b).handlers.get('role.set')?.(pick);
     const after = b.tasks.roles().find((r) => r.role === 'supervisor');
-    own.mockReturnValue(false);
-    const off = await handlersFor(b).handlers.get('role.set')?.(pick);
-    own.mockRestore();
     await b.stop();
     expect(refused).toEqual({ ok: false, error: NO_SUPERVISOR });
     expect(after).toEqual(before);
-    expect(off).not.toEqual({ ok: false, error: NO_SUPERVISOR });
   });
 
   // A folder that is not a repo boots no pool, and its role table was answered from no adapters at all: every pick

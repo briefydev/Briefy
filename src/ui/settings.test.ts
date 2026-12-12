@@ -71,31 +71,8 @@ describe('moving: the rows, the tabs', () => {
 });
 
 describe('changing: ←→ along a row, ↵ the row\'s one act', () => {
-  /** The plan-chat row and where it is, and the demo's settings with `patch` over what the daemon answered. */
+  /** The demo's settings with `patch` over what the daemon answered. */
   const answered = (patch: Partial<SettingsView>): SettingsInput => ({ ...SETTINGS_DEMO, view: SETTINGS_DEMO.view === null ? null : { ...SETTINGS_DEMO.view, ...patch } });
-  const planChatRow = () => {
-    const at = rowAt('models', 'plan-chat', answered({ ownCallsInWorkers: false }));
-    return { at, row: rowsOf(TABS[at.tab]).find((r) => r.id === 'plan-chat') };
-  };
-
-  it('uses the existing row and /settings for plan chat, reflecting the daemon’s on/off choice', () => {
-    const { at, row } = planChatRow();
-    // On screen only with own calls off: with them on, the default, the installed CLI is the chat.
-    const off = answered({ ownCallsInWorkers: false });
-    const on = answered({ ownCallsInWorkers: false, planChat: true });
-    expect(row?.kind === 'choice' ? [row.current(off), row.current(on)] : []).toEqual(['off', 'on']);
-    expect(acts(press({ at, key: { return: true }, s: off }))).toEqual([quietly('/settings plan-chat on')]);
-    expect(acts(press({ at, key: { return: true }, s: on }))).toEqual([quietly('/settings plan-chat off')]);
-  });
-
-  it('says the plan-chat switch has no effect while own calls are on, and what each word means once they are off', () => {
-    const { row } = planChatRow();
-    const own = (calls: 'on' | 'off'): SettingsInput => answered({ ownCallsInWorkers: calls === 'on' });
-    const means = (word: string, s: SettingsInput): string => (row?.kind === 'choice' ? row.means(word, s) : '');
-    // The default way: the chat is the installed CLI on its own login, so neither word offers anything.
-    expect([means('on', own('on')), means('off', own('on'))]).toEqual(Array(2).fill('No effect now: your installed CLI is the chat, on its own sign-in.'));
-    expect([means('on', own('off')), means('off', own('off'))]).toEqual(['on: plan models are offered for chat', 'off: add your API key with /key, or choose another available chat model']);
-  });
 
   it.each([80, 120])('draws the plan-only setup and policy quote in a real client frame at %i columns', (cols) => {
     const size = { cols, rows: 40 };
@@ -150,8 +127,8 @@ describe('changing: ←→ along a row, ↵ the row\'s one act', () => {
     expect(reviewer.row?.kind === 'go' ? [reviewer.row.shown({ ...off, fronts: frontList() }).text, reviewer.row.more(off)] : []).toEqual(['unavailable', 'Unavailable: Review finished tasks is off (Work tab)']);
   });
 
-  // 2026-11-26: `/own-calls` switches back to the old way while that still exists — a switch-over control, not a setting.
-  it('the models tab names the roles and has no row for `/own-calls`, which the daemon still takes quietly', () => {
+  // 2026-11-26: `/own-calls` was a switch-over control, not a setting; wave 7 took the switch out.
+  it('the models tab names the roles and has no row for own calls, nor a quiet `/own-calls`', () => {
     expect(TABS.flatMap(rowsOf).map((r) => r.id)).not.toContain('own-calls');
     const dialog = settingsDialog(SETTINGS_DEMO, { ...SETTINGS_OPEN, tab: tabNamed('models') }, 120);
     const body = dialog.cells.map((cells) => cells.map((c) => c.text).join('')).join('\n');
@@ -160,7 +137,7 @@ describe('changing: ←→ along a row, ↵ the row\'s one act', () => {
     expect(body).toContain('Reviewer model');
     expect(body).not.toContain('supervisor');
     expect(body).not.toContain('own calls');
-    expect(QUIET.has('/own-calls')).toBe(true);
+    expect(QUIET.has('/own-calls')).toBe(false);
   });
 
   it('⌥N takes the row\'s Nth choice — what a click on that choice presses', () => {
@@ -206,7 +183,6 @@ describe('changing: ←→ along a row, ↵ the row\'s one act', () => {
     expect(body(SETTINGS_DEMO)).not.toMatch(/Weekly stop|Codex use this week|At 85%/u);
     expect(body(SETTINGS_DEMO)).not.toContain(PLAN_CHAT_NAME);
     expect(body(own)).toMatch(/Weekly stop[\s\S]*Codex use this week[\s\S]*At 85% of the week +keep going/u);
-    expect(body(answered({ ownCallsInWorkers: false }))).toContain(PLAN_CHAT_NAME);
     // The bar walks only the rows on screen: the last row of the tab is Codex sign-in with the shared sign-in.
     expect(press({ at: { tab: tabNamed('models'), row: 7 }, key: { downArrow: true } })).toEqual([settled({ tab: tabNamed('models'), row: 7 })]);
   });

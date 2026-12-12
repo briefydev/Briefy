@@ -28,7 +28,7 @@ const world = async (files: Readonly<Record<string, string>> = { 'src/m.mjs': 'e
   if (row === undefined) throw new Error('missing task');
   const d = { store: r.store, bus: createBus(), repo: r.repo };
   const input = captureReviewInput(d, row), head = git(r.path, ['rev-parse', 'HEAD']).trim();
-  const at = { input, head, by: REVIEWER, row, job: { folder: r.repo, config: () => ({ ...DEFAULT_CONFIG, ownCalls: { [r.repo]: 'off' } }) } };
+  const at = { input, head, by: REVIEWER, row, job: {} };
   return { ...r, d, at };
 };
 
@@ -197,7 +197,7 @@ describe('clean verdict admission', () => {
 
   it('checks cancellation again at the actual reviewer call boundary', async () => {
     const ask = vi.fn(() => Promise.resolve({ ok: true, value: '{"findings":[]}' } as const));
-    const result = await reviewerAsk({ folder: '/repo', config: () => ({ ...DEFAULT_CONFIG, ownCalls: { '/repo': 'off' } }), current: () => false }, { name: REVIEWER, ask }, 'prepared review prompt', 1);
+    const result = await reviewerAsk({ current: () => false }, { name: REVIEWER, ask }, 'prepared review prompt', 1);
     expect(result).toEqual({ ok: false, error: 'the review loop is stopped' });
     expect(ask).toHaveBeenCalledTimes(0);
   });

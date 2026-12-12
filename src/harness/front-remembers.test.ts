@@ -24,7 +24,7 @@ import type { Booted } from './booted.js';
 import { chatStart } from './chat-start.js';
 import { handlersFor } from './handlers.js';
 import { listeningModel, onlyModel } from './model-fixture.js';
-import { bootWithoutOwnCalls } from './own-calls-fixture.js';
+import { mustBoot, NO_AUTH } from '../evals/scripted.js';
 
 /** Every message the model was sent, one a turn; and every thread opened and closed on it. */
 const sent: string[] = [];
@@ -71,9 +71,14 @@ vi.mock(import('../providers/index.js'), async (importOriginal) => ({ ...(await 
 /** A repo of its own and a store file for it: where each case's daemons stand, one after another. */
 const onStore = async (): Promise<readonly [string, string]> => [await tempRepo(), join(await tempDir(), 'store.sqlite')];
 
-/** One daemon's attachment of `cwd`, on the store at `db`. The thread these cases read is the one Briefy's own front
- *  model keeps: the old way, said off, since own calls are on by default (2026-11-16) and the chat is then the CLI's. */
-const daemon = (cwd: string, db: string): Promise<Booted> => bootWithoutOwnCalls({ cwd, db, workers: 'none', preferred: MODEL });
+/** The chat on the one model, as `/use` takes it: a chat is chosen at its first turn, never at boot. */
+const onModel = async (b: Booted): Promise<Booted> => {
+  if (b.front.candidate !== MODEL) await b.front.select(MODEL);
+  return b;
+};
+
+/** One daemon's attachment of `cwd`, on the store at `db`, its chat on the one model. */
+const daemon = async (cwd: string, db: string): Promise<Booted> => onModel(await mustBoot({ cwd, db, auth: NO_AUTH, workers: 'none', preferred: MODEL }));
 
 /** What the next daemon's front sends on its first two turns. */
 const nextDaemonSends = async (cwd: string, db: string): Promise<readonly string[]> => {
@@ -234,11 +239,12 @@ describe('/clear', () => {
 
 /** A daemon standing in one repo and a second repo it knows, which has a conversation of its own. */
 const withOther = async (run: (here: Booted, other: Booted, stood: Stood) => Promise<void>): Promise<void> => {
-  const stood = await standUp(await tempRepo(), { preferred: MODEL, ownCalls: 'off' });
+  const stood = await standUp(await tempRepo(), { preferred: MODEL });
   try {
-    const here = stood.repos.all()[0];
-    if (here === undefined) throw new Error('no first attachment');
-    const other = await attachedTo(stood, await tempRepo());
+    const first = stood.repos.all()[0];
+    if (first === undefined) throw new Error('no first attachment');
+    const here = await onModel(first);
+    const other = await onModel(await attachedTo(stood, await tempRepo()));
     await other.front.run('hello from the other folder');
     await run(here, other, stood);
   } finally {

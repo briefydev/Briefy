@@ -215,7 +215,7 @@ export const captureScreen = async (link: Backend, tabId: number): Promise<Resul
 
 /** Only a page this caller opened with worker-owned tools can be photographed; never another task's tab. */
 export const screenshotOf = (caller: string): Promise<Result<Image, string>> =>
-  lastAt.get(caller)?.screen?.() ?? Promise.resolve(err('no paired-browser page is open for this task; use browser do/check/read first with own calls on'));
+  lastAt.get(caller)?.screen?.() ?? Promise.resolve(err('no paired-browser page is open for this task; use browser do/check/read first'));
 
 /** Release the camera with the task's tab, retaining the old resume URL and no backend/session reference. */
 export const forgetScreenshot = (caller: string): void => {

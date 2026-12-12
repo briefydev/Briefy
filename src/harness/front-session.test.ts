@@ -190,14 +190,12 @@ describe('a turn that failed on its login', () => {
     const plan = candidate('plan-a:model-a', failing);
     const keyed: Candidate = { ...candidate(`${KEYS[0]?.family ?? ''}:model-k`, () => answering('on the key')), quota: 'api' };
     const other = candidate('plan-b:model-b', () => answering('from the other login'));
-    const offered = async (rows: readonly Candidate[], o: { readonly ownCalls: boolean }): Promise<unknown> => {
-      const { s, seen } = session(plan, { ...noTasks, ownCalls: () => o.ownCalls });
+    const offered = async (rows: readonly Candidate[]): Promise<unknown> => {
+      const { s, seen } = session(plan);
       await settled(s, rows, TURN, lapsed);
       return seen.flatMap((e) => (e.type === 'login.lapsed' ? [e.alternative?.id ?? null] : []));
     };
-    expect([await offered([plan, keyed], { ownCalls: true }), await offered([plan, keyed, other], { ownCalls: true })]).toEqual([[null], [other.id]]);
-    // With own calls off the card is as it was.
-    expect(await offered([plan, keyed], { ownCalls: false })).toEqual([keyed.id]);
+    expect([await offered([plan, keyed]), await offered([plan, keyed, other])]).toEqual([[null], [other.id]]);
   });
 
   it('says a key of yours was refused, at once: a fresh session would send the same key (2026-10-14)', async () => {

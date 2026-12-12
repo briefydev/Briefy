@@ -135,9 +135,6 @@ const shapeOf = (c: Case, s: Seen): Verdict => {
     case 'card': return card(s);
     case 'goal': return goal(s);
     case 'refuse': return refuse(c, s);
-    // A `size` line is never put to the front at all: what it asks about is the first gate of the pipeline and
-    // the floor the spec is written on, judged in `run.ts sizeOne` (T59 row 3).
-    case 'size': return fail('a sized line is judged by the pipeline, not by a turn');
   }
 };
 

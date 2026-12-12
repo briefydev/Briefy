@@ -135,10 +135,8 @@ const work = async (b: Booted, shared: Shared, proof: Proof): Promise<void> => {
 const optionsFor = async (repo: string, path: string): Promise<BootOptions> => {
   const { quietWorker } = await import('../evals/kit.js');
   const { NO_DOORS } = await import('../evals/scripted.js');
-  // No own call waits for a work slot while the busy machine below holds the only one: the old way, said off at boot
-  // (own calls are on by default since 2026-11-16, and there an own call is a worker answer that waits for a slot).
   return { cwd: repo, db: path, auth: { ...NOTHING_SIGNED_IN, scripted: true }, workers: 'cold', adapters: [quietWorker()],
-    preferred: null, ownCalls: 'off', doors: NO_DOORS, gh: fakeGh, tests: 'off', suggest: 'off',
+    preferred: null, doors: NO_DOORS, gh: fakeGh, tests: 'off', suggest: 'off',
     fence: { ...THIS_FENCE, table: () => Promise.resolve(ok([])) }, machine: { cores: FAKE_CORES, totalBytes: FAKE_BYTES } };
 };
 const runDaemon = async (proof: Proof, path: string): Promise<void> => {

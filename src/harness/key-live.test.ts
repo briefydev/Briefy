@@ -1,10 +1,12 @@
 // **No restart** (task row 109; the owner: "is restarting not included in B ?"): on a daemon's own logins, a key kept while it
-// runs is chat rows and a worker for the next task at once; switched off, the chat moves to what you can still run and the
-// worker is gone; switched on, the chat goes back. One boot throughout.
-import { afterEach, describe, expect } from 'vitest';
+// runs is chat rows and a worker for the next task at once; switched off, its rows and worker are gone; switched on, they
+// are back. One boot throughout.
+import { afterEach, describe, expect, vi } from 'vitest';
 import { NOTHING_SIGNED_IN } from '../providers/auth.js';
 import { KEYS, keysChanged, useKeyRing, type KeyVendor } from '../providers/keys.js';
-import { bootWithoutOwnCalls } from './own-calls-fixture.js';
+import { planInstallation } from '../providers/cli-bins.js';
+import { mustBoot } from '../evals/scripted.js';
+import { tempRepo } from '../workers/fixture.js';
 import { onHost } from '../workers/jail-fixture.js';
 
 const [FIRST] = KEYS;
@@ -15,6 +17,7 @@ let off: readonly KeyVendor[] = [];
 const vendorEnv = process.env[FIRST.env];
 
 afterEach(() => {
+  vi.restoreAllMocks();
   useKeyRing(null);
   sealed.clear();
   off = [];
@@ -22,10 +25,12 @@ afterEach(() => {
 });
 
 describe('a key given while the daemon runs', () => {
-  onHost('reaches the chat and the next task at once, and switched off and on moves the chat with it', async () => {
+  onHost('reaches the chat and the next task at once, and switched off and on takes its rows and worker with it', async () => {
     process.env[FIRST.env] = '';
     useKeyRing({ sealed: (door) => sealed.get(door) ?? null, off: (vendor) => off.includes(vendor), plan: () => false });
-    const b = await bootWithoutOwnCalls({ auth: { ...NOTHING_SIGNED_IN, live: true } });
+    // No coding CLI installed, whatever the machine running the test has: the key is the only thing to run on.
+    vi.spyOn(planInstallation, 'binary').mockReturnValue(null);
+    const b = await mustBoot({ cwd: await tempRepo(), db: ':memory:', workers: 'cold', preferred: null, auth: { ...NOTHING_SIGNED_IN, live: true } });
     try {
       const onKey = (): readonly string[] => b.front.list().map((f) => f.id).filter((id) => id.startsWith(`${FIRST.family}:`));
       const task = { taskId: '1', mode: 'implement' as const, spec: 'tidy the module' };
@@ -39,40 +44,27 @@ describe('a key given while the daemon runs', () => {
       const ran = await b.runner?.run('9', 'tidy the module', 'implement');
       expect(ran?.ok === false ? ran.error : '').toContain('`/key` gives Briefy your API key');
 
-      /** The chat's next move onto a model `to` takes, heard as the front says it (`front-session.ts open`). */
-      const moved = (to: (candidate: string) => boolean): Promise<void> =>
-        new Promise((resolve) => {
-          const stop = b.bus.subscribe((e) => {
-            if (e.type !== 'front.selected' || !to(e.candidate)) return;
-            stop();
-            resolve();
-          });
-        });
-
-      const onTheKey = moved((c) => c.startsWith(`${FIRST.family}:`));
       sealed.set(FIRST.door, KEY);
       keysChanged();
       expect(onKey().length).toBeGreaterThan(0);
-      // A chat with no model at all takes the key's strongest: nothing you picked is moved.
-      await onTheKey;
-      expect(onKey()).toContain(b.front.candidate);
+      // Beside the installed CLIs a key moves the chat only where your own word puts it (`front-refit.ts exactFit`).
+      const picked = onKey()[0] ?? '';
+      expect((await b.front.select(picked)).ok).toBe(true);
+      expect(b.front.candidate).toBe(picked);
       // Tasks follow the chat onto your key — never before it (task row 125: a key takes no work by itself) — on the vendor's
       // own CLI there first, then Briefy's light worker on the same key (task row 126).
       expect(b.assign?.rank(task).map((p) => p.adapter)).toEqual([FIRST.cli, FIRST.worker]);
-      const picked = b.front.candidate;
 
-      const offTheKey = moved((c) => c !== picked);
+      // Switched off, its rows and its worker go at once; with no CLI of that vendor here the chat stays, and its next
+      // turn says so. Switched on, both are back, the chat still on your pick.
       off = [FIRST.vendor];
       keysChanged();
       keyless();
-      await offTheKey;
-      expect(b.front.candidate).not.toBe(picked);
-
-      const back = moved((c) => c === picked);
       off = [];
       keysChanged();
-      await back;
+      expect(onKey()).toContain(picked);
       expect(b.front.candidate).toBe(picked);
+      expect(b.assign?.rank(task).map((p) => p.adapter)).toEqual([FIRST.cli, FIRST.worker]);
     } finally {
       await b.stop();
     }

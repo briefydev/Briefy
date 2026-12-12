@@ -9,9 +9,7 @@
 import type { Result } from '../core/result.js';
 import type { Plan } from '../core/goal.js';
 import { ESTIMATE } from '../core/budgets.js';
-import { ownCallsOr, type Config } from '../core/config.js';
 import type { TaskRow } from '../memory/store.js';
-import { arbiterOn, type Arbiter, type Sized as TaskSize } from './arbiter.js';
 
 const MS_PER_MINUTE = 60_000;
 const { enoughSamples: ENOUGH, unknownTaskMs: UNKNOWN_MS } = ESTIMATE;
@@ -75,17 +73,6 @@ export const estimatePlan = (plan: Plan, rows: readonly TaskRow[]): Estimate => 
 
 /** What the plan card says: one reading for the card and the plan dialog (`core/goal.ts estimateParts`). */
 export { estimateLine } from '../core/goal.js';
-
-export type SizingContext = {
-  readonly config?: (() => Pick<Config, 'ownCalls'>) | undefined;
-  readonly repo: string;
-  readonly judge?: Arbiter;
-};
-
-/** The size a task is filed at. With own calls in workers it is `small`, said by nobody's guess: the worker reads the
- *  task, not a word count. With them off, the judge's model says it (`arbiter.ts`). */
-export const sizeFor = (d: SizingContext, ask: Parameters<Arbiter['size']>[0]): TaskSize | Promise<TaskSize> =>
-  ownCallsOr(d.config, d.repo) ? { size: 'small', nothing: '' } : (d.judge ?? arbiterOn()).size(ask);
 
 const USD_DECIMALS = 2;
 

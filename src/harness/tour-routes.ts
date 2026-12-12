@@ -2,14 +2,14 @@
 // the dry run's start, its end, and "no thanks". Answered by the daemon itself: the dry run is a repo of its own,
 // so no one attachment owns them.
 import { homedir } from 'node:os';
-import { ownCallsInWorkers, type Config } from '../core/config.js';
+import type { Config } from '../core/config.js';
 import { placeSaid } from '../core/refuse-init.js';
 import { attachParams } from '../core/rpc.js';
 import { ok, type Result } from '../core/result.js';
 import type { Store } from '../memory/store.js';
 import type { Billing } from '../providers/types.js';
 import { unchosenSaid } from '../providers/front.js';
-import { NO_INSTALLED_CHAT, PLAN_LOGIN_ONLY, SIGN_IN_SHORT } from '../providers/logins.js';
+import { NO_INSTALLED_CHAT, SIGN_IN_SHORT } from '../providers/logins.js';
 import { detectJailBackend } from '../workers/jail.js';
 import type { Booted } from './booted.js';
 import { declaredChecks } from './checks.js';
@@ -34,21 +34,17 @@ type Offered = { readonly offer: boolean; readonly found: readonly string[] };
 
 const BILLED: Readonly<Record<Billing, string>> = { plan: 'your plan sign-in', api: 'an API key', local: 'a local model' };
 
-/** **No chat model is not "nothing signed in"** (first-run walk, 2026-11-16). The card read only the chat's list, so a
- *  machine signed in to its coding CLI and nothing else — whose plan chat is the owner's switch, off until said — was
- *  told `no model signed in yet` and to run the sign-in it had already done, while its tasks could run. It says which of
- *  the three is true: CLIs to choose a chat from, a login that runs tasks with chat still off, or nothing at all. With own
- *  calls on (the default since 2026-11-16) and no CLI ready on its own login, why there is no chat and the two ways on. */
-const noChatLine = (b: Seen | null, fronts: readonly string[], config: () => Config): string => {
+/** **No chat model is not "nothing signed in"** (first-run walk, 2026-11-16): CLIs to choose a chat from; with no CLI
+ *  ready on its own login, why there is no chat and the two ways on; or, before anything has booted, nothing at all. */
+const noChatLine = (b: Seen | null, fronts: readonly string[]): string => {
   if (fronts.length > 0) return unchosenSaid(fronts);
-  if (b !== null && ownCallsInWorkers(config(), b.folder)) return NO_INSTALLED_CHAT;
-  return b?.auth.sessionLogin === true ? PLAN_LOGIN_ONLY : `no model signed in yet — ${SIGN_IN_SHORT}; the dry run needs none`;
+  return b !== null ? NO_INSTALLED_CHAT : `no model signed in yet — ${SIGN_IN_SHORT}; the dry run needs none`;
 };
 
-const modelLine = (b: Seen | null, config: () => Config): string => {
+const modelLine = (b: Seen | null): string => {
   const fronts = b?.front.list() ?? [];
   const on = fronts.find((f) => f.selected);
-  return on === undefined || on.id.startsWith('none:') ? noChatLine(b, fronts.map((f) => f.id), config) : `${on.short === '' ? on.model : on.short} via ${BILLED[on.quota]} (/model changes it)`;
+  return on === undefined || on.id.startsWith('none:') ? noChatLine(b, fronts.map((f) => f.id)) : `${on.short === '' ? on.model : on.short} via ${BILLED[on.quota]} (/model changes it)`;
 };
 
 const sandboxLine = (): string => {
@@ -80,7 +76,7 @@ const offered = async (d: TourDeps, params: unknown): Promise<Result<Offered, st
   if (!firstRun(d)) return ok({ offer: false, found: [] });
   const parsed = attachParams.safeParse(params);
   const b = d.of(parsed.success ? parsed.data.repo : '');
-  return ok({ offer: true, found: [modelLine(b, d.config), sandboxLine(), await checksLine(b)] });
+  return ok({ offer: true, found: [modelLine(b), sandboxLine(), await checksLine(b)] });
 };
 
 const toured = (d: Pick<TourDeps, 'config' | 'save'>, how: 'done' | 'skipped'): Promise<void> => d.save({ onboarding: { ...d.config().onboarding, toured: how } });

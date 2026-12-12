@@ -15,8 +15,8 @@ const ROOT: Comment = { id: 10, body: `**must-fix** — amounts should be dollar
 const reply = (id: number, body: string, assoc = 'MEMBER'): Comment => ({ ...ROOT, id, body, reply: 10, assoc });
 
 describe('a reply in a thread Briefy started', () => {
-  it.each(['off', 'on'] as const)('%s: replies through the selected path only to an unanswered trusted thread', async (word) => {
-    const r = reviewerHarness({ word, answer: '{"answer":"The API takes cents.","learn":""}' });
+  it('replies through the selected path only to an unanswered trusted thread', async () => {
+    const r = reviewerHarness({ answer: '{"answer":"The API takes cents.","learn":""}' });
     const posted: string[] = [];
     const gh: Gh = (_cwd, args) => {
       if (args.includes('--method')) posted.push(args.at(-1) ?? '');
@@ -25,7 +25,7 @@ describe('a reply in a thread Briefy started', () => {
     const talk = reviewTalk({ gh, cwd: '/r', rungs: () => [r.rung], job: r.job, curator: r.h.curator, auto: () => true, asker: r.h.asker });
     await talk.look({ number: 5 });
     expect(posted).toEqual([`body=The API takes cents. ${OWN_MARK}`]);
-    assertReviewRoute(r, word, 1, 'Their reply:\n\nwhy cents?');
+    assertReviewRoute(r, 1, 'Their reply:\n\nwhy cents?');
   });
 
   it('on: an empty reply posts nothing, and a worker failure reaches the caller', async () => {
@@ -37,10 +37,10 @@ describe('a reply in a thread Briefy started', () => {
       const r = reviewerHarness(o);
       return { r, talk: reviewTalk({ gh, cwd: '/r', rungs: () => [r.rung], job: r.job, curator: r.h.curator, auto: () => true, asker: r.h.asker }) };
     };
-    const empty = run({ word: 'on', answer: '{"answer":"","learn":""}' });
+    const empty = run({ answer: '{"answer":"","learn":""}' });
     await empty.talk.look({ number: 5 });
     expect(empty.r.starts).toHaveLength(1);
-    const failed = run({ word: 'on', answer: '{}', failure: 'reviewer unavailable' });
+    const failed = run({ answer: '{}', failure: 'reviewer unavailable' });
     await expect(failed.talk.look({ number: 5 })).rejects.toThrow('PR thread reply: reviewer unavailable');
     expect(failed.r.asked).toEqual([]);
   });

@@ -33,7 +33,7 @@ export const eyeDriveFixture = (png: string): BrowserAccess => {
   const drive = workerDrive();
   return browserAccessFixture({
     worker: () => drive,
-    gate: () => ({ ownCalls: () => true, once: null, card: () => Promise.resolve(null), line: 'inspect' }),
+    gate: () => ({ card: () => Promise.resolve(null), line: 'inspect' }),
     goals: () => ({
       do: async () => {
         const seen = await drive.zoom('read this screenshot', { mediaType: 'image/png', data: png }, 1);

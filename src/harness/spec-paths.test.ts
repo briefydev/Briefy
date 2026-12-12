@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WORKER_RULE } from '../core/goal.js';
 import { fixtureRepo, headSha } from '../workers/fixture.js';
-import { parseSpec, renderSpec, type Spec } from './spec.js';
-import { bare, constraintGate, fileRules, forbiddenFile, pathsAt, realPaths, scopeAt } from './spec-paths.js';
+import type { Spec } from './spec.js';
+import { bare, constraintGate, fileRules, forbiddenFile, pathsAt, scopeAt } from './spec-paths.js';
 import { stageExternalGoalReferences } from './goal-external-files.js';
 import * as daemonGit from '../workers/daemon-git.js';
 
@@ -62,8 +62,6 @@ describe('a spec names only paths that exist', () => {
     const keep = (line: string) => ruled(spec, { known, line });
     expect(keep(race)).toBe('');
     expect(keep(`${race}\nNever mutate the input`)).toBe('');
-    expect(realPaths(spec, { known, line: race }).files).toEqual(['src/revive.ts']);
-    expect(realPaths(spec, { known, line: 'Tests use src/revive.ts.test.ts' }).files).toEqual([]);
     // A quoted log still names the path in the brief; deciding whether its prose asks to create it caused E162.
     expect(keep('Implement revive\n> "src/revive.ts does not exist at the task base"')).toBe('');
     expect(keep(`${race}\nConstraint: Never touch src/revive.ts`)).toContain('src/revive.ts is disallowed by Constraint');
@@ -73,7 +71,6 @@ describe('a spec names only paths that exist', () => {
       const line = 'Implement revive as checked in `./test/revive.test.ts:12` and test/revive.test.ts';
       const scope = await scopeAt({ cwd: '/task', base: 'fork', line }, known);
       expect(ruled(spec, scope)).toBe('');
-      expect(realPaths(spec, scope).files).toEqual(['src/revive.ts']);
       expect(ruled(spec, { ...scope, line: `${line}\nConstraint: Only touch test/**` })).toContain('src/revive.ts is disallowed by Constraint');
       expect(tree.mock.calls).toEqual([['/task', 'fork']]);
       expect(read.mock.calls).toEqual([['test/revive.test.ts']]);
@@ -248,21 +245,7 @@ describe('a spec names only paths that exist', () => {
     expect(keep(['src/harness/cases.ts'], 'Extend src/harness/cases.ts and the existing merge quick checks\nConstraint: Extend src/harness/cases.ts and the existing merge quick checks. Never add a second case parser.')).toBe('');
     expect(keep(['src/x.ts'], 'Edit src/x.ts\nConstraint: Never touch src/x.ts.')).toContain('src/x.ts is disallowed by Constraint: Never touch src/x.ts');
     expect(keep(['src/harness/restart.test.ts', 'a.ts', 'b.ts'], 'Edit src/harness/restart.test.ts, a.ts and b.ts')).toBe('');
-    const cleaned = realPaths({ ...SPEC, files: ['src/harness/restart.test.ts.'], follow: '', outOfScope: [] }, { known, line: '' });
-    expect(cleaned.files).toEqual(['src/harness/restart.test.ts']);
     expect(keep(['src/harness/restart.test.ts.'], 'Edit src/harness/restart.test.ts')).toBe('');
-  });
-
-  it('drops a made-up path from files, follow and out of scope, and says so in the spec', async () => {
-    const repo = await fixtureRepo({ 'src/slug.js': 'export {}\n', 'test/slug.test.js': '\n' }, 'base');
-    const spec = realPaths(SPEC, { known: await pathsAt(repo, headSha(repo)), line: 'Add a reverse(text) helper in src/reverse.js with a test' });
-    // The file the line asks for is kept: it is what the task makes. A clause that is not a path is left alone.
-    expect(spec.files).toEqual(['src/slug.js', 'src/reverse.js']);
-    expect(spec.follow).toBe('');
-    expect(spec.outOfScope).toEqual(['test/slug.test.js', 'the router']);
-    expect(spec.dropped).toEqual(['Scope src/made-up.js — no such path in the repo', 'Follow src/nowhere.js — no such path in the repo', 'Out of scope src/slugify.js — no such path in the repo']);
-    // …and it travels: the brief the worker, the tester and the reviewer read says what went.
-    expect(parseSpec(renderSpec(spec))?.dropped).toEqual(spec.dropped);
   });
 
   // The audit at 2e70869c (2026-11-16): a Constraint line reached the worker as words, and only its plan was checked
@@ -283,13 +266,11 @@ describe('a spec names only paths that exist', () => {
     expect(unread?.('src/y.ts')).toContain('could not be listed');
   });
 
-  it('knows a folder, and drops nothing where the repo cannot be read', async () => {
+  it('knows a folder, and lists nothing where the repo cannot be read', async () => {
     const repo = await fixtureRepo({ 'src/a/b.ts': '\n' }, 'base');
     const known = await pathsAt(repo, '');
     expect(known?.has('src/a/')).toBe(true);
     expect(known?.has('src/a/b.ts/')).toBe(false);
-    expect(realPaths({ ...SPEC, files: ['src/a/', './src/a/b.ts'], follow: '', outOfScope: [] }, { known, line: '' }).dropped).toEqual([]);
     expect(await pathsAt('/nonexistent-briefy-dir', '')).toBeNull();
-    expect(realPaths(SPEC, { known: null, line: '' })).toBe(SPEC);
   });
 });

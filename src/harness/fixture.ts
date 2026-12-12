@@ -43,7 +43,7 @@ export const turnText = (r: Result<{ readonly text: string }, string>): string =
 
 /** A front with nothing signed in, on a throwaway repo: the offline front answers, and no vendor is paid for a test.
  *  `dial`: a position the dial was moved to, for a case about shadow — a folder nobody dialled is never in it. */
-export const offlineFront = async (o: Pick<BootOptions, 'ownCalls' | 'dial'> = {}): Promise<Booted> => {
+export const offlineFront = async (o: Pick<BootOptions, 'dial'> = {}): Promise<Booted> => {
   const r = await bootFront({ cwd: await tempRepo(), db: ':memory:', preferred: null, auth: { ...NO_AUTH, codexLogin: false }, ...o });
   if (!r.ok) throw new Error(r.error);
   return r.value;
@@ -131,17 +131,16 @@ export const savedConfig = (over: Partial<Config>): { readonly config: () => Con
 };
 
 /** What the judge at the gates was asked, per gate (fix 3, `arbiter.ts`). */
-export type JudgeAsked = { readonly size: Parameters<Arbiter['size']>[0][]; readonly recourse: Parameters<Arbiter['recourse']>[0][]; readonly depth: Parameters<Arbiter['depth']>[0][] };
+export type JudgeAsked = { readonly recourse: Parameters<Arbiter['recourse']>[0][]; readonly depth: Parameters<Arbiter['depth']>[0][] };
 
 /** A judge that answers each gate with one word — or, for a refusal, with a function of what it was asked — and
  *  keeps every ask, so a test can read what the gate showed it. The recourse and review tests both drive it (R7). */
-export const judgeSaying = (said: { readonly size?: Awaited<ReturnType<Arbiter['size']>>; readonly depth?: Awaited<ReturnType<Arbiter['depth']>>; readonly recourse?: Recourse | ((ask: Parameters<Arbiter['recourse']>[0]) => Recourse) }): { readonly judge: Arbiter; readonly asked: JudgeAsked } => {
-  const asked: JudgeAsked = { size: [], recourse: [], depth: [] };
+export const judgeSaying = (said: { readonly depth?: Awaited<ReturnType<Arbiter['depth']>>; readonly recourse?: Recourse | ((ask: Parameters<Arbiter['recourse']>[0]) => Recourse) }): { readonly judge: Arbiter; readonly asked: JudgeAsked } => {
+  const asked: JudgeAsked = { recourse: [], depth: [] };
   const recourse = said.recourse ?? { kind: 'kill', why: 'a test judge' };
   return {
     asked,
     judge: {
-      size: (ask) => { asked.size.push(ask); return Promise.resolve(said.size ?? { size: 'large', nothing: '' }); },
       depth: (ask) => { asked.depth.push(ask); return Promise.resolve(said.depth ?? 'session'); },
       recourse: (ask) => { asked.recourse.push(ask); return Promise.resolve(typeof recourse === 'function' ? recourse(ask) : recourse); },
     },
@@ -228,7 +227,6 @@ export const noTasks: TaskControls = {
   testsMode: () => 'off',
   setTestsMode: () => Promise.resolve(),
   suggestMode: () => 'off', setSuggestMode: () => Promise.resolve(),
-  ownCalls: () => false, setOwnCalls: () => Promise.resolve(),
   join: () => err('no goals in this test'), recheck: () => err('no goals in this test'),
   setReviewMode: () => Promise.resolve(),
   adapters: () => [], notHere: () => null,

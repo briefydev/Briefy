@@ -1,5 +1,4 @@
 // The review task's one filing path, shared by full branch reviews and bounded reviewer jobs.
-import { ownCallsInWorkers, type Config } from '../core/config.js';
 import type { EventBus, Stamped } from '../core/events.js';
 import { asMode, parseBriefLine, type Mode } from '../core/intent.js';
 import { taskIn, type Store, type TaskRow } from '../memory/store.js';
@@ -87,8 +86,6 @@ type SessionDeps = { readonly store: Store; readonly bus: EventBus; readonly sta
 export type ReviewerJob = {
   /** Rechecked at the call boundary after asynchronous prompt preparation. */
   readonly current?: () => boolean;
-  readonly folder: string;
-  readonly config: () => Config;
   readonly session?: SessionDeps;
   readonly from?: string;
   readonly wrote?: string;
@@ -313,7 +310,6 @@ const requestedSession = async (d: SessionDeps, job: ReviewerJob, brief: string)
   return completed.ok ? answerOf(d.store, completed.value.id, job.wrote ?? '', job.answer ?? 'notes') : completed;
 };
 
-const directReviewer = (job: ReviewerJob): boolean => job.replay === undefined && job.prepared === undefined && !ownCallsInWorkers(job.config(), job.folder);
 const reviewerModel = (d: SessionDeps, wrote: string | undefined): string => d.reviewerFor?.(wrote ?? '') ?? '';
 /** The quick review of a writer whose model it cannot name: the one it still refuses (`sessionAsk`). */
 const unnamedQuick = (job: ReviewerJob, wrote: string | undefined): boolean => job.ownCheck === true && splitIdentity(wrote ?? '').model === '';
@@ -326,7 +322,6 @@ const unnamedQuick = (job: ReviewerJob, wrote: string | undefined): boolean => j
  *  2026-12-03 (`clean-review.ts quickReviewer`); it still refuses a writer whose model it cannot name, and its caller
  *  files the full session for that one. */
 export const sessionAsk = (job: ReviewerJob, prompt: string, tokens: number): Result<{ readonly d: SessionDeps; readonly brief: string; readonly job: ReviewerJob } | null, string> => {
-  if (directReviewer(job)) return ok(null);
   const d = job.session;
   if (d === undefined) return err('no reviewer worker session is available');
   if (prompt.trim() === '') return err('the reviewer job has no brief');

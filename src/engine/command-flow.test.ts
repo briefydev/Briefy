@@ -24,7 +24,8 @@ const pending = () => {
 
 describe('command flow actions and navigation', () => {
   // 2026-12-12: a bare `/own-calls` still pointed at the row taken out on 2026-11-26 and opened settings on its first row.
-  it('opens settings on the row each bare setting command names, and leaves `/own-calls` to its own answer', () => {
+  // The command itself is gone (wave 7): the word opens nothing.
+  it('opens settings on the row each bare setting command names, and nothing for the retired `/own-calls`', () => {
     for (const [command, id] of Object.entries(settingsTarget)) {
       const s = sessionOn(fakeClient(() => '').client);
       expect(openCommandFlow(s, command)).toBe(true);
@@ -143,14 +144,11 @@ describe('command flow actions and navigation', () => {
     const pane = tabOf(s.state().ui.cockpit).focused;
     expect(s.state().ui.commandReads?.[pane]?.text).toContain('tester is off');
   });
-  it.each([
-    { ownCallsInWorkers: true, says: 'There is no supervisor here', never: '/role supervisor <model>' },
-    { ownCallsInWorkers: false, says: 'Use /role supervisor <model>', never: 'no supervisor here' },
-  ])('answers /role supervisor by the way in force: own calls $ownCallsInWorkers', ({ ownCallsInWorkers, says, never }) => {
-    const s = settled({ ownCallsInWorkers });
+  it('answers /role supervisor: there is none here', () => {
+    const s = settled({});
     openCommandFlow(s, '/role supervisor');
     const text = s.state().ui.commandReads?.[tabOf(s.state().ui.cockpit).focused]?.text ?? '';
-    expect([s.state().ui.picking, text.includes(says), text.includes(never)]).toEqual([false, true, false]);
+    expect([s.state().ui.picking, text.includes('There is no supervisor here'), text.includes('/role supervisor <model>')]).toEqual([false, true, false]);
   });
   // An empty picker is drawn nowhere and still holds Esc: with no model listed the line goes on as typed (steer.test.ts).
   it('opens the model picker only with a model to pick, and otherwise lets the line go on', () => {

@@ -52,8 +52,6 @@ describe('the registry is in group order', () => {
   // `/dismiss` came back typed, off the menu, on 2026-10-17 (S155): the chat, `briefy say` and an MCP host have no review pane.
   // `/ledger` joined the menu on 2026-10-18 (Part D of the owner's 2026-10-17 goal): the owner sees and corrects it.
   // `/recheck` joined the menu on 2026-10-18 (S151/S178): a failed goal's own checks run again is a thing to do here.
-  // `/own-calls` came typed, off the menu, on 2026-10-24 (the no-key handoff's step 1): the switch
-  // stays in the settings dialog and as a typed word; its help describes the four jobs it now routes to code rules.
   // `/remove` came typed, off the menu, on 2026-10-28: the row menu's `remove from the crew` for the chat, `briefy say` and
   // an MCP host, which have no row menu (g171 waited on #2348, and only ^A X in the client could take it off the board).
   // `/show` came typed, off the menu, on 2026-11-29: a file or folder of the project in the person's Finder — the chat's
@@ -61,17 +59,15 @@ describe('the registry is in group order', () => {
   // `/update` came on the menu on 2026-12-11: what the status line's update pill runs — a check now, and where it stands.
   // `/plan` left on 2026-12-13: Briefy plans nothing itself; the chat lists several pieces as linked tasks on one goal.
   // `/ledger` went from the menu on 2026-12-13, with the chat's ledger: the conversation is the chat CLI's own.
-  it('is seventy-three, of which the menu lists fifty-four', () => {
-    expect(COMMANDS).toHaveLength(73);
+  // `/own-calls` left on 2026-12-13: Briefy's own calls always run in workers, code rules and the chat's turn.
+  it('is seventy-two, of which the menu lists fifty-four', () => {
+    expect(COMMANDS).toHaveLength(72);
     expect(MENU_COMMANDS).toHaveLength(54);
     // …plus `/exit` and `/clear`, which the client answers itself, for the twenty-five the audit kept.
-    expect(COMMANDS.filter((c) => c.menu === false).map((c) => c.name)).toEqual(['/show', '/github', '/use', '/role', '/models', '/pin', '/room', '/remove', '/theme', '/marks', '/context', '/relay', '/chatgpt', '/codex-login', '/own-calls', '/decisions', '/override', '/export', '/dismiss']);
+    expect(COMMANDS.filter((c) => c.menu === false).map((c) => c.name)).toEqual(['/show', '/github', '/use', '/role', '/models', '/pin', '/room', '/remove', '/theme', '/marks', '/context', '/relay', '/chatgpt', '/codex-login', '/decisions', '/override', '/export', '/dismiss']);
     expect(MENU_COMMANDS.map((c) => c.name)).toContain('/drive');
-    // On by default since the owner's decision 1 (2026-11-16); the help says so, and says off is the old way.
-    const own = commandNamed('/own-calls');
-    expect(own?.help).toBe('Choose where Briefy’s own model calls run');
-    expect(own?.more).toMatch(/^For this project\. on \(default\): Briefy’s plan, reviews and final check run in your agents’ own sessions\./u);
-    expect(`${own?.help ?? ''} ${own?.more ?? ''}`).not.toMatch(/experimental|off by default/u);
+    // `/own-calls` is gone (wave 7): Briefy's own calls run in workers and code rules, with no switch.
+    expect(commandNamed('/own-calls')).toBeNull();
   });
 
   // 2026-12-12, the owner: professional wording in every flow. A command says what it does in one short line, as

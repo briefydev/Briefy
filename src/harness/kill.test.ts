@@ -2,27 +2,21 @@
 // never produced anything, and the rotation read that as the vendor failing: it announced "produced nothing;
 // the other model takes it", started the other model, and put a permission card on the screen for work that had
 // just been called off (R27 session).
-import { existsSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { adapterOf, observeMany, untilEvent, type WorkerAdapter, type WorkerEvent } from '../evals/kit.js';
 import type { Booted } from './boot.js';
 import type { Stamped } from '../core/events.js';
-import { err, ok, type Result } from '../core/result.js';
+import { err, type Result } from '../core/result.js';
 import type { TaskRunner } from './tasks.js';
 import { SCRIPTED } from '../evals/scripted.js';
 import { WARMING } from '../workers/pool.js';
 import { isStartingRow } from '../core/words.js';
 import type { AdapterId, RouteControls } from '../workers/adapter.js';
 import { NO_MID_TURN_STOP } from './pause-hold.js';
-import type { Rung } from './ladder.js';
-import { bootWithoutOwnCalls } from './own-calls-fixture.js';
 import { board } from './task-fixture.js';
 import { taskStopReason } from './task-stop.js';
 
 const LEG_MS = 60;
-/** Long enough for a lease to be taken and `task.started` to be on the bus, short enough to stay a unit test. */
-const TICK_MS = 5;
-const WAIT_TICKS = 200;
 
 /** A worker that starts, says nothing, and ends — what a stopped worker looks like from the outside. Two of
  *  them, because a rotation with nowhere to rotate to proves nothing: the second is the model the killed task
@@ -228,138 +222,5 @@ describe('a live worker asked to stop', () => {
     await killedRun(b, runner, 'stopped by Briefy: its early review no longer wanted');
     await b.stop();
     expect(endings(seen)).toEqual(['stopped by Briefy: its early review no longer wanted']);
-  });
-});
-
-/** The supervisor's expansion when one thing is left open — the pre-start card's own source (`spec-expand.ts oneCard`). */
-const ASKING = JSON.stringify({ accept: [], questions: [{ ask: 'which store does the list live in?', assume: 'the default one' }] });
-
-/** A one-rung ladder: the expansion asks one question, the coverage pass adds nothing. `before` runs ahead of the
- *  expansion's answer — where a kill that lands mid-call, with no card up yet to take down, lands. */
-const askingRung = (before: () => void = () => undefined): Rung => {
-  let calls = 0;
-  return {
-    name: 'cheapest',
-    ask: () => {
-      calls += 1;
-      if (calls === 1) before();
-      return Promise.resolve(ok(calls === 1 ? ASKING : '{}'));
-    },
-  };
-};
-
-type Asking = { readonly b: Booted; readonly seen: readonly Stamped[]; readonly runner: TaskRunner };
-
-/** The two silent models under a supervisor that asks before the task starts — what the owner's task #2 had. Below
- *  full-auto, where a new folder starts (the owner, 2026-12-04) and nobody is asked before a start (`never.ts nobodyAskedFor`). */
-const twoSilentAsking = async (rung: Rung, adapters: readonly WorkerAdapter[] = [silent('raw-openai'), silent('raw-ollama')]): Promise<Asking> => {
-  const b = await bootWithoutOwnCalls({ adapters, supervisor: [rung], dial: 'auto-edits' });
-  if (!b.runner) throw new Error('no runner');
-  const seen: Stamped[] = [];
-  b.bus.subscribe((e) => {
-    seen.push(e);
-  });
-  return { b, seen, runner: b.runner };
-};
-
-/** Task 1 run until its spec's card is up; its run, still going. In a box, so awaiting this does not await the run. */
-const onCard = async (a: Asking): Promise<{ readonly run: ReturnType<TaskRunner['run']> }> => {
-  const asked = untilEvent(a.b, (e) => e.type === 'question.asked' && e.taskId === '1');
-  const run = a.runner.run('1', 'do a thing', 'implement');
-  await asked;
-  return { run };
-};
-
-/** A task on its pre-start card with its worker warming: a kill now stops a worker that is starting. */
-const warmingOnCard = async (): Promise<{ readonly a: Asking; readonly running: ReturnType<TaskRunner['run']> }> => {
-  const a = await twoSilentAsking(askingRung());
-  const { run: running } = await onCard(a);
-  if (!a.seen.some((e) => e.type === 'pool.state' && e.state === 'warming')) await untilEvent(a.b, (e) => e.type === 'pool.state' && e.state === 'warming');
-  return { a, running };
-};
-
-/** A kill that landed before the line was sized: no worker was asked for, so the row ends as a queued one. */
-const QUEUED = { end: 'killed by you while queued', warmed: 0 } as const;
-
-/** What a task stopped before it ran a leg must leave: one end, the kill's, and no spec written after it. `warmed` is
- *  how many workers it was allowed to warm — none before the line is sized, one after (S205). */
-const endedOnce = async (a: Asking, running: Promise<unknown>, { end, warmed }: { readonly end: string; readonly warmed: number } = QUEUED): Promise<void> => {
-  await running;
-  // The row's last word is the kill, not the spec the compile would have written over it.
-  expect(board(a.b.store, '1')).toMatchObject({ state: 'failed', summary: end, lastAction: '' });
-  await a.b.stop();
-  expect(endings(a.seen)).toEqual([end]);
-  expect(a.seen.filter((e) => e.type === 'task.compiled')).toHaveLength(0);
-  expect(a.seen.filter((e) => e.type === 'task.started')).toHaveLength(0);
-  expect(a.seen.filter((e) => e.type === 'pool.state' && e.state === 'warming')).toHaveLength(warmed);
-  expect(a.seen.filter((e) => e.type === 'task.alert' && e.detail === WARMING)).toHaveLength(warmed);
-};
-
-// The owner's run (2026-09-16, task #2): the task was queued with its pre-start card up; `/kill 2` took the card
-// down and failed the row "killed by you while queued" — and then the compile the card was holding went on.
-// `task.compiled`, the pool asked to warm a worker, and a second `task.failed`: "stopped while its worker was
-// starting". Two ends for one task, a worker booted for a dead one, and the row's last word decided by whichever
-// landed last. Since S205 the worker starts once the line is sized, while the spec (and its card) is still being
-// written, so a kill under the card stops a worker that is starting — the same end as `a task you killed` above.
-describe('a task killed while it compiled', () => {
-  it('with its pre-start card up: ends once, as a worker stopped while starting — no spec written after it, the card taken down', async () => {
-    const { a, running } = await warmingOnCard();
-    const question = a.b.asker.pending()[0]?.questionId ?? '';
-    const killed = a.runner.kill('1');
-    expect(killed.ok && killed.value).toContain('its worker was still starting');
-    expect(board(a.b.store, '1')).toMatchObject({ stopRevision: 1, stopReason: 'stopped from the board' });
-    expect(a.b.asker.answer(question, 'use the default store')).toBe(false);
-    expect(a.b.asker.pending()).toEqual([]);
-    await endedOnce(a, running, { end: 'killed by you: stopped while its worker was starting', warmed: 1 });
-  });
-
-  it('keeps the checkout and branch its worker was given on its row, so the sweep can give them back', async () => {
-    const { a, running } = await warmingOnCard();
-    a.runner.kill('1');
-    await running;
-    // Developer drive, 2026-12-10: a review stopped 0.3 s into its start was parked in a checkout and on a branch its
-    // row never named, and both stayed in the developer's repo after everything else was swept.
-    const row = board(a.b.store, '1'), kept = existsSync(row?.worktree ?? '');
-    await a.b.stop();
-    expect(row?.state).toBe('failed');
-    expect(row?.branch ?? '').not.toBe('');
-    expect(kept).toBe(true);
-  });
-
-  it('while the supervisor was still expanding the line: no card goes up for it, and it ends the same once', async () => {
-    let a: Asking | null = null;
-    a = await twoSilentAsking(askingRung(() => a?.runner.kill('1')));
-    const running = a.runner.run('1', 'do a thing', 'implement');
-    await endedOnce(a, running);
-    // A card for a row already closed would have stood for the whole of the ask's wait, with nobody waiting on it.
-    expect(a.seen.filter((e) => e.type === 'question.asked')).toHaveLength(0);
-    expect(a.b.asker.pending()).toEqual([]);
-  });
-});
-
-// The review of task #695: since S205 the compile outlives the run's first leg, and only a kill stopped it. A run that
-// ended any other way — here the watch stops a worker whose first leg spent past the task budget, while the card holds
-// the spec — left the compile going, and the card's answer then wrote the spec over the ended row and said
-// `task.compiled` after its `task.failed`.
-const SPENT: WorkerEvent = { type: 'usage', usage: { input: 50_000_000, output: 0, cacheRead: 0, cacheWrite: 0 }, contextTokens: 0, costUsd: 0, window: 200_000, model: null };
-const spender = adapterOf(
-  () =>
-    async function* send(): AsyncGenerator<WorkerEvent> {
-      yield await Promise.resolve(SPENT);
-    },
-  { ...SCRIPTED, id: 'raw-openai' },
-);
-
-describe('a task whose run ended while its spec was written', () => {
-  it('keeps the row as the run left it once the card is answered: no spec written, no `task.compiled`', async () => {
-    const a = await twoSilentAsking(askingRung(), [spender]);
-    expect((await (await onCard(a)).run).ok).toBe(false);
-    const ended = board(a.b.store, '1');
-    expect([ended?.state, ended?.summary]).toEqual(['failed', expect.stringContaining('over the task budget')]);
-    expect(a.b.asker.answer(a.b.asker.pending()[0]?.questionId ?? '', 'the default one')).toBe(true);
-    for (let i = 0; i < WAIT_TICKS && !a.seen.some((e) => e.type === 'task.compiled'); i += 1) await new Promise((r) => setTimeout(r, TICK_MS));
-    expect(board(a.b.store, '1')).toMatchObject({ state: 'failed', lastAction: ended?.lastAction, brief: ended?.brief });
-    expect(a.seen.filter((e) => e.type === 'task.compiled')).toHaveLength(0);
-    await a.b.stop();
   });
 });

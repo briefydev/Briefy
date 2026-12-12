@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 // Review-family tests exercise the real task filing and completion path without a signed-in CLI.
-import { DEFAULT_CONFIG, type OwnCallsWord } from '../core/config.js';
 import type { Mode } from '../core/intent.js';
 import { ok } from '../core/result.js';
 import type { Rung } from './ladder.js';
@@ -31,15 +30,13 @@ const placedAnswer = (h: ReviewHarness['h'], id: string, text: string, place: An
   }
   return { kind: 'report', summary: place === 'summary' ? text : 'reviewed', notes: place === 'notes' ? text : place === 'earlier' ? 'The test was in my previous message as JSON.' : '' };
 };
-export const reviewerHarness = (o: { readonly word: OwnCallsWord; readonly answer: string | ((prompt: string) => string); readonly answerIn?: AnswerPlace; readonly failure?: string; readonly model?: string; readonly reviewer?: string }): ReviewHarness => {
+export const reviewerHarness = (o: { readonly answer: string | ((prompt: string) => string); readonly answerIn?: AnswerPlace; readonly failure?: string; readonly model?: string; readonly reviewer?: string }): ReviewHarness => {
   const h = recordedHarness();
   const starts: Started[] = [];
   const asked: string[] = [];
   const answer = (prompt: string): string => typeof o.answer === 'string' ? o.answer : o.answer(prompt);
   const rung: Rung = { name: 'review-cli:model-b', ask: (prompt) => { asked.push(prompt); return Promise.resolve(ok(answer(prompt))); } };
   const job: ReviewHarness['job'] = {
-    folder: '/r',
-    config: () => ({ ...DEFAULT_CONFIG, ownCalls: { '/r': o.word } }),
     wrote: 'writer-cli:model-a',
     session: {
       store: h.store, bus: h.bus,
@@ -55,12 +52,11 @@ export const reviewerHarness = (o: { readonly word: OwnCallsWord; readonly answe
   return { h, job, rung, starts, asked };
 };
 
-/** Assert real recorded calls and every filed session's role and writer exclusion in one place. */
-export const assertReviewRoute = (r: ReviewHarness, word: OwnCallsWord, count: number, prompt?: string): void => {
-  expect(r.asked).toHaveLength(word === 'off' ? count : 0);
-  expect(r.starts).toHaveLength(word === 'on' ? count : 0);
-  expect(r.starts.map((s) => [s.mode, s.against])).toEqual(Array.from({ length: word === 'on' ? count : 0 }, () => ['review', 'writer-cli:model-a']));
-  if (prompt !== undefined) expect(word === 'on' ? r.starts[0]?.line : r.asked[0]).toContain(prompt);
+/** Assert every filed session's role and writer exclusion in one place, and that no direct call was made. */
+export const assertReviewRoute = (r: ReviewHarness, count: number, prompt?: string): void => {
+  expect(r.asked).toHaveLength(0);
+  expect(r.starts.map((s) => [s.mode, s.against])).toEqual(Array.from({ length: count }, () => ['review', 'writer-cli:model-a']));
+  if (prompt !== undefined) expect(r.starts[0]?.line).toContain(prompt);
 };
 
 /** A short job a worker had when the daemon stopped: a restart ends and replays only these; one no worker took is kept. */

@@ -7,7 +7,6 @@ import { err, ok, type Result } from '../core/result.js';
 import type { Gh } from './gh.js';
 import type { StartTask } from '../tools/types.js';
 import { bootHarness } from './fixture.js';
-import { ownCallsConfig } from './own-calls-fixture.js';
 import { bareOrigin } from './task-fixture.js';
 import { commitFiles, fixtureRepo, gitSync, headSha } from '../workers/fixture.js';
 import { batches, createPrReviews, filesIn, reviewPr, type Foreign } from './pr-review.js';
@@ -64,7 +63,7 @@ const rung = { name: 'plan-session:model-b', ask: (): Promise<Result<string, str
 
 /** The watch on, looking twice: the second look must find nothing new to do. */
 const lookedTwice = async (o: { readonly gh: Gh; readonly cwd: string; readonly h: ReturnType<typeof bootHarness>; readonly start: StartTask }): Promise<ReturnType<typeof createPrReviews>> => {
-  const reviews = createPrReviews({ gh: o.gh, cwd: o.cwd, folder: o.cwd, config: () => ownCallsConfig(o.cwd), store: o.h.store, bus: o.h.bus, repo: o.cwd, rungs: () => [rung], start: o.start, on: () => Promise.resolve(true), everyMs: 3_600_000, auto: () => true, asker: o.h.asker });
+  const reviews = createPrReviews({ gh: o.gh, cwd: o.cwd, folder: o.cwd, store: o.h.store, bus: o.h.bus, repo: o.cwd, rungs: () => [rung], start: o.start, on: () => Promise.resolve(true), everyMs: 3_600_000, auto: () => true, asker: o.h.asker });
   await reviews.tick();
   await reviews.tick();
   return reviews;
@@ -86,9 +85,9 @@ describe('a diff, read for review', () => {
 });
 
 describe('a PR Briefy did not open', () => {
-  it.each(['off', 'on'] as const)('%s: gets a review on its head: a line comment with a one-click fix, the rest in the summary', async (word) => {
+  it('gets a review on its head: a line comment with a one-click fix, the rest in the summary', async () => {
     const { gh, posted } = fakeGh();
-    const r = reviewerHarness({ word, answer: (prompt) => prompt.includes('You check the findings') ? '{"tests":[]}' : ANSWER });
+    const r = reviewerHarness({ answer: (prompt) => prompt.includes('You check the findings') ? '{"tests":[]}' : ANSWER });
     const said = await reviewPr({ gh, cwd: '/r', rungs: () => [r.rung], job: r.job }, PR);
     expect(said.ok && said.value).toBe('reviewed PR #7 — 2 findings, 1 on its lines · no must-fix could be written as a test');
     const review = posted.map((p) => posting.parse(p))[0];
@@ -100,16 +99,14 @@ describe('a PR Briefy did not open', () => {
     expect(review.body).toContain('| File | What changed |\n|---|---|\n| `src/a.ts` | b is 3; c added |');
     expect(review.body).toContain('`src/a.ts:40` — a far line');
     expect(review.body).toContain('@briefy fix');
-    assertReviewRoute(r, word, 2);
-    if (word === 'on') {
-      expect(r.starts[0]?.line).toContain('PR #7 by someone');
-      expect(r.starts.map((s) => taskIn(r.h.store, s.id)?.inputState?.head)).toEqual(['abc123', 'abc123']);
-      expect(r.starts.map((s) => s.from)).toEqual(['', '']);
-    }
+    assertReviewRoute(r, 2);
+    expect(r.starts[0]?.line).toContain('PR #7 by someone');
+    expect(r.starts.map((s) => taskIn(r.h.store, s.id)?.inputState?.head)).toEqual(['abc123', 'abc123']);
+    expect(r.starts.map((s) => s.from)).toEqual(['', '']);
   });
 
-  it('on: its review and proof rows are named for the PR, never drawn as the reviewer’s prompt (#2931)', async () => {
-    const r = reviewerHarness({ word: 'on', answer: (prompt) => prompt.includes('You check the findings') ? '{"tests":[]}' : prompt.includes('PR #7') ? ANSWER : '{"summary":"safe","files":[],"findings":[]}' });
+  it('its review and proof rows are named for the PR, never drawn as the reviewer’s prompt (#2931)', async () => {
+    const r = reviewerHarness({ answer: (prompt) => prompt.includes('You check the findings') ? '{"tests":[]}' : prompt.includes('PR #7') ? ANSWER : '{"summary":"safe","files":[],"findings":[]}' });
     await reviewPr({ gh: fakeGh().gh, cwd: '/r', rungs: () => [], job: r.job }, { ...PR, title: 'divide things by the configured   rate and round each share down' });
     await reviewPr({ gh: fakeGh().gh, cwd: '/r', rungs: () => [], job: r.job }, { ...PR, number: 8, title: '  ' });
     const named = r.starts.map((s) => {
@@ -122,10 +119,10 @@ describe('a PR Briefy did not open', () => {
     expect(named).toEqual([{ name: long, said: ['task.created', `task.renamed=${long}`] }, { name: proof, said: ['task.created', `task.renamed=${proof}`] }, { name: 'Review PR #8', said: ['task.created', 'task.renamed=Review PR #8'] }]);
   });
 
-  it('on: keeps the two-PR cap per look, joins overlapping looks, and reviews each head once without an API ladder', async () => {
-    const r = reviewerHarness({ word: 'on', answer: '{"summary":"safe","files":[],"findings":[]}' });
+  it('keeps the two-PR cap per look, joins overlapping looks, and reviews each head once without an API ladder', async () => {
+    const r = reviewerHarness({ answer: '{"summary":"safe","files":[],"findings":[]}' });
     const { gh, posted } = fakeGh([PR, { ...PR, number: 8 }, { ...PR, number: 9 }]);
-    const reviews = createPrReviews({ ...r.job.session, gh, cwd: '/r', folder: '/r', repo: '/r', rungs: () => [], on: () => Promise.resolve(true), config: r.job.config, auto: () => true, asker: r.h.asker });
+    const reviews = createPrReviews({ ...r.job.session, gh, cwd: '/r', folder: '/r', repo: '/r', rungs: () => [], on: () => Promise.resolve(true), auto: () => true, asker: r.h.asker });
     try {
       const first = reviews.tick();
       expect(reviews.tick()).toBe(first);
@@ -140,16 +137,16 @@ describe('a PR Briefy did not open', () => {
     } finally { reviews.stop(); }
   });
 
-  it.each(['failed', 'malformed', 'unposted'] as const)('on: retries a %s review on later looks and after restart, completing only once posted', async (failure) => {
+  it.each(['failed', 'malformed', 'unposted'] as const)('retries a %s review on later looks and after restart, completing only once posted', async (failure) => {
     let retry = true;
-    const r = reviewerHarness({ word: 'on', answer: () => retry && failure === 'malformed' ? '{}' : '{"summary":"safe","files":[],"findings":[]}' });
+    const r = reviewerHarness({ answer: () => retry && failure === 'malformed' ? '{}' : '{"summary":"safe","files":[],"findings":[]}' });
     const fake = fakeGh();
     const gh: Gh = (cwd, args) => retry && failure === 'unposted' && args.includes('--input') ? Promise.resolve(err('posting unavailable')) : fake.gh(cwd, args);
     const start: StartTask = (...args) => {
       if (retry && failure === 'failed') r.h.bus.emit({ type: 'task.failed', taskId: args[0], message: 'reviewer unavailable' });
       else r.job.session.start(...args);
     };
-    const watch = () => createPrReviews({ ...r.job.session, start, gh, cwd: '/r', folder: '/r', repo: r.h.repo, rungs: () => [r.rung], on: () => Promise.resolve(true), config: r.job.config, auto: () => true, asker: r.h.asker });
+    const watch = () => createPrReviews({ ...r.job.session, start, gh, cwd: '/r', folder: '/r', repo: r.h.repo, rungs: () => [r.rung], on: () => Promise.resolve(true), auto: () => true, asker: r.h.asker });
     let reviews = watch();
     try {
       await reviews.tick();

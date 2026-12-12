@@ -1,5 +1,6 @@
-// The handover a context at its ceiling ends in (R15, g22): checkpoint, then a fresh session on that checkpoint — never
-// compaction, and never the same session growing on. It sits apart from `tasks.ts` because that file is at its line
+// The handover a switch ends in (R15, g22): a `/switch`, a served model that changed under the task, a poisoned
+// trajectory, or a session that stopped answering — checkpoint, then a fresh session on that checkpoint. A full context
+// is not one: the worker's CLI compacts its own session. It sits apart from `tasks.ts` because that file is at its line
 // cap (R6), the same trade `parking.ts` made: the runner decides *when* a task rotates, and this is what one rotation is.
 //
 // Three things it holds to, each a way the old rotation let a task down:
@@ -22,8 +23,6 @@ import { switchedLease } from './task-routing.js';
 import { inCheckout, workNow } from './work-now.js';
 
 type Deps = { readonly o: TaskRunnerOptions; readonly active: Map<string, Leased> };
-
-const MINUTE_MS = 60_000;
 
 /** The checkout as a session left it — its HEAD, and its files as `/done` would commit them (`work-now.ts workNow`),
  *  one git tree: what a session that got work done moves, and one the vendor stalled on leaves where it was. The tree
@@ -61,24 +60,13 @@ export const sentBack = (p: Pick<Progress, 'line' | 'prev'>, r: Pick<Leg, 'outpu
 
 export const createRotation = ({ o, active }: Deps): Rotation => {
   const unsaved = new Map<string, Checkpoint>();
-  /** When each task's latest hand-overs were made, newest last (`KILL.quickRotations`). */
-  const handed = new Map<string, readonly number[]>();
-  /** The task's hand-overs with this one, and whether they came too fast: each inside `KILL.quickRotationMs` of the one
-   *  before. Too fast is said once and starts again: the pause it ends in is the person's to resume. */
-  const tooFast = (taskId: string): boolean => {
-    const at = [...(handed.get(taskId) ?? []), Date.now()].slice(-KILL.quickRotations);
-    const fast = at.length === KILL.quickRotations && at.every((t, i) => i === 0 || t - (at[i - 1] ?? 0) < KILL.quickRotationMs);
-    if (fast) handed.delete(taskId);
-    else handed.set(taskId, at);
-    return fast;
-  };
   /** The checkpoint on the row, or why it is not: what the store said. */
   const save = (taskId: string, cp: Checkpoint): Result<void, Error> => o.store.updateTask(taskId, { checkpoint: JSON.stringify(cp) });
   /** Each task's sessions in a row the clock replaced (`Paused.fresh`) with the checkout where the one before left it,
    *  and that checkout: a stalled session is charged as an ask, so no leg cap, budget or stuck-repeat kill ever reads
    *  it, and a vendor that stays down took a new one every turn limit for ever (review of #2690). Whether the session
    *  made a call or billed a request first is not read (`touched`, re-check of #2794): a vendor that answers once and
-   *  then stalls is just as down. A commit or a changed diff starts the count again; the bound, like `tooFast`, is a pause. */
+   *  then stalls is just as down. A commit or a changed diff starts the count again; the bound is a pause. */
   const stalled = new Map<string, { readonly n: number; readonly at: string }>();
   const silenced = async (p: Progress, paused: Paused): Promise<boolean> => {
     if (paused.fresh !== true) {
@@ -93,11 +81,8 @@ export const createRotation = ({ o, active }: Deps): Rotation => {
     return n >= KILL.silentSessions;
   };
   /** Why this hand-over starts no next session, or '' when it may. */
-  const halted = async (p: Progress, paused: Paused): Promise<string> => {
-    if (await silenced(p, paused)) return `${String(KILL.silentSessions)} sessions in a row${p.lease.model === null ? '' : ` on ${p.lease.model}`} stopped answering past the turn limit with nothing new in the checkout: the vendor is down or the worker never starts — /resume goes on from the checkpoint in its checkout`;
-    if (paused.fresh !== true && tooFast(p.taskId)) return `${String(KILL.quickRotations)} fresh workers in a row each filled their context within ${String(Math.round(KILL.quickRotationMs / MINUTE_MS))} min: the hand-over is not keeping it small — /resume goes on from the checkpoint, or split the task`;
-    return '';
-  };
+  const halted = async (p: Progress, paused: Paused): Promise<string> =>
+    (await silenced(p, paused)) ? `${String(KILL.silentSessions)} sessions in a row${p.lease.model === null ? '' : ` on ${p.lease.model}`} stopped answering past the turn limit with nothing new in the checkout: the vendor is down or the worker never starts — /resume goes on from the checkpoint in its checkout` : '';
   return {
     held: (taskId) => {
       const cp = unsaved.get(taskId);

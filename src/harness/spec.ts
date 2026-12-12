@@ -12,7 +12,6 @@
 // -l 5000 … | grep root` failed three rounds on a port macOS holds, and a build that was green failed with it. A
 // line is prose now, read by the worker, the tester and the reviewer; what proves the work is the repo's own checks
 // (`harness/checks.ts`), and a `Check:` line an older brief still carries is read past.
-import { z } from 'zod';
 import { SPEC } from '../core/budgets.js';
 import { EVIDENCE_RULE } from '../core/worker-instructions.js';
 import { briefLines, frameBriefLine, SPEC_HEAD, type Mode } from '../core/intent.js';
@@ -24,11 +23,6 @@ import type { DeclaredCheck } from './checks.js';
  *  writes a failing test for, what the reviewer reads the diff against — never a command the verifier runs. */
 export type Acceptance = { readonly when: string; readonly shall: string };
 
-/** What a model's answer may contribute to this shape, in the one spelling every call that writes into it parses
- *  by (R7): the expansion (`spec-expand.ts`), its coverage pass, and the re-derivation an answer triggers
- *  (`spec-answered.ts`). A cap written here and nowhere else cannot come to mean two lengths. */
-export const clauseSchema = z.string().min(1).max(SPEC.lineChars);
-export const acceptedSchema = z.object({ when: clauseSchema, shall: clauseSchema });
 
 /** The six parts. Scope is three fields because it is three things a worker asks: which files, what does this
  *  already look like here, and what must I leave alone. */
@@ -282,7 +276,7 @@ const reportCriterion = (a: Acceptance): Acceptance =>
   a.shall.startsWith(REPORT_ON) ? a : { when: 'this investigation is done', shall: `${REPORT_ON}${earsLine(a)}` };
 
 /** The floor and model additions assess the build contract; neither makes an investigation fulfil it. */
-export const investigationSpec = (spec: Spec, mode: Mode): Spec => mode === 'investigate' ? {
+const investigationSpec = (spec: Spec, mode: Mode): Spec => mode === 'investigate' ? {
   ...spec,
   acceptance: [{ when: 'this investigation is done', shall: REPORT }, ...spec.acceptance.filter((a) => a.shall !== REPORT).map(reportCriterion)],
   omissions: spec.omissions.map(reportCriterion),

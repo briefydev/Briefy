@@ -1,11 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setEndpoints, type AuthStatus } from './auth.js';
-import { answersOnOf, candidates, forOwnPrompts, legacyCandidates, spentOn, unavailableCliChats, unsealed, type Candidate, type CandidateContext } from './index.js';
+import { answersOnOf, candidates, legacyCandidates, spentOn, unavailableCliChats, type CandidateContext } from './index.js';
 import { EMPTY_CATALOG, setCatalog } from './catalog.js';
 import { offlineCandidate } from './offline.js';
-import { chosenFirst, quickest, rungsOf } from '../harness/ladder.js';
-import type { Once } from '../harness/answerer.js';
-import { DEFAULT_CONFIG, ownCallsInWorkers, ownCallsKept, readConfig } from '../core/config.js';
+import { readConfig } from '../core/config.js';
 import { err, ok } from '../core/result.js';
 import * as threads from './codex-thread.js';
 import * as app from './codex-app.js';
@@ -48,7 +46,6 @@ const withoutNativeProfile = () => {
 
 describe('own-login chat candidates', () => {
   withoutNativeProfile();
-  const enabled = (): boolean => ownCallsInWorkers({ ...DEFAULT_CONFIG, ownCalls: { '/repo': 'on' } }, '/repo');
 
   // 2026-11-27: the list held the CLIs alone, so a key that was on had no row anywhere (the owner: "why dont i see
   // claude api key option"). A key's models now stand beside the CLIs, and so does a local model.
@@ -57,7 +54,7 @@ describe('own-login chat candidates', () => {
     const connect = vi.spyOn(app, 'warmServer').mockResolvedValue(err('stand-in connection'));
     const released = vi.spyOn(app, 'releaseServer');
     const toolOwner = () => 'this-is-the-fronts-turn-owner-capability';
-    const out = candidates(auth({ sessionLogin: true, codexLogin: true, nativeCodex: err('unused login'), responsesKey: 'test-key', ollamaModels: ['local'] }), { ...ctx, prefix: 'front instructions', ownCalls: enabled, cliBin: () => '/installed/codex', toolOwner });
+    const out = candidates(auth({ sessionLogin: true, codexLogin: true, nativeCodex: err('unused login'), responsesKey: 'test-key', ollamaModels: ['local'] }), { ...ctx, prefix: 'front instructions', cliBin: () => '/installed/codex', toolOwner });
     expect(out[0]?.id).toBe('codex-native-thread:cli');
     expect([...new Set(out.slice(1).map((c) => `${c.id.split(':')[0] ?? ''} ${c.quota}`))]).toEqual(['openai-api api', 'ollama local']);
     const onKey = out.filter((c) => c.quota === 'api');
@@ -65,9 +62,9 @@ describe('own-login chat candidates', () => {
     expect(onKey.map((c) => workerOfFront(c.id)?.split(':')[0])).toEqual(onKey.map(() => 'raw-openai'));
     expect(workerOfFront('ollama:local')).toBe('raw-ollama:local');
     // Each key by itself: none, one vendor's, the other's — and a scripted login lists none of them.
-    const listed = (status: Parameters<typeof auth>[0]): readonly string[] => [...new Set(candidates(auth(status), { ...ctx, ownCalls: enabled }).map((c) => c.id.split(':')[0] ?? ''))];
+    const listed = (status: Parameters<typeof auth>[0]): readonly string[] => [...new Set(candidates(auth(status), { ...ctx }).map((c) => c.id.split(':')[0] ?? ''))];
     expect([listed({}), listed({ messagesKey: 'test-key' }), listed({ messagesKey: 'test-key', responsesKey: 'test-key' }), listed({ messagesKey: 'test-key', scripted: true })]).toEqual([[], ['anthropic-api'], ['openai-api', 'anthropic-api'], []]);
-    expect(candidates(auth({ messagesKey: 'test-key' }), { ...ctx, ownCalls: enabled }).map((c) => workerOfFront(c.id)?.split(':')[0])[0]).toBe('claude-code-key');
+    expect(candidates(auth({ messagesKey: 'test-key' }), { ...ctx }).map((c) => workerOfFront(c.id)?.split(':')[0])[0]).toBe('claude-code-key');
     expect(open).not.toHaveBeenCalled();
     expect(connect).not.toHaveBeenCalled();
     const candidate = out[0];
@@ -89,21 +86,19 @@ describe('own-login chat candidates', () => {
     expect(released).toHaveBeenCalledExactlyOnceWith(owner);
   });
 
-  it('offers the cached installed plan CLI with own calls on, the switch on or off, without a login probe or process during listing', async () => {
+  it('offers the cached installed plan CLI without a login probe or process during listing', async () => {
     const installed = vi.spyOn(bins, 'onPathAsync').mockResolvedValue('/installed/claude');
     const planBin = vi.fn(() => '/installed/claude');
-    expect(claudeBinaryCandidates({ ...ctx, ownCalls: () => false, planBin })).toEqual([]);
-    expect(planBin).not.toHaveBeenCalled();
-    const rows = candidates(auth({}), { ...ctx, ownCalls: enabled, planBin });
+    const rows = candidates(auth({}), { ...ctx, planBin });
     expect(rows.map(({ id, model, quota, sealed }) => ({ id, model, quota, sealed }))).toEqual([{ id: 'claude-binary:cli', model: 'default', quota: 'plan', sealed: null }]);
     expect(planBin).toHaveBeenCalledOnce();
     expect(installed).not.toHaveBeenCalled();
     // The installed CLI holds its own login: its row is not behind the plan-chat switch (the owner, 2026-11-19).
-    expect(candidates(auth({}), { ...ctx, ownCalls: enabled, planChat: () => false, planBin }).map((r) => r.id)).toEqual(['claude-binary:cli']);
+    expect(candidates(auth({}), { ...ctx, planChat: () => false, planBin }).map((r) => r.id)).toEqual(['claude-binary:cli']);
     // A row for each model its sign-in lists (the owner, 2026-11-23: "i cant see claude models to select"): the same
     // installed CLI, and for a role that spawns, that CLI's worker on that model. Its own row still names none.
     setCatalog({ at: '2026-11-23', families: { 'claude-session': ['claude-opus-5-5', 'claude-sonnet-5-5'] } });
-    const listed = claudeBinaryCandidates({ ...ctx, ownCalls: enabled, planBin });
+    const listed = claudeBinaryCandidates({ ...ctx, planBin });
     setCatalog(EMPTY_CATALOG);
     expect(listed.map(({ id, short, quota }) => ({ id, short, quota }))).toEqual([{ id: 'claude-binary:cli', short: 'Claude Code · installed CLI', quota: 'plan' }, { id: 'claude-binary:claude-opus-5-5', short: 'opus-5-5', quota: 'plan' }, { id: 'claude-binary:claude-sonnet-5-5', short: 'sonnet-5-5', quota: 'plan' }]);
     expect(listed.map((c) => workerOfFront(c.id))).toEqual([null, 'claude-code:claude-opus-5-5', 'claude-code:claude-sonnet-5-5']);
@@ -111,8 +106,8 @@ describe('own-login chat candidates', () => {
     expect(new Set(listed.map((c) => [c.signIn?.command, ...(c.signIn?.args ?? [])].join(' ')))).toEqual(new Set(['claude auth login']));
     expect(rowOfWorker(listed, 'claude-code:claude-sonnet-5-5')).toBe('claude-binary:claude-sonnet-5-5');
     expect(rowOfWorker(listed, 'claude-code:claude-fable-5-2')).toBe('claude-binary:cli');
-    expect(candidates(auth({ sessionLogin: true, codexLogin: true, nativeCodex: err('unused login') }), { ...ctx, ownCalls: enabled })).toEqual([]);
-    expect(candidates(auth({ scripted: true }), { ...ctx, ownCalls: enabled, cliBin: () => '/installed/codex' })).toEqual([]);
+    expect(candidates(auth({ sessionLogin: true, codexLogin: true, nativeCodex: err('unused login') }), { ...ctx })).toEqual([]);
+    expect(candidates(auth({ scripted: true }), { ...ctx, cliBin: () => '/installed/codex' })).toEqual([]);
     const unavailable = await unavailableCliChats();
     expect(unavailable).toContain('Claude Code — unavailable: CLI not installed');
     expect(await unavailableCliChats(rows.map((r) => r.id))).toContain('Claude Code — available: installed CLI · your plan');
@@ -121,26 +116,21 @@ describe('own-login chat candidates', () => {
     expect(unavailable).not.toMatch(/gemini|antigravity|qwen/iu);
   });
 
-  it('keeps switch-off rows byte-identical and exposes keep choices without removing the installed destination', () => {
+  it('keeps a kept chat’s rows apart from the installed destinations, listing them without a process', () => {
     const open = vi.spyOn(threads, 'codexThreadProvider');
     const connect = vi.spyOn(app, 'warmServer');
     const installed = vi.fn(() => '/installed/codex');
     const acpBin = vi.fn(() => '/installed/agent');
     const planBin = vi.fn(() => '/installed/claude');
     const status = auth({ sessionLogin: true, codexLogin: true, responsesKey: 'test-key', messagesKey: 'test-key', nativeCodex: ok({ command: 'fixture-sign-in', args: [] }), ollamaModels: ['local'] });
-    const rows = (context: CandidateContext): string => JSON.stringify(candidates(status, context));
-    const before = rows(ctx);
-    // A folder that said off; own calls are on by default since the owner's decision 1 (2026-11-16).
-    expect(rows({ ...ctx, ownCalls: () => ownCallsInWorkers(ownCallsKept(DEFAULT_CONFIG, '/repo', 'off'), '/repo'), cliBin: installed, acpBin, planBin })).toBe(before);
-    const legacy = legacyCandidates(status, { ...ctx, ownCalls: enabled, cliBin: installed, acpBin, planBin });
-    expect(JSON.stringify(legacy)).toBe(before);
+    const legacy = legacyCandidates(status, { ...ctx, cliBin: installed, acpBin, planBin });
     expect(installed).not.toHaveBeenCalled();
     expect(acpBin).not.toHaveBeenCalled();
     expect(planBin).not.toHaveBeenCalled();
     expect([...new Set(legacy.map((c) => c.id.split(':')[0]))]).toEqual(['openai-api', 'anthropic-api', 'claude-session', 'codex-thread', 'codex-native-thread', 'ollama']);
     expect(legacy.some((c) => c.id === 'ollama:local')).toBe(true);
     const legacyIds = new Set(legacy.map((c) => c.id));
-    const destinations = candidates(status, { ...ctx, ownCalls: enabled, cliBin: installed, acpBin, planBin }).filter((c) => !legacyIds.has(c.id));
+    const destinations = candidates(status, { ...ctx, cliBin: installed, acpBin, planBin }).filter((c) => !legacyIds.has(c.id));
     expect(destinations.map((c) => c.id)).toEqual(['codex-native-thread:cli', 'acp:cursor', 'acp:copilot', 'claude-binary:cli']);
     expect(open).not.toHaveBeenCalled();
     expect(connect).not.toHaveBeenCalled();
@@ -213,7 +203,7 @@ describe('installed ACP chat', () => {
     lookup.mockResolvedValue('/installed/copilot');
     await cli.ready();
     expect(lookup.mock.calls).toEqual([['agent'], ['copilot'], ['copilot']]);
-    const rows = candidates(auth({}), { ...ctx, ownCalls: () => true, acpBin: cli.binary });
+    const rows = candidates(auth({}), { ...ctx, acpBin: cli.binary });
     expect(rows.map((c) => [c.id, c.quota, c.sealed])).toEqual([['acp:cursor', 'plan', null], ['acp:copilot', 'plan', null]]);
     const unavailable = await unavailableCliChats(rows.map((c) => c.id));
     expect(unavailable).toContain('Cursor — available: installed CLI · your plan');
@@ -225,7 +215,7 @@ describe('installed ACP chat', () => {
   it.each([['cursor', '/installed/agent', ['acp']], ['copilot', '/installed/copilot', ['--acp']]])('streams %s before prompt completion, hands only the private file to MCP and cleans up', async (front, bin, args) => {
     const cli = acpProcess();
     let owner = OWNER;
-    const row = candidates(auth({}), { ...ctx, cwd: process.cwd(), prefix: 'front instructions', ownCalls: () => true, acpBin: (id) => id === front ? bin : null, toolOwner: () => owner })[0];
+    const row = candidates(auth({}), { ...ctx, cwd: process.cwd(), prefix: 'front instructions', acpBin: (id) => id === front ? bin : null, toolOwner: () => owner })[0];
     if (row === undefined) throw new Error('missing candidate');
     const provider = row.open();
     expect(cli.spawn).not.toHaveBeenCalled();
@@ -394,8 +384,8 @@ describe('installed ACP chat', () => {
     await provider.close();
   });
 
-  it.each(THEMES.flatMap((theme) => [80, 120].map((columns) => ({ theme, columns }))))('draws the installed binary only when enabled, including with motion ($theme, $columns)', ({ theme, columns }) => {
-    const choices = candidates(auth({ sessionLogin: true, codexLogin: true, responsesKey: 'fixture-only', ollamaModels: ['fixture-local'] }), { ...ctx, ownCalls: () => false });
+  it.each(THEMES.flatMap((theme) => [80, 120].map((columns) => ({ theme, columns }))))('draws a kept chat’s rows without the installed binary, and the installed binary with motion ($theme, $columns)', ({ theme, columns }) => {
+    const choices = legacyCandidates(auth({ sessionLogin: true, codexLogin: true, responsesKey: 'fixture-only', ollamaModels: ['fixture-local'] }), ctx);
     const fronts = { ...frontList(), fronts: choices.map((c) => ({ id: c.id, model: c.model, short: c.short, mark: c.mark, quota: c.quota, priced: c.priced, selected: false })) };
     const base = frameInput({ fronts, size: { columns, rows: 40 }, look: { depth: '16', theme } });
     const frame = { ...base, ui: { ...base.ui, picking: true, pickFor: 0, pick: -1 } };
@@ -408,7 +398,7 @@ describe('installed ACP chat', () => {
     expect(text).toContain('fixture-local');
     expect(text).not.toContain('installed CLI');
     expect(choices.filter((c) => c.id.startsWith('claude-session:')).map((c) => c.short)).toEqual(['sonnet-5', 'opus-5-5', 'opus-5', 'fable-5', 'haiku-4-5']);
-    const enabled = candidates(auth({}), { ...ctx, ownCalls: () => true, cliBin: () => '/installed/codex', acpBin: () => '/installed/agent', planBin: () => '/installed/claude' });
+    const enabled = candidates(auth({}), { ...ctx, cliBin: () => '/installed/codex', acpBin: () => '/installed/agent', planBin: () => '/installed/claude' });
     const installed = { ...frame, fronts: { ...fronts, fronts: enabled.map((c) => ({ id: c.id, model: c.model, short: c.short, mark: c.mark, quota: c.quota, priced: c.priced, selected: false })) }, ui: { ...frame.ui, motion: true } };
     const drawn = renderGrid(compose(planFrame(installed), { cols: columns, rows: 40, ground: '' })).join('\n');
     expect(drawn).toMatch(/\d\. Claude Code\s+✳/u);
@@ -427,14 +417,14 @@ describe('installed ACP chat', () => {
 });
 
 describe('what one plan sign-in offers (R23: the dated session list, not the priced table)', () => {
-  it('defaults plan chat off where own calls are off: no plan-only candidates, and one setup line quoting the policy', async () => {
+  it('defaults a kept chat’s plan chat off: no plan-only candidates, and one setup line quoting the policy', async () => {
     const status = auth({ sessionLogin: true });
     const off = { prefix: ctx.prefix, cwd: ctx.cwd, tools: ctx.tools, dispatch: ctx.dispatch };
-    expect(candidates(status, off)).toEqual([]);
-    expect(candidates(status, { ...ctx, planChat: () => false })).toEqual([]);
-    // With own calls on the installed CLI's own row needs no switch (the owner, 2026-11-19).
-    expect(candidates(status, { ...off, ownCalls: () => true, planBin: () => '/installed/claude' }).map((c) => c.id)).toEqual(['claude-binary:cli']);
-    const choice = startingFront(candidates(status, off), null, { ownCalls: false, planLogin: true });
+    expect(legacyCandidates(status, off)).toEqual([]);
+    expect(legacyCandidates(status, { ...ctx, planChat: () => false })).toEqual([]);
+    // The installed CLI's own row needs no switch (the owner, 2026-11-19).
+    expect(candidates(status, { ...off, planBin: () => '/installed/claude' }).map((c) => c.id)).toEqual(['claude-binary:cli']);
+    const choice = startingFront(legacyCandidates(status, off), null, { keepChat: 'keep', planLogin: true });
     if (choice === null) throw new Error('no setup front');
     const provider = choice.candidate.open();
     const events = await collectAcp(provider.stream(acpRequest()));
@@ -448,14 +438,14 @@ describe('what one plan sign-in offers (R23: the dated session list, not the pri
 
   it('removes only Claude plan chat and preserves the order of keys, Codex login and local models', () => {
     const status = auth({ sessionLogin: true, messagesKey: 'fixture-only', responsesKey: 'fixture-only', codexLogin: true, ollamaModels: ['local'] });
-    const on = candidates(status, ctx).map((c) => c.id);
-    const off = candidates(status, { ...ctx, planChat: () => false }).map((c) => c.id);
+    const on = legacyCandidates(status, ctx).map((c) => c.id);
+    const off = legacyCandidates(status, { ...ctx, planChat: () => false }).map((c) => c.id);
     expect(off).toEqual(on.filter((id) => !id.startsWith('claude-session:')));
     expect([...new Set(off.map((id) => id.split(':')[0]))]).toEqual(['openai-api', 'anthropic-api', 'codex-thread', 'ollama']);
   });
 
   it('fans an enabled Claude plan out to every model and preserves a saved choice from before the setting', async () => {
-    const out = candidates(auth({ sessionLogin: true }), ctx);
+    const out = legacyCandidates(auth({ sessionLogin: true }), ctx);
     expect(out.map((c) => c.id)).toEqual([
       'claude-session:claude-sonnet-5',
       'claude-session:claude-opus-5-5',
@@ -473,11 +463,11 @@ describe('what one plan sign-in offers (R23: the dated session list, not the pri
     await writeFile(file, JSON.stringify({ front: 'claude-session:claude-sonnet-5' }));
     const kept = await readConfig(file);
     expect(kept.planChat).toBe(true);
-    expect(chooseFront(candidates(auth({ sessionLogin: true }), { ...ctx, planChat: () => kept.planChat }), kept.front)?.candidate.id).toBe('claude-session:claude-sonnet-5');
+    expect(chooseFront(legacyCandidates(auth({ sessionLogin: true }), { ...ctx, planChat: () => kept.planChat }), kept.front)?.candidate.id).toBe('claude-session:claude-sonnet-5');
   });
 
   it('marks the codex path with its own family glyph', () => {
-    const out = candidates(auth({ codexLogin: true }), ctx);
+    const out = legacyCandidates(auth({ codexLogin: true }), ctx);
     expect(out.length).toBeGreaterThan(0);
     expect(out.every((c) => c.mark === '⬢')).toBe(true);
   });
@@ -493,14 +483,14 @@ describe('what a sign-in says it offers beyond the dated list (2026-09-16: "i se
     // default account for two of them. The picker drew those two and nothing else — then drew the dated one first,
     // ahead of the newer models the login itself puts first (task row 58).
     setCatalog({ at: '2026-09-16', families: { 'codex-thread': ['gpt-6-astra', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.5'] } });
-    const out = candidates(auth({ codexLogin: true, codexModel: 'gpt-5.6-sol' }), ctx);
+    const out = legacyCandidates(auth({ codexLogin: true, codexModel: 'gpt-5.6-sol' }), ctx);
     expect(out.map((c) => c.id)).toEqual(['codex-thread:gpt-6-astra', 'codex-thread:gpt-5.6-sol', 'codex-thread:gpt-5.6-terra', 'codex-thread:gpt-5.6-luna', 'codex-thread:gpt-5.5']);
     expect(out.every((c) => c.mark === '⬢' && c.quota === 'plan')).toBe(true);
   });
 
   it('the login’s own default is a row after its list where the list does not name it', () => {
     setCatalog({ at: '2026-10-04', families: { 'codex-thread': ['gpt-6-astra', 'gpt-5.5'] } });
-    expect(candidates(auth({ codexLogin: true, codexModel: null }), ctx).map((c) => c.id)).toEqual(['codex-thread:gpt-6-astra', 'codex-thread:gpt-5.5', 'codex-thread:default']);
+    expect(legacyCandidates(auth({ codexLogin: true, codexModel: null }), ctx).map((c) => c.id)).toEqual(['codex-thread:gpt-6-astra', 'codex-thread:gpt-5.5', 'codex-thread:default']);
   });
 
   it('a default the config names nowhere reasons as the CLI’s first choice — its catalog’s first row (row 63 review)', () => {
@@ -513,13 +503,13 @@ describe('what a sign-in says it offers beyond the dated list (2026-09-16: "i se
   it('a model the login no longer names is gone, and one under a dated or windowed name is one row, not two', () => {
     // Opus 5.5 is in the dated list and not in this answer: a vendor that retires a model takes its row with it.
     setCatalog({ at: '2026-09-16', families: { 'claude-session': ['claude-opus-5', 'claude-fable-5', 'claude-sonnet-5', 'claude-haiku-4-5-20251001', 'claude-nova-6'] } });
-    const out = candidates(auth({ sessionLogin: true }), ctx);
+    const out = legacyCandidates(auth({ sessionLogin: true }), ctx);
     expect(out.map((c) => c.short)).toEqual(['opus-5', 'fable-5', 'sonnet-5', 'haiku-4-5', 'nova-6']);
   });
 
   it('a login that answered nothing lists the dated rows: an empty answer is a door to look at, not an empty plan', () => {
     setCatalog({ at: '2026-10-04', families: { 'claude-session': [] } });
-    expect(candidates(auth({ sessionLogin: true }), ctx).map((c) => c.short)).toEqual(['sonnet-5', 'opus-5-5', 'opus-5', 'fable-5', 'haiku-4-5']);
+    expect(legacyCandidates(auth({ sessionLogin: true }), ctx).map((c) => c.short)).toEqual(['sonnet-5', 'opus-5-5', 'opus-5', 'fable-5', 'haiku-4-5']);
   });
 
   it('an API key lists what the key can call: the priced rows it still offers first, the rest pickable and marked unpriced', () => {
@@ -585,102 +575,23 @@ describe('what the machine itself offers (D18: keys, plan logins, local tags, an
   });
 });
 
-describe('no call carrying Briefy’s own prompt goes out on the Claude plan login (S116, task row 106)', () => {
-  afterEach(() => {
-    setCatalog(EMPTY_CATALOG);
-  });
-  const never = (): Once => () => Promise.reject(new Error('never asked'));
-  // Detection order as `candidates` has it: the Claude plan ahead of the ChatGPT plan, both ahead of nothing else here.
-  const machine = (): readonly Candidate[] => candidates(auth({ sessionLogin: true, codexLogin: true, messagesKey: 'k' }), ctx);
-  /** What front.ts puts its own calls to: every candidate through `forOwnPrompts`, sealed and not local. */
-  const own = (): readonly Candidate[] => machine().map(forOwnPrompts).filter((c) => c.sealed !== null && c.quota !== 'local');
-  const session = (c: { readonly id: string }): boolean => c.id.startsWith('claude-session:');
-
-  it('shuts the plan login’s sealed door alone, and leaves its chat and every other login as they were', () => {
-    const before = machine();
-    expect(before.findIndex(session)).toBeLessThan(before.findIndex((c) => c.id.startsWith('codex-thread:')));
-    for (const c of before) {
-      const after = forOwnPrompts(c);
-      expect(after.open).toBe(c.open);
-      expect(after.quota).toBe(c.quota);
-      if (session(c)) expect(after.sealed).toBeNull();
-      else expect(after).toBe(c);
-    }
-  });
-
-  it('a ChatGPT-plan supervisor’s climb never reaches the Claude plan, though it was detected first', () => {
-    const supervisor = forOwnPrompts(machine().find((c) => c.id.startsWith('codex-thread:')) ?? machine()[0] ?? offlineCandidate());
-    const rungs = chosenFirst(rungsOf(own(), never, supervisor), supervisor.id).map((r) => r.name);
-    expect(rungs.length).toBeGreaterThan(0);
-    expect(rungs.every((r) => r.startsWith('codex-thread:'))).toBe(true);
-    // Without the shut door, the login alone keeps it on its own plan too.
-    expect(rungsOf(machine(), never, supervisor).every((r) => r.name.startsWith('codex-thread:'))).toBe(true);
-  });
-
-  it('a Claude-plan supervisor gets no rung, no aside and no goal call: refused, never moved to another login', () => {
-    const supervisor = forOwnPrompts(machine().find(session) ?? offlineCandidate());
-    expect(session(supervisor)).toBe(true);
-    expect(supervisor.sealed).toBeNull();
-    expect(rungsOf(own(), never, supervisor)).toEqual([]);
-    expect(own().some(session)).toBe(false);
-  });
-
-  it('says why the Claude plan is refused and what moves the calls, and keeps the tool-less refusal for the rest', () => {
-    for (const c of machine()) {
-      const said = unsealed(c.id);
-      expect(said.startsWith(c.id)).toBe(true);
-      expect(said).toContain('/role supervisor <model>');
-      if (session(c)) {
-        expect(said).toMatch(/Claude plan login, which is never used for Briefy.s own prompts/v);
-        expect(said).toMatch(/picks a key or another vendor.s plan/v);
-        expect(said).not.toContain('without tools');
-      } else expect(said).toContain('cannot open a session without tools');
-    }
-  });
-
-  it('a key supervisor’s climb stays on that key, and a goal’s quick door never picks the plan login', () => {
-    setCatalog({ at: '2026-10-15', families: { 'anthropic-api': ['claude-opus-5-5', 'claude-haiku-4-5'] } });
-    const supervisor = machine().find((c) => c.id === 'anthropic-api:claude-opus-5-5') ?? offlineCandidate();
-    expect(supervisor.quota).toBe('api');
-    expect(rungsOf(own(), never, supervisor).map((r) => r.name)).toEqual(['anthropic-api:claude-haiku-4-5', 'anthropic-api:claude-opus-5-5']);
-    // The quick door (`goal-doors.ts`) read the smallest model signed in, a plan before a key: this key supervisor's small
-    // calls went to the Claude plan, or with the ChatGPT plan beside it to codex-thread. It stays on the key now, with
-    // or without the shut door.
-    const keyAndPlans = candidates(auth({ sessionLogin: true, codexLogin: true, messagesKey: 'k' }), ctx);
-    expect(quickest(keyAndPlans, supervisor).id).toBe('anthropic-api:claude-haiku-4-5');
-    expect(quickest(own(), supervisor).id).toBe('anthropic-api:claude-haiku-4-5');
-  });
-
-  it('a ChatGPT-plan supervisor’s quick door stays on its plan: never the smaller model on a key, nor the Claude plan', () => {
-    setCatalog({ at: '2026-10-15', families: { 'codex-thread': ['gpt-5.6-luna'], 'openai-api': ['gpt-5-nano'] } });
-    const everything = candidates(auth({ sessionLogin: true, codexLogin: true, messagesKey: 'k', responsesKey: 'k' }), ctx);
-    const supervisor = forOwnPrompts(everything.find((c) => c.id === 'codex-thread:gpt-5.6-luna') ?? offlineCandidate());
-    expect(supervisor.id).toBe('codex-thread:gpt-5.6-luna');
-    // The one model smaller than the supervisor's is on the OpenAI key: the quick door took it, a plan's call on a key.
-    expect(everything.some((c) => c.id === 'openai-api:gpt-5-nano')).toBe(true);
-    expect(quickest(everything, supervisor).id).toBe('codex-thread:gpt-5.6-luna');
-    expect(quickest(everything.map(forOwnPrompts), supervisor).id).toBe('codex-thread:gpt-5.6-luna');
-  });
-});
-
-
 describe('native models beside installed chat', () => {
   afterEach(() => { setCatalog(EMPTY_CATALOG); vi.restoreAllMocks(); });
-  it.each([false, true])('keeps named native models available with own calls %s and opens the native route', (ownCalls) => {
+  it('keeps named native models available and opens the native route', () => {
     const models = ['gpt-6.1-sol', 'gpt-6-astra'];
     setCatalog({ at: '2026-11-12', families: { 'codex-native-thread': models, 'codex-thread': models } });
     const native = vi.spyOn(nativeChatModule, 'nativeChat').mockReturnValue(offlineCandidate().open());
     const installed = vi.spyOn(app, 'warmServer');
     const signIn = { command: '/usr/bin/env', args: ['CODEX_HOME=/private/profile', 'codex', 'login'] };
     const status = auth({ nativeCodex: ok(signIn) });
-    const context = { ...ctx, ownCalls: () => ownCalls, cliBin: () => '/installed/codex' };
+    const context = { ...ctx, cliBin: () => '/installed/codex' };
     const rows = candidates(status, context);
     const named = rows.filter((r) => r.id !== 'codex-native-thread:cli');
     expect(named.map((r) => r.model)).toEqual(models);
     expect(native).not.toHaveBeenCalled();
     for (const row of named) {
       expect(row.signIn).toEqual(signIn);
-      expect(startingFront(candidates(status, context), row.id, { ownCalls, keepChat: '' })?.candidate.id).toBe(row.id);
+      expect(startingFront(candidates(status, context), row.id, { keepChat: '' })?.candidate.id).toBe(row.id);
       expect(rowOfWorker(rows, `codex-native:${row.model}`)).toBe(row.id);
       row.open();
       expect(native).toHaveBeenLastCalledWith(expect.objectContaining({ model: row.model, answersOn: row.model }));

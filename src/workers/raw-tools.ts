@@ -215,7 +215,7 @@ const goalTools: readonly RawTool[] = GOAL_SPECS.map((g) => ({
   permission: (input) => g.permission(goalInputOf(input)),
   handler: async (input, ctx) => {
     if (ctx.browser === undefined) return ok(NO_GOALS);
-    if (ctx.browser.gate()?.ownCalls?.() === true && g.permission(goalInputOf(input)) !== null) return err('cannot drive in this raw worker: its tool loop cannot receive screenshots and answer browser continuations; use a worker CLI with those tools. No drive ran.');
+    if (ctx.browser.gate() !== null && g.permission(goalInputOf(input)) !== null) return err('cannot drive in this raw worker: its tool loop cannot receive screenshots and answer browser continuations; use a worker CLI with those tools. No drive ran.');
     return ok(await g.run(ctx.browser, goalInputOf(input)));
   },
 }));
