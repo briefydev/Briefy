@@ -18,7 +18,7 @@ import { blockingIn, mustFixLine, setDown } from './severity.js';
 /** Why a must-fix with no check is a note at once: nothing Briefy can run would show a round settled it. */
 export const NO_CHECK = 'it came with no check Briefy can run';
 /** Why a must-fix past its round is a note: the task's one fix round is spent. */
-export const ROUND_SPENT = 'its one fix round is spent';
+const ROUND_SPENT = 'its one fix round is spent';
 
 type Checked<F extends Finding> = F & { readonly check: FindingCheck };
 const hasCheck = <F extends Finding>(f: F): f is Checked<F> => f.check !== undefined && f.check !== null;

@@ -32,7 +32,8 @@ import { REVIEW } from '../core/budgets.js';
 import { DOCS_MARKER } from './goal-docs.js';
 import { FIX_MARKER } from './integrate.js';
 import * as prove from './prove.js';
-import { NO_CHECK, ROUND_SPENT } from './round-check.js';
+import { NO_CHECK } from './round-check.js';
+
 import { setDown } from './severity.js';
 import { boardHandlers } from './board-list.js';
 import { rowNews } from './row-news.js';
@@ -51,6 +52,9 @@ import { createDisposition } from './disposition.js';
 import * as checks from './checks.js';
 import type { SessionTeller } from './tell-card.js';
 import { DEFAULT_CONFIG, type Config } from '../core/config.js';
+
+/** What a must-fix says once its one fix round is spent (`round-check.ts`). */
+const ROUND_SPENT = 'its one fix round is spent';
 
 /** A folder that said `off`: the old way, where the reviewer's model is asked directly (one call, batches, a session it
  *  files). These cases were written for it; own calls are on by default since the owner's decision 1 (2026-11-16). */
