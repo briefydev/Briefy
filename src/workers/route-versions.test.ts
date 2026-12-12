@@ -59,18 +59,18 @@ describe('what a task start makes of the CLI its worker was spawned on', () => {
     return untestedOn(lease, () => nobody);
   };
   const SILENT: Untested = { said: '', held: '' };
-  const NEWER = 'codex 0.169.0 is newer than the versions Briefy was tested on (0.157.1 to 0.166.0)';
+  const NEWER = 'codex 0.178.0 is newer than the versions Briefy was tested on (0.157.1 to 0.177.1)';
 
   it('says nothing and holds nothing on a version inside its range, or for a worker that runs no CLI of its own', async () => {
     expect(await startOn('0.160.0', { adapter: 'codex', bin: '/cli/codex' }, true)).toEqual(SILENT);
     expect(await startOn('2.1.310', { adapter: 'claude-code', bin: '/cli/claude' }, true)).toEqual(SILENT);
-    expect(await startOn('0.169.0', { adapter: 'codex-native', bin: '' }, true)).toEqual(SILENT);
+    expect(await startOn('0.178.0', { adapter: 'codex-native', bin: '' }, true)).toEqual(SILENT);
     expect(await startOn('9.9.9', { adapter: 'raw-openai' }, true)).toEqual(SILENT);
     expect(await startOn('9.9.9', { adapter: 'gemini', bin: '/cli/gemini' }, true)).toEqual(SILENT);
   });
 
   it('says a newer or an older version is untested, in one sentence, where someone can answer', async () => {
-    expect(await startOn('0.169.0', { adapter: 'codex', bin: '/cli/codex' })).toEqual({ said: ` · ${NEWER}`, held: '' });
+    expect(await startOn('0.178.0', { adapter: 'codex', bin: '/cli/codex' })).toEqual({ said: ` · ${NEWER}`, held: '' });
     expect(await startOn('2.1.289', { adapter: 'claude-code', bin: '/cli/claude' })).toEqual({ said: ' · claude 2.1.289 is older than the versions Briefy was tested on (2.1.310 to 2.1.331)', held: '' });
     expect(await startOn('2.1.325', { adapter: 'claude-code-key', bin: '/cli/claude' })).toEqual({ said: ' · claude 2.1.325 is newer than the versions Briefy was tested on (2.1.296)', held: '' });
   });
@@ -78,13 +78,13 @@ describe('what a task start makes of the CLI its worker was spawned on', () => {
   // 2026-12-08: a version Briefy has not seen holds no task by itself. Where nobody is asked the runner's check of it is
   // owed (`harness/route-proof.ts`), and only a control that did not hold there holds the task, in these words.
   it('says the same sentence where nobody is asked, marks the check as owed, and holds nothing by itself', async () => {
-    const start = await startOn('0.169.0', { adapter: 'codex', bin: '/cli/codex' }, true);
+    const start = await startOn('0.178.0', { adapter: 'codex', bin: '/cli/codex' }, true);
     expect(start).toEqual({ said: ` · ${NEWER}`, held: '', unasked: true });
     expect(heldUntested(start.said, 'its check did not pass')).toEqual({ said: '', held: `on an untested CLI: ${NEWER}. Nobody is asked here, so it does not start on its own. It runs where you can be asked: /mode auto-edits carries it on (a kept "never ask me" holds it too). its check did not pass` });
   });
 
   it('treats a CLI that did not say its version as untested, rather than passing it', async () => {
-    const unread = 'the codex it runs did not say its version, so Briefy cannot tell whether it is one it was tested on (0.157.1 to 0.166.0)';
+    const unread = 'the codex it runs did not say its version, so Briefy cannot tell whether it is one it was tested on (0.157.1 to 0.177.1)';
     expect(await startOn(null, { adapter: 'codex', bin: '/cli/codex' })).toEqual({ said: ` · ${unread}`, held: '' });
     expect(await startOn(null, { adapter: 'codex', bin: '/cli/codex' }, true)).toEqual({ said: ` · ${unread}`, held: '', unasked: true });
     expect(bins.cliVersion).toHaveBeenCalledTimes(2);
@@ -123,32 +123,32 @@ describe('which codex a Codex exec task runs on, by whether anyone can be asked'
     const lease = { adapter: 'codex' as const, ...binsOf(codexAdapterFor(null), { nobodyAsked: () => o.nobody }) };
     return { lease, start: await untestedOn(lease, () => o.nobody) };
   };
-  const NEWER_167 = 'codex 0.167.0 is newer than the versions Briefy was tested on (0.157.1 to 0.166.0)';
+  const NEWER_178 = 'codex 0.178.0 is newer than the versions Briefy was tested on (0.157.1 to 0.177.1)';
 
   it('runs the SDK’s own codex inside the range where nobody is asked, says which ran and why, and holds nothing', async () => {
-    const m = await machine('inside', { bundled: '0.160.0', yours: '0.167.0' });
+    const m = await machine('inside', { bundled: '0.160.0', yours: '0.178.0' });
     expect(m.bundled).not.toBe('');
     const { lease, start } = await startOn({ nobody: true });
     expect(lease).toEqual({ adapter: 'codex', bin: m.bundled, passedOver: m.yours });
-    expect(start).toEqual({ said: ` · ran codex 0.160.0 (${m.bundled}) rather than 0.167.0 (${m.yours}): nobody is asked here, and this route's controls were tested on 0.157.1 to 0.166.0`, held: '' });
+    expect(start).toEqual({ said: ` · ran codex 0.160.0 (${m.bundled}) rather than 0.178.0 (${m.yours}): nobody is asked here, and this route's controls were tested on 0.157.1 to 0.177.1`, held: '' });
   });
 
   it.each([
     { yours: '0.166.0', nobody: true, said: '' },
     { yours: '0.166.0', nobody: false, said: '' },
-    { yours: '0.167.0', nobody: false, said: ` · ${NEWER_167}` },
+    { yours: '0.178.0', nobody: false, said: ` · ${NEWER_178}` },
   ])('keeps the selected $yours with nobody=$nobody, warning only outside the range', async ({ yours, nobody, said }) => {
     const m = await machine(`${yours}-${String(nobody)}`, { bundled: '0.160.0', yours });
     const { lease, start } = await startOn({ nobody });
     expect(lease).toEqual({ adapter: 'codex', bin: m.yours });
     expect(start).toEqual({ said, held: '' });
-    expect(start.said.split(NEWER_167)).toHaveLength(said === '' ? 1 : 2);
+    expect(start.said.split(NEWER_178)).toHaveLength(said === '' ? 1 : 2);
   });
 
   it('still says #240’s sentence, its check owed, where no installed codex is inside the range', async () => {
-    const m = await machine('outside', { bundled: '0.156.0', yours: '0.167.0' });
+    const m = await machine('outside', { bundled: '0.156.0', yours: '0.178.0' });
     const { lease, start } = await startOn({ nobody: true });
     expect(lease).toEqual({ adapter: 'codex', bin: m.yours });
-    expect(start).toEqual({ said: ` · ${NEWER_167}`, held: '', unasked: true });
+    expect(start).toEqual({ said: ` · ${NEWER_178}`, held: '', unasked: true });
   });
 });

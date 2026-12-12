@@ -767,7 +767,7 @@ describe('the owner’s word above the brief', () => {
     said(store, { type: 'task.created', taskId: '281', brief: row.value.brief, owner: 'make a short from these for the opening day', compiled: null, seq: 1, at: row.value.at, repo: '/r' });
     const brief = buildBrief(store, { line: 'Cut a 30 second Short titled "Opening day"\nDone when: the title reads "Opening day"', taskId: '281', repo: '/r' }).text;
     const above = brief.slice(brief.indexOf(`## ${OWNERS_SEGMENT}`), brief.indexOf('## task')).split('\n');
-    expect(above.slice(0, 4)).toEqual([`## ${OWNERS_SEGMENT}`, OWNERS_PRECEDENCE, 'When this task was filed, you typed:', 'make a short from these for the opening day']);
+    expect(above.slice(0, 4)).toEqual([`## ${OWNERS_SEGMENT}`, OWNERS_PRECEDENCE, 'When this task was filed, the owner typed this to Briefy’s chat:', 'make a short from these for the opening day']);
     expect(above[4]).toContain('Where the task goes against the line, the line wins.');
   });
 

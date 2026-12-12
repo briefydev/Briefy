@@ -756,7 +756,7 @@ The native Codex session runs one pinned build and no other.
 
 | Route | Tested on |
 | --- | --- |
-| Codex worker | 0.157.1 to 0.166.0 |
+| Codex worker | 0.157.1 to 0.177.1 |
 | Codex worker, native session | 0.163.0 |
 | The other vendor's CLI worker, on its plan | 2.1.310 to 2.1.331 |
 | The other vendor's CLI worker, on your key | 2.1.296 |

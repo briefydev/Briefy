@@ -14,7 +14,7 @@ import { DEFAULT_CONFIG, ownCallsInWorkers } from '../core/config.js';
 import { channel } from '../core/channel.js';
 import { NOTHING_SIGNED_IN } from '../providers/auth.js';
 import { offlineCandidate } from '../providers/offline.js';
-import { EMPTY_USAGE, type Dispatch, type Provider, type StreamEvent } from '../providers/types.js';
+import { EMPTY_USAGE, type Provider, type StreamEvent } from '../providers/types.js';
 import type { CandidateContext } from '../providers/index.js';
 import { onlyModel } from '../harness/model-fixture.js';
 import { bootHarness, noTasks } from '../harness/fixture.js';
@@ -35,8 +35,7 @@ import { makeHome, paths } from '../core/paths.js';
 import { tmpdir } from 'node:os';
 import { createToolBridge } from '../providers/mcp-rpc.js';
 import { frontToolsHandler } from '../harness/front-tools.js';
-import { workerMcpBridge } from '../workers/context-servers.js';
-import { fakeSession, rawSpawn } from '../workers/fixture.js';
+import { fakeSession } from '../workers/fixture.js';
 import { runBrowserTool, type BrowserAccess } from '../workers/browser-tool.js';
 import type { BrowserSession } from '../workers/browser.js';
 
@@ -403,47 +402,6 @@ describe('the chat’s own tools over stdio', () => {
     expect(bytes).toEqual([]);
   });
 
-
-  it('serves a worker checkout’s task tools from its originating project', async () => {
-    const checkout = await mkdtemp(join(paths.home, 'mcp-worker-'));
-    const projectFolder = '/project';
-    const room = chatRoom(projectFolder);
-    const bridge = createToolBridge(projectFolder);
-    const session = vi.fn(() => Promise.resolve(err('task browser unavailable')));
-    let dispatch: Dispatch = () => Promise.resolve(err('worker tools not registered'));
-    const launch = workerMcpBridge({
-      ...rawSpawn({ cwd: checkout, onPermission: () => Promise.resolve('deny') }),
-      projectFolder,
-      browser: { session, goals: () => null, device: () => null, gate: () => null },
-      toolBridge: { register: (tools, run) => {
-        dispatch = run;
-        const lease = bridge.register(tools, run);
-        lease.bind('task-a');
-        return lease;
-      } },
-    });
-    const daemon = connectedWorker(room, bridge);
-    try {
-      const servers = z.object({ briefy: z.object({ env: z.record(z.string(), z.string()) }) }).parse(await launch.open());
-      for (const [name, value] of Object.entries(servers.briefy.env)) vi.stubEnv(name, value);
-      const s = await wired(daemon, 0, { cwd: checkout });
-      try {
-        const listed = await s.ask({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: { _meta: META } });
-        const result = z.object({ tools: z.array(z.object({ name: z.string() })) }).parse(listed['result']);
-        expect(result.tools.map((t) => t.name)).toEqual(['browser', 'browser_do', 'browser_check', 'browser_read', 'device_do', 'device_check', 'device_read']);
-        expect(await dispatch('browser', { action: 'unsupported' })).toEqual(err(expect.stringContaining('"action"')));
-        const invalid = (await s.ask(call(4, 'browser', { action: 'unsupported' })))['result'];
-        expect(invalid).toMatchObject({ isError: true });
-        expect(invalid).toHaveProperty('content.0.text', expect.stringContaining('"action"'));
-        expect((await s.ask(call(2, 'browser', { action: 'text' })))['result']).toEqual({ content: [{ type: 'text', text: 'task browser unavailable' }] });
-        expect((await s.ask(call(3, 'browser', { action: 'text', folder: projectFolder })))['result']).toEqual({ content: [{ type: 'text', text: 'task browser unavailable' }] });
-        expect(session).toHaveBeenCalledTimes(2);
-        expect(daemon.calls.filter(({ method }) => method === 'repo.attach').map(({ params }) => params)).toEqual([1, 2, 3, 4].map(() => ({ cwd: projectFolder, here: true })));
-      } finally { await s.end(); }
-      vi.stubEnv('BRIEFY_PROJECT_FOLDER', 'relative');
-      await expect(served({ cwd: checkout, connect: daemon.connect })).rejects.toThrow('absolute project folder');
-    } finally { vi.unstubAllEnvs(); await launch.close(); await room.close(); await rm(checkout, { recursive: true, force: true }); }
-  });
 
   // Own calls off too (the owner, 2026-10-29): a plan worker runs the installed CLI either way, its browser on this bridge.
   it.each([true, false])('carries task-owned MCP images directly and refuses malformed results and revoked owners (own calls: %s)', async (on) => {

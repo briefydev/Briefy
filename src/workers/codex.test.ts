@@ -107,6 +107,8 @@ describe('a plain writing run for E162', () => {
 const made = vi.hoisted((): unknown[] => []);
 const threads = vi.hoisted((): ThreadOptions[] => []);
 const resumedThreads = vi.hoisted((): string[] => []);
+/** Turns the fake thread has run, and what the next one waits on before it streams: a test holds a turn open with it. */
+const holding = vi.hoisted((): { runs: number; until: Promise<void> | null } => ({ runs: 0, until: null }));
 vi.mock('@openai/codex-sdk', () => ({
   Codex: class {
     constructor(o: unknown) {
@@ -118,7 +120,9 @@ vi.mock('@openai/codex-sdk', () => ({
         id: null,
         runStreamed() {
           this.id ??= 'saved-cli-thread';
-          return Promise.resolve({ events: streamed([message(REPORT)]) });
+          holding.runs += 1;
+          const until = holding.until;
+          return Promise.resolve({ events: (async function* () { await until; yield* streamed([message(REPORT)]); })() });
         },
       };
       return thread;
@@ -567,6 +571,24 @@ describe('a codex worker asks Briefy before every call', () => {
       expect(await answer('Bash', { command: 'git status' })).toBeNull();
       expect(await answer('apply_patch', { command: PATCH.replace('src/kept.ts', 'src/free.ts') })).toBeNull();
     } finally { await worker.close(); }
+  });
+
+  // 2026-12-12, CLI 0.177.1 signed in: a write its Constraint forbade was refused, and its stream said nothing of it.
+  it('tells the running turn of a call it refused, which Codex’s own stream never carries', async () => {
+    const { home, cwd, worker } = await heldWorker();
+    let open = (): void => undefined;
+    holding.until = new Promise((done) => { open = done; });
+    onTestFinished(() => { holding.until = null; open(); return worker.close(); });
+    const runs = holding.runs, events: WorkerEvent[] = [];
+    const sent = (async () => { for await (const e of worker.send('go')) events.push(e); })();
+    await vi.waitFor(() => { expect(holding.runs).toBe(runs + 1); });
+    const why = `forbidden by rule: src/kept.ts is disallowed by the task’s Constraint: ${KEPT}`;
+    expect(JSON.parse(await fireHook(String(callHook(home).handler['command']), codexCall(cwd, 'apply_patch', { command: PATCH })))).toEqual(refusedWith(why));
+    open();
+    await sent;
+    const [call, result] = events;
+    expect(call).toEqual({ type: 'tool', id: 'exec-1', name: 'file_change', input: [{ path: join(cwd, 'note.txt') }, { path: join(cwd, 'src/kept.ts') }], parent: null });
+    expect(result?.type === 'result' && result.id === 'exec-1' && !result.ok && [result.tail, ...result.lines].join('\n').includes(why)).toBe(true);
   });
 
   // 2026-11-18: signed-in CLI 0.166.0 calls live search `webrun`; the jailed replay receives the same payload.
