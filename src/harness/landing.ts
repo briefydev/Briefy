@@ -8,9 +8,7 @@ import type { Worktree } from '../workers/worktree.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { fixBrief, FIX_MARKER, isLanded, landBranch } from './integrate.js';
 import { droppedLine, messageFor, type Worded } from './merge-way.js';
-import { fileDocs } from './goal-docs.js';
 import { inCheckout } from './results.js';
-import { changedIn } from './verify.js';
 
 /** The paths a fix's brief says conflict (`integrate.ts fixBrief`: `Conflicting paths: a, b.`). */
 const fixedPaths = (brief: string): readonly string[] => /Conflicting paths: (.+)\.$/mu.exec(brief)?.[1]?.split(', ') ?? [];
@@ -69,8 +67,6 @@ export type Landing = {
   readonly due: (goalId: string, at: Worktree) => Promise<boolean>;
   /** Which tasks are on the goal branch — directly, or carried in by the fix task that owns their conflict. */
   readonly integratedIds: (goalId: string, goal: Worktree | null) => Promise<ReadonlySet<string>>;
-  /** Its work landed, the goal files its one docs task (`goal-docs.ts`): whether it did. */
-  readonly docs: (goalId: string, goal: Worktree) => Promise<boolean>;
   /** Finished work that never made it in: what the developer has to land by hand. */
   readonly notIntegrated: (goalId: string, goal: Worktree) => Promise<readonly string[]>;
   /** The fixes still working that this task's work reaches the goal branch by: its own conflict's, or the one on its
@@ -208,14 +204,6 @@ export const createLanding = (o: LandingOptions): Landing => {
     land,
     due,
     integratedIds,
-    docs: async (goalId, goal) => {
-      const landed = await integratedIds(goalId, goal);
-      const tip = await inCheckout(goal.path, ['rev-parse', 'HEAD']);
-      if (!tip.ok) return false;
-      const range = { base: goal.base, tip: tip.value.trim() };
-      const changed = (await changedIn(goal.path, `${range.base}..${range.tip}`)) ?? [];
-      return fileDocs(o.rowsOf(goalId), landed, { ...range, changed }, (brief, after) => o.fileTask(goalId, brief, 'implement', after).ok);
-    },
     notIntegrated: async (goalId, goal) => {
       const rows = o.rowsOf(goalId);
       const out: string[] = [];

@@ -25,7 +25,7 @@ export const approveGoal = (o: Approving, goalId: string, work: readonly string[
   const saved = o.store.updateGoal(goalId, { plan: JSON.stringify(plan) });
   if (!saved.ok) throw saved.error;
   const expected = goalApprovalBasis(o.store, goalOf(o.store, goalId));
-  const filed = filePlanTasks({ store: o.store, bus: o.bus, pin: o.pin ?? (() => ok('pinned')), approval: { expected, accepted: plan, report: '' } }, goalId, plan);
+  const filed = filePlanTasks({ store: o.store, bus: o.bus, pin: o.pin ?? (() => ok('pinned')), approval: { expected, accepted: plan } }, goalId, plan);
   if (!filed.ok) throw new Error(filed.error);
   return filed.value;
 };

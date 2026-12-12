@@ -41,7 +41,7 @@ const carriedContext = (carried: Spec): Pick<Spec, 'legs' | 'sizeReason' | 'answ
   answers: carried.answers, assumptions: carried.assumptions, testsFirst: carried.testsFirst,
   ...(carried.testsNote === undefined ? {} : { testsNote: carried.testsNote }),
 });
-export const workerCarried = (d: Pick<CompilerDeps, 'store' | 'bus' | 'repo' | 'config'>, o: Parameters<Compiler>[0], context: (line: string, carried: readonly Acceptance[]) => Pick<SpecInput, 'feedback' | 'inGoal'>): ReturnType<typeof compiledSpec> | null => {
+export const workerCarried = (d: Pick<CompilerDeps, 'store' | 'bus' | 'repo' | 'config'>, o: Parameters<Compiler>[0], context: (line: string, carried: readonly Acceptance[]) => Pick<SpecInput, 'feedback'>): ReturnType<typeof compiledSpec> | null => {
   if (o.mode !== 'implement' || o.stopped?.() !== undefined) return { brief: o.line, refused: '' };
   const carried = parseSpec(o.line);
   if (carried === null) return null;

@@ -82,13 +82,6 @@ const AS_TASK = { as: 'task' as const };
 /** More than one piece of work on one line (`core/goal.ts isGoal`). */
 const GOAL_LINE = 'add the auth middleware, then add the login route';
 
-/** Every event type the bus carries from here on: what a case asserts was never planned or filed. */
-const filedOn = (s: Stood): (() => readonly string[]) => {
-  const seen: string[] = [];
-  s.shared.bus.subscribe((e) => seen.push(e.type));
-  return () => seen.filter((t) => t === 'goal.planned' || t === 'task.created');
-};
-
 describe('a folder that is not a repo', () => {
   it('two bare folders from one client are two attachments, and each routes to its own', async () => {
     const { s, home, bare: one } = await withBare('bare-one');
@@ -179,20 +172,6 @@ describe('a folder that is not a repo', () => {
     const born = bornIn(s);
     await (await bootedOn(s, bare, home))?.front.run(GOAL_LINE, AS_TASK);
     expect([cards, born, hasHead(bare)]).toEqual([[], [repoKey(bare)], true]);
-    await s.close();
-  });
-
-  // `/plan`, the `goal.plan` wire and the delegate tool reach the planner without the composer's turn: the same
-  // folder, the same answer, and nothing planned (R20 review of 012567b).
-  it('refuses /plan on a bare folder with the way in, and plans nothing', async () => {
-    const { s, home, bare } = await withBare('bare-slash-plan');
-    const filed = filedOn(s);
-    const said = await (await bootedOn(s, bare, home))?.front.run(`/plan ${GOAL_LINE}`);
-    // **A refusal, never an answer** (2026-12-10, a fresh install): `/plan` has a surface of its own, so the screen keeps
-    // its answer out of the conversation and only a refusal joins it (`ui/state.ts refused`). Handed down as answer
-    // text, this line was shown nowhere: `/plan <line>` in a new folder did nothing at all.
-    expect(said?.ok === false ? said.error : '').toBe('this folder is not a git project yet — /init sets one up');
-    expect(filed()).toEqual([]);
     await s.close();
   });
 

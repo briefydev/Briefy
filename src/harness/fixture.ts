@@ -17,7 +17,7 @@ import type { Placement } from './assign.js';
 import { createGoals, type Goals, type GoalsOptions } from './goals.js';
 import type { Goals as BrowserGoals } from '../browser/goals.js';
 import { NO_CLOCK } from '../drive/clock.js';
-import { parsePlan } from '../core/goal.js';
+import { parsePlan, singlePlan, type Plan } from '../core/goal.js';
 import { ok } from '../core/result.js';
 import { unjailed } from '../workers/jail.js';
 import { NO_RULES } from '../workers/fixture.js';
@@ -269,12 +269,15 @@ export const noTasks: TaskControls = {
 /** `opts`: what the goal started it with — the branch it starts on, and nothing else a goal can pass (no session resume). */
 type Started = { readonly taskId: string; readonly line: string; readonly opts?: Parameters<GoalsOptions['start']>[3] };
 
-export type GoalSession = { readonly h: TestHarness; readonly started: readonly Started[]; readonly goals: Goals };
+/** The goal runner, its `plan` taking the list the chat would have given where a test names none. */
+type SessionGoals = Omit<Goals, 'plan'> & { readonly plan: (line: string, plan?: Plan, owner?: string) => ReturnType<Goals['plan']> };
+export type GoalSession = { readonly h: TestHarness; readonly started: readonly Started[]; readonly goals: SessionGoals };
 
-/** A goal runner over `h` whose planner is a fixture — a `null` plan is a planner that does not answer — and a hand
- *  that answers its plan card with `answer`: `null` leaves the card up, which is what a daemon that died mid-card
- *  leaves behind. Two test files were each writing this four lines apart, and jscpd was right about it (R7). */
-export const goalRunnerOn = (h: TestHarness, o: Pick<GoalsOptions, 'ownCalls' | 'worker' | 'running' | 'whenIdle'> & { readonly plan: string | null; readonly answer: string | null; readonly repo?: string; readonly profile?: Profile; readonly reviewing?: (taskId: string) => boolean; readonly tasks?: GoalsOptions['tasks']; readonly planner?: GoalsOptions['planner']; readonly rungs?: GoalsOptions['rungs'] }): GoalSession => {
+/** A goal runner over `h` whose goals are filed with `plan` — the pieces the chat's `delegate` lists; `null` lists its
+ *  line as one task — and a hand that answers its plan card with `answer`: `null` leaves the card up, which is what a
+ *  daemon that died mid-card leaves behind. Two test files were each writing this four lines apart, and jscpd was
+ *  right about it (R7). */
+export const goalRunnerOn = (h: TestHarness, o: Pick<GoalsOptions, 'worker' | 'running' | 'whenIdle'> & { readonly plan: string | null; readonly answer: string | null; readonly repo?: string; readonly profile?: Profile; readonly reviewing?: (taskId: string) => boolean; readonly tasks?: GoalsOptions['tasks'] }): GoalSession => {
   const started: Started[] = [];
   h.bus.subscribe((e) => {
     if (e.type === 'question.asked' && o.answer !== null) h.asker.answer(e.questionId, o.answer);
@@ -282,19 +285,17 @@ export const goalRunnerOn = (h: TestHarness, o: Pick<GoalsOptions, 'ownCalls' | 
   const goals = createGoals({
     ...o, jail: () => unjailed(),
     tasks: o.tasks ?? { kill: () => ok('stopped'), pause: () => ok('pauses at next checkpoint'), resume: () => Promise.resolve(ok('resumes')), hold: () => false },
-    store: h.store,
-    bus: h.bus,
-    asker: h.asker,
-    planner: o.planner ?? (() => Promise.resolve(o.plan === null ? err('the model refused') : ok(parsePlan(o.plan) ?? { tasks: [] }))),
+    store: h.store, bus: h.bus, asker: h.asker,
     start: (taskId, line, _mode, opts) => started.push({ taskId, line, ...(Object.keys(opts ?? {}).length === 0 ? {} : { opts }) }),
     profile: () => o.profile ?? 'auto-edits',
     setProfile: () => undefined,
     repo: o.repo ?? '',
     rules: () => NO_RULES,
-    pin: () => ok('no pins in this test'), rungs: o.rungs ?? (() => [{ name: 'scripted:reviewer', ask: () => Promise.resolve(ok('{"verdict":"met","gap":"The scripted work meets this goal."}')) }]),
-    ...(o.reviewing === undefined ? {} : { reviewing: o.reviewing }), ...(o.ownCalls === undefined ? {} : { ownCalls: o.ownCalls }), ...(o.worker === undefined ? {} : { worker: o.worker }), ...(o.running === undefined ? {} : { running: o.running }), ...(o.whenIdle === undefined ? {} : { whenIdle: o.whenIdle }),
+    pin: () => ok('no pins in this test'),
+    ...(o.reviewing === undefined ? {} : { reviewing: o.reviewing }), ...(o.worker === undefined ? {} : { worker: o.worker }), ...(o.running === undefined ? {} : { running: o.running }), ...(o.whenIdle === undefined ? {} : { whenIdle: o.whenIdle }),
   });
-  return { h, started, goals };
+  const listed = o.plan === null ? null : parsePlan(o.plan);
+  return { h, started, goals: { ...goals, plan: (line, plan, owner) => goals.plan(line, plan ?? listed ?? singlePlan(line, 'implement'), owner) } };
 };
 
 /** The four things that happen to a task the leash counts, written as the gates really emit them: a judge

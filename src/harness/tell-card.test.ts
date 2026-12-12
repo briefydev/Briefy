@@ -4,6 +4,7 @@
 // answered "allowed once" a minute later, answered into nothing.
 import { describe, expect, it, vi } from 'vitest';
 import type { Stamped } from '../core/events.js';
+import type { Plan } from '../core/goal.js';
 import { err, ok } from '../core/result.js';
 import { ASK_AGAIN, CANNOT_GO_ON, CORRECTION_HELD } from '../core/words.js';
 import { checkpointEvent, observe, oneStepWorker, reportEvent, toolEvent, type WorkerAdapter, type WorkerEvent } from '../evals/kit.js';
@@ -407,11 +408,12 @@ describe('whose words the chat’s tell carries', () => {
   it('hands a goal the model files the line typed this turn as the owner’s words — none on a news turn — unless named', () => {
     const filed: (string | undefined)[] = [];
     let line = 'make snake worth replaying: a high score, p pauses, and it speeds up';
-    const tasks = ownedPlans({ plan: (_goal: string, owner?: string) => { filed.push(owner); return ok({ goalId: 'g1', ack: '' }); } }, () => line);
-    tasks.plan('Make the terminal snake game worth replaying');
+    const tasks = ownedPlans({ plan: (_goal: string, _plan: Plan, owner?: string) => { filed.push(owner); return ok({ goalId: 'g1', ack: '' }); } }, () => line);
+    const two: Plan = { tasks: [{ line: 'add a high score', mode: 'implement', depends_on: [] }, { line: 'p pauses it', mode: 'implement', depends_on: [] }] };
+    tasks.plan('Make the terminal snake game worth replaying', two);
     line = '';
-    tasks.plan('Fix what the review of #2 found');
-    tasks.plan('the line itself', 'their own words');
+    tasks.plan('Fix what the review of #2 found', two);
+    tasks.plan('the line itself', two, 'their own words');
     expect(filed).toEqual(['make snake worth replaying: a high score, p pauses, and it speeds up', '', 'their own words']);
   });
 

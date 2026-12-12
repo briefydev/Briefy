@@ -65,7 +65,6 @@ const PATHS: Readonly<Record<string, string>> = {
   'board.list': 'the client on connect, which is what fills the sidebar\'s crew half — the sidebar *is* the board since `/board` was cut (pass 4 §1)',
   'prs.list': 'the board beside the Briefy tab — its pull requests section, read again whenever one of this repo\'s tasks moves or speaks (2026-09-24)',
   'goals.list': 'the Deck (^Space) goal rows · the sidebar\'s crew half',
-  'goal.plan': '/plan',
   'goal.recheck': '/recheck',
   'task.switch': 'the row menu\'s switch model and effort: the form\'s CLI, model and effort, then Enter — live on the session where the provider is the same, else at the checkpoint; an agent goes on in another CLI in its own tab, its sign-in or key asked first (rows 50, 113) · /switch',
   'task.offers': 'the row menu\'s switch model and effort: what the switch form offers — the task\'s adapters, or an agent\'s CLIs each with where it stands on a login, with its models and efforts (rows 50, 113) · /switch lists them',

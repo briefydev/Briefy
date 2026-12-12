@@ -287,7 +287,7 @@ const bodyOn = async (sh: Shell, { repo, announce }: Recovered, ready?: () => Pr
     await announce(front); await announceSavedAdapter(config(), folder, store, front); await first?.();
     // Your plan or your credit run out: one card, your answer the move (task row 125).
     const spilled = spill({ bus, asker, keys: sh.keys, chat: { candidate: () => front.candidate, list: () => front.list(), say: (line) => void front.run(line) }, whenOut: () => shared.config().whenOut, keep: (rule, to) => shared.save((now) => ({ whenOut: { ...now.whenOut, [rule]: to } })) });
-    const goals = goalsOf(o, front, { store, bus, asker, tasks, dial, repo, jail: workers?.jail ?? 'off', setProfile, legs: () => shared.limits.of(repo).legs, ownCalls: () => ownCallsInWorkers(shared.config(), folder), workers });
+    const goals = goalsOf({ store, bus, asker, tasks, dial, repo, jail: workers?.jail ?? 'off', setProfile, workers });
     dial.goals = goals;
     const review = reviewFor({ store, bus, repo, folder, config, asker, plan: tasks.plan, start: tasks.start, reviewerFor: (against) => workers?.assign.roles(against).find((r) => r.role === 'reviewer')?.model ?? '', saved: asReviewMode(config().review) ?? 'on', save: (m) => save({ review: m }), unattended: () => inForce(dial.profile, sh.shadow()) === 'full-auto', rungs: (bill) => ownCallsInWorkers(config(), folder) ? [] : o.supervisor ?? sh.frontRef.current?.ladder(bill) ?? [], effort: () => dial.effort, tests: sh.tests, settled: (taskId) => { dial.goals?.reviewed(taskId); if (config().scale.subscriptions) rowAgain(store, bus, taskId); } }, workers);
     dial.review = review;

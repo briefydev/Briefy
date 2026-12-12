@@ -204,7 +204,7 @@ const restoreMissing = async (
 };
 
 /** Words with every outside input the goal names spelled as its copy in the goal folder. */
-export type GoalInputs = (words: string) => string;
+type GoalInputs = (words: string) => string;
 
 /** Each spelling of a reference becomes its copies, longest first so a folder cannot consume a filename's prefix. A copy
  *  already named is matched as itself and kept, so words rewritten once (a saved or edited plan) come back unchanged.

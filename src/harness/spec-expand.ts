@@ -30,7 +30,6 @@ import { contentWords } from '../core/tokens.js';
 import { compileMemory } from '../memory/compile.js';
 import { lessonsFor, citedCandidate } from '../memory/lesson.js';
 import { taskIn, taskMemoryContext, type Store, type TaskRow } from '../memory/store.js';
-import { isDocsTask } from './goal-docs.js';
 import { specAddressRefusal } from './account.js';
 import type { Sized } from './arbiter.js';
 import { assembled, type AsideInput } from './aside-input.js';
@@ -372,10 +371,8 @@ const oneCard = (d: CompilerDeps, o: { readonly taskId: string; readonly id: str
   return Promise.race([asked, waited]);
 };
 
-/** The task's row where it is one of a goal's parts, its docs task too; undefined for any other task. */
+/** The task's row where it is one of a goal's parts; undefined for any other task. */
 const goalPartOf = (store: Store, taskId: string): TaskRow | undefined => { const rows = store.tasks(); return rows.ok ? rows.value.find((r) => r.id === taskId && (r.goalId ?? '') !== '') : undefined; };
-/** A task one of a goal's: its siblings run beside it on the same files, so it leaves the shared docs to the goal. */
-const inGoal = (part: TaskRow | undefined): boolean => part !== undefined && !isDocsTask(part.brief);
 
 /** A row a stop has already closed: a card a draft would raise for it stands for the whole of `WORKER.askTimeoutMs`. */
 const closed = (store: Store, taskId: string): boolean => {
@@ -389,7 +386,7 @@ const closed = (store: Store, taskId: string): boolean => {
 type Draft = Expansion & { readonly handed?: readonly number[] };
 
 /** `goalPart`: one of a goal's tasks, never turned away as asking for no change (`draftSpec`). */
-type DraftInput = { readonly line: string; readonly mode: Mode; readonly cwd: string; readonly base: string; readonly inGoal: boolean; readonly goalPart: boolean; readonly ask: ExpandInput['ask']; readonly sized?: ExpandInput['sized']; readonly phase?: ExpandInput['phase']; readonly taskId?: string; readonly taskAt?: number };
+type DraftInput = { readonly line: string; readonly mode: Mode; readonly cwd: string; readonly base: string; readonly goalPart: boolean; readonly ask: ExpandInput['ask']; readonly sized?: ExpandInput['sized']; readonly phase?: ExpandInput['phase']; readonly taskId?: string; readonly taskAt?: number };
 
 /** The pins a draft's expansion is shown (`spec-pins.ts`); none where own calls run in workers, which ask no expansion. */
 const pinsOf = (d: CompilerDeps, o: DraftInput): Promise<readonly Pin[]> => (ownCallsOr(d.config, d.repo) ? Promise.resolve([]) : pinsAt(o));
@@ -403,7 +400,7 @@ const draftSpec = async (d: CompilerDeps, o: DraftInput): Promise<Draft> => {
   const { card } = compileMemory(d.store, d.repo, taskMemoryContext(d.store, d.repo, o.taskId));
   // The first gate (fix 3): how big the line is — asked beside the expansion, whose prompt never reads it (row 59).
   const size = sizeFor(d, { bill, line: o.line, card, checks: declared.checks.map((c) => c.name) });
-  const input = { line: o.line, mode: o.mode, doneWhen: parseBriefLine(o.line).doneWhen, checks: declared.checks, feedback, lessons, inGoal: o.inGoal, tests: d.tests?.() };
+  const input = { line: o.line, mode: o.mode, doneWhen: parseBriefLine(o.line).doneWhen, checks: declared.checks, feedback, lessons, tests: d.tests?.() };
   if (ownCallsOr(d.config, d.repo)) return { ...await workerFloor(input, Promise.resolve(size), o.phase), ledger: UNSPENT, refused: '', handed };
   // **A goal's part is never dropped as no change** (the plan's second review, S5), as no own-calls task is
   // (`arbiter.ts`, `estimate.ts sizeFor`): its plan was accepted, and a `dropped` row is no state its goal settles in
@@ -458,15 +455,15 @@ export const createCompiler = (d: CompilerDeps): Compiler => {
   const cardFor = cardsOn(d);
   // Every task of a plan drafted while its card is read, all at once (`spec-ahead.ts`): a goal's own line, never
   // compiled again here, and the task that waited on another starts on a spec already written.
-  const ahead = createAhead<Draft>({ bus: d.bus, store: d.store, source: () => ownCallsOr(d.config, d.repo), nobodyAsked: d.nobodyAsked, draft: (line, mode, ask, sized) => draftSpec(d, { line, mode, cwd: d.repo, base: '', inGoal: !isDocsTask(line), goalPart: true, ask, sized }), ask: (taskId) => cardFor(taskId, () => closed(d.store, taskId)) });
+  const ahead = createAhead<Draft>({ bus: d.bus, store: d.store, source: () => ownCallsOr(d.config, d.repo), nobodyAsked: d.nobodyAsked, draft: (line, mode, ask, sized) => draftSpec(d, { line, mode, cwd: d.repo, base: '', goalPart: true, ask, sized }), ask: (taskId) => cardFor(taskId, () => closed(d.store, taskId)) });
   return async (o) => {
     const row = d.store.task(o.taskId), taskAt = row.ok ? row.value?.at : undefined;
     // Off keeps every embedded byte. On keeps this task's own validated spec; a legacy or copied one is gated.
-    const carried = workerCarried(d, o, (line, omissions) => ({ feedback: recalled(d, { ...o, line }, omissions).feedback, inGoal: inGoal(goalPartOf(d.store, o.taskId)) }));
+    const carried = workerCarried(d, o, (line, omissions) => ({ feedback: recalled(d, { ...o, line }, omissions).feedback }));
     if (carried !== null) return carried;
     const early = ahead.take(o.taskId); writing(d, o.taskId, early);
     const started = (floor: Spec): void => o.sized?.(withSpec(o.line, floor));
-    const fresh = (): Promise<Draft> => { const part = goalPartOf(d.store, o.taskId); return draftSpec(d, { taskId: o.taskId, ...(taskAt === undefined ? {} : { taskAt }), line: o.line, mode: o.mode, cwd: o.cwd, base: o.base, inGoal: inGoal(part), goalPart: part !== undefined, ask: cardFor(o.taskId, () => o.stopped?.() !== undefined), sized: started, phase: phased(d, o.taskId, () => o.stopped?.()) }); };
+    const fresh = (): Promise<Draft> => { const part = goalPartOf(d.store, o.taskId); return draftSpec(d, { taskId: o.taskId, ...(taskAt === undefined ? {} : { taskAt }), line: o.line, mode: o.mode, cwd: o.cwd, base: o.base, goalPart: part !== undefined, ask: cardFor(o.taskId, () => o.stopped?.() !== undefined), sized: started, phase: phased(d, o.taskId, () => o.stopped?.()) }); };
     sizedAhead(early, started);
     const draft = await (early === null ? fresh() : early.draft.catch(fresh));
     // The compile's awaits are where `/kill` on a queued task lands (the owner's run, 2026-09-16, #2): the kill had

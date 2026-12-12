@@ -95,9 +95,9 @@ export const createPrRoad = (d: Omit<PrWatchDeps, 'gh'> & { readonly dial: () =>
   const reviews = createPrReviews({ gh, cwd: d.cwd, folder: repoKey(d.cwd), store: d.store, bus: d.bus, repo: d.repo, rungs: () => d.front?.ladder() ?? [], start: d.start, auto: d.auto, asker: d.asker });
   // Open issues labelled `briefy`, taken as work through the front's own door (`issues.ts`).
   const front = d.front;
-  const issues = takeIssues({ gh, cwd: d.cwd, file: () => (front === undefined ? null : (line) => front.file(line, { goal: false })) });
+  const issues = takeIssues({ gh, cwd: d.cwd, file: () => (front === undefined ? null : (line) => front.file(line)) });
   // The same, from the Linear team this folder is bound to (`linear.ts`): nothing is asked until a key and a team are.
-  const linear = takeLinear({ key: () => d.store.doorOf(LINEAR_DOOR), team: () => linearTeamOf(repoKey(d.cwd)), file: () => (front === undefined ? null : (line) => front.file(line, { goal: false })) });
+  const linear = takeLinear({ key: () => d.store.doorOf(LINEAR_DOOR), team: () => linearTeamOf(repoKey(d.cwd)), file: () => (front === undefined ? null : (line) => front.file(line)) });
   // Lines on a clock, filed through the same door when their time comes (`every.ts`).
   const clock = runSchedules({ folder: folderKey(d.cwd, d.repo), cwd: repoKey(d.cwd), file: () => (front === undefined ? null : (line) => front.file(line)) });
   // Filing a heal reads the selected dial, including shadow; merging still reads `auto` in force.

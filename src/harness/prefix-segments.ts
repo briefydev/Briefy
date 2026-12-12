@@ -111,7 +111,7 @@ const ROUTING = [
   // minutes; a plain agent CLI made it, ran the tests and pushed in 59 s. A PR is a way to hand the change over, not a size.
   'Do the job here when you can finish and check it in this turn, a PR included: commit on a new branch, push and open',
   'it with the git tool. Delegate a big change across files, one needing the project\'s checks, a fresh review or longer',
-  'than your shell\'s limit, or several pieces (goal: true).',
+  'than your shell\'s limit, or several pieces (in tasks).',
   'A worker runs only the tests that cover its change, never the whole suite. Say in one sentence what',
   'you hand over, then hand it to a coding worker with the delegate tool. With no tools, answer with only the line',
   '`delegate: <the brief>`.',

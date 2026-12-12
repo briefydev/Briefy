@@ -283,13 +283,6 @@ export const linesByOwner = (reviewed: string): { readonly owners: readonly stri
  *  distinction between a requirement the developer asked for and one the owner had to ask for ten times. */
 export const acceptanceOf = (spec: Spec): readonly Acceptance[] => [...spec.acceptance, ...spec.omissions];
 
-/** **A goal writes its docs once** (task row 37). Twenty proof runs: about three conflicts in four were README.md —
- *  every page task of one dashboard goal took the docs line above, edited the same README section beside its
- *  siblings, and each landing filed a resolve task (and again on its PR). The towncrier/changesets answer, with
- *  Briefy as the fragment store: a goal's task leaves shared docs alone, its report says what it did, and the goal
- *  files one docs task over every report once its work has landed (`goals.ts`). One writer, no conflict. */
-export const GOAL_DOCS = 'README.md and other shared docs: the goal brings them up to date once, after its tasks land';
-
 /** S256: an investigation reports on the build contract; satisfying it belongs to the builds it plans. */
 export const INVESTIGATION = "The goal's build constraints and Done when criteria apply to the follow-up build tasks this report plans; this investigation delivers a report without changing code. Report which rows or parts can be built, how to split them into build tasks, and any genuine conflicts as named findings with evidence. Code-changing requirements do not conflict with this investigation's no-code scope. A conflict found during investigation is a finding in the report, never a failed task: complete the report with findings, leaving conflict and conflict_sides empty.";
 
@@ -344,8 +337,6 @@ export type SpecInput = {
   readonly feedback: readonly string[];
   /** What workers learnt in this repo: notes, never acceptance (row 5). */
   readonly lessons: readonly string[];
-  /** A task of a goal: it leaves the shared docs to the goal (`GOAL_DOCS`). */
-  readonly inGoal?: boolean | undefined;
   /** The owner's `/tests` word, read as the task compiles (task row 60, `tests-mode.ts`). Absent — a caller that
    *  predates the word — reads as `on`, the floor every such task got before it. */
   readonly tests?: TestsMode | undefined;
@@ -367,7 +358,6 @@ export const floorSpec = (o: SpecInput, carried: readonly Acceptance[] = []): Sp
   ...EMPTY,
   size: o.size,
   acceptance: doneLines(o.doneWhen),
-  outOfScope: o.inGoal === true ? [GOAL_DOCS] : [],
   omissions: o.size === 'trivial' && carried.length === 0 ? [] : correctionsFor(o.feedback, carried),
   notes: [...o.lessons],
   testsFirst: o.size !== 'trivial' && o.mode === 'implement' && o.checks.length > 0 && testsFor(o.tests ?? 'on', o.size),

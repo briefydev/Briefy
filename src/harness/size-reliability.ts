@@ -59,15 +59,3 @@ export const sizesText = (rows: readonly TaskRow[], repo: string): string => {
   if (routes.length === 0) return `${head}\nno ended task in this repo yet`;
   return [head, ...routes.map((r) => `  ${r.route}: ${r.bands.map(bandText).join(' · ')} — ${r.holdsTo === null ? 'holds the target at no length yet' : `holds it up to ${r.holdsTo}`}`)].join('\n');
 };
-
-/** **What the planner is told of it** (plan S5: where a route's measured success at a size is below the target, split
- *  the work): each route with a band of enough ended tasks below the target, and the rule to plan within it. Empty
- *  while no route has such a band — nothing measured, nothing said. */
-export const sizeLimitLine = (rows: readonly TaskRow[], repo: string): string => {
-  const pct = String(TARGET * PERCENT);
-  const short = sizesByRoute(rows, repo).flatMap((r) => {
-    const below = r.bands.find((b) => b.ended >= MIN_SAMPLE && b.finished / b.ended < TARGET);
-    return below === undefined ? [] : [`${r.route} finished ${String(below.finished)} of ${String(below.ended)} tasks at ${below.label}${r.holdsTo === null ? '' : `, and ${pct}% or more up to ${r.holdsTo}`}`];
-  });
-  return short.length === 0 ? '' : `On this repo, ${short.join('; ')}. Keep each task shorter than the length where its route falls below ${pct}%: split longer work into ordered tasks that each leave the repo passing its checks.`;
-};

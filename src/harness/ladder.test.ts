@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { LADDER } from '../core/budgets.js';
 import { err, ok, type Result } from '../core/result.js';
 import { billingOf, chosenFirst, climb, loginOf, PARKED, quickDoor, quickest, rungsOf, type Rung } from './ladder.js';
-import type { Once } from './planner.js';
+import type { Once } from './answerer.js';
 import { pricedIds } from '../providers/models.js';
 
 const says = (text: string): Once => (): Promise<Result<string, string>> => Promise.resolve(ok(text));

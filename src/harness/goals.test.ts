@@ -1,12 +1,11 @@
 import { fakeDone, fakeGoalDone } from './completion-fixture.js';
 import { requestTaskStop } from './task-stop.js';
 import { finishAcceptedParts } from './accepted-goal-fixture.js';
-import * as daemon from '../workers/daemon-git.js';
-import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import * as os from 'node:os';
-import { dirname, join } from 'node:path';
-import { bootHarness, filedTask, goalRunnerOn, held, reportDone, walls, workerStarted, type GoalSession, type TestHarness } from './fixture.js';
+import { join } from 'node:path';
+import { bootHarness, filedTask, goalRunnerOn, reportDone, walls, workerStarted, type GoalSession, type TestHarness } from './fixture.js';
 import { goalPaused, heldByTheDay } from './park.js';
 import { pausedOutcome, requeue } from './legs.js';
 import type { Stamped } from '../core/events.js';
@@ -19,19 +18,13 @@ import { err, ok } from '../core/result.js';
 import { goalIn, taskIn, type TaskPatch } from '../memory/store.js';
 import { emptyCheckpoint, emptyReport } from '../workers/report.js';
 import { commitFiles, gitIn, headSha, tempRepo } from '../workers/fixture.js';
-import { createPlanner, type Once, type Planner, type PlanResult } from './planner.js';
-import { keepOwner } from './plan-card.js';
-import { fakeCompletionTree, workerReplies } from './model-fixture.js';
-import { ownCallsInWorkers } from '../core/config.js';
 import { board } from './task-fixture.js';
-import * as goalPlanning from './goal-planning.js';
+import * as goalExternalFiles from './goal-external-files.js';
+import * as goalReport from './goal-report.js';
+import * as worktree from '../workers/worktree.js';
 import * as landing from './landing.js';
-import * as goalCheck from './goal-check.js';
-import * as results from './results.js';
-import * as diffBase from './diff-base.js';
-import { GOAL_FILES_LINE, withPredecessors } from './goal-waits.js';
+import { withPredecessors } from './goal-waits.js';
 import { formOf } from '../ui/forms.js';
-import { REVIEW_LEG } from './spend.js';
 import { removeRow } from './crew.js';
 import { CARRIES_WHOLE } from './goal-block.js';
 import type { WorkerAnswer } from './worker-answer.js';
@@ -49,12 +42,6 @@ vi.mock('node:os', { spy: true });
 /** Long enough for a shared runner to get there, and still well inside vitest's own timeout. */
 const WAIT = { timeout: 15_000 } as const;
 const CONFLICT_WAIT = { timeout: 1_500 } as const;
-
-const fakeGoalRevisions = (): void => {
-  const git = daemon.daemonGit;
-  vi.spyOn(daemon, 'daemonGit').mockImplementation((cwd, args, options) => ['/scripted-goal', '/stand-in-goal'].includes(cwd)
-    ? Promise.resolve(ok(`${'a'.repeat(40)}\n${'b'.repeat(40)}\n`)) : git(cwd, args, options));
-};
 
 const PLAN = '{"tasks":[{"line":"add the auth middleware","depends_on":[]},{"line":"add the login route","depends_on":[]},{"line":"review both","mode":"review","depends_on":[0,1]}]}';
 
@@ -88,7 +75,7 @@ it('preserves a goal already completed when an earlier finish attempts to save',
 it('reports a refused planning failure without sending goal.dropped for an unchanged row', async () => {
   const s = goalRunnerOn(bootHarness(), { plan: null, answer: null });
   const h = s.h;
-  const planning = vi.spyOn(goalPlanning, 'initialGoalPlan').mockResolvedValue(err('fake input failure'));
+  const planning = vi.spyOn(goalExternalFiles, 'goalInputs').mockResolvedValue(err('fake input failure'));
   const write = h.store.writeRowEvent.bind(h.store);
   const refused = vi.spyOn(h.store, 'writeRowEvent').mockImplementation((row, event, publish) => row.patch.state === 'failed' ? err(new Error('invalid recorded goal state: future-state')) : write(row, event, publish));
   try {
@@ -100,58 +87,6 @@ it('reports a refused planning failure without sending goal.dropped for an uncha
     expect(h.seen.some((e) => e.type === 'goal.dropped')).toBe(false);
   } finally { refused.mockRestore(); planning.mockRestore(); s.goals.stop(); h.store.close(); }
 });
-
-// The auto drive (2026-12-10): "drop the Delete all button" was kept on the goal while its planner ran, the planner was
-// stopped, and the goal ran one task made from the words it began with. Words you add while it plans are planned again.
-const SAID = 'add a Delete all button and a summary command', DROP = 'drop the Delete all button';
-/** A goal whose first planner waits for `answer`; every later one plans the summary command alone. */
-const planningHeld = async () => {
-  const asked: string[] = [];
-  let answer: (r: PlanResult) => void = () => undefined, step: ((text: string) => void) | undefined;
-  const planner: Planner = (_line, owner = '', followup) => {
-    asked.push(owner);
-    step ??= followup?.step;
-    return asked.length === 1 ? new Promise((resolve) => { answer = resolve; }) : Promise.resolve(ok(parsePlan('{"tasks":[{"line":"add the summary command"}]}') ?? { tasks: [] }));
-  };
-  const s = goalRunnerOn(bootHarness(), { plan: null, answer: 'y', planner });
-  expect(s.goals.plan(SAID).ok).toBe(true);
-  await vi.waitFor(() => { expect(asked).toHaveLength(1); }, WAIT);
-  const added = (): void => { expect(keepOwner(s.h.store, { id: 'g1', owner: SAID }, DROP, s.h.bus).ok).toBe(true); };
-  const summaryOnly = async (): Promise<void> => {
-    await vi.waitFor(() => { expect(s.started).toHaveLength(1); }, WAIT);
-    expect([asked, s.started[0]?.line.includes('add the summary command')]).toEqual([[SAID, `${SAID}\n${DROP}`], true]);
-  };
-  return { s, asked, added, summaryOnly, answer: (r: PlanResult): void => { answer(r); }, step: (text: string): void => { step?.(text); } };
-};
-/** `body` on a goal whose first planner waits, then the summary command alone planned from your latest words. */
-const plannedAgain = async (body: (p: Awaited<ReturnType<typeof planningHeld>>) => Promise<void>): Promise<void> => {
-  const p = await planningHeld();
-  try {
-    await body(p);
-    await p.summaryOnly();
-  } finally { p.s.goals.stop(); p.s.h.store.close(); }
-};
-const STOPPED = err('worker returned no report or checkpoint');
-it.each<[string, PlanResult]>([
-  ['is stopped', STOPPED],
-  ['answers from the words it began with', ok(parsePlan('{"tasks":[{"line":"add the Delete all button"},{"line":"add the summary command"}]}') ?? { tasks: [] })],
-])('plans again from your latest words when its planner %s after you added some', (_name, first) => plannedAgain((p) => {
-  p.added();
-  p.answer(first);
-  return Promise.resolve();
-}));
-// …and under your pause it asks its planner nothing more until you resume it, and says it waits: a step the planner said
-// after your pause leaves it on no planning list (the review of PR #29).
-it('asks its planner nothing more while you pause it, then plans from your latest words when you resume', () => plannedAgain(async (p) => {
-  expect(p.s.goals.pause('g1').ok).toBe(true);
-  p.added();
-  p.step('reading the code');
-  p.answer(STOPPED);
-  await p.s.goals.whenIdle?.();
-  const news = p.s.h.seen.filter((e) => e.type === 'goal.planning' || e.type === 'goal.waiting');
-  expect([p.asked.length, p.s.started.length, news.at(-1)?.type]).toEqual([1, 0, 'goal.waiting']);
-  expect(p.s.goals.unpause('g1').ok).toBe(true);
-}));
 
 const session = (answer: string, profile?: Profile): GoalSession => runnerOn(bootHarness(), answer, profile);
 
@@ -186,12 +121,12 @@ const capTask = (h: TestHarness, taskId: string, kept: TaskPatch = {}): void => 
   h.bus.emit({ type: 'task.failed', taskId, message: kept.summary ?? CAPPED });
 };
 
-/** A goal runner asking `planner`, its two tasks with nothing before them started. */
-const twoStartedOn = (planner: Planner): Promise<GoalSession> => firstTwoStarted(goalRunnerOn(bootHarness(), { plan: PLAN, planner, answer: 'y' }));
+/** A goal runner, its two tasks with nothing before them started. */
+const twoStartedOn = (): Promise<GoalSession> => firstTwoStarted(goalRunnerOn(bootHarness(), { plan: PLAN, answer: 'y' }));
 
-/** The first task capped and the second done: what `planner` answered for the first's rest filed as #4, and started. */
-const restStartedOn = async (planner: Planner): Promise<GoalSession> => {
-  const s = await twoStartedOn(planner);
+/** The first task capped and the second done: its rest filed whole as #4, and started. */
+const restStartedOn = async (): Promise<GoalSession> => {
+  const s = await twoStartedOn();
   capTask(s.h, '1');
   reportDone(s.h, '2');
   await vi.waitFor(() => { expect(s.started.map((t) => t.taskId)).toEqual(['1', '2', '4']); }, WAIT);
@@ -619,271 +554,14 @@ const answer = async (h: TestHarness, words = 'y'): Promise<void> => {
 };
 
 /** The daemon restarts: a new runner over the same store, its goals revived. */
-const restarted = (s: GoalSession, planner?: Planner): GoalSession => {
+const restarted = (s: GoalSession): GoalSession => {
   s.goals.stop();
-  const again = planner === undefined ? runnerOn(s.h, 'y') : goalRunnerOn({ ...bootHarness(), store: s.h.store }, { plan: PLAN, planner, answer: null });
+  const again = runnerOn(s.h, 'y');
   again.goals.resume();
   return again;
 };
 
-describe('remaining work after an investigation (S230)', () => {
-  afterEach(() => { vi.restoreAllMocks(); });
-  const LINE = 'implement the watcher and investigate its slow verdict';
-  const OWNER = 'Build the watcher and the slow verdict, including the findings.';
-  const INITIAL = '{"tasks":[{"line":"implement the watcher"},{"line":"investigate the slow verdict","mode":"investigate"}]}';
-  const SPLIT = '{"tasks":[{"line":"build the slow verdict"},{"line":"wire the slow verdict","depends_on":[0]}]}';
-  const REPORT = emptyReport({ summary: 'The slow verdict needs two implementation tasks', decisions: ['Keep verdict state with the watcher'], notes: 'Build the slow verdict, then wire the slow verdict.' });
-  type Investigation = GoalSession & { readonly planner: Mock<Planner> };
-  type Stage = 'uninterrupted' | 'awaiting approval' | 'approved';
-  const plan = (raw: string): Plan => {
-    const value = parsePlan(raw);
-    if (value === null) throw new Error('invalid test plan');
-    return value;
-  };
-  const begin = async (remaining: Plan = { tasks: [] }, approved = true): Promise<Investigation> => {
-    const planner = vi.fn<Planner>().mockResolvedValueOnce(ok(plan(INITIAL))).mockResolvedValue(ok(remaining));
-    const s = goalRunnerOn(bootHarness(), { plan: INITIAL, planner, answer: null });
-    s.goals.plan(LINE, OWNER);
-    if (approved) {
-      await answer(s.h);
-      await vi.waitFor(() => { expect(s.started).toHaveLength(2); }, WAIT);
-    }
-    return { ...s, planner };
-  };
-  const investigated = (h: TestHarness, report = JSON.stringify(REPORT)): void => {
-    reportDone(h, '1');
-    h.store.updateTask('2', { report });
-    reportDone(h, '2');
-  };
-  const continueSplit = async (s: Investigation, stage: Stage): Promise<GoalSession> => {
-    if (stage !== 'awaiting approval') {
-      await answer(s.h);
-      await vi.waitFor(() => { expect(s.started.map((t) => t.taskId)).toEqual(['1', '2', '3']); }, WAIT);
-    }
-    const active = stage === 'uninterrupted' ? s : restarted(s, s.planner);
-    if (stage === 'awaiting approval') {
-      await vi.waitFor(() => { expect(active.h.asker.pending()).toHaveLength(1); }, WAIT);
-      expect([active.started.length, goalOf(active.h)?.state, unjudged(active.h)]).toEqual([0, 'awaiting', true]);
-      expect(active.goals.unpause('g1')).toEqual(err('goal g1 is awaiting plan approval — answer its plan card'));
-      await answer(active.h);
-    }
-    return active;
-  };
-
-  it.each(['uninterrupted', 'awaiting approval', 'approved'] as const)('builds the reported two-task split through another card before completing the goal (%s)', async (stage) => {
-    fakeCompletionTree();
-    const realLanding = landing.createLanding;
-    const docs = vi.fn<landing.Landing['docs']>().mockResolvedValue(false);
-    vi.spyOn(landing, 'createLanding').mockImplementation((options) => {
-      const real = realLanding(options);
-      return { ...real, land: () => Promise.resolve(), integratedIds: (id) => real.integratedIds(id, null), docs, notIntegrated: () => Promise.resolve([]) };
-    });
-    vi.spyOn(goalCheck, 'verifiedGoal').mockResolvedValue({ passed: true, text: 'goal checks passed' });
-    fakeGoalRevisions();
-    vi.spyOn(results, 'git').mockImplementation((_cwd, args) => Promise.resolve(ok(args.includes('--numstat') ? '2\t0\twatcher.ts\n 1 file changed, 2 insertions(+)' : '')));
-    vi.spyOn(diffBase, 'diffBase').mockResolvedValue(ok('base'));
-    const s = await begin(plan(SPLIT));
-    const { planner } = s;
-    s.h.store.updateGoal('g1', { worktree: '/stand-in-goal', branch: 'goal/g1', base: 'base' });
-    investigated(s.h);
-    await vi.waitFor(() => { expect(planner).toHaveBeenCalledTimes(2); }, WAIT);
-    const input = planner.mock.calls[1];
-    expect(input?.[1]).toBe(OWNER);
-    for (const words of [LINE, 'implement the watcher', 'investigate the slow verdict', REPORT.summary, ...REPORT.decisions, REPORT.notes ?? '']) expect(input?.[0]).toContain(words);
-    await vi.waitFor(() => { expect(s.h.asker.pending()).toHaveLength(1); }, WAIT);
-    expect(s.goals.unpause('g1')).toEqual(err('goal g1 is awaiting plan approval — answer its plan card'));
-    expect([goalOf(s.h)?.state, s.started.length, unjudged(s.h)]).toEqual(['awaiting', 2, true]);
-    expect(docs).not.toHaveBeenCalled();
-    const active = await continueSplit(s, stage);
-    await vi.waitFor(() => { expect(active.started.at(-1)?.taskId).toBe('3'); }, WAIT);
-    const rows = active.h.store.tasks();
-    expect(rows.ok && rows.value.map((r) => [r.id, r.goalId, r.dependsOn])).toEqual([['1', 'g1', '[]'], ['2', 'g1', '[]'], ['3', 'g1', '[]'], ['4', 'g1', '["3"]']]);
-    expect(active.started.at(-1)?.line).toContain('build the slow verdict');
-    // Every task of a goal is told where its goal's files are (`scratch.ts GOAL_FILES`; #2192, 2026-10-27).
-    expect(active.started.map((t) => t.line).at(-1)).toContain(GOAL_FILES_LINE);
-    reportDone(active.h, '3');
-    await vi.waitFor(() => { expect(active.started.at(-1)?.line).toContain('wire the slow verdict'); }, WAIT);
-    expect([goalOf(active.h)?.state, unjudged(active.h)]).toEqual(['running', true]);
-    expect(docs).not.toHaveBeenCalled();
-    reportDone(active.h, '4');
-    await completed(active.h);
-    expect(vi.mocked(goalCheck.verifiedGoal).mock.calls.map(([options]) => options.rows)).toEqual([
-      expect.arrayContaining([expect.objectContaining({ id: '2', goalId: 'g1', report: JSON.stringify(REPORT) })]),
-    ]);
-    expect(vi.mocked(goalCheck.verifiedGoal).mock.calls.map(([options, goalId]) => goalIn(options.store, goalId)?.line)).toEqual([LINE]);
-    expect(planner).toHaveBeenCalledTimes(2);
-    expect(active.started.map((t) => t.taskId)).toEqual(stage === 'uninterrupted' ? ['1', '2', '3', '4'] : ['3', '4']);
-    expect(docs).toHaveBeenCalledTimes(1);
-    active.goals.stop();
-  });
-
-  it.each(['initial', 'follow-up'] as const)('keeps the usable %s plan when feedback produces an empty replan', async (stage) => {
-    const s = await begin(plan(SPLIT), stage === 'follow-up');
-    s.planner.mockResolvedValue(ok({ tasks: [] }));
-    if (stage === 'follow-up') {
-      s.planner.mockResolvedValueOnce(ok(plan(SPLIT)));
-      investigated(s.h);
-    }
-    await answer(s.h, 'include recovery in the implementation');
-    await vi.waitFor(() => {
-      expect(s.h.seen.filter((e) => e.type === 'goal.planned').at(-1)).toMatchObject({ note: 'the planner could not answer that — this is the last plan it made' });
-    }, WAIT);
-    expect(goalOf(s.h)?.state).toBe('awaiting');
-    expect(s.h.seen.filter((e) => e.type === 'goal.owner')).toEqual([
-      expect.objectContaining({ goalId: 'g1', owner: `${OWNER}\ninclude recovery in the implementation` }),
-    ]);
-    await answer(s.h);
-    const expected = stage === 'initial' ? ['1', '2'] : ['1', '2', '3'];
-    await vi.waitFor(() => { expect(s.started.map((t) => t.taskId)).toEqual(expected); }, WAIT);
-    const rows = s.h.store.tasks();
-    expect(rows.ok && rows.value.map((r) => r.brief.split('\n')[0])).toEqual(stage === 'initial'
-      ? ['implement the watcher', 'investigate the slow verdict']
-      : ['implement the watcher', 'investigate the slow verdict', 'build the slow verdict', 'wire the slow verdict']);
-    expect(unjudged(s.h)).toBe(true);
-    s.goals.stop();
-  });
-
-  it.each(['initial', 'feedback', 'follow-up'] as const)('discards a late %s plan once after the goal is killed, without a new card, approval or task (S240)', async (stage) => {
-    const pending = Promise.withResolvers<Awaited<ReturnType<Planner>>>();
-    const planner = vi.fn<Planner>().mockReturnValue(pending.promise);
-    const s = stage === 'initial'
-      ? { ...goalRunnerOn(bootHarness(), { plan: INITIAL, planner, answer: 'y', profile: 'full-auto' }), planner }
-      : await begin(plan(SPLIT), stage === 'follow-up');
-    const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
-    try {
-      if (stage === 'initial') s.goals.plan(LINE, OWNER);
-      else {
-        s.planner.mockReturnValueOnce(pending.promise);
-        if (stage === 'feedback') await answer(s.h, 'include recovery in the implementation');
-        else investigated(s.h);
-      }
-      await vi.waitFor(() => { expect(s.planner).toHaveBeenCalledTimes(stage === 'initial' ? 1 : 2); }, WAIT);
-      expect(s.goals.kill('g1').ok).toBe(true);
-      const stopped = goalOf(s.h);
-      expect(stopped?.state).toBe('dropped');
-      const filed = s.h.store.tasks();
-      const started = [...s.started];
-      const afterStop = s.h.seen.length;
-      const discarded = (): string[] => stderr.mock.calls.map(([chunk]) => String(chunk)).filter((line) => line.includes('goal g1 is dropped: dropped late plan'));
-      pending.resolve(ok(plan(SPLIT)));
-      // Wait for either the discard or the old bug's next card, so a negative assertion cannot pass before the answer.
-      await vi.waitFor(() => {
-        expect(discarded().length + s.h.seen.slice(afterStop).filter((e) => e.type === 'goal.planned').length).toBe(1);
-      }, WAIT);
-      expect(goalOf(s.h)).toEqual(stopped);
-      expect(s.h.store.tasks()).toEqual(filed);
-      expect(s.started).toEqual(started);
-      expect(s.h.asker.pending()).toEqual([]);
-      expect(s.h.seen.slice(afterStop).filter((e) => ['goal.planned', 'goal.approved', 'task.created', 'question.asked'].includes(e.type))).toEqual([]);
-      expect(discarded()).toHaveLength(1);
-    } finally {
-      s.goals.stop();
-      s.h.asker.denyAll();
-      stderr.mockRestore();
-    }
-  });
-
-  // 5a's list, 2026-10-27: /kill gN stopped the goal's own tasks and left the worker it asked to plan it running.
-  it('stops the worker it asked to plan or judge the goal, named for it, and no other goal’s', async () => {
-    // The planner is still reading the code when the goal is killed: its answer never comes.
-    const kill = vi.fn<(taskId: string) => ReturnType<GoalSession['goals']['kill']>>().mockReturnValue(ok('stopped'));
-    const s = goalRunnerOn(bootHarness(), { plan: INITIAL, planner: vi.fn<Planner>(() => new Promise(() => undefined)), answer: 'y',
-      tasks: { kill, pause: () => ok('pauses at next checkpoint'), resume: () => Promise.resolve(ok('resumes')), hold: () => false } });
-    try {
-      s.goals.plan(LINE, OWNER);
-      await vi.waitFor(() => { expect(s.h.seen.some((e) => e.type === 'goal.planning')).toBe(true); }, WAIT);
-      const asked = ['Read the code and plan goal g1', 'Review goal g1 against its Done when', 'Read the code and plan goal g2'].map((brief) => {
-        const id = s.h.store.addTask(brief, 'investigate');
-        if (!id.ok) throw id.error;
-        s.h.store.updateTask(id.value, { state: 'running' });
-        return id.value;
-      });
-      expect(s.goals.kill('g1').ok).toBe(true);
-      expect(kill.mock.calls.map(([id]) => id)).toEqual(asked.slice(0, 2));
-    } finally {
-      s.goals.stop();
-    }
-  });
-
-  it('finishes on an empty answer, ignores reviews, and remembers its source when reopened', async () => {
-    const s = await begin();
-    const review = s.h.store.addTask('investigate the review findings', 'investigate');
-    if (!review.ok) throw review.error;
-    s.h.store.updateTask(review.value, { goalId: 'g1', reviewOf: '1' });
-    investigated(s.h);
-    reportDone(s.h, review.value);
-    await completed(s.h);
-    expect([s.planner.mock.calls.length, s.h.seen.filter((e) => e.type === 'goal.planned').length]).toEqual([2, 1]);
-    const extra = s.h.store.addTask('add the final watcher check', 'implement');
-    if (!extra.ok) throw extra.error;
-    s.h.store.updateTask(extra.value, { goalId: 'g1' });
-    s.h.store.updateGoal('g1', { state: 'running' });
-    const again = restarted(s, s.planner);
-    await vi.waitFor(() => { expect(again.started).toHaveLength(1); }, WAIT);
-    reportDone(again.h, extra.value);
-    await completed(again.h);
-    expect(s.planner).toHaveBeenCalledTimes(2);
-    again.goals.stop();
-  });
-
-  it.each(['refused', 'threw', 'invalid report'] as const)('shows %s on the row and retries only on /resume, including after restart', async (failure) => {
-    const s = await begin();
-    const { planner } = s;
-    if (failure === 'refused') planner.mockResolvedValueOnce(err('capacity exhausted'));
-    if (failure === 'threw') planner.mockRejectedValueOnce(new Error('capacity exhausted'));
-    investigated(s.h, failure === 'invalid report' ? '{"kind":"report","summary":9}' : JSON.stringify(REPORT));
-    await awaiting(s.h);
-    expect(goalOf(s.h)?.summary).toMatch(failure === 'invalid report' ? /#2 has no usable investigation report.*\/resume g1/u : /planner could not answer.*capacity exhausted.*\/resume g1/u);
-    expect(unjudged(s.h)).toBe(true);
-    const again = restarted(s, planner);
-    const beforeResume = failure === 'invalid report' ? 1 : 2;
-    expect(planner).toHaveBeenCalledTimes(beforeResume);
-    // The corrected report arrives with its own completion evidence, as a rerun's would.
-    if (failure === 'invalid report') expect(fakeDone(again.h.store, '2', { report: JSON.stringify(REPORT) }).ok).toBe(true);
-    expect(again.goals.unpause('g1').ok).toBe(true);
-    await completed(again.h);
-    expect(planner).toHaveBeenCalledTimes(beforeResume + 1);
-    expect(again.h.seen.filter((e) => e.type === 'goal.planned')).toHaveLength(0);
-    again.goals.stop();
-  });
-
-  // 10-30: the planner's login was out for the week, and 10 goals said "the planner could not answer" with no date. Only
-  // the vendor call's own error is read as its window: an unparsed plan quotes the model, and a goal may be about 429s.
-  it.each([
-    ['names the shut window and its reset', { ok: false, error: "You've hit your usage limit. Upgrade to Pro or try again at Nov 4th, 2099 2:01 PM.", vendor: true }, /planner's login is out of usage until 2099-11-04 14:01.*\/resume g1/u],
-    ['keeps a plan limit’s own words, whose reset it reads none of', { ok: false, error: "You've hit your session limit · resets 2:30pm (Asia/Calcutta)", vendor: true }, /planner's login is out of usage \(You've hit your session limit · resets 2:30pm \(Asia\/Calcutta\)\).*\/resume g1/u],
-    ['keeps "could not answer" for plan text naming a rate limit', err('the planner did not answer with a plan: add a rate limit and a 429 to the API'), /planner could not answer.*rate limit.*\/resume g1/u],
-  ] as const)('%s when the planner fails', async (_, failed, said) => {
-    const s = await begin();
-    s.planner.mockResolvedValueOnce(failed);
-    investigated(s.h);
-    await awaiting(s.h);
-    expect(goalOf(s.h)?.summary).toMatch(said);
-    s.goals.stop();
-  });
-
-  it('plans separately from each investigation and includes work added by the earlier plan', async () => {
-    const s = await begin();
-    s.planner.mockResolvedValueOnce(ok(plan(SPLIT)));
-    const extra = s.h.store.addTask('investigate watcher recovery', 'investigate');
-    if (!extra.ok) throw extra.error;
-    s.h.store.updateTask(extra.value, { goalId: 'g1', report: JSON.stringify(emptyReport({ summary: 'Recovery also needs checking', notes: 'Reuse the slow verdict implementation.' })) });
-    reportDone(s.h, extra.value);
-    investigated(s.h);
-    await answer(s.h);
-    await vi.waitFor(() => { expect(s.started.at(-1)?.taskId).toBe('4'); }, WAIT);
-    reportDone(s.h, '4');
-    await vi.waitFor(() => { expect(s.started.at(-1)?.taskId).toBe('5'); }, WAIT);
-    reportDone(s.h, '5');
-    await completed(s.h);
-    expect(s.planner).toHaveBeenCalledTimes(3);
-    expect(s.planner.mock.calls[1]?.[0]).toContain(REPORT.summary);
-    for (const words of ['Recovery also needs checking', 'Reuse the slow verdict implementation.', '#4', 'build the slow verdict', '#5', 'wire the slow verdict']) expect(s.planner.mock.calls[2]?.[0]).toContain(words);
-    s.goals.stop();
-  });
-});
-
-describe('external inputs before goal planning', () => {
+describe('external inputs before the plan card', () => {
   const roots: string[] = [];
   const sessions: GoalSession[] = [];
   afterEach(async () => {
@@ -900,11 +578,11 @@ describe('external inputs before goal planning', () => {
     vi.spyOn(os, 'homedir').mockReturnValue(home);
     return { repo, source };
   };
-  /** A goal filed with `words` on a runner whose plan card waits until a test answers it. */
-  const filing = (repo: string, planner: Planner, words: string, owner?: string): GoalSession => {
-    const s = goalRunnerOn(bootHarness(), { repo, planner, plan: null, answer: null });
+  /** A goal of `plan`'s pieces filed with `words` on a runner whose plan card waits until a test answers it. */
+  const filing = (repo: string, words: string, plan: Plan): GoalSession => {
+    const s = goalRunnerOn(bootHarness(), { repo, plan: null, answer: null });
     sessions.push(s);
-    s.goals.plan(words, owner);
+    s.goals.plan(words, plan);
     return s;
   };
   /** The goal failed with `named` said back, and nothing of it filed or started. */
@@ -925,59 +603,14 @@ describe('external inputs before goal planning', () => {
     await vi.waitFor(() => { expect(s.started).toHaveLength(1); }, WAIT);
   };
 
-  it.each([false, true])('stages external inputs for the planner and its briefs, including fallback %s', async (fallback) => {
-    const { repo, source } = await inputs();
-    const words = `Compare "${source}"`;
-    const planner = vi.fn<Planner>().mockResolvedValue(fallback ? err('unavailable') : ok({
-      tasks: [{ line: words, mode: 'implement', depends_on: [], carries: [words], rules: [words] }],
-    }));
-    const s = filing(repo, planner, words);
-    const planned = await firstPlanned(s.h);
-    const asked = planner.mock.calls[0]?.[0] ?? '';
-    const stored = /^Compare "([^"]+)"$/u.exec(asked)?.[1];
-    if (stored === undefined) throw new Error('the planner did not receive a quoted input path');
-    expect(stored.startsWith(`${goalFilesOf(planned.goalId)}/external/`)).toBe(true);
-    expect(await readFile(stored, 'utf8')).toBe('the original picture');
-    expect(planned.tasks[0]?.line).toBe(`Compare "${stored}"`);
-    if (!fallback) {
-      expect(planned.tasks[0]?.carries).toEqual([`Compare "${stored}"`]);
-      expect(planned.tasks[0]?.rules).toEqual([`Compare "${stored}"`]);
-    }
-  });
-
-  it.each(['missing reference', 'filesystem failure'])('reports %s before planning or starting a task', async (failure) => {
+  it.each(['missing reference', 'filesystem failure'])('reports %s before its card or any task', async (failure) => {
     const { repo, source } = await inputs();
     const missing = join(repo, '..', 'missing.png');
-    const planner = vi.fn<Planner>().mockResolvedValue(ok({ tasks: [] }));
-    const s = goalRunnerOn(bootHarness(), { repo: failure === 'filesystem failure' ? join(repo, 'absent') : repo, planner, plan: null, answer: 'y' });
+    const s = goalRunnerOn(bootHarness(), { repo: failure === 'filesystem failure' ? join(repo, 'absent') : repo, plan: null, answer: 'y' });
     sessions.push(s);
     s.goals.plan(`Read ${failure === 'missing reference' ? missing : `"${source}"`}`);
     await failedUnfiled(s, failure === 'missing reference' ? missing : 'ENOENT');
-    expect(planner).not.toHaveBeenCalled();
-  });
-
-  it.each(['copied', 'missing'] as const)('plans feedback naming a %s outside input from its copies, or fails the goal before filing', async (outcome) => {
-    const { repo, source } = await inputs();
-    const extra = join(repo, '..', `${outcome}.png`);
-    if (outcome === 'copied') await writeFile(extra, 'the feedback picture');
-    const planner = vi.fn<Planner>()
-      .mockResolvedValueOnce(ok({ tasks: [{ line: `Compare "${source}"`, mode: 'implement', depends_on: [] }] }))
-      .mockResolvedValue(ok({ tasks: [{ line: `Compare "${source}" with ${extra}`, mode: 'implement', depends_on: [] }] }));
-    const s = filing(repo, planner, `Compare "${source}"`);
-    await answer(s.h, `also match ${extra}`);
-    if (outcome === 'missing') {
-      await failedUnfiled(s, extra);
-      expect(planner).toHaveBeenCalledTimes(1);
-      return;
-    }
-    await answer(s.h);
-    const created = await seenEvent(s.h, 'task.created');
-    const asked = planner.mock.calls[1]?.[0] ?? '';
-    const brief = created.brief.split('\n')[0] ?? '';
-    const copies = quoted(brief);
-    expect([asked.includes(extra), asked.includes(source), brief.includes(extra)]).toEqual([false, false, false]);
-    expect(copies.every((path) => path.startsWith(`${goalFilesOf('g1')}/external/`) && asked.includes(path))).toBe(true);
-    expect(await Promise.all(copies.map((path) => readFile(path, 'utf8')))).toEqual(['the original picture', 'the feedback picture']);
+    expect(s.h.seen.some((e) => e.type === 'goal.planned')).toBe(false);
   });
 
   // 'input gone' (the owner, 2026-10-29): read from the copy filed with the goal, as g217's swept temp folder needed —
@@ -985,15 +618,14 @@ describe('external inputs before goal planning', () => {
   it.each(['as shown', 'as edited', 'input gone'] as const)('files a plan restored %s with briefs naming the copies', async (restored) => {
     const { repo, source } = await inputs();
     const raw = { tasks: [{ line: `Compare "${source}"`, mode: 'implement', depends_on: [] }] };
-    const planner = vi.fn<Planner>().mockResolvedValue(ok(parsePlan(JSON.stringify(raw)) ?? { tasks: [] }));
-    const first = goalRunnerOn(bootHarness(), { repo, planner, plan: null, answer: null });
+    const first = goalRunnerOn(bootHarness(), { repo, plan: JSON.stringify(raw), answer: null });
     first.goals.plan(raw.tasks[0]?.line ?? '');
     const planned = await firstPlanned(first.h);
     first.goals.stop();
     // A plan saved before its inputs were staged, or edited in its file, still names the original.
     if (restored !== 'as shown') first.h.store.updateGoal('g1', { plan: JSON.stringify(raw) });
     if (restored === 'input gone') await rm(source);
-    const again = goalRunnerOn({ ...bootHarness(), store: first.h.store }, { repo, planner, plan: null, answer: 'y' });
+    const again = goalRunnerOn({ ...bootHarness(), store: first.h.store }, { repo, plan: JSON.stringify(raw), answer: 'y' });
     sessions.push(again);
     again.goals.resume();
     await vi.waitFor(() => { expect(again.started).toHaveLength(1); }, WAIT);
@@ -1007,91 +639,48 @@ describe('external inputs before goal planning', () => {
     await mkdir(pictures, { recursive: true });
     const glob = `${pictures}/*.png`;
     const words = `Pictures: ${glob} (not in git; read them from that path)`;
-    const planner = vi.fn<Planner>().mockResolvedValue(ok({ tasks: [{ line: `Match the board to ${glob}`, mode: 'implement', depends_on: [] }] }));
-    const s = filing(repo, planner, words);
+    const listed: Plan = { tasks: [{ line: `Match the board to ${glob}`, mode: 'implement', depends_on: [] }] };
+    const s = filing(repo, words, listed);
     await failedUnfiled(s, glob);
-    expect(planner).not.toHaveBeenCalled();
+    expect(s.h.seen.some((e) => e.type === 'goal.planned')).toBe(false);
     const png = (frame: string): Buffer => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from(frame)]);
     const originals = [png('board frame'), png('inspector frame')];
     await Promise.all(originals.map((bytes, i) => writeFile(join(pictures, `${String(i + 1)}.png`), bytes)));
-    s.goals.plan(words);
+    s.goals.plan(words, listed);
     const { goalId } = await firstPlanned(s.h);
     await approvedOne(s);
     const brief = s.started[0]?.line.split('\n')[0] ?? '';
     const copies = quoted(brief);
     const saved = parsePlan(goalIn(s.h.store, goalId)?.plan ?? '');
-    expect([planner.mock.calls[0]?.[0].includes(pictures), saved?.tasks[0]?.line.includes(pictures), brief.includes(pictures)]).toEqual([false, false, false]);
+    expect([saved?.tasks[0]?.line.includes(pictures), brief.includes(pictures)]).toEqual([false, false]);
     expect(saved?.tasks[0]?.line).toBe(brief);
     expect(copies.map((path) => path.startsWith(`${goalFilesOf(goalId)}/external/`))).toEqual([true, true]);
     expect(await Promise.all(copies.map((path) => readFile(path)))).toEqual(originals);
   });
 
-  /** A goal's one investigation of `source`, approved and started; the planner plans its remaining work from `source`. */
-  const investigating = async (): Promise<{ readonly s: GoalSession; readonly planner: Mock<Planner>; readonly source: string }> => {
-    const { repo, source } = await inputs();
-    const words = `investigate the slow verdict in "${source}"`;
-    const planner = vi.fn<Planner>()
-      .mockResolvedValueOnce(ok({ tasks: [{ line: words, mode: 'investigate', depends_on: [] }] }))
-      .mockResolvedValue(ok({ tasks: [{ line: `build from "${source}"`, mode: 'implement', depends_on: [] }] }));
-    const s = filing(repo, planner, words, words);
-    await approvedOne(s);
-    return { s, planner, source };
-  };
-  const reported = (s: GoalSession): void => {
-    s.h.store.updateTask('1', { report: JSON.stringify(emptyReport({ summary: 'build it from the picture' })) });
-    reportDone(s.h, '1');
-  };
-
-  // g217 (2026-10-29): its remaining work waited on a person for a temp folder its words named, swept after it was filed
-  // (this case waited, saying the input was gone, before): words filed before never stop a later planning.
-  it.each(['copied', 'never copied'] as const)('plans an investigation’s remaining work when its outside input has gone since, %s', async (kept) => {
-    const { s, planner, source } = await investigating();
-    const [copy = ''] = quoted(s.started[0]?.line ?? '');
-    await rm(source);
-    if (kept === 'never copied') await rm(dirname(copy), { recursive: true });
-    reported(s);
-    const remaining = await seenEvent(s.h, 'goal.planned', 1);
-    expect(remaining.tasks.map((t) => t.line)).toEqual([`build from "${kept === 'copied' ? copy : source}"`]);
-    expect(planner).toHaveBeenCalledTimes(2);
-  });
-
-  it('plans an investigation’s remaining work from the goal input copies', async () => {
-    const { s, planner, source } = await investigating();
-    reported(s);
-    const remaining = await seenEvent(s.h, 'goal.planned', 1);
-    const [copy = ''] = quoted(s.started[0]?.line ?? '');
-    const [asked = '', owner = '', followup] = planner.mock.calls[1] ?? [];
-    expect([asked.includes(source), owner.includes(source), asked.includes(followup?.report ?? '\0')]).toEqual([false, false, true]);
-    expect([copy.startsWith(`${goalFilesOf('g1')}/external/`), asked.includes(copy), owner.includes(copy)]).toEqual([true, true, true]);
-    expect(remaining.tasks.map((t) => t.line)).toEqual([`build from "${copy}"`]);
-  });
-
 });
 
-describe('automatic goal gap routing', () => {
-  it('files one task for the judge’s gap and judges the goal again once it lands', async () => {
+// Wave 7: the chat lists the pieces, Briefy files them as linked tasks; no planner reads the line, no judge decides
+// "done" and no docs task is filed after them. The goal finishes on its tasks' declared checks.
+describe('a goal of the chat’s linked tasks', () => {
+  it('files the listed pieces, acks at once, and finishes done on their proof alone: no planner, judge or docs task', async () => {
     const h = bootHarness();
-    const gap = { gap: 'The arithmetic regression is missing.', task: 'Add the arithmetic regression.' };
-    const judge = vi.fn<Once>()
-      .mockResolvedValueOnce(ok(JSON.stringify({ verdict: 'not met', gaps: [gap] })))
-      .mockResolvedValue(ok('{"verdict":"met","gap":"The regression now proves the goal."}'));
-    const s = goalRunnerOn(h, {
-      plan: '{"tasks":[{"line":"Implement arithmetic"},{"line":"Implement unrelated work"}]}', answer: 'y',
-      rungs: () => [{ name: 'scripted:judge', ask: judge }],
-    });
+    const listed: Plan = { tasks: [{ line: 'add the cache', mode: 'implement', depends_on: [] }, { line: 'make the client use it', mode: 'implement', depends_on: [0] }] };
+    const s = goalRunnerOn(h, { plan: null, answer: 'y' });
     try {
-      s.goals.plan('Implement arithmetic and unrelated work');
-      await vi.waitFor(() => { expect(s.started.map((task) => task.taskId)).toEqual(['1', '2']); }, WAIT);
-      h.store.updateGoal('g1', { branch: 'goal/arithmetic' });
-      h.store.updateTask('1', { repo: '', worktree: '/owner-worktree', workerId: 'worker-1', contextTokens: 900_000 });
+      const ack = s.goals.plan('add a cache and make the client use it', listed);
+      expect(ack.ok && ack.value.ack).toBe('→ goal g1: 2 linked tasks for "add a cache and make the client use it" — the plan card follows');
+      expect((await firstPlanned(h)).tasks.map((t) => t.line)).toEqual(['add the cache', 'make the client use it']);
+      await vi.waitFor(() => { expect(s.started.map((t) => t.taskId)).toEqual(['1']); }, WAIT);
       reportDone(h, '1');
+      await vi.waitFor(() => { expect(s.started.map((t) => t.taskId)).toEqual(['1', '2']); }, WAIT);
       reportDone(h, '2');
-      await vi.waitFor(() => { expect(s.started.map((task) => task.taskId)).toEqual(['1', '2', '3']); }, WAIT);
-      expect(board(h.store, '3')?.brief).toContain('Close what the goal judge found unmet (round 1 of 1)');
-      reportDone(h, '3');
       await completed(h);
-      expect(judge).toHaveBeenCalledTimes(2);
-      expect(h.store.goalTasks('g1')).toMatchObject({ ok: true, value: [{ id: '1' }, { id: '2' }, { id: '3' }] });
+      const rows = h.store.goalTasks('g1');
+      expect((rows.ok ? rows.value : []).map((r) => r.brief.split('\n')[0])).toEqual(['add the cache', 'make the client use it']);
+      expect(h.seen.filter((e) => e.type === 'goal.planning')).toEqual([]);
+      expect(h.seen.find((e) => e.type === 'goal.done')).toMatchObject({ state: 'done', done: 2, failed: 0 });
+      expect(goalOf(h)?.summary).not.toContain('note:');
     } finally { s.goals.stop(); }
   });
 });
@@ -1118,49 +707,32 @@ describe('goals', () => {
     } finally { s.goals.stop(); s.h.store.close(); }
   });
 
-  it('cancels an outstanding initial plan on stop without awaiting or filing its late answer', async () => {
-    const pending = held(ok(parsePlan(PLAN) ?? { tasks: [] }));
-    const planner = vi.fn<Planner>().mockImplementation(pending.call);
-    const s = goalRunnerOn(bootHarness(), { planner, plan: null, answer: 'y' });
-    try {
-      s.goals.plan('plan the isolated change');
-      await vi.waitFor(() => { expect(planner).toHaveBeenCalledOnce(); }, WAIT);
-      s.goals.stop();
-      let drained = false;
-      const idle = s.goals.whenIdle?.().then(() => { drained = true; });
-      await idle;
-      expect(drained).toBe(true);
-      pending.land();
-      expect(s.started).toEqual([]);
-      expect(goalOf(s.h)?.state).toBe('planning');
-      expect(s.h.store.goalTasks('g1')).toMatchObject({ ok: true, value: [] });
-    } finally { s.goals.stop(); s.h.store.close(); }
-  });
-
   /** Where a late completion ends: the goal's state, its done news, and whether it waits saying why. */
   const LATE = { stop: ['running', 0, false], 'owner words': ['done', 1, false], 'receipt refused': ['awaiting', 0, true], 'event refused': ['done', 1, false] } as const;
   it.each(['stop', 'owner words', 'receipt refused', 'event refused'] as const)('refuses a late completion after %s, tries once more, and keeps its work drainable', async (change) => {
-    const pending = Promise.withResolvers<Awaited<ReturnType<Once>>>();
-    const judge = vi.fn<Once>().mockReturnValue(pending.promise);
-    const s = goalRunnerOn(bootHarness(), { plan: '{"tasks":[{"line":"implement the isolated change"}]}', answer: 'y', rungs: () => [{ name: 'scripted:judge', ask: judge }] });
+    const pending = Promise.withResolvers<undefined>();
+    const real = goalReport.beforeGoalReport;
+    // Held once its report has read the goal as it stood: what changes meanwhile makes that completion late.
+    const before = vi.spyOn(goalReport, 'beforeGoalReport').mockImplementationOnce(async (...args) => { const at = await real(...args); await pending.promise; return at; });
+    const s = goalRunnerOn(bootHarness(), { plan: '{"tasks":[{"line":"implement the isolated change"}]}', answer: 'y' });
     try {
       s.goals.plan('implement the isolated change');
       await vi.waitFor(() => { expect(s.started).toHaveLength(1); }, WAIT);
       reportDone(s.h, '1');
-      await vi.waitFor(() => { expect(judge).toHaveBeenCalledOnce(); }, WAIT);
+      await vi.waitFor(() => { expect(before).toHaveBeenCalledOnce(); }, WAIT);
       if (change === 'stop') { s.goals.stop(); await s.goals.whenIdle?.(); }
       else if (change === 'owner words') s.h.store.updateGoal('g1', { owner: 'also prove the extra requirement' });
       else if (change === 'receipt refused') vi.spyOn(s.h.store, 'keepReceipt').mockReturnValue(err(new Error('receipt disk full')));
       else vi.spyOn(s.h.store, 'writeRowEvent').mockReturnValueOnce(err(new Error('event disk full')));
-      pending.resolve(ok('{"verdict":"met","gap":"The original requirement passed."}'));
+      pending.resolve(undefined);
       await s.goals.whenIdle?.();
-      // One more try (`goals.ts advance`) judges the goal as it now stands: a passing hiccup is carried past, a lasting one waits.
+      // One more try (`goals.ts advance`) finishes the goal as it now stands: a passing hiccup is carried past, a lasting one waits.
       expect([goalOf(s.h)?.state, s.h.seen.filter((e) => e.type === 'goal.done').length, goalOf(s.h)?.summary.includes('planned work could not continue:')]).toEqual(LATE[change]);
-    } finally { s.goals.stop(); s.h.store.close(); }
+    } finally { s.goals.stop(); s.h.store.close(); before.mockRestore(); }
   });
 
   describe('event dispatch', () => {
-    it.each(['goal.planning', 'goal.done'] as const)('keeps %s subscribers independent of goal cancellation', async (type) => {
+    it.each(['goal.planned', 'goal.done'] as const)('keeps %s subscribers independent of goal cancellation', async (type) => {
       const entered = Promise.withResolvers<undefined>(), release = Promise.withResolvers<undefined>();
       const signals: (AbortSignal | undefined)[] = [];
       let completed = 0;
@@ -1343,107 +915,6 @@ describe('goals', () => {
     expect(stderr).toHaveBeenCalledWith(expect.stringContaining('Error: late landing failure'));
   }));
 
-  it('acks before the planning worker answers, keeps its plan card, and ends on a reviewer report without direct calls', async () => {
-    const h = bootHarness();
-    const oneTask = '{"tasks":[{"line":"pin the answer window"}]}';
-    const { run, worker } = workerReplies(h, ['{"verdict":"not met","gap":"The regression is missing."}']);
-    const once = vi.fn<Once>().mockResolvedValue(ok(oneTask));
-    let release: (answer: Awaited<ReturnType<Once>>) => void = () => undefined;
-    const pending = new Promise<Awaited<ReturnType<Once>>>((resolve) => { release = resolve; });
-    run.mockReturnValueOnce(pending.then((r) => r.ok ? ok(emptyReport({ summary: 'Read the code', notes: r.value })) : r));
-    const ownCalls = (): boolean => ownCallsInWorkers({ ownCalls: { '/repo': 'on' } }, '/repo');
-    const planner = createPlanner({ once, store: h.store, repo: '', ownCalls, worker });
-    const s = goalRunnerOn(h, { plan: null, answer: 'y', planner, ownCalls, worker, rungs: () => [{ name: 'scripted:judge', ask: once }] });
-    try {
-      const ack = s.goals.plan('Keep the answer window', 'Done when: a regression pins it at five seconds.');
-      expect(ack.ok && ack.value.goalId).toBe('g1');
-      expect(h.seen.filter((e) => e.type === 'goal.planned')).toHaveLength(0);
-      await vi.waitFor(() => { expect(run).toHaveBeenCalledTimes(1); }, WAIT);
-      expect(run.mock.calls[0]?.[2]).toBe('investigate');
-      expect(h.seen.filter((e) => e.type === 'goal.planning').at(-1)).toMatchObject({ step: 'reading the code and writing the plan' });
-      release(ok(oneTask));
-      await vi.waitFor(() => { expect(s.started).toHaveLength(1); }, WAIT);
-      expect((await firstPlanned(h)).tasks.map((t) => t.line)).toEqual(['pin the answer window']);
-      const taskId = s.started[0]?.taskId ?? '';
-      reportDone(h, taskId);
-      // The judge's unmet word, with no task to close it, is the goal's note: it ends, never waiting on the judge.
-      await completed(h);
-      expect(goalOf(h)?.summary).toContain('note: the judge found it not met: The regression is missing.');
-      expect(run.mock.calls.map((c) => c[2])).toEqual(['investigate', 'review']);
-      expect(once).not.toHaveBeenCalled();
-      expect(s.started).toHaveLength(1);
-    } finally { s.goals.stop(); }
-  });
-
-  it('judges Done when once, and ends with an unmet or unjudged word said as its note, never a wait (S248)', async () => {
-    fakeCompletionTree();
-    const line = 'Cut test weight';
-    const owner = 'Briefy’s tests weigh what the rules say.\nDone when: remove repeated tests instead of adding plans.';
-    const gap = 'Asked to cut test weight; the branch adds 1,676 lines of plans.';
-    const realLanding = landing.createLanding;
-    fakeGoalRevisions();
-    const checks = vi.spyOn(goalCheck, 'verifiedGoal').mockResolvedValue({ passed: true, text: 'existing checks passed' });
-    vi.spyOn(landing, 'createLanding').mockImplementation((options) => ({
-      ...realLanding(options), land: () => Promise.resolve(), docs: () => Promise.resolve(false),
-      notIntegrated: () => Promise.resolve([]), integratedIds: () => Promise.resolve(new Set(['1'])),
-    }));
-    vi.spyOn(diffBase, 'diffBase').mockResolvedValue(ok('goal-fork'));
-    const git = vi.spyOn(results, 'git');
-    const metStat = '0\t1676\ttests.test.ts\n 1 file changed, 1676 deletions(-)';
-    const commits = 'Update the goal branch\n\nKeep the goal branch evidence with its changes.';
-    try {
-      for (const c of [
-        { verdict: 'not met', gap, note: `note: the judge found it not met: ${gap}`, stat: '1676\t0\tdocs/plan.md\n 1 file changed, 1676 insertions(+)', available: true },
-        { verdict: 'malformed', gap: 'Unusable.', note: 'note: Goal completion could not be judged: the reviewer did not answer met or not met with a gap', stat: metStat, available: true },
-        { verdict: 'unavailable', gap: 'Unused.', note: 'note: Goal completion could not be judged: no reviewer model is available', stat: metStat, available: false },
-        { verdict: 'met', gap: 'Repeated tests were removed.', note: '', stat: metStat, available: true },
-      ]) {
-        checks.mockClear();
-        const { stat, available } = c;
-        git.mockImplementation((_cwd, args) => {
-          if (args[0] === 'diff') return Promise.resolve(ok(args.includes('--numstat') ? stat : ''));
-          if (args[0] === 'log') return Promise.resolve(ok(commits));
-          return Promise.resolve(err('detached HEAD'));
-        });
-        const ask = vi.fn<Once>()
-          .mockResolvedValue(ok(JSON.stringify({ verdict: c.verdict, gap: c.gap })));
-        const expensive = vi.fn<Once>().mockResolvedValue(err('the expensive rung must not be called'));
-        const rungs = vi.fn(() => available ? [{ name: 'scripted:cheap', ask }, { name: 'scripted:expensive', ask: expensive }] : []);
-        const options = { plan: '{"tasks":[{"line":"prune repeated tests"}]}', answer: 'y', rungs };
-        const s = goalRunnerOn(bootHarness(), options);
-        s.goals.plan(line, owner);
-        await vi.waitFor(() => { expect(s.started).toHaveLength(1); }, WAIT);
-        s.h.store.updateGoal('g1', { worktree: '/scripted-goal', branch: 'goal/prune', base: 'original-base' });
-        reportDone(s.h, '1');
-        await vi.waitFor(() => { expect(goalOf(s.h)?.state).toBe('done'); }, WAIT);
-        expect(ask).toHaveBeenCalledTimes(c.available ? 1 : 0);
-        expect(checks).toHaveBeenCalledTimes(1);
-        expect(expensive).not.toHaveBeenCalled();
-        const judgedGoal = goalIn(s.h.store, 'g1');
-        if (judgedGoal === undefined) throw new Error('the judged goal disappeared');
-        const parent = s.h.store.workRequest({ kind: 'goal', id: judgedGoal.id, at: judgedGoal.at });
-        if (!parent.ok || parent.value === null) throw new Error('the judgment parent was not bound');
-        expect(rungs).toHaveBeenCalledWith({ goalId: judgedGoal.id, goalAt: judgedGoal.at, request: parent.value, role: REVIEW_LEG });
-        for (const words of c.available ? [line, owner, ...c.stat.split('\n'), '1 landed', commits] : []) expect(ask.mock.calls[0]?.[0]).toContain(words);
-        expect(git).toHaveBeenCalledWith('/scripted-goal', ['diff', '--numstat', '--shortstat', 'goal-fork..HEAD']);
-        expect([s.h.seen.filter((e) => e.type === 'goal.done').length, s.h.seen.filter((e) => e.type === 'goal.waiting').length]).toEqual([1, 0]);
-        expect(goalOf(s.h)?.summary).toContain(c.note);
-        s.goals.stop();
-      }
-    } finally { vi.restoreAllMocks(); }
-  });
-
-  // The owner, 2026-10-23: the chat sat blank ~50 s between the ack and the plan, and the board said nothing ran.
-  it('says it is planning from the moment it is filed, before its plan', async () => {
-    const { h, goals } = session('y');
-    goals.plan('add auth to the api and review it');
-    await firstPlanned(h);
-    const types = h.seen.filter((e) => e.type === 'goal.planning' || e.type === 'goal.planned').map((e) => e.type);
-    expect(types[0]).toBe('goal.planning');
-    expect(types.indexOf('goal.planning')).toBeLessThan(types.indexOf('goal.planned'));
-    expect(h.seen.find((e) => e.type === 'goal.planning')).toMatchObject({ goalId: 'g1', step: '' });
-  });
-
   it('runs the approved plan in dependency order and hands on what the predecessors reported', async () => {
     const { h, started, goals } = session('y');
     const planned = goals.plan('add auth to the api and review it');
@@ -1510,51 +981,21 @@ describe('goals', () => {
     goals.stop();
   });
 
-  it.each([null, '{"tasks":[]}'])('says on the event why an unusable initial plan (%s) runs as one task, and where its file is', async (plan) => {
+  // A goal filed before wave 7 kept no list: after the restart its line runs as one implement task, carrying the goal's
+  // words whole, said on its card — never a mode read off its words (S226, the owner's plan, wave 4).
+  it('runs a goal filed before the chat listed its pieces as one task, said on its card', async () => {
     const h = bootHarness();
-    const { goals } = goalRunnerOn(h, { plan, answer: null });
-    goals.plan('add auth to the api');
-    const planned = await firstPlanned(h);
-    expect([planned.tasks.length, planned.note]).toEqual([1, `the planner did not answer (${plan === null ? 'the model refused' : 'the planner returned an empty initial plan'}) — this runs as one task`]);
-    expect(planned.file).toMatch(/plans\/g1-add-auth[\w-]*\.md$/u);
-    goals.stop();
-  });
-
-  // S226: g66's one task never ran. The body's words picked its mode; its first line asks for the work.
-  it('takes the one-task fallback mode from the goal first line, never its body (S226)', async () => {
-    const h = bootHarness();
+    const words = 'Review PR #12 and fix the fallback.\nKeep the goal’s original requirements.';
+    const added = h.store.addGoal(words, words);
+    if (!added.ok) throw added.error;
+    expect(h.store.updateGoal(added.value, { state: 'planning' }).ok).toBe(true);
     const { goals } = goalRunnerOn(h, { plan: null, answer: null });
-    goals.plan("build the gate's six batches and commit them\nthe audit #824 is at https://example.com/audit/824");
-    expect((await firstPlanned(h)).tasks.map((t) => t.mode)).toEqual(['implement']);
-    goals.stop();
-  });
-
-  it('runs a refused implementation plan in implement mode despite review references', async () => {
-    const h = bootHarness();
-    const { goals, started } = goalRunnerOn(h, { plan: null, answer: 'y' });
-    const words = 'Fix the fallback and review it after PR #27 lands.\nKeep the goal’s original requirements.';
     try {
-      goals.plan(words);
+      goals.resume();
       const planned = await firstPlanned(h);
-      expect(planned.tasks.map((t) => [t.line, t.mode])).toEqual([[words.split('\n')[0], 'implement']]);
-      expect(planned.tasks[0]?.carries).toEqual([words]);
-      await vi.waitFor(() => { expect(started).toHaveLength(1); }, WAIT);
-      expect(h.store.task(started[0]?.taskId ?? '')).toMatchObject({
-        ok: true, value: { mode: 'implement', goalId: 'g1' },
-      });
-      expect(started[0]?.line).toContain('Fix the fallback and review it after PR #27 lands.');
-      expect(started[0]?.line).toContain('Keep the goal’s original requirements.');
-    } finally { goals.stop(); }
-  });
-
-  // The owner's plan, wave 4: no mode is read off a goal's words. Where the planner did not answer, its one task is
-  // implement, carrying the goal whole; a planner that answers names each task's mode itself.
-  it.each(['Write a review of PR #12', 'Review PR #12 and update the findings', 'Investigate why PR #12 failed', 'Write an investigation of PR #12'])('runs the fallback for %s as implement, never a mode read off its words', async (words) => {
-    const h = bootHarness();
-    const { goals } = goalRunnerOn(h, { plan: null, answer: null });
-    try {
-      goals.plan(words);
-      expect((await firstPlanned(h)).tasks.map((task) => [task.mode, task.carries])).toEqual([['implement', [words]]]);
+      expect(planned.tasks.map((t) => [t.line, t.mode, t.carries])).toEqual([[words.split('\n')[0], 'implement', [words]]]);
+      expect(planned.note).toBe('filed before goals took the chat’s list: its line runs as one task');
+      expect(planned.file).toMatch(/plans\/g1-review-pr[\w-]*\.md$/u);
     } finally { goals.stop(); }
   });
 
@@ -1593,7 +1034,7 @@ describe('goals', () => {
     goals.stop();
   });
 
-  it('keeps a stopped task’s dependent requirement unmet after judging the remaining work', async () => {
+  it('keeps a stopped task’s dependent requirement unmet after finishing on the remaining work', async () => {
     const s = session('y');
     try {
       await firstTwoStarted(s);
@@ -1626,106 +1067,88 @@ describe('goals', () => {
   });
 
   // Dependable, part 15 (the owner, 2026-10-28: "its supposed to consume 11x less"): a task at its cap waited on a
-  // `/resume` that reopened it with its whole history. It ends with its commits kept on its branch, and the planner files
-  // what it left on its goal as fresh tasks, each from that branch with a short handoff: its checkpoint and its diff.
-  it.each([CAPPED, 'handed on near its task cap'])('files the rest as fresh tasks from the committed branch and checkpoint after %s', async (summary) => {
+  // `/resume` that reopened it with its whole history. It ends with its commits kept on its branch, and its rest goes on
+  // its goal as one fresh task (wave 7: no planner turn), from that branch with a short handoff: checkpoint and diff.
+  it.each([CAPPED, 'handed on near its task cap'])('files the rest as one fresh task from the committed branch and checkpoint after %s', async (summary) => {
     const repo = await tempRepo();
     const base = headSha(repo);
     gitIn(repo, ['checkout', '-q', '-b', 'feat/auth-middleware']);
     await commitFiles(repo, { 'src/auth.ts': 'export const parsed = true;\n' }, "Keep task #1's work, stopped by a cap");
-    const asked: string[] = [];
-    let answer = (): void => undefined;
-    const held = new Promise<void>((resolve) => { answer = resolve; });
-    // The refresh path builds on the token check: it waits on it.
-    const LEFT = '{"tasks":[{"line":"add the token check"},{"line":"add the refresh path","depends_on":[0]}]}';
-    const planner: Planner = async (line) => {
-      asked.push(line);
-      if (line.includes('stopped at its cap')) await held;
-      return ok(parsePlan(line.includes('stopped at its cap') ? LEFT : PLAN) ?? { tasks: [] });
-    };
-    const s = await twoStartedOn(planner);
+    const s = await twoStartedOn();
     const cp = emptyCheckpoint({ goal: 'add the auth middleware', done: ['the session parser'], remaining: ['the token check', 'the refresh path'] });
     capTask(s.h, '1', { summary, branch: 'feat/auth-middleware', base, worktree: repo, checkpoint: JSON.stringify(cp) });
     reportDone(s.h, '2');
-    // Review of #2818: a second pass — a runner from before a restart, still out — asks too while the first waits on the
-    // planner, and both answers come back. The rest is filed once, never twice as duplicate tasks on the goal.
-    await vi.waitFor(() => { expect(asked).toHaveLength(2); }, WAIT);
-    const again = goalRunnerOn({ ...bootHarness(), store: s.h.store }, { plan: PLAN, planner, answer: null });
+    await vi.waitFor(() => { expect(s.started.map((t) => t.taskId)).toEqual(['1', '2', '4']); }, WAIT);
+    // Review of #2818: a second pass — a runner from before a restart — files nothing again: the rest is filed once.
+    const again = goalRunnerOn({ ...bootHarness(), store: s.h.store }, { plan: PLAN, answer: null });
     again.goals.resume();
-    await vi.waitFor(() => { expect(asked).toHaveLength(3); }, WAIT);
-    answer();
-    await vi.waitFor(() => { expect([s.started.map((t) => t.taskId), again.started.map((t) => t.taskId)]).toEqual([['1', '2', '4'], ['4']]); }, WAIT);
+    await again.goals.whenIdle?.();
     again.goals.stop();
     const rows = s.h.store.goalTasks('g1');
-    expect((rows.ok ? rows.value : []).map((r) => r.id)).toEqual(['1', '2', '3', '4', '5']);
-    // Fresh tasks on the goal, from the capped branch and with nothing else to start with: no session to resume.
+    expect((rows.ok ? rows.value : []).map((r) => r.id)).toEqual(['1', '2', '3', '4']);
+    // A fresh task on the goal, from the capped branch and with nothing else to start with: no session to resume.
     expect(s.started.slice(2).map((t) => t.opts)).toEqual([{ from: 'feat/auth-middleware' }]);
-    const left = (rows.ok ? rows.value : []).filter((r) => r.id === '4' || r.id === '5');
-    expect(left.map((r) => [r.goalId, r.brief.split('\n')[0]])).toEqual([['g1', 'add the token check'], ['g1', 'add the refresh path']]);
-    // The handoff: the task it carries on, its diff off its branch, and its checkpoint's done and left — told the planner too.
-    for (const said of [...left.map((r) => r.brief), asked[1] ?? '']) for (const part of ['Carries on task #1, stopped at its cap', `${base}..feat/auth-middleware`, 'src/auth.ts', '- the session parser', '- the refresh path']) expect(said).toContain(part);
-    // Nothing waits on the capped task: what waited on it waits on the tasks carrying it on, and the goal ends done.
+    const left = taskIn(s.h.store, '4');
+    expect([left?.goalId, left?.brief.split('\n')[0]]).toEqual(['g1', 'add the auth middleware']);
+    // The handoff: the task it carries on, its diff off its branch, its checkpoint's done and left, and that its worker
+    // plans what is left, never handed on again.
+    for (const part of ['Carries on task #1, stopped at its cap', `${base}..feat/auth-middleware`, 'src/auth.ts', '- the session parser', '- the refresh path', CARRIES_WHOLE]) expect(left?.brief).toContain(part);
+    // Nothing waits on the capped task: what waited on it waits on the task carrying it on, and the goal ends done.
     expect(s.started.map((t) => t.taskId)).not.toContain('3');
     reportDone(s.h, '4');
-    // The refresh path starts once the token check landed, from the goal's branch (none in this fixture) that holds it,
-    // never from the capped branch without it (review of #2818).
-    await vi.waitFor(() => { expect(s.started.map((t) => [t.taskId, t.opts])).toEqual([['1', undefined], ['2', undefined], ['4', { from: 'feat/auth-middleware' }], ['5', undefined]]); }, WAIT);
-    reportDone(s.h, '5');
     await vi.waitFor(() => { expect(s.started.at(-1)?.taskId).toBe('3'); }, WAIT);
     reportDone(s.h, '3');
     await completed(s.h);
-    expect(s.h.seen.find((e) => e.type === 'goal.done')).toMatchObject({ done: 4, failed: 0 });
+    expect(s.h.seen.find((e) => e.type === 'goal.done')).toMatchObject({ done: 3, failed: 0 });
     expect(s.h.seen.filter((e) => e.type === 'goal.waiting')).toEqual([]);
     s.goals.stop();
   });
 
   const briefsOf = (s: GoalSession): readonly (string | undefined)[] => { const rows = s.h.store.goalTasks('g1'); return rows.ok ? rows.value.map((r) => r.brief.split('\n')[0]) : []; };
-  /** A planner whose every hand-on answers one task, `meanwhile` happening first, and the asks for one so far. */
-  const restPlanner = (meanwhile: (ask: number) => void = () => undefined) => {
-    const asked: string[] = [];
-    const planner: Planner = (line) => {
-      if (!line.includes('stopped at its cap')) return Promise.resolve(ok(parsePlan(PLAN) ?? { tasks: [] }));
-      asked.push(line);
-      meanwhile(asked.length);
-      return Promise.resolve(ok(parsePlan(`{"tasks":[{"line":"rest ${String(asked.length)}"}]}`) ?? { tasks: [] }));
-    };
-    return { asked, planner };
+  /** `meanwhile` runs each time a capped task's rest reads its diff, before it is filed; the reads so far. */
+  const whileHanding = (meanwhile: (read: number) => void): { readonly reads: () => number; readonly done: () => void } => {
+    let read = 0;
+    const real = worktree.gitIn;
+    const spy = vi.spyOn(worktree, 'gitIn').mockImplementation((at, args, more) => {
+      if (args[0] === 'diff' && args[1] === '--stat') { read += 1; meanwhile(read); }
+      return real(at, args, more);
+    });
+    return { reads: () => read, done: () => { spy.mockRestore(); } };
   };
   const neverBlocked = (s: GoalSession): void => { expect(s.h.seen.filter((e) => e.type === 'task.paused' && e.taskId === '3')).toEqual([]); };
 
   // Two tasks capped close together: only the first was handed on, and the same step blocked the second one's dependents.
   it('hands on two tasks capped at once before it blocks what waits on them', async () => {
-    const s = await twoStartedOn(restPlanner().planner);
+    const s = await twoStartedOn();
     for (const id of ['1', '2']) capTask(s.h, id);
     await vi.waitFor(() => { expect(s.started.map((t) => t.taskId)).toEqual(['1', '2', '4', '5']); }, WAIT);
-    expect(briefsOf(s).slice(3)).toEqual(['rest 1', 'rest 2']);
+    expect(briefsOf(s).slice(3)).toEqual(['add the auth middleware', 'add the login route']);
     for (const id of ['4', '5']) reportDone(s.h, id);
     await vi.waitFor(() => { expect(s.started.at(-1)?.taskId).toBe('3'); }, WAIT);
     neverBlocked(s);
     s.goals.stop();
   });
 
-  // The goal itself changed while its capped task's rest was planned: that plan is of the goal as it was, so it is asked
-  // for once more — then the goal waits, saying so, and asks nothing again by itself.
-  it.each([1, 2])('plans a rest once more where the goal changed meanwhile, and waits where it changed again (%i changes)', async (changes) => {
-    let change = (): void => undefined;
-    const { asked, planner } = restPlanner((ask) => { if (ask <= changes) change(); });
-    const s = await twoStartedOn(planner);
-    change = () => { expect(s.h.store.updateGoal('g1', { owner: `add auth, change ${String(asked.length)}` }).ok).toBe(true); };
-    capTask(s.h, '1');
-    await vi.waitFor(() => { expect(asked).toHaveLength(2); }, WAIT);
-    await s.goals.whenIdle?.();
-    neverBlocked(s);
-    expect([goalOf(s.h)?.state, goalOf(s.h)?.summary, briefsOf(s).slice(3), asked.length]).toEqual(changes === 1
-      ? ['running', '', ['rest 2'], 2]
-      : ['awaiting', 'remaining work: #1 stopped at its cap and the goal changed each time its rest was planned — /resume g1 to try again', [], 2]);
-    s.goals.stop();
+  // The goal itself changed while its capped task's rest was handed on: that rest is of the goal as it was, so it is
+  // handed on once more — then the goal waits, saying so, and hands nothing on again by itself.
+  it.each([1, 2])('hands a rest on once more where the goal changed meanwhile, and waits where it changed again (%i changes)', async (changes) => {
+    const s = await twoStartedOn();
+    const reading = whileHanding((read) => { if (read <= changes) expect(s.h.store.updateGoal('g1', { owner: `add auth, change ${String(read)}` }).ok).toBe(true); });
+    try {
+      capTask(s.h, '1', { branch: 'feat/auth', base: 'goal-base', worktree: '/capped-worktree' });
+      await vi.waitFor(() => { expect(reading.reads()).toBe(2); }, WAIT);
+      await s.goals.whenIdle?.();
+      neverBlocked(s);
+      expect([goalOf(s.h)?.state, goalOf(s.h)?.summary, briefsOf(s).slice(3), reading.reads()]).toEqual(changes === 1
+        ? ['running', '', ['add the auth middleware'], 2]
+        : ['awaiting', 'remaining work: #1 stopped at its cap and the goal changed each time its rest was handed on — /resume g1 to try again', [], 2]);
+    } finally { reading.done(); s.goals.stop(); }
   });
 
   // g230, 2026-10-30: a dependent blocked behind a failed task stayed blocked after that task was resumed, capped and
   // handed on, and the task carrying it on had finished. Only a hold blocks one now: the day's ceiling here.
   it('starts what was blocked behind a capped task once the tasks carrying it on are done', async () => {
-    const s = await firstHeld(goalRunnerOn(bootHarness(), { plan: PLAN, planner: restPlanner().planner, answer: 'y' }));
+    const s = await firstHeld(goalRunnerOn(bootHarness(), { plan: PLAN, answer: 'y' }));
     const third = (): string | undefined => taskIn(s.h.store, '3')?.state;
     expect(third()).toBe('blocked');
     s.h.store.updateTask('1', { state: 'queued' });
@@ -1737,31 +1160,28 @@ describe('goals', () => {
     s.goals.stop();
   });
 
-  // Review of #2818: with the planner down, a capped task's own line was filed again whole, with a fresh budget, and
-  // capped again it was handed on again — for ever, the burn the cap stops. Filed whole it was no smaller: capped, its
-  // goal waits on it, and nothing is asked or filed for it again.
+  // Review of #2818: a capped task's own line filed again whole, with a fresh budget, and capped again, was handed on
+  // again — for ever, the burn the cap stops. Filed whole it was no smaller: capped, its goal waits on it, and nothing
+  // is filed for it again.
   it('never hands on again a task its capped one was filed again whole as, and the goal waits on it', async () => {
-    const asked: string[] = [];
-    const planner: Planner = (line) => { asked.push(line); return Promise.resolve(asked.length === 1 ? ok(parsePlan(PLAN) ?? { tasks: [] }) : err('the model refused')); };
-    const s = await restStartedOn(planner);
+    const s = await restStartedOn();
     capTask(s.h, '4');
     // What waited on it starts without it, told so; once that is done the goal waits on the capped one.
     await vi.waitFor(() => { expect(s.started.map((t) => t.taskId)).toEqual(['1', '2', '4', '3']); }, WAIT);
     reportDone(s.h, '3');
     await awaiting(s.h);
     const rows = s.h.store.goalTasks('g1');
-    expect([goalOf(s.h)?.summary.split(':')[0], asked.length, (rows.ok ? rows.value : []).map((r) => r.id)]).toEqual(['waiting on #4', 2, ['1', '2', '3', '4']]);
+    expect([goalOf(s.h)?.summary.split(':')[0], (rows.ok ? rows.value : []).map((r) => r.id)]).toEqual(['waiting on #4', ['1', '2', '3', '4']]);
     s.goals.stop();
   });
 
-  // The plan's second review (S5): a planner that reads a capped part's partial progress and answers that nothing is
-  // left has declared the part done. The part is never dropped: its own line goes on whole, the goal is judged only
-  // once that finishes, and the capped row stays named in the goal's report.
-  it('never lets a planner plan a capped part away: its line goes on whole, and the goal is judged only after it', async () => {
-    const s = await restStartedOn((line) => Promise.resolve(ok(line.includes('stopped at its cap') ? { tasks: [] } : parsePlan(PLAN) ?? { tasks: [] })));
+  // The plan's second review (S5): a capped part is never dropped: its own line goes on whole, the goal finishes only
+  // once that does, and the capped row stays named in the goal's report.
+  it('never drops a capped part: its line goes on whole, and the goal finishes only after it', async () => {
+    const s = await restStartedOn();
     const whole = s.h.store.task('4');
     const brief = whole.ok ? whole.value?.brief ?? '' : '';
-    expect([brief.split('\n')[0], brief.includes('Carries on task #1, stopped at its cap'), brief.includes(`the planner returned no tasks for it: ${CARRIES_WHOLE}`), unjudged(s.h)]).toEqual(['add the auth middleware', true, true, true]);
+    expect([brief.split('\n')[0], brief.includes('Carries on task #1, stopped at its cap'), brief.includes(CARRIES_WHOLE), unjudged(s.h)]).toEqual(['add the auth middleware', true, true, true]);
     // The review that waited on #1 waits on the task carrying it on, and the goal is still unjudged when it starts.
     await carriedToEnd(s);
     const done = s.h.seen.filter((e) => e.type === 'goal.done');
@@ -1769,26 +1189,25 @@ describe('goals', () => {
     s.goals.stop();
   });
 
-  // Goal judge, round 1 (#2988): a rest that could not be filed said `/resume g1 to try again`, and that /resume refused.
+  // #2988: a rest that could not be filed said `/resume g1 to try again`, and that /resume refused.
   it('files the rest of a capped task on /resume once filing it failed', async () => {
-    const planner: Planner = (line) => Promise.resolve(ok(parsePlan(line.includes('stopped at its cap') ? '{"tasks":[{"line":"add the token check"}]}' : PLAN) ?? { tasks: [] }));
-    const s = await twoStartedOn(planner);
+    const s = await twoStartedOn();
     vi.spyOn(s.h.store, 'addTask').mockReturnValueOnce(err(new Error('disk full')));
     capTask(s.h, '1');
     reportDone(s.h, '2');
     await awaiting(s.h);
     expect(goalOf(s.h)?.summary).toBe('remaining work: #1 stopped at its cap and its rest could not be filed (disk full) — /resume g1 to try again');
-    expect(s.goals.unpause('g1')).toEqual(ok('goal g1 carries on: retrying its remaining-work plan'));
+    expect(s.goals.unpause('g1')).toEqual(ok('goal g1 carries on: handing on its remaining work again'));
     await vi.waitFor(() => { expect(s.started.map((t) => t.taskId)).toEqual(['1', '2', '4']); }, WAIT);
     const filed = s.h.store.task('4');
-    expect([goalOf(s.h)?.state, filed.ok && filed.value?.brief.split('\n')[0]]).toEqual(['running', 'add the token check']);
+    expect([goalOf(s.h)?.state, filed.ok && filed.value?.brief.split('\n')[0]]).toEqual(['running', 'add the auth middleware']);
     s.goals.stop();
   });
 
   // 2026-10-29: #2958 and #2989, g171's and g215's merges into their goal branch, sat queued 4 h under goals awaiting
   // only their completion judge, with no reason said, until a person's /resume. A goal you paused still starts nothing
   // (`goal-owner-pause.test.ts`, and the gate refuses its task: `gate.test.ts`).
-  it('starts what waited behind a task once it finishes, under a goal awaiting only its completion judge', async () => {
+  it('starts what waited behind a task once it finishes, under an old goal awaiting only its completion judge', async () => {
     const s = session('y');
     await firstTwoStarted(s);
     s.h.store.updateGoal('g1', { state: 'awaiting', summary: 'one case unmet — /recheck g1 to judge completion again' });
@@ -1843,7 +1262,7 @@ describe('goals', () => {
   });
 
   // Row 41, found live: `goal.planned` said "returns a - b" and the task it filed said "returns a; b".
-  it('files a planned task as the planner wrote it, its code whole', async () => {
+  it('files a listed task as the chat wrote it, its code whole', async () => {
     const line = 'add a subtract(a, b) function to src/math.ts that returns a - b';
     const { h, goals } = goalRunnerOn(bootHarness(), { plan: JSON.stringify({ tasks: [{ line, depends_on: [] }] }), answer: 'y' });
     goals.plan('add subtraction to the math module');

@@ -14,7 +14,7 @@ import { parseBriefLine, withoutOneTask } from '../core/intent.js';
 import { phraseCut, withoutAsides } from '../core/phrase.js';
 import type { Result } from '../core/result.js';
 import { isFixLine } from '../harness/fix-line.js';
-import { isDocsTask } from '../harness/goal-docs.js';
+import { GAP_TASK } from '../harness/goal-gap.js';
 import { FIX_MARKER } from '../harness/integrate.js';
 import { LAND_MARKER } from '../harness/land-fix.js';
 import { ID_REF } from './links.js';
@@ -86,10 +86,10 @@ const DOES: readonly (readonly [(brief: string) => boolean, string])[] = [
   [(b) => isFixLine(b), 'Fix review notes'],
   [(b) => b.startsWith(LAND_MARKER), 'Update from main'],
   [(b) => b.startsWith(FIX_MARKER), 'Resolve merge'],
-  [(b) => isDocsTask(b), 'Update docs'],
+  [(b) => b.startsWith('Bring the shared docs up to date with what this goal added'), 'Update docs'],
   [(b) => /^Read the code and plan (?:the goal|goal g\d+)/u.test(b), 'Plan'],
   [(b) => /^Review (?:the goal|goal g\d+) against its Done when/u.test(b), 'Check it is done'],
-  [(b) => b.startsWith('Close what the goal judge found unmet'), 'Close what is left'],
+  [(b) => b.startsWith('Close what the goal judge found unmet') || b.startsWith(GAP_TASK), 'Close what is left'],
   [(b) => b.startsWith('Fix what the merge queue found'), 'Fix the merge queue’s red'],
   [(b) => b.startsWith('Re-check fix #'), 'Re-check'],
   [(b) => PR_FIX_OPENS.test(b), PR_FIX],

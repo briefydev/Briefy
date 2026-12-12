@@ -29,7 +29,7 @@ import { denialOf, NO_CONTROLS, type Capability, type PermissionRequest, type Sp
 import { allPass, bootScripted, mustBoot, NO_AUTH, reportEvent, reportWith, scriptedWorker, SCRIPTED, SCRIPTED_MACHINE, bootScriptedMany, type AsTester } from './scripted.js';
 import { fakeDone } from '../harness/completion-fixture.js';
 
-export { allPass, atLeast, orNoAdapters, askedOf, bootOnLadder, bootPlanned, bootScripted, bootScriptedMany, checkpointEvent, GOAL_MET, mustBoot, NO_AUTH, playGoal, readIn, reportEvent, reportWith, runOne } from './scripted.js';
+export { allPass, atLeast, orNoAdapters, askedOf, bootOnLadder, bootPlanned, bootScripted, bootScriptedMany, checkpointEvent, mustBoot, NO_AUTH, playGoal, readIn, reportEvent, reportWith, runOne } from './scripted.js';
 export { OK_COLUMN, parseJsonl, ratio, runEval, sampleOf, write, type EvalCase, type Sample } from './runner.js';
 /** The statistic every clock gate is defined in (R1, R7, 1.46): one owner, `core/stats.ts`, reached the way an
  *  eval reaches everything else. Four evals had grown their own inline median before this. */
@@ -172,7 +172,7 @@ export const runningRows = (b: Booted): number => {
 
 /** A scripted boot on a store file, review off: what an eval that restarts a daemon needs twice. `more` is the
  *  planner, the supervisor rungs, the machine's load and the dial a case names, where it names them. */
-export const bootOn = async (repo: string, db: string, adapters: readonly WorkerAdapter[], more: Pick<BootOptions, 'planner' | 'supervisor' | 'load' | 'dial'> = {}): Promise<Booted> => {
+export const bootOn = async (repo: string, db: string, adapters: readonly WorkerAdapter[], more: Pick<BootOptions, 'supervisor' | 'load' | 'dial'> = {}): Promise<Booted> => {
   const b = await mustBoot({ cwd: repo, db, workers: 'cold', adapters, preferred: null, auth: NO_AUTH, ...more });
   await b.tasks.setReviewMode('off');
   return b;

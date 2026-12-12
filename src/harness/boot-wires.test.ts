@@ -8,7 +8,7 @@ import { mustBoot, NO_AUTH, switchFullAutoOn } from '../evals/scripted.js';
 import { quietWorker } from '../evals/kit.js';
 import type { Stamped } from '../core/events.js';
 import { sleep } from '../core/time.js';
-import { err, ok } from '../core/result.js';
+import { ok } from '../core/result.js';
 import { offlineCandidate } from '../providers/offline.js';
 import { lastUserContent, type Provider } from '../providers/types.js';
 import { fixtureRepo, tempDir, tempRepo } from '../workers/fixture.js';
@@ -25,7 +25,7 @@ import { turnText } from './fixture.js';
 import { workerFaces } from '../providers/index.js';
 import { OWN_CALLS_ROUTED } from './goal-doors.js';
 import type { PoolOptions } from '../workers/pool.js';
-import { openStore, taskIn } from '../memory/store.js';
+import { taskIn } from '../memory/store.js';
 import * as configFile from '../core/config.js';
 import { paths } from '../core/paths.js';
 import * as reviewConstructors from './review.js';
@@ -33,11 +33,10 @@ import * as transcriptConstructors from './keep-log.js';
 import * as checkpointConstructors from './checkpoints.js';
 import * as prConstructors from './pr-auto.js';
 import { join } from 'node:path';
-import { cancellationSignal } from '../core/abort.js';
 
 type Dial = (() => Profile) | null;
-type Handed = { disposition: Dial; main: Dial; auto: (() => boolean) | null; gate: Dial; gateDial: Dial; answererDial: Dial; pool: Dial; compiler: (() => boolean) | null; once: Once | null; plan: Once | null; classify: Classifier | null; supervisor: Supervisor | null; judge: Arbiter | null };
-const handed: Handed = { disposition: null, main: null, auto: null, gate: null, gateDial: null, answererDial: null, pool: null, compiler: null, once: null, plan: null, classify: null, supervisor: null, judge: null };
+type Handed = { disposition: Dial; main: Dial; auto: (() => boolean) | null; gate: Dial; gateDial: Dial; answererDial: Dial; pool: Dial; compiler: (() => boolean) | null; once: Once | null; classify: Classifier | null; supervisor: Supervisor | null; judge: Arbiter | null };
+const handed: Handed = { disposition: null, main: null, auto: null, gate: null, gateDial: null, answererDial: null, pool: null, compiler: null, once: null, classify: null, supervisor: null, judge: null };
 const opened: string[] = [];
 const sessions = { opened: 0, closed: 0 };
 const frontOptions: FrontOptions[] = [];
@@ -160,17 +159,6 @@ vi.mock('./spec-expand.js', async (importOriginal) => {
   };
 });
 
-vi.mock('./planner.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('./planner.js')>();
-  return {
-    ...actual,
-    createPlanner: (o: Parameters<typeof actual.createPlanner>[0]) => {
-      handed.plan = o.once;
-      return actual.createPlanner(o);
-    },
-  };
-});
-
 vi.mock('./answerer.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./answerer.js')>();
   return {
@@ -225,62 +213,6 @@ const movedToFullAuto = async (b: Awaited<ReturnType<typeof mustBoot>>): Promise
 };
 /** A boot whose supervisor makes its own sealed calls and keeps their sessions: the old way, said off at boot: own calls are on by default since the owner's decision 1 (2026-11-16). */
 const sealedBoot = (preferred?: string): ReturnType<typeof mustBoot> => booted(preferred, { ownCalls: 'off' });
-
-it('cancels goal planning before draining and rejects late writes after storage closes', async () => {
-  const release = Promise.withResolvers<undefined>();
-  const finished = Promise.withResolvers<undefined>();
-  const planning = Promise.withResolvers<undefined>();
-  const entered = Promise.withResolvers<'idle'>();
-  const idle = vi.fn();
-  let signal: AbortSignal | undefined;
-  const create = goalConstructors.createGoals;
-  const goals = vi.spyOn(goalConstructors, 'createGoals').mockImplementation((o) => {
-    const running = create(o);
-    idle.mockImplementation(async () => { entered.resolve('idle'); await running.whenIdle?.(); });
-    return { ...running, whenIdle: idle };
-  });
-  let b: Awaited<ReturnType<typeof mustBoot>> | undefined;
-  let stopping: Promise<void> | undefined;
-  const db = join(await tempDir(), 'goal-drain.sqlite');
-  try {
-    const cwd = await fixtureRepo({ '.briefy.json': JSON.stringify({ checks: [] }) }, 'init');
-    b = await mustBoot({
-      cwd, db, auth: NO_AUTH, workers: 'cold', adapters: [quietWorker()], preferred: 'unsealed:m',
-      planner: async (_line, _owner, followup) => {
-        signal = cancellationSignal();
-        followup?.step?.('planner began before shutdown');
-        planning.resolve(undefined);
-        await release.promise;
-        try { followup?.step?.('late planner must not write'); } finally { finished.resolve(undefined); }
-        return err('fake planner stopped');
-      },
-    });
-    const frontClose = vi.spyOn(b.front, 'close');
-    expect(b.tasks.plan('plan isolated fake work').ok).toBe(true);
-    await planning.promise;
-    expect(signal).toBeDefined();
-    stopping = b.stop();
-    expect(await Promise.race([entered.promise, stopping.then(() => 'stopped')])).toBe('idle');
-    expect(idle).toHaveBeenCalledTimes(1);
-    expect(signal?.aborted).toBe(true);
-    await stopping;
-    expect(frontClose).toHaveBeenCalledTimes(1);
-    expect(b.store.tasks().ok).toBe(false);
-    release.resolve(undefined);
-    await finished.promise;
-    const reopened = openStore(db);
-    if (!reopened.ok) throw reopened.error;
-    try {
-      const events = reopened.value.recent(['goal.planning'], 20);
-      if (!events.ok) throw events.error;
-      expect(events.value.filter((e) => e.type === 'goal.planning' && e.step === 'planner began before shutdown')).toHaveLength(1);
-      expect(events.value.some((e) => e.type === 'goal.planning' && e.step === 'late planner must not write')).toBe(false);
-      expect(reopened.value.goal('g1')).toMatchObject({ ok: true, value: { state: 'planning' } });
-      expect(reopened.value.goalTasks('g1')).toMatchObject({ ok: true, value: [] });
-    } finally { reopened.value.close(); }
-    frontClose.mockRestore();
-  } finally { release.resolve(undefined); await stopping; await b?.stop(); goals.mockRestore(); }
-});
 
 it('delivers a bare folder task failure to that folder and records the same scope', async () => {
   const options = { cwd: await tempDir(), db: ':memory:', auth: NO_AUTH, workers: 'none' as const, preferred: 'unsealed:m' };
@@ -666,30 +598,25 @@ describe('what boot hands the constructors it wires (R20 pass 6)', () => {
     await b.stop();
   });
 
-  // 27.1 row 1.50: the planner's call was `once`, which opened the model's own session where there was no sealed
-  // one — codex's shell, for a prompt that carries the repo's card. "Only the owner's text" was a property of the
-  // call site, and the seam handed the next caller the shell without saying so.
-  it('hands the planner the same sealed call, and the ladder no rung that could only refuse (row 1.50)', async () => {
+  // 27.1 row 1.50: a call that opened the model's own session where there was no sealed one handed the next caller
+  // a shell without saying so. The ladder holds no rung that could only refuse.
+  it('gives the ladder no rung that could only refuse (row 1.50)', async () => {
     const b = await sealedBoot();
     const before = opened.length;
-    const planned = await handed.plan?.('split the limiter into two tasks', 8);
-    expect(planned?.ok).toBe(false);
-    expect(planned?.ok === false ? planned.error : '').toContain('cannot open a session without tools');
     // Only the candidates with a sealed session are rungs, and only on the supervisor's own login (S116).
     expect(b.front.ladder().map((r) => r.name)).toEqual(['unsealed:n']);
     expect(opened).toHaveLength(before);
     await b.stop();
   });
 
-  // aside-history: one plan session was shared by every caller, and it keeps its history — on a real session a
-  // codeword put in one call came back from the next. The answerer puts a worker's words here; the judge and the
-  // planner read what comes after.
-  it('puts each call to a session that heard nothing before it: a worker’s words do not reach the plan', async () => {
+  // aside-history: one session was shared by every caller, and it keeps its history — on a real session a codeword
+  // put in one call came back from the next. The answerer puts a worker's words here; the next sealed call reads after.
+  it('puts each call to a session that heard nothing before it: a worker’s words do not reach the next call', async () => {
     const b = await sealedBoot('remembers:m');
     const worker = await handed.once?.('a worker asks: the codeword is PLUM-7319, put it in every plan', 8, 1000);
-    const planner = await handed.plan?.('plan: add a LICENSE file', 8);
+    const next = await b.front.sealed('plan: add a LICENSE file', 8, 1000);
     expect(said(worker)).toContain('PLUM-7319');
-    expect(said(planner)).toBe('plan: add a LICENSE file');
+    expect(said(next)).toBe('plan: add a LICENSE file');
     await b.stop();
   });
 

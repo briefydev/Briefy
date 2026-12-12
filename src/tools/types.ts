@@ -4,6 +4,7 @@ import type { RequestIdentity } from '../memory/invocation-usage.js';
 import type { z } from 'zod';
 import type { JoinTask } from '../harness/goal-stack.js';
 import type { Mode } from '../core/intent.js';
+import type { Plan } from '../core/goal.js';
 import type { Meter } from '../core/meter.js';
 import type { HeldHere } from '../harness/held-work.js';
 import type { Said } from '../harness/delegated.js';
@@ -69,9 +70,9 @@ export type TaskControls = Pick<Assign, 'pin' | 'pins' | 'roles'> & Pick<Review,
   /** A line begun in this repo's composer (task row 128): its spares warmed now, so a task the line files starts on an
    *  agent already up — and a daemon nobody is typing to holds none. */
   readonly warm: () => void;
-  /** A line that is more than one task: planned off the hot path, carded, then run in dependency order (A1). `owner`:
-   *  the owner's own words that made it (task row 102) — absent where the line itself is theirs (`/plan`, a phone). */
-  readonly plan: (line: string, owner?: string, parent?: RequestIdentity) => Result<{ readonly goalId: string; readonly ack: string }, string>;
+  /** The pieces the chat listed for a line of several, as linked tasks on one goal: carded, then run in dependency order
+   *  (A1). `owner`: the owner's own words that made it (task row 102). */
+  readonly plan: (line: string, plan: Plan, owner?: string, parent?: RequestIdentity) => Result<{ readonly goalId: string; readonly ack: string }, string>;
   /** One more task on a goal not merged yet: from its branch, landing back on it (`goal-stack.ts`). */
   readonly join: JoinTask;
   /** `/recheck gN` and `goal.recheck` (S151/S178): a failed goal's own checks again, nothing new filed (`goal-stack.ts`). */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ackOf, compileIntent, briefLine, parseBriefLine, piecesOf, saysOneTask, structuredIntent, typedDone, withoutOneTask } from './intent.js';
+import { ackOf, compileIntent, briefLine, parseBriefLine, piecesOf, structuredIntent, typedDone, withoutOneTask } from './intent.js';
 
 // F-e14 preservation ledger — E14, R14/pain 14 (96c7f8d99, 2026-08-28). Each row keeps its original corpus id/input
 // from sets/e14.jsonl. The words of a line once sorted its clauses into constraints and done-when and picked its
@@ -109,7 +109,6 @@ describe('a brief of several lines, and a structured one (row 4)', () => {
     ['One task, fix X', 'fix X'],
     ['One task, investigate only the already-landed fix described as "one PR per planned work (g276)": (1) inspect the guard, (2) report the cause.', 'investigate only the already-landed fix described as "one PR per planned work (g276)": (1) inspect the guard, (2) report the cause.'],
   ])('honors the explicit single-task prefix in %s', (line, title) => {
-    expect(saysOneTask(line)).toBe(true);
     expect(piecesOf(line)).toBe(1);
     expect(piecesOf(line, { numberedOnly: true })).toBe(0);
     expect(withoutOneTask(line)).toBe(title);

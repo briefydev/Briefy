@@ -25,7 +25,7 @@ const TIMED_OUT = 'timed out, not failed — ';
 /** What a check that only ran past its time is said as, where its verdict is read: unknown, and who decides it. */
 export const QUEUE_DECIDES = "timed out, not failed; the merge queue's full run decides it";
 export const GOAL_TESTS_COVERED = 'nothing left uncovered — task test runs passed';
-export const QUEUE_TESTS = 'the merge queue runs the whole test suite';
+const QUEUE_TESTS = 'the merge queue runs the whole test suite';
 /** A timed-out check as the verdict says it: those words first. After the re-runs, whose own reading of a check stopped
  *  at its time (`steady.ts`) is the evidence `failedBy` wrote. */
 /** Whether a verdict's red checks only ran past their time: none failed, so none vouches either way (front-door E5). */
@@ -34,7 +34,7 @@ export const timedOutOnly = (checks: readonly { readonly ok: boolean; readonly e
   return red.length > 0 && red.every(ranPastItsTime);
 };
 /** One red check that only ran past its time, as the verdict said it: it failed nothing, and it passed nothing. */
-export const ranPastItsTime = (c: { readonly ok: boolean; readonly evidence: string }): boolean => !c.ok && c.evidence.startsWith(TIMED_OUT);
+const ranPastItsTime = (c: { readonly ok: boolean; readonly evidence: string }): boolean => !c.ok && c.evidence.startsWith(TIMED_OUT);
 export const saidTimedOut = (c: Check): Check => (statusOf(c) === 'timed out' && !c.evidence.startsWith(TIMED_OUT) ? { ...c, evidence: `${TIMED_OUT}${c.evidence}` } : c);
 
 /** Refused by timeouts alone, each timed out on its full form, with a scoped check that passed: something failed to

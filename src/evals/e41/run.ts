@@ -1,15 +1,13 @@
 // E41 — plan mode (§12 phase 3): the three things the banner promises. Nothing may be written while a plan is
-// being made; the third option is feedback and produces another plan rather than an argument; and the plan is a
-// document on disk, so what you saved in your editor is what runs — not what the card was showing when you
-// opened it. Scripted workers and a scripted planner: no model, no vendor.
+// read; words that are not one of the three put the same list back up, saying how to change it (wave 7: Briefy plans
+// nothing itself); and the plan is a document on disk, so what you saved in your editor is what runs — not what the
+// card was showing when you opened it. Scripted workers: no model, no vendor.
 import type { Plan } from '../../core/goal.js';
-import { ok } from '../../core/result.js';
 import { policyUnder } from '../../harness/modes.js';
 import { planFrom, planText, writePlan } from '../../harness/plan-doc.js';
 import { fixtureRepo } from '../../workers/fixture.js';
 import { toolReq } from '../../harness/fixture.js';
 import { allPass, bootScriptedMany, mustBoot, NO_AUTH, OK_COLUMN, quietWorker, ratio, reportChecks, runEval, sampleOf, sequential, type EvalCase, type Sample } from '../kit.js';
-import { isDocsTask } from '../../harness/goal-docs.js';
 import { parseBriefLine } from '../../core/intent.js';
 import { saysAssumed } from '../../harness/openings.js';
 
@@ -18,7 +16,8 @@ type Metrics = { readonly checks: number; readonly passed: number };
 const SETTLE_MS = 300;
 const WAIT_MS = 15_000;
 const FEEDBACK = 'do it behind a flag';
-const PLANNING_ROUNDS = 2;
+/** The card, then the same card again after the words that were not one of the three. */
+const CARDS = 2;
 const GOAL = 'rate-limit the login route';
 const FIRST: Plan = { tasks: [{ line: 'add the limiter', mode: 'implement', depends_on: [] }] };
 const SECOND: Plan = { tasks: [{ line: 'add the limiter behind a flag', mode: 'implement', depends_on: [] }, { line: 'a test for it', mode: 'implement', depends_on: [0] }] };
@@ -46,11 +45,11 @@ const documentIsThePlan = async (): Promise<readonly [string, boolean][]> => {
   ];
 };
 
-/** The third option is not an argument: it is a sentence, and the planner answers it with another plan. Then
+/** Words that are not one of the three are not an argument: the same list comes back up, saying how to change it. Then
  *  option 1 approves, the dial moves to auto, and the goal runs to its report without being asked again. */
-const feedbackReplans = async (): Promise<readonly [string, boolean][]> => {
+const feedbackShowsAgain = async (): Promise<readonly [string, boolean][]> => {
   const repo = await fixtureRepo({ 'package.json': '{ "name": "e41" }\n' }, 'base');
-  const asked: string[] = [];
+  const shown: string[] = [];
   const b = await mustBoot({
     cwd: repo,
     db: ':memory:',
@@ -58,10 +57,6 @@ const feedbackReplans = async (): Promise<readonly [string, boolean][]> => {
     adapters: [quietWorker()],
     preferred: null,
     auth: NO_AUTH,
-    planner: (line: string) => {
-      asked.push(line);
-      return Promise.resolve(ok(asked.length === 1 ? FIRST : SECOND));
-    },
   });
   await b.tasks.setReviewMode('off');
   const answers = [FEEDBACK, '1'];
@@ -69,6 +64,7 @@ const feedbackReplans = async (): Promise<readonly [string, boolean][]> => {
   const done = new Promise<void>((resolve) => {
     b.bus.subscribe((e) => {
       if (e.type === 'question.asked') {
+        shown.push(e.text);
         const answer = answers[cards] ?? '1';
         cards += 1;
         b.asker.answer(e.questionId, answer);
@@ -76,16 +72,15 @@ const feedbackReplans = async (): Promise<readonly [string, boolean][]> => {
       if (e.type === 'goal.done') setTimeout(resolve, SETTLE_MS);
     });
   });
-  b.tasks.plan(GOAL);
+  b.tasks.plan(GOAL, SECOND);
   await Promise.race([done, new Promise<void>((r) => setTimeout(r, WAIT_MS))]);
   const rows = b.store.tasks();
   const ran = rows.ok ? rows.value.map((r) => r.brief.split('\n')[0] ?? '') : [];
   const profile = b.tasks.profile();
   await b.stop();
   return [
-    ['feedback reaches the planner', asked.length === PLANNING_ROUNDS && (asked[1] ?? '').includes(FEEDBACK)],
-    // …and the goal's one docs task after it (task row 37), never a task of the plan's.
-    ['the plan that runs is the second one', ran.filter((line) => !isDocsTask(line)).length === SECOND.tasks.length],
+    ['words that are not one of the three put the same list back up', shown.length === CARDS && (shown[1] ?? '').includes('Briefy plans nothing itself')],
+    ['the list that runs is the one the chat gave', ran.length === SECOND.tasks.length],
     ['approving with 1 puts the dial in auto', profile === 'full-auto'],
   ];
 };
@@ -121,7 +116,7 @@ const profileFork = async (): Promise<readonly [string, boolean][]> => {
 
 const judge = async ({ id }: EvalCase): Promise<Sample<Metrics>> => {
   const checks: readonly [string, boolean][] = id === 'e69-wiring' ? await profileFork()
-    : id === 'e41-01' ? [...readOnlyWhilePlanning(), ...(await documentIsThePlan()), ...(await feedbackReplans())]
+    : id === 'e41-01' ? [...readOnlyWhilePlanning(), ...(await documentIsThePlan()), ...(await feedbackShowsAgain())]
       : [[`unknown plan-mode case: ${id}`, false]];
   const { ok, passed } = reportChecks(id, checks);
   return sampleOf({ evalId: 'e41', candidate: 'plan-mode', caseId: id, ok, metrics: { checks: checks.length, passed } });
@@ -131,8 +126,8 @@ await runEval<Metrics>({
   id: 'e41',
   casesPath: 'src/evals/sets/e41.jsonl',
   defaultLimit: 2,
-  columns: [OK_COLUMN, { key: 'checks', label: 'read-only · the document is the plan · feedback re-plans · 1 runs it', align: 'right' }],
-  footer: 'gate: nothing may be written while planning; what you saved in the document is what runs; the third option plans again with your words; approving with 1 runs the crew unattended to its report; a thin task in plan raises a card and a distinct thin task in full-auto records its assumptions',
+  columns: [OK_COLUMN, { key: 'checks', label: 'read-only · the document is the plan · other words show it again · 1 runs it', align: 'right' }],
+  footer: 'gate: nothing may be written while planning; what you saved in the document is what runs; words that are not one of the three put the same list back up; approving with 1 runs the crew unattended to its report; a thin task in plan raises a card and a distinct thin task in full-auto records its assumptions',
   run: async (cases, { only }) => {
     const selected = only === undefined ? cases : cases.filter((row) => row.id === only || row.input === only);
     const samples = await sequential(selected, judge);

@@ -208,20 +208,6 @@ describe('the running line says the work you asked for, by its title once', () =
   });
 });
 
-// Task row 102, a filmed demo: a question, then `/plan <goal>` — and the plan built the question. The words were looked
-// up as the last chat turn, and `/plan` is a command turn; now the door that files the goal hands them over.
-describe('a goal typed with /plan', () => {
-  it('is filed with the words after /plan as the owner’s own, whatever was asked before it', async () => {
-    const front = await offlineFront();
-    await front.front.run('how does the game decide the snake dies?');
-    const goal = 'make snake worth replaying: a high score, p pauses, and it speeds up';
-    expect(text(await front.front.run(`/plan ${goal}`))).toContain('→ goal g1');
-    const goals = front.store.goals();
-    expect(goals.ok && goals.value.map((g) => [g.line, g.owner])).toEqual([[goal, goal]]);
-    await front.stop();
-  });
-});
-
 describe('the same lines through the real turn (R29)', () => {
   // The offline front stands in for a model here, and only the old way has one where nothing is signed in: said off at
   // boot (own calls are on by default since 2026-11-16, and with no CLI installed no line reaches a model at all).
@@ -481,9 +467,6 @@ describe('a /command line that goes on with sentences (S22)', () => {
 
   it('says nothing more where the handler read every word', async () => {
     const b = await offlineFront();
-    const planned = text(await b.front.run('/plan make snake faster. It should still feel fair.'));
-    expect(planned).toContain('→ goal g1');
-    expect(planned).not.toContain('not read');
     expect(text(await b.front.run('/tell 3 rebase onto main. Then wait for me.'))).not.toContain('not read');
     await b.stop();
   });

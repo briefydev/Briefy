@@ -43,8 +43,6 @@ import { createAnswerer } from './answers.js';
 import { classifierOn } from './judge.js';
 import { permissionGate } from './permissions.js';
 import { arbiterOn } from './arbiter.js';
-import { createPlanner } from './planner.js';
-import { workerReplies } from './model-fixture.js';
 import { reviewInOneCall } from './review-call.js';
 import { roleRows } from './roles.js';
 import * as worktrees from '../workers/worktree.js';
@@ -523,10 +521,6 @@ describe('the repo’s explicit CLI chat choice', () => {
         } } },
       });
       expect(review).toMatchObject({ ok: true, value: { findings: [], by: 'reader:model-b' } });
-      const { worker, run } = workerReplies(h, ['{"tasks":[{"line":"Fix the parser","mode":"implement","depends_on":[],"adapter":null}]}']);
-      const plan = await createPlanner({ ...h, repo: '', once: front.sealed, ownCalls: enabled, worker })('Fix parsing', '');
-      expect(plan).toMatchObject({ ok: true, value: { tasks: [{ line: 'Fix the parser' }] } });
-      expect(run).toHaveBeenCalledTimes(1);
       front.goal.warm();
       expect(resolveSupervisor).toHaveBeenCalledTimes(0);
       expect(supervisor).toHaveBeenCalledTimes(0);

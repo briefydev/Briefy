@@ -23,7 +23,7 @@ is named with why, and the rest still go back.
 
 ## Merges and conflicts
 
-Planned work's tasks collect on its branch and wait for its judge before publishing as one pull request,
+Planned work's tasks collect on its branch and wait for its checks before publishing as one pull request,
 with the merge queue on or off. For **Improve uploads** (g1), `/pr 3` is refused if **Add rate limiting** (#3)
 belongs to that work; the reply names `/pr g1` for **Improve uploads** instead.
 Repeated or overlapping requests for the same work update its existing pull request.
@@ -904,9 +904,6 @@ When you open a CLI yourself, more of it is yours:
   Worker answers, supervisor recall context and browser planner memory use stored task membership; callers without a task receive only broad facts.
   Default-loop task briefs use stored membership and inherit that work's instructions
   without keyword overlap, including implementation, fix and review tasks. Unrelated tasks receive only broad rules.
-  Goal planners also use stored task membership to keep other goals' task decisions out of their project card,
-  including older decisions saved without a goal tag. Standalone task decisions remain available; without a goal
-  selection, the project card still includes task decisions across goals.
   The existing memory store provides the shared applicability decoder and stored task context for these readers.
 - **Capacity recovery covers every task turn.** The task runner handles it for builders, testers, disputes and
   checkpoint asks, keeping completed work, token accounting and task limits across retries and live model changes.
@@ -1200,20 +1197,19 @@ When you open a CLI yourself, more of it is yours:
   redirect; retries and redirects retain unknown aggregate coverage. Hidden vendor attempts remain unknown.
   This is not a universal physical-request count or a native spend cap.
 - **Goal requirements survive summaries.** Workers and reviewers receive the stored goal line and full current
-  owner words with the exact original request reference. Goal judgment also reads original task filing events,
+  owner words with the exact original request reference. A goal's finish also reads original task filing events,
   including removed and carried parts, rather than treating a shortened replacement plan as the request.
   Owner steering changes the requirements; removing a task records its disposition without claiming its work
   was delivered. Missing legacy originals are disclosed, unreadable or replaced bound references hold, and
   input overflow holds instead of dropping protected goal words. The completion basis includes these references
-  and filing records; older goal completion proofs require a fresh judgment. This does not establish semantic
-  coverage of every requirement, or prevent a model from misjudging the supplied evidence.
+  and filing records; older goal completion proofs require a fresh check. A goal finishes on its tasks' declared
+  checks and its branch's, with no model judging it, so this does not establish semantic coverage of every requirement.
 - **Accounting parents persist with work.** Direct front inputs and stateless tool calls carry their durable
-  request into task/goal filing; goal planning, compiler calls and existing review bills resolve that parent.
+  request into task/goal filing; compiler calls and existing review bills resolve that parent.
   The parent is bound atomically and cannot be replaced when work resumes. Legacy work receives one explicitly
   labeled accounting root, with its original front request unknown; historical usage is not reassigned.
   Worker supervision captures the parent and creation stamp before preparing a model call, then rechecks them
-  before dispatch. Goal planner/judge short jobs bind that parent with their own row; replacements and restarts
-  preserve it. Child publication and execution wait for the outermost commit; rollback starts neither and resolves
+  before dispatch; replacements and restarts preserve it. Child publication and execution wait for the outermost commit; rollback starts neither and resolves
   the waiting caller with an error. Task-less eager spec drafts and managed provider callbacks still need original
   parent propagation; direct background entries remain explicitly legacy/unattributed. They never borrow a mutable
   current turn. These remaining callers do not establish full original-parent coverage.
@@ -1257,20 +1253,20 @@ When you open a CLI yourself, more of it is yours:
   The board's inspector shows the spend as its Budget once a leg has spent: `1.2M of 3M tokens`. A task also has
   a 12-leg cap. Two legs short of either cap, or on its first turn back if it resumes that near, the worker is told to
   save what it has on disk and end there: unless it reports done on that turn, the task stops as `handed on near its
-  task cap`. It keeps its commits, and Briefy files what is left as fresh tasks: smaller ones for planned work, one for
-  a lone task, which it also starts. Down one chain that happens twice at most, and then planned work waits on the task. Nothing resumes a task over its budget by itself: not a stall, a restart or the queue,
+  task cap`. It keeps its commits, and Briefy files what is left as one fresh task whose worker plans it, which it
+  also starts. Down one chain that happens twice at most, and then planned work waits on the task. Nothing resumes a task over its budget by itself: not a stall, a restart or the queue,
   and its row says why. Resuming **Update slug handling** (#1) with `/resume 1` names
-  the task carrying it on, or offers `/plan` to split the rest where there is none.
+  the task carrying it on, or says to split the rest through the chat where there is none.
 - **Planned work with nothing left but paused tasks waits on them.** When every task it has left is paused, or queued
   behind one that is, the planned work waits: its row and one notice name each paused task, why it is paused, and the
-  `/resume`, or the open card, that lifts it. Until then it is not judged and its docs are not written, its spending
+  `/resume`, or the open card, that lifts it. Until then it does not finish, its spending
   limit is not asked, and it does not hold the machine awake. Resuming, answering or stopping any task it names
   carries it on. No clock does, and no restart: a restart says nothing again. Tasks paused for an update go on by
   themselves in the next daemon, and planned work you paused yourself waits for your own `/resume`.
 - **A resumed task reopens its own session.** When a task stops short of its end (paused for an update or by you,
   or stopped), its row keeps where its worker's session is. The next `/resume`, or the daemon after an update,
   copies that transcript into the new worker's home and starts the worker CLI on it in the same checkout. The
-  session is told why it stopped and what to do now. Planners and reviewers also receive their full saved request,
+  session is told why it stopped and what to do now. Reviewers also receive their full saved request,
   checkpoint and your steering, even when reopening a session. A shortened continuation needs saved evidence
   of the request actually delivered to that same session; missing evidence sends the current full request.
 - **A paused task gives its checkout back after a week untouched.** A task paused for 7 days with nothing changed on

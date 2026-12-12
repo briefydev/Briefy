@@ -48,7 +48,7 @@ afterEach(() => { vi.restoreAllMocks(); });
 const branchChecks = (red: number, text = 'test ✗', unlanded: readonly string[] = []): MockInstance<typeof goalCheck.verifiedGoal> => {
   fakeCompletionTree();
   const real = landing.createLanding;
-  vi.spyOn(landing, 'createLanding').mockImplementation((o) => ({ ...real(o), land: () => Promise.resolve(), docs: () => Promise.resolve(false), notIntegrated: () => Promise.resolve(unlanded) }));
+  vi.spyOn(landing, 'createLanding').mockImplementation((o) => ({ ...real(o), land: () => Promise.resolve(), notIntegrated: () => Promise.resolve(unlanded) }));
   const checks = vi.spyOn(goalCheck, 'verifiedGoal').mockResolvedValue({ passed: true, text: 'test ✓' });
   for (let i = 0; i < red; i += 1) checks.mockResolvedValueOnce({ passed: false, text });
   return checks;

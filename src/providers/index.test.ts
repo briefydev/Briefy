@@ -4,7 +4,7 @@ import { answersOnOf, candidates, forOwnPrompts, legacyCandidates, spentOn, unav
 import { EMPTY_CATALOG, setCatalog } from './catalog.js';
 import { offlineCandidate } from './offline.js';
 import { chosenFirst, quickest, rungsOf } from '../harness/ladder.js';
-import type { Once } from '../harness/planner.js';
+import type { Once } from '../harness/answerer.js';
 import { DEFAULT_CONFIG, ownCallsInWorkers, ownCallsKept, readConfig } from '../core/config.js';
 import { err, ok } from '../core/result.js';
 import * as threads from './codex-thread.js';

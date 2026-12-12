@@ -287,7 +287,6 @@ export const boardSince = z.object({ rows: boardResult, ids: z.array(z.string())
 export const grantsResult = z.array(z.object({ id: z.number(), tool: z.string(), target: z.string(), state: z.string(), used: z.number() }));
 export const grantParams = z.object({ id: z.number().int().positive() });
 
-export const planParams = z.object({ line: z.string().min(1) });
 /** `goal.recheck`: the goal whose own checks run again — whether it is one, and failed, the runner says (`goal-stack.ts`). */
 export const goalParams = z.object({ goalId: z.string().min(1) });
 export const goalStatusResult = z.object({ id: z.string(), state: z.string(), text: z.string(), branch: z.string(), card: pendingQuestion.nullable() }).nullable();

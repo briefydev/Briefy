@@ -7,6 +7,7 @@ import { basename, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { delegated, needsBrowser, NO_BROWSER_HERE, type Filing } from './delegated.js';
 import type { Asker } from './ask.js';
+import type { Plan } from '../core/goal.js';
 import type { Offer } from './offer-init.js';
 import { err, ok } from '../core/result.js';
 import { hashOf } from '../core/prefix.js';
@@ -453,24 +454,25 @@ describe('a paid Start card goes with its task', () => {
 });
 
 // The owner's plan, wave 4: no word count or file count makes a filing a goal. A brief the filer said is one task is
-// filed and started as one, however long; whether to split work is the planner's, told the leg cap it plans inside.
+// filed and started as one, however long; whether to split work is the chat's: it lists the pieces (wave 7).
 describe('a long brief filed as one task', () => {
   const THREE = [
     'Size the ceiling alert in src/harness/ceiling.ts and src/harness/ceiling-line.ts',
     'Add a fourth pane to src/ui/panes.ts, src/ui/layout.ts and src/ui/dock.ts',
     'Move the goal card into src/harness/goals.ts, src/harness/plan-card.ts and src/harness/goal-pane.ts',
   ].join('\n');
+  const ONE_PIECE: Plan = { tasks: [{ line: THREE, mode: 'implement', depends_on: [] }] };
   const LONG = `Rework the row reader in src/a.ts so ${Array.from({ length: 60 }, (_, i) => `caller ${String(i)} in src/c${String(i)}.ts keeps its order`).join(', ')}`;
 
   it.each([
-    ['three changes over eight files, said to be one task', THREE, { goal: false }],
+    ['three changes over eight files, listed as one task', THREE, { plan: ONE_PIECE }],
     ['one line of 400 words naming sixty files', LONG, {}],
     ['a review naming nine files', `Review ${Array.from({ length: 9 }, (_, i) => `src/harness/f${String(i)}.ts`).join(', ')}`, { mode: 'review' }],
   ] as const)('%s stays one task, started as one, with no plan', async (_, brief, said) => {
     const f = await repoFiling();
     f.dial('full-auto');
     const planned: string[] = [];
-    const o: Filing = { ...f.o, tasks: { ...f.o.tasks, plan: (line) => { planned.push(line); return f.o.tasks.plan(line); } } };
+    const o: Filing = { ...f.o, tasks: { ...f.o.tasks, plan: (line, plan, owner, parent) => { planned.push(line); return f.o.tasks.plan(line, plan, owner, parent); } } };
     const ack = await delegated(o, brief, said);
     expect([planned, f.started.length, ack.includes('sized:')]).toEqual([[], 1, false]);
     await f.stop();

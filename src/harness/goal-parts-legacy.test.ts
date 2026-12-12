@@ -71,7 +71,7 @@ describe('a goal approved before parts were kept', () => {
       if (!made.ok) throw made.error;
       const plan: Plan = { tasks: [{ line: 'Build export', mode: 'implement', depends_on: [] }] };
       expect(store.updateGoal(made.value, { state: 'awaiting', repo: REPO, plan: JSON.stringify(plan) }).ok).toBe(true);
-      const filed = filePlanTasks({ store, bus, pin: () => ok('pinned'), approval: { expected: goalApprovalBasis(store, goalOf(store, made.value)), accepted: plan, report: '' } }, made.value, plan);
+      const filed = filePlanTasks({ store, bus, pin: () => ok('pinned'), approval: { expected: goalApprovalBasis(store, goalOf(store, made.value)), accepted: plan } }, made.value, plan);
       expect([filed.ok, legacyGoal(store, goalOf(store, made.value))]).toEqual([true, false]);
     } finally { store.close(); }
     const f = legacy(['Build export']);

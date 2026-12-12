@@ -10,7 +10,7 @@ import { withoutCancellation } from '../core/abort.js';
 import { hashOf } from '../core/prefix.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { oneAtATime } from '../core/serialize.js';
-import { isGoal } from '../core/goal.js';
+import type { Plan } from '../core/goal.js';
 import { ackOf, briefLine, compileIntent, scopedBrief, structuredIntent, type Intent, type Mode } from '../core/intent.js';
 import { paidCard, stopsIt } from './openings.js';
 import type { Store } from '../memory/store.js';
@@ -222,14 +222,15 @@ const refiled = async (o: Filing, input: string, said: Said, { born }: Born): Pr
   return born === '' ? ack : `${ack}\n${born}`;
 };
 
-/** What the one who filed already decided: the delegate tool names a mode, says whether the brief is a goal, and
- *  hands its done-when and constraints as fields (row 4) — never prose the compiler re-splits. A mode nobody named is
+/** What the one who filed already decided: the delegate tool names a mode, lists the pieces of a goal, and hands its
+ *  done-when and constraints as fields (row 4) — never prose the compiler re-splits. A mode nobody named is
  *  `implement`, never read off the words. */
 export type Said = {
   /** Original owner words, carried by the filing door rather than recovered from its rewritten task. */
   readonly owner?: string;
   readonly mode?: Mode;
-  readonly goal?: boolean;
+  /** The pieces the chat listed for a line of several (its `delegate` `tasks`): two or more are a goal's linked tasks. */
+  readonly plan?: Plan;
   readonly onGoal?: string;
   readonly dependsOn?: readonly string[];
   readonly spec?: { readonly doneWhen: readonly string[]; readonly constraints: readonly string[] };
@@ -298,11 +299,9 @@ const namedProject = async (o: Filing, input: string, said: Said): Promise<strin
 /** The compiled intent: the fields as fields where the delegate gave them (row 4), else the line read as typed. */
 const intentOf = (input: string, said: Said): Intent => (said.spec === undefined ? compileIntent(input, said.mode) : structuredIntent({ task: input, ...said.spec, mode: said.mode }));
 
-/** Whether the line is more than one piece of work. The composer's line is read for it; a brief the model
- *  wrote is not — it said `goal` itself, and prose reads as several pieces of work to a rule made for typed
- *  lines: three of four models' one-line asks were planned and carded on the day the model became the router
- *  (live, 2026-09-16). */
-const isPlan = (input: string, said: Said): boolean => said.goal ?? isGoal(input);
+/** **A goal is the pieces the chat listed, never a guess at the words** (wave 7): two or more pieces are linked tasks on
+ *  one goal; one piece, a composer's line or a `delegate:` line is one task, and its worker plans it. */
+const isPlan = (said: Said): boolean => (said.plan?.tasks.length ?? 0) > 1;
 
 /** **A brief that needs a page is filed only where a page can be granted** (tasks 2026-09-17 row 2, the filing
  *  rule). "Run it in the browser" was promised and failed eleven minutes later, sixteen launches in, on g1, g3,
@@ -386,10 +385,10 @@ const onGoal = (o: Filing, on: OnGoal, intent: Intent, after: readonly string[] 
   return on.path === '' ? joined.value : `${joined.value} — ${on.path} is only on goal ${on.goalId}, not merged yet`;
 };
 
-/** Keep a matching original brief, scoped to this goal in both planner inputs. A short assent remains owner
- *  context for the supplied ask. Task intent continues to use the explicitly supplied fields. */
+/** Keep a matching original brief, scoped to this goal, as its words. A short assent remains owner context for the
+ *  supplied ask. Task intent continues to use the explicitly supplied fields. */
 const goalWords = (input: string, said: Said): { readonly words: string; readonly owner: string | undefined } => {
-  if (said.goal !== true || said.owner?.includes('\n') !== true) return { words: input, owner: said.owner };
+  if (!isPlan(said) || said.owner?.includes('\n') !== true) return { words: input, owner: said.owner };
   const words = scopedBrief(input, said.owner);
   return { words, owner: words };
 };
@@ -408,8 +407,8 @@ const readFor = async (o: Filing, typed: string, saidTyped: Said): Promise<Resul
 const readOn = async (o: Filing, taken: Taken): Promise<Result<Read, string>> => {
   const { input, said } = taken;
   const { words, owner } = goalWords(input, said);
-  // More than one piece of work is a goal: the planner answers behind the ack, the plan card decides (A1).
-  const plan = isPlan(words, said);
+  // The chat's pieces are a goal: its card decides (A1).
+  const plan = isPlan(said);
   const intent = intentOf(input, said);
   const on = await goalFor(o, said, intent, { planned: plan });
   return on.ok ? ok({ ...taken, plan, intent, on: on.value, words, owner }) : on;
@@ -418,7 +417,7 @@ const readOn = async (o: Filing, taken: Taken): Promise<Result<Read, string>> =>
 /** The row it writes — a goal, a join, or a task — and, for a task, what follows its row: its setup. */
 const written = (o: Filing, r: Read): string | (() => Promise<string>) => {
   const { input, said } = r;
-  const goal = r.plan ? o.tasks.plan(goalBrief(r.words, said.spec), r.owner, o.parentRequest) : null;
+  const goal = r.plan && said.plan !== undefined ? o.tasks.plan(goalBrief(r.words, said.spec), said.plan, r.owner, o.parentRequest) : null;
   if (goal !== null) return goal.ok ? goal.value.ack : goal.error;
   const line = briefLine(r.intent);
   return r.on === null ? fileAlone(o, { input, intent: r.intent, line, base: r.base, waits: said.waits === true, ...typedBy(input, said), ...(said.line === undefined ? {} : { sent: said.line }) }) : onGoal(o, r.on, r.intent, said.dependsOn);

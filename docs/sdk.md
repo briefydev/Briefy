@@ -211,7 +211,6 @@ Params are JSON objects; `?` marks one you may leave out. A method that names a 
 | `prs.list` | — | the pull requests this repo's work opened: `workId`, `number`, `url`, `state` |
 | `goals.list` | — | all planned work and its state |
 | `goal.status` | `goalId` | Returns `{id, state, text, branch, card}` for a goal in the attached folder, or `null` when it is absent there. A completed browser goal returns the saved browser answer in `text` and an empty `branch`. While the goal is active, `card` holds an open question for that goal or one of its tasks, or `null`. |
-| `goal.plan` | `line` | plans work into tasks and shows the plan before anything runs |
 | `goal.recheck` | `goalId` | runs failed work's own checks again on its branch, keeping its tasks as they are |
 | `plan.file` | — | the plan document waiting for you |
 | `task.tell` | `taskId`, `text` | words to a running task; it reads them at its next checkpoint |
@@ -349,7 +348,7 @@ Every event has `type`, `seq` and `at`, and `repo` unless it is the daemon's own
   `task.change-unavailable` (`taskId` and `detail`: why change totals could not be read; kept on the task's trace while the last known totals stay),
   `task.dismissed`, `task.row` (a row as it now stands, or null once removed; live only, and only to a connection whose `hello` says `rows`), `task.renamed` (your name for a worker; empty is its number again), `task.landing` (its branch and the branch it lands on, as it opens and whenever either changes), `task.alert` (kind `ceiling` is a worker handed over at its context ceiling: its row and the trace say it, the chat does not; kind `shadow-held` is finished work full-auto, not switched on, holds for your `/merge`: said on its row alone, never in the chat; kind `skipped` is a new site whose card nobody answered in 3 minutes while it was shown: the worker went on without it, and the task's next resume asks again; a wait's alert carries `wait`, its kind — `capacity`, `quota`, `vendor` (a running task waiting for its model, named in `on`, to answer), `dependency`, `card`, `evidence`, `held` — and the event that lifts it (`clock` where time ends it, as for `quota` and `vendor`), and a board row carries the same `wait` while it waits, a running one included), `wip.changed`, `review.priced`, `pr.reviewed`, `feedback.proposed`, `feedback.withdrawn` (a proposal taken back unanswered: it came from Briefy's own commit, not your correction), `room.away`,
   `room.state`, `room.input`, `room.round`, `room.race`.
-- **Planned work:** `goal.planning` (its planner at work: once as it starts and once a step, until its plan), `goal.planned`, `goal.approved` (with its immutable accepted-parts receipt for new work), `goal.parts-recorded` (a retained continuation or added requirement),
+- **Planned work:** `goal.planned`, `goal.approved` (with its immutable accepted-parts receipt for new work), `goal.parts-recorded` (a retained continuation or added requirement),
   `goal.resumed` (`goalId`: work waiting on a stopped or paused task carries on after a task it names resumes, is
   stopped for good or merges, or another task joins; the original `goal.approved` and its task list stay, including on
   reconnect), `goal.dropped`, `goal.landed`, `goal.checking` (its work all landed, its

@@ -14,6 +14,7 @@ import { bootHarness, filedTask, freshStore, goalRunnerOn, noTasks, recordedHarn
 import { holderOf, joinGoal, openGoalBranch, type Joining } from './goal-stack.js';
 import { delegated } from './delegated.js';
 import { filePlanTasks, planParentGoal } from './goal-planning.js';
+import type { Plan } from '../core/goal.js';
 import { queuedAgain } from './goal-waits.js';
 import { answerRunner } from './model-fixture.js';
 import { withRetryOwner } from './retry-fixture.js';
@@ -336,8 +337,9 @@ describe('the filing door', () => {
 describe('the line that files planned work', () => {
   it('promises the plan card only where one will be shown', () => {
     const store = freshStore();
-    const acks = [{}, { unattended: true }].map((o) => { const r = planParentGoal(store, { line: 'add search', owner: 'add search' }, () => undefined, o); return r.ok ? r.value.ack : r.error; });
-    expect(acks.map((a) => a.split(' — ')[1])).toEqual(['the plan card follows', 'full-auto runs its plan with no card']);
+    const plan: Plan = { tasks: [{ line: 'add the index', mode: 'implement', depends_on: [] }, { line: 'add the search box', mode: 'implement', depends_on: [0] }] };
+    const acks = [{}, { unattended: true }].map((o) => { const r = planParentGoal(store, { line: 'add search', plan, owner: 'add search' }, () => undefined, o); return r.ok ? r.value.ack : r.error; });
+    expect(acks.map((a) => a.split(' — '))).toEqual([['→ goal g1: 2 linked tasks for "add search"', 'the plan card follows'], ['→ goal g2: 2 linked tasks for "add search"', 'full-auto runs them with no card']]);
     store.close();
   });
 });
