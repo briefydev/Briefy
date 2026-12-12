@@ -87,8 +87,9 @@ changes the answer, and `briefy doctor` says it. Say `never push` to keep merges
    passes model APIs, package registries, git hosts, and hosts you allow. A tool that refuses to run in any sandbox
    (SwiftPM, Bazel) runs one command outside it with `briefy outside`, once you allow it, or on full-auto once Briefy's
    judge does; a push, a secret or money still waits for you.
-4. **Check.** Briefy runs your repository's own test, lint and typecheck commands, declared in `.briefy.json` or
-   detected. `/checks` shows them. A repository with none has no gate, and the task says so.
+4. **Check.** Briefy runs exactly the test, lint and typecheck commands `.briefy.json` declares, and guesses none.
+   Where your repository declares none, the agent may declare them on its branch, and `/checks ci` has it write them.
+   `/checks` shows them. A repository with none has no gate, and the task says so.
 5. **Review.** Another model reads the diff. A must-fix goes back to the worker: one repair runs unasked, then
    Briefy asks you. A change sized trivial gets no review, and a model family with only one model reviews itself.
 6. **Land.** Planned work is judged once more against what you asked and lands as one branch: by Briefy on
