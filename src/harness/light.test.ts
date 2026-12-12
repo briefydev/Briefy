@@ -1,5 +1,5 @@
-// P16 — Briefy's own light worker: what a spec has to be for one to take it, and the one hand-back when its
-// report will not pass. The placement's *order* is `assign.test.ts`'s subject; this is the reading it rests on
+// P16 — Briefy's own light worker: where it may take a task — only where the repo asks for it — and the one hand-back
+// when its report will not pass. The placement's *order* is `assign.test.ts`'s subject; this is the reading it rests on
 // and the retry path that catches it when the reading was wrong.
 import { describe, expect, it } from 'vitest';
 import { writeFile } from 'node:fs/promises';
@@ -8,7 +8,7 @@ import { commitAll, GREEN, RED_TEST, redRepo } from '../workers/fixture.js';
 import { adapterOf, observeMany, reportEvent, runOne, taskState, toolEvent, type WorkerAdapter, type WorkerEvent } from '../evals/kit.js';
 import { SCRIPTED } from '../evals/scripted.js';
 import type { Stamped } from '../core/events.js';
-import { afterLight, lightFits, needsOutward, scopedFiles } from './light.js';
+import { afterLight, lightFits, needsOutward } from './light.js';
 import { onHost } from '../workers/jail-fixture.js';
 import { ok } from '../core/result.js';
 import { CORRECTION_HELD } from '../core/words.js';
@@ -19,18 +19,6 @@ import { withRetryOwner, withRetryTask } from './retry-fixture.js';
 import type { TestHarness } from './fixture.js';
 import { beginRetryDispatch, grantRefusal, keepRefusals, loadedRefusals, retryDispatchHold } from './retry-limits.js';
 import { KILL } from '../core/budgets.js';
-
-describe('the files a spec scopes', () => {
-  it('counts the paths it names, once each, and never the sentence around them', () => {
-    expect(scopedFiles('rename the export in src/harness/light.ts and its call in src/harness/assign.ts')).toEqual(['src/harness/light.ts', 'src/harness/assign.ts']);
-    expect(scopedFiles('fix the flake in src/evals/e77/run.ts.')).toEqual(['src/evals/e77/run.ts']);
-    expect(scopedFiles('touch README.md twice: README.md')).toEqual(['README.md']);
-  });
-
-  it('is not fooled by a sentence with dots in it — the ending has to be one we know', () => {
-    expect(scopedFiles('bump the dial from 1.4 to 1.5, e.g. in the usual place')).toEqual([]);
-  });
-});
 
 describe('what a light worker may not take', () => {
   it('refuses anything reaching past this machine, because its jail has no network', () => {
@@ -44,18 +32,14 @@ describe('what a light worker may not take', () => {
     expect(lightFits({ spec: 'review src/a.ts', mode: 'review', policy: 'light' })).toBe(false);
   });
 
-  it('reads the repo policy: full never goes light, light goes light without counting files', () => {
+  // No guess at a task's size from the files its words name: light is the repo's own choice, `policy: light`.
+  it('reads the repo policy alone: only light goes light, whatever files the spec names', () => {
     const small = { spec: 'rename the export in src/a.ts', mode: 'implement' } as const;
     expect(lightFits({ ...small, policy: 'full' })).toBe(false);
-    expect(lightFits({ ...small, policy: 'balanced' })).toBe(true);
-    expect(lightFits({ spec: 'tidy the module', mode: 'implement', policy: 'balanced' })).toBe(false);
+    expect(lightFits({ ...small, policy: 'balanced' })).toBe(false);
+    expect(lightFits({ spec: 'change a.ts, b.ts and c.ts', mode: 'implement', policy: 'balanced' })).toBe(false);
+    expect(lightFits({ ...small, policy: 'light' })).toBe(true);
     expect(lightFits({ spec: 'tidy the module', mode: 'implement', policy: 'light' })).toBe(true);
-  });
-
-  it('stops at three files under balanced', () => {
-    const of = (spec: string): boolean => lightFits({ spec, mode: 'implement', policy: 'balanced' });
-    expect(of('change a.ts, b.ts and c.ts')).toBe(true);
-    expect(of('change a.ts, b.ts, c.ts and d.ts')).toBe(false);
   });
 });
 
@@ -85,6 +69,14 @@ const fixesIt = (told: string[]): WorkerAdapter =>
       },
     { ...SCRIPTED, id: 'codex' },
   );
+
+/** The red repo, its declaration asking for Briefy's own worker: light goes first only where the repo says so. */
+const lightRepo = async (): Promise<string> => {
+  const repo = await redRepo('p16');
+  await writeFile(join(repo, '.briefy.json'), JSON.stringify({ checks: [{ name: 'test', run: `node --test ${RED_TEST}` }], policy: 'light' }));
+  commitAll(repo, 'policy light');
+  return repo;
+};
 
 const startsOf = (seen: readonly Stamped[]): readonly Extract<Stamped, { type: 'task.started' }>[] => seen.filter((e): e is Extract<Stamped, { type: 'task.started' }> => e.type === 'task.started');
 
@@ -152,7 +144,7 @@ describe('the light worker\'s one hand-back', () => {
   onHost('re-places the task on the vendor\'s worker with the spec and the failures, once', async () => {
     const told: string[] = [];
     // These scripted workers write no spec of their own: the old way, said off (own calls are on by default since 2026-11-16).
-    const { b, seen } = await observeMany([claimsDone(), fixesIt(told)], await redRepo('p16'), { ownCalls: 'off' });
+    const { b, seen } = await observeMany([claimsDone(), fixesIt(told)], await lightRepo(), { ownCalls: 'off' });
     await runOne(b, '1', `fix the failing expectation in ${RED_TEST}`);
     const state = taskState(b, '1');
     const retries = b.store.taskRetries('1');

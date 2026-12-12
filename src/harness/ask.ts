@@ -151,8 +151,7 @@ const ANSWERS_ONLY = new RegExp(`^(?:(?:${ANSWER_WORDS})(?: |$))*$`, 'u');
 
 /** **A line that only answers** (a live session, 2026-10-01): "allow", "yes, go ahead", "ok", "👍" — a card's answer,
  *  an acknowledgement, or no word at all, so no act in it. It belongs to a card: it is never a tell to a task waiting
- *  on one (`tell-card.ts`) and never a standing line (`learned.ts oneOff`). One word of anything else — "use pnpm",
- *  "no tests" — is an act, and goes where it was said. */
+ *  on one (`tell-card.ts`). One word of anything else — "use pnpm", "no tests" — is an act, and goes where it was said. */
 export const answersOnly = (line: string): boolean => ANSWERS_ONLY.test(line.toLowerCase().replace(/['’]/gu, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim());
 
 /** The optional half of a card, kept off `ask` itself: every field is the same "present or absent" shape, and

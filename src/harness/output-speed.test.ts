@@ -37,7 +37,6 @@ import { denoTests } from './detect.js';
 import { bothInsertions } from './docs-append.js';
 import { hostsIn } from './hosts.js';
 import { carriedFor, phrase } from './learned.js';
-import { scopedFiles } from './light.js';
 import { ruleFor, runsFetched } from './modes.js';
 import { ranNothing } from './nothing-ran.js';
 import { plainSummary } from './pr-body.js';
@@ -121,7 +120,6 @@ const READERS: Readonly<Record<string, readonly [Read, Shapes]>> = {
   'otherProgram (a pyproject a worker wrote)': [pyproject, { 'blank lines and no entry': (n) => `[project.scripts]\n${fill('\n', n)}!`, 'comments and no entry': (n) => `[project.scripts]\n${fill('# c\n', n)}!` }],
   'phrase (what the owner said, kept)': [phrase, { 'a run of stops': (n) => `a${fill('.', n)}b` }],
   'carriedFor (a task line)': [(line) => carriedFor([], { mode: 'implement', line }), { 'a path with a run of stops': (n) => `a/${fill('.', n)}b` }],
-  'scopedFiles (a spec)': [scopedFiles, { 'a run of dots and slashes': (n) => `a${fill('./', n)}b` }],
   'pathsIn (a task line)': [pathsIn, { 'one long word': (n) => fill('a', n) }],
   'planFrom (a plan the owner edited)': [planFrom, { 'blanks and a lone return': (n) => `1. implement · a${fill(' ', n)}\rb` }],
   'act.namedBy (a publish the owner asked for)': [(line) => act.namedBy?.({ verb: 'publish', id: '', text: 'repo' }, line), { 'a run of stops in a word': (n) => `a${fill('.', n)}b` }],

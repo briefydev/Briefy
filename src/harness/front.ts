@@ -39,7 +39,7 @@ import { createOwnDoor } from './own-door.js';
 import { digested, EVENT_PREFIX, type Digest } from './front-state.js';
 import { createWake, shownNews } from './front-wake.js'; import { resumeLiftOf } from './retry-limits.js';
 import { planShut, whenOnline } from './front-offline.js';
-import { createActions, createLater, endedNews, forcedKind, holds, isAction, later, NOT_UNDERSTOOD, type Taken } from './front-actions.js';
+import { createActions, createLater, endedNews, forcedKind, holds, isAction, later, type Taken } from './front-actions.js';
 import { filingIn } from './turn-filed.js'; import { createLane, type Caller, type Filing, type Own } from './front-lane.js';
 import { keptLines } from './turn-join.js';
 import type { RequestIdentity } from '../memory/invocation-usage.js';
@@ -357,8 +357,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
           if (kind === 'memory') return local(o, id, { kind, ...by, answer: () => kept(o, id, input) });
           if (kind === 'command') return local(o, id, { kind, ...by, answer: () => commandOn(owned(o, own, caller.request), input, doorOf(opts), { from: opts.from }) });
           if (here !== null) return local(o, id, { kind: 'command', ...by, answer: () => here });
-          if (kind === 'task') return boxes.line(id, (signal) => local(o, id, { kind, ...by, answer: () => delegated(growingDoor(() => ({ ...owned(o, own, caller.request), news: (line) => front.wake(`${EVENT_PREFIX}${line}`) }), o.growth, signal), input, { person: true, ...(opts.from === undefined ? {} : { from: opts.from }), ...sentLine(run, caller.request, id, input) }) }));
-          return local(o, id, { kind: 'unknown', ...by, answer: () => NOT_UNDERSTOOD });
+          return boxes.line(id, (signal) => local(o, id, { kind: 'task', ...by, answer: () => delegated(growingDoor(() => ({ ...owned(o, own, caller.request), news: (line) => front.wake(`${EVENT_PREFIX}${line}`) }), o.growth, signal), input, { person: true, ...(opts.from === undefined ? {} : { from: opts.from }), ...sentLine(run, caller.request, id, input) }) }));
         });
       }
       return lane.line(opts.signal, async () => {

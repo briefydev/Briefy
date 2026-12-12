@@ -258,8 +258,8 @@
 {"id": "e1-258", "input": "i want to see the terminal where codex is working", "label": "chat"}
 {"id": "e1-259", "input": "i still think we dont have the best strategy for Initech - and whatever you are writing write in precise and siple english", "label": "chat"}
 {"id": "e1-260", "input": "also what if a totally different rsvp template gets created will the bot respond", "label": "chat"}
-{"id": "e1-261", "input": "asdkjhasd", "label": "unknown"}
-{"id": "e1-262", "input": "sdfsdf", "label": "unknown"}
-{"id": "e1-263", "input": "zxcvbnm zxcvbnm", "label": "unknown"}
-{"id": "e1-264", "input": "kjhgfdsa lkjhgfd", "label": "unknown"}
-{"id": "e1-265", "input": "qwrtypsdfghjkl", "label": "unknown"}
+{"id": "e1-261", "input": "asdkjhasd", "label": "chat"}
+{"id": "e1-262", "input": "sdfsdf", "label": "chat"}
+{"id": "e1-263", "input": "zxcvbnm zxcvbnm", "label": "chat"}
+{"id": "e1-264", "input": "kjhgfdsa lkjhgfd", "label": "chat"}
+{"id": "e1-265", "input": "qwrtypsdfghjkl", "label": "chat"}

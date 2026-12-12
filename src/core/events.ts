@@ -179,8 +179,8 @@ const eventSchema = z.discriminatedUnion('type', [
    *  (2026-09-20): the same staleness, so the same event, marked so the client's sentence tells the truth.
    *
    *  `made` (the owner, 2026-11-29): Briefy made this folder itself, a new project for a line asked for where no project
-   *  lives (`offer-init.ts`). `place` is where, in Finder's words (`Movies › Briefy › Spring Sale`), and `line` the line
-   *  that asked, as it goes again there — its dropped files named by their place in the project (`Footage/a.mov`), never
+   *  lives (`offer-init.ts`). `place` is where, in Finder's words (`Briefy › Spring Sale`), and `line` the line
+   *  that asked, as it goes again there — its dropped files named by their place in the project (`Files/a.mov`), never
    *  by where the originals live. `asked` is the line as it was typed, hashed (`prefix.ts hashOf`), while the words
    *  themselves, which name where the originals live, stay off the wire.
    *

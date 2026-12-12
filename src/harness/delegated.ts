@@ -21,7 +21,7 @@ import type { Asker } from './ask.js';
 import type { MadeAt, Offer } from './offer-init.js';
 import { takenInto, type Copy } from './project-files.js';
 import { briefyMade, lineUndone, madeNamed } from './made-project.js';
-import { finderWords } from '../core/project-place.js';
+import { finderWords, newProjectName } from '../core/project-place.js';
 import { repoKey } from '../core/same-path.js';
 import { inForce } from './shadow.js';
 import { declaredChecks, refreshChecks } from './checks.js';
@@ -199,8 +199,8 @@ const TAKEN_BACK = 'nothing was filed: the person took this line back with ^Z, s
 /** Said where no door files again (`moved` absent): the birth, and that the line has to be sent once more. */
 const SEND_AGAIN = 'this folder is a repo now — send the line again to file it there';
 
-/** The words a filing reads for files and a project's name: the owner's line first — what goes again in a project made
- *  for it — then the brief, where it says more. */
+/** The words a filing reads for the files dropped: the owner's line first — what goes again in a project made for it —
+ *  then the brief, where it says more. */
 const wordsOf = (input: string, said: Said): readonly string[] => (said.owner === undefined || said.owner === input ? [input] : [said.owner, input]);
 
 /** The call a card names, where its long copy says how far it is, and who sent the line when no terminal did. */
@@ -278,7 +278,8 @@ export type Said = {
    *  terminal moves into a project made for it, so the model is told the line was not sent again there. */
   readonly from?: string;
   /** **Where the work belongs** (the delegate's `project`, piece 5 of the cards step): a project Briefy made, by name, or
-   *  `new` for a project of its own — a line for another client typed in this one's folder. Absent, it is filed here. */
+   *  `new` for a project of its own — a line for another client typed in this one's folder — and `new: <name>` names its
+   *  folder. Absent, it is filed here. */
   readonly project?: string;
 };
 
@@ -294,22 +295,24 @@ const namesHere = (line: string, folder: string): boolean => {
 };
 
 /** A project of its own for the line, made where it was typed, and the line filed there — the filer's choice, also where
- *  the line names this one: that is said beside the ack, never a refusal (the owner, 2026-12-05). */
+ *  the line names this one: that is said beside the ack, never a refusal (the owner, 2026-12-05). Its folder is called
+ *  what the chat named it (`new: <name>`, `project-place.ts newProjectName`), else by the day. */
 const newProject = async (o: Filing, l: { readonly input: string; readonly said: Said; readonly here: Said; readonly typedIn: string }): Promise<string> => {
   const note = namesHere(l.said.owner ?? l.input, l.typedIn) ? `\nnote: the line names ${basename(l.typedIn)}, the project it was typed in` : '';
   const told: { at: MadeAt | null } = { at: null };
-  const settled = await offerSettled(o, { anew: true, words: wordsOf(l.input, l.said), made: (at: MadeAt) => { told.at = at; }, ...(l.said.line === undefined ? {} : { line: l.said.line.id }), ...callOf(l.said) });
+  const settled = await offerSettled(o, { anew: true, name: newProjectName(l.said.project ?? '') ?? '', words: wordsOf(l.input, l.said), made: (at: MadeAt) => { told.at = at; }, ...(l.said.line === undefined ? {} : { line: l.said.line.id }), ...callOf(l.said) });
   if (!settled.ok) return settled.error;
   return `${told.at === null ? settled.value : await filedThere(o, told.at, { input: l.input, said: l.here }, settled.value)}${note}`;
 };
 
-/** **The line filed in the project its delegate named** (piece 5): a project of its own for `new`, made as one where no
- *  project lives is, or one Briefy made before, by name — from anywhere, its drops copied in there. Null: here. */
+/** **The line filed in the project its delegate named** (piece 5): a project of its own for `new` (`new: <name>` names
+ *  it), made as one where no project lives is, or one Briefy made before, by name — from anywhere, its drops copied in
+ *  there. Null: here. */
 const namedProject = async (o: Filing, input: string, said: Said): Promise<string | null> => {
   const { project, ...here } = said;
   if (project === undefined || said.person !== true) return null;
   const typedIn = o.repo === '' ? o.cwd : o.repo;
-  if (project.trim().toLowerCase() === 'new') return newProject(o, { input, said, here, typedIn });
+  if (newProjectName(project) !== null) return newProject(o, { input, said, here, typedIn });
   const folder = await madeNamed(o.store, project);
   if (folder === null) return `not filed: Briefy made no project called “${project}” — name one the state lists, or delegate again without project`;
   if (repoKey(folder) === repoKey(typedIn)) return null;

@@ -58,7 +58,7 @@ export const madeBack = async (made: MadeHere, own: readonly string[]): Promise<
   const only = (await Promise.all(made.copies.map(originalThere))).filter((there) => !there).length;
   if (only > 0) return `${made.place} stays, with its safety net: ${String(only)} of its copies ${only === 1 ? 'is' : 'are'} the only one left — the original is gone, changed or in Briefy’s drops`;
   if (!(await checkoutsGiven(made.folder, own))) return `${made.place} stays: a task’s own copy there holds work — /diff shows it`;
-  const placed: readonly Placed[] = made.copies.map((c) => ({ ...c, kind: 'other', copy: true, keep: true }));
+  const placed: readonly Placed[] = made.copies.map((c) => ({ ...c, copy: true, keep: true }));
   return (await emptied(made.folder, placed, { copied: true, ignore: made.ignore })) ? `Briefy took back ${made.place}, with its safety net and the copies; your originals stay where they are` : `${made.place} stays: Briefy took back what it made there, and what is left in it is not Briefy’s`;
 };
 

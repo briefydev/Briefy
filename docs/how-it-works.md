@@ -171,8 +171,8 @@ lines copy files or start a project: an issue, a schedule or the supervisor fili
 Where the open folder is no project (home, Downloads, Desktop, Documents, Movies, a whole disk, or a folder Briefy keeps
 projects in), work asked for makes its project with no card, on every dial: Briefy makes the folder, never over one that
 is there (`Spring Sale 2`), copies the files in, sets up its safety net with the same first commit as any folder, and
-files the line there in the same call. It says so in one line: "Made the folder Spring Sale in Movies › Briefy and copied
-your 3 clips (32.9 MB) into its Footage folder. Your originals stay where they are. ^Z there takes it all back." Every
+files the line there in the same call. It says so in one line: "Made the folder Spring Sale in Briefy and copied your
+3 files (32.9 MB) into its Files folder. Your originals stay where they are. ^Z there takes it all back." Every
 call of that line, a later round too, is filed in that one project, and a line from the phone too; another line makes its
 own. The terminal it was typed in moves there once Briefy has answered, and nothing is sent again. Stopped before the line
 is filed, Briefy takes back the folder it made and files nothing. Drops over 2 GB, or ones that would leave the disk
@@ -183,25 +183,25 @@ window's edges, so the chat answers there on the CLI you chose, with no card ask
 good, Briefy takes back what it made there — the safety net, its ignore file and the copies — and says so. `^Z` in the
 project takes the line back in one confirm: its tasks stop, and the folder goes — only what Briefy made, while nothing
 else was made there and no copy is the only one left of a file whose original is gone, changed or in Briefy's drops;
-otherwise the folder stays, and why is said. Films and Reels go in `~/Movies/Briefy/<Project>`: a dropped file is video,
-or the line asks for a film, a Reel or a video. Everything else goes in `~/Briefy/<Project>`. The welcome card and
-`briefy doctor` say this in home too: "no project here yet — say what to make (drop files in too) and Briefy starts one
-in Movies › Briefy or Briefy".
+otherwise the folder stays, and why is said. Every project goes in `~/Briefy/<Project>`, whatever the work is, named as
+the chat named it (below), or `Project <date>` where it named none. The welcome card and `briefy doctor` say this in home
+too: "no project here yet — say what to make (drop files in too) and Briefy starts one in your Briefy folder".
 
 The chat may name where a line belongs (the delegate's `project`): a project Briefy made before, by name, files the line
-there from any folder, its drops copied in, and makes nothing; `new` makes a project of its own for the line even inside
-another project (a reel for another client typed in this one's folder), as above. `new` for a line that names the project
+there from any folder, its drops copied in, and makes nothing; `new: <name>` makes a project of its own for the line,
+its folder called that name, even inside another project (a reel for another client typed in this one's folder), as
+above; a bare `new` names it by the date. `new` for a line that names the project
 it was typed in, or a name Briefy never gave a project, is refused in words and files nothing.
 
 In a project Briefy made (one of its own, or a folder whose safety net it set up), a line with drops from outside it
 copies them in with no card, on every dial, commits them and starts the work. Over 2 GB, or leaving the disk under 10
-GB free, asks once: "These 4 clips are 2.4 GB. Copying them … Copy them?" (copy them / not now); not now copies nothing
+GB free, asks once: "These 4 files are 2.4 GB. Copying them … Copy them?" (copy them / not now); not now copies nothing
 and puts the line back in the composer. In a repo you made yourself nothing is copied or committed: the worker reads
 each file where it is, and a picture kept in Briefy's own drops, which it cannot read there, is said. One copy-in runs
 at a time per project, and a second line waits for it. The copies are committed before the task forks,
 so its checkout has them, even where the project's ignore file matches the name (a crash's `app.log`), and the commit
-holds those files and nothing else. A commit that fails takes back the copies it made and leaves nothing staged. Video
-goes in `Footage/`, sound in `Music/`, everything else in `Sources/`, a phone's pictures included. Each copy is a clone on
+holds those files and nothing else. A commit that fails takes back the copies it made and leaves nothing staged. Every
+file goes in `Files/`, whatever it holds, a phone's pictures included. Each copy is a clone on
 the same disk, or a real copy with its progress on the call's row from another disk; never a move, and never over a file.
 Each is made whole under a hidden name beside its place and only then given its name, so a stop mid-copy leaves no part
 of a clip under its name. A copy that fails takes back only what it made. A file is not copied again when its bytes are in
@@ -812,7 +812,7 @@ CLIs.
   have a fixed tool list and take no servers. Of the fourteen CLIs, one reads a copy of your own configuration, one
   is not established, and the others start with a configuration that is the room's, not yours.
 - **Images**: every worker is sent text. An image you drop into the chat reaches the chat's own turn; in a line that
-  asks for work it is copied into the project's `Sources/` ([Files you drop](#files-you-drop)), where the worker reads
+  asks for work it is copied into the project's `Files/` ([Files you drop](#files-you-drop)), where the worker reads
   it. Inside the jail the clipboard is not reachable, so pasting an image into a jailed CLI is
   blocked; a typed file path has not been tried.
 - **Session resume**: a paused or restarted task reopens its own session on both Codex routes and on the other

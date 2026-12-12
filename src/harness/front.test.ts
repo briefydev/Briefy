@@ -11,7 +11,7 @@ import { COMMANDS } from '../core/commands.js';
 import { ROLE_LABEL } from '../core/roles.js';
 import { local } from './front-local.js';
 import { route } from '../core/router.js';
-import { forcedKind } from './front-actions.js';
+import { forcedKind, isAction } from './front-actions.js';
 import { NO_AUTH } from '../evals/scripted.js';
 import { createFront, type Front, type FrontOptions } from './front.js';
 import { bootHarness, recordedHarness, noTasks, turnText, keepRule, reportDone } from './fixture.js';
@@ -1306,16 +1306,10 @@ describe('slash commands', () => {
     await front.stop();
   });
 
-  it('answers a mashed keyboard without buying a model turn', async () => {
-    const front = await booted();
-    const kinds = kindsOf(front);
-    const turn = await front.front.run('asdkjhasd');
-    expect(kinds).toEqual(['unknown']);
-    expect(turn.ok && turn.value.usage.output).toBe(0);
-    // One line, and it names the one key that leads somewhere rather than listing commands to try (§27 P8).
-    expect(turn.ok && turn.value.text).toContain('Not read as a question');
-    expect(turn.ok && turn.value.text.split('\n')).toHaveLength(1);
-    await front.stop();
+  // No letter test reads a line before the model: a mashed keyboard and a "hey" are the conversation's, never a canned
+  // answer taken as an action.
+  it('leaves a mashed keyboard and a greeting to the conversation', () => {
+    expect(['asdkjhasd', 'hey'].map((line) => [forcedKind(line, undefined), isAction(forcedKind(line, undefined), line, null)])).toEqual([['chat', false], ['chat', false]]);
   });
 });
 
@@ -1381,10 +1375,11 @@ describe('a forced kind: task only overrides what the router guessed at', () => 
     await front.stop();
   });
 
-  // "Hey" from the phone's `New task` box became task #4808 (the owner, 2026-11-23): the box files work, and a
-  // greeting holds none, so it stays the conversation's — which answers, or says why it cannot.
-  it('leaves a greeting or bare filler to the conversation, whatever box it was typed in', () => {
-    expect(['Hey', 'hi there', 'thanks!', 'ok'].map((line) => forcedKind(line, 'task'))).toEqual(['chat', 'chat', 'chat', 'chat']);
+  // No greeting list reads a line first: the `+` box files what was typed in it, and the same words typed anywhere else
+  // are the conversation's, which answers them.
+  it('files what the box was given, and leaves a greeting typed anywhere else to the conversation', () => {
+    const greetings = ['Hey', 'hi there', 'thanks!', 'ok'];
+    expect([greetings.map((line) => forcedKind(line, 'task')), greetings.map((line) => forcedKind(line, undefined))]).toEqual([['task', 'task', 'task', 'task'], ['chat', 'chat', 'chat', 'chat']]);
     expect(['hey, fix the login page', 'why does the limiter drop packets'].map((line) => forcedKind(line, 'task'))).toEqual(['task', 'task']);
   });
 

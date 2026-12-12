@@ -2,9 +2,9 @@
 // files and give instructions it should edit it and save it locally"). A drop is `@<path>` in the line they typed
 // (`ui/drop.ts`), and a phone's picture is one kept in Briefy's drops (`sent-pictures.ts`); the chat may name either
 // again in its brief. A path written in prose, or one only the chat wrote, is a reference and stays as written. Each
-// dropped file gets its copy in the project — video in `Footage/`, sound in `Music/`, the rest in `Sources/` — and every
-// word that goes on names the copy by its place there (`Footage/a.mov`), never by where the original lives. A login or
-// a key is never one of them: what the jail keeps from every worker is not copied where every worker reads.
+// dropped file gets its copy in the project's `Files/`, whatever it holds, and every word that goes on names the copy by
+// its place there (`Files/a.mov`), never by where the original lives. A login or a key is never one of them: what the
+// jail keeps from every worker is not copied where every worker reads.
 //
 // A copy, never a move, and never over a file (`copied-in.ts`, made whole under a hidden name and only then named): a
 // name already taken by other bytes gets ` 2`. The same bytes are never copied twice: a file whose copy is already in
@@ -17,7 +17,7 @@ import { basename, dirname, extname, join } from 'node:path';
 import { cancellationSignal, withoutCancellation } from '../core/abort.js';
 import { copyCardId, COPY_THEM } from '../core/init-card.js';
 import { log } from '../core/log.js';
-import { FOLDER_OF, kindOf, NOUN_OF, type FileKind } from '../core/project-place.js';
+import { FILES_FOLDER } from '../core/project-place.js';
 import { paths } from '../core/paths.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { gitSaid } from '../core/sentences.js';
@@ -34,7 +34,7 @@ import { codeOf } from './preview.js';
 
 /** One outside file and its place in the project: `at` is its project path; `copy` false where those bytes are there
  *  already; `keep` false where they are in its safety net as they are — tracked, and the same at HEAD (`inHead`). */
-export type Placed = { readonly source: string; readonly at: string; readonly bytes: number; readonly kind: FileKind; readonly copy: boolean; readonly keep: boolean };
+export type Placed = { readonly source: string; readonly at: string; readonly bytes: number; readonly copy: boolean; readonly keep: boolean };
 
 /** Past this many names taken by other bytes (`a 2.mov` … ) a file is not given another. */
 const NAMES = 100;
@@ -64,18 +64,17 @@ const sameBytes = async (a: string, b: string): Promise<boolean> => {
  *  case-blind, as a Mac's disk tells them: `a.MOV` and `a.mov` from two folders are two names, never one. */
 const placeOf = async (project: string, source: string, taken: Set<string>): Promise<Placed> => {
   const info = await stat(source);
-  const kind = kindOf(source);
   const ext = extname(source);
   for (let n = 1; n <= NAMES; n += 1) {
-    const at = join(FOLDER_OF[kind], n === 1 ? basename(source) : `${basename(source, ext)} ${String(n)}${ext}`);
+    const at = join(FILES_FOLDER, n === 1 ? basename(source) : `${basename(source, ext)} ${String(n)}${ext}`);
     const there = taken.has(at.toLowerCase()) ? undefined : await present(join(project, at));
     if (there === null) {
       taken.add(at.toLowerCase());
-      return { source, at, bytes: info.size, kind, copy: true, keep: true };
+      return { source, at, bytes: info.size, copy: true, keep: true };
     }
-    if (there?.isFile() === true && there.size === info.size && (await sameBytes(source, join(project, at)))) return { source, at, bytes: info.size, kind, copy: false, keep: false };
+    if (there?.isFile() === true && there.size === info.size && (await sameBytes(source, join(project, at)))) return { source, at, bytes: info.size, copy: false, keep: false };
   }
-  throw new Error(`${basename(source)} has no free name left in ${FOLDER_OF[kind]}`);
+  throw new Error(`${basename(source)} has no free name left in ${FILES_FOLDER}`);
 };
 
 /** Where each named file goes in `project` — which need not exist yet — once each, in the order named. */
@@ -117,17 +116,11 @@ export const withMore = (line: string, more: string): string => {
   return more === '' ? line : `${line}\n${more}`;
 };
 
-const KINDS: readonly FileKind[] = ['video', 'audio', 'picture', 'other'];
 const listedAs = (items: readonly string[]): string => (items.length <= 1 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} and ${items.at(-1) ?? ''}`);
 /** The files a copy-in puts in the project's safety net: those it copies, and those there that are not in it as they are. */
 const keeping = (placed: readonly Placed[]): readonly Placed[] => placed.filter((p) => p.keep);
-/** `3 clips and 1 track`: the files counted by what they are. */
-export const whatOf = (placed: readonly Placed[]): string => listedAs(KINDS.flatMap((k) => {
-  const n = placed.filter((p) => p.kind === k).length;
-  return n === 0 ? [] : [plural(n, NOUN_OF[k])];
-}));
-/** `Footage and Music`: the folders they go into. */
-export const foldersOf = (placed: readonly Placed[]): string => listedAs([...new Set(KINDS.filter((k) => placed.some((p) => p.kind === k)).map((k) => FOLDER_OF[k]))]);
+/** `3 files`: the files counted. */
+export const whatOf = (placed: readonly Placed[]): string => plural(placed.length, 'file');
 /** How much a copy-in keeps: the bytes of the files it puts in the project's safety net. */
 export const sizeOf = (placed: readonly Placed[]): string => fileSize(keeping(placed).reduce((n, p) => n + p.bytes, 0));
 /** The files that could not be read, by name: nothing is copied while one of them cannot be. */
@@ -151,9 +144,8 @@ const nearest = async (path: string): Promise<{ readonly at: string }> => {
 /** What a copy-in needs on one disk: its copies, their safety net (git), the task's own copy where its checkout is on it. */
 type Room = { readonly copies: number; readonly safety: number; readonly checkout: number; readonly free: number };
 const NOTHING_COPIED = 'free some space and drop them again; nothing was copied';
-/** `This clip needs` or `These 2 clips need`. */
-const theseNeed = (kept: readonly Placed[]): string =>
-  kept.length === 1 ? `This ${NOUN_OF[kept[0]?.kind ?? 'other']} needs` : `These ${new Set(kept.map((p) => p.kind)).size === 1 ? whatOf(kept) : plural(kept.length, 'file')} need`;
+/** `This file needs` or `These 2 files need`. */
+const theseNeed = (kept: readonly Placed[]): string => (kept.length === 1 ? 'This file needs' : `These ${whatOf(kept)} need`);
 /** What a copy-in needs, in the words that say every part and the free space: what it takes against what the disk has. */
 const roomSaid = (kept: readonly Placed[], n: Room): string => {
   const one = kept.length === 1;
@@ -202,7 +194,7 @@ const FREE_FLOOR_BYTES = 10_737_418_240;
 
 /** The size card's words: the size, and what it takes of the disk against what is free. */
 const sizeSaid = (kept: readonly Placed[], o: { readonly bytes: number; readonly takes: number; readonly free: number }): string => {
-  const [these, it] = kept.length === 1 ? [`This ${NOUN_OF[kept[0]?.kind ?? 'other']} is`, 'it'] : [`These ${whatOf(kept)} are`, 'them'];
+  const [these, it] = kept.length === 1 ? ['This file is', 'it'] : [`These ${whatOf(kept)} are`, 'them'];
   return `${these} ${fileSize(o.bytes)}. Copying ${it}, keeping ${it} in the project’s safety net (git) and the task’s own copy take about ${fileSize(o.takes)} of your disk, which has ${fileSize(o.free)} free. Copy ${it}?`;
 };
 
@@ -228,7 +220,7 @@ const takenBack = async (repo: string, placed: readonly Placed[]): Promise<void>
 const committedIn = async (repo: string, placed: readonly Placed[]): Promise<Result<string, string>> => {
   const kept = keeping(placed);
   if (kept.length === 0) return ok('');
-  const message = `Add ${whatOf(kept)} to ${foldersOf(kept)}`;
+  const message = `Add ${whatOf(kept)} to ${FILES_FOLDER}`;
   return oneAtATime(repo, async () => {
     const identity = await ensureCommitIdentity(repo);
     const made = identity.ok ? await commitOnly(repo, kept.map((p) => p.at), message, { force: true }) : err(gitSaid(identity.error.message));

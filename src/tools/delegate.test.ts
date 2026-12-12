@@ -189,7 +189,9 @@ describe('a line of several pieces goes out as one goal', () => {
     const file = vi.fn(ctx.file);
     await delegate.invoke({ task: 'cut a reel for Rosie', project: 'new' }, { ...ctx, file, turnLine: 'cut a reel for Rosie' });
     await delegate.invoke({ task: 'cut a reel' }, { ...ctx, file, turnLine: 'cut a reel' });
-    expect(file.mock.calls.map((call) => call[1]?.project)).toEqual(['new', undefined]);
+    // The chat names a new project's folder itself: the name rides to the door as it gave it.
+    await delegate.invoke({ task: 'cut the wedding film', project: 'new: Wedding film' }, { ...ctx, file, turnLine: 'cut the wedding film' });
+    expect(file.mock.calls.map((call) => call[1]?.project)).toEqual(['new', undefined, 'new: Wedding film']);
   });
 
   it('files three numbered features requested as one PR per feature as a goal', async () => {

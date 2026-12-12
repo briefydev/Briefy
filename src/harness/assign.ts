@@ -7,7 +7,7 @@
 import type { Mode } from '../core/intent.js';
 import { err, ok, type Result } from '../core/result.js';
 import { asAdapterId, isRawAdapter, listOf, splitIdentity, type AdapterId, type AdapterList, type WorkerAdapter } from '../workers/adapter.js';
-import { lightFits, scopeNote, type RepoPolicy } from './light.js';
+import { LIGHT_NOTE, lightFits, type RepoPolicy } from './light.js';
 import { parkedWorkers, sameKey } from '../providers/keys.js';
 import type { Quota } from './quota.js';
 import { modelForRole, roleOfMode, roleRows, tableRows, workerModelOn, YOURS, type Role, type RoleInput, type RoleRow } from './roles.js';
@@ -180,11 +180,11 @@ export const createAssign = (o: AssignOptions): Assign => {
     return [load === Number.POSITIVE_INFINITY ? 1 : 0, want === a.capability.id ? 0 : 1, policyKey(a), load, index];
   };
 
-  /** Briefy's own light worker in front of the vendor's, when the spec is one it fits (P16). Which raw adapter
-   *  is the ranking's own answer — the first one it put up that is signed in here and has not been refused by
+  /** Briefy's own light worker in front of the vendor's, where the repo asks for `policy: light` (P16). Which raw
+   *  adapter is the ranking's own answer — the first one it put up that is signed in here and has not been refused by
    *  its vendor — so quota, pins and the role table still decide *between* them; light only decides that one of
-   *  them goes first. A spec too big, a review, anything reaching outward, `policy: full`, or no raw adapter at
-   *  all, and the order is left exactly as it was.
+   *  them goes first. Any other policy, a review, anything reaching outward, or no raw adapter at all, and the order
+   *  is left exactly as it was.
    *
    *  **A key never takes work by itself** (task row 109; the owner: "if i want to switch again from api to normal how are
    *  we cleanly differentiating"): light goes first on a path that costs nothing — a local model — or on the key the
@@ -271,9 +271,9 @@ export const createAssign = (o: AssignOptions): Assign => {
     reason: (id, task) => {
       const want = wantOf(task);
       // The light clause goes first because it is the decision: it is why this adapter is ahead of the one the
-      // role named, and the row that says `light` has to say what was measured to earn it (R23).
+      // role named, and the row that says `light` says what earned it (R23).
       const first = ranked(task)[0];
-      const lit = first?.light === true && first.adapter === id ? `light: ${scopeNote(task.spec ?? '')}` : '';
+      const lit = first?.light === true && first.adapter === id ? LIGHT_NOTE : '';
       const parts = [lit, savedClause(id, task) || roleClause(id, want), policy === 'balanced' ? '' : `policy ${policy}`, o.quota.reason(id), measuredClause(o.outcomes(), id)];
       return parts.filter((p) => p !== '').join(' · ');
     },

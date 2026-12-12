@@ -12,13 +12,12 @@ import { withoutAnsi } from '../workers/filter.js';
 import { freshness, type Freshness } from './base-sync.js';
 import type { Dialled as Deps } from './ceiling.js';
 import { loadedRunOf } from './check-words.js';
-import { scopedFiles } from './light.js';
 import { landedTaskOf } from './merge-way.js';
 import { nobodyAskedFor } from './never.js';
 import { dayHeld, pausedByOwner } from './park.js';
 import { failedCasesOf } from './red-alone.js';
 import { workNamed } from './review-name.js';
-import { parseSpec, splitSpec } from './spec.js';
+import { parseSpec } from './spec.js';
 import { inside } from './spec-paths.js';
 import type { Check } from './verify.js';
 
@@ -85,13 +84,14 @@ type Goal = {
   readonly landed: () => readonly TaskRow[];
 };
 
-/** Each claim is read off an actual other open task on this goal, never the plan's old task indexes. */
+/** Each claim is read off an actual other open task on this goal, never the plan's old task indexes: the files its
+ *  filing or its spec names, never a guess from the words of its brief. */
 const claims = (store: Book, task: TaskRow, file: string): boolean | undefined => {
   const read = store.events(task.id, 1, ['task.created']);
   if (!read.ok) return undefined;
   const filed = read.value.find((e) => e.type === 'task.created' && e.taskId === task.id);
   const files = filed?.type === 'task.created' ? filed.files : undefined;
-  const scope = [files, parseSpec(task.brief)?.files].find((named) => named !== undefined && named.length > 0) ?? scopedFiles(splitSpec(task.brief).line);
+  const scope = [files, parseSpec(task.brief)?.files].find((named) => named !== undefined && named.length > 0) ?? [];
   return scope.some((path) => inside(file, path));
 };
 
