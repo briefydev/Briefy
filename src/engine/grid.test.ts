@@ -70,10 +70,14 @@ describe('the grid', () => {
     const plan: readonly Painted[] = ['नमस्ते क्षत्रिय|', 'สวัสดีชาวโลก คำ|', '👩‍👩‍👧‍👦 🇮🇳 👍🏽 日本|'].map((line) => ({ line: [{ text: line }], hit: null }));
     const grid = compose(plan, size);
     const drawn = interpret(emit({ prev: null, next: grid, cursor: null, was: null, sync: true, depth: 'truecolor' }), size);
-    const bars = (g: Grid): readonly number[] => [0, 1, 2].map((r) => Array.from({ length: g.cols }, (_, col) => cellAt(g, r, col).ch).indexOf('|'));
+    const cells = (g: Grid, r: number): readonly string[] => Array.from({ length: g.cols }, (_, col) => cellAt(g, r, col).ch);
+    const bars = (g: Grid): readonly number[] => [0, 1, 2].map((r) => cells(g, r).indexOf('|'));
     expect(bars(grid)).toEqual([12, 14, 14]);
     expect(bars(drawn)).toEqual(bars(grid));
-    expect(renderGrid(drawn)).toEqual(renderGrid(grid));
+    // The reader is xterm with Unicode 11 widths, which joins no family, skin tone or flag into one cell: those read back
+    // in parts, while Hindi, Thai and every glyph after them read back whole, each in the column the planner gave it.
+    expect(renderGrid(drawn).slice(0, 2)).toEqual(renderGrid(grid).slice(0, 2));
+    expect(['日', '本'].map((ch) => cells(drawn, 2).indexOf(ch))).toEqual(['日', '本'].map((ch) => cells(grid, 2).indexOf(ch)));
   });
 
   it('carries every attribute a span sets, and the row\'s ground where the span sets no background', () => {
