@@ -189,7 +189,7 @@ export type FixAttempt = { readonly fix: Result<string, string> | null; readonly
 export const noFix = (why: string): FixAttempt => ({ fix: null, why });
 export const feedbackAttempt = (v: { readonly settled?: 'no' | undefined; readonly allowed: boolean }, file: () => FixAttempt): FixAttempt => {
   if (v.settled === 'no') return noFix('the re-check could not settle the findings; no new fix round can use an unread verdict');
-  return v.allowed ? file() : noFix('the owner decides whether another review round runs');
+  return v.allowed ? file() : noFix('its one fix round is spent: what stands is kept as a note');
 };
 export const reviewedTip = (row: Pick<TaskRow, 'review'>): string | undefined => row.review?.state === 'reviewed' && row.review.upTo !== '' ? row.review.upTo : undefined;
 
@@ -228,8 +228,8 @@ export const fixOwnerRefusal = (o: ReviewFeedback, root: TaskRow, blockers: read
   return null;
 };
 
-export const fixChainRefusal = (earlier: readonly TaskRow[], of: TaskRow, at: { readonly additional?: boolean } = {}): string | null => {
-  if (at.additional !== true && earlier.length >= REVIEW.fixRounds) return `stopped after ${String(REVIEW.fixRounds)} fix rounds; ${FIX_CAP}`;
+export const fixChainRefusal = (earlier: readonly TaskRow[], of: TaskRow): string | null => {
+  if (earlier.length >= REVIEW.fixRounds) return `stopped after ${String(REVIEW.fixRounds)} fix rounds; ${FIX_CAP}`;
   return followsLatest(earlier, of) ? null : behindNewest(earlier.at(-1));
 };
 
