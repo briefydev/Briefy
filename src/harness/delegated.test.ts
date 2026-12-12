@@ -485,12 +485,11 @@ describe('a filing whose setup outlives its answer', () => {
   const WAIT_MS = 10_000;
   /** A filing's read of the checks it is judged by, held until `release`: setup that outlives the answer. */
   const heldCheckout = (): { readonly release: () => void; readonly held: Promise<void> } => {
-    let release = (): void => undefined;
-    const held = new Promise<void>((resolve) => { release = resolve; });
+    const gate = Promise.withResolvers<undefined>();
     const read = checks.declaredChecks;
-    const spy = vi.spyOn(checks, 'declaredChecks').mockImplementation(async (cwd, ref) => { await held; return read(cwd, ref); });
+    const spy = vi.spyOn(checks, 'declaredChecks').mockImplementation(async (cwd, ref) => { await gate.promise; return read(cwd, ref); });
     onTestFinished(() => { spy.mockRestore(); });
-    return { release: () => { release(); }, held };
+    return { release: () => { gate.resolve(undefined); }, held: gate.promise };
   };
 
   /** The answer, while the checkout is still held — or null, where it waited for the setup behind it. */

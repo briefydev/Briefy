@@ -256,6 +256,14 @@ describe('which corrections a later task carries, and which it does not', () => 
 
 // ── the half that matters ────────────────────────────────────────────────────────────────────────────────────
 
+
+/** The Omission lines `compile` writes for `line` as task `taskId`: the owner's corrections alone, never over the cap. */
+const omissionsOf = async (compile: ReturnType<typeof createCompiler>, taskId: string, line: string, cwd: string): Promise<readonly string[]> => {
+  const { brief } = await compile({ taskId, line, mode: 'implement', cwd, base: '' });
+  const omissions = parseSpec(brief)?.omissions.map((o) => o.shall) ?? [];
+  expect(omissions.length).toBeLessThanOrEqual(SPEC.omissions);
+  return omissions;
+};
 describe('a correction on one filing reaches the next filing’s brief (the item’s own Evidence)', () => {
   it('carries the line two tasks’ /tells produced into the next task’s omission list', async () => {
     const dir = await tempRepo();
@@ -296,11 +304,8 @@ describe('a correction on one filing reaches the next filing’s brief (the item
     h.curator.propose({ text: 'remove this line', kind: 'feedback', tags: ['mode:implement', 'path:src/ui/editor.ts'], source: 'test' });
     const compile = createCompiler({ store: h.store, bus: h.bus, repo: dir, rungs: () => [], nobodyAsked: () => false, asker: h.asker });
     h.store.ensureTask('1', 'x', 'implement');
-    const { brief } = await compile({ taskId: '1', line: 'widen the caret in src/ui/editor.ts', mode: 'implement', cwd: dir, base: '' });
-    const omissions = parseSpec(brief)?.omissions.map((o) => o.shall) ?? [];
     // No template fills the list now: it holds the corrections carried, inside the cap, this file's first.
-    expect(omissions.length).toBeLessThanOrEqual(SPEC.omissions);
-    expect(omissions[0]).toBe('remove this line');
+    expect((await omissionsOf(compile, '1', 'widen the caret in src/ui/editor.ts', dir))[0]).toBe('remove this line');
   });
 });
 
@@ -333,11 +338,8 @@ describe('the 38 mined corrections (E81), with S9 and the omission budget contes
     const line = `the next change to ${r.paths.join(' ')}`;
     const taskId = `a${r.id}`;
     h.store.ensureTask(taskId, line, r.mode);
-    const { brief } = await compile({ taskId, line, mode: 'implement', cwd: dir, base: '' });
-    const omissions = parseSpec(brief)?.omissions.map((o) => o.shall) ?? [];
     // The list holds the owner's corrections alone (no template fills it now), inside the cap.
-    expect(omissions).toContain(r.omission);
-    expect(omissions.length).toBeLessThanOrEqual(SPEC.omissions);
+    expect(await omissionsOf(compile, taskId, line, dir)).toContain(r.omission);
   });
 });
 
