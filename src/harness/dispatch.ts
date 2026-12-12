@@ -133,8 +133,6 @@ export type DispatchOptions = {
 
 export type Dispatcher = {
   readonly call: (callId: string, name: string, input: unknown, parent?: RequestIdentity) => Promise<Result<unknown, string>>;
-  /** Read from the same registry that executes the call; absent on test-only dispatchers. */
-  readonly recordOnly?: (name: string) => boolean;
   /** Whether this call of this turn was run here — one of Briefy's own tools — and never by a CLI itself, whose own
    *  Grep and Read are shown under Briefy's names for them (`turn.ts ranOf`). By its id, never its name. */
   readonly dispatched?: (turnId: string, callId: string) => boolean;
@@ -176,7 +174,6 @@ export const createDispatcher = (opts: DispatchOptions): Dispatcher => {
     return decision === 'allow' ? opts.registry.call(name, input, ctx) : err(decision.refused);
   };
   return {
-    recordOnly: (name) => opts.registry.get(name)?.recordOnly === true,
     dispatched: (turnId, callId) => ran.turnId === turnId && ran.ids.has(callId),
     call: async (callId, name, input, parent) => {
       const waiting = opts.ready?.() ?? null;
@@ -185,18 +182,16 @@ export const createDispatcher = (opts: DispatchOptions): Dispatcher => {
       if (stopped(ctx)) return err(CANCELLED);
       const tool = opts.registry.get(name);
       if (!tool) return err(`unknown tool: ${name}`);
-      // A turn's own bookkeeping is said as such: the chat drew `Ran record_ledger` (the first-time walk, 2026-11-28).
-      const record = tool.recordOnly === true ? { record: true as const } : {};
       // The ids run here, for the turn in front: turns run one at a time, so an older turn's ids are let go.
       if (ran.turnId !== ctx.turnId) ran = { turnId: ctx.turnId, ids: new Set() };
       ran.ids.add(callId);
-      opts.bus.emit({ type: 'tool.called', turnId: ctx.turnId, callId, name, input, ...record });
+      opts.bus.emit({ type: 'tool.called', turnId: ctx.turnId, callId, name, input });
       const started = performance.now();
       const key = `${ctx.turnId}\n${name}\n${JSON.stringify(input)}`;
       const once = inflight.get(key) ?? run(tool, name, input, ctx).finally(() => inflight.delete(key));
       inflight.set(key, once);
       const result = await once;
-      opts.bus.emit({ type: 'tool.result', turnId: ctx.turnId, callId, name, output: result.ok ? result.value : { error: result.error }, ms: performance.now() - started, ...record });
+      opts.bus.emit({ type: 'tool.result', turnId: ctx.turnId, callId, name, output: result.ok ? result.value : { error: result.error }, ms: performance.now() - started });
       return result;
     },
   };

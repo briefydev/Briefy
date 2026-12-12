@@ -14,7 +14,7 @@ type Matchers = NonNullable<Options['hooks']>['Stop'];
 type Parse = (input: unknown) => Parameters<NonNullable<Matchers>[number]['hooks'][number]>[0];
 
 /** **A hook the chat's harness sets, forwarded** under its own callback ids, apart from the tools' ones: a turn's end
- *  (`claude-checked.ts`) and a call's answer (`record-end.ts`, `measuredHook`). Only PreToolUse reached the installed CLI
+ *  (`claude-checked.ts`) and a call's answer (`claude-own.ts measuredHook`). Only PreToolUse reached the installed CLI
  *  until 2026-12-03, so the after-call hooks never ran on it. Sent only where one is set: a worker sets none. */
 const forwarded = (event: 'Stop' | 'PostToolUse', matchers: Matchers, parse: Parse): NonNullable<BinaryControls['hooks']> => (matchers === undefined || matchers.length === 0 ? {} : {
   [event]: matchers.map((matcher, index) => ({

@@ -335,7 +335,7 @@ describe('review jobs on the existing worker path', () => {
     const r = reviewerHarness({ word: 'on', answer: ANSWER });
     const line = 'divide safely\nDone when: dividing by zero is refused';
     const doneWhen = Array.from({ length: 80 }, (_, i) => `case ${String(i)} returns its exact quotient without rounding`);
-    const brief = withSpec(line, floorSpec({ line, mode: 'implement', size: 'large', doneWhen, checks: [], feedback: [], lessons: [] }));
+    const brief = withSpec(line, floorSpec({ line, mode: 'implement', size: 'large', doneWhen, checks: [], feedback: [] }));
     const diff = Array.from({ length: 200 }, (_, i) => `+export const q${String(i)} = (a: number, b: number): number => a / b;`).join('\n');
     await reviewInOneCall({ line: reviewLineOf({ id: '7', brief, base: 'abc' }, 'attached'), diff, wrote: 'writer-cli:model-a', rungs: [r.rung], job: { ...r.job, from: 'task-7' } });
     const built = buildBrief(r.h.store, { line: r.starts[0]?.line ?? '', mode: 'review' });

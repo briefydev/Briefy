@@ -8,7 +8,7 @@
 // ("base" for Briefy, the tool's name for a rival). Two arms' sample files go to `compare.ts` for the paired reading.
 // A Briefy arm is whatever differs between two runs — e.g. `BENCH_ARM=rotate100k BRIEFY_CHECKPOINT_TOKENS=100000`, or
 // `BENCH_ARM=repomap BRIEFY_REPO_MAP=1` (the repo map, task row 52). Removal arms (plan S8) switch one mechanism off:
-// BRIEFY_CHECKPOINT_TOKENS=off (no rotation), BRIEFY_LESSONS=0 (no lessons handed), BRIEFY_MASK_OUTPUTS=0 (no old
+// BRIEFY_CHECKPOINT_TOKENS=off (no rotation), BRIEFY_MASK_OUTPUTS=0 (no old
 // tool output masked or cleared on Briefy's own loop). BENCH_BANK=history runs the history bank instead
 // (`history.ts`): this repo's own past commits, hidden tests as the oracle — the toy bank is at its ceiling. Real
 // tools, real minutes, real quota: on demand, never in CI. BENCH_BANK=ladder runs the levels easy to hard against the

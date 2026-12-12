@@ -7,12 +7,11 @@ import { memoryRef } from '../memory/rules.js';
 import type { Booted } from './booted.js';
 import { schedulePreview } from './every.js';
 import { findingsOf } from './findings.js';
-import { ledgerOf } from './ledger.js';
 import { LINEAR_DOOR, whoIs } from './linear.js';
 import { taking, type Handler } from './taking.js';
 import { replayChoices } from '../browser/replay.js';
 
-type Source = 'memory' | 'schedule' | 'ledger' | 'team' | 'site' | 'server' | 'turn' | 'finding' | 'recording';
+type Source = 'memory' | 'schedule' | 'team' | 'site' | 'server' | 'turn' | 'finding' | 'recording';
 type Context = Pick<Booted, 'folder' | 'repo' | 'store' | 'tasks'>;
 
 const teams = async (b: Context): Promise<Result<readonly CommandChoice[], string>> => {
@@ -25,7 +24,6 @@ const teams = async (b: Context): Promise<Result<readonly CommandChoice[], strin
 const localOptions = (b: Context, source: Source, taskId: string): readonly CommandChoice[] | null => {
   if (source === 'site') return (b.store.loginOrigins().map((value) => ({ value, label: value })));
   if (source === 'memory') return (listMemories(b.store, { repo: b.repo }).map((m) => ({ value: memoryRef(m.id), label: `${memoryRef(m.id)} · ${m.text}`, description: `${m.kind} · ${m.source} · ${(m.repo ?? '') || 'every repo'}` })));
-  if (source === 'ledger') return (ledgerOf(b.store, b.folder).filter((x) => x.status === 'open').map((x) => ({ value: String(x.id), label: x.words, description: `#${String(x.id)} · ${x.kind} · ${x.status}` })));
   if (source === 'finding') return (findingsOf(b.store, taskId).map((f, i) => ({ value: String(i + 1), label: f.claim, description: `${f.severity} · ${f.path}:${String(f.line)}${f.superseded === undefined ? '' : ' · already overruled'}` })));
   return null;
 };

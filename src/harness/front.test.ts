@@ -34,9 +34,6 @@ import * as keyStatus from '../providers/keys.js';
 import * as bins from '../providers/cli-bins.js';
 import { keyDoor } from './key-door.js';
 import { tools } from '../tools/index.js';
-import { createSuggester } from './suggest.js';
-import { createLedger, ledgerOf } from './ledger.js';
-import { TURN_RECORDING } from './prefix-segments.js';
 import { ADAPTER_IDS, familyOfAdapter } from '../workers/adapter.js';
 import { supervisorOn } from './answerer.js';
 import { createAnswerer } from './answers.js';
@@ -482,10 +479,6 @@ describe('the repo’s explicit CLI chat choice', () => {
             filed = true;
             await ctx.dispatch('delegate', { task: 'Fix the parser', doneWhen: ['the parser accepts the input'], constraints: [], mode: 'implement', goal: false });
           }
-          if (enabled()) {
-            await ctx.dispatch('suggest_next', { line: 'go ahead', sure: 80 });
-            await ctx.dispatch('record_ledger', { facts: [] });
-          }
           yield { type: 'delta', text: 'Task filed.' };
           yield { type: 'done', usage: EMPTY_USAGE, finish: 'stop', providerTtftMs: 0 };
       }),
@@ -494,101 +487,95 @@ describe('the repo’s explicit CLI chat choice', () => {
     const start = vi.fn<FrontOptions['tasks']['start']>((taskId) => {
       h.bus.emit({ type: 'task.started', taskId, workerId: 'w1', adapter: 'quiet', cwd: '', rulesHash: '', cardHash: '', reason: '', light: false });
     });
-    const { front, h } = chat(settings, '/a', tools(), { start, profile: () => 'full-auto', suggestMode: () => 'every' });
-    const guesses = createSuggester({ ...h, folder: '/a', mode: () => 'every', door: front.sealed });
-    const ledger = createLedger({ ...h, folder: '/a', door: front.goal.quick });
-    try {
-      expect(turnText(await front.run('Fix the parser'))).toBe('Task filed.');
-      expect(start).toHaveBeenCalledTimes(1);
-      const tasks = h.store.tasks();
-      expect(tasks.ok ? tasks.value.map((t) => t.brief) : []).toEqual(['Fix the parser\nDone when: the parser accepts the input']);
-      const permission = vi.spyOn(h.asker, 'ask').mockResolvedValue('allow');
-      const gate = permissionGate({ ...h, repo: '/a', profile: () => 'manual', classify: classifierOn(front.sealed, enabled) });
-      expect(await gate({ taskId: '1', workerId: 'w1', mode: 'implement' }, { tool: 'Write', input: { file_path: '/a/parser.ts' }, what: 'write parser.ts', blastRadius: 'one file', reversible: true })).toBe('allow');
-      expect(permission).toHaveBeenCalledTimes(1);
-      permission.mockRestore();
-      keepRule(h, 'never ask me', '/a');
-      const answerer = createAnswerer({ ...h, repo: '/a', supervisor: supervisorOn(front.sealed, enabled) });
-      expect(await answerer.ask('1', 'keep the existing format?', ['keep', 'replace'])).toContain('carry on with what does not depend on it');
-      const judge = arbiterOn(front.sealed, enabled);
-      expect((await judge.recourse({ line: 'Fix the parser', failed: [{ name: 'parser', tail: 'expected a token' }], report: '', decided: [], repeated: false, retries: 0, canAsk: true })).kind).toBe('retry');
-      expect(await judge.depth({ line: 'Fix the parser', size: 'small', summary: 'fixed', changed: ['parser.ts'] })).toBe('one-call');
-      const review = await reviewInOneCall({
-        line: 'Review the parser', diff: 'parser diff', wrote: 'writer:model-a', rungs: front.ladder(),
-        job: { folder: '/a', config: settings.config, session: { ...h, start: (taskId) => {
-          h.store.updateTask(taskId, { adapter: 'reader', model: 'model-b', report: JSON.stringify({ kind: 'report', summary: 'reviewed', findings: [], notes: '{"findings":[]}' }) });
-          reportDone(h, taskId);
-        } } },
-      });
-      expect(review).toMatchObject({ ok: true, value: { findings: [], by: 'reader:model-b' } });
-      front.goal.warm();
-      expect(resolveSupervisor).toHaveBeenCalledTimes(0);
-      expect(supervisor).toHaveBeenCalledTimes(0);
-      expect(requests).toEqual([]);
-      const boundSealed = front.sealedFor({ role: 'test' }), boundZoom = front.zoomFor({ role: 'test' });
-      expect(boundSealed.held?.()).toBe(front.sealed.held?.());
-      expect(resolveSupervisor).toHaveBeenCalledTimes(0);
-      for (const call of [front.sealed, boundSealed, front.goal.plan, front.goal.quick]) {
-        const refused = await call('unrouted legacy request', 8);
-        expect(refused.ok).toBe(false);
-        expect(refused.ok ? '' : refused.error).toContain('own calls are on');
-      }
-      expect(await front.zoom('unrouted image', { mediaType: 'image/png', data: 'png' }, 8)).toMatchObject({ ok: false });
-      expect(await boundZoom('unrouted bound image', { mediaType: 'image/png', data: 'png' }, 8)).toMatchObject({ ok: false });
-      expect(front.ladder()).toEqual([]);
-      expect(resolveSupervisor).toHaveBeenCalledTimes(0);
-      expect(supervisor).toHaveBeenCalledTimes(0);
-      await settings.save({ ownCalls: { '/a': 'off' } });
-      expect(await front.sealed('legacy prompt\nexact words', 17, 1000)).toEqual({ ok: true, value: 'same bytes\n' });
-      expect(await front.goal.plan('legacy goal', 19, 1000)).toEqual({ ok: true, value: 'same bytes\n' });
-      expect(requests.map((r) => ({ messages: r.messages, tools: r.tools, choice: r.toolChoice, tokens: r.maxOutputTokens }))).toEqual([
-        { messages: [{ role: 'user', content: 'legacy prompt\nexact words' }], tools: [], choice: 'none', tokens: 17 },
-        { messages: [{ role: 'user', content: 'legacy goal' }], tools: [], choice: 'none', tokens: 19 },
-      ]);
-      expect(settings.config().roles['/a']).toBe(roles);
-      const savedRungs = front.ladder();
-      expect(savedRungs.map((r) => r.name)).toEqual(['openai-api:supervisor']);
-      const resolved = resolveSupervisor.mock.calls.length;
-      const opened = supervisor.mock.calls.length;
-      await settings.save({ ownCalls: { '/a': 'on' } });
-      expect((await savedRungs[0]?.ask('an old rung', 8))?.ok).toBe(false);
-      front.goal.warm();
-      expect(resolveSupervisor).toHaveBeenCalledTimes(resolved);
-      expect(supervisor).toHaveBeenCalledTimes(opened);
-      expect(requests).toHaveLength(2);
-    } finally { guesses.stop(); ledger.stop(); }
+    const { front, h } = chat(settings, '/a', tools(), { start, profile: () => 'full-auto' });
+    expect(turnText(await front.run('Fix the parser'))).toBe('Task filed.');
+    expect(start).toHaveBeenCalledTimes(1);
+    const tasks = h.store.tasks();
+    expect(tasks.ok ? tasks.value.map((t) => t.brief) : []).toEqual(['Fix the parser\nDone when: the parser accepts the input']);
+    const permission = vi.spyOn(h.asker, 'ask').mockResolvedValue('allow');
+    const gate = permissionGate({ ...h, repo: '/a', profile: () => 'manual', classify: classifierOn(front.sealed, enabled) });
+    expect(await gate({ taskId: '1', workerId: 'w1', mode: 'implement' }, { tool: 'Write', input: { file_path: '/a/parser.ts' }, what: 'write parser.ts', blastRadius: 'one file', reversible: true })).toBe('allow');
+    expect(permission).toHaveBeenCalledTimes(1);
+    permission.mockRestore();
+    keepRule(h, 'never ask me', '/a');
+    const answerer = createAnswerer({ ...h, repo: '/a', supervisor: supervisorOn(front.sealed, enabled) });
+    expect(await answerer.ask('1', 'keep the existing format?', ['keep', 'replace'])).toContain('carry on with what does not depend on it');
+    const judge = arbiterOn(front.sealed, enabled);
+    expect((await judge.recourse({ line: 'Fix the parser', failed: [{ name: 'parser', tail: 'expected a token' }], report: '', decided: [], repeated: false, retries: 0, canAsk: true })).kind).toBe('retry');
+    expect(await judge.depth({ line: 'Fix the parser', size: 'small', summary: 'fixed', changed: ['parser.ts'] })).toBe('one-call');
+    const review = await reviewInOneCall({
+      line: 'Review the parser', diff: 'parser diff', wrote: 'writer:model-a', rungs: front.ladder(),
+      job: { folder: '/a', config: settings.config, session: { ...h, start: (taskId) => {
+        h.store.updateTask(taskId, { adapter: 'reader', model: 'model-b', report: JSON.stringify({ kind: 'report', summary: 'reviewed', findings: [], notes: '{"findings":[]}' }) });
+        reportDone(h, taskId);
+      } } },
+    });
+    expect(review).toMatchObject({ ok: true, value: { findings: [], by: 'reader:model-b' } });
+    front.goal.warm();
+    expect(resolveSupervisor).toHaveBeenCalledTimes(0);
+    expect(supervisor).toHaveBeenCalledTimes(0);
+    expect(requests).toEqual([]);
+    const boundSealed = front.sealedFor({ role: 'test' }), boundZoom = front.zoomFor({ role: 'test' });
+    expect(boundSealed.held?.()).toBe(front.sealed.held?.());
+    expect(resolveSupervisor).toHaveBeenCalledTimes(0);
+    for (const call of [front.sealed, boundSealed, front.goal.plan, front.goal.quick]) {
+      const refused = await call('unrouted legacy request', 8);
+      expect(refused.ok).toBe(false);
+      expect(refused.ok ? '' : refused.error).toContain('own calls are on');
+    }
+    expect(await front.zoom('unrouted image', { mediaType: 'image/png', data: 'png' }, 8)).toMatchObject({ ok: false });
+    expect(await boundZoom('unrouted bound image', { mediaType: 'image/png', data: 'png' }, 8)).toMatchObject({ ok: false });
+    expect(front.ladder()).toEqual([]);
+    expect(resolveSupervisor).toHaveBeenCalledTimes(0);
+    expect(supervisor).toHaveBeenCalledTimes(0);
+    await settings.save({ ownCalls: { '/a': 'off' } });
+    expect(await front.sealed('legacy prompt\nexact words', 17, 1000)).toEqual({ ok: true, value: 'same bytes\n' });
+    expect(await front.goal.plan('legacy goal', 19, 1000)).toEqual({ ok: true, value: 'same bytes\n' });
+    expect(requests.map((r) => ({ messages: r.messages, tools: r.tools, choice: r.toolChoice, tokens: r.maxOutputTokens }))).toEqual([
+      { messages: [{ role: 'user', content: 'legacy prompt\nexact words' }], tools: [], choice: 'none', tokens: 17 },
+      { messages: [{ role: 'user', content: 'legacy goal' }], tools: [], choice: 'none', tokens: 19 },
+    ]);
+    expect(settings.config().roles['/a']).toBe(roles);
+    const savedRungs = front.ladder();
+    expect(savedRungs.map((r) => r.name)).toEqual(['openai-api:supervisor']);
+    const resolved = resolveSupervisor.mock.calls.length;
+    const opened = supervisor.mock.calls.length;
+    await settings.save({ ownCalls: { '/a': 'on' } });
+    expect((await savedRungs[0]?.ask('an old rung', 8))?.ok).toBe(false);
+    front.goal.warm();
+    expect(resolveSupervisor).toHaveBeenCalledTimes(resolved);
+    expect(supervisor).toHaveBeenCalledTimes(opened);
+    expect(requests).toHaveLength(2);
   });
 
+  // The chat's ledger and its guess at the next line made bookkeeping calls after the answer, or a call each outside it
+  // (until 2026-12-13): a chat turn is one request now, on every path. A lapsed login is tried once more on a fresh session.
   it.each([
     [`${familyOfAdapter(ADAPTER_IDS[0] ?? '') ?? ''}:test`, 'managed', true],
     ['codex-native-thread:cli', 'managed', true], ['codex-thread:test', 'managed', true],
     ['acp:cursor', 'managed', true], ['acp:copilot', 'managed', true],
     ['openai-api:test', 'dispatch', true], ['ollama:test', 'dispatch', true],
     ['openai-api:test', 'dispatch', false], ['codex-native-thread:cli', 'none', true],
-    ['openai-api:failed-store', 'dispatch', true],
     ['acp:recovered', 'managed', true], ['acp:recovered', 'dispatch', true],
     ['acp:recovered', 'managed', false], ['acp:recovered', 'dispatch', false],
     ['acp:recovered', 'none', true],
-  ] as const)('records within the existing %s turn (%s, switch %s), or keeps both legacy calls', async (id, toolMode, enabled) => {
+  ] as const)('answers a %s turn (%s, switch %s) in one request with no bookkeeping call', async (id, toolMode, enabled) => {
     installedCli();
     const requests: ChatRequest[] = [];
-    const results: boolean[] = [];
-    let round = 0;
-    const records = enabled && toolMode !== 'none';
-    const dispatchRecords = records && toolMode === 'dispatch';
-    const failedStore = id.endsWith('failed-store');
+    // With own calls on a tooled path, the turn's tools and cards live on through a recovery (`front.ts keeps`).
+    const keeps = enabled && toolMode !== 'none';
     const recovering = id.endsWith('recovered');
     let failedSignal: AbortSignal | undefined;
     const steer = vi.fn(() => Promise.resolve(true));
     const failedTurn = (signal: AbortSignal | undefined): void => {
       failedSignal = signal;
-      if (records) return;
+      if (keeps) return;
       const started = h.seen.findLast((e) => e.type === 'turn.started');
       if (started?.type !== 'turn.started') throw new Error('no active turn');
       void h.asker.ask('A card left by the failed turn', ['yes', 'no'], { stopsWithTurn: `turn:${started.turnId}` });
     };
     const recoveringTurn = async (signal: AbortSignal | undefined): Promise<void> => {
-      if (!recovering || records) return;
+      if (!recovering || keeps) return;
       expect(h.asker.pending()).toEqual([]);
       expect(signal).not.toBe(failedSignal);
       expect(await front.steer('keep the original request')).toBe(false);
@@ -596,11 +583,7 @@ describe('the repo’s explicit CLI chat choice', () => {
       expect(front.cancel()).toBe(false);
       expect(signal?.aborted).toBe(false);
     };
-    const inputs = [{ name: 'suggest_next', input: { line: 'go ahead', sure: 80 } }, { name: 'record_ledger', input: { facts: [{ words: 'my laptop has 8 GB' }] } }];
-    const managedCalls = async (dispatch: providers.CandidateContext['dispatch']): Promise<void> => {
-      for (const call of inputs) results.push((await dispatch(call.name, call.input)).ok);
-    };
-    vi.spyOn(providers, 'candidates').mockImplementation((_auth, ctx) => [{
+    vi.spyOn(providers, 'candidates').mockImplementation(() => [{
       ...offlineCandidate(), id, model: 'test', sealed: null,
       open: () => ({
         id: 'openai', toolMode, keepsHistory: false, close: () => Promise.resolve(), steer,
@@ -612,38 +595,19 @@ describe('the repo’s explicit CLI chat choice', () => {
             return;
           }
           await recoveringTurn(signal);
-          if (round++ === 0) {
-            yield { type: 'delta', text: 'SQLite fits. Run the tests?' };
-            if (records && toolMode === 'managed') await managedCalls(ctx.dispatch);
-            if (dispatchRecords) for (const [index, call] of inputs.entries()) yield { type: 'tool_call', call: { id: `call${String(index)}`, name: call.name, input: call.input } };
-          }
-          yield { type: 'done', usage: EMPTY_USAGE, finish: dispatchRecords && round === 1 ? 'tool' : 'stop', providerTtftMs: 0 };
+          yield { type: 'delta', text: 'SQLite fits. Run the tests?' };
+          yield { type: 'done', usage: EMPTY_USAGE, finish: 'stop', providerTtftMs: 0 };
         },
       }),
     }]);
     const settings = liveConfig({ ...DEFAULT_CONFIG, front: id, ownCalls: { '/a': enabled ? 'on' : 'off' }, roles: { '/a': { front: id } } }, () => Promise.resolve());
     const { front, h } = chat(settings, '/a', tools());
-    const guessDoor = vi.fn(() => Promise.resolve({ ok: true as const, value: '{"line":"go ahead","sure":80}' }));
-    const ledgerDoor = vi.fn(() => Promise.resolve({ ok: true as const, value: '{"facts":[{"words":"my laptop has 8 GB","replaces":null}]}' }));
-    const guesser = createSuggester({ ...h, folder: '', mode: () => 'sure', door: guessDoor });
-    const ledger = createLedger({ ...h, folder: '', door: ledgerDoor });
-    if (failedStore) {
-      const emit = h.bus.emit.bind(h.bus);
-      vi.spyOn(h.bus, 'emit').mockImplementation((e) => e.type === 'ledger.noted' ? null : emit(e));
-    }
     const reply = await front.run('explain sqlite; my laptop has 8 GB');
-    expect(reply.ok).toBe(!failedStore);
-    if (!reply.ok) expect(reply.error).toBe('the ledger could not store this turn’s records');
-    await vi.waitFor(() => {
-      expect(ledgerOf(h.store, '').map((i) => i.words)).toEqual(['my laptop has 8 GB'].filter(() => !failedStore));
-      expect(h.seen.filter((e) => e.type === 'front.suggested').map((e) => e.line)).toEqual(['go ahead']);
-    });
-    expect([guessDoor.mock.calls.length, ledgerDoor.mock.calls.length]).toEqual([Number(!records), Number(!records)]);
-    expect(requests.map((req) => req.messages.findLast((m) => m.role === 'user')?.content.includes(TURN_RECORDING))).toEqual(Array.from({ length: recovering ? 2 : 1 }, () => records));
+    expect(reply.ok).toBe(true);
     expect(requests).toHaveLength(recovering ? 2 : 1);
+    expect(requests.flatMap((req) => req.tools.map((t) => t.name)).filter((name) => name === 'record_ledger' || name === 'suggest_next')).toEqual([]);
+    expect(h.seen.filter((e) => e.type === 'tool.called' || e.type === 'ledger.noted' || e.type === 'front.suggested')).toEqual([]);
     expect(h.seen.filter((e) => e.type === 'front.selected' && e.reason === 'reopened after a failed login')).toHaveLength(Number(recovering));
-    if (records && toolMode === 'managed') expect(results).toEqual([true, true]);
-    guesser.stop(); ledger.stop();
   });
 
   it('asks once, writes the existing repo role settings, and reopens without asking or changing another repo', async () => {

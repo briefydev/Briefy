@@ -47,8 +47,6 @@ import { prTask } from './pr-open.js';
 import { effortSetter, fastOn, fastSetter } from './effort-dial.js';
 import type { TestsMode } from './tests-mode.js';
 import type { SuggestMode } from './suggest-mode.js';
-import { createSuggester } from './suggest.js';
-import { createLedger } from './ledger.js';
 import { heldRuns, landings, namedCheckouts } from './reclaim.js'; import { heldNames } from '../workers/branch-names.js';
 import { carriedOnAsked } from './start-notes.js';
 import { createCompiler } from './spec-expand.js';
@@ -313,11 +311,7 @@ const bodyOn = async (sh: Shell, { repo, announce }: Recovered, ready?: () => Pr
     dial.loop = loop;
     // A when-rule you type gets its card: tried on your past, then drafted, sent or dropped on your word (task row 87).
     const whens = createWhenPreview({ bus, asker, store, curator });
-    // Your next line, guessed after each answer and drawn dim in the composer (task row 96).
-    const guesses = createSuggester({ bus, store, asker, folder, mode: sh.suggest, door: (prompt, tokens, ms) => front.sealed(prompt, tokens, ms) });
-    // What this conversation decided, kept every turn; a chat line is read on the cheapest rung (the owner, 2026-10-17).
-    const ledger = createLedger({ bus, store, folder, door: (prompt, tokens, ms) => front.goal.quick(prompt, tokens, ms) });
-    late = { restarting, review, goals, road, loops: [goals, review, disposition, loop, road, dialled, giveBack, told, whens, guesses, ledger, spilled, asked] };
+    late = { restarting, review, goals, road, loops: [goals, review, disposition, loop, road, dialled, giveBack, told, whens, spilled, asked] };
     return Object.assign(body, { goals, prs: road });
   };
   const body: Body = { repo, mark, store, asker, curator, workers, tasks, offer, segments: segments(o.cwd, store, repo), chatDrive: chat.chatDrive, finish, quiet, stop };

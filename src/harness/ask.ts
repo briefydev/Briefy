@@ -43,7 +43,7 @@ export type Asker = {
    *  the id the client sees has to be the id that answers it (R27 session: every approval was refused). */
   readonly ask: (text: string, options: readonly string[], extra?: AskExtra) => Promise<string>;
   /** `by`: `owner` from the door a person answers through (`handlers.ts question.answer`); Briefy closing a card
-   *  itself leaves it out, so its words are never filed as yours (`ledger.ts`). */
+   *  itself leaves it out, so its words are never taken as yours (`delivery.ts`). */
   readonly answer: (questionId: string, answer: string, by?: 'owner') => boolean;
   readonly pending: () => readonly PendingQuestion[];
   /** When no client is left to answer, every open question is a "no": a blocked turn must end, not wait forever. */

@@ -1,8 +1,8 @@
 // **One answer, said once** (walk 1 item 31, seen again in walks 4 and 5). The chat wrote its answer, made its
 // bookkeeping call — `record_ledger` or `suggest_next`, which the chat draws no row for (`state.ts reduceTool`) — and
 // then wrote the answer again, and both were drawn, run together as one reply: "All 5 tests pass, and none fail." twice,
-// and the refusal that named rule 19, whole, twice. The front is told those calls end its turn and that its answer is
-// already on the owner's screen (`harness/prefix-segments.ts AFTER_RECORDING`), and a model can still write again. So
+// and the refusal that named rule 19, whole, twice. Those calls are gone since 2026-12-13; a store's older turns still
+// carry them (`core/events.ts tool.called record`), and a CLI's own loop still writes again after a call's result. So
 // what the turn writes after such a call is held off the screen until its stretch ends — a line of the turn's own (a
 // call, a line steered in), or the turn's end — and then a repeat takes the place of what it repeats, in one step, never
 // stacks under it; words that say something new are drawn after the answer, as they always were.

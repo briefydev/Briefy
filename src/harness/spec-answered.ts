@@ -24,11 +24,9 @@ import { z } from 'zod';
 import { SPEC } from '../core/budgets.js';
 import { contentWords } from '../core/tokens.js';
 import { acceptanceOf, acceptedSchema, clauseSchema, earsLine, type Acceptance, type Spec } from './spec.js';
-import { floorSpec, parseSpec, workerLine, refreshSpecNotes, type SpecInput } from './spec.js';
+import { floorSpec, parseSpec, workerLine, type SpecInput } from './spec.js';
 import { parseBriefLine } from '../core/intent.js';
 import { ownCallsOr } from '../core/config.js';
-import { taskMemoryContext } from '../memory/store.js';
-import { carriedCandidates } from '../memory/lesson.js';
 import { compiledSpec } from './spec-beside.js';
 import type { Sized } from './arbiter.js';
 import type { Compiler, CompilerDeps, ExpandInput } from './spec-expand.js';
@@ -46,16 +44,12 @@ export const workerCarried = (d: Pick<CompilerDeps, 'store' | 'bus' | 'repo' | '
   const carried = parseSpec(o.line);
   if (carried === null) return null;
   const line = workerLine(o.line);
-  const memoryContext = taskMemoryContext(d.store, d.repo, o.taskId);
-  if (!ownCallsOr(d.config, d.repo) || carried.writer === o.taskId) {
-    return { brief: refreshSpecNotes(o.line, (note) => carriedCandidates(d.store, [note], memoryContext)), refused: '' };
-  }
-  const notes = carriedCandidates(d.store, carried.notes, memoryContext);
-  const floor = floorSpec({ ...context(line, carried.omissions), line, mode: o.mode, size: carried.size, doneWhen: parseBriefLine(line).doneWhen, checks: [], lessons: notes }, carried.omissions);
+  // A brief kept as it was handed, its notes too; one written for another task is floored again, and the lessons an
+  // older brief carried as notes are handed no more (2026-12-13).
+  if (!ownCallsOr(d.config, d.repo) || carried.writer === o.taskId) return { brief: o.line, refused: '' };
+  const floor = floorSpec({ ...context(line, carried.omissions), line, mode: o.mode, size: carried.size, doneWhen: parseBriefLine(line).doneWhen, checks: [] }, carried.omissions);
   const spec: Spec = { ...floor, ...carriedContext(carried) };
-  // The inverse of memory/compile.ts cited: these are the lessons this carried brief actually hands the worker.
-  const handed = notes.flatMap((note) => { const id = /^#(\d+)\s/u.exec(note)?.[1]; return id === undefined ? [] : [Number(id)]; });
-  return compiledSpec(d, { taskId: o.taskId, line, spec, handed, ledger: { asked: carried.answers.length, assumed: carried.assumptions.length } });
+  return compiledSpec(d, { taskId: o.taskId, line, spec, ledger: { asked: carried.answers.length, assumed: carried.assumptions.length } });
 };
 
 /** Today's sizing supplies the code-made floor, which is the whole spec: no worker is asked for clauses of its own. */

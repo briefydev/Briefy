@@ -392,7 +392,7 @@ export const settingsView = z.object({
   /** The `/tests` word (task row 60); a daemon that predates it says nothing, which reads as the default. */
   tests: z.string().default('off'),
   /** The `/suggest` word (task row 96); a daemon that predates it says nothing, which reads as the default. */
-  suggest: z.string().default('sure'),
+  suggest: z.string().default('on'),
   /** Whether Briefy reviews every pull request opened in this folder (`/review prs on`). */
   prReviews: z.boolean(),
   /** This folder's `/github` word, or `ask` where none is kept: the one-time card asks before the first push. */

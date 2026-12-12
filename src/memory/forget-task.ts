@@ -1,8 +1,7 @@
 // **What a dropped task decided goes with it** (play-test, 2026-09-30). A worker cut from the wrong base kept two
 // decisions about code that never landed — "no coupons.json format exists", "unknown codes are silently skipped" —
 // and every later brief in the repo would have carried them for fourteen days. Its decisions were about its own
-// diff, so `/drop` takes them back; its lessons were about the machine and the repo's tooling, and the rows stay —
-// shown only as uncertain candidates while their captured basis stands (`lesson.ts standingBasis`).
+// diff, so `/drop` takes them back; the lessons a task kept until 2026-12-13 stay as they are, handed to no task.
 //
 // **…and what it corrected comes back** (task row 76; after Oracle Agent Memory, where a memory another supersedes is
 // kept, hidden, and valid again the moment the link to it goes). A decision that corrected an older one took its row

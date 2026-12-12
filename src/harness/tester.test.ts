@@ -30,7 +30,7 @@ const LINES = [accept('subtract returns a - b'), accept('subtract refuses a stri
 /** A brief as the compiler's own floor writes it, on a repo whose declared checks are `checks`: the real source of
  *  both conditions, rather than a spec typed to agree with this file. */
 const compiled = (checks: readonly DeclaredCheck[], doneWhen: readonly string[] = ['subtract returns a - b']): string =>
-  withSpec('add a subtract function', floorSpec({ line: 'add a subtract function', mode: 'implement', size: 'large', doneWhen, checks, feedback: [], lessons: [] }));
+  withSpec('add a subtract function', floorSpec({ line: 'add a subtract function', mode: 'implement', size: 'large', doneWhen, checks, feedback: [] }));
 
 const RUNNER: readonly DeclaredCheck[] = [{ name: 'test', run: 'npm test' }];
 
@@ -44,7 +44,7 @@ describe('when a task gets a tester at all', () => {
   });
 
   it('follows the owner’s /tests word, never the dial: off has none and no tests-first line, auto a large task only, on every one', () => {
-    const spec = (tests: TestsMode, size: Size): string => withSpec('add a subtract function', floorSpec({ line: 'add a subtract function', mode: 'implement', size, doneWhen: ['subtract returns a - b'], checks: RUNNER, feedback: [], lessons: [], tests }));
+    const spec = (tests: TestsMode, size: Size): string => withSpec('add a subtract function', floorSpec({ line: 'add a subtract function', mode: 'implement', size, doneWhen: ['subtract returns a - b'], checks: RUNNER, feedback: [], tests }));
     const lines = (tests: TestsMode, size: Size): number => linesForTester(spec(tests, size), 'implement').length;
     expect([lines('off', 'small'), lines('off', 'large')]).toEqual([0, 0]);
     expect([spec('off', 'small'), spec('off', 'large')].some((s) => s.includes('Tests first:'))).toBe(false);
@@ -78,7 +78,7 @@ describe('when a task gets a tester at all', () => {
   // names decides it. T59 row 1's harm — a tester asked for input validation and a docs line on a task writing tests —
   // came from the omission template, which is gone: the tester is handed only the request's own lines.
   it('does for any implement line on the same runner, whatever file it names, with only its own lines', () => {
-    const forLine = (line: string): readonly Acceptance[] => linesForTester(withSpec(line, floorSpec({ line, mode: 'implement', size: 'large', doneWhen: ['it covers the documented cases'], checks: RUNNER, feedback: [], lessons: [] })), 'implement');
+    const forLine = (line: string): readonly Acceptance[] => linesForTester(withSpec(line, floorSpec({ line, mode: 'implement', size: 'large', doneWhen: ['it covers the documented cases'], checks: RUNNER, feedback: [] })), 'implement');
     for (const line of ['add a test file for slugify in test/slug.test.js', 'add an MIT LICENSE naming the copyright holder', 'add a truncate helper in src/truncate.js and wire it to the cli']) {
       expect(forLine(line), line).toEqual([accept('it covers the documented cases')]);
     }
@@ -365,7 +365,7 @@ describe('a builder that touches the tester’s files is rejected, not warned', 
         await builder(d);
         commitAll(d, 'builder');
       }, { 'package.json': scripts('node --test'), ...more });
-      return verifyWorktree({ cwd: t.dir, base: t.base, mode: 'implement', report: report(['src/a.ts', 'package.json', 'vitest.config.ts']), jail: unjailed(), tested: t.tested, brief: withSpec('x', floorSpec({ line: 'x', mode: 'implement', size: 'large', doneWhen: ['a is two'], checks: [{ name: 'test', run: 'npm run -s test' }], feedback: [], lessons: [] })) });
+      return verifyWorktree({ cwd: t.dir, base: t.base, mode: 'implement', report: report(['src/a.ts', 'package.json', 'vitest.config.ts']), jail: unjailed(), tested: t.tested, brief: withSpec('x', floorSpec({ line: 'x', mode: 'implement', size: 'large', doneWhen: ['a is two'], checks: [{ name: 'test', run: 'npm run -s test' }], feedback: [] })) });
     };
     const neutered = await onRunner((d) => builtWith(d, { test: 'echo ok', lint: 'true' }));
     expect(guardOf(neutered)?.ok).toBe(true);
@@ -394,7 +394,7 @@ describe('a builder that touches the tester’s files is rejected, not warned', 
         await builtWith(d, { test: to });
         commitAll(d, 'builder');
       }, { 'package.json': JSON.stringify({ name: 'x', scripts: { test: placeholder } }) });
-      return verifyWorktree({ cwd: t.dir, base: t.base, mode: 'implement', report: report(['src/a.ts', 'package.json']), jail: unjailed(), tested: t.tested, brief: withSpec('x', floorSpec({ line: 'x', mode: 'implement', size: 'large', doneWhen: ['a is two'], checks: [{ name: 'test', run: 'npm test' }], feedback: [], lessons: [] })) });
+      return verifyWorktree({ cwd: t.dir, base: t.base, mode: 'implement', report: report(['src/a.ts', 'package.json']), jail: unjailed(), tested: t.tested, brief: withSpec('x', floorSpec({ line: 'x', mode: 'implement', size: 'large', doneWhen: ['a is two'], checks: [{ name: 'test', run: 'npm test' }], feedback: [] })) });
     };
     const honest = guardOf(await onPlaceholder('node --test'));
     expect(honest?.ok).toBe(true);

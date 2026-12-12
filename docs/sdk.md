@@ -331,10 +331,9 @@ Every event has `type`, `seq` and `at`, and `repo` unless it is the daemon's own
   with an undo snapshot instead of a card: `id`, `command`, `root`, and `changed`, how many entries differ), `chat.unran` (`^Z` put the project back), `chat.judged` (the judge read a shell line before its card, on the person's own line at auto-edits and above: the typed `line`, `command`, the `door` that answered (`sealed` or `cli`), `verdict` (`ordinary` ran it with no card, in the desk jail or, for a media viewer's AppleScript, with none), `why` the card would have shown in Briefy's own words, `ran`, `error` behind an unknown, and `spent`, the judge's tokens and `ms` where its call on the person's own CLI said them), `line.undone` (`^Z` took back a line
   you sent: `line`, its key, and `tasks`, the tasks it filed, stopped, and `folder` where it took a safety net back; no later `^Z` restarts them), `chat.cleared` (the folder's conversation
   starts again here — `/clear`, or the folder leaving the sidebar; replays and the front read from it, nothing is
-  deleted), `chat.restored` (`^Z` after leaving: it reads from `from` again), `ledger.noted` (a decision, commitment or fact
-  the conversation's ledger kept, in the owner's `words`, with its `turn` and where it came `from`), `ledger.marked` (a
-  ledger item's `status` changed: done, dropped, struck, or superseded `by` a later one), `front.selected`, `front.restarted`, `front.suggested` (the guess at the developer's next line, drawn
-  dim in an empty composer under the answer to its `turnId`; `sure` when it passed the gate), `models.discovered`,
+  deleted), `chat.restored` (`^Z` after leaving: it reads from `from` again), `ledger.noted` and `ledger.marked` (the
+  chat's old ledger: found only in stores written before 2026-12-13, never emitted now), `front.selected`, `front.restarted`, `front.suggested` (the chat model's own guess at the developer's next line, drawn
+  dim in an empty composer under the answer to its `turnId`), `models.discovered`,
   `theme.changed`, `profile.changed`, `shadow.changed`, `shadow.compared`, `settings.changed` (a setting moved: each client reads its own values again),
   `tour.step` (a dry-run caption, stage `n` of `of` — or, with `of` 0, a one-time tip, with `taskId` where it is about one task).
 - **Cards:** `question.asked` (with `callId` where the card asks leave for one of the front's calls: that call's row

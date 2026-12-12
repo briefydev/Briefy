@@ -60,9 +60,10 @@ describe('the registry is in group order', () => {
   // jailed shell reaches no app, so its act and a typed line share this one way (`harness/show-file.ts`).
   // `/update` came on the menu on 2026-12-11: what the status line's update pill runs — a check now, and where it stands.
   // `/plan` left on 2026-12-13: Briefy plans nothing itself; the chat lists several pieces as linked tasks on one goal.
-  it('is seventy-four, of which the menu lists fifty-five', () => {
-    expect(COMMANDS).toHaveLength(74);
-    expect(MENU_COMMANDS).toHaveLength(55);
+  // `/ledger` went from the menu on 2026-12-13, with the chat's ledger: the conversation is the chat CLI's own.
+  it('is seventy-three, of which the menu lists fifty-four', () => {
+    expect(COMMANDS).toHaveLength(73);
+    expect(MENU_COMMANDS).toHaveLength(54);
     // …plus `/exit` and `/clear`, which the client answers itself, for the twenty-five the audit kept.
     expect(COMMANDS.filter((c) => c.menu === false).map((c) => c.name)).toEqual(['/show', '/github', '/use', '/role', '/models', '/pin', '/room', '/remove', '/theme', '/marks', '/context', '/relay', '/chatgpt', '/codex-login', '/own-calls', '/decisions', '/override', '/export', '/dismiss']);
     expect(MENU_COMMANDS.map((c) => c.name)).toContain('/drive');

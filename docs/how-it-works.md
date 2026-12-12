@@ -1277,17 +1277,13 @@ When you open a CLI yourself, more of it is yours:
   wrote the session, one whose sessions Briefy can reopen (both Codex routes and the other vendor's CLI), and the same checkout.
   The context must also be under the 60% / 200k line above; anything else starts a fresh session
   from the checkpoint. The worker's start line says `reopened its session`, or `fresh session:` and why.
-- **The chat keeps a ledger.** After every turn, each folder's conversation keeps what it decided: your decisions and
-  answers in your own words, the facts you stated, what Briefy said it would do (open until it is done or dropped), each
-  with its date and turn, and an item a later one replaced marked as superseded by it. Card answers, commands that act,
-  filed tasks and already planned work cost no call; with own calls on (the default) the chat model records a chat line's
-  items in its own turn, and with them off the line gets one call on the cheapest model. Either way a fixed daily budget
-  holds, and only words found as you said them are kept. Nothing in it becomes a rule. `/ledger` shows it.
-- **A restart keeps what was said.** A new chat thread is handed the open ledger first — each item dated, and a
-  decision that replaced another names the old words and their date — then the newest turns whole, inside 8k tokens
-  (the ledger takes at most half). The chat says so in one line: `new thread · the old one held 121k · carried 7
-  decisions, 2 open asks, the last 6 turns`. Asked what was said, the chat recalls every word said in this repo's
-  chat, by words or by date, and quotes it with its date and turn.
+- **The chat keeps no ledger of its own.** A chat turn is one model request: Briefy adds no record-keeping call after
+  the answer and no call beside it. The conversation is the chat CLI's own, with its own memory as your settings have
+  it; a standing rule is kept with `remember`, and the repo's AGENTS.md holds what every agent should know.
+- **A restart keeps what was said.** A new chat thread is handed the old thread's account of itself and the newest
+  turns whole, inside 8k tokens. The chat says so in one line: `new thread · the old one held 121k · carried the last 6
+  turns`. Asked what was said, the chat recalls every word said in this repo's chat, by words or by date, and quotes it
+  with its date and turn.
 - **Memory is SQLite with full-text search**, one file, one writer (the curator). It keeps where every fact came from.
   The task store maintains board rows, repository counts and placement outcomes as tasks are written, moved or
   removed, so reading them does not rescan historical task bodies. It rebuilds that state when the store opens,
@@ -1300,20 +1296,12 @@ When you open a CLI yourself, more of it is yours:
   plan, implement, fix and review tasks in the same repo, regardless of their wording. Briefy uses the task's stored
   membership in that work to choose these instructions. Keeping the same words for other planned work preserves each scope;
   instructions kept without that scope continue to be recalled by topic.
-  A task receives up to three lessons matching its work. Popularity alone does not select a lesson; when none match,
-  the brief carries no past lessons. Worker lessons remain **unverified candidates**, not instructions. A passing
-  check proves its recorded artifact/check outcome, not a lesson's explanation or semantic truth. A candidate can
-  be shown as uncertain context only while its original task creation, completion receipt, request, report and
-  scanned repository context still match; missing or unreadable evidence withholds it. A later passing rerun
-  cannot refresh an old candidate. Cached specs recheck known worker-memory citations too; ambiguous legacy citations
-  are labelled unverified with provenance unavailable. Owner-authored and nonmemory notes stay intact. Its situation
-  and conditions for reuse must be checked against current evidence.
-  Repeated wording, even in another project, is not independent corroboration: candidates stay repo-local and no
-  automatic cross-project promotion occurs. Worker decisions stay stored and readable, off the settled project
-  card; owner-authored instructions and decisions retain their existing authority. Automatic PR fixes likewise
-  keep inferred lessons as worker candidates, not owner rules or new gate commands. A non-automatic standing-rule
-  or command change requires an actual owner answer. Per-lesson semantic endorsement, independent accepted
-  compatible bases and comparative learning evaluation remain future work; this is not a claim of verified learning.
+  Briefy keeps no worker lessons and hands none to a task: what the next task should know goes in the repo's
+  AGENTS.md, and each worker CLI keeps its own memory. A report still lists its lessons, shown under "learned"; from an
+  automatic PR fix's lessons Briefy offers a `check <name>: <command>` for the local gate on a card, never unasked. Lessons
+  kept before this change stay in the store, off the card and out of every brief. Worker decisions stay stored and
+  readable, off the settled project card; owner-authored instructions and decisions retain their existing authority.
+  A standing-rule or command change requires an actual owner answer.
 - **A default-loop brief says where the worker runs.** The daemon reads its host's OS and shell and the jail the worker was given —
   BSD or GNU tools, zsh's globs, the network the jail lets out — and the brief says so, never assumed. A jailed worker
   is told to keep its `BRIEFY_JAILED` mark, to report a check the jail cannot run as host-only rather than rewrite what

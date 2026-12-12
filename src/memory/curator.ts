@@ -3,7 +3,6 @@
 // ledger see every fact that was kept — and every fact that decayed (pain 3).
 import { MEMORY } from '../core/budgets.js';
 import { limitMeant, limitOfRule } from '../core/limits.js';
-import { pruneLessons } from './lesson-prune.js';
 import { createBus, type EventBus, type Stamped } from '../core/events.js';
 import { belongsToRepo, memoryGoalOf, memoryScopeOf, reachableFrom } from './store-memories.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
@@ -19,7 +18,6 @@ import { whereSaid } from '../core/words.js';
 import { contradicts, readOwnWords } from './own-words.js';
 import { reachableFrom as reaches } from './store-memories.js';
 import { learnFrom } from './learn.js';
-import { isLesson, standingBasis, learningTags } from './lesson.js';
 import { endSaid, untilLine, type End } from './ends.js';
 import type { Memory, Store } from './store.js';
 
@@ -197,14 +195,8 @@ export const createCurator = (store: Store, bus: EventBus, repo = ''): Curator =
     (o.publisher ?? bus).emit({ type: 'memory.written', id: inserted.value, kind: p.kind, text: p.text, source: p.source, supersedes, replaced, held: holds.held, back: false });
     return ok({ id: inserted.value, kept: true, supersedes, replaced, ...holds });
   };
-  /** Re-file an unbound/stale candidate when a new source has a standing captured artifact basis.
-   *  This preserves provenance; neither repetition nor artifact checks certify the semantic lesson. */
-  const restands = (exact: Memory, p: Proposal): boolean => {
-    if (!isLesson(exact) || !isLesson(p) || exact.source === p.source || (exact.repo ?? '') !== repo) return false;
-    const standing = standingBasis(store);
-    return !standing(exact) && standing({ ...p, repo: repo || null });
-  };
-  const restood = (exact: Memory, p: Proposal, now: number, context: { readonly contradicted: readonly Memory[]; readonly lineage: readonly Correction[] } = { contradicted: [], lineage: [] }): ReturnType<Curator['propose']> => {
+  /** A near-duplicate `exact` goes and `p` takes its place, in one transaction: said only once both are saved. */
+  const restood = (exact: Memory, p: Proposal, now: number, context: { readonly contradicted: readonly Memory[]; readonly lineage: readonly Correction[] }): ReturnType<Curator['propose']> => {
     const pending: Stamped[] = [];
     const publisher = createBus((event) => store.nextSeq(event), (event) => pending.push(event)).forRepo(repo);
     const saved = store.transaction(() => attempt(() => {
@@ -220,7 +212,7 @@ export const createCurator = (store: Store, bus: EventBus, repo = ''): Curator =
   const proposeOne = (p: Proposal, contradicted: readonly Memory[] = []): ReturnType<Curator['propose']> => {
     const now = Date.now();
     const { exact, near } = related(store, p, repo);
-    if (exact) return restands(exact, p) ? restood(exact, p, now) : reconfirm(exact, p, now);
+    if (exact) return reconfirm(exact, p, now);
     const replaceable = replaceableBy(p, near, repo);
     // A near-duplicate from a source this one does not outrank leaves the trusted row exactly where it is (A1).
     if (replaceable !== null && !outranks(p, replaceable)) return declined(replaceable, p);
@@ -355,8 +347,7 @@ export const createCurator = (store: Store, bus: EventBus, repo = ''): Curator =
     return p.kind === 'rule' ? proposeRuleHere(p) : proposeOne(p);
   };
   const propose: Curator['propose'] = (input) => {
-    const raw = withWhy(input);
-    const p = isLesson(raw) ? { ...raw, tags: [...learningTags(store, raw.source, raw.tags, repo)] } : raw;
+    const p = withWhy(input);
     return saidUntil(p, proposeChecked(p));
   };
   return {
@@ -377,8 +368,6 @@ export const createCurator = (store: Store, bus: EventBus, repo = ''): Curator =
       return ok(`forgot ${memoryRef(id)} (${found.value.kind}): ${found.value.text}`);
     },
     sweep: (now) => {
-      // A lesson useful too rarely goes with the expired (the learning plan, step 2): it lapses now, and leaves below.
-      pruneLessons(store, bus, now);
       const gone = store.expireMemories(now);
       if (!gone.ok) return 0;
       for (const m of gone.value) bus.emit({ type: 'memory.expired', id: m.id, text: m.text });

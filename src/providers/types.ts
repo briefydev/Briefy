@@ -21,8 +21,7 @@ export type Billing = 'plan' | 'api' | 'local';
 export type ToolSpec = { readonly name: string; readonly description: string; readonly inputSchema: JsonSchema };
 
 /** What a vendor-managed tool loop needs to host our tools itself (MCP): the zod shape and a way back into our dispatcher. */
-/** `recordOnly`: the turn's own bookkeeping (`ToolDef.recordOnly`), which a turn ends on (`turn.ts endsOn`). */
-export type ManagedTool = ToolSpec & { readonly shape: z.ZodRawShape; readonly recordOnly?: boolean };
+export type ManagedTool = ToolSpec & { readonly shape: z.ZodRawShape };
 
 export type Dispatch = (name: string, input: unknown, signal?: AbortSignal) => Promise<Result<unknown, string>>;
 
