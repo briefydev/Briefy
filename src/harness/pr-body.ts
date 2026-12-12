@@ -94,7 +94,7 @@ const reviewed = (store: Store, row: TaskRow): readonly string[] => {
   if (row.review?.state === 'failed') return [`review: ${REVIEW_UNREAD}`];
   const found = findingsOf(store, row.id);
   const fixes = fixesOf(store, row.id);
-  // A fix taken after its re-check leaves nothing standing: the PR still says what was fixed (`recheck.ts`).
+  // A fix whose round left nothing standing: the PR still says what was fixed (`round-check.ts`).
   if (found.length === 0 && fixes.length > 0) return ['review: its must-fix were fixed and re-checked clean', ...fixes.map((f) => `  - fix #${f.id}${f.summary === '' ? '' : ` — ${f.summary}`}`)];
   if (found.length === 0) return [row.reviewFindings === null ? 'review: none ran' : 'review: nothing found'];
   const blocking = found.some((f) => f.severity !== 'nit');

@@ -126,15 +126,6 @@ export const spentTokens = (store: Store, filter: { readonly taskId?: string; re
   return rows.ok ? rows.value.filter(counts).reduce((n, r) => n + spentOf(r, ratio).weighted, 0) : 0;
 };
 
-/** **Every token these tasks were billed for, the four kinds whole** — input, output, cache read, cache write, as the
- *  ledger keeps them and a task's usage lines say them (`spend-usage.ts usageTotals`): what a review round says it has
- *  spent so far (`review-rounds.ts`). No limit reads it: a request's allowance is weighted (`request-room.ts`). */
-export const tokensBilled = (store: Store, taskIds: readonly string[]): number =>
-  taskIds.reduce((n, taskId) => {
-    const rows = store.usage({ taskId });
-    return rows.ok ? rows.value.reduce((m, r) => m + r.input + r.output + r.cacheRead + r.cacheWrite, n) : n;
-  }, 0);
-
 /** A share of what a task cost: which leg spent it, and how much. First-seen order, so a split reads in the
  *  order the work happened — the tester before the builder before the fix. */
 export type Share = { readonly role: string; readonly costUsd: number };

@@ -6,7 +6,6 @@ import { commitFiles, fixtureRepo, gitSync } from '../workers/fixture.js';
 import type { EventBus, Stamped } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import { emptyReport, type Report } from '../workers/report.js';
-import * as reviewRecords from './clean-review-record.js';
 import * as gitOutput from '../core/git-output.js';
 import { goalIn, taskIn, taskRows, type Store } from '../memory/store.js';
 import { DECLARATION, declarationText } from './checks.js';
@@ -16,7 +15,7 @@ import { filedTask, freshStore, recordedHarness, recording, settled } from './fi
 import { fakeDone, fakeGoalDone } from './completion-fixture.js';
 import type { Profile } from './modes.js';
 import * as checks from './checks.js';
-import { fixCap, fixInSession } from './fix-line.js';
+import { fixInSession } from './fix-line.js';
 import * as mergeWait from './merge-wait.js';
 import * as landed from './landed.js';
 import * as landsOn from './lands-on.js';
@@ -254,17 +253,11 @@ describe('what a restart picks up again', () => {
   /** One boot, until `quiet`: `cwd`'s full-auto disposition, and what runs `beside` it, on a bus of its own. */
   const booted = async (store: Store, cwd: string, o: Boot): Promise<void> => {
     const bus = recording(store).bus.forRepo(cwd);
-    const pending: Promise<unknown>[] = [], readReview = reviewRecords.cachedCleanReviewHold;
-    const reads = vi.spyOn(reviewRecords, 'cachedCleanReviewHold').mockImplementation((...args) => {
-      const work = readReview(...args);
-      pending.push(work);
-      return work;
-    });
     const d = createDisposition({ store, bus, cwd, repo: cwd, profile: () => 'full-auto', merge: () => o.merge(bus) });
     const beside = o.beside?.(bus);
     try {
-      for (let seen = -1; seen !== pending.length;) { seen = pending.length; await (o.quiet ?? settled)(); await Promise.all(pending); }
-    } finally { reads.mockRestore(); d.stop(); beside?.stop(); }
+      await (o.quiet ?? settled)();
+    } finally { d.stop(); beside?.stop(); }
   };
   /** Two boots with both tips unchanged: one merge, and one line, between them. */
   const triedOnce = async (store: Store, o: { readonly id: string; readonly boot: () => Promise<void>; readonly merge: unknown; readonly said: string }): Promise<void> => {
@@ -630,7 +623,7 @@ describe('a race’s winner is taken as a lone task is', () => {
 
 // The 2026-09-22 drive, row 5: under full-auto the review of #6 found must-fix, the one fix round ran, and the loop
 // stopped with two unmerged branches, two open blockers and no closing word. The two moments nothing more will
-// happen — findings with no fix coming, and a fix round's re-check — moved here from E139.
+// happen — findings with no fix coming, and what stands after a fix round — moved here from E139.
 describe('where the work stands when nothing more will happen to it', () => {
   const FINDINGS = [
     { path: 'src/util.js', line: 12, severity: 'must-fix', claim: 'the retry loop has no ceiling' },
@@ -686,7 +679,7 @@ describe('where the work stands when nothing more will happen to it', () => {
       }));
       const blockers = [...(hasMustFix ? FINDINGS : []), ...(nit === undefined ? [] : [nit]), ...blocking];
       try {
-        await fixInSession({ ...s.h, runner: { whenIdle: () => Promise.resolve(), tell, resume, reopens: () => null } }, s.row, { blockers, settled: undefined, signal: new AbortController().signal });
+        await fixInSession({ ...s.h, runner: { whenIdle: () => Promise.resolve(), tell, resume, reopens: () => null } }, s.row, { blockers, signal: new AbortController().signal });
         expect(tell).toHaveBeenCalledExactlyOnceWith(s.target, expect.stringContaining('keep blocker on the review'), 'briefy');
         const sent = tell.mock.calls[0]?.[1] ?? '';
         expect(sent).toContain('keep critical on the review');
@@ -707,7 +700,7 @@ describe('where the work stands when nothing more will happen to it', () => {
       });
       try {
         s.review();
-        const correction = fixInSession({ ...s.h, runner: { whenIdle: () => idle.promise, tell, resume, reopens: () => null } }, s.row, { blockers: FINDINGS, settled: undefined, signal: new AbortController().signal });
+        const correction = fixInSession({ ...s.h, runner: { whenIdle: () => idle.promise, tell, resume, reopens: () => null } }, s.row, { blockers: FINDINGS, signal: new AbortController().signal });
         await settled();
         const pending = `review feedback pending for task #${s.target} — continuing in its saved session`;
         expect(taskIn(s.h.store, s.target)?.lastAction).toBe(pending);
@@ -743,7 +736,7 @@ describe('where the work stands when nothing more will happen to it', () => {
       const tell = vi.fn(() => ok('queued'));
       const resume = vi.fn(() => Promise.resolve(ok(emptyReport())));
       try {
-        const correction = fixInSession({ ...s.h, runner: { whenIdle: () => idle.promise, tell, resume, reopens: () => null } }, s.row, { blockers: FINDINGS, settled: undefined, signal: stop.signal });
+        const correction = fixInSession({ ...s.h, runner: { whenIdle: () => idle.promise, tell, resume, reopens: () => null } }, s.row, { blockers: FINDINGS, signal: stop.signal });
         expect(taskIn(s.h.store, s.of)?.lastAction).toBe(`review feedback pending for task #${s.of} — continuing in its saved session`);
         stop.abort();
         idle.resolve(undefined);
@@ -780,13 +773,13 @@ describe('where the work stands when nothing more will happen to it', () => {
     };
 
     // A running task has findings in its session on every loop now (decision 22), so no closing word is said over it. A
-    // re-check that could not be made sends them nowhere (`backInSession`): over work not verified, the loop's closing word.
+    // failed one sends them nowhere (`backInSession`): over work not verified, the loop's closing word.
     // (A done task is never paused: `lifecycle.ts` refuses the move; a done one is taken past its retry, R24 below.)
     it.each(['failed'] as const)('preserves the stopped-loop wording without correction (%s)', (state) => narrated({
       inSession: false,
       before: (s) => {
         s.h.store.updateTask(s.of, { state });
-        return fixInSession(s.h, s.row, { blockers: FINDINGS, settled: 'no', signal: new AbortController().signal });
+        return fixInSession(s.h, s.row, { blockers: FINDINGS, signal: new AbortController().signal });
       },
       after: (s) => {
         const detail = `handed back — nothing more will happen to this on its own · 2 must-fix were found and the fix round is spent · /report ${s.of} has them · /merge ${s.of} lands the work`;
@@ -815,7 +808,7 @@ describe('where the work stands when nothing more will happen to it', () => {
       };
       try {
         s.review();
-        await fixInSession({ ...s.h, runner }, s.row, { blockers: FINDINGS, settled: undefined, signal: new AbortController().signal });
+        await fixInSession({ ...s.h, runner }, s.row, { blockers: FINDINGS, signal: new AbortController().signal });
         gates.resolve(1);
         await settled();
         const why = { 'tell refusal': 'tell refused', 'resume refusal': 'resume refused', 'thrown delivery': 'delivery threw' }[failure];
@@ -825,35 +818,6 @@ describe('where the work stands when nothing more will happen to it', () => {
         expect(s.merge).not.toHaveBeenCalled();
       } finally { gates.resolve(1); s.stop(); }
     });
-  });
-
-  it('keeps the three-round cap on the row after full-auto disposition, announcing the stop only once', async () => {
-    const h = recordedHarness();
-    const of = filedTask(h, 'fix the retry loop', { state: 'done', branch: 'briefy/task-1', reviewFindings: JSON.stringify(FINDINGS) });
-    let from = of;
-    for (let round = 0; round < 3; round++) from = filedTask(h, 'fix what still stands', { reviewOf: from, state: 'done' });
-    const vouching = vi.spyOn(checks, 'vouchingFor').mockResolvedValue(1);
-    const merge = vi.fn(() => Promise.resolve(ok('merged')));
-    const disposition = createDisposition({ store: h.store, bus: h.bus, cwd: '/r', profile: () => 'full-auto', merge });
-    try {
-      for (let verdict = 0; verdict < 2; verdict++) {
-        const row = taskIn(h.store, of);
-        if (row === undefined) throw new Error('the reviewed task disappeared');
-        const cap = fixCap(h, row, { blockers: 2, fix: null, settled: undefined });
-        h.store.updateTask(of, cap.row);
-        h.bus.emit({ type: 'task.reviewed', taskId: of, reviewTaskId: '', adapter: 'raw-openai', blockers: 2, blocking: 2, fixTaskId: '', findings: FINDINGS });
-        cap.announce();
-        await settled();
-        expect(taskIn(h.store, of)?.lastAction).toBe(`2 must-fix standing — stopped after 3 fix rounds; no fourth round — /review ${of} reads them · /merge ${of} lands the work with them`);
-      }
-      // One decision per task at a time: the second verdict is weighed once the first is decided.
-      await vi.waitFor(() => { expect(vouching).toHaveBeenCalledTimes(2); });
-      expect(merge).not.toHaveBeenCalled();
-      expect(h.seen.filter((e) => e.type === 'task.alert')).toMatchObject([{ taskId: of, kind: 'no-take', detail: `2 must-fix standing — stopped after 3 fix rounds; no fourth round — /review ${of} reads them · /merge ${of} lands the work with them` }]);
-    } finally {
-      disposition.stop();
-      vouching.mockRestore();
-    }
   });
 
   // Owner, 2026-12-05: only money, publishing, deleting, secrets and the project's own red check hold work. Must-fix its
@@ -926,7 +890,7 @@ describe('where the work stands when nothing more will happen to it', () => {
     expect(s.said()).toEqual([]);
   });
 
-  it('says nothing while a fix round runs or as it lands, then closes on the re-check, naming the fix whose merge lands both', async () => {
+  it('says nothing while a fix round runs or as it lands, then closes on what still stands after it, naming the fix whose merge lands both', async () => {
     const s = await reviewedOn('full-auto');
     const fix = filedTask(s.h, 'fix what the review found', { reviewOf: s.of, branch: 'briefy/task-2', state: 'done', summary: 'fixed the one in scope' });
     s.verdict(fix);
@@ -935,7 +899,7 @@ describe('where the work stands when nothing more will happen to it', () => {
     await vi.waitFor(() => {
       expect(s.said()).not.toEqual([]);
     });
-    expect(s.said()).toEqual([{ taskId: s.of, detail: `handed back — nothing more will happen to this on its own · 2 must-fix still stand after fix #${fix} and its re-check · /report ${s.of} has them · /merge ${fix} lands the work` }]);
+    expect(s.said()).toEqual([{ taskId: s.of, detail: `handed back — nothing more will happen to this on its own · 2 must-fix still stand after fix #${fix} · /report ${s.of} has them · /merge ${fix} lands the work` }]);
   });
 });
 

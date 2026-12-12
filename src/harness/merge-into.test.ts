@@ -36,7 +36,7 @@ import * as verification from './verify.js';
 import * as throwaway from './throwaway.js';
 import * as diffBase from './diff-base.js';
 import { evidenceBriefOf, toQueue } from './merge-queue.js';
-import { certifyCleanReview, cleanReviewRecord } from './review-fixture.js';
+import { cleanReviewRecord, recordCleanVerdict } from './review-fixture.js';
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
@@ -308,7 +308,7 @@ describe('the merge queue (root-fix step 1)', () => {
     unlinkSync(join(r.path, 'deleted.test.ts'));
     commitAll(r.path, 'change host suites');
     await advanceBranch({ path: r.path, repo: r.repo, branch: board(r.store, r.id)?.branch ?? '' });
-    await certifyCleanReview(cleanReviewRecord(r));
+    recordCleanVerdict(cleanReviewRecord(r));
     const main = tip(r.repo, 'main');
     const failure = ` FAIL  added.test.ts > first case 1\nAssertionError: expected 'received' to be 'expected'\n\n${'context\n'.repeat(100)} ❯ added.test.ts:4:21\n      4|   expect(answer).toBe('expected')\n       |                  ^\n- Expected\n+ Received\n`;
     const homes: string[] = [];
@@ -398,7 +398,7 @@ describe('the merge queue (root-fix step 1)', () => {
     commitAll(r.path, 'host suite');
     await advanceBranch({ path: r.path, repo: r.repo, branch: board(r.store, r.id)?.branch ?? '' });
     if (review === 'running') {
-      await certifyCleanReview(cleanReviewRecord(r));
+      recordCleanVerdict(cleanReviewRecord(r));
       const filed = r.store.addTask('read the change', 'review');
       if (!filed.ok) throw new Error('review not filed');
       r.store.updateTask(filed.value, { reviewOf: r.id, state: 'running' });

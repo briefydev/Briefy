@@ -4,8 +4,8 @@ import { apart, disposeGoal, goalDisposition, type GoalInput } from './dispose-g
 import { createBus } from '../core/events.js';
 import { err, ok } from '../core/result.js';
 import { FIX_MARKER } from './integrate.js';
-import { goalIn, taskIn, type Store } from '../memory/store.js';
-import { passedCheckReceipt, reviewRef } from './review-fixture.js';
+import { goalIn, type Store } from '../memory/store.js';
+import { reviewRef } from './review-fixture.js';
 import { freshStore, settled } from './fixture.js';
 import { createDisposition, type Verdict } from './disposition.js';
 import { mergeTask } from './results.js';
@@ -340,9 +340,6 @@ describe('a goal whose tasks went out as their own PRs (2026-09-25)', () => {
   // full-auto with a task reviewed before the restart: held on "was reviewed before this daemon started" for a /merge.
   // …and g164 again on #2214, a merge it resolved, which no review ever reads: never reviewed, it asks no verdict.
   // …and g171 on #2348, a failed evidence task removed from the crew before any review.
-  // A clean code verdict carries one executed check (decision 23). This case passed without one only while Briefy's own
-  // `.briefy.json` said `"loop": "lean"`: `declaredSelf('')` read the real checkout, and lean skipped the receipt hold
-  // (`clean-review-record.ts`) until #251 removed both.
   // …and not #4102 (g255, 2026-11-08): work whose request held that merge's words, taken unread. Only what the goal
   // recorded filing is its merge, and what nothing read is never said to be reviewed.
   it.each([
@@ -364,12 +361,8 @@ describe('a goal whose tasks went out as their own PRs (2026-09-25)', () => {
     const removed = taskOf(store, 'gather evidence for the reports page', goal);
     store.updateTask(removed, { state: 'failed', branch: 'feat/evidence', dismissedAt: 1 });
     expect(fakeGoalDone(store, goal, '').ok).toBe(true);
-    // Reviewed clear by the daemon before this one, its executed check's receipt with it: on the log, never on this
-    // process's bus.
-    const reviewed = taskIn(store, task);
-    if (reviewed === undefined) throw new Error('missing reports task');
-    const checkReceipt = await passedCheckReceipt({ store, bus, repo: '' }, reviewed, { head: REPORTS_HEAD, by: 'raw-openai' });
-    expect(store.nextSeq({ type: 'task.reviewed', taskId: task, reviewTaskId: '', adapter: 'raw-openai', blockers: 0, blocking: 0, fixTaskId: '', findings: [], checkReceipt, at: 1 })).not.toBeNull();
+    // Reviewed clear by the daemon before this one: on the log, never on this process's bus.
+    expect(store.nextSeq({ type: 'task.reviewed', taskId: task, reviewTaskId: '', adapter: 'raw-openai', blockers: 0, blocking: 0, fixTaskId: '', findings: [], at: 1 })).not.toBeNull();
     const merged: string[] = [];
     const disposed = createDisposition({ store, bus, cwd: '', profile: () => 'full-auto', merge: (id) => { merged.push(id); return Promise.resolve(ok('')); } });
     bus.emit({ type: 'goal.done', goalId: goal, summary: '#1 done', done: 1, failed: 0, notes: 0 });

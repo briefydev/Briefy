@@ -27,24 +27,13 @@ export const DECLARING_REPO = { 'package.json': '{"name":"f","scripts":{"test":"
 /** What a reviewer reports, in the shape `review-call.ts` offers the model. */
 export type Found = readonly { readonly path: string; readonly line: number; readonly severity: 'blocker' | 'must-fix' | 'nit'; readonly claim: string }[];
 
-const CHECK_FILE = 'proof/greatest.test.mjs';
-const CHECK = { n: 1, file: CHECK_FILE, run: `node ${CHECK_FILE}`, content: [
-  "import test from 'node:test';",
-  "import assert from 'node:assert/strict';",
-  "import { greatestOfTwo } from '../greatest.js';",
-  "test('negative and equal inputs', () => {",
-  '  assert.equal(greatestOfTwo(-4, -2), -2);',
-  '  assert.equal(greatestOfTwo(0, 0), 0);',
-  `  console.log('briefy-test-ran ${CHECK_FILE}');`,
-  '});', '',
-].join('\n') };
-const reviewReply = (input: string, found: Found): string => JSON.stringify({ findings: [...found], ...(input.includes('review_check') ? { review_check: CHECK } : {}) });
+const reviewReply = (found: Found): string => JSON.stringify({ findings: [...found] });
 
-/** Either adapter returns check source with its verdict; the supervisor executes it. */
+/** Either adapter returns its findings as the verdict. */
 const both = (found: Found) => (o: SpawnOptions) =>
-  async function* send(input: string): AsyncGenerator<WorkerEvent> {
+  async function* send(): AsyncGenerator<WorkerEvent> {
     if (o.mode === 'review') {
-      yield { type: 'output', output: emptyReport({ summary: 'read the diff against the spec', findings: [...found], ...(input.includes('review_check') ? { review_check: CHECK } : {}), notes: reviewReply(input, found) }) };
+      yield { type: 'output', output: emptyReport({ summary: 'read the diff against the spec', findings: [...found], notes: reviewReply(found) }) };
       return;
     }
     await writeFile(join(o.cwd, WORK_FILE), `export const greatestOfTwo = (a, b) => (a > b ? a : b); // ${o.workerId}\n`);
@@ -63,7 +52,7 @@ export const buildersAndReviewers = (found: Found = []): readonly WorkerAdapter[
 };
 
 /** The direct-call route returns the same scripted review/proof answer as the worker route. */
-export const fullAutoRungs = (): readonly Rung[] => buildersAndReviewers().flatMap(({ capability }) => capability.models.map((model) => ({ name: identityOf(capability.id, model), ask: (input: string) => Promise.resolve(ok(reviewReply(input, []))) })));
+export const fullAutoRungs = (): readonly Rung[] => buildersAndReviewers().flatMap(({ capability }) => capability.models.map((model) => ({ name: identityOf(capability.id, model), ask: () => Promise.resolve(ok(reviewReply([]))) })));
 
 /** A review stays in the family that wrote the work unless a role says otherwise (16.5), and a scripted family
  *  has one model — so this developer chooses the other vendor for the reviewer, the way `/role reviewer` does,

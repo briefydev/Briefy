@@ -84,8 +84,7 @@ export const goalTasksMerged = async (store: TaskStore, git: Git, repo: string, 
 // exactly as before, with no read added in front of it. A fix that was resumed, stopped, finished again or re-linked
 // while git was being read is left as it stands, and a git or store failure here leaves the fixes unmarked — the board
 // already keeps such a row out of needs you (`ui/screens/board-waits.ts`). Like a goal's carried tasks, a fix gets no
-// `task.merged` event of its own. A chain whose newest fix has landed takes no further automatic round
-// (`fix-line.ts fixChainRefusal`), as one whose fix was merged on its own never did.
+// `task.merged` event of its own. A task gets one fix round in all (`review.ts roundSpent`).
 type Landed = { readonly id: string; /** The commit that landed: the head the task's PR was merged at. */ readonly head: string };
 type FixStore = Pick<Store, 'tasks' | 'task' | 'updateTask' | 'events'>;
 

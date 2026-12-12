@@ -25,13 +25,13 @@ import { ASIDE, spentOnTask } from './spend.js';
 import { LAND_MARKER } from './land-fix.js';
 import { newestVerdict } from './nothing-ran.js';
 import { testsSaid } from './hollow.js';
-import { CLEAN_CHECK_ASK } from '../workers/review-check.js';
+import { FINDING_CHECK_ASK } from '../workers/review-check.js';
 import { ownsWork } from './work-owner.js';
 import { pausedBy } from './legs.js';
 import { fileChild } from './accounting-parent.js';
 import { notesOf, reportOf, type ReviewAnswer } from './review-output.js';
 import { REQUESTED_GUARD_RULE } from './severity.js';
-export { findingsWithCheck, reportOf, reviewerOutput, reviewerResult } from './review-output.js';
+export { reportOf, reviewerOutput, reviewerResult, reviewFindings } from './review-output.js';
 export { independentReviewAssignments } from './worker-answer.js';
 
 /** The review checks each contract line, rather than judging the worker's headline. */
@@ -79,8 +79,8 @@ export const reviewLineOf = (row: Pick<TaskRow, 'id' | 'brief' | 'base'>, diff: 
     ...(at.suite === undefined || at.suite === '' ? [] : [`The verifier saw the tests change — ${at.suite}. Judge the exact before/after assertions against the original request; a requested change may require a rewrite. An unmatched request clause is unknown, not proof of weakening.`]),
     ...earlierReview(at),
     ...asksOf(at),
-    CLEAN_CHECK_ASK,
-    'Done when: findings listed by severity with file:line, and review_check source or a specific reason no check can run returned in the same report',
+    FINDING_CHECK_ASK,
+    'Done when: findings listed by severity with file:line, each blocker and must-fix with its check',
   ].join('\n');
 };
 
@@ -94,7 +94,6 @@ export type ReviewerJob = {
   readonly from?: string;
   readonly wrote?: string;
   readonly of?: TaskRow;
-  readonly fix?: TaskRow;
   readonly replay?: TaskRow;
   readonly inputState?: JobInput;
   readonly onFiled?: (id: string) => void;
@@ -108,12 +107,10 @@ export type ReviewerJob = {
   readonly prepared?: string;
   /** What a job reviewing no task of Briefy's is called on its row (`reviewNamed`): a PR review's PR. */
   readonly name?: string;
-  /** A verdict taken up after a restart: the provers it had filed (`review-owed.ts filedProvers`), one of which its own ask is. */
-  readonly filed?: readonly TaskRow[];
   /** The loop that awaits this job, stopped: the wait ends with no answer (`inSession`). */
   readonly stopped?: AbortSignal;
 };
-type Filed = { readonly from?: string; readonly against?: string; readonly of?: TaskRow; readonly fix?: TaskRow; readonly replay?: TaskRow; readonly inputState?: JobInput; readonly name?: string; readonly persist?: true; readonly onFiled?: (id: string) => void; readonly prepared?: string };
+type Filed = { readonly from?: string; readonly against?: string; readonly of?: TaskRow; readonly replay?: TaskRow; readonly inputState?: JobInput; readonly name?: string; readonly persist?: true; readonly onFiled?: (id: string) => void; readonly prepared?: string };
 type Answer = ReviewAnswer;
 
 /** Reconcile direct-call spend onto the board row, and announce the same delta to connected clients. */
@@ -290,12 +287,12 @@ const directAsk = async (rung: Rung | null, prompt: string, tokens: number): Pro
   return said.ok ? ok({ text: said.value, by: rung.name }) : said;
 };
 
-/** Findings and check source share one report; the caller executes the source after a clean verdict. */
+/** Findings share one report, each must-fix with its check; the caller runs a check only after its fix round. */
 const briefFor = (job: ReviewerJob, prompt: string, tokens: number): string => job.replay?.originalRequest ?? [
   prompt,
-  `${SHORT_JOB} Read only the supplied evidence; ${job.proof === true ? 'return test source and focused commands in the requested JSON. Briefy saves and runs those tests in an isolated writable scratch checkout and returns the source and result as evidence; do not write into the reviewed checkout or execute commands yourself' : 'return findings and any requested review_check in the same report; do not edit files, run checks, or start another review'}. Keep the answer within ${String(tokens)} output tokens.`,
+  `${SHORT_JOB} Read only the supplied evidence; ${job.proof === true ? 'return test source and focused commands in the requested JSON. Briefy saves and runs those tests in an isolated writable scratch checkout and returns the source and result as evidence; do not write into the reviewed checkout or execute commands yourself' : 'return findings in one report, each must-fix with its check; do not edit files, run checks, or start another review'}. Keep the answer within ${String(tokens)} output tokens.`,
   job.answer === 'findings'
-    ? 'Return one report with the requested findings in report.findings and the check source in report.review_check. Use notes for reasoning, not for the check JSON. An explicit empty findings list is a clean verdict after reviewing the evidence; confidence may be omitted or null.'
+    ? 'Return one report with the requested findings in report.findings, each blocker and must-fix with its check. Use notes for reasoning, not for the findings JSON. An explicit empty findings list is a clean verdict after reviewing the evidence; confidence may be omitted or null.'
     : 'Return a report with a short summary and the exact requested JSON answer encoded in notes. Use findings: [] on the outer report; the caller reads the answer in notes.',
 ].join('\n\n');
 

@@ -7,13 +7,12 @@ import { reviewerHarness, reviewRef, startedJob } from './review-fixture.js';
 import { createReview } from './review.js';
 import { fileReviewTask } from './review-session.js';
 import { afterRestart } from './restart.js';
-import * as recheck from './recheck.js';
 import * as results from './results.js';
 import * as branchDiff from './branch-diff.js';
-import { commitFiles, fixtureRepo, headSha, until } from '../workers/fixture.js';
-import { ASKED_AGAIN, LEFT_BEHIND } from '../memory/short-jobs.js';
+import { until } from '../workers/fixture.js';
+import { ASKED_AGAIN } from '../memory/short-jobs.js';
 import { captureReviewInput } from './clean-review.js';
-import { currentReview, reviewedCodePath } from './review-state.js';
+import { atReviewedHead } from './review-state.js';
 import { emptyReport } from '../workers/report.js';
 import { DEFAULT_CONFIG } from '../core/config.js';
 
@@ -213,8 +212,9 @@ describe('immutable review verdicts', () => {
   });
 
   it('refuses clearance without a saved immutable head', async () => {
-    expect(await currentReview('/r', { branch: 'task-ref', worktree: null }, undefined))
-      .toEqual(err('the review has no immutable input head; ask again for the current work'));
+    const stale = vi.fn(), publish = vi.fn();
+    await atReviewedHead('/r', { branch: 'task-ref', worktree: null }, { head: undefined, publish, stale });
+    expect([stale.mock.calls, publish.mock.calls]).toEqual([[['the review has no immutable input head; ask again for the current work']], []]);
   });
 
   it('replays original evidence but refuses to clear a branch that has moved on', async () => {
@@ -270,9 +270,8 @@ describe('immutable review verdicts', () => {
   });
 
   /** #2600 as the 17:41 restart left it: the re-check of fix F against task T's review, filed before v50 saved its
-   *  request, its reviewer cut at the fix commit it read. `newer` is a later fix of the chain that never finished;
-   *  `fail` a re-check that threw, or (a string) one that could not be made and said why, as #2600's vendor did. */
-  const legacyRecheck = (o: { readonly fail?: Error | string; readonly newer?: string } = {}) => {
+   *  request, its reviewer cut at the fix commit it read. `newer` is a later fix of the chain that never finished. */
+  const legacyRecheck = (o: { readonly newer?: string } = {}) => {
     const h = bootHarness();
     const target = filedTask(h, 'change a', { branch: 'task-ref', base: reviewRef('base'), state: 'done', reviewFindings: JSON.stringify([FOUND]), review: { state: 'reviewed', blocking: 1, other: 0, confidence: null, upTo: reviewRef('task-head') } });
     const fix = filedTask(h, 'fix what the review found', { branch: 'fix-ref', state: 'done', reviewOf: target });
@@ -280,67 +279,21 @@ describe('immutable review verdicts', () => {
     const job = filedTask(h, `Review prefix\n\nRe-check fix #${fix} of task #${target}: what it changed\n\nThis is a short reviewer job. Read only the supplied evidence.`, { mode: 'review', reviewOf: target, base: reviewRef('fix-read') });
     startedJob(h.store, job);
     chain(reviewRef('fix-read'));
-    const checked = vi.spyOn(recheck, 'recheckFix').mockImplementation((_repo, w) => o.fail instanceof Error ? Promise.reject(o.fail)
-      : Promise.resolve({ found: [FOUND], by: 'review-cli:model-b', why: o.fail ?? '', head: o.fail === undefined ? w.job?.inputState?.head ?? '' : '' }));
     const started: string[] = [];
-    const settled = Promise.withResolvers<undefined>();
-    const loop = createReview({ store: h.store, bus: h.bus, repo: '/r', start: (_id, line) => { started.push(line); }, reviewerFor: () => '', saved: 'on', save: () => Promise.resolve(), settled: (id) => { if (id === target) settled.resolve(undefined); } });
-    return { h, target, fix, job, checked, started, loop, settled: settled.promise };
+    const loop = createReview({ store: h.store, bus: h.bus, repo: '/r', start: (_id, line) => { started.push(line); }, reviewerFor: () => '', saved: 'on', save: () => Promise.resolve() });
+    return { h, target, job, started, loop };
   };
 
-  it.each([{ newer: undefined }, { newer: 'failed' }, { newer: 'merged' }])('re-checks the fix a restart cut, at the commit its reviewer read, once (newer fix: $newer)', async ({ newer }) => {
-    const { h, target, fix, job, checked, started, loop } = legacyRecheck(newer === undefined ? {} : { newer });
+  // Wave 7: no model reads a fix again. The re-check a restart cut is asked of nobody: its round ends as a round does
+  // now (`round-check.ts`), and no review is filed in its place.
+  it.each([{ newer: undefined }, { newer: 'failed' }, { newer: 'merged' }])('ends the re-check a restart cut, asking no model, once (newer fix: $newer)', async ({ newer }) => {
+    const { h, target, job, started, loop } = legacyRecheck(newer === undefined ? {} : { newer });
     try {
       expect(afterRestart(h.store, h.bus, '', undefined).reread).toEqual([target]);
       expect(loop.recover(target).ok).toBe(true);
       expect(await until(() => taskIn(h.store, job)?.summary === ASKED_AGAIN, 10_000)).toBe(true);
-      expect(checked.mock.calls.map(([, w]) => [w.fix.id, w.of.id, w.job?.inputState?.head])).toEqual([[fix, target, reviewRef('fix-read')]]);
-      expect(started.filter((line) => line.startsWith('Review the change'))).toEqual([]);
+      expect(started).toEqual([]);
       expect(afterRestart(h.store, h.bus, '', undefined).reread).toEqual([]);
     } finally { loop.stop(); }
-  });
-
-  it.each([
-    { how: 'thrown', fail: new Error('vendor down'), said: () => 'short job recovery: vendor down' },
-    { how: 'said why', fail: 'vendor down', said: (fix: string) => `re-check of fix #${fix} could not settle it — vendor down` },
-  ])('says a failed re-ask on the task and leaves the job for the next daemon to ask: $how', async ({ fail, said }) => {
-    const { h, target, fix, job, loop, settled } = legacyRecheck({ fail });
-    try {
-      afterRestart(h.store, h.bus, '', undefined);
-      expect(loop.recover(target).ok).toBe(true);
-      await settled;
-      expect(h.seen.flatMap((e) => e.type === 'task.alert' && e.taskId === target ? [e.detail] : [])).toContain(said(fix));
-      expect(taskIn(h.store, job)?.summary).toBe(LEFT_BEHIND);
-      expect(afterRestart(h.store, h.bus, '', undefined).reread).toEqual([target]);
-    } finally { loop.stop(); }
-  });
-
-  it('keeps the original fix identity and refuses to take it when its target changed during the re-check', async () => {
-    const r = reviewerHarness({ word: 'on', answer: '{"findings":[]}' });
-    const target = filedTask(r.h, 'the task', { branch: 'task-ref' });
-    const fixed = filedTask(r.h, 'the fix', { branch: 'fix-ref', reviewOf: target });
-    const of = taskIn(r.h.store, target), fix = taskIn(r.h.store, fixed);
-    if (of === undefined || fix === undefined) throw new Error('missing task or fix');
-    vi.spyOn(results, 'git').mockImplementation((_repo, args) => Promise.resolve(ok(args[0] === 'rev-parse' ? `${args[1] === 'task-ref' ? reviewRef('new-target') : args[1] ?? ''}\n` : '+saved fix')));
-    const ask = vi.fn<Parameters<typeof recheck.recheckFix>[2]>(() => Promise.resolve(ok({ findings: [], by: 'review-cli:model-b' })));
-    const result = await recheck.recheckFix('/r', { of, fix, had: [FOUND], job: { ...r.job, of, fix, inputState: { head: reviewRef('fix-head'), targetHead: reviewRef('old-target') } } }, ask);
-    expect(ask.mock.calls).toHaveLength(1);
-    expect(ask.mock.calls[0]?.[0]).toMatchObject({ diff: '+saved fix', inputState: { head: reviewRef('fix-head'), targetHead: reviewRef('old-target') } });
-    expect(result).toEqual({ found: [FOUND], by: 'review-cli:model-b', why: 'the branch changed after this review was requested; its answer cannot clear the newer work', head: '' });
-  });
-});
-
-// Decision 27 (2026-11-16): the clean check is aimed at the changed code. `head-guard.test.ts` sorted before
-// `head-guard.ts`, and h-375's check writer was shown the worker's test alone.
-describe('the code a clean check is aimed at', () => {
-  it.each([
-    { change: { 'src/guard.test.ts': 'it("ran")\n', 'src/guard.ts': 'export const guard = 1;\n' }, path: 'src/guard.ts' },
-    { change: { 'src/guard.test.ts': 'it("ran")\n' }, path: 'src/guard.test.ts' },
-    { change: { 'NOTES.md': 'prose\n' }, path: undefined },
-  ])('checks $path: the changed code before its test, a test-only change still, prose never', async ({ change, path }) => {
-    const repo = await fixtureRepo({ 'README.md': 'hello\n' }, 'base');
-    const base = headSha(repo);
-    await commitFiles(repo, change, 'change');
-    expect(await reviewedCodePath(repo, base, headSha(repo))).toEqual(ok(path));
   });
 });

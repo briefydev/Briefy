@@ -50,7 +50,7 @@ export const PLAN = {
 
 /** The review loop: one fix round on the newest tip, then what stands is a note and the work goes on. */
 export const REVIEW = {
-  fixRounds: 3, verdicts: 2, // fix rounds counted across the whole chain, including reviews and fixes of earlier fixes; the verdicts a task gets before what stands is a note — the review and the read of its one fix, on every dial (`review-rounds.ts note`)
+  fixRounds: 3, // repair rounds a PR's red CI check gets (`pr-fix.ts`); a task's review gets one fix round (`round-check.ts`)
   findingsShown: 12, // findings a verdict event carries; a fix brief carries every blocker whole (S41)
   claimChars: 300, // longest claim quoted onto a row or an event
   oneCallChars: 48_000, // of the diff a one-call review reads (~12k tokens); past it the tail is cut and said so

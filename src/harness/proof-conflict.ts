@@ -18,10 +18,12 @@ import { feedbackOwed } from './kept-session.js';
 import { blockingIn, OWN_CHECK, reviewFact, setDown } from './severity.js';
 import { splitSpec } from './spec.js';
 
-/** The file a review's own check ran from, as its finding names it (`clean-review.ts checkFinding`). */
-const proofFileOf = (claim: string): string | null => {
-  if (!claim.startsWith(OWN_CHECK)) return null;
-  const file = claim.slice(OWN_CHECK.length).split(', run as')[0]?.trim() ?? '';
+/** The file a review's own check runs from: the check its must-fix came with (`round-check.ts`), or as a finding an
+ *  earlier version stored names it. */
+const proofFileOf = (f: { readonly claim: string; readonly check?: { readonly file: string } | null | undefined }): string | null => {
+  if (f.check !== undefined && f.check !== null) return f.check.file;
+  if (!f.claim.startsWith(OWN_CHECK)) return null;
+  const file = f.claim.slice(OWN_CHECK.length).split(', run as')[0]?.trim() ?? '';
   return file === '' ? null : file;
 };
 
@@ -80,9 +82,9 @@ export const decidedAgain = async <R extends Verdict>(d: Again<R>, taskId: strin
  *  against a shipped test or the request. The finding is set down on the task's review, its reason first (`severity.ts setDown`). */
 export const proofContradicted = async (store: Store, taskId: string, conflict: string, where: { readonly cwd: string; readonly base: string }): Promise<string | null> => {
   const found = findingsOf(store, taskId);
-  const at = found.findIndex((f) => f.superseded === undefined && proofFileOf(f.claim) !== null && conflict.includes(proofFileOf(f.claim) ?? ''));
+  const at = found.findIndex((f) => f.superseded === undefined && proofFileOf(f) !== null && conflict.includes(proofFileOf(f) ?? ''));
   const finding = found[at];
-  const proof = finding === undefined ? null : proofFileOf(finding.claim);
+  const proof = finding === undefined ? null : proofFileOf(finding);
   if (finding === undefined || proof === null) return null;
   const over = await outranking(conflict, proof, { ...where, brief: briefOf(store, taskId) });
   if (over === null) return null;

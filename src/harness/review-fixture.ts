@@ -14,9 +14,6 @@ import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { attempt } from '../core/result.js';
 import * as checkLane from './check-lane.js';
-import * as proof from './prove.js';
-import { captureReviewInput, cleanReviewCheck } from './clean-review.js';
-import { createBus } from '../core/events.js';
 import { board, git, type Ready } from './task-fixture.js';
 import type { ReviewCheck } from '../workers/review-check.js';
 
@@ -82,7 +79,7 @@ export const executedReviewCheck = (expression: string): { readonly ran: MockIns
   return { ran, answer: JSON.stringify({ tests: [{ n: 1, ...test }] }), check: test };
 };
 
-type CleanReviewRecord = Ready & { readonly head: string; readonly row: TaskRow; readonly d: Pick<Ready, 'store' | 'repo'> & { readonly bus: ReturnType<typeof createBus> } };
+type CleanReviewRecord = Ready & { readonly head: string; readonly row: TaskRow };
 
 /** A clean code review on record at the worktree's tip, written by model-a and read by model-b. */
 export const cleanReviewRecord = (w: Ready): CleanReviewRecord => {
@@ -91,19 +88,9 @@ export const cleanReviewRecord = (w: Ready): CleanReviewRecord => {
   w.store.updateTask(w.id, { reviewFindings: '[]', review: { state: 'reviewed', blocking: 0, other: 0, confidence: 1, upTo: head } });
   const row = board(w.store, w.id);
   if (row === undefined) throw new Error('missing task');
-  return { ...w, head, row, d: { store: w.store, repo: w.repo, bus: createBus() } };
+  return { ...w, head, row };
 };
-export const CLEAN_REVIEWER = 'review-cli:model-b';
-/** The receipt of one passing executed check of `row` at `head`, made through admission (`cleanReviewCheck`) as a
- *  clean verdict's is (decision 23); only the proof execution boundary is supplied by this fixture. */
-export const passedCheckReceipt = async (d: Pick<Ready, 'store' | 'repo'> & { readonly bus: ReturnType<typeof createBus> }, row: TaskRow, at: { readonly head: string; readonly by: string }): Promise<string> => {
-  vi.spyOn(proof, 'proveClean').mockResolvedValue({ by: at.by, proof: { claim: { path: 'src/half.mjs', line: 1, claim: 'half', suggestion: '' }, verdict: 'passed', test: { n: 1, file: 'proof/half.test.mjs', content: 'assert.equal(half(6),3)', run: 'test proof/half.test.mjs' }, evidence: 'Tests 1 passed' } });
-  const result = await cleanReviewCheck(d, { input: captureReviewInput(d, row), row, head: at.head, by: at.by, job: { folder: d.repo, config: () => DEFAULT_CONFIG } });
-  if (!result.ok || typeof result.value !== 'string') throw new Error(`missing test receipt: ${result.ok ? 'no receipt' : result.error}`);
-  return result.value;
-};
-/** Seed a current receipt through admission, and the clean verdict that carries it. */
-export const certifyCleanReview = async (w: ReturnType<typeof cleanReviewRecord>): Promise<void> => {
-  const receipt = await passedCheckReceipt(w.d, w.row, { head: w.head, by: CLEAN_REVIEWER });
-  expect(w.store.appendEvent({ type: 'task.reviewed', taskId: w.id, reviewTaskId: '', adapter: CLEAN_REVIEWER, blockers: 0, blocking: 0, fixTaskId: '', findings: [], checkReceipt: receipt, seq: w.store.lastSeq() + 1, repo: w.repo, at: Date.now() }).ok).toBe(true);
+/** The clean verdict on that record, by model-b. */
+export const recordCleanVerdict = (w: CleanReviewRecord): void => {
+  expect(w.store.appendEvent({ type: 'task.reviewed', taskId: w.id, reviewTaskId: '', adapter: 'review-cli:model-b', blockers: 0, blocking: 0, fixTaskId: '', findings: [], seq: w.store.lastSeq() + 1, repo: w.repo, at: Date.now() }).ok).toBe(true);
 };

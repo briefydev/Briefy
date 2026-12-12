@@ -27,7 +27,7 @@ const unsettled = (store: Pick<Store, 'events'>, target: TaskRow, answer: TaskRo
   return asked !== -1 && read.value.slice(asked).every((e) => e.type === 'review.priced');
 };
 
-/** **An answer nobody published** (#4778, 2026-11-18: a restart while its review's must-fix was being proved left it
+/** **An answer nobody published** (#4778, 2026-11-18: a restart between a review's answer and its verdict left it
  *  done, unread and free to merge). Its newest review is done, and the events say nothing settled the task since. */
 const owedReviews = (store: Pick<Store, 'events'>, rows: readonly TaskRow[], targetId?: string): readonly OwedReview[] => {
   const targets = new Map(rows.filter((r) => (targetId === undefined || r.id === targetId) && finishedWork(r)).map((r) => [r.id, r]));
@@ -71,15 +71,12 @@ export const sayLost = (d: Pick<Told, 'store' | 'bus'>, taskId: string, why: str
   d.bus.emit({ type: 'task.alert', taskId, kind: 'declared', detail });
 };
 
-/** A prover of a first verdict: its answer is read by that verdict alone. */
+/** A prover an earlier version filed for a first verdict, or a re-check of a fix: no answer of either is read now. */
 export const firstProof = (r: TaskRow): boolean => r.operation === 'review' && r.targetId !== null && r.inputState?.answer === 'notes';
-/** The provers filed for a task's verdict since its review was. */
-export const filedProvers = (rows: readonly TaskRow[], targetId: string, since: number): readonly TaskRow[] =>
-  rows.filter((r) => firstProof(r) && r.targetId === targetId && r.at >= since);
 const NOBODY = 'ended: the verdict it was for is not coming';
-/** Provers whose verdict is not coming: one waiting never starts, and one that was cut is not asked again. */
-export const endProvers = (d: Pick<Told, 'store' | 'bus'>, provers: readonly TaskRow[]): void => {
-  for (const r of provers) {
+/** Saved jobs whose answer nobody reads: one waiting never starts, and one that was cut is not asked again. */
+export const endJobs = (d: Pick<Told, 'store' | 'bus'>, jobs: readonly TaskRow[]): void => {
+  for (const r of jobs) {
     if (!untaken(r)) { d.store.updateTask(r.id, { summary: ASKED_AGAIN }); continue; }
     const ended = d.store.updateTask(r.id, { state: 'failed', fromStates: ['queued', 'paused'], summary: NOBODY });
     if (ended.ok) d.bus.emit({ type: 'task.failed', taskId: r.id, message: NOBODY });

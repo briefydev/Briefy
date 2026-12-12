@@ -13,7 +13,6 @@ import { leasedCredit } from './credit.js'; import { advisedStart } from './star
 import { identify, type Identity } from './identity.js'; import { keepStart } from './goal-waits.js';
 import { watchProgress, type ProgressWatch } from './progress.js';
 import { announce, board, briefFor, ceilingOf, charged, cutShort, failureOf, fromCheckout, knownWindow, leg, oneRun, pausedOf, pausedOutcome, pauseIdle, reportLeg, requestLine, settled, waiting, type Leg, type Paused, type Progress, type TaskRunnerOptions } from './legs.js'; import { rowSaved } from './row-news.js'; import { sayLanding } from './lands-on.js';
-import { reviewCheckFollowup } from './review-check-followup.js';
 import { browseOnTask } from './browsers.js';
 import { allowanceUnavailable, legForMode, refusedWorkerAdmission, taskWatch } from './spend.js';
 import { handBack, requeueLight } from './relight.js';
@@ -322,8 +321,6 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
     if (paused !== null) return checkpointReply(p, paused, l, reply);
     if (reply !== null) return reply;
     p = rebriefed(o.store, beside.on(p), { kept: beside.kept(p.taskId) });
-    const check = await reviewCheckFollowup(o, p, leg, l.refused);
-    if (check !== null) return check;
     const v = p.lease.answer === true ? await completions.answer(p, leg) : await verify(p, leg, l);
     if ('outcome' in v) return v;
     const back = onto(p, v); return switches.has(back.p.taskId) ? sentOn(back, p, sentBack(back.p, leg, v.retry), l) : { next: back };

@@ -179,7 +179,7 @@ export const createDryRun = (d: DryRunDeps): DryRun => {
   const bootFor = (cwd: string): Partial<BootOptions> => {
     if (folder !== '' && sameKey(cwd, folder)) return { adapters: [dryRunAdapter((p) => {
       told(p);
-    })], supervisor: [{ name: 'dry-run:tester', ask: (input) => Promise.resolve(ok(dryRunReview(input))) }], auth: NOTHING_SIGNED_IN, preferred: null, tests: 'on', dial: 'auto-edits' };
+    })], supervisor: [{ name: 'dry-run:tester', ask: () => Promise.resolve(ok(dryRunReview())) }], auth: NOTHING_SIGNED_IN, preferred: null, tests: 'on', dial: 'auto-edits' };
     return owns(cwd) ? { adapters: [], supervisor: [], auth: NOTHING_SIGNED_IN, preferred: null } : {};
   };
 

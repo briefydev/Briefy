@@ -14,16 +14,15 @@ import type { RowReview } from '../core/board-row.js';
  *  the vocabulary the readers below judge by is the vocabulary the reviewer was actually given. */
 export const SEVERITIES = ['blocker', 'must-fix', 'nit'] as const;
 
-/** Decision 21: classify against the request and evidence, never by words in the finding's prose. Shared by the
- *  first review, the fix re-check and the existing proof ask; runtime readers still use the explicit severity. A rare way
- *  round is a nit (the builder race of 2026-12-03: three rounds chased aliases and unusual flags while the ordinary
- *  case went untried); one the review's own check runs and shows failing still blocks (`clean-review.ts`). */
+/** Decision 21: classify against the request and evidence, never by words in the finding's prose. Asked of the one
+ *  review; runtime readers still use the explicit severity. A rare way round is a nit (the builder race of 2026-12-03:
+ *  three rounds chased aliases and unusual flags while the ordinary case went untried). */
 export const REQUESTED_GUARD_RULE = 'A concrete way around a refusal or guard the request asks for is must-fix when ordinary use takes it. In the finding, give the command or input, explain the incorrect result, and quote the exact request sentence it violates. Try the ordinary case first and rank by how often real use meets it: a rare way round (an unusual flag, alias, wrapper or chain of commands) is a nit, so a fix round settles the common case instead of chasing every edge. A speculative risk with no shown failing input, or a missing-test note without a defect, stays a nit unless the request explicitly requires that test. The word "bypass" alone is not evidence.';
 
 /** The one word that does not stand in the way — everything else in the list blocks. */
 const QUIET = 'nit';
 
-/** How the finding of a review's own check that ran and failed opens (`clean-review.ts`), so a reader knows it by that. */
+/** How the finding of a review's own check that ran and failed opened, on a review an earlier version stored. */
 export const OWN_CHECK = "the review's own check of this change failed: ";
 
 /** Does this finding stand in the way?

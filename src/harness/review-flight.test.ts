@@ -18,7 +18,6 @@ import { emptyReport } from '../workers/report.js';
 import { BY_YOU } from '../tools/types.js';
 import * as reviewerAnswer from './reviewer-answer.js';
 import * as branchDiff from './branch-diff.js';
-import * as checks from './checks.js';
 
 const WAIT_MS = 10_000;
 
@@ -369,71 +368,19 @@ describe('a replayed quick review that cannot answer goes to a session', () => {
 /** A review that found one must-fix, read by a short job or a session; each case says where the restart cut it. */
 describe('a restart between a review’s answer and its verdict', () => {
   const MUST_FIX = { path: 'README.md', line: 2, severity: 'must-fix', claim: 'the line is misspelled' } as const;
-  const FIXED = { blockers: 1, blocking: 1 };
   /** The reviewer's row as it answered, its `task.done` heard by whatever loop is on. */
   const said = (q: Awaited<ReturnType<typeof quick>>, findings: readonly (typeof MUST_FIX)[]): void => {
     q.set(q.job, { workerId: 'reviewer', adapter: 'plan-session', model: 'model-b', base: gitSync(q.repo, ['rev-parse', BRANCHED.branch]), report: JSON.stringify(emptyReport({ summary: 'read the change', confidence: 0.9, findings: [...findings] })) });
     reportDone(q.h, q.job);
   };
-  /** No test shows the must-fix and none calls it an opinion, so it stands. */
-  const proved = (q: Awaited<ReturnType<typeof quick>>, id: string): void => {
-    q.set(id, { workerId: 'reviewer', adapter: 'plan-session', model: 'model-b', report: JSON.stringify({ kind: 'report', summary: 'no test', notes: '{"tests":[]}' }) });
-    reportDone(q.h, id);
-  };
-  const provers = (q: Awaited<ReturnType<typeof quick>>): readonly TaskRow[] => q.reads().filter((r) => r.inputState?.answer === 'notes');
   /** A quick review drained, its must-fix in. */
-  const answeredMustFix = async (): ReturnType<typeof quick> => {
-    const q = await quick();
+  const answeredMustFix = async (depth: 'one-call' | 'session' = 'one-call'): ReturnType<typeof quick> => {
+    const q = await quick(depth);
     await q.loop().drain();
     said(q, [MUST_FIX]);
     return q;
   };
-  const proving = async (depth: 'one-call' | 'session') => {
-    const q = await quick(depth);
-    said(q, [MUST_FIX]);
-    expect(await until(() => provers(q).length === 1, WAIT_MS)).toBe(true);
-    return { ...q, prover: provers(q)[0]?.id ?? '' };
-  };
-  /** One verdict with the must-fix, one fix, and nothing left to publish at the next boot. */
-  const published = async (q: Awaited<ReturnType<typeof quick>>, asked: number): Promise<void> => {
-    await q.settle();
-    expect(q.verdicts()).toMatchObject([FIXED]);
-    expect([q.reads().length, q.started.length]).toEqual([asked, asked + 1]);
-    expect([await q.restart(), q.verdicts().length]).toEqual([[], 1]);
-    await q.close();
-  };
   const alerts = (q: Awaited<ReturnType<typeof quick>>): readonly string[] => q.h.seen.flatMap((e) => e.type === 'task.alert' && e.detail.startsWith('short job recovery') ? [e.detail] : []);
-
-  it.each(['one-call', 'session'] as const)('%s: a kept prover is awaited, and its answer ends the one verdict', async (depth) => {
-    const q = await proving(depth);
-    expect(await q.restart()).toEqual([q.id]);
-    expect(await q.restart()).toEqual([q.id]);
-    expect([q.loop().reviewing(q.id), alerts(q), provers(q).map((r) => [r.id, r.state])]).toEqual([true, [], [[q.prover, 'queued']]]);
-    proved(q, q.prover);
-    await published(q, 2);
-  });
-
-  it('a cut prover is asked again, through a second restart, and the reviewer is not', async () => {
-    const q = await proving('one-call');
-    startedJob(q.h.store, q.prover);
-    expect(await q.restart()).toEqual([q.id]);
-    expect(await until(() => provers(q).length === 2, WAIT_MS)).toBe(true);
-    const again = provers(q).at(-1)?.id ?? '';
-    startedJob(q.h.store, again);
-    expect(await q.restart()).toEqual([q.id]);
-    expect(await until(() => provers(q).length === 3, WAIT_MS)).toBe(true);
-    const last = provers(q).at(-1)?.id ?? '';
-    proved(q, last);
-    await published(q, 4);
-  });
-
-  it.each(['one-call', 'session'] as const)('%s: a prover that had answered is read, and no model is asked', async (depth) => {
-    const q = await proving(depth);
-    await q.loop().drain();
-    proved(q, q.prover);
-    expect(await q.restart()).toEqual([q.id]);
-    await published(q, 2);
-  });
 
   it.each(['one-call', 'session'] as const)('%s: a clean answer is published once from its row', async (depth) => {
     const q = await quick(depth);
@@ -446,10 +393,8 @@ describe('a restart between a review’s answer and its verdict', () => {
   });
 
   it('says the work was not reviewed where its branch moved on meanwhile', async () => {
-    const q = await proving('one-call');
-    await q.loop().drain();
+    const q = await answeredMustFix();
     await movedOn(q);
-    proved(q, q.prover);
     await q.restart();
     await q.settle();
     expect([q.verdicts(), await q.restart()]).toEqual([[], []]);
@@ -488,16 +433,14 @@ describe('a restart between a review’s answer and its verdict', () => {
   };
   const LATER_MS = 172_800_000;
   it.each(['one-call', 'session'] as const)('%s: an answer of two days ago starts nothing and says its review was lost', async (depth) => {
-    const q = await proving(depth);
-    await q.loop().drain();
+    const q = await answeredMustFix(depth);
     const now = Date.now();
     vi.spyOn(Date, 'now').mockReturnValue(now + LATER_MS);
     await lost(q, 'over a day ago');
   });
 
   it.each(['one-call', 'session'] as const)('%s: work whose change its landing branch already holds starts nothing and says so', async (depth) => {
-    const q = await proving(depth);
-    await q.loop().drain();
+    const q = await answeredMustFix(depth);
     gitSync(q.repo, ['merge', '-q', '--squash', BRANCHED.branch]);
     gitSync(q.repo, ['commit', '-q', '-m', 'the same change by another road']);
     await lost(q, 'already holds this change');
@@ -515,38 +458,6 @@ describe('a restart between a review’s answer and its verdict', () => {
     await takenUp(q);
     expect(q.h.seen.flatMap((e) => e.type === 'task.unreviewed' ? [e.why] : [])).toEqual(['unchanged']);
     expect([await q.restart(), q.started, q.verdicts()]).toEqual([[], [q.job], []]);
-    await q.close();
-  });
-
-  /** An update that words what a prover reads in another way. */
-  const reworded = (): void => { vi.spyOn(checks, 'declaredChecks').mockResolvedValue({ checks: [{ name: 'new wording', run: 'true' }], source: 'declared', note: '' }); };
-  it('a kept prover is read under the words it was filed with after an update changed them', async () => {
-    const q = await proving('one-call');
-    reworded();
-    await q.restart();
-    proved(q, q.prover);
-    await published(q, 2);
-  });
-
-  it('a cut prover is asked again in the words it was filed with, and leaves nothing behind', async () => {
-    const q = await proving('one-call');
-    startedJob(q.h.store, q.prover);
-    reworded();
-    await q.restart();
-    expect(await until(() => provers(q).length === 2, WAIT_MS)).toBe(true);
-    expect(new Set(provers(q).map((r) => r.originalRequest)).size).toBe(1);
-    proved(q, provers(q).at(-1)?.id ?? '');
-    await published(q, 3);
-  });
-
-  it.each(['cut', 'kept'] as const)('a %s prover of a task settled meanwhile is ended without an alert or a start', async (how) => {
-    const q = await proving('one-call');
-    if (how === 'cut') startedJob(q.h.store, q.prover);
-    await q.loop().drain();
-    q.finish();
-    const started = [...q.started];
-    await takenUp(q);
-    expect([await q.restart(), alerts(q), q.started, provers(q).map((r) => r.state)]).toEqual([[], [], started, ['failed']]);
     await q.close();
   });
 });

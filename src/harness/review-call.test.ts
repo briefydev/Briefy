@@ -14,7 +14,6 @@ import { reviewNameOf, workNamed } from './review-name.js';
 import { ownCallsInWorkers, type OwnCallsWord } from '../core/config.js';
 import { createAssign, type Assign, type Placement } from './assign.js';
 import { reviewInBatches } from './review-batches.js';
-import { recheckFix } from './recheck.js';
 import { filedTask, reportDone } from './fixture.js';
 import { taskIn } from '../memory/store.js';
 import { commitFiles, fixtureRepo, headSha } from '../workers/fixture.js';
@@ -23,7 +22,6 @@ import { createCapacity } from './capacity.js';
 import { createSwitcher } from './task-switch.js';
 import { announce, type Leg } from './legs.js';
 import { NO_REPORT, parseWorkerOutput } from '../workers/report.js';
-import { git } from './results.js';
 import { workerReplies } from './model-fixture.js';
 import { answerInWorker } from './worker-answer.js';
 import type { RoleRow } from './roles.js';
@@ -221,7 +219,7 @@ describe('the call', () => {
     expect(asked[0]).toContain('Review the change task #7 made');
     expect(asked[0]).toContain('The diff:\ndiff --git a/src/sum.ts');
     expect(asked[0]).toContain('"findings"');
-    expect(asked[0]).not.toContain('"review_check":null');
+    expect(asked[0]).toContain('each blocker or must-fix with its check, a test that fails while the defect is there');
   });
 
   it('hands the touched files whole beside the diff, and says a guess about unseen code is no finding (2026-09-24 drive)', async () => {
@@ -239,12 +237,13 @@ describe('the call', () => {
     expect(asked[0]).not.toContain('x'.repeat(REVIEW.oneCallChars + 1));
   });
 
-  it('refuses a malformed direct check by key and keeps an explicit reason', async () => {
-    const ask = (review_check: unknown) => reviewInOneCall({ line: 'review', diff: 'code', wrote: '', rungs: [rung('r:m', JSON.stringify({ findings: [], review_check }))] });
-    const invalid = await ask({ file: 'proof/check.cjs', content: 'assert.ok(true)' });
-    expect(!invalid.ok && invalid.error).toContain('review_check.run');
-    const reason = { reason: 'The required hardware is unavailable.' };
-    expect(await ask(reason)).toMatchObject({ ok: true, value: { findings: [], check: reason } });
+  // Wave 7: each must-fix carries the check Briefy runs after its one fix round. A check that is not one is no check —
+  // the finding stands, and is a note at once — never a refused review.
+  it('reads each must-fix’s check back, and a malformed one as none', async () => {
+    const check = { file: 'proof/check.cjs', content: 'assert.ok(true)', run: 'node proof/check.cjs' };
+    const ask = (given: unknown) => reviewInOneCall({ line: 'review', diff: 'code', wrote: '', rungs: [rung('r:m', JSON.stringify({ findings: [{ path: 'src/a.ts', line: 1, severity: 'must-fix', claim: 'wrong', input: 'a(1) returns 2', reach: 'common', check: given }] }))] });
+    expect(await ask(check)).toMatchObject({ ok: true, value: { findings: [{ claim: 'wrong', check }] } });
+    expect(await ask({ file: 'proof/check.cjs', content: 'assert.ok(true)' })).toMatchObject({ ok: true, value: { findings: [{ claim: 'wrong', check: null }] } });
   });
 
   it('is an error — the caller’s cue for a session — with no ladder, a model that failed, or an answer that is not findings', async () => {
@@ -270,15 +269,6 @@ describe('the call', () => {
 const FOUND = { path: 'src/a.ts', line: 1, severity: 'must-fix', claim: 'still divides by zero' } as const;
 const NO_ANSWER = 'the reviewer left no valid findings answer';
 const ANSWER = JSON.stringify({ findings: [FOUND] });
-const fixRows = (r: ReturnType<typeof reviewerHarness>, branch: string) => {
-  const ofId = filedTask(r.h, 'divide safely', { branch });
-  const fixId = filedTask(r.h, 'fix division', { branch: 'HEAD', adapter: 'writer-cli', model: 'model-a' });
-  const of = taskIn(r.h.store, ofId);
-  const fix = taskIn(r.h.store, fixId);
-  if (of === undefined || fix === undefined) throw new Error('missing task');
-  return { ofId, fixId, of, fix };
-};
-
 /** A filed review row's name, and what its filing said of it, oldest first. */
 const filedName = (r: ReturnType<typeof reviewerHarness>, id: string) => {
   const said = r.h.store.events(id, 10, ['task.created', 'task.renamed']);
@@ -350,12 +340,12 @@ describe('review jobs on the existing worker path', () => {
     await reviewInOneCall({ line: reviewLineOf({ id: '7', brief, base: 'abc' }, 'attached'), diff, wrote: 'writer-cli:model-a', rungs: [r.rung], job: { ...r.job, from: 'task-7' } });
     const built = buildBrief(r.h.store, { line: r.starts[0]?.line ?? '', mode: 'review' });
     expect(built.text).toContain(`The diff:\n${diff}`);
-    expect(built.text).toContain('Return one report with the requested findings in report.findings and the check source in report.review_check.');
+    expect(built.text).toContain('Return one report with the requested findings in report.findings, each blocker and must-fix with its check.');
     expect(built.droppedItems['review']).toEqual([]);
     expect(built.droppedItems['spec']).toEqual([]);
     expect(built.text).toContain(doneWhen.at(-1));
     // A full session's asks sit after the spec in the same way.
-    expect(buildBrief(r.h.store, { line: reviewLineOf({ id: '7', brief, base: 'abc' }), mode: 'review' }).text).toContain('Done when: findings listed by severity with file:line, and review_check source or a specific reason no check can run returned in the same report');
+    expect(buildBrief(r.h.store, { line: reviewLineOf({ id: '7', brief, base: 'abc' }), mode: 'review' }).text).toContain('Done when: findings listed by severity with file:line, each blocker and must-fix with its check');
   });
 
   it('off sends the same prompt and token cap as the existing direct call', async () => {
@@ -400,28 +390,6 @@ describe('review jobs on the existing worker path', () => {
     }
   });
 
-  it.each(['off', 'on'] as const)('%s: fix re-check returns the finding that still stands against the fix', async (word) => {
-    const r = reviewerHarness({ word, answer: (prompt) => prompt.includes('You check the findings') ? '{"tests":[]}' : ANSWER });
-    const repo = await fixtureRepo({ 'src/a.ts': 'a / 0\n' }, 'base');
-    const base = headSha(repo);
-    await commitFiles(repo, { 'src/a.ts': 'b / 0\n' }, 'fix');
-    const { ofId, fixId, of, fix } = fixRows(r, base);
-    // As `review.ts jobFor(fix, of)` hands it: the task the fix answers to, and the fix it re-checks.
-    const accept = 'Accept: WHEN it divides, THE SYSTEM SHALL refuse zero';
-    const named = { ...of, name: 'divider', brief: `divide safely\nSpec:\nSize: small\nLegs: one task fits, 0 call sites\n${accept}` };
-    const job = { ...r.job, of: named, fix };
-    const result = await recheckFix(repo, { of: named, fix, had: [FOUND], job },(i) => reviewInOneCall({ ...i, rungs: [r.rung], job }), r.rung);
-    expect(result).toEqual({ found: [FOUND], by: 'review-cli:model-b', why: '', head: headSha(repo), rootHead: base });
-    assertReviewRoute(r, word, 2);
-    const prompt = word === 'on' ? r.starts[0]?.line : r.asked[0];
-    expect(prompt).toContain(`Re-check fix #${fixId} of task #${ofId}`);
-    expect(prompt).toContain(`Original requirements:\ndivide safely\nSpec:\n${accept}\n`);
-    expect(prompt).toContain(FOUND.claim);
-    if (word === 'on') expect(r.starts[0]?.against).toBe('writer-cli:model-a');
-    const name = `Re-check #${fixId} for #${ofId} · divider`;
-    expect(r.starts.map((s) => filedName(r, s.id))).toEqual(r.starts.map(() => ({ name, said: ['task.created', `task.renamed=${name}`] })));
-  });
-
   it.each([
     { name: 'empty structured findings with omitted confidence', report: { findings: [], notes: '' }, cleared: true },
     { name: 'empty structured findings with null confidence', report: { findings: [], notes: '', confidence: null }, cleared: true },
@@ -434,28 +402,18 @@ describe('review jobs on the existing worker path', () => {
     { name: 'null findings', report: { findings: null, notes: '{}' }, cleared: false, why: NO_ANSWER },
     { name: 'filtered malformed findings', report: { findings: [{ severity: 'must-fix' }], confidence: 0.9, notes: '' }, cleared: false, why: NO_ANSWER },
     { name: 'one finding kept beside one dropped for want of a path and line', report: { findings: [FOUND, { severity: 'must-fix', claim: 'it does not do what was asked' }], notes: '' }, cleared: false, why: "the reviewer's list is no verdict: a finding in it had no path, line or known severity — it held: must-fix src/a.ts:1 — still divides by zero" },
-  ])('settles a stored re-check only on an explicit verdict: $name', async ({ report, cleared, why }) => {
+  ])('reads a short reviewer’s report as a verdict only when it is explicit: $name', async ({ report, cleared, why }) => {
     const r = reviewerHarness({ word: 'on', answer: '' });
-    const repo = await fixtureRepo({ 'src/a.ts': 'a / 0\n' }, 'base');
-    const base = headSha(repo);
-    const tracked = await git(repo, ['update-ref', 'refs/heads/reviewed', base]);
-    if (!tracked.ok) throw new Error(tracked.error);
-    await commitFiles(repo, { 'src/a.ts': 'a / 1\n' }, 'fix');
-    const head = headSha(repo);
-    const { of, fix } = fixRows(r, 'reviewed');
     const job = { ...r.job, session: { ...r.job.session, start: (id: string) => {
       expect(r.h.store.updateTask(id, { adapter: 'review-cli', model: 'model-b' })).toEqual(ok(undefined));
       const output = parseWorkerOutput(JSON.stringify({ kind: 'report', summary: 'reviewed', ...report }));
       const saved = output?.kind === 'report'
         ? fakeDone(r.h.store, id, { workerId: '', report: JSON.stringify(output) }, r.h.bus)
-        : announce({ store: r.h.store, bus: r.h.bus, curator: r.h.curator, repo }, id, err(NO_REPORT), '');
+        : announce({ store: r.h.store, bus: r.h.bus, curator: r.h.curator, repo: '/r' }, id, err(NO_REPORT), '');
       expect(saved).toEqual(ok(undefined));
     } } };
-    const result = await recheckFix(repo, { of, fix, had: [FOUND], job }, (i) => reviewInOneCall({ ...i, rungs: [], job }));
-    expect(result).toEqual(cleared
-      ? { found: [], by: 'review-cli:model-b', why: '', head, rootHead: head }
-      : { found: [FOUND], by: '', why, head: '' });
-    expect(await git(repo, ['rev-parse', 'reviewed'])).toEqual(ok(`${cleared ? head : base}\n`));
+    const result = await reviewInOneCall({ line: 'Review', diff: '+x', wrote: 'writer-cli:model-a', rungs: [], job });
+    expect(result).toEqual(cleared ? ok({ findings: [], by: 'review-cli:model-b' }) : err(why));
   });
 
   it('on accepts an empty verdict without an API ladder, but refuses malformed or self-reviewed answers', async () => {
@@ -490,13 +448,13 @@ describe('review jobs on the existing worker path', () => {
 
   // 2026-11-16: a short job paused for its route ended its caller, so a fix's re-check stood refused and its blockers
   // stood for good while the job only waited on the independent reviewer. It waits now, said on the reviewed task's row.
-  it('waits through its route’s pause and says so, and through your own pause of a quick review, but a re-check ends on it, and a removal ends any', async () => {
-    const ask = async (end: (r: ReturnType<typeof reviewerHarness>, id: string) => void, recheck = false) => {
+  it('waits through its route’s pause and says so, and through your own pause of a quick review, and a removal ends any', async () => {
+    const ask = async (end: (r: ReturnType<typeof reviewerHarness>, id: string) => void) => {
       const r = reviewerHarness({ word: 'on', answer: ANSWER });
       const of = taskIn(r.h.store, filedTask(r.h, 'divide safely', { branch: 'b' }));
       if (of === undefined) throw new Error('missing task');
       const started: string[] = [];
-      const result = reviewInOneCall({ line: 'Review', diff: '+x', wrote: 'writer-cli:model-a', rungs: [], job: { ...r.job, of, ...(recheck ? { fix: of } : {}), session: { ...r.job.session, start: (id: string) => { started.push(id); } } } });
+      const result = reviewInOneCall({ line: 'Review', diff: '+x', wrote: 'writer-cli:model-a', rungs: [], job: { ...r.job, of, session: { ...r.job.session, start: (id: string) => { started.push(id); } } } });
       await vi.waitFor(() => { expect(started).toHaveLength(1); });
       const id = started[0] ?? '';
       end(r, id);
@@ -510,7 +468,6 @@ describe('review jobs on the existing worker path', () => {
     expect(waited.r.h.seen.filter((e) => e.type === 'task.alert' && e.taskId === waited.of.id).map((e) => e.type === 'task.alert' && e.detail)).toEqual([`review waits for its reviewer #${waited.id}: review-cli:model-b at capacity — /resume ${waited.id} carries on`]);
     const byYou = (r: ReturnType<typeof reviewerHarness>, id: string): void => { r.h.bus.emit({ type: 'task.paused', taskId: id, why: 'by you', lift: `/resume ${id}` }); };
     expect((await ask((r, id) => { byYou(r, id); r.job.session.start(id, '', 'review'); })).result).toEqual(ok({ findings: [FOUND], by: 'review-cli:model-b' }));
-    expect((await ask(byYou, true)).result).toEqual(err('reviewer paused: by you'));
     const refused = await ask((r, id) => {
       r.h.bus.emit({ type: 'task.paused', taskId: id, why: 'spend allowance unavailable: unreadable usage', lift: `/resume ${id}` });
       r.h.bus.emit({ type: 'task.paused', taskId: id, why: 'spend allowance unavailable: unreadable usage', lift: `/resume ${id}` });
