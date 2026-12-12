@@ -87,7 +87,7 @@ describe('a card that names its consequences', () => {
 });
 
 describe('the settings dialog', () => {
-  // Since 2026-10-01 the theme is a row of the look tab, all its choices on the row, and a choice is run as the
+  // Since 2026-10-01 the theme is a row of the Look tab, all its choices on the row, and a choice is run as the
   // command it is with no turn in the conversation (`settings.set`) — the tab and the choice are both clicks.
   it('applies the choice you click, as tab and → do', () => {
     const byKey = mount({ repos: REPOS });
@@ -96,7 +96,7 @@ describe('the settings dialog', () => {
 
     const byClick = mount({ repos: REPOS });
     keys(byClick, CTRL_A, 's');
-    clickOn(byClick, ' look ');
+    clickOn(byClick, ' Look ');
     clickOn(byClick, 'paper');
     expect(agreed(byClick, byKey, 'settings.set')).toEqual([{ line: '/theme paper' }]);
     expect(askedFor(byClick, 'turn.run')).toEqual([]);
