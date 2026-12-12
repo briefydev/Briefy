@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CONFIG, ownCallsKept, type Config, type OwnCallsWord } from '../core/config.js';
 import { hashOf } from '../core/prefix.js';
-import { ARBITER, ASIDE_INPUT, BRIEF, KILL, SPEC, WORKER } from '../core/budgets.js';
+import { ARBITER, ASIDE_INPUT, BRIEF, SPEC, WORKER } from '../core/budgets.js';
 import { ok, type Result } from '../core/result.js';
 import { fixtureRepo } from '../workers/fixture.js';
 import { buildBrief } from './brief.js';
@@ -19,7 +19,7 @@ import { briefOf } from '../core/goal.js';
 import { briefLine, compileIntent, parseBriefLine, type Mode } from '../core/intent.js';
 import type { Rung } from './ladder.js';
 import { arbiterOn, type Size } from './arbiter.js';
-import { floorSpec, GOAL_DOCS, NOTES_ARE, omissionsFor, parseSpec, readersBrief, readersSpec, renderSpec, reviewedSpec, splitSpec, withSpec, workerLine, type Spec } from './spec.js';
+import { floorSpec, GOAL_DOCS, NOTES_ARE, parseSpec, readersBrief, readersSpec, renderSpec, reviewedSpec, splitSpec, withSpec, workerLine, type Spec } from './spec.js';
 import * as checks from './checks.js';
 import * as paths from './spec-paths.js';
 import type { TestsMode } from './tests-mode.js';
@@ -31,8 +31,8 @@ import { raceOf } from './race.js';
 /** A rendered spec's lines as its readers get them: without how Briefy sized the work. */
 const unsized = (spec: string): readonly string[] => spec.split('\n').filter((v) => !/^(?:Size|Legs): /u.test(v));
 const TODO = 'add a todo app\nDone when: the change is committed on the task branch';
-/** The line above, its own words asking for three of Briefy's usual omissions (decision 26): the invalid input, the
- *  types and the README. Its `page` keeps it code (`shape.ts`), so the implement template applies. */
+/** The line above, its own words naming invalid input, typed fields and the README. No omission is made of them:
+ *  the spec carries the owner's own corrections and nothing Briefy writes for a kind of task. */
 const ASKS = 'add a todo page that refuses invalid input, with typed fields and a line in the README\nDone when: the change is committed on the task branch';
 
 // F-e68 ledger: run.ts + sets/e68.jsonl (M16 16.2a; R20 parser regression).
@@ -41,7 +41,7 @@ const ASKS = 'add a todo page that refuses invalid input, with typed fields and 
 // These seven named cases replace the standalone HOPS loop; e68-restored goes to guard.test.ts's
 // "restores a constraint the rewrite dropped". No source row or negative is discarded.
 describe('E68 — a typed constraint survives every hop (M16 16.2a)', () => {
-  const brief = briefLine(compileIntent('delegate: add a health endpoint; do not touch the fixtures; make sure ci is green'));
+  const brief = briefLine(compileIntent('delegate: add a health endpoint\nConstraint: do not touch the fixtures\nDone when: ci is green'));
   const row = { id: '7', brief, base: 'abc123', branch: 'briefy/task-7' };
   const fix = (): string => fixLineOf(row, [{ path: 'src/health.ts', line: 3, severity: 'blocker', claim: 'no error path' }]);
   const conflict = (): string => fixBrief({ goalId: 'g1', taskId: row.id, branch: row.branch, files: ['src/health.ts'], intent: parseBriefLine(brief).task, was: brief });
@@ -126,7 +126,7 @@ const saidOff = (dir: string): { readonly config: () => Pick<Config, 'ownCalls'>
 
 /** `ownCalls`: absent, the folder says `off` — the old way these cases were written for, kept until it is deleted;
  *  `unsaid`, a folder that never said, which reads as the default (on, the owner's decision 1, 2026-11-16). */
-type Run = { readonly answers: readonly string[]; readonly ownCalls?: OwnCallsWord | 'unsaid'; readonly mode?: Mode; readonly capStop?: true; readonly waitForSizing?: true; readonly files?: Readonly<Record<string, string>>; readonly nobodyAsked?: boolean; readonly answer?: string; /** What the judge sizes the line as (fix 3); absent, no judge — every line reads as large. */ readonly size?: Size; /** What the judge says the line is, where it asks for no change at all (#153). */ readonly nothing?: string; /** The task line itself, where the case is about what the line is *about* (T59); absent, the line above. */ readonly line?: string; /** The owner's `/tests` word (task row 60); absent, the compiler is given none. */ readonly tests?: TestsMode; /** This repo's leg cap; absent, the default. */ readonly legs?: number };
+type Run = { readonly answers: readonly string[]; readonly ownCalls?: OwnCallsWord | 'unsaid'; readonly mode?: Mode; readonly waitForSizing?: true; readonly files?: Readonly<Record<string, string>>; readonly nobodyAsked?: boolean; readonly answer?: string; /** What the judge sizes the line as (fix 3); absent, no judge — every line reads as large. */ readonly size?: Size; /** What the judge says the line is, where it asks for no change at all (#153). */ readonly nothing?: string; /** The task line itself, where the case is about what the line is *about* (T59); absent, the line above. */ readonly line?: string; /** The owner's `/tests` word (task row 60); absent, the compiler is given none. */ readonly tests?: TestsMode };
 type Ran = Awaited<ReturnType<Compiler>> & { readonly cwd: string; readonly sizeCalls: readonly Parameters<Once>[]; /** The briefs a worker was handed to start on, each with the row's brief at that moment (S205). */ readonly started: readonly { readonly brief: string; readonly row: string }[]; readonly h: ReturnType<typeof bootHarness>; readonly caps: readonly number[]; readonly prompts: readonly string[] };
 
 const ran = async (o: Run): Promise<Ran> => {
@@ -135,10 +135,6 @@ const ran = async (o: Run): Promise<Ran> => {
   const dir = await fixtureRepo(o.files ?? TODO_APP, 'init');
   const h = bootHarness();
   h.store.ensureTask('1', line, mode);
-  if (o.capStop === true) {
-    h.store.ensureTask('316', 'Rework src/todo.ts', 'implement');
-    h.store.updateTask('316', { repo: dir, summary: '13 legs: over the 12-leg cap' });
-  }
   if (o.answer !== undefined) h.bus.subscribe((e) => { if (e.type === 'question.asked') h.asker.answer(e.questionId, o.answer ?? ''); });
   const { once, caps, prompts } = fake(o.answers);
   const sizeOnce = vi.fn<Once>((...args) => {
@@ -146,8 +142,8 @@ const ran = async (o: Run): Promise<Ran> => {
     return sizing(o.size ?? 'large', o.nothing)(...args);
   });
   const judge = o.size === undefined && o.nothing === undefined ? {} : { judge: arbiterOn(sizeOnce) };
-  const { tests, legs } = o;
-  const compile = createCompiler({ config: () => ({ ownCalls: o.ownCalls === 'unsaid' ? {} : { [dir]: o.ownCalls ?? 'off' } }), store: h.store, bus: h.bus, repo: dir, rungs: () => rungOf(once), nobodyAsked: () => o.nobodyAsked === true, asker: h.asker, ...judge, ...(tests === undefined ? {} : { tests: () => tests }), ...(legs === undefined ? {} : { legs: () => legs }) });
+  const { tests } = o;
+  const compile = createCompiler({ config: () => ({ ownCalls: o.ownCalls === 'unsaid' ? {} : { [dir]: o.ownCalls ?? 'off' } }), store: h.store, bus: h.bus, repo: dir, rungs: () => rungOf(once), nobodyAsked: () => o.nobodyAsked === true, asker: h.asker, ...judge, ...(tests === undefined ? {} : { tests: () => tests }) });
   const started: { brief: string; row: string }[] = [];
   const rowBrief = (): string => { const rows = h.store.tasks(); return rows.ok ? (rows.value[0]?.brief ?? '') : ''; };
   return { ...(await compile({ taskId: '1', line, mode, cwd: dir, base: '', sized: (brief) => started.push({ brief, row: rowBrief() }) })), cwd: dir, started, h, caps, prompts, sizeCalls: sizeOnce.mock.calls };
@@ -207,8 +203,9 @@ describe('the code-made floor, kept as the spec (own calls on)', () => {
     const floor = parseSpec(out.brief);
     if (floor === null) throw new Error('no code-made floor');
     expect([floor.files, floor.interfaces, floor.follow, floor.dropped, floor.size]).toEqual([[], [], '', [], 'small']);
-    expect(floor.legs).toContain('legs, inside the 8-leg two-thirds mark');
-    expect(floor.omissions.map((a) => a.shall)).toEqual(omissionsFor({ shape: 'implement', feedback: [correction], line }).map((a) => a.shall));
+    // No word count or leg guess is written: the floor says no Legs line, and its omissions are the owner's correction alone.
+    expect(floor.legs).toBeUndefined();
+    expect(floor.omissions.map((a) => a.shall)).toEqual([correction]);
     expect(floor.notes).toEqual([`#${String(lesson.value.id)} Unverified lesson candidate (task:0); check the situation and reuse conditions against current evidence, do not treat this as an instruction: todo storage has a stable public API`]);
     expect(out.brief).toContain('Constraint: only touch src/todo.ts\nDone when: keep the public API\nSpec:');
     const built = buildBrief(w.h.store, { line: out.brief });
@@ -247,10 +244,10 @@ describe('the code-made floor, kept as the spec (own calls on)', () => {
   });
 
   it.each([
-    { kind: 'legacy', writer: 'Writer: worker', submit: (brief: string) => brief, fresh: [], race: null },
-    { kind: 'fix', writer: 'Writer: worker 7', submit: (brief: string) => fixLineOf({ id: '7', brief }, [{ path: 'src/todo.ts', line: 1, severity: 'must-fix', claim: 'the list is lost on reload' }]), fresh: ['have a test that failed before the fix and passes after it'], race: null },
-    { kind: 'race', writer: 'Writer: worker 7', submit: (brief: string) => `${brief}\nRace r1 · attempt 2 of 2 · scripted`, fresh: [], race: 'r1' },
-  ])('writes the floor again over a carried $kind spec without losing its code-made lines', async ({ writer, submit, fresh, race }) => {
+    { kind: 'legacy', writer: 'Writer: worker', submit: (brief: string) => brief, race: null },
+    { kind: 'fix', writer: 'Writer: worker 7', submit: (brief: string) => fixLineOf({ id: '7', brief }, [{ path: 'src/todo.ts', line: 1, severity: 'must-fix', claim: 'the list is lost on reload' }]), race: null },
+    { kind: 'race', writer: 'Writer: worker 7', submit: (brief: string) => `${brief}\nRace r1 · attempt 2 of 2 · scripted`, race: 'r1' },
+  ])('writes the floor again over a carried $kind spec, keeping the owner’s lines and adding none of its own', async ({ writer, submit, race }) => {
     const w = world('off');
     const correction = 'a todo app keeps its list across a reload';
     w.h.store.insertMemory({ text: correction, kind: 'feedback', source: 'tool:t1', provenance: 'user', repo });
@@ -291,14 +288,10 @@ Evidence: report every Accept and Omission line with the command you ran to prov
       'Tests first: tests are in src/todo.test.ts; leave them unchanged',
       'Evidence: run the checks your change needs',
     ]) expect(out.brief).toContain(kept);
-    for (const dropped of ['src/vanished.ts', 'src/old.ts', 'the router', 'build an unasked feature', 'keep a model omission', 'oldSignature()', 'a model-made path']) expect(out.brief).not.toContain(dropped);
-    expect(parseSpec(out.brief)?.omissions.map((a) => a.shall)).toContain(correction);
-    // The floor written again adds its shape's own line, a fix's failing test, and no usual line the words never asked
-    // for (decision 26); the carried type line below is a contract already handed over, and stays.
-    const shalls = parseSpec(out.brief)?.omissions.map((a) => a.shall) ?? [];
-    expect(shalls.filter((s) => ['have a test that failed before the fix and passes after it', 'validate it and refuse what it cannot use'].includes(s))).toEqual(fresh);
-    expect(splitSpec(out.brief).spec).toContain('Omission: WHEN a value crosses the new boundary, THE SYSTEM SHALL carry a type, never `any`');
-    expect(splitSpec(out.brief).spec).toContain('Omission: WHEN this task is done, THE SYSTEM SHALL preserve chromatic fidelity');
+    // A carried line Briefy once wrote for the kind of task (the type line) goes with the template it came from.
+    for (const dropped of ['src/vanished.ts', 'src/old.ts', 'the router', 'build an unasked feature', 'keep a model omission', 'oldSignature()', 'a model-made path', 'carry a type']) expect(out.brief).not.toContain(dropped);
+    // The floor written again keeps the owner's two corrections and adds no line of its own, a fix's included.
+    expect(parseSpec(out.brief)?.omissions.map((a) => a.shall)).toEqual([correction, 'preserve chromatic fidelity']);
     expect(buildBrief(w.h.store, { line: out.brief }).droppedItems['spec']).toEqual([]);
     madeNoCalls(w);
     expect(parseSpec(out.brief)?.writer).toBeUndefined();
@@ -358,7 +351,7 @@ Race r1 · attempt 2 of 2 · scripted
     const w = world('off');
     // The old compiler still expands trivial tasks; only their coverage pass and omission list are absent.
     const compile = createCompiler({ ...w.h, repo, config: () => ownCallsKept(DEFAULT_CONFIG, repo, 'off'), rungs: w.rungs, nobodyAsked: () => false, judge: arbiterOn(sizing('trivial')) });
-    const baseline = 'Add a todo app in src/todo.ts\nConstraint: only touch src/todo.ts\nDone when: keep the public API\nSpec:\nSize: trivial\nLegs: ~4 of 12 legs, inside the 8-leg two-thirds mark, so one task fits: 1 change, 1 file (src/todo.ts), 0 call sites; no task here stopped at its cap on a file it names — 4 legs a change assumed\nScope: src/todo.ts\nOut of scope: the router\nAccept: WHEN this task is done, THE SYSTEM SHALL keep the public API\nAccept: WHEN a todo is added, THE SYSTEM SHALL show it in the list\nInterface: addTodo(text: string): Todo\nDropped: Scope src/todo.test.ts — no such path in the repo\nDropped: Follow src/widgets/HotDog.ts — no such path in the repo\nEvidence: run the checks your change needs; Briefy reruns the repo’s checks itself, so copy no output. In done_when list only the Accept and Omission lines you did not meet (`met: false`) or that do not apply (`applies: false`, never ticked; those Omission lines share one entry), each with why in evidence. Restate every Assumed and Answered line in decisions.';
+    const baseline = 'Add a todo app in src/todo.ts\nConstraint: only touch src/todo.ts\nDone when: keep the public API\nSpec:\nSize: trivial\nScope: src/todo.ts\nOut of scope: the router\nAccept: WHEN this task is done, THE SYSTEM SHALL keep the public API\nAccept: WHEN a todo is added, THE SYSTEM SHALL show it in the list\nInterface: addTodo(text: string): Todo\nDropped: Scope src/todo.test.ts — no such path in the repo\nDropped: Follow src/widgets/HotDog.ts — no such path in the repo\nEvidence: run the checks your change needs; Briefy reruns the repo’s checks itself, so copy no output. In done_when list only the Accept and Omission lines you did not meet (`met: false`) or that do not apply (`applies: false`, never ticked; those Omission lines share one entry), each with why in evidence. Restate every Assumed and Answered line in decisions.';
     const out = await compile(ask);
     expect(out).toEqual({ brief: baseline, refused: '' });
     // Re-recorded after the intentional standing rule directing worker research, plans, handoffs, deferrals and
@@ -370,7 +363,8 @@ Race r1 · attempt 2 of 2 · scripted
     // is and its finished parts on disk, and need not run git add or git commit. Again after how Briefy sized the work left
     // the worker's copy of the spec (2026-11-24): a worker read "0 call sites" as its scope. Again after a brief said
     // what it cut for size (2026-12-05). Again after every committer was asked to declare a check where none proves its
-    // change, since Briefy guesses none (2026-12-12).
+    // change, since Briefy guesses none (2026-12-12). The Legs line left the row too (no leg guess is made); the brief
+    // never carried it, so these bytes did not move for it.
     expect(hashOf(buildBrief(w.h.store, { line: out.brief }).text)).toBe('e80579f4c99d56ca219386d26474ce79a4e57bb1fd09f504ffbc0164cdf78bdc');
     // A folder that never said takes the default — own calls on (the owner's decision 1, 2026-11-16) — not this baseline.
     const defaultCompile = createCompiler({ ...w.h, repo, rungs: w.rungs, nobodyAsked: () => false, judge: arbiterOn(sizing('trivial')) });
@@ -387,7 +381,7 @@ describe('a task line, compiled into a spec', () => {
     expect(spec.outOfScope).toEqual(['the router']);
     expect(spec.acceptance.map((a) => a.shall)).toContain('show it in the list'); // acceptance
     expect(brief).not.toContain('Check: '); // …as prose: the repo's checks are the gate, never a line's own command
-    expect(spec.omissions.length).toBeGreaterThan(0); // the omission list
+    expect(spec.omissions).toEqual([]); // the omission list: none of Briefy's own, where the owner made no correction
     expect(spec.interfaces).toEqual(['addTodo(text: string): Todo']); // interfaces
     expect(spec.assumptions).toEqual([]); // nothing was unsettled
     expect(brief).toContain('Evidence: '); // the evidence contract
@@ -413,16 +407,6 @@ describe('a task line, compiled into a spec', () => {
     expect(splitSpec(brief).line).toBe(TODO);
     expect(splitSpec(withSpec(TODO, spec)).spec).toBe(renderSpec(spec));
     expect(parseBriefLine(withSpec(TODO, spec))).toEqual(parseBriefLine(TODO));
-  });
-
-  // The owner, 2026-10-15: #250, #316 and #321 each ran 13 legs against the 12-leg cap. The spec says what it read.
-  it('says how many of this repo’s legs it should take, and on what evidence one task fits', async () => {
-    const { brief, spec } = await compiled({ answers: [EXPANSION, COVERAGE] });
-    expect(spec.legs).toContain(`of ${String(KILL.maxLegs)} legs, inside the 8-leg two-thirds mark, so one task fits: 1 change`);
-    expect(spec.legs).toContain('assumed');
-    expect(brief.split('\n')).toContain(`Legs: ${spec.legs ?? ''}`);
-    // The mark is the cap's, so a smaller cap reads the same brief as past it.
-    expect((await compiled({ answers: [EXPANSION, COVERAGE], legs: 3 })).spec.legs).toContain('of 3 legs, past the 2-leg two-thirds mark');
   });
 
   it('reads past the `Check:` line a brief compiled before checks left the spec still carries', () => {
@@ -543,11 +527,10 @@ describe('a line the model wrote is prose, never a command', () => {
 });
 
 describe('the omission list', () => {
-  it('is the owner’s own corrections first, then the template — never a lesson a worker wrote (row 5)', () => {
-    const lines = omissionsFor({ shape: 'implement', feedback: ['never use any'] });
-    expect(lines.map((a) => a.shall)[0]).toBe('never use any');
-    expect(lines.slice(1).map((a) => a.shall)).toContain('render an empty state, never a blank screen or an empty array shown as an error');
-    expect(lines.length).toBeLessThanOrEqual(SPEC.omissions);
+  it('is the owner’s own corrections and nothing else — no template, never a lesson a worker wrote (row 5)', () => {
+    const feedback = Array.from({ length: SPEC.omissions + 2 }, (_, i) => `never use any ${String(i)}`);
+    const lines = floorSpec({ line: 'add a todo page with an empty state', mode: 'implement', size: 'large', doneWhen: [], checks: [], feedback, lessons: ['a worker lesson'] }).omissions;
+    expect(lines.map((a) => a.shall)).toEqual(feedback.slice(0, SPEC.omissions));
   });
 
   // #77 was told to satisfy "`git fsck --lost-found` is not read-only" — a #76 lesson — as an acceptance line
@@ -644,31 +627,22 @@ describe('the omission list', () => {
   });
 
   // Task row 37: every page task of one goal took "one line of the docs", and their READMEs conflicted on landing.
-  it('leaves a goal’s shared docs to the goal: no docs line, and the docs out of scope, said why', () => {
+  it('leaves a goal’s shared docs to the goal: the docs out of scope, said why', () => {
     const line = { line: 'build the users page and say so in the README', mode: 'implement', size: 'large', doneWhen: [], checks: [], feedback: [], lessons: [] } as const;
     const alone = floorSpec(line);
     const sibling = floorSpec({ ...line, inGoal: true });
-    expect(alone.omissions.map((a) => a.shall)).toContain('say so in one line of the docs');
-    expect(alone.outOfScope).toEqual([]);
-    expect(sibling.omissions.map((a) => a.shall)).not.toContain('say so in one line of the docs');
-    expect(sibling.omissions.length).toBe(alone.omissions.length - 1);
+    expect([alone.outOfScope, alone.omissions, sibling.omissions]).toEqual([[], [], []]);
     expect(renderSpec(sibling)).toContain(`Out of scope: ${GOAL_DOCS}`);
   });
 
   // Decision 26 (2026-11-16): on the 16 November bench the docs line alone sent workers hunting for docs to edit, 23
-  // calls and 1.10M tokens. A usual line goes in only where the request's own words ask for it; a fix's failing test
-  // first is the fix's own shape and stays, and a line that is in is still marked usual for the reviewer (decision 21).
-  it('puts a usual line in only where the request’s own words ask for it, and keeps a fix’s test', () => {
+  // calls and 1.10M tokens. No line is written from the request's words or its kind: a fix gets no test line either.
+  it('writes no line of its own from the request’s words, a fix’s included', () => {
     const floor = (line: string): Spec => floorSpec({ line, mode: 'implement', size: 'large', doneWhen: parseBriefLine(line).doneWhen, checks: [], feedback: [], lessons: [] });
-    const shalls = (line: string): readonly string[] => floor(line).omissions.map((a) => a.shall);
-    const docs = (line: string): number => shalls(line).filter((s) => s === 'say so in one line of the docs').length;
-    expect(docs('add a --json flag to the export command')).toBe(0);
-    expect(docs('add a --json flag to the export command and say so in the README')).toBe(1);
-    // The done-when Briefy writes where nobody typed one ("existing tests still pass") asks for no new test.
-    expect(shalls(briefLine(compileIntent('add a --json flag to the export command')))).toEqual([]);
-    expect(shalls('add a --json flag to the export command with a test')).toEqual(['have a test covering the path it added']);
-    expect(shalls('fix the crash when the export command is given no rows')).toEqual(['have a test that failed before the fix and passes after it']);
-    expect(reviewedSpec(renderSpec(floor('add a --json flag to the export command and say so in the README')), [])).toContain('THE SYSTEM SHALL say so in one line of the docs [usual line]');
+    for (const line of ['add a --json flag to the export command and say so in the README', 'add a --json flag to the export command with a test', 'fix the crash when the export command is given no rows', briefLine(compileIntent('add a --json flag to the export command'))]) {
+      expect([floor(line).omissions, floor(line).acceptance], line).toEqual([[], []]);
+    }
+    expect(reviewedSpec(renderSpec(floor('add a --json flag and say so in the README')), [])).not.toContain('[usual line]');
   });
 
   // A worker took "0 call sites", a count of the citations in its request, for its scope (2026-11-24).
@@ -699,12 +673,6 @@ describe('the omission list', () => {
     expect(task).toContain(S41);
     expect(task).not.toContain('load is over 12');
   });
-
-  it('is the failing test for a fix, and the untouched suite for a refactor', () => {
-    const shall = (shape: 'fix' | 'refactor'): readonly string[] => omissionsFor({ shape, feedback: [] }).map((a) => a.shall);
-    expect(shall('fix')).toEqual(['have a test that failed before the fix and passes after it']);
-    expect(shall('refactor')).toEqual(['leave the existing tests unchanged and passing']);
-  });
 });
 
 describe('the judge sizes the line before it is expanded (fix 3)', () => {
@@ -722,19 +690,17 @@ describe('the judge sizes the line before it is expanded (fix 3)', () => {
     expect(off.sizeCalls[0]?.slice(1)).toEqual([ARBITER.outputTokens, ARBITER.ms]);
   });
 
+  // No word count, object or line count sizes a task: with own calls on every one is small, a 400-word brief included.
   it.each([
-    ['add an MIT LICENSE', 'trivial'],
-    ['fix src/todo.ts', 'small'],
-    ['Fix src/todo.ts\nAdd a pane in src/pane.ts\nMove the router in src/router.ts', 'small'],
-    [`Fix src/todo.ts so every row keeps its order. ${'Keep each existing caller of the row reading it as it does today. '.repeat(30)}`, 'large'],
-  ] as const)('sizes a brief by its own words with zero size calls when on (%#)', async (line, size) => {
+    'add an MIT LICENSE',
+    'fix src/todo.ts',
+    'Fix src/todo.ts\nAdd a pane in src/pane.ts\nMove the router in src/router.ts',
+    `Fix src/todo.ts so every row keeps its order. ${'Keep each existing caller of the row reading it as it does today. '.repeat(30)}`,
+  ])('files every brief small with zero size calls when on (%#)', async (line) => {
     const out = await compiled({ answers: [EXPANSION, COVERAGE], files: RUNNER, line, ownCalls: 'on', size: 'large', nothing: 'this stub must never decide' });
     expect(out.sizeCalls).toHaveLength(0);
-    expect(out.spec.size).toBe(size);
     const event = out.h.seen.find((e) => e.type === 'task.compiled');
-    expect(event?.type === 'task.compiled' && event.size).toBe(size);
-    expect(out.spec.testsFirst).toBe(size !== 'trivial');
-    expect(out.spec.omissions.length === 0).toBe(size === 'trivial');
+    expect([out.spec.size, event?.type === 'task.compiled' && event.size, out.spec.testsFirst, out.spec.omissions]).toEqual(['small', 'small', true, []]);
   });
 
   it('lets an enabled line with nothing to do reach its worker rather than the size judge’s drop path', async () => {
@@ -753,18 +719,6 @@ describe('the judge sizes the line before it is expanded (fix 3)', () => {
     expect([out.sizeCalls.length, out.caps.length, out.h.seen.filter((e) => e.type === 'task.compiled').length]).toEqual([0, 0, 0]);
   });
 
-  it('keeps size and Legs on one estimate, made when the floor is written', async () => {
-    const out = await ran({ answers: [EXPANSION, COVERAGE], ownCalls: 'on', line: 'tidy src/todo.ts and src/router.ts', size: 'small', capStop: true });
-    out.h.store.updateTask('316', { summary: 'finished after resuming' });
-    const spec = parseSpec(out.brief);
-    expect(out.sizeCalls).toHaveLength(0);
-    // A short brief is small by its words; the Legs line reads the one estimate made with it.
-    expect(spec?.size).toBe('small');
-    expect(spec?.legs).toContain('~13 of 12 legs');
-    expect(spec?.legs).toContain('#316 stopped at its cap');
-    expect(out.h.store.task('316')).toMatchObject({ ok: true, value: { summary: 'finished after resuming' } });
-  });
-
   it('a trivial line gets the floor and nothing over it: no coverage pass, no omission list, no tests first', async () => {
     const { brief, spec, caps } = await compiled({ answers: [EXPANSION, COVERAGE], files: RUNNER, size: 'trivial' });
     expect(spec.size).toBe('trivial');
@@ -781,7 +735,7 @@ describe('the judge sizes the line before it is expanded (fix 3)', () => {
       const { brief, spec, caps } = await compiled({ answers: [EXPANSION, COVERAGE], files: RUNNER, size, line: ASKS });
       expect(spec.size).toBe(size);
       expect(caps).toEqual([SPEC.maxOutputTokens, SPEC.coverageTokens]);
-      expect(spec.omissions.length).toBeGreaterThan(0);
+      expect(spec.omissions).toEqual([]);
       expect(brief).toContain('Tests first: ');
     }
   });
@@ -999,55 +953,23 @@ const BARE = JSON.stringify({ files: [], accept: [{ when: 'the file is added', s
 /** …and one whose scope forbids exactly what #1's did. */
 const SCOPED = JSON.stringify({ files: ['src/todo.ts'], out_of_scope: ['slugify implementation changes'], accept: [{ when: 'a todo is added', shall: 'show it in the list' }], questions: [] });
 
-describe('template omissions never widen the ask (T59)', () => {
+describe('no omission widens the ask (T59)', () => {
   // #1: *"add a test file for slugify"* came back with `slugify(123)` throwing a TypeError, a README line and a
-  // second test file. The six template omissions were the whole of why: the tester wrote them as failing tests
-  // and the builder had to make them pass.
-  it('gives a line whose object is a test file no code omissions and no tester', async () => {
-    const { spec, brief } = await compiled({ answers: [BARE, COVERAGE], files: RUNNER, size: 'large', line: TEST_FILE });
-    expect({ omissions: spec.omissions.length, tester: spec.testsFirst, told: brief.includes('Tests first: ') }).toEqual({ omissions: 0, tester: false, told: false });
+  // second test file: the six template omissions were the whole of why. No template is written now, for any line,
+  // and no object of the line caps the judge's size.
+  it.each([TEST_FILE, LICENCE, `${HELPER}, with a test`])('gives “%s” no omissions, and the judge’s size stands', async (line) => {
+    const { spec, brief, caps } = await compiled({ answers: [BARE, COVERAGE], files: RUNNER, size: 'large', line });
+    // An implement task in a repo with a test runner gets its tester, whatever file its line names.
+    expect({ size: spec.size, omissions: spec.omissions, tester: spec.testsFirst, told: brief.includes('Tests first: '), caps }).toEqual({ size: 'large', omissions: [], tester: true, told: true, caps: [SPEC.maxOutputTokens, SPEC.coverageTokens] });
     expect(spec.acceptance.map((a) => a.shall)).toContain('cover the documented cases'); // the ask itself stands
   });
 
-  // #3: *"add an MIT LICENSE"* was sized `large` — thirteen acceptance lines, a tester on its own model and a
-  // 48-line test pinning the licence byte for byte.
-  it('gives a licence line none either, and never lets the judge read it as large', async () => {
-    const { spec, caps } = await compiled({ answers: [BARE, COVERAGE], files: RUNNER, size: 'large', line: LICENCE });
-    expect(spec.size).toBe('trivial');
-    expect(spec.omissions).toEqual([]);
-    expect(spec.testsFirst).toBe(false);
-    expect(caps).toEqual([SPEC.maxOutputTokens]); // …and no coverage pass: there is nothing to leave out
-  });
-
-  // The control, and the reason the reading is of the object rather than of the verb: an ordinary implement line
-  // still gets the template — each usual line its own words ask for (decision 26) — where the test file's line above,
-  // which says "test" too, gets none.
-  it('gives a helper with a cli the whole spec, the usual line it asks for included', async () => {
-    const { spec, brief } = await compiled({ answers: [BARE, COVERAGE], files: RUNNER, size: 'large', line: `${HELPER}, with a test` });
-    expect(spec.size).toBe('large');
-    expect(spec.omissions.map((a) => a.shall)).toEqual(['have a test covering the path it added']);
-    expect(spec.testsFirst).toBe(true);
-    expect(brief).toContain('Tests first: ');
-  });
-
   // Row 2. #1's own spec said *Out of scope: slugify implementation changes*, and the builder wrote a decision
-  // re-reading that line to get past it — because the omission list asked for what the scope forbade.
-  it('drops an omission the scope forbids, and says in the brief which line forbade it', async () => {
+  // re-reading that line to get past it, because the omission list asked for what the scope forbade.
+  it('drops nothing for a scope that forbids a kind of work: no line of Briefy’s own is there to drop', async () => {
     const { spec, brief } = await compiled({ answers: [SCOPED, '{}'], files: RUNNER, size: 'large', line: ASKS });
-    const shalls = spec.omissions.map((a) => a.shall);
-    expect(shalls).not.toContain('validate it and refuse what it cannot use');
-    expect(shalls).not.toContain('carry a type, never `any`');
-    expect(shalls).toContain('say so in one line of the docs'); // what the scope says nothing about stands
-    expect(spec.dropped).toContain('validate it and refuse what it cannot use — out of scope: slugify implementation changes');
-    expect(brief).toContain('Dropped: validate it and refuse what it cannot use — out of scope: ');
+    expect([spec.omissions, spec.dropped, brief.includes('Dropped: ')]).toEqual([[], [], false]);
     expect(parseSpec(renderSpec(spec))).toEqual(spec); // and it round-trips, like every other line of the grammar
-  });
-
-  it('leaves the list whole where the scope forbids none of it', async () => {
-    const { spec, brief } = await compiled({ answers: [EXPANSION, COVERAGE], files: RUNNER, size: 'large', line: ASKS });
-    expect(spec.dropped).toEqual([]);
-    expect(brief).not.toContain('Dropped: ');
-    expect(spec.omissions.length).toBeGreaterThan(0);
   });
 });
 

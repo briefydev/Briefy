@@ -390,7 +390,9 @@ describe('the planner’s prompt', () => {
     expect(result.prompt).toContain('answer {"tasks":[]} if nothing remains');
   });
 
-  it.each((['answered', 'failed', 'empty'] as const).flatMap((answer) => (['off', 'on'] as const).map((word) => ({ answer, word }))))('scopes an investigation and expands finding carries on the first follow-up answer, initial $answer, own calls $word (S256)', async ({ answer, word }) => {
+  // The planner names the investigation. One that did not answer leaves one implement task (no mode is read off the
+  // goal's words: `goal-planning.ts initialGoalPlan`), so this flow starts only from a plan that said `investigate`.
+  it.each(['off', 'on'] as const)('scopes an investigation and expands finding carries on the first follow-up answer, own calls %s (S256)', async (word) => {
     const h = bootHarness();
     const rule = 'If load is over 12, wait before a test run.';
     const literal = 'add receiving coverage before retiring standalone executions';
@@ -398,8 +400,7 @@ describe('the planner’s prompt', () => {
     const report = emptyReport({ summary: 'Rows A and C can be built; row B conflicts', notes: 'Split row A receiving coverage from row C standalone retirement.', findings: [...FINDINGS] });
     const initial = JSON.stringify({ tasks: [{ line: 'Investigate which prune rows can be built and how to split them', mode: 'investigate', carries: ['add receiving coverage before retiring standalone executions', 'receiving tests pass and standalone runs are retired'] }] });
     const split = JSON.stringify({ tasks: [{ line: 'Build row A receiving coverage', files: ['src/evals/sets/e44.jsonl'], carries: ['F1', literal, 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8'], rules: [rule], adapter: null }, { line: 'Retire row C standalone executions after row A is reviewed and landed', depends_on: [0] }] });
-    const first = answer === 'empty' ? '{"tasks":[]}' : initial;
-    const source = replyingPlanner(h, { word, answers: answer === 'failed' ? [split] : [first, split], ...(answer === 'failed' ? { firstError: 'the planner could not answer' } : {}) });
+    const source = replyingPlanner(h, { word, answers: [initial, split] });
     const { session: s, investigation } = await startInvestigation(h, source.planner, goal);
     try {
       const { taskId: investigationId, line: brief } = investigation;
@@ -501,13 +502,13 @@ describe('the planner’s prompt', () => {
   });
 
   // The owner, 2026-10-15: #250, #316 and #321 were each one task, and each ran 13 legs against the 12-leg cap.
-  it('budgets each task to two thirds of this repo’s leg cap, beside the goal’s size and the evidence for it', async () => {
+  // The leg cap is a fact the planner is told; no size of the goal is guessed from its words beside it.
+  it('budgets each task to two thirds of this repo’s leg cap, and writes no size of its own for the goal', async () => {
     let prompt = '';
     const planner = createPlanner({ once: (p) => { prompt = p; return Promise.resolve(ok(PLAN)); }, store: freshStore(), repo: '', legs: () => 6 });
     await planner('build an admin dashboard');
     expect(prompt).toContain('Each task must finish inside 4 of the 6 legs a task may take');
-    expect(prompt).toMatch(/^Size: ~\d+ of 6 legs/mu);
-    expect(prompt).toContain('assumed');
+    expect([/^Size: /mu.test(prompt), prompt.includes('assumed')]).toEqual([false, false]);
     expect(await asked('high')).toContain('inside 8 of the 12 legs');
   });
 
@@ -522,11 +523,10 @@ describe('the planner’s prompt', () => {
   });
 
   // Task #445's probe: what changes from one goal to the next goes after what does not, so plans share a prefix.
-  it('puts the project before the board, and the board before the goal and its size', async () => {
+  it('puts the project before the board, and the board before the goal', async () => {
     const prompt = await asked('high');
     expect(prompt.indexOf('Project:\n')).toBeLessThan(prompt.indexOf('Already running:\n'));
     expect(prompt.indexOf('Already running:\n')).toBeLessThan(prompt.indexOf('Goal: build an admin dashboard'));
-    expect(prompt.indexOf('Goal: ')).toBeLessThan(prompt.indexOf('Size: '));
   });
 
   // g165, 2026-10-22: ~7,606 tokens refused against 7,303; the rules and card consumed the changing-input room.
@@ -1211,7 +1211,7 @@ describe('a plan that carries the goal', () => {
     expect(prompt).toContain('Include every specification this task builds and all applicable shared requirements, including constraints and acceptance checks.');
     expect(prompt).toContain('original line breaks, indentation and quoted whitespace');
     expect(prompt).toContain('The Goal and owner sections supply the words carries may copy.');
-    expect(prompt).toContain('The Project card, planning rules, repo map, size and already-running board are context, never goal words.');
+    expect(prompt).toContain('The Project card, planning rules, repo map, measured lengths and already-running board are context, never goal words.');
     expect(prompt).toContain('never put them in the line or in carries');
     expect(prompt).toContain('"after X is reviewed and landed", "uses X\'s result"');
     expect(prompt).toContain('"carries":[],"rules":[]');

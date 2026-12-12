@@ -428,7 +428,7 @@ const EMPTY_BRANCH = 'nothing was committed — the branch is exactly its base';
 /** Commits that come to no change. Their count is left out: a worker that takes its work out once more is one failure
  *  twice, so one retry (`arbiter.ts mayRetry`), and an undo that was asked for ends the way `recourse.ts` reads. */
 const NO_CHANGE = 'no change was committed — the branch has commits, and every file is as its base has it';
-const UNDONE = 'where taking the change out is what was asked, commit nothing more and report no changes, its summary beginning `Nothing to do: ` and why';
+const UNDONE = 'where taking the change out is what was asked, commit nothing more and report no changes, its summary saying why';
 
 /** The two ways a branch can hold nothing beyond its base: with a report that claims changes anyway, and honestly. Both
  *  are a refusal, and the sentence says which one it is rather than accusing every empty branch of lying. `count`: its

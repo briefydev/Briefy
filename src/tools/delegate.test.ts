@@ -27,6 +27,14 @@ const filingOn = (h: ReturnType<typeof bootHarness>, join: typeof noTasks.join, 
   (task: string, options: Parameters<typeof delegated>[2] = {}): Promise<string> =>
     delegated({ ...h, cwd: repo, repo, tasks: { ...noTasks, join }, offer: () => Promise.resolve(err('no setup needed')) }, task, options);
 
+/** A real filing door on this checkout whose contract does not parse, so the task it files is parked, never started. */
+const parkedFiling = (h: ReturnType<typeof bootHarness>): { readonly file: (task: string, options?: Parameters<typeof delegated>[2]) => Promise<string>; readonly restore: () => void } => {
+  const git = vi.spyOn(worktree, 'gitIn').mockResolvedValue(ok('base'));
+  const contract = vi.spyOn(checks, 'declaredChecks').mockResolvedValue({ source: 'malformed', checks: [], note: 'Leave this filed task parked' });
+  const file = (task: string, options: Parameters<typeof delegated>[2] = {}): Promise<string> => delegated({ ...h, cwd: process.cwd(), repo: process.cwd(), tasks: noTasks, offer: () => Promise.resolve(err('no setup needed')) }, task, options);
+  return { file, restore: () => { contract.mockRestore(); git.mockRestore(); h.store.close(); } };
+};
+
 const said = async (line: string, o: { readonly goal: boolean; readonly mode?: Mode | undefined }): Promise<string> => {
   const filed = await delegate.invoke({ ...brief, ...o }, { ...toolCtx(), turnLine: line });
   return filed.ok ? String(filed.value) : `refused: ${filed.error}`;
@@ -213,9 +221,7 @@ describe('a line of several pieces goes out as one goal', () => {
   it.each(['Done means:', '## Done means', 'Done when:', 'Acceptance criteria:'])('keeps numbered checks under %s in one task', async (heading) => {
     const line = `Fix the filing parser\n${heading}\n1. A task is filed once\n2. Every acceptance check reaches its worker`;
     const h = bootHarness();
-    const git = vi.spyOn(worktree, 'gitIn').mockResolvedValue(ok('base'));
-    const contract = vi.spyOn(checks, 'declaredChecks').mockResolvedValue({ source: 'malformed', checks: [], note: 'Leave this filed task parked' });
-    const file = (task: string, options: Parameters<typeof delegated>[2] = {}): Promise<string> => delegated({ ...h, cwd: process.cwd(), repo: process.cwd(), tasks: noTasks, offer: () => Promise.resolve(err('no setup needed')) }, task, options);
+    const { file, restore } = parkedFiling(h);
     try {
       const result = await delegate.invoke({ task: line, goal: false, doneWhen: [], constraints: [] }, { ...toolCtx(process.cwd(), h), turnLine: line, file });
       expect(result.ok ? result.value : result.error).toContain('→ implement #1');
@@ -230,7 +236,20 @@ describe('a line of several pieces goes out as one goal', () => {
         brief: rows.value[0]?.brief,
         compiled: { task: 'Fix the filing parser', doneWhen: ['A task is filed once', 'Every acceptance check reaches its worker'] },
       });
-    } finally { contract.mockRestore(); git.mockRestore(); h.store.close(); }
+    } finally { restore(); }
+  });
+
+  // The owner's plan, wave 4: a call that names no mode files implement, whatever its words say, and its brief is the
+  // task as given — no template line and no done-when Briefy writes for it.
+  it('files a call with no mode as implement, its brief the task as given with no line added', async () => {
+    const line = 'Review the error paths and investigate why the parser drops a field';
+    const h = bootHarness();
+    const { file, restore } = parkedFiling(h);
+    try {
+      const result = await delegate.invoke({ task: line, goal: false, doneWhen: [], constraints: [] }, { ...toolCtx(process.cwd(), h), turnLine: line, file });
+      expect(result.ok ? result.value : result.error).toContain('→ implement #1');
+      expect(taskRows(h.store).map((r) => [r.mode, r.brief])).toEqual([['implement', line]]);
+    } finally { restore(); }
   });
 
   it('files a single piece of work as a task, and never counts a version or a lone number as a list', async () => {

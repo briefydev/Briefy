@@ -241,20 +241,18 @@ const timedOut = async (o: Deps, p: Task, { v, report }: Refused): Promise<Next>
   }
 };
 
-/** Only an honest refusal of a branch with no change can hand a no-change intent back to the owner. Dirty trees and claimed
- *  changes still go to normal recourse, and a reason must contain a word of at least two letters. Read as one rule,
- *  never a list of separators: after `nothing to do`, everything that is not a letter or a digit is skipped, and
- *  every `here` with what follows it — so `Nothing to do  here`, `Nothing to do... here.` and `: +` carry no reason. */
-const NOT_A_WORD = /^[^\p{L}\p{N}]+/u;
-const HERES = /^(?:here\b[^\p{L}\p{N}]*)+/iu;
+/** **An honest empty branch**: the report claims no change, and the one check that refused it is `committed`, saying the
+ *  branch holds nothing. That is the worker's answer, whatever words its summary opens with — the first line of the summary
+ *  is what the note quotes. A claimed change, a dirty tree or any other red check goes to normal recourse. */
+const EMPTY = /^(?:nothing|no change) was committed —/u;
+const honestlyEmpty = (failed: readonly Check[]): boolean => failed.length > 0 && failed.every((c) => c.name === 'committed' && EMPTY.test(c.evidence));
 const noChangeReason = ({ v, report }: Refused): string | undefined => {
-  if (report.changes.length !== 0 || !v.checks.some((c) => c.name === 'committed' && !c.ok && /^(?:nothing|no change) was committed —/u.test(c.evidence))) return undefined;
-  const summary = report.summary.replace(/\s+/gu, ' ').trim();
-  const prefix = /^nothing to do\b/iu.exec(summary);
-  if (prefix === null) return undefined;
-  const reason = summary.slice(prefix[0].length).replace(NOT_A_WORD, '').replace(HERES, '').trim();
-  return /\p{L}{2,}/u.test(reason) ? reason : undefined;
+  const claimed = report.changes.length + (report.unheld?.length ?? 0);
+  if (claimed !== 0 || !honestlyEmpty(v.checks.filter((c) => !c.ok))) return undefined;
+  return report.summary.trim().split('\n')[0]?.trim() ?? '';
 };
+/** The note an honest empty branch ends with, quoting the worker's first line where it wrote one. */
+const noChangeNote = (why: string): string => (why === '' ? 'nothing to do here — finished with no change' : `nothing to do here: “${why}” — finished with no change`);
 
 /** A refusal whose red checks only ran past their time proved nothing either way: it goes to `timedOut`, not the judge. */
 const unprovedRefusal = (o: Deps, p: Task, refused: Refused): Promise<Next> | undefined => (lateOnly(refused.v) ? timedOut(o, p, refused) : undefined);
@@ -264,8 +262,8 @@ const unprovedRefusal = (o: Deps, p: Task, refused: Refused): Promise<Next> | un
 export const afterRefusal = async (o: Deps, p: Task, refused: Refused, l: Refusals): Promise<Next> => {
   const row = o.store.task(p.taskId); p = { ...p, taskAt: row.ok ? row.value?.at : undefined };
   const { v } = refused, why = ownCallsOr(o.config, o.repo) ? noChangeReason(refused) : undefined;
-  // The worker's own word that there is nothing to do ends the task as it said, a note on its row — never a pause.
-  if (why !== undefined) { o.bus.emit({ type: 'task.alert', taskId: p.taskId, kind: 'declared', detail: `nothing to do here: ${why} — finished with no change` }); return { outcome: ok(refused.report) }; }
+  // An honest empty branch ends the task with its report, a note on its row — never a pause.
+  if (why !== undefined) { o.bus.emit({ type: 'task.alert', taskId: p.taskId, kind: 'declared', detail: noChangeNote(why) }); return { outcome: ok(refused.report) }; }
   // Timeouts alone are no failure to judge, and a run again on them is not a round counted against the work. A scoped
   // check killed at its cap is one too (10-28/29: six holds "named no failing test file" on near runs killed at 5 min,
   // probed as failed tests): `Verification.timedOut` leaves it out, as nothing then proved the work, so it is read here.

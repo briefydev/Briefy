@@ -33,10 +33,6 @@ const corrections = await parseJsonl('src/evals/sets/e81.jsonl', minedRow.extend
   lineSource: z.string(),
 }));
 
-/** Words that ask for every one of Briefy's usual omission lines: a usual line goes in only where the request asks for
- *  it (decision 26), and these cases need the template contesting the cap beside the owner's corrections. */
-const ASKS_ALL = ', with its empty state, errors, invalid input, tests, docs and types';
-
 /** A harness with the loop running on it and every card answered the same way. */
 const looped = (answer: string): TestHarness => {
   const h = answering(bootHarness(), answer);
@@ -300,9 +296,10 @@ describe('a correction on one filing reaches the next filing’s brief (the item
     h.curator.propose({ text: 'remove this line', kind: 'feedback', tags: ['mode:implement', 'path:src/ui/editor.ts'], source: 'test' });
     const compile = createCompiler({ store: h.store, bus: h.bus, repo: dir, rungs: () => [], nobodyAsked: () => false, asker: h.asker });
     h.store.ensureTask('1', 'x', 'implement');
-    const { brief } = await compile({ taskId: '1', line: `widen the caret in src/ui/editor.ts${ASKS_ALL}`, mode: 'implement', cwd: dir, base: '' });
+    const { brief } = await compile({ taskId: '1', line: 'widen the caret in src/ui/editor.ts', mode: 'implement', cwd: dir, base: '' });
     const omissions = parseSpec(brief)?.omissions.map((o) => o.shall) ?? [];
-    expect(omissions).toHaveLength(SPEC.omissions);
+    // No template fills the list now: it holds the corrections carried, inside the cap, this file's first.
+    expect(omissions.length).toBeLessThanOrEqual(SPEC.omissions);
     expect(omissions[0]).toBe('remove this line');
   });
 });
@@ -333,13 +330,14 @@ describe('the 38 mined corrections (E81), with S9 and the omission budget contes
     expect(kept(h)).toContain(r.omission);
 
     // A different sentence leaves the tags and their ranking to carry the correction, rather than text recall.
-    const line = `the next change to ${r.paths.join(' ')}${ASKS_ALL}`;
+    const line = `the next change to ${r.paths.join(' ')}`;
     const taskId = `a${r.id}`;
     h.store.ensureTask(taskId, line, r.mode);
     const { brief } = await compile({ taskId, line, mode: 'implement', cwd: dir, base: '' });
     const omissions = parseSpec(brief)?.omissions.map((o) => o.shall) ?? [];
+    // The list holds the owner's corrections alone (no template fills it now), inside the cap.
     expect(omissions).toContain(r.omission);
-    expect(omissions).toHaveLength(SPEC.omissions);
+    expect(omissions.length).toBeLessThanOrEqual(SPEC.omissions);
   });
 });
 

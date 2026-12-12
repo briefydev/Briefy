@@ -26,7 +26,7 @@ import { createReview, fixesOf, type Review } from './review.js';
 import { reviewLineOf } from './review-session.js';
 import { captureReviewInput, referenceReviewInput } from './clean-review.js';
 import { fixLineOf, fixesIn, fixNotice, noFix } from './fix-line.js';
-import { omissionsFor, withSpec, type Spec } from './spec.js';
+import { withSpec, type Spec } from './spec.js';
 import { EVIDENCE_RULE } from '../core/worker-instructions.js';
 import { REVIEW } from '../core/budgets.js';
 import { DOCS_MARKER } from './goal-docs.js';
@@ -1680,11 +1680,11 @@ describe('one call with the diff on the other model (fix 4)', () => {
   const proving = (review: string, proof: (prompt: string) => string, asked: string[]): Rung => ({ name: 'plan-session:model-b', ask: (prompt) => { asked.push(prompt); return Promise.resolve(ok(prompt.startsWith(PROVER) ? proof(prompt) : review)); } });
   const mustFix = (claim: string): string => JSON.stringify({ findings: [{ path: 'README.md', line: 2, severity: 'must-fix', claim }] });
   const OPINION = '{"tests":[{"n":1,"not":"a missing test, not a defect"}]}';
-  /** One must-fix on a task of this spec shape, the prover answering its one ask by `proof`: what the verdict filed and
-   *  stored, and the ask the prover was given. */
+  /** One must-fix on a task of this kind, its spec carrying no omission of Briefy's own, the prover answering its one ask
+   *  by `proof`: what the verdict filed and stored, and the ask the prover was given. */
   const provedOn = async (shape: 'implement' | 'fix', claim: string, proof: (prompt: string) => string, told = '') => {
     const asked: string[] = [];
-    const brief = withSpec(`${shape === 'fix' ? 'fix' : 'add'} the README line${told}`, { ...SPEC, size: 'small', omissions: omissionsFor({ shape, feedback: [] }) });
+    const brief = withSpec(`${shape === 'fix' ? 'fix' : 'add'} the README line${told}`, { ...SPEC, size: 'small', omissions: [] });
     const { h, id, started, review } = await reviewedWith({ brief, rungs: [proving(mustFix(claim), proof, asked)] });
     review.stop();
     const proofs = asked.filter((p) => p.startsWith(PROVER));
@@ -1698,8 +1698,8 @@ describe('one call with the diff on the other model (fix 4)', () => {
   };
   it('a first verdict’s must-fix the prover calls a missing test files no fix and is kept set down', async () => {
     const r = await provedOn('implement', 'no test covers the added line', () => OPINION);
-    // The prover reads the request, Briefy's usual test line marked as not the owner's.
-    expect(r.proof).toContain('Omission: WHEN this task is done, THE SYSTEM SHALL have a test covering the path it added [usual line]');
+    // The prover reads the request as the owner gave it: no test line of Briefy's own is in it.
+    expect(r.proof).not.toContain('have a test covering the path it added');
     expect([r.started.length, r.fixes.length]).toEqual([0, 0]);
     expect(r.findings).toMatchObject([{ path: 'README.md', line: 2, severity: 'nit', claim: 'not a blocker, as it names no defect of behaviour (a missing test, not a defect) — no test covers the added line' }]);
     expect(r.h.seen.filter((e) => e.type === 'task.reviewed')).toMatchObject([{ blocking: 0, fixTaskId: '' }]);
@@ -1721,11 +1721,11 @@ describe('one call with the diff on the other model (fix 4)', () => {
     filedOne(r, 'the title changed');
   });
 
-  // The owner, 2026-12-05: a fix's "test that failed before" is Briefy's usual line, not the owner's words — unmet, a nit.
-  it('a missing fix test, one of Briefy’s usual lines, files no fix', async () => {
-    const usual = 'Omission: WHEN this task is done, THE SYSTEM SHALL have a test that failed before the fix and passes after it [usual line]';
+  // The owner, 2026-12-05: a fix's "test that failed before" is not the owner's words — unmet, a nit. The fix's brief
+  // carries no such line at all now.
+  it('a missing fix test, a line nobody asked for, files no fix', async () => {
     const r = await provedOn('fix', 'no test fails before the fix and passes after it', () => OPINION);
-    expect(r.proof.split('\n')).toContain(usual);
+    expect(r.proof).not.toContain('failed before the fix and passes after it [usual line]');
     expect([r.started.length, r.fixes.length]).toEqual([0, 0]);
     expect(r.findings).toMatchObject([{ severity: 'nit' }]);
   });
