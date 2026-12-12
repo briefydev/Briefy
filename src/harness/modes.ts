@@ -354,7 +354,7 @@ const linesHandedOn = (stage: string): readonly string[] => {
  *  ruling that cards it in every mode, the dial that may not silence it, the judge's row and the grant table —
  *  normalised here, inside it, for the reason `oneSpaced` gives (§25.73 row 3). Each caller hands it the command
  *  as it had it, newlines included, because a heredoc is only a heredoc before they are collapsed. */
-const runsFetched = (command: string): boolean => runsFetchedIn(asRun(command));
+export const runsFetched = (command: string): boolean => runsFetchedIn(asRun(command));
 /** A message is read as no line: `git commit -F - <<'EOF'` with a body that quotes `curl … | sh` runs nothing. */
 const runsFetchedIn = (command: string, nested = 0): boolean => {
   // The envelope is the command's own: a body read as a line of its own may be any language's text, and JavaScript's
@@ -512,11 +512,6 @@ export const reachesOutward = (req: PermissionRequest): boolean =>
   // A path outside the worktree is outward whatever the tool: full-auto auto-allowed it (M11.2, plan §0c).
   req.blastRadius.includes('OUTSIDE');
 
-/** A shell call that runs what it fetches (1.44): `runsFetched`, asked of a request. Not outward — nothing leaves —
- *  and so not folded into `reachesOutward`, whose readers (the secret floor, the allowlist) are about what goes
- *  out and would each be wrong about this. */
-export const runsWhatItFetches = (req: PermissionRequest): boolean => (req.tool === 'Bash' || req.tool === 'command') && runsFetched(commandOf(req));
-
 /** The profile bends the verdict: manual asks for every write, full-auto only refuses what policy refuses —
  *  except outward, and a fetch that is run, which no profile may turn into silence. */
 /** Plan mode is read-only whatever the task thinks it is: nothing is written and nothing is committed while a
@@ -556,9 +551,9 @@ const sessionAsked = (base: Ruling, req: PermissionRequest): boolean => base.ver
 const underAutoEdits = (base: Ruling, req: PermissionRequest): Ruling =>
   sessionAsked(base, req) || (base.verdict === 'ask' && base.scope && undoable(req)) ? { ...base, verdict: 'allow' } : base;
 
-/** full-auto asks only what goes outward, and a fetch that is run. */
+/** full-auto asks only what goes outward. A fetch that is run is an install, inside the jail like every other command. */
 const underFullAuto = (base: Ruling, req: PermissionRequest): Ruling =>
-  base.verdict === 'ask' && !reachesOutward(req) && !runsWhatItFetches(req) ? { ...base, verdict: 'allow' } : base;
+  base.verdict === 'ask' && !reachesOutward(req) ? { ...base, verdict: 'allow' } : base;
 
 /** `checks` reach the task's own mode and never the plan dial's: a check is run, and nothing runs while a plan is made. */
 export const rulingUnder = (profile: Profile, mode: Mode, req: PermissionRequest, checks: readonly CheckForms[] = []): Ruling => {

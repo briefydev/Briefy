@@ -376,12 +376,12 @@ describe('worker retirement races', () => {
     } finally { h.store.close(); }
   });
 
-  it.each(['stop', 'dirty checkout', 'committed checkout'] as const)('publishes no done after %s during worker close', async (change) => {
+  // A file left untracked after the checks changes nothing that lands, and never holds the work (`verify.ts` reads the tree first).
+  it.each(['stop', 'committed checkout'] as const)('publishes no done after %s during worker close', async (change) => {
     const h = await retiringTask();
     try {
       expect(h.seen).toEqual([]);
       if (change === 'stop') expect(h.runner.kill('7').ok).toBe(true);
-      else if (change === 'dirty checkout') await writeFile(join(h.path, 'late-output.txt'), 'unverified output');
       else await commitFiles(h.path, { 'late-output.txt': 'unverified output' }, 'Late worker output');
       await heldAfterClose(h, change === 'stop' ? { paused: 0, failed: 1 } : { paused: 1, failed: 0 });
       const row = taskIn(h.booted.store, '7');
@@ -520,10 +520,9 @@ describe('native completion retirement', () => {
     } finally { raw.close(); h.store.close(); }
   });
 
-  it.each(['request', 'artifact', 'stop'] as const)('refuses success when %s changes during retirement', async (change) => {
+  it.each(['request', 'stop'] as const)('refuses success when %s changes during retirement', async (change) => {
     const h = await nativeCompletionWork();
     if (change === 'request') h.bus.emit({ type: 'task.told', taskId: h.id, text: 'a revised request during retirement' });
-    if (change === 'artifact') await writeFile(join(h.dir, 'late-output.txt'), 'unverified late output');
     if (change === 'stop') {
       const row = valueOf(h.store.task(h.id));
       if (row === null) throw new Error('missing fixture task');
@@ -1342,13 +1341,14 @@ describe('durable task completion evidence', () => {
     h.store.close();
   });
 
-  it('refuses a moved or dirty revision, even an amend retaining the checked tree', async () => {
+  it('refuses a moved revision, even an amend retaining the checked tree, and never a file a check left behind', async () => {
     const h = await completionWork();
     gitSync(h.dir, ['commit', '-q', '--allow-empty', '-m', 'same tree, new revision']);
     expect(await recordCompletion({ store: h.store, cwd: h.dir, at: h.at }, h.report, { passed: true, checks: [GREEN] })).toEqual(err('completion revision changed during verification'));
     const at = valueOf(await beforeCompletion(h.store, h.id, h.dir));
-    await writeFile(join(h.dir, 'uncommitted.txt'), 'not checked');
-    expect(await recordCompletion({ store: h.store, cwd: h.dir, at }, h.report, { passed: true, checks: [GREEN] })).toEqual(err('completion revision changed during verification'));
+    // The verifier read the tree before its checks ran (`verify.ts`): what a check wrote after is not the work's.
+    await writeFile(join(h.dir, 'left-by-a-check.txt'), 'not the work');
+    expect((await recordCompletion({ store: h.store, cwd: h.dir, at }, h.report, { passed: true, checks: [GREEN] })).ok).toBe(true);
     h.store.close();
   });
 });

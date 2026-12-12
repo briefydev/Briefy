@@ -30,7 +30,8 @@ const proofSchema = z.object({
     reportOnly: z.literal(true).optional(),
     checks: z.array(z.object({ name: z.string(), ok: z.boolean(), evidence: z.string() }).loose()).optional(),
   }).nullable(),
-  judgment: z.object({ verdict: z.literal('met'), gap: z.string(), waivedParts: z.array(partWaiver).optional() }).nullable(),
+  /** `noted`: the judge did not find it met, or could not answer, and the goal finished with what it said as a note. */
+  judgment: z.object({ verdict: z.enum(['met', 'noted']), gap: z.string(), waivedParts: z.array(partWaiver).optional() }).nullable(),
 });
 export type GoalProof = z.infer<typeof proofSchema>;
 const keyOf = (body: string): string => `goal-completion:${hashOf(body)}`;

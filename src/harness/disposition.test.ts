@@ -441,17 +441,6 @@ const takenClear = async (s: Awaited<ReturnType<typeof fullAuto>>, id: string): 
   return [s.noted.get(id), s.h.seen.filter((e) => e.type === 'task.alert' && e.kind === 'no-take')];
 };
 
-/** A finished task reviewed clear, held — never merged — with `says` (of its id) in its hold. */
-const heldSaying = async (o: { readonly brief: string; readonly row: Parameters<typeof filedTask>[2]; readonly says: (id: string) => string; readonly dial?: () => Profile; readonly shadowed?: () => boolean }): Promise<void> => {
-  const { h, merged, cwd } = await fullAuto({ name: 'test', run: 'true' }, o.dial, o.shadowed);
-  const id = filedTask(h, o.brief, o.row);
-  await reviewedClear(h, id, cwd);
-  await vi.waitFor(() => {
-    expect(h.seen.some((e) => e.type === 'task.alert' && e.taskId === id && e.kind === 'no-take' && e.detail.includes(o.says(id)))).toBe(true);
-  });
-  expect(merged).toEqual([]);
-};
-
 // 2026-10-28: on a dial reading full-auto that shadow held, finished work waited for a /merge with no line anywhere.
 // The sixth walk, 2026-11-29: said as news too, the hold repeated the done line's `/merge N` — and from the second hold on,
 // cut to "not taken". It is written on each task's row, whole, and never said as news.
@@ -495,8 +484,13 @@ describe('a review on the writer’s own model', () => {
 });
 
 describe('a verdict no check ran', () => {
-  it('holds a zero-blocker event when a later review read nothing', async () => {
-    await heldSaying({ brief: 'the work, unread retry', row: { state: 'done', branch: 'briefy/task-unread', adapter: 'codex', model: 'm1', review: { state: 'failed', blocking: 0, other: 0, confidence: null, upTo: '' } }, says: () => 'not reviewed' });
+  // A review that read nothing is a note on the take, never a hold: only a red declared check stops work.
+  it('takes a zero-blocker event when a later review read nothing, said on its merge', async () => {
+    const { h, merged, cwd, noted } = await fullAuto({ name: 'test', run: 'true' });
+    const id = filedTask(h, 'the work, unread retry', { state: 'done', branch: 'briefy/task-unread', adapter: 'codex', model: 'm1', review: { state: 'failed', blocking: 0, other: 0, confidence: null, upTo: '' } });
+    await reviewedClear(h, id, cwd);
+    await vi.waitFor(() => { expect(merged).toEqual([id]); });
+    expect(noted.get(id)).toContain('not reviewed');
   });
 
   // Owner, 2026-12-05: a run that ran nothing is no red of the project's own check — a note on the merge, never a hold.

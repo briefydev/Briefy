@@ -163,6 +163,8 @@ describe('/merge on a dirty tree asks once, and the answer carries the merge', (
     const r = await merging('commit', { auto: true, dirt: (repo) => { writeFileSync(join(repo, 'WORK.md'), HALF); } });
     expect([r.cards, r.ok]).toEqual([[], false]);
     expect(r.said).toContain('the card offers');
+    // The refusal names what is in the way, as the card would.
+    expect(r.said).toContain('WORK.md is uncommitted in your checkout');
     expect(r.said).not.toContain('/commit');
     expect(readFileSync(join(r.repo, 'WORK.md'), 'utf8')).toBe(HALF);
   });

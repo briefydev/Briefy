@@ -144,7 +144,7 @@ describe('review recovery dispatch', () => {
     store.updateTask(fix, { branch: 'different-fix', base: 'later-fork' });
     const cut = afterRestart(store, bus, '', undefined);
     const rec = recovery(r.job);
-    goOn(cut, { ...rec.d, updated: [], dial: () => 'manual', resume: () => Promise.resolve(), review: (request) => recoverReviews(rec.d, request) });
+    goOn(cut, { ...rec.d, updated: [], resume: () => Promise.resolve(), review: (request) => recoverReviews(rec.d, request) });
     expect(rec.flight.reviewing(target)).toBe(true);
     expect(rec.flight.reviewing(fix)).toBe(true);
     await rec.drain();
@@ -309,7 +309,7 @@ describe('review recovery dispatch', () => {
     const result = recoverReviews(rec.d, target);
     expect(result).toEqual(err(`short job #${id} has an incomplete saved batch`));
     expect(pendingJob(row(r.h.store, id))).toBe(true);
-    goOn(cut, { ...rec.d, updated: [], dial: () => 'manual', resume: () => Promise.resolve(), review: () => result });
+    goOn(cut, { ...rec.d, updated: [], resume: () => Promise.resolve(), review: () => result });
     expect(r.h.seen.filter((e) => e.type === 'task.alert').map((e) => e.detail)).toContain(`short job recovery: short job #${id} has an incomplete saved batch`);
     vi.spyOn(r.h.store, 'tasks').mockReturnValue(err(new Error('cannot read pending reviews')));
     expect(recoverReviews(rec.d, target)).toEqual(err('cannot read pending reviews'));
@@ -318,7 +318,7 @@ describe('review recovery dispatch', () => {
   it('reports a thrown recovery dispatcher error without consuming the pending job', () => {
     const store = freshStore();
     const { bus, seen } = recording(store);
-    goOn({ cut: [], queued: [], reread: ['7'] }, { store, bus, updated: [], dial: () => 'manual', resume: () => Promise.resolve(), review: () => { throw new Error('start refused'); } });
+    goOn({ cut: [], queued: [], reread: ['7'] }, { store, bus, updated: [], resume: () => Promise.resolve(), review: () => { throw new Error('start refused'); } });
     expect(seen.filter((e) => e.type === 'task.alert').map((e) => e.detail)).toEqual(['short job recovery: start refused']);
     store.close();
   });

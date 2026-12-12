@@ -7,7 +7,7 @@ import { parsePlan, type Plan } from '../core/goal.js';
 import { err, ok } from '../core/result.js';
 import { afterRow, ASK_AGAIN, CANNOT_GO_ON, CORRECTION_HELD, FOR_AN_UPDATE, goOnWithout } from '../core/words.js';
 import { waitFor } from '../core/wait.js';
-import { goalIn, taskIn, type TaskPatch } from '../memory/store.js';
+import { taskIn, type TaskPatch } from '../memory/store.js';
 import { emptyCheckpoint } from '../workers/report.js';
 import { approveGoal } from './accepted-goal-fixture.js';
 import { removeRow } from './crew.js';
@@ -153,9 +153,9 @@ describe('a goal with nothing left but paused tasks', () => {
     waiting(h, ON_SECOND);
     ends(h, '2', 'killed by you while paused');
     await idle(s);
-    // Nothing is left to wait on: it is judged as it stands, as a goal whose tasks you stopped always was.
-    expect([goalSummaryIn(h).startsWith('waiting on #'), h.seen.some((e) => e.type === 'goal.done')]).toEqual([false, false]);
-    expect(goalSummaryIn(h)).toContain('/recheck g1');
+    // Nothing is left to wait on: it is judged as it stands, and ends with what the judge said — never a wait on it.
+    expect([goalSummaryIn(h).startsWith('waiting on #'), h.seen.some((e) => e.type === 'goal.done' && e.state === 'done'), goalStateIn(h)]).toEqual([false, false, 'failed']);
+    expect(goalSummaryIn(h)).toContain('no current completion evidence');
     s.goals.stop();
   });
 
@@ -481,11 +481,11 @@ describe('what lifts a pause a card holds', () => {
 
 describe('a restart that cut a goal’s task', () => {
   /** What the boot does with the rows the last daemon left, in either order beside the goals it picks up. */
-  const boot = async (dial: 'full-auto' | 'auto-edits', goalsFirst: 'goals first' | 'goals last'): Promise<TestHarness> => {
+  const boot = async (goalsFirst: 'goals first' | 'goals last'): Promise<TestHarness> => {
     const { h } = filed(['add the login']);
     save(h, '1', { state: 'running', workerId: 'w1' });
     const cut = afterRestart(h.store, h.bus, '', undefined), s = goalRunnerOn(h, { plan: null, answer: null });
-    const on = (): void => { goOn(cut, { store: h.store, bus: h.bus, dial: () => dial, resume: (id) => Promise.resolve(requeue(h, id)), updated: [] }); };
+    const on = (): void => { goOn(cut, { store: h.store, bus: h.bus, resume: (id) => Promise.resolve(requeue(h, id)), updated: [] }); };
     if (goalsFirst === 'goals last') on();
     s.goals.resume();
     if (goalsFirst === 'goals first') on();
@@ -494,15 +494,9 @@ describe('a restart that cut a goal’s task', () => {
     return h;
   };
 
-  it.each(['goals first', 'goals last'] as const)('never says a goal waits on a task full-auto carries on at once (%s)', async (order) => {
-    const h = await boot('full-auto', order);
+  // A restart carries its cut tasks on by itself on every dial (`restart.ts goOn`), so no goal waits on one.
+  it.each(['goals first', 'goals last'] as const)('never says a goal waits on a task the restart carries on at once (%s)', async (order) => {
+    const h = await boot(order);
     expect([goalStateIn(h), taskIn(h.store, '1')?.state, waits(h), resumes(h)]).toEqual(['running', 'queued', [], 0]);
-  });
-
-  it('waits once on the task any other dial leaves to you', async () => {
-    const h = await boot('auto-edits', 'goals last');
-    waiting(h, 'waiting on #1: paused by a restart — /resume 1');
-    await booted(h);
-    expect([waits(h).length, goalIn(h.store, 'g1')?.state]).toEqual([1, 'awaiting']);
   });
 });

@@ -38,7 +38,6 @@ export const fakeCompletionTree = (scope?: { readonly cwd: '/stand-in' }): void 
   const length = 40;
   const revision = { head: 'a'.repeat(length), tree: 'b'.repeat(length) };
   vi.spyOn(completions, 'completionRevision').mockResolvedValue(ok(revision));
-  vi.spyOn(completions, 'completionTidy').mockResolvedValue(true);
   if (scope === undefined) return;
   const run = daemon.daemonGit;
   const command = ['rev-parse', 'HEAD', 'HEAD^{tree}'];

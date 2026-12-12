@@ -106,7 +106,6 @@ export type Disposition = { readonly stop: () => void };
  *  where only the task's own checks ran (`saysUngated`). **Nor one the judge took over red checks** (step 4, #179:
  *  full-auto merged a task whose `test` read ✗). Held only where the policy would otherwise take it. */
 const gateHold = (store: Store, taskId: string, o: { readonly queued: boolean }): string | null => {
-  if (taskIn(store, taskId)?.review?.state === 'failed') return REVIEW_UNREAD;
   const verdict = newestVerdict(store, taskId);
   // **A check that only ran past its time vouches nothing either way, and where the merge queue takes the merge its
   // whole-suite run is the vouching**: main moves only on its green, and a red sends the work back with its red lines
@@ -119,6 +118,9 @@ const gateHold = (store: Store, taskId: string, o: { readonly queued: boolean })
   return `nothing mechanical vouches for this diff: ${gate}, and the judge took it anyway — yours to /merge ${work} or /drop ${work}`;
 };
 const heldOn = (v: Verdict, hold: string | null): Verdict => (v.take && hold !== null ? { take: false, why: hold } : v);
+/** A review that did not read the change, or whose record no longer matches the work: a note on the take, never a hold. */
+const unreadNote = async (o: { readonly store: Store; readonly cwd: string }, row: TaskRow, e: Reviewed): Promise<string | null> => row.review?.state === 'failed' ? REVIEW_UNREAD : e.type === 'task.reviewed' && blockingOf(e) === 0 ? cachedCleanReviewHold(o.store, o.cwd, row, { claimed: true }) : null;
+const notesOf = (notes: readonly string[]): { readonly note?: string } => { const said = notes.filter((n) => n !== '').join(' · '); return said === '' ? {} : { note: said }; };
 
 /** What a review says of a task, as the disposition reads it. */
 type Reviewed = { readonly type: 'task.reviewed' | 'task.review-accepted'; readonly taskId: string; readonly adapter: string; readonly blockers: number; readonly blocking: number; readonly reviewTaskId: string; readonly fixTaskId: string; readonly inSession?: true | undefined };
@@ -304,8 +306,7 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
   /** The policy's verdict on `row` as `e` reviewed it, with the holds the policy's inputs do not carry. */
   const verdictOn = async (row: TaskRow, e: Reviewed): Promise<Verdict> => {
     const vouching = await vouchingFor(o.cwd, row.branch), ran = verdictGate(newestVerdict(o.store, row.id), onBaseOf(o.store, row.id));
-    const hold = gateHold(o.store, row.id, { queued: await queueTakes(row.id) }) ?? (e.type === 'task.reviewed' && blockingOf(e) === 0 ? await cachedCleanReviewHold(o.store, o.cwd, row, { claimed: true }) : null);
-    const wroteIt = ranOn(o.store, row);
+    const hold = gateHold(o.store, row.id, { queued: await queueTakes(row.id) }), unread = await unreadNote(o, row, e), wroteIt = ranOn(o.store, row);
     const input = {
       profile: o.profile(),
       state: row.state,
@@ -313,7 +314,7 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
       wroteIt,
       reviewedBy: reviewerIdentity(o.store, e.reviewTaskId, e.adapter),
       soleModel: soleModels(wroteIt, o.reviewerFor),
-      declaredChecks: vouching, ...(vouching === 0 ? { note: noChecks(row.landsOn) } : ran === null ? {} : { note: saysUngated(ran) ? `${ran} on it` : ran }),
+      declaredChecks: vouching, ...notesOf([vouching === 0 ? noChecks(row.landsOn) : ran === null ? '' : saysUngated(ran) ? `${ran} on it` : ran, unread ?? '']),
     };
     if (row.goalId !== null) wouldTake.set(row.id, heldOn(disposeOf({ ...input, goalId: null }), hold));
     await prepareGoal(row);
@@ -428,7 +429,7 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
    *  nobody asked): never where a declared check is red, a must-fix stands, shadow holds it, or there is no change to land. */
   const unreadTaken = async (row: TaskRow, why: Unread): Promise<void> => {
     const hold = staysUnread(row, why) ? '' : gateHold(o.store, row.id, { queued: await queueTakes(row.id) });
-    if (hold === null || hold === REVIEW_UNREAD) await taken(row.id, `${whyUnread(row, why)}${(await vouchingFor(o.cwd, row.branch)) === 0 ? ` · ${noChecks(row.landsOn)}` : ''}`); else stands(row, null, why);
+    if (hold === null) await taken(row.id, `${whyUnread(row, why)}${(await vouchingFor(o.cwd, row.branch)) === 0 ? ` · ${noChecks(row.landsOn)}` : ''}`); else stands(row, null, why);
   };
   const staysUnread = (row: TaskRow, why: Unread): boolean => why === 'unchanged' || row.state !== 'done' || o.shadowed?.() === true || blockingIn(findingsOf(o.store, row.id)).length > 0;
   /** Work the queue sent back with its red lines goes back to work on them: a task resumed with them, a goal given one

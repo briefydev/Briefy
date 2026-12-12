@@ -77,9 +77,9 @@ const consequencesFor = (b: Blocked, paths: readonly string[], kept: readonly st
 const question = (b: Blocked, paths: readonly string[]): string =>
   `${named(paths)} ${paths.length === 1 ? 'is' : 'are'} uncommitted in your checkout, and merging ${b.label} would land on top of ${paths.length === 1 ? 'it' : 'them'} — what should happen to your changes?`;
 
-/** The refusal the unattended path keeps: it names the card, the one way to clear the checkout there is. */
-const dirtyRefusal = (label: string): string =>
-  `your checkout has uncommitted changes, and merging ${label} would land on top of them — run \`/merge\` yourself and the card offers to commit them, set them aside, or leave it`;
+/** The refusal the unattended path keeps: what is uncommitted, by name, and the card — the one way to clear it there is. */
+const dirtyRefusal = (label: string, paths: readonly string[]): string =>
+  `${named(paths)} ${paths.length === 1 ? 'is' : 'are'} uncommitted in your checkout, and merging ${label} would land on top of ${paths.length === 1 ? 'it' : 'them'} — run \`/merge\` yourself and the card offers to commit them, set them aside, or leave it`;
 
 /** **What the review found, said where the merge is decided** (T57 row 4).
  *
@@ -205,7 +205,7 @@ export const clearForMerge = async (b: Blocked): Promise<Result<Cleared, string>
   if (paths.length === 0) return ok(NOTHING_CLEARED);
   const aside = await outOfTheWay(b, paths);
   if (aside !== null) return ok({ said: aside, stash: null });
-  if (b.asker === undefined) return err(dirtyRefusal(b.label));
+  if (b.asker === undefined) return err(dirtyRefusal(b.label, paths));
   const kept = await untrackedKept(b, paths);
   const answer = await b.asker.ask(question(b, paths), [COMMIT, STASH, CANCEL], { consequences: consequencesFor(b, paths, kept) });
   return answered(b, answer, paths, kept);
