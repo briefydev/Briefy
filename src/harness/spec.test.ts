@@ -369,8 +369,9 @@ Race r1 · attempt 2 of 2 · scripted
     // standing rules told the worker that Briefy commits its work when it reports (2026-11-20): it keeps HEAD where it
     // is and its finished parts on disk, and need not run git add or git commit. Again after how Briefy sized the work left
     // the worker's copy of the spec (2026-11-24): a worker read "0 call sites" as its scope. Again after a brief said
-    // what it cut for size (2026-12-05).
-    expect(hashOf(buildBrief(w.h.store, { line: out.brief }).text)).toBe('9ebda5c8c2764be60ce60d70295ff7a22d2b4b7c9973525c890f12dd08bfb5d1');
+    // what it cut for size (2026-12-05). Again after every committer was asked to declare a check where none proves its
+    // change, since Briefy guesses none (2026-12-12).
+    expect(hashOf(buildBrief(w.h.store, { line: out.brief }).text)).toBe('e80579f4c99d56ca219386d26474ce79a4e57bb1fd09f504ffbc0164cdf78bdc');
     // A folder that never said takes the default — own calls on (the owner's decision 1, 2026-11-16) — not this baseline.
     const defaultCompile = createCompiler({ ...w.h, repo, rungs: w.rungs, nobodyAsked: () => false, judge: arbiterOn(sizing('trivial')) });
     expect((await defaultCompile(ask)).brief).not.toBe(baseline);

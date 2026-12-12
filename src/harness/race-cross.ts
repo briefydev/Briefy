@@ -13,11 +13,10 @@
 // file red on the base.
 import { tryCatch, type Result } from '../core/result.js';
 import type { TaskRow } from '../memory/store.js';
-import { declaredChecks, type DeclaredCheck } from './checks.js';
+import { declaredChecks, takesTests, type DeclaredCheck } from './checks.js';
 import { runnerIn } from './merge-after.js';
 import { fileRunOf, judged, lacking, standing, type FileRun, type Tally } from './race-cases.js';
 import { git } from './results.js';
-import { runsTests } from './spec.js';
 import { TEST_FILE } from './steady.js';
 import { checkoutAt } from './throwaway.js';
 import { changedIn, type Check } from './verify.js';
@@ -162,11 +161,11 @@ const tallied = (a: Attempt, w: Written, o: { readonly bases: ReadonlyMap<string
   return { attempt: a.id, rival: w.a.id, ran: parts.reduce((n, p) => n + p.ran, 0), failed: parts.flatMap((p) => p.failed), unrun: parts.flatMap((p) => p.unrun), unbound: parts.flatMap((p) => p.unbound) };
 };
 
-/** The test checks declared at each base, read once a base. */
+/** The checks declared at each base whose scoped form takes `{tests}`, read once a base. */
 const checksOf = (repo: string): Ctx['checks'] => {
   const read = new Map<string, Promise<readonly DeclaredCheck[]>>();
   return (base) => {
-    const was = read.get(base) ?? declaredChecks(repo, base).then((d) => d.checks.filter(runsTests));
+    const was = read.get(base) ?? declaredChecks(repo, base).then((d) => d.checks.filter(takesTests));
     read.set(base, was);
     return was;
   };

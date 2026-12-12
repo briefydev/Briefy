@@ -1093,8 +1093,8 @@ describe('delegating into a repo with no checks contract (R27, the owner: "it sh
     expect(front.asker.pending()).toEqual([]);
     expect(alerts.filter((a) => a.kind === 'declared')).toHaveLength(1);
     expect(alerts[0]?.taskId).not.toBe('');
-    // In plain words on the task's card (the glass chat, 2026-10-14), where it said `ungated · … commit and summary are the gate`.
-    expect(alerts[0]?.detail).toBe('no checks in this repo · its commit and summary are reviewed');
+    // In plain words on the task's card (the glass chat, 2026-10-14), with the one way to get checks.
+    expect(alerts[0]?.detail).toBe('no checks declared in .briefy.json — commit and summary are the gate; /checks ci has your agent declare them');
     expect(alerts.filter((a) => a.kind === 'no-start')).toHaveLength(0);
     expect(existsSync(join(bare, '.briefy.json'))).toBe(false);
     expect(execFileSync('git', ['-C', bare, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()).toBe(before);

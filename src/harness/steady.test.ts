@@ -64,10 +64,11 @@ describe('a red check', () => {
     }
   });
 
-  it('is no test run, it is not run again: lint and types go red the same way twice', async () => {
-    const r = runs(green);
-    expect(await steadied({ first: { ...red, name: 'lint' }, again: r.again })).toEqual({ ...red, name: 'lint' });
-    expect(r.asked()).toBe(0);
+  // Briefy never reads a check's name to guess what it runs: a red `lint` gets the same one second run.
+  it('runs once more whatever its name', async () => {
+    const r = runs({ ...green, name: 'lint' });
+    expect(isFlaky(await steadied({ first: { ...red, name: 'lint' }, again: r.again }))).toBe(true);
+    expect(r.asked()).toBe(1);
   });
 
   it('is not run again when it was stopped at its time limit', async () => {

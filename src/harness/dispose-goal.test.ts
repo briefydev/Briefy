@@ -79,7 +79,7 @@ describe('disposeGoal', () => {
   it('takes where nothing mechanical vouches, with how to make it vouch as a note on its merge', () => {
     const v = disposeGoal({ ...takeable, declaredChecks: 0 });
     // It names its subject, so it is never read as "this work's check never ran" (2026-11-29).
-    expect([v.take, v.note]).toEqual([true, 'nothing mechanical vouches for this diff: the branch it lands on has no checks yet — .briefy.json declares none and none can be detected; declare one and finished work merges itself']);
+    expect([v.take, v.note]).toEqual([true, 'nothing mechanical vouches for this diff: the branch it lands on has no checks yet — .briefy.json declares none; declare one and finished work merges itself']);
     expect(disposeGoal({ ...takeable, declaredChecks: 0, tasks: [{ id: '2', verdict: heldBack }] }).take).toBe(false);
   });
 

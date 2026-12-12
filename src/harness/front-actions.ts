@@ -72,9 +72,8 @@ const TASK_WORD = /^#?(g?\d+)$/u;
 
 /** What an action holds while it runs: `task:<id>` where its first word names one, and the checkout unless it is known
  *  never to write there. A filing holds nothing here: its rows keep the order the lines came in where they are written
- *  (`delegated.ts`), its reads run beside every other filing's (E171), and it never waits on the checkout — the one
- *  write it can make there, `.briefy.json`, takes the checkout's own turn as a merge does (`checks.ts refreshChecks`). A
- *  rule, a line nobody can parse and an answer from state hold nothing either. */
+ *  (`delegated.ts`), its reads run beside every other filing's (E171), and it never waits on the checkout: a filing writes
+ *  nothing there. A rule, a line nobody can parse and an answer from state hold nothing either. */
 export const holds = (kind: TurnKind, input: string): readonly string[] => {
   if (kind !== 'command') return [];
   const [word = '', first = ''] = input.trim().split(/\s+/u);

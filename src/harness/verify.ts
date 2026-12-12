@@ -12,7 +12,7 @@ import type { Mode } from '../core/intent.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { numbersMasked } from './arbiter.js';
 import { ranNothing } from './nothing-ran.js';
-import { addedAt, broughtAt, checkLimitMs, contractHolds, DECLARATION, declaredChecks, nameSaid, type DeclaredCheck } from './checks.js';
+import { addedAt, broughtAt, checkLimitMs, contractHolds, DECLARATION, declaredChecks, nameSaid, takesTests, type DeclaredCheck } from './checks.js';
 import { isFlaky } from './steady.js';
 import { lateAlone, ownForm, saidTimedOut, timedOutBeside } from './verify-scope.js';
 import { mutantsFor } from './mutants.js';
@@ -29,7 +29,7 @@ import { countedOutput, executionOf, failedBy, failingOf, vitestStartupError } f
 import { lookedAt } from './page-look.js';
 import { contentWords } from '../core/tokens.js';
 import { CHECKS_REFUSED, RAN_NOTHING, TESTS_KEPT, UNGATED, UNGATED_OWN } from '../core/words.js';
-import { parseSpec, runsTests, splitSpec, type Spec } from './spec.js';
+import { parseSpec, splitSpec, type Spec } from './spec.js';
 import { notRead, reviewRan } from './reviewed.js';
 import { ASSERTIONS, assertionsDropped, caseTextsAt, isRunnerConfig, saidNo, sameBlob, scriptsMoved, suiteDelta, SUITE_HELD, suiteHeld, testerWrote, testsAddedInSource, without, type ScriptMove, type SuiteChange, type Verdict } from './hollow.js';
 import { inSeries } from '../core/series.js';
@@ -45,7 +45,7 @@ import { probeIn } from './kept-probe.js';
  *  (row 41, 2026-10-01) — so it holds nothing back and vouches for nothing. `timedOut`: killed at its cap — it proved
  *  nothing either way (`verify-scope.ts statusOf`). `scoped`: it ran its scoped form, on what the task changed (`checks.ts scopedRun`).
  *  `failing`: the test files a red check named (`check-words.ts failingFiles`) — what a red main is re-run with alone.
- *  `tests`: its declared check runs tests (`spec.ts runsTests`) and it ran them — a red one is the throw-probe's,
+ *  `tests`: its declared check takes the tests of what changed (`checks.ts takesTests`) and it ran them — a red one is the throw-probe's,
  *  whatever it printed. `unrun`: red with no test run, from a selection error or empty budget: no test to probe.
  *  `notChecked`: a selection error with no checked result (`verify-scope.ts statusOf`), as stored `task.verified` rows carry it.
  *  `exit` and `firstError`: a selector's exit and first diagnostic, where a stored check recorded them.
@@ -54,7 +54,7 @@ import { probeIn } from './kept-probe.js';
  *  average at its start and end, `check-lane.ts runCheck`) tell a cap kill from a slow file, a loaded machine or a hang.
  *  `execution`: cases actually started by file, files red at setup before any case, and files omitted by selection;
  *  absent on older evidence, which cannot establish execution. */
-export type Check = { readonly name: string; readonly ok: boolean; readonly evidence: string; readonly exit?: number | null; readonly firstError?: string; readonly rule?: string; readonly warning?: true; readonly ungated?: true; readonly timedOut?: true; readonly notChecked?: true; readonly scoped?: true; readonly failing?: readonly string[]; readonly tests?: true; readonly unrun?: true; readonly reused?: true; readonly redCases?: readonly RedCase[]; readonly ranMs?: number; readonly picked?: readonly string[]; readonly load?: RunLoad; readonly proof?: GateProof; /** The project's own word asked for it: its `.briefy.json`, at the base or on the branch — never a check Briefy guessed (`detect.ts`). */ readonly declared?: true; readonly execution?: import('../core/events.js').CheckExecution; /** The files it is declared to keep, as kept (`kept.ts`). */ readonly kept?: readonly import('../core/events.js').KeptFile[] };
+export type Check = { readonly name: string; readonly ok: boolean; readonly evidence: string; readonly exit?: number | null; readonly firstError?: string; readonly rule?: string; readonly warning?: true; readonly ungated?: true; readonly timedOut?: true; readonly notChecked?: true; readonly scoped?: true; readonly failing?: readonly string[]; readonly tests?: true; readonly unrun?: true; readonly reused?: true; readonly redCases?: readonly RedCase[]; readonly ranMs?: number; readonly picked?: readonly string[]; readonly load?: RunLoad; readonly proof?: GateProof; /** The project's own word asked for it: its `.briefy.json`, at the base or on the branch. */ readonly declared?: true; readonly execution?: import('../core/events.js').CheckExecution; /** The files it is declared to keep, as kept (`kept.ts`). */ readonly kept?: readonly import('../core/events.js').KeptFile[] };
 /** `ungated`: no check ran for real, so the work is done and nothing proved it — said so on the task's row, never
  *  `verified` (`ui/forms.ts`). `timedOut`: refused by checks killed at their cap and nothing else — the owner's card to
  *  accept or run again, never a failed task (`recourse.ts`).
@@ -339,16 +339,11 @@ const editedSince = async (cwd: string, tip: string, wrote: readonly string[]): 
 type Kept = { readonly cwd: string; readonly changed: readonly string[]; readonly tested: string; /** Every command the checks run, so the scripts behind them are guarded too. */ readonly commands: readonly string[] };
 
 /** What the builder did to the tester's files and to the runner that runs them, as the one verdict (§25.79 row 5,
- *  `hollow.ts` `scriptsMoved`): an edited test file, or a check's script that no longer runs a test runner, is a
- *  refusal; any other change to those scripts, and a runner's configuration, is named on the pass. The passing
- *  sentence names the files — it is what the tester's tests proved. */
-/** A script that ran a test runner at the tester's tip and runs none now: the one script change that is refused. */
-const unran = (m: ScriptMove): boolean => runsTests({ name: '', run: m.was }) && !runsTests({ name: '', run: m.is });
-
+ *  `hollow.ts` `scriptsMoved`): an edited test file is a refusal; a change to the scripts behind the checks, and a
+ *  runner's configuration, is named on the pass. The passing sentence names the files — it is what the tester's tests
+ *  proved. */
 const keptVerdict = (o: Kept, wrote: readonly string[], touched: readonly string[], moved: readonly ScriptMove[]): Check => {
   if (touched.length > 0) return { name: TESTS_KEPT, ok: false, evidence: `the builder edited ${touched.join(', ')} — the tester committed those before the build began, and making them pass is the task; change the code, not the tests` };
-  const stopped = moved.filter(unran);
-  if (stopped.length > 0) return { name: TESTS_KEPT, ok: false, evidence: `the builder changed package.json’s ${stopped.map((m) => `\`${m.name}\` script to \`${m.is}\``).join(', ')}, which runs no test runner — the tester’s tests are judged by the runner they were written against; change the code, not the runner` };
   const changed = [...moved.map((m) => `package.json’s \`${m.name}\` script`), ...o.changed.filter(isRunnerConfig)];
   const named = changed.length === 0 ? '' : ` · the builder changed ${changed.join(', ')}, which decides what the runner runs — read it before you merge`;
   return { name: TESTS_KEPT, ok: true, evidence: `${String(wrote.length)} test file${wrote.length === 1 ? '' : 's'} the tester committed before the build, none edited: ${wrote.join(', ')}${named}` };
@@ -517,16 +512,14 @@ const reviewed = async ({ cwd, base, report, repo }: Pick<VerifyInput, 'cwd' | '
 /** The gate: the checks the base declares, and the contract row that says where they came from.
  *
  *  **A project the task itself created has its own gate** (tasks 2026-09-17 row 11): the base declares none —
- *  there was nothing to detect in an empty repo when the task was filed, and briefy then wrote `{"checks": []}` — so
- *  #76 and #77 went verify → done with `checks: []` and vitest never ran. What the branch brought is detected at
- *  its tip and run as the gate: a test script the work added is the work's own contract, and red there refuses
- *  the report as a declared red would. Where the base declares checks, they are the developer's: the branch may add
- *  checks of its own, which only add proof, and may never narrow or replace the project's.
+ *  an empty repo declares nothing when the task is filed — so #76 and #77 went verify → done with `checks: []` and
+ *  vitest never ran. The checks the branch declares at its tip run as the gate (`checks.ts broughtAt`): the work's own
+ *  contract, and red there refuses the report. Where the base declares checks, they are the developer's: the branch
+ *  may add checks of its own, which only add proof, and may never narrow or replace the project's.
  *
- *  **What the branch brought includes the checks it declares** (the owner, 2026-11-29: "always think as a new user").
+ *  **What the branch brought is the checks it declares** (the owner, 2026-11-29: "always think as a new user").
  *  A person who opens Briefy in a folder of clips and asks for a Reel has no checks; the task that sets the project up
- *  declares the render that keeps the film. Detected alone, nothing ran it, so the first Reel was never rendered,
- *  measured or kept by Briefy, and no video reached the person.
+ *  declares the render that keeps the film, and that declaration is what runs.
  *
  *  **So does what it adds beside the project's** (2026-11-29, the same person's second film). The project declared the
  *  render of its first Reel; the task for a 30-second Short declared `render-short` to keep the Short. Only the base's
@@ -541,11 +534,11 @@ const reviewed = async ({ cwd, base, report, repo }: Pick<VerifyInput, 'cwd' | '
  *  that did not apply had full-auto merge a diff no project check ran on). */
 /** How a gate's line says the work brought its own checks (`no-checks.ts` reads it back). */
 export const BROUGHT = 'the branch brought';
-export const gateOf = async (cwd: string, base: string, at?: string): Promise<{ readonly contract: Check; readonly gate: readonly DeclaredCheck[]; readonly declared: readonly DeclaredCheck[]; readonly added: readonly DeclaredCheck[]; readonly byProject: boolean }> => {
+export const gateOf = async (cwd: string, base: string, at?: string): Promise<{ readonly contract: Check; readonly gate: readonly DeclaredCheck[]; readonly declared: readonly DeclaredCheck[]; readonly added: readonly DeclaredCheck[] }> => {
   const declared = await declaredChecks(cwd, at ?? base);
-  const brought = declared.checks.length === 0 && contractHolds(declared) ? await broughtAt(cwd) : { checks: [], declared: false }, added = await addedAt(cwd, { declared, base, at });
-  const said = brought.checks.length > 0 ? `${BROUGHT} ${brought.checks.map((c) => c.name).join(' · ')}, run as the gate` : added.said;
-  return { contract: { name: 'checks', ok: contractHolds(declared), evidence: said === '' ? declared.note : `${declared.note} · ${said}` }, gate: [...declared.checks, ...brought.checks, ...added.checks], declared: declared.checks, added: added.checks, byProject: brought.checks.length > 0 ? brought.declared : declared.source === 'declared' };
+  const brought = declared.checks.length === 0 && contractHolds(declared) ? await broughtAt(cwd) : { checks: [], more: '' }, added = await addedAt(cwd, { declared, base, at });
+  const said = brought.checks.length > 0 ? `${BROUGHT} ${brought.checks.map((c) => nameSaid(c.name)).join(' · ')}, run as the gate${brought.more}` : added.said;
+  return { contract: { name: 'checks', ok: contractHolds(declared), evidence: said === '' ? declared.note : `${declared.note} · ${said}` }, gate: [...declared.checks, ...brought.checks, ...added.checks], declared: declared.checks, added: added.checks };
 };
 
 /** The contract, as what ran says it held: gated by whatever of the project's and the rules' ran for real (`ran`) —
@@ -582,8 +575,7 @@ export const repoChecks = async (cwd: string, base: string, jail: Jail): Promise
  *  The checks come from the base commit (M11.3), and a declaration that cannot be read fails the gate. Nothing to run
  *  used to fail it too — a green by absence was how every non-Node repo passed with red tests — and the front then
  *  committed `{"checks": []}` to get past it, which was a green by absence with the person's name on it (row 41).
- *  Now the repo's markers find its tests (`detect.ts`), and a gate that runs nothing holds and says so: `ungated` on
- *  the contract and on the verdict, never a plain pass. Investigate and browse produce reports, not code. */
+ *  Now a gate that runs nothing holds and says so: `ungated` on the contract and on the verdict, never a plain pass. Investigate and browse produce reports, not code. */
 /** A run task is asked to run something and say what happened; there is nothing to commit and nothing to diff —
  *  and, where it asked for a test, the browser's findings ride along as checks that never refuse (T5, D9).
  *  Investigate and browse produce reports, not code. */
@@ -611,7 +603,7 @@ export const verifyWorktree = async ({ cwd, base, mode, report, jail, brief = ''
   // The tester's tests against deliberate breaks of the work, once all is green (`mutants.ts`): a warning, never a refusal.
   // Only the test files the task wrote — the tester's among them — never the near set (`ownForm`).
   // The project's test checks alone: one of the task's own that fails on any edit would "catch" every deliberate break.
-  const mutated = await mutantsFor({ cwd, from, tested, green: [...ran, ...own].every((c) => c.ok), tests: gate.filter((c) => runsTests(c) && !own.some((o) => o.name === c.name)).flatMap((c) => { const form = ownForm(c, touched, exists); return form === null ? [] : [async () => (await run(c, form.run)).ok]; }) });
+  const mutated = await mutantsFor({ cwd, from, tested, green: [...ran, ...own].every((c) => c.ok), tests: gate.filter((c) => takesTests(c) && !own.some((o) => o.name === c.name)).flatMap((c) => { const form = ownForm(c, touched, exists); return form === null ? [] : [async () => (await run(c, form.run)).ok]; }) });
   // Every command this verification runs — the contract's — so the scripts behind them are guarded.
   const [summary, ...deeper] = await whatChanged({ cwd, base, from, report, tested, brief, commands: [...[...gate, ...ruleChecks].map((c) => c.run), ...gate.flatMap((c) => [c.scoped, c.wider, c.select].filter((line) => line !== undefined))] });
   const committed = treeAndLog('committed', tidy, await committedSince({ cwd, base: from, wants: 'a commit', claimed: claimedBy(report), brief })); const said = gatedBy(saidInstalled(contract, installed), ran, own);

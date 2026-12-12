@@ -87,8 +87,10 @@ const HABIT_RULES = [
 /** **Checks run once per change** (owner, 2026-10-20): the worker ran its checks, then the verifier ran the same ones
  *  on the same tree, then the review again — about half of all task time (worker checks 43 h and verifier 35 h of
  *  161 h over 8 days). The verifier is the one full pass, and a check that passed on the exact tree is not run again
- *  (`receipts.ts`), so a worker runs only what its change touches. A committer's: a reviewer has `REVIEW_RULE`. */
-const ONCE_RULE = 'Checks run once per change: while fixing, run only your touched files’ tests, the typecheck and lint on those files, never the whole suite, a gate or an eval your task does not name. Briefy’s verifier is the one full pass on your commit, and a check passed on that exact tree is never run again.';
+ *  (`receipts.ts`), so a worker runs only what its change touches. A committer's: a reviewer has `REVIEW_RULE`.
+ *  Its last lines are the one ask that gets a repo its checks: Briefy guesses none, so the worker declares one where
+ *  none proves its change, and that branch's declaration runs as its gate (`checks.ts broughtAt`, `addedAt`). */
+const ONCE_RULE = 'Checks run once per change: while fixing, run only your touched files’ tests, the typecheck and lint on those files, never the whole suite, a gate or an eval your task does not name. Briefy’s verifier is the one full pass on your commit, and a check passed on that exact tree is never run again. Briefy runs exactly the checks .briefy.json declares at your base. Where none proves this change, add one to its "checks" as {"name","run"} (for a test runner that takes files, also "scoped" with {tests}), in a form that never changes files, and run it once. Never change or remove a check already there.';
 /** Save each finished part on disk so a hand-over or interrupted turn retains it.
  *  Not a reviewer's: it commits nothing (`REVIEW_RULE`). */
 const GREEN_RULE = 'Keep each finished part on disk before any slow step. Briefy retains your worktree across a checkpoint or interruption and commits your changes when you report; you do not need to run git add or git commit.';

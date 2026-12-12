@@ -24,7 +24,6 @@ import * as redAlone from './red-alone.js';
 import * as results from './results.js';
 import * as slowChecks from './slow-checks.js';
 import * as daemonGit from '../workers/daemon-git.js';
-import * as detect from './detect.js';
 import * as mainWatch from './main-watch.js';
 import { readTip } from './main-tip.js';
 import { createPrRoad } from './pr-auto.js';
@@ -244,8 +243,7 @@ describe('slow observations of main', () => {
     const w = observing();
     w.fast.mockResolvedValue([{ name: 'test', ok: false, evidence: 'Red with the suite', failing: ['src/load.test.ts'] }]);
     vi.mocked(checks.declaredChecks).mockImplementation(declared);
-    vi.spyOn(detect, 'treeAt').mockResolvedValue({
-      names: new Set(['.briefy.json']),
+    vi.spyOn(daemonGit, 'treeAt').mockResolvedValue({
       read: (file) => Promise.resolve(file === '.briefy.json' ? declaration : null),
     });
     w.slow.mockImplementation(read);

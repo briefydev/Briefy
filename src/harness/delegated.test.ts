@@ -15,7 +15,7 @@ import { NO_AUTH } from '../evals/scripted.js';
 import { offlineFront, toolReq } from './fixture.js';
 import { rulingUnder } from './modes.js';
 import { worldChangeReach } from '../workers/describe.js';
-import { oneAtATime } from '../core/serialize.js';
+import * as checks from './checks.js';
 import { PREPARING_ROW, PREPARING_SAID } from '../core/words.js';
 import { until } from '../workers/fixture.js';
 import { repoKey } from '../core/same-path.js';
@@ -486,19 +486,18 @@ describe('a brief too big for one task’s legs', () => {
 });
 
 // Front-door E1: a `+` or `say --task` row exists the moment it is filed, and its line was answered only after setup —
-// here, `.briefy.json` refreshed in the checkout's own turn while a merge holds it. Setup still running, the line is
+// here, the read of the checks it is judged by, held until `release`. Setup still running, the line is
 // answered with the task it filed and that it prepares, and the row says so; a setup that then fails keeps the brief on
 // the row with how to start it again, and says it as news.
 describe('a filing whose setup outlives its answer', () => {
   const WAIT_MS = 10_000;
-  /** A repo whose empty declaration a filing refreshes in the checkout's turn, that turn held until `release`. */
-  const heldCheckout = (repo: string): { readonly release: () => void; readonly held: Promise<void> } => {
-    writeFileSync(join(repo, '.briefy.json'), '{"checks":[]}');
-    writeFileSync(join(repo, 'package.json'), '{"scripts":{"test":"vitest run"}}');
-    execFileSync('git', ['-C', repo, 'add', '.']);
-    execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'grew a test script']);
+  /** A filing's read of the checks it is judged by, held until `release`: setup that outlives the answer. */
+  const heldCheckout = (): { readonly release: () => void; readonly held: Promise<void> } => {
     let release = (): void => undefined;
-    const held = oneAtATime(repo, () => new Promise<void>((resolve) => { release = resolve; }));
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const read = checks.declaredChecks;
+    const spy = vi.spyOn(checks, 'declaredChecks').mockImplementation(async (cwd, ref) => { await held; return read(cwd, ref); });
+    onTestFinished(() => { spy.mockRestore(); });
     return { release: () => { release(); }, held };
   };
 
@@ -522,7 +521,7 @@ describe('a filing whose setup outlives its answer', () => {
   const heldFiling = async (): Promise<{ readonly f: Awaited<ReturnType<typeof repoFiling>>; readonly checkout: ReturnType<typeof heldCheckout>; readonly news: string[]; readonly rows: readonly string[] }> => {
     const f = await repoFiling();
     f.dial('auto-edits');
-    return { f, checkout: heldCheckout(f.o.cwd), news: [], rows: rowLines(f.o) };
+    return { f, checkout: heldCheckout(), news: [], rows: rowLines(f.o) };
   };
 
   it('answers with the task filed and that it prepares, the row saying so, and a setup that fails after keeps the brief', async () => {
