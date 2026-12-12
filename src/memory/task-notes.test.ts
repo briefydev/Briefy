@@ -17,7 +17,7 @@ const DRIVE = {
   ],
 };
 
-/** A fact about the repo, in the one shape a lesson is kept in (row 52, `lesson.ts`). */
+/** A fact about the repo, in the one shape a lesson was kept in until 2026-12-13: it is kept no more. */
 const NODE_24 = 'when: the tests run; cause: the runner needs node 24; fix: put node 24 on PATH; check: node --version prints v24';
 
 describe("a worker's notes on its own task", () => {
@@ -28,15 +28,15 @@ describe("a worker's notes on its own task", () => {
     expect(listMemories(h.store, {})).toEqual([]);
   });
 
-  it('still keeps a fact about the repo, and a decision whose because has numbers', () => {
+  it('still keeps a decision whose because has numbers, and no lesson', () => {
     const h = bootHarness();
     const kept = h.curator.ingest('1', emptyReport({
       lessons: [...DRIVE.lessons, NODE_24],
       decisions: [...DRIVE.decisions, 'node:test over vitest because it starts in 40 ms against 900 ms, 5 runs'],
       confidence: 0.9,
     }));
-    expect(kept).toEqual({ facts: 1, decisions: 1 });
-    expect(listMemories(h.store, { kind: 'project' }).map((m) => m.text)).toEqual([NODE_24]);
+    expect(kept).toEqual({ facts: 0, decisions: 1 });
+    expect(listMemories(h.store, { kind: 'project' }).map((m) => m.text)).toEqual([]);
     expect(listMemories(h.store, { kind: 'decision' }).map((m) => m.text)).toEqual(['node:test over vitest']);
   });
 

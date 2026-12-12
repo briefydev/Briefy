@@ -363,7 +363,7 @@ that work in briefs and reviews; tasks in other planned work, or standalone task
 
 An instruction or reference kept for particular planned work reaches only its plan, implement, fix and review tasks,
 even when their wording differs. Instructions kept without that scope still follow topic recall.
-Each task also gets up to three past lessons that match its work.
+Briefy hands a task no past lessons: put what every task should know in the repo's AGENTS.md.
 
 A **when-rule** acts when an agent's turn ends. On your yes, Briefy first tries it on your agents' past sessions on
 this machine and shows how often it would have fired; then you choose whether it drafts the words or sends them.

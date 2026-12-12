@@ -28,7 +28,6 @@ import { ok, type Result } from '../core/result.js';
 import type { Role } from '../core/roles.js';
 import { contentWords } from '../core/tokens.js';
 import { compileMemory } from '../memory/compile.js';
-import { lessonsFor, citedCandidate } from '../memory/lesson.js';
 import { taskIn, taskMemoryContext, type Store, type TaskRow } from '../memory/store.js';
 import { isDocsTask } from './goal-docs.js';
 import { specAddressRefusal } from './account.js';
@@ -298,10 +297,9 @@ export type CompilerDeps = SizingContext & {
   readonly tests?: () => TestsMode;
 };
 
-/** What the owner already said, and what this repo already learnt, both ranked against *this* line — never the
- *  whole of memory poured into every task. `feedback` is theirs; a `project` fact a worker proposed is one of
- *  this repo's own lessons (`memory/curator.ts` files a report's `lessons` as exactly that). */
-const recalled = (d: CompilerDeps, o: { readonly line: string; readonly mode: Mode; readonly taskId?: string }, carried: readonly Acceptance[] = []): { readonly feedback: readonly string[]; readonly lessons: readonly string[]; readonly handed: readonly number[] } => {
+/** What the owner already said, ranked against *this* line — never the whole of memory poured into every task. A
+ *  worker's lessons were handed here too until 2026-12-13: the repo's AGENTS.md and the worker CLI's memory hold them. */
+const recalled = (d: CompilerDeps, o: { readonly line: string; readonly mode: Mode; readonly taskId?: string }, carried: readonly Acceptance[] = []): { readonly feedback: readonly string[] } => {
   const words = contentWords(o.line);
   const context = taskMemoryContext(d.store, d.repo, o.taskId);
   const hits = d.store.recall(words.join(' '), RECALL, d.repo, { goalId: context.goalId ?? null });
@@ -323,14 +321,7 @@ const recalled = (d: CompilerDeps, o: { readonly line: string; readonly mode: Mo
   const corrections = kept.value.filter(theirs);
   // A carried correction is still theirs even when the new task's wording no longer recalls it.
   const inherited = carried.length === 0 ? [] : corrections.filter((m) => carried.some((a) => a.shall === m.text)).map((m) => m.text);
-  const lessons = lessonsFor(d.store, { line: o.line, ...context });
-  return {
-    feedback: [...new Set([...carriedFor(corrections, o), ...found.filter((m) => m.kind === 'feedback' && theirs(m)).map((m) => m.text), ...inherited])],
-    // At most three, each with the id a report names it by (row 52): never every lesson the repo ever kept.
-    lessons: lessons.map(citedCandidate),
-    // …and which they were, kept on `task.compiled` so each lesson's usefulness can be weighed (`lesson-prune.ts`).
-    handed: lessons.map((m) => m.id),
-  };
+  return { feedback: [...new Set([...carriedFor(corrections, o), ...found.filter((m) => m.kind === 'feedback' && theirs(m)).map((m) => m.text), ...inherited])] };
 };
 
 const RECALL = 8;
@@ -386,7 +377,7 @@ const closed = (store: Store, taskId: string): boolean => {
 /** What a line compiles to before a task is started on it (row 59): the spec and what it cost, or the one reason it
  *  must not be built. Nothing is written to a row here but what the compile's own `phase` says (S205) — a draft made
  *  while the plan card is read has none and may go with the card; the compile that takes it writes the row. */
-type Draft = Expansion & { readonly handed?: readonly number[] };
+type Draft = Expansion;
 
 /** `goalPart`: one of a goal's tasks, never turned away as asking for no change (`draftSpec`). */
 type DraftInput = { readonly line: string; readonly mode: Mode; readonly cwd: string; readonly base: string; readonly inGoal: boolean; readonly goalPart: boolean; readonly ask: ExpandInput['ask']; readonly sized?: ExpandInput['sized']; readonly phase?: ExpandInput['phase']; readonly taskId?: string; readonly taskAt?: number };
@@ -399,12 +390,12 @@ const draftSpec = async (d: CompilerDeps, o: DraftInput): Promise<Draft> => {
   // Read beside the awaits below, not after them: the expansion cannot be asked before its pins are in.
   const pinned = pinsOf(d, o);
   const declared = await declaredChecks(o.cwd, o.base);
-  const { feedback, lessons, handed } = recalled(d, o);
+  const { feedback } = recalled(d, o);
   const { card } = compileMemory(d.store, d.repo, taskMemoryContext(d.store, d.repo, o.taskId));
   // The first gate (fix 3): how big the line is — asked beside the expansion, whose prompt never reads it (row 59).
   const size = sizeFor(d, { bill, line: o.line, card, checks: declared.checks.map((c) => c.name) });
-  const input = { line: o.line, mode: o.mode, doneWhen: parseBriefLine(o.line).doneWhen, checks: declared.checks, feedback, lessons, inGoal: o.inGoal, tests: d.tests?.() };
-  if (ownCallsOr(d.config, d.repo)) return { ...await workerFloor(input, Promise.resolve(size), o.phase), ledger: UNSPENT, refused: '', handed };
+  const input = { line: o.line, mode: o.mode, doneWhen: parseBriefLine(o.line).doneWhen, checks: declared.checks, feedback, inGoal: o.inGoal, tests: d.tests?.() };
+  if (ownCallsOr(d.config, d.repo)) return { ...await workerFloor(input, Promise.resolve(size), o.phase), ledger: UNSPENT, refused: '' };
   // **A goal's part is never dropped as no change** (the plan's second review, S5), as no own-calls task is
   // (`arbiter.ts`, `estimate.ts sizeFor`): its plan was accepted, and a `dropped` row is no state its goal settles in
   // (`goals.ts settled`) nor one a remove or a resume lets go of — the goal waited on it for good, saying nothing.
@@ -414,7 +405,7 @@ const draftSpec = async (d: CompilerDeps, o: DraftInput): Promise<Draft> => {
   // **And never an address this repo cannot account for** (T60 row 1, `account.ts`). Read here, where the brief
   // is about to become the row a worker is started on — and the two git calls behind it are made only for a
   // spec that names an address at all, which is almost none of them.
-  return { spec, ledger, refused: await specAddressRefusal(renderSpec(spec), `${o.line}\n${card}`, o.cwd), handed };
+  return { spec, ledger, refused: await specAddressRefusal(renderSpec(spec), `${o.line}\n${card}`, o.cwd) };
 };
 
 /** The row's line while its spec is written: the step — and what the filing assumed, kept after it (16.3, row 59).

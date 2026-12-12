@@ -54,7 +54,7 @@ const heard = (): { readonly beside: Beside; readonly tells: string[] } => {
 
 describe('the spec written beside a started worker', () => {
   it.each(['fresh', 'reopened'] as const)('builds a %s session request with the beside spec once and no replayed hand-over', async (session) => {
-    const spec = floorSpec({ line: 'add x', mode: 'implement', size: 'small', doneWhen: ['the existing boundary is preserved'], checks: [], feedback: [], lessons: [] });
+    const spec = floorSpec({ line: 'add x', mode: 'implement', size: 'small', doneWhen: ['the existing boundary is preserved'], checks: [], feedback: [] });
     const full = withSpec('add x', spec), b = await begun({ brief: full, refused: '' });
     b.beside.on(LINE);
     await b.release();

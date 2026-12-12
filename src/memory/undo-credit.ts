@@ -2,8 +2,8 @@
 // its work stood on (`use.ts byUse`) and left the decisions it made (`learn.ts`) — at `task.done`, before anyone knew
 // how its work would end. When the owner undoes its merge, that credit was given on an outcome that did not hold: its
 // decisions go, as a dropped task's do (`forget-task.ts`), and every fact it renewed is disputed — a worker's own keeps
-// a day, in which a task that relies on it renews it; anyone else's stands and is said (`use.ts dispute`). Its lessons
-// stay as candidate rows, withheld while their captured basis does not stand (`lesson.ts standingBasis`). A fact tied to a file needs nothing here — the
+// a day, in which a task that relies on it renews it; anyone else's stands and is said (`use.ts dispute`). A fact tied
+// to a file needs nothing here — the
 // revert commit touches its file, and `anchors.ts settleAnchored` lapses it on the next brief.
 import type { EventBus } from '../core/events.js';
 import { forgetTaught, putBackLine } from './forget-task.js';

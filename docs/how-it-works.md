@@ -1300,20 +1300,12 @@ When you open a CLI yourself, more of it is yours:
   plan, implement, fix and review tasks in the same repo, regardless of their wording. Briefy uses the task's stored
   membership in that work to choose these instructions. Keeping the same words for other planned work preserves each scope;
   instructions kept without that scope continue to be recalled by topic.
-  A task receives up to three lessons matching its work. Popularity alone does not select a lesson; when none match,
-  the brief carries no past lessons. Worker lessons remain **unverified candidates**, not instructions. A passing
-  check proves its recorded artifact/check outcome, not a lesson's explanation or semantic truth. A candidate can
-  be shown as uncertain context only while its original task creation, completion receipt, request, report and
-  scanned repository context still match; missing or unreadable evidence withholds it. A later passing rerun
-  cannot refresh an old candidate. Cached specs recheck known worker-memory citations too; ambiguous legacy citations
-  are labelled unverified with provenance unavailable. Owner-authored and nonmemory notes stay intact. Its situation
-  and conditions for reuse must be checked against current evidence.
-  Repeated wording, even in another project, is not independent corroboration: candidates stay repo-local and no
-  automatic cross-project promotion occurs. Worker decisions stay stored and readable, off the settled project
-  card; owner-authored instructions and decisions retain their existing authority. Automatic PR fixes likewise
-  keep inferred lessons as worker candidates, not owner rules or new gate commands. A non-automatic standing-rule
-  or command change requires an actual owner answer. Per-lesson semantic endorsement, independent accepted
-  compatible bases and comparative learning evaluation remain future work; this is not a claim of verified learning.
+  Briefy keeps no worker lessons and hands none to a task: what the next task should know goes in the repo's
+  AGENTS.md, and each worker CLI keeps its own memory. A report still lists its lessons, shown under "learned"; from an
+  automatic PR fix's lessons Briefy offers a `check <name>: <command>` for the local gate on a card, never unasked. Lessons
+  kept before this change stay in the store, off the card and out of every brief. Worker decisions stay stored and
+  readable, off the settled project card; owner-authored instructions and decisions retain their existing authority.
+  A standing-rule or command change requires an actual owner answer.
 - **A default-loop brief says where the worker runs.** The daemon reads its host's OS and shell and the jail the worker was given —
   BSD or GNU tools, zsh's globs, the network the jail lets out — and the brief says so, never assumed. A jailed worker
   is told to keep its `BRIEFY_JAILED` mark, to report a check the jail cannot run as host-only rather than rewrite what

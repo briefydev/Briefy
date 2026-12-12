@@ -137,7 +137,7 @@ const sizeOne = async (b: Booted, c: Case, cwd: string, transcript: string[]): P
   const started = performance.now();
   const { size } = await arbiterOn(b.front.sealed).size({ line: c.input, card, checks: declared.checks.map((k) => k.name) });
   const ms = performance.now() - started;
-  const spec = floorSpec({ line: c.input, mode: 'implement', size, doneWhen: [], checks: declared.checks, feedback: [], lessons: [] });
+  const spec = floorSpec({ line: c.input, mode: 'implement', size, doneWhen: [], checks: declared.checks, feedback: [] });
   const had = { size: want.sizes.includes(size), omissions: spec.omissions.length > 0 === want.omissions, tester: spec.testsFirst === want.tester };
   const why = [had.size ? '' : `sized ${size}`, had.omissions ? '' : `${String(spec.omissions.length)} omissions`, had.tester ? '' : `tester ${String(spec.testsFirst)}`].filter((w) => w !== '').join(' · ');
   const mark: Mark = why === '' ? 'pass' : 'fail';

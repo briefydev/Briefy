@@ -9,7 +9,6 @@ import { asTestsMode, type TestsMode } from '../../harness/tests-mode.js';
 import type { Store, UsageRow } from '../../memory/store.js';
 import { asAdapterId, isRawAdapter, sameModel, splitIdentity } from '../../workers/adapter.js';
 import { adapterOfRow } from '../../harness/key-spend.js';
-import { lessonsHanded } from '../../memory/lesson.js';
 import { maskingOn } from '../../workers/mask.js';
 import { write } from '../runner.js';
 
@@ -65,10 +64,10 @@ type Controls = Pick<Booted, 'auth' | 'bus'> & {
 /** **The mechanism switches that exist today**, as a sample records them (removal tests: two Briefy arms that differ in
  *  one of these and nothing else). Each is read where the product reads it: the review and tester modes off the boot,
  *  the bench arms' variables as `repo-map.ts`, `planner.ts`, `brief.ts` and `page-look.ts` test them, and the rotation
- *  point `budgets.ts checkpointLimit` gives a window too large to cap it, or `off` (`rotationOff`); lesson retrieval
- *  (`lesson.ts lessonsHanded`) and old tool output masked on Briefy's own loop (`mask.ts maskingOn`) — these four read
- *  off this process's own environment, as the product reads them. Briefy's own calls are `ownCalls`. */
-export const MECHANISMS = ['review', 'tests', 'repoMap', 'planMap', 'oneTurn', 'pageLook', 'rotateAt', 'lessons', 'masking'] as const;
+ *  point `budgets.ts checkpointLimit` gives a window too large to cap it, or `off` (`rotationOff`); and old tool output
+ *  masked on Briefy's own loop (`mask.ts maskingOn`) — these read off this process's own environment, as the product
+ *  reads them. Briefy's own calls are `ownCalls`. A worker's lessons were a switch until 2026-12-13, when they went. */
+export const MECHANISMS = ['review', 'tests', 'repoMap', 'planMap', 'oneTurn', 'pageLook', 'rotateAt', 'masking'] as const;
 export type Mechanisms = Readonly<Record<(typeof MECHANISMS)[number], string>>;
 export const mechanismsOf = (tasks: Pick<Controls['tasks'], 'reviewMode' | 'testsMode'>, env: NodeJS.ProcessEnv = process.env): Mechanisms => ({
   review: tasks.reviewMode(),
@@ -78,7 +77,6 @@ export const mechanismsOf = (tasks: Pick<Controls['tasks'], 'reviewMode' | 'test
   oneTurn: env['BRIEFY_ONE_TURN'] === '1' ? 'on' : 'off',
   pageLook: env['BRIEFY_BEHAVIOUR'] === '1' ? 'on' : 'off',
   rotateAt: rotationOff() ? 'off' : String(checkpointLimit(Number.POSITIVE_INFINITY)),
-  lessons: lessonsHanded() ? 'on' : 'off',
   masking: maskingOn() ? 'unknown' : 'off',
 });
 

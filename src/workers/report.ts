@@ -2,7 +2,6 @@
 import { z } from 'zod';
 import { objectIn, parsed as parseJson } from '../core/json.js';
 import { isObject, strictJsonSchema, toJsonSchema } from '../core/schema.js';
-import { LESSON_SHAPE } from '../memory/lesson.js';
 import { clipWords } from '../ui/paint/lay.js';
 import { keptWithCommits } from './committed.js';
 import type { Worker, WorkerEvent, SendOptions } from './adapter.js';
@@ -388,6 +387,10 @@ export const reportIn = (stored: string | null): Report | null => {
   const output = stored === null ? null : parseWorkerOutput(stored);
   return output?.kind === 'report' ? output : null;
 };
+
+/** A lesson's one shape, in the words a worker is asked for it: the report shows it (`report-text.ts`), and a PR fix's
+ *  `check <name>: <command>` is read off it (`pr-fix.ts`). Kept in memory until 2026-12-13. */
+const LESSON_SHAPE = 'when: <the situation>; cause: <why it happens>; fix: <what to do>; check: <how to see it worked>';
 
 /** What `changes` holds (task row 114), said here once for every worker: a few words a file. Which files, their kinds and
  *  counts are read from the commits (`committed.ts`), so a worker no longer reads its own commit back to count them. */

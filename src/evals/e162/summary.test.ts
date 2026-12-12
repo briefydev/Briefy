@@ -257,7 +257,7 @@ describe('what a sample records beside its totals', () => {
 
 describe('two files compared as one workload', () => {
   const pins = [{ role: 'worker', identity: 'codex-native:gpt-6.1-sol' }] as const;
-  const mechanisms = { review: 'on', tests: 'on', repoMap: 'off', planMap: 'off', oneTurn: 'on', pageLook: 'off', rotateAt: '200000', lessons: 'on', masking: 'unknown' };
+  const mechanisms = { review: 'on', tests: 'on', repoMap: 'off', planMap: 'off', oneTurn: 'on', pageLook: 'off', rotateAt: '200000', masking: 'unknown' };
   const arm = (name: string, over: Record<string, unknown>, task = 'h-1') =>
     ({ arm: name, samples: [readSchema.parse({ candidate: name, ok: true, metrics: { ...sample({ ok: true }).metrics, task, effort: 'high', loop: 'default', models: ['worker:gpt-6.1-sol'], pins, bank: 'history', declaration: 'd1', revision: 'r1', version: 'v1', tool: 'briefy', door: 'runner · fresh store', ownCalls: false, mechanisms, workerRuntimes: [{ session: 'current', taskId: '1', workerId: 'w', route: 'codex-native', runtimes: [NATIVE_RUNTIME_IDENTITY], windows: [{ window: 1000000, windowCeiling: 200000, checkpoint: 200000 }], issues: [] }], ...over } })] });
 
@@ -856,15 +856,14 @@ describe("E162's controls before hand-over", () => {
     const tasks = { reviewMode: () => 'off' as const, testsMode: () => 'on' as const };
     try {
       vi.stubEnv('BRIEFY_CHECKPOINT_TOKENS', undefined);
-      expect(mechanismsOf(tasks, {})).toEqual({ review: 'off', tests: 'on', repoMap: 'off', planMap: 'off', oneTurn: 'off', pageLook: 'off', rotateAt: String(WORKER.checkpointTokens), lessons: 'on', masking: 'unknown' });
+      expect(mechanismsOf(tasks, {})).toEqual({ review: 'off', tests: 'on', repoMap: 'off', planMap: 'off', oneTurn: 'off', pageLook: 'off', rotateAt: String(WORKER.checkpointTokens), masking: 'unknown' });
       vi.stubEnv('BRIEFY_CHECKPOINT_TOKENS', '100000');
       const arms = { BRIEFY_REPO_MAP: '1', BRIEFY_PLAN_MAP: '1', BRIEFY_ONE_TURN: '1', BRIEFY_BEHAVIOUR: '1' };
-      expect(mechanismsOf(tasks, arms)).toEqual({ review: 'off', tests: 'on', repoMap: 'on', planMap: 'on', oneTurn: 'on', pageLook: 'on', rotateAt: '100000', lessons: 'on', masking: 'unknown' });
+      expect(mechanismsOf(tasks, arms)).toEqual({ review: 'off', tests: 'on', repoMap: 'on', planMap: 'on', oneTurn: 'on', pageLook: 'on', rotateAt: '100000', masking: 'unknown' });
       expect(checkpointLimit(1_000_000)).toBe(100_000);
       vi.stubEnv('BRIEFY_CHECKPOINT_TOKENS', 'off');
-      vi.stubEnv('BRIEFY_LESSONS', '0');
       vi.stubEnv('BRIEFY_MASK_OUTPUTS', '0');
-      expect(mechanismsOf(tasks, {})).toMatchObject({ rotateAt: 'off', lessons: 'off', masking: 'off' });
+      expect(mechanismsOf(tasks, {})).toMatchObject({ rotateAt: 'off', masking: 'off' });
     } finally { vi.unstubAllEnvs(); }
     // Unset BENCH_TESTS records the product's default the doors boot at; BENCH_TESTS=on records the tester on.
     expect((await prepareBriefy(controls(), {})).mechanisms).toMatchObject({ review: 'on', tests: 'off' });

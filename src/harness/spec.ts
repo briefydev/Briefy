@@ -62,7 +62,8 @@ export type Spec = {
   /** **This repo's lessons, as notes** (tasks 2026-09-17 row 5): what a worker learnt here — "`git fsck
    *  --lost-found` is not read-only" — is context for the next worker, never a line it is judged by. They were
    *  pasted into the omission list as `THE SYSTEM SHALL <the lesson>`, and #77 was held to #76's discovery and
-   *  #74's failure. A note is read; an acceptance line is verified. */
+   *  #74's failure. A note is read; an acceptance line is verified. Written by briefs until 2026-12-13, when lessons
+   *  were kept no more: read and kept, never written now. */
   readonly notes: readonly string[];
   /** Lines a spec written by an older Briefy dropped for its scope: read and kept, never written now. */
   readonly dropped: readonly string[];
@@ -232,17 +233,6 @@ export const specAndReview = (spec: string): { readonly spec: string; readonly r
   return at < 0 ? { spec, review: '' } : { spec: all.slice(0, at).join('\n'), review: all.slice(at + 1).join('\n').trim() };
 };
 
-/** Refresh only carried note fields. Framing preserves every other logical line byte-for-byte. */
-export const refreshSpecNotes = (brief: string, refresh: (note: string) => readonly string[]): string => {
-  const lines = briefLines(brief), head = lines.indexOf(SPEC_HEAD);
-  if (head < 0) return brief;
-  return lines.flatMap((line, index) => {
-    if (index <= head || !line.startsWith(NOTE)) return [line];
-    const note = line.slice(NOTE.length).trim(), next = refresh(note);
-    return next.length === 1 && next[0] === note ? [line] : next.map((value) => `${NOTE}${value}`);
-  }).map(frameBriefLine).join('\n');
-};
-
 /** Strip the old serialisation through its own grammar, keeping non-spec tails such as race identity and later
  *  owner clauses. They move above the replacement spec, so neither parsing nor a new compile can lose them. */
 export const workerLine = (brief: string): string => {
@@ -342,8 +332,6 @@ export type SpecInput = {
   readonly checks: readonly DeclaredCheck[];
   /** The owner's own corrections, in their words: acceptance. */
   readonly feedback: readonly string[];
-  /** What workers learnt in this repo: notes, never acceptance (row 5). */
-  readonly lessons: readonly string[];
   /** A task of a goal: it leaves the shared docs to the goal (`GOAL_DOCS`). */
   readonly inGoal?: boolean | undefined;
   /** The owner's `/tests` word, read as the task compiles (task row 60, `tests-mode.ts`). Absent — a caller that
@@ -369,6 +357,5 @@ export const floorSpec = (o: SpecInput, carried: readonly Acceptance[] = []): Sp
   acceptance: doneLines(o.doneWhen),
   outOfScope: o.inGoal === true ? [GOAL_DOCS] : [],
   omissions: o.size === 'trivial' && carried.length === 0 ? [] : correctionsFor(o.feedback, carried),
-  notes: [...o.lessons],
   testsFirst: o.size !== 'trivial' && o.mode === 'implement' && o.checks.length > 0 && testsFor(o.tests ?? 'on', o.size),
 }, o.mode);

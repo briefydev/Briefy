@@ -417,7 +417,7 @@ describe('the planner’s prompt', () => {
         return Promise.resolve(ok(JSON.stringify({ accept: [{ when: 'this task is done', shall: 'receiving tests pass and standalone runs are retired' }], questions: [] })));
       };
       for (const rungs of [[], [{ name: 'cheapest', ask }]]) {
-        const { spec } = await expandSpec(rungs, { line: brief, mode: 'investigate', size: { size: 'large', nothing: '' }, doneWhen: parseBriefLine(brief).doneWhen, checks: [], feedback: ['retire standalone executions'], lessons: [], card: '', nobodyAsked: true, ask: () => Promise.resolve([]) });
+        const { spec } = await expandSpec(rungs, { line: brief, mode: 'investigate', size: { size: 'large', nothing: '' }, doneWhen: parseBriefLine(brief).doneWhen, checks: [], feedback: ['retire standalone executions'], card: '', nobodyAsked: true, ask: () => Promise.resolve([]) });
         const acceptance = [...spec.acceptance, ...spec.omissions].map((a) => a.shall);
         expect(acceptance).not.toContain('receiving tests pass and standalone runs are retired');
         expect(acceptance).not.toContain('retire standalone executions');

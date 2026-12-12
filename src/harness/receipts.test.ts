@@ -905,7 +905,7 @@ describe('durable task completion evidence', () => {
     const h = await completionWork();
     try {
       const { prepared, sent, replacement } = firstTurn(h);
-      const spec = floorSpec({ line: h.at.row.brief, mode: 'implement', size: 'small', doneWhen: ['the export keeps every row'], checks: [], feedback: [], lessons: [] });
+      const spec = floorSpec({ line: h.at.row.brief, mode: 'implement', size: 'small', doneWhen: ['the export keeps every row'], checks: [], feedback: [] });
       valueOf(h.store.updateTask(h.id, { brief: withSpec(h.at.row.brief, spec) }));
       const correction = fixLineOf(taskIn(h.store, h.id) ?? h.at.row, [{ path: 'src/export.ts', line: 3, severity: 'must-fix', claim: 'the export drops its last row' }]);
       expect(h.bus.emit({ type: 'task.told', taskId: h.id, text: correction, by: 'briefy' })).not.toBeNull();
@@ -1165,11 +1165,12 @@ describe('durable task completion evidence', () => {
       expect(learned).toHaveBeenCalledOnce();
       expect(valueOf(h.store.task(h.id))?.state).toBe('done');
       const done = h.seen.filter((e) => e.type === 'task.done');
-      expect(done).toMatchObject([{ kept: { facts: Number(!refused), decisions: Number(!refused) } }]);
+      // The report's lesson is kept no more (2026-12-13): the decision alone is learnt.
+      expect(done).toMatchObject([{ kept: { facts: 0, decisions: Number(!refused) } }]);
       expect(valueOf(h.store.events(h.id, 10, ['task.done']))).toEqual(done);
       expect(valueOf(h.store.byKind('decision', h.repo))).toHaveLength(Number(!refused));
-      expect(valueOf(h.store.byKind('project', h.repo)).filter((memory) => memory.source === `task:${h.id}`)).toHaveLength(Number(!refused));
-      expect(h.seen.filter((e) => e.type === 'memory.written')).toHaveLength(refused ? 0 : 2);
+      expect(valueOf(h.store.byKind('project', h.repo)).filter((memory) => memory.source === `task:${h.id}`)).toHaveLength(0);
+      expect(h.seen.filter((e) => e.type === 'memory.written')).toHaveLength(Number(!refused));
       if (failure === 'ingest') expect(h.seen.flatMap((event) => event.type === 'task.alert' ? [event.detail] : [])).toContain('could not save work state: learning unreadable');
     } finally { raw.close(); h.store.close(); }
     const reopened = freshStore(h.path);
