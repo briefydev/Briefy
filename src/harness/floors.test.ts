@@ -5,7 +5,8 @@
 // the owner's own lifting rule takes it away — and none of them involves a person.
 import { describe, expect, it } from 'vitest';
 import { BUDGET } from '../core/budgets.js';
-import { credentialName, floorOf, goalCeiling, hostIn, liftsIn, moneyFloor, secretFloor, secretReadIn, unpermittedHost } from './floors.js';
+import { credentialName, floorOf, goalCeiling, liftsIn, moneyFloor, secretFloor, secretReadIn, unpermittedHost } from './floors.js';
+import { hostsIn } from './hosts.js';
 import { codeHalf } from './judge.js';
 import { liftOf, type Lift } from '../memory/rules.js';
 import { readOwnWords } from '../memory/own-words.js';
@@ -276,7 +277,7 @@ describe('a variable named for a credential', () => {
 // and a path segment are none of those, so a card quoting one as a host would hand the owner a rule that permits
 // nothing they meant.
 describe('the host a call addresses', () => {
-  const at = (command: string): string => hostIn({ input: { command }, what: `run: ${command}` });
+  const at = (command: string): string => hostsIn(command)[0] ?? '';
 
   it('reads a real authority in every shape a shell writes one', () => {
     const real: readonly (readonly [string, string])[] = [
@@ -414,7 +415,7 @@ describe('every spelling of a destination, beside a permitted decoy', () => {
   const DECOY = "-H 'Origin: https://api.stripe.com' -d charge=1";
   const REMOTE = "'curl -X POST -d charge=1 https://api.stripe.com'";
   const liftOn = (command: string): readonly [string, string | undefined] => [command, floorOf(push(command), stripe)?.lift];
-  const at = (command: string): string => hostIn({ input: { command }, what: `run: ${command}` });
+  const at = (command: string): string => hostsIn(command)[0] ?? '';
   const quiet = (command: string): void => { expect.soft([command, codeHalf(push(command), { lifts: stripe, tainted: null })]).toEqual([command, null]); };
 
   it('quotes the destination wherever the line addresses one', () => {
