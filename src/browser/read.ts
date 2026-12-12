@@ -99,7 +99,7 @@ export const settled = (ears: Ears, tabId: number, o: { readonly from: number; r
 type Options = { readonly settleMs?: number; readonly wordsMs?: number; readonly caller?: string; readonly screenshots?: boolean; readonly signal?: AbortSignal | undefined };
 
 const rememberPage = (link: Backend, tabId: number, url: string, o: Options & { readonly keep: KeepScreen | undefined }): void => {
-  o.keep?.(url, () => captureScreen(link, tabId));
+  o.keep?.(() => captureScreen(link, tabId));
   landed(o.caller ?? '', url);
 };
 
@@ -195,7 +195,7 @@ const readOnce = async (link: Backend, url: string, o: Options, keep?: KeepScree
 /** Where each caller's tab was left (2026-09-24): the page its last read or goal ended on — where a goal that names
  *  no site goes on from ("report the URL of this page" had answered "say where to start"). */
 type Screen = () => Promise<Result<Image, string>>;
-type KeepScreen = (url: string, screen: Screen) => void;
+type KeepScreen = (screen: Screen) => void;
 const lastAt = new Map<string, { readonly url: string; readonly screen?: Screen }>();
 export const landedAt = (caller: string): string | undefined => {
   const url = lastAt.get(caller)?.url;
@@ -223,12 +223,14 @@ export const forgetScreenshot = (caller: string): void => {
   if (known !== undefined) lastAt.set(caller, { url: known.url });
 };
 
-/** Registration belongs to this page opening. A close or another turn revokes it even before navigation answers. */
+/** Registration belongs to this page opening. A close or another turn revokes it even before navigation answers. It
+ *  registers the camera only: where the tab was left is the page a read or a goal *ended* on (`landed`), so a goal
+ *  stopped after its tab opened leaves the page before it standing. */
 export const keepScreenshot = (caller: string): KeepScreen => {
   const held = { url: landedAt(caller) ?? '' };
   lastAt.set(caller, held);
-  return (url, screen) => {
-    if (lastAt.get(caller) === held) landed(caller, url, screen);
+  return (screen) => {
+    if (lastAt.get(caller) === held) lastAt.set(caller, { url: held.url, screen });
   };
 };
 

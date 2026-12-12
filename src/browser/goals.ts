@@ -151,7 +151,7 @@ export const goalsOn = (d: GoalDeps): Goals => {
         if (tab.ok) tab.value.close();
         return err(TURN_STOPPED);
       }
-      if (tab.ok) keep?.(tab.value.where(), tab.value.screenshot);
+      if (tab.ok) keep?.(tab.value.screenshot);
       return tab;
     };
     const ended = (o: Outcome): Outcome => {
