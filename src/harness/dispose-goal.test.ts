@@ -248,6 +248,14 @@ describe('the owner merges a goal held only by completion judgment', () => {
   });
 });
 
+/** A fresh store and bus, and the reports goal running on its branch. */
+const runningReports = (): { readonly store: Store; readonly bus: ReturnType<typeof createBus>; readonly goal: string } => {
+  const [store, bus] = [freshStore(), createBus()];
+  const goal = store.addGoal('ship the reports page');
+  if (!goal.ok) throw goal.error;
+  expect(store.updateGoal(goal.value, { branch: 'goal/reports', state: 'running' }).ok).toBe(true);
+  return { store, bus, goal: goal.value };
+};
 const [REPORTS_HEAD, REPORTS_TREE] = [reviewRef('reports-head'), reviewRef('reports-tree')];
 /** What git says of the reports task's checkout: its one declared check, its branch's head and tree, and the one
  *  source file that head changed; nothing else. */
@@ -344,21 +352,18 @@ describe('a goal whose tasks went out as their own PRs (2026-09-25)', () => {
     // The checkout declares one check, and the task's branch sits at REPORTS_HEAD with one source file changed: git
     // says so, and nothing else.
     io.git.mockImplementation((_repo, args) => Promise.resolve(ok(reportsGit(args))));
-    const [store, bus] = [freshStore(), createBus()];
-    const goal = store.addGoal('ship the reports page');
-    if (!goal.ok) throw goal.error;
-    expect(store.updateGoal(goal.value, { branch: 'goal/reports', state: 'running' }).ok).toBe(true);
-    const [task = ''] = approveGoal({ store, bus }, goal.value, ['build the reports page']);
+    const { store, bus, goal } = runningReports();
+    const [task = ''] = approveGoal({ store, bus }, goal, ['build the reports page']);
     expect(fakeDone(store, task, { branch: 'feat/reports', base: reviewRef('reports-base'), adapter: 'codex' }).ok).toBe(true);
     expect(store.updateTask(task, { reviewFindings: '[]', review: { state: 'reviewed', blocking: 0, other: 0, confidence: 1, upTo: REPORTS_HEAD } }).ok).toBe(true);
-    const resolved = taskOf(store, `${FIX_MARKER} goal/reports`, goal.value);
-    const looked = taskOf(store, 'find where the reports page reads its data', goal.value);
+    const resolved = taskOf(store, `${FIX_MARKER} goal/reports`, goal);
+    const looked = taskOf(store, 'find where the reports page reads its data', goal);
     expect(fakeDone(store, resolved, { branch: 'goal/reports', dependsOn: JSON.stringify([task]) }).ok).toBe(true);
-    if (recorded) store.nextSeq({ type: 'goal.landed', goalId: goal.value, taskId: task, outcome: 'conflict', detail: 'src/reports.ts', fixTaskId: resolved, at: 1 });
+    if (recorded) store.nextSeq({ type: 'goal.landed', goalId: goal, taskId: task, outcome: 'conflict', detail: 'src/reports.ts', fixTaskId: resolved, at: 1 });
     expect(fakeDone(store, looked, { branch: 'feat/look', mode: 'investigate' }).ok).toBe(true);
-    const removed = taskOf(store, 'gather evidence for the reports page', goal.value);
+    const removed = taskOf(store, 'gather evidence for the reports page', goal);
     store.updateTask(removed, { state: 'failed', branch: 'feat/evidence', dismissedAt: 1 });
-    expect(fakeGoalDone(store, goal.value, '').ok).toBe(true);
+    expect(fakeGoalDone(store, goal, '').ok).toBe(true);
     // Reviewed clear by the daemon before this one, its executed check's receipt with it: on the log, never on this
     // process's bus.
     const reviewed = taskIn(store, task);
@@ -367,8 +372,8 @@ describe('a goal whose tasks went out as their own PRs (2026-09-25)', () => {
     expect(store.nextSeq({ type: 'task.reviewed', taskId: task, reviewTaskId: '', adapter: 'raw-openai', blockers: 0, blocking: 0, fixTaskId: '', findings: [], checkReceipt, at: 1 })).not.toBeNull();
     const merged: string[] = [];
     const disposed = createDisposition({ store, bus, cwd: '', profile: () => 'full-auto', merge: (id) => { merged.push(id); return Promise.resolve(ok('')); } });
-    bus.emit({ type: 'goal.done', goalId: goal.value, summary: '#1 done', done: 1, failed: 0, notes: 0 });
-    await vi.waitFor(() => { expect([merged, goalIn(store, goal.value)?.summary]).toEqual([recorded ? [goal.value] : [], left]); });
+    bus.emit({ type: 'goal.done', goalId: goal, summary: '#1 done', done: 1, failed: 0, notes: 0 });
+    await vi.waitFor(() => { expect([merged, goalIn(store, goal)?.summary]).toEqual([recorded ? [goal] : [], left]); });
     disposed.stop();
   });
 
@@ -393,22 +398,19 @@ describe('a goal whose tasks went out as their own PRs (2026-09-25)', () => {
 describe('a goal merge your unsaved changes held', () => {
   it('is judged again on the word, and says the same hold once', async () => {
     io.git.mockReset().mockResolvedValue(err('no git here'));
-    const [store, bus] = [freshStore(), createBus()];
-    const goal = store.addGoal('ship the reports page');
-    if (!goal.ok) throw goal.error;
-    expect(store.updateGoal(goal.value, { branch: 'goal/reports', state: 'running' }).ok).toBe(true);
-    approvedGoalDone({ store, bus }, goal.value, '#1 done');
-    const said = `MINE.md is uncommitted in your checkout, and merging goal ${goal.value} would land on top of it — ${ONCE_CLEAN}`;
+    const { store, bus, goal } = runningReports();
+    approvedGoalDone({ store, bus }, goal, '#1 done');
+    const said = `MINE.md is uncommitted in your checkout, and merging goal ${goal} would land on top of it — ${ONCE_CLEAN}`;
     const merge = vi.fn(() => Promise.resolve(err(said))), alerts: string[] = [];
     bus.subscribe((e) => { if (e.type === 'task.alert') alerts.push(e.detail); });
     const disposed = goalDisposition({ store, bus, cwd: '', profile: () => 'full-auto', merge, taskVerdict: () => took });
     try {
-      bus.emit({ type: 'goal.done', goalId: goal.value, summary: '', done: 0, failed: 0, notes: 0 });
-      await vi.waitFor(() => { expect(goalIn(store, goal.value)?.summary).toBe(`#1 done · not taken — ${said}`); });
-      disposed.again(goal.value);
+      bus.emit({ type: 'goal.done', goalId: goal, summary: '', done: 0, failed: 0, notes: 0 });
+      await vi.waitFor(() => { expect(goalIn(store, goal)?.summary).toBe(`#1 done · not taken — ${said}`); });
+      disposed.again(goal);
       await vi.waitFor(() => { expect(merge).toHaveBeenCalledTimes(2); });
       await settled();
-      expect([goalIn(store, goal.value)?.summary, alerts.length]).toEqual([`#1 done · not taken — ${said}`, 1]);
+      expect([goalIn(store, goal)?.summary, alerts.length]).toEqual([`#1 done · not taken — ${said}`, 1]);
     } finally { disposed.stop(); store.close(); }
   });
 });

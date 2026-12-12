@@ -10,7 +10,7 @@ import { existsSync, lstatSync, readdirSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { WORKER } from '../core/budgets.js';
-import { paths } from '../core/paths.js';
+import { paths, toolHome } from '../core/paths.js';
 import { ok, type Result } from '../core/result.js';
 import { existing, foldersAbove, notLink, onDiskSoFar, placeOnDisk, real, realBeside, reals, selfMounts, under } from './jail-paths.js';
 import { blankMounts, guardFolders, guardPinMounts, homeMounts, readyBlanks, readOnlyMounts, readOnlyParents, readOnlyRules } from './jail-guards.js';
@@ -210,7 +210,7 @@ const secretsOf = (home: string): readonly string[] => {
 const VENDOR_DIRS: readonly string[] = ['.npm', '.local/share/pnpm'];
 /** Briefy's tool home, opened as the worktree is (it lies in Briefy's own home, closed to every jail), wherever the
  *  package managers' caches are: a jail given its own `temps` (a typed chat line's) has neither. */
-const toolHomeOf = (s: Pick<JailSpec, 'temps'>): readonly string[] => (s.temps === undefined ? existing([paths.toolHome]) : []);
+const toolHomeOf = (s: Pick<JailSpec, 'temps'>): readonly string[] => (s.temps === undefined ? existing([toolHome()]) : []);
 /** Scratch every process needs; the platform's own tmp roots and whatever TMPDIR resolves to. */
 const TMP = '/tmp', TMP_DIRS: readonly string[] = [TMP, '/private/tmp', '/private/var/folders', '/var/folders'];
 /** The scratch a worker writes freely, as the jail opens it: the card (`describe.ts`) reads this one list, so a log

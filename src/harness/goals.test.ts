@@ -1245,21 +1245,26 @@ describe('goals', () => {
     return { s, integratedIds, mocked, stderr, failStep };
   };
 
-  it('tries a step that threw once more, and carries on without a hold when that try works', async () => {
-    const { s, integratedIds, mocked, stderr } = stepFailure();
+  /** `stepFailure` with the goal's first two tasks started and settled, `body` run on it, and everything put back. */
+  const afterTwoStarted = async (body: (f: ReturnType<typeof stepFailure>) => Promise<void>): Promise<void> => {
+    const f = stepFailure();
     try {
-      await firstTwoStarted(s);
-      await s.goals.whenIdle?.();
-      const calls = integratedIds.mock.calls.length;
-      integratedIds.mockRejectedValueOnce(new Error('cannot read the landing index'));
-      s.goals.reviewed('1');
-      await s.goals.whenIdle?.();
-      expect(integratedIds).toHaveBeenCalledTimes(calls + 2);
-      expect(goalIn(s.h.store, 'g1')).toMatchObject({ state: 'running' });
-      expect(s.h.seen.filter((event) => event.type === 'goal.waiting')).toEqual([]);
-      expect(stderr).toHaveBeenCalledWith(expect.stringContaining('cannot read the landing index — trying once more'));
-    } finally { s.goals.stop(); mocked.mockRestore(); stderr.mockRestore(); }
-  });
+      await firstTwoStarted(f.s);
+      await f.s.goals.whenIdle?.();
+      await body(f);
+    } finally { f.s.goals.stop(); f.mocked.mockRestore(); f.stderr.mockRestore(); }
+  };
+
+  it('tries a step that threw once more, and carries on without a hold when that try works', () => afterTwoStarted(async ({ s, integratedIds, stderr }) => {
+    const calls = integratedIds.mock.calls.length;
+    integratedIds.mockRejectedValueOnce(new Error('cannot read the landing index'));
+    s.goals.reviewed('1');
+    await s.goals.whenIdle?.();
+    expect(integratedIds).toHaveBeenCalledTimes(calls + 2);
+    expect(goalIn(s.h.store, 'g1')).toMatchObject({ state: 'running' });
+    expect(s.h.seen.filter((event) => event.type === 'goal.waiting')).toEqual([]);
+    expect(stderr).toHaveBeenCalledWith(expect.stringContaining('cannot read the landing index — trying once more'));
+  }));
 
   it('holds planned work when a step throws twice, announces the saved reason, and advances again on /resume', async () => {
     const { s, integratedIds, mocked, stderr, failStep } = stepFailure();
@@ -1321,27 +1326,22 @@ describe('goals', () => {
     } finally { s.goals.stop(); mocked.mockRestore(); update.mockRestore(); emit.mockRestore(); stderr.mockRestore(); }
   });
 
-  it.each(['dropped', 'failed', 'done', 'merged', 'awaiting'] as const)('preserves work changed to %s while a step was running', async (state) => {
-    const { s, integratedIds, mocked, stderr } = stepFailure();
-    try {
-      await firstTwoStarted(s);
-      await s.goals.whenIdle?.();
-      const entered = Promise.withResolvers<undefined>();
-      const pending = Promise.withResolvers<ReadonlySet<string>>();
-      integratedIds.mockImplementationOnce(() => { entered.resolve(undefined); return pending.promise; });
-      s.goals.reviewed('1');
-      await entered.promise;
-      if (state === 'done') finishAcceptedParts(s.h.store, 'g1');
-      const settled = state === 'done' ? fakeGoalDone(s.h.store, 'g1', 'by you') : s.h.store.updateGoal('g1', { state, summary: 'by you' });
-      expect(settled.ok).toBe(true);
-      const waiting = s.h.seen.filter((event) => event.type === 'goal.waiting').length;
-      pending.reject(new Error('late landing failure'));
-      await s.goals.whenIdle?.();
-      expect(goalIn(s.h.store, 'g1')).toMatchObject({ state, summary: 'by you' });
-      expect(s.h.seen.filter((event) => event.type === 'goal.waiting')).toHaveLength(waiting);
-      expect(stderr).toHaveBeenCalledWith(expect.stringContaining('Error: late landing failure'));
-    } finally { s.goals.stop(); mocked.mockRestore(); stderr.mockRestore(); }
-  });
+  it.each(['dropped', 'failed', 'done', 'merged', 'awaiting'] as const)('preserves work changed to %s while a step was running', (state) => afterTwoStarted(async ({ s, integratedIds, stderr }) => {
+    const entered = Promise.withResolvers<undefined>();
+    const pending = Promise.withResolvers<ReadonlySet<string>>();
+    integratedIds.mockImplementationOnce(() => { entered.resolve(undefined); return pending.promise; });
+    s.goals.reviewed('1');
+    await entered.promise;
+    if (state === 'done') finishAcceptedParts(s.h.store, 'g1');
+    const settled = state === 'done' ? fakeGoalDone(s.h.store, 'g1', 'by you') : s.h.store.updateGoal('g1', { state, summary: 'by you' });
+    expect(settled.ok).toBe(true);
+    const waiting = s.h.seen.filter((event) => event.type === 'goal.waiting').length;
+    pending.reject(new Error('late landing failure'));
+    await s.goals.whenIdle?.();
+    expect(goalIn(s.h.store, 'g1')).toMatchObject({ state, summary: 'by you' });
+    expect(s.h.seen.filter((event) => event.type === 'goal.waiting')).toHaveLength(waiting);
+    expect(stderr).toHaveBeenCalledWith(expect.stringContaining('Error: late landing failure'));
+  }));
 
   it('acks before the planning worker answers, keeps its plan card, and ends on a reviewer report without direct calls', async () => {
     const h = bootHarness();
@@ -1810,7 +1810,8 @@ describe('goals', () => {
     expect(h.seen.find((e) => e.type === 'goal.waiting')).toMatchObject({ taskId: '1' });
     reportDone(h, '1');
     await completed(h);
-    expect(started.map((t) => t.taskId)).toEqual(['1', '2', '3']);
+    // Seen through after all, #1 lands too, and nothing starts twice.
+    expect(started.map((t) => t.taskId).join(' ')).toBe('1 2 3');
     goals.stop();
   });
 

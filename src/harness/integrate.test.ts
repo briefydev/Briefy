@@ -31,6 +31,14 @@ const status = (dir: string): string => execFileSync('git', ['-C', dir, 'status'
 /** Whether git still has a merge in progress there: in a linked worktree `.git` is a file, so git itself is asked. */
 const merging = (dir: string): boolean => attempt(() => execFileSync('git', ['-C', dir, 'rev-parse', '-q', '--verify', 'MERGE_HEAD'], { stdio: 'ignore' })).ok;
 
+
+/** A one-file repo, and a goal opened on it under `name`. */
+const openedOn = async (name: string): Promise<{ readonly repo: string; readonly opened: Awaited<ReturnType<typeof openGoal>> }> => {
+  const repo = await tempRepo();
+  await writeFile(join(repo, 'a.txt'), 'base\n');
+  commitAll(repo, 'base');
+  return { repo, opened: await openGoal(repo, `${name} ${tag('g')}`, NO_RULES) };
+};
 describe('integration by git', () => {
   it('hears task, review and fix notes for a lost case, and refuses its unexplained removal', async () => {
     const path = 'src/footer.test.ts';
@@ -84,10 +92,7 @@ describe('integration by git', () => {
   });
 
   it('lands branches on the goal branch, is idempotent, and leaves a conflict clean', async () => {
-    const repo = await tempRepo();
-    await writeFile(join(repo, 'a.txt'), 'base\n');
-    commitAll(repo, 'base');
-    const opened = await openGoal(repo, `checkout flow ${tag('g')}`, NO_RULES);
+    const { repo, opened } = await openedOn('checkout flow');
     expect(opened.ok).toBe(true);
     if (!opened.ok) return;
     const goal = opened.value;
@@ -122,10 +127,7 @@ describe('integration by git', () => {
   });
 
   it('lands past files the checks left behind, and stops at an edit to a tracked file', async () => {
-    const repo = await tempRepo();
-    await writeFile(join(repo, 'a.txt'), 'base\n');
-    commitAll(repo, 'base');
-    const opened = await openGoal(repo, `leftovers ${tag('g')}`, NO_RULES);
+    const { repo, opened } = await openedOn('leftovers');
     if (!opened.ok) throw opened.error;
     const goal = opened.value;
     await mkdir(join(goal.path, '.build'), { recursive: true });
