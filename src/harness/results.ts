@@ -170,17 +170,10 @@ const cleared = (store: Store, row: { readonly id: string; readonly kind: Work['
   return 'gone';
 };
 
-/** Which branch the merge would land on, and whether it would land anything — both asked before `git merge`,
- *  because git's answer to either is exit 0.
- *
- *  A branch already reachable from HEAD (you merged it by hand, you merged it and reverted it, a review branch
- *  that committed nothing) makes `git merge --no-ff` print "Already up to date." and create no commit. Exit 0
- *  was read as a merge: the answer was "merged task #4 … 1 files landed: P4.md" — the list is `HEAD^1..HEAD`,
- *  which was whatever the previous commit happened to be — the row went to `merged`, `task.merged` was emitted
- *  and the checkout was reclaimed, with HEAD never having moved and the named file in the tree neither before
- *  nor after. And on a detached HEAD the merge commit is real but lands on no branch, unreachable the moment you
- *  switch back, while the line said "into your current branch" (2026-09-05, R17/R29). `symbolic-ref` rather than
- *  `rev-parse --abbrev-ref`: it fails only where HEAD really is detached, which is the one case that is true. */
+/** Which branch the merge would land on, and whether it would land anything — both asked before `git merge`, because
+ *  git answers exit 0 to either. A branch already in HEAD's history (merged by hand, merged and reverted, a review that
+ *  committed nothing) makes `git merge --no-ff` print "Already up to date." and commit nothing, which was once recorded
+ *  as a merge; on a detached HEAD the merge commit lands on no branch. `symbolic-ref` fails only where HEAD is detached. */
 const mergeTarget = async (repo: string, row: Work & { readonly branch: string }, into: string | null): Promise<Result<string, string>> => {
   const onto = into === null ? await git(repo, ['symbolic-ref', '--quiet', '--short', 'HEAD']) : ok(into);
   if (!onto.ok) return err(`your checkout is on no branch — a merge here would land on nothing you can get back to; \`git switch <branch>\`, then /merge ${row.id}`);
@@ -191,13 +184,6 @@ const mergeTarget = async (repo: string, row: Work & { readonly branch: string }
   return exports === null ? ok(onto.value.trim()) : err(exports);
 };
 
-/** Serialised per checkout: one working tree, one index lock, and disposition now merges unattended, so two
- *  merges racing is routine rather than exotic (R20 review). */
-/** **The owner's standing rules hold on briefy too** (P11): every path into this function — a typed `/merge`, a
- *  disposition merge, `/pr`'s push — asks the same judge a worker's `git merge` is asked, so "don't merge to
- *  main without my permission" raises a card here as well. The judge is built from `deps.store`, which every
- *  caller already has, so there is no way to call this and skip the table; the asker is what turns an `ask`
- *  rule into a card, and without one an `ask` refuses rather than proceeds. */
 /** What still stands on every carried task, less reviews settled by the clear newest fix at this exact tip. */
 export const clearCarried = (deps: Pick<MergeDeps, 'store'>, repo: string, row: Pick<Work, 'id' | 'kind'> & { readonly branch: string }): Promise<readonly CarriedReview[]> => carriedReviewHolds(deps.store, { id: row.id, label: label(row) }, {
   head: (branch) => git(repo, ['rev-parse', branch]),
@@ -412,11 +398,8 @@ export const revertMerge = (deps: { readonly store: Store; readonly bus: EventBu
     return undone(deps, repo, row);
   });
 
-/** The full report, schema-shaped, as the worker (or the goal) returned it. */
-/** A report is a schema, and a schema is not a thing to read. `/report` used to print the JSON verbatim, which
- *  is complaint 7 arriving through a different door (R27 session): the same wall of braces, just asked for on
- *  purpose. It is rendered here, where the shape is known, and the raw text stays in the store for any other client
- *  and the ledger. */
+/** The full report as the worker (or the goal) returned it, rendered here where its shape is known — a schema is not
+ *  a thing to read, so never the raw JSON; the raw text stays in the store for any other client and the ledger. */
 export const reportOf = (store: Store, id: string): Result<string, string> => {
   const row = rowOf(store, id);
   if (!row.ok) return row;

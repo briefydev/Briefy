@@ -1,5 +1,5 @@
 import { goalDropState, type Stamped } from '../core/events.js';
-import type { GoalRow, TaskRow } from '../memory/store.js';
+import { WORK_OVER, type GoalRow, type TaskRow } from '../memory/store.js';
 
 export type Dependability = {
   readonly person: number;
@@ -19,7 +19,6 @@ const PERSON_STEP = /^\/(?:merge|resume|switch|tell|remove)(?:\s|$)/u;
 const LOST = /^(?:ended: the daemon that asked for it is gone|interrupted\b)/u;
 const MAIN_RED = /^main (?:went|is) red at ([a-f\d]+)(?: \(([^)]*)\)|: ([^\n]*?) failed)/u;
 const ENDED: ReadonlySet<string> = new Set(['merged', 'failed', 'dropped']);
-const GOAL_ENDED: ReadonlySet<string> = new Set(['done', 'merged', 'failed', 'dropped']);
 const TASK_STATES: Readonly<Record<string, string>> = {
   'task.created': 'queued', 'task.resumed': 'queued', 'task.started': 'running',
   'task.paused': 'paused', 'task.done': 'done', 'task.failed': 'failed', 'task.merged': 'merged',
@@ -107,7 +106,7 @@ export const dependabilityOf = (rows: readonly TaskRow[], goals: readonly GoalRo
   return {
     person: today.filter((e) => (e.type === 'turn.started' && e.kind !== 'event' || e.type === 'turn.steered') && PERSON_STEP.test(e.input.trim())).length,
     lost: today.filter((e) => e.type === 'task.failed' && LOST.test(e.message)).length,
-    stuck: tasks.filter((t) => stranded(t.point, asOf)).length + goalRows.filter((p) => stranded(p, asOf, GOAL_ENDED)).length,
+    stuck: tasks.filter((t) => stranded(t.point, asOf)).length + goalRows.filter((p) => stranded(p, asOf, WORK_OVER)).length,
     held: goalRows.filter((p) => p?.state === 'awaiting').length,
     restarts: boots.filter((since) => since >= window.start && since < end).length,
     redFull: new Set(today.flatMap((e) => { const tip = redFullOf(e); return tip === null ? [] : [tip]; })).size,

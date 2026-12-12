@@ -1,11 +1,10 @@
-// **`/drop` throws work away in one step** (wave 5): stopped as `/kill` stops it, its checkout and scratch removed, its
-// last commit kept in `refs/briefy/dropped/<id>` (nothing of Briefy's reads it), its branch deleted here and on origin,
-// its PR closed; a goal's tasks first, then its own branch and files. Your own word, so no card.
+// **`/drop` throws work away in one step**: stopped, its checkout, scratch, branch (here and on origin) and PR gone, its
+// last commit kept in `refs/briefy/dropped/<id>`, which nothing of Briefy's reads. Your own word, so no card.
 import { WORKER } from '../core/budgets.js';
 import type { EventBus } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import { forgetTaught, putBackLine } from '../memory/forget-task.js';
-import { taskRows, type PrRow, type Store } from '../memory/store.js';
+import { WORK_OVER, taskRows, type PrRow, type Store } from '../memory/store.js';
 import { dropGoalFiles, dropScratch } from '../workers/scratch.js';
 import { gh as realGh, type Gh } from './gh.js';
 import { closedOutside, WATCHED } from './pr-outside.js';
@@ -13,12 +12,11 @@ import { queued } from './reclaim.js';
 import { git, label, reclaim, rowOf, type Work } from './results.js';
 import { setAside } from './set-aside.js';
 
-const OVER: ReadonlySet<string> = new Set(['done', 'merged', 'failed', 'dropped']);
 type DropDeps = { readonly store: Store; readonly bus: EventBus; readonly tasks?: { readonly kill: (id: string, door?: string) => Result<string, string> }; readonly gh?: Gh };
 
 /** Whether a row is over, waiting on its bus up to `WORKER.dropWaitMs` for a worker already asked to stop. */
 const over = (d: DropDeps, id: string): Promise<boolean> => new Promise((resolve) => {
-  const now = (): boolean => { const r = rowOf(d.store, id); return !r.ok || OVER.has(r.value.state); };
+  const now = (): boolean => { const r = rowOf(d.store, id); return !r.ok || WORK_OVER.has(r.value.state); };
   const settle = (): void => { clearTimeout(timer); off(); resolve(now()); };
   const off = d.bus.subscribe((e) => { if ('taskId' in e && e.taskId === id && now()) settle(); });
   const timer = setTimeout(settle, WORKER.dropWaitMs);
@@ -63,7 +61,7 @@ const branchGone = async (d: DropDeps, row: Work): Promise<readonly string[]> =>
 const dropRow = async (d: DropDeps, id: string): Promise<Result<string, string>> => {
   const found = rowOf(d.store, id);
   if (!found.ok) return found;
-  const checkout = OVER.has(found.value.state) ? await checkoutGone(d, found.value.repo ?? '', id) : err(`${label(found.value)} is still stopping — /drop ${id} again once it has`);
+  const checkout = WORK_OVER.has(found.value.state) ? await checkoutGone(d, found.value.repo ?? '', id) : err(`${label(found.value)} is still stopping — /drop ${id} again once it has`);
   if (!checkout.ok) return checkout;
   const said = [checkout.value, ...(await branchGone(d, found.value))].filter((s) => s !== '');
   if (found.value.kind === 'goal') await dropGoalFiles(id);
@@ -76,7 +74,7 @@ export const dropTask = async (d: DropDeps, id: string): Promise<Result<string, 
   const found = rowOf(d.store, id);
   if (!found.ok) return found;
   const tasks = found.value.kind === 'goal' ? taskRows(d.store).filter((t) => t.goalId === id) : [], ids = [...tasks.map((t) => t.id), id];
-  for (const one of OVER.has(found.value.state) ? tasks.filter((t) => !OVER.has(t.state)).map((t) => t.id) : [id]) {
+  for (const one of WORK_OVER.has(found.value.state) ? tasks.filter((t) => !WORK_OVER.has(t.state)).map((t) => t.id) : [id]) {
     const asked = d.tasks?.kill(one, '/drop') ?? err(`${label(found.value)} still has work at it, and nothing here can stop it`);
     if (!asked.ok) return asked;
   }

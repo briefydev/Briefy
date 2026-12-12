@@ -22,7 +22,7 @@ import type { EventBus } from '../core/events.js';
 import { briefLine } from '../core/intent.js';
 import { log } from '../core/log.js';
 import { ok, type Result } from '../core/result.js';
-import { taskRows, type Store } from '../memory/store.js';
+import { WORK_OVER, taskRows, type Store } from '../memory/store.js';
 import type { StartTask } from '../tools/types.js';
 import type { DeclaredCheck, DeclaredSlowCheck } from './checks.js';
 import { tipOff } from './jobs.js';
@@ -46,7 +46,6 @@ export { isHealLine };
 const EVERY_MS = 180_000;
 /** A red's own words the heal's brief keeps; the gate's slow verdict fits its failures to it (`gate-verdict.mts`). */
 export const EVIDENCE_CHARS = 1500;
-const ENDED: ReadonlySet<string> = new Set(['done', 'merged', 'failed', 'dropped']);
 
 const redWords = (c: Red): string => {
   if (c.slow !== undefined) {
@@ -202,7 +201,7 @@ export const subjectAt = async (cwd: string, sha: string): Promise<string> => {
  *  filename lookup: `redWords` puts each file still red on its own line (S259). */
 export const healerOf = (store: Pick<Store, 'tasks'>, file: string, evidence = ''): string | null => {
   const incidents = incidentsOf(evidence).filter((i) => i.files.includes(file));
-  return taskRows(store).find((r) => !ENDED.has(r.state) && isHealLine(r.brief) && (incidents.length === 0
+  return taskRows(store).find((r) => !WORK_OVER.has(r.state) && isHealLine(r.brief) && (incidents.length === 0
     ? healTask(r.brief).split('\n').includes(file)
     : incidents.every((i) => matchesIncident(r.brief, i.signature))))?.id ?? null;
 };
@@ -229,7 +228,7 @@ const incidentReds = (c: Red): readonly { readonly signature: string; readonly r
 
 /** The heal not yet ended that was filed at this red commit of `branch`, if any. */
 const openHealAt = (store: Store, branch: string, sha: string): ReturnType<typeof taskRows>[number] | undefined =>
-  taskRows(store).find((r) => !ENDED.has(r.state) && healAsk(r.brief).startsWith(healOf(branch, sha)));
+  taskRows(store).find((r) => !WORK_OVER.has(r.state) && healAsk(r.brief).startsWith(healOf(branch, sha)));
 
 /** The reds not left to another open heal (`healerOf`) and not already tried by a failed one (`repeats`). */
 const unheld = (store: Store, o: HealOptions, red: readonly Red[]): { readonly held: ReadonlyMap<string, string>; readonly red: readonly Red[] } => {
