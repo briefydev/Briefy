@@ -217,14 +217,14 @@ describe('the owner merges a goal held only by completion judgment', () => {
     expect(goalIn(h.store, 'g1')?.landed).toBeNull();
   });
 
-  it('keeps the judgment hold for automatic merging', async () => {
+  it('keeps the judgment hold for automatic merging, and records the goal merged once its branch is in yours anyway', async () => {
     const h = waiting();
     h.store.updateGoal('g1', { base: 'base' });
-    inMain = true;
-    expect(await sweptOnto({ ...h, repo: 'stand-in-repo' }, '')).toEqual(ok('main@queued-commit'));
-    expect(goalIn(h.store, 'g1')).toMatchObject({ state: 'awaiting', landed: null });
     expect(await mergeTask(h, 'stand-in-repo', 'g1', { auto: true })).toEqual(err('goal g1 is awaiting; only finished work merges'));
     expect(io.land.mock.calls).toHaveLength(0);
+    inMain = true;
+    expect(await sweptOnto({ ...h, repo: 'stand-in-repo' }, '')).toEqual(ok('main@queued-commit'));
+    expect(goalIn(h.store, 'g1')).toMatchObject({ state: 'merged', landed: '' });
   });
 
   // The owner's own /merge goes ahead while a review runs (wave 1), and its line says so — queued too.

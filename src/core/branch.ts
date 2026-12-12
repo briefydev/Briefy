@@ -119,7 +119,7 @@ export const uniqueBranch = (want: string, taken: readonly string[]): string => 
   const blocker = taken.filter((t) => want.startsWith(`${t}/`)).sort((a, b) => a.length - b.length)[0];
   const cut = blocker?.length ?? want.length;
   const from = 2;
-  // Only names that could clash with a suffixed one: a daemon knows every name its rows ever held (`worktree.ts heldNames`).
+  // Only names that could clash with a suffixed one: a daemon knows every name its rows hold (`branch-names.ts heldNames`).
   const stem = want.slice(0, cut);
   const near = taken.filter((t) => t.startsWith(stem) || stem.startsWith(`${t}/`));
   const clear = (name: string): boolean => !near.some((t) => clashes(name, t));

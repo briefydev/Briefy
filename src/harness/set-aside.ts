@@ -4,7 +4,7 @@
 // So once a merge has landed and its checkout is reclaimed, the tip is kept in Briefy's own ref — `refs/briefy/tasks/<id>`,
 // which `git branch` never lists and `git gc` keeps — and the branch goes. Those three read through the ref, and `^Z`
 // puts the branch back where the work can be merged again.
-import type { Result } from '../core/result.js';
+import type { Result } from '../core/result.js'; import { givesNameBack } from '../workers/branch-names.js';
 
 type Git = (repo: string, args: readonly string[]) => Promise<Result<string, string>>;
 
@@ -25,10 +25,11 @@ export const setAsideMerged = async (git: Git, repo: string, row: { readonly id:
 };
 
 /** The ref a row's work is read through: its branch, or — set aside — Briefy's ref for it, `named` by the branch it
- *  was. Any row whose branch has left the list: a merged task, a goal's, a review's (`setAsideSpent`). */
+ *  was. Any row whose branch has left the list: a merged task, a goal's, a review's (`setAsideSpent`). A row that is over
+ *  is read through Briefy's ref wherever there is one: its name may be another task's branch now (`heldNames`). */
 export const readThrough = async (git: Git, row: { readonly id: string; readonly kind: string; readonly state: string; readonly branch: string; readonly repo?: string | null }): Promise<{ readonly branch: string; readonly named?: string }> => {
   const repo = row.repo ?? '';
-  const kept = repo === '' || (await has(git, repo, `refs/heads/${row.branch}`));
+  const kept = repo === '' || (!givesNameBack(row.state) && (await has(git, repo, `refs/heads/${row.branch}`)));
   return !kept && (await has(git, repo, asideRef(row.id))) ? { branch: asideRef(row.id), named: row.branch } : { branch: row.branch };
 };
 

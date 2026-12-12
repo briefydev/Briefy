@@ -395,10 +395,12 @@ const undone = async (deps: { readonly store: Store; readonly bus: EventBus }, r
 /** Why a merge cannot be undone here: nothing merged — or **it landed elsewhere** (task row 123): a revert in your checkout
  *  lands on the branch you stand on, which may not be the one the work went into, and git finds nothing of it there.
  *  Completion evidence is checked before Git can change the checkout. */
-const cannotUndo = async (store: Store, repo: string, row: Work): Promise<Result<void, Error>> => {
+const cannotUndo = async (store: Store, repo: string, row: Work & { readonly named?: string }): Promise<Result<void, Error>> => {
   if (row.state !== 'merged') return err(new Error(`${label(row)} is ${row.state}, not merged — there is no merge to undo`));
   // Its final may still be copying: an undo now would leave its record saying final (the review of round 2).
   if (stillMerging(row.id)) return err(new Error(`${label(row)}’s merge is still finishing — press ^Z again once its line is in`));
+  // Its name another task's branch now (`heldNames`): undone and `done` again, it would be read as that task's work.
+  if (row.named !== undefined && (await git(repo, ['show-ref', '--verify', '--quiet', `refs/heads/${row.named}`])).ok) return err(new Error(`${label(row)} is not undone: a branch named ${row.named} is in your list again, so its branch cannot be put back — revert ${row.landed ?? 'its merge'} by hand`));
   const landing = row.landsOn ?? '';
   const here = landing === '' ? landing : await checkoutBranch(repo);
   return here === landing ? checkTaskReversal(store, row.id, repo) : err(new Error(`${label(row)} landed on ${landing}, and your checkout is on ${here === '' ? 'no branch' : here} — \`git switch ${landing}\`, then undo it again`));
