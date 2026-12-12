@@ -125,7 +125,7 @@ export const taskUsageLines = (u: UsageRead): readonly string[] => ('failed' in 
 
 /** **A task's usage in one short row** (walk 3, 2026-11-28, the owner on the report card: "we dont need to show history
  *  noone wants to read a lot"): the models that served it, its turns, and every token it was billed whole with the
- *  cache's share named — as `spend.ts tokensBilled` counts them — so the row is never a hundred times too small. The
+ *  cache's share named, so the row is never a hundred times too small. The
  *  kinds, the tool calls and the cache hits are `taskUsageLines`, which the report's reading tab says. */
 export const usageShort = (u: UsageRead): string => {
   if ('failed' in u) return `the ledger could not be read — ${u.failed}`;

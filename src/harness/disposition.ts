@@ -1,4 +1,3 @@
-import { cachedCleanReviewHold } from './clean-review-record.js';
 // Disposition (M16 16.4, plan.md 7.6): completion stops being an event to report and becomes a decision.
 // Until now every exit from review landed on the developer — blockers filed a fix task, but clean work still
 // waited for a typed /merge, and eleven branches stacked up in one afternoon (plan.md 25.11 A10). This module
@@ -21,7 +20,7 @@ import type { StartTask } from '../tools/types.js';
 import { createRaces, raceOf } from './race.js';
 import type { Profile } from './modes.js';
 import { findingsOf } from './findings.js';
-import { fixedIn, FIX_CAP, REVIEW_FEEDBACK } from './fix-line.js';
+import { fixedIn, REVIEW_FEEDBACK } from './fix-line.js';
 import { fixesOf } from './review.js';
 import { notReviewed, NOTHING_TO_READ, type Unread } from './review-size.js';
 import { blockingIn, blockingOf, mustFixLine } from './severity.js';
@@ -119,8 +118,8 @@ const gateHold = (store: Store, taskId: string, o: { readonly queued: boolean })
   return `nothing mechanical vouches for this diff: ${gate}, and the judge took it anyway — yours to /merge ${work} or /drop ${work}`;
 };
 const heldOn = (v: Verdict, hold: string | null): Verdict => (v.take && hold !== null ? { take: false, why: hold } : v);
-/** A review that did not read the change, or whose record no longer matches the work: a note on the take, never a hold. */
-const unreadNote = async (o: { readonly store: Store; readonly cwd: string }, row: TaskRow, e: Reviewed): Promise<string | null> => row.review?.state === 'failed' ? REVIEW_UNREAD : e.type === 'task.reviewed' && blockingOf(e) === 0 ? cachedCleanReviewHold(o.store, o.cwd, row, { claimed: true }) : null;
+/** A review that did not read the change: a note on the take, never a hold. */
+const unreadNote = (row: TaskRow): string | null => row.review?.state === 'failed' ? REVIEW_UNREAD : null;
 const notesOf = (notes: readonly string[]): { readonly note?: string } => { const said = notes.filter((n) => n !== '').join(' · '); return said === '' ? {} : { note: said }; };
 
 /** What a review says of a task, as the disposition reads it. */
@@ -186,7 +185,7 @@ export type DispositionOptions = {
  *  describes. Every other adapter that touched this task is named without a model, which fails closed — a bare
  *  adapter collides with any identity of that adapter, which is exactly the old, safe behaviour. */
 const ranOn = (store: Store, row: TaskRow): readonly string[] => {
-  // A re-checked fix is taken into the task it fixes (`recheck.ts`), so whoever wrote the fix wrote this diff too.
+  // A finished fix is taken into the task it fixes (`round-check.ts`), so whoever wrote the fix wrote this diff too.
   const fixes = fixesOf(store, row.id);
   const legs = [row, ...fixes].flatMap((r) => {
     const used = store.usage({ taskId: r.id });
@@ -232,7 +231,7 @@ const standsAt = (of: TaskRow, fix: TaskRow | null, blocking: number, unread: Un
   return [
     'handed back — nothing more will happen to this on its own',
     ...(unread === null ? [] : [whyUnread(of, unread)]),
-    ...(blocking === 0 ? [] : [`${mustFixLine(blocking)} ${fix === null ? 'were found and the fix round is spent' : landed ? `still stand after fix #${fix.id} and its re-check` : `were found; fix #${fix.id} ${fix.state}`}`]),
+    ...(blocking === 0 ? [] : [`${mustFixLine(blocking)} ${fix === null ? 'were found and the fix round is spent' : landed ? `still stand after fix #${fix.id}` : `were found; fix #${fix.id} ${fix.state}`}`]),
     `/report ${of.id} has ${blocking === 0 ? 'the detail' : 'them'}`,
     ...doorsLeft(of.id, landed ? fix.id : of.id, unread),
   ].join(' · ');
@@ -282,7 +281,7 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
   /** The closing word, said once, at the moment nothing more will happen to this task (row 5) — not again at a restart. */
   const stands = (of: TaskRow, fix: TaskRow | null, unread: Unread | null = null): void => {
     const line = standsAt(of, fix, blockingIn(findingsOf(o.store, of.id)).length, unread);
-    if (!of.lastAction.includes(FIX_CAP) && of.lastAction !== line) say(of.id, line);
+    if (of.lastAction !== line) say(of.id, line);
   };
   /** The legacy callback prepares the repo; publication policy never depends on its result. */
   const prepareGoal = async (row: TaskRow): Promise<void> => { if (row.goalId !== null) await o.perTask?.(row.goalId); };
@@ -307,7 +306,7 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
   /** The policy's verdict on `row` as `e` reviewed it, with the holds the policy's inputs do not carry. */
   const verdictOn = async (row: TaskRow, e: Reviewed): Promise<Verdict> => {
     const vouching = await vouchingFor(o.cwd, row.branch), ran = verdictGate(newestVerdict(o.store, row.id), onBaseOf(o.store, row.id));
-    const hold = gateHold(o.store, row.id, { queued: await queueTakes(row.id) }), unread = await unreadNote(o, row, e), wroteIt = ranOn(o.store, row);
+    const hold = gateHold(o.store, row.id, { queued: await queueTakes(row.id) }), unread = unreadNote(row), wroteIt = ranOn(o.store, row);
     const input = {
       profile: o.profile(),
       state: row.state,
@@ -415,8 +414,8 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
   const roots = o.file === undefined || o.repo === undefined ? null : [createRootCause({ store: o.store, bus: o.bus, repo: o.repo, file: o.file, ...(o.daemon === undefined ? {} : { claimed: claimsOf(o.daemon) }) }), watchPhases({ store: o.store, bus: o.bus, repo: o.repo, file: o.file })];
   // Best of N (`race.ts`): each race decided once its attempts have settled, the winner taken as a lone task is.
   const races = createRaces({ store: o.store, bus: o.bus, merge: wonRace, cross: (done) => crossPassed(o.cwd, done), profile: o.profile, ...(o.start === undefined ? {} : { start: o.start }), ...(o.pick === undefined ? {} : { pick: o.pick }) });
-  /** A fix that could not finish ends Briefy's one retry (`review.ts REVIEW.fixRounds`): its task is decided again on its
-   *  newest review — on full-auto taken, its must-fix the note (owner, 2026-12-05). A fix that landed is re-checked. */
+  /** A fix that could not finish ends Briefy's one fix round: its task is decided again on its newest review — on
+   *  full-auto taken, its must-fix the note (owner, 2026-12-05). A fix that landed has its checks run (`round-check.ts`). */
   const fixFailed = (taskId: string): void => {
     const fix = o.profile() === 'full-auto' ? taskIn(o.store, taskId) : undefined, of = fix === undefined ? null : fixedIn(o.store, fix);
     const newest = of === null || hasPr(of.id) ? undefined : newestReview(of.id);

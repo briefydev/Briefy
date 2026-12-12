@@ -6,7 +6,7 @@ import { LESSON_SHAPE } from '../memory/lesson.js';
 import { clipWords } from '../ui/paint/lay.js';
 import { keptWithCommits } from './committed.js';
 import type { Worker, WorkerEvent, SendOptions } from './adapter.js';
-import { REVIEW_CHECK_EXAMPLE, reviewCheckAnswerSchema, withReviewCheck } from './review-check.js';
+import { findingCheckSchema, REVIEW_CHECK_EXAMPLE } from './review-check.js';
 import type { Mode } from '../core/intent.js';
 import type { Result } from '../core/result.js';
 import { tryAgain } from '../core/fault.js';
@@ -22,14 +22,15 @@ const change = z.object({ path: z.string(), kind: z.enum(['added', 'modified', '
  *  picked the tick, so two lines read ✓ against their own evidence. Absent reads as `true`. */
 const criterion = z.object({ criterion: z.string(), met: z.boolean(), evidence: z.string(), applies: z.boolean().nullish(), /** The command that proved it, beside the line; its output is `evidence`, folded on the face. */ command: z.string().nullish() });
 /** A reviewer's finding: where, how bad, and the claim with its evidence — never prose (R14, E12). */
-/** One finding, the reviewer's unit — exported for the one-call review, which reads the same shape off one answer (fix 4). */
-export const findingSchema = z.object({ path: z.string(), line: z.number().int().nonnegative(), severity: z.enum(['blocker', 'must-fix', 'nit']), claim: z.string() });
+/** One finding, the reviewer's unit — exported for the one-call review, which reads the same shape off one answer (fix 4).
+ *  `check`: the test a blocker or must-fix comes with, which Briefy runs after its one fix round (`round-check.ts`). */
+export const findingSchema = z.object({ path: z.string(), line: z.number().int().nonnegative(), severity: z.enum(['blocker', 'must-fix', 'nit']), claim: z.string(), check: findingCheckSchema.nullish() });
 const finding = findingSchema;
 export type Finding = z.infer<typeof findingSchema>;
 /** **What a leg established, and where** (investigate #517): the reviewer's finding without a severity — a leg still
  *  working judges nothing — at a real line of a named file. It rides the handoff, so a fresh leg goes straight to the
  *  line instead of reading its way back to it. A path of blanks or line 0 names no place: refused, item by item. */
-const foundSchema = findingSchema.omit({ severity: true }).extend({ path: z.string().refine((p) => p.trim() !== ''), line: z.number().int().min(1) });
+const foundSchema = findingSchema.omit({ severity: true, check: true }).extend({ path: z.string().refine((p) => p.trim() !== ''), line: z.number().int().min(1) });
 export type Found = z.infer<typeof foundSchema>;
 
 /** What a worker is told its report's `commit` is: the schema's description and the terminal's example, one spelling. */
@@ -47,8 +48,6 @@ export const reportSchema = z.object({
   confidence: z.number().min(0).max(CONFIDENCE_MAX).nullable().default(null),
   done_when: z.array(criterion).default([]),
   findings: z.array(finding).default([]),
-  review_check: reviewCheckAnswerSchema.nullish(),
-  reviewCheckError: z.string().optional(),
   /** Internal provenance survives storage; a defaulted or filtered list is not an explicit empty verdict. */
   findingsSourceValid: z.literal(false).optional(),
   /** The brief this report answers, copied from the brief itself (§5). Empty is not a claim — a worker on a
@@ -123,7 +122,6 @@ const wireSchema = z.object({
   confidence: z.number().nullish(),
   done_when: z.array(criterion).nullish(),
   findings: z.array(finding).nullish(),
-  review_check: reviewCheckAnswerSchema.nullish(),
   brief: z.string().nullish(),
   goal: z.string().nullish(),
   done: z.array(z.string()).nullish(),
@@ -275,6 +273,9 @@ const kept = (value: Record<string, unknown>, key: string, schema: z.ZodType): R
   const list = value[key];
   return Array.isArray(list) ? { ...value, [key]: list.filter((f: unknown) => schema.safeParse(f).success) } : value;
 };
+/** A must-fix whose check cannot be read keeps its place and loses only the check — a note then, never a lost finding. */
+const checkRead = (f: unknown): unknown => isObject(f) && f['check'] !== undefined && f['check'] !== null && !findingCheckSchema.safeParse(f['check']).success ? { ...f, check: null } : f;
+const withChecks = (value: unknown): unknown => (isObject(value) && Array.isArray(value['findings']) ? { ...value, findings: value['findings'].map(checkRead) } : value);
 const withFindings = (value: unknown): unknown => (isObject(value) ? kept(kept(value, 'findings', finding), 'found', foundSchema) : value);
 
 /** A fact's id as a worker writes it back: `N`, or `#N` as the brief prints it. Anything else names no fact. */
@@ -334,16 +335,15 @@ const contextualOutput = (output: WorkerOutput, context: ReportContext | undefin
 
 /** A stored report's `unheld` survives being read again, as `findingsSourceValid` does: a re-check holds an empty
  *  branch to the files its report named. What a worker writes there itself is read over by `committed.ts`. */
-const unheldIn = (source: unknown): { readonly unheld?: string[]; readonly reviewCheckError?: string } => {
+const unheldIn = (source: unknown): { readonly unheld?: string[] } => {
   const list = isObject(source) ? source['unheld'] : undefined;
   const paths = Array.isArray(list) ? list.filter((p): p is string => typeof p === 'string') : [];
-  const error = isObject(source) ? source['reviewCheckError'] : undefined;
-  return { ...(paths.length === 0 ? {} : { unheld: paths }), ...(typeof error === 'string' ? { reviewCheckError: error } : {}) };
+  return paths.length === 0 ? {} : { unheld: paths };
 };
 
 /** Structured SDK output keeps its schema. Only a report context lets a worker finish with prose; no runner path supplies one since the lean loop was removed. */
 export const parseWorkerOutput = (raw: unknown, context?: ReportContext): WorkerOutput | null => {
-  const source = withReviewCheck(contextualSource(raw, context));
+  const source = withChecks(contextualSource(raw, context));
   const findingsValid = isObject(source) && Array.isArray(source['findings'])
     && source['findings'].every((item: unknown) => findingSchema.safeParse(item).success)
     && source['findingsSourceValid'] !== false;
@@ -411,7 +411,7 @@ export const CHECKPOINT_PROMPT = `Stop now and output kind "checkpoint" with eve
 export const FINDING_PLACED = 'No finding without a line: where the change does not do what the task asked, that is a finding too — report it against the changed line nearest to it.';
 
 export const REVIEW_PROMPT =
-  `You are reviewing, not fixing: change nothing. Read the diff against the base branch and the files it touches; output kind "report" whose findings list every defect as {path, line, severity: blocker|must-fix|nit, claim} with the evidence in the claim. ${FINDING_PLACED} Summary is one sentence.`;
+  `You are reviewing, not fixing: change nothing. Read the diff against the base branch and the files it touches; output kind "report" whose findings list every defect as {path, line, severity: blocker|must-fix|nit, claim, check} with the evidence in the claim, and each blocker or must-fix with its check {file, content, run}. ${FINDING_PLACED} Summary is one sentence.`;
 
 /** A checkpoint with nothing in it, and a report with nothing in it: the shapes callers fill one or two fields
  *  of (R7 — each literal had been written out by hand in the evals and the tests, so every new field on a
@@ -431,4 +431,4 @@ export const emptyReport = (over: Partial<Report> = {}): Report => ({ kind: 'rep
  *  cannot drift from the schema; `parseWorkerOutput` accepts both, which a test holds. */
 const REPORT_EXAMPLE: Report = { kind: 'report', summary: `one headline line, under ${String(HEADLINE_CHARS)} characters, saying what changed`, changes: [{ path: 'src/a.ts', kind: 'modified', note: 'a few words' }], decisions: ['…'], open_questions: [], risks: [], notes: 'your reasoning, for the trace', commit: COMMIT_SAID, lessons: [], confidence: 0.9, done_when: [{ criterion: '…', met: false, evidence: 'why it does not apply', applies: false }], findings: [], brief: 'the brief id you were given', conflict: '', conflict_sides: [], facts_used: [], facts_wrong: [] };
 const CHECKPOINT_EXAMPLE: Checkpoint = { kind: 'checkpoint', goal: '…', done: ['…'], remaining: ['…'], decisions: [], files_touched: ['src/a.ts'], open_questions: [], failed_attempts: ['what did not work'], hypothesis: 'what to try next', done_when: [{ criterion: '…', met: false, evidence: '' }], found: [{ path: 'src/a.ts', line: 42, claim: 'what you established there' }] };
-export const outputShapesFor = (mode: Mode): string => `A report is exactly ${JSON.stringify(mode === 'review' ? { ...REPORT_EXAMPLE, review_check: REVIEW_CHECK_EXAMPLE } : REPORT_EXAMPLE)}; a checkpoint is exactly ${JSON.stringify(CHECKPOINT_EXAMPLE)} — every field, these types, no others; summary is one headline line saying what changed, never a story or a commit hash, and your reasoning goes in notes; a change's kind is one of added, modified, deleted, and its line counts are read from your commits; a done_when line that does not apply to this change is applies: false and met: false with why in evidence — never a tick; ${mode === 'review' ? 'review_check must contain source {file, content, run} for Briefy to execute or {reason} explaining why no check can run; ' : ''}findings is a review's list of defects and stays empty unless you were asked to review; facts_used is the #ids of the facts in your brief your work relied on, and facts_wrong is {"id": 12, "why": "what is true instead"} for each of them you found to be wrong; each lessons entry is one line, ${LESSON_SHAPE}.`;
+export const outputShapesFor = (mode: Mode): string => `A report is exactly ${JSON.stringify(mode === 'review' ? { ...REPORT_EXAMPLE, findings: [{ path: 'src/a.ts', line: 12, severity: 'must-fix', claim: 'what is wrong, with the evidence', check: REVIEW_CHECK_EXAMPLE }] } : REPORT_EXAMPLE)}; a checkpoint is exactly ${JSON.stringify(CHECKPOINT_EXAMPLE)} — every field, these types, no others; summary is one headline line saying what changed, never a story or a commit hash, and your reasoning goes in notes; a change's kind is one of added, modified, deleted, and its line counts are read from your commits; a done_when line that does not apply to this change is applies: false and met: false with why in evidence — never a tick; ${mode === 'review' ? 'each blocker or must-fix carries check: source {file, content, run} for Briefy to execute after its one fix round, a test that fails while the defect is there; ' : ''}findings is a review's list of defects and stays empty unless you were asked to review; facts_used is the #ids of the facts in your brief your work relied on, and facts_wrong is {"id": 12, "why": "what is true instead"} for each of them you found to be wrong; each lessons entry is one line, ${LESSON_SHAPE}.`;

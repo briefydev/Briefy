@@ -33,10 +33,11 @@ const AT = 12;
 const FINDINGS = 2;
 const CLAIM = 'changed slugify’s behaviour, which the spec put out of scope';
 
-/** Exactly the shape `review-call.ts SHAPE` asks for, so nothing here is friendlier than the real answer. */
+/** Exactly the shape `review-call.ts SHAPE` asks for, so nothing here is friendlier than the real answer: the must-fix
+ *  with the check Briefy runs after its one fix round (`round-check.ts`). */
 const ANSWER = JSON.stringify({
   findings: [
-    { path: FILE, line: AT, severity: 'must-fix', claim: CLAIM },
+    { path: FILE, line: AT, severity: 'must-fix', claim: CLAIM, check: { file: 'proof/slugify.test.cjs', content: "require('node:assert').equal(require('../src/slugify.js').slugify('A B'), 'a-b');", run: 'node proof/slugify.test.cjs' } },
     { path: 'README.md', line: 1, severity: 'nit', claim: 'a full stop would read better' },
   ],
 });

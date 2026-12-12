@@ -1,12 +1,12 @@
-import { reviewCheckContext } from './prove.js'; import { plural } from '../core/words.js'; import { keptForReview } from './kept-shown.js'; import { carriedDraft } from './kept-saved.js';
-import { CHECK_REFUSAL, type ReviewCheckAnswer } from '../workers/review-check.js';
+import { reviewCheckContext } from './prove.js'; import { plural } from '../core/words.js'; import { keptForReview } from './kept-shown.js';
+import type { Finding } from '../core/hunks.js';
 import { reviewHead } from './review-state.js';
 import { REVIEW_REFUSAL } from './reviewer-answer.js';
-import { capturedReviewJob, fileCapturedReview, admitCleanReview, cleanReviewCheck, decisionVerdict, reviewOwnerCurrent, reviewWriter, quickReviewer, reviewVerdictFact, recheckedVerdict } from './clean-review.js';
+import { capturedReviewJob, fileCapturedReview, admitReview, decisionVerdict, reviewOwnerCurrent, reviewWriter, quickReviewer, reviewVerdictFact } from './clean-review.js';
 import { ownerSaid } from './goal-requirements.js';
-// Review is not a favour a worker does itself (A3, pains 9 and 12): when a task finishes, a *different* model
-// reads its change and reports findings; blockers get at most three fix rounds in this same loop.
-// Each finished fix is re-checked on its own tip; only fresh findings can spend the next round.
+// Review is not a favour a worker does itself (A3, pains 9 and 12): when a task finishes, one review by a *different*
+// model reads its change and reports findings. Each must-fix comes with a check Briefy can run, and gets one fix round;
+// then Briefy runs the check, and what stands is a note (`round-check.ts`). Nothing reads the fix again.
 //
 // **Scaled, not skipped** (fix 4, the owner 2026-09-16): how much review a change is worth is its measured size
 // past a trivial change, and the judge's call for a trivial one (`review-size.ts`, task row 60). `none` is the row saying so; `one-call` is the diff put to one stateless call on the
@@ -16,6 +16,7 @@ import { ownerSaid } from './goal-requirements.js';
 import type { StartTask, TaskControls } from '../tools/types.js';
 import { REVIEW } from '../core/budgets.js';
 import { asMode, type Mode } from '../core/intent.js';
+import type { Stamped } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import { taskIn, taskRows, type Store, type TaskRow } from '../memory/store.js';
 import { identityOf } from '../workers/adapter.js';
@@ -29,25 +30,23 @@ import { touchedFiles } from './review-files.js';
 import type { CallInput } from './review-call.js';
 import { createEarlyReview } from './review-early.js';
 import { notRead, reviewMissing, reviewRan } from './reviewed.js';
-import { blockingIn, reviewFailed, standingRow } from './severity.js';
+import { blockingIn, mustFixLine, reviewFailed, standingRow } from './severity.js';
 import { DEFAULT_EFFORT, reviewWay, type Effort } from './effort.js';
 import type { TestsMode } from './tests-mode.js';
 import { depthOf, reviewWork, startWithChanges, resumeFiledReview, endUnreviewed, readsAgain, unreadOn, type Unread, shownSince, standsUnchanged, waivedTrivial, quickBySize } from './review-size.js';
-import { FIX_UNCHANGED, recheckFix, shownFirst } from './recheck.js';
+import { atOnce, NO_CHECK, roundLine, roundNotes, sendable, sentTo, takeFix, unstartedNotes, whyDown } from './round-check.js';
 import { reviewInBatches } from './review-batches.js';
 import { createFlight } from './review-flight.js';
 import { findingsOf as storedFindings, reviewOnRecord, reviewRead, runningReview, supersededKept } from './findings.js';
-import { clip, fixableIn, fixedIn, fixesIn, fixInSession, fixLineOf, landedOf, owedBy, reviewAt, reviewTarget, fixOwnerRefusal, fixChainRefusal, noFix, fixNotice, backInSession, fixCap, keepRecheck, feedbackAttempt, reviewedTip, reviewBefore, continueReviewFeedback, type FixAttempt, type ReviewFeedback } from './fix-line.js';
+import { clip, fixedIn, fixesIn, fixInSession, fixLineOf, owedBy, reviewAt, reviewTarget, fixOwnerRefusal, noFix, backInSession, reviewedTip, reviewBefore, continueReviewFeedback, type FixAttempt, type ReviewFeedback } from './fix-line.js';
+import { feedbackOwed } from './kept-session.js';
 import { untestedOf } from './mutants.js';
-import { endedUnsettled, legacyAsk, recoveryFor, replayDetached, savedReview, recheckInput, tookNothing } from './review-recovery.js';
+import { legacyAsk, recoveryFor, replayDetached, savedReview } from './review-recovery.js';
 import type { RecoveryRequest } from './job-request.js';
-import type { JobInput } from '../memory/short-jobs.js';
 import { DEFAULT_CONFIG, ownCallsOr, type Config } from '../core/config.js';
 import type { Asker } from './ask.js';
-import { createReviewDecision, reviewDecisionNotice, ROUNDS_SPENT } from './review-rounds.js';
 import { reviewWarnings } from './review-warnings.js';
-import { filedProvers } from './review-owed.js';
-import { billedReview, findingsWithCheck, reportOf, reviewable, reviewerUnavailable, reviewLineOf, shortReview, refusedReview, verifiedTests, type ReviewAt, type ReviewerJob } from './review-session.js';
+import { billedReview, reportOf, reviewable, reviewerUnavailable, reviewFindings, reviewLineOf, shortReview, refusedReview, verifiedTests, type ReviewAt, type ReviewerJob } from './review-session.js';
 export { independentReviewAssignments } from './review-session.js';
 
 /** on: every task you asked for is reviewed when it finishes · off: only `/review <task>` does. */
@@ -62,8 +61,6 @@ const unheld = (read: Result<DiffRead, string>): string | null =>
 
 export const asReviewMode = (text: string): ReviewMode | null => (text === 'on' || text === 'off' ? text : null);
 
-type Finding = { readonly path: string; readonly line: number; readonly severity: string; readonly claim: string };
-
 /** A fresh verdict retires the failed review's retry hint; standing blockers supply their own action. */
 const reviewAction = (review: TaskRow['review']): { readonly lastAction?: string } => review?.state === 'failed' ? { lastAction: '' } : {};
 
@@ -72,7 +69,7 @@ export type Review = {
    *  review already on record — without it the record is read instead, and nothing is spent (`boot.ts`). */
   readonly review: (taskId: string, again?: boolean) => Promise<Result<string, string>>;
   readonly reviewMode: () => ReviewMode; readonly setReviewMode: (m: ReviewMode) => Promise<void>;
-  /** Whether a finished task's review is still being made in this daemon — judged, called, or re-checked. Until it
+  /** Whether a finished task's review is still being made in this daemon — judged, called, or its round checked. Until it
    *  lands its verdict nothing may take the work: `/merge` refuses and its goal is not done (play-test, 2026-09-30). */
   readonly reviewing: (taskId: string) => boolean;
   /** A goal's review, or the fix one asked for, paused before it ever ran, started again as it was filed (S262): its
@@ -135,7 +132,6 @@ export const createReview = (o: ReviewOptions): Review => {
     if (!row.branch) return err(`task #${row.id} has no branch to review`);
     const pending = runningReview(rows(), row.id);
     if (pending !== undefined) return ok(pending.id);
-    if (decisions.hold(row)) return err(ROUNDS_SPENT);
     const wrote = row.adapter === null ? '' : identityOf(row.adapter, row.model);
     // Only the full session may fall back to the owner's reviewer without a writer exclusion. Persist that
     // choice in its existing start event too, so recovery and /resume do not reintroduce the refusal.
@@ -149,17 +145,13 @@ export const createReview = (o: ReviewOptions): Review => {
     return filed;
   };
 
-  /** Every review of a fix spends the same chain's budget. A next round keeps the newest fix's work;
-   *  an unfinished or explicitly stopped fix is never replaced automatically. */
+  /** The task's one fix round, as a fix task, where the writer's own session cannot take it (`fix-line.ts fixInSession`). */
   const fixFor = (reviewed: TaskRow, of: TaskRow, blockers: readonly Finding[]): FixAttempt => {
     const root = fixedIn(o.store, reviewed) ?? reviewed;
     // A room's findings go back to the one driving it, on its ready card — never to a worker of Briefy's (task row 4).
     const ownerRefusal = fixOwnerRefusal(o, root, blockers);
     if (ownerRefusal !== null) return noFix(ownerRefusal);
-    const earlier = fixesOf(o.store, root.id), chainRefusal = fixChainRefusal(earlier, of);
-    if (chainRefusal !== null) return noFix(chainRefusal);
-    const landed = landedOf(earlier);
-    const fix = file(fixLineOf(root, blockers, landed), 'implement', of, { from: landed?.branch ?? root.branch ?? '' });
+    const fix = file(fixLineOf(root, blockers), 'implement', of, { from: root.branch ?? '' });
     return { fix, why: fix.ok ? '' : `the blockers could not be filed as a fix task: ${fix.error}` };
   };
 
@@ -167,55 +159,81 @@ export const createReview = (o: ReviewOptions): Review => {
    *  longer says it is paused. */
   const resumeFiled = (taskId: string): string | null => stopped ? null : resumeFiledReview(o, taskId, { fly, reviewing });
 
-  /** A review's verdict, whoever gave it: the findings reach the developer, and what blocks reaches one fix task
-   *  — never a second. `of` is the row the fix answers to; `reviewTaskId` is '' for a review that was one call.
+  const HISTORY = 100;
+  const verdictsOf = (id: string): readonly Extract<Stamped, { readonly type: 'task.reviewed' }>[] => { const read = o.store.events(id, HISTORY, ['task.reviewed']); return read.ok ? read.value.flatMap((e) => (e.type === 'task.reviewed' ? [e] : [])) : []; };
+  /** **One fix round per task**: spent once a fix task was filed against it, or a verdict sent its must-fix back into its
+   *  own session. A later review's must-fix are notes at once. */
+  const roundSpent = (row: TaskRow): boolean => { const root = fixedIn(o.store, row) ?? row; return fixesOf(o.store, root.id).length > 0 || verdictsOf(root.id).some((e) => e.inSession === true || e.fixTaskId !== ''); };
+
+  /** A review's verdict, whoever gave it: the findings reach the developer. A must-fix with its check goes to the task's
+   *  one fix round — the writer's own session where it still reopens, else one fix task; any other is a note at once,
+   *  with why. `of` is the row the fix answers to; `reviewTaskId` is '' for a review that was one call.
    *
    *  **`found` and `cited` are two lists on purpose.** `found` is the reviewer's; `cited` is Briefy's own, from
    *  the decision ledger, and a reverted decision is *shown and never auto-fixed* — it asks for new numbers,
-   *  and new numbers are a person's answer rather than a diff (T27, E110). So the fix task takes the blocking
-   *  part of `found` alone, while everything that blocks — both lists, one vocabulary (`severity.ts`) — is what
-   *  the event counts and every screen says (T57 row 1). */
-  /** `settled: 'no'` — a re-check that could not be made: what the review found stands, and no round is filed on it.
+   *  and new numbers are a person's answer rather than a diff (T27, E110): it has no check, so it is a note.
    *  `confidence` and `upTo` (the head it read) go on the board row's review where the review knows them. */
   const effectiveFindings = (row: TaskRow, found: readonly Finding[]): readonly Finding[] => supersededKept(storedFindings(o.store, row.id), found);
-  const verdict = (reviewed: TaskRow, v: { readonly found: readonly Finding[]; readonly cited: readonly Finding[]; readonly by: string; readonly reviewTaskId: string; readonly of: TaskRow; readonly settled?: 'no'; readonly confidence?: number | null | undefined; readonly upTo?: string | null; readonly reviewInput?: string; readonly checkReceipt?: string; readonly check?: ReviewCheckAnswer; readonly rootHead?: string; readonly fixHead?: string }): void => {
+  const verdict = (reviewed: TaskRow, v: { readonly found: readonly Finding[]; readonly cited: readonly Finding[]; readonly by: string; readonly reviewTaskId: string; readonly of: TaskRow; readonly confidence?: number | null | undefined; readonly upTo?: string | null; readonly reviewInput?: string }): void => {
     // What the owner overruled stays so, restated or not (S146), before anything else reads the list.
     const found = effectiveFindings(reviewed, v.found);
-    const takes = fixableIn(found);
-    // A re-check that could not be made read no repair: it is never judged as one that made no progress.
-    const needsDecision = !decisions.continues(reviewed, v.settled === 'no' ? undefined : found);
-    const attempt = feedbackAttempt({ settled: v.settled, allowed: !needsDecision }, () => fixFor(reviewed, v.of, takes));
-    const { fix } = attempt;
-    // Each blocker the fix took names it (S215): once that fix is in the branch being merged, `/merge` reads it settled,
-    // whether or not its re-check could move this row (`merge-wait.ts standingAt`). One a re-check proves anew is untagged.
-    const findings = [...(fix?.ok === true ? found.map((f) => (takes.includes(f) ? { ...f, fix: fix.value } : f)) : found), ...v.cited];
+    const spent = roundSpent(reviewed), send = spent ? [] : sendable(found);
+    const session = backInSession(o, reviewed, { blockers: send });
+    const attempt = send.length === 0 ? noFix('') : fixFor(reviewed, v.of, send);
+    const filed = attempt.fix?.ok === true ? attempt.fix.value : '', sent: readonly Finding[] = session.inSession === true || filed !== '' ? send : [];
+    // Once the fix that took a must-fix is in the branch being merged, `/merge` reads it settled (S215).
+    const { findings, line } = atOnce([...found, ...v.cited], { sent, filed, why: whyDown({ spent, couldNot: attempt.why }), taskId: reviewed.id });
     // **Filed where the three commands read it** (T57 row 2), whatever shape the review took. A one-call review
     // has no row of its own, so until this line its findings lived in the event and nowhere else: `/review N`,
     // `/report N` and `/dismiss` each read an empty list while four `must-fix` stood. The event carries the same
     // list in the same commit (R29).
     // Where the must-fix go is decided once, here, and carried on the event: every line about them reads it (`fix-line.ts`).
-    const said = { taskId: reviewed.id, blockers: takes.length, blocking: blockingIn(findings).length, fixTaskId: fix?.ok === true ? fix.value : '', ...backInSession(o, reviewed, { blockers: takes, settled: v.settled, waiting: needsDecision }) };
-    const cap = fixCap(o, reviewed, { blockers: takes.length, fix, settled: v.settled, ownerWaiting: needsDecision });
-    const notice = fixNotice(o, { ...attempt, ...said, excluded: blockingIn(v.cited).length }, cap);
-    // A must-fix no fix took goes on the row with the verdict, on every dial (S137).
-    o.store.updateTask(reviewed.id, { reviewFindings: JSON.stringify(findings), review: reviewVerdictFact(findings, v), ...reviewAction(reviewed.review), ...standingRow({ ...said, room: reviewed.room !== '' }), ...cap.row, ...notice.row });
-    keepRecheck(o.store, reviewed, v.of, v.settled);
-    o.bus.emit({
-      type: 'task.reviewed',
-      reviewTaskId: v.reviewTaskId,
-      ...(v.checkReceipt === undefined ? {} : { checkReceipt: v.checkReceipt }),
-      adapter: v.by,
-      ...said, ...reviewDecisionNotice({ waiting: needsDecision, blocking: said.blocking, settled: v.settled }),
-      findings: findings.slice(0, REVIEW.findingsShown).map((f) => ({ path: f.path, line: f.line, severity: f.severity, claim: clip(f.claim) })),
-    });
-    cap.announce();
-    notice.announce();
-    if (needsDecision && blockingIn(findings).length > 0 && v.settled !== 'no') decisions.hold(reviewed);
-    else track(fixInSession(o, reviewed, { blockers: takes, settled: v.settled, signal: feedback.signal }).then(() => undefined));
+    const said = { taskId: reviewed.id, blockers: sent.length, blocking: blockingIn(findings).length, fixTaskId: filed, ...(sent.length === 0 ? {} : session) };
+    o.store.updateTask(reviewed.id, { reviewFindings: JSON.stringify(findings), review: reviewVerdictFact(findings, v), ...reviewAction(reviewed.review), ...standingRow({ ...said, room: reviewed.room !== '' }), ...line });
+    o.bus.emit({ type: 'task.reviewed', reviewTaskId: v.reviewTaskId, adapter: v.by, ...said, findings: findings.slice(0, REVIEW.findingsShown).map((f) => ({ path: f.path, line: f.line, severity: f.severity, claim: clip(f.claim) })) });
+    toSession(reviewed, said.inSession === true ? sent : []);
+  };
+  /** The writer's session takes the round where the verdict sent it there; where it takes nothing, its kept checkout goes back. */
+  const toSession = (of: TaskRow, taken: readonly Finding[]): void => {
+    track(fixInSession(o, of, { blockers: taken, signal: feedback.signal }).then((r) => { if (!r.ok && taken.length > 0 && !feedback.signal.aborted) unstarted(of, r.error); }));
   };
 
-  const decisions = createReviewDecision({ ...o, rounds: () => REVIEW.verdicts, more: (row) => continueReviewFeedback(o, row, { signal: feedback.signal, findings: storedFindings(o.store, row.id), review: () => start(row), file: (blockers) => fixFor(row, fixesOf(o.store, row.id).at(-1) ?? row, blockers) }) });
-  queueMicrotask(() => { if (!feedback.signal.aborted) decisions.recover(); });
+  /** What a round settled, set down on the work as a note: its row, and the word the disposition takes the work on. */
+  const noted = (of: TaskRow, findings: readonly Finding[], at: { readonly upTo: string; readonly line: string; readonly took: readonly Finding[] }): void => {
+    const now = rowOf(of.id) ?? of, last = verdictsOf(of.id).at(-1);
+    o.store.updateTask(of.id, { reviewFindings: JSON.stringify(findings), review: reviewVerdictFact(findings, { confidence: now.review?.confidence ?? null, upTo: at.upTo }), lastAction: at.line });
+    o.bus.emit({ type: 'task.review-accepted', taskId: of.id, reviewTaskId: last?.reviewTaskId ?? '', adapter: last?.adapter ?? '', upTo: at.upTo, followups: '', noted: at.line, findings: at.took.map((f) => ({ path: f.path, line: f.line, severity: f.severity, claim: clip(f.claim) })) });
+  };
+  /** A round that could not start — its session not reopened, or not delivered after a restart: what it was to take is a note. */
+  const unstarted = (of: TaskRow, why: string): void => {
+    const before = storedFindings(o.store, of.id), took = blockingIn(before).filter((f) => f.fix === undefined);
+    if (took.length === 0) return;
+    noted(of, unstartedNotes(before, why), { upTo: rowOf(of.id)?.review?.upTo ?? '', took, line: `${mustFixLine(took.length)} kept as a note: the fix round could not start (${why}) — the work goes on; /review ${of.id} reads them` });
+  };
+  /** **The round's end** (`round-check.ts`): a fix task's work is taken into the task it fixes, each must-fix the round
+   *  took has its check run on the task's head, and each is set down as a note — settled where its check passes, still
+   *  red where it does not. No model reads the fix again, and no second round follows: the work goes on. */
+  const roundEnded = async (of: TaskRow, round: TaskRow): Promise<void> => {
+    const fixId = round.id === of.id ? undefined : round.id, before = storedFindings(o.store, of.id), took = sentTo(before, fixId);
+    if (took.length === 0 || !reviewCurrent(of)) return;
+    const taken = fixId === undefined ? ok('') : await takeFix(o, of, round);
+    const now = rowOf(of.id) ?? of, head = await reviewHead(o.repo, now);
+    const notes = await roundNotes(o.repo, head, before, fixId);
+    if (reviewCurrent(now)) noted(now, notes.findings, { upTo: head.ok ? head.value : '', took, line: roundLine(of.id, notes, [taken, head]) });
+  };
+  /** The writer's own session took the round and finished it: the row is done again with must-fix it was sent. */
+  const sentBack = (row: TaskRow): boolean => row.reviewOf === null && sentTo(storedFindings(o.store, row.id), undefined).length > 0 && verdictsOf(row.id).at(-1)?.inSession === true;
+
+  /** A verdict's must-fix sent to the writer's session the last daemon never delivered (decision 22): the same one round,
+   *  once — into that session where it still reopens, else one fix task (`fix-line.ts continueReviewFeedback`). */
+  const owedFeedback = (): void => {
+    for (const row of rows().filter((r) => r.reviewOf === null && feedbackOwed(r))) {
+      const findings = storedFindings(o.store, row.id), blockers = sentTo(findings, undefined);
+      if (blockers.length === 0) { unstarted(row, NO_CHECK); continue; }
+      void continueReviewFeedback(o, row, { signal: feedback.signal, findings, blockers, file: (b) => fixFor(row, row, b) }).then((r) => { if (!r.ok && !feedback.signal.aborted) unstarted(row, r.error); });
+    }
+  };
+  queueMicrotask(() => { if (!feedback.signal.aborted) owedFeedback(); });
 
   /** The decisions applicable to this task (T27): what a revert is refused against, and what a one-call ask carries. */
 
@@ -234,24 +252,20 @@ export const createReview = (o: ReviewOptions): Review => {
   /** Every form of review publishes only for the immutable head it read; one the branch has moved past keeps what stood. */
   type VerdictInput = Omit<Parameters<typeof verdict>[1], 'cited'>;
   const reviewCurrent = (row: TaskRow): boolean => !stopped && reviewOwnerCurrent(o.store, row);
-  const checkClean = (row: TaskRow, v: VerdictInput, input: string | undefined) => {
-    const by = v.reviewTaskId === '' ? v.by : identityOf(v.of.adapter ?? '', v.of.model), current = () => reviewCurrent(row) && (v.rootHead === undefined || reviewCurrent(v.of)); return cleanReviewCheck(o, { current, ...(input === undefined ? {} : { input }), row, by, ...(v.upTo === undefined ? {} : { head: v.upTo }), ...(v.check === undefined ? {} : { check: v.check }), job: { ...jobFor(row), inputState: { ...(input === undefined ? {} : { reviewInput: input }), head: v.upTo ?? '' } } });
-  };
-  /** `since`: when the saved review was filed, where a restart cut its verdict short. */
-  const pinnedVerdict = async (row: TaskRow, v: VerdictInput, since?: number): Promise<void> => {
-    const prepared = await decisionVerdict(o, row, await shownFirst(o.repo, v, { brief: row.brief, owner: () => ownerSaid(o.store, row.id), found: effectiveFindings(row, v.found), prover: () => rungsFor(row.id)[0] ?? (ownCallsOr(o.config, folder) ? null : undefined), job: () => ({ ...jobFor(row), current: () => reviewCurrent(row), ...(since === undefined ? {} : { filed: filedProvers(rows(), row.id, since) }) }) }));
-    if (!reviewCurrent(row) || (v.rootHead !== undefined && !reviewCurrent(v.of))) return;
+  const pinnedVerdict = async (row: TaskRow, v: VerdictInput): Promise<void> => {
+    const prepared = await decisionVerdict(o, row, v);
+    if (!reviewCurrent(row)) return;
     if (!prepared.ok) { sayNoReview(row.id, v.reviewTaskId, prepared.error); return; }
-    const next = prepared.value; await admitCleanReview(o, row, next, {
-      current: () => reviewCurrent(row) && (next.rootHead === undefined || reviewCurrent(next.of)), required: () => next.settled !== 'no' && blockingIn([...effectiveFindings(rowOf(row.id) ?? row, next.found), ...next.cited]).length === 0, check: (key) => checkClean(row, next, key),
-      publish: (accepted) => { if (accepted.settled === 'no' && blockingIn([...effectiveFindings(row, accepted.found), ...accepted.cited]).length === 0) { sayNoReview(row.id, accepted.reviewTaskId, 'the re-check could not establish a clean verdict'); return; } const report = reportOf(v.of); if (v.reviewTaskId !== '' && accepted.cited.length > 0 && report !== null) o.store.updateTask(v.of.id, { report: JSON.stringify({ ...report, findings: [...v.found, ...accepted.cited] }) }); verdict(row, accepted); }, stale: (why) => { sayNoReview(row.id, v.reviewTaskId, why); },
+    await admitReview(o, row, prepared.value, {
+      current: () => reviewCurrent(row),
+      publish: (accepted) => { const report = reportOf(v.of); if (v.reviewTaskId !== '' && accepted.cited.length > 0 && report !== null) o.store.updateTask(v.of.id, { report: JSON.stringify({ ...report, findings: [...v.found, ...accepted.cited] }) }); verdict(row, accepted); }, stale: (why) => { sayNoReview(row.id, v.reviewTaskId, why); },
     });
   };
 
-  const conclude = async (review: TaskRow, since?: number): Promise<void> => {
+  const conclude = async (review: TaskRow): Promise<void> => {
     const reviewed = review.reviewOf === null ? null : rowOf(review.reviewOf);
     if (reviewed === null) return;
-    if (decisions.concluded(reviewed, review.id)) return;
+    if (verdictsOf(reviewed.id).some((e) => e.reviewTaskId === review.id)) return;
     const report = reportOf(review);
     // **A review that could not read the change files no verdict** (row 4). The gate refuses such a report
     // (`verify.ts reviewed`), so this is the second half of the same rule: by whatever road a report reaches
@@ -262,22 +276,21 @@ export const createReview = (o: ReviewOptions): Review => {
       sayNoReview(reviewed.id, review.id, report === null ? 'the review left no readable report' : notRead(report));
       return;
     }
-    const answer = findingsWithCheck(o.store, review, report);
-    if (!answer.ok) {
-      sayNoReview(reviewed.id, review.id, answer.error);
+    const found = reviewFindings(report);
+    if (!found.ok) {
+      sayNoReview(reviewed.id, review.id, found.error);
       return;
     }
     warnings.after(reviewed, review);
-    const { findings: found, review_check: check } = answer.value;
     // The review's checkout was cut at the reviewed branch's head (`worktree.ts` forks it there): its base is the head it
     // read, and a branch that has moved on since is newer work this verdict never read, so it cannot settle it.
-    await pinnedVerdict(reviewed, { found, by: review.adapter ?? '', reviewTaskId: review.id, of: review, confidence: report.confidence, upTo: review.base, ...(check === null ? {} : { check }) }, since);
+    await pinnedVerdict(reviewed, { found: found.value, by: review.adapter ?? '', reviewTaskId: review.id, of: review, confidence: report.confidence, upTo: review.base });
   };
 
   /** The models a review of this task may call, cheapest first — none where nothing is signed in. */
   const rungsFor = (taskId: string): readonly Rung[] => o.rungs?.({ taskId, role: REVIEW_LEG }) ?? [];
   /** Worker reviews keep their own spend; the task link lets the existing report and live row find it. */
-  const jobFor = (row: TaskRow, of: TaskRow = row): ReviewerJob => capturedReviewJob(o, row, of, { folder, config, stopped: feedback.signal });
+  const jobFor = (row: TaskRow): ReviewerJob => capturedReviewJob(o, row, { folder, config, stopped: feedback.signal });
 
   /** One call with the diff on the other model, or in a fresh session of the writer's own where the owner's roles give
    *  no other (`clean-review.ts quickReviewer`) (fix 4): no row and no session of its own, read through the repo
@@ -296,7 +309,7 @@ export const createReview = (o: ReviewOptions): Review => {
   };
 
   const missedCall = (row: TaskRow, why: string, detail = `review: one call could not be made — ${why} · a reviewer session reads it instead`): void => {
-    if (why.startsWith(CHECK_REFUSAL) || why.startsWith(REVIEW_REFUSAL)) { sayNoReview(row.id, '', why); return; }
+    if (why.startsWith(REVIEW_REFUSAL)) { sayNoReview(row.id, '', why); return; }
     o.bus.emit({ type: 'task.alert', taskId: row.id, kind: 'declared', detail });
     start(row);
   };
@@ -307,7 +320,7 @@ export const createReview = (o: ReviewOptions): Review => {
 
   /** The quick review asked while the checks run (`review-early.ts`): only where this change's first review will be one call. */
   const early = createEarlyReview(o.runner?.kill === undefined ? {} : { kill: o.runner.kill }), earlyFirst = async (row: TaskRow): Promise<boolean> => {
-    const wrote = reviewWriter(row), workers = ownCallsOr(o.config, folder), way = reviewWay(effortNow()); if (!wanted(row) || decisions.hold(row) || reviewOnRecord(o.store, row.id) !== null || at(row).previous !== undefined) return false;
+    const wrote = reviewWriter(row), workers = ownCallsOr(o.config, folder), way = reviewWay(effortNow()); if (!wanted(row) || reviewOnRecord(o.store, row.id) !== null || at(row).previous !== undefined) return false;
     if (!quickReviewer(wrote, { workers, configured: () => o.reviewerFor(wrote), rungs: rungsFor(row.id) }).callable || (workers ? waivedTrivial(o.store, row) : way === 'session')) return false; return (!workers && way === 'quick') || quickBySize(o.store, o.repo, row); };
   const startEarly = (taskId: string): void => { const row = rowOf(taskId); if (row === null || stopped) return;
     early.start(taskId, async (at) => { const current = (): boolean => !stopped && at.live() && ['verifying', 'done'].includes(rowOf(taskId)?.state ?? ''); if (!(await earlyFirst(row))) return null; const job = jobFor(row); const c = await callFor(row, { ...job, ownCheck: true, current, stopped: AbortSignal.any([feedback.signal, at.stopped]), onFiled: (id) => { job.onFiled?.(id); at.filed(id); } }, rungsFor(row.id)); return c.input !== undefined && current() ? c.input : null; }); };
@@ -328,32 +341,13 @@ export const createReview = (o: ReviewOptions): Review => {
   };
 
 
-  /** **A landed fix, read once more** (`recheck.ts`): what it changed against what its review found. Clean, the task
-   *  it fixes takes it and the verdict lands there — which is what the disposition takes, PR and all; not clean, or
-   *  not readable, the verdict says what stands. Fresh must-fixes file the next bounded round. Resolves to why it could
-   *  not be made, '' where it was. */
-  const rechecked = async (fix: TaskRow, of: TaskRow, jobs?: readonly TaskRow[], at?: JobInput): Promise<string> => {
-    if (decisions.hold(of)) return ROUNDS_SPENT;
-    const current = () => reviewCurrent(of) && reviewCurrent(fix), rootHead = await reviewHead(o.repo, of); if (!current()) return 'the review loop or owner changed'; if (!rootHead.ok) { sayNoReview(of.id, '', rootHead.error); return rootHead.error; }
-    const job = { ...jobFor(fix, of), current }, input = recheckInput({ store: o.store, of, fix, job: { ...job, ...(at === undefined ? {} : { inputState: { ...job.inputState, ...at } }) }, rungs: rungsFor(of.id), jobs });
-    const last = decisions.last(of, input.work.last);
-    const r = await recheckFix(o.repo, { ...input.work, last, stops: (found) => !decisions.continues(of, effectiveFindings(of, found)), unread: () => { o.store.updateTask(of.id, { review: reviewFailed(of.review) }); }, carried: (head) => { carriedDraft(o, { taskId: of.id, fixId: fix.id, head }); } }, input.ask, input.prover); if (!current()) return 'the review loop or owner changed'; if (r.why === FIX_UNCHANGED) tookNothing(o.store, of, fix);
-    billedReview(o, of);
-    if (endedUnsettled({ ...o, unread: (why) => { sayNoReview(of.id, '', why); } }, { of, fix, result: r, jobs })) return r.why;
-    // A second round is for a blocker the re-check proves on the fix's own commit, never for the review's old words
-    // standing because no re-check could be made (E27 on the way to main, 2026-09-26: a fix filed on them).
-    await pinnedVerdict(of, recheckedVerdict(of, fix, r, { rootHead: rootHead.value, job: input.work.job }));
-    return r.why;
-  };
-  const recheck = (fix: TaskRow, of: TaskRow, jobs?: readonly TaskRow[]): Promise<void> => rechecked(fix, of, jobs).then(() => undefined);
-
-  /** The task a finished fix answers to, where the re-check is this loop's to make (`fix-line.ts owedBy`), and none is
-   *  being made now. */
+  /** The task a finished fix answers to, where its round's end is this loop's (`fix-line.ts owedBy`), and none is being
+   *  made now. */
   const fixedBy = (fix: TaskRow): TaskRow | null => (reviewing(fix.id) ? null : owedBy(o.store, fix));
   const wanted = (row: TaskRow): boolean => mode === 'on' && reviewable(o.store, row);
 
   /** **An ending that produces no review is still an ending** (2026-09-22 drive, row 5, second half). The loop
-   *  closes at the two moments a *review* produces — a verdict with no fix coming, and a fix round landing
+   *  closes at the two moments a *review* produces — a verdict with no fix coming, and a fix round ending
    *  (`disposition.ts standsAt`) — and two endings produce no review at all: the judge reading a change as its
    *  own review, which is the drive's own task #3, and `/review off`. Nothing was listening for either, so
    *  under full-auto they were neither taken nor mentioned, exactly as #8 was not.
@@ -404,25 +398,29 @@ export const createReview = (o: ReviewOptions): Review => {
     // A leg that left the reviewed commit as it was — a worker's "no code change" — is never read again: there is nothing
     // to show, and its row says what still stands (`standsUnchanged`).
     if ((await priorReview(row)) !== null && (await reviewRead(o.store, o.repo, row.id, undefined)) !== null) { standsUnchanged(o, row); return; }
-    if (decisions.hold(row)) return;
     await byEffort(row);
   };
 
   /** What a finished task goes to, in one place so a road that says nothing cannot be added by accident (row 5):
-   *  a review concludes, work the developer asked for is judged, a fix is re-checked, and the dial being off is the
-   *  other ending that produces no review. A review row speaks through its verdict. */
+   *  a review concludes, work the developer asked for is judged, a fix round ends with its checks run, and the dial being
+   *  off is the other ending that produces no review. A review row speaks through its verdict. */
   const { fly, track, reviewing, dispatch, stop: stopFlights, drain } = createFlight(o.settled);
   const guardReview = (row: TaskRow, work: () => Promise<void>): Promise<void> => guardDecisionRead(work, (why) => { if (reviewCurrent(row)) sayNoReview(row.id, '', why); });
-  const recover = recoveryFor({ ...o, fly, reviewing, recheck,
-    session: (review) => guardReview(rowOf(review.reviewOf ?? review.id) ?? review, () => conclude(review, review.at)),
-    review: savedReview({ store: o.store, bus: o.bus, jobFor, missed: missedCall, check: (row, input) => reviewWork(o, row, input), publish: (row, called, request) => pinnedVerdict(row, { ...called, found: called.findings, by: called.by, reviewTaskId: '', of: row, upTo: request?.inputState?.head ?? '', ...(called.reviewInput === undefined ? {} : { reviewInput: called.reviewInput }) }, request?.at) }),
+  const round = (fix: TaskRow, of: TaskRow): Promise<void> => guardReview(of, () => roundEnded(of, fix));
+  const recover = recoveryFor({ ...o, fly, reviewing, round,
+    session: (review) => guardReview(rowOf(review.reviewOf ?? review.id) ?? review, () => conclude(review)),
+    review: savedReview({ store: o.store, bus: o.bus, jobFor, missed: missedCall, check: (row, input) => reviewWork(o, row, input), publish: (row, called, request) => pinnedVerdict(row, { ...called, found: called.findings, by: called.by, reviewTaskId: '', of: row, upTo: request?.inputState?.head ?? '', ...(called.reviewInput === undefined ? {} : { reviewInput: called.reviewInput }) }) }),
     detached: (jobs) => replayDetached({ folder, config, session: o }, jobs),
-    legacy: legacyAsk({ store: o.store, repo: o.repo, recheck: rechecked, start: (row) => startWithChanges(o, row, start) }),
+    legacy: legacyAsk({ store: o.store, repo: o.repo, round, start: (row) => startWithChanges(o, row, start) }),
   });
 
   const routeDone = (row: TaskRow): void => { if (!wanted(row)) early.drop(row.id);
     if (asMode(row.mode) === 'review') {
       if (!shortReview(row)) fly([row.reviewOf ?? row.id], () => guardReview(rowOf(row.reviewOf ?? row.id) ?? row, () => conclude(row)));
+      return;
+    }
+    if (sentBack(row)) {
+      fly([row.id], () => round(row, row));
       return;
     }
     if (wanted(row)) {
@@ -431,7 +429,7 @@ export const createReview = (o: ReviewOptions): Review => {
     }
     const of = fixedBy(row);
     if (of !== null && reviewTarget(rows(), of).id === row.id) {
-      fly([row.id, of.id], () => guardReview(of, () => recheck(row, of)));
+      fly([row.id, of.id], () => round(row, of));
       return;
     }
     // **Every other road ends unread, and says so** (the first-time walk, 2026-11-28): a plan, a merge resolve, a repair
@@ -450,7 +448,7 @@ export const createReview = (o: ReviewOptions): Review => {
     dispatch(e.taskId, () => { const row = rowOf(e.taskId); if (row?.state === 'done') routeDone(row); });
   });
 
-  const stop = (): void => { if (stopped) return; stopped = true; feedback.abort(); decisions.stop(); unsubscribe(); stopFlights(); };
+  const stop = (): void => { if (stopped) return; stopped = true; feedback.abort(); unsubscribe(); stopFlights(); };
   return {
     recover: (request) => stopped ? err('the review loop is stopped') : recover(request),
     review: async (taskId) => {

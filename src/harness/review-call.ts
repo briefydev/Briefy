@@ -9,25 +9,24 @@
 import { z } from 'zod';
 import { REVIEW } from '../core/budgets.js';
 import { collide, sameModel, splitIdentity } from '../workers/adapter.js';
-import { attempt, err, ok, type Result } from '../core/result.js';
+import { err, ok, type Result } from '../core/result.js';
 import { FINDING_PLACED, findingSchema, type Finding } from '../workers/report.js';
 import { isBlocking, setDown, SEVERITIES } from './severity.js';
 import type { Rung } from './ladder.js';
 import { reviewerAsk, type ReviewerJob } from './review-session.js';
 import { prepareReviewers } from './review-filing.js';
 import { lineOf } from '../providers/models.js';
-import { CHECK_REFUSAL, REVIEW_CHECK_EXAMPLE, type ReviewCheckAnswer } from '../workers/review-check.js';
-import { checkAnswer, lostItemWhy, reviewJson } from './review-output.js';
+import { findingCheckSchema, REVIEW_CHECK_EXAMPLE } from '../workers/review-check.js';
+import { lostItemWhy, reviewJson } from './review-output.js';
 import { isObject } from '../core/schema.js';
 
-/** What one call found, and who it was put to (a rung's name: `<sign-in>:<model>`). */
-export type Called = { readonly findings: readonly Finding[]; readonly by: string; readonly reviewInput?: string; readonly check?: ReviewCheckAnswer };
+/** What one call found, and who it was put to (a rung's name: `<sign-in>:<model>`). Each must-fix carries its check. */
+export type Called = { readonly findings: readonly Finding[]; readonly by: string; readonly reviewInput?: string };
 
-/** A batch publishes one verdict and executes one check supplied by that verdict's reviewer. */
+/** A batch publishes one verdict: every part's findings, each must-fix with its own check. */
 export const combinedReviews = (parts: readonly Called[], input?: string): Called => {
   const by = parts[0]?.by ?? '';
-  const check = parts.find((part) => part.by === by && part.check !== undefined)?.check;
-  return { findings: parts.flatMap((part) => part.findings), by, ...(check === undefined ? {} : { check }), ...(input === undefined ? {} : { reviewInput: input }) };
+  return { findings: parts.flatMap((part) => part.findings), by, ...(input === undefined ? {} : { reviewInput: input }) };
 };
 
 /** What the call is given: the task's own review line (`review.ts reviewLineOf` — the ask, the owner's settled word
@@ -37,7 +36,7 @@ export type CallInput = { readonly line: string; readonly decided?: string; read
 const PREFIX = 'You are reviewing a change, not fixing it. You are shown the task, its spec, what the repo decided, the diff, and the files it touches as the branch leaves them — nothing else. A claim about code you were not shown is a guess, not a finding: leave it out rather than write "if X does not exist". Answer with the JSON object asked for and nothing else: no prose, no fences.';
 /** The severities come from `severity.ts`: the words the answer is judged by are the words it was asked for,
  *  and a vocabulary written twice is how a `must-fix` came back that no reader counted (T57 row 1). */
-const SHAPE = `Answer: {"findings":[{"path":"src/x.ts","line":12,"severity":"${SEVERITIES.join('|')}","claim":"what is wrong, with the evidence","input":"sum([1, 2]) returns 4, not 3","reach":"common|rare"}],"review_check":${JSON.stringify(REVIEW_CHECK_EXAMPLE)}} — return check source or {"reason":"why no check can run"} in review_check; an empty findings list when nothing is wrong. ${FINDING_PLACED}`;
+const SHAPE = `Answer: {"findings":[{"path":"src/x.ts","line":12,"severity":"${SEVERITIES.join('|')}","claim":"what is wrong, with the evidence","input":"sum([1, 2]) returns 4, not 3","reach":"common|rare","check":${JSON.stringify(REVIEW_CHECK_EXAMPLE)}}]} — each blocker or must-fix with its check, a test that fails while the defect is there; an empty findings list when nothing is wrong. ${FINDING_PLACED}`;
 /** **Only a confirmed, ordinary failure blocks** (the review race of 2026-12-03: 8 of 43 good diffs refused, every
  *  blocker on an edge real use seldom meets or on a path the diff does not run). Each blocking finding names its own
  *  failing input and how often real use meets it; `confirmedOnly` below reads those two words, not the prose. */
@@ -46,7 +45,7 @@ const CONFIRM = 'Before you call a finding blocker or must-fix, confirm it again
 /** Every item a finding, or the answer is not one: an item with no path or line was dropped here and the rest filed
  *  as the whole review, so the one thing the reviewer could not place was the one thing nobody saw. An answer that
  *  loses an item is the caller's cue for a session, like any answer that is not findings. */
-const answerSchema = z.object({ findings: z.array(findingSchema.extend({ input: z.string().optional(), reach: z.string().optional() })) });
+const answerSchema = z.object({ findings: z.array(findingSchema.extend({ input: z.string().optional(), reach: z.string().optional(), check: z.unknown().optional().transform((c) => (c === undefined ? undefined : findingCheckSchema.safeParse(c).data ?? null)) })) });
 type Answered = z.infer<typeof answerSchema>['findings'][number];
 
 /** **A blocker stands only on its own confirmation** (the race above). One that answers the confirmation but names no
@@ -215,8 +214,5 @@ export const reviewInOneCall = async (i: CallInput): Promise<Result<Called, stri
   const read = reviewJson(said.value.text, answerSchema);
   if (read === null) return err(notFindings(said.value.by, said.value.text));
   const input = capturedInput(i.job);
-  const readCheck = attempt(() => checkAnswer(said.value.text));
-  if (!readCheck.ok) return err(`${CHECK_REFUSAL} — ${readCheck.error.message}`);
-  const check = readCheck.value;
-  return ok({ findings: confirmedOnly(read.findings), by: said.value.by, ...(input === undefined ? {} : { reviewInput: input }), ...(check === null ? {} : { check }) });
+  return ok({ findings: confirmedOnly(read.findings), by: said.value.by, ...(input === undefined ? {} : { reviewInput: input }) });
 };

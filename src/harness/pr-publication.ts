@@ -1,4 +1,3 @@
-import { publicationReviewBasis, reviewRecordBasis } from './clean-review-record.js';
 // Initial publication retains its exact inputs before dispatch. An uncertain create is read back, never repeated.
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -7,6 +6,7 @@ import type { EventBus } from '../core/events.js';
 import { repoKey } from '../core/same-path.js';
 import type { Store, PrRow, TaskRow } from '../memory/store.js';
 import { taskRequest } from '../memory/task-completion.js';
+import { publicationReviewBasis, reviewRecordBasis } from './findings.js';
 import { goalDelivery } from '../memory/goal-completion.js';
 import { git } from './results.js';
 import type { Gh } from './gh.js';

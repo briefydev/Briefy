@@ -283,9 +283,9 @@ describe('a key chosen for a role, routed by the worker model', () => {
 describe('a fix round, read back off its line', () => {
   const blockers = [{ path: 'a.ts', line: 1, severity: 'must-fix', claim: 'wrong' }];
 
-  it('is either opening a fix line is built with, and nothing else', () => {
+  it('is the opening a fix line is built with, or the one an earlier version built, and nothing else', () => {
     expect(isFixLine(fixLineOf({ id: '3', brief: 'add a file' }, blockers))).toBe(true);
-    expect(isFixLine(fixLineOf({ id: '3', brief: 'add a file' }, blockers, { id: '4' }))).toBe(true);
+    expect(isFixLine("Fix what still stands after fix #4 of task #3: its re-check proved these on the fix's own commit.")).toBe(true);
     expect(isFixLine('add a file')).toBe(false);
     expect(isFixLine('make the fix what the review of task #3 found')).toBe(false);
   });

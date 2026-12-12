@@ -2,17 +2,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { filedTask, freshStore, recording } from './fixture.js';
 import { endLeftShortJobs, fileReviewTask, reviewerAsk, reviewerOutput, type ReviewerJob } from './review-session.js';
 import { z } from 'zod';
-import { legacyAsk, recoverReviews, replayDetached, replayFindings, recheckInput, savedReview } from './review-recovery.js';
+import { legacyAsk, recoverReviews, replayDetached, replayFindings, savedReview } from './review-recovery.js';
 import { reviewWork, startWithChanges } from './review-size.js';
 import { ownerPaused } from './park.js';
 import { afterRestart, goOn } from './restart.js';
-import { requestIn, untaken } from './job-request.js';
+import { untaken } from './job-request.js';
 import { err, ok } from '../core/result.js';
 import { taskIn, type Store, type TaskRow } from '../memory/store.js';
 import { reviewerHarness, startedJob as started } from './review-fixture.js';
 import { createFlight } from './review-flight.js';
 import { ASKED_AGAIN, pendingJob, type JobInput } from '../memory/short-jobs.js';
-import { recheckFix, shownFirst } from './recheck.js';
 import * as results from './results.js';
 import { pausedOutcome } from './legs.js';
 
@@ -38,7 +37,7 @@ const recovery = (job: ReviewerJob & Required<Pick<ReviewerJob, 'session'>>) => 
     ...job.session, repo: '', active: new Set<string>(),
     fly: (ids: readonly string[], road: () => Promise<void>) => { flight.fly(ids, () => { const work = road(); roads.push(work); return work; }); },
     review: vi.fn((_of: TaskRow, jobs: readonly TaskRow[]) => replayFindings(job, jobs).then(() => undefined)),
-    recheck: vi.fn((_fix: TaskRow, _of: TaskRow, jobs: readonly TaskRow[]) => replayFindings(job, jobs).then(() => undefined)),
+    round: vi.fn<(fix: TaskRow, of: TaskRow) => Promise<void>>(() => Promise.resolve()),
     detached: (jobs: readonly TaskRow[]) => replayDetached(job, jobs), legacy: vi.fn(() => Promise.resolve('')), session: vi.fn(() => Promise.resolve()), reviewing: flight.reviewing,
   };
   return {
@@ -118,7 +117,7 @@ describe('review recovery dispatch', () => {
     const id = filedTask(r.h, 'blocked handoff', { state: 'done', branch: 'handoff', base: 'base' });
     const start = vi.fn(() => ok('started'));
     const git = vi.spyOn(results, 'git').mockImplementation((_repo, args) => Promise.resolve(ok(args[0] === 'rev-parse' ? 'base\nhandoff' : '')));
-    const ask = legacyAsk({ store: r.h.store, repo: '', recheck: vi.fn(() => Promise.resolve('')), start: (task) => startWithChanges({ ...r.h, repo: '' }, task, start) });
+    const ask = legacyAsk({ store: r.h.store, repo: '', round: vi.fn(() => Promise.resolve()), start: (task) => startWithChanges({ ...r.h, repo: '' }, task, start) });
     expect(await ask(id, [])).toBe('');
     expect(start.mock.calls).toEqual([]);
     expect(row(r.h.store, id).lastAction).toBe('review: none · no changes to review');
@@ -134,7 +133,9 @@ describe('review recovery dispatch', () => {
     expect(git).toHaveBeenCalledTimes(reads);
   });
 
-  it('replays the exact fix request at its immutable head and holds both tasks until it answers', async () => {
+  // Wave 7: no model reads a fix again. A saved re-check is ended, and the fix's round ends as now (`round-check.ts`),
+  // holding both tasks until it has.
+  it('ends a saved re-check of a fix and ends the fix’s round instead, holding both tasks until it has', async () => {
     const r = reviewerHarness({ word: 'off', answer: JSON.stringify({ findings: [FOUND] }) });
     const { store, bus } = r.h;
     const target = filedTask(r.h, 'original task', { state: 'done', reviewFindings: '[]' });
@@ -148,19 +149,15 @@ describe('review recovery dispatch', () => {
     expect(rec.flight.reviewing(target)).toBe(true);
     expect(rec.flight.reviewing(fix)).toBe(true);
     await rec.drain();
-    expect(rec.d.recheck).toHaveBeenCalledWith(expect.objectContaining({ id: fix }), expect.objectContaining({ id: target }), [expect.objectContaining({ id })]);
+    expect(rec.d.round.mock.calls).toEqual([[expect.objectContaining({ id: fix }), expect.objectContaining({ id: target })]]);
     expect(rec.d.legacy).not.toHaveBeenCalled();
-    expect(r.asked).toEqual([]);
-    expect(r.starts.map((s) => [s.line, s.from])).toEqual([[BRIEF, 'immutable-fix']]);
-    const replacement = row(store, id).replacementId;
-    if (replacement === undefined) throw new Error('replacement was not linked');
-    expect(requestIn(row(store, replacement))).toEqual(requestIn(row(store, id)));
+    expect([r.asked, r.starts]).toEqual([[], []]);
+    expect([row(store, id).summary, row(store, id).replacementId]).toEqual([ASKED_AGAIN, undefined]);
     expect(rec.flight.reviewing(target)).toBe(false);
   });
 
   it('combines completed batch siblings with replayed parts before returning a verdict', async () => {
-    const check = { file: 'proof/caller.test.js', content: 'assert.equal(caller("a=b"), "b");', run: 'node --test proof/caller.test.js' };
-    const r = reviewerHarness({ word: 'on', answer: JSON.stringify({ findings: [FOUND], review_check: check }) });
+    const r = reviewerHarness({ word: 'on', answer: JSON.stringify({ findings: [FOUND] }) });
     const target = filedTask(r.h, 'review the whole change', { state: 'done' });
     const input = { batchId: 'one-change', batchSize: 2, answer: 'findings', head: 'original-head' } as const;
     const first = save(r.job, row(r.h.store, target), input, BRIEF.replace('saved fix', 'part one'));
@@ -172,7 +169,7 @@ describe('review recovery dispatch', () => {
     const answers = replayed(rec, r.job);
     await rec.run(target);
     expect(rec.d.review).toHaveBeenCalledTimes(1);
-    expect(answers).toEqual([ok({ findings: [FOUND, FOUND], by: 'review-cli:model-b', check })]);
+    expect(answers).toEqual([ok({ findings: [FOUND, FOUND], by: 'review-cli:model-b' })]);
     expect(r.starts.map((s) => s.id)).toEqual([first, row(r.h.store, second).replacementId]);
   });
 
@@ -198,60 +195,6 @@ describe('review recovery dispatch', () => {
     expect(r.starts).toHaveLength(1);
     await read({ ...job, inputState: { head: 'second-head' } });
     expect(r.starts.map((s) => row(r.h.store, s.id).inputState?.head)).toEqual(['first-head', 'second-head']);
-  });
-
-  // Ten stored verdicts (27 Oct to 8 Nov) filed what the re-check had called fixed as still standing, and dropped its new
-  // must-fix, where only its proof failed: #4323 kept the fixed one and #4331's two new ones were nowhere.
-  const UNMADE = 'proof writer answered something other than tests';
-  it.each([
-    { proof: '{"tests":[]}', then: 'nothing', stands: 'said', why: '', head: 'fix-head', rootHead: 'target-head' },
-    { proof: '{}', then: 'nothing', stands: 'said', why: UNMADE, head: 'fix-head', rootHead: 'fix-head' },
-    // Held by its spend, not failed: its row is asked again at the next boot, on the head it was asked of.
-    { proof: 'held', then: 'nothing', stands: 'had', why: 'proof writer: review refused: reviewer #ID could not run — — held: the request’s allowance is spent', head: '', rootHead: undefined, held: true },
-    { proof: 'limit', then: 'nothing', stands: 'said', why: 'proof writer: the prover hit its limit', head: 'fix-head', rootHead: 'fix-head' },
-    { proof: '{}', then: 'stopped', stands: 'had', why: 'the review loop or owner changed', head: '', rootHead: undefined },
-    { proof: '{}', then: 'moved', stands: 'had', why: 'the branch changed after this review was requested; its answer cannot clear the newer work', head: '', rootHead: undefined },
-  ])('rejoins a completed re-check and replays its interrupted proof: $proof, then $then', async ({ proof: proofAnswer, then, stands, why, head, rootHead, held }) => {
-    const blocker = { ...FOUND, severity: 'must-fix' }, added = { ...blocker, path: 'src/b.ts', claim: 'the fix drops an input' };
-    let asked = false;
-    const r = reviewerHarness({ word: 'off', answer: (prompt) => {
-      if (!prompt.startsWith('Original proof')) return JSON.stringify({ findings: [added] });
-      asked = true;
-      if (proofAnswer === 'held') r.h.bus.emit({ type: 'task.paused', taskId: r.starts.at(-1)?.id ?? '', why: '— held: the request’s allowance is spent', lift: '/resume' });
-      if (proofAnswer === 'limit') throw new Error('the prover hit its limit');
-      return proofAnswer;
-    } });
-    const target = filedTask(r.h, 'the target', { branch: 'target-ref', state: 'done', reviewFindings: JSON.stringify([blocker]) });
-    const fixed = filedTask(r.h, 'the fix', { branch: 'fix-ref', state: 'done', reviewOf: target });
-    const input = { head: 'fix-head', targetHead: 'target-head', runId: 'original-recheck' };
-    const main = save(r.job, row(r.h.store, fixed), { ...input, answer: 'findings' });
-    r.job.session.start(main, BRIEF, 'review', { against: 'writer-cli:model-a' });
-    const proof = save(r.job, row(r.h.store, fixed), { ...input, answer: 'notes' }, BRIEF.replace('Re-check the saved fix.', 'Original proof request.'));
-    started(r.h.store, proof);
-    const rec = recovery(r.job);
-    afterRestart(r.h.store, r.h.bus, '', undefined);
-    const took: unknown[] = [];
-    vi.spyOn(results, 'git').mockImplementation((_repo, args) => {
-      const ref = args[1] === 'target-ref' ? 'target-head' : args[1] === 'fix-ref' ? (asked && then === 'moved' ? 'newer-head' : 'fix-head') : args[1] ?? '';
-      if (args[0] === 'update-ref') took.push(args[2]);
-      return Promise.resolve(ok(args[0] === 'rev-parse' ? ref : '+saved fix'));
-    });
-    const answers: unknown[] = [];
-    rec.d.recheck.mockImplementation(async (fix, of, jobs) => {
-      const call = recheckInput({ store: r.h.store, of, fix, job: { ...r.job, of, fix, current: () => !asked || then !== 'stopped' }, rungs: [], jobs });
-      answers.push(await recheckFix('/r', { ...call.work, unread: () => { took.push('unread'); } }, call.ask, call.prover));
-    });
-    await rec.run(target);
-    expect(answers).toEqual([{ found: [stands === 'said' ? added : blocker], by: 'review-cli:model-b', why: why.replace('#ID', `#${r.starts.at(-1)?.id ?? ''}`), head, ...(rootHead === undefined ? {} : { rootHead }), ...(held === undefined ? {} : { held }) }]);
-    // No round follows a proof that failed, so the task holds the commit its findings are of; nothing else moves it here. Its row
-    // reads unread first: a stop before the verdict leaves no old finding its landed fix would settle.
-    expect(took).toEqual(rootHead === 'fix-head' ? ['unread', 'fix-head'] : []);
-    const replacement = row(r.h.store, proof).replacementId;
-    if (replacement === undefined) throw new Error('the proof was not replaced');
-    expect(r.starts.map((s) => s.id)).toEqual([main, replacement]);
-    expect(row(r.h.store, replacement)).toMatchObject({ operation: 'recheck', targetId: target, fixId: fixed, inputState: { head: 'fix-head', targetHead: 'target-head', answer: 'notes' } });
-    expect(r.starts[1]?.line).toContain('Original proof request.');
-    expect(r.asked).toEqual([]);
   });
 
   // The owner, 2026-10-28 22:24: a review no worker took when the daemon stopped keeps its row. The review it was for is
@@ -282,7 +225,7 @@ describe('review recovery dispatch', () => {
   ])('asks nothing again where a review already waits or its work is paused, titled as "$shown", and asks the rest', async ({ title, brief, shown }) => {
     const r = reviewerHarness({ word: 'on', answer: '{}' });
     const start = vi.fn((row: TaskRow) => ok(`#${row.id} started`));
-    const ask = legacyAsk({ store: r.h.store, repo: '', recheck: vi.fn(() => Promise.resolve('')), start });
+    const ask = legacyAsk({ store: r.h.store, repo: '', round: vi.fn(() => Promise.resolve()), start });
     const waiting = filedTask(r.h, 'the task a review waits for', { state: 'done' });
     const review = r.h.store.addTask(`Review the change task #${waiting} made on this branch`, 'review');
     if (!review.ok) throw review.error;
@@ -322,24 +265,4 @@ describe('review recovery dispatch', () => {
     expect(seen.filter((e) => e.type === 'task.alert').map((e) => e.detail)).toEqual(['short job recovery: start refused']);
     store.close();
   });
-});
-
-// The second read, 2026-12-03: the owner's words were read outside the proof's own guard, where a goal whose words
-// cannot be repeated threw past every caller.
-it('a proof that cannot read the owner’s words is not asked: the must-fix stands and nothing is thrown', async () => {
-  const r = reviewerHarness({ word: 'on', answer: '{"tests":[]}' });
-  const v = { upTo: 'head', found: [{ ...FOUND, severity: 'must-fix' as const }] };
-  const owner = vi.fn((): string => { throw new Error('protected goal requirements cannot be repeated safely'); });
-  expect(await shownFirst('/r', v, { brief: 'Fix it', owner, found: v.found, prover: () => null, job: () => r.job })).toBe(v);
-  expect([owner.mock.calls.length, r.starts.length]).toEqual([1, 0]);
-});
-
-// The walk of 2026-11-29: the re-check of a fix filed as its own task is one call, and it must be shown what the fix made.
-it('a fix filed as its own task is re-checked with the film it made', () => {
-  const r = reviewerHarness({ word: 'off', answer: '{}' });
-  const target = filedTask(r.h, 'cut a 30-second Short', { branch: 'target-ref', state: 'done' });
-  const fixed = filedTask(r.h, 'make the Short 30 seconds', { branch: 'fix-ref', state: 'done', reviewOf: target });
-  r.h.store.appendEvent({ type: 'task.verified', taskId: fixed, passed: true, checks: [{ name: 'render', ok: true, evidence: 'rendered', rule: '', kept: [{ path: 'out/short.mp4', sha256: '5e'.repeat(32), bytes: 4096 }] }], seq: 1, at: 1 });
-  const made = (fix: string): string | undefined => recheckInput({ store: r.h.store, of: row(r.h.store, target), fix: row(r.h.store, fix), job: r.job, rungs: [] }).work.made;
-  expect([made(fixed)?.startsWith('Briefy built the result of this change itself, measured it and kept it: out/short.mp4 (4 KB'), made(target)]).toEqual([true, '']);
 });

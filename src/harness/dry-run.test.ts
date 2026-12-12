@@ -1,14 +1,13 @@
 import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import { executionOf, loadedRunOf } from '../core/check-words.js';
 import type { Stamped } from '../core/events.js';
 import { NO_AUTH } from '../evals/scripted.js';
 import { NOTHING_SIGNED_IN } from '../providers/auth.js';
-import { DEMO, PROBE } from '../workers/dry-run.js';
-import { fixtureRepo, tempDir, tempRepo } from '../workers/fixture.js';
+import { PROBE } from '../workers/dry-run.js';
+import { tempDir, tempRepo } from '../workers/fixture.js';
 import { attachRepo, bootShared } from './boot.js';
 import type { Booted } from './booted.js';
 import { createDryRun } from './dry-run.js';
@@ -77,14 +76,6 @@ const startedToReady = async (s: Awaited<ReturnType<typeof stand>>): Promise<{ r
 };
 
 describe('the dry run', () => {
-  onHost.each(['broken', 'fixed'] as const)('the independent shell check reports an executed case only for %s slug behavior', async (state) => {
-    const repo = await fixtureRepo({ 'slug.sh': state === 'broken' ? DEMO.files['slug.sh'] : DEMO.fix.text, [DEMO.proof.file]: DEMO.proof.content }, 'scripted check');
-    const ran = spawnSync('sh', [DEMO.proof.file], { cwd: repo, encoding: 'utf8' });
-    expect(ran.status).toBe(state === 'fixed' ? 0 : 1);
-    expect(executionOf(ran.stdout).ran).toEqual(state === 'fixed' ? [DEMO.proof.file] : []);
-    expect(loadedRunOf(ran.stdout)).toEqual(state === 'fixed' ? { passed: 1, failed: 0, failures: [] } : null);
-  });
-
   onHost.each(['off', 'on'] as const)('runs the real loop with own calls %s and says each stage once, in order', async (ownCalls) => {
     const s = await stand(ownCalls);
     const { folder, taskId } = await startedToReady(s);
@@ -115,7 +106,7 @@ describe('the dry run', () => {
     expect(() => execFileSync('sh', ['test.sh'], { cwd: folder })).not.toThrow();
     expect(taskRows(s.shared.store).map((r) => r.id)).toEqual(ownCalls === 'on' ? ['1', '2'] : ['1']);
     const reviewed = s.shared.store.events(taskId, 1, ['task.reviewed']);
-    expect(reviewed.ok && reviewed.value[0]?.type === 'task.reviewed' && reviewed.value[0].checkReceipt).toEqual(expect.any(String));
+    expect(reviewed.ok && reviewed.value[0]?.type === 'task.reviewed' ? [reviewed.value[0].blocking, reviewed.value[0].findings.map((f) => f.severity)] : null).toEqual([0, ['nit']]);
     await s.dry.end();
     expect(existsSync(folder)).toBe(false);
     expect(s.archived).toEqual([folder]);
