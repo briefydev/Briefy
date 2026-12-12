@@ -224,9 +224,9 @@ export const storeCheck = (where: Pick<typeof paths, 'home' | 'db'> = paths): Ch
   // A home that cannot be made or written has no store in it and never will: without this the row read as
   // "none yet — the first run creates " (an empty BRIEFY_HOME) or as SQLite's own words (bugs #9).
   if (homeUnusable(where.home) !== '') return { name: 'store', ok: false, detail: 'nowhere to keep it — the daemon line above says why' };
-  // Before the first run there is no ~/.briefy, so there is no store to open — and SQLite's "unable to open
-  // database file" read as a broken install on a machine where nothing is wrong yet (a fresh clone, R27).
-  if (!existsSync(where.home)) return { name: 'store', ok: true, detail: `none yet — the first run creates ${where.home}` };
+  // No store file yet: SQLite's "unable to open database file" read as a broken install on a fresh clone (R27), and on
+  // a home made before the first run. The file is read, not its folder (the plan of 2026-12-12).
+  if (!existsSync(where.db)) return { name: 'store', ok: true, detail: `none yet — the first run creates ${where.db}` };
   const store = openStore(where.db, undefined, { reading: true });
   if (!store.ok) return { name: 'store', ok: false, detail: store.error.message };
   const tasks = store.value.tasks();

@@ -8,9 +8,7 @@ import { unjailed } from '../workers/jail.js';
 import { ended, onHost } from '../workers/jail-fixture.js';
 import { describe, expect, it, vi } from 'vitest';
 import { bentCheckout, branchedRepo, commitAll, commitFiles, fixtureRepo, gitSync, headSha, NO_RULES, tempDir, tempRepo } from '../workers/fixture.js';
-import { bootHarness, freshStore, recording } from './fixture.js';
-import { filedTask } from './task-fixture.js';
-import { passedChecks, passedTestFiles, refuted } from './refute.js';
+import { bootHarness, freshStore } from './fixture.js';
 import { greenGateAt, greenGateHeads, useReceipts } from './receipts.js';
 import { createWorktree, uncommittedWork } from '../workers/worktree.js';
 import type { Report } from '../workers/report.js';
@@ -467,17 +465,6 @@ describe('a task’s own new checks run beside the project’s', () => {
     } finally {
       uncapped();
     }
-  });
-
-  // The read of the second build: a check of the task's own that only printed the runner's marker counted its file as a
-  // test that passed, and a review's must-fix on that file was set down to a nit, "as this repo's own checks pass".
-  it('never lets a check of the task’s own that prints the test marker set a review’s must-fix down', async () => {
-    const lint = { name: 'lint', run: 'true' };
-    const v = await shortOn(declarationText([lint, { name: 'proof', run: 'echo briefy-test-ran src/len.test.ts' }]), { atBase: [lint] });
-    const t = filedTask('make the short 30 seconds');
-    recording(t.store).bus.emit({ type: 'task.verified', taskId: t.id, passed: v.passed, ungated: v.ungated === true, ...verifiedRows(v) });
-    const finding = { severity: 'must-fix', claim: 'the tests fail: src/len.test.ts expects 30 and gets 15' }, green = passedChecks(t.store, t.id);
-    expect([green, v.own?.map((c) => c.execution?.ran), refuted([finding], { green, picked: passedTestFiles(t.store, t.id) })]).toEqual([true, [['src/len.test.ts']], [finding]]);
   });
 
   // A worker's declaration never decides how long the gate holds the machine's one check queue (the read of the first

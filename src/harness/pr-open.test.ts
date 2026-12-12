@@ -516,7 +516,7 @@ describe('/pr', () => {
     const { gh, calls } = fakeGh();
     const d = { store: r.store, bus: createBus(), gh };
     expect(await prTask(d, r.repo, id)).toEqual({ ok: false, error: 'ship the whole change has no work yet' });
-    expect(await prTask(d, r.repo, 'g999')).toEqual({ ok: false, error: 'no planned work' });
+    expect(await prTask(d, r.repo, 'g999')).toEqual({ ok: false, error: 'no goal g999' });
     expect(calls).toEqual([]);
   });
 
@@ -527,7 +527,7 @@ describe('/pr', () => {
     expect(r.store.prOf(id)).toMatchObject({ ok: true, value: { number: 9, branch: branchOf(r), base: 'main' } });
     expect(calls.some((c) => c[1] === 'create')).toBe(false);
     const edited = calls.find((c) => c[1] === 'edit');
-    expect(edited?.[edited.indexOf('--body') + 1]).toContain(`Updated ${kind === 'goal' ? 'ship the whole change' : 'add a file'}; its branch checks pass.`);
+    expect(edited?.[edited.indexOf('--body') + 1]).toContain(`Updated ${kind === 'goal' ? 'ship the whole change' : 'add a file'}; the goal branch checks pass.`);
   });
 
   it.each(['never push', 'never open a pull request', 'ask me before open a pull request'])('a rule saying "%s" blocks a new PR without a client', async (text) => {

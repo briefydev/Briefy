@@ -260,7 +260,7 @@ describe('turn.run while another turn answers', () => {
   // whose own merge event already spoke ends saying nothing (the sixth walk, 2026-11-29: "⏺ /merge 3" under its merge).
   it.each([
     { title: 'named work', brief: 'An older task ask', name: 'Refresh cached results', ask: 'Ship cached results', taskNotice: '“Refresh cached results”', workNotice: '“Ship cached results”' },
-    { title: 'missing titles', brief: '', name: '', ask: '', taskNotice: '“planned work”', workNotice: '“planned work”' },
+    { title: 'missing titles', brief: '', name: '', ask: '', taskNotice: '“#1”', workNotice: '“g1”' },
   ])('takes up a /merge a Briefy before this one took and never saw end, and says how it ended: $title', async ({ brief, name, ask, taskNotice, workNotice }) => {
     const b = await offlineFront();
     const started = startedOn(b);

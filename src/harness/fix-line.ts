@@ -8,7 +8,7 @@ import { guarded } from '../core/guard.js';
 import { taskIn, taskRows, type Store, type TaskRow } from '../memory/store.js';
 import { identityOf } from '../workers/adapter.js';
 import { splitSpec } from './spec.js';
-import { blockingIn, hostOnly } from './severity.js';
+import { blockingIn } from './severity.js';
 import { tellSession, type SessionTeller } from './tell-card.js';
 import { feedbackOwed, REVIEW_FEEDBACK } from './kept-session.js';
 import { rootOf } from '../core/fixes.js';
@@ -65,8 +65,8 @@ export const fixInSession = async (o: ReviewFeedback, row: TaskRow, at: SessionF
   return err(detail);
 };
 
-/** Only code findings can send a fix worker: a host-run note can never be settled by another jailed task. */
-export const fixableIn = <F extends Finding>(findings: readonly F[]): readonly F[] => blockingIn(hostOnly(findings));
+/** The findings a fix worker takes: every blocking one, as the reviewer wrote it. */
+export const fixableIn = <F extends Finding>(findings: readonly F[]): readonly F[] => blockingIn(findings);
 
 /** A claim or a path as a row can hold it — never a fix brief's: the worker sent to fix a blocker reads it whole (S41). */
 export const clip = (text: string): string => (text.length <= REVIEW.claimChars ? text : `${text.slice(0, REVIEW.claimChars)}…`);

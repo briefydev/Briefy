@@ -10,11 +10,13 @@ import { rowName } from './model-words.js';
 /** One line of the empty pane: plain words, or a key and what pressing it does. */
 export type Welcome = { readonly text: string; readonly key?: string; readonly ink?: Ink };
 
-/** What an empty conversation says to anyone past their first run: what to type, and where the keys are. **Three
- *  lines, in the quiet step** (§1) — a hint inside a pane, not a page. The keys it names are the cockpit's own. */
+/** What an empty conversation says to anyone past their first run: what to type, what happens to it, and where the keys
+ *  are. **Three lines, in the quiet step** (§1) — a hint inside a pane, not a page. The keys it names are the cockpit's
+ *  own. Its promise is what Briefy does (2026-12-12): the chat makes a small change itself, in the folder, and `^Z` takes
+ *  it back (`tools/edit_file.ts`); bigger work is a worker's, on a branch, checked, reviewed and merged. */
 export const WELCOME: readonly Welcome[] = [
   { text: 'Tell me what you want done — one line is enough.' },
-  { text: 'I brief a worker, run it in a worktree, verify and report. Or ask about this repo.' },
+  { text: 'Small things I do right here in your folder (^Z undoes them). Bigger work goes to a worker on its own branch, gets checked and reviewed, then merged.' },
   { text: '/ commands · ? keys · ^A ? chords · ⇧⇥ mode' },
 ];
 

@@ -20,7 +20,7 @@ import { isObject } from '../core/schema.js';
 import { parseWorkerOutput } from '../workers/report.js';
 import { taskIn, taskRows, type Store, type TaskRow } from '../memory/store.js';
 import { REVIEW_UNREAD, reviewRan } from './reviewed.js';
-import { blockingIn, hostOnly, mustFixLine } from './severity.js';
+import { blockingIn, mustFixLine } from './severity.js';
 import { shortReview } from './review-session.js';
 import { recordStands } from './review-state.js';
 import { chainOf } from './fix-line.js';
@@ -30,7 +30,7 @@ import { chainOf } from './fix-line.js';
 const findingsIn = (json: string): readonly Finding[] => {
   const read = parsed(json);
   const list = Array.isArray(read) ? read : isObject(read) && 'findings' in read ? read['findings'] : [];
-  return Array.isArray(list) ? hostOnly(list.filter((f): f is Finding => isObject(f) && typeof f['claim'] === 'string')) : [];
+  return Array.isArray(list) ? list.filter((f): f is Finding => isObject(f) && typeof f['claim'] === 'string') : [];
 };
 
 /** The two facts the review pane is handed off the board, in one read of the task table: where its checkout is,

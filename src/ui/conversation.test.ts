@@ -37,7 +37,6 @@ describe('chat reflow on resize', () => {
   const look = { depth: 'truecolor', theme: 'clay' } as const;
   const title = 'Research and design only; attend to the complete retry and recovery behavior in every client';
   const failure = "goal g165 failed — the goal branch fails its own checks: test ✗ (FAIL src/harness/front-wake.test.ts > the goal news > names a waiting goal · AssertionError: expected 'g11 waits on #166' to be 'goal g11 waits on #166')";
-  const shownFailure = "planned work failed — the goal branch fails its own checks: test ✗ (FAIL src/harness/front-wake.test.ts > the goal news > names a waiting goal · AssertionError: expected 'planned work waits on planned work' to be 'goal g11 waits on #166')";
   const news = (words: string): Screen => ({
     ...initial('front'),
     lines: [{ kind: 'note', text: `event: ${words}`, news: 't1', seq: 1 }, { kind: 'reply', turnId: 't1', text: words, done: true, seq: 2 }],
@@ -108,7 +107,7 @@ describe('chat reflow on resize', () => {
         expect(o.words.slice(o.words.findIndex((s) => s.includes('done-when')), -1).every((s) => s.startsWith('│'))).toBe(true);
         break;
       case 'titled-reply':
-        expect(talk.find((r) => r.cells.some((cell) => cell.text.includes('Research')))?.hit).toMatchObject({ kind: 'task', id: '2085' });
+        expect(talk.find((r) => r.cells.some((cell) => cell.text.includes('#2085')))?.hit).toMatchObject({ kind: 'task', id: '2085' });
         break;
       case 'wide-table':
         tableDetails(talk, o.words);
@@ -119,7 +118,7 @@ describe('chat reflow on resize', () => {
   };
 
   const cases = [
-    ['failure', news(failure), [], shownFailure],
+    ['failure', news(failure), [], failure],
     ['feed', feed, [], `${title} paused for an update`],
     ['asking', news('The task is paused.'), offer, 'Resume #2085?'],
     ['reply', reply, [], title],
@@ -131,7 +130,7 @@ describe('chat reflow on resize', () => {
     ['retry', retry, [], `Service unavailable: ${title} · retrying in 3s · attempt 3/10`],
     ['login', login, [], `${title} is not signed in`],
     ['table', table, [], title],
-    ['titled-reply', titledReply, [], `${title} is paused.`],
+    ['titled-reply', titledReply, [], '#2085 is paused.'],
     ['wide-table', wideTable, [], title],
   ] as const;
   it('rewraps every state in the drawn 80-, 120- and 200-column frames', () => {
@@ -661,10 +660,10 @@ describe('chat reflow on resize', () => {
                                ││                                                                                           │ 
                                ││                                                                                           │ 
                                ││                                                                                           │ 
-                               ││ ✕ planned work failed — the goal branch fails its own checks: test ✗ (FAIL                │ 
+                               ││                                                                                           │ 
+                               ││ ✕ goal g165 failed — the goal branch fails its own checks: test ✗ (FAIL                   │ 
                                ││   src/harness/front-wake.test.ts > the goal news > names a waiting goal ·                 │ 
-                               ││   AssertionError: expected 'planned work waits on planned work' to be 'goal g11 waits on  │ 
-                               ││   #166')                                                                                  │ 
+                               ││   AssertionError: expected 'g11 waits on #166' to be 'goal g11 waits on #166')            │ 
                                ││                                                                                           │ 
                                ││                                                                                           │ 
                                ││╭─────────────────────────────────────────────────────────────────────────────────────────╮│ 
@@ -702,9 +701,9 @@ describe('chat reflow on resize', () => {
                                ││                                                                                                         ││                                                                 │
                                ││                                                                                                         ││                                                                 │
                                ││                                                                                                         ││                                                                 │
-                               ││ ✕ planned work failed — the goal branch fails its own checks: test ✗ (FAIL                              ││                                                                 │
-                               ││   src/harness/front-wake.test.ts > the goal news > names a waiting goal · AssertionError: expected      ││                                                                 │
-                               ││   'planned work waits on planned work' to be 'goal g11 waits on #166')                                  ││                                                                 │
+                               ││ ✕ goal g165 failed — the goal branch fails its own checks: test ✗ (FAIL src/harness/front-wake.test.ts  ││                                                                 │
+                               ││   > the goal news > names a waiting goal · AssertionError: expected 'g11 waits on #166' to be 'goal     ││                                                                 │
+                               ││   g11 waits on #166')                                                                                   ││                                                                 │
                                ││                                                                                                         ││                                                                 │
                                ││                                                                                                         ││                                                                 │
                                ││╭───────────────────────────────────────────────────────────────────────────────────────────────────────╮││                                                                 │
@@ -739,12 +738,12 @@ describe('chat reflow on resize', () => {
                                ││                                                   │ 
                                ││                                                   │ 
                                ││                                                   │ 
-                               ││ ✕ planned work failed — the goal branch fails     │ 
-                               ││   its own checks: test ✗ (FAIL                    │ 
+                               ││ ✕ goal g165 failed — the goal branch fails its    │ 
+                               ││   own checks: test ✗ (FAIL                        │ 
                                ││   src/harness/front-wake.test.ts > the goal news  │ 
                                ││   > names a waiting goal · AssertionError:        │ 
-                               ││   expected 'planned work waits on planned work'   │ 
-                               ││   to be 'goal g11 waits on #166')                 │ 
+                               ││   expected 'g11 waits on #166' to be 'goal g11    │ 
+                               ││   waits on #166')                                 │ 
                                ││                                                   │ 
                                ││                                                   │ 
                                ││╭─────────────────────────────────────────────────╮│ 
@@ -1623,8 +1622,8 @@ describe('chat reflow on resize', () => {
                                ││                                                                                           │ 
                                ││                                                                                           │ 
                                ││                                                                                           │ 
-                               ││ ⏺ Research and design only; attend to the complete retry and recovery behavior in every   │ 
-                               ││   client is paused.                                                                       │ 
+                               ││                                                                                           │ 
+                               ││ ⏺ #2085 is paused.                                                                        │ 
                                ││                                                                                           │ 
                                ││                                                                                           │ 
                                ││╭─────────────────────────────────────────────────────────────────────────────────────────╮│ 
@@ -1663,8 +1662,8 @@ describe('chat reflow on resize', () => {
                                ││                                                                                                         ││                                                                 │
                                ││                                                                                                         ││                                                                 │
                                ││                                                                                                         ││                                                                 │
-                               ││ ⏺ Research and design only; attend to the complete retry and recovery behavior in every client is       ││                                                                 │
-                               ││   paused.                                                                                               ││                                                                 │
+                               ││                                                                                                         ││                                                                 │
+                               ││ ⏺ #2085 is paused.                                                                                      ││                                                                 │
                                ││                                                                                                         ││                                                                 │
                                ││                                                                                                         ││                                                                 │
                                ││╭───────────────────────────────────────────────────────────────────────────────────────────────────────╮││                                                                 │
@@ -1702,9 +1701,9 @@ describe('chat reflow on resize', () => {
                                ││                                                   │ 
                                ││                                                   │ 
                                ││                                                   │ 
-                               ││ ⏺ Research and design only; attend to the         │ 
-                               ││   complete retry and recovery behavior in every   │ 
-                               ││   client is paused.                               │ 
+                               ││                                                   │ 
+                               ││                                                   │ 
+                               ││ ⏺ #2085 is paused.                                │ 
                                ││                                                   │ 
                                ││                                                   │ 
                                ││╭─────────────────────────────────────────────────╮│ 
@@ -1940,7 +1939,7 @@ describe('the flow map (UITodo C)', () => {
     // frame's top edge, its row inside, and what the compiled block said — what done means, its limits — as its facts.
     expect(rows.slice(0, 2)).toEqual(['❯ add a health endpoint', '']);
     expect(rows[2]).toMatch(/^╭─+ starting ─╮$/u);
-    expect(rows[3]).toMatch(/^│ ⏺ planned work add a health endpoint +│$/u);
+    expect(rows[3]).toMatch(/^│ ⏺ #1 +add a health endpoint +│$/u);
     expect(rows.slice(4, -1)).toEqual([expect.stringMatching(/^│ {6}done when · GET \/health → 200 +│$/u), expect.stringMatching(/^│ {6}limit · keep the routes +│$/u)]);
     expect(rows.at(-1)).toMatch(/^╰━+─+╯$/u);
     expect(rows.join('\n')).not.toContain('#1 started');
@@ -2114,7 +2113,7 @@ describe('the flow map (UITodo C)', () => {
     s = reduce(s, { type: 'task.alert', taskId: '26', kind: 'no-start', detail: "raw-openai → raw-ollama · couldn't start", why: 'exit 127', seq: 2, at, repo: '' });
     s = reduce(s, { type: 'task.reviewed', taskId: '23', reviewTaskId: '26', adapter: 'raw-ollama', blockers: 0, blocking: 0, fixTaskId: '', findings: [{ path: 'a', line: 1, severity: 'nit', claim: 'x' }], seq: 3, at, repo: '' });
     const rows = drawn(s);
-    expect(rows).toEqual([expect.stringMatching(/^⏺ review planned work → planned work\s+~2 min · ~306k$/u), expect.stringMatching(/^  ⎿  no blockers · 1 note\s+raw-ollama$/u), '', '⏺ planned work raw-openai → raw-ollama', "  ⎿  couldn't start"]);
+    expect(rows).toEqual([expect.stringMatching(/^⏺ review #23 → #26\s+~2 min · ~306k$/u), expect.stringMatching(/^  ⎿  no blockers · 1 note\s+raw-ollama$/u), '', '⏺ #26   raw-openai → raw-ollama', "  ⎿  couldn't start"]);
     const lines = transcriptLines(s, 80, [], { look: { depth: 'truecolor', theme: 'clay' } });
     expect(lines[3]?.find((span) => span.text === '⏺')?.color).toBe('#ff6b6b');
     // The transcript's longer form carries the vendor's own words; the room never does.
@@ -2243,7 +2242,7 @@ describe('the next move under the latest reply (T19 row 2)', () => {
   });
   // The canvas links a goal as it links a task (`g125`, `#12`): inked in the accent, the row's press — never a word's
   // tail (`img12`) or a path's (`v2/g1`).
-  it('links neutral words for unknown work, and no `g` that is part of a word or a path', () => {
+  it('links a goal id as written, and no `g` that is part of a word or a path', () => {
     const said = (words: string): ReturnType<typeof transcriptRows>[number] | undefined => {
       let s = reduce(initial('x'), { type: 'turn.started', turnId: 't1', kind: 'chat', input: 'ask', seq: 1, at: 0, repo: '' });
       s = reduce(s, { type: 'turn.delta', turnId: 't1', text: words, seq: 2, at: 0, repo: '' });
@@ -2251,13 +2250,13 @@ describe('the next move under the latest reply (T19 row 2)', () => {
       return transcriptRows(s, 80, [], { look }).find((r) => r.cells.some((cell) => cell.text.includes(words.split(' ')[0] ?? '')));
     };
     const merged = said('Merged g125 into main');
-    expect(merged?.hit).toEqual({ kind: 'task', id: 'g125', span: { from: 9, to: 21 } });
-    expect(merged?.cells.map((cell) => cell.text).join('')).toBe('⏺ Merged planned work into main');
+    expect(merged?.hit).toEqual({ kind: 'task', id: 'g125', span: { from: 9, to: 13 } });
+    expect(merged?.cells.map((cell) => cell.text).join('')).toBe('⏺ Merged g125 into main');
     expect(said('img12 and v2/g1 stay words')?.hit).toBeUndefined();
     // Walk 6, 2026-11-29: a kept line is `m17`, never task 17's link.
     expect(said('m17 holds: never change package.json')?.hit).toBeUndefined();
   });
-  it('keeps command arguments executable in results and replies while naming prose and preserving links', () => {
+  it('keeps command arguments executable, names work in Briefy’s own result line, and draws a reply’s words and links as written', () => {
     const screen: Screen = { ...initial('front'), lines: [
       { kind: 'pair', key: 'ready:g7', verb: 'g7', subject: 'ready', fact: '', result: 'Run /merge g7; goal g7 is ready.', right: '', ink: 'accent', seq: 1 },
       { kind: 'reply', turnId: 't1', text: 'Use `/merge g7` or /merge g7. See [goal g7](https://example.test/g7).', done: true, seq: 2 },
@@ -2265,8 +2264,8 @@ describe('the next move under the latest reply (T19 row 2)', () => {
     const rows = transcriptRows(screen, 160, [], { look, titled: (id) => id === 'g7' ? 'Tighten retry handling' : '' });
     const drawn = rows.map((r) => r.cells.map((cell) => cell.text).join('')).join('\n');
     expect(drawn).toContain('Run /merge g7; Tighten retry handling is ready.');
-    expect(drawn).toContain('Use /merge g7 or /merge g7. See Tighten retry handling (https://example.test/g7).');
-    expect(rows.find((r) => r.cells.some((cell) => cell.text.includes('See Tighten retry handling')))?.hit).toMatchObject({ kind: 'task', id: 'g7' });
+    expect(drawn).toContain('Use /merge g7 or /merge g7. See goal g7 (https://example.test/g7).');
+    expect(rows.find((r) => r.cells.map((cell) => cell.text).join('').includes('See goal g7'))?.hit).toMatchObject({ kind: 'task', id: 'g7' });
   });
   // The first-run walk, 2026-11-28: `never change package.json` was answered `kept #8 for linkbox: …`, and the chat drew
   // it `kept Resolve merge for linkbox: …` — task 8's title where rule 8 stood. A kept line is `m8` now (walk 6); an answer
@@ -2278,8 +2277,9 @@ describe('the next move under the latest reply (T19 row 2)', () => {
     s = reduce(s, { type: 'turn.delta', turnId: 't2', text: 'Task #8 is done.', seq: 4, at: 3, repo: '' });
     const drawn = text(transcriptLines(s, 120, [], { look, titled: (id) => (id === '8' ? 'Resolve merge' : '') })).join('\n');
     expect(drawn).toContain(`kept ${ref} for linkbox: never change package.json`);
-    // A chat's answer still says work by its title (its last word waits while it streams).
-    expect(drawn).toContain('⏺ Resolve merge is');
+    // A chat's answer says the task as it wrote it, too (its last word waits while it streams).
+    expect(drawn).toContain('⏺ Task #8 is');
+    expect(drawn).not.toContain('Resolve merge');
   });
   it('says at the top of a room that holds only the tail of its conversation that earlier lines are not shown', () => {
     const top = (s: ReturnType<typeof reduce>): string | undefined => text(transcriptLines(s, 80, [], { look }))[0];
@@ -2381,14 +2381,16 @@ describe('the answer shape (T19 row 6, D12) and what a reply’s rows stand for 
     { type: 'task.created', taskId: '1', brief: 'Add itemCount with a test', compiled: { task: 'Add itemCount with a test', constraints: [], doneWhen: [], mode: 'implement' }, seq: 2, at: 0, repo: '' },
   ];
   // The live room, 2026-11-26: a task that waits for its start says so in news of its own, a turn inside the turn that
-  // filed it. The model's echo of the hand-over under it was then drawn too: one fact, said by the notice and the echo.
-  // The repeat walk, 2026-11-28: the model wrote the answer back after each of its two calls, each after a blank line —
-  // the wait was said twice under the card, and stood on after the task ran.
+  // filed it. The model's words after the hand-over are its answer, drawn as it wrote them (the owner's pick,
+  // 2026-12-12: Briefy adds facts beside the agent's words and never hides or rewrites them). Briefy's own notice of the
+  // wait is said once, and goes once the task's card holds the wait.
   it.each([
     ['in pieces', ['→ implement #1 ·', ' waits for your start on its card']],
     ['once after each call, after a blank line', ['\n\n→ implement #1 · waits for your start on its card', '\n\n→ implement #1 · waits for your start on its card']],
-  ])('drops the echo of a hand-over when the task’s own news landed between the block and the echo (%s)', (_, echo) => {
+  ])('draws the model’s words after a hand-over as written, and Briefy’s notice of the wait once (%s)', (_, echo) => {
     const waits = 'task #1 is not started — waits for your start';
+    /** Briefy's notice of it, as drawn: its mark, then the work it is about. */
+    const notice = '◉ #1 is not started — waits for your start';
     const filed: readonly Parameters<typeof reduce>[1][] = [
       ...FILED_ONE,
       { type: 'turn.started', turnId: 't3', kind: 'event', input: `event: ${waits}`, seq: 3, at: 0, repo: '' },
@@ -2398,17 +2400,17 @@ describe('the answer shape (T19 row 6, D12) and what a reply’s rows stand for 
       done('t2', 8),
     ];
     const rows = text(transcriptLines(filed.reduce(reduce, initial('x')), 80, [], { look }));
-    expect(rows.some((r) => r.includes('→ implement'))).toBe(false);
-    expect(rows.filter((r) => r.includes('waits for your start'))).toHaveLength(1);
+    expect(rows.join('\n')).toContain('→ implement #1 · waits for your start on its card');
+    expect(rows.filter((r) => r.includes(notice))).toHaveLength(1);
     // Once the task's card holds the wait itself — its edge says "needs your ok" — the notice of it goes too.
     const parked: Parameters<typeof reduce>[1] = { type: 'task.alert', taskId: '1', kind: 'no-start', detail: 'waits for your start', why: 'waits for your start', seq: 2.5, at: 0, repo: '' };
     const carded = text(transcriptLines([...filed.slice(0, 2), parked, ...filed.slice(2)].reduce(reduce, initial('x')), 80, [], { look }));
-    expect(carded.filter((r) => r.includes('waits for your start'))).toHaveLength(0);
+    expect(carded.filter((r) => r.includes(notice))).toHaveLength(0);
     expect(carded.some((r) => r.includes('needs your ok'))).toBe(true);
-    // Started, nothing on screen says it waits.
+    // Started, nothing Briefy draws says it waits.
     const started: Parameters<typeof reduce>[1] = { type: 'task.started', taskId: '1', workerId: 'w1', adapter: 'codex', cwd: '/w', rulesHash: '', cardHash: '', reason: '', light: false, seq: 9, at: 0, repo: '' };
     const ran = text(transcriptLines([...filed.slice(0, 2), parked, ...filed.slice(2), started].reduce(reduce, initial('x')), 80, [], { look }));
-    expect(ran.filter((r) => /waits for your start|needs your ok/u.test(r))).toEqual([]);
+    expect(ran.filter((r) => r.includes(notice) || r.includes('needs your ok'))).toEqual([]);
   });
   // The same echo with no news between: it arrives in two pieces, and only the piece that opens with the mark went —
   // the second stood alone as the answer, `⏺ started in its own copy`.
@@ -2639,7 +2641,7 @@ describe('the answer shape (T19 row 6, D12) and what a reply’s rows stand for 
     const task = open.find((r) => r.hit?.kind === 'task');
     expect(task?.hit).toMatchObject({ kind: 'task', id: '12' });
     const line = task === undefined ? '' : paintRow(task, look).map((sp) => sp.text).join('');
-    expect(line.slice(task?.hit?.span?.from, task?.hit?.span?.to)).toBe('planned work');
+    expect(line.slice(task?.hit?.span?.from, task?.hit?.span?.to)).toBe('#12');
   });
 });
 
@@ -2718,10 +2720,10 @@ describe('a goal while its planner works', () => {
     expect(waited.join('\n')).not.toMatch(/writing the plan/u);
   });
 
-  it('calls work whose words it has not heard planned work', () => {
+  it('names a goal by the words Briefy heard for it, by its id where it heard none, and draws the reply as written', () => {
     const merged = drawn([...events, { type: 'goal.merged', goalId: 'g1', branch: 'feat/url-shortener', ...at(6, 30_000) }, { type: 'goal.merged', goalId: 'g2', branch: 'fix/login', ...at(7, 31_000) }], 32_000);
-    expect([merged.some((r) => /build a url shortener\s+merged\s+feat\/url-shortener/u.test(r)), merged.some((r) => /planned work\s+merged\s+fix\/login/u.test(r))]).toEqual([true, true]);
-    // The daemon's own reply says `goal g1`; drawn, it says the goal's words (`work-title.ts titledCells`).
-    expect([merged.filter((r) => /goal g\d/u.test(r)), merged.some((r) => r.includes('→ build a url shortener: planning the url shortener'))]).toEqual([[], true]);
+    expect([merged.some((r) => /build a url shortener\s+merged\s+feat\/url-shortener/u.test(r)), merged.some((r) => /\bg2\s+merged\s+fix\/login/u.test(r))]).toEqual([true, true]);
+    // The reply says `goal g1`, and is drawn as it was written.
+    expect(merged.some((r) => r.includes('→ goal g1: planning the url shortener'))).toBe(true);
   });
 });

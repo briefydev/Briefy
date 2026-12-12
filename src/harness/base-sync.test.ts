@@ -94,7 +94,8 @@ const cut = async (repo: string, dial: Profile, answer = '', line: string | null
 
 const workNames = [
   { line: 'Ship retry handling. Keep all retries bounded.', shown: '“Ship retry handling”' },
-  { line: null, shown: '“planned work”' },
+  // No words to show: the work goes by its id.
+  { line: null, shown: '“g404”' },
 ] as const;
 
 describe('a goal cut from what origin has (plan step 2)', () => {

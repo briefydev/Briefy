@@ -555,11 +555,11 @@ describe('the reviewer’s existing assignment order', () => {
       '“Ship retry handling”',
       '“Make the rate limiter read its window from the config file”',
       '“Review · Make the rate limiter read its window from the config file”',
-      '“planned work”',
-      '“planned work”',
+      '“g404”',
+      '“#404”',
     ]);
     expect(workNamed('g7', 'One task. Make the rate limiter read its window from the config file. More detail.\nAccept: WHEN asked, THE SYSTEM SHALL comply')).toBe('“Make the rate limiter read its window from the config file”');
-    expect(workNamed('g7', '')).toBe('“planned work”');
+    expect(workNamed('g7', '')).toBe('“g7”');
     expect(workNamed('7', 'Read the code and plan goal g7')).toBe('“Plan”');
     expect(() => workNamed(of, '', { ...r.h.store, task: () => err(new Error('task unavailable')) })).toThrow('task unavailable');
     expect(() => workNamed('g99', '', { ...r.h.store, goal: () => err(new Error('work unavailable')) })).toThrow('work unavailable');

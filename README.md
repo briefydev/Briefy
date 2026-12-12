@@ -17,9 +17,12 @@ time. Real models did the work. The agent CLI's name is shown as "your agent".</
 
 </div>
 
-Briefy is a terminal cockpit for the coding agents you already use. You type one line. Briefy plans it into tasks, runs
-each task on an agent in its own git worktree with every command inside your OS's sandbox, runs your repository's own
-checks on the result, has another model review the diff, and merges the branch or hands it to you.
+Briefy is a terminal cockpit for the coding agents you already use. You type one line, and Briefy says what happens to
+it: *"Small things I do right here in your folder (^Z undoes them). Bigger work goes to a worker on its own branch, gets
+checked and reviewed, then merged."* Bigger work, Briefy plans into tasks, runs each task on an agent in its own git
+worktree with its commands inside your OS's sandbox, runs your repository's own checks on the result, has another model
+review the diff, and merges the branch or hands it to you. A command runs outside the sandbox only when you allow it,
+or, for a task on full-auto, when Briefy's judge does.
 
 You can also open any of 16 agent CLIs in a tab, drive it yourself, and have Briefy check what it did.
 
@@ -75,12 +78,15 @@ changes the answer, and `briefy doctor` says it. Say `never push` to keep merges
 <img alt="The Briefy cockpit 64 seconds into the filmed run: two workers in the sidebar, the chat with the plan, its three tasks and the first finished task, and the board with three tasks under Working" src="docs/readme/cockpit.svg" width="880">
 
 1. **Route.** A command, or a rule that starts with `rule:`, `remember` or `#`, is handled with no model call. A question
-   gets an answer. Work becomes a task.
+   gets an answer. A small change the chat makes itself, in your folder, and <kbd>^Z</kbd> undoes it. Bigger work becomes
+   a task.
 2. **Plan.** Larger work becomes several tasks on one shared branch. A task that needs another task's result starts
    when that task has landed there.
-3. **Build.** Each task gets a worker in its own git worktree, on its own branch. Every command the worker runs is
-   inside the OS sandbox: seatbelt on macOS, bubblewrap on Linux. Its commands reach the web only through Briefy's
-   proxy, which passes model APIs, package registries, git hosts, and hosts you allow.
+3. **Build.** Each task gets a worker in its own git worktree, on its own branch. The worker's commands run inside the
+   OS sandbox: seatbelt on macOS, bubblewrap on Linux. Its commands reach the web only through Briefy's proxy, which
+   passes model APIs, package registries, git hosts, and hosts you allow. A tool that refuses to run in any sandbox
+   (SwiftPM, Bazel) runs one command outside it with `briefy outside`, once you allow it, or on full-auto once Briefy's
+   judge does; a push, a secret or money still waits for you.
 4. **Check.** Briefy runs your repository's own test, lint and typecheck commands, declared in `.briefy.json` or
    detected. `/checks` shows them. A repository with none has no gate, and the task says so.
 5. **Review.** Another model reads the diff. A must-fix goes back to the worker: one repair runs unasked, then
@@ -141,6 +147,8 @@ local model on Ollama, or any OpenAI-compatible server (`/model add <name> <url>
 - **One machine.** One daemon and one SQLite file per machine. There is no shared team memory.
 - **One worker CLI's own process runs outside the sandbox.** It must read your login. Every command it starts is in
   the sandbox, and a hook holds its file tools to the same lines.
+- **A command you allow runs outside the sandbox.** In the chat, a command the sandbox turned away runs as you on your
+  yes, with your full reach; so does a task's `briefy outside` run. [The guide](docs/guide.md#safety) says which.
 - **Spend ceilings are advisory.** No agent route enforces a maximum per action, so a running turn can pass a ceiling.
 - **Exported keys.** A program can read keys `export`ed in the shell that started it. No sandbox stops that.
 - **Aider and Amp have no hooks Briefy can use.** The sandbox is their only wall.
