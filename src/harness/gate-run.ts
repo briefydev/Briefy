@@ -44,7 +44,7 @@ export const gateChecks = async ({ cwd, base, jail, ruleChecks = [], tested = ''
   // the suite are all read from there, never from a base whose next commit is somebody else's. The contract is
   // still read at the base — a tester may not rewrite the checks it is about to be held to.
   const tip = tipOf(tested); const from = tip === '' ? base : tip;
-  const { contract, gate, declared, added } = await gateOf(cwd, base, checksRef);
+  const { contract, gate, declared, added, byProject } = await gateOf(cwd, base, checksRef);
   // The verifier's own boundary: the worker's, with the loopback a test suite serves itself on (`forChecks`).
   const gated = jail.forChecks(); const keep = await gateRecorder({ cwd, boundary: gated, tidy: () => clean(cwd, repo), checks: declared, kind: 'checked' });
   const stop = signal === undefined ? {} : { signal };
@@ -80,7 +80,7 @@ export const gateChecks = async ({ cwd, base, jail, ruleChecks = [], tested = ''
   // The project's, then the checks the branch added, each run the same way and kept apart, so none of them is ever read
   // as the project's (`verify.ts Verification.own`), then the rules'. A rule's check, like any check, runs only where the
   // task changed a file (`ruleUncovered`). A rule's check is Briefy's, compiled from memory: its red is a note (`noted`).
-  const project = await inSeries(gate.filter((c) => !added.includes(c)), checked), own = await inSeries(added, checked);
+  const project = (await inSeries(gate.filter((c) => !added.includes(c)), checked)).map((c) => (byProject ? { ...c, declared: true as const } : c)), own = (await inSeries(added, checked)).map((c) => ({ ...c, declared: true as const }));
   const ran = [...project, ...(await inSeries(ruleChecks, async (c) => ruleUncovered(c, touched) ?? noted(await receipt({ purpose: 'run', declared: c, lines: [c.run], ms: KILL.verifyTimeoutMs, changed: null, base }, async () => saidTimedOut(await command(cwd, c.name, gated.wrap('/bin/sh', ['-c', c.run]), { rule: c.rule, ...stop }))), RULE_NOTE)))];
   return { from, contract, gate, touched, exists, run, ran, own, keep };
 };

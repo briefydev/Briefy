@@ -54,7 +54,7 @@ import { probeIn } from './kept-probe.js';
  *  average at its start and end, `check-lane.ts runCheck`) tell a cap kill from a slow file, a loaded machine or a hang.
  *  `execution`: cases actually started by file, files red at setup before any case, and files omitted by selection;
  *  absent on older evidence, which cannot establish execution. */
-export type Check = { readonly name: string; readonly ok: boolean; readonly evidence: string; readonly exit?: number | null; readonly firstError?: string; readonly rule?: string; readonly warning?: true; readonly ungated?: true; readonly timedOut?: true; readonly notChecked?: true; readonly scoped?: true; readonly failing?: readonly string[]; readonly tests?: true; readonly unrun?: true; readonly reused?: true; readonly redCases?: readonly RedCase[]; readonly ranMs?: number; readonly picked?: readonly string[]; readonly load?: RunLoad; readonly proof?: GateProof; readonly execution?: import('../core/events.js').CheckExecution; /** The files it is declared to keep, as kept (`kept.ts`). */ readonly kept?: readonly import('../core/events.js').KeptFile[] };
+export type Check = { readonly name: string; readonly ok: boolean; readonly evidence: string; readonly exit?: number | null; readonly firstError?: string; readonly rule?: string; readonly warning?: true; readonly ungated?: true; readonly timedOut?: true; readonly notChecked?: true; readonly scoped?: true; readonly failing?: readonly string[]; readonly tests?: true; readonly unrun?: true; readonly reused?: true; readonly redCases?: readonly RedCase[]; readonly ranMs?: number; readonly picked?: readonly string[]; readonly load?: RunLoad; readonly proof?: GateProof; /** The project's own word asked for it: its `.briefy.json`, at the base or on the branch — never a check Briefy guessed (`detect.ts`). */ readonly declared?: true; readonly execution?: import('../core/events.js').CheckExecution; /** The files it is declared to keep, as kept (`kept.ts`). */ readonly kept?: readonly import('../core/events.js').KeptFile[] };
 /** `ungated`: no check ran for real, so the work is done and nothing proved it — said so on the task's row, never
  *  `verified` (`ui/forms.ts`). `timedOut`: refused by checks killed at their cap and nothing else — the owner's card to
  *  accept or run again, never a failed task (`recourse.ts`).
@@ -541,11 +541,11 @@ const reviewed = async ({ cwd, base, report, repo }: Pick<VerifyInput, 'cwd' | '
  *  that did not apply had full-auto merge a diff no project check ran on). */
 /** How a gate's line says the work brought its own checks (`no-checks.ts` reads it back). */
 export const BROUGHT = 'the branch brought';
-export const gateOf = async (cwd: string, base: string, at?: string): Promise<{ readonly contract: Check; readonly gate: readonly DeclaredCheck[]; readonly declared: readonly DeclaredCheck[]; readonly added: readonly DeclaredCheck[] }> => {
+export const gateOf = async (cwd: string, base: string, at?: string): Promise<{ readonly contract: Check; readonly gate: readonly DeclaredCheck[]; readonly declared: readonly DeclaredCheck[]; readonly added: readonly DeclaredCheck[]; readonly byProject: boolean }> => {
   const declared = await declaredChecks(cwd, at ?? base);
-  const brought = declared.checks.length === 0 && contractHolds(declared) ? await broughtAt(cwd) : [], added = await addedAt(cwd, { declared, base, at });
-  const said = brought.length > 0 ? `${BROUGHT} ${brought.map((c) => c.name).join(' · ')}, run as the gate` : added.said;
-  return { contract: { name: 'checks', ok: contractHolds(declared), evidence: said === '' ? declared.note : `${declared.note} · ${said}` }, gate: [...declared.checks, ...brought, ...added.checks], declared: declared.checks, added: added.checks };
+  const brought = declared.checks.length === 0 && contractHolds(declared) ? await broughtAt(cwd) : { checks: [], declared: false }, added = await addedAt(cwd, { declared, base, at });
+  const said = brought.checks.length > 0 ? `${BROUGHT} ${brought.checks.map((c) => c.name).join(' · ')}, run as the gate` : added.said;
+  return { contract: { name: 'checks', ok: contractHolds(declared), evidence: said === '' ? declared.note : `${declared.note} · ${said}` }, gate: [...declared.checks, ...brought.checks, ...added.checks], declared: declared.checks, added: added.checks, byProject: brought.checks.length > 0 ? brought.declared : declared.source === 'declared' };
 };
 
 /** The contract, as what ran says it held: gated by whatever of the project's and the rules' ran for real (`ran`) —
@@ -558,7 +558,7 @@ const gatedBy = (contract: Check, ran: readonly Check[], own: readonly Check[]):
  *  its words. Never one of theirs among the project's rows. Red only by running past their time, it is marked timed out:
  *  the owner's to run again or take, as a project check's is, never the judge's (`verify-scope.ts lateAlone`). */
 const OWN_REFUSED = 'the task’s own checks';
-const ownRefused = (own: readonly Check[]): readonly Check[] => (own.every((c) => c.ok) ? [] : [{ name: OWN_REFUSED, ok: false, evidence: own.filter((c) => !c.ok).map((c) => `${nameSaid(c.name)}: ${c.evidence}`).join('\n'), ...(own.filter((c) => !c.ok).every(lateAlone) ? { timedOut: true as const } : {}) }]);
+const ownRefused = (own: readonly Check[]): readonly Check[] => (own.every((c) => c.ok) ? [] : [{ name: OWN_REFUSED, ok: false, declared: true, evidence: own.filter((c) => !c.ok).map((c) => `${nameSaid(c.name)}: ${c.evidence}`).join('\n'), ...(own.filter((c) => !c.ok).every(lateAlone) ? { timedOut: true as const } : {}) }]);
 const ungatedIf = (contract: Check): Pick<Verification, 'ungated'> => (contract.ungated === true ? { ungated: true } : {});
 
 /** **A check's own command, once, on the tree as it stands**, its receipt standing in where this exact tree has one: one

@@ -284,6 +284,8 @@ describe('verifier gate', () => {
     const dirty = await verifyWorktree({ jail: unjailed(), cwd: dir, base: '', mode: 'implement', report: report([]) });
     expect(dirty.passed).toBe(false);
     expect(dirty.checks.map((c) => `${c.name}:${String(c.ok)}`)).toEqual(['committed:false', 'summary:true', 'checks:true', 'test:false']);
+    // Found by its package.json, not declared: the record never says the project asked for it.
+    expect(dirty.checks.find((c) => c.name === 'test')?.declared).toBeUndefined();
     expect(verifierPrompt(dirty)).toContain('- committed: uncommitted');
     await writeFile(join(dir, 'package.json'), JSON.stringify({ name: 'v', scripts: { test: 'node -e "process.exit(0)"' } }));
     commitAll(dir, 'green');
@@ -328,7 +330,9 @@ describe('a project the task created has its own gate (row 11)', () => {
     expect(red.passed).toBe(false);
     expect(red.checks.find((c) => c.name === 'checks')).toMatchObject({ ok: true, evidence: '.briefy.json declares no checks · the branch brought test, run as the gate' });
     // Red with no file named and no count printed, it is still a test check by its declaration: the throw-probe's.
+    // Found by the branch's package.json, never declared: no mark says the project asked for it.
     expect(red.checks.find((c) => c.name === 'test')).toMatchObject({ ok: false, tests: true });
+    expect(red.checks.find((c) => c.name === 'test')?.declared).toBeUndefined();
     expect(red.checks.find((c) => c.name === 'checks')?.tests).toBeUndefined();
   });
 
@@ -343,7 +347,7 @@ describe('a project the task created has its own gate (row 11)', () => {
       expect(v.checks.find((c) => c.name === 'checks')).toMatchObject({ ok: true, evidence: '.briefy.json declares no checks · the branch brought render, run as the gate' });
       // Brought once, never added beside itself as well.
       expect(v.checks.filter((c) => c.name === 'render')).toHaveLength(1);
-      expect(v.checks.find((c) => c.name === 'render')).toMatchObject({ ok: true, kept: [{ path: 'out/final.mp4', bytes: 6 }] });
+      expect(v.checks.find((c) => c.name === 'render')).toMatchObject({ ok: true, declared: true, kept: [{ path: 'out/final.mp4', bytes: 6 }] });
     } finally {
       useReceipts();
     }
@@ -441,7 +445,8 @@ describe('a task’s own new checks run beside the project’s', () => {
     // Red, it refuses the work, as a project check would: the verifier's own row names it, and it goes back to the worker.
     const red = await shortOn(declarationText([test, { name: 'smoke', run: 'echo the smoke went red; exit 1' }]), { atBase: [test] });
     const refusing = red.checks.filter((c) => !c.ok);
-    expect([red.passed, refusing.map((c) => c.name), red.own?.map((c) => [c.name, c.ok])]).toEqual([false, ['the task’s own checks'], [['smoke', false]]]);
+    expect([red.passed, refusing.map((c) => [c.name, c.declared]), red.own?.map((c) => [c.name, c.ok, c.declared])]).toEqual([false, [['the task’s own checks', true]], [['smoke', false, true]]]);
+    expect(verifiedRows(red).checks.filter((c) => !c.ok).map((c) => c.declared)).toEqual([true]);
     expect(refusing[0]?.evidence).toMatch(/^smoke: .*the smoke went red/su);
     expect(verifierPrompt(red)).toContain('- the task’s own checks: smoke: ');
   });
@@ -847,7 +852,7 @@ describe('a check’s scoped form, and a check killed at its cap', () => {
 
   it('runs nothing where no changed file fits the scoped form, and vouches for nothing', async () => {
     const v = await verified({ 'notes.md': 'y' });
-    expect(lintOf(v)).toEqual({ name: 'lint', ok: true, ungated: true, evidence: 'not applicable — no changed .ts file to check; the merge gate runs `echo full`', execution: { ran: [], setupFailed: [], leftOut: [] } });
+    expect(lintOf(v)).toEqual({ name: 'lint', ok: true, ungated: true, declared: true, evidence: 'not applicable — no changed .ts file to check; the merge gate runs `echo full`', execution: { ran: [], setupFailed: [], leftOut: [] } });
   });
 
   it('runs a {tests} form on the changed source’s own test, and says when none is beside it', async () => {
