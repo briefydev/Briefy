@@ -1,45 +1,31 @@
-// A terminal, enough of one to hold a worker's real screen (M17 17.2, plan.md 7.8 D3): the bytes a vendor CLI
-// writes to its pseudo-terminal, interpreted into the same grid the engine draws — cursor moves, erases, SGR at
-// every depth, scroll regions, insert and delete, the alternate screen, bracketed paste, xterm's deferred wrap,
-// wide and zero-width glyphs — and it answers what a program asks of its terminal (`vt-talk.ts`). Bytes arrive in
-// chunks that split sequences anywhere; the tail of an unfinished one waits for the next write. Tested on recorded
-// transcripts of the vendor CLI (`workers/pty.test.ts`).
-import type { Cell, Grid, Size } from './cell.js';
-import { cellsIn } from './width.js';
-import { designate } from './vt-charsets.js';
-import { control, csi, esc } from './vt-csi.js';
-import { createState, print, printAscii, screen, type State, resize as resizeState } from './vt-state.js';
-import { osc, reground, saidOf, type Ground, type Said, type Talk } from './vt-talk.js';
+// A worker's terminal (M17 17.2, plan.md 7.8 D3): the bytes a vendor CLI writes to its pseudo-terminal, read by
+// xterm's own terminal (`@xterm/headless`, with Unicode 11's widths) into the grid the engine draws. Bytes arrive in
+// chunks that split sequences anywhere; xterm holds the tail of an unfinished one for the next write. What xterm does
+// not keep is kept beside it: the answers and the told state a pane reads (`vt-talk.ts`, `vt-keys.ts`), the cells in
+// Briefy's own shape (`vt-looks.ts`), and the scrollback — Briefy's own, because it keeps what scrolls off the
+// alternate screen too, where a coding CLI prints. Tested on recorded transcripts of the vendor CLI
+// (`workers/pty.test.ts`).
+import { Unicode11Addon } from '@xterm/addon-unicode11';
+import xterm from '@xterm/headless';
+import type { IBufferCell, Terminal as XTerm } from '@xterm/headless';
+import { WORKER } from './budgets.js';
+import { CONTINUATION, rowsOf, sameCell, type Cell, type Grid, type Size } from './cell.js';
+import { NAMED_COLOURS, rowOf } from './vt-looks.js';
+import { listen, type Ground, type Said, type Talk } from './vt-talk.js';
 
 const ESC = '\u001b';
-const BEL = '\u0007';
-const ST = `${ESC}\\`;
-const CSI = '[';
-const OSC = ']';
-/** DCS, APC, PM, SOS: strings a terminal reads to their terminator and draws nothing of. */
-const STRINGS: readonly string[] = ['P', '_', '^', 'X'];
-/** Charset designators and the other intermediates (`ESC % G`, `ESC # 8`, `ESC SP F`) take one more byte; G0's
- *  and G1's are kept (`vt-charsets.ts`). */
-const CHARSETS: readonly string[] = ['(', ')', '*', '+', '%', '#', ' '];
-const FINAL_MIN = 0x40;
-const FINAL_MAX = 0x7e;
-const CONTROL_MAX = 0x20;
-const DEL = 0x7f;
-/** An unterminated sequence this long is not one in flight: a CSI is dropped, and a string — a long copy (OSC 52),
- *  a picture — is skipped to its terminator, never printed (rooms task row 2; the reference's terminal A14). */
-const PENDING_MAX = 65_536;
-const INCOMPLETE = -1;
+const UNICODE = '11';
+/** A frame the program was drawing whole (2026), ended. */
+const SYNC_END = `${ESC}[?2026l`;
 
 type Cursor = { readonly row: number; readonly col: number; readonly visible: boolean };
 
 export type Terminal = {
   readonly size: Size;
-  /** An optional observer sees complete parsed sequences and text runs, including ones split across writes.
-   *  Verification uses this to check terminal effects that replay does not emulate (OSC 133 fresh-line). */
-  write(bytes: string, inspect?: (sequence: string) => void): void;
+  write(bytes: string): void;
   /** The screen as it stands: the alternate one while a program holds it. */
   grid(): Grid;
-  /** The rows that have scrolled off the top of the main screen, oldest first — the pane's scrollback (31.5). */
+  /** The rows that have scrolled off the top of a screen, oldest first — the pane's scrollback (31.5). */
   scrollback(): readonly (readonly Cell[])[];
   /** How many rows have ever left the top, cap or no cap: what a scrolled-back pane is anchored against (§8). */
   retired(): number;
@@ -53,139 +39,145 @@ export type Terminal = {
   readonly ground: (ground: Ground) => void;
 };
 
-/** The index of a CSI sequence's final byte, or INCOMPLETE when the chunk ends first. */
-const finalOf = (text: string, from: number): number => {
-  for (let i = from; i < text.length; i += 1) {
-    const code = text.charCodeAt(i);
-    if (code >= FINAL_MIN && code <= FINAL_MAX) return i;
-  }
-  return INCOMPLETE;
+/** A row inside xterm's buffer; a copy of it is what the scrollback keeps. */
+type Row = { readonly length: number; readonly clone: () => Row; readonly loadCell: (x: number, into: IBufferCell) => IBufferCell };
+/** What of xterm's core this file reaches past the public API for, at the version package.json pins: a write read
+ *  before it returns — the rest of Briefy asks a terminal what it shows straight after writing to it, where the public
+ *  write is read on a later tick — and the one place a row scrolls off the top of a screen, which the public API tells
+ *  of only once the row is gone. */
+type Core = {
+  readonly writeSync: (data: string) => void;
+  readonly _bufferService: { scroll: (...args: unknown[]) => void; readonly buffer: { readonly ybase: number; readonly scrollTop: number; readonly lines: { readonly get: (at: number) => Row | undefined } } };
 };
 
-/** Where a string terminated by BEL or ST ends (the index after the terminator), or INCOMPLETE. */
-const stringEnd = (text: string, from: number): number => {
-  const bel = text.indexOf(BEL, from);
-  const st = text.indexOf(ST, from);
-  if (bel < 0 && st < 0) return INCOMPLETE;
-  if (bel >= 0 && (st < 0 || bel < st)) return bel + 1;
-  return st + ST.length;
+const field = (x: unknown, key: string): unknown => (typeof x === 'object' && x !== null ? Reflect.get(x, key) : undefined);
+const isCore = (x: unknown): x is Core => typeof field(x, 'writeSync') === 'function' && typeof field(field(x, '_bufferService'), 'scroll') === 'function';
+const coreOf = (term: XTerm): Core => {
+  const core = field(term, '_core');
+  if (!isCore(core)) throw new Error('@xterm/headless no longer has the core core/vt.ts reads (writeSync, the buffer service): keep it at the version package.json pins');
+  return core;
 };
 
-/** A CSI sequence whose parameters start at `start`: applied, and the index after its final byte. */
-const csiAt = (st: State, text: string, start: number): number => {
-  const end = finalOf(text, start);
-  if (end === INCOMPLETE) return INCOMPLETE;
-  csi(st, text.slice(start, end), text[end] ?? '');
-  return end + 1;
-};
-
-/** An OSC from `start` — a title, a colour asked for, a copy — handed to `vt-talk.ts`; a control string (DCS, APC
- *  and the rest) skipped to its terminator. Both draw nothing. */
-const stringAt = (st: State, text: string, start: number, kind: string): number => {
-  const end = stringEnd(text, start);
-  if (end === INCOMPLETE || kind !== OSC) return end;
-  const terminator = text[end - 1] === BEL ? BEL : ST;
-  osc(st, text.slice(start, end - terminator.length), terminator);
-  return end;
-};
-
-/** An escape at `i`: the sequence is applied and the index after it returned, or INCOMPLETE when it is cut. */
-const escapeAt = (st: State, text: string, i: number): number => {
-  const next = text[i + 1];
-  if (next === undefined) return INCOMPLETE;
-  const start = i + 1 + 1;
-  // A doubled escape: the first began nothing, the second may.
-  if (next === ESC) return i + 1;
-  if (next === CSI) return csiAt(st, text, start);
-  if (next === OSC || STRINGS.includes(next)) return stringAt(st, text, start, next);
-  if (CHARSETS.includes(next)) {
-    const final = text[start];
-    if (final === undefined) return INCOMPLETE;
-    designate(st, next, final);
-    return start + 1;
-  }
-  esc(st, next);
-  return start;
-};
-
-/** One printable or control character at `i`; returns the index after it. Printable ASCII — most of what any
- *  program writes — is one cell and one UTF-16 unit, so it skips the width table: reading a flood of it went from
- *  1.45 to 13 MB/s on bun with the scroll moved in place (rooms task row 3). A designated set draws it as its
- *  own glyph (`vt-charsets.ts`), one cell still. */
-const plainAt = (st: State, text: string, i: number): number => {
-  const code = text.codePointAt(i) ?? 0;
-  if (code >= CONTROL_MAX && code < DEL) {
-    if (asciiRun(st)) return printAscii(st, text, i);
-    const ch = text.charAt(i);
-    print(st, st.glyphs === null ? ch : (st.glyphs[ch] ?? ch), 1);
-    return i + 1;
-  }
-  const ch = String.fromCodePoint(code);
-  if (code < CONTROL_MAX || code === DEL) control(st, ch);
-  else print(st, ch, cellsIn(ch));
-  return i + ch.length;
-};
-
-const asciiRun = (st: State): boolean => st.glyphs === null && (st.autowrap || !screen(st).wrap);
-
-/** `talk` is where a program's questions are answered — its own input — and the colours it is told; a terminal
- *  made only to read bytes back (a replay, a test) has none and answers nothing. */
-export const createTerminal = (size: Size, start: Grid | null = null, talk: Talk | null = null): Terminal => {
-  const st = createState(size, start?.cells ?? null, talk);
-  let pending = '';
-  /** The rest of a string too long to hold is being skipped: its payload arrives in the chunks that follow. It was
-   *  dropped whole instead, and the next chunk's base64 printed across the pane — every row of it (A14). */
-  let skipping = false;
-  /** Where the text after a string being skipped starts, or INCOMPLETE while the string goes on. An ST cut in two
-   *  keeps its Escape, so the next chunk can close it. */
-  const skipped = (text: string): number => {
-    const end = stringEnd(text, 0);
-    skipping = end === INCOMPLETE;
-    if (skipping) pending = text.endsWith(ESC) ? ESC : '';
-    return end;
-  };
-  const write = (bytes: string, inspect?: (sequence: string) => void): void => {
-    const text = pending + bytes;
-    pending = '';
-    let i = skipping ? skipped(text) : 0;
-    while (i !== INCOMPLETE && i < text.length) {
-      if (text[i] !== ESC) {
-        const after = plainAt(st, text, i);
-        inspect?.(text.slice(i, after));
-        i = after;
-        continue;
-      }
-      const after = escapeAt(st, text, i);
-      if (after === INCOMPLETE) held(text.slice(i), inspect);
-      else inspect?.(text.slice(i, after));
-      i = after;
+/** The rows that left the top of either screen, oldest first and capped at `WORKER.scrollbackRows`, and how many ever
+ *  did. A row leaves when the screen scrolls with its region at the top; a program scrolling a region of its own is
+ *  drawing, not producing history, and xterm keeps nothing for it either.
+ *
+ *  **The alternate screen too** (§2, found by driving it on a real worker). A terminal emulator keeps no scrollback for
+ *  the alt screen, and xterm does the same: there the alt screen belongs to vim, and the history worth keeping is the
+ *  shell's underneath it. Here it is where a coding CLI may print its whole transcript, and refusing those rows meant
+ *  `total === shown` on every real worker: no bar, and a wheel with nowhere to go. The pane is Briefy's window onto a
+ *  worker, not a terminal's viewport, so each row is copied as it leaves, read into cells once when first asked. */
+const scrolledOff = (term: XTerm, core: Core, into: IBufferCell): Pick<Terminal, 'scrollback' | 'retired'> => {
+  let kept: (() => readonly Cell[])[] = [];
+  let head = 0;
+  let retired = 0;
+  const service = core._bufferService;
+  const scroll = service.scroll.bind(service);
+  const keep = (row: Row): void => {
+    let cells: readonly Cell[] | null = null;
+    const read = (): readonly Cell[] => (cells ??= rowOf(row.length, (x, c) => row.loadCell(x, c), into));
+    if (kept.length < WORKER.scrollbackRows) kept.push(read);
+    else {
+      kept[head] = read;
+      head = (head + 1) % WORKER.scrollbackRows;
     }
+    retired += 1;
   };
-  /** A sequence cut by the chunk's end waits for the next; one past `PENDING_MAX` is noise, or a string to skip. */
-  const held = (rest: string, inspect?: (sequence: string) => void): void => {
-    // Verification needs the complete protocol header even for a large split picture. Ordinary worker
-    // terminals keep their existing bounded buffer and skip oversized payloads.
-    if (inspect !== undefined || rest.length <= PENDING_MAX) pending = rest;
-    else if (rest[1] === OSC || STRINGS.includes(rest[1] ?? '')) skipped(rest.slice(1 + 1));
+  service.scroll = (...args) => {
+    const { buffer } = service;
+    const top = buffer.scrollTop === 0 ? buffer.lines.get(buffer.ybase) : undefined;
+    if (top !== undefined) keep(top.clone());
+    scroll(...args);
   };
+  // A full reset clears the screen and its history, as xterm's own does; the count goes on for what is anchored to it.
+  term.parser.registerEscHandler({ final: 'c' }, () => {
+    kept = [];
+    head = 0;
+    return false;
+  });
+  return { scrollback: () => [...kept.slice(head), ...kept.slice(0, head)].map((read) => read()), retired: () => retired };
+};
+
+/** SGR's ink and ground ranges, the bright ones past them, and the extended form's place after each. */
+const INK = 30;
+const GROUND = 40;
+const BRIGHT = 60;
+const EXTENDED = 8;
+const NAMED_BASE = 8;
+const HEX = 16;
+const HEX_RGB = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/iu;
+const INDEXED = /^i(\d+)$/u;
+const LOOKS = ['bold', 'dim', 'italic', 'underline', 'blink', 'inverse'] as const;
+const LOOK_CODES: Readonly<Record<(typeof LOOKS)[number], number>> = { bold: 1, dim: 2, italic: 3, underline: 4, blink: 5, inverse: 7 };
+
+/** A colour in a cell's words as the SGR parameters that paint it, from `base`; '' for the terminal's own. */
+const inkOf = (colour: string, base: number): string => {
+  const named = NAMED_COLOURS.indexOf(colour);
+  if (named >= 0) return String(named < NAMED_BASE ? base + named : base + BRIGHT + named - NAMED_BASE);
+  const indexed = INDEXED.exec(colour)?.[1];
+  if (indexed !== undefined) return `${String(base + EXTENDED)};5;${indexed}`;
+  const rgb = HEX_RGB.exec(colour)?.slice(1);
+  return rgb === undefined ? '' : `${String(base + EXTENDED)};2;${rgb.map((pair) => String(parseInt(pair, HEX))).join(';')}`;
+};
+
+const penOf = (c: Cell): string => `${ESC}[${['0', ...LOOKS.filter((look) => c[look]).map((look) => String(LOOK_CODES[look])), inkOf(c.fg, INK), inkOf(c.bg, GROUND)].filter((p) => p !== '').join(';')}m`;
+
+/** A glyph after a wide one is placed again, so a width xterm reads otherwise moves nothing after it. */
+const placed = (row: readonly Cell[], x: number): string => (row[x - 1]?.ch === CONTINUATION ? `${ESC}[${String(x + 1)}G` : '');
+
+/** One row's cells as the bytes that draw them, from its first column. */
+const rowBytes = (row: readonly Cell[], r: number): string =>
+  `${ESC}[${String(r + 1)};1H${row.map((c, x) => (c.ch === CONTINUATION ? '' : `${placed(row, x)}${penOf(c)}${c.ch}`)).join('')}`;
+
+/** A grid as the bytes that draw it, then the cursor home in the plain pen. */
+const drawing = (grid: Grid): string => `${rowsOf(grid).map(rowBytes).join('')}${ESC}[0m${ESC}[H`;
+
+/** `talk` is where a program's questions are answered — its own input — and the colours it is told; a terminal made
+ *  only to read bytes back (a replay, a test) has none and answers nothing. `start` is a screen it shows before any
+ *  byte: a cell no byte has changed since is that screen's own cell, link and motion and all. */
+export const createTerminal = (size: Size, start: Grid | null = null, talk: Talk | null = null): Terminal => {
+  const term = new xterm.Terminal({ cols: size.cols, rows: size.rows, allowProposedApi: true, logLevel: 'off', scrollback: 0, windowOptions: { getWinSizeChars: true } });
+  term.loadAddon(new Unicode11Addon());
+  term.unicode.activeVersion = UNICODE;
+  const core = coreOf(term);
+  const told = listen(term, talk);
+  const into = term.buffer.active.getNullCell();
+  const past = scrolledOff(term, core, into);
+  const shown = (): Cell[] => {
+    const b = term.buffer.active;
+    return Array.from({ length: term.rows }, (_, r) => b.getLine(b.baseY + r)).flatMap((line) => rowOf(term.cols, (x, c) => line?.getCell(x, c), into));
+  };
+  let seed: { readonly cells: readonly Cell[]; readonly drawn: readonly Cell[] } | null = null;
+  if (start !== null) {
+    core.writeSync(drawing(start));
+    if (start.cols === size.cols && start.rows === size.rows) seed = { cells: start.cells, drawn: shown() };
+  }
   return {
     get size() {
-      return st.size;
+      return { cols: term.cols, rows: term.rows };
     },
-    write,
-    // The state's size, never the birth size: a resized terminal's rows are cut at its width now (R20 review).
-    grid: () => ({ ...st.size, cells: screen(st).cells.slice(0, screen(st).cells.length) }),
-    scrollback: () => st.scrolled.rows(),
-    retired: () => st.retired,
-    resize: (size) => {
-      resizeState(st, size);
+    write: (bytes) => {
+      told.heard(bytes);
+      core.writeSync(bytes);
     },
-    cursor: () => ({ row: screen(st).row, col: screen(st).col, visible: st.cursorVisible }),
-    modes: () => ({ alt: st.onAlt, paste: st.paste }),
-    said: () => saidOf(st),
-    ground: (ground) => {
-      reground(st, ground);
+    grid: () => {
+      const cells = shown();
+      const s = seed;
+      return { cols: term.cols, rows: term.rows, cells: s === null ? cells : cells.map((c, i) => (sameCell(c, s.drawn[i] ?? c) ? (s.cells[i] ?? c) : c)) };
     },
+    ...past,
+    resize: (next) => {
+      // A frame the program was drawing whole (2026) ends here: it was drawn for the old size, and holding the pane for
+      // its end would hold the new size back (libghostty does the same; task row 15).
+      if (term.modes.synchronizedOutputMode) core.writeSync(SYNC_END);
+      term.resize(next.cols, next.rows);
+      seed = null;
+    },
+    // xterm's cursor sits one past the last column while a wrap is deferred; the cell it is on is the last.
+    cursor: () => ({ row: term.buffer.active.cursorY, col: Math.min(term.buffer.active.cursorX, term.cols - 1), visible: told.visible() }),
+    modes: () => ({ alt: term.buffer.active.type === 'alternate', paste: term.modes.bracketedPasteMode }),
+    said: told.said,
+    ground: told.ground,
   };
 };
 
