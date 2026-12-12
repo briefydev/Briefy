@@ -51,7 +51,7 @@ describe('a child of existing work spends its request', () => {
     const { line, root } = typed(r.h.store);
     const job = { ...r.job, of: rowOf(r.h.store, root) };
     const parts = value(prepareReviewers([1, 2].map((n) => ({ job, prompt: `Review part ${String(n)} of the change`, tokens: 500 }))));
-    expect(parts?.map((id) => requestOf(r.h.store, id))).toEqual([line, line]);
+    expect(parts.map((id) => requestOf(r.h.store, id))).toEqual([line, line]);
   });
 
   it('gives work filed with no request one labelled root, kept by it and every child', () => { inStore((store) => {

@@ -274,7 +274,7 @@ describe('a blocker stands only on its own confirmation', () => {
     { case: 'a ratio past 2^53 (o-5b7ed214)', claim: 'multipleOf(7) accepts 2**60.', input: 'z.number().multipleOf(7).parse(2**60) succeeds', reach: 'rare', why: UNSHOWN },
     { case: 'a scope worry with no failing input (o-a38ab4a8)', claim: 'This change is outside the task and was not finished.', input: '', reach: 'common', why: 'not a blocker, as it names no input that goes wrong' },
     { case: 'a reach the reviewer could not settle', claim: 'A cycle not wrapped in z.lazy may lose its default.', input: 'z.input(Node) on a recursive object', reach: 'unknown', why: UNSHOWN },
-  ])('sets down an unconfirmed blocker to a nit that says why, and keeps it ($case)', async ({ claim, input, reach, why }) => {
+  ])('sets down an unconfirmed blocker to a nit that says why, and keeps it ($case)', ({ claim, input, reach, why }) => {
     const { found } = answered({ claim, input, reach });
     expect(found.map((f) => [f.path, f.line, f.severity])).toEqual([['src/a.js', 1, 'nit']]);
     expect(found[0]?.claim).toContain(why);
@@ -284,13 +284,13 @@ describe('a blocker stands only on its own confirmation', () => {
   it.each([
     { case: 'retry calls once too often (d-retry-extra)', claim: 'The loop runs times+1 passes.', input: 'retry(fail, 3) calls fn 4 times' },
     { case: 'the boundary of a discount (d-discount-boundary)', claim: '`total > 100` leaves out 100 itself.', input: 'discounted(100) returns 100, not 90' },
-  ])('keeps a confirmed, common failure blocking, without the confirmation words ($case)', async ({ claim, input }) => {
+  ])('keeps a confirmed, common failure blocking, without the confirmation words ($case)', ({ claim, input }) => {
     const { asked, found } = answered({ claim, input, reach: 'common' });
     expect(found).toEqual([{ path: 'src/a.js', line: 1, severity: 'must-fix', claim }]);
     expect(asked[0]).toContain('confirm it against the code shown');
   });
 
-  it('keeps a blocker in the older shape, with neither word, as it was said', async () => {
+  it('keeps a blocker in the older shape, with neither word, as it was said', () => {
     const { found } = answered({ claim: 'It does not do what was asked.' });
     expect(found).toEqual([{ path: 'src/a.js', line: 1, severity: 'must-fix', claim: 'It does not do what was asked.' }]);
   });
