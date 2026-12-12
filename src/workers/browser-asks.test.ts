@@ -153,6 +153,9 @@ describe('askThroughDir · watchAsks', () => {
     const late = await askThroughDir(alone, { hands: 'browser', kind: 'read', text: 'http://x' }, { waitMs: 120 });
     expect(late).toEqual({ ok: false, error: 'the daemon did not answer the browser ask in time — is it running, with the extension paired?' });
     expect(readdirSync(alone)).toEqual([]);
+    // A run outside the sandbox has no browser or extension in it, and is not told it does.
+    const outside = await askThroughDir(alone, { hands: 'outside', kind: 'do', text: 'swift build' }, { waitMs: 120 });
+    expect(outside).toEqual({ ok: false, error: 'the daemon did not answer the outside run in time — is it running?' });
   });
 
   it('accepts only this request’s handoff tag and explains a caller missing continuation support', async () => {

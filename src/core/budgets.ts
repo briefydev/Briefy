@@ -447,6 +447,7 @@ export const RAW = {
   maxRounds: 40, // tool rounds per leg before the worker must report or checkpoint
   toolOutputChars: 6000, // a tool result longer than this keeps its head and tail (pain 4)
   toolTimeoutMs: 120_000, // one shell command
+  outsideMs: 600_000, // one command a worker runs outside the sandbox: a whole SwiftPM or Bazel build (`workers/outside.ts`)
   maxOutputTokens: 4000, // one model round, on a model whose max output the provider table does not name (`outputRoom`)
   // Tool outputs a round is shown whole; older ones are masked in steps of this (`workers/mask.ts`). The Complexity
   // Trap's tuned M on SWE-bench Verified (2025): a dated option (R23), re-measured on E162, never a law.

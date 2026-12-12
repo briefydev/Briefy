@@ -12,7 +12,7 @@ import type { BrowserAccess } from '../workers/browser-tool.js';
 import { workerDrive } from '../drive/worker.js';
 import { fakeSession, tempDir } from '../workers/fixture.js';
 import { browserAccessFixture, eyeDriveFixture, goalMethodsFixture, goalResultFixture, screenshotFixture } from '../workers/browser-fixture.js';
-import { browserStdio, browserVerb, deviceVerb } from './browser-pair.js';
+import { browserStdio, browserVerb, deviceVerb, outsideVerb } from './browser-pair.js';
 
 const noDaemon = (): Promise<ReturnType<typeof err<string>>> => Promise.resolve(err('not up'));
 
@@ -129,6 +129,20 @@ describe('briefy browser …', () => {
       expect(replies).toEqual([ok(said), ok(said)]);
     } finally { watch.close(); }
     expect(await readdir(dir)).toEqual([]);
+  });
+
+  it('asks for one command outside the sandbox through the same relay, and exits 1 when it was refused', async () => {
+    const dir = await tempDir();
+    const asked: string[] = [];
+    const outside = (command: string) => { asked.push(command); return Promise.resolve(command === 'swift build' ? ok('ran outside the sandbox\nBuild complete!') : err('not run outside the sandbox: denied by the user')); };
+    const watch = watchAsks(dir, (ask, signal) => answerAsk(browserAccessFixture({ outside }), ask, signal));
+    try {
+      expect(await outsideVerb(['swift build'], { [FACTS_ENV]: dir })).toEqual(ok('ran outside the sandbox\nBuild complete!'));
+      expect(await outsideVerb(['bazel build //...'], { [FACTS_ENV]: dir })).toEqual(err('not run outside the sandbox: denied by the user'));
+    } finally { watch.close(); }
+    expect(asked).toEqual(['swift build', 'bazel build //...']);
+    for (const args of [[], [''], ['swift', 'build']]) expect((await outsideVerb(args, { [FACTS_ENV]: dir })).ok).toBe(false);
+    expect(await outsideVerb(['swift build'], {})).toEqual(err('briefy outside runs inside a task, where the daemon answers through the facts directory; in your own shell, run the command yourself'));
   });
 
   it('takes pair, and do / check / read with their words; anything else is the usage', async () => {

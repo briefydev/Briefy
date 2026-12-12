@@ -9,6 +9,7 @@ import type { DeviceGoals } from '../device/goals.js';
 import { changesTheWorld, simulate, WORKER_LOOK_AHEAD, type Simulated } from '../drive/simulate.js';
 import { siteOf } from '../drive/scope.js';
 import type { Once } from '../harness/answerer.js';
+import type { Outside } from './outside.js';
 import { isLoopbackUrl } from '../core/hosts.js';
 import { movesMoney } from '../core/money.js';
 import type { PermissionRequest } from './adapter.js';
@@ -52,6 +53,8 @@ export type BrowserAccess = {
   readonly worker?: () => WorkerDrive | null;
   readonly pairedScreenshot?: () => Promise<Result<Image, string>>;
   readonly timing?: () => ((sample: BrowserTiming) => void) | undefined;
+  /** One command run outside the sandbox in the task's folder, decided on the worker's own channels (`outside.ts`). */
+  readonly outside?: Outside;
 };
 
 export const BROWSER_STOPPED = 'the worker browser call was cancelled';

@@ -17,6 +17,7 @@ import { bootHarness, keepRule } from './fixture.js';
 import { digestLines } from './digest.js';
 import { denialOf, type Decision, type PermissionRequest, type WorkerRef } from '../workers/adapter.js';
 import { describePermission } from '../workers/describe.js';
+import { outsideRequest } from '../workers/outside.js';
 import { codexApproval } from '../workers/codex.js';
 import type { Profile } from './modes.js';
 import type { Stamped } from '../core/events.js';
@@ -236,6 +237,25 @@ describe('the model half', () => {
       const r = permitting(says);
       expect([await r.ask(PERMITTED), r.answered], String(says)).toEqual(['allow', [PERMITTED]]);
     }
+  });
+});
+
+describe('a run outside the sandbox, on the full-auto dial', () => {
+  const SWIFT = outsideRequest('swift build', '/w/slot-1');
+  it('runs what the model half calls ordinary, and an unsure one with that said — never that a jail bounds it', async () => {
+    const ordinary = room({ answerer: true, says: 'ordinary' });
+    expect([await ordinary.ask(SWIFT), ordinary.asked]).toEqual(['allow', [' | run outside the sandbox: swift build']]);
+    const unsure = room({ says: 'unknown' });
+    expect(await unsure.ask(SWIFT)).toBe('allow');
+    expect(unsure.seen.flatMap((e) => (e.type === 'supervisor.decided' ? [e.what] : []))).toEqual(['run outside the sandbox: swift build (the judge could not tell what this is from the line and the call alone; full-auto ran it outside the sandbox)']);
+  });
+
+  it('holds a publish, and any run once the task has read a secret', async () => {
+    expect(await parked(room({ answerer: true, says: 'ordinary' }), outsideRequest('git push origin main', '/w/slot-1'))).toContain(`${PARKED_BECAUSE}outward`);
+    const r = room({ answerer: true, says: 'ordinary' });
+    expect(await r.ask(READ_ENV)).toBe('allow');
+    expect(await parked(r, SWIFT)).toContain(`${PARKED_BECAUSE}taint`);
+    expect(r.asked).toEqual([]);
   });
 });
 

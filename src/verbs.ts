@@ -4,7 +4,7 @@
 // loads nothing (task row 128): `cli.ts` reads the word here before any verb's modules are loaded.
 import type { Result } from './core/result.js';
 
-export type Verb = 'open' | 'pick' | 'help' | 'version' | 'keys' | 'screens' | 'doctor' | 'install' | 'uninstall' | 'memory' | 'relay' | 'pair' | 'stop' | 'restart' | 'setup' | 'browser' | 'device' | 'daemon' | 'site-eval' | 'say' | 'mcp' | 'socket' | 'login' | 'keeper' | 'update' | 'lid' | 'menu';
+export type Verb = 'open' | 'pick' | 'help' | 'version' | 'keys' | 'screens' | 'doctor' | 'install' | 'uninstall' | 'memory' | 'relay' | 'pair' | 'stop' | 'restart' | 'setup' | 'browser' | 'device' | 'outside' | 'daemon' | 'site-eval' | 'say' | 'mcp' | 'socket' | 'login' | 'keeper' | 'update' | 'lid' | 'menu';
 
 /** A line briefy cannot read exits 2, the shell's usage convention — apart from 1, a command that ran and failed. */
 export const USAGE_EXIT = 2;
@@ -16,7 +16,7 @@ export type Parsed = { readonly kind: 'verb'; readonly verb: Verb; readonly host
  *  `daemon` is what the client and the supervisors start, `site-eval` the child a site module runs in — on the
  *  compiled binary there is no file to run for either, so both are verbs of the one file there is — and `socket`
  *  is what `briefy --host` runs on the other machine, over ssh. */
-const WORDS: ReadonlySet<string> = new Set<Verb>(['pick', 'help', 'keys', 'screens', 'doctor', 'install', 'uninstall', 'memory', 'relay', 'pair', 'stop', 'restart', 'setup', 'browser', 'device', 'daemon', 'site-eval', 'say', 'mcp', 'socket', 'login', 'keeper', 'update', 'lid', 'menu']);
+const WORDS: ReadonlySet<string> = new Set<Verb>(['pick', 'help', 'keys', 'screens', 'doctor', 'install', 'uninstall', 'memory', 'relay', 'pair', 'stop', 'restart', 'setup', 'browser', 'device', 'outside', 'daemon', 'site-eval', 'say', 'mcp', 'socket', 'login', 'keeper', 'update', 'lid', 'menu']);
 const isWord = (word: string): word is Verb => WORDS.has(word);
 
 /** What the client itself reads (`engine/picker.ts` `wantsTui`). Anything else after `briefy` or `briefy pick` is a
@@ -84,6 +84,7 @@ export const HELP = [
   'briefy browser do "<goal>" [url]   from inside a task: a goal on the paired Chrome; also check "<claim>" [url], read <url>',
   'briefy browser act --stdio    inside a task, keep one process open for browser actions. Send one JSON action per line and read its JSON reply.',
   'briefy device do "<goal>" [app]    from inside a task: a goal in an app on the booted simulator or emulator; also check "<claim>" [app], read [app]',
+  'briefy outside "<command>"    from inside a task: one command outside the sandbox, in the task’s folder, once you or full-auto’s judge allow it — for a tool that refuses to run in the sandbox',
   'briefy install    keep the daemon alive with launchd (macOS) or systemd --user (Linux) · briefy uninstall',
   'briefy lid on [--battery] | off | status   keep work running with the lid closed (macOS, one admin prompt): on the charger only, or on battery too; sleep comes back within 30 s of the work ending, on low battery or when hot',
   'briefy daemon     run the daemon here, in the foreground — what the client and the supervisors start',

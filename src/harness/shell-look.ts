@@ -24,8 +24,9 @@ const WHY_CHARS = 160;
  *  permitted` inside another sandbox, `bwrap: setting up uid map: Permission denied` where user namespaces are off —
  *  said words `REFUSED` reads as the jail turning the line away, and the line went to the card or the judge, whose yes
  *  ran it with no jail at all. The line never ran: it is refused with the backend's own words. The person's own typed
- *  line, or `!`, still runs it as them. */
-const JAIL_BROKE = /^(?:sandbox-exec|bwrap): .*$/mu;
+ *  line, or `!`, still runs it as them. Only where those words open the output: a program that ran and then started a
+ *  sandbox of its own (SwiftPM runs `sandbox-exec` for every build) did start, and its words are its own. */
+const JAIL_BROKE = /^\s*(?:sandbox-exec|bwrap): [^\n]*/u;
 export const NO_JAIL_STARTED = 'the jail could not start, so the line did not run, and it does not run outside the jail unasked: type it as your own line, or with !, to run it as you';
 
 /** A jailed run as the look reads it: a jail that never started refused, else the run and the first line the jail

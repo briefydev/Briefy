@@ -5,7 +5,8 @@
 // (`clients/browser-host.ts`), run by the browser to hand the extension the key. `do "<goal>" [url|app]`,
 // `check "<claim>" [url|app]` and `read <url|app>` are a worker's: run from inside a jail, where the daemon's
 // socket is out of reach, the ask goes by file into the task's facts directory (`workers/browser-asks.ts`) and
-// the answer line is printed when the daemon has it.
+// the answer line is printed when the daemon has it. `outside "<command>"` asks the same way for one command run outside
+// the sandbox (`workers/outside.ts`), and exits 1 when it was refused or failed.
 import { randomUUID } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -19,8 +20,9 @@ import { browserReplySchema, type BrowserReply } from '../workers/browser-schema
 const USAGE: Readonly<Record<BrowserAsk['hands'], string>> = {
   browser: 'usage: briefy browser pair — the extension\'s state and, when none is on, the one load step · briefy browser do "<goal>" [url] · check "<claim>" [url] · read <url> — from inside a task · act \'<JSON>\' controls the task page with own calls on. Use act --stdio for several actions, one JSON line each. Open, click, type and select return page text and controls. Use "readAfter":false for only the receipt.',
   device: 'usage: briefy device do "<goal>" [app] · check "<claim>" [app] · read [app] — from inside a task; the app by its bundle id or package, else the one in front',
+  outside: 'usage: briefy outside "<command>" — from inside a task: one command run outside the sandbox in the task’s folder, once the person or full-auto’s judge allows it; only for a tool that refuses to run in the sandbox',
 };
-const notAWorker = (hands: BrowserAsk['hands']): string => `briefy ${hands} do runs inside a task, where the daemon answers through the facts directory; from the room, ask the front: “${hands === 'device' ? 'on the phone' : 'in the browser'}, …”`;
+const notAWorker = (hands: BrowserAsk['hands']): string => hands === 'outside' ? 'briefy outside runs inside a task, where the daemon answers through the facts directory; in your own shell, run the command yourself' : `briefy ${hands} do runs inside a task, where the daemon answers through the facts directory; from the room, ask the front: “${hands === 'device' ? 'on the phone' : 'in the browser'}, …”`;
 
 const ASK_KINDS: ReadonlySet<string> = new Set<BrowserAsk['kind']>(['do', 'check', 'read', 'act']);
 const isKind = (word: string): word is BrowserAsk['kind'] => ASK_KINDS.has(word);
@@ -92,14 +94,21 @@ const untilStopped = async <T>(run: (signal: AbortSignal) => Promise<T>): Promis
   }
 };
 
-/** Both shell forms publish once through the same task relay and decode the same checked reply. */
+/** Both shell forms publish once through the same task relay and decode the same checked reply; an outside run's
+ *  reply is the same shape, so its failure exits 1. */
 const relay = async (facts: string, ask: BrowserAsk, signal: AbortSignal): Promise<Result<string, string>> => {
   const reply = await askThroughDir(facts, ask, { signal, said: (line) => process.stderr.write(`${line}\n`), handoff: (value) => delivered(facts, value) });
-  return reply.ok && ask.kind === 'act' ? actionReply(facts, reply.value) : reply;
+  return reply.ok && (ask.kind === 'act' || ask.hands === 'outside') ? actionReply(facts, reply.value) : reply;
+};
+
+/** `briefy outside "<command>"`: the command whole, as one word. */
+const outsideAsk = (args: readonly string[]): BrowserAsk | null => {
+  const [command = '', ...rest] = args;
+  return command.trim() === '' || rest.length > 0 ? null : { hands: 'outside', kind: 'do', text: command };
 };
 
 const asked = async (hands: BrowserAsk['hands'], args: readonly string[], env: NodeJS.ProcessEnv): Promise<Result<string, string>> => {
-  const ask = askOf(hands, args);
+  const ask = hands === 'outside' ? outsideAsk(args) : askOf(hands, args);
   if (ask === null) return err(USAGE[hands]);
   const facts = taskFacts(hands, env);
   return facts.ok ? untilStopped((signal) => relay(facts.value, ask, signal)) : facts;
@@ -115,3 +124,5 @@ export const browserStdio = async (input: Readable, output: Writable, env: NodeJ
 export const browserVerb = (args: readonly string[], connect: () => Promise<Result<Client, string>>, env: NodeJS.ProcessEnv = process.env): Promise<Result<string, string>> => (args[0] === 'pair' && args.length === 1 ? pair(connect) : asked('browser', args, env));
 
 export const deviceVerb = (args: readonly string[], env: NodeJS.ProcessEnv = process.env): Promise<Result<string, string>> => asked('device', args, env);
+
+export const outsideVerb = (args: readonly string[], env: NodeJS.ProcessEnv = process.env): Promise<Result<string, string>> => asked('outside', args, env);

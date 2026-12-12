@@ -15,7 +15,7 @@ import type { Egress } from './egress.js';
 import { createHolds, type Parked } from './holds.js';
 import { createSubagents } from './subagents.js';
 import { keepingHead } from './head-guard.js'; import { taskConstraints, type ReadConstraints } from './task-constraints.js';
-import type { Browsers } from './browsers.js';
+import type { Browsers } from './browsers.js'; import { outsideIn } from './outside.js';
 import { homedir } from 'node:os';
 import { freePort, prepareWorkerShells, workerGit } from './env.js';
 import { forwardsOn } from './forward.js';
@@ -252,7 +252,7 @@ export const createPool = (o: PoolOptions): Pool => {
     forwards.open(workerId, jail.bridge);
     // The browser is the task's, read at the call: a spare spawned warm is leased to its task later, and a rotation
     // keeps the page the last session opened (row 2).
-    const settings = tuned(), ownCalls = ownCallsOn(), spawnedOn = binsOf(adapter, o), taskOf = taskReaderOf(tasks, workerId), rules = ruleCheckOf(o, taskOf), worker = bornOn(adapter, { packs, workerId, leg, bin: spawnedOn.bin, usageSeen: o.usageSeen, cwd: worktree.path, mode, bus: ownership.bus(o.bus), onExecutorExit: (exit) => { if (ownership.owns().ok) o.onExecutorExit?.(executorRef(refOf(workerId), parked), exit); }, ...hostPolicyOf(o.egress), ...channels, ...ownership.settings, forbid: keepingHead(worktree.path, askedAt(o.forbidAt, worktree.path, forbidOf(room, rules, () => constraints.holding(worktree.path, taskOf, subagents.forbidFor(workerId, rules))), taskOf)), ended: (id) => { subagents.ended(workerId, id); }, jail, vendorHome: vendor, port, ...egressFor(o.egress, jail.net, workerId), ...settings, toolBridge: tools.forWorker(workerId), browser: o.browsers.accessFor(() => tasks.get(workerId)?.taskId ?? null, channels), ...(resume === undefined ? {} : { resume }), ...carried, ...(model === undefined ? {} : { model }) }, room, memory);
+    const settings = tuned(), ownCalls = ownCallsOn(), spawnedOn = binsOf(adapter, o), taskOf = taskReaderOf(tasks, workerId), rules = ruleCheckOf(o, taskOf), worker = bornOn(adapter, { packs, workerId, leg, bin: spawnedOn.bin, usageSeen: o.usageSeen, cwd: worktree.path, mode, bus: ownership.bus(o.bus), onExecutorExit: (exit) => { if (ownership.owns().ok) o.onExecutorExit?.(executorRef(refOf(workerId), parked), exit); }, ...hostPolicyOf(o.egress), ...channels, ...ownership.settings, forbid: keepingHead(worktree.path, askedAt(o.forbidAt, worktree.path, forbidOf(room, rules, () => constraints.holding(worktree.path, taskOf, subagents.forbidFor(workerId, rules))), taskOf)), ended: (id) => { subagents.ended(workerId, id); }, jail, vendorHome: vendor, port, ...egressFor(o.egress, jail.net, workerId), ...settings, toolBridge: tools.forWorker(workerId), browser: { ...o.browsers.accessFor(() => tasks.get(workerId)?.taskId ?? null, channels), outside: outsideIn(worktree.path, channels) }, ...(resume === undefined ? {} : { resume }), ...carried, ...(model === undefined ? {} : { model }) }, room, memory);
     allocated = ownership.wrap(worker); return { admit: ownership.admit, ownerCheck: ownership.valid, retirementAuthority: ownership.owns, worker: allocated, worktree, adapter: adapter.capability.id, model: model ?? null, taskId, mode, ...answerSession(answer), jail, port, leg, sweeper: o.sweeper, warm: false, context: JSON.stringify(o.context?.() ?? []), ...spawnedOn, ownCalls };
   };
 

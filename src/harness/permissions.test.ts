@@ -7,6 +7,7 @@ import { asStamped, createBus, type Stamped } from '../core/events.js';
 import type { Store } from '../memory/store.js';
 import { denialOf, type Decision, type PermissionRequest, type WorkerRef } from '../workers/adapter.js';
 import { describePermission, describeSession } from '../workers/describe.js';
+import { outsideRequest } from '../workers/outside.js';
 import { createAsker, WITHDRAWN, type Asker } from './ask.js';
 import { filedTask, freshStore, OUTSIDE_REQUEST as PAST, shellReq, WRITE_REQUEST as WRITE } from './fixture.js';
 import { commitFiles, headSha, tempRepo } from '../workers/fixture.js';
@@ -442,6 +443,15 @@ describe('a standing rule outranks the mode it runs under', () => {
     g.store.grant({ repo: '/repo', tool: 'Bash', target: grantOf('npm test'), createdAt: 0, expiresAt: 2, source: 'test' });
     expect(await g.ask({ ...REF, mode: 'run' }, TEST)).toBe('allow');
     expect(g.asked()).toEqual([]);
+  });
+
+  // An "always" given in the sandbox is no yes to run outside it, and one given outside is the outside run's alone.
+  it('keeps an “always” for a command in the sandbox apart from one for the same command outside it', async () => {
+    const g = gateFor('manual', 'always');
+    g.store.grant({ repo: '/repo', tool: 'Bash', target: grantOf('swift build'), createdAt: 0, expiresAt: 2, source: 'test' });
+    const outside = outsideRequest('swift build', '/w/slot-1');
+    expect([await g.ask(REF, outside), g.asked().length]).toEqual(['always', 1]);
+    expect([await g.ask(REF, outside), g.asked().length]).toEqual(['allow', 1]);
   });
 
   // …and the rule beats the grant. An "always" is the developer's convenience; a rule is their instruction, and

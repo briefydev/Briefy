@@ -5,7 +5,7 @@ import { chmodSync, rmSync } from 'node:fs';
 import { chmod, mkdir, rm } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
-import { nearestExisting, paths, socketTooLong } from '../core/paths.js';
+import { nearestExisting, paths, socketTooLong, toolHome } from '../core/paths.js';
 import { attempt } from '../core/result.js';
 import { real, realBeside, realFolders } from './jail-paths.js';
 import type { Jail } from './jail.js';
@@ -46,14 +46,20 @@ export const goalFilesIn = (files: GoalFiles | undefined, taskId: string | null)
   return dir === null ? {} : { goalFiles: dir };
 };
 
-/** Go's build cache too (go-http, 2026-12-05): its default under the home's caches, or one the person set, is outside the
- *  jail's writable places, and `go test` failed at setup there — as the film's jail puts it in its own home
- *  (`pr-program.ts toolchainEnv`). Go makes the folder itself. */
+/** **One tool home, Briefy's, for every jailed command** (Homebrew builds this way; the film's jail does too,
+ *  `pr-program.ts toolchainEnv`). Go's modules and build cache, Cargo's registry, and pip's, uv's, bun's and yarn's caches
+ *  are written there and kept warm between tasks: their defaults under the person's home are outside the jail's writable
+ *  places (go-http, 2026-12-05: `go test` failed at setup), and a program put in `~/.bun/bin` would run outside the jail
+ *  later. The real home stays read-only, so settings kept there for these tools (a company Go proxy) are not read. */
+const toolHomeEnv = (home: string = toolHome()): Record<string, string> => ({
+  GOPATH: join(home, 'go'), GOMODCACHE: join(home, 'go', 'pkg', 'mod'), GOCACHE: join(home, 'go-build'), CARGO_HOME: join(home, 'cargo'),
+  PIP_CACHE_DIR: join(home, 'pip'), UV_CACHE_DIR: join(home, 'uv'), BUN_INSTALL_CACHE_DIR: join(home, 'bun'), YARN_GLOBAL_FOLDER: join(home, 'yarn'),
+});
+/** A jail that writes (a lease's scratch, or a goal branch's check that names a cache, `jail.ts jailForCheckout`) names
+ *  the tool home too: the goal check runs offline, on what its tasks' runs left warm there. */
 export const scratchEnv = (scratch?: string, goalFiles?: string, cache?: string): Record<string, string> => ({
-  ...(scratch === undefined ? {} : { TMPDIR: scratch, TMP: scratch, TEMP: scratch, [SOCKET_SCRATCH]: scratch, GOCACHE: join(scratch, 'go-build') }),
-  // A jail with no scratch of its own (a goal branch's check, `jail.ts jailForCheckout`) names one: go-http's goal check
-  // (2026-12-05) failed at setup on the home's cache a moment after its task's check passed.
-  ...(scratch === undefined && cache !== undefined ? { GOCACHE: join(cache, 'go-build') } : {}),
+  ...(scratch === undefined ? {} : { TMPDIR: scratch, TMP: scratch, TEMP: scratch, [SOCKET_SCRATCH]: scratch }),
+  ...(scratch === undefined && cache === undefined ? {} : toolHomeEnv()),
   ...(goalFiles === undefined ? {} : { [GOAL_FILES]: goalFiles }),
 });
 
@@ -109,6 +115,8 @@ export const createScratches = (rootPath?: string): Scratches => {
     for: (checkout) => {
       const { dir, leased } = scratchOf(checkout, { root: rootPath }), root = dirname(dir);
       realFolders(root, dir);
+      // The tool home a jail opens is there before the jail is built: one that never existed would be left closed.
+      realFolders(paths.home, toolHome());
       // A lease's own scratch is the host's, made private there: the jail refuses it a mode change.
       if (!leased) chmodSync(root, PRIVATE);
       chmodSync(dir, PRIVATE);
