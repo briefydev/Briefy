@@ -11,7 +11,7 @@ import { WORKER } from '../core/budgets.js';
 import { dropTask, mergeTask, revertMerge } from './results.js';
 import { prTask } from './pr-open.js';
 import { diffOf } from './branch-diff.js';
-import { createGiveBacks, givenBack, landings, reclaimOnMerge, reclaimSpent, rowBranches } from './reclaim.js';
+import { createGiveBacks, givenBack, landings, reclaimOnMerge, reclaimSpent } from './reclaim.js';
 // The repo, the store and the finished task are the product's own shape, so one fixture builds them and both
 // files that act on a finished task read it (R7, and jscpd is a gate).
 import { board, git, readyTask, type Ready } from './task-fixture.js';
@@ -40,16 +40,6 @@ it('retains resumable goal scratch through pauses and failures, and removes it o
     h.bus.emit({ type: 'goal.dropped', goalId: 'g1', reason: 'removed by you' });
     expect(drop).toHaveBeenCalledExactlyOnceWith('g1');
   } finally { listening.stop(); drop.mockRestore(); h.store.close(); }
-});
-
-it('names every branch a task or goal row holds, whatever became of it', () => {
-  const h = bootHarness();
-  const [task, goal] = [h.store.addTask('edit a file', 'implement'), h.store.addGoal('ship it')];
-  if (!task.ok || !goal.ok) throw new Error('no rows');
-  h.store.updateTask(task.value, { branch: 'feat/edit-a-file', state: 'failed' });
-  h.store.updateGoal(goal.value, { branch: 'feat/ship-it' });
-  expect([...rowBranches(h.store)].sort()).toEqual(['feat/edit-a-file', 'feat/ship-it']);
-  h.store.close();
 });
 
 /** A ready task, landed: what every case that is about what happens *after* a merge starts from. */

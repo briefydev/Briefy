@@ -10,7 +10,7 @@ import { rulesEditedIn } from '../workers/rules-files.js';
 import { ownAnswer, type Asker } from './ask.js';
 import { taskRows, type Store, type TaskRow, type GoalRow } from '../memory/store.js';
 import { git, reclaim, type Reclaimed } from './results.js';
-import { setAsideSpent } from './set-aside.js';
+import { setAsideSpent } from './set-aside.js'; import { heldNames } from '../workers/branch-names.js';
 import { createLandFix, type LandFixDeps } from './land-fix.js';
 import { lineOf } from './landing.js';
 import { SHORT_COLS } from './merge-way.js';
@@ -170,9 +170,10 @@ const swept = async (store: Store, repo: string, now: number, running: Running):
     so = counted(so, await reclaim(store, repo, row), row);
   }
   // …and every branch nothing can advance again leaves your list, its tip kept (`set-aside.ts setAsideSpent`): read
-  // again now, after the checkouts above were given back.
+  // again now, after the checkouts above were given back. A name no branch is left under is free again (`heldNames`).
   const after = store.goals();
   await setAsideSpent(git, repo, [...taskRows(store).map((t) => ({ id: t.id, kind: 'task' as const, state: t.state, mode: t.mode, branch: t.branch, worktree: t.worktree, landsOn: t.landsOn })), ...(after.ok ? after.value : []).map((g) => ({ id: g.id, kind: 'goal' as const, state: g.state, branch: g.branch, worktree: g.worktree }))]);
+  await heldNames(repo, store);
   return so;
 };
 
@@ -183,12 +184,6 @@ const hasCheckout = (r: { readonly worktree: string | null }): boolean => r.work
 export const namedCheckouts = (store: Store): readonly string[] | null => {
   const [tasks, goals] = [store.tasks(), store.goals()];
   return tasks.ok && goals.ok ? [...tasks.value, ...goals.value].filter(hasCheckout).map((r) => r.worktree ?? '') : null;
-};
-
-/** Every branch name a task or goal row holds (`worktree.ts heldNames`); none where the store cannot be read. */
-export const rowBranches = (store: Pick<Store, 'tasks' | 'goals'>): readonly (string | null)[] => {
-  const [tasks, goals] = [store.tasks(), store.goals()];
-  return [...(tasks.ok ? tasks.value : []), ...(goals.ok ? goals.value : [])].map((r) => r.branch);
 };
 
 /** Each task `isSpent` names, **read again at the moment of removal**: a `/resume` typed while the sweep walks is a

@@ -51,6 +51,33 @@ including when you set `BRIEFY_HOME`. If it is too long, startup stops and names
 shorter `BRIEFY_HOME` such as `/tmp/briefy`; doctor marks the daemon `✗` with the same line. A short symlink to a
 longer directory does not help: Briefy checks the resolved path.
 
+## Uninstall
+
+Stop Briefy first, then take away what it put on this machine. Each line says what it removes.
+
+```sh
+briefy stop          # the daemon and the process that keeps rooms open; add --force when tasks are running
+briefy uninstall     # only if you ran `briefy install`: removes the login item (launchd or systemd --user)
+briefy lid off       # macOS, only if you ran `briefy lid on`: removes the root job and turns normal sleep back on
+rm -rf ~/.local/share/briefy ~/.local/bin/briefy    # the program: every version, and the link on your PATH
+rm -rf ~/.briefy     # Briefy's home: settings, store, logs, keys, tool caches, and every task's checkout
+```
+
+- **The login item.** `briefy uninstall` removes `~/Library/LaunchAgents/dev.briefy.daemon.plist` on macOS or
+  `~/.config/systemd/user/briefy.service` on Linux. Without `briefy install` there is none.
+- **Moved folders.** If you set `BRIEFY_BIN_DIR` or `BRIEFY_DATA_DIR` for the install, or `BRIEFY_HOME` for the home,
+  remove those folders instead.
+- **The home** holds a checkout of each task under `~/.briefy/worktrees`. Work committed there is on the task's branch
+  in your repo and stays; uncommitted changes in those checkouts go with the home. Afterwards, `git worktree prune` in
+  each repo forgets the checkouts. Task branches stay in your repos as ordinary branches; Briefy's own bookkeeping refs
+  are under `refs/briefy/`, and `git for-each-ref --format='%(refname)' refs/briefy | xargs -n 1 git update-ref -d`
+  removes them from a repo.
+- **Browsers.** `/browser pair` writes `com.briefy.daemon.json` into each browser's `NativeMessagingHosts` folder
+  (Firefox: `native-messaging-hosts` on Linux). `find ~/Library/Application\ Support ~/.config ~/.mozilla -name
+  com.briefy.daemon.json 2>/dev/null` lists them; add `-delete` to remove them. Remove the extension on the browser's
+  extensions page. A Safari build from a checkout is `~/Applications/Briefy.app`.
+- **From a checkout**, `npm unlink -g briefy` takes the command off your PATH; then delete the clone.
+
 ## Start
 
 1. **Open it in your project.** `cd your-project && briefy` starts a background daemon and opens the cockpit. Not a
@@ -211,7 +238,8 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   itself when its checks and review pass; until then finished work waits for your `/merge`. With `origin` on GitHub,
   `gh` signed in and the merge queue off, it asks once, before the repo's first push, how finished work goes out: `pr`
   opens pull requests that you merge, `merge` also merges them on GitHub once GitHub's own CI is green (never with no CI,
-  and never past branch protection), and `local` merges only on your machine. `/github pr|merge|local` or Settings → Work → Send to GitHub changes it,
+  and never past branch protection; once merged, its branch is deleted on GitHub, never the repo's default or a
+  protected one, and a delete that fails is a note), and `local` merges only on your machine. `/github pr|merge|local` or Settings → Work → Send to GitHub changes it,
   `/github ask` asks again before the next push, and `briefy doctor` shows it; say `never push` and it merges only on your machine.
   `/effort low…max` trades speed for care. `/tests on` has another model write failing tests before a
   worker builds (off by default). `/review off` skips the review.
