@@ -8,6 +8,7 @@ import { STARTING_ROW } from '../core/words.js';
 import { parsePlan } from '../core/goal.js';
 import { taskRows, type GoalRow } from '../memory/store.js';
 import { bootHarness, filedTask, goalRunnerOn, recordedHarness, reportDone, walls, workerStarted, type GoalSession, type TestHarness } from './fixture.js';
+import { startedAre } from './accepted-goal-fixture.js';
 import type { GoalsOptions } from './goals.js';
 import { pausedOutcome } from './legs.js';
 import { ownerPaused, pausedByOwner } from './park.js';
@@ -303,8 +304,6 @@ describe('/resume gN (S197)', () => {
 // The goal token pause (the owner, 2026-10-29) is retired, 2026-11-16: a goal is one request, and its request's allowance
 // holds every leg of it before the leg starts, on every dial (`request-room.ts`; decisions 18-20). A goal past what used to
 // pause it runs on here; one that pause paused before the change still waits on the owner's own word.
-/** The goal's tasks started so far, once they are `ids`. */
-const startedAre = (s: { readonly started: readonly { readonly taskId: string }[] }, ids: readonly string[]): Promise<void> => vi.waitFor(() => { expect(s.started.map((t) => t.taskId)).toEqual(ids); }, WAIT);
 
 /** Two tasks running at g154's 351M-token shape, past where the retired pause stopped a goal. */
 const pastTheOldPause = async (): Promise<{ readonly h: TestHarness; readonly s: GoalSession; readonly calls: string[] }> => {
