@@ -56,44 +56,6 @@ export const reviewFailed = (had: RowReview | undefined): RowReview => ({ state:
  *  one sentence (the first-time walk, 2026-11-28: "set down: not shown: a test written for it passes…" read as noise). */
 export const setDown = <F extends { readonly severity: string; readonly claim: string }>(f: F, why: string): F => ({ ...f, severity: QUIET, claim: `not a blocker, as ${why} — ${f.claim}` });
 
-/** S202: a run the jail cannot make belongs to the post-push host gate, never a fix worker.
- *  Keep the run tied to the jail: a bare fraction, EPERM or skipped worker is still a code finding. */
-const JAIL = /\b(?:host[- ]only|onHost|insideJail|jail(?:ed)?|BRIEFY_JAILED|seatbelt|nested sandbox(?:es)?|on the host)\b/iu;
-const RUNS = String.raw`(?:(?:the|these|those|both|all|target|host[- ]only|onHost|one|two|three|four|consecutive|\d+)\s+)*(?:tests?|cases?|runs?|commands?|checks?|evals?|suites?|e\d+)`;
-// Recognise execution evidence positively, clause by clause. An unrecognised clause stays blocking:
-// no finite list of defect verbs can establish that the run is the finding's only ask.
-const RUN_EVIDENCE = [
-  String.raw`(?:both|${RUNS})\s+(?:are|were|is|was)\s+(?:onHost\s+and\s+)?skipped\s+(?:here|in\s+(?:this|the)\s+jail)`,
-  String.raw`${RUNS}(?:\s+this fix targets\s+\('[^']*', lines [\d, ]+\))?\s+(?:are|is)\s+declared with onHost\s*=\s*it\.skipIf\(insideJail\(\)\)`,
-  String.raw`in\s+(?:this|the)\s+jail,?\s+they\s+(?:are|were)\s+skipped|(?:the\s+)?host gate runs them`,
-  String.raw`e\d+\s+(?:could|can)(?:\s*not|n['’]t)\s+run in\s+(?:this|the)\s+jail(?:: listen EPERM)?|its pass is not shown`,
-  String.raw`(?:without|needs?|requires?)\s+(?:a\s+)?host run of\s+\x60[^\x60]+\x60,\s+nothing proves\s+[^;]+`,
-  String.raw`\x60[^\x60]+\x60\s+here ends\s+'[^']*', not \d+\/\d+`,
-  String.raw`the commit message quotes no run output|nothing here shows\s+${RUNS}\s+pass(?: with the added\s+\x60[^\x60]+\x60)?`,
-  String.raw`the author(?: or the host gate)? must show\s+(?:(?:one|two|three)\s+)?\d+\/\d+(?:\s+runs)?\s+(?:on the host with the command tail|with their times)|I can only report\s+${RUNS}\s+as host-only`,
-  String.raw`the Accept line\s+'[^']*'\s+is not shown in this review`,
-  String.raw`${RUNS}\s+here \(BRIEFY_JAILED is set\) took about \d+\s+s each and gave \d+\/\d+\s+\('[^']*'\)`,
-  String.raw`the\s+(?:one|two|three|\d+)\s+that fail all need a check command to run|the cause is likely that the jail cannot start nested sandboxes(?: \(S\d+\))?`,
-].map((source) => new RegExp(`^(?:${source})$`, 'iu'));
-const HOST_RUN = 'needs a host run: ';
-const HOST_PROOF = ' — post-push full run (scripts/gate.sh --full) — ';
-
-const onlyRunEvidence = (claim: string): boolean =>
-  claim.replace(/`[^`]*`/gu, '`command`').split(/(?<=[.!?;])\s+|,\s+so\s+/u).every((part) => RUN_EVIDENCE.some((pattern) => pattern.test(part.replace(/[.!?;]$/u, ''))));
-
-/** Every affected file comes first, before verdict clipping; retain the evidence after the host proof's name. */
-export const hostOnly = <F extends { readonly severity: string; readonly claim: string; readonly path?: string }>(found: readonly F[]): readonly F[] =>
-  found.map((f) => {
-    const proof = f.claim.indexOf(HOST_PROOF);
-    const claim = f.claim.startsWith(HOST_RUN) && proof >= HOST_RUN.length ? f.claim.slice(proof + HOST_PROOF.length) : f.claim;
-    if (!JAIL.test(claim) || !onlyRunEvidence(claim)) return f;
-    const named = Array.from(claim.matchAll(/\b[\w./-]+\.(?:test|spec)\.[cm]?[jt]sx?\b/gu), (m) => m[0]);
-    const files = [...new Set([f.path ?? '', ...named])].filter((p) => p !== '');
-    const note = `${HOST_RUN}${files.join(', ')}${HOST_PROOF}${claim}`;
-    if (claim !== f.claim && f.claim !== note) return f;
-    return f.claim === note && f.severity === QUIET ? f : { ...f, severity: QUIET, claim: note };
-  });
-
 /** What a verdict blocks on, read off its event.
  *
  *  `blocking` is the whole blocking set; `blockers` is the part one fix task takes. A `task.reviewed` stored

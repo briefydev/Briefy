@@ -127,7 +127,7 @@ const paidFork = (o: Filing, intent: Intent, task: Filed, fork: Fork): string =>
 /** **Work the chat chose, waiting on its card** (the owner, 2026-10-14: the chat said the open card again and argued with
  *  it — "is queued… Type /resume 186"). The card is the one way to start it, and it is on screen, so nothing else names
  *  another: the row says only that it waits, and the chat is handed one line, which its reply repeats at most — and a
- *  one-line echo of a task with a card draws nothing (`ui/screens/card-said.ts echoedTask`). */
+ *  reply is drawn as the model wrote it. */
 const waiting = (o: Filing, intent: Intent, task: Filed): string => {
   saidOnRow(o, task.id, WAITS_FOR_START);
   return `→ ${intent.mode} #${task.id} · ${WAITS_FOR_START} on its card`;

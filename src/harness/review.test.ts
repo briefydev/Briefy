@@ -1730,46 +1730,18 @@ describe('one call with the diff on the other model (fix 4)', () => {
     expect(r.findings).toMatchObject([{ severity: 'nit' }]);
   });
 
-  it('notes a host-only run without a fix, names its files, and still files real code findings', async () => {
+  // The owner's pick, 2026-12-12: a finding is never reworded or set down for its words. One that says its run is host-only
+  // is a finding like any other: it stands as written, and the fix takes it.
+  it('keeps a finding that speaks of a host-only run as written, and files it for the fix like any other', async () => {
     const host = {
       path: 'src/harness/check-lane.test.ts', line: 184, severity: 'must-fix',
       claim: 'Both are onHost and skipped in the jail. Without a host run of `bun --bun node_modules/vitest/vitest.mjs run --configLoader runner -t "leaks or drops" src/harness/check-lane.test.ts src/evals/e171/measure.test.ts`, nothing proves ran.peakBytes now exceeds 200e6.',
     };
     const { h, id, started, review } = await reviewedOn([rung('plan-session:model-b', JSON.stringify({ findings: [host] }), [])]);
     review.stop();
-    const note = { ...host, severity: 'nit', claim: `needs a host run: src/harness/check-lane.test.ts, src/evals/e171/measure.test.ts — post-push full run (scripts/gate.sh --full) — ${host.claim}` };
-    const said = h.seen.find((e) => e.type === 'task.reviewed');
-    const shownClaim: unknown = expect.stringContaining('needs a host run: src/harness/check-lane.test.ts, src/evals/e171/measure.test.ts — post-push full run (scripts/gate.sh --full)');
-    expect(said).toMatchObject({ blocking: 0, blockers: 0, fixTaskId: '', findings: [{ ...note, claim: shownClaim }] });
-    expect(started).toEqual([]);
-    expect(findingsOf(h.store, id)).toEqual([note]);
-    expect(reviewOnRecord(h.store, id)).toContain('0 must-fix · 1 note');
-    expect(reviewOnRecord(h.store, id)).toContain('needs a host run: src/harness/check-lane.test.ts, src/evals/e171/measure.test.ts');
-    // Older stored findings go through the same reader, even before another review has run.
-    h.store.updateTask(id, { reviewFindings: JSON.stringify([host]) });
-    expect(findingsOf(h.store, id)).toEqual([note]);
-    // Only a complete harness note can be re-read as host-only, even if its severity was stored as blocking.
-    h.store.updateTask(id, { reviewFindings: JSON.stringify(findingsOf(h.store, id).map((f) => ({ ...f, severity: 'must-fix' }))) });
-    expect(findingsOf(h.store, id)).toEqual([note]);
-
-    const defects = [
-      'The queue drops running tasks when pending.delete(id) runs. Both onHost cases are skipped in the jail; run them on the host after fixing the code.',
-      'parse() returns undefined on empty input at line 12, so the caller throws. Needs a host run to confirm.',
-      'The onHost guard is skipped here and the real cache never expires: stale rows are served.',
-      'needs a host run: src/x.test.ts — the retry loop never stops after a crash',
-      'needs a host run: src/x.ts — the parser skips rows',
-      'needs a host run: src/harness/check-lane.ts — the parser skips rows — post-push full run (scripts/gate.sh --full) — Both onHost cases are skipped in the jail.',
-      'needs a host run: src/harness/check-lane.ts — post-push full run (scripts/gate.sh --full) — the parser skips rows',
-      ...['Rows were dropped', 'Updates were lost', 'Memory leaked', 'The worker crashed', 'Results are wrong', 'The cache is stale'].map((claim) => `${claim}. Both onHost cases are skipped in the jail.`),
-      'Both onHost cases are skipped in the jail and the parser returns undefined.',
-    ].map((claim) => ({ path: 'src/harness/check-lane.ts', line: 20, severity: 'must-fix', claim }));
-    const mixed = await reviewedOn([rung('plan-session:model-b', JSON.stringify({ findings: [host, ...defects] }), [])]);
-    mixed.review.stop();
-    expect(mixed.h.seen.find((e) => e.type === 'task.reviewed')).toMatchObject({ blocking: defects.length, blockers: defects.length, fixTaskId: '2' });
-    expect(findingsOf(mixed.h.store, mixed.id)).toEqual([note, ...defects.map((f) => ({ ...f, fix: '2' }))]);
-    expect(mixed.started).toHaveLength(1);
-    for (const defect of defects) expect(mixed.started[0]).toContain(defect.claim);
-    expect(mixed.started[0]).not.toContain(host.claim);
+    expect(h.seen.find((e) => e.type === 'task.reviewed')).toMatchObject({ blocking: 1, blockers: 1, fixTaskId: '2' });
+    expect(findingsOf(h.store, id)).toEqual([{ ...host, fix: '2' }]);
+    expect([started.length, started[0]?.includes(host.claim)]).toEqual([1, true]);
   });
 
   // Task #83 (2026-09-24): the call was shown a diff cut inside a lock file and said clean about a `src/` it never

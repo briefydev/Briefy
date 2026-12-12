@@ -36,7 +36,6 @@ import { depthOf, reviewWork, startWithChanges, resumeFiledReview, endUnreviewed
 import { FIX_UNCHANGED, recheckFix, shownFirst } from './recheck.js';
 import { reviewInBatches } from './review-batches.js';
 import { createFlight } from './review-flight.js';
-import { passedChecks, passedTestFiles, refuted } from './refute.js';
 import { findingsOf as storedFindings, reviewOnRecord, reviewRead, runningReview, supersededKept } from './findings.js';
 import { clip, fixableIn, fixedIn, fixesIn, fixInSession, fixLineOf, landedOf, owedBy, reviewAt, reviewTarget, fixOwnerRefusal, fixChainRefusal, noFix, fixNotice, backInSession, fixCap, keepRecheck, feedbackAttempt, reviewedTip, reviewBefore, continueReviewFeedback, type FixAttempt, type ReviewFeedback } from './fix-line.js';
 import { untestedOf } from './mutants.js';
@@ -178,9 +177,8 @@ export const createReview = (o: ReviewOptions): Review => {
    *  the event counts and every screen says (T57 row 1). */
   /** `settled: 'no'` — a re-check that could not be made: what the review found stands, and no round is filed on it.
    *  `confidence` and `upTo` (the head it read) go on the board row's review where the review knows them. */
-  const effectiveFindings = (row: TaskRow, found: readonly Finding[]): readonly Finding[] => refuted(supersededKept(storedFindings(o.store, row.id), found), { green: passedChecks(o.store, row.id), picked: passedTestFiles(o.store, row.id) });
+  const effectiveFindings = (row: TaskRow, found: readonly Finding[]): readonly Finding[] => supersededKept(storedFindings(o.store, row.id), found);
   const verdict = (reviewed: TaskRow, v: { readonly found: readonly Finding[]; readonly cited: readonly Finding[]; readonly by: string; readonly reviewTaskId: string; readonly of: TaskRow; readonly settled?: 'no'; readonly confidence?: number | null | undefined; readonly upTo?: string | null; readonly reviewInput?: string; readonly checkReceipt?: string; readonly check?: ReviewCheckAnswer; readonly rootHead?: string; readonly fixHead?: string }): void => {
-    // A claim that the build fails, where the branch's own checks passed, is refuted (`refute.ts`).
     // What the owner overruled stays so, restated or not (S146), before anything else reads the list.
     const found = effectiveFindings(reviewed, v.found);
     const takes = fixableIn(found);

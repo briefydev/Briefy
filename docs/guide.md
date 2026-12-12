@@ -459,6 +459,11 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   reach, as a terminal agent runs a command you allowed: it can write your checkout and drive your apps. A command
   left running takes a card unless the line you typed is that command. Never from a phone. On Briefy's own news only
   the look runs; on full-auto a card still comes first.
+- **A task's one command outside the sandbox.** A tool that refuses to run inside any sandbox (SwiftPM, Bazel,
+  `xcodebuild`) can be run by a task's worker with `briefy outside "<command>"`: one command, in the task's own folder,
+  as you, with no sandbox, for up to 10 minutes. Below full-auto it is your card, even for a command that only reads.
+  On full-auto Briefy's judge decides: a push or other send, a secret, money, or a task that has read a secret still
+  waits for you. An "always" you gave for a command in the sandbox never covers it outside.
 - **The gate's commands can't be edited by the work.** A worker that edits `.briefy.json` changes nothing it is checked
   by (see [How one line becomes a branch](#how-one-line-becomes-a-branch)); the scripts a command calls are its own
   copy. Git hooks or config a worker wrote are ignored.
