@@ -26,7 +26,6 @@ import { pausedOutcome, requeue } from './legs.js';
 import { notResumed, shutFor } from './goal-waits.js';
 import { pausedAtRestart, type Pause } from './park.js';
 import { quotaWaiting, windowUntil } from './quota.js';
-import type { Profile } from './modes.js';
 import { attempt, err, type Result } from '../core/result.js';
 import { RESTARTED } from './ask.js';
 import { decisionsLeft, leftWhy } from './cards-left.js';
@@ -304,9 +303,9 @@ export const afterRestart = (store: Store, bus: EventBus, repo: string, pool: Po
 const quotaDue = (store: Store, r: TaskRow): number => (quotaWaiting(r.lastAction) ? windowUntil(store, r.id) : 0);
 
 /** **Crash-only** (the owner, 2026-09-26: "dependable above all"): the work a restart only interrupted goes on by
- *  itself where the owner took full-auto — a daemon updated or killed mid-goal left every task paused for a `/resume`
- *  nobody was there to type. The leash's own pauses are not in `cut`, and every other dial waits for the owner. */
-type GoOn = { readonly store: Store; readonly bus: EventBus; readonly dial: () => Profile; readonly resume: (taskId: string) => Promise<unknown>; readonly queue?: (taskId: string, rank: Rank | undefined) => Promise<unknown>; readonly updated: readonly string[]; review?(request: RecoveryRequest): unknown; readonly refile?: (taskId: string) => unknown; readonly again?: () => void; readonly restoreHolds?: () => void };
+ *  itself, once, on every dial, as an update's does — a daemon updated or killed mid-goal left every task paused for a
+ *  `/resume` nobody was there to type. The leash's own pauses are not in `cut`; the dial still asks what it asks. */
+type GoOn = { readonly store: Store; readonly bus: EventBus; readonly resume: (taskId: string) => Promise<unknown>; readonly queue?: (taskId: string, rank: Rank | undefined) => Promise<unknown>; readonly updated: readonly string[]; review?(request: RecoveryRequest): unknown; readonly refile?: (taskId: string) => unknown; readonly again?: () => void; readonly restoreHolds?: () => void };
 type LegacyGoOn = Omit<GoOn, 'review'> & { readonly review?: (taskId: string) => unknown };
 const recoveryError = (value: unknown): string | null => {
   if (value === null || typeof value !== 'object' || !('ok' in value) || value.ok !== false || !('error' in value)) return null;
@@ -366,7 +365,7 @@ export function goOn(found: Restarted, o: GoOn, now: number = Date.now()): { rea
   }
   const carried = new Set(found.queued.map((r) => r.id));
   wake(found, o, carried);
-  if (o.dial() === 'full-auto') for (const id of found.cut) void o.resume(id);
+  for (const id of found.cut) void o.resume(id);
   return { stop: () => { stopped = true; for (const timer of timers) clearTimeout(timer); timers.clear(); } };
 }
 

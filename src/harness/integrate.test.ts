@@ -31,6 +31,14 @@ const status = (dir: string): string => execFileSync('git', ['-C', dir, 'status'
 /** Whether git still has a merge in progress there: in a linked worktree `.git` is a file, so git itself is asked. */
 const merging = (dir: string): boolean => attempt(() => execFileSync('git', ['-C', dir, 'rev-parse', '-q', '--verify', 'MERGE_HEAD'], { stdio: 'ignore' })).ok;
 
+
+/** A one-file repo, and a goal opened on it under `name`. */
+const openedOn = async (name: string): Promise<{ readonly repo: string; readonly opened: Awaited<ReturnType<typeof openGoal>> }> => {
+  const repo = await tempRepo();
+  await writeFile(join(repo, 'a.txt'), 'base\n');
+  commitAll(repo, 'base');
+  return { repo, opened: await openGoal(repo, `${name} ${tag('g')}`, NO_RULES) };
+};
 describe('integration by git', () => {
   it('hears task, review and fix notes for a lost case, and refuses its unexplained removal', async () => {
     const path = 'src/footer.test.ts';
@@ -84,10 +92,7 @@ describe('integration by git', () => {
   });
 
   it('lands branches on the goal branch, is idempotent, and leaves a conflict clean', async () => {
-    const repo = await tempRepo();
-    await writeFile(join(repo, 'a.txt'), 'base\n');
-    commitAll(repo, 'base');
-    const opened = await openGoal(repo, `checkout flow ${tag('g')}`, NO_RULES);
+    const { repo, opened } = await openedOn('checkout flow');
     expect(opened.ok).toBe(true);
     if (!opened.ok) return;
     const goal = opened.value;
@@ -119,6 +124,22 @@ describe('integration by git', () => {
     expect(report.changes.map((c) => c.path).sort()).toEqual(['a.txt', 'b.txt']);
 
     for (const w of [goal, first, mine, theirs]) await removeWorktree(w);
+  });
+
+  it('lands past files the checks left behind, and stops at an edit to a tracked file', async () => {
+    const { repo, opened } = await openedOn('leftovers');
+    if (!opened.ok) throw opened.error;
+    const goal = opened.value;
+    await mkdir(join(goal.path, '.build'), { recursive: true });
+    await writeFile(join(goal.path, '.build', 'out.o'), 'left by swift build\n');
+    const first = await taskBranch(repo, 'task-left', 'b.txt', 'from the first task\n');
+    const landed = await landBranch(goal, first.branch, 'land past the leftovers');
+    expect([landed.ok && landed.value.kind, existsSync(join(goal.path, '.build', 'out.o'))]).toEqual(['landed', true]);
+    await writeFile(join(goal.path, 'a.txt'), 'someone’s edit\n');
+    const second = await taskBranch(repo, 'task-held', 'c.txt', 'from the second task\n');
+    const held = await landBranch(goal, second.branch, 'land over a tracked edit');
+    expect(held.ok ? held.value.kind : held.error).toBe(`the goal checkout has uncommitted changes (${goal.path}); nothing was merged`);
+    for (const w of [goal, first, second]) await removeWorktree(w);
   });
 
   it('moves the goal branch when landing from a detached checkout and keeps it attached through PR fixes', async () => {
