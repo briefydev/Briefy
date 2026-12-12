@@ -177,11 +177,11 @@ describe('the backend picked (T11, T33, T44)', () => {
     } finally { vi.useRealTimers(); }
   });
 
-  // The order, as a table: the extension on its socket first, whatever else is; the open door before any
+  // The order, as a table: a kept door first (2026-12-12), then the extension on its socket; the open door before any
   // question; then the question — or, with nobody to ask, the own Chrome headless. Kept "own" skips the door.
   it.each([
     { state: 'connected', door: 'open', always: '', want: 'extension', where: '' },
-    { state: 'connected', door: 'shut', always: 'own', want: 'extension', where: '' },
+    { state: 'connected', door: 'shut', always: 'own', want: 'own', where: IN_OWN },
     { state: 'not paired', door: 'open', always: '', want: 'door', where: IN_DOOR },
     { state: 'disconnected', door: 'open', always: '', want: 'door', where: IN_DOOR },
     { state: 'not paired', door: 'shut', always: '', want: 'own', where: IN_OWN },
@@ -210,12 +210,21 @@ describe('the backend picked (T11, T33, T44)', () => {
     expect(asked).toEqual(['extension:navigate']);
   });
 
-  it('is the extension while it is on its socket, whatever is kept; the line says nothing of where', async () => {
-    const s = stand({ state: 'connected', own: true, door: 'open', always: 'own' });
+  it('is the extension while it is on its socket and nothing else is kept; the line says nothing of where', async () => {
+    const s = stand({ state: 'connected', own: true, door: 'open' });
     const b = s.b.for({ choose: null, profile: null });
     expect(text(await b.ask(NAV))).toBe('extension');
     expect(b.where?.()).toBe('');
     expect(s.asked).toEqual(['extension:navigate']);
+  });
+
+  // 2026-12-12: the settings row said "own window" and the extension answered instead. A kept door is the person's word.
+  it('a kept door is used even while the extension is on its socket', async () => {
+    const own = stand({ state: 'connected', own: true, door: 'open', always: 'own' });
+    expect(text(await own.b.for({ choose: null, profile: null }).ask(NAV))).toBe('own');
+    const door = stand({ state: 'connected', own: true, door: 'open', always: 'door' });
+    expect(text(await door.b.for({ choose: null, profile: null }).ask(NAV))).toBe('door');
+    expect([own.asked.some((a) => a.startsWith('extension')), door.asked.some((a) => a.startsWith('extension'))]).toEqual([false, false]);
   });
 
   it('is the own Chrome without a question once "own" is kept, headless on full-auto and headed otherwise', async () => {

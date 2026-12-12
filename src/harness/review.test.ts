@@ -2579,3 +2579,18 @@ describe('a review that could not read the change (row 4)', () => {
     expect(e.pr).not.toContain('nothing found');
   });
 });
+
+// 2026-12-12: `/review off` said in one project reached another project already open only after a restart.
+it('reads review on or off live from the shared config, as another project changes it', async () => {
+  const h = recordedHarness();
+  let held: Config = DEFAULT_CONFIG;
+  const { judge } = judgeSaying({ depth: 'none' });
+  const loop = createReview({ ...h, repo: '/repo', config: () => held, judge, start: () => undefined, effort: () => 'medium', saved: 'on', save: () => Promise.resolve(), reviewerFor: () => 'reviewer:model-b' });
+  try {
+    expect(loop.reviewMode()).toBe('on');
+    held = { ...held, review: 'off' };
+    expect(loop.reviewMode()).toBe('off');
+    await loop.setReviewMode('on');
+    expect(loop.reviewMode()).toBe('on');
+  } finally { loop.stop(); }
+});

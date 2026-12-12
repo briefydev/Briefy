@@ -80,7 +80,7 @@ describe('the rules tab (row 93)', () => {
   const holding = (held: NonNullable<SettingsInput['view']>['rules']['held']): SettingsInput => ({ ...SETTINGS_DEMO, view: SETTINGS_DEMO.view === null ? null : { ...SETTINGS_DEMO.view, rules: { fresh: 'here', held, here: true } } });
 
   it('lists where new rules go, the co-author line, the branch work lands on, and how it lands', () => {
-    expect(rules.map((r) => r.id)).toEqual(['rules-fresh', 'rules-coauthor', 'rules-into', 'rules-way']);
+    expect(rules.map((r) => r.id)).toEqual(['rules-fresh', 'rules-coauthor', 'rules-way', 'rules-into']);
   });
 
   // The quiet door the other tabs use (task row 97: "when i click on \"this project\" it takes me in chat").

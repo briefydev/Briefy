@@ -62,7 +62,7 @@ const PLAN_REFUSAL = 'nothing is written while a plan is being made: the plan is
 
 /** …and as the words that say what each position lets a worker do: what screen-reader mode reads beside each, and
  *  the line the settings dialog says under the one you are on. One table, so the two can never say it twice. */
-export const DIAL_SAID: Readonly<Record<Profile, string>> = { manual: 'every edit, command and outside action asks you first', 'auto-edits': 'edits and safe commands run in the task’s own worktree · the rest asks first', 'full-auto': 'runs without asking · actions outside the project wait for you · on GitHub, Briefy pushes, opens the PR and merges it', plan: 'read only · makes a plan for you to approve' };
+export const DIAL_SAID: Readonly<Record<Profile, string>> = { manual: 'asks before every edit, command and outside action', 'auto-edits': 'edits and safe commands run freely · asks for the rest', 'full-auto': 'runs all project work · asks before anything outside it', plan: 'reads and proposes a plan · never changes files' };
 
 export const PROFILES: readonly Profile[] = ['manual', 'auto-edits', 'full-auto', 'plan'];
 

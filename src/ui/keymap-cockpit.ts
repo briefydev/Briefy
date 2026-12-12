@@ -26,7 +26,7 @@ import { turnLines } from './screens/overlay.js';
 import type { Watched } from './screens/live-worker.js';
 import type { Command, Focus, KeyContext, Ui } from './keymap.js';
 import type { KeysOf } from './screens/keys.js';
-import { settingsBack, SETTINGS_OPEN } from './settings-keys.js';
+import { changesSaid, settingsBack, SETTINGS_OPEN } from './settings-keys.js';
 import { nextPlace, typingRule } from './rule-draft.js';
 import { DEFAULT_FRESH } from '../core/prefer.js';
 import { headerRowsAt } from './screens/cockpit-sidebar.js';
@@ -394,6 +394,13 @@ const closing = (ui: Ui, open: (typeof CLOSES)[number]): Partial<Ui> => {
   return open === 'newTask' && ui.newPick?.panel !== undefined ? { newPick: shut(ui.newPick) } : { [open]: null };
 };
 
+/** The settings dialog's changes, said once as it closes — not at each step, which stacked a line per press. */
+const closedSaid = (ui: Ui, open: (typeof CLOSES)[number]): readonly Command[] => {
+  if (open !== 'settings' || ui.settings === null || settingsBack(ui.settings) !== null) return [];
+  const said = changesSaid(ui.settings);
+  return said === '' ? [] : [{ type: 'say', text: said }];
+};
+
 /** `^A a`: the worker you are on takes the keys, and every key after it is the worker's until `^Q` gives them
  *  back (`keymap-cockpit.ts`).
  *
@@ -467,7 +474,7 @@ export const cockpitEscape = (c: KeyContext): readonly Command[] | null => {
   const browse = browseCommands(c);
   if (browse !== null) return browse;
   const open = CLOSES.find((field) => (c.ui[field] ?? null) !== null);
-  if (open !== undefined) return [{ type: 'patch', patch: closing(c.ui, open) }];
+  if (open !== undefined) return [{ type: 'patch', patch: closing(c.ui, open) }, ...closedSaid(c.ui, open)];
   if (c.ui.cockpit.mode !== 'keys') return [{ type: 'patch', patch: { cockpit: { ...c.ui.cockpit, mode: 'keys' } } }];
   // The board gave the keys a level of their own (2026-09-24): Esc hands them back to the chat, draft and all.
   if (boardHasKeys(c)) return leaveBoard(c);

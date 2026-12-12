@@ -198,6 +198,10 @@ const backendsOn = (d: BackendDeps): Backends => {
       const stopped = (): boolean => caller.signal?.aborted === true;
       /** The hands for one call: the extension, the door, or the own Chrome — and where that is, for the line. */
       const pick = async (): Promise<Result<Picked, string>> => {
+        // A door the person kept is their word, used even while the extension is connected (2026-12-12): the settings
+        // row said "own window" and the extension answered instead.
+        if (kept() === 'own') return throughOwn(caller);
+        if (kept() === 'door') return (await door(0, caller.signal)) !== null ? throughDoor(0, caller.signal) : tickAndWait(caller.signal);
         const ext = await extension(COMING_MS, { whileComing: true, signal: caller.signal });
         if (stopped()) return err(STOPPED);
         if (ext !== null) return whichOf(ext, caller);

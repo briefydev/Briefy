@@ -5,7 +5,7 @@
 //
 // One kill switch for all of it: reduced motion (`BRIEFY_REDUCE_MOTION`), screen-reader mode, ASCII glyphs.
 // Killed, every value is already at its end, so the frame is the settled frame and the clock never starts.
-import type { Env } from '../ui/caps.js';
+import { motionHeldBy, type Env } from '../ui/caps.js';
 import type { Stamped } from '../core/events.js';
 import type { Keyed } from '../ui/state.js';
 import { contextShare, type Tree } from '../ui/tree.js';
@@ -85,12 +85,7 @@ const SETTLE = 0.005;
 type MotionCaps = { readonly reader: boolean; readonly ascii: boolean };
 
 /** Whether anything may move at all: the developer's word, the screen reader, the ASCII locale each say no. */
-export const motionAllowed = (env: Env, caps: MotionCaps): boolean => {
-  const asked = (env['BRIEFY_REDUCE_MOTION'] ?? '').toLowerCase();
-  // `BRIEFY_MOTION=off` is the same switch by its plainer name (T18 row 1); `/motion` is the same switch live.
-  const off = (env['BRIEFY_MOTION'] ?? '').toLowerCase() === 'off';
-  return !off && !(asked === '1' || asked === 'true' || asked === 'on') && !caps.reader && !caps.ascii;
-};
+export const motionAllowed = (env: Env, caps: MotionCaps): boolean => motionHeldBy(env, caps) === '';
 
 /** The reply being written, which the flow follows (task row 81): the newest line, while it is a reply still streaming. */
 const flowTarget = (lines: readonly Keyed[]): Targets['flow'] => {

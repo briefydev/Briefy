@@ -60,7 +60,7 @@ const card = (pick: number | null): Press | null => (pick === null ? null : take
 const settingsRow = (c: KeyContext, at: ModalAt, now: NonNullable<Ui['settings']>, pick: number): Press => {
   // What was typed belongs to the row it was typed in: a press on another row lets it go, never keeps it there.
   const set: Partial<Ui> = { settings: { ...now, row: pick, input: pick === now.row ? now.input : null } };
-  const row = walkedRows(TABS, now)[pick];
+  const row = walkedRows(TABS, now, c.settings)[pick];
   if (row?.kind === 'go' || row?.kind === 'typed') return taken(set);
   if (row?.kind !== 'choice' || at.hit.kind !== 'row') return { set };
   const word = choiceAt(row, at.hit.column, dialogWide(c));

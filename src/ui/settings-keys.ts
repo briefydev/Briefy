@@ -37,7 +37,17 @@ const stepped = (row: ChoiceRow, s: SettingsInput, o: { readonly by: number; rea
   return next === now ? null : (words[next] ?? null);
 };
 
-const chosen = (row: ChoiceRow, s: SettingsInput, word: string | null): Command[] => (word === null || word === row.current(s) ? [] : [...row.choose(word, s)]);
+const labelOf = (row: ChoiceRow, word: string): string => row.choices.find((x) => x.word === word)?.label ?? word;
+
+/** What the dialog says of its changes as it closes (the coding CLIs' "Set <Label> to <value>"): each row once, from the
+ *  value it had when it was first changed — a row changed and changed back says nothing. */
+export const changesSaid = (at: At): string => Object.entries(at.set ?? {}).filter(([, v]) => v.from !== v.to).map(([name, v]) => `Set ${name} to ${v.to}`).join(' · ');
+
+const chosen = (row: ChoiceRow, s: SettingsInput, word: string | null, at: At): Command[] => {
+  if (word === null || word === row.current(s) || (row.held?.(s) ?? '') !== '') return [];
+  const was = at.set?.[row.name]?.from ?? labelOf(row, row.current(s));
+  return [...row.choose(word, s), patch({ settings: { ...at, set: { ...at.set, [row.name]: { from: was, to: labelOf(row, word) } } } })];
+};
 
 /** ↵ and space: the row's one act. */
 const act = (row: SettingRow, s: SettingsInput, at: At): Command[] => {
@@ -46,12 +56,12 @@ const act = (row: SettingRow, s: SettingsInput, at: At): Command[] => {
   if (row.kind === 'typed') return [patch({ settings: { tab: at.tab, row: at.row, search: at.search, input: '' } })];
   if (row.kind === 'fact') return [];
   const enter = row.enter?.(s) ?? null;
-  return enter === null ? chosen(row, s, stepped(row, s, { by: 1, round: true })) : [...enter.commands];
+  return enter === null ? chosen(row, s, stepped(row, s, { by: 1, round: true }), at) : [...enter.commands];
 };
 
 /** ←→: along a choice row, stopping at its ends; → opens what a row opens, as ↵ does. */
 const across = (row: SettingRow, s: SettingsInput, at: At, by: number): Command[] => {
-  if (row.kind === 'choice') return chosen(row, s, stepped(row, s, { by, round: false }));
+  if (row.kind === 'choice') return chosen(row, s, stepped(row, s, { by, round: false }), at);
   return by > 0 && row.kind !== 'fact' ? act(row, s, at) : [];
 };
 
@@ -59,6 +69,8 @@ const across = (row: SettingRow, s: SettingsInput, at: At, by: number): Command[
  *  daemon's answer said on the row; the typing closes on its yes and stays with its no (`engine/settings-keep.ts`).
  *  Nothing typed lets the typing go; what is not a value yet waits, the help saying what it wants. */
 const keptAs = (at: At, row: TypedRow, typed: string, s: SettingsInput | undefined): Command[] => {
+  const blank = typed.trim() === '' && s !== undefined ? (row.blank?.(s) ?? null) : null;
+  if (blank !== null) return [{ type: 'settings-keep', row: row.id, line: blank }];
   if (typed.trim() === '') return patched(at, { input: null });
   const line = s === undefined ? null : row.rule(typed, s);
   return line === null ? [] : [{ type: 'settings-keep', row: row.id, line }];
@@ -87,9 +99,9 @@ const searchKey = (c: KeyContext, at: At): Command[] | null => {
 const tabbed = (at: At, by: number): Command[] => patched(at, { tab: (at.tab + by + TABS.length) % TABS.length, row: 0, search: null, input: null });
 
 /** The Nth choice of the row the bar is on: `⌥1`…`⌥9`, and what a click on that choice presses. */
-const nth = (c: KeyContext, row: SettingRow | null, s: SettingsInput): Command[] | null => {
+const nth = (c: KeyContext, row: SettingRow | null, s: SettingsInput, at: At): Command[] | null => {
   if (!c.key.meta || !DIGIT.test(c.input) || row?.kind !== 'choice') return null;
-  return chosen(row, s, row.choices[Number(c.input) - 1]?.word ?? null);
+  return chosen(row, s, row.choices[Number(c.input) - 1]?.word ?? null, at);
 };
 
 const moved = (c: KeyContext, at: At, rows: number): Command[] | null => {
@@ -110,19 +122,19 @@ const navigate = (c: KeyContext, at: At, rows: number): Command[] | null => {
 /** `r` on a choice set away from Briefy's default: back to it (2026-12-12, as VS Code's "Reset Setting" and Gemini
  *  CLI's reset key do). Null where the key is not that. */
 const reset = (c: KeyContext, at: At, row: SettingRow, s: SettingsInput): Command[] | null =>
-  c.input === 'r' && at.search === null && row.kind === 'choice' && changed(row, s) ? chosen(row, s, row.standard ?? null) : null;
+  c.input === 'r' && at.search === null && row.kind === 'choice' && changed(row, s) ? chosen(row, s, row.standard ?? null, at) : null;
 
 /** The keys that change the row the bar is on. */
 const onRow = (c: KeyContext, at: At, row: SettingRow, s: SettingsInput): Command[] => {
   if (c.key.leftArrow || c.key.rightArrow) return across(row, s, at, c.key.leftArrow ? -1 : 1);
   if (c.key.return || (c.input === ' ' && at.search === null)) return act(row, s, at);
-  return reset(c, at, row, s) ?? nth(c, row, s) ?? [];
+  return reset(c, at, row, s) ?? nth(c, row, s, at) ?? [];
 };
 
 /** Every key the dialog answers while it is on top. A key it does not answer is still its own — the dialog is modal
  *  (`keymap-stack.ts firstKeys`), and a letter typed at it must not reach a composer hidden under it. */
 export const settingsKey = (c: KeyContext, at: At): Command[] => {
-  const rows = walkedRows(TABS, at);
+  const rows = walkedRows(TABS, at, c.settings);
   const row = rows[at.row] ?? null;
   if (at.input !== null) return typingKey(c, at, row);
   if (c.input === '?' && at.search === null) return [{ type: 'command-ui', action: { kind: 'details' } }];
@@ -134,9 +146,9 @@ export const settingsKey = (c: KeyContext, at: At): Command[] => {
 /** A paste while the dialog is on top goes where its keys go, never into the composer hidden behind it (the `+` box's
  *  rule, `engine/pty-input.ts`): the row being typed takes what fits it, the search its words, and a paste with
  *  neither open starts a search for what was pasted — the setting you came for, by name. */
-export const pastedInto = (at: At, text: string): At => {
+export const pastedInto = (at: At, text: string, s?: SettingsInput): At => {
   const line = text.replace(/\s+/gu, ' ').trim();
-  const row = walkedRows(TABS, at)[at.row];
+  const row = walkedRows(TABS, at, s)[at.row];
   if (at.input !== null) return row?.kind === 'typed' ? { ...at, input: takenInto(row, at.input, line) } : at;
   return { ...at, search: `${at.search ?? ''}${line}`, row: 0 };
 };

@@ -29,6 +29,8 @@ export type SettingsInput = {
   readonly view: SettingsView | null;
   readonly theme: Theme;
   readonly ui: Pick<Ui, 'marks' | 'profile' | 'shadow' | 'motion' | 'details' | 'mouse' | 'wheelRows' | 'wheelBoost'>;
+  /** Why motion is held off whatever this window's switch says — `BRIEFY_MOTION=off`, a screen reader — or ''. */
+  readonly still?: string;
   readonly fronts: FrontListResult | null;
   readonly browser: BrowserState | null;
   /** The relay answers (`relay.changed`): a phone can reach this daemon now. */
@@ -36,8 +38,6 @@ export type SettingsInput = {
   /** The folder this client is attached to: what `this repo` is. */
   readonly folder: string;
   readonly now: number;
-  /** What this terminal can show, in words — the about tab's; absent where only the keys read the rows. */
-  readonly terminal?: string;
 };
 
 /** How a value reads: in force and well (green), off or nothing yet (quiet), wrong (red), or a plain fact. Colour is
@@ -51,6 +51,14 @@ type Named = {
   readonly name: string;
   /** What the setting is for, in one line: the first thing said under the list while the bar is on the row. */
   readonly help: string;
+  /** The third line under the list (2026-12-12, the owner: "extremely precise"): when a change applies, after the
+   *  default where the row has one — `Default: on · applies to the next task`, as the coding CLIs' `Manual (default)`. */
+  readonly applies?: string | ((s: SettingsInput) => string);
+  /** What `?` adds to the help and the value: the edge a row does not say in its three lines. */
+  readonly details?: string;
+  /** Whether the row is on screen: a row that can do nothing in the setup in force is not (Codex hides what does not
+   *  apply; the Codex weekly rows with the shared sign-in). Absent is always. */
+  readonly shows?: (s: SettingsInput) => boolean;
 };
 
 export type Choice = { readonly word: string; readonly label: string };
@@ -69,10 +77,13 @@ export type ChoiceRow = Named & {
   /** Briefy's own choice where you made none (2026-12-12, the owner: "extremely vague"): the help line says it, and a
    *  row set to another is marked, as Gemini CLI's and VS Code's settings mark what you changed. */
   readonly standard?: string;
+  /** Why the environment holds the row at its value — `BRIEFY_MOTION=off` — or ''. Held, a key changes nothing and the
+   *  row is not marked as changed by you. */
+  readonly held?: (s: SettingsInput) => string;
 };
 
 /** Whether a choice row holds a word other than its default: what the row's mark says. */
-export const changed = (row: SettingRow, s: SettingsInput): boolean => row.kind === 'choice' && row.standard !== undefined && ![row.standard, ''].includes(row.current(s));
+export const changed = (row: SettingRow, s: SettingsInput): boolean => row.kind === 'choice' && row.standard !== undefined && (row.held?.(s) ?? '') === '' && ![row.standard, ''].includes(row.current(s));
 
 /** One value and one act: a model opens its list, a door connects or shows itself. */
 export type GoRow = Named & {
@@ -96,8 +107,11 @@ export type TypedRow = Named & {
   /** The line what you typed becomes, in the owner's own grammar — null while it is not a value yet. */
   readonly rule: (typed: string, s: SettingsInput) => string | null;
   /** What to type, said under the list while what you typed is not a value yet. */
-  readonly wants: string;
-  readonly more: string;
+  readonly wants: (s: SettingsInput) => string;
+  /** The line a blank entry keeps — the rule taken back, so the row reads its default again — or null where blank
+   *  just closes the typing. */
+  readonly blank?: (s: SettingsInput) => string | null;
+  readonly more: (s: SettingsInput) => string;
   /** What ↵ does, in a word, where it is not `change`. */
   readonly verb?: string;
 };
@@ -139,8 +153,20 @@ export const ON_OFF: readonly Choice[] = [
   { word: 'off', label: 'off' },
 ];
 
-/** The rows the bar walks on a tab: every group's, in order. */
+/** Whether a row is on screen for what the rows read: every row while nothing is read yet. */
+export const shown = (s?: SettingsInput) => (row: SettingRow): boolean => s === undefined || row.shows === undefined || row.shows(s);
+
+/** Every row of a tab, in order — those not on screen too. */
 export const rowsOf = (tab: Tab | undefined): readonly SettingRow[] => (tab === undefined ? [] : tab.groups.flatMap((g) => g.rows));
+
+/** The third line under the list: Briefy's default where the row has one, when a change applies, and the key back to
+ *  the default on a row set away from it. */
+export const thirdLine = (row: SettingRow, s: SettingsInput): string => {
+  const standard = row.kind === 'choice' && row.standard !== undefined ? row.choices.find((x) => x.word === row.standard)?.label : undefined;
+  const applies = typeof row.applies === 'function' ? row.applies(s) : (row.applies ?? '');
+  const parts = [standard === undefined ? '' : `Default: ${standard}`, applies, changed(row, s) ? 'r resets' : ''];
+  return parts.filter((p) => p !== '').join(' · ');
+};
 
 /** What a row can be found by: its name, what it is for, its tab, and every choice it offers — `paper` finds the theme. */
 const findable = (tab: Tab, row: SettingRow): string => [tab.name, row.name, row.help, ...(row.kind === 'choice' ? row.choices.map((c) => c.label) : [])].join(' ').toLowerCase();
@@ -168,11 +194,11 @@ export const found = (tabs: readonly Tab[], query: string): Found => {
 
 type At = NonNullable<Ui['settings']>;
 
-/** The rows the bar walks right now: the open tab's, or what the search found. */
-export const walkedRows = (tabs: readonly Tab[], at: At): readonly SettingRow[] => (at.search === null ? rowsOf(tabs[at.tab]) : found(tabs, at.search).map((f) => f.row));
+/** The rows the bar walks right now: the open tab's, or what the search found — those on screen for `s`. */
+export const walkedRows = (tabs: readonly Tab[], at: At, s?: SettingsInput): readonly SettingRow[] => (at.search === null ? rowsOf(tabs[at.tab]) : found(tabs, at.search).map((f) => f.row)).filter(shown(s));
 
 /** The row the bar is on, or null on an empty search. */
-export const barRow = (tabs: readonly Tab[], at: At): SettingRow | null => walkedRows(tabs, at)[at.row] ?? null;
+export const barRow = (tabs: readonly Tab[], at: At, s?: SettingsInput): SettingRow | null => walkedRows(tabs, at, s)[at.row] ?? null;
 
 /** A row's value in words, for a screen reader: the choice in force and every one it could be, or the value and where
  *  it comes from — what the dialog says in colour and position, said in order instead. */

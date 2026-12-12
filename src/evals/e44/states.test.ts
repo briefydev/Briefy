@@ -201,8 +201,8 @@ describe('every herdr reference state against our own frame', () => {
         if (name === '11-modal') {
           const text = got.map((row) => row.map((cell) => cell.ch).join(''));
           // At 80x24 the list is windowed round the bar, and the Work tab's last rows stand below it.
-          expect(text.some((line) => /Fast mode +ask {3}yes {3}no/u.test(line))).toBe(true);
-          if (cols === 120) expect(text.some((line) => /Planned work budget +\$20/u.test(line)) && text.some((line) => /Daily budget +\$50/u.test(line))).toBe(true);
+          expect(text.some((line) => /Suggest next message +on {3}off/u.test(line))).toBe(true);
+          if (cols === 120) expect(text.some((line) => /Fast mode +ask {3}on {3}off/u.test(line)) && text.some((line) => /Planned work budget +\$20/u.test(line)) && text.some((line) => /Daily budget +\$50/u.test(line))).toBe(true);
           const focusedAt = text.findIndex((line) => line.includes('❯ Mode'));
           expect(focusedAt).toBeGreaterThanOrEqual(0);
           const focused = text[focusedAt] ?? '';

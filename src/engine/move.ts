@@ -50,6 +50,10 @@ const arrived = (st: State, folder: string, place: Place | undefined): Kept => {
   };
 };
 
+/** **The settings dialog's "This window" switches hold until the window closes** (2026-12-12): a move to another
+ *  project or a reconnect rebuilt them, and a window set still moved again. */
+const windowSwitches = (ui: Ui): Partial<Ui> => ({ motion: ui.motion, details: ui.details, mouse: ui.mouse, ...(ui.wheelRows === undefined ? {} : { wheelRows: ui.wheelRows }), ...(ui.wheelBoost === undefined ? {} : { wheelBoost: ui.wheelBoost }) });
+
 /** A session's two moves, over its state: `get` reads it, `put` is the state the move lands. */
 export const movesOf = (props: ClientProps, get: () => State, put: (next: State) => void, frame: () => FrameInput): Pick<Session, 'reattach' | 'restore'> => {
   /** `asked`: the daemon's answer to a move already drawn from what the folder kept (`switch.ts`). On the folder on
@@ -66,7 +70,7 @@ export const movesOf = (props: ClientProps, get: () => State, put: (next: State)
     const kept = same ? stayed(st, frame()) : arrived(st, folder, place);
     const fresh = same && o.asked !== true;
     const extra = fresh ? { ...kept.extra, diff: null, boardReads: {} } : kept.extra;
-    put({ ...st, attached_seq: o.asked === true && same ? st.attached_seq : st.attached_seq + 1, attached: room.attached, places, screen: room.screen, tree: room.tree, watched: room.watched, editor: place?.editor ?? emptyEditor(), aside: null, transcript: emptyTranscript(), ui: { ...ui, cockpitAt: sizedAt(cockpitAt, o.sizes), ...placeUi(ui.cockpit, place, o.sizes, room.tree), picking, pick, pickFor, tour, ...kept.ui }, extra: { ...extra, fronts: o.fronts }, review: null, repo: kept.repo, paged: null });
+    put({ ...st, attached_seq: o.asked === true && same ? st.attached_seq : st.attached_seq + 1, attached: room.attached, places, screen: room.screen, tree: room.tree, watched: room.watched, editor: place?.editor ?? emptyEditor(), aside: null, transcript: emptyTranscript(), ui: { ...ui, cockpitAt: sizedAt(cockpitAt, o.sizes), ...placeUi(ui.cockpit, place, o.sizes, room.tree), picking, pick, pickFor, tour, ...kept.ui, ...windowSwitches(st.ui) }, extra: { ...extra, fronts: o.fronts }, review: null, repo: kept.repo, paged: null });
   };
   return {
     reattach: (a, o = {}) => {

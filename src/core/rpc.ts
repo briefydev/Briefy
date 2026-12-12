@@ -425,6 +425,8 @@ export const settingsView = z.object({
   maskedLogins: z.number().default(0),
   /** Briefy holds a ChatGPT plan (task row 106, `providers/chatgpt-plan.ts`) — asked without opening it; `/chatgpt` says whose. */
   chatgpt: z.boolean().default(false),
+  /** The features switched off (`/settings films|phone|files off`, `config.ts featureOn`). */
+  off: z.array(z.string()).default([]),
   nativeCodex: z.object({ enabled: z.boolean(), stopAt: z.number().nullable(), noticeChoice: z.string(), command: z.string(), usage: nativeUsageSchema.nullable() }).optional(),
   /** Your own API keys (task row 109): name, on or off, and where each comes from — never a key. Absent from an older daemon. */
   keys: z.array(keyRow).optional(),
@@ -442,7 +444,7 @@ export const settingsView = z.object({
   /** Each CLI you can drive here, by name, and where it stands on a login (sign in on the fly): information only — the
    *  `+` form signs it in as it opens. */
   drives: z.array(z.object({ name: z.string(), login: z.enum(['ready', 'signs-in', 'key']), plan: z.string().optional() })).default([]),
-  about: z.object({ version: z.string(), build: z.string(), bootAt: z.number(), home: z.string(), jail: z.string(), latest: z.string(), checkedAt: z.number().default(0), checks: z.boolean() }),
+  about: z.object({ version: z.string(), build: z.string(), bootAt: z.number(), home: z.string(), jail: z.string(), latest: z.string(), checkedAt: z.number().default(0), checks: z.boolean(), /** `update.auto`: a found release installs itself. */ auto: z.boolean().default(true), /** The config file's fields that could not be read, each at its default (`config.ts unreadFields`). */ skipped: z.array(z.string()).default([]) }),
 });
 export type SettingsView = z.infer<typeof settingsView>;
 /** `settings.set`: one settings line, run as the command it is and never as a turn (`harness/settings-handlers.ts`). */
