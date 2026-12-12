@@ -5,7 +5,7 @@ import { chmodSync, rmSync } from 'node:fs';
 import { chmod, mkdir, rm } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
-import { nearestExisting, paths, socketTooLong } from '../core/paths.js';
+import { nearestExisting, paths, socketTooLong, toolHome } from '../core/paths.js';
 import { attempt } from '../core/result.js';
 import { real, realBeside, realFolders } from './jail-paths.js';
 import type { Jail } from './jail.js';
@@ -51,7 +51,7 @@ export const goalFilesIn = (files: GoalFiles | undefined, taskId: string | null)
  *  are written there and kept warm between tasks: their defaults under the person's home are outside the jail's writable
  *  places (go-http, 2026-12-05: `go test` failed at setup), and a program put in `~/.bun/bin` would run outside the jail
  *  later. The real home stays read-only, so settings kept there for these tools (a company Go proxy) are not read. */
-const toolHomeEnv = (home: string = paths.toolHome): Record<string, string> => ({
+const toolHomeEnv = (home: string = toolHome()): Record<string, string> => ({
   GOPATH: join(home, 'go'), GOMODCACHE: join(home, 'go', 'pkg', 'mod'), GOCACHE: join(home, 'go-build'), CARGO_HOME: join(home, 'cargo'),
   PIP_CACHE_DIR: join(home, 'pip'), UV_CACHE_DIR: join(home, 'uv'), BUN_INSTALL_CACHE_DIR: join(home, 'bun'), YARN_GLOBAL_FOLDER: join(home, 'yarn'),
 });
@@ -116,7 +116,7 @@ export const createScratches = (rootPath?: string): Scratches => {
       const { dir, leased } = scratchOf(checkout, { root: rootPath }), root = dirname(dir);
       realFolders(root, dir);
       // The tool home a jail opens is there before the jail is built: one that never existed would be left closed.
-      realFolders(paths.home, paths.toolHome);
+      realFolders(paths.home, toolHome());
       // A lease's own scratch is the host's, made private there: the jail refuses it a mode change.
       if (!leased) chmodSync(root, PRIVATE);
       chmodSync(dir, PRIVATE);

@@ -114,11 +114,6 @@ export const paths = {
   answers: join(HOME_DIR, 'answers'),
   /** Turn capabilities for outside CLIs' MCP bridges. Hidden even when a jail opens a parent directory. */
   toolOwners: join(HOME_DIR, 'tool-owners'),
-  /** Briefy's one tool home: what jailed commands' package managers and build tools write, kept between tasks (`scratch.ts toolHomeEnv`).
-   *  Read through `home`, so it is always made beneath it (`scratch.ts`), wherever a test puts the home. */
-  get toolHome(): string {
-    return join(paths.home, 'tool-home');
-  },
   config: join(HOME_DIR, 'config.json'),
   /** Keys rebound (`ui/keymap-config.ts`): read by the client at start. */
   keys: join(HOME_DIR, 'keys.json'),
@@ -128,3 +123,8 @@ export const paths = {
    *  different one (§5). Never leaves the machine and never travels in a brief — only what it signs does. */
   installKey: join(HOME_DIR, 'install.key'),
 } as const;
+
+/** Briefy's one tool home: what jailed commands' package managers and build tools write, kept between tasks
+ *  (`scratch.ts toolHomeEnv`). Read through `paths.home` when asked, so it is always beneath the home a test moved it to;
+ *  a function, not a getter on `paths`, so a test that saves and puts back `paths` can write every field of it. */
+export const toolHome = (): string => join(paths.home, 'tool-home');

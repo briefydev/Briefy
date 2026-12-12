@@ -13,7 +13,7 @@ import { closed, heldDoors, holding } from './egress-fixture.js';
 import { insideJail, onHost } from './jail-fixture.js';
 import { createScratches } from './scratch.js';
 import { jailFor, jailForCheckout, jailSpecOf } from './jail.js';
-import { paths } from '../core/paths.js';
+import { paths, toolHome } from '../core/paths.js';
 import { JAILED, SOCKET_SCRATCH, socketScratch } from './jail-backend.js';
 import { testRoot } from '../../vitest.config.js';
 import { sbNet } from './jail-net.js';
@@ -112,7 +112,7 @@ const resetProbes = (): void => {
 /** The tool home's settings as a wrapped line passes them (`scratch.ts toolHomeEnv`): Go, Cargo, pip, uv, bun and yarn
  *  write Briefy's one tool home, never the person's. */
 const toolArgs = (): readonly string[] => {
-  const home = paths.toolHome;
+  const home = toolHome();
   return [`GOPATH=${join(home, 'go')}`, `GOMODCACHE=${join(home, 'go', 'pkg', 'mod')}`, `GOCACHE=${join(home, 'go-build')}`, `CARGO_HOME=${join(home, 'cargo')}`,
     `PIP_CACHE_DIR=${join(home, 'pip')}`, `UV_CACHE_DIR=${join(home, 'uv')}`, `BUN_INSTALL_CACHE_DIR=${join(home, 'bun')}`, `YARN_GLOBAL_FOLDER=${join(home, 'yarn')}`];
 };
@@ -261,7 +261,7 @@ describe('worker environment', () => {
       for (const boundary of [jail, jail.forChecks(), jail.forCli([])]) {
         const env = spawnEnv({ port: 1, jail: boundary, egress: { TMPDIR: '/wrong' } });
         expect([env['TMPDIR'], env['TMP'], env['TEMP']]).toEqual([scratch, scratch, scratch]);
-        expect([env['BRIEFY_SOCKET_SCRATCH'], env['GOCACHE']]).toEqual([scratch, join(paths.toolHome, 'go-build')]);
+        expect([env['BRIEFY_SOCKET_SCRATCH'], env['GOCACHE']]).toEqual([scratch, join(toolHome(), 'go-build')]);
         const wrapped = boundary.wrap('/bin/true', []);
         expect(wrapped.args.slice(-13)).toEqual([`TMPDIR=${scratch}`, `TMP=${scratch}`, `TEMP=${scratch}`, `BRIEFY_SOCKET_SCRATCH=${scratch}`, ...toolArgs(), '/bin/true']);
       }
