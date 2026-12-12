@@ -311,8 +311,9 @@ const workerArguments = (options: SdkOptions, mcp: Readonly<Record<string, unkno
 const binaryQuery = (o: SpawnOptions, options: SdkOptions, inbox: Channel<SDKUserMessage>): ReturnType<typeof claudeWorkerQuery> => {
   const bridge = workerMcpBridge(o);
   return claudeWorkerQuery(inbox, (observer) => {
-    const driver = claudeBinaryDriver({ cwd: o.cwd, ...(o.resume === undefined ? {} : { resume: o.resume }), controls: claudeControls(options), observer }, claudeWorkerTransport(options));
-    return { ...driver, ready: bridge.open().then((mcp) => driver.open((id) => workerArguments(options, mcp, id, o.packs ?? []))), closed: bridge.close };
+    const controls = { ...claudeControls(options), ...(bridge.mcp === undefined ? {} : { mcp: bridge.mcp }) };
+    const driver = claudeBinaryDriver({ cwd: o.cwd, ...(o.resume === undefined ? {} : { resume: o.resume }), controls, observer }, claudeWorkerTransport(options));
+    return { ...driver, ready: driver.open((id) => workerArguments(options, bridge.servers, id, o.packs ?? [])), closed: bridge.close };
   });
 };
 

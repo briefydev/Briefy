@@ -39,3 +39,8 @@ export const browserReplySchema = z.object({
 });
 export type BrowserReply = z.infer<typeof browserReplySchema>;
 
+/** A worker tool's answer as the MCP result it already is, images included; anything else says so as an error. */
+export const mcpResult = (value: unknown): Record<string, unknown> => {
+  const parsed = browserReplySchema.safeParse(value);
+  return parsed.success ? parsed.data : { isError: true, content: [{ type: 'text', text: 'worker tool returned an invalid MCP result' }] };
+};

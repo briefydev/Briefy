@@ -295,8 +295,6 @@ export type SpawnOptions = {
   /** Register on the existing MCP door; the pool binds and revokes this worker's task lease. */
   readonly toolBridge?: Pick<ToolBridge, 'register'>;
   readonly cwd: string;
-  /** The originating project's settings key, distinct from this worker's checkout. */
-  readonly projectFolder?: string;
   readonly mode: Mode;
   readonly bus: EventBus;
   /** `signal`: the vendor stopped waiting on this call — its turn was interrupted under the card, and its client

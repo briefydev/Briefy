@@ -20,6 +20,8 @@ export type ToolLease = {
   readonly owner: string;
   readonly bind: (task: string) => void;
   readonly close: () => void;
+  /** A call from the worker's own CLI link (2026-12-12): the door's checks — bound to its task, not closed — in-process. */
+  readonly call: (name: string, input: unknown, signal?: AbortSignal) => Promise<Result<unknown, string>>;
 };
 export type ToolBridge = {
   readonly register: (tools: readonly ToolSpec[], dispatch: Dispatch) => ToolLease;
@@ -55,10 +57,15 @@ export const createToolBridge = (folder: string): ToolBridge => {
       const owner = randomBytes(OWNER_BYTES).toString('hex');
       let task: string | null = null;
       let closed = false;
-      owners.set(owner, createFrontTools({ tools, dispatch, folder, mcpResults: true, turn: () => closed || task === null ? null : { id: task, owner } }));
+      const front = createFrontTools({ tools, dispatch, folder, mcpResults: true, turn: () => closed || task === null ? null : { id: task, owner } });
+      owners.set(owner, front);
       const close = (): void => { closed = true; owners.delete(owner); };
       return {
         owner, close,
+        call: (name, input, signal) => {
+          const turn = front.tools(owner).turn;
+          return turn === null ? Promise.resolve(err('this worker’s tools are not bound to a running task')) : front.callTool({ action: 'call', owner, turn, name, input }, signal);
+        },
         bind: (id) => {
           if (closed) throw new Error('this worker tool lease has ended');
           if (id.trim() === '' || (task !== null && task !== id)) {
