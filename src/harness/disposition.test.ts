@@ -224,6 +224,11 @@ describe('what a restart picks up again', () => {
     recording(store).bus.forRepo(cwd).emit({ type: 'task.reviewed', taskId: id, reviewTaskId: '', adapter: 'raw-openai', blockers: 0, blocking: 0, fixTaskId: '', findings: [] });
     return id;
   };
+  /** A fresh store and a one-file repo, and finished work in it that a review cleared. */
+  const finishedAt = async (): Promise<{ readonly store: Store; readonly cwd: string; readonly id: string }> => {
+    const store = freshStore(), cwd = await fixtureRepo({ 'README.md': 'base\n' }, 'base');
+    return { store, cwd, id: await finishedReviewed(store, cwd) };
+  };
   // A must-fix sent back into the task's session, and the daemon stopped: the restart decides the work again — taken
   // once that round changed nothing, never while it is still owed (the review of PR #27, 2026-12-10). A must-fix past its
   // one retry is taken too, and a take whose merge throws says so on the row: it was silent, its must-fix a note.
@@ -232,8 +237,7 @@ describe('what a restart picks up again', () => {
     { what: 'its round is still owed', said: 'review feedback pending for task #1 — continuing in its saved session', merges: 0, inSession: true },
     { what: 'its retry is over and its merge throws', said: 'finished', merges: 1, after: 'not taken — the merge crashed' },
   ])('decides again on a restart work whose must-fix went into its session: $what', async (c) => {
-    const store = freshStore(), cwd = await fixtureRepo({ 'README.md': 'base\n' }, 'base');
-    const id = await finishedReviewed(store, cwd);
+    const { store, cwd, id } = await finishedAt();
     const upTo = gitSync(cwd, ['rev-parse', 'task/finished']).trim();
     store.updateTask(id, { lastAction: c.said, review: { state: 'reviewed', blocking: 1, other: 0, confidence: null, upTo }, reviewFindings: JSON.stringify([{ path: 'a.ts', line: 1, severity: 'must-fix', claim: 'x' }]) });
     recording(store).bus.forRepo(cwd).emit({ type: 'task.reviewed', taskId: id, reviewTaskId: '', adapter: 'raw-openai', blockers: 1, blocking: 1, fixTaskId: '', ...(c.inSession === true ? { inSession: true } : {}), findings: [] });
@@ -310,8 +314,7 @@ describe('what a restart picks up again', () => {
 
   // Never stall (wave 1): an unattended take your unsaved changes held is made again by itself once your checkout changes.
   it('takes again what your unsaved changes held, once your checkout changes', async () => {
-    const store = freshStore(), cwd = await fixtureRepo({ 'README.md': 'base\n' }, 'base');
-    const id = await finishedReviewed(store, cwd);
+    const { store, cwd, id } = await finishedAt();
     writeFileSync(join(cwd, 'README.md'), 'mine\n');
     const said = `README.md is uncommitted in your checkout, and merging task #${id} would land on top of it — ${mergeCard.ONCE_CLEAN}`;
     const merge = vi.fn((): ReturnType<DispositionOptions['merge']> => Promise.resolve(ok('merged'))).mockResolvedValueOnce(err(said));

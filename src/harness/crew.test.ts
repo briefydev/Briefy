@@ -84,7 +84,8 @@ describe('a task you stopped', () => {
     expect(inCrew(store)).toEqual(['1', '3', '4']);
   });
 
-  const blockedBehind = async (summary: string): Promise<number | undefined> => {
+  /** #2 of a two-task goal once #1 failed with `summary`, when its row reads `settled`. */
+  const behind = async (summary: string, settled: string): Promise<{ state: string; dismissedAt: number } | undefined> => {
     const { h, started, goals } = goalRunnerOn(bootHarness(), { plan: '{"tasks":[{"line":"add the auth middleware","depends_on":[]},{"line":"add the login route","depends_on":[0]}]}', answer: 'y' });
     goals.plan('add auth to the api');
     await vi.waitFor(() => {
@@ -97,14 +98,15 @@ describe('a task you stopped', () => {
       return rows.ok ? rows.value.find((r) => r.id === '2') : undefined;
     };
     await vi.waitFor(() => {
-      expect(second()?.state).toBe('blocked');
+      expect(second()?.state).toBe(settled);
     }, { timeout: 15_000 });
     goals.stop();
-    return second()?.dismissedAt;
+    return second();
   };
 
-  it('takes the task its goal blocks behind it off the board the moment it is blocked', async () => {
-    expect(await blockedBehind(STOPPED)).toBeGreaterThan(0);
-    expect(await blockedBehind('worker gave up')).toBe(0);
+  it('takes the task behind one you stopped off the board the moment it is blocked, and starts the one behind a task that failed on its own', async () => {
+    expect((await behind(STOPPED, 'blocked'))?.dismissedAt).toBeGreaterThan(0);
+    // One that failed on its own holds nothing: the follower starts without it, told so (`goal-waits.ts startsWithout`).
+    expect(await behind('worker gave up', 'queued')).toMatchObject({ dismissedAt: 0 });
   });
 });
