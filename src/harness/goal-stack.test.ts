@@ -23,12 +23,8 @@ import { waitsOn } from './goal-block.js';
 import { KILL } from '../core/budgets.js';
 import { goOnWithout } from '../core/words.js';
 import { ownerPaused } from './park.js';
-import { approveGoal, approvedGoalDone } from './accepted-goal-fixture.js';
+import { approveGoal, approvedGoalDone, startedAre } from './accepted-goal-fixture.js';
 import { createBus } from '../core/events.js';
-
-/** Waits until the runner has started exactly `ids`, in order. */
-const startedAre = (s: { readonly started: readonly { readonly taskId: string }[] }, ids: readonly string[]): Promise<void> =>
-  vi.waitFor(() => { expect(s.started.map((r) => r.taskId)).toEqual(ids); });
 
 const GOAL_BRANCH = 'goal/add-coupon-engine';
 
