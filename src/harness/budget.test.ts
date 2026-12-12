@@ -238,13 +238,14 @@ describe('the task token budget', () => {
       const head = gitIn(b.repo, ['rev-parse', source.branch]);
       expect(next).toMatchObject({ goalId: null, base: head });
       // Filed is not enough: nothing else starts a row of no goal, so the rest must be started where it is filed.
+      // Its start cuts a checkout from the commit it carries on first, which can pass vitest's 1 s default wait.
       const continuationBranch = await vi.waitFor(() => {
         const starts = seen.filter((e) => e.type === 'task.started' && e.taskId === next.id);
         expect(starts).toHaveLength(1);
         const row = rowOf(b, next.id);
         if (!row?.branch) throw new Error('missing continuation task branch');
         return row.branch;
-      });
+      }, { timeout: 15_000 });
       expect(next.brief).toContain('the rest of it');
       expect(next.brief).toContain('preserve the public interface');
       expect(next.brief).toContain('Carries on task #1');
