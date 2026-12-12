@@ -3,7 +3,7 @@
 import { nativePickerNotice } from '../providers/front.js';
 import { whyOf } from './why.js';
 import { relayUp } from './relay-reach.js';
-import { DECLARATION, declaredChecks, declaredPolicy, detectedIn } from './checks.js';
+import { DECLARATION, declaredChecks, declaredPolicy } from './checks.js';
 import { grantState } from '../memory/grants.js';
 import { basename, join } from 'node:path';
 import { compileMemory } from '../memory/compile.js';
@@ -194,7 +194,7 @@ const handlers = new Map<string, Handler>([['front.tools', frontToolsHandler(b)]
   handlers.set('checks.get', () =>
     inRepo(async (root) => {
       const declared = await declaredChecks(root, '');
-      return ok({ path: join(root, DECLARATION), source: declared.source, note: declared.note, declared: declared.source === 'declared' ? [...declared.checks] : [], detected: [...(await detectedIn(root, ''))], policy: await declaredPolicy(root) });
+      return ok({ path: join(root, DECLARATION), source: declared.source, note: declared.note, declared: [...declared.checks], policy: await declaredPolicy(root) });
     }),
   );
   handlers.set('task.review', (params) => {

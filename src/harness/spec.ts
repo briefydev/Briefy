@@ -72,8 +72,8 @@ export type Spec = {
    *  task was filed with, so the scope wins — and a requirement that vanishes without a word is how a spec comes
    *  to mean two things. Empty for every task whose scope forbids nothing, which is most of them. */
   readonly dropped: readonly string[];
-  /** Whether this repo has a test runner (`runsTests`) **and this task writes code for it to run**, so the
-   *  acceptance checks are written as failing tests first — and a tester writes them (`tester.ts`). */
+  /** Whether this repo declares checks **and this task writes code for them to run**, so the acceptance checks are
+   *  written as failing tests first — and a tester writes them (`tester.ts`). */
   readonly testsFirst: boolean;
   /** The tester's existing handoff, where it already wrote the tests; never reset on a carried spec. */
   readonly testsNote?: string;
@@ -424,14 +424,6 @@ export type SpecInput = {
   readonly tests?: TestsMode | undefined;
 };
 
-/** A check that runs tests — not a linter, a type check or a shell command — by the words the ecosystems themselves
- *  use, in its name or its command. It is what a failing test can be written *for*: a repo whose only checks are
- *  shell commands has nothing to write one in, so its task gets no tests-first line and no tester (P10). */
-const TEST_RUNNER = /\b(?:test|tests|pytest|jest|vitest|mocha|rspec|phpunit)\b/iu;
-/** The shell's own `test` and `[`: a command that *starts* with one is a condition, not a runner (`test -f x`). */
-const SHELL_TEST = /^\s*(?:test|\[)\s/u;
-export const runsTests = (c: DeclaredCheck): boolean => !SHELL_TEST.test(c.run) && TEST_RUNNER.test(`${c.name} ${c.run}`);
-
 /** The tests-first line once the tests exist (P10): the builder is told where they are and that they are not its to
  *  change, instead of to write them — in the spec, so a rotation's fresh brief says it as well as the first one. */
 export const testsWritten = (brief: string, note: string): string =>
@@ -455,7 +447,7 @@ export const floorSpec = (o: SpecInput, carried: readonly Acceptance[] = []): Sp
     // **And no tester for them either** (T59 row 1): the leg reads this one field (`tester.ts linesForTester`),
     // so a task whose object is a test file is not handed to a tester to have its tests written for it — and none
     // at all where the owner's `/tests` word says so (task row 60): `off` writes no `Tests first:` line anywhere.
-    testsFirst: o.size !== 'trivial' && writesCode(shape) && o.checks.some(runsTests) && testsFor(o.tests ?? 'on', o.size),
+    testsFirst: o.size !== 'trivial' && writesCode(shape) && o.checks.length > 0 && testsFor(o.tests ?? 'on', o.size),
   }, o.mode);
 };
 

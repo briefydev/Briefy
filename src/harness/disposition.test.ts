@@ -540,7 +540,7 @@ describe('a verdict no check ran', () => {
     const s = await fullAuto(null);
     const id = filedTask(s.h, 'the work, no checks anywhere', { state: 'done', branch: 'briefy/task-none', adapter: 'codex', model: 'm1', landsOn: 'main' });
     s.h.bus.emit({ type: 'task.verified', taskId: id, passed: true, ungated: true, checks: [] });
-    expect(await takenClear(s, id)).toEqual(['nothing mechanical vouches for this diff: main has no checks yet — .briefy.json declares none and none can be detected; declare one and finished work merges itself', []]);
+    expect(await takenClear(s, id)).toEqual(['nothing mechanical vouches for this diff: main has no checks yet — .briefy.json declares none; declare one and finished work merges itself', []]);
   });
 
   // The read of the second build: where only the checks the task's own `.briefy.json` added ran, the hold said "no checks

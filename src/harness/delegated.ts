@@ -24,7 +24,7 @@ import { briefyMade, lineUndone, madeNamed } from './made-project.js';
 import { finderWords, newProjectName } from '../core/project-place.js';
 import { repoKey } from '../core/same-path.js';
 import { inForce } from './shadow.js';
-import { declaredChecks, refreshChecks } from './checks.js';
+import { declaredChecks } from './checks.js';
 import { WAITS_FOR_START } from '../core/words.js';
 import { alreadyFiled, fileTask } from './identity.js';
 import { compileMemory } from '../memory/compile.js';
@@ -149,32 +149,15 @@ const parked = (o: Filing, intent: Intent, task: { readonly id: string; readonly
 };
 
 /** The contract a task is judged by is read at the commit it forks from — the verifier reads it there, never from
- *  the branch (checks.ts), so a worker cannot supply it from inside its own task. A repo with nothing declared and
- *  nothing detected used to park the task behind a card asking whether briefy might write the file; the owner, twice:
- *  "briefy should take care of all these things", then "why is it asking me". Then briefy wrote and committed
- *  `{"checks": []}` itself, onto the person's branch under their name (row 41, 2026-10-01): a commit nobody asked
- *  for, and a file that told every teammate who cloned the repo that nothing gates it. **Nothing to run is said, never
- *  written**: no card and no commit, and the task is said `ungated` where it is (a `declared` alert: the row now, the
- *  room's C2 pair, R29). Only a declaration that exists and does not parse is theirs to fix, so only that parks. */
-/** **A task no check gates, said in plain words** (the glass chat, 2026-10-14: "ungated · no checks — nothing here to run,
- *  so commit and summary are the gate" read as jargon on its card). What the markers asked for and this machine cannot
- *  run is named; the commit and its summary are what the review reads either way. */
-const noChecks = (unrun: readonly string[]): string => `${unrun.length === 0 ? 'no checks in this repo' : `no checks ran · ${unrun.join('; ')}`} · its commit and summary are reviewed`;
-
+ *  the branch (checks.ts), so a worker cannot supply it from inside its own task. **Nothing declared is said, never
+ *  written** (row 41, 2026-10-01): no card and no commit — Briefy once committed `{"checks": []}` onto the person's
+ *  branch under their name — and the task is said `ungated` where it is (a `declared` alert: the row now, the room's C2
+ *  pair, R29), with the note that says how to declare checks. Only a declaration that exists and does not parse is
+ *  theirs to fix, so only that parks. */
 const contracted = async (o: Filing, taskId: string): Promise<Result<Fork['start'], string>> => {
   const checks = await declaredChecks(o.cwd, '');
   if (checks.source === 'malformed') return err(`${checks.note}: fix it and commit it`);
-  if (checks.source === 'none') saidOnRow(o, taskId, noChecks(checks.unrun ?? []), 'declared');
-  // **A declaration of none is re-read against the repo as it is now** (T70): a folder that had nothing to run
-  // when briefy first wrote it one, and has a test script today, is gated by it from this task on rather than for
-  // ever by that empty note. Said on the row, and the task forks from the commit it made, so this task is the first
-  // one the new gate holds.
-  const refreshed = checks.source === 'declared' ? await refreshChecks(o.cwd) : ok(null);
-  if (!refreshed.ok) return err(refreshed.error);
-  if (refreshed.value !== null) {
-    saidOnRow(o, taskId, refreshed.value.note, 'declared');
-    return ok({ from: refreshed.value.sha });
-  }
+  if (checks.source === 'none') saidOnRow(o, taskId, checks.note, 'declared');
   const identity = await ensureCommitIdentity(o.cwd);
   return identity.ok ? ok({}) : err(`${IDENTITY_FAILED}: ${identity.error.message}`);
 };

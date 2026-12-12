@@ -33,7 +33,6 @@ import { causeOf } from './cause.js';
 import { caseNames, casesIn, importsOf, inSource, JS, testAliases } from './cases.js';
 import { declarationOf } from './checks.js';
 import { ratchetOf } from './declared-ratchet.js';
-import { denoTests } from './detect.js';
 import { bothInsertions } from './docs-append.js';
 import { hostsIn } from './hosts.js';
 import { carriedFor, phrase } from './learned.js';
@@ -160,7 +159,6 @@ const READERS: Readonly<Record<string, readonly [Read, Shapes]>> = {
   'ranNothing (what a check printed)': [(stdout) => ranNothing({ exit: 0, stdout, stderr: '' }), { 'ignored tests on one line, a return': (n) => `test result: ok. 0 passed; 0 failed;\n${fill('test a ... ignored', n)}\r` }],
   'causeOf (why a task failed)': [causeOf, { 'reports and no reason': (n) => fill('no report ', n) }],
   'FOLDER_ACCESS (a room’s opening screen)': [(screen) => FOLDER_ACCESS.screen.test(screen), { 'the heading and no choice': (n) => fill('Folder access ', n) }],
-  'denoTests (a deno.json a worker wrote)': [denoTests, { 'task tables that never close': (n) => fill('"tasks": {\n', n) }],
   'hunksOf (a diff of a worker’s branch)': [hunksOf, { 'one long hunk': (n) => `@@ -0,0 +1,${String(n)} @@\n${fill('+a\n', n)}` }],
   'without (the lines a tester took out)': [lost, { 'distinct lines': (n) => Array.from({ length: Math.ceil(n / 8) }, (_, i) => `l${String(i)}`).join('\n') }],
   'scanSource (a file the repo map reads)': [

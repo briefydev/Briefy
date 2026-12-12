@@ -35,7 +35,7 @@ import type { Next, Refusals } from './recourse.js';
 import { salvaged } from './salvage.js';
 import { earsLine, parseSpec, splitSpec } from './spec.js';
 import { TESTER_LEG } from './spend.js';
-import { handTo, keptClean, linesForTester, othersIn, placementOf, say, testerFor, testerRules } from './tester.js';
+import { handTo, keptClean, linesForTester, placementOf, runnersIn, say, testerFor, testerRules } from './tester.js';
 import { hostOf } from './brief.js';
 import { changedIn, endsOf, testedRange } from './verify.js';
 
@@ -156,7 +156,7 @@ const disputed = async (o: TaskRunnerOptions, p: Progress, d: Dispute, l: Refusa
   let { on } = at;
   const cwd = p.lease.worktree.path;
   say(o, p.taskId, `tester: the builder disputes ${files.join(', ')} — back to the tester, once`);
-  const others = othersIn((await declaredChecks(cwd, p.lease.worktree.base)).checks);
+  const others = runnersIn((await declaredChecks(cwd, p.lease.worktree.base)).checks);
   const ran = await leg(o, on, { input: disputeBrief(on, files, d.conflict, others), onAlert: () => undefined });
   on = ran.on;
   const said = settled(ran);

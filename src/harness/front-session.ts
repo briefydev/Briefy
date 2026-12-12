@@ -304,6 +304,7 @@ const shared = (s: Session, { turnId, kind, input, from, content, images, signal
   },
   dispatcher: s.dispatcher,
   bus: s.o.bus,
+  cwd: s.o.cwd,
 });
 
 /** What a call on the front's session spent, kept as the front's: a turn's, and a closing thread's account — under the

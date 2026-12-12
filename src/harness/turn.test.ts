@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { EventBus, Stamped } from '../core/events.js';
 import { EMPTY_USAGE, type ChatRequest, type Provider, type ReplayBlock, type StreamEvent, type Usage } from '../providers/types.js';
@@ -13,6 +13,7 @@ import { unfinished } from './turn-ending.js';
 import type { Probe } from './kept-facts.js';
 import { madeLines } from './made-here.js';
 import { askedOf, mismatchOf, receiptLine } from './turn-checked.js';
+import * as checks from './checks.js';
 
 /** Round 1 calls `recall`, round 2 answers with the result — the shape of every tool-using chat turn. */
 const fakeProvider = (): Provider => {
@@ -504,9 +505,14 @@ describe('a turn ends with a receipt of what Briefy itself checked', () => {
     },
     close: () => Promise.resolve(),
   });
-  const doneOf = async (provider: (bus: EventBus) => Provider, input: string): Promise<Stamped | undefined> => {
+  /** The folder declares these checks: a shell line holding one of their commands is a test run. */
+  const DECLARED = ['npm test', 'npx vitest run', 'cargo test'].map((run) => ({ name: run, run }));
+  const doneOf = async (provider: (bus: EventBus) => Provider, input: string, declared = DECLARED): Promise<Stamped | undefined> => {
     const { bus, events, dispatcher } = stand();
-    await runTurn({ turnId: 't1', kind: 'chat', input, provider: provider(bus), request: { model: 'm', prefix: '', tools: [], maxOutputTokens: 100, effort: 'none' }, history: [], dispatcher, bus });
+    const read = vi.spyOn(checks, 'declaredChecks').mockResolvedValue({ checks: declared, source: 'declared', note: '' });
+    try {
+      await runTurn({ turnId: 't1', kind: 'chat', input, provider: provider(bus), request: { model: 'm', prefix: '', tools: [], maxOutputTokens: 100, effort: 'none' }, history: [], dispatcher, bus, cwd: '/repo' });
+    } finally { read.mockRestore(); }
     return events.find((e) => e.type === 'turn.done');
   };
   const edit: Step = { name: 'edit', input: { path: 'src/app.ts' }, output: { added: 3, removed: 1 } };
@@ -521,6 +527,8 @@ describe('a turn ends with a receipt of what Briefy itself checked', () => {
     const failing: Step = { name: 'shell', input: { command: 'npx vitest run' }, output: { error: 'exit 1\nTests 2 failed | 4 passed' } };
     expect(await doneOf(acting([failing, edit]), 'fix it')).toMatchObject({ receipt: 'not checked: no test ran after the last code change' });
     expect(await doneOf(acting([edit, failing]), 'fix it')).toMatchObject({ receipt: 'checked: tests failed' });
+    // Briefy guesses no test run from a line's words: where the folder declares no check, the line is no test run.
+    expect(await doneOf(acting([edit, failing]), 'fix it', [])).toMatchObject({ receipt: 'not checked: no test ran after the last code change' });
   });
 
   it('says no number of tests: a runner that prints several counts is not guessed at', async () => {

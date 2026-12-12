@@ -27,7 +27,7 @@ import { asAdapterId, collide, identityOf, splitIdentity } from '../workers/adap
 import type { Leased } from '../workers/pool.js';
 import { uncommittedWork } from '../workers/worktree.js';
 import { daemonGit } from '../workers/daemon-git.js';
-import { acceptanceOf, earsLine, parseSpec, runsTests, splitSpec, testsWritten, type Acceptance } from './spec.js';
+import { acceptanceOf, earsLine, parseSpec, splitSpec, testsWritten, type Acceptance } from './spec.js';
 import { checkLimitMs, declaredChecks, type DeclaredCheck } from './checks.js';
 import { testerWrote, testsAddedInSource } from './hollow.js';
 import { linesLost } from './base-lines.js';
@@ -58,19 +58,19 @@ export const linesForTester = (brief: string, mode: Mode): readonly Acceptance[]
  *  builder's reads it here, in the one spelling (R7). */
 export { TESTER_OPENING } from '../core/worker-instructions.js';
 
-/** **The tester's files pass the repo's other checks too** (the owner's plan, 2026-10-14, F6). The builder may not edit
- *  them, so a lint error inside one is a bar no build can clear: on the ladder, h-375b6056 ended in conflict on a test's
- *  `handed!(…)` after its dispute traded the `as` cast lint also bans for it. The declared checks that run no tests —
- *  lint, types — are named to the tester and to its dispute, in this one line. */
-export const keptClean = (others: readonly string[]): readonly string[] =>
-  others.length === 0 ? [] : ['', `The builder may not touch your files, so they must also pass this repo's other checks as they stand: run ${others.map((c) => `\`${c}\``).join(', ')} and fix what they say about your files before you commit.`];
+/** **The tester's files pass the repo's checks in every other way** (the owner's plan, 2026-10-14, F6). The builder may
+ *  not edit them, so a lint error inside one is a bar no build can clear: on the ladder, h-375b6056 ended in conflict on a
+ *  test's `handed!(…)` after its dispute traded the `as` cast lint also bans for it. Every declared check is named to the
+ *  tester and to its dispute, in this one line. */
+export const keptClean = (checks: readonly string[]): readonly string[] =>
+  checks.length === 0 ? [] : ['', `The builder may not touch your files, so they must pass this repo's checks in every other way: run ${checks.map((c) => `\`${c}\``).join(', ')} and fix anything they say about your files beyond the failures your tests are for, before you commit.`];
 
 /** The standing rules a tester's brief carries as the builder's does (`brief.ts standingRules`), after its first words
  *  and before the task, so they stay in the bytes every tester of this daemon shares. A tester commits, as a builder
  *  does. `host`: the machine and jail its lease was given (`brief.ts hostOf`); without one it is told to read them. */
 export const testerRules = (host: HostEvidence | undefined): readonly string[] => [...standingRules('implement', host), ''];
 
-/** `others`: the checks its files must also pass (`keptClean`); `host`: as `testerRules` reads it. */
+/** `others`: the checks its files must pass in every other way (`keptClean`); `host`: as `testerRules` reads it. */
 export const testerBrief = (task: string, lines: readonly Acceptance[], runner: string, { others = [], host }: { readonly others?: readonly string[]; readonly host?: HostEvidence } = {}): string =>
   [
     TESTER_OPENING,
@@ -224,9 +224,9 @@ const legsOf = async (o: TaskRunnerOptions, i: TesterInput, p: Progress, brief: 
  *  **The leg is not billed to the builder's runaway budget.** The watch's leg cap and token budget bound the build;
  *  counting the tester's leg there killed a live task at 3,081,175 tokens whose builder alone had spent 2,647,319
  *  (R27, 2026-09-13). What the tester cost is on the ledger and the row like any other leg's. */
-const write = async (o: TaskRunnerOptions, i: TesterInput, p: Progress, { lines, runners, others }: Writing): Promise<Written> => {
+const write = async (o: TaskRunnerOptions, i: TesterInput, p: Progress, { lines, runners }: Writing): Promise<Written> => {
   const { path, base } = p.lease.worktree;
-  const ran = await legsOf(o, i, p, testerBrief(splitSpec(p.line).line, lines, runners[0] ?? '', { others, host: hostOf(p.lease) }));
+  const ran = await legsOf(o, i, p, testerBrief(splitSpec(p.line).line, lines, runners.join(' · '), { others: runners, host: hostOf(p.lease) }));
   const { on } = ran;
   if (ran.stop !== undefined) return { p: on, files: [], inSource: [], left: [], stop: ran.stop };
   const tip = await headOf(path);
@@ -249,11 +249,11 @@ const notTaken = async (o: TaskRunnerOptions, p: Progress, bent: readonly string
 /** What the tests did at the tester's tip, with no build: failed, or passed and bind nothing new. */
 type Proof = { readonly red: boolean; readonly evidence: string };
 
-/** **The tester's tests must fail before the build** (§25.79 row 3). Each command that runs this repo's tests
- *  (`runnersFor`), once, at the tester's own tip, jailed and run exactly as the verifier runs it (`command`, R7),
- *  stopping at the first that fails. Null when the repo names no such command: no run, no claim either way.
+/** **The tester's tests must fail before the build** (§25.79 row 3). Each check this repo declares (`runnersIn`), once,
+ *  at the tester's own tip, jailed and run exactly as the verifier runs it (`command`, R7), stopping at the first red
+ *  exit. Null when the repo declares none: no run, no claim either way.
  *
- *  **The runner, never any acceptance command** (R20 review of this change). An expanded spec puts checks such as
+ *  **The declared checks, never any acceptance command** (R20 review of this change). An expanded spec puts checks such as
  *  `node -e …` or a `curl | grep` behind a line, and those fail on unbuilt code whatever the tests assert — so a
  *  vacuous test read as red, the builder was told "failing", and the digest said so.
  *
@@ -282,18 +282,12 @@ const proved = async (p: Progress, runners: readonly string[]): Promise<Proof | 
   return { red: false, evidence: `${runners.join(' · ')} passed with the tests in place and no build` };
 };
 
-/** The commands that run this repo's tests: the declared checks that do — the one reading of "runs tests" the spec
- *  already makes (R7). Never a line's own: a line names no command any more (`spec.ts`). */
-export const runnersIn = (declared: readonly DeclaredCheck[]): readonly string[] => [...new Set(declared.filter(runsTests).map((c) => c.run))];
+/** The commands of every check this repo declares, each once: what the tester runs, and what a red exit of proves its
+ *  tests bind. Never a line's own: a line names no command any more (`spec.ts`). */
+export const runnersIn = (declared: readonly DeclaredCheck[]): readonly string[] => [...new Set(declared.map((c) => c.run))];
 
-/** The declared checks that run no tests (lint, types): the ones the tester's files must pass as they are (F6). */
-export const othersIn = (declared: readonly DeclaredCheck[]): readonly string[] => [...new Set(declared.filter((c) => !runsTests(c)).map((c) => c.run))];
-
-/** This task's test runners and its other checks, from one reading of what the repo declares at the task's base. */
-const checksFor = async (p: Progress): Promise<Pick<Writing, 'runners' | 'others'>> => {
-  const { checks } = await declaredChecks(p.lease.worktree.path, p.lease.worktree.base);
-  return { runners: runnersIn(checks), others: othersIn(checks) };
-};
+/** This task's checks, from one reading of what the repo declares at the task's base. */
+const checksFor = async (p: Progress): Promise<Pick<Writing, 'runners'>> => ({ runners: runnersIn((await declaredChecks(p.lease.worktree.path, p.lease.worktree.base)).checks) });
 
 export const say = (o: TaskRunnerOptions, taskId: string, detail: string): void => {
   o.bus.emit({ type: 'task.alert', taskId, kind: 'declared', detail });
@@ -360,7 +354,7 @@ const sameMind = (o: TaskRunnerOptions, taskId: string, builder: Placement, test
 };
 
 /** The tester this task gets, the lines it writes from, and the commands that run them — or none. */
-type Writing = { readonly tester: Placement; readonly lines: readonly Acceptance[]; readonly runners: readonly string[]; readonly others: readonly string[] };
+type Writing = { readonly tester: Placement; readonly lines: readonly Acceptance[]; readonly runners: readonly string[] };
 
 /** **The owner's `/tests` word decides, not the dial** (task row 60): it was read when the spec was compiled, and a
  *  spec with no `Tests first:` line — `/tests off`, or `auto` on a task that is not large — has no lines for a tester,
