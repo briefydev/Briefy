@@ -5,7 +5,7 @@
 // Usage: bun scripts/rules-size.mts
 import { rulesLines } from './rules-lines.mjs';
 
-const CEILING = 81_048;
+const CEILING = 80_568;
 
 const lines = rulesLines();
 const said = (n: number): string => n.toLocaleString('en-US');

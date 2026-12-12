@@ -5,8 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { tempDir } from '../workers/fixture.js';
 import { onHost, ranAlone } from '../workers/jail-fixture.js';
-import { openStore } from './store.js';
-import { sizedIn } from '../harness/estimate.js';
+import { openStore, taskRows } from './store.js';
 
 /** Tasks each process adds, one after another. */
 const EACH = 40;
@@ -27,34 +26,28 @@ const ADDS = `
 `;
 
 describe('task ids', () => {
-  it('sizes from full lazy briefs through the one row reader, following writes, moves and deletes', async () => {
+  it('reads full lazy briefs through the one row reader, following writes, moves and deletes', async () => {
     const path = join(await tempDir(), 'history.sqlite');
     const made = openStore(path);
     if (!made.ok) throw made.error;
-    made.value.ensureTask('1', `Rework ${'the existing behaviour '.repeat(20)}in src/a.ts\nDone when: all its words survive`, 'implement');
+    const brief = `Rework ${'the existing behaviour '.repeat(20)}in src/a.ts\nDone when: all its words survive`;
+    made.value.ensureTask('1', brief, 'implement');
     made.value.updateTask('1', { repo: '/r', summary: '13 legs: over the 12-leg cap' });
     made.value.close();
     const again = openStore(path);
     if (!again.ok) throw again.error;
     const store = again.value;
     try {
-      const text = 'fix src/a.ts and src/b.ts';
-      const options = { cap: 12, mode: 'implement' as const };
-      // Past the fit mark or inside it, by the leg history the one row reader follows.
-      const size = (repo: string): string => { const s = sizedIn(store, repo, text, options); return s.legs > s.mark ? 'large' : 'small'; };
-      expect(size('/r')).toBe('large');
-      expect(size('/other')).toBe('small');
+      const summaryIn = (repo: string): string | undefined => taskRows(store).find((r) => r.repo === repo)?.summary;
+      expect([taskRows(store).find((r) => r.id === '1')?.brief, summaryIn('/r'), summaryIn('/other')]).toEqual([brief, '13 legs: over the 12-leg cap', undefined]);
       store.updateTask('1', { summary: '14 legs: over the 12-leg cap' });
-      expect(sizedIn(store, '/r', text, options).legs).toBe(14);
+      expect(summaryIn('/r')).toBe('14 legs: over the 12-leg cap');
       store.rekeyRepo('/r', '/moved');
-      expect(size('/r')).toBe('small');
-      expect(size('/moved')).toBe('large');
+      expect([summaryIn('/r'), summaryIn('/moved')]).toEqual([undefined, '14 legs: over the 12-leg cap']);
       store.updateTask('1', { summary: 'finished after resuming' });
-      expect(size('/moved')).toBe('small');
-      store.updateTask('1', { summary: '13 legs: over the 12-leg cap' });
-      expect(size('/moved')).toBe('large');
+      expect(summaryIn('/moved')).toBe('finished after resuming');
       store.deleteTask('1');
-      expect(size('/moved')).toBe('small');
+      expect(summaryIn('/moved')).toBeUndefined();
     } finally { store.close(); }
   });
 

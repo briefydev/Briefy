@@ -28,7 +28,6 @@ import { objectIn } from '../core/json.js';
 import { err } from '../core/result.js';
 import type { Once } from './answerer.js';
 import { putAside, type AsideInput, type Part } from './aside-input.js';
-import { ceilingFor } from './shape.js';
 
 /** How big the line is, as the judge read it before anything ran. `large` is also what an unsized brief reads
  *  as — the whole pipeline, which is what every task got before there was a judge. */
@@ -157,13 +156,6 @@ const defaultDepth = (size: Size): Depth => {
   return size === 'small' ? 'one-call' : 'session';
 };
 
-/** **A line's object has a ceiling its size may not pass** (T59 row 3). #3's *"add an MIT LICENSE"* was read
- *  `large` on the drive, and `large` is what bought a text file thirteen acceptance lines, a tester of its own and
- *  a session review. The judge's own words for `trivial` are "a line of docs, a string, a config value — nothing a
- *  test would be written for". So the code half runs after this gate too, exactly as it does at (a) and (c): the
- *  model may read a line smaller than its object allows, never larger (`shape.ts ceilingFor`). */
-const under = (size: Size, ceiling: Size | null): Size => (ceiling !== null && SIZES.indexOf(size) > SIZES.indexOf(ceiling) ? ceiling : size);
-
 /** `session` is a large task's; a large task is read at least once. The judge picks inside that. */
 const clamped = (size: Size, depth: Depth): Depth => {
   if (depth === 'session' && size !== 'large') return 'one-call';
@@ -203,7 +195,7 @@ export const depthInput = (ask: DepthAsk): AsideInput => ({
 export const arbiterOn = (once: Once = NO_MODEL, ownCalls?: () => boolean, onceFor?: OnceFor): Arbiter => ({
   size: async (ask) => {
     const said = await answered(onceFor?.(ask.bill ?? {}) ?? once, sizeInput(ask), sizeSchema);
-    return { size: under(said?.size ?? 'large', ceilingFor(ask.line)), nothing: said?.nothing.trim() ?? '' };
+    return { size: said?.size ?? 'large', nothing: said?.nothing.trim() ?? '' };
   },
   recourse: async (ask) => {
     if (ownCalls?.()) {

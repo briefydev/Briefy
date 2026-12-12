@@ -11,8 +11,8 @@ import { hashOf } from '../core/prefix.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { oneAtATime } from '../core/serialize.js';
 import { isGoal } from '../core/goal.js';
-import { ackOf, briefLine, compileIntent, DEFAULT_DONE, kindAssumed, scopedBrief, structuredIntent, type Intent, type Mode } from '../core/intent.js';
-import { assumedLine, openingsOf, paidCard, stopsIt, type Opening } from './openings.js';
+import { ackOf, briefLine, compileIntent, scopedBrief, structuredIntent, type Intent, type Mode } from '../core/intent.js';
+import { paidCard, stopsIt } from './openings.js';
 import type { Store } from '../memory/store.js';
 import type { TaskControls } from '../tools/types.js';
 import { homedir } from 'node:os';
@@ -30,8 +30,6 @@ import { alreadyFiled, fileTask } from './identity.js';
 import { compileMemory } from '../memory/compile.js';
 import { dependencyGoal, holderOf } from './goal-stack.js';
 import { ensureCommitIdentity, gitIn, IDENTITY_FAILED } from '../workers/worktree.js';
-import { KILL } from '../core/budgets.js';
-import { repoFilesIn, sizedIn } from './estimate.js';
 import { preparing } from './preparing.js';
 import { CANCELLED } from './dispatch.js';
 
@@ -50,9 +48,6 @@ export type Filing = {
   readonly tasks: TaskControls;
   readonly asker: Asker;
   readonly offer: Offer;
-  /** The limits this repo runs under (P14): the leg cap a brief is sized against before it is filed. Absent — a test,
-   *  an eval — the cap is the default one. */
-  readonly fleet?: () => { readonly view: { readonly limits: { readonly legs: number } } };
   /** **Where a filing whose setup outlives its answer says how setup ended** (front-door E1): the `+` and `say --task`
    *  door's, answered once the row exists (`preparing.ts`). Absent — the chat's delegate, the daemon's own filings —
    *  the answer waits for setup, as it always has. */
@@ -73,10 +68,9 @@ export const NO_DOOR = 'not filed: Briefy has no door into that folder here';
 /** The store write seeds the next client; only the bus reaches the one that is open (R16) — without the
  *  event the row said "waiting for a worker" for as long as the client stayed up, while the reason sat in
  *  the store and the chat (R29, found live: #9 and #10 queued five minutes with the fix printed nowhere). */
-/** The row's own line for something worth saying about a task that is not an error. `started` distinguishes the
- *  two callers: a parked task genuinely has not started, and an assumption is written on a task that is about to
- *  — emitting `no-start` for both said the opposite of what was happening (R20 review). */
-type Tell = 'no-start' | 'declared' | 'row-only';
+/** The row's own line for something worth saying about a task that is not an error: a parked task that has not
+ *  started, or a fact about its checks. */
+type Tell = 'no-start' | 'declared';
 /** A `no-start` carries its reason twice on purpose: `detail` is the row's line, and `why` is what the room asks
  *  a `no-start` for before it draws one at all (`ui/forms.ts`). Without it a task parked on purpose — a contract
  *  it cannot read, a plan card waiting on an answer — said nothing anywhere a person was looking: the ack that
@@ -84,12 +78,11 @@ type Tell = 'no-start' | 'declared' | 'row-only';
  *  own waits stay bare: a queue position is not a reason, and it is already moving. */
 const saidOnRow = (o: Filing, taskId: string, why: string, tell: Tell = 'no-start'): void => {
   o.store.updateTask(taskId, { lastAction: why });
-  if (tell === 'row-only') return;
   o.bus.emit({ type: 'task.alert', taskId, kind: tell, detail: why, ...(tell === 'no-start' ? { why } : {}) });
 };
 
-/** What a filed task forks with: the questions its line left open, and the commit it must start from. */
-type Fork = { readonly open: readonly Opening[]; readonly start: { readonly from?: string } };
+/** What a filed task forks with: the commit it must start from. */
+type Fork = { readonly start: { readonly from?: string } };
 
 type Filed = { readonly id: string; readonly input: string; readonly line: string };
 
@@ -133,10 +126,9 @@ const waiting = (o: Filing, intent: Intent, task: Filed): string => {
   return `→ ${intent.mode} #${task.id} · ${WAITS_FOR_START} on its card`;
 };
 
-/** Every dial, plan and manual included (16.3; the owner, 2026-11-30): what the line left open is assumed and said on the
- *  row, and the task starts now — its ack ends with the one command that always stops it. */
+/** Every dial, plan and manual included (the owner, 2026-11-30): the task starts now — its ack ends with the one
+ *  command that always stops it. */
 const startFork = (o: Filing, intent: Intent, task: Filed, fork: Fork): string => {
-  if (fork.open.length > 0) saidOnRow(o, task.id, assumedLine(fork.open), 'row-only');
   o.tasks.start(task.id, task.line, intent.mode, fork.start);
   return `${ackOf(intent, { said: task.input, id: task.id })} · ${stopsIt(task.id)}`;
 };
@@ -248,8 +240,8 @@ const refiled = async (o: Filing, input: string, said: Said, { born }: Born): Pr
 };
 
 /** What the one who filed already decided: the delegate tool names a mode, says whether the brief is a goal, and
- *  hands its done-when and constraints as fields (row 4) — never prose the compiler re-splits; the composer's line
- *  says none of it, and everything is read off the line. */
+ *  hands its done-when and constraints as fields (row 4) — never prose the compiler re-splits. A mode nobody named is
+ *  `implement`, never read off the words. */
 export type Said = {
   /** Original owner words, carried by the filing door rather than recovered from its rewritten task. */
   readonly owner?: string;
@@ -325,17 +317,6 @@ const intentOf = (input: string, said: Said): Intent => (said.spec === undefined
  *  lines: three of four models' one-line asks were planned and carded on the day the model became the router
  *  (live, 2026-09-16). */
 const isPlan = (input: string, said: Said): boolean => said.goal ?? isGoal(input);
-
-/** **Too big for one task's legs is a goal too** (the owner, 2026-10-15): #250 was three changes in one brief, and it,
- *  #316 and #321 each ran into the leg cap and waited on a person. A brief sized past two thirds of this repo's cap
- *  (`estimate.ts sizeOf`) is planned as ordered smaller tasks on the plan card — whatever the filer said of `goal`, as
- *  that is a reading of its words and this is a reading of its size. Sized in its own mode: a review, investigate or run
- *  brief edits none of the files it names, so it stays one task. The size line goes with the ack. */
-const oversized = async (o: Filing, input: string, said: Said, mode: Mode): Promise<string | null> => {
-  const text = [input, ...(said.spec?.doneWhen ?? []).map((d) => `Done when: ${d}`)].join('\n');
-  const sized = sizedIn(o.store, o.repo, text, { cap: o.fleet?.().view.limits.legs ?? KILL.maxLegs, mode, inRepo: await repoFilesIn(o.repo, text) });
-  return sized.over ? sized.line : null;
-};
 
 /** **A brief that needs a page is filed only where a page can be granted** (tasks 2026-09-17 row 2, the filing
  *  rule). "Run it in the browser" was promised and failed eleven minutes later, sixteen launches in, on g1, g3,
@@ -431,9 +412,9 @@ const goalWords = (input: string, said: Said): { readonly words: string; readonl
 const goalBrief = (words: string, spec: Said['spec']): string =>
   [words, ...(spec?.constraints ?? []).filter((c) => !words.includes(c)).map((c) => `Constraint: ${c}`), ...(spec?.doneWhen ?? []).filter((d) => !words.includes(d)).map((d) => `Done when: ${d}`)].join('\n');
 
-/** What a filing reads before it writes anything: HEAD, the line read as an intent, whether it is a plan or too big for
- *  one task, the goal it joins, and the goal words a plan is given. */
-type Read = Taken & { readonly plan: boolean; readonly intent: Intent; readonly big: string | null; readonly on: OnGoal | null; readonly words: string; readonly owner: string | undefined };
+/** What a filing reads before it writes anything: HEAD, the line read as an intent, whether it is a plan, the goal it
+ *  joins, and the goal words a plan is given. */
+type Read = Taken & { readonly plan: boolean; readonly intent: Intent; readonly on: OnGoal | null; readonly words: string; readonly owner: string | undefined };
 const readFor = async (o: Filing, typed: string, saidTyped: Said): Promise<Result<Read, string | Born>> => {
   const head = await beforeFiling(o, typed, saidTyped);
   return head.ok ? cards(head.value, () => readOn(o, head.value)) : head;
@@ -444,18 +425,17 @@ const readOn = async (o: Filing, taken: Taken): Promise<Result<Read, string>> =>
   // More than one piece of work is a goal: the planner answers behind the ack, the plan card decides (A1).
   const plan = isPlan(words, said);
   const intent = intentOf(input, said);
-  const big = plan ? null : await oversized(o, input, said, intent.mode);
-  const on = await goalFor(o, said, intent, { planned: plan || big !== null });
-  return on.ok ? ok({ ...taken, plan, intent, big, on: on.value, words, owner }) : on;
+  const on = await goalFor(o, said, intent, { planned: plan });
+  return on.ok ? ok({ ...taken, plan, intent, on: on.value, words, owner }) : on;
 };
 
 /** The row it writes — a goal, a join, or a task — and, for a task, what follows its row: its setup. */
 const written = (o: Filing, r: Read): string | (() => Promise<string>) => {
   const { input, said } = r;
-  const goal = r.plan || r.big !== null ? o.tasks.plan(goalBrief(r.words, said.spec), r.owner, o.parentRequest) : null;
-  if (goal !== null) return goal.ok ? `${goal.value.ack}${r.big === null ? '' : `\nsized: ${r.big} — planned as ordered smaller tasks on the plan card`}` : goal.error;
+  const goal = r.plan ? o.tasks.plan(goalBrief(r.words, said.spec), r.owner, o.parentRequest) : null;
+  if (goal !== null) return goal.ok ? goal.value.ack : goal.error;
   const line = briefLine(r.intent);
-  return r.on === null ? fileAlone(o, { input, intent: r.intent, line, base: r.base, waits: said.waits === true, guessed: said.mode === undefined, ...typedBy(input, said), ...(said.line === undefined ? {} : { sent: said.line }) }) : onGoal(o, r.on, r.intent, said.dependsOn);
+  return r.on === null ? fileAlone(o, { input, intent: r.intent, line, base: r.base, waits: said.waits === true, ...typedBy(input, said), ...(said.line === undefined ? {} : { sent: said.line }) }) : onGoal(o, r.on, r.intent, said.dependsOn);
 };
 
 /** **File one line as a task and say what happened, in the ack's own words** — its reads beside every other filing's,
@@ -484,8 +464,8 @@ export const delegated = async (o: Filing, input: string, said: Said): Promise<s
 };
 
 /** A task of its own, cut from HEAD: the hash, the contract — its row now — then the fork plan mode or a start. */
-/** How a row is set up: `waits`, the chat chose it; `guessed`, nobody said its kind, so it was read off the line. */
-type How = { readonly waits: boolean; readonly guessed: boolean };
+/** How a row is set up: `waits`, the chat chose it. */
+type How = { readonly waits: boolean };
 /** **The line the person typed, kept with the task the chat filed from it** (2026-11-29). The chat's hand-over is its own
  *  reading — a task, done-when and limits it wrote — and that was all a worker and its reviewer read: a person's 48
  *  words became a 409-word brief with a title, a clip order and a speed they never said, each one judged as theirs. A
@@ -519,14 +499,13 @@ const setUp = async (o: Filing, intent: Intent, task: Filed, how: How): Promise<
 
 /** The contract read at its base, then the fork plan mode or a start: ok for a task started or carded, an error for one
  *  parked with what to fix. */
-const forked = async (o: Filing, intent: Intent, task: Filed, { waits, guessed }: How): Promise<Result<string, string>> => {
+const forked = async (o: Filing, intent: Intent, task: Filed, { waits }: How): Promise<Result<string, string>> => {
   const contract = await contracted(o, task.id);
   if (!contract.ok) return err(parked(o, intent, task, `not started — ${contract.error}, then \`/resume ${task.id}\``));
   // The row's base was read before briefy committed the contract; the task forks from that commit, so the base
   // moves with it — or the review reads briefy's own `.briefy.json` as the worker's change (row 15).
   if (contract.value.from !== undefined) o.store.updateTask(task.id, { base: contract.value.from });
-  // What the line left open is assumed and said on the row, on every dial (16.3).
-  const fork: Fork = { open: openingsOf(intent, { defaults: DEFAULT_DONE[intent.mode], kind: guessed ? kindAssumed(task.input, intent.mode) : null }), start: contract.value };
+  const fork: Fork = { start: contract.value };
   // Work the chat chose on a key paid per call waits for your start on every dial but full-auto really on — shadow asks
   // too (cards2-8); all else starts.
   const asks = waits && inForce(o.tasks.profile(), o.tasks.shadow().state) !== 'full-auto' && o.tasks.billedStart(intent.mode);

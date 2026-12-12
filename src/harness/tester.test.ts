@@ -71,15 +71,14 @@ describe('when a task gets a tester at all', () => {
     expect(linesForTester(compiled(RUNNER), 'investigate')).toEqual([]);
   });
 
-  // **Nor for a task whose object is not code** (T59 row 1). The drive's #1 — *"add a test file for slugify"* —
-  // had a tester write the acceptance tests for a task that *is* writing tests, from an omission list that asked
-  // for input validation and a docs line; the builder then had to change production code to make them pass.
-  it('does not for a line whose object is a test file or a text file, on the very same runner', () => {
-    const forLine = (line: string): string => withSpec(line, floorSpec({ line, mode: 'implement', size: 'large', doneWhen: ['it covers the documented cases'], checks: RUNNER, feedback: [], lessons: [] }));
-    expect(linesForTester(forLine('add a test file for slugify in test/slug.test.js'), 'implement')).toEqual([]);
-    expect(linesForTester(forLine('add an MIT LICENSE naming the copyright holder'), 'implement')).toEqual([]);
-    // …and the line beside them, on the same repo, still gets one.
-    expect(linesForTester(forLine('add a truncate helper in src/truncate.js and wire it to the cli'), 'implement').length).toBeGreaterThan(0);
+  // The tester follows the task's mode and the repo's runner (the owner's plan, wave 4): no reading of the file a line
+  // names decides it. T59 row 1's harm — a tester asked for input validation and a docs line on a task writing tests —
+  // came from the omission template, which is gone: the tester is handed only the request's own lines.
+  it('does for any implement line on the same runner, whatever file it names, with only its own lines', () => {
+    const forLine = (line: string): readonly Acceptance[] => linesForTester(withSpec(line, floorSpec({ line, mode: 'implement', size: 'large', doneWhen: ['it covers the documented cases'], checks: RUNNER, feedback: [], lessons: [] })), 'implement');
+    for (const line of ['add a test file for slugify in test/slug.test.js', 'add an MIT LICENSE naming the copyright holder', 'add a truncate helper in src/truncate.js and wire it to the cli']) {
+      expect(forLine(line), line).toEqual([accept('it covers the documented cases')]);
+    }
   });
 });
 

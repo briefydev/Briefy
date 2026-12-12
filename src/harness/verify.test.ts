@@ -193,7 +193,7 @@ describe('verifier gate', () => {
   // The words name the way out where the undo is what was asked (`recourse.ts noChangeReason`), and count no commits: a
   // worker that takes its work out once more has the same failure, so it is sent back once.
   it('refuses commits that change no file, an empty one or work reverted, but not a docs pass', async () => {
-    const UNDO = 'where taking the change out is what was asked, commit nothing more and report no changes, its summary beginning `Nothing to do: ` and why';
+    const UNDO = 'where taking the change out is what was asked, commit nothing more and report no changes, its summary saying why';
     const dir = await tempRepo();
     const base = headSha(dir);
     const committed = async (brief: string, paths: readonly string[] = []): Promise<Verification['checks'][number] | undefined> =>

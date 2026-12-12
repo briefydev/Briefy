@@ -1,7 +1,8 @@
 // #153 (2026-10-07): "Hello", typed into the `+` box, was compiled, handed to a worker that rightly committed nothing,
 // and failed the verifier. The judge's sizing call now says when a line asks for no change (`arbiter.ts`, S205), before
 // the expansion is read (`spec-expand.ts nothingToDo`): no worker starts and the row is dropped. With own calls in
-// workers, the worker explains the no-change intent instead; the verifier refuses it and recourse pauses for the owner.
+// workers, the worker explains the no-change intent instead; the verifier refuses the empty branch, and recourse ends
+// the task done as its report said, the summary's first line quoted in a note.
 import { describe, expect, it, vi } from 'vitest';
 import { ok } from '../core/result.js';
 import type { OwnCallsWord } from '../core/config.js';
@@ -11,7 +12,6 @@ import type { WorkerAdapter, WorkerEvent } from '../workers/adapter.js';
 import { fixtureRepo } from '../workers/fixture.js';
 import { emptyReport } from '../workers/report.js';
 import type { Once } from './answerer.js';
-import { pausedOutcome } from './legs.js';
 
 /** A worker that keeps every line it is sent, calls `heard`, and reports at once. */
 const recording = (sent: string[], heard: () => void): WorkerAdapter =>
@@ -59,7 +59,7 @@ const ranWith = async (expanded: string, line: string, sized = '{"size":"small",
 };
 
 describe('a line that asks for no change', () => {
-  it('starts without a size call, then pauses an honest no-change report after verifier refusal', async () => {
+  it('starts without a size call, then ends an honest no-change report done after verifier refusal', async () => {
     const out = await ranWith('{"accept":[]}', 'Hello', undefined, { ownCalls: 'on', sizeHeld: true });
     expect(out.sizeCalls).toBe(0);
     // The floor is the spec, kept before the worker starts: no spec is asked of it, and no second turn either.
@@ -69,8 +69,8 @@ describe('a line that asks for no change', () => {
     expect(out.sent[0]).not.toMatch(/^(?:Size|Legs): /mu);
     expect(out.brief).toContain('Size: small');
     expect(out.sent[0]).not.toContain('write your own short spec');
-    expect(out.state).toBe('paused');
-    expect(out.summary).toBe(pausedOutcome('nothing to do here: the line is a greeting and asks for no repo change — /resume 1 with what you meant, or /drop 1'));
+    expect(out.state).toBe('done');
+    expect(out.summary).toBe('nothing to do here: the line is a greeting and asks for no repo change');
     expect(out.failedChecks).toContainEqual(expect.stringContaining('nothing was committed'));
   });
 

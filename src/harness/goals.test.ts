@@ -1547,17 +1547,14 @@ describe('goals', () => {
     } finally { goals.stop(); }
   });
 
-  it.each([
-    ['Write a review of PR #12', 'review'],
-    ['Review PR #12 and update the findings', 'review'],
-    ['Investigate why PR #12 failed', 'investigate'],
-    ['Write an investigation of PR #12', 'investigate'],
-  ])('preserves the explicit fallback request %s as %s', async (words, mode) => {
+  // The owner's plan, wave 4: no mode is read off a goal's words. Where the planner did not answer, its one task is
+  // implement, carrying the goal whole; a planner that answers names each task's mode itself.
+  it.each(['Write a review of PR #12', 'Review PR #12 and update the findings', 'Investigate why PR #12 failed', 'Write an investigation of PR #12'])('runs the fallback for %s as implement, never a mode read off its words', async (words) => {
     const h = bootHarness();
     const { goals } = goalRunnerOn(h, { plan: null, answer: null });
     try {
       goals.plan(words);
-      expect((await firstPlanned(h)).tasks.map((task) => task.mode)).toEqual([mode]);
+      expect((await firstPlanned(h)).tasks.map((task) => [task.mode, task.carries])).toEqual([['implement', [words]]]);
     } finally { goals.stop(); }
   });
 

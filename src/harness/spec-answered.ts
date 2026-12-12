@@ -16,7 +16,7 @@
 //   the developer really gave — otherwise it is an invention, and inventions do not stop a task.
 // - an empty list means *nothing to say*, never *delete them all*: a spec with no acceptance is worse than one
 //   that ignored an answer.
-// - the owner's own corrections are not the reviser's to drop. They are their words (`spec.ts omissionsFor`),
+// - the owner's own corrections are not the reviser's to drop. They are their words (`spec.ts correctionsFor`),
 //   carried back in at the head of the list they were written at the head of.
 // - a re-derivation settles; it does not widen. Each list may grow by at most `SPEC.answeredLines`, which is the
 //   guard this call owes its neighbour — a task's ask growing under it is the next row of this same drive.
@@ -59,10 +59,10 @@ export const workerCarried = (d: Pick<CompilerDeps, 'store' | 'bus' | 'repo' | '
 };
 
 /** Today's sizing supplies the code-made floor, which is the whole spec: no worker is asked for clauses of its own. */
-export const workerFloor = async (input: Omit<SpecInput, 'size'>, size: Promise<Sized>, legs: () => string, phase: ExpandInput['phase']): Promise<{ readonly spec: Spec; readonly nothing?: string }> => {
+export const workerFloor = async (input: Omit<SpecInput, 'size'>, size: Promise<Sized>, phase: ExpandInput['phase']): Promise<{ readonly spec: Spec; readonly nothing?: string }> => {
   phase?.('sizing');
   const sized = await size;
-  const floor = { ...floorSpec({ ...input, size: sized.size }), ...(sized.sizeReason === undefined ? {} : { sizeReason: sized.sizeReason }), legs: legs() };
+  const floor = { ...floorSpec({ ...input, size: sized.size }), ...(sized.sizeReason === undefined ? {} : { sizeReason: sized.sizeReason }) };
   return { spec: floor, ...(sized.nothing === '' ? {} : { nothing: sized.nothing }) };
 };
 
@@ -162,9 +162,8 @@ const contradictions = (spec: Spec, answered: readonly Answered[], said: Revised
  *  `SPEC.answeredLines` however long the answer is. */
 const settledList = <T>(was: readonly T[], now: readonly T[]): readonly T[] => (now.length === 0 ? was : now.slice(0, was.length + SPEC.answeredLines));
 
-/** The omission list, re-derived — with the owner's own corrections put back at its head. `omissionsFor` writes
- *  them first and the template after; a reviser that drops one has dropped the strongest source in the system,
- *  and the whole point of a correction is that the owner says it once. */
+/** The omission list, re-derived — with the owner's own corrections put back at its head. A reviser that drops one
+ *  has dropped the strongest source in the system, and the whole point of a correction is that the owner says it once. */
 const settledOmissions = (spec: Spec, said: Revised, feedback: readonly string[]): readonly Acceptance[] => {
   const theirs = new Set(feedback.map((f) => key(f)));
   const corrections = spec.omissions.filter((a) => theirs.has(key(a.shall)));
