@@ -57,7 +57,7 @@ describe('the front prefix', () => {
   it('says each rule in one place: the instructions, or the one tool it is about', async () => {
     const profile = segments(await tempDir(), store()).find((s) => s.name === 'profile')?.text ?? '';
     const told = [profile, ...tools().list().map((t) => t.description)].join('\n');
-    const once = ['Delegating gives an isolated checkout', 'A question is answered, never delegated', 'osascript, pbpaste, sudo, another host and recording always ask', 'write nothing after', 'is out of your reach', 'offer to file', 'with a detail open'];
+    const once = ['Delegating gives an isolated checkout', 'A question is answered, never delegated', 'osascript, pbpaste, sudo, another host and recording always ask', 'is out of your reach', 'offer to file', 'with a detail open'];
     expect(once.map((rule) => told.split(rule).length - 1)).toEqual(once.map(() => 1));
     expect(told).not.toMatch(/never say you cannot|a process, a port/u);
     // The final race, 2026-12-03: a clear job with an open detail is done with a chosen detail, never held for a question.
@@ -70,7 +70,7 @@ describe('the front prefix', () => {
     // The typed line reaches the worker itself, so the hand-over is told to add to it and never to speak for it.
     expect(delegate.description).toContain('doneWhen (each outcome the user asked for — in their line, an earlier turn or a file of theirs — as its own entry; none where they named none)');
     expect(delegate.description).not.toContain('each checkable outcome');
-    expect(profile.split('\n\n')).toHaveLength(8);
+    expect(profile.split('\n\n')).toHaveLength(7);
   });
 
   // 2026-11-29: kept files, where a film is saved, showing one, dropped files, a task's packages. Each was a feature the

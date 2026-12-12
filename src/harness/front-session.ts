@@ -192,7 +192,8 @@ const restart = async (s: Session, held: number, parent: RequestIdentity): Promi
     s.accounting = false;
   });
   open(s, s.candidate, 'restarted to keep the thread short');
-  s.o.bus.emit({ type: 'front.restarted', candidate: s.candidate.id, held, ...carryOver(s, 'to keep it short', account) });
+  // The ledger's counts are 0 since 2026-12-13: it is the chat CLI's own conversation now (`core/events.ts`).
+  s.o.bus.emit({ type: 'front.restarted', candidate: s.candidate.id, held, ...carryOver(s, 'to keep it short', account), decisions: 0, facts: 0, asks: 0 });
 };
 
 /** What the transcript keeps of a turn: its start, its words, its end. */

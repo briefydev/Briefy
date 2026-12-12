@@ -3,7 +3,7 @@ import { ROLES } from '../core/roles.js';
 import { lineOf, type CommandSpec, type CommandForm } from './command-form.js';
 import { CONNECTION_FLOWS } from './command-connections.js';
 import { WORK_FLOWS } from './command-work.js';
-import { choices, operation, pickField, readOperation, reasonField, textField } from './command-fields.js';
+import { choices, operation, pickField, reasonField, textField } from './command-fields.js';
 
 const memory = pickField('memory', 'Memory', 'memory', 'Search by words. The full fact and scope are shown before continuing.');
 const repo = textField('repo', 'Repository', 'Choose one of your repositories.', { source: 'repo' });

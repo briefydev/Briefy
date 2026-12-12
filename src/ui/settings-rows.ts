@@ -81,7 +81,7 @@ const suggest: ChoiceRow = {
   id: 'suggest',
   name: 'Suggest next message',
   standard: DEFAULT_SUGGEST,
-  help: 'After an answer, the chat model suggests your next message. Tab accepts it.',
+  help: 'After an answer, the chat model guesses your next line. Tab takes it.',
   applies: 'applies to the next answer',
   choices: SUGGEST_MODES.map((m) => ({ word: m, label: m })),
   current: (s) => (s.view === null ? '' : suggestModeOf(s.view.suggest)),
