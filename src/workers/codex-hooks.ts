@@ -138,7 +138,7 @@ type PreToolUse = Extract<Hook, { hook_event_name: 'PreToolUse' }>;
  *  refuses the call before its tool starts (`tools/registry.rs`), and `codex exec --json` drops hook events
  *  (`event_processor_with_jsonl_output.rs`). Untold, a refused write showed nowhere: not in the pane, and not to Briefy's
  *  check of the hook (`harness/controls-check.ts`), which proved nothing on any Codex version. */
-export type Refused = { readonly id: string; readonly name: string; readonly input: unknown; readonly why: string };
+type Refused = { readonly id: string; readonly name: string; readonly input: unknown; readonly why: string };
 type Holder = CallHolder & Pick<SpawnOptions, 'ended'> & { readonly refused?: (call: Refused) => void };
 
 /** Why one hooked call is refused, null to let it run; a patch that names no file it writes is refused, and so is a
