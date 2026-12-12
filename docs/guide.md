@@ -131,17 +131,18 @@ your line
 
 The reviewer must treat a concrete way around a requested guard as must-fix, even when it is rare. Its one independent check should target an input or lifecycle state the worker did not cover, prefer a concrete finding, and test the production caller when the request is end to end. The check source names the request sentence it tests; speculative risks and missing tests alone remain notes.
 
-- **Done means your checks pass.** They are read from `.briefy.json`, or detected; `/checks` shows them and
-  `/checks write` declares them. Detection reads project files, not CI: `/checks ci` has your agent read the CI and
-  declare what it runs, each check in a form that only reports (`ruff check --no-fix`, `prettier --check`), and the
-  task's own gate runs them before they land. A standalone task's check commands are read at the tip of the branch it lands on, so
-  its worker cannot change them by editing `.briefy.json`; a task of planned work, or one with no landing branch,
-  reads them at the commit it started from. Where there are none, the checks found in the task's own copy of the repo
-  (such as a new `test` script) are run. The scripts a command calls are the worker's copy: where a check runs
-  `package.json`'s `test`, a worker that edits that script changes what the check runs, so read such an edit before
-  you merge.
-  A repo with no test, lint or typecheck command has no gate, and the task says so: `no checks in this repo · its
-  commit and summary are reviewed`. Nothing is written into your repo to hide that.
+- **Done means your checks pass.** Briefy runs exactly the checks `.briefy.json` declares and guesses none from
+  your project files; `/checks` shows them. `/checks ci` (or `/checks write`) has your agent read the CI, task runner
+  and project files and declare what they run, each check in a form that only reports (`ruff check --no-fix`,
+  `prettier --check`), and the task's own gate runs them before they land. Every worker is also told to add a check
+  where none proves its change, and never to change or remove one already there. A standalone task's check commands
+  are read at the tip of the branch it lands on, so its worker cannot change them by editing `.briefy.json`; a task of
+  planned work, or one with no landing branch, reads them at the commit it started from. Where that base declares
+  none, the checks the task's own branch declares are run as its gate, three at most. The scripts a command calls are
+  the worker's copy: where a check runs `package.json`'s `test`, a worker that edits that script changes what the
+  check runs, so read such an edit before you merge.
+  A repo that declares no checks has no gate, and the task says so: `no checks declared in .briefy.json — commit and
+  summary are the gate; /checks ci has your agent declare them`. Nothing is written into your repo to hide that.
 - **Packs hand a worker the know-how its work needs.** A worker reads none of your settings, so it has no skill for a
   film, a workbook or a deck. Every worker started on the other vendor's CLI gets Briefy's packs (`video`, `excel`,
   `presentations`) as that CLI's own skills, with no setup. A repo narrows them (`"packs": ["video"]` in
@@ -459,6 +460,11 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   reach, as a terminal agent runs a command you allowed: it can write your checkout and drive your apps. A command
   left running takes a card unless the line you typed is that command. Never from a phone. On Briefy's own news only
   the look runs; on full-auto a card still comes first.
+- **A task's one command outside the sandbox.** A tool that refuses to run inside any sandbox (SwiftPM, Bazel,
+  `xcodebuild`) can be run by a task's worker with `briefy outside "<command>"`: one command, in the task's own folder,
+  as you, with no sandbox, for up to 10 minutes. Below full-auto it is your card, even for a command that only reads.
+  On full-auto Briefy's judge decides: a push or other send, a secret, money, or a task that has read a secret still
+  waits for you. An "always" you gave for a command in the sandbox never covers it outside.
 - **The gate's commands can't be edited by the work.** A worker that edits `.briefy.json` changes nothing it is checked
   by (see [How one line becomes a branch](#how-one-line-becomes-a-branch)); the scripts a command calls are its own
   copy. Git hooks or config a worker wrote are ignored.

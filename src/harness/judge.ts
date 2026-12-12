@@ -25,8 +25,8 @@ import { putAside, type AsideInput } from './aside-input.js';
 import { ASIDE_INPUT } from '../core/budgets.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { Asker } from './ask.js';
-import { floorOf, hostIn, permittedProgram, unpermittedHost, type Floor } from './floors.js';
-import { plainlyLooks, reachesOutward, runsWhatItFetches } from './modes.js';
+import { floorOf, permittedProgram, unpermittedHost, type Floor } from './floors.js';
+import { plainlyLooks, reachesOutward } from './modes.js';
 import type { Lift } from '../memory/rules.js';
 import type { PermissionRequest } from '../workers/adapter.js';
 import { detectJailBackend } from '../workers/jail-backend.js';
@@ -34,7 +34,7 @@ import { matchersOf, standingOf, toRegex, type Matchers } from '../memory/rules.
 import { DAYS, splitCondition, type Condition } from '../memory/conditions.js';
 import type { Memory, Store } from '../memory/store.js';
 import { withDefaults } from '../memory/preferences.js';
-import { isReport, namedIn, reachesScratch, saysOnly } from '../workers/describe.js';
+import { isReport, isUnjailed, namedIn, reachesScratch, saysOnly } from '../workers/describe.js';
 import { asRun, keptBy } from '../core/shell-as-run.js';
 
 /** Something about to happen: a worker's tool call, or one of briefy's own acts. `tool` is the tool's name or
@@ -507,9 +507,6 @@ export const classifierOn =
     return said.ok ? wordIn(said.value) : 'unknown';
   };
 
-/** What a card on a fetch that is run says, naming the server when the line names one. */
-const fetchedFrom = (host: string): string => `this runs whatever ${host === '' ? 'the server' : host} sends, as it arrives, and nobody has read it`;
-
 /** What the code half found, if anything. */
 type Row = { readonly because: Because; readonly why: string };
 
@@ -526,12 +523,9 @@ type Row = { readonly because: Because; readonly why: string };
 export const codeHalf = (req: PermissionRequest, o: { readonly lifts: readonly Lift[]; readonly tainted: string | null; /** Whether a path is there to read, from the task's checkout (`floors.ts secretReadIn`). */ readonly there?: (path: string) => boolean }): Row | null => {
   const floor = floorOf(req, o.lifts, o.there);
   if (floor !== null) return { because: floor.kind, why: floor.would };
-  // **Before the allowlist, for the reason taint is** (1.44): `get.example.com is fine` says whose server it is
-  // and nothing about what it sends today. A floor still outranks it — a secret on the same line is the worse act.
-  if (runsWhatItFetches(req)) return { because: 'remote code', why: fetchedFrom(hostIn(req)) };
   const leaves = reachesOutward(req);
   // Scratch never lifts taint: `/tmp` is readable by other processes (the owner, 2026-10-15).
-  if (o.tainted !== null && (leaves || reachesScratch(req))) return { because: 'taint', why: `${o.tainted} was read earlier in this task, so what leaves now is not checkable from here` };
+  if (o.tainted !== null && (leaves || reachesScratch(req) || isUnjailed(req))) return { because: 'taint', why: `${o.tainted} was read earlier in this task, so what leaves now is not checkable from here` };
   if (!leaves) return null;
   const host = unpermittedHost(req, o.lifts);
   if (host === null) return null;
@@ -548,12 +542,11 @@ export const verdictFor = async (req: PermissionRequest, o: { readonly lifts: re
   if (row !== null) return { verdict: 'human', because: row.because, why: row.why };
   // The owner's own permit for the program outranks the model half (row 6): a rule they wrote is not a guess.
   if (permittedProgram(req, o.lifts)) return { verdict: 'answerer', because: null, why: '' };
-  if (o.classify === undefined) return { verdict: 'human', because: 'unknown', why: 'there is no model to judge this, so it is yours' };
+  if (o.classify === undefined) return { verdict: 'human', because: 'unknown', why: 'there is no model to judge this' };
   const said = await o.classify(o.ask);
   if (said === 'ordinary') return { verdict: 'answerer', because: null, why: '' };
-  // **Both of the other two answers are yours.** `sensitive` is the model saying it sees something; `unknown` is
-  // the model saying it cannot tell. They are different sentences on the card and the same destination, because
-  // an unknown that resolved to anything but the person would be a guess at the one moment guessing is worst.
+  // `sensitive` is the model saying it sees something, and is yours. `unknown` is the model saying it cannot tell: on the
+  // dial it is allowed with that said (`permissions.ts judged`), the jail bounding it — never a stop of Briefy's own.
   if (said === 'sensitive') return { verdict: 'human', because: 'sensitive', why: 'the judge read this as something you would want to see first' };
   return { verdict: 'human', because: 'unknown', why: 'the judge could not tell what this is from the line and the call alone' };
 };

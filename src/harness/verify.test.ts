@@ -8,9 +8,7 @@ import { unjailed } from '../workers/jail.js';
 import { ended, onHost } from '../workers/jail-fixture.js';
 import { describe, expect, it, vi } from 'vitest';
 import { bentCheckout, branchedRepo, commitAll, commitFiles, fixtureRepo, gitSync, headSha, NO_RULES, tempDir, tempRepo } from '../workers/fixture.js';
-import { bootHarness, freshStore, recording } from './fixture.js';
-import { filedTask } from './task-fixture.js';
-import { passedChecks, passedTestFiles, refuted } from './refute.js';
+import { bootHarness, freshStore } from './fixture.js';
 import { greenGateAt, greenGateHeads, useReceipts } from './receipts.js';
 import { createWorktree, uncommittedWork } from '../workers/worktree.js';
 import type { Report } from '../workers/report.js';
@@ -195,7 +193,7 @@ describe('verifier gate', () => {
   // The words name the way out where the undo is what was asked (`recourse.ts noChangeReason`), and count no commits: a
   // worker that takes its work out once more has the same failure, so it is sent back once.
   it('refuses commits that change no file, an empty one or work reverted, but not a docs pass', async () => {
-    const UNDO = 'where taking the change out is what was asked, commit nothing more and report no changes, its summary beginning `Nothing to do: ` and why';
+    const UNDO = 'where taking the change out is what was asked, commit nothing more and report no changes, its summary saying why';
     const dir = await tempRepo();
     const base = headSha(dir);
     const committed = async (brief: string, paths: readonly string[] = []): Promise<Verification['checks'][number] | undefined> =>
@@ -273,7 +271,7 @@ describe('verifier gate', () => {
     expect(v.checks.map((c) => c.name)).not.toContain('brief is work');
   });
 
-  it('rejects an uncommitted tree and a failing declared check; accepts a clean green one', async () => {
+  it('rejects an uncommitted tree, and runs no check nobody declared; accepts a clean green one', async () => {
     const dir = await tempRepo();
     // The checks come from the base commit (M11.3): the repo's package.json is committed, its declaration of
     // "no checks" dropped, and the worker's uncommitted edit is what makes the tree dirty.
@@ -283,9 +281,8 @@ describe('verifier gate', () => {
     await writeFile(join(dir, 'edit.txt'), 'uncommitted');
     const dirty = await verifyWorktree({ jail: unjailed(), cwd: dir, base: '', mode: 'implement', report: report([]) });
     expect(dirty.passed).toBe(false);
-    expect(dirty.checks.map((c) => `${c.name}:${String(c.ok)}`)).toEqual(['committed:false', 'summary:true', 'checks:true', 'test:false']);
-    // Found by its package.json, not declared: the record never says the project asked for it.
-    expect(dirty.checks.find((c) => c.name === 'test')?.declared).toBeUndefined();
+    // A red test script nobody declared runs nowhere: Briefy guesses no check from the repo's files (the owner, 2026-12-12).
+    expect(dirty.checks.map((c) => `${c.name}:${String(c.ok)}`)).toEqual(['committed:false', 'summary:true', 'checks:true']);
     expect(verifierPrompt(dirty)).toContain('- committed: uncommitted');
     await writeFile(join(dir, 'package.json'), JSON.stringify({ name: 'v', scripts: { test: 'node -e "process.exit(0)"' } }));
     commitAll(dir, 'green');
@@ -322,22 +319,27 @@ describe('verifier gate', () => {
 /** The owner's `ni` (tasks 2026-09-17 row 11): an empty repo, briefy's own `{"checks": []}` at the base, and the
  *  task creates the project — vitest never ran as a gate, and #76 and #77 went verify(checks: []) → done/failed. */
 describe('a project the task created has its own gate (row 11)', () => {
-  const bringing = (test: string): Promise<{ readonly dir: string; readonly base: string }> => committedRepo({ 'package.json': JSON.stringify({ name: 'made', scripts: { test } }) });
+  /** The branch writes the project and declares its test in its own `.briefy.json`, over a base that declares none. */
+  const bringing = (test: string): Promise<{ readonly dir: string; readonly base: string }> => committedRepo({ 'package.json': JSON.stringify({ name: 'made', scripts: { test } }), [DECLARATION]: JSON.stringify({ checks: [{ name: 'test', run: 'npm run -s test' }] }) });
 
-  it('runs the test script the branch brought when the base declares none, and red refuses the report', async () => {
+  it('runs the check the branch declared when the base declares none, as the gate: red refuses', async () => {
     const { dir, base } = await bringing('node -e "process.exit(1)"');
-    const red = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['package.json']) });
+    const red = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['package.json', DECLARATION]) });
     expect(red.passed).toBe(false);
     expect(red.checks.find((c) => c.name === 'checks')).toMatchObject({ ok: true, evidence: '.briefy.json declares no checks · the branch brought test, run as the gate' });
-    // Red with no file named and no count printed, it is still a test check by its declaration: the throw-probe's.
-    // Found by the branch's package.json, never declared: no mark says the project asked for it.
-    expect(red.checks.find((c) => c.name === 'test')).toMatchObject({ ok: false, tests: true });
-    expect(red.checks.find((c) => c.name === 'test')?.declared).toBeUndefined();
-    expect(red.checks.find((c) => c.name === 'checks')?.tests).toBeUndefined();
+    expect(red.checks.find((c) => c.name === 'test')).toMatchObject({ ok: false, declared: true });
+  });
+
+  // Briefy guesses no check from a repo's files (the owner, 2026-12-12): a test script the branch brought and never
+  // declared runs nowhere, so nothing it says blocks, and the verdict says nothing gated the work.
+  it('runs no script the branch only brought: nothing declared, nothing blocks, and the verdict is ungated', async () => {
+    const { dir, base } = await committedRepo({ 'package.json': JSON.stringify({ name: 'made', scripts: { test: 'node -e "process.exit(1)"' } }) });
+    const v = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['package.json']) });
+    expect([v.passed, v.ungated, v.checks.some((c) => c.name === 'test')]).toEqual([true, true, false]);
   });
 
   // The owner, 2026-11-29: "always think as a new user". A Reel's first task sets the project up and declares the render
-  // that keeps the film; detected alone, nothing ran it, and the first Reel never reached the person.
+  // that keeps the film, and that declaration runs as the gate.
   it('runs the checks the branch declares, where the base declares none, and keeps what they make', async () => {
     const render = { name: 'render', run: "mkdir -p out && printf 'a film' > out/final.mp4", keeps: ['out/final.mp4'] };
     const { dir, base } = await committedRepo({ [DECLARATION]: JSON.stringify({ checks: [render] }), '.gitignore': 'out/\n' });
@@ -357,10 +359,10 @@ describe('a project the task created has its own gate (row 11)', () => {
     const { dir, base } = await bringing('node -e "process.exit(0)"');
     useReceipts(freshStore());
     try {
-      const green = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['package.json']) });
+      const green = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['package.json', DECLARATION]) });
       expect(green.passed).toBe(true);
       expect(green.checks.map((c) => `${c.name}:${String(c.ok)}`)).toContain('test:true');
-      // The landing contract still declares no checks: a detected extra is no receipt for that contract.
+      // The landing contract still declares no checks: the branch's own check is no receipt for that contract.
       expect(await greenGateHeads(dir)).toEqual([]);
     } finally {
       useReceipts();
@@ -468,17 +470,6 @@ describe('a task’s own new checks run beside the project’s', () => {
     }
   });
 
-  // The read of the second build: a check of the task's own that only printed the runner's marker counted its file as a
-  // test that passed, and a review's must-fix on that file was set down to a nit, "as this repo's own checks pass".
-  it('never lets a check of the task’s own that prints the test marker set a review’s must-fix down', async () => {
-    const lint = { name: 'lint', run: 'true' };
-    const v = await shortOn(declarationText([lint, { name: 'proof', run: 'echo briefy-test-ran src/len.test.ts' }]), { atBase: [lint] });
-    const t = filedTask('make the short 30 seconds');
-    recording(t.store).bus.emit({ type: 'task.verified', taskId: t.id, passed: v.passed, ungated: v.ungated === true, ...verifiedRows(v) });
-    const finding = { severity: 'must-fix', claim: 'the tests fail: src/len.test.ts expects 30 and gets 15' }, green = passedChecks(t.store, t.id);
-    expect([green, v.own?.map((c) => c.execution?.ran), refuted([finding], { green, picked: passedTestFiles(t.store, t.id) })]).toEqual([true, [['src/len.test.ts']], [finding]]);
-  });
-
   // A worker's declaration never decides how long the gate holds the machine's one check queue (the read of the first
   // build: one branch added 40 checks of an hour each).
   it('adds the first three checks a branch declares, each in the project’s longest time, and says how many it left out', async () => {
@@ -509,6 +500,11 @@ describe('a gate that ran nothing is ungated, never a plain pass', () => {
   /** What pytest says, and exits with, when it collected no tests: 5 (measured, pytest 8.4 and 9.1). */
   const COLLECTED_NOTHING = "printf '\\nno tests ran in 0.01s\\n'; exit 5";
 
+  it('never counts what a check wrote into the checkout as uncommitted work', async () => {
+    const v = await gatedBy([{ name: 'build', run: 'mkdir -p .build && echo made > .build/out && touch left.pyc' }]);
+    expect([v.passed, v.checks.find((c) => c.name === 'committed')?.ok]).toEqual([true, true]);
+  });
+
   it('says so on the contract where the gate is empty, and holds the work', async () => {
     const v = await workOn(await tempRepo());
     expect([v.passed, v.ungated]).toEqual([true, true]);
@@ -523,7 +519,7 @@ describe('a gate that ran nothing is ungated, never a plain pass', () => {
     commitAll(dir, 'nothing declared');
     const v = await workOn(dir);
     expect([v.passed, v.ungated]).toEqual([true, true]);
-    expect(v.checks.find((c) => c.name === 'checks')?.evidence).toBe('ungated — no checks ran · no checks — nothing here to run, so commit and summary are the gate');
+    expect(v.checks.find((c) => c.name === 'checks')?.evidence).toBe('ungated — no checks ran · no checks declared in .briefy.json — commit and summary are the gate; /checks ci has your agent declare them');
   });
 
   it('takes pytest’s exit 5 — no tests collected — as nothing ran, never as the worker’s failure', async () => {
@@ -1011,8 +1007,7 @@ describe('a check’s scoped form, and a check killed at its cap', () => {
 // the scoped pass and `wider` both picked ran twice, and the steady re-runs and the mutants ran the whole near set again.
 // Every command appends its words to a log, so what these cases count is the commands run, never what a check said.
 describe('a task runs the checks that cover what it changed, and each test file once', () => {
-  // The log is named from beside the fixture repo (`tmpdir()/briefy-*`, where its checks run): the test root
-  // `.briefy-test.<pid>` holds a test word, and a check whose line named it would count as a test check (`runsTests`).
+  // The log is named from beside the fixture repo (`tmpdir()/briefy-*`, where its checks run), apart from the test root.
   const logged = (): Promise<{ readonly log: string; readonly lines: () => Promise<readonly string[]> }> => {
     const name = `ran-${randomUUID()}.log`;
     const at = join(tmpdir(), name);
@@ -1034,21 +1029,22 @@ describe('a task runs the checks that cover what it changed, and each test file 
   /** A rule's check (M12): it declares no `covers`, so any changed file is one it covers. */
   const ruled = (log: string): VerifyInput['ruleChecks'] => [{ name: 'rule', run: `echo rule >> ${log}`, rule: 'always run the rule' }];
 
-  it('runs no check, a whole-repo one or a rule’s least of all, where the task changed no file', async () => {
+  // Briefy reads no check's name to call it a test check (the owner, 2026-12-12): where the task changed no file, each
+  // declared check runs once in full on the tree, as a room's quiet check does, and a rule's never.
+  it('runs each declared check once in full, and a rule’s never, where the task changed no file', async () => {
     const { log, lines } = await logged();
     const checks = wholeRepo(log);
     const v = await after(checks, { 'src/a.ts': 'a' }, () => Promise.resolve(), ruled(log));
-    expect(await lines()).toEqual([]);
-    expect([...checks.map((c) => named(v, c.name)?.ungated), named(v, 'rule')?.ungated, named(v, 'rule')?.rule]).toEqual([true, true, true, true, 'always run the rule']);
-    expect(named(v, 'typecheck')?.evidence).toContain('the task changed no file this check covers');
+    expect(await lines()).toEqual(['typecheck', 'dup', 'lint-full']);
+    expect([...checks.map((c) => named(v, c.name)?.ok), named(v, 'rule')?.ungated, named(v, 'rule')?.rule]).toEqual([true, true, true, true, 'always run the rule']);
     // The checks contract is the harness's own, not the work's: a task that changed only it changed no file.
     await after(checks, { 'src/a.ts': 'a' }, (dir) => commitFiles(dir, { [DECLARATION]: declarationText([...checks, { name: 'extra', run: 'true' }]) }, 'the contract'), ruled(log));
-    expect(await lines()).toEqual([]);
+    expect(await lines()).toEqual(['typecheck', 'dup', 'lint-full', 'typecheck', 'dup', 'lint-full']);
   });
 
   // E9, 2026-10-20: a worker claimed done at once with an empty commit on a repo whose test fails, and with nothing changed
   // no check ran, so the false done passed. A tree with no change still has a verdict, the tree's own.
-  it('runs the test check of a task that changed nothing once, on its tree: red refuses, a green receipt runs nothing, a review runs none', async () => {
+  it('runs each check of a task that changed nothing once, on its tree: red refuses, a green receipt runs nothing, a review runs none', async () => {
     const { log, lines } = await logged();
     const checks = [...wholeRepo(log), { name: 'test', run: `echo test >> ${log}; test -f green && echo green` }];
     const emptyCommit = (dir: string): Promise<void> => {
@@ -1057,7 +1053,8 @@ describe('a task runs the checks that cover what it changed, and each test file 
     };
     const red = await after(checks, { 'src/a.ts': 'a' }, emptyCommit, ruled(log));
     expect([red.passed, named(red, 'committed')?.ok, named(red, 'test')?.ok]).toEqual([false, false, false]);
-    expect(await lines()).toEqual(['test']);
+    const whole = ['typecheck', 'dup', 'lint-full', 'test'];
+    expect(await lines()).toEqual(whole);
     useReceipts(freshStore());
     try {
       const dir = await fixtureRepo({ [DECLARATION]: declarationText(checks), green: '' }, 'declared');
@@ -1070,7 +1067,7 @@ describe('a task runs the checks that cover what it changed, and each test file 
       // With no receipt for this tree, a review that ran the test check would log a third line.
       useReceipts(freshStore());
       await round('review');
-      expect(await lines()).toEqual(['test', 'test']);
+      expect(await lines()).toEqual([...whole, ...whole]);
     } finally {
       useReceipts();
     }
@@ -1279,11 +1276,12 @@ describe('a task runs the checks that cover what it changed, and each test file 
     expect(await lines()).toEqual(['scoped src/a.test.ts src/b.test.ts', 'scoped src/a.test.ts']);
   });
 
-  it('breaks the work’s own test files by the check’s own command where it has no scoped form', async () => {
+  // A check is a test check by its scoped form taking `{tests}`, never by its name or command (the owner, 2026-12-12).
+  it('breaks nothing where the check has no scoped form taking the tests, whatever its name', async () => {
     const { log, lines } = await logged();
     const v = await testedThenBuilt({ name: 'test', run: `echo full >> ${log}` }, { 'src/b.test.ts': 't2' });
-    expect(named(v, 'mutants')).toMatchObject({ ok: true });
-    expect(await lines()).toEqual(['full', 'full src/a.test.ts src/b.test.ts']);
+    expect(named(v, 'mutants')).toBeUndefined();
+    expect(await lines()).toEqual(['full']);
   });
 });
 

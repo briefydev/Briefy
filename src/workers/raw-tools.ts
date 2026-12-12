@@ -143,7 +143,7 @@ export type Owned = { readonly stop: () => void; readonly close: () => Promise<v
 /** The last line of a command's output that `runCommand` stopped at `RAW.toolTimeoutMs`. */
 export const TIMED_OUT = 'stopped at its time limit';
 
-export const runCommand = (cwd: string, command: string, jail: Jail, o: { readonly env?: Readonly<Record<string, string>>; readonly own?: (child: ChildProcess) => Owned } = {}): Promise<Result<string, string>> => new Promise((resolve) => {
+export const runCommand = (cwd: string, command: string, jail: Jail, o: { readonly env?: Readonly<Record<string, string>>; readonly own?: (child: ChildProcess) => Owned; readonly ms?: number } = {}): Promise<Result<string, string>> => new Promise((resolve) => {
   const { file, args } = jail.wrap('/bin/sh', ['-c', command]);
   const child = spawn(file, [...args], { cwd, env: { ...(o.env ?? workerEnv()) }, detached: true });
   const owned = o.own?.(child);
@@ -165,7 +165,7 @@ export const runCommand = (cwd: string, command: string, jail: Jail, o: { readon
   const cap = setTimeout(() => {
     why = TIMED_OUT;
     stop();
-  }, RAW.toolTimeoutMs);
+  }, o.ms ?? RAW.toolTimeoutMs);
   child.once('exit', () => {
     if (owned === undefined) stop();
     setTimeout(() => { child.stdout.destroy(); child.stderr.destroy(); }, DRAIN_MS);

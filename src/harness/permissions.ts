@@ -12,9 +12,9 @@ import { cardId, EDIT_PREFIX, NO_CLIENT, UNASKED, WITHDRAWN, type Asker } from '
 import { taskChecks, type DeclaredCheck } from './checks.js';
 import { onlyLooks, programLift, reachesOutward, rulingUnder, shellGrantTarget, type Profile, type Ruling } from './modes.js';
 import { clockOnly, escalationOf, judgeOf, PARKED_BECAUSE, releaseHolds, verdictFor, type Classifier, type Facts, type Judgment } from './judge.js';
-import { floorOf, liftsIn, permittedProgram, unpermittedHost, PARK_MS, secretReadIn, type Floor } from './floors.js';
+import { floorOf, liftsIn, unpermittedHost, PARK_MS, secretReadIn, type Floor } from './floors.js';
 import { nobodyAskedFor, type Standing } from './never.js';
-import { reachesScratch, sessionReachOf } from '../workers/describe.js';
+import { isUnjailed, reachesScratch, sessionReachOf, UNJAILED } from '../workers/describe.js';
 import { EVERY_REPO } from '../memory/grants.js';
 import { memoryRef } from '../memory/rules.js';
 import { NO_WORDS, saysOnly, YES_WORDS } from '../core/words.js';
@@ -58,7 +58,9 @@ const ASK_OPTIONS: readonly string[] = ['allow', 'deny'];
 const targetOf = (req: PermissionRequest): string | null => {
   if (req.tool === 'Bash' || req.tool === 'command') {
     const command = typeof req.input === 'object' && req.input !== null && 'command' in req.input ? String(req.input.command) : req.what.replace(/^run: /u, '');
-    return shellGrantTarget(command);
+    // An "always" given in the sandbox never answers a run outside it, nor one given outside a run inside.
+    const target = shellGrantTarget(command);
+    return target === null || !isUnjailed(req) ? target : `${UNJAILED}: ${target}`;
   }
   return req.blastRadius;
 };
@@ -522,9 +524,15 @@ const judged = async (deps: Deps, o: { readonly taskId: string | null; readonly 
   const ask = classifierAsk(deps, o.taskId, req.what);
   const tainted = o.taskId === null ? null : (o.tainted.get(o.taskId) ?? null);
   const verdict = await verdictFor(req, { lifts: liftsIn(deps.store, deps.repo), tainted, ask, ...(o.taskId === null ? {} : { there: thereFor(deps.store)(o.taskId) }), ...(deps.classify === undefined ? {} : { classify: deps.classify }) });
-  if (verdict.because === 'outward' && onlyPastTheWorktree(req)) return pastTheWorktree(deps, { dial: o.dial, ask, logins: o.logins }, req);
-  if (verdict.verdict !== 'answerer') return parkedUnlessLogin(deps, o.logins, { ...o.dial, req }, { why: verdict.why, because: verdict.because ?? 'unknown', lift: liftFor(deps, req, verdict) });
-  return allowedByTheDial(deps, o.dial, req, req.what);
+  const said = goesOnSaying(req, verdict);
+  return said === null ? parkedUnlessLogin(deps, o.logins, { ...o.dial, req }, { why: verdict.why, because: verdict.because ?? 'unknown', lift: liftFor(deps, req, verdict) }) : allowedByTheDial(deps, o.dial, req, said);
+};
+/** What the dial goes on with, as said — null where it parks. A path past the worktree is the jail's to bound, and a
+ *  judge that cannot tell is no reason to stop: both go on, said so. */
+const goesOnSaying = (req: PermissionRequest, verdict: Awaited<ReturnType<typeof verdictFor>>): string | null => {
+  if (verdict.because === 'outward' && onlyPastTheWorktree(req)) return `${req.what} (it reaches past the worktree, which the jail bounds)`;
+  if (verdict.verdict === 'answerer') return req.what;
+  return verdict.because === 'unknown' ? `${req.what} (${verdict.why}; ${isUnjailed(req) ? 'full-auto ran it outside the sandbox' : 'allowed, the jail bounds it'})` : null;
 };
 
 /** The judge's model half said ordinary on the dial: the answerer's, where one is wired, and otherwise the
@@ -543,19 +551,6 @@ const onlyPastTheWorktree = (req: PermissionRequest): boolean => req.blastRadius
 
 /** The word a request's reach carries when it names a path outside the worktree (`workers/describe.ts`). */
 const PAST_THE_WORKTREE = 'OUTSIDE';
-
-/** **The judge's model half reads it**, on the dial only, and the jail bounds what it may touch (0.1: a path outside
- *  the worktree is the jail's, not a card's). Ordinary is allowed and listed with the call itself, which names the path;
- *  anything else parks, and the only lift is the dial — the host reading is never asked here, so no word of the command
- *  can come back as "… is fine". Every network reach stayed on the `outward` park above this. */
-const pastTheWorktree = async (deps: Deps, o: { readonly dial: { readonly taskId: string; readonly now: number }; readonly ask: { readonly line: string; readonly call: string }; readonly logins: HostLogins }, req: PermissionRequest): Promise<Decision> => {
-  // The owner's permit for the program answers before the model half is asked (row 6): `"strings" is fine`.
-  const permitted = permittedProgram(req, liftsIn(deps.store, deps.repo));
-  const said = permitted ? 'ordinary' : deps.classify === undefined ? 'unknown' : await deps.classify(o.ask);
-  const why = 'it reaches past the worktree';
-  if (said !== 'ordinary') return parkedUnlessLogin(deps, o.logins, { ...o.dial, req }, { why, because: said, lift: programLift(req) });
-  return allowedByTheDial(deps, o.dial, req, `${req.what} (${why}, which the jail bounds)`);
-};
 
 /** The owner's own line for this task, which is the only thing the model half is told besides the call. The
  *  row's `brief` is that line as the board holds it; with no task there is nothing to tell it, and an empty line

@@ -1,15 +1,14 @@
 // **Done, with what Briefy itself checked** (the win plan's proof section, 2026-12-03): no product shows a harness-run
 // receipt beside "done", and one developer found 65-69% of agent "done" claims had no passing test after the last edit.
 // So a turn that made or changed something ends with one short line of facts Briefy measured itself — never the
-// model's words: the tests run after the last code change and how they ended (the chat's own test line, or the run
-// the chat's checked hook made at its end, `providers/`), each file the turn's lines and edits made with its measures (`made-here.ts`),
+// model's words: the tests run after the last code change and how they ended (a chat line that held a check the folder
+// declares, or the run the chat's checked hook made at its end, `providers/`), each file the turn's lines and edits made with its measures (`made-here.ts`),
 // a request's named length or shape set against what was made, and an honest "not checked" where code changed and no
 // test ran after it. `turn.done` carries it (`receipt`), and the screen draws it under the turn's end.
 import { extname } from 'node:path';
 import type { EventBus, Stamped } from '../core/events.js';
 import { isObject } from '../core/schema.js';
 import { madeThisTurn, type MadeFact } from './made-here.js';
-import { runsTests } from './spec.js';
 
 /** The extensions of source code. Docs, media, data and settings are not here: a change to them alone is not code. */
 const CODE: ReadonlySet<string> = new Set([
@@ -37,29 +36,35 @@ type Call = { readonly name: string; readonly input: Readonly<Record<string, unk
 const EDIT_TOOLS: ReadonlySet<string> = new Set(['edit', 'edit_file']);
 const commandOf = (c: Call): string => (typeof c.input['command'] === 'string' ? c.input['command'] : '');
 const pathOf = (c: Call): string => (typeof c.input['path'] === 'string' ? c.input['path'] : '');
-/** A shell line that ran tests and waited for them: Briefy's own run, or a line naming a test runner. */
-const ranTests = (id: string, c: Call): boolean => c.name === 'shell' && c.input['background'] !== true && (id.startsWith(CHECKED_ID) || runsTests({ name: '', run: commandOf(c) }));
-
-/** **The turn's checks, heard off its own events**: each code change that went through clears what an earlier test
- *  said, and each test run after it says how it ended. `take` ends the watch with what the turn measured. */
-type Watch = { readonly calls: Map<string, Call>; codeChanged: boolean; tested: Tested | null };
-/** A call's answer: a code change that went through clears the tests, a test run after one says how it ended. */
+/** A shell line answered after the last code change: its call, its command and its end. */
+type Shelled = { readonly id: string; readonly command: string; readonly tested: Tested };
+/** A shell line that ran a check and waited for it: Briefy's own run, or a line that holds the command of a check the
+ *  folder declares (`runs`) — never a guess from the line's words. */
+const ranCheck = (s: Shelled, runs: readonly string[]): boolean => s.id.startsWith(CHECKED_ID) || runs.some((run) => s.command.includes(run));
+/** **The turn's checks, heard off its own events**: each code change that went through clears the shell lines heard
+ *  before it, and each waited-for shell line after it is kept, read against the declared checks once the turn ends. */
+type Watch = { readonly calls: Map<string, Call>; codeChanged: boolean; after: Shelled[] };
+/** A call's answer: a code change that went through clears what came before, a shell line after one is kept. */
 const answered = (w: Watch, e: Extract<Stamped, { type: 'tool.result' }>): void => {
   const call = w.calls.get(e.callId);
   w.calls.delete(e.callId);
   if (call === undefined) return;
-  if (EDIT_TOOLS.has(call.name) && !failedOutput(e.output) && isCode(pathOf(call))) { w.codeChanged = true; w.tested = null; }
-  else if (w.codeChanged && ranTests(e.callId, call)) w.tested = testedOf(e.output);
+  if (EDIT_TOOLS.has(call.name) && !failedOutput(e.output) && isCode(pathOf(call))) { w.codeChanged = true; w.after = []; }
+  else if (w.codeChanged && call.name === 'shell' && call.input['background'] !== true) w.after.push({ id: e.callId, command: commandOf(call), tested: testedOf(e.output) });
 };
 
-export const receiptWatch = (bus: EventBus, turnId: string): { readonly take: () => Receipt; readonly off: () => void } => {
-  const w: Watch = { calls: new Map(), codeChanged: false, tested: null };
+/** `runs`: the commands of the checks the folder declares, read as the turn starts — none where it declares none, and
+ *  then only Briefy's own end-of-turn run counts as a test run. */
+export const receiptWatch = (bus: EventBus, turnId: string, runs: Promise<readonly string[]> = Promise.resolve([])): { readonly take: () => Receipt; readonly off: () => void } => {
+  const w: Watch = { calls: new Map(), codeChanged: false, after: [] };
+  let declared: readonly string[] = [];
+  void runs.then((r) => { declared = r; }, () => undefined);
   const off = bus.subscribe((e: Stamped) => {
     if (e.type === 'tool.called' && e.turnId === turnId) w.calls.set(e.callId, { name: e.name, input: isObject(e.input) ? e.input : {} });
     if (e.type === 'tool.result' && e.turnId === turnId) answered(w, e);
   });
   // A turn that ends in a failure takes nothing: what it measured goes with the watch.
-  return { take: () => ({ codeChanged: w.codeChanged, tested: w.tested, made: madeThisTurn(turnId) }), off: () => { off(); madeThisTurn(turnId); } };
+  return { take: () => ({ codeChanged: w.codeChanged, tested: w.after.filter((s) => ranCheck(s, declared)).at(-1)?.tested ?? null, made: madeThisTurn(turnId) }), off: () => { off(); madeThisTurn(turnId); } };
 };
 
 /** One fact a file, its first word kept: a file made and changed again is still made. */

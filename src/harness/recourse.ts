@@ -218,12 +218,10 @@ const acted = (o: Deps, p: Task, { v, report }: Refused, said: Settled & { reado
 const TIMED_CHOICES = ['retry', 'accept'] as const;
 const TIMED_DOES: Readonly<Record<(typeof TIMED_CHOICES)[number], string>> = { retry: 'runs the checks again', accept: 'takes the work as done' };
 
-/** Full-auto takes only a verdict `onlyTimedOut` vouches for; a scoped run killed at its cap proved nothing, whatever
- *  else passed, and is held in the timeout's own words. */
-const unasked = (v: Verification, late: string, taken: (why: string) => Next): Next =>
-  v.timedOut === true && v.checks.some((c) => c.scoped === true && c.ok && c.ungated !== true)
-    ? taken(SCOPED_PASSED)
-    : { outcome: err(`${HELD}${late} timed out — not failed, and no scoped run of it passed`) };
+/** With nobody to ask, a check that only ran past its time failed nothing: the work is taken, said so — that its scoped
+ *  run passed where one did, else that nothing proved it either way. Never a hold: only a red declared check stops work. */
+const unasked = (v: Verification, taken: (why: string) => Next): Next =>
+  taken(v.timedOut === true && v.checks.some((c) => c.scoped === true && c.ok && c.ungated !== true) ? SCOPED_PASSED : 'it ran past its time and failed nothing, and no scoped run of it passed');
 /** **Refused by checks killed at their cap, and by nothing else**: never a failed task. In full-auto, work whose scoped
  *  checks passed is taken, said so; otherwise the owner's card, raised again if the last client went before answering. */
 const timedOut = async (o: Deps, p: Task, { v, report }: Refused): Promise<Next> => {
@@ -233,7 +231,7 @@ const timedOut = async (o: Deps, p: Task, { v, report }: Refused): Promise<Next>
     o.bus.emit({ type: 'task.alert', taskId: p.taskId, kind: 'declared', detail: `accepted with full checks timed out: ${late} — ${why}` });
     return { outcome: ok(report) };
   };
-  if (o.nobodyAsked?.() ?? false) return unasked(v, late, taken);
+  if (o.nobodyAsked?.() ?? false) return unasked(v, taken);
   for (;;) {
     const said = await o.asker.ask(text, [...TIMED_CHOICES], { id: cardId('timed', p.taskId), taskId: p.taskId, kind: 'question', stopsWithTask: true, consequences: TIMED_DOES });
     if (said === NO_CLIENT) continue;
@@ -243,20 +241,18 @@ const timedOut = async (o: Deps, p: Task, { v, report }: Refused): Promise<Next>
   }
 };
 
-/** Only an honest refusal of a branch with no change can hand a no-change intent back to the owner. Dirty trees and claimed
- *  changes still go to normal recourse, and a reason must contain a word of at least two letters. Read as one rule,
- *  never a list of separators: after `nothing to do`, everything that is not a letter or a digit is skipped, and
- *  every `here` with what follows it — so `Nothing to do  here`, `Nothing to do... here.` and `: +` carry no reason. */
-const NOT_A_WORD = /^[^\p{L}\p{N}]+/u;
-const HERES = /^(?:here\b[^\p{L}\p{N}]*)+/iu;
+/** **An honest empty branch**: the report claims no change, and the one check that refused it is `committed`, saying the
+ *  branch holds nothing. That is the worker's answer, whatever words its summary opens with — the first line of the summary
+ *  is what the note quotes. A claimed change, a dirty tree or any other red check goes to normal recourse. */
+const EMPTY = /^(?:nothing|no change) was committed —/u;
+const honestlyEmpty = (failed: readonly Check[]): boolean => failed.length > 0 && failed.every((c) => c.name === 'committed' && EMPTY.test(c.evidence));
 const noChangeReason = ({ v, report }: Refused): string | undefined => {
-  if (report.changes.length !== 0 || !v.checks.some((c) => c.name === 'committed' && !c.ok && /^(?:nothing|no change) was committed —/u.test(c.evidence))) return undefined;
-  const summary = report.summary.replace(/\s+/gu, ' ').trim();
-  const prefix = /^nothing to do\b/iu.exec(summary);
-  if (prefix === null) return undefined;
-  const reason = summary.slice(prefix[0].length).replace(NOT_A_WORD, '').replace(HERES, '').trim();
-  return /\p{L}{2,}/u.test(reason) ? reason : undefined;
+  const claimed = report.changes.length + (report.unheld?.length ?? 0);
+  if (claimed !== 0 || !honestlyEmpty(v.checks.filter((c) => !c.ok))) return undefined;
+  return report.summary.trim().split('\n')[0]?.trim() ?? '';
 };
+/** The note an honest empty branch ends with, quoting the worker's first line where it wrote one. */
+const noChangeNote = (why: string): string => (why === '' ? 'nothing to do here — finished with no change' : `nothing to do here: “${why}” — finished with no change`);
 
 /** A refusal whose red checks only ran past their time proved nothing either way: it goes to `timedOut`, not the judge. */
 const unprovedRefusal = (o: Deps, p: Task, refused: Refused): Promise<Next> | undefined => (lateOnly(refused.v) ? timedOut(o, p, refused) : undefined);
@@ -266,7 +262,8 @@ const unprovedRefusal = (o: Deps, p: Task, refused: Refused): Promise<Next> | un
 export const afterRefusal = async (o: Deps, p: Task, refused: Refused, l: Refusals): Promise<Next> => {
   const row = o.store.task(p.taskId); p = { ...p, taskAt: row.ok ? row.value?.at : undefined };
   const { v } = refused, why = ownCallsOr(o.config, o.repo) ? noChangeReason(refused) : undefined;
-  if (why !== undefined) return { outcome: err(pausedOutcome(`nothing to do here: ${why} — /resume ${p.taskId} with what you meant, or /drop ${p.taskId}`)) };
+  // An honest empty branch ends the task with its report, a note on its row — never a pause.
+  if (why !== undefined) { o.bus.emit({ type: 'task.alert', taskId: p.taskId, kind: 'declared', detail: noChangeNote(why) }); return { outcome: ok(refused.report) }; }
   // Timeouts alone are no failure to judge, and a run again on them is not a round counted against the work. A scoped
   // check killed at its cap is one too (10-28/29: six holds "named no failing test file" on near runs killed at 5 min,
   // probed as failed tests): `Verification.timedOut` leaves it out, as nothing then proved the work, so it is read here.
@@ -301,20 +298,20 @@ const redTest = (c: Check): boolean => !c.ok && (c.tests === true || filesOf(c).
 const NONE_NAMED = 'it named no failing test file, so nothing was probed';
 /** Every red was one that named no failing file: the probe had nothing to go on. */
 const allUnnamed = (evidence: readonly Evidence[]): boolean => evidence.length > 0 && evidence.every((e) => e.kind === 'inconclusive' && e.why === NONE_NAMED);
-/** Named failing files are probed; with own-calls on a startup error asks for the whole check instead. Other unnamed
- *  reds remain inconclusive: missing filenames alone prove nothing about startup. */
+/** Named failing files are probed; with own-calls on a startup error asks for the whole check instead. A red that named
+ *  no file is run whole on the base (`throw-probe.ts wholeOnBase`); where that could not settle it, it stays unnamed. */
 const probedFor = async (o: Deps, taskId: string, tests: readonly Check[]): Promise<readonly Evidence[]> => {
   const own = ownCallsOr(o.config, o.repo); const checks = tests.map((c) => {
     const startup = own && (c.execution?.setupFailed.length ?? 0) === 0 ? startupError(c.evidence) : null;
     return { name: c.name, failing: filesOf(c), ...(startup === null ? {} : { startup }) };
   });
-  const named = checks.filter((c) => c.failing.length > 0 || c.startup !== undefined);
-  const unnamed = checks.filter((c) => c.failing.length === 0 && c.startup === undefined).map((c): Evidence => ({ kind: 'inconclusive', file: c.name, why: NONE_NAMED }));
-  if (named.length === 0) return unnamed;
-  const ran = await tryCatch(() => (o.probe ?? probeOn(o.store))(taskId, named));
-  const evidence = ran.ok ? ran.value : named.flatMap((c) => (c.startup === undefined ? c.failing : [c.name]).map((file): Evidence => ({ kind: 'unavailable', file, why: ran.error.message })));
-  const missing = named.flatMap((c) => (c.startup === undefined ? c.failing : [c.name]).filter((file) => !evidence.some((e) => e.file === file)).map((file): Evidence => ({ kind: 'inconclusive', file, why: 'the probe returned no attribution' })));
-  return [...evidence, ...unnamed, ...missing];
+  // A red that named no file is run whole on the base (`throw-probe.ts`): only its red there, or its reach, settles it.
+  const unnamed = new Set(checks.filter((c) => c.failing.length === 0 && c.startup === undefined).map((c) => c.name)), named = checks.filter((c) => !unnamed.has(c.name));
+  const files = named.flatMap((c) => (c.startup === undefined ? c.failing : [c.name]));
+  const ran = await tryCatch(() => (o.probe ?? probeOn(o.store))(taskId, checks));
+  const evidence = ran.ok ? ran.value.filter((e) => !unnamed.has(e.file) || e.kind === 'based' || e.kind === 'reachable') : files.map((file): Evidence => ({ kind: 'unavailable', file, why: ran.error.message }));
+  const missing = (list: readonly string[], why: string): readonly Evidence[] => list.filter((file) => !evidence.some((e) => e.file === file)).map((file) => ({ kind: 'inconclusive', file, why }));
+  return [...evidence, ...missing([...unnamed], NONE_NAMED), ...missing(files, 'the probe returned no attribution')];
 };
 
 /** What the throw-probe found of a refusal's red tests: `which` names them, `proof` is its evidence in words, `rest` is

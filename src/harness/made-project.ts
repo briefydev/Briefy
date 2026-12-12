@@ -7,7 +7,7 @@ import { stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { cancellationSignal, withoutCancellation } from '../core/abort.js';
 import { hashOf } from '../core/prefix.js';
-import { finderWords, projectFor } from '../core/project-place.js';
+import { FILES_FOLDER, finderWords, projectFor } from '../core/project-place.js';
 import { refusedPlace, startsProject } from '../core/refuse-init.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { repoKey } from '../core/same-path.js';
@@ -18,7 +18,7 @@ import { droppedIn, type Named } from './dropped.js';
 import type { Inspection } from './inspect.js';
 import type { Standing } from './never.js';
 import type { Asked, Birth, OfferDeps, Raised } from './offer-init.js';
-import { foldersOf, freeFolder, freeName, inProject, namedDrops, placedIn, roomFor, secretLine, sizeAsk, sizeOf, whatOf, withMore, type Placed } from './project-files.js';
+import { freeFolder, freeName, inProject, namedDrops, placedIn, roomFor, secretLine, sizeAsk, sizeOf, whatOf, withMore, type Placed } from './project-files.js';
 
 /** The size card's yes, and its no. */
 const COPY = 'copy them';
@@ -119,7 +119,7 @@ type MadeDeps = OfferDeps & { readonly born: (folder: string, what: Inspection, 
 type Made = { readonly elsewhere: (folder: string, by: Asked) => Promise<Result<Raised, string>> | null; /** A project of its own for this line, wherever it was typed (the delegate's `project: "new"`). */ readonly anew: (folder: string, by: Asked) => Promise<Result<Raised, string>> };
 
 export const createMade = (d: MadeDeps): Made => {
-  /** The project the words ask for, before anything is made: where, what it is called, the files it copies in — and, said
+  /** The project the line asks for, before anything is made: where, what the chat called it, the files it copies in — and, said
    *  before anything is written, when those files do not fit on the disk or Briefy may not read one. */
   const wantedFor = async (cwd: string, by: Asked): Promise<Result<Wanted, string>> => {
     const words = by.words ?? [];
@@ -127,7 +127,7 @@ export const createMade = (d: MadeDeps): Made => {
     if (!found.ok) return err(`the files the line names could not be read — ${plainly(found.error.message)}; nothing was made`);
     const named = namedDrops(found.value);
     if (!named.ok) return named;
-    const project = projectFor(words, named.value.flatMap((n) => n.sources), { home: d.home, at: Date.now() });
+    const project = projectFor(by.name ?? '', { home: d.home, at: Date.now() });
     const want = { cwd, root: project.root, name: await freeName(project.root, project.name), named: named.value, by };
     const placed = await tryCatch(() => placedIn(join(want.root, want.name), want.named));
     if (!placed.ok) return err(`the files the line names could not be copied — ${plainly(placed.error.message)}; nothing was made`);
@@ -174,7 +174,7 @@ export const createMade = (d: MadeDeps): Made => {
     const birth = await d.born(folder, full.value.what, { state: 'fresh', unasked: 'line', made: madeOf(want, { place: where, full: full.value }), drops: full.value.copies, from: want.cwd });
     if (!birth.ok) return err(`${birth.error} — ${await givenBack(folder, full.value, where)}`);
     want.by.made?.({ folder, place: where, takeBack: () => givenBack(folder, full.value, where) });
-    const copies = full.value.placed.length === 0 ? '' : ` and copied your ${whatOf(full.value.placed)} (${sizeOf(full.value.placed)}) into its ${foldersOf(full.value.placed)} folder. Your originals stay where they are`;
+    const copies = full.value.placed.length === 0 ? '' : ` and copied your ${whatOf(full.value.placed)} (${sizeOf(full.value.placed)}) into its ${FILES_FOLDER} folder. Your originals stay where they are`;
     return ok(`Made the folder ${basename(folder)} in ${finderWords(want.root, d.home)}${copies}. ^Z there takes it all back.`);
   };
 

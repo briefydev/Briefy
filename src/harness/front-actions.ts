@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import type { EventBus, TurnKind } from '../core/events.js';
 import { isGoalId } from '../core/goal.js';
 import { PHONE_FROM, type Door } from '../core/relay.js';
-import { route, saysNoWork } from '../core/router.js';
+import { route } from '../core/router.js';
 import { sameKey } from '../core/same-path.js';
 import { TAKEN } from '../core/words.js';
 import { err, ok, type Result } from '../core/result.js';
@@ -19,30 +19,28 @@ import { endedOr, GONE, ownInto, type Caller, type Filed, type Filing, type Own 
 import { workNamed } from './review-name.js';
 
 /** The kinds a forced `kind: 'task'` is allowed to override. The `+` dialog asks for a piece of work, so a line
- *  the router left to the model — which is every question and every piece of work — or nothing it could read is
- *  filed as the task it was typed as.
+ *  the router left to the model — every question, every piece of work, and whatever else was typed there — is filed
+ *  as the task it was typed as.
  *
  *  A command, a control line and a memory line are not guesses: the router reads those from the shape of the
  *  line, and its reading wins. `/model`, typed into `+`, was filed as task #60 and the worker read "/model" as
  *  the work — it added `"model"` to `checks` in `.briefy.json` and committed it (R27, the owner, 2026-09-08).
  *  The forced kind was the bypass; it keeps its purpose and loses the bypass. */
-const FORCEABLE: ReadonlySet<TurnKind> = new Set<TurnKind>(['chat', 'unknown']);
+const FORCEABLE: ReadonlySet<TurnKind> = new Set<TurnKind>(['chat']);
 
 /** No word pattern keeps a line as a rule here: the chat's model reads it and keeps what should be kept with `remember`.
  *  The re-read that did (P13) kept a question as a standing rule, "never change anything …" (developer drive, 2026-12-10). */
 export const forcedKind = (input: string, forced: 'task' | undefined): TurnKind => {
   const read = route(input).kind;
-  // …and a line with no work in it is never the box's to file: "Hey" goes to the conversation, which answers it or
-  // says plainly why it cannot (`core/router.ts saysNoWork`).
-  return forced !== undefined && FORCEABLE.has(read) && !saysNoWork(input) ? forced : read;
+  return forced !== undefined && FORCEABLE.has(read) ? forced : read;
 };
 
 /** The commands that change the conversation itself — its model, its role — and so keep its lane, in their order with
  *  the turns around them; every other command is an action. */
 const CONVERSATION: ReadonlySet<string> = new Set(['/model', '/use', '/role']);
 
-/** Whether a line is an action: anything no model answers — a command, a filing, a rule, a line nobody can parse, a
- *  question Briefy answers from its own state (`here`, its answer) — but a `!` shell line and a conversation command. */
+/** Whether a line is an action: anything no model answers — a command, a filing, a rule, a question Briefy answers from
+ *  its own state (`here`, its answer) — but a `!` shell line and a conversation command. */
 export const isAction = (kind: TurnKind, input: string, here: string | null): boolean =>
   !input.startsWith('!') && (kind !== 'chat' || here !== null) && !CONVERSATION.has(input.trim().split(/\s+/u)[0] ?? '');
 
@@ -59,10 +57,6 @@ export const lineFrom = (p: { readonly door?: Door | undefined; readonly via?: '
 /** Whether a line's sender is a script or an agent rather than a person — at their composer or on their phone. */
 export const byMachine = (from: string | undefined): boolean => from === SAY_FROM || from === AGENT_FROM;
 
-/** What a line nobody can parse gets instead of a confident paragraph. One line, and it names the one key that leads
- *  somewhere rather than listing commands to try (§27 P8). */
-export const NOT_UNDERSTOOD = 'Not read as a question, a task or a rule — say it in a sentence, or `/` lists the commands.';
-
 const CHECKOUT = 'checkout';
 /** Commands known never to write the owner's checkout: each holds its task alone, or nothing. Every other command holds
  *  the checkout too — a command missing here waits behind a merge, it never races one. */
@@ -72,9 +66,8 @@ const TASK_WORD = /^#?(g?\d+)$/u;
 
 /** What an action holds while it runs: `task:<id>` where its first word names one, and the checkout unless it is known
  *  never to write there. A filing holds nothing here: its rows keep the order the lines came in where they are written
- *  (`delegated.ts`), its reads run beside every other filing's (E171), and it never waits on the checkout — the one
- *  write it can make there, `.briefy.json`, takes the checkout's own turn as a merge does (`checks.ts refreshChecks`). A
- *  rule, a line nobody can parse and an answer from state hold nothing either. */
+ *  (`delegated.ts`), its reads run beside every other filing's (E171), and it never waits on the checkout: a filing writes
+ *  nothing there. A rule, a line nobody can parse and an answer from state hold nothing either. */
 export const holds = (kind: TurnKind, input: string): readonly string[] => {
   if (kind !== 'command') return [];
   const [word = '', first = ''] = input.trim().split(/\s+/u);

@@ -17,7 +17,7 @@ import type { Profile } from '../core/profile.js';
 import { paths } from '../core/paths.js';
 import { insideJail, onHost, signalPid } from '../workers/jail-fixture.js';
 import * as runner from '../harness/shell.js';
-import { NO_JAIL_STARTED } from '../harness/shell-look.js';
+import { lookOf, NO_JAIL_STARTED } from '../harness/shell-look.js';
 import type { Jail } from '../workers/jail.js';
 import { err, ok } from '../core/result.js';
 import * as repos from '../core/repo.js';
@@ -956,6 +956,17 @@ describe('the turn’s own scratch folder', () => {
     await turnScratch(dir, 't2');
     await endTurn(dir, 't2');
     expect(existsSync(second)).toBe(false);
+  });
+});
+
+// Only a jail that never started says so: its words are all the line printed. A program that ran and started a sandbox
+// of its own (SwiftPM, for every build) failed as itself, and its output is its own.
+describe('a jail that did not start, told from a program whose own sandbox failed', () => {
+  const NESTED = 'sandbox-exec: sandbox_apply: Operation not permitted';
+  it('says the jail did not start only where its words open the output', () => {
+    expect(lookOf('ls', err(`\n${NESTED}\nexit 71`)).run?.output).toBe(`${NO_JAIL_STARTED}: ${NESTED}`);
+    const ran = `Building for debugging...\n${NESTED}\nexit 1`;
+    expect(lookOf('swift build', err(ran)).run).toEqual({ command: 'swift build', output: ran, ok: false });
   });
 });
 

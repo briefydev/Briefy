@@ -26,7 +26,7 @@
 // row was written (`learned.test.ts`, and E81 over the owner's own corrections).
 import type { EventBus, Stamped } from '../core/events.js';
 import { correctionRest } from '../core/router.js';
-import { answersOnly, type Asker } from './ask.js';
+import type { Asker } from './ask.js';
 import type { Curator } from '../memory/curator.js';
 import { parseWorkerOutput } from '../workers/report.js';
 import { taskIn, taskRows, type Store } from '../memory/store.js';
@@ -122,7 +122,7 @@ const CLAUSE = /[;,]\s+|(?<!\s)\s+(?:…|\.\.\.|—|-)\s+/u;
  *  square of them (row 41). */
 const tidy = (said: string): string => said.replace(/\s+/gu, ' ').trim().replace(/(?<![.!?])[.!?]+$/u, '');
 
-/** What the third reading puts before the owner's whole line, and what `oneOff` reads past to the line itself. */
+/** What the third reading puts before the owner's whole line. */
 const HONOUR = 'honour that ';
 
 /** The owner's words as a requirement, in three readings, strongest first: the last clause that **is** an
@@ -247,29 +247,6 @@ export type LoopDeps = {
   readonly quiet?: () => boolean;
 };
 
-/** **An order about one task is not a lesson** (2026-09-25): the drive offered "Lint has one error: src/test/setup.ts
- *  line 90 … commit the app shell and finish" as a standing line for every implement task — twice. A line you told a
- *  worker that names a task, a file, a line number, or tells it to finish, is about that task alone. */
-const ONE_OFF = /(?:^|\s)#\d+\b|\b[\w-]+\/[\w./-]+|\.(?:tsx?|jsx?|py|rs|go|rb|java|kt|swift|css|html|json|md|ya?ml)\b|\bline\s+\d+\b|\bfinish\b/iu;
-/** **…nor an order that points into its task** (S9), in the four shapes the owner's refused notes take and E81's 38
- *  corrections never do: its last card ("your last command card"), a count of what it was shown ("all three lines"),
- *  "say so" carried on ("say so with the output"), and a thing called "it" put somewhere ("name it in your report").
- *  These are said to task after task, so a second task does not make them a lesson. Kept that narrow: "your tests",
- *  "keep it short", "if a check fails, say so" and "the two panes" are lessons, and a list of every word that points
- *  refused each of them (the review of #253). */
-const POINTS = new RegExp(`\\byour\\s+(?:last|latest|previous|current)\\b|\\ball\\s+(?:two|three|four|five|six|seven|eight|nine|ten)\\s+\\w|\\b(?:say|do)\\s+so\\s+(?:with|and|in|then)\\b|\\b(?:${VERB})\\s+(?:it|them)\\s+(?:in|on|at|to|into|and|then)\\b`, 'iu');
-
-/** **…and nor is an answer** (a live session, 2026-10-01): "allow", said while a worker's card was up, was told to the
- *  task, offered as a standing line for every implement task, and a `y` kept it. A line that only answers, or has no
- *  word in it at all, says nothing a next task could act on (`ask.ts answersOnly`) — however it was phrased. Nor does an
- *  order with nothing after its verb but such words (S9): "report", "fix that" — what it is about is only in its task. */
-export const oneOff = (c: Pick<Candidate, 'source' | 'shall'>): boolean => {
-  if (c.source !== 'tell') return false;
-  const words = c.shall.startsWith(HONOUR) ? c.shall.slice(HONOUR.length) : c.shall;
-  const verb = IMPERATIVE.exec(words)?.[0] ?? '';
-  return ONE_OFF.test(c.shall) || POINTS.test(words) || answersOnly(words) || (verb !== '' && answersOnly(words.slice(verb.length)));
-};
-
 /** A lesson as two tasks would say it: the task it was said on is the one word that differs (a reversal's "#4"). */
 const gist = (c: Candidate): string => `${c.source}\n${c.mode}\n${c.shall.replaceAll(`#${c.taskId}`, '#')}`;
 /** The events a lesson that needs a second task is read back from: a tell, and the owner's merge of a fix. */
@@ -281,8 +258,9 @@ const SAID = ['task.told', 'task.merged'];
  *  on the landing message" is "show meaningful info" in shape. What a lesson has and a one-time note never does is a
  *  second task: so every tell, an edit and a review's finding is put only once a second task of that mode produced it —
  *  a tell about files as much as one before any, which "stay on the landing message", told to a task with files, was
- *  offered on the first time. A note said out of habit to every task has a second task too, and `oneOff` refuses it
- *  before this is asked. `heard` is this process's record and the store the days before it, as in `already`. */
+ *  offered on the first time. A note said out of habit to every task has a second task too: the owner's `y` on the card
+ *  is what keeps a line, and no word list reads it first. `heard` is this process's record and the store the days before
+ *  it, as in `already`. */
 const twice = (store: Pick<Store, 'recent' | 'tasks' | 'task'>, repo: string, heard: Map<string, Set<string>>, c: Candidate): boolean => {
   const key = gist(c);
   const tasks = heard.get(key) ?? new Set<string>();
@@ -315,8 +293,8 @@ export type Loop = { readonly stop: () => void };
 export const createLoop = (d: LoopDeps): Loop => {
   const put = new Set<string>();
   const heard = new Map<string, Set<string>>();
-  /** A lesson: the owner's words with a scope, pointing into no one task, and said on two tasks — but an undone merge. */
-  const lesson = (c: Candidate | null): c is Candidate => c !== null && c.shall !== '' && c.mode !== '' && !oneOff(c) && (c.source === 'reversal' || twice(d.store, d.repo, heard, c));
+  /** A lesson: the owner's words with a scope, said on two tasks — but an undone merge. */
+  const lesson = (c: Candidate | null): c is Candidate => c !== null && c.shall !== '' && c.mode !== '' && (c.source === 'reversal' || twice(d.store, d.repo, heard, c));
   const offer = async (c: Candidate): Promise<void> => {
     put.add(c.shall);
     d.bus.emit({ type: 'feedback.proposed', taskId: c.taskId, shall: c.shall, source: c.source, mode: c.mode, paths: [...c.paths] });

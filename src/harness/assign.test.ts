@@ -90,9 +90,9 @@ describe('the measured rung', () => {
   });
 });
 
-// P16: the light placement. Briefy's own worker goes first for a small, well-specified task; the vendor's keeps
-// everything else. Two specs, one small and one large, are the whole of the accept line — and the reason the row
-// shows has to say what was counted, or `light` is an adjective.
+// P16: the light placement. Briefy's own worker goes first where the repo asks for `policy: light`; the vendor's keeps
+// everything else, whatever files a spec names — and the reason the row shows says what earned it, or `light` is an
+// adjective.
 const capabilityOf = (id: AdapterId, over: Partial<Capability> = {}): Capability => ({
   id,
   controls: NO_CONTROLS,
@@ -144,6 +144,8 @@ const assignOf = (adapters: readonly [WorkerAdapter, ...WorkerAdapter[]], policy
 
 const SMALL = 'rename the export in src/harness/light.ts and its one call in src/harness/assign.ts';
 const LARGE = 'rework the placement across src/harness/assign.ts, src/harness/light.ts, src/harness/boot.ts and src/harness/tasks.ts';
+/** A spec no light worker takes under any policy: its jail has no network. */
+const OUTWARD = 'rework the placement in src/harness/assign.ts, then deploy it to staging';
 
 const taskOf = (spec: string, mode: Mode = 'implement'): AssignTask => ({ taskId: '1', mode, spec });
 
@@ -222,29 +224,31 @@ describe('E28 assignment table', () => {
 });
 
 describe('the light placement (P16)', () => {
-  it('puts Briefy\'s own worker first for a small spec with nothing outward, and says what it counted', () => {
-    const assign = assignOf([VENDOR, LIGHT]);
+  it('puts Briefy\'s own worker first where the repo asks for light and nothing reaches outward, and says why', () => {
+    const assign = assignOf([VENDOR, LIGHT], 'light');
     const first = assign.rank(taskOf(SMALL))[0];
     expect(first?.adapter).toBe('raw-ollama');
     expect(first?.light).toBe(true);
-    expect(assign.reason('raw-ollama', taskOf(SMALL))).toContain('light: 2 files scoped, nothing outward');
+    expect(assign.reason('raw-ollama', taskOf(SMALL))).toContain('light: the repo asks for policy light, nothing outward');
   });
 
-  it('leaves a large spec with the vendor\'s worker, and says nothing about light', () => {
+  // No size guess from the files a spec names: a repo that declares nothing keeps every task on the vendor's worker.
+  it('leaves a small spec and a large one alike with the vendor\'s worker under balanced, and says nothing about light', () => {
     const assign = assignOf([VENDOR, LIGHT]);
-    const first = assign.rank(taskOf(LARGE))[0];
-    expect(first?.adapter).toBe('codex');
-    expect(first?.light).toBeUndefined();
-    expect(assign.reason('codex', taskOf(LARGE))).not.toContain('light');
+    for (const spec of [SMALL, LARGE]) {
+      const first = assign.rank(taskOf(spec))[0];
+      expect([first?.adapter, first?.light]).toEqual(['codex', undefined]);
+      expect(assign.reason('codex', taskOf(spec))).not.toContain('light');
+    }
   });
 
   it('keeps saved routes first with fallback placements, even after a login disappears or light work resumes', () => {
     const store = freshStore();
     let adapters: readonly WorkerAdapter[] = [VENDOR, LIGHT, KEYED];
-    const assign = createAssign(optionsOf({ store, adapters: () => adapters, chosen: () => ({ worker: 'codex' }) }));
+    const assign = createAssign(optionsOf({ store, adapters: () => adapters, chosen: () => ({ worker: 'codex' }), repoPolicy: () => 'light' }));
     try {
       expect(assign.rank(taskOf(SMALL)).map((p) => p.adapter)).toEqual(['raw-ollama', 'codex']);
-      expect(assign.rank(taskOf(LARGE)).map((p) => p.adapter)).toEqual(['codex', 'raw-ollama']);
+      expect(assign.rank(taskOf(OUTWARD)).map((p) => p.adapter)).toEqual(['codex', 'raw-ollama']);
       store.ensureTask('1', 'inspect the saved route', 'implement');
       for (const saved of [
         { workerId: 'old-1', adapter: 'codex-native', model: 'saved-model' },
@@ -252,8 +256,8 @@ describe('the light placement (P16)', () => {
         { switchAdapter: 'codex-native', switchModel: 'saved-model' },
       ]) {
         store.updateTask('1', { workerId: '', adapter: '', model: '', taskPin: '', switchAdapter: '', switchModel: '', ...saved });
-        expect(assign.rank(taskOf(LARGE))).toEqual([{ adapter: 'codex', model: null }, { adapter: 'raw-ollama', model: null }]);
-        expect(assign.reason('codex', taskOf(LARGE))).toBe('worker wanted codex-native:saved-model — it could not take this');
+        expect(assign.rank(taskOf(OUTWARD))).toEqual([{ adapter: 'codex', model: null }, { adapter: 'raw-ollama', model: null }]);
+        expect(assign.reason('codex', taskOf(OUTWARD))).toBe('worker wanted codex-native:saved-model — it could not take this');
       }
       store.updateTask('1', { switchAdapter: '', switchModel: '', workerId: 'old-1', adapter: 'codex', model: 'saved-vendor' });
       expect(assign.rank(taskOf(SMALL))).toEqual([
@@ -271,7 +275,7 @@ describe('the light placement (P16)', () => {
       expect(assign.rank(taskOf(SMALL))).toEqual([]);
       adapters = [VENDOR, LIGHT, KEYED];
       store.updateTask('1', { adapter: 'raw-openai', model: 'saved-key' });
-      expect(assign.rank(taskOf(LARGE))).toEqual([
+      expect(assign.rank(taskOf(OUTWARD))).toEqual([
         { adapter: 'raw-openai', model: 'saved-key', billed: true },
         { adapter: 'codex', model: null },
         { adapter: 'raw-ollama', model: null },
@@ -280,25 +284,26 @@ describe('the light placement (P16)', () => {
   });
 
   it('has nothing to promote when no light worker is signed in here', () => {
-    expect(assignOf([VENDOR]).rank(taskOf(SMALL))[0]?.light).toBeUndefined();
+    expect(assignOf([VENDOR], 'light').rank(taskOf(SMALL))[0]?.light).toBeUndefined();
   });
 
   it('will not promote one the vendor has refused: an adapter with no quota left is not a placement', () => {
-    const assign = assignOf([VENDOR, LIGHT], 'balanced', { 'raw-ollama': Number.POSITIVE_INFINITY });
+    const assign = assignOf([VENDOR, LIGHT], 'light', { 'raw-ollama': Number.POSITIVE_INFINITY });
     expect(assign.rank(taskOf(SMALL))[0]?.adapter).toBe('codex');
   });
 
   it('never takes a review off the vendor, however small the spec', () => {
-    expect(assignOf([VENDOR, LIGHT]).rank(taskOf(SMALL, 'review'))[0]?.light).toBeUndefined();
+    expect(assignOf([VENDOR, LIGHT], 'light').rank(taskOf(SMALL, 'review'))[0]?.light).toBeUndefined();
   });
 
-  it('obeys the repo: full keeps the vendor, light takes a spec that scopes nothing', () => {
+  it('obeys the repo: full and balanced keep the vendor, light takes a spec that names no file', () => {
     expect(assignOf([VENDOR, LIGHT], 'full').rank(taskOf(SMALL))[0]?.light).toBeUndefined();
+    expect(assignOf([VENDOR, LIGHT], 'balanced').rank(taskOf(SMALL))[0]?.light).toBeUndefined();
     expect(assignOf([VENDOR, LIGHT], 'light').rank(taskOf('tidy the module'))[0]?.light).toBe(true);
   });
 
   it('never puts a key in front by itself (task row 109): a small task stays on your plan until a role picks the key', () => {
-    const assign = assignOf([VENDOR, KEYED]);
+    const assign = assignOf([VENDOR, KEYED], 'light');
     expect(assign.rank(taskOf(SMALL))[0]?.adapter).toBe('codex');
     expect(assign.rank(taskOf(SMALL)).some((p) => p.light === true)).toBe(false);
   });
@@ -326,7 +331,7 @@ describe('the light placement (P16)', () => {
   });
 
   it('runs light on the key the worker role names', () => {
-    const first = assignOf([VENDOR, KEYED], 'balanced', {}, { worker: 'raw-openai' }).rank(taskOf(SMALL))[0];
+    const first = assignOf([VENDOR, KEYED], 'light', {}, { worker: 'raw-openai' }).rank(taskOf(SMALL))[0];
     expect(first).toMatchObject({ adapter: 'raw-openai', light: true });
   });
 });

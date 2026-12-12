@@ -23,6 +23,9 @@ import * as landsOn from './lands-on.js';
 import { createLandFix, LAND_MARKER, refusedLanding } from './land-fix.js';
 import type { SessionTeller } from './tell-card.js';
 import { heldInShadow } from './shadow.js';
+import * as mergeCard from './merge-card.js';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 /** Disposition fixtures carry a real immutable prose diff; code without executed proof is tested separately. */
 const reviewableProse = async (store: Store, cwd: string, id: string): Promise<void> => {
@@ -221,6 +224,11 @@ describe('what a restart picks up again', () => {
     recording(store).bus.forRepo(cwd).emit({ type: 'task.reviewed', taskId: id, reviewTaskId: '', adapter: 'raw-openai', blockers: 0, blocking: 0, fixTaskId: '', findings: [] });
     return id;
   };
+  /** A fresh store and a one-file repo, and finished work in it that a review cleared. */
+  const finishedAt = async (): Promise<{ readonly store: Store; readonly cwd: string; readonly id: string }> => {
+    const store = freshStore(), cwd = await fixtureRepo({ 'README.md': 'base\n' }, 'base');
+    return { store, cwd, id: await finishedReviewed(store, cwd) };
+  };
   // A must-fix sent back into the task's session, and the daemon stopped: the restart decides the work again — taken
   // once that round changed nothing, never while it is still owed (the review of PR #27, 2026-12-10). A must-fix past its
   // one retry is taken too, and a take whose merge throws says so on the row: it was silent, its must-fix a note.
@@ -229,8 +237,7 @@ describe('what a restart picks up again', () => {
     { what: 'its round is still owed', said: 'review feedback pending for task #1 — continuing in its saved session', merges: 0, inSession: true },
     { what: 'its retry is over and its merge throws', said: 'finished', merges: 1, after: 'not taken — the merge crashed' },
   ])('decides again on a restart work whose must-fix went into its session: $what', async (c) => {
-    const store = freshStore(), cwd = await fixtureRepo({ 'README.md': 'base\n' }, 'base');
-    const id = await finishedReviewed(store, cwd);
+    const { store, cwd, id } = await finishedAt();
     const upTo = gitSync(cwd, ['rev-parse', 'task/finished']).trim();
     store.updateTask(id, { lastAction: c.said, review: { state: 'reviewed', blocking: 1, other: 0, confidence: null, upTo }, reviewFindings: JSON.stringify([{ path: 'a.ts', line: 1, severity: 'must-fix', claim: 'x' }]) });
     recording(store).bus.forRepo(cwd).emit({ type: 'task.reviewed', taskId: id, reviewTaskId: '', adapter: 'raw-openai', blockers: 1, blocking: 1, fixTaskId: '', ...(c.inSession === true ? { inSession: true } : {}), findings: [] });
@@ -303,6 +310,26 @@ describe('what a restart picks up again', () => {
       vi.restoreAllMocks();
       store.close();
     }
+  });
+
+  // Never stall (wave 1): an unattended take your unsaved changes held is made again by itself once your checkout changes.
+  it('takes again what your unsaved changes held, once your checkout changes', async () => {
+    const { store, cwd, id } = await finishedAt();
+    writeFileSync(join(cwd, 'README.md'), 'mine\n');
+    const said = `README.md is uncommitted in your checkout, and merging task #${id} would land on top of it — ${mergeCard.ONCE_CLEAN}`;
+    const merge = vi.fn((): ReturnType<DispositionOptions['merge']> => Promise.resolve(ok('merged'))).mockResolvedValueOnce(err(said));
+    const real = mergeCard.watchClean;
+    let watch: mergeCard.CleanWatch | undefined;
+    vi.spyOn(mergeCard, 'watchClean').mockImplementation((...args) => (watch = real(...args)));
+    const d = createDisposition({ store, bus: recording(store).bus.forRepo(cwd), cwd, repo: cwd, profile: () => 'full-auto', merge });
+    try {
+      await vi.waitFor(() => { expect(taskIn(store, id)?.lastAction).toBe(`not taken — ${said}`); });
+      await settled();
+      await watch?.tick();
+      expect(merge).toHaveBeenCalledTimes(1);
+      writeFileSync(join(cwd, 'README.md'), 'base\n');
+      await vi.waitFor(async () => { await watch?.tick(); expect(merge).toHaveBeenCalledTimes(2); });
+    } finally { d.stop(); vi.restoreAllMocks(); store.close(); }
   });
 
   // The goal judge (2026-10-29): a repo that lands by rebase was refused before its conflict was kept, so every boot
@@ -441,17 +468,6 @@ const takenClear = async (s: Awaited<ReturnType<typeof fullAuto>>, id: string): 
   return [s.noted.get(id), s.h.seen.filter((e) => e.type === 'task.alert' && e.kind === 'no-take')];
 };
 
-/** A finished task reviewed clear, held — never merged — with `says` (of its id) in its hold. */
-const heldSaying = async (o: { readonly brief: string; readonly row: Parameters<typeof filedTask>[2]; readonly says: (id: string) => string; readonly dial?: () => Profile; readonly shadowed?: () => boolean }): Promise<void> => {
-  const { h, merged, cwd } = await fullAuto({ name: 'test', run: 'true' }, o.dial, o.shadowed);
-  const id = filedTask(h, o.brief, o.row);
-  await reviewedClear(h, id, cwd);
-  await vi.waitFor(() => {
-    expect(h.seen.some((e) => e.type === 'task.alert' && e.taskId === id && e.kind === 'no-take' && e.detail.includes(o.says(id)))).toBe(true);
-  });
-  expect(merged).toEqual([]);
-};
-
 // 2026-10-28: on a dial reading full-auto that shadow held, finished work waited for a /merge with no line anywhere.
 // The sixth walk, 2026-11-29: said as news too, the hold repeated the done line's `/merge N` — and from the second hold on,
 // cut to "not taken". It is written on each task's row, whole, and never said as news.
@@ -495,8 +511,13 @@ describe('a review on the writer’s own model', () => {
 });
 
 describe('a verdict no check ran', () => {
-  it('holds a zero-blocker event when a later review read nothing', async () => {
-    await heldSaying({ brief: 'the work, unread retry', row: { state: 'done', branch: 'briefy/task-unread', adapter: 'codex', model: 'm1', review: { state: 'failed', blocking: 0, other: 0, confidence: null, upTo: '' } }, says: () => 'not reviewed' });
+  // A review that read nothing is a note on the take, never a hold: only a red declared check stops work.
+  it('takes a zero-blocker event when a later review read nothing, said on its merge', async () => {
+    const { h, merged, cwd, noted } = await fullAuto({ name: 'test', run: 'true' });
+    const id = filedTask(h, 'the work, unread retry', { state: 'done', branch: 'briefy/task-unread', adapter: 'codex', model: 'm1', review: { state: 'failed', blocking: 0, other: 0, confidence: null, upTo: '' } });
+    await reviewedClear(h, id, cwd);
+    await vi.waitFor(() => { expect(merged).toEqual([id]); });
+    expect(noted.get(id)).toContain('not reviewed');
   });
 
   // Owner, 2026-12-05: a run that ran nothing is no red of the project's own check — a note on the merge, never a hold.
@@ -519,7 +540,7 @@ describe('a verdict no check ran', () => {
     const s = await fullAuto(null);
     const id = filedTask(s.h, 'the work, no checks anywhere', { state: 'done', branch: 'briefy/task-none', adapter: 'codex', model: 'm1', landsOn: 'main' });
     s.h.bus.emit({ type: 'task.verified', taskId: id, passed: true, ungated: true, checks: [] });
-    expect(await takenClear(s, id)).toEqual(['nothing mechanical vouches for this diff: main has no checks yet — .briefy.json declares none and none can be detected; declare one and finished work merges itself', []]);
+    expect(await takenClear(s, id)).toEqual(['nothing mechanical vouches for this diff: main has no checks yet — .briefy.json declares none; declare one and finished work merges itself', []]);
   });
 
   // The read of the second build: where only the checks the task's own `.briefy.json` added ran, the hold said "no checks

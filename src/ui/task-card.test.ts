@@ -63,7 +63,7 @@ describe('one task, one card', () => {
     const s = screenOf([...FILED, ...FACTS, DONE, REVIEWED]);
     expect(blocks(s)).toBe(2);
     const rows = rowsText(s);
-    expect(rows.map(inside).filter((r) => r.startsWith('⏺')).map((r) => r.trimEnd())).toEqual(['⏺ planned work slug trims leading and trailing spaces']);
+    expect(rows.map(inside).filter((r) => r.startsWith('⏺')).map((r) => r.trimEnd())).toEqual(['⏺ #1    slug trims leading and trailing spaces']);
   });
 
   it('keeps the newest two facts open and folds the rest behind one press, which opens them all', () => {
@@ -92,7 +92,7 @@ describe('one task, one card', () => {
     // overlay's (slice 6a, design #286).
     expect(rowsText(s).slice(-4)).toEqual([
       expect.stringMatching(/^╭─+ ready to merge ─╮$/u),
-      expect.stringMatching(/^│ ⏺ planned work slug trims/u),
+      expect.stringMatching(/^│ ⏺ #1 +slug trims/u),
       expect.stringMatching(/^│ {6}done when · test passes +│$/u),
       expect.stringMatching(/^╰━+╯$/u),
     ]);
@@ -150,7 +150,7 @@ describe('what the R20 review found', () => {
     const denied = ev({ type: 'task.alert', taskId: '1', kind: 'no-start', detail: 'codex → raw-ollama · couldn\'t start', why: 'exit 1' });
     const s = screenOf([...FILED, ...FACTS, denied]);
     expect(blocks(s)).toBe(3);
-    expect(rowsText(s).at(-2)).toBe('⏺ planned work codex → raw-ollama');
+    expect(rowsText(s).at(-2)).toBe('⏺ #1    codex → raw-ollama');
   });
 
   it('the step line and the peek edge read as nothing aloud, and print as one cell in ASCII', () => {
@@ -171,14 +171,14 @@ describe('the news, said once', () => {
   it('an answer the model wrote stands — the news line under it does not', () => {
     const s = screenOf([...FILED, DONE, ...news('t2', 1200, 'Task #1 finished: slug now trims both ends — /merge 1 lands it.')]);
     const all = rowsText(s).join('\n');
-    expect(all).toContain('planned work finished');
+    expect(all).toContain('Task #1 finished: slug now trims both ends');
     expect(all).not.toContain('event:');
     expect((all.match(/slug trims leading and trailing spaces · on branch/gu) ?? []).length).toBe(0);
   });
 
   it('a model that reports no usage still has its sentence drawn — free is the news said back, not a count', () => {
     const s = screenOf([...FILED, DONE, ...news('t2', 0, 'Task #1 finished, and it touched only slug.sh.', NEWS_TEXT)]);
-    expect(rowsText(s).join('\n')).toContain('planned work finished, and it touched only slug.sh.');
+    expect(rowsText(s).join('\n')).toContain('Task #1 finished, and it touched only slug.sh.');
   });
 
   it('a bare command for an answer keeps the news it answers', () => {
@@ -194,7 +194,7 @@ describe('the news, said once', () => {
     const s = screenOf([...FILED, DONE, ...news('t2', 0, two)]);
     // A notice a line, one row each: the news Briefy said itself is never a paragraph. Changed on purpose (the design,
     // 2026-10-22): its mark says how it went, and its next command stands dim after its words, not inside a sentence.
-    expect(rowsText(s).slice(-2)).toEqual(['✓ planned work done — a   /report 1', '✓ planned work done — b   /report 2']);
+    expect(rowsText(s).slice(-2)).toEqual(['✓ #1 done — a   /report 1', '✓ #2 done — b   /report 2']);
     for (const [notice, glyph, ink] of [
       ['goal g1 failed — branch checks failed', '✕', 'fail'],
       ['Goal g1 failed: branch checks failed', '✕', 'fail'],
@@ -223,10 +223,7 @@ describe('the news, said once', () => {
     }
     const long = screenOf([...FILED, ev({ type: 'turn.started', turnId: 't4', kind: 'chat', input: 'hi' }), ev({ type: 'turn.delta', turnId: 't4', text: 'hello' }), ev({ type: 'turn.done', turnId: 't4', usage: { input: 9, output: 1, cacheRead: 0, cacheWrite: 0 }, ttftMs: 1, totalMs: 1 }), ...news('t5', 0)]);
     expect(rowsText(long).filter((r) => r.includes('/drop 1'))).toEqual([]);
-    expect(rowsText(long).slice(-2)).toEqual([
-      '✓ planned work done — slug trims leading and trailing spaces · on branch feat/slug-trim',
-      '  /merge 1',
-    ]);
+    expect(rowsText(long).at(-1)).toBe('✓ #1 done — slug trims leading and trailing spaces · on branch feat/slug-trim   /merge 1');
     const failed = screenOf([...FILED, DONE, ev({ type: 'turn.started', turnId: 't3', kind: 'event', input: `event: ${NEWS_TEXT}` }), ev({ type: 'turn.error', turnId: 't3', message: 'the front is gone' })]);
     const said = rowsText(failed).join('\n');
     expect(said).toContain('task #1 done — slug trims');
@@ -240,7 +237,7 @@ describe('the news, said once', () => {
     const stop = 'goal g1 dropped — stopped by you';
     const once = rowsText(screenOf([dropped, ...news('t2', 0, stop)]));
     // The news stays — the latest answer is the one that offers the next move — and the row it repeats is not drawn.
-    expect(once.filter((r) => r.includes('stopped by you'))).toEqual(['✕ planned work dropped — stopped by you']);
+    expect(once.filter((r) => r.includes('stopped by you'))).toEqual(['✕ goal g1 dropped — stopped by you']);
     // A stop with no news of it keeps its row, and a model's own words about one stand beside that row.
     expect(rowsText(screenOf([dropped])).join('\n')).toContain('stopped by you');
     const worded = rowsText(screenOf([dropped, ...news('t2', 900, 'You stopped that work; nothing of it landed.', stop)])).join('\n');

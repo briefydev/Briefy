@@ -8,9 +8,9 @@ import type { ChatMessage, ChatRequest, Finish, Image, Provider, Reading, Replay
 import { bareModel, shortOf } from '../providers/models.js';
 import { addUsage, EMPTY_USAGE } from '../providers/types.js';
 import { CANCELLED, type Dispatcher } from './dispatch.js';
-import { kindOf } from '../memory/keep.js';
 import { receiptOf, receiptWatch, type Receipt } from './turn-checked.js';
-import { cut, keepWord, narrated, owed, planned, promised, taken, unfinished, type Plan } from './word-kept.js';
+import { declaredChecks } from './checks.js';
+import { cut, unfinished } from './turn-ending.js';
 
 /** What a turn the person stopped (Esc, or the next line taking over) ends as. */
 export const STOPPED = 'stopped — you interrupted it';
@@ -44,6 +44,8 @@ export type TurnOptions = {
   readonly settle?: (text: string) => string;
   /** What the thread holds after this turn, where the path keeps one (`Provider.heldTokens`): `turn.done` carries it. */
   readonly held?: (u: Usage) => number;
+  /** The folder whose declared checks say which shell line was a test run, for the receipt (`turn-checked.ts`). */
+  readonly cwd?: string;
 };
 
 export type TurnResult = {
@@ -179,34 +181,6 @@ const runRound = async (t: TurnOptions, messages: readonly ChatMessage[], round:
   return { text, calls, usage, finish, error: error === null ? null : gaveUp(error, trying, signal, t), reading, replay, requests: requestsOf(t, requests) };
 };
 
-/** A reply that *is* a tool call, in words: `delegate: <brief>` or `remember: <fact>` and nothing else — the
- *  lines the composer's own `delegate:` prefix and `remember …` opener file (`core/router.ts`). A plan-login
- *  path that hosts no tools of ours (`codex-thread`, toolMode `none`) can hand work over or keep a fact no
- *  other way, and since the front's model is the router (fix 2, 2026-09-16) it must be able to: on that path
- *  the model announced "I can't delegate this change because the coding-worker tool isn't available" and the
- *  line was lost (E90); a trailing "…be careful from now on" was answered "noted" and nothing was kept. Read
- *  on every path — a model that has the tool and writes the line instead means the same thing — and run
- *  through the dispatcher like any call, so the room draws it as one and the work goes through the one door
- *  (`tools/delegate.ts`, `memory/keep.ts`). */
-/** The words run to the first blank line: a model that adds a sentence after them has not put it in the brief. */
-const SPOKEN = /^\s*(delegate|remember):\s*(\S[^\n]*(?:\n[^\n]+)*)/iu;
-const spokenCall = (text: string): ToolCall | null => {
-  const m = SPOKEN.exec(text);
-  const said = m?.[2]?.trim();
-  if (m === null || said === undefined) return null;
-  const name = (m[1] ?? '').toLowerCase();
-  // A spoken brief is one text: its lines are read as lines by the compiler (`core/intent.ts byLines`, row 4).
-  return name === 'delegate' ? { id: 'spoken', name, input: { task: said } } : { id: 'spoken', name, input: { text: said, kind: kindOf(said) } };
-};
-
-/** The call's answer is the turn's: the ack, said on the bus for a client that draws no tool rows (the relay). */
-const spoken = async (t: TurnOptions, call: ToolCall): Promise<string> => {
-  const r = await t.dispatcher.call(call.id, call.name, call.input, t.parentRequest);
-  const said = r.ok ? String(r.value) : r.error;
-  t.bus.emit({ type: 'turn.delta', turnId: t.turnId, text: `\n${said}` });
-  return said;
-};
-
 const toolResults = async (t: TurnOptions, calls: readonly ToolCall[]): Promise<ChatMessage[]> =>
   Promise.all(
     calls.map(async (call) => {
@@ -224,7 +198,7 @@ type SoFar = { readonly ran: readonly string[]; readonly open: readonly string[]
 const INTERRUPTED = 'interrupted';
 const CUT_BY_SESSION = 'stopped — its session interrupted it';
 
-/** **A cut turn says it was cut, and what it had done** (S55, `word-kept.ts cut`): stopped by the person or a stop
+/** **A cut turn says it was cut, and what it had done** (S55, `turn-ending.ts cut`): stopped by the person or a stop
  *  with a reason of its own, or cut by its vendor's session. Any other error is said as it is. */
 const cutOr = (t: TurnOptions, reason: unknown, error: string, so: SoFar): string => {
   const stopped = t.signal?.aborted === true ? (typeof reason === 'string' ? reason : STOPPED) : null;
@@ -265,42 +239,8 @@ const settled = (t: TurnOptions, text: string): string => {
 
 const policyOf = (t: TurnOptions): Pick<Extract<Stamped, { type: 'turn.done' }>, 'contextPolicy'> => t.kind === 'chat' ? { contextPolicy: { kind: t.held === undefined ? 'window' : 'checkpoint', limit: t.held === undefined ? FRONT.historyTurns : FRONT.threadTokens } } : {};
 
-/** **The word an answer's last sentences give and do not keep, as its path can know it.** Where Briefy runs the rounds
- *  it sees every call, so an answer that ends "let me file the fix now" with no call broke its word (turn t15). Where
- *  the vendor runs its own tools (managed) Briefy sees none of the round's calls, and the vendor's own loop chose
- *  where the turn ends: there "…and I'll file it" is how an answer hands the next move to the owner, which the chat is
- *  asked to end on. Read as a promise, a right answer was sent "your answer ended on … and called no tool", and
- *  answered again in one line that nothing was filed: one more model round, and that line as the turn's result (the
- *  chat exam, 2026-11-29). So on that path only an act said as under way is a word broken: "Now running the tests."
- *  from an answer that is over (S7/S60). */
-type Path = Pick<TurnOptions, 'provider'>;
-const wordOf = (t: Path, text: string): string | null => (t.provider.toolMode === 'managed' ? narrated(text) : promised(text));
-/** The act an answer promised and made no call for. Null where there is none. */
-const brokenWord = (t: Path, r: { readonly text: string; readonly calls: readonly ToolCall[] }): string | null => (r.calls.length === 0 ? wordOf(t, r.text) : null);
-/** What the answer still owes (S7/S60): the act it ended on promising, else the steps of its plan no round went to. */
-const owing = (t: Path, r: Round, plan: Plan | null): { readonly said: string; readonly plan?: Plan } | null => {
-  const word = brokenWord(t, r);
-  if (word !== null) return { said: word };
-  const left = r.calls.length === 0 ? owed(plan) : null;
-  return left === null ? null : { said: left.said, plan: left };
-};
-/** How the turn stands to its word between rounds (S7/S60): held to it since a round last acted, and the steps an
- *  answer said it would take, with those no call has taken yet. */
-type Word = { readonly nudged: boolean; readonly plan: Plan | null };
-/** A round heard: the first plan an answer says, on a path whose calls come back between rounds — each round's acts seen. */
-const heard = (t: TurnOptions, r: Round, w: Word): Word => (w.plan === null && t.provider.toolMode === 'dispatch' ? { ...w, plan: planned(r.text) } : w);
-/** A round that acted: the steps of its plan its calls took, and the turn may be held to its word again. */
-const acted = (w: Word, calls: readonly ToolCall[]): Word => ({ nudged: false, plan: w.plan === null ? null : taken(w.plan, calls) });
-/** …held to with one more round, with a round left that may act: on a path whose tools Briefy runs, or one whose
- *  vendor runs its own (managed: its loop is one round, and it was let end on "Now running the tests.", S7/S60) —
- *  once, until a round acts again. */
-const heldTo = (t: TurnOptions, round: number, w: Word): boolean =>
-  !w.nudged && round + 1 < FRONT.maxToolRounds && (t.provider.toolMode === 'dispatch' ? t.request.tools.length > 0 : t.provider.toolMode === 'managed');
-/** What a chat answer on a path with tools leaves undone as the turn ends: its broken word, else its plan's steps —
- *  unless it was held to them and answered, when what is left is the model's to have said. */
-const leftOf = (t: TurnOptions, r: Round, w: Word): string | null => (t.kind === 'chat' && t.provider.toolMode !== 'none' ? (owing(t, r, w.nudged ? null : w.plan)?.said ?? null) : null);
 /** What the turn had done when a round failed: its calls, any words its rounds said, and how long it ran. */
-/** `open`: the calls still running when the turn ended — said apart, never as run (`word-kept.ts cut`). */
+/** `open`: the calls still running when the turn ended — said apart, never as run (`turn-ending.ts cut`). */
 const soFar = (ran: readonly string[], open: readonly string[], started: number, words: readonly string[]): SoFar => {
   const left = [...open];
   const finished = ran.filter((name) => { const at = left.indexOf(name); if (at >= 0) left.splice(at, 1); return at < 0; });
@@ -318,29 +258,27 @@ const endsOn = async (t: TurnOptions, r: Round, round: number): Promise<boolean>
 };
 
 /** How the turn's rounds ended: every call it ran, on any path (`ranOf`), the calls its last round asked for and was
- *  not let run, whether it spent every round, and a step it said it would take and did not (`leftOf`). */
-type Ending = { readonly messages: readonly ChatMessage[]; readonly asked: number; readonly ran: readonly string[]; readonly unrun: readonly ToolCall[]; readonly spent: boolean; readonly left: string | null };
+ *  not let run, and whether it spent every round. */
+type Ending = { readonly messages: readonly ChatMessage[]; readonly asked: number; readonly ran: readonly string[]; readonly unrun: readonly ToolCall[]; readonly spent: boolean };
 
 /** **Never silence** (S66): a chat answer of no words, its rounds run out or not, or any answer whose last round still
- *  asked for calls, ends on what the turn ran and what is left (`word-kept.ts unfinished`) — streamed after what was
+ *  asked for calls, ends on what the turn ran and what is left (`turn-ending.ts unfinished`) — streamed after what was
  *  said, or held with it for `settle`. An event's or a task's empty answer stays empty, its rounds spent or not: its
  *  caller says what none means — the news stays drawn (`front-wake.ts spokenAnswer`, `news-said.ts`), and `file-task.ts`
- *  says "the task was not filed"; a note in its place would read as the front's answer and hide them. And a chat answer
- *  that still owes a step it said it would take, held to it already or with no round left, says what is left (S7/S60). */
+ *  says "the task was not filed"; a note in its place would read as the front's answer and hide them. The answer's own
+ *  words are never read for what they promise: they stand as written, and the note is only what ran and what did not. */
 const told = (t: TurnOptions, said: string, at: Ending): string => {
-  if (said.trim() === '' ? t.kind !== 'chat' : at.unrun.length === 0 && at.left === null) return said;
-  // The last round's calls were never made, so a promise it wrote is one the turn broke.
-  const note = unfinished({ ran: at.ran, unrun: at.unrun.map((c) => c.name), promise: wordOf(t, said) ?? at.left, rounds: at.spent ? FRONT.maxToolRounds : null });
+  if (said.trim() === '' ? t.kind !== 'chat' : at.unrun.length === 0) return said;
+  const note = unfinished({ ran: at.ran, unrun: at.unrun.map((c) => c.name), rounds: at.spent ? FRONT.maxToolRounds : null });
   const added = said.trim() === '' ? note : `\n${note}`;
   piece(t, added);
   return `${said}${added}`;
 };
 
-/** The turn's last words as said and kept: never none, settled, a spoken call run, and the history as the next turn is sent it. */
-const closing = async (t: TurnOptions, said: string, at: Ending): Promise<{ readonly text: string; readonly messages: ChatMessage[] }> => {
-  let text = settled(t, told(t, said, at));
-  const call = spokenCall(text);
-  if (call !== null) text = `${text}\n${await spoken(t, call)}`;
+/** The turn's last words as said and kept: never none, settled, and the history as the next turn is sent it. A reply's
+ *  words are never run as a tool: a call is made only by a real tool call. */
+const closing = (t: TurnOptions, said: string, at: Ending): { readonly text: string; readonly messages: ChatMessage[] } => {
+  const text = settled(t, told(t, said, at));
   // An empty assistant message is invalid for every vendor; a turn that produced none ends at the tool results.
   const all: readonly ChatMessage[] = text === '' ? at.messages : [...at.messages, { role: 'assistant', content: text, toolCalls: [] }];
   // The history keeps the line as typed: a state block is this turn's and would be a stale one in the next.
@@ -391,8 +329,7 @@ const turnOf = async (t: TurnOptions, ran: readonly string[], open: () => readon
   let reading: Reading | null = null;
   // The last round forbids tool calls (tools stay declared: vendors reject histories with tool blocks otherwise),
   // so a model that keeps calling them still ends with an answer — and one that calls them anyway has none run.
-  let word: Word = { nudged: false, plan: null };
-  let ending: Pick<Ending, 'unrun' | 'spent' | 'left'> = { unrun: [], spent: false, left: null };
+  let ending: Pick<Ending, 'unrun' | 'spent'> = { unrun: [], spent: false };
   for (let round = 0; round <= FRONT.maxToolRounds; round += 1) {
     const last = round === FRONT.maxToolRounds;
     roundOpens(t);
@@ -402,26 +339,16 @@ const turnOf = async (t: TurnOptions, ran: readonly string[], open: () => readon
     finish = r.finish;
     reading = r.reading ?? reading;
     if (r.error !== null) return failed(t, r.error, soFar(ran, open(), started, [r.text, ...messages.slice(asked).map((m) => (m.role === 'assistant' ? m.content : ''))]));
-    word = heard(t, r, word);
-    // Its word kept (`word-kept.ts`): an answer ending on an act it never made, or short of its plan's steps, goes one
-    // more round with tools — once, until a round acts again.
-    const owes = heldTo(t, round, word) ? owing(t, r, word.plan) : null;
-    if (owes !== null) {
-      word = { ...word, nudged: true };
-      messages = [...messages, { role: 'assistant', content: r.text, toolCalls: [] }, { role: 'user', content: keepWord(owes.said, owes.plan) }];
-      continue;
-    }
     if (await endsOn(t, r, round)) {
       text = r.text;
-      ending = { unrun: last ? r.calls : [], spent: last, left: leftOf(t, r, word) };
+      ending = { unrun: last ? r.calls : [], spent: last };
       break;
     }
-    word = acted(word, r.calls);
     // The round's answer as its vendor returned it, where the path keeps one: its sealed reasoning goes back with the
     // calls, for the rounds of this turn (task row 52).
     messages = [...messages, { role: 'assistant', content: r.text, toolCalls: r.calls, ...(r.replay === undefined ? {} : { replay: r.replay }) }, ...(await toolResults(t, r.calls))];
   }
-  ({ text, messages } = await closing(t, text, { messages, asked, ran, ...ending }));
+  ({ text, messages } = closing(t, text, { messages, asked, ran, ...ending }));
   const totalMs = performance.now() - started;
   const held = heldOf(t, usage, reading);
   t.bus.emit({ type: 'turn.done', turnId: t.turnId, usage, ttftMs, totalMs, ...held, ...policyOf(t), ...requestsField(asks), ...receiptOf(checked(), t.input) });
@@ -430,7 +357,7 @@ const turnOf = async (t: TurnOptions, ran: readonly string[], open: () => readon
 
 export const runTurn = async (t: TurnOptions): Promise<Result<TurnResult, string>> => {
   const calls = ranOf(t);
-  const checked = receiptWatch(t.bus, t.turnId);
+  const checked = receiptWatch(t.bus, t.turnId, t.cwd === undefined ? undefined : declaredChecks(t.cwd, 'HEAD').then((d) => d.checks.map((c) => c.run)));
   try {
     return await turnOf(t, calls.ran, calls.open, checked.take);
   } finally {

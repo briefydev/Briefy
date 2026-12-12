@@ -155,3 +155,14 @@ export const defaultBranch = async (path: string): Promise<string> => {
   const head = await daemonGit(path, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']);
   return head.ok && head.value !== '' ? head.value.replace(/^origin\//u, '') : 'main';
 };
+
+/** A file's text as the repo held it at `ref`, read from git — never from the checkout, which is the worker's to write —
+ *  or null where git has none. `cwd` is a task's checkout as often as the repo, so this is the pinned git (§1.51): a
+ *  gate read through a `.git` the worker pointed elsewhere is a gate the worker wrote. */
+export const treeAt = (cwd: string, ref: string): Promise<{ readonly read: (file: string) => Promise<string | null> }> =>
+  Promise.resolve({
+    read: async (file) => {
+      const r = await daemonGit(cwd, ['show', `${ref}:${file}`], { raw: true });
+      return r.ok ? r.value : null;
+    },
+  });

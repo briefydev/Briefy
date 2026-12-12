@@ -35,7 +35,7 @@ it('keeps committed stop through reopening and excludes it from automatic restar
     const found = afterRestart(reopened, s.bus, '/r', undefined);
     expect([found.cut, found.queued, found.refiled]).toEqual([[], [], []]);
     const resumed = vi.fn(() => Promise.resolve(undefined));
-    const recovery = goOn(found, { store: reopened, bus: s.bus, dial: () => 'full-auto', resume: resumed, updated: [] });
+    const recovery = goOn(found, { store: reopened, bus: s.bus, resume: resumed, updated: [] });
     recovery.stop();
     expect(resumed).not.toHaveBeenCalled();
     expect(nativeSessionAuthority(reopened, '/r', s.id).ok).toBe(false);

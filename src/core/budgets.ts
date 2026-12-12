@@ -48,9 +48,9 @@ export const PLAN = {
   boardLines: 6, // running tasks the planner is shown, so it does not plan work that is already moving
 } as const;
 
-/** The existing review loop: bounded fix rounds on the newest tip, then the findings wait for the owner. */
+/** The review loop: one fix round on the newest tip, then what stands is a note and the work goes on. */
 export const REVIEW = {
-  fixRounds: 3, verdicts: { byDefault: 2, fullReview: 3 }, // fix rounds counted across the whole chain, including reviews and fixes of earlier fixes; the verdicts a task gets before its must-fixes wait for the owner — the review and the read of one fix, one fix more where the dial asks the full review (`effort.ts reviewRounds`)
+  fixRounds: 3, verdicts: 2, // fix rounds counted across the whole chain, including reviews and fixes of earlier fixes; the verdicts a task gets before what stands is a note — the review and the read of its one fix, on every dial (`review-rounds.ts note`)
   findingsShown: 12, // findings a verdict event carries; a fix brief carries every blocker whole (S41)
   claimChars: 300, // longest claim quoted onto a row or an event
   oneCallChars: 48_000, // of the diff a one-call review reads (~12k tokens); past it the tail is cut and said so
@@ -421,12 +421,6 @@ export const CACHE = {
   hitRate: 0.7,
 } as const;
 
-/** What detection may spend asking this machine whether a check's runner is here (`harness/runnable.ts`). */
-export const DETECT = {
-  probeMs: 10_000, // one `python3 -c "import pytest"` or `java -version`: tenths of a second here, so past this it is hung, not slow
-  missMs: 15_000, // a runner found missing is asked again after this: reading the miss, installing it and typing the next line take longer, and asking costs a few process starts (under 0.2 s for all of them, measured)
-} as const;
-
 /** Progress is repo state (M11.4): the cheapest declared check after every quiet moment that follows a write. */
 export const PROGRESS = {
   quietMs: 2000, // no write for this long → the check runs
@@ -447,6 +441,7 @@ export const RAW = {
   maxRounds: 40, // tool rounds per leg before the worker must report or checkpoint
   toolOutputChars: 6000, // a tool result longer than this keeps its head and tail (pain 4)
   toolTimeoutMs: 120_000, // one shell command
+  outsideMs: 600_000, // one command a worker runs outside the sandbox: a whole SwiftPM or Bazel build (`workers/outside.ts`)
   maxOutputTokens: 4000, // one model round, on a model whose max output the provider table does not name (`outputRoom`)
   // Tool outputs a round is shown whole; older ones are masked in steps of this (`workers/mask.ts`). The Complexity
   // Trap's tuned M on SWE-bench Verified (2025): a dated option (R23), re-measured on E162, never a law.

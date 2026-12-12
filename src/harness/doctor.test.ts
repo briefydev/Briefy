@@ -284,7 +284,9 @@ describe('the store line', () => {
     const dir = await tempDir();
     const home = join(dir, 'not-created');
     const db = join(home, 'store.db');
-    expect(storeCheck({ home, db })).toEqual({ name: 'store', ok: true, detail: `none yet — the first run creates ${home}` });
+    expect(storeCheck({ home, db })).toEqual({ name: 'store', ok: true, detail: `none yet — the first run creates ${db}` });
+    // A home made before the first run holds no store yet either: the same row, never SQLite's own words.
+    expect(storeCheck({ home: dir, db: join(dir, 'store.db') })).toEqual({ name: 'store', ok: true, detail: `none yet — the first run creates ${join(dir, 'store.db')}` });
     expect(doctorLines([storeCheck({ home: '', db })])).toEqual(['✗ store      nowhere to keep it — the daemon line above says why']);
     const broken = join(dir, 'broken.db');
     await writeFile(broken, 'not a database');

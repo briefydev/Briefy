@@ -26,9 +26,9 @@ import { createReview, fixesOf, type Review } from './review.js';
 import { reviewLineOf } from './review-session.js';
 import { captureReviewInput, referenceReviewInput } from './clean-review.js';
 import { fixLineOf, fixesIn, fixNotice, noFix } from './fix-line.js';
-import { omissionsFor, withSpec, type Spec } from './spec.js';
+import { withSpec, type Spec } from './spec.js';
 import { EVIDENCE_RULE } from '../core/worker-instructions.js';
-import { REVIEW, WORKER } from '../core/budgets.js';
+import { REVIEW } from '../core/budgets.js';
 import { DOCS_MARKER } from './goal-docs.js';
 import { FIX_MARKER } from './integrate.js';
 import * as recheck from './recheck.js';
@@ -47,7 +47,6 @@ import * as branchDiff from './branch-diff.js';
 import { reviewInBatches } from './review-batches.js';
 import { LAND_MARKER } from './land-fix.js';
 import { onHost } from '../workers/jail-fixture.js';
-import { REVIEW_MOVES } from './review-rounds.js';
 import type { Asker } from './ask.js';
 import { createDisposition } from './disposition.js';
 import * as checks from './checks.js';
@@ -238,8 +237,10 @@ describe('review decisions', () => {
     } finally { loop.stop(); h.store.close(); }
   });
 
-  const threeRounds = async (at: { readonly fakeClock?: boolean; readonly cleanThird?: boolean; readonly stuck?: boolean } = {}) => {
-    if (at.fakeClock === true) vi.useFakeTimers();
+  /** A reviewed task taken through its one fix round: the first verdict, its findings taken up in the writer's session,
+   *  and the second verdict (`budgets.ts REVIEW.verdicts`). Each verdict finds a fault the one before did not, unless
+   *  `stuck`; `cleanSecond`: the second finds nothing. */
+  const twoRounds = async (at: { readonly cleanSecond?: boolean; readonly stuck?: boolean } = {}) => {
     const h = recordedHarness();
     const finding = { path: 'src/storage.ts', line: 9, severity: 'must-fix' as const, claim: 'shutdown loses an unsaved update' };
     const id = filedTask(h, BRIEF, { branch: 'work', base: reviewRef('original'), adapter: 'writer-cli', model: 'model-a', report: reportJson(['src/storage.ts']) });
@@ -260,168 +261,97 @@ describe('review decisions', () => {
       h.store.updateTask(reviewId, { base: tip, adapter: 'review-cli', model: 'model-b', report: JSON.stringify(emptyReport({ findings: [...findings] })) });
       reportDone(h, reviewId);
     });
-    const plan = vi.fn().mockReturnValue(ok({ goalId: 'g2', ack: 'planned' }));
-    const options = { ...h, repo: '/repo', ...saidOff('/repo'), runner, start, plan, effort: () => 'high' as const, saved: 'on' as const, save: () => Promise.resolve(), reviewerFor: () => 'review-cli:model-b' };
+    const options = { ...h, repo: '/repo', ...saidOff('/repo'), runner, start, effort: () => 'high' as const, saved: 'on' as const, save: () => Promise.resolve(), reviewerFor: () => 'review-cli:model-b' };
     const loop = createReview(options);
     const step = async (round: number) => {
       tip = reviewRef(`tip-${String(round)}`);
       reportDone(h, id);
       await vi.waitFor(() => { expect(h.seen.filter((e) => e.type === 'task.reviewed' && e.amended !== true)).toHaveLength(round); });
     };
-    // Each round finds a fault the one before did not: a repair that moved nothing is asked about a round sooner (`review-progress.ts noProgress`).
     const earlier = at.stuck === true ? [] : ['a failed write is reported as saved', 'the retry count is never reset'];
-    const rounds = at.stuck === true ? [1, 2] : [1, 2, 3];
-    for (const round of rounds) {
-      findings = [{ ...finding, claim: earlier[round - 1] ?? finding.claim }];
-      if (round === 3 && at.cleanThird === true) findings = [];
+    for (const round of [1, 2]) {
+      findings = round === 2 && at.cleanSecond === true ? [] : [{ ...finding, claim: earlier[round - 1] ?? finding.claim }];
       await step(round);
     }
-    await vi.waitFor(() => { expect(runner.resume).toHaveBeenCalledTimes(rounds.length - 1); });
-    const card = () => {
-      const cards = h.asker.pending();
-      expect(cards).toHaveLength(1);
-      const pending = cards[0];
-      if (pending === undefined) throw new Error('missing review decision');
-      return pending;
-    };
+    await vi.waitFor(() => { expect(runner.resume).toHaveBeenCalledTimes(1); });
     const close = (...loops: readonly Review[]) => { loop.stop(); for (const other of loops) other.stop(); h.store.close(); };
-    const assertUnaccepted = () => {
-      expect(taskIn(h.store, id)?.review?.blocking).toBe(1);
-      expect(start.mock.calls.filter((c) => c[2] === 'implement')).toHaveLength(0);
-    };
-    const waitForCard = async () => { await vi.waitFor(() => { expect(h.asker.pending()).toHaveLength(1); }); };
-    const requestMore = async (by: 'owner' | 'legacy-timeout') => {
-      if (by === 'owner') h.asker.answer(card().questionId, REVIEW_MOVES[0], 'owner');
-      else {
-        // A previous version already spent its timeout grant; the new version may finish, never repeat it.
-        const decision = h.seen.findLast((e) => e.type === 'task.review-decision');
-        if (decision?.type !== 'task.review-decision') throw new Error('missing saved decision');
-        h.bus.emit({ ...decision, timedOut: true, allow: 4, result: id });
-        await runner.resume(id);
-      }
-    };
-    const more = async (by: 'owner' | 'legacy-timeout') => {
-      await requestMore(by);
-      await vi.waitFor(() => { expect(runner.resume).toHaveBeenCalledTimes(rounds.length); });
-    };
-    const accept = async () => {
-      h.asker.answer(card().questionId, REVIEW_MOVES[1], 'owner');
-      await vi.waitFor(() => { expect(taskIn(h.store, id)?.review?.blocking).toBe(0); });
-    };
+    /** What the review's notes said (`review-rounds.ts note`). */
+    const notes = () => h.seen.flatMap((e) => (e.type === 'task.review-accepted' && e.noted !== undefined ? [e.noted] : []));
     const restart = () => { loop.stop(); return createReview(options); };
-    return { h, id, finding, runner, start, plan, options, loop, step, card, close, assertUnaccepted, waitForCard, requestMore, more, accept, restart, clear: () => { findings = []; } };
+    return { h, id, finding, runner, start, options, loop, step, close, notes, restart };
   };
+  /** The note's own sentence for one must-fix on task `id`. */
+  const NOTED = (id: string): string => `1 must-fix kept as a note: no further fix round runs, and the work goes on — /review ${id} reads them.`;
 
-  it('reviews the second-round delta with prior findings, then raises one card after the third review', async () => {
-    const r = await threeRounds();
+  // Owner, 2026-12-05: only money, publishing, deleting, secrets and the project's own red check hold work. The review
+  // card that waited for "one more round", "accept" or "split" held the work until someone answered: one round, then a note.
+  it('reviews the second-round delta with prior findings, then keeps what stands as a note: nothing waits on anyone', async () => {
+    const r = await twoRounds();
     try {
       expect(r.start.mock.calls.map((c) => c[1])).toEqual([
         expect.stringContaining(`git diff ${reviewRef('original')}..HEAD`),
         expect.stringContaining(`git log --first-parent --remerge-diff --sparse --format= -p ${reviewRef('tip-1')}..HEAD`),
-        expect.stringContaining(`git log --first-parent --remerge-diff --sparse --format= -p ${reviewRef('tip-2')}..HEAD`),
       ]);
       const second = r.start.mock.calls[1]?.[1] ?? '';
       expect(second).toContain('a failed write is reported as saved');
       expect(second).toContain('verify each earlier finding');
       expect(second).toContain('never waives data loss, security holes or broken Done-when requirements');
       expect(second).not.toContain('notes with nit severity');
-      const card = r.h.asker.pending()[0];
-      expect(card?.taskId).toBe(r.id);
-      expect(card?.options).toEqual(REVIEW_MOVES);
-      expect(card?.text).toContain('1: 1 · 2: 1 · 3: 1');
-      expect(card?.text).toContain('src/storage.ts');
-      expect(card?.text).toContain('Tokens so far: 26');
-      reportDone(r.h, r.start.mock.calls[2]?.[0] ?? '');
-      expect((await r.loop.review(r.id)).ok).toBe(false);
-      expect(r.start).toHaveBeenCalledTimes(3);
-      expect(r.h.asker.pending()).toHaveLength(1);
+      await vi.waitFor(() => { expect(r.notes()).toEqual([NOTED(r.id)]); });
+      expect([r.h.asker.pending(), taskIn(r.h.store, r.id)?.review?.blocking, taskIn(r.h.store, r.id)?.lastAction, r.runner.resume.mock.calls.length]).toEqual([[], 0, NOTED(r.id), 1]);
+      expect(findingsOf(r.h.store, r.id).map((f) => [f.claim, f.superseded])).toEqual([['the retry count is never reset', 'Kept as a note: no further fix round runs']]);
+      expect(r.h.seen.findLast((e) => e.type === 'task.review-accepted')).toMatchObject({ taskId: r.id, followups: '', findings: [{ ...r.finding, claim: 'the retry count is never reset' }] });
     } finally { r.close(); }
   });
 
-  it('spends no further round after silence, across repeated timeouts and a restart', async () => {
-    const r = await threeRounds({ fakeClock: true });
+  it('says in its note that the one repair moved nothing, where the same must-fix stands again', async () => {
+    const r = await twoRounds({ stuck: true });
+    try {
+      await vi.waitFor(() => { expect(r.notes()).toEqual([`${NOTED(r.id)} The last repair made no progress: the same must-fixes still stand.`]); });
+    } finally { r.close(); }
+  });
+
+  it('keeps its note once across a restart, and runs no further round by itself', async () => {
+    const r = await twoRounds();
     let restarted = r.loop;
     try {
-      const question = r.card().questionId;
-      expect(r.card().text).toContain('No further round runs until you choose one');
-      await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs * 2);
+      await vi.waitFor(() => { expect(r.notes()).toHaveLength(1); });
       restarted = r.restart();
-      await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs * 2);
-      expect(r.card().questionId).toBe(question);
-      expect(r.start).toHaveBeenCalledTimes(3);
-      expect(r.runner.resume).toHaveBeenCalledTimes(2);
-      r.assertUnaccepted();
-      await r.more('owner');
-      expect(r.runner.resume).toHaveBeenCalledTimes(3);
+      await settled();
+      expect([r.notes().length, r.h.asker.pending(), r.start.mock.calls.length, r.runner.resume.mock.calls.length]).toEqual([1, [], 2, 1]);
     } finally { r.close(restarted); }
   });
 
-  it.each(['owner', 'legacy-timeout'] as const)('%s permits one more round and recovery cannot spend it twice', async (by) => {
-    vi.useFakeTimers();
-    const r = await threeRounds();
-    let resumed = r.loop;
+  it('a note releases the disposition, and again from the persisted note after a restart, without inventing a review', async () => {
+    const r = await twoRounds();
+    const merge = vi.fn().mockResolvedValue(ok('merged'));
+    vi.spyOn(checks, 'vouchingFor').mockResolvedValue(1);
+    r.h.store.updateTask(r.id, { adapter: 'codex', model: 'writer-model' });
+    r.h.bus.emit({ type: 'task.verified', taskId: r.id, passed: true, checks: [{ name: 'test', ok: true, evidence: 'passed', rule: '' }] });
+    const options = { store: r.h.store, bus: r.h.bus, cwd: '/repo', repo: r.h.repo, profile: () => 'full-auto' as const, merge };
+    await vi.waitFor(() => { expect(r.notes()).toHaveLength(1); });
+    let disposition = createDisposition(options);
     try {
-      await r.more(by);
-      if (by === 'legacy-timeout') expect(r.h.asker.pending()).toHaveLength(1);
-      r.loop.stop();
-      resumed = createReview(r.options);
-      await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs * 2);
-      expect(r.runner.resume).toHaveBeenCalledTimes(3);
-      await r.step(4);
-      expect(r.start).toHaveBeenCalledTimes(4);
-      expect(r.runner.resume).toHaveBeenCalledTimes(3);
-      expect(r.h.asker.pending()).toHaveLength(1);
-      r.h.asker.answer(r.card().questionId, REVIEW_MOVES[0], 'owner');
-      await vi.waitFor(() => { expect(r.runner.resume).toHaveBeenCalledTimes(4); });
-      await r.step(5);
-      expect(r.start).toHaveBeenCalledTimes(5);
-      expect(r.runner.resume).toHaveBeenCalledTimes(4);
-    } finally { r.close(resumed); }
+      await vi.waitFor(() => { expect(merge).toHaveBeenCalledTimes(1); });
+      expect(merge.mock.calls[0]?.[0]).toBe(r.id);
+      disposition.stop();
+      disposition = createDisposition(options);
+      await vi.waitFor(() => { expect(merge).toHaveBeenCalledTimes(2); });
+      expect(merge.mock.calls[1]?.[0]).toBe(r.id);
+      expect(r.h.seen.filter((e) => e.type === 'task.reviewed')).toHaveLength(2);
+    } finally { disposition.stop(); r.close(); }
   });
 
-  // The early card comes after two rounds. A granted round that left the commit as it was has nothing new to show a
-  // reader: none is asked, the must-fix stands and the card is back, live and after a restart.
-  it.each(['answered', 'restarted'] as const)('one more round that commits nothing is read by nobody and ends with the card again (%s)', async (how) => {
-    const r = await threeRounds({ stuck: true });
-    let loop = r.loop;
-    try {
-      expect(r.card().text).toContain('Must-fixes per round: 1: 1 · 2: 1\n');
-      if (how === 'restarted') loop = r.restart();
-      await r.waitForCard();
-      await r.more('owner');
-      expect(r.h.asker.pending()).toHaveLength(0);
-      reportDone(r.h, r.id);
-      await r.waitForCard();
-      expect(r.card().text).toContain('its repair changed nothing');
-      loop.stop();
-      loop = r.restart();
-      await r.waitForCard();
-      expect(r.card().text).toContain('its repair changed nothing');
-      expect([r.start.mock.calls.length, r.runner.resume.mock.calls.length]).toEqual([2, 2]);
-      r.assertUnaccepted();
-      await r.accept();
-    } finally { r.close(loop); }
-  });
-
-  it.each(['third', 'owner', 'legacy-timeout'] as const)('a clean %s round permits new work and stays converged across restart', async (by) => {
-    const r = await threeRounds({ fakeClock: true, cleanThird: by === 'third' });
+  it('a clean second round permits new work and stays converged across restart', async () => {
+    const r = await twoRounds({ cleanSecond: true });
     let restarted = r.loop;
     try {
-      if (by !== 'third') {
-        await r.more(by);
-        r.clear();
-        await r.step(4);
-      }
-      const rounds = by === 'third' ? 3 : 4;
-      const resumes = by === 'third' ? 2 : 3;
-      expect(taskIn(r.h.store, r.id)?.review?.blocking).toBe(0);
-      expect(r.h.asker.pending()).toHaveLength(0);
-      await r.step(rounds + 1);
+      expect([taskIn(r.h.store, r.id)?.review?.blocking, r.h.asker.pending(), r.notes()]).toEqual([0, [], []]);
+      await r.step(3);
       restarted = r.restart();
-      await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs * 2);
-      expect(r.h.asker.pending()).toHaveLength(0);
-      expect([r.start.mock.calls.length, r.runner.resume.mock.calls.length]).toEqual([rounds + 1, resumes]);
-      for (const round of [rounds + 2, rounds + 3, rounds + 4]) {
+      await settled();
+      expect([r.start.mock.calls.length, r.runner.resume.mock.calls.length, r.notes()]).toEqual([3, 1, []]);
+      for (const round of [4, 5, 6]) {
         expect((await restarted.review(r.id)).ok).toBe(true);
         await vi.waitFor(() => { expect(r.h.seen.filter((e) => e.type === 'task.reviewed')).toHaveLength(round); });
       }
@@ -448,8 +378,7 @@ describe('review decisions', () => {
     } finally { loop.stop(); h.store.close(); }
   });
 
-  it('recovery restores a newly owed card without spending or enrolling historical or retired tasks', async () => {
-    vi.useFakeTimers();
+  it('recovery keeps a newly owed note, spending nothing and enrolling no historical or retired task', async () => {
     const h = recordedHarness();
     const finding = { path: 'save.ts', line: 1, severity: 'must-fix', claim: 'drops updates' };
     const eligible: string[] = [];
@@ -464,323 +393,32 @@ describe('review decisions', () => {
     const start = vi.fn<StartTask>();
     const loop = createReview({ ...h, repo: '/repo', ...saidOff('/repo'), runner, start, saved: 'on', save: () => Promise.resolve(), reviewerFor: () => 'reviewer' });
     try {
-      await vi.advanceTimersByTimeAsync(0);
-      expect(h.asker.pending().map((card) => card.taskId)).toEqual(eligible);
-      await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs * 2);
-      expect(runner.resume).not.toHaveBeenCalled();
-      for (const card of h.asker.pending()) h.asker.answer(card.questionId, REVIEW_MOVES[0], 'owner');
-      await vi.waitFor(() => { expect(runner.resume.mock.calls.map((call) => call[0])).toEqual(eligible); });
-      expect(start).not.toHaveBeenCalled();
+      await vi.waitFor(() => { expect(h.seen.flatMap((e) => (e.type === 'task.review-accepted' ? [e.taskId] : []))).toEqual(eligible); });
+      expect([runner.resume.mock.calls.length, start.mock.calls.length, h.asker.pending()]).toEqual([0, 0, []]);
     } finally { loop.stop(); h.store.close(); }
   });
 
-  it('files accepted findings once only after the person answers, including across restart', async () => {
-    const r = await threeRounds();
-    let restarted = r.loop;
-    try {
-      const card = r.card();
-      r.h.asker.answer(card.questionId, REVIEW_MOVES[1]);
-      await r.waitForCard();
-      r.assertUnaccepted();
-      const update = r.h.store.updateTask.bind(r.h.store);
-      let rejected = false;
-      vi.spyOn(r.h.store, 'updateTask').mockImplementation((id, patch) => {
-        if (!rejected && id === r.id && patch.reviewFindings?.includes('Accepted by the owner') === true) {
-          rejected = true;
-          return err(new Error('interrupted while saving acceptance'));
-        }
-        return update(id, patch);
-      });
-      r.h.asker.answer(card.questionId, REVIEW_MOVES[1], 'owner');
-      await r.waitForCard();
-      expect(taskIn(r.h.store, r.id)?.review?.blocking).toBe(1);
-      const followups = r.start.mock.calls.filter((c) => c[2] === 'implement');
-      expect(followups).toHaveLength(1);
-      expect(followups[0]?.[1]).toContain(r.finding.claim);
-      expect(followups[0]?.[3]?.from).toBe('work');
-      r.loop.stop();
-      restarted = createReview(r.options);
-      await settled();
-      await r.accept();
-      expect(findingsOf(r.h.store, r.id)[0]?.superseded).toContain('Accepted by the owner; follow-up tasks #');
-      expect(r.start.mock.calls.filter((c) => c[2] === 'implement')).toHaveLength(1);
-      expect(r.h.asker.pending()).toHaveLength(0);
-      const accepted = r.h.seen.filter((e) => e.type === 'task.review-accepted');
-      expect(accepted).toMatchObject([{ taskId: r.id, upTo: reviewRef('tip-3'), findings: [r.finding] }]);
-      expect(r.h.seen.filter((e) => e.type === 'task.reviewed')).toHaveLength(3);
-      expect((await restarted.review(r.id)).ok).toBe(true);
-      await vi.waitFor(() => { expect(r.h.seen.filter((e) => e.type === 'task.reviewed' && e.amended !== true)).toHaveLength(4); });
-    } finally { r.close(restarted); }
-  });
-
-  it('owner acceptance releases disposition live and from its persisted acceptance without inventing a review', async () => {
-    const r = await threeRounds();
-    const merge = vi.fn().mockResolvedValue(ok('merged'));
-    vi.spyOn(checks, 'vouchingFor').mockResolvedValue(1);
-    r.h.store.updateTask(r.id, { adapter: 'codex', model: 'writer-model' });
-    r.h.bus.emit({ type: 'task.verified', taskId: r.id, passed: true, checks: [{ name: 'test', ok: true, evidence: 'passed', rule: '' }] });
-    const options = { store: r.h.store, bus: r.h.bus, cwd: '/repo', repo: r.h.repo, profile: () => 'full-auto' as const, merge };
-    let disposition = createDisposition(options);
-    try {
-      await settled();
-      expect(merge).not.toHaveBeenCalled();
-      r.h.asker.answer(r.card().questionId, REVIEW_MOVES[1], 'owner');
-      await vi.waitFor(() => { expect(merge).toHaveBeenCalledTimes(1); });
-      expect(merge.mock.calls[0]?.[0]).toBe(r.id);
-      disposition.stop();
-      disposition = createDisposition(options);
-      await vi.waitFor(() => { expect(merge).toHaveBeenCalledTimes(2); });
-      expect(merge.mock.calls[1]?.[0]).toBe(r.id);
-    } finally { disposition.stop(); r.close(); }
-  });
-
-  it('an owner extra round with failed delivery restores owner choices across restart', async () => {
-    const r = await threeRounds({ fakeClock: true });
-    let restarted = r.loop;
-    try {
-      r.runner.tell.mockReturnValueOnce(err('saved session is unavailable'));
-      await r.requestMore('owner');
-      await r.waitForCard();
-      await vi.waitFor(() => { expect(taskIn(r.h.store, r.id)?.lastAction).toContain('saved session is unavailable'); });
-      restarted = r.restart();
-      await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs * 2);
-      expect(r.runner.resume).toHaveBeenCalledTimes(2);
-      await r.accept();
-      expect(r.start.mock.calls.filter((c) => c[2] === 'implement')).toHaveLength(1);
-      expect(r.h.seen.filter((e) => e.type === 'task.review-accepted')).toHaveLength(1);
-    } finally { r.close(restarted); }
-  });
-
-  it.each([
-    { when: 'live', failure: 'unread' }, { when: 'restart', failure: 'unread' },
-    { when: 'live', failure: 'failed' }, { when: 'restart', failure: 'failed' },
-    { when: 'live', failure: 'fix' }, { when: 'restart', failure: 'fix' },
-  ] as const)('an extra round with $failure verdict restores the card on $when', async ({ when, failure }) => {
-    const r = await threeRounds({ fakeClock: true });
-    let restarted = r.loop;
-    try {
-      await r.more('owner');
-      if (when === 'restart') r.loop.stop();
-      if (failure === 'unread') r.h.bus.emit({ type: 'task.alert', taskId: r.id, kind: 'declared', detail: 'review: task #failed did not read the change — no findings verdict' });
-      else {
-        const taskId = failure === 'fix' ? filedTask(r.h, 'extra-round fix', { state: 'failed', reviewOf: r.id }) : r.id;
-        r.h.bus.emit({ type: 'task.failed', taskId, message: 'extra round failed before a verdict' });
-      }
-      if (when === 'restart') restarted = createReview(r.options);
-      await r.waitForCard();
-      r.h.asker.answer(r.card().questionId, REVIEW_MOVES[2], 'owner');
-      await vi.waitFor(() => { expect(r.plan).toHaveBeenCalledTimes(1); });
-      await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs * 2);
-      expect(r.runner.resume).toHaveBeenCalledTimes(3);
-      expect(r.h.asker.pending()).toHaveLength(0);
-    } finally { r.close(restarted); }
-  });
-
-  it.each([0, 1, 2] as const)('a direct review past the rounds a task gets unasked uses the fix findings, tip and branch for owner move %s', async (move) => {
-    const h = recordedHarness();
-    const stale = { path: 'old.ts', line: 1, severity: 'must-fix' as const, claim: 'stale root finding' };
-    const finding = { ...stale, path: 'flush.ts', claim: 'directly reviewed fix still loses updates' };
-    const root = filedTask(h, BRIEF, { branch: 'root', base: reviewRef('original'), state: 'done' });
-    h.store.updateTask(root, { reviewFindings: '[]', review: { state: 'reviewed', blocking: 0, other: 0, confidence: null, upTo: reviewRef('root-tip') } });
-    h.bus.emit({ type: 'task.reviewed', taskId: root, reviewTaskId: 'review-1', adapter: 'review-cli', blockers: 1, blocking: 1, fixTaskId: '', findings: [stale] });
-    const fix = filedTask(h, fixLineOf({ id: root, brief: BRIEF }, [stale]), { branch: 'newest-fix', base: reviewRef('root-tip'), state: 'done', reviewOf: root });
-    const start = vi.fn<StartTask>().mockImplementation((id, _brief, mode) => {
-      if (mode !== 'review') return;
-      h.store.updateTask(id, { base: reviewRef('reviewed-tip'), adapter: 'review-cli', report: JSON.stringify(emptyReport({ findings: [finding] })) });
-      reportDone(h, id);
-    });
-    const runner = { whenIdle: vi.fn().mockResolvedValue(undefined), tell: vi.fn().mockReturnValue(ok('queued')), resume: vi.fn().mockResolvedValue(ok(emptyReport())), reopens: vi.fn(() => null) };
-    const plan = vi.fn().mockReturnValue(ok({ goalId: 'g2', ack: 'planned' }));
-    const loop = createReview({ ...h, repo: '/repo', ...saidOff('/repo'), runner, plan, start, saved: 'on', save: () => Promise.resolve(), reviewerFor: () => 'review-cli:model-b' });
-    try {
-      expect((await loop.review(root)).ok).toBe(true);
-      await vi.waitFor(() => { expect(h.asker.pending()).toHaveLength(1); });
-      const card = h.asker.pending()[0];
-      if (card === undefined) throw new Error('missing decision for directly reviewed fix');
-      expect(card.taskId).toBe(root);
-      expect(card.text).toContain(finding.claim);
-      expect(card.text).toContain(reviewRef('reviewed-tip'));
-      expect(card.text).not.toContain(stale.claim);
-      h.asker.answer(card.questionId, REVIEW_MOVES[move], 'owner');
-      if (move === 0) {
-        const fixes = () => start.mock.calls.filter((c) => c[2] === 'implement');
-        await vi.waitFor(() => { expect(fixes()).toHaveLength(1); });
-        expect(fixes().map((c) => [c[3]?.from, c[1].includes(finding.claim)])).toEqual([['newest-fix', true]]);
-        expect(runner.tell).not.toHaveBeenCalled();
-      } else if (move === 1) {
-        await vi.waitFor(() => { expect(taskIn(h.store, fix)?.review?.blocking).toBe(0); });
-        const followups = start.mock.calls.filter((c) => c[2] === 'implement');
-        expect(followups.map((c) => c[3]?.from)).toEqual(['newest-fix']);
-        expect(followups[0]?.[1]).toContain(finding.claim);
-        expect(h.seen.filter((e) => e.type === 'task.review-accepted')).toMatchObject([{ taskId: fix, upTo: reviewRef('reviewed-tip'), findings: [finding] }]);
-      } else {
-        await vi.waitFor(() => { expect(plan).toHaveBeenCalledTimes(1); });
-        expect(plan.mock.calls[0]?.[0]).toContain('newest-fix');
-        expect(plan.mock.calls[0]?.[0]).toContain(finding.claim);
-      }
-    } finally { loop.stop(); h.store.close(); }
-  });
-
-  it.each([1, 2] as const)('owner move %s waits for an old timeout feedback verdict before filing or splitting', async (move) => {
-    vi.useFakeTimers();
-    const r = await threeRounds();
-    try {
-      await r.more('legacy-timeout');
-      r.h.asker.answer(r.card().questionId, REVIEW_MOVES[move], 'owner');
-      await r.waitForCard();
-      expect(taskIn(r.h.store, r.id)?.lastAction).toContain('feedback round is still running');
-      r.assertUnaccepted();
-      expect(r.plan).not.toHaveBeenCalled();
-      await r.step(4);
-      expect(r.runner.resume).toHaveBeenCalledTimes(3);
-      r.h.asker.answer(r.card().questionId, REVIEW_MOVES[move], 'owner');
-      await vi.waitFor(() => {
-        expect(r.plan).toHaveBeenCalledTimes(move === 2 ? 1 : 0);
-        expect(r.start.mock.calls.filter((c) => c[2] === 'implement')).toHaveLength(move === 1 ? 1 : 0);
-      });
-      expect(r.h.asker.pending()).toHaveLength(0);
-      await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs * 2);
-      expect(r.start.mock.calls.filter((c) => c[2] === 'review')).toHaveLength(4);
-    } finally { r.close(); }
-  });
-
-  it('sends a split to the existing planner once and keeps findings standing', async () => {
-    const r = await threeRounds();
-    let restarted = r.loop;
-    try {
-      r.h.asker.answer(r.h.asker.pending()[0]?.questionId ?? '', REVIEW_MOVES[2], 'owner');
-      await vi.waitFor(() => { expect(r.plan).toHaveBeenCalledTimes(1); });
-      expect(r.plan.mock.calls[0]?.[0]).toContain(r.finding.claim);
-      expect(r.plan.mock.calls[0]?.[0]).toContain('on branch work');
-      expect(taskIn(r.h.store, r.id)?.review?.blocking).toBe(1);
-      restarted = r.restart();
-      await settled();
-      expect(r.plan).toHaveBeenCalledTimes(1);
-      expect(r.runner.resume).toHaveBeenCalledTimes(2);
-      await r.step(4);
-      await r.step(5);
-      await r.step(6);
-      expect(r.start.mock.calls.filter((c) => c[2] === 'review')).toHaveLength(6);
-      expect(r.h.asker.pending().map((c) => c.options)).toEqual([REVIEW_MOVES]);
-    } finally { r.close(restarted); }
-  });
-
-  // A blocker is as blocking as a must-fix (decision 22): one more round sends it into the writer's session.
-  it('one more round sends a blocker finding into the writer session', async () => {
-    const r = await threeRounds();
-    try {
-      r.h.store.updateTask(r.id, { reviewFindings: JSON.stringify([{ ...r.finding, severity: 'blocker' }]) });
-      r.h.asker.answer(r.card().questionId, REVIEW_MOVES[0], 'owner');
-      await vi.waitFor(() => { expect(r.runner.resume).toHaveBeenCalledTimes(3); });
-      expect(r.runner.tell.mock.calls.at(-1)?.[1]).toContain(r.finding.claim);
-      expect(r.start.mock.calls.filter((c) => c[2] === 'implement')).toHaveLength(0);
-    } finally { r.close(); }
-  });
-
-  it.each(['room', 'ledger', 'note'] as const)('one more round reviews %s findings without filing an ineligible fix', async (kind) => {
-    const r = await threeRounds();
-    try {
-      if (kind === 'room') r.h.store.updateTask(r.id, { room: 'saved room' });
-      if (kind === 'ledger') r.h.store.updateTask(r.id, { reviewFindings: JSON.stringify([{ ...r.finding, claim: 'undoes decision #12 \"save before exit\" — this was measured; new numbers?' }]) });
-      if (kind === 'note') r.h.store.updateTask(r.id, { reviewFindings: JSON.stringify([{ ...r.finding, severity: 'nit' }]) });
-      r.h.asker.answer(r.card().questionId, REVIEW_MOVES[0], 'owner');
-      await vi.waitFor(() => { expect(r.h.seen.filter((e) => e.type === 'task.reviewed')).toHaveLength(4); });
-      expect(r.start.mock.calls.filter((c) => c[2] === 'implement')).toHaveLength(0);
-      expect(r.runner.resume).toHaveBeenCalledTimes(2);
-      r.card();
-    } finally { r.close(); }
-  });
-
-  it('an owner round that cannot start keeps its card and permits an explicit retry after restart', async () => {
-    vi.useFakeTimers();
-    const r = await threeRounds();
-    let restarted = r.loop;
-    try {
-      r.h.store.updateTask(r.id, { state: 'running' });
-      await r.requestMore('owner');
-      await r.waitForCard();
-      expect(r.runner.resume).toHaveBeenCalledTimes(2);
-      expect(taskIn(r.h.store, r.id)?.lastAction).toContain('work is still running');
-      r.loop.stop();
-      restarted = createReview(r.options);
-      await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs * 2);
-      expect(r.runner.resume).toHaveBeenCalledTimes(2);
-      fakeDone(r.h.store, r.id);
-      r.h.asker.answer(r.card().questionId, REVIEW_MOVES[0], 'owner');
-      await vi.waitFor(() => { expect(r.runner.resume).toHaveBeenCalledTimes(3); });
-      await r.step(4);
-      expect(r.start.mock.calls.filter((c) => c[2] === 'review')).toHaveLength(4);
-    } finally { r.close(restarted); }
-  });
-
-  it('keeps the decision and findings open when the branch advances before acceptance', async () => {
-    const r = await threeRounds();
-    try {
-      vi.mocked(results.git).mockResolvedValue(ok(reviewRef('advanced-tip')));
-      r.h.asker.answer(r.card().questionId, REVIEW_MOVES[1], 'owner');
-      await r.waitForCard();
-      r.assertUnaccepted();
-      expect(taskIn(r.h.store, r.id)?.lastAction).toContain('branch changed');
-    } finally { r.close(); }
-  });
-
-  /** One more round, on the card now up. */
-  const anotherRound = (h: ReturnType<typeof recordedHarness>): boolean => h.asker.answer(h.asker.pending()[0]?.questionId ?? '', REVIEW_MOVES[0], 'owner');
-
-  it('uses the same decision point for filed fixes and spends an owner allowance once', async () => {
+  it('files one fix, reads it once as the last round, and keeps what it left as a note', async () => {
     const h = recordedHarness();
     const finding = { path: 'save.ts', line: 1, severity: 'must-fix' as const, claim: 'the shutdown path loses updates' };
     const { id, start } = reviewedWriter(h, tip, [finding]);
-    const rechecked = vi.spyOn(recheck, 'recheckFix').mockResolvedValue({ found: [finding], by: 'reviewer', why: '', head: tip })
-      .mockResolvedValueOnce({ found: [{ ...finding, claim: 'a failed write is reported as saved' }], by: 'reviewer', why: '', head: tip });
+    const rechecked = vi.spyOn(recheck, 'recheckFix').mockResolvedValue({ found: [finding], by: 'reviewer', why: '', head: tip });
     const loop = createReview({ ...h, repo: '/repo', ...saidOff('/repo'), start, effort: () => 'high', saved: 'on', save: () => Promise.resolve(), reviewerFor: () => 'reviewer:model-b' });
-    const finishFix = async () => {
+    try {
+      reportDone(h, id);
+      await vi.waitFor(() => { expect(fixesOf(h.store, id)).toHaveLength(1); });
       const row = fixesOf(h.store, id).at(-1);
       if (row === undefined) throw new Error('missing feedback task');
       h.store.updateTask(row.id, { branch: `fix-${row.id}` });
       reportDone(h, row.id);
-      await vi.waitFor(() => { expect(loop.reviewing(id)).toBe(false); });
-    };
-    try {
-      reportDone(h, id);
-      await vi.waitFor(() => { expect(fixesOf(h.store, id)).toHaveLength(1); });
-      await finishFix();
-      await finishFix();
-      expect(rechecked).toHaveBeenCalledTimes(2);
-      expect(rechecked.mock.calls[1]?.[1].last).toBe(true);
-      expect(fixesOf(h.store, id)).toHaveLength(2);
-      const decision = h.asker.pending()[0];
-      expect(decision?.options).toEqual(REVIEW_MOVES);
-      const filing = vi.spyOn(h.store, 'addTask').mockReturnValueOnce(err(new Error('cannot file another fix')));
-      h.asker.answer(decision?.questionId ?? '', REVIEW_MOVES[0], 'owner');
-      await vi.waitFor(() => { expect(taskIn(h.store, id)?.lastAction).toContain('cannot file another fix'); });
-      expect(fixesOf(h.store, id)).toHaveLength(2);
-      expect(h.asker.pending()).toHaveLength(1);
-      filing.mockRestore();
-      h.asker.answer(decision?.questionId ?? '', REVIEW_MOVES[0], 'owner');
-      await vi.waitFor(() => { expect(fixesOf(h.store, id)).toHaveLength(3); });
-      expect(h.asker.answer(decision?.questionId ?? '', REVIEW_MOVES[0], 'owner')).toBe(true);
-      expect(fixesOf(h.store, id)).toHaveLength(3);
-      // The root finishing as it was while that fix runs buys no review of it: the fix's own end decides.
+      await vi.waitFor(() => { expect(h.seen.some((e) => e.type === 'task.review-accepted' && e.noted !== undefined)).toBe(true); });
+      expect([rechecked.mock.calls.length, rechecked.mock.calls[0]?.[1].last, fixesOf(h.store, id).length, h.asker.pending()]).toEqual([1, true, 1, []]);
+      // The root finishing as it was buys no review of it: nothing new to read.
       const bought = start.mock.calls.length;
       reportDone(h, id);
       await settled();
       await vi.waitFor(() => { expect(loop.reviewing(id)).toBe(false); });
-      expect([start.mock.calls.length, h.asker.pending().length]).toEqual([bought, 0]);
-      await finishFix();
-      expect(rechecked).toHaveBeenCalledTimes(3);
-      expect(fixesOf(h.store, id)).toHaveLength(3);
-      expect(h.asker.pending()).toHaveLength(1);
-      // A granted fix that changed nothing: no verdict, the card again, and no must-fix reads as one that fix took.
-      anotherRound(h);
-      await vi.waitFor(() => { expect(findingsOf(h.store, id).map((f) => f.fix)).toEqual(fixesOf(h.store, id).slice(3).map((f) => f.id)); });
-      expect(fixesOf(h.store, id)).toHaveLength(4);
-      rechecked.mockResolvedValueOnce({ found: [finding], by: '', why: recheck.FIX_UNCHANGED, head: '' });
-      const verdicts = h.seen.filter((e) => e.type === 'task.reviewed').length;
-      await finishFix();
-      expect(h.seen.filter((e) => e.type === 'task.reviewed')).toHaveLength(verdicts);
-      expect(h.asker.pending().map((c) => c.text)).toEqual([expect.stringContaining('its repair changed nothing')]);
-      expect(findingsOf(h.store, id)).toEqual([finding]);
+      expect(start.mock.calls.length).toBe(bought);
     } finally { loop.stop(); h.store.close(); }
   });
 });
@@ -1779,19 +1417,7 @@ describe('one call with the diff on the other model (fix 4)', () => {
   /** The review finds a must-fix, and each fix it files commits on a branch cut from the one before — the task's for the
    *  first — and lands; each re-check answers in turn: what they were asked, what they said on the task, where the
    *  task's branch ends, and where each fix was cut from. */
-  /** The fix a round of task `id` runs: the one its verdict `filed`, else — where the owner is `asked` — the one their
-   *  "one more round" at its card files. */
-  const roundFix = async (h: ReturnType<typeof recordedHarness>, id: string, at: { readonly filed: string; readonly asked: boolean }): Promise<string> => {
-    if (at.filed !== '' || !at.asked) return at.filed;
-    const before = fixesOf(h.store, id).length;
-    expect(await until(() => h.asker.pending().length === 1, WAIT_MS)).toBe(true);
-    h.asker.answer(h.asker.pending()[0]?.questionId ?? '', REVIEW_MOVES[0], 'owner');
-    expect(await until(() => fixesOf(h.store, id).length === before + 1, WAIT_MS)).toBe(true);
-    return fixesOf(h.store, id).at(-1)?.id ?? '';
-  };
-  /** `granted`: past the one fix that runs unasked at the default (`effort.ts reviewRounds`), the owner answers each
-   *  card with "one more round". */
-  const fixedThen = async (rechecks: readonly string[], o: { readonly dismissed?: string; readonly repeatLast?: boolean; readonly stuck?: boolean; readonly undone?: Finding; readonly granted?: true } = {}): Promise<{ readonly asked: readonly string[]; readonly said: readonly Extract<Stamped, { type: 'task.reviewed' }>[]; readonly tip: string; readonly fixTip: string; readonly started: readonly string[]; readonly froms: readonly string[]; readonly findings: readonly Finding[]; readonly row: string; readonly caps: number; readonly reviewedHead: string; readonly links: readonly (string | null)[]; readonly cards: ReturnType<Asker['pending']> }> => {
+  const fixedThen = async (rechecks: readonly string[], o: { readonly dismissed?: string; readonly repeatLast?: boolean; readonly stuck?: boolean; readonly undone?: Finding } = {}): Promise<{ readonly asked: readonly string[]; readonly said: readonly Extract<Stamped, { type: 'task.reviewed' }>[]; readonly tip: string; readonly fixTip: string; readonly started: readonly string[]; readonly froms: readonly string[]; readonly findings: readonly Finding[]; readonly row: string; readonly caps: number; readonly reviewedHead: string; readonly links: readonly (string | null)[]; readonly cards: ReturnType<Asker['pending']> }> => {
     // Answered by what is asked: the review finds the blocker, each re-check says its own, and anything else — the
     // prover's ask for a test (`prove.ts`) — gets nothing it can use, which leaves a finding as it was.
     // A re-check that still blocks names a fault the round before did not: the same one said again is asked about a round sooner (`review-progress.ts noProgress`).
@@ -1811,7 +1437,7 @@ describe('one call with the diff on the other model (fix 4)', () => {
     let [fixTip, cut, lastFix] = ['', 'briefy/task-1', ''];
     for (const [round] of rechecks.entries()) {
       const last = verdicts().at(-1);
-      const fixId = await roundFix(h, id, { filed: last?.type === 'task.reviewed' ? last.fixTaskId : '', asked: o.granted === true });
+      const fixId = last?.type === 'task.reviewed' ? last.fixTaskId : '';
       if (fixId === '') break;
       const { branch, tip } = await commitFix(h, repo, fixId, { from: cut, round: round + 1 });
       [fixTip, cut, lastFix] = [tip, branch, fixId];
@@ -1861,42 +1487,11 @@ describe('one call with the diff on the other model (fix 4)', () => {
     const reviews = () => start.mock.calls.filter((c) => c[2] === 'review').length;
     const quiet = async (done: () => boolean) => { expect(await until(() => done() && !loop.reviewing(id), WAIT_MS)).toBe(true); };
     const resumed = async (times: number) => { await quiet(() => resume.mock.calls.length === times); };
-    const carded = async () => { await quiet(() => h.asker.pending().length === 1); };
-    const answer = (move: string) => { h.asker.answer(h.asker.pending()[0]?.questionId ?? '', move, 'owner'); };
     await doneOn(h, id, []);
     await resumed(1);
-    return { h, repo, id, asked, tip, onBranch, reviews, quiet, resumed, carded, answer, silent: () => { left = []; }, close: () => { loop.stop(); h.store.close(); } };
+    return { h, repo, id, asked, tip, onBranch, reviews, quiet, resumed, silent: () => { left = []; }, close: () => { loop.stop(); h.store.close(); } };
   };
   const blocking = (r: Awaited<ReturnType<typeof sentBack>>) => taskIn(r.h.store, r.id)?.review?.blocking;
-
-  // Asked over the commit it had already read, the one call was shown "(no changes to review)" and its `[]` cleared the
-  // must-fix. With no commit nobody is asked; an empty one a session verifies in the files. The card's accept works on both.
-  it.each([['no commit', 0, '1: 1 · 2: 1\n'], ['an empty commit', 1, '1: 1 · 2: 1 · 3: 1\n']] as const)('a granted round of %s is never put to the one call; the owner can accept what the card shows, and no other commit', async (how, sessions, rounds) => {
-    const r = await sentBack('medium');
-    try {
-      await r.onBranch(() => commitFiles(r.repo, { 'README.md': 'hello\nBuilt with Briefy, again.\n' }, 'the repair'));
-      reportDone(r.h, r.id);
-      await r.carded();
-      r.silent();
-      r.answer(REVIEW_MOVES[0]);
-      await r.resumed(2);
-      if (how === 'an empty commit') await r.onBranch(() => gitSync(r.repo, ['commit', '--allow-empty', '-qm', 'nothing']));
-      reportDone(r.h, r.id);
-      await r.carded();
-      expect([r.asked.length, r.reviews(), blocking(r)]).toEqual([2, sessions, 1]);
-      const shown = r.tip();
-      expect(r.h.asker.pending()[0]?.text).toContain(`Must-fixes per round: ${rounds}`);
-      expect(r.h.asker.pending()[0]?.text).toContain(` at ${shown}`);
-      await r.onBranch(() => commitFiles(r.repo, { 'README.md': 'work no review has read\n' }, 'later work'));
-      r.answer(REVIEW_MOVES[1]);
-      await r.quiet(() => taskIn(r.h.store, r.id)?.lastAction.includes('branch changed') === true);
-      await r.carded();
-      expect(blocking(r)).toBe(1);
-      gitSync(r.repo, ['branch', '-f', 'briefy/task-1', shown]);
-      r.answer(REVIEW_MOVES[1]);
-      await r.quiet(() => blocking(r) === 0);
-    } finally { r.close(); }
-  });
 
   // A clean merge of main lists its files and shows no patch: at low effort that was no part, nobody asked, and clean.
   it('a leg that only merges main is no batch read: a session verifies the must-fix', async () => {
@@ -1908,7 +1503,9 @@ describe('one call with the diff on the other model (fix 4)', () => {
       await r.onBranch(() => gitSync(r.repo, ['merge', '-q', '--no-ff', main, '-m', 'merge main']));
       reportDone(r.h, r.id);
       await r.quiet(() => r.h.seen.filter((e) => e.type === 'task.reviewed').length === 2);
-      expect([r.asked.length, r.reviews(), blocking(r)]).toEqual([1, 1, 1]);
+      // The session still finds it; its rounds spent, it is kept as a note and blocks nothing.
+      const verdicts = r.h.seen.flatMap((e) => (e.type === 'task.reviewed' ? [e.blocking] : []));
+      expect([r.asked.length, r.reviews(), verdicts, blocking(r)]).toEqual([1, 1, [1, 1], 0]);
     } finally { r.close(); }
   });
 
@@ -1916,10 +1513,10 @@ describe('one call with the diff on the other model (fix 4)', () => {
   it.each([
     ['alone', undefined, 1],
     ['beside an undone decision', { path: 'README.md', line: 1, severity: 'must-fix', claim: 'undoes decision #12 "hello first" — this was measured: 3 of 9 missed it · new numbers?' }, 2],
-  ] as const)('a repair that moved nothing, its must-fix %s: the owner is asked, and the task has taken the fix the card names', async (_how, undone, blocking) => {
+  ] as const)('a repair that moved nothing, its must-fix %s: kept as a note, and the task has taken the fix it names', async (_how, undone, blocking) => {
     const r = await fixedThen([BLOCKER], { stuck: true, ...(undone === undefined ? {} : { undone }) });
     expect(r.said.map((e) => ({ blocking: e.blocking, fix: e.fixTaskId, asks: e.decisionRequired === true }))).toEqual([{ blocking, fix: '2', asks: false }, { blocking, fix: '', asks: true }]);
-    // Accept is checked against the branch's head (`review-rounds.ts ready`): it is the fix's commit, as the verdict says.
+    // The task's branch ends at the fix's commit, as the verdict says.
     expect(r.tip).toBe(r.fixTip);
   });
 
@@ -1959,27 +1556,15 @@ describe('one call with the diff on the other model (fix 4)', () => {
     expect(r.started).toHaveLength(1);
   });
 
-  it('keeps feedback changes through the round the owner grants and waits for the owner again before another', async () => {
-    // Proof run 12: the first fix moved the symptom — the Overview's "always ≥ 0" became "always 0" — and one round
-    // handed the page back. The second round keeps what the first got right: it is cut from the first fix's branch.
-    // One fix runs unasked at the default (the owner's go, 2026-12-03): the second is the owner's "one more round".
-    const r = await fixedThen([BLOCKER, BLOCKER], { repeatLast: true, granted: true });
-    expect(r.said.map((e) => ({ blocking: e.blocking, fix: e.fixTaskId }))).toEqual([{ blocking: 1, fix: '2' }, { blocking: 1, fix: '' }, { blocking: 1, fix: '' }]);
-    expect(r.started).toHaveLength(2);
-    expect(r.started[1]).toContain('Fix what still stands after fix #2 of task #1');
-    expect(r.froms).toEqual(['briefy/task-1', 'briefy/task-2']);
-    expect(r.links).toEqual(['1', '2']);
-    // The second re-check reads both fixes on top of the task, against what the first re-check left standing.
-    expect(r.asked.find((p) => p.includes('Re-check fix #3 of task #1'))).toContain('+Built with Briefy, round 2.');
+  it('the task takes its one fix with what the re-check left standing, kept as a note, and a fix finishing again buys no verdict', async () => {
     // The rounds spent, the task takes the last fix with what stands (the owner, 2026-10-29): #2859's branch never held
-    // its fixes' work, so the goal was checked on old code. The owner now decides what happens to the open findings.
-    expect(r.tip).toBe(r.fixTip);
-    expect(r.reviewedHead).toBe(r.fixTip);
-    expect(r.row).toContain('the owner decides whether another review round runs');
-    expect(r.cards.map((c) => ({ taskId: c.taskId, options: c.options }))).toEqual([{ taskId: '1', options: REVIEW_MOVES }]);
-    expect(r.caps).toBe(0);
-    // Proved anew with no round left, no fix took it: `/merge` asks about it (S215, `merge-wait.ts standingAt`).
-    expect(r.findings.map((f) => f.fix)).toEqual([undefined]);
+    // its fixes' work, so the goal was checked on old code. What stands is a note (the owner, 2026-12-05), never a card.
+    const r = await fixedThen([BLOCKER], { repeatLast: true });
+    expect(r.said.map((e) => ({ blocking: e.blocking, fix: e.fixTaskId }))).toEqual([{ blocking: 1, fix: '2' }, { blocking: 1, fix: '' }]);
+    expect([r.started.length, r.froms, r.links]).toEqual([1, ['briefy/task-1'], ['1']]);
+    expect([r.tip, r.reviewedHead]).toEqual([r.fixTip, r.fixTip]);
+    expect([r.row, r.cards, r.caps]).toEqual(['1 must-fix kept as a note: no further fix round runs, and the work goes on — /review 1 reads them.', [], 0]);
+    expect(r.findings.map((f) => f.superseded)).toEqual(['Kept as a note: no further fix round runs']);
   });
 
   it('does not publish blocking fix findings onto a root that advanced after the fix was read', async () => {
@@ -2058,18 +1643,11 @@ describe('one call with the diff on the other model (fix 4)', () => {
   it('a must-fix a re-check leaves with no fix task is said on the task’s row at once', async () => {
     const spent = await fixedThen([BLOCKER]);
     expect(spent.said.map((e) => e.fixTaskId)).toEqual(['2', '']);
-    expect(spent.row).toContain('the owner decides whether another review round runs');
-    expect(spent.cards.map((c) => c.text)).toEqual([expect.stringContaining('Must-fixes per round: 1: 1 · 2: 1\n')]);
+    expect([spent.row, spent.cards]).toEqual(['1 must-fix kept as a note: no further fix round runs, and the work goes on — /review 1 reads them.', []]);
     expect((await fixedThen(['this is not a review'])).row).toBe('1 must-fix standing, no fix task — the re-check could not settle the findings; no new fix round can use an unread verdict · /review 1 reads them');
     // A must-fix a fix task took is not standing yet, and a clean re-check leaves nothing standing.
     expect((await fixedThen([])).row).not.toContain('standing');
     expect((await fixedThen(['{"findings":[]}'])).row).not.toContain('standing');
-  });
-
-  it('a second round the owner grants that lands clean is what the task takes: both fixes on its branch', async () => {
-    const r = await fixedThen([BLOCKER, '{"findings":[]}'], { granted: true });
-    expect(r.said.map((e) => ({ blocking: e.blocking, fix: e.fixTaskId }))).toEqual([{ blocking: 1, fix: '2' }, { blocking: 1, fix: '' }, { blocking: 0, fix: '' }]);
-    expect(r.tip).toBe(r.fixTip);
   });
 
   // **T57 rows 1 and 2.** The one-call path stored its findings on no row — only the event carried them — and
@@ -2102,11 +1680,11 @@ describe('one call with the diff on the other model (fix 4)', () => {
   const proving = (review: string, proof: (prompt: string) => string, asked: string[]): Rung => ({ name: 'plan-session:model-b', ask: (prompt) => { asked.push(prompt); return Promise.resolve(ok(prompt.startsWith(PROVER) ? proof(prompt) : review)); } });
   const mustFix = (claim: string): string => JSON.stringify({ findings: [{ path: 'README.md', line: 2, severity: 'must-fix', claim }] });
   const OPINION = '{"tests":[{"n":1,"not":"a missing test, not a defect"}]}';
-  /** One must-fix on a task of this spec shape, the prover answering its one ask by `proof`: what the verdict filed and
-   *  stored, and the ask the prover was given. */
+  /** One must-fix on a task of this kind, its spec carrying no omission of Briefy's own, the prover answering its one ask
+   *  by `proof`: what the verdict filed and stored, and the ask the prover was given. */
   const provedOn = async (shape: 'implement' | 'fix', claim: string, proof: (prompt: string) => string, told = '') => {
     const asked: string[] = [];
-    const brief = withSpec(`${shape === 'fix' ? 'fix' : 'add'} the README line${told}`, { ...SPEC, size: 'small', omissions: omissionsFor({ shape, feedback: [] }) });
+    const brief = withSpec(`${shape === 'fix' ? 'fix' : 'add'} the README line${told}`, { ...SPEC, size: 'small', omissions: [] });
     const { h, id, started, review } = await reviewedWith({ brief, rungs: [proving(mustFix(claim), proof, asked)] });
     review.stop();
     const proofs = asked.filter((p) => p.startsWith(PROVER));
@@ -2120,8 +1698,8 @@ describe('one call with the diff on the other model (fix 4)', () => {
   };
   it('a first verdict’s must-fix the prover calls a missing test files no fix and is kept set down', async () => {
     const r = await provedOn('implement', 'no test covers the added line', () => OPINION);
-    // The prover reads the request, Briefy's usual test line marked as not the owner's.
-    expect(r.proof).toContain('Omission: WHEN this task is done, THE SYSTEM SHALL have a test covering the path it added [usual line]');
+    // The prover reads the request as the owner gave it: no test line of Briefy's own is in it.
+    expect(r.proof).not.toContain('have a test covering the path it added');
     expect([r.started.length, r.fixes.length]).toEqual([0, 0]);
     expect(r.findings).toMatchObject([{ path: 'README.md', line: 2, severity: 'nit', claim: 'not a blocker, as it names no defect of behaviour (a missing test, not a defect) — no test covers the added line' }]);
     expect(r.h.seen.filter((e) => e.type === 'task.reviewed')).toMatchObject([{ blocking: 0, fixTaskId: '' }]);
@@ -2143,55 +1721,27 @@ describe('one call with the diff on the other model (fix 4)', () => {
     filedOne(r, 'the title changed');
   });
 
-  // The owner, 2026-12-05: a fix's "test that failed before" is Briefy's usual line, not the owner's words — unmet, a nit.
-  it('a missing fix test, one of Briefy’s usual lines, files no fix', async () => {
-    const usual = 'Omission: WHEN this task is done, THE SYSTEM SHALL have a test that failed before the fix and passes after it [usual line]';
+  // The owner, 2026-12-05: a fix's "test that failed before" is not the owner's words — unmet, a nit. The fix's brief
+  // carries no such line at all now.
+  it('a missing fix test, a line nobody asked for, files no fix', async () => {
     const r = await provedOn('fix', 'no test fails before the fix and passes after it', () => OPINION);
-    expect(r.proof.split('\n')).toContain(usual);
+    expect(r.proof).not.toContain('failed before the fix and passes after it [usual line]');
     expect([r.started.length, r.fixes.length]).toEqual([0, 0]);
     expect(r.findings).toMatchObject([{ severity: 'nit' }]);
   });
 
-  it('notes a host-only run without a fix, names its files, and still files real code findings', async () => {
+  // The owner's pick, 2026-12-12: a finding is never reworded or set down for its words. One that says its run is host-only
+  // is a finding like any other: it stands as written, and the fix takes it.
+  it('keeps a finding that speaks of a host-only run as written, and files it for the fix like any other', async () => {
     const host = {
       path: 'src/harness/check-lane.test.ts', line: 184, severity: 'must-fix',
       claim: 'Both are onHost and skipped in the jail. Without a host run of `bun --bun node_modules/vitest/vitest.mjs run --configLoader runner -t "leaks or drops" src/harness/check-lane.test.ts src/evals/e171/measure.test.ts`, nothing proves ran.peakBytes now exceeds 200e6.',
     };
     const { h, id, started, review } = await reviewedOn([rung('plan-session:model-b', JSON.stringify({ findings: [host] }), [])]);
     review.stop();
-    const note = { ...host, severity: 'nit', claim: `needs a host run: src/harness/check-lane.test.ts, src/evals/e171/measure.test.ts — post-push full run (scripts/gate.sh --full) — ${host.claim}` };
-    const said = h.seen.find((e) => e.type === 'task.reviewed');
-    const shownClaim: unknown = expect.stringContaining('needs a host run: src/harness/check-lane.test.ts, src/evals/e171/measure.test.ts — post-push full run (scripts/gate.sh --full)');
-    expect(said).toMatchObject({ blocking: 0, blockers: 0, fixTaskId: '', findings: [{ ...note, claim: shownClaim }] });
-    expect(started).toEqual([]);
-    expect(findingsOf(h.store, id)).toEqual([note]);
-    expect(reviewOnRecord(h.store, id)).toContain('0 must-fix · 1 note');
-    expect(reviewOnRecord(h.store, id)).toContain('needs a host run: src/harness/check-lane.test.ts, src/evals/e171/measure.test.ts');
-    // Older stored findings go through the same reader, even before another review has run.
-    h.store.updateTask(id, { reviewFindings: JSON.stringify([host]) });
-    expect(findingsOf(h.store, id)).toEqual([note]);
-    // Only a complete harness note can be re-read as host-only, even if its severity was stored as blocking.
-    h.store.updateTask(id, { reviewFindings: JSON.stringify(findingsOf(h.store, id).map((f) => ({ ...f, severity: 'must-fix' }))) });
-    expect(findingsOf(h.store, id)).toEqual([note]);
-
-    const defects = [
-      'The queue drops running tasks when pending.delete(id) runs. Both onHost cases are skipped in the jail; run them on the host after fixing the code.',
-      'parse() returns undefined on empty input at line 12, so the caller throws. Needs a host run to confirm.',
-      'The onHost guard is skipped here and the real cache never expires: stale rows are served.',
-      'needs a host run: src/x.test.ts — the retry loop never stops after a crash',
-      'needs a host run: src/x.ts — the parser skips rows',
-      'needs a host run: src/harness/check-lane.ts — the parser skips rows — post-push full run (scripts/gate.sh --full) — Both onHost cases are skipped in the jail.',
-      'needs a host run: src/harness/check-lane.ts — post-push full run (scripts/gate.sh --full) — the parser skips rows',
-      ...['Rows were dropped', 'Updates were lost', 'Memory leaked', 'The worker crashed', 'Results are wrong', 'The cache is stale'].map((claim) => `${claim}. Both onHost cases are skipped in the jail.`),
-      'Both onHost cases are skipped in the jail and the parser returns undefined.',
-    ].map((claim) => ({ path: 'src/harness/check-lane.ts', line: 20, severity: 'must-fix', claim }));
-    const mixed = await reviewedOn([rung('plan-session:model-b', JSON.stringify({ findings: [host, ...defects] }), [])]);
-    mixed.review.stop();
-    expect(mixed.h.seen.find((e) => e.type === 'task.reviewed')).toMatchObject({ blocking: defects.length, blockers: defects.length, fixTaskId: '2' });
-    expect(findingsOf(mixed.h.store, mixed.id)).toEqual([note, ...defects.map((f) => ({ ...f, fix: '2' }))]);
-    expect(mixed.started).toHaveLength(1);
-    for (const defect of defects) expect(mixed.started[0]).toContain(defect.claim);
-    expect(mixed.started[0]).not.toContain(host.claim);
+    expect(h.seen.find((e) => e.type === 'task.reviewed')).toMatchObject({ blocking: 1, blockers: 1, fixTaskId: '2' });
+    expect(findingsOf(h.store, id)).toEqual([{ ...host, fix: '2' }]);
+    expect([started.length, started[0]?.includes(host.claim)]).toEqual([1, true]);
   });
 
   // Task #83 (2026-09-24): the call was shown a diff cut inside a lock file and said clean about a `src/` it never

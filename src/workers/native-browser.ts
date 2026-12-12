@@ -6,6 +6,7 @@ import type { Answerer } from '../providers/codex-app.js';
 import type { SpawnOptions } from './adapter.js';
 import { workerActRefusal } from './browser-asks.js';
 import { BROWSER_TOOL, type BrowserReply } from './browser-tool.js';
+import { OUTSIDE_TOOL } from './describe.js';
 import { heldRefusal, type CallHolder } from './codex-hooks.js';
 import { OWN_SERVER, workerToolsFor } from './context-servers.js';
 
@@ -27,7 +28,7 @@ const nativeReply = (reply: BrowserReply) => ({
 export const nativeBrowser = (o: CallHolder & Pick<SpawnOptions, 'browser' | 'sessionAuthority'>, alive: () => boolean): NativeBrowser | undefined => {
   const access = o.browser;
   if (access === undefined) return undefined;
-  const tools = workerToolsFor(access).filter((t) => t.name === BROWSER_TOOL || t.name.startsWith('browser_'));
+  const tools = workerToolsFor(access).filter((t) => t.name === BROWSER_TOOL || t.name === OUTSIDE_TOOL || t.name.startsWith('browser_'));
   const functions = tools.map(({ name, description, schema }) => ({ type: 'function', name, description, inputSchema: toJsonSchema(schema) }));
   let turn: { readonly id: string; readonly signal: AbortSignal; readonly calls: Set<string> } | null = null;
   const authorized = (id: unknown, callId: string): Result<AbortSignal, string> => {
@@ -40,7 +41,7 @@ export const nativeBrowser = (o: CallHolder & Pick<SpawnOptions, 'browser' | 'se
     return ok(turn.signal);
   };
   return {
-    declarations: [{ type: 'namespace', name: OWN_SERVER, description: 'Use these tools for Briefy browser work. Use the shell only when the matching tool is unavailable.', tools: functions }],
+    declarations: [{ type: 'namespace', name: OWN_SERVER, description: 'Use these tools for Briefy browser work. Use the shell only when the matching tool is unavailable. `outside` is only for a command the sandbox refused to run.', tools: functions }],
     bindTurn: (id, signal) => { turn = { id, signal, calls: new Set() }; },
     call: async (p) => {
       const parsed = request.safeParse(p);
@@ -51,7 +52,7 @@ export const nativeBrowser = (o: CallHolder & Pick<SpawnOptions, 'browser' | 'se
       const allowed = authorized(call.turnId, call.callId);
       if (!allowed.ok) return refused(allowed.error);
       const input = tool.schema.safeParse(call.arguments);
-      if (!input.success) return refused(`Invalid arguments for ${tool.name}; no browser action ran.`);
+      if (!input.success) return refused(`Invalid arguments for ${tool.name}; nothing ran.`);
       const scope = tool.name === BROWSER_TOOL ? workerActRefusal(access, call.arguments['action'], allowed.value) : null;
       const why = scope ?? heldRefusal(o, [[`mcp__${OWN_SERVER}__${tool.name}`, input.data]], call.callId);
       if (why !== null) return refused(why);

@@ -12,7 +12,7 @@
 // other place here is a name of the machine's or of home's, compared as text (`sameSpelling`), because resolving
 // one opened it — and `/home` is a mount macOS guards with a privacy prompt (proof run 12, 2026-09-26).
 import { dirname, join } from 'node:path';
-import { projectRoots } from './project-place.js';
+import { projectsRoot } from './project-place.js';
 import { linkedSpellings, repoKey, sameSpelling, spelledInside } from './same-path.js';
 
 /** Direct children of home that are the operating system's, not a project. */
@@ -66,7 +66,7 @@ const wrongPlace = (at: string, home: string): Place | null => {
   if (mount !== undefined) return { kind: 'disk', said: `${at} is a whole disk — briefy will not make it a repo. Open briefy in a project folder on it instead` };
   const homeDir = HOME_DIRS.find((d) => isHomes(home, d, (s) => sameSpelling(at, s)));
   if (homeDir !== undefined) return { kind: 'homes', said: `${homeDir} holds everything, not one project — briefy will not make it a repo. Open briefy in a folder inside it instead` };
-  if (projectRoots(home).some((root) => linkedSpellings(root).some((s) => sameSpelling(at, s)))) return { kind: 'projects', said: 'Briefy keeps your projects here, one folder each — briefy will not make the whole of it a repo. Open one of them instead' };
+  if (linkedSpellings(projectsRoot(home)).some((s) => sameSpelling(at, s))) return { kind: 'projects', said: 'Briefy keeps your projects here, one folder each — briefy will not make the whole of it a repo. Open one of them instead' };
   const synced = SYNCED.find((d) => isHomes(home, d, (s) => spelledInside(at, s) || sameSpelling(at, s)));
   return synced === undefined ? null : { kind: 'synced', said: `${at} is inside ${synced}, which syncs in the background — a repo here would be corrupted by it. Move the project somewhere local first` };
 };
@@ -101,7 +101,7 @@ export const startsProject = (path: string, home: string): boolean => {
 
 /** What happens now where a project starts (the review of 2026-11-29: a new user in home was told to leave by the
  *  welcome card and by `briefy doctor`, and went looking for a "project folder" they did not have). */
-export const STARTS_HERE = 'no project here yet — say what to make (drop files in too) and Briefy starts one in Movies › Briefy or Briefy';
+export const STARTS_HERE = 'no project here yet — say what to make (drop files in too) and Briefy starts one in your Briefy folder';
 
 /** **A folder git has never seen, in one sentence** (the welcome card's ready line, `briefy doctor`): where work asked for
  *  starts a project, what happens now; where no repo may be made and none starts, why (a synced folder); null anywhere

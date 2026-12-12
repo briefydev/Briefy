@@ -1,5 +1,5 @@
 // The goal channel a vendor worker has (T5, T22, D2): `briefy browser do "<goal>"` and `briefy device do
-// "<goal>"` from inside the jail, where the daemon's socket is out of reach, so the ask is a file — the hooks' own pattern (`hooks.ts`): the CLI writes
+// "<goal>"` (and `briefy outside "<command>"`, `outside.ts`) from inside the jail, where the daemon's socket is out of reach, so the ask is a file — the hooks' own pattern (`hooks.ts`): the CLI writes
 // `browser-<id>.json` into the task's facts directory, whole and renamed into place, and waits beside it for
 // `browser-<id>.answer.json`; the daemon watches the directory, answers on the paired Chrome with the worker's
 // own goals — its task's scope, its own cards — and writes the answer the same way. The words in the answer are
@@ -35,7 +35,7 @@ export const FACTS_DIR = 'briefy';
  *  open a site took the nearest skill it had — another app's browser, then a desktop driver to install — and stalled. */
 export const ROOM_BROWSER_NOTE = 'You run in a Briefy room. For the web — open a site, read a page, check something behind a login — use Briefy\'s browser, which works in the user\'s own Chrome, already signed in: `briefy browser do "<goal>" [url]`, `briefy browser check "<claim>" [url]`, `briefy browser read <url>`. Each prints what it found. Never install a browser or a desktop driver for this.';
 
-export const askSchema = z.object({ hands: z.enum(['browser', 'device']).default('browser'), kind: z.enum(['do', 'check', 'read', 'act']), text: z.string(), url: z.string().optional(), replyTo: z.string().optional() });
+export const askSchema = z.object({ hands: z.enum(['browser', 'device', 'outside']).default('browser'), kind: z.enum(['do', 'check', 'read', 'act']), text: z.string(), url: z.string().optional(), replyTo: z.string().optional() });
 export type BrowserAsk = z.infer<typeof askSchema>;
 
 const PREFIX = 'browser-';
@@ -46,12 +46,18 @@ const POLL_MS = 50;
 /** A goal's own budget, the planner's turn, and the road back — counted from the daemon's last touch of the ask. */
 const ANSWER_WAIT_MS = GOAL.ms + GOAL.plannerMs + GOAL.judgeMs;
 /** Said back for an ask the daemon cannot read. */
-const UNREAD = 'briefy could not read the ask: `briefy browser do "<goal>" [url]`, `check "<claim>" [url]`, `read <url>` · `briefy device do "<goal>" [app]`, `check "<claim>" [app]`, `read [app]`';
+const UNREAD = 'briefy could not read the ask: `briefy browser do "<goal>" [url]`, `check "<claim>" [url]`, `read <url>` · `briefy device do "<goal>" [app]`, `check "<claim>" [app]`, `read [app]` · `briefy outside "<command>"`';
 /** How often the daemon touches an ask it is still working on. */
 const BEAT_MS = 5000;
 /** How often the CLI says the daemon is still on it, and what it says. */
 const SAY_EVERY_MS = 60_000;
 export const STILL_ON_IT = 'briefy: still working on this in the browser — a card may be waiting on the user in Briefy. This command ends with the answer: keep waiting for it, and do not ask again.';
+/** The same three lines for a command run outside the sandbox, which no browser or extension has a part in. */
+const WORDS = {
+  browser: { taken: 'the browser ask was taken back before the daemon answered', late: 'the daemon did not answer the browser ask in time — is it running, with the extension paired?', still: STILL_ON_IT },
+  outside: { taken: 'the outside run was taken back before the daemon answered', late: 'the daemon did not answer the outside run in time — is it running?', still: 'briefy: still on this outside the sandbox — a card may be waiting on the user in Briefy, or the command is still running. This command ends with its output: keep waiting for it, and do not ask again.' },
+} as const;
+const wordsFor = (ask: BrowserAsk): (typeof WORDS)[keyof typeof WORDS] => (ask.hands === 'outside' ? WORDS.outside : WORDS.browser);
 
 const isRequest = (name: string): boolean => name.startsWith(PREFIX) && name.endsWith(REQUEST) && !name.endsWith(ANSWER);
 
@@ -75,9 +81,14 @@ const answerAction = async (access: BrowserAccess | undefined, ask: BrowserAsk, 
   return JSON.stringify(await runBrowserTool(access, input.data, signal));
 };
 
+/** A command run outside the sandbox, in the same reply shape a direct act has (`outside.ts`). */
+const answerOutside = async (access: BrowserAccess | undefined, ask: BrowserAsk, signal?: AbortSignal): Promise<string> =>
+  JSON.stringify(await (await import('./outside.js')).runOutside(access?.outside, ask.text, signal));
+
 /** One ask answered on the task's goals, in the tool's own words: `<hands>_<kind>`, the spec the worker's tool
  *  list holds. A device read's `text` is the app, a browser read's the URL. */
 export const answerAsk = async (access: BrowserAccess | undefined, ask: BrowserAsk, signal?: AbortSignal): Promise<string> => {
+  if (ask.hands === 'outside') return answerOutside(access, ask, signal);
   if (ask.kind === 'act') return answerAction(access, ask, signal);
   const { GOAL_SPECS, NO_GOALS, runGoalTool } = await import('./goal-tools.js');
   const spec = GOAL_SPECS.find((g) => g.name === `${ask.hands}_${ask.kind}`);
@@ -177,7 +188,8 @@ const answerWatch = (dir: string, stem: string, signal?: AbortSignal): HookWatch
  *  the daemon is still on it, and `signal` takes the ask back. */
 export const askThroughDir = async (dir: string, ask: BrowserAsk, o: AskOptions = {}): Promise<Result<string, string>> => {
   const stopped = (): boolean => o.signal?.aborted === true;
-  if (stopped()) return err('the browser ask was taken back before the daemon answered');
+  const words = wordsFor(ask);
+  if (stopped()) return err(words.taken);
   const made = attempt(() => { mkdirSync(dir, { recursive: true }); });
   if (!made.ok) return err(`cannot write to ${dir}: ${made.error.message}`);
   const stem = join(dir, `${PREFIX}${randomBytes(ID_BYTES).toString('hex')}`);
@@ -196,19 +208,19 @@ export const askThroughDir = async (dir: string, ask: BrowserAsk, o: AskOptions 
     const sayStill = (now: number): void => {
       if (now - saidAt < every || touched() <= start) return;
       saidAt = now;
-      o.said?.(STILL_ON_IT);
+      o.said?.(words.still);
     };
     // The answer is looked for before the clock: the daemon removes the ask the moment its answer is written.
     answer = answerOf(stem);
     while (answer === null) {
       if (stopped()) {
         rmSync(`${stem}${REQUEST}`, { force: true });
-        return err('the browser ask was taken back before the daemon answered');
+        return err(words.taken);
       }
       const now = Date.now();
       if (now >= Math.max(start, touched()) + wait) {
         rmSync(`${stem}${REQUEST}`, { force: true });
-        return err('the daemon did not answer the browser ask in time — is it running, with the extension paired?');
+        return err(words.late);
       }
       sayStill(now);
       await watch.wait();

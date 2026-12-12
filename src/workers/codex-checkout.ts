@@ -15,6 +15,7 @@
 import { join } from 'node:path';
 import { attempt } from '../core/result.js';
 import { untrusted } from '../providers/codex-sealed.js';
+import { OUTSIDE_NOTE } from './outside.js';
 import { carriedRules } from './rules-files.js';
 import { writeMade } from './room-home.js';
 
@@ -31,7 +32,7 @@ export const untrustedLine = (cwd: string): string =>
 export const carryInstructions = (home: string | null, cwd: string): string | null => {
   if (home === null) return 'Briefy cannot hand this Codex worker its instructions: it has no private home.';
   const wrote = attempt(() => {
-    writeMade(join(home, HOME_INSTRUCTIONS), carriedRules(cwd, INSTRUCTIONS).join('\n\n'));
+    writeMade(join(home, HOME_INSTRUCTIONS), [...carriedRules(cwd, INSTRUCTIONS), OUTSIDE_NOTE].join('\n\n'));
   });
   return wrote.ok ? null : `Briefy cannot hand this Codex worker its instructions: ${wrote.error.message}`;
 };

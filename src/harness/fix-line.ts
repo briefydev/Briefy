@@ -3,12 +3,12 @@
 import { REVIEW } from '../core/budgets.js';
 import type { EventBus } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
-import { DEFAULT_DONE, asMode, briefLine, parseBriefLine, type Intent } from '../core/intent.js';
+import { asMode, briefLine, parseBriefLine, typedDone, type Intent } from '../core/intent.js';
 import { guarded } from '../core/guard.js';
 import { taskIn, taskRows, type Store, type TaskRow } from '../memory/store.js';
 import { identityOf } from '../workers/adapter.js';
 import { splitSpec } from './spec.js';
-import { blockingIn, hostOnly } from './severity.js';
+import { blockingIn } from './severity.js';
 import { tellSession, type SessionTeller } from './tell-card.js';
 import { feedbackOwed, REVIEW_FEEDBACK } from './kept-session.js';
 import { rootOf } from '../core/fixes.js';
@@ -65,8 +65,8 @@ export const fixInSession = async (o: ReviewFeedback, row: TaskRow, at: SessionF
   return err(detail);
 };
 
-/** Only code findings can send a fix worker: a host-run note can never be settled by another jailed task. */
-export const fixableIn = <F extends Finding>(findings: readonly F[]): readonly F[] => blockingIn(hostOnly(findings));
+/** The findings a fix worker takes: every blocking one, as the reviewer wrote it. */
+export const fixableIn = <F extends Finding>(findings: readonly F[]): readonly F[] => blockingIn(findings);
 
 /** A claim or a path as a row can hold it — never a fix brief's: the worker sent to fix a blocker reads it whole (S41). */
 export const clip = (text: string): string => (text.length <= REVIEW.claimChars ? text : `${text.slice(0, REVIEW.claimChars)}…`);
@@ -101,9 +101,9 @@ export const fixLineOf = (reviewed: Pick<TaskRow, 'id' | 'brief'>, blockers: rea
     doneWhen: ['the change is committed on the task branch'],
     mode: 'implement',
   };
-  // Only what the developer typed is worth protecting: a done-when that is merely the mode's default is not a
+  // Only what the developer typed is worth protecting: a done-when an older brief carries as Briefy's default is not a
   // clause anyone wrote, and restoring it duplicates what `framed` already says (R20 review).
-  const typed = asked.doneWhen.length === DEFAULT_DONE.implement.length && asked.doneWhen.every((d, i) => d === DEFAULT_DONE.implement[i]) ? [] : asked.doneWhen;
+  const typed = typedDone(asked.doneWhen);
   // The spec travels with the fix (M17 E1). A fix task is judged by the same verifier as the task it fixes, and
   // a fix filed without the spec would be a task whose acceptance list is the two generic defaults — the very
   // contract this item replaced. It is appended rather than rebuilt: the supervisor already paid for it once.
@@ -189,7 +189,7 @@ export type FixAttempt = { readonly fix: Result<string, string> | null; readonly
 export const noFix = (why: string): FixAttempt => ({ fix: null, why });
 export const feedbackAttempt = (v: { readonly settled?: 'no' | undefined; readonly allowed: boolean }, file: () => FixAttempt): FixAttempt => {
   if (v.settled === 'no') return noFix('the re-check could not settle the findings; no new fix round can use an unread verdict');
-  return v.allowed ? file() : noFix('the owner decides whether another review round runs');
+  return v.allowed ? file() : noFix('its one fix round is spent: what stands is kept as a note');
 };
 export const reviewedTip = (row: Pick<TaskRow, 'review'>): string | undefined => row.review?.state === 'reviewed' && row.review.upTo !== '' ? row.review.upTo : undefined;
 
@@ -228,8 +228,8 @@ export const fixOwnerRefusal = (o: ReviewFeedback, root: TaskRow, blockers: read
   return null;
 };
 
-export const fixChainRefusal = (earlier: readonly TaskRow[], of: TaskRow, at: { readonly additional?: boolean } = {}): string | null => {
-  if (at.additional !== true && earlier.length >= REVIEW.fixRounds) return `stopped after ${String(REVIEW.fixRounds)} fix rounds; ${FIX_CAP}`;
+export const fixChainRefusal = (earlier: readonly TaskRow[], of: TaskRow): string | null => {
+  if (earlier.length >= REVIEW.fixRounds) return `stopped after ${String(REVIEW.fixRounds)} fix rounds; ${FIX_CAP}`;
   return followsLatest(earlier, of) ? null : behindNewest(earlier.at(-1));
 };
 

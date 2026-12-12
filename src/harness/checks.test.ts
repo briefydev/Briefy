@@ -4,14 +4,15 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { bentCheckout, commitAll, fixtureRepo, tempDir } from '../workers/fixture.js';
-import { checkLimitMs, contractHolds, covered, DECLARATION, declarationOf, declareChecks, declaredChecks, declaredPolicy, declaredSelf, declarationText, LOOP_REMOVED, refreshChecks, scopedRun, scopedWith, taskChecks, testsOf, vouchingFor, widerRun } from './checks.js';
-import { oneAtATime } from '../core/serialize.js';
+import { addDeclaredCheck, checkLimitMs, contractHolds, covered, DECLARATION, declarationOf, declaredChecks, declaredPolicy, declaredSelf, declarationText, LOOP_REMOVED, NONE_DECLARED, scopedRun, scopedWith, taskChecks, testsOf, vouchingFor, widerRun } from './checks.js';
 import { repoChecks } from './verify.js';
 import { unjailed } from '../workers/jail.js';
 import { onHost } from '../workers/jail-fixture.js';
 import { compileRule } from '../memory/ratchet.js';
 
 const head = (cwd: string): string => execFileSync('git', ['-C', cwd, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+/** A check a test adds to a declaration, to commit one. */
+const UNIT = { name: 'unit', run: 'true' };
 const author = (cwd: string): string => execFileSync('git', ['-C', cwd, 'log', '-1', '--format=%an <%ae>'], { encoding: 'utf8' }).trim();
 
 describe('the checks contract', () => {
@@ -34,15 +35,6 @@ describe('the checks contract', () => {
     await writeFile(join(cwd, DECLARATION), '{"checks":[]}');
     commitAll(cwd, 'Drop the loop key');
     expect((await declaredChecks(cwd, 'HEAD')).loopRemoved).toBeUndefined();
-  });
-
-  it('keeps the old loop key in the file when an empty declaration grows detected checks', async () => {
-    const cwd = await fixtureRepo({ [DECLARATION]: '{"checks":[],"loop":"lean"}', 'package.json': '{"scripts":{"test":"node unit.js"}}' }, 'removed-loop-refresh');
-    const refreshed = await refreshChecks(cwd);
-    expect(refreshed.ok && refreshed.value?.sha).toBe(head(cwd));
-    expect(refreshed.ok && refreshed.value?.note).toContain('now runs test');
-    expect(JSON.parse(readFileSync(join(cwd, DECLARATION), 'utf8'))).toMatchObject({ loop: 'lean' });
-    expect(await declaredChecks(cwd, 'HEAD')).toMatchObject({ checks: [{ name: 'test', run: 'npm run -s test' }], loopRemoved: true });
   });
 
   it('reads the packs a repo declares, by name', () => {
@@ -87,10 +79,8 @@ describe('the checks contract', () => {
     const empty = await fixtureRepo({ [DECLARATION]: JSON.stringify({ checks: [], slowChecks }) }, 'slow-only');
     expect(await declaredChecks(empty, 'HEAD')).toEqual({ checks: [], slowChecks, source: 'declared', note: '.briefy.json declares no checks' });
     const bad = await fixtureRepo({ [DECLARATION]: '{"checks":[],"slowChecks":[{"name":"full"}]}' }, 'slow-malformed');
-    const refused = await declareChecks(bad);
-    expect(refused.ok).toBe(false);
-    expect(!refused.ok && refused.error).toContain('slowChecks entries need a name and a verdict path');
-    expect(readFileSync(join(bad, DECLARATION), 'utf8')).toBe('{"checks":[],"slowChecks":[{"name":"full"}]}');
+    const said = await declaredChecks(bad, 'HEAD');
+    expect([said.source, said.note.includes('slowChecks entries need a name and a verdict path')]).toEqual(['malformed', true]);
   });
 
   // 2026-10-13: Briefy's own test ran past five minutes on a loaded machine and main read red (#179); the checks starved
@@ -120,11 +110,6 @@ describe('the checks contract', () => {
     expect((await declaredChecks(empty, 'HEAD')).source).toBe('declared');
   });
 
-  it('reads what it detects where nothing is declared', async () => {
-    const node = await fixtureRepo({ 'package.json': JSON.stringify({ scripts: { test: 'node t.js' } }) }, 'node');
-    expect(await declaredChecks(node, 'HEAD')).toMatchObject({ source: 'detected', checks: [{ name: 'test', run: 'npm run -s test' }] });
-  });
-
   // Row 41 (2026-10-01): nothing to run used to be a failed gate, so the first task committed `{"checks": []}` onto
   // the person's branch under their name to get past it. Nothing to run is an honest state: it holds, and says so.
   it('holds where nothing is declared and nothing can run — `none`, with a note; only a declaration it cannot read is `malformed`, and never rewritten', async () => {
@@ -133,27 +118,20 @@ describe('the checks contract', () => {
     commitAll(bare, 'nothing declared');
     const none = await declaredChecks(bare, 'HEAD');
     expect(none.source).toBe('none');
-    expect(none.note).toBe('no checks — nothing here to run, so commit and summary are the gate');
+    expect(none.note).toBe('no checks declared in .briefy.json — commit and summary are the gate; /checks ci has your agent declare them');
     expect(contractHolds(none)).toBe(true);
     const broken = await fixtureRepo({ [DECLARATION]: '{"checks": "yes"}' }, 'broken');
     const d = await declaredChecks(broken, 'HEAD');
     expect(d.source).toBe('malformed');
     expect(d.note).toContain(DECLARATION);
     expect(contractHolds(d)).toBe(false);
-    // The developer's own file, wrong: theirs to fix — declareChecks refuses rather than overwrites it.
-    const refused = await declareChecks(broken);
+    // The developer's own file, wrong: theirs to fix — adding a check refuses rather than overwrites it.
+    const refused = await addDeclaredCheck(broken, { name: 'unit', run: 'true' });
     expect(!refused.ok && refused.error).toContain('fix it');
     expect(execFileSync('git', ['-C', broken, 'show', `HEAD:${DECLARATION}`], { encoding: 'utf8' })).toBe('{"checks": "yes"}');
-    // Half-written and not yet committed: read first, refused, never committed under their name (R20 review).
-    const half = await undeclared({ 'README.md': 'hi' }, 'half');
-    await writeFile(join(half, DECLARATION), '{"checks": }');
-    const kept = await declareChecks(half);
-    expect(!kept.ok && kept.error).toContain('fix it');
-    expect(execFileSync('git', ['-C', half, 'status', '--porcelain'], { encoding: 'utf8' })).toContain(`?? ${DECLARATION}`);
   });
 
-  /** The fixture's seeded empty declaration removed and committed away: the undeclared case these tests need.
-   *  `fixtureRepo` already dropped it when the files carry checks of their own. */
+  /** The fixture's declaration removed and committed away: the undeclared case these tests need. */
   const undeclared = async (files: Record<string, string>, name: string): Promise<string> => {
     const cwd = await fixtureRepo(files, name);
     if (existsSync(join(cwd, DECLARATION))) {
@@ -163,25 +141,19 @@ describe('the checks contract', () => {
     return cwd;
   };
 
-  it('declareChecks commits the detected contract and returns the commit the task must fork from', async () => {
-    const cwd = await undeclared({ 'package.json': JSON.stringify({ scripts: { test: 'node t.js' } }) }, 'auto');
-    const r = await declareChecks(cwd);
-    expect(r.ok && r.value.sha).toBe(head(cwd));
-    expect(r.ok && r.value.note).toContain('test');
-    expect(await declaredChecks(cwd, 'HEAD')).toMatchObject({ source: 'declared', checks: [{ name: 'test', run: 'npm run -s test' }] });
-    expect(author(cwd)).toBe('t <t@t>');
-  });
-
-  it('declareChecks fills a declaration of none with what the repo grew, keeping slow verdicts (row 15)', async () => {
-    const slowChecks = [{ name: 'full', verdict: '~/.local/state/briefy-gate/verdicts/{tree}.json' }];
-    const cwd = await fixtureRepo({ [DECLARATION]: JSON.stringify({ checks: [], slowChecks }), 'package.json': JSON.stringify({ scripts: { test: 'node t.js' } }) }, 'grew');
-    expect(await declareChecks(cwd)).toEqual({ ok: true, value: { sha: head(cwd), note: '.briefy.json declared none and this repo now runs test — declared' } });
-    expect(declarationOf(execFileSync('git', ['-C', cwd, 'show', `HEAD:${DECLARATION}`], { encoding: 'utf8' }))).toEqual({ checks: [{ name: 'test', run: 'npm run -s test' }], slowChecks });
+  // Briefy guesses no check from a repo's files (the owner, 2026-12-12): a red test script nobody declared runs
+  // nowhere and blocks nothing, and the note says how to declare it.
+  it('runs nothing and blocks nothing where no .briefy.json declares a check, whatever the repo’s files hold', async () => {
+    const node = await undeclared({ 'package.json': JSON.stringify({ scripts: { test: 'exit 1' } }), Makefile: 'test:\n\texit 1\n' }, 'node');
+    expect(await declaredChecks(node, 'HEAD')).toEqual({ checks: [], source: 'none', note: NONE_DECLARED });
+    expect(contractHolds(await declaredChecks(node, 'HEAD'))).toBe(true);
+    expect(await repoChecks(node, 'HEAD', unjailed())).toEqual([]);
+    expect(await vouchingFor(node, null)).toBe(0);
   });
 
   it('refuses a folder with no git repo in one plain sentence, never the command it ran', async () => {
     const dir = await tempDir();
-    const r = await declareChecks(dir);
+    const r = await addDeclaredCheck(dir, UNIT);
     expect(r.ok).toBe(false);
     if (r.ok) return;
     expect(r.error).toBe('briefy could not set its name for commits in this project: this folder is not a git project yet — /init sets one up');
@@ -191,7 +163,7 @@ describe('the checks contract', () => {
     const cwd = await undeclared({ 'README.md': 'hi' }, 'no-author');
     execFileSync('git', ['-C', cwd, 'config', '--local', 'user.name', '']);
     execFileSync('git', ['-C', cwd, 'config', '--local', 'user.email', '']);
-    const r = await declareChecks(cwd);
+    const r = await addDeclaredCheck(cwd, UNIT);
     expect(r.ok).toBe(true);
     expect(author(cwd)).toBe('briefy <briefy@localhost>');
     execFileSync('git', ['-C', cwd, 'commit', '--allow-empty', '-qm', 'a worker can commit']);
@@ -211,7 +183,7 @@ describe('the checks contract', () => {
     process.env['GIT_CONFIG_GLOBAL'] = global;
     process.env['GIT_CONFIG_NOSYSTEM'] = '1';
     try {
-      const r = await declareChecks(cwd);
+      const r = await addDeclaredCheck(cwd, UNIT);
       expect(r.ok).toBe(true);
     } finally {
       if (beforeGlobal === undefined) delete process.env['GIT_CONFIG_GLOBAL'];
@@ -223,14 +195,6 @@ describe('the checks contract', () => {
     expect(execFileSync('git', ['-C', cwd, 'config', '--local', '--get', 'user.email'], { encoding: 'utf8' }).trim()).toBe('global@test.invalid');
     execFileSync('git', ['-C', cwd, 'commit', '--allow-empty', '-qm', 'a jailed worker can commit'], { env: { ...process.env, HOME: join(cwd, 'worker-home'), GIT_CONFIG_GLOBAL: empty, GIT_CONFIG_NOSYSTEM: '1' } });
     expect(author(cwd)).toBe('Global Test <global@test.invalid>');
-  });
-
-  it('declareChecks commits a hand-written, uncommitted declaration as it stands — never rewrites it', async () => {
-    const cwd = await undeclared({ 'README.md': 'hi' }, 'hand');
-    await writeFile(join(cwd, DECLARATION), declarationText([{ name: 'mine', run: './mine.sh' }]));
-    const r = await declareChecks(cwd);
-    expect(r.ok && r.value.note).toContain('as you wrote them');
-    expect(await declaredChecks(cwd, 'HEAD')).toMatchObject({ source: 'declared', checks: [{ name: 'mine', run: './mine.sh' }] });
   });
 
   it('reads the declaration at the base commit, never from the branch that edited it', async () => {
@@ -274,28 +238,6 @@ describe('the checks contract', () => {
 // P16 — the same file carries how heavy a worker this repo wants. It is read apart from the checks: a repo that
 // declares one and a repo that declares neither are both fully declared, and a word we do not have is not a
 // refusal — `policy` decides *which* worker takes a task, never whether one may.
-// Front-door E1: a filing's one write in your checkout takes the checkout's own turn, the one a merge takes, so a filing
-// never waits behind a merge for anything else and never runs git in the checkout beside it.
-describe('a declaration a filing refreshes', () => {
-  it('commits only in the checkout\'s own turn, after the merge that holds it', async () => {
-    const cwd = await fixtureRepo({ [DECLARATION]: '{"checks":[]}', 'package.json': '{"scripts":{"test":"vitest run"}}' }, 'grew a test script');
-    const head = (): string => execFileSync('git', ['-C', cwd, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-    const before = head();
-    let release = (): void => undefined;
-    const merging = oneAtATime(cwd, () => new Promise<void>((resolve) => { release = resolve; }));
-    let settled = false;
-    const refreshed = refreshChecks(cwd).finally(() => { settled = true; });
-    // Held for as long as a refresh that did not wait would take to end — or two seconds, whichever comes first.
-    await Promise.race([refreshed, new Promise((resolve) => setTimeout(resolve, 2000))]);
-    expect([settled, head()]).toEqual([false, before]);
-    release();
-    await merging;
-    const r = await refreshed;
-    expect(r.ok && r.value !== null ? r.value.sha : '').toBe(head());
-    expect(head()).not.toBe(before);
-  });
-});
-
 describe('the repo\'s worker policy', () => {
   it('reads the declared word, defaults to balanced, and never lets a bad one stop work', async () => {
     const light = await fixtureRepo({ [DECLARATION]: '{"checks":[],"policy":"light"}' }, 'p-light');
@@ -343,11 +285,15 @@ describe('the repo\'s own standing rules', () => {
 // Task #83 (2026-09-24): the verifier ran the branch's 13 vitest tests as the gate, green, and the take said
 // "nothing mechanical vouches" a moment later — it read the empty declaration alone.
 describe('what vouches for a branch', () => {
-  it('is what the branch brought where the checkout declares nothing, and the declaration where it does', async () => {
+  it('is what the branch declared where the checkout declares nothing, and the declaration where it does', async () => {
     const empty = await fixtureRepo({ [DECLARATION]: '{"checks":[]}' }, 'vouch');
     execFileSync('git', ['-C', empty, 'checkout', '-qb', 'feat/app']);
     await writeFile(join(empty, 'package.json'), JSON.stringify({ scripts: { test: 'vitest run' } }));
     commitAll(empty, 'the app');
+    // A script the branch brought and never declared is no check: Briefy guesses none.
+    expect(await vouchingFor(empty, 'feat/app')).toBe(0);
+    await writeFile(join(empty, DECLARATION), declarationText([{ name: 'test', run: 'npm run -s test' }]));
+    commitAll(empty, 'declare the app’s test');
     execFileSync('git', ['-C', empty, 'checkout', '-q', '-']);
     expect(await vouchingFor(empty, 'feat/app')).toBe(1);
     expect(await vouchingFor(empty, null)).toBe(0);

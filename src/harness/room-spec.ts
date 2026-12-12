@@ -98,7 +98,7 @@ export const roomSpec = async (d: SpecDeps, cli: AdapterId, prompt: string): Pro
   const base = await repoHead(d.repo);
   if (!base.ok) return base;
   const runner = runnersIn((await declaredChecks(d.repo, base.value)).checks).join(' · ');
-  if (runner === '') return err('your repo declares no command that runs its tests — /checks names one, then /drive spec');
+  if (runner === '') return err('your repo declares no checks — /checks ci has your agent declare them, then /drive spec');
   const brief = `tests first: ${lineOf(prompt, LINE_CHARS)}`;
   const filed = fileRoomTask(d, brief);
   if (!filed.ok) return filed;

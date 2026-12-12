@@ -14,7 +14,7 @@ const TEST = (body: string): string => `import assert from 'node:assert/strict';
 /** Two attempts at "adult(age): 18 and over": `right` gets the boundary right and tests it; `wrong` uses `>` and
  *  tests only an easy case. */
 const twoAttempts = async (): Promise<{ readonly repo: string; readonly base: string }> => {
-  const repo = await fixtureRepo({ 'package.json': '{"type":"module"}', '.briefy.json': JSON.stringify({ checks: [{ name: 'test', run: 'node --test' }] }) }, 'base');
+  const repo = await fixtureRepo({ 'package.json': '{"type":"module"}', '.briefy.json': JSON.stringify({ checks: [{ name: 'test', run: 'node --test', scoped: 'node --test {tests}' }] }) }, 'base');
   const base = sh(repo, 'rev-parse', 'HEAD');
   const attempt = async (branch: string, impl: string, test: string): Promise<void> => {
     sh(repo, 'checkout', '-q', '-b', branch, base);
@@ -64,7 +64,7 @@ const SAID: Readonly<Record<string, Readonly<Record<string, Check>>>> = {
  *  on the base too; `wrong`, `>`, with a case the jail refuses everywhere; `named`, right, exporting `LIMIT` its test
  *  reads. With a runner that answers from `SAID`, each call it took kept as `<checkout> <file>`. */
 const threeAttempts = async () => {
-  const repo = await fixtureRepo({ 'package.json': '{"type":"module"}', '.briefy.json': JSON.stringify({ checks: [{ name: 'test', run: 'vt run' }] }), 'src/old.test.js': '// red\n' }, 'base');
+  const repo = await fixtureRepo({ 'package.json': '{"type":"module"}', '.briefy.json': JSON.stringify({ checks: [{ name: 'test', run: 'vt run', scoped: 'vt run {tests}' }] }), 'src/old.test.js': '// red\n' }, 'base');
   const base = sh(repo, 'rev-parse', 'HEAD');
   const shas = new Map([[base, 'base']]);
   const attempt = async (branch: string, files: Readonly<Record<string, string>>): Promise<void> => {

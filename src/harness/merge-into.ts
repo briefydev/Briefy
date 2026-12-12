@@ -70,6 +70,7 @@ export type Landed2 = Placed & { readonly omitted: string };
 const gated = async (git: Git, repo: string, g: { readonly label: string; readonly into: string; readonly tip: string; readonly sha: string; readonly still: Still; readonly queued: boolean; readonly move: () => Promise<Result<string, string>> }): Promise<Result<{ readonly line: string; readonly gated: Gated | undefined }, string>> => {
   const contract = g.queued ? null : await declaredChecks(repo, g.tip);
   const ran = contract === null || contract.checks.length === 0 ? [] : await ranIn(git, repo, { sha: g.sha, checks: contract.checks });
+  // Only the checks the project declared run here, and a red one holds the merge back.
   if (ran.some((c) => !c.ok)) return err(`${g.label} did not merge into ${g.into}: red on the merged tree — ${checksLine(ran)}; nothing landed`);
   const held = await g.still(g.sha);
   if (held !== null) return err(`${g.label} did not merge: ${held}; nothing landed`);

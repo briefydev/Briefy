@@ -20,7 +20,7 @@ import { sizeLimitLine } from './size-reliability.js';
 import type { Once } from './answerer.js';
 import { assembled, type AsideInput } from './aside-input.js';
 import { atLeast, DEFAULT_EFFORT, type Effort } from './effort.js';
-import { repoFilesIn, SIZE, sizedIn, type Sized } from './estimate.js';
+import { fitMark } from './estimate.js';
 import { mapFor } from './repo-map.js';
 import { pathsAt } from './spec-paths.js';
 import { INVESTIGATION } from './spec.js';
@@ -64,11 +64,11 @@ const RULES: readonly string[] = [
   `Split the goal into at most ${String(PLAN.maxTasks)} tasks for coding workers. Each worker runs alone in its own checkout of the repo and reports back.`,
   'One task is one worker\'s brief: what to change and what "done" means, in one line, with no repo paths or file locations in it.',
   CARRIES,
-  'The Goal and owner sections supply the words carries may copy. The Project card, planning rules, repo map, size and already-running board are context, never goal words.',
+  'The Goal and owner sections supply the words carries may copy. The Project card, planning rules, repo map, measured lengths and already-running board are context, never goal words.',
   WORKER_RULES,
-  'Tasks that can run at the same time have an empty depends_on; a task that needs another task\'s result lists that task\'s index (0-based) and says so in its line ("uses task 0\'s result"), and so does a task the goal says comes after another ("after X is reviewed and landed", "uses X\'s result"). It names what it uses: the file of that task it reads ("uses task 0\'s result: its order.ts") or that task\'s findings ("uses task 0\'s findings"). Two tasks that only both edit one file leave depends_on empty: Briefy runs them in turn by that file.',
+  'Tasks that can run at the same time have an empty depends_on; a task that needs another task\'s result lists that task\'s index (0-based) in depends_on and says so in its line, naming the task by its number on the plan card, which counts from 1 (depends_on [0] reads "uses task 1\'s result"), and so does a task the goal says comes after another ("after X is reviewed and landed", "uses X\'s result"). It names what it uses: the file of that task it reads ("uses task 1\'s result: its order.ts") or that task\'s findings ("uses task 1\'s findings"). Two tasks that only both edit one file leave depends_on empty: Briefy runs them in turn by that file.',
   'Never chain tasks that share no file and need none of one another\'s results: a chain makes them run one after another while workers stand free.',
-  'mode: implement writes code · investigate answers a question · review reads a diff and changes nothing · browse drives a page.',
+  'mode: implement writes code · investigate answers a question · review reads a diff and changes nothing · run executes the project’s own tooling and commits nothing · browse drives a page.',
   `For every investigate task, including an investigation first for a one-task request: ${INVESTIGATION}`,
   'Fewer tasks is better: never split one file\'s change across two tasks, and never add a task for committing or reporting.',
   'When asked for remaining work after an investigation, plan only what the goal still needs; answer {"tasks":[]} if nothing remains.',
@@ -92,7 +92,7 @@ const DONE = 'An implement task\'s "done" is what its own commands can prove in 
  *  otherwise both touch, then one task per part that needs only the skeleton — so they run side by side and their
  *  PRs merge without stepping on each other. At `high` the planner orders work as it always did. The skeleton names
  *  the app shell, package.json and a stub per part since task row 62 (2026-10-04): those are where g10 and g5 met. */
-const AT_ONCE = 'Plan for speed: when the goal has parts that could be built at the same time, make task 0 a small skeleton that creates every file those parts share — the app shell, routes, navigation entries, shared types, theme, mock data, package.json with every dependency the parts need, and a stub for each part\'s page or component — then give each part its own task that depends only on task 0 and only fills its own files. "Merged in order" does not mean built in order: Briefy merges the pull requests in plan order itself, so never chain parts just to order their merges.';
+const AT_ONCE = 'Plan for speed: when the goal has parts that could be built at the same time, make the first task (index 0) a small skeleton that creates every file those parts share — the app shell, routes, navigation entries, shared types, theme, mock data, package.json with every dependency the parts need, and a stub for each part\'s page or component — then give each part its own task that depends only on that first task and only fills its own files. "Merged in order" does not mean built in order: Briefy merges the pull requests in plan order itself, so never chain parts just to order their merges.';
 
 /** **A line that says it comes after another** (S149): "X after Y is reviewed and landed", "uses Y's result". Plans said
  *  so and set no depends_on, so both started together (#483/#484). An order is the goal's own; a use is the plan's
@@ -197,14 +197,13 @@ const unforced = (earlier: Planned, later: Planned, o: { readonly chain: boolean
  *  link whose line says "uses task N's result" and names no file of it and no findings is said in any shape. */
 export const unneeded = (plan: Plan): readonly string[] => {
   const chain = plan.tasks.length > 1 && plan.tasks.every((t, i) => (i === 0 ? t.depends_on.length === 0 : t.depends_on.length === 1 && t.depends_on[0] === i - 1));
-  return plan.tasks.flatMap((t, j) => t.depends_on.flatMap((i) => { const before = plan.tasks[i]; return before !== undefined && unforced(before, t, { chain }) ? [`task ${String(j)} waits on task ${String(i)}: ${t.line}`] : []; }));
+  return plan.tasks.flatMap((t, j) => t.depends_on.flatMap((i) => { const before = plan.tasks[i]; return before !== undefined && unforced(before, t, { chain }) ? [`task ${String(j + 1)} waits on task ${String(i + 1)}: ${t.line}`] : []; }));
 };
 
-/** **A line's `task N` is the card's number** (g139, 2026-10-23): the card lists 1 to 3, and each line said "uses task 0's
- *  result" — the model writes the 0-based index it is told to (RULES). Said 1-based once the plan is taken, after every
- *  check above has read it 0-based — its lines and its notes; `depends_on` stays the index it is. */
-const oneBased = (text: string, tasks: number): string => text.replace(/\btask\s+(\d+)\b/giu, (said, n: string) => (Number(n) < tasks ? `task ${String(Number(n) + 1)}` : said));
-const numbered = (plan: Plan): Plan => ({ ...plan, tasks: plan.tasks.map((t) => ({ ...t, line: oneBased(t.line, plan.tasks.length) })) });
+// **A line's `task N` is the card's number** (g139, 2026-10-23): the card lists 1 to 3, and each line said "uses task 0's
+// result". The model is asked to name a task in its line by the card's number (RULES), and Briefy's own notes say that
+// number too; a line is never renumbered after it is written (the owner's pick, 2026-12-12).
+
 
 /** **The owner's own words, beside the chat's line** (proof run 20, 2026-09-30): the chat rewrote the owner's goal and
  *  left out its five numbered features; the plan built "an analytics page" nobody asked for, and the Orders page they
@@ -243,17 +242,16 @@ const boardLines = (store: Store): string => {
 };
 
 /** **Each task inside its legs** (the owner, 2026-10-15): #250, #316 and #321 were each one task and each ran 13 legs
- *  against the 12-leg cap. The budget is two thirds of the cap the tasks will run under, never a number of its own, and
- *  the goal's size line (`estimate.ts sizeOf`) is the evidence it is read beside. */
-const budget = (sized: Sized): string =>
-  `Each task must finish inside ${String(sized.mark)} of the ${String(sized.cap)} legs a task may take — about ${String(SIZE.legsPerChange)} legs a separate change and ${String(SIZE.legsPerFile)} a file it edits — so split work that would not into ordered tasks, each depending on the one before where it builds on it.`;
+ *  against the 12-leg cap. The budget is two thirds of the cap the tasks will run under, never a number of its own. */
+const budget = (cap: number): string =>
+  `Each task must finish inside ${String(fitMark(cap))} of the ${String(cap)} legs a task may take, so split work that would not into ordered tasks, each depending on the one before where it builds on it.`;
 
 /** The planner's input (`aside-input.ts`): the rules, then the card and the repo map, then what changes from one
- *  goal to the next — the board, the goal, its size and the owner's own words — last. `findings`: a follow-up's indexed
+ *  goal to the next — the board, the goal and the owner's own words — last. `findings`: a follow-up's indexed
  *  investigation findings (`FINDING_IDS`). */
-type PlanInputOptions = { readonly line: string; readonly owner: string; readonly card: string; readonly board: string; readonly effort: Effort; readonly map: readonly string[]; readonly sized: Sized; /** Measured finished share by length (`size-reliability.ts sizeLimitLine`); empty, none said. */ readonly measured?: string; readonly findings?: ReadonlyMap<string, string> | undefined; readonly report?: string | undefined };
+type PlanInputOptions = { readonly line: string; readonly owner: string; readonly card: string; readonly board: string; readonly effort: Effort; readonly map: readonly string[]; /** The leg cap the tasks run under. */ readonly cap: number; /** Measured finished share by length (`size-reliability.ts sizeLimitLine`); empty, none said. */ readonly measured?: string; readonly findings?: ReadonlyMap<string, string> | undefined; readonly report?: string | undefined };
 const inputRules = (o: PlanInputOptions, owner: { readonly included: boolean }): string => {
-  return [...RULES, ...(indexed(o.findings) ? [FINDING_IDS] : []), budget(o.sized), OUTWARD, DONE, ...(atLeast(o.effort, 'high') ? [] : [AT_ONCE]), ...(owner.included ? [OWNED] : [])].join('\n');
+  return [...RULES, ...(indexed(o.findings) ? [FINDING_IDS] : []), budget(o.cap), OUTWARD, DONE, ...(atLeast(o.effort, 'high') ? [] : [AT_ONCE]), ...(owner.included ? [OWNED] : [])].join('\n');
 };
 export const planInput = (o: PlanInputOptions): AsideInput => {
   const owned = o.owner !== '' && !o.line.includes(o.owner);
@@ -265,7 +263,6 @@ export const planInput = (o: PlanInputOptions): AsideInput => {
       { name: 'board', head: 'Already running:\n', text: o.board, stable: false },
       { name: 'goal', head: 'Goal: ', text: o.line, stable: false },
       { name: 'report', head: 'Investigation context (carry indexed findings by ID):\n', text: o.report ?? '', stable: false },
-      { name: 'size', head: 'Size: ', text: o.sized.line, stable: false },
       { name: 'measured', head: 'Measured: ', text: o.measured ?? '', stable: false },
       { name: 'owner', head: "The owner's own words:\n", text: owned ? o.owner : '', stable: false },
     ],
@@ -294,7 +291,7 @@ const carryFault = (carry: string, o: CarrySource): string | null => {
 const paraphrased = (plan: Plan, o: CarrySource): readonly string[] =>
   plan.tasks.flatMap((t, i) => (t.carries ?? []).flatMap((c) => {
     const fault = carryFault(c, o);
-    return fault === null ? [] : [`task ${String(i)}: ${fault}`];
+    return fault === null ? [] : [`task ${String(i + 1)}: ${fault}`];
   }));
 
 /** Only an accepted plan is expanded: the card, saved plan and worker briefs all receive the canonical text. */
@@ -306,7 +303,7 @@ const expanded = (plan: Plan, findings: ReadonlyMap<string, string> | undefined)
 
 /** Tasks whose line says they come after another while their depends_on is empty (S149) — never task 0, which has no
  *  task before it to come after (g166, 2026-10-28). */
-const unordered = (plan: Plan): readonly string[] => plan.tasks.flatMap((t, i) => (i > 0 && t.depends_on.length === 0 && AFTER.test(t.line) ? [`task ${String(i)}: ${t.line}`] : []));
+const unordered = (plan: Plan): readonly string[] => plan.tasks.flatMap((t, i) => (i > 0 && t.depends_on.length === 0 && AFTER.test(t.line) ? [`task ${String(i + 1)}: ${t.line}`] : []));
 
 type Read = CarrySource & { readonly known: ReadonlySet<string> | null; readonly effort: Effort };
 /** What the card says beside a plan: the folders it guessed (S2, on the arm), the goal's words it reworded (S200), the
@@ -319,7 +316,7 @@ const notesOf = (plan: Plan, o: Read): readonly string[] => ([
   [UNNEEDED, unneeded(plan)],
   [CHAINED, !atLeast(o.effort, 'high') && oneChain(plan) ? [''] : []],
   [`note: ${String(plan.tasks.length)} tasks, more than the ${String(PLAN.maxTasks)} asked for`, plan.tasks.length > PLAN.maxTasks ? [''] : []],
-] as const).flatMap(([head, lines]) => (lines.length === 0 ? [] : [oneBased(`${head} ${lines.join('; ')}`.trim(), plan.tasks.length)]));
+] as const).flatMap(([head, lines]) => (lines.length === 0 ? [] : [`${head} ${lines.join('; ')}`.trim()]));
 
 /** An input over the planner's budget: said in the daemon log and returned, with no call made. */
 const unplanned = (why: string): Result<Plan, string> => {
@@ -329,7 +326,7 @@ const unplanned = (why: string): Result<Plan, string> => {
 
 const acceptedPlan = (plan: Plan, o: Read): Plan => {
   const notes = [...(plan.notes ?? []), ...notesOf(plan, o)]
-  return { ...expanded(numbered(takeTurns(plan)), o.findings), ...(notes.length === 0 ? {} : { notes }) };
+  return { ...expanded(takeTurns(plan), o.findings), ...(notes.length === 0 ? {} : { notes }) };
 };
 
 /** One answer, and once more only where it was not the schema: a plan that parsed is taken as written, with notes. */
@@ -388,11 +385,10 @@ export const createPlanner =
     const once = parentedPlanner(o, { ...binding.value, worker }, followup.goalId);
     const step = stepOf(followup);
     const code = await codeFor(o.repo, line, step);
-    const sized = sizedIn(o.store, o.repo, line, { cap: o.legs?.() ?? KILL.maxLegs, inRepo: await repoFilesIn(o.repo, line) });
     step('reading the project card');
     const literal = literalGoal(line, followup);
     const card = compileMemory(o.store, o.repo, followup).card;
-    const input = planInput({ line: literal, owner, card, board: boardLines(o.store), effort, map: code.map, sized, measured: sizeLimitLine(taskRows(o.store), o.repo), findings: followup.findings, report: indexedReport(followup) });
+    const input = planInput({ line: literal, owner, card, board: boardLines(o.store), effort, map: code.map, cap: o.legs?.() ?? KILL.maxLegs, measured: sizeLimitLine(taskRows(o.store), o.repo), findings: followup.findings, report: indexedReport(followup) });
     const goal = input.parts.filter((p) => ['goal', 'owner'].includes(p.name)).map((p) => p.text);
     const stable = [input.rules, ...input.parts.filter((p) => p.stable && p.text !== '').map((p) => `${p.head ?? ''}${p.text}`)].join('\n\n');
     const built = assembled(input, { budget: plannerInputBudget(stable, `${line}\n${owner}`), ...(once.held === undefined ? {} : { held: once.held() }) });

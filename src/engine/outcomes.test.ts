@@ -79,7 +79,8 @@ describe('an outcome is a toast, not a paragraph', () => {
     answered(m, { kind: 'command', input: '/merge 4', text: 'merged task #4 (briefy/task-4) into main' });
     const frame = m.frame().join('\n');
     expect(frame).toContain('merged task #4');
-    // `^Z undoes …` is written by nothing but a toast, so its presence is what proves *where* this was said.
+    // `^Z undoes the merge` is written by nothing but a toast (the welcome's own `^Z undoes them` is another line), so
+    // its presence is what proves *where* this was said.
     expect(frame).toContain('^Z undoes the merge');
     expect(frame).not.toContain('❯ /merge 4');
     // …and never over a merge still running when it answered (front-door E1): nothing landed yet to take back.
@@ -87,7 +88,7 @@ describe('an outcome is a toast, not a paragraph', () => {
     type(taken, '/merge 5');
     answered(taken, { kind: 'command', input: '/merge 5', text: `/merge 5 ${TAKEN}` });
     expect(taken.frame().join('\n')).toContain('/merge 5 accepted');
-    expect(taken.frame().join('\n')).not.toContain('^Z undoes');
+    expect(taken.frame().join('\n')).not.toContain('^Z undoes the merge');
   });
 
   it('says a refusal in the corner too, rather than nowhere at all', () => {

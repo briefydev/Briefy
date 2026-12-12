@@ -26,7 +26,7 @@ describe('every command the pass keeps has a surface', () => {
    *  out, so each is a decision somebody made and not a gap nobody noticed — and every one has a §26 row. */
   const UNBUILT: readonly string[] = ['/status', '/trace', '/review'];
   /** Answered in the conversation on purpose: `/checks` as a dialog was hidden under a card and showed nothing (live
-   *  drive, 2026-12-11); the daemon's note names the declaration and what was detected. */
+   *  drive, 2026-12-11); the daemon's note names the declaration and what it declares. */
   const IN_CHAT: readonly string[] = ['/checks'];
 
   it.each(KEPT.filter((name) => !UNBUILT.includes(name) && !IN_CHAT.includes(name)))('%s is not answered with a paragraph', (name) => {

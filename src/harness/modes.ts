@@ -7,11 +7,10 @@ export { DIAL_MARK, type Profile } from '../core/profile.js';
 export { movesMoney } from '../core/money.js';
 import { SHELL_LINE } from '../core/budgets.js';
 import type { PermissionRequest } from '../workers/adapter.js';
-import { changesTheWorldOn, overwrites, sessionReachOf } from '../workers/describe.js';
+import { changesTheWorldOn, isUnjailed, OUTSIDE_TOOL_WIRE, overwrites, sessionReachOf } from '../workers/describe.js';
 import { asRun } from '../core/shell-as-run.js';
 import { carriesSecret, copiesOff, fetchesOff, sendsOff } from './carries.js';
 import { pipedAfterCheck, type CheckForms } from './check-forms.js';
-import { AGENT_REFUSAL, reachesTheMachine, spawnsAnAgent } from './machine.js';
 import { bodiesRead, bodiless, BY_VERB, FETCHES, fetchingStages, foreignShellLines, gitVerbAt, headOf, howOf, inlineProgramOf, masked, oneSpaced, pipesFetchInto, pipesInto, readsAHead, runnerOf, sedWritesInPlace, segmentsOf, STAGE_START, unreadWith, writesAFile, stagesOf, unwrapped, withoutBodies, wordsOf, type Head } from './shell-line.js';
 import { FILE_FLAGS, GIT_READ, gitExpands, gitReadThatActs, readOnlyShell, REDIRECT, runsPlainPrograms } from '../core/shell-reads.js';
 
@@ -354,7 +353,7 @@ const linesHandedOn = (stage: string): readonly string[] => {
  *  ruling that cards it in every mode, the dial that may not silence it, the judge's row and the grant table —
  *  normalised here, inside it, for the reason `oneSpaced` gives (§25.73 row 3). Each caller hands it the command
  *  as it had it, newlines included, because a heredoc is only a heredoc before they are collapsed. */
-const runsFetched = (command: string): boolean => runsFetchedIn(asRun(command));
+export const runsFetched = (command: string): boolean => runsFetchedIn(asRun(command));
 /** A message is read as no line: `git commit -F - <<'EOF'` with a body that quotes `curl … | sh` runs nothing. */
 const runsFetchedIn = (command: string, nested = 0): boolean => {
   // The envelope is the command's own: a body read as a line of its own may be any language's text, and JavaScript's
@@ -462,22 +461,17 @@ const sessionRuling = (mode: Mode, kind: 'edits' | 'reads'): Ruling => {
 const browserRuling = (mode: Mode, req: PermissionRequest): Ruling =>
   mode === 'review' ? beyondItsFiling(mode, BROWSES) : plainly(browserChangesTheWorld(req) ? 'ask' : 'allow');
 
+/** A run outside the sandbox is the person's yes or full-auto's judge, even a read: no jail fences what it reaches. The
+ *  worker's call that asks for one only asks — that card is raised when it is answered (`workers/outside.ts`). */
+const outsideRuling = (req: PermissionRequest): Ruling | null => (isUnjailed(req) ? plainly('ask') : req.tool === OUTSIDE_TOOL_WIRE ? plainly('allow') : null);
+
 /** What one mode says about one request, and why. `ask` means a card, `deny` means the worker is told no — and
  *  is told the rule, never that a developer who saw nothing refused it. */
-/** **Before every other reading, in every mode** (rows 6 and 9): a sub-agent, a browser binary, an app, the
- *  machine's own folders. Read by what the program is, not where its file sits, so no copy into the worktree
- *  and no read-only program (`strings -a` a browser) gets past it — and refused, never carded: a card a worker
- *  cannot lift was sixteen launches on #77 (`machine.ts`). */
-const offLimits = (req: PermissionRequest): Ruling | null => {
-  if (spawnsAnAgent(req.tool)) return refuses(AGENT_REFUSAL);
-  const machine = req.tool === 'Bash' || req.tool === 'command' ? reachesTheMachine(commandOf(req)) : null;
-  return machine === null ? null : refuses(machine);
-};
-
 /** `checks`: the ones the task's repo declares, which a review may run (S92); none, and a review runs none. */
 export const ruleFor = (mode: Mode, req: PermissionRequest, checks: readonly CheckForms[] = []): Ruling => {
-  const refused = offLimits(req);
-  if (refused !== null) return refused;
+  const outside = outsideRuling(req);
+  if (outside !== null) return outside;
+  // A browser, an app or the machine's folders are the jail's to bound, never a refusal read off the program's name.
   // A read tool, and a command that only looks, is a read wherever its paths point: the OS jail already fences the
   // secret paths (M11-A), and four cards for four greps taught the owner nothing (R27, live). Only what is
   // *provably* read-only passes — arbitrary code, a redirect, or an -exec still asks below.
@@ -511,11 +505,6 @@ export const reachesOutward = (req: PermissionRequest): boolean =>
   (BROWSER_TOOL.test(req.tool) && browserChangesTheWorld(req)) ||
   // A path outside the worktree is outward whatever the tool: full-auto auto-allowed it (M11.2, plan §0c).
   req.blastRadius.includes('OUTSIDE');
-
-/** A shell call that runs what it fetches (1.44): `runsFetched`, asked of a request. Not outward — nothing leaves —
- *  and so not folded into `reachesOutward`, whose readers (the secret floor, the allowlist) are about what goes
- *  out and would each be wrong about this. */
-export const runsWhatItFetches = (req: PermissionRequest): boolean => (req.tool === 'Bash' || req.tool === 'command') && runsFetched(commandOf(req));
 
 /** The profile bends the verdict: manual asks for every write, full-auto only refuses what policy refuses —
  *  except outward, and a fetch that is run, which no profile may turn into silence. */
@@ -556,9 +545,9 @@ const sessionAsked = (base: Ruling, req: PermissionRequest): boolean => base.ver
 const underAutoEdits = (base: Ruling, req: PermissionRequest): Ruling =>
   sessionAsked(base, req) || (base.verdict === 'ask' && base.scope && undoable(req)) ? { ...base, verdict: 'allow' } : base;
 
-/** full-auto asks only what goes outward, and a fetch that is run. */
+/** full-auto asks only what goes outward. A fetch that is run is an install, inside the jail like every other command. */
 const underFullAuto = (base: Ruling, req: PermissionRequest): Ruling =>
-  base.verdict === 'ask' && !reachesOutward(req) && !runsWhatItFetches(req) ? { ...base, verdict: 'allow' } : base;
+  base.verdict === 'ask' && !reachesOutward(req) && !isUnjailed(req) ? { ...base, verdict: 'allow' } : base;
 
 /** `checks` reach the task's own mode and never the plan dial's: a check is run, and nothing runs while a plan is made. */
 export const rulingUnder = (profile: Profile, mode: Mode, req: PermissionRequest, checks: readonly CheckForms[] = []): Ruling => {
