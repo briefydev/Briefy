@@ -243,9 +243,11 @@ describe('slow observations of main', () => {
     const w = observing();
     w.fast.mockResolvedValue([{ name: 'test', ok: false, evidence: 'Red with the suite', failing: ['src/load.test.ts'] }]);
     vi.mocked(checks.declaredChecks).mockImplementation(declared);
-    vi.spyOn(daemonGit, 'treeAt').mockResolvedValue({
-      read: (file) => Promise.resolve(file === '.briefy.json' ? declaration : null),
-    });
+    // The declaration is read with `git show <ref>:.briefy.json` (`checks.ts declaredChecks`): answered with this repo's own,
+    // every other git call passed through.
+    const git = daemonGit.daemonGit;
+    vi.spyOn(daemonGit, 'daemonGit').mockImplementation((path, args, io) =>
+      args[0] === 'show' && (args[1] ?? '').endsWith(':.briefy.json') ? Promise.resolve(ok(declaration)) : git(path, args, io));
     w.slow.mockImplementation(read);
     const root = await mkdtemp(join(process.cwd(), '.main-watch-'));
     vi.spyOn(os, 'homedir').mockReturnValue(root);
