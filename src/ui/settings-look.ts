@@ -3,7 +3,7 @@
 // the one tab that only reads: what is running, on what, inside what, and where to change what cannot be changed here.
 import { newer } from '../core/update-check.js';
 import { localDate } from '../core/time.js';
-import { MARKS } from '../core/theme.js';
+import { DEFAULT_MARKS, DEFAULT_THEME, MARKS } from '../core/theme.js';
 import { UI } from '../core/budgets.js';
 import type { SettingsView } from '../core/rpc.js';
 import { kept, ON_OFF, type ChoiceRow, type FactRow, type SettingsInput, type Shown, type Tab, WAITING } from './settings-model.js';
@@ -11,30 +11,32 @@ import { wayWord } from './new-form.js';
 import { ageDue } from './paint/living.js';
 import { stepNext } from './paint/units.js';
 
-const everyWindow = (): string => 'every window';
-const thisWindow = (): string => 'this window';
+const everyWindow = (): string => 'All windows';
+const thisWindow = (): string => 'This window · until it closes';
 const onOff = (s: SettingsInput, read: (ui: SettingsInput['ui']) => boolean): string => (read(s.ui) ? 'on' : 'off');
 
 const theme: ChoiceRow = {
   kind: 'choice',
   id: 'theme',
-  name: 'theme',
-  help: 'The colours every Briefy window paints in — it changes as you move.',
+  name: 'Theme',
+  standard: DEFAULT_THEME,
+  help: 'The colours of every Briefy window. It changes as you move.',
   choices: [
     { word: 'clay', label: 'clay · dark' },
     { word: 'paper', label: 'paper · light' },
   ],
   current: (s) => s.theme,
   choose: (word) => kept(`/theme ${word}`),
-  means: (word) => (word === 'clay' ? 'clay: the dark room' : 'paper: the light page'),
+  means: (word) => (word === 'clay' ? 'clay: dark' : 'paper: light'),
 };
 
 const MARK_LABEL: Readonly<Record<string, string>> = { dots: '● dots', symbols: '◐ symbols' };
 const marks: ChoiceRow = {
   kind: 'choice',
   id: 'marks',
-  name: 'worker marks',
-  help: 'How the sidebar and the board mark what each worker is doing.',
+  name: 'Worker marks',
+  standard: DEFAULT_MARKS,
+  help: 'How the sidebar and the board show what each worker is doing.',
   choices: MARKS.map((m) => ({ word: m, label: MARK_LABEL[m] ?? m })),
   current: (s) => s.ui.marks,
   choose: (word) => kept(`/marks ${word}`),
@@ -45,8 +47,9 @@ const marks: ChoiceRow = {
 const motion: ChoiceRow = {
   kind: 'choice',
   id: 'motion',
-  name: 'motion',
-  help: 'The marks that move: the shimmer on a working row, the star, the flashes.',
+  name: 'Motion',
+  standard: 'on',
+  help: 'Moving marks: the shimmer on a working row, the star, the flashes.',
   choices: ON_OFF,
   current: (s) => onOff(s, (ui) => ui.motion),
   choose: (word) => [{ type: 'patch', patch: { motion: word === 'on' } }],
@@ -56,8 +59,9 @@ const motion: ChoiceRow = {
 const turns: ChoiceRow = {
   kind: 'choice',
   id: 'details',
-  name: 'worker detail',
-  help: 'How much a worker pane shows (ctrl+o).',
+  name: 'Worker detail',
+  standard: 'one line',
+  help: 'How much a worker pane shows. Ctrl+O switches it.',
   choices: [
     { word: 'one line', label: 'folded' },
     { word: 'open', label: 'all open' },
@@ -70,8 +74,9 @@ const turns: ChoiceRow = {
 const mouse: ChoiceRow = {
   kind: 'choice',
   id: 'mouse',
-  name: 'mouse',
-  help: 'Clicks, the wheel and drags in Briefy. Off gives your terminal its own text selection back.',
+  name: 'Mouse',
+  standard: 'on',
+  help: 'Clicks, wheel and drags. Off returns text selection to your terminal.',
   choices: ON_OFF,
   current: (s) => onOff(s, (ui) => ui.mouse),
   choose: (word) => [{ type: 'patch', patch: { mouse: word === 'on' } }],
@@ -84,8 +89,9 @@ const WHEEL_MEANS: Readonly<Record<string, string>> = { '1': '1 row: slow and ex
 const wheel: ChoiceRow = {
   kind: 'choice',
   id: 'wheel',
-  name: 'wheel',
-  help: 'How far one notch of the wheel moves what is under the pointer.',
+  name: 'Scroll step',
+  standard: String(UI.wheelLines),
+  help: 'How far one notch of the mouse wheel scrolls.',
   choices: [
     { word: '1', label: '1 row' },
     { word: '3', label: '3 rows' },
@@ -99,8 +105,9 @@ const wheel: ChoiceRow = {
 const boost: ChoiceRow = {
   kind: 'choice',
   id: 'boost',
-  name: 'wheel boost',
-  help: 'A long, fast spin of the wheel goes further with every notch.',
+  name: 'Faster scrolling',
+  standard: 'on',
+  help: 'A long, fast spin of the wheel scrolls further with every notch.',
   choices: ON_OFF,
   current: (s) => onOff(s, (ui) => ui.wheelBoost !== false),
   choose: (word) => [{ type: 'patch', patch: { wheelBoost: word === 'on' } }],
@@ -108,7 +115,7 @@ const boost: ChoiceRow = {
 };
 
 export const lookTab: Tab = {
-  name: 'look',
+  name: 'Look',
   groups: [
     { head: everyWindow, rows: [theme, marks], preview: 'marks' },
     { head: thisWindow, rows: [motion, turns, mouse, wheel, boost] },
@@ -141,15 +148,15 @@ const builtOn = (stamp: string): string => {
   return n > STAMP_IN_MS ? `source, changed ${day}` : `built ${day}`;
 };
 
-const version = fact({ id: 'version', name: 'version', help: 'The Briefy running this window.', shown: (s) => (s.view === null ? WAITING : { text: s.view.about.version === '' ? 'from source' : s.view.about.version, tone: 'plain', detail: builtOn(s.view.about.build) }), more: () => '`briefy doctor` in a shell checks every part of it, one line each' });
+const version = fact({ id: 'version', name: 'Version', help: 'The Briefy running this window.', shown: (s) => (s.view === null ? WAITING : { text: s.view.about.version === '' ? 'from source' : s.view.about.version, tone: 'plain', detail: builtOn(s.view.about.build) }), more: () => '`briefy doctor` in a shell checks every part of it, one line each' });
 
 /** A newer release than this copy, as the daemon's last check found it. */
 const outNow = (a: SettingsView['about']): boolean => a.latest !== '' && a.version !== '' && newer(a.latest, a.version);
 
 const updates = fact({
   id: 'updates',
-  name: 'updates',
-  help: 'Whether a newer Briefy is out: it is said once, when Briefy starts.',
+  name: 'Updates',
+  help: 'Checks for a new version daily. A one-line install updates itself.',
   shown: (s) => {
     const a = s.view?.about;
     if (a === undefined) return WAITING;
@@ -162,12 +169,12 @@ const updates = fact({
   },
   more: (s) => {
     const a = s.view?.about;
-    if (a?.checks === false) return 'the check is off; `"update": { "check": true }` in ~/.briefy/config.json turns it on';
-    return a !== undefined && outNow(a) ? '`briefy doctor` in a shell says how this copy gets it' : 'the check turns off with `"update": { "check": false }` in ~/.briefy/config.json';
+    if (a?.checks === false) return 'The check is off. `"update": { "check": true }` in ~/.briefy/config.json turns it on.';
+    return a !== undefined && outNow(a) ? '`briefy doctor` in a shell shows how this copy updates.' : 'To turn the check off, set `"update": { "check": false }` in ~/.briefy/config.json.';
   },
 });
 
-const daemon = fact({ id: 'daemon', name: 'daemon', help: 'The background process that runs your tasks.', shown: (s) => (s.view === null ? WAITING : { text: '● answering', tone: 'good', detail: upFor(s.now - s.view.about.bootAt, s.now) }), more: () => 'it keeps running when this window closes; `briefy stop` stops it' });
+const daemon = fact({ id: 'daemon', name: 'Background service', help: 'The background process that runs your tasks.', shown: (s) => (s.view === null ? WAITING : { text: '● answering', tone: 'good', detail: upFor(s.now - s.view.about.bootAt, s.now) }), more: () => 'It keeps running when this window closes. `briefy stop` stops it.' });
 
 /** Where models come from, counted: the picker's list, by the sign-in each rides. */
 const SIGN_INS: readonly (readonly [string, string])[] = [
@@ -178,7 +185,7 @@ const SIGN_INS: readonly (readonly [string, string])[] = [
 const signIns = fact({
   id: 'signins',
   // "sign-ins · 19 on your plan" read as nineteen sign-ins (task row 97): it counts the models, so it says models.
-  name: 'models',
+  name: 'Models',
   help: 'The models you can pick, by where each comes from: a plan sign-in, an API key, or this machine.',
   shown: (s) => {
     const fronts = s.fronts?.fronts;
@@ -186,38 +193,38 @@ const signIns = fact({
     const said = SIGN_INS.map(([quota, words]) => ({ n: fronts.filter((x) => x.quota === quota).length, words })).filter((x) => x.n !== 0).map((x) => `${String(x.n)} ${x.words}`);
     return said.length === 0 ? { text: 'none', tone: 'bad' } : { text: said.join(' · '), tone: 'plain' };
   },
-  more: () => 'any one is enough; `briefy doctor` says how to sign in to more',
+  more: () => 'Any one is enough. `briefy doctor` shows how to sign in to more.',
 });
 
 /** Each CLI you drive and where it stands on a login (sign in on the fly, 2026-10-05): information only — the `+` form
  *  signs one in, or asks your OK for it (task row 111), as it opens it, and a key is typed there. */
 const drives = fact({
   id: 'drives',
-  name: 'your CLIs',
-  help: 'The CLIs you drive here, and whether each opens at once.',
+  name: 'Your CLIs',
+  help: 'The coding CLIs you can drive here, and whether each is ready to open.',
   shown: (s) => {
     const clis = s.view?.drives;
     if (clis === undefined) return WAITING;
     if (clis.length === 0) return { text: 'none here', tone: 'quiet' };
     return { text: clis.map((c) => `${c.name} ${wayWord(c.login, c.plan)}`).join(' · '), tone: clis.every((c) => c.login === 'ready') ? 'good' : 'plain' };
   },
-  more: () => '+ on one that is not ready runs its sign-in first — once, and every agent uses it after',
+  more: () => 'Opening one that is not ready runs its sign-in first. You sign in once, and every agent uses it after.',
 });
 
 const JAIL_SAID: Readonly<Record<string, Shown>> = { off: { text: 'OFF — workers run unconfined', tone: 'bad' }, none: { text: 'none on this machine', tone: 'bad' } };
-const sandbox = fact({ id: 'sandbox', name: 'sandbox', help: 'The jail every agent’s commands run inside, on this machine.', shown: (s) => (s.view === null ? WAITING : (JAIL_SAID[s.view.about.jail] ?? { text: `● ${s.view.about.jail}`, tone: 'good' })), more: () => 'a worker reaches its own worktree and nothing else of yours' });
+const sandbox = fact({ id: 'sandbox', name: 'Sandbox', help: 'The sandbox every agent’s commands run in, on this machine.', shown: (s) => (s.view === null ? WAITING : (JAIL_SAID[s.view.about.jail] ?? { text: `● ${s.view.about.jail}`, tone: 'good' })), more: () => 'A worker can reach its own copy of the project and nothing else of yours.' });
 
-const workers = fact({ id: 'workers', name: 'workers', help: 'How many tasks run at once across every project.', shown: (s) => (s.view === null ? WAITING : { text: `${String(s.view.limits.workers)} at once`, tone: 'plain', detail: `this machine holds ${String(s.view.limits.holds)}` }), more: () => '`"limits": { "workers": n }` in ~/.briefy/config.json sets it; a project’s own is on the work tab' });
+const workers = fact({ id: 'workers', name: 'Workers', help: 'How many tasks run at once across all projects.', shown: (s) => (s.view === null ? WAITING : { text: `${String(s.view.limits.workers)} at once`, tone: 'plain', detail: `this machine holds ${String(s.view.limits.holds)}` }), more: () => 'Set by `"limits": { "workers": n }` in ~/.briefy/config.json. Each project’s own limit is on the Work tab.' });
 
-const terminal = fact({ id: 'terminal', name: 'terminal', help: 'What this terminal can show.', shown: (s) => (s.terminal === undefined ? WAITING : { text: s.terminal, tone: 'plain' }), more: () => '`BRIEFY_NO_MOUSE=1` or `BRIEFY_MOTION=off` before starting Briefy turn the mouse or motion off for good' });
+const terminal = fact({ id: 'terminal', name: 'Terminal', help: 'What this terminal can show.', shown: (s) => (s.terminal === undefined ? WAITING : { text: s.terminal, tone: 'plain' }), more: () => 'Start Briefy with `BRIEFY_NO_MOUSE=1` or `BRIEFY_MOTION=off` to keep the mouse or motion off.' });
 
-const home = fact({ id: 'home', name: 'home', help: 'Where Briefy keeps your settings, your tasks and its logs.', shown: (s) => (s.view === null ? WAITING : { text: s.view.about.home, tone: 'plain' }), more: () => 'config.json holds the settings, keys.json your own keys, briefy.sqlite the tasks and memory' });
+const home = fact({ id: 'home', name: 'Data folder', help: 'Where Briefy keeps your settings, your tasks and its logs.', shown: (s) => (s.view === null ? WAITING : { text: s.view.about.home, tone: 'plain' }), more: () => 'config.json: settings · keys.json: key bindings · briefy.sqlite: tasks and memory' });
 
 export const aboutTab: Tab = {
-  name: 'about',
+  name: 'About',
   groups: [
-    { head: () => 'briefy', rows: [version, updates, daemon] },
-    { head: () => 'this machine', rows: [signIns, drives, sandbox, workers, terminal, home] },
+    { head: () => 'Briefy', rows: [version, updates, daemon] },
+    { head: () => 'This machine', rows: [signIns, drives, sandbox, workers, terminal, home] },
   ],
 };
 

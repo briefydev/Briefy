@@ -210,8 +210,8 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   itself when its checks and review pass; until then finished work waits for your `/merge`. With `origin` on GitHub,
   `gh` signed in and the merge queue off, it asks once, before the repo's first push, how finished work goes out: `pr`
   opens pull requests that you merge, `merge` also merges them on GitHub once GitHub's own CI is green (never with no CI,
-  and never past branch protection), and `local` merges only on your machine. `/github pr|merge|local` changes it and
-  `briefy doctor` shows it; say `never push` and it merges only on your machine.
+  and never past branch protection), and `local` merges only on your machine. `/github pr|merge|local` or Settings → Work → Send to GitHub changes it,
+  `/github ask` asks again before the next push, and `briefy doctor` shows it; say `never push` and it merges only on your machine.
   `/effort low…max` trades speed for care. `/tests on` has another model write failing tests before a
   worker builds (off by default). `/review off` skips the review.
 - **Steer while it runs.** For **Add rate limiting to the upload route** (#3), use `/tell 3 <words>`, `/pause 3`,
@@ -306,7 +306,7 @@ Goal completion checks prefer that reviewer when none of the goal's writers used
 off. The goal judge's row keeps a note naming the chosen model and the reason for its selection, even after later row writes.
 If `/model add` cannot save an endpoint, it reports the write error and leaves the previous configuration in place.
 
-Integrated plan chat applies with own calls off and is off by default; enable it in Settings → models or with `/settings plan-chat on`. Earlier saved plan-chat choices remain enabled. With own calls on, an installed CLI's own chat row needs no switch. Workers and CLI rooms keep their own login behavior.
+Integrated plan chat applies with own calls off and is off by default; enable it in Settings → Models or with `/settings plan-chat on`. Earlier saved plan-chat choices remain enabled. With own calls on, an installed CLI's own chat row needs no switch. Workers and CLI rooms keep their own login behavior.
 
 The model picker keeps named native Codex models available when installed CLI chat is selected.
 The installed Codex chat connection and Briefy's native Codex worker login are separate: choose a
@@ -377,7 +377,7 @@ Each of these is on until you turn it off, and `on` brings it back. Nothing is d
 | `/settings phone off` | This machine stops dialing the relay; `briefy pair` says it is off. Your pairing keys stay. |
 | `/settings files off` | A check keeps none of the files it declares (it says so), and a chat line's files are not measured. |
 
-Each line answers with what it stops. The next-line guess has its own word (`/suggest off`), and so has the Mac menu bar
+Each line answers with what it stops. Suggest next message has its own word (`/suggest off`), and so has the Mac menu bar
 (`briefy menu off`). A race, a schedule, the dry run and browser work start only when you ask for them.
 
 ## Commands
@@ -419,6 +419,9 @@ Reloading the client keeps an open form's purpose, selected agent and model, cur
 | `/model` · `/models` · `/role` · `/key` | which models answer and work · your API keys |
 | `/memory` · `/why` · `/forget` | what Briefy keeps for you |
 | `/settings` · `/help` | every setting · every command |
+
+In Settings, changes save as you make them. Under the list, each choice says what it does and its default. A value you
+changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
 
 ## Safety
 

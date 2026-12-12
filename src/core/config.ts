@@ -227,7 +227,7 @@ export const PUBLISHING_SAID: Readonly<Record<Publishing, string>> = {
 export const PUBLISHING_ASK = 'How should full-auto send finished work to GitHub from this repo? Asked once — /github changes it.';
 export const PUBLISHING_ANSWERS: Readonly<Record<string, Publishing>> = { 'open PRs': 'pr', merge: 'merge', 'keep local': 'local' };
 /** A folder's word on publishing, or null where it has not said one this build knows. */
-const publishingIn = (config: Pick<Config, 'publishing'>, folder: string): Publishing | null => PUBLISHING.find((w) => w === config.publishing[folder]) ?? null;
+export const publishingIn = (config: Pick<Config, 'publishing'>, folder: string): Publishing | null => PUBLISHING.find((w) => w === config.publishing[folder]) ?? null;
 
 /** The owner's word for one folder, kept as a word — every other folder's as it was. */
 export const ownCallsKept = (config: Pick<Config, 'ownCalls'>, folder: string, said: OwnCallsWord): Pick<Config, 'ownCalls'> => ({ ownCalls: { ...config.ownCalls, [folder]: said } });
@@ -413,16 +413,31 @@ export const featureSaid = async (rest: readonly string[], path: string = paths.
 
 /** **A folder's word on publishing, read and kept in the file each time** (the owner, 2026-12-11): `/github` and the
  *  one-time card before a repo's first push both write it, and the daemon's held copy would not see the other's word. */
-export type PublishingDoor = { readonly now: () => Promise<Publishing | null>; readonly keep: (w: Publishing) => Promise<void> };
+export type PublishingDoor = { readonly now: () => Promise<Publishing | null>; readonly keep: (w: Publishing) => Promise<void>; readonly forget?: () => Promise<void> };
 export const publishingDoor = (folder: string, path: string = paths.config): PublishingDoor => ({
   now: async () => publishingIn(await readConfig(path), folder),
   keep: async (w) => { await writeConfig(path, (c) => ({ publishing: { ...c.publishing, [folder]: w } })); },
+  forget: async () => { await writeConfig(path, (c) => ({ publishing: Object.fromEntries(Object.entries(c.publishing).filter(([k]) => k !== folder)) })); },
 });
-/** `/github [pr|merge|local]`: how full-auto's finished work goes to GitHub from this folder, said and kept. */
+/** `ask`: the folder's word taken back, so the one-time card asks again before the next push (the settings row's way
+ *  back to the default, 2026-12-12). */
+const ASK = 'ask';
+const WORDS = [...PUBLISHING, ASK].join('|');
+/** The folder's word once `said` is done: a known word kept, `ask` taken back, and nothing said read as it stands. */
+const keptAfter = async (door: PublishingDoor, said: string): Promise<Publishing | null> => {
+  if (said === ASK) {
+    await door.forget?.();
+    return null;
+  }
+  const wanted = PUBLISHING.find((w) => w === said);
+  if (wanted === undefined) return door.now();
+  await door.keep(wanted);
+  return wanted;
+};
+/** `/github [pr|merge|local|ask]`: how full-auto's finished work goes to GitHub from this folder, said and kept. */
 export const githubSaid = async (door: PublishingDoor, rest: readonly string[]): Promise<Result<string, string>> => {
-  const said = rest[0] ?? '', wanted = PUBLISHING.find((w) => w === said);
-  if (said !== '' && wanted === undefined) return err(`no such word: ${said} · /github ${PUBLISHING.join('|')}`);
-  if (wanted !== undefined) await door.keep(wanted);
-  const w = wanted ?? (await door.now());
-  return ok(w === null ? `github: not chosen — asked before the first push · /github ${PUBLISHING.join('|')}` : `github ${w}: ${PUBLISHING_SAID[w]}`);
+  const said = rest[0] ?? '';
+  if (!['', ASK, ...PUBLISHING].includes(said)) return err(`no such word: ${said} · /github ${WORDS}`);
+  const w = await keptAfter(door, said);
+  return ok(w === null ? `github: not chosen — asked before the first push · /github ${WORDS}` : `github ${w}: ${PUBLISHING_SAID[w]}`);
 };

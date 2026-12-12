@@ -4,6 +4,7 @@
 // keeps the line you could have typed, quietly and in place (task row 97), and the value shown is the rule in force,
 // with where it holds and the way to take it back — or Briefy's default. None of them is a second way to set anything (R7).
 import { COAUTHOR_OFF, COAUTHOR_ON, type MergeWay } from '../core/prefer.js';
+import { PUBLISHING_SAID } from '../core/config.js';
 import type { SettingsView } from '../core/rpc.js';
 import type { Command } from './keymap.js';
 import { memoryRef } from '../memory/rules.js';
@@ -36,7 +37,7 @@ const unsaid = (h: Held | undefined): readonly Command[] => {
 const fresh: ChoiceRow = {
   kind: 'choice',
   id: 'rules-fresh',
-  name: 'new rules apply to',
+  name: 'New rules apply to',
   help: 'Where a rule you say in the chat is kept when it names no place.\nSay “in every project” or “in this project” in a rule to pick for one.',
   choices: [
     { word: 'here', label: 'this project' },
@@ -56,7 +57,7 @@ const fresh: ChoiceRow = {
 const coauthor: ChoiceRow = {
   kind: 'choice',
   id: 'rules-coauthor',
-  name: 'co-author line',
+  name: 'Co-author line',
   help: 'Whether commits by Briefy’s agents may carry a co-author line.',
   choices: ON_OFF,
   current: (s) => (s.view === null ? '' : (heldOf(s, 'coauthor')?.value ?? 'off')),
@@ -70,8 +71,8 @@ const BRANCH = /^\S{0,200}$/u;
 const into: TypedRow = {
   kind: 'typed',
   id: 'rules-into',
-  name: 'merge into',
-  help: 'The branch Briefy merges into and opens pull requests against, whatever branch your checkout is on — full-auto too.',
+  name: 'Merge into',
+  help: 'The branch Briefy merges into and opens pull requests against, whatever branch your checkout is on. Full-auto too.',
   unit: '',
   shown: (s) => {
     if (s.view === null) return WAITING;
@@ -82,7 +83,7 @@ const into: TypedRow = {
   // Typed in the row (task row 127): the line you could have typed, kept where the rule in force holds.
   rule: (branch, s) => (branch === '' ? null : placedLine(`always merge into ${branch}`, heldOf(s, 'into'))),
   wants: 'type the branch work should land on',
-  more: '↵ names the branch, typed here — kept as your rule',
+  more: '↵ lets you type the branch. It is kept as your rule.',
 };
 
 /** The way's word while no rule names one: a choice of its own, so one is always lit and ←→ walks from it. */
@@ -97,14 +98,28 @@ const WAYS: readonly { readonly word: MergeWay; readonly label: string; readonly
 const way: ChoiceRow = {
   kind: 'choice',
   id: 'rules-way',
-  name: 'how work lands',
-  help: 'How a finished task lands; a project’s .briefy.json "merge" wins.',
+  name: 'How work lands',
+  help: 'How a finished task is merged. A project’s .briefy.json overrides it.',
   choices: [{ word: NO_RULE, label: 'default' }, ...WAYS.map((w) => ({ word: w.word, label: w.label }))],
   current: (s) => (s.view === null ? '' : (heldOf(s, 'way')?.value ?? NO_RULE)),
   choose: (word, s) => (word === NO_RULE ? unsaid(heldOf(s, 'way')) : placed(WAYS.find((w) => w.word === word)?.line ?? '', heldOf(s, 'way'))),
   means: (word, s) => (word === NO_RULE ? 'default: a task is squashed to one commit, planned work keeps a merge commit' : `${WAYS.find((w) => w.word === word)?.means ?? ''}${whose(heldOf(s, 'way'))}`),
 };
 
+/** **Whether full-auto pushes and merges** (`/github`), on the work tab (2026-12-12): it was only a command and a card
+ *  asked once, and no setting showed it. `ask` takes the word back, so the card asks again before the next push. */
+export const publish: ChoiceRow = {
+  kind: 'choice',
+  id: 'publish',
+  name: 'Send to GitHub',
+  standard: 'ask',
+  help: 'How full-auto sends finished work to GitHub from this project.',
+  choices: [{ word: 'ask', label: 'ask' }, { word: 'pr', label: 'open PRs' }, { word: 'merge', label: 'merge' }, { word: 'local', label: 'keep local' }],
+  current: (s) => s.view?.publishing ?? '',
+  choose: (word) => kept(`/github ${word}`),
+  means: (word) => (word === 'ask' ? 'ask: a card asks once, before the first push' : `${word}: ${Object.entries(PUBLISHING_SAID).find(([w]) => w === word)?.[1] ?? ''}`),
+};
+
 /** **The rules tab**: each row says where its own rule holds, so the head names the one thing they share — every one of
  *  them is a line you can say in the chat too. */
-export const rulesTab: Tab = { name: 'rules', groups: [{ head: () => 'your rules · say them in the chat too', rows: [fresh, coauthor, into, way] }] };
+export const rulesTab: Tab = { name: 'Rules', groups: [{ head: () => 'Your rules · you can also say them in the chat', rows: [fresh, coauthor, into, way] }] };

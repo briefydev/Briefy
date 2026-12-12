@@ -10,7 +10,7 @@
 import type { Command, KeyContext, Ui } from './keymap.js';
 import { patch } from './keymap-cmd.js';
 import { TABS } from './settings-rows.js';
-import { walkedRows, type ChoiceRow, type SettingRow, type SettingsInput, type TypedRow } from './settings-model.js';
+import { changed, walkedRows, type ChoiceRow, type SettingRow, type SettingsInput, type TypedRow } from './settings-model.js';
 import { searchAfterSlash } from './picker-search.js';
 
 type At = NonNullable<Ui['settings']>;
@@ -107,11 +107,16 @@ const navigate = (c: KeyContext, at: At, rows: number): Command[] | null => {
   return search === null ? null : patched(at, { search, row: 0 });
 };
 
+/** `r` on a choice set away from Briefy's default: back to it (2026-12-12, as VS Code's "Reset Setting" and Gemini
+ *  CLI's reset key do). Null where the key is not that. */
+const reset = (c: KeyContext, at: At, row: SettingRow, s: SettingsInput): Command[] | null =>
+  c.input === 'r' && at.search === null && row.kind === 'choice' && changed(row, s) ? chosen(row, s, row.standard ?? null) : null;
+
 /** The keys that change the row the bar is on. */
 const onRow = (c: KeyContext, at: At, row: SettingRow, s: SettingsInput): Command[] => {
   if (c.key.leftArrow || c.key.rightArrow) return across(row, s, at, c.key.leftArrow ? -1 : 1);
   if (c.key.return || (c.input === ' ' && at.search === null)) return act(row, s, at);
-  return nth(c, row, s) ?? [];
+  return reset(c, at, row, s) ?? nth(c, row, s) ?? [];
 };
 
 /** Every key the dialog answers while it is on top. A key it does not answer is still its own — the dialog is modal

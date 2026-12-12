@@ -21,7 +21,7 @@ import type { FrameInput } from './frame.js';
 import type { SettingsView } from '../../core/rpc.js';
 import type { Ui } from '../keymap.js';
 import { TABS } from '../settings-rows.js';
-import { barRow, folderName, found, rowsOf, type ChoiceRow, type Group, type SettingRow, type SettingsInput, type Shown, type Tab, type Tone } from '../settings-model.js';
+import { barRow, changed, folderName, found, rowsOf, type ChoiceRow, type Group, type SettingRow, type SettingsInput, type Shown, type Tab, type Tone } from '../settings-model.js';
 
 type At = NonNullable<Ui['settings']>;
 
@@ -30,7 +30,9 @@ const SETTINGS_ROOM = 72;
 const GAP = 2;
 const SIDES = 2;
 /** The name column: the longest name on any tab, so the values start at one column on all of them. */
-const NAME = Math.max(...TABS.flatMap(rowsOf).map((r) => widthOf(r.name)));
+/** After a name, the mark of a value changed from its default. */
+const CHANGED = ' •';
+const NAME = Math.max(...TABS.flatMap(rowsOf).map((r) => widthOf(r.name))) + widthOf(CHANGED);
 /** Where every value starts: the indent, the bar, the name column and its gap. */
 const VALUE_AT = INDENT + BAR.length + NAME + GAP;
 /** Lines under the list, always this many, so moving the bar never moves the box. */
@@ -48,10 +50,13 @@ const indent = (): Cell => c('plain', ' '.repeat(INDENT));
 
 // ── One row ───────────────────────────────────────────────────────────────────────────────────────────────────
 /** The bar, and the name in its column: the accent where the bar is, the content step elsewhere. */
-const lead = (row: SettingRow, o: { readonly on: boolean }): readonly Cell[] => [
+/** A row's name, and after it the mark of a value you changed from Briefy's default. */
+const lead = (row: SettingRow, s: SettingsInput, o: { readonly on: boolean }): readonly Cell[] => [
   indent(),
   c(inkOf('accent'), o.on ? BAR : REST),
-  o.on ? bold(c(inkOf('accent'), padEnd(row.name, NAME + GAP))) : c(inkOf('subtext0'), padEnd(row.name, NAME + GAP)),
+  o.on ? bold(c(inkOf('accent'), row.name)) : c(inkOf('subtext0'), row.name),
+  changed(row, s) ? c(inkOf('accent'), CHANGED) : c('plain', ' '.repeat(widthOf(CHANGED))),
+  c('plain', ' '.repeat(NAME + GAP - widthOf(row.name) - widthOf(CHANGED))),
 ];
 
 type Span = { readonly word: string; readonly from: number; readonly to: number };
@@ -163,7 +168,7 @@ const PREVIEW: readonly State[] = ['working', 'blocked', 'done', 'idle'];
 const previewWide = (states: readonly State[], s: SettingsInput): number => states.reduce((n, state, i) => n + (i === 0 ? 0 : GAP) + widthOf(markOf(state, s.ui.marks).text) + widthOf(` ${state}`), 0);
 const marksPreview = (s: SettingsInput, room: number): readonly Cell[] => [
   c('plain', ' '.repeat(INDENT + BAR.length)),
-  c(inkOf('overlay1'), padEnd('looks like', NAME + GAP)),
+  c(inkOf('overlay1'), padEnd('Preview', NAME + GAP)),
   c('plain', PAD),
   ...PREVIEW.filter((_, i) => previewWide(PREVIEW.slice(0, i + 1), s) <= room - VALUE_AT - PAD.length).flatMap((state, i) => [...(i === 0 ? [] : [c('plain', ' '.repeat(GAP))]), markOf(state, s.ui.marks), c(inkOf('overlay1'), ` ${state}`)]),
 ];
@@ -173,7 +178,7 @@ const marksPreview = (s: SettingsInput, room: number): readonly Cell[] => [
 const rowLines = (row: SettingRow, s: SettingsInput, o: Laid & { readonly at: number }): readonly Line[] => {
   const on = o.at === o.bar;
   const [first = [], ...rest] = valueCells(row, s, { on, room: o.room, input: o.input });
-  return [{ cells: [...lead(row, { on }), ...first], pick: o.at }, ...rest.map((cells): Line => ({ cells: [c('plain', ' '.repeat(VALUE_AT)), ...cells], pick: o.at }))];
+  return [{ cells: [...lead(row, s, { on }), ...first], pick: o.at }, ...rest.map((cells): Line => ({ cells: [c('plain', ' '.repeat(VALUE_AT)), ...cells], pick: o.at }))];
 };
 
 const groupLines = (g: Group, s: SettingsInput, o: Laid & { readonly first: number }): readonly Line[] => [
@@ -192,7 +197,7 @@ const tabLines = (tab: Tab, s: SettingsInput, o: Laid): readonly Line[] => {
 };
 
 /** What a search found, under the name of the tab each lives on — the same rows, drawn the same way. */
-const NOTHING = 'nothing matches — esc clears the search';
+const NOTHING = 'Nothing matches. Esc clears the search.';
 const searchLines = (query: string, s: SettingsInput, o: Laid): readonly Line[] => {
   const hits = found(TABS, query);
   if (hits.length === 0) return [{ cells: BLANK, pick: null }, { cells: [indent(), c(inkOf('overlay1'), NOTHING)], pick: null }];
@@ -212,7 +217,7 @@ const padded = (lines: readonly Line[]): readonly Line[] => [...lines, ...Array.
 const secondLine = (row: SettingRow, s: SettingsInput, at: At): string => {
   if (row.kind === 'choice') {
     const now = row.current(s);
-    return now === '' ? 'reading what is set…' : row.means(now, s);
+    return now === '' ? 'Reading what is set…' : `${row.means(now, s)}${defaultSaid(row, now)}`;
   }
   if (row.kind !== 'typed') return row.more(s);
   if (at.input === null) return row.more;
@@ -220,8 +225,15 @@ const secondLine = (row: SettingRow, s: SettingsInput, at: At): string => {
   return line === null ? row.wants : `↵ keeps “${line}”`;
 };
 
+/** Briefy's default, after what the value in force means: `(default)` on it, else which one it is and the key back to
+ *  it — here and not in the legend, whose width sets the box's (it would widen on a changed row alone). */
+const defaultSaid = (row: ChoiceRow, now: string): string => {
+  if (row.standard === undefined) return '';
+  return now === row.standard ? ' (default)' : ` · default: ${row.choices.find((x) => x.word === row.standard)?.label ?? row.standard} · r resets`;
+};
+
 type HelpLine = { readonly text: string; readonly second: boolean; /** The daemon's answer to a typed row: its ink. */ readonly said?: ChromeInk };
-const SEARCH_HELP = 'type any word a setting says — its name, what it is for, one of its choices';
+const SEARCH_HELP = 'Type any word a setting uses: its name, what it does, or one of its choices.';
 
 /** Where the help runs past its rows — a narrow screen — the last row takes what it can of the rest and ends in `…`,
  *  never stopping mid-sentence as if that were all. Plain there: a cut must not leave a code span open. */
@@ -283,7 +295,7 @@ const CHIP_CHROME = 3;
 const MORE = '…';
 
 /** The tab names as the chips can hold them: whole where they fit, and on a narrow screen the longest one cut to fit
- *  with `…`, one cell at a time — as the tab strip cuts a label (`cockpit-tabs.ts`) — so all five stay on screen and
+ *  with `…`, one cell at a time — as the tab strip cuts a label (`cockpit-tabs.ts`) — so all six stay on screen and
  *  a click still finds each (the chips' own columns are read off these names, `dialog.ts chipAt`). */
 const fittedTabs = (room: number): readonly string[] => {
   const names = TABS.map((t) => t.name);
@@ -307,7 +319,7 @@ export const settingsDialog = (s: SettingsInput, at: At, wide: number): Modal =>
   return {
     id: 'settings',
     kind: 'opened',
-    title: `settings · ${folderName(s.folder)}`,
+    title: `Settings · ${folderName(s.folder)} · changes save automatically`,
     sections: fittedTabs(room),
     section: at.search === null ? at.tab : NONE_OPEN,
     ...(at.search === null ? {} : { input: at.search, placeholder: 'type to find any setting', inputMark: SEARCH_MARK }),
@@ -341,6 +353,7 @@ const DEMO_VIEW: SettingsView = {
   tests: 'off',
   suggest: 'sure',
   prReviews: false,
+  publishing: 'ask',
   ownCallsInWorkers: true,
   planChat: false,
   fast: '',

@@ -34,13 +34,14 @@ describe('the reader speaks a glyph by the row it stands on (R11, R29, E62)', ()
 describe('the reader reads the settings dialog', () => {
   it('says the tab, the keys, every row with its value, the selected one, and what it is for', () => {
     const base = frameInput({});
-    const f = { ...base, ui: { ...base.ui, settings: { tab: 0, row: 1, search: null, input: null } } };
+    const f = { ...base, ui: { ...base.ui, settings: { tab: 0, row: 2, search: null, input: null } } };
     // The reader wraps at the frame's width; what is asserted is what is said, read end to end.
     const said = planReader(f, null).map((r) => r.line.map((span) => span.text).join('')).join(' ').replace(/\s+/gu, ' ');
-    expect(said).toContain('settings, work tab, 1 of 6. Tab moves between tabs, left and right change, Enter acts, slash searches, Escape closes.');
-    expect(said).toContain('1. mode: auto-edits, one of manual, auto-edits, full-auto, plan');
-    expect(said).toContain('2. effort: not read yet, one of low, medium, high, xhigh, max (selected)');
-    expect(said).toContain('4. tasks at once: not read yet');
-    expect(said).toContain('How fast work goes here, and how much checking it buys.');
+    expect(said).toContain('settings, Work tab, 1 of 6. Tab moves between tabs, left and right change, Enter acts, slash searches, Escape closes.');
+    expect(said).toContain('1. Mode: auto-edits, one of manual, auto-edits, full-auto, plan');
+    expect(said).toContain('2. Send to GitHub: not read yet, one of ask, open PRs, merge, keep local');
+    expect(said).toContain('3. Effort: not read yet, one of low, medium, high, xhigh, max (selected)');
+    expect(said).toContain('5. Tasks at once: not read yet');
+    expect(said).toContain('How fast work goes in this project, and how much checking it gets.');
   });
 });

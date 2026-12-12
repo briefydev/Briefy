@@ -41,8 +41,8 @@ const quietly = (line: string): Command => ({ type: 'call', method: 'settings.se
 it('opens search with the words delivered in the same terminal read as the slash', () => {
   expect(press({ input: '/budget' })).toContainEqual(settled({ search: 'budget', row: 0 }));
 });
-const WORK_EFFORT = { row: 1 };
-const TASKS_HERE = { row: 3 };
+const WORK_EFFORT = { row: rowsOf(TABS[0]).findIndex((r) => r.id === 'effort') };
+const TASKS_HERE = { row: rowsOf(TABS[0]).findIndex((r) => r.id === 'here') };
 /** What each typed row is given to keep in these tests: a ceiling, a branch, a server. */
 const SAMPLE: Readonly<Record<string, string>> = { here: '8', goal: '8', day: '8', 'rules-into': 'dev', 'native-codex-stop': '85', endpoints: 'box http://localhost:1/v1' };
 const typedLines = (ids?: readonly string[]): readonly string[] =>
@@ -88,7 +88,7 @@ describe('changing: ←→ along a row, ↵ the row\'s one act', () => {
     const own = (calls: 'on' | 'off'): SettingsInput => answered({ ownCallsInWorkers: calls === 'on' });
     const means = (word: string, s: SettingsInput): string => (row?.kind === 'choice' ? row.means(word, s) : '');
     // The default way: the chat is the installed CLI on its own login, so neither word offers anything.
-    expect([means('on', own('on')), means('off', own('on'))]).toEqual(Array(2).fill('no effect now: your installed CLI is the chat, on its own login'));
+    expect([means('on', own('on')), means('off', own('on'))]).toEqual(Array(2).fill('No effect now: your installed CLI is the chat, on its own sign-in.'));
     expect([means('on', own('off')), means('off', own('off'))]).toEqual(['on: plan models are offered for chat', 'off: add your API key with /key, or choose another available chat model']);
   });
 
@@ -148,9 +148,9 @@ describe('changing: ←→ along a row, ↵ the row\'s one act', () => {
     expect(TABS.flatMap(rowsOf).map((r) => r.id)).not.toContain('own-calls');
     const dialog = settingsDialog(SETTINGS_DEMO, { ...SETTINGS_OPEN, tab: tabNamed('models') }, 120);
     const body = dialog.cells.map((cells) => cells.map((c) => c.text).join('')).join('\n');
-    expect(body).toContain('chats with you');
-    expect(body).toContain('worker');
-    expect(body).toContain('reviewer');
+    expect(body).toContain('Chat model');
+    expect(body).toContain('Worker model');
+    expect(body).toContain('Reviewer model');
     expect(body).not.toContain('supervisor');
     expect(body).not.toContain('own calls');
     expect(QUIET.has('/own-calls')).toBe(true);
@@ -158,6 +158,26 @@ describe('changing: ←→ along a row, ↵ the row\'s one act', () => {
 
   it('⌥N takes the row\'s Nth choice — what a click on that choice presses', () => {
     expect(press({ at: WORK_EFFORT, key: { meta: true }, input: '1' })).toEqual([quietly('/effort low')]);
+  });
+
+  // 2026-12-12 (the owner: settings "extremely vague"): a choice says its default, one set to another wears • after its
+  // name, and `r` puts it back; how full-auto sends work to GitHub, once only `/github`, is a row of its own.
+  it('says each choice’s default, marks a changed one, and `r` puts it back; Send to GitHub is a row', () => {
+    const drawn = (s: SettingsInput, id: string): string => {
+      const m = settingsDialog(s, { ...SETTINGS_OPEN, ...rowAt('work', id) }, 120);
+      return [...m.cells, ...(m.pinned ?? [])].map((cells) => cells.map((c) => c.text).join('')).join('\n');
+    };
+    const high = answered({ effort: 'high' });
+    expect(drawn(SETTINGS_DEMO, 'effort')).toContain('medium: quick where small, careful where big (default)');
+    expect(drawn(SETTINGS_DEMO, 'effort')).toMatch(/❯ Effort {2}/u);
+    expect(drawn(high, 'effort')).toMatch(/❯ Effort •/u);
+    expect(drawn(high, 'effort')).toContain('· default: medium · r resets');
+    expect(press({ at: WORK_EFFORT, input: 'r', s: high })).toEqual([quietly('/effort medium')]);
+    expect(press({ at: WORK_EFFORT, input: 'r' })).toEqual([]);
+    const github = rowAt('work', 'publish');
+    expect(drawn(SETTINGS_DEMO, 'publish')).toContain('ask: a card asks once, before the first push (default)');
+    expect(press({ at: github, key: { rightArrow: true } })).toEqual([quietly('/github pr')]);
+    expect(press({ at: github, input: 'r', s: answered({ publishing: 'merge' }) })).toEqual([quietly('/github ask')]);
   });
 
   it('connection setup keeps Settings underneath and opens the connection manager', () => {
@@ -229,8 +249,8 @@ describe('a ceiling: typed, kept as the rule that sets it', () => {
     expect(press({ at: { ...at, input: '8' }, key: { return: true } })).toEqual([{ type: 'settings-keep', row: 'goal', line: 'spend up to $8 per planned work' }]);
     const m = settingsDialog(SETTINGS_DEMO, { ...SETTINGS_OPEN, ...at, input: '8' }, 120);
     const text = [...m.cells, ...(m.pinned ?? [])].map((r) => r.map((c) => c.text).join('')).join('\n');
-    expect(text).toContain('budget per planned work');
-    expect(text).toContain('The most this work may be billed');
+    expect(text).toContain('Planned work budget');
+    expect(text).toContain('The most one piece of planned work may cost');
     expect(text).toContain('↵ keeps “spend up to $8 per planned work”');
   });
 });
@@ -258,7 +278,7 @@ describe('a branch and a server: typed in the row, never left in the composer', 
   it('model servers: ↵ waits until the words are a server, saying what it wants; then adds it quietly', () => {
     const servers = rowAt('models', 'endpoints');
     expect(press({ at: { ...servers, input: 'box' }, key: { return: true } })).toEqual([]);
-    expect(lines(SETTINGS_DEMO, { ...servers, input: 'box' })).toContain('type a name, its address');
+    expect(lines(SETTINGS_DEMO, { ...servers, input: 'box' })).toContain('Type a name, its address');
     expect(press({ at: { ...servers, input: 'box http://localhost:1/v1 MY_KEY' }, key: { return: true } })).toEqual([{ type: 'settings-keep', row: 'endpoints', line: '/model add box http://localhost:1/v1 MY_KEY' }]);
     // A key typed where its variable's name goes is never sent, so never written down.
     expect(press({ at: { ...servers, input: 'box http://localhost:1/v1 sk-live-123' }, key: { return: true } })).toEqual([]);
@@ -324,7 +344,7 @@ const drivesRow = (drives: SettingsView['drives'], wide: number) => {
   const s: SettingsInput = { ...SETTINGS_DEMO, view: SETTINGS_DEMO.view === null ? null : { ...SETTINGS_DEMO.view, drives } };
   const m = settingsDialog(s, { ...SETTINGS_OPEN, tab: tabNamed('about') }, wide);
   const lines = m.cells.map((cells) => cells.map((c) => c.text).join(''));
-  const at = lines.findIndex((l) => l.includes('your CLIs'));
+  const at = lines.findIndex((l) => l.includes('Your CLIs'));
   return { m, lines, at, said: lines.slice(at, at + 3).join(' ') };
 };
 
@@ -384,8 +404,8 @@ describe('on a narrow screen', () => {
     expect(on('work', 'effort', 120).help.at(-1)).not.toMatch(/…$/u);
     expect(on('about', 'daemon', PHONE).list.find((l) => l.includes('answering'))).not.toMatch(/\bup\b/u);
     expect(on('about', 'daemon', 120).list.find((l) => l.includes('answering'))).toMatch(/\bup\b/u);
-    expect(on('look', 'theme', PHONE).list.find((l) => l.includes('looks like'))).not.toMatch(/blo(?!cked)/u);
-    expect(on('look', 'theme', 120).list.find((l) => l.includes('looks like'))).toContain('idle');
+    expect(on('look', 'theme', PHONE).list.find((l) => l.includes('Preview'))).not.toMatch(/blo(?!cked)/u);
+    expect(on('look', 'theme', 120).list.find((l) => l.includes('Preview'))).toContain('idle');
   });
 });
 

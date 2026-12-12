@@ -39,9 +39,9 @@ describe('settings.get — every setting the client does not hold, for its folde
   it('reads the config file afresh, keys the folder\'s fields by the folder, and says a door is connected', async () => {
     const d = await viewOn({}, ['linear']);
     const folder = repoKey(d.cwd);
-    await writeFile(d.config, JSON.stringify({ prReviews: [folder], fastMode: 'yes', marks: 'symbols', browser: { always: 'extension' }, learn: { idle: true }, eye: { local: true }, linearTeams: { [folder]: 'ENG' }, slack: { user: 'U1' }, relay: { url: 'https://relay.example', daemonToken: 'secret-daemon-token', phoneToken: 'secret-phone-token' }, context: [{ name: 'code', url: 'http://index' }] }));
+    await writeFile(d.config, JSON.stringify({ prReviews: [folder], publishing: { [folder]: 'merge' }, fastMode: 'yes', marks: 'symbols', browser: { always: 'extension' }, learn: { idle: true }, eye: { local: true }, linearTeams: { [folder]: 'ENG' }, slack: { user: 'U1' }, relay: { url: 'https://relay.example', daemonToken: 'secret-daemon-token', phoneToken: 'secret-phone-token' }, context: [{ name: 'code', url: 'http://index' }] }));
     const v = await readSettings(d);
-    expect(v).toMatchObject({ effort: 'low', review: 'off', prReviews: true, fast: 'yes', marks: 'symbols', browser: 'extension', learn: { idle: true, decisions: false }, eye: true });
+    expect(v).toMatchObject({ effort: 'low', review: 'off', prReviews: true, publishing: 'merge', fast: 'yes', marks: 'symbols', browser: 'extension', learn: { idle: true, decisions: false }, eye: true });
     expect(v).toMatchObject({ linear: { connected: true, team: 'ENG' }, slack: { connected: false, paired: true }, relay: true, context: ['code'], logins: ['https://shop.example'] });
     expect(v.limits).toEqual({ goalUsd: DEFAULT_LIMITS.goalUsd, dayUsd: DEFAULT_LIMITS.dayUsd, workers: DEFAULT_LIMITS.workers, here: DEFAULT_LIMITS.here, holds: 8 });
     // The security floor: the relay's two tokens are in the file, and neither is in the answer.
@@ -50,7 +50,7 @@ describe('settings.get — every setting the client does not hold, for its folde
 
   it('reads a file that says nothing as every default, and a word it does not know as the default', async () => {
     const v = await readSettings(await viewOn({ marks: 'sparkles' }));
-    expect(v).toMatchObject({ planChat: false, prReviews: false, fast: '', marks: 'dots', browser: '', eye: false, relay: false, context: [], linear: { connected: false, team: '' }, maskedLogins: 0 });
+    expect(v).toMatchObject({ planChat: false, prReviews: false, publishing: 'ask', fast: '', marks: 'dots', browser: '', eye: false, relay: false, context: [], linear: { connected: false, team: '' }, maskedLogins: 0 });
   });
 });
 

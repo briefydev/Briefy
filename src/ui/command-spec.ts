@@ -39,7 +39,7 @@ export const previewName = (f: CommandForm): string | null => {
 };
 export const guidedCommand = (name: string): boolean => name === '/use' || specFor(name) !== null;
 export const readingCommand = (line: string): boolean => /^\/(?:trace|turns|failures|study|audit|decisions|relay)(?:\s|$)/u.test(line) || /^\/help\s+\S/u.test(line) || line === '/status details' || /^\/ledger(?:\s+all)?$/u.test(line) || /^\/review\s+(?!on$|off$|prs\b)\S/u.test(line) || /^\/drive\s+keys(?:\s|$)/u.test(line);
-export const settingsTarget: Readonly<Record<string, string>> = { '/effort': 'effort', '/tests': 'tests', '/suggest': 'suggest', '/budget': 'goal', '/theme': 'theme', '/marks': 'marks', '/learn': 'learn', '/eye': 'eye', '/own-calls': 'own-calls', '/codex-login': 'native-codex', '/review': 'review' };
+export const settingsTarget: Readonly<Record<string, string>> = { '/effort': 'effort', '/tests': 'tests', '/suggest': 'suggest', '/budget': 'goal', '/theme': 'theme', '/marks': 'marks', '/learn': 'learn', '/eye': 'eye', '/codex-login': 'native-codex', '/review': 'review' };
 export const formError = (f: CommandForm): string | null => {
   if (f.spec.name === '/model add' && endpointOf([f.values['name'] ?? '', f.values['url'] ?? '', f.values['keyEnv'] ?? '']) === null) return 'Use a name without spaces or a colon, a valid http(s) URL, and an environment variable name for the key.';
   if (f.values['url'] && !/^https?:\/\/\S+$/u.test(f.values['url'])) return 'Enter a full http or https address.';

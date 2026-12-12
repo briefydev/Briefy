@@ -207,7 +207,7 @@ describe('the shape as the pointer moves', () => {
       return { x: st.painter.frame()[y]?.indexOf(words) ?? -1, y };
     };
     expect(st.move(cellOf(st.s, part('section')))).toBe('pointer');
-    expect(st.move(said('effort'))).toBe('pointer');
+    expect(st.move(said('Effort'))).toBe('pointer');
     expect(st.move(said('every repo'))).toBe('default');
     expect(st.move(said('esc close'))).toBe('pointer');
     expect(st.move(cellOf(st.s, part('chrome')))).toBe('default');

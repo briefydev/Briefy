@@ -9,9 +9,9 @@
 //
 // **Never a secret** (the security floor): a door is `connected` because a token is kept for it (`hasDoor`, which does
 // not open it), a login is its site's name, and a relay is `set up` — no token, key or password crosses this line.
-import { heldConfig } from '../core/config.js';
+import { heldConfig, publishingIn } from '../core/config.js';
 import { paths } from '../core/paths.js';
-import { repoKey } from '../core/same-path.js';
+import { folderKey, repoKey } from '../core/same-path.js';
 import { marksOf } from '../core/theme.js';
 import type { SettingsView } from '../core/rpc.js';
 import type { SecretStore } from '../memory/store-secrets.js';
@@ -71,7 +71,7 @@ export const readSettings = async (d: ViewDeps): Promise<SettingsView> => {
     review: d.tasks.reviewMode(),
     tests: d.tasks.testsMode(),
     suggest: d.tasks.suggestMode(),
-    prReviews: config.prReviews.includes(folder),
+    prReviews: config.prReviews.includes(folder), publishing: publishingIn(config, folderKey(d.cwd, d.repo ?? '')) ?? 'ask',
     ownCallsInWorkers: d.tasks.ownCalls(),
     planChat: config.planChat,
     fast: config.fastMode,
