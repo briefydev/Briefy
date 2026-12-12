@@ -77,6 +77,9 @@ const merging = async (answer: string, o: Merging = {}): Promise<Ready & { reado
   return { ...r, cards, said: done.ok ? done.value : done.error, ok: done.ok };
 };
 
+/** An unattended merge of `commit` into a checkout where WORK.md is half written. */
+const unattendedOverHalf = (): ReturnType<typeof merging> => merging('commit', { auto: true, dirt: (repo) => { writeFileSync(join(repo, 'WORK.md'), HALF); } });
+
 describe('/merge on a dirty tree asks once, and the answer carries the merge', () => {
   it('asks about the paths in the way, with the consequence of each answer', async () => {
     const { cards } = await merging('cancel');
@@ -160,7 +163,7 @@ describe('/merge on a dirty tree asks once, and the answer carries the merge', (
     // A disposition merge runs unattended (M16 16.4). A card raised there would hold this checkout's lock until
     // the last client leaves, and there is nobody to answer it — so that path keeps a refusal, and the refusal
     // names the card rather than two commands step 3 deletes.
-    const r = await merging('commit', { auto: true, dirt: (repo) => { writeFileSync(join(repo, 'WORK.md'), HALF); } });
+    const r = await unattendedOverHalf();
     expect([r.cards, r.ok]).toEqual([[], false]);
     expect(r.said).toContain('the card offers');
     // The refusal names what is in the way, as the card would.
@@ -171,7 +174,7 @@ describe('/merge on a dirty tree asks once, and the answer carries the merge', (
 
   // Never stall (wave 1): the refusal says the merge is tried again by itself, and it is, once your checkout changes.
   it('is made again by itself once your checkout changes, and lands then', async () => {
-    const r = await merging('commit', { auto: true, dirt: (repo) => { writeFileSync(join(repo, 'WORK.md'), HALF); } });
+    const r = await unattendedOverHalf();
     expect([r.ok, r.said.includes(ONCE_CLEAN)]).toEqual([false, true]);
     const retried: Promise<Result<string, string>>[] = [];
     const watch = watchClean(() => Promise.resolve(ok(git(r.repo, ['status', '--porcelain']))));
