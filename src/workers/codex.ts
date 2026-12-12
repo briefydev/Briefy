@@ -353,8 +353,11 @@ export const codexAdapterFor = (defaultModel: string | null): WorkerAdapter => (
   held: heldFile(hooksFileIn),
   spawn: (given) => {
     const { o, carried } = takenUp(given, { folder: 'sessions', file: (id) => `${id}.jsonl`, nested: true });
+    /** The turn running now, cut by `interrupt` (row 50): a thread aborted mid-turn resumes whole, measured on 0.157.1. */
+    let turn: ReturnType<typeof codexTurn> | null = null;
     // Every call put to the never-rules before it runs; a worker whose calls cannot be held refuses its turns (below).
-    const calls = holdCodexCalls(o);
+    // A call refused is told to the turn it was refused in, which the SDK's stream never says (`codex-hooks.ts Refused`).
+    const calls = holdCodexCalls({ ...o, refused: (r) => { for (const e of calling({ ...r, gave: answerOf(r.why, { ok: false }) })) turn?.tell(e); } });
     // The scrubbed environment (E8), which this adapter had never been given: it inherited the daemon's whole one.
     const { file, script } = jailedCodexPath(o, calls);
     // A thread on a socket hosts no tool of Briefy's, so its goals on the paired Chrome (T5) go by file: `briefy
@@ -380,8 +383,6 @@ export const codexAdapterFor = (defaultModel: string | null): WorkerAdapter => (
     } as const;
     const threadFor = (id: string | undefined, at: ThreadOptions): Thread => id === undefined ? codex.startThread(at) : codex.resumeThread(id, at);
     let thread = threadFor(o.resume, options);
-    /** The turn running now, cut by `interrupt` (row 50): a thread aborted mid-turn resumes whole, measured on 0.157.1. */
-    let turn: ReturnType<typeof codexTurn> | null = null;
     /** The model and level the next turn runs on: a switch's or the dial's, else the spawn's. */
     let on: { model: string | undefined; effort: ModelReasoningEffort | null } = { model: o.model, effort: null };
     /** The thread again on its own id — the way this vendor takes a new level or model; one with no id yet simply

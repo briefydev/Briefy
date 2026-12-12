@@ -105,11 +105,9 @@ export type HeldCall = readonly [string, unknown];
 export type CallHolder = Pick<SpawnOptions, 'forbid' | 'jail' | 'cwd'>;
 
 /** A Codex call as Briefy's rules read it: a patch as an edit of each file it writes, anything else as it came. */
-const briefyCalls = (tool: string, input: unknown, cwd: string): readonly HeldCall[] => {
-  if (tool !== PATCH_TOOL) return [[tool, input]];
-  const patch = isObject(input) && typeof input['command'] === 'string' ? input['command'] : '';
-  return patchedFiles(patch, cwd).map((file) => ['Edit', { file_path: file }] as const);
-};
+const patchText = (input: unknown): string => (isObject(input) && typeof input['command'] === 'string' ? input['command'] : '');
+const briefyCalls = (tool: string, input: unknown, cwd: string): readonly HeldCall[] =>
+  tool === PATCH_TOOL ? patchedFiles(patchText(input), cwd).map((file) => ['Edit', { file_path: file }] as const) : [[tool, input]];
 
 const denied = (reason: string): HookAnswer => ({ permissionDecision: 'deny', permissionDecisionReason: reason });
 
@@ -135,20 +133,37 @@ export const UNMETERED = 'this route does not start Codex’s own sub-agents: wh
 
 type PreToolUse = Extract<Hook, { hook_event_name: 'PreToolUse' }>;
 
-/** One hooked call's verdict: null lets it run; a patch that names no file it writes is refused, and so is a sub-agent
- *  start the rules let through (a sub-agent's call is one call, never a patch). */
-const codexVerdict = (o: CallHolder & Pick<SpawnOptions, 'ended'>, hook: PreToolUse): HookAnswer | null => {
+/** **A call Briefy's hook refused, told to the turn it was refused in** (2026-12-12), named as the worker's own items name
+ *  one (`codex.ts callOf`): a patch as the files it would have changed. Codex's stream never carries it — CLI 0.177.1
+ *  refuses the call before its tool starts (`tools/registry.rs`), and `codex exec --json` drops hook events
+ *  (`event_processor_with_jsonl_output.rs`). Untold, a refused write showed nowhere: not in the pane, and not to Briefy's
+ *  check of the hook (`harness/controls-check.ts`), which proved nothing on any Codex version. */
+export type Refused = { readonly id: string; readonly name: string; readonly input: unknown; readonly why: string };
+type Holder = CallHolder & Pick<SpawnOptions, 'ended'> & { readonly refused?: (call: Refused) => void };
+
+/** Why one hooked call is refused, null to let it run; a patch that names no file it writes is refused, and so is a
+ *  sub-agent start the rules let through (a sub-agent's call is one call, never a patch). */
+const refusalOf = (o: Holder, hook: PreToolUse): string | null => {
   const calls = briefyCalls(hook.tool_name, hook.tool_input, o.cwd);
-  if (calls.length === 0) return denied('briefy could not read which files this patch writes, so it was not applied');
+  if (calls.length === 0) return 'briefy could not read which files this patch writes, so it was not applied';
   const refused = heldRefusal(o, calls, hook.tool_use_id);
-  if (refused !== null) return denied(refused);
+  if (refused !== null) return refused;
   if (!calls.some(([name]) => startsSubagent(name))) return null;
   if (hook.tool_use_id !== undefined) o.ended?.(hook.tool_use_id);
-  return denied(UNMETERED);
+  return UNMETERED;
+};
+
+/** One hooked call's verdict, a refusal told to its turn (`Refused`). */
+const codexVerdict = (o: Holder, hook: PreToolUse): HookAnswer | null => {
+  const why = refusalOf(o, hook);
+  if (why === null) return null;
+  const patch = hook.tool_name === PATCH_TOOL;
+  if (hook.tool_use_id !== undefined) o.refused?.({ id: hook.tool_use_id, name: patch ? 'file_change' : hook.tool_name, input: patch ? patchedFiles(patchText(hook.tool_input), o.cwd).map((path) => ({ path })) : hook.tool_input, why });
+  return denied(why);
 };
 
 /** The worker's call hook written into its private home, and answered while it lives: unanswered or late is denied. */
-export const holdCodexCalls = (o: Pick<SpawnOptions, 'vendorHome' | 'forbid' | 'jail' | 'cwd' | 'ended'>): Result<HeldCalls, string> => {
+export const holdCodexCalls = (o: Holder & Pick<SpawnOptions, 'vendorHome'>): Result<HeldCalls, string> => {
   const home = o.vendorHome;
   if (home === null) return err(`${UNHELD}: it has no private home to hold its hook in.`);
   const facts = join(home, CALLS_DIR);
