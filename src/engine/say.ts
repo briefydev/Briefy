@@ -5,6 +5,7 @@
 import { UI } from '../core/budgets.js';
 import { quietedTurn } from '../ui/state.js';
 import type { Stamped } from '../core/events.js';
+import type { Fault } from '../core/fault.js';
 import { stoppedBy, TAKEN } from '../core/words.js';
 import { taskFailed } from '../harness/fault.js';
 import { saidOnTheBus, type Client } from '../ui/client.js';
@@ -24,7 +25,7 @@ export const createSay = (s: Session, painter: Painter) => (text: string, undo =
   // first off the screen before it has been read. Expired ones are dropped here as well as filtered on the way
   // out, or a long session would carry every line it ever said.
   const now = nowOf(s.props);
-  s.setExtra((x) => ({ ...x, outcomes: [...x.outcomes.filter((o) => now - o.at < UI.toastMs), { text, at: now, undo, ...(o.note === undefined ? {} : { note: o.note }) }] }));
+  s.setExtra((x) => ({ ...x, outcomes: [...x.outcomes.filter((o) => now - o.at < UI.toastMs), { text, at: now, undo, ...(o.note === undefined ? {} : { note: o.note }), ...(o.fault === undefined ? {} : { fault: o.fault }) }] }));
   painter.schedule();
   // The painter is woken once, when this card's own clock runs out — and **the clock is woken with it**:
   // `pace()` stops the tick entirely while nothing is running, so a repaint alone drew the same frame from the
@@ -67,7 +68,7 @@ export const cornerSaid = (s: Session, e: Stamped, o: { readonly say: Say; reado
   // loud for: the reducer keeps a refusal in the conversation now, for every client, so the note this would
   // add is the same sentence a second time. The ok answer below is still the corner's alone, and so is still
   // said aloud where there is no corner.
-  if (e.type === 'turn.error') o.say(e.moved === true ? e.message : `rejected: ${e.message}`, '', { quiet: true });
+  if (e.type === 'turn.error') o.say(e.moved === true ? e.message : `rejected: ${e.message}`, '', { quiet: true, fault: e.fault });
   // …and a command still running when it answered (`TAKEN`, a merge taken for later) has done nothing `^Z` could take back.
   else if (quiet.corner) o.say(e.text, e.text.endsWith(TAKEN) ? '' : quiet.undo, only);
 };
@@ -79,12 +80,12 @@ export const cornerSaid = (s: Session, e: Stamped, o: { readonly say: Say; reado
  *  whole: the failure's glass card reads it into what, why and what to do, and keeps itself short (task row 117,
  *  `fault-card.ts`); a message cut at sixty characters was one no reading could make sense of. Null for every
  *  other event. */
-export const attentionLine = (e: Stamped): { readonly text: string; readonly note: 'fail' | 'info' } | null => {
+export const attentionLine = (e: Stamped): { readonly text: string; readonly note: 'fail' | 'info'; readonly fault?: Fault | undefined } | null => {
   if (e.type === 'question.asked' && e.taskId !== undefined) return { text: `#${e.taskId} asks a question`, note: 'info' };
   if (e.type === 'permission.request') return { text: `#${e.taskId} asks for permission`, note: 'info' };
   // A stop you made is no failure (T66 row 2): what you did answers in its own words, and the row says `stopped` — a red
   // `✕ failed · killed by you` sat over a switch's own answer (the owner's "3 vertical ugly errors", task row 113).
-  return e.type === 'task.failed' && stoppedBy(e.message) === null ? { text: taskFailed(e.taskId, e.message), note: 'fail' } : null;
+  return e.type === 'task.failed' && stoppedBy(e.message) === null ? { text: taskFailed(e.taskId, e.message), note: 'fail', fault: e.fault } : null;
 };
 
 /** Agents whose CLI read its colours once (codex: no new question, ever) keep the old look until they start again. */
@@ -97,7 +98,7 @@ const keptColours = (n: number): string => (n === 1 ? '1 running agent keeps its
 export const cornerNamed = (e: Stamped, say: Say): void => {
   if (e.type === 'task.alert' && e.kind === 'misfiled') say(`#${e.taskId} ${e.detail}`);
   const named = attentionLine(e);
-  if (named !== null) say(named.text, '', { quiet: true, note: named.note });
+  if (named !== null) say(named.text, '', { quiet: true, note: named.note, fault: named.fault });
   if (e.type === 'theme.changed' && e.kept !== undefined) say(keptColours(e.kept));
 };
 

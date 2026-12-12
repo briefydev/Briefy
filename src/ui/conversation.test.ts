@@ -22,6 +22,9 @@ import { createDisposition } from '../harness/disposition.js';
 import { goalIn, type Store } from '../memory/store.js';
 import { err, ok, type Result } from '../core/result.js';
 import { tempDir } from '../workers/fixture.js';
+import { workerEvents } from '../workers/codex.js';
+import type { WorkerEvent } from '../workers/adapter.js';
+import type { ThreadEvent } from '@openai/codex-sdk';
 import { latestOffer } from './offer.js';
 import { taskGuess } from './fix-guess.js';
 import { unsaid } from './screens/dock-above.js';
@@ -1983,14 +1986,23 @@ describe('the flow map (UITodo C)', () => {
     expect(flat).not.toMatch(/3f9a2c1d|I read the routes|verified|kept 1 fact/u);
   });
 
-  /** A task whose worker quit with a dozen lines of its own on stderr, failed in the chat. */
+  /** A task whose worker quit with a dozen lines of its own on stderr, failed in the chat — with the fault the Codex
+   *  worker's own catch says it in (`workers/codex.ts`), carried on the event as the runner carries it (`legs.ts`). */
   const VENDOR = `Codex Exec exited with code 1: Reading prompt from stdin...\n${Array.from({ length: 12 }, (_, i) => `stderr line ${String(i + 1)}`).join('\n')}`;
-  const quit = (): ReturnType<typeof reduce> => reduce(reduce(filed(), started('1', 3)), { type: 'task.failed', taskId: '1', message: VENDOR, seq: 4, at, repo: '' });
+  const quitEvent = async (): Promise<Extract<Stamped, { type: 'task.failed' }>> => {
+    const thrown = async function* (): AsyncGenerator<ThreadEvent> { await Promise.resolve(); yield* []; throw new Error(VENDOR); };
+    const ended: WorkerEvent[] = [];
+    for await (const e of workerEvents(thrown())) ended.push(e);
+    const [last] = ended;
+    if (ended.length !== 1 || last?.type !== 'error' || last.message !== VENDOR) throw new Error('the Codex worker said its quit otherwise');
+    return { type: 'task.failed', taskId: '1', message: VENDOR, fault: last.fault, seq: 4, at, repo: '' };
+  };
+  const quit = async (): Promise<ReturnType<typeof reduce>> => reduce(reduce(filed(), started('1', 3)), await quitEvent());
 
   // Design task #286, slice 3: what runs past the card's rows folds behind slice 4's `+N ▸`, and the press on it is a
   // call fold's, in the front's own folds — so it opens the card whole, and the same press shuts it again.
-  it('folds a failed task’s long output behind `+N ▸`, a press that opens it whole and shuts it again', () => {
-    const s = quit();
+  it('folds a failed task’s long output behind `+N ▸`, a press that opens it whole and shuts it again', async () => {
+    const s = await quit();
     const id = `fault:${String(s.lines.find((l) => l.kind === 'pair' && l.key === 'done:1')?.seq)}`;
     const look = { depth: 'truecolor', theme: 'clay' } as const;
     const card = (folds: Readonly<Record<string, boolean>>): ReturnType<typeof transcriptRows> => transcriptRows(s, 80, [], { look, folds }).filter((r) => r.hit !== undefined);
@@ -2009,19 +2021,19 @@ describe('the flow map (UITodo C)', () => {
   });
 
   // The owner named the two sizes (design #286, slice 3): the card in the chat, drawn by the cockpit itself.
-  it('draws a failed task in the chat as its card at 120x40, and keeps the corner’s at 80x24 where the chat cannot show it', () => {
-    const s = quit();
+  it('draws a failed task in the chat as its card at 120x40, and keeps the corner’s at 80x24 where the chat cannot show it', async () => {
+    const s = await quit();
     const look = { depth: 'truecolor', theme: 'clay' } as const;
-    const corner = attentionLine({ type: 'task.failed', taskId: '1', message: VENDOR, seq: 4, at, repo: '' });
+    const corner = attentionLine(await quitEvent());
     const screen = (columns: number, rows: number): string => {
       const base = frameInput();
       const ui = { ...base.ui, cockpit: { ...base.ui.cockpit, front: true } };
       const talk = transcriptRows(s, talkCols(dockFieldOf({ columns, rows, ui })), [], { look });
-      return rowTexts(cockpitScreen(cockpitFrom(frameInput({ ui, size: { columns, rows }, look, talk, extra: { ...base.extra, outcomes: [{ text: corner?.text ?? '', note: 'fail', undo: '', at: 0 }] } })))).join('\n');
+      return rowTexts(cockpitScreen(cockpitFrom(frameInput({ ui, size: { columns, rows }, look, talk, extra: { ...base.extra, outcomes: [{ text: corner?.text ?? '', note: 'fail', undo: '', at: 0, ...(corner?.fault === undefined ? {} : { fault: corner.fault }) }] } })))).join('\n');
     };
     const wide = screen(120, 40);
     expect(wide.match(/✕ {2}#1 failed/gu)).toHaveLength(1);
-    expect(wide).toMatch(/Codex stopped\. Its program quit with code 1:[\s\S]*stderr line 6[\s\S]*\+6 ▸[\s\S]*→ \/resume 1, or \/switch 1 to another model/u);
+    expect(wide).toMatch(/Codex stopped\. Its program quit with code 1:[\s\S]*stderr line 6[\s\S]*\+6 ▸[\s\S]*→ \/resume 1 takes it up again/u);
     // At 80x24 the dock is too short for the card's title, so the corner keeps its own (slice 2's rule).
     const narrow = screen(80, 24);
     expect(narrow).toMatch(/✕ {2}#1 failed[\s\S]*\+\d+ ▸[\s\S]*→ \/resume 1/u);

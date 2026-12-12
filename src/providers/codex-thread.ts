@@ -24,6 +24,7 @@ import { relayed, watchAgents } from './codex-agents.js';
 import { codexHarness, HARNESS_SAID, KEPT_ON, type CodexHarness } from './codex-own.js';
 import { frontFeaturesOff, onOwner, sealedConfig, untrusted, type Sealed } from './codex-sealed.js';
 import { serveTools, type McpHttp } from './mcp-http.js';
+import { failedEvent } from './stream.js';
 import { codexDynamicAnswer, codexDynamicSettings } from './codex-dynamic.js';
 import { fixedToolsRefusal, lastUserContent, lastUserImages, OWN_DOES, type ChatRequest, type CliTurnOptions, type Dispatch, type Image, type ManagedTool, type OwnDoor, type Provider, type StreamEvent, type Usage } from './types.js';
 
@@ -343,7 +344,7 @@ export const codexThreadProvider = (opts: CodexOptions): Provider => {
         const archived = thread === null ? ok(undefined) : await installedArchive(thread.server, thread);
         if (!archived.ok) { closed = true; throw new Error(archived.error); }
       }
-    } catch (cause) { yield { type: 'error', message: `codex-thread: ${toError(cause).message}` }; } finally {
+    } catch (cause) { yield failedEvent(`codex-thread: ${toError(cause).message}`, cause); } finally {
       try { if (directory !== null) await rm(directory, { recursive: true, force: true }); }
       finally { running = null; done.resolve(undefined); }
     }

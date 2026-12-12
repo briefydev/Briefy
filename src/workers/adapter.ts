@@ -6,6 +6,7 @@ import type { FrameSince, FrameWire, ScreenView } from '../core/rpc.js';
 import type { Ground } from '../core/vt-talk.js';
 import type { EventBus, TestRun } from '../core/events.js';
 import type { Meter } from '../core/meter.js';
+import type { Fault } from '../core/fault.js';
 import type { Mode } from '../core/intent.js';
 import type { BrowserAccess } from './browser-tool.js';
 import type { Profile } from '../core/profile.js';
@@ -411,7 +412,7 @@ export type WorkerEvent =
   | { readonly type: 'context'; readonly contextTokens: number; readonly model: string | null; readonly estimateUsd?: number }
   | { readonly type: 'quota'; readonly status: 'allowed' | 'allowed_warning' | 'rejected'; readonly utilization: number | null; readonly resetsAt: number | null; readonly window: string }
   | { readonly type: 'output'; readonly output: WorkerOutput; /** A terminal/raw final message, as opposed to SDK or report-tool output; nothing reads it since the lean loop was removed. */ readonly source?: 'final-message' }
-  | { readonly type: 'error'; readonly message: string; /** Bounded protocol metadata only; never agent text. */ readonly diagnostic?: string };
+  | { readonly type: 'error'; readonly message: string; /** Bounded protocol metadata only; never agent text. */ readonly diagnostic?: string; /** What failed, why and what to do now, where the worker knows (`core/fault.ts`). */ readonly fault?: Fault };
 
 /** A worker's real terminal (M17 17.2): the grid as it stands, its cursor, and raw keys into it. */
 export type WorkerScreen = {

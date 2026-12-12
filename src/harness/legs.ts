@@ -10,6 +10,7 @@ import type { EventBus } from '../core/events.js';
 import type { CompletionRef } from '../core/completion.js';
 import { parseBriefLine, type Mode } from '../core/intent.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
+import { faulted, faultIn, tryAgain, withFault, type Fault } from '../core/fault.js';
 import { board, rowSaved, waiting } from './row-news.js';
 export { board, waiting, requeue } from './row-news.js';
 import type { Semaphore } from '../core/semaphore.js';
@@ -121,7 +122,7 @@ type LegEnv = Pick<TaskRunnerOptions, 'store' | 'bus' | 'effort' | 'turnMs' | 'r
  *  read "did work" off those two fields, took a leg that had made two tool calls and written a file for an
  *  adapter that never started: it announced a no-start, handed the task to the other vendor on a fresh
  *  worktree, and abandoned the work already done. Work leaves its own trace on the way past (2026-09-05, R29). */
-export type Leg = { readonly kept?: string | null; readonly cleanup?: string; readonly admission?: string; readonly requestDelivered?: boolean; readonly request?: string; readonly requestBrief?: string; readonly requestTold?: number; readonly output: WorkerOutput | null; readonly error: string | null; readonly contextTokens: number | null; readonly window: number | null; readonly touched: boolean; /** Inactivity expired: replace the session from its checkout without asking it for a checkpoint. */ readonly timedOut?: boolean; /** What this leg **spent** (`spentOf`), which the task's token budget sums — never `contextTokens`, the size of one request. */ readonly spent: Spent };
+export type Leg = { readonly kept?: string | null; readonly cleanup?: string; readonly admission?: string; readonly requestDelivered?: boolean; readonly request?: string; readonly requestBrief?: string; readonly requestTold?: number; readonly output: WorkerOutput | null; readonly error: string | null; readonly contextTokens: number | null; readonly window: number | null; readonly touched: boolean; /** Inactivity expired: replace the session from its checkout without asking it for a checkpoint. */ readonly timedOut?: boolean; /** What its error's maker said it in, beside the error's words (`core/fault.ts`). */ readonly fault?: Fault | undefined; /** What this leg **spent** (`spentOf`), which the task's token budget sums — never `contextTokens`, the size of one request. */ readonly spent: Spent };
 
 /** A leg before its first usage event: nothing read, at the table's typical discount rather than a 1 nobody chose. */
 const NOTHING_SPENT: Spent = { raw: 0, weighted: 0, cacheRatio: cachedInputRatio(null) };
@@ -150,7 +151,7 @@ export const charged = (p: Progress, r: Leg): Alert | null => (r.timedOut === tr
 /** A leg that ended on `report` and spent nothing: what checks cut by an update read again (`update-leave.ts`). */
 export const reportLeg = (report: Report): Leg => ({ output: report, error: null, contextTokens: null, window: null, touched: false, spent: NOTHING_SPENT });
 
-export const settled = (r: Leg): Result<Report, string> => (r.output?.kind === 'report' ? ok(r.output) : err(r.error ?? 'no output'));
+export const settled = (r: Leg): Result<Report, string> => (r.output?.kind === 'report' ? ok(r.output) : faulted(r.error ?? 'no output', r.fault));
 
 export const pausedOf = (r: Leg): Paused | null => (r.error === null && r.output?.kind === 'checkpoint' ? { cp: r.output, contextTokens: r.contextTokens, window: r.window } : null);
 
@@ -235,7 +236,7 @@ export const oneRun = <T>(going: Map<string, Promise<Result<T, string>>>, taskId
   return pending;
 };
 
-const announceFailure = (o: Pick<TaskRunnerOptions, 'store' | 'bus'> & { readonly ownerStop?: true }, taskId: string, message: string): Result<void, Error> => {
+const announceFailure = (o: Pick<TaskRunnerOptions, 'store' | 'bus'> & { readonly ownerStop?: true }, taskId: string, message: string, fault: Fault | undefined): Result<void, Error> => {
     // The end of a task replaces whatever the row was saying: a parked reason left standing under `failed` read as
     // "still parked" and drew two more kills on a row already killed (the owner's screenshot, 2026-09-02).
     const pause = pausedBy(message);
@@ -244,7 +245,7 @@ const announceFailure = (o: Pick<TaskRunnerOptions, 'store' | 'bus'> & { readonl
     // A pause is not a failure, and it is said as itself (row 8): the row, the room and the notice all read the
     // event's name, and a pause that rode `task.failed` drew "failed" on every one of them.
     const saved = pause === null
-      ? o.store.writeRowEvent({ kind: 'task', id: taskId, patch: { state: 'failed', fromStates: o.ownerStop === true ? ['queued', 'running', 'verifying', 'paused', 'blocked'] : ['queued', 'running', 'verifying'], summary: message, lastAction: '' } }, { type: 'task.failed', taskId, message, repo, at: Date.now() }, o.bus.inject)
+      ? o.store.writeRowEvent({ kind: 'task', id: taskId, patch: { state: 'failed', fromStates: o.ownerStop === true ? ['queued', 'running', 'verifying', 'paused', 'blocked'] : ['queued', 'running', 'verifying'], summary: message, lastAction: '' } }, { type: 'task.failed', taskId, message, ...withFault(fault), repo, at: Date.now() }, o.bus.inject)
       : o.store.writeRowEvent({ kind: 'task', id: taskId, patch: { state: 'paused', fromStates: ['queued', 'running', 'verifying'], summary: message, lastAction: '' } }, { type: 'task.paused', taskId, why: pause, lift: pauseLift(pause, taskId), repo, at: Date.now() }, o.bus.inject);
     if (!rowSaved(o.bus, taskId, saved)) {
       if (row.ok && row.value !== null && ['queued', 'running', 'verifying'].includes(row.value.state)) board(o, taskId, { lastAction: `completion blocked: ${message}` });
@@ -258,7 +259,7 @@ const announceFailure = (o: Pick<TaskRunnerOptions, 'store' | 'bus'> & { readonl
  *  `board` and `waiting` because it is the third of the same act — one fact, said to the board and to the bus
  *  (R29) — and moved here from the runner on the trade this file's helpers above were (2026-09-16). */
 export const announce = (o: Pick<TaskRunnerOptions, 'store' | 'bus' | 'curator' | 'repo'> & { readonly session?: Pick<TaskPatch, 'reopen'> | null; readonly completion?: CompletionRef; readonly ownerStop?: true }, taskId: string, outcome: Result<Report, string>, workerId: string): Result<void, Error> => {
-  if (!outcome.ok) return announceFailure(o, taskId, outcome.error);
+  if (!outcome.ok) return announceFailure(o, taskId, outcome.error, faultIn(outcome));
   return announceDone(o, taskId, outcome.value, workerId);
 };
 
@@ -359,9 +360,8 @@ const oneLeg = async (o: LegEnv, p: Progress, { input, onAlert, reply = () => un
   const stopped = workerDispatchHold(o, p, dispatch), room = callRoom(o, p, dispatch);
   if (stopped !== '') return { ...failedLeg(stopped), admission: stopped };
   let output: WorkerOutput | null = null, kept: string | null = null;
-  let error: string | null = null;
-  let contextTokens: number | null = null;
-  let window: number | null = null;
+  let error: string | null = null, fault: Fault | undefined;
+  let contextTokens: number | null = null, window: number | null = null;
   let touched = false, received = false;
   let spent = NOTHING_SPENT;
   const turnMs = o.turnMs ?? WORKER.turnTimeoutMs;
@@ -373,7 +373,7 @@ const oneLeg = async (o: LegEnv, p: Progress, { input, onAlert, reply = () => un
       received = inputResponded(ev) || received; reply(ev, request, p.lease);
       touched = hasWorked(ev) || touched;
       if (ev.type === 'output') output = ev.output;
-      else if (ev.type === 'error') error = ev.message;
+      else if (ev.type === 'error') ({ message: error, fault } = ev);
       else if (ev.type === 'usage') {
         contextTokens = ev.contextTokens;
         // A turn cut short, as a push cuts one, can name no window: the one named earlier in the leg still holds, so
@@ -392,10 +392,10 @@ const oneLeg = async (o: LegEnv, p: Progress, { input, onAlert, reply = () => un
   said.end();
   quiet.stop(); dispatchEnded(o, p, dispatch);
   const timedOut = quiet.fired() || quiet.startupError() !== null;
-  if (timedOut) error = ranLong(turnMs);
-  else if (!ran.ok) error = `worker threw: ${ran.error.message}`;
+  if (timedOut) [error, fault] = [ranLong(turnMs), undefined];
+  else if (!ran.ok) [error, fault] = [`worker threw: ${ran.error.message}`, tryAgain('The agent’s program stopped', `It quit in the middle of the task (${ran.error.message}).`)];
   error = quiet.startupError() ?? error;
-  return { ...cleanupOf(ran), requestDelivered: received, request: request.request, requestBrief: request.brief, requestTold: request.told, kept, output, error, contextTokens, window, touched, spent, ...(timedOut ? { timedOut } : {}), ...room.refused() };
+  return { ...cleanupOf(ran), requestDelivered: received, request: request.request, requestBrief: request.brief, requestTold: request.told, kept, output, error, contextTokens, window, touched, spent, ...(timedOut ? { timedOut } : {}), ...withFault(fault), ...room.refused() };
 };
 
 const fanOutRule = (fanOut: number): string => `You may start at most ${plural(fanOut, 'subagent')}; one more is refused.`;

@@ -4,13 +4,16 @@
 import { describe, expect, it } from 'vitest';
 import { emitted, mount, type Mounted } from './drive-fixture.js';
 import { stampedSchema, type Stamped } from '../core/events.js';
+import { failedEvent } from '../providers/stream.js';
+import { NO_REPORT_ERROR } from '../workers/report.js';
 
 let seq = 0;
 /** An event as the daemon's own schema reads it (R9: parsed, never cast). */
 const ev = (e: Record<string, unknown>): Stamped => stampedSchema.parse({ seq: (seq += 1), at: seq, repo: '', ...e });
-const failedTurn = (m: Mounted, input: string, message: string): void => {
+/** `made`: the error as its maker said it — its words, and the fault where it knows one (`core/fault.ts`). */
+const failedTurn = (m: Mounted, input: string, made: string | { readonly message: string; readonly fault?: unknown }): void => {
   const turnId = `t${String(seq)}`;
-  emitted(m, ev({ type: 'turn.started', turnId, kind: 'chat', input }), ev({ type: 'turn.error', turnId, message }));
+  emitted(m, ev({ type: 'turn.started', turnId, kind: 'chat', input }), ev({ type: 'turn.error', turnId, ...(typeof made === 'string' ? { message: made } : made) }));
 };
 /** The composer's row: the last the prompt glyph opens — your sent lines above it wear the glyph too. */
 const composer = (m: Mounted): string => m.frame().findLast((r) => r.includes('❯ ')) ?? '';
@@ -32,7 +35,9 @@ const taken = (m: Mounted): readonly unknown[] => {
 describe('an error’s fix in the composer', () => {
   it('offers the line again where the model ran out of time: Enter alone sends nothing, Tab then Enter sends it', () => {
     const m = mount();
-    failedTurn(m, 'add a dark mode toggle', 'codex-thread: The operation was aborted due to timeout');
+    // The chat's provider caught its clock's end (`providers/stream.ts failedEvent`) and said it as its fault.
+    const timedOut = failedEvent('codex-thread: The operation was aborted due to timeout', new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
+    failedTurn(m, 'add a dark mode toggle', { message: timedOut.message, fault: timedOut.fault });
     expect(composer(m)).toContain('add a dark mode toggle');
     expect(sent(m)).toEqual([]);
     expect(taken(m)).toEqual([{ input: 'add a dark mode toggle' }]);
@@ -50,14 +55,19 @@ describe('an error’s fix in the composer', () => {
 
   it('offers a failed task’s command, and takes it back once the task moves', () => {
     const m = mount();
-    emitted(m, ev({ type: 'task.failed', taskId: '3', message: 'worker threw: aborted' }));
+    emitted(m, ev({ type: 'task.failed', taskId: '3', message: NO_REPORT_ERROR.message, fault: NO_REPORT_ERROR.fault }));
     expect(composer(m)).toContain('/resume 3');
     emitted(m, ev({ type: 'task.resumed', taskId: '3' }));
     expect(composer(m)).not.toContain('/resume 3');
     m.app.quit();
   });
 
-  it('offers nothing where nothing exact is known', () => {
+  // Words that came with no fault are said as they came: the clock's words alone offer nothing to send again.
+  it('offers nothing for words that came with no fault, and nothing where nothing exact is known', () => {
+    const bare = mount();
+    failedTurn(bare, 'add a dark mode toggle', 'codex-thread: The operation was aborted due to timeout');
+    expect(composer(bare)).not.toContain('add a dark mode toggle');
+    bare.app.quit();
     const m = mount();
     failedTurn(m, '/pr 3', "push failed: 'origin' does not appear to be a git repository");
     expect(composer(m)).not.toContain('git remote');

@@ -2,6 +2,7 @@
 // fields of local state ride along with it. One place, so the component only wires the socket to this.
 import { basename } from 'node:path';
 import type { Stamped, WaitingLine } from '../core/events.js';
+import type { Fault } from '../core/fault.js';
 import type { FolderWire, FrontListResult, PreviewResult, PrWire, RepoSummaryWire, ScreenView, SettingsView } from '../core/rpc.js';
 import { noticeOf } from './derive.js';
 import type { Notifier, TurnMark } from './notify.js';
@@ -85,11 +86,11 @@ export type Extra = {
 };
 
 /** One line the client said, and when: a toast's own clock is the moment it was said. */
-type Outcome = { readonly text: string; readonly at: number; readonly undo: string; /** Hints are dim and unmarked; other notes carry the news's colour. */ readonly note?: 'fail' | 'ok' | 'info' | 'hint' };
+type Outcome = { readonly text: string; readonly at: number; readonly undo: string; /** Hints are dim and unmarked; other notes carry the news's colour. */ readonly note?: 'fail' | 'ok' | 'info' | 'hint'; /** A failure's fault, as its maker said it (`core/fault.ts`). */ readonly fault?: Fault };
 
 /** One line said by the client: its words, what `^Z` would take back, and the dot's colour (`engine/say.ts`). The
  *  places that meet a failure of their own say it with `FAILED`, so it is drawn as one (task row 117). */
-export type Tell = (text: string, undo?: string, o?: { readonly note?: NonNullable<Outcome['note']> }) => void;
+export type Tell = (text: string, undo?: string, o?: { readonly note?: NonNullable<Outcome['note']>; readonly fault?: Fault | undefined }) => void;
 export const FAILED = { note: 'fail' } as const;
 
 /** One answer held: the `question.answer` params it went with, and what the corner says once it lands. */

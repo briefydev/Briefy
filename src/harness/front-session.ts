@@ -14,7 +14,7 @@ import { approxTokens, fitted } from '../core/tokens.js';
 import { factsOf } from '../providers/catalog.js';
 import { calledOf, rankCandidates } from '../providers/front.js';
 import { spentOn, type Candidate } from '../providers/index.js';
-import { heardBack, KEYS, onPlan, spentHold, spentPlanIn } from '../providers/keys.js';
+import { heardBack, heldFault, KEYS, onPlan, spentHold, spentPlanIn } from '../providers/keys.js';
 import { EMPTY_USAGE, type ChatMessage, type Dispatch, type Effort, type Image, type ManagedTool, type Provider } from '../providers/types.js';
 import type { Registry } from '../tools/registry.js';
 import { spend } from './aside.js';
@@ -335,7 +335,7 @@ const heldOff = (s: Session, t: Turn): Result<TurnResult, string> | null => {
   const held = spentHold(s.candidate.id);
   if (held === null) return null;
   s.o.bus.emit(startedOf(t));
-  if (t.settle === undefined) s.o.bus.emit({ type: 'turn.error', turnId: t.turnId, message: held });
+  if (t.settle === undefined) s.o.bus.emit({ type: 'turn.error', turnId: t.turnId, message: held, ...heldFault(s.candidate.id) });
   else s.o.bus.emit({ type: 'turn.done', turnId: t.turnId, usage: EMPTY_USAGE, ttftMs: 0, totalMs: 0 });
   return err(held);
 };

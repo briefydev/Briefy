@@ -1,6 +1,7 @@
 // Pure reducer from daemon events to what the screen shows. No IO, fully testable.
 import { goalDropState, ACK, type Stamped } from '../core/events.js';
 import { PHONE_FROM } from '../core/relay.js';
+import { withFault, type Fault } from '../core/fault.js';
 import type { BrowserState } from '../browser/protocol.js';
 import { argOf, factOf, failedMade, failureOf } from './fact.js';
 import { pushedOnlyHeadline } from '../harness/pr-publication-remote.js';
@@ -39,14 +40,14 @@ export type Line =
    *  One quiet line; never a task's, whose facts have rows. */
   | { readonly kind: 'note'; readonly text: string; /** The daemon's news (an event turn), by its turn: drawn only where no answer came (task row 62). */ readonly news?: string }
   /** The turn failed: the one coloured line on the screen (C1). */
-  | { readonly kind: 'failed'; readonly text: string }
+  | { readonly kind: 'failed'; readonly text: string; /** What failed, why and what to do now, as its maker said it (`core/fault.ts`). */ readonly fault?: Fault }
   /** What a line compiled to before anything ran — the S1 block, from the daemon's own event; the spine closes
    *  with `#N started` once the work begins. */
   | { readonly kind: 'compiled'; readonly taskId: string; readonly task: string; readonly constraints: readonly string[]; readonly doneWhen: readonly string[]; readonly mode: string; readonly started: boolean }
   /** A lifecycle fact in C2's grammar: `⏺ verb subject … fact` and, when it has one, `⎿ result … right`. A pair
    *  keyed like one already on screen replaces it in place — that is how a review's verdict lands under the row
    *  that filed it. `why` is the transcript's longer form (a vendor's own exit text); the room never draws it. */
-  | { readonly kind: 'pair'; readonly key: string; readonly ink: 'accent' | 'fail'; readonly verb: string; readonly subject: string; readonly fact: string; readonly result: string; readonly right: string; readonly why?: string; /** The task this fact is about: every pair of one task is drawn as one card (task row 62). */ readonly task?: string; /** The task whose liveness fills this row until it settles (C4, C5): `doing` draws the ticking `⎿` line under it, `reading` puts the review's clock in its fact column, `planning` is `doing` for a goal its planner is on (`taskId` the goal's). Dropped by the form that upgrades the row. */ readonly live?: { readonly taskId: string; readonly says: 'doing' | 'reading' | 'planning' } }
+  | { readonly kind: 'pair'; readonly key: string; readonly ink: 'accent' | 'fail'; readonly verb: string; readonly subject: string; readonly fact: string; readonly result: string; readonly right: string; readonly why?: string; /** A failure's fault, as its maker said it (`core/fault.ts`). */ readonly fault?: Fault; /** The task this fact is about: every pair of one task is drawn as one card (task row 62). */ readonly task?: string; /** The task whose liveness fills this row until it settles (C4, C5): `doing` draws the ticking `⎿` line under it, `reading` puts the review's clock in its fact column, `planning` is `doing` for a goal its planner is on (`taskId` the goal's). Dropped by the form that upgrades the row. */ readonly live?: { readonly taskId: string; readonly says: 'doing' | 'reading' | 'planning' } }
   /** One quiet line about memory: `# kept: …`. */
   | { readonly kind: 'memo'; readonly text: string }
   /** The turn's own end, under its answer (the reference CLI's `✻ … · done 11:35`, the owner 2026-09-16): how
@@ -377,8 +378,7 @@ const refused = (s: Screen, e: Extract<TurnEvent, { type: 'turn.error' }>): Scre
   const asked = quiet === null ? s : push(s, { kind: 'you', text: quiet.input, at: e.at });
   if (e.moved === true) return push(finishReply({ ...asked, busy: false, quiet: null }, e.turnId, { whole: false }), { kind: 'note', text: e.message });
   // Its fix, where one is known, is the composer's suggestion (task row 118, `fix-guess.ts`): your line, if it is to go again.
-  const guess = fixGuess(e.message, { turnId: e.turnId, again: quiet?.input ?? lineAsked(s.lines) }) ?? s.guess;
-  return push(finishReply({ ...asked, busy: false, quiet: null, guess }, e.turnId, { whole: false }), { kind: 'failed', text: e.message });
+  return push(finishReply({ ...asked, busy: false, quiet: null, guess: fixGuess(e.message, { turnId: e.turnId, again: quiet?.input ?? lineAsked(s.lines), fault: e.fault }) ?? s.guess }, e.turnId, { whole: false }), { kind: 'failed', text: e.message, ...withFault(e.fault) });
 };
 
 
