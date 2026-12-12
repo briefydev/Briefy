@@ -111,7 +111,7 @@ const testRun = async (repo: string, base: string): Promise<string | null> => (a
 
 /** The map's lines for a line in the tree `base` holds, none where the tree cannot be read: a map is never a reason for
  *  a brief or a plan to fail. The planner reads it too (`planner.ts`, S2). */
-export const mapFor = async (o: { readonly repo: string; readonly base: string; readonly line: string }): Promise<readonly string[]> => {
+const mapFor = async (o: { readonly repo: string; readonly base: string; readonly line: string }): Promise<readonly string[]> => {
   const graph = await tryCatch(() => graphAt(o.repo, o.base));
   const run = await tryCatch(() => testRun(o.repo, o.base));
   return graph.ok && graph.value !== null ? mapOf(graph.value, o.line, run.ok ? run.value : null) : [];

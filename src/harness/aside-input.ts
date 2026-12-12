@@ -20,7 +20,7 @@
 // keeps the default it has for a call that could not be made.
 import { log } from '../core/log.js';
 import { err, ok, type Result } from '../core/result.js';
-import { approxTokens, CHARS_PER_TOKEN } from '../core/tokens.js';
+import { approxTokens } from '../core/tokens.js';
 import type { Once } from './answerer.js';
 
 /** One input of an aside. `head` is its label, written before the text; `stable` says whether its bytes stay the same
@@ -30,9 +30,6 @@ export type Part = { readonly name: string; readonly head?: string; readonly tex
 
 /** What an aside is handed: the rules it answers by, and its decision inputs. */
 export type AsideInput = { readonly rules: string; readonly parts: readonly Part[] };
-
-/** Optional evidence in priority order, with a source for every size-cut note; file rows count whole files. */
-export type EvidenceSection = { readonly source: string; readonly text: string; readonly unit?: 'files' };
 
 /** What a held part reads as: the session's prefix already carries its text, word for word. */
 const HELD = '(the same text as in your instructions above, unchanged)';
@@ -107,64 +104,6 @@ export const assembled = (input: AsideInput, o: { readonly budget: number; reado
   if (tokens <= o.budget) return ok({ prompt, tokens });
   const sizes = [{ name: 'rules', text: input.rules }, ...blocks].map((b) => `${b.name} ~${String(approxTokens(b.text))}`).join(', ');
   return err(`the aside's decision inputs are ~${String(tokens)} tokens, over its budget of ${String(o.budget)}, and none of them is cut to fit: ${sizes}`);
-};
-
-/** Keep compact facts before raw messages, and only whole lines. Every cut names its source and exact line range
- *  within that evidence section. Reserve the complete provenance notes too; assembled still refuses any overflow. */
-const boundedEvidence = (sections: readonly EvidenceSection[], room: number): Result<string, string> => {
-  const text = sections.map((s) => s.text).join('\n\n');
-  if (text.length <= room) return ok(text);
-  const lined = sections.map((s) => ({ ...s, lines: s.text.split('\n') }));
-  const rendered = (count: number): string => lined.map((s) => {
-    const kept = Math.min(count, s.lines.length);
-    count -= kept;
-    const more = s.unit === 'files' ? `${String(s.lines.length - kept)} more files; ` : '';
-    return [...s.lines.slice(0, kept), ...(kept === s.lines.length ? [] : [`Cut for size: ${s.source}; ${more}lines ${String(kept + 1)}-${String(s.lines.length)} of ${String(s.lines.length)} omitted.`])].join('\n');
-  }).join('\n\n');
-  const minimal = rendered(0);
-  if (minimal.length > room) {
-    const messages = sections.filter((s) => s.source.includes(' message (git log '));
-    const categories = [...new Set(sections.filter((s) => !s.source.includes(' message (git log ')).map((s) => s.source))];
-    if (messages[0] !== undefined) categories.push(`${String(messages.length)} commit messages (${messages[0].source.split(' message (')[1] ?? 'git log'}`);
-    const grouped = `Cut for size: all ${categories.join(', ')} omitted (sections 1-${String(sections.length)} of ${String(sections.length)}).`;
-    return grouped.length <= room ? ok(grouped) : err(`goal branch evidence needs ${String(grouped.length)} characters for its size-cut provenance, but only ${String(Math.max(0, room))} fit`);
-  }
-  let low = 0;
-  let high = lined.reduce((sum, s) => sum + s.lines.length, 0);
-  const halves = 2;
-  while (low < high) {
-    const mid = Math.ceil((low + high) / halves);
-    if (rendered(mid).length <= room) low = mid;
-    else high = mid - 1;
-  }
-  return ok(rendered(low));
-};
-
-/** Native numstat plus shortstat: keep exact, possibly localized totals and bound whole file rows by actual
- *  characters. Reuse the completion compactor, with an omitted-file count rather than shortened paths. */
-export const boundedDiffStat = (stat: string): Result<string, string> => {
-  if (stat.trim() === '') return ok('(no changes)');
-  const files = stat.trimEnd().split('\n');
-  const totals = files.pop() ?? '';
-  if (!/^ [^\t]+$/u.test(totals) ||
-    files.length === 0 || !files.every((line) => /^(?:\d+\t\d+|-\t-)\t.+$/u.test(line))) return err('goal diff evidence is not git numstat with shortstat totals');
-  const cap = 1600;
-  const rows = boundedEvidence([{ source: 'git diff --numstat', text: files.join('\n'), unit: 'files' }], cap - totals.length - '\n'.length);
-  return rows.ok ? ok(`${totals}\n${rows.value}`) : rows;
-};
-
-/** Bound only optional branch facts; mandatory inputs remain whole and both assemblies must fit. */
-export const withBranchEvidence = (input: AsideInput, sections: readonly EvidenceSection[] | null, budget: number): Result<AsideInput, string> => {
-  if (sections === null) return ok(input);
-  const built = assembled(input, { budget });
-  if (!built.ok) return built;
-  const head = 'Goal branch evidence:\n';
-  const room = budget * CHARS_PER_TOKEN - built.value.prompt.length - '\n\n'.length - head.length;
-  const evidence = boundedEvidence(sections, room);
-  if (!evidence.ok) return evidence;
-  const result = { ...input, parts: [...input.parts, { name: 'branch', head, text: evidence.value, stable: false }] };
-  const checked = assembled(result, { budget });
-  return checked.ok ? ok(result) : checked;
 };
 
 /** One aside on `once`: put together with what the door's session already holds, or — over the budget, or refused —

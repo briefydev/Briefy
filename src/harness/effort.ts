@@ -28,7 +28,7 @@ export const DEFAULT_EFFORT: Effort = 'medium';
 export const asEffort = (word: string): Effort | null => EFFORTS.find((e) => e === word.trim().toLowerCase()) ?? null;
 
 /** Whether the dial is at `floor` or past it: what `high` buys, `xhigh` and `max` buy too. */
-export const atLeast = (dial: Effort, floor: Effort): boolean => EFFORTS.indexOf(dial) >= EFFORTS.indexOf(floor);
+const atLeast = (dial: Effort, floor: Effort): boolean => EFFORTS.indexOf(dial) >= EFFORTS.indexOf(floor);
 
 /** The levels a vendor's model is asked at. `xhigh` and `max` are chosen only on the dial's own `xhigh` and `max`, and
  *  sent only to a model whose provider lists them (`levelFor`). */

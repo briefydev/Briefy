@@ -1,5 +1,6 @@
 // A typed line of several pieces is one goal (proof run 16, 2026-09-26): filed as a lone task, its first piece
-// shipped and the rest never did — the front said they "ship in later PRs" and nothing filed them.
+// shipped and the rest never did. Wave 7: the chat lists the pieces in `tasks`, and two or more are a goal's linked
+// tasks; a line that numbers pieces the chat did not list is one task, and its ack says so.
 import { approveGoal } from '../harness/accepted-goal-fixture.js';
 import { describe, expect, it, vi } from 'vitest';
 import { delegate } from './delegate.js';
@@ -20,7 +21,7 @@ import { onHost } from '../workers/jail-fixture.js';
 /** The owner's own line from the proof runs, as typed. */
 const DASHBOARD = 'Build an admin dashboard. Features - (1) app shell with a collapsible sidebar, (2) Overview page with 4 KPI cards, (3) Users page with a table, (4) Orders page with status tabs, (5) Settings page with a profile form. Ship it as separate pull requests, one per feature with the shell first, and merge each PR into main before starting the next one.';
 const brief = { task: 'Build only the app shell', doneWhen: [], constraints: [] };
-const asGoal = (n: number): string => `note: filed as a goal — the line asks for ${String(n)} pieces of work, each its own pull request; the goal files each as its own task and merges their PRs in order`;
+const asOne = (n: number): string => `note: filed as one task — the line names ${String(n)} pieces of work; to file each as its own task on one goal, list them in tasks`;
 const startedIds = (s: ReturnType<typeof goalRunnerOn>): readonly string[] => s.started.map((r) => r.taskId);
 
 const filingOn = (h: ReturnType<typeof bootHarness>, join: typeof noTasks.join, repo = process.cwd()) =>
@@ -40,18 +41,18 @@ const filedOne = async (line: string, then: (h: ReturnType<typeof bootHarness>) 
   const h = bootHarness();
   const { file, restore } = parkedFiling(h);
   try {
-    const result = await delegate.invoke({ task: line, goal: false, doneWhen: [], constraints: [] }, { ...toolCtx(process.cwd(), h), turnLine: line, file });
+    const result = await delegate.invoke({ task: line, doneWhen: [], constraints: [] }, { ...toolCtx(process.cwd(), h), turnLine: line, file });
     expect(result.ok ? result.value : result.error).toContain('→ implement #1');
     then(h);
   } finally { restore(); }
 };
 
-const said = async (line: string, o: { readonly goal: boolean; readonly mode?: Mode | undefined }): Promise<string> => {
+const said = async (line: string, o: { readonly mode?: Mode | undefined } = {}): Promise<string> => {
   const filed = await delegate.invoke({ ...brief, ...o }, { ...toolCtx(), turnLine: line });
   return filed.ok ? String(filed.value) : `refused: ${filed.error}`;
 };
 
-describe('a line of several pieces goes out as one goal', () => {
+describe('the pieces the chat lists go out as one goal', () => {
   onHost('starts a dependent chat task with its prerequisite files after a real goal merge', async () => {
     const source = 'export const renewBatch = () => "renewed";\n';
     const { repo, base } = await branchedRepo({ files: { 'README.md': 'shared work\n' }, branch: 'task/store', then: { 'src/store-prs.ts': source } });
@@ -159,16 +160,40 @@ describe('a line of several pieces goes out as one goal', () => {
     } finally { s.goals.stop(); git.mockRestore(); h.store.close(); }
   });
 
-  // The owner, 2026-12-05: never a refusal — the line is filed as a goal, and the ack says so.
-  it('files a line that numbers its pieces as a goal, with a note, never a lone task or a refusal', async () => {
+  // The owner, 2026-12-05: never a refusal. Wave 7: Briefy plans nothing itself — pieces the chat did not list are one
+  // task, and the ack says how to file them as a goal.
+  it('files a line that numbers pieces none were listed for as one task, with a note, never a refusal', async () => {
     for (const mode of [undefined, 'implement'] as const) {
       const ctx = { ...toolCtx(), turnLine: DASHBOARD };
       const file = vi.spyOn(ctx, 'file');
-      const got = await delegate.invoke({ ...brief, goal: false, ...(mode === undefined ? {} : { mode }) }, ctx);
-      expect(got.ok && String(got.value)).toBe(`→ implement #1: Build only the app shell\n${asGoal(5)}`);
-      expect(file.mock.calls[0]?.[1]?.goal).toBe(true);
+      const got = await delegate.invoke({ ...brief, ...(mode === undefined ? {} : { mode }) }, ctx);
+      expect(got.ok && String(got.value)).toBe(`→ implement #1: Build only the app shell\n${asOne(5)}`);
+      expect(file.mock.calls[0]?.[1]?.plan).toBeUndefined();
     }
-    expect(await said(DASHBOARD, { goal: true })).toBe('→ implement #1: Build only the app shell');
+  });
+
+  // Wave 7 (the owner's plan, "One-task requests run as a plain task"): two or more listed pieces are a goal's linked
+  // tasks, each started once what it builds on has landed; one listed piece is a plain task, with no goal.
+  it('hands two or more listed pieces to the filing door as linked tasks, and one as a plain task with no goal', async () => {
+    const ctx = toolCtx();
+    const file = vi.fn(ctx.file);
+    const line = 'add a cache, then make the client use it';
+    await delegate.invoke({ task: line, tasks: [{ task: 'add the cache' }, { task: 'make the client use it', after: [1] }] }, { ...ctx, file, turnLine: line });
+    await delegate.invoke({ task: 'add the cache', tasks: [{ task: 'add the cache' }] }, { ...ctx, file, turnLine: 'add the cache' });
+    expect(file.mock.calls[0]?.[1]?.plan?.tasks.map((t) => [t.line, t.mode, t.depends_on])).toEqual([['add the cache', 'implement', []], ['make the client use it', 'implement', [0]]]);
+    expect(file.mock.calls[1]?.[1]?.plan).toBeUndefined();
+  });
+
+  it('runs a one-task request as a plain task: no goal row and no plan card', async () => {
+    const h = bootHarness();
+    const { file, restore } = parkedFiling(h);
+    try {
+      const got = await delegate.invoke({ task: 'add the cache', tasks: [{ task: 'add the cache' }] }, { ...toolCtx(process.cwd(), h), turnLine: 'add the cache', file });
+      expect(got.ok ? got.value : got.error).toContain('→ implement #1');
+      const goals = h.store.goals();
+      expect([goals.ok && goals.value, taskRows(h.store).map((r) => [r.goalId, r.brief.split('\n')[0]])]).toEqual([[], [[null, 'add the cache']]]);
+      expect(h.seen.some((e) => e.type.startsWith('goal.'))).toBe(false);
+    } finally { restore(); }
   });
 
   const landedShipping = 'the landed request said "(1) a shell, (2) a users page; separate pull requests, one per feature".';
@@ -182,7 +207,7 @@ describe('a line of several pieces goes out as one goal', () => {
     const file = vi.spyOn(ctx, 'file');
     const got = await delegate.invoke({ task: line, mode }, ctx);
     expect(got.ok).toBe(true);
-    expect(file).toHaveBeenCalledExactlyOnceWith(line, { mode, owner: line, goal: false, spec: { doneWhen: [], constraints: [] } });
+    expect(file).toHaveBeenCalledExactlyOnceWith(line, { mode, owner: line, spec: { doneWhen: [], constraints: [] } });
   });
 
   it.each([
@@ -192,14 +217,12 @@ describe('a line of several pieces goes out as one goal', () => {
   ])('files numbered parts of one change as chosen: %s', async (task, ...constraints) => {
     const input = { task, constraints, doneWhen: ['The single fix works'] };
     const line = [task, ...constraints].join('\n');
-    for (const goal of [false, true]) {
-      const ctx = toolCtx();
-      const file = vi.fn(ctx.file);
-      const got = await delegate.invoke({ ...input, goal }, { ...ctx, file, turnLine: line });
-      expect(got.ok).toBe(true);
-      expect(file).toHaveBeenCalledTimes(1);
-      expect(file).toHaveBeenCalledWith(task, { owner: line, goal, spec: { doneWhen: input.doneWhen, constraints } });
-    }
+    const ctx = toolCtx();
+    const file = vi.fn(ctx.file);
+    const got = await delegate.invoke(input, { ...ctx, file, turnLine: line });
+    expect(got.ok).toBe(true);
+    expect(file).toHaveBeenCalledTimes(1);
+    expect(file).toHaveBeenCalledWith(task, { owner: line, spec: { doneWhen: input.doneWhen, constraints } });
   });
 
   // Piece 5 of the cards step: the chat names where the work belongs, and the filing door hears it.
@@ -213,20 +236,18 @@ describe('a line of several pieces goes out as one goal', () => {
     expect(file.mock.calls.map((call) => call[1]?.project)).toEqual(['new', undefined, 'new: Wedding film']);
   });
 
-  it('files three numbered features requested as one PR per feature as a goal', async () => {
-    expect(await said('Build (1) a shell, (2) a users page, (3) settings; one PR per feature.', { goal: false })).toContain(asGoal(3));
+  it('notes three numbered features requested as one PR per feature, none listed', async () => {
+    expect(await said('Build (1) a shell, (2) a users page, (3) settings; one PR per feature.')).toContain(asOne(3));
   });
 
-  it('files numbered work with check and constraint wording requested as separate PRs as a goal', async () => {
-    const line = '1. add the cache\n2. verify the client\n3. wire X without Y\nkeep them as separate PRs';
-    expect(await said(line, { goal: false })).toContain(asGoal(3));
-    expect(await said(line, { goal: true })).toBe('→ implement #1: Build only the app shell');
+  it('notes numbered work with check and constraint wording requested as separate PRs, none listed', async () => {
+    expect(await said('1. add the cache\n2. verify the client\n3. wire X without Y\nkeep them as separate PRs')).toContain(asOne(3));
   });
 
   it('reads "one PR each" as pieces too — the words a person continues with', async () => {
-    expect(await said('continue with the remaining features, one PR each, merged in order', { goal: false })).toContain(asGoal(2));
-    expect(await said('Tasks:\n1. add the cache\n2. wire the client', { goal: false })).toContain(asGoal(2));
-    expect(await said('Tasks: 1. add the cache 2. wire the client', { goal: false })).toContain(asGoal(2));
+    expect(await said('continue with the remaining features, one PR each, merged in order')).toContain(asOne(2));
+    expect(await said('Tasks:\n1. add the cache\n2. wire the client')).toContain(asOne(2));
+    expect(await said('Tasks: 1. add the cache 2. wire the client')).toContain(asOne(2));
   });
 
   it.each(['Done means:', '## Done means', 'Done when:', 'Acceptance criteria:'])('keeps numbered checks under %s in one task', async (heading) => {
@@ -253,9 +274,9 @@ describe('a line of several pieces goes out as one goal', () => {
   });
 
   it('files a single piece of work as a task, and never counts a version or a lone number as a list', async () => {
-    expect(await said('fix the empty state on the Users page', { goal: false })).toBe('→ implement #1: Build only the app shell');
-    expect(await said('bump node to 24.1 and fix step 3. of the wizard', { goal: false })).toBe('→ implement #1: Build only the app shell');
+    expect(await said('fix the empty state on the Users page')).toBe('→ implement #1: Build only the app shell');
+    expect(await said('bump node to 24.1 and fix step 3. of the wizard')).toBe('→ implement #1: Build only the app shell');
     // An event turn carries no typed line: nothing is read into it.
-    expect(await said('', { goal: false })).toBe('→ implement #1: Build only the app shell');
+    expect(await said('')).toBe('→ implement #1: Build only the app shell');
   });
 });

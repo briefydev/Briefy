@@ -3,7 +3,7 @@
 // every boot. Each case drives the real goal runner over a real store, on the events the task runner says.
 import { describe, expect, it, vi } from 'vitest';
 import { BUDGET, KILL } from '../core/budgets.js';
-import { parsePlan, type Plan } from '../core/goal.js';
+import type { Plan } from '../core/goal.js';
 import { err, ok } from '../core/result.js';
 import { afterRow, ASK_AGAIN, CANNOT_GO_ON, CORRECTION_HELD, FOR_AN_UPDATE, goOnWithout } from '../core/words.js';
 import { waitFor } from '../core/wait.js';
@@ -15,7 +15,6 @@ import { filedTask, goalRunnerOn, goalStateIn, goalSummaryIn, recordedHarness, r
 import { FIX_MARKER } from './integrate.js';
 import { pausedOutcome, requeue } from './legs.js';
 import { heldByTheDay, ownerPaused } from './park.js';
-import type { Planner } from './planner.js';
 import { admittedRequest, atRequestLimit } from './request-room.js';
 import { afterRestart, goOn } from './restart.js';
 import { admitResume } from './goal-waits.js';
@@ -331,13 +330,13 @@ describe('a goal with a task that stopped beside a paused one', () => {
   });
 
   it('hands a capped task on before it waits, and waits on the paused one once that rest is done', async () => {
-    const rest = vi.fn<Planner>().mockResolvedValue(ok(parsePlan('{"tasks":[{"line":"finish the login"}]}') ?? { tasks: [] }));
-    const { h, s } = await working(TWO, { planner: rest });
+    const { h, s } = await working(TWO);
     pause(h, '2');
     save(h, '1', { checkpoint: JSON.stringify(emptyCheckpoint({ goal: 'add the login', remaining: ['the form'] })) });
     ends(h, '1', `killed: ${String(KILL.maxLegs + 1)} legs: over the ${String(KILL.maxLegs)}-leg cap`);
     await idle(s);
-    expect([rest.mock.calls.length, s.started.map((t) => t.taskId), goalStateIn(h)]).toEqual([1, ['1', '2', '3'], 'running']);
+    expect([s.started.map((t) => t.taskId), goalStateIn(h)]).toEqual([['1', '2', '3'], 'running']);
+    expect(taskIn(h.store, '3')?.brief.split('\n')[0]).toBe(TWO[0]);
     reportDone(h, '3');
     await idle(s);
     waiting(h, ON_SECOND);

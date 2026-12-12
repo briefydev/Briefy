@@ -7,12 +7,11 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parsePlan } from '../../core/goal.js';
 import { FIX_MARKER } from '../../harness/integrate.js';
-import { isDocsTask } from '../../harness/goal-docs.js';
 import { diffOf } from '../../harness/branch-diff.js';
 import type { SpawnOptions } from '../../workers/adapter.js';
 import type { GoalRow, TaskRow } from '../../memory/store.js';
 import { commitAll, fixtureRepo } from '../../workers/fixture.js';
-import { GOAL_MET, OK_COLUMN, allPass, askedOf, bootPlanned, mustBoot, oneActAdapter, playGoal, ratio, readIn, reportWith, runEval, sampleOf, type Sample, type WorkerAdapter, type WorkerEvent, write } from '../kit.js';
+import { OK_COLUMN, allPass, askedOf, bootPlanned, mustBoot, oneActAdapter, playGoal, ratio, readIn, reportWith, runEval, sampleOf, type Sample, type WorkerAdapter, type WorkerEvent, write } from '../kit.js';
 
 type Metrics = {
   readonly landedFirst: boolean;
@@ -55,12 +54,6 @@ const act = (o: SpawnOptions, brief: string): WorkerEvent => {
     execFileSync('git', ['-C', o.cwd, 'add', A]);
     execFileSync('git', ['-C', o.cwd, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'resolve the conflict']);
     return reportWith(`resolved ${branch} into the goal branch`, [A]);
-  }
-  if (isDocsTask(asked)) {
-    // The goal's one docs task (task row 37): it writes the shared docs, which no task of the goal touched.
-    writeFileSync(join(o.cwd, 'README.md'), '# greeting\n');
-    commitAll(o.cwd, 'the docs, once for the goal');
-    return reportWith('wrote the README once for the goal', ['README.md']);
   }
   if (asked.includes('add c.txt')) {
     // The proof that a dependent inherits code and not only a summary: its checkout already holds task #1's work.
@@ -109,9 +102,9 @@ const describe = (seen: readonly string[], tasks: readonly TaskRow[], goal: Goal
 
 const exercise = async (): Promise<Run> => {
   const repo = await fixtureRepo({ [A]: 'base\n' }, 'base');
-  // A goal ends done only once a reviewer finds it met (S248); here that reviewer is scripted, as the workers are.
-  const b = await bootPlanned(repo, [scripted], parsePlan(PLAN) ?? { tasks: [] }, [GOAL_MET]);
-  const seen = await playGoal(b, 'change the greeting twice and note it');
+  // The goal ends on its tasks' and its branch's declared checks: no model judges it (wave 7).
+  const b = await bootPlanned(repo, [scripted]);
+  const seen = await playGoal(b, 'change the greeting twice and note it', parsePlan(PLAN) ?? { tasks: [] });
   const { tasks, goal } = boardOf(b);
   const diff = await diffOf(b.store, repo, goal?.id ?? 'g1');
   const goalPath = goal?.worktree ?? '';

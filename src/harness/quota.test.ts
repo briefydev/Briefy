@@ -11,7 +11,7 @@ import { UNREACHABLE } from '../providers/retry.js';
 import { DEFAULT_LIMITS } from '../core/limits.js';
 import { createSemaphore } from '../core/semaphore.js';
 import { createGate } from './gate.js';
-import { createQuota, quotaWaiting, retryQuota, windowShut } from './quota.js';
+import { createQuota, quotaWaiting, retryQuota } from './quota.js';
 import { NATIVE_REFUSED, usageUntil } from '../core/words.js';
 
 const adapter: WorkerAdapter = { capability: capabilityNamed('codex', 'plan'), spawn: vi.fn() };
@@ -198,7 +198,7 @@ describe('a plan’s limit in its own CLI’s words', () => {
     'the worker read: You’ve hit your weekly limit',
   ])('is no window, and fails in its own words: %s', (words) => {
     const { quota } = shutFor(HOUR);
-    expect([quota.refused(ID, words), windowShut(words)]).toEqual([false, null]);
+    expect(quota.refused(ID, words)).toBe(false);
   });
 
   it('never borrows the reset of a window that is open', () => {

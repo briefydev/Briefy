@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { KILL } from '../core/budgets.js';
 import { ok } from '../core/result.js';
-import { estimateLine, estimatePlan, fitMark, outcomeFor, sizeFor } from './estimate.js';
+import { estimateLine, estimatePlan, outcomeFor, sizeFor } from './estimate.js';
 import { arbiterOn } from './arbiter.js';
 import type { TaskRow } from '../memory/store.js';
 
@@ -75,15 +74,6 @@ describe('the estimate', () => {
     const blind = estimatePlan({ tasks: [{ line: 'a', mode: 'implement', depends_on: [] }] }, []);
     expect(estimateLine(blind, 200_000)).toContain('no finished tasks here yet, so this is a guess');
     expect(estimateLine(blind, 200_000)).toContain('% of your window');
-  });
-});
-
-// The owner, 2026-10-15: #250, #316 and #321 each ran 13 legs against the 12-leg cap and waited on a person. The
-// planner is told two thirds of the cap the tasks run under.
-describe('the leg cap a task is planned inside', () => {
-  it('marks two thirds of whatever cap it runs under, never a number of its own', () => {
-    expect(fitMark(KILL.maxLegs)).toBe(8);
-    expect(fitMark(6)).toBe(4);
   });
 });
 

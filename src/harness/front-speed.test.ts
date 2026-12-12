@@ -4,7 +4,6 @@
 // chat turn's own — and one regex among them cost the square of the line. A paste is a line too, so each reader is
 // weighed here on the shapes that broke one: a long word, many short ones, a run of spaces, the words a regex looks for.
 import { describe, expect, it } from 'vitest';
-import { isGoal } from '../core/goal.js';
 import { compileIntent } from '../core/intent.js';
 import { route } from '../core/router.js';
 import { addressIn } from '../drive/scope.js';
@@ -28,7 +27,6 @@ const READERS: Readonly<Record<string, () => Read>> = {
     return (line) => keep(h.curator, { text: line, source: 'turn:t1' });
   },
   'compileIntent (a task turn)': () => compileIntent,
-  'isGoal (a task turn)': () => isGoal,
   'needsBrowser (a task turn)': () => needsBrowser,
   'addressIn (a chat turn)': () => addressIn,
 };

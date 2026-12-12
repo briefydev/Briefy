@@ -10,7 +10,7 @@ import { LADDER } from '../core/budgets.js';
 import { datedOutputPrice, outputPrice } from '../providers/models.js';
 import type { Billing } from '../providers/types.js';
 import type { Once as Timed } from './answerer.js';
-import type { Once } from './planner.js';
+import type { Once } from './answerer.js';
 
 /** One rung: what it is called on a row, and the call it makes. */
 export type Rung = { readonly name: string; readonly ask: Once };

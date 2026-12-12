@@ -29,7 +29,6 @@ import { fixLineOf, fixesIn, fixNotice, noFix } from './fix-line.js';
 import { withSpec, type Spec } from './spec.js';
 import { EVIDENCE_RULE } from '../core/worker-instructions.js';
 import { REVIEW } from '../core/budgets.js';
-import { DOCS_MARKER } from './goal-docs.js';
 import { FIX_MARKER } from './integrate.js';
 import * as recheck from './recheck.js';
 import * as decided from './decided.js';
@@ -997,21 +996,6 @@ describe('how much review a finished task is worth: the judge’s call for a tri
       // The stand-in's two trees differ by no file a review reads.
       expect(unreviewed(h).map((e) => e.why)).toEqual(['quiet'].slice(0, Number([readable, !explicit].every(Boolean))));
     } finally { closeGitReview(review, git, h); }
-  });
-
-  it('files no review for actual empty changes, including a docs pass, and releases it immediately', async () => {
-    const { h, started, review } = preflight('high');
-    const unchanged = await done(h, DOCS_MARKER, []);
-    expect(started).toEqual([]);
-    expect(review.reviewing(unchanged)).toBe(false);
-    const before = h.store.tasks();
-    expect(before.ok && before.value.filter((r) => r.mode === 'review').map((r) => r.reviewOf)).toEqual([]);
-
-    const changedDocs = await done(h, DOCS_MARKER);
-    await done(h, BRIEF, []);
-    review.stop();
-    const after = h.store.tasks();
-    expect(after.ok && after.value.filter((r) => r.mode === 'review').map((r) => r.reviewOf)).toEqual([changedDocs]);
   });
 
   const REPAIR_WORDS = `${FIX_MARKER}: \`git merge feat/soak\` in this checkout conflicts.`;

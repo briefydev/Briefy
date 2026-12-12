@@ -1,15 +1,16 @@
 import { goalApprovalBasis } from './goal-plan-filing.js';
 // The plan card is the gate (A1): nothing of a goal runs until you answer it. Three answers, the same three a
-// developer already knows (§12 phase 3): `1` runs it unattended, `2` runs it approving each edit, anything else
-// you type is feedback and it plans again. `n` drops it; a card nobody was there to answer is not a decision, so
-// it goes back up. The plan itself is a document on disk, so `^G` can open it and what you saved is what runs.
+// developer already knows (§12 phase 3): `1` runs it unattended, `2` runs it approving each edit, `n` drops it. The
+// pieces are the chat's (its `delegate` listed them): Briefy plans nothing, so anything else you type puts the card
+// back up saying how to change them. A card nobody was there to answer is not a decision, so it goes back up. The
+// plan itself is a document on disk, so `^G` can open it and what you saved is what runs.
 import type { EventBus, Stamped } from '../core/events.js';
 import { CONFLICT } from './conflict.js';
 import { err, ok, type Result } from '../core/result.js';
 import { PLAN_ANSWERS, planCard, type Plan, type PlanVerdict } from '../core/goal.js';
 import type { Profile } from './modes.js';
 import type { GoalRow, Store } from '../memory/store.js';
-import { cardId, EDIT_PREFIX, NO_CLIENT, WITHDRAWN, type Asker } from './ask.js';
+import { cardId, NO_CLIENT, WITHDRAWN, type Asker } from './ask.js';
 import { planPath, readPlan, writePlan } from './plan-doc.js';
 import { estimateFromStore, estimateLine } from './estimate.js';
 import { WORKER } from '../core/budgets.js';
@@ -18,43 +19,34 @@ import { homedir } from 'node:os';
 import { underHome } from '../core/repo.js';
 import { discardGoalPlan } from './goal-planning.js';
 import { pausedByOwner } from './park.js';
-import { answerJob } from './worker-answer.js';
 import type { pendingPlans } from './goal-pause.js';
 import type { GoalsOptions } from './goals.js';
 import { rowSaved } from './row-news.js';
 import { ownerResumeWords } from './task-stop.js';
 
-/** An initial failure, with no executable tasks and no planner still holding its request. */
-const initialFailed = (o: Pick<GoalsOptions, 'store' | 'running'>, g: GoalRow): Result<boolean, string> => {
+/** A goal whose list could not be filed: no task of it exists, and it failed. */
+const initialFailed = (o: Pick<GoalsOptions, 'store'>, g: GoalRow): Result<boolean, string> => {
   const work = o.store.goalTasks(g.id);
   if (!work.ok) return err(work.error.message);
-  if (work.value.length > 0) return ok(false);
-  const rows = o.store.tasks();
-  if (!rows.ok) return err(rows.error.message);
-  const planners = rows.value.filter((r) => r.goalId === g.id && r.mode === 'investigate' && answerJob(r));
-  if (planners.some((r) => r.state !== 'failed' || o.running?.(r.id) === true)) return ok(false);
-  return ok(g.state === 'failed' || planners.length > 0);
+  return ok(work.value.length === 0 && g.state === 'failed');
 };
 
-/** An open fallback card retries through its existing feedback loop; a stopped initial plan uses pendingPlans. */
+/** `/resume gN` of a goal whose list failed to file before any task of it existed: its card goes up again, from the
+ *  list its row kept. */
 export const retryInitialPlan = (
-  o: Pick<GoalsOptions, 'store' | 'bus' | 'asker' | 'running'>, g: GoalRow | null,
+  o: Pick<GoalsOptions, 'store' | 'bus'>, g: GoalRow | null,
   pending: ReturnType<typeof pendingPlans>, run: (g: GoalRow) => Promise<void>,
 ): Result<string, string> | null => {
-  if (g === null || !['failed', 'awaiting', 'planning'].includes(g.state)) return null;
+  if (g === null) return null;
   const failed = initialFailed(o, g);
   if (!failed.ok) return failed;
   if (!failed.value) return null;
-  const card = o.asker.pending().find((q) => q.kind === 'plan' && q.goalId === g.id);
-  if (card !== undefined) o.asker.answer(card.questionId, 'Retry planning this goal after its planner failed.');
-  else {
-    if (pending.has(g.id)) return err(`goal ${g.id} is already planning`);
-    const saved = o.store.updateGoal(g.id, { state: 'planning', fromStates: ['planning', 'awaiting', 'failed'], plan: '', summary: 'retrying its initial plan' });
-    if (!saved.ok) return err(saved.error.message);
-    void pending.run(g.id, () => run(g));
-  }
+  if (pending.has(g.id)) return err(`goal ${g.id} is already being carded`);
+  const saved = o.store.updateGoal(g.id, { state: 'planning', fromStates: ['failed'], summary: 'filing its list again' });
+  if (!saved.ok) return err(saved.error.message);
+  void pending.run(g.id, () => run(g));
   o.bus.emit({ type: 'goal.resumed', goalId: g.id });
-  return ok(`goal ${g.id} carries on: retrying its initial plan`);
+  return ok(`goal ${g.id} carries on: its card goes up again`);
 };
 
 /** The three answers as words, so the card reads as choices rather than a legend to hunt for (R27, the owner:
@@ -83,13 +75,12 @@ const verdictOf = (answer: string): PlanVerdict | null => VERDICTS.get(answer.tr
 export type Approved = { readonly plan: Plan; readonly profile: Profile; readonly acceptance?: { readonly expected: string; readonly plan: string } };
 
 /** Puts the card up for `plan` and answers with what to run, or `null` once the goal is dropped and said. */
-export type PlanCard = (goalId: string, line: string, plan: Plan, note: string) => Promise<Approved | null>;
+type PlanCard = (goalId: string, line: string, plan: Plan, note: string) => Promise<Approved | null>;
 
 type CardOptions = {
   readonly store: Store;
   readonly bus: EventBus;
   readonly asker: Asker;
-  readonly replan: (goalId: string, line: string, feedback: string) => Promise<Plan | null>;
   /** The dial as asked for. At full-auto the card is not raised: the owner, 2026-09-14, "if i am running in fully
    *  auto mode why is it asking me". A kept `never ask me` on another dial still raises it, as P12 left it: approving
    *  runs the crew unattended, which moves the dial, and a rule about who answers is not a yes to that. */
@@ -148,7 +139,7 @@ const heldByOwner = (o: CardOptions, goalId: string): boolean => {
 /** **Their feedback is their own words too, every round of it** (task row 102's review): a part named two rounds back is a
  *  part they named, and a round passed only its latest. Read the kept words again so a stale card cannot replace
  *  a settlement. The return stays the composed words even if writing fails; only a kept append is announced. */
-export const ownedAfter = (store: Pick<Store, 'goal' | 'updateGoal'>, goal: { readonly id: string; readonly owner: string } | null, feedback: string, bus?: EventBus): string => {
+const ownedAfter = (store: Pick<Store, 'goal' | 'updateGoal'>, goal: { readonly id: string; readonly owner: string } | null, feedback: string, bus?: EventBus): string => {
   if (goal === null) return feedback;
   const latest = store.goal(goal.id);
   const before = latest.ok && latest.value !== null ? latest.value.owner : goal.owner;
@@ -174,12 +165,9 @@ export const keepOwner = (store: Pick<Store, 'goal' | 'updateGoal'>, goal: { rea
   return kept.ok ? ok(owner) : err(kept.error.message);
 };
 
-/** Whatever you typed that was not one of the three: feedback, and the planner answers it with another plan. */
-const feedbackOn = async (o: CardOptions, at: { readonly goalId: string; readonly line: string }, answer: string): Promise<{ readonly plan: Plan | null; readonly note: string }> => {
-  const said = answer.startsWith(EDIT_PREFIX) ? answer.slice(EDIT_PREFIX.length) : answer;
-  const again = await o.replan(at.goalId, at.line, said);
-  return again === null ? { plan: null, note: 'the planner could not answer that — this is the last plan it made' } : { plan: again, note: `planned again for: ${said}` };
-};
+/** **Whatever you typed that was not one of the three** (wave 7): Briefy plans nothing, so the same pieces come back up
+ *  with the ways to change them — never a plan of Briefy's own. */
+const NOT_ONE_OF_THREE = 'Briefy plans nothing itself: edit the list with ^G, run it, or drop it and tell the chat what to change';
 
 const stoppedPlan = (o: CardOptions, goalId: string): boolean => o.stopped?.() === true || discardGoalPlan(o.store, goalId) || heldByOwner(o, goalId);
 /** The card no longer answers for this goal: it changed since shown, or it was stopped, dropped or paused. */
@@ -195,11 +183,10 @@ const dropPlan = (o: CardOptions, goalId: string): null => {
 };
 
 type CardSession = CardOptions & { readonly questions: Set<string> };
-/** Feedback: the planner's next plan, or the last one kept, shown on the card again with what it was planned for. */
-const replanned = async (o: CardOptions, at: { readonly goalId: string; readonly line: string; readonly current: Plan }, answer: string): Promise<{ readonly plan: Plan; readonly note: string; readonly basis: string | undefined } | null> => {
-  const { plan: again, note } = await feedbackOn(o, at, answer);
-  const plan = again === null ? at.current : structuredClone(again), shown = await show(o, at.goalId, at.line, { plan, note });
-  return shown === null ? null : { plan, note, basis: shown.expected };
+/** Words that were not one of the three: the pieces as they stand, shown on the card again with how to change them. */
+const shownAgain = async (o: CardOptions, at: { readonly goalId: string; readonly line: string; readonly current: Plan }): Promise<{ readonly plan: Plan; readonly note: string; readonly basis: string | undefined } | null> => {
+  const shown = await show(o, at.goalId, at.line, { plan: at.current, note: NOT_ONE_OF_THREE });
+  return shown === null ? null : { plan: at.current, note: NOT_ONE_OF_THREE, basis: shown.expected };
 };
 
 const askPlanQuestion = async (o: CardSession, goalId: string, line: string, { plan, note }: { readonly plan: Plan; readonly note: string }): Promise<string> => {
@@ -230,7 +217,7 @@ const askPlan = async (o: CardSession, goalId: string, line: string, { plan, not
       if (stale(o, goalId, basis)) return null;
       current = filed;
       if (verdict !== null) return accepted(current, verdict, basis);
-      const next = await replanned(o, { goalId, line, current }, answer);
+      const next = await shownAgain(o, { goalId, line, current });
       if (next === null) return null;
       ({ plan: current, note: hint, basis } = next);
     }

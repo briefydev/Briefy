@@ -128,9 +128,9 @@ const assemble = (clauses: readonly Clause[], mode: Mode, more: { readonly const
 const NOTHING_MORE = { constraints: [], doneWhen: [] };
 const DELEGATE = /^delegate:\s*/iu;
 /** **"One task." said first is the filer's own word for how many pieces of work a line is** (the owner, 2026-10-27):
- *  said, never guessed, as the front's own `goal` field is (`delegated.ts`). */
+ *  said, never guessed, as the chat's own `tasks` list is (`tools/delegate.ts`). */
 const ONE_TASK = /^\s*one task\s*[.,:;]/iu;
-export const saysOneTask = (raw: string): boolean => ONE_TASK.test(raw.replace(DELEGATE, ''));
+const saysOneTask = (raw: string): boolean => ONE_TASK.test(raw.replace(DELEGATE, ''));
 /** `raw` with the filer's own `One task.` taken off, as a title reads it (`ui/work-title.ts`). */
 export const withoutOneTask = (raw: string): string => raw.replace(ONE_TASK, '').trimStart();
 
@@ -148,7 +148,7 @@ const NUMBERED = /(?:^|[\s(])\(?(\d{1,2})[.)]\s/gu;
 const APART = /\bseparate\s+(?:pull\s+requests|prs)\b|\bone\s+(?:pr|pull\s+request)\s+(?:per|each|for\s+each)\b|\bone\s+per\s+feature\b/iu;
 const APART_AT_LEAST = 2;
 
-/** **How many pieces of work a line is**, as `compileIntent` reads it (goal detection). The delegate guard asks only
+/** **How many pieces of work a line is**, as `compileIntent` reads it. The delegate's note asks only
  *  for explicit pieces; the same section reader keeps its numbered acceptance checks out too. Source lines retain lists
  *  the compiler strips, so listed work counts even when it sits under a label. A brief that says it is one task stays one. */
 export const piecesOf = (raw: string, o: { readonly numberedOnly?: boolean } = {}): number => {

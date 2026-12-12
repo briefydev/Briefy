@@ -31,7 +31,6 @@ import type { Asker } from './ask.js';
 import type { Front } from './front.js';
 import type { Handler } from './taking.js';
 import type { Elsewhere } from './repo-rows.js';
-import { createPlanner, type Planner } from './planner.js';
 import { answerInWorker } from './worker-answer.js';
 import type { Bill, Rung } from './ladder.js';
 import type { TestsMode } from './tests-mode.js';
@@ -99,8 +98,6 @@ export type BootOptions = {
    *  an eval that measures the old way says `off`, as own calls are on by default since the owner's decision 1
    *  (2026-11-16). The front is chosen at boot by the switch, so a word said after boot comes too late for it. */
   readonly ownCalls?: OwnCallsWord;
-  /** Test seam: a deterministic planner (evals); the daemon plans on the front's model. */
-  readonly planner?: Planner;
   /** The ladder the spec compiler expands a task line on (M17 E1, E6) — the supervisor's, cheapest rung first.
    *  An **empty** ladder is the seam every test and eval takes (`evals/scripted.ts mustBoot`): the deterministic
    *  floor still writes a spec and the verifier still runs it, and no unit test spends a real call on one.
@@ -244,9 +241,9 @@ export const dropGoalCheckouts = async (store: Store): Promise<void> => {
 /** What a boot exposes of its worker side; all null when there is no pool (not a git repo, no login, evals). */
 export const fromWorkers = (w: Workers): WorkerSide => (w === null ? NO_WORKERS : { runner: w.runner, quota: w.quota, assign: w.assign, adapters: w.ids(), terminals: w.terminals, ...(w.pool.toolDoor === undefined ? {} : { workerTools: w.pool.toolDoor }) });
 
-/** The goal runner needs the front (to plan on its model) and the controls (to start what the plan approves). */
+/** The goal runner needs the controls (to start what the plan approves) and the workers (to answer its conflicts). */
 type GoalWorkers = Pick<NonNullable<Workers>, 'assign' | 'offers'> & { readonly runner: Pick<TaskRunner, 'run' | 'running' | 'whenIdle' | 'tell' | 'resume'> };
-export const goalsOf = (o: BootOptions, front: Pick<Front, 'sealed' | 'ladder'> & Partial<Pick<Front, 'sealedFor'>>, deps: { readonly store: Store; readonly bus: EventBus; readonly asker: Asker; readonly tasks: TaskControls; readonly dial: { readonly profile: Profile; readonly effort: Effort }; readonly repo: string; readonly jail: JailBackend; readonly setProfile: (p: Profile) => void; readonly legs: () => number; readonly ownCalls: () => boolean; readonly workers: GoalWorkers | null }): Goals => {
+export const goalsOf = (deps: { readonly store: Store; readonly bus: EventBus; readonly asker: Asker; readonly tasks: TaskControls; readonly dial: { readonly profile: Profile; readonly effort: Effort }; readonly repo: string; readonly jail: JailBackend; readonly setProfile: (p: Profile) => void; readonly workers: GoalWorkers | null }): Goals => {
   const w = deps.workers;
   const worker = answerInWorker({ store: deps.store, bus: deps.bus, runner: w?.runner ?? null, ...(w === null ? {} : { reviewer: { assign: w.assign, offers: w.offers } }) });
   return createGoals({
@@ -256,10 +253,7 @@ export const goalsOf = (o: BootOptions, front: Pick<Front, 'sealed' | 'ladder'> 
     store: deps.store,
     bus: deps.bus,
     asker: deps.asker,
-    planner: o.planner ?? createPlanner({ once: front.sealed, ...(front.sealedFor === undefined ? {} : { onceFor: front.sealedFor }), store: deps.store, repo: deps.repo, effort: () => deps.dial.effort, legs: deps.legs, ownCalls: deps.ownCalls, worker }),
-    ownCalls: deps.ownCalls, worker,
-    reviewerFor: (against) => w?.assign.roles(against).find((r) => r.role === 'reviewer')?.model ?? '',
-    rungs: (bill) => deps.ownCalls() ? [] : o.supervisor ?? front.ladder(bill),
+    worker,
     start: deps.tasks.start,
     profile: () => deps.dial.profile,
     setProfile: deps.setProfile,

@@ -175,16 +175,6 @@ export function reviewerRung(rungs: readonly Rung[], wrote: string, options?: Re
   return permitted === undefined ? fallbackRung({ independent, offered }, wrote, named, writers) : ok(permitted);
 }
 
-/** A direct goal check uses the live role on its authorized ladder, whose adapters can differ from workers'. */
-export const goalReviewerRung = (rungs: readonly Rung[], reviewerFor: ((against: string) => string) | undefined, writers: readonly string[]): Result<ReviewerSelection, string> => {
-  if (rungs.length === 0) return err('no reviewer model is available');
-  const against = writers.at(-1) ?? '';
-  const configured = reviewerFor?.(against) ?? '';
-  const model = splitIdentity(configured).model;
-  const preferred = rungs.find((r) => r.name === configured) ?? rungs.find((r) => model !== '' && sameModel(splitIdentity(r.name).model, model));
-  return reviewerRung(rungs, against, { preferred: preferred?.name ?? configured, writers, permitted: [] });
-};
-
 /** The review, in one call. An error is the caller's cue to fall back to a session: a review that could not be
  *  made is not a review that found nothing. */
 const askOf = (i: CallInput): { readonly job: ReviewerJob | undefined; readonly prompt: string; readonly tokens: number } =>

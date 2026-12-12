@@ -58,9 +58,8 @@ export const taskControls = (workers: Workers, d: TaskDeps): TaskControls => {
   // `/kill g1` stops a goal; `/kill 3` stops a task. Both tell the truth about what stopped (M11.5).
   kill: (id, door) => (isGoalId(id) ? (dial.goals?.kill(id) ?? err('no goal runner yet')) : workers ? workers.runner.kill(id, door) : err(noPool)),
   ...roomControls(workers?.rooms ?? null, noPool, () => (d.repo === '' ? greyedClis(roomAdapters(d.installed()).filter((a) => a.room?.onPath?.() !== false)) : [])),
-  // The composer's line meets the git question in `delegated`; `/plan`, the `goal.plan` wire and the delegate
-  // tool reach here directly, and a goal on a bare folder is a plan whose every task fails on the spot.
-  plan: (line, owner, parent) => (d.repo === '' ? err(NOT_A_PROJECT) : (dial.goals?.plan(line, owner ?? line, parent) ?? err('the planner is not ready yet'))), join: (goalId, brief, mode, after) => dial.goals?.join(goalId, brief, mode, after) ?? err('the goal runner is not ready yet'), recheck: (goalId) => dial.goals?.recheck(goalId) ?? err('the goal runner is not ready yet'),
+  // A goal on a bare folder is a plan whose every task fails on the spot.
+  plan: (line, plan, owner, parent) => (d.repo === '' ? err(NOT_A_PROJECT) : (dial.goals?.plan(line, plan, owner ?? line, parent) ?? err('the goal runner is not ready yet'))), join: (goalId, brief, mode, after) => dial.goals?.join(goalId, brief, mode, after) ?? err('the goal runner is not ready yet'), recheck: (goalId) => dial.goals?.recheck(goalId) ?? err('the goal runner is not ready yet'),
   pin: (target, adapter) => workers?.assign.pin(target, adapter) ?? err(noPool),
   pins: () => workers?.assign.pins() ?? {},
   // **A review already on record is read, not bought again** (2026-09-22 drive, row 2): `/review 6` filed a

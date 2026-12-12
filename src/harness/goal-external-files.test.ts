@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import { z } from 'zod';
 import { createBus } from '../core/events.js';
 import { paths } from '../core/paths.js';
-import { goalInputs, initialGoalPlan } from './goal-planning.js';
+import { goalInputs } from './goal-external-files.js';
 
 vi.mock('node:os', { spy: true });
 
@@ -141,11 +141,9 @@ it('filing a goal reports missing references alongside the existing inputs it st
   expect(result.found.map((reference) => reference.text)).toEqual([join(outside, 'p1', 'a.png')]);
   vi.mocked(homedir).mockReturnValue(home);
   const bus = createBus();
-  const planner = vi.fn();
-  expect(await initialGoalPlan({ repo, planner, bus }, { id: 'g176', line: words, owner: '' })).toEqual({
+  expect(await goalInputs({ repo, bus }, 'g176', [words, ''])).toEqual({
     ok: false, error: `External work inputs not found: ${absent}, ${absentGlob}`,
   });
-  expect(planner).not.toHaveBeenCalled();
   const logged = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
   const again = await goalInputs({ repo, bus }, 'g176', [words], 'again');
   expect(again.ok ? again.value(`${absent} and ${absentGlob}`) : again.error).toBe(`${absent} and ${absentGlob}`);
@@ -198,12 +196,10 @@ it('filesystem errors reach the caller instead of being swallowed as an empty re
   const noRepo = join(root, 'removed-repo');
   const loaded = await api();
   await expect(loaded.stageExternalGoalReferences(`Read ${join(outside, 'p1', 'a.png')}`, { repo: noRepo, home, goalFiles })).rejects.toThrow();
-  const planner = vi.fn();
-  const result = await initialGoalPlan({ repo: noRepo, planner, bus: createBus() }, { id: 'g176', line: 'Read the inputs', owner: '' });
+  const result = await goalInputs({ repo: noRepo, bus: createBus() }, 'g176', ['Read the inputs', '']);
   const missingRepo: unknown = expect.stringMatching(/^Could not prepare work inputs: .*ENOENT/u);
   expect(result).toEqual({ ok: false, error: missingRepo });
   expect(result.ok ? '' : result.error).toContain(noRepo);
-  expect(planner).not.toHaveBeenCalled();
 });
 
 it('invalid input is refused rather than interpreted against the process working directory', async () => {
@@ -283,10 +279,7 @@ it('g268 system and store evidence never becomes an input, while bounded handove
     bus.subscribe((event) => {
       if (event.type.startsWith('goal.input-')) notices.push({ event, form: formOf(event) });
     });
-    const planner = vi.fn().mockResolvedValue({ ok: true, value: { tasks: [{ line: evidence, mode: 'implement', depends_on: [] }] } });
-    expect(await initialGoalPlan({ repo, planner, bus }, { id: 'g268', line: evidence, owner: '' })).toMatchObject({ ok: true });
-    expect(planner).toHaveBeenCalledTimes(1);
-    expect(planner.mock.calls[0]?.[0]).toBe(evidence);
+    expect(await goalInputs({ repo, bus }, 'g268', [evidence, ''])).toMatchObject({ ok: true });
     const words = `${evidence}\nCompare ${input} with ${unreadable} and ${unreadable}; use ${huge} and ${storeAlias}, ~/notes/git-workflow.md and ~/git/.`;
     const result = await stage(words, options);
     expect({ copied: result.found.map((ref) => ref.text), missing: result.missing }).toEqual({
@@ -299,7 +292,7 @@ it('g268 system and store evidence never becomes an input, while bounded handove
     expect(readFileSync(result.found[1]?.stored[0] ?? '', 'utf8')).toBe('owner workflow');
     expect(readFileSync(join(result.found[2]?.stored[0] ?? '', 'git'), 'utf8')).toBe('owner notes');
     const failingWords = `${evidence}\nUse ${unreadable} and ${unreadable} and ${huge}.`;
-    expect(await initialGoalPlan({ repo, planner, bus }, { id: 'g268', line: failingWords, owner: '' })).toMatchObject({ ok: true });
+    expect(await goalInputs({ repo, bus }, 'g268', [failingWords, ''])).toMatchObject({ ok: true });
     const denied: unknown = expect.stringMatching(/EACCES|EPERM|permission denied/iu);
     const tooLarge = 'Work inputs exceed 1024 entries or 67108864 bytes';
     const unchanged: unknown = expect.stringContaining('left as written');
@@ -313,11 +306,9 @@ it('g268 system and store evidence never becomes an input, while bounded handove
     const receipt = (source: string): string => join(goalFiles, 'input-warnings', createHash('sha256').update(source).digest('hex'));
     expect(readFileSync(receipt(huge), 'utf8')).toBe(`Could not stage work input ${huge}: ${tooLarge}; left as written\n`);
     expect(readFileSync(receipt(unreadable), 'utf8')).toEqual(expect.stringContaining(`Could not stage work input ${unreadable}: `));
-    expect(planner.mock.calls[1]?.[0]).toBe(failingWords);
     const warned = [...notices];
-    await initialGoalPlan({ repo, planner, bus }, { id: 'g268', line: failingWords, owner: '' });
+    await goalInputs({ repo, bus }, 'g268', [failingWords, '']);
     expect(notices).toEqual(warned);
-    expect(planner).toHaveBeenCalledTimes(3);
   } finally {
     chmodSync(unreadable, 0o600);
     vi.restoreAllMocks();

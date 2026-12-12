@@ -363,7 +363,7 @@ describe('the task token budget', () => {
     expect(briefys.ok ? briefys.value : briefys.error).toContain('task #1 is over its budget');
     const said = yours.ok ? yours.value : yours.error;
     expect(said).toContain(`task #1 is over its budget — 0 of its ${String(KILL.maxTaskTokens)} weighted tokens and ${String(KILL.maxLegs)} of its ${String(KILL.maxLegs)} legs spent`);
-    expect(said).toContain('Split it instead: /plan what is left of it');
+    expect(said).toContain('Split it instead: delegate what is left of it as smaller tasks that each start fresh');
   });
 
   it('lets a healthy worker re-read its cache on every tool turn without meeting the budget (row 19)', async () => {

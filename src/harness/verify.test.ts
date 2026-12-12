@@ -26,7 +26,6 @@ import { ranIn } from './merge-after.js';
 import { git } from './results.js';
 import { verifiedGoal } from './goal-check.js';
 import { createBus, stampedSchema } from '../core/events.js';
-import { DOCS_MARKER } from './goal-docs.js';
 import { durationLogs, JAIL_LOG, testDurations } from '../test-near.js';
 import { afterRefusal } from './recourse.js';
 import type { Probe } from './throw-probe.js';
@@ -192,7 +191,7 @@ describe('verifier gate', () => {
 
   // The words name the way out where the undo is what was asked (`recourse.ts noChangeReason`), and count no commits: a
   // worker that takes its work out once more has the same failure, so it is sent back once.
-  it('refuses commits that change no file, an empty one or work reverted, but not a docs pass', async () => {
+  it('refuses commits that change no file, an empty one or work reverted', async () => {
     const UNDO = 'where taking the change out is what was asked, commit nothing more and report no changes, its summary saying why';
     const dir = await tempRepo();
     const base = headSha(dir);
@@ -208,7 +207,6 @@ describe('verifier gate', () => {
     gitSync(dir, ['commit', '-qm', 'take it back']);
     expect((await committed('add it', ['feature.txt']))?.evidence).toBe(`no change was committed — the branch has commits, and every file is as its base has it, and the report names 1 changed file that are not on it; ${UNDO}`);
     expect(await committed('add it')).toEqual(refused);
-    expect((await committed(DOCS_MARKER))?.ok).toBe(true);
   });
 
   it('keeps a merge that resolves to what already stood', async () => {
@@ -236,27 +234,6 @@ describe('verifier gate', () => {
     const v = await verifyWorktree({ jail: unjailed(), cwd: dir, base: fork, mode: 'implement', report: report([]) });
     const committed = v.checks.find((c) => c.name === 'committed');
     expect([committed?.ok, committed?.evidence.startsWith('no change was committed')]).toEqual([false, true]);
-  });
-
-  it('accepts a clean docs pass reporting no changes without a commit, but refuses dirt or uncommitted claims', async () => {
-    const dir = await tempRepo();
-    const base = headSha(dir);
-    const docs = (paths: readonly string[], unheld?: readonly string[]): Promise<Verification> => verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', brief: DOCS_MARKER, report: { ...report(paths), ...(unheld === undefined ? {} : { unheld: [...unheld] }) } });
-    const unchanged = await docs([]);
-    expect(unchanged.checks.find((c) => c.name === 'committed')).toEqual({ name: 'committed', ok: true, evidence: 'no shared doc to change, as the report says' });
-    expect(unchanged.passed).toBe(true);
-
-    const claimed = await docs(['README.md']);
-    expect(claimed.passed).toBe(false);
-    expect(claimed.checks.find((c) => c.name === 'committed')).toMatchObject({ ok: false, evidence: 'nothing was committed — the branch is exactly its base, and the report names 1 changed file that are not on it' });
-    // The list is the commits' now, so an empty branch's is empty: a file the worker named besides it still counts.
-    const unheld = await docs([], ['README.md']);
-    expect([unheld.passed, unheld.checks.find((c) => c.name === 'committed')?.evidence]).toEqual([false, claimed.checks.find((c) => c.name === 'committed')?.evidence]);
-
-    await writeFile(join(dir, 'README.md'), 'uncommitted docs');
-    const dirty = await docs([]);
-    expect(dirty.passed).toBe(false);
-    expect(dirty.checks.find((c) => c.name === 'committed')).toMatchObject({ ok: false, evidence: 'uncommitted:\n?? README.md' });
   });
 
   // A brief that is a slash command is refused where it is filed (the `+` dialog, the forced kind): the verifier's own

@@ -13,7 +13,7 @@ import { pausedByOwner } from './park.js';
 import { INVESTIGATION } from './spec.js';
 import { carriesOn } from './goal-block.js';
 
-type Approval = { readonly expected: string; readonly report: string; readonly accepted: Plan };
+type Approval = { readonly expected: string; readonly accepted: Plan };
 export type PlanFiling = Pick<GoalsOptions, 'store' | 'bus' | 'pin'> & { readonly starting?: Pick<TaskRow, 'base'>; readonly approval?: Approval; readonly continuedFrom?: string; readonly expected?: string; readonly expectedSource?: string };
 /** A task's ending, as its continuation was planned from it. Never what its own clean-up writes once it has ended — the
  *  checkout given back (`reclaim.ts givenBack`), the run's claim let go (`task-owner.ts`), and the time of either: read as
@@ -131,7 +131,7 @@ const recordPlan = (o: PlanFiling, at: { readonly row: GoalRow; readonly ids: re
   const event: PendingEvent = o.approval === undefined
     ? { type: 'goal.parts-recorded', goalId: row.id, planReceipt, source: 'continuation', repo: row.repo ?? '', at: Date.now() }
     : { type: 'goal.approved', goalId: row.id, taskIds: [...ids], planReceipt, repo: row.repo ?? '', at: Date.now() };
-  const patch = o.approval === undefined ? {} : { state: 'running', fromStates: ['planning', 'awaiting', 'running'], summary: '', report: o.approval.report };
+  const patch = o.approval === undefined ? {} : { state: 'running', fromStates: ['planning', 'awaiting', 'running'], summary: '' };
   const approved = o.store.writeRowEvent({ kind: 'goal', id: row.id, patch }, event, publish);
   if (!approved.ok) throw approved.error;
 };

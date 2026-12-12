@@ -6,7 +6,6 @@ import { err, ok, type Result } from '../core/result.js';
 import type { Plan } from '../core/goal.js';
 import { emptyCheckpoint, type Report } from '../workers/report.js';
 import { bootFront, type Booted, type BootOptions } from '../harness/boot.js';
-import { GOAL_ASK } from '../harness/goal-check.js';
 import type { Rung } from '../harness/ladder.js';
 import { detectAuth, NOTHING_SIGNED_IN, type AuthStatus } from '../providers/auth.js';
 import { createBus } from '../core/events.js';
@@ -153,25 +152,17 @@ export const stopsRefused = (b: Pick<Booted, 'bus' | 'asker'>): void => {
   });
 };
 
-/** **The goal judge, scripted** (S248): a goal ends done only once a reviewer model finds its own word kept
- *  (`goal-check.ts`), and a scripted goal has no model to ask, as it has none to work. It finds every goal met, for
- *  an eval whose subject is where a goal ends rather than that judgment (E29, E47); any other supervisor call it
- *  refuses, so the spec stays the floor it is with no rung at all. */
-export const GOAL_MET: Rung = { name: 'scripted:goal-judge', ask: (prompt) => Promise.resolve(prompt.includes(GOAL_ASK) ? ok('{"verdict":"met","gap":"The scripted work meets this goal."}') : err('the scripted judge judges only a goal')) };
-
-/** A scripted harness whose planner always answers with this plan, and whose review loop is off: the goal evals
- *  are about the plan and the graph, and the review loop has an eval of its own (E27). A scripted `supervisor` (the goal
- *  judge, `GOAL_MET`) answers only on the old way, so it is said off at boot: with own calls on, the default since the
- *  owner's decision 1 (2026-11-16), a boot has no rungs (`boot.ts rungs`) and a worker checks the goal (E29, E47 red on
- *  main's full CI, 2026-11-17: the scripted worker wrote on the goal check's read-only branch, and the goal waited). */
-export const bootPlanned = async (repo: string, adapters: readonly WorkerAdapter[], plan: Plan, supervisor: readonly Rung[] = []): Promise<Booted> => {
-  const b = await mustBoot({ cwd: repo, db: ':memory:', workers: 'cold', adapters, preferred: null, auth: NO_AUTH, planner: () => Promise.resolve(ok(plan)), supervisor, ...(supervisor.length === 0 ? {} : { ownCalls: 'off' as const }) });
+/** A scripted harness whose review loop is off: the goal evals are about the plan the chat listed and the graph, and
+ *  the review loop has an eval of its own (E27). */
+export const bootPlanned = async (repo: string, adapters: readonly WorkerAdapter[]): Promise<Booted> => {
+  const b = await mustBoot({ cwd: repo, db: ':memory:', workers: 'cold', adapters, preferred: null, auth: NO_AUTH });
   await b.tasks.setReviewMode('off');
   return b;
 };
 
-/** Drive one goal to its report: approve the plan card, note every milestone in order, resolve when it reports. */
-export const playGoal = async (b: Booted, line: string): Promise<readonly string[]> => {
+/** Drive one goal of `plan`'s pieces to its report: approve the plan card, note every milestone in order, resolve when
+ *  it reports. */
+export const playGoal = async (b: Booted, line: string, plan: Plan): Promise<readonly string[]> => {
   const seen: string[] = [];
   const reported = new Promise<void>((resolve) => {
     b.bus.subscribe((e) => {
@@ -182,7 +173,7 @@ export const playGoal = async (b: Booted, line: string): Promise<readonly string
       if (e.type === 'goal.done' || e.type === 'goal.waiting') resolve();
     });
   });
-  approvedGoal(b, line);
+  approvedGoal(b, line, plan);
   await reported;
   return seen;
 };
@@ -287,12 +278,13 @@ export const stoppableWorker = (send: (stopped: Promise<void>, o: SpawnOptions, 
   },
 });
 
-/** A goal planned on `b` with its plan card — and every other question — answered yes as it goes up: its id. */
-export const approvedGoal = (b: Booted, line: string): string => {
+/** A goal of `plan`'s pieces filed on `b` with its plan card — and every other question — answered yes as it goes up:
+ *  its id. */
+export const approvedGoal = (b: Booted, line: string, plan: Plan): string => {
   b.bus.subscribe((e) => {
     if (e.type === 'question.asked') b.asker.answer(e.questionId, 'y');
   });
-  const planned = b.tasks.plan(line);
+  const planned = b.tasks.plan(line, plan);
   return planned.ok ? planned.value.goalId : '';
 };
 

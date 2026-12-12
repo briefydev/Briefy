@@ -209,7 +209,7 @@ export const taskWatch = (o: { readonly store: Store; readonly limits: () => Pic
 /** Point at work already filed instead of asking for the same remainder to be planned again. */
 const capNext = (store: Store, id: string): string => {
   const next = taskRows(store).filter((r) => carriesOn(r) === id);
-  if (next.length === 0) return 'Split it instead: /plan what is left of it, as smaller tasks that each start fresh';
+  if (next.length === 0) return 'Split it instead: delegate what is left of it as smaller tasks that each start fresh';
   return `Its remaining work is already filed: ${next.map((r) => `#${r.id} (${r.state === 'queued' || r.state === 'paused' ? '/resume' : '/report'} ${r.id})`).join(', ')}`;
 };
 

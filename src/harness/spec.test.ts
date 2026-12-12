@@ -12,14 +12,14 @@ import { bootHarness, freshStore } from './fixture.js';
 import { createCurator } from '../memory/curator.js';
 import { landedTask } from '../memory/fixture.js';
 import { dismissFinding } from './dismiss.js';
-import type { Once } from './planner.js';
+import type { Once } from './answerer.js';
 import { createCompiler, expandSpec, specInput, type Compiler } from './spec-expand.js';
 import { createBeside } from './spec-beside.js';
 import { briefOf } from '../core/goal.js';
 import { briefLine, compileIntent, parseBriefLine, type Mode } from '../core/intent.js';
 import type { Rung } from './ladder.js';
 import { arbiterOn, type Size } from './arbiter.js';
-import { floorSpec, GOAL_DOCS, NOTES_ARE, parseSpec, readersBrief, readersSpec, renderSpec, reviewedSpec, splitSpec, withSpec, workerLine, type Spec } from './spec.js';
+import { floorSpec, NOTES_ARE, parseSpec, readersBrief, readersSpec, renderSpec, reviewedSpec, splitSpec, withSpec, workerLine, type Spec } from './spec.js';
 import * as checks from './checks.js';
 import * as paths from './spec-paths.js';
 import type { TestsMode } from './tests-mode.js';
@@ -624,15 +624,6 @@ describe('the omission list', () => {
     expect(specs.map((s) => s?.omissions.some((a) => a.shall === owner))).toEqual([true, false, false]);
     expect(specs.map((s) => s?.notes.some((n) => n.includes(lesson)))).toEqual([true, false, false]);
     h.store.close();
-  });
-
-  // Task row 37: every page task of one goal took "one line of the docs", and their READMEs conflicted on landing.
-  it('leaves a goal’s shared docs to the goal: the docs out of scope, said why', () => {
-    const line = { line: 'build the users page and say so in the README', mode: 'implement', size: 'large', doneWhen: [], checks: [], feedback: [], lessons: [] } as const;
-    const alone = floorSpec(line);
-    const sibling = floorSpec({ ...line, inGoal: true });
-    expect([alone.outOfScope, alone.omissions, sibling.omissions]).toEqual([[], [], []]);
-    expect(renderSpec(sibling)).toContain(`Out of scope: ${GOAL_DOCS}`);
   });
 
   // Decision 26 (2026-11-16): on the 16 November bench the docs line alone sent workers hunting for docs to edit, 23

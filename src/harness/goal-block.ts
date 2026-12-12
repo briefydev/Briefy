@@ -111,8 +111,8 @@ const refusedBy = (store: Pick<Store, 'recent'>, goal: GoalRow, taskId: string):
   return checksLine(red);
 };
 
-/** **A task stopped at its cap is carried on, never resumed** (Dependable, part 15, 2026-10-28): each task the planner
- *  files for what it left opens a line of its brief with this and the task's id, and starts from that task's branch,
+/** **A task stopped at its cap is carried on, never resumed** (Dependable, part 15, 2026-10-28): the task filed for what
+ *  it left opens a line of its brief with this and the task's id, and starts from that task's branch,
  *  which holds its commits (`goal-planning.ts handOn`). Read off the brief, as `FIX_MARKER` is, so a restart reads it too. */
 export const CARRIES_ON = 'Carries on task #';
 const CARRIER = new RegExp(`^${CARRIES_ON}(\\d+)\\b`, 'mu');
@@ -123,20 +123,7 @@ export const carriesOn = (row: Pick<TaskRow, 'brief'>): string | null => CARRIER
 /** Whether what this task left is filed already: a row of its goal carries it on. */
 export const handedOn = (rows: readonly TaskRow[], id: string): boolean => rows.some((r) => carriesOn(r) === id);
 
-/** What the goal judge reads of a part handed on (`goal-check.ts heldFor`): the line it was filed with — a brief is only
- *  ever added to, so its first line is that — beside each carrier's, so the judge compares what was asked of the part
- *  with what took it over. No words for a part nothing carries on. */
-const CARRIED_LINE_CHARS = 120;
-const lineHeld = (r: Pick<TaskRow, 'brief'>): string => `“${clip(r.brief.split('\n')[0] ?? '', CARRIED_LINE_CHARS)}”`;
-export const carriedHeld = (r: Pick<TaskRow, 'id' | 'brief'>, rows: readonly TaskRow[]): readonly string[] => {
-  const by = rows.filter((c) => carriesOn(c) === r.id);
-  return by.length === 0 ? [] : [`filed as ${lineHeld(r)}, its rest carried on by ${by.map((c) => `#${c.id} ${lineHeld(c)}`).join(', ')}`];
-};
-
-/** Whether this task carries on another's rest: one stopped at its cap again is never filed again whole (`handOn`). */
-export const carrier = (row: Pick<TaskRow, 'brief'>): boolean => carriesOn(row) !== null;
-
-/** How a capped task's own line, filed again whole where the planner gave nothing smaller, says so (`handOn`). */
+/** How a capped task's rest, filed as one task whose worker plans it, says so (`handOn`): it is never handed on again. */
 export const CARRIES_WHOLE = 'this one task carries on the whole of it';
 
 /** How many hand-ons this row's work came down: the tasks it carries on, up the chain. */

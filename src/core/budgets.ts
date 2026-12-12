@@ -1,5 +1,4 @@
 // Every number a gate compares against lives here (R8), named after the rule it enforces.
-import { approxTokens } from './tokens.js';
 
 export const LATENCY = {
   overheadMs: 30, // R1: keypress → request sent
@@ -33,19 +32,10 @@ export const FRONT = {
   linesWaiting: 16,
 } as const;
 
-/** Goals (A1): one shallow planner call, one card, then git and the verifier do the rest. */
+/** Goals (A1): the chat files the linked tasks, one card, then git and the verifier do the rest. */
 export const PLAN = {
   maxTasks: 8, // a plan longer than this is a backlog, not a plan you can read on one card
-  // The planner's only call: a schema, never prose. 900 held a plan of lines; task row 62 (2026-10-04) asks each task for
-  // its `files` too. The owner's largest plan (g4, 6 tasks) is ~2,360 chars of schema, ~670 tokens at 3.5 chars a token;
-  // g10's file lists add ~80-100 chars a task, and paths tokenize nearer 3 — past 900 on g4 alone. Where the call has
-  // no room to reason (no thinking, or effort none: the providers' own `room`) this is the hard cap, and an answer cut
-  // inside its JSON is no plan at all: 8 tasks at g4's size with files is ~1,150. S200 (2026-10-17) asks each task to
-  // carry the goal's findings and quotes word for word, ~250-300 tokens a task: 8 of them with files is ~3,500.
-  maxOutputTokens: 4000,
-  attempts: 2, // one repair round when the answer is not the schema, then the deterministic fallback
   predecessorChars: 400, handoffChars: 1200, handoffFiles: 12, // a clipped task line; what a dependent is handed of each predecessor (summary + decisions: #4868's were ~800 chars, lost at 400; then its commit and up to 12 paths): <=7 x ~1.7k chars, ~3.4k tokens worst
-  boardLines: 6, // running tasks the planner is shown, so it does not plan work that is already moving
 } as const;
 
 /** The review loop: one fix round on the newest tip, then what stands is a note and the work goes on. */
@@ -116,15 +106,8 @@ export const ARBITER = {
  *  cached (`freshTokens`, `hitRate`); each kind gets a budget under that, and an input over its budget is an error,
  *  never cut to fit. answerer: the question, its options, the brief, the trace and what memory recalled · judge: the
  *  owner's line and the one call · arbiter: the line, the failing tails, the report and the decisions · spec: the
- *  line, the mode and the card, sent whole · planner: the goal, the board, the repo map and the card.
- *  Goal completion has its own capped base plus room per task: compact proof first, raw evidence cut explicitly. */
-export const ASIDE_INPUT = { freshTokens: 5000, hitRate: 0.8, answerer: 4000, judge: 2000, arbiter: 4000, spec: 5000, planner: 5000, goal: { base: 5000, perTask: 1000, cap: 32_000 } } as const;
-
-/** Stable rules and context get their measured room, and so do the goal's own words — its line, an investigation it
- *  carries (S249), and the owner's — sent whole however long; the other changing inputs keep the fixed allowance.
- *  g166 (2026-10-28): a 5,294-token brief was over the allowance on its own, and its /resume could never plan it.
- *  The shared goal cap bounds the whole input; the assembler refuses overflow intact. */
-export const plannerInputBudget = (stable: string, own = ''): number => Math.min(ASIDE_INPUT.goal.cap, approxTokens(stable) + ASIDE_INPUT.planner + approxTokens(own));
+ *  line, the mode and the card, sent whole. */
+export const ASIDE_INPUT = { freshTokens: 5000, hitRate: 0.8, answerer: 4000, judge: 2000, arbiter: 4000, spec: 5000 } as const;
 
 /** Workers (R15, §7): rotate before the window fills; a warm spare per adapter hides the boot. */
 export const WORKER = {

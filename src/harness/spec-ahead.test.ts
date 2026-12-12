@@ -9,7 +9,7 @@ import { SPEC_ROW } from '../core/words.js';
 import { fixtureRepo, until } from '../workers/fixture.js';
 import { arbiterOn } from './arbiter.js';
 import { bootHarness } from './fixture.js';
-import type { Once } from './planner.js';
+import type { Once } from './answerer.js';
 import { createCompiler } from './spec-expand.js';
 import { parseSpec } from './spec.js';
 import { DEFAULT_CONFIG, ownCallsKept } from '../core/config.js';

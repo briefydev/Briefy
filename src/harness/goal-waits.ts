@@ -21,7 +21,7 @@ import { reportIn } from '../workers/report.js';
 
 const PREDECESSORS = 'Already done for this goal:';
 /** Where a goal's task hands files on to the next (`scratch.ts GOAL_FILES`), said in every brief of a goal's task. */
-export const GOAL_FILES_LINE = `Goal files: what a later task of this goal needs from you that is not for the repo (frame dumps, renders, fixtures) goes in $${GOAL_FILES}, kept until the goal ends; your $TMPDIR is gone when you finish. An earlier task's files are there.`;
+const GOAL_FILES_LINE = `Goal files: what a later task of this goal needs from you that is not for the repo (frame dumps, renders, fixtures) goes in $${GOAL_FILES}, kept until the goal ends; your $TMPDIR is gone when you finish. An earlier task's files are there.`;
 
 /** One finished predecessor as a dependent reads it: its summary and the decisions its report made (actions carry
  *  implicit decisions, and a summary cut at 400 lost them), then references, not prose: its branch, the commit it

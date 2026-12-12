@@ -54,8 +54,8 @@ cd your-project && briefy
 
 1. **Choose who answers you.** The first open asks once. <kbd>Enter</kbd> then runs a one-minute dry run: one whole
    task on a throwaway repository, free, with nothing of yours touched. <kbd>Esc</kbd> skips it; `/tour` runs it again.
-2. **Type what you want**, in your own words: `add rate limiting to the upload route`. `/plan <line>` plans it into
-   tasks and shows the plan.
+2. **Type what you want**, in your own words: `add rate limiting to the upload route`. One piece of work runs as one
+   task. For several, the chat lists them as linked tasks on one goal and shows you the list first.
 3. **Watch it work.** Workers are on the left, the chat is in the middle, and the board is on the right: **Needs
    you**, **Working**, **Landing**, **Pull requests**, **Done today**.
 4. **Land it.** `/diff 3` reads task #3, `/merge 3` merges it, and `/pr 3` opens a pull request (needs `gh`).
@@ -102,7 +102,7 @@ want first. [The guide](docs/guide.md#uninstall) covers `briefy lid off`, the br
    `/checks` shows them. A repository with none has no gate, and the task says so.
 5. **Review.** Another model reads the diff. A must-fix goes back to the worker: one repair runs unasked, then
    Briefy asks you. A change sized trivial gets no review, and a model family with only one model reviews itself.
-6. **Land.** Planned work is judged once more against what you asked and lands as one branch: by Briefy on
+6. **Land.** A goal finishes on its tasks' own checks and its branch's, and lands as one branch: by Briefy on
    full-auto, or by your `/merge` or `/pr`.
 
 While a task runs, `/tell 3 <words>` steers it, `/pause 3` and `/resume 3` hold and continue it, and `/kill 3` stops it.

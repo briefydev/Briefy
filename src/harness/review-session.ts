@@ -15,7 +15,6 @@ import { pinsAsked } from './mutants.js';
 import { settledScope } from './answers.js';
 import { FILE_SCOPE_RULE, scopeRules } from './spec-paths.js';
 import { recordedRepair } from './landing.js';
-import { isDocsTask } from './goal-docs.js';
 import { shutFor } from './goal-waits.js';
 import { announceFiled, nameFiled } from './review-name.js';
 import { LEFT_BEHIND, pendingJob, SHORT_REVIEW, type JobInput, type ShortJobRequest } from '../memory/short-jobs.js';
@@ -29,7 +28,7 @@ import { CLEAN_CHECK_ASK } from '../workers/review-check.js';
 import { ownsWork } from './work-owner.js';
 import { pausedBy } from './legs.js';
 import { fileChild } from './accounting-parent.js';
-import { notesOf, reportOf, type ReviewAnswer } from './review-output.js';
+import { notesOf, type ReviewAnswer } from './review-output.js';
 import { REQUESTED_GUARD_RULE } from './severity.js';
 export { findingsWithCheck, reportOf, reviewerOutput, reviewerResult } from './review-output.js';
 export { independentReviewAssignments } from './worker-answer.js';
@@ -205,10 +204,9 @@ export const refusedReview = (store: Store, event: Stamped): { readonly of: stri
 };
 
 /** **The work a review reads** (`review.ts`): an implement task with a branch, asked for by the developer — never a
- *  review, never a fix a review asked for or a merge resolved between reviewed work (`recordedRepair`), never a docs pass
- *  that changed nothing (S225). A goal's take asks a verdict of these alone (`dispose-goal.ts`); the rest are vouched
- *  for by the goal's own checks and judgment. */
-export const reviewable = (store: Pick<Store, 'events'>, row: TaskRow): boolean => row.reviewOf === null && asMode(row.mode) === 'implement' && row.branch !== null && !recordedRepair(store, row) && !(isDocsTask(row.brief) && reportOf(row)?.changes.length === 0);
+ *  review, never a fix a review asked for or a merge resolved between reviewed work (`recordedRepair`). A goal's take asks
+ *  a verdict of these alone (`dispose-goal.ts`); the rest are vouched for by the goal's own checks. */
+export const reviewable = (store: Pick<Store, 'events'>, row: TaskRow): boolean => row.reviewOf === null && asMode(row.mode) === 'implement' && row.branch !== null && !recordedRepair(store, row);
 
 /** **A short reviewer job never outlives the daemon that asked it**: its caller waited in that daemon, so a job a worker
  *  had — paused for an update or cut by a restart — is ended, never resumed, and the reviews they were for are asked again

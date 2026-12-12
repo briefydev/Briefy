@@ -29,7 +29,7 @@ import { realDirIn } from '../core/files.js';
 import { readPreview } from './preview.js'; import { imageHandlers } from './task-image.js';
 import { buildStamp } from './install.js';
 import { goalAsks, readyGoals } from './goal-report.js';
-import { cancelParams, STOP_NAMES_TURN, cockpitSizes, frameParams, answerParams, cardParams, dismissParams, forgetParams, frontParams, goalParams, grantParams, hunkParams, keysParams, memoryParams, pinParams, readParams, renewUndoParams, repoPathParams, restoreParams, planParams, profileParams, reviewParams, resizeParams, rulesParams, screenParams, tailParams, taskParams, taskEventsParams, TASK_EVENT_LIMIT, timelineParams, TIMELINE_EVENTS, REPLAYED_EVENTS, tellParams, turnParams, joinParams, whyParams } from '../core/rpc.js';
+import { cancelParams, STOP_NAMES_TURN, cockpitSizes, frameParams, answerParams, cardParams, dismissParams, forgetParams, frontParams, goalParams, grantParams, hunkParams, keysParams, memoryParams, pinParams, readParams, renewUndoParams, repoPathParams, restoreParams, profileParams, reviewParams, resizeParams, rulesParams, screenParams, tailParams, taskParams, taskEventsParams, TASK_EVENT_LIMIT, timelineParams, TIMELINE_EVENTS, REPLAYED_EVENTS, tellParams, turnParams, joinParams, whyParams } from '../core/rpc.js';
 import { err, mapErr, ok, type Result } from '../core/result.js';
 import { screenTail } from './screen.js';
 import type { Booted } from './boot.js';
@@ -119,11 +119,6 @@ const handlers = new Map<string, Handler>([['front.tools', frontToolsHandler(b)]
   // The board beside the Briefy tab reads this repo's pull requests (2026-09-24); read-only, the watch's own rows.
   handlers.set('prs.list', () => Promise.resolve(mapErr(shownPrs(store, b.repo), (e) => e.message)));
   handlers.set('goals.list', () => Promise.resolve(mapErr(store.goals(), (e) => e.message)));
-  handlers.set('goal.plan', (params) => {
-    const p = planParams.safeParse(params);
-    if (!p.success) return Promise.resolve(err('goal.plan needs {line}'));
-    const planned = b.tasks.plan(p.data.line); return Promise.resolve(planned.ok ? ok(planned.value.ack) : planned);
-  });
   // The same re-check `/recheck gN` makes (S151/S178): a failed goal's own checks again, nothing new filed.
   handlers.set('goal.recheck', taking(goalParams, 'goal.recheck needs {goalId}', (p) => b.tasks.recheck(p.goalId)));
   // Only the turn the person saw stops (front-door E2): ten ^C on 2026-10-27 each stopped whichever line had just begun.

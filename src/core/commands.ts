@@ -53,7 +53,6 @@ export const COMMANDS: readonly Command[] = [
   { name: '/race', args: '<line>', help: 'Run the same work on every worker model', more: 'All run at once. The best result, by evidence, goes out.' , group: 'work' },
   { name: '/every', args: '[when line]', help: 'Run a line on a schedule', more: 'Times: night, hour, week, day 06:30, monday 09:00. At that time the line runs as if you typed it. Alone, it lists the schedules.' , group: 'work' },
   // task
-  { name: '/plan', args: '<line>', help: 'Plan your request into tasks before anything runs' , group: 'task' },
   { name: '/resume', args: '<id> [what holds]', help: 'Continue paused or failed work', more: 'It continues from its last checkpoint. With words, it continues with them settled. For planned work, it continues what you paused.' , group: 'task', taskArg: 0 },
   { name: '/tell', args: '<task> <words>', help: 'Send a message to a running task', more: 'The task reads it at its next checkpoint. An agent CLI you drive that is at rest takes your words as its next prompt and opens again on its session. With no words, Briefy sends your last request. Sent to planned work (/tell g3 …), it is kept as your word for every later task of it.' , group: 'task' },
   { name: '/pause', args: '<id>', help: 'Pause a task at its next checkpoint', more: 'A queued task does not start until you /resume it. For planned work, its queued tasks wait too.' , group: 'task', taskArg: 0 },
