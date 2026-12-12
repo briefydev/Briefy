@@ -69,7 +69,7 @@ const stuckLine = (root: TaskRow, h: History): readonly string[] => {
 export const repairLine = (row: TaskRow, h: History, cap: number): readonly string[] =>
   h.rounds.length <= cap && h.rounds.at(-1)?.decisionRequired === true ? stuckLine(row, h) : [];
 /** The chain's rows: the work, its fixes, and every review of either. */
-export const chainOf = (store: Store, row: TaskRow): readonly string[] => {
+const chainOf = (store: Store, row: TaskRow): readonly string[] => {
   const ids = new Set([row.id, ...fixesIn(taskRows(store), row.id).map((r) => r.id)]);
   for (const r of taskRows(store)) if (r.reviewOf !== null && ids.has(r.reviewOf)) ids.add(r.id);
   return [...ids];
