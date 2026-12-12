@@ -758,7 +758,8 @@ describe('the reviewer’s request', () => {
     expect(started).toHaveLength(1);
     expect(started[0]).toContain(REVIEW_REQUEST);
     expect(started[0]).toContain('Interface: addTodo(text: string): Todo');
-    expect(h.seen.filter((e) => e.type === 'task.created').map((e) => 'start' in e)).toEqual([false]);
+    // A review row keeps where it starts across a restart (`review-session.ts keepStart`).
+    expect(h.seen.filter((e) => e.type === 'task.created').map((e) => 'start' in e)).toEqual([true]);
   });
 
   // Plan review S2: a shrink the report accounted for, or assertions rewritten, passes the verifier; the reviewer is told.
@@ -863,9 +864,15 @@ describe('how much review a finished task is worth: the judge’s call for a tri
     const started: string[] = [];
     return { h, started, review: reviewing(h, started, { effort }) };
   };
+  /** These cases have no repo to measure, so the judge's word is the depth: a session, the review they are about. The
+   *  loop reads the diff before it asks, so the case waits for it to finish (`idle`). */
+  const toSession = (h: ReturnType<typeof bootHarness>, started: string[]): { readonly review: Review; readonly idle: (id: string) => boolean } => {
+    const review = reviewing(h, started, { judge: judgeSaying({ depth: 'session' }).judge });
+    return { review, idle: (id) => !review.reviewing(id) };
+  };
 
   /** `before`: what a case writes on the task between its filing and its end — what its checks kept, the owner's words. */
-  const done = async (h: ReturnType<typeof bootHarness>, brief: string, paths: readonly string[] = ['README.md'], { before, ...patch }: TaskPatch & { readonly before?: (id: string) => void } = {}): Promise<string> => {
+  const done = async (h: ReturnType<typeof bootHarness>, brief: string, paths: readonly string[] = ['README.md'], { before, idle, ...patch }: TaskPatch & { readonly before?: (id: string) => void; readonly idle?: (id: string) => boolean } = {}): Promise<string> => {
     const id = filedTask(h, brief, { branch: 'briefy/task-1', base: 'abc123', state: 'done', summary: 'done: added it', report: reportJson(paths), ...patch });
     before?.(id);
     // These depth-policy cases have no repository; supply the changed paths at the Git boundary.
@@ -873,6 +880,7 @@ describe('how much review a finished task is worth: the judge’s call for a tri
     try {
       h.bus.emit({ type: 'task.done', taskId: id, summary: 'done: added it', confidence: 1, workerId: 'w', kept: { facts: 0, decisions: 0 }, branch: 'briefy/task-1', firstDone: false, reviewOf: null });
       await settled();
+      if (idle !== undefined) expect(await until(() => idle(id), 10_000)).toBe(true);
     } finally { changed.mockRestore(); }
     return id;
   };
@@ -915,15 +923,15 @@ describe('how much review a finished task is worth: the judge’s call for a tri
     { how: 'opens with it', brief: REPAIR_WORDS, patch: {} },
     { how: 'opens with it inside a goal', brief: REPAIR_WORDS, patch: { goalId: 'g1', dependsOn: '["9"]' } },
   ])('reviews ordinary work whose request $how', async ({ brief, patch }) => {
-    const { h, started, review } = preflight('high');
+    const h = bootHarness(), started: string[] = [], { review, idle } = toSession(h, started);
     expect(h.store.addGoal('soak it').ok).toBe(true);
-    const id = await done(h, brief, ['README.md'], patch);
+    const id = await done(h, brief, ['README.md'], { ...patch, idle });
     review.stop();
     expect([started.length, taskRows(h.store).filter((r) => r.reviewOf === id).length]).toEqual([1, 1]);
   });
 
   it('a merge repair its goal recorded is not reviewed, and another task of that goal is not taken for it', async () => {
-    const h = recordedHarness(), started: string[] = [], review = reviewing(h, started, { effort: 'high' });
+    const h = recordedHarness(), started: string[] = [], { review, idle } = toSession(h, started);
     expect(h.store.addGoal('soak it').ok).toBe(true);
     const work = filedTask(h, 'make soak', { goalId: 'g1' });
     h.bus.emit({ type: 'goal.landed', goalId: 'g1', taskId: work, outcome: 'conflict', detail: 'soak.ts', fixTaskId: String(Number(work) + 1) });
@@ -931,32 +939,13 @@ describe('how much review a finished task is worth: the judge’s call for a tri
     const repair = await done(h, REPAIR_WORDS, ['soak.ts'], patch);
     // It ends unread by its kind, said so (the first-time walk, 2026-11-28: its news waited ten minutes on silence).
     expect([started.length, unreviewed(h).map((e) => [e.taskId, e.why])]).toEqual([0, [[repair, 'kind']]]);
-    const other = await done(h, REPAIR_WORDS, ['soak.ts'], patch);
+    const other = await done(h, REPAIR_WORDS, ['soak.ts'], { ...patch, idle });
     review.stop();
     expect([started.length, taskRows(h.store).filter((r) => r.reviewOf === other).length]).toEqual([1, 1]);
   });
 
   /** What a trivial task's row says of its review: none was made, and why. */
   const trivialSaid = (id: string): string => `review: none · not reviewed: the task was sized as trivial, and a trivial change gets no review — /review ${id} reads it anyway`;
-  it('none: nothing is filed, and the row says so — the same ending `/review off` gives a task', async () => {
-    const h = bootHarness();
-    const { judge, asked } = judgeSaying({ depth: 'none' });
-    const started: string[] = [];
-    const review = reviewing(h, started, { judge });
-    const id = await done(h, withSpec('add a line to the README', { ...SPEC, size: 'trivial' }));
-    review.stop();
-    expect(started).toEqual([]);
-    const row = h.store.task(id);
-    if (!row.ok || row.value === null) throw new Error('missing reviewed task');
-    expect(asked.depth).toEqual([{ line: 'add a line to the README', size: 'trivial', summary: 'done: added it', changed: ['README.md'], bill: { taskId: id, taskAt: row.value.at, role: 'review-depth' } }]);
-    const said = h.seen.find((e) => e.type === 'task.alert');
-    expect(said?.type === 'task.alert' && said.kind).toBe('declared');
-    expect(said?.type === 'task.alert' && said.detail).toBe(trivialSaid(id));
-    // **And it is an ending, not a silence** (row 5, second half). Nothing was listening for it, so under
-    // full-auto a waived review was neither taken nor mentioned — the drive's own task #3.
-    expect(unreviewed(h)).toMatchObject([{ taskId: id, why: 'waived' }]);
-  });
-
   // With own calls on — the default — a trivial task took this ending with no word on its row at all.
   it('a trivial task with own calls on says on its row that it was not reviewed, and why', async () => {
     const h = bootHarness();
@@ -985,35 +974,6 @@ describe('how much review a finished task is worth: the judge’s call for a tri
       expect({ started: started.length, waived: unreviewed(h).length, said: h.seen.flatMap((e) => (e.type === 'task.alert' && e.taskId === id && e.detail.startsWith('review:') ? [e.detail] : [])), leads: order.every((at, i) => at >= 0 && at > (order[i - 1] ?? -1)) })
         .toEqual({ started: 1, waived: 0, said: ['review: full · it made a film — a reviewer checks what Briefy measured of it against what was asked'], leads: true });
     } finally { review.stop(); }
-  });
-
-  it('session: where the judge still decides — a trivial change — today’s reviewer session, filed as before', async () => {
-    const h = bootHarness();
-    const { judge } = judgeSaying({ depth: 'session' });
-    const started: string[] = [];
-    const review = reviewing(h, started, { judge });
-    await done(h, withSpec('add a line to the README', { ...SPEC, size: 'trivial' }));
-    review.stop();
-    expect(started.map((brief) => brief.includes(REVIEW_REQUEST))).toEqual([true]);
-  });
-
-  // The effort dial (2026-09-25): the word speaks before the judge — `high` is the full session whatever the judge
-  // would say, `low` never waits on the judge's call.
-  it('the effort dial: high files a session over a judge that would say none, low never asks the judge', async () => {
-    const high = bootHarness();
-    const saysNone = judgeSaying({ depth: 'none' });
-    const onHigh: string[] = [];
-    const reviewHigh = reviewing(high, onHigh, { judge: saysNone.judge, effort: 'high' });
-    await done(high, BRIEF);
-    reviewHigh.stop();
-    expect(onHigh.map((brief) => brief.includes(REVIEW_REQUEST))).toEqual([true]);
-    expect(saysNone.asked.depth).toEqual([]);
-    const low = bootHarness();
-    const saysSession = judgeSaying({ depth: 'session' });
-    const reviewLow = reviewing(low, [], { judge: saysSession.judge, effort: 'low' });
-    await done(low, BRIEF);
-    reviewLow.stop();
-    expect(saysSession.asked.depth).toEqual([]);
   });
 
   it('is not asked at all with the review dial off', async () => {

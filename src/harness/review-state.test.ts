@@ -14,6 +14,7 @@ import { ASKED_AGAIN, SHORT_REVIEW } from '../memory/short-jobs.js';
 import { captureReviewInput } from './clean-review.js';
 import { atReviewedHead } from './review-state.js';
 import { emptyReport } from '../workers/report.js';
+import { SMALL_CHANGE_LINES } from './review-size.js';
 
 afterEach(() => { vi.restoreAllMocks(); });
 const FOUND = { path: 'src/a.ts', line: 1, severity: 'must-fix', claim: 'standing blocker' };
@@ -131,7 +132,8 @@ describe('immutable review verdicts', () => {
   it.each(['decision', 'one-call', 'conclude'] as const)('reconsiders a changed head completed during a held %s', async (road) => {
     const h = bootHarness();
     let head = reviewRef('reviewed-head');
-    let effort: 'high' | 'low' = 'high';
+    // The change's size picks the road (`review-size.ts depthOf`): past the quick read's lines a session, within them one call.
+    let lines = SMALL_CHANGE_LINES + 1;
     let holdHead = false;
     const entered = Promise.withResolvers<undefined>();
     const release = Promise.withResolvers<undefined>();
@@ -146,7 +148,7 @@ describe('immutable review verdicts', () => {
       return release.promise.then(() => ok(`${road === 'decision' ? read : head}\n`));
     });
     vi.spyOn(branchDiff, 'diffRead').mockImplementation(() => Promise.resolve(ok({
-      text: '+new work', files: [], shown: 0, base: reviewRef('base'), head,
+      text: '+new work', files: [{ file: 'src/a.ts', added: lines, removed: 0 }], shown: 1, base: reviewRef('base'), head,
     })));
     const target = filedTask(h, 'resolve the merge conflicts', {
       branch: 'resolution-ref', base: reviewRef('base'), adapter: 'writer-cli', model: 'model-a',
@@ -154,7 +156,7 @@ describe('immutable review verdicts', () => {
     const started: string[] = [];
     const loop = createReview({
       store: h.store, bus: h.bus, repo: '/r', saved: 'on', save: () => Promise.resolve(),
-      effort: () => effort, reviewerFor: () => 'review-cli:model-b',
+      reviewerFor: () => 'review-cli:model-b',
       // The one call is a short reviewer job, held as its worker would hold it; the sessions are the case's own to end.
       start: (id, line) => {
         if (!line.includes(SHORT_REVIEW)) { started.push(id); return; }
@@ -184,7 +186,7 @@ describe('immutable review verdicts', () => {
         reportDone(h, target);
       } else {
         head = reviewRef('intermediate-head');
-        effort = road === 'one-call' ? 'low' : 'high';
+        lines = road === 'one-call' ? 1 : SMALL_CHANGE_LINES + 1;
         reportDone(h, target);
         if (road === 'conclude') {
           await idle(loop, target);
@@ -195,7 +197,7 @@ describe('immutable review verdicts', () => {
       await entered.promise;
       expect(loop.reviewing(target)).toBe(true);
       head = reviewRef('latest-head');
-      effort = 'high';
+      lines = SMALL_CHANGE_LINES + 1;
       reportDone(h, target);
       reportDone(h, target);
       release.resolve(undefined);
