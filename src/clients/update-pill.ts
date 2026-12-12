@@ -6,6 +6,7 @@
 import { newer, notesOf, outOf, type UpdateShown } from '../core/update-check.js';
 import { UPDATE_SAID } from '../harness/safe-update.js';
 import type { NoticeDeps } from '../harness/update-notice.js';
+import { err, ok, type Result } from '../core/result.js';
 
 /** The config and this copy's version as the notice takes them, and: */
 export type PillDeps = Pick<NoticeDeps, 'config' | 'save' | 'version'> & {
@@ -26,6 +27,16 @@ export type UpdatePill = {
   readonly settle: () => void;
   /** `/update`: the release asked now — unless an update is already on its way — and where it stands, in words. */
   readonly answer: () => Promise<string>;
+  /** `/update automatic|notify|off` (the settings dialog's Updates row, 2026-12-12): what a new version does, kept
+   *  through the daemon's live config, so the daily check's own write of `update` cannot put it back. */
+  readonly choose: (word: string) => Promise<Result<string, string>>;
+};
+
+/** Each word, as `update.check` and `update.auto`, and said back. */
+const UPDATE_WORDS: Readonly<Record<string, { readonly check: boolean; readonly auto?: boolean; readonly said: string }>> = {
+  automatic: { check: true, auto: true, said: 'updates: automatic · a new version installs itself, and Briefy restarts once agents are between turns' },
+  notify: { check: true, auto: false, said: 'updates: notify only · a notice shows when a new version is out · /update installs it' },
+  off: { check: false, said: 'updates: off · Briefy never checks · /update still checks when you ask' },
 };
 
 /** How long the daemon says the version it came up on: long enough for the window that reloaded onto it to show it,
@@ -79,6 +90,13 @@ export const startUpdatePill = (d: PillDeps): UpdatePill => {
     if (!d.config().update.check) return `briefy ${version} · update checks are off (update.check in the config)`;
     return miss === '' ? `briefy ${version} is the latest · what's new: ${notesOf(version)}` : `briefy ${version} · the release did not answer: ${miss}`;
   };
-  running = { shown, phase, settle, answer };
+  const choose = async (word: string): Promise<Result<string, string>> => {
+    const w = UPDATE_WORDS[word];
+    if (w === undefined) return err(`usage: /update ${Object.keys(UPDATE_WORDS).join('|')}`);
+    await d.save({ update: { ...d.config().update, check: w.check, ...(w.auto === undefined ? {} : { auto: w.auto }) } });
+    settle();
+    return ok(w.said);
+  };
+  running = { shown, phase, settle, answer, choose };
   return running;
 };

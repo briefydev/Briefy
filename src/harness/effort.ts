@@ -119,11 +119,11 @@ export const fastWordOf = (kept: string): string => (kept === FAST_YES || kept =
 
 /** What each word buys, in the owner's own terms: `/effort` says them all, the settings dialog the one you are on. */
 export const EFFORT_SAID: Readonly<Record<Effort, string>> = {
-  low: 'fastest (quick review, lighter thinking)',
-  medium: 'quick where small, careful where big',
-  high: 'full review, hard thinking',
-  xhigh: 'full review, harder thinking for long work',
-  max: 'full review, the hardest thinking a model offers',
+  low: 'fastest · lighter reasoning, quick review',
+  medium: 'balances speed and depth · careful on big tasks',
+  high: 'deeper reasoning, full review',
+  xhigh: 'deeper still, for long work · full review',
+  max: 'the deepest reasoning a model offers · uses tokens fastest',
 };
 
 /** What `/effort` says: the word in force and what each word buys. */

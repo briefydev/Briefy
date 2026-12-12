@@ -74,4 +74,14 @@ describe('the update pill (2026-12-11)', () => {
     expect([await off.p.answer(), off.checks()]).toEqual(['briefy 0.2.0 · update checks are off (update.check in the config)', 0]);
     expect(await pill({ version: null }).p.answer()).toBe(`this copy has no version to compare: it updates with ${HOW}`);
   });
+
+  // 2026-12-12: the settings dialog's Updates row — one word for the check and the install, kept in the live config.
+  it('keeps what a new version does: automatic, notify only, or off — and refuses any other word', async () => {
+    const r = pill();
+    const kept = async (word: string) => { const said = await r.p.choose(word); return [said.ok, r.cfg().update.check, r.cfg().update.auto]; };
+    expect(await kept('notify')).toEqual([true, true, false]);
+    expect(await kept('off')).toEqual([true, false, false]);
+    expect(await kept('automatic')).toEqual([true, true, true]);
+    expect(await r.p.choose('sometimes')).toEqual({ ok: false, error: 'usage: /update automatic|notify|off' });
+  });
 });

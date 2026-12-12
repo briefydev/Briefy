@@ -219,9 +219,9 @@ export const rolesIn = (config: Pick<Config, 'roles'>, folder: string): Readonly
 const PUBLISHING = ['pr', 'merge', 'local'] as const;
 export type Publishing = (typeof PUBLISHING)[number];
 export const PUBLISHING_SAID: Readonly<Record<Publishing, string>> = {
-  pr: 'push and open a PR; you merge it',
-  merge: 'push, open a PR, and merge it once GitHub CI is green on it (never on no CI)',
-  local: 'merge into your checkout here; nothing is pushed',
+  pr: 'pushes and opens a pull request · you merge it',
+  merge: 'opens a pull request, merges it once GitHub checks pass (never with no checks)',
+  local: 'merges into your checkout here · nothing is pushed',
 };
 /** The one-time card before a repo's first push (`harness/pr-auto.ts`): its question, and its answers, Enter's first. */
 export const PUBLISHING_ASK = 'How should full-auto send finished work to GitHub from this repo? Asked once — /github changes it.';
@@ -262,6 +262,9 @@ const salvage = (value: unknown): Config => {
 
 /** The fields of a file each config read from one could not be read from: their default stands in it. */
 const unread = new WeakMap<Config, ReadonlySet<string>>();
+
+/** The fields of the file a config was read from that could not be read, each standing at its default. */
+export const unreadFields = (config: Config): readonly string[] => [...(unread.get(config) ?? [])];
 
 /** Whether a config holds these fields as the file has them — false for the defaults a missing, torn or broken file
  *  answers, and for a field whose own value could not be read. */

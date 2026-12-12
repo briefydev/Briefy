@@ -123,7 +123,8 @@ export const createCall = (client: Pick<Client, 'call'>, say: Say, refused?: (me
     // and nothing else on the screen says so.
     if (!r.ok) {
       if (refused?.(method, params, r.error, said) === true) return;
-      if (!saidOnTheBus(method, r.error)) say(`rejected: ${r.error}`, '', FAILED);
+      // A settings choice refused leaves the value as it was, and says so, as the coding CLIs do: "…, so nothing changed".
+      if (!saidOnTheBus(method, r.error)) say(method === 'settings.set' ? `Couldn’t save that setting, so nothing changed: ${r.error}` : `rejected: ${r.error}`, '', FAILED);
       return;
     }
     const line = spoken(method, r.value, said);

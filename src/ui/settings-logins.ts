@@ -11,6 +11,9 @@ export const planChat: ChoiceRow = {
   name: PLAN_CHAT_NAME,
   help: PLAN_CHAT_HELP,
   standard: 'off',
+  applies: 'applies to your next message',
+  // On screen only where it can act (2026-12-12): with own calls on, the default, your installed CLI is the chat.
+  shows: (s) => s.view?.ownCallsInWorkers === false,
   choices: ON_OFF,
   current: (s) => flag(s, (v) => v.planChat),
   choose: (word) => kept(`/settings plan-chat ${word}`),
@@ -27,23 +30,11 @@ export const logins: GoRow = {
   kind: 'go',
   id: 'logins',
   name: 'Site sign-ins',
-  help: 'Sites Briefy signs in to. Kept sealed and never shown to a model.',
+  help: 'Sites Briefy signs in to for you. Encrypted, never shown to a model.',
   shown: (s) => (s.view === null ? WAITING : s.view.logins.length === 0 ? { text: 'none', tone: 'quiet' } : { text: s.view.logins.map((o) => o.replace(/^https?:\/\//u, '')).join(', '), tone: 'plain' }),
   verb: () => 'show',
   go: () => typed('/login'),
-  more: () => '↵ lists them in the chat, with how to add or remove one.',
-};
-
-/** The keys Briefy holds for your agents (row 26, `workers/login-mask.ts`; task row 106): a stand-in each, counted. */
-export const masked: GoRow = {
-  kind: 'go',
-  id: 'masked',
-  name: 'Agent keys',
-  help: 'Keys you made for agents. Each agent holds a stand-in, never the key.',
-  shown: (s) => (s.view === null ? WAITING : s.view.maskedLogins === 0 ? { text: 'none in use', tone: 'quiet' } : { text: `${String(s.view.maskedLogins)} in use`, tone: 'plain' }),
-  verb: () => 'show',
-  go: () => typed('/drive keys'),
-  more: () => '↵ lists each in the chat. `/drive revoke <task|all>` revokes one.',
+  more: () => '↵ lists them in the chat, with how to add or remove one',
 };
 
 /** Briefy's own ChatGPT plan (task row 106), on the models tab beside the servers your models come from: OpenAI asks that the
@@ -52,12 +43,12 @@ export const chatgpt: GoRow = {
   kind: 'go',
   id: 'chatgpt',
   name: 'ChatGPT plan',
-  help: 'Codex runs on your ChatGPT plan, with OpenAI’s consent given once. Manage usage at chatgpt.com/settings/usage.',
+  help: 'Runs Codex on your ChatGPT plan. Usage: chatgpt.com/settings/usage',
   shown: (s) => (s.view === null ? WAITING : connected({ on: s.view.chatgpt }, { on: 'connected', off: 'not connected' })),
   verb: (s) => (s.view?.chatgpt === true ? 'show' : 'sign in'),
   // Signing in is the row's own act (task row 107): it ran in another terminal only, and this row only said so.
   go: (s) => typed(s.view?.chatgpt === true ? '/chatgpt' : '/chatgpt sign in'),
-  more: (s) => (s.view?.chatgpt === true ? '↵ shows in the chat which account, and how to sign out.' : '↵ signs in. Your browser asks you once.'),
+  more: (s) => (s.view?.chatgpt === true ? '↵ shows which account, and how to sign out' : '↵ signs in · your browser asks you once'),
 };
 
 /** **Your own API keys** (task row 109), on the models tab beside the plans your models come from: each by its name, on or off —
@@ -66,7 +57,9 @@ export const apiKeys: GoRow = {
   kind: 'go',
   id: 'keys',
   name: 'API keys',
-  help: 'Your own keys, pasted with /key and sealed, or read from your shell, which comes first. Used once picked in /model.',
+  help: 'Model provider keys, pasted with /key or read from your shell.',
+  applies: 'Pasted keys are stored encrypted on this machine',
+  details: 'A key is used once a model that needs it is chosen in /model.',
   shown: (s) => {
     if (s.view === null) return WAITING;
     const held = (s.view.keys ?? []).filter((k) => k.state !== 'none');
@@ -74,5 +67,5 @@ export const apiKeys: GoRow = {
   },
   verb: (s) => ((s.view?.keys ?? []).some((k) => k.state !== 'none') ? 'show' : 'add one'),
   go: () => typed('/key'),
-  more: () => '↵ lists each in the chat, and how to add, turn off or remove one.',
+  more: () => '↵ lists them · a key in your shell wins over a pasted one',
 };

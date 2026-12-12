@@ -7,16 +7,18 @@ import { asProfile, DIAL_SAID, PROFILES } from '../harness/modes.js';
 import { DEFAULT_PROFILE } from '../harness/shadow.js';
 import { asEffort, DEFAULT_EFFORT, EFFORT_SAID, EFFORTS, FAST_WORDS, fastWordOf } from '../harness/effort.js';
 import { asTestsMode, DEFAULT_TESTS, TESTS_MODES, TESTS_SAID } from '../harness/tests-mode.js';
-import { asSuggestMode, DEFAULT_SUGGEST, SUGGEST_MODES, SUGGEST_SAID } from '../harness/suggest-mode.js';
+import { DEFAULT_SUGGEST, SUGGEST_SAID } from '../harness/suggest-mode.js';
+import { DEFAULT_LIMITS } from '../core/limits.js';
 import { SHOWN_ROLES, shownRoles, type Role } from '../core/roles.js';
 import { endpointOf } from '../core/commands.js';
 import { dialTo } from './keymap-cmd.js';
 import { rideOf, modelName, standingFor } from './screens/model-words.js';
 import { rolePicker } from './modal-stack.js';
-import { ceiling, connected, flag, folderName, isAmount, kept, ON_OFF, typed, type ChoiceRow, type GoRow, type SettingsInput, type Tab, type TypedRow, WAITING } from './settings-model.js';
+import { ceiling, flag, folderName, isAmount, kept, ON_OFF, type ChoiceRow, type GoRow, type SettingsInput, type Tab, type TypedRow, WAITING } from './settings-model.js';
 import { lookTab, aboutTab } from './settings-look.js';
 import { publish, rulesTab } from './settings-rules.js';
-import { apiKeys, chatgpt, logins, masked, planChat } from './settings-logins.js';
+import { apiKeys, chatgpt, planChat } from './settings-logins.js';
+import { connections } from './settings-connections.js';
 import { nativeContinue, nativeLogin, nativeStop, nativeWeek } from './settings-native.js';
 
 // One word for where a setting holds, the rules tab's own (task row 97): a project, never "repo" on one tab and "project" on the next.
@@ -30,7 +32,9 @@ const mode: ChoiceRow = {
   id: 'mode',
   name: 'Mode',
   standard: DEFAULT_PROFILE,
-  help: 'How much a worker may do before it asks you. ⇧⇥ turns it from anywhere.',
+  help: 'How much runs without asking you. ⇧⇥ changes it from anywhere.',
+  applies: 'applies at once',
+  details: 'Back on full-auto after a change, it acts as auto-edits until ↵ switches it on. What full-auto does with finished work is Send to GitHub.',
   choices: PROFILES.map((p) => ({ word: p, label: p })),
   current: (s) => s.ui.profile,
   choose: (word) => ((p) => (p === null ? [] : dialTo(p)))(asProfile(word)),
@@ -39,42 +43,54 @@ const mode: ChoiceRow = {
   enter: (s) => (s.ui.shadow.mayConfirm && s.ui.profile === 'full-auto' ? { verb: 'switch full-auto on', commands: [{ type: 'call', method: 'profile.confirm' }] } : null),
 };
 
+/** The effort's own words, but `xhigh` said as people say it. */
+const EFFORT_LABEL: Readonly<Record<string, string>> = { xhigh: 'extra high' };
 const effort: ChoiceRow = {
   kind: 'choice',
   id: 'effort',
   name: 'Effort',
   standard: DEFAULT_EFFORT,
-  help: 'How fast work goes in this project, and how much checking it gets.',
-  choices: EFFORTS.map((e) => ({ word: e, label: e })),
+  help: 'How deeply the models reason and review. Higher uses more tokens.',
+  applies: 'applies to the next step and message',
+  details: 'It sets the chat model’s effort too. A model without extra high or max uses its highest level.',
+  choices: EFFORTS.map((e) => ({ word: e, label: EFFORT_LABEL[e] ?? e })),
   current: (s) => s.view?.effort ?? '',
   choose: (word) => kept(`/effort ${word}`),
-  means: (word) => `${word}: ${EFFORT_SAID[asEffort(word) ?? DEFAULT_EFFORT]}`,
+  means: (word) => `${EFFORT_LABEL[word] ?? word}: ${EFFORT_SAID[asEffort(word) ?? DEFAULT_EFFORT]}`,
 };
 
 /** The tester's word (task row 60), every repo: the choice runs `/tests`, and says what each word buys in its own words. */
 const tests: ChoiceRow = {
   kind: 'choice',
   id: 'tests',
-  name: 'Tests first',
+  name: 'Write tests first',
   standard: DEFAULT_TESTS,
-  help: 'Whether a tester writes failing tests before a worker builds.',
+  help: 'A tester writes failing tests before the worker builds.',
+  applies: 'applies to the next task',
+  details: 'A tester runs only where the project’s checks name a test command.',
   choices: TESTS_MODES.map((m) => ({ word: m, label: m })),
   current: (s) => s.view?.tests ?? '',
   choose: (word) => kept(`/tests ${word}`),
   means: (word) => `${word}: ${TESTS_SAID[asTestsMode(word) ?? DEFAULT_TESTS]}`,
 };
 
-/** The guess at your next line (task row 96), every repo: the choice runs `/suggest`, in the words it answers with. */
+/** The guess at your next line (task row 96), every repo: on or off here; `/suggest every` is the command's alone, and
+ *  reads as on. */
 const suggest: ChoiceRow = {
   kind: 'choice',
   id: 'suggest',
   name: 'Suggest next message',
   standard: DEFAULT_SUGGEST,
-  help: 'After an answer, Briefy suggests your next message. Tab takes it.',
-  choices: SUGGEST_MODES.map((m) => ({ word: m, label: m })),
-  current: (s) => s.view?.suggest ?? '',
+  help: 'After an answer, Briefy suggests your next message. Tab accepts it.',
+  applies: 'applies to the next answer',
+  details: '/suggest every suggests after every answer, not only when the guess is likely right.',
+  choices: [
+    { word: 'sure', label: 'on' },
+    { word: 'off', label: 'off' },
+  ],
+  current: (s) => (s.view?.suggest === 'every' ? 'sure' : (s.view?.suggest ?? '')),
   choose: (word) => kept(`/suggest ${word}`),
-  means: (word) => `${word}: ${SUGGEST_SAID[asSuggestMode(word) ?? DEFAULT_SUGGEST]}`,
+  means: (word, s) => (word === 'off' ? `off: ${SUGGEST_SAID.off}` : `on: ${SUGGEST_SAID[s.view?.suggest === 'every' ? 'every' : 'sure']}`),
 };
 
 const prs: ChoiceRow = {
@@ -82,34 +98,52 @@ const prs: ChoiceRow = {
   id: 'prs',
   name: 'Review pull requests',
   standard: 'off',
-  help: 'Briefy reviews every pull request opened in this project on GitHub.',
+  help: 'Reviews this project’s pull requests on GitHub and posts each review.',
+  applies: 'applies within 2 minutes',
+  details: 'Skips drafts, bots and Briefy’s own pull requests. Each review uses your model usage.',
   choices: ON_OFF,
   current: (s) => flag(s, (v) => v.prReviews),
   choose: (word) => kept(`/review prs ${word}`),
-  means: (word) => (word === 'on' ? 'on: each new pull request here gets a review posted on it' : 'off: only `/review pr <n>` reviews one'),
+  means: (word) => (word === 'on' ? 'on: open pull requests and each new push, checked every 2 minutes' : 'off: only `/review pr <number>` reviews one'),
 };
 
-/** A ceiling is a rule in the owner's own words, and the newest one is the ceiling, up or down (`harness/floors.ts
- *  spendSaid`, task row 75). One line: the help above it takes two. */
-const SAID = 'Kept as your rule, and the newest one counts. `/forget` removes it.';
-/** What a budget counts (task row 75), on a line of its own under the help. */
-const BILLED = 'Counts API-key spend and plan extra usage — never a plan’s own use.';
+/** A whole number from 1 to `most`, as typed: what a count of tasks may be. */
+const COUNT = /^\d{0,2}$/u;
+const wholeUpTo = (typed: string, most: number | undefined): boolean => /^\d+$/u.test(typed) && Number(typed) >= 1 && Number(typed) <= (most ?? 0);
+const STARTS = 'applies when the next task starts';
 
-/** What a ceiling's row wants while nothing above nought is typed. */
-const NUMBER = 'Type a number above 0.';
+/** What both task counts share: the count, the keys that type it, and the rule it is kept as, up to `most`. `#` makes
+ *  it a rule: bare, the router reads "run at most 3 workers" as a question for a model (checked 2026-10-01). */
+const counted = (id: 'here' | 'workers', most: (s: SettingsInput) => number | undefined, where: string): Pick<TypedRow, 'shown' | 'fits' | 'rule'> => ({
+  shown: (s) => (s.view === null ? WAITING : { text: String(s.view.limits[id]), tone: 'plain' }),
+  fits: (t) => COUNT.test(t),
+  rule: (n, s) => (wholeUpTo(n, most(s)) ? `# run at most ${n} workers ${where}` : null),
+});
 
 const tasksHere: TypedRow = {
   kind: 'typed',
   id: 'here',
   name: 'Tasks at once',
-  help: 'How many tasks run at once in this project. The rest wait their turn.',
+  help: 'How many tasks run at the same time in this project. The rest wait.',
+  applies: `Default: ${String(DEFAULT_LIMITS.here)} · ${STARTS}`,
+  details: 'Kept as a rule for this project: /memory lists it and /forget removes it. A project’s .briefy.json limits override it.',
   unit: '',
-  shown: (s) => (s.view === null ? WAITING : { text: String(s.view.limits.here), tone: 'plain' }),
-  fits: isAmount,
-  // `#` makes it a rule: bare, the router reads "run at most 3 workers" as a question for a model (checked 2026-10-01).
-  rule: (n) => ceiling(n, (x) => `# run at most ${x} workers here`),
-  wants: NUMBER,
-  more: 'Kept as your rule for this project. `/memory` lists it and `/forget` removes it.',
+  ...counted('here', (s) => s.view?.limits.workers, 'in this project'),
+  wants: (s) => `Type a whole number from 1 to ${String(s.view?.limits.workers ?? 1)}, the limit for all projects.`,
+  more: (s) => (s.view === null ? '' : `${String(s.view.limits.here)} · a whole number from 1 to ${String(s.view.limits.workers)}, the limit for all projects`),
+};
+
+const tasksAll: TypedRow = {
+  kind: 'typed',
+  id: 'workers',
+  name: 'Tasks at once, all',
+  help: 'How many tasks run at the same time across all projects.',
+  applies: `Default: ${String(DEFAULT_LIMITS.workers)} · ${STARTS}`,
+  details: 'Kept as your rule: /memory lists it and /forget removes it. The machine’s memory and cores set the most it can hold.',
+  unit: '',
+  ...counted('workers', (s) => s.view?.limits.holds, 'globally'),
+  wants: (s) => `Type a whole number from 1 to ${String(s.view?.limits.holds ?? 1)}, what this machine can hold.`,
+  more: (s) => (s.view === null ? '' : `${String(s.view.limits.workers)} · a whole number up to ${String(s.view.limits.holds)}, what this machine can hold`),
 };
 
 const review: ChoiceRow = {
@@ -117,89 +151,105 @@ const review: ChoiceRow = {
   id: 'review',
   name: 'Review finished tasks',
   standard: 'on',
-  help: 'Another model reviews each finished task before you take it.',
+  help: 'A second model checks each finished task before you merge it.',
+  applies: 'applies to the next finished task',
   choices: ON_OFF,
   current: (s) => s.view?.review ?? '',
   choose: (word) => kept(`/review ${word}`),
-  means: (word) => (word === 'on' ? 'on: every finished task gets a second model’s review' : 'off: `/review <task>` buys one when you want it'),
+  means: (word) => (word === 'on' ? 'on: every finished task that changed code gets a review' : 'off: no review · `/review <task>` asks for one'),
 };
 
-const FAST_MEANS: Readonly<Record<string, string>> = { ask: 'ask: a card asks the first time a project goes to low', yes: 'yes: low effort runs in fast mode', no: 'no: low effort never runs in fast mode' };
+const FAST_LABEL: Readonly<Record<string, string>> = { ask: 'ask', yes: 'on', no: 'off' };
+const FAST_MEANS: Readonly<Record<string, string>> = { ask: 'ask: a card asks the first time a project is set to low effort', yes: 'on: workers at low effort use it · billed to your usage credits', no: 'off: never used' };
 const fast: ChoiceRow = {
   kind: 'choice',
   id: 'fast',
   name: 'Fast mode',
   standard: 'ask',
-  help: 'At low effort, fast mode bills usage credits, not your plan.',
-  choices: FAST_WORDS.map((w) => ({ word: w, label: w })),
+  help: 'Opus up to 2.5× faster, at a higher price. Low effort only.',
+  applies: 'applies when the next worker starts',
+  choices: FAST_WORDS.map((w) => ({ word: w, label: FAST_LABEL[w] ?? w })),
   current: (s) => (s.view === null ? '' : fastWordOf(s.view.fast)),
   choose: (word) => kept(`/effort fast ${word}`),
   means: (word) => FAST_MEANS[word] ?? word,
 };
 
+/** What a ceiling's row wants while nothing above nought is typed. */
+const NUMBER = 'Type a number above 0.';
+
+/** What a budget counts (task row 75), after its default. */
+const BILLED = 'counts API-key and extra-usage spend, not your plan';
+
 const goal: TypedRow = {
   kind: 'typed',
   id: 'goal',
   name: 'Planned work budget',
-  help: `The most one piece of planned work may cost before it asks you.\n${BILLED}`,
+  help: 'Caps what one piece of planned work may spend, across its tasks.',
+  applies: `Default: ${usd(DEFAULT_LIMITS.goalUsd)} · ${BILLED}`,
+  details: 'Planned work is a request Briefy splits into several tasks. The newest budget you set counts; /forget removes it.',
   unit: '$',
   shown: (s) => (s.view === null ? WAITING : { text: usd(s.view.limits.goalUsd), tone: 'plain' }),
   fits: isAmount,
   rule: (n) => ceiling(n, (x) => `spend up to $${x} per planned work`),
-  wants: NUMBER,
-  more: SAID,
+  wants: () => NUMBER,
+  more: (s) => (s.view === null ? '' : `${usd(s.view.limits.goalUsd)} · at the limit a card asks to go on · full-auto pauses instead`),
 };
 
 const day: TypedRow = {
   kind: 'typed',
   id: 'day',
   name: 'Daily budget',
-  help: `The most Briefy may spend in a day, all projects, before it asks you.\n${BILLED}`,
+  help: 'Caps what Briefy spends in a rolling 24 hours, across all projects.',
+  applies: `Default: ${usd(DEFAULT_LIMITS.dayUsd)} · ${BILLED}`,
+  details: 'Work billed to an API key also has a daily token limit, which rises with this budget. The newest budget you set counts; /forget removes it.',
   unit: '$',
   shown: (s) => (s.view === null ? WAITING : { text: usd(s.view.limits.dayUsd), tone: 'plain' }),
   fits: isAmount,
   rule: (n) => ceiling(n, (x) => `spend up to $${x} a day`),
-  wants: NUMBER,
-  more: SAID,
+  wants: () => NUMBER,
+  more: (s) => (s.view === null ? '' : `${usd(s.view.limits.dayUsd)} · at the limit, new tasks wait until the day’s spend falls under it`),
 };
 
 const work: Tab = {
   name: 'Work',
   groups: [
     { head: here, rows: [mode, publish, effort, prs, tasksHere] },
-    { head: everyProject, rows: [review, tests, suggest, fast, goal, day] },
+    { head: everyProject, rows: [tasksAll, review, tests, suggest, fast, goal, day] },
   ],
 };
 
 // ── models ────────────────────────────────────────────────────────────────────────────────────────────────────
-/** What each role does, in the order the work happens (`core/roles.ts`). */
-const ROLE_SAID: Readonly<Record<Role, { readonly name: string; readonly help: string }>> = {
-  front: { name: 'Chat model', help: 'The model you talk to here. It answers, plans and starts each task.' },
-  supervisor: { name: 'Supervisor model', help: 'Frames each piece of work before a worker starts it.' },
-  tester: { name: 'Tester model', help: 'Writes acceptance tests first, when Tests first is on or auto.' },
-  worker: { name: 'Worker model', help: 'Builds the task until its tests pass.' },
-  reviewer: { name: 'Reviewer model', help: 'Reviews the finished change, on a different model.' },
+/** What each role does, in the order the work happens (`core/roles.ts`), and when a new choice applies. */
+const ROLE_SAID: Readonly<Record<Role, { readonly name: string; readonly help: string; readonly applies: string }>> = {
+  front: { name: 'Chat model', help: 'The model you talk to. It answers, plans and starts each task.', applies: 'applies to your next message' },
+  supervisor: { name: 'Supervisor model', help: 'Frames each piece of work before a worker starts it.', applies: 'applies to the next task' },
+  tester: { name: 'Tester model', help: 'Writes failing tests before the worker builds.', applies: 'applies to the next task' },
+  worker: { name: 'Worker model', help: 'Builds each task until its checks pass.', applies: 'applies to the next task' },
+  reviewer: { name: 'Reviewer model', help: 'Reviews each finished task. Best on a different model than the worker.', applies: 'applies to the next review' },
 };
 
-/** A role the picker has no tab for now — the tester under `/tests off` (task row 61): the row says no tester runs,
- *  and Enter says how to bring it back, rather than opening a picker on a role nobody asks. */
-const TESTER_OFF = 'No tester while Tests first is off · /tests on turns it on';
-const tabOf = (s: SettingsInput, role: Role): number => shownRoles(s.view?.tests).indexOf(role);
+/** Why a role does nothing now (Codex: an unavailable row says why), or '' while it works: the tester under
+ *  `/tests off` (task row 61), the reviewer under `/review off`. */
+const unavailable = (s: SettingsInput, role: Role): string => {
+  if (role === 'tester' && !shownRoles(s.view?.tests).includes(role)) return 'Unavailable: Write tests first is off (Work tab)';
+  return role === 'reviewer' && s.view?.review === 'off' ? 'Unavailable: Review finished tasks is off (Work tab)' : '';
+};
 
 const roleRow = (role: Role): GoRow => ({
   kind: 'go',
   id: `model:${role}`,
   name: ROLE_SAID[role].name,
   help: ROLE_SAID[role].help,
+  applies: ROLE_SAID[role].applies,
   shown: (s) => {
-    if (tabOf(s, role) < 0) return { text: 'off', tone: 'quiet', detail: TESTER_OFF };
+    if (unavailable(s, role) !== '') return { text: 'unavailable', tone: 'quiet' };
     const standing = s.fronts === null ? null : standingFor(s.fronts, role);
     return standing === null ? WAITING : { text: modelName(standing.front), tone: 'plain', detail: [rideOf(standing.front), standing.why].filter((w) => w !== '').join(' · ') };
   },
-  verb: () => 'choose',
+  verb: (s) => (unavailable(s, role) === '' ? 'choose' : ''),
   // The picker itself, on this role's chip: the one list of models there is (R7). Esc there comes back here.
-  go: (s) => rolePicker(role, s.fronts, s.view?.tests),
-  more: () => '↵ opens every model this machine can run, for this role.',
+  go: (s) => (unavailable(s, role) === '' ? rolePicker(role, s.fronts, s.view?.tests) : []),
+  more: (s) => unavailable(s, role) || '↵ lists every model this machine can use',
 });
 
 /** A server's line as it is typed: one line, as long as an address with a name and a variable before and after it gets. */
@@ -209,14 +259,16 @@ const servers: TypedRow = {
   kind: 'typed',
   id: 'endpoints',
   name: 'Model servers',
-  help: 'Your own OpenAI-compatible server, for more models to choose from.',
+  help: 'Your own OpenAI-compatible servers, for more models to choose from.',
+  applies: 'The key stays in that variable · Briefy never stores it',
+  details: 'A server whose key variable is unset is saved but not listed. Adding one with a name in use replaces it.',
   unit: '',
-  shown: (s) => (s.view === null ? WAITING : s.view.endpoints.length === 0 ? { text: 'none yet', tone: 'quiet' } : { text: s.view.endpoints.join(', '), tone: 'plain' }),
+  shown: (s) => (s.view === null ? WAITING : s.view.endpoints.length === 0 ? { text: 'none', tone: 'quiet' } : { text: s.view.endpoints.join(', '), tone: 'plain' }),
   fits: (t) => t.length <= SERVER_CHARS,
   // The command's own words (`core/commands.ts endpointOf`): ↵ waits until they are a server.
   rule: (t) => (endpointOf(t.trim().split(/\s+/u)) === null ? null : `/model add ${t.trim()}`),
-  wants: 'Type a name, its address (http… /v1) and, if it needs a key, the name of the variable that holds it. Never the key itself.',
-  more: '↵ adds one: a name, its address, and the variable that holds its key. The key stays in that variable.',
+  wants: () => 'Type a name, its address (http… /v1) and the name of the variable that holds its key. Never the key itself.',
+  more: () => '↵ adds one: a name, its address ending in /v1, its key’s variable',
   verb: 'add one',
 };
 
@@ -225,127 +277,9 @@ const servers: TypedRow = {
 const models: Tab = {
   name: 'Models',
   groups: [
-    { head: everyProject, rows: [roleRow('front'), planChat, servers, chatgpt, apiKeys] },
+    { head: here, rows: SHOWN_ROLES.map((r) => roleRow(r)) },
+    { head: () => 'Sign-ins · all projects', rows: [chatgpt, apiKeys, servers, planChat] },
     { head: () => 'Codex · all projects', rows: [nativeLogin, nativeStop, nativeWeek, nativeContinue] },
-    { head: here, rows: SHOWN_ROLES.filter((r) => r !== 'front').map((r) => roleRow(r)) },
-  ],
-};
-
-// ── connections ───────────────────────────────────────────────────────────────────────────────────────────────
-
-const extension: GoRow = {
-  kind: 'go',
-  id: 'extension',
-  name: 'Browser extension',
-  help: 'Web work uses your own browser, through the Briefy extension.',
-  shown: (s) => (s.browser === null ? WAITING : s.browser.state === 'connected' ? { text: '● connected', tone: 'good', detail: `${String(s.browser.tabs)} tabs` } : { text: `○ ${s.browser.state}`, tone: 'quiet' }),
-  verb: (s) => (s.browser?.state === 'connected' ? 'show' : 'pair'),
-  go: () => typed('/browser'),
-  more: (s) => (s.browser?.state === 'connected' ? '↵ shows in the chat which browser the work uses.' : '↵ shows in the chat the one step that pairs it.'),
-};
-
-/** `/browser always <door>`, and `off` for "ask me each time" — the command's own words (`clients/browser-said.ts`). */
-const DOOR_WORD: Readonly<Record<string, string>> = { ask: 'off', extension: 'extension', 'your chrome': 'door', 'own window': 'own' };
-const DOOR_SHOWN: Readonly<Record<string, string>> = { '': 'ask', extension: 'extension', door: 'your chrome', own: 'own window' };
-const DOOR_MEANS: Readonly<Record<string, string>> = { ask: 'ask: a card asks which browser, each time work needs one', extension: 'extension: the Briefy extension in your own browser', 'your chrome': 'your chrome: your browser, through its debug port', 'own window': 'own window: a Chrome of Briefy’s own, signed in to nothing of yours' };
-const door: ChoiceRow = {
-  kind: 'choice',
-  id: 'door',
-  name: 'Browser to use',
-  standard: 'ask',
-  help: 'Which browser the work uses when it needs one.',
-  choices: Object.keys(DOOR_MEANS).map((w) => ({ word: w, label: w })),
-  current: (s) => (s.view === null ? '' : (DOOR_SHOWN[s.view.browser] ?? 'ask')),
-  choose: (word) => kept(`/browser always ${DOOR_WORD[word] ?? 'off'}`),
-  means: (word) => DOOR_MEANS[word] ?? word,
-};
-
-const learnIdle: ChoiceRow = {
-  kind: 'choice',
-  id: 'learn',
-  name: 'Learn sites',
-  standard: 'off',
-  help: 'While idle, Briefy learns how your sites search, in a spare browser.',
-  choices: ON_OFF,
-  current: (s) => flag(s, (v) => v.learn.idle),
-  choose: (word) => kept(`/learn idle ${word}`),
-  means: (word) => (word === 'on' ? 'on: learnt only while nothing else runs' : 'off: nothing is learnt'),
-};
-
-const keepPlans: ChoiceRow = {
-  kind: 'choice',
-  id: 'plans',
-  name: 'Keep browser plans',
-  standard: 'off',
-  help: 'Keeps each browser plan on this machine, to train a local model later.',
-  choices: ON_OFF,
-  current: (s) => flag(s, (v) => v.learn.decisions),
-  choose: (word) => kept(`/learn decisions ${word}`),
-  means: (word) => (word === 'on' ? 'on: plans stay on this machine, nowhere else' : 'off: nothing is kept'),
-};
-
-const eye: ChoiceRow = {
-  kind: 'choice',
-  id: 'eye',
-  name: 'Local vision model',
-  standard: 'off',
-  help: 'A local model reads unnamed page controls instead of your chat model.',
-  choices: ON_OFF,
-  current: (s) => flag(s, (v) => v.eye),
-  choose: (word) => kept(`/eye ${word}`),
-  means: (word) => (word === 'on' ? 'on: a card shows the download size first' : 'off: not installed. Your chat model looks instead.'),
-};
-
-const linear: GoRow = {
-  kind: 'go',
-  id: 'linear',
-  name: 'Linear',
-  help: 'Linear issues labelled briefy become work here. PRs say Fixes <id>.',
-  shown: (s) => (s.view === null ? WAITING : { ...connected({ on: s.view.linear.connected }, { on: 'connected', off: 'not connected' }), ...(s.view.linear.team === '' ? {} : { detail: `team ${s.view.linear.team}` }) }),
-  verb: (s) => (s.view?.linear.connected === true ? 'show' : 'connect'),
-  go: () => typed('/linear'),
-  more: () => '↵ opens the connection, team and disconnect choices.',
-};
-
-const slack: GoRow = {
-  kind: 'go',
-  id: 'slack',
-  name: 'Slack',
-  help: 'Talk to Briefy in a Slack direct message, with its own app.',
-  shown: (s) => (s.view === null ? WAITING : connected({ on: s.view.slack.connected }, { on: s.view.slack.paired ? 'paired' : 'connected', off: 'not connected' })),
-  verb: (s) => (s.view?.slack.connected === true ? 'show' : 'connect'),
-  go: () => typed('/slack'),
-  more: () => '↵ opens the connection and pairing steps. Tokens go in masked cards.',
-};
-
-const phone: GoRow = {
-  kind: 'go',
-  id: 'phone',
-  name: 'Phone',
-  help: 'Approve and merge from your phone, through a relay.',
-  shown: (s) => (s.relay ? { text: '● answering', tone: 'good' } : s.view?.relay === true ? { text: '○ set up, not answering', tone: 'bad' } : { text: '○ not set up', tone: 'quiet' }),
-  verb: () => 'show',
-  go: () => typed('/relay'),
-  more: () => '↵ shows the link your phone opens, or how to set up a relay.',
-};
-
-const context: GoRow = {
-  kind: 'go',
-  id: 'context',
-  name: 'Code search',
-  help: 'Tool servers (MCP) that every worker uses to search your code.',
-  shown: (s) => (s.view === null ? WAITING : s.view.context.length === 0 ? { text: 'none', tone: 'quiet' } : { text: s.view.context.join(', '), tone: 'plain' }),
-  verb: () => 'show',
-  go: () => typed('/context'),
-  more: () => '↵ shows the servers and lets you add or remove one.',
-};
-
-const connections: Tab = {
-  name: 'Connections',
-  groups: [
-    { head: () => 'Browser · all projects', rows: [extension, door, learnIdle, keepPlans, eye] },
-    { head: () => 'Work tools', rows: [linear, slack, phone, context] },
-    { head: () => 'Sign-ins · all projects', rows: [logins, masked] },
   ],
 };
 

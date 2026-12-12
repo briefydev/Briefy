@@ -1,13 +1,13 @@
 import { leftPlace, placeUi } from './attach.js';
 import { scrolledIn } from '../ui/cockpit-tree.js';
-import { SETTINGS_DEMO } from '../ui/screens/settings-dialog.js';
+import { SETTINGS_DEMO, settingsIn } from '../ui/screens/settings-dialog.js';
 import { describe, expect, it, vi } from 'vitest';
 import { fakeClient, frontList } from '../evals/frame-fixture.js';
 import { sessionOn } from './loop-fixture.js';
 import { openCommandFlow, commandAction } from './command-flow.js';
 import { settingsTarget } from '../ui/command-spec.js';
 import { TABS } from '../ui/settings-rows.js';
-import { rowsOf } from '../ui/settings-model.js';
+import { barRow } from '../ui/settings-model.js';
 import { readCommand, readText } from './command-read.js';
 import { lineOf } from '../ui/command-form.js';
 import { tabOf, dropTab, newTab, selectedIn } from '../ui/cockpit-tree.js';
@@ -29,7 +29,8 @@ describe('command flow actions and navigation', () => {
       const s = sessionOn(fakeClient(() => '').client);
       expect(openCommandFlow(s, command)).toBe(true);
       const at = s.state().ui.settings;
-      expect([command, at === null ? '' : rowsOf(TABS[at.tab])[at.row]?.id]).toEqual([command, id]);
+      // The row the bar is on, among the rows on screen: a row shown only where it can act is not counted.
+      expect([command, at === null ? '' : barRow(TABS, at, settingsIn(s.frame()))?.id]).toEqual([command, id]);
     }
     expect(openCommandFlow(sessionOn(fakeClient(() => '').client), '/own-calls')).toBe(false);
   });

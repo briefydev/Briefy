@@ -393,7 +393,7 @@ describe('the settings — one opened dialog: six tabs as chips, every value on 
       expect(d.rows.slice(0, 3)).toEqual(['  Work   Rules   Models   Connections   Look   About', '', ` This project · ${named(x)}`]);
       // The shared name column fits the longest name and the • a value changed from its default wears after it.
       expect(d.rows[3]).toMatch(/^ ❯ Mode • {20}manual {3}auto-edits {3}full-auto {3}plan$/u);
-      const budget = boxOf(at(f({ row: 9 }), size)).rows.find((row) => row.includes('Planned work budget'));
+      const budget = boxOf(at(f({ row: 10 }), size)).rows.find((row) => row.includes('Planned work budget'));
       expect(budget).toMatch(/^ ❯ Planned work budget {7}… +↵ change$/u);
       expect(budget?.indexOf('…')).toBe(d.rows[3]?.indexOf('manual'));
       expect(d.rows.at(-1)).toBe(' ←→ change · ? details · ↑↓ move · tab next tab · / search · esc close');
@@ -417,7 +417,7 @@ describe('the settings — one opened dialog: six tabs as chips, every value on 
   it('says under the list what the row the bar is on is for, and what the value in force means', () => {
     const rows = boxOf(at(f({ row: 2 }), WIDE)).rows;
     const rule = rows.findIndex((r) => r.includes('╌╌╌'));
-    expect(rows.slice(rule + 1, rule + 2)).toEqual([' How fast work goes in this project, and how much checking it gets.']);
+    expect(rows.slice(rule + 1, rule + 4)).toEqual([' How deeply the models reason and review. Higher uses more tokens.', ' Reading what is set…', ' Default: medium · applies to the next step and message']);
   });
 
   it('searches every tab, under the line it types into, the tab each row lives on said as its group', () => {

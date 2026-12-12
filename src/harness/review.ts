@@ -117,7 +117,7 @@ export const fixesOf = (store: Pick<Store, 'tasks'>, id: string): readonly TaskR
 export const createReview = (o: ReviewOptions): Review => {
   const feedback = new AbortController();
   const config = o.config ?? (() => DEFAULT_CONFIG), folder = o.folder ?? o.repo;
-  let mode: ReviewMode = o.saved; let stopped = false;
+  let mode: ReviewMode = o.saved; let stopped = false; let seen = config().review; // another project's `/review` reaches this one live
   const judge = o.judge ?? arbiterOn();
   const rows = (): readonly TaskRow[] => taskRows(o.store);
   // One row by its key: the loop hears every task's end, and a listing of the board per event held the loop (scale step 1).
@@ -463,7 +463,7 @@ export const createReview = (o: ReviewOptions): Review => {
       fly([target.id], () => work.then(() => undefined));
       return work;
     },
-    reviewMode: () => mode, reviewing, resumeFiled,
+    reviewMode: () => { const now = config().review; if (now !== seen) { seen = now; mode = asReviewMode(now) ?? mode; } return mode; }, reviewing, resumeFiled,
     setReviewMode: async (next) => { if (stopped) return; mode = next; await o.save(next); },
     stop, drain: () => { stop(); return drain(); },
   };

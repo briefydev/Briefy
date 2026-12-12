@@ -96,7 +96,7 @@ describe('the settings dialog, driven', () => {
     await settle();
     typeLine(m, '/settings rules');
     await settle();
-    for (const key of [DOWN, DOWN, '\r', ...Array.from(branch), '\r']) {
+    for (const key of [DOWN, DOWN, DOWN, '\r', ...Array.from(branch), '\r']) {
       m.term.feed(key);
       m.app.flush();
       await settle();
@@ -104,9 +104,9 @@ describe('the settings dialog, driven', () => {
     return m;
   };
 
-  it('merge into is typed in its row: the dialog stays, the composer stays empty, the answer is said on the row', async () => {
+  it('target branch is typed in its row: the dialog stays, the composer stays empty, the answer is said on the row', async () => {
     const m = await intoTyped({ answer: (method) => (method === 'settings.set' ? 'kept m12: always merge into dev' : answer(method)) }, 'dev');
-    expect(askedFor(m, 'settings.set')).toEqual([{ line: 'always merge into dev' }]);
+    expect(askedFor(m, 'settings.set')).toEqual([{ line: 'always merge into dev in this project' }]);
     expect(askedFor(m, 'turn.run')).toEqual([]);
     expect(screen(m)).toContain('Settings · triage');
     expect(screen(m)).toContain('kept m12: always merge into dev');
@@ -116,7 +116,7 @@ describe('the settings dialog, driven', () => {
   it('a refusal keeps what you typed in the row, with why — never a line in the chat', async () => {
     const m = await intoTyped({ answer, refuse: (method) => (method === 'settings.set' ? 'no branch named nope' : null) }, 'nope');
     expect(screen(m)).toContain('no branch named nope');
-    expect(wordOn(m, 'Merge into', 'nope').col).toBeGreaterThan(0);
+    expect(wordOn(m, 'Target branch', 'nope').col).toBeGreaterThan(0);
     expect(askedFor(m, 'turn.run')).toEqual([]);
   });
 

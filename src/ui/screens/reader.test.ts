@@ -40,8 +40,8 @@ describe('the reader reads the settings dialog', () => {
     expect(said).toContain('settings, Work tab, 1 of 6. Tab moves between tabs, left and right change, Enter acts, slash searches, Escape closes.');
     expect(said).toContain('1. Mode: auto-edits, one of manual, auto-edits, full-auto, plan');
     expect(said).toContain('2. Send to GitHub: not read yet, one of ask, open PRs, merge, keep local');
-    expect(said).toContain('3. Effort: not read yet, one of low, medium, high, xhigh, max (selected)');
+    expect(said).toContain('3. Effort: not read yet, one of low, medium, high, extra high, max (selected)');
     expect(said).toContain('5. Tasks at once: not read yet');
-    expect(said).toContain('How fast work goes in this project, and how much checking it gets.');
+    expect(said).toContain('How deeply the models reason and review. Higher uses more tokens.');
   });
 });

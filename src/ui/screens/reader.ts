@@ -91,7 +91,7 @@ const cardLine = (q: Question): string => {
 /** The settings dialog, read out: which tab, how to move, every row with its value, and what the selected one is for. */
 const settingsLines = (f: FrameInput, at: NonNullable<FrameInput['ui']['settings']>): readonly string[] => {
   const s = settingsIn(f);
-  const rows = walkedRows(TABS, at);
+  const rows = walkedRows(TABS, at, s);
   const where = at.search === null ? `${TABS[at.tab]?.name ?? ''} tab, ${String(at.tab + 1)} of ${String(TABS.length)}` : `searching for ${at.search}, ${String(rows.length)} found`;
   return [`settings, ${where}. Tab moves between tabs, left and right change, Enter acts, slash searches, Escape closes.`, ...rows.map((r, i) => `${String(i + 1)}. ${r.name}: ${valueSaid(r, s)}${i === at.row ? ' (selected)' : ''}`), rows[at.row]?.help ?? ''];
 };

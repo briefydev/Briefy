@@ -15,9 +15,9 @@ export const suggestModeOf = (kept: string | undefined): SuggestMode => asSugges
 
 /** What each word buys, in the one spelling `/suggest` and the settings dialog both say (R7). */
 export const SUGGEST_SAID: Readonly<Record<SuggestMode, string>> = {
-  sure: 'only when Briefy is sure — after 3 to 5 answers in 100, right about half the time on your own past',
-  every: 'every guess, the chat model’s own where it makes one',
-  off: 'no guess',
+  sure: 'only when it is likely right · about 1 answer in 25',
+  every: 'after every answer, whenever the chat model makes a guess',
+  off: 'no suggestions',
 };
 
 export const suggestLine = (m: SuggestMode): string => `suggest ${m} · ${SUGGEST_MODES.map((w) => `${w} = ${SUGGEST_SAID[w]}`).join(' · ')} · Tab takes a guess into the line, Enter then sends it`;

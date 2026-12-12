@@ -9,8 +9,8 @@ import { routeKey, type Command, type KeyContext, type KeyFlags } from './keymap
 import { routeLine, type LineContext } from './derive.js';
 import { emptyCockpit } from './cockpit-tree.js';
 import { TABS, tabNamed } from './settings-rows.js';
-import { pastedInto, SETTINGS_OPEN, settingsBack } from './settings-keys.js';
-import { found, rowsOf, type SettingsInput } from './settings-model.js';
+import { changesSaid, pastedInto, SETTINGS_OPEN, settingsBack } from './settings-keys.js';
+import { found, rowsOf, shown, thirdLine, type SettingsInput } from './settings-model.js';
 import { SETTINGS_DEMO, settingsDialog } from './screens/settings-dialog.js';
 import { widthOf } from './paint/model.js';
 import { inkOf } from './theme.js';
@@ -20,7 +20,7 @@ import { settingsSetParams, type SettingsView } from '../core/rpc.js';
 import { limitOfRule } from '../core/limits.js';
 import { liftOf } from '../memory/rules.js';
 import { readOwnWords } from '../memory/own-words.js';
-import { PLAN_CHAT_SETUP } from '../providers/logins.js';
+import { PLAN_CHAT_NAME, PLAN_CHAT_SETUP } from '../providers/logins.js';
 import { stand } from '../engine/loop-fixture.js';
 import { compose, renderGrid } from '../engine/grid.js';
 import { planFrame } from './screens/frame.js';
@@ -37,6 +37,8 @@ const press = (o: { readonly at?: Partial<At>; readonly key?: Partial<KeyFlags>;
 const testsOn = (s: SettingsInput): SettingsInput => ({ ...s, view: s.view === null ? null : { ...s.view, tests: 'on' } });
 const settled = (at: Partial<At>): Command => ({ type: 'patch', patch: { settings: { ...SETTINGS_OPEN, ...at } } });
 const quietly = (line: string): Command => ({ type: 'call', method: 'settings.set', params: { line } });
+/** What a key does beyond the note the dialog keeps of a change, for the line it says as it closes. */
+const acts = (cmds: readonly Command[]): readonly Command[] => cmds.filter((c) => !(c.type === 'patch' && 'settings' in c.patch));
 
 it('opens search with the words delivered in the same terminal read as the slash', () => {
   expect(press({ input: '/budget' })).toContainEqual(settled({ search: 'budget', row: 0 }));
@@ -44,15 +46,16 @@ it('opens search with the words delivered in the same terminal read as the slash
 const WORK_EFFORT = { row: rowsOf(TABS[0]).findIndex((r) => r.id === 'effort') };
 const TASKS_HERE = { row: rowsOf(TABS[0]).findIndex((r) => r.id === 'here') };
 /** What each typed row is given to keep in these tests: a ceiling, a branch, a server. */
-const SAMPLE: Readonly<Record<string, string>> = { here: '8', goal: '8', day: '8', 'rules-into': 'dev', 'native-codex-stop': '85', endpoints: 'box http://localhost:1/v1' };
+const SAMPLE: Readonly<Record<string, string>> = { here: '4', workers: '4', goal: '8', day: '8', 'rules-into': 'dev', 'native-codex-stop': '85', endpoints: 'box http://localhost:1/v1' };
 const typedLines = (ids?: readonly string[]): readonly string[] =>
   TABS.flatMap(rowsOf).flatMap((r) => (r.kind === 'typed' && (ids === undefined || ids.includes(r.id)) ? [r.rule(SAMPLE[r.id] ?? '', SETTINGS_DEMO) ?? `no rule for ${r.id}`] : []));
 /** Every row of every tab: where it stands, the row, and its name for a failing check. */
 const eachRow = (check: (at: { readonly tab: number; readonly row: number }, row: ReturnType<typeof rowsOf>[number], name: string) => void): void => {
-  for (const [tab, t] of TABS.entries()) rowsOf(t).forEach((row, i) => { check({ tab, row: i }, row, `${t.name}/${row.id}`); });
+  // The rows on screen with the demo's setup, where the bar can stand: a row shown only elsewhere is checked there.
+  for (const [tab, t] of TABS.entries()) rowsOf(t).filter(shown(SETTINGS_DEMO)).forEach((row, i) => { check({ tab, row: i }, row, `${t.name}/${row.id}`); });
 };
-/** Where a row stands: its tab and its place on it. */
-const rowAt = (tab: string, id: string): { readonly tab: number; readonly row: number } => ({ tab: tabNamed(tab), row: rowsOf(TABS[tabNamed(tab)]).findIndex((r) => r.id === id) });
+/** Where a row stands: its tab and its place among the rows on screen for `s`. */
+const rowAt = (tab: string, id: string, s: SettingsInput = SETTINGS_DEMO): { readonly tab: number; readonly row: number } => ({ tab: tabNamed(tab), row: rowsOf(TABS[tabNamed(tab)]).filter(shown(s)).findIndex((r) => r.id === id) });
 
 describe('moving: the rows, the tabs', () => {
   it('↑↓ walk the rows and stop at the ends; tab and ⇧tab go round the tabs', () => {
@@ -69,18 +72,20 @@ describe('moving: the rows, the tabs', () => {
 
 describe('changing: ←→ along a row, ↵ the row\'s one act', () => {
   /** The plan-chat row and where it is, and the demo's settings with `patch` over what the daemon answered. */
-  const planChatRow = () => {
-    const at = rowAt('models', 'plan-chat');
-    return { at, row: rowsOf(TABS[at.tab])[at.row] };
-  };
   const answered = (patch: Partial<SettingsView>): SettingsInput => ({ ...SETTINGS_DEMO, view: SETTINGS_DEMO.view === null ? null : { ...SETTINGS_DEMO.view, ...patch } });
+  const planChatRow = () => {
+    const at = rowAt('models', 'plan-chat', answered({ ownCallsInWorkers: false }));
+    return { at, row: rowsOf(TABS[at.tab]).find((r) => r.id === 'plan-chat') };
+  };
 
   it('uses the existing row and /settings for plan chat, reflecting the daemon’s on/off choice', () => {
     const { at, row } = planChatRow();
-    const on = answered({ planChat: true });
-    expect(row?.kind === 'choice' ? [row.current(SETTINGS_DEMO), row.current(on)] : []).toEqual(['off', 'on']);
-    expect(press({ at, key: { return: true } })).toEqual([quietly('/settings plan-chat on')]);
-    expect(press({ at, key: { return: true }, s: on })).toEqual([quietly('/settings plan-chat off')]);
+    // On screen only with own calls off: with them on, the default, the installed CLI is the chat.
+    const off = answered({ ownCallsInWorkers: false });
+    const on = answered({ ownCallsInWorkers: false, planChat: true });
+    expect(row?.kind === 'choice' ? [row.current(off), row.current(on)] : []).toEqual(['off', 'on']);
+    expect(acts(press({ at, key: { return: true }, s: off }))).toEqual([quietly('/settings plan-chat on')]);
+    expect(acts(press({ at, key: { return: true }, s: on }))).toEqual([quietly('/settings plan-chat off')]);
   });
 
   it('says the plan-chat switch has no effect while own calls are on, and what each word means once they are off', () => {
@@ -107,16 +112,16 @@ describe('changing: ←→ along a row, ↵ the row\'s one act', () => {
   });
 
   it('←→ run the command a typed line runs, quietly, and stop at the row\'s ends', () => {
-    expect(press({ at: WORK_EFFORT, key: { rightArrow: true } })).toEqual([quietly('/effort high')]);
-    expect(press({ at: WORK_EFFORT, key: { leftArrow: true } })).toEqual([quietly('/effort low')]);
+    expect(acts(press({ at: WORK_EFFORT, key: { rightArrow: true } }))).toEqual([quietly('/effort high')]);
+    expect(acts(press({ at: WORK_EFFORT, key: { leftArrow: true } }))).toEqual([quietly('/effort low')]);
     const max = { ...SETTINGS_DEMO, view: SETTINGS_DEMO.view === null ? null : { ...SETTINGS_DEMO.view, effort: 'max' } };
     expect(press({ at: WORK_EFFORT, key: { rightArrow: true }, s: max })).toEqual([]);
   });
 
   it('↵ steps a choice round; the mode moves by the dial\'s own two commands', () => {
     const max = { ...SETTINGS_DEMO, view: SETTINGS_DEMO.view === null ? null : { ...SETTINGS_DEMO.view, effort: 'max' } };
-    expect(press({ at: WORK_EFFORT, key: { return: true }, s: max })).toEqual([quietly('/effort low')]);
-    expect(press({ key: { rightArrow: true } })).toEqual([{ type: 'patch', patch: { profile: 'full-auto' } }, { type: 'call', method: 'profile.set', params: { profile: 'full-auto' } }]);
+    expect(acts(press({ at: WORK_EFFORT, key: { return: true }, s: max }))).toEqual([quietly('/effort low')]);
+    expect(acts(press({ key: { rightArrow: true } }))).toEqual([{ type: 'patch', patch: { profile: 'full-auto' } }, { type: 'call', method: 'profile.set', params: { profile: 'full-auto' } }]);
   });
 
   it('↵ on a model opens the one list of models there is, on that role', () => {
@@ -131,16 +136,18 @@ describe('changing: ←→ along a row, ↵ the row\'s one act', () => {
     expect(said?.type === 'say' ? said.text : '').toContain('no model to pick');
   });
 
-  it('the tester\'s row under `/tests off` says no tester runs, and ↵ says how to bring it back (task row 61)', () => {
+  // 2026-12-12 (Codex: an unavailable row says why): the tester under `/tests off`, the reviewer under `/review off`.
+  it('a role that does nothing now is unavailable, says why, and ↵ does nothing there', () => {
     const models = tabNamed('models');
-    const tester = rowsOf(TABS[models]).find((r) => r.id === 'model:tester');
-    const at = { tab: models, row: rowsOf(TABS[models]).findIndex((r) => r.id === 'model:tester') };
+    const role = (id: string) => ({ row: rowsOf(TABS[models]).find((r) => r.id === id), at: { tab: models, row: rowsOf(TABS[models]).findIndex((r) => r.id === id) } });
     const s = { ...SETTINGS_DEMO, fronts: frontList() };
-    expect(tester?.kind === 'go' ? tester.shown(s).text : '').toBe('off');
-    const [said, ...more] = press({ at, key: { return: true }, s });
-    expect(more).toEqual([]);
-    expect(said?.type === 'say' ? said.text : '').toContain('/tests auto');
-    expect(press({ at, key: { return: true }, s: testsOn(s) })).toEqual([{ type: 'patch', patch: { picking: true, pick: -1, pickFor: 1 } }]);
+    const tester = role('model:tester');
+    expect(tester.row?.kind === 'go' ? [tester.row.shown(s).text, tester.row.more(s), tester.row.verb(s)] : []).toEqual(['unavailable', 'Unavailable: Write tests first is off (Work tab)', '']);
+    expect(press({ at: tester.at, key: { return: true }, s })).toEqual([]);
+    expect(press({ at: tester.at, key: { return: true }, s: testsOn(s) })).toEqual([{ type: 'patch', patch: { picking: true, pick: -1, pickFor: 1 } }]);
+    const reviewer = role('model:reviewer');
+    const off = answered({ review: 'off' });
+    expect(reviewer.row?.kind === 'go' ? [reviewer.row.shown({ ...off, fronts: frontList() }).text, reviewer.row.more(off)] : []).toEqual(['unavailable', 'Unavailable: Review finished tasks is off (Work tab)']);
   });
 
   // 2026-11-26: `/own-calls` switches back to the old way while that still exists — a switch-over control, not a setting.
@@ -157,7 +164,7 @@ describe('changing: ←→ along a row, ↵ the row\'s one act', () => {
   });
 
   it('⌥N takes the row\'s Nth choice — what a click on that choice presses', () => {
-    expect(press({ at: WORK_EFFORT, key: { meta: true }, input: '1' })).toEqual([quietly('/effort low')]);
+    expect(acts(press({ at: WORK_EFFORT, key: { meta: true }, input: '1' }))).toEqual([quietly('/effort low')]);
   });
 
   // 2026-12-12 (the owner: settings "extremely vague"): a choice says its default, one set to another wears • after its
@@ -168,16 +175,19 @@ describe('changing: ←→ along a row, ↵ the row\'s one act', () => {
       return [...m.cells, ...(m.pinned ?? [])].map((cells) => cells.map((c) => c.text).join('')).join('\n');
     };
     const high = answered({ effort: 'high' });
-    expect(drawn(SETTINGS_DEMO, 'effort')).toContain('medium: quick where small, careful where big (default)');
+    expect(drawn(SETTINGS_DEMO, 'effort')).toContain('medium: balances speed and depth · careful on big tasks');
+    expect(drawn(SETTINGS_DEMO, 'effort')).toContain('Default: medium · applies to the next step and message');
+    expect(drawn(SETTINGS_DEMO, 'effort')).not.toContain('r resets');
     expect(drawn(SETTINGS_DEMO, 'effort')).toMatch(/❯ Effort {2}/u);
     expect(drawn(high, 'effort')).toMatch(/❯ Effort •/u);
-    expect(drawn(high, 'effort')).toContain('· default: medium · r resets');
-    expect(press({ at: WORK_EFFORT, input: 'r', s: high })).toEqual([quietly('/effort medium')]);
+    expect(drawn(high, 'effort')).toContain('Default: medium · applies to the next step and message · r resets');
+    expect(acts(press({ at: WORK_EFFORT, input: 'r', s: high }))).toEqual([quietly('/effort medium')]);
     expect(press({ at: WORK_EFFORT, input: 'r' })).toEqual([]);
     const github = rowAt('work', 'publish');
-    expect(drawn(SETTINGS_DEMO, 'publish')).toContain('ask: a card asks once, before the first push (default)');
-    expect(press({ at: github, key: { rightArrow: true } })).toEqual([quietly('/github pr')]);
-    expect(press({ at: github, input: 'r', s: answered({ publishing: 'merge' }) })).toEqual([quietly('/github ask')]);
+    expect(drawn(SETTINGS_DEMO, 'publish')).toContain('ask: a card asks once, before the first push');
+    expect(drawn(SETTINGS_DEMO, 'publish')).toContain('Default: ask · applies to the next finished task');
+    expect(acts(press({ at: github, key: { rightArrow: true } }))).toEqual([quietly('/github pr')]);
+    expect(acts(press({ at: github, input: 'r', s: answered({ publishing: 'merge' }) }))).toEqual([quietly('/github ask')]);
   });
 
   it('connection setup keeps Settings underneath and opens the connection manager', () => {
@@ -186,14 +196,45 @@ describe('changing: ←→ along a row, ↵ the row\'s one act', () => {
     expect(press({ at: { tab: connections, row: linear }, key: { return: true } })).toEqual([{ type: 'line', text: '/linear' }]);
   });
 
-  it('masked logins are counted, never shown, and ↵ lists them the way /drive keys does', () => {
-    const connections = tabNamed('connections');
-    const masked = rowsOf(TABS[connections]).findIndex((r) => r.id === 'masked');
-    const row = rowsOf(TABS[connections])[masked];
-    if (row?.kind !== 'go') throw new Error('no masked-logins row on the connections tab');
-    const holding = (n: number): SettingsInput => ({ ...SETTINGS_DEMO, view: SETTINGS_DEMO.view === null ? null : { ...SETTINGS_DEMO.view, maskedLogins: n } });
-    expect([row.shown(holding(0)).text, row.shown(holding(2)).text]).toEqual(['none in use', '2 in use']);
-    expect(press({ at: { tab: connections, row: masked }, key: { return: true } })).toEqual([{ type: 'line', text: '/drive keys' }]);
+  // 2026-12-12 (the owner: "we can remove some which users wont need"): rows a user never needs are gone — each still a
+  // command — and rows that act only in one setup are on screen only there.
+  it('has no row a user never needs, and shows a row only where it can act', () => {
+    const ids = TABS.flatMap(rowsOf).map((r) => r.id);
+    for (const gone of ['learn', 'plans', 'boost', 'masked', 'signins', 'terminal']) expect(ids, gone).not.toContain(gone);
+    const body = (s: SettingsInput): string => settingsDialog(s, { ...SETTINGS_OPEN, tab: tabNamed('models') }, 120).cells.map((cells) => cells.map((c) => c.text).join('')).join('\n');
+    const own = answered({ nativeCodex: { enabled: true, stopAt: null, noticeChoice: 'keep-going', command: '', usage: null } });
+    expect(body(SETTINGS_DEMO)).not.toMatch(/Weekly stop|Codex use this week|At 85%/u);
+    expect(body(SETTINGS_DEMO)).not.toContain(PLAN_CHAT_NAME);
+    expect(body(own)).toMatch(/Weekly stop[\s\S]*Codex use this week[\s\S]*At 85% of the week +keep going/u);
+    expect(body(answered({ ownCallsInWorkers: false }))).toContain(PLAN_CHAT_NAME);
+    // The bar walks only the rows on screen: the last row of the tab is Codex sign-in with the shared sign-in.
+    expect(press({ at: { tab: tabNamed('models'), row: 7 }, key: { downArrow: true } })).toEqual([settled({ tab: tabNamed('models'), row: 7 })]);
+  });
+
+  // 2026-12-12: rows that said what was not so — on while held off, green while doing nothing, a card nobody gets.
+  it('says what is really so: held off, off, no team, no sandbox, and which browser without asking', () => {
+    const row = (tab: string, id: string) => rowsOf(TABS[tabNamed(tab)]).find((r) => r.id === id);
+    const motion = row('look', 'motion');
+    const still: SettingsInput = { ...SETTINGS_DEMO, still: 'BRIEFY_MOTION=off was set when Briefy started' };
+    if (motion?.kind !== 'choice') throw new Error('no animations row');
+    expect([motion.current(still), motion.means('on', still), thirdLine(motion, still)]).toEqual(['off', 'off: BRIEFY_MOTION=off was set when Briefy started', 'Default: on · applies at once']);
+    expect(press({ at: rowAt('look', 'motion'), key: { rightArrow: true }, s: still })).toEqual([]);
+    const shownOf = (tab: string, id: string, s: SettingsInput): string => ((r) => (r !== undefined && r.kind !== 'choice' ? r.shown(s).text : ''))(row(tab, id));
+    expect(shownOf('connections', 'phone', answered({ relay: true, off: ['phone'] }))).toBe('○ off');
+    expect(shownOf('connections', 'linear', answered({ linear: { connected: true, team: '' } }))).toBe('● connected · no team');
+    expect(shownOf('about', 'sandbox', { ...SETTINGS_DEMO, view: SETTINGS_DEMO.view === null ? null : { ...SETTINGS_DEMO.view, about: { ...SETTINGS_DEMO.view.about, jail: 'off' } } })).toBe('○ off · BRIEFY_JAIL=off was set when Briefy started');
+    const door = row('connections', 'door');
+    expect(door?.kind === 'choice' ? [door.current(SETTINGS_DEMO), door.choices[0]?.label, door.choose('auto', SETTINGS_DEMO)] : []).toEqual(['auto', 'automatic', [quietly('/browser always off')]]);
+  });
+
+  it('says once, as it closes, what changed — each row from where it was first, nothing for a row changed back', () => {
+    const [, note] = press({ at: WORK_EFFORT, key: { rightArrow: true } });
+    const set = note?.type === 'patch' ? note.patch.settings?.set : undefined;
+    expect(set).toEqual({ Effort: { from: 'medium', to: 'high' } });
+    expect(changesSaid({ ...SETTINGS_OPEN, set: { Effort: { from: 'medium', to: 'high' }, Mode: { from: 'auto-edits', to: 'full-auto' } } })).toBe('Set Effort to high · Set Mode to full-auto');
+    expect(changesSaid({ ...SETTINGS_OPEN, set: { Effort: { from: 'medium', to: 'medium' } } })).toBe('');
+    const closed = routeKey(keyContext({ ui: { ...keyContext().ui, settings: { ...SETTINGS_OPEN, set: { Effort: { from: 'medium', to: 'high' } } } }, key: { ...NO_KEYS, escape: true }, settings: SETTINGS_DEMO }));
+    expect(closed).toEqual([{ type: 'patch', patch: { settings: null } }, { type: 'say', text: 'Set Effort to high' }]);
   });
 });
 
@@ -201,7 +242,7 @@ describe('the help under the list', () => {
   const words = (text: string): string => text.replaceAll('`', '').replace(/\s+/gu, ' ').trim();
   const secondOf = (row: ReturnType<typeof rowsOf>[number], s: SettingsInput): string => {
     if (row.kind === 'choice') return row.means(row.current(s), s);
-    return row.kind === 'typed' ? row.more : row.more(s);
+    return row.more(s);
   };
   // …and on the rules tab with a rule of yours held for each row too (task row 97): where it holds and how it is taken
   // back made the line two rows long, and the help above it a third and fourth.
@@ -217,8 +258,21 @@ describe('the help under the list', () => {
         const said = words(lines.slice(rule + 1, rule + 4).join(' '));
         expect(said, name).toContain(words(row.help));
         expect(said, name).toContain(words(secondOf(row, s)));
+        expect(said, name).toContain(words(thirdLine(row, s)));
       });
     }
+  });
+
+  // Each of the three lines is one line on the widest box (2026-12-12): a choice's every meaning, and its third line
+  // with the key back to the default after it.
+  it('fits each row\'s help, every choice\'s meaning and its default line on one line', () => {
+    const ROOM = 71;
+    eachRow((_at, row, name) => {
+      expect(widthOf(row.help), name).toBeLessThanOrEqual(ROOM);
+      if (row.kind !== 'choice') return;
+      for (const x of row.choices) expect(widthOf(row.means(x.word, SETTINGS_DEMO)), `${name}/${x.word}`).toBeLessThanOrEqual(ROOM);
+      expect(widthOf(`${thirdLine(row, SETTINGS_DEMO)} · r resets`), name).toBeLessThanOrEqual(ROOM);
+    });
   });
 });
 
@@ -229,19 +283,23 @@ describe('a ceiling: typed, kept as the rule that sets it', () => {
     expect(press({ at: { ...TASKS_HERE, input: '1' }, input: 'x' })).toEqual([]);
     expect(press({ at: { ...TASKS_HERE, input: '12' }, key: { backspace: true } })).toEqual([settled({ ...TASKS_HERE, input: '1' })]);
     // Kept in place, never a turn in the chat (task row 97): the engine sends it and says the answer on the row.
-    expect(press({ at: { ...TASKS_HERE, input: '3' }, key: { return: true } })).toEqual([{ type: 'settings-keep', row: 'here', line: '# run at most 3 workers here' }]);
-    // Nought waits, the help saying what it wants; nothing typed lets the typing go.
+    expect(press({ at: { ...TASKS_HERE, input: '3' }, key: { return: true } })).toEqual([{ type: 'settings-keep', row: 'here', line: '# run at most 3 workers in this project' }]);
+    // A count is whole, from 1 to the limit for all projects: a point does not type, nought and 7 wait.
+    expect(press({ at: { ...TASKS_HERE, input: '3' }, input: '.' })).toEqual([]);
     expect(press({ at: { ...TASKS_HERE, input: '0' }, key: { return: true } })).toEqual([]);
+    expect(press({ at: { ...TASKS_HERE, input: '7' }, key: { return: true } })).toEqual([]);
     expect(press({ at: { ...TASKS_HERE, input: '' }, key: { return: true } })).toEqual([settled({ ...TASKS_HERE, input: null })]);
   });
 
   it('every rule a ceiling becomes is one the dialog keeps, with no model, and the limits read', () => {
-    const lines = typedLines(['here', 'goal', 'day']);
-    expect(lines).toEqual(['# run at most 8 workers here', 'spend up to $8 per planned work', 'spend up to $8 a day']);
-    for (const line of lines) expect(dialogRule(line)).toBe(true);
-    expect(limitOfRule('run at most 8 workers here')).toEqual({ here: 8 });
-    expect(lines.slice(1).map(liftOf)).toEqual([{ kind: 'spend', usd: 8, per: 'goal' }, { kind: 'spend', usd: 8, per: 'day' }]);
-    expect(lines.slice(1).map(readOwnWords)).toEqual([
+    const counts = typedLines(['here', 'workers']);
+    expect(counts).toEqual(['# run at most 4 workers in this project', '# run at most 4 workers globally']);
+    expect([limitOfRule('run at most 4 workers in this project'), limitOfRule('run at most 4 workers globally')]).toEqual([{ here: 4 }, { workers: 4 }]);
+    const lines = typedLines(['goal', 'day']);
+    expect(lines).toEqual(['spend up to $8 per planned work', 'spend up to $8 a day']);
+    for (const line of [...counts, ...lines]) expect(dialogRule(line)).toBe(true);
+    expect(lines.map(liftOf)).toEqual([{ kind: 'spend', usd: 8, per: 'goal' }, { kind: 'spend', usd: 8, per: 'day' }]);
+    expect(lines.map(readOwnWords)).toEqual([
       [{ text: 'spend up to $8 per planned work', strength: 'permit' }],
       [{ text: 'spend up to $8 a day', strength: 'permit' }],
     ]);
@@ -250,7 +308,7 @@ describe('a ceiling: typed, kept as the rule that sets it', () => {
     const m = settingsDialog(SETTINGS_DEMO, { ...SETTINGS_OPEN, ...at, input: '8' }, 120);
     const text = [...m.cells, ...(m.pinned ?? [])].map((r) => r.map((c) => c.text).join('')).join('\n');
     expect(text).toContain('Planned work budget');
-    expect(text).toContain('The most one piece of planned work may cost');
+    expect(text).toContain('Caps what one piece of planned work may spend');
     expect(text).toContain('↵ keeps “spend up to $8 per planned work”');
   });
 });
@@ -262,17 +320,20 @@ describe('a branch and a server: typed in the row, never left in the composer', 
     return [...m.cells, ...(m.pinned ?? [])].map((cells) => cells.map((c) => c.text).join('')).join('\n');
   };
 
-  it('merge into: ↵ types in the row; a space does not fit a branch; ↵ keeps the rule where the rule in force holds', () => {
+  it('target branch: ↵ types in the row; a space does not fit a branch; ↵ keeps it for this project; blank takes it back', () => {
     const into = rowAt('rules', 'rules-into');
     expect(press({ at: into, key: { return: true } })).toEqual([settled({ ...into, input: '' })]);
     expect(press({ at: { ...into, input: 'de' }, input: 'v' })).toEqual([settled({ ...into, input: 'dev' })]);
     // A fast run the terminal sent in one read is typed whole, as a key at a time would be.
     expect(press({ at: { ...into, input: '' }, input: 'dev' })).toEqual([settled({ ...into, input: 'dev' })]);
     expect(press({ at: { ...into, input: 'dev' }, input: ' ' })).toEqual([]);
-    expect(press({ at: { ...into, input: 'dev' }, key: { return: true } })).toEqual([{ type: 'settings-keep', row: 'rules-into', line: 'always merge into dev' }]);
+    expect(press({ at: { ...into, input: 'dev' }, key: { return: true } })).toEqual([{ type: 'settings-keep', row: 'rules-into', line: 'always merge into dev in this project' }]);
     const here: SettingsInput = { ...SETTINGS_DEMO, view: SETTINGS_DEMO.view === null ? null : { ...SETTINGS_DEMO.view, rules: { ...SETTINGS_DEMO.view.rules, held: [{ kind: 'into', value: 'main', id: 7, where: 'here' }] } } };
     expect(press({ at: { ...into, input: 'dev' }, key: { return: true }, s: here })).toEqual([{ type: 'settings-keep', row: 'rules-into', line: 'always merge into dev in this project' }]);
-    expect(lines(SETTINGS_DEMO, { ...into, input: 'dev' })).toContain('↵ keeps “always merge into dev”');
+    expect(lines(SETTINGS_DEMO, { ...into, input: 'dev' })).toContain('↵ keeps “always merge into dev in this project”');
+    // Blank with no rule lets the typing go; blank with one takes it back, so the checkout's branch is used again.
+    expect(press({ at: { ...into, input: '' }, key: { return: true } })).toEqual([settled({ ...into, input: null })]);
+    expect(press({ at: { ...into, input: '' }, key: { return: true }, s: here })).toEqual([{ type: 'settings-keep', row: 'rules-into', line: '/forget m7' }]);
   });
 
   it('model servers: ↵ waits until the words are a server, saying what it wants; then adds it quietly', () => {
@@ -315,7 +376,8 @@ describe('search, and Esc', () => {
     expect(press({ at: { search: 're' }, input: 'v' })).toEqual([settled({ search: 'rev' })]);
     expect(press({ at: { search: '' }, key: { backspace: true } })).toEqual([settled({ search: null })]);
     expect(found(TABS, 'paper').map((f) => f.row.id)).toEqual(['theme']);
-    expect(found(TABS, 'rev').map((f) => f.row.id)).toEqual(['prs', 'review', 'model:reviewer']);
+    // Every word a row uses: the effort reasons and reviews, the theme is previewed.
+    expect(found(TABS, 'rev').map((f) => f.row.id)).toEqual(['effort', 'prs', 'review', 'model:reviewer', 'theme']);
   });
 
   it('Esc gives up the typing, then the search, then the dialog', () => {
@@ -373,14 +435,14 @@ describe('about: only what a check answered', () => {
   const at = (about: Partial<SettingsView['about']>): SettingsInput => ({ ...SETTINGS_DEMO, view: SETTINGS_DEMO.view === null ? null : { ...SETTINGS_DEMO.view, about: { ...SETTINGS_DEMO.view.about, ...about } } });
   it('says "up to date" only once a check has answered, and its hint follows the state it names', () => {
     const updates = rowsOf(TABS[tabNamed('about')]).find((r) => r.id === 'updates');
-    if (updates?.kind !== 'fact') throw new Error('no updates row on the about tab');
-    expect(updates.shown(at({ checkedAt: 0, latest: '0.1.0' })).text).toBe('not checked yet');
-    expect(updates.shown(at({ checkedAt: 1, latest: '' })).text).toBe('no release found');
-    expect(updates.shown(at({ checkedAt: 1, latest: '0.1.0' })).text).toBe('up to date');
-    expect(updates.shown(at({ checkedAt: 1, latest: '0.2.0' })).text).toBe('0.2.0 is out');
-    expect(updates.more(at({ checkedAt: 1, latest: '0.2.0' }))).toContain('`briefy doctor`');
-    expect(updates.shown(at({ checks: false })).text).toBe('check off');
-    expect(updates.more(at({ checks: false }))).toContain('turns it on');
+    if (updates?.kind !== 'choice') throw new Error('no updates row on the about tab');
+    expect(thirdLine(updates, at({ checkedAt: 0, latest: '0.1.0' }))).toBe('Default: automatic · not checked yet');
+    expect(thirdLine(updates, at({ checkedAt: 1, latest: '' }))).toBe('Default: automatic · no release found');
+    expect(thirdLine(updates, at({ checkedAt: 1, latest: '0.1.0' }))).toBe('Default: automatic · up to date');
+    expect(thirdLine(updates, at({ checkedAt: 1, latest: '0.2.0', auto: false }))).toBe('Default: automatic · 0.2.0 is out · r resets');
+    // One row for the check and the install: each word is `/update <word>`, kept by the daemon.
+    expect([at({}), at({ auto: false }), at({ checks: false })].map((s) => updates.current(s))).toEqual(['automatic', 'notify', 'off']);
+    expect(updates.choices.map((x) => updates.choose(x.word, SETTINGS_DEMO))).toEqual(['automatic', 'notify', 'off'].map((w) => [quietly(`/update ${w}`)]));
   });
 });
 
@@ -407,6 +469,18 @@ describe('on a narrow screen', () => {
     expect(on('look', 'theme', PHONE).list.find((l) => l.includes('Preview'))).not.toMatch(/blo(?!cked)/u);
     expect(on('look', 'theme', 120).list.find((l) => l.includes('Preview'))).toContain('idle');
   });
+});
+
+// 2026-12-12: the look tab's "This window" rows reset on every move to another project and every reconnect.
+it('keeps the "This window" switches across a move to another project and a reconnect', () => {
+  const { s } = stand({ size: { cols: 80, rows: 24 } });
+  s.patch({ motion: false, details: true, mouse: false, wheelRows: 5 });
+  const switches = (): readonly unknown[] => [s.state().ui.motion, s.state().ui.details, s.state().ui.mouse, s.state().ui.wheelRows];
+  // The first is a move to another project, the second a reconnect to the same one.
+  for (const repo of ['/other', '/other']) {
+    s.reattach({ ...s.props, repo });
+    expect(switches()).toEqual([false, true, false, 5]);
+  }
 });
 
 describe('/settings, typed', () => {

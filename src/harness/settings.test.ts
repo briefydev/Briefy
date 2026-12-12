@@ -108,7 +108,7 @@ describe('/settings as text, for a client with no dialogs', () => {
     const said = settingsText(await readSettings(await viewOn({})), { folder: '/work/shop', mode: 'auto-edits', theme: 'clay' });
     const lines = said.split('\n');
     expect(lines[0]).toBe('settings for shop');
-    expect(lines[1]).toBe('work · mode auto-edits · effort low · review finished work off · tests first off · next-line guess sure · review PRs here off · fast mode ask');
+    expect(lines[1]).toBe('work · mode auto-edits · effort low · review finished work off · write tests first off · next-line guess sure · review PRs here off · fast mode ask');
     // Your rules that set how Briefy works (task row 93), with none of them kept: what each is by default.
     expect(lines[2]).toBe('rules · new rules stay in their project · co-author line off · merge into your checkout’s branch · work lands squashed, planned work by merge commit');
     expect(lines[3]).toBe(`models · ${PLAN_CHAT_NAME} off · /settings plan-chat on|off`);
