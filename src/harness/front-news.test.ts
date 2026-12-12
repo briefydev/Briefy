@@ -3,9 +3,9 @@
 // its next command (first token p50 2.3 s, the whole turn 3.6 s). This boots a front on a model and lands news on its
 // bus: a done task and a merge are said as they landed with nothing sent to the model, and a failure is still its.
 import { describe, expect, it, vi } from 'vitest';
-import { bootWithoutOwnCalls } from './own-calls-fixture.js';
+import { mustBoot } from '../evals/scripted.js';
 import { NOTHING_SIGNED_IN } from '../providers/auth.js';
-import { until } from '../workers/fixture.js';
+import { tempRepo, until } from '../workers/fixture.js';
 import { listeningModel, onlyModel } from './model-fixture.js';
 import { withRetryOwner } from './retry-fixture.js';
 import { keepRefusals } from './retry-limits.js';
@@ -24,7 +24,9 @@ describe('the front on a model, woken by news', () => {
   // A failure is said as it is too (its line names `/resume`); the next line typed carries every piece of it.
   it('says a done task, a merge and a failure as they landed, with no model, and carries them into the next line', async () => {
     // Not the scripted login every eval boots on: that one is no model either, and is said locally whatever the news.
-    const b = await bootWithoutOwnCalls({ auth: NOTHING_SIGNED_IN, workers: 'none', preferred: MODEL });
+    const b = await mustBoot({ cwd: await tempRepo(), db: ':memory:', auth: NOTHING_SIGNED_IN, workers: 'none', preferred: MODEL });
+    // A chat is chosen at its first turn, never at boot: taken here as `/use` takes it.
+    await b.front.select(MODEL);
     const news = new Set<string>();
     const answers: string[] = [];
     b.bus.subscribe((e) => {

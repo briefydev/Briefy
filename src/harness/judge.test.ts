@@ -8,10 +8,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { saysOnly } from '../workers/describe.js';
 import { tools } from '../tools/index.js';
-import { captureOwnPermission, checkOwnPermission, classifierOn, judgeOf, letThrough, mayBriefy, ownAct, releaseHolds, rulingOn, verdictFor } from './judge.js';
-import { ownCallsInWorkers } from '../core/config.js';
-import { err, ok } from '../core/result.js';
-import type { Once } from './answerer.js';
+import { captureOwnPermission, checkOwnPermission, judgeOf, letThrough, mayBriefy, ownAct, releaseHolds, rulingOn, verdictFor } from './judge.js';
+import { err } from '../core/result.js';
 import { bootHarness, standingTable } from './fixture.js';
 import { compileNever } from './never.js';
 import { whyText } from './why.js';
@@ -29,17 +27,10 @@ const OWNER = ["don't merge to main without my permission", "don't deploy to clo
 
 const table = standingTable;
 
-describe('permission classification with worker calls', () => {
-  it.each(['off', 'on'] as const)('reads the switch once per classification (%s), and never guesses an allow', async (word) => {
-    const read = vi.fn(() => ownCallsInWorkers({ ownCalls: { '/repo': word } }, '/repo'));
-    const once = vi.fn<Once>().mockResolvedValue(ok('ordinary'));
-    const classify = classifierOn(once, read);
-    const verdict = await verdictFor({ tool: 'Bash', input: { command: 'npm test' }, what: 'run tests', blastRadius: 'worktree', reversible: true }, { lifts: [], tainted: null, ask: { line: 'fix the test', call: 'npm test' }, classify });
-    expect(verdict).toEqual(word === 'on'
-      ? { verdict: 'human', because: 'unknown', why: 'the judge could not tell what this is from the line and the call alone' }
-      : { verdict: 'answerer', because: null, why: '' });
-    expect(once).toHaveBeenCalledTimes(word === 'on' ? 0 : 1);
-    expect(read).toHaveBeenCalledTimes(1);
+describe('permission classification by code alone', () => {
+  it('asks no model, and never guesses an allow', () => {
+    const verdict = verdictFor({ tool: 'Bash', input: { command: 'npm test' }, what: 'run tests', blastRadius: 'worktree', reversible: true }, { lifts: [], tainted: null });
+    expect(verdict).toEqual({ verdict: 'human', because: 'unknown', why: 'the judge could not tell what this is from the line and the call alone' });
   });
 });
 

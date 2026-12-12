@@ -358,7 +358,6 @@ const DEMO_VIEW: SettingsView = {
   suggest: 'sure',
   prReviews: false,
   publishing: 'ask',
-  ownCallsInWorkers: true,
   planChat: false,
   fast: '',
   marks: 'dots',

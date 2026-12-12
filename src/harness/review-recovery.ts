@@ -12,7 +12,6 @@ import { REVIEW_REFUSAL, reviewerLeaf } from './reviewer-answer.js';
 import { reviewerAsk, shortReview, type ReviewerJob } from './review-session.js';
 import { combinedReviews, reviewInOneCall, type Called } from './review-call.js';
 import { REVIEW } from '../core/budgets.js';
-import { ownCallsInWorkers } from '../core/config.js';
 import { findingsOf, reviewRead, runningReview, supersededKept, unfixed } from './findings.js';
 import { chainOf, fixesIn, fixSourceIn, landedOf, owedBy, reviewTarget } from './fix-line.js';
 import type { RecheckAsk, RecheckWork } from './recheck.js';
@@ -55,7 +54,6 @@ const proofJob = (source: ReviewerJob, jobs: readonly TaskRow[] | undefined): Re
   const replay = jobs?.find((r) => r.inputState?.answer === 'notes');
   return { ...source, inputState: jobs?.[0]?.inputState ?? source.inputState ?? {}, ...(replay === undefined ? {} : { replay }) };
 };
-const sessionProof = (job: ReviewerJob): boolean => job.replay !== undefined || ownCallsInWorkers(job.config(), job.folder);
 
 export const recheckInput = (d: { readonly store: Store; readonly of: TaskRow; readonly fix: TaskRow; readonly job: ReviewerJob; readonly rungs: readonly Rung[]; readonly jobs?: readonly TaskRow[] | undefined }): { readonly work: RecheckWork; readonly ask: RecheckAsk; readonly prover: Rung | null | undefined } => {
   const job = proofJob(d.job, d.jobs);
@@ -64,7 +62,7 @@ export const recheckInput = (d: { readonly store: Store; readonly of: TaskRow; r
     // A fix filed as its own task is re-checked in one call, which is shown what the fix made (its film, deck, workbook).
     work: { of: d.of, fix: d.fix, had: supersededKept(findingsOf(d.store, d.of.id), findingsOf(d.store, fixSourceIn(d.store, d.fix, d.of).id)), job, last: fixesIn(taskRows(d.store), d.of.id).length >= REVIEW.fixRounds, made: keptForReview(d.store, d.fix.id), owner: () => ownerSaid(d.store, d.of.id) },
     ask: (i) => d.jobs === undefined ? reviewInOneCall({ ...i, line: `${i.line}\n${CLEAN_CHECK_ASK}`, rungs: d.rungs, job: { ...job, inputState: { ...job.inputState, ...i.inputState } } }) : replayFindings(job, d.jobs),
-    prover: d.rungs[0] ?? (sessionProof(job) ? null : undefined),
+    prover: d.rungs[0] ?? null,
   };
 };
 

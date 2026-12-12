@@ -25,14 +25,13 @@ import * as worktree from '../workers/worktree.js';
 import { createGoalPlanning } from './goal-planning.js';
 import { GOAL_FILES_LINE } from './goal-waits.js';
 import type { PlanCard } from './plan-card.js';
-import { createPlanner, oneChain, takeTurns, unneeded, type Once, type Planner } from './planner.js';
-import { expandSpec } from './spec-expand.js';
-import { ownCallsInWorkers, type OwnCallsWord } from '../core/config.js';
+import { createPlanner, oneChain, takeTurns, unneeded, type Planner } from './planner.js';
+import { floorSpec } from './spec.js';
 import { answerEvents, answerLease, answerRunner, answerStandins, fakeCompletionTree, workerReplies } from './model-fixture.js';
 import { fakeDone } from './completion-fixture.js';
 import { approveGoal } from './accepted-goal-fixture.js';
 import type { WorkerAnswer } from './worker-answer.js';
-import { CROWDED, toolEvent } from '../evals/kit.js';
+import { POISONED, toolEvent } from '../evals/kit.js';
 import type { WorkerEvent } from '../workers/adapter.js';
 import * as verify from './verify.js';
 import * as head from '../workers/head.js';
@@ -83,22 +82,16 @@ const FINDING_TEXTS = [
 ] as const;
 
 /** Both existing sources, with their actual invocations checked at the point the caller accepts an answer. */
-const replyingPlanner = (h: Pick<TestHarness, 'store' | 'bus'>, o: { readonly word: OwnCallsWord; readonly answers: readonly string[]; readonly effort?: Effort; readonly firstError?: string }) => {
-  const once = vi.fn<Once>();
+const replyingPlanner = (h: Pick<TestHarness, 'store' | 'bus'>, o: { readonly answers: readonly string[]; readonly effort?: Effort; readonly firstError?: string }) => {
   const { run, worker } = workerReplies(h, o.answers);
-  if (o.firstError !== undefined) {
-    once.mockResolvedValueOnce(err(o.firstError));
-    run.mockResolvedValueOnce(err(o.firstError));
-  }
-  for (const answer of o.answers) once.mockResolvedValueOnce(ok(answer));
-  const planner = createPlanner({ once, store: h.store, repo: '', effort: () => o.effort ?? 'high', ownCalls: () => o.word === 'on', worker });
-  const prompts = (): readonly string[] => o.word === 'on' ? run.mock.calls.map((c) => c[1]) : once.mock.calls.map((c) => c[0]);
+  if (o.firstError !== undefined) run.mockResolvedValueOnce(err(o.firstError));
+  const planner = createPlanner({ store: h.store, repo: '', effort: () => o.effort ?? 'high', worker });
+  const prompts = (): readonly string[] => run.mock.calls.map((c) => c[1]);
   return {
     planner, prompts,
-    clear: (): void => { once.mockClear(); run.mockClear(); },
+    clear: (): void => { run.mockClear(); },
     called: (times: number): string => {
-      expect(once).toHaveBeenCalledTimes(o.word === 'off' ? times : 0);
-      expect(run).toHaveBeenCalledTimes(o.word === 'on' ? times : 0);
+      expect(run).toHaveBeenCalledTimes(times);
       return prompts()[0] ?? '';
     },
   };
@@ -122,7 +115,7 @@ const expectExpandedFollowup = (h: TestHarness, literal: string, rule: string): 
 const planned = async (effort: Effort, answer: string | readonly string[] = PLAN): Promise<{ readonly prompt: string; readonly prompts: readonly string[]; readonly plan: Plan | null }> => {
   const answers = typeof answer === 'string' ? [answer] : answer;
   const prompts: string[] = [];
-  const planner = createPlanner({ once: (p) => { prompts.push(p); return Promise.resolve(ok(answers[Math.min(prompts.length, answers.length) - 1] ?? '')); }, store: freshStore(), repo: '', effort: () => effort });
+  const planner = createPlanner({ worker: (p) => { prompts.push(p); return Promise.resolve(ok(answers[Math.min(prompts.length, answers.length) - 1] ?? '')); }, store: freshStore(), repo: '', effort: () => effort });
   const made = await planner('build an admin dashboard');
   return { prompt: prompts.at(-1) ?? '', prompts, plan: made.ok ? made.value : null };
 };
@@ -247,7 +240,7 @@ describe('the planner while it plans', () => {
     const request = 'Goal: Ship uploader\nDone when: retries work\nConstraint: preserve API';
     const report = emptyReport({ notes: PLAN });
     const inputs: string[] = [];
-    const send = answerEvents(inputs, (_input, turn) => [turn === 1 ? CROWDED : { type: 'output', output: emptyCheckpoint({ goal: 'Ship uploader', done: ['Read routes'], remaining: ['Check retries'] }) }]);
+    const send = answerEvents(inputs, (_input, turn) => [turn === 1 ? POISONED : { type: 'output', output: emptyCheckpoint({ goal: 'Ship uploader', done: ['Read routes'], remaining: ['Check retries'] }) }]);
     const first = answerLease(send);
     const nextInputs: string[] = [];
     const next = answerLease(async function* (input) { nextInputs.push(input); yield await Promise.resolve({ type: 'output', output: report } satisfies WorkerEvent); });
@@ -264,10 +257,7 @@ describe('the planner while it plans', () => {
     } finally { vi.restoreAllMocks(); h.store.close(); }
   });
 
-  it.each([
-    { word: 'off', directCalls: 1, workerCalls: 0, step: 'writing the plan' },
-    { word: 'on', directCalls: 0, workerCalls: 1, step: 'reading the code and writing the plan' },
-  ] as const)('says each step and numbers the plan from the selected source, own calls $word', async ({ word, directCalls, workerCalls, step }) => {
+  it('says each step and numbers the plan from its worker', async () => {
     const steps: string[] = [];
     const answer = JSON.stringify({ tasks: [
       { line: 'lay down the skeleton', mode: 'implement', depends_on: [], adapter: null },
@@ -275,25 +265,21 @@ describe('the planner while it plans', () => {
     ] });
     const h = bootHarness();
     const { run, worker } = workerReplies(h, [answer]);
-    const once = vi.fn<Once>().mockResolvedValue(ok(answer));
-    const planner = createPlanner({ once, store: h.store, repo: '', ownCalls: () => ownCallsInWorkers({ ownCalls: { '/repo': word } }, '/repo'), worker });
+    const planner = createPlanner({ store: h.store, repo: '', worker });
     const made = await planner('build a url shortener', 'Keep the existing links.', { step: (s) => steps.push(s) });
-    expect(steps).toEqual(['reading the project card', step]);
+    expect(steps).toEqual(['reading the project card', 'reading the code and writing the plan']);
     // A line is taken as written, never renumbered (the owner's pick, 2026-12-12).
     expect(made.ok && made.value.tasks.map((t) => t.line)).toEqual(['lay down the skeleton', "add the routes; uses task 0's result: its store.ts"]);
     expect(made.ok && made.value.tasks[1]?.depends_on).toEqual([0]);
-    expect(once).toHaveBeenCalledTimes(directCalls);
-    expect(run).toHaveBeenCalledTimes(workerCalls);
-    const prompt = word === 'on' ? run.mock.calls[0]?.[1] : once.mock.calls[0]?.[0];
+    expect(run).toHaveBeenCalledTimes(1);
+    const prompt = run.mock.calls[0]?.[1];
     expect(prompt).toContain("The owner's own words:\nKeep the existing links.");
     expect(prompt).toContain("The owner's own words follow the goal");
-    if (word === 'on') {
-      expect(run.mock.calls[0]?.slice(2)).toEqual(['investigate', { answer: true, taskAt: requiredTask(h.store, '1').at }]);
-      expect(prompt).toContain('Do not edit files, commit, run checks, or delegate');
-    }
+    expect(run.mock.calls[0]?.slice(2)).toEqual(['investigate', { answer: true, taskAt: requiredTask(h.store, '1').at }]);
+    expect(prompt).toContain('Do not edit files, commit, run checks, or delegate');
   });
 
-  it.each(['off', 'on'] as const)('scopes planner decisions to their stored goal, own calls %s', async (word) => {
+  it('scopes planner decisions to their stored goal', async () => {
     const h = bootHarness();
     const lines = ['Build the uploader.', 'Build the picker.'];
     const decisions = ['Keep upload retries bounded', 'Keep picker rows grouped'];
@@ -314,7 +300,7 @@ describe('the planner while it plans', () => {
       return goal.value;
     });
     h.store.insertMemory({ text: 'Project uses TypeScript', kind: 'project' });
-    const p = replyingPlanner(h, { word, answers: [PLAN, PLAN, PLAN, PLAN] });
+    const p = replyingPlanner(h, { answers: [PLAN, PLAN, PLAN, PLAN] });
     try {
       for (const i of [0, 1, 0]) {
         const made = await p.planner(lines[i] ?? '', '', { goalId: goals[i] ?? '' });
@@ -338,10 +324,8 @@ describe('the planner while it plans', () => {
     const h = bootHarness();
     const { run, worker } = workerReplies(h, shape === 'empty plan' ? ['{"tasks":[]}'] : ['{}', PLAN]);
     if (shape === 'worker error') run.mockResolvedValueOnce(err('worker refused the request'));
-    const once = vi.fn<Once>().mockResolvedValue(ok(PLAN));
-    const planner = createPlanner({ once, ...h, ownCalls: () => true, worker });
+    const planner = createPlanner({ ...h, worker });
     const made = await planner('build a url shortener');
-    expect(once).not.toHaveBeenCalled();
     expect(run).toHaveBeenCalledTimes(shape === 'bad schema' ? 2 : 1);
     // The worker's own failure is the vendor call's error, the one a goal may read as a shut window (`goal-planning.ts`).
     if (shape === 'worker error') expect(made).toEqual({ ...err('worker refused the request'), vendor: true });
@@ -357,7 +341,7 @@ describe('a planner whose worker an update paused', () => {
     const h = bootHarness();
     const { run, worker } = workerReplies(h, [PLAN]);
     run.mockResolvedValueOnce(err(pausedOutcome(FOR_AN_UPDATE)));
-    const planner = createPlanner({ once: vi.fn<Once>(), ...h, ownCalls: () => true, worker });
+    const planner = createPlanner({ ...h, worker });
     let settled = false;
     void planner('build a url shortener').then(() => { settled = true; });
     expect(await until(() => run.mock.calls.length === 1, 10_000)).toBe(true);
@@ -392,7 +376,7 @@ describe('the planner’s prompt', () => {
 
   // The planner names the investigation. One that did not answer leaves one implement task (no mode is read off the
   // goal's words: `goal-planning.ts initialGoalPlan`), so this flow starts only from a plan that said `investigate`.
-  it.each(['off', 'on'] as const)('scopes an investigation and expands finding carries on the first follow-up answer, own calls %s (S256)', async (word) => {
+  it('scopes an investigation and expands finding carries on the first follow-up answer (S256)', async () => {
     const h = bootHarness();
     const rule = 'If load is over 12, wait before a test run.';
     const literal = 'add receiving coverage before retiring standalone executions';
@@ -400,7 +384,7 @@ describe('the planner’s prompt', () => {
     const report = emptyReport({ summary: 'Rows A and C can be built; row B conflicts', notes: 'Split row A receiving coverage from row C standalone retirement.', findings: [...FINDINGS] });
     const initial = JSON.stringify({ tasks: [{ line: 'Investigate which prune rows can be built and how to split them', mode: 'investigate', carries: ['add receiving coverage before retiring standalone executions', 'receiving tests pass and standalone runs are retired'] }] });
     const split = JSON.stringify({ tasks: [{ line: 'Build row A receiving coverage', files: ['src/evals/sets/e44.jsonl'], carries: ['F1', literal, 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8'], rules: [rule], adapter: null }, { line: 'Retire row C standalone executions after row A is reviewed and landed', depends_on: [0] }] });
-    const source = replyingPlanner(h, { word, answers: [initial, split] });
+    const source = replyingPlanner(h, { answers: [initial, split] });
     const { session: s, investigation } = await startInvestigation(h, source.planner, goal);
     try {
       const { taskId: investigationId, line: brief } = investigation;
@@ -411,22 +395,13 @@ describe('the planner’s prompt', () => {
       expect(brief).toContain('a finding in the report, never a failed task');
       expect(brief).toContain('add receiving coverage before retiring standalone executions');
       expect(brief).toContain('receiving tests pass and standalone runs are retired');
-      const specPrompts: string[] = [];
-      const ask = (p: string) => {
-        specPrompts.push(p);
-        return Promise.resolve(ok(JSON.stringify({ accept: [{ when: 'this task is done', shall: 'receiving tests pass and standalone runs are retired' }], questions: [] })));
-      };
-      for (const rungs of [[], [{ name: 'cheapest', ask }]]) {
-        const { spec } = await expandSpec(rungs, { line: brief, mode: 'investigate', size: { size: 'large', nothing: '' }, doneWhen: parseBriefLine(brief).doneWhen, checks: [], feedback: ['retire standalone executions'], lessons: [], card: '', nobodyAsked: true, ask: () => Promise.resolve([]) });
-        const acceptance = [...spec.acceptance, ...spec.omissions].map((a) => a.shall);
-        expect(acceptance).not.toContain('receiving tests pass and standalone runs are retired');
-        expect(acceptance).not.toContain('retire standalone executions');
-        expect(acceptance).toContainEqual(expect.stringMatching(/report.*receiving tests pass and standalone runs are retired/u));
-        expect(acceptance).toContainEqual(expect.stringContaining('which rows or parts can be built, how to split them into build tasks'));
-        expect(acceptance).toContainEqual(expect.stringContaining('conflicts as named findings'));
-      }
-      expect(specPrompts).toHaveLength(2);
-      expect(specPrompts[0]).toContain("The goal's build constraints and Done when criteria apply to the follow-up build tasks");
+      const spec = floorSpec({ line: brief, mode: 'investigate', size: 'large', doneWhen: parseBriefLine(brief).doneWhen, checks: [], feedback: ['retire standalone executions'], lessons: [] });
+      const acceptance = [...spec.acceptance, ...spec.omissions].map((a) => a.shall);
+      expect(acceptance).not.toContain('receiving tests pass and standalone runs are retired');
+      expect(acceptance).not.toContain('retire standalone executions');
+      expect(acceptance).toContainEqual(expect.stringMatching(/report.*receiving tests pass and standalone runs are retired/u));
+      expect(acceptance).toContainEqual(expect.stringContaining('which rows or parts can be built, how to split them into build tasks'));
+      expect(acceptance).toContainEqual(expect.stringContaining('conflicts as named findings'));
       source.clear();
       h.store.updateTask(investigationId, { report: JSON.stringify(report) });
       reportDone(h, investigationId);
@@ -479,10 +454,10 @@ describe('the planner’s prompt', () => {
     }
     store.updateGoal(goal.value, { state: 'running', report: JSON.stringify({ followup: { plannedFrom: [earlier], pending: false, retry: false } }) });
     const rowOf = goalRowOf(store, goal.value);
-    const once = vi.fn<Once>(() => Promise.resolve(ok(JSON.stringify({
+    const once = vi.fn<WorkerAnswer>(() => Promise.resolve(ok(JSON.stringify({
       tasks: [{ line: 'Move the remaining files', carries: ['F1'] }],
     }))));
-    const planner = createPlanner({ store, repo: '', once });
+    const planner = createPlanner({ store, repo: '', worker: once });
     const card = vi.fn<PlanCard>().mockResolvedValue(null);
     const planning = createGoalPlanning({
       store, bus: createBus(), planner, rowOf, repo: '', pin: () => ok('no pins'), start: vi.fn(),
@@ -490,7 +465,7 @@ describe('the planner’s prompt', () => {
       rowsOf: (id) => { const rows = store.goalTasks(id); if (!rows.ok) throw rows.error; return rows.value; },
     });
     await planning.finish(rowOf(), new Set(ids));
-    const prompt = once.mock.calls.flat().join('\n');
+    const prompt = once.mock.calls.map(([asked]) => asked).join('\n');
     expect(rowOf()).toHaveProperty('summary', expect.stringContaining('awaiting plan approval'));
     expect(once).toHaveBeenCalledTimes(1);
     expect(prompt).toContain(JSON.stringify({ id: 'F1', ...finding }));
@@ -505,7 +480,7 @@ describe('the planner’s prompt', () => {
   // The leg cap is a fact the planner is told; no size of the goal is guessed from its words beside it.
   it('budgets each task to two thirds of this repo’s leg cap, and writes no size of its own for the goal', async () => {
     let prompt = '';
-    const planner = createPlanner({ once: (p) => { prompt = p; return Promise.resolve(ok(PLAN)); }, store: freshStore(), repo: '', legs: () => 6 });
+    const planner = createPlanner({ worker: (p) => { prompt = p; return Promise.resolve(ok(PLAN)); }, store: freshStore(), repo: '', legs: () => 6 });
     await planner('build an admin dashboard');
     expect(prompt).toContain('Each task must finish inside 4 of the 6 legs a task may take');
     expect([/^Size: /mu.test(prompt), prompt.includes('assumed')]).toEqual([false, false]);
@@ -541,8 +516,8 @@ describe('the planner’s prompt', () => {
     const task = store.addTask(board, 'review');
     if (!memory.ok || !task.ok) throw new Error('could not file planner context');
     store.updateTask(task.value, { state: 'running' });
-    const once = vi.fn<Once>().mockResolvedValue(ok(PLAN));
-    const made = await createPlanner({ once, store, repo: '' })(line, owner, { report });
+    const once = vi.fn<WorkerAnswer>().mockResolvedValue(ok(PLAN));
+    const made = await createPlanner({ worker: once, store, repo: '' })(line, owner, { report });
     expect(made.ok && made.value).toEqual(parsePlan(PLAN));
     expect(once).toHaveBeenCalledTimes(1);
     const prompt = once.mock.calls[0]?.[0] ?? '';
@@ -553,7 +528,7 @@ describe('the planner’s prompt', () => {
 
   it('plans nothing on inputs over the aside’s budget — never a cut prompt — and says why', async () => {
     let calls = 0;
-    const planner = createPlanner({ once: () => { calls += 1; return Promise.resolve(ok(PLAN)); }, store: freshStore(), repo: '' });
+    const planner = createPlanner({ worker: () => { calls += 1; return Promise.resolve(ok(PLAN)); }, store: freshStore(), repo: '' });
     // Eight characters a token is twice the estimate, so this is over the cap however it is counted.
     const made = await planner('build an admin dashboard', `own words ${'w'.repeat(ASIDE_INPUT.goal.cap * 8)}`);
     expect(made.ok ? 'planned' : made.error).toMatch(/^the goal was not planned: .*none of them is cut to fit: .*owner ~\d+/u);
@@ -564,13 +539,9 @@ describe('the planner’s prompt', () => {
     expect([long.ok ? 'planned' : long.error, calls]).toEqual(['planned', 1]);
   });
 
-  it.each([false, true].flatMap((ownCalls) => [
-    { ownCalls, included: false },
-    { ownCalls, included: true },
-  ]))('refuses oversized inputs before a model call, own calls $ownCalls, report included $included', async ({ ownCalls, included }) => {
-    const once = vi.fn<Once>().mockResolvedValue(ok(PLAN));
+  it.each([false, true])('refuses oversized inputs before a worker call, report included %s', async (included) => {
     const worker = vi.fn<WorkerAnswer>().mockResolvedValue(ok(PLAN));
-    const planner = createPlanner({ once, worker, ownCalls: () => ownCalls, store: freshStore(), repo: '' });
+    const planner = createPlanner({ worker, store: freshStore(), repo: '' });
     // Nothing lifts the cap: not the owner's words, not an investigation the goal carries.
     const reportTokens = included ? ASIDE_INPUT.goal.cap + 1 : ASIDE_INPUT.planner * 2;
     const report = 'Investigation:\n'.padEnd(reportTokens * 4, ' Keep all the evidence.');
@@ -580,11 +551,10 @@ describe('the planner’s prompt', () => {
     expect(made.ok ? 'planned' : made.error).toMatch(included
       ? /^the goal was not planned: .*over its budget of 32000, and none of them is cut to fit: .*goal ~\d+/u
       : /^the goal was not planned: .*none of them is cut to fit: .*owner ~\d+/u);
-    expect(once).not.toHaveBeenCalled();
     expect(worker).not.toHaveBeenCalled();
   });
 
-  it.each(['off', 'on'] as const)('plans a no-finding follow-up with a 4,000-token investigation intact, while refusing other inputs over budget, own calls %s (S249)', async (word) => {
+  it('plans a no-finding follow-up with a 4,000-token investigation intact, while refusing other inputs over budget (S249)', async () => {
     const store = freshStore();
     const owner = 'Reach zero import cycles and zero client imports of harness/workers.'.padEnd(8_000, ' Preserve the approved goal constraints.');
     const goal = store.addGoal(owner, owner);
@@ -599,7 +569,7 @@ describe('the planner’s prompt', () => {
     expect(fakeDone(store, task.value, { goalId: goal.value, report: JSON.stringify(report) })).toEqual(ok(undefined));
     const rowOf = goalRowOf(store, goal.value);
     const bus = createBus();
-    const source = replyingPlanner({ store, bus }, { word, answers: [PLAN, PLAN] });
+    const source = replyingPlanner({ store, bus }, { answers: [PLAN, PLAN] });
     const planner = vi.fn(source.planner);
     const card = vi.fn<PlanCard>().mockResolvedValue(null);
     const planning = createGoalPlanning({
@@ -614,7 +584,7 @@ describe('the planner’s prompt', () => {
     const prompt = source.called(1);
     // Its worker's task names the goal it plans (`worker-answer.ts answerLine`), so /kill on the goal reaches it.
     const asks = store.tasks();
-    expect(asks.ok && asks.value.some((r) => r.brief === `Read the code and plan goal ${goal.value}`)).toBe(word === 'on');
+    expect(asks.ok && asks.value.some((r) => r.brief === `Read the code and plan goal ${goal.value}`)).toBe(true);
     expect(prompt).toContain(JSON.stringify({ summary: report.summary, decisions: report.decisions, findings: report.findings, notes: report.notes }));
     for (const words of [owner, `Already landed:\n#${task.value}: investigate the import cycles`, `Already filed for this goal:\n#${task.value} done: investigate the import cycles`]) expect(prompt).toContain(words);
     expect(approxTokens(prompt)).toBeGreaterThan(ASIDE_INPUT.planner);
@@ -705,7 +675,7 @@ describe('the owner’s own words', () => {
   const planningFrom = (turn: string) => {
     const h = bootHarness();
     const prompts: string[] = [];
-    const s = goalRunnerOn(h, { planner: createPlanner({ store: h.store, repo: '', once: (prompt) => { prompts.push(prompt); return Promise.resolve(ok(PLAN)); } }), plan: null, answer: null });
+    const s = goalRunnerOn(h, { planner: createPlanner({ store: h.store, repo: '', worker: (prompt) => { prompts.push(prompt); return Promise.resolve(ok(PLAN)); } }), plan: null, answer: null });
     const tasks = ownedPlans({ ...noTasks, plan: s.goals.plan }, () => turn);
     const git = vi.spyOn(worktree, 'gitIn').mockResolvedValue(ok('base'));
     return { h, prompts, ctx: filingContext(h, tasks, turn), stop: () => { git.mockRestore(); s.goals.stop(); h.store.close(); } };
@@ -799,7 +769,7 @@ describe('the owner’s own words', () => {
     if (!opened.ok) throw opened.error;
     const h = { ...bootHarness(), store: opened.value };
     const prompts: string[] = [];
-    const once: Once = (prompt) => {
+    const once: WorkerAnswer = (prompt) => {
       prompts.push(prompt);
       return Promise.resolve(ok(JSON.stringify({ tasks: [
         { line: 'Build the shell', carries: [shell, shared, 'Every page remains usable'], rules: ['Use the existing components'] },
@@ -822,7 +792,7 @@ describe('the owner’s own words', () => {
       const reloaded = openStore(path);
       if (!reloaded.ok) throw reloaded.error;
       const resumed = { ...h, store: reloaded.value };
-      const planner = createPlanner({ store: resumed.store, repo: '', effort: () => 'high', once });
+      const planner = createPlanner({ store: resumed.store, repo: '', effort: () => 'high', worker: once });
       const s = goalRunnerOn(resumed, { planner, plan: null, answer: 'y' });
       try {
         s.goals.resume();
@@ -849,7 +819,7 @@ describe('the owner’s own words', () => {
     if (!opened.ok) throw opened.error;
     turns.forEach(([kind, input], i) => opened.value.appendEvent({ type: 'turn.started', turnId: `t${String(i)}`, kind, input, seq: i + 1, at: Date.now() - turns.length + i, repo: '/r' }));
     let prompt = '';
-    const planner = createPlanner({ once: (p) => { prompt = p; return Promise.resolve(ok(PLAN)); }, store: opened.value, repo: '/r' });
+    const planner = createPlanner({ worker: (p) => { prompt = p; return Promise.resolve(ok(PLAN)); }, store: opened.value, repo: '/r' });
     expect((await planner(goal, owner)).ok).toBe(true);
     return prompt;
   };
@@ -1035,7 +1005,7 @@ describe('a planner that reads the code', () => {
   const plannedOn = async (answers: readonly string[]): Promise<{ readonly prompts: readonly string[]; readonly plan: Plan | null }> => {
     const repo = await fixtureRepo(APP, 'base');
     const prompts: string[] = [];
-    const planner = createPlanner({ once: (p) => { prompts.push(p); return Promise.resolve(ok(answers[prompts.length - 1] ?? '{}')); }, store: freshStore(), repo });
+    const planner = createPlanner({ worker: (p) => { prompts.push(p); return Promise.resolve(ok(answers[prompts.length - 1] ?? '{}')); }, store: freshStore(), repo });
     const made = await planner('add an orders page to the app');
     return { prompts, plan: made.ok ? made.value : null };
   };
@@ -1074,32 +1044,32 @@ describe('a plan that carries the goal', () => {
     { mismatch: 'rewording', carry: 'S41: the pane cuts quotes short' },
     { mismatch: 'trailing spaces', carry: S41.replace('\n', '  \n') },
     { mismatch: 'CRLF', carry: S41.replaceAll('\n', '\r\n') },
-  ].flatMap((c) => (['off', 'on'] as const).map((word) => ({ ...c, word })));
+  ];
   const followup = {
     report: `Investigation report:\n${JSON.stringify({ summary: 'F99 appears here but is not a finding ID.', decisions: ['Investigation-only decision'], notes: 'Investigation-only notes', findings: FINDINGS.map((f, i) => ({ id: `F${String(i + 1)}`, ...f })) })}`,
     findings: new Map(FINDING_TEXTS.map((text, i) => [`F${String(i + 1)}`, text])),
   };
-  const invalidFindings = (['off', 'on'] as const).flatMap((word) => ['F99', 'Row B conflicts', 'Investigation-only decision', 'Investigation-only notes'].map((carry) => ({ word, carry })));
+  const invalidFindings = ['F99', 'Row B conflicts', 'Investigation-only decision', 'Investigation-only notes'];
 
   /** Every prompt the planner sent for `answers`, in turn, on the goal at `effort`, and the plan it ended with. */
-  const plannedFor = async (answers: readonly object[], effort: Effort = 'high', word: OwnCallsWord = 'off', context?: Parameters<Planner>[2]): Promise<{ readonly prompts: readonly string[]; readonly plan: Plan | null; readonly error: string }> => {
+  const plannedFor = async (answers: readonly object[], effort: Effort = 'high', context?: Parameters<Planner>[2]): Promise<{ readonly prompts: readonly string[]; readonly plan: Plan | null; readonly error: string }> => {
     const h = bootHarness();
-    const source = replyingPlanner(h, { word, effort, answers: answers.map((a) => JSON.stringify(a)) });
+    const source = replyingPlanner(h, { effort, answers: answers.map((a) => JSON.stringify(a)) });
     const made = await source.planner([GOAL, context?.report ?? ''].join('\n'), '', context);
     source.called(answers.length);
     return { prompts: source.prompts(), plan: made.ok ? made.value : null, error: made.ok ? '' : made.error };
   };
 
   /** The plan one answer ended with, taken on the first ask (one prompt) and with no error. */
-  const firstAnswer = async (answer: object, word: OwnCallsWord = 'off'): Promise<Plan | null> => {
-    const { prompts, plan, error } = await plannedFor([answer], 'high', word);
+  const firstAnswer = async (answer: object): Promise<Plan | null> => {
+    const { prompts, plan, error } = await plannedFor([answer], 'high');
     expect(prompts).toHaveLength(1);
     expect(error).toBe('');
     return plan;
   };
 
   // #3868's supplied answer shape; its historical prompt/payload is not available in this checkout.
-  it.each(['off', 'on'] as const)('keeps every carry #3868 wrote, card ones too, and says those not from the goal, planning %s', async (word) => {
+  it('keeps every carry #3868 wrote, card ones too, and says those not from the goal', async () => {
     const h = bootHarness();
     const decision = 'decided: Retain #3694’s implementation and the predecessor’s proven findings. Git remains license-blocked; HEAD, ancestry, current main, and changes — why: 442b4d1 are unverified';
     h.store.insertMemory({ kind: 'decision', text: 'Retain #3694’s implementation and the predecessor’s proven findings. Git remains license-blocked; HEAD, ancestry, current main, and changes', why: '442b4d1 are unverified', repo: '', source: 'user', provenance: 'user' });
@@ -1114,7 +1084,7 @@ describe('a plan that carries the goal', () => {
     const report = emptyReport({ findings: FINDINGS.slice(0, 1) });
     const initial = JSON.stringify({ tasks: [{ line: 'Investigate stranded planner goals', mode: 'investigate' }] });
     const refused = JSON.stringify({ tasks: [{ line: 'Recover stranded planner goals', files: ['src/harness/planner.ts'], carries: [decision, project, 'F1', note, ...invented] }] });
-    const source = replyingPlanner(h, { word, answers: [initial, refused] });
+    const source = replyingPlanner(h, { answers: [initial, refused] });
     const { session: s, investigation } = await startInvestigation(h, source.planner, goal);
     try {
       h.store.updateGoal('g1', { repo: '' });
@@ -1141,11 +1111,11 @@ describe('a plan that carries the goal', () => {
   });
 
   // The owner, 2026-12-05: a carry that is not the goal word for word is the agent's, kept as written and said on the card.
-  it.each(['Saved project metadata', 'metadata'].flatMap((carry) => (['off', 'on'] as const).map((word) => ({ carry, word }))))('keeps card-only carry "$carry" as written, with a note, own calls $word', async ({ carry, word }) => {
+  it.each(['Saved project metadata', 'metadata'])('keeps card-only carry "%s" as written, with a note', async (carry) => {
     const h = bootHarness();
     h.store.insertMemory({ kind: 'project', text: 'Saved project metadata', repo: '', source: 'repo', provenance: 'scan' });
     const invalid = JSON.stringify({ tasks: [task({ line: 'fix the pane quote cut-off', carries: [carry] })] });
-    const source = replyingPlanner(h, { word, answers: [invalid] });
+    const source = replyingPlanner(h, { answers: [invalid] });
     try {
       const result = await source.planner(GOAL);
       source.called(1);
@@ -1155,24 +1125,24 @@ describe('a plan that carries the goal', () => {
     } finally { h.store.close(); }
   });
 
-  it.each(carryCases)('keeps $mismatch in a carry as written on the first answer, with a note, own calls $word', async ({ carry, word }) => {
+  it.each(carryCases)('keeps $mismatch in a carry as written on the first answer, with a note', async ({ carry }) => {
     const reworded = { tasks: [task({ line: 'fix the pane quote cut-off', carries: [carry] })] };
-    const plan = await firstAnswer(reworded, word);
+    const plan = await firstAnswer(reworded);
     expect(plan?.tasks[0]).toMatchObject({ carries: [carry], rules: [RULE] });
     expect(plan?.notes).toEqual([`note: carried as written, not word for word from the goal — task 1: ${carry}`]);
   });
 
   // g305, 2026-12-04: a worker copied the goal word for word behind the prompt's own "Goal: " head; refused as reworded,
   // a second worker planned the whole goal again.
-  it.each(['Goal: ', 'Owner: ', "The owner's own words: "].flatMap((label) => (['off', 'on'] as const).map((word) => ({ label, word }))))('takes a literal carry behind the "$label" source label on the first answer, own calls $word', async ({ label, word }) => {
+  it.each(['Goal: ', 'Owner: ', "The owner's own words: "])('takes a literal carry behind the "%s" source label on the first answer', async (label) => {
     const labelled = { tasks: [task({ line: 'fix the pane quote cut-off', carries: [`${label}${S41}`] })] };
-    const plan = await firstAnswer(labelled, word);
+    const plan = await firstAnswer(labelled);
     expect(plan?.tasks[0]?.carries).toEqual([`${label}${S41}`]);
   });
 
-  it.each(invalidFindings)('keeps an invalid finding carry "$carry" as written beside the valid ones, with a note, own calls $word', async ({ word, carry }) => {
+  it.each(invalidFindings)('keeps an invalid finding carry "%s" as written beside the valid ones, with a note', async (carry) => {
     const invalid = { tasks: [task({ line: 'fix the pane quote cut-off', carries: [S41, 'F1', carry] })] };
-    const { prompts, plan, error } = await plannedFor([invalid], 'high', word, followup);
+    const { prompts, plan, error } = await plannedFor([invalid], 'high', followup);
     expect(prompts).toHaveLength(1);
     expect(prompts[0]).toContain('carries names each by its ID alone (F1, F2, …)');
     expect(prompts[0]).toContain(`Investigation context (carry indexed findings by ID):\n${followup.report}`);
@@ -1183,10 +1153,10 @@ describe('a plan that carries the goal', () => {
     expect(plan?.notes).toEqual([`note: carried as written, not word for word from the goal — task 1: ${carry === 'F99' ? 'unknown investigation finding F99' : carry}`]);
   });
 
-  it.each(['off', 'on'] as const)('keeps finding-shaped literals and handoff notes without a structured finding context, own calls %s', async (word) => {
+  it('keeps finding-shaped literals and handoff notes without a structured finding context', async () => {
     const handed = 'Handoff notes:\n  Keep the owner’s quoted "status  count".';
     const literal = { tasks: [task({ line: 'fix the pane quote cut-off', carries: ['F99', S41, handed] })] };
-    const { prompts, plan } = await plannedFor([literal], 'high', word, { report: `${followup.report}\n${handed}` });
+    const { prompts, plan } = await plannedFor([literal], 'high', { report: `${followup.report}\n${handed}` });
     expect(prompts).toHaveLength(1);
     expect(plan?.tasks[0]?.carries).toEqual(['F99', S41, handed]);
     expect(plan?.tasks[0]?.rules).toEqual([RULE]);

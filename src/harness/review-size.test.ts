@@ -37,7 +37,7 @@ const measured = async (then: Readonly<Record<string, string>>, size: Spec['size
   if (kept.length > 0) h.store.appendEvent({ type: 'task.verified', taskId: id, passed: true, checks: [{ name: 'render', ok: true, evidence: 'rendered', rule: '', kept: [...kept] }], seq: 1, at: 1 });
   const { judge, asked } = judgeSaying({ depth: 'none' });
   const { bus, seen } = recording();
-  const depth = await depthOf({ store: h.store, repo: repoOverride ?? repo, bus, judge, callable: true, ...read, ...deps }, rowOf(h, id), []);
+  const depth = await depthOf({ store: h.store, repo: repoOverride ?? repo, bus, judge, callable: true, ...read, ...deps }, rowOf(h, id));
   return { depth, said: seen.flatMap((e) => (e.type === 'task.alert' ? [e.detail] : [])), asked: asked.depth.length };
 };
 

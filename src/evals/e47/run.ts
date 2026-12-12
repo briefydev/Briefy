@@ -11,7 +11,7 @@ import type { Plan } from '../../core/goal.js';
 import { sleep } from '../../core/time.js';
 import type { Booted } from '../../harness/boot.js';
 import { tempRepo } from '../../workers/fixture.js';
-import { GOAL_MET, OK_COLUMN, adapterOf, allPass, bootOn, bootPlanned, goalStateOf as goalState, playGoal, ratio, reportEvent, runEval, sampleOf, sequential, toolEvent, type EvalCase, type Sample, type WorkerAdapter, type WorkerEvent, write } from '../kit.js';
+import { OK_COLUMN, adapterOf, allPass, bootOn, bootPlanned, goalStateOf as goalState, playGoal, ratio, reportEvent, runEval, sampleOf, sequential, toolEvent, type EvalCase, type Sample, type WorkerAdapter, type WorkerEvent, write } from '../kit.js';
 import { isDocsTask } from '../../harness/goal-docs.js';
 import { BUDGET } from '../../core/budgets.js';
 import { waitsOn } from '../../harness/goal-block.js';
@@ -36,8 +36,6 @@ const exitOf = (b: Booted, id: string): string => {
   return waitsOn(goals.ok ? (goals.value.find((g) => g.id === id) ?? null) : null) ? WAITING : goalState(b, id);
 };
 const PLAN: Plan = { tasks: [{ line: 'first', mode: 'implement', depends_on: [] }, { line: 'second', mode: 'implement', depends_on: [0] }] };
-/** A goal ends done only once a reviewer finds it met (S248); here that reviewer is scripted, as the workers are. */
-const JUDGE = [GOAL_MET];
 
 type Behaviour = 'clean' | 'failing' | 'heavy' | 'slow';
 
@@ -84,7 +82,7 @@ const answerCards = (b: Booted, ...answers: ('y' | 'n')[]): void => {
 
 /** A goal played to its report with workers that behave one way. */
 const played = async (repo: string, how: Behaviour): Promise<Metrics> => {
-  const b = await bootPlanned(repo, [worker(how)], PLAN, JUDGE);
+  const b = await bootPlanned(repo, [worker(how)], PLAN);
   const seen = await playGoal(b, 'first, then second');
   const exit = exitOf(b, 'g1');
   await b.stop();
@@ -117,7 +115,7 @@ const planUntil = async (b: Booted, ceiling: 'y' | 'n', state: string, then: 'y'
 
 /** Parked at its ceiling after the first task, then a task of it is resumed: the goal must come back and finish. */
 const parkedThenResumed = async (repo: string): Promise<Metrics> => {
-  const b = await bootPlanned(repo, [worker('heavy')], PLAN, JUDGE);
+  const b = await bootPlanned(repo, [worker('heavy')], PLAN);
   // Parked with `n`; after the resume the ceiling is asked again (R20 review, M2) and the answer is `y`.
   const goalId = await planUntil(b, 'n', 'awaiting', 'y');
   const parkedAt = goalState(b, goalId);
@@ -128,7 +126,7 @@ const parkedThenResumed = async (repo: string): Promise<Metrics> => {
 };
 
 const killed = async (repo: string): Promise<Metrics> => {
-  const b = await bootPlanned(repo, [worker('slow')], PLAN, JUDGE);
+  const b = await bootPlanned(repo, [worker('slow')], PLAN);
   const goalId = await planUntil(b, 'y', 'running');
   const said = b.tasks.kill(goalId);
   const exit = await untilGoalTerminal(b, goalId);
@@ -139,7 +137,7 @@ const killed = async (repo: string): Promise<Metrics> => {
 /** A goal parked under one daemon, picked up by the next: the store on disk is what survives, the exit is a report. */
 const restarted = async (repo: string): Promise<Metrics> => {
   const db = join(await mkdtemp(join(tmpdir(), 'briefy-e47-')), 'store.sqlite');
-  const boot = (): Promise<Booted> => bootOn(repo, db, [worker('heavy')], { planner: () => Promise.resolve({ ok: true, value: PLAN }), supervisor: JUDGE });
+  const boot = (): Promise<Booted> => bootOn(repo, db, [worker('heavy')], { planner: () => Promise.resolve({ ok: true, value: PLAN }) });
   const first = await boot();
   const goalId = await planUntil(first, 'n', 'awaiting', 'n');
   const before = goalState(first, goalId);

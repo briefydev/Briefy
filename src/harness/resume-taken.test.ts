@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import type { Stamped } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import { FOR_AN_UPDATE } from '../core/words.js';
-import { adapterOf, bootOn, capabilityNamed, checkpointEvent, CROWDED, observe, observeMany, oneStepWorker, quietWorker, reportEvent, reportWith, rowOf, toolEvent, untilEvent, type WorkerEvent } from '../evals/kit.js';
+import { adapterOf, bootOn, capabilityNamed, checkpointEvent, POISONED, observe, observeMany, oneStepWorker, quietWorker, reportEvent, reportWith, rowOf, toolEvent, untilEvent, type WorkerEvent } from '../evals/kit.js';
 import { SCRIPTED } from '../evals/scripted.js';
 import { ADAPTER_IDS, identityOf, type Capability, type WorkerAdapter } from '../workers/adapter.js';
 import { commitFiles, fixtureRepo, gitSync, tempDir } from '../workers/fixture.js';
@@ -375,7 +375,7 @@ describe('a resume with what holds now', () => {
 describe('a tell to a running task', () => {
   const TOLD = 'use jose, not jsonwebtoken';
   /** A worker recording every input it is handed: a checkpoint on each of its first `checkpoints` legs, after `before`
-   *  (`CROWDED`: one the next leg rotates on), then a report. */
+   *  (`POISONED`: one the next leg rotates on), then a report. */
   const recording = (inputs: string[], checkpoints: number, before: readonly WorkerEvent[] = []) => adapterOf(() => async function* send(input: string) {
     inputs.push(input);
     if (inputs.length <= checkpoints) { yield toolEvent('Read', { file_path: 'routes.ts' }); yield* before; }
@@ -405,7 +405,7 @@ describe('a tell to a running task', () => {
   // The review of the fix above: a leg that rotates hands its tell over in `## from the user` too, and the rotated brief
   // read it off the bus as well — the worker taking over was told it twice, once above the task.
   it('reaches a worker taking over at a rotation once, in `## from the user`, never in its brief as well', async () => {
-    expect((await toldAtStart([CROWDED])).filter((e) => e.type === 'worker.rotated')).toHaveLength(1);
+    expect((await toldAtStart([POISONED])).filter((e) => e.type === 'worker.rotated')).toHaveLength(1);
   });
 
   it('said as its run ended, before any leg read it, rides the next run’s brief above the task — once, not at a leg it may never reach', async () => {

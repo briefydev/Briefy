@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { KILL } from '../core/budgets.js';
-import { ok } from '../core/result.js';
-import { estimateLine, estimatePlan, fitMark, outcomeFor, sizeFor } from './estimate.js';
-import { arbiterOn } from './arbiter.js';
+import { estimateLine, estimatePlan, fitMark, outcomeFor } from './estimate.js';
 import type { TaskRow } from '../memory/store.js';
 
 const MINUTE = 60_000;
@@ -84,18 +82,5 @@ describe('the leg cap a task is planned inside', () => {
   it('marks two thirds of whatever cap it runs under, never a number of its own', () => {
     expect(fitMark(KILL.maxLegs)).toBe(8);
     expect(fitMark(6)).toBe(4);
-  });
-});
-
-// The owner's plan, wave 4: word-count sizing is replaced by nothing. With own calls in workers every task is filed
-// `small`, however long its brief; with them off the judge's model says the size.
-describe('the size a task is filed at', () => {
-  const LONG = Array.from({ length: 400 }, (_, i) => `word${String(i)}`).join(' ');
-  it('is small for a long brief with own calls on: no word count sizes it', () => {
-    expect(sizeFor({ config: () => ({ ownCalls: { '/r': 'on' } }), repo: '/r' }, { line: LONG, card: '', checks: [] })).toEqual({ size: 'small', nothing: '' });
-  });
-  it('is the judge’s word with own calls off', async () => {
-    const judge = arbiterOn(() => Promise.resolve(ok('{"size":"large","nothing":""}')));
-    expect(await sizeFor({ config: () => ({ ownCalls: { '/r': 'off' } }), repo: '/r', judge }, { line: 'add an MIT LICENSE', card: '', checks: [] })).toEqual({ size: 'large', nothing: '' });
   });
 });

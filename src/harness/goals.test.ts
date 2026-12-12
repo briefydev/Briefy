@@ -22,7 +22,6 @@ import { commitFiles, gitIn, headSha, tempRepo } from '../workers/fixture.js';
 import { createPlanner, type Once, type Planner, type PlanResult } from './planner.js';
 import { keepOwner } from './plan-card.js';
 import { fakeCompletionTree, workerReplies } from './model-fixture.js';
-import { ownCallsInWorkers } from '../core/config.js';
 import { board } from './task-fixture.js';
 import * as goalPlanning from './goal-planning.js';
 import * as landing from './landing.js';
@@ -1351,9 +1350,8 @@ describe('goals', () => {
     let release: (answer: Awaited<ReturnType<Once>>) => void = () => undefined;
     const pending = new Promise<Awaited<ReturnType<Once>>>((resolve) => { release = resolve; });
     run.mockReturnValueOnce(pending.then((r) => r.ok ? ok(emptyReport({ summary: 'Read the code', notes: r.value })) : r));
-    const ownCalls = (): boolean => ownCallsInWorkers({ ownCalls: { '/repo': 'on' } }, '/repo');
-    const planner = createPlanner({ once, store: h.store, repo: '', ownCalls, worker });
-    const s = goalRunnerOn(h, { plan: null, answer: 'y', planner, ownCalls, worker, rungs: () => [{ name: 'scripted:judge', ask: once }] });
+    const planner = createPlanner({ store: h.store, repo: '', worker });
+    const s = goalRunnerOn(h, { plan: null, answer: 'y', planner, worker, rungs: () => [{ name: 'scripted:judge', ask: once }] });
     try {
       const ack = s.goals.plan('Keep the answer window', 'Done when: a regression pins it at five seconds.');
       expect(ack.ok && ack.value.goalId).toBe('g1');

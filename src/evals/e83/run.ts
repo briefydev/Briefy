@@ -1,9 +1,7 @@
 // E83 — shadow mode end to end: full-auto asks nobody, confirmed or not (the owner, 2026-09-14: "if i am running in
 // fully auto mode why is it asking me … that was the whole point of shadow mode").
 //
-// Everything here runs on a real boot: the real answerer, the real dial, the real config a confirmation writes, and a
-// real `supervisorOn` over a scripted model — through `BootOptions.once`, which exists for exactly this, because an
-// eval whose subject is *what the supervisor answers* measures nothing if the model half cannot speak.
+// Everything here runs on a real boot: the real answerer, the real dial and the real config a confirmation writes.
 //
 // Until 2026-09-14 this drove twenty cards the owner answered in shadow and offered the switch on the rate. Shadow
 // raises no card now, so nothing is compared: the line that matters most is the second, twenty worker questions and
@@ -19,7 +17,6 @@
 // this eval exists for: twenty tasks, twenty worker questions, and not one card any of them reached.
 import { OK_COLUMN, oneStepWorker, runEval, sampleOf, write, type EvalCase, type Sample } from '../kit.js';
 import { allPass, mustBoot, NO_AUTH, runOne } from '../scripted.js';
-import { ok } from '../../core/result.js';
 import { agreementIn } from '../../harness/shadow.js';
 import { tempRepo } from '../../workers/fixture.js';
 import type { Booted } from '../../harness/boot.js';
@@ -41,10 +38,6 @@ const asking: WorkerAdapter = oneStepWorker(async function* ask(o): AsyncGenerat
   yield { type: 'tool', id: '', name: 'answered', input: { answer }, parent: null };
 });
 
-/** The supervisor, on a model that always picks the first option. Deterministic on purpose: what this measures is the
- *  loop — that nobody is asked and the supervisor's answer is what the worker gets — not whether a model is any good. */
-const says = (): Promise<ReturnType<typeof ok<string>>> => Promise.resolve(ok(`ANSWER: ${PICK ?? ''}\nWHY: the upstream is flaky.`));
-
 const ANSWERED = `briefy answered this for you: ${PICK ?? ''}`;
 
 type Run = { readonly b: Booted; readonly seen: readonly Stamped[] };
@@ -56,7 +49,7 @@ const TASKS = 20;
  *  dial is the whole of the reason nobody is asked. */
 const drive = async (): Promise<Run> => {
   const seen: Stamped[] = [];
-  const b = await mustBoot({ cwd: await tempRepo(), db: ':memory:', auth: NO_AUTH, workers: 'cold', adapters: [asking], preferred: null, supervisor: [], once: says });
+  const b = await mustBoot({ cwd: await tempRepo(), db: ':memory:', auth: NO_AUTH, workers: 'cold', adapters: [asking], preferred: null });
   b.bus.subscribe((e) => {
     seen.push(e);
   });

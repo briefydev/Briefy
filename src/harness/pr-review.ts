@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { REVIEW } from '../core/budgets.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
-import { DEFAULT_CONFIG, ownCallsInWorkers, readConfig, writeConfig, type Config } from '../core/config.js';
+import { readConfig, writeConfig, type Config } from '../core/config.js';
 import type { EventBus } from '../core/events.js';
 import { paths } from '../core/paths.js';
 import type { Store } from '../memory/store.js';
@@ -110,7 +110,7 @@ const notesBlock = (notes: readonly string[]): readonly string[] => (notes.lengt
 const askOn = async (rung: Rung | null, pr: Foreign, o: { readonly part: readonly FileDiff[]; readonly notes: readonly string[]; readonly job?: ReviewerJob | undefined }): Promise<Part> => {
   const job = o.job === undefined ? undefined : { ...o.job, inputState: { ...o.job.inputState, head: pr.head } };
   const said = await reviewerAsk(namedJob(job, `Review PR #${String(pr.number)}`, pr.title), rung, [PREFIX, ...notesBlock(o.notes), `PR #${String(pr.number)} by ${pr.author}: ${pr.title}`, pr.body.slice(0, BODY_CHARS), 'The diff:', ...o.part.map((f) => f.text)].join('\n\n'), TOKENS);
-  const workers = o.job !== undefined && ownCallsInWorkers(o.job.config(), o.job.folder);
+  const workers = o.job !== undefined;
   const schema = workers ? answer.extend({ summary: z.string(), files: answer.shape.files, findings: z.array(finding) }) : answer;
   const read = reviewerOutput(said, schema, { strict: workers, invalid: 'the reviewer answered something other than a PR review' });
   if (read === null) return { summary: '', files: [], findings: [] };
@@ -118,7 +118,7 @@ const askOn = async (rung: Rung | null, pr: Foreign, o: { readonly part: readonl
 };
 
 const partsFor = (d: { readonly notes?: readonly string[]; readonly job?: ReviewerJob }, pr: Foreign, o: { readonly rung: Rung | null; readonly files: readonly FileDiff[] }): Promise<Result<readonly Part[], string>> =>
-  reviewerResult(Promise.all(batches(o.files, REVIEW.oneCallChars).map((part) => askOn(o.rung, pr, { part, notes: d.notes ?? [], job: d.job }))), { strict: d.job !== undefined && ownCallsInWorkers(d.job.config(), d.job.folder) });
+  reviewerResult(Promise.all(batches(o.files, REVIEW.oneCallChars).map((part) => askOn(o.rung, pr, { part, notes: d.notes ?? [], job: d.job }))), { strict: d.job !== undefined });
 
 /** Marked as Briefy's, so a teammate's reply in its thread is known for one to answer (`pr-talk.ts`). A suggestion's
  *  trailing line breaks go from the first of them: tried from each, a model's run of them cost its square (row 41). */
@@ -161,7 +161,7 @@ export const reviewPr = async (d: { readonly gh: Gh; readonly cwd: string; reado
 
 const readPr = async (d: { readonly gh: Gh; readonly cwd: string; readonly rungs: () => readonly Rung[]; readonly notes?: readonly string[]; readonly job?: ReviewerJob }, pr: Foreign): Promise<Result<string, string>> => {
   const rung = d.rungs()[0] ?? null;
-  if (rung === null && (d.job === undefined || !ownCallsInWorkers(d.job.config(), d.job.folder))) return err('no model is signed in to review with');
+  if (rung === null && d.job === undefined) return err('no model is signed in to review with');
   const diff = await d.gh(d.cwd, ['pr', 'diff', String(pr.number)]);
   if (!diff.ok) return diff;
   const files = filesIn(diff.value);
@@ -191,7 +191,7 @@ const reviewedBy = (parts: readonly Part[], rung: Rung | null): string => parts[
 const proved = async (d: { readonly gh: Gh; readonly cwd: string; readonly job?: ReviewerJob }, o: { readonly pr: Foreign; readonly rung: Rung | null; readonly musts: readonly Finding[] }): Promise<string> => {
   if (o.musts.length === 0) return '';
   await git(d.cwd, ['fetch', '--quiet', 'origin', `pull/${String(o.pr.number)}/head`]);
-  const read = await reviewerResult(proveClaims({ cwd: d.cwd, rung: o.rung, job: namedJob(d.job, `Prove PR #${String(o.pr.number)}`, o.pr.title) }, { head: o.pr.head, claims: o.musts }), { strict: d.job !== undefined && ownCallsInWorkers(d.job.config(), d.job.folder) });
+  const read = await reviewerResult(proveClaims({ cwd: d.cwd, rung: o.rung, job: namedJob(d.job, `Prove PR #${String(o.pr.number)}`, o.pr.title) }, { head: o.pr.head, claims: o.musts }), { strict: d.job !== undefined });
   if (!read.ok) return ` · proof failed: ${read.error}`;
   const proofs = read.value;
   // Nothing run is nothing to say on the PR: "not shown" for every one would read as a verdict no test gave.
@@ -223,13 +223,11 @@ export type PrReviews = { readonly tick: () => Promise<void>; readonly stop: () 
 /** **Every PR, once per head** — where the owner turned it on. PRs Briefy opened are its own watch's (`pr-watch.ts`). */
 export const createPrReviews = (d: KeepDeps & { readonly gh: Gh; readonly cwd: string; readonly folder: string; readonly store: Store; readonly bus: EventBus; readonly repo: string; readonly rungs: () => readonly Rung[]; readonly start: StartTask; readonly everyMs?: number; readonly on?: () => Promise<boolean>; readonly config?: () => Config }): PrReviews => {
   const fixes = reviewFixes(d);
-  let config = DEFAULT_CONFIG;
-  const job: ReviewerJob = { folder: d.folder, config: () => config, session: d };
+  const job: ReviewerJob = { session: d };
   const talk = reviewTalk({ ...d, job, curator: createCurator(d.store, d.bus, d.repo) });
   const on = async (): Promise<boolean> => {
-    if (d.on !== undefined) { config = d.config?.() ?? DEFAULT_CONFIG; return d.on(); }
-    config = d.config?.() ?? await readConfig(paths.config);
-    return config.prReviews.includes(d.folder);
+    if (d.on !== undefined) return d.on();
+    return (d.config?.() ?? await readConfig(paths.config)).prReviews.includes(d.folder);
   };
   const seen = (): ReadonlySet<string> => {
     const rows = d.store.recent(['pr.reviewed'], REVIEWED_READ, d.repo);
@@ -250,7 +248,7 @@ export const createPrReviews = (d: KeepDeps & { readonly gh: Gh; readonly cwd: s
     // A teammate's `@briefy fix` on any of them (`pr-review-fix.ts`).
     for (const pr of open) {
       await away(fixes.look({ number: pr.number, title: pr.title, head: pr.head, branch: pr.branch ?? '', fork: pr.fork ?? false }));
-      const talked = await reviewerResult(away(talk.look(pr)), { strict: ownCallsInWorkers(config, d.folder) });
+      const talked = await reviewerResult(away(talk.look(pr)), { strict: true });
       if (!talked.ok) d.bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail: `PR #${String(pr.number)} thread reply failed: ${talked.error}` });
     }
     const due = open.filter((p) => !done.has(`${String(p.number)}:${p.head}`)).slice(0, AT_A_LOOK);
@@ -287,10 +285,10 @@ export const githubReview = async (d: { readonly cwd: string; readonly rungs: ()
   if (what === 'prs') return arg === 'on' || arg === 'off' ? said(await setReviews(repoKey(d.cwd), { on: arg === 'on' })) : USAGE;
   const n = Number(arg.replace(/^#/u, ''));
   if (!Number.isInteger(n) || n <= 0) return USAGE;
-  const [open, config] = await Promise.all([openPrs(realGh, d.cwd), readConfig(paths.config)]);
+  const open = await openPrs(realGh, d.cwd);
   const pr = open.find((p) => p.number === n);
   if (pr === undefined) return `PR #${String(n)} is not an open PR here`;
-  const job: ReviewerJob = { folder: repoKey(d.cwd), config: () => config, session: d };
+  const job: ReviewerJob = { session: d };
   const reviewed = await reviewPr({ gh: realGh, cwd: d.cwd, rungs: d.rungs, repo: d.repo, job, notes: reviewNotes(d.store, d.repo) }, pr);
   // Kept as the watch keeps its own, so every-PR review never reads this head twice.
   if (reviewed.ok) d.bus.emit({ type: 'pr.reviewed', number: pr.number, head: pr.head, said: reviewed.value });

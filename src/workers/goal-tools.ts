@@ -33,10 +33,10 @@ const screenSaid = (s: ScreenRead): string => [`${s.app}${s.view === '' ? '' : `
 
 const asText = (r: Result<Outcome, string>): string => (r.ok ? said(r.value) : r.error);
 
-/** Yield to this worker's next turn; off keeps the synchronous goal and its original answer bytes. */
+/** Yield to this worker's next turn; a worker that holds no task runs the goal synchronously. */
 const workerGoal = async (access: BrowserAccess, run: (signal?: AbortSignal) => Promise<string>, signal?: AbortSignal): Promise<string> => {
   if (signal?.aborted === true) return BROWSER_STOPPED;
-  if (access.gate(signal)?.ownCalls?.() !== true) return run(signal);
+  if (access.gate(signal) === null) return run(signal);
   const worker = access.worker?.() ?? null;
   if (worker === null) return 'cannot drive in this worker session: its tool continuation is unavailable; no drive ran';
   return worker.run(() => run(worker.signal()), signal);
@@ -54,7 +54,7 @@ export type GoalSpec = {
 /** Only a worker-owned do/check yields structured replies. Page text is never a tool envelope. */
 export const runGoalTool = async (spec: GoalSpec, access: BrowserAccess, input: GoalInput, signal?: AbortSignal): Promise<BrowserReply> => {
   if (signal?.aborted === true) return { content: [{ type: 'text', text: BROWSER_STOPPED }], isError: true };
-  const worker = access.gate()?.ownCalls?.() === true && (spec.name.endsWith('_do') || spec.name.endsWith('_check'));
+  const worker = access.gate() !== null && (spec.name.endsWith('_do') || spec.name.endsWith('_check'));
   return goalToolReply(await spec.run(access, input, signal), { textOnly: !worker });
 };
 

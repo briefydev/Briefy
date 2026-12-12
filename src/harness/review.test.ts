@@ -55,7 +55,6 @@ import { DEFAULT_CONFIG, type Config } from '../core/config.js';
 
 /** A folder that said `off`: the old way, where the reviewer's model is asked directly (one call, batches, a session it
  *  files). These cases were written for it; own calls are on by default since the owner's decision 1 (2026-11-16). */
-const saidOff = (repo: string): { readonly config: () => Config } => ({ config: () => ({ ...DEFAULT_CONFIG, ownCalls: { [repo]: 'off' } }) });
 
 const SPEC: Spec = {
   size: 'large',
@@ -81,13 +80,13 @@ const workerReview = async (size: 'trivial' | 'small' | 'batched' | 'large', ind
   const finding = { path: 'src/a.ts', line: 1, severity: 'nit', claim: 'the change needs a comment' };
   const reviewer = independent ? 'review-cli:model-b' : 'review-cli:model-a';
   const check = executedReviewCheck("assert.equal(require('../src/a.ts').a0, 0);");
-  const r = reviewerHarness({ word: 'on', answer: JSON.stringify({ findings: [finding], review_check: check.check }), reviewer, model: independent ? 'model-b' : 'model-a' });
+  const r = reviewerHarness({ answer: JSON.stringify({ findings: [finding], review_check: check.check }), reviewer, model: independent ? 'model-b' : 'model-a' });
   const repo = await fixtureRepo({ 'src/a.ts': 'export const a = 0;\n' }, 'base');
   const base = headSha(repo);
   // Wide valid source stays below the line-based session threshold but requires two complete byte-sized batches.
   await commitFiles(repo, size === 'batched' ? { 'src/a.ts': `export const a0 = 0; export const padding = '${'a'.repeat(27_000)}';\n`, 'src/b.ts': `export const b0 = 0; export const padding = '${'b'.repeat(27_000)}';\n` } : { 'src/a.ts': Array.from({ length: size === 'large' ? 300 : 1 }, (_, i) => `export const a${String(i)} = ${String(i)};`).join('\n') }, 'change');
   const pending: Parameters<StartTask>[] = [];
-  const loop = createReview({ ...r.job.session, start: (...args) => { pending.push(args); }, repo, folder: '/r', config: r.job.config, effort: () => size === 'batched' ? 'low' : 'medium', saved: 'on', save: () => Promise.resolve(), reviewerFor: () => reviewer, rungs: () => [r.rung], ...(early === undefined ? {} : { runner: early.runner }) });
+  const loop = createReview({ ...r.job.session, start: (...args) => { pending.push(args); }, repo, effort: () => size === 'batched' ? 'low' : 'medium', saved: 'on', save: () => Promise.resolve(), reviewerFor: () => reviewer, rungs: () => [r.rung], ...(early === undefined ? {} : { runner: early.runner }) });
   const id = filedTask(r.h, withSpec('change a', { ...SPEC, size: size === 'batched' ? 'small' : size }), { branch: 'HEAD', base, adapter: 'writer-cli', model: 'model-a', report: JSON.stringify({ kind: 'report', summary: 'changed', findings: [] }), ...(early === undefined ? {} : { state: 'running' as const }) });
   if (early === undefined) reportDone(r.h, id);
   return { r, pending, loop, id, finding, reviewer, check, head: headSha(repo) };
@@ -189,7 +188,7 @@ describe('review decisions', () => {
     h.store.updateTask(root, { reviewFindings: JSON.stringify([prior]), review: { state: 'reviewed', blocking: 1, other: 0, confidence: null, upTo: reviewRef('root-tip') } });
     if (reviewed) h.store.updateTask(fix, { reviewFindings: JSON.stringify([{ ...prior, claim: 'the flush still drops updates' }]), review: { state: 'reviewed', blocking: 1, other: 0, confidence: null, upTo: reviewRef('fix-tip') } });
     const start = vi.fn<StartTask>();
-    const loop = createReview({ ...h, repo: '/repo', ...saidOff('/repo'), start, saved: 'on', save: () => Promise.resolve(), reviewerFor: () => 'reviewer:model-b' });
+    const loop = createReview({ ...h, repo: '/repo', start, saved: 'on', save: () => Promise.resolve(), reviewerFor: () => 'reviewer:model-b' });
     try {
       await loop.review(fix);
       expect(start).toHaveBeenCalledTimes(1);
@@ -217,7 +216,7 @@ describe('review decisions', () => {
       h.store.updateTask(reviewId, { base: tip, adapter: 'review-cli', model: 'y-sol-6', report: JSON.stringify(emptyReport({ findings })) });
       reportDone(h, reviewId);
     });
-    const loop = createReview({ ...h, repo: '/repo', ...saidOff('/repo'), runner, start, effort: () => 'high', saved: 'on', save: () => Promise.resolve(), reviewerFor: () => 'review-cli:y-sol-6' });
+    const loop = createReview({ ...h, repo: '/repo', runner, start, effort: () => 'high', saved: 'on', save: () => Promise.resolve(), reviewerFor: () => 'review-cli:y-sol-6' });
     try {
       reportDone(h, id);
       await vi.waitFor(() => { expect(h.seen.filter((e) => e.type === 'task.reviewed')).toHaveLength(1); }, { timeout: 10_000 });
@@ -261,7 +260,7 @@ describe('review decisions', () => {
       h.store.updateTask(reviewId, { base: tip, adapter: 'review-cli', model: 'model-b', report: JSON.stringify(emptyReport({ findings: [...findings] })) });
       reportDone(h, reviewId);
     });
-    const options = { ...h, repo: '/repo', ...saidOff('/repo'), runner, start, effort: () => 'high' as const, saved: 'on' as const, save: () => Promise.resolve(), reviewerFor: () => 'review-cli:model-b' };
+    const options = { ...h, repo: '/repo', runner, start, effort: () => 'high' as const, saved: 'on' as const, save: () => Promise.resolve(), reviewerFor: () => 'review-cli:model-b' };
     const loop = createReview(options);
     const step = async (round: number) => {
       tip = reviewRef(`tip-${String(round)}`);
@@ -367,7 +366,7 @@ describe('review decisions', () => {
       h.store.updateTask(job, { base: reviewRef('new-tip'), adapter: 'reviewer', report: JSON.stringify(emptyReport()) });
       reportDone(h, job);
     });
-    const loop = createReview({ ...h, repo: '/repo', ...saidOff('/repo'), start, effort: () => 'high', saved: 'on', save: () => Promise.resolve(), reviewerFor: () => 'reviewer' });
+    const loop = createReview({ ...h, repo: '/repo', start, effort: () => 'high', saved: 'on', save: () => Promise.resolve(), reviewerFor: () => 'reviewer' });
     try {
       if (by === 'automatic') reportDone(h, id);
       else expect((await loop.review(id)).ok).toBe(true);
@@ -391,7 +390,7 @@ describe('review decisions', () => {
     }
     const runner = { whenIdle: vi.fn().mockResolvedValue(undefined), tell: vi.fn().mockReturnValue(ok('queued')), resume: vi.fn<SessionTeller['resume']>().mockResolvedValue(ok(emptyReport())), reopens: vi.fn(() => null) };
     const start = vi.fn<StartTask>();
-    const loop = createReview({ ...h, repo: '/repo', ...saidOff('/repo'), runner, start, saved: 'on', save: () => Promise.resolve(), reviewerFor: () => 'reviewer' });
+    const loop = createReview({ ...h, repo: '/repo', runner, start, saved: 'on', save: () => Promise.resolve(), reviewerFor: () => 'reviewer' });
     try {
       await vi.waitFor(() => { expect(h.seen.flatMap((e) => (e.type === 'task.review-accepted' ? [e.taskId] : []))).toEqual(eligible); });
       expect([runner.resume.mock.calls.length, start.mock.calls.length, h.asker.pending()]).toEqual([0, 0, []]);
@@ -403,7 +402,7 @@ describe('review decisions', () => {
     const finding = { path: 'save.ts', line: 1, severity: 'must-fix' as const, claim: 'the shutdown path loses updates' };
     const { id, start } = reviewedWriter(h, tip, [finding]);
     const rechecked = vi.spyOn(recheck, 'recheckFix').mockResolvedValue({ found: [finding], by: 'reviewer', why: '', head: tip });
-    const loop = createReview({ ...h, repo: '/repo', ...saidOff('/repo'), start, effort: () => 'high', saved: 'on', save: () => Promise.resolve(), reviewerFor: () => 'reviewer:model-b' });
+    const loop = createReview({ ...h, repo: '/repo', start, effort: () => 'high', saved: 'on', save: () => Promise.resolve(), reviewerFor: () => 'reviewer:model-b' });
     try {
       reportDone(h, id);
       await vi.waitFor(() => { expect(fixesOf(h.store, id)).toHaveLength(1); });
@@ -441,7 +440,7 @@ describe('a correction on the default loop goes back into the writer’s session
   const reviewed = (runner: ReturnType<typeof sessionRunner>) => {
     const h = recordedHarness();
     const { id, start } = reviewedWriter(h, tip, findings);
-    const options = { ...h, repo: '/repo', ...saidOff('/repo'), start, effort: () => 'high' as const, saved: 'on' as const, save: () => Promise.resolve(), reviewerFor: () => 'reviewer:model-b' };
+    const options = { ...h, repo: '/repo', start, effort: () => 'high' as const, saved: 'on' as const, save: () => Promise.resolve(), reviewerFor: () => 'reviewer:model-b' };
     const loop = createReview({ ...options, runner });
     reportDone(h, id);
     return { h, id, start, options, loop };
@@ -449,12 +448,12 @@ describe('a correction on the default loop goes back into the writer’s session
   const filedFixes = (r: ReturnType<typeof reviewed>): number => fixesOf(r.h.store, r.id).length;
 
   // A trivial change gets no review of its own; one the owner asked for is owed until the commit on the branch was read.
-  it.each(['on', 'off'] as const)('a trivial task the owner had reviewed has its repair read too, and is never said unread over that verdict (own calls %s)', async (word) => {
+  it('a trivial task the owner had reviewed has its repair read too, and is never said unread over that verdict', async () => {
     const h = recordedHarness();
     const runner = sessionRunner(null);
     const { judge, asked } = judgeSaying({ depth: 'none' });
     const { id, start } = reviewedWriter(h, tip, findings, withSpec('persist pending updates', { ...SPEC, size: 'trivial' }));
-    const loop = createReview({ ...h, repo: '/repo', config: () => ({ ...DEFAULT_CONFIG, ownCalls: { '/repo': word } }), judge, runner, start, effort: () => 'medium', saved: 'on', save: () => Promise.resolve(), reviewerFor: () => 'reviewer:model-b' });
+    const loop = createReview({ ...h, repo: '/repo', judge, runner, start, effort: () => 'medium', saved: 'on', save: () => Promise.resolve(), reviewerFor: () => 'reviewer:model-b' });
     const waived = (): number => h.seen.filter((e) => e.type === 'task.unreviewed').length;
     try {
       reportDone(h, id);
@@ -469,7 +468,7 @@ describe('a correction on the default loop goes back into the writer’s session
       expect(start.mock.calls[bought]?.[2]).toBe('review');
       expect(taskIn(h.store, start.mock.calls[bought]?.[0] ?? '')?.reviewOf).toBe(id);
       expect([waived(), taskIn(h.store, id)?.lastAction.includes('not reviewed: the task was sized as trivial')]).toEqual([1, false]);
-      expect(asked.depth).toHaveLength(word === 'on' ? 0 : 1);
+      expect(asked.depth).toHaveLength(0);
     } finally { loop.stop(); h.store.close(); }
   });
 
@@ -667,7 +666,7 @@ describe('worker reviews keep depth by size', () => {
  *  case needs them. */
 /** `ladder` sees the bill each ask is made under (row 6), which `rungs` alone cannot: one owner for both. */
 const reviewing = (h: ReturnType<typeof bootHarness>, started: string[], o: { readonly judge?: Arbiter; readonly saved?: 'on' | 'off'; readonly repo?: string; readonly rungs?: readonly Rung[]; readonly ladder?: (bill?: Bill) => readonly Rung[]; readonly effort?: Effort; readonly froms?: string[]; readonly unattended?: true } = {}): Review =>
-  createReview({ store: h.store, bus: h.bus, asker: h.asker, repo: o.repo ?? '', ...saidOff(o.repo ?? ''), ...(o.unattended === undefined ? {} : { unattended: () => true }), start: (_id, brief, _mode, opts) => { started.push(brief); o.froms?.push(opts?.from ?? ''); }, reviewerFor: () => '', saved: o.saved ?? 'on', save: () => Promise.resolve(), ...(o.judge === undefined ? {} : { judge: o.judge }), ...(o.ladder === undefined ? (o.rungs === undefined ? {} : { rungs: () => o.rungs ?? [] }) : { rungs: o.ladder }), ...(o.effort === undefined ? {} : { effort: () => o.effort ?? 'medium' }) });
+  createReview({ store: h.store, bus: h.bus, asker: h.asker, repo: o.repo ?? '', ...(o.unattended === undefined ? {} : { unattended: () => true }), start: (_id, brief, _mode, opts) => { started.push(brief); o.froms?.push(opts?.from ?? ''); }, reviewerFor: () => '', saved: o.saved ?? 'on', save: () => Promise.resolve(), ...(o.judge === undefined ? {} : { judge: o.judge }), ...(o.ladder === undefined ? (o.rungs === undefined ? {} : { rungs: () => o.rungs ?? [] }) : { rungs: o.ladder }), ...(o.effort === undefined ? {} : { effort: () => o.effort ?? 'medium' }) });
 
 const closeGitReview = (review: Review, git: { readonly mockRestore: () => void }, h: ReturnType<typeof bootHarness>): void => {
   review.stop();
@@ -1478,7 +1477,7 @@ describe('one call with the diff on the other model (fix 4)', () => {
       reportDone(h, job);
     });
     const runner = { whenIdle: () => Promise.resolve(), tell: vi.fn(() => ok('queued')), reopens: () => null, resume };
-    const loop = createReview({ ...h, repo, ...saidOff(repo), runner, start, effort: () => effort, judge: judgeSaying({ depth: 'one-call' }).judge, saved: 'on', save: () => Promise.resolve(), reviewerFor: () => '', rungs: () => [{ name: 'plan-session:model-b', ask }] });
+    const loop = createReview({ ...h, repo, runner, start, effort: () => effort, judge: judgeSaying({ depth: 'one-call' }).judge, saved: 'on', save: () => Promise.resolve(), reviewerFor: () => '', rungs: () => [{ name: 'plan-session:model-b', ask }] });
     const onBranch = async (work: () => unknown): Promise<void> => {
       gitSync(repo, ['checkout', '-q', 'briefy/task-1']);
       await work();
@@ -1793,23 +1792,23 @@ describe('one call with the diff on the other model (fix 4)', () => {
     expect(h.seen.filter((e) => e.type === 'task.reviewed')).toEqual([]);
   });
 
-  it.each(['off', 'on'] as const)('%s: falls back when the call cannot be made, but refuses a session without a findings verdict', async (word) => {
-    const r = reviewerHarness({ word, answer: '{}' });
+  it('falls back when the call cannot be made, but refuses a session without a findings verdict', async () => {
+    const r = reviewerHarness({ answer: '{}' });
     const { h } = r;
     const repo = '/repo', git = stubFeedbackGit();
     const id = filedTask(h, withSpec('add a line to the README', { ...SPEC, size: 'small' }), { branch: 'work', base: reviewRef('first-base'), state: 'done', adapter: 'vendor-cli', model: 'model-a' });
     // On the file the change since its review shows: a blocker on one it left alone is a session's from the start (`shownSince`).
     const found = [{ path: 'README.md', line: 3, severity: 'blocker', claim: 'the total loses a saved item' }];
     h.store.updateTask(id, { reviewFindings: JSON.stringify(found), review: { state: 'reviewed', blocking: 1, other: 0, confidence: 0.9, upTo: reviewRef('reviewed-tip') } });
-    const review = createReview({ ...r.job.session, repo, folder: r.job.folder, config: r.job.config, saved: 'on', save: () => Promise.resolve(), reviewerFor: () => 'review-cli:model-b', rungs: () => [{ ...r.rung, ask: () => Promise.resolve(err('the model timed out')) }] });
+    const review = createReview({ ...r.job.session, repo, saved: 'on', save: () => Promise.resolve(), reviewerFor: () => 'review-cli:model-b', rungs: () => [{ ...r.rung, ask: () => Promise.resolve(err('the model timed out')) }] });
     try {
       reportDone(h, id);
-      expect(await until(() => r.starts.length === (word === 'on' ? 2 : 1) && !review.reviewing(id), WAIT_MS)).toBe(true);
+      expect(await until(() => r.starts.length === 2 && !review.reviewing(id), WAIT_MS)).toBe(true);
       const alert = h.seen.find((e) => e.type === 'task.alert' && e.kind === 'declared' && e.detail.startsWith('review: one call'));
-      expect(alert?.type === 'task.alert' && alert.detail).toContain(`review: one call could not be made — ${word === 'on' ? 'the reviewer left no valid findings answer' : 'the model timed out'} · a reviewer session reads it instead`);
-      expect(pricedIds(h).map((id) => id !== '')).toEqual([word === 'on', true]);
-      expect(r.starts.map((s) => s.line.includes(REVIEW_REQUEST))).toEqual(word === 'on' ? [true, true] : [true]);
-      expect(r.starts.map((s) => s.line.includes('This is a short reviewer job.'))).toEqual(word === 'on' ? [true, false] : [false]);
+      expect(alert?.type === 'task.alert' && alert.detail).toContain('review: one call could not be made — the reviewer left no valid findings answer · a reviewer session reads it instead');
+      expect(pricedIds(h).map((id) => id !== '')).toEqual([true, true]);
+      expect(r.starts.map((s) => s.line.includes(REVIEW_REQUEST))).toEqual([true, true]);
+      expect(r.starts.map((s) => s.line.includes('This is a short reviewer job.'))).toEqual([true, false]);
       expect(h.seen.filter((e) => e.type === 'task.reviewed')).toEqual([]);
       expect(git).toHaveBeenCalledWith(repo, ['rev-parse', reviewRef('reviewed-tip'), 'work']);
       expect(findingsOf(h.store, id)).toEqual(found);
@@ -1936,7 +1935,7 @@ describe('a decision the diff undoes (T27)', () => {
     const id = filedTask(h, 'the task', { repo, branch: BRANCH, base: '0'.repeat(40), state: 'done' });
     const read = vi.spyOn(results, 'git').mockResolvedValue(err('no repo'));
     const finished = Promise.withResolvers<undefined>();
-    const review = createReview({ store: h.store, bus: h.bus, repo, ...saidOff(repo), start: () => undefined, saved: 'on', save: () => Promise.resolve(), reviewerFor: () => '', settled: () => { finished.resolve(undefined); } });
+    const review = createReview({ store: h.store, bus: h.bus, repo, start: () => undefined, saved: 'on', save: () => Promise.resolve(), reviewerFor: () => '', settled: () => { finished.resolve(undefined); } });
     try {
       const reviewId = filedTask(h, 'review it', { mode: 'review', reviewOf: id, base: head, state: 'done', adapter: 'vendor-cli', model: 'model-b', report: JSON.stringify(emptyReport({ summary: 'read it' })) });
       bindSessionInput(h, repo, id, reviewId);

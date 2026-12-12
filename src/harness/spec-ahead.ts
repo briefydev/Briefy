@@ -9,25 +9,16 @@
 // line. It never saw their files — paths are checked against the repo's HEAD, not the goal's branch (g10: #132's spec
 // dropped `src/App.tsx`, which #131 had just made) — and the worker is still handed the summaries in its brief.
 //
-// A draft is the goal's until approval binds it to a task. Its questions go up on that task's card then, never on a
-// plan nobody has said yes to; a plan refused, replanned past or stopped throws its drafts away.
+// A draft is the goal's until approval binds it to a task; a plan refused, replanned past or stopped throws its drafts
+// away.
 import { goalWasDropped, type EventBus, type Stamped } from '../core/events.js';
 import { briefOf } from '../core/goal.js';
 import { asMode, type Mode } from '../core/intent.js';
 import type { Store, TaskRow } from '../memory/store.js';
-import type { Spec } from './spec.js';
-
-type Ask = (questions: readonly string[]) => Promise<readonly string[]>;
 
 /** A draft in hand: the spec on its way, and whether it has arrived — a compile that finds it written has no wait
- *  to say on the row — and its floor, once the line is sized and is work, which a worker may start on (S205). */
-type Early<D> = { readonly draft: Promise<D>; readonly done: () => boolean; readonly sized: Promise<Spec> };
-
-/** A draft still on its way starts the worker the moment it is sized, as a fresh one does (S205); one written already
- *  has no wait to start beside. */
-export const sizedAhead = (early: Pick<Early<unknown>, 'done' | 'sized'> | null, started: (floor: Spec) => void): void => {
-  if (early !== null && !early.done()) void early.sized.then(started);
-};
+ *  to say on the row. */
+type Early<D> = { readonly draft: Promise<D>; readonly done: () => boolean };
 
 export type Ahead<D> = {
   /** The draft made for this task, handed over once; null where none was — a task typed alone, or one a restart
@@ -35,23 +26,16 @@ export type Ahead<D> = {
   readonly take: (taskId: string) => Early<D> | null;
 };
 
-/** Drafts written at once. A plan of eight is sixteen calls on one sign-in at the same moment, and a call it refuses
- *  is a spec written by nobody's model (`expandSpec`'s floor); three is what g10's second wave already ran side by
- *  side. They start in the plan's order, which puts first the tasks that start first. */
+/** Drafts written at once: three is what g10's second wave already ran side by side. They start in the plan's order,
+ *  which puts first the tasks that start first. */
 const AT_ONCE = 3;
 
-type Entry<D> = Early<D> & { readonly start: () => void; readonly bind: (taskId: string | null) => void; readonly source: unknown };
+type Entry<D> = Early<D> & { readonly start: () => void };
 
 export type AheadDeps<D> = {
-  /** A draft belongs to the compiler policy it started under. A changed policy takes a fresh draft at start. */
-  readonly source?: () => unknown;
   readonly bus: EventBus;
   readonly store: Pick<Store, 'tasks'>;
-  /** Read when a draft's questions reach its task: a plan approved as `run unattended` asks nobody. */
-  readonly nobodyAsked: () => boolean;
-  readonly draft: (line: string, mode: Mode, ask: Ask, sized: (floor: Spec) => void) => Promise<D>;
-  /** The card a task's questions go up on, once a draft belongs to one. */
-  readonly ask: (taskId: string) => Ask;
+  readonly draft: (line: string, mode: Mode) => Promise<D>;
 };
 
 export const createAhead = <D>(o: AheadDeps<D>): Ahead<D> => {
@@ -65,22 +49,15 @@ export const createAhead = <D>(o: AheadDeps<D>): Ahead<D> => {
   };
 
   const entry = (line: string, mode: Mode): Entry<D> => {
-    let bind: (taskId: string | null) => void = () => undefined;
     let begin: () => void = () => undefined;
-    const owner = new Promise<string | null>((resolve) => (bind = resolve));
     const begun = new Promise<void>((resolve) => (begin = resolve));
-    let floor: (spec: Spec) => void = () => undefined;
-    const sized = new Promise<Spec>((resolve) => (floor = resolve));
-    // Its questions wait for the task it becomes; one thrown away answers none, and what it drafted is never read.
-    const draft = begun.then(() => o.draft(line, mode, (questions) => owner.then((taskId) => (taskId === null || o.nobodyAsked() ? [] : o.ask(taskId)(questions))), floor));
+    // One thrown away is never read.
+    const draft = begun.then(() => o.draft(line, mode));
     let done = false;
     let started = false;
     const made: Entry<D> = {
-      source: o.source?.(),
       draft,
       done: () => done,
-      sized,
-      bind,
       start: () => {
         if (started) return;
         started = true;
@@ -102,7 +79,6 @@ export const createAhead = <D>(o: AheadDeps<D>): Ahead<D> => {
   };
 
   const forget = (e: Entry<D>): void => {
-    e.bind(null);
     queue = queue.filter((q) => q !== e);
   };
 
@@ -137,7 +113,6 @@ export const createAhead = <D>(o: AheadDeps<D>): Ahead<D> => {
     for (const row of rowsWhere((r) => taskIds.includes(r.id) && r.mode === 'implement')) {
       const e = mine.get(row.brief) ?? entry(row.brief, 'implement');
       mine.delete(row.brief);
-      e.bind(row.id);
       held.set(row.id, e);
     }
     for (const e of mine.values()) forget(e);
@@ -166,7 +141,6 @@ export const createAhead = <D>(o: AheadDeps<D>): Ahead<D> => {
       const e = held.get(taskId);
       if (e === undefined) return null;
       held.delete(taskId);
-      if (e.source !== o.source?.()) { forget(e); return null; }
       // A task that starts before its turn in the queue is not made to wait for it.
       e.start();
       return e;

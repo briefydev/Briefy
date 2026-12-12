@@ -193,7 +193,7 @@ describe('connect — the attached client’s front tools', () => {
     const dispatch = vi.fn(() => Promise.resolve(ok({ rows: [] })));
     const front = createFrontTools({ tools, dispatch, folder: '/attached', turn: () => ({ id: 't1', owner }) });
     const callTool = vi.spyOn(front, 'callTool');
-    const handler = frontToolsHandler({ front, tasks: { ownCalls: () => true } });
+    const handler = frontToolsHandler({ front });
     const received: unknown[] = [];
     const st = await stand((socket, method, id, params) => {
       received.push({ method, params });

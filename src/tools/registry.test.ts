@@ -47,10 +47,10 @@ describe('registry', () => {
     const promises: number[] = [];
     const signal = new AbortController().signal;
     const run = (turnId: string, input: string, said: string, record: (content: string, c: ReturnType<typeof ctx>) => Promise<void>) =>
-      recordedTurn({ ...base, registry: reg, enabled: true, tooled: true }, { turnId, kind: 'chat', input, signal }, async (t) => {
+      recordedTurn({ ...base, registry: reg, tooled: true }, { turnId, kind: 'chat', input, signal }, async (t) => {
         h.bus.emit({ type: 'turn.started', turnId, kind: 'chat', input });
         h.bus.emit({ type: 'turn.delta', turnId, text: said });
-        await record(t.content ?? '', { ...base, turnId, signal, tasks: { ...base.tasks, ownCalls: () => true } });
+        await record(t.content ?? '', { ...base, turnId, signal });
         h.bus.emit({ type: 'turn.done', turnId, usage: EMPTY_USAGE, ttftMs: 0, totalMs: 0 });
         return ok({ text: said, finish: 'stop', usage: EMPTY_USAGE, messages: [], ttftMs: 0, totalMs: 0 });
       });

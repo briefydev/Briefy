@@ -27,13 +27,10 @@ import { tempDir } from '../workers/fixture.js';
 
 vi.mock('node:child_process', { spy: true });
 
-/** Nothing signed in, so a turn that reaches a model says so in one recognisable sentence: that is how a test
- *  tells "the model was asked" from "the store answered" without a vendor anywhere near it. */
-/** What the chat answers where no model can (the mark that a line reached it): with own calls on, the default since the
- *  owner's decision 1 (2026-11-16), why there is no chat and the two ways on (`providers/logins.ts`). */
+/** Nothing signed in, so a turn that reaches the chat says so in one recognisable sentence: that is how a test tells
+ *  "the chat was asked" from "the store answered" without a vendor anywhere near it. What the chat answers where no
+ *  model can is why there is no chat and the two ways on (`providers/logins.ts`). */
 const OFFLINE = NO_INSTALLED_CHAT;
-/** The same mark on the old way, said off: the offline front's own answer. */
-const OFFLINE_OLD = 'No model is signed in';
 
 /** What a turn said, whichever way it went (`fixture.ts`, one owner). */
 const text = turnText;
@@ -77,9 +74,9 @@ it('/chatgpt reports each live role’s login separately from the sealed plan', 
   }
 });
 
-/** An offline front, and every event it says; `o.ownCalls`, this boot's word (absent, the default: on). */
-const heardFront = async (o: Parameters<typeof offlineFront>[0] = {}): Promise<{ readonly b: Awaited<ReturnType<typeof offlineFront>>; readonly seen: Stamped[] }> => {
-  const b = await offlineFront(o);
+/** An offline front, and every event it says. */
+const heardFront = async (): Promise<{ readonly b: Awaited<ReturnType<typeof offlineFront>>; readonly seen: Stamped[] }> => {
+  const b = await offlineFront();
   const seen: Stamped[] = [];
   b.bus.subscribe((e) => seen.push(e));
   return { b, seen };
@@ -223,24 +220,23 @@ describe('a goal typed with /plan', () => {
 });
 
 describe('the same lines through the real turn (R29)', () => {
-  // The offline front stands in for a model here, and only the old way has one where nothing is signed in: said off at
-  // boot (own calls are on by default since 2026-11-16, and with no CLI installed no line reaches a model at all).
+  // Nothing is signed in and no CLI installed: a line that reaches the chat's turn is answered with why there is no chat.
   it('answers the status question from the store and hands the repo and the work to the model — never a worker', async () => {
-    const { b, seen } = await heardFront({ ownCalls: 'off' });
+    const { b, seen } = await heardFront();
     const status = await b.front.run("what's running");
     // One line, from state (§27 P8): it used to come back as the whole of `/status` — the model line, the dial
     // line, the spend line and every row of the board — for a question that had one answer.
     expect(status.ok && status.value.text).toContain('Nothing is running');
     expect(status.ok && status.value.text.split('\n')).toHaveLength(1);
-    expect(status.ok && status.value.text).not.toContain(OFFLINE_OLD);
+    expect(status.ok && status.value.text).not.toContain(OFFLINE);
     // The live hijack of 2026-10-01 ("what branch am I on?" → "nothing is running", in 0.2 s), an idea, and two
     // questions about the work: each is the model's now, which is handed the board at every turn — and none of
     // them is ever filed as a task (M16 16.0).
     for (const line of ['what branch am I on?', 'what is a worktree', 'what tasks are running', 'what merged']) {
-      expect(text(await b.front.run(line)), line).toContain(OFFLINE_OLD);
+      expect(text(await b.front.run(line)), line).toContain(OFFLINE);
     }
-    // The room's own record of which turn cost a model call.
-    expect(seen.flatMap((e) => (e.type === 'turn.started' ? [e.kind] : []))).toEqual(['command', 'chat', 'chat', 'chat', 'chat']);
+    // The room's own record of which turn cost a model call: with no chat ready, none did.
+    expect(seen.flatMap((e) => (e.type === 'turn.started' ? [e.kind] : []))).toEqual(Array(5).fill('command'));
     expect(seen.filter((e) => e.type === 'task.created')).toEqual([]);
     await b.stop();
   });
@@ -321,29 +317,18 @@ describe('/mode on a repo in shadow (R20 pass 6, filed)', () => {
 describe('/models and /model add (D18)', () => {
   it('lists each role’s row and every candidate with its cost, and the offline front says as much', async () => {
     const b = await offlineFront();
-    // Off first, said: own calls are on by default since 2026-11-16, and this case turns them on and back itself.
-    await b.tasks.setOwnCalls('off');
-    const said = text(await b.front.run('/models'));
-    const lines = said.split('\n');
-    // Five roles, then the rows, then the one line that says what to type: nothing here is a vendor's word. Offline
-    // nothing answers a structured call, so the supervisor's row is said (task row 60: it is shown only then, or when
-    // another model was chosen for it) — and the tester, off by default, says how to turn it on.
-    // Each role in one plain sentence (walk 2, 2026-11-28): its label, then what it runs and why — no rule's inner name.
-    expect(lines.slice(0, 5).map((l) => l.split(':')[0])).toEqual(['briefy', 'supervisor', 'tester', 'worker', 'reviewer']);
-    expect(lines[2]).toBe('tester: off · /tests on or /tests auto turns it on');
-    expect(lines.slice(0, 5).every((l) => /^\w+: \S/u.test(l) && !/detected default|follows the model you chose|headroom/u.test(l))).toBe(true);
+    const lines = text(await b.front.run('/models')).split('\n');
+    // Four roles, then the rows, then the one line that says what to type: nothing here is a vendor's word. The tester,
+    // off by default, says how to turn it on. Each role in one plain sentence (walk 2, 2026-11-28): its label, then
+    // what it runs and why — no rule's inner name.
+    expect(lines.slice(0, 4).map((l) => l.split(':')[0])).toEqual(['briefy', 'tester', 'worker', 'reviewer']);
+    expect(lines[1]).toBe('tester: off · /tests on or /tests auto turns it on');
+    expect(lines.slice(0, 4).every((l) => /^\w+: \S/u.test(l) && !/detected default|follows the model you chose|headroom/u.test(l))).toBe(true);
+    expect(lines[0]).toContain('plans each task too');
     expect(lines.at(-1)).toContain('/model add <name> <url> [KEY_ENV]');
     // The offline front is never a row — nothing is signed in, and the list says so rather than listing it.
     expect(lines.filter((l) => l.startsWith('✔') || l.startsWith(' '))).toEqual([]);
     expect(lines.at(-2)).toContain('nothing to run on');
-    await b.tasks.setOwnCalls('on');
-    const on = text(await b.front.run('/models')).split('\n');
-    expect(on.slice(0, 4).map((l) => l.split(':')[0])).toEqual(['briefy', 'tester', 'worker', 'reviewer']);
-    expect(on.at(-2)).toBe(lines.at(-2));
-    expect(on.at(-1)).toBe(lines.at(-1));
-    expect(on[0]).toContain('plans each task too');
-    await b.tasks.setOwnCalls('off');
-    expect(text(await b.front.run('/models'))).toBe(said);
     await b.stop();
   });
 

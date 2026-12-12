@@ -8,8 +8,6 @@ import { filedTask, judgeSaying, recordedHarness, reportDone } from './fixture.j
 import { createReview, type ReviewOptions } from './review.js';
 import { mergeTask } from './results.js';
 import { createFlight } from './review-flight.js';
-import type { OwnCallsWord } from '../core/config.js';
-import { reviewFixtureOptions } from './own-calls-fixture.js';
 import { taskIn, taskRows, type TaskPatch, type TaskRow } from '../memory/store.js';
 import { pausedOutcome } from './legs.js';
 import { afterRestart } from './restart.js';
@@ -23,12 +21,12 @@ import * as checks from './checks.js';
 const WAIT_MS = 10_000;
 
 /** A done task on its branch, and a review of it whose judge and reviewer each case sets; `finish` says it is done. */
-const reviewed = async (o: { readonly judge: NonNullable<ReviewOptions['judge']>; readonly reviewerFor?: ReviewOptions['reviewerFor']; readonly rungs?: NonNullable<ReviewOptions['rungs']>; readonly ownCalls?: OwnCallsWord }) => {
+const reviewed = async (o: { readonly judge: NonNullable<ReviewOptions['judge']>; readonly reviewerFor?: ReviewOptions['reviewerFor']; readonly rungs?: NonNullable<ReviewOptions['rungs']> }) => {
   const h = recordedHarness();
   const { repo, base } = await branchedRepo(BRANCHED);
   const id = filedTask(h, 'add the line to the README', { branch: BRANCHED.branch, base, state: 'done', adapter: 'vendor-cli', model: 'model-a', summary: 'done' });
   const let_go: string[] = [];
-  const options: ReviewOptions = { ...reviewFixtureOptions({ store: h.store, bus: h.bus, repo }, o.ownCalls), start: () => undefined, reviewerFor: o.reviewerFor ?? (() => ''), judge: o.judge, rungs: o.rungs ?? (() => [{ name: 'plan-session:model-b', ask: () => new Promise(() => undefined) }]), settled: (taskId) => let_go.push(taskId) };
+  const options: ReviewOptions = { store: h.store, bus: h.bus, repo, saved: 'on', save: () => Promise.resolve(), start: () => undefined, reviewerFor: o.reviewerFor ?? (() => ''), judge: o.judge, rungs: o.rungs ?? (() => [{ name: 'plan-session:model-b', ask: () => new Promise(() => undefined) }]), settled: (taskId) => let_go.push(taskId) };
   const review = createReview(options);
   const finish = (): void => {
     h.bus.emit({ type: 'task.done', taskId: id, summary: 'done', confidence: 1, workerId: 'w', kept: { facts: 0, decisions: 0 }, branch: BRANCHED.branch, firstDone: false, reviewOf: null });
@@ -98,7 +96,7 @@ describe('a review still out holds the task it reads', () => {
   // run a stopping daemon leaves as it stands for the next boot — so the drain waited on it for good, and so did the stop.
   // Here the job is filed and never run: stopped, the road lets go with no answer, and files no review in its place.
   it('a road waiting on its reviewer job lets go when the review stops, and files nothing in its place', async () => {
-    const { h, id, review, let_go, finish } = await reviewed({ judge: judgeSaying({ depth: 'one-call' }).judge, reviewerFor: () => 'plan-session:model-b', ownCalls: 'on' });
+    const { h, id, review, let_go, finish } = await reviewed({ judge: judgeSaying({ depth: 'one-call' }).judge, reviewerFor: () => 'plan-session:model-b' });
     const jobs = (): number => taskRows(h.store).filter((r) => r.mode === 'review').length;
     finish();
     expect(await until(() => jobs() === 1, WAIT_MS)).toBe(true);
@@ -113,7 +111,7 @@ describe('a review still out holds the task it reads', () => {
   });
 
   it.each(['queued', 'running', 'paused'] as const)('stopping a recovered wait releases its %s reviewer without another task', async (state) => {
-    const w = await reviewed({ judge: judgeSaying({ depth: 'one-call' }).judge, reviewerFor: () => 'plan-session:model-b', ownCalls: 'on' });
+    const w = await reviewed({ judge: judgeSaying({ depth: 'one-call' }).judge, reviewerFor: () => 'plan-session:model-b' });
     const filed = Promise.withResolvers<string>();
     const off = w.h.bus.subscribe((event) => { if (event.type === 'task.created' && event.taskId !== w.id) filed.resolve(event.taskId); });
     w.finish();
@@ -178,7 +176,7 @@ afterEach(() => { vi.restoreAllMocks(); });
 const quick = async (depth: 'one-call' | 'session' = 'one-call') => {
   const started: string[] = [];
   const joined = vi.spyOn(reviewerAnswer, 'awaitReviewer');
-  const w = await reviewed({ judge: judgeSaying({ depth }).judge, reviewerFor: () => 'plan-session:model-b', ownCalls: 'on' });
+  const w = await reviewed({ judge: judgeSaying({ depth }).judge, reviewerFor: () => 'plan-session:model-b' });
   w.review.stop();
   const options: ReviewOptions = { ...w.options, start: (id) => { started.push(id); } };
   const loops = [createReview(options)];

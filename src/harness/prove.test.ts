@@ -66,26 +66,25 @@ const proofExecutor = (options: { readonly execution?: true; readonly alias?: 'a
 };
 
 describe('a review’s must-fix', () => {
-  it.each([{ word: 'off', answerIn: 'notes' }, { word: 'on', answerIn: 'notes' }, { word: 'on', answerIn: 'summary' }, { word: 'on', answerIn: 'earlier' }] as const)('$word / $answerIn: the proof writer returns its verdict through the selected path', async ({ word, answerIn }) => {
-    const r = reviewerHarness({ word, answerIn, answer: '{"tests":[{"n":1,"not":"the requirement was explicitly waived"}]}' });
+  it.each([{ answerIn: 'notes' }, { answerIn: 'summary' }, { answerIn: 'earlier' }] as const)('$answerIn: the proof writer returns its verdict through a worker session', async ({ answerIn }) => {
+    const r = reviewerHarness({ answerIn, answer: '{"tests":[{"n":1,"not":"the requirement was explicitly waived"}]}' });
     const proofs = await proveClaims({ cwd: '/r', rung: r.rung, job: r.job }, { head: 'abc123', claims: [HALF] });
     expect(proofs).toEqual([{ claim: HALF, verdict: 'opinion', test: null, evidence: 'the requirement was explicitly waived' }]);
-    assertReviewRoute(r, word, 1, 'half divides by 3');
+    assertReviewRoute(r, 1, 'half divides by 3');
   });
 
   it('on reports a worker failure or unusable proof answer instead of silently clearing findings', async () => {
-    const failed = reviewerHarness({ word: 'on', answer: '{}', failure: 'reviewer unavailable' });
+    const failed = reviewerHarness({ answer: '{}', failure: 'reviewer unavailable' });
     await expect(proveClaims({ cwd: '/r', rung: failed.rung, job: failed.job }, { head: 'abc123', claims: [HALF] })).rejects.toThrow('proof writer: reviewer unavailable');
-    const bad = reviewerHarness({ word: 'on', answer: '{}' });
+    const bad = reviewerHarness({ answer: '{}' });
     await expect(proveClaims({ cwd: '/r', rung: bad.rung, job: bad.job }, { head: 'abc123', claims: [HALF] })).rejects.toThrow('proof writer answered something other than tests');
     expect([...failed.asked, ...bad.asked]).toEqual([]);
   });
 
-  it.each(['off', 'on'] as const)('%s: saves and executes finding tests in writable scratch, returns evidence, and leaves the reviewed tree alone', async (word) => {
+  it('saves and executes finding tests in writable scratch, returns evidence, and leaves the reviewed tree alone', async () => {
     const repo = await fixtureRepo({ 'src/m.cjs': SCRIPT }, 'reviewed');
     const head = headSha(repo);
     const r = reviewerHarness({
-      word,
       answer: (prompt) => JSON.stringify({ tests: prompt.includes('Briefy saves and runs those tests in an isolated writable scratch checkout') ? [SCRIPT_TEST] : [] }),
     });
     const { dirs, ran } = proofExecutor();
@@ -102,8 +101,8 @@ describe('a review’s must-fix', () => {
     const body = proofBody(head, proofs);
     expect(body).toContain(SCRIPT_TEST.content.trim());
     expect(body).toContain('half(6): 2');
-    assertReviewRoute(r, word, 1, 'half divides by 3');
-    if (word === 'on') expect(r.starts[0]?.line).not.toContain('do not edit files, run checks');
+    assertReviewRoute(r, 1, 'half divides by 3');
+    expect(r.starts[0]?.line).not.toContain('do not edit files, run checks');
   });
 
   const cleanRepo = (): Promise<string> => fixtureRepo({ 'src/m.cjs': SCRIPT.replace('/ 3', '/ 2') }, 'reviewed');
@@ -228,7 +227,7 @@ describe('a review’s must-fix', () => {
 
   // The final race, 2026-12-03: three reviews of a task about branch names chased how commit labels are named, each
   // shown by a failing test. Only evidence that nobody asked sets a shown defect down. The rule's first build never ran
-  // with own calls on — the answer's strict parse dropped the word — and failed a true quote on its wording.
+  // through a worker — the answer's strict parse dropped the word — and failed a true quote on its wording.
   const REQUEST = ['Task: halve a number', 'Constraint: keep the old name\n| for every caller', 'Done when: half of six is three', `Accept: when given a half\n| it rounds to even${WORKER_MARK}`, `Accept: a failed write causes no data loss${WORKER_MARK}`].join('\n');
   it.each([
     { said: 'a line of the request', breaks: 'half of six is three', blocks: true },
@@ -242,13 +241,13 @@ describe('a review’s must-fix', () => {
     // The second read, 2026-12-03: a harm is a harm in a quote of the worker's own line, and two words name no line.
     { said: 'a harm the worker’s own line names', breaks: 'a failed write causes no data loss', blocks: true },
     { said: 'two words of the worker’s own line', breaks: 'rounds to', blocks: true },
-  ].flatMap((c) => (['on', 'off'] as const).map((word) => ({ ...c, word }))))('own calls $word: a must-fix a test shows, breaking $said, blocks: $blocks', async ({ breaks, blocks, word }) => {
+  ])('a must-fix a test shows, breaking $said, blocks: $blocks', async ({ breaks, blocks }) => {
     const repo = await fixtureRepo({ 'src/m.cjs': SCRIPT }, 'reviewed');
-    const r = reviewerHarness({ word, answer: JSON.stringify({ tests: [{ ...SCRIPT_TEST, ...(breaks === undefined ? {} : { breaks }) }] }) });
+    const r = reviewerHarness({ answer: JSON.stringify({ tests: [{ ...SCRIPT_TEST, ...(breaks === undefined ? {} : { breaks }) }] }) });
     proofExecutor();
     const out = await shownOnly({ cwd: repo, rung: r.rung, job: r.job }, { head: headSha(repo), found: [{ ...SCRIPT_CLAIM, severity: 'must-fix' }], request: REQUEST });
     expect(out.map((f) => [f.severity, f.claim])).toEqual([blocks ? ['must-fix', SCRIPT_CLAIM.claim] : ['nit', `not a blocker, as a test shows it, but it breaks no line of the request — ${SCRIPT_CLAIM.claim}`]]);
-    assertReviewRoute(r, word, 1, 'Each test entry also carries "breaks"');
+    assertReviewRoute(r, 1, 'Each test entry also carries "breaks"');
     // A PR's review has no request to quote: its proof asks for no such word, and a failing test stands as it did.
     expect((await proveClaims({ cwd: repo, rung: r.rung }, { head: headSha(repo), claims: [SCRIPT_CLAIM] })).map((p) => p.verdict)).toEqual(['proven']);
     expect(r.asked.at(-1)).not.toContain('Each test entry also carries "breaks"');

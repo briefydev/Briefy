@@ -53,9 +53,9 @@ const independentModel = (writer: string, model: string | null): boolean =>
   writer === '' || (model !== null && model !== '' && !sameModel(splitIdentity(writer).model, model));
 
 /** Ranking, recovery and resume share saved writers. */
-export const independentReviewAssignments = (assign: Assign, enabled: () => boolean, store?: Sources): Assign & Required<Pick<Assign, 'filed' | 'allowsModel'>> => {
+export const independentReviewAssignments = (assign: Assign, store?: Sources): Assign & Required<Pick<Assign, 'filed' | 'allowsModel'>> => {
   const rowOf = (taskId: string) => store === undefined ? undefined : taskIn(store, taskId);
-  const filed: NonNullable<Assign['filed']> = (taskId) => enabled() ? reviewSource(store, taskId) : undefined;
+  const filed: NonNullable<Assign['filed']> = (taskId) => reviewSource(store, taskId);
   const placed = (task: AssignTask): { readonly order: readonly Placement[]; readonly against: string | undefined } => {
     const against = task.against ?? filed(task.taskId)?.against;
     return { against, order: assign.rank(against === undefined ? task : { ...task, against }) };
@@ -66,7 +66,7 @@ export const independentReviewAssignments = (assign: Assign, enabled: () => bool
   };
   const rank: Assign['rank'] = (task) => {
     // Worker answers expand every authorized route into offers before pinReviewer chooses a model.
-    if (task.mode !== 'review' || !enabled() || answering(task.taskId)) return assign.rank(task);
+    if (task.mode !== 'review' || answering(task.taskId)) return assign.rank(task);
     const { order, against } = placed(task);
     const writer = splitIdentity(against ?? '').model;
     const independent = writer === '' ? order : order.filter((pick) => pick.model !== null && !sameModel(writer, pick.model));

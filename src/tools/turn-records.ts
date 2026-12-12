@@ -55,7 +55,7 @@ export type Recorded = { readonly turn: Recording; readonly after: string };
  *  call its answer (`turn.ts endsOn`); a CLI's own loop goes on to the reply. */
 export const recordingFor = (ctx: ToolContext, name: string): Result<Recorded, string> => {
   const turn = recordingTurn(ctx.bus, ctx.turnId);
-  if (!ctx.tasks.ownCalls() || turn === null || turn.signal.aborted || ctx.signal?.aborted === true) return err(`${name} is not enabled for this turn`);
+  if (turn === null || turn.signal.aborted || ctx.signal?.aborted === true) return err(`${name} is not enabled for this turn`);
   return ok({ turn, after: replied(ctx) ? AFTER_RECORDING : REPLY_FIRST });
 };
 
@@ -68,8 +68,8 @@ export const recordingFor = (ctx: ToolContext, name: string): Result<Recorded, s
  *  instead of answering ("how do you manage artifacts ?" was answered "I've closed the two open items in the ledger",
  *  and nothing else); put in front of it, the chat on Opus 5.5 still answered a hard question with only "I have nothing
  *  to record from this turn", in 3 of 6 tries. */
-export const recordedTurn = async (o: Pick<ToolContext, 'bus' | 'store' | 'cwd' | 'repo'> & { readonly registry: Registry; readonly enabled: boolean; readonly tooled: boolean }, turn: Turn, run: (t: Turn, mode: { readonly recording: boolean }) => Promise<Result<TurnResult, string>>): Promise<Result<TurnResult, string>> => {
-  if (!o.enabled || !o.tooled || o.registry.get('suggest_next') === undefined || o.registry.get('record_ledger') === undefined) return run(turn, { recording: false });
+export const recordedTurn = async (o: Pick<ToolContext, 'bus' | 'store' | 'cwd' | 'repo'> & { readonly registry: Registry; readonly tooled: boolean }, turn: Turn, run: (t: Turn, mode: { readonly recording: boolean }) => Promise<Result<TurnResult, string>>): Promise<Result<TurnResult, string>> => {
+  if (!o.tooled || o.registry.get('suggest_next') === undefined || o.registry.get('record_ledger') === undefined) return run(turn, { recording: false });
   const finish = recordDuringTurn(o.bus, turn.turnId, turn.signal);
   try {
     const ledger = openLedger(o.store, folderKey(o.cwd, o.repo));

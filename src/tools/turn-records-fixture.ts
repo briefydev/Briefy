@@ -9,7 +9,7 @@ export const recordingChat = (h: TestHarness, input: string, said: string, turnI
   const controller = new AbortController();
   const end = recordDuringTurn(h.bus, turnId, controller.signal);
   const base = toolCtx('', h);
-  const ctx = { ...base, turnId, tasks: { ...base.tasks, ownCalls: () => true }, signal: controller.signal };
+  const ctx = { ...base, turnId, signal: controller.signal };
   h.bus.emit({ type: 'turn.started', turnId, kind: 'chat', input });
   h.bus.emit({ type: 'turn.delta', turnId, text: said });
   return { ctx, finish: (failed) => {

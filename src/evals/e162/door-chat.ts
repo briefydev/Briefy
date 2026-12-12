@@ -45,8 +45,8 @@ const doorWord = (door: 'runner' | 'chat'): string =>
   `${door === 'chat' ? `chat ${DIAL}` : 'runner'} · ${process.env['BENCH_STORE'] === 'home' ? 'home' : 'fresh'} store`;
 /** What a Briefy sample says of its run beside its spend: the controls `prepareBriefy` left, and its door. */
 type Prepared = Awaited<ReturnType<typeof prepareBriefy>>;
-export const briefySaid = (s: Prepared, door: 'runner' | 'chat', usage: Pick<ReturnType<typeof usageDuring>, 'rows' | 'issues'>): Pick<Outcome, 'ownCalls' | 'pins' | 'effort' | 'effortFrom' | 'mechanisms' | 'door' | 'review'> =>
-  ({ ownCalls: s.ownCalls, pins: s.pins, effort: s.effort, effortFrom: 'setting', mechanisms: { ...s.mechanisms, masking: workerMasking(usage.issues.length === 0 ? usage.rows : null, { enabled: s.mechanisms.masking !== 'off' }) }, door: doorWord(door), review: benchModes().review });
+export const briefySaid = (s: Prepared, door: 'runner' | 'chat', usage: Pick<ReturnType<typeof usageDuring>, 'rows' | 'issues'>): Pick<Outcome, 'pins' | 'effort' | 'effortFrom' | 'mechanisms' | 'door' | 'review'> =>
+  ({ pins: s.pins, effort: s.effort, effortFrom: 'setting', mechanisms: { ...s.mechanisms, masking: workerMasking(usage.issues.length === 0 ? usage.rows : null, { enabled: s.mechanisms.masking !== 'off' }) }, door: doorWord(door), review: benchModes().review });
 
 /** Both E162 doors use the eval home's own store only when requested; L4 keeps its fallback otherwise. */
 export const benchStore = (fallback = ':memory:'): string => {

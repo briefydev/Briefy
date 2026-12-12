@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { err } from '../core/result.js';
 import { saying } from './fixture.js';
-import { changesTheWorld, irreversible, simulate } from './simulate.js';
+import { changesTheWorld, irreversible } from './simulate.js';
 import { validate, type Evidence } from './validate.js';
 
 const evidence = (over: Partial<Evidence> = {}): Evidence => ({ goal: 'add milk', kind: 'do', facts: ['idle'], where: 'https://app.example/', tree: 'button "Add" [e1]', text: 'milk', steps: ['click e1'], ...over });
 
-describe('irreversible · simulate', () => {
+describe('irreversible', () => {
   const SITE = 'https://app.example/';
   it('reads the words that change the world off the element\'s line, for a press only', () => {
     expect(irreversible({ step: 'click', ref: 'e1' }, 'button "Delete account" [e1]', SITE)).toBe(true);
@@ -28,17 +28,6 @@ describe('irreversible · simulate', () => {
     expect(changesTheWorld('https://shop.example/', 'button "Charge my card" [e1]')).toBe(true);
     // Not a URL at all — an app on a phone — is not this machine.
     expect(changesTheWorld('com.example.app', 'button "Delete" [e1]')).toBe(true);
-  });
-
-  it('proceeds on a look ahead that serves the goal, and not otherwise — nor when nothing answered', async () => {
-    const prompts: string[] = [];
-    const i = { goal: 'delete the draft', step: 'click e1', line: 'button "Delete" [e1]', where: 'https://app.example/drafts/1' };
-    expect(await simulate(saying('{"outcome":"the draft is deleted","serves":true}', prompts), i)).toEqual({ proceed: true, outcome: 'the draft is deleted' });
-    expect(await simulate(saying('{"outcome":"the whole account goes","serves":false}'), i)).toEqual({ proceed: false, outcome: 'the whole account goes' });
-    expect(await simulate(saying('who knows'), i)).toEqual({ proceed: false, outcome: 'no look ahead: the answer was not in its schema' });
-    expect(await simulate(() => Promise.resolve(err('timed out')), i)).toEqual({ proceed: false, outcome: 'no look ahead: timed out' });
-    expect(prompts[0]).toContain('Goal: delete the draft');
-    expect(prompts[0]).toContain('On: button "Delete" [e1]');
   });
 });
 

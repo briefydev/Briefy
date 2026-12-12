@@ -56,7 +56,6 @@
     "drive:live": "bun scripts/live-drive.mts",
     "eval:e4": "scripts/evals.sh e4",
     "eval:e2": "scripts/evals.sh e2",
-    "eval:e3": "scripts/evals.sh e3",
     "eval:e5": "scripts/evals.sh e5",
     "eval:e6": "scripts/evals.sh e6",
     "telegram": "bun src/clients/telegram.ts",

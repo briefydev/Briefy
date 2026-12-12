@@ -67,7 +67,6 @@ export type GoalsOptions = {
   readonly rungs?: (bill?: Bill) => readonly Rung[];
   /** The live reviewer role, resolved by the same assignment table as task reviews. */
   readonly reviewerFor?: (against: string) => string;
-  readonly ownCalls?: () => boolean;
   readonly worker?: WorkerAnswer;
 };
 

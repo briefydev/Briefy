@@ -111,9 +111,6 @@ async function* build(o: SpawnOptions, told: (p: Probed) => void): AsyncGenerato
   yield builtReport();
 }
 
-/** Scripted replies on either supported review transport; all checks still execute in real scratch. */
-export const dryRunReview = (input: string): string => JSON.stringify({ findings: [DEMO.finding], ...(input.includes('review_check') ? { review_check: DEMO.proof } : {}) });
-
 /** The reviewer: reads the change and leaves one small note — a nit, so nothing is filed against it. */
 async function* review(input: string): AsyncGenerator<WorkerEvent> {
   yield tool('r1', 'Read', { file_path: DEMO.fix.path });

@@ -30,7 +30,7 @@ import type { CallInput } from './review-call.js';
 import { createEarlyReview } from './review-early.js';
 import { notRead, reviewMissing, reviewRan } from './reviewed.js';
 import { blockingIn, reviewFailed, standingRow } from './severity.js';
-import { DEFAULT_EFFORT, reviewWay, type Effort } from './effort.js';
+import { DEFAULT_EFFORT, type Effort } from './effort.js';
 import type { TestsMode } from './tests-mode.js';
 import { depthOf, reviewWork, startWithChanges, resumeFiledReview, endUnreviewed, readsAgain, unreadOn, type Unread, shownSince, standsUnchanged, waivedTrivial, quickBySize } from './review-size.js';
 import { FIX_UNCHANGED, recheckFix, shownFirst } from './recheck.js';
@@ -42,7 +42,7 @@ import { untestedOf } from './mutants.js';
 import { endedUnsettled, legacyAsk, recoveryFor, replayDetached, savedReview, recheckInput, tookNothing } from './review-recovery.js';
 import type { RecoveryRequest } from './job-request.js';
 import type { JobInput } from '../memory/short-jobs.js';
-import { DEFAULT_CONFIG, ownCallsOr, type Config } from '../core/config.js';
+import { DEFAULT_CONFIG, type Config } from '../core/config.js';
 import type { Asker } from './ask.js';
 import { createReviewDecision, reviewDecisionNotice, ROUNDS_SPENT } from './review-rounds.js';
 import { reviewWarnings } from './review-warnings.js';
@@ -106,7 +106,7 @@ export type ReviewOptions = ReviewFeedback & {
   readonly tests?: () => TestsMode;
   /** Told once a finished task's review has let go of it (`reviewing` false again): its goal may settle now. */
   readonly settled?: (taskId: string) => void;
-  readonly config?: () => Config; readonly folder?: string;
+  readonly config?: () => Config;
   readonly asker?: Asker; readonly plan?: TaskControls['plan']; /** Nobody is asked (full-auto): a review that read nothing is filed again once (`readsAgain`). */ readonly unattended?: () => boolean;
 };
 
@@ -115,7 +115,7 @@ export const fixesOf = (store: Pick<Store, 'tasks'>, id: string): readonly TaskR
 
 export const createReview = (o: ReviewOptions): Review => {
   const feedback = new AbortController();
-  const config = o.config ?? (() => DEFAULT_CONFIG), folder = o.folder ?? o.repo;
+  const config = o.config ?? (() => DEFAULT_CONFIG);
   let mode: ReviewMode = o.saved; let stopped = false; let seen = config().review; // another project's `/review` reaches this one live
   const judge = o.judge ?? arbiterOn();
   const rows = (): readonly TaskRow[] => taskRows(o.store);
@@ -125,7 +125,7 @@ export const createReview = (o: ReviewOptions): Review => {
   /** The ask's settings for this row, read now: one place, so the three ways a review is bought ask the same thing (R7). */
   const at = (row: TaskRow, previous = reviewBefore(o.store, row)): ReviewAt => ({ untested: untestedOf(o.store, row.id), owner: ownerSaid(o.store, row.id), suite: verifiedTests(o.store, row), kept: keptForReview(o.store, row.id), ...(previous.review?.state === 'reviewed' && previous.review.upTo !== '' ? { previous: { tip: previous.review.upTo, findings: storedFindings(o.store, previous.id) } } : {}) });
 
-  const file = (brief: string, taskMode: Mode, of: TaskRow, opts: { readonly from?: string; readonly against?: string; readonly price?: ReturnType<typeof reviewPriced> }): Result<string, string> => stopped ? err('the review loop is stopped') : fileCapturedReview(o, brief, taskMode, { ...opts, of, ...(taskMode === 'review' && ownCallsOr(o.config, folder) ? { persist: true as const } : {}) });
+  const file = (brief: string, taskMode: Mode, of: TaskRow, opts: { readonly from?: string; readonly against?: string; readonly price?: ReturnType<typeof reviewPriced> }): Result<string, string> => stopped ? err('the review loop is stopped') : fileCapturedReview(o, brief, taskMode, { ...opts, of, ...(taskMode === 'review' ? { persist: true as const } : {}) });
 
   const warnings = reviewWarnings(o);
   const pricedSummary = (id: string, line: string): void => { if (rowOf(id)?.state !== 'paused') o.store.updateTask(id, { summary: line }); };
@@ -239,7 +239,7 @@ export const createReview = (o: ReviewOptions): Review => {
   };
   /** `since`: when the saved review was filed, where a restart cut its verdict short. */
   const pinnedVerdict = async (row: TaskRow, v: VerdictInput, since?: number): Promise<void> => {
-    const prepared = await decisionVerdict(o, row, await shownFirst(o.repo, v, { brief: row.brief, owner: () => ownerSaid(o.store, row.id), found: effectiveFindings(row, v.found), prover: () => rungsFor(row.id)[0] ?? (ownCallsOr(o.config, folder) ? null : undefined), job: () => ({ ...jobFor(row), current: () => reviewCurrent(row), ...(since === undefined ? {} : { filed: filedProvers(rows(), row.id, since) }) }) }));
+    const prepared = await decisionVerdict(o, row, await shownFirst(o.repo, v, { brief: row.brief, owner: () => ownerSaid(o.store, row.id), found: effectiveFindings(row, v.found), prover: () => rungsFor(row.id)[0] ?? null, job: () => ({ ...jobFor(row), current: () => reviewCurrent(row), ...(since === undefined ? {} : { filed: filedProvers(rows(), row.id, since) }) }) }));
     if (!reviewCurrent(row) || (v.rootHead !== undefined && !reviewCurrent(v.of))) return;
     if (!prepared.ok) { sayNoReview(row.id, v.reviewTaskId, prepared.error); return; }
     const next = prepared.value; await admitCleanReview(o, row, next, {
@@ -277,7 +277,7 @@ export const createReview = (o: ReviewOptions): Review => {
   /** The models a review of this task may call, cheapest first — none where nothing is signed in. */
   const rungsFor = (taskId: string): readonly Rung[] => o.rungs?.({ taskId, role: REVIEW_LEG }) ?? [];
   /** Worker reviews keep their own spend; the task link lets the existing report and live row find it. */
-  const jobFor = (row: TaskRow, of: TaskRow = row): ReviewerJob => capturedReviewJob(o, row, of, { folder, config, stopped: feedback.signal });
+  const jobFor = (row: TaskRow, of: TaskRow = row): ReviewerJob => capturedReviewJob(o, row, of, { stopped: feedback.signal });
 
   /** One call with the diff on the other model, or in a fresh session of the writer's own where the owner's roles give
    *  no other (`clean-review.ts quickReviewer`) (fix 4): no row and no session of its own, read through the repo
@@ -307,20 +307,20 @@ export const createReview = (o: ReviewOptions): Review => {
 
   /** The quick review asked while the checks run (`review-early.ts`): only where this change's first review will be one call. */
   const early = createEarlyReview(o.runner?.kill === undefined ? {} : { kill: o.runner.kill }), earlyFirst = async (row: TaskRow): Promise<boolean> => {
-    const wrote = reviewWriter(row), workers = ownCallsOr(o.config, folder), way = reviewWay(effortNow()); if (!wanted(row) || decisions.hold(row) || reviewOnRecord(o.store, row.id) !== null || at(row).previous !== undefined) return false;
-    if (!quickReviewer(wrote, { workers, configured: () => o.reviewerFor(wrote), rungs: rungsFor(row.id) }).callable || (workers ? waivedTrivial(o.store, row) : way === 'session')) return false; return (!workers && way === 'quick') || quickBySize(o.store, o.repo, row); };
+    const wrote = reviewWriter(row); if (!wanted(row) || decisions.hold(row) || reviewOnRecord(o.store, row.id) !== null || at(row).previous !== undefined) return false;
+    if (!quickReviewer(wrote, { configured: () => o.reviewerFor(wrote) }).callable || waivedTrivial(o.store, row)) return false; return quickBySize(o.store, o.repo, row); };
   const startEarly = (taskId: string): void => { const row = rowOf(taskId); if (row === null || stopped) return;
     early.start(taskId, async (at) => { const current = (): boolean => !stopped && at.live() && ['verifying', 'done'].includes(rowOf(taskId)?.state ?? ''); if (!(await earlyFirst(row))) return null; const job = jobFor(row); const c = await callFor(row, { ...job, ownCheck: true, current, stopped: AbortSignal.any([feedback.signal, at.stopped]), onFiled: (id) => { job.onFiled?.(id); at.filed(id); } }, rungsFor(row.id)); return c.input !== undefined && current() ? c.input : null; }); };
 
   /** The row's review stage at the end: no model to call (the dry run), or an early ask it now waits on — whose own job
    *  was priced while the checks ran, which the row leaves on its checks (`ui/tree-board.ts reviewPatch`). */
-  const sayReviewing = async (row: TaskRow, job: ReviewerJob, { workers }: { readonly workers: boolean }): Promise<void> => { if (!workers || await early.waits(row.id)) o.bus.emit({ type: 'review.priced', taskId: row.id, reviewTaskId: '', ms: 0, costUsd: 0, tokens: 0, ...(job.inputState?.reviewInput === undefined ? {} : { inputReceipt: job.inputState.reviewInput }) }); };
+  const sayReviewing = async (row: TaskRow, job: ReviewerJob): Promise<void> => { if (await early.waits(row.id)) o.bus.emit({ type: 'review.priced', taskId: row.id, reviewTaskId: '', ms: 0, costUsd: 0, tokens: 0, ...(job.inputState?.reviewInput === undefined ? {} : { inputReceipt: job.inputState.reviewInput }) }); };
   const oneCall = async (row: TaskRow, rungs: readonly Rung[]): Promise<void> => {
-    const wrote = reviewWriter(row), workers = ownCallsOr(o.config, folder), job: ReviewerJob = { ...jobFor(row), ownCheck: true };
-    if (!quickReviewer(wrote, { workers, configured: () => o.reviewerFor(wrote), rungs, disclose: () => { warnings.before(row); } }).callable) { early.drop(row.id); start(row); return; }
+    const wrote = reviewWriter(row), job: ReviewerJob = { ...jobFor(row), ownCheck: true };
+    if (!quickReviewer(wrote, { configured: () => o.reviewerFor(wrote), disclose: () => { warnings.before(row); } }).callable) { early.drop(row.id); start(row); return; }
     // **No model to call is no call to fail** (task row 107): the dry run has none by design, and its "one call could
     // not be made — no model is signed in" read as your login broken. The session review is the way, said by itself.
-    await sayReviewing(row, job, { workers }); const c = await callFor(row, job, rungs); if (c.whole !== null) { early.drop(row.id); return tooBig(row, c.whole); }
+    await sayReviewing(row, job); const c = await callFor(row, job, rungs); if (c.whole !== null) { early.drop(row.id); return tooBig(row, c.whole); }
     // Billed to the task it reads (row 6): a one-call review is the only review a `small` change gets, and as an
     // unattributed aside its cost reached no row, no `/report` and no sum of what the task cost.
     const called = await early.answer(row.id, c.input, c.read.ok ? 'the diff could not be read' : c.read.error); billedReview(o, row); if (!called.ok) { missedCall(row, called.error); return; }
@@ -368,8 +368,8 @@ export const createReview = (o: ReviewOptions): Review => {
    *  filed — the same ending `/review off` gives a task, so it waits for `/merge` as one does. `one-call` is one call
    *  with the diff (fix 4); `session` is today's reviewer session. */
   const byJudge = async (row: TaskRow): Promise<void> => {
-    taskDecisions(o, row); const rungs = rungsFor(row.id), workers = ownCallsOr(o.config, folder);
-    const depth = await depthOf({ store: o.store, repo: o.repo, bus: o.bus, judge, owed: (await priorReview(row)) !== null, previous: at(row).previous, ...quickReviewer(reviewWriter(row), { workers, configured: () => o.reviewerFor(reviewWriter(row)), rungs }) }, row, reportOf(row)?.changes.map((c) => c.path) ?? []);
+    taskDecisions(o, row); const rungs = rungsFor(row.id);
+    const depth = await depthOf({ store: o.store, repo: o.repo, bus: o.bus, judge, owed: (await priorReview(row)) !== null, previous: at(row).previous, ...quickReviewer(reviewWriter(row), { configured: () => o.reviewerFor(reviewWriter(row)) }) }, row);
     if (depth === 'none') unreviewed(row, 'waived');
     else if (depth === 'one-call') await oneCall(row, rungs);
     else start(row);
@@ -380,14 +380,7 @@ export const createReview = (o: ReviewOptions): Review => {
    *  waived, and its row said "not reviewed" over the verdict. A trivial task that made a file is read too: a session
    *  opens what it made (`review-size.ts waivedTrivial`, `depthOf`). */
   const byEffort = async (row: TaskRow): Promise<void> => {
-    if (ownCallsOr(o.config, folder)) {
-      if (waivedTrivial(o.store, row)) unreviewed(row, 'waived');
-      else await byJudge(row);
-      return;
-    }
-    const way = reviewWay(effortNow());
-    if (way === 'quick') await oneCall(row, rungsFor(row.id));
-    else if (way === 'session') start(row);
+    if (waivedTrivial(o.store, row)) unreviewed(row, 'waived');
     else await byJudge(row);
   };
 
@@ -416,7 +409,7 @@ export const createReview = (o: ReviewOptions): Review => {
   const recover = recoveryFor({ ...o, fly, reviewing, recheck,
     session: (review) => guardReview(rowOf(review.reviewOf ?? review.id) ?? review, () => conclude(review, review.at)),
     review: savedReview({ store: o.store, bus: o.bus, jobFor, missed: missedCall, check: (row, input) => reviewWork(o, row, input), publish: (row, called, request) => pinnedVerdict(row, { ...called, found: called.findings, by: called.by, reviewTaskId: '', of: row, upTo: request?.inputState?.head ?? '', ...(called.reviewInput === undefined ? {} : { reviewInput: called.reviewInput }) }, request?.at) }),
-    detached: (jobs) => replayDetached({ folder, config, session: o }, jobs),
+    detached: (jobs) => replayDetached({ session: o }, jobs),
     legacy: legacyAsk({ store: o.store, repo: o.repo, recheck: rechecked, start: (row) => startWithChanges(o, row, start) }),
   });
 

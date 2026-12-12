@@ -13,7 +13,7 @@ import { isPlanChat } from '../providers/logins.js';
 export type { KeyDoor } from './key-door.js';
 
 export type Refit = { readonly to: Candidate; readonly reason: string };
-type Setup = Pick<Parameters<typeof startingFront>[2], 'planLogin' | 'planChat'>;
+type Setup = Pick<NonNullable<Parameters<typeof startingFront>[2]>, 'planLogin' | 'planChat'>;
 
 /** A successful opt-out stops the plan turn already running, without replacing the remembered model. */
 export const stopPlanChat = (candidate: string, enabled: (() => boolean) | undefined, turn: AbortController | null): void => {
@@ -26,7 +26,7 @@ export const refitTo = (available: readonly Candidate[], current: string, prefer
   if (wanted !== undefined) return wanted.id === current ? null : { to: wanted, reason: 'your pick is offered again' };
   if (available.some((c) => c.id === current)) return null;
   const fallback = chooseFront(available, null);
-  return fallback === null ? (current === offlineCandidate().id ? null : { to: startingFront([], null, { ownCalls: false, ...setup })?.candidate ?? offlineCandidate(), reason: 'no model is signed in' }) : { to: fallback.candidate, reason: `${current} is not offered now — ${fallback.reason}` };
+  return fallback === null ? (current === offlineCandidate().id ? null : { to: startingFront([], null, { keepChat: 'keep', ...setup })?.candidate ?? offlineCandidate(), reason: 'no model is signed in' }) : { to: fallback.candidate, reason: `${current} is not offered now — ${fallback.reason}` };
 };
 
 /** The key each family on a key runs on now: a session holds the key it was opened with for its life (each candidate's
@@ -60,20 +60,18 @@ export const exactFit = (available: readonly Candidate[], at: { readonly current
 const goneNow = (family: string, keys: { readonly was: KeysSeen; readonly now: KeysSeen }): boolean => (keys.was.get(family) ?? null) !== null && (keys.now.get(family) ?? null) === null;
 
 /** Told after every key change (`providers/keys.ts`): where the chat goes, worked out and applied in the chat's own order — never
- *  inside a turn. A key whose value changed is told to `newKey` first, chat or no chat on it: the supervisor's kept sessions
- *  ran on the old one (2026-10-14). What it gives back stops the listening. */
-export const refitOnKeys = (o: { readonly available: () => readonly Candidate[]; readonly current: () => string; readonly preferred: () => string | null; readonly run: (work: () => Promise<void>) => Promise<void>; readonly apply: (fit: Refit) => Promise<void>; readonly newKey: () => void; readonly ownCalls?: () => boolean; readonly keepChat?: () => string; readonly setup?: Setup }): (() => void) => {
+ *  inside a turn. What it gives back stops the listening. */
+export const refitOnKeys = (o: { readonly available: () => readonly Candidate[]; readonly current: () => string; readonly preferred: () => string | null; readonly run: (work: () => Promise<void>) => Promise<void>; readonly apply: (fit: Refit) => Promise<void>; readonly keepChat?: () => string; readonly setup?: Setup }): (() => void) => {
   let seen = keysSeen();
   return onKeysChanged(() => {
     const was = seen;
     seen = keysSeen();
     const now = seen;
     void o.run(async () => {
-      if (KEYS.some((k) => was.get(k.family) !== now.get(k.family))) o.newKey();
       const available = o.available();
       // A key change cannot replace an installed CLI choice with another login (`refitTo`): beside the CLIs it moves the
       // chat only where your own word puts it (`exactFit`).
-      const exact = o.ownCalls?.() === true && o.keepChat?.() !== 'keep';
+      const exact = o.keepChat?.() !== 'keep';
       const fit = exact ? exactFit(available, { current: o.current(), saved: o.preferred() }, { was, now }) : (refitTo(available, o.current(), o.preferred(), o.setup) ?? rekeyed(available, o.current(), was, now));
       if (fit !== null) await o.apply(fit);
     });

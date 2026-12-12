@@ -7,8 +7,7 @@ import { briefLines, daemonCheck, doctorLines, footprintCheck, loginsCheck, repo
 import { HOST } from '../core/budgets.js';
 import { socketTooLong } from '../core/paths.js';
 import { refusedPlace, STARTS_HERE } from '../core/refuse-init.js';
-import { CHAT_UNCHOSEN, NO_INSTALLED_CHAT, PLAN_LOGIN_ONLY } from '../providers/logins.js';
-import { folderKey, repoKey } from '../core/same-path.js';
+import { CHAT_UNCHOSEN, NO_INSTALLED_CHAT } from '../providers/logins.js';
 import { homedir } from 'node:os';
 import { err, ok } from '../core/result.js';
 import { DEFAULT_CONFIG } from '../core/config.js';
@@ -55,8 +54,7 @@ it('refuses a signed-out native worker even when a sealed ChatGPT plan exists', 
     vi.spyOn(stores, 'openStore').mockReturnValue(opened);
     vi.spyOn(opened.value, 'close').mockImplementation(() => undefined);
     vi.spyOn(repo, 'repoRoot').mockResolvedValue(ok('/synthetic-repo'));
-    // A global front on the sealed ChatGPT plan, a login Briefy holds, is the old way's: said off (decision 1, 2026-11-16).
-    const saved = { ...DEFAULT_CONFIG, front: 'codex-thread:gpt-5.6-luna', ownCalls: { '/synthetic-repo': 'off' }, roles: { '/synthetic-repo': { worker: 'codex-native' } }, nativeCodex: { ...DEFAULT_CONFIG.nativeCodex, enabled: true } };
+    const saved = { ...DEFAULT_CONFIG, front: 'codex-thread:gpt-5.6-luna', roles: { '/synthetic-repo': { worker: 'codex-native' } }, nativeCodex: { ...DEFAULT_CONFIG.nativeCodex, enabled: true } };
     const readConfig = vi.spyOn(config, 'readConfig').mockResolvedValue(saved);
     const profileOf = loginHomes.briefyCodexProfile;
     vi.spyOn(loginHomes, 'briefyCodexProfile').mockImplementation((options) => profileOf({ ...options, home, env: {} }));
@@ -66,6 +64,9 @@ it('refuses a signed-out native worker even when a sealed ChatGPT plan exists', 
     vi.spyOn(auth, 'detectAuth').mockResolvedValue({ ...auth.NOTHING_SIGNED_IN, codexLogin: true, nativeCodex: signIn });
     const session = vi.spyOn(sessions, 'nativeSession').mockResolvedValue(err('diagnostics must not start an owner'));
     vi.spyOn(bins, 'onPath').mockReturnValue('/not-run');
+    // No coding CLI is installed on this machine, whatever the one running the test has on its PATH: the other roles
+    // stay on the sealed plan, so only the native worker's own login decides the row.
+    vi.spyOn(bins.planInstallation, 'binary').mockReturnValue(null);
     let signedIn = false;
     const probe = vi.spyOn(processes, 'execFile').mockImplementation(execFileReply(() => ({ code: signedIn ? 0 : 1, stderr: signedIn ? 'Logged in using ChatGPT' : 'Not logged in' })));
     const check = await loginsCheck();
@@ -144,18 +145,11 @@ it('names the installed worker and how chat starts on a machine signed in to its
   expect(said.filter((line) => line.includes('supervisor: '))).toEqual([expect.stringContaining('✓ supervisor: follows the chat you choose')]);
   expect(said.filter((line) => line.includes('front: ') || line.includes('✗'))).toEqual([]);
   expect(check.ok).toBe(true);
-  expect(said.filter((line) => line.trim() === PLAN_LOGIN_ONLY)).toEqual([]);
-  // With own calls off, that machine's chat is the owner's switch: the step to it, and none once it is on.
-  const off = { [folderKey(process.cwd(), repoKey('/synthetic-repo'))]: 'off' as const };
-  vi.mocked(config.readConfig).mockResolvedValue({ ...DEFAULT_CONFIG, ownCalls: off });
-  expect(await stepSaid(PLAN_LOGIN_ONLY)).toHaveLength(1);
-  vi.mocked(config.readConfig).mockResolvedValue({ ...DEFAULT_CONFIG, ownCalls: off, planChat: true });
-  expect(await stepSaid(PLAN_LOGIN_ONLY)).toEqual([]);
 });
 
 // Own calls on, the default since 2026-11-16: the chat runs in a CLI ready on its own login, or on your own API key
 // (its models stand beside the CLIs since 2026-11-27). On a machine whose Codex login has no CLI installed and no key,
-// the doctor says why there is no chat and the ways on — once, and not when off.
+// the doctor says why there is no chat and the ways on — once.
 it('says why there is no chat, and the ways on, where own calls are on and neither a CLI nor a key is ready', async () => {
   firstRun({ codexLogin: true });
   // No coding CLI is installed on this machine, whatever the one running the test has on its PATH.
@@ -166,8 +160,6 @@ it('says why there is no chat, and the ways on, where own calls are on and neith
   expect(NO_INSTALLED_CHAT).toContain('install a CLI and sign in with it');
   expect(NO_INSTALLED_CHAT).toContain('add a key with `/key`');
   expect(NO_INSTALLED_CHAT).toContain('add a model server with `/model add`');
-  vi.mocked(config.readConfig).mockResolvedValue({ ...DEFAULT_CONFIG, ownCalls: { [folderKey(process.cwd(), repoKey('/synthetic-repo'))]: 'off' } });
-  expect(await stepSaid(NO_INSTALLED_CHAT)).toEqual([]);
 });
 
 describe('the repo line', () => {

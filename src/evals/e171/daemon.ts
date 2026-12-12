@@ -158,7 +158,7 @@ const main = async (): Promise<void> => {
   const db = join(home, 'briefy.sqlite');
   // The host's own free memory, as the product's daemon reads it, so the one budget presses as it would there; its
   // load stays unread, so the box's load average never decides a number here.
-  const stood = await standUp(first, { workers: 'cold', adapters: [scaleWorker(marker)], supervisor: [], auth: NO_AUTH, db, memory: machineMemory });
+  const stood = await standUp(first, { workers: 'cold', adapters: [scaleWorker(marker)], auth: NO_AUTH, db, memory: machineMemory });
   // Its checks wait in the machine's one line, as `daemon.ts` (the product's) puts its own.
   ownCheckLane(stood.shared);
   const attached: Booted[] = [];

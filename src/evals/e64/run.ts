@@ -9,7 +9,7 @@
 import { fixtureRepo } from '../../workers/fixture.js';
 import { allPass, mustBoot, NO_AUTH, observed, OK_COLUMN, ratio, runEval, runOne, sampleOf, write, type Sample } from '../kit.js';
 import { unattended } from '../scripted.js';
-import { buildersAndReviewers, chooseIndependentReviewer, fullAutoRungs, DECLARING_REPO, landedIn, WORK_FILE, WORK_LINE } from '../full-auto.js';
+import { buildersAndReviewers, chooseIndependentReviewer, DECLARING_REPO, landedIn, WORK_FILE, WORK_LINE } from '../full-auto.js';
 import type { EventBus, Stamped } from '../../core/events.js';
 
 type Metrics = { readonly landed: boolean; readonly auto: boolean; readonly takenUnvouched: boolean; readonly saidWhy: boolean };
@@ -26,11 +26,8 @@ const REPO = DECLARING_REPO;
 /** The stand both full-auto evals drive on (`full-auto.ts`, R7): two adapters that behave by role, a reviewer
  *  that finds nothing to block on, and a repo whose contract declares a check. */
 const pair = buildersAndReviewers;
-/** On the old way, said off at boot: the scripted reviews answer on supervisor rungs (`fullAutoRungs`), and the
- *  independent reviewer is chosen off the chat's own login (`chooseIndependentReviewer`). With own calls on, the default
- *  since the owner's decision 1 (2026-11-16), a boot has no rungs and no chat runs on a login Briefy holds (E64 red on
- *  main's full CI, 2026-11-17: nothing landed). */
-const observedPair = async (repo: string) => observed(await mustBoot({ cwd: repo, db: ':memory:', auth: NO_AUTH, workers: 'cold', adapters: pair(), preferred: null, supervisor: fullAutoRungs(), ownCalls: 'off' }));
+/** The independent reviewer is chosen off the chat's own login (`chooseIndependentReviewer`). */
+const observedPair = async (repo: string) => observed(await mustBoot({ cwd: repo, db: ':memory:', auth: NO_AUTH, workers: 'cold', adapters: pair(), preferred: null }));
 
 /** Resolve when the bus carries this event, or when the wait is spent — so a failure reads as a red gate with a
  *  named missing step, never as a hung eval. */

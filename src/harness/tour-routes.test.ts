@@ -8,21 +8,19 @@ import { refusedPlace, STARTS_HERE } from '../core/refuse-init.js';
 import { err, ok } from '../core/result.js';
 import { tourOffered } from '../core/rpc.js';
 import { KEYS } from '../providers/keys.js';
-import { CHAT_UNCHOSEN, NO_INSTALLED_CHAT, PLAN_LOGIN_ONLY } from '../providers/logins.js';
+import { CHAT_UNCHOSEN, NO_INSTALLED_CHAT } from '../providers/logins.js';
 import type { Front } from './front.js';
 import { TOUR_METHODS, tourRoutes } from './tour-routes.js';
 
-/** What the card reads of the machine: the chat's list, whether the plan login that runs tasks is signed in, and the
- *  folder's own-calls word (absent: the default, on). */
+/** What the card reads of the machine: the chat's list, and whether the plan login that runs tasks is signed in. */
 type Row = ReturnType<Front['list']>[number];
-type Machine = { readonly fronts?: readonly Row[]; readonly sessionLogin?: boolean; readonly ownCalls?: 'off' };
+type Machine = { readonly fronts?: readonly Row[]; readonly sessionLogin?: boolean };
 
 /** The real first-run route table, with stand-ins for the dry run and saved configuration. */
 const routesAt = (folder: string, m: Machine = {}): ReturnType<typeof tourRoutes> => {
   const bare = { repo: '', folder, front: { list: () => m.fronts ?? [] }, auth: { sessionLogin: m.sessionLogin ?? false } };
   const dryRun = { start: () => Promise.resolve(err('not in this test')), end: () => Promise.resolve() };
-  const config = m.ownCalls === undefined ? DEFAULT_CONFIG : { ...DEFAULT_CONFIG, ownCalls: { [folder]: m.ownCalls } };
-  return tourRoutes({ dryRun, config: () => config, save: () => Promise.resolve(), store: { tasks: () => ok([]) }, of: () => bare });
+  return tourRoutes({ dryRun, config: () => DEFAULT_CONFIG, save: () => Promise.resolve(), store: { tasks: () => ok([]) }, of: () => bare });
 };
 /** What a first run's card says it found, with the person standing in `folder`, a folder git has never seen. */
 const found = async (folder: string, m: Machine = {}): Promise<readonly string[]> => {
@@ -55,10 +53,6 @@ describe('the welcome card’s line about the model', () => {
   const here = join(homedir(), 'code', 'snake');
   const cli: Row = { id: 'acp:cursor', model: 'default', mark: '◇', short: 'Cursor · installed CLI', quota: 'plan', priced: false, selected: false };
 
-  it('says nothing is signed in only where nothing is, with own calls said off', async () => {
-    expect((await found(here, { ownCalls: 'off' }))[0]).toMatch(/^no model signed in yet — /u);
-  });
-
   // Own calls on, the default since 2026-11-16: the chat runs only in a CLI ready on its own login, and none is here.
   it('says why there is no chat, and the two ways on, once, where own calls are on and no CLI is ready', async () => {
     const said = await found(here);
@@ -71,14 +65,6 @@ describe('the welcome card’s line about the model', () => {
   it('says the first line chooses the installed CLI, or why there is no chat, on a plan login with own calls on', async () => {
     expect((await found(here, { sessionLogin: true, fronts: [cli] }))[0]).toBe(CHAT_UNCHOSEN);
     expect((await found(here, { sessionLogin: true }))[0]).toBe(NO_INSTALLED_CHAT);
-  });
-
-  it('says a signed-in plan login runs tasks, and the two ways to a chat, where own calls are off and chat is still off', async () => {
-    const first = (await found(here, { sessionLogin: true, ownCalls: 'off' }))[0];
-    expect(first).toBe(PLAN_LOGIN_ONLY);
-    expect(first).toContain('/settings plan-chat on');
-    expect(first).toContain('/key');
-    expect(first).not.toContain('no model signed in');
   });
 
   it('says the first line asks which installed CLI answers where some can and none is chosen', async () => {

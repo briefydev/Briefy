@@ -10,7 +10,7 @@ import { err, ok, type Result } from '../core/result.js';
 import { insidePath, sameKey } from '../core/same-path.js';
 import { taskRows, type Store } from '../memory/store.js';
 import { NOTHING_SIGNED_IN } from '../providers/auth.js';
-import { DEMO, dryRunAdapter, dryRunReview, PROBE, type Probed } from '../workers/dry-run.js';
+import { DEMO, dryRunAdapter, PROBE, type Probed } from '../workers/dry-run.js';
 import { gitIn } from '../workers/worktree.js';
 import { fileTask } from './identity.js';
 import { initRepo } from './init-repo.js';
@@ -179,8 +179,8 @@ export const createDryRun = (d: DryRunDeps): DryRun => {
   const bootFor = (cwd: string): Partial<BootOptions> => {
     if (folder !== '' && sameKey(cwd, folder)) return { adapters: [dryRunAdapter((p) => {
       told(p);
-    })], supervisor: [{ name: 'dry-run:tester', ask: (input) => Promise.resolve(ok(dryRunReview(input))) }], auth: NOTHING_SIGNED_IN, preferred: null, tests: 'on', dial: 'auto-edits' };
-    return owns(cwd) ? { adapters: [], supervisor: [], auth: NOTHING_SIGNED_IN, preferred: null } : {};
+    })], auth: NOTHING_SIGNED_IN, preferred: null, tests: 'on', dial: 'auto-edits' };
+    return owns(cwd) ? { adapters: [], auth: NOTHING_SIGNED_IN, preferred: null } : {};
   };
 
   return {

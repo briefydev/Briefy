@@ -12,7 +12,6 @@ import { ok } from '../../core/result.js';
 import type { Plan } from '../../core/goal.js';
 import type { Stamped } from '../../core/events.js';
 import type { Size } from '../../core/cell.js';
-import type { Rung } from '../../harness/ladder.js';
 import type { Client as App } from '../../engine/loop.js';
 import type { FakeTerm } from '../../engine/fake.js';
 import { standListening } from '../daemon-fixture.js';
@@ -37,21 +36,7 @@ const PLAN: Plan = { tasks: [{ line: PLAN_LINES[0], mode: 'implement', depends_o
 /** What the expansion would assume for it if nobody answered — and on the dial a new folder starts on nobody is asked
  *  (`spec-pins.ts settle`), so this is what the brief carries. */
 export const ASSUMED = 'the default one';
-/** The expansion with one thing open — the pre-start card's own source (`spec-expand.ts oneCard`) on a dial that asks. */
-const ASKING = JSON.stringify({ accept: [], questions: [{ ask: ASKED, assume: ASSUMED }] });
 
-/** A one-rung ladder that asks once: the first expansion leaves one question open and every later call — the
- *  coverage pass, the goal's tasks — adds nothing, so exactly one thing is left open in the whole journey. */
-const askingOnce = (): Rung => {
-  let calls = 0;
-  return {
-    name: 'cheapest',
-    ask: () => {
-      calls += 1;
-      return Promise.resolve(ok(calls === 1 ? ASKING : '{}'));
-    },
-  };
-};
 
 /** The answer typed at the pre-start card, as the assumption line the brief then carries (`spec-expand.ts settle`). */
 export const ANSWER = 'the sqlite store';
@@ -111,10 +96,7 @@ type Where = Pick<BootOptions, 'dial' | 'disk'> & { readonly restates?: string }
  *  with the daemon's own word for the folder. */
 export const standOn = ({ restates, ...where }: Where = {}) => async (size: Size): Promise<Stand> => {
   const folder = await mkdtemp(join(tmpdir(), 'e90-fresh-'));
-  // On the old way, said off at boot: the chat kept on the plan sign-in, and the spec drafted by the supervisor's
-  // rung (`askingOnce`). With own calls on, the default since the owner's decision 1 (2026-11-16), chat runs only in an
-  // installed CLI — CI has none — and a boot has no rungs (E90 red on main's full CI, 2026-11-17: it stopped at boot).
-  const { stood, socket } = await standListening(folder, { workers: 'cold', adapters: [worker(restates)], supervisor: [askingOnce()], planner: () => Promise.resolve(ok(PLAN)), auth: NO_AUTH, ownCalls: 'off', ...where }, 'b90-');
+  const { stood, socket } = await standListening(folder, { workers: 'cold', adapters: [worker(restates)], planner: () => Promise.resolve(ok(PLAN)), auth: NO_AUTH, ...where }, 'b90-');
   const { app, term, wire, heard, folder: here } = await clientOn(socket.path, folder, size);
   return {
     app,

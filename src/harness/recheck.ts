@@ -25,7 +25,6 @@ import type { Rung } from './ladder.js';
 import { filesAt, shownOnly, reviewCheckContext } from './prove.js';
 import { reviewerResult, type ReviewerJob } from './review-session.js';
 import { REVIEW_REFUSAL } from './reviewer-answer.js';
-import { ownCallsInWorkers } from '../core/config.js';
 import type { JobInput } from '../memory/short-jobs.js';
 import { randomUUID } from 'node:crypto';
 import { currentReview, reviewHead } from './review-state.js';
@@ -112,7 +111,7 @@ const proofAt = async (repo: string, w: RecheckWork, i: { readonly read: FixRead
   const asked = requested(w.of.brief, w.owner);
   if (!asked.ok) return { found: said, why: asked.error };
   const job = w.job === undefined ? undefined : { ...w.job, of: w.of, fix: w.fix, inputState: i.inputState };
-  const strict = job !== undefined && (job.replay !== undefined || ownCallsInWorkers(job.config(), job.folder));
+  const strict = job !== undefined;
   const proved = await reviewerResult(shownOnly({ cwd: repo, rung: i.prover, job }, { head: i.read.sha, found: said, request: asked.value }), { strict });
   return proved.ok ? { found: proved.value, why: '' } : { found: said, why: proved.error };
 };

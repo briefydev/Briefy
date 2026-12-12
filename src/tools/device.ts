@@ -33,7 +33,7 @@ export const device = defineTool({
     if (named !== 1) return err(ONE_OF);
     if (input.read === true) return goals.read(input.app);
     return chatHands(ctx, (worker) => {
-      const driven = worker === undefined ? goals : phoneFor(ctx, worker);
+      const driven = phoneFor(ctx, worker);
       return input.do === undefined ? driven.check(input.check ?? '', input.app) : driven.do(input.do, input.app);
     });
   },

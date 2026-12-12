@@ -13,7 +13,7 @@ import { correctionCause, keepRefusals, refusalDecision, type DurableRefusals } 
 // code (`arbiter.ts mayRetry`), so the judge is never the thing a worker argues into a fourth round.
 //
 // **A failing test is the worker's only on the throw-probe's word** (the owner's quality rule, 2026-10-16): every red
-// test check is put to the probe first (`throw-probe.ts`) — with own-calls on, a startup error is compared on the base
+// test check is put to the probe first (`throw-probe.ts`) — a startup error is compared on the base
 // by the whole check; otherwise one that named no failing file has nothing to probe, and is inconclusive. Reached and
 // attributed, it goes back with the lines it reached; green alone or zero hits everywhere, it is taken as unrelated with that proof kept; red on the
 // base too with no new failing case, it is a red that was already there: taken as unrelated, both case lists kept, and
@@ -26,11 +26,10 @@ import { correctionCause, keepRefusals, refusalDecision, type DurableRefusals } 
 //     refusal is the judge's: a "done" that changed nothing is a false done (eval e9). A change of docs, JSON or tests
 //     alone is not empty, and its "adds no code" stays inconclusive.
 import { REVIEW, WORKER } from '../core/budgets.js';
-import { ownCallsOr } from '../core/config.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import type { StartTask } from '../tools/types.js';
 import type { Report } from '../workers/report.js';
-import { arbiterOn, defaultRecourse, failureKey, reportText, type Recourse } from './arbiter.js';
+import { arbiterOn, defaultRecourse, failureKey, type Recourse } from './arbiter.js';
 import { cardId, NO_CLIENT, UNASKED, WITHDRAWN } from './ask.js';
 import { pausedOutcome, type Progress, type TaskRunnerOptions } from './legs.js';
 import { filesOf, healed, healedSaid, healLanding } from './base-heal.js';
@@ -41,9 +40,8 @@ import { attributionOf } from './root-cause.js';
 /** What this reads of the runner and the task: named, so a test can hand it exactly that. `probe`: a test seam — absent,
  *  the throw-probe runs on the task's own checkout. `start`: what starts a heal for a red already on the base — absent
  *  (a test, an eval), nothing is filed; `dial` decides whether one is (`base-heal.ts`). */
-type Deps = Pick<TaskRunnerOptions, 'store' | 'bus' | 'asker' | 'repo' | 'judge' | 'nobodyAsked' | 'config' | 'dial' | 'publishes'> & { readonly probe?: Probe; readonly start?: StartTask };
+type Deps = Pick<TaskRunnerOptions, 'store' | 'bus' | 'asker' | 'repo' | 'judge' | 'nobodyAsked' | 'dial' | 'publishes'> & { readonly probe?: Probe; readonly start?: StartTask };
 type Task = Pick<Progress, 'taskId' | 'line' | 'request' | 'stopRevision'> & { readonly taskAt?: number | undefined };
-import { splitSpec } from './spec.js';
 import { refusedBy, verifierPrompt, type Check, type Verification } from './verify.js';
 import { ACCEPTED_OVER, acceptedOverRed, CHECKS_HELD, OWNER_ACCEPTED, passedApartFromBase, SCOPED_PASSED, SET_ASIDE } from '../core/words.js';
 import { failingOf, testRunOf } from './check-words.js';
@@ -97,22 +95,6 @@ const DOES: Readonly<Record<(typeof CHOICES)[number], string>> = { retry: 'sends
 /** Of a failed check's output, the lines the card shows: the last ten (fix 5). The judge reads twenty. */
 const CARD_TAIL = 10;
 const tailOf = (text: string): string => text.trim().split('\n').slice(-CARD_TAIL).join('\n');
-
-/** How many of this task's own decisions the judge is shown, the newest. Read by the task, not off the repo's newest
- *  forty — with a busy crew those were other tasks' and the judge raised questions already settled (2026-09-25). */
-const DECIDED_READ = 40;
-
-/** What briefy already decided for this task, in briefy's own words: a permission it allowed or parked, a question
- *  it answered instead of asking. The judge reads these so it does not raise a question the supervisor settled. */
-const decidedFor = (o: Deps, taskId: string): readonly string[] => {
-  const rows = o.store.events(taskId, DECIDED_READ, ['supervisor.decided', 'decision.made']);
-  return rows.ok
-    ? rows.value.flatMap((e) => {
-        if (e.type === 'supervisor.decided' && e.taskId === taskId) return [`${e.outcome}: ${e.what}`];
-        return e.type === 'decision.made' && e.taskId === taskId ? [`answered “${e.question}” with “${e.answer}” — ${e.reason}`] : [];
-      })
-    : [];
-};
 
 const names = (v: Verification): readonly string[] => v.checks.filter((c) => !c.ok).map((c) => c.name);
 /** A check that only ran past its time: killed at its cap before it named a failing file. One that named some failed. */
@@ -261,7 +243,7 @@ const unprovedRefusal = (o: Deps, p: Task, refused: Refused): Promise<Next> | un
  *  one the next round is counted against. */
 export const afterRefusal = async (o: Deps, p: Task, refused: Refused, l: Refusals): Promise<Next> => {
   const row = o.store.task(p.taskId); p = { ...p, taskAt: row.ok ? row.value?.at : undefined };
-  const { v } = refused, why = ownCallsOr(o.config, o.repo) ? noChangeReason(refused) : undefined;
+  const { v } = refused, why = noChangeReason(refused);
   // An honest empty branch ends the task with its report, a note on its row — never a pause.
   if (why !== undefined) { o.bus.emit({ type: 'task.alert', taskId: p.taskId, kind: 'declared', detail: noChangeNote(why) }); return { outcome: ok(refused.report) }; }
   // Timeouts alone are no failure to judge, and a run again on them is not a round counted against the work. A scoped
@@ -280,13 +262,11 @@ type Round = { readonly repeated: boolean; readonly retries: number; readonly ca
 
 /** The judge's path. `hold`: why the report cannot be taken whatever the judge says — an accept is held instead. */
 const judged = async (o: Deps, p: Task, refused: Refused, at: Round & { readonly hold?: string }): Promise<Next> => {
-  const { v, report } = refused;
+  const { v } = refused;
   const { hold, ...round } = at;
   const judge = o.judge ?? arbiterOn();
-  const failed = v.checks.filter((c) => !c.ok).map((c) => ({ name: c.name, tail: c.evidence }));
-  const ask = { bill: { taskId: p.taskId, ...(p.taskAt === undefined ? {} : { taskAt: p.taskAt }), role: 'recourse' }, line: splitSpec(p.line).line, failed, report: reportText(report), decided: decidedFor(o, p.taskId), ...round };
-  const said = await judge.recourse(ask);
-  const word = settled(said.kind === 'ask' ? ((await asked(o, p, v, at.retries)) ?? (await judge.recourse({ ...ask, canAsk: false }))) : said);
+  const said = await judge.recourse(round);
+  const word = settled(said.kind === 'ask' ? ((await asked(o, p, v, at.retries)) ?? (await judge.recourse({ ...round, canAsk: false }))) : said);
   return hold !== undefined && word.kind === 'accept' ? { outcome: err(`${HELD}${hold}`) } : acted(o, p, refused, word);
 };
 
@@ -298,11 +278,11 @@ const redTest = (c: Check): boolean => !c.ok && (c.tests === true || filesOf(c).
 const NONE_NAMED = 'it named no failing test file, so nothing was probed';
 /** Every red was one that named no failing file: the probe had nothing to go on. */
 const allUnnamed = (evidence: readonly Evidence[]): boolean => evidence.length > 0 && evidence.every((e) => e.kind === 'inconclusive' && e.why === NONE_NAMED);
-/** Named failing files are probed; with own-calls on a startup error asks for the whole check instead. A red that named
+/** Named failing files are probed; a startup error asks for the whole check instead. A red that named
  *  no file is run whole on the base (`throw-probe.ts wholeOnBase`); where that could not settle it, it stays unnamed. */
 const probedFor = async (o: Deps, taskId: string, tests: readonly Check[]): Promise<readonly Evidence[]> => {
-  const own = ownCallsOr(o.config, o.repo); const checks = tests.map((c) => {
-    const startup = own && (c.execution?.setupFailed.length ?? 0) === 0 ? startupError(c.evidence) : null;
+  const checks = tests.map((c) => {
+    const startup = (c.execution?.setupFailed.length ?? 0) === 0 ? startupError(c.evidence) : null;
     return { name: c.name, failing: filesOf(c), ...(startup === null ? {} : { startup }) };
   });
   // A red that named no file is run whole on the base (`throw-probe.ts`): only its red there, or its reach, settles it.

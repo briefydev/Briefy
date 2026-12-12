@@ -3,7 +3,8 @@
 // planner's answers are fixtures, the workers are scripted, the judges are code.
 import { parsePlan } from '../../core/goal.js';
 import { ok, type Result } from '../../core/result.js';
-import { createPlanner, type Once } from '../../harness/planner.js';
+import { createPlanner } from '../../harness/planner.js';
+import type { WorkerAnswer } from '../../harness/worker-answer.js';
 import { tempRepo } from '../../workers/fixture.js';
 import { NO_AUTH, OK_COLUMN, adapterOf, allPass, bootPlanned, mustBoot, playGoal, ratio, reportEvent, runEval, sampleOf, type Sample, type WorkerAdapter, type WorkerEvent, write } from '../kit.js';
 import { isDocsTask } from '../../harness/goal-docs.js';
@@ -33,7 +34,7 @@ const EXPECTED: Readonly<Record<string, Shape>> = {
   'a cycle it invented': { tasks: 2, deps: '', calls: 1 },
 };
 
-const scriptedOnce = (answers: readonly string[], calls: { n: number }): Once => (): Promise<Result<string, string>> => {
+const scriptedWorker = (answers: readonly string[], calls: { n: number }): WorkerAnswer => (): Promise<Result<string, string>> => {
   const answer = answers[calls.n] ?? '';
   calls.n += 1;
   return Promise.resolve(ok(answer));
@@ -49,7 +50,7 @@ const quiet: WorkerAdapter = adapterOf(
 
 const shapeOf = async (name: string, calls: { n: number }): Promise<Shape> => {
   const b = await mustBoot({ cwd: await tempRepo(), db: ':memory:', workers: 'none', preferred: null, auth: NO_AUTH });
-  const planner = createPlanner({ once: scriptedOnce(ANSWERS[name] ?? [], calls), store: b.store, repo: b.repo });
+  const planner = createPlanner({ worker: scriptedWorker(ANSWERS[name] ?? [], calls), store: b.store, repo: b.repo });
   const planned = await planner('add auth to the api and review it');
   await b.stop();
   const plan = planned.ok ? planned.value : null;

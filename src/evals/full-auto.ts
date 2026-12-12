@@ -5,9 +5,6 @@
 // out.
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Rung } from '../harness/ladder.js';
-import { identityOf } from '../workers/adapter.js';
-import { ok } from '../core/result.js';
 import type { Booted } from '../harness/booted.js';
 import { ADAPTER_IDS, familyOfAdapter, type AdapterId, type SpawnOptions, type WorkerAdapter, type WorkerEvent } from '../workers/adapter.js';
 import { emptyReport } from '../workers/report.js';
@@ -62,8 +59,6 @@ export const buildersAndReviewers = (found: Found = []): readonly WorkerAdapter[
   return FIRST === undefined || SECOND === undefined ? [] : [worker(FIRST), worker(SECOND)];
 };
 
-/** The direct-call route returns the same scripted review/proof answer as the worker route. */
-export const fullAutoRungs = (): readonly Rung[] => buildersAndReviewers().flatMap(({ capability }) => capability.models.map((model) => ({ name: identityOf(capability.id, model), ask: (input: string) => Promise.resolve(ok(reviewReply(input, []))) })));
 
 /** A review stays in the family that wrote the work unless a role says otherwise (16.5), and a scripted family
  *  has one model — so this developer chooses the other vendor for the reviewer, the way `/role reviewer` does,

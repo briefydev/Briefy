@@ -247,7 +247,7 @@ describe('which corrections a later task carries, and which it does not', () => 
     const dir = await tempRepo();
     const h = bootHarness();
     h.curator.propose({ text: 'show meaningful info', kind: 'feedback', tags: ['mode:implement'], source: 'test' });
-    const compile = createCompiler({ store: h.store, bus: h.bus, repo: dir, rungs: () => [], nobodyAsked: () => false, asker: h.asker });
+    const compile = createCompiler({ store: h.store, bus: h.bus, repo: dir });
     h.store.ensureTask('9', 'x', 'implement');
     const { brief } = await compile({ taskId: '9', line: 'widen the caret', mode: 'implement', cwd: dir, base: '' });
     expect(parseSpec(brief)?.omissions.map((o) => o.shall) ?? []).toContain('show meaningful info');
@@ -268,7 +268,7 @@ describe('a correction on one filing reaches the next filing’s brief (the item
   it('carries the line two tasks’ /tells produced into the next task’s omission list', async () => {
     const dir = await tempRepo();
     const h = looped('y');
-    const compile = createCompiler({ store: h.store, bus: h.bus, repo: dir, rungs: () => [], nobodyAsked: () => false, asker: h.asker });
+    const compile = createCompiler({ store: h.store, bus: h.bus, repo: dir });
     const LINE = 'widen the caret in src/ui/editor.ts';
 
     // The first filing, and the owner telling its worker what it left out: one task's note, not yet a lesson (S9).
@@ -302,7 +302,7 @@ describe('a correction on one filing reaches the next filing’s brief (the item
       h.curator.propose({ text: `standing line ${String(i)}`, kind: 'feedback', tags: ['mode:implement'], source: 'test' });
     }
     h.curator.propose({ text: 'remove this line', kind: 'feedback', tags: ['mode:implement', 'path:src/ui/editor.ts'], source: 'test' });
-    const compile = createCompiler({ store: h.store, bus: h.bus, repo: dir, rungs: () => [], nobodyAsked: () => false, asker: h.asker });
+    const compile = createCompiler({ store: h.store, bus: h.bus, repo: dir });
     h.store.ensureTask('1', 'x', 'implement');
     // No template fills the list now: it holds the corrections carried, inside the cap, this file's first.
     expect((await omissionsOf(compile, '1', 'widen the caret in src/ui/editor.ts', dir))[0]).toBe('remove this line');
@@ -317,7 +317,7 @@ describe('the 38 mined corrections (E81), with S9 and the omission budget contes
   beforeAll(async () => {
     dir = await tempRepo();
     h = looped('y');
-    compile = createCompiler({ store: h.store, bus: h.bus, repo: dir, rungs: () => [], nobodyAsked: () => false, asker: h.asker });
+    compile = createCompiler({ store: h.store, bus: h.bus, repo: dir });
   });
 
   it.each(corrections)('carries $id through two deliveries, acceptance and the next brief', async (r) => {

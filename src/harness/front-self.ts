@@ -106,26 +106,19 @@ const roleLine = (front: Front, r: RoleRow, rows: readonly RoleRow[]): string =>
   return said === null ? roleRunsSaid(r, rows) : `${ROLE_LABEL[r.role]}: ${said.model} · ${said.by} · ${said.why}`;
 };
 
-/** The supervisor following Briefy's model: the one case its row is not said (task row 60). Typed off the role table,
- *  so the rule's name cannot drift from the word `roles.ts` decides with. */
-const FOLLOWS: RoleRow['by'] = 'follows the model you chose';
 
-/** **The supervisor is Briefy's own brain** (task row 60, the owner): its row is said only where it is not plainly
- *  Briefy's model — the developer chose another, or another answers the structured calls (`answering`, T60 row 2). */
-const supervisorShown = (front: Front, rows: readonly RoleRow[]): boolean => rows.some((r) => r.role === 'supervisor' && (r.by !== FOLLOWS || answering(front, r.model) !== null));
-
-/** When the reviewer runs, by the dial (`effort.ts reviewWay`, `review-size.ts`). */
+/** When the reviewer runs, by the dial (`review-size.ts`). */
 const FULL = 'a full review of every change';
 const REVIEW_WHEN: Readonly<Record<Effort, string>> = { low: 'one quick read of every change', medium: 'quick on small changes, full on big ones', high: FULL, xhigh: FULL, max: FULL };
 
 /** One role's row with when it runs (task row 60): the tester by `/tests`, the reviewer by `/review` and the dial —
- *  and Briefy's own row says it plans, where the supervisor's row is not said. */
-const rowOf = (o: FrontOptions, front: Front, r: RoleRow, at: { readonly rows: readonly RoleRow[]; readonly plans: boolean }): string => {
+ *  and Briefy's own row says it plans: workers and code rules do the supervisor's work, so it has no row. */
+const rowOf = (o: FrontOptions, front: Front, r: RoleRow, at: { readonly rows: readonly RoleRow[] }): string => {
   const label = ROLE_LABEL[r.role];
   const tests = o.tasks.testsMode();
   if (r.role === 'tester' && tests === 'off') return `${label}: off · /tests on or /tests auto turns it on`;
   if (r.role === 'reviewer' && o.tasks.reviewMode() === 'off') return `${label}: off · /review on turns it on`;
-  const when = r.role === 'tester' ? TESTS_SAID[tests] : r.role === 'reviewer' ? REVIEW_WHEN[o.tasks.effort()] : r.role === 'front' && at.plans ? 'plans each task too' : '';
+  const when = r.role === 'tester' ? TESTS_SAID[tests] : r.role === 'reviewer' ? REVIEW_WHEN[o.tasks.effort()] : r.role === 'front' ? 'plans each task too' : '';
   return when === '' ? roleLine(front, r, at.rows) : `${roleLine(front, r, at.rows)} · ${when}`;
 };
 
@@ -134,8 +127,7 @@ const rowOf = (o: FrontOptions, front: Front, r: RoleRow, at: { readonly rows: r
  *  costs, and the endpoints of the developer's own that some of them come from. The long form of `/model`'s line. */
 export const modelsText = (o: FrontOptions, front: Front): string => {
   const all = o.tasks.roles();
-  const plans = o.tasks.ownCalls() || !supervisorShown(front, all);
-  const roles = all.filter((r) => r.role !== 'supervisor' || !plans).map((r) => rowOf(o, front, r, { rows: all, plans }));
+  const roles = all.filter((r) => r.role !== 'supervisor').map((r) => rowOf(o, front, r, { rows: all }));
   const endpoints = [...keysFromSaid(), ...endpointsNow().map((e) => `endpoint ${e.name} · ${e.url}`)];
   const eye = [eyeModelRow()].filter((l) => l !== '');
   const rows = front.list().map((c) => `${c.selected ? '✔' : ' '} ${c.mark} ${c.id} · ${costOf(c)}`);

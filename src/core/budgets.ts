@@ -16,8 +16,8 @@ export const FRONT = {
   replyMaxTokens: 900, // R14: a chat reply is field-budgeted, never an essay — room for R24's twelve whole lines (task row 95)
   maxToolRounds: 5, // a front that needs more tool rounds than this is doing a worker's job
   historyTurns: 12, // rolling window rebuilt from state each turn (§3.2)
-  // A thread the vendor keeps (a session, a thread) is restarted once it holds this much — 60 % of the 200k window
-  // a worker rotates at (`WORKER.checkpointRatio`), the drive's front read 140k after ~20 turns (T67 row 3).
+  // A thread the vendor keeps (a session, a thread) is restarted once it holds this much — 60 % of a 200k window;
+  // the drive's front read 140k after ~20 turns (T67 row 3).
   threadTokens: 120_000,
   recapTurns: 6, // of the conversation carried into the restarted thread, newest, each whole
   // What a restarted thread is handed, at most: the whole open ledger first, then the newest turns whole, newest first
@@ -70,33 +70,13 @@ export const BRIEF = {
   total: 8000,
 } as const;
 
-/** The supervisor's expansion of one task line into a spec (M17 E1, the PhD brief §4). One call on the cheapest
- *  role rung, then one coverage pass — under a thousand tokens of model output per task, once, against the ten
- *  re-explanations it replaces. The caps are the spec's, not a footnote: a compiler that is allowed to write an
- *  essay is the bloated rules file the field measured being ignored. */
+/** What a task's spec keeps: the omission lines carried into the brief, ranked — feedback, then this repo's lessons,
+ *  then the template — and the existing test lines that pin what a change moves (`assertion-pins.ts`): the branch
+ *  naming line of 2026-09-26 overturned one its words never named (`branch.test.ts`, 32 such lines, ~900 tokens). */
 export const SPEC = {
-  maxOutputTokens: 600, // the expansion itself
-  coverageTokens: 200, // "what would a diligent engineer still leave out?"
-  coverageLines: 3, // acceptance lines that pass may add, at most
-  questions: 3, // what the repo, the card and memory cannot settle — asked once, in one card, before the task
-  // The existing test lines that pin what a line changes, handed to the expansion (`spec-pins.ts`): the branch
-  // naming line of 2026-09-26 overturned one its words never named (`branch.test.ts`, 32 such lines, ~900 tokens).
+  omissions: 6,
   pinLines: 40, pinTokens: 1_000,
-  answeredTokens: 400, // re-deriving the Accept, Omission and Interface lines with what the developer answered
-  answeredLines: 2, // lines that re-derivation may add to a list, at most — an answer settles, it does not widen
-  omissions: 6, // omission lines carried into the brief, ranked: feedback, then this repo's lessons, then the template
-  lineChars: 200, // longest acceptance clause kept from a model's answer
-  // Acceptance lines a spec keeps by the judge's size, the developer's own always kept first (play-test 2026-09-30:
-  // a two-line fix got ten lines, so eleven tests and 77 lines of them). Each line is a test the tester must write.
-  acceptLines: { trivial: 3, small: 5, large: 12 },
 } as const;
-
-/** The supervisor's ladder (M17 E6): cheapest rung first, **one budgeted attempt each**, then a park with a
- *  default rather than an unbounded retry. Three model rungs and then the default — the shape every other
- *  escalation in this system already has, and the one an answerer that is unsure needs so that "unsure" costs
- *  one more call and not a loop. A repair round on the *same* model is what this replaces: a model that did not
- *  answer with the schema is more likely to do it again than a stronger one is to fail. */
-export const LADDER = { rungs: 3 } as const; // model rungs a climb may burn, however many candidates the machine has
 
 /** The arbiter (the owner's fix 3, 2026-09-16): one judge, one call, at three gates — a spec filed, a report the
  *  verifier refused, a task done. Off every hot path: nothing is held open while it thinks, so it may take longer
@@ -126,26 +106,13 @@ export const ASIDE_INPUT = { freshTokens: 5000, hitRate: 0.8, answerer: 4000, ju
  *  The shared goal cap bounds the whole input; the assembler refuses overflow intact. */
 export const plannerInputBudget = (stable: string, own = ''): number => Math.min(ASIDE_INPUT.goal.cap, approxTokens(stable) + ASIDE_INPUT.planner + approxTokens(own));
 
-/** Workers (R15, §7): rotate before the window fills; a warm spare per adapter hides the boot. */
+/** Workers (R15, §7): a warm spare per adapter hides the boot; each CLI compacts its own context. */
 export const WORKER = {
   // Every jailed worker — and the checks the verifier runs in its checkout — starts this many steps below the
   // daemon and the client on the scheduler. A worker running a repo's own `tsc` and test suite on every core is
   // what held an idle client's loop 194 ms on this machine (E91, 2026-09-16); the owner reads that as "sometimes
   // it's stopped". `nice(1)`'s scale, 0–19; ten leaves the worker most of an idle machine and none of a busy one.
   niceness: 10,
-  checkpointRatio: 0.6, // of the adapter's window: checkpoint → handoff → fresh session, never compaction
-  // …and never more than this, whatever window the vendor claims. A ratio alone measures nothing: 60% of a
-  // claimed 1M window is 600k re-sent on every tool call. A **dated fact** (R23), not a law — one author's
-  // 287,748 traced calls (2026-08) put a 200k window at 94% of what any window ever reaches, coverage per unit
-  // of cost peaking at 240k, while the part of a context a model actually uses stays flat at ~8k however large
-  // it grows; one vendor API's own server-side compaction sits at 150k and the other CLI's at ~244k. Those
-  // traces are one person's, on the previous model generation: re-measure per family. The gate proves the
-  // mechanism, never this number.
-  checkpointTokens: 200_000,
-  // Where an adapter reports no context at all (the other CLI totals a whole turn, never the request's window),
-  // tool calls inside one leg stand in for it. Dated with the rest (R23): a production agent's ~50 calls a
-  // task, against the one rotation rule any orchestrator ships — 20 turns to a worker session.
-  checkpointTools: 50,
   poolSize: 1, // warm spares per adapter, for the whole daemon: they sit in the one repo that last had a task (P15)
   idleSpareMs: 600_000, // 10 min: a warm repo with no task this long gives its spares back, so idle costs no process
   weighAfterMs: 15_000, // a spare's resident memory is read this long after it spawns — past the slower CLI's boot
@@ -187,20 +154,6 @@ export const WORKER = {
   resultLines: 20,
   resultLineChars: 160,
 } as const;
-
-/** How full a worker's context may get before Briefy hands the task to a fresh session: the ratio of the window
- *  it is really on, and never more than the ceiling. 120k on a 200k model — what the ratio alone already did —
- *  and 200k on a million-token one, where the ratio alone said 600k. One owner for the comparison (R7): the
- *  runner pushes on it mid-leg and decides on it again at the checkpoint, and the two may never disagree. */
-/** A bench arm's rotation point (E162, task row 32 lever 3): `BRIEFY_CHECKPOINT_TOKENS` stands in for
- *  `checkpointTokens`, so 200k can be measured against a lower one on the same tasks. Unset outside a bench run. */
-const rotateAt = (n = Number(process.env['BRIEFY_CHECKPOINT_TOKENS'])): number => (Number.isFinite(n) && n > 0 ? n : WORKER.checkpointTokens);
-/** **Rotation, switched off for a bench arm** (plan S8, a removal test): `BRIEFY_CHECKPOINT_TOKENS=off` hands no task
- *  to a fresh session for its context — no ceiling, and no tool-count stand-in (`watch.ts`). The vendor CLI's own
- *  handling of a full window is what that arm measures. Unset outside a bench run. */
-export const rotationOff = (): boolean => process.env['BRIEFY_CHECKPOINT_TOKENS'] === 'off';
-/** Off, a ceiling no context reaches, kept a JSON number: a kept session's row saves it (`reopen.ts`). */
-export const checkpointLimit = (window: number): number => (rotationOff() ? Number.MAX_SAFE_INTEGER : Math.min(WORKER.checkpointRatio * window, rotateAt()));
 
 /** A worker's real terminal (M17 17.2, plan.md 7.8 D3): the vendor CLI on Bun's pty at a fixed size in the jail. */
 export const PTY = {
@@ -313,10 +266,9 @@ export const MEMORY = {
 export const KILL = {
   maxLegs: 12, // checkpoints a task may take before it is stopped
   capWarnLegs: 2, // legs short of maxLegs at which the worker's next input says "commit what you have now" (S110): #250 died at the cap with 12 files changed and nothing committed
-  // The same failed attempt or error this many times → reassign; hand-overs in a row, each inside quickRotationMs of the
-  // one before (#1517, 2026-10-23: 11 in 55 min, until the leg cap failed it), or sessions in a row replaced without a
-  // word (review of #2690: they spend nothing a cap reads), after which a task pauses rather than starts another worker.
-  stuckRepeats: 3, quickRotations: 3, quickRotationMs: 300_000, silentSessions: 3,
+  // The same failed attempt or error this many times → reassign; sessions in a row replaced without a word (review of
+  // #2690: they spend nothing a cap reads), after which a task pauses rather than starts another worker.
+  stuckRepeats: 3, silentSessions: 3,
   // handOns: times a capped task's rest is handed on down one chain before its goal waits on it instead (goal-block.ts
   // mayHandOn): each fresh task has a whole budget, so an unbounded chain is the burn the cap stops.
   handOns: 2, maxTaskTokens: 3_000_000, // tokens a task SPENDS over all its legs — every request's input, its cache read weighted at what the model bills it (spend.ts spentOf, a tenth today) — never the size of one request's context

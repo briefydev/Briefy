@@ -59,7 +59,6 @@ const capabilityOn = (id: 'claude-code' | 'claude-code-key', quota: 'plan' | 'ap
   // The CLI itself runs outside the jail (`ownSpawn`, task row 106); only its commands enter it (`jailedCommands`).
   id, controls: { stop: 'turn', steer: quota === 'plan' ? 'mid-turn' : 'none', permissions: 'none', usage: 'after-turn', spendCap: 'advisory', confinement: 'commands', egress: 'commands' },
   window: 200_000,
-  windowOf: claudeCodeWindow,
   toolReliability: 'high',
   structuredOutput: true,
   cacheSemantics: 'hidden',
@@ -155,7 +154,7 @@ const statusLine = (facts: string): Readonly<Record<string, unknown>> => ({ type
  *  CLI's own switch (`sharedLogin`) points it at the login your own `claude` keeps — nothing of it copied, masked or read
  *  here. `commands`: its every command in the jail (`jail-prefix.ts`), the CLI itself outside it. `login`: on your key, the
  *  placeholder and the forwarder instead, and no sign-in of yours in reach (task row 126). */
-const cliEnv = (o: SpawnOptions, w: { readonly home: string; readonly facts: string; readonly commands: Readonly<Record<string, string>> }, login: Readonly<Record<string, string>> = sharedLogin()): Record<string, string> => ({ ...spawnEnv(o), ...INSTRUCTIONS_ONLY, ...QUIET_CLI, ...NO_MARKETPLACE, DISABLE_AUTO_COMPACT: '1', CLAUDE_CONFIG_DIR: w.home, ...login, [FACTS_ENV]: w.facts, ...w.commands });
+const cliEnv = (o: SpawnOptions, w: { readonly home: string; readonly facts: string; readonly commands: Readonly<Record<string, string>> }, login: Readonly<Record<string, string>> = sharedLogin()): Record<string, string> => ({ ...spawnEnv(o), ...INSTRUCTIONS_ONLY, ...QUIET_CLI, ...NO_MARKETPLACE, CLAUDE_CONFIG_DIR: w.home, ...login, [FACTS_ENV]: w.facts, ...w.commands });
 
 /** The one process the SDK starts: the CLI itself outside the jail, so it reads its own login (task row 106), every
  *  command it runs inside it through its prefix (`cliEnv`). `started` hands the process back, so a park can wait for it
@@ -330,7 +329,7 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
   capability: pay.capability,
   // Your own CLI in a room of its own (rooms P1b, task row 4): `claude-room.ts` — on your plan's sign-in alone.
   ...(pay.room ? { room: claudeRoom(CAPABILITY) } : {}),
-  sessions: async (dir, options) => pay.capability.quota === 'plan' && options?.ownCalls?.() === true
+  sessions: async (dir) => pay.capability.quota === 'plan'
     ? projectSessions(dir)
     : (await (await loadClaudeSdk()).listSessions({ dir })).map((s) => ({ id: s.sessionId, summary: s.summary, at: s.lastModified })),
   spawn: (given) => {

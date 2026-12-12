@@ -25,7 +25,6 @@ const say = (line) => process.stdout.write(`${line}\n`);
  *  what silences findings, so a line left behind after a delete or a rename would quietly swallow every finding
  *  in whatever module is written at that path next. */
 const TEST_ONLY = {
-  'src/harness/own-calls-fixture.ts': 'boots isolated cases on the old supervisor call path; product boots keep the owner-selected route',
   'src/harness/accepted-goal-fixture.ts': 'approves test goals through the real plan door and settles their accepted parts with fake completion evidence; production approves on the owner\'s plan card',
   'src/harness/publication-process-fixture.ts': 'launches competing test runtimes against a shared isolated store and a simulated PR service; production uses its real daemon and hosting service',
   'src/harness/retry-fixture.ts': 'constructs isolated harness tasks and temporary ownership scopes for retry and clock regressions; production uses supervised live task ownership',
@@ -122,7 +121,7 @@ const KNOWN = [
   // for one action, `leave` (rooms task row 4) — `briefy keys` says the rest are fixed for now. The precedence
   // resolver is written and tested and unreachable; wiring the rest is the owner's to settle.
   'src/ui/keymap-config.ts#meaningOf',
-  // R18 made this one: `harness/ladder.test.ts` may not write a model id in a tracked file outside
+  // R18 made this one: a test over priced models (`harness/budget.test.ts` among them) may not write a model id in a tracked file outside
   // `src/providers` and `src/workers`, so it names the two ends of the priced table by reading the table.
   'src/providers/models.ts#pricedIds',
   // The dated default, named once so the test that proves it is honoured carries no second copy (R7, R23).

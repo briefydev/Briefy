@@ -34,6 +34,8 @@ const never = (): Promise<never> => Promise.reject(new Error('not asked'));
 /** Where the doors were asked, by CLI — what the pick handed each. */
 const BINS = { claude: '/home/dev/.local/bin/claude', codex: '/home/dev/bin/codex' } as const;
 const STUBS: Probes = { pick: (cli) => Promise.resolve(BINS[cli]), session: () => Promise.resolve(SESSION_ROWS), codex: () => Promise.resolve(OWN_CLI), messagesKey: never, responsesKey: never };
+/** A machine whose one CLI is Codex at `bin`: the first vendor's CLI is always looked for, and is not there. */
+const codexOnly = (bin: string | null = BINS.codex): Probes['pick'] => (cli) => Promise.resolve(cli === 'codex' ? bin : null);
 
 const sdk = { loads: 0, options: [] as unknown[], closes: 0 };
 vi.mock('@anthropic-ai/claude-agent-sdk', () => {
@@ -75,17 +77,17 @@ const binaryCatalog = (models: unknown = SESSION_ROWS, rowsFor?: (bin: string | 
 };
 
 describe('live Claude discovery on the folder switch', () => {
-  it('keeps the shared catalog and switch-off candidate rows on the newer binary when another folder enables own calls', async () => {
+  it('keeps the shared catalog and candidate rows on the newer binary when discovery runs again', async () => {
     const recorded = binaryCatalog(SESSION_ROWS, (bin) => bin === '/sdk/claude' ? SESSION_ROWS : [{ value: 'older-model', displayName: 'Older model', description: '' }]);
     const newest = vi.spyOn(bins, 'pickNewest').mockResolvedValue('/sdk/claude');
     vi.spyOn(bins, 'onPathAsync').mockResolvedValue(BINS.claude);
     const signedIn = auth({ sessionLogin: true });
-    const ctx = { prefix: 'p', cwd: '/repo/off', tools: [], dispatch: never, ownCalls: () => false };
+    const ctx = { prefix: 'p', cwd: '/repo/off', tools: [], dispatch: never };
     const loads = sdk.loads;
     const off = await discoverAll(signedIn, undefined, EMPTY_CATALOG);
     setCatalog(off.catalog);
     const before = JSON.stringify(candidates(signedIn, ctx));
-    const on = await discoverAll(signedIn, undefined, EMPTY_CATALOG, { ownCalls: true });
+    const on = await discoverAll(signedIn, undefined, EMPTY_CATALOG);
     setCatalog(on.catalog);
     expect(on.failed).toEqual([]);
     expect(on.catalog.bins).toEqual({ claude: '/sdk/claude' });
@@ -99,15 +101,11 @@ describe('live Claude discovery on the folder switch', () => {
     expectNoSdk(loads);
   });
 
-  it.each([
-    { ownCalls: undefined, sessionLogin: true },
-    { ownCalls: false, sessionLogin: true },
-    { ownCalls: true, sessionLogin: false },
-  ])('asks the binary without an SDK load or user turn, then closes it: $ownCalls', async ({ ownCalls, sessionLogin }) => {
+  it.each([true, false])('asks the binary without an SDK load or user turn, then closes it: plan login %s', async (sessionLogin) => {
     const recorded = binaryCatalog();
     const lookup = vi.spyOn(bins, 'pickNewest').mockResolvedValue(BINS.claude);
     const loads = sdk.loads;
-    const landed = await discoverAll(auth({ sessionLogin }), undefined, EMPTY_CATALOG, ownCalls === undefined ? {} : { ownCalls });
+    const landed = await discoverAll(auth({ sessionLogin }), undefined, EMPTY_CATALOG);
     expect(landed.failed).toEqual([]);
     expect(landed.catalog.families['claude-session']).toEqual(['claude-opus-5', 'claude-fable-5', 'claude-sonnet-5', 'claude-haiku-4-5']);
     expect(landed.catalog.bins).toEqual({ claude: BINS.claude });
@@ -124,7 +122,7 @@ describe('live Claude discovery on the folder switch', () => {
     const recorded = binaryCatalog(rows);
     vi.spyOn(bins, 'pickNewest').mockResolvedValue(BINS.claude);
     const previous = { at: 'before', families: { 'claude-session': ['claude-opus-5-5'] }, bins: { claude: '/kept/claude' } };
-    const landed = await discoverAll(auth({}), undefined, previous, { ownCalls: true });
+    const landed = await discoverAll(auth({}), undefined, previous);
     expect(landed.catalog.families['claude-session']).toEqual(previous.families['claude-session']);
     expect(landed.catalog.bins).toEqual(previous.bins);
     expect(landed.answered).toEqual([]);
@@ -133,21 +131,21 @@ describe('live Claude discovery on the folder switch', () => {
     expect(recorded.close).toHaveBeenCalledTimes(1);
   });
 
-  it.each([false, true])('refuses a missing plan binary and preserves liveSession rows: own calls %s', async (ownCalls) => {
+  it('refuses a missing plan binary and preserves liveSession rows', async () => {
     const recorded = binaryCatalog();
     const loads = sdk.loads;
-    await expect(liveSession(null, { ownCalls })).rejects.toThrow('The installed claude binary is unavailable.');
+    await expect(liveSession(null)).rejects.toThrow('The installed claude binary is unavailable.');
     expect(recorded.driver).not.toHaveBeenCalled();
-    expect(await liveSession(BINS.claude, { ownCalls })).toEqual(SESSION_ROWS);
+    expect(await liveSession(BINS.claude)).toEqual(SESSION_ROWS);
     expect(recorded.close).toHaveBeenCalledTimes(1);
     expectNoSdk(loads);
   });
 
-  it.each([false, true])('keeps API-key discovery on the SDK with the user key: own calls %s', async (ownCalls) => {
+  it('keeps API-key discovery on the SDK with the user key', async () => {
     const driver = vi.spyOn(binaries, 'claudeBinaryDriver').mockImplementation(() => { throw new Error('API-key discovery must use the SDK.'); });
     const landed = await discoverAll(auth({ sessionLogin: true, messagesKey: 'stand-in-key' }), {
       ...STUBS, session: liveSession, messagesKey: () => Promise.resolve(['claude-key-model']),
-    }, EMPTY_CATALOG, { ownCalls });
+    }, EMPTY_CATALOG);
     expect([landed.failed, landed.catalog.families]).toEqual([[], {
       'claude-session': ['claude-opus-5', 'claude-fable-5', 'claude-sonnet-5', 'claude-haiku-4-5'],
       'anthropic-api': ['claude-key-model'],
@@ -196,26 +194,26 @@ describe('discoverAll — the owner’s machine: two plan logins, no key', () =>
     expect(landed.catalog.bins).toEqual(BINS);
   });
 
-  it('a CLI no login speaks for is not picked, and a machine with none keeps no binary', async () => {
+  it('the first vendor’s CLI is always looked for, Codex where its list is wanted, and a machine with neither keeps no binary', async () => {
     const picks: string[] = [];
     const landed = await discoverAll(auth({ codexLogin: true }), { ...STUBS, pick: (cli) => { picks.push(cli); return Promise.resolve(null); }, codex: (bin) => (bin === null ? Promise.reject(new Error('no codex')) : Promise.resolve(OWN_CLI)) }, EMPTY_CATALOG);
-    expect(picks).toEqual(['codex']);
+    expect(picks).toEqual(['claude', 'codex']);
     expect(landed.catalog.bins).toBeUndefined();
     expect(landed.failed).toEqual(['codex-thread: no codex']);
   });
 
   // 2026-11-16: a key's worker spawns the first vendor's CLI too, and with no pick it ran the SDK's 2.1.289.
-  it('a key speaks for its vendor’s CLI: a binary is picked and kept for it, and no plan list is asked', async () => {
+  it('a key speaks for its vendor’s CLI: a binary is picked and kept for it, and that CLI lists its own models beside the key’s', async () => {
     const picks: string[] = [];
-    const probes: Probes = { ...STUBS, pick: (cli) => { picks.push(cli); return Promise.resolve(BINS[cli]); }, session: never, messagesKey: () => Promise.resolve(['claude-key-model']) };
+    const probes: Probes = { ...STUBS, pick: (cli) => { picks.push(cli); return Promise.resolve(BINS[cli]); }, messagesKey: () => Promise.resolve(['claude-key-model']) };
     const landed = await discoverAll(auth({ messagesKey: 'stand-in-key' }), probes, { at: 'yesterday', families: {}, bins: { claude: '/sdk/claude' } });
     expect(picks).toEqual(['claude']);
-    expect([landed.failed, landed.catalog.families, landed.catalog.bins]).toEqual([[], { 'anthropic-api': ['claude-key-model'] }, { claude: BINS.claude }]);
+    expect([landed.failed, landed.catalog.families, landed.catalog.bins]).toEqual([[], { 'claude-session': ['claude-opus-5', 'claude-fable-5', 'claude-sonnet-5', 'claude-haiku-4-5'], 'anthropic-api': ['claude-key-model'] }, { claude: BINS.claude }]);
   });
 
   it('a door that lists nothing has not answered: the last list stands (row 63 review)', async () => {
     const before = { at: 'yesterday', families: { 'codex-thread': ['gpt-5.6-sol'] } };
-    const landed = await discoverAll(auth({ codexLogin: true }), { ...STUBS, codex: () => Promise.resolve('{"models":[]}') }, before);
+    const landed = await discoverAll(auth({ codexLogin: true }), { ...STUBS, pick: codexOnly(), codex: () => Promise.resolve('{"models":[]}') }, before);
     expect(landed.catalog.families['codex-thread']).toEqual(['gpt-5.6-sol']);
     expect(landed.answered).toEqual([]);
     expect(landed.failed).toEqual(['codex-thread: it listed no model']);
@@ -223,7 +221,7 @@ describe('discoverAll — the owner’s machine: two plan logins, no key', () =>
 
   it('a door that did not answer keeps the binary its kept list came from, never the new pick (row 63 review)', async () => {
     const before = { at: 'yesterday', families: { 'codex-thread': ['gpt-6.1-sol'] }, bins: { codex: '/home/dev/bin/codex' } };
-    const landed = await discoverAll(auth({ codexLogin: true }), { ...STUBS, pick: () => Promise.resolve('/sdk/vendor/bin/codex'), codex: () => Promise.reject(new Error('timed out')) }, before);
+    const landed = await discoverAll(auth({ codexLogin: true }), { ...STUBS, pick: codexOnly('/sdk/vendor/bin/codex'), codex: () => Promise.reject(new Error('timed out')) }, before);
     expect(landed.catalog.families['codex-thread']).toEqual(['gpt-6.1-sol']);
     expect(landed.catalog.bins).toEqual({ codex: '/home/dev/bin/codex' });
   });
@@ -234,7 +232,7 @@ describe('discoverAll — the owner’s machine: two plan logins, no key', () =>
     onTestFinished(() => { rmSync(home, { recursive: true, force: true }); });
     const bin = join(home, 'codex');
     writeFileSync(bin, 'as it was asked');
-    const probes: Probes = { ...STUBS, pick: () => Promise.resolve(bin) };
+    const probes: Probes = { ...STUBS, pick: codexOnly(bin) };
     const asked = await discoverAll(auth({ codexLogin: true }), probes, EMPTY_CATALOG);
     expect(asked.catalog.stamps).toEqual({ codex: stampOf(bin)?.stamp });
     writeFileSync(bin, 'updated since, and its door is slow');
@@ -242,7 +240,7 @@ describe('discoverAll — the owner’s machine: two plan logins, no key', () =>
     expect([unanswered.catalog.bins, unanswered.catalog.stamps]).toEqual([{ codex: bin }, asked.catalog.stamps]);
     expect(stampOf(bin)?.stamp).not.toBe(asked.catalog.stamps?.codex);
     // A binary that is not on the disk is kept by its name alone, as before.
-    expect((await discoverAll(auth({ codexLogin: true }), STUBS, EMPTY_CATALOG)).catalog.stamps).toBeUndefined();
+    expect((await discoverAll(auth({ codexLogin: true }), { ...STUBS, pick: codexOnly() }, EMPTY_CATALOG)).catalog.stamps).toBeUndefined();
   });
 
   it('a door that does not answer keeps what the last refresh said, and says so for the log', async () => {
@@ -260,7 +258,7 @@ describe('discoverAll — the owner’s machine: two plan logins, no key', () =>
   });
 
   it('the daemon asks Codex its own list wherever Codex is installed, on no token: the `+` form had one placeholder row (row 111)', async () => {
-    const landed = await discoverAll(auth({ live: true }), STUBS, EMPTY_CATALOG);
+    const landed = await discoverAll(auth({ live: true }), { ...STUBS, pick: codexOnly() }, EMPTY_CATALOG);
     expect(landed.catalog.families).toEqual({ 'codex-thread': ['gpt-6-astra', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.5'] });
     expect(landed.catalog.bins).toEqual({ codex: BINS.codex });
   });
@@ -272,7 +270,7 @@ describe('discoverAll — the owner’s machine: two plan logins, no key', () =>
 
   it('a key lists through its SDK, with the key it was given', async () => {
     const seen: string[] = [];
-    const probes: Probes = { ...STUBS, messagesKey: (k) => { seen.push(k); return Promise.resolve(['claude-x-9-20260901']); }, responsesKey: (k) => { seen.push(k); return Promise.resolve(['gpt-7', 'tts-1']); } };
+    const probes: Probes = { ...STUBS, pick: codexOnly(null), messagesKey: (k) => { seen.push(k); return Promise.resolve(['claude-x-9-20260901']); }, responsesKey: (k) => { seen.push(k); return Promise.resolve(['gpt-7', 'tts-1']); } };
     const landed = await discoverAll(auth({ messagesKey: 'ant', responsesKey: 'oai' }), probes, EMPTY_CATALOG);
     expect(seen.sort()).toEqual(['ant', 'oai']);
     expect(landed.catalog.families).toEqual({ 'anthropic-api': ['claude-x-9-20260901'], 'openai-api': ['gpt-7'] });
@@ -280,7 +278,7 @@ describe('discoverAll — the owner’s machine: two plan logins, no key', () =>
 
   it('an endpoint of the developer’s own is a door of its own, on its url with its key, its list taken whole (D18)', async () => {
     const asked: string[] = [];
-    const probes: Probes = { ...STUBS, responsesKey: (key, url) => { asked.push(`${key} ${url}`); return Promise.resolve(url.includes('local') ? ['qwen3:8b', 'nomic-embed'] : ['gpt-7', 'tts-1']); } };
+    const probes: Probes = { ...STUBS, pick: codexOnly(null), responsesKey: (key, url) => { asked.push(`${key} ${url}`); return Promise.resolve(url.includes('local') ? ['qwen3:8b', 'nomic-embed'] : ['gpt-7', 'tts-1']); } };
     const endpoints = [{ name: 'local', url: 'http://local:8080/v1', key: 'none' }];
     const landed = await discoverAll(auth({ responsesKey: 'oai', endpoints }), probes, EMPTY_CATALOG);
     // The vendor's own root is named, never left to the environment; the endpoint keeps every model it listed.

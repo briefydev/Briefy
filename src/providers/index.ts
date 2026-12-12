@@ -56,8 +56,6 @@ export type CandidateContext = CliTurnOptions & {
   readonly cwd: string;
   readonly tools: readonly ManagedTool[];
   readonly dispatch: Dispatch;
-  /** The existing repo switch reader, supplied by TaskControls.ownCalls. */
-  readonly ownCalls?: () => boolean;
   /** The one global opt-in for integrated Claude plan chat; absent means off. Workers and rooms do not read it. */
   readonly planChat?: () => boolean;
   readonly cliBin?: () => string | null;
@@ -140,23 +138,6 @@ export const frontAllowance = (c: { readonly id: string; readonly quota: Billing
   if (c.id.startsWith('claude-session:')) return { allowanceAdapter: 'claude-code' };
   return c.id.startsWith('codex-thread:') ? { allowanceAdapter: 'codex' } : {};
 };
-
-const shutToOwnPrompts = (id: string): boolean => id.startsWith('claude-session:');
-/** **No call carrying Briefy's own prompt goes out on the Claude plan login** (S116, task row 106): Anthropic does not
- *  let a third party's program route requests through Free, Pro or Max plan credentials on its users' behalf. On
- *  2026-10-15 a supervisor on the ChatGPT plan put an aside to `claude-session:claude-opus-5-5` all the same. Every
- *  one of Briefy's own calls — an aside, a spec, a judge, a goal's step — opens `sealed` and nothing else does, so that
- *  door is shut. Integrated chat is separately controlled by the explicit plan-chat setting. A supervisor there
- *  is refused (`unsealed`), never moved to another login. */
-export const forOwnPrompts = (c: Candidate): Candidate => (shutToOwnPrompts(c.id) ? { ...c, sealed: null } : c);
-
-/** Why a candidate with no sealed session takes none of Briefy's own calls, and what to do about it: the Claude plan
- *  login is shut to them by its terms (`forOwnPrompts`) though it opens one well enough; any other has no tool-less
- *  session at all. Either way `/role supervisor` moves them — never this code, which leaves the login as it is. */
-export const unsealed = (id: string): string =>
-  shutToOwnPrompts(id)
-    ? `${id} is on the Claude plan login, which is never used for Briefy's own prompts (asides, specs, judges, goals): Anthropic's terms do not allow a third party's program to route them through a plan — \`/role supervisor <model>\` picks a key or another vendor's plan for them`
-    : `${id} cannot open a session without tools, so nothing is put to it outside the conversation — \`/role supervisor <model>\` picks one that can`;
 
 export const workerFaces = (): readonly WorkerFace[] => [
   ...Object.entries(FACES).map(([id, face]) => ({ id, ...face, paid: paidOf(id) })),
@@ -325,13 +306,11 @@ const keyCandidates = (auth: AuthStatus): Candidate[] => {
  *  **And what else is yours: a local model, and a model server you added** (2026-11-27). They had no row either, so
  *  `/model add` answered "/use openai-compat:<name>:<model> answers you on one" for a row `/use` did not know, and a
  *  machine with a local model alone was told nothing can chat. */
-export const candidates = (auth: AuthStatus, ctx: CandidateContext): Candidate[] => {
-  if (ctx.ownCalls?.() === true) return auth.scripted === true ? [] : [...ownCliCandidates(ctx), ...acpCandidates(ctx), ...claudeBinaryCandidates(ctx), ...(auth.nativeCodex === undefined ? [] : nativeCandidates(auth.nativeCodex, ctx)), ...keyCandidates(auth), ...localCandidates(auth), ...endpointCandidates(endpointsNow())];
-  return legacyCandidates(auth, ctx);
-};
+export const candidates = (auth: AuthStatus, ctx: CandidateContext): Candidate[] =>
+  auth.scripted === true ? [] : [...ownCliCandidates(ctx), ...acpCandidates(ctx), ...claudeBinaryCandidates(ctx), ...(auth.nativeCodex === undefined ? [] : nativeCandidates(auth.nativeCodex, ctx)), ...keyCandidates(auth), ...localCandidates(auth), ...endpointCandidates(endpointsNow())];
 
-/** Today's rows, also available to the keep-choice caller while the repo's installed-CLI switch is on.
- *  Listing remains lazy; compare exact row IDs, since installed destinations may share a legacy family. */
+/** The rows a kept chat (`/settings chat keep`) chooses from. Listing remains lazy; compare exact row IDs, since
+ *  installed destinations may share a legacy family. */
 export const legacyCandidates = (auth: AuthStatus, ctx: CandidateContext): Candidate[] => {
   const out: Candidate[] = [];
   const { codexLogin } = keysOf(auth);

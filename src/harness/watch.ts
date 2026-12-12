@@ -1,12 +1,12 @@
 // What a task watcher notices while a worker runs (pain 9/13): the served model changing under a task, a
-// poisoned trajectory ("you're absolutely right"), a worker stuck on the same failure, a worker whose context
-// has reached the ceiling, a task over its budgets. Pure bookkeeping in, a verdict out; the runner decides what
-// to do with it.
-import { KILL, rotationOff, WORKER } from '../core/budgets.js';
+// poisoned trajectory ("you're absolutely right"), a worker stuck on the same failure, a task over its budgets. Pure
+// bookkeeping in, a verdict out; the runner decides what to do with it. A full context is the worker CLI's own: it
+// compacts its session itself, and nothing here hands a task over for it.
+import { KILL } from '../core/budgets.js';
 
 /** `why`: the longer form the transcript keeps and no row draws (`task.alert` carries it the same way) — for the
  *  budget kill, the raw sum beside the weighted one, so the ledger's number and the row's can be read together. */
-export type Alert = { readonly kind: 'model-mismatch' | 'trajectory' | 'kill' | 'ceiling'; readonly detail: string; readonly why?: string };
+export type Alert = { readonly kind: 'model-mismatch' | 'trajectory' | 'kill'; readonly detail: string; readonly why?: string };
 
 /** What a leg spent, in the two readings one usage event yields (`spend.ts` `spentOf`). `weighted` is what the
  *  budget compares — every token at the weight it is billed, a cache read at `cacheRatio` of an uncached one.
@@ -23,23 +23,18 @@ export type TaskWatch = {
   readonly text: (text: string) => Alert | null;
   /** A checkpoint's newest failed attempt (or an error); an alert when the same one repeats. */
   readonly failure: (signature: string | null) => Alert | null;
-  /** How full the worker's context is now, against the ceiling this leg is held to — or `null` tokens for one
-   *  more tool call, where the adapter reports no context at all. At most one `rotate` a leg: the gauge is read
-   *  from a log that repeats itself, and a second alert on a leg already handing over asks for the same
-   *  checkpoint twice. */
-  readonly context: (contextTokens: number | null, limit: number) => Alert | null;
   /** One more leg, which spent this much (`spend.ts` `spentOf`); an alert when a cap is crossed. Also ends the leg
    *  the reading above is counted in. */
   readonly leg: (spent: Spent) => Alert | null;
   /** One turn of the checkpoint ask that followed the leg just ended (`parking.ts checkpoint`), which spent this much:
    *  that leg's spend and the task's, counted once, and never one more leg toward the cap — an alert when a cap is
-   *  crossed with it in. Without it a ceiling push's ask turn was billed on the ledger and never to the budget. */
+   *  crossed with it in. Without it an ask turn was billed on the ledger and never to the budget. */
   readonly ask: (spent: Spent) => Alert | null;
   /** The closing input once its legs, or its tokens at the rate it spends them, are `KILL.capWarnLegs` legs
    *  short of either cap, else ''. A checkpoint returned to this input ends the task and hands its rest on. */
   readonly nearCap: () => string;
   /** A fresh session took the task over. What belongs to a *session* starts again — the model it is served, the
-   *  tells in its prose — and what bounds the *task* carries: legs, context tokens, the repeated failure (27.1
+   *  tells in its prose — and what bounds the *task* carries: legs, tokens, the repeated failure (27.1
    *  row 1.29). Without the reset a rotation re-fired, on its successor's first event, the very alert that had
    *  caused it. */
   readonly rotated: () => void;
@@ -111,9 +106,6 @@ export const createWatch = (maxLegs: number = KILL.maxLegs, before?: Before): Ta
   let legs = before?.legs ?? 0;
   let tokens = before?.weighted ?? 0;
   let raw = before?.raw ?? 0;
-  let asked = false;
-  let gauged = false;
-  let tools = 0;
   const spend = (spent: Spent): void => {
     tokens += spent.weighted;
     raw += spent.raw;
@@ -150,30 +142,9 @@ export const createWatch = (maxLegs: number = KILL.maxLegs, before?: Before): Ta
       lastFailure = signature;
       return repeats >= KILL.stuckRepeats ? { kind: 'kill', detail: `stuck ${String(repeats)}× on: ${signature}` } : null;
     },
-    context: (contextTokens, limit) => {
-      // A bench arm with rotation off (`budgets.ts rotationOff`) asks for no hand-over, by gauge or by tool count.
-      if (rotationOff()) return null;
-      // A tool call counts only while nothing has reported a real number this leg: the stand-in is for an
-      // adapter that has no gauge at all, never a second ceiling under one that has.
-      tools += contextTokens === null && !gauged ? 1 : 0;
-      gauged = gauged || contextTokens !== null;
-      const over = contextTokens === null ? tools > WORKER.checkpointTools : contextTokens > limit;
-      if (asked || !over) return null;
-      asked = true;
-      return {
-        kind: 'ceiling',
-        detail:
-          contextTokens === null
-            ? `${String(tools)} tool calls and no context reported: hand over before the window fills`
-            : `${String(contextTokens)} context tokens, past the ${String(limit)} ceiling: hand over rather than grow`,
-      };
-    },
     leg: (spent) => {
       legs += 1;
       spend(spent);
-      asked = false;
-      gauged = false;
-      tools = 0;
       return capped(spent.cacheRatio);
     },
     ask: (spent) => {
@@ -188,11 +159,6 @@ export const createWatch = (maxLegs: number = KILL.maxLegs, before?: Before): Ta
       first = null;
       finishing.clear();
       tells = 0;
-      // The gauge is the session's too (P10): a session handed over without a checkpoint — the tester's, to the
-      // builder — must not leave its own ceiling push spent, or its tool count, to the one after it.
-      asked = false;
-      gauged = false;
-      tools = 0;
     },
   };
 };

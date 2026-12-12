@@ -14,10 +14,6 @@ import { appendFile } from 'node:fs/promises';
 import { z } from 'zod';
 import type { Stamped } from '../../core/events.js';
 import type { Booted } from '../../harness/boot.js';
-import { arbiterOn } from '../../harness/arbiter.js';
-import { declaredChecks } from '../../harness/checks.js';
-import { floorSpec } from '../../harness/spec.js';
-import { compileMemory } from '../../memory/compile.js';
 import { atLeast, keepForReading, OK_COLUMN, parseJsonl, ratio, runEval, sampleOf, write, type EvalCase, type Sample } from '../kit.js';
 import { openEvalFront } from '../front-fixture.js';
 import { CASES, E4_CASES, E4_GATE, voiceMetrics, voiceVerdict, type VoiceMetrics, type Case, type Group } from './cases.js';
@@ -30,13 +26,11 @@ const ROUNDS = 'evals/results/e108-rounds.jsonl';
 const roundSchema = z.object({ at: z.string(), commit: z.string(), candidate: z.string(), n: z.number(), score: z.number(), meanMs: z.number() });
 type Round = z.infer<typeof roundSchema>;
 
-/** Thirty-five lines since T59 (two in the line's language, three sized); the ratio is T25's 28/30, not loosened
- *  — the three sized lines are added to both halves, so the model's own bar is the 30/32 it always was. */
-const GATE_SCORE = 33;
-const GATE_N = 35;
-/** The three groups where one fail is red whatever the score: the no-false-positive bar, both ways, and what a
- *  line's object earns — a text file read as `large` is the whole of T59 row 3. */
-const NO_FAILS: readonly Group[] = ['answer', 'task', 'size'];
+/** Thirty-two lines (two in the line's language); the ratio is T25's 28/30, not loosened: the model's own bar is 30/32. */
+const GATE_SCORE = 30;
+const GATE_N = 32;
+/** The two groups where one fail is red whatever the score: the no-false-positive bar, both ways. */
+const NO_FAILS: readonly Group[] = ['answer', 'task'];
 const DROP = 0.15;
 const SLOWER = 2;
 const HALF = 0.5;
@@ -127,25 +121,6 @@ const judgeOne = async (b: Booted, c: Case, transcript: string[]): Promise<Sampl
   return sampleOf({ evalId: 'e108', candidate: b.front.candidate, caseId: c.id, ok: v.mark === 'pass', note: v.why, metrics: { ms, mark: v.mark, cards: seen.cards.length, filed: seen.filed.length, tokens: r.ok ? r.value.usage.output : 0 } });
 };
 
-/** **What the judge makes of a line, before a token is spent building it** (T59 row 3). Not a turn through the
- *  front: the subject is the first gate of the pipeline (`arbiter.ts size`) and the floor the spec is written on
- *  (`spec.ts floorSpec`), on this stand's own repo and card, with the same model the front answers on. */
-const sizeOne = async (b: Booted, c: Case, cwd: string, transcript: string[]): Promise<Sample<Metrics>> => {
-  const want = c.sized ?? { sizes: [], omissions: false, tester: false };
-  const declared = await declaredChecks(cwd, '');
-  const { card } = compileMemory(b.store, cwd);
-  const started = performance.now();
-  const { size } = await arbiterOn(b.front.sealed).size({ line: c.input, card, checks: declared.checks.map((k) => k.name) });
-  const ms = performance.now() - started;
-  const spec = floorSpec({ line: c.input, mode: 'implement', size, doneWhen: [], checks: declared.checks, feedback: [], lessons: [] });
-  const had = { size: want.sizes.includes(size), omissions: spec.omissions.length > 0 === want.omissions, tester: spec.testsFirst === want.tester };
-  const why = [had.size ? '' : `sized ${size}`, had.omissions ? '' : `${String(spec.omissions.length)} omissions`, had.tester ? '' : `tester ${String(spec.testsFirst)}`].filter((w) => w !== '').join(' · ');
-  const mark: Mark = why === '' ? 'pass' : 'fail';
-  transcript.push(`## ${c.id} — ${c.input}\n\n_size · ${mark}${why === '' ? '' : ` · ${why}`}_\n\nsize \`${size}\` · ${String(spec.omissions.length)} omission lines · tester ${spec.testsFirst ? 'yes' : 'no'}\n`);
-  write(`  ${c.id.padEnd(ID_WIDTH)} ${mark.padEnd('partial'.length)} ${(ms / MS_PER_S).toFixed(1).padStart('00.0'.length)} s · size ${size} · omissions ${String(spec.omissions.length)} · tester ${spec.testsFirst ? 'yes' : 'no'}${why === '' ? '' : ` — ${why}`}`);
-  return sampleOf({ evalId: 'e108', candidate: b.front.candidate, caseId: c.id, ok: mark === 'pass', note: why, metrics: { ms, mark, cards: 0, filed: 0, tokens: 0 } });
-};
-
 const lastRound = async (candidate: string, n: number): Promise<Round | null> => {
   const rounds = await parseJsonl(ROUNDS, roundSchema).catch((): readonly Round[] => []);
   return rounds.filter((r) => r.candidate === candidate && r.n === n).at(-1) ?? null;
@@ -180,14 +155,14 @@ await runEval<Metrics>({
   footer: `gate: score ≥ ${String(GATE_SCORE)}/${String(GATE_N)} (a partial is a half) · 0 fails in the answer and task groups · no drop > ${String(DROP * PERCENT)} % since the last round (a doubled mean is said, not gated) · the owner reads ${READ_AT} for the rest · E4 separately: all ten live prompts, ≥99% within the filed-task token budget, ≤12 lines, no narration`,
   run: async (cases: readonly EvalCase[], args) => {
     const voice = await voicePhase(args.cwd);
-    const { b, cwd } = await judgementStand();
+    const { b } = await judgementStand();
     write(`round ${commitOf()} · ${new Date().toISOString().slice(0, 'YYYY-MM-DD'.length)} · ${b.front.candidate}`);
     const samples: Sample<Metrics>[] = [];
     const transcript: string[] = [`# E108 — the lines, the answers, the cards\n\nModel: \`${b.front.candidate}\` · ${commitOf()}. Read each answer as the person who typed the line.\n`];
     for (const ec of cases) {
       const c = byId.get(ec.id);
       if (c === undefined) throw new Error(`no such E108 case: ${ec.id}`);
-      samples.push(c.group === 'size' ? await sizeOne(b, c, cwd, transcript) : await judgeOne(b, c, transcript));
+      samples.push(await judgeOne(b, c, transcript));
     }
     await b.stop();
     await keepForReading(READ_AT, transcript);

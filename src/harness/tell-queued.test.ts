@@ -16,7 +16,6 @@ import { tellSession } from './tell-card.js';
 import { givenBack, reclaimSpent } from './reclaim.js';
 import { reviewOnRecord } from './findings.js';
 import { taskRows, type TaskRow } from '../memory/store.js';
-import type { BootOptions } from './boot.js';
 import * as verification from './verify.js';
 import * as throwProbe from './throw-probe.js';
 import * as progress from './progress.js';
@@ -75,10 +74,10 @@ const feedbackWorker = (fails = false, changed = false, refuses = false, bad?: B
   return { inputs, adapter: { capability: FEEDBACK, spawn } };
 };
 
-const feedbackHarness = async (name: string, at: { readonly fails?: boolean; readonly changed?: boolean; readonly refuses?: boolean; readonly bad?: BadFeedback; readonly reviewer?: WorkerAdapter } & Pick<BootOptions, 'ownCalls'> = {}) => {
+const feedbackHarness = async (name: string, at: { readonly fails?: boolean; readonly changed?: boolean; readonly refuses?: boolean; readonly bad?: BadFeedback; readonly reviewer?: WorkerAdapter } = {}) => {
   const cwd = await fixtureRepo({ '.briefy.json': JSON.stringify({ checks: [] }) }, name);
   const worker = feedbackWorker(at.fails, at.changed, at.refuses, at.bad);
-  const { b, seen } = await observeMany([worker.adapter, ...(at.reviewer === undefined ? [] : [at.reviewer])], cwd, at.ownCalls === undefined ? {} : { ownCalls: at.ownCalls });
+  const { b, seen } = await observeMany([worker.adapter, ...(at.reviewer === undefined ? [] : [at.reviewer])], cwd);
   const runner = b.runner;
   if (runner === null) { await b.stop(); throw new Error('no runner'); }
   return { ...worker, cwd, b, seen, runner };
@@ -244,10 +243,7 @@ it.each([
       });
     },
   };
-  // The old way, said off at boot: one review row a round, its flight landed before it speaks, and a must-fix proved by
-  // no worker of its own. With own calls on, the default since the owner's decision 1 (2026-11-16), the review's flight
-  // stays open until its verdict and a must-fix is proved by a worker task first (`review.ts`), so these counts differ.
-  const { inputs, b, seen, runner, cwd } = await feedbackHarness('review-feedback', { changed, refuses: delivery === 'reopen-failed', reviewer, ownCalls: 'off' });
+  const { inputs, b, seen, runner, cwd } = await feedbackHarness('review-feedback', { changed, refuses: delivery === 'reopen-failed', reviewer });
   const started: string[] = [];
   const completed: TaskRow[] = [];
   const unsubscribe = b.bus.subscribe((e) => {

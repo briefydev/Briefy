@@ -1,30 +1,8 @@
 // The settings dialog's logins (split from `settings-rows.ts` at the 300-line rule, R6): the sites Briefy signs in to, its own
 // ChatGPT plan (task row 106) and the keys it holds for your agents. Your own plan login is not here: it is your CLI's,
 // and Briefy never reads it.
-import { connected, flag, kept, ON_OFF, typed, type ChoiceRow, type GoRow, WAITING } from './settings-model.js';
-import { PLAN_CHAT_HELP, PLAN_CHAT_NAME } from '../providers/logins.js';
+import { connected, typed, type GoRow, WAITING } from './settings-model.js';
 import { KEY_FROM } from '../providers/shell-keys.js';
-
-export const planChat: ChoiceRow = {
-  kind: 'choice',
-  id: 'plan-chat',
-  name: PLAN_CHAT_NAME,
-  help: PLAN_CHAT_HELP,
-  standard: 'off',
-  applies: 'applies to your next message',
-  // On screen only where it can act (2026-12-12): with own calls on, the default, your installed CLI is the chat.
-  shows: (s) => s.view?.ownCallsInWorkers === false,
-  choices: ON_OFF,
-  current: (s) => flag(s, (v) => v.planChat),
-  choose: (word) => kept(`/settings plan-chat ${word}`),
-  // **True of the way in force** (2026-11-28). With own calls on, the default, the chat is the installed CLI on its own
-  // login and this switch offers nothing: it said "on: plan models are offered for chat", and no row appeared.
-  means: (word, s) => {
-    if (s.view?.ownCallsInWorkers === true) return 'No effect now: your installed CLI is the chat, on its own sign-in.';
-    return word === 'on' ? 'on: plan models are offered for chat' : 'off: add your API key with /key, or choose another available chat model';
-  },
-};
-
 
 export const logins: GoRow = {
   kind: 'go',

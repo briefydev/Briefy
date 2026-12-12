@@ -6,16 +6,14 @@
 // what a person sees — and not one picture is taken; three buttons with no accessible name are named by the
 // app's own code, and not one picture is taken; a button that refuses a script's press is pressed for real and
 // the attach is gone when the goal is; a nameless icon costs exactly one look, of at most 400 image tokens,
-// started before the planner answers and never paid a second time — in this process or from the store; and
-// with a local eye on, that look leaves no machine at all.
+// started before the planner answers and never paid a second time — in this process or from the store; and the
+// `/eye` door downloads nothing without its card.
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer, type Server } from 'node:http';
 import { join } from 'node:path';
 import { EYE } from '../../core/budgets.js';
 import { DEFAULT_CONFIG, type Config } from '../../core/config.js';
 import { err } from '../../core/result.js';
 import { sleep } from '../../core/time.js';
-import { localEyeOn } from '../../browser/eye-local.js';
 import { eyeDir, installEye } from '../../browser/eye-install.js';
 import { eyeSaid } from '../../browser/eye-said.js';
 import type { Asked } from '../../browser/protocol.js';
@@ -36,8 +34,6 @@ const MAX_IMAGE_TOKENS = 400;
 const ONE = 1;
 /** The press itself, and the one that lets the attach go when the goal is over. */
 const TWO = 2;
-/** What a server that answered says. */
-const OK_STATUS = 200;
 
 /** The ref of the one line that says all of these words — the planner's own way of reading a tree where every
  *  name is a duplicate: the colour, the kind, the place and the neighbour are the only things that differ. */
@@ -183,40 +179,16 @@ const theLook = async (s: Eyes, f: Fixture): Promise<Case> => {
   ]);
 };
 
-/** A llama-server by script: the two doors the local eye knocks on, and nothing else. */
-const stubEye = async (): Promise<{ readonly port: number; readonly close: () => Promise<void> }> => {
-  const server: Server = createServer((req, res) => {
-    if ((req.url ?? '').startsWith('/health')) {
-      res.writeHead(OK_STATUS).end('{}');
-      return;
-    }
-    res.writeHead(OK_STATUS, { 'content-type': 'application/json' }).end(JSON.stringify({ choices: [{ message: { content: 'export' } }] }));
-  });
-  const port = await new Promise<number>((resolve) => {
-    server.listen(0, '127.0.0.1', () => {
-      const bound = server.address();
-      resolve(typeof bound === 'object' && bound !== null ? bound.port : 0);
-    });
-  });
-  return { port, close: () => new Promise((done) => { server.close(() => { done(); }); }) };
-};
-
-/** Row 5 · the local eye, opt-in. With one on, the look is answered on this machine and no picture goes to a
- *  cloud; with it off, the same goal pays one cloud look. And the door itself: nothing is downloaded without
- *  the card, nothing is kept that does not match its checksum, and `/eye off` leaves nothing behind. */
-const localEye = async (s: Eyes, f: Fixture): Promise<Case> => {
+/** Row 5 · the `/eye` door. The look is the worker's own, so a goal pays one cloud look; and the door itself:
+ *  nothing is downloaded without the card, nothing is kept that does not match its checksum, and `/eye off`
+ *  leaves nothing behind. */
+const eyeDoor = async (s: Eyes, f: Fixture): Promise<Case> => {
   const url = `${f.origin}/nameless`;
-  const stub = await stubEye();
   const store = openStore(':memory:');
-  const onStore = openStore(':memory:');
-  if (!store.ok || !onStore.ok) return held([['a store for the looks', false]]);
+  if (!store.ok) return held([['a store for the looks', false]]);
   const plan = (p: string): unknown => ({ steps: [{ step: 'click', ref: byWords(p, ['button']) }, { step: 'wait', signal: 'idle' }] });
-  const local = localEyeOn({ on: () => true, log: () => undefined, port: stub.port });
-  const on = goalRig(s, { looks: onStore.value, look: () => 'cloud', local, plan });
-  await on.goals.do('export the report', url);
   const off = goalRig(s, { looks: store.value, look: () => 'cloud', plan });
   await off.goals.do('export the report', url);
-  await stub.close();
 
   let cfg: Config = { ...DEFAULT_CONFIG, eye: { local: true } };
   const deps = { config: () => cfg, save: (patch: Partial<Config>) => { cfg = { ...cfg, ...patch }; return Promise.resolve(); }, ask: () => Promise.resolve('no') };
@@ -227,11 +199,8 @@ const localEye = async (s: Eyes, f: Fixture): Promise<Case> => {
   const refused = await eyeSaid(['on'], deps);
   const bad = await installEye(() => Promise.resolve(err('nobody asked for this')));
   rmSync(eyeDir(), { recursive: true, force: true });
-  const kept = onStore.value.looksOf(new URL(url).origin);
   return held([
-    [`with the eye on, nothing went to a cloud: ${String(on.looked.length)} cloud looks`, on.looked.length === 0],
-    [`and the name came from this machine: ${kept.ok ? kept.value.map((k) => `${k.name} · ${k.source}`).join(' · ') : kept.error.message}`, kept.ok && kept.value[0]?.name === 'export' && kept.value[0].source === 'local'],
-    [`with it off, the same goal pays one cloud look: ${String(off.looked.length)}`, off.looked.length === ONE],
+    [`a goal pays one cloud look: ${String(off.looked.length)}`, off.looked.length === ONE],
     [`/eye off leaves nothing under the home: ${said}`, all([gone, !cfg.eye.local])],
     [`and nothing is downloaded without the card: ${refused}`, all([refused.includes('nothing was downloaded'), !existsSync(join(eyeDir(), 'model.gguf'))])],
     [`a file that does not match its checksum is not kept: ${bad.ok ? 'it was' : bad.error.split('—')[0] ?? ''}`, !bad.ok],
@@ -243,5 +212,5 @@ export const e107Cases = (s: Eyes, chrome: Chrome, f: Fixture): readonly (readon
   ['e107-code-names', () => codeNames(s, f)],
   ['e107-real-press', () => realPress(s, chrome, f)],
   ['e107-the-look', () => theLook(s, f)],
-  ['e107-local-eye', () => localEye(s, f)],
+  ['e107-eye-door', () => eyeDoor(s, f)],
 ];

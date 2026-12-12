@@ -9,9 +9,7 @@
 import type { Result } from '../core/result.js';
 import type { Plan } from '../core/goal.js';
 import { ESTIMATE } from '../core/budgets.js';
-import { ownCallsOr, type Config } from '../core/config.js';
 import type { TaskRow } from '../memory/store.js';
-import { arbiterOn, type Arbiter, type Sized as TaskSize } from './arbiter.js';
 
 const MS_PER_MINUTE = 60_000;
 const { enoughSamples: ENOUGH, unknownTaskMs: UNKNOWN_MS } = ESTIMATE;
@@ -84,16 +82,6 @@ const SIZE = { fitTake: 2, fitOf: 3 } as const;
  *  room for the legs nobody planned before the cap's warning, two legs short of it, ever reads. */
 export const fitMark = (cap: number): number => Math.floor((cap * SIZE.fitTake) / SIZE.fitOf);
 
-export type SizingContext = {
-  readonly config?: (() => Pick<Config, 'ownCalls'>) | undefined;
-  readonly repo: string;
-  readonly judge?: Arbiter;
-};
-
-/** The size a task is filed at. With own calls in workers it is `small`, said by nobody's guess: the worker reads the
- *  task, not a word count. With them off, the judge's model says it (`arbiter.ts`). */
-export const sizeFor = (d: SizingContext, ask: Parameters<Arbiter['size']>[0]): TaskSize | Promise<TaskSize> =>
-  ownCallsOr(d.config, d.repo) ? { size: 'small', nothing: '' } : (d.judge ?? arbiterOn()).size(ask);
 
 const USD_DECIMALS = 2;
 

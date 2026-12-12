@@ -13,10 +13,8 @@ import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { HEADLESS_TURN } from './transcripts/headless-turn.js';
 import { nativeWorkerEvents } from './native-heard.js';
 import type { Notice } from '../providers/codex-app.js';
-import { DEFAULT_CONFIG, ownCallsKept } from '../core/config.js';
 import { ok } from '../core/result.js';
 import { bootHarness } from '../harness/fixture.js';
-import { arbiterOn } from '../harness/arbiter.js';
 import { createCompiler } from '../harness/spec-expand.js';
 import { createBeside } from '../harness/spec-beside.js';
 import { tellRunning } from '../harness/tell-card.js';
@@ -303,8 +301,6 @@ describe('what codex finished with', () => {
     h.store.ensureTask('1', line, 'implement');
     const listed = vi.spyOn(paths, 'pathsAt').mockResolvedValue(new Set(['src/a.ts']));
     vi.spyOn(checks, 'declaredChecks').mockResolvedValue({ checks: [], source: 'none', note: '' });
-    const rungs = vi.fn(() => []);
-    const size = vi.fn(() => Promise.resolve(ok('{"size":"small","nothing":""}')));
     const interrupt = vi.fn(() => ok('queued'));
     const told = new Map<string, string[]>();
     const beside = createBeside({
@@ -312,7 +308,7 @@ describe('what codex finished with', () => {
       tell: (id, text) => { tellRunning({ ...h, told, interrupt, between: () => true, steer: () => false }, id, text, 'briefy'); },
     });
     try {
-      const compile = createCompiler({ ...h, repo, config: () => ownCallsKept(DEFAULT_CONFIG, repo, 'on'), rungs, nobodyAsked: () => false, judge: arbiterOn(size) });
+      const compile = createCompiler({ ...h, repo });
       const kept = (await beside.compile(compile, ask)).brief;
       let output = null;
       for await (const event of specReply(source, 'Files: src/missing.ts\nAccept: WHEN asked, THE SYSTEM SHALL work\nInterface: none')) if (event.type === 'output') output = event.output;
@@ -325,7 +321,7 @@ describe('what codex finished with', () => {
         expect.objectContaining({ taskId: '1', brief: kept, size: 'small', lessons: [] }),
       ]);
       expect([h.seen.filter((e) => e.type === 'task.told').length, told.size]).toEqual([0, 0]);
-      expect([interrupt.mock.calls.length, listed.mock.calls.length, rungs.mock.calls.length, size.mock.calls.length]).toEqual([0, 0, 0, 0]);
+      expect([interrupt.mock.calls.length, listed.mock.calls.length]).toEqual([0, 0]);
     } finally {
       vi.restoreAllMocks();
       h.store.close();

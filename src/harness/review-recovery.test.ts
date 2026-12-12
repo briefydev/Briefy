@@ -57,7 +57,7 @@ const replayed = (rec: ReturnType<typeof recovery>, job: ReviewerJob & Required<
 };
 /** A task filed in `state` on `branch`, with a quick review's answer saved for it over saved-base..saved-head. */
 const answeredEarly = (brief: string, state: TaskRow['state'], branch: string) => {
-  const r = reviewerHarness({ word: 'on', answer: JSON.stringify({ findings: [FOUND] }) });
+  const r = reviewerHarness({ answer: JSON.stringify({ findings: [FOUND] }) });
   const target = filedTask(r.h, brief, { state, branch, base: 'task-base' });
   return { r, target, id: save(r.job, row(r.h.store, target), { base: 'saved-base', head: 'saved-head', answer: 'findings' }) };
 };
@@ -71,7 +71,7 @@ const cutByRestart = (...task: Parameters<typeof answeredEarly>): ReturnType<typ
 
 describe('review recovery dispatch', () => {
   it('returns a saved spend refusal without starting a replacement or waiting again', async () => {
-    const r = reviewerHarness({ word: 'on', answer: JSON.stringify({ findings: [FOUND] }) });
+    const r = reviewerHarness({ answer: JSON.stringify({ findings: [FOUND] }) });
     const id = save(r.job), why = 'spend allowance unavailable: native usage is incomplete';
     r.h.store.updateTask(id, { state: 'paused', summary: pausedOutcome(why) });
     const answer = await reviewerAsk({ ...r.job, replay: row(r.h.store, id) }, null, BRIEF, 100);
@@ -114,7 +114,7 @@ describe('review recovery dispatch', () => {
   });
 
   it('holds legacy recovery to the actual diff and reports unreadable saved ranges', async () => {
-    const r = reviewerHarness({ word: 'on', answer: '{}' });
+    const r = reviewerHarness({ answer: '{}' });
     const id = filedTask(r.h, 'blocked handoff', { state: 'done', branch: 'handoff', base: 'base' });
     const start = vi.fn(() => ok('started'));
     const git = vi.spyOn(results, 'git').mockImplementation((_repo, args) => Promise.resolve(ok(args[0] === 'rev-parse' ? 'base\nhandoff' : '')));
@@ -135,7 +135,7 @@ describe('review recovery dispatch', () => {
   });
 
   it('replays the exact fix request at its immutable head and holds both tasks until it answers', async () => {
-    const r = reviewerHarness({ word: 'off', answer: JSON.stringify({ findings: [FOUND] }) });
+    const r = reviewerHarness({ answer: JSON.stringify({ findings: [FOUND] }) });
     const { store, bus } = r.h;
     const target = filedTask(r.h, 'original task', { state: 'done', reviewFindings: '[]' });
     const fix = filedTask(r.h, 'its fix', { state: 'done', reviewOf: target, branch: 'original-fix', base: 'fork' });
@@ -160,7 +160,7 @@ describe('review recovery dispatch', () => {
 
   it('combines completed batch siblings with replayed parts before returning a verdict', async () => {
     const check = { file: 'proof/caller.test.js', content: 'assert.equal(caller("a=b"), "b");', run: 'node --test proof/caller.test.js' };
-    const r = reviewerHarness({ word: 'on', answer: JSON.stringify({ findings: [FOUND], review_check: check }) });
+    const r = reviewerHarness({ answer: JSON.stringify({ findings: [FOUND], review_check: check }) });
     const target = filedTask(r.h, 'review the whole change', { state: 'done' });
     const input = { batchId: 'one-change', batchSize: 2, answer: 'findings', head: 'original-head' } as const;
     const first = save(r.job, row(r.h.store, target), input, BRIEF.replace('saved fix', 'part one'));
@@ -177,7 +177,7 @@ describe('review recovery dispatch', () => {
   });
 
   it.each(['notes', 'summary', 'earlier'] as const)('replays a targetless request with its answer in %s, keeping its name and original head', async (answerIn) => {
-    const r = reviewerHarness({ word: 'on', answerIn, answer: '{"tests":[]}' });
+    const r = reviewerHarness({ answerIn, answer: '{"tests":[]}' });
     const job = { ...r.job, inputState: { head: 'first-head' } };
     const name = 'Prove PR #7 · Fix the login';
     const original = reviewerAsk({ ...job, name, onFiled: (id) => { started(r.h.store, id); }, session: { ...r.job.session, start: () => undefined } }, null, 'Write proof tests', 100);
@@ -214,7 +214,7 @@ describe('review recovery dispatch', () => {
   ])('rejoins a completed re-check and replays its interrupted proof: $proof, then $then', async ({ proof: proofAnswer, then, stands, why, head, rootHead, held }) => {
     const blocker = { ...FOUND, severity: 'must-fix' }, added = { ...blocker, path: 'src/b.ts', claim: 'the fix drops an input' };
     let asked = false;
-    const r = reviewerHarness({ word: 'off', answer: (prompt) => {
+    const r = reviewerHarness({ answer: (prompt) => {
       if (!prompt.startsWith('Original proof')) return JSON.stringify({ findings: [added] });
       asked = true;
       if (proofAnswer === 'held') r.h.bus.emit({ type: 'task.paused', taskId: r.starts.at(-1)?.id ?? '', why: '— held: the request’s allowance is spent', lift: '/resume' });
@@ -257,7 +257,7 @@ describe('review recovery dispatch', () => {
   // The owner, 2026-10-28 22:24: a review no worker took when the daemon stopped keeps its row. The review it was for is
   // asked again and waits on that same row — never a second one, and never the older review on record.
   it('waits on a kept job no worker took instead of filing another, whatever review is on record', async () => {
-    const r = reviewerHarness({ word: 'on', answer: JSON.stringify({ findings: [FOUND] }) });
+    const r = reviewerHarness({ answer: JSON.stringify({ findings: [FOUND] }) });
     const record = { state: 'reviewed', blocking: 0, other: 0, confidence: null, upTo: 'older-head' } as const;
     const target = filedTask(r.h, 'the reviewed task', { state: 'done', reviewFindings: '[]', review: record });
     const id = save(r.job, row(r.h.store, target), { head: 'saved-head', answer: 'findings' });
@@ -280,7 +280,7 @@ describe('review recovery dispatch', () => {
     { title: '', brief: 'Recover the pending review', shown: 'Recover the pending review' },
     { title: '', brief: '', shown: 'planned work' },
   ])('asks nothing again where a review already waits or its work is paused, titled as "$shown", and asks the rest', async ({ title, brief, shown }) => {
-    const r = reviewerHarness({ word: 'on', answer: '{}' });
+    const r = reviewerHarness({ answer: '{}' });
     const start = vi.fn((row: TaskRow) => ok(`#${row.id} started`));
     const ask = legacyAsk({ store: r.h.store, repo: '', recheck: vi.fn(() => Promise.resolve('')), start });
     const waiting = filedTask(r.h, 'the task a review waits for', { state: 'done' });
@@ -300,7 +300,7 @@ describe('review recovery dispatch', () => {
   });
 
   it('keeps incomplete batch recovery pending and reports database and boot dispatch failures', () => {
-    const r = reviewerHarness({ word: 'on', answer: '{"findings":[]}' });
+    const r = reviewerHarness({ answer: '{"findings":[]}' });
     const target = filedTask(r.h, 'the task', { state: 'done' });
     const id = save(r.job, row(r.h.store, target), { batchId: 'partial', batchSize: 2 });
     started(r.h.store, id);
@@ -327,7 +327,7 @@ describe('review recovery dispatch', () => {
 // The second read, 2026-12-03: the owner's words were read outside the proof's own guard, where a goal whose words
 // cannot be repeated threw past every caller.
 it('a proof that cannot read the owner’s words is not asked: the must-fix stands and nothing is thrown', async () => {
-  const r = reviewerHarness({ word: 'on', answer: '{"tests":[]}' });
+  const r = reviewerHarness({ answer: '{"tests":[]}' });
   const v = { upTo: 'head', found: [{ ...FOUND, severity: 'must-fix' as const }] };
   const owner = vi.fn((): string => { throw new Error('protected goal requirements cannot be repeated safely'); });
   expect(await shownFirst('/r', v, { brief: 'Fix it', owner, found: v.found, prover: () => null, job: () => r.job })).toBe(v);
@@ -336,7 +336,7 @@ it('a proof that cannot read the owner’s words is not asked: the must-fix stan
 
 // The walk of 2026-11-29: the re-check of a fix filed as its own task is one call, and it must be shown what the fix made.
 it('a fix filed as its own task is re-checked with the film it made', () => {
-  const r = reviewerHarness({ word: 'off', answer: '{}' });
+  const r = reviewerHarness({ answer: '{}' });
   const target = filedTask(r.h, 'cut a 30-second Short', { branch: 'target-ref', state: 'done' });
   const fixed = filedTask(r.h, 'make the Short 30 seconds', { branch: 'fix-ref', state: 'done', reviewOf: target });
   r.h.store.appendEvent({ type: 'task.verified', taskId: fixed, passed: true, checks: [{ name: 'render', ok: true, evidence: 'rendered', rule: '', kept: [{ path: 'out/short.mp4', sha256: '5e'.repeat(32), bytes: 4096 }] }], seq: 1, at: 1 });

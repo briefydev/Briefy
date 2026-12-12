@@ -1,5 +1,4 @@
 import { requiredTask } from '../memory/task-completion.js';
-import { goalRequirements } from '../memory/goal-requirements.js';
 // The goal judge reads what Briefy already holds for each task (the owner, 2026-10-24): g143's checks passed, its
 // review's must-fix was fixed and re-checked clear, and the judge, handed one-line summaries alone, left it awaiting.
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -20,10 +19,8 @@ import { bootHarness, recordedHarness, type TestHarness } from './fixture.js';
 import { GOAL_ASK, goalCompletion, verifiedGoal } from './goal-check.js';
 import { beforeGoalReport, goalStatus, saveGoalReport } from './goal-report.js';
 import { publicationEvidence } from './pr-publication-evidence.js';
-import { PARTS_RULE } from '../memory/goal-parts-completion.js';
 import type { Once } from './planner.js';
 import * as results from './results.js';
-import { ownCallsInWorkers, type OwnCallsWord } from '../core/config.js';
 import { workerReplies } from './model-fixture.js';
 import { answerInWorker } from './worker-answer.js';
 import type { Assign } from './assign.js';
@@ -161,11 +158,11 @@ const gapJoining = () => {
 
 /** One more task on the goal, where a case hands one in. */
 const joining = (join?: (goalId: string, brief: string) => Result<string, string>) => (join === undefined ? {} : { join });
-const judged = async (h: TestHarness, answer: string, failed = 0, o: { readonly store?: TestHarness['store']; readonly goal?: Worktree; readonly word?: OwnCallsWord; readonly judge?: Once; readonly verdict?: { readonly text: string }; readonly join?: (goalId: string, brief: string) => Result<string, string> } = {}) => {
+const judged = async (h: TestHarness, answer: string, failed = 0, o: { readonly store?: TestHarness['store']; readonly goal?: Worktree; readonly judge?: Once; readonly verdict?: { readonly text: string }; readonly join?: (goalId: string, brief: string) => Result<string, string> } = {}) => {
   const ask = vi.fn<Once>().mockImplementation(o.judge ?? (() => Promise.resolve(ok(answer))));
   const { run, worker } = workerReplies(h, [answer]);
   const rows = h.store.goalTasks('g1'), notes: string[] = [];
-  const state = await goalCompletion({ store: o.store ?? h.store, bus: h.bus, ownCalls: () => ownCallsInWorkers({ ownCalls: { '/repo': o.word ?? 'off' } }, '/repo'), worker, rungs: () => [{ name: 'scripted:judge', ask }], rows: rows.ok ? rows.value : [], failed, verdict: o.verdict ?? null, ...joining(o.join), judged: (a) => { if (a.verdict === 'noted') notes.push(a.gap); } }, goalIn(h.store, 'g1') ?? null, o.goal ?? null);
+  const state = await goalCompletion({ store: o.store ?? h.store, bus: h.bus, worker, rungs: () => [{ name: 'scripted:judge', ask }], rows: rows.ok ? rows.value : [], failed, verdict: o.verdict ?? null, ...joining(o.join), judged: (a) => { if (a.verdict === 'noted') notes.push(a.gap); } }, goalIn(h.store, 'g1') ?? null, o.goal ?? null);
   const prompt = [...ask.mock.calls.map(([text]) => text), ...run.mock.calls.map(([, text]) => text)].at(0) ?? '';
   // What the judge said where it did not find the goal met, or could not answer: the goal's note, never a wait.
   return { state, ask, run, prompt, note: notes.join('') };
@@ -305,7 +302,7 @@ describe('browser-only goal completion', () => {
     expect(checks).toMatchObject({ passed: true, reportOnly: true });
     expect(install).toHaveBeenCalledTimes(0);
     expect(s.jail).toHaveBeenCalledTimes(0);
-    const result = await judged(s.h, JSON.stringify(answer), 0, { word: 'on', goal: s.goal, verdict: checks });
+    const result = await judged(s.h, JSON.stringify(answer), 0, { goal: s.goal, verdict: checks });
     expect(result.state).toBe('done');
     expect(result.prompt).toContain('The page returned RECEIPT-48.');
     expect(result.prompt).toContain('Do not repeat the browser actions');
@@ -730,34 +727,24 @@ describe('the goal judge', () => {
     }
   });
 
-  it.each(['off', 'on'] as const)('reads verified checks, test counts and landed fixes with own calls %s (g143)', async (word) => {
+  it('reads verified checks, test counts and landed fixes (g143)', async () => {
     const { h, work, review, fix } = g143();
-    const met = await judged(h, MET, 0, { word });
+    const met = await judged(h, MET, 0);
     expect(met.state).toBe('done');
-    expect(met.ask).toHaveBeenCalledTimes(word === 'off' ? 1 : 0);
-    expect(met.run).toHaveBeenCalledTimes(word === 'on' ? 1 : 0);
-    const prompt = (word === 'on' ? met.run.mock.calls[0]?.[1] : met.ask.mock.calls[0]?.[0]) ?? '';
+    expect(met.ask).toHaveBeenCalledTimes(0);
+    expect(met.run).toHaveBeenCalledTimes(1);
+    const prompt = met.run.mock.calls[0]?.[1] ?? '';
     expect(prompt).toContain(GOAL_ASK);
     expect(prompt).toContain(`#${work} done: ANSWER_MS kept · checks passed: test ✓ (tests: 20 passed) · lint ✓ · typecheck ✓ · review #${review}: 1 blocking → fix #${fix} done, landed: resolved · clean review via fix #${fix}: one-call review: clear (0 blocking) · one-call review: clear (0 blocking)`);
     expect(prompt).not.toContain('not this goal');
     expect(prompt).not.toContain('1 failed');
-    const goalRow = goalIn(h.store, 'g1');
-    if (goalRow === undefined) throw new Error('missing goal');
-    if (word === 'off') expect(prompt).toBe([
-      `${GOAL_ASK}\n${PARTS_RULE}`,
-      'Stored goal line:\nKeep ANSWER_MS at five seconds',
-      `Stored owner words and Done when:\n${OWNER}`,
-      `Protected original request and filed parts:\n${goalRequirements(h.store, goalRow, { includeWords: false })}`,
-      'Goal branch diff stat:\n(no goal branch)',
-      `Tasks — landed facts and full open, failed or unlanded evidence:\nLanded tasks (1):\n#${fix} done, landed · checks: none stored · reviews: none stored\n\nOpen, failed or unlanded tasks:\n#${work} done: ANSWER_MS kept · checks passed: test ✓ (tests: 20 passed) · lint ✓ · typecheck ✓ · review #${review}: 1 blocking → fix #${fix} done, landed: resolved · clean review via fix #${fix}: one-call review: clear (0 blocking) · one-call review: clear (0 blocking)\n\nReviews (they read the parts above and never land; not parts of the goal):\n#${review} review of #${work}, done: one must-fix`,
-    ].join('\n\n'));
 
     // Evidence does not decide for the judge: an unmet Done when is said as the goal's note, and a failed task still fails.
     const gap = 'Nothing shows ANSWER_MS stayed 5000.';
     h.store.updateGoal('g1', { state: 'running' });
-    const unmet = await judged(h, JSON.stringify({ verdict: 'not met', gap }), 0, { word });
+    const unmet = await judged(h, JSON.stringify({ verdict: 'not met', gap }), 0);
     expect([unmet.state, unmet.note, waited(h)]).toEqual(['done', `${NOT_MET}${gap}`, []]);
-    const failed = await judged(h, '{"verdict":"met","gap":"unused"}', 1, { word });
+    const failed = await judged(h, '{"verdict":"met","gap":"unused"}', 1);
     expect([failed.state, failed.ask.mock.calls.length, failed.run.mock.calls.length]).toEqual(['failed', 0, 0]);
   });
 
@@ -828,7 +815,7 @@ describe('the goal judge', () => {
     const goal = { path: '/goal', repo: '/repo', branch: 'goal/answer', base: 'original' };
     vi.spyOn(diffBase, 'diffBase').mockResolvedValue(ok('fork'));
     vi.spyOn(results, 'git').mockImplementation((_cwd, args) => Promise.resolve(ok(args[0] === 'rev-parse' ? 'goal-tip' : args[0] === 'log' ? commitRecord('Pin ANSWER_MS at 5000') : args.includes('--numstat') ? '1\t1\tsrc/answer.ts\n 1 file changed, 1 insertion(+), 1 deletion(-)' : '')));
-    const result = await judged(h, JSON.stringify({ verdict, gap }), 0, { word: 'on', goal });
+    const result = await judged(h, JSON.stringify({ verdict, gap }), 0, { goal });
     expect(result.ask).not.toHaveBeenCalled();
     expect(result.run).toHaveBeenCalledTimes(1);
     const child = requiredTask(h.store, result.run.mock.calls[0]?.[0] ?? '');
@@ -871,7 +858,7 @@ describe('the goal judge', () => {
     expect([joined.length, again.state, again.note]).toEqual([1, 'done', `${NOT_MET}${past.gap}`]);
   });
 
-  it.each(['off', 'on'] as const)('honors the reviewer model and retains its worker selection after completion, own calls %s', async (word) => {
+  it('honors the reviewer model and retains its worker selection after completion', async () => {
     const { h, work, fix } = g143();
     for (const id of [work, fix]) h.store.updateTask(id, { adapter: 'codex', model: 'gpt-6.1-sol' });
     const cheap = vi.fn<Once>().mockResolvedValue(ok(MET));
@@ -891,26 +878,21 @@ describe('the goal judge', () => {
     const rows = h.store.goalTasks('g1');
     if (!rows.ok) throw rows.error;
     const options = {
-      ...h, worker, ownCalls: () => word === 'on', rows: rows.value, failed: 0,
+      ...h, worker, rows: rows.value, failed: 0,
       reviewerFor: (against: string) => roles(against).find((r) => r.role === 'reviewer')?.model ?? '',
       // The direct ladder and the worker role can name different routes to the same model.
       rungs: () => [{ name: 'raw-openai:gpt-5-nano', ask: cheap }, { name: 'raw-openai:gpt-5.6-luna', ask: reviewer }],
     };
     expect(await goalCompletion(options, goalIn(h.store, 'g1') ?? null, null)).toBe('done');
     expect(cheap).not.toHaveBeenCalled();
-    if (word === 'off') {
-      expect(reviewer).toHaveBeenCalledTimes(1);
-      expect(run).not.toHaveBeenCalled();
-    } else {
-      expect(reviewer).not.toHaveBeenCalled();
-      const selected = taskRows(h.store).find((r) => r.operation === 'answer');
-      if (selected === undefined) throw new Error('missing judge task');
-      expect(pin).toHaveBeenCalledWith(selected.id, 'codex:gpt-5.6-luna');
-      const note = 'codex:gpt-5.6-luna — configured reviewer; no writer used this model';
-      expect(taskIn(h.store, selected.id)).toMatchObject({ state: 'done', lastAction: note });
-      expect(h.store.updateTask(selected.id, { checks: 'answer read' })).toEqual(ok(undefined));
-      expect(taskIn(h.store, selected.id)).toMatchObject({ checks: 'answer read', lastAction: note });
-    }
+    expect(reviewer).not.toHaveBeenCalled();
+    const selected = taskRows(h.store).find((r) => r.operation === 'answer');
+    if (selected === undefined) throw new Error('missing judge task');
+    expect(pin).toHaveBeenCalledWith(selected.id, 'codex:gpt-5.6-luna');
+    const note = 'codex:gpt-5.6-luna — configured reviewer; no writer used this model';
+    expect(taskIn(h.store, selected.id)).toMatchObject({ state: 'done', lastAction: note });
+    expect(h.store.updateTask(selected.id, { checks: 'answer read' })).toEqual(ok(undefined));
+    expect(taskIn(h.store, selected.id)).toMatchObject({ checks: 'answer read', lastAction: note });
   });
 
   it('joins one task on the goal for a gap a code change can close', async () => {
@@ -1118,7 +1100,7 @@ describe('the goal judge', () => {
   });
 
   // g154 refused before judging: landed rows' repeated prose consumed the fixed 5000-token input budget.
-  it.each((['off', 'on'] as const).flatMap((word) => [8, 1000].map((depth) => ({ word, depth }))))('hands a 40-task goal with 400 long paths (depth $depth) to the judge within 5000 tokens, own calls $word', async ({ word, depth }) => {
+  it.each([8, 1000])('hands a 40-task goal with 400 long paths (depth %s) to the judge within 5000 tokens', async (depth) => {
     const pieces = ['initial prompt', 'retry', 'reconnect', 'restart', 'project switch', 'worker switch', 'permission', 'question', 'plan', 'resume', 'cancel', 'timeout'].map((part) =>
       `ANSWER_MS stays 5000 for ${part}: the window, its regression test and its docs agree. The retained room preserves the original deadline across reconnects, keeps the same pending question, and reports the checked result without reopening the request. Targeted retained-room regressions, typecheck and lint are green; the review’s missing regression was repaired and its follow-up is clear. The changed code keeps request identity, selected option and expiry in the retained state instead of rebuilding them when the pane is mounted.`);
     const owner = [
@@ -1156,16 +1138,16 @@ describe('the goal judge', () => {
       args[0] === 'rev-parse' ? 'goal-tip' : args[0] === 'log' ? commitRecord('Keep retained answer deadlines at five seconds', files) :
         args[0] === 'diff' ? args.includes('--numstat') ? stat : patch : 'main',
     )));
-    const met = await judged(h, MET, 0, { goal, word });
-    expect([met.state, met.ask.mock.calls.length, met.run.mock.calls.length], waited(h).join('\n')).toEqual(['done', word === 'off' ? 1 : 0, word === 'on' ? 1 : 0]);
+    const met = await judged(h, MET, 0, { goal });
+    expect([met.state, met.ask.mock.calls.length, met.run.mock.calls.length], waited(h).join('\n')).toEqual(['done', 0, 1]);
     // A worker's judgment is filed under the goal it judges (`worker-answer.ts answerLine`), so /kill on the goal reaches it.
-    expect(taskRows(h.store).some((r) => r.brief === 'Review goal g1 against its Done when')).toBe(word === 'on');
+    expect(taskRows(h.store).some((r) => r.brief === 'Review goal g1 against its Done when')).toBe(true);
     const { prompt } = met;
     expect(approxTokens(prompt)).toBeLessThanOrEqual(ASIDE_INPUT.planner);
     expect(prompt).toContain(`Stored goal line:\n${line}\n\n`);
     expect(prompt).toContain(`Stored owner words and Done when:\n${owner}\n\n`);
     checkDiffStat(prompt, totals, files);
-    expect(read).toHaveBeenCalledWith(goal.path, ['diff', '--numstat', '--shortstat', word === 'on' ? 'fork..goal-tip' : 'fork..HEAD']);
+    expect(read).toHaveBeenCalledWith(goal.path, ['diff', '--numstat', '--shortstat', 'fork..goal-tip']);
     expect(prompt).not.toContain('export const retainedWindow');
     expect(prompt).not.toContain('@@ -1 +1 @@');
     expect(prompt).not.toContain('.../answer-window.ts');

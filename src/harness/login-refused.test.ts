@@ -345,7 +345,7 @@ describe('worker admission uses the sign-in doctor', () => {
   it('uses the real role diagnostic for a missing API key and skips host probes for injected workers', async () => {
     const h = recordedHarness();
     try {
-      const deps = { store: h.store, loginEvents: h.bus, ownCalls: () => false };
+      const deps = { store: h.store, loginEvents: h.bus };
       const check = workerLoginCheck({}, NO_AUTH, deps);
       expect(await check.login?.({ adapter: 'raw-openai', model: 'chosen', billed: true }, 'reviewer')).toEqual({
         ready: false, line: 'reviewer: raw-openai:chosen — OpenAI API key — sign in: /key openai',

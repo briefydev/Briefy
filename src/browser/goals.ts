@@ -14,8 +14,7 @@ import { recallInContext, taskMemoryContext, type Store } from '../memory/store.
 import type { Curator } from '../memory/curator.js';
 import type { Zoom } from '../harness/answerer.js';
 import { backendFor } from './backend.js';
-import type { EyeSeed, LocalEye } from './eye.js';
-import { localEye } from './eye-local.js';
+import type { EyeSeed } from './eye.js';
 import { openTab, type Secrets } from './execute.js';
 import { forgetScreenshot, inTurn, keepScreenshot, landed, landedAt, readable, readPage, TURN_STOPPED, type Page } from './read.js';
 import { replayOn } from './record-net.js';
@@ -45,8 +44,6 @@ export type GoalDeps = Omit<DriveDeps, 'open' | 'words' | 'replay'> & {
   readonly zoom: Zoom | null;
   /** What the eye already found on this site, so it is never looked at twice — null with no store. */
   readonly looks: LookStore | null;
-  /** The local eye when the user turned one on (T6 row 5): the same look, on this machine. */
-  readonly local?: LocalEye | null;
   /** The store's logins (T43): read by the hand that fills a `secret` step; null with no store. */
   readonly secrets?: Secrets | null;
   /** Somebody typed the line this call serves (`backend.ts Caller`): the own window is headed for them, on any dial. */
@@ -111,7 +108,7 @@ export const learnSeed = (curator: Pick<Curator, 'propose'>): Required<Pick<Goal
 });
 
 /** The goals on the backend the daemon picks for this caller (T11): its question and its dial decide which Chrome. */
-export const goalsFor = (seed: Omit<GoalDeps, 'link' | 'local'>): Goals => goalsOn({ ...seed, link: () => backendFor({ choose: seed.choose ?? null, profile: seed.profile, present: seed.present === true, ...(seed.signal === undefined ? {} : { signal: seed.signal }) }), local: localEye() });
+export const goalsFor = (seed: Omit<GoalDeps, 'link'>): Goals => goalsOn({ ...seed, link: () => backendFor({ choose: seed.choose ?? null, profile: seed.profile, present: seed.present === true, ...(seed.signal === undefined ? {} : { signal: seed.signal }) }) });
 
 /** A goal's line, with where it ran when that was not the user's browser (T33 reopened): a page signed in to
  *  nothing is not an answer unless the line says whose window it was. */
@@ -138,9 +135,9 @@ export const goalsOn = (d: GoalDeps): Goals => {
       d.log(`browser: ${kind} request ${status} · ${String(Math.round(performance.now() - began))} ms total`);
     }
   };
-  /** What every tab this caller opens builds its eye from (T6): the doors it may ask and what it already
-   *  knows. A seed with neither eye still hands back the names a look found before — those cost nothing. */
-  const seed: EyeSeed = { zoom: d.zoom, local: d.ownCalls?.() === true ? null : d.local ?? null, store: d.looks, log: d.log };
+  /** What every tab this caller opens builds its eye from (T6): the worker's own look and what it already knows. A
+   *  seed with no eye still hands back the names a look found before — those cost nothing. */
+  const seed: EyeSeed = { zoom: d.zoom, store: d.looks, log: d.log };
   const drive = (kind: 'do' | 'check', goal: string, url: string | undefined, o: GoalOptions = {}): Promise<Result<Outcome, string>> => {
     const link = d.link();
     if (link === null) return Promise.resolve(err(NO_LINK));
@@ -154,20 +151,17 @@ export const goalsOn = (d: GoalDeps): Goals => {
         if (tab.ok) tab.value.close();
         return err(TURN_STOPPED);
       }
-      if (tab.ok && d.ownCalls?.() === true) {
-        keep?.(tab.value.where(), tab.value.screenshot);
-      }
+      if (tab.ok) keep?.(tab.value.where(), tab.value.screenshot);
       return tab;
     };
     const ended = (o: Outcome): Outcome => {
       landed(caller, o.at ?? '');
       return whereSaid(link, o);
     };
-    // The local eye runs only while a goal is looking (T6 row 5): whatever the goal ends as, the server goes.
     return inTurn(caller, () => {
       forgetScreenshot(caller);
-      keep = d.ownCalls?.() === true ? keepScreenshot(caller) : undefined;
-      return driveGoal({ ...d, open, words: BROWSER_WORDS, replay: replayOn(link, start.value) }, { goal, start: start.value, kind, mode: d.mode, ...(o.said === undefined ? {} : { said: o.said }) }).then((r) => d.signal?.aborted === true ? err(TURN_STOPPED) : r.ok ? ok(ended(r.value)) : r).finally(() => d.local?.stop?.());
+      keep = keepScreenshot(caller);
+      return driveGoal({ ...d, open, words: BROWSER_WORDS, replay: replayOn(link, start.value) }, { goal, start: start.value, kind, mode: d.mode, ...(o.said === undefined ? {} : { said: o.said }) }).then((r) => d.signal?.aborted === true ? err(TURN_STOPPED) : r.ok ? ok(ended(r.value)) : r);
     }, d.signal);
   };
   return {
@@ -180,7 +174,7 @@ export const goalsOn = (d: GoalDeps): Goals => {
       if (!at.ok) return Promise.resolve(at);
       // Where it was read, on the page itself: the front said "your Chrome isn't signed in" of Briefy's own headless
       // window, because nothing on a read said whose browser it was (2026-09-23 23:28).
-      return readPage(link, at.value, { signal: d.signal, ...(d.caller === undefined ? {} : { caller: d.caller }), ...(d.ownCalls?.() === true ? { screenshots: true } : {}) }).then((r) => {
+      return readPage(link, at.value, { signal: d.signal, ...(d.caller === undefined ? {} : { caller: d.caller }), screenshots: true }).then((r) => {
         const where = link.where?.() ?? '';
         return r.ok && where !== '' ? ok({ ...r.value, where }) : r;
       });

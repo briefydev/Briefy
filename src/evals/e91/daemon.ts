@@ -68,7 +68,7 @@ const main = async (): Promise<void> => {
   await mkdir(paths.home, { recursive: true });
   const home = await mkdtemp(join(paths.home, 'e91-'));
   const load = retentionLoad(process.env);
-  const daemon = await standUp(repo, { workers: 'cold', adapters: [streamer()], supervisor: [], auth: NO_AUTH, db: join(home, 'briefy.sqlite') });
+  const daemon = await standUp(repo, { workers: 'cold', adapters: [streamer()], auth: NO_AUTH, db: join(home, 'briefy.sqlite') });
   await daemon.repos.all()[0]?.tasks.setReviewMode('off');
   const routes = new Map(daemon.routes);
   if (load !== null) {

@@ -232,7 +232,7 @@ describe('a room', () => {
     await room.close();
   });
 
-  onHost.each(['off', 'on'] as const)('answers a browser ask in the /drive room through its existing relay with own calls %s', async (word) => {
+  onHost.each(['off', 'on'] as const)('answers a browser ask in the /drive room through its existing relay, its browser %s', async (word) => {
     // Use the real caller's atomic request publication on both paths. Publish the receipt atomically too: Linux can
     // notify the parent of a new file before its writer has finished filling it.
     const { png } = await screenshotFixture();

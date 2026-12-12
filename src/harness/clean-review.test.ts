@@ -40,7 +40,7 @@ const world = async (files: Readonly<Record<string, string>> = { 'src/m.mjs': 'e
   if (row === undefined) throw new Error('missing task');
   const d = { store: r.store, bus: createBus(), repo: r.repo };
   const input = captureReviewInput(d, row), head = git(r.path, ['rev-parse', 'HEAD']).trim();
-  const at = { input, head, by: REVIEWER, row, job: { folder: r.repo, config: () => ({ ...DEFAULT_CONFIG, ownCalls: { [r.repo]: 'off' } }) } };
+  const at = { input, head, by: REVIEWER, row, job: {} };
   return { ...r, d, at };
 };
 
@@ -301,7 +301,7 @@ describe('clean verdict admission', () => {
 
   it('checks cancellation again at the actual proof-writer call boundary', async () => {
     const ask = vi.fn(() => Promise.resolve({ ok: true, value: '{"tests":[]}' } as const));
-    const result = await reviewerAsk({ folder: '/repo', config: () => ({ ...DEFAULT_CONFIG, ownCalls: { '/repo': 'off' } }), current: () => false }, { name: REVIEWER, ask }, 'prepared proof prompt', 1);
+    const result = await reviewerAsk({ current: () => false }, { name: REVIEWER, ask }, 'prepared proof prompt', 1);
     expect(result).toEqual({ ok: false, error: 'the review loop is stopped' });
     expect(ask).toHaveBeenCalledTimes(0);
   });
@@ -350,7 +350,7 @@ describe('clean verdict admission', () => {
       vi.spyOn(w.store, 'events').mockImplementation((...args) => args[2]?.includes('worker.text') === true ? err(new Error('review text unavailable')) : events(...args));
     }
     const start = vi.fn();
-    const loop = loopOn(w, { start, config: () => ({ ...DEFAULT_CONFIG, ownCalls: { [w.repo]: 'on' } }), settled: () => { landed.resolve(undefined); } });
+    const loop = loopOn(w, { start, settled: () => { landed.resolve(undefined); } });
     try {
       finishReview(w);
       await landed.promise;

@@ -12,7 +12,7 @@ import { diffOf } from '../../harness/branch-diff.js';
 import type { SpawnOptions } from '../../workers/adapter.js';
 import type { GoalRow, TaskRow } from '../../memory/store.js';
 import { commitAll, fixtureRepo } from '../../workers/fixture.js';
-import { GOAL_MET, OK_COLUMN, allPass, askedOf, bootPlanned, mustBoot, oneActAdapter, playGoal, ratio, readIn, reportWith, runEval, sampleOf, type Sample, type WorkerAdapter, type WorkerEvent, write } from '../kit.js';
+import { OK_COLUMN, allPass, askedOf, bootPlanned, mustBoot, oneActAdapter, playGoal, ratio, readIn, reportWith, runEval, sampleOf, type Sample, type WorkerAdapter, type WorkerEvent, write } from '../kit.js';
 
 type Metrics = {
   readonly landedFirst: boolean;
@@ -109,8 +109,7 @@ const describe = (seen: readonly string[], tasks: readonly TaskRow[], goal: Goal
 
 const exercise = async (): Promise<Run> => {
   const repo = await fixtureRepo({ [A]: 'base\n' }, 'base');
-  // A goal ends done only once a reviewer finds it met (S248); here that reviewer is scripted, as the workers are.
-  const b = await bootPlanned(repo, [scripted], parsePlan(PLAN) ?? { tasks: [] }, [GOAL_MET]);
+  const b = await bootPlanned(repo, [scripted], parsePlan(PLAN) ?? { tasks: [] });
   const seen = await playGoal(b, 'change the greeting twice and note it');
   const { tasks, goal } = boardOf(b);
   const diff = await diffOf(b.store, repo, goal?.id ?? 'g1');

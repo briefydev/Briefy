@@ -12,7 +12,7 @@ import type { AutoMerge } from './merge-wait.js';
 import { reofferDeclared } from './declared-offer.js';
 import { heldPushes } from './merge-push.js';
 import { createPrWatch, type PrWatch, type PrWatchDeps } from './pr-watch.js';
-import { doorsOf, filmer, keepFilmer } from './pr-video.js';
+import { filmer, keepFilmer } from './pr-video.js';
 import { workerFilmer } from './pr-video-worker.js';
 import type { Front } from './front.js';
 import { createPrReviews } from './pr-review.js';
@@ -76,10 +76,10 @@ const unlessHeld = (why: (id: string) => Promise<string | null>, merge: AutoMerg
  *  the watch to stop with the attachment. */
 export type PrRoad = PrWatch & { readonly merge: AutoMerge; /** Repository publishing capability, independent of goal membership. */ readonly publishes: () => Promise<boolean>; /** Legacy callback: offer an owner-requested repo on a card with the queue off; always false for goal members. */ readonly perTask: (goalId: string) => Promise<boolean> };
 
-export const createPrRoad = (d: Omit<PrWatchDeps, 'gh'> & { readonly dial: () => Profile; readonly gh?: PrWatchDeps['gh']; readonly front?: Front; readonly ownCalls?: () => boolean; readonly film?: Parameters<typeof workerFilmer>[1]; /** Whether PR films are on (`core/config.ts featureOn`); on where none says. */ readonly films?: () => boolean }): PrRoad => {
+export const createPrRoad = (d: Omit<PrWatchDeps, 'gh'> & { readonly dial: () => Profile; readonly gh?: PrWatchDeps['gh']; readonly front?: Front; readonly film?: Parameters<typeof workerFilmer>[1]; /** Whether PR films are on (`core/config.ts featureOn`); on where none says. */ readonly films?: () => boolean }): PrRoad => {
   const gh = d.gh ?? realGh;
   if (d.front !== undefined) {
-    const video = { store: d.store, repo: d.repo, cwd: d.cwd, gh, doors: doorsOf(d.front), ...(d.ownCalls === undefined ? {} : { ownCalls: d.ownCalls }) };
+    const video = { store: d.store, repo: d.repo, cwd: d.cwd, gh };
     keepFilmer(d.repo, d.film === undefined ? filmer(video) : workerFilmer(video, d.film), d.films);
   }
   const watch = createPrWatch({ ...d, gh });

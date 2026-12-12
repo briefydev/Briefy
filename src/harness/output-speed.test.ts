@@ -27,7 +27,6 @@ import { blocksOf } from '../ui/screens/blocks.js';
 import { marked } from '../ui/screens/dialog-mark.js';
 import { approvalFor, FOLDER_ACCESS } from '../workers/codex-room.js';
 import { neverAskOf, standingOf } from '../memory/rules.js';
-import { addressesIn } from './account.js';
 import { carriesSecret, copiesOff, fetchesOff } from './carries.js';
 import { causeOf } from './cause.js';
 import { caseNames, casesIn, importsOf, inSource, JS, testAliases } from './cases.js';
@@ -138,7 +137,6 @@ const READERS: Readonly<Record<string, readonly [Read, Shapes]>> = {
   'marked (a plan step or a card command)': [(text) => marked(text, 'subtext0'), { 'one long word': (n) => fill('a', n) }],
   'routeLine (a line sent from the composer)': [sent, { '/settings, blanks, a break': (n) => `/settings${fill(' ', n)}\nx\ny` }],
   'reduceEditor (^W at the end of a paste)': [wordTakenBack, { 'a long word and one more': (n) => `${fill('a', n)} b` }],
-  'addressesIn (a spec and a line)': [addressesIn, { 'a long name with no @': (n) => fill('a', n), 'names and @s': (n) => fill('a@', n) }],
   'casesIn (a Rust file a worker wrote)': [
     casesOf('a.rs'),
     {

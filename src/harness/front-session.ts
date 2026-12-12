@@ -197,7 +197,7 @@ const accountOf = async (s: Session, parent: RequestIdentity): Promise<string> =
   return said.value.text.trim();
 };
 
-/** **A checkpoint, never a compaction** (T67 row 3), as a worker's is at `WORKER.checkpointRatio`: the vendor keeps
+/** **A checkpoint, never a compaction** (T67 row 3): the vendor keeps
  *  the thread, so nothing on this side ever trimmed it — the drive's front read 140k of 200k after ~20 turns and
  *  carried 69 % across a relaunch. Past `FRONT.threadTokens` the thread closes, a fresh one opens on the same
  *  model, and its first message carries the old thread's account of itself and the newest turns; the bar hears it
@@ -382,10 +382,10 @@ const recovered = async (s: Session, available: readonly Candidate[], t: Turn, f
     if (again.ok || !loginFailed(again.error)) return again;
   }
   // **The other login the card offers is never your key in place of a plan** (2026-11-27): a key's models stand beside
-  // the installed CLIs now and rank first, so a lapsed CLI's card read `use <the same model> instead` — one press, and
+  // the installed CLIs and rank first, so a lapsed CLI's card read `use <the same model> instead` — one press, and
   // the chat and every task after it billed the key, unsaid. A key is offered only to a chat that is on a key already.
   const onKey = (c: Candidate): boolean => c.quota === 'api';
-  const next = rankCandidates(available).find((c) => family(c.id) !== family(s.candidate.id) && !(s.o.tasks.ownCalls() && onKey(c) && !onKey(s.candidate)));
+  const next = rankCandidates(available).find((c) => family(c.id) !== family(s.candidate.id) && !(onKey(c) && !onKey(s.candidate)));
   const signIn = s.candidate.signIn === undefined ? null : { command: s.candidate.signIn.command, args: [...s.candidate.signIn.args] };
   s.o.bus.emit({ type: 'login.lapsed', candidate: s.candidate.id, model: calledOf(s.candidate), signIn, alternative: next === undefined ? null : { id: next.id, model: calledOf(next) }, ...(key === undefined ? {} : { key: { name: key.name, word: key.words[0] ?? key.vendor } }) });
   return err(key === undefined ? `${calledOf(s.candidate)} is not signed in (${first})` : `${key.name} was refused (${first})`);

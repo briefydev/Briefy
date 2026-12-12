@@ -89,7 +89,7 @@ rm -rf ~/.briefy     # Briefy's home: settings, store, logs, keys, tool caches, 
    <kbd>Enter</kbd> runs one whole task on a throwaway repo with a scripted worker: free, and nothing of yours is
    touched. <kbd>Esc</kbd> skips it; `/tour` runs it any time.
 3. **Say what you want**, in your own words: `add rate limiting to the upload route`. `/plan <line>` shows the tasks
-   before anything runs. With own calls on (the default), chat runs in a coding
+   before anything runs. Chat runs in a coding
    CLI installed and signed in on its own login, or on your own API key: your first line asks which CLI answers, and no
    switch stands before it. A key's models stand beside your CLIs in `/model`, for the chat and for tasks; with a key
    and no CLI, your first line asks which of its models answers. With neither, the welcome card,
@@ -331,11 +331,10 @@ Codex agent tabs check the installed CLI's model settings before opening and sen
 the sharing connection. Model and effort choices stay yours, including when reopening a saved session. After this
 update, existing rooms move to the updated background process when idle; busy turns continue on their current process.
 
-Goal completion checks prefer that reviewer when none of the goal's writers used its model, with own calls on or
-off. The goal judge's row keeps a note naming the chosen model and the reason for its selection, even after later row writes.
+Goal completion checks prefer that reviewer when none of the goal's writers used its model. The goal judge's row keeps a note naming the chosen model and the reason for its selection, even after later row writes.
 If `/model add` cannot save an endpoint, it reports the write error and leaves the previous configuration in place.
 
-Integrated plan chat applies with own calls off and is off by default; enable it in Settings → Models or with `/settings plan-chat on`. Earlier saved plan-chat choices remain enabled. With own calls on, an installed CLI's own chat row needs no switch. Workers and CLI rooms keep their own login behavior.
+Integrated plan chat applies to a chat kept with `/settings chat keep` and is off by default; enable it in Settings → Models or with `/settings plan-chat on`. Earlier saved plan-chat choices remain enabled. An installed CLI's own chat row needs no switch. Workers and CLI rooms keep their own login behavior.
 
 The model picker keeps named native Codex models available when installed CLI chat is selected.
 The installed Codex chat connection and Briefy's native Codex worker login are separate: choose a

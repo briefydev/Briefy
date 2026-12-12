@@ -6,7 +6,7 @@ import { rowFacts, rowNews } from './row-news.js';
 import { aheadOfLine } from '../browser/ahead.js';
 import { themeOf, type Theme } from '../core/theme.js';
 import { groundOf } from '../ui/paint/paint.js';
-import { rolesIn, type Config } from '../core/config.js'; import { saidOwnCalls, settleOwnCalls } from './own-calls-auto.js';
+import { rolesIn, type Config } from '../core/config.js';
 import { homedir } from 'node:os';
 import { createBus, type EventBus, type RootBus } from '../core/events.js';
 import { recordRequestLog } from './request-diagnostics.js';
@@ -211,8 +211,7 @@ export const attachRepo = async (shared: Shared, o: BootOptions): Promise<Result
   const shadow = (): ShadowState => shadowState({ profile: dial.profile, confirmed: switchedOn(shared.config(), folder, o.dial === undefined) });
   const keys = keyDoor({ store: shared.store, config: shared.config, save: shared.save, bus: shared.bus, file: catalogPath(), log: () => undefined, preferred: () => (o.preferred === undefined ? shared.config().front : o.preferred) });
   const sh: Shell = { shared, o, auth, folder, bus, dial, frontRef, roles: roleDeps, shadow, tests: testsNow, setTests: (m) => { testsOverride = undefined; return shared.save({ tests: m }); }, suggest: suggestNow, keys };
-  let switched = false;
-  const first = await bootBody(sh, asked.value, async () => { switched = await settleOwnCalls({ config: shared.config, save: shared.save, folder, auth, cwd: o.cwd, said: o.ownCalls }); });
+  const first = await bootBody(sh, asked.value);
   if (!first.ok) return first;
   /** The body the folder has now: what the front reads through, and what a growth swaps (`grow`). */
   let body: Body = first.value;
@@ -239,7 +238,7 @@ export const attachRepo = async (shared: Shared, o: BootOptions): Promise<Result
   });
   if (!front.ok) { await first.value.stop(); return front; }
   frontRef.current = front.value;
-  let grown = await body.finish(front.value, () => saidOwnCalls({ switched, front: front.value }));
+  let grown = await body.finish(front.value);
   let halted = false;
   /** A bare folder git now calls a repo, at its own key: the repo's body boots, the bare one's loops let go, and the new
    *  one is swapped in under the same front and handlers — the line that asked is filed in its own turn, nothing cut off

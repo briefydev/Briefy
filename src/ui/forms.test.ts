@@ -147,8 +147,6 @@ describe('what a task costs the conversation', () => {
     expect(answered).toMatchObject({ verb: '#12', result: '', why: 'npm — package-lock.json is committed' });
     expect(answered.subject).toContain('answered from memory');
     expect(formOf(ev({ type: 'task.answered', taskId: '12', question: 'q', answer: 'a', from: 'user' }))).toBeNull();
-    // A session handed over at its context ceiling is the row's and the trace's (design #286): context is the status bar's, never the chat's.
-    expect(formOf(ev({ type: 'task.alert', taskId: '9', kind: 'ceiling', detail: '182000 context tokens, past the 150000 ceiling: hand over rather than grow' }))).toBeNull();
     // A worker changed for a reason you would act on is still said: the verifier refused a lighter one, or one may still be running.
     const relit = pairOf(ev({ type: 'task.alert', taskId: '9', kind: 'rotate', detail: "raw-ollama → codex · the verifier would not take a lighter worker's report" }));
     expect(relit).toMatchObject({ ink: 'accent', verb: '#9', subject: 'raw-ollama → codex' });

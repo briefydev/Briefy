@@ -6,8 +6,6 @@ import { err, ok, type Result } from '../core/result.js';
 import type { Plan } from '../core/goal.js';
 import { emptyCheckpoint, type Report } from '../workers/report.js';
 import { bootFront, type Booted, type BootOptions } from '../harness/boot.js';
-import { GOAL_ASK } from '../harness/goal-check.js';
-import type { Rung } from '../harness/ladder.js';
 import { detectAuth, NOTHING_SIGNED_IN, type AuthStatus } from '../providers/auth.js';
 import { createBus } from '../core/events.js';
 import { catalogPath, refreshDiscovered } from '../harness/discovery.js';
@@ -30,7 +28,7 @@ export const NO_DOORS: DoorLook = { look: () => null, full: () => null };
 
 /** A cold pool with one scripted adapter and an in-memory store; throws on failure because an eval cannot continue without it. */
 /** Scripted workers run on a throwaway repo, never on the repo the eval is started from: the verifier must see the fixture's checks, not ours. */
-export const bootScriptedMany = async (adapters: readonly WorkerAdapter[], cwd?: string, more: Pick<BootOptions, 'ownCalls' | 'dial'> = {}): Promise<Booted> => {
+export const bootScriptedMany = async (adapters: readonly WorkerAdapter[], cwd?: string, more: Pick<BootOptions, 'dial'> = {}): Promise<Booted> => {
   const b = await mustBoot({ cwd: cwd ?? (await tempRepo()), db: ':memory:', auth: NO_AUTH, workers: 'cold', adapters, preferred: null, ...more });
   // A scripted eval measures the thing it names: the review loop is E27's subject and nobody else's tool calls.
   await b.tasks.setReviewMode('off');
@@ -89,19 +87,10 @@ export const mustBoot = async (o: BootOptions): Promise<Booted> => {
   // (task row 60 made it the owner's `/tests` word, off by default): a boot default, never written to the shared
   // eval home, so no eval's word reaches the next one. An eval about `/tests` passes its own or changes the live control.
   const named = await namedFront(o);
-  const booted: Result<Booted, string> = await bootFront({ supervisor: [], machine: EVAL_MACHINE, tests: 'on', doors: NO_DOORS, ...(o.auth?.scripted === true ? { sweeper: SCRIPTED_MACHINE } : {}), ...o, ...(named === null ? {} : { preferred: named }) });
+  const booted: Result<Booted, string> = await bootFront({ machine: EVAL_MACHINE, tests: 'on', doors: NO_DOORS, ...(o.auth?.scripted === true ? { sweeper: SCRIPTED_MACHINE } : {}), ...o, ...(named === null ? {} : { preferred: named }) });
   if (!booted.ok) throw new Error(booted.error);
   if (named !== null) await onNamed(booted.value, named);
   return booted.value;
-};
-
-/** **A boot that drives the real compiler**: scripted workers, a scripted supervisor ladder, and the review loop
- *  off — what an eval about what the pipeline *hands a worker* needs, as against what a worker then does (E130,
- *  E131). One owner, because six lines of boot in two evals is two stands that drift (R7, and jscpd is a gate). */
-export const bootOnLadder = async (o: { readonly repo: string; readonly adapters: readonly WorkerAdapter[]; readonly rungs: readonly Rung[] }): Promise<Booted> => {
-  const b = await mustBoot({ cwd: o.repo, db: ':memory:', auth: NO_AUTH, workers: 'cold', adapters: [...o.adapters], preferred: null, supervisor: o.rungs });
-  await b.tasks.setReviewMode('off');
-  return b;
 };
 
 export const reportEvent = (summary: string): WorkerEvent => ({
@@ -153,19 +142,11 @@ export const stopsRefused = (b: Pick<Booted, 'bus' | 'asker'>): void => {
   });
 };
 
-/** **The goal judge, scripted** (S248): a goal ends done only once a reviewer model finds its own word kept
- *  (`goal-check.ts`), and a scripted goal has no model to ask, as it has none to work. It finds every goal met, for
- *  an eval whose subject is where a goal ends rather than that judgment (E29, E47); any other supervisor call it
- *  refuses, so the spec stays the floor it is with no rung at all. */
-export const GOAL_MET: Rung = { name: 'scripted:goal-judge', ask: (prompt) => Promise.resolve(prompt.includes(GOAL_ASK) ? ok('{"verdict":"met","gap":"The scripted work meets this goal."}') : err('the scripted judge judges only a goal')) };
 
 /** A scripted harness whose planner always answers with this plan, and whose review loop is off: the goal evals
- *  are about the plan and the graph, and the review loop has an eval of its own (E27). A scripted `supervisor` (the goal
- *  judge, `GOAL_MET`) answers only on the old way, so it is said off at boot: with own calls on, the default since the
- *  owner's decision 1 (2026-11-16), a boot has no rungs (`boot.ts rungs`) and a worker checks the goal (E29, E47 red on
- *  main's full CI, 2026-11-17: the scripted worker wrote on the goal check's read-only branch, and the goal waited). */
-export const bootPlanned = async (repo: string, adapters: readonly WorkerAdapter[], plan: Plan, supervisor: readonly Rung[] = []): Promise<Booted> => {
-  const b = await mustBoot({ cwd: repo, db: ':memory:', workers: 'cold', adapters, preferred: null, auth: NO_AUTH, planner: () => Promise.resolve(ok(plan)), supervisor, ...(supervisor.length === 0 ? {} : { ownCalls: 'off' as const }) });
+ *  are about the plan and the graph, and the review loop has an eval of its own (E27). A worker checks the goal. */
+export const bootPlanned = async (repo: string, adapters: readonly WorkerAdapter[], plan: Plan): Promise<Booted> => {
+  const b = await mustBoot({ cwd: repo, db: ':memory:', workers: 'cold', adapters, preferred: null, auth: NO_AUTH, planner: () => Promise.resolve(ok(plan)) });
   await b.tasks.setReviewMode('off');
   return b;
 };

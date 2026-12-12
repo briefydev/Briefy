@@ -55,7 +55,7 @@ export const browser = defineTool({
     if (named !== 1) return err(ONE_OF);
     if (input.read !== undefined) return goals.read(input.read);
     return chatHands(ctx, (worker) => {
-      const driven = worker === undefined ? goals : goalsFor(ctx, worker);
+      const driven = goalsFor(ctx, worker);
       return input.do === undefined ? driven.check(input.check ?? '', input.url) : driven.do(input.do, input.url, { show: input.show === true, ...(ctx.turnLine === undefined || ctx.turnLine === '' ? {} : { said: ctx.turnLine }) });
     });
   },

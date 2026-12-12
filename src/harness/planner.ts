@@ -8,7 +8,6 @@
 // paths, so a guessed one orders nothing.
 import { accountingParent } from './accounting-parent.js';
 import type { RequestIdentity } from '../memory/invocation-usage.js';
-import type { Bill } from './ladder.js';
 import { KILL, PLAN, plannerInputBudget } from '../core/budgets.js';
 import { parsePlan, type Plan, type Planned } from '../core/goal.js';
 import { log } from '../core/log.js';
@@ -253,7 +252,7 @@ type PlanInputOptions = { readonly line: string; readonly owner: string; readonl
 const inputRules = (o: PlanInputOptions, owner: { readonly included: boolean }): string => {
   return [...RULES, ...(indexed(o.findings) ? [FINDING_IDS] : []), budget(o.cap), OUTWARD, DONE, ...(atLeast(o.effort, 'high') ? [] : [AT_ONCE]), ...(owner.included ? [OWNED] : [])].join('\n');
 };
-export const planInput = (o: PlanInputOptions): AsideInput => {
+const planInput = (o: PlanInputOptions): AsideInput => {
   const owned = o.owner !== '' && !o.line.includes(o.owner);
   return {
     rules: inputRules(o, { included: owned }),
@@ -330,11 +329,11 @@ const acceptedPlan = (plan: Plan, o: Read): Plan => {
 };
 
 /** One answer, and once more only where it was not the schema: a plan that parsed is taken as written, with notes. */
-const planned = async (once: Once, prompt: string, o: Read & { readonly step: (text: string) => void; readonly worker: boolean }): Promise<PlanResult> => {
+const planned = async (once: Once, prompt: string, o: Read & { readonly step: (text: string) => void }): Promise<PlanResult> => {
   let ask = prompt;
   let last = 'the planner said nothing';
   for (let attempt = 0; attempt < PLAN.attempts; attempt += 1) {
-    o.step(o.worker ? (attempt === 0 ? 'reading the code and writing the plan' : 'reading the code and writing the plan again') : (attempt === 0 ? 'writing the plan' : 'writing the plan again'));
+    o.step(attempt === 0 ? 'reading the code and writing the plan' : 'reading the code and writing the plan again');
     const answered = await once(ask, PLAN.maxOutputTokens);
     if (!answered.ok) return { ok: false, error: answered.error, vendor: true };
     const plan = parsePlan(answered.value, { allowEmpty: true });
@@ -355,34 +354,26 @@ const indexedReport = (followup: NonNullable<Parameters<Planner>[2]>): string =>
 const literalGoal = (line: string, followup: NonNullable<Parameters<Planner>[2]>): string =>
   line.replace(indexedReport(followup), '');
 
-/** Keep the original sealed caller, including its held prefix, on the direct path. */
-const plannerSource = (o: { readonly worker: boolean; readonly once: Once; readonly answer: WorkerAnswer | undefined; readonly goalId: string | undefined; readonly goalAt?: number; readonly parentRequest?: RequestIdentity }): Once =>
-  o.worker ? (prompt) => o.answer?.(prompt, { mode: 'investigate', ...(o.goalId === undefined ? {} : { goalId: o.goalId }), ...(o.goalAt === undefined ? {} : { goalAt: o.goalAt }), ...(o.parentRequest === undefined ? {} : { parentRequest: o.parentRequest }) }) ?? Promise.resolve(err('no worker is available to plan the goal')) : o.once;
+/** The plan is written in a worker's own session: an investigate job on the goal's worker. */
+const plannerSource = (o: { readonly answer: WorkerAnswer | undefined; readonly goalId: string | undefined; readonly goalAt?: number; readonly parentRequest?: RequestIdentity }): Once =>
+  (prompt) => o.answer?.(prompt, { mode: 'investigate', ...(o.goalId === undefined ? {} : { goalId: o.goalId }), ...(o.goalAt === undefined ? {} : { goalAt: o.goalAt }), ...(o.parentRequest === undefined ? {} : { parentRequest: o.parentRequest }) }) ?? Promise.resolve(err('no worker is available to plan the goal'));
 
-const workerPlans = (o: { readonly ownCalls?: () => boolean }): boolean => o.ownCalls?.() === true;
-
-const plannerBinding = (o: { readonly store: Store; readonly repo: string }, goalId: string | undefined): Result<{ readonly bill: Bill; readonly goalAt?: number; readonly parentRequest?: RequestIdentity }, string> => {
-  if (goalId === undefined) return ok({ bill: {} });
+const plannerBinding = (o: { readonly store: Store; readonly repo: string }, goalId: string | undefined): Result<{ readonly goalAt?: number; readonly parentRequest?: RequestIdentity }, string> => {
+  if (goalId === undefined) return ok({});
   const goal = o.store.goal(goalId);
   if (!goal.ok || goal.value === null) return err('the planning goal is unavailable');
   const goalAt = goal.value.at, parent = accountingParent(o.store, o.repo, { goalId, goalAt });
   if (!parent.ok) return err(parent.error.message);
-  return ok({ bill: { goalId, goalAt, request: parent.value, role: 'planner' }, goalAt, parentRequest: parent.value });
-};
-
-const parentedPlanner = (o: { readonly ownCalls?: () => boolean; readonly once: Once; readonly onceFor?: (bill: Bill) => Once; readonly worker?: WorkerAnswer }, binding: { readonly worker: boolean; readonly bill: Bill; readonly goalAt?: number; readonly parentRequest?: RequestIdentity }, goalId: string | undefined): Once => {
-  const billed = goalId === undefined ? o.once : o.onceFor?.(binding.bill) ?? o.once;
-  return plannerSource({ worker: binding.worker, once: billed, answer: o.worker, goalId, ...(binding.goalAt === undefined ? {} : { goalAt: binding.goalAt }), ...(binding.parentRequest === undefined ? {} : { parentRequest: binding.parentRequest }) });
+  return ok({ goalAt, parentRequest: parent.value });
 };
 
 export const createPlanner =
-  (o: { readonly once: Once; readonly onceFor?: (bill: Bill) => Once; readonly store: Store; readonly repo: string; readonly ownCalls?: () => boolean; readonly worker?: WorkerAnswer; readonly effort?: () => Effort; /** This repo's leg cap (P14); absent, the default. */ readonly legs?: () => number }): Planner =>
+  (o: { readonly store: Store; readonly repo: string; readonly worker?: WorkerAnswer; readonly effort?: () => Effort; /** This repo's leg cap (P14); absent, the default. */ readonly legs?: () => number }): Planner =>
   async (line, owner = '', followup = {}) => {
     const effort = o.effort?.() ?? DEFAULT_EFFORT;
     const binding = plannerBinding(o, followup.goalId);
     if (!binding.ok) return binding;
-    const worker = workerPlans(o);
-    const once = parentedPlanner(o, { ...binding.value, worker }, followup.goalId);
+    const once = plannerSource({ answer: o.worker, goalId: followup.goalId, ...binding.value });
     const step = stepOf(followup);
     const code = await codeFor(o.repo, line, step);
     step('reading the project card');
@@ -392,5 +383,5 @@ export const createPlanner =
     const goal = input.parts.filter((p) => ['goal', 'owner'].includes(p.name)).map((p) => p.text);
     const stable = [input.rules, ...input.parts.filter((p) => p.stable && p.text !== '').map((p) => `${p.head ?? ''}${p.text}`)].join('\n\n');
     const built = assembled(input, { budget: plannerInputBudget(stable, `${line}\n${owner}`), ...(once.held === undefined ? {} : { held: once.held() }) });
-    return built.ok ? planned(once, built.value.prompt, { known: code.known, effort, goal, findings: followup.findings, step, worker }) : unplanned(built.error);
+    return built.ok ? planned(once, built.value.prompt, { known: code.known, effort, goal, findings: followup.findings, step }) : unplanned(built.error);
   };

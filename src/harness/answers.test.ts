@@ -68,7 +68,7 @@ const answeredLate = async (b: ReturnType<typeof boot>, answerer: ReturnType<typ
 const sources = (b: ReturnType<typeof boot>): readonly string[] => b.seen.flatMap((e) => (e.type === 'task.answered' ? [e.from] : []));
 
 describe('worker questions', () => {
-  it.each([1, 0.4])('scopes answers and supervisor context to stored task membership at confidence %s', async (confidence) => {
+  it.each([1, 0.4])('scopes answers to stored task membership at confidence %s', async (confidence) => {
     const b = boot('/repo');
     const rule = 'the database migrations run with prisma migrate deploy';
     const broad = 'database migrations follow the project runbook';
@@ -98,9 +98,6 @@ describe('worker questions', () => {
         } else {
           expect(answer).toContain('briefy answered this for you: consult the runbook');
           expect(supervisor).toHaveBeenCalledTimes(1);
-          const recalled = supervisor.mock.calls[0]?.[0].recalled ?? [];
-          expect(recalled).toContain(broad);
-          expect(recalled.includes(rule)).toBe(taskId === own);
         }
       }
       b.store.updateTask(own, { goalId: 'invalid' });
@@ -201,25 +198,6 @@ describe('a question whose task was stopped under its card', () => {
     expect(await said).toBe('briefy answered this for you: /v2 (the routes are public)');
     expect([raised(b), sources(b)]).toEqual([0, ['supervisor']]);
     expect(b.seen.find((e) => e.type === 'decision.made')).toMatchObject({ answer: '/v2', rule: '' });
-  });
-
-  // 2026-09-25 (heavy workspaces): the trace was the repo's newest six calls with this task's kept, so with a busy crew
-  // the supervisor answered task 3's question with none of task 3's calls in front of it.
-  it('hands the supervisor the asking worker’s own last calls, whatever the rest of the crew is doing', async () => {
-    const b = boot();
-    b.bus.subscribe((e) => void b.store.appendEvent(e));
-    for (const name of ['Read', 'Edit']) b.bus.emit({ type: 'worker.tool', taskId: '3', workerId: 'w-3', name, input: {}, parent: null, id: name });
-    for (let i = 0; i < 20; i += 1) b.bus.emit({ type: 'worker.tool', taskId: String(10 + i), workerId: 'w', name: 'Bash', input: {}, parent: null, id: `b${String(i)}` });
-    const traces: (readonly string[])[] = [];
-    const { said } = midTurn(b, {
-      dial: () => 'full-auto',
-      supervisor: (ask) => {
-        traces.push(ask.trace);
-        return Promise.resolve({ text: '/v2', reason: 'the routes are public' });
-      },
-    });
-    await said;
-    expect(traces).toEqual([['Read', 'Edit']]);
   });
 
   it('takes down only the cards its run waits on: a card about the task nobody runs on outlives it', () => {

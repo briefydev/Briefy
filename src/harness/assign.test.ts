@@ -39,12 +39,12 @@ const outcomesFrom = (rows: readonly ReturnType<typeof row>[], repo: string) => 
 describe('whether a task filed here has a worker', () => {
   const ranks = (placed: number): Pick<Assign, 'rank'> => ({ rank: () => Array.from({ length: placed }, () => ({ adapter: 'codex', model: null })) });
 
-  it('is said with own calls on and a pool: yes where one would take it, no where none would', () => {
-    expect([tasksHere({ ownCalls: true, assign: ranks(1) }), tasksHere({ ownCalls: true, assign: ranks(0) })]).toEqual([{ tasks: true }, { tasks: false }]);
+  it('is said with a pool: yes where one would take it, no where none would', () => {
+    expect([tasksHere({ assign: ranks(1) }), tasksHere({ assign: ranks(0) })]).toEqual([{ tasks: true }, { tasks: false }]);
   });
 
-  it('is not said with own calls off, or with no pool: the box keeps its own rule there', () => {
-    expect([tasksHere({ ownCalls: false, assign: ranks(1) }), tasksHere({ ownCalls: true, assign: null })]).toEqual([{}, {}]);
+  it('is not said with no pool: the box keeps its own rule there', () => {
+    expect(tasksHere({ assign: null })).toEqual({});
   });
 });
 

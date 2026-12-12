@@ -243,7 +243,7 @@ describe('the installed own-login chat uses the shared Briefy MCP bridge', () =>
     const tools = managed(registry);
     let owner = 'this-is-the-first-turn-owner-capability';
     const front = createFrontTools({ tools, folder: ctx.cwd, dispatch: (name, input) => dispatcher.call('mcp-call', name, input), turn: () => ({ id: owner, owner }) });
-    const handle = frontToolsHandler({ front, tasks: { ownCalls: () => true } });
+    const handle = frontToolsHandler({ front });
     const connected = vi.fn((): Promise<Result<Client, string>> => Promise.resolve(ok({
       call: (method, params) => method === 'repo.attach' ? Promise.resolve(ok({ repo: '', folder: ctx.cwd, note: '' })) : handle(params),
       close: vi.fn(), attach: vi.fn(), onEvent: () => vi.fn(),
@@ -340,7 +340,7 @@ describe('the installed own-login chat uses the shared Briefy MCP bridge', () =>
     const bridge = vi.spyOn(mcp, 'serveTools');
     const own: OwnDoor = { permit: () => Promise.resolve('phone turn cannot run programs'), forbid: () => null, seen: () => undefined, said: () => undefined };
     const candidate = candidates(NOTHING_SIGNED_IN, {
-      prefix: 'front instructions', cwd: ctx.cwd, ownCalls: () => true, cliBin: () => '/installed/codex',
+      prefix: 'front instructions', cwd: ctx.cwd, cliBin: () => '/installed/codex',
       tools, own, toolOwner: () => owner,
       dispatch: (name, input) => dispatcher.call('mcp-call', name, input),
     })[0];

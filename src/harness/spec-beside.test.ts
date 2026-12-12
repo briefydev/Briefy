@@ -61,7 +61,7 @@ describe('the spec written beside a started worker', () => {
     const store = freshStore(), { bus } = recording(store), id = filedTask({ store }, FLOOR, { worktree: '.' });
     try {
       const basis = inputBasis(store, id);
-      const saved: Kept = { adapter: 'codex', model: null, workerId: 'w1', home: '.', cwd: '.', session: 'saved', contextTokens: 0, ceiling: 1000, why: pausedOutcome(CLOSING_TELLS), basis };
+      const saved: Kept = { adapter: 'codex', model: null, workerId: 'w1', home: '.', cwd: '.', session: 'saved', why: pausedOutcome(CLOSING_TELLS), basis };
       expect(store.updateTask(id, { brief: full, ...(session === 'reopened' ? { reopen: JSON.stringify(saved) } : {}) }).ok).toBe(true);
       const text = b.tells[0];
       if (text === undefined) throw new Error('spec was not told');

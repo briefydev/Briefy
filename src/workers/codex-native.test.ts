@@ -41,8 +41,6 @@ import { nativeTokens } from './native-usage-fixture.js';
 import { nativeSessionAuthority } from '../harness/native-authority.js';
 import { askThroughDir, FACTS_DIR } from './browser-asks.js';
 import type { BrowserAccess } from './browser-tool.js';
-import { createWatch } from '../harness/watch.js';
-import { ceilingOf } from '../harness/legs.js';
 const watches = vi.hoisted(() => new Set<(notice: Notice) => void>());
 const listeners = vi.hoisted(() => new Set<(notice: Notice) => void>());
 const threadAsks = vi.hoisted(() => new Map<string, Answerer>());
@@ -255,7 +253,7 @@ const pausedNativeBrowser = () => {
     goals: () => null, device: () => null,
     gate: (signal) => {
       if (signal !== undefined) observed.resolve(signal);
-      return { once: null, card: () => Promise.resolve(null), line: 'click the task page', ownCalls: () => true };
+      return { card: () => Promise.resolve(null), line: 'click the task page' };
     },
   };
   return { access, pressed, entered: entered.promise, signal: observed.promise, release: () => { release.resolve(undefined); } };
@@ -374,7 +372,7 @@ const meteringTest = async (check: (run: Awaited<ReturnType<typeof meteringTurn>
   try { await check(run); } finally { await run.worker.close(); }
 };
 
-it('uses recorded last-request context mid-turn, bills once, and feeds the context ceiling rather than lifetime tokens', () =>
+it('uses recorded last-request context mid-turn and bills once, never lifetime tokens', () =>
   meteringTest(async (run) => {
     run.emit(recordedUsage);
     const context = await run.first;
@@ -387,12 +385,6 @@ it('uses recorded last-request context mid-turn, bills once, and feeds the conte
       type: 'usage', usage: { input: 28936, output: 250, cacheRead: 24000, cacheWrite: 0 },
       contextTokens: 14593, costUsd: 0, window: 190000, model: null,
     }]);
-    const usage = ended.usage[0];
-    if (context.type !== 'context' || usage === undefined) throw new Error('Missing context or terminal usage');
-    const watch = createWatch();
-    expect(watch.context(context.contextTokens, ceilingOf(usage.window, 1))).toBeNull();
-    for (let call = 0; call < 51; call += 1) expect(watch.context(null, 1)).toBeNull();
-    expect(watch.context(context.contextTokens, 14000)).toMatchObject({ kind: 'ceiling', detail: '14593 context tokens, past the 14000 ceiling: hand over rather than grow' });
   }));
 
 it('forwards one recorded account-wide weekly limit once and releases its observer', async () => {

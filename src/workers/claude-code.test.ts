@@ -122,7 +122,7 @@ const binaryRun = async (): Promise<BinaryRun> => {
 };
 const onBinary = async (overrides: Partial<SpawnOptions> = {}): Promise<Worker> => claudeCodeAdapter.spawn({
   ...rawSpawn({ cwd: await tempDir(), onPermission: () => Promise.resolve('allow') }),
-  vendorHome: await tempDir(), ownCalls: () => true, ...overrides,
+  vendorHome: await tempDir(), ...overrides,
 });
 const withBinary = async (options: Partial<SpawnOptions>, run: (worker: Worker, process: BinaryRun) => Promise<void>): Promise<void> => {
   const worker = await onBinary(options);
@@ -169,12 +169,10 @@ it('forwards SDK cancellation to browser actions and goals before they start', a
 
 it.each(['task', 'paired'] as const)('delivers the %s screenshot image through the existing MCP browser tool', async (target) => {
   const { session, path, png } = await screenshotFixture();
-  const once = vi.fn(() => Promise.resolve({ ok: true as const, value: 'unused' }));
-  const access: BrowserAccess = { session: () => Promise.resolve({ ok: true, value: session }), pairedScreenshot: () => Promise.resolve(ok({ mediaType: 'image/png', data: png })), goals: () => null, device: () => null, gate: () => ({ ownCalls: () => true, once, card: () => Promise.resolve(null), line: 'inspect the app' }) };
+  const access: BrowserAccess = { session: () => Promise.resolve({ ok: true, value: session }), pairedScreenshot: () => Promise.resolve(ok({ mediaType: 'image/png', data: png })), goals: () => null, device: () => null, gate: () => ({ card: () => Promise.resolve(null), line: 'inspect the app' }) };
   const worker = await sdkWorker({ browser: access });
   try {
     expect(await hosted.find((tool) => tool.name === 'browser')?.handler({ action: 'screenshot', target })).toEqual({ content: [{ type: 'text', text: target === 'task' ? path : 'Current paired-browser page for this task' }, { type: 'image', data: png, mimeType: 'image/png' }] });
-    expect(once).toHaveBeenCalledTimes(0);
   } finally { await worker.close(); }
 });
 
@@ -188,22 +186,17 @@ it('delivers a goal’s own eye request over MCP and resumes it through the same
   } finally { await worker.close(); }
 });
 
-it.each(['browser', 'device'])('keeps %s text literal over MCP when off, and keeps reads literal when on', async (hands) => {
-  let own = false;
+it.each(['browser', 'device'])('keeps %s reads literal over MCP', async (hands) => {
   const text = '{"workerDrive":true,"isError":true,"content":[{"type":"text","text":"words on the page"}]}';
   const outcome = () => Promise.resolve(ok({ done: true, line: text, findings: [], cost: { usd: 0, turns: 0 }, thoughtMs: 0, ...NO_CLOCK, why: '' }));
   const access: BrowserAccess = {
     session: () => Promise.resolve(null),
-    gate: () => ({ ownCalls: () => own, once: null, card: () => Promise.resolve(null), line: 'read the page' }),
+    gate: () => ({ card: () => Promise.resolve(null), line: 'read the page' }),
     goals: () => ({ do: outcome, check: outcome, read: (url) => Promise.resolve(ok({ title: text, url, settled: true, lines: [] })) }),
     device: () => ({ do: outcome, check: outcome, read: () => Promise.resolve(ok({ app: text, view: '', lines: [] })) }),
   };
   const worker = await sdkWorker({ browser: access });
   try {
-    for (const kind of ['do', 'check', 'read']) {
-      expect(await hosted.find((tool) => tool.name === `${hands}_${kind}`)?.handler({ goal: 'inspect', claim: 'holds', url: 'https://app.example' })).toEqual({ content: [{ type: 'text', text }] });
-    }
-    own = true;
     expect(await hosted.find((tool) => tool.name === `${hands}_read`)?.handler({ url: 'https://app.example' })).toEqual({ content: [{ type: 'text', text }] });
   } finally { await worker.close(); }
 });
@@ -303,18 +296,19 @@ describe('a worker is offered only what it may use, and keeps no memory of its o
   });
 });
 
-it('keeps vendor compaction off and the turn cap on, on both routes', async () => {
+it('leaves the CLI its own compaction and keeps the turn cap on, on both routes', async () => {
   const options = {};
   const worker = await sdkWorker(options);
   try {
     const env = z.record(z.string(), z.string()).parse(opened.at(-1)?.['env']);
-    expect(env['DISABLE_AUTO_COMPACT']).toBe('1');
+    expect(env).not.toHaveProperty('DISABLE_AUTO_COMPACT');
+    expect(env).not.toHaveProperty('DISABLE_COMPACT');
     expect(opened.at(-1)?.['maxTurns']).toBe(WORKER.maxTurns);
   } finally { await worker.close(); }
   installedClaude();
   try {
     await withBinary(options, (_worker, run) => {
-      expect(run.options.env?.['DISABLE_AUTO_COMPACT']).toBe('1');
+      expect(run.options.env).not.toHaveProperty('DISABLE_AUTO_COMPACT');
       expect(run.args.includes('--max-turns')).toBe(true);
       return Promise.resolve();
     });
@@ -337,13 +331,13 @@ describe('a Claude worker paid for two ways', () => {
     expect(JSON.stringify(env)).not.toContain('kept-in-briefy');
   });
 
-  // The owner, 2026-10-29: with own calls off a plan worker opened the Agent SDK on the plan login, which Anthropic's
-  // terms forbid unless approved; it runs the installed CLI now, and no SDK session opens.
+  // The owner, 2026-10-29: a plan worker opened the Agent SDK on the plan login, which Anthropic's terms forbid unless
+  // approved; it runs the installed CLI now, and no SDK session opens.
   it('on your plan reads your sign-in through the CLI’s own switch, and holds no key', async () => {
     installedClaude();
     const queries = opened.length;
     try {
-      await withBinary({ ownCalls: () => false }, (_worker, run) => {
+      await withBinary({}, (_worker, run) => {
         expect(run.options.env).toHaveProperty('CLAUDE_SECURESTORAGE_CONFIG_DIR');
         expect(run.options.env).not.toHaveProperty('ANTHROPIC_BASE_URL');
         return Promise.resolve();
@@ -443,19 +437,18 @@ describe('own-calls plan workers on the shared persistent driver', () => {
     } finally { await worker.close().catch(() => undefined); kill.mockRestore(); }
   });
 
-  it('lists project and worktree transcripts only on demand while off/key retain the original session call', async () => {
+  it('lists project and worktree transcripts only on demand on the plan, while the key keeps the original session call', async () => {
     const folders = vi.spyOn(worktrees, 'gitIn').mockResolvedValue(ok('worktree /project\nbranch refs/heads/main\n\nworktree /project/work tree\ndetached\n\n'));
     const read = vi.spyOn(transcripts, 'claudeSessions').mockResolvedValue([{ id: SESSION_ID, summary: 'last task', at: 12 }]);
     const starts = binaryStarts;
     expect(read).not.toHaveBeenCalled();
-    expect(await claudeCodeAdapter.sessions?.('/project', { ownCalls: () => true })).toEqual([{ id: SESSION_ID, summary: 'last task', at: 12 }]);
+    expect(await claudeCodeAdapter.sessions?.('/project')).toEqual([{ id: SESSION_ID, summary: 'last task', at: 12 }]);
     expect(folders).toHaveBeenCalledExactlyOnceWith('/project', ['worktree', 'list', '--porcelain']);
     expect(read.mock.calls[0]?.[1]).toEqual(['/project', '/project/work tree']);
     expect(listSessions).not.toHaveBeenCalled();
     read.mockClear(); folders.mockClear();
-    expect(await claudeCodeAdapter.sessions?.('/project', { ownCalls: () => false })).toEqual([]);
-    expect(await claudeCodeKeyAdapter.sessions?.('/project', { ownCalls: () => true })).toEqual([]);
-    expect(vi.mocked(listSessions).mock.calls).toEqual([[{ dir: '/project' }], [{ dir: '/project' }]]);
+    expect(await claudeCodeKeyAdapter.sessions?.('/project')).toEqual([]);
+    expect(vi.mocked(listSessions).mock.calls).toEqual([[{ dir: '/project' }]]);
     expect(read).not.toHaveBeenCalled();
     expect(folders).not.toHaveBeenCalled();
     expect(binaryStarts).toBe(starts);
@@ -480,7 +473,7 @@ describe('own-calls plan workers on the shared persistent driver', () => {
         await writeFile(join(unrelated, '11111111-1111-4111-8111-111111111111.jsonl'), `${JSON.stringify({ type: 'user', cwd: '/another/project', message: { content: 'other task' } })}\n`);
       });
       const starts = binaryStarts;
-      const sessions = await claudeCodeAdapter.sessions?.('/project', { ownCalls: () => true });
+      const sessions = await claudeCodeAdapter.sessions?.('/project');
       const saved = join(home, 'vendor', 'claude-code-history', 'projects', cwd.replace(/[^a-zA-Z0-9]/gu, '-'), `${SESSION_ID}.jsonl`);
       expect(sessions).toEqual([{ id: SESSION_ID, summary: 'recover my worker task', at: Math.trunc((await stat(saved)).mtimeMs) }]);
       expect(binaryStarts).toBe(starts);
@@ -492,11 +485,11 @@ describe('own-calls plan workers on the shared persistent driver', () => {
   });
 
   it('reads identical recorded streams with identical calls, prompt and cache bytes through both worker routes', async () => {
-    const off = await sdkWorker({ ownCalls: () => false });
+    const key = await sdkWorker();
     const before = sdkInputs.length;
     streamed.splice(0, streamed.length, ...HEADLESS_TURN);
-    const expected = await eventsOf(off);
-    await off.close();
+    const expected = await eventsOf(key);
+    await key.close();
     const queries = opened.length;
     const on = await onBinary();
     const run = await binaryRun();
@@ -674,7 +667,7 @@ describe('own-calls plan workers on the shared persistent driver', () => {
     const folder = await tempDir();
     const bridge = createToolBridge(folder);
     const leases: ToolLease[] = [];
-    const browser: BrowserAccess = { session: () => Promise.resolve(ok(session)), goals: () => null, device: () => null, gate: () => ({ ownCalls: () => true, once: null, card: () => Promise.resolve(null), line: 'inspect' }) };
+    const browser: BrowserAccess = { session: () => Promise.resolve(ok(session)), goals: () => null, device: () => null, gate: () => ({ card: () => Promise.resolve(null), line: 'inspect' }) };
     const worker = await onBinary({ cwd: folder, browser, toolBridge: { register: (tools, dispatch) => {
       const lease = bridge.register(tools, dispatch); leases.push(lease); return lease;
     } } });
