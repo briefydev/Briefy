@@ -32,7 +32,7 @@ const viewOn = async (fields: Record<string, unknown>, doors: readonly string[] 
   const dir = await tempDir();
   const config = join(dir, 'config.json');
   await writeFile(config, JSON.stringify(fields));
-  return { cwd: dir, config, store: { hasDoor: (name) => doors.includes(name), loginOrigins: () => ['https://shop.example'], byKind: () => ok([]) }, tasks: { effort: () => 'low', reviewMode: () => 'off', testsMode: () => 'off', suggestMode: () => 'sure', ownCalls: () => false }, fleet: () => FLEET };
+  return { cwd: dir, config, store: { hasDoor: (name) => doors.includes(name), loginOrigins: () => ['https://shop.example'], byKind: () => ok([]) }, tasks: { effort: () => 'low', reviewMode: () => 'off', testsMode: () => 'off', suggestMode: () => 'on', ownCalls: () => false }, fleet: () => FLEET };
 };
 
 describe('settings.get — every setting the client does not hold, for its folder', () => {

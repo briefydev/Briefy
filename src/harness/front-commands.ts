@@ -56,7 +56,6 @@ import { log } from '../core/log.js';
 import { prTask } from './pr-open.js';
 import { scheduleCommand } from './every.js';
 import { folderKey, repoKey } from '../core/same-path.js';
-import { ledgerSaid } from './ledger-owner.js';
 import { studyText } from './room-study.js';
 import { revokeSaid, roomKeys } from './room-keys.js';
 import { taskRows } from '../memory/store.js';
@@ -317,8 +316,6 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   '/rename': (o, _front, rest) => renameSaid({ store: o.store, bus: o.bus }, rest),
   // Task row 123: the branch a task lands on when you merge it — kept with it, changed only here (`lands-on.ts`).
   '/into': (o, _front, rest) => intoSaid({ store: o.store, bus: o.bus, repo: o.cwd }, rest),
-  // Part D of the owner's 2026-10-17 goal: this folder's ledger, shown, struck and corrected (`ledger-owner.ts`).
-  '/ledger': (o, _front, rest) => ledgerSaid({ store: o.store, bus: o.bus, folder: folderKey(o.cwd, o.repo) }, rest),
   // `/remove` is the row menu's `remove from the crew` (`task.remove`), said in the chat (2026-10-28: g171 waited on
   // #2348 and no line could take it off the board — only ^A X in the client could).
   '/drop': (o, _front, rest) => dropTask(o, rest[0] ?? ''), '/remove': (o, _front, rest) => removeRow({ store: o.store, bus: o.bus, ...(o.tasks.roomClose === undefined ? {} : { close: o.tasks.roomClose }) }, (rest[0] ?? '').replace(/^#/u, '')),

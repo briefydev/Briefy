@@ -115,7 +115,7 @@ describe('the board tool (know)', () => {
   });
 
   it('is the first tool the front is handed, before the files', () => {
-    expect(tools().list().map((t) => t.name)).toEqual(['board', 'act', 'git', 'delegate', 'remember', 'recall', 'ask_user', 'read_file', 'search', 'list_files', 'edit_file', 'browser', 'github', 'device', 'shell', 'suggest_next', 'record_ledger']);
+    expect(tools().list().map((t) => t.name)).toEqual(['board', 'act', 'git', 'delegate', 'remember', 'recall', 'ask_user', 'read_file', 'search', 'list_files', 'edit_file', 'browser', 'github', 'device', 'shell']);
   });
 });
 

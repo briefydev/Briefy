@@ -129,7 +129,7 @@ const eventSchema = z.discriminatedUnion('type', [
   /** **The lines waiting for the conversation's turn, now** (front-door E2): on 2026-10-27 13 lines sat behind one chat turn
    *  for 26 min and no screen said so. The whole list each time it changes, so a screen holds the newest; live only. */
   z.object({ type: z.literal('front.waiting'), lines: z.array(waitingLine) }),
-  z.object({ type: z.literal('tool.called'), turnId: z.string(), callId: z.string(), name: z.string(), input: z.unknown(), /** A turn's own bookkeeping (`ToolDef.recordOnly`: the ledger, the next-line guess): the chat draws no row for it. */ record: z.literal(true).optional() }),
+  z.object({ type: z.literal('tool.called'), turnId: z.string(), callId: z.string(), name: z.string(), input: z.unknown(), /** A turn's own bookkeeping call (the old ledger and next-line guess, on rows stored before 2026-12-13): the chat draws no row for it (`ui/said-once.ts`). */ record: z.literal(true).optional() }),
   z.object({ type: z.literal('tool.result'), turnId: z.string(), callId: z.string(), name: z.string(), output: z.unknown(), ms: z.number(), /** As its call's. */ record: z.literal(true).optional() }),
   /** **A long call's own step, as it goes** (task row 100): a browser goal's — `open /search · type "evals"` — said under
    *  the call's row until its result takes that place. Live only, like the status row's words. */
@@ -159,15 +159,10 @@ const eventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('chat.cleared') }),
   /** …and back to `from` (`^Z` after leaving): the conversation reads from that seq again — 0 is its first line. */
   z.object({ type: z.literal('chat.restored'), from: z.number() }),
-  /** **What the conversation decided, kept every turn** (the owner, 2026-10-17: "I want briefy to manage its chat
-   *  smarter than you"): one item of the folder's ledger (`harness/ledger.ts`) — an owner's decision or answer in the
-   *  owner's own words, a thing Briefy said it would do, or a fact the owner stated. Its own seq is its id, its `at`
-   *  the date; `turn` is the seq of the turn it was said in. `ref` names the task or goal a commitment is, so the
-   *  item is settled when that lands. It starts open; nothing in it is ever a rule. `owner` is the owner's own
-   *  correction of an item in words (`/ledger correct`, `harness/ledger-owner.ts`). */
+  /** **The chat's old ledger** (2026-10-17 to 2026-12-13): one item a turn kept — a decision, a promise or a fact — and
+   *  below, its settling. Nothing writes or reads either now: the conversation is the CLI's own, and a standing rule is
+   *  kept with `remember`. Both stay in the schema so the rows a store already holds still parse. */
   z.object({ type: z.literal('ledger.noted'), kind: z.enum(['decision', 'commitment', 'fact']), words: z.string(), about: z.string().default(''), turn: z.number(), from: z.enum(['card', 'approval', 'command', 'task', 'goal', 'chat', 'owner']), ref: z.string().default('') }),
-  /** …and settled: done, dropped, struck by the owner (`/ledger strike`), or superseded by the later item `by` names
-   *  (its seq). */
   z.object({ type: z.literal('ledger.marked'), item: z.number(), status: z.enum(['done', 'dropped', 'struck', 'superseded']), by: z.number().nullable().default(null) }),
   z.object({ type: z.literal('task.created'), acceptedPart: acceptedPartRef.optional(), taskId: z.string(), brief: z.string(), /** The line the person typed, whole, where this task was filed from one and its brief is another's words: the chat's (`tools/delegate.ts`). Absent where the brief is the typed line itself, or nobody typed one. What its worker and its reviewer read as the owner's (`harness/answers.ts filedWord`). */ owner: z.string().optional(), /** What the line compiled to, before anything runs — the S1 block (§4a). Absent for a task another process filed. */ compiled: z.object({ task: z.string(), constraints: z.array(z.string()), doneWhen: z.array(z.string()), mode: z.string() }).nullable().default(null), /** The files the plan says it will touch (S205): its diff pane names them until the first change. Absent where no plan named any. */ files: z.array(z.string()).optional(), /** Reviewer sessions retain their branch and writer exclusion across restart, without a task-row migration. */ start: z.object({ from: z.string().optional(), against: z.string().optional() }).optional(), /** The task a review reviews, said at its filing as `board.list` says it, so a queued review row knows it is one. */ reviewOf: z.string().optional(), /** The line you sent that filed it (`delegated.ts Said.line`): what `^Z` takes back whole. */ line: sentLine.optional() }),
   /** A folder became a repo, on the developer's word at the card (§27.1 row 1.33). Everything that read
@@ -239,13 +234,13 @@ const eventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('shadow.compared'), taskId: z.string(), question: z.string(), owner: z.string(), supervisor: z.string(), verdict: z.enum(['agreed', 'differed', 'unclear']), rules: z.string().default('') }),
   z.object({ type: z.literal('front.selected'), candidate: z.string(), reason: z.string() }),
   /** The front's thread held `held` tokens, past `FRONT.threadTokens`, and was restarted with its newest `carried`
-   *  turns in its first message — a worker's checkpoint, never a compaction (T67 row 3) — after the open ledger's
-   *  `decisions`, `facts` and `asks` (the promises Briefy made), all inside `FRONT.carryTokens`. */
+   *  turns in its first message — a worker's checkpoint, never a compaction (T67 row 3) — inside `FRONT.carryTokens`.
+   *  `decisions`, `facts` and `asks` counted the old ledger's open items it carried: 0 on every row since 2026-12-13. */
   z.object({ type: z.literal('front.restarted'), candidate: z.string(), held: z.number(), carried: z.number(), decisions: z.number().default(0), facts: z.number().default(0), asks: z.number().default(0) }),
-  /** **Your next line, guessed** (task row 96): drawn dim in the empty composer under the answer to `turnId`, Tab takes
-   *  it, Enter sends it — gone once anything is typed or a newer turn starts. `sure`: it passed the gate meant to be
-   *  right when shown (`harness/suggest.ts`); false is the model's plain guess, shown only on `/suggest every`. */
-  z.object({ type: z.literal('front.suggested'), turnId: z.string(), line: z.string(), sure: z.boolean() }),
+  /** **Your next line, guessed** (task row 96): the chat model's own guess, where its CLI makes one after a turn
+   *  (`front-session.ts guessed`), drawn dim in the empty composer under the answer to `turnId`; Tab takes it, Enter
+   *  sends it — gone once anything is typed or a newer turn starts. */
+  z.object({ type: z.literal('front.suggested'), turnId: z.string(), line: z.string() }),
   /** Every sign-in was asked what it offers and answered (2026-09-16): the picker's list may have grown, so an
    *  open client reads `front.list` again rather than showing the list it connected with (R29). The daemon's,
    *  not a repo's — one machine has one set of logins — so it reaches every client. `models` is the count

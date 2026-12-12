@@ -21,8 +21,7 @@ import { forbidHook } from '../workers/claude-stream.js';
 import { deltaIn, linesIn } from './calling.js';
 import { ownCallOf, shownOf } from './claude-calls.js';
 import { CHECKED_WAIT_S, doneChecked } from './claude-checked.js';
-import { recordEnd } from './record-end.js';
-import { OWN_DOES, type ManagedTool, type OwnDoor } from './types.js';
+import { OWN_DOES, type OwnDoor } from './types.js';
 
 /** The CLI's own tools the chat holds, by name, never its preset: a tool a newer CLI adds is not the chat's until it
  *  is read here (R23). Left out: its agents (`Task`; the chat hands work to a worker), its question card (Briefy's
@@ -164,10 +163,9 @@ const heardFrom = (own: OwnDoor, calls: Calls) => (m: SDKMessage): void => {
  *  not on its result alone (the review of #592: a reply written before an Esc let the next turn end with none). */
 export type Harness = { readonly options: Partial<Options>; readonly heard: (m: SDKMessage) => void; readonly hosts: (tool: string) => boolean; readonly began?: () => void };
 
-export const wholeHarness = (own: OwnDoor, prefix: string, cwd: string, tools: readonly ManagedTool[] = []): Harness => {
+export const wholeHarness = (own: OwnDoor, prefix: string, cwd: string): Harness => {
   const calls: Calls = { written: new Map(), shown: new Set(), cwd };
   const checked = doneChecked(own, cwd);
-  const ending = recordEnd(new Set(tools.filter((t) => t.recordOnly === true).map((t) => t.name)), checked.beforeEnd);
   const ownHeard = heardFrom(own, calls);
   return {
     options: {
@@ -177,10 +175,10 @@ export const wholeHarness = (own: OwnDoor, prefix: string, cwd: string, tools: r
       settingSources: ['user'],
       strictMcpConfig: false,
       canUseTool: gate(own),
-      hooks: { PreToolUse: [{ hooks: [forbidHook({ forbid: (tool, input) => own.forbid(tool, input, ownCallOf(tool, isObject(input) ? input : {})) }), seenHook(own, calls)] }], PostToolUse: [{ hooks: [measuredHook(own), ending.hook], timeout: CHECKED_WAIT_S }], Stop: [{ hooks: [checked.stop], timeout: CHECKED_WAIT_S }] },
+      hooks: { PreToolUse: [{ hooks: [forbidHook({ forbid: (tool, input) => own.forbid(tool, input, ownCallOf(tool, isObject(input) ? input : {})) }), seenHook(own, calls)] }], PostToolUse: [{ hooks: [measuredHook(own)] }], Stop: [{ hooks: [checked.stop], timeout: CHECKED_WAIT_S }] },
     },
-    heard: (m) => { checked.heard(m); ownHeard(m); ending.heard(m); },
-    began: () => { checked.began(); ending.began(); },
+    heard: (m) => { checked.heard(m); ownHeard(m); },
+    began: () => { checked.began(); },
     hosts: (tool) => !OWN_DOES.has(tool),
   };
 };

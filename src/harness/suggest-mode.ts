@@ -1,22 +1,19 @@
-// **Your next line, guessed — and how much of it you see** (task row 96, the owner 2026-10-08: "suggestions in briefy
-// chat … 99% always correct" → "ship both, honest gate"). One word, `/suggest`, kept in the config: `sure` — Briefy's
-// own guess on every chat model, shown only when it says it is sure and you have not been ignoring it (the default);
-// `every` — every guess: the chat model's own where its path makes one, else Briefy's, the way the reference CLI shows
-// its own; `off` — none.
-export const SUGGEST_MODES = ['sure', 'every', 'off'] as const;
+// **Your next line, guessed — and whether you see it** (task row 96). The guess is the chat model's own: its CLI makes
+// one after a turn (`front-session.ts guessed`), and Briefy makes none of its own. One word, `/suggest`, kept in the
+// config: `on` shows it (the default), `off` shows none. A word an older build kept (`sure`, `every`) reads as `on`.
+export const SUGGEST_MODES = ['on', 'off'] as const;
 export type SuggestMode = (typeof SUGGEST_MODES)[number];
-export const DEFAULT_SUGGEST: SuggestMode = 'sure';
+export const DEFAULT_SUGGEST: SuggestMode = 'on';
 
 /** A word the setting knows, or null. */
 export const asSuggestMode = (word: string): SuggestMode | null => SUGGEST_MODES.find((m) => m === word.trim().toLowerCase()) ?? null;
 
-/** The kept word as the mode in force: a missing word, or one a newer build wrote, reads as the default. */
+/** The kept word as the mode in force: a missing word, or one another build wrote, reads as the default. */
 export const suggestModeOf = (kept: string | undefined): SuggestMode => asSuggestMode(kept ?? '') ?? DEFAULT_SUGGEST;
 
 /** What each word buys, in the one spelling `/suggest` and the settings dialog both say (R7). */
 export const SUGGEST_SAID: Readonly<Record<SuggestMode, string>> = {
-  sure: 'only when it is likely right · about 1 answer in 25',
-  every: 'after every answer, whenever the chat model makes a guess',
+  on: 'the chat model’s own guess after an answer, where it makes one',
   off: 'no suggestions',
 };
 

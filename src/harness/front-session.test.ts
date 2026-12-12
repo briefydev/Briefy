@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { asStamped, createBus, type Stamped } from '../core/events.js';
 import { err, ok } from '../core/result.js';
 import { cancellationSignal, createCancellation } from '../core/abort.js';
-import { localDate } from '../core/time.js';
 import { openStore } from '../memory/store.js';
 import type { Candidate } from '../providers/index.js';
 import { KEYS } from '../providers/keys.js';
@@ -16,8 +15,6 @@ import { managedDoor, modelTurn, readied, resumed, settled, type Session, type T
 import type { SuggestMode } from './suggest-mode.js';
 import { noTasks } from './fixture.js';
 import { spokenAnswer } from './front-wake.js';
-import { ledgerSaid } from './ledger-owner.js';
-import { notedDecision } from './turn-fixture.js';
 
 const LAPSED = 'Failed to authenticate: OAuth session expired and could not be refreshed';
 const TURN: Turn = { turnId: 't1', kind: 'chat', input: 'hi', signal: new AbortController().signal };
@@ -414,7 +411,6 @@ const nextOpening = async (s: Session, sent: readonly string[], size: { now: num
 
 // Part B of the owner's 2026-10-17 goal: the restart kept 6 turns cut to 300 characters a side and nothing else.
 describe('a restarted thread', () => {
-  const noted = (seq: number, kind: 'decision' | 'fact' | 'commitment', words: string, at = seq): Stamped => asStamped({ type: 'ledger.noted', kind, words, about: '', turn: 1, from: 'chat', ref: '' }, { seq, at });
   /** A session whose next turn says its thread is full, so it restarts after it; `sent` is what each turn sent. */
   const restarting = (): { readonly s: Session; readonly seen: Stamped[]; readonly sent: string[]; readonly size: { now: number } } => {
     const sent: string[] = [];
@@ -422,32 +418,14 @@ describe('a restarted thread', () => {
     return { ...session(candidate('plan-a:model-a', () => sized(sent, size))), sent, size };
   };
 
-  it('is handed the whole open ledger and the newest turn whole, and says what it carried', async () => {
+  it('is handed the newest turn whole, and says what it carried', async () => {
     const { s, seen, sent, size } = restarting();
-    [noted(1, 'decision', 'ship the parser on Friday'), noted(2, 'fact', 'the CI runs on Linux only'), noted(3, 'commitment', 'I will write the release notes'), noted(4, 'decision', 'use tabs'), asStamped({ type: 'ledger.marked', item: 4, status: 'done', by: null }, { seq: 5 })].forEach((e) => s.o.store.appendEvent(e));
     const long = `${'the parser lives in src/parse.ts and reads every file once; '.repeat(8)}END`;
     await modelTurn(s, typed(long));
-    expect(seen.find((e) => e.type === 'front.restarted')).toMatchObject({ carried: 1, decisions: 1, facts: 1, asks: 1 });
+    expect(seen.find((e) => e.type === 'front.restarted')).toMatchObject({ carried: 1, decisions: 0, facts: 0, asks: 0 });
     const opening = await nextOpening(s, sent, size);
     expect(opening).toContain(`- asked: ${long}\n`);
-    expect(opening).toContain(`- decision, ${localDate(1)}: ship the parser on Friday\n- fact, ${localDate(2)}: the CI runs on Linux only\n- you said you would, ${localDate(3)}: I will write the release notes\n`);
-    expect(opening).not.toContain('use tabs');
-  });
-
-  // E170: a thread asked about a decision after a restart had its words and nothing else — no day, and nothing to say
-  // that the one it replaced no longer stands.
-  it('carries the day each item was said, and what a decision took the place of', async () => {
-    const { s, sent, size } = restarting();
-    const day = (n: number): number => new Date(2026, 9, n, 12).getTime();
-    [
-      noted(1, 'decision', 'use sqlite', day(3)),
-      noted(2, 'decision', 'use postgres', day(9)),
-      asStamped({ type: 'ledger.marked', item: 1, status: 'superseded', by: 2 }, { seq: 3, at: day(9) }),
-    ].forEach((e) => s.o.store.appendEvent(e));
-    await modelTurn(s, typed('which database?'));
-    const opening = await nextOpening(s, sent, size);
-    expect(opening).toContain('\n- decision, 2026-10-09: use postgres (supersedes, from 2026-10-03: use sqlite)\n');
-    expect(opening).not.toMatch(/^- decision, 2026-10-03/mu);
+    expect(opening).not.toContain('decided');
   });
 
   it('keeps the newest turns inside its budget, newest first, and drops the oldest', async () => {
@@ -465,26 +443,6 @@ describe('a restarted thread', () => {
     expect(opening).not.toContain('- asked: oldest');
     expect(Math.round(opening.length / 4)).toBeLessThanOrEqual(FRONT.carryTokens + 200);
     expect(seen.find((e) => e.type === 'front.restarted')).toMatchObject({ carried: 2, decisions: 0, facts: 0, asks: 0 });
-  });
-
-  // The review of task #705: a filed task's promise is its whole brief, and a few of them took all of the budget.
-  it('quotes each item short and keeps room for the turns when the ledger outgrows its share', async () => {
-    const { s, seen, sent, size } = restarting();
-    const decisions = Array.from({ length: 100 }, (_, n) => noted(n + 1, 'decision', `decision ${String(n)} ${'z'.repeat(190)}`));
-    const briefs = [101, 102].map((seq) => noted(seq, 'commitment', `brief ${String(seq)} ${'w'.repeat(FRONT.carryTokens * 5)}`));
-    [...decisions, ...briefs].forEach((e) => s.o.store.appendEvent(e));
-    await modelTurn(s, typed('where is the parser?'));
-    const restarted = seen.find((e) => e.type === 'front.restarted');
-    expect(restarted).toMatchObject({ carried: 1, asks: 2 });
-    const kept = restarted?.type === 'front.restarted' ? restarted.decisions : 0;
-    expect(kept).toBeGreaterThan(0);
-    expect(kept).toBeLessThan(100);
-    const opening = await nextOpening(s, sent, size);
-    expect(opening).toContain('- asked: where is the parser?\n');
-    expect(opening).toContain('decision 99 z');
-    expect(opening).not.toContain('decision 0 z');
-    expect(opening).not.toContain('w'.repeat(400));
-    expect(Math.round(opening.length / 4)).toBeLessThanOrEqual(FRONT.carryTokens + 200);
   });
 });
 
@@ -513,19 +471,19 @@ describe('a front booted on turns it had before', () => {
 });
 
 describe('the path’s own guess at your next line (task row 96)', () => {
-  it('is said for the newest turn on the session, on `/suggest every` and on nothing else', async () => {
+  it('is said for the newest turn on the session, unless `/suggest off`', async () => {
     let hear: (line: string) => void = () => undefined;
     const guessing: Provider = { ...threaded('Done. Push it?'), hears: (listener) => { hear = listener; } };
-    const mode: { now: SuggestMode } = { now: 'every' };
+    const mode: { now: SuggestMode } = { now: 'on' };
     const { s, seen } = session(candidate('plan-a:model-a', () => guessing), { ...noTasks, suggestMode: () => mode.now });
     readied(s);
     hear('before any turn');
     await modelTurn(s, typed('add a retry'));
-    mode.now = 'sure';
-    hear('not on sure');
-    mode.now = 'every';
+    mode.now = 'off';
+    hear('not when off');
+    mode.now = 'on';
     hear('push it');
-    expect(seen.filter((e) => e.type === 'front.suggested')).toEqual([expect.objectContaining({ turnId: 't', line: 'push it', sure: false })]);
+    expect(seen.filter((e) => e.type === 'front.suggested')).toEqual([expect.objectContaining({ turnId: 't', line: 'push it' })]);
   });
 });
 
@@ -536,49 +494,5 @@ describe('the front chat’s ledger row', () => {
     expect((await modelTurn(s, typed('hi'))).ok).toBe(true);
     const rows = s.o.store.usage({});
     expect(rows.ok && rows.value.map((r) => [r.workerId, r.path, r.model])).toEqual([['front', 'plan-a:model-a', 'model-a']]);
-  });
-});
-
-// Part D of the owner's 2026-10-17 goal: `/ledger strike` and `/ledger correct` changed the rows, and the thread went
-// on reading what it had been told before.
-describe('the turn after the owner corrects the ledger', () => {
-  /** The day the bus stamps each row with, as the carry says it. */
-  const today = localDate(Date.now());
-  /** Three decisions noted, `before` run on the session, the owner strikes `use tabs` and corrects `use sqlite` to
-   *  `use postgres`, `after` runs, then two turns: what each thread's turns were sent, in order. */
-  const corrected = async (before: (s: Session) => Promise<unknown>, after: (s: Session) => void): Promise<readonly string[]> => {
-    const sent: string[] = [];
-    const { s } = session(candidate('plan-a:model-a', () => threaded('noted', sent)));
-    s.o.bus.subscribe((e) => s.o.store.appendEvent(e));
-    const noted = (words: string): number => notedDecision(s.o, words);
-    const db = noted('use sqlite');
-    noted('the CI runs on Linux only');
-    const tabs = noted('use tabs');
-    await before(s);
-    const owner = { store: s.o.store, bus: s.o.bus, folder: '' };
-    expect(ledgerSaid(owner, ['strike', String(tabs)]).ok).toBe(true);
-    expect(ledgerSaid(owner, ['correct', String(db), 'use', 'postgres']).ok).toBe(true);
-    after(s);
-    await modelTurn(s, typed('which database?'));
-    await modelTurn(s, typed('and now?'));
-    return sent;
-  };
-
-  it('reads the corrected open ledger once, with what was struck or superseded said to no longer stand', async () => {
-    const sent = await corrected((s) => modelTurn(s, typed('hello')), () => undefined);
-    expect(sent[0]).toBe('hello');
-    expect(sent[1]).toBe(
-      `The owner corrected this conversation’s ledger; this stands over anything said before it:\n- was: decision: use sqlite\n  now: use postgres\n- struck, it no longer stands: decision: use tabs\nWhat it holds open now, oldest first:\n- decision, ${today}: the CI runs on Linux only\n- decision, ${today}: use postgres (supersedes, from ${today}: use sqlite)\n\nwhich database?`,
-    );
-    expect(sent[2]).toBe('and now?');
-  });
-
-  // The review of task #707: a restart hands the fresh thread the ledger as corrected, so the edits made before it are
-  // not told again on top of it.
-  it('reads the corrected ledger once after a restart, in the carry and not again as the owner’s edits', async () => {
-    // A daemon booted after the edits: nothing told yet on this session, and its first thread carries the ledger.
-    const sent = await corrected(() => Promise.resolve(), resumed);
-    expect(sent[0]).toBe(`This conversation was restarted in a new session.\nWhat this conversation decided and holds open, oldest first:\n- decision, ${today}: the CI runs on Linux only\n- decision, ${today}: use postgres (supersedes, from ${today}: use sqlite)\n\nwhich database?`);
-    expect(sent[1]).toBe('and now?');
   });
 });

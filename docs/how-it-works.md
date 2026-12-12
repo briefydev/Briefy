@@ -1281,17 +1281,13 @@ When you open a CLI yourself, more of it is yours:
   wrote the session, one whose sessions Briefy can reopen (both Codex routes and the other vendor's CLI), and the same checkout.
   The context must also be under the 60% / 200k line above; anything else starts a fresh session
   from the checkpoint. The worker's start line says `reopened its session`, or `fresh session:` and why.
-- **The chat keeps a ledger.** After every turn, each folder's conversation keeps what it decided: your decisions and
-  answers in your own words, the facts you stated, what Briefy said it would do (open until it is done or dropped), each
-  with its date and turn, and an item a later one replaced marked as superseded by it. Card answers, commands that act,
-  filed tasks and already planned work cost no call; with own calls on (the default) the chat model records a chat line's
-  items in its own turn, and with them off the line gets one call on the cheapest model. Either way a fixed daily budget
-  holds, and only words found as you said them are kept. Nothing in it becomes a rule. `/ledger` shows it.
-- **A restart keeps what was said.** A new chat thread is handed the open ledger first — each item dated, and a
-  decision that replaced another names the old words and their date — then the newest turns whole, inside 8k tokens
-  (the ledger takes at most half). The chat says so in one line: `new thread · the old one held 121k · carried 7
-  decisions, 2 open asks, the last 6 turns`. Asked what was said, the chat recalls every word said in this repo's
-  chat, by words or by date, and quotes it with its date and turn.
+- **The chat keeps no ledger of its own.** A chat turn is one model request: Briefy adds no record-keeping call after
+  the answer and no call beside it. The conversation is the chat CLI's own, with its own memory as your settings have
+  it; a standing rule is kept with `remember`, and the repo's AGENTS.md holds what every agent should know.
+- **A restart keeps what was said.** A new chat thread is handed the old thread's account of itself and the newest
+  turns whole, inside 8k tokens. The chat says so in one line: `new thread · the old one held 121k · carried the last 6
+  turns`. Asked what was said, the chat recalls every word said in this repo's chat, by words or by date, and quotes it
+  with its date and turn.
 - **Memory is SQLite with full-text search**, one file, one writer (the curator). It keeps where every fact came from.
   The task store maintains board rows, repository counts and placement outcomes as tasks are written, moved or
   removed, so reading them does not rescan historical task bodies. It rebuilds that state when the store opens,

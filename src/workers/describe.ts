@@ -263,7 +263,7 @@ export const isReport = (name: string): boolean => name === 'report' || name.toL
  *  read by a worker, a question by the owner, a note by memory: what comes of them is judged when it acts — a worker's
  *  write at its own hook, in its jail. The tools the registry marks so (`tools/types.ts message`), by name, bare or
  *  through the door that hosts them (`mcp__briefy__…`). */
-const MESSAGES: ReadonlySet<string> = new Set(['record_ledger', 'suggest_next', 'delegate', 'ask_user', 'remember', 'recall']);
+const MESSAGES: ReadonlySet<string> = new Set(['delegate', 'ask_user', 'remember', 'recall']);
 export const saysOnly = (name: string): boolean => MESSAGES.has(name.replace(/^mcp__[\w-]+__/u, ''));
 
 export const targetOf = (input: unknown): string => inWorktree((namedIn(input)[0] ?? '').replace(/\s+/gu, ' '));

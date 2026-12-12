@@ -20,7 +20,6 @@ import { chosenFirst, rungsOf, type Bill, type Rung } from './ladder.js';
 import { goalDoors, isGoalId, OWN_CALLS_ROUTED } from './goal-doors.js';
 import { createAsides, pooled } from './aside.js';
 import type { Billing } from '../providers/types.js';
-import { recordedTurn } from '../tools/registry.js';
 import type { ToolContext } from '../tools/types.js';
 import type { Once, Zoom } from './answerer.js';
 import { ownAnswer } from './ask.js';
@@ -305,13 +304,15 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
     const ended = turnId;
     // The turn's scratch folder goes with it (`turn-scratch.ts`).
     const finish = (): void => { stop.abort(); toolStop = null; turnParent = undefined; asking.withdraw(turnKey(turnId)); inFlight = null; void endTurn(o.cwd, ended); };
-    return recordedTurn({ ...o, enabled: ownCalls, tooled: session.provider.toolMode !== 'none' }, t, async (next, { recording }) => {
-      const attempted = await tryCatch(() => modelTurn(session, next));
-      const cancelled = next.signal.aborted;
-      // Without recording, tools and cards end before recovery, which gets its original fresh signal.
-      if (!recording) finish();
-      return settled(session, available(), recording ? next : { ...next, signal: new AbortController().signal }, { attempted, cancelled, held: held() });
-    }).finally(() => { if (toolStop === stop) finish(); });
+    // With own calls on a tooled path, tools and cards live on through a recovery on a fresh session and end with it;
+    // elsewhere they end before recovery, which gets a fresh signal of its own.
+    const keeps = ownCalls && session.provider.toolMode !== 'none';
+    try {
+      const attempted = await tryCatch(() => modelTurn(session, t));
+      const cancelled = t.signal.aborted;
+      if (!keeps) finish();
+      return await settled(session, available(), keeps ? t : { ...t, signal: new AbortController().signal }, { attempted, cancelled, held: held() });
+    } finally { if (toolStop === stop) finish(); }
   };
   /** A new turn: its id, whose it is, the line it answers and where it was typed — set together (row 1). */
   const begin = (kind: TurnKind, line: string, door: Door, by: { readonly owner?: string | undefined; readonly from?: string | undefined } = {}): void => {

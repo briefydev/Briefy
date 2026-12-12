@@ -355,7 +355,7 @@ const DEMO_VIEW: SettingsView = {
   effort: 'medium',
   review: 'on',
   tests: 'off',
-  suggest: 'sure',
+  suggest: 'on',
   prReviews: false,
   publishing: 'ask',
   ownCallsInWorkers: true,

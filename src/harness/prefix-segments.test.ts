@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { typedRule } from '../memory/fixture.js';
 import { openStore } from '../memory/store.js';
 import { fixtureRepo, tempDir } from '../workers/fixture.js';
-import { AFTER_RECORDING, FEATURES, notesChanged, segments, TURN_RECORDING } from './prefix-segments.js';
+import { FEATURES, notesChanged, segments } from './prefix-segments.js';
 import { KILL } from '../core/budgets.js';
 import { KEPT_DAYS } from '../core/made.js';
 import { untested } from '../evals/e167/cases.js';
@@ -122,19 +122,10 @@ describe('the front prefix', () => {
     expect([ownWords('the imports still name the renamed .js files, so point them at the .ts ones', line), ownWords('Fix the .js imports to .ts', line)]).toEqual([true, false]);
   });
 
-  // 2026-11-29: the whole record-keeping instruction rode in front of the user's line on every turn, and the chat on
-  // Opus 5.5 answered a hard question with only "I have nothing to record from this turn" in 3 of 6 tries.
-  it('keeps record-keeping in the standing instructions, and puts only a one-line mark on a recording turn', async () => {
+  // The chat's record-keeping (until 2026-12-13): two bookkeeping calls after the answer, often a model request more.
+  it('says nothing of record-keeping: the chat keeps no ledger and guesses no next line of its own', async () => {
     const profile = segments(await tempDir(), store()).find((s) => s.name === 'profile')?.text ?? '';
-    expect(TURN_RECORDING).toBe('Turn recording is on.');
-    expect(profile.match(/A turn that opens with "Turn recording is on\." may end with two record-keeping calls\./gu)).toHaveLength(1);
-    expect(profile).toContain('They come after your reply to the line, never in place of it');
-    expect(profile).toContain('They see only the reply, never your thinking: an answer you only thought is not said.');
-    expect(profile).toContain('With nothing to keep, call neither, and say nothing about record-keeping: the reply never mentions it.');
-    // The final race, 2026-12-03: 11 of 14 recording calls kept the user's own request as a "decision", one request each.
-    expect(profile).toContain('record_ledger keeps only what a later turn must honour. A line asking for work is no decision, and work this turn finished is no commitment.');
-    expect(tools().list().find((t) => t.name === 'record_ledger')?.description).toContain('a choice, rule or fact about their work the user stated (decisions, facts), a promise of yours for later (commitments)');
-    expect(profile.endsWith('On a turn that does not open so, both tools are off.') || profile.includes('On a turn that does not open so, both tools are off.\nAbout the user:')).toBe(true);
+    expect(profile).not.toMatch(/record_ledger|suggest_next|record-keeping|Turn recording/u);
   });
 
   // The sixth walk, 2026-11-29: told only that checks run with no internet, the chat sent the owner to run npm install
@@ -214,7 +205,7 @@ describe('the front prefix', () => {
     expect(told).toContain('The project you are asked about is the user\'s, and it is not you.');
     // Past its own opening, every act of the system is the chat's: "your workers", "your store", "your own news".
     expect(told.slice(told.indexOf('The user types one line.'))).not.toMatch(/Briefy/u);
-    // Every other word the chat is told with the turn: how to record, what a recording call answers, each tool.
-    for (const text of [TURN_RECORDING, AFTER_RECORDING, ...tools().list().map((t) => t.description)]) expect(text).not.toMatch(/Briefy/u);
+    // Every other word the chat is told with the turn: each tool.
+    for (const text of tools().list().map((t) => t.description)) expect(text).not.toMatch(/Briefy/u);
   });
 });

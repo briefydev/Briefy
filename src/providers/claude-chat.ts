@@ -98,7 +98,7 @@ export const claudeBinaryCandidates = (ctx: CandidateContext): Candidate[] => {
   const row = { mark: '✳', effort: 'none', cacheMinTokens: null, quota: 'plan', priced: false, sealed: null, signIn: { command: 'claude', args: ['auth', 'login'] } } as const;
   const open = (model: string) => (): Provider => claudeChatProvider({
     ...ctx, planChat: UNSWITCHED, binary, model, effort: 'none', thinks: true,
-    ...(ctx.own === undefined ? {} : { harness: wholeHarness(ctx.own, ctx.prefix, ctx.cwd, ctx.tools) }),
+    ...(ctx.own === undefined ? {} : { harness: wholeHarness(ctx.own, ctx.prefix, ctx.cwd) }),
   });
   // **A row for each model its sign-in lists** (the owner, 2026-11-23: "i cant see claude models to select"; Codex's
   // rows named eight, this CLI's one named none). The same installed CLI on the same login, told `--model`

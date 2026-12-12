@@ -276,11 +276,9 @@ export type ToolDef<S extends z.ZodRawShape, O> = {
    *  Absent, `permission` stands for every call. */
   readonly permissionOf?: (input: z.output<z.ZodObject<S>>, place?: Pick<ToolContext, 'cwd'>) => Permission | Promise<Permission>;
   readonly cost: Cost;
-  /** Records turn extras without asking the model to read a result or continue. */
-  readonly recordOnly?: boolean;
-  /** **Its input is words for a reader** — a brief for a worker, a question for the owner, a note for memory, the
-   *  turn's bookkeeping: the call touches nothing those words name, so no rule reads them (decision 11;
-   *  `workers/describe.ts saysOnly`, which a test holds to this). A tool that only records is one. */
+  /** **Its input is words for a reader** — a brief for a worker, a question for the owner, a note for memory: the
+   *  call touches nothing those words name, so no rule reads them (decision 11; `workers/describe.ts saysOnly`, which
+   *  a test holds to this). */
   readonly message?: boolean;
   /** **The card's sentence for this call**, in words (the owner's run, 2026-09-26: the publish card read
    *  `act {"verb":"publish","id":"","text":"admin-dashboard-3"}`). Absent, the tool's name and its input. */
@@ -310,8 +308,6 @@ export type Tool = {
   readonly shape: z.ZodRawShape;
   readonly permission: Permission;
   readonly cost: Cost;
-  /** A final batch consisting only of these calls needs no model continuation. */
-  readonly recordOnly?: boolean;
   /** Its input is words for a reader, never read by a rule (`ToolDef.message`). */
   readonly message: boolean;
   /** What this call needs: the input read, or `permission` where the tool is one thing for every call. An input
@@ -364,8 +360,7 @@ export const defineTool = <S extends z.ZodRawShape, O>(def: ToolDef<S, O>): Tool
     return parsed?.success === true && def.permissionOf !== undefined ? def.permissionOf(parsed.data, place) : def.permission;
   },
   cost: def.cost,
-  recordOnly: def.recordOnly ?? false,
-  message: def.message ?? def.recordOnly ?? false,
+  message: def.message ?? false,
   askedOf: (raw, place) => {
     const parsed = def.asked === undefined ? null : def.schema.safeParse(raw);
     return parsed?.success === true && def.asked !== undefined ? def.asked(parsed.data, place) : calledAs(def.name, raw);

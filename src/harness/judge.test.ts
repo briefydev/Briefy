@@ -8,6 +8,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { saysOnly } from '../workers/describe.js';
 import { tools } from '../tools/index.js';
+import { toolCtx } from '../tools/fixture.js';
 import { captureOwnPermission, checkOwnPermission, classifierOn, judgeOf, letThrough, mayBriefy, ownAct, releaseHolds, rulingOn, verdictFor } from './judge.js';
 import { ownCallsInWorkers } from '../core/config.js';
 import { err, ok } from '../core/result.js';
@@ -46,15 +47,12 @@ describe('permission classification with worker calls', () => {
 describe('one table, two kinds of caller (P11)', () => {
   const rules = table(...OWNER);
 
-  // Two walks, 2026-11-28, with `never change package.json` kept. First the chat's own ledger entry — the owner's
-  // words, quoted — was refused under it. Then a brief telling a worker to leave that file alone was refused as a
-  // change to it, and so was the card asking the owner which one holds.
-  it('judges an act and never a message: a brief, a question, a note or the turn’s bookkeeping only say words', () => {
+  // Two walks, 2026-11-28, with `never change package.json` kept: a brief telling a worker to leave that file alone was
+  // refused as a change to it, and so was the card asking the owner which one holds.
+  it('judges an act and never a message: a brief, a question or a note only say words', () => {
     const kept = table('never change package.json');
     const ruled = (tool: string, input: unknown): string => rulingOn(kept, { tool, input }).kind;
-    const quoted = { decisions: [{ words: 'bump the version in package.json to 0.2.0' }] };
     expect([ruled('Edit', { file_path: 'package.json' }), ruled('Bash', { command: 'npm version minor && git add package.json' })]).toEqual(['deny', 'deny']);
-    expect([ruled('record_ledger', quoted), ruled('mcp__briefy__record_ledger', quoted), ruled('mcp__briefy__suggest_next', { line: 'change package.json' })]).toEqual(['allow', 'allow', 'allow']);
     const brief = { task: 'Add a --json flag to list. Limits: do not change package.json; change only src/cli.ts' };
     expect([ruled('delegate', brief), ruled('mcp__briefy__delegate', brief)]).toEqual(['allow', 'allow']);
     expect(ruled('mcp__briefy__ask_user', { question: 'Your rule forbids a change to package.json. Lift it for this bump?' })).toBe('allow');
@@ -92,7 +90,7 @@ describe('one table, two kinds of caller (P11)', () => {
     const all = tools().list();
     const names = (of: typeof all): readonly string[] => of.map((t) => t.name).toSorted();
     expect(names(all.filter((t) => saysOnly(t.name)))).toEqual(names(all.filter((t) => t.message)));
-    expect(names(all.filter((t) => t.message))).toEqual(['ask_user', 'delegate', 'recall', 'record_ledger', 'remember', 'suggest_next']);
+    expect(names(all.filter((t) => t.message))).toEqual(['ask_user', 'delegate', 'recall', 'remember']);
     expect(names(all.filter((t) => !t.message))).toEqual(['act', 'board', 'browser', 'device', 'edit_file', 'git', 'github', 'list_files', 'read_file', 'search', 'shell']);
   });
 
@@ -203,6 +201,19 @@ const seeded = (...rules: readonly string[]): Store => {
   for (const text of rules) curator.propose({ text, kind: 'rule', tags: [], source: 'turn:t1' });
   return store;
 };
+
+// The chat's own ledger is gone (2026-12-13): the conversation is the CLI's, and a standing rule still reaches the one
+// table the judge reads through `remember`.
+describe('a standing rule kept with remember', () => {
+  it('still makes the judge refuse the act it forbids and ask before the act it asks about', async () => {
+    const ctx = toolCtx('/repo');
+    for (const text of ['never deploy to cloudflare', "don't merge to main without my permission"]) expect((await tools().call('remember', { text, kind: 'rule' }, ctx)).ok).toBe(true);
+    const judge = judgeOf(ctx.store);
+    expect(judge({ tool: 'Bash', input: { command: 'deploy to cloudflare now' } }).kind).toBe('deny');
+    expect(judge({ tool: 'Bash', input: { command: 'git merge --no-ff feature into main' } }).kind).toBe('ask');
+    expect(judge({ tool: 'Bash', input: { command: 'npm test' } }).kind).toBe('allow');
+  });
+});
 
 describe('a rule kept for one repo binds there alone (row 53)', () => {
   // The judge lists the rules through the repo's own view of the store (`store-repo.ts`). Listed for every repo, a rule

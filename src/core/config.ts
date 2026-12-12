@@ -37,9 +37,9 @@ const schema = z.object({
   /** Whether a tester writes failing tests before a worker builds (task row 60, `harness/tests-mode.ts`): `off`,
    *  `auto` (large tasks) or `on`. A word, as `review` is: one this build does not know reads as the default, off. */
   tests: z.string().default('off'),
-  /** How much of the guess at your next line the composer shows (task row 96, `harness/suggest-mode.ts`): `sure`,
-   *  `every` or `off`. A word, as `tests` is: one this build does not know reads as the default, sure. */
-  suggest: z.string().default('sure'),
+  /** Whether the composer shows the chat model's guess at your next line (task row 96, `harness/suggest-mode.ts`): `on`
+   *  or `off`. A word, as `tests` is: one this build does not know (an older `sure` or `every`) reads as the default, on. */
+  suggest: z.string().default('on'),
   /** Bone or Paper (M17 17.0): what every client of this daemon paints in. A word, so an older build reads a newer file. */
   theme: z.string().default(DEFAULT_THEME),
   /** How a worker's state is marked — `dots` or `symbols` (`core/theme.ts marksOf`) — set by `/marks` or the settings
