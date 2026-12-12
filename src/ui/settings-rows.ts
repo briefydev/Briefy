@@ -112,6 +112,14 @@ const COUNT = /^\d{0,2}$/u;
 const wholeUpTo = (typed: string, most: number | undefined): boolean => /^\d+$/u.test(typed) && Number(typed) >= 1 && Number(typed) <= (most ?? 0);
 const STARTS = 'applies when the next task starts';
 
+/** What both task counts share: the count, the keys that type it, and the rule it is kept as, up to `most`. `#` makes
+ *  it a rule: bare, the router reads "run at most 3 workers" as a question for a model (checked 2026-10-01). */
+const counted = (id: 'here' | 'workers', most: (s: SettingsInput) => number | undefined, where: string): Pick<TypedRow, 'shown' | 'fits' | 'rule'> => ({
+  shown: (s) => (s.view === null ? WAITING : { text: String(s.view.limits[id]), tone: 'plain' }),
+  fits: (t) => COUNT.test(t),
+  rule: (n, s) => (wholeUpTo(n, most(s)) ? `# run at most ${n} workers ${where}` : null),
+});
+
 const tasksHere: TypedRow = {
   kind: 'typed',
   id: 'here',
@@ -120,10 +128,7 @@ const tasksHere: TypedRow = {
   applies: `Default: ${String(DEFAULT_LIMITS.here)} · ${STARTS}`,
   details: 'Kept as a rule for this project: /memory lists it and /forget removes it. A project’s .briefy.json limits override it.',
   unit: '',
-  shown: (s) => (s.view === null ? WAITING : { text: String(s.view.limits.here), tone: 'plain' }),
-  fits: (t) => COUNT.test(t),
-  // `#` makes it a rule: bare, the router reads "run at most 3 workers" as a question for a model (checked 2026-10-01).
-  rule: (n, s) => (wholeUpTo(n, s.view?.limits.workers) ? `# run at most ${n} workers in this project` : null),
+  ...counted('here', (s) => s.view?.limits.workers, 'in this project'),
   wants: (s) => `Type a whole number from 1 to ${String(s.view?.limits.workers ?? 1)}, the limit for all projects.`,
   more: (s) => (s.view === null ? '' : `${String(s.view.limits.here)} · a whole number from 1 to ${String(s.view.limits.workers)}, the limit for all projects`),
 };
@@ -136,9 +141,7 @@ const tasksAll: TypedRow = {
   applies: `Default: ${String(DEFAULT_LIMITS.workers)} · ${STARTS}`,
   details: 'Kept as your rule: /memory lists it and /forget removes it. The machine’s memory and cores set the most it can hold.',
   unit: '',
-  shown: (s) => (s.view === null ? WAITING : { text: String(s.view.limits.workers), tone: 'plain' }),
-  fits: (t) => COUNT.test(t),
-  rule: (n, s) => (wholeUpTo(n, s.view?.limits.holds) ? `# run at most ${n} workers globally` : null),
+  ...counted('workers', (s) => s.view?.limits.holds, 'globally'),
   wants: (s) => `Type a whole number from 1 to ${String(s.view?.limits.holds ?? 1)}, what this machine can hold.`,
   more: (s) => (s.view === null ? '' : `${String(s.view.limits.workers)} · a whole number up to ${String(s.view.limits.holds)}, what this machine can hold`),
 };

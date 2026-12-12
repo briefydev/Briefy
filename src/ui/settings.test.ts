@@ -476,10 +476,11 @@ it('keeps the "This window" switches across a move to another project and a reco
   const { s } = stand({ size: { cols: 80, rows: 24 } });
   s.patch({ motion: false, details: true, mouse: false, wheelRows: 5 });
   const switches = (): readonly unknown[] => [s.state().ui.motion, s.state().ui.details, s.state().ui.mouse, s.state().ui.wheelRows];
-  s.reattach({ ...s.props, repo: '/other' });
-  expect(switches()).toEqual([false, true, false, 5]);
-  s.reattach({ ...s.props, repo: '/other' });
-  expect(switches()).toEqual([false, true, false, 5]);
+  // The first is a move to another project, the second a reconnect to the same one.
+  for (const repo of ['/other', '/other']) {
+    s.reattach({ ...s.props, repo });
+    expect(switches()).toEqual([false, true, false, 5]);
+  }
 });
 
 describe('/settings, typed', () => {
