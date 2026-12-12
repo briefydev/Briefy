@@ -543,9 +543,9 @@ const reviewed = async ({ cwd, base, report, repo }: Pick<VerifyInput, 'cwd' | '
 export const BROUGHT = 'the branch brought';
 export const gateOf = async (cwd: string, base: string, at?: string): Promise<{ readonly contract: Check; readonly gate: readonly DeclaredCheck[]; readonly declared: readonly DeclaredCheck[]; readonly added: readonly DeclaredCheck[]; readonly byProject: boolean }> => {
   const declared = await declaredChecks(cwd, at ?? base);
-  const brought = declared.checks.length === 0 && contractHolds(declared) ? await broughtAt(cwd) : [], added = await addedAt(cwd, { declared, base, at });
-  const said = brought.length > 0 ? `${BROUGHT} ${brought.map((c) => c.name).join(' · ')}, run as the gate` : added.said;
-  return { contract: { name: 'checks', ok: contractHolds(declared), evidence: said === '' ? declared.note : `${declared.note} · ${said}` }, gate: [...declared.checks, ...brought, ...added.checks], declared: declared.checks, added: added.checks, byProject: declared.source === 'declared' || brought.length > 0 };
+  const brought = declared.checks.length === 0 && contractHolds(declared) ? await broughtAt(cwd) : { checks: [], declared: false }, added = await addedAt(cwd, { declared, base, at });
+  const said = brought.checks.length > 0 ? `${BROUGHT} ${brought.checks.map((c) => c.name).join(' · ')}, run as the gate` : added.said;
+  return { contract: { name: 'checks', ok: contractHolds(declared), evidence: said === '' ? declared.note : `${declared.note} · ${said}` }, gate: [...declared.checks, ...brought.checks, ...added.checks], declared: declared.checks, added: added.checks, byProject: brought.checks.length > 0 ? brought.declared : declared.source === 'declared' };
 };
 
 /** The contract, as what ran says it held: gated by whatever of the project's and the rules' ran for real (`ran`) —

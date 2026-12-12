@@ -330,7 +330,9 @@ describe('a project the task created has its own gate (row 11)', () => {
     expect(red.passed).toBe(false);
     expect(red.checks.find((c) => c.name === 'checks')).toMatchObject({ ok: true, evidence: '.briefy.json declares no checks · the branch brought test, run as the gate' });
     // Red with no file named and no count printed, it is still a test check by its declaration: the throw-probe's.
-    expect(red.checks.find((c) => c.name === 'test')).toMatchObject({ ok: false, tests: true, declared: true });
+    // Found by the branch's package.json, never declared: no mark says the project asked for it.
+    expect(red.checks.find((c) => c.name === 'test')).toMatchObject({ ok: false, tests: true });
+    expect(red.checks.find((c) => c.name === 'test')?.declared).toBeUndefined();
     expect(red.checks.find((c) => c.name === 'checks')?.tests).toBeUndefined();
   });
 
@@ -345,7 +347,7 @@ describe('a project the task created has its own gate (row 11)', () => {
       expect(v.checks.find((c) => c.name === 'checks')).toMatchObject({ ok: true, evidence: '.briefy.json declares no checks · the branch brought render, run as the gate' });
       // Brought once, never added beside itself as well.
       expect(v.checks.filter((c) => c.name === 'render')).toHaveLength(1);
-      expect(v.checks.find((c) => c.name === 'render')).toMatchObject({ ok: true, kept: [{ path: 'out/final.mp4', bytes: 6 }] });
+      expect(v.checks.find((c) => c.name === 'render')).toMatchObject({ ok: true, declared: true, kept: [{ path: 'out/final.mp4', bytes: 6 }] });
     } finally {
       useReceipts();
     }

@@ -178,10 +178,10 @@ export const vouchingFor = async (cwd: string, branch: string | null): Promise<n
 };
 
 /** **What a branch brought as its own gate**, where its base declares none (`verify.ts gateOf`): the checks its own
- *  declaration names at its tip, else those detected there. */
-export const broughtAt = async (cwd: string): Promise<readonly DeclaredCheck[]> => {
+ *  declaration names at its tip (`declared`), else those detected there, which are a guess. */
+export const broughtAt = async (cwd: string): Promise<{ readonly checks: readonly DeclaredCheck[]; readonly declared: boolean }> => {
   const tip = await declaredChecks(cwd, 'HEAD');
-  return tip.source === 'declared' && tip.checks.length > 0 ? tip.checks : detectedIn(cwd, 'HEAD');
+  return tip.source === 'declared' && tip.checks.length > 0 ? { checks: tip.checks, declared: true } : { checks: await detectedIn(cwd, 'HEAD'), declared: false };
 };
 
 /** Those a branch's declaration names at its tip under a name `declared` — the gate's own, read at `at` or the base — does
