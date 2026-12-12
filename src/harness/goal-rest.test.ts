@@ -289,12 +289,14 @@ describe('a paused review, and work that waits on its landing', () => {
 });
 
 describe('a goal with a task that stopped beside a paused one', () => {
-  it('names the failed one first and the paused one with it, once what waited behind the failed one is blocked', async () => {
+  it('names the failed one first and the paused one with it, once what waited behind the failed one ran without it', async () => {
     const { h, s } = await working({ tasks: [...AFTER_FIRST.tasks, { line: 'add the logout', mode: 'implement', depends_on: [] }] });
     pause(h, '3');
     ends(h, '1', 'worker gave up');
     await idle(s);
-    expect(taskIn(h.store, '2')?.state).toBe('blocked');
+    expect(s.started.map((t) => t.taskId)).toEqual(['1', '3', '2']);
+    reportDone(h, '2');
+    await idle(s);
     waiting(h, 'waiting on #1, #3: #1 worker gave up · #3 paused by you — /resume 1, or /resume 1 <what holds> · /resume 3');
     await carries(h, s, '3');
     waiting(h, 'waiting on #1: worker gave up — /resume 1, or /resume 1 <what holds>');
@@ -302,16 +304,19 @@ describe('a goal with a task that stopped beside a paused one', () => {
     s.goals.stop();
   });
 
-  it('names every failed one, and the resume of any carries it on to what waited behind that one', async () => {
+  it('names every failed one once what waited behind them ran, and the resume of any carries it on', async () => {
     const { h, s } = await working({ tasks: [...['add the login', 'add the logout', 'add the reset'].map((line): Plan['tasks'][number] => ({ line, mode: 'implement', depends_on: [] })), { line: 'document the reset', mode: 'implement', depends_on: [2] }] });
     ends(h, '1', 'worker gave up');
     ends(h, '3', 'no such table');
     pause(h, '2');
     await idle(s);
-    expect(taskIn(h.store, '4')?.state).toBe('blocked');
+    expect(s.started.map((t) => t.taskId)).toEqual(['1', '2', '3', '4']);
+    reportDone(h, '4');
+    await idle(s);
     waiting(h, 'waiting on #1, #3, #2: #1 worker gave up · #3 no such table · #2 paused by you — /resume 1, or /resume 1 <what holds> · /resume 3, or /resume 3 <what holds> · /resume 2');
     await carries(h, s, '3');
-    expect([goalStateIn(h), s.started.map((t) => t.taskId)]).toEqual(['running', ['1', '2', '3', '4']]);
+    waiting(h, 'waiting on #1, #2: #1 worker gave up · #2 paused by you — /resume 1, or /resume 1 <what holds> · /resume 2');
+    expect(s.started.map((t) => t.taskId)).toEqual(['1', '2', '3', '4']);
     s.goals.stop();
   });
 

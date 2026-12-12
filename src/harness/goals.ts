@@ -11,6 +11,7 @@ import { log } from '../core/log.js';
 import { rowSaved } from './row-news.js'; import { goalShutdown } from './goal-shutdown.js';
 import { beforeGoalReport, saveGoalReport } from './goal-report.js'; import type { GoalProof } from '../memory/goal-completion.js';
 import type { Compiled } from '../memory/compile.js';
+import { partsOrRows } from '../memory/goal-parts.js';
 import { goalIn, taskIn, type GoalRow, type Store, type TaskRow } from '../memory/store.js';
 import type { Jail } from '../workers/jail.js';
 import type { Worktree } from '../workers/worktree.js';
@@ -27,14 +28,13 @@ import { judgedInHome } from './landed.js';
 import type { Profile } from './modes.js';
 import { createCard, ownedAfter, retainResume, retryInitialPlan, type Approved } from './plan-card.js';
 import { withinCeiling } from './ceiling.js';
-import { askGoalParts } from './goal-part-recovery.js';
 import { createGoalPauses, createOwnerPause, killGoal, pauseLanded, pendingPlans, type OwnerPause, type OwnerPauseOptions, type Unparked } from './goal-pause.js';
-import { blockBehind, createGoalConflicts, handedOn, heldToday, leftOn, predecessors, ranOn, startsFrom, turnsOf, unblock, waitsOn, type GoalConflicts } from './goal-block.js';
+import { blockBehind, createGoalConflicts, handedOn, heldBy, heldToday, leftOn, predecessors, ranOn, startsFrom, turnsOf, unblock, waitsOn, type GoalConflicts } from './goal-block.js';
 import { createGoalRest } from './goal-rest.js'; import { goalCheckout, goalFolder } from './goal-folder.js';
 import { outOfCrew } from './crew.js';
 import { afterRow, KILLED_BY_YOU, STARTING_ROW, taskOutcome } from '../core/words.js';
 import { isLeashPark, pausedByOwner } from './park.js';
-import { backToGoal, goalShut, goalStarts, says, withPredecessors } from './goal-waits.js';
+import { backToGoal, goalShut, goalStarts, says, startsWithout, withPredecessors } from './goal-waits.js';
 import type { Planner } from './planner.js';
 import type { Bill, Rung } from './ladder.js';
 import { planParentGoal, createGoalPlanning, discardGoalPlan, filePlanTasks, goalInputs, initialGoalPlan, planningOf, planWithInputs } from './goal-planning.js';
@@ -145,27 +145,29 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
   type Ready = { readonly rows: readonly TaskRow[]; readonly from: string | null; readonly landed: ReadonlySet<string> };
   
 
-  /** A dependent starts only when its predecessors are *on the goal branch*: "inherits their commits" has to be
-   *  true, not nearly true. Work stuck behind a conflict waits for its fix task; work that will never land blocks. */
+  /** A dependent starts once its predecessors are *on the goal branch*: "inherits their commits" has to be true, not
+   *  nearly true. Work stuck behind a conflict waits for its fix task. Only money or your own stop holds it (`heldBy`):
+   *  past a predecessor that failed on its own, or will never land, it starts as the branch stands, told so. */
   const launch = (row: TaskRow, ready: Ready): void => { if (halted(row.goalId ?? '')) return;
     // A wait only a shared file made lets go of a task that stopped (S264): it starts once, from the branch as it is.
-    const deps = predecessors(ready.rows, row, stateOf);
-    const failed = deps.filter((d) => FAILED_STATES.has(stateOf(d)) || heldToday(d, stateOf));
-    if (failed.length > 0) { block(row, failed, 'did not finish'); return; }
-    const running = deps.filter((d) => !DONE_STATES.has(stateOf(d)));
+    const deps = predecessors(ready.rows, row, stateOf), held = heldBy(deps, stateOf);
+    if (held.length > 0) { block(row, held, 'did not finish'); return; }
+    const failed = deps.filter((d) => FAILED_STATES.has(stateOf(d)));
+    const running = deps.filter((d) => !DONE_STATES.has(stateOf(d)) && !failed.includes(d));
     if (running.length > 0) { says(o, row, afterRow(running.map((d) => d.id))); return; }
     // The plan dial holds every task at the gate; saying so on the row is the difference between a dial and a bug.
     if (o.profile() === 'plan') { o.store.updateTask(row.id, { summary: 'planned, not started (plan profile — Shift+Tab to change, /resume it to start)' }); return; }
     // A fix task is the thing that lands its dependency: it must never wait for it to be landed first.
-    const missing = row.brief.includes(FIX_MARKER) ? [] : deps.filter((d) => !ready.landed.has(d.id));
-    const hopeless = missing.filter((d) => landing.stuck(ready.rows, d));
+    const missing = row.brief.includes(FIX_MARKER) ? [] : deps.filter((d) => !failed.includes(d) && !ready.landed.has(d.id));
     // Not landed yet is not the same as never landing: a predecessor whose landing has not been concluded waits.
-    if (hopeless.length > 0) { block(row, hopeless, 'never reached the goal branch'); return; }
-    if (missing.length > 0) { says(o, row, afterRow(missing.map((d) => d.id))); return; }
+    const unlanded = missing.filter((d) => !landing.stuck(ready.rows, d));
+    if (unlanded.length > 0) { says(o, row, afterRow(unlanded.map((d) => d.id))); return; }
+    const missed = [...failed, ...missing];
     started.add(row.id);
-    const brief = withPredecessors(row, deps);
+    const brief = withPredecessors(row, deps, missed);
     o.store.updateTask(row.id, { brief });
     says(o, row, STARTING_ROW);
+    if (missed.length > 0) o.bus.emit({ type: 'task.alert', taskId: row.id, kind: 'declared', detail: startsWithout(missed) });
     o.start(row.id, brief, asMode(row.mode), startsFrom(ready.rows, row, ready.from, ready.landed));
   };
 
@@ -205,7 +207,9 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
     if (state === 'awaiting') return;
     // Why it failed leads (task row 102): the news a reader is woken with is the summary's head, and the red check's own
     // words sat behind four tasks' lines, past what the chat was told. A green branch is said last.
-    const summary = [...notes, ...judgeSaid, ...parts, ...(verdict?.passed === true ? [`goal branch: ${verdict.text}`] : [])].join(' · ');
+    // Parts whose record cannot be read hold nothing: the goal is judged from its tasks as they are, and says so.
+    const rowsSaid = [partsOrRows(o.store, at.row).unread].filter((u) => u !== '').map((u) => `judged from its tasks as they are: its accepted parts could not be read — ${u}`);
+    const summary = [...notes, ...judgeSaid, ...rowsSaid, ...parts, ...(verdict?.passed === true ? [`goal branch: ${verdict.text}`] : [])].join(' · ');
     await saveGoalReport({ ...o, goal, at, current: () => runningGoal(goalId), proof: { state, summary, report: planning.report(goalRow(goalId), { goalId, tasks: parts, notes }), done, failed, notes: notes.length, checks: verdict, judgment } });
   };
 
@@ -248,10 +252,6 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
     // The ceiling's card is a question, and the goal ran on while it was up: two parks in that time paused it, and a
     // yes to spending is not a yes past them (R20 pass 7 review), nor past a drop (`goalShut`).
     if (halted(goalId)) return;
-    // A stop ends the card's wait with the shutdown's own error, and `o.bus` refuses every call after a stop with that
-    // error again: said here it left the card's handler as a rejection nothing caught, and the daemon's crash guard
-    // ended a normal stop with code 70 before its cleanup was over (ten times, 2026-11-11 to -19). A stop is no failure.
-    askGoalParts(o, goalId, (detail) => { if (!stopped) o.bus.emit({ type: 'task.alert', taskId: goalId, kind: 'declared', detail }); });
     // A task stopped at its cap is carried on by the tasks the planner files for its rest, never resumed (`handOn`).
     if (await planning.handOn(goalRow(goalId))) { advance(goalId); return; }
     const goal = await folder(goalId), landed = await landing.integratedIds(goalId, goal);

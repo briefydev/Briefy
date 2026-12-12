@@ -6,7 +6,7 @@ import { err, ok } from '../core/result.js';
 import { FIX_MARKER } from './integrate.js';
 import { goalIn, taskIn, type Store } from '../memory/store.js';
 import { passedCheckReceipt, reviewRef } from './review-fixture.js';
-import { freshStore } from './fixture.js';
+import { freshStore, settled } from './fixture.js';
 import { createDisposition, type Verdict } from './disposition.js';
 import { mergeTask } from './results.js';
 import { goalPaused, ownerPaused } from './park.js';
@@ -14,6 +14,7 @@ import { sweptOnto } from './landed.js';
 import { DECLARATION } from '../core/prefer.js';
 import { declarationText } from './checks.js';
 import { approveGoal, approvedGoalDone } from './accepted-goal-fixture.js';
+import { ONCE_CLEAN } from './merge-card.js';
 
 const io = vi.hoisted(() => ({
   git: vi.fn<typeof import('../core/git-output.js').git>(),
@@ -226,10 +227,11 @@ describe('the owner merges a goal held only by completion judgment', () => {
     expect(io.land.mock.calls).toHaveLength(0);
   });
 
-  it('still refuses a review in flight', async () => {
+  // The owner's own /merge goes ahead while a review runs (wave 1), and its line says so — queued too.
+  it('goes ahead on the owner’s word past a review in flight, and says so on its line', async () => {
     const h = waiting();
-    expect(await mergeTask({ ...h, reviewing: (id) => id === h.task }, 'stand-in-repo', 'g1')).toEqual(err(`goal g1 carries task #${h.task}, which is still being reviewed — /merge g1 once its verdict is in (seconds); a must-fix then asks you first`));
-    expect(io.land.mock.calls).toHaveLength(0);
+    const merged = await mergeTask({ ...h, reviewing: (id) => id === h.task }, 'stand-in-repo', 'g1');
+    expect([merged.ok, merged.ok && merged.value.includes(`taken while the review of #${h.task} still ran — what it finds comes after`), io.land.mock.calls.length]).toEqual([true, true, 1]);
   });
 
   it('reports a queue failure to the owner without claiming a merge', async () => {
@@ -383,5 +385,30 @@ describe('a goal whose tasks went out as their own PRs (2026-09-25)', () => {
     disposed.stop();
     const goals = store.goals();
     expect(goals.ok && goals.value.find((g) => g.id === goal.value)?.state).toBe('merged');
+  });
+});
+
+// Never stall (wave 1): a goal's take your unsaved changes held is judged again by itself once your checkout changes
+// (`disposition.ts merge` calls `again`).
+describe('a goal merge your unsaved changes held', () => {
+  it('is judged again on the word, and says the same hold once', async () => {
+    io.git.mockReset().mockResolvedValue(err('no git here'));
+    const [store, bus] = [freshStore(), createBus()];
+    const goal = store.addGoal('ship the reports page');
+    if (!goal.ok) throw goal.error;
+    expect(store.updateGoal(goal.value, { branch: 'goal/reports', state: 'running' }).ok).toBe(true);
+    approvedGoalDone({ store, bus }, goal.value, '#1 done');
+    const said = `MINE.md is uncommitted in your checkout, and merging goal ${goal.value} would land on top of it — ${ONCE_CLEAN}`;
+    const merge = vi.fn(() => Promise.resolve(err(said))), alerts: string[] = [];
+    bus.subscribe((e) => { if (e.type === 'task.alert') alerts.push(e.detail); });
+    const disposed = goalDisposition({ store, bus, cwd: '', profile: () => 'full-auto', merge, taskVerdict: () => took });
+    try {
+      bus.emit({ type: 'goal.done', goalId: goal.value, summary: '', done: 0, failed: 0, notes: 0 });
+      await vi.waitFor(() => { expect(goalIn(store, goal.value)?.summary).toBe(`#1 done · not taken — ${said}`); });
+      disposed.again(goal.value);
+      await vi.waitFor(() => { expect(merge).toHaveBeenCalledTimes(2); });
+      await settled();
+      expect([goalIn(store, goal.value)?.summary, alerts.length]).toEqual([`#1 done · not taken — ${said}`, 1]);
+    } finally { disposed.stop(); store.close(); }
   });
 });

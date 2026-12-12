@@ -1,5 +1,4 @@
 import { partWaiver, requireCompletedGoalParts } from './goal-parts-completion.js';
-import { requireGoalParts } from './goal-parts.js';
 import { goalRequirements } from './goal-requirements.js';
 // A goal's report binds its judgment and branch checks to the same request and crew that were judged.
 import { z } from 'zod';
@@ -83,7 +82,6 @@ const publicationHead = (proof: GoalProof): string => {
 
 /** Publication needs the same complete persisted proof, including an actual checked artifact revision. */
 export const goalCompletionBasis = (book: Book, row: GoalRow, event: Done): Result<{ readonly key: string; readonly head: string }, Error> => attempt(() => {
-  requireGoalParts(book, row);
   if (row.state !== 'done' && row.state !== 'merged') throw new Error('planned work is not complete');
   if (event.state !== 'done' || event.completion === undefined) throw new Error('goal completion receipt required');
   const proof = readProof(book, event.completion, row);
@@ -96,7 +94,6 @@ export const goalCompletionPolicy = (book: Book, extra?: CompletionPolicy): Comp
   const checked = attempt(() => {
     if (c.kind !== 'goal' || c.patch.state !== 'done') return;
     if (c.event.type !== 'goal.done' || c.event.state !== 'done' || c.event.completion === undefined) throw new Error('goal completion receipt required');
-    requireGoalParts(book, c.before);
     const row = { ...c.before, ...c.patch }, proof = readProof(book, c.event.completion, row);
     requireCompletedGoalParts(book, row, proof.judgment?.waivedParts);
     if (![passed(row, proof), eventMatches(row, c.event, proof), requestMatches(book, c.before, row, proof)].every(Boolean)) throw new Error('goal completion evidence does not match its persisted outcome');

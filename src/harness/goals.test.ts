@@ -198,7 +198,7 @@ const restStartedOn = async (planner: Planner): Promise<GoalSession> => {
   return s;
 };
 
-/** Both first tasks started, the first failed and the second done: what the third, waiting on both, is blocked by. */
+/** Both first tasks started, the first failed and the second done: what the third, waiting on both, starts without. */
 const firstFailed = async (s: GoalSession): Promise<GoalSession> => {
   await firstTwoStarted(s);
   failTask(s.h, '1');
@@ -211,6 +211,29 @@ const awaiting = (h: TestHarness): Promise<void> =>
   vi.waitFor(() => {
     expect(goalOf(h)?.state).toBe('awaiting');
   }, WAIT);
+
+const HELD = heldByTheDay('$100.00 spent today, of a $50 daily ceiling', 'spend up to $51 a day');
+/** The day holds a task as the runner holds it — the row, then the event: money, which holds what waits on it. */
+const hold = (h: TestHarness, id = '1'): void => {
+  h.store.updateTask(id, { state: 'paused', summary: pausedOutcome(HELD) });
+  h.bus.emit({ type: 'task.paused', taskId: id, why: HELD, lift: `/resume ${id}` });
+};
+/** Both first tasks started, the second done, and then the day holds the first: the last thing the goal hears. */
+const firstHeld = async (s: GoalSession): Promise<GoalSession> => {
+  await firstTwoStarted(s);
+  reportDone(s.h, '2');
+  hold(s.h);
+  await awaiting(s.h);
+  return s;
+};
+/** The first task failed on its own: the third, planned after both, starts without it, and finishes. */
+const thirdWithout = async (s: GoalSession): Promise<GoalSession> => {
+  await firstFailed(s);
+  await vi.waitFor(() => { expect(s.started.map((t) => t.taskId)).toEqual(['1', '2', '3']); }, WAIT);
+  reportDone(s.h, '3');
+  await awaiting(s.h);
+  return s;
+};
 
 /** Until the `at`-th event of `type` has been seen. */
 const seenEvent = <T extends Stamped['type']>(h: TestHarness, type: T, at = 0): Promise<Extract<Stamped, { type: T }>> =>
@@ -1550,15 +1573,19 @@ describe('goals', () => {
     goals.stop();
   });
 
-  // Plan step 3 (2026-10-13): #166 stopped, and #167, #168, #171 and the goal were each said failed at once.
-  it('holds what waited on a task that failed, said paused behind it — and the goal waits on that task, unjudged', async () => {
-    const { h, goals } = await firstFailed(session('y'));
-    await vi.waitFor(() => {
-      const rows = h.store.tasks();
-      expect(rows.ok && rows.value.find((r) => r.id === '3')?.state).toBe('blocked');
-    }, WAIT);
-    expect(h.seen.find((e) => e.type === 'task.paused' && e.taskId === '3')).toMatchObject({ why: 'behind #1, which did not finish', lift: '/resume 1' });
-    expect(h.seen.some((e) => e.type === 'task.failed' && e.taskId === '3')).toBe(false);
+  // Plan step 3 (2026-10-13): #166 stopped, and #167, #168, #171 and the goal were each said failed at once. Then they
+  // were held paused behind it until someone typed /resume (owner, 2026-12-05: only money, publishing, deleting, secrets
+  // and the project's own red check hold work): they start without it, told what is missing.
+  it('starts what waited on a task that failed, told what is missing — and the goal waits on that task, unjudged', async () => {
+    const { h, started, goals } = await firstFailed(session('y'));
+    await vi.waitFor(() => { expect(started.map((t) => t.taskId)).toEqual(['1', '2', '3']); }, WAIT);
+    const brief = started[2]?.line ?? '';
+    expect(brief).toContain('Already done for this goal:\n- task #2');
+    expect(brief).toContain('Planned before this task, but not on the goal branch: it did not finish, or never landed. Where your task needs its work, do that part too, or say plainly what is missing:\n- task #1: worker gave up');
+    expect(brief).not.toContain('- task #1: worker gave up\n- task #2');
+    expect(h.seen.flatMap((e) => (e.type === 'task.alert' && e.taskId === '3' && e.kind === 'declared' ? [e.detail] : []))).toEqual(['starts without #1, which did not reach the goal branch — its brief says what is missing']);
+    expect(h.seen.some((e) => (e.type === 'task.paused' || e.type === 'task.failed') && e.taskId === '3')).toBe(false);
+    reportDone(h, '3');
     await vi.waitFor(() => {
       const waiting = h.seen.find((e) => e.type === 'goal.waiting');
       expect(waiting?.type === 'goal.waiting' && [waiting.goalId, waiting.taskId, waiting.words]).toEqual(['g1', '1', 'add auth to the api and review it']);
@@ -1587,15 +1614,18 @@ describe('goals', () => {
     } finally { s.goals.stop(); }
   });
 
+  // Removed by you before what waits on it starts, the task takes that one out of the crew with it (`crew.ts`): its part
+  // stays unmet, never done.
   it('keeps a removed task’s dependent requirement unmet instead of declaring the goal done', async () => {
-    const { h, goals } = await firstFailed(session('y'));
+    const s = await firstTwoStarted(session('y'));
     try {
-      await awaiting(h);
-      expect((await removeRow({ store: h.store, bus: h.bus }, '1')).ok).toBe(true);
-      await vi.waitFor(() => { expect(goalOf(h)?.summary).toContain('has no current completion evidence'); }, WAIT);
-      expect(goalOf(h)?.state).toBe('failed');
-      expect(h.seen.some((e) => e.type === 'goal.done' && e.state === 'done')).toBe(false);
-    } finally { goals.stop(); }
+      failTask(s.h, '1');
+      expect((await removeRow({ store: s.h.store, bus: s.h.bus }, '1')).ok).toBe(true);
+      reportDone(s.h, '2');
+      await vi.waitFor(() => { expect(goalOf(s.h)?.summary).toContain('has no current completion evidence'); }, WAIT);
+      expect([goalOf(s.h)?.state, taskIn(s.h.store, '3')?.state, s.started.length]).toEqual(['failed', 'blocked', 2]);
+      expect(s.h.seen.some((e) => e.type === 'goal.done' && e.state === 'done')).toBe(false);
+    } finally { s.goals.stop(); }
   });
 
   // Dependable, part 15 (the owner, 2026-10-28: "its supposed to consume 11x less"): a task at its cap waited on a
@@ -1696,10 +1726,9 @@ describe('goals', () => {
   });
 
   // g230, 2026-10-30: a dependent blocked behind a failed task stayed blocked after that task was resumed, capped and
-  // handed on, and the task carrying it on had finished.
+  // handed on, and the task carrying it on had finished. Only a hold blocks one now: the day's ceiling here.
   it('starts what was blocked behind a capped task once the tasks carrying it on are done', async () => {
-    const s = await firstFailed(goalRunnerOn(bootHarness(), { plan: PLAN, planner: restPlanner().planner, answer: 'y' }));
-    await awaiting(s.h);
+    const s = await firstHeld(goalRunnerOn(bootHarness(), { plan: PLAN, planner: restPlanner().planner, answer: 'y' }));
     const third = (): string | undefined => taskIn(s.h.store, '3')?.state;
     expect(third()).toBe('blocked');
     s.h.store.updateTask('1', { state: 'queued' });
@@ -1719,6 +1748,9 @@ describe('goals', () => {
     const planner: Planner = (line) => { asked.push(line); return Promise.resolve(asked.length === 1 ? ok(parsePlan(PLAN) ?? { tasks: [] }) : err('the model refused')); };
     const s = await restStartedOn(planner);
     capTask(s.h, '4');
+    // What waited on it starts without it, told so; once that is done the goal waits on the capped one.
+    await vi.waitFor(() => { expect(s.started.map((t) => t.taskId)).toEqual(['1', '2', '4', '3']); }, WAIT);
+    reportDone(s.h, '3');
     await awaiting(s.h);
     const rows = s.h.store.goalTasks('g1');
     expect([goalOf(s.h)?.summary.split(':')[0], asked.length, (rows.ok ? rows.value : []).map((r) => r.id)]).toEqual(['waiting on #4', 2, ['1', '2', '3', '4']]);
@@ -1771,14 +1803,14 @@ describe('goals', () => {
     s.goals.stop();
   });
 
-  // Task row 32, lever 2c: #86 failed and #87–#90 stayed blocked for good, even once #86 was seen through.
-  it('queues a blocked task again when the task that blocked it finishes after all, and the goal runs on', async () => {
-    const { h, started, goals } = await firstFailed(session('y'));
-    await vi.waitFor(() => {
-      expect(h.seen.find((e) => e.type === 'goal.waiting')).toMatchObject({ taskId: '1' });
-    }, WAIT);
-    // Resumed by hand, and this time it finishes: what it blocked starts after it, and the goal ends done.
-    await firstDoneAfterAll({ h, started });
+  // Task row 32, lever 2c: #86 failed and #87–#90 stayed blocked for good, even once #86 was seen through. They start
+  // without it now; seen through after all, it lands too, the goal ends done, and nothing starts twice.
+  it('runs on and ends done when the task the others started without finishes after all', async () => {
+    const { h, started, goals } = await thirdWithout(session('y'));
+    expect(h.seen.find((e) => e.type === 'goal.waiting')).toMatchObject({ taskId: '1' });
+    reportDone(h, '1');
+    await completed(h);
+    expect(started.map((t) => t.taskId)).toEqual(['1', '2', '3']);
     goals.stop();
   });
 
@@ -1826,15 +1858,8 @@ describe('goals', () => {
 // S115, E47: since #320 a spawn the day's ceiling holds is a pause, not a failure — and a goal that waited only on a
 // `failed` task ran on behind it with no exit, and nothing on its row to say why.
 describe('a task the day’s ceiling held', () => {
-  const HELD = heldByTheDay('$100.00 spent today, of a $50 daily ceiling', 'spend up to $51 a day');
   const BEFORE_S115 = 'held: $100.00 spent today, of a $50 daily ceiling — “spend up to $N a day” raises it, or /resume tomorrow';
   const WAITING = `waiting on #1: ${pausedOutcome(HELD)} — /resume 1`;
-
-  /** The day holds the first task as the runner holds it — the row, then the event. */
-  const hold = (h: TestHarness): void => {
-    h.store.updateTask('1', { state: 'paused', summary: pausedOutcome(HELD) });
-    h.bus.emit({ type: 'task.paused', taskId: '1', why: HELD, lift: '/resume 1' });
-  };
 
   /** `/resume 1`: the row runs again, and its worker starts — the goal running on behind it. */
   const resume = (h: TestHarness): void => {
@@ -1842,15 +1867,6 @@ describe('a task the day’s ceiling held', () => {
     expect(h.store.updateTask('1', { state: 'running', summary: '' }).ok).toBe(true);
     workerStarted(h.bus, '1');
     expect(goalOf(h)).toMatchObject({ state: 'running', summary: 'runs on: #1 started again' });
-  };
-
-  /** Both first tasks started, the second done, and then the day holds the first: the last thing the goal hears. */
-  const firstHeld = async (s: GoalSession): Promise<GoalSession> => {
-    await firstTwoStarted(s);
-    reportDone(s.h, '2');
-    hold(s.h);
-    await awaiting(s.h);
-    return s;
   };
 
   const stateOfTask = (h: TestHarness, id: string): string | undefined => board(h.store, id)?.state;
@@ -1929,7 +1945,7 @@ describe('a task the day’s ceiling held', () => {
   });
 
   // #1433 review: a task waiting on one task for a shared file and on another for its result. Letting go of the file's
-  // wait never lets go of the result's: it is blocked when that one fails, and starts once it finishes after all.
+  // wait never lets go of the result's: it is blocked when the day's ceiling holds that one, and starts once it finishes.
   it('still holds a task on the result it waits for when only its other wait is a shared file’s', async () => {
     const mixed = '{"tasks":[{"line":"move E33","depends_on":[]},{"line":"write the E33 notes","depends_on":[]},{"line":"move E34 as the notes say","depends_on":[0,1],"shares_on":[0]}]}';
     const { h, started, goals } = goalRunnerOn(bootHarness(), { plan: mixed, answer: 'y' });
@@ -1937,7 +1953,7 @@ describe('a task the day’s ceiling held', () => {
     await vi.waitFor(() => { expect(started).toHaveLength(2); }, WAIT);
     hold(h);
     await vi.waitFor(() => { expect(board(h.store, '3')?.lastAction).toBe(afterRow(['2'])); }, WAIT);
-    failTask(h, '2');
+    hold(h, '2');
     await vi.waitFor(() => { expect(h.seen.find((e) => e.type === 'task.paused' && e.taskId === '3')).toMatchObject({ why: 'behind #2, which did not finish' }); }, WAIT);
     expect([stateOfTask(h, '3'), started.length]).toEqual(['blocked', 2]);
     // The notes are written after all: #3 starts, though #1 is held still.

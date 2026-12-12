@@ -121,6 +121,25 @@ describe('integration by git', () => {
     for (const w of [goal, first, mine, theirs]) await removeWorktree(w);
   });
 
+  it('lands past files the checks left behind, and stops at an edit to a tracked file', async () => {
+    const repo = await tempRepo();
+    await writeFile(join(repo, 'a.txt'), 'base\n');
+    commitAll(repo, 'base');
+    const opened = await openGoal(repo, `leftovers ${tag('g')}`, NO_RULES);
+    if (!opened.ok) throw opened.error;
+    const goal = opened.value;
+    await mkdir(join(goal.path, '.build'), { recursive: true });
+    await writeFile(join(goal.path, '.build', 'out.o'), 'left by swift build\n');
+    const first = await taskBranch(repo, 'task-left', 'b.txt', 'from the first task\n');
+    const landed = await landBranch(goal, first.branch, 'land past the leftovers');
+    expect([landed.ok && landed.value.kind, existsSync(join(goal.path, '.build', 'out.o'))]).toEqual(['landed', true]);
+    await writeFile(join(goal.path, 'a.txt'), 'someone’s edit\n');
+    const second = await taskBranch(repo, 'task-held', 'c.txt', 'from the second task\n');
+    const held = await landBranch(goal, second.branch, 'land over a tracked edit');
+    expect(held.ok ? held.value.kind : held.error).toBe(`the goal checkout has uncommitted changes (${goal.path}); nothing was merged`);
+    for (const w of [goal, first, second]) await removeWorktree(w);
+  });
+
   it('moves the goal branch when landing from a detached checkout and keeps it attached through PR fixes', async () => {
     const repo = await tempRepo();
     const opened = await openGoal(repo, `detached ${tag('g')}`, NO_RULES);

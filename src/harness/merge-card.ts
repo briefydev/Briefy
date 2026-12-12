@@ -77,9 +77,27 @@ const consequencesFor = (b: Blocked, paths: readonly string[], kept: readonly st
 const question = (b: Blocked, paths: readonly string[]): string =>
   `${named(paths)} ${paths.length === 1 ? 'is' : 'are'} uncommitted in your checkout, and merging ${b.label} would land on top of ${paths.length === 1 ? 'it' : 'them'} — what should happen to your changes?`;
 
-/** The refusal the unattended path keeps: what is uncommitted, by name, and the card — the one way to clear it there is. */
+export const ONCE_CLEAN = 'Briefy tries the merge again by itself once your changes are committed or put away';
+/** The refusal the unattended path keeps: what is uncommitted, by name, that it is made again by itself (`watchClean`),
+ *  and the card — the way to clear it now. */
 const dirtyRefusal = (label: string, paths: readonly string[]): string =>
-  `${named(paths)} ${paths.length === 1 ? 'is' : 'are'} uncommitted in your checkout, and merging ${label} would land on top of ${paths.length === 1 ? 'it' : 'them'} — run \`/merge\` yourself and the card offers to commit them, set them aside, or leave it`;
+  `${named(paths)} ${paths.length === 1 ? 'is' : 'are'} uncommitted in your checkout, and merging ${label} would land on top of ${paths.length === 1 ? 'it' : 'them'} — ${ONCE_CLEAN}, or run \`/merge\` yourself and the card offers to commit them, set them aside, or leave it`;
+const CLEAN_EVERY_MS = 15_000;
+export type CleanWatch = { readonly held: (id: string, why: string, retry: () => void) => Promise<void>; readonly tick: () => Promise<void>; readonly stop: () => void };
+/** **A merge your unsaved changes held is made again by itself** (owner, 2026-12-05: Briefy's own care never stalls work).
+ *  Only a refusal naming your changes waits here: your checkout is read every 15 s while one does, and the merge is made
+ *  again once what it shows has changed — it then decides afresh, and never touches your files. */
+export const watchClean = (status: () => Promise<Result<string, string>>, everyMs = CLEAN_EVERY_MS): CleanWatch => {
+  const waiting = new Map<string, { readonly was: string; readonly retry: () => void }>();
+  const read = async (): Promise<string> => { const s = await status(); return s.ok ? s.value : ''; };
+  const tick = async (): Promise<void> => {
+    const now = waiting.size === 0 ? null : await read();
+    for (const [id, w] of now === null ? [] : waiting) if (now === '' || now !== w.was) { waiting.delete(id); w.retry(); }
+  };
+  const timer = setInterval(() => { void tick(); }, everyMs);
+  timer.unref();
+  return { held: async (id, why, retry) => { if (why.includes(ONCE_CLEAN)) waiting.set(id, { was: await read(), retry }); }, tick, stop: () => { clearInterval(timer); waiting.clear(); } };
+};
 
 /** **What the review found, said where the merge is decided** (T57 row 4).
  *

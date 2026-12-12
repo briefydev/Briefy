@@ -23,6 +23,9 @@ import * as landsOn from './lands-on.js';
 import { createLandFix, LAND_MARKER, refusedLanding } from './land-fix.js';
 import type { SessionTeller } from './tell-card.js';
 import { heldInShadow } from './shadow.js';
+import * as mergeCard from './merge-card.js';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 /** Disposition fixtures carry a real immutable prose diff; code without executed proof is tested separately. */
 const reviewableProse = async (store: Store, cwd: string, id: string): Promise<void> => {
@@ -303,6 +306,27 @@ describe('what a restart picks up again', () => {
       vi.restoreAllMocks();
       store.close();
     }
+  });
+
+  // Never stall (wave 1): an unattended take your unsaved changes held is made again by itself once your checkout changes.
+  it('takes again what your unsaved changes held, once your checkout changes', async () => {
+    const store = freshStore(), cwd = await fixtureRepo({ 'README.md': 'base\n' }, 'base');
+    const id = await finishedReviewed(store, cwd);
+    writeFileSync(join(cwd, 'README.md'), 'mine\n');
+    const said = `README.md is uncommitted in your checkout, and merging task #${id} would land on top of it — ${mergeCard.ONCE_CLEAN}`;
+    const merge = vi.fn((): ReturnType<DispositionOptions['merge']> => Promise.resolve(ok('merged'))).mockResolvedValueOnce(err(said));
+    const real = mergeCard.watchClean;
+    let watch: mergeCard.CleanWatch | undefined;
+    vi.spyOn(mergeCard, 'watchClean').mockImplementation((...args) => (watch = real(...args)));
+    const d = createDisposition({ store, bus: recording(store).bus.forRepo(cwd), cwd, repo: cwd, profile: () => 'full-auto', merge });
+    try {
+      await vi.waitFor(() => { expect(taskIn(store, id)?.lastAction).toBe(`not taken — ${said}`); });
+      await settled();
+      await watch?.tick();
+      expect(merge).toHaveBeenCalledTimes(1);
+      writeFileSync(join(cwd, 'README.md'), 'base\n');
+      await vi.waitFor(async () => { await watch?.tick(); expect(merge).toHaveBeenCalledTimes(2); });
+    } finally { d.stop(); vi.restoreAllMocks(); store.close(); }
   });
 
   // The goal judge (2026-10-29): a repo that lands by rebase was refused before its conflict was kept, so every boot

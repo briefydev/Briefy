@@ -339,7 +339,7 @@ const landedRow = async (deps: { readonly store: Store; readonly bus: EventBus }
 const queuedSaid = async (deps: MergedDeps, repo: string, row: Landing, was: Was & { readonly ref: string }): Promise<Result<string, string>> => {
   markQueued(deps, row, { sha: was.landed.sha, ref: was.ref });
   await offerTheirs(deps, repo, row, was.landed);
-  return ok(`${label(row)} (${row.branch}) waits in the merge queue as ${was.ref}: main moves to it once the whole suite passes with it, and it is merged then${was.said.map((part) => said(part)).join('')}${said(was.landed.line)}`);
+  return ok(`${label(row)} (${row.branch}) waits in the merge queue as ${was.ref}: main moves to it once the whole suite passes with it, and it is merged then${said(was.note ?? '')}${was.said.map((part) => said(part)).join('')}${said(was.landed.line)}`);
 };
 
 const mergedSaid = async (deps: MergedDeps, repo: string, row: Landing, was: Was): Promise<Result<string, string>> => {

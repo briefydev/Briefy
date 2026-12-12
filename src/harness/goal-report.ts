@@ -1,4 +1,3 @@
-import { requireGoalParts } from '../memory/goal-parts.js';
 // Save the goal's checked revision and judgment before publishing its persisted outcome.
 import type { EventBus } from '../core/events.js';
 import { parsePlan } from '../core/goal.js';
@@ -122,7 +121,6 @@ export const beforeGoalReport = async (store: Store, row: GoalRow | null, goal: 
   if (row === null) throw new Error('goal disappeared before judgment');
   const parent = accountingParent(store, row.repo ?? '', { goalId: row.id, goalAt: row.at });
   if (!parent.ok) throw parent.error;
-  requireGoalParts(store, row);
   const request = goalRequest(store, row);
   const revision = goal === null ? null : await completionRevision(goal.path);
   if (revision !== null && !revision.ok) throw new Error(revision.error);

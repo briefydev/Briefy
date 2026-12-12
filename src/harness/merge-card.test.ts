@@ -14,7 +14,7 @@ import { fakeDone } from './completion-fixture.js';
 import { NOTHING_SIGNED_IN } from '../providers/auth.js';
 import type { Git } from '../workers/deps.js';
 import { createAsker } from './ask.js';
-import { clearFindings, commitMessage } from './merge-card.js';
+import { clearFindings, commitMessage, ONCE_CLEAN, watchClean } from './merge-card.js';
 import { putAsideBack, recoverMergeCheckout } from './merge-stash.js';
 import { mergeTask } from './results.js';
 import { askCarried } from './merge-wait.js';
@@ -167,6 +167,24 @@ describe('/merge on a dirty tree asks once, and the answer carries the merge', (
     expect(r.said).toContain('WORK.md is uncommitted in your checkout');
     expect(r.said).not.toContain('/commit');
     expect(readFileSync(join(r.repo, 'WORK.md'), 'utf8')).toBe(HALF);
+  });
+
+  // Never stall (wave 1): the refusal says the merge is tried again by itself, and it is, once your checkout changes.
+  it('is made again by itself once your checkout changes, and lands then', async () => {
+    const r = await merging('commit', { auto: true, dirt: (repo) => { writeFileSync(join(repo, 'WORK.md'), HALF); } });
+    expect([r.ok, r.said.includes(ONCE_CLEAN)]).toEqual([false, true]);
+    const retried: Promise<Result<string, string>>[] = [];
+    const watch = watchClean(() => Promise.resolve(ok(git(r.repo, ['status', '--porcelain']))));
+    try {
+      await watch.held(r.id, r.said, () => { retried.push(mergeTask({ store: r.store, bus: createBus(), asker: answering('cancel').asker }, r.repo, r.id, { auto: true })); });
+      await watch.held('9', 'a refusal of another kind', () => { retried.push(Promise.resolve(err('never made again'))); });
+      await watch.tick();
+      expect(retried).toHaveLength(0);
+      rmSync(join(r.repo, 'WORK.md'));
+      await watch.tick();
+      await watch.tick();
+      expect([retried.length, (await retried[0])?.ok, board(r.store, r.id)?.state]).toEqual([1, true, 'merged']);
+    } finally { watch.stop(); }
   });
 
   // Live drive, 2026-12-11: on full-auto any edit of yours refused every merge, though git's own fast-forward keeps an

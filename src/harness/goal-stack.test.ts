@@ -217,7 +217,8 @@ describe('a goal awaiting a task whose checks refused it', () => {
       }
       expect.soft(h.seen.filter((e) => e.type === 'goal.resumed')).toMatchObject([{ goalId: 'g1' }]);
       await vi.waitFor(() => {
-        expect(s.started.map((r) => r.taskId)).toEqual(trigger === 'resume' ? [queued] : [queued, joined]);
+        // Joined, the goal runs on without the refused task: what waited on it starts too, told so.
+        expect(s.started.map((r) => r.taskId)).toEqual(trigger === 'resume' ? [queued] : [queued, dependent, joined]);
       });
       if (trigger === 'resume') {
         // The resumed task is already owned by its runner, and its result still gates its dependent.

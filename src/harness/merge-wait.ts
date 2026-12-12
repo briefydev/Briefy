@@ -80,7 +80,7 @@ export const mergeWait = (store: Pick<Store, 'tasks' | 'task'>, row: MergeRow, b
 /** What the owner's /merge says of a review still running on the work it lands: its findings come after the merge. */
 export const reviewingNote = (store: Pick<Store, 'tasks' | 'task'>, id: string, reviewing?: (taskId: string) => boolean): string => {
   const all = taskRows(store), out = [id, ...carriedBy(store, id).map((c) => c.id)].filter((t) => reviewing?.(t) === true || runningReview(all, t) !== undefined);
-  return out.length === 0 ? '' : `merged while the review of ${out.map((t) => `#${t}`).join(', ')} still ran — what it finds comes after`;
+  return out.length === 0 ? '' : `taken while the review of ${out.map((t) => `#${t}`).join(', ')} still ran — what it finds comes after`;
 };
 
 /** A task steered after it finished was verified against an earlier request: its merge waits for a resume, which runs

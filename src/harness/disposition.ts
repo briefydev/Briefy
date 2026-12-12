@@ -36,6 +36,7 @@ import { claimsOf, createRootCause } from './root-cause.js';
 import { watchPhases } from './phase-watch.js';
 import { REVIEW_UNREAD } from './reviewed.js';
 import { dialStill, roundOver, retryOver, type AutoMerge } from './merge-wait.js';
+import { watchClean } from './merge-card.js';
 import { heldInShadow } from './shadow.js';
 import { isGoalId } from '../core/goal.js';
 import type { Mode } from '../core/intent.js';
@@ -329,9 +330,16 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
   /** The merge — or the PR, on a repo that publishes. It enforces its own mechanics — a dirty checkout, a conflict — and
    *  a refusal or a throw there is a hold with the mechanic's own words on the row, never a crash and never a silent nothing. */
   const taken = async (taskId: string, note?: string): Promise<void> => {
-    if (await unchangedConflict(taskId)) return;
-    const merged = await tryCatch(() => o.merge(taskId, { dial: dialStill(o.profile, taskId), ...(note === undefined ? {} : { note }) })), refused = merged.ok ? merged.value : err(merged.error.message);
+    if (await unchangedConflict(taskId) || taskIn(o.store, taskId)?.state === 'merged') return;
+    const merged = await tryCatch(() => merge(taskId, { dial: dialStill(o.profile, taskId), ...(note === undefined ? {} : { note }) })), refused = merged.ok ? merged.value : err(merged.error.message);
     if (!refused.ok) held(taskId, refused.error);
+  };
+  /** Every unattended take your unsaved changes held — a task, a race's winner, a goal — is made again once they change. */
+  const clean = watchClean(() => git(o.cwd, ['status', '--porcelain']));
+  const merge: AutoMerge = async (id, by) => {
+    const merged = await o.merge(id, by);
+    if (!merged.ok) void clean.held(id, merged.error, () => { if (isGoalId(id)) goals.again(id); else void taken(id, by?.note); });
+    return merged;
   };
   /** What a verdict that takes nothing leaves said — past its retry a must-fix is a note, so the hold it names is said. It
    *  tried nothing, so words the row carries already are not said again (430 stored repeats, 2026-12-08). */
@@ -395,11 +403,11 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
     if (row === undefined || review === undefined) return err(`nothing read this change — /review ${taskId} buys one, /merge ${taskId} lands it`);
     const verdict = await tryCatch(() => verdictOn(row, review));
     if (!verdict.ok || !verdict.value.take) return err(verdict.ok ? verdict.value.why : verdict.error.message);
-    return o.merge(taskId, { dial: dialStill(o.profile, taskId) });
+    return merge(taskId, { dial: dialStill(o.profile, taskId) });
   };
   // The goal half of the same decision (T71), wired here because it reads this one's verdicts and says a hold in
   // the same two ways.
-  const goals = goalDisposition({ ...o, taskVerdict: goalTaskVerdict });
+  const goals = goalDisposition({ ...o, merge, taskVerdict: goalTaskVerdict });
   // The roads nobody has found yet (`stuck.ts`): finished work this loop neither took nor spoke of is said anyway.
   const stuck = watchStuck({ store: o.store, bus: o.bus, profile: o.profile });
   // A failure that repeats files one task for its cause (`root-cause.ts`, front-door E5).
@@ -458,13 +466,5 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
     if (review !== undefined) void decide(review).catch(heldOnThrow(review));
   });
   resumeFinished();
-  return {
-    stop: () => {
-      unsubscribe();
-      goals.stop();
-      stuck.stop();
-      for (const watch of roots ?? []) watch.stop();
-      races.stop();
-    },
-  };
+  return { stop: () => { unsubscribe(); clean.stop(); goals.stop(); stuck.stop(); for (const watch of roots ?? []) watch.stop(); races.stop(); } };
 };
