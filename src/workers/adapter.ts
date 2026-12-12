@@ -178,8 +178,12 @@ export const TESTED_ON: Readonly<Partial<Record<AdapterId, TestedOn>>> = {
   // 0.157.1's whole resume (`codex.ts`) through 0.166.0, proven 2026-11-18: owned commands stop; distinct usage
   // counts survive resume/recovery on 0.160.0 and 0.166.0 (#289). With the jail/proxy on, shell, patch, MCP, image
   // and live web (`webrun`) refusals hold; TTY input and native sub-agents stay unavailable. Two signed-in turns
-  // confirm web denial/allow. No mid-turn steer or hard spend cap is claimed. The SDK remains pinned to 0.160.0.
-  codex: { cli: 'codex', oldest: '0.157.1', newest: '0.166.0' },
+  // confirm web denial/allow. No mid-turn steer or hard spend cap is claimed.
+  // 0.177.1, the SDK's pin from 2026-12-12: a signed-in turn on a Plus plan had the hook refuse a write its Constraint
+  // forbade, a command stay inside its jail, and usage reported (Briefy's own check, `route-proof.ts`, did not count the
+  // refused write: the model edited through code mode's `exec`). A stop mid-turn was not exercised signed in; the suite's
+  // other Codex tests passed on it against stand-ins (the `sdks` trial, 2026-12-11).
+  codex: { cli: 'codex', oldest: '0.157.1', newest: '0.177.1' },
   // Pinned by its bytes (`native-runtime.ts`), so no other version runs: turns recorded 2026-11-09, the bench 2026-11-15.
   'codex-native': { cli: 'codex', oldest: '0.163.0', newest: '0.163.0' },
 };
