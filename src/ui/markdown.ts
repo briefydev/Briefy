@@ -24,14 +24,14 @@ const piecesOf = (word: string, room: number): string[] => {
   const out: string[] = [];
   let current = '';
   let used = 0;
-  eachCell(bare, (char, cells, joined) => {
-    if (!joined && used + cells > room && current !== '') {
+  eachCell(bare, (char, cells) => {
+    if (used + cells > room && current !== '') {
       out.push(current);
       current = '';
       used = 0;
     }
     current += char;
-    if (!joined) used += cells;
+    used += cells;
   });
   return [...out, `${current}${word.slice(bare.length)}`];
 };

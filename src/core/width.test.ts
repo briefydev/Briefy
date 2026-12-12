@@ -1,7 +1,7 @@
 // 2.1b: column drift in a terminal is almost always a wrong measurement, not a wrong renderer. These are the
 // four shapes that made `text.length` wrong, and the ASCII case it was right about.
 import { describe, expect, it, vi } from 'vitest';
-import { cellsIn, eachCell, isControl } from './width.js';
+import { cellsIn, eachCell, graphemes, isControl } from './width.js';
 
 describe('cells, not code units', () => {
   it('is unchanged for the ASCII the old measurement was right about', () => {
@@ -42,8 +42,8 @@ describe('cells, not code units', () => {
     expect(cellsIn('⣿')).toBe(1);
   });
 
-  it('measures the Latin letters without walking the tables, and the first mark after them with them (row 41)', () => {
-    // Every zero and wide range starts at U+0300 or above, so below it a guard answers what the walk would have.
+  it('measures every Latin letter as one cell, a soft hyphen too, and the first combining mark as none (row 41)', () => {
+    // Below U+0300 everything that is not a control draws one cell; a terminal prints the soft hyphen (U+00AD) too.
     const firstMark = 0x300;
     for (let code = 0; code < firstMark; code += 1) {
       const char = String.fromCodePoint(code);
@@ -53,22 +53,47 @@ describe('cells, not code units', () => {
   });
 });
 
-describe('a string a character at a time (row 41)', () => {
-  it('says what each character draws on its own, and which are joined into the glyph before them', () => {
-    const walked: (readonly [string, number, boolean])[] = [];
-    eachCell('a\u{1F468}\u200d\u{1F469}\u200d\u200db世', (char, cells, joined) => walked.push([char, cells, joined]));
+describe('a string a grapheme at a time (row 41)', () => {
+  it('says what each grapheme draws, a joined emoji with its joiners as one, and a letter after a joiner as its own', () => {
+    const walked: (readonly [string, number])[] = [];
+    eachCell('a\u{1F468}\u200d\u{1F469}\u200d\u200db世', (glyph, cells) => walked.push([glyph, cells]));
     expect(walked).toEqual([
-      ['a', 1, false],
-      ['\u{1F468}', 2, false],
-      ['\u200d', 0, false],
-      ['\u{1F469}', 2, true],
-      ['\u200d', 0, false],
-      ['\u200d', 0, true],
-      ['b', 1, true],
-      ['世', 2, false],
+      ['a', 1],
+      ['\u{1F468}\u200d\u{1F469}\u200d\u200d', 2],
+      ['b', 1],
+      ['世', 2],
     ]);
-    // What `cellsIn` counts is what is not joined.
-    expect(cellsIn('a\u{1F468}\u200d\u{1F469}\u200d\u200db世')).toBe(walked.reduce((n, [, cells, joined]) => (joined ? n : n + cells), 0));
+    // What `cellsIn` counts is every grapheme's cells.
+    expect(cellsIn('a\u{1F468}\u200d\u{1F469}\u200d\u200db世')).toBe(walked.reduce((n, [, cells]) => n + cells, 0));
+  });
+});
+
+// Wave 6: the measurement is `string-width`, and the cuts are whole graphemes. Hindi, Thai and joined emoji are the
+// shapes the old table of our own got wrong: a virama and a vowel sign counted a cell each, a family three swatches.
+describe('scripts the old table never knew', () => {
+  it('measures Hindi as the terminal draws it, and never parts a conjunct from its vowel sign', () => {
+    expect(cellsIn('नमस्ते दुनिया')).toBe(10);
+    expect(graphemes('नमस्ते')).toEqual(['न', 'म', 'स्ते']);
+    expect(graphemes('क्षत्रिय')).toEqual(['क्ष', 'त्रि', 'य']);
+    expect(graphemes('क्षत्रिय').map(cellsIn)).toEqual([2, 3, 1]);
+  });
+
+  it('measures Thai with its vowels above and below as no cells, and the sara am as one', () => {
+    const thai = 'สวัสดีชาวโลก ภาษาไทยไม่มีช่องว่างระหว่างคำ';
+    expect(thai.length).toBe(42);
+    expect(cellsIn(thai)).toBe(35);
+    expect(graphemes('คำ')).toEqual(['คำ']);
+    expect(cellsIn('คำ')).toBe(2);
+  });
+
+  it('measures a family, a flag and a skin tone as one wide glyph each', () => {
+    expect(graphemes('👩‍👩‍👧‍👦 🇮🇳 👍🏽')).toEqual(['👩‍👩‍👧‍👦', ' ', '🇮🇳', ' ', '👍🏽']);
+    expect(cellsIn('👩‍👩‍👧‍👦 🇮🇳 👍🏽')).toBe(8);
+  });
+
+  it('measures CJK and fullwidth forms as two cells a character', () => {
+    expect(cellsIn('日本語のテキスト')).toBe(16);
+    expect(cellsIn('한국어ＡＢ')).toBe(10);
   });
 });
 
@@ -76,7 +101,7 @@ describe('a string a character at a time (row 41)', () => {
 // code point at a time on every keystroke. A frame's strings are the last frame's: each is walked once, then known.
 describe('a string measured again', () => {
   it('is walked once, and measures the same', () => {
-    const walked = vi.spyOn(String.prototype, Symbol.iterator);
+    const walked = vi.spyOn(Intl.Segmenter.prototype, 'segment');
     try {
       const row = `● #${String(Date.now())} · merged · 3 ✓ — a row the board draws…`;
       const first = cellsIn(row);

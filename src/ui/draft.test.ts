@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { indexOfCell, NO_WRAP, placeOf, runsOf, topRow, wrapDraft, type DraftRow } from './draft.js';
 import { widthOf } from './paint/model.js';
+import { graphemes } from '../core/width.js';
 
 const texts = (text: string, cols: number): string[] => wrapDraft(text, cols).map((r) => r.text);
 /** Stands in for a row the wrap did not produce, so a case reads as the row it is about and never as a guard. */
@@ -80,6 +81,15 @@ describe('the draft as rows', () => {
     }
   });
 
+  // Wave 6: a row is cut between graphemes, and a press lands between them: a conjunct keeps its vowel sign, a family
+  // its children, and a press on a glyph's later cells puts the caret before it.
+  it('never splits a grapheme across rows, and never puts the caret inside one', () => {
+    expect(texts('क्षत्रिय', 4)).toEqual(['क्ष', 'त्रिय', '']);
+    expect(texts('👩‍👩‍👧‍👦🇮🇳👍🏽', 4)).toEqual(['👩‍👩‍👧‍👦🇮🇳', '👍🏽']);
+    const rows = wrapDraft('a👩‍👩‍👧‍👦b', NO_WRAP);
+    expect([1, 2, 3, 4].map((cell) => indexOfCell(rows, 0, cell))).toEqual([1, 1, 12, 13]);
+  });
+
   it('still advances in a field narrower than the glyph on it', () => {
     // Degenerate, and it must not hang: a one-cell field and a two-cell glyph still make progress.
     expect(texts('世世', 1)).toEqual(['世', '世', '']);
@@ -87,7 +97,7 @@ describe('the draft as rows', () => {
 });
 
 /** The wrap as it was before row 41, and the one it is held to: what is left of a line measured again before every
- *  cut, the cut the longest run of characters whose own cells fit, and one character when none does. It costs the
+ *  cut, the cut the longest run of graphemes whose own cells fit, and one grapheme when none does. It costs the
  *  square of the line, and it is right by construction. */
 const cutByCut = (text: string, cols: number): DraftRow[] => {
   const rows: DraftRow[] = [];
@@ -95,7 +105,7 @@ const cutByCut = (text: string, cols: number): DraftRow[] => {
   for (const line of text.split('\n')) {
     let rest = line;
     while (cols > 0 && widthOf(rest) >= cols) {
-      const chars = Array.from(rest);
+      const chars = graphemes(rest);
       let fits = 0;
       while (fits < chars.length && chars.slice(0, fits + 1).reduce((n, ch) => n + widthOf(ch), 0) <= cols) fits += 1;
       const cut = chars.slice(0, Math.max(1, fits)).join('');
