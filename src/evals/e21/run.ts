@@ -1,6 +1,6 @@
 // User flow: merging — a done task's work read with /diff, landed with /merge, kept with /kill, gone with /drop.
 // E21 — the results loop (pain 9, R26): a done task's work is one command away — /diff shows it, /merge lands
-// it on the checkout's branch (never on a dirty tree), /kill keeps the worktree, /drop removes it.
+// it on the checkout's branch (never over an edit it would write), /kill keeps the worktree, /drop removes it.
 //
 // The order changed with A14 (plan.md 25.13): a merged task gives its checkout back on the merge itself, since
 // its commits are in the developer's history by then and 1,481 orphaned directories were the cost of keeping
@@ -22,20 +22,29 @@ const CHECKS = 4;
 
 type Booted = Awaited<ReturnType<typeof observe>>['b'];
 
-/** diff → openable → refused on a dirty tree → merged → landed → reclaimed → dropped. */
+/** `path` holding `text`, staged: an uncommitted edit git tracks. */
+const staged = async (repo: string, path: string, text: string): Promise<void> => {
+  await writeFile(join(repo, path), text);
+  execFileSync('git', ['-C', repo, 'add', path]);
+};
+
+/** diff → openable → refused over an edit it writes → merged past one it does not → landed → reclaimed → dropped. */
 const exercise = async (b: Booted, repo: string, id: string): Promise<Metrics> => {
   const diff = await diffOf(b.store, repo, id);
   // While the task is done and waiting to be taken, its checkout is real and openable.
   const openable = (await openTask(b.store, id)).ok;
   const diffLines = diff.ok ? diff.value.split('\n').filter((l) => l.startsWith('+') && !l.startsWith('+++')).length : 0;
-  // Staged, so the tree is dirty with a tracked change: S20 merges past an unrelated untracked file.
-  await writeFile(join(repo, 'dirty.txt'), 'uncommitted');
-  execFileSync('git', ['-C', repo, 'add', 'dirty.txt']);
+  // With nobody to ask, as here (2026-12-11, `merge-card.ts outOfTheWay`): an uncommitted edit to a file the merge
+  // writes is refused, never landed on...
+  await staged(repo, FILE, 'mine, uncommitted');
   const refused = await mergeTask({ store: b.store, bus: b.bus }, repo, id);
   const refusedDirty = !refused.ok && refused.error.includes('uncommitted');
-  execFileSync('git', ['-C', repo, 'rm', '-qf', 'dirty.txt']);
+  execFileSync('git', ['-C', repo, 'rm', '-qf', FILE]);
+  // ...and one to a file it does not write stays as it is, still staged, while the merge goes on.
+  await staged(repo, 'dirty.txt', 'uncommitted');
   const merged = await mergeTask({ store: b.store, bus: b.bus }, repo, id);
-  const landed = (await readFile(join(repo, FILE), 'utf8').catch(() => '')).includes('written by the worker');
+  const kept = execFileSync('git', ['-C', repo, 'diff', '--cached', '--name-only'], { encoding: 'utf8' }).split('\n').includes('dirty.txt');
+  const landed = kept && (await readFile(join(repo, FILE), 'utf8').catch(() => '')).includes('written by the worker');
   // The merge reclaimed it: there is nothing left to open, and /drop says so instead of erroring.
   const reclaimed = !(await openTask(b.store, id)).ok;
   const dropped = await dropTask({ store: b.store, bus: b.bus }, id);
@@ -62,7 +71,7 @@ await runEval<Metrics>({
     OK_COLUMN,
     { key: 'loop', label: 'diff · merge · dirty refused · drop', align: 'right' },
   ],
-  footer: 'gate: /diff shows the change, a done task opens, /merge lands it (refused on a dirty tree), the merged file is in the checkout, the merge reclaims the worktree and /drop says so',
+  footer: 'gate: /diff shows the change, a done task opens, /merge refuses over an uncommitted edit it writes and lands past one it does not, the merged file is in the checkout, the merge reclaims the worktree and /drop says so',
   run: async () => {
     const repo = await tempRepo();
     const { b } = await observe(writer, repo);
