@@ -7,7 +7,6 @@ import { err, ok, type Result } from '../core/result.js'; import { BUFFER_BYTES,
 import { parseWorkerOutput } from '../workers/report.js';
 import type { EventBus } from '../core/events.js';
 import { taskIn, type Store } from '../memory/store.js';
-import { forgetTaught, putBackLine } from '../memory/forget-task.js';
 import { creditUndone, tookBack } from '../memory/undo-credit.js';
 import { existsSync } from 'node:fs';
 import { droppedLine, messageFor } from './merge-way.js';
@@ -50,7 +49,7 @@ export const STAT_LINES = 12;
 
 /** A task and a goal are the same thing to this file: work on a branch, in a checkout, with a report (A2). */
 type Row = { readonly id: string; readonly state: string; readonly brief: string; readonly summary: string; readonly worktree: string | null; readonly branch: string | null; readonly report: string | null; readonly base: string | null; readonly repo: string | null; /** The commit that landed this row, where one has (T72). */ readonly landed: string | null };
-type Work = Row & { readonly kind: 'task' | 'goal'; readonly goalId?: string | null; readonly review?: RowReview; /** The branch a task lands on (task row 123, `lands-on.ts`); absent for a goal, null on an older row. */ readonly landsOn?: string | null };
+export type Work = Row & { readonly kind: 'task' | 'goal'; readonly goalId?: string | null; readonly review?: RowReview; /** The branch a task lands on (task row 123, `lands-on.ts`); absent for a goal, null on an older row. */ readonly landsOn?: string | null };
 
 export { git, label };
 
@@ -68,13 +67,11 @@ const goalOf = (store: Store, id: string): Result<Work, string> => {
   return g ? ok({ ...g, kind: 'goal', brief: g.line }) : err(`no goal ${id}`);
 };
 
-const rowOf = (store: Store, id: string): Result<Work, string> => {
+export const rowOf = (store: Store, id: string): Result<Work, string> => {
   if (isGoalRef(id)) return goalOf(store, id);
   const row = taskIn(store, id);
   return row ? ok({ ...row, kind: 'task', goalId: row.goalId }) : err(`no task #${id}`);
 };
-
-const TERMINAL: ReadonlySet<string> = new Set(['done', 'merged', 'failed', 'dropped']);
 
 /** For everything that acts on the *branch*: the diff, the PR, the undo. None of them need a checkout, and
  *  since a merged task gives its checkout back (A14) demanding one turned `/diff`, `/pr` and `^Z` into "has no
@@ -133,21 +130,9 @@ export const rangeOf = async (repo: string, row: Work & { readonly branch: strin
   return `${await baseOf(repo, row)}..${row.branch}`;
 };
 
-/** How many landed paths the merge line names before it folds the rest into a count. */
-/** The board says a merge happened, in the words of whatever was merged (a task, or a whole goal). The commit
- *  it made is written on the row and carried by the event in the same breath (T72, R29): the undo reads the
- *  column, and a client that was watching already has the sha without asking for it. */
-
-/** A merged task's checkout is spent: its commits are in the developer's history now, so the directory is cost
- *  with no reader — and until this landed nothing removed it. `pruneSlots` force-removes only `briefy/slot-*`,
- *  the warm pool's spares; a *task* worktree is `briefy/task-N` and was reached only by a typed `/drop`. 1,481
- *  directories for 22 tasks had built up on the owner's machine (A14, plan.md 25.13). The branch always stays —
- *  it is the work; only the checkout goes.
- *
- *  **Only committed work is on the branch, so only a clean checkout goes** (R20 pass 7, B3). A goal stopped with
- *  `/kill g1` is told its worktrees stay, and a worker stopped mid-leg has written what it never committed; the
- *  sweep seven days later took that with `--force`. Whatever the task's or goal's state, a checkout holding
- *  uncommitted work is `kept`, with the row still pointing at it: getting that space back is the owner's to decide. */
+/** A spent checkout given back (A14: 1,481 directories for 22 tasks once built up); the branch stays — it is the work.
+ *  **Only committed work is on the branch, so only a clean checkout goes** (R20 pass 7, B3): one holding uncommitted
+ *  work is `kept`, the row still pointing at it, whatever the row's state — that space is the owner's to give back. */
 export type Reclaimed = 'gone' | 'kept' | 'refused';
 
 /** The checkout still holds the worker's own uncommitted work — the one reading the verifier asks too — or a rules
@@ -200,20 +185,14 @@ const mergeTarget = async (repo: string, row: Work & { readonly branch: string }
   const onto = into === null ? await git(repo, ['symbolic-ref', '--quiet', '--short', 'HEAD']) : ok(into);
   if (!onto.ok) return err(`your checkout is on no branch — a merge here would land on nothing you can get back to; \`git switch <branch>\`, then /merge ${row.id}`);
   const already = await git(repo, ['merge-base', '--is-ancestor', row.branch, onto.value.trim()]);
-  if (already.ok) return err(`nothing to merge — ${row.branch} is already in ${onto.value.trim()}'s history, so this merge would land no change; /diff ${row.id} reads the branch, /drop ${row.id} gives its checkout back`);
+  if (already.ok) return err(`nothing to merge — ${row.branch} is already in ${onto.value.trim()}'s history, so this merge would land no change; /diff ${row.id} reads the branch, /drop ${row.id} throws it away`);
   // **Your Exports/ is never written by a merge** (`kept-saved.ts`): git replaces an ignored file there without a word.
   const exports = await exportsWritten(repo, { branch: row.branch, onto: onto.value.trim() });
   return exports === null ? ok(onto.value.trim()) : err(exports);
 };
 
-/** `git merge --no-ff` of the branch into the checkout's current branch; refuses a dirty checkout.
- *  `by.auto` marks a merge disposition performed (M16 16.4) rather than a typed /merge — same gates, same
- *  refusals, and the event says which it was. */
 /** Serialised per checkout: one working tree, one index lock, and disposition now merges unattended, so two
  *  merges racing is routine rather than exotic (R20 review). */
-/** On the branch, not on the checkout: the branch is the work, and demanding a checkout made `/merge` refuse for
- *  ever once one was given back — `/revert` puts a task back to `done` with its checkout already reclaimed, and
- *  `/drop` reclaims one on purpose, so both were one-way doors out of the results loop (2026-09-05). */
 /** **The owner's standing rules hold on briefy too** (P11): every path into this function — a typed `/merge`, a
  *  disposition merge, `/pr`'s push — asks the same judge a worker's `git merge` is asked, so "don't merge to
  *  main without my permission" raises a card here as well. The judge is built from `deps.store`, which every
@@ -433,47 +412,6 @@ export const revertMerge = (deps: { readonly store: Store; readonly bus: EventBu
     return undone(deps, repo, row);
   });
 
-/** Remove the kept worktree; the branch stays. Not routed through `withWork`, because "there is no checkout"
- *  is the one case this command must answer rather than refuse: a merged task gives its checkout back on the
- *  merge itself now (A14), so by the time anyone types `/drop` there is often nothing left to remove. That is
- *  the state `/drop` asks for, so it reports it as done instead of "has no work yet". */
-/** Only a merged task can honestly be said to have been reclaimed; anything else simply never had a checkout —
- *  it failed before one was made, or `/drop` already ran. Saying "reclaimed when its work landed" for those
- *  asserts a history that did not happen (R20 review). */
-const nothingToDrop = (row: Work, branch: string): string =>
-  row.state === 'merged' ? `${label(row)} has no checkout to drop — it was reclaimed when its work landed${branch}` : `${label(row)} has no checkout to drop${branch}`;
-
-const dropCheckout = async (store: Store, id: string): Promise<Result<string, string>> => {
-  const found = rowOf(store, id);
-  if (!found.ok) return found;
-  const row = found.value;
-  // Dropping a running goal's checkout would silently switch its integration off (R20 review).
-  if (!TERMINAL.has(row.state)) return err(`${label(row)} is ${row.state}; /drop removes the checkout of finished work only`);
-  const branch = row.branch === null || row.branch === '' ? '' : `; branch ${row.branch} stays`;
-  const worktree = row.worktree;
-  if (worktree === null || worktree === '') return ok(nothingToDrop(row, branch));
-  // Through the same reclaim `/merge` uses (R7), for the two things it already knows: run git from the repo, and
-  // treat a directory that is gone as reclaimed. Removing it from the directory itself meant a checkout deleted
-  // by hand answered with a raw `git -C … fatal: cannot change to …`, and the row went on pointing at the
-  // missing path afterwards — the very state `/drop` is typed to clear (2026-09-05, R17).
-  const already = !existsSync(worktree);
-  const reclaimed = await reclaim(store, row.repo, row);
-  if (reclaimed === 'kept') return err(`kept the checkout of ${label(row)} — ${worktree} holds uncommitted work; commit it or discard it there, then /drop again${branch}`);
-  if (reclaimed === 'refused') return err(`could not remove the checkout of ${label(row)} — ${worktree} is still there; remove it yourself${branch}`);
-  return ok(already ? `${label(row)} had no checkout left on disk; the row has stopped pointing at ${worktree}${branch}` : `dropped the worktree of ${label(row)}${branch}`);
-};
-
-/** `/drop`: the checkout back, and — for work that never landed — the decisions its worker taught (`forget-task.ts`). */
-export const dropTask = async (d: { readonly store: Store; readonly bus: EventBus }, id: string): Promise<Result<string, string>> => {
-  const dropped = await dropCheckout(d.store, id);
-  const row = rowOf(d.store, id);
-  if (!dropped.ok || !row.ok || row.value.kind !== 'task' || row.value.state === 'merged') return dropped;
-  const { forgot, back } = forgetTaught(d, id);
-  if (forgot === 0) return dropped;
-  const restored = putBackLine(back);
-  return ok(`${dropped.value} · forgot the ${forgot === 1 ? 'decision' : `${String(forgot)} decisions`} it taught${restored === '' ? '' : ` · ${restored}`}`);
-};
-
 /** The full report, schema-shaped, as the worker (or the goal) returned it. */
 /** A report is a schema, and a schema is not a thing to read. `/report` used to print the JSON verbatim, which
  *  is complaint 7 arriving through a different door (R27 session): the same wall of braces, just asked for on
@@ -488,9 +426,5 @@ export const reportOf = (store: Store, id: string): Result<string, string> => {
   return ok(report?.kind === 'report' ? reportText(store, { id, label: label(row.value), review: row.value.review }, report, { tests: testsOf(store, id), reviewed: findingsOf(store, id), usage: [...taskUsageLines(taskUsage(store, id)), ...requestLines(store, row.value)], time: row.value.kind === 'task' ? timeLines(timeOf(store, id)) : [] }) : raw);
 };
 
-export const openTask = (store: Store, id: string): Promise<Result<string, string>> => {
-  const row = rowOf(store, id);
-  if (!row.ok) return Promise.resolve(row);
-  if (row.value.worktree === '') return Promise.resolve(err(`${label(row.value)} has no checkout any more (dropped); branch ${row.value.branch ?? '?'} stays`));
-  return withWork(store, id, (work) => Promise.resolve(ok(`${work.worktree} (branch ${work.branch})`)));
-};
+export const openTask = (store: Store, id: string): Promise<Result<string, string>> =>
+  withWork(store, id, (work) => Promise.resolve(ok(`${work.worktree} (branch ${work.branch})`)));

@@ -53,7 +53,7 @@
   "src/harness/repo-holdings.ts": {"fs": 3},
   "src/harness/repo-leave.ts": {"fs": 1},
   "src/harness/repo-rows.ts": {"fs": 4},
-  "src/harness/results.ts": {"fs": 3},
+  "src/harness/results.ts": {"fs": 2},
   "src/harness/room-homes.ts": {"fs": 1},
   "src/harness/room-ledger.ts": {"fs": 1},
   "src/harness/safe-update.ts": {"fs": 1},

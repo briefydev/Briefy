@@ -29,7 +29,8 @@ import { asTestsMode, TESTS_MODES, TESTS_SAID, testsLine } from './tests-mode.js
 import { asSuggestMode, SUGGEST_MODES, SUGGEST_SAID, suggestLine } from './suggest-mode.js';
 import { marksSaid, ownCallsSaid, settingsCommand } from './settings-said.js'; import { githubSaid, publishingDoor } from '../core/config.js';
 import { publishRepo } from './publish-repo.js';
-import { dropTask, mergeTask, reportOf } from './results.js';
+import { mergeTask, reportOf } from './results.js';
+import { dropTask } from './drop-work.js';
 import { removeRow } from './crew.js';
 import { diffOf } from './branch-diff.js';
 import { traceMarkdown } from './front-format.js';

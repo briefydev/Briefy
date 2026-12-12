@@ -106,8 +106,8 @@ const NOT_RUNNING: Running = () => false;
 export const heldRuns = (workers: { readonly runner: { readonly running: Running } } | null): { readonly running?: Running } =>
   workers === null ? {} : { running: workers.runner.running };
 
-/** One give-back at a time per repo, in the order asked: a sweep and a task's own never walk the same row together. */
-const queued = <T>(repo: string, work: () => Promise<T>): Promise<T> => {
+/** One give-back at a time per repo, in the order asked: a sweep, a task's own and a `/drop` never walk the same row together. */
+export const queued = <T>(repo: string, work: () => Promise<T>): Promise<T> => {
   const next = (sweeps.get(repo) ?? Promise.resolve()).then(work);
   sweeps.set(repo, next.catch(() => NOTHING));
   return next;
@@ -181,7 +181,7 @@ const hasCheckout = (r: { readonly worktree: string | null }): boolean => r.work
 
 /** Every checkout a task or goal row names, which the pool's first prune never removes (`slots.ts pruneSlots`); null
  *  where either table cannot be read, so a prune that cannot tell removes nothing. */
-export const namedCheckouts = (store: Store): readonly string[] | null => {
+export const namedCheckouts = (store: Pick<Store, 'tasks' | 'goals'>): readonly string[] | null => {
   const [tasks, goals] = [store.tasks(), store.goals()];
   return tasks.ok && goals.ok ? [...tasks.value, ...goals.value].filter(hasCheckout).map((r) => r.worktree ?? '') : null;
 };

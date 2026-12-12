@@ -222,7 +222,7 @@ const whyUnread = (of: TaskRow, unread: Unread): string =>
 /** The commands the ending leaves: work nobody read can still be read, and one command buys that — not where there is no
  *  change to read, nor a merge where its files are the landing branch's: a squash, a task's own way, has nothing to commit. */
 const doorsLeft = (id: string, lands: string, unread: Unread | null): readonly string[] => {
-  if (unread === 'unchanged') return [`/drop ${id} gives its checkout back`];
+  if (unread === 'unchanged') return [`/drop ${id} throws it away`];
   const review = unread === null || unread === 'quiet' ? [] : [`/review ${id} buys one`];
   return [...review, `/merge ${lands} lands the work`];
 };

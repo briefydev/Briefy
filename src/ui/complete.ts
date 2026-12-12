@@ -99,7 +99,7 @@ const ON_TASK: Readonly<Record<string, (id: string, state: string, x: PreviewCon
   '/into': (id, _state, x) => (landsOf(id, x) === '' ? `Choose the branch #${id} merges into` : `#${id} merges into ${landsOf(id, x)} · name another branch to change it`),
   '/pr': (id) => `Push #${id}'s branch and open a pull request`,
   '/report': (id) => `Show the full report on #${id}`,
-  '/drop': (id) => `Remove #${id}'s worktree · its branch stays`,
+  '/drop': (id) => `Throw #${id} away · its branch, PR and checkout go`,
   '/remove': (id, state) => (state === 'running' ? `#${id} is running · /kill stops it` : `Remove #${id} from the board, with the work that waits on it`),
   '/resume': (id, state, x) => resumePreview(id, state, x.holdOf?.(id) ?? null),
   '/tell': (id, state) => (state === 'running' ? `Send #${id} a message · it reads it at its next checkpoint` : `#${id} is ${state} · it cannot take a message`),

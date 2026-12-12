@@ -13,10 +13,10 @@ const asideRef = (id: string): string => `refs/briefy/${/^g\d+$/u.test(id) ? 'go
 
 const has = async (git: Git, repo: string, ref: string): Promise<boolean> => (await git(repo, ['show-ref', '--verify', '--quiet', ref])).ok;
 
-/** The tip kept, then the branch deleted — never the other way round, so the work is never out of reach. */
-const setAside = async (git: Git, repo: string, row: { readonly id: string; readonly branch: string }): Promise<void> => {
-  if ((await git(repo, ['update-ref', asideRef(row.id), `refs/heads/${row.branch}`])).ok) await git(repo, ['branch', '-D', row.branch]);
-};
+/** The tip kept, then the branch deleted — never the other way round, so the work is never out of reach. Whether both
+ *  were. `/drop` keeps it in `refs/briefy/dropped/<id>` instead (`drop-work.ts`), which nothing of Briefy's reads. */
+export const setAside = async (git: Git, repo: string, row: { readonly id: string; readonly branch: string }, ref: string = asideRef(row.id)): Promise<boolean> =>
+  (await git(repo, ['update-ref', ref, `refs/heads/${row.branch}`])).ok && (await git(repo, ['branch', '-D', row.branch])).ok;
 
 /** Out of your branch list once nothing can advance it again: a task merged with a commit of its own, its checkout
  *  reclaimed or never kept. */
@@ -58,8 +58,7 @@ export const setAsideSpent = async (git: Git, repo: string, rows: readonly Spent
   for (const row of rows.filter(over)) {
     const branch = row.branch ?? '';
     if (branch === '' || live.has(branch) || !(await has(git, repo, `refs/heads/${branch}`))) continue;
-    await setAside(git, repo, { id: row.id, branch });
-    if (!(await has(git, repo, `refs/heads/${branch}`))) gone += 1;
+    if (await setAside(git, repo, { id: row.id, branch })) gone += 1;
   }
   return gone;
 };
