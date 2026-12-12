@@ -594,7 +594,7 @@ describe('ownersWord', () => {
     expect(ownersWord(store, short)).toBe('');
     store.appendEvent(created(short, typed, filedAt(short)));
     store.appendEvent(told(short, 'make it 15 seconds', filedAt(short) + 1));
-    expect(ownersWord(store, short).split('\n')).toEqual(['When this task was filed, you typed:', ...typed.split('\n'), expect.stringMatching(/^The task below was written from that line by the chat.* the line wins\. What the line asks beyond the task is other work/u), expect.stringMatching(/you said: make it 15 seconds$/u)]);
+    expect(ownersWord(store, short).split('\n')).toEqual(['When this task was filed, the owner typed this to Briefy’s chat:', ...typed.split('\n'), expect.stringMatching(/^The chat, which had read the conversation before it, wrote the task below from that line for a worker\. .* the line wins\. What the line asks beyond the task is other work/u), expect.stringMatching(/you said: make it 15 seconds$/u)]);
     const keyed = filedTask({ store }, 'Upload the film');
     store.appendEvent(created(keyed, 'upload it, the password: hunter2 is for the uploader', filedAt(keyed)));
     expect(ownersWord(store, keyed)).toBe('');
