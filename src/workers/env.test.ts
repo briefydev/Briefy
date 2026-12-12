@@ -2,7 +2,6 @@ import { existsSync, openSync, readFileSync } from 'node:fs';
 import { ChildProcess, execFile, type ExecException } from 'node:child_process';
 import { connect, createServer, Server } from 'node:net';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { spawnDaemon } from '../core/runtime.js';
 import { checkEnv, doorAgain, doorBlock, DOORS, doorsFull, freePort, leaked, listenDoor, listenLocal, lookDoors, ownPort, prepareWorkerShells, spawnEnv, workerEnv, workerGit } from './env.js';
@@ -108,6 +107,14 @@ const resetProbes = (): void => {
   probes.binds = 'kernel';
   probes.held = new Set();
   vi.useRealTimers();
+};
+
+/** The tool home's settings as a wrapped line passes them (`scratch.ts toolHomeEnv`): Go, Cargo, pip, uv, bun and yarn
+ *  write Briefy's one tool home, never the person's. */
+const toolArgs = (): readonly string[] => {
+  const home = paths.toolHome;
+  return [`GOPATH=${join(home, 'go')}`, `GOMODCACHE=${join(home, 'go', 'pkg', 'mod')}`, `GOCACHE=${join(home, 'go-build')}`, `CARGO_HOME=${join(home, 'cargo')}`,
+    `PIP_CACHE_DIR=${join(home, 'pip')}`, `UV_CACHE_DIR=${join(home, 'uv')}`, `BUN_INSTALL_CACHE_DIR=${join(home, 'bun')}`, `YARN_GLOBAL_FOLDER=${join(home, 'yarn')}`];
 };
 
 describe('worker Git probe', () => {
@@ -254,9 +261,9 @@ describe('worker environment', () => {
       for (const boundary of [jail, jail.forChecks(), jail.forCli([])]) {
         const env = spawnEnv({ port: 1, jail: boundary, egress: { TMPDIR: '/wrong' } });
         expect([env['TMPDIR'], env['TMP'], env['TEMP']]).toEqual([scratch, scratch, scratch]);
-        expect([env['BRIEFY_SOCKET_SCRATCH'], env['GOCACHE']]).toEqual([scratch, join(scratch, 'go-build')]);
+        expect([env['BRIEFY_SOCKET_SCRATCH'], env['GOCACHE']]).toEqual([scratch, join(paths.toolHome, 'go-build')]);
         const wrapped = boundary.wrap('/bin/true', []);
-        expect(wrapped.args.slice(-6)).toEqual([`TMPDIR=${scratch}`, `TMP=${scratch}`, `TEMP=${scratch}`, `BRIEFY_SOCKET_SCRATCH=${scratch}`, `GOCACHE=${join(scratch, 'go-build')}`, '/bin/true']);
+        expect(wrapped.args.slice(-13)).toEqual([`TMPDIR=${scratch}`, `TMP=${scratch}`, `TEMP=${scratch}`, `BRIEFY_SOCKET_SCRATCH=${scratch}`, ...toolArgs(), '/bin/true']);
       }
       expect(process.env['TMPDIR']).toBe(inherited);
       // A daemon reattaching a resident room must reconstruct the very same directory.
@@ -265,10 +272,11 @@ describe('worker environment', () => {
     } finally { scratches.close(); vi.unstubAllEnvs(); }
   });
 
-  it('gives a goal branch check a writable Go cache though its jail has no scratch', () => {
+  it('gives a goal branch check the tool home though its jail has no scratch', () => {
     // go-http (2026-12-05): the goal check failed at setup on ~/Library/Caches a moment after its task's check passed.
+    // It runs offline, on the caches its tasks' runs left warm in the one tool home.
     const jail = jailForCheckout('off', '/goal/branch', { writable: [], guarded: [] });
-    for (const boundary of [jail, jail.forChecks()]) expect(boundary.wrap('/bin/true', []).args.slice(-2)).toEqual([`GOCACHE=${join(tmpdir(), 'go-build')}`, '/bin/true']);
+    for (const boundary of [jail, jail.forChecks()]) expect(boundary.wrap('/bin/true', []).args.slice(-9)).toEqual([...toolArgs(), '/bin/true']);
   });
 
   it('keeps what a shell needs and drops every secret-shaped name', () => {

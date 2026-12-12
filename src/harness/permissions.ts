@@ -14,7 +14,7 @@ import { onlyLooks, programLift, reachesOutward, rulingUnder, shellGrantTarget, 
 import { clockOnly, escalationOf, judgeOf, PARKED_BECAUSE, releaseHolds, verdictFor, type Classifier, type Facts, type Judgment } from './judge.js';
 import { floorOf, liftsIn, unpermittedHost, PARK_MS, secretReadIn, type Floor } from './floors.js';
 import { nobodyAskedFor, type Standing } from './never.js';
-import { reachesScratch, sessionReachOf } from '../workers/describe.js';
+import { isUnjailed, reachesScratch, sessionReachOf, UNJAILED } from '../workers/describe.js';
 import { EVERY_REPO } from '../memory/grants.js';
 import { memoryRef } from '../memory/rules.js';
 import { NO_WORDS, saysOnly, YES_WORDS } from '../core/words.js';
@@ -58,7 +58,9 @@ const ASK_OPTIONS: readonly string[] = ['allow', 'deny'];
 const targetOf = (req: PermissionRequest): string | null => {
   if (req.tool === 'Bash' || req.tool === 'command') {
     const command = typeof req.input === 'object' && req.input !== null && 'command' in req.input ? String(req.input.command) : req.what.replace(/^run: /u, '');
-    return shellGrantTarget(command);
+    // An "always" given in the sandbox never answers a run outside it, nor one given outside a run inside.
+    const target = shellGrantTarget(command);
+    return target === null || !isUnjailed(req) ? target : `${UNJAILED}: ${target}`;
   }
   return req.blastRadius;
 };
@@ -530,7 +532,7 @@ const judged = async (deps: Deps, o: { readonly taskId: string | null; readonly 
 const goesOnSaying = (req: PermissionRequest, verdict: Awaited<ReturnType<typeof verdictFor>>): string | null => {
   if (verdict.because === 'outward' && onlyPastTheWorktree(req)) return `${req.what} (it reaches past the worktree, which the jail bounds)`;
   if (verdict.verdict === 'answerer') return req.what;
-  return verdict.because === 'unknown' ? `${req.what} (${verdict.why}; allowed, the jail bounds it)` : null;
+  return verdict.because === 'unknown' ? `${req.what} (${verdict.why}; ${isUnjailed(req) ? 'full-auto ran it outside the sandbox' : 'allowed, the jail bounds it'})` : null;
 };
 
 /** The judge's model half said ordinary on the dial: the answerer's, where one is wired, and otherwise the

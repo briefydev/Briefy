@@ -19,8 +19,7 @@ import { BE_BUN } from '../core/runtime.js';
 import { detectJailBackend, JAILED } from './jail-backend.js';
 import { bridgeFor, egressBridgeFor, egressScript, insideScript, READY, type Bridge } from './forward.js';
 import { CONTAINER_HOMES, containerPaths } from './jail-containers.js';
-import { AGENT_HOMES } from './agent-homes.js';
-import { NATIVE_PROFILES } from '../providers/login-homes.js';
+import { AGENT_HOMES } from './agent-homes.js'; import { NATIVE_PROFILES } from '../providers/login-homes.js';
 import { pinnedDirs } from './daemon-git.js';
 import { inScratch, jailTemps } from './scratch.js';
 import { DESK_RULES, sbNet, sbString, type DeskOf } from './jail-net.js';
@@ -206,8 +205,12 @@ const secretsOf = (home: string): readonly string[] => {
 };
 /** Writable under home: the package managers' caches — a worker that cannot write its npm cache cannot run the
  *  repo's own checks. Not `~/.cache` wholesale: pre-commit's cache there runs unjailed at the developer's next
- *  commit (R20 review). */
-const VENDOR_DIRS: readonly string[] = ['.npm', '.yarn', '.bun', '.local/share/pnpm'];
+ *  commit (R20 review). Not `~/.bun` or `~/.yarn`: a program put in their `bin` runs outside the jail at the person's
+ *  next command; bun's and yarn's caches go to the tool home (`scratch.ts toolHomeEnv`). */
+const VENDOR_DIRS: readonly string[] = ['.npm', '.local/share/pnpm'];
+/** Briefy's tool home, opened as the worktree is (it lies in Briefy's own home, closed to every jail), wherever the
+ *  package managers' caches are: a jail given its own `temps` (a typed chat line's) has neither. */
+const toolHomeOf = (s: Pick<JailSpec, 'temps'>): readonly string[] => (s.temps === undefined ? existing([paths.toolHome]) : []);
 /** Scratch every process needs; the platform's own tmp roots and whatever TMPDIR resolves to. */
 const TMP = '/tmp', TMP_DIRS: readonly string[] = [TMP, '/private/tmp', '/private/var/folders', '/var/folders'];
 /** The scratch a worker writes freely, as the jail opens it: the card (`describe.ts`) reads this one list, so a log
@@ -277,7 +280,7 @@ const linesOf = (s: JailSpec): { readonly hidden: readonly string[]; readonly se
   const hidden = [...secretsOf(s.home), paths.toolOwners, ...s.denied];
   // A CLI outside the jail keeps its home to read, and only the folders it names in it to write (`cliOutside`).
   const homes = s.cliOutside === undefined ? { own: s.vendor, kept: [] } : { own: s.cliOutside.open, kept: s.vendor };
-  return { hidden, secrets: reals(hidden), own: [s.worktree, ...s.writable, ...homes.own].map(realBeside), kept: [...homes.kept, ...answersIn(s)].map(realBeside), scratch: reals([...(s.temps ?? scratchDirs()), '/dev', ...jailTemps(s, () => existing(under(s.home, VENDOR_DIRS))).vendor]) };
+  return { hidden, secrets: reals(hidden), own: [s.worktree, ...s.writable, ...homes.own, ...toolHomeOf(s)].map(realBeside), kept: [...homes.kept, ...answersIn(s)].map(realBeside), scratch: reals([...(s.temps ?? scratchDirs()), '/dev', ...jailTemps(s, () => existing(under(s.home, VENDOR_DIRS))).vendor]) };
 };
 
 /** The daemon's answers to this jail's hooks, where it has any: read like a kept home, and never written (task row 116). */
@@ -463,7 +466,7 @@ export const bwrapArgs = (s: JailSpec, bridge: Bridge | null = null, egress: Bri
   // A temp place inside a root already bound is open through that bind, and is not bound again: a file the turn made
   // in a project under /tmp, bound as a mount of its own, could not be removed ("Device or resource busy"), and the
   // line after the `rm` read it as still there (CI near, ubuntu, 2026-12-01).
-  const roots = existing([s.worktree, ...s.writable]).filter(notLink).map(realBeside);
+  const roots = existing([s.worktree, ...s.writable, ...toolHomeOf(s)]).filter(notLink).map(realBeside);
   const ownPaths = [...roots, ...reals(existing(temp.own)).filter((d) => d !== TMP && !roots.some((r) => d === r || d.startsWith(`${r}${sep}`)))];
   // The one writable path that is a *name*, not a file: `packed-refs.lock`, which no repo has until a ref is
   // written and which git creates with O_EXCL, so it can never be bound — and without it `git branch -D` and

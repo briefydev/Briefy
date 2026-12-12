@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { policy, policyUnder, reachesOutward, ruleFor, rulingUnder, runsFetched, shellGrantTarget } from './modes.js';
 import { EVERY_DIAL, EVERY_MODE, shellReq, toolReq } from './fixture.js';
-import { describePermission, worldChangeReach } from '../workers/describe.js';
+import { describePermission, OUTSIDE_TOOL_WIRE, worldChangeReach } from '../workers/describe.js';
+import { outsideRequest } from '../workers/outside.js';
 import { tempDir } from '../workers/fixture.js';
 import { weighed } from './speed-fixture.js';
 import { writeFile } from 'node:fs/promises';
@@ -83,6 +84,12 @@ describe('mode policy', () => {
     expect(policyUnder('full-auto', 'implement', outside('P=$(readlink -f /Users/me/other); ls $P'))).toBe('allow');
   });
 
+  it('a run outside the sandbox is the person’s yes or full-auto’s judge on every dial, even a read', () => {
+    for (const command of ['swift build', 'cat ~/.ssh/config']) expect(DIALS.map((dial) => policyUnder(dial, 'implement', outsideRequest(command, '/w/slot-1'))), command).toEqual(DIALS.map(() => 'ask'));
+    // The worker's call that asks for one only asks: its card is raised when the daemon answers it.
+    const asking = req(OUTSIDE_TOOL_WIRE, 'outside', { command: 'swift build' });
+    expect([policyUnder('auto-edits', 'implement', asking), policyUnder('full-auto', 'implement', asking), policyUnder('manual', 'implement', asking)]).toEqual(['allow', 'allow', 'ask']);
+  });
   it('anything it cannot prove read-only still asks on every dial — code, redirects, exec, mutation', () => {
     const outside = (command: string): Parameters<typeof policy>[1] => ({ tool: 'Bash', input: { command }, what: `run: ${command}`, blastRadius: 'shell reaching OUTSIDE the worktree', reversible: false });
     expect(policyUnder('full-auto', 'implement', outside('node -e "require(\'/Users/me/other\')"'))).toBe('ask');

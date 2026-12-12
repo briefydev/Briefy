@@ -34,7 +34,7 @@ import { matchersOf, standingOf, toRegex, type Matchers } from '../memory/rules.
 import { DAYS, splitCondition, type Condition } from '../memory/conditions.js';
 import type { Memory, Store } from '../memory/store.js';
 import { withDefaults } from '../memory/preferences.js';
-import { isReport, namedIn, reachesScratch, saysOnly } from '../workers/describe.js';
+import { isReport, isUnjailed, namedIn, reachesScratch, saysOnly } from '../workers/describe.js';
 import { asRun, keptBy } from '../core/shell-as-run.js';
 
 /** Something about to happen: a worker's tool call, or one of briefy's own acts. `tool` is the tool's name or
@@ -525,7 +525,7 @@ export const codeHalf = (req: PermissionRequest, o: { readonly lifts: readonly L
   if (floor !== null) return { because: floor.kind, why: floor.would };
   const leaves = reachesOutward(req);
   // Scratch never lifts taint: `/tmp` is readable by other processes (the owner, 2026-10-15).
-  if (o.tainted !== null && (leaves || reachesScratch(req))) return { because: 'taint', why: `${o.tainted} was read earlier in this task, so what leaves now is not checkable from here` };
+  if (o.tainted !== null && (leaves || reachesScratch(req) || isUnjailed(req))) return { because: 'taint', why: `${o.tainted} was read earlier in this task, so what leaves now is not checkable from here` };
   if (!leaves) return null;
   const host = unpermittedHost(req, o.lifts);
   if (host === null) return null;

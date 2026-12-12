@@ -889,3 +889,15 @@ describe('a root the worker writes, turned into a link before the next spawn', (
     expect(bwrapArgs({ ...s, backend: 'bwrap' })).not.toContain(named);
   });
 });
+
+// A program put in `~/.bun/bin` or `~/.yarn/bin` runs outside the jail at the person's next command: those homes are
+// never opened. npm's and pnpm's caches hold no program of the person's PATH, and stay open.
+describe('the package managers’ homes a jail opens', () => {
+  it('opens the npm and pnpm caches, never ~/.bun or ~/.yarn', async () => {
+    const home = realpathSync(await tempDir());
+    for (const dir of ['.npm', '.bun', '.yarn', '.local/share/pnpm']) mkdirSync(join(home, dir), { recursive: true });
+    const profile = seatbeltProfile(spec({ home }));
+    expect([join(home, '.npm'), join(home, '.local/share/pnpm')].every((dir) => profile.includes(dir))).toBe(true);
+    expect([join(home, '.bun'), join(home, '.yarn')].some((dir) => profile.includes(dir))).toBe(false);
+  });
+});
