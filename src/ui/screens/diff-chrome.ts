@@ -133,9 +133,9 @@ export const changesPick = (cells: readonly Cell[], width: number, look: Look): 
   const out: Cell[] = [];
   let x = 0;
   for (const cell of padded) {
-    eachCell(cell.text, (text, cols, joined) => {
+    eachCell(cell.text, (text, cols) => {
       const last = out.at(-1);
-      if ((cols === 0 || joined) && last !== undefined) {
+      if (cols === 0 && last !== undefined) {
         out[out.length - 1] = { ...last, text: last.text + text };
         return;
       }

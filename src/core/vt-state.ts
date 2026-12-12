@@ -198,14 +198,26 @@ const wrapNow = (st: State): void => {
   index(st);
 };
 
+/** Where the glyph before the cursor sits. Behind a wide glyph's continuation sits the glyph itself. */
+const beforeCursor = (st: State): number => {
+  const s = screen(st);
+  const before = s.row * st.size.cols + Math.max(0, s.col - (s.wrap ? 0 : 1));
+  return s.cells.get(before)?.ch === CONTINUATION ? before - 1 : before;
+};
+
 /** A zero-width mark joins the glyph before it, as a terminal draws it. */
 const join = (st: State, ch: string): void => {
   const s = screen(st);
-  const before = s.row * st.size.cols + Math.max(0, s.col - (s.wrap ? 0 : 1));
-  // Behind a wide glyph's continuation sits the glyph itself.
-  const at = s.cells.get(before)?.ch === CONTINUATION ? before - 1 : before;
+  const at = beforeCursor(st);
   const prev = s.cells.get(at);
   if (prev !== undefined) s.cells.put(at, { ...prev, ch: prev.ch + ch });
+};
+
+/** The text of the glyph before the cursor — what a mark, a skin tone or a joined emoji printed next becomes part
+ *  of — or '' at the start of a row, where there is none. */
+export const glyphBefore = (st: State): string => {
+  const s = screen(st);
+  return s.col === 0 && !s.wrap ? '' : (s.cells.get(beforeCursor(st))?.ch ?? '');
 };
 
 /** A glyph landing on half of a wide one blanks the other half: never a wide glyph with one cell overwritten. */

@@ -121,7 +121,7 @@ const emitCell = (o: RowInput, col: number, pen: Pen, out: string[]): number => 
   if (!(pen.at?.row === o.row && pen.at.col === col)) out.push(cup(o.row, col));
   painted(cell, { depth: o.depth, links: o.links }, pen, out);
   out.push(cell.ch);
-  const next = col + (cellsIn(cell.ch) === WIDE ? WIDE : 1);
+  const next = col + Math.max(1, cellsIn(cell.ch));
   pen.at = disputedWidth(cell.ch) ? null : { row: o.row, col: next };
   return next;
 };

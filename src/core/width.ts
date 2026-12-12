@@ -1,63 +1,18 @@
-// How many terminal cells a string occupies (the surface list, 2.1b). This was `text.length` — JavaScript code
-// units — which is right only for the ASCII subset and wrong in three different directions for everything else:
+// How many terminal cells a string occupies, and where it may be cut. This was `text.length` — JavaScript code
+// units — which is right only for ASCII: a CJK ideograph is one code unit and two cells, a combining mark is one
+// code unit and no cells, and a joined emoji — a family, a flag, a skin tone — is many code units and two cells.
+// Misaligned columns in a terminal are almost always a wrong measurement, and no renderer change fixes that.
 //
-//   - a CJK ideograph is one code unit and two cells, so every column after it drifted left by one
-//   - a combining mark is one code unit and *no* cells, so an accented name pushed columns right
-//   - an emoji is two code units (a surrogate pair) and two cells, and a ZWJ sequence — a family, a flag, a
-//     profession — is anywhere from four to eleven code units and still two cells
-//
-// Misaligned columns in a terminal are almost always this, and no renderer change fixes it: the renderer is
-// laying out correctly against a wrong measurement. The table is the fix.
-//
-// This is deliberately not a dependency (R3). The ranges below are the load-bearing ones from Unicode's East
-// Asian Width property plus the combining and emoji blocks; the long tail is rare enough in a code tool's
-// surface that a table nobody can read would be the worse trade.
-
-/** Code point ranges that occupy two cells: East Asian Wide (W) and Fullwidth (F). Written as text because they
- *  are *data* — a table of Unicode blocks — rather than constants some expression depends on, and a reader
- *  checking one against the standard should be able to read it off the line. */
-const WIDE: readonly string[] = [
-  '1100-115F', // Hangul Jamo initial consonants
-  '2E80-303E', // CJK radicals, Kangxi, CJK symbols and punctuation
-  '3041-33FF', // Hiragana, Katakana, Bopomofo, Hangul compatibility, CJK compatibility
-  '3400-4DBF', // CJK Unified Ideographs Extension A
-  '4E00-9FFF', // CJK Unified Ideographs
-  'A000-A4CF', // Yi
-  'AC00-D7A3', // Hangul syllables
-  'F900-FAFF', // CJK compatibility ideographs
-  'FE10-FE19', // vertical forms
-  'FE30-FE6F', // CJK compatibility forms, small form variants
-  'FF00-FF60', // fullwidth forms
-  'FFE0-FFE6', // fullwidth signs
-  '1F300-1F64F', // emoji: symbols, pictographs, emoticons
-  '1F900-1F9FF', // emoji: supplemental symbols and pictographs
-  '20000-2FFFD', // CJK Extension B and beyond
-  '30000-3FFFD',
-];
-
-/** Ranges that occupy no cells at all: combining marks, and the format characters that join or modify. */
-const ZERO: readonly string[] = [
-  '0300-036F', // combining diacritical marks
-  '0483-0489', // Cyrillic combining
-  '0591-05BD', // Hebrew points
-  '0610-061A', // Arabic marks
-  '064B-065F', // Arabic diacritics
-  '0E31-0E31', // Thai vowel above
-  '0E34-0E3A',
-  '1AB0-1AFF', // combining diacritical marks extended
-  '1DC0-1DFF', // combining diacritical marks supplement
-  '200B-200F', // zero-width space, ZWJ, ZWNJ, directional marks
-  '20D0-20F0', // combining marks for symbols
-  'FE00-FE0F', // variation selectors
-  'FE20-FE2F', // combining half marks
-  '1F3FB-1F3FF', // emoji skin-tone modifiers: they modify, they do not add a cell
-  'E0020-E007F', // tag characters (subdivision flags)
-];
+// Measured by `string-width`, the library terminal programs share, rather than a table of our own: it sums the
+// cells of each grapheme the way terminals draw it — a Devanagari conjunct, a Thai vowel that takes a cell, an emoji
+// sequence as one wide glyph. Cut by grapheme (`Intl.Segmenter`), so no cut ever lands inside one: a consonant never
+// loses its vowel sign, a family never loses its children.
+import stringWidth from 'string-width';
 
 /** Code points a terminal decides the width of **for itself**: the symbols that carry an emoji form. Unicode
  *  gives them no East Asian width worth the name, so one terminal draws them in a cell and the next draws them
  *  as an emoji in two, and there is no way to ask which — a query for the cursor's column after a glyph is a
- *  round trip inside the frame budget, and this table would still have to guess for the frame before it.
+ *  round trip inside the frame budget, and a measurement would still have to guess for the frame before it.
  *
  *  This is not a claim about how wide they are: it is a list of the ones we do not know, and the emitter reads
  *  it to **stop trusting the cursor** after one (`engine/emit.ts`). Over-inclusion costs a cursor move; leaving
@@ -79,48 +34,24 @@ const EMOJI_FORM: readonly string[] = [
   '1F000-1FAFF', // every emoji plane block
 ];
 
-/** A wide glyph draws in two cells; everything else that draws at all uses one. */
-const WIDE_CELLS = 2;
 const HEX = 16;
 
-/** `'1100-115F'` → the pair it names, parsed once at load rather than on every character. */
-const parsed = (ranges: readonly string[]): readonly (readonly [number, number])[] =>
-  ranges.map((r) => {
-    const [lo = '', hi = ''] = r.split('-');
-    return [parseInt(lo, HEX), parseInt(hi, HEX)] as const;
-  });
+/** `'2190-24FF'` → the pair it names, parsed once at load rather than on every character. */
+const EMOJI_RANGES = EMOJI_FORM.map((r) => {
+  const [lo = '', hi = ''] = r.split('-');
+  return [parseInt(lo, HEX), parseInt(hi, HEX)] as const;
+});
 
-const WIDE_RANGES = parsed(WIDE);
-const ZERO_RANGES = parsed(ZERO);
-const EMOJI_RANGES = parsed(EMOJI_FORM);
-
-const within = (ranges: readonly (readonly [number, number])[], code: number): boolean => ranges.some(([lo, hi]) => code >= lo && code <= hi);
-
-const ZWJ = parseInt('200D', HEX);
 const CONTROL_END = parseInt('1F', HEX);
 const DELETE = parseInt('7F', HEX);
 /** The second control block, U+0080–U+009F. A terminal of the xterm family decodes them from UTF-8 and obeys
- *  them — U+009B *is* CSI — and gives them no columns, while this model gave them one. Pasting two of them put
- *  them straight into cells and left the emitter's cursor two columns adrift, so the row kept the tail of the
- *  frame before it: a second block cursor and a stray letter of the placeholder, until `^L` (2026-09-04, R27). */
+ *  them — U+009B *is* CSI — and gives them no columns. Pasting two of them put them straight into cells and left
+ *  the emitter's cursor two columns adrift, so the row kept the tail of the frame before it: a second block cursor
+ *  and a stray letter of the placeholder, until `^L` (2026-09-04, R27). */
 const C1_START = parseInt('80', HEX);
 const C1_END = parseInt('9F', HEX);
 
 const isControlCode = (code: number): boolean => code <= CONTROL_END || code === DELETE || (code >= C1_START && code <= C1_END);
-
-/** One code point's cells. Control characters draw nothing; everything unlisted is one cell, which is the right
- *  default — the alternative is claiming to know about scripts this table has never been tested against. */
-const cellsOf = (code: number): number => {
-  if (isControlCode(code)) return 0;
-  // Every zero and wide range starts above the Latin letters, and a pasted draft is measured a character at a time
-  // on every key (row 41): the guard keeps prose off the range walk, as `disputedWidth`'s keeps a frame of ASCII off.
-  if (code < FIRST_RANGED) return 1;
-  if (within(ZERO_RANGES, code)) return 0;
-  return within(WIDE_RANGES, code) ? WIDE_CELLS : 1;
-};
-
-/** The first code point any zero or wide range holds, read off the tables: a range added below it moves it. */
-const FIRST_RANGED = Math.min(...[...ZERO_RANGES, ...WIDE_RANGES].map(([lo]) => lo));
 
 /** A control character — a newline, a tab, an escape. It measures zero cells like a combining mark does, but it
  *  must never be *joined* onto the glyph before it the way a mark is: a cell whose text carries a newline is
@@ -137,54 +68,60 @@ export const disputedWidth = (text: string): boolean => {
     const code = char.codePointAt(0) ?? 0;
     // Every disputed range starts above the Latin-1 letters, and this is asked of every cell the emitter
     // writes: the guard keeps a frame of ASCII off the range walk entirely.
-    if (code >= FIRST_DISPUTED && within(EMOJI_RANGES, code)) return true;
+    if (code >= FIRST_DISPUTED && EMOJI_RANGES.some(([lo, hi]) => code >= lo && code <= hi)) return true;
   }
   return false;
 };
 
 const FIRST_DISPUTED = parseInt('A9', HEX);
 
-/** **Plain printable ASCII** (U+0020–U+007E): one cell a character and one glyph a character, exactly — every zero
- *  and wide range starts at U+0300 and no control is in it, so a pair like CR LF never is. Most of a frame is this, and
- *  each of its strings was walked a code point at a time, and split by the Unicode segmenter, on every keystroke: a
- *  third of a key's cost, measured on a 200-row board (2026-10-23). */
+/** **Plain printable ASCII** (U+0020–U+007E): one cell a character and one glyph a character, exactly — no mark and
+ *  no control is in it, so a pair like CR LF never is. Most of a frame is this, and each of its strings was measured,
+ *  and split by the Unicode segmenter, on every keystroke: a third of a key's cost, measured on a 200-row board
+ *  (2026-10-23). */
 const PLAIN = /^[\x20-\x7e]*$/u;
+export const plainAscii = (text: string): boolean => PLAIN.test(text);
+
 /** **A string's cells, once** (2026-10-23): a board row says `·`, `…` or `✓`, so it misses the ASCII path, and every row
- *  of every pane was walked a code point at a time on every keystroke — a sixth of a key's cost on a 200-row board.
- *  A frame's strings are the last frame's, nearly all of them; short ones are kept, and the whole table let go at the
- *  cap rather than ever grow. */
+ *  of every pane was measured again on every keystroke — a sixth of a key's cost on a 200-row board. A frame's strings
+ *  are the last frame's, nearly all of them; short ones are kept, and the whole table let go at the cap rather than
+ *  ever grow. */
 const MEASURED_CHARS = 512;
 const MEASURED_MOST = 16_384;
 const measured = new Map<string, number>();
-export const plainAscii = (text: string): boolean => PLAIN.test(text);
 
-/** A string a code point at a time: each character, the cells it draws on its own, and whether it is **joined** —
- *  the part after a joiner, drawn inside the same glyph as the part before it, so it adds nothing to the string's
- *  cells. One walk for `cellsIn` and for a reader that needs a line's cells *and* every tail's, each character
- *  measured once: the draft's wrap (`ui/draft.ts`, row 41). */
-export const eachCell = (text: string, visit: (char: string, cells: number, joined: boolean) => void): void => {
-  let joined = false;
-  for (const char of text) {
-    const code = char.codePointAt(0) ?? 0;
-    visit(char, code === ZWJ ? 0 : cellsOf(code), joined);
-    joined = code === ZWJ;
-  }
-};
+/** U+00AD, the soft hyphen. `string-width` counts it as nothing, being invisible inside a word in a document; a
+ *  terminal prints it, one cell wide (xterm with its Unicode 11 widths, as the driven screens are read back). */
+const SOFT_HYPHEN = /­/gu;
 
-/** The cells a string occupies. Iterated by code *point*, so a surrogate pair is one character, and a ZWJ
- *  sequence collapses to the width of its first joined part — which is what a terminal that understands the
- *  sequence draws, and close enough on one that does not. */
+/** The cells a string occupies, as a terminal draws it: `string-width`, which strips nothing here — an escape
+ *  sequence that reached a row is drawn cell for cell by the grid (its controls dropped), so it is measured so. */
 export const cellsIn = (text: string): number => {
   if (plainAscii(text)) return text.length;
   const known = measured.get(text);
   if (known !== undefined) return known;
-  let cells = 0;
-  eachCell(text, (_, own, joined) => {
-    if (!joined) cells += own;
-  });
+  const cells = stringWidth(text, { countAnsiEscapeCodes: true }) + (text.match(SOFT_HYPHEN)?.length ?? 0);
   if (text.length <= MEASURED_CHARS) {
     if (measured.size >= MEASURED_MOST) measured.clear();
     measured.set(text, cells);
   }
   return cells;
 };
+
+const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
+/** A string as its graphemes: a base character with its marks, a conjunct, a ZWJ sequence, a flag — what the eye
+ *  sees as one glyph and the terminal draws in one cell or more. Every cut and every cell is made of whole ones. */
+export const graphemes = (text: string): readonly string[] => (plainAscii(text) ? text.split('') : Array.from(segmenter.segment(text), (s) => s.segment));
+
+/** A string a grapheme at a time, each with the cells it draws. One walk for a reader that needs a line's cells
+ *  *and* every tail's, each glyph measured once: the draft's wrap (`ui/draft.ts`, row 41). */
+export const eachCell = (text: string, visit: (glyph: string, cells: number) => void): void => {
+  for (const glyph of graphemes(text)) visit(glyph, cellsIn(glyph));
+};
+
+/** The cells `ch` adds when a program prints it right behind `before`, the glyph already in the cell before the
+ *  cursor: none where the two draw as one glyph no wider than `before` was — a skin tone, a flag's second half,
+ *  the rest of a joined emoji, a mark — and its own cells otherwise. A terminal that reads a program's bytes a code
+ *  point at a time (`core/vt.ts`) keeps in one cell what the program measured as one glyph. */
+export const cellsAfter = (before: string, ch: string): number => (cellsIn(`${before}${ch}`) === cellsIn(before) ? 0 : cellsIn(ch));

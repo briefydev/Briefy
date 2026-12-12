@@ -1,20 +1,27 @@
 // Wrapping a reply's inked runs at a column (task row 81: a word that moved rows as it was written was the stream's
 // worst flicker). Measured in the cells a terminal draws, never in code units: `text.length` counted a Chinese
 // character as one column where the terminal gives it two, so such a line ran past its pane, and counted a Devanagari
-// vowel sign as one where it takes none, so a Hindi line broke early. A line breaks at a blank, never inside a word —
-// and between two ideographs, where no blank is written: a run of Chinese is a run of words, so a sentence of it
-// moving whole to the next row as it grew was the flicker again.
-import { eachCell } from '../../core/width.js';
+// vowel sign as one where it takes none, so a Hindi line broke early. Laid out a grapheme at a time, so a conjunct, a
+// vowel sign or a joined emoji is never parted from its base. A line breaks at a blank, never inside a word — and
+// between two ideographs, where no blank is written: a run of Chinese is a run of words, so a sentence of it moving
+// whole to the next row as it grew was the flicker again — and between two words of a script written without blanks,
+// Thai, where `Intl.Segmenter` finds the words.
+import { eachCell, plainAscii } from '../../core/width.js';
 import { p, type Cell } from '../paint/model.js';
 
-/** A character to lay out: its text, the run it came from, and the cells it takes. */
-type Glyph = { readonly ch: string; readonly from: Cell; readonly cols: number };
+/** A grapheme to lay out: its text, the run it came from, the cells it takes, and whether a word starts at it right
+ *  after another word, with no blank between them. */
+type Glyph = { readonly ch: string; readonly from: Cell; readonly cols: number; readonly word: boolean };
 
 /** Scripts written without blanks between words: each character is a word a line may break before or after. */
 export const IDEOGRAPH = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
 /** What stays with the character before it — `。` `，` close a phrase — or with the one after — `「` opens one. */
 export const CLOSES = /[。，、；：！？）」』】〉》〕〗〙〛ー…,.;:!?)\]}]/u;
 export const OPENS = /[（「『【〈《〔〖〘〚]/u;
+
+/** Whether a line may break between two characters with no blank between them: before or after an ideograph, or
+ *  where a word of a script written without blanks starts. */
+const wordBreak = (a: Glyph, b: Glyph): boolean => b.word || IDEOGRAPH.test(a.ch) || IDEOGRAPH.test(b.ch);
 
 /** Whether two characters side by side belong to one unbreakable piece. */
 const together = (a: Glyph, b: Glyph): boolean => {
@@ -23,15 +30,34 @@ const together = (a: Glyph, b: Glyph): boolean => {
   if (CLOSES.test(b.ch) || OPENS.test(a.ch)) return true;
   // A CJK closing mark stays behind its ideograph, but cannot pull it forward with a later Latin word.
   if (CLOSES.test(a.ch) && !/\p{ASCII}/u.test(a.ch)) return false;
-  return !IDEOGRAPH.test(a.ch) && !IDEOGRAPH.test(b.ch);
+  return !wordBreak(a, b);
+};
+
+const words = new Intl.Segmenter(undefined, { granularity: 'word' });
+
+/** Where in `text` a word starts right after another word, with no blank or mark between them: the break a script
+ *  written without blanks offers (Thai: `สวัสดี|ชาว|โลก`). In ASCII two words are never side by side — letters, digits
+ *  and `_` are one word — so it is never asked of most of a reply. */
+const wordStarts = (text: string): ReadonlySet<number> => {
+  const at = new Set<number>();
+  if (plainAscii(text)) return at;
+  let afterWord = false;
+  for (const s of words.segment(text)) {
+    if (s.isWordLike === true && afterWord) at.add(s.index);
+    afterWord = s.isWordLike === true;
+  }
+  return at;
 };
 
 /** The runs as pieces a line is made of: words, blanks, and each ideograph on its own. */
 const piecesOf = (runs: readonly Cell[]): readonly Glyph[][] => {
+  const starts = wordStarts(runs.map((r) => r.text).join(''));
   const pieces: Glyph[][] = [];
+  let index = 0;
   for (const r of runs) {
-    eachCell(r.text, (ch, cols, joined) => {
-      const g = { ch, from: r, cols: joined ? 0 : cols };
+    eachCell(r.text, (ch, cols) => {
+      const g = { ch, from: r, cols, word: starts.has(index) };
+      index += ch.length;
       const last = pieces.at(-1);
       const prev = last?.at(-1);
       if (last !== undefined && prev !== undefined && together(prev, g)) last.push(g);
@@ -89,7 +115,8 @@ const lay = (l: Laying, piece: readonly Glyph[], cols: number): void => {
   }
 };
 
-/** Wrap inked runs at a column, breaking at a blank or between ideographs and never inside a word. The runs' own
+/** Wrap inked runs at a column, breaking at a blank, between ideographs or between Thai words, and never inside a
+ *  word or a grapheme. The runs' own
  *  spacing is kept exactly as it came — a wrapper that rejoins words with spaces invents one wherever a run starts with
  *  punctuation, which is how `#11.` becomes `#11 .` on screen. Each character remembers the run it came from, so a
  *  run's own paint — a bold word inside prose — survives the wrap as its ink does. */

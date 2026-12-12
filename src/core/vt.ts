@@ -5,10 +5,10 @@
 // chunks that split sequences anywhere; the tail of an unfinished one waits for the next write. Tested on recorded
 // transcripts of the vendor CLI (`workers/pty.test.ts`).
 import type { Cell, Grid, Size } from './cell.js';
-import { cellsIn } from './width.js';
+import { cellsAfter } from './width.js';
 import { designate } from './vt-charsets.js';
 import { control, csi, esc } from './vt-csi.js';
-import { createState, print, printAscii, screen, type State, resize as resizeState } from './vt-state.js';
+import { createState, glyphBefore, print, printAscii, screen, type State, resize as resizeState } from './vt-state.js';
 import { osc, reground, saidOf, type Ground, type Said, type Talk } from './vt-talk.js';
 
 const ESC = '\u001b';
@@ -109,9 +109,10 @@ const escapeAt = (st: State, text: string, i: number): number => {
 };
 
 /** One printable or control character at `i`; returns the index after it. Printable ASCII — most of what any
- *  program writes — is one cell and one UTF-16 unit, so it skips the width table: reading a flood of it went from
+ *  program writes — is one cell and one UTF-16 unit, so it skips the measurement: reading a flood of it went from
  *  1.45 to 13 MB/s on bun with the scroll moved in place (rooms task row 3). A designated set draws it as its
- *  own glyph (`vt-charsets.ts`), one cell still. */
+ *  own glyph (`vt-charsets.ts`), one cell still. Anything else is measured with the glyph before it, so a skin
+ *  tone, a flag's second half or the rest of a joined emoji stays in the one cell the program counted it in. */
 const plainAt = (st: State, text: string, i: number): number => {
   const code = text.codePointAt(i) ?? 0;
   if (code >= CONTROL_MAX && code < DEL) {
@@ -122,7 +123,7 @@ const plainAt = (st: State, text: string, i: number): number => {
   }
   const ch = String.fromCodePoint(code);
   if (code < CONTROL_MAX || code === DEL) control(st, ch);
-  else print(st, ch, cellsIn(ch));
+  else print(st, ch, cellsAfter(glyphBefore(st), ch));
   return i + ch.length;
 };
 

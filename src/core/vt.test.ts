@@ -42,6 +42,16 @@ describe('printing and the cursor', () => {
     expect(cellAt(t.grid(), 1, 1).ch).toBe('');
     expect(cellAt(t.grid(), 1, 2).ch).toBe('é');
   });
+
+  // Wave 6: a program measures a skin tone, a flag or a family as one wide glyph, and a terminal that clusters draws it
+  // so; read a code point at a time, each part measured alone pushed the rest of the row two to six columns right.
+  it('keeps a skin tone, a flag and a family in the one wide cell a program counted, and Hindi in the cells it draws', () => {
+    const t = term(8);
+    t.write('👍🏽x\r\n🇮🇳x\r\n👩‍👩‍👧‍👦x\r\nनमस्ते|');
+    expect(shown(t)).toEqual(['👍🏽x', '🇮🇳x', '👩‍👩‍👧‍👦x', 'नमस्ते|']);
+    expect([0, 1, 2].map((r) => [cellAt(t.grid(), r, 1).ch, cellAt(t.grid(), r, 2).ch])).toEqual([['', 'x'], ['', 'x'], ['', 'x']]);
+    expect([0, 1, 2, 3, 4].map((c) => cellAt(t.grid(), 3, c).ch)).toEqual(['न', 'म', 'स्', 'ते', '|']);
+  });
 });
 
 describe('erasing and scrolling', () => {

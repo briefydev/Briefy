@@ -15,7 +15,7 @@
 // This is not the transcript's wrap (`markdown.ts`): that one word-wraps *spans* of prose, measures in code
 // units rather than cells, and cannot say where in the text a row begins — which is the only thing the composer
 // needs from a wrap.
-import { eachCell } from '../core/width.js';
+import { eachCell, graphemes } from '../core/width.js';
 import { widthOf } from './paint/model.js';
 
 /** One visual row of the draft: what is drawn on it, and the index in the draft its first character has. */
@@ -28,23 +28,22 @@ export type Place = { readonly row: number; readonly cell: number };
  *  means and what the composer itself did before this item. */
 export const NO_WRAP = Number.POSITIVE_INFINITY;
 
-/** How far into a line a cell is, stopping on a character boundary. A cell inside a two-cell glyph belongs to
- *  that glyph, so a press on its right half puts the caret before it and never between its halves; a cell past
- *  the end of the line is the end of the line. Walked by code point, the way `takeCells` walks one (R7). */
+/** How far into a line a cell is, stopping on a grapheme boundary. A cell inside a glyph of two cells or more belongs
+ *  to that glyph, so a press on its right half puts the caret before it and never inside it; a cell past the end of
+ *  the line is the end of the line. Walked by grapheme, the way the rows are cut and `takeCells` walks one (R7). */
 const indexAtCell = (line: string, cell: number): number => {
   if (cell <= 0) return 0;
   let used = 0;
   let index = 0;
-  for (const char of line) {
-    if (cell < used + widthOf(char)) return index;
-    used += widthOf(char);
-    index += char.length;
+  for (const glyph of graphemes(line)) {
+    if (cell < used + widthOf(glyph)) return index;
+    used += widthOf(glyph);
+    index += glyph.length;
   }
   return line.length;
 };
 
-/** Where a row of a line starts, and the line's cells before it as `widthOf` of the whole line counts them — less
- *  the glyph a cut there parts from its joiner, which `widthOf` of the rest counts again. */
+/** Where a row of a line starts, and the line's cells before it. */
 type Cut = { readonly at: number; readonly spent: number };
 
 /** One logical line as the rows it takes. A line **exactly** as wide as the field gets an empty row after it,
@@ -69,9 +68,9 @@ const chunks = (line: string, cols: number): string[] => {
     start = index;
     used = 0;
   };
-  eachCell(line, (char, cells, joined) => {
-    if (used + cells > cols && at > start) cut(at, total - (joined ? cells : 0));
-    if (!joined) total += cells;
+  eachCell(line, (char, cells) => {
+    if (used + cells > cols && at > start) cut(at, total);
+    total += cells;
     used += cells;
     at += char.length;
     if (used > cols) cut(at, total);
