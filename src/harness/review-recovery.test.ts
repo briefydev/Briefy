@@ -73,7 +73,7 @@ describe('review recovery dispatch', () => {
     const r = reviewerHarness({ answer: JSON.stringify({ findings: [FOUND] }) });
     const id = save(r.job), why = 'spend allowance unavailable: native usage is incomplete';
     r.h.store.updateTask(id, { state: 'paused', summary: pausedOutcome(why) });
-    const answer = await reviewerAsk({ ...r.job, replay: row(r.h.store, id) }, null, BRIEF, 100);
+    const answer = await reviewerAsk({ ...r.job, replay: row(r.h.store, id) }, BRIEF, 100);
     expect(answer).toEqual(err(`review refused: reviewer #${id} could not run — ${why}`));
     expect(r.starts).toHaveLength(0);
     expect(r.h.store.tasks()).toMatchObject({ value: [{ id, state: 'paused' }] });
@@ -151,7 +151,7 @@ describe('review recovery dispatch', () => {
     await rec.drain();
     expect(rec.d.round.mock.calls).toEqual([[expect.objectContaining({ id: fix }), expect.objectContaining({ id: target })]]);
     expect(rec.d.legacy).not.toHaveBeenCalled();
-    expect([r.asked, r.starts]).toEqual([[], []]);
+    expect(r.starts).toEqual([]);
     expect([row(store, id).summary, row(store, id).replacementId]).toEqual([ASKED_AGAIN, undefined]);
     expect(rec.flight.reviewing(target)).toBe(false);
   });
@@ -177,7 +177,7 @@ describe('review recovery dispatch', () => {
     const r = reviewerHarness({ answerIn, answer: '{"tests":[]}' });
     const job = { ...r.job, inputState: { head: 'first-head' } };
     const name = 'Prove PR #7 · Fix the login';
-    const original = reviewerAsk({ ...job, name, onFiled: (id) => { started(r.h.store, id); }, session: { ...r.job.session, start: () => undefined } }, null, 'Write proof tests', 100);
+    const original = reviewerAsk({ ...job, name, onFiled: (id) => { started(r.h.store, id); }, session: { ...r.job.session, start: () => undefined } }, 'Write proof tests', 100);
     void original;
     const rec = recovery(r.job);
     const cut = afterRestart(r.h.store, r.h.bus, '', undefined);
@@ -187,7 +187,7 @@ describe('review recovery dispatch', () => {
     const replacement = r.starts[0]?.id ?? '';
     expect([row(r.h.store, replacement).name, r.h.seen.flatMap((e) => e.type === 'task.renamed' && e.taskId === replacement ? [e.name] : [])]).toEqual([name, [name]]);
     const read = async (job: ReviewerJob) => {
-      const answer = await reviewerAsk(job, null, 'Write proof tests', 100);
+      const answer = await reviewerAsk(job, 'Write proof tests', 100);
       expect(answer.ok && answer.value.by).toBe('review-cli:model-b');
       expect(reviewerOutput(answer, z.object({ tests: z.array(z.unknown()) }), { strict: true, invalid: 'lost the saved JSON' })).toEqual({ tests: [] });
     };

@@ -1,11 +1,10 @@
-// One call, the diff, the other model (fix 4): which rung the review is put to, what it is handed, and what its
+// One call, the diff, the other model (fix 4): which model the review is put to, what it is handed, and what its
 // answer has to be for the call to count as a review at all.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { requiredTask } from '../memory/task-completion.js';
 import { REVIEW } from '../core/budgets.js';
 import { err, ok } from '../core/result.js';
-import type { Rung } from './ladder.js';
-import { reviewerRung, reviewInOneCall } from './review-call.js';
+import { calledFrom, oneCallPrompt, pickReviewer, reviewInOneCall } from './review-call.js';
 import { assertReviewRoute, reviewerHarness } from './review-fixture.js';
 import { fileReviewTask, independentReviewAssignments, reviewerAsk, reviewLineOf } from './review-session.js';
 import { buildBrief } from './brief.js';
@@ -75,10 +74,8 @@ const filedReviewer = () => {
   return { r, id: filed.value, guard, order };
 };
 
-/** A rung that answers with the text given and records what it was asked. */
-const rung = (name: string, answer: string, asked: string[] = []): Rung => ({ name, ask: (prompt) => { asked.push(prompt); return Promise.resolve(ok(answer)); } });
-
-const LADDER: readonly Rung[] = [rung('plan-session:model-a', '{"findings":[]}'), rung('plan-session:model-b', '{"findings":[]}'), rung('api-key:model-c', '{"findings":[]}')];
+/** The models a reviewer is picked from, cheapest first. */
+const OFFERED: readonly { readonly name: string }[] = [{ name: 'plan-session:model-a' }, { name: 'plan-session:model-b' }, { name: 'api-key:model-c' }];
 
 /** Goal judges need the real protected parent, not a display id without a stored goal. */
 const reviewGoal = (h: ReturnType<typeof reviewerHarness>['h'], line: string): string => {
@@ -88,15 +85,6 @@ const reviewGoal = (h: ReturnType<typeof reviewerHarness>['h'], line: string): s
 };
 
 describe('which model reviews', () => {
-  it('the cheapest rung whose model is not the one that wrote the change (A11), and the cheapest of all otherwise', () => {
-    expect(reviewerRung(LADDER, 'vendor-cli:model-a')?.name).toBe('plan-session:model-b');
-    expect(reviewerRung(LADDER, 'other-cli:model-c')?.name).toBe('plan-session:model-a');
-    // A writer whose model is unknown collides with nothing; a ladder of one model is that model.
-    expect(reviewerRung(LADDER, 'vendor-cli')?.name).toBe('plan-session:model-a');
-    expect(reviewerRung([LADDER[0] ?? rung('', '')], 'vendor-cli:model-a')?.name).toBe('plan-session:model-a');
-    expect(reviewerRung([], 'vendor-cli:model-a')).toBeNull();
-  });
-
   it('reads the live reviewer role for each goal check rather than caching the first route’s model', async () => {
     const answer = '{"verdict":"met","gap":""}';
     const r = reviewerHarness({ answer });
@@ -179,18 +167,17 @@ describe('which model reviews', () => {
     { available: 'codex-native:gpt-6.2-sol', permitted: [], reason: 'codex-native:gpt-6-sol is unavailable; unused model in the reviewer model family' },
     { available: 'codex-native:gpt-6-astra', permitted: ['other:gpt-6-astra'], reason: 'codex-native:gpt-6-sol is unavailable; unused model named by an owner role' },
     { available: 'codex-native:gpt-6-luna', permitted: [], reason: 'codex-native:gpt-6-sol is unavailable; no unused model is named by an owner role or in its family, so the existing fallback took the cheapest unused model' },
-  ])('returns the identity, callable rung and selection reason ($available)', ({ available, permitted, reason }) => {
-    const offered = rung(available, '');
-    const picked = reviewerRung([offered], 'writer:gpt-6.1-sol', { preferred: 'codex-native:gpt-6-sol', writers: [], permitted });
-    expect(picked).toEqual(ok({ identity: available, rung: offered, reason }));
+  ])('returns the identity and selection reason ($available)', ({ available, permitted, reason }) => {
+    const picked = pickReviewer([{ name: available }], 'writer:gpt-6.1-sol', { preferred: 'codex-native:gpt-6-sol', writers: [], permitted });
+    expect(picked).toEqual(ok({ identity: available, reason }));
   });
 
   it('takes the existing fallback, never a writer’s model, when no reviewer model is configured', () => {
-    expect(reviewerRung(LADDER, 'vendor-cli:model-a', { preferred: 'codex-native', writers: [], permitted: [] }))
-      .toEqual(ok({ identity: 'plan-session:model-b', rung: LADDER[1], reason: 'no reviewer model is configured, so the existing fallback took the cheapest unused model' }));
+    expect(pickReviewer(OFFERED, 'vendor-cli:model-a', { preferred: 'codex-native', writers: [], permitted: [] }))
+      .toEqual(ok({ identity: 'plan-session:model-b', reason: 'no reviewer model is configured, so the existing fallback took the cheapest unused model' }));
     // Every offered model a writer's: this pinned a refusal (A11), which the owner's decision 6 (2026-11-16) superseded.
-    expect(reviewerRung(LADDER, 'vendor-cli:model-a', { preferred: 'codex-native', writers: ['a:model-b', 'b:model-c'], permitted: [] }))
-      .toEqual(ok({ identity: 'plan-session:model-b', rung: LADDER[1], reason: 'no reviewer model is configured, and every offered model was used by a writer: reviewed in a fresh session of a writer’s own model' }));
+    expect(pickReviewer(OFFERED, 'vendor-cli:model-a', { preferred: 'codex-native', writers: ['a:model-b', 'b:model-c'], permitted: [] }))
+      .toEqual(ok({ identity: 'plan-session:model-b', reason: 'no reviewer model is configured, and every offered model was used by a writer: reviewed in a fresh session of a writer’s own model' }));
   });
 
   // A writer naming no model rules out its own sign-in's routes, and a role choice naming none permits no tier:
@@ -201,16 +188,16 @@ describe('which model reviews', () => {
     { case: 'empty role choice', writers: [], permitted: [''], picked: 'plan-session:model-a' },
   ])('keeps selecting past a policy identity that names no model ($case)', ({ writers, permitted, picked }) => {
     const reason = 'codex-native:gpt-6-sol is unavailable; no unused model is named by an owner role or in its family, so the existing fallback took the cheapest unused model';
-    expect(reviewerRung(LADDER, '', { preferred: 'codex-native:gpt-6-sol', writers, permitted }))
-      .toEqual(ok({ identity: picked, rung: LADDER.find((r) => r.name === picked), reason }));
+    expect(pickReviewer(OFFERED, '', { preferred: 'codex-native:gpt-6-sol', writers, permitted }))
+      .toEqual(ok({ identity: picked, reason }));
   });
 });
 
 describe('the call', () => {
-  it('hands the model the review line, the diff and the shape to answer in, and reads the findings back', async () => {
-    const asked: string[] = [];
+  it('hands the model the review line, the diff and the shape to answer in, and reads the findings back', () => {
     const answer = 'Here you go:\n```json\n{"findings":[{"path":"src/sum.ts","line":4,"severity":"blocker","claim":"walks past the end"}]}\n```';
-    const said = await reviewInOneCall({ line: 'Review the change task #7 made', diff: 'diff --git a/src/sum.ts', wrote: 'vendor-cli:model-a', rungs: [rung('plan-session:model-b', answer, asked)] });
+    const asked = [oneCallPrompt({ line: 'Review the change task #7 made', diff: 'diff --git a/src/sum.ts', wrote: 'vendor-cli:model-a' })];
+    const said = calledFrom({ text: answer, by: 'plan-session:model-b' });
     expect(said.ok && said.value.by).toBe('plan-session:model-b');
     expect(said.ok && said.value.findings).toEqual([{ path: 'src/sum.ts', line: 4, severity: 'blocker', claim: 'walks past the end' }]);
     // A change that does not do what was asked has a place to be reported: the nearest changed line.
@@ -221,16 +208,14 @@ describe('the call', () => {
     expect(asked[0]).toContain('each blocker or must-fix with its check, a test that fails while the defect is there');
   });
 
-  it('hands the touched files whole beside the diff, and says a guess about unseen code is no finding (2026-09-24 drive)', async () => {
-    const asked: string[] = [];
-    await reviewInOneCall({ line: 'l', diff: 'd', files: '--- src/entries.js\nexport function remove() {}', wrote: '', rungs: [rung('r:m', '{"findings":[]}', asked)] });
+  it('hands the touched files whole beside the diff, and says a guess about unseen code is no finding (2026-09-24 drive)', () => {
+    const asked = [oneCallPrompt({ line: 'l', diff: 'd', files: '--- src/entries.js\nexport function remove() {}', wrote: '' })];
     expect(asked[0]).toContain('The files it touches, whole:\n--- src/entries.js\nexport function remove() {}');
     expect(asked[0]).toContain('A claim about code you were not shown is a guess, not a finding');
   });
 
-  it('cuts a diff past the budget and says so, rather than sending it whole', async () => {
-    const asked: string[] = [];
-    await reviewInOneCall({ line: 'l', diff: 'x'.repeat(REVIEW.oneCallChars + 10), wrote: '', rungs: [rung('r:m', '{"findings":[]}', asked)] });
+  it('cuts a diff past the budget and says so, rather than sending it whole', () => {
+    const asked = [oneCallPrompt({ line: 'l', diff: 'x'.repeat(REVIEW.oneCallChars + 10), wrote: '' })];
     expect(asked[0]).toContain(`… diff cut at ${String(REVIEW.oneCallChars)} characters`);
     expect(asked[0]).toContain(`The diff:\n${'x'.repeat(REVIEW.oneCallChars)}\n… diff cut`);
     expect(asked[0]).not.toContain('x'.repeat(REVIEW.oneCallChars + 1));
@@ -238,29 +223,27 @@ describe('the call', () => {
 
   // Wave 7: each must-fix carries the check Briefy runs after its one fix round. A check that is not one is no check —
   // the finding stands, and is a note at once — never a refused review.
-  it('reads each must-fix’s check back, and a malformed one as none', async () => {
+  it('reads each must-fix’s check back, and a malformed one as none', () => {
     const check = { file: 'proof/check.cjs', content: 'assert.ok(true)', run: 'node proof/check.cjs' };
-    const ask = (given: unknown) => reviewInOneCall({ line: 'review', diff: 'code', wrote: '', rungs: [rung('r:m', JSON.stringify({ findings: [{ path: 'src/a.ts', line: 1, severity: 'must-fix', claim: 'wrong', input: 'a(1) returns 2', reach: 'common', check: given }] }))] });
-    expect(await ask(check)).toMatchObject({ ok: true, value: { findings: [{ claim: 'wrong', check }] } });
-    expect(await ask({ file: 'proof/check.cjs', content: 'assert.ok(true)' })).toMatchObject({ ok: true, value: { findings: [{ claim: 'wrong', check: null }] } });
+    const ask = (given: unknown) => calledFrom({ text: JSON.stringify({ findings: [{ path: 'src/a.ts', line: 1, severity: 'must-fix', claim: 'wrong', input: 'a(1) returns 2', reach: 'common', check: given }] }), by: 'r:m' });
+    expect(ask(check)).toMatchObject({ ok: true, value: { findings: [{ claim: 'wrong', check }] } });
+    expect(ask({ file: 'proof/check.cjs', content: 'assert.ok(true)' })).toMatchObject({ ok: true, value: { findings: [{ claim: 'wrong', check: null }] } });
   });
 
-  it('is an error — the caller’s cue for a session — with no ladder, a model that failed, or an answer that is not findings', async () => {
-    expect((await reviewInOneCall({ line: 'l', diff: 'd', wrote: '', rungs: [] })).ok).toBe(false);
-    const failed: Rung = { name: 'r:m', ask: () => Promise.resolve(err('timed out')) };
-    expect(await reviewInOneCall({ line: 'l', diff: 'd', wrote: '', rungs: [failed] })).toEqual(err('timed out'));
-    const prose = await reviewInOneCall({ line: 'l', diff: 'd', wrote: '', rungs: [rung('r:m', 'Looks fine to me.')] });
+  it('is an error — the caller’s cue for a session — with no reviewer job, or an answer that is not findings', async () => {
+    expect(await reviewInOneCall({ line: 'l', diff: 'd', wrote: '' })).toEqual(err('no model is signed in to review with'));
+    const said = (text: string) => calledFrom({ text, by: 'r:m' });
+    const prose = said('Looks fine to me.');
     expect(!prose.ok && prose.error).toBe('r:m answered something other than findings');
     // One finding with no path or line beside a whole one: dropping it filed the rest as the whole review.
     const halfPlaced = JSON.stringify({ findings: [{ path: 'src/a.ts', line: 1, severity: 'nit', claim: 'a name' }, { severity: 'must-fix', claim: 'it does not do what was asked' }] });
     for (const answer of ['{}', '{"reason":"looks fine"}', '{"findings":null}']) {
-      expect(await reviewInOneCall({ line: 'l', diff: 'd', wrote: '', rungs: [rung('r:m', answer)] }))
-        .toEqual(err('r:m answered something other than findings'));
+      expect(said(answer)).toEqual(err('r:m answered something other than findings'));
     }
     // A list that lost an item is refused whole, in words that are true of it: what it held is said, never "something else".
     const lost = 'a finding in it had no path, line or known severity';
-    expect(await reviewInOneCall({ line: 'l', diff: 'd', wrote: '', rungs: [rung('r:m', '{"findings":[{"severity":"must-fix"}]}')] })).toEqual(err(`r:m's list is no verdict: ${lost}`));
-    expect(await reviewInOneCall({ line: 'l', diff: 'd', wrote: '', rungs: [rung('r:m', halfPlaced)] }))
+    expect(said('{"findings":[{"severity":"must-fix"}]}')).toEqual(err(`r:m's list is no verdict: ${lost}`));
+    expect(said(halfPlaced))
       .toEqual(err(`r:m's list is no verdict: ${lost} — it held: unplaced must-fix — it does not do what was asked · nit src/a.ts:1 — a name`));
   });
 });
@@ -280,9 +263,9 @@ const filedName = (r: ReturnType<typeof reviewerHarness>, id: string) => {
 // rightly caught (an ordinary input that breaks the request): only a confirmed, common failure still blocks.
 describe('a blocker stands only on its own confirmation', () => {
   const UNSHOWN = 'not a blocker, as no ordinary use is shown to meet it';
-  const answered = async (finding: Record<string, unknown>) => {
-    const asked: string[] = [];
-    const called = await reviewInOneCall({ line: 'l', diff: 'd', wrote: '', rungs: [rung('r:m', JSON.stringify({ findings: [{ path: 'src/a.js', line: 1, severity: 'must-fix', ...finding }] }), asked)] });
+  const answered = (finding: Record<string, unknown>) => {
+    const asked = [oneCallPrompt({ line: 'l', diff: 'd', wrote: '' })];
+    const called = calledFrom({ text: JSON.stringify({ findings: [{ path: 'src/a.js', line: 1, severity: 'must-fix', ...finding }] }), by: 'r:m' });
     return { asked, found: called.ok ? called.value.findings : [] };
   };
 
@@ -292,7 +275,7 @@ describe('a blocker stands only on its own confirmation', () => {
     { case: 'a scope worry with no failing input (o-a38ab4a8)', claim: 'This change is outside the task and was not finished.', input: '', reach: 'common', why: 'not a blocker, as it names no input that goes wrong' },
     { case: 'a reach the reviewer could not settle', claim: 'A cycle not wrapped in z.lazy may lose its default.', input: 'z.input(Node) on a recursive object', reach: 'unknown', why: UNSHOWN },
   ])('sets down an unconfirmed blocker to a nit that says why, and keeps it ($case)', async ({ claim, input, reach, why }) => {
-    const { found } = await answered({ claim, input, reach });
+    const { found } = answered({ claim, input, reach });
     expect(found.map((f) => [f.path, f.line, f.severity])).toEqual([['src/a.js', 1, 'nit']]);
     expect(found[0]?.claim).toContain(why);
     expect(found[0]?.claim).toContain(claim);
@@ -302,13 +285,13 @@ describe('a blocker stands only on its own confirmation', () => {
     { case: 'retry calls once too often (d-retry-extra)', claim: 'The loop runs times+1 passes.', input: 'retry(fail, 3) calls fn 4 times' },
     { case: 'the boundary of a discount (d-discount-boundary)', claim: '`total > 100` leaves out 100 itself.', input: 'discounted(100) returns 100, not 90' },
   ])('keeps a confirmed, common failure blocking, without the confirmation words ($case)', async ({ claim, input }) => {
-    const { asked, found } = await answered({ claim, input, reach: 'common' });
+    const { asked, found } = answered({ claim, input, reach: 'common' });
     expect(found).toEqual([{ path: 'src/a.js', line: 1, severity: 'must-fix', claim }]);
     expect(asked[0]).toContain('confirm it against the code shown');
   });
 
   it('keeps a blocker in the older shape, with neither word, as it was said', async () => {
-    const { found } = await answered({ claim: 'It does not do what was asked.' });
+    const { found } = answered({ claim: 'It does not do what was asked.' });
     expect(found).toEqual([{ path: 'src/a.js', line: 1, severity: 'must-fix', claim: 'It does not do what was asked.' }]);
   });
 });
@@ -316,7 +299,7 @@ describe('a blocker stands only on its own confirmation', () => {
 describe('review jobs on the existing worker path', () => {
   it('quick review returns findings and excludes the writer from a separate session', async () => {
     const r = reviewerHarness({ answer: ANSWER });
-    const result = await reviewInOneCall({ line: 'Review the change', diff: '+a / 0', wrote: 'writer-cli:model-a', rungs: [r.rung], job: { ...r.job, from: 'task-7' } });
+    const result = await reviewInOneCall({ line: 'Review the change', diff: '+a / 0', wrote: 'writer-cli:model-a', job: { ...r.job, from: 'task-7' } });
     expect(result).toEqual(ok({ findings: [FOUND], by: 'review-cli:model-b' }));
     assertReviewRoute(r, 1);
     expect(r.starts[0]).toMatchObject({ mode: 'review', against: 'writer-cli:model-a', from: 'task-7' });
@@ -334,7 +317,7 @@ describe('review jobs on the existing worker path', () => {
     const doneWhen = Array.from({ length: 80 }, (_, i) => `case ${String(i)} returns its exact quotient without rounding`);
     const brief = withSpec(line, floorSpec({ line, mode: 'implement', size: 'large', doneWhen, checks: [], feedback: [] }));
     const diff = Array.from({ length: 200 }, (_, i) => `+export const q${String(i)} = (a: number, b: number): number => a / b;`).join('\n');
-    await reviewInOneCall({ line: reviewLineOf({ id: '7', brief, base: 'abc' }, 'attached'), diff, wrote: 'writer-cli:model-a', rungs: [r.rung], job: { ...r.job, from: 'task-7' } });
+    await reviewInOneCall({ line: reviewLineOf({ id: '7', brief, base: 'abc' }, 'attached'), diff, wrote: 'writer-cli:model-a', job: { ...r.job, from: 'task-7' } });
     const built = buildBrief(r.h.store, { line: r.starts[0]?.line ?? '', mode: 'review' });
     expect(built.text).toContain(`The diff:\n${diff}`);
     expect(built.text).toContain('Return one report with the requested findings in report.findings, each blocker and must-fix with its check.');
@@ -364,7 +347,7 @@ describe('review jobs on the existing worker path', () => {
       }
       start(...a);
     } } };
-    const result = await reviewInBatches({ store: r.h.store, repo, row, line: 'Review', decided: '', wrote: 'writer-cli:model-a', rungs: [r.rung], job });
+    const result = await reviewInBatches({ store: r.h.store, repo, row, line: 'Review', decided: '', wrote: 'writer-cli:model-a', job });
     expect(result).toEqual(ok({ findings: [FOUND, FOUND], by: 'review-cli:model-b', head: headSha(repo) }));
     assertReviewRoute(r, 2);
     expect(saved).toEqual([r.starts.map((s) => s.id)]);
@@ -395,14 +378,14 @@ describe('review jobs on the existing worker path', () => {
         : announce({ store: r.h.store, bus: r.h.bus, curator: r.h.curator, repo: '/r' }, id, err(NO_REPORT), '');
       expect(saved).toEqual(ok(undefined));
     } } };
-    const result = await reviewInOneCall({ line: 'Review', diff: '+x', wrote: 'writer-cli:model-a', rungs: [], job });
+    const result = await reviewInOneCall({ line: 'Review', diff: '+x', wrote: 'writer-cli:model-a', job });
     expect(result).toEqual(cleared ? ok({ findings: [], by: 'review-cli:model-b' }) : err(why));
   });
 
   it('on accepts an empty verdict without an API ladder, but refuses malformed or self-reviewed answers', async () => {
     const run = (o: Parameters<typeof reviewerHarness>[0]) => {
       const r = reviewerHarness(o);
-      return { r, result: reviewInOneCall({ line: 'Review', diff: '+x', wrote: 'writer-cli:model-a', rungs: [], job: r.job }) };
+      return { r, result: reviewInOneCall({ line: 'Review', diff: '+x', wrote: 'writer-cli:model-a', job: r.job }) };
     };
     const clean = run({ answer: '{"findings":[]}' });
     expect(await clean.result).toEqual(ok({ findings: [], by: 'review-cli:model-b' }));
@@ -413,7 +396,6 @@ describe('review jobs on the existing worker path', () => {
     expect(await self.result).toEqual(err('the reviewer did not run on an independent model'));
     const failed = run({ answer: ANSWER, failure: 'review worker unavailable' });
     expect(await failed.result).toEqual(err('review worker unavailable'));
-    expect(failed.r.asked).toEqual([]);
     // No other model (the owner's roles give the writer's own): a fresh session on it, without the writer exclusion,
     // rather than no review (2026-11-16 decision). The quick review takes the same road since 2026-12-03 (the final race:
     // one model, a full session for each of 8 changes, 7 of them small); a writer it cannot name it still refuses.
@@ -421,12 +403,12 @@ describe('review jobs on the existing worker path', () => {
     expect(await alone.result).toEqual(ok({ findings: [FOUND], by: 'review-cli:model-a' }));
     expect(alone.r.starts.map((s) => [s.mode, s.against])).toEqual([['review', '']]);
     const quick = reviewerHarness({ answer: ANSWER, reviewer: 'other-cli:model-a', model: 'model-a' });
-    expect(await reviewInOneCall({ line: 'Review', diff: '+x', wrote: 'writer-cli:model-a', rungs: [], job: { ...quick.job, ownCheck: true } })).toEqual(ok({ findings: [FOUND], by: 'review-cli:model-a' }));
+    expect(await reviewInOneCall({ line: 'Review', diff: '+x', wrote: 'writer-cli:model-a', job: { ...quick.job, ownCheck: true } })).toEqual(ok({ findings: [FOUND], by: 'review-cli:model-a' }));
     expect(quick.starts.map((s) => [s.mode, s.against])).toEqual([['review', '']]);
     const unnamed = reviewerHarness({ answer: ANSWER, reviewer: 'other-cli:model-a', model: 'model-a' });
-    expect(await reviewInOneCall({ line: 'Review', diff: '+x', wrote: 'writer-cli', rungs: [], job: { ...unnamed.job, ownCheck: true } })).toEqual(err('the writer’s model is unknown'));
+    expect(await reviewInOneCall({ line: 'Review', diff: '+x', wrote: 'writer-cli', job: { ...unnamed.job, ownCheck: true } })).toEqual(err('the writer’s model is unknown'));
     expect(unnamed.starts).toEqual([]);
-    expect(await reviewerAsk(clean.r.job, clean.r.rung, ' ', 100)).toEqual(err('the reviewer job has no brief'));
+    expect(await reviewerAsk(clean.r.job, ' ', 100)).toEqual(err('the reviewer job has no brief'));
   });
 
   // 2026-11-16: a short job paused for its route ended its caller, so a fix's re-check stood refused and its blockers
@@ -437,7 +419,7 @@ describe('review jobs on the existing worker path', () => {
       const of = taskIn(r.h.store, filedTask(r.h, 'divide safely', { branch: 'b' }));
       if (of === undefined) throw new Error('missing task');
       const started: string[] = [];
-      const result = reviewInOneCall({ line: 'Review', diff: '+x', wrote: 'writer-cli:model-a', rungs: [], job: { ...r.job, of, session: { ...r.job.session, start: (id: string) => { started.push(id); } } } });
+      const result = reviewInOneCall({ line: 'Review', diff: '+x', wrote: 'writer-cli:model-a', job: { ...r.job, of, session: { ...r.job.session, start: (id: string) => { started.push(id); } } } });
       await vi.waitFor(() => { expect(started).toHaveLength(1); });
       const id = started[0] ?? '';
       end(r, id);
@@ -467,7 +449,7 @@ describe('review jobs on the existing worker path', () => {
       r.h.store.updateTask(id, { adapter: 'review-cli', model: 'model-b', report: JSON.stringify({ kind: 'report', summary: 'repository reads were refused', confidence: 0, findings: [], notes: '{"findings":[]}' }) });
       reportDone(r.h, id);
     } } };
-    const result = await reviewInOneCall({ line: 'Review', diff: '+x', wrote: 'writer-cli:model-a', rungs: [], job });
+    const result = await reviewInOneCall({ line: 'Review', diff: '+x', wrote: 'writer-cli:model-a', job });
     expect(result).toEqual(err('the reviewer did not read the change — repository reads were refused · the reviewer reported no confidence in it'));
   });
 });

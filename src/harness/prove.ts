@@ -14,7 +14,6 @@ import { numberedCheckSchema } from '../workers/review-check.js';
 import type { FindingCheck } from '../core/hunks.js';
 import { loadedRunOf, printedCases, ranNoTest, stopReason, testRunOf, UNLOADED } from './check-words.js';
 import { declaredChecks } from './checks.js';
-import type { Rung } from './ladder.js';
 import { runnerIn } from './merge-after.js';
 import { git } from './results.js';
 import { checkoutAt } from './throwaway.js';
@@ -86,10 +85,10 @@ export const reviewCheckContext = async (cwd: string, head: string): Promise<str
 };
 
 /** One call: the must-fix, the files they name, and what the repo runs its tests with. */
-const written = async (rung: Rung | null, cwd: string, o: { readonly head: string; readonly claims: readonly Claim[] }, job?: ReviewerJob): Promise<Written> => {
+const written = async (cwd: string, o: { readonly head: string; readonly claims: readonly Claim[] }, job?: ReviewerJob): Promise<Written> => {
   const files = await Promise.all([...new Set(o.claims.map((c) => c.path))].map((p) => shown(cwd, o.head, p)));
   const request = job === undefined ? undefined : { ...job, proof: true as const, inputState: { ...job.inputState, head: o.head } };
-  const said = await reviewerAsk(request, rung,
+  const said = await reviewerAsk(request,
     [...askOf(o), await reviewCheckContext(cwd, o.head), `Files in the repo: ${await filesAt(cwd, o.head)}`, ...files].join('\n\n'),
     TOKENS,
   );
@@ -226,11 +225,11 @@ const runWritten = async (cwd: string, head: string, claims: readonly Claim[], w
   }
 };
 
-type ProofRequest = { readonly cwd: string; readonly rung: Rung | null; readonly job?: ReviewerJob | undefined };
+type ProofRequest = { readonly cwd: string; readonly job?: ReviewerJob | undefined };
 /** A PR's must-fix, each written as a test by a prover and run on the PR's head (`pr-review.ts`). */
 export const proveClaims = async (d: ProofRequest, o: { readonly head: string; readonly claims: readonly Claim[] }): Promise<readonly Proof[]> => {
   const claims = o.claims.slice(0, MOST);
-  return runWritten(d.cwd, o.head, claims, await written(d.rung, d.cwd, { ...o, claims }, d.job));
+  return runWritten(d.cwd, o.head, claims, await written(d.cwd, { ...o, claims }, d.job));
 };
 /** **A run names its file by path, by its own name or as a module** (the 17-job matrix, 2026-11-30): what proves the
  *  file ran is its own marker line in a counted run (`unobserved`), never the command's words — a Go check runs by

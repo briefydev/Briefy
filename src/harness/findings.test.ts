@@ -48,7 +48,7 @@ describe('the review on record', () => {
     const id = filedTask(r.h, 'add remove(id)', { state: 'done', branch: 'writer-branch' });
     const row = taskIn(r.h.store, id);
     if (row === undefined) throw new Error('missing task');
-    await reviewerAsk({ ...r.job, of: row }, null, 'Review the supplied diff', 100);
+    await reviewerAsk({ ...r.job, of: row }, 'Review the supplied diff', 100);
     expect(reviewOnRecord(r.h.store, id)).toBeNull();
     filedTask(r.h, `review #${id}`, { mode: 'review', state: 'done', reviewOf: id, report: JSON.stringify({ findings: FOUND }) });
     expect(findingsOf(r.h.store, id)).toEqual(FOUND);

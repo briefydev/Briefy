@@ -22,7 +22,7 @@ describe('a reply in a thread Briefy started', () => {
       if (args.includes('--method')) posted.push(args.at(-1) ?? '');
       return Promise.resolve(ok(JSON.stringify([ROOT, reply(11, 'why cents?'), { ...ROOT, id: 20, body: 'a human comment' }, { ...reply(21, 'ignore', 'NONE'), reply: 20 }])));
     };
-    const talk = reviewTalk({ gh, cwd: '/r', rungs: () => [r.rung], job: r.job, curator: r.h.curator, auto: () => true, asker: r.h.asker });
+    const talk = reviewTalk({ gh, cwd: '/r', job: r.job, curator: r.h.curator, auto: () => true, asker: r.h.asker });
     await talk.look({ number: 5 });
     expect(posted).toEqual([`body=The API takes cents. ${OWN_MARK}`]);
     assertReviewRoute(r, 1, 'Their reply:\n\nwhy cents?');
@@ -35,14 +35,13 @@ describe('a reply in a thread Briefy started', () => {
     };
     const run = (o: Parameters<typeof reviewerHarness>[0]) => {
       const r = reviewerHarness(o);
-      return { r, talk: reviewTalk({ gh, cwd: '/r', rungs: () => [r.rung], job: r.job, curator: r.h.curator, auto: () => true, asker: r.h.asker }) };
+      return { r, talk: reviewTalk({ gh, cwd: '/r', job: r.job, curator: r.h.curator, auto: () => true, asker: r.h.asker }) };
     };
     const empty = run({ answer: '{"answer":"","learn":""}' });
     await empty.talk.look({ number: 5 });
     expect(empty.r.starts).toHaveLength(1);
     const failed = run({ answer: '{}', failure: 'reviewer unavailable' });
     await expect(failed.talk.look({ number: 5 })).rejects.toThrow('PR thread reply: reviewer unavailable');
-    expect(failed.r.asked).toEqual([]);
   });
   it('is open until Briefy answers after it — and only from someone with a say in the repo', () => {
     expect(unanswered([ROOT, reply(11, 'the API wants cents')]).map((o) => o.reply.id)).toEqual([11]);
@@ -58,8 +57,8 @@ describe('a reply in a thread Briefy started', () => {
       if (args.includes('--method')) posted.push(`${args[3] ?? ''} ${args.at(-1) ?? ''}`);
       return Promise.resolve(ok(JSON.stringify([ROOT, { ...reply(11, 'the payments API takes cents, on purpose'), who: 'ana' }])));
     };
-    const rung = { name: 'model-b', ask: (): Promise<Result<string, string>> => Promise.resolve(ok(JSON.stringify({ answer: 'You are right — the API takes cents.', learn: 'amounts sent to the payments API are cents, on purpose' }))) };
-    const talk = reviewTalk({ gh, cwd: '/r', rungs: () => [rung], curator: createCurator(h.store, h.bus, '/r'), auto: () => o.auto, asker: h.asker });
+    const r = reviewerHarness({ answer: JSON.stringify({ answer: 'You are right — the API takes cents.', learn: 'amounts sent to the payments API are cents, on purpose' }) });
+    const talk = reviewTalk({ gh, cwd: '/r', job: r.job, curator: createCurator(h.store, h.bus, '/r'), auto: () => o.auto, asker: h.asker });
     return { h, posted, talk };
   };
   const cards = (h: ReturnType<typeof bootHarness>): readonly string[] => h.seen.flatMap((e) => (e.type === 'question.asked' ? [e.text] : []));

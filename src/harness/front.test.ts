@@ -377,13 +377,11 @@ describe('the repo’s explicit CLI chat choice', () => {
     }));
     const { front } = chat(settings, '/a', createRegistry([]), { roles: rows });
     const choose = vi.spyOn(front, 'chooseRole');
-    const ladder = vi.spyOn(front, 'ladder');
     const saved = JSON.stringify(settings.config().roles);
     const shown = turnText(await front.run('/models'));
     expect(shown.split('\n').slice(0, 4).map((line) => line.split(':')[0])).toEqual(['briefy', 'tester', 'worker', 'reviewer']);
     expect(shown.split('\n')[0]).toMatch(/ · plans each task too$/u);
     expect(shown.split('\n').filter((line) => line.startsWith('supervisor'))).toEqual([]);
-    expect(ladder).not.toHaveBeenCalled();
     const read = rows.mock.calls.length;
     for (const suffix of ['', ' clear', ' auto', ` ${id}`, ' not-a-model', ' several words']) {
       expect(turnText(await front.run(`/role supervisor${suffix}`))).toBe('workers and code rules do this work, so there is no supervisor · your saved choice is unchanged');
@@ -455,7 +453,7 @@ describe('the repo’s explicit CLI chat choice', () => {
     expect((await judge.recourse({ repeated: false, retries: 0, canAsk: true })).kind).toBe('retry');
     expect(await judge.depth({ size: 'small' })).toBe('one-call');
     const review = await reviewInOneCall({
-      line: 'Review the parser', diff: 'parser diff', wrote: 'writer:model-a', rungs: front.ladder(),
+      line: 'Review the parser', diff: 'parser diff', wrote: 'writer:model-a',
       job: { session: { ...h, start: (taskId) => {
         h.store.updateTask(taskId, { adapter: 'reader', model: 'model-b', report: JSON.stringify({ kind: 'report', summary: 'reviewed', findings: [], notes: '{"findings":[]}' }) });
         reportDone(h, taskId);
@@ -476,7 +474,6 @@ describe('the repo’s explicit CLI chat choice', () => {
     }
     expect(await front.zoom('unrouted image', { mediaType: 'image/png', data: 'png' }, 8)).toMatchObject({ ok: false });
     expect(await boundZoom('unrouted bound image', { mediaType: 'image/png', data: 'png' }, 8)).toMatchObject({ ok: false });
-    expect(front.ladder()).toEqual([]);
     expect(resolveSupervisor).toHaveBeenCalledTimes(0);
     expect(supervisor).toHaveBeenCalledTimes(0);
   });

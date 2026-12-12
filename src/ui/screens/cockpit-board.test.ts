@@ -569,7 +569,7 @@ describe('the board, drawn', () => {
     const reviews = of.map((id) => {
       const reviewed = taskIn(r.h.store, id);
       if (reviewed === undefined) throw new Error('missing task');
-      return reviewInOneCall({ line: 'Review', diff: '+x', wrote: 'writer-cli:model-a', rungs: [], job: { ...job, of: reviewed } });
+      return reviewInOneCall({ line: 'Review', diff: '+x', wrote: 'writer-cli:model-a', job: { ...job, of: reviewed } });
     });
     await vi.waitFor(() => { expect(queued).toHaveLength(of.length); });
     const rows = r.h.store.tasks();

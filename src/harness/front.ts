@@ -15,7 +15,7 @@ import { calledOf, chooseFront, cliChoice, cliInstallation, listCandidates, plan
 import { refitOnKeys, stopPlanChat } from './front-refit.js';
 import { candidates, keyGate, keysIn, legacyCandidates, type Candidate, type CandidateContext } from '../providers/index.js';
 import { acpInstallation } from '../providers/acp.js';
-import type { Bill, Rung } from './ladder.js';
+import type { Bill } from './accounting-parent.js';
 import type { Billing } from '../providers/types.js';
 import type { ToolContext } from '../tools/types.js';
 import { OWN_CALLS_ROUTED, type Once, type Zoom } from './answerer.js';
@@ -110,14 +110,12 @@ export type Front = FrontTools & Pick<Taken, 'again'> & {
   /** Every candidate id this machine can run: the namespace a front or supervisor choice must come from. */
   readonly candidates: () => readonly string[];
   /** The doors a call of Briefy's own once took to a side session on the supervisor's model. Own calls run in workers,
-   *  code rules and the chat's turn, so each refuses with `OWN_CALLS_ROUTED` and its caller takes the worker's road;
-   *  the ladder has no rung. */
+   *  code rules and the chat's turn, so each refuses with `OWN_CALLS_ROUTED` and its caller takes the worker's road. */
   readonly sealed: Once;
   readonly sealedFor: (bill: Bill) => Once;
   readonly zoom: Zoom;
   readonly zoomFor: (bill: Bill) => Zoom;
   readonly goal: { readonly forBill: (bill: Bill) => { readonly plan: Once; readonly quick: Once }; readonly plan: Once; readonly quick: Once; readonly warm: () => void };
-  readonly ladder: (bill?: Bill) => readonly Rung[];
   /** Every front this machine can run, ranked, with the live one marked. */
   readonly list: () => readonly FrontOption[];
   /** The chat `/settings chat keep` would be — the older list's pick, as a kept chat's line finds it (`providers/front.ts
@@ -366,7 +364,6 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
       resumed(session);
     }),
     candidates: () => available().map((c) => c.id),
-    ladder: () => [],
     list: () => listCandidates(available()).map((c) => ({ id: c.id, model: c.model, mark: c.mark, short: c.short, quota: c.quota, priced: c.priced, selected: c.id === session.candidate.id })),
     keeps: () => { const c = chooseFront(legacy(), preferred())?.candidate; return c === undefined ? null : { model: c.model, quota: c.quota }; },
     loginStatus: async () => {

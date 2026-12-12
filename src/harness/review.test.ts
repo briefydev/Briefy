@@ -21,7 +21,6 @@ import { createBus, type KeptFile, type Stamped } from '../core/events.js';
 import { localMinute } from '../core/time.js';
 import { createCurator } from '../memory/curator.js';
 import { emptyReport, type Report } from '../workers/report.js';
-import type { Bill, Rung } from './ladder.js';
 import { createReview, fixesOf, type Review } from './review.js';
 import { reviewLineOf } from './review-session.js';
 import { captureReviewInput, referenceReviewInput } from './clean-review.js';
@@ -36,7 +35,7 @@ import { NO_CHECK } from './round-check.js';
 import { setDown } from './severity.js';
 import { boardHandlers } from './board-list.js';
 import { rowNews } from './row-news.js';
-import { executedReviewCheck, reviewerHarness, reviewRef } from './review-fixture.js';
+import { answeringReviews, executedReviewCheck, reviewerHarness, reviewRef } from './review-fixture.js';
 import { reportDone } from './fixture.js';
 import { taskCost } from './spend.js';
 import { assertionsDropped } from './hollow.js';
@@ -91,7 +90,7 @@ const workerReview = async (size: 'trivial' | 'small' | 'batched' | 'large', ind
   // Wide valid source stays below the line-based session threshold but requires two complete byte-sized batches.
   await commitFiles(repo, size === 'batched' ? { 'src/a.ts': `export const a0 = 0; export const padding = '${'a'.repeat(27_000)}';\n`, 'src/b.ts': `export const b0 = 0; export const padding = '${'b'.repeat(27_000)}';\n` } : { 'src/a.ts': Array.from({ length: size === 'large' ? 300 : 1 }, (_, i) => `export const a${String(i)} = ${String(i)};`).join('\n') }, 'change');
   const pending: Parameters<StartTask>[] = [];
-  const loop = createReview({ ...r.job.session, start: (...args) => { pending.push(args); }, repo, effort: () => size === 'batched' ? 'low' : 'medium', saved: 'on', save: () => Promise.resolve(), reviewerFor: () => reviewer, rungs: () => [r.rung], ...(early === undefined ? {} : { runner: early.runner }) });
+  const loop = createReview({ ...r.job.session, start: (...args) => { pending.push(args); }, repo, effort: () => size === 'batched' ? 'low' : 'medium', saved: 'on', save: () => Promise.resolve(), reviewerFor: () => reviewer, ...(early === undefined ? {} : { runner: early.runner }) });
   const id = filedTask(r.h, withSpec('change a', { ...SPEC, size: size === 'batched' ? 'small' : size }), { branch: 'HEAD', base, adapter: 'writer-cli', model: 'model-a', report: JSON.stringify({ kind: 'report', summary: 'changed', findings: [] }), ...(early === undefined ? {} : { state: 'running' as const }) });
   if (early === undefined) reportDone(r.h, id);
   return { r, pending, loop, id, finding, reviewer, head: headSha(repo) };
@@ -486,7 +485,6 @@ describe('worker reviews keep depth by size', () => {
       expect(r.h.seen.filter((e) => e.type === 'task.reviewed')).toEqual([]);
       finishReviewJobs(w, { size });
       expect(await until(() => !loop.reviewing(id), 10_000)).toBe(true);
-      expect(r.asked).toEqual([]);
       expect(r.starts).toHaveLength(sessions);
       expect(taskCost(r.h.store, id)).toMatchObject({ costUsd: 0, reviews: pending.map(([taskId]) => ({ taskId, costUsd: 0.2 })) });
       if (size !== 'trivial') {
@@ -603,18 +601,20 @@ describe('worker reviews keep depth by size', () => {
       expect(await until(() => !loop.reviewing(id), 10_000)).toBe(true);
       expect(r.h.seen.filter((e) => e.type === 'task.reviewed' && e.taskId === id).map((e) => e.type === 'task.reviewed' && e.findings)).toEqual([each(finding)]);
       expect(taskIn(r.h.store, id)?.review?.state).toBe('reviewed');
-      expect(r.asked).toEqual([]);
       expect(findingsOf(r.h.store, id)).toEqual(each(finding));
       expect(pending).toHaveLength(sessions);
     } finally { loop.stop(); }
   });
 });
 
-/** The loop over this harness, recording the briefs it starts; `judge`, `saved`, the repo and the ladder as the
- *  case needs them. */
-/** `ladder` sees the bill each ask is made under (row 6), which `rungs` alone cannot: one owner for both. */
-const reviewing = (h: ReturnType<typeof bootHarness>, started: string[], o: { readonly judge?: Arbiter; readonly saved?: 'on' | 'off'; readonly repo?: string; readonly rungs?: readonly Rung[]; readonly ladder?: (bill?: Bill) => readonly Rung[]; readonly effort?: Effort; readonly froms?: string[]; readonly unattended?: true } = {}): Review =>
-  createReview({ store: h.store, bus: h.bus, asker: h.asker, repo: o.repo ?? '', ...(o.unattended === undefined ? {} : { unattended: () => true }), start: (_id, brief, _mode, opts) => { started.push(brief); o.froms?.push(opts?.from ?? ''); }, reviewerFor: () => '', saved: o.saved ?? 'on', save: () => Promise.resolve(), ...(o.judge === undefined ? {} : { judge: o.judge }), ...(o.ladder === undefined ? (o.rungs === undefined ? {} : { rungs: () => o.rungs ?? [] }) : { rungs: o.ladder }), ...(o.effort === undefined ? {} : { effort: () => o.effort ?? 'medium' }) });
+/** The reviewer's answer to every short job, each brief it was asked kept in `asked`. */
+const replying = (answer: string, asked: string[] = []) => (line: string): string => { asked.push(line); return answer; };
+/** The loop over this harness, recording the briefs it starts; `judge`, `saved`, the repo and the reviewer's `answer` to
+ *  each short reviewer job (`review-fixture.ts answeringReviews`) as the case needs them. */
+const reviewing = (h: ReturnType<typeof bootHarness>, started: string[], o: { readonly judge?: Arbiter; readonly saved?: 'on' | 'off'; readonly repo?: string; readonly answer?: (line: string) => string; readonly effort?: Effort; readonly froms?: string[]; readonly unattended?: true } = {}): Review => {
+  const rest: StartTask = (_id, brief, _mode, opts) => { started.push(brief); o.froms?.push(opts?.from ?? ''); };
+  return createReview({ store: h.store, bus: h.bus, asker: h.asker, repo: o.repo ?? '', ...(o.unattended === undefined ? {} : { unattended: () => true }), start: o.answer === undefined ? rest : answeringReviews(h, o.answer, rest), reviewerFor: () => '', saved: o.saved ?? 'on', save: () => Promise.resolve(), ...(o.judge === undefined ? {} : { judge: o.judge }), ...(o.effort === undefined ? {} : { effort: () => o.effort ?? 'medium' }) });
+};
 
 const closeGitReview = (review: Review, git: { readonly mockRestore: () => void }, h: ReturnType<typeof bootHarness>): void => {
   review.stop();
@@ -1072,8 +1072,8 @@ describe('how much review a finished task is worth: the judge’s call for a tri
  *  nothing was listening for either of these. */
 const unreviewed = (h: ReturnType<typeof bootHarness>): readonly Extract<Stamped, { type: 'task.unreviewed' }>[] => h.seen.filter((e): e is Extract<Stamped, { type: 'task.unreviewed' }> => e.type === 'task.unreviewed');
 
-// Fix 4 (the owner, 2026-09-16): review scaled, not skipped. A small change's review is one call with the diff on
-// the other model — no worker row, no session — and its verdict reaches the room, the fix and the disposition
+// Fix 4 (the owner, 2026-09-16): review scaled, not skipped. A small change's review is one call with the diff, a
+// short reviewer job rather than a branch session, and its verdict reaches the room, the fix and the disposition
 // exactly as a session's does.
 describe('one call with the diff on the other model (fix 4)', () => {
   afterEach(() => { vi.restoreAllMocks(); });
@@ -1090,19 +1090,19 @@ describe('one call with the diff on the other model (fix 4)', () => {
     expect(await until(() => h.seen.some((e) => e.type === 'task.reviewed') || started.length > 0, WAIT_MS)).toBe(true);
   };
   const WAIT_MS = 10_000;
-  const rung = (name: string, answer: string, asked: string[]): Rung => ({ name, ask: (prompt) => { asked.push(prompt); return Promise.resolve(ok(answer)); } });
-  /** A finished task, reviewed by a judge that says `one-call` on this ladder, waited for: the three cases below
-   *  differ in the ladder alone. */
+  /** A finished task, reviewed by a judge that says `one-call` with this reviewer answering, waited for. */
   type Reviewed = { readonly h: ReturnType<typeof bootHarness>; readonly id: string; readonly started: string[]; readonly review: Review };
-  const reviewedWith = async (o: { readonly rungs?: readonly Rung[]; readonly ladder?: (h: ReturnType<typeof bootHarness>) => (bill?: Bill) => readonly Rung[]; readonly then?: Readonly<Record<string, string>>; readonly judge?: Arbiter; readonly brief?: string }): Promise<Reviewed> => {
+  const reviewedWith = async (o: { readonly answer?: (line: string) => string; readonly then?: Readonly<Record<string, string>>; readonly judge?: Arbiter; readonly brief?: string }): Promise<Reviewed> => {
     const h = bootHarness();
     const { repo, id } = await finished(h, o.then, o.brief);
     const started: string[] = [];
-    const review = reviewing(h, started, { judge: o.judge ?? judgeSaying({ depth: 'one-call' }).judge, repo, ...(o.rungs === undefined ? {} : { rungs: o.rungs }), ...(o.ladder === undefined ? {} : { ladder: o.ladder(h) }) });
+    const review = reviewing(h, started, { judge: o.judge ?? judgeSaying({ depth: 'one-call' }).judge, repo, ...(o.answer === undefined ? {} : { answer: o.answer }) });
     await doneOn(h, id, started);
     return { h, id, started, review };
   };
-  const reviewedOn = (rungs: readonly Rung[]): Promise<Reviewed> => reviewedWith({ rungs });
+  const reviewedOn = (answer: (line: string) => string): Promise<Reviewed> => reviewedWith({ answer });
+  /** The fix task a verdict filed, '' for none. */
+  const fixOf = (h: ReturnType<typeof bootHarness>): string => { const said = h.seen.find((e) => e.type === 'task.reviewed'); return said?.type === 'task.reviewed' ? said.fixTaskId : ''; };
   const pricedIds = (h: ReturnType<typeof bootHarness>): readonly string[] => h.seen.flatMap((e) => (e.type === 'review.priced' ? [e.reviewTaskId] : []));
 
   it('reviews a merge-main task on its resolution lines, however large the incoming main change', async () => {
@@ -1120,8 +1120,8 @@ describe('one call with the diff on the other model (fix 4)', () => {
     const id = filedTask(h, withSpec(`${LAND_MARKER}: \`git merge main\``, { ...SPEC, size: 'small' }), { branch: 'HEAD', base, state: 'done', adapter: 'vendor-cli', model: 'model-a' });
     const asked: string[] = [];
     const started: string[] = [];
-    const rungs: readonly Rung[] = [{ name: 'plan-session:model-b', ask: (prompt) => { asked.push(prompt); return Promise.resolve(ok(JSON.stringify({ findings: [] }))); } }];
-    const review = reviewing(h, started, { repo, rungs });
+    const answer = replying(JSON.stringify({ findings: [] }), asked);
+    const review = reviewing(h, started, { repo, answer });
     try {
       await doneOn(h, id, started);
       expect(started).toEqual([]);
@@ -1131,8 +1131,8 @@ describe('one call with the diff on the other model (fix 4)', () => {
       expect(asked[0]).not.toContain('incoming.js');
       const row = taskIn(h.store, id);
       if (row === undefined) throw new Error('missing merge task');
-      const batched = await reviewInBatches({ store: h.store, repo, row, line: reviewLineOf(row, 'attached'), decided: '', wrote: 'vendor-cli:model-a', rungs });
-      expect(batched).toEqual(ok({ findings: [], by: 'plan-session:model-b', head: headSha(repo) }));
+      const batched = await reviewInBatches({ store: h.store, repo, row, line: reviewLineOf(row, 'attached'), decided: '', wrote: 'vendor-cli:model-a', job: { session: { store: h.store, bus: h.bus, start: answeringReviews(h, answer), reviewerFor: () => '' } } });
+      expect(batched).toEqual(ok({ findings: [], by: 'review-cli:model-b', head: headSha(repo) }));
       expect(asked[1]).toContain('+export const choice = "both";');
       expect(asked[1]).not.toContain('incoming.js');
       await review.review(id);
@@ -1166,43 +1166,9 @@ describe('one call with the diff on the other model (fix 4)', () => {
   });
 
 
-  // **A one-call review is billed to the task it read** (the 2026-09-22 drive, row 6). It has no worker row of its
-  // own, so its cost went through the front's aside path with `taskId: null` — money no task could see, no
-  // `/report` could name and no sum of what the task cost included, on the one review a `small` change gets.
-  it('asks for its ladder billed to the task it is reviewing, and puts what the call spent on its row', async () => {
-    const bills: (Bill | undefined)[] = [];
-    const CALL_USD = 0.06;
-    // The rung bills the way the front's aside really does (`front.ts putTo`): one ledger row, against whatever
-    // task the bill names — `null` for a call nobody asked on a task's behalf.
-    const one =
-      (h: ReturnType<typeof bootHarness>) =>
-      (bill?: Bill): readonly Rung[] => {
-        bills.push(bill);
-        return [
-          {
-            name: 'plan-session:model-b',
-            ask: () => {
-              h.store.addUsage({ taskId: bill?.taskId ?? null, workerId: 'aside', path: 'plan-session:model-b', role: bill?.role ?? '', input: 10, output: 5, cacheRead: 0, cacheWrite: 0, costUsd: CALL_USD });
-              return Promise.resolve(ok('{"findings":[]}'));
-            },
-          },
-        ];
-      };
-    const { h, id, review } = await reviewedWith({ ladder: one });
-    review.stop();
-    expect(bills).toEqual([{ taskId: id, role: 'review' }]);
-    // The row says what the review of it cost, and the spend is announced like every other (R29) — the runner
-    // writes that number off worker events, and a one-call review is not a worker.
-    const rows = h.store.tasks();
-    expect((rows.ok ? rows.value : []).find((r) => r.id === id)?.costUsd).toBeCloseTo(CALL_USD);
-    const spent = h.seen.filter((e) => e.type === 'worker.usage' && e.taskId === id);
-    expect(spent).toHaveLength(1);
-    expect(spent[0]?.type === 'worker.usage' && spent[0].costUsd).toBeCloseTo(CALL_USD);
-  });
-
-  it('reads the diff through the repo, puts it to a model that did not write it, and says the verdict as a session would — with no row filed', async () => {
+  it('reads the diff through the repo, puts it to a reviewer job that is not the writer, and says the verdict as a session would', async () => {
     const asked: string[] = [];
-    const { h, id, started, review } = await reviewedOn([rung('plan-session:model-a', '{"findings":[]}', asked), rung('plan-session:model-b', '{"findings":[{"path":"README.md","line":2,"severity":"nit","claim":"a full stop"}]}', asked)]);
+    const { h, id, started, review } = await reviewedOn(replying('{"findings":[{"path":"README.md","line":2,"severity":"nit","claim":"a full stop"}]}', asked));
     review.stop();
     expect(started).toEqual([]);
     expect(asked).toHaveLength(1);
@@ -1210,11 +1176,13 @@ describe('one call with the diff on the other model (fix 4)', () => {
     expect(asked[0]).toContain('Its diff follows.');
     // A no-tools call writes each must-fix's check too: Briefy runs it, after the one fix round.
     expect(asked[0]).toContain(RUN_REQUEST);
-    expect(pricedIds(h)).toEqual(['']);
     const said = h.seen.find((e) => e.type === 'task.reviewed');
-    expect(said?.type === 'task.reviewed' && { by: said.adapter, reviewTaskId: said.reviewTaskId, blockers: said.blockers, findings: said.findings }).toEqual({ by: 'plan-session:model-b', reviewTaskId: '', blockers: 0, findings: [{ path: 'README.md', line: 2, severity: 'nit', claim: 'a full stop' }] });
+    expect(said?.type === 'task.reviewed' && { by: said.adapter, reviewTaskId: said.reviewTaskId, blockers: said.blockers, findings: said.findings }).toEqual({ by: 'review-cli:model-b', reviewTaskId: '', blockers: 0, findings: [{ path: 'README.md', line: 2, severity: 'nit', claim: 'a full stop' }] });
+    // The one call is a short reviewer job of its own: one review row against the writer, priced on that row.
     const rows = h.store.tasks();
-    expect(rows.ok && rows.value.map((r) => r.id)).toEqual([id]);
+    const jobs = (rows.ok ? rows.value : []).filter((r) => r.id !== id);
+    expect(jobs.map((r) => r.mode)).toEqual(['review']);
+    expect(pricedIds(h)).toEqual(jobs.map((r) => r.id));
   });
 
   // The owner's go, 2026-12-04: the quick review is asked while the checks run, and the task's end takes that answer
@@ -1226,7 +1194,7 @@ describe('one call with the diff on the other model (fix 4)', () => {
       const { repo, id } = await finished(h);
       h.store.updateTask(id, { state: 'verifying' });
       const started: string[] = [];
-      const review = reviewing(h, started, { judge: judgeSaying({ depth: 'one-call' }).judge, repo, rungs: [rung('plan-session:model-b', '{"findings":[]}', asked)] });
+      const review = reviewing(h, started, { judge: judgeSaying({ depth: 'one-call' }).judge, repo, answer: replying('{"findings":[]}', asked) });
       try {
         h.bus.emit({ type: 'task.verifying', taskId: id, checks: ['test'] });
         expect(await until(() => asked.length === 1, WAIT_MS)).toBe(true);
@@ -1260,7 +1228,7 @@ describe('one call with the diff on the other model (fix 4)', () => {
   it('starts the fix with every blocker whole: no claim cut, none past the twelfth dropped', async () => {
     const long = `verify.ts passes ${'`{tests}`, `wider`, `of`, `testsOf`, `widerRun` and '.repeat(8)}\`verifyScope\` through one object, so the split into verify-scope.ts for the line cap must keep all of them`;
     const blockers = [long, ...Array.from({ length: 13 }, (_, i) => `blocker number ${String(i + 2)} stands`)].map((claim, i) => ({ path: 'README.md', line: i + 1, severity: 'blocker', claim, check: CHECK }));
-    const { started, review } = await reviewedOn([rung('plan-session:model-b', JSON.stringify({ findings: blockers }), [])]);
+    const { started, review } = await reviewedOn(replying(JSON.stringify({ findings: blockers })));
     review.stop();
     expect(long.length).toBeGreaterThan(REVIEW.claimChars);
     expect(started).toHaveLength(1);
@@ -1270,9 +1238,8 @@ describe('one call with the diff on the other model (fix 4)', () => {
 
   it('a blocker reaches one fix task answering to the task itself, and that fix is never reviewed again', async () => {
     ranChecks('passed');
-    const { h, id, started, review } = await reviewedOn([rung('plan-session:model-b', JSON.stringify({ findings: [{ path: 'README.md', line: 2, severity: 'blocker', claim: 'the line is misspelled', check: CHECK }] }), [])]);
-    const said = h.seen.find((e) => e.type === 'task.reviewed');
-    const fixId = said?.type === 'task.reviewed' ? said.fixTaskId : '';
+    const { h, id, started, review } = await reviewedOn(replying(JSON.stringify({ findings: [{ path: 'README.md', line: 2, severity: 'blocker', claim: 'the line is misspelled', check: CHECK }] })));
+    const fixId = fixOf(h);
     expect(fixId).not.toBe('');
     expect(started).toHaveLength(1);
     expect(started[0]).toContain(`Fix what the review of task #${id} found`);
@@ -1283,7 +1250,7 @@ describe('one call with the diff on the other model (fix 4)', () => {
     h.bus.emit({ type: 'task.done', taskId: fixId, summary: 'fixed', confidence: 1, workerId: 'w', kept: { facts: 0, decisions: 0 }, branch: 'briefy/task-1', firstDone: false, reviewOf: id });
     await settled();
     review.stop();
-    expect(pricedIds(h)).toEqual(['']);
+    expect(pricedIds(h)).toHaveLength(1);
   });
 
   // **One review, one fix round, then a note** (wave 7). Each must-fix comes with its check; the fix it goes to commits
@@ -1307,7 +1274,7 @@ describe('one call with the diff on the other model (fix 4)', () => {
     const h = recordedHarness();
     const { repo, id } = await finished(h);
     const started: string[] = [];
-    const review = reviewing(h, started, { judge: judgeSaying({ depth: 'one-call' }).judge, repo, rungs: [rung('plan-session:model-b', answer, asked)] });
+    const review = reviewing(h, started, { judge: judgeSaying({ depth: 'one-call' }).judge, repo, answer: replying(answer, asked) });
     await doneOn(h, id, started);
     const verdict = h.seen.find((e) => e.type === 'task.reviewed');
     const fixId = verdict?.type === 'task.reviewed' ? verdict.fixTaskId : '';
@@ -1373,14 +1340,14 @@ describe('one call with the diff on the other model (fix 4)', () => {
       { path: 'src/slugify.js', line: 12, severity: 'must-fix', claim: 'changed slugify, which the spec put out of scope', check: CHECK },
       { path: 'README.md', line: 1, severity: 'nit', claim: 'a full stop' },
     ];
-    const { h, id, review } = await reviewedOn([rung('plan-session:model-b', JSON.stringify({ findings: found }), [])]);
+    const { h, id, review } = await reviewedOn(replying(JSON.stringify({ findings: found })));
     review.stop();
     const said = h.seen.find((e) => e.type === 'task.reviewed');
     // One must-fix, one nit: `blocking` counts what stands in the way, `blockers` what the fix task took.
     expect(said?.type === 'task.reviewed' && { blocking: said.blocking, blockers: said.blockers }).toEqual({ blocking: 1, blockers: 1 });
     // `/review N` and the pane (`task.hunks`) read this list; so does `x` in the pane and `/dismiss`. The must-fix names
     // the fix task that took it, the nit none (S215).
-    expect(findingsOf(h.store, id)).toEqual([{ ...found[0], fix: '2' }, found[1]]);
+    expect(findingsOf(h.store, id)).toEqual([{ ...found[0], fix: fixOf(h) }, found[1]]);
     expect(dismissFinding({ store: h.store, curator: h.curator }, id, 1, 'the spec is wrong')).toContain('dismissed: changed slugify');
     // `/report N` names it, under a heading of its own — the worker's own `found` list is a different thing.
     h.store.updateTask(id, { report: reportJson(['src/slugify.js']) });
@@ -1397,10 +1364,12 @@ describe('one call with the diff on the other model (fix 4)', () => {
       claim: 'Both are onHost and skipped in the jail. Without a host run of `bun --bun node_modules/vitest/vitest.mjs run --configLoader runner -t "leaks or drops" src/harness/check-lane.test.ts src/evals/e171/measure.test.ts`, nothing proves ran.peakBytes now exceeds 200e6.',
       check: CHECK,
     };
-    const { h, id, started, review } = await reviewedOn([rung('plan-session:model-b', JSON.stringify({ findings: [host] }), [])]);
+    const { h, id, started, review } = await reviewedOn(replying(JSON.stringify({ findings: [host] })));
     review.stop();
-    expect(h.seen.find((e) => e.type === 'task.reviewed')).toMatchObject({ blocking: 1, blockers: 1, fixTaskId: '2' });
-    expect(findingsOf(h.store, id)).toEqual([{ ...host, fix: '2' }]);
+    const fix = fixOf(h);
+    expect(fix).not.toBe('');
+    expect(h.seen.find((e) => e.type === 'task.reviewed')).toMatchObject({ blocking: 1, blockers: 1, fixTaskId: fix });
+    expect(findingsOf(h.store, id)).toEqual([{ ...host, fix }]);
     expect([started.length, started[0]?.includes(host.claim)]).toEqual([1, true]);
   });
 
@@ -1414,7 +1383,7 @@ describe('one call with the diff on the other model (fix 4)', () => {
     const h = bootHarness();
     const { repo, id } = await finished(h, { ...BRANCHED.then, 'a.txt': `${chunk}\n`, 'b.txt': `${chunk}\n` });
     const started: string[] = [];
-    const review = reviewing(h, started, { repo, effort: 'low', rungs: [rung('plan-session:model-b', '{"findings":[]}', asked)] });
+    const review = reviewing(h, started, { repo, effort: 'low', answer: replying('{"findings":[]}', asked) });
     await doneOn(h, id, started);
     review.stop();
     expect(started).toEqual([]);
@@ -1426,7 +1395,7 @@ describe('one call with the diff on the other model (fix 4)', () => {
     const asked: string[] = [];
     // Big in its tests, small in its code (task row 60): the measure buys the quick read, and the call cannot hold it.
     const big = Array.from({ length: 9000 }, (_, i) => `row,${String(i)}`).join('\n');
-    const { h, id, started } = await reviewedWith({ rungs: [rung('plan-session:model-b', '{"findings":[]}', asked)], then: { ...BRANCHED.then, 'data.test.js': `${big}\n` } });
+    const { h, id, started } = await reviewedWith({ answer: replying('{"findings":[]}', asked), then: { ...BRANCHED.then, 'data.test.js': `${big}\n` } });
     expect(asked).toEqual([]);
     expect(started).toHaveLength(1);
     expect(h.seen.filter((e) => e.type === 'task.reviewed')).toHaveLength(0);
@@ -1437,20 +1406,10 @@ describe('one call with the diff on the other model (fix 4)', () => {
   it('past a trivial change the measure decides, not the judge: a small change gets one call though the judge says session (task row 60)', async () => {
     const asked: string[] = [];
     const { judge, asked: judged } = judgeSaying({ depth: 'session' });
-    const { h, id, started, review } = await reviewedWith({ rungs: [rung('plan-session:model-b', '{"findings":[]}', asked)], judge });
+    const { h, id, started, review } = await reviewedWith({ answer: replying('{"findings":[]}', asked), judge });
     review.stop();
     expect({ judged: judged.depth.length, calls: asked.length, sessions: started.length }).toEqual({ judged: 0, calls: 1, sessions: 0 });
     expect(h.seen.some((e) => e.type === 'task.alert' && e.taskId === id && e.detail.startsWith('review: quick · 1 lines changed'))).toBe(true);
-  });
-
-  it('uses the full session when the only model on the ladder wrote the change (A11)', async () => {
-    const asked: string[] = [];
-    const { h, started, review } = await reviewedOn([rung('plan-session:model-a', '{"findings":[]}', asked)]);
-    review.stop();
-    expect(asked).toEqual([]);
-    expect(started).toHaveLength(1);
-    expect(started[0]).toContain('git diff');
-    expect(h.seen.filter((e) => e.type === 'task.reviewed')).toEqual([]);
   });
 
   it('falls back when the call cannot be made, but refuses a session without a findings verdict', async () => {
@@ -1461,7 +1420,7 @@ describe('one call with the diff on the other model (fix 4)', () => {
     // On the file the change since its review shows: a blocker on one it left alone is a session's from the start (`shownSince`).
     const found = [{ path: 'README.md', line: 3, severity: 'blocker', claim: 'the total loses a saved item' }];
     h.store.updateTask(id, { reviewFindings: JSON.stringify(found), review: { state: 'reviewed', blocking: 1, other: 0, confidence: 0.9, upTo: reviewRef('reviewed-tip') } });
-    const review = createReview({ ...r.job.session, repo, saved: 'on', save: () => Promise.resolve(), reviewerFor: () => 'review-cli:model-b', rungs: () => [{ ...r.rung, ask: () => Promise.resolve(err('the model timed out')) }] });
+    const review = createReview({ ...r.job.session, repo, saved: 'on', save: () => Promise.resolve(), reviewerFor: () => 'review-cli:model-b' });
     try {
       reportDone(h, id);
       expect(await until(() => r.starts.length === 2 && !review.reviewing(id), WAIT_MS)).toBe(true);
@@ -1476,14 +1435,6 @@ describe('one call with the diff on the other model (fix 4)', () => {
       expect(taskIn(h.store, id)?.review).toEqual({ state: 'failed', blocking: 1, other: 0, confidence: null, upTo: '' });
       expect(h.seen.some((e) => e.type === 'task.alert' && e.taskId === id && e.detail.includes('did not read the change — the reviewer left no valid findings answer'))).toBe(true);
     } finally { closeGitReview(review, git, h); }
-  });
-
-  // Task row 107: the dry run has no model by design, and "no model is signed in" read as a login broken.
-  it('goes straight to the session where there is no model to call — and says nothing of a call it never made', async () => {
-    const { h, started, review } = await reviewedOn([]);
-    review.stop();
-    const said = h.seen.filter((e) => e.type === 'task.alert' && e.detail.startsWith('review: one call'));
-    expect({ said: said.length, sessions: started.filter((brief) => brief.includes(REVIEW_REQUEST)).length }).toEqual({ said: 0, sessions: 1 });
   });
 });
 
@@ -1557,7 +1508,7 @@ describe('a decision the diff undoes (T27)', () => {
       }
       const asked: string[] = [];
       const started: string[] = [];
-      const review = reviewing(h, started, { repo, effort: way === 'batch' ? 'low' : 'medium', rungs: [{ name: 'plan-session:model-b', ask: (prompt) => { asked.push(prompt); return Promise.resolve(ok('{"findings":[]}')); } }] });
+      const review = reviewing(h, started, { repo, effort: way === 'batch' ? 'low' : 'medium', answer: replying('{"findings":[]}', asked) });
       try {
         const said = await finish(h, id, null);
         expect(started).toEqual([]);
@@ -1576,7 +1527,7 @@ describe('a decision the diff undoes (T27)', () => {
     const h = bootHarness();
     const { repo, id, memoryId } = await flipped(h);
     const asked: string[] = [];
-    const review = reviewing(h, [], { judge: judgeSaying({ depth: 'one-call' }).judge, repo, rungs: [{ name: 'plan-session:model-b', ask: (prompt) => { asked.push(prompt); return Promise.resolve(ok('{"findings":[{"path":"src/config.ts","line":1,"severity":"nit","claim":"a comment would help"}]}')); } }] });
+    const review = reviewing(h, [], { judge: judgeSaying({ depth: 'one-call' }).judge, repo, answer: replying('{"findings":[{"path":"src/config.ts","line":1,"severity":"nit","claim":"a comment would help"}]}', asked) });
     const said = await finish(h, id, null);
     review.stop();
     expect(asked[0]).toContain('- decided: PITCH = 3 over PITCH = 2 — why: pitch 2 fails 22 of 27 captures');
@@ -1684,7 +1635,7 @@ describe('a review that could not read the change (row 4)', () => {
     gitSync(repo, ['checkout', '-q', BRANCH]);
     const readHead = headSha(repo);
     const started: string[] = [];
-    const review = reviewing(h, started, { repo, judge: judgeSaying({ depth: 'session' }).judge, rungs: [{ name: 'other-cli:model-b', ask: () => Promise.resolve(ok('{"tests":[]}')) }], ...(unattended === undefined ? {} : { unattended }) });
+    const review = reviewing(h, started, { repo, judge: judgeSaying({ depth: 'session' }).judge, answer: () => '{"tests":[]}', ...(unattended === undefined ? {} : { unattended }) });
     const id = filedTask(h, 'preserve the cart total', { repo, branch: BRANCH, base, state: 'done', adapter: 'vendor-cli', model: 'model-a', report: JSON.stringify(emptyReport({ summary: 'the change' })), ...hadOn(had) });
     const row = taskIn(h.store, id);
     if (row === undefined) throw new Error('missing reviewed task');

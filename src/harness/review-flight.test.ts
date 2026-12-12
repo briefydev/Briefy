@@ -2,7 +2,7 @@
 // later its review found two must-fix. While the review is out it holds the task — `/merge` refuses — and it lets
 // go, and says so, once its verdict is in.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { err, ok, type Result } from '../core/result.js';
+import { err, ok } from '../core/result.js';
 import { branchedRepo, BRANCHED, commitFiles, gitSync, until } from '../workers/fixture.js';
 import { filedTask, judgeSaying, recordedHarness, reportDone } from './fixture.js';
 import { createReview, type ReviewOptions } from './review.js';
@@ -20,12 +20,12 @@ import * as branchDiff from './branch-diff.js';
 const WAIT_MS = 10_000;
 
 /** A done task on its branch, and a review of it whose judge and reviewer each case sets; `finish` says it is done. */
-const reviewed = async (o: { readonly judge: NonNullable<ReviewOptions['judge']>; readonly reviewerFor?: ReviewOptions['reviewerFor']; readonly rungs?: NonNullable<ReviewOptions['rungs']> }) => {
+const reviewed = async (o: { readonly judge: NonNullable<ReviewOptions['judge']>; readonly reviewerFor?: ReviewOptions['reviewerFor']; readonly start?: ReviewOptions['start'] }) => {
   const h = recordedHarness();
   const { repo, base } = await branchedRepo(BRANCHED);
   const id = filedTask(h, 'add the line to the README', { branch: BRANCHED.branch, base, state: 'done', adapter: 'vendor-cli', model: 'model-a', summary: 'done' });
   const let_go: string[] = [];
-  const options: ReviewOptions = { store: h.store, bus: h.bus, repo, saved: 'on', save: () => Promise.resolve(), start: () => undefined, reviewerFor: o.reviewerFor ?? (() => ''), judge: o.judge, rungs: o.rungs ?? (() => [{ name: 'plan-session:model-b', ask: () => new Promise(() => undefined) }]), settled: (taskId) => let_go.push(taskId) };
+  const options: ReviewOptions = { store: h.store, bus: h.bus, repo, saved: 'on', save: () => Promise.resolve(), start: o.start ?? (() => undefined), reviewerFor: o.reviewerFor ?? (() => ''), judge: o.judge, settled: (taskId) => let_go.push(taskId) };
   const review = createReview(options);
   const finish = (): void => {
     h.bus.emit({ type: 'task.done', taskId: id, summary: 'done', confidence: 1, workerId: 'w', kept: { facts: 0, decisions: 0 }, branch: BRANCHED.branch, firstDone: false, reviewOf: null });
@@ -70,14 +70,16 @@ describe('a review still out holds the task it reads', () => {
   // Your own /merge goes ahead while a review runs, and says so on its line (`merge-wait.ts reviewingNote`); an automatic
   // merge waits for the verdict.
   it('is reviewing from the finish to the verdict; an automatic merge waits in between; settled says when it let go', async () => {
-    let answer: (r: Result<string, string>) => void = () => undefined;
-    const asked = new Promise<Result<string, string>>((resolve) => { answer = resolve; });
-    const { h, repo, id, review, let_go, finish } = await reviewed({ judge: judgeSaying({ depth: 'one-call' }).judge, rungs: () => [{ name: 'plan-session:model-b', ask: () => asked }] });
+    // The one call's reviewer job is held until the case answers it, as its worker would.
+    let job = '';
+    const { h, repo, id, review, let_go, finish } = await reviewed({ judge: judgeSaying({ depth: 'one-call' }).judge, start: (taskId) => { job = taskId; } });
     finish();
     expect(review.reviewing(id)).toBe(true);
     const refused = await mergeTask({ store: h.store, bus: h.bus, reviewing: review.reviewing }, repo, id, { auto: true });
     expect(refused.ok ? '' : refused.error).toContain('still being reviewed');
-    answer(ok('{"findings":[]}'));
+    expect(await until(() => job !== '', WAIT_MS)).toBe(true);
+    h.store.updateTask(job, { adapter: 'review-cli', model: 'model-b', report: JSON.stringify({ kind: 'report', summary: 'reviewed', notes: '{"findings":[]}' }) });
+    reportDone(h, job);
     expect(await until(() => let_go.length === 1, WAIT_MS)).toBe(true);
     const drain = review.drain();
     expect(review.drain()).toBe(drain);

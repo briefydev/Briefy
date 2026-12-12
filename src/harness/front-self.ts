@@ -84,27 +84,9 @@ const costOf = (c: ReturnType<Front['list']>[number]): string => {
   return c.priced && input !== null && output !== null ? `cost: $${String(input)} in · $${String(output)} out per MTok` : 'cost: ?';
 };
 
-/** **The supervisor's row says what will actually answer it** (T60 row 2). Every structured call of that role —
- *  the spec compiler's expansion, its coverage pass, the re-derivation an answer buys — climbs the front's
- *  ladder, and the ladder now starts at the model the role table names (`ladder.ts chosenFirst`). Where that
- *  model is not a rung at all — a local model, a candidate with no sealed session — the row names the rung that
- *  will answer instead: on the drive of 2026-09-21 this row read *"follows the model you chose"* while the spec
- *  calls ran on the model the developer had just switched away from, and the row is the only place a developer
- *  could have seen it. `null` where the table and the ladder already agree, which is the ordinary case. */
-const answering = (front: Front, model: string): { readonly model: string; readonly by: string; readonly why: string } | null => {
-  const rung = front.ladder()[0]?.name ?? '';
-  if (rung === model) return null;
-  if (rung === '') return { model: '—', why: 'nothing signed in here can answer a structured call', by: 'nothing to run it on' };
-  return { model: rung, by: 'answers the structured calls', why: `${model === '' ? 'the model you chose' : model} cannot answer one, so this one does` };
-};
-
-/** One role's row: what answers it at each size and why, in the words `/model` says it in (`roles.ts roleRunsSaid`) —
- *  except where the supervisor's is not what the next structured call will really open on. */
-const roleLine = (front: Front, r: RoleRow, rows: readonly RoleRow[]): string => {
-  const said = r.role === 'supervisor' ? answering(front, r.model) : null;
-  if (r.role === 'front') return `${ROLE_LABEL.front}: ${chatName(front)} — /use changes it`;
-  return said === null ? roleRunsSaid(r, rows) : `${ROLE_LABEL[r.role]}: ${said.model} · ${said.by} · ${said.why}`;
-};
+/** One role's row: what answers it at each size and why, in the words `/model` says it in (`roles.ts roleRunsSaid`). */
+const roleLine = (front: Front, r: RoleRow, rows: readonly RoleRow[]): string =>
+  r.role === 'front' ? `${ROLE_LABEL.front}: ${chatName(front)} — /use changes it` : roleRunsSaid(r, rows);
 
 
 /** When the reviewer runs, by the dial (`review-size.ts`). */

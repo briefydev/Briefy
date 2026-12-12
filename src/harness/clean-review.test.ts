@@ -8,7 +8,7 @@ import { sameInput } from './reviewer-answer.js';
 import { createReview } from './review.js';
 import { DEFAULT_CONFIG } from '../core/config.js';
 import { createBus } from '../core/events.js';
-import { err, ok } from '../core/result.js';
+import { err } from '../core/result.js';
 import { judgeSaying } from './fixture.js';
 import { commitFiles } from '../workers/fixture.js';
 import { board, git, readyTask } from './task-fixture.js';
@@ -106,18 +106,17 @@ describe('the input a review is bound to', () => {
     const w = await world(), finished = Promise.withResolvers<undefined>();
     const { judge, asked } = judgeSaying({ depth: 'none' });
     const depth = vi.spyOn(sizing, 'depthOf').mockResolvedValue('none');
-    const ask = vi.fn(() => Promise.resolve(ok('{"findings":[]}'))), start = vi.fn();
+    const start = vi.fn();
     const alerts: string[] = [];
     w.d.bus.subscribe((event) => { if (event.type === 'task.alert') alerts.push(event.detail); });
     vi.spyOn(w.store, 'byKind').mockReturnValue(err(new Error('ledger read failed')));
-    const loop = createReview({ ...w.d, judge, start, rungs: () => [{ name: REVIEWER, ask }], saved: 'on', save: () => Promise.resolve(), reviewerFor: () => REVIEWER, settled: () => { finished.resolve(undefined); } });
+    const loop = createReview({ ...w.d, judge, start, saved: 'on', save: () => Promise.resolve(), reviewerFor: () => REVIEWER, settled: () => { finished.resolve(undefined); } });
     try {
       finishWriter(w);
       await finished.promise;
       await loop.drain();
       expect(asked.depth).toEqual([]);
       expect(depth).not.toHaveBeenCalled();
-      expect(ask).not.toHaveBeenCalled();
       expect(start).not.toHaveBeenCalled();
       expect(board(w.store, w.id)?.review?.state).toBe('failed');
       expect(alerts.some((line) => line.includes('decision ledger unavailable: ledger read failed'))).toBe(true);
@@ -196,10 +195,8 @@ describe('clean verdict admission', () => {
   });
 
   it('checks cancellation again at the actual reviewer call boundary', async () => {
-    const ask = vi.fn(() => Promise.resolve({ ok: true, value: '{"findings":[]}' } as const));
-    const result = await reviewerAsk({ current: () => false }, { name: REVIEWER, ask }, 'prepared review prompt', 1);
+    const result = await reviewerAsk({ current: () => false }, 'prepared review prompt', 1);
     expect(result).toEqual({ ok: false, error: 'the review loop is stopped' });
-    expect(ask).toHaveBeenCalledTimes(0);
   });
 
   it('recovers the captured input and refuses mixing saved review parts from different inputs', async () => {

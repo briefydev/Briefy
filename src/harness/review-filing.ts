@@ -19,14 +19,13 @@ const withParents = (store: Store, filings: readonly ShortJobFiling[], parents: 
 });
 /** **A batch is on record whole before any part starts** (`review-batches.ts`): its parts were filed one by one as each
  *  read its files, so a restart between two left a batch recovery could never rebuild, and the review was lost. Every
- *  part's request is saved in one transaction; the ids come back in order, or undefined where the parts are direct calls. */
-export const prepareReviewers = (asks: readonly PreparedAsk[]): Result<readonly string[] | undefined, string> => {
+ *  part's request is saved in one transaction; the ids come back in order. */
+export const prepareReviewers = (asks: readonly PreparedAsk[]): Result<readonly string[], string> => {
   const filings: ShortJobFiling[] = [];
   let store: Store | undefined;
   for (const a of asks) {
     const asked = sessionAsk(a.job, a.prompt, a.tokens);
     if (!asked.ok) return asked;
-    if (asked.value === null) return ok(undefined);
     const request = savedRequest(asked.value.job, asked.value.brief);
     if (!request.ok) return request;
     store = asked.value.d.store;

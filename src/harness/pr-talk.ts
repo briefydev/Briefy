@@ -12,7 +12,6 @@ import { attempt, err, ok, type Result } from '../core/result.js';
 import type { Curator } from '../memory/curator.js';
 import type { Store } from '../memory/store.js';
 import type { Gh } from './gh.js';
-import type { Rung } from './ladder.js';
 import { OWN_MARK } from './pr-read.js';
 import { keepOrAsk, type KeepDeps } from './keep-or-ask.js';
 import { reviewerAsk, reviewerOutput, type ReviewerJob } from './review-session.js';
@@ -69,16 +68,16 @@ export const reviewNotes = (store: Pick<Store, 'byKind'>, repo: string): readonl
   return [...dismissals, ...team.slice(Math.max(0, team.length - NOTES_READ + dismissals.length))];
 };
 
-type TalkDeps = KeepDeps & { readonly gh: Gh; readonly cwd: string; readonly rungs: () => readonly Rung[]; readonly curator: Pick<Curator, 'propose'>; readonly job?: ReviewerJob };
+type TalkDeps = KeepDeps & { readonly gh: Gh; readonly cwd: string; readonly curator: Pick<Curator, 'propose'>; readonly job?: ReviewerJob };
 
 /** What the reply tells the teammate about their lesson: kept now on full-auto, or once the owner says yes. */
 const NOTED = { kept: ' Noted for every review of this repo from now on.', asked: ' Noted — it applies to every review of this repo once approved.' } as const;
 
 /** One reply, read with its code and its comment, answered in its thread — and, where it teaches, kept or put to the
  *  owner. The card is never waited on here: a look goes on to the next reply while it is up. */
-const answerOne = async (d: TalkDeps, rung: Rung | null, o: { readonly n: number; readonly root: LineComment; readonly reply: LineComment }): Promise<void> => {
+const answerOne = async (d: TalkDeps, o: { readonly n: number; readonly root: LineComment; readonly reply: LineComment }): Promise<void> => {
   const { root, reply } = o;
-  const got = await reviewerAsk(namedJob(d.job, `Reply on PR #${String(o.n)}`, root.path), rung, [ASK, `File ${root.path}, line ${String(root.line ?? 0)}:`, root.hunk.slice(-HUNK_CHARS), 'Your comment:', root.body.replace(OWN_MARK, '').trim(), 'Their reply:', reply.body.trim()].join('\n\n'), TOKENS);
+  const got = await reviewerAsk(namedJob(d.job, `Reply on PR #${String(o.n)}`, root.path), [ASK, `File ${root.path}, line ${String(root.line ?? 0)}:`, root.hunk.slice(-HUNK_CHARS), 'Your comment:', root.body.replace(OWN_MARK, '').trim(), 'Their reply:', reply.body.trim()].join('\n\n'), TOKENS);
   const workers = d.job !== undefined;
   const schema = workers ? said.extend({ answer: z.string(), learn: z.string() }) : said;
   const read = reviewerOutput(got, schema, { strict: workers, invalid: 'PR thread reply: the reviewer left no usable reply', failedPrefix: 'PR thread reply: ' });
@@ -101,8 +100,7 @@ export type Talk = { readonly look: (pr: { readonly number: number }) => Promise
 /** Replies read on each look; each answered in its thread, and what it teaches kept for this repo. */
 export const reviewTalk = (d: TalkDeps): Talk => ({
   look: async (pr) => {
-    const rung = d.rungs()[0] ?? null;
-    if (rung === null && d.job === undefined) return;
-    for (const open of unanswered(await commentsOn(d.gh, d.cwd, pr.number))) await answerOne(d, rung, { n: pr.number, ...open });
+    if (d.job === undefined) return;
+    for (const open of unanswered(await commentsOn(d.gh, d.cwd, pr.number))) await answerOne(d, { n: pr.number, ...open });
   },
 });

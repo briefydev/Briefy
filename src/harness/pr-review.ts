@@ -20,7 +20,6 @@ import { paths } from '../core/paths.js';
 import type { Store } from '../memory/store.js';
 import { gh as realGh, type Gh } from './gh.js';
 import { repoKey } from '../core/same-path.js';
-import type { Rung } from './ladder.js';
 import type { StartTask } from '../tools/types.js';
 import { reviewFixes } from './pr-review-fix.js';
 import { filmerFor } from './pr-video.js';
@@ -107,9 +106,9 @@ const BODY_CHARS = 2000;
 /** What this repo's team told past reviews (`pr-talk.ts reviewNotes`), held to by every review after. */
 const notesBlock = (notes: readonly string[]): readonly string[] => (notes.length === 0 ? [] : [['What this team has told past reviews here — hold to it:', ...notes.map((n) => `- ${n}`)].join('\n')]);
 
-const askOn = async (rung: Rung | null, pr: Foreign, o: { readonly part: readonly FileDiff[]; readonly notes: readonly string[]; readonly job?: ReviewerJob | undefined }): Promise<Part> => {
+const askOn = async (pr: Foreign, o: { readonly part: readonly FileDiff[]; readonly notes: readonly string[]; readonly job?: ReviewerJob | undefined }): Promise<Part> => {
   const job = o.job === undefined ? undefined : { ...o.job, inputState: { ...o.job.inputState, head: pr.head } };
-  const said = await reviewerAsk(namedJob(job, `Review PR #${String(pr.number)}`, pr.title), rung, [PREFIX, ...notesBlock(o.notes), `PR #${String(pr.number)} by ${pr.author}: ${pr.title}`, pr.body.slice(0, BODY_CHARS), 'The diff:', ...o.part.map((f) => f.text)].join('\n\n'), TOKENS);
+  const said = await reviewerAsk(namedJob(job, `Review PR #${String(pr.number)}`, pr.title), [PREFIX, ...notesBlock(o.notes), `PR #${String(pr.number)} by ${pr.author}: ${pr.title}`, pr.body.slice(0, BODY_CHARS), 'The diff:', ...o.part.map((f) => f.text)].join('\n\n'), TOKENS);
   const workers = o.job !== undefined;
   const schema = workers ? answer.extend({ summary: z.string(), files: answer.shape.files, findings: z.array(finding) }) : answer;
   const read = reviewerOutput(said, schema, { strict: workers, invalid: 'the reviewer answered something other than a PR review' });
@@ -117,8 +116,8 @@ const askOn = async (rung: Rung | null, pr: Foreign, o: { readonly part: readonl
   return { ...read, by: said.ok ? said.value.by : '', findings: read.findings.flatMap((f) => { const one = finding.safeParse(f); return one.success ? [one.data] : []; }) };
 };
 
-const partsFor = (d: { readonly notes?: readonly string[]; readonly job?: ReviewerJob }, pr: Foreign, o: { readonly rung: Rung | null; readonly files: readonly FileDiff[] }): Promise<Result<readonly Part[], string>> =>
-  reviewerResult(Promise.all(batches(o.files, REVIEW.oneCallChars).map((part) => askOn(o.rung, pr, { part, notes: d.notes ?? [], job: d.job }))), { strict: d.job !== undefined });
+const partsFor = (d: { readonly notes?: readonly string[]; readonly job?: ReviewerJob }, pr: Foreign, files: readonly FileDiff[]): Promise<Result<readonly Part[], string>> =>
+  reviewerResult(Promise.all(batches(files, REVIEW.oneCallChars).map((part) => askOn(pr, { part, notes: d.notes ?? [], job: d.job }))), { strict: d.job !== undefined });
 
 /** Marked as Briefy's, so a teammate's reply in its thread is known for one to answer (`pr-talk.ts`). A suggestion's
  *  trailing line breaks go from the first of them: tried from each, a model's run of them cost its square (row 41). */
@@ -154,44 +153,41 @@ const filmed = async (d: { readonly gh: Gh; readonly cwd: string; readonly repo?
 };
 
 /** One review, posted on the PR's head — and the PR run and filmed where it can be. */
-export const reviewPr = async (d: { readonly gh: Gh; readonly cwd: string; readonly rungs: () => readonly Rung[]; readonly repo?: string; readonly notes?: readonly string[]; readonly job?: ReviewerJob }, pr: Foreign): Promise<Result<string, string>> => {
+export const reviewPr = async (d: { readonly gh: Gh; readonly cwd: string; readonly repo?: string; readonly notes?: readonly string[]; readonly job?: ReviewerJob }, pr: Foreign): Promise<Result<string, string>> => {
   const read = await readPr(d, pr);
   return read.ok ? ok(`${read.value}${await filmed(d, pr)}`) : read;
 };
 
-const readPr = async (d: { readonly gh: Gh; readonly cwd: string; readonly rungs: () => readonly Rung[]; readonly notes?: readonly string[]; readonly job?: ReviewerJob }, pr: Foreign): Promise<Result<string, string>> => {
-  const rung = d.rungs()[0] ?? null;
-  if (rung === null && d.job === undefined) return err('no model is signed in to review with');
+const readPr = async (d: { readonly gh: Gh; readonly cwd: string; readonly notes?: readonly string[]; readonly job?: ReviewerJob }, pr: Foreign): Promise<Result<string, string>> => {
+  if (d.job === undefined) return err('no model is signed in to review with');
   const diff = await d.gh(d.cwd, ['pr', 'diff', String(pr.number)]);
   if (!diff.ok) return diff;
   const files = filesIn(diff.value);
-  const read = await partsFor(d, pr, { rung, files });
+  const read = await partsFor(d, pr, files);
   if (!read.ok) return read;
   const parts = read.value;
   const found = parts.flatMap((p) => p.findings);
   const onLine = (f: Finding): boolean => files.some((x) => x.path === f.path && x.lines.has(f.line));
   const inline = found.filter(onLine);
-  const payload = { commit_id: pr.head, event: 'COMMENT', body: bodyOf(parts, { by: reviewedBy(parts, rung), inline: inline.length, outside: found.filter((f) => !onLine(f)) }), comments: inline.map((f) => ({ path: f.path, line: f.line, side: 'RIGHT', body: commentOf(f) })) };
+  const payload = { commit_id: pr.head, event: 'COMMENT', body: bodyOf(parts, { by: parts[0]?.by ?? '', inline: inline.length, outside: found.filter((f) => !onLine(f)) }), comments: inline.map((f) => ({ path: f.path, line: f.line, side: 'RIGHT', body: commentOf(f) })) };
   const dir = await mkdtemp(join(tmpdir(), 'briefy-review-'));
   try {
     const file = join(dir, 'review.json');
     await writeFile(file, JSON.stringify(payload));
     const posted = await d.gh(d.cwd, ['api', '--method', 'POST', `repos/{owner}/{repo}/pulls/${String(pr.number)}/reviews`, '--input', file]);
     if (!posted.ok) return err(`the review of PR #${String(pr.number)} did not post: ${posted.error}`);
-    return ok(`reviewed PR #${String(pr.number)} — ${String(found.length)} finding${found.length === 1 ? '' : 's'}, ${String(inline.length)} on its lines${await proved(d, { pr, rung, musts: blockingIn(found) })}`);
+    return ok(`reviewed PR #${String(pr.number)} — ${String(found.length)} finding${found.length === 1 ? '' : 's'}, ${String(inline.length)} on its lines${await proved(d, { pr, musts: blockingIn(found) })}`);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
 };
 
-const reviewedBy = (parts: readonly Part[], rung: Rung | null): string => parts[0]?.by ?? rung?.name ?? '';
-
 /** Each must-fix of a posted review written as a test and run on the PR's code, and the PR told which a test showed
  *  (`prove.ts`). Posted as its own comment once the tests have run, so the review itself is never kept waiting. */
-const proved = async (d: { readonly gh: Gh; readonly cwd: string; readonly job?: ReviewerJob }, o: { readonly pr: Foreign; readonly rung: Rung | null; readonly musts: readonly Finding[] }): Promise<string> => {
+const proved = async (d: { readonly gh: Gh; readonly cwd: string; readonly job?: ReviewerJob }, o: { readonly pr: Foreign; readonly musts: readonly Finding[] }): Promise<string> => {
   if (o.musts.length === 0) return '';
   await git(d.cwd, ['fetch', '--quiet', 'origin', `pull/${String(o.pr.number)}/head`]);
-  const read = await reviewerResult(proveClaims({ cwd: d.cwd, rung: o.rung, job: namedJob(d.job, `Prove PR #${String(o.pr.number)}`, o.pr.title) }, { head: o.pr.head, claims: o.musts }), { strict: d.job !== undefined });
+  const read = await reviewerResult(proveClaims({ cwd: d.cwd, job: namedJob(d.job, `Prove PR #${String(o.pr.number)}`, o.pr.title) }, { head: o.pr.head, claims: o.musts }), { strict: d.job !== undefined });
   if (!read.ok) return ` · proof failed: ${read.error}`;
   const proofs = read.value;
   // Nothing run is nothing to say on the PR: "not shown" for every one would read as a verdict no test gave.
@@ -221,7 +217,7 @@ const AT_A_LOOK = 2;
 export type PrReviews = { readonly tick: () => Promise<void>; readonly stop: () => void };
 
 /** **Every PR, once per head** — where the owner turned it on. PRs Briefy opened are its own watch's (`pr-watch.ts`). */
-export const createPrReviews = (d: KeepDeps & { readonly gh: Gh; readonly cwd: string; readonly folder: string; readonly store: Store; readonly bus: EventBus; readonly repo: string; readonly rungs: () => readonly Rung[]; readonly start: StartTask; readonly everyMs?: number; readonly on?: () => Promise<boolean>; readonly config?: () => Config }): PrReviews => {
+export const createPrReviews = (d: KeepDeps & { readonly gh: Gh; readonly cwd: string; readonly folder: string; readonly store: Store; readonly bus: EventBus; readonly repo: string; readonly start: StartTask; readonly everyMs?: number; readonly on?: () => Promise<boolean>; readonly config?: () => Config }): PrReviews => {
   const fixes = reviewFixes(d);
   const job: ReviewerJob = { session: d };
   const talk = reviewTalk({ ...d, job, curator: createCurator(d.store, d.bus, d.repo) });
@@ -280,7 +276,7 @@ const USAGE = 'usage: /review pr <number> · /review prs on|off';
 
 /** `/review pr 12` — one PR, now — and `/review prs on|off` — every PR, once per push. The typed line is the owner's
  *  word for what is posted on GitHub. */
-export const githubReview = async (d: { readonly cwd: string; readonly rungs: () => readonly Rung[]; readonly bus: EventBus; readonly repo: string; readonly store: Store; readonly start: StartTask }, rest: readonly string[]): Promise<string> => {
+export const githubReview = async (d: { readonly cwd: string; readonly bus: EventBus; readonly repo: string; readonly store: Store; readonly start: StartTask }, rest: readonly string[]): Promise<string> => {
   const [what = '', arg = ''] = rest;
   if (what === 'prs') return arg === 'on' || arg === 'off' ? said(await setReviews(repoKey(d.cwd), { on: arg === 'on' })) : USAGE;
   const n = Number(arg.replace(/^#/u, ''));
@@ -289,7 +285,7 @@ export const githubReview = async (d: { readonly cwd: string; readonly rungs: ()
   const pr = open.find((p) => p.number === n);
   if (pr === undefined) return `PR #${String(n)} is not an open PR here`;
   const job: ReviewerJob = { session: d };
-  const reviewed = await reviewPr({ gh: realGh, cwd: d.cwd, rungs: d.rungs, repo: d.repo, job, notes: reviewNotes(d.store, d.repo) }, pr);
+  const reviewed = await reviewPr({ gh: realGh, cwd: d.cwd, repo: d.repo, job, notes: reviewNotes(d.store, d.repo) }, pr);
   // Kept as the watch keeps its own, so every-PR review never reads this head twice.
   if (reviewed.ok) d.bus.emit({ type: 'pr.reviewed', number: pr.number, head: pr.head, said: reviewed.value });
   return said(reviewed);

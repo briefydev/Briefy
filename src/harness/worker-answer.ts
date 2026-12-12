@@ -13,7 +13,7 @@ import { outputPrice } from '../providers/models.js';
 import type { Assign, AssignTask, Placement } from './assign.js';
 import type { RoleRow } from './roles.js';
 import type { RoomCliOffer } from './rooms-api.js';
-import { reviewerRung, type ReviewerSelection } from './review-call.js';
+import { pickReviewer, type ReviewerSelection } from './review-call.js';
 import { pausedBy, settled, type Leg, type Progress, type TaskRunnerOptions } from './legs.js';
 import { FOR_AN_UPDATE } from '../core/words.js';
 import { verifyWorktree, type Verification } from './verify.js';
@@ -146,7 +146,7 @@ const ownerPermitted = (roles: readonly RoleRow[]): readonly string[] =>
 const reviewerCandidates = (routes: ReturnType<Assign['rank']>, offers: readonly RoomCliOffer[]) =>
   routes.flatMap((r) => {
     const models = offers.find((a) => a.id === r.adapter)?.models.map((m) => m.model) ?? [];
-    return (models.length === 0 ? [r.model ?? ''] : models).map((model) => ({ name: identityOf(r.adapter, model), ask: () => Promise.resolve(err('worker models are never called directly')) }));
+    return (models.length === 0 ? [r.model ?? ''] : models).map((model) => ({ name: identityOf(r.adapter, model) }));
   }).toSorted((a, b) => (outputPrice(splitIdentity(a.name).model) ?? Infinity) - (outputPrice(splitIdentity(b.name).model) ?? Infinity));
 
 /** The reviewer role's choice precedes price. */
@@ -167,7 +167,7 @@ const pinReviewer = (o: Reviewer & Pick<AnswerDeps, 'store'>, taskId: string, wr
   const roles = o.assign.roles?.(against) ?? [];
   const preferred = reviewerPreference(roles, first);
   const candidates = reviewerCandidates(routes, o.offers());
-  const picked = reviewerRung(candidates, against, { preferred, writers, permitted: ownerPermitted(roles) });
+  const picked = pickReviewer(candidates, against, { preferred, writers, permitted: ownerPermitted(roles) });
   if (!picked.ok) return picked;
   const pinned = o.assign.pin(taskId, picked.value.identity);
   if (!pinned.ok) return pinned;

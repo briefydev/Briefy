@@ -10,7 +10,7 @@ import { afterRestart } from './restart.js';
 import * as results from './results.js';
 import * as branchDiff from './branch-diff.js';
 import { until } from '../workers/fixture.js';
-import { ASKED_AGAIN } from '../memory/short-jobs.js';
+import { ASKED_AGAIN, SHORT_REVIEW } from '../memory/short-jobs.js';
 import { captureReviewInput } from './clean-review.js';
 import { atReviewedHead } from './review-state.js';
 import { emptyReport } from '../workers/report.js';
@@ -155,11 +155,15 @@ describe('immutable review verdicts', () => {
     const loop = createReview({
       store: h.store, bus: h.bus, repo: '/r', saved: 'on', save: () => Promise.resolve(),
       effort: () => effort, reviewerFor: () => 'review-cli:model-b',
-      start: (id) => { started.push(id); },
-      rungs: () => [{ name: 'plan-session:model-b', ask: () => {
+      // The one call is a short reviewer job, held as its worker would hold it; the sessions are the case's own to end.
+      start: (id, line) => {
+        if (!line.includes(SHORT_REVIEW)) { started.push(id); return; }
         entered.resolve(undefined);
-        return release.promise.then(() => ok('{"findings":[]}'));
-      } }],
+        void release.promise.then(() => {
+          h.store.updateTask(id, { adapter: 'review-cli', model: 'model-b', report: JSON.stringify({ kind: 'report', summary: 'reviewed', notes: '{"findings":[]}' }) });
+          reportDone(h, id);
+        });
+      },
     });
     const clean = JSON.stringify(emptyReport({ summary: 'clean resolution', confidence: 0.9, findings: [] }));
     const complete = (): void => {

@@ -6,7 +6,7 @@ import { symlink } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
-import { attempt, ok, type Result } from '../core/result.js';
+import { attempt } from '../core/result.js';
 import { commitAll, fixtureRepo, gitIn, headSha } from '../workers/fixture.js';
 import { proofBody, proveClaims, runChecks, type Claim } from './prove.js';
 import { onHost } from '../workers/jail-fixture.js';
@@ -38,7 +38,8 @@ const TESTS = [
   { n: 5, file: 'src/m.js', content: 'process.exit(1)\n', run: 'node src/m.js' },
 ];
 
-const rung = { name: 'model-b', ask: (): Promise<Result<string, string>> => Promise.resolve(ok(JSON.stringify({ tests: TESTS }))) };
+/** The proof writer's session, answering with `TESTS`. */
+const writing = (): ReturnType<typeof reviewerHarness>['job'] => reviewerHarness({ answer: JSON.stringify({ tests: TESTS }) }).job;
 
 afterEach(() => { vi.restoreAllMocks(); });
 
@@ -67,17 +68,16 @@ const proofExecutor = (options: { readonly execution?: true; readonly alias?: 'a
 describe('a review’s must-fix', () => {
   it.each([{ answerIn: 'notes' }, { answerIn: 'summary' }, { answerIn: 'earlier' }] as const)('$answerIn: the proof writer returns its verdict through a worker session', async ({ answerIn }) => {
     const r = reviewerHarness({ answerIn, answer: '{"tests":[{"n":1,"not":"the requirement was explicitly waived"}]}' });
-    const proofs = await proveClaims({ cwd: '/r', rung: r.rung, job: r.job }, { head: 'abc123', claims: [HALF] });
+    const proofs = await proveClaims({ cwd: '/r', job: r.job }, { head: 'abc123', claims: [HALF] });
     expect(proofs).toEqual([{ claim: HALF, verdict: 'opinion', test: null, evidence: 'the requirement was explicitly waived' }]);
     assertReviewRoute(r, 1, 'half divides by 3');
   });
 
   it('on reports a worker failure or unusable proof answer instead of silently clearing findings', async () => {
     const failed = reviewerHarness({ answer: '{}', failure: 'reviewer unavailable' });
-    await expect(proveClaims({ cwd: '/r', rung: failed.rung, job: failed.job }, { head: 'abc123', claims: [HALF] })).rejects.toThrow('proof writer: reviewer unavailable');
+    await expect(proveClaims({ cwd: '/r', job: failed.job }, { head: 'abc123', claims: [HALF] })).rejects.toThrow('proof writer: reviewer unavailable');
     const bad = reviewerHarness({ answer: '{}' });
-    await expect(proveClaims({ cwd: '/r', rung: bad.rung, job: bad.job }, { head: 'abc123', claims: [HALF] })).rejects.toThrow('proof writer answered something other than tests');
-    expect([...failed.asked, ...bad.asked]).toEqual([]);
+    await expect(proveClaims({ cwd: '/r', job: bad.job }, { head: 'abc123', claims: [HALF] })).rejects.toThrow('proof writer answered something other than tests');
   });
 
   it('saves and executes finding tests in writable scratch, returns evidence, and leaves the reviewed tree alone', async () => {
@@ -87,7 +87,7 @@ describe('a review’s must-fix', () => {
       answer: (prompt) => JSON.stringify({ tests: prompt.includes('Briefy saves and runs those tests in an isolated writable scratch checkout') ? [SCRIPT_TEST] : [] }),
     });
     const { dirs, ran } = proofExecutor();
-    const proofs = await proveClaims({ cwd: repo, rung: r.rung, job: r.job }, { head, claims: [SCRIPT_CLAIM] });
+    const proofs = await proveClaims({ cwd: repo, job: r.job }, { head, claims: [SCRIPT_CLAIM] });
     expect(proofs).toEqual([{ claim: SCRIPT_CLAIM, verdict: 'proven', test: SCRIPT_TEST, evidence: 'half(6): 2' }]);
     expect(ran.mock.results).toHaveLength(2);
     expect(dirs[0]).not.toBe(repo);
@@ -213,9 +213,9 @@ describe('a review’s must-fix', () => {
     commitAll(repo, 'link fixtures');
     const claims = [SCRIPT_CLAIM, { ...SCRIPT_CLAIM }, { ...SCRIPT_CLAIM, path: 'escape/m.cjs' }];
     const tests = [{ ...SCRIPT_TEST, file: 'escape/nested/proof.cjs' }, { ...SCRIPT_TEST, n: 2, file: 'dangling.cjs' }, { ...SCRIPT_TEST, n: 3 }];
-    const writer = { name: 'model-b', ask: () => Promise.resolve(ok(JSON.stringify({ tests }))) };
+    const writer = reviewerHarness({ answer: JSON.stringify({ tests }) });
     const { ran } = proofExecutor();
-    const proofs = await proveClaims({ cwd: repo, rung: writer }, { head: headSha(repo), claims });
+    const proofs = await proveClaims({ cwd: repo, job: writer.job }, { head: headSha(repo), claims });
     expect(proofs.map((p) => p.verdict)).toEqual(['none', 'none', 'unfixed']);
     expect(ran.mock.results).toHaveLength(2);
     expect(existsSync(join(repo, 'src', 'nested'))).toBe(false);
@@ -226,7 +226,7 @@ describe('a review’s must-fix', () => {
 
   onHost('is proven by a test that fails on the code and passes with the suggestion; the rest say what their test did', async () => {
     const repo = await fixtureRepo({ 'package.json': '{"type":"module"}\n', 'src/m.js': SRC }, 'base');
-    const proofs = await proveClaims({ cwd: repo, rung }, { head: headSha(repo), claims: CLAIMS });
+    const proofs = await proveClaims({ cwd: repo, job: writing() }, { head: headSha(repo), claims: CLAIMS });
     expect(proofs.map((p) => p.verdict)).toEqual(['proven', 'passed', 'shown', 'unloaded', 'none']);
     expect(proofs[0]?.evidence).toContain('got 1.3333333333333333');
     expect(proofs[0]?.evidence).not.toContain('\u001b');
@@ -236,7 +236,7 @@ describe('a review’s must-fix', () => {
   onHost('whose suggestion does not fix it is said to be wrong', async () => {
     const repo = await fixtureRepo({ 'package.json': '{"type":"module"}\n', 'src/m.js': SRC }, 'base');
     const wrong = [{ ...HALF, suggestion: 'export const half = (n) => n / 4;' }];
-    const proofs = await proveClaims({ cwd: repo, rung }, { head: headSha(repo), claims: wrong });
+    const proofs = await proveClaims({ cwd: repo, job: writing() }, { head: headSha(repo), claims: wrong });
     expect(proofs.map((p) => p.verdict)).toEqual(['unfixed']);
   }, 60_000);
 

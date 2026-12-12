@@ -40,6 +40,7 @@ import { createAsker } from './ask.js';
 import { worldChangeReach } from '../workers/describe.js';
 import { reviewPr } from './pr-review.js';
 import * as results from './results.js';
+import { reviewerHarness } from './review-fixture.js';
 
 type Said = { readonly create?: Result<string, string>; readonly lists?: string[]; readonly view?: string; readonly committed?: boolean };
 
@@ -467,13 +468,13 @@ describe('production film dispatch', () => {
       if (args[0] === 'pr' && args[1] === 'comment') posted.push([...args]);
       return Promise.resolve(ok(args[1] === 'diff' ? 'diff --git a/a.ts b/a.ts\n@@ -1 +1 @@\n-old\n+new\n' : ''));
     };
-    const reviewer = vi.fn(() => Promise.resolve(ok('{"summary":"changed","files":[],"findings":[]}')));
+    const reviewer = reviewerHarness({ answer: '{"summary":"changed","files":[],"findings":[]}' });
     const fetched = vi.spyOn(results, 'git').mockResolvedValue(ok(''));
     keepFilmer('/film', workerFilmer(r.deps, r.env, r.make));
     try {
-      const reviewed = await reviewPr({ gh, cwd: '/film', repo: '/film', rungs: () => [{ name: 'review', ask: reviewer }] }, { number: 7, title: 'add milk', body: '', author: 'person', head: r.branch });
+      const reviewed = await reviewPr({ gh, cwd: '/film', repo: '/film', job: reviewer.job }, { number: 7, title: 'add milk', body: '', author: 'person', head: r.branch });
       expect(reviewed).toEqual(ok('reviewed PR #7 — 0 findings, 0 on its lines · shown'));
-      expect(reviewer).toHaveBeenCalledTimes(1);
+      expect(reviewer.starts).toHaveLength(1);
       expect(posted).toHaveLength(1);
       expect(posted[0]?.slice(0, 3)).toEqual(['pr', 'comment', '7']);
       expect(posted[0]?.[4]).toContain('Briefy ran this PR — the app before and after it.');

@@ -92,7 +92,7 @@ export const createPrRoad = (d: Omit<PrWatchDeps, 'gh'> & { readonly dial: () =>
   // …and a merge whose push to origin a restart cut off, said on its row with the `/merge` that finishes it (`merge-push.ts`).
   void heldPushes(own, d.cwd);
   // Every PR Briefy did not open, reviewed on GitHub where the owner turned it on (`pr-review.ts`).
-  const reviews = createPrReviews({ gh, cwd: d.cwd, folder: repoKey(d.cwd), store: d.store, bus: d.bus, repo: d.repo, rungs: () => d.front?.ladder() ?? [], start: d.start, auto: d.auto, asker: d.asker });
+  const reviews = createPrReviews({ gh, cwd: d.cwd, folder: repoKey(d.cwd), store: d.store, bus: d.bus, repo: d.repo, start: d.start, auto: d.auto, asker: d.asker });
   // Open issues labelled `briefy`, taken as work through the front's own door (`issues.ts`).
   const front = d.front;
   const issues = takeIssues({ gh, cwd: d.cwd, file: () => (front === undefined ? null : (line) => front.file(line)) });

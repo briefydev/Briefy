@@ -8,17 +8,16 @@
 //
 // Three defects, one shape: the verdict counted `severity === 'blocker'` alone, a one-call review's findings
 // were stored on no row, and the merge never mentioned them. This eval drives a real one-call review — a real
-// repo, a real diff read through git, a scripted rung answering with one `must-fix` and one `nit` — and asks
+// repo, a real diff read through git, a scripted reviewer session answering with one `must-fix` and one `nit` — and asks
 // the four surfaces the drive asked, plus the merge the drive ended in.
 import { createBus, type Stamped } from '../../core/events.js';
 import type { Finding } from '../../core/hunks.js';
-import { ok, type Result } from '../../core/result.js';
+import type { Result } from '../../core/result.js';
 import { branchedRepo, BRANCHED, headSha, until } from '../../workers/fixture.js';
-import { bootHarness, filedTask, judgeSaying, reportJson } from '../../harness/fixture.js';
+import { bootHarness, filedTask, judgeSaying, reportDone, reportJson } from '../../harness/fixture.js';
 import { answering, type Card } from '../../harness/task-fixture.js';
 import { findingsOf } from '../../harness/findings.js';
 import { wakeLine } from '../../harness/front-wake.js';
-import type { Rung } from '../../harness/ladder.js';
 import { createReview } from '../../harness/review.js';
 import { mergeTask, reportOf } from '../../harness/results.js';
 import { withSpec } from '../../harness/spec.js';
@@ -52,8 +51,12 @@ const drive = async (): Promise<Drove> => {
   const { repo, base } = await branchedRepo(BRANCHED);
   const id = filedTask(h, withSpec('add a test file for slugify', { ...SPEC }), { branch: 'briefy/task-1', base, state: 'done', adapter: 'vendor-cli', model: 'model-a', summary: 'done: added it', repo, report: reportJson([FILE]) });
   const started: string[] = [];
-  const rungs: readonly Rung[] = [{ name: 'plan-session:model-b', ask: () => Promise.resolve(ok(ANSWER)) }];
-  const review = createReview({ store: h.store, bus: h.bus, repo, saved: 'on', save: () => Promise.resolve(), start: (_id, brief) => started.push(brief), reviewerFor: () => '', judge: judgeSaying({ depth: 'one-call' }).judge, rungs: () => rungs });
+  // The call is a bounded job in a reviewer's session (`review-session.ts reviewerAsk`): its worker reports the answer.
+  const answer = (taskId: string): void => {
+    h.store.updateTask(taskId, { adapter: 'review-cli', model: 'model-b', report: JSON.stringify({ kind: 'report', summary: 'reviewed', notes: ANSWER }) });
+    reportDone(h, taskId);
+  };
+  const review = createReview({ store: h.store, bus: h.bus, repo, saved: 'on', save: () => Promise.resolve(), start: (taskId, brief, mode) => { if (mode === 'review') answer(taskId); else started.push(brief); }, reviewerFor: () => 'review-cli:model-b', judge: judgeSaying({ depth: 'one-call' }).judge });
   h.bus.emit({ type: 'task.done', taskId: id, summary: 'done: added it', confidence: 1, workerId: 'w', kept: { facts: 0, decisions: 0 }, branch: 'briefy/task-1', firstDone: false, reviewOf: null });
   await until(() => h.seen.some((e) => e.type === 'task.reviewed'), WAIT_MS);
   review.stop();

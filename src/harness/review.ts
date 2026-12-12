@@ -23,8 +23,6 @@ import { identityOf } from '../workers/adapter.js';
 import { arbiterOn, type Arbiter } from './arbiter.js';
 import { decidedBlock, taskDecisions, guardDecisionRead } from './decided.js';
 import { reviewPriced } from './estimate.js';
-import type { Bill, Rung } from './ladder.js';
-import { REVIEW_LEG } from './spend.js';
 import { diffRead, type DiffRead } from './branch-diff.js';
 import { touchedFiles } from './review-files.js';
 import type { CallInput } from './review-call.js';
@@ -92,9 +90,6 @@ export type ReviewOptions = ReviewFeedback & {
   readonly judge?: Arbiter;
   /** The repository the diff is read through (`results.ts diffOf`), for the one-call review. */
   readonly repo: string;
-  /** The front's ladder (fix 4): the models a one-call review can be put to, cheapest first. Absent, or empty —
-   *  no front is up — a one-call review is a session review. */
-  readonly rungs?: (bill?: Bill) => readonly Rung[];
   /** **The effort dial** (2026-09-25): `low` buys one read of the diff without asking the judge, `high` a session,
    *  `medium` the change's measured size, the judge only for a trivial one (task row 60). Absent — a test — reads as
    *  `medium`. */
@@ -287,8 +282,6 @@ export const createReview = (o: ReviewOptions): Review => {
     await pinnedVerdict(reviewed, { found: found.value, by: review.adapter ?? '', reviewTaskId: review.id, of: review, confidence: report.confidence, upTo: review.base });
   };
 
-  /** The models a review of this task may call, cheapest first — none where nothing is signed in. */
-  const rungsFor = (taskId: string): readonly Rung[] => o.rungs?.({ taskId, role: REVIEW_LEG }) ?? [];
   /** Worker reviews keep their own spend; the task link lets the existing report and live row find it. */
   const jobFor = (row: TaskRow): ReviewerJob => capturedReviewJob(o, row, { stopped: feedback.signal });
 
@@ -299,7 +292,7 @@ export const createReview = (o: ReviewOptions): Review => {
   /** A change too big for one call: at `low` read whole in batches (`review-batches.ts`), else a reviewer session. */
   const tooBig = async (row: TaskRow, whole: string): Promise<void> => {
     const since = at(row).previous?.tip;
-    const called = effortNow() === 'low' ? await reviewInBatches({ store: o.store, repo: o.repo, row, line: reviewLineOf(row, 'attached', at(row)), decided: decidedBlock(taskDecisions(o, row)), wrote: row.adapter === null ? '' : identityOf(row.adapter, row.model), rungs: rungsFor(row.id), job: { ...jobFor(row), ownCheck: true }, ...(since === undefined ? {} : { since }) }) : null;
+    const called = effortNow() === 'low' ? await reviewInBatches({ store: o.store, repo: o.repo, row, line: reviewLineOf(row, 'attached', at(row)), decided: decidedBlock(taskDecisions(o, row)), wrote: row.adapter === null ? '' : identityOf(row.adapter, row.model), job: { ...jobFor(row), ownCheck: true }, ...(since === undefined ? {} : { since }) }) : null;
     if (called?.ok === true) {
       billedReview(o, row);
       await pinnedVerdict(row, { ...called.value, found: called.value.findings, by: called.value.by, reviewTaskId: '', of: row, upTo: called.value.head, ...(called.value.reviewInput === undefined ? {} : { reviewInput: called.value.reviewInput }) });
@@ -314,26 +307,26 @@ export const createReview = (o: ReviewOptions): Review => {
     start(row);
   };
   /** The one call's question for this row as it stands, or why there is none: the diff unread, or too big for one call. */
-  const callFor = async (row: TaskRow, job: ReviewerJob, rungs: readonly Rung[]): Promise<{ readonly read: Result<DiffRead, string>; readonly whole: string | null; readonly input?: CallInput }> => {
+  const callFor = async (row: TaskRow, job: ReviewerJob): Promise<{ readonly read: Result<DiffRead, string>; readonly whole: string | null; readonly input?: CallInput }> => {
     const read = shownSince(await diffRead(o.store, o.repo, row.id, { read: 'review', since: reviewedTip(reviewBefore(o.store, row)) }), at(row).previous), whole = unheld(read); if (whole !== null || !read.ok) return { read, whole };
-    return { read, whole, input: { line: `${reviewLineOf(row, 'attached', at(row))}\n\n${await reviewCheckContext(o.repo, read.value.head)}`, decided: decidedBlock(taskDecisions(o, row)), diff: read.value.text, files: await touchedFiles(o.repo, read.value.head, read.value.text), wrote: reviewWriter(row), rungs, job: { ...job, inputState: { ...job.inputState, head: read.value.head, base: read.value.base } } } }; };
+    return { read, whole, input: { line: `${reviewLineOf(row, 'attached', at(row))}\n\n${await reviewCheckContext(o.repo, read.value.head)}`, decided: decidedBlock(taskDecisions(o, row)), diff: read.value.text, files: await touchedFiles(o.repo, read.value.head, read.value.text), wrote: reviewWriter(row), job: { ...job, inputState: { ...job.inputState, head: read.value.head, base: read.value.base } } } }; };
 
   /** The quick review asked while the checks run (`review-early.ts`): only where this change's first review will be one call. */
   const early = createEarlyReview(o.runner?.kill === undefined ? {} : { kill: o.runner.kill }), earlyFirst = async (row: TaskRow): Promise<boolean> => {
     const wrote = reviewWriter(row); if (!wanted(row) || reviewOnRecord(o.store, row.id) !== null || at(row).previous !== undefined) return false;
     if (!quickReviewer(wrote, { configured: () => o.reviewerFor(wrote) }).callable || waivedTrivial(o.store, row)) return false; return quickBySize(o.store, o.repo, row); };
   const startEarly = (taskId: string): void => { const row = rowOf(taskId); if (row === null || stopped) return;
-    early.start(taskId, async (at) => { const current = (): boolean => !stopped && at.live() && ['verifying', 'done'].includes(rowOf(taskId)?.state ?? ''); if (!(await earlyFirst(row))) return null; const job = jobFor(row); const c = await callFor(row, { ...job, ownCheck: true, current, stopped: AbortSignal.any([feedback.signal, at.stopped]), onFiled: (id) => { job.onFiled?.(id); at.filed(id); } }, rungsFor(row.id)); return c.input !== undefined && current() ? c.input : null; }); };
+    early.start(taskId, async (at) => { const current = (): boolean => !stopped && at.live() && ['verifying', 'done'].includes(rowOf(taskId)?.state ?? ''); if (!(await earlyFirst(row))) return null; const job = jobFor(row); const c = await callFor(row, { ...job, ownCheck: true, current, stopped: AbortSignal.any([feedback.signal, at.stopped]), onFiled: (id) => { job.onFiled?.(id); at.filed(id); } }); return c.input !== undefined && current() ? c.input : null; }); };
 
   /** The row's review stage at the end: no model to call (the dry run), or an early ask it now waits on — whose own job
    *  was priced while the checks ran, which the row leaves on its checks (`ui/tree-board.ts reviewPatch`). */
   const sayReviewing = async (row: TaskRow, job: ReviewerJob): Promise<void> => { if (await early.waits(row.id)) o.bus.emit({ type: 'review.priced', taskId: row.id, reviewTaskId: '', ms: 0, costUsd: 0, tokens: 0, ...(job.inputState?.reviewInput === undefined ? {} : { inputReceipt: job.inputState.reviewInput }) }); };
-  const oneCall = async (row: TaskRow, rungs: readonly Rung[]): Promise<void> => {
+  const oneCall = async (row: TaskRow): Promise<void> => {
     const wrote = reviewWriter(row), job: ReviewerJob = { ...jobFor(row), ownCheck: true };
     if (!quickReviewer(wrote, { configured: () => o.reviewerFor(wrote), disclose: () => { warnings.before(row); } }).callable) { early.drop(row.id); start(row); return; }
     // **No model to call is no call to fail** (task row 107): the dry run has none by design, and its "one call could
     // not be made — no model is signed in" read as your login broken. The session review is the way, said by itself.
-    await sayReviewing(row, job); const c = await callFor(row, job, rungs); if (c.whole !== null) { early.drop(row.id); return tooBig(row, c.whole); }
+    await sayReviewing(row, job); const c = await callFor(row, job); if (c.whole !== null) { early.drop(row.id); return tooBig(row, c.whole); }
     // Billed to the task it reads (row 6): a one-call review is the only review a `small` change gets, and as an
     // unattributed aside its cost reached no row, no `/report` and no sum of what the task cost.
     const called = await early.answer(row.id, c.input, c.read.ok ? 'the diff could not be read' : c.read.error); billedReview(o, row); if (!called.ok) { missedCall(row, called.error); return; }
@@ -362,10 +355,10 @@ export const createReview = (o: ReviewOptions): Review => {
    *  filed — the same ending `/review off` gives a task, so it waits for `/merge` as one does. `one-call` is one call
    *  with the diff (fix 4); `session` is today's reviewer session. */
   const byJudge = async (row: TaskRow): Promise<void> => {
-    taskDecisions(o, row); const rungs = rungsFor(row.id);
+    taskDecisions(o, row);
     const depth = await depthOf({ store: o.store, repo: o.repo, bus: o.bus, judge, owed: (await priorReview(row)) !== null, previous: at(row).previous, ...quickReviewer(reviewWriter(row), { configured: () => o.reviewerFor(reviewWriter(row)) }) }, row);
     if (depth === 'none') unreviewed(row, 'waived');
-    else if (depth === 'one-call') await oneCall(row, rungs);
+    else if (depth === 'one-call') await oneCall(row);
     else start(row);
   };
 

@@ -8,7 +8,6 @@ import { answerJob } from './worker-answer.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import { BY_YOU, type StartTask } from '../tools/types.js';
 import { identityOf, sameModel, splitIdentity } from '../workers/adapter.js';
-import type { Rung } from './ladder.js';
 import { REVIEW_HEAD, reviewedSpec, splitSpec } from './spec.js';
 import { pinsAsked } from './mutants.js';
 import { settledScope } from './answers.js';
@@ -276,12 +275,6 @@ const inSession = (d: SessionDeps, job: ReviewerJob, brief: string): Promise<Ans
   } catch (error) { finish(err(error instanceof Error ? error.message : String(error))); }
 });
 
-const directAsk = async (rung: Rung | null, prompt: string, tokens: number): Promise<Answer> => {
-  if (rung === null) return err('no model is signed in to review with');
-  const said = await rung.ask(prompt, tokens);
-  return said.ok ? ok({ text: said.value, by: rung.name }) : said;
-};
-
 /** Findings share one report, each must-fix with its check; the caller runs a check only after its fix round. */
 const briefFor = (job: ReviewerJob, prompt: string, tokens: number): string => job.replay?.originalRequest ?? [
   prompt,
@@ -313,7 +306,7 @@ const requestedSession = async (d: SessionDeps, job: ReviewerJob, brief: string)
 const reviewerModel = (d: SessionDeps, wrote: string | undefined): string => d.reviewerFor?.(wrote ?? '') ?? '';
 /** The quick review of a writer whose model it cannot name: the one it still refuses (`sessionAsk`). */
 const unnamedQuick = (job: ReviewerJob, wrote: string | undefined): boolean => job.ownCheck === true && splitIdentity(wrote ?? '').model === '';
-/** The session a bounded job is asked in, with its brief and the job as asked — or null where it is a direct call.
+/** The session a bounded job is asked in, with its brief and the job as asked.
  *  **No other model is no review skipped** (the owner's delegate, 2026-11-16, on the plan's "a fresh session can use the
  *  same subscription"): where the reviewer the owner's roles give this writer is the writer's own model, the job runs in
  *  a fresh session on it without the writer exclusion, as the full session already falls back (`review.ts start`).
@@ -321,7 +314,7 @@ const unnamedQuick = (job: ReviewerJob, wrote: string | undefined): boolean => j
  *  its clean review unrecorded. Another model configured keeps every refusal. The quick review took the same road on
  *  2026-12-03 (`clean-review.ts quickReviewer`); it still refuses a writer whose model it cannot name, and its caller
  *  files the full session for that one. */
-export const sessionAsk = (job: ReviewerJob, prompt: string, tokens: number): Result<{ readonly d: SessionDeps; readonly brief: string; readonly job: ReviewerJob } | null, string> => {
+export const sessionAsk = (job: ReviewerJob, prompt: string, tokens: number): Result<{ readonly d: SessionDeps; readonly brief: string; readonly job: ReviewerJob }, string> => {
   const d = job.session;
   if (d === undefined) return err('no reviewer worker session is available');
   if (prompt.trim() === '') return err('the reviewer job has no brief');
@@ -331,10 +324,10 @@ export const sessionAsk = (job: ReviewerJob, prompt: string, tokens: number): Re
   const asked = problem === null ? job : { ...job, wrote: '' };
   return ok({ d, brief: briefFor(asked, prompt, tokens), job: asked });
 };
-/** Off preserves the direct ask and every prompt byte; on reads the bounded job's typed answer. */
-export const reviewerAsk = async (job: ReviewerJob | undefined, rung: Rung | null, prompt: string, tokens: number): Promise<Answer> => {
-  if (job?.current?.() === false) return err('the review loop is stopped');
-  const asked = job === undefined ? ok(null) : sessionAsk(job, prompt, tokens);
-  if (!asked.ok) return asked;
-  return job === undefined || asked.value === null ? directAsk(rung, prompt, tokens) : requestedSession(asked.value.d, asked.value.job, asked.value.brief);
+/** A bounded job, asked in a reviewer's session and read as its typed answer. With no job there is no one to ask. */
+export const reviewerAsk = async (job: ReviewerJob | undefined, prompt: string, tokens: number): Promise<Answer> => {
+  if (job === undefined) return err('no model is signed in to review with');
+  if (job.current?.() === false) return err('the review loop is stopped');
+  const asked = sessionAsk(job, prompt, tokens);
+  return asked.ok ? requestedSession(asked.value.d, asked.value.job, asked.value.brief) : asked;
 };

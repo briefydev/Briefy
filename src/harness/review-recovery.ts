@@ -43,7 +43,7 @@ export const replayFindings = async (job: ReviewerJob, jobs: readonly TaskRow[])
   const mains = jobs.filter((r) => r.inputState?.answer !== 'notes');
   if (mains.length === 0) return err('the saved review has no parent findings request');
   const called = await Promise.all(mains.map((replay) => reviewInOneCall({
-    line: replay.originalRequest ?? replay.brief, diff: replay.evidence ?? '', rungs: [],
+    line: replay.originalRequest ?? replay.brief, diff: replay.evidence ?? '',
     wrote: replay.inputState?.against ?? job.wrote ?? '', job: { ...job, replay },
   })));
   const failed = called.find((r) => !r.ok);
@@ -57,7 +57,7 @@ export const replayFindings = async (job: ReviewerJob, jobs: readonly TaskRow[])
 export const replayDetached = async (job: ReviewerJob, jobs: readonly TaskRow[]): Promise<void> => {
   for (const replay of jobs) {
     const saved: ReviewerJob = { ...job, replay, wrote: replay.inputState?.against ?? job.wrote ?? '', ...(replay.inputState?.answer === 'findings' ? { answer: 'findings' } : {}) };
-    const said = await reviewerAsk(saved, null, replay.originalRequest ?? replay.brief, REVIEW.oneCallTokens);
+    const said = await reviewerAsk(saved, replay.originalRequest ?? replay.brief, REVIEW.oneCallTokens);
     if (!said.ok) throw new Error(said.error);
   }
 };

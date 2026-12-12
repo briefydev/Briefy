@@ -240,10 +240,10 @@ const COMMANDS: Readonly<Record<string, Command>> = {
     const wanted = asEffort(rest[0] ?? '');
     return wanted === null ? `usage: /effort ${EFFORTS.join('|')} — ${effortLine(o.tasks.effort())}` : o.tasks.setEffort(wanted);
   },
-  '/review': async (o, front, rest) => {
+  '/review': async (o, _front, rest) => {
     const wanted = asReviewMode(rest[0] ?? '');
     if (rest.length === 0) return `automatic review is ${o.tasks.reviewMode()} · ? for the rest`;
-    if (rest[0] === 'pr' || rest[0] === 'prs') return githubReview({ cwd: o.cwd, rungs: () => front.ladder(), bus: o.bus, repo: o.repo, store: o.store, start: o.tasks.start }, rest);
+    if (rest[0] === 'pr' || rest[0] === 'prs') return githubReview({ cwd: o.cwd, bus: o.bus, repo: o.repo, store: o.store, start: o.tasks.start }, rest);
     if (wanted === null) return o.tasks.review(rest[0] ?? '', (rest[1] ?? '') === 'again');
     await o.tasks.setReviewMode(wanted);
     return `automatic review ${wanted}`;
