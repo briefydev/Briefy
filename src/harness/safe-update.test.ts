@@ -232,7 +232,7 @@ describe('an update that cuts no agent (task row 128)', () => {
     try {
       const cut = afterRestart(next, news.bus, '/repo', undefined);
       const dispatched: Promise<void>[] = [];
-      goOn(cut, { store: next, bus: news.bus, dial: () => 'auto-edits', updated: pausedForUpdate(next), resume: (id) => {
+      goOn(cut, { store: next, bus: news.bus, updated: pausedForUpdate(next), resume: (id) => {
         queuedAgain({ store: next, bus: news.bus }, id);
         const run = nextGate.slotFor({ taskId: id, mode: 'implement' }).then(() => {
           started.push(id);

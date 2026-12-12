@@ -15,7 +15,6 @@ import { fakeDone } from './completion-fixture.js';
 
 const BRANCH = 'goal/approval-recovery';
 const JUDGMENT = 'A recorded reproduction is needed — /recheck g1 to judge completion again';
-const RETRY = ' — /recheck g1 to judge completion again';
 
 /** An approved goal with no active worker: joining and crew removal use the real goal runner. */
 const awaitingGoal = (summary: string, state: 'done' | 'failed' = 'done', rungs?: GoalsOptions['rungs']) => {
@@ -112,16 +111,11 @@ describe('g161 merge acceptance', () => {
     const { h, goals, started, original } = awaitingGoal('waiting on #1: the original task stopped', 'failed', () => [{ name: 'scripted:reviewer', ask }]);
     try {
       expect((await removeRow(h, original)).ok).toBe(true);
-      const reason = `Goal completion could not be judged: ${detail}${RETRY}`;
-      await vi.waitFor(() => {
-        expect(h.seen.filter((e) => e.type === 'goal.waiting')).toMatchObject([{ goalId: 'g1', taskId: '', reason }]);
-      });
+      // Never a wait on the judge (owner, 2026-12-05): what it said is the goal's note, and the goal ends on its own proof.
+      await vi.waitFor(() => { expect(h.seen.filter((e) => e.type === 'goal.done')).toMatchObject([{ goalId: 'g1', state: 'done' }]); });
       expect(ask).toHaveBeenCalledOnce();
-      expect(goalIn(h.store, 'g1')).toMatchObject({ state: 'awaiting', summary: reason });
-      expect(started).toEqual([]);
-      expect(h.seen.filter((e) => e.type === 'goal.done')).toEqual([]);
-      const feed = h.seen.reduce(reduce, initial('front'));
-      expect(feed.lines.find((line) => line.kind === 'pair' && line.subject === 'waits')).toMatchObject({ result: reason });
+      expect(goalIn(h.store, 'g1')?.summary).toContain(`note: Goal completion could not be judged: ${detail}`);
+      expect([started, h.seen.filter((e) => e.type === 'goal.waiting' && e.reason.includes('could not be judged'))]).toEqual([[], []]);
       approvalSurvives(h, original);
     } finally {
       goals.stop();

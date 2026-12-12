@@ -1,4 +1,4 @@
-import { cachedPublicationReviewHold, publicationReviewBasis, reviewRecordBasis } from './clean-review-record.js';
+import { publicationReviewBasis, reviewRecordBasis } from './clean-review-record.js';
 // Initial publication retains its exact inputs before dispatch. An uncertain create is read back, never repeated.
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -283,11 +283,10 @@ export const checkPublication = async (store: Store, repo: string, intent: Publi
   if (!sameLocalLanding(local.value, intent)) return err('the publication landing inputs changed');
   const remote = await remoteArtifact(repo, transport.value, intent);
   if (!remote.ok) return remote;
-  return finishPublicationCheck(store, repo, intent, transport.value);
+  return finishPublicationCheck(store, intent, transport.value);
 };
-const finishPublicationCheck = async (store: Store, repo: string, intent: PublicationIntent, transport: string): Promise<Result<string, string>> => {
-  const review = intent.evidenceDisposition === 'passing' ? await cachedPublicationReviewHold(store, repo, { workId: intent.workId, head: intent.sha, evidence: intent.evidence }) : null;
-  if (review !== null) return err(review);
+// A review record that no longer matches the work is said in the PR body (`pr-body.ts`), never a refusal to publish.
+const finishPublicationCheck = (store: Store, intent: PublicationIntent, transport: string): Result<string, string> => {
   const read = store.transaction(() => matchesRequest(store, intent));
   return read.ok ? ok(transport) : err(read.error.message);
 };

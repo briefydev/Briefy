@@ -44,12 +44,21 @@ const handoffOf = (d: TaskRow): string => {
   return `- task #${d.id}: ${said}${filesOf([...new Set((report?.changes ?? []).map((c) => c.path))])}${whereOf(d)}`;
 };
 
-/** What a dependent starts with: its own brief, where the goal's files are, and what the tasks it waited for reported
- *  (R14 handoff, `handoffOf`). */
-export const withPredecessors = (row: TaskRow, deps: readonly TaskRow[]): string => {
+/** **Started without it** (owner, 2026-12-05: only money, publishing, deleting, secrets and the project's own red check
+ *  hold work): a predecessor that failed on its own, or never landed, holds no dependent. It starts from the goal branch
+ *  as it stands, told what is missing and where that work is, and decides itself what to do about it. */
+const MISSED = 'Planned before this task, but not on the goal branch: it did not finish, or never landed. Where your task needs its work, do that part too, or say plainly what is missing:';
+const missedOf = (d: TaskRow): string => `- task #${d.id}: ${clip(d.summary, PLAN.handoffChars)}${whereOf(d)}`;
+/** The note on the row of a dependent started without `missed`. */
+export const startsWithout = (missed: readonly TaskRow[]): string => `starts without ${missed.map((d) => `#${d.id}`).join(', ')}, which did not reach the goal branch — its brief says what is missing`;
+
+/** What a dependent starts with: its own brief, where the goal's files are, what the tasks it waited for reported
+ *  (R14 handoff, `handoffOf`), and what of them it starts without (`MISSED`). */
+export const withPredecessors = (row: TaskRow, deps: readonly TaskRow[], missed: readonly TaskRow[] = []): string => {
   const brief = row.brief.includes(GOAL_FILES_LINE) ? row.brief : `${row.brief}\n\n${GOAL_FILES_LINE}`;
-  if (deps.length === 0 || brief.includes(PREDECESSORS)) return brief;
-  return `${brief}\n\n${PREDECESSORS}\n${deps.map(handoffOf).join('\n')}`;
+  if (brief.includes(PREDECESSORS) || brief.includes(MISSED)) return brief;
+  const done = deps.filter((d) => !missed.includes(d));
+  return [brief, ...(done.length === 0 ? [] : [`${PREDECESSORS}\n${done.map(handoffOf).join('\n')}`]), ...(missed.length === 0 ? [] : [`${MISSED}\n${missed.map(missedOf).join('\n')}`])].join('\n\n');
 };
 
 /** Where a task's goal files folder is: null for a task of no goal. */

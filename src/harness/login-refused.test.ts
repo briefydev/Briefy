@@ -135,7 +135,7 @@ const holdsOn = () => {
     const recovered = createRouteRefusals({ ...options, asker });
     recoveries.push({ asker, holds: recovered });
     return { asker, holds: recovered, restore: async () => {
-      goOn(found, { ...h, updated: [], dial: () => 'manual', resume, restoreHolds: recovered.restore });
+      goOn(found, { ...h, updated: [], resume, restoreHolds: recovered.restore });
       await recovered.recheck();
     } };
   };
@@ -383,7 +383,7 @@ describe('worker admission uses the sign-in doctor', () => {
         asker = recovered.asker;
         runner = createTaskRunner({ ...options, asker });
         goOn(recovered.found, {
-          ...h, updated: [], dial: () => 'manual', resume: () => Promise.resolve(),
+          ...h, updated: [], resume: () => Promise.resolve(),
           ...queueAfterRestart({ runner, assign: options.assign, offers: () => [] }, h),
         });
         expect(asker.pending().map((q) => q.questionId)).toEqual([card]);

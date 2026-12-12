@@ -31,7 +31,7 @@ import { verifyWorktree, type Check } from './verify.js';
 import { plural, unmarked } from '../core/words.js';
 import { shortOfIdentity } from '../providers/models.js';
 import { landsWord } from './lands-on.js';
-import { beforeCompletion, completionRevision, completionTidy, recordCompletion } from './task-completion.js';
+import { beforeCompletion, completionRevision, recordCompletion } from './task-completion.js';
 import { rowSaved } from './row-news.js';
 import { saveDraft } from './kept-saved.js';
 
@@ -123,8 +123,8 @@ const reportOf = (claimed: string, changed: readonly Changed[]): Report => cutTo
   findings: [],
 });
 
-const currentRoom = async (l: Leased, row: TaskRow, completion: CompletionRef | undefined): Promise<Result<CompletionRef, string>> => {
-  if (completion === undefined || !(await completionTidy(l.worktree.path, row))) return err('completion revision no longer matches its evidence');
+const currentRoom = async (l: Leased, completion: CompletionRef | undefined): Promise<Result<CompletionRef, string>> => {
+  if (completion === undefined) return err('completion revision no longer matches its evidence');
   const revision = await completionRevision(l.worktree.path);
   if (!revision.ok || revision.value.head !== completion.head || revision.value.tree !== completion.tree) return err('completion revision no longer matches its evidence');
   return ok(completion);
@@ -210,7 +210,7 @@ export const roomDone = async (d: DoneDeps, l: Leased, row: TaskRow, o: { readon
     d.say(row.id, `checks failed: ${failed.map((k) => k.name).join(' · ')} — fix it in the CLI, then /done`);
     return err(failed.map(checkLine).join('\n'));
   }
-  const completion = await currentRoom(l, row, c.value.completion);
+  const completion = await currentRoom(l, c.value.completion);
   if (!completion.ok) return completion;
   // **What its checks kept, into your project's Exports/Drafts at once** (`kept-saved.ts`), before the done says so.
   await saveDraft(d, l.worktree.repo, { taskId: row.id, head: completion.value.head, v: c.value });

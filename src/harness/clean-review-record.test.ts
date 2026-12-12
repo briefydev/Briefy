@@ -10,7 +10,7 @@ import * as recheck from './recheck.js';
 import { emptyReport } from '../workers/report.js';
 import { commitFiles } from '../workers/fixture.js';
 import { board, git, readyTask } from './task-fixture.js';
-import { cachedCleanReviewHold, cachedPublicationReviewHold, publicationReviewBasis } from './clean-review-record.js';
+import { cachedCleanReviewHold, publicationReviewBasis } from './clean-review-record.js';
 import { reviewRead } from './findings.js';
 import * as resultCalls from './results.js';
 import { clearCarried } from './results.js';
@@ -138,28 +138,14 @@ describe('current evidence for stored clean code reviews', () => {
     } finally { await loop.drain(); w.store.close(); }
   });
 
-  it('uses the same proof at publication and fingerprints later receipt invalidation', async () => {
+  it('fingerprints later receipt invalidation for a publication', async () => {
     const w = await fixture();
     try {
       const at = { workId: w.id, head: w.head, evidence: undefined };
-      expect(await cachedPublicationReviewHold(w.store, w.repo, at)).toContain('no current executed');
       await certifyCleanReview(w);
-      expect(await cachedPublicationReviewHold(w.store, w.repo, at)).toBeNull();
       const before = publicationReviewBasis(w.store, at);
       w.store.appendEvent({ type: 'task.told', taskId: w.id, text: 'also preserve empty inputs', seq: w.store.lastSeq() + 1, repo: w.repo, at: Date.now() });
       expect(publicationReviewBasis(w.store, at)).not.toBe(before);
-      expect(await cachedPublicationReviewHold(w.store, w.repo, at)).toContain('no current executed');
-    } finally { w.store.close(); }
-  });
-
-  it('checks claimed clean goal parts by their actual change, even when task metadata would waive review', async () => {
-    const w = await fixture();
-    try {
-      const goal = w.store.addGoal('deliver the change');
-      if (!goal.ok) throw goal.error;
-      expect(w.store.updateGoal(goal.value, { repo: w.repo }).ok).toBe(true);
-      expect(w.store.updateTask(w.id, { goalId: goal.value, brief: 'update README', report: JSON.stringify(emptyReport({ changes: [] })) }).ok).toBe(true);
-      expect(await cachedPublicationReviewHold(w.store, w.repo, { workId: goal.value, head: w.head, evidence: undefined })).toContain('no current executed');
     } finally { w.store.close(); }
   });
 

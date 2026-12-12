@@ -1,4 +1,3 @@
-import { FRONT_ONLY } from '../core/words.js';
 import { fakeDone, fakeGoalDone } from './completion-fixture.js';
 import { requestTaskStop } from './task-stop.js';
 import { finishAcceptedParts } from './accepted-goal-fixture.js';
@@ -30,11 +29,9 @@ import * as landing from './landing.js';
 import * as goalCheck from './goal-check.js';
 import * as results from './results.js';
 import * as diffBase from './diff-base.js';
-import { wakeLine } from './front-wake.js';
 import { GOAL_FILES_LINE, withPredecessors } from './goal-waits.js';
 import { formOf } from '../ui/forms.js';
 import { REVIEW_LEG } from './spend.js';
-import { mergeWait, ownerMergeWord } from './merge-wait.js';
 import { removeRow } from './crew.js';
 import { CARRIES_WHOLE } from './goal-block.js';
 import type { WorkerAnswer } from './worker-answer.js';
@@ -201,7 +198,7 @@ const restStartedOn = async (planner: Planner): Promise<GoalSession> => {
   return s;
 };
 
-/** Both first tasks started, the first failed and the second done: what the third, waiting on both, is blocked by. */
+/** Both first tasks started, the first failed and the second done: what the third, waiting on both, starts without. */
 const firstFailed = async (s: GoalSession): Promise<GoalSession> => {
   await firstTwoStarted(s);
   failTask(s.h, '1');
@@ -214,6 +211,29 @@ const awaiting = (h: TestHarness): Promise<void> =>
   vi.waitFor(() => {
     expect(goalOf(h)?.state).toBe('awaiting');
   }, WAIT);
+
+const HELD = heldByTheDay('$100.00 spent today, of a $50 daily ceiling', 'spend up to $51 a day');
+/** The day holds a task as the runner holds it — the row, then the event: money, which holds what waits on it. */
+const hold = (h: TestHarness, id = '1'): void => {
+  h.store.updateTask(id, { state: 'paused', summary: pausedOutcome(HELD) });
+  h.bus.emit({ type: 'task.paused', taskId: id, why: HELD, lift: `/resume ${id}` });
+};
+/** Both first tasks started, the second done, and then the day holds the first: the last thing the goal hears. */
+const firstHeld = async (s: GoalSession): Promise<GoalSession> => {
+  await firstTwoStarted(s);
+  reportDone(s.h, '2');
+  hold(s.h);
+  await awaiting(s.h);
+  return s;
+};
+/** The first task failed on its own: the third, planned after both, starts without it, and finishes. */
+const thirdWithout = async (s: GoalSession): Promise<GoalSession> => {
+  await firstFailed(s);
+  await vi.waitFor(() => { expect(s.started.map((t) => t.taskId)).toEqual(['1', '2', '3']); }, WAIT);
+  reportDone(s.h, '3');
+  await awaiting(s.h);
+  return s;
+};
 
 /** Until the `at`-th event of `type` has been seen. */
 const seenEvent = <T extends Stamped['type']>(h: TestHarness, type: T, at = 0): Promise<Extract<Stamped, { type: T }>> =>
@@ -1067,7 +1087,7 @@ describe('automatic goal gap routing', () => {
       reportDone(h, '1');
       reportDone(h, '2');
       await vi.waitFor(() => { expect(s.started.map((task) => task.taskId)).toEqual(['1', '2', '3']); }, WAIT);
-      expect(board(h.store, '3')?.brief).toContain('Close what the goal judge found unmet (round 1 of 2)');
+      expect(board(h.store, '3')?.brief).toContain('Close what the goal judge found unmet (round 1 of 1)');
       reportDone(h, '3');
       await completed(h);
       expect(judge).toHaveBeenCalledTimes(2);
@@ -1117,7 +1137,9 @@ describe('goals', () => {
     } finally { s.goals.stop(); s.h.store.close(); }
   });
 
-  it.each(['stop', 'owner words', 'receipt refused', 'event refused'] as const)('refuses a late completion after %s and keeps its work drainable', async (change) => {
+  /** Where a late completion ends: the goal's state, its done news, and whether it waits saying why. */
+  const LATE = { stop: ['running', 0, false], 'owner words': ['done', 1, false], 'receipt refused': ['awaiting', 0, true], 'event refused': ['done', 1, false] } as const;
+  it.each(['stop', 'owner words', 'receipt refused', 'event refused'] as const)('refuses a late completion after %s, tries once more, and keeps its work drainable', async (change) => {
     const pending = Promise.withResolvers<Awaited<ReturnType<Once>>>();
     const judge = vi.fn<Once>().mockReturnValue(pending.promise);
     const s = goalRunnerOn(bootHarness(), { plan: '{"tasks":[{"line":"implement the isolated change"}]}', answer: 'y', rungs: () => [{ name: 'scripted:judge', ask: judge }] });
@@ -1132,9 +1154,8 @@ describe('goals', () => {
       else vi.spyOn(s.h.store, 'writeRowEvent').mockReturnValueOnce(err(new Error('event disk full')));
       pending.resolve(ok('{"verdict":"met","gap":"The original requirement passed."}'));
       await s.goals.whenIdle?.();
-      expect(goalOf(s.h)?.state).toBe(change === 'stop' ? 'running' : 'awaiting');
-      expect(s.h.seen.filter((e) => e.type === 'goal.done')).toEqual([]);
-      if (change !== 'stop') expect(goalOf(s.h)?.summary).toContain('planned work could not continue:');
+      // One more try (`goals.ts advance`) judges the goal as it now stands: a passing hiccup is carried past, a lasting one waits.
+      expect([goalOf(s.h)?.state, s.h.seen.filter((e) => e.type === 'goal.done').length, goalOf(s.h)?.summary.includes('planned work could not continue:')]).toEqual(LATE[change]);
     } finally { s.goals.stop(); s.h.store.close(); }
   });
 
@@ -1215,7 +1236,8 @@ describe('goals', () => {
     const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
     const s = session('y');
     const failStep = async (): Promise<string> => {
-      integratedIds.mockRejectedValueOnce(new Error('cannot read the landing index'));
+      // Twice: a step that throws is tried once more before the work is held.
+      integratedIds.mockRejectedValueOnce(new Error('cannot read the landing index')).mockRejectedValueOnce(new Error('cannot read the landing index'));
       s.goals.reviewed('1');
       await s.goals.whenIdle?.();
       return 'planned work could not continue: Error: cannot read the landing index — /resume g1 to carry on';
@@ -1223,7 +1245,28 @@ describe('goals', () => {
     return { s, integratedIds, mocked, stderr, failStep };
   };
 
-  it('holds planned work with a thrown step error, announces the saved reason, and advances again on /resume', async () => {
+  /** `stepFailure` with the goal's first two tasks started and settled, `body` run on it, and everything put back. */
+  const afterTwoStarted = async (body: (f: ReturnType<typeof stepFailure>) => Promise<void>): Promise<void> => {
+    const f = stepFailure();
+    try {
+      await firstTwoStarted(f.s);
+      await f.s.goals.whenIdle?.();
+      await body(f);
+    } finally { f.s.goals.stop(); f.mocked.mockRestore(); f.stderr.mockRestore(); }
+  };
+
+  it('tries a step that threw once more, and carries on without a hold when that try works', () => afterTwoStarted(async ({ s, integratedIds, stderr }) => {
+    const calls = integratedIds.mock.calls.length;
+    integratedIds.mockRejectedValueOnce(new Error('cannot read the landing index'));
+    s.goals.reviewed('1');
+    await s.goals.whenIdle?.();
+    expect(integratedIds).toHaveBeenCalledTimes(calls + 2);
+    expect(goalIn(s.h.store, 'g1')).toMatchObject({ state: 'running' });
+    expect(s.h.seen.filter((event) => event.type === 'goal.waiting')).toEqual([]);
+    expect(stderr).toHaveBeenCalledWith(expect.stringContaining('cannot read the landing index — trying once more'));
+  }));
+
+  it('holds planned work when a step throws twice, announces the saved reason, and advances again on /resume', async () => {
     const { s, integratedIds, mocked, stderr, failStep } = stepFailure();
     const atWaiting = vi.fn();
     const unsubscribe = s.h.bus.subscribe((event) => {
@@ -1283,32 +1326,27 @@ describe('goals', () => {
     } finally { s.goals.stop(); mocked.mockRestore(); update.mockRestore(); emit.mockRestore(); stderr.mockRestore(); }
   });
 
-  it.each(['dropped', 'failed', 'done', 'merged', 'awaiting'] as const)('preserves work changed to %s while a step was running', async (state) => {
-    const { s, integratedIds, mocked, stderr } = stepFailure();
-    try {
-      await firstTwoStarted(s);
-      await s.goals.whenIdle?.();
-      const entered = Promise.withResolvers<undefined>();
-      const pending = Promise.withResolvers<ReadonlySet<string>>();
-      integratedIds.mockImplementationOnce(() => { entered.resolve(undefined); return pending.promise; });
-      s.goals.reviewed('1');
-      await entered.promise;
-      if (state === 'done') finishAcceptedParts(s.h.store, 'g1');
-      const settled = state === 'done' ? fakeGoalDone(s.h.store, 'g1', 'by you') : s.h.store.updateGoal('g1', { state, summary: 'by you' });
-      expect(settled.ok).toBe(true);
-      const waiting = s.h.seen.filter((event) => event.type === 'goal.waiting').length;
-      pending.reject(new Error('late landing failure'));
-      await s.goals.whenIdle?.();
-      expect(goalIn(s.h.store, 'g1')).toMatchObject({ state, summary: 'by you' });
-      expect(s.h.seen.filter((event) => event.type === 'goal.waiting')).toHaveLength(waiting);
-      expect(stderr).toHaveBeenCalledWith(expect.stringContaining('Error: late landing failure'));
-    } finally { s.goals.stop(); mocked.mockRestore(); stderr.mockRestore(); }
-  });
+  it.each(['dropped', 'failed', 'done', 'merged', 'awaiting'] as const)('preserves work changed to %s while a step was running', (state) => afterTwoStarted(async ({ s, integratedIds, stderr }) => {
+    const entered = Promise.withResolvers<undefined>();
+    const pending = Promise.withResolvers<ReadonlySet<string>>();
+    integratedIds.mockImplementationOnce(() => { entered.resolve(undefined); return pending.promise; });
+    s.goals.reviewed('1');
+    await entered.promise;
+    if (state === 'done') finishAcceptedParts(s.h.store, 'g1');
+    const settled = state === 'done' ? fakeGoalDone(s.h.store, 'g1', 'by you') : s.h.store.updateGoal('g1', { state, summary: 'by you' });
+    expect(settled.ok).toBe(true);
+    const waiting = s.h.seen.filter((event) => event.type === 'goal.waiting').length;
+    pending.reject(new Error('late landing failure'));
+    await s.goals.whenIdle?.();
+    expect(goalIn(s.h.store, 'g1')).toMatchObject({ state, summary: 'by you' });
+    expect(s.h.seen.filter((event) => event.type === 'goal.waiting')).toHaveLength(waiting);
+    expect(stderr).toHaveBeenCalledWith(expect.stringContaining('Error: late landing failure'));
+  }));
 
-  it('acks before the planning worker answers, keeps its plan card, and rechecks a reviewer report without direct calls', async () => {
+  it('acks before the planning worker answers, keeps its plan card, and ends on a reviewer report without direct calls', async () => {
     const h = bootHarness();
     const oneTask = '{"tasks":[{"line":"pin the answer window"}]}';
-    const { run, worker } = workerReplies(h, ['{"verdict":"not met","gap":"The regression is missing."}', '{"verdict":"met","gap":"The regression now proves it."}']);
+    const { run, worker } = workerReplies(h, ['{"verdict":"not met","gap":"The regression is missing."}']);
     const once = vi.fn<Once>().mockResolvedValue(ok(oneTask));
     let release: (answer: Awaited<ReturnType<Once>>) => void = () => undefined;
     const pending = new Promise<Awaited<ReturnType<Once>>>((resolve) => { release = resolve; });
@@ -1328,24 +1366,16 @@ describe('goals', () => {
       expect((await firstPlanned(h)).tasks.map((t) => t.line)).toEqual(['pin the answer window']);
       const taskId = s.started[0]?.taskId ?? '';
       reportDone(h, taskId);
-      await awaiting(h);
-      expect(goalOf(h)?.summary).toBe('The regression is missing. — /recheck g1 to judge completion again');
-      expect(run.mock.calls[1]?.[2]).toBe('review');
-      const judgment = goalOf(h);
-      if (judgment === undefined) throw new Error('the goal was lost while its judgment waited');
-      const waiting = { id: 'g1', kind: 'goal' as const, report: null, ...judgment };
-      expect(mergeWait(h.store, waiting, {})).toBeNull();
-      expect(mergeWait(h.store, waiting, { auto: true })).toBe('goal g1 is awaiting; only finished work merges');
-      expect(ownerMergeWord(waiting, {})).toBe("Completion judge: The regression is missing. — /recheck g1 to judge completion again\nMerging goal g1 on the owner's word.\n");
-      expect(s.goals.recheck('g1').ok).toBe(true);
+      // The judge's unmet word, with no task to close it, is the goal's note: it ends, never waiting on the judge.
       await completed(h);
-      expect(run.mock.calls.map((c) => c[2])).toEqual(['investigate', 'review', 'review']);
+      expect(goalOf(h)?.summary).toContain('note: the judge found it not met: The regression is missing.');
+      expect(run.mock.calls.map((c) => c[2])).toEqual(['investigate', 'review']);
       expect(once).not.toHaveBeenCalled();
       expect(s.started).toHaveLength(1);
     } finally { s.goals.stop(); }
   });
 
-  it('judges Done when once, keeps unmet or unjudged gaps across restart, and rechecks them to done (S248)', async () => {
+  it('judges Done when once, and ends with an unmet or unjudged word said as its note, never a wait (S248)', async () => {
     fakeCompletionTree();
     const line = 'Cut test weight';
     const owner = 'Briefy’s tests weigh what the rules say.\nDone when: remove repeated tests instead of adding plans.';
@@ -1363,14 +1393,13 @@ describe('goals', () => {
     const commits = 'Update the goal branch\n\nKeep the goal branch evidence with its changes.';
     try {
       for (const c of [
-        { verdict: 'not met', state: 'awaiting', done: 0, gap, stat: '1676\t0\tdocs/plan.md\n 1 file changed, 1676 insertions(+)', available: true },
-        { verdict: 'malformed', state: 'awaiting', done: 0, gap: 'Goal completion could not be judged: the reviewer did not answer met or not met with a gap', stat: metStat, available: true },
-        { verdict: 'unavailable', state: 'awaiting', done: 0, gap: 'Goal completion could not be judged: no reviewer model is available', stat: metStat, available: false },
-        { verdict: 'met', state: 'done', done: 1, gap: 'Repeated tests were removed.', stat: metStat, available: true },
+        { verdict: 'not met', gap, note: `note: the judge found it not met: ${gap}`, stat: '1676\t0\tdocs/plan.md\n 1 file changed, 1676 insertions(+)', available: true },
+        { verdict: 'malformed', gap: 'Unusable.', note: 'note: Goal completion could not be judged: the reviewer did not answer met or not met with a gap', stat: metStat, available: true },
+        { verdict: 'unavailable', gap: 'Unused.', note: 'note: Goal completion could not be judged: no reviewer model is available', stat: metStat, available: false },
+        { verdict: 'met', gap: 'Repeated tests were removed.', note: '', stat: metStat, available: true },
       ]) {
         checks.mockClear();
-        let stat = c.stat;
-        let available = c.available;
+        const { stat, available } = c;
         git.mockImplementation((_cwd, args) => {
           if (args[0] === 'diff') return Promise.resolve(ok(args.includes('--numstat') ? stat : ''));
           if (args[0] === 'log') return Promise.resolve(ok(commits));
@@ -1386,7 +1415,7 @@ describe('goals', () => {
         await vi.waitFor(() => { expect(s.started).toHaveLength(1); }, WAIT);
         s.h.store.updateGoal('g1', { worktree: '/scripted-goal', branch: 'goal/prune', base: 'original-base' });
         reportDone(s.h, '1');
-        await vi.waitFor(() => { expect(goalOf(s.h)?.state).toBe(c.state); }, WAIT);
+        await vi.waitFor(() => { expect(goalOf(s.h)?.state).toBe('done'); }, WAIT);
         expect(ask).toHaveBeenCalledTimes(c.available ? 1 : 0);
         expect(checks).toHaveBeenCalledTimes(1);
         expect(expensive).not.toHaveBeenCalled();
@@ -1397,37 +1426,8 @@ describe('goals', () => {
         expect(rungs).toHaveBeenCalledWith({ goalId: judgedGoal.id, goalAt: judgedGoal.at, request: parent.value, role: REVIEW_LEG });
         for (const words of c.available ? [line, owner, ...c.stat.split('\n'), '1 landed', commits] : []) expect(ask.mock.calls[0]?.[0]).toContain(words);
         expect(git).toHaveBeenCalledWith('/scripted-goal', ['diff', '--numstat', '--shortstat', 'goal-fork..HEAD']);
-        expect(s.h.seen.filter((e) => e.type === 'goal.done')).toHaveLength(c.done);
-        const recover = async (): Promise<void> => {
-          const reason = `${c.gap} — /recheck g1 to judge completion again`;
-          expect(goalOf(s.h)?.summary).toBe(reason);
-          const waiting = s.h.seen.find((e) => e.type === 'goal.waiting');
-          expect(waiting).toMatchObject({ goalId: 'g1', taskId: '', reason });
-          if (waiting === undefined) throw new Error('missing goal waiting news');
-          expect(wakeLine(waiting)).toBe(`goal g1 waits — ${reason}\n${FRONT_ONLY}the user's own words for it: “${owner.split('\n').join(' · ')}”`);
-          expect(formOf(waiting)).toMatchObject({ verb: 'g1', subject: 'waits', result: reason });
-          expect(s.goals.recheck('g1').ok).toBe(true);
-          await vi.waitFor(() => { expect(s.h.seen.filter((e) => e.type === 'goal.waiting')).toHaveLength(2); }, WAIT);
-          expect([goalOf(s.h)?.state, goalOf(s.h)?.summary]).toEqual(['awaiting', reason]);
-          s.goals.stop();
-          const revived = goalRunnerOn(s.h, options);
-          revived.goals.resume();
-          expect([goalOf(s.h)?.state, goalOf(s.h)?.summary]).toEqual(['awaiting', reason]);
-          expect(s.h.seen.filter((e) => e.type === 'goal.done')).toHaveLength(0);
-          available = true;
-          stat = metStat;
-          ask.mockResolvedValue(ok('{"verdict":"met","gap":"Repeated tests were removed."}'));
-          expect(revived.goals.recheck('g1').ok).toBe(true);
-          await completed(s.h);
-          expect(ask).toHaveBeenCalledTimes(c.available ? 3 : 1);
-          for (const words of metStat.split('\n')) expect(ask.mock.lastCall?.[0]).toContain(words);
-          expect(checks).toHaveBeenCalledTimes(3);
-          expect([s.started.length, revived.started.length]).toEqual([1, 0]);
-          expect(s.h.seen.filter((e) => e.type === 'task.created')).toHaveLength(1);
-          expect(s.h.seen.filter((e) => e.type === 'goal.done')).toHaveLength(1);
-          revived.goals.stop();
-        };
-        if (c.state === 'awaiting') await recover();
+        expect([s.h.seen.filter((e) => e.type === 'goal.done').length, s.h.seen.filter((e) => e.type === 'goal.waiting').length]).toEqual([1, 0]);
+        expect(goalOf(s.h)?.summary).toContain(c.note);
         s.goals.stop();
       }
     } finally { vi.restoreAllMocks(); }
@@ -1573,15 +1573,19 @@ describe('goals', () => {
     goals.stop();
   });
 
-  // Plan step 3 (2026-10-13): #166 stopped, and #167, #168, #171 and the goal were each said failed at once.
-  it('holds what waited on a task that failed, said paused behind it — and the goal waits on that task, unjudged', async () => {
-    const { h, goals } = await firstFailed(session('y'));
-    await vi.waitFor(() => {
-      const rows = h.store.tasks();
-      expect(rows.ok && rows.value.find((r) => r.id === '3')?.state).toBe('blocked');
-    }, WAIT);
-    expect(h.seen.find((e) => e.type === 'task.paused' && e.taskId === '3')).toMatchObject({ why: 'behind #1, which did not finish', lift: '/resume 1' });
-    expect(h.seen.some((e) => e.type === 'task.failed' && e.taskId === '3')).toBe(false);
+  // Plan step 3 (2026-10-13): #166 stopped, and #167, #168, #171 and the goal were each said failed at once. Then they
+  // were held paused behind it until someone typed /resume (owner, 2026-12-05: only money, publishing, deleting, secrets
+  // and the project's own red check hold work): they start without it, told what is missing.
+  it('starts what waited on a task that failed, told what is missing — and the goal waits on that task, unjudged', async () => {
+    const { h, started, goals } = await firstFailed(session('y'));
+    await vi.waitFor(() => { expect(started.map((t) => t.taskId)).toEqual(['1', '2', '3']); }, WAIT);
+    const brief = started[2]?.line ?? '';
+    expect(brief).toContain('Already done for this goal:\n- task #2');
+    expect(brief).toContain('Planned before this task, but not on the goal branch: it did not finish, or never landed. Where your task needs its work, do that part too, or say plainly what is missing:\n- task #1: worker gave up');
+    expect(brief).not.toContain('- task #1: worker gave up\n- task #2');
+    expect(h.seen.flatMap((e) => (e.type === 'task.alert' && e.taskId === '3' && e.kind === 'declared' ? [e.detail] : []))).toEqual(['starts without #1, which did not reach the goal branch — its brief says what is missing']);
+    expect(h.seen.some((e) => (e.type === 'task.paused' || e.type === 'task.failed') && e.taskId === '3')).toBe(false);
+    reportDone(h, '3');
     await vi.waitFor(() => {
       const waiting = h.seen.find((e) => e.type === 'goal.waiting');
       expect(waiting?.type === 'goal.waiting' && [waiting.goalId, waiting.taskId, waiting.words]).toEqual(['g1', '1', 'add auth to the api and review it']);
@@ -1602,22 +1606,26 @@ describe('goals', () => {
       s.h.store.updateTask('1', { state: 'failed', summary: 'killed by you: stopped from the board' });
       s.h.bus.emit({ type: 'task.failed', taskId: '1', message: 'killed by you: stopped from the board' });
       reportDone(s.h, '2');
-      await awaiting(s.h);
+      // Nothing is left to wait on: it ends failed, saying which part has no proof — never done, never a wait.
+      await vi.waitFor(() => { expect(goalOf(s.h)?.state).toBe('failed'); }, WAIT);
       expect(taskIn(s.h.store, '3')?.state).toBe('blocked');
-      expect(s.h.seen.some((e) => e.type === 'goal.done')).toBe(false);
+      expect(s.h.seen.some((e) => e.type === 'goal.done' && e.state === 'done')).toBe(false);
       expect(goalOf(s.h)?.summary).toContain('has no current completion evidence');
     } finally { s.goals.stop(); }
   });
 
+  // Removed by you before what waits on it starts, the task takes that one out of the crew with it (`crew.ts`): its part
+  // stays unmet, never done.
   it('keeps a removed task’s dependent requirement unmet instead of declaring the goal done', async () => {
-    const { h, goals } = await firstFailed(session('y'));
+    const s = await firstTwoStarted(session('y'));
     try {
-      await awaiting(h);
-      expect((await removeRow({ store: h.store, bus: h.bus }, '1')).ok).toBe(true);
-      await vi.waitFor(() => { expect(goalOf(h)?.summary).toContain('has no current completion evidence'); }, WAIT);
-      expect(goalOf(h)?.state).toBe('awaiting');
-      expect(h.seen.some((e) => e.type === 'goal.done')).toBe(false);
-    } finally { goals.stop(); }
+      failTask(s.h, '1');
+      expect((await removeRow({ store: s.h.store, bus: s.h.bus }, '1')).ok).toBe(true);
+      reportDone(s.h, '2');
+      await vi.waitFor(() => { expect(goalOf(s.h)?.summary).toContain('has no current completion evidence'); }, WAIT);
+      expect([goalOf(s.h)?.state, taskIn(s.h.store, '3')?.state, s.started.length]).toEqual(['failed', 'blocked', 2]);
+      expect(s.h.seen.some((e) => e.type === 'goal.done' && e.state === 'done')).toBe(false);
+    } finally { s.goals.stop(); }
   });
 
   // Dependable, part 15 (the owner, 2026-10-28: "its supposed to consume 11x less"): a task at its cap waited on a
@@ -1718,10 +1726,9 @@ describe('goals', () => {
   });
 
   // g230, 2026-10-30: a dependent blocked behind a failed task stayed blocked after that task was resumed, capped and
-  // handed on, and the task carrying it on had finished.
+  // handed on, and the task carrying it on had finished. Only a hold blocks one now: the day's ceiling here.
   it('starts what was blocked behind a capped task once the tasks carrying it on are done', async () => {
-    const s = await firstFailed(goalRunnerOn(bootHarness(), { plan: PLAN, planner: restPlanner().planner, answer: 'y' }));
-    await awaiting(s.h);
+    const s = await firstHeld(goalRunnerOn(bootHarness(), { plan: PLAN, planner: restPlanner().planner, answer: 'y' }));
     const third = (): string | undefined => taskIn(s.h.store, '3')?.state;
     expect(third()).toBe('blocked');
     s.h.store.updateTask('1', { state: 'queued' });
@@ -1741,6 +1748,9 @@ describe('goals', () => {
     const planner: Planner = (line) => { asked.push(line); return Promise.resolve(asked.length === 1 ? ok(parsePlan(PLAN) ?? { tasks: [] }) : err('the model refused')); };
     const s = await restStartedOn(planner);
     capTask(s.h, '4');
+    // What waited on it starts without it, told so; once that is done the goal waits on the capped one.
+    await vi.waitFor(() => { expect(s.started.map((t) => t.taskId)).toEqual(['1', '2', '4', '3']); }, WAIT);
+    reportDone(s.h, '3');
     await awaiting(s.h);
     const rows = s.h.store.goalTasks('g1');
     expect([goalOf(s.h)?.summary.split(':')[0], asked.length, (rows.ok ? rows.value : []).map((r) => r.id)]).toEqual(['waiting on #4', 2, ['1', '2', '3', '4']]);
@@ -1793,14 +1803,15 @@ describe('goals', () => {
     s.goals.stop();
   });
 
-  // Task row 32, lever 2c: #86 failed and #87–#90 stayed blocked for good, even once #86 was seen through.
-  it('queues a blocked task again when the task that blocked it finishes after all, and the goal runs on', async () => {
-    const { h, started, goals } = await firstFailed(session('y'));
-    await vi.waitFor(() => {
-      expect(h.seen.find((e) => e.type === 'goal.waiting')).toMatchObject({ taskId: '1' });
-    }, WAIT);
-    // Resumed by hand, and this time it finishes: what it blocked starts after it, and the goal ends done.
-    await firstDoneAfterAll({ h, started });
+  // Task row 32, lever 2c: #86 failed and #87–#90 stayed blocked for good, even once #86 was seen through. They start
+  // without it now; seen through after all, it lands too, the goal ends done, and nothing starts twice.
+  it('runs on and ends done when the task the others started without finishes after all', async () => {
+    const { h, started, goals } = await thirdWithout(session('y'));
+    expect(h.seen.find((e) => e.type === 'goal.waiting')).toMatchObject({ taskId: '1' });
+    reportDone(h, '1');
+    await completed(h);
+    // Seen through after all, #1 lands too, and nothing starts twice.
+    expect(started.map((t) => t.taskId).join(' ')).toBe('1 2 3');
     goals.stop();
   });
 
@@ -1848,15 +1859,8 @@ describe('goals', () => {
 // S115, E47: since #320 a spawn the day's ceiling holds is a pause, not a failure — and a goal that waited only on a
 // `failed` task ran on behind it with no exit, and nothing on its row to say why.
 describe('a task the day’s ceiling held', () => {
-  const HELD = heldByTheDay('$100.00 spent today, of a $50 daily ceiling', 'spend up to $51 a day');
   const BEFORE_S115 = 'held: $100.00 spent today, of a $50 daily ceiling — “spend up to $N a day” raises it, or /resume tomorrow';
   const WAITING = `waiting on #1: ${pausedOutcome(HELD)} — /resume 1`;
-
-  /** The day holds the first task as the runner holds it — the row, then the event. */
-  const hold = (h: TestHarness): void => {
-    h.store.updateTask('1', { state: 'paused', summary: pausedOutcome(HELD) });
-    h.bus.emit({ type: 'task.paused', taskId: '1', why: HELD, lift: '/resume 1' });
-  };
 
   /** `/resume 1`: the row runs again, and its worker starts — the goal running on behind it. */
   const resume = (h: TestHarness): void => {
@@ -1864,15 +1868,6 @@ describe('a task the day’s ceiling held', () => {
     expect(h.store.updateTask('1', { state: 'running', summary: '' }).ok).toBe(true);
     workerStarted(h.bus, '1');
     expect(goalOf(h)).toMatchObject({ state: 'running', summary: 'runs on: #1 started again' });
-  };
-
-  /** Both first tasks started, the second done, and then the day holds the first: the last thing the goal hears. */
-  const firstHeld = async (s: GoalSession): Promise<GoalSession> => {
-    await firstTwoStarted(s);
-    reportDone(s.h, '2');
-    hold(s.h);
-    await awaiting(s.h);
-    return s;
   };
 
   const stateOfTask = (h: TestHarness, id: string): string | undefined => board(h.store, id)?.state;
@@ -1951,7 +1946,7 @@ describe('a task the day’s ceiling held', () => {
   });
 
   // #1433 review: a task waiting on one task for a shared file and on another for its result. Letting go of the file's
-  // wait never lets go of the result's: it is blocked when that one fails, and starts once it finishes after all.
+  // wait never lets go of the result's: it is blocked when the day's ceiling holds that one, and starts once it finishes.
   it('still holds a task on the result it waits for when only its other wait is a shared file’s', async () => {
     const mixed = '{"tasks":[{"line":"move E33","depends_on":[]},{"line":"write the E33 notes","depends_on":[]},{"line":"move E34 as the notes say","depends_on":[0,1],"shares_on":[0]}]}';
     const { h, started, goals } = goalRunnerOn(bootHarness(), { plan: mixed, answer: 'y' });
@@ -1959,7 +1954,7 @@ describe('a task the day’s ceiling held', () => {
     await vi.waitFor(() => { expect(started).toHaveLength(2); }, WAIT);
     hold(h);
     await vi.waitFor(() => { expect(board(h.store, '3')?.lastAction).toBe(afterRow(['2'])); }, WAIT);
-    failTask(h, '2');
+    hold(h, '2');
     await vi.waitFor(() => { expect(h.seen.find((e) => e.type === 'task.paused' && e.taskId === '3')).toMatchObject({ why: 'behind #2, which did not finish' }); }, WAIT);
     expect([stateOfTask(h, '3'), started.length]).toEqual(['blocked', 2]);
     // The notes are written after all: #3 starts, though #1 is held still.

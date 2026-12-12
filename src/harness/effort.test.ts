@@ -5,7 +5,7 @@ import { EMPTY_CATALOG, setCatalog } from '../providers/catalog.js';
 import { offlineFront, turnText } from './fixture.js';
 import type { Size } from './arbiter.js';
 import { commandNamed } from '../core/commands.js';
-import { asEffort, DEFAULT_EFFORT, EFFORTS, EFFORT_SAID, effortLine, legEffort, levelFor, reviewRounds, reviewWay, wantsFast, workerEffort } from './effort.js';
+import { asEffort, DEFAULT_EFFORT, EFFORTS, EFFORT_SAID, effortLine, legEffort, levelFor, reviewWay, wantsFast, workerEffort } from './effort.js';
 
 const SIZES: readonly Size[] = ['trivial', 'small', 'large'];
 
@@ -41,8 +41,6 @@ describe('the dial, per seat', () => {
 
   it('the review follows the word: low a quick review, high the session it was before the dial (the tester is /tests’s)', () => {
     expect([reviewWay('low'), reviewWay('medium'), reviewWay('high')]).toEqual(['quick', 'judged', 'session']);
-    // The owner's go, 2026-12-03: one fix round unasked by default; the full review keeps its second.
-    expect(EFFORTS.map(reviewRounds)).toEqual([2, 2, 3, 3, 3]);
   });
 
   it('fast mode only at low, and only once the owner said yes', () => {

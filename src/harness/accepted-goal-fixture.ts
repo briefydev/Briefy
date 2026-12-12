@@ -2,12 +2,11 @@
 import type { EventBus } from '../core/events.js';
 import type { Plan } from '../core/goal.js';
 import { ok } from '../core/result.js';
-import { askGoalParts, RECORD } from './goal-part-recovery.js';
 import { requireGoalParts } from '../memory/goal-parts.js';
 import { requireCompletedGoalParts } from '../memory/goal-parts-completion.js';
-import { expect } from 'vitest';
+import { expect, vi } from 'vitest';
 import { goalIn, type GoalRow, type Store } from '../memory/store.js';
-import { fakeDone, fakeGoalDone } from './completion-fixture.js';
+import { fakeDone, fakeGoalDone, recordLegacyParts } from './completion-fixture.js';
 import { filePlanTasks, goalApprovalBasis } from './goal-plan-filing.js';
 import type { GoalsOptions } from './goals.js';
 
@@ -58,21 +57,25 @@ export const partsUnfinished = (store: Store, goalId: string): void => { expect(
 /** Every retained part of the goal is done with current evidence, or waived by its owner. */
 export const partsFinished = (store: Store, goalId: string): void => { expect(() => { requireCompletedGoalParts(store, goalOf(store, goalId)); }).not.toThrow(); };
 
-/** Positive legacy fixtures explicitly accept their existing crew through the owner's real recovery card. */
+/** Positive legacy fixtures explicitly record their existing crew as the goal's parts (`completion-fixture.ts recordLegacyParts`). */
 export const recordExistingGoalParts = async (o: Approving, goalId: string): Promise<void> => {
   const row = goalOf(o.store, goalId), crew = o.store.goalTasks(goalId);
   if (!crew.ok) throw crew.error;
   const saved = o.store.writeRowEvent({ kind: 'goal', id: goalId, patch: {} }, { type: 'goal.approved', goalId,
     taskIds: crew.value.map((task) => task.id), repo: row.repo ?? '', at: Date.now() }, o.bus.inject);
   if (!saved.ok) throw saved.error;
-  askGoalParts({ store: o.store, bus: o.bus, asker: { ask: () => Promise.resolve(RECORD), pending: () => [] } }, goalId, () => undefined);
+  recordLegacyParts(o, goalId);
   await Promise.resolve();
   requireGoalParts(o.store, goalOf(o.store, goalId));
 };
 
-/** A goal that carries finished work from before it had parts, settled done with `summary`: its crew recorded through
- *  the recovery card, each part finished with evidence. */
+/** A goal that carries finished work from before it had parts, settled done with `summary`: its crew recorded as its
+ *  parts, each part finished with evidence. */
 export const existingGoalDone = async (o: Approving, goalId: string, summary: string): Promise<void> => {
   await recordExistingGoalParts(o, goalId);
   partsDone(o.store, goalId, summary);
 };
+
+/** Waits until a goal's runner has started exactly `ids`, in order (`fixture.ts goalRunnerOn`'s `started`). */
+export const startedAre = (s: { readonly started: readonly { readonly taskId: string }[] }, ids: readonly string[]): Promise<void> =>
+  vi.waitFor(() => { expect(s.started.map((t) => t.taskId)).toEqual(ids); }, { timeout: 15_000 });

@@ -33,8 +33,8 @@ type GateRun = {
   readonly run: (c: DeclaredCheck, line?: string, ms?: number, timed?: true) => Promise<Check>; readonly ran: readonly Check[]; readonly own: readonly Check[]; readonly keep: Awaited<ReturnType<typeof gateRecorder>>;
 };
 
-/** A rule check is Briefy's own, not the project's declared check: its red never blocks. */
-const RULE_NOTE = 'a rule check Briefy compiled went red; a note, not a block';
+/** A rule check, and a check Briefy found from the project's files, are Briefy's own, not the project's declared check: their red never blocks. */
+const RULE_NOTE = 'a rule check Briefy compiled went red; a note, not a block', GUESSED_NOTE = 'a check Briefy found from the project’s files went red; a note, not a block — `/checks ci` has your agent declare it';
 
 /** The checks of a task's gate on its tree, each through its receipt, and what the verifier reads beside them: where the
  *  builder's work starts (`from`), the contract, the gate's checks, what was touched, the one way a check's
@@ -80,7 +80,7 @@ export const gateChecks = async ({ cwd, base, jail, ruleChecks = [], tested = ''
   // The project's, then the checks the branch added, each run the same way and kept apart, so none of them is ever read
   // as the project's (`verify.ts Verification.own`), then the rules'. A rule's check, like any check, runs only where the
   // task changed a file (`ruleUncovered`). A rule's check is Briefy's, compiled from memory: its red is a note (`noted`).
-  const project = (await inSeries(gate.filter((c) => !added.includes(c)), checked)).map((c) => (byProject ? { ...c, declared: true as const } : c)), own = (await inSeries(added, checked)).map((c) => ({ ...c, declared: true as const }));
+  const project = (await inSeries(gate.filter((c) => !added.includes(c)), checked)).map((c) => (byProject ? { ...c, declared: true as const } : noted(c, GUESSED_NOTE))), own = (await inSeries(added, checked)).map((c) => ({ ...c, declared: true as const }));
   const ran = [...project, ...(await inSeries(ruleChecks, async (c) => ruleUncovered(c, touched) ?? noted(await receipt({ purpose: 'run', declared: c, lines: [c.run], ms: KILL.verifyTimeoutMs, changed: null, base }, async () => saidTimedOut(await command(cwd, c.name, gated.wrap('/bin/sh', ['-c', c.run]), { rule: c.rule, ...stop }))), RULE_NOTE)))];
   return { from, contract, gate, touched, exists, run, ran, own, keep };
 };

@@ -257,7 +257,7 @@ const failedPair = (e: Extract<Stamped, { type: 'task.failed' }>): Pair => {
 };
 
 const accepted = (e: Extract<Stamped, { type: 'task.review-accepted' }>): Pair =>
-  pair({ key: `accepted:${e.taskId}:${e.upTo}`, verb: 'owner accepted', subject: `#${e.taskId}`, task: e.taskId, result: `${mustFixLine(e.findings.length)} remain open in follow-up tasks ${e.followups}` });
+  pair({ key: `accepted:${e.taskId}:${e.upTo}`, verb: e.noted === undefined ? 'owner accepted' : 'review noted', subject: `#${e.taskId}`, task: e.taskId, result: e.noted ?? `${mustFixLine(e.findings.length)} remain open in follow-up tasks ${e.followups}` });
 type TaskEvent = Extract<Stamped, { type: 'task.done' | 'task.failed' | 'task.paused' | 'task.merged' | 'task.reviewed' | 'task.alert' | 'task.answered' | 'review.priced' }>;
 const TASK_TYPES: ReadonlySet<string> = new Set(['task.done', 'task.failed', 'task.paused', 'task.merged', 'task.reviewed', 'task.alert', 'task.answered', 'review.priced']);
 const isTaskEvent = (e: Stamped): e is TaskEvent => TASK_TYPES.has(e.type);

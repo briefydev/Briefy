@@ -1,4 +1,3 @@
-import { requireGoalParts } from '../memory/goal-parts.js';
 // Save the goal's checked revision and judgment before publishing its persisted outcome.
 import type { EventBus } from '../core/events.js';
 import { parsePlan } from '../core/goal.js';
@@ -12,7 +11,7 @@ import { parseWorkerOutput } from '../workers/report.js';
 import { boundedDiffStat, type EvidenceSection } from './aside-input.js';
 import { DONE_STATES } from './landing.js';
 import { verdictSaid } from './merge-after.js';
-import { completionRevision, completionTidy } from './task-completion.js';
+import { completionRevision } from './task-completion.js';
 import { clean } from './verify.js';
 import { rowSaved } from './row-news.js';
 import type { CompletionRef } from '../core/completion.js';
@@ -122,7 +121,6 @@ export const beforeGoalReport = async (store: Store, row: GoalRow | null, goal: 
   if (row === null) throw new Error('goal disappeared before judgment');
   const parent = accountingParent(store, row.repo ?? '', { goalId: row.id, goalAt: row.at });
   if (!parent.ok) throw parent.error;
-  requireGoalParts(store, row);
   const request = goalRequest(store, row);
   const revision = goal === null ? null : await completionRevision(goal.path);
   if (revision !== null && !revision.ok) throw new Error(revision.error);
@@ -131,7 +129,6 @@ export const beforeGoalReport = async (store: Store, row: GoalRow | null, goal: 
 
 const sameRevision = async (goal: Worktree | null, at: At): Promise<void> => {
   if (goal === null) return;
-  if (!(await completionTidy(goal.path, { mode: 'implement', repo: at.row.repo }))) throw new Error('goal revision changed during judgment');
   const now = await completionRevision(goal.path);
   if (!now.ok) throw new Error(now.error);
   if (now.value.head !== at.revision?.head || now.value.tree !== at.revision.tree) throw new Error('goal revision changed during judgment');

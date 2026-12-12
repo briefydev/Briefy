@@ -238,13 +238,14 @@ describe('the task token budget', () => {
       const head = gitIn(b.repo, ['rev-parse', source.branch]);
       expect(next).toMatchObject({ goalId: null, base: head });
       // Filed is not enough: nothing else starts a row of no goal, so the rest must be started where it is filed.
+      // Its start cuts a checkout from the commit it carries on first, which can pass vitest's 1 s default wait.
       const continuationBranch = await vi.waitFor(() => {
         const starts = seen.filter((e) => e.type === 'task.started' && e.taskId === next.id);
         expect(starts).toHaveLength(1);
         const row = rowOf(b, next.id);
         if (!row?.branch) throw new Error('missing continuation task branch');
         return row.branch;
-      });
+      }, { timeout: 15_000 });
       expect(next.brief).toContain('the rest of it');
       expect(next.brief).toContain('preserve the public interface');
       expect(next.brief).toContain('Carries on task #1');
@@ -350,7 +351,7 @@ describe('the task token budget', () => {
     b.store.addUsage({ taskId: '2', workerId: 'scripted-1', path: 'worker', role: 'builder', input: KILL.maxTaskTokens, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0 });
     const waiter = rowOf(b, '2');
     if (waiter === null) throw new Error('no task 2');
-    goOn({ cut: ['1'], queued: [waiter] }, { store: b.store, bus: b.bus, dial: () => 'full-auto', resume: (id) => b.tasks.resume(id), queue: (id, rank) => runner.resume(id, undefined, rank), updated: [] });
+    goOn({ cut: ['1'], queued: [waiter] }, { store: b.store, bus: b.bus, resume: (id) => b.tasks.resume(id), queue: (id, rank) => runner.resume(id, undefined, rank), updated: [] });
     const briefys = await b.tasks.resume('1', 'the merge queue found src/a.test.ts red', 'briefy');
     const yours = await b.tasks.resume('1');
     const [one, two] = [rowOf(b, '1'), rowOf(b, '2')];

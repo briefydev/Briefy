@@ -273,7 +273,7 @@ describe('verifier gate', () => {
     expect(v.checks.map((c) => c.name)).not.toContain('brief is work');
   });
 
-  it('rejects an uncommitted tree and a failing declared check; accepts a clean green one', async () => {
+  it('rejects an uncommitted tree, notes a red check it only found; accepts a clean green one', async () => {
     const dir = await tempRepo();
     // The checks come from the base commit (M11.3): the repo's package.json is committed, its declaration of
     // "no checks" dropped, and the worker's uncommitted edit is what makes the tree dirty.
@@ -283,8 +283,9 @@ describe('verifier gate', () => {
     await writeFile(join(dir, 'edit.txt'), 'uncommitted');
     const dirty = await verifyWorktree({ jail: unjailed(), cwd: dir, base: '', mode: 'implement', report: report([]) });
     expect(dirty.passed).toBe(false);
-    expect(dirty.checks.map((c) => `${c.name}:${String(c.ok)}`)).toEqual(['committed:false', 'summary:true', 'checks:true', 'test:false']);
-    // Found by its package.json, not declared: the record never says the project asked for it.
+    expect(dirty.checks.map((c) => `${c.name}:${String(c.ok)}`)).toEqual(['committed:false', 'summary:true', 'checks:true', 'test:true']);
+    // Found by its package.json, not declared: the record never says the project asked for it, and its red is a note.
+    expect(dirty.checks.find((c) => c.name === 'test')).toMatchObject({ ok: true, warning: true });
     expect(dirty.checks.find((c) => c.name === 'test')?.declared).toBeUndefined();
     expect(verifierPrompt(dirty)).toContain('- committed: uncommitted');
     await writeFile(join(dir, 'package.json'), JSON.stringify({ name: 'v', scripts: { test: 'node -e "process.exit(0)"' } }));
@@ -324,14 +325,14 @@ describe('verifier gate', () => {
 describe('a project the task created has its own gate (row 11)', () => {
   const bringing = (test: string): Promise<{ readonly dir: string; readonly base: string }> => committedRepo({ 'package.json': JSON.stringify({ name: 'made', scripts: { test } }) });
 
-  it('runs the test script the branch brought when the base declares none, and red refuses the report', async () => {
+  it('runs the test script the branch brought when the base declares none; found, not declared, its red is a note', async () => {
     const { dir, base } = await bringing('node -e "process.exit(1)"');
     const red = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['package.json']) });
-    expect(red.passed).toBe(false);
+    expect(red.passed).toBe(true);
     expect(red.checks.find((c) => c.name === 'checks')).toMatchObject({ ok: true, evidence: '.briefy.json declares no checks · the branch brought test, run as the gate' });
     // Red with no file named and no count printed, it is still a test check by its declaration: the throw-probe's.
     // Found by the branch's package.json, never declared: no mark says the project asked for it.
-    expect(red.checks.find((c) => c.name === 'test')).toMatchObject({ ok: false, tests: true });
+    expect(red.checks.find((c) => c.name === 'test')).toMatchObject({ ok: true, warning: true, tests: true });
     expect(red.checks.find((c) => c.name === 'test')?.declared).toBeUndefined();
     expect(red.checks.find((c) => c.name === 'checks')?.tests).toBeUndefined();
   });
@@ -508,6 +509,11 @@ describe('a gate that ran nothing is ungated, never a plain pass', () => {
   const gatedBy = async (checks: readonly DeclaredCheck[]): Promise<Verification> => workOn(await fixtureRepo({ [DECLARATION]: declarationText(checks) }, 'declared'));
   /** What pytest says, and exits with, when it collected no tests: 5 (measured, pytest 8.4 and 9.1). */
   const COLLECTED_NOTHING = "printf '\\nno tests ran in 0.01s\\n'; exit 5";
+
+  it('never counts what a check wrote into the checkout as uncommitted work', async () => {
+    const v = await gatedBy([{ name: 'build', run: 'mkdir -p .build && echo made > .build/out && touch left.pyc' }]);
+    expect([v.passed, v.checks.find((c) => c.name === 'committed')?.ok]).toEqual([true, true]);
+  });
 
   it('says so on the contract where the gate is empty, and holds the work', async () => {
     const v = await workOn(await tempRepo());

@@ -3,7 +3,7 @@ import { attempt, err, ok, type Result } from '../core/result.js';
 import { hashOf } from '../core/prefix.js';
 import { briefOf, plannedFiles, type Plan, type Planned } from '../core/goal.js';
 import type { PendingEvent, Stamped } from '../core/events.js';
-import { acceptedGoalParts, goalPartEvents, requireGoalParts, saveGoalParts } from '../memory/goal-parts.js';
+import { acceptedGoalParts, goalPartEvents, partsOrRows, saveGoalParts } from '../memory/goal-parts.js';
 import { taskIn, type Store, type TaskRow, type GoalRow } from '../memory/store.js';
 import { goalParent } from '../memory/goal-requirements.js';
 import type { GoalsOptions } from './goals.js';
@@ -81,8 +81,11 @@ const origin = (o: PlanFiling) => o.approval === undefined
   ? { basis: `continuation:${o.continuedFrom ?? ''}`, source: 'continuation' as const }
   : { basis: o.approval.expected, source: 'approval' as const };
 const acceptedText = (task: Planned): string => [task.line, ...(task.carries ?? []), ...(task.rules ?? [])].join('\n\n');
-const retained = (o: PlanFiling, row: GoalRow, plan: Plan, ids: readonly string[]): string => {
-  const prior = o.approval === undefined ? requireGoalParts(o.store, row) : acceptedGoalParts(o.store, row);
+/** The parts kept for a plan; none for the rest of a goal judged from its rows (`partsOrRows`): its tasks are its record. */
+const retained = (o: PlanFiling, row: GoalRow, plan: Plan, ids: readonly string[]): string | null => {
+  const read = o.approval === undefined ? partsOrRows(o.store, row) : { parts: acceptedGoalParts(o.store, row), unread: '' };
+  if (read.unread !== '') return null;
+  const prior = read.parts;
   const parent = goalParent(o.store, row);
   if (parent === null) throw new Error('the accepted plan has no original request parent');
   const text = o.approval?.accepted ?? plan;
@@ -106,7 +109,8 @@ const link = (o: PlanFiling, at: Links): void => {
   });
 };
 const continuationCurrent = (o: PlanFiling, row: GoalRow): void => {
-  const prior = requireGoalParts(o.store, row), source = o.continuedFrom;
+  const { parts: prior, unread } = partsOrRows(o.store, row), source = o.continuedFrom;
+  if (unread !== '') return;
   if (source === undefined || !prior.some((entry) => entry.value.parts.some((part) => `${part.task.id}@${String(part.task.at)}` === source))) throw new Error('the continuation has no accepted source part');
   const sourcePart = prior.flatMap((entry) => entry.value.parts).find((part) => `${part.task.id}@${String(part.task.at)}` === source);
   const live = sourcePart === undefined ? undefined : taskIn(o.store, sourcePart.task.id);

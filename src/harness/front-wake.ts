@@ -150,7 +150,7 @@ const taskLine = (e: Stamped, gates: Gates, goalOf: GoalOf, liftOf: LiftOf): str
   if (e.type === 'task.paused') return e.why === BY_YOU ? null : `task #${e.taskId} ${pausedLine(e.why, liftSaid(e.lift))}`;
   if (e.type === 'task.merged') return mergedLine(e);
   if (e.type === 'task.reviewed') return reviewedLine(e);
-  if (e.type === 'task.review-accepted') return `owner accepted ${mustFixLine(e.findings.length)} on #${e.taskId}; follow-up tasks ${e.followups} — the review findings remain open there`;
+  if (e.type === 'task.review-accepted') return e.noted === undefined ? `owner accepted ${mustFixLine(e.findings.length)} on #${e.taskId}; follow-up tasks ${e.followups} — the review findings remain open there` : `#${e.taskId}: ${e.noted}`;
   return e.type === 'task.alert' ? alertLine(e) : null;
 };
 

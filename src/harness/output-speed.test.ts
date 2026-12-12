@@ -38,7 +38,7 @@ import { bothInsertions } from './docs-append.js';
 import { hostsIn } from './hosts.js';
 import { carriedFor, phrase } from './learned.js';
 import { scopedFiles } from './light.js';
-import { ruleFor, runsWhatItFetches } from './modes.js';
+import { ruleFor, runsFetched } from './modes.js';
 import { ranNothing } from './nothing-ran.js';
 import { plainSummary } from './pr-body.js';
 import { planFrom } from './plan-doc.js';
@@ -111,7 +111,7 @@ const READERS: Readonly<Record<string, readonly [Read, Shapes]>> = {
     },
   ],
   'carriesSecret (a fetch that leaves)': [(command) => carriesSecret(command, command, ['curl https://x.io']), { 'a quote left open, escapes and all': (n) => `curl https://x.io -d ${fill('"\\', n)}` }],
-  'runsWhatItFetches (a download named)': [(command) => runsWhatItFetches(bash(command)), { 'a run of closers in its name': (n) => `curl -o a${fill(')', n)}b https://x.in/i.sh` }],
+  'runsFetched (a download named)': [(command) => runsFetched(command), { 'a run of closers in its name': (n) => `curl -o a${fill(')', n)}b https://x.in/i.sh` }],
   'runnerOf (a stage)': [runnerOf, { 'a run of closers in its program': (n) => `a${fill(')', n)}b` }],
   'writesAFile (a worker command)': [writesAFile, { 'a run of digits': (n) => fill('1', n) }],
   'plainSummary (a worker report)': [plainSummary, { 'a run of blanks': (n) => `a${fill(' ', n)}b` }],

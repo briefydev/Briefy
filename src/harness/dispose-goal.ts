@@ -111,6 +111,7 @@ const goalRow = (store: Store, goalId: string): GoalRow | undefined => goalIn(st
  *  `/merge` (the sixth walk, 2026-11-29: "goal g1 done … /merge g1 lands it", then "not taken — …" for the same step). */
 const holdGoal = (o: Pick<GoalDeps, 'store' | 'bus'>, row: { readonly id: string; readonly summary: string }, why: string, news = true): void => {
   const said = `${NOT_TAKEN}${why}`;
+  if (row.summary.endsWith(said)) return; // a merge made again and held the same way is no news
   const reported = withoutRepoWait(row.summary);
   const base = reported ?? row.summary;
   if (reported === null || why.startsWith(REPO_WAIT)) o.store.updateGoal(row.id, { summary: base === '' ? said : `${base} · ${said}` });
@@ -158,7 +159,7 @@ const heldGoal = (o: Pick<GoalDeps, 'store' | 'bus' | 'profile' | 'shadowed'>, r
 /** A goal whose run is over, whatever its own branch made of it. */
 const ENDED: ReadonlySet<string> = new Set(['done', 'failed']);
 
-export const goalDisposition = (o: GoalDeps): { readonly stop: () => void } => {
+export const goalDisposition = (o: GoalDeps): { readonly stop: () => void; /** Judged again: a merge your unsaved changes held (`disposition.ts merge`). */ readonly again: (goalId: string) => void } => {
   const decide = async (e: { readonly goalId: string; readonly failed: number }): Promise<void> => {
     const row = goalRow(o.store, e.goalId);
     if (row === undefined) return;
@@ -224,5 +225,6 @@ export const goalDisposition = (o: GoalDeps): { readonly stop: () => void } => {
   });
   return {
     stop: () => { unheard(); unsubscribe(); },
+    again: (goalId) => { judged({ goalId, failed: 0 }); },
   };
 };

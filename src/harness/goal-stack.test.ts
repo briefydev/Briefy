@@ -23,7 +23,7 @@ import { waitsOn } from './goal-block.js';
 import { KILL } from '../core/budgets.js';
 import { goOnWithout } from '../core/words.js';
 import { ownerPaused } from './park.js';
-import { approveGoal, approvedGoalDone } from './accepted-goal-fixture.js';
+import { approveGoal, approvedGoalDone, startedAre } from './accepted-goal-fixture.js';
 import { createBus } from '../core/events.js';
 
 const GOAL_BRANCH = 'goal/add-coupon-engine';
@@ -216,17 +216,14 @@ describe('a goal awaiting a task whose checks refused it', () => {
         expect.soft(feed.lines.filter((line) => line.kind === 'pair' && line.key.startsWith('resumed:g1:'))).toMatchObject([{ verb: 'g1', subject: 'resumed' }]);
       }
       expect.soft(h.seen.filter((e) => e.type === 'goal.resumed')).toMatchObject([{ goalId: 'g1' }]);
-      await vi.waitFor(() => {
-        expect(s.started.map((r) => r.taskId)).toEqual(trigger === 'resume' ? [queued] : [queued, joined]);
-      });
+      // Joined, the goal runs on without the refused task: what waited on it starts too, told so.
+      await startedAre(s, trigger === 'resume' ? [queued] : [queued, dependent, joined]);
       if (trigger === 'resume') {
         // The resumed task is already owned by its runner, and its result still gates its dependent.
         expect(taskIn(h.store, dependent)).toMatchObject({ state: 'queued', lastAction: `after #${refused}` });
         expect(walked.looks).toBe(0);
         reportDone(h, refused);
-        await vi.waitFor(() => {
-          expect(s.started.map((r) => r.taskId)).toEqual([queued, dependent]);
-        });
+        await startedAre(s, [queued, dependent]);
       }
     } finally {
       s.goals.stop();
@@ -273,7 +270,7 @@ describe('a goal awaiting a task whose checks refused it', () => {
       pending.resolve({ brief: '', refused: 'the compile was closed', closed: true });
       expect(await resumed).toEqual(err('the compile was closed'));
       expect(taskIn(h.store, refused)).toMatchObject({ state: 'queued', workerId: null });
-      await vi.waitFor(() => { expect(s.started.map((r) => r.taskId)).toEqual([queued, refused]); });
+      await startedAre(s, [queued, refused]);
       expect(runner.running(refused)).toBe(false);
       expect(taskIn(h.store, dependent)).toMatchObject({ state: 'queued', lastAction: `after #${refused}` });
       expect(acquire).not.toHaveBeenCalled();

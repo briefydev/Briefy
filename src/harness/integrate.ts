@@ -39,8 +39,10 @@ const unmerged = async (goal: Worktree): Promise<readonly string[]> => {
   return listed.ok ? listed.value.split('\n').filter((p) => p !== '') : [];
 };
 
+/** Tracked changes only. Files the checks left behind (a `.build/`, a cache) are nobody's work: git's own merge refuses
+ *  only where landing would overwrite one (owner, 2026-12-05: Briefy's own leftovers never hold work). */
 const dirty = async (goal: Worktree): Promise<boolean> => {
-  const status = await inGoal(goal, ['status', '--porcelain']);
+  const status = await inGoal(goal, ['status', '--porcelain', '--untracked-files=no']);
   return status.ok && status.value.trim() !== '';
 };
 

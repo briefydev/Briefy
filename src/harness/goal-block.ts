@@ -55,8 +55,13 @@ export const turnsOf = (rows: readonly TaskRow[], row: TaskRow): readonly string
 const sharesStalled = (turns: readonly string[], dep: TaskRow, stateOf: (row: TaskRow) => string): boolean =>
   turns.includes(dep.id) && (FAILED_STATES.has(stateOf(dep)) || stateOf(dep) === 'paused');
 
-/** A dependent that cannot start because what it waits on failed: blocked on its row, and said paused behind it — and out
- *  of the crew at once where what it waits on is gone from the board, removed or stopped by you (`crew.ts`). */
+/** What holds a dependent: a predecessor the day's ceiling holds (money), one you stopped or removed, or one blocked
+ *  behind either. One that failed on its own holds nothing: the dependent starts without it (`goal-waits.ts MISSED`). */
+export const heldBy = (deps: readonly TaskRow[], stateOf: (row: TaskRow) => string): readonly TaskRow[] =>
+  deps.filter((d) => heldToday(d, stateOf) || stateOf(d) === 'blocked' || outOfCrew({ ...d, state: stateOf(d) }));
+
+/** A dependent that cannot start because what it waits on is held: blocked on its row, and said paused behind it — and
+ *  out of the crew at once where what it waits on is gone from the board, removed or stopped by you (`crew.ts`). */
 export const blockBehind = (o: { readonly store: Pick<Store, 'updateTask'>; readonly bus: EventBus }, row: TaskRow, on: readonly TaskRow[], why: string): void => {
   const which = on.map((d) => `#${d.id}`).join(', ');
   if (!rowSaved(o.bus, row.id, o.store.updateTask(row.id, { state: 'blocked', fromStates: ['queued', 'blocked'], summary: `blocked: ${which} ${why}` }))) return;
@@ -384,15 +389,15 @@ export const createGoalConflicts = (o: Options): GoalConflicts => {
   };
 };
 
-/** The rows `doneId` finishing frees: blocked, waiting on it or on the task it carries on, and no other predecessor still failed or held today —
- *  but one only a shared file made it wait on, which holds nothing once stopped (S264, `sharesStalled`). */
+/** The rows `doneId` finishing frees: blocked, waiting on it or on the task it carries on, and no other predecessor still
+ *  holding it (`heldBy`) — but one only a shared file made it wait on, which holds nothing once stopped (S264, `sharesStalled`). */
 export const unblockable = (rows: readonly TaskRow[], doneId: string, stateOf: (row: TaskRow) => string): readonly TaskRow[] => {
   const byId = new Map(rows.map((r) => [r.id, r] as const));
-  const failed = (id: string): boolean => {
+  const holds = (id: string): boolean => {
     const row = byId.get(id);
-    return row === undefined || FAILED_STATES.has(stateOf(row)) || heldToday(row, stateOf);
+    return row === undefined || heldBy([row], stateOf).length > 0;
   };
-  return rows.filter((r) => r.state === 'blocked' && waitsThrough(rows, idsOf(r.dependsOn)).includes(doneId) && !resultsOf(rows, r).some(failed));
+  return rows.filter((r) => r.state === 'blocked' && waitsThrough(rows, idsOf(r.dependsOn)).includes(doneId) && !resultsOf(rows, r).some(holds));
 };
 
 type Unblock = {

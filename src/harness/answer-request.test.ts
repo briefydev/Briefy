@@ -72,7 +72,7 @@ describe('rejoining an original goal answer', () => {
     const { found, run } = carried(store, bus, 'original plan evidence', at);
     const asked = answerInWorker({ store, bus, runner: { run } })('newly assembled plan evidence', at);
     const pin = vi.fn<Assign['pin']>().mockReturnValue(ok('pinned'));
-    goOn(found, { store, bus, dial: () => 'manual', updated: [], resume: () => Promise.resolve(), ...queueAfterRestart({ runner: { run, resume: vi.fn() }, assign: { rank: () => [{ adapter: 'codex-native', model: 'gpt-6-mini' }], pin }, offers: () => [{ id: 'codex-native', models: [{ model: 'gpt-6', efforts: [] }, { model: 'gpt-6-mini', efforts: [] }] }] }, { store, bus }) });
+    goOn(found, { store, bus, updated: [], resume: () => Promise.resolve(), ...queueAfterRestart({ runner: { run, resume: vi.fn() }, assign: { rank: () => [{ adapter: 'codex-native', model: 'gpt-6-mini' }], pin }, offers: () => [{ id: 'codex-native', models: [{ model: 'gpt-6', efforts: [] }, { model: 'gpt-6-mini', efforts: [] }] }] }, { store, bus }) });
     expect(pin.mock.calls).toEqual([]);
     expect(run.mock.calls).toEqual([['1', expect.stringContaining('original plan evidence\n\nRead only the code'), 'investigate', { answer: true, taskAt: found.queued[0]?.at, from: 'goal-tip' }]]);
     const report = emptyReport({ notes: '{"plan":[]}' });
@@ -93,7 +93,7 @@ describe('rejoining an original goal answer', () => {
       { role: 'reviewer', model: 'codex-native:gpt-6-sol', by: 'chosen for this role', why: '' },
     ];
     const offers = () => [{ id: 'codex-native' as const, models: ['gpt-6-luna', 'gpt-6-astra', 'gpt-6.1-sol', 'gpt-6-sol'].map((model) => ({ model, efforts: [] })) }];
-    goOn(found, { store, bus, dial: () => 'manual', updated: [], resume: () => Promise.resolve(), ...queueAfterRestart({ runner: { run, resume: vi.fn() }, assign: { rank: () => [{ adapter: 'codex-native', model: 'gpt-6-sol' }], pin, roles }, offers }, { store, bus }) });
+    goOn(found, { store, bus, updated: [], resume: () => Promise.resolve(), ...queueAfterRestart({ runner: { run, resume: vi.fn() }, assign: { rank: () => [{ adapter: 'codex-native', model: 'gpt-6-sol' }], pin, roles }, offers }, { store, bus }) });
     const lastAction = 'codex-native:gpt-6-sol — configured reviewer; no writer used this model';
     await vi.waitFor(() => { expect(run).toHaveBeenCalledTimes(1); });
     expect(pin.mock.calls).toEqual([['1', 'codex-native:gpt-6-sol']]);

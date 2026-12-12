@@ -11,7 +11,7 @@ import { goalOf, partsFinished, partsUnfinished } from './accepted-goal-fixture.
 import { goalApprovalBasis, filePlanTasks, taskContinuationBasis } from './goal-plan-filing.js';
 import { fileGoalAddition } from './goal-part-addition.js';
 import { fakeDone, fakeGoalDone } from './completion-fixture.js';
-import { acceptedGoalParts, requireGoalParts } from '../memory/goal-parts.js';
+import { acceptedGoalParts, LEGACY_PARTS, requireGoalParts } from '../memory/goal-parts.js';
 import { requireCompletedGoalParts } from '../memory/goal-parts-completion.js';
 import { goalRequirements, taskGoalRequirements } from '../memory/goal-requirements.js';
 import { dispatchRequest } from './task-completion.js';
@@ -391,10 +391,11 @@ describe('immutable accepted goal parts', () => {
     } finally { f.store.close(); }
   });
 
-  it('holds unknown legacy acceptance rather than rebuilding it from a mutable current plan', () => {
+  // Owner, 2026-12-05: never held for its parts — judged from its tasks as they are, and never done on none.
+  it('judges a legacy goal from its tasks rather than a mutable current plan, never done with none', () => {
     const f = fixture();
     try {
-      expect(() => requireGoalParts(f.store, goal(f.store, f.id))).toThrow('history is unknown');
+      expect(() => requireGoalParts(f.store, goal(f.store, f.id))).toThrow(LEGACY_PARTS);
       expect(fakeGoalDone(f.store, f.id, 'the current plan is empty').ok).toBe(false);
       expect(f.store.goalTasks(f.id)).toEqual(ok([]));
     } finally { f.store.close(); }

@@ -50,7 +50,7 @@ import { GOAL_TESTS_COVERED, SUBSET_NOTE } from './verify-scope.js';
 afterEach(() => { vi.restoreAllMocks(); });
 
 const OWNER = 'Keep the answer window at five seconds.\nDone when: a regression test pins ANSWER_MS at 5000, and test, lint and typecheck pass with a clear review.';
-const RETRY = ' — /recheck g1 to judge completion again';
+const NOT_MET = 'the judge found it not met: ', UNJUDGED = 'Goal completion could not be judged: ';
 
 type Check = { readonly name: string; readonly ok: boolean; readonly evidence: string; readonly rule: string; readonly ungated?: true };
 const passed = (name: string, evidence = ''): Check => ({ name, ok: true, evidence, rule: '' });
@@ -164,10 +164,11 @@ const joining = (join?: (goalId: string, brief: string) => Result<string, string
 const judged = async (h: TestHarness, answer: string, failed = 0, o: { readonly store?: TestHarness['store']; readonly goal?: Worktree; readonly word?: OwnCallsWord; readonly judge?: Once; readonly verdict?: { readonly text: string }; readonly join?: (goalId: string, brief: string) => Result<string, string> } = {}) => {
   const ask = vi.fn<Once>().mockImplementation(o.judge ?? (() => Promise.resolve(ok(answer))));
   const { run, worker } = workerReplies(h, [answer]);
-  const rows = h.store.goalTasks('g1');
-  const state = await goalCompletion({ store: o.store ?? h.store, bus: h.bus, ownCalls: () => ownCallsInWorkers({ ownCalls: { '/repo': o.word ?? 'off' } }, '/repo'), worker, rungs: () => [{ name: 'scripted:judge', ask }], rows: rows.ok ? rows.value : [], failed, verdict: o.verdict ?? null, ...joining(o.join) }, goalIn(h.store, 'g1') ?? null, o.goal ?? null);
+  const rows = h.store.goalTasks('g1'), notes: string[] = [];
+  const state = await goalCompletion({ store: o.store ?? h.store, bus: h.bus, ownCalls: () => ownCallsInWorkers({ ownCalls: { '/repo': o.word ?? 'off' } }, '/repo'), worker, rungs: () => [{ name: 'scripted:judge', ask }], rows: rows.ok ? rows.value : [], failed, verdict: o.verdict ?? null, ...joining(o.join), judged: (a) => { if (a.verdict === 'noted') notes.push(a.gap); } }, goalIn(h.store, 'g1') ?? null, o.goal ?? null);
   const prompt = [...ask.mock.calls.map(([text]) => text), ...run.mock.calls.map(([, text]) => text)].at(0) ?? '';
-  return { state, ask, run, prompt };
+  // What the judge said where it did not find the goal met, or could not answer: the goal's note, never a wait.
+  return { state, ask, run, prompt, note: notes.join('') };
 };
 
 const MET = '{"verdict":"met","gap":"A regression pins ANSWER_MS and every check passed."}';
@@ -217,8 +218,8 @@ const evidenceGoal = async (shape: string, goal: Worktree) => {
     return Promise.resolve(ok(mayJudge && hasCount ? MET : JSON.stringify({ verdict: 'not met', gap: mayJudge ? gap : 'Branch evidence was omitted.' })));
   };
   const result = await judged(h, MET, 0, { goal, judge });
-  expect(result.state).toBe(shape === 'large-gap' ? 'awaiting' : 'done');
-  if (shape === 'large-gap') expect([goalIn(h.store, 'g1')?.summary, waited(h)]).toEqual([`${gap}${RETRY}`, [`${gap}${RETRY}`]]);
+  expect([result.state, waited(h)]).toEqual(['done', []]);
+  if (shape === 'large-gap') expect(result.note).toBe(`${NOT_MET}${gap}`);
   return { ...result, work };
 };
 
@@ -321,11 +322,12 @@ describe('browser-only goal completion', () => {
     expect(publicationEvidence(s.h.store, s.id, s.goal.base)).toMatchObject({ ok: false, error: { message: 'this browser goal produced a report and has no code artifact to publish' } });
   });
 
-  it('holds an unfinished browser part even when its checkout is clean and its judge says met', async () => {
+  it('ends an unfinished browser part failed, said so, even when its checkout is clean and its judge says met', async () => {
     const s = await browserGoal();
     const checks = await s.check();
     expect(checks.passed).toBe(true);
-    expect((await judged(s.h, MET, 0, { goal: s.goal, verdict: checks })).state).toBe('awaiting');
+    const ended = await judged(s.h, MET, 0, { goal: s.goal, verdict: checks });
+    expect([ended.state, ended.note.startsWith(UNJUDGED), waited(s.h)]).toEqual(['failed', true, []]);
   });
 
   it('rejects both an uncommitted edit and an unexpected commit in a browser checkout', async () => {
@@ -750,12 +752,11 @@ describe('the goal judge', () => {
       `Tasks — landed facts and full open, failed or unlanded evidence:\nLanded tasks (1):\n#${fix} done, landed · checks: none stored · reviews: none stored\n\nOpen, failed or unlanded tasks:\n#${work} done: ANSWER_MS kept · checks passed: test ✓ (tests: 20 passed) · lint ✓ · typecheck ✓ · review #${review}: 1 blocking → fix #${fix} done, landed: resolved · clean review via fix #${fix}: one-call review: clear (0 blocking) · one-call review: clear (0 blocking)\n\nReviews (they read the parts above and never land; not parts of the goal):\n#${review} review of #${work}, done: one must-fix`,
     ].join('\n\n'));
 
-    // Evidence does not decide for the judge: an unmet Done when still waits with its gap, and a failed task still fails.
+    // Evidence does not decide for the judge: an unmet Done when is said as the goal's note, and a failed task still fails.
     const gap = 'Nothing shows ANSWER_MS stayed 5000.';
     h.store.updateGoal('g1', { state: 'running' });
     const unmet = await judged(h, JSON.stringify({ verdict: 'not met', gap }), 0, { word });
-    expect([unmet.state, goalIn(h.store, 'g1')?.summary]).toEqual(['awaiting', `${gap}${RETRY}`]);
-    expect(waited(h)).toEqual([`${gap}${RETRY}`]);
+    expect([unmet.state, unmet.note, waited(h)]).toEqual(['done', `${NOT_MET}${gap}`, []]);
     const failed = await judged(h, '{"verdict":"met","gap":"unused"}', 1, { word });
     expect([failed.state, failed.ask.mock.calls.length, failed.run.mock.calls.length]).toEqual(['failed', 0, 0]);
   });
@@ -814,12 +815,12 @@ describe('the goal judge', () => {
 
   it.each([
     { verdict: 'met', gap: 'The requirements hold.', state: 'done', reason: '' },
-    { verdict: 'not met', gap: 'The requested regression is missing.', state: 'awaiting', reason: 'The requested regression is missing.' },
-    { verdict: 'malformed', gap: 'Unusable verdict.', state: 'awaiting', reason: 'Goal completion could not be judged: the reviewer did not answer met or not met with a gap' },
+    { verdict: 'not met', gap: 'The requested regression is missing.', state: 'done', reason: `${NOT_MET}The requested regression is missing.` },
+    { verdict: 'malformed', gap: 'Unusable verdict.', state: 'done', reason: `${UNJUDGED}the reviewer did not answer met or not met with a gap` },
     // Changed on purpose (2026-10-28): a gap is owed only where the goal is not met. g162's and g164's judges answered
     // met with an empty gap, it was refused as no answer, and each goal waited on a person's /recheck.
     { verdict: 'met', gap: ' ', state: 'done', reason: '' },
-    { verdict: 'not met', gap: ' ', state: 'awaiting', reason: 'Goal completion could not be judged: the reviewer did not answer met or not met with a gap' },
+    { verdict: 'not met', gap: ' ', state: 'done', reason: `${UNJUDGED}the reviewer did not answer met or not met with a gap` },
   ])('reads the goal branch in a review worker and validates $verdict / "$gap"', async ({ verdict, gap, state, reason }) => {
     const { h, work, fix } = g143();
     h.store.updateTask(work, { adapter: 'codex', model: 'writer' });
@@ -834,32 +835,27 @@ describe('the goal judge', () => {
     expect(result.run.mock.calls[0]?.slice(2)).toEqual(['review', { answer: true, taskAt: child.at, from: 'goal-tip', against: 'codex:fixer' }]);
     const prompt = result.run.mock.calls[0]?.[1] ?? '';
     for (const words of [OWNER, 'Pin ANSWER_MS at 5000', '1\t1\tsrc/answer.ts', 'git diff fork..goal-tip', 'checks passed: test ✓ (tests: 20 passed)', `fix #${fix} done, landed: resolved`]) expect(prompt).toContain(words);
-    expect(result.state).toBe(state);
-    if (state === 'awaiting') expect(goalIn(h.store, 'g1')?.summary).toBe(`${reason}${RETRY}`);
+    expect([result.state, result.note, waited(h)]).toEqual([state, reason, []]);
   });
 
   // The owner, 2026-10-28 ("yes, when a task can"): g165 waited on a person for a nit one task could split.
-  it('closes a gap one task can close on the goal itself, two rounds at most, and waits where no task can', async () => {
+  it('closes a gap one task can close on the goal itself, once, then says the judge’s word as a note', async () => {
     const { h, joined, join } = gapJoining();
     const gap = 'Finding 8 is unaddressed: the joined statements at src/harness/tasks.ts:405 remain.';
     const task = 'Split the joined statements at src/harness/tasks.ts:405, one per line';
-    for (const round of [1, 2]) {
-      expect((await judged(h, JSON.stringify({ verdict: 'not met', gap, task }), 0, { join })).state).toBe('awaiting');
-      expect([joined.length, goalIn(h.store, 'g1')?.state, waited(h)]).toEqual([round, 'running', []]);
-    }
-    expect(joined[0]).toBe(`Close what the goal judge found unmet (round 1 of 2): ${gap}\n${task}`);
-    await judged(h, JSON.stringify({ verdict: 'not met', gap, task }), 0, { join });
-    expect([joined.length, goalIn(h.store, 'g1')?.summary]).toEqual([2, `${gap}${RETRY}`]);
-    h.store.updateGoal('g1', { state: 'running' });
+    expect((await judged(h, JSON.stringify({ verdict: 'not met', gap, task }), 0, { join })).state).toBe('awaiting');
+    expect([joined.length, goalIn(h.store, 'g1')?.state, waited(h)]).toEqual([1, 'running', []]);
+    expect(joined[0]).toBe(`Close what the goal judge found unmet (round 1 of 1): ${gap}\n${task}`);
+    const after = await judged(h, JSON.stringify({ verdict: 'not met', gap, task }), 0, { join });
+    expect([joined.length, after.state, after.note, waited(h)]).toEqual([1, 'done', `${NOT_MET}${gap}`, []]);
     const past = 'The goal asked for one round and the repair took several.';
-    await judged(h, JSON.stringify({ verdict: 'not met', gap: past, task: '' }), 0, { join });
-    expect([joined.length, goalIn(h.store, 'g1')?.summary]).toEqual([2, `${past}${RETRY}`]);
+    const none = await judged(h, JSON.stringify({ verdict: 'not met', gap: past, task: '' }), 0, { join });
+    expect([joined.length, none.state, none.note]).toEqual([1, 'done', `${NOT_MET}${past}`]);
   });
 
   // 2026-10-30: the judge named one gap a run, so g165 spent a run on each of a lint nit, a test cause and open reviews
   // and was carried over after hours. Every gap comes in one answer, one task closes the whole list, and the next
-  // judgment reads what was named — the tasks filed and the gaps a /recheck reopened it on — so it re-raises only what is
-  // still open.
+  // judgment reads the tasks filed, so it re-raises only what is still open.
   it('lists every gap at once, files one task from the whole list, and shows them to the next judgment', async () => {
     const { h, joined, join } = gapJoining();
     const lint = { gap: 'Lint reports a joined statement at src/harness/tasks.ts:405.', task: 'Split the joined statement at src/harness/tasks.ts:405' };
@@ -867,17 +863,12 @@ describe('the goal judge', () => {
     const past = { gap: 'The goal asked for one round and the repair took several.', task: '' };
     expect((await judged(h, JSON.stringify({ verdict: 'not met', gaps: [lint, cause, past] }), 0, { join })).state).toBe('awaiting');
     // Every gap on the first line, a task line only for what code can close: the next judgment reads them all from it.
-    const brief = `Close what the goal judge found unmet (round 1 of 2): 1. ${lint.gap} 2. ${cause.gap} 3. ${past.gap}\n${lint.task}\n${cause.task}`;
+    const brief = `Close what the goal judge found unmet (round 1 of 1): 1. ${lint.gap} 2. ${cause.gap} 3. ${past.gap}\n${lint.task}\n${cause.task}`;
     expect(joined).toEqual([brief]);
     expect(h.seen.flatMap((e) => (e.type === 'task.alert' ? [e.detail] : []))).toContain(`the judge found it not met — 1. ${lint.gap} 2. ${cause.gap} 3. ${past.gap} → implement #9 on goal g1`);
     const again = await judged(h, JSON.stringify({ verdict: 'not met', gaps: [past] }), 0, { join });
     expect(again.prompt).toContain(`Gaps earlier judgments of this goal named:\n${brief}`);
-    expect([joined.length, goalIn(h.store, 'g1')?.summary]).toEqual([1, `${past.gap}${RETRY}`]);
-    // A /recheck reopens the waiting goal with its summary kept: the gaps it waited on reach the next judgment too.
-    h.store.updateGoal('g1', { state: 'running' });
-    const rechecked = await judged(h, JSON.stringify({ verdict: 'not met', gaps: [lint, cause, past] }), 0);
-    expect(rechecked.prompt).toContain(`Gaps earlier judgments of this goal named:\n${brief}\n${past.gap}`);
-    expect(goalIn(h.store, 'g1')?.summary).toBe(`1. ${lint.gap} 2. ${cause.gap} 3. ${past.gap}${RETRY}`);
+    expect([joined.length, again.state, again.note]).toEqual([1, 'done', `${NOT_MET}${past.gap}`]);
   });
 
   it.each(['off', 'on'] as const)('honors the reviewer model and retains its worker selection after completion, own calls %s', async (word) => {
@@ -925,7 +916,7 @@ describe('the goal judge', () => {
   it('joins one task on the goal for a gap a code change can close', async () => {
     const { h, joined, join } = gapJoining();
     await judged(h, JSON.stringify({ verdict: 'not met', gap: 'Regression absent.', task: 'Add the regression.' }), 0, { join });
-    expect(joined).toEqual(['Close what the goal judge found unmet (round 1 of 2): Regression absent.\nAdd the regression.']);
+    expect(joined).toEqual(['Close what the goal judge found unmet (round 1 of 1): Regression absent.\nAdd the regression.']);
     expect(goalIn(h.store, 'g1')?.state).toBe('running');
   });
 
@@ -1025,18 +1016,17 @@ describe('the goal judge', () => {
       expect([result.state, result.ask.mock.calls.length, waited(h)]).toEqual(['done', 1, []]);
       expect(result.prompt).toContain(source === 'empty diff' ? 'Goal branch diff stat:\n(no changes)' : 'Goal branch diff stat:\n 1 fichier modifié, 1 insertion(+)\n1\t0\tfichier.ts');
     } else {
-      const message = `Goal completion could not be judged: ${reason}${RETRY}`;
-      expect([result.state, result.ask.mock.calls.length, goalIn(h.store, 'g1')?.summary, waited(h)]).toEqual(['awaiting', 0, message, [message]]);
+      // Unread tasks prove none of its planned parts either: it ends failed, said, never done on nothing.
+      expect([result.state, result.ask.mock.calls.length, result.note, waited(h)]).toEqual([source === 'tasks' ? 'failed' : 'done', 0, `${UNJUDGED}${reason}`, []]);
     }
   });
 
   it.each([{ groups: 1, budget: 8000 }, { groups: 12, budget: 32_000 }])('keeps owner words whole and reports the $budget-token limit with $groups work/review/fix groups', async ({ groups, budget }) => {
     const { h } = g143({ owner: `${OWNER}\n${'Keep it. '.repeat(Math.ceil(budget * CHARS_PER_TOKEN / 9))}`, pieces: Array.from({ length: groups }, () => 'ANSWER_MS kept') });
     const over = await judged(h, MET);
-    expect([over.state, over.ask.mock.calls.length]).toEqual(['awaiting', 0]);
-    const said = new RegExp(`^Goal completion could not be judged: the aside's decision inputs are ~\\d+ tokens, over its budget of ${String(budget)}, and none of them is cut to fit: rules ~\\d+, goal ~\\d+, owner ~\\d+, requirements ~\\d+, diff ~\\d+, tasks ~\\d+${RETRY}$`, 'u');
-    expect(goalIn(h.store, 'g1')?.summary).toMatch(said);
-    expect(waited(h)).toHaveLength(1);
+    expect([over.state, over.ask.mock.calls.length, waited(h)]).toEqual(['done', 0, []]);
+    const said = new RegExp(`^Goal completion could not be judged: the aside's decision inputs are ~\\d+ tokens, over its budget of ${String(budget)}, and none of them is cut to fit: rules ~\\d+, goal ~\\d+, owner ~\\d+, requirements ~\\d+, diff ~\\d+, tasks ~\\d+$`, 'u');
+    expect(over.note).toMatch(said);
   });
 
   it('judges six tasks sharing many changed test names without spending the mandatory task budget on copies', async () => {
@@ -1099,9 +1089,8 @@ describe('the goal judge', () => {
     const records = Array.from({ length: 120 }, (_, i) => commitRecord(`Commit ${String(i)}`, ['src/answer.ts'], `hash${String(i)}`)).join('');
     branchFixture(records, '', stat);
     const result = await judged(h, MET, 0, { goal: STAND_IN_GOAL });
-    expect([result.state, result.ask.mock.calls.length]).toEqual(['awaiting', 0]);
-    expect(goalIn(h.store, 'g1')?.summary).toContain('size-cut provenance');
-    expect(waited(h)).toEqual([goalIn(h.store, 'g1')?.summary]);
+    expect([result.state, result.ask.mock.calls.length, waited(h)]).toEqual(['done', 0, []]);
+    expect(result.note).toContain('size-cut provenance');
   });
 
   // The review of #1546: a goal of many tasks went over the judge's budget and waited for ever. Each task carries what

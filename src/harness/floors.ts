@@ -244,9 +244,6 @@ const readable = (secret: string): string => (targetsOf(secret).includes(secret)
 /** The line a host is read from: the sentence the card would draw, and the fields the call names its subject with. */
 const lineOf = (req: Named): string => `${asRun(req.what)} ${textOf(req)}`;
 
-/** The first host this call addresses, or `''`: whose server a fetched program comes from. */
-export const hostIn = (req: Named): string => hostsIn(lineOf(req))[0] ?? '';
-
 /** **The host a rule would still have to name** for this call to go: the first one no permit covers, `''` when the
  *  call names no host, and `null` when it names hosts and every one is permitted. Every one, because a line carries
  *  more than one (R20 review, round 2): a permitted `Origin: https://api.stripe.com` beside a POST to

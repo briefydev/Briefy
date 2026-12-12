@@ -456,13 +456,30 @@ describe('correction authority across supervised runs', () => {
     });
   });
 
+  // Owner, 2026-12-05: one retry with the reason, never a hold on Briefy's own first error. A save of the counters that
+  // fails once (a locked store) is made again; only a second failure pauses the task, with the store's error.
+  it('makes a failed save of its counters once more, and pauses only when that fails too', async () => {
+    await withRetryTask('read the task', 'investigate', async (h) => {
+      await withRetryOwner(h.store, '1', (l) => {
+        const keep = h.store.keepTaskRetries.bind(h.store), locked = err(new Error('database is locked'));
+        const save = vi.spyOn(h.store, 'keepTaskRetries').mockReturnValueOnce(locked).mockImplementation(keep);
+        keepRefusals(h, { taskId: '1' }, l, { refused: 'failure', status: 'failed' });
+        expect([save.mock.calls.length, loadedRefusals(h, '1').refused]).toEqual([2, 'failure']);
+        save.mockReturnValue(locked);
+        expect(() => { keepRefusals(h, { taskId: '1' }, l, { refused: 'again' }); }).toThrow('database is locked');
+        save.mockRestore();
+      });
+    });
+  });
+
   it('never starts a correction when its later charge fails, including a real new runner', async () => {
     const { h, inputs, options, runner } = startupHarness();
     const keep = h.store.keepTaskRetries.bind(h.store);
     const save = vi.spyOn(h.store, 'keepTaskRetries').mockImplementationOnce(keep).mockReturnValue(err(new Error('correction save failed')));
     try {
       await refusedStartup(runner, inputs, 1);
-      expect(save).toHaveBeenCalledTimes(2);
+      // The failed charge is made once more before the correction is refused (`retry-limits.ts twice`).
+      expect(save).toHaveBeenCalledTimes(3);
       save.mockRestore();
       const pending = h.store.taskRetries('1');
       if (!pending.ok) throw pending.error;

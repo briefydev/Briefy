@@ -14,7 +14,6 @@
 // review as it stood before the dial — a review session — and thinks as hard as workers did then. `xhigh` and `max`
 // are for long, hard work the owner wants measured in hours rather than minutes: the builder thinks past `high`, the
 // review is a session read at `high`, and a model that does not offer the level is asked at the nearest it does.
-import { REVIEW } from '../core/budgets.js';
 import type { Size } from './arbiter.js';
 import type { Mode } from '../core/intent.js';
 import { factsOf } from '../providers/catalog.js';
@@ -97,13 +96,6 @@ export const frontEffort = (dial: Effort): ModelEffort => dial;
 export type ReviewWay = 'quick' | 'judged' | 'session';
 export const reviewWay = (dial: Effort): ReviewWay => (dial === 'low' ? 'quick' : dial === 'medium' ? 'judged' : 'session');
 
-/** **Verdicts a task gets before its must-fixes wait for the owner** (`review-rounds.ts`). By default the review and
- *  the read of its one fix (the owner's go, 2026-12-03; three before). In the final race the one task that went three
- *  rounds spent 980k tokens of fixes on a 475k build and still failed its hidden test, and published runs agree: one
- *  review-and-fix round took a strong builder from 72.2% to 75.2% passed, further rounds added 0.2 points (SWE-Review,
- *  arXiv 2607.06065). Where the owner turned the dial to the full review, a second fix runs unasked, as it always did.
- *  The card's "one more round" grants another at any setting. */
-export const reviewRounds = (dial: Effort): number => (reviewWay(dial) === 'session' ? REVIEW.verdicts.fullReview : REVIEW.verdicts.byDefault);
 
 /** Fast mode — Opus served at up to 2.5× the output speed, billed to usage credits and never to the plan — is a
  *  `low` thing only, and only after the owner has said yes to its card, which is asked once and remembered. */

@@ -28,27 +28,22 @@ export type GoalGapOptions = {
   readonly join?: (goalId: string, brief: string, mode: Mode) => Result<string, string>;
 };
 
-const GAP_ROUNDS = 2;
+const GAP_ROUNDS = 1;
 const GAP_TASK = 'Close what the goal judge found unmet';
 /** Every gap said at once: one stays its own sentence, more are numbered in the judge's order. */
 const gapsSaid = (gaps: readonly GoalGap[]): string => (gaps.length === 1 ? (gaps[0]?.gap ?? '') : gaps.map((g, i) => `${String(i + 1)}. ${g.gap}`).join(' '));
 const UNJUDGED = 'Goal completion could not be judged: ';
-/** The gaps a judgment that waited said on the goal (`unmet`): still its summary when `/recheck` reopens it, which sets
- *  only its state (`goals.ts reopen`). "" for any other summary, and for a judgment that never came. */
-const waitedGaps = (summary: string, retry: string): string => (summary.endsWith(retry) && !summary.startsWith(UNJUDGED) ? summary.slice(0, -retry.length) : '');
-/** The gaps this goal's earlier judgments named — as the tasks filed to close them say them, and as the summary of one
- *  that waited on you says them — what a later judgment re-raises only where it is still open (`goal-check.ts
- *  GOAL_ASK`). None on a first judgment, so its input is unchanged. */
-export const gapsPart = (rows: readonly Pick<TaskRow, 'brief'>[], summary: string, retry: string): readonly { name: string; head: string; text: string; stable: boolean }[] => {
-  const previous = waitedGaps(summary, retry);
-  const named = [...rows.flatMap((r) => (r.brief.startsWith(GAP_TASK) ? [r.brief] : [])), previous].filter((t) => t !== '');
+/** The gaps this goal's earlier judgment named, as the task filed to close them says them — what a later judgment
+ *  re-raises only where it is still open (`goal-check.ts GOAL_ASK`). None on a first judgment, so its input is unchanged. */
+export const gapsPart = (rows: readonly Pick<TaskRow, 'brief'>[]): readonly { name: string; head: string; text: string; stable: boolean }[] => {
+  const named = rows.flatMap((r) => (r.brief.startsWith(GAP_TASK) ? [r.brief] : []));
   return named.length === 0 ? [] : [{ name: 'gaps', head: 'Gaps earlier judgments of this goal named:\n', text: named.join('\n'), stable: false }];
 };
 /** **The judge's gaps closed by the goal itself, where one task can** (the owner, 2026-10-28: "yes, when a task can"; g165
  *  waited on a person for a nit one task could split): one task from the whole list, filed on the goal, which runs it
- *  and is judged again — at most `GAP_ROUNDS` times, then it waits on you as before. A gap no code change can close (a
+ *  and is judged again — once (`GAP_ROUNDS`); after that the judge's word is a note. A gap no code change can close (a
  *  way of working that is past, evidence no allowed run can make) names no task: it is said with the rest on the
- *  brief's first line, so the next judgment reads it too (`gapsPart`), and a list of only those waits at once. */
+ *  brief's first line, so the next judgment reads it too (`gapsPart`), and a list of only those is a note at once. */
 const closedBy = (o: GoalGapOptions, row: Pick<GoalRow, 'id'>, gaps: readonly GoalGap[]): boolean => {
   const closable = gaps.filter((g) => g.task !== '');
   const round = o.rows.filter((r) => r.brief.startsWith(GAP_TASK)).length + 1;
@@ -66,15 +61,9 @@ export const saveWait = (o: { readonly store: Pick<Store, 'writeRowEvent'>; read
     o.bus.inject,
   ));
 };
-const waitForGaps = (o: GoalGapOptions, row: Pick<GoalRow, 'id' | 'owner'>, summary: string): void => {
-  const current = o.store.goal(row.id);
-  if (!rowSaved(o.bus, row.id, current) || current.value === null) return;
-  saveWait(o, { id: row.id, owner: row.owner, repo: current.value.repo }, { taskId: '', reason: summary });
-};
-
-/** An unmet goal: one more task closes its gaps. A refusal waits with every gap said and `retry`, how to judge it again. */
-export const unmet = (o: GoalGapOptions, row: Pick<GoalRow, 'id' | 'owner'>, answer: Result<GoalJudgment, string>, retry: string): void => {
-  if (answer.ok && answer.value.verdict === 'not met' && closedBy(o, row, answer.value.gaps)) return;
-  const said = !answer.ok ? `${UNJUDGED}${answer.error}` : answer.value.verdict === 'met' ? answer.value.gap : gapsSaid(answer.value.gaps);
-  waitForGaps(o, row, `${said}${retry}`);
+/** An unmet goal: one more task closes its gaps, once — null then, as the goal runs it. Otherwise, and where the judge
+ *  could not answer, what it said, as the goal's note: the goal finishes with it said, never waiting on its judge. */
+export const unmet = (o: GoalGapOptions, row: Pick<GoalRow, 'id'>, answer: Result<GoalJudgment, string>): string | null => {
+  if (answer.ok && answer.value.verdict === 'not met' && closedBy(o, row, answer.value.gaps)) return null;
+  return !answer.ok ? `${UNJUDGED}${answer.error}` : answer.value.verdict === 'met' ? answer.value.gap : `the judge found it not met: ${gapsSaid(answer.value.gaps)}`;
 };

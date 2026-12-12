@@ -70,13 +70,15 @@ describe('a review still out holds the task it reads', () => {
     expect(landed).toHaveBeenCalledTimes(3);
   });
 
-  it('is reviewing from the finish to the verdict; /merge refuses in between; settled says when it let go', async () => {
+  // Your own /merge goes ahead while a review runs, and says so on its line (`merge-wait.ts reviewingNote`); an automatic
+  // merge waits for the verdict.
+  it('is reviewing from the finish to the verdict; an automatic merge waits in between; settled says when it let go', async () => {
     let answer: (r: Result<string, string>) => void = () => undefined;
     const asked = new Promise<Result<string, string>>((resolve) => { answer = resolve; });
     const { h, repo, id, review, let_go, finish } = await reviewed({ judge: judgeSaying({ depth: 'one-call' }).judge, rungs: () => [{ name: 'plan-session:model-b', ask: () => asked }] });
     finish();
     expect(review.reviewing(id)).toBe(true);
-    const refused = await mergeTask({ store: h.store, bus: h.bus, reviewing: review.reviewing }, repo, id);
+    const refused = await mergeTask({ store: h.store, bus: h.bus, reviewing: review.reviewing }, repo, id, { auto: true });
     expect(refused.ok ? '' : refused.error).toContain('still being reviewed');
     answer(ok('{"findings":[]}'));
     expect(await until(() => let_go.length === 1, WAIT_MS)).toBe(true);

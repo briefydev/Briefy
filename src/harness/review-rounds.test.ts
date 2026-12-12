@@ -4,18 +4,23 @@ import { taskIn } from '../memory/store.js';
 import { clip } from './fix-line.js';
 import { filedTask, recordedHarness } from './fixture.js';
 import { REVIEW_FEEDBACK } from './kept-session.js';
-import { createReviewDecision, REVIEW_MOVES } from './review-rounds.js';
+import { createReviewDecision } from './review-rounds.js';
 
 afterEach(() => { vi.restoreAllMocks(); });
 
-/** `rounds`: the verdicts a task gets unasked — three, as the dial's full review gives (`effort.ts reviewRounds`), unless a case says. */
+/** `rounds`: the verdicts a task gets — three unless a case says, so a case can read past the second (`budgets.ts
+ *  REVIEW.verdicts` gives two). */
 const reviewing = (h: ReturnType<typeof recordedHarness>, rounds = 3) => {
   const more = vi.fn<Parameters<typeof createReviewDecision>[0]['more']>(() => Promise.resolve(ok('continued')));
-  const decisions = createReviewDecision({ ...h, start: () => undefined, more, rounds: () => rounds });
+  const decisions = createReviewDecision({ ...h, more, rounds: () => rounds });
   return { more, decisions, tasks: vi.spyOn(h.store, 'tasks'), goals: vi.spyOn(h.store, 'goals'), events: vi.spyOn(h.store, 'events') };
 };
 
 const ended = (h: ReturnType<typeof recordedHarness>, decisions: ReturnType<typeof createReviewDecision>): void => { decisions.stop(); h.store.close(); };
+/** What the review's notes said: a round spent leaves its standing must-fixes as a note, and the work goes on. */
+const notes = (h: ReturnType<typeof recordedHarness>): readonly string[] => h.seen.flatMap((e) => (e.type === 'task.review-accepted' && e.noted !== undefined ? [e.noted] : []));
+/** The note's own sentence for `n` must-fix on task `id`. */
+const NOTE = (id: string, n = 1): string => `${String(n)} must-fix kept as a note: no further fix round runs, and the work goes on — /review ${id} reads them.`;
 
 it.each(['running', 'done', 'failed'])('does not list the board for an unrelated %s task failure', async (state) => {
   const h = recordedHarness();
@@ -48,31 +53,21 @@ it('retains conservative recovery when the keyed review history cannot be read',
   } finally { ended(h, decisions); }
 });
 
-it.each(['unused', 'reserved', 'unread'] as const)('does not recover an old %s timeout grant without an owner answer', async (kind) => {
+// An earlier version's card bought a round on its timeout; nobody answered it. It buys nothing now: what stands is a note.
+it.each(['unused', 'reserved'] as const)('spends no old %s timeout grant: what stands is kept as a note', async (kind) => {
   const h = recordedHarness();
   const finding = { path: 'a.ts', line: 1, severity: 'must-fix' as const, claim: 'loses saved data' };
   const id = filedTask(h, 'save data', { state: 'done', lastAction: 'review feedback pending', reviewFindings: JSON.stringify([finding]), review: { state: 'reviewed', blocking: 1, other: 0, confidence: 1, upTo: 'tip' } });
   for (const round of [1, 2, 3]) h.bus.emit({ type: 'task.reviewed', taskId: id, reviewTaskId: `review-${String(round)}`, adapter: 'codex', blockers: 1, blocking: 1, fixTaskId: '', findings: [finding] });
   h.bus.emit({ type: 'task.review-decision', taskId: id, round: 3, tip: 'tip', allow: 4, deadline: 1, timedOut: true, choice: 'waiting', applied: false, result: kind === 'unused' ? '' : id, questionId: 'old-question' });
-  const saved = h.store.events.bind(h.store);
-  const { more, decisions, events } = reviewing(h);
-  if (kind === 'unread') events.mockImplementation((taskId, limit, types) => types?.includes('task.started') === true ? err(new Error('start history unavailable')) : saved(taskId, limit, types));
+  const { more, decisions } = reviewing(h);
   try {
     decisions.recover();
     await Promise.resolve();
-    expect(more).not.toHaveBeenCalled();
-    const row = taskIn(h.store, id);
-    if (row === undefined) throw new Error('missing task');
-    expect(decisions.allowed(row, 4)).toBe(false);
-    if (kind === 'unread') {
-      expect(h.asker.pending()).toHaveLength(0);
-      expect(row.lastAction).toContain('start history unavailable');
-    } else {
-      expect(h.asker.pending()).toHaveLength(1);
-      h.asker.answer('old-question', REVIEW_MOVES[0], 'owner');
-      await Promise.resolve();
-      expect(more).toHaveBeenCalledTimes(1);
-    }
+    expect([more.mock.calls.length, h.asker.pending(), notes(h), taskIn(h.store, id)?.lastAction]).toEqual([0, [], [NOTE(id)], NOTE(id)]);
+    expect(h.seen.findLast((e) => e.type === 'task.review-decision')).toMatchObject({ choice: 'accept', applied: true });
+    // Kept, it holds nothing: the must-fix no longer stands, and the work's review reads as clean.
+    expect(taskIn(h.store, id)?.review?.blocking).toBe(0);
   } finally { ended(h, decisions); }
 });
 
@@ -102,7 +97,7 @@ const afterSecondVerdict = (body: (r: ReturnType<typeof rounds> & { readonly id:
   } finally { ended(r.h, r.decisions); }
 };
 
-it('asks after a repair that made no progress, and goes on after one that did', async () => {
+it('stops after a repair that made no progress, saying so in its note, and goes on after one that did', () => {
   const { h, decisions, filed, said, repaired, row } = rounds();
   const stuck = filed([at('a.ts')]), moving = filed([at('b.ts')]), fewer = filed([at('a.ts')]), small = filed([at('a.ts', 'Off by one')]);
   try {
@@ -120,10 +115,9 @@ it('asks after a repair that made no progress, and goes on after one that did', 
     // The verdict that filed no fix says so itself; the limit is read from that, not judged again.
     said(stuck, 2, [at('a.ts')], { decisionRequired: true });
     expect(decisions.allowed(row(stuck), 3)).toBe(false);
-    expect(decisions.hold(row(stuck))).toBe(true);
-    await Promise.resolve();
-    expect(h.asker.pending()).toHaveLength(1);
-    expect(h.asker.pending()[0]?.text).toContain('The last repair made no progress');
+    // Nothing waits on anyone: the note is kept, and the work is no longer held.
+    expect([decisions.hold(row(stuck)), h.asker.pending()]).toEqual([false, []]);
+    expect(notes(h)).toEqual([`${NOTE(stuck)} The last repair made no progress: the same must-fixes still stand.`]);
 
     // A verdict that owed no decision leaves the round free, however alike its saved findings read.
     said(moving, 1, [at('a.ts')]);
@@ -135,8 +129,8 @@ it('asks after a repair that made no progress, and goes on after one that did', 
 });
 
 // The owner's go, 2026-12-03 (the final race: the one task that went three rounds spent 980k tokens of fixes on a 475k
-// build and still failed): at the default one repair runs unasked, and what its verdict leaves standing is the owner's.
-it('at the default buys one repair, and asks the owner about whatever its verdict leaves standing', async () => {
+// build and still failed): one repair runs. Owner, 2026-12-05: what its verdict leaves standing holds nothing — a note.
+it('buys one repair, and keeps whatever its verdict leaves standing as a note', () => {
   const { h, decisions, filed, said, repaired, row } = rounds(2);
   const id = filed([at('a.ts')]);
   try {
@@ -146,51 +140,31 @@ it('at the default buys one repair, and asks the owner about whatever its verdic
     // Another fault, one fewer of two, the same one: none of them buys a second repair unasked.
     expect([[at('b.ts')], [at('a.ts', 'the retry count is never reset')], [at('a.ts')]].map((found) => decisions.continues(row(id), found))).toEqual([false, false, false]);
     said(id, 2, [at('a.ts')], { decisionRequired: true });
-    expect([decisions.allowed(row(id), 2), decisions.allowed(row(id), 3), decisions.hold(row(id))]).toEqual([true, false, true]);
-    await Promise.resolve();
-    // Its card says whether that one repair moved anything: what its reader decides on.
-    expect(h.asker.pending().map((c) => c.text.split('\n').filter((l) => l.startsWith('Must-fixes per round') || l.startsWith('The last repair')))).toEqual([['Must-fixes per round: 1: 1 · 2: 1', 'The last repair made no progress: the same must-fixes still stand.']]);
+    expect([decisions.allowed(row(id), 2), decisions.allowed(row(id), 3), decisions.hold(row(id)), h.asker.pending()]).toEqual([true, false, false, []]);
+    // Its note says whether that one repair moved anything.
+    expect(notes(h)).toEqual([`${NOTE(id)} The last repair made no progress: the same must-fixes still stand.`]);
   } finally { ended(h, decisions); }
 });
 
 // A re-check that could not be made files the old must-fixes again, word for word, and owes no decision. At the default
 // it is the second verdict, where a third round used to be free to read the fix it left.
-it('holds no read back for a verdict that owed no decision, once: a read that fails again asks', () => {
+it('holds no read back for a verdict that owed no decision, once: a read that fails again is a note', () => {
   afterSecondVerdict(({ h, decisions, said, row, id }) => {
     expect([decisions.allowed(row(id), 3), decisions.hold(row(id)), h.asker.pending()]).toEqual([false, false, []]);
-    // A read that fails the same way again asks, as every verdict past the unasked rounds does.
+    // A read that fails the same way again is a note, as every verdict past the rounds is.
     said(id, 3, [at('a.ts')]);
-    expect([decisions.hold(row(id)), h.asker.pending().length]).toEqual([true, 1]);
+    expect([decisions.hold(row(id)), h.asker.pending(), notes(h)]).toEqual([false, [], [NOTE(id)]]);
   });
 });
 
 // The second read, 2026-12-03: a verdict sent for a fix under three rounds, the daemon stopped before its session took
 // the findings up, and it came back at two. No round was left to take them in, and nothing said so.
-it('after a restart, asks about feedback nobody took up where no round is left to take it in', () => {
+it('after a restart, keeps as a note the feedback nobody took up where no round is left to take it in', () => {
   afterSecondVerdict(({ h, decisions, more, id }) => {
     h.store.updateTask(id, { lastAction: `${REVIEW_FEEDBACK} pending` });
-    const before = h.asker.pending().length;
     decisions.recover();
-    expect([before, more.mock.calls.length, h.asker.pending().length]).toEqual([0, 0, 1]);
+    expect([more.mock.calls.length, h.asker.pending(), notes(h)]).toEqual([0, [], [NOTE(id)]]);
   });
-});
-
-it('a granted round whose re-check could not be made brings the card back with no word of a stuck repair', async () => {
-  const { h, decisions, more, said, once, repaired, row } = rounds();
-  const id = once([at('a.ts')]);
-  more.mockResolvedValue(ok(id));
-  try {
-    said(id, 2, [at('a.ts')], { decisionRequired: true });
-    const early = decisions.hold(row(id)), card = h.asker.pending()[0];
-    expect([early, card?.text.includes('The last repair made no progress')]).toEqual([true, true]);
-    h.asker.answer(card?.questionId ?? '', REVIEW_MOVES[0], 'owner');
-    await vi.waitFor(() => { expect(more).toHaveBeenCalledTimes(1); });
-    repaired(id);
-    said(id, 3, [at('a.ts')]);
-    expect(decisions.hold(row(id))).toBe(true);
-    const again = h.asker.pending()[0]?.text ?? '';
-    expect(again.split('\n').filter((l) => l.startsWith('Must-fixes per round') || l.startsWith('The last repair'))).toEqual(['Must-fixes per round: 1: 1 · 2: 1 · 3: 1']);
-  } finally { ended(h, decisions); }
 });
 
 // Two stored verdicts shared half their words and were opposite faults: the repair had settled the first one.
@@ -238,42 +212,16 @@ it('judges a repair by the must-fixes it was sent, and only a decision Briefy re
 });
 
 it.each([
-  ['the task, in its own session', 'own'],
-  ['a fix task', 'fix'],
-] as const)('a granted round that changed nothing is spent by the work it was sent to alone, and the card is back (%s)', async (_how, to) => {
-  const { h, decisions, more, said, once, row } = rounds();
-  const id = once([at('a.ts')]), sent = to === 'own' ? id : 'fix-9', other = to === 'own' ? 'fix-9' : id;
-  more.mockResolvedValue(ok(sent));
-  try {
-    said(id, 2, [at('a.ts')], { decisionRequired: true });
-    expect(decisions.hold(row(id))).toBe(true);
-    h.asker.answer(h.asker.pending()[0]?.questionId ?? '', REVIEW_MOVES[0], 'owner');
-    await vi.waitFor(() => { expect(h.seen.findLast((e) => e.type === 'task.review-decision')).toMatchObject({ choice: 'more', applied: true, result: sent }); });
-    expect([decisions.unchanged(row(id), other), h.asker.pending()]).toEqual([false, []]);
-    expect([decisions.allowed(row(id), 3), decisions.unchanged(row(id), sent), decisions.allowed(row(id), 3)]).toEqual([true, true, false]);
-    const text = h.asker.pending()[0]?.text;
-    expect(text).toContain('its repair changed nothing');
-    expect(text).toContain('Must-fixes per round: 1: 1 · 2: 1\n');
-    expect(text).not.toContain('The last repair');
-    expect(decisions.unchanged(row(id), sent)).toBe(false);
-    // A second round is the owner's again.
-    h.asker.answer(h.asker.pending()[0]?.questionId ?? '', REVIEW_MOVES[0], 'owner');
-    await vi.waitFor(() => { expect(more).toHaveBeenCalledTimes(2); });
-  } finally { ended(h, decisions); }
-});
-
-it.each([
   ['the same words', 'shutdown loses an unsaved update', 'shutdown loses an unsaved update', 'The last repair made no progress: the same must-fixes still stand.'],
   ['other words', 'shutdown loses an unsaved update', 'An unsaved update is still lost on shutdown.', 'The last repair may have made no progress: the must-fixes it left read like the ones before it.'],
   ['the same words as far as its record keeps them', `${'shutdown loses an unsaved update; '.repeat(9)} on quit`, `${'shutdown loses an unsaved update; '.repeat(9)} on crash`, 'The last repair may have made no progress: the must-fixes it left read like the ones before it.'],
-])('the card says the same must-fixes stand only where the review used %s', async (_how, first, again, line) => {
+])('the note says the same must-fixes stand only where the review used %s', (_how, first, again, line) => {
   const { h, decisions, said, once, row } = rounds();
   const id = once([at('a.ts', clip(first))]);
   try {
     said(id, 2, [at('a.ts', clip(again))], { decisionRequired: true });
-    expect(decisions.hold(row(id))).toBe(true);
-    await Promise.resolve();
-    expect(h.asker.pending()[0]?.text.split('\n').filter((l) => l.startsWith('The last repair'))).toEqual([line]);
+    expect(decisions.hold(row(id))).toBe(false);
+    expect(notes(h)).toEqual([`${NOTE(id)} ${line}`]);
   } finally { ended(h, decisions); }
 });
 

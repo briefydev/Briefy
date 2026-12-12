@@ -103,14 +103,3 @@ const publicationReviewRows = (store: Store, at: PublicationReview): readonly Ta
 };
 export const publicationReviewBasis = (store: Store, at: PublicationReview): string =>
   JSON.stringify(publicationReviewRows(store, at).map((row) => [row.id, row.at, reviewRecordBasis(store, row)]));
-/** Publication does not turn a stored clean review into proof; only the completion's selected fix can add a hold. */
-export const cachedPublicationReviewHold = async (store: Store, repo: string, at: PublicationReview): Promise<string | null> => {
-  const read = await tryCatch(async () => {
-    for (const row of publicationReviewRows(store, at)) {
-      const held = await cachedCleanReviewHold(store, repo, row, { delivery: true });
-      if (held !== null) return `task #${row.id}: ${held}`;
-    }
-    return null;
-  });
-  return read.ok ? read.value : HOLD;
-};
