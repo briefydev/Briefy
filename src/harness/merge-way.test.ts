@@ -300,11 +300,10 @@ describe('a landing message the repo’s commit-msg hook refuses', () => {
   });
 });
 
-// Goal g241 (2026-10-30): a goal's subject was the first sentence of its line, word for word, and main took "Starting from
-// branch carry/g165 (this goal's work so…", "Starting from branch carry/g224 (this goal's work so…" and "Root fix,
-// starting from branch carry/e162-history (one…" — against the owner's 2026-10-29 ruling. The three lines that landed so,
-// and three waiting to land the same way, each as their goal's first sentence was asked.
-describe('a landing subject names no id, branch or id placeholder', () => {
+// A landing's subject keeps the words of its line as written — an id or a branch in it too — cut whole to the hook's 60
+// columns, the whole line leading the body where it was cut. Nothing rewrites it into other words: a repo whose hook
+// refuses such a subject lands under the short forms tested above.
+describe('a landing subject keeps the words as written', () => {
   const LINES = [
     ['g229', "Starting from branch carry/g165 (this goal's work so far, carried from the private history on 2026-10-30), finish this goal: Start from fix/find-fix-cause-task (task #1853's work), fix all eight standing review findings in one round, and land through review and the merge queue. Recover the evidence."],
     ['g227', "Starting from branch carry/g224 (this goal's work so far, carried from the private history on 2026-10-30), finish this goal: Make every common action one key or one click, with no typed command, by adding board shortcuts and a global new-task key and extending the existing ^K palette. The owner asked."],
@@ -314,23 +313,20 @@ describe('a landing subject names no id, branch or id placeholder', () => {
     ['g240', "Root fix, narrow (replaces g233, which the owner stopped as too big on 2026-10-30): a worker's evidence files never reach main. Evidence means new files."],
   ] as const;
   const subjectOf = (message: string): string => message.split('\n')[0] ?? '';
-  // Each pattern the repo's commit-msg hook refuses a subject for, as `.githooks/commit-msg` spells it.
-  const HANDLES = [/(?<![\p{L}\p{N}_/.#-])g(?:\d+|N)(?![\p{L}\p{N}_])/u, /#(?:\d+|N)(?![\p{L}\p{N}_])/u, /\btask \d+\b/u, /(?<![\p{L}\p{N}_/.-])(?:carry|feat|fix|queue)\//u];
 
-  it.each(LINES)('%s lands under a subject in words that fits the hook', (id, line) => {
+  it.each(LINES)('%s lands under its own first sentence, cut whole to the hook\'s width', (id, line) => {
     const subject = subjectOf(landingMessage(id, line, ''));
     expect(subject).not.toBe('');
-    expect(HANDLES.filter((handle) => handle.test(subject))).toEqual([]);
     expect(Buffer.byteLength(subject)).toBeLessThanOrEqual(60);
     expect(landingMessage(id, line, '')).toContain(`Briefy-Task: ${id}`);
   });
 
-  it('says the work in words the way its first sentence does, the whole sentence still in the body', () => {
+  it('says the work in the words its first sentence uses, ids and branches too, the whole sentence still in the body', () => {
     const [id, line] = LINES[5];
     const message = landingMessage(id, line, '');
     expect(subjectOf(message)).toBe("Root fix, narrow: a worker's evidence files never reach main");
     expect(message).toContain('(replaces g233, which the owner stopped as too big on 2026-10-30)');
-    expect(subjectOf(landingMessage(LINES[0][0], LINES[0][1], ''))).toMatch(/^Fix all eight standing review findings in one round/u);
-    expect(subjectOf(landingMessage(LINES[4][0], LINES[4][1], ''))).toMatch(/^Root fix: a goal's "Review the planned work against its/u);
+    expect(subjectOf(landingMessage(LINES[0][0], LINES[0][1], ''))).toBe('Starting from branch carry/g165, finish this goal');
+    expect(subjectOf(landingMessage(LINES[4][0], LINES[4][1], ''))).toBe('Root fix: a goal\'s "Review gN against its Done when" check');
   });
 });

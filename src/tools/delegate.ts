@@ -38,7 +38,7 @@ export const delegate = defineTool({
     onGoal: z.string().regex(/^g\d+$/u).optional().describe('a goal not merged yet (g1) this change fixes or extends: it starts from that goal’s branch and lands back on it — say it whenever the work touches what only that goal built; the board names each goal’s state'),
     depends_on: z.array(z.string().regex(/^[1-9]\d*$/u)).optional().describe('IDs of already filed tasks whose results this task uses, e.g. ["3815"], never plan indexes. For "A, then B using A", file A first and pass its returned ID here when filing B on the same goal. B waits until A is reviewed and landed on that goal’s branch; words such as "after task #3815" in the brief do not create a wait. Omit for independent work.'),
     mode: z.enum(MODES).describe(MODE_HELP).optional(),
-    project: z.string().min(1).optional().describe('where this work belongs: a project you made before, by the name the state lists, or "new" when the line is for another client or purpose than this folder. Omitted, it is filed here, or where no project lives, in a new one'),
+    project: z.string().min(1).optional().describe('where this work belongs: a project you made before, by the name the state lists, or "new: <short name>" — a new project, its folder called that name (a few words: who or what it is for) — when the line is for another client or purpose than this folder, or where no project lives. Omitted, it is filed here, or where no project lives, in a new one named by the date'),
   }),
   permission: 'read',
   cost: 'llm',

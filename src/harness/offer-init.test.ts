@@ -538,7 +538,7 @@ describe('a no holds for the turn it was said in', () => {
 // The owner, 2026-11-29: "if someone directly drop it some files and give instructions it should edit it and save it
 // locally". A terminal starts in home; work asked for there, or in Downloads or on a disk, was refused with no way on.
 // The owner, 2026-11-30: setup steps have no card on every dial, manual and plan included. Where no project lives, work
-// asked for makes its project; only a drop over 2 GB asks once.
+// asked for makes its project, in Briefy, named as the chat said; only a drop over 2 GB asks once.
 describe('work asked for where no project lives', () => {
   const LINE = 'make a reel for our spring sale @~/Downloads/a.mov';
   /** A home with a clip in its Downloads: the folder places are this home's, never the machine's. */
@@ -548,24 +548,24 @@ describe('work asked for where no project lives', () => {
     writeFileSync(join(at, 'Downloads', 'a.mov'), 'clip a');
     return at;
   };
-  const asked = (offer: ReturnType<typeof withAnswer>['offer'], folder: string, words: readonly string[] = [LINE]): Promise<Result<string, string>> => settled((f) => offer(f, null, { words }), folder);
+  const asked = (offer: ReturnType<typeof withAnswer>['offer'], folder: string, words: readonly string[] = [LINE], name = 'Spring Sale'): Promise<Result<string, string>> => settled((f) => offer(f, null, { words, name }), folder);
   /** A home of its own (`place`), and an offer there whose cards are answered `answer`. */
   const homeAnswering = (answer: string | readonly string[] | null) => {
     const at = place();
     return { at, ...withAnswer(answer, { home: at }) };
   };
-  const MADE = 'Made the folder Spring Sale in Movies › Briefy and copied your 1 clip (1 KB) into its Footage folder. Your originals stay where they are. ^Z there takes it all back.';
+  const MADE = 'Made the folder Spring Sale in Briefy and copied your 1 file (1 KB) into its Files folder. Your originals stay where they are. ^Z there takes it all back.';
 
   it('makes the folder with no card, copies the files in and sets up its safety net', async () => {
     const { at, offer, cards, seen } = homeAnswering('n');
     expect(orError(await asked(offer, at))).toBe(MADE);
     expect(cards).toHaveLength(0);
-    const project = join(at, 'Movies', 'Briefy', 'Spring Sale');
-    expect([readFileSync(join(project, 'Footage', 'a.mov'), 'utf8'), readFileSync(join(at, 'Downloads', 'a.mov'), 'utf8')]).toEqual(['clip a', 'clip a']);
-    expect(gitLog(project)).toContain('Footage/a.mov');
+    const project = join(at, 'Briefy', 'Spring Sale');
+    expect([readFileSync(join(project, 'Files', 'a.mov'), 'utf8'), readFileSync(join(at, 'Downloads', 'a.mov'), 'utf8')]).toEqual(['clip a', 'clip a']);
+    expect(gitLog(project)).toContain('Files/a.mov');
     // The event names no home path: where it is in Finder's words, the line with the copy's place in it, and what `^Z`
     // there takes back — on the project's own stream, where `^Z` there reads it.
-    expect(seen.flatMap((e) => (e.type === 'repo.initialised' ? [{ folder: e.folder, repo: e.repo, files: e.files, made: { ...e.made, ignore: undefined } }] : []))).toEqual([{ folder: repoKey(project), repo: repoKey(project), files: 1, made: { place: 'Movies › Briefy › Spring Sale', line: 'make a reel for our spring sale @Footage/a.mov', asked: hashOf(LINE), copies: [{ at: 'Footage/a.mov', source: join(at, 'Downloads', 'a.mov'), bytes: 6 }] } }]);
+    expect(seen.flatMap((e) => (e.type === 'repo.initialised' ? [{ folder: e.folder, repo: e.repo, files: e.files, made: { ...e.made, ignore: undefined } }] : []))).toEqual([{ folder: repoKey(project), repo: repoKey(project), files: 1, made: { place: 'Briefy › Spring Sale', line: 'make a reel for our spring sale @Files/a.mov', asked: hashOf(LINE), copies: [{ at: 'Files/a.mov', source: join(at, 'Downloads', 'a.mov'), bytes: 6 }] } }]);
   });
 
   // At full-auto as on any dial the project is made outside the turn: made inside it, a stop in the middle left half a
@@ -581,10 +581,10 @@ describe('work asked for where no project lives', () => {
   it('makes two lines sent at once their own projects, never one over the other', async () => {
     const { at, offer, cards } = homeAnswering('n');
     writeFileSync(join(at, 'Downloads', 'q3.xlsx'), 'sheet');
-    const both = await Promise.all([asked(offer, at), asked(offer, at, ['tidy my budget @~/Downloads/q3.xlsx'])]);
-    expect([cards.length, both.map((r) => orError(r).split(' and copied')[0])]).toEqual([0, ['Made the folder Spring Sale in Movies › Briefy', 'Made the folder Budget in Briefy']]);
+    const both = await Promise.all([asked(offer, at), asked(offer, at, ['tidy my budget @~/Downloads/q3.xlsx'], 'Budget')]);
+    expect([cards.length, both.map((r) => orError(r).split(' and copied')[0])]).toEqual([0, ['Made the folder Spring Sale in Briefy', 'Made the folder Budget in Briefy']]);
     await asked(offer, at);
-    expect(readdirSync(join(at, 'Movies', 'Briefy')).sort()).toEqual(['Spring Sale', 'Spring Sale 2']);
+    expect(readdirSync(join(at, 'Briefy')).sort()).toEqual(['Budget', 'Spring Sale', 'Spring Sale 2']);
   });
 
   // The owner, 2026-11-30: over 2 GB asks once, in the turn, naming the size and what it takes of the disk.
@@ -593,16 +593,26 @@ describe('work asked for where no project lives', () => {
     truncateSync(join(at, 'Downloads', 'a.mov'), Math.round(2.1 * 1024 ** 3));
     const { offer, cards } = withAnswer('not now', { home: at });
     expect(orError(await asked(offer, at))).toContain('nothing was copied and no project was made');
-    expect([cards.length, firstCard(cards).text.startsWith('This clip is 2.1 GB. Copying it, keeping it in the project’s safety net (git) and the task’s own copy take about'), existsSync(join(at, 'Movies'))]).toEqual([1, true, false]);
+    expect([cards.length, firstCard(cards).text.startsWith('This file is 2.1 GB. Copying it, keeping it in the project’s safety net (git) and the task’s own copy take about'), existsSync(join(at, 'Briefy'))]).toEqual([1, true, false]);
   });
 
-  it('puts work that is no film in Briefy', async () => {
+  it('puts every project in Briefy, each dropped file in its Files folder', async () => {
     const at = place();
     writeFileSync(join(at, 'Downloads', 'q3.xlsx'), 'sheet');
     const { offer, cards } = withAnswer('n', { home: at });
-    const made = await settled((f) => offer(f, { rule: '' }, { words: ['tidy my budget @~/Downloads/q3.xlsx'] }), join(at, 'Downloads'));
-    expect([cards.length, orError(made)]).toEqual([0, 'Made the folder Budget in Briefy and copied your 1 file (1 KB) into its Sources folder. Your originals stay where they are. ^Z there takes it all back.']);
-    expect(readFileSync(join(at, 'Briefy', 'Budget', 'Sources', 'q3.xlsx'), 'utf8')).toBe('sheet');
+    const made = await settled((f) => offer(f, { rule: '' }, { words: ['tidy my budget @~/Downloads/q3.xlsx'], name: 'Budget' }), join(at, 'Downloads'));
+    expect([cards.length, orError(made)]).toEqual([0, 'Made the folder Budget in Briefy and copied your 1 file (1 KB) into its Files folder. Your originals stay where they are. ^Z there takes it all back.']);
+    expect(readFileSync(join(at, 'Briefy', 'Budget', 'Files', 'q3.xlsx'), 'utf8')).toBe('sheet');
+  });
+
+  // No guess at the kind of work: a clip and a film asked for go where any project goes, named as the chat named it.
+  it('puts a film in Briefy too, its clip in Files, under the name the chat gave — never in Movies or Footage', async () => {
+    const at = place();
+    writeFileSync(join(at, 'Downloads', 'wedding.mp4'), 'clip a');
+    const { offer } = withAnswer('n', { home: at });
+    const made = await settled((f) => offer(f, null, { anew: true, name: 'Wedding film', words: ['cut a wedding film from @~/Downloads/wedding.mp4'] }), at);
+    expect(orError(made)).toBe('Made the folder Wedding film in Briefy and copied your 1 file (1 KB) into its Files folder. Your originals stay where they are. ^Z there takes it all back.');
+    expect([readFileSync(join(at, 'Briefy', 'Wedding film', 'Files', 'wedding.mp4'), 'utf8'), existsSync(join(at, 'Movies')), existsSync(join(at, 'Briefy', 'Wedding film', 'Footage'))]).toEqual(['clip a', false, false]);
   });
 
   it('copies no login or key into a project, and makes nothing for one', async () => {
@@ -615,12 +625,14 @@ describe('work asked for where no project lives', () => {
   });
 
   // A crash's log under the generated `*.log`, and a line from the phone, which is made and filed as any line is.
-  it('keeps every dropped file in the first commit, for a phone’s line as for any', async () => {
+  // A project the chat gave no name is named by the day.
+  it('keeps every dropped file in the first commit, for a phone’s line as for any, and names a project given no name by the day', async () => {
     const at = place();
     writeFileSync(join(at, 'Downloads', 'app.log'), 'the crash');
     const { offer } = withAnswer('n', { home: at });
-    expect(orError(await settled((f) => offer(f, null, { words: ['find the crash in @~/Downloads/app.log'], from: 'your phone' }), at))).toContain('Made the folder Find Crash in Briefy');
-    expect(gitLog(join(at, 'Briefy', 'Find Crash'))).toContain('Sources/app.log');
+    expect(orError(await settled((f) => offer(f, null, { words: ['find the crash in @~/Downloads/app.log'], from: 'your phone' }), at))).toMatch(/^Made the folder Project \d{4}-\d{2}-\d{2} in Briefy /u);
+    const [made = ''] = readdirSync(join(at, 'Briefy'));
+    expect(gitLog(join(at, 'Briefy', made))).toContain('Files/app.log');
   });
 
   // The review and the live walk of 2026-11-29: the new project opened at the dial's default, and the chat chosen on the
@@ -632,7 +644,7 @@ describe('work asked for where no project lives', () => {
     const births: number[] = [];
     const { offer, seen } = withAnswer(null, { home: at, carry: (typed, made) => { births.push(seen.filter((e) => e.type === 'repo.initialised').length); return config.save(carriedFrom(typed, made)); } });
     expect(orError(await asked(offer, at))).toBe(MADE);
-    const to = repoKey(join(at, 'Movies', 'Briefy', 'Spring Sale'));
+    const to = repoKey(join(at, 'Briefy', 'Spring Sale'));
     expect([births, config.config().dials[to], config.config().fullAuto.includes(to), config.config().roles[to]]).toEqual([[0], 'full-auto', true, { front: 'codex:x-model' }]);
   });
 
@@ -647,9 +659,9 @@ describe('work asked for where no project lives', () => {
     vi.stubEnv('GIT_TEMPLATE_DIR', template);
     onTestFinished(() => { vi.unstubAllEnvs(); });
     const { at, offer, cards } = homeAnswering(null);
-    const back = 'Movies › Briefy › Spring Sale could not be set up as a repo — a hook refuses this commit. fix that, then try again — nothing was kept: Briefy took back the folder it made and all it put there, and your originals stay where they are';
+    const back = 'Briefy › Spring Sale could not be set up as a repo — a hook refuses this commit. fix that, then try again — nothing was kept: Briefy took back the folder it made and all it put there, and your originals stay where they are';
     expect(orError(await asked(offer, at))).toBe(back);
-    expect([cards.length, readdirSync(join(at, 'Movies', 'Briefy')), readFileSync(join(at, 'Downloads', 'a.mov'), 'utf8')]).toEqual([0, [], 'clip a']);
+    expect([cards.length, readdirSync(join(at, 'Briefy')), readFileSync(join(at, 'Downloads', 'a.mov'), 'utf8')]).toEqual([0, [], 'clip a']);
     vi.unstubAllEnvs();
     expect(orError(await asked(offer, at))).toBe(MADE);
   });
@@ -663,11 +675,11 @@ describe('work asked for where no project lives', () => {
     const lineMade = (key: string): Promise<string | null> => Promise.resolve(births.seen.flatMap((e) => (e.type === 'repo.initialised' && e.made?.key === key ? [e.folder] : []))[0] ?? null);
     const { offer, seen } = withAnswer(null, { home: at, lineMade });
     births.seen = seen;
-    const call = (line: string): Promise<Result<string, string>> => settled((f) => offer(f, { rule: '' }, { words: [LINE], line, made: (m) => { told.push(m.folder); } }), at);
+    const call = (line: string): Promise<Result<string, string>> => settled((f) => offer(f, { rule: '' }, { words: [LINE], name: 'Spring Sale', line, made: (m) => { told.push(m.folder); } }), at);
     await Promise.all([call('r1:t1'), call('r1:t1')]);
     await call('r1:t1');
     await call('r1:t2');
-    expect([new Set(told.slice(0, 3)).size, told.length, readdirSync(join(at, 'Movies', 'Briefy')).sort()]).toEqual([1, 4, ['Spring Sale', 'Spring Sale 2']]);
+    expect([new Set(told.slice(0, 3)).size, told.length, readdirSync(join(at, 'Briefy')).sort()]).toEqual([1, 4, ['Spring Sale', 'Spring Sale 2']]);
   });
 
   // The review of 2026-11-30: a line's project taken back — given back after a stop, or with the line by `^Z` — was still

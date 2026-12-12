@@ -13,7 +13,7 @@ import { readyTask } from './task-fixture.js';
 import type { Stamped } from '../core/events.js';
 import { tempRepo } from '../workers/fixture.js';
 import { answering, bootHarness, recording, reportJson, settled, type TestHarness } from './fixture.js';
-import { candidateOf, carriedFor, createLoop, loopNumbers, oneOff, pathTag, phrase, tagsFor } from './learned.js';
+import { candidateOf, carriedFor, createLoop, loopNumbers, pathTag, phrase, tagsFor } from './learned.js';
 import { createCompiler } from './spec-expand.js';
 import { parseSpec } from './spec.js';
 import { SPEC } from '../core/budgets.js';
@@ -129,7 +129,7 @@ describe('the four things that mean the owner had to say something again', () =>
   // S47/S67/S108: "Not that edit: …" undoes one edit; offered as a standing line for every task, it would make that
   // reversal permanent. The comma form too: `phrase` keeps only what follows it, so the raw words are what is read.
   it('reads nothing in a correction of the last edit', () => {
-    for (const text of ['Not that edit: keep the retry loop and drop the new flag', 'No, not that edit, keep the old timeout']) {
+    for (const text of ['Not that edit: keep the retry loop and drop the new flag', 'Not that edit, keep the old timeout']) {
       expect(candidateOf(store(), { type: 'task.told', taskId: '1', text, seq: 1, at: 1 }), text).toBe(null);
     }
   });
@@ -469,29 +469,9 @@ describe('a merge the owner undid finally says so (R29)', () => {
 });
 
 // The owner's speed drive, 2026-09-25: an order told to one worker came back as "keep it as a standing line for every
-// implement task?" — twice, in full-auto — and the owner asked why it kept asking.
+// implement task?". One task is never enough: a line needs a second task to say it.
 describe('what is never offered as a standing line', () => {
-  it('an order about one task — a file, a line, a task number, a finish — is not a lesson', () => {
-    expect(oneOff({ source: 'tell', shall: 'honour that Lint has one error: src/test/setup.ts line 90, no-this-alias. Fix that single error, then commit the app shell and finish' })).toBe(true);
-    expect(oneOff({ source: 'tell', shall: 'honour that Do not attempt to run or serve a dev/preview server. Commit the scaffold and finish the task' })).toBe(true);
-    expect(oneOff({ source: 'tell', shall: 'resume #86 and commit' })).toBe(true);
-  });
-
-  it('a general correction still is, and a rejection or a review is never read this way', () => {
-    expect(oneOff({ source: 'tell', shall: 'always run the linter before you report' })).toBe(false);
-    // The review of #253: a list of the words that point into a task refused each of these.
-    for (const said of ['run your tests before you say done', 'always run your tests with coverage', 'never mention your changes in the summary', 'keep it short', 'if a check fails, say so', 'keep the two panes in sync']) expect([said, oneOff({ source: 'tell', shall: phrase(said) })]).toEqual([said, false]);
-    expect(oneOff({ source: 'review', shall: 'pass lint before reporting done in src/a.ts' })).toBe(false);
-  });
-
-  // A live session, 2026-10-01: "allow", said at a worker's card, reached the task as a tell, came back as "keep it as a
-  // standing line for every implement task?", and a `y` kept it.
-  it('an answer, an acknowledgement, or a line with no word in it is not a lesson', () => {
-    for (const said of ['allow', 'Allow.', 'allow it', 'yes, go ahead', 'ok', 'y', 'n', 'no', 'deny', 'carry on', 'keep going', 'thanks!', '👍']) expect([said, oneOff({ source: 'tell', shall: phrase(said) })]).toEqual([said, true]);
-    for (const said of ['use pnpm instead', 'yes, use pnpm', 'no tests in the build step']) expect([said, oneOff({ source: 'tell', shall: phrase(said) })]).toEqual([said, false]);
-  });
-
-  it('so an answer told to a task is never put to the owner, and their y keeps nothing', async () => {
+  it('an answer told to one task is never put to the owner, and their y keeps nothing', async () => {
     const h = await told(delivered(looped('y')), 'allow');
     expect(proposals(h)).toBe(0);
     expect(kept(h)).toEqual([]);
@@ -510,8 +490,9 @@ const tell = async (h: TestHarness, taskId: string, text: string, atCard?: true)
 };
 
 // S9: in three days Briefy asked "Keep it as a standing line for every implement task?" after a /tell twelve times, and
-// was told no twelve times — each line an order to the one task it was said to.
-describe('a note to one task is never offered as a standing line (S9)', () => {
+// was told no twelve times — each line an order to the one task it was said to. A second task is the proof a line holds;
+// no word list reads the line first, and the owner's y on the card is what keeps it.
+describe('a line told to two tasks is offered as a standing line (S9)', () => {
   const NOTES = [
     'report',
     'say so with the output and change nothing in main-watch',
@@ -521,25 +502,20 @@ describe('a note to one task is never offered as a standing line (S9)', () => {
     'honour that your last command card was rejected by a timeout while the machine was at load 80',
   ];
 
-  // The review of fix #257: these are said out of habit, so a second task hears them as surely as the first — two tasks
-  // do not make them a lesson, and `oneOff` has to refuse them on their words.
-  it('puts no card up for any of them, told to two running tasks or to two that touched files', async () => {
+  // No word list refuses a line that names a file, a task or a card: told to two tasks, each is put to the owner once,
+  // and their y keeps it.
+  it('puts the card up for each, told to two running tasks, however much it reads like an order to one', async () => {
     for (const note of NOTES) {
       const fresh = running(looped('y'), '1', '2');
       for (const id of ['1', '2']) await tell(fresh, id, note);
-      const done = await toldTwice(delivered(looped('y')), note);
-      expect([note, oneOff({ source: 'tell', shall: phrase(note) }), proposals(fresh), kept(fresh), proposals(done), kept(done)]).toEqual([note, true, 0, [], 0, []]);
+      expect([note, proposals(fresh), kept(fresh)]).toEqual([note, 1, [phrase(note)]]);
     }
   });
 
-  it('nor when the bare order is told to a second task, nor a line said while a card waited', async () => {
+  it('never offers a line said while a card waited', async () => {
     const h = running(looped('y'), '1', '2');
-    for (const id of ['1', '2']) {
-      await tell(h, id, 'report');
-      await tell(h, id, 'fix that');
-    }
     delivered(h);
-    await tell(h, '1', 'show meaningful info', true);
+    for (const id of ['1', '2']) await tell(h, id, 'show meaningful info', true);
     expect(proposals(h)).toBe(0);
     expect(candidateOf(h.store, { type: 'task.told', taskId: '1', text: 'show meaningful info', atCard: true, seq: 1, at: 1 })).toBe(null);
   });

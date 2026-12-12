@@ -159,9 +159,9 @@ describe('a line naming a file outside its project', () => {
     expect(f.asked).toEqual([]);
     const rows = f.o.store.tasks();
     const row = rows.ok ? rows.value[0] : undefined;
-    expect(row?.brief).toContain('@Footage/a.mov');
+    expect(row?.brief).toContain('@Files/a.mov');
     expect(row?.brief).not.toContain(clip);
-    expect(execFileSync('git', ['-C', f.o.repo, 'show', '--name-only', '--format=%s', row?.base ?? ''], { encoding: 'utf8' }).trim().split('\n')).toEqual(['Add 1 clip to Footage', '', 'Footage/a.mov']);
+    expect(execFileSync('git', ['-C', f.o.repo, 'show', '--name-only', '--format=%s', row?.base ?? ''], { encoding: 'utf8' }).trim().split('\n')).toEqual(['Add 1 file to Files', '', 'Files/a.mov']);
     expect(f.started).toHaveLength(1);
     await f.stop();
   });
@@ -333,20 +333,21 @@ describe('a line its delegate names a project for', () => {
   const madeProject = (o: Filing, name: string): string => {
     const folder = join(mkdtempSync(join(tmpdir(), 'briefy-made-')), name);
     mkdirSync(folder);
-    o.bus.emit({ type: 'repo.initialised', folder, files: 0, ignored: false, how: 'card', kept: true, made: { place: `Movies › ${name}`, line: 'make it' } });
+    o.bus.emit({ type: 'repo.initialised', folder, files: 0, ignored: false, how: 'card', kept: true, made: { place: `Briefy › ${name}`, line: 'make it' } });
     return folder;
   };
   /** A door in a repo, what its offer was asked, and what was filed elsewhere. */
-  const named = async (): Promise<{ readonly o: Filing; readonly offered: unknown[]; readonly filed: string[]; readonly stop: () => Promise<void> }> => {
+  const named = async (): Promise<{ readonly o: Filing; readonly offered: unknown[]; readonly names: unknown[]; readonly filed: string[]; readonly stop: () => Promise<void> }> => {
     const f = await repoFiling();
-    const [offered, filed]: [unknown[], string[]] = [[], []];
+    const [offered, names, filed]: [unknown[], unknown[], string[]] = [[], [], []];
     const offer: Offer = (_folder, _nobody, by) => {
       offered.push(by?.anew);
-      by?.made?.({ folder: '/Users/someone/Movies/Briefy/Rosie', place: 'Movies › Briefy › Rosie', takeBack: () => Promise.resolve('taken back') });
-      return Promise.resolve(ok({ asked: false, settled: Promise.resolve(ok('Movies › Briefy › Rosie is a new project')) }));
+      names.push(by?.name);
+      by?.made?.({ folder: '/Users/someone/Briefy/Rosie', place: 'Briefy › Rosie', takeBack: () => Promise.resolve('taken back') });
+      return Promise.resolve(ok({ asked: false, settled: Promise.resolve(ok('Briefy › Rosie is a new project')) }));
     };
     const o: Filing = { ...f.o, offer, fileIn: (folder, line) => { filed.push(`${basename(folder)}: ${line}`); return Promise.resolve('→ implement #1 · /kill 1 stops it'); } };
-    return { o, offered, filed, stop: f.stop };
+    return { o, offered, names, filed, stop: f.stop };
   };
 
   it('files it in a project made before, from anywhere, and makes nothing', async () => {
@@ -360,17 +361,25 @@ describe('a line its delegate names a project for', () => {
 
   it('makes a project of its own for "new" and files it there, noting a line that names the project it is in', async () => {
     const { o, offered, filed, stop } = await named();
-    expect(await delegated(o, 'a reel for Rosie’s Bakery', { person: true, project: 'new' })).toBe('→ implement #1 · /kill 1 stops it\nMovies › Briefy › Rosie is a new project');
+    expect(await delegated(o, 'a reel for Rosie’s Bakery', { person: true, project: 'new' })).toBe('→ implement #1 · /kill 1 stops it\nBriefy › Rosie is a new project');
     expect([offered, filed]).toEqual([[true], ['Rosie: a reel for Rosie’s Bakery']]);
     const here = basename(o.repo);
     // The owner, 2026-12-05: the filer's "new" stands; that the line names this folder is said beside the ack.
-    expect(await delegated(o, `another cut for ${here}`, { person: true, project: 'new' })).toBe(`→ implement #1 · /kill 1 stops it\nMovies › Briefy › Rosie is a new project\nnote: the line names ${here}, the project it was typed in`);
+    expect(await delegated(o, `another cut for ${here}`, { person: true, project: 'new' })).toBe(`→ implement #1 · /kill 1 stops it\nBriefy › Rosie is a new project\nnote: the line names ${here}, the project it was typed in`);
     // Whole words only: a line that names this folder's name inside another word is not about it.
-    expect(await delegated(o, `a reel for the ${here}s next door`, { person: true, project: 'new' })).toBe('→ implement #1 · /kill 1 stops it\nMovies › Briefy › Rosie is a new project');
+    expect(await delegated(o, `a reel for the ${here}s next door`, { person: true, project: 'new' })).toBe('→ implement #1 · /kill 1 stops it\nBriefy › Rosie is a new project');
     // A dropped file's path names its folders, not the work (the walk, 2026-11-30: "the line names vicky" from home).
-    expect(await delegated(o, `@/Users/x/${here}/clip.mp4 a reel for the bakery`, { person: true, project: 'new' })).toBe('→ implement #1 · /kill 1 stops it\nMovies › Briefy › Rosie is a new project');
+    expect(await delegated(o, `@/Users/x/${here}/clip.mp4 a reel for the bakery`, { person: true, project: 'new' })).toBe('→ implement #1 · /kill 1 stops it\nBriefy › Rosie is a new project');
     expect(await delegated(o, 'a cut', { person: true, project: 'Nobody Made This' })).toBe('not filed: Briefy made no project called “Nobody Made This” — name one the state lists, or delegate again without project');
     expect(offered).toEqual([true, true, true, true]);
+    await stop();
+  });
+
+  // The chat names a new project: `new: Wedding film` makes its folder `Wedding film`; bare `new` leaves it to the day.
+  it('hands the name a "new: <name>" gives to the project it makes, and none for a bare "new"', async () => {
+    const { o, offered, names, stop } = await named();
+    for (const project of ['new: Wedding film', 'New:  Spring Sale ', 'new']) await delegated(o, 'cut the film', { person: true, project });
+    expect([offered, names]).toEqual([[true, true, true], ['Wedding film', 'Spring Sale', '']]);
     await stop();
   });
 });
@@ -378,15 +387,15 @@ describe('a line its delegate names a project for', () => {
 // The owner, 2026-11-30: a line where no project lives is filed in the project made for it, in the same call, through the
 // daemon's door into that folder; the window that sent it moves there after its turn. Stopped first, nothing is filed.
 describe('a line a project was made for', () => {
-  const PROJECT = '/Users/someone/Movies/Briefy/Spring Sale';
+  const PROJECT = '/Users/someone/Briefy/Spring Sale';
   /** A bare folder's door whose offer makes a project for the line, and what was filed there and taken back. */
   const madeFor = async (stopped = { now: false }): Promise<{ readonly o: Filing; readonly filed: string[]; readonly back: number[]; readonly chosen: unknown[]; readonly stop: () => Promise<void> }> => {
     const f = await repoFiling();
     const [filed, back, chosen]: [string[], number[], unknown[]] = [[], [], []];
     f.o.bus.subscribe((e) => { if (e.type === 'repo.chosen') chosen.push(e); });
     const offer: Offer = (_folder, _nobody, by) => {
-      by?.made?.({ folder: PROJECT, place: 'Movies › Briefy › Spring Sale', takeBack: () => { back.push(1); return Promise.resolve('Briefy took back the folder it made'); } });
-      return Promise.resolve(ok({ asked: false, settled: Promise.resolve(ok('Movies › Briefy › Spring Sale is a new project')) }));
+      by?.made?.({ folder: PROJECT, place: 'Briefy › Spring Sale', takeBack: () => { back.push(1); return Promise.resolve('Briefy took back the folder it made'); } });
+      return Promise.resolve(ok({ asked: false, settled: Promise.resolve(ok('Briefy › Spring Sale is a new project')) }));
     };
     const o: Filing = { ...f.o, repo: '', offer, stopped: () => stopped.now, fileIn: (folder, line) => { filed.push(`${folder}: ${line}`); return Promise.resolve('→ implement #1 · done when: it is made · /kill 1 stops it'); } };
     return { o, filed, back, chosen, stop: f.stop };
@@ -395,7 +404,7 @@ describe('a line a project was made for', () => {
   it('files it there in the same call, the ack first, and moves the window that sent it', async () => {
     const { o, filed, back, chosen, stop } = await madeFor();
     const said = await delegated(o, 'make a reel', { person: true, owner: 'make a reel @~/Downloads/a.mov', from: 'your phone' });
-    expect([said, filed, back, chosen]).toEqual(['→ implement #1 · done when: it is made · /kill 1 stops it\nMovies › Briefy › Spring Sale is a new project', [`${PROJECT}: make a reel`], [], [expect.objectContaining({ folder: PROJECT, asked: hashOf('make a reel @~/Downloads/a.mov'), filed: true })]]);
+    expect([said, filed, back, chosen]).toEqual(['→ implement #1 · done when: it is made · /kill 1 stops it\nBriefy › Spring Sale is a new project', [`${PROJECT}: make a reel`], [], [expect.objectContaining({ folder: PROJECT, asked: hashOf('make a reel @~/Downloads/a.mov'), filed: true })]]);
     await stop();
   });
 
