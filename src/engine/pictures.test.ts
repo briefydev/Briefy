@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { relative } from 'node:path';
 import { boardRow } from '../evals/board-fixture.js';
 import { pngOf } from '../evals/png-fixture.js';
-import { click, clickOn, emitted, everyFrame, mount, type Stand } from './drive-fixture.js';
+import { click, clickOn, emitted, everyFrame, mount, splitter, type Stand } from './drive-fixture.js';
 import { stand } from './loop-fixture.js';
 import { TEST_CAPS } from '../evals/frame-fixture.js';
 import { ASK_IMAGES, pictureBytes } from '../ui/images.js';
@@ -191,5 +191,24 @@ describe('a picture in a pane', () => {
     } finally {
       m.app.quit();
     }
+  });
+
+  it('reads the writes it checks as whole sequences across writes, and never a string payload as a control', () => {
+    const seen: string[] = [];
+    const see = (sequence: string): void => { seen.push(sequence); };
+    const split = splitter();
+    split(`${ESC}]133;`, see);
+    expect(seen).toEqual([]);
+    split(`A${ESC}`, see);
+    expect(seen).toEqual([]);
+    split(`\\\n${ESC}[2`, see);
+    expect(seen).toEqual([`${ESC}]133;A${ESC}\\`, '\n']);
+    split(`S${ESC}_Ga=T,C=1;AAAA${ESC}\\Z`, see);
+    expect(seen).toEqual([`${ESC}]133;A${ESC}\\`, '\n', `${ESC}[2S`, `${ESC}_Ga=T,C=1;AAAA${ESC}\\`, 'Z']);
+    seen.length = 0;
+    const large = `${ESC}_Ga=T;${'A'.repeat(70_000)}`;
+    split(large, see);
+    split(`${ESC}\\`, see);
+    expect(seen).toEqual([`${large}${ESC}\\`]);
   });
 });

@@ -111,7 +111,7 @@ describe('a worker’s screen tick', () => {
     t.moved();
     vi.advanceTimersByTime(GAP);
     expect(shown).not.toHaveBeenCalled();
-    // The terminal ends the program's frame on a resize (`vt-state.ts resize`): nothing is left to hold for.
+    // The terminal ends the program's frame on a resize (`core/vt.ts resize`): nothing is left to hold for.
     hold = 0;
     t.resized();
     vi.advanceTimersByTime(GAP - 1);

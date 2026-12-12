@@ -42,6 +42,13 @@ describe('printing and the cursor', () => {
     expect(cellAt(t.grid(), 1, 1).ch).toBe('');
     expect(cellAt(t.grid(), 1, 2).ch).toBe('é');
   });
+
+  it('blanks the other half of a wide glyph a run lands on, at both ends of the run, and repeats the last glyph (REP)', () => {
+    const t = term(8, 2);
+    t.write(`漢漢漢${E}[1;2Habcd${E}[2b`);
+    expect(renderGrid(t.grid())[0]).toBe(' abcddd ');
+    expect(cellAt(t.grid(), 0, 0).ch).toBe(' ');
+  });
 });
 
 describe('erasing and scrolling', () => {
@@ -101,11 +108,25 @@ describe('modes and strings', () => {
     expect(region.scrollback()).toEqual([]);
   });
 
+  it('keeps the newest rows past its cap, oldest first, and a row it handed out never changes as more scroll by', () => {
+    const t = term(8, 2);
+    for (let i = 0; i < 500; i += 1) t.write(`${String(i)}\r\n`);
+    const kept = t.scrollback();
+    const first = kept[0]?.map((c) => c.ch).join('').trim();
+    expect(kept.length).toBe(400);
+    expect(first).toBe('99');
+    expect(t.retired()).toBe(499);
+    t.write('next\r\n');
+    expect(kept[0]?.map((c) => c.ch).join('').trim()).toBe(first);
+    expect(t.scrollback()[0]?.map((c) => c.ch).join('').trim()).toBe('100');
+  });
+
   it('the alternate screen starts blank and gives the main screen back with its cursor', () => {
     const t = term(5, 2);
+    // The cursor stays where the main screen left it, as xterm keeps it on 1049.
     t.write(`main${E}[?1049hALT`);
     expect(t.modes().alt).toBe(true);
-    expect(shown(t)).toEqual(['ALT', '']);
+    expect(shown(t)).toEqual(['    A', 'LT']);
     t.write(`${E}[?1049l!`);
     expect(t.modes().alt).toBe(false);
     expect(shown(t)).toEqual(['main!', '']);
@@ -123,9 +144,10 @@ describe('modes and strings', () => {
     expect(shown(t)).toEqual(['', '']);
   });
 
+  // `ESC # 8` is not among them: it fills the screen with E (DECALN), as xterm draws it.
   it('skips OSC, DCS, APC, charset designators and the other intermediates, and a doubled escape', () => {
     const t = term();
-    t.write(`${E}]0;first\u0007a${E}]2;second${E}\\b${E}P+q544e${E}\\c${E}_x${E}\\d${E}(Be${E}[>1u${E}[<uf${E}[>4;2mg${E}%Gh${E}#8i${E}${E}[1mj`);
+    t.write(`${E}]0;first\u0007a${E}]2;second${E}\\b${E}P+q544e${E}\\c${E}_x${E}\\d${E}(Be${E}[>1u${E}[<uf${E}[>4;2mg${E}%Gh${E}#3i${E}${E}[1mj`);
     expect(shown(t)).toEqual(['abcdefghij', '', '', '']);
     expect(cellAt(t.grid(), 0, 9).bold).toBe(true);
   });
@@ -192,26 +214,6 @@ describe('chunks', () => {
     const start = interpret('abc', { cols: 4, rows: 1 });
     const next = interpret(`${E}[1;2HZ`, { cols: 4, rows: 1 }, start);
     expect(rows(next)).toEqual(['aZc']);
-  });
-
-  it('observes complete sequences across writes without treating string payloads as terminal controls', () => {
-    const t = term();
-    const seen: string[] = [];
-    const inspect = (sequence: string): void => { seen.push(sequence); };
-    t.write(`${E}]133;`, inspect);
-    expect(seen).toEqual([]);
-    t.write(`A${E}`, inspect);
-    expect(seen).toEqual([]);
-    t.write(`\\\n${E}[2`, inspect);
-    expect(seen).toEqual([`${E}]133;A${E}\\`, '\n']);
-    t.write(`S${E}_Ga=T,C=1;AAAA${E}\\Z`, inspect);
-    expect(seen).toEqual([`${E}]133;A${E}\\`, '\n', `${E}[2S`, `${E}_Ga=T,C=1;AAAA${E}\\`, 'Z']);
-    expect(shown(t)[1]).toBe('Z');
-    seen.length = 0;
-    const large = `${E}_Ga=T;${'A'.repeat(70_000)}`;
-    t.write(large, inspect);
-    t.write(`${E}\\`, inspect);
-    expect(seen).toEqual([`${large}${E}\\`]);
   });
 });
 

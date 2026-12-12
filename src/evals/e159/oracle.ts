@@ -1,13 +1,15 @@
 // The capture oracle (rooms P2, task row 6; the rooms reference's "Capture oracle"): a vendor CLI's recorded output
-// replayed a step at a time into Briefy's own terminal and into a reference one — xterm.js's, headless, a dependency
-// of the tests alone — and compared at every step: each cell's glyph, its colours at every depth and its looks; the
-// cursor; and what a room reads off its terminal — the screen it is on, the title, the mouse, a paste bracketed, its
-// focus reported, a frame drawn whole. The CLIs change weekly: a version Briefy reads differently from the reference
-// is a list of differences here before it is a pane someone sees.
+// replayed a step at a time into Briefy's terminal and into a reference one — xterm.js's, headless, read here on its
+// own — and compared at every step: each cell's glyph, its colours at every depth and its looks; the cursor; and what a
+// room reads off its terminal — the screen it is on, the title, the mouse, a paste bracketed, its focus reported, a
+// frame drawn whole. Briefy's terminal is xterm's too now (`core/vt.ts`), so what this holds to the reference is
+// Briefy's reading of it: the cells in Briefy's shape, the cursor, and the told state kept beside it. The CLIs
+// change weekly: a version Briefy reads differently from the reference is a list of differences here before it is a
+// pane someone sees.
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import xterm from '@xterm/headless';
 import { blank, cellAt, CONTINUATION, renderGrid, type Cell } from '../../core/cell.js';
-import { NAMED_COLOURS } from '../../core/vt-csi.js';
+import { NAMED_COLOURS } from '../../core/vt-looks.js';
 import type { Tracking } from '../../core/vt-talk.js';
 import { createTerminal, type Terminal } from '../../core/vt.js';
 import type { Capture } from '../../workers/captures.js';
