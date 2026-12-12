@@ -1886,7 +1886,8 @@ describe('the conversation on the screens layer', () => {
     expect(said.some((t) => t.includes('The session expired.'))).toBe(true);
     expect(said.join('\n')).not.toContain('error: ');
     expect(title?.find((span) => span.text === '✕')?.color).toBe('#ff6b6b');
-    expect(title?.some((span) => span.bg === '#251a24')).toBe(true);
+    // The body keeps the pane's ground (2026-12-11, `fault-card.ts`): a blush fill of its own left a seam inside the line.
+    expect(title?.some((span) => span.bg === '#251a24')).toBe(false);
   });
 
   it('draws the login card with its three keys, and the vendor command it will run', () => {
