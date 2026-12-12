@@ -35,7 +35,8 @@ import { screenTail } from './screen.js';
 import type { Booted } from './boot.js';
 import { tasksHere } from './assign.js';
 import { NOT_A_REPO } from './booted.js';
-import { dropTask, mergeTask, reportOf, revertMerge } from './results.js';
+import { mergeTask, reportOf, revertMerge } from './results.js';
+import { dropTask } from './drop-work.js';
 import { diffOf, rejectHunk } from './branch-diff.js';
 import { findingsOf } from './findings.js';
 import { taskCost } from './spend.js';
@@ -249,7 +250,7 @@ const handlers = new Map<string, Handler>([['front.tools', frontToolsHandler(b)]
   // was — and `tester $0.78 · builder $0.24` is what a developer deciding whether to keep going is reading, not
   // one worker's `$0.24` (row 6).
   for (const [name, read] of [['task.findings', findingsOf], ['task.cost', taskCost]] as const) byTask(name, (id) => ok(read(store, id)));
-  byTask('task.drop', (id) => dropTask({ store, bus: b.bus }, id));
+  byTask('task.drop', (id) => dropTask({ store, bus: b.bus, tasks: b.tasks }, id));
   // The row leaves the crew (row 20): the row menu's `remove from the crew`, `^A X` on the row. An agent's room is
   // closed for good first — its CLI stays open on the board until you say you are done with it (2026-10-05).
   byTask('task.remove', (id) => removeRow({ store, bus: b.bus, ...(b.tasks.roomClose === undefined ? {} : { close: b.tasks.roomClose }) }, id));

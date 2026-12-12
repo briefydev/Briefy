@@ -18,7 +18,7 @@ export const WATCHED: ReadonlySet<string> = new Set(['open', 'waiting']);
 
 export const mergedOutside = (d: PrWatchDeps, pr: PrRow): Promise<void> =>
   observeExternalMerge(d, pr, (line) => { sayPr(d, pr.workId, line); }, (current, intent, mergedSha) => recordMergedPr(d, current, { briefy: false, work: intent !== null, mergedSha, ...(intent === null ? {} : { external: intent }) }));
-export const closedOutside = (d: PrWatchDeps, pr: PrRow): void => {
+export const closedOutside = (d: Pick<PrWatchDeps, 'store' | 'bus'>, pr: PrRow): void => {
   rowSaved(d.bus, pr.workId, sayPrState(d, pr, { state: 'closed', fromStates: ['open', 'waiting', 'stopped', 'closed'] }, `PR #${String(pr.number)} was closed without merging — Briefy stopped watching it · ${pr.url}`));
 };
 

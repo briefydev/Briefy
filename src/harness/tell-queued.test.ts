@@ -288,7 +288,7 @@ it.each([
   const unread = async (original: CompletedFeedback): Promise<void> => {
     expect(await until(() => !b.tasks.reviewing('1'), 10_000)).toBe(true);
     expect(seen.flatMap((e) => (e.type === 'task.alert' && e.taskId === '1' && e.kind === 'declared' ? [e.detail] : []))).toContain('review: none · no changes to review');
-    expect(board(b.store, '1')?.lastAction).toBe('handed back — nothing more will happen to this on its own · nothing read this: its branch changes no file · /report 1 has the detail · /drop 1 gives its checkout back');
+    expect(board(b.store, '1')?.lastAction).toBe('handed back — nothing more will happen to this on its own · nothing read this: its branch changes no file · /report 1 has the detail · /drop 1 throws it away');
     expect(calls).toBe(0);
     expect(started).toEqual([]);
     expect(reviews).toEqual([]);

@@ -897,7 +897,7 @@ describe('where the work stands when nothing more will happen to it', () => {
   // review of one reads nothing: neither is offered.
   it('says a finished task whose branch changes no file is handed back, and only the command that works on it', async () => {
     const s = await nobodyRead('unchanged');
-    expect(s.said()).toEqual([{ taskId: s.of, detail: `handed back — nothing more will happen to this on its own · nothing read this: its branch changes no file · /report ${s.of} has the detail · /drop ${s.of} gives its checkout back` }]);
+    expect(s.said()).toEqual([{ taskId: s.of, detail: `handed back — nothing more will happen to this on its own · nothing read this: its branch changes no file · /report ${s.of} has the detail · /drop ${s.of} throws it away` }]);
   });
 
   // Owner, 2026-12-05 (bank-1205c): a trivial change no review reads was handed back with nobody asked, and a review that

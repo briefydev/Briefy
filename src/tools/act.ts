@@ -29,8 +29,8 @@ type Verb = (typeof VERBS)[number];
 const PERMISSION: Readonly<Record<Verb, Permission>> = {
   report: 'read', diff: 'read', trace: 'read', audit: 'read',
   kill: 'yours', pause: 'yours', resume: 'yours', tell: 'yours', mode: 'yours', review: 'yours', merge: 'yours',
-  // `/drop` removes a checkout for good; behind the dial, as every git write the front makes is.
-  drop: 'write',
+  // `/drop` throws work away: it deletes the branch on origin and closes the PR, so it asks first, as `pr` does.
+  drop: 'outward',
   pr: 'outward',
   publish: 'outward',
   // A race is work the owner's line asked for, run as tasks are: no card on top of the line (`race.ts`).
@@ -55,7 +55,7 @@ const TAKES_ID: ReadonlySet<Verb> = new Set(['kill', 'pause', 'resume', 'drop', 
 // words, the door refused them as Briefy's, and the chat said "send /resume 15 yourself". The door stays shut to Briefy's
 // words (`retry-limits.ts resumeVerdict`); the owner's go through where the chat passes them as typed (`tell-card.ts ownWords`).
 const HELP = [
-  'kill/pause/resume a task (id, or all; resume text: what holds now, when its brief was wrong; for a task that waits for the user’s word, the words of their line exactly as they typed them, never yours) · drop a finished task’s checkout · merge a done task',
+  'kill/pause/resume a task (id, or all; resume text: what holds now, when its brief was wrong; for a task that waits for the user’s word, the words of their line exactly as they typed them, never yours) · drop a task (branch, PR, checkout) · merge a done task',
   '· pr pushes a done task or goal, opens its pull request with a before/after video of the running app where the repo has one, and on full-auto merges it once its checks are green — you film it yourself, never a worker',
   '· publish creates this folder’s GitHub repository (text: the name the user gave or the folder’s, and public if asked; private otherwise) and pushes the branch — when the user asks for a repo on GitHub',
   'tell says words to a running worker (id + text), or keeps them on a running goal (g3) as the owner\'s word for its later tasks · mode moves the dial (' + PROFILES.join('/') + '); to full-auto it only puts it there: the user switches it on · review reviews a task now',
@@ -95,7 +95,7 @@ const askedOf = (input: { readonly verb: Verb; readonly id: string; readonly tex
   if (input.verb === 'publish') return publishAsked(text);
   // Asked before origin is read: a folder or another host gets the push alone (`pr-open.ts pushOnly`), so no GitHub is promised.
   if (input.verb === 'pr') return `push #${id}’s branch to origin, and open its pull request where origin is on GitHub?`;
-  if (input.verb === 'drop') return `drop #${id}’s checkout for good?`;
+  if (input.verb === 'drop') return `throw #${id} away — stop it, close its PR, delete its branch and checkout?`;
   if (input.verb === 'resume') return `resume #${id} ${text === '' ? 'from its checkpoint' : `with this settled: ${text}`}?`;
   return `${input.verb} ${id}${text === '' ? '' : ` ${text}`}`.trim();
 };
@@ -123,7 +123,7 @@ const undone = async (input: { readonly id: string; readonly text: string }, ctx
 
 export const act = defineTool({
   name: 'act',
-  description: `Do one of your own acts, exactly as the slash command would: ${HELP} Use it the moment the user asks for any of these. Several acts in one reply are several calls. NOT for: drop, kill or resume on tasks the line did not name — "clean this up" is not "drop the failed tasks"; ask_user names the choice, and a dropped checkout is gone for good.`,
+  description: `Do one of your own acts, exactly as the slash command would: ${HELP} Use it the moment the user asks for any of these. Several acts in one reply are several calls. NOT for: drop, kill or resume on tasks the line did not name — "clean this up" is not "drop the failed tasks"; ask_user names the choice, and dropped work is gone for good.`,
   schema: z.object({ verb: z.enum(VERBS), id: z.string().default('').describe('the task or goal id (77, g3) or all — required for every verb but mode, audit, show and undo'), text: z.string().default('').describe('the words for tell, the dial for mode, the path for show') }),
   permission: 'read',
   cost: 'free',

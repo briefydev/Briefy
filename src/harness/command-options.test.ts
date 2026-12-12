@@ -17,7 +17,7 @@ describe('guided command read-only data', () => {
     const preview = schedulePreviewResult.parse(reply.value);
     expect(preview.valid).toBe(true);
     expect(preview.text).toContain(`Task #${review}: Review · sign-in-flow`);
-    expect(preview.text).toContain('Remove checkout: no checkout\nKeep branch: review/sign-in-flow');
+    expect(preview.text).toContain('Remove checkout: no checkout\nDelete branch: review/sign-in-flow, here and on origin; git keeps the last commit\nClose its PR, if it has one');
     expect(preview.text).toContain('Because this task has not merged, its taught decisions will also be forgotten and earlier decisions restored where available.');
     expect(preview.text).not.toContain('Internal evidence');
     expect(b.store.task(review)).toMatchObject({ ok: true, value: { branch: 'review/sign-in-flow', worktree: '' } });

@@ -32,7 +32,7 @@ const cleanup = (b: Context, values: Values): Preview => {
   if (t === undefined) return bad('Choose an existing task.');
   const checkout = t.worktree === null || t.worktree === '' ? 'no checkout' : t.worktree;
   const branch = t.branch === null || t.branch === '' ? 'no branch' : t.branch;
-  return good(`Remove checkout: ${checkout}\nKeep branch: ${branch}\nTask #${t.id}: ${titleOf(t.id, b.store)}${t.state !== 'merged' ? '\nBecause this task has not merged, its taught decisions will also be forgotten and earlier decisions restored where available.' : ''}`);
+  return good(`Remove checkout: ${checkout}\nDelete branch: ${branch}, here and on origin; git keeps the last commit\nClose its PR, if it has one\nTask #${t.id}: ${titleOf(t.id, b.store)}${t.state !== 'merged' ? '\nBecause this task has not merged, its taught decisions will also be forgotten and earlier decisions restored where available.' : ''}`);
 };
 const undo = async (b: Context, values: Values): Promise<Preview> => {
   if (!values['task'] || !values['turn']) return bad('Choose the agent and turn to preview its file changes.');

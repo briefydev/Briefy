@@ -150,6 +150,7 @@ export const WORKER = {
   idleSpareMs: 600_000, // 10 min: a warm repo with no task this long gives its spares back, so idle costs no process
   weighAfterMs: 15_000, // a spare's resident memory is read this long after it spawns — past the slower CLI's boot
   reclaimAfterDays: 7, // a goal merged or dropped this long ago gives back its checkout and its tasks'; branches stay
+  dropWaitMs: 30_000, // `/drop` waits this long for a worker it asked to stop; past it, the reply says to drop again once it has
   maxTurns: 80, // agentic turns before a worker must report
   turnTimeoutMs: 900_000, // a worker turn silent this long, with no tool or card running, goes on in a fresh session
   // **A headless worker's shell call runs this long before the first CLI moves it to the background** (task row 62,

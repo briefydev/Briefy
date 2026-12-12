@@ -10,7 +10,8 @@
 import { execFileSync } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { dropTask, mergeTask, openTask } from '../../harness/results.js';
+import { mergeTask, openTask } from '../../harness/results.js';
+import { dropTask } from '../../harness/drop-work.js';
 import { diffOf } from '../../harness/branch-diff.js';
 import { commitAll, tempRepo } from '../../workers/fixture.js';
 import { OK_COLUMN, adapterOf, allPass, observe, ratio, runEval, runOne, sampleOf, taskState, toolEvent, type Sample, type WorkerAdapter, type WorkerEvent, write } from '../kit.js';
