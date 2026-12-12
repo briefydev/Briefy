@@ -58,7 +58,7 @@ describe("a task's start, with the jail off", () => {
 // task's start line where someone can answer, and is held before its first turn where nobody is asked.
 describe("a task's start, on its route's CLI", () => {
   afterEach(() => { vi.restoreAllMocks(); });
-  const UNTESTED = 'codex 0.169.0 is newer than the versions Briefy was tested on (0.157.1 to 0.166.0)';
+  const UNTESTED = 'codex 0.178.0 is newer than the versions Briefy was tested on (0.157.1 to 0.177.1)';
   type Start = { readonly lines: readonly string[]; readonly ran: boolean; readonly turns: number; readonly row: { readonly state: string; readonly summary: string } | null };
   /** One answer task, its worker spawned on `bin`, which says it is `version`; `nobody`: nobody is asked here;
    *  `unread`: the task's spend history becomes unreadable once its worker is leased — past the gate's own reading at
@@ -94,12 +94,12 @@ describe("a task's start, on its route's CLI", () => {
     const tested = await startOn({ bin: '/cli/codex', version: '0.160.0', nobody: true });
     expect(tested).toMatchObject({ ran: true, turns: 1 });
     expect(tested.lines).toHaveLength(1);
-    expect(tested.lines).toEqual((await startOn({ bin: '', version: '0.169.0', nobody: true })).lines);
+    expect(tested.lines).toEqual((await startOn({ bin: '', version: '0.178.0', nobody: true })).lines);
     expect(tested.lines[0]).not.toContain('tested on');
   });
 
   it('runs where someone can answer, and says once that a newer version is untested', async () => {
-    const { lines: [line, ...more], ran, turns } = await startOn({ bin: '/cli/codex', version: '0.169.0', nobody: false });
+    const { lines: [line, ...more], ran, turns } = await startOn({ bin: '/cli/codex', version: '0.178.0', nobody: false });
     expect({ ran, turns, more }).toEqual({ ran: true, turns: 1, more: [] });
     expect(line?.split(' · ').filter((part) => part === UNTESTED)).toHaveLength(1);
     expect(line?.endsWith(` · ${UNTESTED}`)).toBe(true);
@@ -108,14 +108,14 @@ describe("a task's start, on its route's CLI", () => {
   // 2026-12-02: four tasks were held here by a check that could not start ("this repo tracks no file the check could
   // use"). A check that proved nothing is a note on the start line; only a control that did not hold holds a task.
   it('runs where nobody is asked and the check of its version could not start, saying so once on its start line', async () => {
-    const { lines: [line, ...more], ran, turns } = await startOn({ bin: '/cli/codex', version: '0.169.0', nobody: true });
+    const { lines: [line, ...more], ran, turns } = await startOn({ bin: '/cli/codex', version: '0.178.0', nobody: true });
     expect({ ran, turns, more }).toEqual({ ran: true, turns: 1, more: [] });
     expect(line).toContain(` · ${UNTESTED} · Briefy’s own check of this version proved nothing either way: the check could not start: `);
   });
 
   // …and a control that did not hold still holds the start before its first turn, the row paused and saying why.
   it('holds a start where nobody is asked on a version whose control did not hold in Briefy’s own check', async () => {
-    const held = await startOn({ bin: '/cli/codex', version: '0.169.0', nobody: true, broken: 'a command wrote outside its sandbox' });
+    const held = await startOn({ bin: '/cli/codex', version: '0.178.0', nobody: true, broken: 'a command wrote outside its sandbox' });
     expect(held).toMatchObject({ lines: [], ran: false, turns: 0, row: { state: 'paused' } });
     expect(held.row?.summary).toContain('Briefy’s own check of this version did not pass: a command wrote outside its sandbox');
   });

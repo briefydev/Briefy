@@ -199,8 +199,10 @@ describe('a sealed thread lists no tool of the CLI’s', () => {
 
   // The native owner's catalog is its workers' too, and no thread takes back what it names for them outright: its clock,
   // and its async question, which 0.160.0 still lists with the question switched off (the pinned 0.163.0 lists only the
-  // clock, 2026-11-16). Anything else — its shell, its sleep, the question — is the thread's to turn off.
-  const OWNERS = new Set(['clock.curr_time', 'functions.request_user_input_async']);
+  // clock, 2026-11-16). Anything else — its shell, its sleep, the question — is the thread's to turn off. Its patch tool
+  // too, on the SDK's 0.177.1 (2026-12-12): a thread with no environment lists it there, as the catalog names it
+  // (`spec_plan.rs`; 0.160.0 listed it only where the thread had an environment). The owner runs the pinned 0.163.0.
+  const OWNERS = new Set(['clock.curr_time', 'functions.request_user_input_async', 'functions.apply_patch']);
   /** What a thread opened as Briefy opens one on the process the native owner starts (`nativePolicy`, `onOwner`,
    *  `codexDynamicSettings`), holding `tools`, lists beyond what the owner's catalog names for its workers. */
   const onOwnerLists = async (o: { readonly sealed: boolean; readonly tools: readonly ManagedTool[] }): Promise<string[]> => {
