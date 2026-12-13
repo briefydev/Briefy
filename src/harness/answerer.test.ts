@@ -86,15 +86,20 @@ const room = (o: { readonly rule?: boolean; readonly taskless?: boolean; readonl
   };
 };
 
+/** The same room under timers the caller has faked: its question asked, and its clock run out. */
+const timedOut = async (): Promise<Room> => {
+  const r = room({ rule: false });
+  await r.ask();
+  await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs);
+  return r;
+};
+
 /** A room with no “never ask me” whose one question was put on the owner's card and nobody answered it, so Briefy's
  *  default stands. Every block below starts from one, and writing it out at the top of each is what jscpd is a gate against. */
 const asked = async (): Promise<Room> => {
   vi.useFakeTimers({ now: NOW });
   try {
-    const r = room({ rule: false });
-    await r.ask();
-    await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs);
-    return r;
+    return await timedOut();
   } finally { vi.useRealTimers(); }
 };
 
@@ -195,9 +200,7 @@ describe('a worker’s question goes to a person before its default', () => {
   });
 
   it.each(['accepted', 'refused then retried', 'refused then asked again'])('takes back the timed-out default through reverseDecision with delivery %s', async (delivery) => {
-    const r = room({ rule: false });
-    await r.ask();
-    await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs);
+    const r = await timedOut();
     if (delivery !== 'accepted') r.refuse('is not running');
     expect(r.reply('use exponential backoff')).toBe(true);
     await vi.advanceTimersByTimeAsync(0);

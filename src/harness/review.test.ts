@@ -155,6 +155,13 @@ const reviewedTipHooks = (): string => {
 };
 
 /** A writer's task on its branch, and a reviewer start that answers each review of it with `findings` read at `tip`. */
+/** The writer's task reported done under a high review loop whose reviewer is model-b. */
+const doneUnder = (h: ReturnType<typeof recordedHarness>, id: string, more: Omit<Parameters<typeof highLoop>[1], 'reviewerFor'>): Review => {
+  const loop = highLoop(h, { ...more, reviewerFor: () => 'reviewer:model-b' });
+  reportDone(h, id);
+  return loop;
+};
+
 const reviewedWriter = (h: ReturnType<typeof recordedHarness>, tip: string, findings: Report['findings'], brief = 'persist pending updates'): { readonly id: string; readonly start: Mock<StartTask> } => ({
   id: filedTask(h, brief, { branch: 'work', base: reviewRef('original'), adapter: 'writer', model: 'model-a' }),
   start: vi.fn<StartTask>().mockImplementation((job, _line, mode) => {
@@ -324,9 +331,8 @@ describe('review decisions', () => {
     const finding = { path: 'save.ts', line: 1, severity: 'must-fix' as const, claim: 'the shutdown path loses updates' };
     const { id, start } = reviewedWriter(h, tip, [finding]);
     const runner = { whenIdle: vi.fn().mockResolvedValue(undefined), tell: vi.fn().mockReturnValue(ok('queued')), resume: vi.fn().mockResolvedValue(ok(emptyReport())), reopens: vi.fn(() => null) };
-    const loop = highLoop(h, { runner, start, reviewerFor: () => 'reviewer:model-b' });
+    const loop = doneUnder(h, id, { runner, start });
     try {
-      reportDone(h, id);
       await vi.waitFor(() => { expect(verdictsOf(h)).toMatchObject([{ taskId: id, blockers: 0, blocking: 0, fixTaskId: '' }]); }, { timeout: 10_000 });
       expect(findingsOf(h.store, id)).toEqual([setDown(finding, NO_CHECK)]);
       expect(taskIn(h.store, id)?.lastAction).toBe(`1 must-fix kept as a note: ${NO_CHECK} — the work goes on · /review ${id} reads them`);
@@ -359,9 +365,8 @@ describe('review decisions', () => {
     const finding = { path: 'save.ts', line: 1, severity: 'must-fix' as const, claim: 'the shutdown path loses updates', check: CHECK };
     const { id, start } = reviewedWriter(h, tip, [finding]);
     const ran = ranChecks('shown');
-    const loop = highLoop(h, { start, reviewerFor: () => 'reviewer:model-b' });
+    const loop = doneUnder(h, id, { start });
     try {
-      reportDone(h, id);
       await vi.waitFor(() => { expect(fixesOf(h.store, id)).toHaveLength(1); });
       const row = fixesOf(h.store, id).at(-1);
       if (row === undefined) throw new Error('missing feedback task');

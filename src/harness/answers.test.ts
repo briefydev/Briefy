@@ -86,6 +86,29 @@ const reversed = `#3 briefy is withdrawing the answer it gave you: to “${QUEST
 /** Who answered each question so far, in the one word `task.answered` carries. */
 const sources = (b: ReturnType<typeof boot>): readonly string[] => b.seen.flatMap((e) => (e.type === 'task.answered' ? [e.from] : []));
 
+/** Task 3's question on the owner's card, and the worker told the owner is being asked. */
+const ownerAsked = async (): Promise<{ readonly b: ReturnType<typeof boot>; readonly answerer: ReturnType<typeof createAnswerer> }> => {
+  const b = boot();
+  const answerer = createAnswerer(b);
+  const { pending } = await cardUp(b, answerer);
+  expect(await pending).toMatch(/A: The owner is being asked/u);
+  return { b, answerer };
+};
+
+/** The owner answers the card “yes, /v2”, and task 3's worker is told it once. */
+const answersV2 = async (b: ReturnType<typeof boot>, questionId: string): Promise<void> => {
+  b.asker.answer(questionId, 'yes, /v2');
+  await tick();
+  expect(b.told).toEqual([toldTo('3', 'yes, /v2')]);
+};
+
+/** Task 3 mid-turn, under faked timers. */
+const midTurnTimed = (): ReturnType<typeof midTurn> & { readonly b: ReturnType<typeof boot> } => {
+  vi.useFakeTimers();
+  const b = boot();
+  return { b, ...midTurn(b) };
+};
+
 afterEach(() => {
   vi.useRealTimers();
 });
@@ -190,13 +213,8 @@ describe('worker questions', () => {
     b.store.close();
   });
   it('fall through to a card the developer answers, and the answer is kept for next time', async () => {
-    const b = boot();
-    const answerer = createAnswerer(b);
-    const { pending } = await cardUp(b, answerer);
-    expect(await pending).toMatch(/A: The owner is being asked/u);
-    b.asker.answer(b.asker.pending()[0]?.questionId ?? '', 'yes, /v2');
-    await tick();
-    expect(b.told).toEqual([toldTo('3', 'yes, /v2')]);
+    const { b, answerer } = await ownerAsked();
+    await answersV2(b, b.asker.pending()[0]?.questionId ?? '');
     expect(b.seen.some((e) => e.type === 'task.answered' && e.from === 'user')).toBe(true);
     expect(await answerer.ask('4', QUESTION, [])).toBe('yes, /v2');
   });
@@ -210,18 +228,13 @@ describe('worker questions', () => {
     await tick();
     const [card, ...more] = b.asker.pending();
     expect([card?.options, more]).toEqual([[SUPERVISED.text, '/v1', '/v2'], []]);
-    b.asker.answer(card?.questionId ?? '', 'yes, /v2');
-    await tick();
-    expect(b.told).toEqual([toldTo('3', 'yes, /v2')]);
+    await answersV2(b, card?.questionId ?? '');
   });
 });
 
 describe('a question whose task was stopped under its card', () => {
   it('comes down, is nobody’s answer, is kept for nothing, and is said on no row', async () => {
-    const b = boot();
-    const answerer = createAnswerer(b);
-    const { pending } = await cardUp(b, answerer);
-    expect(await pending).toMatch(/A: The owner is being asked/u);
+    const { b, answerer } = await ownerAsked();
     b.bus.emit({ type: 'task.failed', taskId: '3', message: 'killed by you: stop' });
     await tick();
     expect(b.asker.pending()).toEqual([]);
@@ -308,9 +321,7 @@ describe('a question whose card the dial took on its way to full-auto', () => {
 // parks it.
 describe('a question the last client left open', () => {
   it('waits out its clock: nobody’s answer, the rule’s default reaches the worker, and kept for nothing', async () => {
-    vi.useFakeTimers();
-    const b = boot();
-    const { answerer, said } = midTurn(b);
+    const { b, answerer, said } = midTurnTimed();
     await vi.advanceTimersByTimeAsync(0);
     expect(b.asker.denyAll()).toBe(1);
     await vi.advanceTimersByTimeAsync(0);
@@ -502,9 +513,7 @@ describe('a question nobody answered in time', () => {
   // carrying those words is answered by briefy, and the card the rule's own words say will never be put to the owner
   // stayed up in front of them.
   it('comes down when its task is answered those words by the supervisor, once “never ask me” is kept', async () => {
-    vi.useFakeTimers();
-    const b = boot();
-    const { answerer, said } = midTurn(b);
+    const { b, answerer, said } = midTurnTimed();
     await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs);
     expect(await said).toMatch(OWNER_ASKED);
     keepRule(b, 'never ask me', b.repo);
