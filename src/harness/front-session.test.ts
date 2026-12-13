@@ -7,10 +7,10 @@ import type { Candidate } from '../providers/index.js';
 import { KEYS } from '../providers/keys.js';
 import { planOut, plansBack, SPENT_PLAN, SPENT_SPEC } from '../providers/openai-fixture.js';
 import { planSpent } from '../providers/plan-limits.js';
-import { EMPTY_USAGE, lastUserContent, type ChatMessage, type Provider, type StreamEvent } from '../providers/types.js';
+import { EMPTY_USAGE, lastUserContent, type ChatMessage, type ChatRequest, type Provider, type StreamEvent } from '../providers/types.js';
 import { tools } from '../tools/index.js';
 import { askingPermits, createDispatcher } from './dispatch.js';
-import { FRONT } from '../core/budgets.js';
+import { FRONT, RAW } from '../core/budgets.js';
 import { managedDoor, modelTurn, readied, resumed, settled, type Session, type Turn } from './front-session.js';
 import type { SuggestMode } from './suggest-mode.js';
 import { noTasks } from './fixture.js';
@@ -387,6 +387,33 @@ describe('the front\'s thread', () => {
     expect(sent.at(-1)).toMatch(/^This conversation restarts now/u);
     await modelTurn(s, typed('and now?'));
     expect(sent.at(-1)).toMatch(/^This conversation was restarted to keep it short\.\nWhat it held, in its own words:\nthe draft is in notes\.md:732\nIts newest turns/u);
+  });
+
+  // An API key's chat forgot all but its last twelve lines, and its answers were capped at 900 tokens (the owner,
+  // 2026-12-13). A conversation kept here is sent whole, as a plain agent's is, until its measured size restarts it.
+  it('kept here, sends every turn past twelve at the model’s own output room, until its measured size restarts it', async () => {
+    const asked: ChatRequest[] = [];
+    let context = 1_000;
+    const api = candidate('api-a:model-a', () => ({
+      ...answering('ok'),
+      // eslint-disable-next-line @typescript-eslint/require-await
+      stream: async function* stream(req) {
+        asked.push(req);
+        yield* [{ type: 'delta', text: 'ok' }, { type: 'done', usage: EMPTY_USAGE, finish: 'stop', providerTtftMs: 0, reading: { context, window: null, model: 'model-a' } }] satisfies StreamEvent[];
+      },
+    }));
+    const { s, seen } = session(api);
+    for (let n = 1; n <= 14; n += 1) await modelTurn(s, typed(String(n)));
+    expect(asked.at(-1)?.messages.filter((m) => m.role === 'user')).toHaveLength(14);
+    expect(asked.at(-1)?.maxOutputTokens).toBe(RAW.maxOutputTokens);
+    expect(seen.filter((e) => e.type === 'front.restarted')).toHaveLength(0);
+    context = FRONT.threadTokens;
+    await modelTurn(s, typed('15'));
+    // Its account of itself is asked with the whole conversation in front of it, and the next thread opens empty.
+    const account = asked.at(-1)?.messages ?? [];
+    expect([account.filter((m) => m.role === 'user').length, lastUserContent(account)]).toEqual([16, expect.stringMatching(/^This conversation restarts now/u)]);
+    expect(seen.filter((e) => e.type === 'front.restarted')).toHaveLength(1);
+    expect(s.history).toEqual([]);
   });
 });
 

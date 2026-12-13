@@ -240,7 +240,7 @@ const settled = (t: TurnOptions, text: string): string => {
   return shown;
 };
 
-const policyOf = (t: TurnOptions): Pick<Extract<Stamped, { type: 'turn.done' }>, 'contextPolicy'> => t.kind === 'chat' ? { contextPolicy: { kind: t.held === undefined ? 'window' : 'checkpoint', limit: t.held === undefined ? FRONT.historyTurns : FRONT.threadTokens } } : {};
+const policyOf = (t: TurnOptions): Pick<Extract<Stamped, { type: 'turn.done' }>, 'contextPolicy'> => t.kind === 'chat' ? { contextPolicy: { kind: 'checkpoint', limit: FRONT.threadTokens } } : {};
 
 /** What the turn had done when a round failed: its calls, any words its rounds said, and how long it ran. */
 /** `open`: the calls still running when the turn ended — said apart, never as run (`turn-ending.ts cut`). */

@@ -10,10 +10,8 @@ export const LATENCY = {
 
 export const FRONT = {
   ackMaxTokens: 60, // R14: a task acknowledgement is at most this long
-  toolCallMaxTokens: 900, // room for a delegate brief in one tool call, and for the reply after it (task row 95)
   askMaxOptions: 4, // R11: one key per option
   replyMaxTokens: 900, // R14: a chat reply is field-budgeted, never an essay — room for R24's twelve whole lines (task row 95)
-  historyTurns: 12, // rolling window rebuilt from state each turn (§3.2)
   // A thread the vendor keeps (a session, a thread) is restarted once it holds this much — 60 % of a 200k window;
   // the drive's front read 140k after ~20 turns (T67 row 3).
   threadTokens: 120_000,
