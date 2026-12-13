@@ -1,6 +1,6 @@
 // E77 — §8: what actually reaches a pane's scrollback, measured against **a real coding CLI's own bytes**.
 //
-// `vt-state.ts retire()` keeps the alternate screen's history now, because that is where a coding CLI prints
+// `core/vt.ts scrolledOff()` keeps the alternate screen's history now, because that is where a coding CLI prints
 // and refusing those rows left `total === shown` on every real worker. The worry that came with it, and the
 // third suspect behind "scrolling gets stuck": a CLI whose UI redraws its live region every frame could fill
 // the scrollback with hundreds of near-identical pictures, and scrolling back would show the same thing for
@@ -26,7 +26,7 @@ const CHUNK = 997;
 const ESC = '';
 
 /** A screen that only ever rewrites in place — home, clear, print, move, print — and never scrolls. Nothing may
- *  reach its scrollback: this is the shape of a live region redrawing, and what `retire()` must not capture. */
+ *  reach its scrollback: this is the shape of a live region redrawing, and what `scrolledOff()` must not capture. */
 const REDRAWS = 60;
 const inPlaceCheck = (): Check => {
   const term = createTerminal({ cols: 40, rows: 10 });

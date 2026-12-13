@@ -32,7 +32,7 @@ export const toastStack = (toasts: readonly Toast[], room: number): readonly (re
   const quiet = toasts.filter((t) => t.note !== 'fail');
   return [
     ...quiet.flatMap((t) => toastRows(t, room)),
-    ...toasts.filter((t) => t.note === 'fail').flatMap((t) => faultCard(t.text, room, { corner: true, ...(t.times === undefined ? {} : { times: t.times }) })),
+    ...toasts.filter((t) => t.note === 'fail').flatMap((t) => faultCard(t.text, room, { corner: true, fault: t.fault, ...(t.times === undefined ? {} : { times: t.times }) })),
   ];
 };
 
@@ -84,7 +84,7 @@ const shows = (rows: readonly (readonly Cell[])[], toast: Toast): boolean => {
 export const unsaid = (toasts: readonly Toast[], rows: readonly (readonly Cell[])[], o: { readonly atEnd: boolean } = { atEnd: true }): readonly Toast[] => {
   if (rows.length === 0) return toasts;
   const read = words(rows.map((r) => r.map((cell) => cell.text).join('').replace(GLASS, ' ')).join(' '));
-  return toasts.filter((t) => !(t.note === 'fail' ? o.atEnd && read.includes(words(cardWords(t.text))) : shows(rows, t)));
+  return toasts.filter((t) => !(t.note === 'fail' ? o.atEnd && read.includes(words(cardWords(t.text, t.fault))) : shows(rows, t)));
 };
 
 /** The glass a failure's card is drawn on, which is not words. A failure's card is read whole — its mark, what failed

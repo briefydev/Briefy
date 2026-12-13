@@ -9,6 +9,7 @@ import type { Worker, WorkerEvent, SendOptions } from './adapter.js';
 import { REVIEW_CHECK_EXAMPLE, reviewCheckAnswerSchema, withReviewCheck } from './review-check.js';
 import type { Mode } from '../core/intent.js';
 import type { Result } from '../core/result.js';
+import { tryAgain } from '../core/fault.js';
 
 const CONFIDENCE_MAX = 1;
 
@@ -420,6 +421,8 @@ export const emptyCheckpoint = (over: Partial<Checkpoint> = {}): Checkpoint => (
 /** What every adapter says when a session ended without a report or a checkpoint (R7: one spelling, read by the
  *  runner's salvage, `harness/salvage.ts`). */
 export const NO_REPORT = 'worker returned no report or checkpoint';
+/** …as that session's last event, with the fault its card says it in (`core/fault.ts`). */
+export const NO_REPORT_ERROR: Extract<WorkerEvent, { type: 'error' }> = { type: 'error', message: NO_REPORT, fault: tryAgain('The agent stopped without a report', 'It never said what it did, so its work could not be checked.') };
 
 export const emptyReport = (over: Partial<Report> = {}): Report => ({ kind: 'report', summary: '', changes: [], decisions: [], open_questions: [], lessons: [], confidence: 1, done_when: [], findings: [], ...over });
 

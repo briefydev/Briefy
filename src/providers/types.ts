@@ -3,6 +3,7 @@ import { relative } from 'node:path';
 import type { z } from 'zod';
 import { inside } from '../core/files.js';
 import type { Result } from '../core/result.js';
+import type { Fault } from '../core/fault.js';
 import type { JsonSchema } from '../core/schema.js';
 
 type ProviderId = 'openai' | 'anthropic' | 'claude-session' | 'codex-thread' | 'codex-native-thread' | 'acp';
@@ -146,7 +147,8 @@ export type StreamEvent = (
   /** A line steered into the turn (`Provider.steer`), taken in now: the vendor finishes the words it was writing first,
    *  so this is where the line stands in the conversation. */
   | { readonly type: 'steered'; readonly text: string }
-  | { readonly type: 'error'; readonly message: string }
+  /** `fault`: what failed, why and what to do now, where the code that caught it knows (`core/fault.ts`). */
+  | { readonly type: 'error'; readonly message: string; readonly fault?: Fault }
 ) & { readonly usageObservation?: UsageObservation };
 
 /** dispatch: the harness runs tools between rounds · managed: the vendor loop runs them and we only observe · none. */

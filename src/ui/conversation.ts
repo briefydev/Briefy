@@ -16,6 +16,7 @@
 // Every row here is one of the flow map's forms (UITodo C). A row that cannot be pointed to on the Screens page
 // is not drawn; that discipline is what deleted the dim-prose channel.
 import type { WaitingLine } from '../core/events.js';
+import type { Fault } from '../core/fault.js';
 import { compiledRows } from './screens/turn.js';
 import { wrapPlain, type Line } from './markdown.js';
 import { wrapRuns } from './screens/wrap.js';
@@ -120,7 +121,7 @@ export const isYouLine = (l: Line): boolean => l[0]?.text === CARET;
  *  (`screens/fault-card.ts`) — the one red mark on the screen is its `✕`. What runs past its rows folds behind `+N ▸`,
  *  opened by a press keyed by the line's own `seq` in the front's folds (design 286, slice 3); a linear reading — the
  *  transcript, a screen reader — draws it whole. A failed task's card keeps its `#7` a press on the task. */
-const failedRows = (text: string, o: { readonly seq: number; readonly task?: string }, d: Draw): Row[] => [...faultRows(text, d.width, { id: faultFoldId(o.seq), open: d.open || d.folds[`${FRONT}:${faultFoldId(o.seq)}`] === true, ...(o.task === undefined ? {} : { task: o.task }) })];
+const failedRows = (text: string, o: { readonly seq: number; readonly task?: string; readonly fault?: Fault }, d: Draw): Row[] => [...faultRows(text, d.width, { id: faultFoldId(o.seq), open: d.open || d.folds[`${FRONT}:${faultFoldId(o.seq)}`] === true, ...(o.task === undefined ? {} : { task: o.task }), ...(o.fault === undefined ? {} : { fault: o.fault }) })];
 
 /** A failed call's row is the one in the fail ink — the same rule a pair follows: red only where the fact is a failure. */
 const resultRow = (l: { readonly fact: string; readonly ms: number; readonly failed?: true }, d: Draw): readonly Row[] => resultRows(counted(l.fact, l.failed === true ? 'fail' : DIM), [c(DIM, duration(l.ms))], d.width);
@@ -342,7 +343,7 @@ const saidRows = (l: Exclude<Keyed, Fact>, around: Around, d: Draw): Row[] => {
     case 'note':
       return noteRows(l.news === undefined ? l.text : l.text.replace(NEWS_PREFIX, ''), d);
     case 'failed':
-      return failedRows(l.text, { seq: l.seq }, d);
+      return failedRows(l.text, l, d);
   }
 };
 

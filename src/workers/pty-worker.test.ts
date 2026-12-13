@@ -7,7 +7,7 @@ import { PTY, WORKER } from '../core/budgets.js';
 import { ok } from '../core/result.js';
 import { SCRIPTED } from '../evals/scripted.js';
 import { blankScreen, rawSpawn, tempDir } from './fixture.js';
-import { emptyCheckpoint, emptyReport, NO_REPORT } from './report.js';
+import { emptyCheckpoint, emptyReport, NO_REPORT_ERROR } from './report.js';
 import { ptyWorker } from './pty-worker.js';
 import type { Worker, WorkerEvent } from './adapter.js';
 import * as hooks from './hooks.js';
@@ -34,12 +34,12 @@ describe('ordinary reply prose on the terminal worker path', () => {
     { name: 'lean final prose', lean: true, said: 'Completed retry handling.', expected: { type: 'output', source: 'final-message', output: { kind: 'report', summary: 'Completed retry handling.', brief: 'current.signed' } } },
     { name: 'lean wrong identity', lean: true, said: JSON.stringify(emptyReport({ summary: 'Added retries', brief: 'wrong.signed' })), expected: { type: 'error' } },
     { name: 'lean checkpoint', lean: true, said: JSON.stringify(emptyCheckpoint({ goal: 'finish retries', remaining: ['check upload'] })), expected: { type: 'output', source: 'final-message', output: { kind: 'checkpoint', goal: 'finish retries', remaining: ['check upload'] } } },
-    { name: 'requested checkpoint prose', lean: true, checkpoint: true, said: 'Stopped with checks remaining.', expected: { type: 'error', message: NO_REPORT } },
+    { name: 'requested checkpoint prose', lean: true, checkpoint: true, said: 'Stopped with checks remaining.', expected: NO_REPORT_ERROR },
     { name: 'requested checkpoint with leading text', lean: true, checkpoint: true, said: 'Here is the handoff:\n{"kind":"checkpoint","goal":"finish retries","remaining":["check upload"]}', expected: { type: 'output', source: 'final-message', output: { kind: 'checkpoint', goal: 'finish retries', remaining: ['check upload'] } } },
     { name: 'lean final message without files or tools', lean: true, tools: false, file: false, said: 'Completed retry handling.', expected: { type: 'output', source: 'final-message', output: { kind: 'report', summary: 'Completed retry handling.', brief: 'current.signed' } } },
-    { name: 'lean malformed final message over a stale file', lean: true, tools: false, said: '{"summary":', expected: { type: 'error', message: NO_REPORT } },
-    { name: 'lean empty final message over a stale file', lean: true, tools: false, said: '', expected: { type: 'error', message: NO_REPORT } },
-    { name: 'legacy final prose without a file', lean: false, tools: false, file: false, said: 'Completed retry handling.', expected: { type: 'error', message: NO_REPORT } },
+    { name: 'lean malformed final message over a stale file', lean: true, tools: false, said: '{"summary":', expected: NO_REPORT_ERROR },
+    { name: 'lean empty final message over a stale file', lean: true, tools: false, said: '', expected: NO_REPORT_ERROR },
+    { name: 'legacy final prose without a file', lean: false, tools: false, file: false, said: 'Completed retry handling.', expected: NO_REPORT_ERROR },
   ])('relays complete prose and reads $name at stop', async ({ lean, checkpoint, said, expected, tools, file }) => {
     vi.useFakeTimers();
     const screen = blankScreen();

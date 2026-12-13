@@ -89,7 +89,7 @@ export const screenControls = (screenOf: ScreenOf | null, noPool: string): Pick<
     const s = alive(taskId, 'its screen keeps its size');
     if (!s.ok) return s;
     // Already that size: nothing to do. A resize to its own size still ends the frame the program was drawing
-    // (`vt-state.ts resize`), and a client tells a terminal its pane until the terminal says it is so (`resize-effect.ts`).
+    // (`core/vt.ts resize`), and a client tells a terminal its pane until the terminal says it is so (`resize-effect.ts`).
     if (s.value.size.cols === size.cols && s.value.size.rows === size.rows) return ok('');
     return s.value.resize(size) ? ok('') : err(`task #${taskId} has no terminal to size yet`);
   },

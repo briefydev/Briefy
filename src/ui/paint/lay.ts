@@ -2,6 +2,7 @@
 // built left to right and every number lands at a stated column, so rows compare by eye without being read.
 //
 // The builder is mutable inside one call and frozen on the way out: a screen module reads as the row it draws.
+import { graphemes } from '../../core/width.js';
 import { c, row, widthOf, type Cell, type Ink, type Row, type Surface } from './model.js';
 
 export type Builder = {
@@ -63,9 +64,9 @@ export const padEnd = (text: string, n: number): string => text + SPACE.repeat(M
 /** The widest of a set of strings — what every column in a block is measured against. */
 export const widest = (texts: readonly string[]): number => texts.reduce((n, t) => Math.max(n, widthOf(t)), 0);
 
-/** The last `cells` of `text`, never splitting a character — the tail of a draft the cursor sits at. */
+/** The last `cells` of `text`, never splitting a grapheme — the tail of a draft the cursor sits at. */
 export const tailCells = (text: string, cells: number): string => {
-  const chars = Array.from(text);
+  const chars = graphemes(text);
   let used = 0;
   let from = chars.length;
   while (from > 0) {
@@ -195,11 +196,12 @@ export const clipLine = (text: string, cols: number, o: { readonly failed: boole
   return o.failed ? clipStart(short, cols) : clipWords(short, cols);
 };
 
-/** As much of `text` as fits in `cells`, never splitting a character. */
+/** As much of `text` as fits in `cells`, never splitting a grapheme: a vowel sign stays with its consonant, a
+ *  family with its children. */
 export const takeCells = (text: string, cells: number): string => {
   let used = 0;
   let out = '';
-  for (const char of text) {
+  for (const char of graphemes(text)) {
     const w = widthOf(char);
     if (used + w > cells) break;
     used += w;

@@ -1,13 +1,15 @@
 // The capture oracle (rooms P2, task row 6; the rooms reference's "Capture oracle"): a vendor CLI's recorded output
-// replayed a step at a time into Briefy's own terminal and into a reference one — xterm.js's, headless, a dependency
-// of the tests alone — and compared at every step: each cell's glyph, its colours at every depth and its looks; the
-// cursor; and what a room reads off its terminal — the screen it is on, the title, the mouse, a paste bracketed, its
-// focus reported, a frame drawn whole. The CLIs change weekly: a version Briefy reads differently from the reference
-// is a list of differences here before it is a pane someone sees.
+// replayed a step at a time into Briefy's terminal and into a reference one — xterm.js's, headless, read here on its
+// own — and compared at every step: each cell's glyph, its colours at every depth and its looks; the cursor; and what a
+// room reads off its terminal — the screen it is on, the title, the mouse, a paste bracketed, its focus reported, a
+// frame drawn whole. Briefy's terminal is xterm's too now (`core/vt.ts`), so what this holds to the reference is
+// Briefy's reading of it: the cells in Briefy's shape, the cursor, and the told state kept beside it. The CLIs
+// change weekly: a version Briefy reads differently from the reference is a list of differences here before it is a
+// pane someone sees.
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import xterm from '@xterm/headless';
 import { blank, cellAt, CONTINUATION, renderGrid, type Cell } from '../../core/cell.js';
-import { NAMED_COLOURS } from '../../core/vt-csi.js';
+import { cellOf as looked } from '../../core/vt-looks.js';
 import type { Tracking } from '../../core/vt-talk.js';
 import { createTerminal, type Terminal } from '../../core/vt.js';
 import type { Capture } from '../../workers/captures.js';
@@ -15,38 +17,13 @@ import type { Capture } from '../../workers/captures.js';
 type Reference = InstanceType<typeof xterm.Terminal>;
 type ReferenceCell = NonNullable<ReturnType<NonNullable<ReturnType<Reference['buffer']['active']['getLine']>>['getCell']>>;
 
-/** xterm's colour modes (`IBufferCell.getFgColorMode`): the palette's sixteen, its 256, and a 24-bit colour. */
-const PALETTE_16 = 0x1000000;
-const PALETTE_256 = 0x2000000;
-const HEX = 16;
-const RGB_DIGITS = 6;
 const UNICODE = '11';
 /** The mouse a program asked for, as each terminal names it. */
 const MOUSE: Readonly<Record<Tracking, string>> = { 0: 'none', 1000: 'vt200', 1002: 'drag', 1003: 'any' };
 
-/** A colour as a cell of Briefy's holds it: '' is the terminal's own, a name, `i<n>` of the 256, `#rrggbb`. */
-const colourOf = (mode: number, value: number): string => {
-  if (mode === 0) return '';
-  if (mode === PALETTE_16) return NAMED_COLOURS[value] ?? `i${String(value)}`;
-  if (mode === PALETTE_256) return `i${String(value)}`;
-  return `#${value.toString(HEX).padStart(RGB_DIGITS, '0')}`;
-};
-
 /** The reference's cell in the shape of Briefy's: a wide glyph's second cell is a continuation, an empty one a space. */
 const cellOf = (c: ReferenceCell | undefined): Cell =>
-  c === undefined
-    ? blank('')
-    : {
-        ch: c.getWidth() === 0 ? CONTINUATION : c.getChars() === '' ? ' ' : c.getChars(),
-        fg: colourOf(c.getFgColorMode(), c.getFgColor()),
-        bg: colourOf(c.getBgColorMode(), c.getBgColor()),
-        bold: c.isBold() !== 0,
-        italic: c.isItalic() !== 0,
-        dim: c.isDim() !== 0,
-        underline: c.isUnderline() !== 0,
-        inverse: c.isInverse() !== 0,
-        blink: c.isBlink() !== 0,
-      };
+  c === undefined ? blank('') : looked(c, c.getWidth() === 0 ? CONTINUATION : c.getChars() === '' ? ' ' : c.getChars());
 
 const looks = (c: Cell): string =>
   [JSON.stringify(c.ch), c.fg === '' ? 'fg default' : `fg ${c.fg}`, c.bg === '' ? 'bg default' : `bg ${c.bg}`, ...(['bold', 'italic', 'dim', 'underline', 'inverse', 'blink'] as const).filter((k) => c[k])].join(' ');

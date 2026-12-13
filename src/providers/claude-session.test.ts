@@ -100,6 +100,14 @@ async function* named(): AsyncGenerator<Record<string, unknown>> {
 
 const SCRIPTED: Readonly<Record<string, () => AsyncGenerator<Record<string, unknown>>>> = { THINKS: thinks, TWO: twoBlocks, NAMED: named };
 
+/** The CLI's stream as it was recorded, line by line. */
+// eslint-disable-next-line @typescript-eslint/require-await
+async function* recorded(): AsyncGenerator<Record<string, unknown>> {
+  for (const line of recordedStream.lines) yield z.record(z.string(), z.unknown()).parse(JSON.parse(line));
+}
+/** Scripts that are the turn's whole reply, with no reply of their own after them. */
+const WHOLE: Readonly<Record<string, () => AsyncGenerator<Record<string, unknown>>>> = { RECORDED: recorded, MEASURED: measured };
+
 vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
   tool: (name: string) => ({ name }),
   createSdkMcpServer: (o: { readonly name: string }) => ({ type: 'sdk', name: o.name }),
@@ -111,15 +119,14 @@ vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
         const next = await inbox.next();
         if (next.done === true) return;
         heard.push(next.value.message.content);
-        if (next.value.message.content === 'RECORDED') {
-          for (const line of recordedStream.lines) yield z.record(z.string(), z.unknown()).parse(JSON.parse(line));
-          continue;
-        }
         if (next.value.message.content === 'SLOW') await slow.held;
+        // The CLI's session closing before it answered: its stream simply ends.
+        if (next.value.message.content === 'ENDS') return;
         // The CLI's own retry with the network cut, as it printed it (2.1.281): then the request gets through.
         if (next.value.message.content === 'RETRY') yield { type: 'system', subtype: 'api_retry', attempt: 1, max_retries: 10, retry_delay_ms: 533, error_status: null, error: 'unknown' };
-        if (next.value.message.content === 'MEASURED') {
-          yield* measured();
+        const whole = WHOLE[next.value.message.content];
+        if (whole !== undefined) {
+          yield* whole();
           continue;
         }
         const scripted = SCRIPTED[next.value.message.content];
@@ -367,6 +374,14 @@ describe('a request the CLI tries again', () => {
   it('says each try as a retry, and the turn still ends on its reply', async () => {
     const seen = await saidTo('RETRY', (ev) => (ev.type === 'retry' ? `retry ${String(ev.attempt)}/${String(ev.of)} in ${String(ev.inMs)}ms: ${ev.reason}` : ev.type));
     expect(seen).toEqual([`retry 1/10 in 533ms: ${UNREACHABLE}`, 'delta', 'done']);
+  });
+});
+
+// The plan's wave 6: the session that closed says so where it reads the close — its fault beside its own words.
+describe('a session that closes before it answers', () => {
+  it('ends the turn on its words, with what failed, why and what to do now', async () => {
+    const said = await saidTo('ENDS', (ev) => (ev.type === 'error' ? [ev.message, ev.fault?.what, ev.fault?.why, ev.fault?.next].join(' | ') : ev.type));
+    expect(said).toEqual(['claude-session: session ended | The model’s session ended | Its program closed before it answered. | Send it again']);
   });
 });
 

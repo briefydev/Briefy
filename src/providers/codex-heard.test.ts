@@ -2,7 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Notice } from './codex-app.js';
 import { HEARD_NOTHING, heardOf, type TurnOf } from './codex-heard.js';
-import { SPENT_PLAN } from './openai-fixture.js';
+import { SPENT_PLAN, SPENT_SPEC } from './openai-fixture.js';
+import { spentSaid } from './keys.js';
 import type { StreamEvent } from './types.js';
 
 const TURN: TurnOf = { turnId: 'tu1', model: 'm', before: null };
@@ -51,7 +52,8 @@ describe('a try the Codex server says it will make again', () => {
 
   it('ends the turn at once on a plan’s usage spent: another try is refused the same way (S206)', () => {
     const step = retrying(SPENT_PLAN);
-    expect([step.ended, step.out]).toEqual([true, [{ type: 'error', message: SPENT_PLAN }]]);
+    // …said as the plan's limit, in its one sentence, beside the server's own words.
+    expect([step.ended, step.out]).toEqual([true, [{ type: 'error', message: SPENT_PLAN, fault: spentSaid(SPENT_SPEC) }]]);
   });
 
   it('is still news, not an end, for a network that dropped', () => {

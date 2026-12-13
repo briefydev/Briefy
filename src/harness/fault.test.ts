@@ -2,32 +2,33 @@ import { describe, expect, it } from 'vitest';
 import { BUG, faultOf, stepCommands, taskFailed } from './fault.js';
 import { NOT_A_REPO } from './booted.js';
 import { localDay } from '../core/time.js';
-import { NO_REPORT } from '../workers/report.js';
-import { spentHold, spentSaid } from '../providers/keys.js';
-import { planOut, plansBack, SPENT_PLAN, SPENT_SPEC } from '../providers/openai-fixture.js';
+import { NO_REPORT, NO_REPORT_ERROR } from '../workers/report.js';
+import { heldFault, spentHold, spentSaid } from '../providers/keys.js';
+import { planOut, plansBack, SPENT_SPEC } from '../providers/openai-fixture.js';
+import { SESSION_ENDED, tryAgain, type Fault } from '../core/fault.js';
+
+/** What the runner says of a worker whose program threw (`legs.ts oneLeg`), and of Codex's own quit (`codex.ts`). */
+const threw = (said: string): Fault => tryAgain('The agent’s program stopped', `It quit in the middle of the task (${said}).`);
+const CODEX_QUIT = tryAgain('Codex stopped', 'Its program quit with code 1 before it answered.');
 
 describe('an error in one shape (task row 117)', () => {
-  // The raw words the owner's store held on 2026-10-10, each said as what failed, why, and what to do.
-  it('reads the shapes the store has shown', () => {
-    expect(faultOf('codex-thread: The operation was aborted due to timeout')).toEqual({ what: 'The model took too long', why: 'No answer came in time, so Briefy stopped waiting.', next: 'Send it again', fix: { again: true } });
-    expect(faultOf('The operation timed out.').what).toBe('The model took too long');
-    expect(faultOf('codex-thread: The operation was aborted.').what).toBe('The answer stopped early');
-    expect(faultOf('codex-thread: session ended').what).toBe('The model’s session ended');
-    expect(faultOf(`worker threw: aborted`)).toEqual({ what: 'The agent’s program stopped', why: 'It quit in the middle of the task (aborted).', next: 'Send it again', fix: { again: true } });
-    expect(faultOf(NO_REPORT).what).toBe('The agent stopped without a report');
+  // The plan's wave 6: the code that made the error says what failed, why and what to do; a screen says it as it came.
+  it('says a fault as its maker said it, and on a task’s card takes it up again with the task’s own /resume', () => {
+    expect(faultOf('codex-thread: session ended', SESSION_ENDED)).toEqual({ what: 'The model’s session ended', why: 'Its program closed before it answered.', next: 'Send it again', fix: { again: true } });
+    expect(faultOf('worker threw: aborted', threw('aborted'))).toEqual({ what: 'The agent’s program stopped', why: 'It quit in the middle of the task (aborted).', next: 'Send it again', fix: { again: true } });
+    expect(faultOf(taskFailed('12', NO_REPORT), NO_REPORT_ERROR.fault)).toEqual({ what: '#12 failed', why: 'The agent stopped without a report. It never said what it did, so its work could not be checked.', next: '/resume 12 takes it up again', fix: { line: '/resume 12' } });
+    // A step of its own stands on the task's card too, with what resolves it read off it.
+    const own: Fault = { what: 'Can’t reach the model', why: 'The internet or DNS isn’t answering.', next: 'It goes again by itself once you’re back online', fix: null };
+    expect(faultOf(taskFailed('7', "API Error: Can't reach the API server (ENOTFOUND)"), own)).toEqual({ what: '#7 failed', why: 'Can’t reach the model. The internet or DNS isn’t answering.', next: 'It goes again by itself once you’re back online', fix: null });
   });
 
-  it('says a refused API key in words, never as the API\'s JSON (the owner\'s 401, 2026-10-14)', () => {
-    const refused = '401 {"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"},"request_id":"req_011CfzdzkM6KfgE"}';
-    expect(faultOf(refused)).toEqual({ what: 'The API key was refused', why: 'The model’s API answered 401: invalid x-api-key.', next: 'Paste a working key with /key', fix: { line: '/key' } });
-  });
-
-  it('finds why a vendor program quit in its own last words', () => {
-    const quit = 'Codex Exec exited with code 1: Reading prompt from stdin...\n2026-08-27T14:18:30.965025Z ERROR codex_models_manager::manager: failed to refresh available models: timeout waiting for child process to exit\n';
-    expect(faultOf(quit)).toEqual({ what: 'Codex stopped', why: 'Failed to refresh available models: timeout waiting for child process to exit.', next: 'Send it again, or pick another model with /model', fix: { again: true } });
-    expect(faultOf('Codex Exec exited with code 1: Reading prompt from stdin...\n').why).toBe('Its program quit with code 1 before it answered.');
-    // No ERROR line: its own first lines are why, one to a line, past what it prints on every start (design #286, slice 3).
-    expect(faultOf('Codex Exec exited with code 1: Reading prompt from stdin...\nline a\nline b').why).toBe('Its program quit with code 1:\nline a\nline b');
+  // …and words that came with no fault are said as they came — the head, then the rest — never guessed at.
+  it('says the words that came with no fault as they came', () => {
+    expect(faultOf('codex-thread: The operation was aborted.')).toEqual({ what: 'The operation was aborted.', why: '', next: '', fix: null });
+    expect(faultOf('worker threw: aborted')).toEqual({ what: 'Worker threw', why: 'Aborted.', next: '', fix: null });
+    expect(faultOf(NO_REPORT)).toEqual({ what: 'Worker returned no report or checkpoint', why: '', next: '', fix: null });
+    expect(faultOf('Codex Exec exited with code 1: Reading prompt from stdin...')).toEqual({ what: 'Codex Exec exited with code 1', why: 'Reading prompt from stdin...', next: '', fix: null });
+    expect(faultOf(taskFailed('4', 'worker threw: aborted'))).toEqual({ what: '#4 failed', why: 'Worker threw. Aborted.', next: '', fix: null });
   });
 
   it('says a task’s failure in one set of words, and one that said nothing still by its number', () => {
@@ -49,40 +50,28 @@ describe('an error in one shape (task row 117)', () => {
     expect(faultOf(`${BUG.client}: x`).next).toMatch(/^Details in `.*client\.log`$/u);
   });
 
-  it('says a network that never answered, and a task names its own step', () => {
-    expect(faultOf("API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)")).toEqual({ what: 'Can’t reach the model', why: 'The internet or DNS isn’t answering.', next: 'It goes again by itself once you’re back online', fix: null });
-    expect(faultOf("#7 failed · API Error: Can't reach the API server (ENOTFOUND)")).toEqual({ what: '#7 failed', why: 'Can’t reach the model. The internet or DNS isn’t answering.', next: '/resume 7 once you’re back online', fix: { line: '/resume 7' } });
-    expect(faultOf('#12 failed · worker threw: aborted').next).toBe('/resume 12 takes it up again');
-    // S206: a disconnect that carries a plan's usage limit is that limit, in one sentence — never a sign-in or a network.
-    const spent = faultOf(SPENT_PLAN);
-    expect(spent.what).toBe('ChatGPT plan: subscription sharing limit reached');
-    expect(spent).toMatchObject(spentSaid(SPENT_SPEC));
-    expect(spent.why).toContain('Your overall plan may still have usage left');
-    expect(spent.next).toContain('https://chatgpt.com/settings/usage');
-    expect(spent.next).not.toMatch(/API key|\/key|buy|upgrade/iu);
-    expect(spent.fix).toBeNull();
-    // Already stored cards with the old, overly broad wording still mean a held sharing limit.
-    expect(faultOf('ChatGPT plan: weekly usage limit reached').what).toBe(spent.what);
-    expect(`${spent.what} ${spent.next}`).not.toMatch(/sign in|login|online|internet/iu);
-    expect(faultOf('stream disconnected before completion: failed to lookup address information').what).toBe('Can’t reach the model');
+  it('says a task’s own step out of the shapes still read here', () => {
     expect(faultOf('#3 failed · verifier: checks failed')).toEqual({ what: '#3 failed', why: 'The work didn’t pass its checks. Checks failed.', next: '/report 3 says what failed', fix: { line: '/report 3' } });
   });
 
-  // S206: a held turn's `turn.error` is Briefy's own sentence; read back on its card, it named no reset any more.
-  it('keeps the reset a held turn’s sentence names', () => {
+  // S206: a held turn's `turn.error` carries the plan's hold as its fault, with the reset its sentence names.
+  it('keeps the reset a held turn’s fault names', () => {
     const now = new Date();
     const resets = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 9, 30).getTime();
     const when = `${localDay(resets)}, 9:30 am`;
     planOut(resets);
     try {
-      const held = spentHold(`${SPENT_SPEC.plan.family}:m1`) ?? '';
-      expect(faultOf(held)).toMatchObject(spentSaid(SPENT_SPEC, resets));
-      expect(faultOf(held).what).toBe(`ChatGPT plan: subscription sharing limit reached — resets ${when}`);
-      expect(faultOf(taskFailed('7', held)).why).toContain(`— resets ${when}.`);
+      const candidate = `${SPENT_SPEC.plan.family}:m1`;
+      const held = spentHold(candidate) ?? '';
+      const { fault } = heldFault(candidate);
+      expect(fault).toEqual(spentSaid(SPENT_SPEC, resets));
+      expect(faultOf(held, fault).what).toBe(`ChatGPT plan: subscription sharing limit reached — resets ${when}`);
+      expect(faultOf(held, fault).fix).toBeNull();
+      expect(faultOf(taskFailed('7', held), fault).why).toContain(`— resets ${when}.`);
     } finally {
       plansBack();
     }
-    expect(faultOf(SPENT_PLAN).what).toBe('ChatGPT plan: subscription sharing limit reached');
+    expect(heldFault(`${SPENT_SPEC.plan.family}:m1`)).toEqual({});
   });
 
   // The reviewer's cases (row 117): other programs' words for a network or a clock are theirs, not the model's.
@@ -95,7 +84,8 @@ describe('an error in one shape (task row 117)', () => {
   it('never reads a path as a step to take, nor a quoted word', () => {
     expect(faultOf('could not open #3’s checkout in Cursor: Command failed: open -a Cursor /Users/me/w')).toEqual({ what: 'Could not open #3’s checkout in Cursor', why: 'Command failed: open -a Cursor /Users/me/w.', next: '', fix: null });
     expect(faultOf('merge stopped; the branch `feat/x` has conflicts').next).toBe('');
-    expect(faultOf('#4 failed · worker threw: spawn /usr/bin/vim ENOENT').next).toBe('/resume 4 takes it up again');
+    expect(faultOf('#4 failed · worker threw: spawn /usr/bin/vim ENOENT', threw('spawn /usr/bin/vim ENOENT')).next).toBe('/resume 4 takes it up again');
+    expect(faultOf('#4 failed · worker threw: spawn /usr/bin/vim ENOENT').next).toBe('');
     expect(stepCommands('/resume 3, or /switch 3 to another model, not /Users/x or /usr/bin')).toEqual(['/resume 3', '/switch 3']);
     // A kept line is `m2` (walk 6): its command is read whole, and is the fix.
     expect(faultOf('your rule says merge into staging, and this repo has no branch staging — make it, or /forget m2').fix).toEqual({ line: '/forget m2' });
@@ -109,8 +99,8 @@ describe('an error in one shape (task row 117)', () => {
 
   // Task row 118: what resolves a fault, exactly, is the composer's suggestion — and nothing where it is not exact.
   it('knows the exact fix where the step names one, and none where it cannot be sent as it stands', () => {
-    expect(faultOf('#5 failed · worker threw: aborted').fix).toEqual({ line: '/resume 5' });
-    expect(faultOf('#3 failed · Codex Exec exited with code 1: x').fix).toEqual({ line: '/resume 3' });
+    expect(faultOf('#5 failed · worker threw: aborted', threw('aborted')).fix).toEqual({ line: '/resume 5' });
+    expect(faultOf('#3 failed · Codex Exec exited with code 1: x', CODEX_QUIT).fix).toEqual({ line: '/resume 3' });
     expect(faultOf('gh pr create failed (is gh installed and logged in?): HTTP 401').fix).toEqual({ line: '!gh auth status' });
     expect(faultOf('You’ve hit your session limit · resets 2:50am').fix).toEqual({ line: '/model' });
     // A goal's command is read with its goal (the first-time walk, 2026-11-28: `/diff 12` was offered instead).

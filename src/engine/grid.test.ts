@@ -1,7 +1,7 @@
 // UITodo WP-B1: the plan composed into cells is the plan — byte for byte across the eighteen spec screens —
 // with a ground on every row, including the ones the plan never reached, and wide glyphs in two cells.
 import { describe, expect, it, vi } from 'vitest';
-import { CONTINUATION, cellAt, compose, composeRow, renderGrid } from './grid.js';
+import { CONTINUATION, cellAt, compose, composeRow, renderGrid, type Grid } from './grid.js';
 import { paintRow, surfaceBackground } from '../ui/paint/paint.js';
 import { screenIds, screenOf } from '../ui/screens/index.js';
 import { cellsIn } from '../core/width.js';
@@ -53,6 +53,31 @@ describe('the grid', () => {
     const family = composeRow([{ text: '👨‍👩‍👧' }], 5, '');
     expect(family[1]?.ch).toBe('👨‍👩‍👧');
     expect(family[2]?.ch).toBe(CONTINUATION);
+  });
+
+  // Wave 6: a glyph takes every cell it draws — a Devanagari conjunct with its vowel sign three — so nothing is drawn
+  // over its tail and every later column stays where the planner put it; one that does not fit is not drawn at all.
+  it('gives a conjunct, a flag and a skin tone every cell they draw, and never draws part of one at the edge', () => {
+    const hindi = composeRow([{ text: 'क्षत्रिय|' }], 10, '');
+    expect(hindi.map((c) => c.ch)).toEqual([' ', 'क्ष', CONTINUATION, 'त्रि', CONTINUATION, CONTINUATION, 'य', '|', ' ', ' ']);
+    const emoji = composeRow([{ text: '👩‍👩‍👧‍👦🇮🇳👍🏽|' }], 10, '');
+    expect(emoji.map((c) => c.ch)).toEqual([' ', '👩‍👩‍👧‍👦', CONTINUATION, '🇮🇳', CONTINUATION, '👍🏽', CONTINUATION, '|', ' ', ' ']);
+    expect(composeRow([{ text: 'abत्रि' }], 6, '').map((c) => c.ch)).toEqual([' ', 'a', 'b', ' ', ' ', ' ']);
+  });
+
+  it('emits Hindi, Thai and emoji so a terminal reading the bytes back finds every later glyph in its column', () => {
+    const size = { cols: 20, rows: 3, ground: '' };
+    const plan: readonly Painted[] = ['नमस्ते क्षत्रिय|', 'สวัสดีชาวโลก คำ|', '👩‍👩‍👧‍👦 🇮🇳 👍🏽 日本|'].map((line) => ({ line: [{ text: line }], hit: null }));
+    const grid = compose(plan, size);
+    const drawn = interpret(emit({ prev: null, next: grid, cursor: null, was: null, sync: true, depth: 'truecolor' }), size);
+    const cells = (g: Grid, r: number): readonly string[] => Array.from({ length: g.cols }, (_, col) => cellAt(g, r, col).ch);
+    const bars = (g: Grid): readonly number[] => [0, 1, 2].map((r) => cells(g, r).indexOf('|'));
+    expect(bars(grid)).toEqual([12, 14, 14]);
+    expect(bars(drawn)).toEqual(bars(grid));
+    // The reader is xterm with Unicode 11 widths, which joins no family, skin tone or flag into one cell: those read back
+    // in parts, while Hindi, Thai and every glyph after them read back whole, each in the column the planner gave it.
+    expect(renderGrid(drawn).slice(0, 2)).toEqual(renderGrid(grid).slice(0, 2));
+    expect(['日', '本'].map((ch) => cells(drawn, 2).indexOf(ch))).toEqual(['日', '本'].map((ch) => cells(grid, 2).indexOf(ch)));
   });
 
   it('carries every attribute a span sets, and the row\'s ground where the span sets no background', () => {

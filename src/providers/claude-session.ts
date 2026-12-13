@@ -7,6 +7,7 @@ import type { Options, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-a
 import { withAbort } from '../core/abort.js';
 import { channel, type Channel } from '../core/channel.js';
 import { tryCatch } from '../core/result.js';
+import { SESSION_ENDED } from '../core/fault.js';
 import { claudeExecutable } from './cli-bins.js';
 import { writtenAs } from './claude-calls.js';
 import type { Harness } from './claude-own.js';
@@ -14,6 +15,7 @@ import { sdkClaudeQuery, type ClaudeQuery } from './claude-protocol.js';
 import { writingStep, type Writing } from './calling.js';
 import { userBlocks } from './anthropic.js';
 import { claudeRetry } from './retry.js';
+import { failedEvent } from './stream.js';
 import { planHeard, planLimitOf } from './plan-limits.js';
 import { fixedToolsRefusal, lastUserContent, lastUserImages, modelUsageDelta, vendorUsage, type ModelTotals, type ChatRequest, type Dispatch, type Effort, type ManagedTool, type Provider, type StreamEvent } from './types.js';
 
@@ -115,8 +117,8 @@ const failedUsage = (m: Extract<SDKMessage, { type: 'result' }>, totals?: ModelT
 };
 
 const fromResult = (m: Extract<SDKMessage, { type: 'result' }>, last: Last | null, totals?: ModelTotals): StreamEvent => {
-  if (m.subtype !== 'success') return { type: 'error', message: `${m.subtype}: ${m.errors.join('; ')}`, usageObservation: failedUsage(m, totals) };
-  if (m.is_error) return { type: 'error', message: m.result, usageObservation: failedUsage(m, totals) };
+  if (m.subtype !== 'success') return { ...failedEvent(`${m.subtype}: ${m.errors.join('; ')}`), usageObservation: failedUsage(m, totals) };
+  if (m.is_error) return { ...failedEvent(m.result), usageObservation: failedUsage(m, totals) };
   return {
     type: 'done',
     finish: m.stop_reason === 'max_tokens' ? 'length' : 'stop',
@@ -247,7 +249,7 @@ const drain = async (t: Turn, pending: Promise<IteratorResult<SDKMessage>>): Pro
   }
 };
 
-type Pulled = { readonly message: SDKMessage | null; readonly error: string | null };
+type Pulled = { readonly message: SDKMessage | null; readonly error: Extract<StreamEvent, { type: 'error' }> | null };
 
 /** One message from the session, or the reason there is none (abort, timeout, session gone). */
 const pullOne = async (t: Turn, signal?: AbortSignal): Promise<Pulled> => {
@@ -255,11 +257,11 @@ const pullOne = async (t: Turn, signal?: AbortSignal): Promise<Pulled> => {
   const next = await tryCatch((): Promise<IteratorResult<SDKMessage, void>> => withAbort(pending, signal));
   if (!next.ok) {
     await drain(t, pending);
-    return { message: null, error: `claude-session: ${next.error.message}` };
+    return { message: null, error: failedEvent(`claude-session: ${next.error.message}`, next.error) };
   }
   if (next.value.done) {
     t.poisoned = true;
-    return { message: null, error: 'claude-session: session ended' };
+    return { message: null, error: { type: 'error', message: 'claude-session: session ended', fault: SESSION_ENDED } };
   }
   return { message: next.value.value, error: null };
 };
@@ -283,7 +285,7 @@ async function* turn(t: Turn, req: ChatRequest, signal?: AbortSignal): AsyncGene
     const waited = await tryCatch(() => withAbort(place.ready, signal));
     const reason = waited.ok ? unusable(t, req) : `claude-session: ${waited.error.message}`;
     if (reason !== null) {
-      yield { type: 'error', message: reason };
+      yield waited.ok ? { type: 'error', message: reason } : failedEvent(reason, waited.error);
       return;
     }
     yield* replies(t, req, signal);
@@ -336,7 +338,7 @@ async function* replies(t: Turn, req: ChatRequest, signal?: AbortSignal): AsyncG
   for (;;) {
     const { message, error } = await pullOne(t, signal);
     if (message === null) {
-      yield { type: 'error', message: error ?? 'claude-session: no message' };
+      yield error ?? { type: 'error', message: 'claude-session: no message' };
       return;
     }
     t.heard(message);

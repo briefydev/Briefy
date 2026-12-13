@@ -7,14 +7,16 @@
 // Two rules that a row-of-spans model cannot hold and a grid can:
 //  · every cell has a ground. A row's `bg` fills the row to the terminal's edge, and a row the plan does not
 //    reach at all is blank on the room's ground, so a frame never shows the terminal's own colour through it.
-//  · a wide glyph is two cells: the first draws it, the second is a continuation the emitter skips. A grid
-//    measured in cells is what keeps every column after a CJK character or an emoji where the planner put it.
+//  · a wide glyph is as many cells as it draws: the first draws it, the rest are continuations the emitter skips.
+//    A grid measured in cells is what keeps every column after a CJK character, an emoji or a Devanagari conjunct
+//    where the planner put it.
 import type { Line, Span } from '../ui/markdown.js';
 import { blank, CONTINUATION, type Cell, type Grid, type Size } from '../core/cell.js';
-import { cellsIn, isControl, plainAscii } from '../core/width.js';
+import { cellsIn, graphemes, isControl } from '../core/width.js';
 import type { Painted } from '../ui/screens/frame.js';
 
 export { cellAt, CONTINUATION, renderGrid, sameCell, samePaint, type Cell, type Grid, type Size } from '../core/cell.js';
+export { graphemes } from '../core/width.js';
 
 /** A full block covers the cell, including font line spacing. Effects that can change its visible ink after
  *  layout keep their own paint. Default colours and bold palette colours are resolved by the host. */
@@ -40,21 +42,16 @@ const cellOf = (s: Span, ch: string, bg: string, at?: { readonly g: number; read
   return cell;
 };
 
-const WIDE = 2;
-const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
-
-/** One grapheme per cell: a base character with its combining marks, a ZWJ sequence, a flag — what the eye
- *  sees as one glyph and the terminal draws in one (or two) cells. */
-export const graphemes = (text: string): readonly string[] => (plainAscii(text) ? text.split('') : Array.from(segmenter.segment(text), (s) => s.segment));
-
 /** A zero-width grapheme — a combining mark on its own — joins the cell before it. */
 const joined = (out: Cell[], at: number, g: string): void => {
   const prev = out[at - 1];
   if (prev !== undefined) out[at - 1] = { ...prev, ch: prev.ch + g };
 };
 
-/** One grapheme placed at `at`: the cell, and the continuation after a wide one. Returns the next column, or
- *  -1 when the glyph would cross the edge (never half a wide glyph). */
+/** One grapheme placed at `at`: the cell, and a continuation for every further cell it draws in — two for an
+ *  emoji or an ideograph, three for a Devanagari conjunct with its vowel sign — so nothing is drawn over it and every
+ *  later column stays where the planner put it. Returns the next column, or -1 when the glyph would cross the edge
+ *  (never part of a glyph). */
 const placed = (out: Cell[], at: number, g: string, o: { readonly span: Span; readonly bg: string; readonly to: number; readonly of?: { readonly g: number; readonly n: number } }): number => {
   const w = cellsIn(g);
   if (w === 0) {
@@ -66,7 +63,7 @@ const placed = (out: Cell[], at: number, g: string, o: { readonly span: Span; re
   }
   if (at + w > o.to) return -1;
   out[at] = cellOf(o.span, g, o.bg, o.of);
-  if (w === WIDE) out[at + 1] = cellOf(o.span, CONTINUATION, o.bg);
+  for (let k = 1; k < w; k += 1) out[at + k] = cellOf(o.span, CONTINUATION, o.bg);
   return at + w;
 };
 

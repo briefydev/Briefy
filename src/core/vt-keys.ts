@@ -4,12 +4,13 @@
 // keys — never as a byte that also starts an escape, or a return that also submits. Both agent CLIs speak it: one
 // pushes its flags whatever the terminal says, the other only once the terminal answers the query. Briefy's never
 // did, so Shift+Enter submitted and Esc waited out the CLI's own 50 ms escape timer (rooms reference, terminal
-// A4–A6: a raw ESC closed a menu in 56 ms, `CSI 27 u` in 3).
+// A4–A6: a raw ESC closed a menu in 56 ms, `CSI 27 u` in 3). xterm's terminal does not speak it, so this is kept
+// beside it, on its parser.
 //
 // This terminal keeps the first flag, "disambiguate escape codes", and says so when asked: a flag it does not keep
 // is dropped from a push, which is how the protocol's progressive enhancement lets a terminal say "not this one".
 // Each screen keeps its own stack, as the protocol asks; the keys it then sends are encoded in `ui/key-bytes.ts`.
-import type { State } from './vt-state.js';
+import type { Terminal as XTerm } from '@xterm/headless';
 
 /** Esc, Alt+key, Ctrl+key and a modified Enter, Tab or Backspace, sent as `CSI … u` (the protocol's 0b1). */
 export const DISAMBIGUATE = 1;
@@ -21,10 +22,11 @@ const REPLACE = 1;
 const ADD = 2;
 const TAKE = 3;
 
-const stackOf = (st: State): number[] => (st.onAlt ? st.keys.alt : st.keys.main);
-
-/** The flags in force on the screen the program is drawing: none until it pushes some. */
-export const keyFlags = (st: State): number => stackOf(st).at(-1) ?? 0;
+type Params = readonly (number | readonly number[])[];
+const nth = (p: Params, at: number): number => {
+  const n = p[at];
+  return typeof n === 'number' ? n : 0;
+};
 
 /** `CSI = flags ; mode u`, on the top of the stack — or as its first entry, when nothing was pushed yet. */
 const set = (stack: number[], flags: number, mode: number): void => {
@@ -34,17 +36,44 @@ const set = (stack: number[], flags: number, mode: number): void => {
   else stack[stack.length - 1] = next;
 };
 
-/** A program's push, pop or set of its keyboard flags; false for any other `CSI … u`. `body` is everything
- *  between `ESC [` and the `u`. */
-export const keyboard = (st: State, body: string): boolean => {
-  const [first = '', second = ''] = body.slice(1).split(';');
-  const n = Number(first) || 0;
-  const stack = stackOf(st);
-  if (body.startsWith('>')) {
-    stack.push(n & KEPT);
-    if (stack.length > DEPTH) stack.shift();
-  } else if (body.startsWith('<')) stack.splice(Math.max(0, stack.length - Math.max(1, n)));
-  else if (body.startsWith('=')) set(stack, n, Number(second) || REPLACE);
-  else return false;
-  return true;
+/** The flags in force on the screen the program is drawing, and a full reset's clean slate. */
+type Keys = { readonly flags: () => number; readonly reset: () => void };
+
+/** A program's push, pop, set and query of its keyboard flags, on `term`; the answer to a query goes to `reply`. */
+export const keyStacks = (term: XTerm, reply: (bytes: string) => void): Keys => {
+  let main: number[] = [];
+  let alt: number[] = [];
+  const stack = (): number[] => (term.buffer.active.type === 'alternate' ? alt : main);
+  const flags = (): number => stack().at(-1) ?? 0;
+  // A fresh screen keeps no flags a program pushed on the last one.
+  term.buffer.onBufferChange((b) => {
+    if (b.type === 'alternate') alt = [];
+  });
+  const { parser } = term;
+  parser.registerCsiHandler({ prefix: '>', final: 'u' }, (p) => {
+    const s = stack();
+    s.push(nth(p, 0) & KEPT);
+    if (s.length > DEPTH) s.shift();
+    return true;
+  });
+  parser.registerCsiHandler({ prefix: '<', final: 'u' }, (p) => {
+    const s = stack();
+    s.splice(Math.max(0, s.length - Math.max(1, nth(p, 0))));
+    return true;
+  });
+  parser.registerCsiHandler({ prefix: '=', final: 'u' }, (p) => {
+    set(stack(), nth(p, 0), nth(p, 1) || REPLACE);
+    return true;
+  });
+  parser.registerCsiHandler({ prefix: '?', final: 'u' }, () => {
+    reply(`\u001b[?${String(flags())}u`);
+    return true;
+  });
+  return {
+    flags,
+    reset: () => {
+      main = [];
+      alt = [];
+    },
+  };
 };

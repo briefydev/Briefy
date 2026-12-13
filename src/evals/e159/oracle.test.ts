@@ -1,6 +1,6 @@
 // The capture oracle's calibration (rooms P2, task row 6): historical CLI captures replay in room-terminal.test.ts.
-// Here it must see a difference and read colours, looks, widths and modes as the reference does, so its "none" is
-// worth something.
+// Here it must read colours, looks, widths and modes as the reference does. Its case of a difference — a national set
+// Briefy's own terminal did not draw — went with that terminal: Briefy's is xterm's now, and draws what it draws.
 import { describe, expect, it } from 'vitest';
 import type { Capture } from '../../workers/captures.js';
 import { differences } from './oracle.js';
@@ -17,19 +17,5 @@ describe('the capture oracle', () => {
     const lines = `${ESC}(0lqk${ESC}(B`;
     const modes = `${ESC}[?2004h${ESC}[?1004h${ESC}[?1002h${ESC}]0;✳ a title${BEL}`;
     expect(await differences(standIn(`${colours}${looks}\r\n😀漢x${lines}${modes}`))).toEqual([]);
-  });
-
-  it("says where the two part: a national set — the UK's, `#` as `£` — which Briefy's terminal does not draw", async () => {
-    // No CLI a room opens draws with one (their captures part nowhere). DEC's line-drawing set was this case until
-    // Briefy drew it; the day Briefy draws this one, the case moves to the next thing it does not.
-    const c = standIn(`${ESC}(A#${ESC}(B`);
-    // The final screen agrees again: checking only that screen would lose the intermediate difference.
-    expect(await differences({ ...c, steps: [
-      { after: 'a matching start', bytes: `${ESC}[?2004h` },
-      ...c.steps,
-      { after: 'erased', bytes: `${ESC}[2J${ESC}[H` },
-    ] })).toEqual([
-      'a stand-in 0 after its bytes: row 0 col 0: ours "#" fg default bg default · reference "£" fg default bg default — ours "#" · reference "£"',
-    ]);
   });
 });

@@ -20,6 +20,7 @@ import { blockingOf, mustFixLine } from '../harness/severity.js';
 import { IMPORTED } from '../memory/keep.js';
 import { memoryRef, writtenLine } from '../memory/rules.js';
 import { faultOf, taskFailed } from '../harness/fault.js';
+import { withFault } from '../core/fault.js';
 import { headlineOf } from '../workers/report.js';
 import { planBackSaid } from '../providers/keys.js';
 import { isSaved, madeNews, type Saved } from '../core/made.js';
@@ -35,7 +36,7 @@ const OPEN_QUESTIONS = 'open questions';
 /** A pair's drawn words are each one line (`markdown.ts flat`): they wrap to the pane, never cut at a count, so a
  *  worker's multi-line summary, a goal's reason or a heredoc's command reaches the row as words, never as a raw `\n`
  *  inside a cell. `why` is the trace's and the card's, and keeps its lines. */
-const pair = (o: { readonly key?: string; readonly ink?: Pair['ink']; readonly verb: string; readonly subject: string; readonly fact?: string; readonly result?: string; readonly right?: string; readonly why?: string; readonly task?: string; readonly live?: Pair['live'] }): Pair => ({
+const pair = (o: { readonly key?: string; readonly ink?: Pair['ink']; readonly verb: string; readonly subject: string; readonly fact?: string; readonly result?: string; readonly right?: string; readonly why?: string; readonly fault?: Pair['fault']; readonly task?: string; readonly live?: Pair['live'] }): Pair => ({
   kind: 'pair',
   key: o.key ?? `${o.verb} ${o.subject}`,
   ink: o.ink ?? 'accent',
@@ -45,6 +46,7 @@ const pair = (o: { readonly key?: string; readonly ink?: Pair['ink']; readonly v
   result: flat(o.result ?? ''),
   right: flat(o.right ?? ''),
   ...(o.why === undefined ? {} : { why: o.why }),
+  ...withFault(o.fault),
   ...(o.task === undefined || o.task === '' ? {} : { task: o.task }),
   ...(o.live === undefined ? {} : { live: o.live }),
 });
@@ -253,7 +255,7 @@ const answered = (e: Extract<Stamped, { type: 'task.answered' }>): Pair | null =
 const failedPair = (e: Extract<Stamped, { type: 'task.failed' }>): Pair => {
   const by = stoppedBy(e.message);
   if (by !== null) return pair({ key: `done:${e.taskId}`, verb: `#${e.taskId}`, task: e.taskId, subject: 'stopped', result: by });
-  return pair({ key: `done:${e.taskId}`, ink: 'fail', verb: `#${e.taskId}`, task: e.taskId, subject: 'failed', result: faultOf(e.message).what, why: taskFailed(e.taskId, e.message) });
+  return pair({ key: `done:${e.taskId}`, ink: 'fail', verb: `#${e.taskId}`, task: e.taskId, subject: 'failed', result: faultOf(e.message, e.fault).what, why: taskFailed(e.taskId, e.message), fault: e.fault });
 };
 
 const accepted = (e: Extract<Stamped, { type: 'task.review-accepted' }>): Pair =>

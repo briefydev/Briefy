@@ -1,5 +1,6 @@
 // What the terminal says back (task row 7): the questions a program waits on at start are answered in xterm's own
-// words, the ones it may not have (the clipboard's contents) are not, and what it tells the terminal — its title,
+// words — by xterm's terminal itself where it answers, by `vt-talk.ts` where it does not — the ones it may not have
+// (the clipboard's contents) are not, and what it tells the terminal — its title,
 // its mouse, a copy, a frame drawn whole — is kept for the pane. Each answer is what a real program asks: a
 // crossterm program reads the cursor (CPR) and quits without it; a colour-aware one asks the ground (OSC 11).
 import { describe, expect, it } from 'vitest';
@@ -29,13 +30,14 @@ describe('the questions a program waits on', () => {
   it('says it is a terminal: status, primary and secondary attributes, version, and its size in cells', () => {
     const { t, heard } = talking(80, 24);
     t.write(`${E}[5n${E}[c${E}[0c${E}[>c${E}[>q${E}[18t`);
-    expect(heard).toEqual([`${E}[0n`, `${E}[?62;22c`, `${E}[?62;22c`, `${E}[>1;10;0c`, `${E}P>|briefy${E}\\`, `${E}[8;24;80t`]);
+    expect(heard).toEqual([`${E}[0n`, `${E}[?1;2c`, `${E}[?1;2c`, `${E}[>0;276;0c`, `${E}P>|briefy${E}\\`, `${E}[8;24;80t`]);
   });
 
   it('reports a mode as set, reset or unknown (DECRQM), for the modes it keeps', () => {
     const { t, heard } = talking();
     t.write(`${E}[?2004h${E}[?1002h${E}[?2004$p${E}[?1002$p${E}[?1000$p${E}[?2026$p${E}[?9999$p${E}[4$p`);
-    expect(heard).toEqual([`${E}[?2004;1$y`, `${E}[?1002;1$y`, `${E}[?1000;2$y`, `${E}[?2026;2$y`, `${E}[?9999;0$y`, `${E}[4;0$y`]);
+    // Insert mode (4) is one xterm keeps, and it is off.
+    expect(heard).toEqual([`${E}[?2004;1$y`, `${E}[?1002;1$y`, `${E}[?1000;2$y`, `${E}[?2026;2$y`, `${E}[?9999;0$y`, `${E}[4;2$y`]);
   });
 
   it('answers the colours asked for in the terminator they were asked in, and never the clipboard', () => {
@@ -47,7 +49,7 @@ describe('the questions a program waits on', () => {
   it('answers the kitty keyboard query with the flags in force, and draws none of it (rooms task row 2)', () => {
     const { t, heard } = talking();
     t.write(`${E}[?u${E}[cok`);
-    expect(heard).toEqual([`${E}[?0u`, `${E}[?62;22c`]);
+    expect(heard).toEqual([`${E}[?0u`, `${E}[?1;2c`]);
     expect(renderGrid(t.grid())[0]?.trimEnd()).toBe('ok');
   });
 

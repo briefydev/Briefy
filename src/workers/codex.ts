@@ -24,7 +24,8 @@ import { codexOnToken } from './openai-plan.js';
 import { jailScript, sessionEnded } from './jail-prefix.js';
 import { codexRoom } from './codex-room.js';
 import { describeSession } from './describe.js';
-import { NO_REPORT, parseWorkerOutput, workerOutputStrictSchema, type ReportContext } from './report.js';
+import { NO_REPORT_ERROR, parseWorkerOutput, workerOutputStrictSchema, type ReportContext } from './report.js';
+import { exitFault } from './codex-exit.js';
 import { CODEX_EFFORT, CODEX_MODELS, tierFor } from './roles.js';
 import { takenUp } from './session-carry.js';
 import { readRoomCatalog, roomCatalogFile } from './codex-room-catalog.js';
@@ -209,7 +210,7 @@ const endOf = (o: { readonly lastText: string; readonly failed: boolean; /** The
   const output = parseWorkerOutput(o.lastText, report) ?? structured;
   // Preserve structured evidence; a final message is marked as one.
   if (output) return { type: 'output', output, ...(report !== undefined && structured === null ? { source: 'final-message' as const } : {}) };
-  return o.said ? null : { type: 'error', message: NO_REPORT };
+  return o.said ? null : NO_REPORT_ERROR;
 };
 
 /** One codex run as worker events: relay what belongs on screen, and end with what the task is judged on. Takes
@@ -281,7 +282,8 @@ export async function* workerEvents(events: AsyncIterable<ThreadEvent | Relayed>
     // nothing else. Yielding it too put "exited with code 1: Reading prompt from stdin…" on three tasks whose
     // real answer was "you've hit your usage limit, try again on the 27th" (2026-09-04, #42–#44), and the
     // runner keeps the last error it sees.
-    if (!said) yield { type: 'error', message: cause instanceof Error ? cause.message : String(cause) };
+    const message = cause instanceof Error ? cause.message : String(cause);
+    if (!said) yield { type: 'error', message, ...exitFault(message) };
     return;
   }
   const end = endOf({ lastText, said, failed }, report);
