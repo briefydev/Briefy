@@ -170,9 +170,9 @@ describe('E171 sidebar click selection', () => {
 });
 
 describe('E171 board distributions', () => {
-  // Every sample is a real paint. Fewer rows keep the counts and gates at less of the eval's paint cost; the
-  // board's inspector, which the samples read, needs the full width.
-  const SAMPLED = { cols: 200, rows: 24 };
+  // Every sample is a real paint. The accounting test needs two selectable rows and the inspector, not the
+  // eval's tall screen: repainting the extra rows across all three workloads exhausted its CI timeout.
+  const SAMPLED = { cols: 200, rows: 16 };
   // Taken before any case spies on it: a spy over a spy that is still on would call itself.
   const mount = drive.mount;
   it('keeps every size, warm-up and channel, and gates each new distribution and held call', async () => {
