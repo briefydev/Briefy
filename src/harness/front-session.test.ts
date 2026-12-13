@@ -2,22 +2,19 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { asStamped, createBus, type Stamped } from '../core/events.js';
 import { err, ok } from '../core/result.js';
 import { cancellationSignal, createCancellation } from '../core/abort.js';
-import { localDate } from '../core/time.js';
 import { openStore } from '../memory/store.js';
 import type { Candidate } from '../providers/index.js';
 import { KEYS } from '../providers/keys.js';
 import { planOut, plansBack, SPENT_PLAN, SPENT_SPEC } from '../providers/openai-fixture.js';
 import { planSpent } from '../providers/plan-limits.js';
-import { EMPTY_USAGE, lastUserContent, type ChatMessage, type Provider, type StreamEvent } from '../providers/types.js';
+import { EMPTY_USAGE, lastUserContent, type ChatMessage, type ChatRequest, type Provider, type StreamEvent } from '../providers/types.js';
 import { tools } from '../tools/index.js';
 import { askingPermits, createDispatcher } from './dispatch.js';
-import { FRONT } from '../core/budgets.js';
+import { FRONT, RAW } from '../core/budgets.js';
 import { managedDoor, modelTurn, readied, resumed, settled, type Session, type Turn } from './front-session.js';
 import type { SuggestMode } from './suggest-mode.js';
 import { noTasks } from './fixture.js';
 import { spokenAnswer } from './front-wake.js';
-import { ledgerSaid } from './ledger-owner.js';
-import { notedDecision } from './turn-fixture.js';
 
 const LAPSED = 'Failed to authenticate: OAuth session expired and could not be refreshed';
 const TURN: Turn = { turnId: 't1', kind: 'chat', input: 'hi', signal: new AbortController().signal };
@@ -193,14 +190,12 @@ describe('a turn that failed on its login', () => {
     const plan = candidate('plan-a:model-a', failing);
     const keyed: Candidate = { ...candidate(`${KEYS[0]?.family ?? ''}:model-k`, () => answering('on the key')), quota: 'api' };
     const other = candidate('plan-b:model-b', () => answering('from the other login'));
-    const offered = async (rows: readonly Candidate[], o: { readonly ownCalls: boolean }): Promise<unknown> => {
-      const { s, seen } = session(plan, { ...noTasks, ownCalls: () => o.ownCalls });
+    const offered = async (rows: readonly Candidate[]): Promise<unknown> => {
+      const { s, seen } = session(plan);
       await settled(s, rows, TURN, lapsed);
       return seen.flatMap((e) => (e.type === 'login.lapsed' ? [e.alternative?.id ?? null] : []));
     };
-    expect([await offered([plan, keyed], { ownCalls: true }), await offered([plan, keyed, other], { ownCalls: true })]).toEqual([[null], [other.id]]);
-    // With own calls off the card is as it was.
-    expect(await offered([plan, keyed], { ownCalls: false })).toEqual([keyed.id]);
+    expect([await offered([plan, keyed]), await offered([plan, keyed, other])]).toEqual([[null], [other.id]]);
   });
 
   it('says a key of yours was refused, at once: a fresh session would send the same key (2026-10-14)', async () => {
@@ -393,6 +388,26 @@ describe('the front\'s thread', () => {
     await modelTurn(s, typed('and now?'));
     expect(sent.at(-1)).toMatch(/^This conversation was restarted to keep it short\.\nWhat it held, in its own words:\nthe draft is in notes\.md:732\nIts newest turns/u);
   });
+
+  // An API key's chat forgot all but its last twelve lines, and its answers were capped at 900 tokens (the owner,
+  // 2026-12-13). A conversation kept here is sent whole, as a plain agent's is, until its measured size restarts it.
+  it('kept here, sends every turn past twelve at the model’s own output room, until its measured size restarts it', async () => {
+    const asked: ChatRequest[] = [];
+    let context = 1_000;
+    const api = apiChat((req) => asked.push(req), () => context);
+    const { s, seen } = session(api);
+    for (let n = 1; n <= 14; n += 1) await modelTurn(s, typed(String(n)));
+    expect(asked.at(-1)?.messages.filter((m) => m.role === 'user')).toHaveLength(14);
+    expect(asked.at(-1)?.maxOutputTokens).toBe(RAW.maxOutputTokens);
+    expect(seen.filter((e) => e.type === 'front.restarted')).toHaveLength(0);
+    context = FRONT.threadTokens;
+    await modelTurn(s, typed('15'));
+    // Its account of itself is asked with the whole conversation in front of it, and the next thread opens empty.
+    const account = asked.at(-1)?.messages ?? [];
+    expect([account.filter((m) => m.role === 'user').length, lastUserContent(account)]).toEqual([16, expect.stringMatching(/^This conversation restarts now/u)]);
+    expect(seen.filter((e) => e.type === 'front.restarted')).toHaveLength(1);
+    expect(s.history).toEqual([]);
+  });
 });
 
 /** A kept thread that says it holds `size.now` tokens after each turn: past `FRONT.threadTokens`, it restarts. */
@@ -414,7 +429,6 @@ const nextOpening = async (s: Session, sent: readonly string[], size: { now: num
 
 // Part B of the owner's 2026-10-17 goal: the restart kept 6 turns cut to 300 characters a side and nothing else.
 describe('a restarted thread', () => {
-  const noted = (seq: number, kind: 'decision' | 'fact' | 'commitment', words: string, at = seq): Stamped => asStamped({ type: 'ledger.noted', kind, words, about: '', turn: 1, from: 'chat', ref: '' }, { seq, at });
   /** A session whose next turn says its thread is full, so it restarts after it; `sent` is what each turn sent. */
   const restarting = (): { readonly s: Session; readonly seen: Stamped[]; readonly sent: string[]; readonly size: { now: number } } => {
     const sent: string[] = [];
@@ -422,32 +436,14 @@ describe('a restarted thread', () => {
     return { ...session(candidate('plan-a:model-a', () => sized(sent, size))), sent, size };
   };
 
-  it('is handed the whole open ledger and the newest turn whole, and says what it carried', async () => {
+  it('is handed the newest turn whole, and says what it carried', async () => {
     const { s, seen, sent, size } = restarting();
-    [noted(1, 'decision', 'ship the parser on Friday'), noted(2, 'fact', 'the CI runs on Linux only'), noted(3, 'commitment', 'I will write the release notes'), noted(4, 'decision', 'use tabs'), asStamped({ type: 'ledger.marked', item: 4, status: 'done', by: null }, { seq: 5 })].forEach((e) => s.o.store.appendEvent(e));
     const long = `${'the parser lives in src/parse.ts and reads every file once; '.repeat(8)}END`;
     await modelTurn(s, typed(long));
-    expect(seen.find((e) => e.type === 'front.restarted')).toMatchObject({ carried: 1, decisions: 1, facts: 1, asks: 1 });
+    expect(seen.find((e) => e.type === 'front.restarted')).toMatchObject({ carried: 1, decisions: 0, facts: 0, asks: 0 });
     const opening = await nextOpening(s, sent, size);
     expect(opening).toContain(`- asked: ${long}\n`);
-    expect(opening).toContain(`- decision, ${localDate(1)}: ship the parser on Friday\n- fact, ${localDate(2)}: the CI runs on Linux only\n- you said you would, ${localDate(3)}: I will write the release notes\n`);
-    expect(opening).not.toContain('use tabs');
-  });
-
-  // E170: a thread asked about a decision after a restart had its words and nothing else — no day, and nothing to say
-  // that the one it replaced no longer stands.
-  it('carries the day each item was said, and what a decision took the place of', async () => {
-    const { s, sent, size } = restarting();
-    const day = (n: number): number => new Date(2026, 9, n, 12).getTime();
-    [
-      noted(1, 'decision', 'use sqlite', day(3)),
-      noted(2, 'decision', 'use postgres', day(9)),
-      asStamped({ type: 'ledger.marked', item: 1, status: 'superseded', by: 2 }, { seq: 3, at: day(9) }),
-    ].forEach((e) => s.o.store.appendEvent(e));
-    await modelTurn(s, typed('which database?'));
-    const opening = await nextOpening(s, sent, size);
-    expect(opening).toContain('\n- decision, 2026-10-09: use postgres (supersedes, from 2026-10-03: use sqlite)\n');
-    expect(opening).not.toMatch(/^- decision, 2026-10-03/mu);
+    expect(opening).not.toContain('decided');
   });
 
   it('keeps the newest turns inside its budget, newest first, and drops the oldest', async () => {
@@ -466,40 +462,26 @@ describe('a restarted thread', () => {
     expect(Math.round(opening.length / 4)).toBeLessThanOrEqual(FRONT.carryTokens + 200);
     expect(seen.find((e) => e.type === 'front.restarted')).toMatchObject({ carried: 2, decisions: 0, facts: 0, asks: 0 });
   });
-
-  // The review of task #705: a filed task's promise is its whole brief, and a few of them took all of the budget.
-  it('quotes each item short and keeps room for the turns when the ledger outgrows its share', async () => {
-    const { s, seen, sent, size } = restarting();
-    const decisions = Array.from({ length: 100 }, (_, n) => noted(n + 1, 'decision', `decision ${String(n)} ${'z'.repeat(190)}`));
-    const briefs = [101, 102].map((seq) => noted(seq, 'commitment', `brief ${String(seq)} ${'w'.repeat(FRONT.carryTokens * 5)}`));
-    [...decisions, ...briefs].forEach((e) => s.o.store.appendEvent(e));
-    await modelTurn(s, typed('where is the parser?'));
-    const restarted = seen.find((e) => e.type === 'front.restarted');
-    expect(restarted).toMatchObject({ carried: 1, asks: 2 });
-    const kept = restarted?.type === 'front.restarted' ? restarted.decisions : 0;
-    expect(kept).toBeGreaterThan(0);
-    expect(kept).toBeLessThan(100);
-    const opening = await nextOpening(s, sent, size);
-    expect(opening).toContain('- asked: where is the parser?\n');
-    expect(opening).toContain('decision 99 z');
-    expect(opening).not.toContain('decision 0 z');
-    expect(opening).not.toContain('w'.repeat(400));
-    expect(Math.round(opening.length / 4)).toBeLessThanOrEqual(FRONT.carryTokens + 200);
-  });
 });
+
+/** An API-key chat (its thread kept here) that hands each request to `heard` and answers "ok", with `context` as the
+ *  measured size of each request when given. */
+const apiChat = (heard: (req: ChatRequest) => void, context?: () => number): ReturnType<typeof candidate> =>
+  candidate('api-a:model-a', () => ({
+    ...answering('ok'),
+    // eslint-disable-next-line @typescript-eslint/require-await
+    stream: async function* stream(req) {
+      heard(req);
+      const reading = context === undefined ? {} : { reading: { context: context(), window: null, model: 'model-a' } };
+      yield* [{ type: 'delta', text: 'ok' }, { type: 'done', usage: EMPTY_USAGE, finish: 'stop', providerTtftMs: 0, ...reading }] satisfies StreamEvent[];
+    },
+  }));
 
 // Task row 52, item 7: a front booted where it talked before opens on its newest turns (`front-remembers.test.ts`).
 describe('a front booted on turns it had before', () => {
   it('still holds them past its first answer on a path whose thread is kept here, not by the vendor', async () => {
     const asked: (readonly ChatMessage[])[] = [];
-    const api = candidate('api-a:model-a', () => ({
-      ...answering('ok'),
-      // eslint-disable-next-line @typescript-eslint/require-await
-      stream: async function* stream(req) {
-        asked.push(req.messages);
-        yield* [{ type: 'delta', text: 'ok' }, { type: 'done', usage: EMPTY_USAGE, finish: 'stop', providerTtftMs: 0 }] satisfies StreamEvent[];
-      },
-    }));
+    const api = apiChat((req) => asked.push(req.messages));
     const { s } = session(api);
     const rows = [{ type: 'turn.started', turnId: 't1', kind: 'chat', input: 'how do I run the parser?' }, { type: 'turn.delta', turnId: 't1', text: 'with npm run parse' }, { type: 'turn.done', turnId: 't1', usage: EMPTY_USAGE, ttftMs: 1, totalMs: 2 }];
     rows.forEach((e, i) => s.o.store.appendEvent(asStamped(e, { seq: i + 1 })));
@@ -513,19 +495,19 @@ describe('a front booted on turns it had before', () => {
 });
 
 describe('the path’s own guess at your next line (task row 96)', () => {
-  it('is said for the newest turn on the session, on `/suggest every` and on nothing else', async () => {
+  it('is said for the newest turn on the session, unless `/suggest off`', async () => {
     let hear: (line: string) => void = () => undefined;
     const guessing: Provider = { ...threaded('Done. Push it?'), hears: (listener) => { hear = listener; } };
-    const mode: { now: SuggestMode } = { now: 'every' };
+    const mode: { now: SuggestMode } = { now: 'on' };
     const { s, seen } = session(candidate('plan-a:model-a', () => guessing), { ...noTasks, suggestMode: () => mode.now });
     readied(s);
     hear('before any turn');
     await modelTurn(s, typed('add a retry'));
-    mode.now = 'sure';
-    hear('not on sure');
-    mode.now = 'every';
+    mode.now = 'off';
+    hear('not when off');
+    mode.now = 'on';
     hear('push it');
-    expect(seen.filter((e) => e.type === 'front.suggested')).toEqual([expect.objectContaining({ turnId: 't', line: 'push it', sure: false })]);
+    expect(seen.filter((e) => e.type === 'front.suggested')).toEqual([expect.objectContaining({ turnId: 't', line: 'push it' })]);
   });
 });
 
@@ -536,49 +518,5 @@ describe('the front chat’s ledger row', () => {
     expect((await modelTurn(s, typed('hi'))).ok).toBe(true);
     const rows = s.o.store.usage({});
     expect(rows.ok && rows.value.map((r) => [r.workerId, r.path, r.model])).toEqual([['front', 'plan-a:model-a', 'model-a']]);
-  });
-});
-
-// Part D of the owner's 2026-10-17 goal: `/ledger strike` and `/ledger correct` changed the rows, and the thread went
-// on reading what it had been told before.
-describe('the turn after the owner corrects the ledger', () => {
-  /** The day the bus stamps each row with, as the carry says it. */
-  const today = localDate(Date.now());
-  /** Three decisions noted, `before` run on the session, the owner strikes `use tabs` and corrects `use sqlite` to
-   *  `use postgres`, `after` runs, then two turns: what each thread's turns were sent, in order. */
-  const corrected = async (before: (s: Session) => Promise<unknown>, after: (s: Session) => void): Promise<readonly string[]> => {
-    const sent: string[] = [];
-    const { s } = session(candidate('plan-a:model-a', () => threaded('noted', sent)));
-    s.o.bus.subscribe((e) => s.o.store.appendEvent(e));
-    const noted = (words: string): number => notedDecision(s.o, words);
-    const db = noted('use sqlite');
-    noted('the CI runs on Linux only');
-    const tabs = noted('use tabs');
-    await before(s);
-    const owner = { store: s.o.store, bus: s.o.bus, folder: '' };
-    expect(ledgerSaid(owner, ['strike', String(tabs)]).ok).toBe(true);
-    expect(ledgerSaid(owner, ['correct', String(db), 'use', 'postgres']).ok).toBe(true);
-    after(s);
-    await modelTurn(s, typed('which database?'));
-    await modelTurn(s, typed('and now?'));
-    return sent;
-  };
-
-  it('reads the corrected open ledger once, with what was struck or superseded said to no longer stand', async () => {
-    const sent = await corrected((s) => modelTurn(s, typed('hello')), () => undefined);
-    expect(sent[0]).toBe('hello');
-    expect(sent[1]).toBe(
-      `The owner corrected this conversation’s ledger; this stands over anything said before it:\n- was: decision: use sqlite\n  now: use postgres\n- struck, it no longer stands: decision: use tabs\nWhat it holds open now, oldest first:\n- decision, ${today}: the CI runs on Linux only\n- decision, ${today}: use postgres (supersedes, from ${today}: use sqlite)\n\nwhich database?`,
-    );
-    expect(sent[2]).toBe('and now?');
-  });
-
-  // The review of task #707: a restart hands the fresh thread the ledger as corrected, so the edits made before it are
-  // not told again on top of it.
-  it('reads the corrected ledger once after a restart, in the carry and not again as the owner’s edits', async () => {
-    // A daemon booted after the edits: nothing told yet on this session, and its first thread carries the ledger.
-    const sent = await corrected(() => Promise.resolve(), resumed);
-    expect(sent[0]).toBe(`This conversation was restarted in a new session.\nWhat this conversation decided and holds open, oldest first:\n- decision, ${today}: the CI runs on Linux only\n- decision, ${today}: use postgres (supersedes, from ${today}: use sqlite)\n\nwhich database?`);
-    expect(sent[1]).toBe('and now?');
   });
 });

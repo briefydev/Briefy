@@ -5,7 +5,7 @@ import { EMPTY_CATALOG, setCatalog } from '../providers/catalog.js';
 import { offlineFront, turnText } from './fixture.js';
 import type { Size } from './arbiter.js';
 import { commandNamed } from '../core/commands.js';
-import { asEffort, DEFAULT_EFFORT, EFFORTS, EFFORT_SAID, effortLine, legEffort, levelFor, reviewRounds, reviewWay, wantsFast, workerEffort } from './effort.js';
+import { asEffort, DEFAULT_EFFORT, EFFORTS, EFFORT_SAID, effortLine, legEffort, levelFor, wantsFast, workerEffort } from './effort.js';
 
 const SIZES: readonly Size[] = ['trivial', 'small', 'large'];
 
@@ -22,10 +22,9 @@ describe('the dial, per seat', () => {
     expect(workerEffort('max', 'tester', 'large')).toBe('xhigh');
   });
 
-  it('the reviewer reads at high on xhigh and max, in a review session', () => {
+  it('the reviewer reads at high on xhigh and max', () => {
     expect(workerEffort('xhigh', 'reviewer', 'large')).toBe('high');
     expect(workerEffort('max', 'reviewer', 'trivial')).toBe('high');
-    expect([reviewWay('xhigh'), reviewWay('max')]).toEqual(['session', 'session']);
   });
 
   it('medium stays the default', () => {
@@ -37,12 +36,6 @@ describe('the dial, per seat', () => {
     expect(workerEffort('high', 'tester', 'large')).toBe('medium');
     expect(workerEffort('low', 'reviewer', 'trivial')).toBe('medium');
     expect(workerEffort('high', 'reviewer', 'small')).toBe('high');
-  });
-
-  it('the review follows the word: low a quick review, high the session it was before the dial (the tester is /tests’s)', () => {
-    expect([reviewWay('low'), reviewWay('medium'), reviewWay('high')]).toEqual(['quick', 'judged', 'session']);
-    // The owner's go, 2026-12-03: one fix round unasked by default; the full review keeps its second.
-    expect(EFFORTS.map(reviewRounds)).toEqual([2, 2, 3, 3, 3]);
   });
 
   it('fast mode only at low, and only once the owner said yes', () => {
@@ -73,7 +66,8 @@ describe('`/effort` takes the new words', () => {
   it('the command list and help advertise every word', () => {
     const row = commandNamed('/effort');
     expect(row?.args).toBe(`[${EFFORTS.join('|')}]`);
-    expect(row?.help).toContain('xhigh and max');
+    // The one line stays short; every word is in what `/help /effort` shows under it.
+    expect(row?.more).toContain('xhigh and max');
   });
 });
 

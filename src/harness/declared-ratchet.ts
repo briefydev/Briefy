@@ -13,12 +13,12 @@
 import { DEFAULT_LIMITS, WRITABLE } from '../core/limits.js';
 import type { Result } from '../core/result.js';
 import { liftOf, neverAskOf, standingOf } from '../memory/rules.js';
-import { DECLARATION, declarationOf, detectedIn, type Declaration } from './checks.js';
+import { DECLARATION, declarationOf, type Declaration } from './checks.js';
 
 type Git = (cwd: string, args: readonly string[]) => Promise<Result<string, string>>;
 
-/** One side of the comparison: a declaration, or one that does not read. A repo with no file reads as the checks
- *  it detects and nothing else — what its tasks are held to — so a worker writing the first file is judged by that. */
+/** One side of the comparison: a declaration, or one that does not read. A repo with no file reads as a declaration of
+ *  no checks — what its tasks are held to — so a worker writing the first file adds each check it names. */
 type Side = Declaration | 'malformed';
 
 /** Which way a change moved the declaration, each move in words: `adds the check 'e2e'`. */
@@ -103,13 +103,13 @@ const textAt = async (git: Git, repo: string, ref: string): Promise<string | nul
   return shown.ok ? shown.value : null;
 };
 
-const sideAt = async (repo: string, ref: string, text: string | null): Promise<Side> => (text === null ? { checks: [...(await detectedIn(repo, ref))] } : (declarationOf(text) ?? 'malformed'));
+const sideOf = (text: string | null): Side => (text === null ? { checks: [] } : (declarationOf(text) ?? 'malformed'));
 
 /** Which way `to` moved the declaration `from` holds; null where the file is the same, or moved nowhere that counts. */
 export const movedBetween = async (git: Git, repo: string, from: string, to: string): Promise<Ratchet | null> => {
   const [was, now] = await Promise.all([textAt(git, repo, from), textAt(git, repo, to)]);
   if (was === now) return null;
-  const moved = ratchetOf(await sideAt(repo, from, was), await sideAt(repo, to, now));
+  const moved = ratchetOf(sideOf(was), sideOf(now));
   return moved.tighter.length + moved.looser.length === 0 ? null : moved;
 };
 

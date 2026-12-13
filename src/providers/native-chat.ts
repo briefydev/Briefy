@@ -12,7 +12,7 @@ import { splitIdentity, workerOfFront } from '../workers/adapter.js';
 import { keyIn, keysOf, type AuthStatus } from './auth.js';
 import type { Config } from '../core/config.js';
 import { claudeLogin } from './claude-status.js';
-import { claudeExecutable, onPath, planInstallation } from './cli-bins.js';
+import { onPath, planInstallation } from './cli-bins.js';
 import { profileStamp } from './native-policy.js';
 
 const signInFor = (profile: string) => ({ command: '/usr/bin/env', args: [`CODEX_HOME=${profile}`, 'codex', 'login', '-c', 'cli_auth_credentials_store="file"'] });
@@ -92,20 +92,13 @@ const installedSession = async (bin: string | null = planInstallation.binary()):
   return sessionStatus(bin === null ? null : await claudeLogin(bin));
 };
 
-const sdkSession = (): Promise<LoginRow> => {
-  const exe = claudeExecutable();
-  return installedSession('pathToClaudeCodeExecutable' in exe ? exe.pathToClaudeCodeExecutable : null);
-};
-
 const storeStatus = (auth: AuthStatus, plan: Plan): LoginRow => plan.held
   ? report({ ready: plan.signedIn, detail: `sealed ChatGPT plan · ${plan.signedIn ? 'signed in' : 'signed out or lapsed'}`, repair: 'briefy login chatgpt' })
   : report({ ready: keysOf(auth).codexLogin, detail: 'OpenAI API key', repair: 'briefy login chatgpt' });
 
 /** One probe per distinct login, even when several roles share it. Unknown authentication fails closed.
- * Worker admission and recovery request fresh session facts from the binary their SDK runs, not boot's snapshot. */
-export const roleLogins = async (rows: readonly RoleRoute[], auth: AuthStatus, plan: Plan, o: boolean | { readonly ownCalls: boolean; readonly freshSession?: boolean } = false): Promise<readonly LoginRow[]> => {
-  const ownCalls = typeof o === 'boolean' ? o : o.ownCalls;
-  const freshSession = typeof o !== 'boolean' && o.freshSession === true;
+ * Worker admission and recovery read fresh session facts from the installed binary, not boot's snapshot. */
+export const roleLogins = async (rows: readonly RoleRoute[], auth: AuthStatus, plan: Plan): Promise<readonly LoginRow[]> => {
   let native: Promise<LoginRow> | undefined;
   let installed: Promise<LoginRow> | undefined;
   let session: Promise<LoginRow> | undefined;
@@ -113,7 +106,7 @@ export const roleLogins = async (rows: readonly RoleRoute[], auth: AuthStatus, p
   const byAdapter: Readonly<Record<string, () => LoginRow | Promise<LoginRow>>> = {
     'codex-native': () => native ??= privateStatus(),
     codex: () => storeStatus(auth, plan),
-    'claude-code': () => ownCalls ? session ??= installedSession() : freshSession ? session ??= sdkSession() : sessionStatus({ signedIn: auth.sessionLogin, how: auth.sessionHow }),
+    'claude-code': () => session ??= installedSession(),
     'raw-openai': () => report({ ready: keys.responsesKey !== null, detail: 'OpenAI API key', repair: '/key openai' }),
     'raw-anthropic': () => report({ ready: keys.messagesKey !== null, detail: 'Claude API key', repair: '/key claude' }),
     'claude-code-key': () => report({ ready: keys.messagesKey !== null, detail: 'Claude API key', repair: '/key claude' }),

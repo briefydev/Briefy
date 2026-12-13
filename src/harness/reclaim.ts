@@ -8,15 +8,14 @@ import { plural } from '../core/words.js';
 import { uncommittedWork } from '../workers/worktree.js';
 import { rulesEditedIn } from '../workers/rules-files.js';
 import { ownAnswer, type Asker } from './ask.js';
-import { taskRows, type Store, type TaskRow, type GoalRow } from '../memory/store.js';
+import { WORK_OVER, taskRows, type Store, type TaskRow, type GoalRow } from '../memory/store.js';
 import { git, reclaim, type Reclaimed } from './results.js';
-import { setAsideSpent } from './set-aside.js';
+import { setAsideSpent } from './set-aside.js'; import { heldNames } from '../workers/branch-names.js';
 import { createLandFix, type LandFixDeps } from './land-fix.js';
 import { lineOf } from './landing.js';
 import { SHORT_COLS } from './merge-way.js';
 import type { Pool } from '../workers/pool.js';
 import { dropGoalFiles, makeGoalFiles } from '../workers/scratch.js';
-import { GOAL_OVER as GOAL_ENDED } from './goal-pause.js';
 import { attempt } from '../core/result.js';
 import { feedbackKept, feedbackOwed, SESSION_HOLD_MS } from './kept-session.js';
 
@@ -78,20 +77,17 @@ const sweeps = new Map<string, Promise<unknown>>();
  *
  *  - A **merged task**, at any age: its commits are in the developer's history.
  *  - A **goal merged**, at once, **and every task of it** its row has not moved since: the goal's branch holds
- *    their work. It waited a week like a dropped goal, and a day of proof runs kept every checkout with its
- *    installed packages — 23 GB, and a full disk (2026-09-26).
+ *    their work. A week's wait, with each checkout's installed packages, filled the disk.
  *  - A **goal dropped** `WORKER.reclaimAfterDays` ago, **and every task of it**: the window in which a dropped
  *    goal's work is still worth opening (P15).
  *
  *  - A task that **ended** — `done` or `failed`, a review, an investigation, a task of a goal that never merged — at
- *    once. It waited a week untouched, and on 2026-10-20 187 checkouts filled the owner's disk: 67 of reviews and
- *    investigations that commit nothing, 58 finished tasks, 25 of goals that never merged. Its branch still lands —
+ *    once: a week's wait filled the owner's disk. Its branch still lands —
  *    a rebase merge replays in a throwaway cut from it (`merge-way.ts`) — and `/resume` cuts a checkout from it
  *    again (`pool.ts checkoutFor`); a hunk is taken back only while a checkout is there to edit.
  *
  *  - A task **paused** and untouched for `WORKER.reclaimAfterDays`, unless the runner holds a run of it (`running`):
- *    it kept its checkout however long it waited, and 28 paused tasks were most of 26 GB (2026-11-11). Its branch
- *    stays, and `/resume` cuts a checkout from it again, as for a task that ended.
+ *    it kept its checkout however long it waited. Its branch stays, and `/resume` cuts a checkout from it again.
  *
  *  Never, for any of them, a checkout with uncommitted work in it — a `failed` task of a killed goal is exactly
  *  where that work is (`reclaim`). One sweep at a time per repo: a watch pass that saw five PRs merged starts
@@ -106,8 +102,8 @@ const NOT_RUNNING: Running = () => false;
 export const heldRuns = (workers: { readonly runner: { readonly running: Running } } | null): { readonly running?: Running } =>
   workers === null ? {} : { running: workers.runner.running };
 
-/** One give-back at a time per repo, in the order asked: a sweep and a task's own never walk the same row together. */
-const queued = <T>(repo: string, work: () => Promise<T>): Promise<T> => {
+/** One give-back at a time per repo, in the order asked: a sweep, a task's own and a `/drop` never walk the same row together. */
+export const queued = <T>(repo: string, work: () => Promise<T>): Promise<T> => {
   const next = (sweeps.get(repo) ?? Promise.resolve()).then(work);
   sweeps.set(repo, next.catch(() => NOTHING));
   return next;
@@ -170,9 +166,10 @@ const swept = async (store: Store, repo: string, now: number, running: Running):
     so = counted(so, await reclaim(store, repo, row), row);
   }
   // …and every branch nothing can advance again leaves your list, its tip kept (`set-aside.ts setAsideSpent`): read
-  // again now, after the checkouts above were given back.
+  // again now, after the checkouts above were given back. A name no branch is left under is free again (`heldNames`).
   const after = store.goals();
   await setAsideSpent(git, repo, [...taskRows(store).map((t) => ({ id: t.id, kind: 'task' as const, state: t.state, mode: t.mode, branch: t.branch, worktree: t.worktree, landsOn: t.landsOn })), ...(after.ok ? after.value : []).map((g) => ({ id: g.id, kind: 'goal' as const, state: g.state, branch: g.branch, worktree: g.worktree }))]);
+  await heldNames(repo, store);
   return so;
 };
 
@@ -180,15 +177,9 @@ const hasCheckout = (r: { readonly worktree: string | null }): boolean => r.work
 
 /** Every checkout a task or goal row names, which the pool's first prune never removes (`slots.ts pruneSlots`); null
  *  where either table cannot be read, so a prune that cannot tell removes nothing. */
-export const namedCheckouts = (store: Store): readonly string[] | null => {
+export const namedCheckouts = (store: Pick<Store, 'tasks' | 'goals'>): readonly string[] | null => {
   const [tasks, goals] = [store.tasks(), store.goals()];
   return tasks.ok && goals.ok ? [...tasks.value, ...goals.value].filter(hasCheckout).map((r) => r.worktree ?? '') : null;
-};
-
-/** Every branch name a task or goal row holds (`worktree.ts heldNames`); none where the store cannot be read. */
-export const rowBranches = (store: Pick<Store, 'tasks' | 'goals'>): readonly (string | null)[] => {
-  const [tasks, goals] = [store.tasks(), store.goals()];
-  return [...(tasks.ok ? tasks.value : []), ...(goals.ok ? goals.value : [])].map((r) => r.branch);
 };
 
 /** Each task `isSpent` names, **read again at the moment of removal**: a `/resume` typed while the sweep walks is a
@@ -216,7 +207,7 @@ export const landings = (d: LandFixDeps & { readonly asker: Asker; readonly runn
   // …and a goal's files (`scratch.ts GOAL_FILES`): made when its plan is approved — and now, for a goal under way — and
   // given back once the goal merged or was dropped.
   const under = d.store.goals();
-  for (const g of under.ok ? under.value : []) if (!GOAL_ENDED.has(g.state)) void makeGoalFiles(g.id).catch(() => undefined);
+  for (const g of under.ok ? under.value : []) if (!WORK_OVER.has(g.state)) void makeGoalFiles(g.id).catch(() => undefined);
   const files = d.bus.subscribe((e) => {
     if (e.type === 'goal.approved') void makeGoalFiles(e.goalId).catch(() => undefined);
     if (e.type === 'goal.merged' || goalWasDropped(e)) void dropGoalFiles(e.goalId).catch(() => undefined);

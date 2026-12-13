@@ -54,14 +54,14 @@ const heard = (): { readonly beside: Beside; readonly tells: string[] } => {
 
 describe('the spec written beside a started worker', () => {
   it.each(['fresh', 'reopened'] as const)('builds a %s session request with the beside spec once and no replayed hand-over', async (session) => {
-    const spec = floorSpec({ line: 'add x', mode: 'implement', size: 'small', doneWhen: ['the existing boundary is preserved'], checks: [], feedback: [], lessons: [] });
+    const spec = floorSpec({ line: 'add x', mode: 'implement', size: 'small', doneWhen: ['the existing boundary is preserved'], checks: [], feedback: [] });
     const full = withSpec('add x', spec), b = await begun({ brief: full, refused: '' });
     b.beside.on(LINE);
     await b.release();
     const store = freshStore(), { bus } = recording(store), id = filedTask({ store }, FLOOR, { worktree: '.' });
     try {
       const basis = inputBasis(store, id);
-      const saved: Kept = { adapter: 'codex', model: null, workerId: 'w1', home: '.', cwd: '.', session: 'saved', contextTokens: 0, ceiling: 1000, why: pausedOutcome(CLOSING_TELLS), basis };
+      const saved: Kept = { adapter: 'codex', model: null, workerId: 'w1', home: '.', cwd: '.', session: 'saved', why: pausedOutcome(CLOSING_TELLS), basis };
       expect(store.updateTask(id, { brief: full, ...(session === 'reopened' ? { reopen: JSON.stringify(saved) } : {}) }).ok).toBe(true);
       const text = b.tells[0];
       if (text === undefined) throw new Error('spec was not told');

@@ -26,7 +26,7 @@ import { DECLARATION, vouchingFor } from './checks.js'; import { noChecks } from
 import type { DispositionOptions, Verdict } from './disposition.js';
 import type { Profile } from './modes.js';
 import { FIX_MARKER } from './integrate.js';
-import { mergedApart } from './pr-watch.js';
+import { markMerged } from './landed.js'; import { rowSaved } from './row-news.js';
 import { dialStill } from './merge-wait.js';
 import { onPublished, REPO_WAIT, withoutRepoWait } from './goal-publish.js';
 import { heldInShadow } from './shadow.js';
@@ -111,6 +111,7 @@ const goalRow = (store: Store, goalId: string): GoalRow | undefined => goalIn(st
  *  `/merge` (the sixth walk, 2026-11-29: "goal g1 done … /merge g1 lands it", then "not taken — …" for the same step). */
 const holdGoal = (o: Pick<GoalDeps, 'store' | 'bus'>, row: { readonly id: string; readonly summary: string }, why: string, news = true): void => {
   const said = `${NOT_TAKEN}${why}`;
+  if (row.summary.endsWith(said)) return; // a merge made again and held the same way is no news
   const reported = withoutRepoWait(row.summary);
   const base = reported ?? row.summary;
   if (reported === null || why.startsWith(REPO_WAIT)) o.store.updateGoal(row.id, { summary: base === '' ? said : `${base} · ${said}` });
@@ -141,7 +142,8 @@ const apartInto = (store: Store, goalId: string): string => {
 /** The goal's word once its tasks went out apart: merged with the last of them, or which PRs it waits on. */
 const settleApart = (o: Pick<GoalDeps, 'store' | 'bus'>, row: GoalRow, out: NonNullable<ReturnType<typeof apart>>): void => {
   if (out.merged) {
-    mergedApart(o, row.id, row.branch ?? '', apartInto(o.store, row.id));
+    // GitHub merged every one, so the record is ours, as a goal PR's merge is (`landed.ts markMerged`).
+    rowSaved(o.bus, row.id, markMerged(o, { id: row.id, kind: 'goal', branch: row.branch ?? '' }, { files: [], auto: false, sha: '', into: apartInto(o.store, row.id) }));
     return;
   }
   holdGoal(o, row, `its tasks went out as their own PRs (${out.numbers.map((n) => `#${String(n)}`).join(' ')}) — the goal is merged as they are`);
@@ -158,7 +160,7 @@ const heldGoal = (o: Pick<GoalDeps, 'store' | 'bus' | 'profile' | 'shadowed'>, r
 /** A goal whose run is over, whatever its own branch made of it. */
 const ENDED: ReadonlySet<string> = new Set(['done', 'failed']);
 
-export const goalDisposition = (o: GoalDeps): { readonly stop: () => void } => {
+export const goalDisposition = (o: GoalDeps): { readonly stop: () => void; /** Judged again: a merge your unsaved changes held (`disposition.ts merge`). */ readonly again: (goalId: string) => void } => {
   const decide = async (e: { readonly goalId: string; readonly failed: number }): Promise<void> => {
     const row = goalRow(o.store, e.goalId);
     if (row === undefined) return;
@@ -224,5 +226,6 @@ export const goalDisposition = (o: GoalDeps): { readonly stop: () => void } => {
   });
   return {
     stop: () => { unheard(); unsubscribe(); },
+    again: (goalId) => { judged({ goalId, failed: 0 }); },
   };
 };

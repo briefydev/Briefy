@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { screenIds, screenOf } from './index.js';
-import { c, row, textOf, type Row } from '../paint/model.js';
+import { c, row, textOf, widthOf, type Row } from '../paint/model.js';
 import { wrapRuns } from './wrap.js';
 import { DEFAULT_THEME, THEMES } from '../../core/theme.js';
 import type { Stamped } from '../../core/events.js';
@@ -239,6 +239,22 @@ describe('the screens', () => {
     { text: 'ab,cd', width: 4, want: ['ab,c', 'd'] },
   ])('keeps CJK closing marks behind their characters without absorbing the next word: $text', ({ text, width, want }) => {
     expect(wrapRuns([c('t2', text)], width).map((line) => line.map((cell) => cell.text).join(''))).toEqual(want);
+  });
+
+  // Wave 6: Thai is written without blanks, so a line breaks between the words `Intl.Segmenter` finds; a Hindi conjunct,
+  // a vowel sign and a joined emoji are one grapheme each, and a line never breaks inside one.
+  test.each([
+    { text: 'สวัสดีชาวโลก ภาษาไทยไม่มีช่องว่างระหว่างคำ', width: 10, want: ['สวัสดีชาวโลก', 'ภาษาไทยไม่มี', 'ช่องว่าง', 'ระหว่างคำ'] },
+    { text: 'नमस्ते दुनिया क्षत्रिय', width: 6, want: ['नमस्ते', 'दुनिया', 'क्षत्रिय'] },
+    { text: 'क्षत्रिय', width: 4, want: ['क्ष', 'त्रिय'] },
+    { text: '👩‍👩‍👧‍👦 🇮🇳 👍🏽', width: 4, want: ['👩‍👩‍👧‍👦', '🇮🇳', '👍🏽'] },
+    { text: '👩‍👩‍👧‍👦🇮🇳👍🏽', width: 4, want: ['👩‍👩‍👧‍👦🇮🇳', '👍🏽'] },
+    { text: '日本語のテキストを折り返す', width: 9, want: ['日本語の', 'テキスト', 'を折り返', 'す'] },
+  ])('wraps between words, never inside a grapheme, each line within its cells: $text at $width', ({ text, width, want }) => {
+    const lines = wrapRuns([c('t2', text)], width).map((line) => line.map((cell) => cell.text).join(''));
+    expect(lines).toEqual(want);
+    expect(lines.join('')).toBe(text.replaceAll(' ', ''));
+    for (const line of lines) expect(widthOf(line)).toBeLessThanOrEqual(width);
   });
 
   test('e60 — raw JSON and terminal overflow scans reject their negative twins', () => {

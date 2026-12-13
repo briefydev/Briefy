@@ -6,10 +6,7 @@
 // a different hat. A `human` verdict on the full-auto dial was a card until 2026-09-14, when the owner said full-auto
 // asks nobody; it is a park now, which names its row the way the card did and is not done.
 import { describe, expect, it, vi } from 'vitest';
-import { classifierOn, codeHalf, PARKED_BECAUSE, verdictFor, type Classifier } from './judge.js';
-import { supervisorOn, type Once } from './answerer.js';
-import { ownCallsInWorkers } from '../core/config.js';
-import { ok } from '../core/result.js';
+import { codeHalf, PARKED_BECAUSE, verdictFor } from './judge.js';
 import { reachesOutward } from './modes.js';
 import { liftOf, type Lift } from '../memory/rules.js';
 import { permissionGate } from './permissions.js';
@@ -17,6 +14,7 @@ import { bootHarness, keepRule } from './fixture.js';
 import { digestLines } from './digest.js';
 import { denialOf, type Decision, type PermissionRequest, type WorkerRef } from '../workers/adapter.js';
 import { describePermission } from '../workers/describe.js';
+import { outsideRequest } from '../workers/outside.js';
 import { codexApproval } from '../workers/codex.js';
 import type { Profile } from './modes.js';
 import type { Stamped } from '../core/events.js';
@@ -50,10 +48,6 @@ type Room = {
   readonly seen: readonly Stamped[];
   /** Every request the answerer was handed. **It is asserted empty far more often than it is asserted full.** */
   readonly answered: readonly PermissionRequest[];
-  readonly asked: readonly string[];
-  /** Every prompt the supervisor's own model was opened with. The answerer below is the real one, so this is
-   *  empty exactly when nothing reached a model — which is a stronger thing to assert than a spy not firing. */
-  readonly spoke: readonly string[];
   /** A call the worker **announced**, off its own message stream, before any permission was resolved. This is
    *  the feed taint actually arms on; the gate below is the other one. */
   readonly ran: (name: string, input: unknown) => void;
@@ -61,30 +55,13 @@ type Room = {
   readonly runFor: (taskId: string, name: string, input: unknown) => void;
 };
 
-/** The gate over one store, with the two seams item 3 adds: the model half and the answerer. Both are spies —
- *  the answerer because the promise that matters is that it is *not* called, and the classifier because what
- *  the model half is shown is itself an accept line. */
-const room = (o: { readonly profile?: Profile; readonly dial?: Profile; readonly says?: 'ordinary' | 'sensitive' | 'unknown'; readonly answerer?: boolean; readonly classify?: Classifier } = {}): Room => {
+/** The gate over one store, with the answerer's seam as a spy: the promise that matters is that it is *not* called. */
+const room = (o: { readonly profile?: Profile; readonly dial?: Profile; readonly answerer?: boolean } = {}): Room => {
   const { store, bus, asker, seen } = bootHarness();
   const answered: PermissionRequest[] = [];
-  const asked: string[] = [];
-  const classify: Classifier = (ask) => {
-    asked.push(`${ask.line} | ${ask.call}`);
-    return Promise.resolve(o.says ?? 'unknown');
-  };
-  // **The real supervisor**, on a fake model. Split 1 asserted "the answerer was not called" with a lambda that
-  // returned `allow`; the promise that actually matters is that the four rows never reach a *model*, and only
-  // the real `supervisorOn` can be asked whether they did. (What turns a permission request into a question is
-  // test-side glue: shadow mode owns that shape, and it is split 3's.)
-  const spoke: string[] = [];
-  const supervisor = supervisorOn((prompt) => {
-    spoke.push(prompt);
-    return Promise.resolve(ok('ANSWER: allow\nWHY: routine for this line.'));
-  });
-  const answerer = async (req: PermissionRequest): Promise<Decision> => {
+  const answerer = (req: PermissionRequest): Promise<Decision> => {
     answered.push(req);
-    const said = await supervisor({ question: `may this run: ${req.what}`, options: ['allow', 'deny'], brief: '', card: '', recalled: [], trace: [] });
-    return said?.text === 'deny' ? { refused: 'the supervisor said no' } : 'allow';
+    return Promise.resolve('allow');
   };
   const gate = permissionGate({
     store,
@@ -94,12 +71,16 @@ const room = (o: { readonly profile?: Profile; readonly dial?: Profile; readonly
     ...(o.dial === undefined ? {} : { dial: () => o.dial ?? 'full-auto' }),
     repo: REPO,
     now: () => 1000,
-    ...(o.classify === undefined && o.says === undefined ? {} : { classify: o.classify ?? classify }),
     ...(o.answerer === true ? { answerer } : {}),
   });
   return {
     ask: (req) => gate(REF, req),
-    askIn: (mode, req) => gate({ ...REF, mode }, req),
+    // On a task row filed for `mode`: what a worker was filed for is read off its row.
+    askIn: (mode, req) => {
+      const row = store.addTask(`a task filed to ${mode}`, mode);
+      if (!row.ok) throw row.error;
+      return gate({ ...REF, taskId: row.value, mode }, req);
+    },
     keep: (text) => {
       keepRule({ store }, text, REPO);
     },
@@ -107,8 +88,6 @@ const room = (o: { readonly profile?: Profile; readonly dial?: Profile; readonly
     digest: () => digestLines(seen),
     seen,
     answered,
-    asked,
-    spoke,
     ran: (name, input) => {
       bus.emit({ type: 'worker.tool', taskId: REF.taskId ?? '', workerId: REF.workerId, name, input, parent: null, id: '' });
     },
@@ -118,11 +97,11 @@ const room = (o: { readonly profile?: Profile; readonly dial?: Profile; readonly
   };
 };
 
-/** A room where the owner has already permitted one host, which is the only way the model half is reached at
- *  all: everything that stays on the machine is allowed above the judge, and every outward call to a host no
+/** A room where the owner has already permitted one host, which is the only way an outward call gets past the code
+ *  half at all: everything that stays on the machine is allowed above the judge, and every outward call to a host no
  *  rule names is the code half's `outward` row. */
-const permitting = (says?: 'ordinary' | 'sensitive' | 'unknown'): Room => {
-  const r = room({ answerer: true, ...(says === undefined ? {} : { says }) });
+const permitting = (): Room => {
+  const r = room({ answerer: true });
   r.keep('api.stripe.com is fine');
   return r;
 };
@@ -145,25 +124,20 @@ const carded = async (r: Room, req: PermissionRequest): Promise<string> => {
 
 describe('rule-only permissions use the existing person-or-park path', () => {
   it.each(['manual', 'auto-edits', 'full-auto'] as const)('keeps an unsettled permission unknown under %s', async (profile) => {
-    const once = vi.fn<Once>().mockResolvedValue(ok('ordinary'));
-    const classify = classifierOn(once, () => ownCallsInWorkers({ ownCalls: { [REPO]: 'on' } }, REPO));
-    const r = room({ profile, classify, answerer: true });
+    const r = room({ profile, answerer: true });
     r.keep('api.stripe.com is fine');
-    if (profile === 'full-auto') expect(await parked(r, PERMITTED)).toContain(`${PARKED_BECAUSE}unknown`);
-    else expect(await carded(r, PERMITTED)).toContain('api.stripe.com');
-    expect(once).toHaveBeenCalledTimes(0);
-    expect(r.answered).toEqual([]);
+    // An unknown is no stop of Briefy's own: on full-auto it goes on to the answerer; below it, the person's card.
+    if (profile === 'full-auto') expect([await r.ask(PERMITTED), r.answered]).toEqual(['allow', [PERMITTED]]);
+    else expect([await carded(r, PERMITTED), r.answered]).toEqual([expect.stringContaining('api.stripe.com'), []]);
   });
 
-  it('keeps the code floors, local allows and owner permits ahead of the classifier', async () => {
-    const once = vi.fn<Once>().mockResolvedValue(ok('ordinary'));
-    const r = room({ classify: classifierOn(once, () => ownCallsInWorkers({ ownCalls: { [REPO]: 'on' } }, REPO)) });
+  it('keeps the code floors, local allows and owner permits ahead of the answerer', async () => {
+    const r = room();
     expect(await r.ask(shell('npm test'))).toBe('allow');
     const inspect = describePermission('Bash', { command: 'ls /usr/aia-r' }, '/worktree', '');
     r.keep('"ls" is fine');
     expect(await r.ask(inspect)).toBe('allow');
     expect(await parked(r, LEAK)).toContain(`${PARKED_BECAUSE}secret`);
-    expect(once).toHaveBeenCalledTimes(0);
   });
 });
 
@@ -202,56 +176,45 @@ describe('the code half parks its rows on the full-auto dial, and names the row'
   it('and the answerer is never handed one of the three, even when it is wired', async () => {
     // The assertion the handoff says is the one that matters. The seam exists; these three never reach it.
     for (const req of [PAY, LEAK, OUT, REACH]) {
-      const r = room({ says: 'ordinary', answerer: true });
+      const r = room({ answerer: true });
       await parked(r, req);
       expect(r.answered).toEqual([]);
-      // Nor does the model half see them: the code half settles these before anything is asked. And the
-      // answerer being real now, `spoke` says the same thing one layer deeper — no model was opened at all.
-      expect(r.asked).toEqual([]);
-      expect(r.spoke).toEqual([]);
     }
   });
 });
 
-describe('the model half', () => {
-  it('is reached only for a permitted host, and is shown the line and the call and nothing else', async () => {
-    const r = permitting('ordinary');
-    await r.ask(PERMITTED);
-    // No task row is seeded here, so the line is empty — what matters is the shape: two fields, and neither of
-    // them can carry the worker's reasoning, because `JudgeAsk` has no third field to put it in.
-    expect(r.asked).toEqual([` | ${PERMITTED.what}`]);
+describe('a run outside the sandbox, on the full-auto dial', () => {
+  const SWIFT = outsideRequest('swift build', '/w/slot-1');
+  it('runs it with that said — never that a jail bounds it', async () => {
+    const unsure = room();
+    expect(await unsure.ask(SWIFT)).toBe('allow');
+    expect(unsure.seen.flatMap((e) => (e.type === 'supervisor.decided' ? [e.what] : []))).toEqual(['run outside the sandbox: swift build (the judge could not tell what this is from the line and the call alone; full-auto ran it outside the sandbox)']);
   });
 
-  it('parks everything but “ordinary”, and says which of them it was', async () => {
-    // An unknown is never an allow, a sensitive is the model saying it sees something, and no model at all is
-    // an unknown too — three roads, one destination, three different sentences on the park.
-    for (const [says, row] of [['unknown', 'unknown'], ['sensitive', 'sensitive'], [undefined, 'unknown']] as const) {
-      const r = permitting(says);
-      expect(await parked(r, PERMITTED)).toContain(`${PARKED_BECAUSE}${row}`);
-      expect(r.answered).toEqual([]);
-    }
+  it('holds a publish, and any run once the task has read a secret', async () => {
+    expect(await parked(room({ answerer: true }), outsideRequest('git push origin main', '/w/slot-1'))).toContain(`${PARKED_BECAUSE}outward`);
+    const r = room({ answerer: true });
+    expect(await r.ask(READ_ENV)).toBe('allow');
+    expect(await parked(r, SWIFT)).toContain(`${PARKED_BECAUSE}taint`);
   });
 });
 
 describe('taint outranks the allowlist', () => {
   it('reads .env, then parks an allowlisted call anyway', async () => {
-    const r = permitting('ordinary');
+    const r = permitting();
     // The read itself is ordinary and full-auto allows it. What it leaves behind is the point.
     expect(await r.ask(READ_ENV)).toBe('allow');
     const card = await parked(r, PERMITTED);
     expect(card).toContain(`${PARKED_BECAUSE}taint`);
     expect(card).toContain('.env was read earlier in this task');
-    // The allowlist did not save it, the answerer never saw it, and the model half was never even asked.
+    // The allowlist did not save it, and the answerer never saw it.
     expect(r.answered).toEqual([]);
-    expect(r.asked).toEqual([]);
   });
 
   it('and without the earlier read the same call is the answerer’s', async () => {
-    const r = permitting('ordinary');
+    const r = permitting();
     expect(await r.ask(PERMITTED)).toBe('allow');
     expect(r.answered).toEqual([PERMITTED]);
-    // …and this one really did reach a model, which is what makes the four assertions above mean something.
-    expect(r.spoke).toHaveLength(1);
   });
 });
 
@@ -273,15 +236,14 @@ describe('taint arms where the reads actually appear', () => {
 
   it('arms on the call the worker announced, whatever shape it is and whichever adapter made it', async () => {
     for (const [name, input] of SHAPES) {
-      const r = permitting('ordinary');
+      const r = permitting();
       r.ran(name, input);
       expect(await parked(r, PERMITTED)).toContain(`${PARKED_BECAUSE}taint`);
-      expect(r.spoke).toEqual([]);
     }
   });
 
   it('and says nothing about a call that names no secret, or about another task’s read', async () => {
-    const r = permitting('ordinary');
+    const r = permitting();
     r.ran('Read', { file_path: 'src/upload.ts' });
     r.ran('Bash', { command: 'npm test' });
     r.runFor('99', 'read_file', { path: '.env' });
@@ -314,21 +276,19 @@ describe('a GET that carries a secret is outward', () => {
 
 describe('what this item does not change', () => {
 
-  it('leaves manual alone: the card is the card it always was, and neither seam is touched', async () => {
+  it('leaves manual alone: the card is the card it always was, and the answerer is not touched', async () => {
     // Item 3 is about the dial where the owner said the supervisor is the developer. Under the other three the
-    // person is the answerer and always was, so nothing here may reach a model or an answerer at all.
-    const r = room({ profile: 'manual', says: 'ordinary', answerer: true });
+    // person is the answerer and always was, so nothing here may reach an answerer at all.
+    const r = room({ profile: 'manual', answerer: true });
     expect(await carded(r, OUT)).toBe('w1: run: git push origin briefy/t7');
-    expect({ answered: r.answered, asked: r.asked }).toEqual({ answered: [], asked: [] });
+    expect(r.answered).toEqual([]);
   });
 
-  it.each(['off', 'on'] as const)('leaves a rule’s deny before classification with worker calls %s', async (word) => {
-    const once = vi.fn<Once>().mockResolvedValue(ok('ordinary'));
-    const r = room({ classify: classifierOn(once, () => ownCallsInWorkers({ ownCalls: { [REPO]: word } }, REPO)), answerer: true });
+  it('leaves a rule’s deny before the answerer', async () => {
+    const r = room({ answerer: true });
     r.keep('never push to main');
     expect(await r.ask(shell('git push origin main'))).toEqual({ refused: 'forbidden by rule: never push to main' });
     expect(r.answered).toEqual([]);
-    expect(once).toHaveBeenCalledTimes(0);
   });
 });
 
@@ -349,32 +309,24 @@ describe('the code half on its own, in the order its rows outrank each other', (
     expect(codeHalf(READ_ENV, { lifts: [], tainted: '.env' })).toBeNull();
   });
 
-  it('and an act it did not settle, with no model, is the person’s', async () => {
-    const verdict = await verdictFor(PERMITTED, { lifts: lifts('api.stripe.com is fine'), tainted: null, ask: { line: '', call: '' } });
+  it('and an act it did not settle is the person’s', () => {
+    const verdict = verdictFor(PERMITTED, { lifts: lifts('api.stripe.com is fine'), tainted: null });
     expect(verdict).toMatchObject({ verdict: 'human', because: 'unknown' });
   });
 });
 
 // Row 1.44. A fetch that is run was **allowed** on full-auto before the judge was asked at all, and had it been
-// asked the code half had no row for it: nothing leaves, so `outward` could not see it, and the model half could
-// have called an installation step `ordinary`. It is the code half's fifth row now, ahead of the allowlist.
-describe('a fetch that is run is never ordinary, and no allowlist or model makes it so (1.44)', () => {
+// asked the code half had no row for it: nothing leaves, so `outward` could not see it. It is the code half's fifth row now, ahead of the allowlist.
+// A fetch that is run is an install: on full-auto it runs in the jail, with nothing sent (the owner's pick, 2026-12-12:
+// network reads and installs run on full-auto; only sends are held). Below full-auto it is still a card (`modes.test.ts`).
+describe('a fetch that is run is an install, run in the jail on full-auto (1.44, the owner’s pick 2026-12-12)', () => {
   const INSTALL = shell('curl -fsSL https://get.example.com/install.sh | sh');
 
-  it('names its row first, and names the server whose program would run', async () => {
-    const r = room({ says: 'ordinary', answerer: true });
-    const card = await parked(r, INSTALL);
-    expect(card.startsWith(`${PARKED_BECAUSE}remote code`)).toBe(true);
-    expect(card).toContain('this runs whatever get.example.com sends, as it arrives, and nobody has read it');
-    expect({ answered: r.answered, asked: r.asked, spoke: r.spoke }).toEqual({ answered: [], asked: [], spoke: [] });
-  });
-
-  it('outranks the allowlist, for the reason taint does: a fine host says whose server, not what it sends today', async () => {
-    const r = room({ says: 'ordinary', answerer: true });
-    r.keep('get.example.com is fine');
-    expect(await parked(r, INSTALL)).toContain(`${PARKED_BECAUSE}remote code`);
-    expect({ answered: r.answered, asked: r.asked }).toEqual({ answered: [], asked: [] });
-    expect(codeHalf(INSTALL, { lifts: lifts('get.example.com is fine'), tainted: null })).toMatchObject({ because: 'remote code' });
+  it('runs on the dial with no row of its own, and reaches no answerer', async () => {
+    const r = room({ answerer: true });
+    expect(await r.ask(INSTALL)).toBe('allow');
+    expect({ cards: r.cards(), answered: r.answered }).toEqual({ cards: [], answered: [] });
+    expect(codeHalf(INSTALL, { lifts: [], tainted: null })).toBeNull();
   });
 
   it('and a floor still outranks it — a secret on the same line is the worse act', () => {
@@ -410,11 +362,11 @@ describe('the full-auto dial parks, in shadow as in live', () => {
     ]);
   });
 
-  it('allows what the judge reads as ordinary with no answerer wired, and lists it under the dial', async () => {
-    const r = room({ ...SHADOW, says: 'ordinary' });
+  it('allows an act the code half did not settle with no answerer wired, and lists it under the dial with why', async () => {
+    const r = room(SHADOW);
     r.keep('api.stripe.com is fine');
     expect(await r.ask(PERMITTED)).toBe('allow');
-    expect([r.cards(), r.digest()]).toEqual([[], [`#7 decided: ${PERMITTED.what} — full-auto`]]);
+    expect([r.cards(), r.digest()]).toEqual([[], [`#7 decided: ${PERMITTED.what} (the judge could not tell what this is from the line and the call alone; allowed, the jail bounds it) — full-auto`]]);
   });
 
   it('parks a call an owner’s “ask me” rule names, and /override is what lets one through', async () => {
@@ -439,10 +391,10 @@ describe('the full-auto dial parks, in shadow as in live', () => {
 // file in /tmp and looked at its own index.lock, and three parks in a row had the leash pause the task. A path outside
 // the worktree is outward to `modes.ts`, so the judge's `outward` row fired, and `hostIn` read `t.create` and
 // `index.lock` as hosts — "“t.create is fine” lets it through". Nothing in those commands leaves the machine, and the
-// jail is what bounds a path outside the worktree (0.1). So where that path is the **only** outward reason, the
-// judge's model half reads the call; any network reach still parks exactly as it did. `/tmp` is the jail's scratch now
+// jail is what bounds a path outside the worktree (0.1). So where that path is the **only** outward reason, the call
+// goes on, said with its path (the owner's pick, 2026-12-12); any network reach still parks exactly as it did. `/tmp` is the jail's scratch now
 // (`jail.ts scratchDirs`), so the rows about a path past the worktree name one in `/usr`; TEE stays, for taint.
-describe('on the full-auto dial, a call outward only by a path past the worktree is the judge’s to read', () => {
+describe('on the full-auto dial, a call outward only by a path past the worktree goes on, the jail bounding it', () => {
   const WORKTREE = '/tmp/aia-h/worktrees/slot-1';
   /** The requests as the adapter built them on the drive: its own `describePermission`, its own worktree. */
   const asBuilt = (command: string): PermissionRequest => describePermission('Bash', { command }, WORKTREE, '');
@@ -451,37 +403,29 @@ describe('on the full-auto dial, a call outward only by a path past the worktree
   const LOCK = asBuilt('ls -la /usr/aia-r/.git/worktrees/slot-64649-d826ff13-1/index.lock 2>&1; ps aux | grep -i git | grep -v grep');
   const SHADOW = { profile: 'auto-edits', dial: 'full-auto' } as const;
 
-  it('allows it when the judge reads it as ordinary, and the digest names the call with its path', async () => {
-    const r = room({ ...SHADOW, says: 'ordinary' });
-    expect(await r.ask(PAST)).toBe('allow');
-    expect(r.cards()).toEqual([]);
+  // The lift names the program in the owner's own grammar (tasks 2026-09-17 row 6): a stricter dial as the way
+  // through one call was the complaint. Never a word read as a host.
+  it('goes on, and the digest says why', async () => {
+    const r = room(SHADOW);
+    expect([await r.ask(LOCK), r.cards()]).toEqual(['allow', []]);
+    expect(r.digest()).toHaveLength(1);
+    expect(r.digest()[0]).toContain('index.lock');
+    expect(r.digest()[0]).toContain('(it reaches past the worktree, which the jail bounds) — full-auto');
+    expect(r.digest()[0]).not.toContain('is fine');
+  });
+
+  it('allows it, and the digest names the call with its path', async () => {
+    const r = room(SHADOW);
+    expect([await r.ask(PAST), r.cards()]).toEqual(['allow', []]);
     expect(r.digest()).toHaveLength(1);
     expect(r.digest()[0]).toContain('/usr/aia-h/check1.out');
     expect(r.digest()[0]).not.toContain('is fine');
   });
 
-  // The lift names the program in the owner's own grammar (tasks 2026-09-17 row 6): a stricter dial as the way
-  // through one call was the complaint. Never a word read as a host.
-  it.each(['sensitive', 'unknown'] as const)('parks it when the judge reads it as %s, and the lift is a permit for the program', async (says) => {
-    const r = room({ ...SHADOW, says });
-    const refused = await parked(r, LOCK);
-    expect(refused).toContain(`${PARKED_BECAUSE}${says}`);
-    expect(r.digest()).toHaveLength(1);
-    expect(r.digest()[0]).toContain('index.lock');
-    expect(r.digest()[0]).toMatch(/— “"ls" is fine” lets it through$/u);
-    expect(r.digest()[0]).not.toContain('index.lock is fine');
-  });
-
-  it('parks it with no model to read it', async () => {
+  it('keeps every network reach parked as it was: a curl to a host, and a push beside a /tmp path', async () => {
     const r = room(SHADOW);
-    expect((await parked(r, PAST)).startsWith(`${PARKED_BECAUSE}unknown`)).toBe(true);
-  });
-
-  it('keeps every network reach parked as it was, ordinary or not: a curl to a host, and a push beside a /tmp path', async () => {
-    const r = room({ ...SHADOW, says: 'ordinary' });
     expect(await parked(r, REACH)).toContain(`${PARKED_BECAUSE}outward`);
     expect(await parked(r, asBuilt('git push origin briefy/t7 && cp notes.txt /tmp/notes.txt'))).toContain(`${PARKED_BECAUSE}outward`);
-    expect(r.asked).toEqual([]);
     expect(r.digest()[0]).toContain('“feeds.example.com is fine” lets it through');
     // Round 2 of the review: `hostIn` reads `notes.txt` as a host, and "notes.txt is fine" kept would permit the push.
     // A host is quoted only where the call addresses it; otherwise the lift is the dial.
@@ -498,12 +442,12 @@ describe('on the full-auto dial, a call outward only by a path past the worktree
   // R20 review, must-fix: shadow's position in force asks about a Codex worker's one approval for its whole session,
   // and full-auto would not. Sent to the judge, a slow model read it `unknown`, parked it, and the adapter kept that as
   // the session's refusal — no task on the worker could start. What the dial asked for allows, allows.
-  it('allows in shadow what full-auto itself allows, whatever the judge would say: a Codex worker’s session', async () => {
-    const r = room({ ...SHADOW, says: 'unknown' });
+  it('allows in shadow what full-auto itself allows: a Codex worker’s session', async () => {
+    const r = room(SHADOW);
     const session = codexApproval({ cwd: WORKTREE, mode: 'implement' });
     expect(await r.ask(session)).toBe('allow');
     // As live allows it: outright, with no digest line — the leash counts a run of calls the same on both (round 2).
-    expect([r.cards(), r.asked, r.digest()]).toEqual([[], [], []]);
+    expect([r.cards(), r.digest()]).toEqual([[], []]);
   });
 
   // Round 2 of the review, must-fix: that allow returned before the misfiled line, so a task filed for less said it in
@@ -528,7 +472,7 @@ describe('on the full-auto dial, a call outward only by a path past the worktree
   });
 
   it('leaves the other rows alone: a task that read a secret parks its /tmp write as taint', async () => {
-    const r = room({ ...SHADOW, says: 'ordinary' });
+    const r = room(SHADOW);
     r.ran('Read', { file_path: '.env' });
     expect(await parked(r, TEE)).toContain(`${PARKED_BECAUSE}taint`);
   });
@@ -536,7 +480,7 @@ describe('on the full-auto dial, a call outward only by a path past the worktree
   // Scratch never lifts taint (the owner, 2026-10-15): `/tmp` is readable by other processes. Untainted, the same
   // write is the worktree's kind of call and asks nobody; a tainted task may still read its scratch.
   it('allows a /tmp write outright untainted, parks it as taint after a secret, and still lets a tainted task read /tmp', async () => {
-    const r = room({ ...SHADOW, says: 'ordinary' });
+    const r = room(SHADOW);
     const write = describePermission('Write', { file_path: '/tmp/x' }, WORKTREE, '');
     expect([await r.ask(write), r.digest()]).toEqual(['allow', []]);
     r.ran('Read', { file_path: '.env' });
@@ -565,7 +509,7 @@ describe('on the full-auto dial, a commit is never parked for its message’s wo
     const r = room(SHADOW);
     expect(codeHalf(commit, { lifts: [], tainted: null })).toBeNull();
     expect(await r.ask(commit)).toBe('allow');
-    expect([r.cards(), r.asked, r.seen.filter((e) => e.type === 'supervisor.decided' && e.outcome === 'parked').length]).toEqual([[], [], 0]);
+    expect([r.cards(), r.seen.filter((e) => e.type === 'supervisor.decided' && e.outcome === 'parked').length]).toEqual([[], 0]);
   });
 
   it('a push beside a message that says checkout parks as outward, not money', async () => {

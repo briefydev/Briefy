@@ -220,16 +220,13 @@ const checksTaught = (lessons: readonly string[]): readonly { readonly name: str
   });
 
 /** **What the fix taught** — every check it named for red CI, and, where it answered a person, the one rule it
- *  drew from them — kept on full-auto, offered on every other dial. */
+ *  drew from them — offered on every dial but full-auto, which keeps none of it unasked. Its lessons were kept as a
+ *  worker's facts too until 2026-12-13; nothing read them. */
 const learn = async (d: PrFixDeps, pr: PrRow, fix: PrRepair): Promise<readonly string[]> => {
   const lessons = lessonsOf(fix);
   const n = `PR #${String(pr.number)}`;
   const learnt: string[] = [];
-  for (const text of lessons) {
-    const kept = d.curator.propose({ text, kind: 'project', tags: [`github:pr-${String(pr.number)}`], source: `task:${fix.id}`, provenance: 'worker', confidence: 0.5 });
-    if (!kept.ok) throw new Error(kept.error);
-  }
-  // Automatic storage is not owner endorsement of a claim, command or permanent rule.
+  // A claim, command or permanent rule is the owner's word, never taken from a worker unasked.
   if (d.auto()) return learnt;
   for (const c of checksTaught(lessons)) {
     const said = await keepOrAsk(d, { question: `${n}: CI's ${c.name} was missing from the local gate. Run \`${c.run}\` before every PR?`, taskId: pr.workId }, () => addDeclaredCheck(d.cwd, c));

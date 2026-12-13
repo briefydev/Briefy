@@ -86,7 +86,7 @@ describe('durable short job requests', () => {
       const { bus } = recording(reopened);
       const cut = afterRestart(reopened, bus, REPO, undefined);
       const asked: unknown[] = [];
-      goOn(cut, { store: reopened, bus, dial: () => 'manual', updated: [], resume: () => Promise.resolve(), review: (...request: unknown[]) => { asked.push(request); } });
+      goOn(cut, { store: reopened, bus, updated: [], resume: () => Promise.resolve(), review: (...request: unknown[]) => { asked.push(request); } });
       expect(asked).toEqual([[{ operation: 'recheck', jobId: job, targetId: target, fixId: fix, inputState: { branch: 'feature/fix' } }]]);
     } finally { reopened.close(); }
   });
@@ -105,12 +105,12 @@ describe('durable short job requests', () => {
       if (!filed.ok) throw new Error(filed.error);
       const first = afterRestart(store, bus, REPO, undefined);
       const firstAsked: string[] = [];
-      goOn(first, { store, bus, dial: () => 'manual', updated: [], resume: () => Promise.resolve(), review: (id) => { firstAsked.push(id); } });
+      goOn(first, { store, bus, updated: [], resume: () => Promise.resolve(), review: (id) => { firstAsked.push(id); } });
       expect(firstAsked).toEqual([target]);
 
       const second = afterRestart(store, bus, REPO, undefined);
       const secondAsked: string[] = [];
-      goOn(second, { store, bus, dial: () => 'manual', updated: [], resume: () => Promise.resolve(), review: (id) => { secondAsked.push(id); } });
+      goOn(second, { store, bus, updated: [], resume: () => Promise.resolve(), review: (id) => { secondAsked.push(id); } });
       expect(secondAsked).toEqual([target]);
     } finally { store.close(); }
   });

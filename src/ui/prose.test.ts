@@ -26,7 +26,7 @@ describe('the ack under a block', () => {
   });
 
   it('keeps the rewritten task on the block when the router rewrote the line', () => {
-    const said = 'delegate: fix the flaky test; do not touch the fixtures; make sure ci is green';
+    const said = 'delegate: fix the flaky test\nConstraint: do not touch the fixtures\nDone when: ci is green';
     const s = after(said);
     const intent = compileIntent(said);
     expect(replies(s)).toBe('');

@@ -4,4 +4,4 @@
 import { DECLARATION } from './checks.js';
 
 /** Where nothing at all vouches: the branch has no checks, and the work brought none. */
-export const noChecks = (onto: string | null): string => `nothing mechanical vouches for this diff: ${onto === null || onto === '' ? 'the branch it lands on' : onto} has no checks yet — ${DECLARATION} declares none and none can be detected; declare one and finished work merges itself`;
+export const noChecks = (onto: string | null): string => `nothing mechanical vouches for this diff: ${onto === null || onto === '' ? 'the branch it lands on' : onto} has no checks yet — ${DECLARATION} declares none; declare one and finished work merges itself`;

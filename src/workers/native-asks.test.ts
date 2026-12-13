@@ -108,11 +108,11 @@ describe('a native lease', () => {
   it('carries a browser goal, its screenshot and its answer on the admitted turn and checks each call', async () => {
     const { png } = await screenshotFixture();
     const access = eyeDriveFixture(png);
-    let ownCalls = true;
+    let holds = true;
     let rule: string | null = null;
     let current = true;
     const forbid = vi.fn(() => rule);
-    const o = { ...rawSpawn({ cwd: ROOT, onPermission: () => Promise.resolve('allow'), forbid }), browser: { ...access, gate: () => ({ once: null, line: 'read', card: () => Promise.resolve(null), ownCalls: () => ownCalls }) }, sessionAuthority: () => current ? ok(undefined) : err('task stopped') };
+    const o = { ...rawSpawn({ cwd: ROOT, onPermission: () => Promise.resolve('allow'), forbid }), browser: { ...access, gate: () => (holds ? { line: 'read', card: () => Promise.resolve(null) } : null) }, sessionAuthority: () => current ? ok(undefined) : err('task stopped') };
     const browser = nativeBrowser(o, () => true);
     if (browser === undefined) throw new Error('Missing task browser tools');
     const c = channels();
@@ -135,10 +135,10 @@ describe('a native lease', () => {
       expect(await call('browser', input, { callId: 'refused' })).toMatchObject({ success: false, contentItems: [{ text: 'forbidden by rule: no browser answers' }] });
       expect(forbid).toHaveBeenLastCalledWith('mcp__briefy__browser', input, 'refused');
       rule = null;
-      ownCalls = false;
+      holds = false;
       const held = await call('browser', { action: 'click', selector: '#held' });
       expect(held).toHaveProperty('success', false);
-      expect(held).toHaveProperty('contentItems.0.text', expect.stringContaining('needs own calls'));
+      expect(held).toHaveProperty('contentItems.0.text', expect.stringContaining('needs a task this worker holds'));
       expect(await call('browser', input)).toMatchObject({ success: true, contentItems: [{ type: 'inputText', text: 'I read the page' }] });
       current = false;
       expect(await call('browser', { action: 'text' })).toMatchObject({ success: false, contentItems: [{ text: 'task stopped' }] });

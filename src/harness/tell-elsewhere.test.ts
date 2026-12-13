@@ -117,14 +117,14 @@ describe('/tell a goal', () => {
     const untitled = a.store.addGoal('');
     if (!untitled.ok) throw new Error('no untitled work filed');
     expect(a.tasks.tell(untitled.value, 'keep these words')).toEqual({
-      ok: true, value: 'kept on “planned work”: its later tasks read it as your word',
+      ok: true, value: `kept on “${untitled.value}”: its later tasks read it as your word`,
     });
     expect(a.store.goal(untitled.value)).toMatchObject({ ok: true, value: { owner: 'keep these words' } });
     expect(seen.filter((e) => e.type === 'goal.owner').at(-1)).toMatchObject({ goalId: untitled.value, owner: 'keep these words' });
     expect(a.store.updateGoal(untitled.value, { state: 'running' }).ok).toBe(true);
     // Work filed with no parts of its own is approved through the real door before it can settle done.
     approvedGoalDone({ store: a.store, bus: createBus() }, untitled.value, '');
-    expect(a.tasks.tell(untitled.value, 'too late')).toEqual({ ok: false, error: '“planned work” is done — nothing to tell it' });
+    expect(a.tasks.tell(untitled.value, 'too late')).toEqual({ ok: false, error: `“${untitled.value}” is done — nothing to tell it` });
     expect(seen.filter((e) => e.type === 'goal.owner')).toHaveLength(3);
     expect(a.tasks.tell('99', 'nobody')).toEqual({ ok: false, error: 'task #99 is not running' });
     await b.stop();

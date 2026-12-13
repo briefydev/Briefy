@@ -2,6 +2,7 @@ import type { Stamped } from '../core/events.js';
 // Accepted parts are immutable receipt bodies; later plans append work, never replace accepted obligations.
 import { z } from 'zod';
 import { hashOf } from '../core/prefix.js';
+import { attempt } from '../core/result.js';
 import type { Store, GoalRow } from './store.js';
 
 const NAME = 'goal-parts';
@@ -11,8 +12,8 @@ const shape = z.object({ kind: z.literal(NAME), goal: identity.extend({ repo: z.
 export type AcceptedParts = z.infer<typeof shape>;
 type Source = Pick<Store, 'recent' | 'findReceipt' | 'workRequest'>;
 const HISTORY = 5000;
-/** The hold a goal approved before parts were kept is under, until its owner records them (`goal-part-recovery.ts`). */
-export const LEGACY_HELD = 'accepted plan history is unknown for this legacy goal; completion is held pending explicit acceptance of its complete requirements on its parts card';
+/** Why a goal approved before parts were kept has none: it is judged from its tasks as they are (`partsOrRows`). */
+export const LEGACY_PARTS = 'it was approved before Briefy kept a goal’s required parts';
 /** A goal approved before parts were kept, with none recorded since: the one its owner's recovery card is for. */
 export const legacyGoal = (store: Source, row: GoalRow): boolean => acceptedGoalParts(store, row).length === 0 && goalPartEvents(store, row, ['goal.approved']).some(legacyApproval);
 /** Task events cannot read goalId-only records. Overflow is a hold, never a truncated acceptance history. */
@@ -77,8 +78,15 @@ const partsFor = (kept: ReturnType<typeof acceptedGoalParts>, taskId: string): R
 export const requireGoalParts = (store: Source, row: GoalRow): ReturnType<typeof acceptedGoalParts> => {
   const parts = acceptedGoalParts(store, row);
   const first = parts[0]?.value;
-  if (first === undefined || !['approval', 'recovery'].includes(first.source) || first.parts.length === 0) throw new Error(LEGACY_HELD);
+  if (first === undefined || !['approval', 'recovery'].includes(first.source) || first.parts.length === 0) throw new Error(LEGACY_PARTS);
   return parts;
+};
+/** **Judged from its rows as they are** (owner, 2026-12-05: Briefy's own bookkeeping never holds work). The parts a goal
+ *  was accepted with; none where it has none, or where their record cannot be read — its tasks and checks judge it then,
+ *  and `unread` says why, for its report to say. */
+export const partsOrRows = (store: Source, row: GoalRow): { readonly parts: ReturnType<typeof acceptedGoalParts>; readonly unread: string } => {
+  const read = attempt(() => requireGoalParts(store, row));
+  return read.ok ? { parts: read.value, unread: '' } : { parts: [], unread: read.error.message };
 };
 /** `forTask`: the parts that bind **one task's review** — the accepted plan, and of the parts joined later only the
  *  task's own (`partsFor`). Absent, every retained part, as the goal and its workers are told them. */

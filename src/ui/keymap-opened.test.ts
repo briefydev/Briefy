@@ -6,7 +6,7 @@ import { keyContext } from '../evals/kit.js';
 import { KEY } from './keys.js';
 import { routeKey, type Command } from './keymap.js';
 import type { Ask } from './screens/opened.js';
-import { CHECKS_DEMO as CHECKS, MEMORY_DEMO as MEMORY, REPORT_DEMO as REPORT } from './screens/opened-demo.js';
+import { MEMORY_DEMO as MEMORY, REPORT_DEMO as REPORT } from './screens/opened-demo.js';
 import { WHY_DEMO } from './screens/gate.js';
 import { whyAction } from './memory-action.js';
 
@@ -97,20 +97,9 @@ describe('the report surface', () => {
   });
 });
 
-describe('the checks surface', () => {
-  const checks = { screen: { kind: 'checks' as const, checks: CHECKS }, ask: { kind: 'checks' as const, arg: '', at: 0 } };
-
-  it('opens the declaration preview before writing anything', () => {
-    const said = on(KEY.write, checks);
-    expect(said).toContainEqual({ type: 'line', text: '/checks write' });
-    expect(said.some((c) => c.type === 'call')).toBe(false);
-    expect(said.some((c) => c.type === 'patch' && c.patch.screen === null)).toBe(false);
-  });
-});
-
 describe('what closes one', () => {
   it('Esc drops the view and the ask together, so nothing re-fetches behind it', () => {
-    const esc = routeKey(keyContext({ key: { ...keyContext().key, escape: true }, ui: { ...keyContext().ui, screen: { kind: 'checks', checks: CHECKS }, surface: { kind: 'checks', arg: '', at: 0 } } }));
+    const esc = routeKey(keyContext({ key: { ...keyContext().key, escape: true }, ui: { ...keyContext().ui, screen: { kind: 'memory', memory: MEMORY }, surface: { kind: 'memory', arg: '', at: 0 } } }));
     expect(esc).toContainEqual({ type: 'patch', patch: { screen: null, surface: null } });
   });
 });

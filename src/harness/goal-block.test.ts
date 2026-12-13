@@ -29,8 +29,10 @@ describe('unblockable', () => {
   it('frees what waited only on the task that finished', () => {
     expect(ids(unblockable(board([['done', []], ['blocked', ['1']], ['blocked', ['2']]]), '1', state))).toEqual(['2']);
   });
-  it('keeps blocked what still waits on another failure', () => {
-    expect(ids(unblockable(board([['done', []], ['failed', []], ['blocked', ['1', '2']]]), '1', state))).toEqual([]);
+  // Owner, 2026-12-05: a failure of its own holds nothing; money (the day's ceiling) and your own stop do.
+  it('frees it past another that failed on its own, and keeps it behind one still held', () => {
+    const behind = (second: Partial<TaskRow>) => ids(unblockable(board([['done', []], ['failed', []], ['blocked', ['1', '2']]]).map((r) => (r.id === '2' ? { ...r, ...second } : r)), '1', state));
+    expect([behind({}), behind({ summary: 'killed by you: stopped from the board' }), behind({ state: 'blocked' }), behind({ summary: 'held: the day’s ceiling' })]).toEqual([['3'], [], [], []]);
   });
   it('touches nothing that is not blocked, nor what never waited on it', () => {
     expect(ids(unblockable(board([['done', []], ['queued', ['1']], ['blocked', []]]), '1', state))).toEqual([]);
@@ -43,8 +45,8 @@ describe('what waited on a task handed on', () => {
     .map((r) => (['2', '3'].includes(r.id) ? { ...r, brief: `its rest\n\n${CARRIES_ON}1, stopped at its cap` } : r.id === '4' ? { ...r, ...waiter } : r));
   const freed = (rows: readonly TaskRow[], doneId: string): readonly string[] => ids(unblockable(rows, doneId, state));
   const waits = (rows: readonly TaskRow[]): readonly string[] => rows.flatMap((r) => (r.id === '4' ? ids(predecessors(rows, r, state)) : []));
-  it('is freed by a task carrying it on, and kept while another of them stopped', () => {
-    expect([freed(carriedOn(['done', 'done']), '3'), freed(carriedOn(['done', 'failed']), '2')]).toEqual([['4'], []]);
+  it('is freed by a task carrying it on, past another that failed on its own, and kept while another is held', () => {
+    expect([freed(carriedOn(['done', 'done']), '3'), freed(carriedOn(['done', 'failed']), '2'), freed(carriedOn(['done', 'blocked']), '2')]).toEqual([['4'], ['4'], []]);
   });
   it('waits only for a shared file on none of them that stopped, and on every one for a result too', () => {
     const shared = { sharesOn: '["1"]' };
@@ -52,7 +54,7 @@ describe('what waited on a task handed on', () => {
       waits(carriedOn(['running', 'failed'], shared)), waits(carriedOn(['running', 'failed'])),
       waits(carriedOn(['running', 'failed'], { ...shared, dependsOn: '["1","3"]' })),
     ]).toEqual([['2'], ['2', '3'], ['2', '3', '3']]);
-    expect([freed(carriedOn(['done', 'failed'], shared), '2'), freed(carriedOn(['done', 'failed'], { ...shared, dependsOn: '["1","3"]' }), '2')]).toEqual([['4'], []]);
+    expect([freed(carriedOn(['done', 'blocked'], shared), '2'), freed(carriedOn(['done', 'blocked'], { ...shared, dependsOn: '["1","3"]' }), '2')]).toEqual([['4'], []]);
   });
 });
 

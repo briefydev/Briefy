@@ -36,7 +36,6 @@ import { execOff } from './spawn-off.js';
 import { pins, type Pin } from './git-pins.js';
 export { pinnedGitdir, pinnedDirs } from './git-pins.js';
 
-
 /** The two keys the pin alone cannot close: their value is the developer's committed config (a source the worker
  *  cannot write), but the program each names is a path *inside the tree* an ignored file lets the worker supply —
  *  a repo that keeps its hooks at `core.hooksPath=.husky/_`, an `fsmonitor` script beside the code. Forced here so
@@ -155,3 +154,4 @@ export const defaultBranch = async (path: string): Promise<string> => {
   const head = await daemonGit(path, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']);
   return head.ok && head.value !== '' ? head.value.replace(/^origin\//u, '') : 'main';
 };
+

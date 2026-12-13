@@ -1,5 +1,5 @@
-// The six limits, as the owner's numbers rather than as constants (P14). They existed — six tasks at once for
-// the whole daemon, one warm spare, three sub-agents, twelve legs, five dollars a goal, twenty-five a day — and
+// The limits, as the owner's numbers rather than as constants (P14). They existed — six tasks at once for
+// the whole daemon, one warm spare, three sub-agents, five dollars a goal, twenty-five a day — and
 // not one of them could be seen or set: no command, no config field and no rule reached any of them, and the
 // daily one was enforced nowhere at all.
 //
@@ -30,8 +30,6 @@ export type Limits = {
   readonly spares: number;
   /** Sub-agents one worker may start. */
   readonly fanOut: number;
-  /** Checkpoints a task may take before it is stopped. */
-  readonly legs: number;
   /** A goal's own spend, where a vendor reports one. **Reported, not set here** (P12): the floors enforce it
    *  and a `spend up to $N a goal` rule raises it, so `limitsSchema` does not accept it — a number in a file
    *  that nothing holds a goal to is worse than no number. */
@@ -55,8 +53,10 @@ export type LimitName = keyof Limits;
 export type LimitPatch = Partial<Limits>;
 
 /** The fields a **file** may write. `goalUsd` is not one of them: the floors enforce it and a rule raises it
- *  (P12), so a number here would be a ceiling nothing holds a goal to. */
-export const WRITABLE: readonly Exclude<LimitName, 'goalUsd'>[] = ['workers', 'here', 'spares', 'fanOut', 'legs', 'dayUsd', 'taskRequestTokens', 'goalRequestTokens', 'workerCores', 'queued'];
+ *  (P12), so a number here would be a ceiling nothing holds a goal to. A file that still names `legs`, the leg cap
+ *  removed on 2026-12-13, reads as any other: the schema below leaves the word out, with no note, and the next write
+ *  of `config.json` drops it. */
+export const WRITABLE: readonly Exclude<LimitName, 'goalUsd'>[] = ['workers', 'here', 'spares', 'fanOut', 'dayUsd', 'taskRequestTokens', 'goalRequestTokens', 'workerCores', 'queued'];
 
 /** The share of the machine's cores one task's processes may hold for long (`workerCores`). */
 const CORE_SHARE = 0.5;
@@ -66,7 +66,6 @@ export const DEFAULT_LIMITS: Limits = {
   here: KILL.wipLimit,
   spares: WORKER.poolSize,
   fanOut: KILL.fanOut,
-  legs: KILL.maxLegs,
   goalUsd: BUDGET.perGoalUsd,
   dayUsd: BUDGET.perDayUsd,
   taskRequestTokens: BUDGET.perTaskRequestTokens,
@@ -86,7 +85,6 @@ export const limitsSchema = z
     here: z.number().int().positive(),
     spares: z.number().int().min(0),
     fanOut: z.number().int().nonnegative(),
-    legs: z.number().int().positive(),
     dayUsd: z.number().positive(),
     taskRequestTokens: z.number().int().positive(),
     goalRequestTokens: z.number().int().positive(),
@@ -344,7 +342,6 @@ export const limitSaid = (p: LimitPatch): string =>
     p.here === undefined ? '' : `at most ${plural(p.here, 'worker')} ${p.workers === undefined ? 'at once' : 'here'}`,
     p.spares === undefined ? '' : `${plural(p.spares, 'warm spare')} per adapter`,
     p.fanOut === undefined ? '' : p.fanOut === 0 ? 'no sub-agents' : `at most ${plural(p.fanOut, 'sub-agent')} per worker`,
-    p.legs === undefined ? '' : `at most ${plural(p.legs, 'leg')} a task`,
     p.goalUsd === undefined ? '' : `at most ${usd(p.goalUsd)} a goal`,
     p.dayUsd === undefined ? '' : `at most ${usd(p.dayUsd)} a day`,
   ]
@@ -470,7 +467,7 @@ export const limitLines = (v: { readonly limits: Limits; readonly note: string; 
   const l = v.limits;
   const said = limitSaid(v.rules);
   return [
-    `limits · ${plural(l.workers, 'worker')} at once · ${plural(l.here, 'worker')} in this repo · ${plural(l.spares, 'warm spare')} · ${l.fanOut === 0 ? 'no sub-agents' : `${plural(l.fanOut, 'sub-agent')} a worker`} · ${plural(l.legs, 'leg')} a task`,
+    `limits · ${plural(l.workers, 'worker')} at once · ${plural(l.here, 'worker')} in this repo · ${plural(l.spares, 'warm spare')} · ${l.fanOut === 0 ? 'no sub-agents' : `${plural(l.fanOut, 'sub-agent')} a worker`}`,
     ceilingsLine(v),
     ...(said === '' ? [] : [`kept from your rules: ${said}`]),
   ];

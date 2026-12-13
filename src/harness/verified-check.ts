@@ -6,7 +6,7 @@ import { ruleChecks } from './checks.js';
 
 export const rulesOf = (o: { readonly store: Pick<Store, 'byKind'> }): ReturnType<typeof ruleChecks> => { const rules = o.store.byKind('rule'); return ruleChecks(rules.ok ? rules.value.map((m) => m.text) : []); };
 
-const selectionState = (c: Check): Pick<Check, 'notChecked'> => c.notChecked === true ? { notChecked: true } : {};
+const marksOf = (c: Check): Pick<Check, 'notChecked' | 'tests' | 'declared'> => ({ ...(c.notChecked === true ? { notChecked: true } : {}), ...(c.tests === true ? { tests: true } : {}), ...(c.declared === true ? { declared: true } : {}) });
 /** The files a check kept (`kept.ts`), as the event keeps them: its own copies, never the verifier's list. */
 const keptState = (c: Check): { readonly kept?: import('../core/events.js').KeptFile[] } => (c.kept === undefined ? {} : { kept: c.kept.map((file) => ({ ...file })) });
 
@@ -14,7 +14,7 @@ const keptState = (c: Check): { readonly kept?: import('../core/events.js').Kept
  *  own facts ride along when it has them, so the store can tell a cap kill from a slow file, load or a hang. */
 export const verifiedCheck = (c: Check): Extract<Stamped, { type: 'task.verified' }>['checks'][number] => ({
   name: c.name, ok: c.ok, evidence: c.evidence, rule: c.rule ?? '', ...(c.warning === true ? { warning: true } : {}), ...(c.ungated === true ? { ungated: true } : {}),
-  ...(c.execution === undefined ? {} : { execution: c.execution }), ...(c.tests === true ? { tests: true } : {}), ...selectionState(c),
+  ...(c.execution === undefined ? {} : { execution: c.execution }), ...marksOf(c),
   ...(c.picked === undefined ? {} : { picked: [...c.picked] }), ...(c.ranMs === undefined ? {} : { ranMs: c.ranMs }), ...(c.timedOut === true ? { timedOut: true } : {}), ...(c.load === undefined ? {} : { load: { ...c.load } }), ...keptState(c),
 });
 

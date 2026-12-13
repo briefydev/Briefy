@@ -10,7 +10,6 @@ import { err, ok, type Result } from '../core/result.js';
 import type { Image } from '../providers/types.js';
 import type { Backend } from './backend.js';
 import type { Answer, Fact } from './protocol.js';
-import { aheadVersion, keepAhead, takeAhead } from './preopened.js';
 
 /** What a read answers: the page's lines, or its table, under its title and where it ended up. */
 /** `where` (T33 reopened): said when the page was not read in the person's own browser — "in Briefy's own browser —
@@ -99,7 +98,7 @@ export const settled = (ears: Ears, tabId: number, o: { readonly from: number; r
 type Options = { readonly settleMs?: number; readonly wordsMs?: number; readonly caller?: string; readonly screenshots?: boolean; readonly signal?: AbortSignal | undefined };
 
 const rememberPage = (link: Backend, tabId: number, url: string, o: Options & { readonly keep: KeepScreen | undefined }): void => {
-  o.keep?.(url, () => captureScreen(link, tabId));
+  o.keep?.(() => captureScreen(link, tabId));
   landed(o.caller ?? '', url);
 };
 
@@ -172,13 +171,13 @@ const readOnce = async (link: Backend, url: string, o: Options, keep?: KeepScree
   const ears = listenFacts(link);
   let opened: number | undefined;
   try {
-    const { went, ahead } = await reach(link, url, o);
+    const went = await reach(link, url, o);
     opened = navigatedTab(went);
     if (stopped(o.signal)) return err(TURN_STOPPED);
     if (!went.ok) return went;
     if (went.value.of !== 'navigate') return err(went.value.of === 'error' ? `browser: ${went.value.text}` : 'browser: the wrong answer came back');
     const tabId = went.value.tabId;
-    const quiet = ahead || (await settled(ears, tabId, { from: 0, ms: settleOf(o), routed: false, signal: o.signal }));
+    const quiet = await settled(ears, tabId, { from: 0, ms: settleOf(o), routed: false, signal: o.signal });
     const text = await wordsOf(link, tabId, o);
     if (stopped(o.signal)) return err(TURN_STOPPED);
     if (!text.ok) return text;
@@ -195,7 +194,7 @@ const readOnce = async (link: Backend, url: string, o: Options, keep?: KeepScree
 /** Where each caller's tab was left (2026-09-24): the page its last read or goal ended on — where a goal that names
  *  no site goes on from ("report the URL of this page" had answered "say where to start"). */
 type Screen = () => Promise<Result<Image, string>>;
-type KeepScreen = (url: string, screen: Screen) => void;
+type KeepScreen = (screen: Screen) => void;
 const lastAt = new Map<string, { readonly url: string; readonly screen?: Screen }>();
 export const landedAt = (caller: string): string | undefined => {
   const url = lastAt.get(caller)?.url;
@@ -215,7 +214,7 @@ export const captureScreen = async (link: Backend, tabId: number): Promise<Resul
 
 /** Only a page this caller opened with worker-owned tools can be photographed; never another task's tab. */
 export const screenshotOf = (caller: string): Promise<Result<Image, string>> =>
-  lastAt.get(caller)?.screen?.() ?? Promise.resolve(err('no paired-browser page is open for this task; use browser do/check/read first with own calls on'));
+  lastAt.get(caller)?.screen?.() ?? Promise.resolve(err('no paired-browser page is open for this task; use browser do/check/read first'));
 
 /** Release the camera with the task's tab, retaining the old resume URL and no backend/session reference. */
 export const forgetScreenshot = (caller: string): void => {
@@ -223,12 +222,14 @@ export const forgetScreenshot = (caller: string): void => {
   if (known !== undefined) lastAt.set(caller, { url: known.url });
 };
 
-/** Registration belongs to this page opening. A close or another turn revokes it even before navigation answers. */
+/** Registration belongs to this page opening. A close or another turn revokes it even before navigation answers. It
+ *  registers the camera only: where the tab was left is the page a read or a goal *ended* on (`landed`), so a goal
+ *  stopped after its tab opened leaves the page before it standing. */
 export const keepScreenshot = (caller: string): KeepScreen => {
   const held = { url: landedAt(caller) ?? '' };
   lastAt.set(caller, held);
-  return (url, screen) => {
-    if (lastAt.get(caller) === held) landed(caller, url, screen);
+  return (screen) => {
+    if (lastAt.get(caller) === held) lastAt.set(caller, { url: held.url, screen });
   };
 };
 
@@ -288,32 +289,11 @@ export const inTurn = <T>(caller: string, job: () => Promise<T>, signal?: AbortS
 /** How long a read waits for its page to settle. */
 const settleOf = (o: Options): number => o.settleMs ?? READ_SETTLE_MS;
 
-/** A caller's tab on an address: the one loaded ahead of this call (`preopened.ts`), taken as it is — a navigate to
- *  the address a tab is on reloads it — else a navigate. `ahead`: it was, and has settled already. */
-export const reach = async (link: Backend, url: string, o: { readonly caller?: string; readonly show?: boolean; readonly signal?: AbortSignal | undefined }): Promise<{ readonly went: Result<Answer, string>; readonly ahead: boolean }> => {
-  if (stopped(o.signal)) return { went: err(TURN_STOPPED), ahead: false };
+/** A caller's tab on an address, navigated now. */
+export const reach = async (link: Backend, url: string, o: { readonly caller?: string; readonly show?: boolean; readonly signal?: AbortSignal | undefined }): Promise<Result<Answer, string>> => {
+  if (stopped(o.signal)) return err(TURN_STOPPED);
   const caller = o.caller ?? '';
-  const loaded = o.show === true ? null : takeAhead(caller, url);
-  if (loaded !== null) return { went: ok({ of: 'navigate', tabId: loaded.tabId, url: loaded.url }), ahead: true };
-  return { went: await link.ask({ type: 'navigate', url, ...(caller === '' ? {} : { caller }), ...(o.show === true ? { show: true } : {}) }), ahead: false };
-};
-
-/** A page loaded ahead of the goal or read the person's line is about to ask for (`preopened.ts`): on the caller's
- *  tab, in the caller's turn — behind anything it is already doing — and left there for the call that follows. */
-export const preopen = (link: Backend, url: string, caller: string): Promise<void> => {
-  const version = aheadVersion();
-  return inTurn(caller, async () => {
-    const ears = listenFacts(link);
-    try {
-      const went = await link.ask({ type: 'navigate', url, ...(caller === '' ? {} : { caller }) });
-      if (!went.ok || went.value.of !== 'navigate') return;
-      const tabId = went.value.tabId;
-      await settled(ears, tabId, { from: 0, ms: READ_SETTLE_MS, routed: false });
-      keepAhead(caller, { url, tabId, landed: landedOn(ears, tabId, went.value.url) }, version);
-    } finally {
-      ears.off();
-    }
-  });
+  return link.ask({ type: 'navigate', url, ...(caller === '' ? {} : { caller }), ...(o.show === true ? { show: true } : {}) });
 };
 
 /** One page, read: navigate, wait for the load, take the words — on the caller's tab, in the caller's turn. */

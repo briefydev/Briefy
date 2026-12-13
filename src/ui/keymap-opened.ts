@@ -73,17 +73,9 @@ const reportKey = (c: KeyContext): Command[] | null => {
   return c.input === KEY.merge && view.report.keys.some((k) => k.key === KEY.merge) ? [patch({ screen: null, surface: null }), line(`/merge ${id}`)] : null;
 };
 
-/** `w` declares what was detected — the one action the checks surface offers, and the one that writes. The modal
- *  stays open and re-asks, so what was written is read back rather than taken on trust. */
-const checksKey = (c: KeyContext): Command[] | null => {
-  const view = c.ui.screen;
-  if (!isOpened(view) || view.kind !== 'checks' || c.input !== KEY.write) return null;
-  return [line('/checks write')];
-};
-
 /** The keys of an open command surface, or null when none is open or the key is not one of its own. */
 export const openedKeys = (c: KeyContext): Command[] | null => {
   if (c.ui.surface === null || !isOpened(c.ui.screen)) return null;
   if (c.key.ctrl || c.key.meta) return null;
-  return memoryKey(c) ?? reportKey(c) ?? checksKey(c);
+  return memoryKey(c) ?? reportKey(c);
 };

@@ -21,7 +21,6 @@ import { foldersNear } from './harness/folders.js'; import { projectRoutes } fro
 import { closeRepos, createRepos } from './harness/repos.js';
 import { goOnEverywhere } from './harness/restart.js';
 import { firstRun } from './harness/first-run.js';
-import { leashRepos } from './harness/leash.js';
 import { keepAwake, type Awake } from './harness/awake.js'; import { lidHold } from './harness/lid.js';
 import { keepUpMarks } from './harness/up-marks.js';
 import { saySwept, sweepGone, sweptLine } from './harness/gone.js';
@@ -50,14 +49,13 @@ import { reconcileRepoKeys } from './harness/repo-reconcile.js';
 import { probeStuck, sameKey } from './core/same-path.js';import { plural } from './core/words.js';
 import { extensionId, openExtensions, openFirefoxDebugging, openInspect, openSafariApp, registerForThisMachine } from './clients/browser-host.js';
 import { defaultBrowser } from './browser/default-browser.js';
-import { buildStamp, runningVersion } from './harness/install.js';
+import { buildStamp, runningVersion, upgradeWith } from './harness/install.js'; import { startUpdatePill } from './clients/update-pill.js';
 import { updateNotice } from './harness/update-notice.js';
 import { browserLink, startBrowserLink } from './clients/browser.js';
 import { RELOAD_GRACE_MS } from './clients/browser-wire.js';
 import { createDoorChrome, createOwnChrome, openDoor } from './browser/backend-chrome.js';
 import { doorStep, LOAD_WAIT_MS, startBackends } from './browser/backend.js';
 import { startEyeDoor } from './browser/eye-said.js';
-import { startLocalEye } from './browser/eye-local.js';
 import { findChrome, installedIn, liveProfiles } from './browser/chrome-find.js';
 import { unpackExtension } from './browser/page-scripts.js';
 import { waitingNow } from './browser/read.js';
@@ -194,10 +192,10 @@ const start = async (standing: (folder: string) => number, windows: () => number
   welcome.start();
   // Each repo an update paused work in boots and resumes its own rows.
   goOnEverywhere(shared.value.store, { of: repos.of, attach: repos.attach }, log);
-  // A newer Briefy (T30 row 3): the release looked at every hour and asked once a day, the line once on attach,
-  // snoozed after; an install updates itself and the daemon restarts onto it at its next safe point (2026-10-13).
-  const notice = updateNotice({ config: shared.value.config, save: shared.value.save, version: runningVersion, restart: () => { void update.request(); }, log });
-  const { route, update } = router(repos, { greet: notice.greet, starts: { hold: shared.value.hold, waiting: (taskId) => shared.value.slots.positionOf(taskId) > 0 }, update: { rolling: () => shared.value.config().scale.rollingUpdate, roomsHold: () => !shared.value.config().scale.releaseRooms } });
+  // A newer Briefy (T30 row 3): the release looked at every hour and asked once a day; an install updates itself and the
+  // daemon restarts onto it at its next safe point (2026-10-13); the status line's pill says where it stands (2026-12-11).
+  const pill = startUpdatePill({ config: shared.value.config, save: shared.value.save, version: runningVersion, how: () => upgradeWith(), emit: (shown) => bus.emit({ type: 'update.changed', shown }), check: () => notice.check({ now: true }) }), notice = updateNotice({ config: shared.value.config, save: async (patch) => { await shared.value.save(patch); pill.settle(); }, version: runningVersion, restart: () => { void update.request(); }, phase: pill.phase, log });
+  const { route, update } = router(repos, { starts: { hold: shared.value.hold, waiting: (taskId) => shared.value.slots.positionOf(taskId) > 0 }, update: { rolling: () => shared.value.config().scale.rollingUpdate, roomsHold: () => !shared.value.config().scale.releaseRooms } });
   notice.watch();
   // Every repo at once (§0e 13.8), and the folders beside them (31.2a): the two calls that span attachments,
   // answered by the daemon itself because no one attachment owns the answer.
@@ -241,10 +239,8 @@ const start = async (standing: (folder: string) => number, windows: () => number
   startBackends({ extension: browserLink, own, door: { chrome: door, open: async () => (await openDoor(liveProfiles())) !== null, step: (o) => doorStep(o.open ? openInspect() : (liveProfiles()[0]?.browser ?? '')) }, config: shared.value.config, save: shared.value.save });
   // The extension pairs itself (T33): the host the browser runs to hand it the key, registered on every start.
   await registerForThisMachine(paths.home, log);
-  // The local eye (T6 row 5): the `/eye` door, and the eye itself — which stays off, and downloads nothing,
-  // until the config says the user asked for it and answered its card.
+  // The `/eye` door (T6 row 5).
   startEyeDoor({ config: shared.value.config, save: shared.value.save });
-  startLocalEye({ on: () => shared.value.config().eye.local, log });
   // Learning (2026-09-24): `/learn` and the idle pass, which does nothing until the config says the person asked.
   startLearning({ config: shared.value.config, save: shared.value.save, store: shared.value.store, binary: findChrome, log });
   // The Slack door (plan step 2c): open where its tokens are kept and a folder was connected; nothing otherwise.
@@ -262,7 +258,7 @@ const start = async (standing: (folder: string) => number, windows: () => number
   // attachment, no task, no worker (#79).
   const sites = await openSites({ store: () => shared.value.store });
   if (!sites.ok) log(sites.error);
-  const leash = leashRepos(bus, repos); const menu = menuFor({ home: paths.home, log, held: () => heldIn(repos.all()), cards: () => [asker, ...shared.value.askers].flatMap((a) => a.pending()).length, answer: ON_YOUR_ANSWER, chats: openChats((l) => bus.subscribe(l)) }); // the Mac's menu bar
+  const menu = menuFor({ home: paths.home, log, held: () => heldIn(repos.all()), cards: () => [asker, ...shared.value.askers].flatMap((a) => a.pending()).length, answer: ON_YOUR_ANSWER, chats: openChats((l) => bus.subscribe(l)) }); // the Mac's menu bar
   return ok({
     route: withRepos,
     onEvent: (l) => bus.subscribe(l),
@@ -273,7 +269,6 @@ const start = async (standing: (folder: string) => number, windows: () => number
     touch: repos.touch,
     stop: async () => {
       dial.stop();
-      leash.stop();
       served();
       closeSites();
       closeSlack();

@@ -21,12 +21,12 @@ export const updateVerb = async (env: NodeJS.ProcessEnv = process.env): Promise<
   const copy = runningCopy(env);
   const { layout } = copy;
   const current = runningVersion();
-  if (current === null || installedAs(copy) !== 'line') return err(`this copy is not an install that updates itself; it updates with: ${upgradeWith(copy)}`);
+  if (current === null || installedAs(copy) !== 'line') return err(`This copy does not update itself. Update it with: ${upgradeWith(copy)}`);
   const latest = await latestRelease({ base: releaseBase(env) });
   if (!latest.ok) return latest;
   const done = await updateTo({ layout, current, latest: latest.value, base: releaseBase(env) });
   if (!done.ok) return done;
-  if ('current' in done.value) return ok(`briefy ${current} is the latest`);
+  if ('current' in done.value) return ok(`Briefy ${current} is the latest version`);
   const said = await daemonTold();
-  return ok(`updated to ${done.value.to} (was ${done.value.from})${said === '' ? '' : ` · ${said}`}`);
+  return ok(`Updated to ${done.value.to} (was ${done.value.from})${said === '' ? '' : ` · ${said}`}`);
 };

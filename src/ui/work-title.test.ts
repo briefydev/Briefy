@@ -3,9 +3,8 @@
 import { describe, expect, it } from 'vitest';
 import { LAND_MARKER } from '../harness/land-fix.js';
 import { FIX_MARKER } from '../harness/integrate.js';
-import { c, row } from './paint/model.js';
-import { heardRows, rowTitle, shownId, titledCells, titledHead, titledText, titleOf, type Titles } from './work-title.js';
-import { wrapRuns } from './screens/wrap.js';
+import { c } from './paint/model.js';
+import { rowTitle, shownId, titledCells, titledHead, titledText, titleOf, type Titles } from './work-title.js';
 import { seedStore } from '../memory/fixture.js';
 import { forRepo } from '../memory/store-repo.js';
 import type { Store, TaskRow } from '../memory/store.js';
@@ -61,16 +60,17 @@ describe('what a piece of work is called', () => {
   it('says what it asks — no `One task.`, no tag of Briefy’s — and a goal by its ask; a name you gave it wins', () => {
     expect([titleOf('2651', AT), titleOf('g187', AT), titleOf('2658', AT)]).toEqual(['Film workers end through the event the tree retires workers on', 'Fix the root cause of ghost workers that read "working" for ever', 'dark-mode']);
     const references = { ...AT, tasks: { ...AT.tasks, '2667': task('Review g187 against its Done when'), '2668': task('Inspect findings', { name: 'Follow up on task #2658' }) } };
-    expect(['2667', '2668'].map((id) => titleOf(id, references))).toEqual(['Review planned work against its Done when', 'Follow up on planned work']);
-    expect(rowTitle('2668', references)).toBe('Follow up on planned work · Inspect findings');
+    // An id in what was asked stays as it was asked (the owner's pick, 2026-12-12): never "planned work".
+    expect(['2667', '2668'].map((id) => titleOf(id, references))).toEqual(['Review g187 against its Done when', 'Follow up on task #2658']);
+    expect(rowTitle('2668', references)).toBe('Follow up on task #2658 · Inspect findings');
   });
 
-  // Goal g241 (2026-10-30): a goal carried over asks "Starting from branch carry/g224 (…), finish this goal: …", and its
-  // title, which its commit subject takes, read the branch. Said in words, the board and the commit say the same.
-  it('titles a goal whose ask opens on a branch and an id by what it asks, in words', () => {
+  // A goal's title keeps its ask's words as written — an id or a branch in it too — as a task's title does: nothing
+  // rewrites them into other words. Only the cut to a label applies.
+  it('titles a goal by its ask as written, ids and branches too', () => {
     const carried = { ...AT, goals: { g227: "Starting from branch carry/g224 (this goal's work so far, carried from the private history on 2026-10-30), finish this goal: Make every common action one key or one click. The owner asked." } };
-    expect(titleOf('g227', carried)).toBe('Make every common action one key or one click');
-    expect(titleOf('g7', { ...AT, goals: { g7: 'Review g7 against its Done when' } })).toBe('Review the planned work against its Done when');
+    expect(titleOf('g227', carried)).toBe('Starting from branch carry/g224, finish this goal…');
+    expect(titleOf('g12', { ...AT, goals: { g12: 'Review g12 against its Done when' } })).toBe('Review g12 against its Done when');
   });
 
   it('calls Briefy’s own work by what it does to whose, never by the prompt it was given', () => {
@@ -115,15 +115,12 @@ describe('what a piece of work is called', () => {
     expect([titleOf('g165', old), titledText('✕ goal g165 failed', (id) => titleOf(id, old)).text]).toEqual(['Keep the board row live', '✕ Keep the board row live failed']);
   });
 
-  it('uses neutral display words for unknown work and retains the identity behind the words', () => {
+  // The owner's pick, 2026-12-12: work Briefy holds no title for is said by its id, as written — never "planned work".
+  it('keeps the id of unknown work as it was said, and its press on that id', () => {
     const titled = (id: string): string => titleOf(id, AT);
-    expect([titleOf('9999', AT), titleOf('g9', AT), shownId('#9999', titled), shownId('g187', titled), shownId('merged', titled)]).toEqual(['', '', 'planned work', 'Fix the root cause of ghost workers that read "working" for ever', 'merged']);
-    expect(titledText('goal g99 failed; task #9999 waits', titled)).toEqual({
-      text: 'planned work failed; planned work waits',
-      first: { id: 'g99', from: 0, to: 12 },
-      heard: [{ id: 'g99', shown: 'planned work' }, { id: '9999', shown: 'planned work' }],
-    });
-    expect(titledText('', titled)).toEqual({ text: '', first: null, heard: [] });
+    expect([titleOf('9999', AT), titleOf('g9', AT), shownId('#9999', titled), shownId('g187', titled), shownId('merged', titled)]).toEqual(['', '', '#9999', 'Fix the root cause of ghost workers that read "working" for ever', 'merged']);
+    expect(titledText('goal g99 failed; task #9999 waits', titled)).toEqual({ text: 'goal g99 failed; task #9999 waits', first: { id: 'g99', from: 0, to: 8 } });
+    expect(titledText('', titled)).toEqual({ text: '', first: null });
   });
 
   // Walk 3, 2026-11-28: the chat wrote "Review #17's summary" and the room drew "Review Review · Convert…'s summary".
@@ -144,14 +141,14 @@ describe('what a piece of work is called', () => {
       "Fix the lost-update race… merged. add three commands conflicts. #24 changed store.js, which g1 also saves through; read #24's diff.",
     );
     expect(titledText("Review #17's summary", titled).text).toBe("Review #17's summary");
-    expect(titledText('#24 merged', titled).heard).toEqual([{ id: '24', shown: 'Fix the lost-update race…' }]);
+    expect(titledText('#24 merged', titled).first).toEqual({ id: '24', from: 0, to: 'Fix the lost-update race…'.length });
   });
 
   // The review of the fifth walk's fixes, 2026-11-29: `/status` says `#7 <its title>` for a phone, which draws no titles,
   // and the chat drew the title twice. An id its title follows is said once, its press on those words.
   it('says a title once where the words right after its id already open with it', () => {
     const auth = (id: string): string => (id === '7' ? 'add auth' : '');
-    expect(titledText('1 running · #7 add auth', auth)).toEqual({ text: '1 running · add auth', first: { id: '7', from: 12, to: 20 }, heard: [{ id: '7', shown: 'add auth' }] });
+    expect(titledText('1 running · #7 add auth', auth)).toEqual({ text: '1 running · add auth', first: { id: '7', from: 12, to: 20 } });
     expect(titledText('#7 add authentication to the API', (id) => (id === '7' ? 'add authentication…' : '')).text).toBe('add authentication to the API');
     expect(titledText('#7 adds a test', auth).text).toBe('add auth adds a test');
   });
@@ -160,9 +157,9 @@ describe('what a piece of work is called', () => {
     const titled = (id: string): string => titleOf(id, AT);
     const said = titledCells([c('t1', '→ goal '), c('accent', 'g187'), c('t1', ': waits on #2651 and #9999')], titled);
     const text = said.cells.map((cell) => cell.text).join('');
-    expect(text).toBe('→ Fix the root cause of ghost workers that read "working" for ever: waits on Film workers end through the event the tree retires workers on and planned work');
+    expect(text).toBe('→ Fix the root cause of ghost workers that read "working" for ever: waits on Film workers end through the event the tree retires workers on and #9999');
     expect(said.first).toEqual({ id: 'g187', from: 2, to: 2 + 'Fix the root cause of ghost workers that read "working" for ever'.length });
-    expect(titledCells([c('t1', 'see #9999')], titled).first).toEqual({ id: '9999', from: 4, to: 16 });
+    expect(titledCells([c('t1', 'see #9999')], titled).first).toEqual({ id: '9999', from: 4, to: 9 });
   });
 
   // The live room, 2026-11-26, the day a title became a 72-cell label: a running card said the label and then the whole
@@ -184,7 +181,7 @@ describe('what a piece of work is called', () => {
     const titled = (id: string): string => titleOf(id, AT);
     const said = titledText('goal g187: /merge g187; /resume #2658; /pr --draft g187. See [task #2658](https://example.test/g187#2658), `goal g187`, PR #2658 and g187.ts.\n```\n/merge g187\n```\n#2658 waits.', titled);
     expect(said.text).toBe('Fix the root cause of ghost workers that read "working" for ever: /merge g187; /resume #2658; /pr --draft g187. See [dark-mode](https://example.test/g187#2658), `goal g187`, PR #2658 and g187.ts.\n```\n/merge g187\n```\n#2658 waits.');
-    expect(said.heard.map((h) => h.id)).toEqual(['g187', '2658', '2658']);
+    expect(said.first?.id).toBe('g187');
     const cells = titledCells([c('t1', 'Run /merge '), c('accent', 'g187'), c('t1', '; task '), c('accent', '#2658')], titled);
     expect(cells.cells.map((cell) => cell.text).join('')).toBe('Run /merge g187; dark-mode');
     expect(titledCells([{ ...c('accent', 'g187'), link: 'https://example.test/g187' }], titled).cells).toEqual([{ ...c('accent', 'g187'), link: 'https://example.test/g187' }]);
@@ -267,20 +264,10 @@ describe('what a piece of work is called', () => {
     }
   });
 
-  it('keeps the first task press on every part of a wrapped title, including repeated and wide words', () => {
-    const named = titledText('See #1; then #2; again #1.', (id) => id === '1' ? 'Research 全部の変更 and design' : 'Review all results');
-    const rows = wrapRuns([c('t1', named.text)], 12).map((cells) => row('base', cells));
-    const heard = heardRows(rows, named.heard);
-    const linked = rows.map((r, i) => titledCells(r.cells, () => '', heard[i]).first?.id).filter((id) => id !== undefined);
-    // The title is said once; the later `#1` is its id, its own press.
-    expect(named.text).toBe('See Research 全部の変更 and design; then Review all results; again #1.');
-    expect(linked).toEqual(['1', '1', '1', '2', '2', '1']);
-    expect(titledCells([c('t1', 'unrelated research')], () => '', heardRows([row('base', [c('t1', 'unrelated research')])], named.heard)[0]).first).toBeNull();
-    const missing = titledText('See g98; then g99.', () => '');
-    const missingRows = wrapRuns([c('t1', missing.text)], 8).map((cells) => row('base', cells));
-    expect(heardRows(missingRows, missing.heard).map((heard, i) => titledCells(missingRows[i]?.cells ?? [], () => '', heard).first?.id).filter((id) => id !== undefined)).toEqual(['g98', 'g98', 'g99', 'g99']);
-    const followUp = titledText('#1; g9; g10.', (id) => id === '1' ? 'Follow up on planned work' : '');
-    const followUpRows = wrapRuns([c('t1', followUp.text)], 12).map((cells) => row('base', cells));
-    expect(heardRows(followUpRows, followUp.heard).map((heard, i) => titledCells(followUpRows[i]?.cells ?? [], () => '', heard, { rendered: true }).first?.id)).toEqual(['1', '1', '1', 'g9', 'g9', 'g10', 'g10']);
+  // The owner's pick, 2026-12-12: a reply is drawn as written; each of its rows is pressed on the first id it says.
+  it('finds a drawn row’s press on the first id it says, as written, and changes none of its words', () => {
+    const pressed = (text: string): string | undefined => titledCells([c('t1', text)], () => 'Research and design', { rendered: true }).first?.id;
+    expect(['See #1; then g9.', 'then g9; again #1.', 'unrelated research'].map(pressed)).toEqual(['1', 'g9', undefined]);
+    expect(titledCells([c('t1', 'See #1')], () => 'Research and design', { rendered: true }).cells).toEqual([c('t1', 'See #1')]);
   });
 });

@@ -126,9 +126,9 @@ type RouteRefusals = {
 };
 
 /** Boot supplies the same role doctor; injected adapters are stand-ins, never host login probes. */
-export const workerLoginCheck = (o: { readonly adapters?: readonly WorkerAdapter[] }, auth: AuthStatus, deps: Pick<HoldOptions, 'store' | 'loginEvents'> & { readonly ownCalls: () => boolean }): Pick<TaskRunnerOptions, 'login' | 'loginEvents'> =>
+export const workerLoginCheck = (o: { readonly adapters?: readonly WorkerAdapter[] }, auth: AuthStatus, deps: Pick<HoldOptions, 'store' | 'loginEvents'>): Pick<TaskRunnerOptions, 'login' | 'loginEvents'> =>
   o.adapters === undefined ? { ...(deps.loginEvents === undefined ? {} : { loginEvents: deps.loginEvents }), login: async (pick, role) => {
-    const rows = await roleLogins([{ role, model: `${pick.adapter}:${pick.model ?? ''}` }], auth, { held: holdsPlan(deps.store), signedIn: planStatus(deps.store).signedIn }, { ownCalls: deps.ownCalls(), freshSession: true });
+    const rows = await roleLogins([{ role, model: `${pick.adapter}:${pick.model ?? ''}` }], auth, { held: holdsPlan(deps.store), signedIn: planStatus(deps.store).signedIn });
     return rows[0] ?? { ready: false, line: `${role}: sign-in diagnostics returned no route` };
   } } : {};
 

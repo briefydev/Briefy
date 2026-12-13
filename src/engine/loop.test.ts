@@ -188,7 +188,7 @@ describe('the client on the engine', () => {
     term.feed('\t');
     app.flush();
     await until(() => fake.calls.includes('settings.get'));
-    expect(frame()).toContain('settings · demo');
+    expect(frame()).toContain('Settings · demo');
     expect(fake.calls).toContain('settings.get');
     noRun(fake);
     app.quit();
@@ -202,7 +202,7 @@ describe('the client on the engine', () => {
     // The menu is the dock's rows above the composer (`dock-above.ts`), the bar on the first: `/diff` with its
     // description in the column after the name, `/merge` under it — and no key row of its own, as the reference
     // draws none; the composer's line under it is what runs the row.
-    expect(frame()).toMatch(/\/diff <id>\s+what this work…/u);
+    expect(frame()).toMatch(/\/diff <id>\s+Show what a task…/u);
     expect(frame()).toContain('/merge');
     expect(frame()).not.toContain('↵ run');
     noRun(fake);

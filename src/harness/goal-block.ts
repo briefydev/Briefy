@@ -55,8 +55,13 @@ export const turnsOf = (rows: readonly TaskRow[], row: TaskRow): readonly string
 const sharesStalled = (turns: readonly string[], dep: TaskRow, stateOf: (row: TaskRow) => string): boolean =>
   turns.includes(dep.id) && (FAILED_STATES.has(stateOf(dep)) || stateOf(dep) === 'paused');
 
-/** A dependent that cannot start because what it waits on failed: blocked on its row, and said paused behind it — and out
- *  of the crew at once where what it waits on is gone from the board, removed or stopped by you (`crew.ts`). */
+/** What holds a dependent: a predecessor the day's ceiling holds (money), one you stopped or removed, or one blocked
+ *  behind either. One that failed on its own holds nothing: the dependent starts without it (`goal-waits.ts MISSED`). */
+export const heldBy = (deps: readonly TaskRow[], stateOf: (row: TaskRow) => string): readonly TaskRow[] =>
+  deps.filter((d) => heldToday(d, stateOf) || stateOf(d) === 'blocked' || outOfCrew({ ...d, state: stateOf(d) }));
+
+/** A dependent that cannot start because what it waits on is held: blocked on its row, and said paused behind it — and
+ *  out of the crew at once where what it waits on is gone from the board, removed or stopped by you (`crew.ts`). */
 export const blockBehind = (o: { readonly store: Pick<Store, 'updateTask'>; readonly bus: EventBus }, row: TaskRow, on: readonly TaskRow[], why: string): void => {
   const which = on.map((d) => `#${d.id}`).join(', ');
   if (!rowSaved(o.bus, row.id, o.store.updateTask(row.id, { state: 'blocked', fromStates: ['queued', 'blocked'], summary: `blocked: ${which} ${why}` }))) return;
@@ -106,8 +111,8 @@ const refusedBy = (store: Pick<Store, 'recent'>, goal: GoalRow, taskId: string):
   return checksLine(red);
 };
 
-/** **A task stopped at its cap is carried on, never resumed** (Dependable, part 15, 2026-10-28): each task the planner
- *  files for what it left opens a line of its brief with this and the task's id, and starts from that task's branch,
+/** **A task stopped at its cap is carried on, never resumed** (Dependable, part 15, 2026-10-28): the task filed for what
+ *  it left opens a line of its brief with this and the task's id, and starts from that task's branch,
  *  which holds its commits (`goal-planning.ts handOn`). Read off the brief, as `FIX_MARKER` is, so a restart reads it too. */
 export const CARRIES_ON = 'Carries on task #';
 const CARRIER = new RegExp(`^${CARRIES_ON}(\\d+)\\b`, 'mu');
@@ -118,20 +123,7 @@ export const carriesOn = (row: Pick<TaskRow, 'brief'>): string | null => CARRIER
 /** Whether what this task left is filed already: a row of its goal carries it on. */
 export const handedOn = (rows: readonly TaskRow[], id: string): boolean => rows.some((r) => carriesOn(r) === id);
 
-/** What the goal judge reads of a part handed on (`goal-check.ts heldFor`): the line it was filed with — a brief is only
- *  ever added to, so its first line is that — beside each carrier's, so the judge compares what was asked of the part
- *  with what took it over. No words for a part nothing carries on. */
-const CARRIED_LINE_CHARS = 120;
-const lineHeld = (r: Pick<TaskRow, 'brief'>): string => `“${clip(r.brief.split('\n')[0] ?? '', CARRIED_LINE_CHARS)}”`;
-export const carriedHeld = (r: Pick<TaskRow, 'id' | 'brief'>, rows: readonly TaskRow[]): readonly string[] => {
-  const by = rows.filter((c) => carriesOn(c) === r.id);
-  return by.length === 0 ? [] : [`filed as ${lineHeld(r)}, its rest carried on by ${by.map((c) => `#${c.id} ${lineHeld(c)}`).join(', ')}`];
-};
-
-/** Whether this task carries on another's rest: one stopped at its cap again is never filed again whole (`handOn`). */
-export const carrier = (row: Pick<TaskRow, 'brief'>): boolean => carriesOn(row) !== null;
-
-/** How a capped task's own line, filed again whole where the planner gave nothing smaller, says so (`handOn`). */
+/** How a capped task's rest, filed as one task whose worker plans it, says so (`handOn`): it is never handed on again. */
 export const CARRIES_WHOLE = 'this one task carries on the whole of it';
 
 /** How many hand-ons this row's work came down: the tasks it carries on, up the chain. */
@@ -384,15 +376,15 @@ export const createGoalConflicts = (o: Options): GoalConflicts => {
   };
 };
 
-/** The rows `doneId` finishing frees: blocked, waiting on it or on the task it carries on, and no other predecessor still failed or held today —
- *  but one only a shared file made it wait on, which holds nothing once stopped (S264, `sharesStalled`). */
+/** The rows `doneId` finishing frees: blocked, waiting on it or on the task it carries on, and no other predecessor still
+ *  holding it (`heldBy`) — but one only a shared file made it wait on, which holds nothing once stopped (S264, `sharesStalled`). */
 export const unblockable = (rows: readonly TaskRow[], doneId: string, stateOf: (row: TaskRow) => string): readonly TaskRow[] => {
   const byId = new Map(rows.map((r) => [r.id, r] as const));
-  const failed = (id: string): boolean => {
+  const holds = (id: string): boolean => {
     const row = byId.get(id);
-    return row === undefined || FAILED_STATES.has(stateOf(row)) || heldToday(row, stateOf);
+    return row === undefined || heldBy([row], stateOf).length > 0;
   };
-  return rows.filter((r) => r.state === 'blocked' && waitsThrough(rows, idsOf(r.dependsOn)).includes(doneId) && !resultsOf(rows, r).some(failed));
+  return rows.filter((r) => r.state === 'blocked' && waitsThrough(rows, idsOf(r.dependsOn)).includes(doneId) && !resultsOf(rows, r).some(holds));
 };
 
 type Unblock = {

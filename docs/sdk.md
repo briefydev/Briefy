@@ -9,7 +9,7 @@ Three ways in, simplest first:
 | Way | For | How |
 |---|---|---|
 | `briefy say "<line>" --wait --json` | a script, a CI step, a skill | one shell line; the JSON answer is `{text, task, status, branch, sha}` — and `tasks` where it waits on several ([how it ends](#how-briefy-say-ends)) |
-| `briefy mcp` | an agent that speaks MCP | tools `say`, `wait`, `board` on stdio, whatever the own-calls setting; started by Briefy as a chat turn's bridge (with that turn's private owner file), that turn's own registry and permissions instead (see `skills/INSTALL_FOR_AGENTS.md`) |
+| `briefy mcp` | an agent that speaks MCP | tools `say`, `wait`, `board` on stdio; started by Briefy as a chat turn's bridge (with that turn's private owner file), that turn's own registry and permissions instead (see `skills/INSTALL_FOR_AGENTS.md`) |
 | the socket (this page) | a tool of your own | every method below, and every event as it happens |
 
 Two checks hold this page to the code, each with a gap. The method tables (`src/harness/handlers.test.ts`) leave out
@@ -174,7 +174,7 @@ Params are JSON objects; `?` marks one you may leave out. A method that names a 
 
 | Method | Params | What it does |
 |---|---|---|
-| `status` | — | the daemon as it stands: its build, the front model, whether a turn runs, the cards waiting (`pending`), the lines waiting for the conversation's turn (`waiting`), quota, the theme, the dial, the paired browser |
+| `status` | — | the daemon as it stands: its build, the front model, whether a turn runs, the cards waiting (`pending`), the lines waiting for the conversation's turn (`waiting`), quota, the theme, the dial, the paired browser, where an update stands (`update`) |
 | `turn.run` | `input`, `kind?` (`task`), `door?` (`here`, `remote`), `ref?`, `toolOwner?` | Returns the reply in `text` and any task IDs in `filed` — and in `tasks` those a wait is on, where they are several. A named request that starts planning before it files a task also returns its `goal` ID. `kind: task` files the line as work. `door: remote` accepts the commands available on a phone and refuses shell commands starting with `!`. `toolOwner` binds the initiating client's MCP bridge as described under `front.tools`. |
 | `turn.steer` | `input` | a line for the answer running now, taken into it where the front's path can (`turn.steered` says where it went in); answers `true` when taken, `false` when it waits for the next turn |
 | `turn.join` | `ref` | the answer of the line sent under that `ref` (`turn.run`'s `ref?`), waited on while it still runs: a socket that closed mid-line comes back for it and never sends the line again. A `ref` is kept in the store past a restart (`briefy say --request-id`): the same `ref` again on `turn.run` or `turn.join` answers the first answer, on other words it is refused, and a line a stopped daemon took and never answered is refused with where to look; refused when no daemon ever took the ref |
@@ -182,7 +182,7 @@ Params are JSON objects; `?` marks one you may leave out. A method that names a 
 | `study.get` | `days?` | `/study`'s numbers as data, versioned: `{version: 1, repo, window: {from, to, days}, delivery, slots}` over the last `days` (1 to 30, default 7). `delivery` is this repo's pieces filed in the window — `filed`, `landed`, `open`, `dropped` — with `lead` (`medianMs`, `p90Ms`, `over`) and `touches` (`median`, `p90`, `untouched`, `total`, `byMachine`, `over`); `slots` is every repo's slot time (`slotMs`, `freeMs`, `waitedMs`, and the gaps it could not count: `downMs`, `unknownMs`, `noCapMs`). A number that cannot be counted is `{unavailable: why}`, never 0 |
 | `action.list` | `limit?`, `after?` | this repo's named lines as `action.get` rows, newest first: `{rows, next}`, at most `limit` (1 to 200, default 20) after the line `after` names, `next` the `after` of the page that follows (`null` on the last); `{rows: [], next: null}` when there are none |
 | `turn.cancel` | `turnId` | stops that turn (its `turn.started` names it) while it is still the one running; answers `false` for one that ended or another begun since. A stop that names no turn is refused, `upgrade required`, and stops nothing |
-| `front.tools` | `action: list`, optional `owner`, or `action: call`, `owner`, `turn`, `name`, `input` | behind this folder's `ownCalls` switch: lists the existing tools; only the capability supplied by the initiating client as `turn.run`'s `toolOwner` (32+ unpredictable characters) reveals its active turn token or permits a call. The stdio bridge reads that capability from the private file named by `BRIEFY_TOOL_OWNER_FILE` (outside worker jails' reach); the capability stays out of command lines and process environments. It reads its current turn for each call; other clients, ended turns and other folders are refused. Arguments reach the chat tool's own validator unchanged. Cards remain the person's to answer |
+| `front.tools` | `action: list`, optional `owner`, or `action: call`, `owner`, `turn`, `name`, `input` | lists the existing tools; only the capability supplied by the initiating client as `turn.run`'s `toolOwner` (32+ unpredictable characters) reveals its active turn token or permits a call. The stdio bridge reads that capability from the private file named by `BRIEFY_TOOL_OWNER_FILE` (outside worker jails' reach); the capability stays out of command lines and process environments. It reads its current turn for each call; other clients, ended turns and other folders are refused. Arguments reach the chat tool's own validator unchanged. Cards remain the person's to answer |
 | `daemon.update` | optional `ifNoCard: true` | a newer Briefy is installed: the daemon pauses implementation tasks at their next checkpoint and restarts once they have, or after 2 minutes, when one still working is cut where it stands; an agent in a room does not hold it by default. Running investigations, reviews, chat requests (including `/pr` films) and accepted commands such as `/merge` finish before it restarts, even past those 2 minutes. Paused tasks go on by themselves after, and a room comes back on its session. With `ifNoCard` (`briefy restart --if-no-card`, the merge queue's after a landing) nothing is asked while a card is up that a restart would lose: it answers `not now — a card waits on you, and a restart would close it: "<card>"` |
 | `client.frame` | `{folder, theme, depth, grid}` | keeps the last drawn screen for the next local open; bounded cells only, no links or pictures; a preview, replaced by live state |
 | `draft.begun` | — | a line was begun in an empty composer: an agent is warmed for the task it may file (none is held at boot); warming one already up does nothing |
@@ -211,7 +211,6 @@ Params are JSON objects; `?` marks one you may leave out. A method that names a 
 | `prs.list` | — | the pull requests this repo's work opened: `workId`, `number`, `url`, `state` |
 | `goals.list` | — | all planned work and its state |
 | `goal.status` | `goalId` | Returns `{id, state, text, branch, card}` for a goal in the attached folder, or `null` when it is absent there. A completed browser goal returns the saved browser answer in `text` and an empty `branch`. While the goal is active, `card` holds an open question for that goal or one of its tasks, or `null`. |
-| `goal.plan` | `line` | plans work into tasks and shows the plan before anything runs |
 | `goal.recheck` | `goalId` | runs failed work's own checks again on its branch, keeping its tasks as they are |
 | `plan.file` | — | the plan document waiting for you |
 | `task.tell` | `taskId`, `text` | words to a running task; it reads them at its next checkpoint |
@@ -316,9 +315,9 @@ project, path or id.
 
 Every event has `type`, `seq` and `at`, and `repo` unless it is the daemon's own. Grouped by what they are about:
 
-- **The conversation:** `turn.started`, `turn.delta`, `turn.done` (never after silence: a chat turn whose answer had no words,
-  its tool rounds spent or not, or any turn out of rounds with calls still asked for, says in a last `turn.delta` what
-  it ran and what is left; an event's or a task's empty answer stays empty, for its caller to say), `turn.error`, `turn.retry`, `turn.doing` (what the
+- **The conversation:** `turn.started`, `turn.delta`, `turn.done` (never after silence: a chat turn whose answer had no words
+  says in a last `turn.delta` what it ran and that the answer is left; no count of tool rounds ends a turn, only its
+  request's money allowance; an event's or a task's empty answer stays empty, for its caller to say), `turn.error`, `turn.retry`, `turn.doing` (what the
   front's model says it is doing — its preamble, a reasoning title — the status row's words, live only, never stored),
   `turn.thinking` (the front's model thinking, where its vendor says so: a stretch opening, its running `tokens`
   estimate, its end as `ended` — the status row's, live only, never stored), `turn.calling` (the call the front's model
@@ -332,10 +331,9 @@ Every event has `type`, `seq` and `at`, and `repo` unless it is the daemon's own
   with an undo snapshot instead of a card: `id`, `command`, `root`, and `changed`, how many entries differ), `chat.unran` (`^Z` put the project back), `chat.judged` (the judge read a shell line before its card, on the person's own line at auto-edits and above: the typed `line`, `command`, the `door` that answered (`sealed` or `cli`), `verdict` (`ordinary` ran it with no card, in the desk jail or, for a media viewer's AppleScript, with none), `why` the card would have shown in Briefy's own words, `ran`, `error` behind an unknown, and `spent`, the judge's tokens and `ms` where its call on the person's own CLI said them), `line.undone` (`^Z` took back a line
   you sent: `line`, its key, and `tasks`, the tasks it filed, stopped, and `folder` where it took a safety net back; no later `^Z` restarts them), `chat.cleared` (the folder's conversation
   starts again here — `/clear`, or the folder leaving the sidebar; replays and the front read from it, nothing is
-  deleted), `chat.restored` (`^Z` after leaving: it reads from `from` again), `ledger.noted` (a decision, commitment or fact
-  the conversation's ledger kept, in the owner's `words`, with its `turn` and where it came `from`), `ledger.marked` (a
-  ledger item's `status` changed: done, dropped, struck, or superseded `by` a later one), `front.selected`, `front.restarted`, `front.suggested` (the guess at the developer's next line, drawn
-  dim in an empty composer under the answer to its `turnId`; `sure` when it passed the gate), `models.discovered`,
+  deleted), `chat.restored` (`^Z` after leaving: it reads from `from` again), `ledger.noted` and `ledger.marked` (the
+  chat's old ledger: found only in stores written before 2026-12-13, never emitted now), `front.selected`, `front.restarted`, `front.suggested` (the chat model's own guess at the developer's next line, drawn
+  dim in an empty composer under the answer to its `turnId`), `models.discovered`,
   `theme.changed`, `profile.changed`, `shadow.changed`, `shadow.compared`, `settings.changed` (a setting moved: each client reads its own values again),
   `tour.step` (a dry-run caption, stage `n` of `of` — or, with `of` 0, a one-time tip, with `taskId` where it is about one task).
 - **Cards:** `question.asked` (with `callId` where the card asks leave for one of the front's calls: that call's row
@@ -349,7 +347,7 @@ Every event has `type`, `seq` and `at`, and `repo` unless it is the daemon's own
   `task.change-unavailable` (`taskId` and `detail`: why change totals could not be read; kept on the task's trace while the last known totals stay),
   `task.dismissed`, `task.row` (a row as it now stands, or null once removed; live only, and only to a connection whose `hello` says `rows`), `task.renamed` (your name for a worker; empty is its number again), `task.landing` (its branch and the branch it lands on, as it opens and whenever either changes), `task.alert` (kind `ceiling` is a worker handed over at its context ceiling: its row and the trace say it, the chat does not; kind `shadow-held` is finished work full-auto, not switched on, holds for your `/merge`: said on its row alone, never in the chat; kind `skipped` is a new site whose card nobody answered in 3 minutes while it was shown: the worker went on without it, and the task's next resume asks again; a wait's alert carries `wait`, its kind — `capacity`, `quota`, `vendor` (a running task waiting for its model, named in `on`, to answer), `dependency`, `card`, `evidence`, `held` — and the event that lifts it (`clock` where time ends it, as for `quota` and `vendor`), and a board row carries the same `wait` while it waits, a running one included), `wip.changed`, `review.priced`, `pr.reviewed`, `feedback.proposed`, `feedback.withdrawn` (a proposal taken back unanswered: it came from Briefy's own commit, not your correction), `room.away`,
   `room.state`, `room.input`, `room.round`, `room.race`.
-- **Planned work:** `goal.planning` (its planner at work: once as it starts and once a step, until its plan), `goal.planned`, `goal.approved` (with its immutable accepted-parts receipt for new work), `goal.parts-recorded` (a retained continuation or added requirement),
+- **Planned work:** `goal.planning` (the old planner at work: found only in stores written before 2026-12-13, never emitted now), `goal.planned`, `goal.approved` (with its immutable accepted-parts receipt for new work), `goal.parts-recorded` (a retained continuation or added requirement),
   `goal.resumed` (`goalId`: work waiting on a stopped or paused task carries on after a task it names resumes, is
   stopped for good or merges, or another task joins; the original `goal.approved` and its task list stay, including on
   reconnect), `goal.dropped`, `goal.landed`, `goal.checking` (its work all landed, its
@@ -379,7 +377,8 @@ Every event has `type`, `seq` and `at`, and `repo` unless it is the daemon's own
   files copied into a project Briefy made, with no card — `folder`, the `commit` that keeps them, each copy's `at`,
   `source` and `bytes` in `files`, and the `line` (its `id` and `text`, as on `task.created`), by which `^Z` on the line takes back the copies still as they were copied),
   `repo.joined`, `repo.left`, `repo.renewed`,
-  `browser.changed`, `browser.recorded`, `login.kept`, `login.forgotten`, `login.lapsed`, `relay.changed`,
+  `browser.changed`, `update.changed` (where this copy's update stands, as `status` says it in `update`: `shown` is
+  `out`, `getting`, `restart`, `updated` or `failed` with its `version` and `how`, or null), `browser.recorded`, `login.kept`, `login.forgotten`, `login.lapsed`, `relay.changed`,
   `store.degraded`, `daemon.up` (the daemon is up, as it has been `since` its process started: at boot and every ten
   minutes, kept and never replayed, so a gap between one life's last mark and the next one's start reads as down).
   A stop you asked for is no event: it is the stop record in the home (the file `<home>/daemon.stopped`), there from

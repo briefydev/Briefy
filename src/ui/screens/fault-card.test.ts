@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { cardWords, faultCard, faultRows } from './fault-card.js';
 import { widthOf, type Cell } from '../paint/model.js';
 import { taskFailed } from '../../harness/fault.js';
+import { tryAgain } from '../../core/fault.js';
 
 const text = (row: readonly Cell[]): string => row.map((cell) => cell.text).join('');
 const wide = (row: readonly Cell[]): number => row.reduce((n, cell) => n + widthOf(cell.text), 0);
@@ -26,9 +27,10 @@ describe('an error on glass (task row 117)', () => {
       const card = faultCard(PUSH, 100, o);
       expect([card[0], card.at(-1)].map((r) => r?.map((cell) => cell.ink))).toEqual([['blushed'], ['blushed']]);
     }
-    // The body is the failure's glass, the rim is its last cell, and the one red thing is the mark.
+    // The body keeps the pane's ground (2026-12-11: a fill of its own stopped half a cell inside the line on all four
+    // sides), the rim is its last cell, and the one red thing is the mark.
     const title = rows[1] ?? [];
-    expect(title.some((cell) => cell.surface === 'blush')).toBe(true);
+    expect(rows.filter((r) => r.some((cell) => cell.surface !== undefined))).toEqual([]);
     expect(title.at(-1)).toMatchObject({ text: '│', ink: 'blushed' });
     expect(title.find((cell) => cell.text === '✕')?.ink).toBe('fail');
     // What you type is in the accent, without its backticks.
@@ -99,44 +101,51 @@ describe('an error on glass (task row 117)', () => {
 
 // Design task #286, slice 3 (the owner, 2026-10-15): a failed task says the same thing everywhere, in the card's words.
 describe('a failed task, in the one set of words', () => {
-  const VENDOR = `Codex Exec exited with code 1: Reading prompt from stdin...\n${Array.from({ length: 12 }, (_, i) => `stderr line ${String(i + 1)}`).join('\n')}`;
+  const LINES = Array.from({ length: 12 }, (_, i) => `stderr line ${String(i + 1)}`);
+  const VENDOR = `Codex Exec exited with code 1: Reading prompt from stdin...\n${LINES.join('\n')}`;
+  /** …and what the Codex worker says of it where it catches it (`workers/codex.ts`): its program's own first lines. */
+  const fault = tryAgain('Codex stopped', ['Its program quit with code 1:', ...LINES].join('\n'));
   const said = (rows: readonly (readonly Cell[])[]): readonly string[] => rows.map((r) => text(r).replace(/^│|│$/gu, '').trim());
 
   it('says the mark and what failed, why from the failing checks, and the step with what you type in the accent', () => {
     const rows = faultCard(taskFailed('7', 'verifier: npm test, lint failed'), 80);
     expect(said(rows).slice(1, -1)).toEqual(['✕  #7 failed', 'The work didn’t pass its checks. Npm test, lint failed.', '→ /report 7 says what failed']);
     expect(rows[3]?.find((cell) => cell.text === '/report 7')?.ink).toBe('accent');
-    const resumed = faultCard(taskFailed('3', VENDOR), 80);
+    const resumed = faultCard('it stopped — /resume 3, or /switch 3 to another model', 80);
     expect(['/resume 3', '/switch 3'].map((typed) => resumed.flat().find((cell) => cell.text === typed)?.ink)).toEqual(['accent', 'accent']);
+    // A maker's "send it again", on a task's card, is the task's own `/resume`, in the accent.
+    const quit = faultCard(taskFailed('3', VENDOR), 80, { fault });
+    expect(said(quit).at(-2)).toBe('→ /resume 3 takes it up again');
+    expect(quit.flat().find((cell) => cell.text === '/resume 3')?.ink).toBe('accent');
     // A kept line's id, `m2` (walk 6), is part of what you type.
     expect(faultCard('your rule says merge into staging — make it, or /forget m2', 80).flat().find((cell) => cell.text === '/forget m2')?.ink).toBe('accent');
   });
 
   it('says why in the program’s own first lines, and folds the rest behind `+N ▸` — every line where there is no fold to press', () => {
-    const chat = faultCard(taskFailed('3', VENDOR), 80);
+    const chat = faultCard(taskFailed('3', VENDOR), 80, { fault });
     expect(said(chat).slice(1, 4)).toEqual(['✕  #3 failed', 'Codex stopped. Its program quit with code 1:', 'stderr line 1']);
     const fold = chat.find((r) => r.some((cell) => cell.text === '▸')) ?? [];
     expect(fold.filter((cell) => cell.text.trim() !== '' && cell.ink !== 'blushed').map((cell) => [cell.text, cell.ink])).toEqual([['+6 ', 't4'], ['▸', 't3']]);
-    expect(said(faultCard(taskFailed('3', VENDOR), 80, { corner: true })).slice(2, 4)).toEqual(['Codex stopped. Its program quit with code 1:', '+12 ▸']);
-    const whole = said(faultCard(taskFailed('3', VENDOR), 80, { whole: true }));
+    expect(said(faultCard(taskFailed('3', VENDOR), 80, { corner: true, fault })).slice(2, 4)).toEqual(['Codex stopped. Its program quit with code 1:', '+12 ▸']);
+    const whole = said(faultCard(taskFailed('3', VENDOR), 80, { whole: true, fault }));
     expect(whole).toContain('stderr line 12');
     expect(whole.join('\n')).not.toMatch(/▸|…/u);
   });
 
   it('opens and shuts its `+N ▸` with one press: every row of a card that folds is the fold’s hit, open or shut', () => {
-    const fold = { id: 'fault:4', open: false };
+    const fold = { id: 'fault:4', open: false, fault };
     const shut = faultRows(taskFailed('3', VENDOR), 80, fold);
     expect(shut.map((r) => r.hit)).toEqual(shut.map(() => ({ kind: 'call', id: 'fault:4', open: false })));
     expect(said(shut.map((r) => r.cells))).toContain('+6 ▸');
     const open = faultRows(taskFailed('3', VENDOR), 80, { ...fold, open: true });
-    expect(said(open.map((r) => r.cells))).toEqual(said(faultCard(taskFailed('3', VENDOR), 80, { whole: true })));
+    expect(said(open.map((r) => r.cells))).toEqual(said(faultCard(taskFailed('3', VENDOR), 80, { whole: true, fault })));
     expect(new Set(open.map((r) => JSON.stringify(r.hit)))).toEqual(new Set([JSON.stringify({ kind: 'call', id: 'fault:4', open: true })]));
     // A card that folds nothing has nothing to press.
-    expect(faultRows(taskFailed('7', 'verifier: npm test failed'), 80, fold).every((r) => r.hit === undefined)).toBe(true);
+    expect(faultRows(taskFailed('7', 'verifier: npm test failed'), 80, { id: 'fault:4', open: false }).every((r) => r.hit === undefined)).toBe(true);
   });
 
   it('keeps a failed task’s `#N` on its title a press on that task, beside the fold’s press on the other rows', () => {
-    const rows = faultRows(taskFailed('3', VENDOR), 80, { id: 'fault:4', open: false, task: '3' });
+    const rows = faultRows(taskFailed('3', VENDOR), 80, { id: 'fault:4', open: false, task: '3', fault });
     const title = rows.findIndex((r) => text(r.cells).includes('#3 failed'));
     const at = text(rows[title]?.cells ?? []).indexOf('#3');
     expect(rows[title]?.hit).toEqual({ kind: 'task', id: '3', span: { from: at, to: at + 2 } });
@@ -144,6 +153,14 @@ describe('a failed task, in the one set of words', () => {
     // A card that folds nothing still opens its task; a task named in its words is not its title.
     const short = faultRows(taskFailed('7', 'verifier: npm test failed, see #12'), 80, { id: 'fault:4', open: false, task: '7' });
     expect(short.flatMap((r) => (r.hit === undefined ? [] : [r.hit]))).toEqual([{ kind: 'task', id: '7', span: { from: 6, to: 8 } }]);
+  });
+
+  // The plan's wave 6: words that came with no fault are drawn as they came, the head and then the rest.
+  it('draws words that came with no fault as they came, and a card’s words are its maker’s', () => {
+    const asCame = said(faultCard(taskFailed('3', VENDOR), 80, { whole: true }));
+    expect(asCame[1]).toBe('✕  #3 failed');
+    expect(asCame.slice(2, -1).join(' ')).toBe(`Codex Exec exited with code 1. Reading prompt from stdin... ${LINES.join(' ')}.`);
+    expect(cardWords(taskFailed('3', VENDOR), fault)).toBe('✕ #3 failed Codex stopped. Its program quit with code 1:');
   });
 
   it('draws a failure that said nothing as a titled card, never a blank on glass', () => {

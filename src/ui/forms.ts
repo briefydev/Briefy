@@ -20,6 +20,7 @@ import { blockingOf, mustFixLine } from '../harness/severity.js';
 import { IMPORTED } from '../memory/keep.js';
 import { memoryRef, writtenLine } from '../memory/rules.js';
 import { faultOf, taskFailed } from '../harness/fault.js';
+import { withFault } from '../core/fault.js';
 import { headlineOf } from '../workers/report.js';
 import { planBackSaid } from '../providers/keys.js';
 import { isSaved, madeNews, type Saved } from '../core/made.js';
@@ -35,7 +36,7 @@ const OPEN_QUESTIONS = 'open questions';
 /** A pair's drawn words are each one line (`markdown.ts flat`): they wrap to the pane, never cut at a count, so a
  *  worker's multi-line summary, a goal's reason or a heredoc's command reaches the row as words, never as a raw `\n`
  *  inside a cell. `why` is the trace's and the card's, and keeps its lines. */
-const pair = (o: { readonly key?: string; readonly ink?: Pair['ink']; readonly verb: string; readonly subject: string; readonly fact?: string; readonly result?: string; readonly right?: string; readonly why?: string; readonly task?: string; readonly live?: Pair['live'] }): Pair => ({
+const pair = (o: { readonly key?: string; readonly ink?: Pair['ink']; readonly verb: string; readonly subject: string; readonly fact?: string; readonly result?: string; readonly right?: string; readonly why?: string; readonly fault?: Pair['fault']; readonly task?: string; readonly live?: Pair['live'] }): Pair => ({
   kind: 'pair',
   key: o.key ?? `${o.verb} ${o.subject}`,
   ink: o.ink ?? 'accent',
@@ -45,6 +46,7 @@ const pair = (o: { readonly key?: string; readonly ink?: Pair['ink']; readonly v
   result: flat(o.result ?? ''),
   right: flat(o.right ?? ''),
   ...(o.why === undefined ? {} : { why: o.why }),
+  ...withFault(o.fault),
   ...(o.task === undefined || o.task === '' ? {} : { task: o.task }),
   ...(o.live === undefined ? {} : { live: o.live }),
 });
@@ -194,18 +196,16 @@ const misfiled = (e: Extract<Stamped, { type: 'task.alert' }>): Pair => {
   return pair({ key: `misfiled:${e.taskId}`, ink: 'fail', verb: `#${e.taskId}`, task: e.taskId, subject: why, result: outcome });
 };
 
-/** An alert the supervisor *acted* on: it rotated the worker and the task carried on. Both were invisible —
+/** An alert the supervisor *acted* on: it rotated the worker and the task carried on. It was invisible —
  *  a rotation writes no `task.failed`, so the only trace was the row's `lastAction`, which the worker's next
  *  tool call overwrites (`legs.ts` writes the tool name there) and `task.failed` blanks. So the room never said
- *  that a session was replaced for agreeing rather than thinking, or that the model under a task had changed.
+ *  that the model under a task had changed.
  *  A thing the supervisor does to your work is said where you are looking; a thing that merely *is* stays on
  *  the row. That is the line — not "every alert is noise" (R20 review) and not "draw them all". */
 /** `rotate` joined them (§27 P8): a worker changed under your task for a reason you would act on — the verifier
  *  would not take a lighter worker's report (`relight.ts`), or a worker rotated off its task may still be running
- *  (`pool.ts`). The detail — which session replaced which — stays on `worker.rotated`, which the room does not draw.
- *  **`ceiling` is not here** (design 286, UI slice 1): a hand-over at the context ceiling (`watch.ts`) is the
- *  supervisor's housekeeping, said on the task row and in the trace; context is the status bar's, never the chat's. */
-const ACTED: ReadonlySet<string> = new Set(['trajectory', 'model-mismatch', 'rotate', 'granted']);
+ *  (`pool.ts`). The detail — which session replaced which — stays on `worker.rotated`, which the room does not draw. */
+const ACTED: ReadonlySet<string> = new Set(['model-mismatch', 'rotate', 'granted']);
 
 /** What briefy **decided**, rather than what stopped: the three above, what it read the checks contract as
  *  (`declared`) and the hold it chose (`no-take`). All of them draw, and all of them draw in accent — red is for
@@ -253,11 +253,11 @@ const answered = (e: Extract<Stamped, { type: 'task.answered' }>): Pair | null =
 const failedPair = (e: Extract<Stamped, { type: 'task.failed' }>): Pair => {
   const by = stoppedBy(e.message);
   if (by !== null) return pair({ key: `done:${e.taskId}`, verb: `#${e.taskId}`, task: e.taskId, subject: 'stopped', result: by });
-  return pair({ key: `done:${e.taskId}`, ink: 'fail', verb: `#${e.taskId}`, task: e.taskId, subject: 'failed', result: faultOf(e.message).what, why: taskFailed(e.taskId, e.message) });
+  return pair({ key: `done:${e.taskId}`, ink: 'fail', verb: `#${e.taskId}`, task: e.taskId, subject: 'failed', result: faultOf(e.message, e.fault).what, why: taskFailed(e.taskId, e.message), fault: e.fault });
 };
 
 const accepted = (e: Extract<Stamped, { type: 'task.review-accepted' }>): Pair =>
-  pair({ key: `accepted:${e.taskId}:${e.upTo}`, verb: 'owner accepted', subject: `#${e.taskId}`, task: e.taskId, result: `${mustFixLine(e.findings.length)} remain open in follow-up tasks ${e.followups}` });
+  pair({ key: `accepted:${e.taskId}:${e.upTo}`, verb: e.noted === undefined ? 'owner accepted' : 'review noted', subject: `#${e.taskId}`, task: e.taskId, result: e.noted ?? `${mustFixLine(e.findings.length)} remain open in follow-up tasks ${e.followups}` });
 type TaskEvent = Extract<Stamped, { type: 'task.done' | 'task.failed' | 'task.paused' | 'task.merged' | 'task.reviewed' | 'task.alert' | 'task.answered' | 'review.priced' }>;
 const TASK_TYPES: ReadonlySet<string> = new Set(['task.done', 'task.failed', 'task.paused', 'task.merged', 'task.reviewed', 'task.alert', 'task.answered', 'review.priced']);
 const isTaskEvent = (e: Stamped): e is TaskEvent => TASK_TYPES.has(e.type);

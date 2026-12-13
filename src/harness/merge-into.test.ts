@@ -28,7 +28,6 @@ import { unjailed } from '../workers/jail.js';
 import { emptyReport } from '../workers/report.js';
 import { answerRunner, fakeCompletionTree } from './model-fixture.js';
 import { mergeWait } from './merge-wait.js';
-import type { Once } from './planner.js';
 import * as landingPaths from './landing.js';
 import * as integration from './integrate.js';
 import * as results from './results.js';
@@ -36,7 +35,7 @@ import * as verification from './verify.js';
 import * as throwaway from './throwaway.js';
 import * as diffBase from './diff-base.js';
 import { evidenceBriefOf, toQueue } from './merge-queue.js';
-import { certifyCleanReview, cleanReviewRecord } from './review-fixture.js';
+import { cleanReviewRecord, recordCleanVerdict } from './review-fixture.js';
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
@@ -109,14 +108,13 @@ it('lets a goal queue evidence its line or one of its task briefs named, and not
   expect(evidenceBriefOf({ goalTasks: () => ok([]) }, { ...goal, kind: 'task' })).toBe('Ship the replacement.');
 });
 
-it('lets a goal with an owner-killed task be judged, reported as stopped by you, and eligible to merge', async () => {
+it('lets a goal with an owner-killed task finish, reported as stopped by you, and eligible to merge', async () => {
   const h = bootHarness();
   fakeCompletionTree();
   const owner = 'Ship the replacement implementation.\nDone when: the replacement works and all branch checks pass.';
-  const ask = vi.fn<Once>().mockResolvedValue(ok('{"verdict":"met","gap":"The replacement meets the full goal."}'));
   const realLanding = landingPaths.createLanding;
   vi.spyOn(landingPaths, 'createLanding').mockImplementation((o) => ({
-    ...realLanding(o), land: () => Promise.resolve(), docs: () => Promise.resolve(false),
+    ...realLanding(o), land: () => Promise.resolve(),
     notIntegrated: () => Promise.resolve([]), integratedIds: () => Promise.resolve(new Set(['2'])),
   }));
   vi.spyOn(integration, 'goalReport').mockImplementation((_goal, summary) => Promise.resolve(emptyReport({ summary })));
@@ -128,7 +126,6 @@ it('lets a goal with an owner-killed task be judged, reported as stopped by you,
   });
   const s = goalRunnerOn(h, {
     plan: '{"tasks":[{"line":"old implementation"},{"line":"replacement implementation"}]}', answer: 'y',
-    rungs: () => [{ name: 'scripted:judge', ask }],
   });
   const lease = {
     worker: { id: 'unused', capability: SCRIPTED, send: vi.fn<Worker['send']>(), interrupt: () => Promise.resolve(), close: () => Promise.resolve() },
@@ -137,7 +134,7 @@ it('lets a goal with an owner-killed task be judged, reported as stopped by you,
   } as const;
   const { runner, acquire } = answerRunner(h, lease);
   try {
-    s.goals.plan('Ship the replacement', owner);
+    s.goals.plan('Ship the replacement', undefined, owner);
     await vi.waitFor(() => { expect(s.started.map((r) => r.taskId)).toEqual(['1', '2']); });
     h.store.updateGoal('g1', { branch: 'goal/replacement', worktree: '/stand-in', base: 'base' });
     expect(runner.kill('1', '/kill')).toEqual(ok('task #1 was queued with no worker; it is stopped'));
@@ -152,13 +149,9 @@ it('lets a goal with an owner-killed task be judged, reported as stopped by you,
     expect(acquire).not.toHaveBeenCalled();
     reportDone(h, '2');
     await vi.waitFor(() => { expect(h.seen.find((e) => e.type === 'goal.done')).toMatchObject({ goalId: 'g1' }); });
-    expect(ask).toHaveBeenCalledTimes(1);
+    // No judge (wave 7): the goal finishes on its branch's own checks, run once on its final tree.
     expect(checks).toHaveBeenCalledTimes(1);
     expect(checks.mock.calls[0]?.[0].report.summary).toBe('#1 stopped by you while queued · #2 done: 2 landed');
-    expect(checks.mock.invocationCallOrder[0]).toBeLessThan(ask.mock.invocationCallOrder[0] ?? 0);
-    const prompt = ask.mock.calls[0]?.[0] ?? '';
-    // …with the goal branch's own checks, just run, as the goal's newest (g165 waited on a /recheck for them, 2026-10-27).
-    for (const words of [owner, 'Ship the replacement', '#1 stopped by you while queued', '#2 done: 2 landed', 'Goal branch checks, run on its final tree just now:\ntest ✓']) expect(prompt).toContain(words);
     const goal = goalIn(h.store, 'g1');
     expect(goal).toMatchObject({ state: 'done' });
     const report = results.reportOf(h.store, 'g1');
@@ -171,7 +164,9 @@ it('lets a goal with an owner-killed task be judged, reported as stopped by you,
     const row = { ...goal, kind: 'goal' as const };
     expect(mergeWait(h.store, row, {})).toBeNull();
     expect(mergeWait(h.store, row, { auto: true })).toBeNull();
-    expect(mergeWait(h.store, row, { reviewing: (id) => id === '2' })).toContain('task #2, which is still being reviewed');
+    // The owner's own /merge goes ahead while a review runs, said on its line; only an automatic merge waits for it.
+    expect(mergeWait(h.store, row, { reviewing: (id) => id === '2' })).toBeNull();
+    expect(mergeWait(h.store, row, { reviewing: (id) => id === '2', auto: true })).toContain('task #2, which is still being reviewed');
   } finally {
     s.goals.stop();
     vi.restoreAllMocks();
@@ -306,7 +301,7 @@ describe('the merge queue (root-fix step 1)', () => {
     unlinkSync(join(r.path, 'deleted.test.ts'));
     commitAll(r.path, 'change host suites');
     await advanceBranch({ path: r.path, repo: r.repo, branch: board(r.store, r.id)?.branch ?? '' });
-    await certifyCleanReview(cleanReviewRecord(r));
+    recordCleanVerdict(cleanReviewRecord(r));
     const main = tip(r.repo, 'main');
     const failure = ` FAIL  added.test.ts > first case 1\nAssertionError: expected 'received' to be 'expected'\n\n${'context\n'.repeat(100)} ❯ added.test.ts:4:21\n      4|   expect(answer).toBe('expected')\n       |                  ^\n- Expected\n+ Received\n`;
     const homes: string[] = [];
@@ -396,7 +391,7 @@ describe('the merge queue (root-fix step 1)', () => {
     commitAll(r.path, 'host suite');
     await advanceBranch({ path: r.path, repo: r.repo, branch: board(r.store, r.id)?.branch ?? '' });
     if (review === 'running') {
-      await certifyCleanReview(cleanReviewRecord(r));
+      recordCleanVerdict(cleanReviewRecord(r));
       const filed = r.store.addTask('read the change', 'review');
       if (!filed.ok) throw new Error('review not filed');
       r.store.updateTask(filed.value, { reviewOf: r.id, state: 'running' });

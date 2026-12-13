@@ -68,6 +68,28 @@ describe('the dial’s key and the crew’s counts', () => {
   });
 });
 
+// The update pill (the owner, 2026-12-11: Ghostty's, at the bottom right): the row's last word, a capsule on a ground
+// of its own, which a press runs `/update` from; given up after the spend and before the gauge.
+describe('the update pill', () => {
+  const OUT: StatusLine = { ...RUNNING, update: { kind: 'out', version: '0.2.0', how: '' } };
+  it('ends the row in the accent\'s capsule, and a press on it is the pill\'s', () => {
+    const bar = actionBar(OUT, WIDE);
+    const last = bar.cells.at(-1);
+    expect([last?.text, last?.surface, last?.ink]).toEqual([' ↑ 0.2.0 available ', 'spot', 'onaccent']);
+    expect(textOf(bar.cells)).toHaveLength(WIDE);
+    expect(bar.spans.filter((sp) => sp.item === 'update')).toEqual([{ item: 'update', from: WIDE - ' ↑ 0.2.0 available '.length, to: WIDE }]);
+    expect([actionBar({ ...OUT, update: { kind: 'getting', version: '0.2.0', how: '' } }, WIDE).cells.at(-1)?.surface, actionBar({ ...OUT, update: { kind: 'failed', version: '0.2.0', how: 'x' } }, WIDE).cells.at(-1)?.surface]).toEqual(['chip', 'warn']);
+  });
+  it('goes after the spend and before the gauge on a narrowing bar', () => {
+    const rows = Array.from({ length: WIDE - 20 }, (_, i) => at(OUT, WIDE - i)).map((t) => ({ spend: t.includes(OUT.spend), pill: t.includes('available'), gauge: t.includes('ctx') }));
+    expect(OUT.spend).not.toBe('');
+    expect(rows.filter((r) => r.spend && !r.pill)).toEqual([]);
+    expect(rows.filter((r) => r.pill && !r.gauge)).toEqual([]);
+    expect(rows.some((r) => r.pill && !r.spend) && rows.some((r) => r.gauge && !r.pill)).toBe(true);
+    expect(at(RUNNING, WIDE)).not.toContain('available');
+  });
+});
+
 // Task row 85: the hint wears the composer's shell ink while a `!` line is typed, and outlasts the parts a narrow bar
 // gives up first — over a pink composer it is the sentence that says why.
 describe('shell mode on the bar', () => {
@@ -282,6 +304,24 @@ describe('where the bar is drawn, and where the pointer finds it', () => {
     const row = rowsOf(canvas)[2] ?? '';
     expect(row).toContain('A card is waiting — Enter…');
     expect(row).not.toContain('Enter b');
+  });
+
+  // The owner's Ghostty (`window-padding-color = extend`) paints its margin with the edge row's grounds when every cell of
+  // that row has one: the filled pill on the screen's last row stood stretched down into it (2026-12-11).
+  it('draws the update pill with no ground of its own on the screen\'s last row, filled anywhere else', () => {
+    const pill: Strip = { ...strip, bar: actionBar({ ...RUNNING, update: { kind: 'updated', version: '0.2.0', how: '' } }, RECT.w - 4) };
+    const pillIn = (h: number): { readonly last: boolean; readonly surface: string | undefined; readonly ink: string | undefined } => {
+      const canvas = canvasOf(RECT.w, h, 'none');
+      drawComposer(canvas, pill, { x: 1, y: 0, w: RECT.w - 2, h });
+      const rows = canvas.rowsOut();
+      const at = rows.findIndex((r) => textOf(r.cells).includes('Updated to 0.2.0'));
+      const mark = rows[at]?.cells.find((cell) => cell.text.includes('✓'));
+      return { last: at === h - 1, surface: mark?.surface, ink: mark?.ink };
+    };
+    expect(pillIn(5)).toEqual({ last: false, surface: 'spot', ink: 'onaccent' });
+    const edge = pillIn(4);
+    expect([edge.last, edge.ink]).toEqual([true, 'accent']);
+    expect(edge.surface).not.toBe('spot');
   });
 
   /** A folded composer drawn into `h` rows inside a box, as the canvas's rows of text. */

@@ -147,18 +147,6 @@ describe('the pickers', () => {
 });
 
 describe('the three surfaces pass 4 built', () => {
-  const CHECKS = { path: '/r/.briefy.json', source: 'detected', note: 'detected test', declared: [], detected: [{ name: 'test', run: 'npm test' }], policy: 'balanced' };
-
-  it('opens the same write preview from the footer or key and waits for confirmation', async () => {
-    const preview = { valid: true, text: 'Write test: npm test to /r/.briefy.json and commit it.' };
-    const { byKey, byClick } = await bothWays({ answer: (m) => (m === 'checks.get' ? CHECKS : m === 'command.preview' ? preview : null), open: '/checks', key: 'w', word: 'declare what was detected' });
-
-    for (const m of [byKey, byClick]) expect(m.frame().join('\n')).toContain(preview.text);
-    confirmCommand(byKey, '/checks write');
-    confirmCommand(byClick, '/checks write', true);
-    expect(askedFor(byClick, 'turn.run')).toEqual(askedFor(byKey, 'turn.run'));
-  });
-
   it('walks the memory list to the row under the pointer, as the arrows do', async () => {
     const kept = [
       { id: 3, kind: 'rule', text: 'never use --no-verify', source: 't', provenance: 'user', expiresAt: null },
@@ -191,12 +179,13 @@ describe('the three surfaces pass 4 built', () => {
   });
 
   it('closes on a press outside, the way Esc closes it', async () => {
-    const m = mount({ answer: (x) => (x === 'checks.get' ? CHECKS : null) });
-    m.term.feed('/checks\r');
+    const kept = [{ id: 4, kind: 'project', text: 'the uploader is in src/upload.ts', source: 's', provenance: 'scan', expiresAt: null }];
+    const m = mount({ answer: (x) => (x === 'memory.list' ? kept : x === 'grants.list' ? [] : null) });
+    m.term.feed('/memory\r');
     await settle();
-    expect(m.frame().join('\n')).toContain('declared');
+    expect(m.frame().join('\n')).toContain('the uploader is in');
     click(m, 2, 42);
-    expect(m.frame().join('\n')).not.toContain('what briefy can see without being told');
+    expect(m.frame().join('\n')).not.toContain('the uploader is in');
   });
 });
 

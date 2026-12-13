@@ -1,7 +1,6 @@
 // The three surfaces a command opens (pass 4 §2), as models: what each draws, that it holds inside the box and
 // scrolls when it does not, and that every key it names comes from the one table that owns key spelling.
 import { describe, expect, it } from 'vitest';
-import { checksScreen } from './checks-screen.js';
 import { memoryScreen } from './memory-screen.js';
 import { reportScreen } from './report.js';
 import { barred, reading, screenOfView, aboutOf } from './opened.js';
@@ -10,7 +9,7 @@ import { modalRows } from './dialog-rows.js';
 import { KEY } from '../keys.js';
 import { GLYPHS, RIGHT } from './parts.js';
 import type { Row } from '../paint/model.js';
-import { CHECKS_DEMO as CHECKS, MEMORY_DEMO as MEMORY, REPORT_DEMO as REPORT } from './opened-demo.js';
+import { MEMORY_DEMO as MEMORY, REPORT_DEMO as REPORT } from './opened-demo.js';
 import { asStamped, type Stamped } from '../../core/events.js';
 import { THEMES, type Theme } from '../../core/theme.js';
 import { checksPane, selectedCheck, type ChecksPane } from './checks.js';
@@ -379,43 +378,9 @@ describe('the memory surface', () => {
 });
 
 
-describe('the checks surface', () => {
-  it('draws both halves, and says how many of the detected ones are not declared', () => {
-    const said = text(checksScreen(CHECKS).rows);
-    expect(said).toContain('npm test');
-    expect(said).toContain('npm run lint');
-    // The whole question `/checks` is asked: is the gate that judges my work the gate I think it is.
-    expect(said).toContain('1 not declared');
-  });
-
-  it('says so when the declaration already names everything briefy can see', () => {
-    expect(text(checksScreen({ ...CHECKS, detected: [{ name: 'test', run: 'npm test' }] }).rows)).toContain('all of it declared');
-  });
-
-  it('matches a declared check to a detected one by name, not by the command string', () => {
-    // The detector writes `npm run -s test` and a developer writes `npm test`. Comparing the strings told a repo
-    // that had declared its test that it had not (R27, on a real repo).
-    const real = checksScreen({ ...CHECKS, declared: [{ name: 'test', run: 'npm test' }], detected: [{ name: 'test', run: 'npm run -s test' }] });
-    expect(text(real.rows)).toContain('all of it declared');
-  });
-
-  it('names the file to edit when its one action cannot close the gap', () => {
-    expect(text(checksScreen(CHECKS).rows)).toContain('add these by hand');
-    // A declaration of none is briefy's to fill, so it never tells the developer to do it (row 15).
-    expect(text(checksScreen({ ...CHECKS, declared: [] }).rows)).toContain('the next task declares these');
-    // Nothing to add, nothing to say about how to add it.
-    expect(text(checksScreen({ ...CHECKS, detected: [{ name: 'test', run: 'npm test' }] }).rows)).not.toContain('by hand');
-  });
-
-  it('draws a malformed declaration as the one red thing on it', () => {
-    const bad = checksScreen({ ...CHECKS, source: 'malformed', note: "doesn't read as a checks list", declared: [] });
-    expect(bad.rows.some((r) => r.cells.some((c) => c.ink === 'fail'))).toBe(true);
-  });
-});
-
 describe('what the cockpit does with one', () => {
   it('draws every kind as a dialog that scrolls, titled', () => {
-    for (const view of [{ kind: 'report' as const, report: REPORT }, { kind: 'memory' as const, memory: MEMORY }, { kind: 'checks' as const, checks: CHECKS }]) {
+    for (const view of [{ kind: 'report' as const, report: REPORT }, { kind: 'memory' as const, memory: MEMORY }]) {
       const modal = eventModal(view, { wide: 76, scroll: 0 });
       expect(modal, view.kind).not.toBeNull();
       expect(modal?.scroll).toBe(0);
@@ -428,7 +393,7 @@ describe('what the cockpit does with one', () => {
   });
 
   it('opens on an empty view the moment the line is typed, so nothing waits on the socket', () => {
-    for (const kind of ['report', 'memory', 'checks'] as const) {
+    for (const kind of ['report', 'memory'] as const) {
       const view = reading(kind, '7');
       expect(screenOfView(view).rows.length).toBeGreaterThan(0);
       expect(eventModal(view, { wide: 76, scroll: 0 })).not.toBeNull();
@@ -444,12 +409,11 @@ describe('what the cockpit does with one', () => {
 
 describe('the keys they name', () => {
   it('are spelled from the one table that owns key spelling, never with a caret', () => {
-    for (const view of [{ kind: 'report' as const, report: REPORT }, { kind: 'memory' as const, memory: MEMORY }, { kind: 'checks' as const, checks: CHECKS }]) {
+    for (const view of [{ kind: 'report' as const, report: REPORT }, { kind: 'memory' as const, memory: MEMORY }]) {
       const said = text(screenOfView(view).rows);
       expect(said).not.toContain('^');
     }
     expect(KEY.forget).toBe('d');
     expect(KEY.why).toBe('w');
-    expect(KEY.write).toBe('w');
   });
 });

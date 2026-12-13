@@ -126,7 +126,7 @@ it.each(['settings', 'dial'] as const)('keeps %s choices and the full key legend
   const canvas = canvasOf(size.columns, size.rows, 'base');
   drawModal(canvas, modal, { held: { x: 0, y: 1, w: size.columns, h: 11 }, size: { cols: size.columns, rows: size.rows } });
   const drawn = canvas.rowsOut().map((row) => row.cells.map((cell) => cell.text).join('')).join('\n');
-  expect(drawn).toContain(id === 'settings' ? 'mode' : '4. plan');
+  expect(drawn).toContain(id === 'settings' ? 'Mode' : '4. plan');
   expect(drawn).toContain(id === 'settings' ? 'esc close' : 'esc keep current mode');
   if (id === 'settings') expect(drawn).toContain('? details');
 });
@@ -196,6 +196,15 @@ describe('a permission card — in the tray, its rim amber, the risk row, the co
     expect(cellOf(on, 'Yes, and remember this').ink).toBe('t2');
     expect(cellOf(on, '2. ').ink).toBe('t3');
     expect(cellOf(on, '↵ take it').ink).toBe('t3');
+  });
+
+  // Its own body (`raise`) stood half a cell inside every edge line and stopped a row above the line you answer on: a
+  // seam on all four sides (the owner, 2026-12-11). It keeps the dock's ground now, as the composer's glass does.
+  it('paints no ground of its own, from its rim down to the line you answer on', () => {
+    const d = trayOf(at(f(), WIDE));
+    const rows = screenOf(at(f(), WIDE)).rows.slice(d.y, d.line + 1);
+    expect(rows).toHaveLength(d.line + 1 - d.y);
+    expect(rows.filter((r) => r.cells.some((cell) => cell.surface === 'raise'))).toEqual([]);
   });
 
   it('at 120x40 with the bar on the second row, whose consequence is the quiet line under it', () => {
@@ -380,21 +389,21 @@ describe('the settings — one opened dialog: six tabs as chips, every value on 
     for (const size of [WIDE, NARROW]) {
       const x = at(f(), size);
       const d = boxOf(x);
-      expect(d.edge).toBe(edge(`settings · ${named(x)}`, d.w));
-      expect(d.rows.slice(0, 3)).toEqual(['  work   rules   models   connections   look   about', '', ` this project · ${named(x)}`]);
-      // The shared name column now fits "budget per planned work", three cells wider than the old longest label.
-      expect(d.rows[3]).toMatch(/^ ❯ mode {22}manual {3}auto-edits {3}full-auto {3}plan$/u);
-      const budget = boxOf(at(f({ row: 8 }), size)).rows.find((row) => row.includes('budget per planned work'));
-      expect(budget).toMatch(/^ ❯ budget per planned work {3}… +↵ change$/u);
+      expect(d.edge).toBe(edge(`Settings · ${named(x)} · changes save automatically`, d.w));
+      expect(d.rows.slice(0, 3)).toEqual(['  Work   Rules   Models   Connections   Look   About', '', ` This project · ${named(x)}`]);
+      // The shared name column fits the longest name and the • a value changed from its default wears after it.
+      expect(d.rows[3]).toMatch(/^ ❯ Mode • {20}manual {3}auto-edits {3}full-auto {3}plan$/u);
+      const budget = boxOf(at(f({ row: 10 }), size)).rows.find((row) => row.includes('Planned work budget'));
+      expect(budget).toMatch(/^ ❯ Planned work budget {7}… +↵ change$/u);
       expect(budget?.indexOf('…')).toBe(d.rows[3]?.indexOf('manual'));
       expect(d.rows.at(-1)).toBe(' ←→ change · ? details · ↑↓ move · tab next tab · / search · esc close');
     }
     // At 80x24 the list is windowed round the bar; at 120x40 the whole tab stands, both groups.
-    expect(boxOf(at(f(), WIDE)).rows).toContain(' every project');
+    expect(boxOf(at(f(), WIDE)).rows).toContain(' All projects');
   });
 
   it('wears one look for "you are here": the open tab and the value on the bar are the accent\'s fill, a value in force elsewhere green', () => {
-    expect(cellOf(at(f(), WIDE), ' work ')).toMatchObject({ ink: 'onaccent', surface: 'spot' });
+    expect(cellOf(at(f(), WIDE), ' Work ')).toMatchObject({ ink: 'onaccent', surface: 'spot' });
     expect(cellOf(at(f(), WIDE), ' auto-edits ')).toMatchObject({ ink: 'onaccent', surface: 'spot' });
     expect(cellOf(at(f({ row: 1 }), WIDE), ' auto-edits ')).toMatchObject({ ink: 'ok', paint: { bold: true } });
     expect(cellOf(at(f({ row: 1 }), WIDE), ' manual ').ink).toBe('t3');
@@ -406,15 +415,15 @@ describe('the settings — one opened dialog: six tabs as chips, every value on 
   });
 
   it('says under the list what the row the bar is on is for, and what the value in force means', () => {
-    const rows = boxOf(at(f({ row: 1 }), WIDE)).rows;
+    const rows = boxOf(at(f({ row: 2 }), WIDE)).rows;
     const rule = rows.findIndex((r) => r.includes('╌╌╌'));
-    expect(rows.slice(rule + 1, rule + 2)).toEqual([' How fast work goes here, and how much checking it buys.']);
+    expect(rows.slice(rule + 1, rule + 4)).toEqual([' How deeply the models reason and review. Higher uses more tokens.', ' Reading what is set…', ' Default: medium · applies to the next step and message']);
   });
 
   it('searches every tab, under the line it types into, the tab each row lives on said as its group', () => {
     const rows = boxOf(at(f({ search: 'rev' }), WIDE)).rows;
-    expect(rows.slice(2, 5)).toEqual([' ⌕ rev', '', ' work']);
-    expect(rows).toContain(' models');
+    expect(rows.slice(2, 5)).toEqual([' ⌕ rev', '', ' Work']);
+    expect(rows).toContain(' Models');
     expect(rows.at(-1)).toBe(' ←→ change · ↑↓ move · esc clear the search');
   });
 });
@@ -430,7 +439,7 @@ const aboveComposer = (f: FrameInput, o: { readonly x: number; readonly w: numbe
 };
 
 describe('the `/` menu — rows above the composer’s rule, a name column then the description, no title, no box', () => {
-  const popup = { kind: 'menu' as const, index: 0, items: [{ label: '/model', hint: '', help: 'which model is answering you, and which models tasks can run on', insert: '/model' }, ...slashItems('/diff'), { label: '/status', hint: '', help: 'the model answering you, the dial, what is running', insert: '/status' }] };
+  const popup = { kind: 'menu' as const, index: 0, items: [{ label: '/model', hint: '', help: 'Show the chat model and the models tasks can use', insert: '/model' }, ...slashItems('/diff'), { label: '/status', hint: '', help: 'Show work, model, mode and cost', insert: '/status' }] };
   const f = (): FrameInput => on({ popup });
 
   it.each(['clay', 'paper'] as const)('keeps every palette role readable in a narrow dock in %s', (theme) => {
@@ -452,9 +461,9 @@ describe('the `/` menu — rows above the composer’s rule, a name column then 
     // to the row with `…` — one row a command (task row 62; it wrapped to a second row before).
     expect(aboveComposer(at(f(), WIDE), { x: X, w: WIDE_W }).slice(-4)).toEqual(
       frame([
-        `  ${'/model'.padEnd(42)}which model is answering you, and which…`,
-        `  ${'/diff <id>'.padEnd(42)}what this work changed on its branch`,
-        `  ${'/status'.padEnd(42)}the model answering you, the dial, what is…`,
+        `  ${'/model'.padEnd(42)}Show the chat model and the models tasks can…`,
+        `  ${'/diff <id>'.padEnd(42)}Show what a task changed on its branch`,
+        `  ${'/status'.padEnd(42)}Show work, model, mode and cost`,
         ' ↵ open · ? full help · esc back',
       ]),
     );
@@ -467,9 +476,9 @@ describe('the `/` menu — rows above the composer’s rule, a name column then 
   it('at 80x24: the name column takes half the row at most, and a description is cut to the row with `…`', () => {
     expect(aboveComposer(at(f(), NARROW), { x: X, w: NARROW_W }).slice(-4)).toEqual(
       frame([
-        `  ${'/model'.padEnd(25)}which model is…`,
-        `  ${'/diff <id>'.padEnd(25)}what this work…`,
-        `  ${'/status'.padEnd(25)}the model answering…`,
+        `  ${'/model'.padEnd(25)}Show the chat model…`,
+        `  ${'/diff <id>'.padEnd(25)}Show what a task…`,
+        `  ${'/status'.padEnd(25)}Show work, model,…`,
         ' ↵ open · ? full help · esc back',
       ]),
     );

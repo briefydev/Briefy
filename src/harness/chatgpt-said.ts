@@ -15,8 +15,8 @@ const chatgptSaid = (p: { readonly signedIn: boolean; readonly email: string }):
     : 'Sealed ChatGPT plan: not signed in';
 
 /** Live role rows come from assignment, not another interpretation of saved choices. */
-export const chatgptLine = async (store: Pick<Store, 'doorOf' | 'hasDoor'>, rows: readonly RoleRow[], auth: AuthStatus, ownCalls = false): Promise<string> => {
+export const chatgptLine = async (store: Pick<Store, 'doorOf' | 'hasDoor'>, rows: readonly RoleRow[], auth: AuthStatus): Promise<string> => {
   const plan = planStatus(store);
-  const statuses = await roleLogins(rows, auth, { held: holdsPlan(store), signedIn: plan.signedIn }, ownCalls);
+  const statuses = await roleLogins(rows, auth, { held: holdsPlan(store), signedIn: plan.signedIn });
   return [chatgptSaid(plan), 'The sealed plan and the private-profile sign-in are separate.', ...statuses.map((s) => `${s.ready ? '✓' : '✗'} ${s.line}`)].join('\n');
 };

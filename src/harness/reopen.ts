@@ -7,10 +7,10 @@ import { taskStopRevision } from './task-stop.js';
 // an update (each merge-queue landing restarts the daemon, and `safe-update.ts` pauses every running task for it).
 //
 // The leading agent CLIs take a stopped conversation up again by its id (`--resume`), and so does a task here, where
-// the session is still its own and still fits. What reopening needs is kept on the task's row when a leg stops short
+// the session is still its own. What reopening needs is kept on the task's row when a leg stops short
 // of the task's end (`keptAt`), and the resume that follows takes it up (`reopenOf`) when the attempt is on the CLI that
-// wrote it, the checkout is the one it ran in, and its context is under the ceiling a rotation hands over at — a
-// rotation's fresh session is on purpose, and is kept. The vendor's adapter carries the transcript into the next
+// wrote it and the checkout is the one it ran in — a rotation's fresh session is on purpose, and is kept. A long
+// context is no reason to start fresh: the CLI compacts its own session. The vendor's adapter carries the transcript into the next
 // worker's own home (`session-carry.ts takenUp`). Anything else starts fresh from the checkpoint, as before; the start
 // says once which way it went.
 //
@@ -31,7 +31,7 @@ import type { Leased } from '../workers/pool.js';
 import { detectJailBackend } from '../workers/jail-backend.js';
 import { unfaithfulNotice } from '../workers/unfaithful.js';
 import type { Checkpoint } from '../workers/report.js';
-import { announce, ceilingOf, knownWindow, parseCheckpoint, pausedBy, pausedOutcome, requeue, waiting, type TaskRunnerOptions } from './legs.js';
+import { announce, parseCheckpoint, pausedBy, pausedOutcome, requeue, waiting, type TaskRunnerOptions } from './legs.js';
 import { unstartedFiled } from './fix-line.js';
 import { notResumed, resumableRow, startsFrom } from './goal-waits.js';
 import { answerStart } from './worker-answer.js';
@@ -203,7 +203,7 @@ const keptAt = (lease: Leased, row: TaskRow | undefined, why: string, basis?: Re
   const at = lease.worker.kept?.() ?? null;
   if (at === null) return null;
   const known = trustedBasis(basis) ?? previousBasis(lease, row, at);
-  const kept: Kept = { ...(known === undefined ? {} : { basis: known }), adapter: lease.adapter, model: lease.model, workerId: lease.worker.id, ...at, contextTokens: row?.contextTokens ?? 0, ceiling: ceilingOf(null, knownWindow(lease.worker.capability, lease.model)), why };
+  const kept: Kept = { ...(known === undefined ? {} : { basis: known }), adapter: lease.adapter, model: lease.model, workerId: lease.worker.id, ...at, why };
   return { reopen: JSON.stringify(kept) };
 };
 
@@ -233,12 +233,10 @@ export const leftKept = (store: Pick<Store, 'updateTask'>, lease: Leased | undef
 };
 
 type Rotating = { readonly rotating: boolean };
-/** Why the kept session is not taken up again, or null where it is: a rotation's checkpoint waits (its context was
- *  being handed over on purpose — `rotation.ts held`), its context is past that ceiling, or its checkout is not the
- *  task's one any more. */
+/** Why the kept session is not taken up again, or null where it is: a rotation's checkpoint waits (the task was being
+ *  handed over on purpose — `rotation.ts held`), or its checkout is not the task's one any more. */
 const notAgain = (kept: Kept, row: TaskRow, { rotating }: Rotating): string | null => {
   if (rotating) return 'its context was being handed to a new session';
-  if (kept.contextTokens > kept.ceiling) return `its context was ${String(kept.contextTokens)} tokens, past the ${String(kept.ceiling)} a rotation hands over at`;
   // That the checkout is still there is the pool's to know (`pool.ts checkoutFor`): a session is handed only to a worker in it.
   return kept.cwd === row.worktree ? null : 'its checkout is not the one it ran in';
 };

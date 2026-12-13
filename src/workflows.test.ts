@@ -409,7 +409,17 @@ jobs:
       expect(apt.length).toBeGreaterThan(0);
       for (const step of apt) expect(step).toMatch(/^(?: {8})?if: runner\.os == 'Linux'$/mu);
       const jail = apt.find((step) => step.includes('install -y bubblewrap')) ?? '';
-      expect(jail).toMatch(/sudo apt-get update\n\s+sudo apt-get install -y bubblewrap/u);
+      expect(jail).toContain('sudo apt-get install -y bubblewrap');
+    }
+  });
+
+  it('updates Ubuntu sources without depending on unrelated package servers', () => {
+    const { jobs } = jobsOf(text('ci.yml'));
+    for (const name of ['gates', 'near', 'tests', 'evals']) {
+      const body = jobs.get(name) ?? '';
+      const update = body.split('\n').find((line) => line.includes('sudo apt-get update'))?.trim();
+      expect(update, `${name}: update only Ubuntu's signed package sources`).toBe('sudo apt-get update -o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-');
+      expect(body.indexOf('sudo apt-get update')).toBeLessThan(body.indexOf('sudo apt-get install -y bubblewrap'));
     }
   });
 });

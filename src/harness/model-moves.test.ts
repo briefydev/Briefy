@@ -59,7 +59,7 @@ describe('the saved picks, moved', () => {
   // 2026-11-24: a folder that chose an installed CLI saves that CLI's own row, and its `cli` was read as a model's name.
   it('an installed CLI’s own row names no model, whichever CLI it is: it stays the pick beside a model named as a later `cli`', async () => {
     const found = (): string => '/installed/cli';
-    const rows = candidates(NOTHING_SIGNED_IN, { prefix: '', cwd: '/tmp', tools: [], dispatch: () => Promise.reject(new Error('not asked')), ownCalls: () => true, cliBin: found, planBin: found, acpBin: found }).map((c) => c.id);
+    const rows = candidates(NOTHING_SIGNED_IN, { prefix: '', cwd: '/tmp', tools: [], dispatch: () => Promise.reject(new Error('not asked')), cliBin: found, planBin: found, acpBin: found }).map((c) => c.id);
     expect(rows).toContain(OWN_CLI_CHAT);
     expect(rows.filter((id) => id.endsWith(':cli'))).toHaveLength(2);
     expect(rows.map((id) => [id, pickOf(id)])).toEqual(rows.map((id) => [id, null]));

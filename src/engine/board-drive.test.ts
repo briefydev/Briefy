@@ -671,7 +671,7 @@ describe('a board row’s menu, and the box before what cannot be undone', () =>
     rightClick(m, boardRowAt(m, '2'));
     clickOn(m, 'stop');
     let f = text(m);
-    expect(f).toContain('stop #2');
+    expect(f).toContain('Stop #2');
     expect(f).toContain('work since the last checkpoint is lost');
     expect(f).toContain('❯ 1. No, keep it');
     expect(f).toContain('2. Yes, stop it');
@@ -700,7 +700,7 @@ describe('a board row’s menu, and the box before what cannot be undone', () =>
     choose();
     expect(text(m)).toContain('Merge into your branch?');
     expect(text(m)).toContain('⏎ yes · esc no');
-    expect(text(m)).not.toContain('merge #1');
+    expect(text(m)).not.toContain('Merge #1');
     expect(askedFor(m, 'turn.run')).toEqual([]);
     click(m, 2, 2);
     expect(text(m)).not.toContain('Merge into');

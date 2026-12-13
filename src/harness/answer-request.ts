@@ -2,17 +2,16 @@
 import type { RequestIdentity } from '../memory/invocation-usage.js';
 import type { EventBus } from '../core/events.js';
 import { parseWorkerOutput } from '../workers/report.js';
-import type { Store, TaskRow } from '../memory/store.js';
+import { WORK_OVER, type Store, type TaskRow } from '../memory/store.js';
 import { LEFT_BEHIND, pendingJob } from '../memory/short-jobs.js';
 import { err, ok, type Result } from '../core/result.js';
 import { followRequest, kept } from './job-request.js';
 
 /** A request id rejoins that exact answer; a goal's boot finds its interrupted planner or judge automatically. */
 export type AnswerAt = { readonly parentRequest?: RequestIdentity; readonly goalAt?: number; readonly mode: 'investigate' | 'review'; readonly from?: string; readonly writers?: readonly string[]; readonly goalId?: string; readonly requestId?: string };
-const TERMINAL = new Set(['done', 'merged', 'failed', 'dropped']);
 const belongsTo = (row: TaskRow, at: AnswerAt): boolean =>
   row.operation === 'answer' && row.mode === at.mode && row.goalId === (at.goalId ?? null);
-const outstanding = (row: TaskRow): boolean => pendingJob(row) || !TERMINAL.has(row.state);
+const outstanding = (row: TaskRow): boolean => pendingJob(row) || !WORK_OVER.has(row.state);
 
 const followAnswer = (store: Store, root: TaskRow, at: AnswerAt): Result<TaskRow, string> => {
   const followed = followRequest(store, root, 'answer');

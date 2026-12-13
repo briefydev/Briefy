@@ -6,6 +6,7 @@ import type { FrameSince, FrameWire, ScreenView } from '../core/rpc.js';
 import type { Ground } from '../core/vt-talk.js';
 import type { EventBus, TestRun } from '../core/events.js';
 import type { Meter } from '../core/meter.js';
+import type { Fault } from '../core/fault.js';
 import type { Mode } from '../core/intent.js';
 import type { BrowserAccess } from './browser-tool.js';
 import type { Profile } from '../core/profile.js';
@@ -178,8 +179,12 @@ export const TESTED_ON: Readonly<Partial<Record<AdapterId, TestedOn>>> = {
   // 0.157.1's whole resume (`codex.ts`) through 0.166.0, proven 2026-11-18: owned commands stop; distinct usage
   // counts survive resume/recovery on 0.160.0 and 0.166.0 (#289). With the jail/proxy on, shell, patch, MCP, image
   // and live web (`webrun`) refusals hold; TTY input and native sub-agents stay unavailable. Two signed-in turns
-  // confirm web denial/allow. No mid-turn steer or hard spend cap is claimed. The SDK remains pinned to 0.160.0.
-  codex: { cli: 'codex', oldest: '0.157.1', newest: '0.166.0' },
+  // confirm web denial/allow. No mid-turn steer or hard spend cap is claimed.
+  // 0.177.1, the SDK's pin from 2026-12-12: a signed-in turn on a Plus plan had the hook refuse a write its Constraint
+  // forbade, a command stay inside its jail, and usage reported (Briefy's own check, `route-proof.ts`, did not count the
+  // refused write: the model edited through code mode's `exec`). A stop mid-turn was not exercised signed in; the suite's
+  // other Codex tests passed on it against stand-ins (the `sdks` trial, 2026-12-11).
+  codex: { cli: 'codex', oldest: '0.157.1', newest: '0.177.1' },
   // Pinned by its bytes (`native-runtime.ts`), so no other version runs: turns recorded 2026-11-09, the bench 2026-11-15.
   'codex-native': { cli: 'codex', oldest: '0.163.0', newest: '0.163.0' },
 };
@@ -188,12 +193,8 @@ export type Capability = {
   readonly id: AdapterId;
   /** What of this route's running work Briefy can stop, steer, gate, meter and cap (`RouteControls`). */
   readonly controls: RouteControls;
-  /** Context window in tokens; rotation triggers at WORKER.checkpointRatio of it. */
+  /** Context window in tokens: the CLI compacts its own session inside it. */
   readonly window: number;
-  /** The window a model is known to have before any turn of a leg names one (R23, dated): a leg cut at its ceiling
-   *  before its first turn ends never hears the vendor's own, and every worker of #1517 (2026-10-23) was cut at 120k,
-   *  the 200k default's share, on a million-token model. Null, or none, is `window`. */
-  readonly windowOf?: (model: string) => number | null;
   readonly toolReliability: 'high' | 'medium';
   readonly structuredOutput: boolean;
   readonly cacheSemantics: 'automatic' | 'explicit' | 'hidden';
@@ -287,16 +288,12 @@ export type SpawnOptions = {
   readonly workerId: string;
   /** Process lifetime evidence, including exits between turns and during retirement. */
   readonly onExecutorExit?: (exit: import('./native-executor.js').ExecutorExit) => void;
-  /** The repo switch, available before a warm worker has a task or browser gate. */
-  readonly ownCalls?: () => boolean;
   /** The binary the pool chose for this spawn, the one its lease records (`pool-room.ts binsOf`), so the start line's
    *  version check reads the binary that really runs. Absent or '', the adapter picks as it always has. */
   readonly bin?: string;
   /** Register on the existing MCP door; the pool binds and revokes this worker's task lease. */
   readonly toolBridge?: Pick<ToolBridge, 'register'>;
   readonly cwd: string;
-  /** The originating project's settings key, distinct from this worker's checkout. */
-  readonly projectFolder?: string;
   readonly mode: Mode;
   readonly bus: EventBus;
   /** `signal`: the vendor stopped waiting on this call — its turn was interrupted under the card, and its client
@@ -399,7 +396,7 @@ export type WorkerEvent =
   | { readonly type: 'result'; readonly id: string; readonly tail: string; readonly ok: boolean; /** …and its last lines (T18 row 2): the block the pane draws under a command, the error a failed call opens on. */ readonly lines: readonly string[]; /** The test run its whole output was (design #286 slice 9), read before its lines were cut. */ readonly tests?: TestRun; /** Only its launch (S136): the call runs on in the background, and its end is a second result. */ readonly background?: true; /** An edit's first changed line, in the file before and after, off the CLI's own patch: the pane numbers its hunk. */ readonly start?: { readonly old: number; readonly new: number } }
   /** A picture a call gave back (T18 row 9): the PNG, base64, with its size — drawn under the call in the pane. */
   | { readonly type: 'image'; readonly id: string; readonly png: string; readonly width: number; readonly height: number }
-  /** contextTokens: the last request's context, when the path exposes it; null means unknown (no token-based rotation). */
+  /** contextTokens: the last request's context, when the path exposes it; null means unknown. */
   /** model: what the vendor says actually served the turn — null when it does not say (E13 compares it). */
   | { readonly type: 'usage'; readonly usage: Usage; readonly contextTokens: number | null; readonly costUsd: number; readonly window: number | null; readonly model: string | null; /** Durable producer identity for a completed headless result. */ readonly sourceKey?: string; readonly settlement?: import('../core/worker-usage.js').WorkerUsageSettlement; readonly invocationMetered?: string; readonly nativeMetered?: import('../core/native-usage.js').NativeUsageIdentity }
   /** How full the context is right now, from a request mid-turn: the row moves while the worker works; the
@@ -409,7 +406,7 @@ export type WorkerEvent =
   | { readonly type: 'context'; readonly contextTokens: number; readonly model: string | null; readonly estimateUsd?: number }
   | { readonly type: 'quota'; readonly status: 'allowed' | 'allowed_warning' | 'rejected'; readonly utilization: number | null; readonly resetsAt: number | null; readonly window: string }
   | { readonly type: 'output'; readonly output: WorkerOutput; /** A terminal/raw final message, as opposed to SDK or report-tool output; nothing reads it since the lean loop was removed. */ readonly source?: 'final-message' }
-  | { readonly type: 'error'; readonly message: string; /** Bounded protocol metadata only; never agent text. */ readonly diagnostic?: string };
+  | { readonly type: 'error'; readonly message: string; /** Bounded protocol metadata only; never agent text. */ readonly diagnostic?: string; /** What failed, why and what to do now, where the worker knows (`core/fault.ts`). */ readonly fault?: Fault };
 
 /** A worker's real terminal (M17 17.2): the grid as it stands, its cursor, and raw keys into it. */
 export type WorkerScreen = {
@@ -647,7 +644,7 @@ export type WorkerAdapter = {
    *  (`RoomDoor.held`) — the Codex exec worker's call hook, which every call of its is asked through. */
   readonly held?: (home: string) => readonly HeldHook[];
   /** Sessions the vendor's own tool left behind for this directory, newest first — what adoption can take over. */
-  sessions?(dir: string, options?: Pick<SpawnOptions, 'ownCalls'>): Promise<readonly SessionInfo[]>;
+  sessions?(dir: string): Promise<readonly SessionInfo[]>;
   /** Absent where the vendor's CLI cannot host a room yet. */
   readonly room?: RoomDoor;
 };

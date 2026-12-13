@@ -239,23 +239,3 @@ describe('memory', () => {
     expect(view?.kind === 'memory' && view.memory.grants).toEqual([]);
   });
 });
-
-describe('checks', () => {
-  const got = { path: '/r/.briefy.json', source: 'detected', note: 'detected test', declared: [], detected: [{ name: 'test', run: 'npm run -s test' }], policy: 'balanced' };
-
-  it('offers the key that writes only where writing would do something', async () => {
-    const fresh = await openedView(answering({ 'checks.get': got }), { kind: 'checks', arg: '', at: 0 }, at);
-    expect(fresh?.kind === 'checks' && fresh.checks.keys.some((k) => k.key === KEY.write)).toBe(true);
-    // `/checks write` answers `already declared` on a repo that has one, so the key there is a dead end (R27).
-    const declared = await openedView(answering({ 'checks.get': { ...got, source: 'declared', declared: [{ name: 'test', run: 'npm test' }] } }), { kind: 'checks', arg: '', at: 0 }, at);
-    expect(declared?.kind === 'checks' && declared.checks.keys.some((k) => k.key === KEY.write)).toBe(false);
-    // A declaration of none with something detected is filled in, so the key does something there (row 15).
-    const none = await openedView(answering({ 'checks.get': { ...got, source: 'declared' } }), { kind: 'checks', arg: '', at: 0 }, at);
-    expect(none?.kind === 'checks' && none.checks.keys.some((k) => k.key === KEY.write)).toBe(true);
-  });
-
-  it('says there is no gate to read rather than drawing an empty one', async () => {
-    const view = await openedView(answering({}), { kind: 'checks', arg: '', at: 0 }, at);
-    expect(view?.kind === 'checks' && view.checks.note).toContain('not a git repo');
-  });
-});

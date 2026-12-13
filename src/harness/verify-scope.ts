@@ -25,7 +25,7 @@ const TIMED_OUT = 'timed out, not failed — ';
 /** What a check that only ran past its time is said as, where its verdict is read: unknown, and who decides it. */
 export const QUEUE_DECIDES = "timed out, not failed; the merge queue's full run decides it";
 export const GOAL_TESTS_COVERED = 'nothing left uncovered — task test runs passed';
-export const QUEUE_TESTS = 'the merge queue runs the whole test suite';
+const QUEUE_TESTS = 'the merge queue runs the whole test suite';
 /** A timed-out check as the verdict says it: those words first. After the re-runs, whose own reading of a check stopped
  *  at its time (`steady.ts`) is the evidence `failedBy` wrote. */
 /** Whether a verdict's red checks only ran past their time: none failed, so none vouches either way (front-door E5). */
@@ -34,7 +34,7 @@ export const timedOutOnly = (checks: readonly { readonly ok: boolean; readonly e
   return red.length > 0 && red.every(ranPastItsTime);
 };
 /** One red check that only ran past its time, as the verdict said it: it failed nothing, and it passed nothing. */
-export const ranPastItsTime = (c: { readonly ok: boolean; readonly evidence: string }): boolean => !c.ok && c.evidence.startsWith(TIMED_OUT);
+const ranPastItsTime = (c: { readonly ok: boolean; readonly evidence: string }): boolean => !c.ok && c.evidence.startsWith(TIMED_OUT);
 export const saidTimedOut = (c: Check): Check => (statusOf(c) === 'timed out' && !c.evidence.startsWith(TIMED_OUT) ? { ...c, evidence: `${TIMED_OUT}${c.evidence}` } : c);
 
 /** Refused by timeouts alone, each timed out on its full form, with a scoped check that passed: something failed to
@@ -176,14 +176,12 @@ export const planned = async (c: DeclaredCheck, o: Planning): Promise<PlannedFor
 /** A check's second pass for this task: none at the merge gate, and none where a `select` made the one selection. */
 export const widerFor = (c: DeclaredCheck, scope: readonly string[] | null, full?: true): ReturnType<typeof widerRun> => (full === true || (c.select !== undefined && takesTests(c)) ? null : widerRun(c, scope));
 
-/** **The test files the work itself wrote**, as the check's scoped form runs them and nothing else — or, for a check
- *  that declares none, its own command with them named, as a red file runs alone (`red-alone.ts withFiles`): what the
- *  mutants and the race's cross-runs run (`mutants.ts`, `race-cross.ts`), never the near set again. Null where the work wrote
- *  none — its ordinary run stands without that extra proof. */
+/** **The test files the work itself wrote**, as the check's scoped form runs them and nothing else: what the mutants and
+ *  the race's cross-runs run (`mutants.ts`, `race-cross.ts`), never the near set again. Null where the check declares no
+ *  scoped form, or the work wrote none — its ordinary run stands without that extra proof. */
 export const ownForm = (c: DeclaredCheck, written: readonly string[] | null, exists: (path: string) => boolean): Form | null => {
   const files = fitOf(c, written ?? []).filter((path) => TEST_FILE.test(path) && exists(path));
-  if (files.length === 0) return null;
-  return c.scoped === undefined ? { run: withFiles(c.run, files), files } : scopedWith(c.scoped, files);
+  return files.length === 0 || c.scoped === undefined ? null : scopedWith(c.scoped, files);
 };
 
 /** Less than this left of a check's time, and its wider pass is not started: it could only be killed. */

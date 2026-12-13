@@ -82,6 +82,8 @@ describe('what the daemon wakes the front with', () => {
     expect(wakeLine(stamped({ type: 'task.paused', taskId: '7', why: CORRECTION_HELD, lift: ASK_AGAIN }))).toBe('task #7 paused as nothing can carry it on from where it stopped — ask for the work again: it is filed as a new task');
     expect(wakeLine(stamped({ type: 'task.paused', taskId: '7', ...claimPause('7') }))).toBe(`task #7 paused ${claimPause('7').why} — ${claimPause('7').lift}`);
     expect(wakeLine(stamped({ type: 'task.merged', taskId: '76', branch: 'b', files: ['a', 'b'], auto: true }))).toBe('task #76 merged by Briefy — 2 files landed in the checkout · /report 76 has the details');
+    // A goal's task lands on the goal's branch, not in the checkout (live drive, 2026-12-11).
+    expect(wakeLine(stamped({ type: 'task.merged', taskId: '18', branch: 'b', files: ['a', 'b'], auto: true, into: 'feat/goal' }))).toBe('task #18 merged by Briefy — 2 files landed on feat/goal · /report 18 has the details');
     // GitHub's merge of a PR lists no files (task row 62): "nothing to list" sent the model off to explain it.
     expect(wakeLine(stamped({ type: 'task.merged', taskId: '4', branch: 'b', files: [], auto: false }))).toBe('task #4 merged · /report 4 has the details');
     expect(wakeLine(stamped({ type: 'goal.dropped', goalId: 'g3', reason: 'the folder is gone' }))).toBe('goal g3 dropped — the folder is gone');

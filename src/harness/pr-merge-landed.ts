@@ -8,7 +8,7 @@ import { goalTasksMerged, taskFixesMerged } from './goal-tasks.js';
 import { git } from './results.js';
 import { syncBase } from './base-sync.js';
 import { checkOwnPermission } from './judge.js';
-import { rowSaved } from './row-news.js';
+import { rowSaved } from './row-news.js'; import { heldNames } from '../workers/branch-names.js';
 
 type Landing = { readonly briefy: boolean; readonly intent?: PublicationIntent; readonly external?: PublicationIntent; readonly work?: boolean; /** The commit GitHub merged it as, where its owner did. */ readonly mergedSha?: string | null };
 const MERGED_AS = 'merged-as:';
@@ -41,6 +41,16 @@ const markLandedWork = (d: PrWatchDeps, pr: PrRow, { auto }: { readonly auto: bo
   return saved.ok ? ok(undefined) : saved;
 };
 
+/** **Its branch off GitHub once Briefy merged it**, never by `gh pr merge --delete-branch`, which deletes the local branch
+ *  too and switches the checkout it runs in; never the default or a protected branch. A failed delete is said; the merge stands. */
+const dropHead = async (d: PrWatchDeps, pr: PrRow, [host = '', ...name]: readonly string[]): Promise<void> => {
+  const api = (path: string, ...args: readonly string[]): ReturnType<PrWatchDeps['gh']> => d.gh(d.cwd, ['api', '--hostname', host, `repos/${name.join('/')}${path}`, ...args]);
+  const [home, guard] = await Promise.all([api('', '--jq', '.default_branch'), api(`/branches/${pr.branch}`, '--jq', '.protected')]);
+  const gone = !home.ok ? home : !guard.ok ? guard : home.value.trim() === pr.branch || guard.value.trim() !== 'false' ? err('it is the repo’s default or a protected branch') : await api(`/git/refs/heads/${pr.branch}`, '-X', 'DELETE');
+  if (!gone.ok) sayPr(d, pr.workId, `PR #${String(pr.number)}: Briefy did not delete its branch ${pr.branch} on GitHub — ${gone.error}`);
+  else if ((await git(d.cwd, ['update-ref', '-d', `refs/remotes/origin/${pr.branch}`])).ok) await heldNames(d.repo, d.store);
+};
+
 /** Only current captured work is certified; an external PR fact may be recorded on its own. */
 export const recordMergedPr = async (d: PrWatchDeps, pr: PrRow, by: Landing): Promise<boolean> => {
   const auto = by.briefy;
@@ -67,6 +77,7 @@ export const recordMergedPr = async (d: PrWatchDeps, pr: PrRow, by: Landing): Pr
   // Read against the head the PR was merged at, which `finish` has just proved unchanged — never the branch by name.
   // Not where only the PR's own fact was recorded (`work: false`): no work of Briefy's is certified landed there.
   else if (!pr.workId.startsWith('g') && by.work !== false) await taskFixesMerged(d.store, git, d.cwd, { id: pr.workId, head: pr.pushed });
+  if (by.intent !== undefined) await dropHead(d, pr, by.intent.target.split('/'));
   // The owner's `main` follows (2026-09-25): the next PR's "before" and the owner's own checkout both read it.
   const why = await syncBase(d.cwd, pr.base, { mayMerge: d.auto(), guard: () => checkOwnPermission({ store: d.store, unattended: true }, 'merge', `origin/${pr.base} into ${pr.base}`) });
   if (why !== '') sayPr(d, pr.workId, why);

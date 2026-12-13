@@ -14,7 +14,7 @@ import { fakeDone } from './completion-fixture.js';
 import { NOTHING_SIGNED_IN } from '../providers/auth.js';
 import type { Git } from '../workers/deps.js';
 import { createAsker } from './ask.js';
-import { clearFindings, commitMessage } from './merge-card.js';
+import { clearFindings, commitMessage, ONCE_CLEAN, watchClean } from './merge-card.js';
 import { putAsideBack, recoverMergeCheckout } from './merge-stash.js';
 import { mergeTask } from './results.js';
 import { askCarried } from './merge-wait.js';
@@ -76,6 +76,9 @@ const merging = async (answer: string, o: Merging = {}): Promise<Ready & { reado
   const done = await mergeTask({ store: r.store, bus: createBus(), asker }, r.repo, r.id, { auto: o.auto === true });
   return { ...r, cards, said: done.ok ? done.value : done.error, ok: done.ok };
 };
+
+/** An unattended merge of `commit` into a checkout where WORK.md is half written. */
+const unattendedOverHalf = (): ReturnType<typeof merging> => merging('commit', { auto: true, dirt: (repo) => { writeFileSync(join(repo, 'WORK.md'), HALF); } });
 
 describe('/merge on a dirty tree asks once, and the answer carries the merge', () => {
   it('asks about the paths in the way, with the consequence of each answer', async () => {
@@ -156,19 +159,44 @@ describe('/merge on a dirty tree asks once, and the answer carries the merge', (
     expect(board(store, id)?.state).toBe('done');
   });
 
-  it('refuses rather than asks where nobody is looking', async () => {
+  it('refuses rather than asks where nobody is looking and the merge writes your path', async () => {
     // A disposition merge runs unattended (M16 16.4). A card raised there would hold this checkout's lock until
     // the last client leaves, and there is nobody to answer it — so that path keeps a refusal, and the refusal
     // names the card rather than two commands step 3 deletes.
-    const r = await readyTask({ before: mine });
-    dirty(r.repo);
-    const { asker, cards } = answering('commit');
-    const done = await mergeTask({ store: r.store, bus: createBus(), asker }, r.repo, r.id, { auto: true });
-    expect(cards).toEqual([]);
-    expect(done.ok).toBe(false);
-    expect(!done.ok && done.error).toContain('the card offers');
-    expect(!done.ok && done.error).not.toContain('/commit');
-    expect(git(r.repo, ['status', '--porcelain'])).toContain('MINE.md');
+    const r = await unattendedOverHalf();
+    expect([r.cards, r.ok]).toEqual([[], false]);
+    expect(r.said).toContain('the card offers');
+    // The refusal names what is in the way, as the card would.
+    expect(r.said).toContain('WORK.md is uncommitted in your checkout');
+    expect(r.said).not.toContain('/commit');
+    expect(readFileSync(join(r.repo, 'WORK.md'), 'utf8')).toBe(HALF);
+  });
+
+  // Never stall (wave 1): the refusal says the merge is tried again by itself, and it is, once your checkout changes.
+  it('is made again by itself once your checkout changes, and lands then', async () => {
+    const r = await unattendedOverHalf();
+    expect([r.ok, r.said.includes(ONCE_CLEAN)]).toEqual([false, true]);
+    const retried: Promise<Result<string, string>>[] = [];
+    const watch = watchClean(() => Promise.resolve(ok(git(r.repo, ['status', '--porcelain']))));
+    try {
+      await watch.held(r.id, r.said, () => { retried.push(mergeTask({ store: r.store, bus: createBus(), asker: answering('cancel').asker }, r.repo, r.id, { auto: true })); });
+      await watch.held('9', 'a refusal of another kind', () => { retried.push(Promise.resolve(err('never made again'))); });
+      await watch.tick();
+      expect(retried).toHaveLength(0);
+      rmSync(join(r.repo, 'WORK.md'));
+      await watch.tick();
+      await watch.tick();
+      expect([retried.length, (await retried[0])?.ok, board(r.store, r.id)?.state]).toEqual([1, true, 'merged']);
+    } finally { watch.stop(); }
+  });
+
+  // Live drive, 2026-12-11: on full-auto any edit of yours refused every merge, though git's own fast-forward keeps an
+  // edit the merge does not write (and refuses one it would). Unattended, that edit is no reason to hold the work.
+  it('merges unattended past your edit where the merge writes nothing of it, and leaves the edit as it was', async () => {
+    const r = await merging('commit', { auto: true });
+    expect([r.cards, r.ok, board(r.store, r.id)?.state], r.said).toEqual([[], true, 'merged']);
+    expect(readFileSync(join(r.repo, 'MINE.md'), 'utf8')).toBe(HALF);
+    expect(r.said).toContain('MINE.md is uncommitted and the merge writes nothing there');
   });
 
   it('asks nothing at all when the checkout is clean', async () => {
@@ -516,7 +544,10 @@ describe('interrupted merge stash recovery', () => {
     const { reply, cards } = await replay(r, { auto });
     expect(reply.ok).toBe(false);
     expect(cards).toHaveLength(auto ? 0 : 1);
-    expect(io.land).not.toHaveBeenCalled();
+    // Unattended, your restored edits are no reason to hold (the merge writes none of them): it goes on to the check,
+    // which refuses here, and your edits stay as they were. Asked, the card is up and nothing lands.
+    expect(io.land).toHaveBeenCalledTimes(auto ? 1 : 0);
+    expectOwnerChanges(r.repo);
   });
 
   it('SHALL recover every pending work ref on boot, including one no longer in the stash list', async () => {

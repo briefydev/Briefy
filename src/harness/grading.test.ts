@@ -35,7 +35,7 @@ const MAY_FINISH: readonly string[] = [
 /** The supervisor's own surfaces: the calls it makes and the loops it runs. None of them may say a task is done —
  *  not by the event, and not by writing the row. Named rather than inferred: "the supervisor" is a role several
  *  files play, and a check that guessed which would be one nobody could argue with when it fired. */
-const SUPERVISOR: readonly string[] = ['answerer', 'answers', 'ceiling', 'digest', 'front', 'goals', 'judge', 'ladder', 'leash', 'never', 'park', 'permissions', 'plan-card', 'planner', 'reversal', 'shadow', 'spec-expand'].map((f) => `harness/${f}.ts`);
+const SUPERVISOR: readonly string[] = ['answerer', 'answers', 'ceiling', 'digest', 'front', 'goals', 'judge', 'never', 'park', 'permissions', 'plan-card', 'reversal', 'shadow', 'spec-expand'].map((f) => `harness/${f}.ts`);
 
 /** The two ways a task is told it is done: the event every client reads, and the row every board draws. Both,
  *  because writing the row without the event is the older half of the same mistake (R29). */

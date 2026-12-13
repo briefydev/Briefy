@@ -27,13 +27,10 @@ import { tempDir } from '../workers/fixture.js';
 
 vi.mock('node:child_process', { spy: true });
 
-/** Nothing signed in, so a turn that reaches a model says so in one recognisable sentence: that is how a test
- *  tells "the model was asked" from "the store answered" without a vendor anywhere near it. */
-/** What the chat answers where no model can (the mark that a line reached it): with own calls on, the default since the
- *  owner's decision 1 (2026-11-16), why there is no chat and the two ways on (`providers/logins.ts`). */
+/** Nothing signed in, so a turn that reaches the chat says so in one recognisable sentence: that is how a test tells
+ *  "the chat was asked" from "the store answered" without a vendor anywhere near it. What the chat answers where no
+ *  model can is why there is no chat and the two ways on (`providers/logins.ts`). */
 const OFFLINE = NO_INSTALLED_CHAT;
-/** The same mark on the old way, said off: the offline front's own answer. */
-const OFFLINE_OLD = 'No model is signed in';
 
 /** What a turn said, whichever way it went (`fixture.ts`, one owner). */
 const text = turnText;
@@ -77,13 +74,27 @@ it('/chatgpt reports each live role’s login separately from the sealed plan', 
   }
 });
 
-/** An offline front, and every event it says; `o.ownCalls`, this boot's word (absent, the default: on). */
-const heardFront = async (o: Parameters<typeof offlineFront>[0] = {}): Promise<{ readonly b: Awaited<ReturnType<typeof offlineFront>>; readonly seen: Stamped[] }> => {
-  const b = await offlineFront(o);
+/** An offline front, and every event it says. */
+const heardFront = async (): Promise<{ readonly b: Awaited<ReturnType<typeof offlineFront>>; readonly seen: Stamped[] }> => {
+  const b = await offlineFront();
   const seen: Stamped[] = [];
   b.bus.subscribe((e) => seen.push(e));
   return { b, seen };
 };
+
+// Briefy guesses no check (the owner, 2026-12-12): `/checks write` no longer commits checks it found — it is `/checks ci`'s
+// other name, and files the task in which the agent declares them.
+it('/checks write files the declare task, as /checks ci does, and commits nothing itself', async () => {
+  const b = await offlineFront();
+  const filed = vi.spyOn(b.front, 'file').mockResolvedValue('filed #1');
+  try {
+    expect([text(await b.front.run('/checks write')), text(await b.front.run('/checks ci'))]).toEqual(['filed #1', 'filed #1']);
+    const [write, ci] = filed.mock.calls.map(([line]) => line);
+    expect(write).toBe(ci);
+    expect(write).toContain('Declare in .briefy.json the checks this repo runs (its CI, task runner or project files)');
+    expect(write).toContain('Briefy runs these now: .briefy.json declares no checks.');
+  } finally { filed.mockRestore(); await b.stop(); }
+});
 
 describe('a short status with details on request', () => {
   it('keeps text help short and reads the requested topic', async () => {
@@ -92,7 +103,7 @@ describe('a short status with details on request', () => {
       expect(text(await b.front.run('/help')).split('\n')).toHaveLength(7);
       expect(text(await b.front.run('/help status'))).toContain('usage: /status [details]');
       expect(text(await b.front.run('/help all'))).toContain('/diff <id>');
-      expect(text(await b.front.run('/help unknown'))).toContain('unknown help topic: unknown');
+      expect(text(await b.front.run('/help unknown'))).toContain('No help topic named unknown.');
     } finally { await b.stop(); }
   });
 
@@ -121,14 +132,14 @@ describe('a short status with details on request', () => {
     const b = await offlineFront();
     try {
       const summary = text(await b.front.run('/status')).split('\n');
-      expect(summary[0]).toContain('nothing is running');
+      expect(summary[0]).toContain('Nothing is running');
       // Four short rows (walk 3, the owner: "show only whats needed"): the all-time ledger and the cache are details.
       expect(summary).toHaveLength(4);
       // Names a person reads, never ids (first-time walk, 2026-11-28: `front: <candidate id> · workers: <adapter ids>`).
-      expect(summary[1]).toMatch(/^chat: .+ · tasks/u);
+      expect(summary[1]).toMatch(/^Chat: .+ · Tasks/u);
       expect(summary[1]).not.toContain(b.front.candidate);
-      expect(summary[2]).toMatch(/^mode /u);
-      expect(summary[3]).toBe('today: nothing used yet · /status details for more');
+      expect(summary[2]).toMatch(/^Mode: /u);
+      expect(summary[3]).toBe('Today: nothing used yet · /status details for more');
       expect(summary.join('\n')).not.toMatch(/baseline:|unrelated-red|ceilings|usage today|all time|no price is known/u);
       const details = text(await b.front.run('/status details'));
       expect(details).toContain('all time:');
@@ -138,7 +149,7 @@ describe('a short status with details on request', () => {
       expect(details).not.toContain('baseline:');
       expect(details).not.toContain('not read:');
       b.store.addUsage({ taskId: null, workerId: 'front', role: '', path: 'front', input: 900, output: 300, cacheRead: 40_000, cacheWrite: 0, costUsd: 0.25 });
-      expect(text(await b.front.run('/status')).split('\n').at(-1)).toBe('today: 1k tokens + 40k cache · $0.25 billed · /status details for more');
+      expect(text(await b.front.run('/status')).split('\n').at(-1)).toBe('Today: 1k tokens + 40k cache · $0.25 billed · /status details for more');
     } finally { await b.stop(); }
   });
 
@@ -149,7 +160,7 @@ describe('a short status with details on request', () => {
       const done = (mode: string): string => { const t = b.store.addTask(`work for ${mode}`, mode); if (!t.ok) throw t.error; const saved = fakeWorkerDone(b.store, t.value, b.bus); if (!saved.ok) throw saved.error; return t.value; };
       const [one, two] = [done('implement'), done('implement')];
       done('review');
-      expect(text(await b.front.run('/status')).split('\n')).toContain(`ready to merge: #${one}, #${two} · /merge ${one}`);
+      expect(text(await b.front.run('/status')).split('\n')).toContain(`Ready to merge: #${one}, #${two} · /merge ${one}`);
     } finally { await b.stop(); }
   });
 });
@@ -165,7 +176,7 @@ describe('the running line counts goals (row 10)', () => {
       vi.spyOn(front.store, 'goals').mockReturnValue(ok(goals.value.map((g) => ({ ...g, state }))));
       const said = await front.front.run('what is running');
       const word = state === 'running' ? state : `unknown (${state})`;
-      expect(said.ok && said.value.text).toContain(`nothing is running — no task has been filed in this repo yet · goal ${g.value} ${word}`);
+      expect(said.ok && said.value.text).toContain(`Nothing is running · no tasks in this repo yet · goal ${g.value} ${word}`);
     } finally {
       vi.restoreAllMocks();
       await front.stop();
@@ -186,7 +197,7 @@ describe('the running line says the work you asked for, by its title once', () =
       };
       const first = async (): Promise<string> => text(await b.front.run('/status')).split('\n')[0] ?? '';
       filed('Check that Briefy’s controls work on this version of the CLI', 'dropped');
-      expect(await first()).toBe('nothing is running — no task has been filed in this repo yet');
+      expect(await first()).toBe('Nothing is running · no tasks in this repo yet');
       const id = filed('add a search command (find links by text in the title or url) and an export command', 'running');
       // A phone draws no titles: the id stays, to `/tell` or `/kill` it by; the chat says it once (`work-title.ts`).
       expect(await first()).toBe(`1 running · #${id} add a search command and an export command`);
@@ -194,39 +205,24 @@ describe('the running line says the work you asked for, by its title once', () =
   });
 });
 
-// Task row 102, a filmed demo: a question, then `/plan <goal>` — and the plan built the question. The words were looked
-// up as the last chat turn, and `/plan` is a command turn; now the door that files the goal hands them over.
-describe('a goal typed with /plan', () => {
-  it('is filed with the words after /plan as the owner’s own, whatever was asked before it', async () => {
-    const front = await offlineFront();
-    await front.front.run('how does the game decide the snake dies?');
-    const goal = 'make snake worth replaying: a high score, p pauses, and it speeds up';
-    expect(text(await front.front.run(`/plan ${goal}`))).toContain('→ goal g1');
-    const goals = front.store.goals();
-    expect(goals.ok && goals.value.map((g) => [g.line, g.owner])).toEqual([[goal, goal]]);
-    await front.stop();
-  });
-});
-
 describe('the same lines through the real turn (R29)', () => {
-  // The offline front stands in for a model here, and only the old way has one where nothing is signed in: said off at
-  // boot (own calls are on by default since 2026-11-16, and with no CLI installed no line reaches a model at all).
+  // Nothing is signed in and no CLI installed: a line that reaches the chat's turn is answered with why there is no chat.
   it('answers the status question from the store and hands the repo and the work to the model — never a worker', async () => {
-    const { b, seen } = await heardFront({ ownCalls: 'off' });
+    const { b, seen } = await heardFront();
     const status = await b.front.run("what's running");
     // One line, from state (§27 P8): it used to come back as the whole of `/status` — the model line, the dial
     // line, the spend line and every row of the board — for a question that had one answer.
-    expect(status.ok && status.value.text).toContain('nothing is running');
+    expect(status.ok && status.value.text).toContain('Nothing is running');
     expect(status.ok && status.value.text.split('\n')).toHaveLength(1);
-    expect(status.ok && status.value.text).not.toContain(OFFLINE_OLD);
+    expect(status.ok && status.value.text).not.toContain(OFFLINE);
     // The live hijack of 2026-10-01 ("what branch am I on?" → "nothing is running", in 0.2 s), an idea, and two
     // questions about the work: each is the model's now, which is handed the board at every turn — and none of
     // them is ever filed as a task (M16 16.0).
     for (const line of ['what branch am I on?', 'what is a worktree', 'what tasks are running', 'what merged']) {
-      expect(text(await b.front.run(line)), line).toContain(OFFLINE_OLD);
+      expect(text(await b.front.run(line)), line).toContain(OFFLINE);
     }
-    // The room's own record of which turn cost a model call.
-    expect(seen.flatMap((e) => (e.type === 'turn.started' ? [e.kind] : []))).toEqual(['command', 'chat', 'chat', 'chat', 'chat']);
+    // The room's own record of which turn cost a model call: with no chat ready, none did.
+    expect(seen.flatMap((e) => (e.type === 'turn.started' ? [e.kind] : []))).toEqual(Array(5).fill('command'));
     expect(seen.filter((e) => e.type === 'task.created')).toEqual([]);
     await b.stop();
   });
@@ -253,7 +249,7 @@ describe('a name this front does not have (bugs.md, 2026-09-05)', () => {
 // R20 pass 6, filed: `/mode` on a repo that asked for full-auto and never confirmed it answered `mode full-auto` and
 // nothing else — read by anything but the dial dialog, full-auto in force. The dialog's own sentence rides with it.
 describe('/mode on a repo in shadow (R20 pass 6, filed)', () => {
-  const DIAL = 'mode full-auto · manual · auto-edits · full-auto · plan';
+  const DIAL = 'Mode: full-auto · manual · auto-edits · full-auto · plan';
   // A folder nobody dialled is on full-auto, switched on (the owner, 2026-12-04: `shadow.ts switchedOn`), and is never in
   // shadow. Each case starts on a dial that was moved, where full-auto asked for again waits for the person's own act.
   const moved = (): ReturnType<typeof offlineFront> => offlineFront({ dial: 'auto-edits' });
@@ -266,10 +262,10 @@ describe('/mode on a repo in shadow (R20 pass 6, filed)', () => {
     const line = b.tasks.shadow().line;
     expect(line).toContain('not switched on: finished work waits for your /merge');
     // The walk, 2026-11-30: the act's answer says what it changed, so the chat cannot read it as "the dial is still on plan".
-    expect([set, asked]).toEqual([`the dial now points at full-auto; it is not on until you press ↵ on full-auto in the dial, or type /mode full-auto at Briefy — ${line}`, `mode full-auto — ${line}`]);
+    expect([set, asked]).toEqual([`the dial now points at full-auto; it is not on until you press ↵ on full-auto in the dial, or type /mode full-auto at Briefy — ${line}`, `Mode: full-auto — ${line}`]);
     expect(b.tasks.shadow().state).toBe('shadow');
     // Off full-auto there is no run to speak of, and the answer is the dial alone again.
-    expect(text(await b.front.run('/mode manual'))).toBe('mode manual');
+    expect(text(await b.front.run('/mode manual'))).toBe('Mode: manual');
     await b.stop();
   });
 
@@ -279,7 +275,7 @@ describe('/mode on a repo in shadow (R20 pass 6, filed)', () => {
   it('and says it the same way, on the dial’s own line, when asked in words and in /status', async () => {
     const b = await moved();
     await b.front.run('/mode full-auto', { from: 'briefy say' });
-    const dial = `mode full-auto — ${b.tasks.shadow().line}`;
+    const dial = `Mode: full-auto — ${b.tasks.shadow().line}`;
     // E78's own two questions about the dial, asked where E78 never asks them: in shadow.
     const questions = ['what mode are you in', 'what are your permissions set to'];
     const said: (readonly [string, number])[] = [];
@@ -288,7 +284,7 @@ describe('/mode on a repo in shadow (R20 pass 6, filed)', () => {
       said.push([answer, voiceOf(q, answer).lines]);
     }
     expect(said).toEqual(questions.map(() => [dial, 1]));
-    expect(text(await b.front.run('/status')).split('\n')).toContain(`mode full-auto — ${b.tasks.shadow().line}`);
+    expect(text(await b.front.run('/status')).split('\n')).toContain(`Mode: full-auto — ${b.tasks.shadow().line}`);
     expect(text(await b.front.run('/status details')).split('\n')).toContain(`${DIAL} — ${b.tasks.shadow().line}`);
     await b.stop();
   });
@@ -307,29 +303,18 @@ describe('/mode on a repo in shadow (R20 pass 6, filed)', () => {
 describe('/models and /model add (D18)', () => {
   it('lists each role’s row and every candidate with its cost, and the offline front says as much', async () => {
     const b = await offlineFront();
-    // Off first, said: own calls are on by default since 2026-11-16, and this case turns them on and back itself.
-    await b.tasks.setOwnCalls('off');
-    const said = text(await b.front.run('/models'));
-    const lines = said.split('\n');
-    // Five roles, then the rows, then the one line that says what to type: nothing here is a vendor's word. Offline
-    // nothing answers a structured call, so the supervisor's row is said (task row 60: it is shown only then, or when
-    // another model was chosen for it) — and the tester, off by default, says how to turn it on.
-    // Each role in one plain sentence (walk 2, 2026-11-28): its label, then what it runs and why — no rule's inner name.
-    expect(lines.slice(0, 5).map((l) => l.split(':')[0])).toEqual(['briefy', 'supervisor', 'tester', 'worker', 'reviewer']);
-    expect(lines[2]).toBe('tester: off · /tests on or /tests auto turns it on');
-    expect(lines.slice(0, 5).every((l) => /^\w+: \S/u.test(l) && !/detected default|follows the model you chose|headroom/u.test(l))).toBe(true);
+    const lines = text(await b.front.run('/models')).split('\n');
+    // Four roles, then the rows, then the one line that says what to type: nothing here is a vendor's word. The tester,
+    // off by default, says how to turn it on. Each role in one plain sentence (walk 2, 2026-11-28): its label, then
+    // what it runs and why — no rule's inner name.
+    expect(lines.slice(0, 4).map((l) => l.split(':')[0])).toEqual(['briefy', 'tester', 'worker', 'reviewer']);
+    expect(lines[1]).toBe('tester: off · /tests on or /tests auto turns it on');
+    expect(lines.slice(0, 4).every((l) => /^\w+: \S/u.test(l) && !/detected default|follows the model you chose|headroom/u.test(l))).toBe(true);
+    expect(lines[0]).toContain('plans each task too');
     expect(lines.at(-1)).toContain('/model add <name> <url> [KEY_ENV]');
     // The offline front is never a row — nothing is signed in, and the list says so rather than listing it.
     expect(lines.filter((l) => l.startsWith('✔') || l.startsWith(' '))).toEqual([]);
     expect(lines.at(-2)).toContain('nothing to run on');
-    await b.tasks.setOwnCalls('on');
-    const on = text(await b.front.run('/models')).split('\n');
-    expect(on.slice(0, 4).map((l) => l.split(':')[0])).toEqual(['briefy', 'tester', 'worker', 'reviewer']);
-    expect(on.at(-2)).toBe(lines.at(-2));
-    expect(on.at(-1)).toBe(lines.at(-1));
-    expect(on[0]).toContain('plans each task too');
-    await b.tasks.setOwnCalls('off');
-    expect(text(await b.front.run('/models'))).toBe(said);
     await b.stop();
   });
 
@@ -360,16 +345,17 @@ describe('/budget', () => {
   it('leads with what was spent, reads the ceilings in force, and names the rule that raises one rather than pretending', async () => {
     const b = await bootScripted(quietWorker());
     const bare = text(await b.front.run('/budget')).split('\n');
-    expect(bare[0]).toMatch(/^spent in this repo: \$0\.\d\d over 0 tasks$/u);
-    expect(bare[1]).toMatch(/^ceilings · \$\d+\.\d\d per planned work · \$\d+\.\d\d a day/u);
+    expect(bare[0]).toMatch(/^Spent in this repo: \$0\.\d\d over 0 tasks$/u);
+    expect(bare[1]).toMatch(/^Limits: \$\d+\.\d\d per planned work · \$\d+\.\d\d a day/u);
     // S115: the day's token line is only for work that can bill a key, so a plan's day is never told a dollar rule.
-    expect(bare[1]).toContain("a plan's day is its own window's");
+    expect(bare[1]).toContain('on a plan with nothing billed, only the request limit below applies');
     // One request, one budget: said with its two numbers, what happens at the line, and how they are set.
-    expect(bare[2]).toContain(`may spend ${humanTokens(BUDGET.perTaskRequestTokens)} weighted tokens, or ${humanTokens(BUDGET.perGoalRequestTokens)} for planned work; at that line no new step starts`);
+    expect(bare[2]).toContain(`may spend ${humanTokens(BUDGET.perTaskRequestTokens)} weighted tokens, or ${humanTokens(BUDGET.perGoalRequestTokens)} for planned work. A request is a line you type`);
+    expect(bare[2]).toContain('At the limit no new step starts');
     const asked = text(await b.front.run('/budget 10'));
     const sentence = /say "([^"]+)"/u.exec(asked)?.[1] ?? '';
     expect(sentence).toBe('spend up to $10.00 per planned work');
-    expect(asked).toContain(`to set this work's ceiling, say "${sentence}" — kept as a rule; your newest one counts`);
+    expect(asked).toContain(`To set the limit for planned work, say "${sentence}". It is kept as a rule, and your newest one counts.`);
     expect(liftOf(sentence)).toEqual({ kind: 'spend', usd: 10, per: 'goal' });
     expect(readOwnWords(sentence)).toEqual([{ text: 'spend up to $10 per planned work', strength: 'permit' }]);
     expect(asked).not.toMatch(/\bgoal\b/u);
@@ -381,11 +367,11 @@ describe('/budget', () => {
       if (!kept.ok) throw kept.error;
     }
     const saved = text(await b.front.run('/budget')).split('\n');
-    expect(saved[1]).toMatch(/^ceilings · \$7\.00 per planned work · \$25\.00 a day/u);
+    expect(saved[1]).toMatch(/^Limits: \$7\.00 per planned work · \$25\.00 a day/u);
     // A goal's own token line is retired (2026-11-16): its request's allowance, said on the next line, holds it.
-    expect(saved[1]).toContain("a plan's day is its own window's and the request's token line below holds");
+    expect(saved[1]).toContain('on a plan with nothing billed, only the request limit below applies');
     expect(saved[1]).not.toContain('tokens per planned work is the line');
-    expect(saved[1]).toContain(`${humanTokens(dayTokens(25))} tokens a day, raised with its dollars`);
+    expect(saved[1]).toContain(`${humanTokens(dayTokens(25))} tokens a day, which rises with the dollar limit`);
     await b.stop();
   });
 });
@@ -403,7 +389,8 @@ describe('a bare /review', () => {
 
   // The rest is /review's own help, so the line it points to has every form the old sentence listed (task #310 review).
   it('leaves the pull request forms to its help, which names them', () => {
-    const help = COMMANDS.find((c) => c.name === '/review')?.help ?? '';
+    const review = COMMANDS.find((c) => c.name === '/review');
+    const help = `${review?.help ?? ''}\n${review?.more ?? ''}`;
     for (const form of ['/review <task> again', 'on or off', '/review pr <n>', '/review prs on|off']) expect(help).toContain(form);
   });
 });
@@ -454,7 +441,7 @@ describe('a /command line that goes on with sentences (S22)', () => {
     expect(status).toContain('unknown status view: what — use /status or /status details');
     expect(status.split('\n').at(-1)).toBe('not read: “is running? Also, why did task 3 fail?” — /status ran without these words; say them on a line of their own');
     // The words it did read are not said back: `manual` set the dial, and only the sentence after it went unread.
-    expect(text(await b.front.run('/mode manual and then start the login work. It is urgent.'))).toBe('mode manual\nnot read: “and then start the login work. It is urgent.” — /mode ran without these words; say them on a line of their own');
+    expect(text(await b.front.run('/mode manual and then start the login work. It is urgent.'))).toBe('Mode: manual\nnot read: “and then start the login work. It is urgent.” — /mode ran without these words; say them on a line of their own');
     expect(b.tasks.profile()).toBe('manual');
     // `/model [add <name> <url> [KEY_ENV]]` declares one word, not the four its group holds: `what` is the one read.
     const model = text(await b.front.run('/model what is sonnet doing'));
@@ -465,9 +452,6 @@ describe('a /command line that goes on with sentences (S22)', () => {
 
   it('says nothing more where the handler read every word', async () => {
     const b = await offlineFront();
-    const planned = text(await b.front.run('/plan make snake faster. It should still feel fair.'));
-    expect(planned).toContain('→ goal g1');
-    expect(planned).not.toContain('not read');
     expect(text(await b.front.run('/tell 3 rebase onto main. Then wait for me.'))).not.toContain('not read');
     await b.stop();
   });

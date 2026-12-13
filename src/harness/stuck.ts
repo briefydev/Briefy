@@ -6,14 +6,13 @@
 // of — with nothing still at work on it — gets the closing word itself, once, and the chat hears it.
 import type { EventBus, Stamped } from '../core/events.js';
 import { asMode } from '../core/intent.js';
-import { taskIn, taskRows, type Store, type TaskRow } from '../memory/store.js';
+import { WORK_OVER, taskIn, taskRows, type Store, type TaskRow } from '../memory/store.js';
 import type { Profile } from './modes.js';
 import { fixesWhat } from './fix-line.js';
 
 const STUCK_MS = 600_000;
 const EVERY_MS = 60_000;
 const MS_PER_MINUTE = 60_000;
-const ENDED: ReadonlySet<string> = new Set(['done', 'merged', 'failed', 'dropped']);
 
 /** What ends a finished task's road where a person can see it — or starts it again. A `declared` word ends it only
  *  where the row carries it too: a review that read nothing leaves its `/review N again` there (`review.ts
@@ -37,7 +36,7 @@ const queueHolds = (e: Extract<Stamped, { type: 'task.alert' }>, task: { readonl
 };
 
 /** A review or a fix of this task still running: the road has not ended, it is being walked. */
-const walked = (all: readonly TaskRow[], id: string): boolean => all.some((r) => !ENDED.has(r.state) && (r.reviewOf === id || fixesWhat(all, r)?.id === id));
+const walked = (all: readonly TaskRow[], id: string): boolean => all.some((r) => !WORK_OVER.has(r.state) && (r.reviewOf === id || fixesWhat(all, r)?.id === id));
 
 /** The id of work asked for that just finished under full-auto, or null. */
 const finishedWork = (store: Store, e: Stamped, profile: () => Profile): string | null => {

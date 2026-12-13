@@ -61,8 +61,8 @@ describe('ratchetOf', () => {
   });
 
   it('reads a limit lowered as tighter and one raised as looser — from the default where the file leaves it out', () => {
-    expect(ratchetOf(declared({ limits: { legs: 8 } }), declared({ limits: { legs: 4 } })).tighter).toEqual(['lowers legs from 8 to 4']);
-    expect(ratchetOf(declared(), declared({ limits: { legs: DEFAULT_LIMITS.legs + 1 } })).looser).toEqual([`raises legs from ${String(DEFAULT_LIMITS.legs)} to ${String(DEFAULT_LIMITS.legs + 1)}`]);
+    expect(ratchetOf(declared({ limits: { queued: 8 } }), declared({ limits: { queued: 4 } })).tighter).toEqual(['lowers queued from 8 to 4']);
+    expect(ratchetOf(declared(), declared({ limits: { queued: DEFAULT_LIMITS.queued + 1 } })).looser).toEqual([`raises queued from ${String(DEFAULT_LIMITS.queued)} to ${String(DEFAULT_LIMITS.queued + 1)}`]);
     expect(ratchetOf(declared({ limits: { here: 1 } }), declared()).looser).toEqual([`raises here from 1 to ${String(DEFAULT_LIMITS.here)}`]);
   });
 
@@ -73,7 +73,7 @@ describe('ratchetOf', () => {
   it('reads a declaration that does not read, on either side, as looser — and nothing moved as nothing', () => {
     expect(ratchetOf(declared(), 'malformed').looser).toEqual([`leaves ${DECLARATION} unreadable`]);
     expect(ratchetOf('malformed', declared()).looser).toEqual([`replaces a ${DECLARATION} that did not read`]);
-    expect(ratchetOf(declared({ limits: { legs: 4 } }), declared({ limits: { legs: 4 } }))).toEqual({ tighter: [], looser: [] });
+    expect(ratchetOf(declared({ limits: { queued: 4 } }), declared({ limits: { queued: 4 } }))).toEqual({ tighter: [], looser: [] });
   });
 });
 

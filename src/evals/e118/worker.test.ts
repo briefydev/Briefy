@@ -27,12 +27,12 @@ it('selects the exact front and effort from the canonical fixture folder before 
   await symlink(cwd, alias, 'dir');
   try {
     const front = 'codex-native-thread:gpt-6.1-sol';
-    const shared = await choices({ cwd: alias, db: ':memory:', preferred: front, ownCalls: 'on' });
+    const shared = await choices({ cwd: alias, db: ':memory:', preferred: front });
     const folder = folderKey(cwd, cwd);
     const worker = 'codex-native:gpt-6.1-sol';
     await shared.save({ roles: { [folder]: { worker }, '/other': { front: 'other:kept' } }, efforts: { '/other': 'low' } });
     const candidate = { ...offlineCandidate(), id: front, model: 'gpt-6.1-sol' };
-    const selected = () => startingFront([candidate], shared.config().roles[folder]?.['front'] ?? null, { ownCalls: true });
+    const selected = () => startingFront([candidate], shared.config().roles[folder]?.['front'] ?? null, {  });
     expect(selected()?.candidate.id).toBe('none:no-model');
     await e118RouteChoices(shared, alias, { front, effort: 'high' });
     expect(selected()?.candidate.id).toBe(front);
@@ -40,7 +40,7 @@ it('selects the exact front and effort from the canonical fixture folder before 
     expect(shared.config().roles).toEqual({ [folder]: { worker, front }, '/other': { front: 'other:kept' } });
     expect(shared.config().efforts).toEqual({ [folder]: 'high', '/other': 'low' });
     expect(shared.config().front).toBeNull();
-    expect(startingFront([], shared.config().roles[folder]?.['front'] ?? null, { ownCalls: true })?.candidate.id).toBe('none:no-model');
+    expect(startingFront([], shared.config().roles[folder]?.['front'] ?? null, {  })?.candidate.id).toBe('none:no-model');
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 

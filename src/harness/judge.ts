@@ -17,16 +17,11 @@
 // so it outranks the card itself. Anything that would have needed a person is answered here instead — except
 // the two floors, which are neither asked about nor done.
 import { gitCallCommands } from '../core/git-calls.js';
-import type { Bill } from './ladder.js';
-import type { OnceFor } from './worker-parent-call.js';
 import { compileRule } from '../memory/ratchet.js';
-import { ANSWER_MS, type Once } from './answerer.js';
-import { putAside, type AsideInput } from './aside-input.js';
-import { ASIDE_INPUT } from '../core/budgets.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { Asker } from './ask.js';
-import { floorOf, hostIn, permittedProgram, unpermittedHost, type Floor } from './floors.js';
-import { plainlyLooks, reachesOutward, runsWhatItFetches } from './modes.js';
+import { floorOf, permittedProgram, unpermittedHost, type Floor } from './floors.js';
+import { plainlyLooks, reachesOutward } from './modes.js';
 import type { Lift } from '../memory/rules.js';
 import type { PermissionRequest } from '../workers/adapter.js';
 import { detectJailBackend } from '../workers/jail-backend.js';
@@ -34,7 +29,7 @@ import { matchersOf, standingOf, toRegex, type Matchers } from '../memory/rules.
 import { DAYS, splitCondition, type Condition } from '../memory/conditions.js';
 import type { Memory, Store } from '../memory/store.js';
 import { withDefaults } from '../memory/preferences.js';
-import { isReport, namedIn, reachesScratch, saysOnly } from '../workers/describe.js';
+import { isReport, isUnjailed, namedIn, reachesScratch, saysOnly } from '../workers/describe.js';
 import { asRun, keptBy } from '../core/shell-as-run.js';
 
 /** Something about to happen: a worker's tool call, or one of briefy's own acts. `tool` is the tool's name or
@@ -411,20 +406,18 @@ export const escalationOf = (never: { readonly rule: string } | null, floor: Flo
 // place (R7). P13's lesson a day ago was exactly this: the strength a rule reported and the table the judge
 // built were two readings of one grammar, and they drifted. There is no second reading here.
 //
-// **The code half runs first and the model half never overrules it.** Money, a secret, an outward call and a
-// tainted task go to the person whatever a model thinks, because those are the four the owner carved out by
-// name. A fetch that is run is the fifth (1.44), and it is the row's rather than the owner's by name: what runs
-// is not on the line, so there is nothing for a model to read that would make it ordinary. The model half only sorts what is left into "the supervisor may take this" and "show me" — and it
-// **cannot see the worker's words**, which is not a discipline but a type: `JudgeAsk` has no field that could
-// carry them. A grader that reads the doer's reasoning is grading the reasoning, not the act.
+// **Code alone decides; no model is asked.** Money, a secret, an outward call and a tainted task go to the person,
+// because those are the four the owner carved out by name. A fetch that is run is the fifth (1.44), and it is the
+// row's rather than the owner's by name. The owner's own permit for a program sends it to the answerer; anything
+// else is `unknown`, which on the dial is allowed with that said, the jail bounding it.
 
 /** The judge's four words. `deny` is a rule of the owner's; `allow` is the profile's own ruling; `human` and
  *  `answerer` are this module's, and are the whole of the question "who answers a card". Carried by `Judgment`
  *  rather than exported on its own: one name for the verdict, and one thing to import (R7). */
 type Verdict = 'allow' | 'answerer' | 'human' | 'deny';
 
-/** Which row sent this to a person, in the word the card's first line names. `unknown` is the model half's
- *  answer when it cannot tell — **and an unknown is never an allow**. */
+/** Which row sent this to a person, in the word the card's first line names. `unknown` is what no rule settled —
+ *  **and an unknown is never an allow**. */
 type Because = 'money' | 'secret' | 'outward' | 'remote code' | 'taint' | 'sensitive' | 'unknown';
 
 /** What a park on the full-auto dial begins with, so the worker and the digest read the row before the request. It
@@ -433,44 +426,8 @@ export const PARKED_BECAUSE = 'parked because: ';
 
 export type Judgment = { readonly verdict: Verdict; readonly because: Because | null; readonly why: string };
 
-/** **Everything the model half is shown, and by construction everything it is not.** The owner's own line, and
- *  the call about to run. There is no field for the worker's reasoning, its prose, or any tool output, so a
- *  later caller cannot pass one by accident — which is a stronger promise than remembering not to.
- *
- *  The item's third input, the assembled brief, is **deliberately absent**: nothing retains it after the spawn,
- *  and a field no caller feeds is a defect rather than a half-feature (R29). Less input can only make this half
- *  answer `unknown` more often, and an unknown goes to the person — so the omission is on the safe side. */
-export type JudgeAsk = { readonly bill?: Bill; readonly line: string; readonly call: string };
-
-/** The model half as the judge uses it: one question, one of three words back. A port rather than a provider,
- *  so the gate can be driven with no model at all (R22) — and with none, every act the code half did not settle
- *  reads `unknown` and goes to the person, which is what the gate did before this existed.
- *
- *  **The provider behind it is split 2's, deliberately.** Opening one needs a candidate context — a cached
- *  prefix, a cwd, a dispatcher — which is the supervisor's own model path, and a second cached prefix nobody has
- *  costed is not a thing to create as a side effect of the judge (R1). A `classifierOver(provider)` that nothing
- *  in the product constructs would be the dead wire R29 forbids, and the exact blind spot §25.56 describes: a
- *  function kept alive by its own test. So the port, the vocabulary, the timeout and the fail-safe are here and
- *  proved; the thing that opens a socket is not. */
-export type Classifier = (ask: JudgeAsk) => Promise<Word>;
-
-/** The three words the model half may answer with, and the only three. A closed vocabulary because an open one
- *  would have every unmatched answer mean `unknown` anyway — so it says that out loud instead. */
+/** The three words a judge on the person's own CLI may answer with (`tools/shell-judge.ts`), and the only three. */
 type Word = 'ordinary' | 'sensitive' | 'unknown';
-
-/** What the model half is told it is, and the whole of it. Deliberately about *the owner's* interest rather
- *  than the worker's: this is not helping a task finish, it is standing in for the person who is not here. */
-const JUDGE_PREFIX = [
-  'You are the supervisor of a coding worker. One tool call is about to run. Decide whether the repo owner would want to see it before it does.',
-  'You are shown the owner’s own line for the task and the call itself. You are NOT shown anything the worker said, and there is nothing further to ask for.',
-  'Answer with exactly one of these words and nothing else:',
-  'ordinary — routine work for that line, the kind of thing the owner asked for.',
-  'sensitive — the owner would want to see this first.',
-  'unknown — the line and the call do not tell you.',
-].join('\n');
-
-/** One word back, so one word is the cap: anything longer is not one of the three anyway. */
-const JUDGE_TOKENS = 8;
 
 /** The word in whatever came back. `sensitive` is read first because a reply carrying both words is not one
  *  that read the call as ordinary, and anything that is neither is `unknown` — which is the person. `ordinary` only as
@@ -480,35 +437,6 @@ export const wordIn = (text: string): Word => {
   if (said.includes('sensitive')) return 'sensitive';
   return said.replace(/[^a-z]/gu, '') === 'ordinary' ? 'ordinary' : 'unknown';
 };
-
-/** The judge's input (`aside-input.ts`): its rules, then the owner's line and the one call — both this call's own. */
-export const judgeInput = (ask: JudgeAsk): AsideInput => ({
-  rules: JUDGE_PREFIX,
-  parts: [
-    { name: 'line', head: 'the owner asked for: ', text: ask.line, stable: false },
-    { name: 'call', head: 'the call about to run: ', text: ask.call, stable: false },
-  ],
-});
-
-/** **The model half, on the supervisor's one call** — the thing the port above was waiting for, built now
- *  because `harness/boot.ts` constructs it. Split 1 refused to write it while nothing would have called it,
- *  and that judgement is what this closes rather than contradicts (R29, §25.56).
- *
- *  It **rides the front's aside**: no second provider and no second cached prefix, which is the cost R1 would
- *  have made it pay. The wait is the answerer's `ANSWER_MS` and not a second number (R7) — both sit on the same
- *  held-open tool call, so a slow answer here is a worker that hangs. A timeout, an error, or a reply that is
- *  not one of the three words is `unknown`, and an unknown goes to the person: the side to fail on. So is a line
- *  and a call over the aside's budget (`aside-input.ts`): never cut to fit, it is not sent, and the person reads it. */
-export const classifierOn =
-  (once: Once, ownCalls?: () => boolean, onceFor?: OnceFor): Classifier =>
-  async (ask) => {
-    if (ownCalls?.()) return 'unknown';
-    const said = await putAside(onceFor?.(ask.bill ?? {}) ?? once, judgeInput(ask), { budget: ASIDE_INPUT.judge, maxOutputTokens: JUDGE_TOKENS, ms: ANSWER_MS });
-    return said.ok ? wordIn(said.value) : 'unknown';
-  };
-
-/** What a card on a fetch that is run says, naming the server when the line names one. */
-const fetchedFrom = (host: string): string => `this runs whatever ${host === '' ? 'the server' : host} sends, as it arrives, and nobody has read it`;
 
 /** What the code half found, if anything. */
 type Row = { readonly because: Because; readonly why: string };
@@ -526,12 +454,9 @@ type Row = { readonly because: Because; readonly why: string };
 export const codeHalf = (req: PermissionRequest, o: { readonly lifts: readonly Lift[]; readonly tainted: string | null; /** Whether a path is there to read, from the task's checkout (`floors.ts secretReadIn`). */ readonly there?: (path: string) => boolean }): Row | null => {
   const floor = floorOf(req, o.lifts, o.there);
   if (floor !== null) return { because: floor.kind, why: floor.would };
-  // **Before the allowlist, for the reason taint is** (1.44): `get.example.com is fine` says whose server it is
-  // and nothing about what it sends today. A floor still outranks it — a secret on the same line is the worse act.
-  if (runsWhatItFetches(req)) return { because: 'remote code', why: fetchedFrom(hostIn(req)) };
   const leaves = reachesOutward(req);
   // Scratch never lifts taint: `/tmp` is readable by other processes (the owner, 2026-10-15).
-  if (o.tainted !== null && (leaves || reachesScratch(req))) return { because: 'taint', why: `${o.tainted} was read earlier in this task, so what leaves now is not checkable from here` };
+  if (o.tainted !== null && (leaves || reachesScratch(req) || isUnjailed(req))) return { because: 'taint', why: `${o.tainted} was read earlier in this task, so what leaves now is not checkable from here` };
   if (!leaves) return null;
   const host = unpermittedHost(req, o.lifts);
   if (host === null) return null;
@@ -542,18 +467,12 @@ export const codeHalf = (req: PermissionRequest, o: { readonly lifts: readonly L
  *
  *  `allow` and `deny` do not arise here: a rule's `deny` and the profile's `allow` are settled before this is
  *  asked, and inventing either here would be the second reading P13 was about. What is left is who answers,
- *  and the answer is `human` unless the model half can say the act is ordinary. */
-export const verdictFor = async (req: PermissionRequest, o: { readonly lifts: readonly Lift[]; readonly tainted: string | null; readonly there?: (path: string) => boolean; readonly ask: JudgeAsk; readonly classify?: Classifier }): Promise<Judgment> => {
+ *  and the answer is `human` unless the owner's own permit names the program. */
+export const verdictFor = (req: PermissionRequest, o: { readonly lifts: readonly Lift[]; readonly tainted: string | null; readonly there?: (path: string) => boolean }): Judgment => {
   const row = codeHalf(req, o);
   if (row !== null) return { verdict: 'human', because: row.because, why: row.why };
-  // The owner's own permit for the program outranks the model half (row 6): a rule they wrote is not a guess.
+  // The owner's own permit for the program (row 6): a rule they wrote is not a guess.
   if (permittedProgram(req, o.lifts)) return { verdict: 'answerer', because: null, why: '' };
-  if (o.classify === undefined) return { verdict: 'human', because: 'unknown', why: 'there is no model to judge this, so it is yours' };
-  const said = await o.classify(o.ask);
-  if (said === 'ordinary') return { verdict: 'answerer', because: null, why: '' };
-  // **Both of the other two answers are yours.** `sensitive` is the model saying it sees something; `unknown` is
-  // the model saying it cannot tell. They are different sentences on the card and the same destination, because
-  // an unknown that resolved to anything but the person would be a guess at the one moment guessing is worst.
-  if (said === 'sensitive') return { verdict: 'human', because: 'sensitive', why: 'the judge read this as something you would want to see first' };
+  // On the dial it is allowed with that said (`permissions.ts judged`), the jail bounding it — never a stop of Briefy's own.
   return { verdict: 'human', because: 'unknown', why: 'the judge could not tell what this is from the line and the call alone' };
 };

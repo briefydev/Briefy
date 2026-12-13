@@ -56,3 +56,21 @@ describe('a line for the answer in flight', () => {
     expect(askedFor(m, 'turn.steer')).toEqual([]);
   });
 });
+
+// A line with an API key in it is never steered into an answer, nor drawn with its key: it goes for its own turn, where
+// the daemon asks about it before anything stores or sends it (`providers/key-in-line.ts`).
+describe('a line with an API key in it', () => {
+  const KEY = `sk-proj-${'xY_7-'.repeat(8)}`;
+  it('waits in the queue alone while Briefy answers', () => {
+    const m = answering();
+    typeLine(m, `use ${KEY} for the tests`);
+    expect(askedFor(m, 'turn.steer')).toEqual([]);
+  });
+
+  it('goes to the daemon undrawn', () => {
+    const m = mount({ repos: [{ repo: REPO, name: 'triage', attached: true, tasks: 0, counts: {}, branch: 'main' }] });
+    typeLine(m, `use ${KEY} for the tests`);
+    expect(askedFor(m, 'turn.run')).toHaveLength(1);
+    expect(m.frame().join('\n')).not.toContain(KEY);
+  });
+});

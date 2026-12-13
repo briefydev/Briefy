@@ -5,7 +5,7 @@
 //
 // So one headless Chromium runs **here**, started by the daemon, and a worker drives it through a tool
 // (`browser-tool.ts`): open, click, type, read the page, screenshot, console, network. The worker never runs a
-// browser binary (`harness/machine.ts` refuses it), never holds the owner's cookies — a fresh, ephemeral profile
+// browser binary (the jail keeps it from the window server), never holds the owner's cookies — a fresh, ephemeral profile
 // per task — and never reaches a host the task was not granted: loopback, the hosts its brief names, the hosts
 // a permit of the owner's names (`harness/hosts.ts`), and nothing else; every other request is refused at the
 // page. Playwright's headless shell, installed once by `briefy setup browser` (~95 MB), is what runs it.

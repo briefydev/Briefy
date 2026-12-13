@@ -21,7 +21,8 @@ import type { FrameInput } from './frame.js';
 import type { SettingsView } from '../../core/rpc.js';
 import type { Ui } from '../keymap.js';
 import { TABS } from '../settings-rows.js';
-import { barRow, folderName, found, rowsOf, type ChoiceRow, type Group, type SettingRow, type SettingsInput, type Shown, type Tab, type Tone } from '../settings-model.js';
+import { motionHeldBy } from '../caps.js';
+import { barRow, changed, folderName, found, rowsOf, shown, thirdLine, type ChoiceRow, type GoRow, type Group, type SettingRow, type SettingsInput, type Shown, type Tab, type Tone } from '../settings-model.js';
 
 type At = NonNullable<Ui['settings']>;
 
@@ -30,7 +31,9 @@ const SETTINGS_ROOM = 72;
 const GAP = 2;
 const SIDES = 2;
 /** The name column: the longest name on any tab, so the values start at one column on all of them. */
-const NAME = Math.max(...TABS.flatMap(rowsOf).map((r) => widthOf(r.name)));
+/** After a name, the mark of a value changed from its default. */
+const CHANGED = ' •';
+const NAME = Math.max(...TABS.flatMap(rowsOf).map((r) => widthOf(r.name))) + widthOf(CHANGED);
 /** Where every value starts: the indent, the bar, the name column and its gap. */
 const VALUE_AT = INDENT + BAR.length + NAME + GAP;
 /** Lines under the list, always this many, so moving the bar never moves the box. */
@@ -48,10 +51,13 @@ const indent = (): Cell => c('plain', ' '.repeat(INDENT));
 
 // ── One row ───────────────────────────────────────────────────────────────────────────────────────────────────
 /** The bar, and the name in its column: the accent where the bar is, the content step elsewhere. */
-const lead = (row: SettingRow, o: { readonly on: boolean }): readonly Cell[] => [
+/** A row's name, and after it the mark of a value you changed from Briefy's default. */
+const lead = (row: SettingRow, s: SettingsInput, o: { readonly on: boolean }): readonly Cell[] => [
   indent(),
   c(inkOf('accent'), o.on ? BAR : REST),
-  o.on ? bold(c(inkOf('accent'), padEnd(row.name, NAME + GAP))) : c(inkOf('subtext0'), padEnd(row.name, NAME + GAP)),
+  o.on ? bold(c(inkOf('accent'), row.name)) : c(inkOf('subtext0'), row.name),
+  changed(row, s) ? c(inkOf('accent'), CHANGED) : c('plain', ' '.repeat(widthOf(CHANGED))),
+  c('plain', ' '.repeat(NAME + GAP - widthOf(row.name) - widthOf(CHANGED))),
 ];
 
 type Span = { readonly word: string; readonly from: number; readonly to: number };
@@ -140,6 +146,11 @@ const typing = (unit: string, input: string, room: number): readonly Cell[] => {
   return [c(inkOf('text'), typed), caret, c('plain', ' '.repeat(Math.max(GAP, room - VALUE_AT - widthOf(typed) - 1 - widthOf(hint)))), c(inkOf('accent'), hint)];
 };
 
+/** A row that opens something, and what ↵ does there — nothing, on a row that can do nothing now (Tester model while
+ *  Write tests first is off). */
+const goCells = (row: GoRow, s: SettingsInput, o: { readonly on: boolean; readonly room: number }): Lines =>
+  row.verb(s) === '' ? shownLines(row.shown(s), o.room - VALUE_AT) : withHint(row.shown(s), o.on ? `↵ ${row.verb(s)}` : OPENS, o);
+
 const valueCells = (row: SettingRow, s: SettingsInput, o: { readonly on: boolean; readonly room: number; readonly input: string | null }): Lines => {
   switch (row.kind) {
     case 'choice':
@@ -149,7 +160,7 @@ const valueCells = (row: SettingRow, s: SettingsInput, o: { readonly on: boolean
     case 'typed':
       return o.on && o.input !== null ? [typing(row.unit, o.input, o.room)] : withHint(row.shown(s), o.on ? `↵ ${row.verb ?? CHANGE}` : OPENS, o);
     case 'go':
-      return withHint(row.shown(s), o.on ? `↵ ${row.verb(s)}` : OPENS, o);
+      return goCells(row, s, o);
   }
 };
 
@@ -163,7 +174,7 @@ const PREVIEW: readonly State[] = ['working', 'blocked', 'done', 'idle'];
 const previewWide = (states: readonly State[], s: SettingsInput): number => states.reduce((n, state, i) => n + (i === 0 ? 0 : GAP) + widthOf(markOf(state, s.ui.marks).text) + widthOf(` ${state}`), 0);
 const marksPreview = (s: SettingsInput, room: number): readonly Cell[] => [
   c('plain', ' '.repeat(INDENT + BAR.length)),
-  c(inkOf('overlay1'), padEnd('looks like', NAME + GAP)),
+  c(inkOf('overlay1'), padEnd('Preview', NAME + GAP)),
   c('plain', PAD),
   ...PREVIEW.filter((_, i) => previewWide(PREVIEW.slice(0, i + 1), s) <= room - VALUE_AT - PAD.length).flatMap((state, i) => [...(i === 0 ? [] : [c('plain', ' '.repeat(GAP))]), markOf(state, s.ui.marks), c(inkOf('overlay1'), ` ${state}`)]),
 ];
@@ -173,28 +184,28 @@ const marksPreview = (s: SettingsInput, room: number): readonly Cell[] => [
 const rowLines = (row: SettingRow, s: SettingsInput, o: Laid & { readonly at: number }): readonly Line[] => {
   const on = o.at === o.bar;
   const [first = [], ...rest] = valueCells(row, s, { on, room: o.room, input: o.input });
-  return [{ cells: [...lead(row, { on }), ...first], pick: o.at }, ...rest.map((cells): Line => ({ cells: [c('plain', ' '.repeat(VALUE_AT)), ...cells], pick: o.at }))];
+  return [{ cells: [...lead(row, s, { on }), ...first], pick: o.at }, ...rest.map((cells): Line => ({ cells: [c('plain', ' '.repeat(VALUE_AT)), ...cells], pick: o.at }))];
 };
 
 const groupLines = (g: Group, s: SettingsInput, o: Laid & { readonly first: number }): readonly Line[] => [
   { cells: [indent(), bold(c(inkOf('overlay1'), g.head(s)))], pick: null },
-  ...g.rows.flatMap((row, i): readonly Line[] => rowLines(row, s, { ...o, at: o.first + i })),
+  ...g.rows.filter(shown(s)).flatMap((row, i): readonly Line[] => rowLines(row, s, { ...o, at: o.first + i })),
   ...(g.preview === 'marks' ? [{ cells: marksPreview(s, o.room), pick: null }] : []),
 ];
 
 const tabLines = (tab: Tab, s: SettingsInput, o: Laid): readonly Line[] => {
   let first = 0;
-  return tab.groups.flatMap((g, i) => {
+  return tab.groups.filter((g) => g.rows.some(shown(s))).flatMap((g, i) => {
     const lines = [...(i === 0 ? [] : [{ cells: BLANK, pick: null }]), ...groupLines(g, s, { ...o, first })];
-    first += g.rows.length;
+    first += g.rows.filter(shown(s)).length;
     return lines;
   });
 };
 
 /** What a search found, under the name of the tab each lives on — the same rows, drawn the same way. */
-const NOTHING = 'nothing matches — esc clears the search';
+const NOTHING = 'Nothing matches. Esc clears the search.';
 const searchLines = (query: string, s: SettingsInput, o: Laid): readonly Line[] => {
-  const hits = found(TABS, query);
+  const hits = found(TABS, query).filter((h) => shown(s)(h.row));
   if (hits.length === 0) return [{ cells: BLANK, pick: null }, { cells: [indent(), c(inkOf('overlay1'), NOTHING)], pick: null }];
   const groups = TABS.map((t): Group => ({ head: () => t.name, rows: hits.filter((h) => h.tab === t).map((h) => h.row) })).filter((g) => g.rows.length > 0);
   // A blank under the line you type into: the search and what it found are two things (§12 C3).
@@ -212,16 +223,24 @@ const padded = (lines: readonly Line[]): readonly Line[] => [...lines, ...Array.
 const secondLine = (row: SettingRow, s: SettingsInput, at: At): string => {
   if (row.kind === 'choice') {
     const now = row.current(s);
-    return now === '' ? 'reading what is set…' : row.means(now, s);
+    return now === '' ? 'Reading what is set…' : row.means(now, s);
   }
-  if (row.kind !== 'typed') return row.more(s);
-  if (at.input === null) return row.more;
+  if (row.kind !== 'typed' || at.input === null) return row.more(s);
   const line = row.rule(at.input, s);
-  return line === null ? row.wants : `↵ keeps “${line}”`;
+  return line === null ? row.wants(s) : `↵ keeps “${line}”`;
 };
 
 type HelpLine = { readonly text: string; readonly second: boolean; /** The daemon's answer to a typed row: its ink. */ readonly said?: ChromeInk };
-const SEARCH_HELP = 'type any word a setting says — its name, what it is for, one of its choices';
+
+/** The three lines under the list, each one line on the widest box: what the row is for, what the value in force
+ *  means, and its default and when a change applies — the key back to the default there, not in the legend, whose
+ *  width sets the box's. */
+const rowHelp = (row: SettingRow, s: SettingsInput, o: { readonly at: At; readonly width: number }): readonly HelpLine[] => [
+  ...wrapPlain(row.help, o.width).map((text): HelpLine => ({ text, second: false })),
+  ...wrapPlain(secondLine(row, s, o.at), o.width).map((text): HelpLine => ({ text, second: true })),
+  ...wrapPlain(thirdLine(row, s), o.width).filter((t) => t !== '').map((text): HelpLine => ({ text, second: true })),
+];
+const SEARCH_HELP = 'Type any word a setting uses: its name, what it does, or one of its choices.';
 
 /** Where the help runs past its rows — a narrow screen — the last row takes what it can of the rest and ends in `…`,
  *  never stopping mid-sentence as if that were all. Plain there: a cut must not leave a code span open. */
@@ -238,10 +257,7 @@ const answeredOf = (row: SettingRow | null, at: At, width: number): readonly Hel
 
 const helpLines = (row: SettingRow | null, s: SettingsInput, o: { readonly at: At; readonly room: number }): readonly (readonly Cell[])[] => {
   const width = Math.max(1, o.room - INDENT);
-  const help: readonly HelpLine[] = [
-    ...wrapPlain(row?.help ?? SEARCH_HELP, width).map((text): HelpLine => ({ text, second: false })),
-    ...(row === null ? [] : wrapPlain(secondLine(row, s, o.at), width).map((text): HelpLine => ({ text, second: true }))),
-  ];
+  const help: readonly HelpLine[] = row === null ? [{ text: SEARCH_HELP, second: false }] : rowHelp(row, s, { at: o.at, width });
   // The answer comes first: it is what you are waiting to read. The help follows only where it fits whole — a cut would
   // run the answer's last words into the help's first.
   const answered = answeredOf(row, o.at, width);
@@ -267,7 +283,7 @@ const SEARCHING: readonly Key[] = [
 /** What the row the bar is on answers, first: the legend and the row say the same verb (R7). */
 const rowKeys = (row: SettingRow | null, s: SettingsInput): readonly Key[] => {
   if (row === null || row.kind === 'fact') return [];
-  if (row.kind === 'go') return [{ key: '↵', word: row.verb(s) }];
+  if (row.kind === 'go') return row.verb(s) === '' ? [] : [{ key: '↵', word: row.verb(s) }];
   if (row.kind === 'typed') return [{ key: '↵', word: row.verb ?? CHANGE }];
   const enter = row.enter?.(s) ?? null;
   return [{ key: '←→', word: 'change' }, ...(enter === null ? [] : [{ key: '↵', word: enter.verb }])];
@@ -283,7 +299,7 @@ const CHIP_CHROME = 3;
 const MORE = '…';
 
 /** The tab names as the chips can hold them: whole where they fit, and on a narrow screen the longest one cut to fit
- *  with `…`, one cell at a time — as the tab strip cuts a label (`cockpit-tabs.ts`) — so all five stay on screen and
+ *  with `…`, one cell at a time — as the tab strip cuts a label (`cockpit-tabs.ts`) — so all six stay on screen and
  *  a click still finds each (the chips' own columns are read off these names, `dialog.ts chipAt`). */
 const fittedTabs = (room: number): readonly string[] => {
   const names = TABS.map((t) => t.name);
@@ -302,12 +318,12 @@ export const settingsDialog = (s: SettingsInput, at: At, wide: number): Modal =>
   const room = Math.min(wide, SETTINGS_ROOM);
   const laid: Laid = { bar: at.row, room, input: at.input };
   const lines = padded(at.search === null ? tabLines(TABS[at.tab] ?? { name: '', groups: [] }, s, laid) : searchLines(at.search, s, laid));
-  const row = barRow(TABS, at);
+  const row = barRow(TABS, at, s);
   const barLine = lines.findIndex((l) => l.pick === at.row);
   return {
     id: 'settings',
     kind: 'opened',
-    title: `settings · ${folderName(s.folder)}`,
+    title: `Settings · ${folderName(s.folder)} · changes save automatically`,
     sections: fittedTabs(room),
     section: at.search === null ? at.tab : NONE_OPEN,
     ...(at.search === null ? {} : { input: at.search, placeholder: 'type to find any setting', inputMark: SEARCH_MARK }),
@@ -329,7 +345,7 @@ export const settingsIn = (f: FrameInput): SettingsInput => ({
   relay: f.conversation.screen.relay,
   folder: f.repoPath === '' ? f.cwd : f.repoPath,
   now: f.conversation.now,
-  terminal: [f.look.depth === 'truecolor' ? 'every colour' : `${f.look.depth} colours`, f.images === 'none' ? 'no pictures' : `pictures by ${f.images}`, f.ui.mouse ? 'mouse on' : 'mouse off'].join(' · '),
+  still: motionHeldBy(process.env, f.glyphs),
 });
 
 /** The dialog as E44's state 11 and the K3 demo draw it — a folder on its defaults, nothing connected — typed once
@@ -339,9 +355,9 @@ const DEMO_VIEW: SettingsView = {
   effort: 'medium',
   review: 'on',
   tests: 'off',
-  suggest: 'sure',
+  suggest: 'on',
   prReviews: false,
-  ownCallsInWorkers: true,
+  publishing: 'ask',
   planChat: false,
   fast: '',
   marks: 'dots',
@@ -357,8 +373,9 @@ const DEMO_VIEW: SettingsView = {
   logins: [],
   maskedLogins: 0,
   chatgpt: false,
+  off: [],
   rules: { fresh: 'here', held: [], here: true },
-  about: { version: '0.1.0', build: '', bootAt: 0, home: '~/.briefy', jail: 'seatbelt', latest: '', checkedAt: 0, checks: true },
+  about: { version: '0.1.0', build: '', bootAt: 0, home: '~/.briefy', jail: 'seatbelt', latest: '', checkedAt: 0, checks: true, auto: true, skipped: [] },
 };
 export const SETTINGS_DEMO: SettingsInput = {
   view: DEMO_VIEW,

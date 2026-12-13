@@ -6,8 +6,7 @@
 import { basename } from 'node:path';
 import type { EventBus } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
-import type { Store } from '../memory/store.js';
-import { GOAL_OVER } from './goal-pause.js';
+import { WORK_OVER, type Store } from '../memory/store.js';
 import { keepOwner } from './plan-card.js';
 import { workNamed } from './review-name.js';
 import type { TaskRunner } from './tasks.js';
@@ -49,7 +48,7 @@ export const tellGoal = (o: { readonly store: Pick<Store, 'goal' | 'updateGoal'>
   if (goal.value === null) return err('no planned work found');
   const title = workNamed(goalId, goal.value.line);
   if (goal.value.repo !== o.repo) return err(`${title} is ${goal.value.repo === null ? 'no project\'s' : `in ${basename(goal.value.repo)}`} — tell it there`);
-  if (GOAL_OVER.has(goal.value.state)) return err(`${title} is ${goal.value.state} — nothing to tell it`);
+  if (WORK_OVER.has(goal.value.state)) return err(`${title} is ${goal.value.state} — nothing to tell it`);
   const kept = keepOwner(o.store, goal.value, text.trim(), o.bus);
   return kept.ok ? ok(`kept on ${title}: its later tasks read it as your word`) : err(`not kept on ${title}: ${kept.error}`);
 };

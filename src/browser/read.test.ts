@@ -1,10 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createCalls } from './calls.js';
 import type { Answer, Asked, Fact } from './protocol.js';
-import { folded, forgetScreenshot, inTurn, landedAt, LINES, preopen, readable, readPage, screenshotOf, settled, TURN_STOPPED, waitingNow } from './read.js';
+import { folded, forgetScreenshot, inTurn, landedAt, LINES, readable, readPage, screenshotOf, settled, TURN_STOPPED, waitingNow } from './read.js';
 import { GOAL } from '../core/budgets.js';
 import { err, ok, type Result } from '../core/result.js';
-import { forgetAhead } from './preopened.js';
 import { sleep } from '../core/time.js';
 import { cancelBrowserWait, finishCancelledTurn, scriptedBrowser } from '../drive/fixture.js';
 
@@ -153,7 +152,7 @@ describe('readPage', () => {
       forgetScreenshot(caller);
       released.resolve(undefined);
       expect(await reading).toEqual(ok({ url: 'https://docs.example/', title: 'Docs', settled: true, lines: ['hello'] }));
-      expect(await screenshotOf(caller)).toEqual(err('no paired-browser page is open for this task; use browser do/check/read first with own calls on'));
+      expect(await screenshotOf(caller)).toEqual(err('no paired-browser page is open for this task; use browser do/check/read first'));
       expect(f.asked.filter((call) => call.type === 'capture')).toEqual([]);
       expect(landedAt(caller)).toBe('https://docs.example/');
     } finally { released.resolve(undefined); await reading; forgetScreenshot(caller); }
@@ -166,7 +165,7 @@ describe('readPage', () => {
     try {
       await readPage(f.link, 'https://docs.example/', { caller, screenshots: true });
       expect(f.asked.filter((c) => c.type === 'capture')).toEqual([]);
-      expect(await screenshotOf('task somebody-else')).toEqual(err('no paired-browser page is open for this task; use browser do/check/read first with own calls on'));
+      expect(await screenshotOf('task somebody-else')).toEqual(err('no paired-browser page is open for this task; use browser do/check/read first'));
       expect(await screenshotOf(caller)).toEqual(ok({ mediaType: 'image/jpeg', data: image }));
       image = '';
       expect(await screenshotOf(caller)).toEqual(err('the browser returned an empty screenshot'));
@@ -188,34 +187,6 @@ describe('readPage', () => {
     expect(page).toEqual({ ok: true, value: { url: 'https://docs.example/', title: 'Docs', settled: true, lines: [...Array.from({ length: LINES - 1 }, (_, i) => `line ${String(i)}`), '… 4 more lines'] } });
     // The last call lets go of a tab the extension woke to be read (`extension/awake.ts`): a press with no box.
     expect(f.asked).toEqual([{ type: 'navigate', url: 'https://docs.example/' }, { type: 'get_text', tabId: TAB }, { type: 'press', tabId: TAB }]);
-  });
-  it('takes the caller\'s tab a line\'s page was loaded in ahead, with no second navigate (preopened.ts)', async () => {
-    const f = fakeLink(docs('hello'));
-    await preopen(f.link, 'https://docs.example/', 'front');
-    const page = await readPage(f.link, 'https://docs.example/', { caller: 'front' });
-    expect(page.ok && 'lines' in page.value ? page.value.lines : null).toEqual(['hello']);
-    expect(f.asked.filter((c) => c.type === 'navigate')).toHaveLength(1);
-  });
-  it.each(['queued', 'navigating'])('does not restore a cleared preopen cache when an old %s load finishes', async (phase) => {
-    const caller = `old-preopen-${phase}`;
-    const held = heldWork();
-    const before = phase === 'queued' ? inTurn(caller, held.pause) : Promise.resolve();
-    if (phase === 'queued') await held.entered;
-    const f = fakeLink(docs('ready'));
-    let paused = false;
-    const link = { ...f.link, ask: async (call: Asked) => {
-      if (phase === 'navigating' && !paused && call.type === 'navigate') { paused = true; await held.pause(); }
-      return f.link.ask(call);
-    } };
-    const opening = preopen(link, 'https://cached.example/', caller);
-    try {
-      if (phase === 'navigating') await held.entered;
-      forgetAhead();
-      held.release();
-      await opening;
-      expect((await readPage(link, 'https://cached.example/', { caller })).ok).toBe(true);
-      expect(f.asked.filter((call) => call.type === 'navigate')).toHaveLength(2);
-    } finally { held.release(); await before; await opening; forgetAhead(); }
   });
   it('asks a page that settled with no words again until its words come — a feed filling in after its load', async () => {
     // LinkedIn's feed settles at two seconds with an empty main and has its posts at six (2026-09-24): the read had

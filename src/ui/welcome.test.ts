@@ -64,6 +64,12 @@ describe('the welcome card (task row 54)', () => {
     expect(rows.slice(1, 3)).toEqual(['small is signed out — pick it, then l on its card signs you in', 'ready: sandbox: seatbelt']);
   });
 
+  // The plan of 2026-12-12: the card promised that every line goes to a worker in its own copy, checked and reviewed, while
+  // the chat makes small changes itself, in the person's folder. It says what Briefy does.
+  it('promises what Briefy does: small things here, undone with ^Z; bigger work on its own branch, checked, reviewed, merged', () => {
+    expect(text(welcomeRows(WELCOME, 80)).join(' ')).toBe('Tell me what you want done — one line is enough. Small things I do right here in your folder (^Z undoes them). Bigger work goes to a worker on its own branch, gets checked and reviewed, then merged. / commands · ? keys · ^A ? chords · ⇧⇥ mode');
+  });
+
   it('stays above a note: the model a first run kept is said under it, never instead of it', () => {
     const blocks = transcriptBlocks({ ...initial('front'), lines: [{ kind: 'note', text: 'on m via your plan sign-in', seq: 1 }] }, 80, WELCOME, { look });
     expect(text(blocks[0] ?? [])[0]).toBe(WELCOME[0]?.text);

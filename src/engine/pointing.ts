@@ -388,7 +388,9 @@ export const createPointing = (s: Session, painter: Painter, o: { readonly say: 
     if (item === 'dial') return patched({ dial: true });
     // The card is about the task the bar was about when you pressed, and stays on it while it is open.
     if (item === 'usage') return patched({ usage: { taskId: barSubject(s.state().ui).subject } });
-    if (item === 'leave') o.leave();
+    // The update pill (2026-12-11): the same `/update` you would type — it checks now and says where the update stands.
+    if (item === 'update') o.runLine('/update');
+    else if (item === 'leave') o.leave();
     else o.attach();
     return true;
   };

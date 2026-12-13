@@ -17,6 +17,7 @@ import type { RoomPick } from '../core/rpc.js';
 import { handedThere, type Handed } from '../ui/handover.js';
 import type { There } from '../ui/client.js';
 import { openCommandFlow } from './command-flow.js';
+import { keysIn } from '../providers/key-in-line.js';
 
 /** `tell #60 ` — the address the router read, cut off the words that go to the worker. It is written here
  *  rather than returned by `routeLine` because the route says *where*, and this is *what* (R7: the router owns
@@ -70,6 +71,8 @@ export const createLines = (s: Session, d: LineDeps): { readonly runLine: (text:
    *  answer in the conversation is a line you cannot tell from one that was swallowed. `told #60` lands in the
    *  dock, above the line you typed it on. */
   const tell = (taskId: string, text: string): void => {
+    // A key is never told to a worker (`providers/key-in-line.ts`): `/key` keeps one in a hidden box.
+    if (keysIn(text).length > 0) { d.say(`not told #${taskId}: your line had an API key in it — /key keeps one in a hidden box`); return; }
     d.call('task.tell', { taskId, text });
     d.say(`told #${taskId}`);
   };
@@ -196,14 +199,16 @@ export const createLines = (s: Session, d: LineDeps): { readonly runLine: (text:
         s.setExtra((x) => ({ ...x, queue: [...x.queue, text] }));
         // Words for the answer in flight go into it where the front can take them (task row 81); a command, a shell
         // line, or a front that cannot, waits its turn in the queue.
-        if (!text.startsWith('/') && !text.startsWith('!')) d.call('turn.steer', { input: text });
+        // A line with an API key in it waits for its own turn, where its card is asked (`providers/key-in-line.ts`).
+        if (!text.startsWith('/') && !text.startsWith('!') && keysIn(text).length === 0) d.call('turn.steer', { input: text });
       },
       turn: () => {
         s.patch({ scroll: 0 });
         // Nothing is kept to send again (piece 10 of the cards step): a card the line raises is answered inside its own
         // call, and a line stopped before its work starts stays in the history, where ↑ brings it back.
         d.sent(text);
-        d.echo(shown);
+        // A line with an API key in it is drawn as the daemon stores it, the key named and never shown.
+        if (keysIn(text).length === 0) d.echo(shown);
         d.call('turn.run', { input: text });
       },
     };

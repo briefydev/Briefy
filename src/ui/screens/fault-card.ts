@@ -1,12 +1,15 @@
 // Error cards use the same thin rounded border as the composer and card tray.
-// Partial-block edges can leave visible seams between terminal cells.
+// Partial-block edges can leave visible seams between terminal cells. So does a fill inside the line: the line runs
+// through the middle of its cells, and a body of its own (`blush`, until 2026-12-11) stopped half a cell inside it on
+// all four sides (the owner: "same UI problems from all four sides"). The body keeps the pane's ground.
 //
-// The words are `harness/fault.ts`'s: what failed as the title, in the strong step beside the one red mark on the
+// The words are its maker's (`core/fault.ts`), as `harness/fault.ts` says them: what failed as the title, in the strong step beside the one red mark on the
 // card; why, in the content step; and the step to take behind an arrow, its commands and keys in the accent — the
 // thing to type is the thing the eye lands on. In the conversation the card fills the pane but for a 2-column margin,
 // however few its words, so cards stand down the chat in one column; the corner's is as wide as
 // min(room - 2, max(WIDEST, words)) (the owner, 2026-10-15): a short error is a card, not a 43-column scrap.
-import { faultOf, type Fault } from '../../harness/fault.js';
+import type { Fault } from '../../core/fault.js';
+import { faultOf } from '../../harness/fault.js';
 import { wrapPlain } from '../markdown.js';
 import { cellsWide } from '../paint/lay.js';
 import { moreCells } from './parts.js';
@@ -39,11 +42,10 @@ const TYPED = /(`[^`]+`|(?<=^|\s)\/[a-z]+(?= |,|$)(?: [#m]?\d+)?|\^[A-Z](?: [a-z
 /** Code is said without its backticks; nothing else in the words is markup (`__main__` stays as it is). */
 const plainCode = (text: string): string => text.replaceAll('`', '');
 
-const glassed = (cell: Cell): Cell => ({ ...cell, surface: 'blush' });
-const air = (n: number): Cell => glassed(p(' '.repeat(Math.max(0, n))));
+const air = (n: number): Cell => p(' '.repeat(Math.max(0, n)));
 
 /** A row of the body: its side, the words padded to the card's width on the glass, and the other side. */
-const bodyRow = (cells: readonly Cell[], inner: number): readonly Cell[] => [c('blushed', LEFT), air(GLASS_SIDE - 1), ...cells.map(glassed), air(inner - cellsWide(cells)), air(GLASS_SIDE - 1), c('blushed', RIGHT)];
+const bodyRow = (cells: readonly Cell[], inner: number): readonly Cell[] => [c('blushed', LEFT), air(GLASS_SIDE - 1), ...cells, air(inner - cellsWide(cells)), air(GLASS_SIDE - 1), c('blushed', RIGHT)];
 
 const edgeRow = (edge: typeof RIM, ink: Ink, w: number): readonly Cell[] => [c(ink, Array.from({ length: w }, (_, i) => edgeAt(edge, i, w)).join(''))];
 
@@ -85,19 +87,19 @@ const wordRows = (f: Fault, text: number, o: { readonly fit: Fit; readonly times
 
 /** What a failure that said nothing is called: a card with no words is a blank on glass. */
 const UNSAID = 'It failed without saying why';
-const faultIn = (message: string): Fault => {
-  const f = faultOf(message);
+const faultIn = (message: string, made: Fault | undefined): Fault => {
+  const f = faultOf(message, made);
   return f.what === '' ? { ...f, what: UNSAID } : f;
 };
 
 /** `corner`: the short form the dock's corner draws; `whole`: every line, for a reading with no fold to press (the
  *  transcript) or a fold pressed open; `times`: the same failure said again while it stood, as the corner counts it
- *  (`dock-above.ts counted`). */
-type CardOptions = { readonly corner?: boolean; readonly whole?: boolean; readonly times?: number };
+ *  (`dock-above.ts counted`); `fault`: what its maker said of it (`core/fault.ts`), where it said anything. */
+type CardOptions = { readonly corner?: boolean; readonly whole?: boolean; readonly times?: number; readonly fault?: Fault | undefined };
 
 /** **The card**, `room - MARGIN` columns: the conversation's always, the corner's at most. */
 const laidCard = (message: string, room: number, o: CardOptions): Laid => {
-  const f = faultIn(message);
+  const f = faultIn(message, o.fault);
   const fit = o.whole === true ? WHOLE : o.corner === true ? CORNER : KEPT;
   const times = (o.times ?? 1) > 1 ? `  ×${String(o.times)}` : '';
   const most = room - MARGIN;
@@ -132,9 +134,9 @@ const taskHit = (cells: readonly Cell[], task: string | undefined): RowHit | nul
  *  Where it folds anything, every row is the fold's press — a call's hit, keyed by `id`, as slice 4's `+N ▸` under a
  *  call is (`tool-rows.ts under`) — so the press that opens it shuts it again (`engine/presses.ts foldCall`, R7). A card
  *  that folds nothing has nothing to press. A failed task's card (`task`) keeps the task's own press on its title. */
-export const faultRows = (message: string, room: number, fold: { readonly id: string; readonly open: boolean; readonly task?: string }): readonly Row[] => {
-  const shut = laidCard(message, room, {});
-  const drawn = fold.open ? laidCard(message, room, { whole: true }) : shut;
+export const faultRows = (message: string, room: number, fold: { readonly id: string; readonly open: boolean; readonly task?: string; readonly fault?: Fault }): readonly Row[] => {
+  const shut = laidCard(message, room, { fault: fold.fault });
+  const drawn = fold.open ? laidCard(message, room, { whole: true, fault: fold.fault }) : shut;
   const hit: RowHit = { kind: 'call', id: fold.id, open: fold.open };
   return drawn.rows.map((cells) => {
     const named = taskHit(cells, fold.task) ?? (shut.folded ? hit : null);
@@ -145,7 +147,7 @@ export const faultRows = (message: string, room: number, fold: { readonly id: st
 /** What a card says, glass aside — its mark, what failed and the first line of why — as the dock reads the conversation
  *  for it (`dock-above.ts unsaid`): a title alone ("The model took too long") is said by many failures, and a vendor's
  *  later lines may stand folded behind `+N ▸` on the chat's card. */
-export const cardWords = (message: string): string => {
-  const f = faultIn(message);
+export const cardWords = (message: string, made?: Fault): string => {
+  const f = faultIn(message, made);
   return [GLYPH.failed, f.what, plainCode(f.why).split('\n')[0] ?? ''].filter((part) => part !== '').join(' ');
 };

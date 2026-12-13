@@ -11,14 +11,11 @@ import { screenshotFixture } from './browser-fixture.js';
 /** The access a worker on a task holds, with a gate that records its cards and answers as told. */
 const accessWith = (session: BrowserSession, gate: Gate | null): { readonly access: BrowserAccess } => ({ access: { session: () => Promise.resolve(ok(session)), goals: () => null, device: () => null, gate: () => gate } });
 
-const gateThat = (o: { readonly refusal: string | null; readonly serves?: boolean | 'silent' }): Gate & { readonly cards: PermissionRequest[]; readonly asked: string[] } => {
+const gateThat = (o: { readonly refusal: string | null }): Gate & { readonly cards: PermissionRequest[] } => {
   const cards: PermissionRequest[] = [];
-  const asked: string[] = [];
   return {
     cards,
-    asked,
     card: (req) => { cards.push(req); return Promise.resolve(o.refusal); },
-    once: o.serves === undefined ? null : (prompt) => { asked.push(prompt); return Promise.resolve(o.serves === 'silent' ? err('timed out') : ok(JSON.stringify({ outcome: 'the second todo goes', serves: o.serves }))); },
     line: 'create a todo app in nextjs and run it in browser and drive the flow in front of me',
   };
 };
@@ -45,7 +42,7 @@ describe('task browser actions used by agents', () => {
     const select = vi.fn(session.select);
     const page = { ...session, select };
     const request = { action: 'select', selector: '#size', text: 'Two' } as const;
-    const gate = { ...gateThat({ refusal: 'declined' }), ownCalls: () => true };
+    const gate = gateThat({ refusal: 'declined' });
     expect(await runBrowserTool(accessWith(page, gate).access, request)).toMatchObject({ isError: true });
     expect(select).not.toHaveBeenCalled();
     expect(await runBrowserTool(accessWith(page, { ...gate, card: () => Promise.resolve(null) }).access, request)).toMatchObject({ content: [{ text: 'selected\ntext' }] });
@@ -76,7 +73,7 @@ describe('task browser actions used by agents', () => {
   it('checks each known field and stops at the first denied step before submission', async () => {
     const { session, pressed } = fakeSession({ where: 'https://example.org', controls: { '#name': 'textbox "Name"', '#size': 'combobox "Size"' } });
     const card = vi.fn<Gate['card']>().mockResolvedValueOnce(null).mockResolvedValueOnce('declined');
-    const access = accessWith(session, { ...gateThat({ refusal: null }), ownCalls: () => true, card }).access;
+    const access = accessWith(session, { ...gateThat({ refusal: null }), card }).access;
     const result = await runBrowserTool(access, { action: 'type', selector: '#name', text: 'Atlas', then: [{ action: 'select', selector: '#size', text: 'Two' }, { action: 'click', selector: '#submit' }] });
     expect(result.isError).toBe(true);
     expect(result.content[0]?.type === 'text' && result.content[0].text).toContain('1 earlier steps completed');
@@ -162,7 +159,7 @@ describe('a press, judged where the page is (task #81)', () => {
     const access: BrowserAccess = {
       session: async () => { if (stage === 'opening') await pause(); return ok({ ...session, control }); },
       goals: () => null, device: () => null,
-      gate: (signal) => { expect(signal).toBe(cancelled.signal); return { once: null, card, line: 'send', ownCalls: () => true }; },
+      gate: (signal) => { expect(signal).toBe(cancelled.signal); return { card, line: 'send' }; },
     };
     const pending = runBrowserTool(access, { action: 'click', selector: '#send' }, cancelled.signal);
     await entered.promise;
@@ -175,44 +172,32 @@ describe('a press, judged where the page is (task #81)', () => {
 
   it('on this machine nothing is irreversible: a Delete on the worker’s own app runs, and nothing is read or asked', async () => {
     const { session, pressed, read } = fakeSession({ where: 'http://localhost:61570/', controls: { [DELETE]: 'button "Delete \\"walk the dog\\"": ×' } });
-    const gate = gateThat({ refusal: 'parked because: outward', serves: false });
+    const gate = gateThat({ refusal: 'parked because: outward' });
     for (const selector of [DELETE, 'button[aria-label=\'Delete "walk the dog"\']', '.todo:nth-of-type(2) .delete']) {
       expect(await runBrowserAction(accessWith(session, gate).access, { action: 'click', selector })).toBe('Todos — http://localhost:61570/');
     }
     expect(pressed).toHaveLength(3);
     expect(read).toEqual([]);
     expect(gate.cards).toEqual([]);
-    expect(gate.asked).toEqual([]);
   });
 
-  it('elsewhere the control’s own words are read — never the selector — and a Save runs without a look ahead', async () => {
+  it('elsewhere the control’s own words are read — never the selector — and a Save runs without a card', async () => {
     const { session, pressed, read } = fakeSession({ where: 'https://github.com/x/y/settings', controls: { 'button.delete': 'button "Save changes"' } });
-    const gate = gateThat({ refusal: null, serves: false });
+    const gate = gateThat({ refusal: null });
     expect(await runBrowserAction(accessWith(session, gate).access, { action: 'click', selector: 'button.delete' })).toBe('Todos — https://github.com/x/y/settings');
     expect(read).toEqual(['button.delete']);
     expect(pressed).toEqual(['button.delete']);
-    expect(gate.asked).toEqual([]);
     expect(gate.cards).toEqual([]);
   });
 
-  it('a Delete on a real site gets the look ahead: it runs when the outcome serves the line, with the outcome on the result', async () => {
+  it('a Delete on a real site is a card that names the origin and what the press does; the gate’s own words come back on a refusal', async () => {
     const { session, pressed } = fakeSession({ where: 'https://github.com/x/y/settings', controls: { '#del': 'button "Delete this repository"' } });
-    const gate = gateThat({ refusal: null, serves: true });
-    expect(await runBrowserAction(accessWith(session, gate).access, { action: 'click', selector: '#del' })).toBe('looked ahead: the second todo goes\nTodos — https://github.com/x/y/settings');
-    expect(pressed).toEqual(['#del']);
-    expect(gate.asked[0]).toContain('Goal: create a todo app in nextjs');
-    expect(gate.asked[0]).toContain('On: button "Delete this repository"');
-    expect(gate.cards).toEqual([]);
-  });
-
-  it('…and is a card that names the origin and the outcome when it does not; the gate’s own words come back on a refusal', async () => {
-    const { session, pressed } = fakeSession({ where: 'https://github.com/x/y/settings', controls: { '#del': 'button "Delete this repository"' } });
-    const parked = gateThat({ refusal: 'parked because: outward — this leaves the machine, and no rule of yours says github.com is fine', serves: false });
-    expect(await runBrowserAction(accessWith(session, parked).access, { action: 'click', selector: '#del' })).toBe('click button "Delete this repository" at https://github.com — the second todo goes: not done — parked because: outward — this leaves the machine, and no rule of yours says github.com is fine');
+    const parked = gateThat({ refusal: 'parked because: outward — this leaves the machine, and no rule of yours says github.com is fine' });
+    expect(await runBrowserAction(accessWith(session, parked).access, { action: 'click', selector: '#del' })).toBe('click button "Delete this repository" at https://github.com — irreversible action needs your decision: not done — parked because: outward — this leaves the machine, and no rule of yours says github.com is fine');
     expect(pressed).toEqual([]);
-    expect(parked.cards).toEqual([{ tool: BROWSER_TOOL_WIRE, input: { action: 'click', selector: '#del' }, what: 'click button "Delete this repository" at https://github.com — the second todo goes', blastRadius: worldChangeReach('https://github.com'), reversible: false }]);
+    expect(parked.cards).toEqual([{ tool: BROWSER_TOOL_WIRE, input: { action: 'click', selector: '#del' }, what: 'click button "Delete this repository" at https://github.com — irreversible action needs your decision', blastRadius: worldChangeReach('https://github.com'), reversible: false }]);
     // Allowed at the card — a person said yes — and the press runs.
-    const allowed = gateThat({ refusal: null, serves: false });
+    const allowed = gateThat({ refusal: null });
     expect(await runBrowserAction(accessWith(session, allowed).access, { action: 'click', selector: '#del' })).toBe('Todos — https://github.com/x/y/settings');
     expect(pressed).toEqual(['#del']);
   });
@@ -221,78 +206,47 @@ describe('a press, judged where the page is (task #81)', () => {
   // off this machine is judged as a press is; on this machine it is the task's own app and runs as before.
   it('judges typing into a field off this machine as a press, the words on the card, and leaves this machine alone', async () => {
     const mine = fakeSession({ where: 'http://localhost:3000/', controls: { '#q': 'searchbox "Search"' } });
-    const quiet = gateThat({ refusal: 'parked because: outward', serves: false });
+    const quiet = gateThat({ refusal: 'parked because: outward' });
     expect(await runBrowserAction(accessWith(mine.session, quiet).access, { action: 'type', selector: '#q', text: 'walk' })).toBe('typed');
-    expect([mine.read, quiet.asked, quiet.cards]).toEqual([[], [], []]);
+    expect([mine.read, quiet.cards]).toEqual([[], []]);
 
     const { session } = fakeSession({ where: 'https://docs.example.com/search', controls: { '#q': 'searchbox "Search"' } });
-    const serves = gateThat({ refusal: 'parked because: outward', serves: true });
-    expect(await runBrowserAction(accessWith(session, serves).access, { action: 'type', selector: '#q', text: 'merge queue' })).toBe('looked ahead: the second todo goes\ntyped');
-    expect(serves.asked[0]).toContain('Step: type "merge queue" into searchbox "Search"');
-    expect(serves.cards).toEqual([]);
 
-    const parked = gateThat({ refusal: 'parked because: outward', serves: false });
-    expect(await runBrowserAction(accessWith(session, parked).access, { action: 'type', selector: '#q', text: 'API_KEY=abc' })).toBe('type "API_KEY=abc" into searchbox "Search" at https://docs.example.com — the second todo goes: not done — parked because: outward');
-    expect(parked.cards).toEqual([{ tool: BROWSER_TOOL_WIRE, input: { action: 'type', selector: '#q', text: 'API_KEY=abc' }, what: 'type "API_KEY=abc" into searchbox "Search" at https://docs.example.com — the second todo goes', blastRadius: worldChangeReach('https://docs.example.com'), reversible: false }]);
+    const parked = gateThat({ refusal: 'parked because: outward' });
+    expect(await runBrowserAction(accessWith(session, parked).access, { action: 'type', selector: '#q', text: 'API_KEY=abc' })).toBe('type "API_KEY=abc" into searchbox "Search" at https://docs.example.com — irreversible action needs your decision: not done — parked because: outward');
+    expect(parked.cards).toEqual([{ tool: BROWSER_TOOL_WIRE, input: { action: 'type', selector: '#q', text: 'API_KEY=abc' }, what: 'type "API_KEY=abc" into searchbox "Search" at https://docs.example.com — irreversible action needs your decision', blastRadius: worldChangeReach('https://docs.example.com'), reversible: false }]);
 
-    // A field it cannot read is judged all the same, by its selector; own calls on still ask, never on the worker's word.
-    const own = gateThat({ refusal: 'denied by the user', serves: true });
-    expect(await runBrowserAction(accessWith(session, { ...own, ownCalls: () => true }).access, { action: 'type', selector: '#hidden', text: 'x' })).toBe('type "x" into the field at #hidden at https://docs.example.com — irreversible action needs your decision: not done — denied by the user');
-    expect([own.asked, own.cards.length]).toEqual([[], 1]);
+    // A field it cannot read is judged all the same, by its selector, and asks.
+    const own = gateThat({ refusal: 'denied by the user' });
+    expect(await runBrowserAction(accessWith(session, { ...own }).access, { action: 'type', selector: '#hidden', text: 'x' })).toBe('type "x" into the field at #hidden at https://docs.example.com — irreversible action needs your decision: not done — denied by the user');
+    expect(own.cards).toHaveLength(1);
   });
 
-  it('money gets no look ahead, and neither does a daemon with no door: the card is raised on what is known', async () => {
+  it('money is named as money on its card', async () => {
     const { session } = fakeSession({ where: 'https://shop.example/cart', controls: { '#pay': 'button "Pay now"', '#del': 'button "Remove item"' } });
-    const money = gateThat({ refusal: 'parked because: money', serves: true });
+    const money = gateThat({ refusal: 'parked because: money' });
     expect(await runBrowserAction(accessWith(session, money).access, { action: 'click', selector: '#pay' })).toContain('click button "Pay now" at https://shop.example — it pays, and nothing here prices that: not done — parked because: money');
-    expect(money.asked).toEqual([]);
     expect(money.cards[0]?.blastRadius).toBe(worldChangeReach('https://shop.example'));
-    const noDoor = gateThat({ refusal: 'parked because: outward' });
-    expect(await runBrowserAction(accessWith(session, noDoor).access, { action: 'click', selector: '#del' })).toContain('— no look ahead: nobody to ask: not done');
-    // A look ahead that did not answer is a card too: the safe direction, never a guess.
-    const silent = gateThat({ refusal: 'parked because: outward', serves: 'silent' });
-    expect(await runBrowserAction(accessWith(session, silent).access, { action: 'click', selector: '#del' })).toContain('no look ahead: timed out: not done');
   });
 
-  it.each(['Delete account', 'Send message', 'Buy now', 'Publish post', 'Submit application'])('worker look-ahead asks or parks %s without consulting even an approving model', async (control) => {
+  it.each(['Delete account', 'Send message', 'Buy now', 'Publish post', 'Submit application'])('asks or parks %s, consulting no model', async (control) => {
     const { session, pressed } = fakeSession({ where: 'https://app.example/', controls: { '#act': `button "${control}"` } });
-    const gate = gateThat({ refusal: 'parked because: outward', serves: true });
-    const access = accessWith(session, { ...gate, ownCalls: () => true }).access;
+    const gate = gateThat({ refusal: 'parked because: outward' });
+    const access = accessWith(session, { ...gate }).access;
     expect(await runBrowserAction(access, { action: 'click', selector: '#act' })).toContain('not done — parked because: outward');
-    expect(gate.asked).toEqual([]);
     expect(gate.cards).toHaveLength(1);
     expect(gate.cards[0]?.reversible).toBe(false);
     expect(pressed).toEqual([]);
 
-    const allowed = gateThat({ refusal: null, serves: true });
-    expect(await runBrowserAction(accessWith(session, { ...allowed, ownCalls: () => true }).access, { action: 'click', selector: '#act' })).toBe('Todos — https://app.example/');
-    expect(allowed.asked).toEqual([]);
+    const allowed = gateThat({ refusal: null });
+    expect(await runBrowserAction(accessWith(session, { ...allowed }).access, { action: 'click', selector: '#act' })).toBe('Todos — https://app.example/');
     expect(allowed.cards).toHaveLength(1);
     expect(pressed).toEqual(['#act']);
   });
 
-  it('keeps the legacy Submit result when off, and reads the live switch before pressing', async () => {
-    let worker = false;
-    const { session, pressed } = fakeSession({ where: 'https://app.example/', controls: { '#submit': 'button "Submit application"' } });
-    const gate = gateThat({ refusal: 'denied by the user', serves: true });
-    const access = accessWith(session, { ...gate, ownCalls: () => worker }).access;
-    const click = (): Promise<string> => runBrowserAction(access, { action: 'click', selector: '#submit' });
-    expect(await click()).toBe('Todos — https://app.example/');
-    expect(gate.cards).toEqual([]);
-    worker = true;
-    expect(await click()).toBe('click button "Submit application" at https://app.example — irreversible action needs your decision: not done — denied by the user');
-    expect(gate.cards).toHaveLength(1);
-    expect(pressed).toEqual(['#submit']);
-    worker = false;
-    expect(await click()).toBe('Todos — https://app.example/');
-    expect(gate.cards).toHaveLength(1);
-    expect(gate.asked).toEqual([]);
-    expect(pressed).toEqual(['#submit', '#submit']);
-  });
-
   it('a selector the page has no control at is left to the press, whose own error says so; a worker on no task is told so', async () => {
     const { session, pressed } = fakeSession({ where: 'https://github.com/', controls: {} });
-    const gate = gateThat({ refusal: null, serves: false });
+    const gate = gateThat({ refusal: null });
     expect(await runBrowserAction(accessWith(session, gate).access, { action: 'click', selector: '#gone' })).toBe('Todos — https://github.com/');
     expect(pressed).toEqual(['#gone']);
     const named = fakeSession({ where: 'https://github.com/', controls: { '#del': 'button "Delete"' } });
@@ -302,14 +256,10 @@ describe('a press, judged where the page is (task #81)', () => {
 
 describe('the worker reads its own screenshot', () => {
   it('refuses unsupported paired captures visibly, without opening or photographing the headless page', async () => {
-    let own = false;
     const session = vi.fn(() => Promise.resolve(null));
     const capture = vi.fn(() => Promise.resolve(err('the paired tab closed')));
-    const access: BrowserAccess = { session, goals: () => null, device: () => null, gate: () => ({ ...gateThat({ refusal: null }), ownCalls: () => own }), pairedScreenshot: capture };
+    const access: BrowserAccess = { session, goals: () => null, device: () => null, gate: () => gateThat({ refusal: null }), pairedScreenshot: capture };
     const shot = { action: 'screenshot', target: 'paired' } as const;
-    expect(await runBrowserTool(access, shot)).toEqual({ isError: true, content: [{ type: 'text', text: 'paired screenshots need own calls in workers on for this folder' }] });
-    expect(capture).toHaveBeenCalledTimes(0);
-    own = true;
     expect(await runBrowserTool(access, { ...shot, action: 'click', selector: '#send' })).toEqual({ isError: true, content: [{ type: 'text', text: 'paired is a screenshot target only' }] });
     expect(await runBrowserTool(access, shot)).toEqual({ isError: true, content: [{ type: 'text', text: 'the paired tab closed' }] });
     expect(capture).toHaveBeenCalledTimes(1);
@@ -318,24 +268,18 @@ describe('the worker reads its own screenshot', () => {
     expect(session).toHaveBeenCalledTimes(0);
   });
 
-  it('delivers PNG bytes only while the live folder switch is on, with the exact text-only reply off', async () => {
+  it('delivers PNG bytes to a worker on a task, and the text-only reply to one on none', async () => {
     const { session, path, png } = await screenshotFixture();
-    let worker = false;
-    const gate = gateThat({ refusal: null, serves: true });
-    const access = accessWith(session, { ...gate, ownCalls: () => worker }).access;
+    const gate = gateThat({ refusal: null });
     const shot = { action: 'screenshot' } as const;
-    expect(await runBrowserTool(access, shot)).toEqual({ content: [{ type: 'text', text: path }] });
-    worker = true;
-    expect(await runBrowserTool(access, shot)).toEqual({ content: [{ type: 'text', text: path }, { type: 'image', data: png, mimeType: 'image/png' }] });
-    worker = false;
-    await rm(path);
-    expect(await runBrowserTool(access, shot)).toEqual({ content: [{ type: 'text', text: path }] });
-    expect([gate.asked, gate.cards]).toEqual([[], []]);
+    expect(await runBrowserTool(accessWith(session, gate).access, shot)).toEqual({ content: [{ type: 'text', text: path }, { type: 'image', data: png, mimeType: 'image/png' }] });
+    expect(await runBrowserTool(accessWith(session, null).access, shot)).toEqual({ content: [{ type: 'text', text: path }] });
+    expect(gate.cards).toEqual([]);
   });
 
   it('reports capture, unreadable-file and empty-image failures rather than a screenshot the worker cannot read', async () => {
     const { session, path } = await screenshotFixture();
-    const gate = { ...gateThat({ refusal: null, serves: true }), ownCalls: () => true };
+    const gate = gateThat({ refusal: null });
     const access = accessWith(session, gate).access;
     await writeFile(path, '');
     expect(await runBrowserTool(access, { action: 'screenshot' })).toEqual({ content: [{ type: 'text', text: 'screenshot could not be delivered to this worker: the screenshot is empty' }], isError: true });

@@ -1,18 +1,17 @@
-import { describe, expect, it } from 'vitest';
-import { z } from 'zod';
+import { describe, expect, it, vi } from 'vitest';
 import type { EventBus, Stamped } from '../core/events.js';
 import { EMPTY_USAGE, type ChatRequest, type Provider, type ReplayBlock, type StreamEvent, type Usage } from '../providers/types.js';
 import { toolCtx } from '../tools/fixture.js';
 import { tools } from '../tools/index.js';
-import { defineTool, toolOk, type ToolContext } from '../tools/types.js';
-import { createRegistry } from '../tools/registry.js';
-import { err, ok } from '../core/result.js';
+import type { ToolContext } from '../tools/types.js';
 import { askingPermits, CANCELLED, createDispatcher, type Dispatcher } from './dispatch.js';
 import { runTurn, STOPPED } from './turn.js';
-import { narrated, owed, planned, promised, taken, unfinished } from './word-kept.js';
+import { unfinished } from './turn-ending.js';
 import type { Probe } from './kept-facts.js';
 import { madeLines } from './made-here.js';
 import { askedOf, mismatchOf, receiptLine } from './turn-checked.js';
+import * as checks from './checks.js';
+import { tryAgain, type Fault } from '../core/fault.js';
 
 /** Round 1 calls `recall`, round 2 answers with the result — the shape of every tool-using chat turn. */
 const fakeProvider = (): Provider => {
@@ -40,7 +39,7 @@ const fakeProvider = (): Provider => {
 
 /** A path that hosts no tools of ours (a plan login's thread) and answers in words only — keeping what it was
  *  sent, and failing the way a stopped vendor stream does when told to. */
-const toolless = (reply: string, o: { readonly sent?: ChatRequest[]; readonly fail?: string; readonly doing?: string; readonly thinks?: true } = {}): Provider => ({
+const toolless = (reply: string, o: { readonly sent?: ChatRequest[]; readonly fail?: string; readonly fault?: Fault; readonly doing?: string; readonly thinks?: true } = {}): Provider => ({
   id: 'codex-thread',
   toolMode: 'none',
   keepsHistory: true,
@@ -48,7 +47,7 @@ const toolless = (reply: string, o: { readonly sent?: ChatRequest[]; readonly fa
   async *stream(req: ChatRequest): AsyncGenerator<StreamEvent> {
     o.sent?.push(req);
     if (o.fail !== undefined) {
-      yield { type: 'error', message: o.fail };
+      yield o.fault === undefined ? { type: 'error', message: o.fail } : { type: 'error', message: o.fail, fault: o.fault };
       return;
     }
     if (o.doing !== undefined) yield { type: 'doing', text: o.doing };
@@ -123,41 +122,6 @@ describe('runTurn', () => {
     expect(result.value.ttftMs).not.toBeNull();
   });
 
-  it.each([['', false], ['recall', false], ['unknown', false], ['', true]] as const)('records a final batch without a continuation, including refusals; other calls continue (%s, refused %s)', async (extra, refused) => {
-    const { bus, events, registry: shared } = stand();
-    const record = defineTool({
-      name: 'record', description: 'record', schema: z.object({ text: z.string() }), permission: 'read',
-      cost: 'free', recordOnly: true, handler: (input) => Promise.resolve(refused ? err('record refused') : toolOk(input.text)),
-    });
-    const registry = createRegistry([...shared.list(), record]);
-    const base = toolCtx();
-    const dispatcher = createDispatcher({ registry, bus, permits: askingPermits, context: () => ({ ...base, bus }) });
-    const sent: ChatRequest[] = [];
-    const provider = rounds([[
-      { type: 'delta', text: 'SQLite fits.' },
-      { type: 'tool_call', call: { id: 'record', name: 'record', input: { text: 'keep this' } } },
-      ...(extra === '' ? [] : [{ type: 'tool_call' as const, call: { id: 'extra', name: extra, input: { query: 'node' } } }]),
-    ], [{ type: 'delta', text: 'Continued answer.' }]], sent);
-    const result = await runTurn({
-      turnId: 't1', kind: 'chat', input: 'which store?', provider,
-      request: { model: 'fake', prefix: '', tools: registry.list(), maxOutputTokens: 60, effort: 'none' },
-      history: [], dispatcher, bus,
-    });
-    if (!result.ok) throw new Error(result.error);
-    expect(sent).toHaveLength(extra === '' ? 1 : 2);
-    expect(result.value.text).toBe(extra === '' ? 'SQLite fits.' : 'Continued answer.');
-    expect(events.flatMap((e) => e.type === 'tool.result' && e.name === 'record' ? [e.output] : []))
-      .toEqual([refused ? { error: 'record refused' } : 'keep this']);
-    if (extra === '') {
-      expect(result.value.messages).toEqual([
-        { role: 'user', content: 'which store?' }, { role: 'assistant', content: 'SQLite fits.', toolCalls: [] },
-      ]);
-    } else {
-      expect(sent[1]?.messages.filter((m) => m.role === 'tool').map((m) => m.name)).toEqual(['record', extra]);
-    }
-    expect(events.at(-1)?.type).toBe('turn.done');
-  });
-
   // Task row 81: what the model says it is doing is the status row's, never the answer's.
   it('says what the model says it is doing on the bus as it comes, and keeps it out of the answer', async () => {
     const { result, events } = await asked(toolless('Nothing is failing.', { doing: 'I’ll check the board first.' }));
@@ -173,29 +137,14 @@ describe('runTurn', () => {
     expect(events.map((e) => (e.type === 'turn.thinking' ? `thinking ${String(e.tokens)}${e.ended ? ' ended' : ''}` : e.type))).toEqual(['turn.started', 'thinking 0', 'thinking 150', 'thinking 150 ended', 'turn.delta', 'turn.done']);
   });
 
-  // A plan login's thread hosts no tools of ours, and on it the model said "I can't delegate this change because
-  // the coding-worker tool isn't available" (E90, 2026-09-16). The line the composer's own `delegate:` prefix
-  // files is the call, spoken: it runs through the dispatcher like any other, and the ack is the turn's answer.
-  it('reads a reply that is exactly `delegate: <brief>` as the delegate tool, on a path with no tools', async () => {
+  // A reply's words are never run as a tool (the owner's pick, 2026-12-12): a call is made only by a real tool call.
+  it('runs no tool from a reply’s words: `delegate: <brief>` and `remember: <fact>` are answers, as written', async () => {
     const { bus, events, filed, dispatcher } = stand();
-    const turn = (reply: string): ReturnType<typeof runTurn> =>
-      runTurn({ turnId: 't1', kind: 'chat', input: 'add a hello function', provider: toolless(reply), request: { model: 'fake', prefix: 'p', tools: [], maxOutputTokens: 60, effort: 'none' }, history: [], dispatcher, bus });
-    const spoken = await turn('delegate: add a hello function to hello.mjs\n\nHanding it over.');
-    expect(spoken.ok && spoken.value.text).toBe('delegate: add a hello function to hello.mjs\n\nHanding it over.\n→ implement #1: add a hello function to hello.mjs');
-    // The brief stops at the blank line: the sentence after it is the model's, not the worker's.
-    expect(filed).toEqual(['add a hello function to hello.mjs']);
-    expect(events.map((e) => e.type)).toEqual(['turn.started', 'turn.delta', 'tool.called', 'tool.result', 'turn.delta', 'turn.done']);
-    // An answer that merely mentions the word is an answer.
-    const answered = await turn('No: delegate: is not something I would run here.');
-    expect(answered.ok && answered.value.text).toBe('No: delegate: is not something I would run here.');
-    expect(filed).toHaveLength(1);
-    // …and `remember: <fact>` is the remember tool, spoken: a trailing "from now on" reaches the curator on a
-    // path with no tools, classified as the composer's line would be — a prohibition is a rule.
-    events.length = 0;
-    const kept = await turn('remember: never push to main');
-    expect(kept.ok && kept.value.text).toMatch(/^remember: never push to main\nkept m\d+ .*the judge refuses it/u);
-    expect(events.flatMap((e) => (e.type === 'tool.called' ? [`${e.name} ${JSON.stringify(e.input)}`] : []))).toEqual(['remember {"text":"never push to main","kind":"rule"}']);
-    expect(filed).toHaveLength(1);
+    for (const reply of ['delegate: add a hello function to hello.mjs', 'remember: never push to main']) {
+      const r = await runTurn({ turnId: 't1', kind: 'chat', input: 'add a hello function', provider: toolless(reply), request: { model: 'fake', prefix: 'p', tools: [], maxOutputTokens: 60, effort: 'none' }, history: [], dispatcher, bus });
+      expect(r.ok && r.value.text, reply).toBe(reply);
+    }
+    expect([filed, events.filter((e) => e.type === 'tool.called')]).toEqual([[], []]);
   });
 });
 
@@ -269,17 +218,28 @@ describe('a turn with pictures, and a turn stopped (2026-09-24)', () => {
     expect(r.ok && r.value.messages[0]).toEqual({ role: 'user', content: '@shot.png what is this' });
   });
 
+  /** What the provider's catch said of a request that closed early (`providers/stream.ts failedEvent`). */
+  const CUT = tryAgain('The answer stopped early', 'The request was closed before the model finished.');
   /** A turn stopped before its vendor answered, the stop carrying `reason` (none: Esc's). */
   const stoppedWith = async (reason?: unknown): Promise<Erred> => {
     const stop = new AbortController();
     stop.abort(reason);
-    return erred(toolless('', { fail: 'session: The operation was aborted.' }), { signal: stop.signal });
+    return erred(toolless('', { fail: 'session: The operation was aborted.', fault: CUT }), { signal: stop.signal });
   };
 
   it('says "stopped" for a turn the person stopped, not the vendor\'s "The operation was aborted."', async () => {
     const { error, said } = await stoppedWith();
     expect(error).toMatch(new RegExp(`^${STOPPED}, \\d+ s in\\. Ran: no tool\\. It had said nothing yet\\.$`, 'u'));
-    expect(said).toMatchObject({ message: error });
+    // The vendor's fault was about its own words; the person's stop says itself, with no "send it again" on it.
+    expect(said).toMatchObject({ type: 'turn.error', message: error });
+    expect(said).not.toHaveProperty('fault');
+  });
+
+  // The plan's wave 6: the vendor's failure reaches the chat with its maker's what, why and next beside its words.
+  it('says a vendor’s failure on the bus as its maker said it, its words as they came', async () => {
+    const { error, said } = await erred(toolless('', { fail: 'session: The operation was aborted.', fault: CUT }));
+    expect(error).toBe('session: The operation was aborted.');
+    expect(said).toMatchObject({ type: 'turn.error', message: error, fault: CUT });
   });
 
   it('says a line that went on elsewhere as moved — a note, never a failure (every first run drew it red)', async () => {
@@ -321,26 +281,18 @@ const rounds = (said: readonly (readonly StreamEvent[])[], sent: ChatRequest[]):
 /** Turn t15's own last words (2026-10-12): a promise, and no call after it. */
 const T15 = '**Next step:** let me file the vitest fix now, so test runs fall back to a writable folder when home is locked. Without it, every goal’s checks fail the same way.';
 
-describe('a turn keeps its word (plan step 3)', () => {
-  it('goes one more round when the answer ends promising an act it made no call for, and the act is made', async () => {
-    const sent: ChatRequest[] = [];
-    const provider = rounds([[{ type: 'delta', text: T15 }], [{ type: 'tool_call', call: { id: 'c1', name: 'recall', input: { query: 'vitest' } } }], [{ type: 'delta', text: 'filed it.' }]], sent);
-    const { result, events } = await asked(provider);
-    expect(sent).toHaveLength(3);
-    const nudge = sent[1]?.messages.at(-1);
-    expect(nudge?.role === 'user' ? nudge.content : '').toContain('let me file the vitest fix now');
-    expect(events.some((e) => e.type === 'tool.called' && e.name === 'recall')).toBe(true);
-    expect(result.ok ? result.value.text : result.error).toBe('filed it.');
-  });
-
-  it('holds it to its word once a turn, and never for an answer, a question or a promise that waits on the user', async () => {
-    const twice: ChatRequest[] = [];
-    await asked(rounds([[{ type: 'delta', text: T15 }], [{ type: 'delta', text: 'I will file it now.' }]], twice));
-    expect(twice).toHaveLength(2);
-    for (const said of ['main is green at 3ed24470.', 'Should I file the vitest fix now?', 'I’ll file the fix once you say yes.']) {
+// The owner's pick, 2026-12-12: an answer's words stand as written. "Let me file the fix now" with no call is the
+// answer: no round after it and no note in it; the person reads it and says "go on".
+describe('an answer that ends on what it will do is the answer, as written', () => {
+  it('ends there, on a path whose tools Briefy runs and on one whose vendor runs its own', async () => {
+    for (const managed of [false, true]) {
+      const { bus, events, dispatcher, registry } = stand();
       const sent: ChatRequest[] = [];
-      await asked(rounds([[{ type: 'delta', text: said }]], sent));
-      expect(sent, said).toHaveLength(1);
+      const base = rounds([[{ type: 'delta', text: T15 }], [{ type: 'delta', text: 'never asked for' }]], sent);
+      const provider: Provider = managed ? { ...base, id: 'codex-thread', toolMode: 'managed', keepsHistory: true } : base;
+      const r = await runTurn({ turnId: 't1', kind: 'chat', input: 'how is it doing?', provider, request: { model: 'm', prefix: '', tools: registry.list(), maxOutputTokens: 100, effort: 'none' }, history: [], dispatcher, bus });
+      const shown = events.flatMap((e) => (e.type === 'turn.delta' ? [e.text] : [])).join('');
+      expect([sent.length, r.ok && r.value.text, shown], String(managed)).toEqual([1, T15, T15]);
     }
   });
 });
@@ -356,182 +308,11 @@ describe('a reply said over several rounds', () => {
   });
 });
 
-/** A dispatcher that answers every call and runs none: the calls below edit, test and commit, and must not here. */
-const dry: Dispatcher = { call: () => Promise.resolve(ok('done')) };
-/** The calls a round makes, by what each does: `read`, `edit`, `test`, `commit` — any other word a `recall`. */
-const CALLS: Readonly<Record<string, { readonly name: string; readonly input: unknown }>> = {
-  read: { name: 'read_file', input: { path: 'src/harness/word-kept.ts' } },
-  edit: { name: 'edit_file', input: { path: 'src/harness/word-kept.ts', old: 'x', new: 'y' } },
-  test: { name: 'shell', input: { command: 'npm test' } },
-  commit: { name: 'git', input: { args: ['commit', '-m', 'fix: x'] } },
-};
-/** A round saying `text` beside its calls — one for each act named, side by side (run through `dry`). */
-const acting = (n: number, text = '', ...acts: readonly string[]): readonly StreamEvent[] => [
+/** A round saying `text` beside one `recall` call. */
+const acting = (n: number, text = ''): readonly StreamEvent[] => [
   ...(text === '' ? [] : [{ type: 'delta', text } as const]),
-  ...(acts.length === 0 ? ['x'] : acts).map((act, i) => ({ type: 'tool_call', call: { id: `a${String(n)}.${String(i)}`, ...(CALLS[act] ?? { name: 'recall', input: { query: act } }) } }) as const),
+  { type: 'tool_call', call: { id: `a${String(n)}.0`, name: 'recall', input: { query: 'x' } } },
 ];
-const said = (text: string): readonly StreamEvent[] => [{ type: 'delta', text }];
-const PLAN = 'I’ll edit word-kept.ts, then test, then commit.';
-const nudgeOf = (sent: readonly ChatRequest[], i: number): string => {
-  const m = sent[i]?.messages.at(-1);
-  return m?.role === 'user' ? m.content : '';
-};
-/** The steps of the plan `said` still owed after one shell call runs `command`. */
-const leftAfter = (command: string, said = PLAN): readonly string[] | undefined => {
-  const plan = planned(said);
-  if (plan === null) throw new Error('no plan');
-  return owed(taken(plan, [{ name: 'shell', input: { command } }]))?.left;
-};
-
-// S7/S60 a turn ends on a narration line or on edit cards: "edit, then test, then commit" never finishes in one ask
-// (word-kept.ts:6 catches only "let me / I'll"). After its edits are answered, the turn goes on to the steps it said it
-// would take, or ends saying what is left.
-describe('a turn goes on to the steps it said it would take (S7/S60)', () => {
-  it('hears a promise of edit, test or commit, and a narrated step, and never advice or a question', () => {
-    expect([PLAN, 'Edits are in. Now running the tests.', 'Committing now.', 'Next, I commit.', 'We’ll push it.'].map((s) => promised(s) !== null)).toEqual([true, true, true, true, true]);
-    expect(['Then run npm test.', 'Should I commit?', 'Running the tests is up to you.', 'The fix is in.'].map(promised)).toEqual([null, null, null, null]);
-    expect(planned(`Found it. ${PLAN}`)).toEqual({ said: PLAN, steps: ['edit', 'test', 'commit'], left: ['edit', 'test', 'commit'] });
-    expect(planned('I’ll edit word-kept.ts.')).toBeNull();
-  });
-
-  it('hears a narrated step only as a fragment it heads, never a finished sentence that ends in "now"', () => {
-    const narrated = ['Running the tests now.', 'Committing…', 'Now editing word-kept.ts, then testing.', 'Making the change now.'];
-    expect(narrated.map((s) => promised(s) !== null)).toEqual([true, true, true, true]);
-    const finished = ['Checking the logs shows the suite passes now.', 'Reading the diff, everything looks fine now.', 'The fix is in. Making sense of it now.', 'Now testing is covered by the new case.'];
-    expect(finished.map(promised)).toEqual([null, null, null, null]);
-  });
-
-  it('goes one more round when the answer ends narrating a step it took no call for', async () => {
-    const sent: ChatRequest[] = [];
-    const { result } = await asked(rounds([said('Edits are in. Now running the tests.'), acting(1), said('All 12 pass.')], sent));
-    expect(sent).toHaveLength(3);
-    expect(nudgeOf(sent, 1)).toContain('Now running the tests.');
-    expect(result.ok && result.value.text).toBe('All 12 pass.');
-  });
-
-  it('after its edit is answered, holds the turn to the rest of its plan, saying how far it got', async () => {
-    const sent: ChatRequest[] = [];
-    const { result } = await asked(rounds([acting(1, PLAN, 'edit'), said('Edited it.'), said('Test and commit are left: the edit card was refused.')], sent), undefined, dry);
-    expect(sent).toHaveLength(3);
-    expect(nudgeOf(sent, 2)).toBe(`Not from the user: you said “${PLAN}”, and your answer ended after 1 of its 3 steps. Do the rest now with your tools, or say in one line what is left and why.`);
-    expect(result.ok && result.value.text).toBe('Test and commit are left: the edit card was refused.');
-  });
-
-  it('lets a plan whose every step a call took end where it ends, and holds a turn again after a round that acted', async () => {
-    const done: ChatRequest[] = [];
-    const { result } = await asked(rounds([acting(1, PLAN, 'edit'), acting(2, '', 'test'), acting(3, '', 'commit'), said('Committed.')], done), undefined, dry);
-    expect(done).toHaveLength(4);
-    expect(result.ok && result.value.text).toBe('Committed.');
-    // Nudged, it acted; ending on a promise again, it is nudged again.
-    const again: ChatRequest[] = [];
-    await asked(rounds([said(T15), acting(1), said('Now running the tests.'), acting(2), said('They pass.')], again));
-    expect(again).toHaveLength(5);
-  });
-
-  it('counts a step when a call takes it, not a round: a read before the edit takes no step, and calls side by side take one each', async () => {
-    // read, edit, test — three rounds, and the commit never ran: the turn is held to it.
-    const short: ChatRequest[] = [];
-    await asked(rounds([acting(1, PLAN, 'read'), acting(2, '', 'edit'), acting(3, '', 'test'), said('Tests pass.'), said('Committed.')], short), undefined, dry);
-    expect(short).toHaveLength(5);
-    expect(nudgeOf(short, 4)).toContain('ended after 2 of its 3 steps');
-    // edit and test side by side in one round, then the commit: every step taken, and no hold.
-    const sideBySide: ChatRequest[] = [];
-    const { result } = await asked(rounds([acting(1, PLAN, 'edit', 'test'), acting(2, '', 'commit'), said('Committed.')], sideBySide), undefined, dry);
-    expect(sideBySide).toHaveLength(3);
-    expect(result.ok && result.value.text).toBe('Committed.');
-  });
-
-  it('takes a step by what a call does, never by a path or words in its input that only name the act (the review of fix #717)', async () => {
-    const plan = planned(PLAN);
-    const about = [{ name: 'read_file', input: { path: 'edit-test-commit.ts' } }, { name: 'shell', input: { command: 'cat edit-test-commit.ts' } }, { name: 'git', input: { args: ['log', '--grep', 'edit test commit'] } }, { name: 'recall', input: { query: 'edit, test, commit' } }];
-    expect(plan === null ? null : owed(taken(plan, about))?.left).toEqual(['edit', 'test', 'commit']);
-    const doing = [{ name: 'edit_file', input: { path: 'a.ts', old: 'x', new: 'y' } }, { name: 'shell', input: { command: 'npm run test:near && git commit -m "fix: test"' } }];
-    expect(plan === null ? null : owed(taken(plan, doing))).toBeNull();
-    // Through a turn: a read of edit-test-commit.ts, then "Done." — no edit, test or commit ran, and the turn is held.
-    const sent: ChatRequest[] = [];
-    await asked(rounds([[...said(PLAN), { type: 'tool_call', call: { id: 'r1', name: 'read_file', input: { path: 'edit-test-commit.ts' } } }], said('Done.'), said('All three are left.')], sent), undefined, dry);
-    expect(nudgeOf(sent, 2)).toContain('ended after 0 of its 3 steps');
-  });
-
-  it('takes no step from a command that only prints or names the plan\'s words (the review of #686)', () => {
-    for (const printed of ['echo edit test commit', 'printf edit test commit', 'echo edit && echo test && echo commit', 'echo edit test commit | cat']) {
-      expect(leftAfter(printed)).toEqual(['edit', 'test', 'commit']);
-    }
-    // Where the command runs its words they still count: scripts, subcommands, targets.
-    expect(leftAfter('npm run test:near && git commit -m "fix: x"')).toEqual(['edit']);
-    expect(leftAfter('make test')).toEqual(['edit', 'commit']);
-    expect(leftAfter('cd src && echo edit && git commit -m x')).toEqual(['edit', 'test']);
-  });
-
-  it('takes a runner\'s subcommand or script, never the branch, pattern or package it names (the review of task #782)', () => {
-    for (const named of ['git log edit', 'git checkout test', 'git branch commit', 'git grep commit src', 'npm view test', 'git show edit && npm info test']) {
-      expect(leftAfter(named)).toEqual(['edit', 'test', 'commit']);
-    }
-    expect(leftAfter('npm test && yarn run test && bun run test:near && npx playwright test')).toEqual(['edit', 'commit']);
-  });
-
-  it('takes the step a wrapped command or a runner outside the package tools does (the review of task #782)', () => {
-    for (const tested of ['time npm test', 'CI=1 npm test', 'env CI=1 npm test', 'nohup npm test', 'mvn clean test', 'dotnet test', 'cargo test']) {
-      expect(leftAfter(tested)).toEqual(['edit', 'commit']);
-    }
-    expect(leftAfter('sudo git commit -m x')).toEqual(['edit', 'test']);
-    const BUILT = 'I’ll install it, then build, then test.';
-    expect(leftAfter('pip install x', BUILT)).toEqual(['build', 'test']);
-    expect(leftAfter('docker build .', BUILT)).toEqual(['install', 'test']);
-    expect(leftAfter('gradle build', BUILT)).toEqual(['install', 'test']);
-    expect(leftAfter('docker compose build', BUILT)).toEqual(['install', 'test']);
-    expect(leftAfter('docker container commit x && gh pr checkout test')).toEqual(['edit', 'test']);
-    expect(leftAfter('time echo install build test', BUILT)).toEqual(['install', 'build', 'test']);
-  });
-
-  it('takes a subcommand\'s act, never the resource it names, where the subcommand is no group (the re-check of fix #784)', () => {
-    for (const named of ['docker inspect commit', 'docker run test', 'docker rm edit', 'gh browse test', 'docker compose run test']) {
-      expect(leftAfter(named)).toEqual(['edit', 'test', 'commit']);
-    }
-  });
-
-  /** A turn on a path whose vendor runs its own tools: each round's words, the requests it was sent, and what it showed. */
-  const managedTurn = async (lines: readonly (readonly StreamEvent[])[], input: string): Promise<{ readonly sent: ChatRequest[]; readonly text: string | false; readonly shown: string }> => {
-    const { bus, events, dispatcher } = stand();
-    const sent: ChatRequest[] = [];
-    const provider: Provider = { ...rounds(lines, sent), id: 'codex-thread', toolMode: 'managed', keepsHistory: true };
-    const r = await runTurn({ turnId: 't1', kind: 'chat', input, provider, request: { model: 'm', prefix: '', tools: [], maxOutputTokens: 100, effort: 'none' }, history: [], dispatcher, bus });
-    return { sent, text: r.ok && r.value.text, shown: saidOn(events) };
-  };
-
-  it('holds a managed path — its vendor runs its own tools, and it asks for none of ours — to its word too', async () => {
-    const { sent, text } = await managedTurn([said('Edited word-kept.ts. Now running the tests.'), said('Tests pass; committed as 1b9d2ed4.')], 'edit, then test, then commit');
-    expect(sent).toHaveLength(2);
-    expect(nudgeOf(sent, 1)).toContain('Now running the tests.');
-    expect(text).toBe('Tests pass; committed as 1b9d2ed4.');
-  });
-
-  // The chat exam, 2026-11-29: asked which of two totals was right, the chat on the installed CLI read the six right
-  // files and answered, ending on its offer to file the fix. Read as a broken promise, it was sent "your answer ended on
-  // … and called no tool" and answered again in one line that nothing was filed: that line was the turn's result.
-  it('leaves a managed path’s closing offer alone: the answer is the result, with no round after it and no note', async () => {
-    for (const offer of ['Say “fix it” and I’ll file it.', 'Tell me where the logs live and I’ll read last week’s numbers.', 'I will file the fix as a task for a worker.']) {
-      const answer = `The checkout figure is right: the invoice gives the cap once for each line. Nothing is filed yet. ${offer}`;
-      const { sent, text, shown } = await managedTurn([said(answer), said('never asked for')], 'which number is right, and why do they differ?');
-      expect(sent, offer).toHaveLength(1);
-      expect(text, offer).toBe(answer);
-      expect(shown, offer).toBe(answer);
-    }
-  });
-
-  it('hears on a managed path only an act said as under way, never one said as still to come', () => {
-    expect(['Edits are in. Now running the tests.', 'Committing now.', 'Next, I commit.'].map((s) => narrated(s) !== null)).toEqual([true, true, true]);
-    expect(['Say “fix it” and I’ll file it.', 'I’ll file it now.', 'Let me run the tests.', 'Should I commit now?', 'The fix is in.'].map(narrated)).toEqual([null, null, null, null, null]);
-  });
-
-  it('ends saying what is left when the answer, held to its word once, breaks it again', async () => {
-    const { result, events } = await asked(rounds([said(T15), said('I will file it now.')], []));
-    const text = result.ok ? result.value.text : result.error;
-    expect(text).toBe('I will file it now.\nThe turn ended before a step it said it would take. Ran: no tool. Left: “I will file it now.”. Say “go on” to carry it on.');
-    // The round after it starts on a paragraph of its own (the first-time walk, 2026-11-28).
-    expect(saidOn(events)).toBe(`${T15}\n\n${text}`);
-  });
-});
 
 // S55: a new line silently cut the chat's running turn (54 s of work lost, no text). A new line waits for the running
 // turn, or the cut turn says it was cut and what it had done.
@@ -609,72 +390,64 @@ const recalling = (n: number): readonly StreamEvent[] => [{ type: 'tool_call', c
 /** The words the turn ended with on the bus, after everything it streamed. */
 const saidOn = (events: readonly Stamped[]): string => events.flatMap((e) => (e.type === 'turn.delta' ? [e.text] : [])).join('');
 
-// S66: the last round is sent with toolChoice none, and a model may still call tools or say nothing — the turn ended
-// with turn.done and no words. Every front path, by its own id and toolMode: `providers/turn-paths.test.ts`.
-describe('a turn that runs out of tool rounds never ends in silence (S66)', () => {
-  it('a model that keeps calling tools every round ends with words — what it ran and what is left — and its last round runs none', async () => {
+// No count of rounds ends a turn, as none ends a plain agent's: 0.1.9's five ended an API-key research turn with
+// "Out of tool rounds (5)" (the owner, 2026-12-13). S66: an answer of no words still ends with words, saying what ran.
+// Every front path, by its own id and toolMode: `providers/turn-paths.test.ts`.
+const PAST_FIVE = [0, 1, 2, 3, 4, 5, 6, 7];
+const SAID_NOTHING = 'The answer came back with no words. Ran: recall ×8. Left: the answer itself, from what ran. Say “go on” to carry it on.';
+describe('a turn runs every round its model calls tools in, and never ends in silence (S66)', () => {
+  it('runs a model past five rounds of calls, each round free to call, and ends on its answer', async () => {
     const sent: ChatRequest[] = [];
-    const { result, events } = await asked(rounds([0, 1, 2, 3, 4, 5].map(recalling), sent));
-    expect(sent.map((r) => r.toolChoice)).toEqual(['auto', 'auto', 'auto', 'auto', 'auto', 'none']);
-    expect(events.filter((e) => e.type === 'tool.called')).toHaveLength(5);
+    const { result, events } = await asked(rounds([...PAST_FIVE.map(recalling), [{ type: 'delta', text: 'node is 24.' }]], sent));
+    expect(sent.map((r) => r.toolChoice)).toEqual(Array.from({ length: 9 }, () => 'auto'));
+    expect(events.filter((e) => e.type === 'tool.called')).toHaveLength(8);
+    expect(result.ok && result.value.text).toBe('node is 24.');
+    const kept = result.ok ? result.value.messages : [];
+    expect(kept.filter((m) => m.role === 'tool')).toHaveLength(8);
+  });
+
+  it('an answer of no words after its calls ends with words — what it ran — kept as the history’s last answer', async () => {
+    const { result, events } = await asked(rounds([...PAST_FIVE.map(recalling), []], []));
     const text = result.ok ? result.value.text : result.error;
-    expect(text).toBe('Out of tool rounds (5) before the answer was done. Ran: recall ×5. Left: recall (asked for, not run). Say “go on” to carry it on.');
+    expect(text).toBe(SAID_NOTHING);
     expect(saidOn(events)).toBe(text);
     expect(events.at(-1)?.type).toBe('turn.done');
     // The next line carries it on: the words are the history's last answer, after every result, and no key is in them.
     const kept = result.ok ? result.value.messages : [];
     expect(kept.at(-1)).toEqual({ role: 'assistant', content: text, toolCalls: [] });
-    expect(kept.filter((m) => m.role === 'tool')).toHaveLength(5);
+    expect(kept.filter((m) => m.role === 'tool')).toHaveLength(8);
     expect(text).not.toContain(KEY);
-  });
-
-  it('a last round that returns empty text ends with words', async () => {
-    const { result } = await asked(rounds([...[0, 1, 2, 3, 4].map(recalling), []], []));
-    expect(result.ok && result.value.text).toBe('Out of tool rounds (5) before the answer was done. Ran: recall ×5. Left: the answer itself, from what ran. Say “go on” to carry it on.');
-  });
-
-  it('keeps what a last round said beside its calls, and the act it promised, and adds what is left', async () => {
-    const said: (readonly StreamEvent[])[] = [...[0, 1, 2, 3, 4].map(recalling), [{ type: 'delta', text: 'Recall finds nothing yet. Let me run the tests next.' }, ...recalling(5)]];
-    const { result, events } = await asked(rounds(said, []));
-    const text = result.ok ? result.value.text : result.error;
-    expect(text).toBe('Recall finds nothing yet. Let me run the tests next.\nOut of tool rounds (5) before the answer was done. Ran: recall ×5. Left: “Let me run the tests next.” — recall (asked for, not run). Say “go on” to carry it on.');
-    expect(saidOn(events)).toBe(text);
   });
 
   it('says it once, settled, on a turn whose answer is held — and never counts another turn’s calls', async () => {
     const { bus, events, dispatcher, registry } = stand();
     bus.emit({ type: 'tool.called', turnId: 't0', callId: 'x', name: 'board', input: {} });
-    const provider = rounds([...[0, 1, 2, 3, 4].map(recalling), [{ type: 'delta', text: 'Task #3 is done.' }, ...recalling(5)]], []);
-    const r = await runTurn({ turnId: 't1', kind: 'event', input: 'news', provider, request: { model: 'm', prefix: '', tools: registry.list(), maxOutputTokens: 100, effort: 'none' }, history: [], dispatcher, bus, settle: (text) => `[${text}]` });
-    expect(r.ok && r.value.text).toBe('[Task #3 is done.\nOut of tool rounds (5) before the answer was done. Ran: recall ×5. Left: recall (asked for, not run). Say “go on” to carry it on.]');
+    const provider = rounds([...PAST_FIVE.map(recalling), []], []);
+    const r = await runTurn({ turnId: 't1', kind: 'chat', input: 'which node?', provider, request: { model: 'm', prefix: '', tools: registry.list(), maxOutputTokens: 100, effort: 'none' }, history: [], dispatcher, bus, settle: (text) => `[${text}]` });
+    expect(r.ok && r.value.text).toBe(`[${SAID_NOTHING}]`);
     expect(events.filter((e) => e.type === 'turn.delta')).toHaveLength(1);
   });
 
   // The review of task #248 and its fix #251: an event's or a task's empty answer is its caller's to say — the news stays
-  // drawn (`spokenAnswer`, `news-said.ts`), "the task was not filed" — within its rounds and with every round spent.
-  it('leaves an event’s or a task’s empty answer empty, its rounds spent or not, and says nothing on the bus', async () => {
+  // drawn (`spokenAnswer`, `news-said.ts`), "the task was not filed" — after calls or with none.
+  it('leaves an event’s or a task’s empty answer empty, after calls or with none, and says nothing on the bus', async () => {
     for (const kind of ['event', 'task'] as const) {
-      for (const spent of [false, true]) {
+      for (const called of [false, true]) {
         const { bus, events, dispatcher, registry } = stand();
         const settle = kind === 'event' ? { settle: (text: string): string => text } : {};
-        const provider = spent ? rounds([0, 1, 2, 3, 4, 5].map(recalling), []) : toolless('');
-        const r = await runTurn({ turnId: 't1', kind, input: 'news', provider, request: { model: 'm', prefix: '', tools: spent ? registry.list() : [], maxOutputTokens: 100, effort: 'none' }, history: [], dispatcher, bus, ...settle });
-        const which = `${kind}, ${spent ? 'spent' : 'within its rounds'}`;
+        const provider = called ? rounds([...PAST_FIVE.map(recalling), []], []) : toolless('');
+        const r = await runTurn({ turnId: 't1', kind, input: 'news', provider, request: { model: 'm', prefix: '', tools: called ? registry.list() : [], maxOutputTokens: 100, effort: 'none' }, history: [], dispatcher, bus, ...settle });
+        const which = `${kind}, ${called ? 'after calls' : 'with none'}`;
         expect(r.ok && r.value.text, which).toBe('');
         expect(saidOn(events), which).toBe('');
-        expect(events.filter((e) => e.type === 'tool.called'), which).toHaveLength(spent ? 5 : 0);
+        expect(events.filter((e) => e.type === 'tool.called'), which).toHaveLength(called ? 8 : 0);
         expect(events.at(-1)?.type, which).toBe('turn.done');
       }
     }
   });
 
   it('names only the tools a registry could name: an invented one is refused, never said', () => {
-    expect(unfinished({ ran: ['recall', 'recall', 'not a tool; rm -rf', 'x'.repeat(65), ''], unrun: [], promise: null, rounds: 5 })).toBe('Out of tool rounds (5) before the answer was done. Ran: recall ×2. Left: the answer itself, from what ran. Say “go on” to carry it on.');
-  });
-
-  it('leaves an answer with words, and no calls left, as it was', async () => {
-    const { result } = await asked(rounds([...[0, 1, 2, 3, 4].map(recalling), [{ type: 'delta', text: 'node is 24.' }]], []));
-    expect(result.ok && result.value.text).toBe('node is 24.');
+    expect(unfinished(['recall', 'recall', 'not a tool; rm -rf', 'x'.repeat(65), ''])).toBe('The answer came back with no words. Ran: recall ×2. Left: the answer itself, from what ran. Say “go on” to carry it on.');
   });
 });
 
@@ -698,9 +471,14 @@ describe('a turn ends with a receipt of what Briefy itself checked', () => {
     },
     close: () => Promise.resolve(),
   });
-  const doneOf = async (provider: (bus: EventBus) => Provider, input: string): Promise<Stamped | undefined> => {
+  /** The folder declares these checks: a shell line holding one of their commands is a test run. */
+  const DECLARED = ['npm test', 'npx vitest run', 'cargo test'].map((run) => ({ name: run, run }));
+  const doneOf = async (provider: (bus: EventBus) => Provider, input: string, declared = DECLARED): Promise<Stamped | undefined> => {
     const { bus, events, dispatcher } = stand();
-    await runTurn({ turnId: 't1', kind: 'chat', input, provider: provider(bus), request: { model: 'm', prefix: '', tools: [], maxOutputTokens: 100, effort: 'none' }, history: [], dispatcher, bus });
+    const read = vi.spyOn(checks, 'declaredChecks').mockResolvedValue({ checks: declared, source: 'declared', note: '' });
+    try {
+      await runTurn({ turnId: 't1', kind: 'chat', input, provider: provider(bus), request: { model: 'm', prefix: '', tools: [], maxOutputTokens: 100, effort: 'none' }, history: [], dispatcher, bus, cwd: '/repo' });
+    } finally { read.mockRestore(); }
     return events.find((e) => e.type === 'turn.done');
   };
   const edit: Step = { name: 'edit', input: { path: 'src/app.ts' }, output: { added: 3, removed: 1 } };
@@ -715,6 +493,8 @@ describe('a turn ends with a receipt of what Briefy itself checked', () => {
     const failing: Step = { name: 'shell', input: { command: 'npx vitest run' }, output: { error: 'exit 1\nTests 2 failed | 4 passed' } };
     expect(await doneOf(acting([failing, edit]), 'fix it')).toMatchObject({ receipt: 'not checked: no test ran after the last code change' });
     expect(await doneOf(acting([edit, failing]), 'fix it')).toMatchObject({ receipt: 'checked: tests failed' });
+    // Briefy guesses no test run from a line's words: where the folder declares no check, the line is no test run.
+    expect(await doneOf(acting([edit, failing]), 'fix it', [])).toMatchObject({ receipt: 'not checked: no test ran after the last code change' });
   });
 
   it('says no number of tests: a runner that prints several counts is not guessed at', async () => {

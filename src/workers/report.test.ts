@@ -13,21 +13,20 @@ const OUTPUT_SHAPES = outputShapesFor('implement');
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe('worker output', () => {
-  it('keeps a verdict and its executable check together on both report transports', () => {
-    const review_check = { file: 'proof/check.cjs', content: 'assert.equal(half(6), 3);', run: 'node proof/check.cjs' };
-    const report = { kind: 'report', summary: 'Read the change', findings: [], review_check };
+  const mustFix = (check: unknown) => ({ path: 'src/a.ts', line: 1, severity: 'must-fix', claim: 'half(6) is 2', check });
+  it('keeps each must-fix and its executable check together on both report transports', () => {
+    const check = { file: 'proof/check.cjs', content: 'assert.equal(half(6), 3);', run: 'node proof/check.cjs' };
+    const report = { kind: 'report', summary: 'Read the change', findings: [mustFix(check)] };
     for (const source of [report, JSON.stringify(report)]) {
-      expect(parseWorkerOutput(source)).toMatchObject({ findings: [], review_check });
+      expect(parseWorkerOutput(source)).toMatchObject({ findings: [{ claim: 'half(6) is 2', check }] });
     }
-    expect(JSON.stringify(workerOutputStrictSchema)).toContain('"review_check"');
-    expect(outputShapesFor('review')).toContain('review_check');
-    expect(outputShapesFor('review')).not.toContain('"review_check":null');
-    for (const prompt of [REPORT_PROMPT, ...(['implement', 'investigate', 'browse', 'run'] as const).map(outputShapesFor)]) expect(prompt).not.toContain('review_check');
-    expect(parseWorkerOutput({ ...report, review_check: 'the check is in notes', notes: JSON.stringify({ review_check }) })).toMatchObject({ findings: [], notes: JSON.stringify({ review_check }) });
+    expect(JSON.stringify(workerOutputStrictSchema)).toContain('"check"');
+    expect(outputShapesFor('review')).toContain('"check":{');
+    for (const prompt of [REPORT_PROMPT, ...(['implement', 'investigate', 'browse', 'run'] as const).map(outputShapesFor)]) expect(prompt).not.toContain('"check"');
   });
   const contentOf = (content: string, file = 'proof/check.test.ts'): unknown => {
-    const read = parseWorkerOutput({ kind: 'report', summary: 'Read the change', findings: [], review_check: { file, content, run: `npx vitest run ${file}` } });
-    return read?.kind === 'report' && read.review_check !== null && read.review_check !== undefined && 'content' in read.review_check ? read.review_check.content : read;
+    const read = parseWorkerOutput({ kind: 'report', summary: 'Read the change', findings: [mustFix({ file, content, run: `npx vitest run ${file}` })] });
+    return read?.kind === 'report' ? read.findings[0]?.check?.content ?? read : read;
   };
   // Bench, 2026-11-23: 4 of 15 reviewer reports escaped the check's line breaks twice; the file was one comment line.
   it('reads a check sent with escaped line breaks as the file its reviewer meant, and leaves real files alone', () => {
@@ -50,15 +49,13 @@ describe('worker output', () => {
     expect(contentOf(python, 'proof/test_cart.py')).toBe(python);
     for (const file of ['proof/check.mjs', 'proof/check.cts', 'proof/check.JSX']) expect(contentOf("// one\\nconsole.log('two');", file)).toBe("// one\nconsole.log('two');");
   });
-  it('keeps a missing check key visible after storage and accepts an explicit reason', () => {
-    const report = { kind: 'report', summary: 'Read the changed code', findings: [] };
-    const invalid = parseWorkerOutput({ ...report, review_check: { file: 'proof/check.cjs', content: 'assert.ok(true)' } });
-    expect(invalid?.kind === 'report' && invalid.reviewCheckError).toContain('review_check.run');
-    expect(parseWorkerOutput(JSON.stringify(invalid))).toEqual(invalid);
-    const reason = { reason: 'The hardware needed to run the check is unavailable.' };
-    expect(parseWorkerOutput({ ...report, review_check: reason })).toMatchObject({ review_check: reason });
-    const blank = parseWorkerOutput({ ...report, review_check: { reason: '  ' } });
-    expect(blank?.kind === 'report' && blank.reviewCheckError).toContain('review_check.reason');
+  // A must-fix with no check Briefy can run is a note at once (`round-check.ts NO_CHECK`): a malformed check costs the
+  // finding its check, never its place in the verdict, and it reads back the same after storage.
+  it('keeps a must-fix whose check is malformed, with no check, after storage too', () => {
+    const read = parseWorkerOutput({ kind: 'report', summary: 'Read the changed code', findings: [mustFix({ file: 'proof/check.cjs', content: 'assert.ok(true)' })] });
+    expect(read).toMatchObject({ findings: [{ claim: 'half(6) is 2', check: null }] });
+    expect(read?.kind === 'report' && read.findingsSourceValid).toBeFalsy();
+    expect(parseWorkerOutput(JSON.stringify(read))).toEqual(read);
   });
   it('publishes a top-level object schema (vendors reject bare unions)', () => {
     expect(workerOutputJsonSchema['type']).toBe('object');

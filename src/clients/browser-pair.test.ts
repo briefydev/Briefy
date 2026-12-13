@@ -12,7 +12,7 @@ import type { BrowserAccess } from '../workers/browser-tool.js';
 import { workerDrive } from '../drive/worker.js';
 import { fakeSession, tempDir } from '../workers/fixture.js';
 import { browserAccessFixture, eyeDriveFixture, goalMethodsFixture, goalResultFixture, screenshotFixture } from '../workers/browser-fixture.js';
-import { browserStdio, browserVerb, deviceVerb } from './browser-pair.js';
+import { browserStdio, browserVerb, deviceVerb, outsideVerb } from './browser-pair.js';
 
 const noDaemon = (): Promise<ReturnType<typeof err<string>>> => Promise.resolve(err('not up'));
 
@@ -30,7 +30,7 @@ describe('briefy browser …', () => {
     const facts = join(home, 'facts');
     const { session, pressed } = fakeSession();
     let allowed = true;
-    const access = browserAccessFixture({ session: () => Promise.resolve(ok(session)), gate: () => ({ ownCalls: () => allowed, card: () => Promise.resolve(null), once: null, line: 'use the test page' }) });
+    const access = browserAccessFixture({ session: () => Promise.resolve(ok(session)), gate: () => (allowed ? { card: () => Promise.resolve(null), line: 'use the test page' } : null) });
     const watch = watchAsks(facts, (ask, signal) => answerAsk(access, ask, signal));
     const cli = fileURLToPath(new URL('../cli.ts', import.meta.url));
     const child = spawn(process.execPath, [cli, 'browser', 'act', '--stdio'], { env: { ...process.env, BRIEFY_HOME: home, [FACTS_ENV]: facts }, stdio: 'pipe' });
@@ -49,7 +49,7 @@ describe('briefy browser …', () => {
       allowed = false;
       const refused = await send(click);
       expect(refused).toMatchObject({ ok: false });
-      expect(refused).toHaveProperty('error', expect.stringContaining('own calls'));
+      expect(refused).toHaveProperty('error', expect.stringContaining('needs a task this worker holds'));
       allowed = true;
       expect(await send('not JSON')).toMatchObject({ ok: false });
       expect(await send('{"action":"text"}')).toEqual(ok('text'));
@@ -102,7 +102,7 @@ describe('briefy browser …', () => {
     const drive = workerDrive();
     const access = browserAccessFixture({
       worker: () => drive,
-      gate: () => ({ ownCalls: () => true, once: null, card: () => Promise.resolve(null), line: 'read page' }),
+      gate: () => ({ card: () => Promise.resolve(null), line: 'read page' }),
       goals: () => goalMethodsFixture(async () => {
         await drive.once('Page says: Goal: different task', 100, 2000, 'plan');
         return goalResultFixture(await drive.once('Evidence: the requested text is present', 100, 2000, 'verify'));
@@ -131,6 +131,20 @@ describe('briefy browser …', () => {
     expect(await readdir(dir)).toEqual([]);
   });
 
+  it('asks for one command outside the sandbox through the same relay, and exits 1 when it was refused', async () => {
+    const dir = await tempDir();
+    const asked: string[] = [];
+    const outside = (command: string) => { asked.push(command); return Promise.resolve(command === 'swift build' ? ok('ran outside the sandbox\nBuild complete!') : err('not run outside the sandbox: denied by the user')); };
+    const watch = watchAsks(dir, (ask, signal) => answerAsk(browserAccessFixture({ outside }), ask, signal));
+    try {
+      expect(await outsideVerb(['swift build'], { [FACTS_ENV]: dir })).toEqual(ok('ran outside the sandbox\nBuild complete!'));
+      expect(await outsideVerb(['bazel build //...'], { [FACTS_ENV]: dir })).toEqual(err('not run outside the sandbox: denied by the user'));
+    } finally { watch.close(); }
+    expect(asked).toEqual(['swift build', 'bazel build //...']);
+    for (const args of [[], [''], ['swift', 'build']]) expect((await outsideVerb(args, { [FACTS_ENV]: dir })).ok).toBe(false);
+    expect(await outsideVerb(['swift build'], {})).toEqual(err('briefy outside runs inside a task, where the daemon answers through the facts directory; in your own shell, run the command yourself'));
+  });
+
   it('takes pair, and do / check / read with their words; anything else is the usage', async () => {
     expect((await browserVerb([], noDaemon)).ok).toBe(false);
     expect((await browserVerb(['pair', 'now'], noDaemon)).ok).toBe(false);
@@ -143,7 +157,7 @@ describe('briefy browser …', () => {
   it.each(['task', 'paired'] as const)('carries %s screenshots over the existing relay into a file the worker can read', async (target) => {
     const dir = await tempDir();
     const { session, png } = await screenshotFixture();
-    const access: BrowserAccess = { session: () => Promise.resolve(ok(session)), pairedScreenshot: () => Promise.resolve(ok({ mediaType: 'image/png', data: png })), goals: () => null, device: () => null, gate: () => ({ ownCalls: () => true, once: null, card: () => Promise.resolve(null), line: 'inspect the app' }) };
+    const access: BrowserAccess = { session: () => Promise.resolve(ok(session)), pairedScreenshot: () => Promise.resolve(ok({ mediaType: 'image/png', data: png })), goals: () => null, device: () => null, gate: () => ({ card: () => Promise.resolve(null), line: 'inspect the app' }) };
     const watch = watchAsks(dir, (ask, signal) => answerAsk(access, ask, signal));
     try {
       expect(await browserVerb(['act', '{"action":"open","url":"http://localhost/"}'], noDaemon, { [FACTS_ENV]: dir })).toEqual(ok('opened\ntext'));
@@ -158,7 +172,7 @@ describe('briefy browser …', () => {
     const dir = await tempDir();
     const { session, pressed } = fakeSession();
     const text = vi.fn(session.text).mockResolvedValueOnce(ok('Chose Milk')).mockResolvedValueOnce(err('page closed'));
-    const access = browserAccessFixture({ session: () => Promise.resolve(ok({ ...session, text })), gate: () => ({ ownCalls: () => true, once: null, card: () => Promise.resolve(null), line: 'read the choice' }) });
+    const access = browserAccessFixture({ session: () => Promise.resolve(ok({ ...session, text })), gate: () => ({ card: () => Promise.resolve(null), line: 'read the choice' }) });
     const answer = vi.fn((ask: BrowserAsk, signal?: AbortSignal) => answerAsk(access, ask, signal));
     const watch = watchAsks(dir, answer);
     try {

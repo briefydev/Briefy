@@ -109,7 +109,7 @@ const vendorInk = (run: ScreenRun): Ink => {
 
 /** A colour in the vocabulary the emitter can actually write: `#rrggbb`, or one of the sixteen names.
  *
- *  The interpreter has a third word — `iN`, a 256-indexed colour (`core/vt-csi.ts`) — and nothing downstream
+ *  The interpreter has a third word — `iN`, a 256-indexed colour (`core/vt-looks.ts`) — and nothing downstream
  *  knows it: the emitter's colour parser reads hexes and names, so `ESC[38;5;208m` went out with **no
  *  foreground at all** and an indexed *background* left a hole in the pane through to the terminal's own ground.
  *  It is resolved here because the cube and the grey ramp already live in this file, and because a second place

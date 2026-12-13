@@ -6,9 +6,9 @@
 // that reads the owner's word (`answers.ts ownersWord`).
 import type { Store } from '../memory/store.js';
 
-/** How the typed line is said above a task filed from it, and what the task under it is beside it. */
-const FILED_FROM = 'When this task was filed, you typed:';
-const FILED_NOTE = 'The task below was written from that line by the chat, which had read the conversation before it. Where the task goes against the line, the line wins. What the line asks beyond the task is other work, not this task’s.';
+/** How the typed line is said above a task filed from it — said to the chat, as it was: "you typed" told its worker it had said "do not edit it yourself", which it obeyed (2026-12-12) — and what the task under it is beside it. */
+const FILED_FROM = 'When this task was filed, the owner typed this to Briefy’s chat:';
+const FILED_NOTE = 'The chat, which had read the conversation before it, wrote the task below from that line for a worker. Where the task goes against the line, the line wins. What the line asks beyond the task is other work, not this task’s.';
 
 /** Whole, as a goal's words are, since it is the request itself. Read off the filing event of this row, never a second
  *  record (R7), and never one an older task of the same number left; left out where it looks like a secret (`secret`),

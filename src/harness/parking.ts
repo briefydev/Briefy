@@ -115,7 +115,7 @@ export const createParking = (o: TaskRunnerOptions, stopped: (taskId: string) =>
     const killed = killedBy(taskId, kills);
     return killed === null ? null : err(killed);
   };
-  /** `kills`: what the task's own watches decided while it waited — a leg cap or a stuck loop is a kill too, and the
+  /** `kills`: what the task's own watch decided while it waited — the budget's kill is one too, and the
    *  resumed leg must not run on a task already stopped (R20 review, M4).
    *
    *  **Read before the wait as well as after it.** A kill that lands before the park wakes nothing — there is no wait

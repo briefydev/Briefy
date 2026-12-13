@@ -330,13 +330,15 @@ describe("a reviewer's look at the kept files it was handed", () => {
     }
   });
 
-  it('still asks the same command where it removes or writes a file there, and never allows that unasked', async () => {
+  // On full-auto a path past the worktree goes on, said (the owner's pick, 2026-12-12): the jail opens the handed folders
+  // to read and never to write (`jail.test.ts`, a shared folder on either backend), so it is the jail that refuses this.
+  it('still asks the same command where it removes or writes a file there; full-auto leaves that write to the jail', async () => {
     for (const command of [`${LIVE}; rm ${SHORT}/x`, `${LIVE} > ${SHORT}/x`]) {
       const req = describePermission('Bash', { command }, cwd, review);
       expect([command, req.blastRadius.includes('OUTSIDE'), req.reversible]).toEqual([command, true, false]);
       const asked = await gated('auto-edits', req);
       const unasked = await gated('full-auto', req);
-      expect([command, asked.decision, asked.cards.length, unasked.decision === 'allow']).toEqual([command, 'deny', 1, false]);
+      expect([command, asked.decision, asked.cards.length, unasked.decision, unasked.cards.length]).toEqual([command, 'deny', 1, 'allow', 0]);
     }
   });
 

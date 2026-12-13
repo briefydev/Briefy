@@ -1,5 +1,4 @@
 // E162's settings use the same controls as the owner, in scripts/evals.sh's private BRIEFY_HOME.
-import { checkpointLimit, rotationOff } from '../../core/budgets.js';
 import { asRole, type Role } from '../../core/roles.js';
 import { paths } from '../../core/paths.js';
 import type { Booted, BootOptions } from '../../harness/boot.js';
@@ -9,7 +8,6 @@ import { asTestsMode, type TestsMode } from '../../harness/tests-mode.js';
 import type { Store, UsageRow } from '../../memory/store.js';
 import { asAdapterId, isRawAdapter, sameModel, splitIdentity } from '../../workers/adapter.js';
 import { adapterOfRow } from '../../harness/key-spend.js';
-import { lessonsHanded } from '../../memory/lesson.js';
 import { maskingOn } from '../../workers/mask.js';
 import { write } from '../runner.js';
 
@@ -58,17 +56,16 @@ export const benchModes = (env: NodeJS.ProcessEnv = process.env): { readonly tes
 };
 
 type Controls = Pick<Booted, 'auth' | 'bus'> & {
-  readonly tasks: Pick<Booted['tasks'], 'setOwnCalls' | 'ownCalls' | 'roles' | 'effort' | 'setEffort' | 'testsMode' | 'setTestsMode' | 'reviewMode'>;
+  readonly tasks: Pick<Booted['tasks'], 'roles' | 'effort' | 'setEffort' | 'testsMode' | 'setTestsMode' | 'reviewMode'>;
   readonly front: { readonly settings: Pick<Booted['front']['settings'], 'line'>; readonly candidate: string };
 };
 
 /** **The mechanism switches that exist today**, as a sample records them (removal tests: two Briefy arms that differ in
  *  one of these and nothing else). Each is read where the product reads it: the review and tester modes off the boot,
- *  the bench arms' variables as `repo-map.ts`, `planner.ts`, `brief.ts` and `page-look.ts` test them, and the rotation
- *  point `budgets.ts checkpointLimit` gives a window too large to cap it, or `off` (`rotationOff`); lesson retrieval
- *  (`lesson.ts lessonsHanded`) and old tool output masked on Briefy's own loop (`mask.ts maskingOn`) — these four read
- *  off this process's own environment, as the product reads them. Briefy's own calls are `ownCalls`. */
-export const MECHANISMS = ['review', 'tests', 'repoMap', 'planMap', 'oneTurn', 'pageLook', 'rotateAt', 'lessons', 'masking'] as const;
+ *  the bench arms' variables as `repo-map.ts`, `planner.ts`, `brief.ts` and `page-look.ts` test them, and old tool
+ *  output masked on Briefy's own loop (`mask.ts maskingOn`) — these read off this process's own environment, as the
+ *  product reads them. A worker's lessons were a switch until 2026-12-13, when they went. */
+export const MECHANISMS = ['review', 'tests', 'repoMap', 'planMap', 'oneTurn', 'pageLook', 'masking'] as const;
 export type Mechanisms = Readonly<Record<(typeof MECHANISMS)[number], string>>;
 export const mechanismsOf = (tasks: Pick<Controls['tasks'], 'reviewMode' | 'testsMode'>, env: NodeJS.ProcessEnv = process.env): Mechanisms => ({
   review: tasks.reviewMode(),
@@ -77,8 +74,6 @@ export const mechanismsOf = (tasks: Pick<Controls['tasks'], 'reviewMode' | 'test
   planMap: env['BRIEFY_PLAN_MAP'] === '1' ? 'on' : 'off',
   oneTurn: env['BRIEFY_ONE_TURN'] === '1' ? 'on' : 'off',
   pageLook: env['BRIEFY_BEHAVIOUR'] === '1' ? 'on' : 'off',
-  rotateAt: rotationOff() ? 'off' : String(checkpointLimit(Number.POSITIVE_INFINITY)),
-  lessons: lessonsHanded() ? 'on' : 'off',
   masking: maskingOn() ? 'unknown' : 'off',
 });
 
@@ -104,21 +99,19 @@ const applyPin = async (b: Controls, pin: Pin): Promise<void> => {
  *  list is an hour old, came from another CLI binary, or lacks a pinned model (`discovery.ts healDiscovered`,
  *  2026-11-16: two runs stopped on a pin "not installed any more", and the home's file was written by hand).
  *  No setter runs for an unset knob: in particular, never write 'off' over the arm's existing switch. */
-export const prepareBriefy = async (b: Controls, env: NodeJS.ProcessEnv = process.env): Promise<{ readonly ownCalls: boolean; readonly pins: readonly Pin[]; readonly tests: TestsMode; readonly effort: string; readonly mechanisms: Mechanisms; readonly line: string }> => {
+export const prepareBriefy = async (b: Controls, env: NodeJS.ProcessEnv = process.env): Promise<{ readonly pins: readonly Pin[]; readonly tests: TestsMode; readonly effort: string; readonly mechanisms: Mechanisms; readonly line: string }> => {
   const pins = rolePins(env['BENCH_ROLES']);
   const wanted = benchModes(env);
   const kept = { auth: b.auth, bus: b.bus, log: write };
   await loadDiscovered(catalogPath(paths.home), kept);
   await healDiscovered({ ...kept, file: catalogPath(paths.home), wanted: pins.map((pin) => pin.identity) });
-  if (env['BENCH_OWN_CALLS'] === 'on') await b.tasks.setOwnCalls('on');
   if (wanted.tests !== undefined) await b.tasks.setTestsMode(wanted.tests);
   if (wanted.effort !== undefined) await b.tasks.setEffort(wanted.effort, { askFast: false });
   for (const pin of pins) await applyPin(b, pin);
-  const ownCalls = b.tasks.ownCalls();
   const tests = b.tasks.testsMode();
   const effort = b.tasks.effort();
   const roles = b.tasks.roles().map((x) => `${x.role}=${x.model === '' ? '-' : x.model} (${x.by})`).join(' · ');
-  return { ownCalls, pins, tests, effort, mechanisms: mechanismsOf(b.tasks, env), line: `    roles: ${roles} · own-calls=${ownCalls ? 'on' : 'off'} · pinned=${pins.map((p) => `${p.role}=${p.identity}`).join(',') || 'none'} · tests=${tests} · effort=${effort}` };
+  return { pins, tests, effort, mechanisms: mechanismsOf(b.tasks, env), line: `    roles: ${roles} · pinned=${pins.map((p) => `${p.role}=${p.identity}`).join(',') || 'none'} · tests=${tests} · effort=${effort}` };
 };
 
 /** Capture the durable ledger, including direct invocation/native writes and final shutdown observations. */

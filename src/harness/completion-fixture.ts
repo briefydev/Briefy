@@ -2,7 +2,9 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import type { CompletionRef } from '../core/completion.js';
-import type { Store, TaskPatch, TaskRow } from '../memory/store.js';
+import { goalIn, type Store, type TaskPatch, type TaskRow } from '../memory/store.js';
+import { legacyGoal, saveGoalParts } from '../memory/goal-parts.js';
+import { outOfCrew } from './crew.js';
 import { attempt, type Result } from '../core/result.js';
 import type { EventBus } from '../core/events.js';
 import { goalDelivery, goalRequest, keepGoalCompletion } from '../memory/goal-completion.js';
@@ -95,4 +97,20 @@ export const fakeWorkerDone = (store: Store, id: string, bus: EventBus): Result<
   if (!row.ok) return row;
   if (row.value !== null) resumeFake(store, row.value);
   return fakeDone(store, id, row.value?.report === null ? { summary: `${id} landed` } : {}, bus);
+};
+
+/** A goal approved before Briefy kept its parts, its current work recorded as its required parts, as an older Briefy's
+ *  parts card did. Such a goal is now judged from its tasks as they are (`goal-parts.ts partsOrRows`); tests and evals
+ *  that need recorded parts on one record them here. */
+export const recordLegacyParts = (o: { readonly store: Store; readonly bus: Pick<EventBus, 'inject'> }, goalId: string): number => {
+  const row = goalIn(o.store, goalId), crew = o.store.goalTasks(goalId);
+  if (row === undefined || !crew.ok || !legacyGoal(o.store, row)) throw new Error(`${goalId} has no legacy approval to record`);
+  const work = crew.value.filter((task) => task.operation !== 'answer' && task.reviewOf === null && !outOfCrew(task));
+  const parent = o.store.ensureWorkRequest({ kind: 'goal', id: row.id, at: row.at }, { repo: row.repo ?? '', input: row.line });
+  if (!parent.ok) throw parent.error;
+  const planReceipt = saveGoalParts(o.store, { kind: 'goal-parts', goal: { id: row.id, at: row.at, repo: row.repo ?? '' }, parent: parent.value, owner: row.owner,
+    basis: `recovery:${row.id}`, source: 'recovery', previous: [], parts: work.map((task) => ({ text: task.brief, task: { id: task.id, at: task.at }, spec: { line: task.brief, mode: task.mode } })) });
+  const kept = o.store.writeRowEvent({ kind: 'goal', id: row.id, patch: {} }, { type: 'goal.parts-recorded', goalId: row.id, planReceipt, source: 'recovery', repo: row.repo ?? '', at: Date.now() }, o.bus.inject);
+  if (!kept.ok) throw kept.error;
+  return work.length;
 };

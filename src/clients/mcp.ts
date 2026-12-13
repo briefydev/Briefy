@@ -25,7 +25,7 @@ import type { Dispatch, ToolSpec } from '../providers/types.js';
 import type { Client } from '../ui/client.js';
 import { runTurn } from '../ui/turn-wire.js';
 import { openAgain, sayJson, waitOn, type WaitBudget } from './wait.js';
-import { browserReplySchema } from '../workers/browser-schema.js';
+import { mcpResult } from '../workers/browser-schema.js';
 
 /** One `wait` at most this long: under the minute a host gives one tool call before it gives up on it. */
 const WAIT_MS = 50_000;
@@ -113,23 +113,9 @@ const dispatchOf = (base: McpDeps): Dispatch => async (name, input, signal) => {
   return p.success ? boardOf(d, p.data) : err('board takes {folder}');
 };
 
-const mcpResult = (value: unknown): Record<string, unknown> => {
-  const parsed = browserReplySchema.safeParse(value);
-  return parsed.success ? parsed.data : { isError: true, content: [{ type: 'text', text: 'worker tool returned an invalid MCP result' }] };
-};
-
-const mcpProjectFolder = (cwd: string): string => {
-  const projectFolder = process.env['BRIEFY_PROJECT_FOLDER'];
-  if (projectFolder === undefined) return cwd;
-  if (!isAbsolute(projectFolder)) throw new Error('MCP needs an absolute project folder');
-  return projectFolder;
-};
-
 /** **Whether this server is Briefy's own tools** (`TOOLS`) rather than a turn's registry: any launch that is no turn's
- *  bridge — a person's own `briefy mcp` in another agent's settings — serves `say`, `wait` and `board`, whatever the
- *  own-calls switch says. It read the switch until own calls became the default (the owner's decision 1, 2026-11-16),
- *  which would have taken those three from every such agent: "That depends on nothing they rely on being missing"
- *  (the plan). Every bridge Briefy starts carries its turn's owner file (`core/runtime.ts turnBridge`). */
+ *  bridge — a person's own `briefy mcp` in another agent's settings — serves `say`, `wait` and `board`. Every bridge
+ *  Briefy starts carries its turn's owner file (`core/runtime.ts turnBridge`). */
 const servesTools = (d: McpDeps, ownerFile: string | undefined): boolean => d.toolOwner === undefined && ownerFile === undefined;
 
 /** **A turn's bridge serves the Briefy that wrote its owner file, and no other.** The CLI that starts this process
@@ -164,7 +150,7 @@ const turnOf = async (d: McpDeps, ownerFile: string | undefined): Promise<{ read
 };
 
 export const served = async (d: McpDeps): Promise<Served> => {
-  const projectFolder = mcpProjectFolder(d.cwd);
+  const projectFolder = d.cwd;
   // As on the existing HTTP bridge, the capability stays out of command lines and process environments.
   const ownerFile = process.env['BRIEFY_TOOL_OWNER_FILE'];
   if (servesTools(d, ownerFile)) return { tools: TOOLS, dispatch: dispatchOf(d), name: 'briefy', eras: 'both', instructions: INSTRUCTIONS };

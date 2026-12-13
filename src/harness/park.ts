@@ -1,65 +1,36 @@
 // A park (part E item 4): what happens when nobody answers — "not done, at 09:00, unless you say otherwise".
 //
-// Four gates park already, and each of them wrote the same three things in its own words: the **default**
-// (what happens if nobody speaks), the **deadline** (when the default becomes the answer — where there is one: the
-// leash's park and a goal's pause wait for a `/resume`, and write `NO_DEADLINE`), and the standing **rule** that
-// would have let it through. `floors.ts` parks a payment and a secret over one tool call,
-// `ceiling.ts` parks a goal past its money floor, `gate.ts` parks a spawn past the day, and `leash.ts` parks a
-// task that cannot get past the rules.
+// The gates that park each write the same three things in their own words: the **default** (what happens if nobody
+// speaks), the **deadline** (when the default becomes the answer — where there is one: a request's room waits for its
+// card, and writes `NO_DEADLINE`), and the standing **rule** that would have let it through. `floors.ts` parks a
+// payment and a secret over one tool call, `ceiling.ts` parks a goal past its money floor, and `gate.ts` parks a
+// spawn past the day. The leash, which paused a task for its judge blocks and pushed-back decisions, and the goal
+// pause its parks took, are gone (2026-12-13): money and the owner's own word hold work, a wall is the worker's to meet.
 //
 // **This is that mechanism generalised, not a second one** (R7). What this file adds is that the three parts are a
-// shape callers fill in rather than three sentences that happen to rhyme, and that the parks the digest has to
-// hoist are recognised by the sentence their own gate wrote rather than by a reading of prose: one owner writes
-// the words, one owner reads them back. How long a floor's park waits is still `floors.ts`'s `PARK_MS`.
+// shape callers fill in rather than three sentences that happen to rhyme, and that the park the digest hoists is
+// recognised by the sentence its own gate wrote rather than by a reading of prose: one owner writes the words, one
+// owner reads them back. How long a floor's park waits is still `floors.ts`'s `PARK_MS`.
 import type { Stamped } from '../core/events.js';
-import { plural, resumeLift } from '../core/words.js';
+import { plural } from '../core/words.js';
 
 /** The two halves of a pause, as `task.paused` carries them: who took it, and the command that carries on. */
 export type Pause = { readonly why: string; readonly lift: string };
 
-/** **A park that waits for you, not for a clock** (R20 pass 6, filed). The leash's park and a goal's pause last
- *  until a `/resume`: nothing becomes the answer at any hour, and the `PARK_MS` deadline they used to write was
- *  read by nothing at all. `0` is the event's own "no deadline", the one the day's park already writes. */
+/** **A park that waits for you, not for a clock** (R20 pass 6, filed): nothing becomes the answer at any hour, and a
+ *  `PARK_MS` deadline written there would be read by nothing at all. `0` is the event's own "no deadline", the one
+ *  the day's park already writes. */
 export const NO_DEADLINE = 0;
 
-/** The openers the two hoisted parks are written with. A gate says one of these and the digest recognises it;
- *  neither half reads the other's prose, and neither can drift without the other failing its test. */
+/** The opener the hoisted park is written with. The gate says it and the digest recognises it; neither half reads
+ *  the other's prose, and neither can drift without the other failing its test. */
 const DAY = 'would have started a worker past ';
+/** What a goal's row said when its parked tasks paused it — a pause retired with the leash (2026-12-13). A goal it
+ *  paused before then carries on at the next restart (`goals.ts restoreTasks`). */
 const PAUSE = 'paused this goal: ';
-const LEASHED = 'by the leash — ';
 
 /** The day's ceiling, reached before a spawn (`gate.ts`). `over` is the spend, in `spend.ts`'s own words. */
 export const pastTheDay = (over: string): string => `${DAY}${over}`;
-
-/** A goal that stopped at its parked tasks (`goals.ts`). One task walled off is the fleet working around it;
- *  the second is a goal that will not finish without you. */
-export const goalPaused = (parked: number): string => `${PAUSE}${String(parked)} of its tasks are parked and nobody was asked`;
-
-/** A task the leash took off its work (`leash.ts`). The one park that stops a running task: a floor over one tool
- *  call is refused and the worker carries on, and a goal's own park is not a task's (R20 pass 6, B5). */
-export const byTheLeash = (why: string): string => `${LEASHED}${why}`;
-
-/** A task row the leash's pause landed on: the runner writes `paused <why>` when the worker stops, and the leash's
- *  why opens as above. The row is what a restart keeps whole, where the log is read back through a window. */
-export const leashPaused = (row: { readonly state: string; readonly summary: string }): boolean => row.state === 'paused' && row.summary.startsWith(`paused ${LEASHED}`);
-
-const PAUSING = 'pausing ';
-
-/** **A pause the leash took, on the row before it lands** (p15-park residual d). The runner lands the pause a
- *  checkpoint later, and a daemon that stopped in between left a row that said only "interrupted by a restart" and a
- *  park that nothing but the replay window could find. The row says it the moment the pause is taken. The runner's
- *  ending writes over it when the runner announces one, and a start that lifts the pause first gives the row back what
- *  it said (`leash.ts` `untilLandedOrLifted`). One ending says nothing, and so writes nothing: an attempt you kill
- *  before it produced any work goes back through `tasks.ts` without a word, and the note stays until a restart lands
- *  it (R20 re-review of 678e273, nit; filed — the word that clears it is the runner's to say). */
-export const leashPausing = (why: string): string => `${PAUSING}${byTheLeash(why)}`;
-
-/** What a restart finds on a row still running under a pause the leash took: that pause, landed — the *why* and
- *  the *lift* apart, because the row and the `task.paused` event are one act now and both are built from them
- *  (`restart.ts`, R29). Null for a row the leash was not pausing. The line `leashPaused` reads back is what
- *  `pausedLine` makes of these two, so neither half can drift from the other. */
-export const pausedAtRestart = (row: { readonly id: string; readonly summary: string }): Pause | null =>
-  row.summary.startsWith(`${PAUSING}${LEASHED}`) ? { why: `${row.summary.slice(PAUSING.length)}; the daemon stopped before the worker did`, lift: resumeLift(row.id) } : null;
 
 const HELD = '— held by the day’s ceiling: ';
 
@@ -94,18 +65,14 @@ export const dayParkStands = (e: Stamped, now: number): boolean => isDayPark(e) 
  *  it named has left the count, and "today" is another day — so it says that day's ceiling, and how long ago. */
 export const dayParkAsOf = (e: Stamped, now: number): Stamped =>
   e.type === 'supervisor.decided' && isDayPark(e) && !dayParkStands(e, now) ? { ...e, what: `${DAY}that day’s ceiling, ${plural(Math.floor((now - e.at) / DAY_MS), 'day')} ago` } : e;
-export const isGoalPause = (e: Stamped): boolean => parkSaying(e, PAUSE);
-export const isLeashPark = (e: Stamped): boolean => parkSaying(e, LEASHED);
 
-/** A goal row that waits because its parked tasks paused it — the summary `goal-pause.ts` writes, read back by the
- *  same opener. The row is what a restart keeps, so this is the one answer to "why is this goal waiting" on both
- *  sides of one: a goal parked at its ceiling says `parked: …`, a card that is up says neither (R20 pass 7). */
+/** A goal row the retired parks pause left waiting, read back by its opener. */
 export const pausedByParks = (summary: string): boolean => summary.startsWith(PAUSE);
 
 const BY_OWNER = 'paused by you';
 
 /** **A goal the owner paused** (`/pause gN`, S197): what its row says, with the one command that carries it on. Its
- *  own opener, apart from `pausedByParks`, so a park clearing never reads as the owner's word lifting it. */
+ *  own opener, so nothing but that word reads as lifting it. */
 export const ownerPaused = (goalId: string): string => `${BY_OWNER} — /resume ${goalId} to carry on`;
 
 /** What a goal's row said when the goal token pause (2026-10-29) stopped it. That pause is retired — a goal's tokens

@@ -16,7 +16,7 @@ import { REF_IN_LINE } from '../browser/frames.js';
 import { isLoopbackUrl } from '../harness/hosts.js';
 import type { Look } from './hands.js';
 import { lineOf } from './heal.js';
-import { stepSaid, type PlanStep, type RunStep } from './plan.js';
+import type { PlanStep } from './plan.js';
 import { askedWords, removes } from './removal.js';
 import { irreversible } from './simulate.js';
 
@@ -131,19 +131,15 @@ const WORDLESS: ReadonlySet<string> = new Set(['key', 'keys', 'pointer']);
 /** Whether a step is read before it runs: any step its plan says removes something, and — off this machine (`own`:
  *  a page on loopback, the task's own app, #81) — a press on a control that changes the world, a key no words can
  *  be read for, a wordless press its plan says cannot be taken back, and code in the page. */
-export const gated = (steps: readonly PlanStep[], at: number, look: Look, o: { readonly own?: boolean; readonly worker?: boolean } = {}): boolean => {
+export const gated = (steps: readonly PlanStep[], at: number, look: Look, o: { readonly own?: boolean } = {}): boolean => {
   const s = steps[at];
   if (s === undefined) return false;
   const outcome = outcomeOf(s);
   if (removes(outcome)) return true;
   if (o.own ?? isLoopbackUrl(look.where)) return false;
   if (s.step === 'code') return true;
-  return irreversible(s, targetOf(steps, at, look), look.where, o) || (outcome !== '' && WORDLESS.has(s.step)) || unread(steps, at, look);
+  return irreversible(s, targetOf(steps, at, look), look.where) || (outcome !== '' && WORDLESS.has(s.step)) || unread(steps, at, look);
 };
-
-/** A step as the look ahead reads it: its words, and a code step's code whole — what it does is there, and a tail
- *  it was not shown is where a page's words would put what they want run. */
-export const lookedAt = (s: RunStep): string => (s.step === 'code' ? `code: ${s.js}` : stepSaid(s));
 
 const HOME = homedir();
 /** What a word may carry around a file's name in a line: quotes, brackets, the sentence's own marks. The closing run

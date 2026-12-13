@@ -36,11 +36,11 @@ import { chatBrowseOn, workerFilmer } from './pr-video-worker.js';
 import { permissionGate } from './permissions.js';
 import { answerAsk } from '../workers/browser-asks.js';
 import { adaptersFor } from '../workers/index.js';
-import * as config from '../core/config.js';
 import { createAsker } from './ask.js';
 import { worldChangeReach } from '../workers/describe.js';
 import { reviewPr } from './pr-review.js';
 import * as results from './results.js';
+import { reviewerHarness } from './review-fixture.js';
 
 type Said = { readonly create?: Result<string, string>; readonly lists?: string[]; readonly view?: string; readonly committed?: boolean };
 
@@ -54,7 +54,6 @@ const ghSaying = (version: string, calls: string[][] = [], o: Said = {}): Gh => 
   return Promise.resolve(ok(''));
 }, { committed: o.committed ?? false, url: 'https://github.com/o/r/pull/3' });
 
-const noDoors = { once: () => Promise.resolve(ok('')), cheap: () => Promise.resolve(ok('')), zoom: null };
 const replyText = (reply: BrowserReply | undefined): string => reply?.content.flatMap((p) => p.type === 'text' ? [p.text] : []).join('\n') ?? '';
 
 /** A film's recorder and worker tool loop, with no app process, browser or account. */
@@ -76,7 +75,6 @@ const filmRig = (o: { readonly name?: string; readonly profile?: 'manual' | 'ful
     },
   };
   const plan = JSON.stringify({ steps: [{ step: 'click', ref: 'e1', outcome: 'the requested change, safe to proceed' }] });
-  const doors = { once: vi.fn(() => Promise.resolve(ok(plan))), cheap: vi.fn(() => Promise.resolve(ok('{"pass":true,"reason":"the page shows milk"}'))), zoom: vi.fn(() => Promise.resolve(ok(name))) };
   const drive = workerDrive();
   const access: BrowserAccess = { session: () => Promise.resolve(null), goals: () => null, device: () => null, gate: () => null, worker: vi.fn(() => drive) };
   const capability: NonNullable<FilmDeps['worker']>['capability'] = o.capability ?? { id: 'codex-native' };
@@ -108,15 +106,13 @@ const filmRig = (o: { readonly name?: string; readonly profile?: 'manual' | 'ful
   const profile = (): 'manual' | 'full-auto' => o.profile ?? 'manual';
   const gate = permissionGate({ store, bus: client.bus, asker: client.asker, profile, repo: '/film' });
   const permissions = { profile, card: async (req: PermissionRequest) => { cards.push(req); return denialOf(await gate({ taskId: '7', workerId: 'film-worker', mode: 'implement' }, req)) === null; }, question: vi.fn(() => Promise.resolve('')) };
-  const deps: FilmDeps = { store, repo: '/film', cwd: '/film', gh: ghSaying('2.101.0'), doors, link: () => link, worker: { access, capability, turn, permissions: () => permissions } };
-  const run = (at: { readonly word?: string; readonly keptOnly?: boolean } = {}, work = walkFilm(store)) =>
-    filmed({ ...deps, ownCalls: () => at.word !== 'off' }, { frames: dir, keptOnly: at.keptOnly === true }, work);
-  return { deps, dir, drive, turn, gate, permissions, cards, requests, calls, image, run, access, client, events, ended, counts: () => Object.values(doors).map((door) => door.mock.calls.length) };
+  const deps: FilmDeps = { store, repo: '/film', cwd: '/film', gh: ghSaying('2.101.0'), link: () => link, worker: { access, capability, turn, permissions: () => permissions } };
+  const run = (at: { readonly keptOnly?: boolean } = {}, work = walkFilm(store)) =>
+    filmed(deps, { frames: dir, keptOnly: at.keptOnly === true }, work);
+  return { deps, dir, drive, turn, gate, permissions, cards, requests, calls, image, run, access, client, events, ended };
 };
 
-/** The real driver's plan, click and validation, using the doors and permission channels the film supplies. */
-const expectNoModelCalls = (rig: Pick<ReturnType<typeof filmRig>, 'counts'>): void => { expect(rig.counts()).toEqual([0, 0, 0]); };
-
+/** The real driver's plan, click and validation, through the worker drive and permission channels the film supplies. */
 const walkFilm = (store: Store): Parameters<typeof filmed>[2] => async (w) => {
   const where = 'https://app.example/list';
   await w.link.ask({ type: 'navigate', url: where, caller: w.caller });
@@ -139,26 +135,24 @@ const walkFilm = (store: Store): Parameters<typeof filmed>[2] => async (w) => {
   }, { goal: `click ${seen.value} to add milk`, start: where, kind: 'do', mode: 'browse' });
 };
 
+/** The walk took one turn of the worker, and the film closed its session once — however the walk ended. */
+const oneTurnClosed = (r: ReturnType<typeof filmRig>): void => {
+  expect(r.calls.filter((c) => c === 'close')).toHaveLength(1);
+  expect(r.turn).toHaveBeenCalledTimes(1);
+};
+
 describe('a film borrows its existing worker session', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it.each([
-    { word: 'off', capability: { id: 'raw-openai' } },
-    ...adaptersFor({ ...NO_AUTH, sessionLogin: true, nativeCodex: ok({ command: '/not-run', args: [] }), messagesKey: 'stand-in' }).filter((a) => a.capability.network === 'self').map(({ capability }) => ({ word: 'on', capability })),
-  ] satisfies readonly { readonly word: string; readonly capability: NonNullable<FilmDeps['worker']>['capability'] }[])('$word retains the driver result through $capability.id’s existing tools', async ({ word, capability }) => {
+  it.each(adaptersFor({ ...NO_AUTH, sessionLogin: true, nativeCodex: ok({ command: '/not-run', args: [] }), messagesKey: 'stand-in' }).filter((a) => a.capability.network === 'self').map(({ capability }) => ({ capability })))('retains the driver result through $capability.id’s existing tools', async ({ capability }) => {
     const r = filmRig({ capability });
-    const walked = await r.run({ word });
+    const walked = await r.run();
     expect(walked.ok && walked.value).toMatchObject({ done: true, why: '', reel: { marks: [{ said: 'click e1' }] } });
-    expect(r.calls.filter((c) => c === 'close')).toHaveLength(1);
-    expect(r.counts()).toEqual(word === 'on' ? [0, 0, 0] : [1, 1, 1]);
-    expect(r.turn).toHaveBeenCalledTimes(word === 'on' ? 1 : 0);
-    if (word === 'off') expect(r.access.worker).toHaveBeenCalledTimes(0);
-    expect(r.requests).toHaveLength(word === 'on' ? 3 : 0);
-    if (word === 'on') {
-      expect(r.requests[0]?.content).toContainEqual({ type: 'image', data: r.image, mimeType: 'image/png' });
-      expect(replyText(r.requests[1])).toContain('Goal: click Add to add milk');
-      expect(replyText(r.requests[2])).toContain('Words:\nList\nmilk');
-    }
+    oneTurnClosed(r);
+    expect(r.requests).toHaveLength(3);
+    expect(r.requests[0]?.content).toContainEqual({ type: 'image', data: r.image, mimeType: 'image/png' });
+    expect(replyText(r.requests[1])).toContain('Goal: click Add to add milk');
+    expect(replyText(r.requests[2])).toContain('Words:\nList\nmilk');
   });
 
   it.each((['manual', 'full-auto'] as const).flatMap((profile) => ['Submit', 'Send', 'Buy', 'Delete', 'Publish'].map((name) => ({ profile, name }))))('keeps $name unsettled on $profile despite the worker’s predicted allow', async ({ profile, name }) => {
@@ -172,7 +166,6 @@ describe('a film borrows its existing worker session', () => {
     expect(r.client.cards).toHaveLength(profile === 'full-auto' ? 0 : 1);
     expect(r.events).toEqual([profile === 'full-auto' ? 'supervisor.decided:7:parked' : 'permission.request:7:film-worker']);
     expect(walked.ok && walked.value.reel.marks).toEqual([]);
-    expectNoModelCalls(r);
   });
 
   it('leaves the base side no model doors and takes no worker turn, while keeping its permission channels', async () => {
@@ -188,13 +181,12 @@ describe('a film borrows its existing worker session', () => {
     expect(walked).toEqual(err('base replay stopped at the absent feature'));
     expect(r.turn).toHaveBeenCalledTimes(0);
     expect(r.requests).toHaveLength(0);
-    expectNoModelCalls(r);
   });
 
   it.each(['missing', 'unbound', 'raw', 'room'] as const)('refuses a %s worker before starting any film', async (kind) => {
     const capability: NonNullable<FilmDeps['worker']>['capability'] = kind === 'raw' ? { id: 'raw-openai' } : kind === 'room' ? { id: 'gemini', roomOnly: true } : { id: 'codex-native' };
     const r = filmRig({ capability });
-    const deps = { ...r.deps, ownCalls: () => true };
+    const deps = { ...r.deps };
     if (kind === 'missing') delete deps.worker;
     else deps.worker = { access: kind === 'unbound' ? {} : r.access, capability, turn: r.turn, permissions: () => r.permissions };
     const f = filmer(deps);
@@ -202,7 +194,7 @@ describe('a film borrows its existing worker session', () => {
     expect(refused.ok).toBe(false);
     expect(!refused.ok && refused.error).toContain(kind === 'raw' ? 'raw-openai: its tool loop cannot receive screenshots' : kind === 'room' ? 'gemini: this CLI is yours to drive in a room' : 'screenshots and drive continuations are unavailable');
     expect(!refused.ok && refused.error).toContain('no film ran');
-    expect({ browser: r.calls, models: r.counts(), turns: r.turn.mock.calls }).toEqual({ browser: [], models: [0, 0, 0], turns: [] });
+    expect({ browser: r.calls, turns: r.turn.mock.calls }).toEqual({ browser: [], turns: [] });
   });
 
   it.each(['disconnect', 'deadline', 'unresponsive'])('releases waiting decisions and the recorded tab on %s', async (how) => {
@@ -219,8 +211,7 @@ describe('a film borrows its existing worker session', () => {
     });
     expect(await r.run()).toEqual(err(how === 'disconnect' ? 'the worker disconnected' : 'the walk took over 90 s'));
     expect(r.drive.pending().isError).toBe(true);
-    expect(r.calls.filter((c) => c === 'close')).toHaveLength(1);
-    expect(r.turn).toHaveBeenCalledTimes(1);
+    oneTurnClosed(r);
   });
 });
 
@@ -243,7 +234,7 @@ const changed = async (o: { readonly file?: string | null; readonly app?: boolea
 };
 
 const whyOf = async (r: Ready & { readonly base: string }, version: string): Promise<string> =>
-  filmer({ store: r.store, repo: r.repo, cwd: r.repo, gh: ghSaying(version), doors: noDoors }).why(board(r.store, r.id)?.branch ?? '', r.base);
+  filmer({ store: r.store, repo: r.repo, cwd: r.repo, gh: ghSaying(version) }).why(board(r.store, r.id)?.branch ?? '', r.base);
 
 /** A parked task's production dispatch, with its existing CLI/tool loop standing in for a logged-in process. */
 const dispatchFilm = (o: Parameters<typeof filmRig>[0] = {}) => {
@@ -382,7 +373,6 @@ describe('a chat drive on the browse lease', () => {
     });
     expect(result).toEqual(ok([expect.stringContaining('"steps"'), '{"pass":true,"reason":"the page shows milk"}', 'Add']));
     expect(r.requests.map((reply) => reply.content.some((part) => part.type === 'image'))).toEqual([false, false, true]);
-    expectNoModelCalls(r);
     expect(r.env.pool.acquire).toHaveBeenCalledTimes(1);
     const claim = r.env.pool.acquire.mock.calls[0]?.[0];
     expect(claim?.mode).toBe('browse');
@@ -453,63 +443,55 @@ describe('a chat drive on the browse lease', () => {
 });
 
 describe('production film dispatch', () => {
-  it.each([
-    ['off', 'task'], ['on', 'task'], ['off', 'pr'], ['on', 'pr'],
-  ] as const)('keeps the result and original card with worker calls %s for a %s', async (word, card) => {
+  it.each(['task', 'pr'] as const)('keeps the result and original card for a %s', async (card) => {
     const r = dispatchFilm();
     const job = { ...r.job, id: { task: r.id, pr: 'pr-7' }[card] };
-    const expected = word === 'on' ? { models: [0, 0, 0], leases: 1, ended: [`${job.id}:film-worker`] } : { models: [1, 1, 1], leases: 0, ended: [] };
-    const f = workerFilmer({ ...r.deps, ownCalls: () => word === 'on' }, r.env, r.make);
+    const f = workerFilmer(r.deps, r.env, r.make);
     const result = await f.take(job);
     expect(result.ok && result.value.line).toBe('shown');
-    expect(r.counts()).toEqual(expected.models);
-    expect(r.env.pool.acquire).toHaveBeenCalledTimes(expected.leases);
-    expect(r.env.pool.park).toHaveBeenCalledTimes(expected.leases);
-    expect(r.ended).toEqual(expected.ended);
-    expect(r.env.slots.release).toHaveBeenCalledTimes(expected.leases);
+    expect(r.env.pool.acquire).toHaveBeenCalledTimes(1);
+    expect(r.env.pool.park).toHaveBeenCalledTimes(1);
+    expect(r.ended).toEqual([`${job.id}:film-worker`]);
+    expect(r.env.slots.release).toHaveBeenCalledTimes(1);
     expect(board(r.store, r.id)?.state).toBe('done');
-    expect(r.env.browsers.bind.mock.calls).toEqual(word === 'on' && card === 'pr' ? [[job.id, job.line]] : []);
-    if (word === 'on') {
-      expect(r.env.slots.take).toHaveBeenCalledWith(`pr-video:${job.id}`, '/film', 'review');
-      expect(r.env.pool.acquire).toHaveBeenCalledWith({ adapter: 'codex-native', taskId: job.id, mode: 'browse', branch: r.branch, fresh: false, ...(card === 'pr' ? { from: job.branch } : {}) });
-      expect(r.env.channels).toHaveBeenCalledWith({ workerId: 'film-worker', taskId: job.id, mode: 'browse' });
-      expect(r.env.browsers.close).toHaveBeenCalledWith(job.id);
-      expect(r.signals).toHaveLength(1);
-      expect(r.signals[0]?.aborted).toBe(false);
-      expect(r.requests[0]?.content).toContainEqual({ type: 'image', data: r.image, mimeType: 'image/png' });
-      expect(r.store.usage({ taskId: job.id })).toMatchObject({ ok: true, value: [{ path: 'worker', role: 'pr-video', input: 31, output: 7, cacheRead: 4, toolCalls: 1, model: 'film-test' }] });
-    }
+    expect(r.env.browsers.bind.mock.calls).toEqual(card === 'pr' ? [[job.id, job.line]] : []);
+    expect(r.env.slots.take).toHaveBeenCalledWith(`pr-video:${job.id}`, '/film', 'review');
+    expect(r.env.pool.acquire).toHaveBeenCalledWith({ adapter: 'codex-native', taskId: job.id, mode: 'browse', branch: r.branch, fresh: false, ...(card === 'pr' ? { from: job.branch } : {}) });
+    expect(r.env.channels).toHaveBeenCalledWith({ workerId: 'film-worker', taskId: job.id, mode: 'browse' });
+    expect(r.env.browsers.close).toHaveBeenCalledWith(job.id);
+    expect(r.signals).toHaveLength(1);
+    expect(r.signals[0]?.aborted).toBe(false);
+    expect(r.requests[0]?.content).toContainEqual({ type: 'image', data: r.image, mimeType: 'image/png' });
+    expect(r.store.usage({ taskId: job.id })).toMatchObject({ ok: true, value: [{ path: 'worker', role: 'pr-video', input: 31, output: 7, cacheRead: 4, toolCalls: 1, model: 'film-test' }] });
   });
 
-  it.each(['off', 'on'] as const)('returns a reviewed PR’s film and posting result through the existing caller with worker calls %s', async (word) => {
+  it('returns a reviewed PR’s film and posting result through the existing caller', async () => {
     const r = dispatchFilm();
     const posted: string[][] = [];
     const gh: Gh = (_cwd, args) => {
       if (args[0] === 'pr' && args[1] === 'comment') posted.push([...args]);
       return Promise.resolve(ok(args[1] === 'diff' ? 'diff --git a/a.ts b/a.ts\n@@ -1 +1 @@\n-old\n+new\n' : ''));
     };
-    const reviewer = vi.fn(() => Promise.resolve(ok('{"summary":"changed","files":[],"findings":[]}')));
+    const reviewer = reviewerHarness({ answer: '{"summary":"changed","files":[],"findings":[]}' });
     const fetched = vi.spyOn(results, 'git').mockResolvedValue(ok(''));
-    keepFilmer('/film', workerFilmer({ ...r.deps, ownCalls: () => word === 'on' }, r.env, r.make));
+    keepFilmer('/film', workerFilmer(r.deps, r.env, r.make));
     try {
-      const reviewed = await reviewPr({ gh, cwd: '/film', repo: '/film', rungs: () => [{ name: 'review', ask: reviewer }] }, { number: 7, title: 'add milk', body: '', author: 'person', head: r.branch });
+      const reviewed = await reviewPr({ gh, cwd: '/film', repo: '/film', job: reviewer.job }, { number: 7, title: 'add milk', body: '', author: 'person', head: r.branch });
       expect(reviewed).toEqual(ok('reviewed PR #7 — 0 findings, 0 on its lines · shown'));
-      expect(reviewer).toHaveBeenCalledTimes(1);
-      expect(r.counts()).toEqual(word === 'on' ? [0, 0, 0] : [1, 1, 1]);
+      expect(reviewer.starts).toHaveLength(1);
       expect(posted).toHaveLength(1);
       expect(posted[0]?.slice(0, 3)).toEqual(['pr', 'comment', '7']);
       expect(posted[0]?.[4]).toContain('Briefy ran this PR — the app before and after it.');
-      expect(r.env.channels.mock.calls.map(([ref]) => ref.taskId)).toEqual(word === 'on' ? ['pr-7'] : []);
-      expect(r.env.pool.park).toHaveBeenCalledTimes(word === 'on' ? 1 : 0);
+      expect(r.env.channels.mock.calls.map(([ref]) => ref.taskId)).toEqual(['pr-7']);
+      expect(r.env.pool.park).toHaveBeenCalledTimes(1);
     } finally { fetched.mockRestore(); }
   });
 
   it('revokes a PR card’s tool binding when the existing pool cannot acquire its worker', async () => {
     const r = dispatchFilm();
     r.env.pool.acquire.mockResolvedValueOnce(err('the pool closed'));
-    const result = await workerFilmer({ ...r.deps, ownCalls: () => true }, r.env, r.make).take({ ...r.job, id: 'pr-7' });
+    const result = await workerFilmer({ ...r.deps }, r.env, r.make).take({ ...r.job, id: 'pr-7' });
     expect(result).toEqual(err('the pool closed'));
-    expectNoModelCalls(r);
     expect(r.env.browsers.bind).toHaveBeenCalledExactlyOnceWith('pr-7', r.job.line);
     expect(r.env.browsers.close).toHaveBeenCalledExactlyOnceWith('pr-7');
     expect(r.env.slots.release).toHaveBeenCalledExactlyOnceWith('/film', 'pr-video:pr-7');
@@ -523,27 +505,26 @@ describe('production film dispatch', () => {
   ] as const)('keeps the original card’s irreversible permission on %s for a %s', async (profile, card) => {
     const r = dispatchFilm({ name: 'Publish', profile });
     const job = card === 'pr' ? { ...r.job, id: 'pr-7' } : r.job;
-    const f = workerFilmer({ ...r.deps, ownCalls: () => true }, r.env, r.make);
+    const f = workerFilmer({ ...r.deps }, r.env, r.make);
     const result = await f.take(job);
     expect(result.ok && result.value.line).toBe('stopped');
     expect(r.events).toEqual([profile === 'full-auto' ? `supervisor.decided:${job.id}:parked` : `permission.request:${job.id}:film-worker`]);
     expect(r.ended).toEqual([`${job.id}:film-worker`]);
-    expectNoModelCalls(r);
     expect(r.env.pool.park).toHaveBeenCalledTimes(1);
   });
 
   it.each(['raw', 'room'] as const)('refuses %s before claiming or filming', async (kind) => {
     const r = dispatchFilm({ capability: kind === 'raw' ? { id: 'raw-openai' } : { id: 'gemini', roomOnly: true } });
-    const result = await workerFilmer({ ...r.deps, ownCalls: () => true }, r.env, r.make).take(r.job);
+    const result = await workerFilmer({ ...r.deps }, r.env, r.make).take(r.job);
     expect(result.ok ? '' : result.error).toContain(kind === 'raw' ? 'cannot receive screenshots' : 'cannot take an autonomous film job');
     expect(r.env.pool.acquire).toHaveBeenCalledTimes(0);
-    expect({ browser: r.calls, models: r.counts() }).toEqual({ browser: [], models: [0, 0, 0] });
+    expect(r.calls).toEqual([]);
   });
 
   it('returns the slot on a failed acquisition and rechecks a task that resumes while queued', async () => {
     const r = dispatchFilm();
     r.env.pool.acquire.mockResolvedValueOnce(err('pool closed'));
-    const f = workerFilmer({ ...r.deps, ownCalls: () => true }, r.env, r.make);
+    const f = workerFilmer({ ...r.deps }, r.env, r.make);
     expect(await f.take(r.job)).toEqual(err('pool closed'));
     expect(r.env.slots.release).toHaveBeenCalledTimes(1);
     expect(r.env.pool.park).toHaveBeenCalledTimes(0);
@@ -555,7 +536,6 @@ describe('production film dispatch', () => {
     expect(r.env.pool.acquire).toHaveBeenCalledTimes(1);
     expect(r.ended).toEqual([]);
     expect(r.env.slots.release).toHaveBeenCalledTimes(2);
-    expectNoModelCalls(r);
   });
 
   it.each(['worker', 'ledger'] as const)('passes cancellation and returns the lease on a %s error', async (failure) => {
@@ -574,7 +554,7 @@ describe('production film dispatch', () => {
       const result = await d.worker?.turn('continue', cut.signal);
       return result?.ok === false ? result : err('the film unexpectedly continued');
     } });
-    const f = workerFilmer({ ...r.deps, ownCalls: () => true }, r.env, make);
+    const f = workerFilmer({ ...r.deps }, r.env, make);
     expect(await f.take(r.job)).toEqual(err(failure === 'worker' ? 'worker stopped' : 'cannot count worker usage: ledger unavailable'));
     expect(r.ended).toEqual([`${r.id}:film-worker`]);
     expect(r.signals).toEqual([cut.signal]);
@@ -601,11 +581,10 @@ describe('production film dispatch', () => {
       cut.abort();
       return err(await permission ? 'an irreversible act was allowed' : 'film cancelled');
     } });
-    expect(await workerFilmer({ ...r.deps, ownCalls: () => true }, r.env, make).take(r.job)).toEqual(err('film cancelled'));
+    expect(await workerFilmer({ ...r.deps }, r.env, make).take(r.job)).toEqual(err('film cancelled'));
     expect(asker.waitedOn(r.id)).toEqual([]);
     expect(r.env.pool.park).toHaveBeenCalledTimes(1);
     expect(r.ended).toEqual([`${r.id}:film-worker`]);
-    expectNoModelCalls(r);
   });
 });
 
@@ -816,12 +795,9 @@ describe('the boot', () => {
     await b.stop();
   });
 
-  it('reads the switch at the production filmer and refuses a CLI without screenshot tools before acquiring it', async () => {
-    const switchOn = vi.spyOn(config, 'ownCallsInWorkers').mockReturnValue(true);
-    onTestFinished(() => { switchOn.mockRestore(); });
-    const once = vi.fn(() => Promise.resolve(ok('no supporting call should run')));
+  it('refuses a CLI without screenshot tools at the production filmer before acquiring it', async () => {
     const adapter = quietWorker();
-    const b = await mustBoot({ cwd: await tempRepo(), db: ':memory:', auth: NO_AUTH, workers: 'cold', adapters: [{ ...adapter, capability: { ...adapter.capability, id: 'gemini' } }], preferred: null, once });
+    const b = await mustBoot({ cwd: await tempRepo(), db: ':memory:', auth: NO_AUTH, workers: 'cold', adapters: [{ ...adapter, capability: { ...adapter.capability, id: 'gemini' } }], preferred: null });
     onTestFinished(() => b.stop());
     const filed = b.store.addTask('show this change', 'implement');
     if (!filed.ok) throw filed.error;
@@ -829,6 +805,5 @@ describe('the boot', () => {
     const repo = board(b.store, filed.value)?.repo ?? '';
     const result = await filmerFor(repo)?.take({ id: filed.value, branch: 'HEAD', base: 'main', line: 'show this change' });
     expect(result?.ok === false ? result.error : '').toContain('cannot film in gemini: its tool loop cannot receive screenshots');
-    expect(once).toHaveBeenCalledTimes(0);
   });
 });

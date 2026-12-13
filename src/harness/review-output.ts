@@ -4,7 +4,6 @@ import type { Store, TaskRow } from '../memory/store.js';
 import { findingSchema, reportIn, type Finding, type Report } from '../workers/report.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import { notRead, reviewRan } from './reviewed.js';
-import { CHECK_REFUSAL, numberedCheckSchema, reviewCheckAnswerSchema, reviewCheckError, type ReviewCheckAnswer } from '../workers/review-check.js';
 
 /** Read balanced JSON objects, including several answers or braces inside a test's quoted source. */
 const objectsIn = (text: string): readonly string[] => {
@@ -44,7 +43,7 @@ const sessionText = (store: Store, row: TaskRow): string => {
   }
 };
 
-/** Bench 17 November: valid check JSON was in summary or an earlier answer, while notes held prose. */
+/** Bench 17 November: valid JSON was in summary or an earlier answer, while notes held prose. */
 const reviewAnswerText = (store: Store, row: TaskRow, report: Report): string => {
   const other = [report.summary, sessionText(store, row)].flatMap(objectsIn);
   return [report.notes ?? '', ...other].filter((s) => s.trim() !== '').join('\n');
@@ -52,22 +51,6 @@ const reviewAnswerText = (store: Store, row: TaskRow, report: Report): string =>
 
 export type ReviewAnswer = Result<{ readonly text: string; readonly by: string }, string>;
 export const reportOf = (row: TaskRow): Report | null => reportIn(row.report);
-
-/** Prefer a typed check, while retaining old reports and the earlier JSON recovered from this session. */
-export const checkAnswer = (text: string): ReviewCheckAnswer | null => {
-  const typed = reviewJson(text, z.object({ review_check: z.unknown().refine((value) => value !== null && value !== undefined) }));
-  if (typed !== null) {
-    const error = reviewCheckError(typed.review_check);
-    if (error !== undefined) throw new Error(error);
-    return reviewCheckAnswerSchema.parse(typed.review_check);
-  }
-  const legacy = reviewJson(text, z.object({ tests: z.array(numberedCheckSchema.refine((check) => check.n === 1)).length(1) }));
-  return legacy?.tests[0] ?? null;
-};
-const reviewCheckOf = (store: Store, row: TaskRow, report: Report): ReviewCheckAnswer | null => {
-  if (report.reviewCheckError !== undefined) throw new Error(report.reviewCheckError);
-  return report.review_check ?? checkAnswer(reviewAnswerText(store, row, report));
-};
 
 const legacyFindings = z.object({ findings: z.array(findingSchema) });
 /** **A list that lost an item is no verdict, and its words say what it did hold.** The row read "left no valid findings
@@ -78,27 +61,22 @@ export const lostItemWhy = (whose: string, kept: readonly Finding[], unplaced: r
   return `${whose} list is no verdict: a finding in it had no path, line or known severity${held.length === 0 ? '' : ` — it held: ${held.join(' · ')}`}`;
 };
 /** `whole`: a bounded job's answer is its caller's whole verdict, so a list that lost an item (`report.ts withFindings`)
- *  is no answer — the caller falls back as it does for any invalid one, never files the rest as the review. */
-const findingsAnswer = (report: Report, o: { readonly whole: boolean }): Result<readonly Finding[], string> => {
+ *  is no answer — the caller falls back as it does for any invalid one, never files the rest as the review. Both full and
+ *  short reviews turn a failed read into a refusal on the row; each must-fix carries its own check (`findingSchema`). */
+export const reviewFindings = (report: Report, o: { readonly whole: boolean } = { whole: false }): Result<readonly Finding[], string> => {
   if (report.findingsSourceValid !== false || (!o.whole && report.findings.length > 0)) return ok(report.findings);
   const legacy = reviewJson([report.notes ?? '', report.summary].join('\n'), legacyFindings);
   if (legacy !== null) return ok(legacy.findings);
   return err(report.findings.length > 0 ? lostItemWhy("the reviewer's", report.findings) : 'the reviewer left no valid findings answer');
 };
-/** Both full and short reviews turn a failed answer read into a refusal on the row. */
-export const findingsWithCheck = (store: Store, row: TaskRow, report: Report, o: { readonly whole: boolean } = { whole: false }): Result<{ readonly findings: readonly Finding[]; readonly review_check: ReviewCheckAnswer | null }, string> => {
-  const found = findingsAnswer(report, o);
-  if (!found.ok) return found;
-  const check = attempt(() => reviewCheckOf(store, row, report));
-  return check.ok ? ok({ findings: found.value, review_check: check.value }) : err(`${CHECK_REFUSAL} — the review check could not be read — ${check.error.message}`);
-};
+
 export const notesOf = (store: Store, row: TaskRow, answer: 'notes' | 'findings'): Result<string, string> => {
   const report = reportOf(row);
   if (report === null) return err('the reviewer left no JSON answer in report.notes');
   if (!reviewRan(report)) return err(`the reviewer did not read the change — ${notRead(report)}`);
   if (answer === 'findings') {
-    const read = findingsWithCheck(store, row, report, { whole: true });
-    return read.ok ? ok(JSON.stringify(read.value)) : read;
+    const read = reviewFindings(report, { whole: true });
+    return read.ok ? ok(JSON.stringify({ findings: read.value })) : read;
   }
   const text = attempt(() => reviewAnswerText(store, row, report));
   if (!text.ok) return err(text.error.message);

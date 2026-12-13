@@ -256,7 +256,7 @@ it('stops fallthrough after two silent attempts and retains the charge on owner 
   };
   try {
     const first = await runner.run('7', 'inspect startup', 'investigate');
-    const message = 'paused worker produced no events in 0.1s (no WorkerEvent, including thinking, text, tool or usage); last observed: opening worker thread and executor; cause unknown; startup recovery stopped after two silent attempts; remaining startup correction allowance is exhausted; ask for the work again: it is filed as a new task';
+    const message = 'paused worker produced no events in 0.1s (no WorkerEvent, including thinking, text, tool or usage); last observed: opening worker thread and executor; cause unknown; startup recovery stopped after two silent attempts; no start attempts are left; ask for the work again: it is filed as a new task';
     expect(first).toEqual(err(message));
     expectAttempts();
     const again = await runner.resume('7');

@@ -1,5 +1,5 @@
 // The rest of a standalone task stopped at its cap: filed as a fresh task of no goal and started from its commit
-// (`goal-planning.ts handOnAlone`). Its filing and hand-off words are the goal planner's own, handed in.
+// (`goal-planning.ts handOnAlone`). Its filing and hand-off words are a goal's capped task's own, handed in.
 import { log } from '../core/log.js';
 import { singlePlan, type Plan } from '../core/goal.js';
 import { asMode } from '../core/intent.js';

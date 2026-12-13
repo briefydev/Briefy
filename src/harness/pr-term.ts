@@ -31,7 +31,7 @@ const run = promisify(execFile);
 
 /** What a filmed walk hands its goal: the recorder's link, the deadline, the model doors held to it, and where each
  *  batch of steps is told as it starts, for the film's captions. */
-export type Walking = { readonly link: Backend; readonly late: AbortSignal; readonly once: Once; readonly cheap: Once; readonly stepping: NonNullable<DriveDeps['stepping']>; /** A worker-owned film keeps that worker's permission channels, on both sides. */ readonly policy?: Pick<DriveDeps, 'ownCalls' | 'profile' | 'card' | 'question'> };
+export type Walking = { readonly link: Backend; readonly late: AbortSignal; readonly once: Once; readonly cheap: Once; readonly stepping: NonNullable<DriveDeps['stepping']>; /** A worker-owned film keeps that worker's permission channels, on both sides. */ readonly policy?: Pick<DriveDeps, 'profile' | 'card' | 'question'> };
 /** `build`: what the program needs before it runs — a compile, never filmed (`pr-program.ts`). */
 export type TerminalSide = { readonly store: Store; readonly repo: string; readonly dir: string; readonly command: string; readonly build?: string; readonly line: string; readonly caller: string; /** Walked to use the change, or only to reach it (`pr-walk.ts`). */ readonly use: boolean; /** What to show, and the words to name. */ readonly demo: Demo; /** The film's own flows: what the branch side kept, the base side runs. */ readonly flows: Flows; /** The base side: the kept steps and nothing else. */ readonly keptOnly: boolean };
 

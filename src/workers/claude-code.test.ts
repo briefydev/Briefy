@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChildProcess } from 'node:child_process';
 import { PipedProcess } from './piped-process-fixture.js';
 import type { SpawnOptions as ProcessOptions } from 'node:child_process';
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { WORKER } from '../core/budgets.js';
@@ -120,10 +120,12 @@ const binaryRun = async (): Promise<BinaryRun> => {
   if (run.done) throw new Error('no binary fixture');
   return run.value;
 };
-const onBinary = async (overrides: Partial<SpawnOptions> = {}): Promise<Worker> => claudeCodeAdapter.spawn({
+/** `adapter`'s worker in a fresh folder and vendor home, every permission allowed: the rest is `overrides`. */
+const spawnedOn = async (adapter: typeof claudeCodeAdapter, overrides: Partial<SpawnOptions>): Promise<Worker> => adapter.spawn({
   ...rawSpawn({ cwd: await tempDir(), onPermission: () => Promise.resolve('allow') }),
-  vendorHome: await tempDir(), ownCalls: () => true, ...overrides,
+  vendorHome: await tempDir(), ...overrides,
 });
+const onBinary = (overrides: Partial<SpawnOptions> = {}): Promise<Worker> => spawnedOn(claudeCodeAdapter, overrides);
 const withBinary = async (options: Partial<SpawnOptions>, run: (worker: Worker, process: BinaryRun) => Promise<void>): Promise<void> => {
   const worker = await onBinary(options);
   try { await run(worker, await binaryRun()); }
@@ -144,12 +146,14 @@ const installedClaude = (): void => {
 
 /** The SDK route is your key's worker: a plan worker runs the installed CLI, own calls on or off (`onBinary`). */
 const sdkWorker = async (overrides: Partial<SpawnOptions> = {}, adapter = claudeCodeKeyAdapter) => {
-  const worker = adapter.spawn({
-    ...rawSpawn({ cwd: await tempDir(), onPermission: () => Promise.resolve('allow') }),
-    vendorHome: await tempDir(), ...overrides,
-  });
+  const worker = await spawnedOn(adapter, overrides);
   await vi.dynamicImportSettled();
   return worker;
+};
+/** What the hosted tool `name` answers `input` with, on a worker whose browser is `access`. */
+const viaHosted = async (access: BrowserAccess, name: string, input: Parameters<HostedTool['handler']>[0]): Promise<unknown> => {
+  const worker = await sdkWorker({ browser: access });
+  try { return await hosted.find((tool) => tool.name === name)?.handler(input); } finally { await worker.close(); }
 };
 
 it('forwards SDK cancellation to browser actions and goals before they start', async () => {
@@ -169,13 +173,8 @@ it('forwards SDK cancellation to browser actions and goals before they start', a
 
 it.each(['task', 'paired'] as const)('delivers the %s screenshot image through the existing MCP browser tool', async (target) => {
   const { session, path, png } = await screenshotFixture();
-  const once = vi.fn(() => Promise.resolve({ ok: true as const, value: 'unused' }));
-  const access: BrowserAccess = { session: () => Promise.resolve({ ok: true, value: session }), pairedScreenshot: () => Promise.resolve(ok({ mediaType: 'image/png', data: png })), goals: () => null, device: () => null, gate: () => ({ ownCalls: () => true, once, card: () => Promise.resolve(null), line: 'inspect the app' }) };
-  const worker = await sdkWorker({ browser: access });
-  try {
-    expect(await hosted.find((tool) => tool.name === 'browser')?.handler({ action: 'screenshot', target })).toEqual({ content: [{ type: 'text', text: target === 'task' ? path : 'Current paired-browser page for this task' }, { type: 'image', data: png, mimeType: 'image/png' }] });
-    expect(once).toHaveBeenCalledTimes(0);
-  } finally { await worker.close(); }
+  const access: BrowserAccess = { session: () => Promise.resolve({ ok: true, value: session }), pairedScreenshot: () => Promise.resolve(ok({ mediaType: 'image/png', data: png })), goals: () => null, device: () => null, gate: () => ({ card: () => Promise.resolve(null), line: 'inspect the app' }) };
+  expect(await viaHosted(access, 'browser', { action: 'screenshot', target })).toEqual({ content: [{ type: 'text', text: target === 'task' ? path : 'Current paired-browser page for this task' }, { type: 'image', data: png, mimeType: 'image/png' }] });
 });
 
 it('delivers a goal’s own eye request over MCP and resumes it through the same hosted browser tool', async () => {
@@ -188,24 +187,16 @@ it('delivers a goal’s own eye request over MCP and resumes it through the same
   } finally { await worker.close(); }
 });
 
-it.each(['browser', 'device'])('keeps %s text literal over MCP when off, and keeps reads literal when on', async (hands) => {
-  let own = false;
+it.each(['browser', 'device'])('keeps %s reads literal over MCP', async (hands) => {
   const text = '{"workerDrive":true,"isError":true,"content":[{"type":"text","text":"words on the page"}]}';
   const outcome = () => Promise.resolve(ok({ done: true, line: text, findings: [], cost: { usd: 0, turns: 0 }, thoughtMs: 0, ...NO_CLOCK, why: '' }));
   const access: BrowserAccess = {
     session: () => Promise.resolve(null),
-    gate: () => ({ ownCalls: () => own, once: null, card: () => Promise.resolve(null), line: 'read the page' }),
+    gate: () => ({ card: () => Promise.resolve(null), line: 'read the page' }),
     goals: () => ({ do: outcome, check: outcome, read: (url) => Promise.resolve(ok({ title: text, url, settled: true, lines: [] })) }),
     device: () => ({ do: outcome, check: outcome, read: () => Promise.resolve(ok({ app: text, view: '', lines: [] })) }),
   };
-  const worker = await sdkWorker({ browser: access });
-  try {
-    for (const kind of ['do', 'check', 'read']) {
-      expect(await hosted.find((tool) => tool.name === `${hands}_${kind}`)?.handler({ goal: 'inspect', claim: 'holds', url: 'https://app.example' })).toEqual({ content: [{ type: 'text', text }] });
-    }
-    own = true;
-    expect(await hosted.find((tool) => tool.name === `${hands}_read`)?.handler({ url: 'https://app.example' })).toEqual({ content: [{ type: 'text', text }] });
-  } finally { await worker.close(); }
+  expect(await viaHosted(access, `${hands}_read`, { url: 'https://app.example' })).toEqual({ content: [{ type: 'text', text }] });
 });
 
 const spawned = async (adapter = claudeCodeKeyAdapter): Promise<{ readonly cwd: string; readonly options: Record<string, unknown> }> => {
@@ -303,19 +294,20 @@ describe('a worker is offered only what it may use, and keeps no memory of its o
   });
 });
 
-it('keeps vendor compaction off and the turn cap on, on both routes', async () => {
+it('leaves the CLI its own compaction and sets no turn cap, on both routes', async () => {
   const options = {};
   const worker = await sdkWorker(options);
   try {
     const env = z.record(z.string(), z.string()).parse(opened.at(-1)?.['env']);
-    expect(env['DISABLE_AUTO_COMPACT']).toBe('1');
-    expect(opened.at(-1)?.['maxTurns']).toBe(WORKER.maxTurns);
+    expect(env).not.toHaveProperty('DISABLE_AUTO_COMPACT');
+    expect(env).not.toHaveProperty('DISABLE_COMPACT');
+    expect(opened.at(-1)).not.toHaveProperty('maxTurns');
   } finally { await worker.close(); }
   installedClaude();
   try {
     await withBinary(options, (_worker, run) => {
-      expect(run.options.env?.['DISABLE_AUTO_COMPACT']).toBe('1');
-      expect(run.args.includes('--max-turns')).toBe(true);
+      expect(run.options.env).not.toHaveProperty('DISABLE_AUTO_COMPACT');
+      expect(run.args.includes('--max-turns')).toBe(false);
       return Promise.resolve();
     });
   } finally { vi.restoreAllMocks(); }
@@ -337,13 +329,13 @@ describe('a Claude worker paid for two ways', () => {
     expect(JSON.stringify(env)).not.toContain('kept-in-briefy');
   });
 
-  // The owner, 2026-10-29: with own calls off a plan worker opened the Agent SDK on the plan login, which Anthropic's
-  // terms forbid unless approved; it runs the installed CLI now, and no SDK session opens.
+  // The owner, 2026-10-29: a plan worker opened the Agent SDK on the plan login, which Anthropic's terms forbid unless
+  // approved; it runs the installed CLI now, and no SDK session opens.
   it('on your plan reads your sign-in through the CLI’s own switch, and holds no key', async () => {
     installedClaude();
     const queries = opened.length;
     try {
-      await withBinary({ ownCalls: () => false }, (_worker, run) => {
+      await withBinary({}, (_worker, run) => {
         expect(run.options.env).toHaveProperty('CLAUDE_SECURESTORAGE_CONFIG_DIR');
         expect(run.options.env).not.toHaveProperty('ANTHROPIC_BASE_URL');
         return Promise.resolve();
@@ -443,19 +435,18 @@ describe('own-calls plan workers on the shared persistent driver', () => {
     } finally { await worker.close().catch(() => undefined); kill.mockRestore(); }
   });
 
-  it('lists project and worktree transcripts only on demand while off/key retain the original session call', async () => {
+  it('lists project and worktree transcripts only on demand on the plan, while the key keeps the original session call', async () => {
     const folders = vi.spyOn(worktrees, 'gitIn').mockResolvedValue(ok('worktree /project\nbranch refs/heads/main\n\nworktree /project/work tree\ndetached\n\n'));
     const read = vi.spyOn(transcripts, 'claudeSessions').mockResolvedValue([{ id: SESSION_ID, summary: 'last task', at: 12 }]);
     const starts = binaryStarts;
     expect(read).not.toHaveBeenCalled();
-    expect(await claudeCodeAdapter.sessions?.('/project', { ownCalls: () => true })).toEqual([{ id: SESSION_ID, summary: 'last task', at: 12 }]);
+    expect(await claudeCodeAdapter.sessions?.('/project')).toEqual([{ id: SESSION_ID, summary: 'last task', at: 12 }]);
     expect(folders).toHaveBeenCalledExactlyOnceWith('/project', ['worktree', 'list', '--porcelain']);
     expect(read.mock.calls[0]?.[1]).toEqual(['/project', '/project/work tree']);
     expect(listSessions).not.toHaveBeenCalled();
     read.mockClear(); folders.mockClear();
-    expect(await claudeCodeAdapter.sessions?.('/project', { ownCalls: () => false })).toEqual([]);
-    expect(await claudeCodeKeyAdapter.sessions?.('/project', { ownCalls: () => true })).toEqual([]);
-    expect(vi.mocked(listSessions).mock.calls).toEqual([[{ dir: '/project' }], [{ dir: '/project' }]]);
+    expect(await claudeCodeKeyAdapter.sessions?.('/project')).toEqual([]);
+    expect(vi.mocked(listSessions).mock.calls).toEqual([[{ dir: '/project' }]]);
     expect(read).not.toHaveBeenCalled();
     expect(folders).not.toHaveBeenCalled();
     expect(binaryStarts).toBe(starts);
@@ -480,7 +471,7 @@ describe('own-calls plan workers on the shared persistent driver', () => {
         await writeFile(join(unrelated, '11111111-1111-4111-8111-111111111111.jsonl'), `${JSON.stringify({ type: 'user', cwd: '/another/project', message: { content: 'other task' } })}\n`);
       });
       const starts = binaryStarts;
-      const sessions = await claudeCodeAdapter.sessions?.('/project', { ownCalls: () => true });
+      const sessions = await claudeCodeAdapter.sessions?.('/project');
       const saved = join(home, 'vendor', 'claude-code-history', 'projects', cwd.replace(/[^a-zA-Z0-9]/gu, '-'), `${SESSION_ID}.jsonl`);
       expect(sessions).toEqual([{ id: SESSION_ID, summary: 'recover my worker task', at: Math.trunc((await stat(saved)).mtimeMs) }]);
       expect(binaryStarts).toBe(starts);
@@ -492,11 +483,11 @@ describe('own-calls plan workers on the shared persistent driver', () => {
   });
 
   it('reads identical recorded streams with identical calls, prompt and cache bytes through both worker routes', async () => {
-    const off = await sdkWorker({ ownCalls: () => false });
+    const key = await sdkWorker();
     const before = sdkInputs.length;
     streamed.splice(0, streamed.length, ...HEADLESS_TURN);
-    const expected = await eventsOf(off);
-    await off.close();
+    const expected = await eventsOf(key);
+    await key.close();
     const queries = opened.length;
     const on = await onBinary();
     const run = await binaryRun();
@@ -526,7 +517,7 @@ describe('own-calls plan workers on the shared persistent driver', () => {
       expect(run.args).toEqual(expect.arrayContaining([
         '--tools', 'default', '--exclude-dynamic-system-prompt-sections', '--disallowedTools', 'Agent,Task,Workflow,ScheduleWakeup,ListAgents',
         '--setting-sources', '', '--include-partial-messages', '--strict-mcp-config',
-        '--json-schema', '--max-turns', String(WORKER.maxTurns), '--model', 'opus', '--resume', SESSION_ID,
+        '--json-schema', '--model', 'opus', '--resume', SESSION_ID,
         '--settings', '{"fastMode":true}', '--allowedTools', 'mcp__docs',
       ]));
       // The repo's packs, each as a plugin folder of Briefy's own: the one way a worker that reads no settings gets a skill.
@@ -667,43 +658,38 @@ describe('own-calls plan workers on the shared persistent driver', () => {
     } finally { await worker.close(); }
   });
 
-  it('registers task-owned browser/device tools and removes the private capability file on close', async () => {
-    const { session, png } = await screenshotFixture();
+  // 2026-12-12: the stdio bridge the CLI started went into the jail, where it read neither its owner file nor the
+  // daemon's socket, so no worker had these tools. They come over the worker's own CLI link now, and only once bound.
+  it('serves task-owned browser/device tools over its own CLI link, once the pool binds its task', async () => {
+    const { session } = await screenshotFixture();
     const folder = await tempDir();
     const bridge = createToolBridge(folder);
     const leases: ToolLease[] = [];
-    const browser: BrowserAccess = { session: () => Promise.resolve(ok(session)), goals: () => null, device: () => null, gate: () => ({ ownCalls: () => true, once: null, card: () => Promise.resolve(null), line: 'inspect' }) };
+    const browser: BrowserAccess = { session: () => Promise.resolve(ok(session)), goals: () => null, device: () => null, gate: () => ({ card: () => Promise.resolve(null), line: 'inspect' }) };
     const worker = await onBinary({ cwd: folder, browser, toolBridge: { register: (tools, dispatch) => {
       const lease = bridge.register(tools, dispatch); leases.push(lease); return lease;
     } } });
     const run = await binaryRun();
-    const config = z.object({ mcpServers: z.object({ briefy: z.object({ env: z.object({ BRIEFY_HOME: z.string(), BRIEFY_TOOL_OWNER_FILE: z.string() }) }) }) }).parse(JSON.parse(run.args[run.args.indexOf('--mcp-config') + 1] ?? ''));
-    // Every bridge is told its home: one left to inherit it looks in ~/.briefy, whatever home its Briefy runs on.
-    expect(config.mcpServers.briefy.env.BRIEFY_HOME).toBe(paths.home);
-    const file = config.mcpServers.briefy.env.BRIEFY_TOOL_OWNER_FILE;
-    const owner = await readFile(file, 'utf8');
+    /** One MCP request the CLI sends on its control channel, and the result the worker answers it with. */
+    const ask = async (id: string, method: string, params: Record<string, unknown> = {}): Promise<unknown> => {
+      run.frame({ type: 'control_request', request_id: id, request: { subtype: 'mcp_message', server_name: 'briefy', message: { jsonrpc: '2.0', id, method, params } } });
+      const reply = z.object({ response: z.object({ request_id: z.literal(id), response: z.object({ mcp_response: z.object({ result: z.unknown() }).loose() }) }) }).parse(await run.next('control_response'));
+      return reply.response.response.mcp_response.result;
+    };
     try {
-      expect((await stat(file)).mode & 0o777).toBe(0o600);
-      expect(file.startsWith(`${folder}/`)).toBe(false);
-      expect(JSON.stringify(run.args)).not.toContain(owner);
-      const door = bridge.door(owner);
-      if (door === null) throw new Error('missing registered tools');
-      expect(door.tools(owner).tools.map((t) => t.name)).toEqual(['browser', 'browser_do', 'browser_check', 'browser_read', 'device_do', 'device_check', 'device_read']);
-      expect(door.tools(owner).turn).toBeNull();
-      // The pool, not the worker, supplies the task claim.
+      expect(JSON.parse(run.args[run.args.indexOf('--mcp-config') + 1] ?? '')).toEqual({ mcpServers: { briefy: { type: 'sdk', name: 'briefy' } } });
+      expect((await run.next('control_request'))['request']).toMatchObject({ subtype: 'initialize', sdkMcpServers: ['briefy'] });
+      const listed = z.object({ tools: z.array(z.object({ name: z.string() })) }).parse(await ask('list', 'tools/list'));
+      expect(listed.tools.map((t) => t.name)).toEqual(['browser', 'browser_do', 'browser_check', 'browser_read', 'device_do', 'device_check', 'device_read']);
+      // Before the pool binds it to a task, a call runs nothing.
+      const shot = { name: 'browser', arguments: { action: 'screenshot' } };
+      expect(await ask('early', 'tools/call', shot)).toEqual({ content: [{ type: 'text', text: 'this worker’s tools are not bound to a running task' }], isError: true });
       leases[0]?.bind('task-a');
-      const token = door.tools(owner).turn;
-      if (token === null) throw new Error('task claim did not bind tools');
-      expect(await door.callTool({ action: 'call', owner, turn: token, name: 'browser', input: { action: 'screenshot' } })).toMatchObject({ ok: true, value: { content: [{ type: 'text' }, { type: 'image', mimeType: 'image/png', data: png }] } });
-      const invalid = await door.callTool({ action: 'call', owner, turn: token, name: 'browser', input: { action: 'unusable' } });
-      expect(invalid.ok).toBe(false);
-      if (invalid.ok) throw new Error('invalid browser action accepted');
-      expect(invalid.error).toContain('action');
-      expect(invalid.error).toContain('Invalid option');
-      expect((await door.callTool({ action: 'call', owner, turn: token, name: 'browser', input: { action: 'screenshot' } })).ok).toBe(true);
+      expect(await ask('shot', 'tools/call', shot)).toMatchObject({ content: [{ type: 'text' }, { type: 'image', mimeType: 'image/png' }] });
+      const bad = z.object({ isError: z.literal(true), content: z.tuple([z.object({ type: z.literal('text'), text: z.string() })]) }).parse(await ask('bad', 'tools/call', { name: 'browser', arguments: { action: 'unusable' } }));
+      expect(bad.content[0].text).toContain('Invalid option');
     } finally { await worker.close(); }
-    expect(bridge.door(owner)).toBeNull();
-    await expect(stat(file)).rejects.toThrow('ENOENT');
+    expect(bridge.door(leases[0]?.owner)).toBeNull();
   });
 
   it('refuses a CLI older than the driver speaks visibly before starting a worker process', async () => {

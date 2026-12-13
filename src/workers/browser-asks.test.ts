@@ -153,6 +153,9 @@ describe('askThroughDir · watchAsks', () => {
     const late = await askThroughDir(alone, { hands: 'browser', kind: 'read', text: 'http://x' }, { waitMs: 120 });
     expect(late).toEqual({ ok: false, error: 'the daemon did not answer the browser ask in time — is it running, with the extension paired?' });
     expect(readdirSync(alone)).toEqual([]);
+    // A run outside the sandbox has no browser or extension in it, and is not told it does.
+    const outside = await askThroughDir(alone, { hands: 'outside', kind: 'do', text: 'swift build' }, { waitMs: 120 });
+    expect(outside).toEqual({ ok: false, error: 'the daemon did not answer the outside run in time — is it running?' });
   });
 
   it('accepts only this request’s handoff tag and explains a caller missing continuation support', async () => {
@@ -184,7 +187,7 @@ describe('askThroughDir · watchAsks', () => {
     });
     const access = browserAccessFixture({
       goals: () => goalMethodsFixture(drive),
-      gate: () => ({ ownCalls: () => true, once: null, card: () => Promise.resolve(null), line: 'read this page' }), worker: () => worker,
+      gate: () => ({ card: () => Promise.resolve(null), line: 'read this page' }), worker: () => worker,
     });
     const answer = (ask: BrowserAsk, signal: AbortSignal): Promise<string> => { signals.push(signal); return answerAsk(access, ask, signal); };
     const watch = watchAsks(dir, answer);
@@ -252,7 +255,7 @@ describe('an ask a card holds up', () => {
     });
     const access = browserAccessFixture({
       session: () => Promise.resolve(ok(session)),
-      gate: (signal) => ({ ownCalls: () => true, once: null, card: () => card(signal), line: 'send' }),
+      gate: (signal) => ({ card: () => card(signal), line: 'send' }),
     });
     const watch = watchAsks(dir, async (ask, signal) => {
       const said = await answerAsk(access, ask, signal);
@@ -345,24 +348,22 @@ describe('answerAsk', () => {
 
   it('relays the existing browser tool with zero supporting calls and its own irreversible-click gate', async () => {
     const { session, pressed } = fakeSession({ where: 'https://app.example/', controls: { '#submit': 'button "Submit application"' } });
-    const once = vi.fn(() => Promise.resolve(ok('{"serves":true,"outcome":"sent"}')));
     const card = vi.fn(() => Promise.resolve('parked because: outward'));
-    const access = browserAccessFixture({ session: () => Promise.resolve(ok(session)), gate: () => ({ ownCalls: () => true, once, card, line: 'submit the application' }) });
+    const access = browserAccessFixture({ session: () => Promise.resolve(ok(session)), gate: () => ({ card, line: 'submit the application' }) });
     expect(JSON.parse(await answerAsk(access, { hands: 'browser', kind: 'act', text: '{"action":"text"}' }))).toEqual({ content: [{ type: 'text', text: 'text' }] });
     expect(JSON.parse(await answerAsk(access, { hands: 'browser', kind: 'act', text: '{"action":"click","selector":"#submit"}' }))).toEqual({ content: [{ type: 'text', text: 'click button "Submit application" at https://app.example — irreversible action needs your decision: not done — parked because: outward' }], isError: true });
-    expect(once).toHaveBeenCalledTimes(0);
     expect(card).toHaveBeenCalledTimes(1);
     expect(pressed).toEqual([]);
   });
 
-  it('refuses malformed, unsupported-device and switch-off direct acts before opening a session', async () => {
+  it('refuses malformed, unsupported-device and taskless direct acts before opening a session', async () => {
     const session = vi.fn(() => Promise.resolve(null));
-    const gate = { ownCalls: () => true, once: null, card: () => Promise.resolve(null), line: 'read the screen' };
+    const gate = { card: () => Promise.resolve(null), line: 'read the screen' };
     const access: BrowserAccess = { session, goals: () => null, device: () => null, gate: () => gate };
     const ask = { hands: 'browser', kind: 'act', text: '{"action":"fly"}' } as const;
     expect(JSON.parse(await answerAsk(access, ask))).toEqual({ isError: true, content: [{ type: 'text', text: 'browser act needs a browser-tool JSON object with action open, click, type, select, text, screenshot, console, network, answer, cancel or pending; no action ran' }] });
     expect(JSON.parse(await answerAsk(access, { ...ask, hands: 'device' }))).toEqual({ isError: true, content: [{ type: 'text', text: 'device act is not available: this tool only controls the task’s browser; no device action ran' }] });
-    expect(JSON.parse(await answerAsk({ ...access, gate: () => null }, { ...ask, text: '{"action":"text"}' }))).toEqual({ isError: true, content: [{ type: 'text', text: 'browser act needs own calls in workers on for this folder; use the existing browser do, check or read commands while it is off' }] });
+    expect(JSON.parse(await answerAsk({ ...access, gate: () => null }, { ...ask, text: '{"action":"text"}' }))).toEqual({ isError: true, content: [{ type: 'text', text: 'browser act needs a task this worker holds; no browser action ran' }] });
     expect(session).toHaveBeenCalledTimes(0);
   });
 });

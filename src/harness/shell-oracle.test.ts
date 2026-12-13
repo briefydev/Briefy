@@ -3,7 +3,7 @@
 // this runs bash: a fetch whose "download" is a line that leaves a mark, wrapped in every shape and decoration below,
 // and wherever bash leaves the mark the reading must have asked. It never asserts the other way — a card on a line
 // bash would not run is a card, and the corpus runs are where those are counted.
-import { policyUnder, runsWhatItFetches, shellGrantTarget } from './modes.js';
+import { runsFetched, shellGrantTarget } from './modes.js';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { describe, expect } from 'vitest';
@@ -157,13 +157,13 @@ const ranByBash = (lines: readonly string[]): { readonly ran: readonly boolean[]
   return { ran, killed };
 };
 
-/** Bash runs every case; wherever it ran what a fetch sent, the reading must have asked with no "always". */
+/** Bash runs every case; wherever it ran what a fetch sent, the reading must have seen it, with no "always" offered. */
 const judged = (shapes: readonly string[], runners: readonly string[], every: number): void => {
   const lines = cases(shapes, runners, every);
   const { ran, killed } = ranByBash(lines);
   // Every case finished on its own: a killed one says nothing of what bash runs, so it is named, never read as not run.
   expect(killed).toEqual([]);
-  const quiet = lines.filter((line, i) => ran[i] === true && (!runsWhatItFetches(shell(line)) || shellGrantTarget(line) !== null || policyUnder('full-auto', 'implement', shell(line)) !== 'ask'));
+  const quiet = lines.filter((line, i) => ran[i] === true && (!runsFetched(line) || shellGrantTarget(line) !== null));
   // The oracle has to have run something, or it proves nothing — and every shape, bare, at least once: a shape bash
   // never runs is a shape this test is blind to, as every heredoc shape here once was.
   expect(ran.filter(Boolean).length).toBeGreaterThan(lines.length / 2);
@@ -171,8 +171,6 @@ const judged = (shapes: readonly string[], runners: readonly string[], every: nu
   expect(shapesThatNeverRan).toEqual([]);
   expect(quiet).toEqual([]);
 };
-
-const shell = (command: string): Parameters<typeof policyUnder>[2] => ({ tool: 'Bash', input: { command }, what: `run: ${command}`, blastRadius: 'shell in the worktree', reversible: false });
 
 describe.skipIf(!existsSync('/bin/bash'))('what bash runs, the reading asks about', () => {
   onHost('asks, with no "always", wherever bash ran a fetch piped into a runner', () => {

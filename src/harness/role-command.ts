@@ -22,7 +22,7 @@ const shownRole = (rows: readonly RoleRow[], role: Role): string => {
  *  knows that pick was already asked about. */
 const chosenRole = async (o: FrontOptions, front: Front, role: Role, said: string): Promise<Answer> => {
   if (said.toLowerCase() === AUTO) return `use /role ${role} clear to clear the saved choice`;
-  if (role === 'front' && said !== 'clear') return fitDiscovered([said]).then(() => front.select(said)).then((r) => r.ok ? `front: ${said}` : `no such front: ${said}`);
+  if (role === 'front' && said !== 'clear') return fitDiscovered([said]).then(() => front.select(said)).then((r) => r.ok ? r.value : `No chat model named ${said}`);
   const model = roleWord(role, said === 'clear' ? '' : said, { now: o.tasks.roles().find((r) => r.role === role) });
   if (!model.ok) return model;
   await fitDiscovered([model.value]);
@@ -32,25 +32,25 @@ const chosenRole = async (o: FrontOptions, front: Front, role: Role, said: strin
 };
 
 /** What a supervisor choice is answered with where own calls are on — typed, or sent over the wire (`role.set`). */
-export const NO_SUPERVISOR = 'own calls are on: workers and code rules do this work, so there is no supervisor · your saved choice is unchanged';
+export const NO_SUPERVISOR = 'workers and code rules do this work, so there is no supervisor · your saved choice is unchanged';
 
 /** `/role <role>` shows the row; `/role <role> <model|clear>` chooses or clears it. */
 export const roleCommand = (o: FrontOptions, front: Front, rest: readonly string[]): Promise<Answer> | Answer => {
   const role = asRole(rest[0] ?? ''), said = rest.slice(1).join(' ');
   if (role === null) return `no such role: ${rest[0] ?? ''} · ${ROLES.join(' · ')}`;
-  if (role === 'supervisor' && o.tasks.ownCalls()) return NO_SUPERVISOR;
+  if (role === 'supervisor') return NO_SUPERVISOR;
   return said === '' ? shownRole(o.tasks.roles(), role) : chosenRole(o, front, role, said);
 };
 
 /** `role.set`: a pick for a role over the wire (16.5) — the picker's candidate id, mapped to the role's own
  *  namespace; '' clears the choice. A phone or a script can send a supervisor pick where the picker shows no such
- *  row: with own calls on that saved a choice nothing reads, so it is answered as the typed command answers it. */
-export const roleSet = (o: { readonly tasks: Pick<FrontOptions['tasks'], 'roles' | 'ownCalls'> }, front: Pick<Front, 'select' | 'chooseRole'>) => async (params: unknown): Promise<Result<unknown, string>> => {
+ *  row: that saved a choice nothing reads, so it is answered as the typed command answers it. */
+export const roleSet = (o: { readonly tasks: Pick<FrontOptions['tasks'], 'roles'> }, front: Pick<Front, 'select' | 'chooseRole'>) => async (params: unknown): Promise<Result<unknown, string>> => {
   const p = roleParams.safeParse(params);
   const role = p.success ? asRole(p.data.role) : null;
   if (!p.success || role === null) return err(`role.set needs {role: ${ROLES.join('|')}, id}`);
   if (role === 'front') return front.select(p.data.id);
-  if (role === 'supervisor' && o.tasks.ownCalls()) return err(NO_SUPERVISOR);
+  if (role === 'supervisor') return err(NO_SUPERVISOR);
   const model = roleWord(role, p.data.id, { now: o.tasks.roles().find((r) => r.role === role) });
   if (!model.ok) return model;
   await front.chooseRole(role, model.value);

@@ -203,6 +203,13 @@ export const reachesScratch = (req: Pick<PermissionRequest, 'blastRadius'>): boo
  *  `delete` in a selector, a `pay` in a goal's URL are addressing, not consequence (task #81, 2026-09-20). */
 const CHANGES = 'CHANGES ';
 export const worldChangeReach = (origin: string): string => `${CHANGES}${origin}, and whatever follows`;
+/** **A run outside the sandbox** (`outside.ts`): the reach its card carries, what the gate reads it by (`harness/modes.ts`,
+ *  `judge.ts`), and the worker's tool that asks for one — named `mcp__briefy__outside` on an SDK worker's wire. */
+export const UNJAILED = 'runs as you, outside the sandbox';
+export const isUnjailed = (req: Pick<PermissionRequest, 'blastRadius'>): boolean => req.blastRadius.startsWith(UNJAILED);
+export const OUTSIDE_TOOL = 'outside';
+export const OUTSIDE_TOOL_WIRE = `mcp__briefy__${OUTSIDE_TOOL}`;
+
 /** The origin a request's reach says it changes, or null for a request that changes nothing the gate need read. */
 export const changesTheWorldOn = (req: Pick<PermissionRequest, 'blastRadius'>): string | null => (req.blastRadius.startsWith(CHANGES) ? (req.blastRadius.slice(CHANGES.length).split(',')[0] ?? '') : null);
 
@@ -256,7 +263,7 @@ export const isReport = (name: string): boolean => name === 'report' || name.toL
  *  read by a worker, a question by the owner, a note by memory: what comes of them is judged when it acts — a worker's
  *  write at its own hook, in its jail. The tools the registry marks so (`tools/types.ts message`), by name, bare or
  *  through the door that hosts them (`mcp__briefy__…`). */
-const MESSAGES: ReadonlySet<string> = new Set(['record_ledger', 'suggest_next', 'delegate', 'ask_user', 'remember', 'recall']);
+const MESSAGES: ReadonlySet<string> = new Set(['delegate', 'ask_user', 'remember', 'recall']);
 export const saysOnly = (name: string): boolean => MESSAGES.has(name.replace(/^mcp__[\w-]+__/u, ''));
 
 export const targetOf = (input: unknown): string => inWorktree((namedIn(input)[0] ?? '').replace(/\s+/gu, ' '));

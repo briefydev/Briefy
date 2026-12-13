@@ -240,7 +240,7 @@ describe('a key switched and forgotten', () => {
   it('says each key, and switches none where there is none', async () => {
     process.env[FIRST.env] = '';
     const m = made();
-    expect(await keySaid({ keys: m.door, asker: asking('') }, [])).toContain(`${FIRST.name}: none — /key ${FIRST.words[0] ?? ''} pastes one`);
+    expect(await keySaid({ keys: m.door, asker: asking('') }, [])).toContain(`${FIRST.name}: none — /key ${FIRST.words[0] ?? ''} opens a hidden box for one`);
     expect(await keySaid({ keys: m.door, asker: asking('') }, ['off'])).toContain('no API key here to switch off');
     expect(await keySaid({ keys: m.door, asker: asking('') }, ['nonsense'])).toContain('usage: /key');
   });

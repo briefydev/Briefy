@@ -1,7 +1,7 @@
 // Integration is git, not a model (A2): a goal owns a branch and a checkout; every finished task's branch lands on
 // it with --no-ff; a merge that conflicts is aborted — the goal checkout is never left half-merged — and becomes
 // one fix task whose brief is the conflict. What the developer finally reviews, verifies and merges is that branch.
-import { DEFAULT_DONE, briefLine, parseBriefLine, type Intent } from '../core/intent.js';
+import { briefLine, parseBriefLine, typedDone, type Intent } from '../core/intent.js';
 import { guarded } from '../core/guard.js';
 import { emptyReport, parseWorkerOutput } from '../workers/report.js';
 import { err, ok, type Result } from '../core/result.js';
@@ -39,8 +39,10 @@ const unmerged = async (goal: Worktree): Promise<readonly string[]> => {
   return listed.ok ? listed.value.split('\n').filter((p) => p !== '') : [];
 };
 
+/** Tracked changes only. Files the checks left behind (a `.build/`, a cache) are nobody's work: git's own merge refuses
+ *  only where landing would overwrite one (owner, 2026-12-05: Briefy's own leftovers never hold work). */
 const dirty = async (goal: Worktree): Promise<boolean> => {
-  const status = await inGoal(goal, ['status', '--porcelain']);
+  const status = await inGoal(goal, ['status', '--porcelain', '--untracked-files=no']);
   return status.ok && status.value.trim() !== '';
 };
 
@@ -129,11 +131,10 @@ export const fixBrief = (o: { readonly goalId: string; readonly taskId: string; 
 /** The original ask, as an intent, keeping only what the developer actually *typed*. The guard cannot tell a
  *  typed clause from a compiler default, so restoring the done-when wholesale put `the change is committed on
  *  the task branch` onto a conflict task whose branch is the goal's — a criterion nobody wrote, about the wrong
- *  branch (R20 review). Constraints are always typed; a done-when equal to the mode's default is not. */
+ *  branch (R20 review). Constraints are always typed; a done-when equal to an older brief's default is not. */
 const asIntent = (brief: string): Intent => {
   const asked = parseBriefLine(brief);
-  const defaulted = asked.doneWhen.length === DEFAULT_DONE.implement.length && asked.doneWhen.every((d, i) => d === DEFAULT_DONE.implement[i]);
-  return { ...asked, doneWhen: defaulted ? [] : asked.doneWhen, mode: 'implement' };
+  return { ...asked, doneWhen: typedDone(asked.doneWhen), mode: 'implement' };
 };
 
 /** What the verifier checks the integrated branch against: git names the changed paths; the goal's tasks,

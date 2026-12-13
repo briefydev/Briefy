@@ -100,10 +100,10 @@ const caretOf = (f: FrameInput, subject: string | null): Caret | null => {
  *  a wall of them is a log, not feedback. */
 const TOAST_MAX = 3;
 
-const toastOf = (out: { readonly text: string; readonly undo: string; readonly note?: Toast['note'] }): Toast => {
+const toastOf = (out: { readonly text: string; readonly undo: string; readonly note?: Toast['note']; readonly fault?: Toast['fault'] }): Toast => {
   const note: Toast['note'] = out.note ?? (out.text.startsWith('rejected:') ? 'fail' : out.undo === '' ? 'info' : 'ok');
   // A failure keeps every line: its card reads why out of all of them (a vendor's reason is on its last, row 117).
-  if (note === 'fail') return { text: out.text, note };
+  if (note === 'fail') return { text: out.text, note, ...(out.fault === undefined ? {} : { fault: out.fault }) };
   const [head = '', ...rest] = out.text.split('\n');
   const body = out.undo === '' ? rest.join(' ') : `${rest.join(' ')}${rest.length === 0 ? '' : ' · '}^Z undoes ${out.undo}`;
   return { text: head, note, ...(body === '' ? {} : { body }) };

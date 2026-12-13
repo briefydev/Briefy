@@ -15,7 +15,7 @@ export const browserToolShape = {
   readAfter: z.boolean().optional().describe('for open, click, type or select: return the updated task page and its controls; false requests just the receipt'),
   then: z.array(nextField).min(1).max(GOAL.steps - 1).optional().describe('After open, type or select, fill known fields on the same page in order. A click can appear only last. Each step checks permissions and stops on failure.'),
   decision: z.string().optional().describe('for answer: the decision returned by a worker-owned drive'),
-  target: z.enum(['task', 'paired']).optional().describe('for screenshot: task (default) is the headless page; paired is this task’s current browser do/check/read page, including popups, with own calls on'),
+  target: z.enum(['task', 'paired']).optional().describe('for screenshot: task (default) is the headless page; paired is this task’s current browser do/check/read page, including popups'),
 };
 
 export type BrowserInput = z.infer<z.ZodObject<typeof browserToolShape>>;
@@ -39,3 +39,8 @@ export const browserReplySchema = z.object({
 });
 export type BrowserReply = z.infer<typeof browserReplySchema>;
 
+/** A worker tool's answer as the MCP result it already is, images included; anything else says so as an error. */
+export const mcpResult = (value: unknown): Record<string, unknown> => {
+  const parsed = browserReplySchema.safeParse(value);
+  return parsed.success ? parsed.data : { isError: true, content: [{ type: 'text', text: 'worker tool returned an invalid MCP result' }] };
+};

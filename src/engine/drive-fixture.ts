@@ -32,6 +32,8 @@ export type Stand = {
   readonly refuse?: (method: string, params?: unknown) => string | null;
   /** The layout the daemon kept for this folder (T20): what `status` answers on attach. */
   readonly sizes?: ClientProps['sizes'];
+  /** Where an update stands as `status` said it at launch (the status line's pill). */
+  readonly update?: ClientProps['update'];
   /** How the client opens the daemon's socket again once `fake.die()` killed it (T36): absent, it never does. */
   readonly again?: ClientProps['again'];
   readonly reload?: ClientProps['reload'];
@@ -49,6 +51,9 @@ export type Mounted = {
 };
 
 const reloadHooks = (o: Stand): Pick<ClientProps, 'reload' | 'resume'> => ({ ...(o.reload === undefined ? {} : { reload: o.reload }), ...(o.resume === undefined ? {} : { resume: o.resume }) });
+
+/** What `status` said at launch beyond the defaults: the folder's kept layout, where an update stands. */
+const statusKept = (o: Stand): Pick<ClientProps, 'sizes' | 'update'> => ({ ...(o.sizes === undefined ? {} : { sizes: o.sizes }), ...(o.update === undefined ? {} : { update: o.update }) });
 
 export const mount = (o: Stand = {}): Mounted => {
   const here = o.repo ?? '/r/triage';
@@ -68,7 +73,7 @@ export const mount = (o: Stand = {}): Mounted => {
     tail: [...(o.tail ?? [])],
     windowTokens: 1000,
     caps: { depth: '16', mouse: true, links: true, notify: false, reader: false, ascii: false, images: 'none', pointer: false, theme: 'clay', ...o.caps },
-    ...(o.sizes === undefined ? {} : { sizes: o.sizes }),
+    ...statusKept(o),
     ...(o.again === undefined ? {} : { again: o.again }),
     ...reloadHooks(o),
   };
@@ -164,6 +169,74 @@ const frameProblem = (drawn: readonly string[], planned: readonly string[], once
   return drawn.join('\n') === planned.join('\n') ? '' : `is not the frame planned:\n${planned.join('\n')}\n--- drawn`;
 };
 
+/** The bytes a terminal reads, cut where it acts on them: an escape sequence whole — a CSI to its final byte, a string
+ *  (OSC, DCS, APC, PM, SOS) to its BEL or ST, a charset designator with its one more byte — each control or other
+ *  character alone, and a run of printable ASCII. A sequence a write cuts short waits for the next, however long, so a
+ *  split picture's header is seen whole. `everyFrame` checks what lands between frames by these. */
+const CUT = -1;
+const FINAL_MIN = 0x40;
+const FINAL_MAX = 0x7e;
+const PRINTABLE_MIN = 0x20;
+const DEL = 0x7f;
+const BEL = '\u0007';
+const ST = `${ESC}\\`;
+const STRINGS: readonly string[] = [']', 'P', '_', '^', 'X'];
+const DESIGNATORS: readonly string[] = ['(', ')', '*', '+', '%', '#', ' '];
+
+const finalEnd = (text: string, from: number): number => {
+  for (let i = from; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code >= FINAL_MIN && code <= FINAL_MAX) return i + 1;
+  }
+  return CUT;
+};
+
+const stringEnd = (text: string, from: number): number => {
+  const bel = text.indexOf(BEL, from);
+  const st = text.indexOf(ST, from);
+  if (bel < 0 && st < 0) return CUT;
+  return bel >= 0 && (st < 0 || bel < st) ? bel + BEL.length : st + ST.length;
+};
+
+const escapeEnd = (text: string, at: number): number => {
+  const next = text[at + 1];
+  const from = at + 1 + 1;
+  if (next === undefined) return CUT;
+  // A doubled escape: the first began nothing.
+  if (next === ESC) return at + 1;
+  if (next === '[') return finalEnd(text, from);
+  if (STRINGS.includes(next)) return stringEnd(text, from);
+  if (DESIGNATORS.includes(next)) return from < text.length ? from + 1 : CUT;
+  return from;
+};
+
+const printable = (code: number): boolean => code >= PRINTABLE_MIN && code < DEL;
+
+const plainEnd = (text: string, at: number): number => {
+  const code = text.codePointAt(at) ?? 0;
+  if (!printable(code)) return at + String.fromCodePoint(code).length;
+  let end = at;
+  while (end < text.length && printable(text.charCodeAt(end))) end += 1;
+  return end;
+};
+
+export const splitter = (): ((bytes: string, see: (sequence: string) => void) => void) => {
+  let held = '';
+  return (bytes, see) => {
+    const text = held + bytes;
+    held = '';
+    for (let at = 0; at < text.length;) {
+      const end = text[at] === ESC ? escapeEnd(text, at) : plainEnd(text, at);
+      if (end === CUT) {
+        held = text.slice(at);
+        return;
+      }
+      see(text.slice(at, end));
+      at = end;
+    }
+  };
+};
+
 /** Every frame the client writes, read as a terminal draws it and checked as it lands — mid-animation ones too, so a row
  *  drawn twice for a moment fails where the last frame is right (the owner's rows drawn twice and spilled, 2026-10-24).
  *  A write is broken where the terminal's screen is not the frame the loop planned (a cell spilled, a row the diff left
@@ -173,6 +246,7 @@ const frameProblem = (drawn: readonly string[], planned: readonly string[], once
 export const everyFrame = (m: Mounted, once: readonly string[]): { readonly writes: () => number; readonly broken: () => readonly string[] } => {
   let size = m.term.size();
   const screen = createTerminal(size);
+  const split = splitter();
   let writes = 0;
   const broken: string[] = [];
   const at = { saved: false };
@@ -194,7 +268,8 @@ export const everyFrame = (m: Mounted, once: readonly string[]): { readonly writ
     size = now;
     // emit's existing wrappers identify its writes without adding a marker to the frame bytes.
     frame = FRAME_START.test(bytes);
-    screen.write(bytes, inspect);
+    screen.write(bytes);
+    split(bytes, inspect);
   };
   for (const bytes of m.term.written) read(bytes);
   m.term.onWrite((bytes) => {

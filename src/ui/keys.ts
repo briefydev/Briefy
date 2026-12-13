@@ -24,7 +24,7 @@ export const BINDINGS: readonly Binding[] = [
   { keys: '! command', action: 'run a shell command yourself; the lines you ran before complete it · the reply reads its output', when: 'input' },
   { keys: ':name', action: 'an emoji at two characters · Tab or Enter puts it in place', when: 'input' },
   { keys: '?', action: 'this help', when: 'empty input' },
-  { keys: 'Tab · Enter', action: 'the guess at your next line, dim in the empty box after an answer: Tab takes it into the box, then Enter sends it · typing anything else drops it (/suggest sure · every · off)', when: 'empty input' },
+  { keys: 'Tab · Enter', action: 'the guess at your next line, dim in the empty box after an answer: Tab takes it into the box, then Enter sends it · typing anything else drops it (/suggest on · off)', when: 'empty input' },
   { keys: '↓ then y m d r p', action: 'the offer under the last reply — `Merge? [m] · Diff [d]`: ↓ steps onto it, then its letter, its number or Enter takes an option · ↑ off the first or Esc gives the line back · until then every key is typed', when: 'empty input' },
   { keys: 'Tab · Shift+Tab', action: 'accept the suggestion · cycle the profile: manual · auto-edits · full-auto · plan', when: 'input' },
   { keys: '↑↓ Enter · 1-9 · Tab ←→', action: 'the picker (/model): walk and choose · a digit chooses · Tab or ←→ moves who it is for: briefy · worker · reviewer, and the tester with tests on', when: 'picker' },
@@ -100,9 +100,6 @@ export const KEY = {
   why: 'w',
   /** Back to the live end of the region the keys are in — where the rows you have not read are (T62 row 2). */
   liveEnd: 'ctrl+end',
-  /** The one action the checks surface offers: declare what was detected. A word, not a letter, because it
-   *  writes a file and commits it, and the audit names it `write`. */
-  write: 'w',
 } as const;
 
 export const OPTION_DIGITS: readonly string[] = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];

@@ -10,11 +10,11 @@ import { err, ok, type Result } from '../core/result.js';
 import { fakeClient } from '../evals/frame-fixture.js';
 import { createBus, type EventBus } from '../core/events.js';
 import { PassThrough } from 'node:stream';
-import { DEFAULT_CONFIG, ownCallsInWorkers } from '../core/config.js';
+import { DEFAULT_CONFIG } from '../core/config.js';
 import { channel } from '../core/channel.js';
 import { NOTHING_SIGNED_IN } from '../providers/auth.js';
 import { offlineCandidate } from '../providers/offline.js';
-import { EMPTY_USAGE, type Dispatch, type Provider, type StreamEvent } from '../providers/types.js';
+import { EMPTY_USAGE, type Provider, type StreamEvent } from '../providers/types.js';
 import type { CandidateContext } from '../providers/index.js';
 import { onlyModel } from '../harness/model-fixture.js';
 import { bootHarness, noTasks } from '../harness/fixture.js';
@@ -35,8 +35,7 @@ import { makeHome, paths } from '../core/paths.js';
 import { tmpdir } from 'node:os';
 import { createToolBridge } from '../providers/mcp-rpc.js';
 import { frontToolsHandler } from '../harness/front-tools.js';
-import { workerMcpBridge } from '../workers/context-servers.js';
-import { fakeSession, rawSpawn } from '../workers/fixture.js';
+import { fakeSession } from '../workers/fixture.js';
 import { runBrowserTool, type BrowserAccess } from '../workers/browser-tool.js';
 import type { BrowserSession } from '../workers/browser.js';
 
@@ -142,10 +141,8 @@ describe('a tool whose folder could not be attached', () => {
 });
 
 describe('briefy mcp, on stdio', () => {
-  // A launch that is no turn's bridge serves these three whatever the own-calls switch says (decision 1, 2026-11-16,
-  // made it on by default: here it is on, and the agent that runs `briefy mcp` keeps `say`, `wait` and `board`).
-  it('keeps the reply bytes of Briefy’s own tools with own calls on, and opens no daemon connection for discovery', async () => {
-    expect(ownCallsInWorkers(DEFAULT_CONFIG, '/r')).toBe(true);
+  // A launch that is no turn's bridge serves these three: the agent that runs `briefy mcp` keeps `say`, `wait` and `board`.
+  it('keeps the reply bytes of Briefy’s own tools, and opens no daemon connection for discovery', async () => {
     const connect = vi.fn(scripted().connect);
     const s = await wired({ connect });
     await s.ask({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25' } });
@@ -251,7 +248,6 @@ const chatRoom = (cwd: string, empty = false, options: { readonly open?: (ctx: C
   const h = bootHarness();
   let feed = channel<StreamEvent>();
   let running: Promise<Result<unknown, string>> | null = null;
-  let enabled = true;
   let runs = 0;
   const registry = createRegistry(empty ? [] : [...tools().list(), defineTool({
     name: 'probe', description: 'Observe the tool call’s own context.',
@@ -262,7 +258,7 @@ const chatRoom = (cwd: string, empty = false, options: { readonly open?: (ctx: C
       return Promise.resolve(ok({ cwd: ctx.cwd, turnId: ctx.turnId, kind: ctx.turnKind, line: ctx.turnLine, door: ctx.turnDoor, stopped: ctx.signal?.aborted }));
     },
   })]);
-  const tasks = { ...noTasks, ownCalls: () => enabled, resume: (taskId: string) => {
+  const tasks = { ...noTasks, resume: (taskId: string) => {
     h.bus.emit({ type: 'task.resumed', taskId });
     return Promise.resolve(ok(`resumed #${taskId}`));
   } };
@@ -296,7 +292,7 @@ const chatRoom = (cwd: string, empty = false, options: { readonly open?: (ctx: C
     return await done;
   };
   return {
-    ...h, cwd, front, registry, handler: (params: unknown, signal?: AbortSignal) => callHandler('front.tools', params, signal), rpc: callHandler, runs: () => runs, off: () => { enabled = false; },
+    ...h, cwd, front, registry, handler: (params: unknown, signal?: AbortSignal) => callHandler('front.tools', params, signal), rpc: callHandler, runs: () => runs,
     type: (input: string) => { running = runTurn({ call: (method, params) => callHandler(method, params), onEvent: (l) => h.bus.subscribe(l) }, { input }); },
     start: async (door: 'here' | 'remote' = 'here', toolOwner: string | null = TOOL_OWNER) => {
       feed = channel<StreamEvent>();
@@ -336,8 +332,8 @@ const connected = (...rooms: readonly ReturnType<typeof chatRoom>[]) => {
   return { connect, calls, closed };
 };
 
-const connectedWorker = (room: ReturnType<typeof chatRoom>, bridge: ReturnType<typeof createToolBridge>, on = true) =>
-  connected({ ...room, handler: frontToolsHandler({ front: room.front, workerTools: bridge, tasks: { ownCalls: () => on } }) });
+const connectedWorker = (room: ReturnType<typeof chatRoom>, bridge: ReturnType<typeof createToolBridge>) =>
+  connected({ ...room, handler: frontToolsHandler({ front: room.front, workerTools: bridge }) });
 
 /** A turn's owner file as a Briefy writes one: in a folder of its own under that Briefy's `tool-owners`. */
 const ownerFileIn = async (owners: string): Promise<{ readonly file: string; readonly directory: string }> => {
@@ -363,7 +359,7 @@ describe('the chat’s own tools over stdio', () => {
     const access: BrowserAccess = {
       session: () => { entered.resolve(undefined); return opening.promise; },
       goals: () => null, device: () => null,
-      gate: () => ({ ownCalls: () => true, once: null, line: 'click the button', card: () => Promise.resolve(null) }),
+      gate: () => ({ once: null, line: 'click the button', card: () => Promise.resolve(null) }),
     };
     const lease = bridge.register(['browser', 'probe'].map((name) => ({ name, description: name, inputSchema: {} })), async (name, _input, signal) => {
       if (name === 'probe') return ok({ content: [{ type: 'text', text: 'still connected' }] });
@@ -404,56 +400,15 @@ describe('the chat’s own tools over stdio', () => {
   });
 
 
-  it('serves a worker checkout’s task tools from its originating project', async () => {
-    const checkout = await mkdtemp(join(paths.home, 'mcp-worker-'));
-    const projectFolder = '/project';
-    const room = chatRoom(projectFolder);
-    const bridge = createToolBridge(projectFolder);
-    const session = vi.fn(() => Promise.resolve(err('task browser unavailable')));
-    let dispatch: Dispatch = () => Promise.resolve(err('worker tools not registered'));
-    const launch = workerMcpBridge({
-      ...rawSpawn({ cwd: checkout, onPermission: () => Promise.resolve('deny') }),
-      projectFolder,
-      browser: { session, goals: () => null, device: () => null, gate: () => null },
-      toolBridge: { register: (tools, run) => {
-        dispatch = run;
-        const lease = bridge.register(tools, run);
-        lease.bind('task-a');
-        return lease;
-      } },
-    });
-    const daemon = connectedWorker(room, bridge);
-    try {
-      const servers = z.object({ briefy: z.object({ env: z.record(z.string(), z.string()) }) }).parse(await launch.open());
-      for (const [name, value] of Object.entries(servers.briefy.env)) vi.stubEnv(name, value);
-      const s = await wired(daemon, 0, { cwd: checkout });
-      try {
-        const listed = await s.ask({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: { _meta: META } });
-        const result = z.object({ tools: z.array(z.object({ name: z.string() })) }).parse(listed['result']);
-        expect(result.tools.map((t) => t.name)).toEqual(['browser', 'browser_do', 'browser_check', 'browser_read', 'device_do', 'device_check', 'device_read']);
-        expect(await dispatch('browser', { action: 'unsupported' })).toEqual(err(expect.stringContaining('"action"')));
-        const invalid = (await s.ask(call(4, 'browser', { action: 'unsupported' })))['result'];
-        expect(invalid).toMatchObject({ isError: true });
-        expect(invalid).toHaveProperty('content.0.text', expect.stringContaining('"action"'));
-        expect((await s.ask(call(2, 'browser', { action: 'text' })))['result']).toEqual({ content: [{ type: 'text', text: 'task browser unavailable' }] });
-        expect((await s.ask(call(3, 'browser', { action: 'text', folder: projectFolder })))['result']).toEqual({ content: [{ type: 'text', text: 'task browser unavailable' }] });
-        expect(session).toHaveBeenCalledTimes(2);
-        expect(daemon.calls.filter(({ method }) => method === 'repo.attach').map(({ params }) => params)).toEqual([1, 2, 3, 4].map(() => ({ cwd: projectFolder, here: true })));
-      } finally { await s.end(); }
-      vi.stubEnv('BRIEFY_PROJECT_FOLDER', 'relative');
-      await expect(served({ cwd: checkout, connect: daemon.connect })).rejects.toThrow('absolute project folder');
-    } finally { vi.unstubAllEnvs(); await launch.close(); await room.close(); await rm(checkout, { recursive: true, force: true }); }
-  });
-
-  // Own calls off too (the owner, 2026-10-29): a plan worker runs the installed CLI either way, its browser on this bridge.
-  it.each([true, false])('carries task-owned MCP images directly and refuses malformed results and revoked owners (own calls: %s)', async (on) => {
+  // A plan worker runs the installed CLI, its browser on this bridge (the owner, 2026-10-29).
+  it('carries task-owned MCP images directly and refuses malformed results and revoked owners', async () => {
     const room = chatRoom('/r');
     const bridge = createToolBridge('/r');
     let reply: unknown = { content: [{ type: 'text', text: 'Task screenshot' }, { type: 'image', mimeType: 'image/png', data: 'aW1hZ2U=' }] };
     const dispatch = vi.fn(() => Promise.resolve(ok(reply)));
     const lease = bridge.register([{ name: 'browser', description: 'Task browser', inputSchema: { type: 'object' } }], dispatch);
     lease.bind('task-a');
-    const daemon = connectedWorker(room, bridge, on);
+    const daemon = connectedWorker(room, bridge);
     try {
       const s = await wired(daemon, 0, chatOwner(lease.owner));
       expect((await s.ask(call(1, 'browser', {})))['result']).toEqual(reply);
@@ -702,9 +657,8 @@ describe('the chat’s own tools over stdio', () => {
       expect(models.get('/r')?.context?.toolOwner?.()).toBe(OTHER_OWNER);
       expect((await s.ask(call(5, 'probe', {})))['result']).toMatchObject({ isError: true, content: [{ text: 'no chat turn is running in this folder' }] });
       const current = await wired(daemon, 0, chatOwner(OTHER_OWNER));
-      room.off();
-      expect((await current.ask(call(6, 'probe', {})))['result']).toMatchObject({ isError: true, content: [{ text: 'chat tools are off for this folder' }] });
-      expect([room.runs(), other.runs()]).toEqual([1, 0]);
+      expect(textOf(await current.ask(call(6, 'probe', {})))).toMatchObject({ door: 'here' });
+      expect([room.runs(), other.runs()]).toEqual([2, 0]);
       expect(daemon.closed).toHaveBeenCalledTimes(7);
       await Promise.all([s.end(), current.end()]);
     } finally { await room.close(); await other.close(); }

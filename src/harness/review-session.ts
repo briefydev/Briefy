@@ -1,5 +1,4 @@
 // The review task's one filing path, shared by full branch reviews and bounded reviewer jobs.
-import { ownCallsInWorkers, type Config } from '../core/config.js';
 import type { EventBus, Stamped } from '../core/events.js';
 import { asMode, parseBriefLine, type Mode } from '../core/intent.js';
 import { taskIn, type Store, type TaskRow } from '../memory/store.js';
@@ -9,13 +8,11 @@ import { answerJob } from './worker-answer.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import { BY_YOU, type StartTask } from '../tools/types.js';
 import { identityOf, sameModel, splitIdentity } from '../workers/adapter.js';
-import type { Rung } from './ladder.js';
 import { REVIEW_HEAD, reviewedSpec, splitSpec } from './spec.js';
 import { pinsAsked } from './mutants.js';
 import { settledScope } from './answers.js';
 import { FILE_SCOPE_RULE, scopeRules } from './spec-paths.js';
 import { recordedRepair } from './landing.js';
-import { isDocsTask } from './goal-docs.js';
 import { shutFor } from './goal-waits.js';
 import { announceFiled, nameFiled } from './review-name.js';
 import { LEFT_BEHIND, pendingJob, SHORT_REVIEW, type JobInput, type ShortJobRequest } from '../memory/short-jobs.js';
@@ -25,13 +22,13 @@ import { ASIDE, spentOnTask } from './spend.js';
 import { LAND_MARKER } from './land-fix.js';
 import { newestVerdict } from './nothing-ran.js';
 import { testsSaid } from './hollow.js';
-import { CLEAN_CHECK_ASK } from '../workers/review-check.js';
+import { FINDING_CHECK_ASK } from '../workers/review-check.js';
 import { ownsWork } from './work-owner.js';
 import { pausedBy } from './legs.js';
 import { fileChild } from './accounting-parent.js';
-import { notesOf, reportOf, type ReviewAnswer } from './review-output.js';
+import { notesOf, type ReviewAnswer } from './review-output.js';
 import { REQUESTED_GUARD_RULE } from './severity.js';
-export { findingsWithCheck, reportOf, reviewerOutput, reviewerResult } from './review-output.js';
+export { reportOf, reviewerOutput, reviewerResult, reviewFindings } from './review-output.js';
 export { independentReviewAssignments } from './worker-answer.js';
 
 /** The review checks each contract line, rather than judging the worker's headline. */
@@ -79,8 +76,8 @@ export const reviewLineOf = (row: Pick<TaskRow, 'id' | 'brief' | 'base'>, diff: 
     ...(at.suite === undefined || at.suite === '' ? [] : [`The verifier saw the tests change — ${at.suite}. Judge the exact before/after assertions against the original request; a requested change may require a rewrite. An unmatched request clause is unknown, not proof of weakening.`]),
     ...earlierReview(at),
     ...asksOf(at),
-    CLEAN_CHECK_ASK,
-    'Done when: findings listed by severity with file:line, and review_check source or a specific reason no check can run returned in the same report',
+    FINDING_CHECK_ASK,
+    'Done when: findings listed by severity with file:line, each blocker and must-fix with its check',
   ].join('\n');
 };
 
@@ -88,13 +85,10 @@ type SessionDeps = { readonly store: Store; readonly bus: EventBus; readonly sta
 export type ReviewerJob = {
   /** Rechecked at the call boundary after asynchronous prompt preparation. */
   readonly current?: () => boolean;
-  readonly folder: string;
-  readonly config: () => Config;
   readonly session?: SessionDeps;
   readonly from?: string;
   readonly wrote?: string;
   readonly of?: TaskRow;
-  readonly fix?: TaskRow;
   readonly replay?: TaskRow;
   readonly inputState?: JobInput;
   readonly onFiled?: (id: string) => void;
@@ -108,12 +102,10 @@ export type ReviewerJob = {
   readonly prepared?: string;
   /** What a job reviewing no task of Briefy's is called on its row (`reviewNamed`): a PR review's PR. */
   readonly name?: string;
-  /** A verdict taken up after a restart: the provers it had filed (`review-owed.ts filedProvers`), one of which its own ask is. */
-  readonly filed?: readonly TaskRow[];
   /** The loop that awaits this job, stopped: the wait ends with no answer (`inSession`). */
   readonly stopped?: AbortSignal;
 };
-type Filed = { readonly from?: string; readonly against?: string; readonly of?: TaskRow; readonly fix?: TaskRow; readonly replay?: TaskRow; readonly inputState?: JobInput; readonly name?: string; readonly persist?: true; readonly onFiled?: (id: string) => void; readonly prepared?: string };
+type Filed = { readonly from?: string; readonly against?: string; readonly of?: TaskRow; readonly replay?: TaskRow; readonly inputState?: JobInput; readonly name?: string; readonly persist?: true; readonly onFiled?: (id: string) => void; readonly prepared?: string };
 type Answer = ReviewAnswer;
 
 /** Reconcile direct-call spend onto the board row, and announce the same delta to connected clients. */
@@ -205,10 +197,9 @@ export const refusedReview = (store: Store, event: Stamped): { readonly of: stri
 };
 
 /** **The work a review reads** (`review.ts`): an implement task with a branch, asked for by the developer — never a
- *  review, never a fix a review asked for or a merge resolved between reviewed work (`recordedRepair`), never a docs pass
- *  that changed nothing (S225). A goal's take asks a verdict of these alone (`dispose-goal.ts`); the rest are vouched
- *  for by the goal's own checks and judgment. */
-export const reviewable = (store: Pick<Store, 'events'>, row: TaskRow): boolean => row.reviewOf === null && asMode(row.mode) === 'implement' && row.branch !== null && !recordedRepair(store, row) && !(isDocsTask(row.brief) && reportOf(row)?.changes.length === 0);
+ *  review, never a fix a review asked for or a merge resolved between reviewed work (`recordedRepair`). A goal's take asks
+ *  a verdict of these alone (`dispose-goal.ts`); the rest are vouched for by the goal's own checks. */
+export const reviewable = (store: Pick<Store, 'events'>, row: TaskRow): boolean => row.reviewOf === null && asMode(row.mode) === 'implement' && row.branch !== null && !recordedRepair(store, row);
 
 /** **A short reviewer job never outlives the daemon that asked it**: its caller waited in that daemon, so a job a worker
  *  had — paused for an update or cut by a restart — is ended, never resumed, and the reviews they were for are asked again
@@ -284,18 +275,12 @@ const inSession = (d: SessionDeps, job: ReviewerJob, brief: string): Promise<Ans
   } catch (error) { finish(err(error instanceof Error ? error.message : String(error))); }
 });
 
-const directAsk = async (rung: Rung | null, prompt: string, tokens: number): Promise<Answer> => {
-  if (rung === null) return err('no model is signed in to review with');
-  const said = await rung.ask(prompt, tokens);
-  return said.ok ? ok({ text: said.value, by: rung.name }) : said;
-};
-
-/** Findings and check source share one report; the caller executes the source after a clean verdict. */
+/** Findings share one report, each must-fix with its check; the caller runs a check only after its fix round. */
 const briefFor = (job: ReviewerJob, prompt: string, tokens: number): string => job.replay?.originalRequest ?? [
   prompt,
-  `${SHORT_JOB} Read only the supplied evidence; ${job.proof === true ? 'return test source and focused commands in the requested JSON. Briefy saves and runs those tests in an isolated writable scratch checkout and returns the source and result as evidence; do not write into the reviewed checkout or execute commands yourself' : 'return findings and any requested review_check in the same report; do not edit files, run checks, or start another review'}. Keep the answer within ${String(tokens)} output tokens.`,
+  `${SHORT_JOB} Read only the supplied evidence; ${job.proof === true ? 'return test source and focused commands in the requested JSON. Briefy saves and runs those tests in an isolated writable scratch checkout and returns the source and result as evidence; do not write into the reviewed checkout or execute commands yourself' : 'return findings in one report, each must-fix with its check; do not edit files, run checks, or start another review'}. Keep the answer within ${String(tokens)} output tokens.`,
   job.answer === 'findings'
-    ? 'Return one report with the requested findings in report.findings and the check source in report.review_check. Use notes for reasoning, not for the check JSON. An explicit empty findings list is a clean verdict after reviewing the evidence; confidence may be omitted or null.'
+    ? 'Return one report with the requested findings in report.findings, each blocker and must-fix with its check. Use notes for reasoning, not for the findings JSON. An explicit empty findings list is a clean verdict after reviewing the evidence; confidence may be omitted or null.'
     : 'Return a report with a short summary and the exact requested JSON answer encoded in notes. Use findings: [] on the outer report; the caller reads the answer in notes.',
 ].join('\n\n');
 
@@ -318,11 +303,10 @@ const requestedSession = async (d: SessionDeps, job: ReviewerJob, brief: string)
   return completed.ok ? answerOf(d.store, completed.value.id, job.wrote ?? '', job.answer ?? 'notes') : completed;
 };
 
-const directReviewer = (job: ReviewerJob): boolean => job.replay === undefined && job.prepared === undefined && !ownCallsInWorkers(job.config(), job.folder);
 const reviewerModel = (d: SessionDeps, wrote: string | undefined): string => d.reviewerFor?.(wrote ?? '') ?? '';
 /** The quick review of a writer whose model it cannot name: the one it still refuses (`sessionAsk`). */
 const unnamedQuick = (job: ReviewerJob, wrote: string | undefined): boolean => job.ownCheck === true && splitIdentity(wrote ?? '').model === '';
-/** The session a bounded job is asked in, with its brief and the job as asked — or null where it is a direct call.
+/** The session a bounded job is asked in, with its brief and the job as asked.
  *  **No other model is no review skipped** (the owner's delegate, 2026-11-16, on the plan's "a fresh session can use the
  *  same subscription"): where the reviewer the owner's roles give this writer is the writer's own model, the job runs in
  *  a fresh session on it without the writer exclusion, as the full session already falls back (`review.ts start`).
@@ -330,8 +314,7 @@ const unnamedQuick = (job: ReviewerJob, wrote: string | undefined): boolean => j
  *  its clean review unrecorded. Another model configured keeps every refusal. The quick review took the same road on
  *  2026-12-03 (`clean-review.ts quickReviewer`); it still refuses a writer whose model it cannot name, and its caller
  *  files the full session for that one. */
-export const sessionAsk = (job: ReviewerJob, prompt: string, tokens: number): Result<{ readonly d: SessionDeps; readonly brief: string; readonly job: ReviewerJob } | null, string> => {
-  if (directReviewer(job)) return ok(null);
+export const sessionAsk = (job: ReviewerJob, prompt: string, tokens: number): Result<{ readonly d: SessionDeps; readonly brief: string; readonly job: ReviewerJob }, string> => {
   const d = job.session;
   if (d === undefined) return err('no reviewer worker session is available');
   if (prompt.trim() === '') return err('the reviewer job has no brief');
@@ -341,10 +324,10 @@ export const sessionAsk = (job: ReviewerJob, prompt: string, tokens: number): Re
   const asked = problem === null ? job : { ...job, wrote: '' };
   return ok({ d, brief: briefFor(asked, prompt, tokens), job: asked });
 };
-/** Off preserves the direct ask and every prompt byte; on reads the bounded job's typed answer. */
-export const reviewerAsk = async (job: ReviewerJob | undefined, rung: Rung | null, prompt: string, tokens: number): Promise<Answer> => {
-  if (job?.current?.() === false) return err('the review loop is stopped');
-  const asked = job === undefined ? ok(null) : sessionAsk(job, prompt, tokens);
-  if (!asked.ok) return asked;
-  return job === undefined || asked.value === null ? directAsk(rung, prompt, tokens) : requestedSession(asked.value.d, asked.value.job, asked.value.brief);
+/** A bounded job, asked in a reviewer's session and read as its typed answer. With no job there is no one to ask. */
+export const reviewerAsk = async (job: ReviewerJob | undefined, prompt: string, tokens: number): Promise<Answer> => {
+  if (job === undefined) return err('no model is signed in to review with');
+  if (job.current?.() === false) return err('the review loop is stopped');
+  const asked = sessionAsk(job, prompt, tokens);
+  return asked.ok ? requestedSession(asked.value.d, asked.value.job, asked.value.brief) : asked;
 };

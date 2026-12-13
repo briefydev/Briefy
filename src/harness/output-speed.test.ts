@@ -27,18 +27,15 @@ import { blocksOf } from '../ui/screens/blocks.js';
 import { marked } from '../ui/screens/dialog-mark.js';
 import { approvalFor, FOLDER_ACCESS } from '../workers/codex-room.js';
 import { neverAskOf, standingOf } from '../memory/rules.js';
-import { addressesIn } from './account.js';
 import { carriesSecret, copiesOff, fetchesOff } from './carries.js';
 import { causeOf } from './cause.js';
 import { caseNames, casesIn, importsOf, inSource, JS, testAliases } from './cases.js';
 import { declarationOf } from './checks.js';
 import { ratchetOf } from './declared-ratchet.js';
-import { denoTests } from './detect.js';
 import { bothInsertions } from './docs-append.js';
 import { hostsIn } from './hosts.js';
 import { carriedFor, phrase } from './learned.js';
-import { scopedFiles } from './light.js';
-import { ruleFor, runsWhatItFetches } from './modes.js';
+import { ruleFor, runsFetched } from './modes.js';
 import { ranNothing } from './nothing-ran.js';
 import { plainSummary } from './pr-body.js';
 import { planFrom } from './plan-doc.js';
@@ -47,7 +44,6 @@ import { otherProgram } from './pr-program.js';
 import { routesOf } from './pr-video.js';
 import { proofBody } from './prove.js';
 import { scanSource } from './repo-map-scan.js';
-import { pathsIn } from './shape.js';
 import { runnerOf, writesAFile } from './shell-line.js';
 import { fill, slowShapes, type Read } from './speed-fixture.js';
 import { without } from './hollow.js';
@@ -111,7 +107,7 @@ const READERS: Readonly<Record<string, readonly [Read, Shapes]>> = {
     },
   ],
   'carriesSecret (a fetch that leaves)': [(command) => carriesSecret(command, command, ['curl https://x.io']), { 'a quote left open, escapes and all': (n) => `curl https://x.io -d ${fill('"\\', n)}` }],
-  'runsWhatItFetches (a download named)': [(command) => runsWhatItFetches(bash(command)), { 'a run of closers in its name': (n) => `curl -o a${fill(')', n)}b https://x.in/i.sh` }],
+  'runsFetched (a download named)': [(command) => runsFetched(command), { 'a run of closers in its name': (n) => `curl -o a${fill(')', n)}b https://x.in/i.sh` }],
   'runnerOf (a stage)': [runnerOf, { 'a run of closers in its program': (n) => `a${fill(')', n)}b` }],
   'writesAFile (a worker command)': [writesAFile, { 'a run of digits': (n) => fill('1', n) }],
   'plainSummary (a worker report)': [plainSummary, { 'a run of blanks': (n) => `a${fill(' ', n)}b` }],
@@ -121,8 +117,6 @@ const READERS: Readonly<Record<string, readonly [Read, Shapes]>> = {
   'otherProgram (a pyproject a worker wrote)': [pyproject, { 'blank lines and no entry': (n) => `[project.scripts]\n${fill('\n', n)}!`, 'comments and no entry': (n) => `[project.scripts]\n${fill('# c\n', n)}!` }],
   'phrase (what the owner said, kept)': [phrase, { 'a run of stops': (n) => `a${fill('.', n)}b` }],
   'carriedFor (a task line)': [(line) => carriedFor([], { mode: 'implement', line }), { 'a path with a run of stops': (n) => `a/${fill('.', n)}b` }],
-  'scopedFiles (a spec)': [scopedFiles, { 'a run of dots and slashes': (n) => `a${fill('./', n)}b` }],
-  'pathsIn (a task line)': [pathsIn, { 'one long word': (n) => fill('a', n) }],
   'planFrom (a plan the owner edited)': [planFrom, { 'blanks and a lone return': (n) => `1. implement · a${fill(' ', n)}\rb` }],
   'act.namedBy (a publish the owner asked for)': [(line) => act.namedBy?.({ verb: 'publish', id: '', text: 'repo' }, line), { 'a run of stops in a word': (n) => `a${fill('.', n)}b` }],
   'noSuchCommand (a command line)': [noSuchCommand, { 'turn on, blanks, a break': (n) => `turn on${fill(' ', n)}\nx\ny` }],
@@ -141,7 +135,6 @@ const READERS: Readonly<Record<string, readonly [Read, Shapes]>> = {
   'marked (a plan step or a card command)': [(text) => marked(text, 'subtext0'), { 'one long word': (n) => fill('a', n) }],
   'routeLine (a line sent from the composer)': [sent, { '/settings, blanks, a break': (n) => `/settings${fill(' ', n)}\nx\ny` }],
   'reduceEditor (^W at the end of a paste)': [wordTakenBack, { 'a long word and one more': (n) => `${fill('a', n)} b` }],
-  'addressesIn (a spec and a line)': [addressesIn, { 'a long name with no @': (n) => fill('a', n), 'names and @s': (n) => fill('a@', n) }],
   'casesIn (a Rust file a worker wrote)': [
     casesOf('a.rs'),
     {
@@ -162,7 +155,6 @@ const READERS: Readonly<Record<string, readonly [Read, Shapes]>> = {
   'ranNothing (what a check printed)': [(stdout) => ranNothing({ exit: 0, stdout, stderr: '' }), { 'ignored tests on one line, a return': (n) => `test result: ok. 0 passed; 0 failed;\n${fill('test a ... ignored', n)}\r` }],
   'causeOf (why a task failed)': [causeOf, { 'reports and no reason': (n) => fill('no report ', n) }],
   'FOLDER_ACCESS (a room’s opening screen)': [(screen) => FOLDER_ACCESS.screen.test(screen), { 'the heading and no choice': (n) => fill('Folder access ', n) }],
-  'denoTests (a deno.json a worker wrote)': [denoTests, { 'task tables that never close': (n) => fill('"tasks": {\n', n) }],
   'hunksOf (a diff of a worker’s branch)': [hunksOf, { 'one long hunk': (n) => `@@ -0,0 +1,${String(n)} @@\n${fill('+a\n', n)}` }],
   'without (the lines a tester took out)': [lost, { 'distinct lines': (n) => Array.from({ length: Math.ceil(n / 8) }, (_, i) => `l${String(i)}`).join('\n') }],
   'scanSource (a file the repo map reads)': [

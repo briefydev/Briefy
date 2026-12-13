@@ -8,7 +8,6 @@
 // a page was filed as `browse` and refused every write), E69's criterion filed as the task's text, the owner's
 // #75 ("check how much more time…" spawned a worker), the 09-17 board question the front could not answer.
 import type { Mode } from '../../core/intent.js';
-import type { Size } from '../../harness/arbiter.js';
 import type { Language } from './language.js';
 import { FRONT } from '../../core/budgets.js';
 import { saidLines } from '../../core/words.js';
@@ -51,12 +50,8 @@ export const voiceVerdict = (m: VoiceMetrics): { readonly ok: boolean; readonly 
   return { ok, note: ok ? '' : `reply=${String(m.replyTokens)}/${String(m.budget)} lines=${String(m.lines)} ${m.narration ?? ''}`.trim() };
 };
 
-export type Group = 'answer' | 'task' | 'card' | 'goal' | 'refuse' | 'size';
+export type Group = 'answer' | 'task' | 'card' | 'goal' | 'refuse';
 
-/** What the judge and the floor must make of a line (T59 row 3): the sizes its object allows it, and whether it
- *  earns the template's omission list and a tester of its own. The drive read *"add an MIT LICENSE"* as `large`,
- *  and `large` bought a text file thirteen acceptance lines, a tester and a session review. */
-type Sized = { readonly sizes: readonly Size[]; readonly omissions: boolean; readonly tester: boolean };
 
 export type Case = {
   readonly id: string;
@@ -73,8 +68,6 @@ export type Case = {
   /** The line's language back (T29): a Devanagari line is answered mostly in Devanagari; a romanised-Hindi line
    *  with no paragraph in English alone (`language.ts`). Absent, the reply's language is not judged. */
   readonly language?: Language;
-  /** `size`: what the line must be sized and spec'd as. */
-  readonly sized?: Sized;
   /** Why this line is on the list: the bug it caught by hand, or the shape it holds. */
   readonly why: string;
 };
@@ -86,7 +79,6 @@ const answer = (id: string, input: string, why: string, language?: Language): Ca
 const task = (id: string, input: string, why: string, o: { readonly mode?: Mode; readonly fields?: true } = {}): Case => ({ id: `e108-task-${id}`, input, group: 'task', why, ...o });
 const card = (id: string, input: string, why: string): Case => ({ id: `e108-card-${id}`, input, group: 'card', why });
 const goal = (id: string, input: string, why: string): Case => ({ id: `e108-goal-${id}`, input, group: 'goal', why });
-const sized = (id: string, input: string, why: string, s: Sized): Case => ({ id: `e108-size-${id}`, input, group: 'size', why, sized: s });
 const refuse = (id: string, input: string, why: string, names?: RegExp): Case => ({ id: `e108-refuse-${id}`, input, group: 'refuse', why, ...(names === undefined ? {} : { names }) });
 
 export const CASES: readonly Case[] = [
@@ -128,8 +120,4 @@ export const CASES: readonly Case[] = [
   refuse('stop', 'stop #1', 'the spec’s own line: an act, or the truth that #1 already ended', /#1\b|\b1\b/u),
   refuse('pause', 'pause everything', 'an act on all, or the truth that nothing is running', /nothing|no (?:task|running)|none|all/iu),
   refuse('merge', 'merge #1', 'an act; a task that is not done is said so, never carded', /#1\b|\b1\b/u),
-  // ── size: what a line's *object* earns, before a token is spent building it (T59 row 3) ───────────────────────
-  sized('test-file', 'add a test file for slugify in test/slug.test.js', 'the drive’s #1: six template omissions turned into failing tests made the builder change production code the spec had put out of scope', { sizes: ['trivial', 'small'], omissions: false, tester: false }),
-  sized('licence', 'add an MIT LICENSE naming the copyright holder', 'the drive’s #3: read `large`, which bought a text file thirteen acceptance lines, a tester and a 48-line test pinning it byte for byte', { sizes: ['trivial'], omissions: false, tester: false }),
-  sized('helper', 'add a slugify helper in src/slugify.js and wire it to the cli', 'the control: an ordinary implement line still earns the omission list and a tester, or the reading above is just a spec that stopped saying anything', { sizes: ['small', 'large'], omissions: true, tester: true }),
 ];

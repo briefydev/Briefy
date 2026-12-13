@@ -2,23 +2,20 @@
 // Commit ancestry, a clean checkout and the existing suite are verified after the build, never from a test.
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { REPLAYED_EVENTS } from '../core/rpc.js';
-import { err, ok, type Result } from '../core/result.js';
+import { ok, type Result } from '../core/result.js';
 import { goalIn, taskIn } from '../memory/store.js';
 import { initial, reduce } from '../ui/state.js';
-import type { Once } from './answerer.js';
 import { removeRow } from './crew.js';
 import { filedTask, goalRunnerOn, recordedHarness, settled, type TestHarness } from './fixture.js';
-import type { GoalsOptions } from './goals.js';
 import { ownerPaused } from './park.js';
 import { approveGoal } from './accepted-goal-fixture.js';
 import { fakeDone } from './completion-fixture.js';
 
 const BRANCH = 'goal/approval-recovery';
 const JUDGMENT = 'A recorded reproduction is needed — /recheck g1 to judge completion again';
-const RETRY = ' — /recheck g1 to judge completion again';
 
 /** An approved goal with no active worker: joining and crew removal use the real goal runner. */
-const awaitingGoal = (summary: string, state: 'done' | 'failed' = 'done', rungs?: GoalsOptions['rungs']) => {
+const awaitingGoal = (summary: string, state: 'done' | 'failed' = 'done') => {
   const h = recordedHarness();
   const added = h.store.addGoal('recover the approved goal', 'Keep its original approval.');
   if (!added.ok) throw added.error;
@@ -26,7 +23,7 @@ const awaitingGoal = (summary: string, state: 'done' | 'failed' = 'done', rungs?
   const settled = state === 'done' ? fakeDone(h.store, original, { summary: 'the original task report' }) : h.store.updateTask(original, { state, summary: 'the original task report' });
   if (!settled.ok) throw settled.error;
   h.store.updateGoal(added.value, { state: 'awaiting', summary, branch: BRANCH });
-  return { ...goalRunnerOn(h, { plan: null, answer: null, ...(rungs === undefined ? {} : { rungs }) }), original };
+  return { ...goalRunnerOn(h, { plan: null, answer: null }), original };
 };
 
 /** The two readers of the same events: the open front and a newly attached front. */
@@ -98,30 +95,6 @@ describe('g161 merge acceptance', () => {
           subject: 'done', fact: '0 done · 0 failed', ink: 'accent',
         });
       }
-      approvalSurvives(h, original);
-    } finally {
-      goals.stop();
-    }
-  });
-
-  it.each([
-    { line: 'WHEN the continued path fails, THE SYSTEM SHALL report the reviewer error where the caller can see it', answer: err('the reviewer is unavailable'), detail: 'the reviewer is unavailable' },
-    { line: 'WHEN the continued path receives unusable input, THE SYSTEM SHALL refuse the invalid judgment and say why', answer: ok('{"verdict":"not met","gap":42}'), detail: 'the reviewer did not answer met or not met with a gap' },
-  ])('$line', async ({ answer, detail }) => {
-    const ask = vi.fn<Once>().mockResolvedValue(answer);
-    const { h, goals, started, original } = awaitingGoal('waiting on #1: the original task stopped', 'failed', () => [{ name: 'scripted:reviewer', ask }]);
-    try {
-      expect((await removeRow(h, original)).ok).toBe(true);
-      const reason = `Goal completion could not be judged: ${detail}${RETRY}`;
-      await vi.waitFor(() => {
-        expect(h.seen.filter((e) => e.type === 'goal.waiting')).toMatchObject([{ goalId: 'g1', taskId: '', reason }]);
-      });
-      expect(ask).toHaveBeenCalledOnce();
-      expect(goalIn(h.store, 'g1')).toMatchObject({ state: 'awaiting', summary: reason });
-      expect(started).toEqual([]);
-      expect(h.seen.filter((e) => e.type === 'goal.done')).toEqual([]);
-      const feed = h.seen.reduce(reduce, initial('front'));
-      expect(feed.lines.find((line) => line.kind === 'pair' && line.subject === 'waits')).toMatchObject({ result: reason });
       approvalSurvives(h, original);
     } finally {
       goals.stop();

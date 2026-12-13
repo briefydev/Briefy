@@ -65,10 +65,10 @@ describe('the dial from a phone', () => {
     // In shadow: the dial reads full-auto, and a bare `/mode` from the phone is still answered.
     expect([b.tasks.profile(), b.tasks.shadow().state, (await phone('/mode')).includes(REFUSED)]).toEqual(['full-auto', 'shadow', false]);
     expect(await phone('/mode full-auto')).toContain('/mode full-auto is not something a phone may do — a phone moves the dial only toward more asking; full-auto is set at your Mac.');
-    expect(await phone('/mode auto-edits')).toContain('mode auto-edits');
+    expect(await phone('/mode auto-edits')).toContain('Mode: auto-edits');
     expect([b.tasks.profile(), b.tasks.shadow().state]).toEqual(['auto-edits', 'off']);
     expect(await phone('/mode full-auto')).toContain('It is at auto-edits; from a phone it can go to auto-edits · manual · plan.');
-    expect(await phone('/mode manual')).toContain('mode manual');
+    expect(await phone('/mode manual')).toContain('Mode: manual');
     expect(await phone('/mode auto-edits')).toContain('auto-edits is set at your Mac');
     expect(b.tasks.profile()).toBe('manual');
     await b.stop();

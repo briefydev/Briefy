@@ -26,7 +26,7 @@ const seedWork = async (store: Store, repo: string, path: string): Promise<void>
   // The goal's work is its accepted part, filed through the real approval door (plan S5): task #1, as the proof reads it.
   const plan = { tasks: [{ line: 'fake work', mode: 'implement' as const, depends_on: [] }] }, row = value(store.goal(goal));
   if (row === null) throw new Error('no seeded goal');
-  const [task = ''] = value(filePlanTasks({ store, bus: createBus(), pin: () => ok('pinned'), approval: { expected: goalApprovalBasis(store, row), accepted: plan, report: '' } }, goal, plan));
+  const [task = ''] = value(filePlanTasks({ store, bus: createBus(), pin: () => ok('pinned'), approval: { expected: goalApprovalBasis(store, row), accepted: plan } }, goal, plan));
   value(store.updateTask(task, { base: branch.base }));
   const held = value(store.addTask('owner-held work', 'implement'));
   value(store.updateTask(held, { repo, state: 'paused', summary: 'paused by you; /resume to continue' }));
@@ -134,12 +134,9 @@ const work = async (b: Booted, shared: Shared, proof: Proof): Promise<void> => {
 };
 const optionsFor = async (repo: string, path: string): Promise<BootOptions> => {
   const { quietWorker } = await import('../evals/kit.js');
-  const { GOAL_MET, NO_DOORS } = await import('../evals/scripted.js');
-  // The goal is judged by the scripted supervisor (`GOAL_MET`), a direct call that needs no work slot, while the busy
-  // machine below holds the only one: the old way, said off at boot (own calls are on by default since 2026-11-16,
-  // and there the judge is a worker answer that waits for a slot).
+  const { NO_DOORS } = await import('../evals/scripted.js');
   return { cwd: repo, db: path, auth: { ...NOTHING_SIGNED_IN, scripted: true }, workers: 'cold', adapters: [quietWorker()],
-    preferred: null, supervisor: [GOAL_MET], ownCalls: 'off', doors: NO_DOORS, gh: fakeGh, tests: 'off', suggest: 'off',
+    preferred: null, doors: NO_DOORS, gh: fakeGh, tests: 'off', suggest: 'off',
     fence: { ...THIS_FENCE, table: () => Promise.resolve(ok([])) }, machine: { cores: FAKE_CORES, totalBytes: FAKE_BYTES } };
 };
 const runDaemon = async (proof: Proof, path: string): Promise<void> => {

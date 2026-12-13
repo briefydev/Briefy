@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { briefOf, estimateLine, isGoal, parsePlan, planCard, planShape, singlePlan, workerRulesOut } from './goal.js';
+import { briefOf, estimateLine, parsePlan, planCard, planShape, singlePlan } from './goal.js';
 import { parseBriefLine } from './intent.js';
 
 // S200, 2026-10-17: #634's brief named S41 in a paraphrase, and the worker, who never reads the goal, could not find it.
@@ -12,9 +12,10 @@ describe('the brief of a planned task', () => {
 
   it('gives each carried finding its own line of done, in order and word for word', () => {
     const done = parseBriefLine(brief).doneWhen;
-    expect(done.filter((d) => d.startsWith('settled as the goal brief words it: '))).toEqual([`settled as the goal brief words it: ${S41}`, `settled as the goal brief words it: ${S42}\n  and nowhere else`]);
+    expect(done.filter((d) => d.startsWith('exactly as the goal says: '))).toEqual([`exactly as the goal says: ${S41}`, `exactly as the goal says: ${S42}\n  and nowhere else`]);
     expect(brief).toContain(`${S42}\n|   and nowhere else`);
-    expect(done).toContain('existing tests still pass');
+    // Nothing beside them: no done-when is invented for a planned task.
+    expect(done).toHaveLength(2);
   });
 
   it('gives each worker rule as a constraint on how the worker works, never a line of done', () => {
@@ -23,28 +24,17 @@ describe('the brief of a planned task', () => {
     expect(doneWhen.some((d) => d.includes('load is over 12'))).toBe(false);
   });
 
-  it('is shown to the spec less its worker rules, and only those', () => {
-    const shown = workerRulesOut(briefOf({ line: 'fix the pane quote cut-off, but never touch the theme', mode: 'implement', carries: [S41], rules: [RULE] }));
-    expect(shown).not.toContain('load is over 12');
-    expect(shown).not.toContain('Check load again');
-    expect(shown).toContain('Constraint: never touch the theme');
-    expect(shown).toContain(S41);
-  });
-
   it('keeps reserved headings inside carried passages and worker rules', () => {
     const passage = 'Owner words\nDone when: preserve the heading\nSpec:\nConstraint: quoted, not a new clause\n| literal marker\n\nlast line  ';
-    const carried = `settled as the goal brief words it: ${passage}`;
+    const carried = `exactly as the goal says: ${passage}`;
     const rule = `how you work, never what you build: ${passage}`;
     const framed = briefOf({ line: 'fix framing', mode: 'implement', carries: [passage], rules: [passage] });
     expect(parseBriefLine(framed).constraints).toEqual([rule]);
     expect(parseBriefLine(framed).doneWhen).toContain(carried);
-    const shown = parseBriefLine(workerRulesOut(framed));
-    expect(shown.constraints).toEqual([]);
-    expect(shown.doneWhen).toContain(carried);
   });
 
-  it('is the line’s brief as it always was where nothing is carried', () => {
-    expect(briefOf({ line: 'add auth', mode: 'implement' })).toBe('add auth\nDone when: the change is committed on the task branch\nDone when: existing tests still pass');
+  it('is the line alone where nothing is carried: no done-when is added', () => {
+    expect(briefOf({ line: 'add auth', mode: 'implement' })).toBe('add auth');
   });
 });
 
@@ -102,37 +92,5 @@ describe('the files a task names', () => {
     const card = planCard('a todo app', plan ?? singlePlan('a todo app', 'implement'));
     expect(card).toContain('2. implement · list · after 1\n');
     expect(card).toContain('3. implement · edit · after 1, 2 · shares TodoItem.tsx');
-  });
-});
-
-describe('what counts as a goal', () => {
-  it('recognises listed work even when every item reads as a check or constraint', () => {
-    expect(isGoal('1. verify the client\n2. wire X without Y\n3. keep the cache')).toBe(true);
-    expect(isGoal('Fix the parser\nDone when:\n1. verify the client\n2. wire X without Y\n3. keep the cache')).toBe(false);
-    const work = 'Ship the release:\n- verify the client\n- keep the cache';
-    expect(isGoal(work)).toBe(true);
-    expect(isGoal(`One task. ${work}`)).toBe(false);
-    expect(isGoal('Fix the parser\nDone when:\n- verify the client\n- keep the cache')).toBe(false);
-    expect(isGoal('Fix the parser\nConstraints:\n- verify the client\n- keep the cache')).toBe(false);
-  });
-
-  it('is deterministic: a list, a sequence, or a line the intent compiler already split', () => {
-    expect(isGoal('add auth to the api')).toBe(false);
-    expect(isGoal('fix the flaky test')).toBe(false);
-    expect(isGoal('Fix the parser, then verify it')).toBe(false);
-    expect(isGoal('add the auth middleware, then add the login route')).toBe(true);
-    expect(isGoal('ship the release:\n- bump the version\n- write the notes')).toBe(true);
-    expect(isGoal('add a cache; make the client use it')).toBe(true);
-    expect(isGoal('Fix filing\n## Done means\n1. File once\n2. First persist, then start the worker')).toBe(false);
-    expect(isGoal('Fix filing\nDone when:\n- File once\n- Retain all checks')).toBe(false);
-    // Row 41: a minus is one piece of work, not two — it used to be read as a pause and planned as a goal.
-    expect(isGoal('add a subtract(a, b) function to src/math.ts that returns a - b')).toBe(false);
-    // …and so is a `; ` the compiler kept whole — code, a bracket, an abbreviation — which a search of the task found.
-    for (const line of ['run `a; b` in the shell', 'add a setting (on by default; off in tests)', 'add input checks (e.g. reject empty names)', 'fix issue No. 42 in the tracker']) {
-      expect([line, isGoal(line)]).toEqual([line, false]);
-    }
-    // 2026-10-27: a brief that says it is one task is one, however many sentences of evidence and steps follow (g168–g182).
-    const ONE = 'Root fix: the sizer counts cited paths as files. Make the sizer count only repo files; rewrite the estimate docs for it.';
-    expect([isGoal(ONE), isGoal(`delegate: One task. ${ONE}`)]).toEqual([true, false]);
   });
 });

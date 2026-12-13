@@ -199,9 +199,8 @@ export const tempRepo = async (at = ''): Promise<string> => {
   // all, and a commit made *inside* the jail cannot read a global one anyway — $HOME is not the worker's (CI).
   execFileSync('git', ['-C', dir, 'config', 'user.email', 't@t']);
   execFileSync('git', ['-C', dir, 'config', 'user.name', 't']);
-  // A test repo says out loud that it has no checks (M11.3), so what gates it is what the test wrote — never what
-  // detection finds on this machine's PATH (`harness/detect.ts`) — and every fixture that has checks to run
-  // overwrites this with its own package.json or declaration.
+  // A test repo says out loud that it has no checks (M11.3), so what gates it is what the test wrote, and every fixture
+  // that has checks to run overwrites this with its own declaration (`fixtureRepo`).
   await writeFile(join(dir, '.briefy.json'), '{"checks":[]}\n');
   execFileSync('git', ['-C', dir, 'add', '-A']);
   execFileSync('git', ['-C', dir, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'init']);
@@ -221,14 +220,14 @@ export const commitAll = (dir: string, message: string): void => {
   execFileSync('git', ['-C', dir, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', message]);
 };
 
-/** Whether these files give the checks contract something to detect (M11.3): a package.json with a check script,
- *  a non-Node manifest, a Makefile with a check target. Such a fixture drops the "no checks" declaration the bare
- *  repo starts with, so detection applies — what a real repo of that kind gets; a bare package.json is not that. */
-const MANIFESTS: readonly string[] = ['Cargo.toml', 'go.mod', 'pyproject.toml', 'requirements.txt', 'setup.py'];
-const SCRIPTS = /"(test|lint|typecheck)"\s*:/u;
-const TARGETS = /^(check|test):/mu;
-const hasChecks = (files: Readonly<Record<string, string>>): boolean =>
-  MANIFESTS.some((m) => m in files) || SCRIPTS.test(files['package.json'] ?? '') || TARGETS.test(files['Makefile'] ?? '');
+/** The checks a fixture with no declaration of its own declares (M11.3): its package.json's `test`, `lint` and
+ *  `typecheck` scripts, as a repo that runs them declares them — Briefy guesses no check, so the fixture writes them —
+ *  and none where it has none of those scripts, which keeps the bare repo's "no checks". */
+const SCRIPTS = ['test', 'lint', 'typecheck'] as const;
+const scriptChecks = (pkg: string | undefined): readonly { readonly name: string; readonly run: string }[] => {
+  const parsed = attempt((): unknown => JSON.parse(pkg ?? 'null')), scripts: unknown = parsed.ok && isObject(parsed.value) ? parsed.value['scripts'] : null;
+  return SCRIPTS.filter((name) => isObject(scripts) && name in scripts).map((name) => ({ name, run: `npm run -s ${name}` }));
+};
 
 /** These files written into a repo, folders and all, and committed as one commit. */
 export const commitFiles = async (dir: string, files: Readonly<Record<string, string>>, message: string): Promise<void> => {
@@ -242,8 +241,8 @@ export const commitFiles = async (dir: string, files: Readonly<Record<string, st
 /** A repo with these files committed: the fixture every real-worker eval starts from. */
 export const fixtureRepo = async (files: Readonly<Record<string, string>>, message: string): Promise<string> => {
   const dir = await tempRepo();
-  if (!('.briefy.json' in files) && hasChecks(files)) execFileSync('git', ['-C', dir, 'rm', '-q', '.briefy.json']);
-  await commitFiles(dir, files, message);
+  const declared = '.briefy.json' in files ? [] : scriptChecks(files['package.json']);
+  await commitFiles(dir, declared.length === 0 ? files : { ...files, '.briefy.json': `${JSON.stringify({ checks: declared })}\n` }, message);
   return dir;
 };
 
@@ -262,7 +261,7 @@ export const branchedRepo = async (o: { readonly files: Readonly<Record<string, 
   return { repo, base };
 };
 
-/** A repo whose one declared check fails, and the text that makes it pass. E9 needs it to prove a report the
+/** A repo whose one check, declared in `.briefy.json` (only a declared check holds work), fails, and the text that makes it pass. E9 needs it to prove a report the
  *  verifier must refuse; P16's hand-back needs the same checkout to prove what happens when a light worker
  *  cannot get past that refusal. One owner (R7): two copies of a red repo drift into two different reds. */
 export const RED_TEST = 'sum.test.mjs';
@@ -270,7 +269,7 @@ const RED = 'import test from "node:test"; import assert from "node:assert"; tes
 export const GREEN = 'import test from "node:test"; import assert from "node:assert"; test("sum", () => { assert.equal(1 + 1, 2); });\n';
 
 export const redRepo = (name: string): Promise<string> =>
-  fixtureRepo({ 'package.json': JSON.stringify({ name, type: 'module', scripts: { test: `node --test ${RED_TEST}` } }), [RED_TEST]: RED }, 'red');
+  fixtureRepo({ 'package.json': JSON.stringify({ name, type: 'module', scripts: { test: `node --test ${RED_TEST}` } }), [RED_TEST]: RED, '.briefy.json': JSON.stringify({ checks: [{ name: 'test', run: `node --test ${RED_TEST}` }] }) }, 'red');
 
 /** A committed repo sitting inside another folder — what `git add -A` would swallow as a gitlink with no
  *  `.gitmodules`, and therefore what the offer must refuse. Synchronous, because the tests that need it are

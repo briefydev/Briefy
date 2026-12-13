@@ -9,6 +9,7 @@ import { reduceEditor } from '../ui/editor.js';
 import { askingKey, editDraft } from '../ui/new-form.js';
 import { overTerminal, topModal } from '../ui/modal-stack.js';
 import { pastedInto } from '../ui/settings-keys.js';
+import { settingsIn } from '../ui/screens/settings-dialog.js';
 import type { Session, State } from './session.js';
 
 const ESC = '\u001b';
@@ -63,7 +64,7 @@ const pasteExisting = (s: PasteSession, text: string): boolean => {
   const f = s.frame();
   const top = topModal(f);
   if (f.ui.newTask !== null && top === 'newTask') pasteDraft(s, text);
-  if (f.ui.settings !== null && top === 'settings') s.patch({ settings: pastedInto(f.ui.settings, text) });
+  if (f.ui.settings !== null && top === 'settings') s.patch({ settings: pastedInto(f.ui.settings, text, settingsIn(f)) });
   return top === 'newTask' || top === 'settings';
 };
 const pasteDraft = (s: PasteSession, text: string): void => {

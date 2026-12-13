@@ -26,7 +26,7 @@ const trace = (kind: string, evidence: unknown): void => {
 
 const goalsFor = (worker: WorkerDrive, once: Once, o: { readonly logged: string[]; readonly signal: AbortSignal }): Goals =>
   goalsOnBackend({
-    flows: createFlows(), sites: null, workflows: null, once, cheap: worker.once, ownCalls: () => true, zoom: worker.zoom, looks: null, profile: () => 'auto-edits', mode: 'browse', memory: () => [], signal: o.signal,
+    flows: createFlows(), sites: null, workflows: null, once, cheap: worker.once, zoom: worker.zoom, looks: null, profile: () => 'auto-edits', mode: 'browse', memory: () => [], signal: o.signal,
     decided: (decision) => { trace('decided', decision); },
     log: (line) => { o.logged.push(line); trace('log', line); },
     spent: () => 0, card: () => Promise.resolve(false), question: () => Promise.resolve(''),

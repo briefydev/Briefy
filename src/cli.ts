@@ -151,6 +151,7 @@ const RUN: Readonly<Record<Verb, (p: { readonly host?: string }) => Promise<void
   restart: () => stopOrRestart('restart'),
   browser,
   device: async () => oneLine((await import('./clients/browser-pair.js')).deviceVerb(process.argv.slice(SUBVERB_AT))),
+  outside: async () => oneLine((await import('./clients/browser-pair.js')).outsideVerb(process.argv.slice(SUBVERB_AT))),
   // One line to the front from a shell (T26): the daemon started when none is, as the client starts it.
   say: async () => {
     const [{ sayVerb }, { connectOrStart }] = await Promise.all([import('./clients/say.js'), import('./start.js')]);

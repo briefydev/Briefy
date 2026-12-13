@@ -5,7 +5,7 @@ import type { ThreadEvent, ThreadOptions } from '@openai/codex-sdk';
 import type { SpawnOptions, Worker, WorkerEvent } from './adapter.js';
 import { codexAdapterFor, finalTextOf, workerEvents } from './codex.js';
 import { fireHook, rawSpawn, tempDir } from './fixture.js';
-import { NO_REPORT, parseWorkerOutput, type ReportContext } from './report.js';
+import { NO_REPORT_ERROR, parseWorkerOutput, type ReportContext } from './report.js';
 import { VITEST_PASS } from '../harness/test-run-fixture.js';
 import { unjailed } from './jail.js';
 import { fromMessage, type Marks } from './claude-stream.js';
@@ -13,10 +13,8 @@ import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { HEADLESS_TURN } from './transcripts/headless-turn.js';
 import { nativeWorkerEvents } from './native-heard.js';
 import type { Notice } from '../providers/codex-app.js';
-import { DEFAULT_CONFIG, ownCallsKept } from '../core/config.js';
 import { ok } from '../core/result.js';
 import { bootHarness } from '../harness/fixture.js';
-import { arbiterOn } from '../harness/arbiter.js';
 import { createCompiler } from '../harness/spec-expand.js';
 import { createBeside } from '../harness/spec-beside.js';
 import { tellRunning } from '../harness/tell-card.js';
@@ -107,6 +105,8 @@ describe('a plain writing run for E162', () => {
 const made = vi.hoisted((): unknown[] => []);
 const threads = vi.hoisted((): ThreadOptions[] => []);
 const resumedThreads = vi.hoisted((): string[] => []);
+/** Turns the fake thread has run, and what the next one waits on before it streams: a test holds a turn open with it. */
+const holding = vi.hoisted((): { runs: number; until: Promise<void> | null } => ({ runs: 0, until: null }));
 vi.mock('@openai/codex-sdk', () => ({
   Codex: class {
     constructor(o: unknown) {
@@ -118,7 +118,9 @@ vi.mock('@openai/codex-sdk', () => ({
         id: null,
         runStreamed() {
           this.id ??= 'saved-cli-thread';
-          return Promise.resolve({ events: streamed([message(REPORT)]) });
+          holding.runs += 1;
+          const until = holding.until;
+          return Promise.resolve({ events: (async function* () { await until; yield* streamed([message(REPORT)]); })() });
         },
       };
       return thread;
@@ -274,11 +276,11 @@ describe('what codex finished with', () => {
       { result: '{"kind":"report","summary":"done","brief":"wrong.signed"}', report: context, expected: { type: 'output', output: { kind: 'report', brief: 'wrong.signed' } } },
       { result: REPORT, report: { ...context, checkpoint: true }, expected: { type: 'output', output: { kind: 'report' } } },
       { result: '{"kind":"report","summary":"done","brief":"wrong.signed"}', report: { ...context, checkpoint: true }, expected: { type: 'output', output: { kind: 'report', brief: 'wrong.signed' } } },
-      { result: '{"summary":', report: context, expected: { type: 'error', message: NO_REPORT } },
-      { result: '', report: context, expected: { type: 'error', message: NO_REPORT } },
-      { result: 'Stopped with checks remaining.', report: { ...context, checkpoint: true }, expected: { type: 'error', message: NO_REPORT } },
+      { result: '{"summary":', report: context, expected: NO_REPORT_ERROR },
+      { result: '', report: context, expected: NO_REPORT_ERROR },
+      { result: 'Stopped with checks remaining.', report: { ...context, checkpoint: true }, expected: NO_REPORT_ERROR },
       { result: 'Here is the handoff:\n{"kind":"checkpoint","goal":"finish retries","remaining":["check uploads"]}', report: { ...context, checkpoint: true }, expected: { type: 'output', source: 'final-message', output: { kind: 'checkpoint', remaining: ['check uploads'] } } },
-      { result: 'Added retry handling.', report: undefined, expected: { type: 'error', message: NO_REPORT } },
+      { result: 'Added retry handling.', report: undefined, expected: NO_REPORT_ERROR },
     ];
     for (const { result, report, expected, failure, warning } of cases) {
       const events: WorkerEvent[] = [];
@@ -299,8 +301,6 @@ describe('what codex finished with', () => {
     h.store.ensureTask('1', line, 'implement');
     const listed = vi.spyOn(paths, 'pathsAt').mockResolvedValue(new Set(['src/a.ts']));
     vi.spyOn(checks, 'declaredChecks').mockResolvedValue({ checks: [], source: 'none', note: '' });
-    const rungs = vi.fn(() => []);
-    const size = vi.fn(() => Promise.resolve(ok('{"size":"small","nothing":""}')));
     const interrupt = vi.fn(() => ok('queued'));
     const told = new Map<string, string[]>();
     const beside = createBeside({
@@ -308,7 +308,7 @@ describe('what codex finished with', () => {
       tell: (id, text) => { tellRunning({ ...h, told, interrupt, between: () => true, steer: () => false }, id, text, 'briefy'); },
     });
     try {
-      const compile = createCompiler({ ...h, repo, config: () => ownCallsKept(DEFAULT_CONFIG, repo, 'on'), rungs, nobodyAsked: () => false, judge: arbiterOn(size) });
+      const compile = createCompiler({ ...h, repo });
       const kept = (await beside.compile(compile, ask)).brief;
       let output = null;
       for await (const event of specReply(source, 'Files: src/missing.ts\nAccept: WHEN asked, THE SYSTEM SHALL work\nInterface: none')) if (event.type === 'output') output = event.output;
@@ -321,7 +321,7 @@ describe('what codex finished with', () => {
         expect.objectContaining({ taskId: '1', brief: kept, size: 'small', lessons: [] }),
       ]);
       expect([h.seen.filter((e) => e.type === 'task.told').length, told.size]).toEqual([0, 0]);
-      expect([interrupt.mock.calls.length, listed.mock.calls.length, rungs.mock.calls.length, size.mock.calls.length]).toEqual([0, 0, 0, 0]);
+      expect([interrupt.mock.calls.length, listed.mock.calls.length]).toEqual([0, 0]);
     } finally {
       vi.restoreAllMocks();
       h.store.close();
@@ -355,8 +355,25 @@ describe('what codex finished with', () => {
 
   it('still says so when a run really produced nothing', async () => {
     const out = await drain([{ type: 'turn.started' }]);
-    expect(out).toHaveLength(1);
-    expect(out[0]?.type === 'error' ? out[0].message : '').toContain('no report or checkpoint');
+    expect(out).toEqual([NO_REPORT_ERROR]);
+    expect(NO_REPORT_ERROR.fault).toEqual({ what: 'The agent stopped without a report', why: 'It never said what it did, so its work could not be checked.', next: 'Send it again', fix: { again: true } });
+  });
+
+  // The plan's wave 6: the SDK's own words when `codex exec` quits are read where they are caught, into what failed,
+  // why and what to do now — the words themselves kept whole for the store.
+  it('says why its program quit, from its own last words, beside the SDK’s whole message', async () => {
+    const quit = async (said: string): Promise<readonly WorkerEvent[]> => {
+      const out: WorkerEvent[] = [];
+      const thrown = async function* (): AsyncGenerator<ThreadEvent> { await Promise.resolve(); yield* []; throw new Error(said); };
+      for await (const e of workerEvents(thrown())) out.push(e);
+      return out;
+    };
+    const logged = 'Codex Exec exited with code 1: Reading prompt from stdin...\n2026-08-27T14:18:30.965025Z ERROR codex_models_manager::manager: failed to refresh available models: timeout waiting for child process to exit\n';
+    expect(await quit(logged)).toEqual([{ type: 'error', message: logged, fault: { what: 'Codex stopped', why: 'Failed to refresh available models: timeout waiting for child process to exit.', next: 'Send it again', fix: { again: true } } }]);
+    const ways = await Promise.all(['Codex Exec exited with code 1: Reading prompt from stdin...\n', 'Codex Exec exited with code 1: Reading prompt from stdin...\nline a\nline b'].map(quit));
+    expect(ways.map((out) => (out[0]?.type === 'error' ? out[0].fault?.why : null))).toEqual(['Its program quit with code 1 before it answered.', 'Its program quit with code 1:\nline a\nline b']);
+    // Anything else it threw is said as it came, with no fault to guess at.
+    expect(await quit('spawn codex ENOENT')).toEqual([{ type: 'error', message: 'spawn codex ENOENT' }]);
   });
 });
 
@@ -567,6 +584,24 @@ describe('a codex worker asks Briefy before every call', () => {
       expect(await answer('Bash', { command: 'git status' })).toBeNull();
       expect(await answer('apply_patch', { command: PATCH.replace('src/kept.ts', 'src/free.ts') })).toBeNull();
     } finally { await worker.close(); }
+  });
+
+  // 2026-12-12, CLI 0.177.1 signed in: a write its Constraint forbade was refused, and its stream said nothing of it.
+  it('tells the running turn of a call it refused, which Codex’s own stream never carries', async () => {
+    const { home, cwd, worker } = await heldWorker();
+    let open = (): void => undefined;
+    holding.until = new Promise((done) => { open = done; });
+    onTestFinished(() => { holding.until = null; open(); return worker.close(); });
+    const runs = holding.runs, events: WorkerEvent[] = [];
+    const sent = (async () => { for await (const e of worker.send('go')) events.push(e); })();
+    await vi.waitFor(() => { expect(holding.runs).toBe(runs + 1); });
+    const why = `forbidden by rule: src/kept.ts is disallowed by the task’s Constraint: ${KEPT}`;
+    expect(JSON.parse(await fireHook(String(callHook(home).handler['command']), codexCall(cwd, 'apply_patch', { command: PATCH })))).toEqual(refusedWith(why));
+    open();
+    await sent;
+    const [call, result] = events;
+    expect(call).toEqual({ type: 'tool', id: 'exec-1', name: 'file_change', input: [{ path: join(cwd, 'note.txt') }, { path: join(cwd, 'src/kept.ts') }], parent: null });
+    expect(result?.type === 'result' && result.id === 'exec-1' && !result.ok && [result.tail, ...result.lines].join('\n').includes(why)).toBe(true);
   });
 
   // 2026-11-18: signed-in CLI 0.166.0 calls live search `webrun`; the jailed replay receives the same payload.

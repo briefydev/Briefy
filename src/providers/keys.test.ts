@@ -4,7 +4,7 @@ import * as processes from 'node:child_process';
 import { keyAuth, keyIn, keysOf, NOTHING_SIGNED_IN } from './auth.js';
 import { workerFaces } from './index.js';
 import { err, ok, type Result } from '../core/result.js';
-import { apiLimits, cliLogin, cliLoginStatuses, handShellKeys, heardSpent, keyNow, keyRows, KEYS, keysAsked, keysChanged, keysFromSaid, keysHere, keySource, type KeyVendor, keyVendorOf, onKeysChanged, onPlan, parkedWorkers, planBackSaid, sharedKeyFor, specOf, spentHold, takeShellKeys, useKeyRing, useSessionPlan } from './keys.js';
+import { apiLimits, cliLogin, cliLoginStatuses, handShellKeys, heardSpent, keyNow, keyRows, KEYS, keysAsked, keysChanged, keysFromSaid, keysHere, keySource, type KeyVendor, keyVendorOf, onKeysChanged, onPlan, parkedWorkers, planBackSaid, sharedKeyFor, specOf, heldFault, spentHold, spentSaid, takeShellKeys, useKeyRing, useSessionPlan } from './keys.js';
 import * as claudeStatus from './claude-status.js';
 import { planOut, plansBack, SPENT_PLAN, SPENT_SPEC } from './openai-fixture.js';
 import { onPlanLimit, planSpent, planTry, USAGE_LIMIT } from './plan-limits.js';
@@ -288,7 +288,7 @@ describe('where a key comes from, said', () => {
     expect(keysFromSaid([
       { vendor: 'anthropic', name: 'Claude API key', state: 'on', source: 'env' },
       { vendor: 'openai', name: 'OpenAI API key', state: 'on', source: 'sealed', refused: true },
-    ])).toEqual(['Claude API key · from your shell', 'OpenAI API key · pasted with /key · refused by its vendor at the last ask — /key pastes a new one']);
+    ])).toEqual(['Claude API key · from your shell', 'OpenAI API key · pasted with /key · refused by its vendor at the last ask — /key <vendor> opens a hidden box for a new one']);
     expect(keysFromSaid([{ vendor: 'anthropic', name: 'Claude API key', state: 'off', source: 'env' }, { vendor: 'openai', name: 'OpenAI API key', state: 'none', source: '' }])).toEqual([]);
   });
 
@@ -297,7 +297,7 @@ describe('where a key comes from, said', () => {
     expect(keysHere(new Set(['anthropic']), none, { ANTHROPIC_API_KEY: SHELL_KEY }, [])).toEqual(['your Claude API key (from your shell: ANTHROPIC_API_KEY, used over the one pasted with /key)']);
     // Switched off says so, and not what its vendor said of it: nothing runs on it either way.
     expect(keysHere(new Set(['openai']), (v) => v === 'openai', {}, ['openai'])).toEqual(['your OpenAI API key (pasted with /key, switched off — /key on)']);
-    expect(keysHere(new Set(), none, { OPENAI_API_KEY: SHELL_KEY }, ['openai'])).toEqual(['your OpenAI API key (from your shell: OPENAI_API_KEY, refused by its vendor at the last ask — /key pastes a new one)']);
+    expect(keysHere(new Set(), none, { OPENAI_API_KEY: SHELL_KEY }, ['openai'])).toEqual(['your OpenAI API key (from your shell: OPENAI_API_KEY, refused by its vendor at the last ask — /key <vendor> opens a hidden box for a new one)']);
     expect(keysHere(new Set(), none, {}, [])).toEqual([]);
   });
 });
@@ -364,6 +364,9 @@ describe('a plan whose usage is spent', () => {
     planOut(resets);
     expect(spentHold(ON_PLAN)).toContain('— resets ');
     expect(spentHold(ON_PLAN, resets + 1)).toBeNull();
+    // The plan's wave 6: the held turn's error carries the hold as its fault — what, why and the reset — with no command.
+    expect(heldFault(ON_PLAN)).toEqual({ fault: spentSaid(SPENT_SPEC, resets) });
+    expect([heldFault(`${SPENT_SPEC.family}:m1`), heldFault(ON_PLAN, resets + 1)]).toEqual([{}, {}]);
   });
 
   it('is heard once from its own words, never re-armed by the sentence a held call was told', () => {

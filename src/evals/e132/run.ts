@@ -24,9 +24,8 @@ import { join } from 'node:path';
 import { createBus } from '../../core/events.js';
 import { openStore, type Store } from '../../memory/store.js';
 import { goalDisposition } from '../../harness/dispose-goal.js';
-import { askGoalParts, RECORD } from '../../harness/goal-part-recovery.js';
 import { mergeTask, revertMerge } from '../../harness/results.js';
-import { fakeDone, fakeGoalDone } from '../../harness/completion-fixture.js';
+import { fakeDone, fakeGoalDone, recordLegacyParts } from '../../harness/completion-fixture.js';
 import { commitAll, fixtureRepo, gitIn, tempDir } from '../../workers/fixture.js';
 import { caseGroup, held, mustBoot, NO_AUTH, observed, OK_COLUMN, runEval, write, type Checks } from '../kit.js';
 
@@ -171,12 +170,12 @@ const thePush = async (): Promise<Checks & { readonly ok: boolean }> => {
 // ── 5. the goal ─────────────────────────────────────────────────────────────────────────────────────────────
 
 /** A goal is done only over the parts its owner accepted (`memory/goal-parts.ts`). This goal's task was filed by
- *  hand, so its owner accepts it as the goal's part on the real recovery card, as `accepted-goal-fixture.ts
- *  recordExistingGoalParts` does for a test, and the part is finished with evidence after that. */
+ *  hand, so it is recorded as the goal's part, as `accepted-goal-fixture.ts recordExistingGoalParts` does for a test,
+ *  and the part is finished with evidence after that. */
 const partAccepted = async (d: ReturnType<typeof deps>, goalId: string, taskId: string): Promise<void> => {
   const approved = d.store.writeRowEvent({ kind: 'goal', id: goalId, patch: {} }, { type: 'goal.approved', goalId, taskIds: [taskId], repo: '', at: Date.now() }, d.bus.inject);
   if (!approved.ok) throw approved.error;
-  askGoalParts({ store: d.store, bus: d.bus, asker: { ask: () => Promise.resolve(RECORD), pending: () => [] } }, goalId, () => undefined);
+  recordLegacyParts(d, goalId);
   await Promise.resolve();
   const part = fakeDone(d.store, taskId);
   if (!part.ok) throw part.error;

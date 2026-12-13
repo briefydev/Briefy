@@ -22,8 +22,12 @@ export type DurableRefusals = { identity: RetryIdentity; state: RetryState };
 type Context = { readonly store: Store; readonly diagnosticCause?: RequestCause };
 const COUNTERS = ['known', 'retries', 'refused', 'startup', 'startupRetried', 'disputed', 'rewritten', 'reportRetried', 'status', 'grant'] as const;
 const heldError = (why: string): Error => new Error(pausedOutcome(why));
+/** **Briefy's own bookkeeping, tried once more** (owner, 2026-12-05: one retry with the reason, never a hold on a first
+ *  error). A store call on the counters that fails — a locked store — is made again; only a second failure pauses the
+ *  task, with the store's own error. The counters stay durable: no correction runs past them on a failed save. */
+const twice = <T>(call: () => Result<T, Error>): Result<T, Error> => { const first = call(); return first.ok ? first : call(); };
 const requiredRetries = (store: Store, taskId: string): DurableRefusals => {
-  const read = store.taskRetries(taskId);
+  const read = twice(() => store.taskRetries(taskId));
   if (!read.ok) throw heldError(read.error.message);
   return read.value;
 };
@@ -33,7 +37,7 @@ export const loadedRefusals = (o: Context, taskId: string): Refusals => {
 };
 const refreshed = (o: Context, p: Pick<Progress, 'taskId' | 'request' | 'stopRevision'>, durable: DurableRefusals): DurableRefusals => {
   if (p.stopRevision !== undefined && p.stopRevision !== durable.identity.stopRevision) throw heldError('task correction stop authority changed');
-  const live = o.store.taskRetries(p.taskId);
+  const live = twice(() => o.store.taskRetries(p.taskId));
   if (!live.ok) throw heldError(live.error.message);
   const same = live.value.state.activeRun === taskRetryRun(o.store, p.taskId) && COUNTERS.every((key) => live.value.state[key] === durable.state[key]);
   return { identity: { ...durable.identity, request: p.request ?? live.value.identity.request }, state: same ? live.value.state : durable.state };
@@ -41,7 +45,7 @@ const refreshed = (o: Context, p: Pick<Progress, 'taskId' | 'request' | 'stopRev
 export const keepRefusals = (o: Context, p: Pick<Progress, 'taskId' | 'request' | 'stopRevision'>, l: Refusals, patch: Partial<RetryState>): void => {
   if (l.durable === undefined) { Object.assign(l, patch); return; }
   const current = refreshed(o, p, l.durable);
-  const saved = o.store.keepTaskRetries(current.identity, current.state.revision, { ...current.state, ...patch });
+  const saved = twice(() => o.store.keepTaskRetries(current.identity, current.state.revision, { ...current.state, ...patch }));
   if (!saved.ok) throw heldError(saved.error.message);
   l.durable = { identity: current.identity, state: saved.value };
   Object.assign(l, saved.value);
@@ -130,7 +134,7 @@ const takesOver = ({ identity, state, row, ends }: Found, recovery: TaskRow): bo
 export const recoverRetryAttempt = (o: Context, taskId: string, recovery: TaskRow): void => {
   const found = recoveryState(o, taskId), run = taskRetryRun(o.store, taskId);
   if (found === null || !takesOver(found, recovery) || run === '' || found.state.activeRun === run) return;
-  const saved = o.store.keepTaskRetries(found.identity, found.state.revision, { ...found.state, activeRun: run });
+  const saved = twice(() => o.store.keepTaskRetries(found.identity, found.state.revision, { ...found.state, activeRun: run }));
   if (!saved.ok) throw heldError(saved.error.message);
   if (found.state.status === 'issued') authorizeTaskRetry(o.store, taskId, found.state.grant);
 };
@@ -176,7 +180,7 @@ const answerHeld = (o: Context, taskId: string, recovery: TaskRow): void => {
   if (!sameTask(recovery, identity, row) || !answerable(found)) return;
   const words = ownerAnswer(o.store, taskId) || settledAnswer(row.summary), sent = settledCarry(words, endingOf(found)).carry;
   if (sent === undefined) return;
-  const grant = randomUUID(), saved = o.store.keepTaskRetries(identity, state.revision, { ...state, retries: state.retries + 1, status: 'issued', grant, sent, activeRun: run });
+  const grant = randomUUID(), saved = twice(() => o.store.keepTaskRetries(identity, state.revision, { ...state, retries: state.retries + 1, status: 'issued', grant, sent, activeRun: run }));
   if (!saved.ok) throw heldError(saved.error.message);
   authorizeTaskRetry(o.store, taskId, grant);
   recordCorrection(o.store, { taskId, taskAt: identity.taskAt, state: saved.value, cause: 'clarification' });
@@ -243,11 +247,11 @@ const assertRetryAdmission = (o: Context, taskId: string): void => {
 export const beginRetryDispatch = (store: Store, taskId: string): string => {
   const held = retryDispatchHold(store, taskId);
   if (held !== '') return held;
-  const run = taskRetryRun(store, taskId), read = store.taskRetries(taskId);
+  const run = taskRetryRun(store, taskId), read = twice(() => store.taskRetries(taskId));
   if (run === '') return 'worker dispatch has no supervised correction owner';
   if (!read.ok) return read.error.message;
   if (read.value.state.activeRun === run) return '';
-  const saved = store.keepTaskRetries(read.value.identity, read.value.state.revision, { ...read.value.state, activeRun: run });
+  const saved = twice(() => store.keepTaskRetries(read.value.identity, read.value.state.revision, { ...read.value.state, activeRun: run }));
   return saved.ok ? '' : `worker attempt could not be saved: ${saved.error.message}`;
 };
 /** Logical attempt evidence clears only its retry marker, never physical ownership or spending holds. */
@@ -255,7 +259,7 @@ export const finishRetryAttempt = (o: Context, p: Progress, l: Refusals, result:
   const current = requiredRetries(o.store, p.taskId);
   if (current.state.status !== 'clear' || startupFailed(result.error ?? '')) return;
   if (l.durable === undefined) return;
-  const saved = o.store.endTaskRetryAttempt(l.durable.identity, taskRetryRun(o.store, p.taskId));
+  const durable = l.durable, saved = twice(() => o.store.endTaskRetryAttempt(durable.identity, taskRetryRun(o.store, p.taskId)));
   if (!saved.ok) throw heldError(saved.error.message);
 };
 

@@ -15,7 +15,7 @@ import { FIX_MARKER } from './integrate.js';
 import { LAND_MARKER } from './land-fix.js';
 import { clip, DONE_STATES, idsOf, TERMINAL } from './landing.js';
 import { outOfCrew } from './crew.js';
-import { findingsOf, paneOf, reviewFinished, runningReview } from './findings.js';
+import { paneOf, reviewFinished, runningReview } from './findings.js';
 import { fixesWhat, clearedBy, clearNewestAt } from './fix-line.js';
 import { fixesOf } from './review.js';
 import { readAtHead } from './proof-conflict.js';
@@ -75,7 +75,12 @@ export const mergeWait = (store: Pick<Store, 'tasks' | 'task'>, row: MergeRow, b
   // A task out of the crew is work the goal waits on no longer (`crew.ts outOfCrew`, as `goals.ts` judges it): 2026-10-28,
   // g187's removed round-2 fix refused the owner's `/merge g187` as "awaiting; only finished work merges".
   if (row.state !== 'done' && carried.some((r) => !DONE_STATES.has(r.state) && !outOfCrew(r))) return unfinishedWhy(store, row);
-  return blockerOf(store, { id: row.id, label: row.kind === 'goal' ? `goal ${row.id}` : `task #${row.id}` }, by.reviewing, carried);
+  return blockerOf(store, { id: row.id, label: row.kind === 'goal' ? `goal ${row.id}` : `task #${row.id}` }, { reviewing: by.reviewing, carried, owner: by.auto !== true });
+};
+/** What the owner's /merge says of a review still running on the work it lands: its findings come after the merge. */
+export const reviewingNote = (store: Pick<Store, 'tasks' | 'task'>, id: string, reviewing?: (taskId: string) => boolean): string => {
+  const all = taskRows(store), out = [id, ...carriedBy(store, id).map((c) => c.id)].filter((t) => reviewing?.(t) === true || runningReview(all, t) !== undefined);
+  return out.length === 0 ? '' : `taken while the review of ${out.map((t) => `#${t}`).join(', ')} still ran — what it finds comes after`;
 };
 
 /** A task steered after it finished was verified against an earlier request: its merge waits for a resume, which runs
@@ -125,8 +130,8 @@ export const retryOver = async (cwd: string, store: Store, row: TaskRow, e: { re
 
 /** What the fixes against `of` say about merging `row` — null where none holds it back. One still on its way does. So
  *  does a later round, done, where the row is an earlier round of the same task's fixes: a still-stands fix is cut from
- *  the fix before it, so it lands both, and the row alone lands what its re-check found wanting. A done fix of the row's
- *  own is no news: a clean re-check has already moved the row's branch to it (`recheck.ts takeFix`). */
+ *  the fix before it, so it lands both, and the row alone lands what its round left. A done fix of the row's
+ *  own is no news: the round's end has already moved the row's branch to it (`round-check.ts takeFix`). */
 const fixesSay = (row: { readonly id: string; readonly label: string }, of: TaskRow, fixes: readonly TaskRow[], what: string): string | null => {
   const mine = of.id === row.id;
   const round = fixes.some((f) => f.id === row.id);
@@ -147,9 +152,10 @@ const fixedWhat = (store: Pick<Store, 'tasks' | 'task'>, of: TaskRow): string =>
 /** **What holds this merge back**, read off the board as it is now: a review still out on the row or a task it carries,
  *  else a must-fix fix filed against either that is still on its way — named, with what it fixes and where, and the
  *  merge that lands it. */
-const blockerOf = (store: Pick<Store, 'tasks' | 'task'>, row: { readonly id: string; readonly label: string }, reviewing?: (taskId: string) => boolean, carried = carriedBy(store, row.id)): string | null => {
+const blockerOf = (store: Pick<Store, 'tasks' | 'task'>, row: { readonly id: string; readonly label: string }, { reviewing, carried = carriedBy(store, row.id), owner = false }: { readonly reviewing?: ((taskId: string) => boolean) | undefined; readonly carried?: readonly TaskRow[]; readonly owner?: boolean }): string | null => {
   const all = taskRows(store);
-  const active = (id: string): boolean => reviewing?.(id) === true || runningReview(all, id) !== undefined;
+  // The owner's own /merge goes ahead while a review runs, said on its line (`reviewingNote`); only an automatic merge waits.
+  const active = (id: string): boolean => !owner && (reviewing?.(id) === true || runningReview(all, id) !== undefined);
   if (active(row.id)) return `${row.label} is still being reviewed — /merge ${row.id} once its verdict is in (seconds); a must-fix then asks you first`;
   const out = carried.find((c) => active(c.id));
   if (out !== undefined) return `${row.label} carries task #${out.id}, which is still being reviewed — /merge ${row.id} once its verdict is in (seconds); a must-fix then asks you first`;
@@ -186,23 +192,18 @@ export type CarriedReview = { readonly id: string; readonly label: string; reado
 type CarriedReads = {
   readonly head: (branch: string) => Promise<Result<string, string>>;
   readonly lands: Lands;
-  readonly clean: (row: TaskRow, claimed: boolean) => Promise<string | null>;
 };
-const carriedUnread = (store: Store, row: TaskRow, at: { readonly staleClearance: boolean }): boolean | undefined => {
-  if (at.staleClearance || row.review?.state === 'failed') return true;
-  if (blockingIn(findingsOf(store, row.id)).length > 0) return false;
-  return undefined;
-};
+const carriedUnread = (row: TaskRow, at: { readonly staleClearance: boolean }): boolean => at.staleClearance || row.review?.state === 'failed';
 /** Read the newest exact-tip clearance before deciding which historical findings still hold delivery. */
 export const carriedReviewHolds = async (store: Store, row: { readonly id: string; readonly label: string }, reads: CarriedReads): Promise<readonly CarriedReview[]> => {
   const all = taskRows(store), holds: CarriedReview[] = [];
   for (const carried of [...all.filter((task) => task.id === row.id), ...carriedBy(store, row.id)]) {
     const newest = clearedBy(all, carried);
     // Keep the old review rows as history; only a current exact-tip fix settles their delivery hold.
-    if (newest !== undefined && await clearNewestAt(newest, reads) && await reads.clean(newest, true) === null) continue;
+    if (newest !== undefined && await clearNewestAt(newest, reads)) continue;
     // Rejected clearance keeps older findings standing, even where their fix commits are carried.
     const findings = await standingAt(store, carried.id, { lands: reads.lands, staleClearance: newest !== undefined });
-    const unread = carriedUnread(store, carried, { staleClearance: newest !== undefined }) ?? await reads.clean(carried, false) !== null;
+    const unread = carriedUnread(carried, { staleClearance: newest !== undefined });
     holds.push({ id: carried.id, label: carried.id === row.id ? row.label : `task #${carried.id} (carried by ${row.label})`, reads: unread ? `/review ${carried.id} again buys another` : `/review ${carried.id} reads them`, findings, unread });
   }
   return holds;
@@ -264,7 +265,7 @@ export const dialStill = (profile: () => Profile, id: string) => (): string | nu
 };
 
 /** What the last read compares with what the merge began on: the reviews, the branch's tip, and an automatic merge's dial. */
-type Reads = Pick<MergeBy, 'dial'> & { readonly before: readonly CarriedReview[]; readonly now: () => Promise<readonly CarriedReview[]>; readonly tip?: Tip };
+type Reads = Pick<MergeBy, 'dial' | 'auto'> & { readonly before: readonly CarriedReview[]; readonly now: () => Promise<readonly CarriedReview[]>; readonly tip?: Tip };
 
 /** **Read again just before the branch moves** (S117): the merge waits on cards and checks for minutes, and a verdict can
  *  land meanwhile. Taken before anything is asked, it answers then with what holds the merge back now — a fix filed, a
@@ -282,6 +283,6 @@ export const stillClear = (store: Pick<Store, 'tasks' | 'task'>, row: { readonly
     if (failed !== undefined) return `task #${failed} is not reviewed — its review did not read the change while the merge was checked; /merge ${row.id} asks again`;
     const on = [...blockingNow(now)].find((f) => !before.has(f))?.split(' ')[0];
     const whose = on === row.id ? 'it' : `task #${on ?? ''}, which it carries,`;
-    return blockerOf(store, row, reviewing) ?? (on === undefined ? await tipMoved(row, reads.tip, made) : `a review of ${whose} found a must-fix while it was checked — /review ${on} reads it, and /merge ${row.id} asks again`);
+    return blockerOf(store, row, { reviewing, owner: reads.auto !== true }) ?? (on === undefined ? await tipMoved(row, reads.tip, made) : `a review of ${whose} found a must-fix while it was checked — /review ${on} reads it, and /merge ${row.id} asks again`);
   };
 };

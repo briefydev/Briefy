@@ -4,7 +4,6 @@ import { assembleBrief, type Assembled, type Item, type SegmentSpec } from '../c
 import { BRIEF } from '../core/budgets.js';
 import { dismissed, type MemoryKind } from './kinds.js';
 import { IMPORTED } from './keep.js';
-import { isLesson } from './lesson.js';
 import { briefysOwn } from './rules.js';
 import { taskMemoryContext, type Memory, type Store } from './store.js';
 import { newerNote, newerOf, type Newer } from './newer.js';
@@ -98,9 +97,9 @@ const partsOf = (store: Store, repo: string, say: Say, o: { readonly seen?: Memo
   const held = o.held ?? unproven(store, repo);
   const context: MemoryContext = { repo, goalId: say.goalId ?? null, taskGoalOf: (id) => taskMemoryContext(store, repo, id).goalId ?? null };
   const rules = withDefaults(read(store, 'rule', context, seen));
-  // A worker's lessons are not the card's (row 52): a task is handed the few its line calls for (`lesson.ts`).
+  // A worker's project facts — its lessons, kept until 2026-12-13 — are not the card's (row 52), nor handed at all now.
   // Worker decisions are candidates, not settled instructions (`unproven`).
-  const card = [...read(store, 'project', context, seen).filter((m) => !isLesson(m)), ...read(store, 'decision', context, seen).filter((m) => m.provenance !== 'worker' && !held.has(m.id))];
+  const card = [...read(store, 'project', context, seen).filter((m) => m.provenance !== 'worker'), ...read(store, 'decision', context, seen).filter((m) => m.provenance !== 'worker' && !held.has(m.id))];
   return [
     // An agent reads the rules it can act on (task row 114): Briefy's own settings are Briefy's to act on.
     segment('rules', BRIEF.rules, rules.filter((m) => !briefysOwn(m.text))),

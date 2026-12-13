@@ -349,7 +349,7 @@ describe('PR facts refresh', () => {
   });
 });
 
-type Hub = { queued: boolean; /** Its base can no longer take it. */ conflict: boolean; /** Checks GitHub listed and skipped at once. */ skipped: string[]; checks: PrCheck[]; said: PrSaid[]; replies: { readonly thread: string; readonly body: string }[]; state: string; review: string; title: string; merge: Result<string, string>; calls: string[][]; logs: Record<string, Result<string, string>> };
+type Hub = { queued: boolean; /** Its base can no longer take it. */ conflict: boolean; /** Its head branch is protected; what deleting it answers. */ guarded: boolean; drop: Result<string, string>; /** Checks GitHub listed and skipped at once. */ skipped: string[]; checks: PrCheck[]; said: PrSaid[]; replies: { readonly thread: string; readonly body: string }[]; state: string; review: string; title: string; merge: Result<string, string>; calls: string[][]; logs: Record<string, Result<string, string>> };
 
 /** Two pages, with the receipt on the second: recovery must read through the whole connection. */
 const replyPages = (h: Hub, args: readonly string[]): string => {
@@ -372,6 +372,9 @@ const mergeReadback = (h: Hub, origin: string, branch: string, args: readonly st
   const head = git(origin, ['rev-parse', branch]).trim();
   return JSON.stringify({ number: 12, html_url: 'https://github.com/o/r/pull/12', body: '', state: h.state === 'OPEN' ? 'open' : 'closed', merged_at: h.state === 'MERGED' ? '2026-11-10T10:00:00Z' : null, merge_commit_sha: h.state === 'MERGED' ? head : null, head: { ref: branch, sha: head, repo: { full_name: 'o/r' } }, base: { ref: 'main', sha: git(origin, ['rev-parse', 'main']).trim(), repo: { full_name: 'o/r' } } });
 };
+/** GitHub on the PR's head branch: the repo's default, whether the branch is protected, and its delete. */
+const headReply = (h: Hub, args: readonly string[]): Result<string, string> | null =>
+  args.includes('DELETE') ? h.drop : args.includes('.protected') ? ok(`${String(h.guarded)}\n`) : args.includes('.default_branch') ? ok('main\n') : null;
 const mergeReply = (h: Hub, args: readonly string[]): Result<string, string> | null => {
   if (args[1] !== 'merge') return null;
   if (h.merge.ok && !h.queued) h.state = 'MERGED';
@@ -394,7 +397,7 @@ const graphResponse = (h: Hub, origin: string, branch: () => string, args: reado
 
 /** GitHub, as far as the watch can tell: one PR whose head is whatever `origin` holds on its branch. */
 const hub = (origin: string, branch: () => string): { readonly gh: Gh; readonly h: Hub } => {
-  const h: Hub = { queued: false, conflict: false, skipped: [], checks: [], said: [], replies: [], state: 'OPEN', review: '', title: 'Add a file', merge: ok(''), calls: [], logs: {} };
+  const h: Hub = { queued: false, conflict: false, guarded: false, drop: ok(''), skipped: [], checks: [], said: [], replies: [], state: 'OPEN', review: '', title: 'Add a file', merge: ok(''), calls: [], logs: {} };
   const gh: Gh = (_cwd, args) => {
     h.calls.push([...args]);
     const log = h.logs[args.join(' ')];
@@ -404,7 +407,7 @@ const hub = (origin: string, branch: () => string): { readonly gh: Gh; readonly 
     if (args[1] === 'create') return Promise.resolve(ok('https://github.com/o/r/pull/12\n'));
     if (args[1] === 'list') return Promise.resolve(ok('[]'));
     if (args[1] === 'view') return Promise.resolve(ok(`${h.title}\n`));
-    const merged = mergeReply(h, args);
+    const merged = mergeReply(h, args) ?? headReply(h, args);
     if (merged !== null) return Promise.resolve(merged);
     const remote = mergeReadback(h, origin, branch(), args);
     if (remote !== null) return Promise.resolve(ok(remote));
@@ -1753,6 +1756,28 @@ describe('the PR watch, on full-auto', () => {
     });
   });
 
+  // Wave 5: every merged task left its branch on GitHub. Deleted there through the API, never `gh pr merge --delete-branch`,
+  // which deletes the local branch too and switches the checkout it runs in.
+  it.each(['deleted', 'refused', 'protected'] as const)('drops its head branch on GitHub once merged, never a local one, and says a delete that did not happen (%s)', async (way) => {
+    const s = await stand();
+    try {
+      s.h.drop = way === 'refused' ? err('gh: Reference does not exist (HTTP 422)') : ok('');
+      s.h.guarded = way === 'protected';
+      const branch = kept(s)?.branch ?? '';
+      git(s.repo, ['update-ref', `refs/remotes/origin/${branch}`, branch]);
+      const local = (): readonly string[] => [git(s.repo, ['symbolic-ref', 'HEAD']), git(s.repo, ['rev-parse', branch]), git(s.repo, ['worktree', 'list', '--porcelain'])];
+      const before = local();
+      expect((await mergeOnGreen(s))[1]).toBe('merge');
+      expect(prState(s)).toBe('merged');
+      expect(s.h.calls.filter((c) => c.includes('DELETE'))).toEqual(way === 'protected' ? [] : [['api', '--hostname', 'github.com', `repos/o/r/git/refs/heads/${branch}`, '-X', 'DELETE']]);
+      expect(local()).toEqual(before);
+      expect(git(s.repo, ['for-each-ref', `refs/remotes/origin/${branch}`]) === '').toBe(way === 'deleted');
+      expect(s.said.filter((l) => l.includes(`did not delete its branch ${branch} on GitHub`))).toHaveLength(way === 'deleted' ? 0 : 1);
+    } finally {
+      closeStand(s);
+    }
+  });
+
   // The live demo of 2026-09-26: a fix of the gate's own red check named it as a lesson, `npm ci` and all, and it was
   // declared — every PR after it ran an install in a jail with no network.
   it('learns no check from Briefy’s own gate, and none that installs', async () => {
@@ -1772,7 +1797,8 @@ describe('the PR watch, on full-auto', () => {
     expect(s.said.at(-1)).toContain('pushed fix');
     expect(s.said.at(-1)).not.toContain('now runs before every PR');
     expect(readFileSync(join(s.repo, '.briefy.json'), 'utf8')).toBe(configBefore);
-    expect(candidateOf(s, 'check lint: npm run lint')).toMatchObject({ provenance: 'worker', source: `task:${fixId}` });
+    // A fix's lesson is kept nowhere (2026-12-13): it rides the report alone.
+    expect(candidateOf(s, 'check lint: npm run lint')).toBeUndefined();
     expect(await mergeOnGreen(s)).toEqual(['pr', 'merge', '12', '--squash', '--match-head-commit', kept(s)?.pushed, '--repo', 'github.com/o/r']);
     expect(prState(s)).toBe('merged');
     // The fix went out inside the PR, so it is merged with it — it read `done` for good, a row waiting on a merge (2026-11-26).
@@ -2106,14 +2132,14 @@ describe('the PR watch, on full-auto', () => {
     }
   });
 
-  it('a comment is fixed and answered, while its inferred lesson stays a worker candidate', async () => {
+  it('a comment is fixed and answered, while its inferred lesson is kept nowhere', async () => {
     const s = await commentedOnce('name the flag in kebab-case');
     const fixId = s.started[0] ?? '';
     await fixLands(s, fixId, ['name every CLI flag in kebab-case']);
     expect(s.h.calls.some((c) => c[1] === 'comment' && (c.at(-1) ?? '').startsWith('Fixed in'))).toBe(true);
     const kept = s.store.byKind('feedback', s.repo);
     expect(kept.ok ? kept.value.map((m) => m.text) : []).not.toContain('name every CLI flag in kebab-case');
-    expect(candidateOf(s, 'name every CLI flag in kebab-case')).toMatchObject({ source: `task:${fixId}`, provenance: 'worker', confidence: 0.5 });
+    expect(candidateOf(s, 'name every CLI flag in kebab-case')).toBeUndefined();
     expect(s.cards).toEqual([]);
     void s.watch.stop();
   });
@@ -2128,7 +2154,7 @@ describe('the PR watch, on full-auto', () => {
       expect(ask).toHaveBeenCalledTimes(1);
       expect(ask.mock.calls[0]?.[0]).toContain('Keep it as a standing line?');
       expect(s.store.byKind('feedback', s.repo)).toMatchObject({ value: [expect.objectContaining({ text: 'name every CLI flag in kebab-case', provenance: 'user', source: 'github:pr-12' })] });
-      expect(candidateOf(s, 'name every CLI flag in kebab-case')).toMatchObject({ provenance: 'worker', source: `task:${id}` });
+      expect(candidateOf(s, 'name every CLI flag in kebab-case')).toBeUndefined();
     } finally { ask.mockRestore(); closeStand(s); }
   });
 

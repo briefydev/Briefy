@@ -12,13 +12,13 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { err, ok, type Result } from '../core/result.js';
 import type { Stamped } from '../core/events.js';
 import { PARKED_ROW, RESUMING_ROW } from '../core/words.js';
-import { adapterOf, CROWDED, mustBoot, NO_AUTH, ranOne, reportWith } from '../evals/kit.js';
+import { adapterOf, MODEL_MOVED, mustBoot, NO_AUTH, ranOne, reportWith } from '../evals/kit.js';
 import { SCRIPTED } from '../evals/scripted.js';
 import { denialOf, PARKED_CALL, type PermissionRequest, type Worker, type WorkerAdapter, type WorkerEvent } from '../workers/adapter.js';
 import { rawSpawn, tempRepo, until } from '../workers/fixture.js';
 import { emptyCheckpoint } from '../workers/report.js';
 import { cuttable, exited } from '../workers/parking.js';
-import type { BootOptions, Booted } from './boot.js';
+import type { Booted } from './boot.js';
 import { board } from './task-fixture.js';
 import { insideJail, onHost, signalPid } from '../workers/jail-fixture.js';
 
@@ -26,9 +26,6 @@ const PARK_AFTER_MS = 150;
 const WAIT_MS = 10_000;
 const PROOF = 'proof.txt';
 const CALL: PermissionRequest = { tool: 'Bash', input: { command: `touch ${PROOF}`, description: 'make the proof' }, what: `run: touch ${PROOF}`, blastRadius: 'shell in the worktree', reversible: true };
-const QUESTION = 'which file should hold the proof?';
-/** What a report after the answers takes when it `works`: far longer than the beat a kill lands a moment after. */
-const WORK_MS = 1000;
 
 type Gate = { readonly held: Promise<void>; readonly open: () => void };
 const gate = (): Gate => {
@@ -59,7 +56,7 @@ type Vendor = {
 
 /** `reopens`: parks on the card's call like `card`, and its session, reopened, checkpoints before any tool — so the
  *  rotation after it finds the row as the resume wrote it. */
-type Script = 'card' | 'between' | 'reopens';
+type Script = 'card' | 'reopens';
 
 /** A worker that refuses to resume: what a vendor does when asked for a session it does not have. */
 const refusing = (workerId: string, resume: string): Worker => ({
@@ -80,8 +77,6 @@ const committed = (cwd: string, file: string): WorkerEvent => {
   return reportWith(`wrote ${file}`, [file], 'added');
 };
 
-/** `crowded`: the first turn says its context is past the ceiling, so the leg after its answers is a rotation.
- *  `works`: the report after the answers takes a leg's time, and an interrupt ends it with nothing run. */
 /** Every stand-in this file spawned, so `afterAll` can end the ones a killed or timed-out test left behind. */
 const MARKS: string[] = [];
 
@@ -107,7 +102,7 @@ afterAll(() => {
   }
 });
 
-const vendor = (o: { readonly script: Script; readonly checkpoint?: Gate; readonly exit?: Gate; readonly crowded?: true; readonly works?: true }): Vendor & { readonly adapter: WorkerAdapter } => {
+const vendor = (o: { readonly script: Script; readonly checkpoint?: Gate; readonly exit?: Gate }): Vendor & { readonly adapter: WorkerAdapter } => {
   const mark = `parking-vendor-${randomBytes(4).toString('hex')}`;
   MARKS.push(mark);
   const v: Vendor = {
@@ -135,7 +130,6 @@ const vendor = (o: { readonly script: Script; readonly checkpoint?: Gate; readon
       v.transcripts.set(life.session, transcript);
       const child: ChildProcess = spawn(process.execPath, ['-e', `${STAND_IN} // ${mark} ${s.workerId};`], { cwd: s.cwd, stdio: 'ignore' });
       const channels = cuttable(s);
-      const interrupted = Promise.withResolvers<undefined>();
       /** The call, asked of the person and run only when allowed. A resumed worker makes it again, reworded. */
       const call = async function* (): AsyncGenerator<WorkerEvent> {
         const again = life.resume === null ? CALL : { ...CALL, input: { command: `touch ${PROOF}`, description: 'again, now that it is answered' } };
@@ -149,30 +143,12 @@ const vendor = (o: { readonly script: Script; readonly checkpoint?: Gate; readon
           yield committed(s.cwd, PROOF);
         }
       };
-      /** A checkpoint with a question until the session is sent that question back — the continuation carries it, and
-       *  so does the handoff a rotated brief opens with; then the report. Whether it was sent the answer as well is
-       *  each case's to read off `heard`, not a gate: a vendor that waited for it would hang on a brief without it. */
-      const between = async function* (input: string): AsyncGenerator<WorkerEvent> {
-        await Promise.resolve();
-        if (!input.includes(QUESTION)) {
-          if (o.crowded === true) yield CROWDED;
-          yield { type: 'output', output: emptyCheckpoint({ goal: 'make the proof', remaining: ['make the proof'], open_questions: [QUESTION] }) };
-          return;
-        }
-        life.heard.push(input);
-        if (o.works === true && (await Promise.race([interrupted.promise.then(() => true), new Promise<boolean>((resolve) => setTimeout(resolve, WORK_MS, false))]))) {
-          yield { type: 'error', message: 'error_during_execution: interrupted' };
-          return;
-        }
-        v.ran.push(CALL.what);
-        yield committed(s.cwd, PROOF);
-      };
       const tool = (): WorkerEvent => ({ type: 'tool', id: `t${String(transcript.length)}`, name: 'Bash', input: CALL.input, parent: null });
-      /** `reopens`, once its park has been written: the session reopened checkpoints past its ceiling before any tool, and
+      /** `reopens`, once its park has been written: the session reopened checkpoints on a served model that moved before any tool, and
        *  the worker the rotation after that spawns — its person already asked — does the work. */
       const afterItsPark = function* (): Generator<WorkerEvent> {
         if (life.resume !== null) {
-          yield CROWDED;
+          yield* MODEL_MOVED;
           yield { type: 'output', output: emptyCheckpoint({ goal: 'make the proof', remaining: ['make the proof'] }) };
           return;
         }
@@ -205,12 +181,9 @@ const vendor = (o: { readonly script: Script; readonly checkpoint?: Gate; readon
             return;
           }
           yield tool();
-          yield* o.script === 'between' ? between(input) : call();
+          yield* call();
         },
-        interrupt: () => {
-          interrupted.resolve(undefined);
-          return Promise.resolve();
-        },
+        interrupt: () => Promise.resolve(),
         attach: () => {
           v.attaches += 1;
           return err('this vendor opens no terminal');
@@ -233,8 +206,8 @@ const vendor = (o: { readonly script: Script; readonly checkpoint?: Gate; readon
 /** `rows`: what the task's row said at each park, resume and rotation, read the moment each was announced. */
 type Stand = { readonly b: Booted; readonly seen: Stamped[]; readonly v: Vendor; readonly rows: string[] };
 
-const stand = async (v: Vendor & { readonly adapter: WorkerAdapter }, o: Pick<BootOptions, 'ownCalls'> = {}): Promise<Stand> => {
-  const b = await mustBoot({ cwd: await tempRepo(), db: ':memory:', auth: NO_AUTH, workers: 'cold', adapters: [v.adapter], preferred: null, parkAfterMs: PARK_AFTER_MS, ...o });
+const stand = async (v: Vendor & { readonly adapter: WorkerAdapter }): Promise<Stand> => {
+  const b = await mustBoot({ cwd: await tempRepo(), db: ':memory:', auth: NO_AUTH, workers: 'cold', adapters: [v.adapter], preferred: null, parkAfterMs: PARK_AFTER_MS });
   await b.tasks.setReviewMode('off');
   b.tasks.setProfile('manual');
   const seen: Stamped[] = [];
@@ -274,9 +247,6 @@ type Scenario = {
   /** Let the held park go on at the moment the failed row is written rather than a beat later — the one ordering
    *  in which a park finishing could write its row over the outcome, were the hold still there to announce it. */
   readonly goesOnAt?: 'the failed row';
-  readonly crowded?: true;
-  /** Answered, and then killed a beat later — while the park the answer waited through is still held in its exit. */
-  readonly then?: 'killed';
 };
 
 /** What one run of a scenario measured, counted and read rather than assumed. */
@@ -300,7 +270,7 @@ type Measured = {
 
 /** The vendor with its park held open where the scenario answers: in the checkpoint, in the exit, or nowhere. */
 const vendorFor = (sc: Scenario, held: Gate): Vendor & { readonly adapter: WorkerAdapter } =>
-  vendor({ script: sc.script, ...(sc.answerIn === 'checkpointing' ? { checkpoint: held } : {}), ...(sc.answerIn === 'exiting' ? { exit: held } : {}), ...(sc.crowded === undefined ? {} : { crowded: sc.crowded }), ...(sc.then === undefined ? {} : { works: true }) });
+  vendor({ script: sc.script, ...(sc.answerIn === 'checkpointing' ? { checkpoint: held } : {}), ...(sc.answerIn === 'exiting' ? { exit: held } : {}) });
 
 /** Until the park is where the scenario answers: finished, or held open in the phase it names. -1 processes where
  *  it is still held, because a process count mid-park measures the gate, not the park. */
@@ -316,27 +286,14 @@ const untilParked = async (s: Stand, sc: Scenario): Promise<number> => {
 /** What the task's session read second — the first thing after its park. */
 const secondMessage = (s: Stand, lives: readonly Life[]): string => s.v.transcripts.get(lives[0]?.session ?? '')?.[1] ?? '';
 
-/** How long after the answer `then: 'killed'` kills: a beat, where everything the answer set off without waiting on
- *  the park's exit has long happened, and that exit has not. */
-const BEAT_MS = 50;
-
-const killedABeatLater = async (s: Stand): Promise<void> => {
-  await new Promise((resolve) => setTimeout(resolve, BEAT_MS));
-  expect(s.v.phase).toBe('exiting');
-  s.b.tasks.kill('1');
-};
-
 const rowOf = (s: Stand): Measured['row'] => {
   const last = board(s.b.store, '1');
   return { state: last?.state ?? '', lastAction: last?.lastAction ?? '' };
 };
 
-/** A checkpoint's question waits on its answer, and so parks, only on the old way, said off at boot: with own calls on,
- *  the default since the owner's decision 1 (2026-11-16), the owner is asked on a card and the next leg goes on at once
- *  with what does not depend on it (`answers.ts askOwner`). A worker's own call waits on its card either way. */
 const play = async (sc: Scenario): Promise<Measured> => {
   const held = gate();
-  const s = await stand(vendorFor(sc, held), sc.script === 'between' ? { ownCalls: 'off' } : {});
+  const s = await stand(vendorFor(sc, held));
   if (!s.b.runner) throw new Error('no runner');
   const running = s.b.runner.run('1', 'make the proof', 'implement');
   if (sc.goesOnAt !== undefined) {
@@ -351,7 +308,6 @@ const play = async (sc: Scenario): Promise<Measured> => {
   const attached = s.b.runner.attach('1');
   if (sc.kill === true) s.b.tasks.kill('1');
   else if (asked.type === 'question.asked') s.b.asker.answer(asked.questionId, sc.answer);
-  if (sc.then === 'killed') await killedABeatLater(s);
   await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
   const livesAtAnswer = taskWorker(s).lives.length;
   held.open();
@@ -369,16 +325,6 @@ const sameSession = (m: Measured): void => {
   expect(m.lives.map((l) => l.resume)).toEqual([null, m.lives[0]?.session]);
   expect(m.s.v.refused).toEqual([]);
   expect(m.s.v.transcripts.get(m.lives[0]?.session ?? '')).toHaveLength(2);
-};
-
-/** Finished on the one worker the rotation after its answers spawned, and that worker was sent the answer — not only
- *  the question its handoff carries. */
-const onItsNextWorker = (m: Measured): void => {
-  expect(m.outcome.ok).toBe(true);
-  const rotated = m.s.seen.filter((e) => e.type === 'worker.rotated');
-  expect(rotated).toHaveLength(1);
-  const next = m.s.v.lives.find((l) => rotated[0]?.type === 'worker.rotated' && l.workerId === rotated[0].to);
-  expect(next?.heard.join('\n')).toContain(`A: ${PROOF}`);
 };
 
 const cardsRaised = (m: Measured): number => m.s.seen.filter((e) => e.type === 'question.asked').length;
@@ -464,65 +410,12 @@ describe('a worker waiting on a card', () => {
   // R20 review of the rotate lane's second round: "resuming" is the other word a park writes on the row, and a session
   // that, reopened, checkpoints before any tool rotates with it still there — a client attaching during the next
   // worker's boot restored that worker as held (R29).
-  onHost('says resuming no longer the moment a session reopened past its ceiling rotates onto its next worker', async () => {
+  onHost('says resuming no longer the moment a session reopened on a served model that moved rotates onto its next worker', async () => {
     const m = await play({ script: 'reopens', answer: 'allow' });
     expect(m.outcome.ok).toBe(true);
     expect(m.s.seen.filter((e) => e.type === 'worker.rotated')).toHaveLength(1);
     expect(m.s.rows).toEqual([PARKED_ROW, RESUMING_ROW, '']);
     expect(m.s.v.ran).toEqual([CALL.what]);
-  });
-});
-
-describe('a worker whose checkpoint waits on answers between legs', () => {
-  onHost('parks while the question waits and continues on the same session with the answer', async () => {
-    const m = await play({ script: 'between', answer: PROOF });
-    parkedAndResumed(m);
-    expect(m.resumedWith.startsWith('Continue.')).toBe(true);
-    expect(m.resumedWith).toContain(`A: ${PROOF}`);
-  });
-
-  onHost('takes its question down when it is killed while parked, and says no answer came for it', async () => {
-    killedOnce(await play({ script: 'between', answer: '', kill: true }));
-  });
-
-  // R20 review of loose-ends, B1: past its ceiling the leg after the answers is a rotation, which read no kill — a
-  // task you stopped spawned a new worker and ran a whole leg on it.
-  onHost('stops there too when the leg after its answers would have been a rotation, and spawns nothing', async () => {
-    const m = await play({ script: 'between', answer: '', kill: true, crowded: true });
-    killedOnce(m);
-    expect(m.s.seen.filter((e) => e.type === 'worker.rotated')).toEqual([]);
-    // One session was ever sent anything: a spare the pool warmed after the park is not a leg.
-    expect([...m.s.v.transcripts.values()].filter((t) => t.length > 0)).toHaveLength(1);
-  });
-
-  // Loose-ends filing 6 (R20 nit): the answers land while the park they waited through is still exiting, and the leg
-  // after them is a rotation. A park that finishes while the rotation closes its worker must say nothing — the task is
-  // running on its new worker, and "parked" written then is a row that lags its event (R29).
-  onHost('says nothing of a park still exiting when the rotation after its answers lands, and runs on the new worker', async () => {
-    const m = await play({ script: 'between', answerIn: 'exiting', answer: PROOF, crowded: true });
-    onItsNextWorker(m);
-    expect(m.s.seen.some((e) => e.type === 'worker.parked')).toBe(false);
-    // No park was said, so the row the rotation finds is the worker's own last words, and it keeps them.
-    expect(m.s.rows).toEqual([CALL.tool]);
-    expect(m.lives).toHaveLength(1);
-  });
-
-  // R20 review of the rotate lane: the road where the park was long over when the answer came. The row went on saying
-  // "parked" over the new worker until that worker's first tool, through the whole of its boot (R29).
-  onHost('says parked no longer the moment it rotates onto its next worker, which reads the answers', async () => {
-    const m = await play({ script: 'between', answer: PROOF, crowded: true });
-    onItsNextWorker(m);
-    expect(m.s.rows).toEqual([PARKED_ROW, '']);
-  });
-
-  // R20 review of the rotate lane: a kill that landed while the rotation was still closing the worker it rotated from
-  // interrupted that closing worker, and the next one then ran a whole leg on a task you had stopped.
-  onHost('stops on its next worker when it is killed while the worker it rotated from is still exiting, and runs nothing', async () => {
-    const m = await play({ script: 'between', answerIn: 'exiting', answer: PROOF, crowded: true, then: 'killed' });
-    expect(m.outcome.ok ? '' : m.outcome.error).toContain('killed by you');
-    expect(m.s.seen.filter((e) => e.type === 'worker.rotated')).toHaveLength(1);
-    expect(m.s.v.ran).toEqual([]);
-    expect(m.row).toEqual({ state: 'failed', lastAction: '' });
   });
 });
 

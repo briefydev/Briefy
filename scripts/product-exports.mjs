@@ -25,7 +25,6 @@ const say = (line) => process.stdout.write(`${line}\n`);
  *  what silences findings, so a line left behind after a delete or a rename would quietly swallow every finding
  *  in whatever module is written at that path next. */
 const TEST_ONLY = {
-  'src/harness/own-calls-fixture.ts': 'boots isolated cases on the old supervisor call path; product boots keep the owner-selected route',
   'src/harness/accepted-goal-fixture.ts': 'approves test goals through the real plan door and settles their accepted parts with fake completion evidence; production approves on the owner\'s plan card',
   'src/harness/publication-process-fixture.ts': 'launches competing test runtimes against a shared isolated store and a simulated PR service; production uses its real daemon and hosting service',
   'src/harness/retry-fixture.ts': 'constructs isolated harness tasks and temporary ownership scopes for retry and clock regressions; production uses supervised live task ownership',
@@ -82,13 +81,11 @@ const TEST_ONLY = {
   'src/ui/screens/diff-fixture.ts': 'scripted Changes views, pane sizes and sentinel-backed frames for diff goldens and manual captures; the product draws live supplied state, never these scripted frames',
   'src/harness/speed-fixture.ts': 'the ladder a speed test times a reader of long text on (row 41); the product times nothing it reads',
   'src/harness/test-run-fixture.ts': 'what five test runners really printed, for the tests of the run a worker pane reads off a command (design #286 slice 9); the product reads runs, it never prints one',
-  'src/harness/turn-fixture.ts': 'one answered turn on a bus, so the tests of the guess at your next line and of the conversation ledger run the same turn (R7, 2026-10-18); the product\'s front runs turns, it never stages one',
   'src/harness/task-fixture.ts': 'a repo with one finished task on a real branch — the shape the results loop acts on',
   'src/harness/rooms-fixture.ts': 'rooms on a stand-in CLI behind the real room flags, as a test or an eval stands them up (task row 92 added the hand-over and one-room shapes); the product opens rooms on your own CLIs',
   'src/harness/release-fixture.ts': 'a release folder signed with a test key of its own, as `scripts/publish-latest.sh` signs one (2026-10-13); the product reads releases, it never makes or signs one',
   'src/harness/relay-fixture.ts': 'the LAN relay on a free port with the test tokens, for the tests that need a real hop; the product starts its relay with `briefy relay`, never with test tokens',
   'src/tools/fixture.ts': 'the ToolContext every tool test needs; it says so on its first line',
-  'src/tools/turn-records-fixture.ts': 'stages a model answer and recording-tool calls for suggestion and ledger tests; the product receives real streamed turns and never synthesizes their completion',
   'src/providers/own-fixture.ts': 'the door a model\'s own harness reaches Briefy through, faked once for both chat paths\' tests (task row 99); the product\'s door is the front\'s own',
   'src/workers/fixture.ts': 'a worker with no rules, for the tests that only care what the harness does with one',
   'src/memory/zstd-fixture.ts': 'counts the tapes this process compressed or decompressed, for the tests that prove a tape is made and read on the jobs thread (scale step 1); no product path counts them',
@@ -122,7 +119,7 @@ const KNOWN = [
   // for one action, `leave` (rooms task row 4) — `briefy keys` says the rest are fixed for now. The precedence
   // resolver is written and tested and unreachable; wiring the rest is the owner's to settle.
   'src/ui/keymap-config.ts#meaningOf',
-  // R18 made this one: `harness/ladder.test.ts` may not write a model id in a tracked file outside
+  // R18 made this one: a test over priced models (`harness/budget.test.ts` among them) may not write a model id in a tracked file outside
   // `src/providers` and `src/workers`, so it names the two ends of the priced table by reading the table.
   'src/providers/models.ts#pricedIds',
   // The dated default, named once so the test that proves it is honoured carries no second copy (R7, R23).

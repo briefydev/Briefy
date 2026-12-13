@@ -1,8 +1,6 @@
 // The registry is logic that never changes (R3): tools arrive through the barrel in index.ts.
 import { err, type Result } from '../core/result.js';
 import type { Tool, ToolContext } from './types.js';
-/** Enabled tool-capable turns record extras here; off and tool-less turns retain both legacy readers. */
-export { recordedTurn } from './turn-records.js';
 
 export type Registry = {
   readonly list: () => readonly Tool[];

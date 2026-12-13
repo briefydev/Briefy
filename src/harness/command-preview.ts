@@ -2,14 +2,14 @@ import { TERMINAL } from './landing.js';
 import { keysSaid } from './room-keys.js';
 import { everyLease } from '../workers/egress-link.js';
 import { compileMemory } from '../memory/compile.js';
-import { basename, join } from 'node:path';
+import { basename } from 'node:path';
 import { commandPreviewParams } from '../core/command-options.js';
 import { ok } from '../core/result.js';
 import { taskIn, taskRows } from '../memory/store.js';
 import { managedExportFiles, managedSection } from '../workers/rules-files.js';
 import { replayChoices } from '../browser/replay.js';
 import type { Booted } from './booted.js';
-import { detectedIn, DECLARATION } from './checks.js';
+import { declaredChecks } from './checks.js'; import { ciChecksBrief } from '../core/ci-checks.js';
 import { git } from './results.js';
 import { gh } from './gh.js';
 import { taking, type Handler } from './taking.js';
@@ -32,7 +32,7 @@ const cleanup = (b: Context, values: Values): Preview => {
   if (t === undefined) return bad('Choose an existing task.');
   const checkout = t.worktree === null || t.worktree === '' ? 'no checkout' : t.worktree;
   const branch = t.branch === null || t.branch === '' ? 'no branch' : t.branch;
-  return good(`Remove checkout: ${checkout}\nKeep branch: ${branch}\nTask #${t.id}: ${titleOf(t.id, b.store)}${t.state !== 'merged' ? '\nBecause this task has not merged, its taught decisions will also be forgotten and earlier decisions restored where available.' : ''}`);
+  return good(`Remove checkout: ${checkout}\nDelete branch: ${branch}, here and on origin; git keeps the last commit\nClose its PR, if it has one\nTask #${t.id}: ${titleOf(t.id, b.store)}${t.state !== 'merged' ? '\nBecause this task has not merged, its taught decisions will also be forgotten and earlier decisions restored where available.' : ''}`);
 };
 const undo = async (b: Context, values: Values): Promise<Preview> => {
   if (!values['task'] || !values['turn']) return bad('Choose the agent and turn to preview its file changes.');
@@ -56,7 +56,7 @@ const previews: Readonly<Record<string, (b: Context, v: Values) => Preview | Pro
   '/export': async (b) => good(`Write managed rules into:\n${(await managedExportFiles(b.folder)).join('\n')}\nExisting hand-written sections stay. The generated editor rule file is replaced.\n\nManaged section to write:\n${managedSection(compileMemory(b.store, b.repo), basename(b.folder))}`),
   '/drop': cleanup,
   '/undo': undo,
-  '/checks write': async (b) => good(`Write and commit ${join(b.folder, DECLARATION)}\n${(await detectedIn(b.folder, '')).map((c) => `${c.name}: ${c.run}`).join('\n') || 'No checks detected.'}`),
+  '/checks write': async (b) => good(`File a task for your agent:\n${ciChecksBrief((await declaredChecks(b.folder, 'HEAD')).note)}`),
   '/pause all': allTasks,
   '/kill all': allTasks,
   '/replay': replay,

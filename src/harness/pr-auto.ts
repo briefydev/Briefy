@@ -12,7 +12,7 @@ import type { AutoMerge } from './merge-wait.js';
 import { reofferDeclared } from './declared-offer.js';
 import { heldPushes } from './merge-push.js';
 import { createPrWatch, type PrWatch, type PrWatchDeps } from './pr-watch.js';
-import { doorsOf, filmer, keepFilmer } from './pr-video.js';
+import { filmer, keepFilmer } from './pr-video.js';
 import { workerFilmer } from './pr-video-worker.js';
 import type { Front } from './front.js';
 import { createPrReviews } from './pr-review.js';
@@ -76,10 +76,10 @@ const unlessHeld = (why: (id: string) => Promise<string | null>, merge: AutoMerg
  *  the watch to stop with the attachment. */
 export type PrRoad = PrWatch & { readonly merge: AutoMerge; /** Repository publishing capability, independent of goal membership. */ readonly publishes: () => Promise<boolean>; /** Legacy callback: offer an owner-requested repo on a card with the queue off; always false for goal members. */ readonly perTask: (goalId: string) => Promise<boolean> };
 
-export const createPrRoad = (d: Omit<PrWatchDeps, 'gh'> & { readonly dial: () => Profile; readonly gh?: PrWatchDeps['gh']; readonly front?: Front; readonly ownCalls?: () => boolean; readonly film?: Parameters<typeof workerFilmer>[1]; /** Whether PR films are on (`core/config.ts featureOn`); on where none says. */ readonly films?: () => boolean }): PrRoad => {
+export const createPrRoad = (d: Omit<PrWatchDeps, 'gh'> & { readonly dial: () => Profile; readonly gh?: PrWatchDeps['gh']; readonly front?: Front; readonly film?: Parameters<typeof workerFilmer>[1]; /** Whether PR films are on (`core/config.ts featureOn`); on where none says. */ readonly films?: () => boolean }): PrRoad => {
   const gh = d.gh ?? realGh;
   if (d.front !== undefined) {
-    const video = { store: d.store, repo: d.repo, cwd: d.cwd, gh, doors: doorsOf(d.front), ...(d.ownCalls === undefined ? {} : { ownCalls: d.ownCalls }) };
+    const video = { store: d.store, repo: d.repo, cwd: d.cwd, gh };
     keepFilmer(d.repo, d.film === undefined ? filmer(video) : workerFilmer(video, d.film), d.films);
   }
   const watch = createPrWatch({ ...d, gh });
@@ -92,12 +92,12 @@ export const createPrRoad = (d: Omit<PrWatchDeps, 'gh'> & { readonly dial: () =>
   // …and a merge whose push to origin a restart cut off, said on its row with the `/merge` that finishes it (`merge-push.ts`).
   void heldPushes(own, d.cwd);
   // Every PR Briefy did not open, reviewed on GitHub where the owner turned it on (`pr-review.ts`).
-  const reviews = createPrReviews({ gh, cwd: d.cwd, folder: repoKey(d.cwd), store: d.store, bus: d.bus, repo: d.repo, rungs: () => d.front?.ladder() ?? [], start: d.start, auto: d.auto, asker: d.asker });
+  const reviews = createPrReviews({ gh, cwd: d.cwd, folder: repoKey(d.cwd), store: d.store, bus: d.bus, repo: d.repo, start: d.start, auto: d.auto, asker: d.asker });
   // Open issues labelled `briefy`, taken as work through the front's own door (`issues.ts`).
   const front = d.front;
-  const issues = takeIssues({ gh, cwd: d.cwd, file: () => (front === undefined ? null : (line) => front.file(line, { goal: false })) });
+  const issues = takeIssues({ gh, cwd: d.cwd, file: () => (front === undefined ? null : (line) => front.file(line)) });
   // The same, from the Linear team this folder is bound to (`linear.ts`): nothing is asked until a key and a team are.
-  const linear = takeLinear({ key: () => d.store.doorOf(LINEAR_DOOR), team: () => linearTeamOf(repoKey(d.cwd)), file: () => (front === undefined ? null : (line) => front.file(line, { goal: false })) });
+  const linear = takeLinear({ key: () => d.store.doorOf(LINEAR_DOOR), team: () => linearTeamOf(repoKey(d.cwd)), file: () => (front === undefined ? null : (line) => front.file(line)) });
   // Lines on a clock, filed through the same door when their time comes (`every.ts`).
   const clock = runSchedules({ folder: folderKey(d.cwd, d.repo), cwd: repoKey(d.cwd), file: () => (front === undefined ? null : (line) => front.file(line)) });
   // Filing a heal reads the selected dial, including shadow; merging still reads `auto` in force.

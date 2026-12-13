@@ -23,7 +23,6 @@ import * as binaryLookup from './cli-bins.js';
 import * as childProcess from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { PLAN_CHAT_SETUP } from './logins.js';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -100,6 +99,14 @@ async function* named(): AsyncGenerator<Record<string, unknown>> {
 
 const SCRIPTED: Readonly<Record<string, () => AsyncGenerator<Record<string, unknown>>>> = { THINKS: thinks, TWO: twoBlocks, NAMED: named };
 
+/** The CLI's stream as it was recorded, line by line. */
+// eslint-disable-next-line @typescript-eslint/require-await
+async function* recorded(): AsyncGenerator<Record<string, unknown>> {
+  for (const line of recordedStream.lines) yield z.record(z.string(), z.unknown()).parse(JSON.parse(line));
+}
+/** Scripts that are the turn's whole reply, with no reply of their own after them. */
+const WHOLE: Readonly<Record<string, () => AsyncGenerator<Record<string, unknown>>>> = { RECORDED: recorded, MEASURED: measured };
+
 vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
   tool: (name: string) => ({ name }),
   createSdkMcpServer: (o: { readonly name: string }) => ({ type: 'sdk', name: o.name }),
@@ -111,15 +118,14 @@ vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
         const next = await inbox.next();
         if (next.done === true) return;
         heard.push(next.value.message.content);
-        if (next.value.message.content === 'RECORDED') {
-          for (const line of recordedStream.lines) yield z.record(z.string(), z.unknown()).parse(JSON.parse(line));
-          continue;
-        }
         if (next.value.message.content === 'SLOW') await slow.held;
+        // The CLI's session closing before it answered: its stream simply ends.
+        if (next.value.message.content === 'ENDS') return;
         // The CLI's own retry with the network cut, as it printed it (2.1.281): then the request gets through.
         if (next.value.message.content === 'RETRY') yield { type: 'system', subtype: 'api_retry', attempt: 1, max_retries: 10, retry_delay_ms: 533, error_status: null, error: 'unknown' };
-        if (next.value.message.content === 'MEASURED') {
-          yield* measured();
+        const whole = WHOLE[next.value.message.content];
+        if (whole !== undefined) {
+          yield* whole();
           continue;
         }
         const scripted = SCRIPTED[next.value.message.content];
@@ -370,6 +376,14 @@ describe('a request the CLI tries again', () => {
   });
 });
 
+// The plan's wave 6: the session that closed says so where it reads the close — its fault beside its own words.
+describe('a session that closes before it answers', () => {
+  it('ends the turn on its words, with what failed, why and what to do now', async () => {
+    const said = await saidTo('ENDS', (ev) => (ev.type === 'error' ? [ev.message, ev.fault?.what, ev.fault?.why, ev.fault?.next].join(' | ') : ev.type));
+    expect(said).toEqual(['claude-session: session ended | The model’s session ended | Its program closed before it answered. | Send it again']);
+  });
+});
+
 type BinaryTransport = NonNullable<Parameters<typeof claudeBinaryDriver>[1]>;
 type BinaryExit = Awaited<ReturnType<BinaryTransport['start']>['ended']>;
 const BINARY_SESSION = '123e4567-e89b-42d3-a456-426614174000';
@@ -589,12 +603,10 @@ const chatMcp = (method: string, params: unknown = {}): Record<string, unknown> 
 });
 
 describe('the installed-binary front (no plan login is exercised)', () => {
-  // The owner, 2026-10-29: with own calls off a plan row opened the Agent SDK on the plan login, which Anthropic's terms
-  // forbid unless approved; every plan row now runs the installed CLI and takes none of Briefy's own calls.
-  it.each([
-    { row: 'claude-binary:cli', model: 'default', on: true },
-    { row: 'claude-session:claude-sonnet-5', model: 'claude-sonnet-5', on: false },
-  ])('excludes inherited key overrides from plan chat without opening an SDK fallback ($row)', async ({ row, model, on }) => {
+  // The owner, 2026-10-29: a plan row opened the Agent SDK on the plan login, which Anthropic's terms forbid unless
+  // approved; every plan row now runs the installed CLI and takes none of Briefy's own calls.
+  it('excludes inherited key overrides from plan chat without opening an SDK fallback', async () => {
+    const row = 'claude-binary:cli', model = 'default';
     vi.stubEnv('ANTHROPIC_API_KEY', 'stand-in-key');
     vi.stubEnv('ANTHROPIC_AUTH_TOKEN', 'stand-in-token');
     const installed = vi.spyOn(binaryLookup, 'onPathAsync').mockResolvedValue('/installed/claude');
@@ -610,7 +622,7 @@ describe('the installed-binary front (no plan login is exercised)', () => {
     });
     const before = opened.length;
     let planChat = true;
-    const rows = candidates(auth({ sessionLogin: true }), { ...ctx, ownCalls: () => on, planChat: () => planChat, planBin: () => '/installed/claude' });
+    const rows = candidates(auth({ sessionLogin: true }), { ...ctx, planChat: () => planChat, planBin: () => '/installed/claude' });
     expect(rows.filter((c) => c.quota === 'plan').map((c) => c.sealed)).toEqual(rows.filter((c) => c.quota === 'plan').map(() => null));
     const candidate = rows.find((c) => c.id === row);
     if (candidate === undefined) throw new Error('no installed plan candidate');
@@ -623,13 +635,12 @@ describe('the installed-binary front (no plan login is exercised)', () => {
       expect(spawn.mock.calls[0]?.[2]?.env).toMatchObject({ ANTHROPIC_API_KEY: '', ANTHROPIC_AUTH_TOKEN: '', PATH: process.env['PATH'] });
       expect(opened.length).toBe(before);
       planChat = false;
-      // The switch governs the plan session with own calls off. The installed CLI's own row holds its login and needs
-      // none: it stays offered and keeps answering (the owner, 2026-11-19).
-      const offered = candidates(auth({ sessionLogin: true }), { ...ctx, ownCalls: () => on, planChat: () => planChat, planBin: () => '/installed/claude' }).map((c) => c.id);
-      expect(offered).toEqual(on ? ['claude-binary:cli'] : []);
+      // The installed CLI's own row holds its login and needs no plan-chat switch: it stays offered and keeps answering
+      // (the owner, 2026-11-19).
+      const offered = candidates(auth({ sessionLogin: true }), { ...ctx, planChat: () => planChat, planBin: () => '/installed/claude' }).map((c) => c.id);
+      expect(offered).toEqual(['claude-binary:cli']);
       const again = await collectText(provider, request, new AbortController().signal);
-      if (on) expect(again).toMatchObject({ ok: true, value: { text: 'plan reply' } });
-      else expect(again).toEqual(err(PLAN_CHAT_SETUP));
+      expect(again).toMatchObject({ ok: true, value: { text: 'plan reply' } });
       expect(spawn).toHaveBeenCalledTimes(1);
     } finally {
       await provider.close();

@@ -1,7 +1,7 @@
 // Goal g200, task #2650 (src/harness/disposition.ts: unchangedConflict/fixedSince) stopped a finished task's merge
 // conflict from being retried and re-reported on every daemon boot while the branch and its base sat unchanged. A
 // reader of the shared docs relies on knowing this: that the conflict is still said, just not said again for
-// nothing, and what makes Briefy try again. This is the goal's one docs task's work (`goal-docs.ts` DOCS_MARKER),
+// nothing, and what makes Briefy try again. A goal's docs task wrote it once; it is
 // checked here rather than pinning a diff, since a hand-written doc update owes no one its exact words.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';

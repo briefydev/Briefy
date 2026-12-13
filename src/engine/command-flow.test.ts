@@ -1,10 +1,13 @@
 import { leftPlace, placeUi } from './attach.js';
 import { scrolledIn } from '../ui/cockpit-tree.js';
-import { SETTINGS_DEMO } from '../ui/screens/settings-dialog.js';
+import { SETTINGS_DEMO, settingsIn } from '../ui/screens/settings-dialog.js';
 import { describe, expect, it, vi } from 'vitest';
 import { fakeClient, frontList } from '../evals/frame-fixture.js';
 import { sessionOn } from './loop-fixture.js';
 import { openCommandFlow, commandAction } from './command-flow.js';
+import { settingsTarget } from '../ui/command-spec.js';
+import { TABS } from '../ui/settings-rows.js';
+import { barRow } from '../ui/settings-model.js';
 import { readCommand, readText } from './command-read.js';
 import { lineOf } from '../ui/command-form.js';
 import { tabOf, dropTab, newTab, selectedIn } from '../ui/cockpit-tree.js';
@@ -20,6 +23,18 @@ const pending = () => {
 };
 
 describe('command flow actions and navigation', () => {
+  // 2026-12-12: a bare `/own-calls` still pointed at the row taken out on 2026-11-26 and opened settings on its first row.
+  // The command itself is gone (wave 7): the word opens nothing.
+  it('opens settings on the row each bare setting command names, and nothing for the retired `/own-calls`', () => {
+    for (const [command, id] of Object.entries(settingsTarget)) {
+      const s = sessionOn(fakeClient(() => '').client);
+      expect(openCommandFlow(s, command)).toBe(true);
+      const at = s.state().ui.settings;
+      // The row the bar is on, among the rows on screen: a row shown only where it can act is not counted.
+      expect([command, at === null ? '' : barRow(TABS, at, settingsIn(s.frame()))?.id]).toEqual([command, id]);
+    }
+    expect(openCommandFlow(sessionOn(fakeClient(() => '').client), '/own-calls')).toBe(false);
+  });
   it.each(['rename', 'tell', 'into'] as const)('shows a completed %s action on its visible parent form and cannot send it twice', async (kind) => {
     const fake = fakeClient(() => `Completed ${kind} for #7`);
     const s = sessionOn(fake.client);
@@ -129,14 +144,11 @@ describe('command flow actions and navigation', () => {
     const pane = tabOf(s.state().ui.cockpit).focused;
     expect(s.state().ui.commandReads?.[pane]?.text).toContain('tester is off');
   });
-  it.each([
-    { ownCallsInWorkers: true, says: 'There is no supervisor here', never: '/role supervisor <model>' },
-    { ownCallsInWorkers: false, says: 'Use /role supervisor <model>', never: 'no supervisor here' },
-  ])('answers /role supervisor by the way in force: own calls $ownCallsInWorkers', ({ ownCallsInWorkers, says, never }) => {
-    const s = settled({ ownCallsInWorkers });
+  it('answers /role supervisor: there is none here', () => {
+    const s = settled({});
     openCommandFlow(s, '/role supervisor');
     const text = s.state().ui.commandReads?.[tabOf(s.state().ui.cockpit).focused]?.text ?? '';
-    expect([s.state().ui.picking, text.includes(says), text.includes(never)]).toEqual([false, true, false]);
+    expect([s.state().ui.picking, text.includes('There is no supervisor here'), text.includes('/role supervisor <model>')]).toEqual([false, true, false]);
   });
   // An empty picker is drawn nowhere and still holds Esc: with no model listed the line goes on as typed (steer.test.ts).
   it('opens the model picker only with a model to pick, and otherwise lets the line go on', () => {

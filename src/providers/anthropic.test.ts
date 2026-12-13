@@ -16,9 +16,9 @@ const answer = (start: Counts, delta: Counts, between: readonly StreamedEvent[] 
   { type: 'message_stop' },
 ];
 
-/** Every event one request said, the real SDK reading `stream` off the stand-in. */
-const saidOn = async (stream: readonly StreamedEvent[]): Promise<readonly StreamEvent[]> => {
-  const stand = await standIn(() => eventStream(stream));
+/** Every event one request said, the real SDK reading `stream` — or the stand-in's whole answer — off the stand-in. */
+const saidOn = async (stream: readonly StreamedEvent[] | ReturnType<typeof eventStream>): Promise<readonly StreamEvent[]> => {
+  const stand = await standIn(() => ('status' in stream ? stream : eventStream(stream)));
   vi.stubEnv('ANTHROPIC_BASE_URL', stand.url);
   const said: StreamEvent[] = [];
   for await (const event of anthropicProvider('test-key').stream({ model: 'claude-opus-5-5', prefix: 'p', messages: [{ role: 'user', content: 'yes or no?' }], tools: [], toolChoice: 'none', maxOutputTokens: 8, effort: 'medium' })) said.push(event);
@@ -70,5 +70,15 @@ describe('an answer on the Messages API', () => {
     expect(said.filter((e) => e.type === 'error')).toEqual([]);
     expect(said.flatMap((e) => (e.type === 'delta' ? [e.text] : [])).join('')).toBe('yes, it does');
     expect(said.filter((e) => e.type === 'done')).toHaveLength(1);
+  });
+});
+
+// The owner's 401 (2026-10-14): the card's whole title was the API's JSON. The SDK's refusal is read where the stream
+// catches it (`stream.ts failedEvent`): its status and the API's own sentence are the fault, and the words stay the SDK's.
+describe('a key the Messages API refuses', () => {
+  it('ends on the SDK’s words, with the refusal said as its fault', async () => {
+    const body = JSON.stringify({ type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } });
+    const said = await saidOn({ status: 401, type: 'application/json', body });
+    expect(said.filter((e) => e.type === 'error')).toEqual([{ type: 'error', message: `401 ${body}`, fault: { what: 'The API key was refused', why: 'The model’s API answered 401: invalid x-api-key.', next: 'Paste a working key with /key', fix: { line: '/key' } } }]);
   });
 });

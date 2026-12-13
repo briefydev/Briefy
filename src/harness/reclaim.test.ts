@@ -6,15 +6,17 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, readlinkSync } from
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createBus, type Stamped } from '../core/events.js';
-import { ok } from '../core/result.js';
+import { ok, type Result } from '../core/result.js';
 import { WORKER } from '../core/budgets.js';
-import { dropTask, mergeTask, revertMerge } from './results.js';
+import { mergeTask, revertMerge } from './results.js';
+import { dropTask } from './drop-work.js';
+import type { Gh } from './gh.js';
 import { prTask } from './pr-open.js';
 import { diffOf } from './branch-diff.js';
-import { createGiveBacks, givenBack, landings, reclaimOnMerge, reclaimSpent, rowBranches } from './reclaim.js';
+import { createGiveBacks, givenBack, landings, reclaimOnMerge, reclaimSpent } from './reclaim.js';
 // The repo, the store and the finished task are the product's own shape, so one fixture builds them and both
 // files that act on a finished task read it (R7, and jscpd is a gate).
-import { board, git, readyTask, type Ready } from './task-fixture.js';
+import { bareOrigin, board, git, readyTask, type Ready } from './task-fixture.js';
 import { DECLARATION } from './checks.js';
 import { approvedGoal, bootPlanned, stoppableWorker } from '../evals/scripted.js';
 import { adapterOf, toolEvent } from '../evals/kit.js';
@@ -40,16 +42,6 @@ it('retains resumable goal scratch through pauses and failures, and removes it o
     h.bus.emit({ type: 'goal.dropped', goalId: 'g1', reason: 'removed by you' });
     expect(drop).toHaveBeenCalledExactlyOnceWith('g1');
   } finally { listening.stop(); drop.mockRestore(); h.store.close(); }
-});
-
-it('names every branch a task or goal row holds, whatever became of it', () => {
-  const h = bootHarness();
-  const [task, goal] = [h.store.addTask('edit a file', 'implement'), h.store.addGoal('ship it')];
-  if (!task.ok || !goal.ok) throw new Error('no rows');
-  h.store.updateTask(task.value, { branch: 'feat/edit-a-file', state: 'failed' });
-  h.store.updateGoal(goal.value, { branch: 'feat/ship-it' });
-  expect([...rowBranches(h.store)].sort()).toEqual(['feat/edit-a-file', 'feat/ship-it']);
-  h.store.close();
 });
 
 /** A ready task, landed: what every case that is about what happens *after* a merge starts from. */
@@ -192,6 +184,25 @@ describe('a branch nothing can advance again leaves your branch list', () => {
     // Read through Briefy's ref, named by the branch it was.
     const diff = await diffOf(w.store, w.repo, w.goal);
     expect(diff.ok && diff.value).toContain('branch feat/the-goal');
+    w.store.close();
+  });
+
+  // Live drive, 2026-12-11: a task stopped 12 s in left `feat/delete-all-bills` behind for good, though it held nothing.
+  it('takes a stopped task’s branch out where it holds nothing of its own, and leaves one with work of its own', async () => {
+    const w = await withBranches();
+    const stopped = (branch: string): string => {
+      const row = w.store.addTask(`stopped on ${branch}`, 'implement');
+      if (!row.ok) throw row.error;
+      git(w.repo, ['branch', branch]);
+      expect(w.store.updateTask(row.value, { branch, repo: w.repo, worktree: '', state: 'failed', landsOn: 'main' }).ok).toBe(true);
+      return row.value;
+    };
+    const empty = stopped('feat/delete-all-bills');
+    stopped('feat/stopped-with-work');
+    git(w.repo, ['update-ref', 'refs/heads/feat/stopped-with-work', git(w.repo, ['commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'work of its own']).trim()]);
+    await reclaimSpent(w.store, w.repo);
+    expect(listed(w.repo).filter((b) => b.startsWith('feat/stopped-with') || b === 'feat/delete-all-bills')).toEqual(['feat/stopped-with-work']);
+    expect(git(w.repo, ['rev-parse', `refs/briefy/tasks/${empty}`])).toBe(git(w.repo, ['rev-parse', 'main']));
     w.store.close();
   });
 
@@ -503,7 +514,7 @@ describe('a task’s checkout is given back the moment it ends', () => {
       yield toolEvent('Write', { file_path: 'WORK.md' });
       yield { type: 'output', output: emptyReport({ summary: 'wrote WORK.md', changes: [{ path: 'WORK.md', kind: 'added', note: '' }] }) };
     });
-    const b = await bootPlanned(repo, [worker], { tasks: [] });
+    const b = await bootPlanned(repo, [worker]);
     if (b.runner === null) throw new Error('this boot has no runner');
     await b.runner.run('1', 'write WORK.md', 'implement');
     // The run ended: its checkout is gone, its row points at none, and its branch holds the work.
@@ -554,7 +565,7 @@ describe('/merge, /drop and /pr say what git actually did', () => {
 
   it('still merges a task whose checkout was given back — the branch is the work', async () => {
     const { repo, store, path, id } = await readyTask();
-    expect((await dropTask({ store, bus: createBus() }, id)).ok).toBe(true);
+    expect(await results.reclaim(store, repo, { id, kind: 'task', worktree: path, branch: `feat/task-${id}` })).toBe('gone');
     expect(existsSync(path)).toBe(false);
     expect((await mergeTask({ store, bus: createBus() }, repo, id)).ok).toBe(true);
     expect(existsSync(join(repo, 'WORK.md'))).toBe(true);
@@ -759,8 +770,8 @@ describe('a checkout holding work nobody committed is never reclaimed (R20 pass 
     });
 
   it('keeps a killed goal’s task checkout and its uncommitted file past the wait, and counts it', async () => {
-    const b = await bootPlanned(await tempRepo(), [leavesWork()], { tasks: [{ line: 'write the file', mode: 'implement', depends_on: [] }] });
-    const goalId = approvedGoal(b, 'write the file');
+    const b = await bootPlanned(await tempRepo(), [leavesWork()]);
+    const goalId = approvedGoal(b, 'write the file', { tasks: [{ line: 'write the file', mode: 'implement', depends_on: [] }] });
     const task = (): ReturnType<typeof board> => {
       const rows = b.store.tasks();
       return rows.ok ? rows.value.find((r) => r.goalId === goalId) : undefined;
@@ -989,6 +1000,59 @@ describe('a checkout holding work nobody committed is never reclaimed (R20 pass 
       expect(await reclaimSpent(store, repo)).toEqual({ swept: 0, kept: 1, checkouts: [{ id, kind: 'task', path }] });
       expect(board(store, id)?.worktree).toBe(path);
     }
+  });
+
+  // Wave 5, "ways out": one `/drop` throws the work away everywhere it went, and says how to get the last commit back.
+  it('drops a pushed task in one step: PR closed, branch gone here and on origin, checkout and scratch removed, tip kept', async () => {
+    const { repo, store, path, id } = await readyTask();
+    const branch = `feat/task-${id}`, origin = bareOrigin(repo), url = 'https://github.com/acme/app/pull/7', asked: string[][] = [];
+    git(repo, ['push', '-q', 'origin', branch]);
+    const tip = git(repo, ['rev-parse', branch]).trim(), scratch = scratchFiles.scratchOf(path).dir;
+    mkdirSync(scratch, { recursive: true });
+    store.keepPr(id, { repo, number: 7, url, branch, base: 'main', pushed: tip, state: 'open' });
+    const gh: Gh = (_cwd, args) => { asked.push([...args]); return Promise.resolve(ok('')); };
+    const dropped = await dropTask({ store, bus: createBus(), gh }, id);
+    expect(dropped.ok ? dropped.value : dropped.error).toContain(`PR #7 closed · ${branch} deleted on origin · ${branch} deleted — \`git branch ${branch} refs/briefy/dropped/${id}\` brings it back`);
+    expect(asked).toEqual([['pr', 'close', url]]);
+    const pr = store.prOf(id);
+    expect(pr.ok ? pr.value?.state : 'unread').toBe('closed');
+    expect([git(origin, ['branch', '--list', branch]), git(repo, ['branch', '--list', branch])]).toEqual(['', '']);
+    expect([existsSync(path), existsSync(scratch)]).toEqual([false, false]);
+    expect(git(repo, ['rev-parse', `refs/briefy/dropped/${id}`]).trim()).toBe(tip);
+  });
+
+  it('drops a goal whole: every task’s branch, the goal’s own branch and its files', async () => {
+    const r = await readyTask();
+    const goal = r.store.addGoal('ship both halves'), other = r.store.addTask('the other half', 'implement');
+    if (!goal.ok || !other.ok) throw new Error('no rows');
+    const branches = [`feat/task-${r.id}`, 'feat/other-half', 'feat/ship-both-halves'];
+    for (const b of branches.slice(1)) git(r.repo, ['branch', b, branches[0] ?? '']);
+    r.store.updateTask(r.id, { goalId: goal.value });
+    expect(r.store.updateTask(other.value, { goalId: goal.value, branch: 'feat/other-half', repo: r.repo, state: 'failed' }).ok).toBe(true);
+    r.store.updateGoal(goal.value, { state: 'dropped', repo: r.repo, branch: 'feat/ship-both-halves' });
+    const files = vi.spyOn(scratchFiles, 'dropGoalFiles').mockResolvedValue();
+    try {
+      const dropped = await dropTask({ store: r.store, bus: createBus() }, goal.value);
+      expect(dropped.ok ? dropped.value.split('\n').length : dropped.error).toBe(branches.length);
+      expect(branches.map((b) => git(r.repo, ['branch', '--list', b]))).toEqual(['', '', '']);
+      expect(existsSync(r.path)).toBe(false);
+      expect(files).toHaveBeenCalledExactlyOnceWith(goal.value);
+    } finally { files.mockRestore(); }
+  });
+
+  it('stops unfinished work as /kill does, waits for it to end, then drops it', async () => {
+    const { store, path, id } = await readyTask();
+    for (const state of ['queued', 'running']) expect(store.updateTask(id, { state }).ok).toBe(true);
+    const bus = createBus(), asked: string[] = [];
+    const kill = (taskId: string, door?: string): Result<string, string> => {
+      asked.push(`${taskId} ${door ?? ''}`);
+      setImmediate(() => { store.updateTask(taskId, { state: 'failed' }); bus.emit({ type: 'task.alert', taskId, kind: 'kill', detail: 'stopped' }); });
+      return ok(`task #${taskId} is asked to stop`);
+    };
+    const dropped = await dropTask({ store, bus, tasks: { kill } }, id);
+    expect(asked).toEqual([`${id} /drop`]);
+    expect(dropped.ok ? dropped.value : dropped.error).toContain('checkout removed');
+    expect(existsSync(path)).toBe(false);
   });
 
   it('refuses a /drop of a checkout with uncommitted work, and says why', async () => {

@@ -105,7 +105,7 @@ const rulesText = (o: Facts): readonly string[] => {
 /** The spend and the ceilings ride with the rest (2026-10-01): the prefix tells the model to answer about cost from
  *  the state, and a question about money the filter leaves to the model — "what has this cost", "what's my budget"
  *  — had nothing here to read. What changes every turn — the spend, the clock, the news — goes last, so two turns
- *  share every byte up to it and a cache keeps them (task #445's probe, `aside-input.ts`). */
+ *  share every byte up to it and a cache keeps them (task #445's probe). */
 export const stateText = (o: Facts, front: Front, context?: TabContext | null, news: readonly string[] = []): string =>
   [HEAD, modelText(o, front), modeText(o), fleetText(o).split('\n')[0] ?? '', ceilingsLine(o.fleet().view), ...tabText(context), 'board:', boardText(o.store, { all: false }), ...cards(o), ...rulesText(o), ...notesText(o), ...foldersText(o), ...checkoutText(o), `spent so far: ${costText(o)}`, nowText(), ...newsText(news, o.store)].join('\n');
 

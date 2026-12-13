@@ -1,5 +1,6 @@
 // Copy formatting is removed before the existing key door asks the vendor. Only a whole key or its own environment
-// assignment is accepted: arbitrary text and multiple keys are never searched for a secret to save.
+// assignment is accepted: arbitrary text and multiple keys are never searched for a secret to save. A typed line is
+// searched only to hold it back, and its key kept only on the person's word on a card (`key-in-line.ts`).
 import { err, ok, type Result } from '../core/result.js';
 import { KEYS, type KeySpec } from './keys.js';
 

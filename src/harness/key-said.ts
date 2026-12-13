@@ -10,14 +10,14 @@ const SWITCHES: readonly KeySwitch[] = ['off', 'on'];
 const CANCELLED = new Set(['', NO_CLIENT, UNASKED, WITHDRAWN]);
 const asSwitch = (word: string): KeySwitch | null => SWITCHES.find((s) => s === word) ?? null;
 
-const usage = (): string => `usage: /key · /key <${KEYS.map((k) => k.words[0] ?? k.vendor).join('|')}> pastes one · /key [<vendor>] off|on · /key <vendor> forget`;
+const usage = (): string => `usage: /key · /key <${KEYS.map((k) => k.words[0] ?? k.vendor).join('|')}> opens a hidden box for the key, never typed on the line · /key [<vendor>] off|on · /key <vendor> forget`;
 
 const rowSaid = (row: KeyRow, spec: KeySpec): string => {
   const word = spec.words[0] ?? spec.vendor;
-  if (row.state === 'none') return `${row.name}: none — /key ${word} pastes one, checked and kept sealed · make one at ${spec.make}`;
+  if (row.state === 'none') return `${row.name}: none — /key ${word} opens a hidden box for one, checked and kept sealed · make one at ${spec.make}`;
   const from = row.source === 'env' ? `your shell's ${spec.env}` : 'sealed in Briefy';
   if (row.state === 'off') return `${row.name}: off (${from}) — every role on it is on your plan · /key ${word} on brings them back`;
-  if (row.refused === true) return `${row.name}: on (${from}) — but its vendor refused it at the last check: /key ${word} pastes a new one, made at ${spec.make}`;
+  if (row.refused === true) return `${row.name}: on (${from}) — but its vendor refused it at the last check: /key ${word} opens a hidden box for a new one, made at ${spec.make}`;
   return `${row.name}: on (${from}) — its models are the api key rows in /model · /key ${word} off puts every role on it back on your plan${row.source === 'sealed' ? ` · /key ${word} forget deletes it` : ''}`;
 };
 
@@ -35,7 +35,7 @@ const turned = async (door: KeyDoor, specs: readonly KeySpec[], to: KeySwitch): 
 
 /** The chat, as `/key` reaches it: its models, and the move to one (`front.ts`). */
 type Chat = { readonly list: () => readonly { readonly id: string; readonly model: string; readonly short: string; readonly selected: boolean }[]; readonly select: (id: string) => Promise<Result<string, string>> };
-type KeyOptions = { readonly asker: Pick<Asker, 'ask'>; readonly front?: Chat; /** The row this repo chose for its chat beside the installed CLIs, or undefined: with own calls off, or none chosen. */ readonly chosen?: () => string | undefined };
+type KeyOptions = { readonly asker: Pick<Asker, 'ask'>; readonly front?: Chat; /** The row this repo chose for its chat beside the installed CLIs, or undefined: none chosen. */ readonly chosen?: () => string | undefined };
 
 /** The one question after a key works (task row 125; the owner: "its user's choice when to use api or max plan"): your answer
  *  is the move, and no answer moves nothing. */

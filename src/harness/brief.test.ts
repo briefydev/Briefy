@@ -526,7 +526,9 @@ describe('buildBrief', () => {
     const rule = 'Logins, keys, tokens and the keychain are never visible inside the jail: never probe for one, not even to see whether it exists.';
     const habits = ['passes when its file runs alone', 'never rerun the whole suite for it', 'Before asking anyone, look', 'gets run: run it once and quote the tail of its output', 'Reject padding: no `expect(true)`'];
     const green = 'commits your changes when you report';
-    const once = ['while fixing, run only your touched files’ tests, the typecheck and lint', 'never the whole suite, a gate or an eval your task does not name', 'verifier is the one full pass on your commit', 'a check passed on that exact tree is never run again'];
+    // Briefy guesses no check: every committer is asked, in the same bytes, to declare one where none proves its change.
+    const declare = 'Briefy runs exactly the checks .briefy.json declares at your base. Where none proves this change, add one to its "checks" as {"name","run"} (for a test runner that takes files, also "scoped" with {tests}), in a form that never changes files, and run it once. Never change or remove a check already there.';
+    const once = ['while fixing, run only your touched files’ tests, the typecheck and lint', 'never the whole suite, a gate or an eval your task does not name', 'verifier is the one full pass on your commit', 'a check passed on that exact tree is never run again', declare];
     const reviewed = 'Briefy already ran its checks on this tree: never run them again; run one test only to prove a finding.';
     const store = seedStore([]);
     for (const on of [false, true]) {
@@ -767,7 +769,7 @@ describe('the owner’s word above the brief', () => {
     said(store, { type: 'task.created', taskId: '281', brief: row.value.brief, owner: 'make a short from these for the opening day', compiled: null, seq: 1, at: row.value.at, repo: '/r' });
     const brief = buildBrief(store, { line: 'Cut a 30 second Short titled "Opening day"\nDone when: the title reads "Opening day"', taskId: '281', repo: '/r' }).text;
     const above = brief.slice(brief.indexOf(`## ${OWNERS_SEGMENT}`), brief.indexOf('## task')).split('\n');
-    expect(above.slice(0, 4)).toEqual([`## ${OWNERS_SEGMENT}`, OWNERS_PRECEDENCE, 'When this task was filed, you typed:', 'make a short from these for the opening day']);
+    expect(above.slice(0, 4)).toEqual([`## ${OWNERS_SEGMENT}`, OWNERS_PRECEDENCE, 'When this task was filed, the owner typed this to Briefy’s chat:', 'make a short from these for the opening day']);
     expect(above[4]).toContain('Where the task goes against the line, the line wins.');
   });
 

@@ -70,8 +70,6 @@ export type FrontOptions = {
   /** `/model add` (D18): an OpenAI-compatible server of the developer's own, written to the config and asked
    *  for its models now — what it listed, or why it is written and not listed. */
   readonly addEndpoint: (e: ConfiguredEndpoint) => Promise<Result<readonly string[], string>>;
-  /** A line the model is about to read: the page it names loaded ahead in the front's tab (`browser/ahead.ts`). */
-  readonly ahead?: (line: string) => void;
   /** Your own API keys (`/key`, task row 109): kept, switched and forgotten by the daemon — absent on a boot that holds none. */
   readonly keys?: KeyDoor;
   /** The folder growing into a repo under this front, where it can (`boot.ts grow`): a filing that raised the git card

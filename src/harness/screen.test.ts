@@ -54,7 +54,7 @@ describe('a worker’s scrollback, across a resize', () => {
 
 describe('a resize', () => {
   // A client tells a terminal its pane until the terminal says it is so (`resize-effect.ts`), so it may ask twice; a
-  // resize to its own size would still end the frame its program was drawing (`vt-state.ts resize`).
+  // resize to its own size would still end the frame its program was drawing (`core/vt.ts resize`).
   it('to the size the terminal already has does nothing; another size goes through', () => {
     const asked: { readonly cols: number; readonly rows: number }[] = [];
     const screen = { ...localScreen(screenOf([])), resize: (size: { readonly cols: number; readonly rows: number }): boolean => { asked.push(size); return true; } };

@@ -120,7 +120,7 @@ const boxed = (o: { readonly title: string; readonly note?: string; readonly cel
  *  their own screens' (`keysFooter`), so no legend is added here — one was, and `/checks` said `esc back` twice
  *  (drive row 14); the title is the one thing a dialog needs that
  *  a page does not, because a page has a name in its own first row. */
-const TITLE: Readonly<Record<string, string>> = { why: 'why', report: 'report', memory: 'memory', checks: 'checks' };
+const TITLE: Readonly<Record<string, string>> = { why: 'why', report: 'report', memory: 'memory' };
 
 const titleOf = (v: Viewed): string => (v.kind === 'gate' ? `#${v.gate.id} · the gate refused` : v.kind === 'report' ? `report · ${workLabel(v.report.id)}` : (TITLE[v.kind] ?? v.kind));
 
@@ -128,7 +128,7 @@ const rowsModal = (v: Viewed, wide: number): Modal => {
   const width = Math.max(1, wide - ABOUT_INDENT);
   // The screen's footer is drawn by the dialog itself so actions stay visible while the content scrolls.
   const keys = keysOf(v);
-  const withoutKeys = v.kind === 'report' ? { ...v, report: { ...v.report, keys: [] } } : v.kind === 'memory' ? { ...v, memory: { ...v.memory, keys: [] } } : v.kind === 'checks' ? { ...v, checks: { ...v.checks, keys: [] } } : v.kind === 'why' ? { ...v, why: { ...v.why, keys: [] } } : v.kind === 'gate' ? { ...v, gate: { ...v.gate, keys: [] } } : v;
+  const withoutKeys = v.kind === 'report' ? { ...v, report: { ...v.report, keys: [] } } : v.kind === 'memory' ? { ...v, memory: { ...v.memory, keys: [] } } : v.kind === 'why' ? { ...v, why: { ...v.why, keys: [] } } : v.kind === 'gate' ? { ...v, gate: { ...v.gate, keys: [] } } : v;
   const rows = screenOfView(withoutKeys, width).rows;
   const walk = walkOf(withoutKeys, width);
   const wrapped = rows.flatMap((r, i) => wrapRuns(r.cells, width).map((cells) => ({ cells, pick: walk[i] ?? null })));

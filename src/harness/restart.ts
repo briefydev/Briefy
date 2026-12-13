@@ -24,9 +24,8 @@ import { fenceIn, THIS_FENCE, type Fence } from '../workers/owned.js';
 import { taskIn, taskRows, type Store, type TaskPatch, type TaskRow } from '../memory/store.js';
 import { pausedOutcome, requeue } from './legs.js';
 import { notResumed, shutFor } from './goal-waits.js';
-import { pausedAtRestart, type Pause } from './park.js';
+import type { Pause } from './park.js';
 import { quotaWaiting, windowUntil } from './quota.js';
-import type { Profile } from './modes.js';
 import { attempt, err, type Result } from '../core/result.js';
 import { RESTARTED } from './ask.js';
 import { decisionsLeft, leftWhy } from './cards-left.js';
@@ -45,8 +44,8 @@ import { filedReview, ownsWork, rowsAtBoot, taskOwnership } from './work-owner.j
 const repair = ({ store, bus }: { readonly store: Store; readonly bus: EventBus }, r: TaskRow, patch: TaskPatch, event: Parameters<EventBus['emit']>[0]): boolean =>
   rowSaved(bus, r.id, store.writeRowEvent({ kind: 'task', id: r.id, expectedState: r.state, patch }, { ...event, at: Date.now(), repo: r.repo ?? '' }, bus.inject));
 
-/** A pause the leash had already taken lands as the leash's; any other task was only interrupted (p15-park residual d). */
-const interrupted = (r: TaskRow): Pause => heldForUpdate(r) ? { why: FOR_AN_UPDATE, lift: resumeLift(r.id) } : pausedAtRestart(r) ?? ((r.ownerToken ?? '') !== '' ? claimPause(r.id) : { why: BY_A_RESTART, lift: resumeLift(r.id) });
+/** A task held for an update keeps that hold; any other task was only interrupted. */
+const interrupted = (r: TaskRow): Pause => heldForUpdate(r) ? { why: FOR_AN_UPDATE, lift: resumeLift(r.id) } : (r.ownerToken ?? '') !== '' ? claimPause(r.id) : { why: BY_A_RESTART, lift: resumeLift(r.id) };
 
 /** Filed by a line typed before the folder had a repo: what it forks from never existed, so the line is asked
  *  for again rather than resumed. */
@@ -230,8 +229,8 @@ const inQueueOrder = (store: Store, rows: TaskRow[]): readonly TaskRow[] => {
  *  `reread`: the reviews the last daemon left unfinished, taken up again (`review-owed.ts leftReviews`).
  *  `refiled`: the reviews filed and never started (`filedReview`). */
 type Restarted = { readonly cut: readonly string[]; readonly queued: readonly TaskRow[]; readonly reread?: readonly RecoveryRequest[]; readonly refiled?: readonly string[] };
-/** A task the restart cut short is paused and said so, and true where only the restart paused it — all but a room,
- *  which is not paused (`rooms.ts revive`). A listed row is live: whose pause it was is read before the pause is written. */
+/** A task the restart cut short is paused and said so, and true where that pause was written — all but a room,
+ *  which is not paused (`rooms.ts revive`). */
 const cutShort = (store: Store, bus: EventBus, r: TaskRow, left: readonly string[]): boolean => {
   // Restore the handoff's pause before goals and reviews read it. It is update recovery on every dial,
   // retaining its exact summary, never an ordinary stranded row or a crash-only full-auto restart.
@@ -240,7 +239,7 @@ const cutShort = (store: Store, bus: EventBus, r: TaskRow, left: readonly string
     return false;
   }
   if (!wasRunning(r) || r.room !== '') return false;
-  const own = pausedAtRestart(r) === null; return paused(store, bus, r, left) && own;
+  return paused(store, bus, r, left);
 };
 
 const repairIdle = (o: { readonly store: Store; readonly bus: EventBus; readonly onPerson: ReadonlySet<string | undefined>; readonly left: readonly string[] }, row: TaskRow): boolean => {
@@ -276,7 +275,7 @@ const reportUnknownStates = (store: Store, bus: EventBus, repo: string, rows: re
   const prs = store.prsOf(repo);
   if (prs.ok) for (const row of prs.value) report('pr', row.workId, row.state);
 }; const userStopped = (row: TaskRow | null | undefined): boolean => (row?.stopReason ?? '') !== '';
-/** What the boot found, and the tasks a restart only interrupted — not the leash's pauses — which are what may go on
+/** What the boot found, and the tasks a restart only interrupted, which are what may go on
  *  by themselves (`boot.ts`, on the one dial on which Briefy acts unasked). */
 export const afterRestart = (store: Store, bus: EventBus, repo: string, pool: Pool | undefined): Restarted => {
   const reread = leftReviews(store, bus);
@@ -304,9 +303,9 @@ export const afterRestart = (store: Store, bus: EventBus, repo: string, pool: Po
 const quotaDue = (store: Store, r: TaskRow): number => (quotaWaiting(r.lastAction) ? windowUntil(store, r.id) : 0);
 
 /** **Crash-only** (the owner, 2026-09-26: "dependable above all"): the work a restart only interrupted goes on by
- *  itself where the owner took full-auto — a daemon updated or killed mid-goal left every task paused for a `/resume`
- *  nobody was there to type. The leash's own pauses are not in `cut`, and every other dial waits for the owner. */
-type GoOn = { readonly store: Store; readonly bus: EventBus; readonly dial: () => Profile; readonly resume: (taskId: string) => Promise<unknown>; readonly queue?: (taskId: string, rank: Rank | undefined) => Promise<unknown>; readonly updated: readonly string[]; review?(request: RecoveryRequest): unknown; readonly refile?: (taskId: string) => unknown; readonly again?: () => void; readonly restoreHolds?: () => void };
+ *  itself, once, on every dial, as an update's does — a daemon updated or killed mid-goal left every task paused for a
+ *  `/resume` nobody was there to type. */
+type GoOn = { readonly store: Store; readonly bus: EventBus; readonly resume: (taskId: string) => Promise<unknown>; readonly queue?: (taskId: string, rank: Rank | undefined) => Promise<unknown>; readonly updated: readonly string[]; review?(request: RecoveryRequest): unknown; readonly refile?: (taskId: string) => unknown; readonly again?: () => void; readonly restoreHolds?: () => void };
 type LegacyGoOn = Omit<GoOn, 'review'> & { readonly review?: (taskId: string) => unknown };
 const recoveryError = (value: unknown): string | null => {
   if (value === null || typeof value !== 'object' || !('ok' in value) || value.ok !== false || !('error' in value)) return null;
@@ -366,7 +365,7 @@ export function goOn(found: Restarted, o: GoOn, now: number = Date.now()): { rea
   }
   const carried = new Set(found.queued.map((r) => r.id));
   wake(found, o, carried);
-  if (o.dial() === 'full-auto') for (const id of found.cut) void o.resume(id);
+  for (const id of found.cut) void o.resume(id);
   return { stop: () => { stopped = true; for (const timer of timers) clearTimeout(timer); timers.clear(); } };
 }
 

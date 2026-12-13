@@ -29,22 +29,12 @@ const CATALOG = JSON.stringify({ models: [{ slug: 'gpt-6-astra', visibility: 'li
 const never = (): Promise<never> => Promise.reject(new Error('not asked'));
 const PROBES: Probes = { pick: () => Promise.resolve(null), session: never, codex: () => Promise.resolve(CATALOG), messagesKey: never, responsesKey: never };
 
-/** A front on the one plan login `NO_AUTH` has, from whatever the catalog file says right now — the boot. */
-const bootedFrom = async (file: string): Promise<Booted> => {
+/** A front on the one plan login `NO_AUTH` has (or `auth`), from whatever the catalog file says right now — the boot. */
+const bootedFrom = async (file: string, auth: AuthStatus = NO_AUTH): Promise<Booted> => {
   await loadDiscovered(file);
-  const booted = await bootFront({ cwd: '/tmp', db: ':memory:', auth: NO_AUTH, preferred: null });
+  const booted = await bootFront({ cwd: '/tmp', db: ':memory:', auth, preferred: null });
   if (!booted.ok) throw new Error(booted.error);
   return booted.value;
-};
-
-/** The rows Briefy's own logins offer (`codex-thread`, an endpoint's) are the off path's: with own calls on, the default
- *  since the owner's decision 1 (2026-11-16), the chat offers only installed CLIs on their own logins, keys never
- *  consulted (`providers/index.ts candidates`; the plan: "keep credentials and authentication with the supported vendor
- *  mechanism"). So these cases say off. */
-const bootedOff = async (file: string): Promise<Booted> => {
-  const booted = await bootedFrom(file);
-  await booted.tasks.setOwnCalls('off');
-  return booted;
 };
 
 describe('discovery around the boot', () => {
@@ -67,7 +57,7 @@ describe('discovery around the boot', () => {
     const ctx = { prefix: '', cwd: '/tmp', tools: [], dispatch: never };
     const preferred = 'codex-native-thread:gpt-6.1-sol';
     let asks = 0;
-    const probes: Probes = { pick: never, session: never, codex: never, messagesKey: never, responsesKey: never, nativeCodex: () => { asks += 1; return Promise.resolve(JSON.stringify({ models: [{ slug: 'gpt-6.1-sol', visibility: 'list', supported_reasoning_levels: [{ effort: 'high' }] }] })); } };
+    const probes: Probes = { pick: () => Promise.resolve(null), session: never, codex: never, messagesKey: never, responsesKey: never, nativeCodex: () => { asks += 1; return Promise.resolve(JSON.stringify({ models: [{ slug: 'gpt-6.1-sol', visibility: 'list', supported_reasoning_levels: [{ effort: 'high' }] }] })); } };
     const heard = recording();
     const load = { auth, probes, bus: heard.bus, log: () => undefined };
     for (let boot = 0; boot < 2; boot += 1) {
@@ -101,30 +91,17 @@ describe('discovery around the boot', () => {
     expect(lines).toEqual(['models: gpt-6-luna is no longer offered · your picks now use gpt-7-luna']);
   });
 
-  it('takes the live machine catalog through direct initialize while any folder has own calls on', async () => {
-    const picks = savedConfig({});
-    const asked: boolean[] = [];
+  it('takes the live machine catalog through direct initialize wherever the CLI is installed', async () => {
+    let asked = 0;
     const probes: Probes = { ...PROBES,
-      pick: (_cli, mode) => Promise.resolve(mode?.ownCalls === true ? '/installed/vendor-cli' : null),
-      session: (_bin, mode) => { asked.push(mode?.ownCalls === true); return Promise.resolve([{ value: 'installed-model', displayName: 'Installed model', description: '' }]); },
+      pick: () => Promise.resolve('/installed/vendor-cli'),
+      session: () => { asked += 1; return Promise.resolve([{ value: 'installed-model', displayName: 'Installed model', description: '' }]); },
     };
     const seen = recording();
-    const refresh = { auth: NOTHING_SIGNED_IN, bus: seen.bus, file: await scratch(), log: () => undefined, picks, probes };
-    const snapshots: ReturnType<typeof catalog>[] = [];
-    // '' stands for a folder that never said, which reads as the default — on since the owner's decision 1 (2026-11-16) —
-    // so it says off here, and only '/second' decides.
-    for (const second of ['on', 'off'] as const) {
-      await picks.save({ ownCalls: { '': 'off', '/first': 'off', '/second': second } });
-      await refreshDiscovered(refresh);
-      snapshots.push(catalog());
-    }
-    expect(asked).toEqual([true]);
-    expect(snapshots.map((snapshot) => Object.values(snapshot.families))).toEqual([[['installed-model']], []]);
-    expect(seen.seen.map((event) => event.type)).toEqual(['models.discovered', 'models.discovered']);
-    // A machine whose folders never said takes the direct path by default.
-    await picks.save({ ownCalls: {} });
-    await refreshDiscovered(refresh);
-    expect(asked).toEqual([true, true]);
+    await refreshDiscovered({ auth: NOTHING_SIGNED_IN, bus: seen.bus, file: await scratch(), log: () => undefined, picks: savedConfig({}), probes });
+    expect(asked).toBe(1);
+    expect(Object.values(catalog().families)).toEqual([['installed-model']]);
+    expect(seen.seen.map((event) => event.type)).toEqual(['models.discovered']);
   });
 
   it('picks that will not save are a line in the log, and the list still lands on the bus (row 63 review)', async () => {
@@ -135,26 +112,6 @@ describe('discovery around the boot', () => {
     await refreshDiscovered({ auth: NO_AUTH, bus: heard.bus, file: await scratch(), log: (l) => lines.push(l), probes: { ...PROBES, codex: () => Promise.resolve(newer) }, picks });
     expect(heard.seen.map((e) => e.type)).toEqual(['models.discovered']);
     expect(lines).toEqual(['models: the moved picks were not saved — read-only home']);
-  });
-
-  it('a front built before the refresh lists the discovered model after it, and the bus says so', async () => {
-    const file = await scratch();
-    const booted = await bootedFrom(file);
-    // On, the default: no installed CLI here, so no row.
-    expect(booted.front.list()).toEqual([]);
-    await booted.tasks.setOwnCalls('off');
-    expect(booted.front.list().map((f) => f.id)).toEqual(['codex-thread:gpt-5.6-luna', 'codex-thread:default']);
-    const { bus, seen } = recording();
-    const logged: string[] = [];
-    await refreshDiscovered({ auth: NO_AUTH, bus, file, log: (l) => logged.push(l), probes: PROBES });
-    // The same front, no restart: the login's own list in its own order, then its default, which it does not name.
-    const after = booted.front.list();
-    expect(after.map((f) => f.id)).toEqual(['codex-thread:gpt-6-astra', 'codex-thread:gpt-5.6-luna', 'codex-thread:default']);
-    expect(after[0]?.priced).toBe(false);
-    expect(seen.map((e) => e.type)).toEqual(['models.discovered']);
-    expect(seen[0]?.type === 'models.discovered' && seen[0].models).toBe(2);
-    expect(logged).toEqual([]);
-    await booted.stop();
   });
 
   it('keeps in the file which vendors refused their key, and clears it when the key answers (2026-12-11)', async () => {
@@ -174,8 +131,8 @@ describe('discovery around the boot', () => {
     await refreshDiscovered({ auth: NO_AUTH, bus: createBus(), file, log: () => undefined, probes: PROBES });
     expect(JSON.parse(await readFile(file, 'utf8'))).toMatchObject({ families: { 'codex-thread': ['gpt-6-astra', 'gpt-5.6-luna'] } });
     setCatalog(EMPTY_CATALOG);
-    const booted = await bootedOff(file);
-    expect(booted.front.list().map((f) => f.id)).toContain('codex-thread:gpt-6-astra');
+    const booted = await bootedFrom(file);
+    expect(catalog().families['codex-thread']).toContain('gpt-6-astra');
     await booted.stop();
   });
 
@@ -199,7 +156,8 @@ describe('discovery around the boot', () => {
 
   it('an endpoint named while the daemon runs is written, asked, and listed on the same front', async () => {
     const file = await scratch();
-    const booted = await bootedOff(file);
+    // Not the scripted login: a scripted boot offers the chat no row of its own.
+    const booted = await bootedFrom(file, NOTHING_SIGNED_IN);
     setCatalog({ at: 'before', families: { 'codex-thread': ['gpt-6-astra'] } });
     let held: Config = DEFAULT_CONFIG;
     const { bus, seen } = recording();
@@ -211,9 +169,8 @@ describe('discovery around the boot', () => {
     expect(held.endpoints).toEqual([{ name: 'box', url: 'http://box:8080/v1', keyEnv: '' }]);
     expect(asked).toEqual(['none http://box:8080/v1']);
     expect(endpointsNow()).toEqual([{ name: 'box', url: 'http://box:8080/v1', key: 'none' }]);
-    // The sign-in's own rows stay; the endpoint's join them; the bus says the list changed; the file has both.
+    // The endpoint's rows join the front; the bus says the list changed; the file keeps the sign-in's rows and its own.
     expect(booted.front.list().map((f) => f.id)).toContain('openai-compat:box:llama-4');
-    expect(booted.front.list().map((f) => f.id)).toContain('codex-thread:gpt-6-astra');
     expect(seen.map((e) => e.type)).toEqual(['models.discovered']);
     expect(JSON.parse(await readFile(file, 'utf8'))).toMatchObject({ families: { 'codex-thread': ['gpt-6-astra'], 'openai-compat:box': ['llama-4'] } });
     // One whose key's variable is not set is written and not listed, and the answer says which variable.
@@ -374,10 +331,10 @@ describe('asked again when the list is read on an old catalog (task row 58: "the
     await onServedFront(async ({ door, booted, said }) => {
       // The chat's rows are the live list's, each an offline stand-in, so no vendor opens for a test.
       vi.spyOn(providers, 'candidates').mockImplementation(() => discovered('codex-thread').map((model) => ({ ...offlineCandidate(), id: `codex-thread:${model}`, model })));
-      expect(await said('/use codex-thread:gpt-6-astra')).toMatch(/^front: /u);
+      expect(await said('/use codex-thread:gpt-6-astra')).toBe('Chat model is now gpt-6-astra');
       expect(booted.front.candidate).toBe('codex-thread:gpt-6-astra');
       expect(door.asks()).toBe(1);
-      expect(await said('/use codex-thread:gpt-9-nova')).toBe('no such front: codex-thread:gpt-9-nova');
+      expect(await said('/use codex-thread:gpt-9-nova')).toBe('No chat model named codex-thread:gpt-9-nova');
       expect(door.asks()).toBe(2);
       await said('/use codex-thread:gpt-9-nova');
       expect(door.asks()).toBe(2);

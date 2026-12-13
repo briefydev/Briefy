@@ -6,6 +6,8 @@ import { route } from './router.js';
 import { slashItems } from '../ui/menu.js';
 
 /** Every name pass 4 cut, `/quit` among them: listed here, so the day one comes back the registry test says so. */
+/** The longest a command's one line may be: a menu row's help column, and the bound the research suggests. */
+const HELP_LINE = 60;
 const GONE = ['/commit', '/stash', '/hunks', '/reject', '/open', '/board', '/grants', '/revoke', '/policy', '/sessions', '/adopt', '/rescan', '/cost', '/quit'];
 
 // 2.1c iii: forty-three commands arriving as one flat list stop helping after the name. The menu draws them in
@@ -50,21 +52,33 @@ describe('the registry is in group order', () => {
   // `/dismiss` came back typed, off the menu, on 2026-10-17 (S155): the chat, `briefy say` and an MCP host have no review pane.
   // `/ledger` joined the menu on 2026-10-18 (Part D of the owner's 2026-10-17 goal): the owner sees and corrects it.
   // `/recheck` joined the menu on 2026-10-18 (S151/S178): a failed goal's own checks run again is a thing to do here.
-  // `/own-calls` came typed, off the menu, on 2026-10-24 (the no-key handoff's step 1): the switch
-  // stays in the settings dialog and as a typed word; its help describes the four jobs it now routes to code rules.
   // `/remove` came typed, off the menu, on 2026-10-28: the row menu's `remove from the crew` for the chat, `briefy say` and
   // an MCP host, which have no row menu (g171 waited on #2348, and only ^A X in the client could take it off the board).
   // `/show` came typed, off the menu, on 2026-11-29: a file or folder of the project in the person's Finder — the chat's
   // jailed shell reaches no app, so its act and a typed line share this one way (`harness/show-file.ts`).
-  it('is seventy-four, of which the menu lists fifty-five', () => {
-    expect(COMMANDS).toHaveLength(74);
-    expect(MENU_COMMANDS).toHaveLength(55);
+  // `/update` came on the menu on 2026-12-11: what the status line's update pill runs — a check now, and where it stands.
+  // `/plan` left on 2026-12-13: Briefy plans nothing itself; the chat lists several pieces as linked tasks on one goal.
+  // `/ledger` went from the menu on 2026-12-13, with the chat's ledger: the conversation is the chat CLI's own.
+  // `/own-calls` left on 2026-12-13: Briefy's own calls always run in workers, code rules and the chat's turn.
+  it('is seventy-two, of which the menu lists fifty-four', () => {
+    expect(COMMANDS).toHaveLength(72);
+    expect(MENU_COMMANDS).toHaveLength(54);
     // …plus `/exit` and `/clear`, which the client answers itself, for the twenty-five the audit kept.
-    expect(COMMANDS.filter((c) => c.menu === false).map((c) => c.name)).toEqual(['/show', '/github', '/use', '/role', '/models', '/pin', '/room', '/remove', '/theme', '/marks', '/context', '/relay', '/chatgpt', '/codex-login', '/own-calls', '/decisions', '/override', '/export', '/dismiss']);
+    expect(COMMANDS.filter((c) => c.menu === false).map((c) => c.name)).toEqual(['/show', '/github', '/use', '/role', '/models', '/pin', '/room', '/remove', '/theme', '/marks', '/context', '/relay', '/chatgpt', '/codex-login', '/decisions', '/override', '/export', '/dismiss']);
     expect(MENU_COMMANDS.map((c) => c.name)).toContain('/drive');
-    // On by default since the owner's decision 1 (2026-11-16); the help says so, and says off is the old way.
-    expect(commandNamed('/own-calls')?.help).toBe('For this project — on by default: Briefy’s plan, reviews and final check run in your agents’ own sessions, and its code rules decide permissions, unanswered worker questions, failed-check recourse and review depth without a model call; unsettled permissions ask you or park; off goes back to Briefy’s own separate calls, kept until that way is removed; no argument says where it stands');
-    expect(commandNamed('/own-calls')?.help).not.toMatch(/experimental|off by default/u);
+    // `/own-calls` is gone (wave 7): Briefy's own calls run in workers and code rules, with no switch.
+    expect(commandNamed('/own-calls')).toBeNull();
+  });
+
+  // 2026-12-12, the owner: professional wording in every flow. A command says what it does in one short line, as
+  // the leading coding CLIs' and gh's lists do; the options and the why are `more`, which `/help <command>` shows under it.
+  it('says every command in one short line, sentence case and no period, and keeps the rest for /help <command>', () => {
+    for (const c of COMMANDS) {
+      expect(c.help, c.name).toMatch(/^[A-Z][^\n]*[^.;:]$/u);
+      expect(c.help.length, c.name).toBeLessThanOrEqual(HELP_LINE);
+    }
+    expect(helpText('merge')).toBe(`usage: /merge <id> — Merge finished work into its target branch\n${commandNamed('/merge')?.more ?? ''}`);
+    expect(helpText('all')).not.toContain('If your checkout has uncommitted changes');
   });
 
   it('offers nothing that was cut, and knows where each one went', () => {
@@ -119,7 +133,7 @@ describe('a name that is not a command', () => {
     expect(route('/hlep')).toEqual({ kind: 'command', rule: 'slash' });
     expect(route('turn off ultracode')).toEqual({ kind: 'command', rule: 'slash' });
     expect(helpText('all').split('\n').length).toBeGreaterThan(MENU_COMMANDS.length);
-    expect(helpText('all')).toContain('/diff <id> — what this work changed on its branch');
+    expect(helpText('all')).toContain('/diff <id> — Show what a task changed on its branch');
     expect(COMMANDS.flatMap((c) => [c.args, c.help]).join('\n')).not.toMatch(/\bgoal\b|\bgN\b/u);
     expect(noSuchCommand('/hlep').split('\n')).toHaveLength(1);
     expect(noSuchCommand('turn off ultracode')).toBe('no such command: turn off ultracode — /help all lists every command');
@@ -194,9 +208,9 @@ describe('short text help', () => {
   it('offers a short entry point and preserves command and group details', () => {
     expect(helpText().split('\n')).toHaveLength(7);
     expect(helpText()).toContain('/help all');
-    for (const command of COMMANDS) expect(helpText(command.name)).toBe(usageOf(command));
+    for (const command of COMMANDS) expect(helpText(command.name)).toBe([usageOf(command), ...(command.more === undefined ? [] : [command.more])].join('\n'));
     expect(helpText('status')).toBe(helpText('/status'));
     for (const group of GROUPS) expect(helpText(group)).toBe(COMMANDS.filter((c) => c.group === group).map(usageOf).join('\n'));
-    expect(helpText('unknown')).toBe('unknown help topic: unknown — use /help or /help all');
+    expect(helpText('unknown')).toBe('No help topic named unknown. /help shows the common commands, and /help all every one.');
   });
 });

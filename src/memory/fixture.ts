@@ -19,7 +19,6 @@ export const seedStore = (seeds: readonly Seed[], path = ':memory:'): Store => {
   return store.value;
 };
 
-/** A task that landed, filed under `id`: what a lesson kept under `task:<id>` needs to be handed (`lesson.ts`). */
 /** A rule the owner typed in a turn, kept: its number, the one `/override` and `/forget` take. */
 export const typedRule = (store: Pick<Store, 'insertMemory'>, text: string): number => {
   const kept = store.insertMemory({ text, kind: 'rule', source: 'turn:t1', provenance: 'user', why: '' });
@@ -27,6 +26,7 @@ export const typedRule = (store: Pick<Store, 'insertMemory'>, text: string): num
   return kept.value;
 };
 
+/** A task that landed, filed under `id`: done, passing, and merged. */
 export const landedTask = (store: Store, id: string): void => {
   const made = store.ensureTask(id, 'an earlier task', 'implement');
   if (!made.ok) throw made.error;

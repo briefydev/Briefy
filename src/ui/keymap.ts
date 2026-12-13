@@ -215,7 +215,7 @@ export type Ui = WheelSet & CommandUi & {
    *  the bar is on, what `/` has typed into its search (null when it is not searching), what is being typed into a row
    *  (null when nothing is) and the daemon's answer to the last one kept, on the row it was typed in (task row 127).
    *  Null when it is closed (§0's modal, §3's `s`). */
-  readonly settings: { readonly tab: number; readonly row: number; readonly search: string | null; readonly input: string | null; readonly said?: SettingsSaid } | null;
+  readonly settings: { readonly tab: number; readonly row: number; readonly search: string | null; readonly input: string | null; readonly said?: SettingsSaid; /** Each choice changed while the dialog is open, by row name — what it was and is: said once, as it closes. */ readonly set?: Readonly<Record<string, { readonly from: string; readonly to: string }>> } | null;
   /** The menu a right click opened on a sidebar row (§3) or a board row (task row 74): where the pointer was, which
    *  row it was on, and what that row is. Nothing else on screen changes while it is up — a box where you clicked. */
   readonly rowMenu: RowMenuAt | null;

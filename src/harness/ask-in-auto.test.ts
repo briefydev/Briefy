@@ -1,36 +1,24 @@
 // The owner, 2026-09-14, on a card that sat blocking task #62 in full-auto: "if i am running in fully auto mode why
 // is it asking me, instead supervisor should take care of what would be the best and should deal with everything".
-// Full-auto — in shadow and live alike — asks nobody: the supervisor answers or assumes, the task goes on at once,
-// and what it decided is a line in the digest, never a card. These drive a real boot, so a reader wired to the dial
+// Full-auto — in shadow and live alike — asks nobody: Briefy's rule answers, the task goes on at once, and what it
+// decided is a line in the digest, never a card. These drive a real boot, so a reader wired to the dial
 // in force rather than the dial as asked for shows up as a card. The seven cases that wait on that boot's worker are
 // onHost: run alone inside the jail they time out on the base too (the owner, 2026-10-22).
+import { describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { mkdtemp, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { WORKER } from '../core/budgets.js';
 import type { Stamped } from '../core/events.js';
-import { ok } from '../core/result.js';
 import { sleep } from '../core/time.js';
 import { mustBoot, NO_AUTH, runOne } from '../evals/scripted.js';
 import { oneStepWorker, quietWorker } from '../evals/kit.js';
 import { tempRepo } from '../workers/fixture.js';
 import { onHost } from '../workers/jail-fixture.js';
 import type { WorkerAdapter, WorkerEvent } from '../workers/adapter.js';
-import { WITHDRAWN } from './ask.js';
 import { digestLines } from './digest.js';
-import { bootHarness, keepRule, OUTSIDE_REQUEST, WRITE_REQUEST } from './fixture.js';
-import type { Rung } from './ladder.js';
-import { DEFAULT_CONFIG, ownCallsKept } from '../core/config.js';
-import { createCompiler } from './spec-expand.js';
-
-/** A supervisor whose spec leaves one thing open, with the assumption it would make. The coverage pass adds nothing. */
-const OPEN = { ask: 'where are the todos stored', assume: 'in localStorage' };
-const questioning: Rung = {
-  name: 'scripted:supervisor',
-  ask: (text) => Promise.resolve(ok(text.includes('diligent engineer') ? '{"accept":[]}' : JSON.stringify({ files: ['index.html'], accept: [], questions: [OPEN] }))),
-};
+import { keepRule, OUTSIDE_REQUEST, WRITE_REQUEST } from './fixture.js';
+import { SUPERVISED } from './answerer.js';
 
 /** How long a wait polls for a card to come up or go: inside the test's own timeout, far short of the ten minutes a
  *  card waits before it parks. A run is never raced against a clock — a loaded runner took longer than five seconds
@@ -40,10 +28,13 @@ const WAIT_MS = 15_000;
 /** Never: a run with no card to watch for is awaited to its end, and one a card holds runs out the test's timeout. */
 const NEVER = new Promise<never>(() => undefined);
 
-/** A worker that asks one question mid-turn and says what it was told. */
+/** A worker that asks one question mid-turn and says what it was told, and holds its turn until `held` settles: one
+ *  carrying on past a card, with something left to do, while the owner reads it. */
 const heard: string[] = [];
+let held: Promise<void> = Promise.resolve();
 const asking: WorkerAdapter = oneStepWorker(async function* ask(o): AsyncGenerator<WorkerEvent> {
   heard.push(await o.onAsk('on a 500 from upstream: retry with backoff or fail fast?', ['retry with backoff', 'fail fast']));
+  await held;
   yield { type: 'tool', id: '', name: 'answered', input: {}, parent: null };
 });
 
@@ -58,15 +49,11 @@ const permissions: WorkerAdapter = oneStepWorker(async function* asks(o): AsyncG
 
 type Dial = 'shadow' | 'live' | 'never ask me' | 'auto-edits' | 'manual';
 
-/** A boot on `dial`, and every card it raises. `worker` is the one that runs: the quiet one on a spec with a question
- *  left open, or the one that asks mid-turn on a spec with none — a spec's assumption the scripted report does not
- *  restate is a verifier refusal, and its lesson card is not this file's subject. */
+/** A boot on `dial`, and every card it raises. `worker` is the one that runs: the quiet one, the one that asks
+ *  mid-turn, or the one with two permissions in flight. */
 const boot = async (dial: Dial, worker: 'quiet' | 'asking' | 'permissions' = 'quiet'): Promise<{ readonly b: Awaited<ReturnType<typeof mustBoot>>; readonly cards: readonly string[]; /** Settles when the first card a task reached comes up. */ readonly raised: Promise<void> }> => {
-  const says = (): Promise<ReturnType<typeof ok<string>>> => Promise.resolve(ok('ANSWER: retry with backoff\nWHY: the upstream is flaky.'));
-  const workers: Record<typeof worker, readonly [WorkerAdapter, readonly Rung[]]> = { quiet: [quietWorker(), [questioning]], asking: [asking, []], permissions: [permissions, []] };
-  const [adapter, supervisor] = workers[worker];
-  // Pre-start cards and the supervisor's own answers are the old way, said off at boot: own calls are on by default since the owner's decision 1 (2026-11-16).
-  const b = await mustBoot({ cwd: await tempRepo(), db: ':memory:', auth: NO_AUTH, workers: 'cold', adapters: [adapter], preferred: null, supervisor, once: says, ownCalls: 'off' });
+  const workers: Record<typeof worker, WorkerAdapter> = { quiet: quietWorker(), asking, permissions };
+  const b = await mustBoot({ cwd: await tempRepo(), db: ':memory:', auth: NO_AUTH, workers: 'cold', adapters: [workers[worker]], preferred: null });
   await b.tasks.setReviewMode('off');
   const cards: string[] = [];
   let up = (): void => undefined;
@@ -110,23 +97,18 @@ const noCardLeft = async (b: Awaited<ReturnType<typeof mustBoot>>): Promise<void
   await b.stop();
 };
 
-const briefOf = (b: Awaited<ReturnType<typeof mustBoot>>, id: string): string => {
-  const rows = b.store.tasks();
-  return rows.ok ? (rows.value.find((t) => t.id === id)?.brief ?? '') : '';
-};
 
 describe('nobody is asked before a task starts, where nobody is asked at all (the owner, 2026-09-14, #62)', () => {
-  onHost.each<Dial>(['shadow', 'live', 'never ask me'])('%s: a line the repo does not settle starts at once on the supervisor’s assumption, with no card', async (dial) => {
+  onHost.each<Dial>(['shadow', 'live', 'never ask me'])('%s: a line the repo does not settle starts at once, with no card', async (dial) => {
     const { b, cards, raised } = await boot(dial);
     const { state, run } = await startsWithin(b, '62', 'build a small todo app', raised);
     expect([state, cards]).toEqual(['started', []]);
-    expect(briefOf(b, '62')).toContain(`${OPEN.ask} — assumed: ${OPEN.assume}`);
     await run;
     await b.stop();
   });
 });
 
-describe('a worker’s question is answered by the supervisor in full-auto, shadow and live alike', () => {
+describe('a worker’s question is answered by Briefy’s rule in full-auto, shadow and live alike', () => {
   onHost.each<Dial>(['shadow', 'live'])('%s: no card, and the worker is told what briefy answered', async (dial) => {
     heard.length = 0;
     const { b, cards, raised } = await boot(dial, 'asking');
@@ -135,17 +117,17 @@ describe('a worker’s question is answered by the supervisor in full-auto, shad
       if (e.type === 'decision.made') decided.push(`${e.answer} · rule “${e.rule}”`);
     });
     expect([await ranWithin(runOne(b, '7', 'retry the upstream call'), raised), cards]).toEqual(['ran', []]);
-    expect(heard[0]).toContain('briefy answered this for you: retry with backoff');
+    expect(heard[0]).toContain(`briefy answered this for you: ${SUPERVISED.text}`);
     // The dial is the reason, not a rule of the owner's: the line names none (`core/events.ts` decision.made).
-    expect(decided).toEqual(['retry with backoff · rule “”']);
+    expect(decided).toEqual([`${SUPERVISED.text} · rule “”`]);
     await b.stop();
   });
 });
 
-// The owner, 2026-09-16, row 11: a plan approved in manual, then the dial moved to full-auto, and "#70 is asking" — the
-// compile's pre-start card — stayed up: "it should adapt". `nobodyAskedFor` was read when the card was raised, so a
-// card already up when the dial got there was nobody's to answer until its own clock assumed, ten minutes on.
-describe('a card already up when the dial reaches full-auto is the supervisor’s (the owner, 2026-09-16, #70)', () => {
+// The owner, 2026-09-16, row 11: a plan approved in manual, then the dial moved to full-auto, and "#70 is asking" stayed
+// up: "it should adapt". `nobodyAskedFor` was read when the card was raised, so a card already up when the dial got
+// there was nobody's to answer until its own clock assumed, ten minutes on.
+describe('a card already up when the dial reaches full-auto is Briefy’s to answer (the owner, 2026-09-16, #70)', () => {
   const MOVED = 'when you moved to full-auto';
 
   /** Everything the boot says from here on: the digest it adds up to, and the cards it took down. */
@@ -163,32 +145,25 @@ describe('a card already up when the dial reaches full-auto is the supervisor’
     return b.asker.pending().find((q) => q.taskId === taskId && q.kind === kind)?.questionId ?? '';
   };
 
-  it('the pre-start card: assumed as the brief says, the task starts, the digest says when, and the dial back down asks nothing', async () => {
-    const { b } = await boot('manual');
-    const { digest, answered } = seenOn(b);
-    const run = runOne(b, '70', 'build a small todo app');
-    const card = await cardUp(b, '70', 'question');
-    b.tasks.setProfile('full-auto');
-    expect(await ranWithin(run)).toBe('ran');
-    expect(answered()).toContain(card);
-    expect(briefOf(b, '70')).toContain(`${OPEN.ask} — assumed: ${OPEN.assume}`);
-    expect(digest().filter((line) => line.includes(MOVED))).toEqual([expect.stringContaining('#70')]);
-    // Back down, nothing is asked again. The one card left is the loop's lesson on the scripted report (a `y` keeps
-    // it), which is on every dial and holds no task — not this file's subject.
-    b.tasks.setProfile('manual');
-    expect(b.asker.pending().map((q) => q.text)).not.toContainEqual(expect.stringContaining('Before task #70'));
-    await b.stop();
-  });
-
-  onHost('a worker’s question: the supervisor answers it as it would have, and says so', async () => {
+  onHost('a worker’s question: Briefy’s rule answers it, and says so', async () => {
     heard.length = 0;
     const { b } = await boot('manual', 'asking');
     const { digest } = seenOn(b);
+    // The worker carries on past its card and is told the answer mid-run, by briefy: its turn holds until then.
+    const toldBy: string[] = [];
+    let release = (): void => undefined;
+    held = new Promise((resolve) => { release = resolve; });
+    b.bus.subscribe((e) => {
+      if (e.type !== 'task.told' || e.taskId !== '7' || e.by !== 'briefy') return;
+      toldBy.push(e.text);
+      release();
+    });
     const run = runOne(b, '7', 'retry the upstream call');
     await cardUp(b, '7', 'question');
     b.tasks.setProfile('full-auto');
     expect(await ranWithin(run)).toBe('ran');
-    expect(heard[0]).toContain('briefy answered this for you: retry with backoff');
+    expect(heard[0]).toMatch(/^The owner is being asked/u);
+    expect(toldBy).toEqual([expect.stringContaining(`briefy answered this for you: ${SUPERVISED.text}`)]);
     expect(digest().filter((line) => line.includes(MOVED))).toEqual([expect.stringContaining('#7 answered')]);
     await noCardLeft(b);
   });
@@ -213,64 +188,7 @@ describe('a card already up when the dial reaches full-auto is the supervisor’
   });
 });
 
-// The owner's screenshot at 04:39: the ten minutes ran out, the task went on and finished, and the card stayed up —
-// "#62 waiting on you" on a task that had already run, restored to every client that attached after.
-describe('a pre-start card the task went on without comes down', () => {
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  /** The compiler over its own store, and — when given — the word every card it raises is closed with. */
-  const compiling = (closedWith?: string): { readonly h: ReturnType<typeof bootHarness>; readonly brief: Promise<string>; readonly asked: Promise<undefined> } => {
-    const h = bootHarness();
-    const asked = Promise.withResolvers<undefined>();
-    h.bus.subscribe((e) => { if (e.type === 'question.asked') asked.resolve(undefined); });
-    if (closedWith !== undefined) h.bus.subscribe((e) => { if (e.type === 'question.asked') setImmediate(() => h.asker.answer(e.questionId, closedWith)); });
-    // The supervisor's own pre-start card is the old way, said off: own calls are on by default since 2026-11-16.
-    const compile = createCompiler({ config: () => ownCallsKept(DEFAULT_CONFIG, '', 'off'), store: h.store, bus: h.bus, repo: '', rungs: () => [questioning], nobodyAsked: () => false, asker: h.asker });
-    return { h, asked: asked.promise, brief: compile({ taskId: '62', line: 'build a small todo app', mode: 'implement', cwd: process.cwd(), base: '' }).then((c) => c.brief) };
-  };
-
-  /** The card up, the way the runner leaves it while the task waits to start. */
-  const raised = async (): Promise<ReturnType<typeof compiling>> => {
-    const c = compiling();
-    // CI on 17 November reached the old one-second polling limit before compilation raised its card.
-    await Promise.race([c.asked, c.brief]);
-    expect(c.h.asker.pending()).toHaveLength(1);
-    return c;
-  };
-
-  /** The task went on without an answer: its brief says what was assumed, and no card is left for anyone. */
-  const wentOn = async (c: ReturnType<typeof compiling>): Promise<void> => {
-    expect(await c.brief).toContain(`${OPEN.ask} — assumed: ${OPEN.assume}`);
-    expect(c.h.asker.pending()).toEqual([]);
-  };
-
-  it('unanswered past the wait: the task starts on the assumption and the card is closed, not left pending', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout'] });
-    const c = await raised();
-    await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs);
-    await wentOn(c);
-    expect(c.h.seen.some((e) => e.type === 'question.answered')).toBe(true);
-  });
-
-  it('taken down under a stopped task, it is nobody’s answer: the brief assumes rather than quoting the withdrawal', async () => {
-    await wentOn(compiling(WITHDRAWN));
-  });
-
-  // R20 review, must-fix: `/kill` on a task still compiling closed its row and left this card up for ten minutes, because
-  // only a stop of a running worker took a task's cards down. The asker's withdraw is asked; the kill is what must ask.
-  it('comes down when the task is killed while it waits to start', async () => {
-    const { b } = await boot('auto-edits');
-    const run = runOne(b, '62', 'build a small todo app');
-    await vi.waitFor(() => {
-      expect(b.asker.pending().map((q) => q.taskId)).toEqual(['62']);
-    }, { timeout: WAIT_MS });
-    expect(b.tasks.kill('62').ok).toBe(true);
-    await run;
-    await noCardLeft(b);
-  });
-
+describe('a card up while the worker starts', () => {
   // R20 review, round 3: a kill while the worker is still starting takes its cards down at once now — here the
   // first-commit card of a repo with no commit — and the lease then fails on that refusal. Nothing announced it, so the
   // row sat `queued · warming a worker` for good. It said so ten minutes later before; it must say killed, now.
@@ -293,11 +211,5 @@ describe('a pre-start card the task went on without comes down', () => {
     }, { timeout: WAIT_MS });
     await run;
     await noCardLeft(b);
-  });
-
-  it('is one a stop takes down: the card names its task', async () => {
-    const c = await raised();
-    expect(c.h.asker.withdraw('62')).toBe(1);
-    await wentOn(c);
   });
 });

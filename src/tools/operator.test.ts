@@ -115,7 +115,7 @@ describe('the board tool (know)', () => {
   });
 
   it('is the first tool the front is handed, before the files', () => {
-    expect(tools().list().map((t) => t.name)).toEqual(['board', 'act', 'git', 'delegate', 'remember', 'recall', 'ask_user', 'read_file', 'search', 'list_files', 'edit_file', 'browser', 'github', 'device', 'shell', 'suggest_next', 'record_ledger']);
+    expect(tools().list().map((t) => t.name)).toEqual(['board', 'act', 'git', 'delegate', 'remember', 'recall', 'ask_user', 'read_file', 'search', 'list_files', 'edit_file', 'browser', 'github', 'device', 'shell']);
   });
 });
 
@@ -175,9 +175,9 @@ describe('the act tool (act)', () => {
     expect(await act.invoke({ verb: 'drop' }, toolCtx())).toEqual({ ok: true, value: 'drop needs a task or goal id — the board lists them' });
   });
 
-  it('reads silently, runs what your line named, drops behind the dial, and opens a PR only on a card', () => {
+  it('reads silently, runs what your line named, and drops or opens a PR only on a card', () => {
     expect(act.permissionOf({ verb: 'report', id: '1' })).toBe('read');
-    expect(act.permissionOf({ verb: 'drop', id: '1' })).toBe('write');
+    expect(act.permissionOf({ verb: 'drop', id: '1' })).toBe('outward');
     expect(act.permissionOf({ verb: 'pr', id: '1' })).toBe('outward');
     // **Every verb that changes something says so** (2026-09-22 row 1). `merge` said `read`, and on the turn the
     // daemon wakes the front with there is no line to have asked for it — four files landed on a developer's

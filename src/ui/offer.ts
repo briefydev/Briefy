@@ -61,10 +61,9 @@ const ABOUT_WORK: ReadonlySet<string> = new Set(['chat', 'event']);
 
 /** Whether this exchange may fall back to the selection at all. The fallback is right for `how is it going` →
  *  `still going` — the reply is about the selected task and simply does not spell its number. It is wrong for
- *  everything the router already knows is not work, and all three of those drew `↳ Merge? [m] · Diff [d]` under
- *  an answer that had nothing to do with the task: `/models` and `/budget` are a **command's** own output, and a
- *  mashed line is **unknown** — the front refusing a line it cannot act on. A `memory` line records a
- *  preference and a `task` line files new work, so neither is about the row you had selected either.
+ *  everything the router already knows is not work: `/models` and `/budget` drew `↳ Merge? [m] · Diff [d]` under
+ *  a **command's** own output, which had nothing to do with the task. A `memory` line records a preference and a
+ *  `task` line files new work, so neither is about the row you had selected either.
  *
  *  The router is asked rather than second-guessed: what a line *is* has one owner (`core/router.ts`, R7), the
  *  same one the verifier asks of a task's brief. An empty `said` — a reply with nothing before it — routes to
@@ -123,7 +122,7 @@ export const forTask = (id: string, row: OfferInput['tasks'][number]): readonly 
   // Nor is work merged that lands elsewhere — a plan, a review (`board-waits.ts landsElsewhere`, the board's own rule) —
   // or work whose review is still out (the first-time walk, 2026-11-28: `Merge into main` stood under a review running).
   if (row.state === 'done') return merges(row) ? [...publishOf(id, row), { key: 'm', label: row.landsOn === undefined || row.landsOn === '' ? 'Merge?' : `Merge into ${row.landsOn}?`, line: `/merge ${id}` }, ...diff] : diff;
-  // `state === 'paused'` is the task itself stopped — a restart's rows, and a pause the leash took — and carries on
+  // `state === 'paused'` is the task itself stopped — a restart's rows, and a pause you took — and carries on
   // with the same line as a failed one (the drive's row 3).
   if (row.state === 'failed' || row.state === 'paused') return resumeOf(id, row, diff);
   // **Work that is going asks you nothing** (the owner, 2026-11-11: a task just started stood under `Pause #1?` with

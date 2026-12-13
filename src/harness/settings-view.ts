@@ -9,9 +9,9 @@
 //
 // **Never a secret** (the security floor): a door is `connected` because a token is kept for it (`hasDoor`, which does
 // not open it), a login is its site's name, and a relay is `set up` — no token, key or password crosses this line.
-import { heldConfig } from '../core/config.js';
+import { heldConfig, publishingIn, unreadFields } from '../core/config.js';
 import { paths } from '../core/paths.js';
-import { repoKey } from '../core/same-path.js';
+import { folderKey, repoKey } from '../core/same-path.js';
 import { marksOf } from '../core/theme.js';
 import type { SettingsView } from '../core/rpc.js';
 import type { SecretStore } from '../memory/store-secrets.js';
@@ -36,7 +36,7 @@ export type ViewDeps = {
   /** The folder the attachment stands for: what the per-folder fields are keyed by, as their writers key them. */
   readonly cwd: string;
   readonly store: Pick<SecretStore, 'hasDoor' | 'loginOrigins'> & Pick<Store, 'byKind'>;
-  readonly tasks: Pick<TaskControls, 'effort' | 'reviewMode' | 'testsMode' | 'suggestMode' | 'ownCalls' | 'roomClis'>;
+  readonly tasks: Pick<TaskControls, 'effort' | 'reviewMode' | 'testsMode' | 'suggestMode' | 'roomClis'>;
   readonly fleet: () => FleetStatus;
   /** The repo the attachment serves, '' for a folder git has never seen: where a rule can be kept for this folder alone. */
   readonly repo?: string;
@@ -71,8 +71,7 @@ export const readSettings = async (d: ViewDeps): Promise<SettingsView> => {
     review: d.tasks.reviewMode(),
     tests: d.tasks.testsMode(),
     suggest: d.tasks.suggestMode(),
-    prReviews: config.prReviews.includes(folder),
-    ownCallsInWorkers: d.tasks.ownCalls(),
+    prReviews: config.prReviews.includes(folder), publishing: publishingIn(config, folderKey(d.cwd, d.repo ?? '')) ?? 'ask',
     planChat: config.planChat,
     fast: config.fastMode,
     marks: marksOf(config.marks),
@@ -82,7 +81,7 @@ export const readSettings = async (d: ViewDeps): Promise<SettingsView> => {
     eye: config.eye.local,
     linear: { connected: d.store.hasDoor(LINEAR_DOOR), team: config.linearTeams[folder] ?? '' },
     slack: { connected: d.store.hasDoor(SLACK_BOT), paired: config.slack.user !== '' },
-    relay: config.relay.url !== '',
+    relay: config.relay.url !== '', off: config.off,
     context: config.context.map((c) => c.name),
     endpoints: config.endpoints.map((e) => e.name),
     logins: [...d.store.loginOrigins()],
@@ -92,6 +91,6 @@ export const readSettings = async (d: ViewDeps): Promise<SettingsView> => {
     keys: [...keyRows()],
     rules: rulesOf(preferencesFor(d.store, d.repo ?? ''), d.repo),
     drives: ((await d.tasks.roomClis?.()) ?? []).map((c) => ({ name: c.name ?? c.id, login: c.login ?? 'ready', ...(c.signIn?.plan === undefined ? {} : { plan: c.signIn.plan }) })),
-    about: { version: runningVersion() ?? '', build: buildStamp(), bootAt: BOOT_AT, home: paths.home, jail: jailWord(), latest: config.update.latest, checkedAt: config.update.checkedAt, checks: config.update.check },
+    about: { version: runningVersion() ?? '', build: buildStamp(), bootAt: BOOT_AT, home: paths.home, jail: jailWord(), latest: config.update.latest, checkedAt: config.update.checkedAt, checks: config.update.check, auto: config.update.auto, skipped: [...unreadFields(config)] },
   };
 };

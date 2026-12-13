@@ -160,7 +160,7 @@ const keptFor = <T>(by: Readonly<Record<string, T>>, from: string, to: string): 
  *  cockpit's edges. Not the folder's ties outside — a Linear team, PR reviews, a schedule — which would act twice. Built
  *  from the durable config when its turn comes (`ConfigPatch`), so a dial moved a moment before is the one carried. */
 export const carriedFrom = (from: string, to: string) => (now: Config): Partial<Config> => ({
-  dials: keptFor(now.dials, from, to), efforts: keptFor(now.efforts, from, to), workerModels: keptFor(now.workerModels, from, to), ownCalls: keptFor(now.ownCalls, from, to),
+  dials: keptFor(now.dials, from, to), efforts: keptFor(now.efforts, from, to), workerModels: keptFor(now.workerModels, from, to),
   roles: keptFor(now.roles, from, to), pins: keptFor(now.pins, from, to), sizes: keptFor(now.sizes, from, to),
   fullAuto: now.fullAuto.includes(from) ? [...new Set([...now.fullAuto, to])] : now.fullAuto.filter((at) => at !== to),
 });

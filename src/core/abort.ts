@@ -5,7 +5,6 @@ type Cancellation = { readonly signal: AbortSignal; readonly pending: Set<Promis
 const current = new AsyncLocalStorage<Cancellation>();
 
 export const cancellationSignal = (): AbortSignal | undefined => current.getStore()?.signal;
-export const checkCancellation = (): void => { current.getStore()?.signal.throwIfAborted(); };
 
 /** **Work that a stop of its own reaches** (a chat turn's filing, `harness/front.ts`): under it, `cancellationSignal()` is
  *  that stop, so a card raised inside — the ⚠ git card, the size card — comes down with it. The I/O stays tracked by the

@@ -15,8 +15,8 @@ import { err, ok } from '../core/result.js';
 import { tellSession } from './tell-card.js';
 import { givenBack, reclaimSpent } from './reclaim.js';
 import { reviewOnRecord } from './findings.js';
+import { executedReviewCheck } from './review-fixture.js';
 import { taskRows, type TaskRow } from '../memory/store.js';
-import type { BootOptions } from './boot.js';
 import * as verification from './verify.js';
 import * as throwProbe from './throw-probe.js';
 import * as progress from './progress.js';
@@ -75,10 +75,10 @@ const feedbackWorker = (fails = false, changed = false, refuses = false, bad?: B
   return { inputs, adapter: { capability: FEEDBACK, spawn } };
 };
 
-const feedbackHarness = async (name: string, at: { readonly fails?: boolean; readonly changed?: boolean; readonly refuses?: boolean; readonly bad?: BadFeedback; readonly reviewer?: WorkerAdapter } & Pick<BootOptions, 'ownCalls'> = {}) => {
+const feedbackHarness = async (name: string, at: { readonly fails?: boolean; readonly changed?: boolean; readonly refuses?: boolean; readonly bad?: BadFeedback; readonly reviewer?: WorkerAdapter } = {}) => {
   const cwd = await fixtureRepo({ '.briefy.json': JSON.stringify({ checks: [] }) }, name);
   const worker = feedbackWorker(at.fails, at.changed, at.refuses, at.bad);
-  const { b, seen } = await observeMany([worker.adapter, ...(at.reviewer === undefined ? [] : [at.reviewer])], cwd, at.ownCalls === undefined ? {} : { ownCalls: at.ownCalls });
+  const { b, seen } = await observeMany([worker.adapter, ...(at.reviewer === undefined ? [] : [at.reviewer])], cwd);
   const runner = b.runner;
   if (runner === null) { await b.stop(); throw new Error('no runner'); }
   return { ...worker, cwd, b, seen, runner };
@@ -231,6 +231,8 @@ it.each([
 ] as const)('returns a must-fix review to the task’s session, recovering from its checkpoint if reopening fails ($delivery, changed: $changed)', async ({ delivery, changed, diff, sessions }) => {
   const releaseReview = Promise.withResolvers<undefined>();
   const releaseFeedback = Promise.withResolvers<undefined>();
+  // A must-fix goes back for its one round only with a check (`round-check.ts`): this one passes once WORK.md is right.
+  const check = executedReviewCheck("assert.equal(require('node:fs').readFileSync(require.resolve('../WORK.md'), 'utf8').trim(), '1 + 1 = 2');");
   const reviews: SpawnOptions[] = [];
   let calls = 0;
   const reviewer: WorkerAdapter = {
@@ -240,14 +242,11 @@ it.each([
         reviews.push(o);
         const first = calls++ === 0;
         await releaseReview.promise;
-        yield { type: 'output', output: emptyReport({ summary: 'reviewed arithmetic', confidence: 1, findings: first ? [{ path: 'WORK.md', line: 1, severity: 'must-fix', claim: 'fix arithmetic' }] : [] }) };
+        yield { type: 'output', output: emptyReport({ summary: 'reviewed arithmetic', confidence: 1, findings: first ? [{ path: 'WORK.md', line: 1, severity: 'must-fix', claim: 'fix arithmetic', check: check.check }] : [] }) };
       });
     },
   };
-  // The old way, said off at boot: one review row a round, its flight landed before it speaks, and a must-fix proved by
-  // no worker of its own. With own calls on, the default since the owner's decision 1 (2026-11-16), the review's flight
-  // stays open until its verdict and a must-fix is proved by a worker task first (`review.ts`), so these counts differ.
-  const { inputs, b, seen, runner, cwd } = await feedbackHarness('review-feedback', { changed, refuses: delivery === 'reopen-failed', reviewer, ownCalls: 'off' });
+  const { inputs, b, seen, runner, cwd } = await feedbackHarness('review-feedback', { changed, refuses: delivery === 'reopen-failed', reviewer });
   const started: string[] = [];
   const completed: TaskRow[] = [];
   const unsubscribe = b.bus.subscribe((e) => {
@@ -261,8 +260,11 @@ it.each([
   // its filing): the copy is taken once its flight has landed and every review it filed has started, so only the
   // give-back and the sweep below can write the row between the two copies (2026-11-16, the row moved under them).
   const reviewSettled = (id: string): boolean => !b.tasks.reviewing(id) && taskRows(b.store).filter((r) => r.reviewOf === id).every((r) => started.includes(r.id));
+  // A small change's review is one reviewer job held inside the review (`review.ts oneCall`): its flight lands only with
+  // the verdict, so the copy is taken while that job is held — started, and the review's price said on the row.
+  const reviewHeld = (id: string): boolean => b.tasks.reviewing(id) && reviews.length === 1 && started.length === 1 && seen.some((e) => e.type === 'review.priced' && e.taskId === id);
   const retained = async (original: CompletedFeedback): Promise<void> => {
-    expect(await until(() => reviewSettled(original.id), 10_000)).toBe(true);
+    expect(await until(() => reviewHeld(original.id), 10_000)).toBe(true);
     const before = feedbackCompletion(board(b.store, original.id));
     expect(await givenBack(b.store, cwd, { recycle }, original.id)).toBeNull();
     expect(await reclaimSpent(b.store, cwd)).toEqual({ swept: 0, kept: 0, checkouts: [] });
@@ -275,12 +277,12 @@ it.each([
   };
   /** Once the review has spoken, the checkout is not held for it any more (`reclaim.ts awaitsFeedback`, #257, decision
    *  22): the review loop gives it back after a clean verdict or word that none comes, the next give-back after a delivery
-   *  that failed. The row keeps its branch, brief and finished state. */
-  const released = async (original: CompletedFeedback): Promise<void> => {
+   *  that failed. The row keeps its branch, brief and finished state — merged where the round's note let the work go on. */
+  const released = async (original: CompletedFeedback, state: 'done' | 'merged' = 'done'): Promise<void> => {
     expect(await until(() => reviewSettled(original.id), 10_000)).toBe(true);
     await givenBack(b.store, cwd, { recycle }, original.id);
     expect(await until(() => (board(b.store, original.id)?.worktree ?? '') === '', 10_000)).toBe(true);
-    expect(plainRow(board(b.store, original.id))).toMatchObject({ id: original.id, branch: original.branch, brief: original.brief, state: 'done' });
+    expect(plainRow(board(b.store, original.id))).toMatchObject({ id: original.id, branch: original.branch, brief: original.brief, state });
   };
   /** Nothing to read: no reviewer is bought, the ending is said, and the checkout goes back with it. The review says
    *  its own note; then, on full-auto — where a folder nobody dialled is (`shadow.ts DEFAULT_PROFILE`, 2026-12-04) — the
@@ -288,7 +290,7 @@ it.each([
   const unread = async (original: CompletedFeedback): Promise<void> => {
     expect(await until(() => !b.tasks.reviewing('1'), 10_000)).toBe(true);
     expect(seen.flatMap((e) => (e.type === 'task.alert' && e.taskId === '1' && e.kind === 'declared' ? [e.detail] : []))).toContain('review: none · no changes to review');
-    expect(board(b.store, '1')?.lastAction).toBe('handed back — nothing more will happen to this on its own · nothing read this: its branch changes no file · /report 1 has the detail · /drop 1 gives its checkout back');
+    expect(board(b.store, '1')?.lastAction).toBe('handed back — nothing more will happen to this on its own · nothing read this: its branch changes no file · /report 1 has the detail · /drop 1 throws it away');
     expect(calls).toBe(0);
     expect(started).toEqual([]);
     expect(reviews).toEqual([]);
@@ -300,8 +302,11 @@ it.each([
   const refused = async (original: CompletedFeedback): Promise<void> => {
     const failure = 'feedback delivery refused';
     expect(await until(() => seen.some((e) => e.type === 'task.alert' && e.detail.includes('feedback could not continue')), 10_000)).toBe(true);
+    // A round that could not start is a note on the work, and the work goes on (`review.ts unstarted`).
+    expect(await until(() => seen.some((e) => e.type === 'task.review-accepted' && e.taskId === '1'), 10_000)).toBe(true);
     const row = board(b.store, '1');
-    expect(row?.review?.blocking).toBe(1);
+    expect(row?.review?.blocking).toBe(0);
+    expect(check.ran).not.toHaveBeenCalled();
     expect(row?.lastAction).toContain(failure);
     expect(seen.flatMap((e) => e.type === 'task.alert' && e.kind === 'no-start' ? [[e.taskId, e.detail]] : []))
       .toContainEqual(['1', expect.stringContaining(failure)]);
@@ -351,7 +356,10 @@ it.each([
       await refused(original);
       return;
     }
-    expect(await until(() => seen.filter((e) => e.type === 'task.reviewed').length === 2, 10_000)).toBe(true);
+    // The round's end: its check run once on the head the round left, and the must-fix a note — no second review.
+    expect(await until(() => seen.some((e) => e.type === 'task.review-accepted' && e.taskId === '1'), 10_000)).toBe(true);
+    expect(check.ran).toHaveBeenCalledTimes(1);
+    expect(seen.flatMap((e) => (e.type === 'task.review-accepted' ? [e.noted] : []))).toEqual(['one fix round done: 1 of 1 must-fix now pass their check · what stands is a note, and the work goes on — /review 1 reads them']);
     const session = sessions.at(-1);
     expect(inputs.map(({ session, cwd: at }) => [session, at])).toEqual(sessions.map((session) => [session, original.worktree]));
     expect(times(inputs.at(-1)?.text ?? '', 'fix arithmetic')).toBe(1);
@@ -360,18 +368,18 @@ it.each([
     expect(seen.flatMap((e) => e.type === 'task.started' && e.taskId === '1' ? [e.taskId] : [])).toEqual(sessions.map(() => '1'));
     const reviewed = board(b.store, '1')?.review;
     expect(reviewed?.blocking).toBe(0);
-    expect(reviewOnRecord(b.store, '1')).toContain('was reviewed and nothing was found');
+    expect(reviewOnRecord(b.store, '1')).toContain('nit WORK.md:1 — not a blocker, as its check passes after the one fix round — fix arithmetic');
     const identity = { id: original.id, worktree: original.worktree, branch: original.branch, brief: original.brief, state: 'done' };
     expect(completed.map((row, index) => feedbackCompletion(row, index === 0 ? 'original-session' : session))).toMatchObject([identity, identity]);
     expect(gitIn(cwd, ['rev-parse', original.branch])).not.toBe(tip);
     expect(reviewed?.upTo).toBe(gitIn(cwd, ['rev-parse', original.branch]));
     await runner.whenIdle('1');
     await Promise.all(started.map((id) => runner.whenIdle(id)));
-    await released(original);
-    expect(started).toHaveLength(2);
-    expect(new Set(started).size).toBe(2);
-    expect(reviews.map((r) => [r.mode, r.resume, r.kept])).toEqual([['review', undefined, undefined], ['review', undefined, undefined]]);
-  } finally { releaseReview.resolve(undefined); releaseFeedback.resolve(undefined); unsubscribe(); await b.stop(); tellSpy.mockRestore(); resumeSpy.mockRestore(); }
+    // The must-fix is a note now, and nothing holds the work: on a folder nobody dialled (full-auto) it lands.
+    await released(original, 'merged');
+    expect(started).toHaveLength(1);
+    expect(reviews.map((r) => [r.mode, r.resume, r.kept])).toEqual([['review', undefined, undefined]]);
+  } finally { releaseReview.resolve(undefined); releaseFeedback.resolve(undefined); unsubscribe(); await b.stop(); tellSpy.mockRestore(); resumeSpy.mockRestore(); check.ran.mockRestore(); }
 });
 
 describe('a tell to a paused task (S46)', () => {

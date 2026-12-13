@@ -27,7 +27,7 @@ import { BAR_COLUMN, countSpans, countsOf, crewEntries, crewHeader, emptyRows, f
  *  such words. This module is the one owner of how each state is spelled, coloured and marked (R7); nothing else
  *  writes these words. */
 /** **`paused` is the ninth** (2026-09-22 drive, row 3): a task whose worker is gone and that carries on when you
- *  type `/resume <id>` — a restart's rows, and a pause the leash took. herdr has no such state either; its rows
+ *  type `/resume <id>` — a restart's rows, and a pause you took. herdr has no such state either; its rows
  *  die with their pane. Until this the sidebar drew those rows off the worker the replay had last said started,
  *  so a repo whose every task a `kill -9` had paused read `working` with a live glyph. */
 /** **`starting` is the tenth** (row 59): a task whose slot is taken and whose spec and worker are being made — 15 s

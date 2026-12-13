@@ -5,7 +5,7 @@ import { workerOfTab } from '../ui/cockpit-tree.js';
 import { taskChoices } from './command-choices.js';
 import { operationFor, previewName, readingCommand, settingsTarget, specFor } from '../ui/command-spec.js';
 import { TABS } from '../ui/settings-rows.js';
-import { barRow, rowsOf, type SettingRow, type SettingsInput } from '../ui/settings-model.js';
+import { barRow, rowsOf, shown, thirdLine, type SettingRow, type SettingsInput } from '../ui/settings-model.js';
 import { SETTINGS_OPEN } from '../ui/settings-keys.js';
 import { unpickable } from '../ui/modal-stack.js';
 import type { Session } from './session.js';
@@ -68,7 +68,7 @@ const open = (s: Session, spec: CommandSpec, changed: () => void, o: { readonly 
 };
 const openSettings = (s: Session, setting: string): void => {
   const tab = TABS.findIndex((t) => rowsOf(t).some((r) => r.id === setting));
-  s.patch({ settings: { ...SETTINGS_OPEN, tab: Math.max(0, tab), row: Math.max(0, rowsOf(TABS[tab]).findIndex((r) => r.id === setting)) }, modalScroll: 0 });
+  s.patch({ settings: { ...SETTINGS_OPEN, tab: Math.max(0, tab), row: Math.max(0, rowsOf(TABS[tab]).filter(shown(settingsIn(s.frame()))).findIndex((r) => r.id === setting)) }, modalScroll: 0 });
 };
 /** The picker only with a model to pick, as `/model` and `rolePicker` open it: an empty one is drawn nowhere and still
  *  holds Esc. Without one the line goes on as typed, to the daemon's own answer, or into the follow-ups while a turn
@@ -78,12 +78,9 @@ const picked = (s: Session, patch: Parameters<Session['patch']>[0]): boolean => 
   s.patch(patch);
   return true;
 };
-/** Why `/role supervisor` opens no picker. With own calls on, the default, there is none to choose for, and the old
- *  sentence named a command that is then refused (`role-command.ts`, 2026-11-28); with them off it follows Briefy's. */
-const noSupervisor = (s: Session): string =>
-  s.state().extra.settings?.ownCallsInWorkers === true
-    ? 'There is no supervisor here: workers and code rules do that work. /role worker and /role reviewer choose their models.'
-    : 'The supervisor follows Briefy’s model. Use /role supervisor <model> to set a separate model.';
+/** Why `/role supervisor` opens no picker: there is none to choose for, and the old sentence named a command that is
+ *  then refused (`role-command.ts`, 2026-11-28). */
+const NO_SUPERVISOR = 'There is no supervisor here: workers and code rules do that work. /role worker and /role reviewer choose their models.';
 const openModel = (s: Session, name: string): boolean => {
   if (name === '/models' || name === '/use') return picked(s, { picking: true, pick: -1, pickFor: 0 });
   const word = /^\/role\s+(\w+)$/u.exec(name)?.[1];
@@ -91,7 +88,7 @@ const openModel = (s: Session, name: string): boolean => {
   if (role === null) return false;
   const index = shownRoles(s.state().extra.settings?.tests).indexOf(role);
   if (index >= 0) return picked(s, { commandForm: null, picking: true, pick: -1, pickFor: index });
-  readText(s, 'Role unavailable', role === 'supervisor' ? noSupervisor(s) : 'The tester is off. Enable tests in /tests before choosing its model.');
+  readText(s, 'Role unavailable', role === 'supervisor' ? NO_SUPERVISOR : 'The tester is off. Enable tests in /tests before choosing its model.');
   return true;
 };
 const partialTask = (s: Session, name: string, changed: () => void): boolean => {
@@ -117,17 +114,22 @@ export const openCommandFlow = (s: Session, line: string, changed: () => void = 
   if (readingCommand(name)) { readCommand(s, name, changed); return true; }
   return false;
 };
+/** `?` on a row: every choice and what it does — the one in force marked, the default said — when a change applies,
+ *  and the edge the three lines under the list leave out. */
 const settingMore = (row: SettingRow, input: SettingsInput): string => {
-  if (row.kind === 'choice') return row.means(row.current(input), input);
-  return row.kind === 'typed' ? row.more : row.more(input);
+  const value = row.kind === 'choice'
+    ? row.choices.map((x) => `${x.word === row.current(input) ? '● ' : '  '}${row.means(x.word, input)}${x.word === row.standard ? ' (default)' : ''}`).join('\n')
+    : row.more(input);
+  return [value, thirdLine(row, input), row.details ?? ''].filter((p) => p !== '').join('\n\n');
 };
 const details = (s: Session): void => {
   const at = s.state().ui.settings;
   if (at === null) return;
-  const row = barRow(TABS, at);
+  const input = settingsIn(s.frame());
+  const row = barRow(TABS, at, input);
   if (row === null) return;
   const message = at.said?.row === row.id ? at.said.text : '';
-  readText(s, `Settings · ${row.name}`, [row.help, settingMore(row, settingsIn(s.frame())), message].filter(Boolean).join('\n\n'));
+  readText(s, `Settings · ${row.name}`, [row.help, settingMore(row, input), message].filter(Boolean).join('\n\n'));
 };
 const readView = (s: Session): void => {
   const view = s.state().ui.screen;

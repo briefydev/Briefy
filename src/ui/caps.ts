@@ -125,3 +125,14 @@ export const capsOf = (env: Env, { tty }: { readonly tty: boolean }): Caps => {
 
 /** One line for `briefy doctor` and the first-run notice: what this terminal will and will not do. */
 export const capsLine = (c: Caps): string => `terminal: ${c.depth} colour · theme ${c.theme} · mouse ${c.mouse ? 'on' : 'off'} · links ${c.links ? 'on' : 'off'} · notifications ${c.notify ? 'on' : 'off'}${c.reader ? ' · screen reader' : ''}${c.ascii ? ' · ascii glyphs' : ''} · images ${c.images} · pointer shapes ${c.pointer ? 'on' : 'asked'}`;
+
+/** Why nothing may move whatever a window's switch says, in words — the developer's word, the screen reader, the ASCII
+ *  locale — or '' where motion is allowed (`engine/motion.ts motionAllowed`; the settings dialog's Animations row). */
+export const motionHeldBy = (env: Env, caps: { readonly reader: boolean; readonly ascii: boolean }): string => {
+  const asked = (env['BRIEFY_REDUCE_MOTION'] ?? '').toLowerCase();
+  // `BRIEFY_MOTION=off` is the same switch by its plainer name (T18 row 1); `/motion` is the same switch live.
+  if ((env['BRIEFY_MOTION'] ?? '').toLowerCase() === 'off') return 'BRIEFY_MOTION=off was set when Briefy started';
+  if (asked === '1' || asked === 'true' || asked === 'on') return 'BRIEFY_REDUCE_MOTION was set when Briefy started';
+  if (caps.reader) return 'screen reader mode is on';
+  return caps.ascii ? 'this terminal shows plain ASCII' : '';
+};

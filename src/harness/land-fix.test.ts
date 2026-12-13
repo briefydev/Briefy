@@ -222,6 +222,18 @@ describe('work already in your landing branch', () => {
     await sweptMerged(r, recording(r.store).bus);
   });
 
+  it.each(['paused', 'failed'] as const)('is merged once in your branch though its row says %s, by the merged event, and left as it was while it is not', async (state) => {
+    const r = await readyTask();
+    const { bus, seen } = recording(r.store);
+    // A task pauses only from a run (the store's own order of states).
+    expect([...(state === 'paused' ? ['queued' as const] : []), state].every((s) => r.store.updateTask(r.id, { state: s }).ok)).toBe(true);
+    expect((await sweptOnto({ store: r.store, bus, repo: r.repo }, '')).ok).toBe(true);
+    expect([board(r.store, r.id)?.state, seen.filter((e) => e.type === 'task.merged')]).toEqual([state, []]);
+    git(r.repo, ['merge', '-q', '--no-ff', '-m', 'merged by the chat', branchOf(r)]);
+    await sweptMerged(r, bus);
+    expect(seen.filter((e) => e.type === 'task.merged')).toMatchObject([{ taskId: r.id, branch: branchOf(r), into: 'main' }]);
+  });
+
   it('is merged when it is asked to merge, never refused as "nothing to merge" and offered again', async () => {
     const r = await readyTask();
     git(r.repo, ['merge', '-q', '--no-ff', '-m', 'merged by hand', branchOf(r)]);
@@ -267,8 +279,9 @@ describe('work already in your landing branch', () => {
     expect(board(r.store, r.id)?.state).toBe('running');
   });
 
-  // #1606/#1607 failed with no commits. Empty history and failed work are separate reasons not to mark a row merged.
-  it.each(['sweep', 'fix'] as const)('marks only done work with commits of its own, for tasks and goals via %s', async (way) => {
+  // #1606/#1607 failed with no commits: empty history is no landing. Wave 5: work in your branch is merged whatever its row
+  // ended as — failed work the chat merged by hand stayed unmerged for good.
+  it.each(['sweep', 'fix'] as const)('marks finished or failed work with commits of its own, for tasks and goals via %s', async (way) => {
     const store = freshStore();
     onTestFinished(() => { store.close(); });
     const bus = createBus();
@@ -334,12 +347,14 @@ describe('work already in your landing branch', () => {
       fixer.stop();
       // The task carried keeps as final what its fix landed: the fix's tip, read once for it (`kept-saved.ts saveFinal`).
       const checked = (ranges: readonly string[]): string[][] => ranges.map((range) => ['rev-list', '--max-count=1', '--topo-order', range]);
-      expect(gitRan()).toEqual([...checked(['work-tip..task/done-empty', 'main-tip..task/done-behind', 'base..task/done-work']), ['rev-parse', 'fix/bring-main-in'], ...checked(['work-tip..goal/done-empty', 'main-tip..goal/done-behind', 'base..goal/done-work'])]);
+      const before = (kind: string): string[] => ['work-tip..X/failed-empty', 'work-tip..X/done-empty', 'main-tip..X/failed-behind', 'main-tip..X/done-behind'].map((range) => range.replace('X', kind));
+      const final = ['rev-parse', 'fix/bring-main-in'];
+      expect(gitRan()).toEqual([...checked([...before('task'), 'base..task/failed-work']), final, ...checked(['base..task/done-work']), final, ...checked([...before('goal'), 'base..goal/failed-work', 'base..goal/done-work'])]);
     });
     for (const read of [store.tasks(), store.goals()]) {
-      expect(read.ok ? read.value.filter((row) => row.branch !== null).map((row) => row.state) : read.error.message).toEqual(['failed', 'done', 'failed', 'done', 'failed', 'merged']);
+      expect(read.ok ? read.value.filter((row) => row.branch !== null).map((row) => row.state) : read.error.message).toEqual(['failed', 'done', 'failed', 'done', 'merged', 'merged']);
     }
-    expect(merged).toEqual([...(way === 'fix' ? ['fix/bring-main-in'] : []), 'task/done-work', 'goal/done-work']);
+    expect(merged).toEqual([...(way === 'fix' ? ['fix/bring-main-in'] : []), 'task/failed-work', 'task/done-work', 'goal/failed-work', 'goal/done-work']);
   });
 });
 

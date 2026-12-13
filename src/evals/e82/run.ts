@@ -27,7 +27,7 @@ const BOARD = [boardRow(TASK, 'done')];
 /** What the daemon answers a fetch with, so a surface that asks for something has something to draw. */
 const ANSWERS: Readonly<Record<string, unknown>> = {
   'task.hunks': { checkout: '/w', hunks: [{ index: 0, file: 'src/a.ts', added: 1, removed: 0, at: 1, lines: ['+const a = 1;'] }], findings: [] },
-  'checks.get': { path: '.briefy.json', source: 'declared', note: 'declared', declared: [{ name: 'test', run: 'npm test' }], detected: [], policy: 'balanced' },
+  'checks.get': { path: '.briefy.json', source: 'declared', note: 'declared', declared: [{ name: 'test', run: 'npm test' }], policy: 'balanced' },
   'grants.list': [],
   'memory.list': [],
 };

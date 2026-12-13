@@ -35,7 +35,7 @@ import type { Installed } from '../browser/chrome-find.js';
 import type { PersonBrowser } from '../browser/default-browser.js';
 import { panelDoor } from './panel.js';
 import { handshake } from '../browser/handshake.js';
-import { forgetAhead } from '../browser/preopened.js';
+import { newLink } from '../browser/link-version.js';
 
 export type BrowserDeps = {
   readonly config: () => Config;
@@ -168,7 +168,7 @@ export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> =>
     stopBeat();
     const gone = live.peer;
     live.peer = null;
-    forgetAhead();
+    newLink();
     live.tabs = 0;
     live.ours = 0;
     gone?.close(CLOSE.normal);
@@ -258,7 +258,7 @@ export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> =>
   const seat = (peer: Peer, tabs: readonly Tab[]): void => {
     const was = live.peer;
     stopBeat();
-    if (was !== peer) forgetAhead();
+    if (was !== peer) newLink();
     live.peer = peer;
     if (was !== null && was !== peer) bench(was);
     const back = away;
@@ -366,7 +366,7 @@ export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> =>
     refresh: say,
     stop: async () => {
       stopBeat();
-      forgetAhead();
+      newLink();
       if (away !== null) clearTimeout(away.timer);
       away = null;
       live.peer?.close(CLOSE.normal);
@@ -387,6 +387,6 @@ export const browserLink = (): BrowserLink | null => running;
 
 export const startBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> => {
   running = await createBrowserLink(d);
-  forgetAhead();
+  newLink();
   return running;
 };

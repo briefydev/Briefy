@@ -15,7 +15,7 @@ describe('a rewrite may add and may never subtract', () => {
     // F-e68 ledger: run.ts + sets/e68.jsonl e68-restored (M16 16.2a).
     // Same compiled owner line, stripped constraints and replaced doneWhen; this case keeps
     // constraint inclusion, nonempty restoration and changed=true, making that eval probe duplicate.
-    const original = compileIntent('delegate: add a health endpoint; do not touch the fixtures; make sure ci is green');
+    const original = compileIntent('delegate: add a health endpoint\nConstraint: do not touch the fixtures\nDone when: ci is green');
     const held = guarded(original, { ...original, constraints: [], doneWhen: ['something else entirely'] });
     expect(held.intent.constraints).toContain('do not touch the fixtures');
     expect(held.restored.length).toBeGreaterThan(0);

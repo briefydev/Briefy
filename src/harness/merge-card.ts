@@ -77,9 +77,27 @@ const consequencesFor = (b: Blocked, paths: readonly string[], kept: readonly st
 const question = (b: Blocked, paths: readonly string[]): string =>
   `${named(paths)} ${paths.length === 1 ? 'is' : 'are'} uncommitted in your checkout, and merging ${b.label} would land on top of ${paths.length === 1 ? 'it' : 'them'} — what should happen to your changes?`;
 
-/** The refusal the unattended path keeps: it names the card, the one way to clear the checkout there is. */
-const dirtyRefusal = (label: string): string =>
-  `your checkout has uncommitted changes, and merging ${label} would land on top of them — run \`/merge\` yourself and the card offers to commit them, set them aside, or leave it`;
+export const ONCE_CLEAN = 'Briefy tries the merge again by itself once your changes are committed or put away';
+/** The refusal the unattended path keeps: what is uncommitted, by name, that it is made again by itself (`watchClean`),
+ *  and the card — the way to clear it now. */
+const dirtyRefusal = (label: string, paths: readonly string[]): string =>
+  `${named(paths)} ${paths.length === 1 ? 'is' : 'are'} uncommitted in your checkout, and merging ${label} would land on top of ${paths.length === 1 ? 'it' : 'them'} — ${ONCE_CLEAN}, or run \`/merge\` yourself and the card offers to commit them, set them aside, or leave it`;
+const CLEAN_EVERY_MS = 15_000;
+export type CleanWatch = { readonly held: (id: string, why: string, retry: () => void) => Promise<void>; readonly tick: () => Promise<void>; readonly stop: () => void };
+/** **A merge your unsaved changes held is made again by itself** (owner, 2026-12-05: Briefy's own care never stalls work).
+ *  Only a refusal naming your changes waits here: your checkout is read every 15 s while one does, and the merge is made
+ *  again once what it shows has changed — it then decides afresh, and never touches your files. */
+export const watchClean = (status: () => Promise<Result<string, string>>, everyMs = CLEAN_EVERY_MS): CleanWatch => {
+  const waiting = new Map<string, { readonly was: string; readonly retry: () => void }>();
+  const read = async (): Promise<string> => { const s = await status(); return s.ok ? s.value : ''; };
+  const tick = async (): Promise<void> => {
+    const now = waiting.size === 0 ? null : await read();
+    for (const [id, w] of now === null ? [] : waiting) if (now === '' || now !== w.was) { waiting.delete(id); w.retry(); }
+  };
+  const timer = setInterval(() => { void tick(); }, everyMs);
+  timer.unref();
+  return { held: async (id, why, retry) => { if (why.includes(ONCE_CLEAN)) waiting.set(id, { was: await read(), retry }); }, tick, stop: () => { clearInterval(timer); waiting.clear(); } };
+};
 
 /** **What the review found, said where the merge is decided** (T57 row 4).
  *
@@ -162,15 +180,15 @@ const writes = (touched: readonly string[], path: string): boolean => {
   return touched.some((t) => t === path || t.startsWith(under));
 };
 
-/** **Untracked, and nothing the merge writes** (S20): why the checkout is in nobody's way, said on the merge's own line.
- *  Your branch moves up to the merge fast-forward (`merge-into.ts landHere`), which leaves a file it does not write where
- *  it was. Null where a path is tracked, the merge writes one, or what it writes cannot be read: the card, as ever. */
+/** **Untracked — or, unattended, any edit — and nothing the merge writes** (S20; full-auto refused on any edit, 2026-12-11):
+ *  your branch moves up fast-forward (`merge-into.ts landHere`), which keeps a file it does not write, and git refuses one
+ *  it would. Null where a person is asked about a tracked path, the merge writes one, or its writes cannot be read. */
 const outOfTheWay = async (b: Blocked, paths: readonly string[]): Promise<string | null> => {
-  if (!paths.every((p) => p.startsWith(UNTRACKED))) return null;
+  if (!paths.every((p) => p.startsWith(UNTRACKED)) && b.asker !== undefined) return null;
   const touched = await b.touched();
   if (!touched.ok || paths.some((p) => writes(touched.value, p.slice(NAME_AT)))) return null;
   const one = paths.length === 1;
-  return `${named(paths)} ${one ? 'is' : 'are'} untracked and the merge writes nothing there, so ${one ? 'it was' : 'they were'} left as ${one ? 'it is' : 'they are'}`;
+  return `${named(paths)} ${one ? 'is' : 'are'} ${paths.every((p) => p.startsWith(UNTRACKED)) ? 'untracked' : 'uncommitted'} and the merge writes nothing there, so ${one ? 'it was' : 'they were'} left as ${one ? 'it is' : 'they are'}`;
 };
 
 /** **A commit takes your changes, not every file lying about** (developer drive, 2026-12-10: "commit" put an untracked
@@ -205,7 +223,7 @@ export const clearForMerge = async (b: Blocked): Promise<Result<Cleared, string>
   if (paths.length === 0) return ok(NOTHING_CLEARED);
   const aside = await outOfTheWay(b, paths);
   if (aside !== null) return ok({ said: aside, stash: null });
-  if (b.asker === undefined) return err(dirtyRefusal(b.label));
+  if (b.asker === undefined) return err(dirtyRefusal(b.label, paths));
   const kept = await untrackedKept(b, paths);
   const answer = await b.asker.ask(question(b, paths), [COMMIT, STASH, CANCEL], { consequences: consequencesFor(b, paths, kept) });
   return answered(b, answer, paths, kept);

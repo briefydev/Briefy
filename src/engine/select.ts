@@ -102,8 +102,8 @@ const copySpan = (cells: readonly Cell[], from: number, to: number): string => {
   let column = 0;
   let taking = false;
   let text = '';
-  eachCell(cells.map((cell) => cell.text).join(''), (glyph, width, joined) => {
-    if (!joined && width > 0) {
+  eachCell(cells.map((cell) => cell.text).join(''), (glyph, width) => {
+    if (width > 0) {
       taking = column + width > from && column < to;
       column += width;
     }

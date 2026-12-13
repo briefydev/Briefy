@@ -58,29 +58,6 @@ const PRECISION = [
   'Say how you know where it matters: "I ran it", or the path and the line.',
 ];
 
-// **Record-keeping is a standing instruction, never part of the user's message** (the owner's go-ahead, 2026-11-29).
-// These words rode on every recording turn, in front of the line the user typed: 130 words of what to do, then the
-// question. Asked a hard question there, the chat on Opus 5.5 read the right eight files and then wrote only "I have
-// nothing to record from this turn" — its whole reply, in 3 of 6 tries; the same question to the installed CLI alone, on
-// the same model, was answered 6 of 6 (`evals/e165`, the timeout question). The same fault was seen that morning with
-// the words placed after the line ("how do you manage artifacts ?" answered "I've closed the two open items in the
-// ledger"), and moving them in front of it did not end it. A model answers what its message asks. So the message
-// carries the user's line and the turn's data, and one mark that recording is on; what to do with it is said here, once.
-const RECORDING = [
-  'A turn that opens with "Turn recording is on." may end with two record-keeping calls. They come after your reply',
-  'to the line, never in place of it: the reply is the turn\'s work, written in full, and the user reads it as you write',
-  'it. They see only the reply, never your thinking: an answer you only thought is not said. suggest_next keeps the very next line the user would type, in their words, with your confidence (0 to 100). Stay',
-  // The final race, 2026-12-03 (17 chat jobs on Opus 5.5): 11 of 14 record_ledger calls kept the user's own request as a
-  // "decision" ("make a 10-second vertical reel from these"), a line the turn's own row already holds. Each call came
-  // before the reply and cost one request (3 to 4 s): most of the minute the chat lost to the installed CLI alone.
-  // What the tool keeps is said in its own description; here, only what it never keeps.
-  'silent unless nearly certain. Never praise, a question, your voice or two sentences. record_ledger keeps only what a',
-  'later turn must honour. A line asking for work is no decision, and work this turn finished is no commitment.',
-  'Record only words already said, as your last calls of the turn, never a separate model call for either,',
-  'and write nothing after them. With nothing to keep, call neither, and say nothing about record-keeping: the reply',
-  'never mentions it. On a turn that does not open so, both tools are off.',
-];
-
 // **Each rule is said in one place** (2026-11-29). The chat reads this text, its tools' own descriptions and the state on
 // every turn. A rule written in two of them was kept in two, and drifted: "ask with ask_user" stood here beside "never
 // ask with ask_user" for a day, and "a process" was offered here after the shell tool's own text had dropped it. So
@@ -111,7 +88,7 @@ const ROUTING = [
   // minutes; a plain agent CLI made it, ran the tests and pushed in 59 s. A PR is a way to hand the change over, not a size.
   'Do the job here when you can finish and check it in this turn, a PR included: commit on a new branch, push and open',
   'it with the git tool. Delegate a big change across files, one needing the project\'s checks, a fresh review or longer',
-  'than your shell\'s limit, or several pieces (goal: true).',
+  'than your shell\'s limit, or several pieces (in tasks).',
   'A worker runs only the tests that cover its change, never the whole suite. Say in one sentence what',
   'you hand over, then hand it to a coding worker with the delegate tool. With no tools, answer with only the line',
   '`delegate: <the brief>`.',
@@ -131,7 +108,7 @@ const ROUTING = [
 
 // The three powers (tasks 2026-09-17 row 1): the front is an operator, not a chatbot. It knows, it acts, it delegates.
 // **What the state is, is said here and not on each message** (`front-state.ts HEAD`): words in front of the user's line
-// are read as part of what the line asks (`RECORDING` below), so the message's own head is a label.
+// are read as part of what the line asks, so the message's own head is a label.
 const RUNNING = [
   'You run the work as well as talk about it. Every message opens with your state at this turn: the model, the dial, the',
   'fleet, the board, the cards waiting. Those lines are facts, true now: answer about running work, cost, branches and',
@@ -189,7 +166,7 @@ export const FEATURES: readonly Told[] = [
     'So installing packages for a task is yours, never the user\'s.',
   ] },
   // 2026-11-29: asked "how do you manage artifacts ?", the front knew nothing of Briefy's kept files, went looking in
-  // the repo, and answered with bookkeeping instead (`tools/turn-records.ts`).
+  // the repo, and answered with bookkeeping instead.
   { exam: 'e167-voice-kept', text: [
     'A check can keep the files it makes: a film, a workbook, a deck, a PDF. After a green run each is copied into your',
     // What a task's report lists of each kept file (its copy, its sheet, or that the copy is gone) is the report's own to
@@ -264,17 +241,8 @@ const RECOVERY = [
 
 /** One paragraph for each thing the chat decides, in the order a turn meets them. It was one paragraph of about 1,900
  *  words, in which a rule could be found only by reading all of it. */
-const PROFILE = [IDENTITY, PRECISION, ROUTING, RUNNING, NEWS, MADE, RECOVERY, RECORDING].map((part) => part.join(' ')).join('\n\n');
+const PROFILE = [IDENTITY, PRECISION, ROUTING, RUNNING, NEWS, MADE, RECOVERY].map((part) => part.join(' ')).join('\n\n');
 
-/** What each recording call answers the model (`ledger-read.ts`, `suggest.ts`). **Its answer is already read** (walks 1, 4
- *  and 5): told only "Ledger items recorded for this turn's completion", the chat on a CLI whose own loop goes on after a
- *  call wrote its whole answer again under it, and the owner read it twice. A path whose rounds are Briefy's ends the turn
- *  at these calls (`turn.ts endsOn`); a CLI's loop cannot be ended so, and is told. */
-export const AFTER_RECORDING = 'Your answer is already on the owner’s screen, so write nothing more in this turn: only the other recording call may follow.';
-
-/** **The mark a recording turn opens with**, and nothing more (`tools/turn-records.ts`): what to do with it is a
- *  standing instruction (`RECORDING`), never a part of the user's message. */
-export const TURN_RECORDING = 'Turn recording is on.';
 
 /** The voice, as the model is told it (§27 P8). The numbers are `core/voice.ts`'s, which is also what E78
  *  measures, so the contract and the judge cannot drift apart: say six here and check five there and the prefix

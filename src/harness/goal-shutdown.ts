@@ -21,7 +21,6 @@ export const goalShutdown = (input: GoalsOptions): Pick<CancellationScope, 'stop
     ...input, store: guarded(input.store), bus: guarded(input.bus, true), asker: guarded(input.asker),
     // Dispatch is fenced after stop; admitted tasks and subscribers belong to their own shutdown drains.
     tasks: guarded(input.tasks, true), start: (...args: Parameters<GoalsOptions['start']>) => { withoutCancellation(() => { input.start(...args); }); },
-    ...(input.rungs === undefined ? {} : { rungs: (...args: Parameters<NonNullable<GoalsOptions['rungs']>>) => input.rungs?.(...args).map((rung) => guarded(rung)) ?? [] }),
   });
   return {
     options, stop: scope.stop, drain: scope.drain,

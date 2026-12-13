@@ -4,12 +4,12 @@ import { describe, expect, it } from 'vitest';
 import { argOf, askOf, commandOf, SURFACE, surfaceOf, undoOf, type Surface } from './surfaces.js';
 import { COMMANDS } from '../core/commands.js';
 
-/** The 25 the audit keeps in the `/` menu, plus the two the client answers itself. Written out rather than
+/** The 24 the audit keeps in the `/` menu (wave 7 took `/plan`: the chat lists a goal's pieces), plus the two the client answers itself. Written out rather than
  *  derived, because this list is the *decision* — deriving it from the registry would only say that the
  *  registry agrees with itself, and the registry is not cut until step 3. */
 const KEPT: readonly string[] = [
   '/diff', '/merge', '/pr', '/report', '/drop',
-  '/plan', '/resume', '/tell', '/pause', '/kill', '/trace',
+  '/resume', '/tell', '/pause', '/kill', '/trace',
   '/why', '/memory', '/forget',
   '/review', '/model', '/mode',
   '/checks', '/repo', '/init',
@@ -25,9 +25,16 @@ describe('every command the pass keeps has a surface', () => {
   /** The rows whose surface does not exist yet and which therefore still answer in the conversation. Written
    *  out, so each is a decision somebody made and not a gap nobody noticed — and every one has a §26 row. */
   const UNBUILT: readonly string[] = ['/status', '/trace', '/review'];
+  /** Answered in the conversation on purpose: `/checks` as a dialog was hidden under a card and showed nothing (live
+   *  drive, 2026-12-11); the daemon's note names the declaration and what it declares. */
+  const IN_CHAT: readonly string[] = ['/checks'];
 
-  it.each(KEPT.filter((name) => !UNBUILT.includes(name)))('%s is not answered with a paragraph', (name) => {
+  it.each(KEPT.filter((name) => !UNBUILT.includes(name) && !IN_CHAT.includes(name)))('%s is not answered with a paragraph', (name) => {
     expect(surfaceOf(LINE[name] ?? name)).not.toBe('text');
+  });
+
+  it.each(IN_CHAT)('%s is answered in the conversation, bare or not', (name) => {
+    expect([surfaceOf(name), surfaceOf(`${name} write`)]).toEqual(['text', 'text']);
   });
 
   it('leaves a read in the conversation until it has a surface of its own', () => {
@@ -56,7 +63,7 @@ describe('every command the pass keeps has a surface', () => {
     const kinds = (want: Surface): readonly string[] => Object.entries(SURFACE).filter(([, s]) => s === want).map(([n]) => n).sort();
     // What you read for a while, what you read once and act on, what happened, what needs your word.
     expect(kinds('pane')).toEqual(['/diff', '/review', '/trace']);
-    expect(kinds('modal')).toEqual(['/checks', '/help', '/memory', '/mode', '/model', '/plan', '/report', '/why']);
+    expect(kinds('modal')).toEqual(['/help', '/memory', '/mode', '/model', '/report', '/why']);
     expect(kinds('card')).toEqual(['/init']);
   });
 });
@@ -89,17 +96,16 @@ describe('reading a typed line', () => {
     expect(undoOf('hello')).toBe('');
   });
 
-  it('asks for exactly the three surfaces a command fetches', () => {
+  it('asks for exactly the two surfaces a command fetches', () => {
     expect(askOf('/report 3')).toEqual({ kind: 'report', arg: '3' });
     expect(askOf('/memory rule')).toEqual({ kind: 'memory', arg: 'rule' });
-    expect(askOf('/checks')).toEqual({ kind: 'checks', arg: '' });
-    // An argument that *acts* is not a subject: `/checks write` must reach the daemon, not re-open the surface.
-    // Swallowed here, the one action that surface offers never ran at all (M1, found driving the key).
+    // `/checks` is a line the chat answers, bare or not: as a dialog a card hid it and it showed nothing (live
+    // drive, 2026-12-11), and `/checks write` must reach the daemon (M1).
+    expect(askOf('/checks')).toBeNull();
     expect(askOf('/checks write')).toBeNull();
     expect(askOf('/checks ci')).toBeNull();
     // The other modals already hold state of their own, so they are opened where that state lives.
     expect(askOf('/model')).toBeNull();
-    expect(askOf('/plan do the thing')).toBeNull();
     expect(askOf('/merge 3')).toBeNull();
   });
 });

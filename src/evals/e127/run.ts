@@ -8,7 +8,6 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { ok } from '../../core/result.js';
 import { sayLine } from '../../clients/say.js';
 import { connect } from '../../ui/client.js';
 import { standListening } from '../daemon-fixture.js';
@@ -35,8 +34,6 @@ const worker = (): WorkerAdapter =>
       yield reportEvent('did what the line said');
     });
 
-/** A supervisor rung with nothing to ask: no pre-start card. */
-const quiet = { name: 'cheapest', ask: () => Promise.resolve(ok('{}')) };
 
 /** The machine shape `say --json` prints, as the skill reads it. */
 const saidShape = z.object({ text: z.string(), task: z.string().nullable(), status: z.string(), branch: z.string(), sha: z.string(), options: z.array(z.string()).optional(), question: z.string().optional() });
@@ -54,7 +51,7 @@ const say = async (socket: string, cwd: string, line: string, o: { readonly wait
 
 const onTheWire = async (): Promise<readonly (readonly [string, () => Promise<Case>])[]> => {
   const repo = await repoAt();
-  const { stood, socket } = await standListening(repo, { workers: 'cold', adapters: [worker()], supervisor: [quiet], auth: NO_AUTH }, 'b127-');
+  const { stood, socket } = await standListening(repo, { workers: 'cold', adapters: [worker()], auth: NO_AUTH }, 'b127-');
   const close = async (): Promise<void> => {
     await socket.close();
     await stood.close();

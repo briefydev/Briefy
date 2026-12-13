@@ -40,17 +40,18 @@ describe('a PR body a reviewer reads', () => {
     expect(said).not.toContain('src/f5.ts');
   });
 
-  it('uses stored work titles and planned-work vocabulary while keeping machine references', () => {
+  // The owner's pick, 2026-12-12: the summary's words stand as written; only a Briefy id GitHub would mislink is titled.
+  it('uses stored work titles for Briefy ids, and keeps every other word and machine reference as written', () => {
     const store = withReport(0);
     store.updateTask('4', { name: 'Orders page' });
     const goal = store.addGoal('Ship orders. More detail.');
     if (!goal.ok) throw goal.error;
     const said = proofBody(store, { id: '4', brief: 'GitHub issue #7', summary: `Finished goal ${goal.value} with task #4; the goal branch passed. Checks for goals pass; g999 is unavailable.\nRun \`/pr ${goal.value}\` or /pr ${goal.value}; see [goal ${goal.value}](https://example.com/${goal.value}).\n<!-- briefy:goal ${goal.value} -->\nChanged \`src/harness/goal-check.ts\` and goal-check.ts, goal.ts and src/goal/check.ts in PR #7.\nRefs #4 and #12; see #4 and #12 (#4) (#12). Fixes #4; Resolves #12; pull request #4; issue #12.\nFinished the goal. Checks for goals. Use goal-based and goals-based planning.` });
-    expect(said).toContain('Closes #7\n\nFinished Ship orders with Orders page; its branch passed. Checks for planned work pass; planned work is unavailable.');
+    expect(said).toContain('Closes #7\n\nFinished Ship orders with Orders page; the goal branch passed. Checks for goals pass; g999 is unavailable.');
     expect(said).toContain(`Run \`/pr ${goal.value}\` or /pr ${goal.value}; see [Ship orders](https://example.com/${goal.value}).`);
     expect(said).toContain(`<!-- briefy:goal ${goal.value} -->\nChanged \`src/harness/goal-check.ts\` and goal-check.ts, goal.ts and src/goal/check.ts in PR #7.`);
     expect.soft(said).toContain('Refs #4 and #12; see #4 and #12 (#4) (#12). Fixes #4; Resolves #12; pull request #4; issue #12.');
-    expect.soft(said).toContain('Finished the planned work. Checks for planned work. Use planned work-based and planned work-based planning.');
+    expect.soft(said).toContain('Finished the goal. Checks for goals. Use goal-based and goals-based planning.');
     expect(proofBody(store, { id: goal.value, brief: '', summary: '' })).toBe('Ship orders\n\n<sub>Opened by Briefy</sub>');
   });
 

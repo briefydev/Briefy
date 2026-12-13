@@ -22,7 +22,7 @@ import { holdsPlan, planStatus } from '../providers/chatgpt-plan.js';
 import { detectAuth, type AuthStatus } from '../providers/auth.js';
 import { availableLogins, nativeSignIn, roleLogins, type LoginRow } from '../providers/native-chat.js';
 import { KEYS, keysHere } from '../providers/keys.js';
-import { CHAT_ON_KEY, CHAT_UNCHOSEN, NO_INSTALLED_CHAT, PLAN_LOGIN, PLAN_LOGIN_ONLY, SIGN_IN_THEN, SIGN_IN_WAYS } from '../providers/logins.js';
+import { CHAT_ON_KEY, CHAT_UNCHOSEN, NO_INSTALLED_CHAT, PLAN_LOGIN, SIGN_IN_THEN, SIGN_IN_WAYS } from '../providers/logins.js';
 import { listed, loadCatalog } from '../providers/catalog.js';
 import { loadPrices } from '../providers/prices.js';
 import { catalogPath, loadDiscovered } from './discovery.js';
@@ -37,7 +37,7 @@ import { foldRow } from '../ui/markdown.js';
 import { folderState, repoRoot } from '../core/repo.js';
 import { placeSaid, STARTS_HERE } from '../core/refuse-init.js';
 import { repoKey, folderKey } from '../core/same-path.js';
-import { ownCallsInWorkers, PUBLISHING_SAID, publishingDoor, rolesIn } from '../core/config.js';
+import { PUBLISHING_SAID, publishingDoor, rolesIn } from '../core/config.js';
 import { assignmentInput, type Outcomes } from './assign.js';
 import { candidates } from '../providers/index.js';
 import { cliInstallation, planInstallation, startingFront, unchosenSaid } from '../providers/front.js';
@@ -152,12 +152,12 @@ const selectedLogins = async (statuses: readonly LoginRow[], found: readonly str
 /** Assemble the existing role selector without booting a front, warming workers or saving a choice. */
 const doctorRoles = async (config: Config, auth: AuthStatus, place: { readonly cwd: string; readonly repo: string; readonly outcomes: Outcomes }): Promise<{ readonly rows: readonly RoleRow[]; /** The chats offered here, chosen or not, by their rows' ids. */ readonly chats: readonly string[] }> => {
   const { cwd, repo, outcomes } = place;
-  const folder = folderKey(cwd, repo), ownCalls = ownCallsInWorkers(config, folder);
+  const folder = folderKey(cwd, repo);
   const cli = cliInstallation(), acp = acpInstallation();
-  if (ownCalls) await Promise.all([cli.ready(), planInstallation.ready(), acp.ready()]);
-  const available = candidates(auth, { cwd, prefix: '', tools: [], dispatch: () => Promise.resolve(err('diagnostics do not dispatch tools')), ownCalls: () => ownCalls, planChat: () => config.planChat, cliBin: cli.binary, planBin: planInstallation.binary, acpBin: acp.binary });
-  const front = startingFront(available, ownCalls ? rolesIn(config, folder)['front'] ?? null : config.front, { ownCalls })?.candidate.id ?? '';
-  const adapters = adaptersFor(auth, { ownCalls, planInstalled: planInstallation.binary() !== null });
+  await Promise.all([cli.ready(), planInstallation.ready(), acp.ready()]);
+  const available = candidates(auth, { cwd, prefix: '', tools: [], dispatch: () => Promise.resolve(err('diagnostics do not dispatch tools')), planChat: () => config.planChat, cliBin: cli.binary, planBin: planInstallation.binary, acpBin: acp.binary });
+  const front = startingFront(available, rolesIn(config, folder)['front'] ?? null)?.candidate.id ?? '';
+  const adapters = adaptersFor(auth, { planInstalled: planInstallation.binary() !== null });
   const parked = KEYS.filter((k) => config.keys[k.vendor] === 'off').flatMap((k) => [k.worker, ...(k.cli === undefined ? [] : [k.cli])]);
   const input = assignmentInput({
     chosen: () => rolesIn(config, folder), front: () => front, fronts: () => available.map((c) => c.id),
@@ -172,15 +172,10 @@ const doctorRoles = async (config: Config, auth: AuthStatus, place: { readonly c
 
 /** A front row with no model on it: none chosen, or the stand-in that answers where none is signed in. */
 const NO_FRONT: readonly string[] = ['', 'none:no-model'];
-/** No chat model, and the step to one, said under the rows. With own calls on (the default since 2026-11-16) the chat
- *  runs in a CLI ready on its own login: where one is offered, the first line chooses it; where none is, why, and the
- *  two ways on. With them off, a machine whose one sign-in is its coding CLI's plan has the owner's switch, off until
- *  said, and "no route available" named no way to it. */
-const chatStep = (rows: readonly RoleRow[], auth: AuthStatus, at: { readonly config: Config; readonly folder: string; readonly chats: readonly string[] }): readonly string[] => {
-  if (!NO_FRONT.includes(rows.find((r) => r.role === 'front')?.model ?? '')) return [];
-  if (ownCallsInWorkers(at.config, at.folder)) return [at.chats.length > 0 ? unchosenSaid(at.chats) : NO_INSTALLED_CHAT];
-  return auth.sessionLogin && !at.config.planChat ? [PLAN_LOGIN_ONLY] : [];
-};
+/** No chat model, and the step to one, said under the rows: the chat runs in a CLI ready on its own login. Where one is
+ *  offered, the first line chooses it; where none is, why, and the two ways on. */
+const chatStep = (rows: readonly RoleRow[], chats: readonly string[]): readonly string[] =>
+  NO_FRONT.includes(rows.find((r) => r.role === 'front')?.model ?? '') ? [chats.length > 0 ? unchosenSaid(chats) : NO_INSTALLED_CHAT] : [];
 /** The two rows that carry the chat's model: the chat itself, and the supervisor, which follows it (`roles.ts decided`). */
 const unchosenRow = (row: RoleRow | undefined, said: string): LoginRow | null => {
   if (row?.role === 'front') return { ready: true, line: said };
@@ -210,10 +205,10 @@ export const loginsCheck = async (cwd: string = process.cwd()): Promise<Check> =
   // list alone, and its rows named models no spawn of the daemon's would (an older model of a line for its newest).
   await loadDiscovered(catalogPath());
   const { rows, chats } = await doctorRoles(config, available, { cwd, repo, outcomes: held.outcomes });
-  const statuses = await roleLogins(rows, available, { held: held.plan, signedIn: held.signedIn }, ownCallsInWorkers(config, folderKey(cwd, repo)));
+  const statuses = await roleLogins(rows, available, { held: held.plan, signedIn: held.signedIn });
   const found = foundLogins(auth, config, held);
   if (rows.some((r) => r.model !== '' && r.model !== 'none:no-model') || held.plan || signIn !== null) {
-    const chat = chatRows(statuses, rows, chatStep(rows, auth, { config, folder: folderKey(cwd, repo), chats }));
+    const chat = chatRows(statuses, rows, chatStep(rows, chats));
     return selectedLogins(chat.statuses, [...chat.step, ...found], rows);
   }
   // Which sign-in, which command, which variable — "a coding CLI" left a newcomer to guess (launch audit, M15).
@@ -224,9 +219,9 @@ export const storeCheck = (where: Pick<typeof paths, 'home' | 'db'> = paths): Ch
   // A home that cannot be made or written has no store in it and never will: without this the row read as
   // "none yet — the first run creates " (an empty BRIEFY_HOME) or as SQLite's own words (bugs #9).
   if (homeUnusable(where.home) !== '') return { name: 'store', ok: false, detail: 'nowhere to keep it — the daemon line above says why' };
-  // Before the first run there is no ~/.briefy, so there is no store to open — and SQLite's "unable to open
-  // database file" read as a broken install on a machine where nothing is wrong yet (a fresh clone, R27).
-  if (!existsSync(where.home)) return { name: 'store', ok: true, detail: `none yet — the first run creates ${where.home}` };
+  // No store file yet: SQLite's "unable to open database file" read as a broken install on a fresh clone (R27), and on
+  // a home made before the first run. The file is read, not its folder (the plan of 2026-12-12).
+  if (!existsSync(where.db)) return { name: 'store', ok: true, detail: `none yet — the first run creates ${where.db}` };
   const store = openStore(where.db, undefined, { reading: true });
   if (!store.ok) return { name: 'store', ok: false, detail: store.error.message };
   const tasks = store.value.tasks();
@@ -320,8 +315,8 @@ const jailCheck = (): Check => {
 /** The checks row where the folder has no commit yet. */
 const NOT_READ_YET = 'not read yet — they are found in the repo’s first commit, which your first task (or `/init`) makes';
 
-/** What a task here must pass (M11.3): declared, detected, or nothing to run — an honest state with its note, which
- *  no task writes a file over (row 41) — so only a declaration the parser cannot read is a mark against the repo. A
+/** What a task here must pass (M11.3): declared, or nothing declared — an honest state with its note, which no task
+ *  writes a file over (row 41) — so only a declaration the parser cannot read is a mark against the repo. A
  *  file that still names the removed `loop` key gets one more row saying so, never a ✗. */
 const checksCheck = async (cwd: string): Promise<readonly Check[]> => {
   // Read off the repo's first commit (`checks.ts declaredChecks`): before there is one, "nothing here to run" was said over

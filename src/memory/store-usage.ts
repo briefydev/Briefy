@@ -106,7 +106,7 @@ export const usageStore = (db: Db, keep: <T>(write: () => T) => Result<T, Error>
   const select = db.prepare('SELECT * FROM usage WHERE (? IS NULL OR task_id = ?) AND (? IS NULL OR path = ?) AND (? IS NULL OR at >= ?) ORDER BY at ASC, id ASC');
   const write = (work: () => Result<void, Error>): Result<void, Error> => keep(() => { const saved = work(); if (!saved.ok) throw saved.error; });
   const bound = 'request_repo = ? AND request_ref = ? AND request_at = ?';
-  // A goal's own calls are booked under the goal's id (`worker-parent-call.ts`), the chat's under none: the invocation
+  // A goal's own calls are booked under the goal's id, the chat's under none: the invocation
   // names their request either way. One SELECT over the ledger, so a row matched twice is still one row.
   const underRows = db.prepare(`SELECT * FROM usage WHERE task_id IN (SELECT value FROM json_each(?)) OR invocation_id IN (SELECT id FROM invocations WHERE ${bound}) ORDER BY at ASC, id ASC`);
   const byDispatch = db.prepare('SELECT * FROM usage WHERE dispatch_id = ? ORDER BY at ASC, id ASC');

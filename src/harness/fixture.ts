@@ -9,7 +9,6 @@ import { err } from '../core/result.js';
 import type { TaskControls } from '../tools/types.js';
 import { createAsker, type Asker } from './ask.js';
 import { createGate, type Gate } from './gate.js';
-import { createLeash, leashPark, type Leashed } from './leash.js';
 import { createSemaphore } from '../core/semaphore.js';
 import { DEFAULT_LIMITS } from '../core/limits.js';
 import type { Quota } from './quota.js';
@@ -17,7 +16,7 @@ import type { Placement } from './assign.js';
 import { createGoals, type Goals, type GoalsOptions } from './goals.js';
 import type { Goals as BrowserGoals } from '../browser/goals.js';
 import { NO_CLOCK } from '../drive/clock.js';
-import { parsePlan } from '../core/goal.js';
+import { parsePlan, singlePlan, type Plan } from '../core/goal.js';
 import { ok } from '../core/result.js';
 import { unjailed } from '../workers/jail.js';
 import { NO_RULES } from '../workers/fixture.js';
@@ -43,7 +42,7 @@ export const turnText = (r: Result<{ readonly text: string }, string>): string =
 
 /** A front with nothing signed in, on a throwaway repo: the offline front answers, and no vendor is paid for a test.
  *  `dial`: a position the dial was moved to, for a case about shadow — a folder nobody dialled is never in it. */
-export const offlineFront = async (o: Pick<BootOptions, 'ownCalls' | 'dial'> = {}): Promise<Booted> => {
+export const offlineFront = async (o: Pick<BootOptions, 'dial'> = {}): Promise<Booted> => {
   const r = await bootFront({ cwd: await tempRepo(), db: ':memory:', preferred: null, auth: { ...NO_AUTH, codexLogin: false }, ...o });
   if (!r.ok) throw new Error(r.error);
   return r.value;
@@ -131,17 +130,16 @@ export const savedConfig = (over: Partial<Config>): { readonly config: () => Con
 };
 
 /** What the judge at the gates was asked, per gate (fix 3, `arbiter.ts`). */
-export type JudgeAsked = { readonly size: Parameters<Arbiter['size']>[0][]; readonly recourse: Parameters<Arbiter['recourse']>[0][]; readonly depth: Parameters<Arbiter['depth']>[0][] };
+export type JudgeAsked = { readonly recourse: Parameters<Arbiter['recourse']>[0][]; readonly depth: Parameters<Arbiter['depth']>[0][] };
 
 /** A judge that answers each gate with one word — or, for a refusal, with a function of what it was asked — and
  *  keeps every ask, so a test can read what the gate showed it. The recourse and review tests both drive it (R7). */
-export const judgeSaying = (said: { readonly size?: Awaited<ReturnType<Arbiter['size']>>; readonly depth?: Awaited<ReturnType<Arbiter['depth']>>; readonly recourse?: Recourse | ((ask: Parameters<Arbiter['recourse']>[0]) => Recourse) }): { readonly judge: Arbiter; readonly asked: JudgeAsked } => {
-  const asked: JudgeAsked = { size: [], recourse: [], depth: [] };
+export const judgeSaying = (said: { readonly depth?: Awaited<ReturnType<Arbiter['depth']>>; readonly recourse?: Recourse | ((ask: Parameters<Arbiter['recourse']>[0]) => Recourse) }): { readonly judge: Arbiter; readonly asked: JudgeAsked } => {
+  const asked: JudgeAsked = { recourse: [], depth: [] };
   const recourse = said.recourse ?? { kind: 'kill', why: 'a test judge' };
   return {
     asked,
     judge: {
-      size: (ask) => { asked.size.push(ask); return Promise.resolve(said.size ?? { size: 'large', nothing: '' }); },
       depth: (ask) => { asked.depth.push(ask); return Promise.resolve(said.depth ?? 'session'); },
       recourse: (ask) => { asked.recourse.push(ask); return Promise.resolve(typeof recourse === 'function' ? recourse(ask) : recourse); },
     },
@@ -228,7 +226,6 @@ export const noTasks: TaskControls = {
   testsMode: () => 'off',
   setTestsMode: () => Promise.resolve(),
   suggestMode: () => 'off', setSuggestMode: () => Promise.resolve(),
-  ownCalls: () => false, setOwnCalls: () => Promise.resolve(),
   join: () => err('no goals in this test'), recheck: () => err('no goals in this test'),
   setReviewMode: () => Promise.resolve(),
   adapters: () => [], notHere: () => null,
@@ -269,12 +266,15 @@ export const noTasks: TaskControls = {
 /** `opts`: what the goal started it with — the branch it starts on, and nothing else a goal can pass (no session resume). */
 type Started = { readonly taskId: string; readonly line: string; readonly opts?: Parameters<GoalsOptions['start']>[3] };
 
-export type GoalSession = { readonly h: TestHarness; readonly started: readonly Started[]; readonly goals: Goals };
+/** The goal runner, its `plan` taking the list the chat would have given where a test names none. */
+type SessionGoals = Omit<Goals, 'plan'> & { readonly plan: (line: string, plan?: Plan, owner?: string) => ReturnType<Goals['plan']> };
+export type GoalSession = { readonly h: TestHarness; readonly started: readonly Started[]; readonly goals: SessionGoals };
 
-/** A goal runner over `h` whose planner is a fixture — a `null` plan is a planner that does not answer — and a hand
- *  that answers its plan card with `answer`: `null` leaves the card up, which is what a daemon that died mid-card
- *  leaves behind. Two test files were each writing this four lines apart, and jscpd was right about it (R7). */
-export const goalRunnerOn = (h: TestHarness, o: Pick<GoalsOptions, 'ownCalls' | 'worker' | 'running' | 'whenIdle'> & { readonly plan: string | null; readonly answer: string | null; readonly repo?: string; readonly profile?: Profile; readonly reviewing?: (taskId: string) => boolean; readonly tasks?: GoalsOptions['tasks']; readonly planner?: GoalsOptions['planner']; readonly rungs?: GoalsOptions['rungs'] }): GoalSession => {
+/** A goal runner over `h` whose goals are filed with `plan` — the pieces the chat's `delegate` lists; `null` lists its
+ *  line as one task — and a hand that answers its plan card with `answer`: `null` leaves the card up, which is what a
+ *  daemon that died mid-card leaves behind. Two test files were each writing this four lines apart, and jscpd was
+ *  right about it (R7). */
+export const goalRunnerOn = (h: TestHarness, o: Pick<GoalsOptions, 'worker' | 'running' | 'whenIdle'> & { readonly plan: string | null; readonly answer: string | null; readonly repo?: string; readonly profile?: Profile; readonly reviewing?: (taskId: string) => boolean; readonly tasks?: GoalsOptions['tasks'] }): GoalSession => {
   const started: Started[] = [];
   h.bus.subscribe((e) => {
     if (e.type === 'question.asked' && o.answer !== null) h.asker.answer(e.questionId, o.answer);
@@ -282,51 +282,27 @@ export const goalRunnerOn = (h: TestHarness, o: Pick<GoalsOptions, 'ownCalls' | 
   const goals = createGoals({
     ...o, jail: () => unjailed(),
     tasks: o.tasks ?? { kill: () => ok('stopped'), pause: () => ok('pauses at next checkpoint'), resume: () => Promise.resolve(ok('resumes')), hold: () => false },
-    store: h.store,
-    bus: h.bus,
-    asker: h.asker,
-    planner: o.planner ?? (() => Promise.resolve(o.plan === null ? err('the model refused') : ok(parsePlan(o.plan) ?? { tasks: [] }))),
+    store: h.store, bus: h.bus, asker: h.asker,
     start: (taskId, line, _mode, opts) => started.push({ taskId, line, ...(Object.keys(opts ?? {}).length === 0 ? {} : { opts }) }),
     profile: () => o.profile ?? 'auto-edits',
     setProfile: () => undefined,
     repo: o.repo ?? '',
     rules: () => NO_RULES,
-    pin: () => ok('no pins in this test'), rungs: o.rungs ?? (() => [{ name: 'scripted:reviewer', ask: () => Promise.resolve(ok('{"verdict":"met","gap":"The scripted work meets this goal."}')) }]),
-    ...(o.reviewing === undefined ? {} : { reviewing: o.reviewing }), ...(o.ownCalls === undefined ? {} : { ownCalls: o.ownCalls }), ...(o.worker === undefined ? {} : { worker: o.worker }), ...(o.running === undefined ? {} : { running: o.running }), ...(o.whenIdle === undefined ? {} : { whenIdle: o.whenIdle }),
+    pin: () => ok('no pins in this test'),
+    ...(o.reviewing === undefined ? {} : { reviewing: o.reviewing }), ...(o.worker === undefined ? {} : { worker: o.worker }), ...(o.running === undefined ? {} : { running: o.running }), ...(o.whenIdle === undefined ? {} : { whenIdle: o.whenIdle }),
   });
-  return { h, started, goals };
+  const listed = o.plan === null ? null : parsePlan(o.plan);
+  return { h, started, goals: { ...goals, plan: (line, plan, owner) => goals.plan(line, plan ?? listed ?? singlePlan(line, 'implement'), owner) } };
 };
 
-/** The four things that happen to a task the leash counts, written as the gates really emit them: a judge
- *  block that was not done, a decision that went through, a report the verifier refused, and a review that
- *  sent the work back. A test and an eval both walk a task into them, so they are written once (R7). */
-export const walls = {
-  blocked: (bus: EventBus, taskId: string): void => {
-    bus.emit({ type: 'supervisor.decided', taskId, what: 'would have sent API_KEY out of the jail', outcome: 'parked', rule: 'never ask me', lift: 'API_KEY may be read', until: 0, routine: false });
-  },
-  through: (bus: EventBus, taskId: string): void => {
-    bus.emit({ type: 'supervisor.decided', taskId, what: 'wrote src/a.ts', outcome: 'allowed', rule: 'never ask me', lift: '', until: 0, routine: true });
-  },
-  refused: (bus: EventBus, taskId: string): void => {
-    bus.emit({ type: 'task.verified', taskId, passed: false, checks: [{ name: 'test', ok: false, evidence: '1 failing', rule: '' }] });
-  },
-  sentBack: (bus: EventBus, taskId: string): void => {
-    bus.emit({ type: 'task.reviewed', taskId, reviewTaskId: '9', adapter: 'x', blockers: 1, blocking: 1, fixTaskId: '', findings: [] });
-  },
-  /** The leash taking the task off its work, as the daemon says it — the only park a goal counts (B5). */
-  parked: (bus: EventBus, taskId: string): void => {
-    leashPark(bus, { repo: '', taskId, why: 'judge blocks in a row: it is fighting a rule, not writing code' });
-  },
-} as const;
-
 /** A worker coming up on a task, as the runner says it: a `/resume` of it, or a task queued for a slot getting one.
- *  A goal test, a leash test and the awake hold's test all start tasks this way, so it is written once (R7). */
+ *  A goal test and the awake hold's test both start tasks this way, so it is written once (R7). */
 export const workerStarted = (bus: EventBus, taskId: string): void => {
   bus.emit({ type: 'task.started', taskId, workerId: 'w1', adapter: 'x', cwd: '/', rulesHash: '', cardHash: '', reason: '', light: false });
 };
 
-/** What a worker does when it is done, as the runner does it: the row first, then the event (E11 ordering). A goal
- *  test and a leash test both finish tasks this way, so it is written once (R7). */
+/** What a worker does when it is done, as the runner does it: the row first, then the event (E11 ordering). Goal tests
+ *  finish tasks this way, so it is written once (R7). */
 export const reportDone = (h: TestHarness, taskId: string): void => {
   const saved = fakeWorkerDone(h.store, taskId, h.bus); if (!saved.ok) throw saved.error;
 };
@@ -360,20 +336,6 @@ export const gateOverLedger = (h: TestHarness, o: { readonly usd: number; readon
     holds: () => DEFAULT_LIMITS.workers,
     assign: { rank: () => o.placed ?? ON_A_KEY },
   });
-};
-
-/** A leash over a bus of its own, and every park it asked for: a test and an eval both read it this way. */
-export const leashRecording = (): { readonly bus: EventBus; readonly parks: readonly Leashed[]; readonly stop: () => void } => {
-  const { bus } = recording();
-  const parks: Leashed[] = [];
-  const leash = createLeash({
-    bus,
-    park: (l) => {
-      parks.push(l);
-      return true;
-    },
-  });
-  return { bus, parks, stop: leash.stop };
 };
 
 /** A daemon that has already spent `usd` today with a busy hour of ordinary decisions in front of it, and the

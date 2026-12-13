@@ -29,7 +29,7 @@ import { attachable } from './terminal-attach.js';
 import { BROWSER_TOOL, BROWSER_TOOL_DESCRIPTION, browserToolShape, runBrowserTool, type BrowserAccess } from './browser-tool.js';
 import { answerAsk, FACTS_ENV, watchAsks } from './browser-asks.js';
 import { GOAL_SPECS, goalInputOf, runGoalTool } from './goal-tools.js';
-import { workerOutputJsonSchema } from './report.js';
+import { OUTSIDE_SPEC, runOutside } from './outside.js'; import { workerOutputJsonSchema } from './report.js';
 import { claudeCodeWindow, CLAUDE_CODE_MODELS } from './roles.js';
 import { discovered, mergeModels, newestOf, type Family } from '../providers/catalog.js';
 import { claudeExecutable, onPath } from '../providers/cli-bins.js';
@@ -59,7 +59,6 @@ const capabilityOn = (id: 'claude-code' | 'claude-code-key', quota: 'plan' | 'ap
   // The CLI itself runs outside the jail (`ownSpawn`, task row 106); only its commands enter it (`jailedCommands`).
   id, controls: { stop: 'turn', steer: quota === 'plan' ? 'mid-turn' : 'none', permissions: 'none', usage: 'after-turn', spendCap: 'advisory', confinement: 'commands', egress: 'commands' },
   window: 200_000,
-  windowOf: claudeCodeWindow,
   toolReliability: 'high',
   structuredOutput: true,
   cacheSemantics: 'hidden',
@@ -155,7 +154,7 @@ const statusLine = (facts: string): Readonly<Record<string, unknown>> => ({ type
  *  CLI's own switch (`sharedLogin`) points it at the login your own `claude` keeps — nothing of it copied, masked or read
  *  here. `commands`: its every command in the jail (`jail-prefix.ts`), the CLI itself outside it. `login`: on your key, the
  *  placeholder and the forwarder instead, and no sign-in of yours in reach (task row 126). */
-const cliEnv = (o: SpawnOptions, w: { readonly home: string; readonly facts: string; readonly commands: Readonly<Record<string, string>> }, login: Readonly<Record<string, string>> = sharedLogin()): Record<string, string> => ({ ...spawnEnv(o), ...INSTRUCTIONS_ONLY, ...QUIET_CLI, ...NO_MARKETPLACE, DISABLE_AUTO_COMPACT: '1', CLAUDE_CONFIG_DIR: w.home, ...login, [FACTS_ENV]: w.facts, ...w.commands });
+const cliEnv = (o: SpawnOptions, w: { readonly home: string; readonly facts: string; readonly commands: Readonly<Record<string, string>> }, login: Readonly<Record<string, string>> = sharedLogin()): Record<string, string> => ({ ...spawnEnv(o), ...INSTRUCTIONS_ONLY, ...QUIET_CLI, ...NO_MARKETPLACE, CLAUDE_CONFIG_DIR: w.home, ...login, [FACTS_ENV]: w.facts, ...w.commands });
 
 /** The one process the SDK starts: the CLI itself outside the jail, so it reads its own login (task row 106), every
  *  command it runs inside it through its prefix (`cliEnv`). `started` hands the process back, so a park can wait for it
@@ -283,6 +282,8 @@ const briefyTools = (browser: BrowserAccess, { createSdkMcpServer, tool }: typeo
       tool(BROWSER_TOOL, BROWSER_TOOL_DESCRIPTION, browserToolShape, (input, extra) => runBrowserTool(browser, input, toolSignal(extra))),
       // …and the user's own paired Chrome (T5): a goal, a claim, a page — the same three specs a raw worker holds.
       ...GOAL_SPECS.map((g) => tool(g.name, g.description, g.shape, (input, extra) => runGoalTool(g, browser, goalInputOf(input), toolSignal(extra)))),
+      // …and one command outside the sandbox, on the person's yes or full-auto's judge (`outside.ts`).
+      ...(browser.outside === undefined ? [] : [tool(OUTSIDE_SPEC.name, OUTSIDE_SPEC.description, OUTSIDE_SPEC.shape, (input, extra) => runOutside(browser.outside, input.command, toolSignal(extra)))]),
     ],
   });
 
@@ -311,8 +312,9 @@ const workerArguments = (options: SdkOptions, mcp: Readonly<Record<string, unkno
 const binaryQuery = (o: SpawnOptions, options: SdkOptions, inbox: Channel<SDKUserMessage>): ReturnType<typeof claudeWorkerQuery> => {
   const bridge = workerMcpBridge(o);
   return claudeWorkerQuery(inbox, (observer) => {
-    const driver = claudeBinaryDriver({ cwd: o.cwd, ...(o.resume === undefined ? {} : { resume: o.resume }), controls: claudeControls(options), observer }, claudeWorkerTransport(options));
-    return { ...driver, ready: bridge.open().then((mcp) => driver.open((id) => workerArguments(options, mcp, id, o.packs ?? []))), closed: bridge.close };
+    const controls = { ...claudeControls(options), ...(bridge.mcp === undefined ? {} : { mcp: bridge.mcp }) };
+    const driver = claudeBinaryDriver({ cwd: o.cwd, ...(o.resume === undefined ? {} : { resume: o.resume }), controls, observer }, claudeWorkerTransport(options));
+    return { ...driver, ready: driver.open((id) => workerArguments(options, bridge.servers, id, o.packs ?? [])), closed: bridge.close };
   });
 };
 
@@ -327,7 +329,7 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
   capability: pay.capability,
   // Your own CLI in a room of its own (rooms P1b, task row 4): `claude-room.ts` — on your plan's sign-in alone.
   ...(pay.room ? { room: claudeRoom(CAPABILITY) } : {}),
-  sessions: async (dir, options) => pay.capability.quota === 'plan' && options?.ownCalls?.() === true
+  sessions: async (dir) => pay.capability.quota === 'plan'
     ? projectSessions(dir)
     : (await (await loadClaudeSdk()).listSessions({ dir })).map((s) => ({ id: s.sessionId, summary: s.summary, at: s.lastModified })),
   spawn: (given) => {
@@ -396,7 +398,6 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
         // the session's init says why (`extra_usage_disabled` on the owner's plan, 2026-09-25).
         includePartialMessages: true,
         strictMcpConfig: true,
-        maxTurns: WORKER.maxTurns,
         // **No `maxBudgetUsd`** (task row 75). The CLI holds a plan login to it at list price — `--max-budget-usd
         // 0.0001` on the owner's Max login ended `error_max_budget_usd` (2.1.291, 2026-10-06) — so its $5 stopped a
         // session nobody paid for. Money is the ledger's to judge, billed turns only (`claude-stream.ts paid`).

@@ -4,7 +4,7 @@
 // lowercased what came in, so every label missed and fell through to feedback. 977227b introduced the labels as
 // options and never asked the card with one. The labels come from `core/goal.ts`'s one table, as the card's do.
 import { describe, expect, it, vi } from 'vitest';
-import { createCard, ownedAfter } from './plan-card.js';
+import { createCard, keepOwner } from './plan-card.js';
 import { NO_CLIENT, type Asker } from './ask.js';
 import { PLAN_ANSWERS, type Plan } from '../core/goal.js';
 import { createBus, stampedSchema, type Stamped } from '../core/events.js';
@@ -32,7 +32,7 @@ const AGAIN: Plan = { tasks: [{ line: 'add a readme and a licence', mode: 'imple
 const LINE = 'add a readme and then a licence';
 
 const frameWords = (frame: FrameInput): string => planFrame(frame).map((row) => row.line.map((cell) => cell.text).join('')).join('\n');
-const manualCard = (h: ReturnType<typeof bootHarness>) => createCard({ ...h, replan: () => Promise.resolve(null), dial: () => 'manual' });
+const manualCard = (h: ReturnType<typeof bootHarness>) => createCard({ ...h, dial: () => 'manual' });
 /** The manual card already raised for `PLAN` as goal `g1`, on a harness of its own. */
 const manualRaised = () => {
   const h = bootHarness();
@@ -86,7 +86,7 @@ it('raises a plan card no client answered again, past any count, and takes the a
   } finally { card.stop(); await answer; h.store.close(); }
 });
 
-it.each([['initial', 'immediate'], ['replanned', 'immediate'], ['initial', 'deferred'], ['replanned', 'deferred']])('stops before asking if shutdown happens while the %s plan is announced (%s)', async (when, delivery) => {
+it.each([['initial', 'immediate'], ['shown again', 'immediate'], ['initial', 'deferred'], ['shown again', 'deferred']])('stops before asking if shutdown happens while the %s plan is announced (%s)', async (when, delivery) => {
   const h = bootHarness();
   const card = manualCard(h);
   let plans = 0;
@@ -98,7 +98,7 @@ it.each([['initial', 'immediate'], ['replanned', 'immediate'], ['initial', 'defe
   });
   const answer = card('g1', LINE, PLAN, '');
   try {
-    if (when === 'replanned') {
+    if (when === 'shown again') {
       await vi.waitFor(() => { expect(h.asker.pending()).toHaveLength(1); });
       const question = h.asker.pending()[0];
       if (question === undefined) throw new Error('plan was not asked');
@@ -111,13 +111,15 @@ it.each([['initial', 'immediate'], ['replanned', 'immediate'], ['initial', 'defe
 });
 
 /** An asker that answers each card with the next of `answers`, and remembers what it was asked with. */
-const answering = (answers: readonly string[]): { readonly asker: Asker; readonly asked: string[][]; readonly goals: string[] } => {
+const answering = (answers: readonly string[]): { readonly asker: Asker; readonly asked: string[][]; readonly goals: string[]; readonly texts: string[] } => {
   const queue = [...answers];
   const asked: string[][] = [];
   const goals: string[] = [];
+  const texts: string[] = [];
   const asker: Asker = {
-    ask: (_text, options, extra) => {
+    ask: (text, options, extra) => {
       asked.push([...options]);
+      texts.push(text);
       goals.push(extra?.goalId ?? '');
       return Promise.resolve(queue.shift() ?? 'n');
     },
@@ -129,26 +131,16 @@ const answering = (answers: readonly string[]): { readonly asker: Asker; readonl
     unask: () => 0,
     closed: () => undefined,
   };
-  return { asker, asked, goals };
+  return { asker, asked, goals, texts };
 };
 
-/** The card put up for `PLAN`, answered with `answers` in turn; how often the planner was asked again. */
-const raised = async (answers: readonly string[]): Promise<{ readonly out: Awaited<ReturnType<ReturnType<typeof createCard>>>; readonly replans: string[]; readonly asked: string[][]; readonly goals: string[] }> => {
+/** The card put up for `PLAN`, answered with `answers` in turn, and what each round asked. */
+const raised = async (answers: readonly string[]): Promise<{ readonly out: Awaited<ReturnType<ReturnType<typeof createCard>>>; readonly asked: string[][]; readonly goals: string[]; readonly texts: string[] }> => {
   const b = bootHarness();
-  const replans: string[] = [];
-  const { asker, asked, goals } = answering(answers);
-  const card = createCard({
-    store: b.store,
-    bus: b.bus,
-    asker,
-    replan: (_goalId, _line, feedback) => {
-      replans.push(feedback);
-      return Promise.resolve(AGAIN);
-    },
-    dial: () => 'manual',
-  });
+  const { asker, asked, goals, texts } = answering(answers);
+  const card = createCard({ store: b.store, bus: b.bus, asker, dial: () => 'manual' });
   const out = await card('g1', LINE, PLAN, '');
-  return { out, replans, asked, goals };
+  return { out, asked, goals, texts };
 };
 
 describe('the plan card reads its own labels as the answers they are', () => {
@@ -164,22 +156,21 @@ describe('the plan card reads its own labels as the answers they are', () => {
   });
 
   it('"Yes, and use auto mode" runs the plan unattended, with no second plan', async () => {
-    const { out, replans } = await raised([AUTO]);
+    const { out, asked } = await raised([AUTO]);
     expect(out).toEqual({ plan: PLAN, profile: 'full-auto' });
-    expect(replans).toEqual([]);
+    expect(asked).toHaveLength(1);
   });
 
   it('"Yes, manually approve edits" runs the plan with a card on each edit — the owner pressed 2 and got a new plan', async () => {
-    const { out, replans, asked } = await raised([EACH]);
-    expect(replans).toEqual([]);
+    const { out, asked } = await raised([EACH]);
     expect(asked).toHaveLength(1);
     expect(out).toEqual({ plan: PLAN, profile: 'manual' });
   });
 
   it('"No, drop this plan" drops the goal and says so', async () => {
-    const { out, replans } = await raised([DROP]);
+    const { out, asked } = await raised([DROP]);
     expect(out).toBeNull();
-    expect(replans).toEqual([]);
+    expect(asked).toHaveLength(1);
   });
 
   it('the digits and the bare words still answer, whatever their case', async () => {
@@ -190,11 +181,12 @@ describe('the plan card reads its own labels as the answers they are', () => {
     expect((await raised(['No'])).out).toBeNull();
   });
 
-  it('a sentence is feedback: the planner is asked again with it, and the card comes back', async () => {
-    const { out, replans, asked } = await raised(['put the licence first', EACH]);
-    expect(replans).toEqual(['put the licence first']);
+  // Wave 7: Briefy plans nothing itself. A sentence brings the same list back up, saying so; the chat changes the list.
+  it('a sentence brings the same list back up, saying Briefy plans nothing itself', async () => {
+    const { out, asked, texts } = await raised(['put the licence first', EACH]);
     expect(asked).toHaveLength(2);
-    expect(out).toEqual({ plan: AGAIN, profile: 'manual' });
+    expect(texts[1]).toContain('Briefy plans nothing itself');
+    expect(out).toEqual({ plan: PLAN, profile: 'manual' });
   });
 });
 
@@ -221,8 +213,8 @@ describe('feedback on a plan', () => {
     });
     const first = 'build a todo app with tags\nkeep local storage\nand a due date on each\nwith reminders';
     const complete = `${first}\nand dark mode`;
-    expect(ownedAfter(store, goal, 'and a due date on each\nwith reminders', bus)).toBe(first);
-    expect(ownedAfter(store, goal, 'and dark mode', bus)).toBe(complete);
+    expect(keepOwner(store, goal, 'and a due date on each\nwith reminders', bus)).toEqual(ok(first));
+    expect(keepOwner(store, goal, 'and dark mode', bus)).toEqual(ok(complete));
     expect(store.goal(goal.id)).toMatchObject({ ok: true, value: { owner: complete } });
     expect(store.goal(other.value)).toMatchObject({ ok: true, value: { owner: 'keep this separate' } });
     expect(events.mock.calls.map(([event]) => stampedSchema.parse(event))).toEqual([
@@ -233,12 +225,12 @@ describe('feedback on a plan', () => {
     store.close();
   });
 
-  it('appends without a bus and ignores blank feedback using the latest stored words', () => {
+  it('appends without a bus and keeps nothing of blank feedback', () => {
     const { store, goal, bus, events } = ownerGoal();
-    expect(ownedAfter(store, goal, 'keep reminders')).toBe('keep tags\nkeep reminders');
+    expect(keepOwner(store, goal, 'keep reminders')).toEqual(ok('keep tags\nkeep reminders'));
     const write = vi.spyOn(store, 'updateGoal');
     for (const blank of ['', ' \n\t ']) {
-      expect(ownedAfter(store, goal, blank, bus)).toBe('keep tags\nkeep reminders');
+      expect(keepOwner(store, goal, blank, bus)).toEqual(err('nothing to keep'));
     }
     expect(write).not.toHaveBeenCalled();
     expect(events).not.toHaveBeenCalled();
@@ -246,17 +238,16 @@ describe('feedback on a plan', () => {
     store.close();
   });
 
-  it('preserves the return without announcing a rejected write or an unavailable goal', () => {
+  it('says why without announcing a rejected write or an unavailable goal', () => {
     const { store, goal, bus, events } = ownerGoal();
     const write = vi.spyOn(store, 'updateGoal').mockReturnValue(err(new Error('write refused')));
-    expect(ownedAfter(store, { ...goal, owner: 'stale' }, 'keep reminders', bus)).toBe('keep tags\nkeep reminders');
+    expect(keepOwner(store, { ...goal, owner: 'stale' }, 'keep reminders', bus)).toEqual(err('write refused'));
     expect(write).toHaveBeenCalledExactlyOnceWith(goal.id, { owner: 'keep tags\nkeep reminders' });
     expect(store.goal(goal.id)).toMatchObject({ ok: true, value: { owner: 'keep tags' } });
     write.mockClear();
-    expect(ownedAfter(store, { id: 'missing', owner: 'snapshot' }, 'feedback', bus)).toBe('snapshot\nfeedback');
+    expect(keepOwner(store, { id: 'missing', owner: 'snapshot' }, 'feedback', bus)).toEqual(err('goal missing is gone'));
     vi.spyOn(store, 'goal').mockReturnValue(err(new Error('read refused')));
-    expect(ownedAfter(store, { ...goal, owner: 'snapshot' }, 'feedback', bus)).toBe('snapshot\nfeedback');
-    expect(ownedAfter(store, null, 'feedback', bus)).toBe('feedback');
+    expect(keepOwner(store, { ...goal, owner: 'snapshot' }, 'feedback', bus)).toEqual(err('read refused'));
     expect(write).not.toHaveBeenCalled();
     expect(events).not.toHaveBeenCalled();
     store.close();
@@ -301,7 +292,7 @@ it.each([{ owner: 'new owner instruction' }, { repo: '/different-repository' }, 
 it('binds policy approval to its shown goal and a private copy of the plan', async () => {
   const { h, made } = keptGoal();
   const plan = structuredClone(PLAN);
-  const card = createCard({ ...h, replan: () => Promise.resolve(null), dial: () => 'full-auto' });
+  const card = createCard({ ...h, dial: () => 'full-auto' });
   try {
     const out = await card(made.value, LINE, plan, '');
     const row = h.store.goal(made.value);
@@ -312,7 +303,7 @@ it('binds policy approval to its shown goal and a private copy of the plan', asy
     expect(h.asker.pending()).toEqual([]);
     expect(h.seen.filter((event) => event.type === 'supervisor.decided')).toHaveLength(1);
     expect(h.store.updateGoal(made.value, { owner: 'changed after the policy decision' }).ok).toBe(true);
-    const filed = filePlanTasks({ ...h, pin: () => ok('pinned'), approval: { expected: out.acceptance.expected, accepted: out.plan, report: '' } }, made.value, out.plan);
+    const filed = filePlanTasks({ ...h, pin: () => ok('pinned'), approval: { expected: out.acceptance.expected, accepted: out.plan } }, made.value, out.plan);
     expect(filed).toEqual(err('the goal changed while its plan approval was in flight'));
     expect(h.store.goalTasks(made.value)).toEqual(ok([]));
   } finally { card.stop(); h.store.close(); }
@@ -322,7 +313,7 @@ it('binds policy approval to its shown goal and a private copy of the plan', asy
 it.each(['manual', 'full-auto'] as const)('refuses %s approval if goal control changes during presentation', async (dial) => {
   const h = bootHarness(), made = h.store.addGoal(LINE, 'original owner words');
   if (!made.ok) throw made.error;
-  const card = createCard({ ...h, replan: () => Promise.resolve(null), dial: () => dial });
+  const card = createCard({ ...h, dial: () => dial });
   h.bus.subscribe((event) => {
     if (event.type === 'goal.planned') expect(h.store.updateGoal(made.value, { owner: 'changed during presentation' }).ok).toBe(true);
   });

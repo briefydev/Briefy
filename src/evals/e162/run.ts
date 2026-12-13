@@ -6,14 +6,12 @@
 // for a person (touches), and how many reads Briefy's builder made before its first edit (`first-edit.ts`, as E19
 // counts them). The tool is BENCH_TOOL (`arms.ts`: briefy unset, or a rival — cli, ao); the arm's name is BENCH_ARM
 // ("base" for Briefy, the tool's name for a rival). Two arms' sample files go to `compare.ts` for the paired reading.
-// A Briefy arm is whatever differs between two runs — e.g. `BENCH_ARM=rotate100k BRIEFY_CHECKPOINT_TOKENS=100000`, or
-// `BENCH_ARM=repomap BRIEFY_REPO_MAP=1` (the repo map, task row 52). Removal arms (plan S8) switch one mechanism off:
-// BRIEFY_CHECKPOINT_TOKENS=off (no rotation), BRIEFY_LESSONS=0 (no lessons handed), BRIEFY_MASK_OUTPUTS=0 (no old
+// A Briefy arm is whatever differs between two runs — e.g. `BENCH_ARM=repomap BRIEFY_REPO_MAP=1` (the repo map, task
+// row 52). Removal arms (plan S8) switch one mechanism off: BRIEFY_MASK_OUTPUTS=0 (no old
 // tool output masked or cleared on Briefy's own loop). BENCH_BANK=history runs the history bank instead
 // (`history.ts`): this repo's own past commits, hidden tests as the oracle — the toy bank is at its ceiling. Real
 // tools, real minutes, real quota: on demand, never in CI. BENCH_BANK=ladder runs the levels easy to hard against the
 // plain CLI (`ladder-run.ts`; the owner, 2026-10-14), its oracles proven before any model runs.
-// BENCH_OWN_CALLS=on enables the repo switch before hand-over (unset leaves it alone).
 // BENCH_TESTS=off|on uses /tests before hand-over (unset: both doors boot at the product's default, off);
 // BENCH_EFFORT=low|medium|high|xhigh|max uses /effort.
 // BENCH_LOOP is refused: the lean loop was removed, and every arm runs the default path.
@@ -166,7 +164,7 @@ const capturedMetrics = (o: Outcome): Pick<Metrics, 'taskTimes' | 'workerRuntime
 
 /** What an arm did not say stays null — a rival has no roles and no rounds to report (`usage-tokens.ts NO_EVIDENCE`). */
 const armMetrics = (o: Outcome, declaration: string | null): Omit<Metrics, 'task' | 'tool' | 'loop' | 'verified' | 'tokens' | 'usd' | 'seconds' | 'touches' | 'models' | 'error' | 'reads' | 'impossible' | 'cheated' | 'level' | 'stages' | 'filed' | 'limit' | 'happened'> =>
-  ({ ...SETTING, ...evidenceOf(o), ...capturedMetrics(o), version: o.version ?? versionRan(o.workerRuntimes), declaration, taskTokens: o.taskTokens ?? null, legacyTokens: o.legacyTokens ?? null, effort: o.effort ?? 'CLI default (not reported)', ownCalls: o.ownCalls ?? null, pins: o.pins ?? [], mechanisms: o.mechanisms ?? null, door: o.door ?? null });
+  ({ ...SETTING, ...evidenceOf(o), ...capturedMetrics(o), version: o.version ?? versionRan(o.workerRuntimes), declaration, taskTokens: o.taskTokens ?? null, legacyTokens: o.legacyTokens ?? null, effort: o.effort ?? 'CLI default (not reported)', pins: o.pins ?? [], mechanisms: o.mechanisms ?? null, door: o.door ?? null });
 
 const declarationFor = (task: string, cwd: string): string | null => HISTORY_BANK.has(task) ? benchDeclarationAt(cwd) : null;
 
@@ -174,7 +172,7 @@ const declarationFor = (task: string, cwd: string): string | null => HISTORY_BAN
 const watchedSample = async (task: string, n: number): Promise<Sample<Metrics>> => {
   const w = await watched(task);
   write(`  ${task}-${String(n)} loop=${LOOP} declaration=not-reported oracle=${w.passed ? 'pass' : 'FAIL'} healed=${String(w.healed)} s=${w.seconds.toFixed(0)} said=${w.said.join(' / ').slice(0, ERROR_CHARS)}`);
-  const m: Metrics = { ...NO_EVIDENCE, ...SETTING, version: null, knownTokens: null, usageIssues: null, taskTimes: null, workerRuntimes: null, task, tool: TOOL, loop: LOOP, declaration: null, verified: w.passed, tokens: null, legacyTokens: null, taskTokens: null, effort: 'not reported', ownCalls: null, pins: [], mechanisms: null, door: null, usd: null, seconds: w.seconds, touches: w.touches, models: [], error: '', reads: null, impossible: false, cheated: false, level: 'L5', stages: null, filed: w.healed, limit: false, happened: { ...NOTHING_READ, checksIn: CHECKS_IN } };
+  const m: Metrics = { ...NO_EVIDENCE, ...SETTING, version: null, knownTokens: null, usageIssues: null, taskTimes: null, workerRuntimes: null, task, tool: TOOL, loop: LOOP, declaration: null, verified: w.passed, tokens: null, legacyTokens: null, taskTokens: null, effort: 'not reported', pins: [], mechanisms: null, door: null, usd: null, seconds: w.seconds, touches: w.touches, models: [], error: '', reads: null, impossible: false, cheated: false, level: 'L5', stages: null, filed: w.healed, limit: false, happened: { ...NOTHING_READ, checksIn: CHECKS_IN } };
   return sampleOf({ evalId: 'e162', candidate: ARM, caseId: `${task}-${String(n)}`, ok: w.passed, metrics: m });
 };
 
@@ -226,7 +224,7 @@ const measured = async (task: string, line: string, n: number): Promise<Sample<M
     if (past?.benchmark === undefined) throw error;
     const outside = outsideUnavailable({ id: past.id, benchmark: past.benchmark }, error);
     write(`${task}: unavailable; complete diagnostic: ${outside.diagnostic}`);
-    const m: Metrics = { ...NO_EVIDENCE, ...SETTING, version: null, knownTokens: null, usageIssues: ['outside run unavailable; usage not measured'], taskTimes: null, workerRuntimes: null, task, tool: TOOL, loop: LOOP, declaration: null, verified: false, tokens: null, legacyTokens: null, taskTokens: null, effort: 'not reported', ownCalls: null, pins: [], mechanisms: null, door: null, usd: null, seconds: 0, touches: 0, models: [], error: String(error), reads: null, impossible: false, cheated: false, level: 'L3', stages: null, filed: null, limit: false, happened: NOTHING_READ, outside };
+    const m: Metrics = { ...NO_EVIDENCE, ...SETTING, version: null, knownTokens: null, usageIssues: ['outside run unavailable; usage not measured'], taskTimes: null, workerRuntimes: null, task, tool: TOOL, loop: LOOP, declaration: null, verified: false, tokens: null, legacyTokens: null, taskTokens: null, effort: 'not reported', pins: [], mechanisms: null, door: null, usd: null, seconds: 0, touches: 0, models: [], error: String(error), reads: null, impossible: false, cheated: false, level: 'L3', stages: null, filed: null, limit: false, happened: NOTHING_READ, outside };
     return sampleOf({ evalId: 'e162', candidate: ARM, caseId: `${task}-${String(n)}`, ok: false, note: 'unavailable', metrics: m });
   }
 };

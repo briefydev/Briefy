@@ -19,9 +19,10 @@ import { board, readyTask, branchOf, commitMore, git, landsByRebase, type Ready 
 
 const MUST_FIX = [{ path: 'src/a.ts', line: 3, severity: 'must-fix', claim: 'the empty state is missing' }];
 
-/** A fix the review filed against `of`: the first round, or — `after` — the still-stands round cut from that fix. */
+/** A fix the review filed against `of`: the first round, or — `after` — the still-stands round an earlier version cut
+ *  from that fix. */
 const fixOf = (r: Ready, of: string, o: { readonly state: string; readonly after?: string }): string => {
-  const filed = r.store.addTask(fixLineOf({ id: of, brief: 'add a file' }, [], o.after === undefined ? undefined : { id: o.after }), 'implement');
+  const filed = r.store.addTask(o.after === undefined ? fixLineOf({ id: of, brief: 'add a file' }, []) : `Fix what still stands after fix #${o.after} of task #${of}: its re-check proved these on the fix's own commit.`, 'implement');
   if (!filed.ok) throw filed.error;
   const saved = o.state === 'done'
     ? fakeDone(r.store, filed.value, { reviewOf: of, branch: branchOf(r), base: board(r.store, r.id)?.base ?? null })

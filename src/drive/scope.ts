@@ -31,16 +31,6 @@ export const siteOf = (start: string): string => originOf(start) ?? start;
 export const urlsIn = (text: string): readonly string[] => [...new Set([...text.matchAll(URL_IN_TEXT)].map((m) => m[0]).filter((u) => originOf(u) !== null))];
 
 /** Every origin a text names: its URLs, and its bare hosts as https. */
-/** The first address a line names, as a tab would open it: a URL as written (its closing punctuation left off), else a
- *  bare host as https — null when it names none. The punctuation is matched from its first mark only: tried from each
- *  of them, an address of 20,000 dots cost the square of its length, on a line the front reads ahead (2026-10-01). */
-export const addressIn = (text: string): string | null => {
-  const url = [...text.matchAll(URL_IN_TEXT)][0]?.[0].replace(/(?<![.,;:!?])[.,;:!?]+$/u, '');
-  if (url !== undefined) return url;
-  const host = [...text.matchAll(HOST_IN_TEXT)][0]?.[0];
-  return host === undefined ? null : `https://${host}`;
-};
-
 export const originsIn = (text: string): readonly string[] => {
   const urls = [...text.matchAll(URL_IN_TEXT)].map((m) => originOf(m[0]));
   const hosts = [...text.replace(URL_IN_TEXT, ' ').matchAll(HOST_IN_TEXT)].map((m) => originOf(`https://${m[0]}`));

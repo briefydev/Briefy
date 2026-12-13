@@ -1,5 +1,5 @@
-// **Two tasks that each added a line to the same README keep both** (task row 38). Outside a goal nobody writes the
-// docs once (`goal-docs.ts`): every task adds its own line, and the second to land conflicted where the first had
+// **Two tasks that each added a line to the same README keep both** (task row 38). Nobody writes the docs once for
+// them: every task adds its own line, and the second to land conflicted where the first had
 // written — measured live, three helpers, three bullets at the same spot — and the merge was aborted back to you.
 // Git's `union` driver is the usual answer and a known hazard in Markdown: it keeps both sides of a line either side
 // *changed* (contradictory READMEs, row 35's replay), drops repeated lines (fences, separators) and orders at random.

@@ -25,9 +25,9 @@ export const testsFor = (mode: TestsMode, size: Size): boolean => mode === 'on' 
 
 /** What each word buys, in the one spelling `/tests`, `/models` and the settings dialog all say (R7). */
 export const TESTS_SAID: Readonly<Record<TestsMode, string>> = {
-  off: 'no tester; your checks still gate every merge',
-  auto: 'a tester writes failing tests first on large tasks only',
-  on: 'a tester writes failing tests first on every task that writes code',
+  off: 'no tester · your project’s checks still run before every merge',
+  auto: 'a tester only on tasks Briefy judges large',
+  on: 'a tester on every code task, except trivial ones',
 };
 
 /** What `/tests` says: the word in force and what each word buys. */

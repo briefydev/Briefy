@@ -472,10 +472,10 @@ describe('the board under the pointer', () => {
   });
 
   it.each([
-    { label: 'merge it', item: 0, title: 'merge #60' },
-    { label: 'open a pull request', item: 3, title: 'pull request for #60' },
+    { label: 'merge it', item: 0, title: 'Merge #60' },
+    { label: 'open a pull request', item: 3, title: 'Pull request for #60' },
     { label: 'changes', item: 1, title: null },
-    { label: 'remove from the crew', item: 6, title: 'remove #60' },
+    { label: 'remove from the crew', item: 6, title: 'Remove #60' },
   ])('dispatches the drawn grouped $label by its original identity and asks before irreversible work', ({ label, item, title }) => {
     const { s, rowOf, painter, build } = standing();
     const point = rowOf('60');

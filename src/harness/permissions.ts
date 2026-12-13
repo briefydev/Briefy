@@ -11,10 +11,10 @@ import { GRANT, WORKER } from '../core/budgets.js';
 import { cardId, EDIT_PREFIX, NO_CLIENT, UNASKED, WITHDRAWN, type Asker } from './ask.js';
 import { taskChecks, type DeclaredCheck } from './checks.js';
 import { onlyLooks, programLift, reachesOutward, rulingUnder, shellGrantTarget, type Profile, type Ruling } from './modes.js';
-import { clockOnly, escalationOf, judgeOf, PARKED_BECAUSE, releaseHolds, verdictFor, type Classifier, type Facts, type Judgment } from './judge.js';
-import { floorOf, liftsIn, permittedProgram, unpermittedHost, PARK_MS, secretReadIn, type Floor } from './floors.js';
+import { clockOnly, escalationOf, judgeOf, PARKED_BECAUSE, releaseHolds, verdictFor, type Facts, type Judgment } from './judge.js';
+import { floorOf, liftsIn, unpermittedHost, PARK_MS, secretReadIn, type Floor } from './floors.js';
 import { nobodyAskedFor, type Standing } from './never.js';
-import { reachesScratch, sessionReachOf } from '../workers/describe.js';
+import { isUnjailed, reachesScratch, sessionReachOf, UNJAILED } from '../workers/describe.js';
 import { EVERY_REPO } from '../memory/grants.js';
 import { memoryRef } from '../memory/rules.js';
 import { NO_WORDS, saysOnly, YES_WORDS } from '../core/words.js';
@@ -27,10 +27,6 @@ type Deps = {
   readonly profile: () => Profile;
   readonly repo: string;
   readonly now?: () => number;
-  /** The judge's model half (item 3). Absent is not a loophole and not a failure: with no model, every act the
-   *  code half did not settle reads `unknown` and goes to the person, which is what this gate did before it
-   *  existed. R22 — nothing here requires a key. */
-  readonly classify?: Classifier;
   /** **The seam the answerer will be bolted to** (split 2). It is declared here so the promise that matters can
    *  be tested before the thing exists: for money, a secret, an outward call and a tainted task this is never
    *  called, and a test asserts exactly that. With nothing wired, an `answerer` verdict — reached only on the
@@ -58,7 +54,9 @@ const ASK_OPTIONS: readonly string[] = ['allow', 'deny'];
 const targetOf = (req: PermissionRequest): string | null => {
   if (req.tool === 'Bash' || req.tool === 'command') {
     const command = typeof req.input === 'object' && req.input !== null && 'command' in req.input ? String(req.input.command) : req.what.replace(/^run: /u, '');
-    return shellGrantTarget(command);
+    // An "always" given in the sandbox never answers a run outside it, nor one given outside a run inside.
+    const target = shellGrantTarget(command);
+    return target === null || !isUnjailed(req) ? target : `${UNJAILED}: ${target}`;
   }
   return req.blastRadius;
 };
@@ -124,7 +122,7 @@ const label = (d: Decision): 'allow' | 'deny' | 'always' | 'edit' => (d === 'ask
  *  row and in the chip, so a mode guessed wrong is a line the developer reads instead of a worker retrying into
  *  a wall they were never shown (the owner, 2026-09-03: "is our supervisor making any mistake?"). */
 const sayMisfiled = (deps: Deps, said: Set<string>, taskId: string | null, o: { readonly ruling: Ruling; readonly outcome: string }): void => {
-  if (!o.ruling.scope || taskId === null || said.has(taskId)) return;
+  if (!o.ruling.scope || taskId === null || said.has(taskId) || taskIn(deps.store, taskId) === undefined) return;
   said.add(taskId);
   deps.bus.emit({ type: 'task.alert', taskId, kind: 'misfiled', detail: `${o.ruling.why} — ${o.outcome}` });
 };
@@ -314,7 +312,7 @@ const parkedByTheDial = (deps: Deps, o: { readonly taskId: string; readonly now:
 };
 
 /** **A dial park, unless the call only asks a CLI who it is logged in as** (S135): the jail never shows it a login, so
- *  that is the owner's one card (`host-login.ts`) and no block for the leash to count. Every other park is as it was. */
+ *  that is the owner's one card (`host-login.ts`) and no park. Every other park is as it was. */
 const parkedUnlessLogin = (deps: Deps, logins: HostLogins, o: { readonly taskId: string; readonly now: number; readonly req: PermissionRequest }, park: { readonly why: string; readonly because: string; readonly lift: string }): Decision =>
   logins({ taskId: o.taskId, req: o.req, because: park.because }) ?? parkedByTheDial(deps, o, park);
 
@@ -448,7 +446,7 @@ const askedByRule = (deps: Deps, at: At, standing: { readonly rule: string; read
  *  That ask was a card for the owner; nobody is asked on the dial now, and sent to the judge instead, a Codex worker's
  *  one approval for its whole session read `unknown` on a slow model, parked, and was kept as the session's refusal —
  *  no task on it could start. Live full-auto allows it outright, and shadow allows it **as live does**: the misfiled
- *  line where the task was filed for less, and no digest line, so the leash counts one run the same on both (round 2).
+ *  line where the task was filed for less, and no digest line, so one run reads the same on both (round 2).
  *  Only the dial: `never ask me` on a lower position was handled above this, and changes no position. */
 const allowedAsAskedFor = (deps: Deps, at: At): boolean => at.nobody?.rule === '' && rulingUnder(deps.dial?.() ?? deps.profile(), at.ref.mode, at.req, at.checks).verdict === 'allow';
 
@@ -513,18 +511,19 @@ const byMode = (deps: Deps, seen: Seen, at: At): Decision | Promise<Decision> =>
  *
  *  **The grant is asked before this, deliberately.** An "always" is the owner's own word about that exact tool
  *  and target, given at a card they had already been shown; overriding it here would make the button a lie. */
-const classifierAsk = (deps: Deps, taskId: string | null, call: string) => {
-  const row = taskId === null ? undefined : taskIn(deps.store, taskId);
-  return { line: row?.brief ?? '', call, ...(taskId === null ? {} : { bill: { taskId, ...(row === undefined ? {} : { taskAt: row.at }), role: 'classifier' } }) };
-};
 const judged = async (deps: Deps, o: { readonly taskId: string | null; readonly tainted: Map<string, string>; readonly logins: HostLogins; readonly card: () => Promise<Decision>; readonly dial: { readonly taskId: string; readonly now: number } | null }, req: PermissionRequest): Promise<Decision> => {
   if (o.dial === null) return o.card();
-  const ask = classifierAsk(deps, o.taskId, req.what);
   const tainted = o.taskId === null ? null : (o.tainted.get(o.taskId) ?? null);
-  const verdict = await verdictFor(req, { lifts: liftsIn(deps.store, deps.repo), tainted, ask, ...(o.taskId === null ? {} : { there: thereFor(deps.store)(o.taskId) }), ...(deps.classify === undefined ? {} : { classify: deps.classify }) });
-  if (verdict.because === 'outward' && onlyPastTheWorktree(req)) return pastTheWorktree(deps, { dial: o.dial, ask, logins: o.logins }, req);
-  if (verdict.verdict !== 'answerer') return parkedUnlessLogin(deps, o.logins, { ...o.dial, req }, { why: verdict.why, because: verdict.because ?? 'unknown', lift: liftFor(deps, req, verdict) });
-  return allowedByTheDial(deps, o.dial, req, req.what);
+  const verdict = verdictFor(req, { lifts: liftsIn(deps.store, deps.repo), tainted, ...(o.taskId === null ? {} : { there: thereFor(deps.store)(o.taskId) }) });
+  const said = goesOnSaying(req, verdict);
+  return said === null ? parkedUnlessLogin(deps, o.logins, { ...o.dial, req }, { why: verdict.why, because: verdict.because ?? 'unknown', lift: liftFor(deps, req, verdict) }) : allowedByTheDial(deps, o.dial, req, said);
+};
+/** What the dial goes on with, as said — null where it parks. A path past the worktree is the jail's to bound, and a
+ *  judge that cannot tell is no reason to stop: both go on, said so. */
+const goesOnSaying = (req: PermissionRequest, verdict: Awaited<ReturnType<typeof verdictFor>>): string | null => {
+  if (verdict.because === 'outward' && onlyPastTheWorktree(req)) return `${req.what} (it reaches past the worktree, which the jail bounds)`;
+  if (verdict.verdict === 'answerer') return req.what;
+  return verdict.because === 'unknown' ? `${req.what} (${verdict.why}; ${isUnjailed(req) ? 'full-auto ran it outside the sandbox' : 'allowed, the jail bounds it'})` : null;
 };
 
 /** The judge's model half said ordinary on the dial: the answerer's, where one is wired, and otherwise the
@@ -543,19 +542,6 @@ const onlyPastTheWorktree = (req: PermissionRequest): boolean => req.blastRadius
 
 /** The word a request's reach carries when it names a path outside the worktree (`workers/describe.ts`). */
 const PAST_THE_WORKTREE = 'OUTSIDE';
-
-/** **The judge's model half reads it**, on the dial only, and the jail bounds what it may touch (0.1: a path outside
- *  the worktree is the jail's, not a card's). Ordinary is allowed and listed with the call itself, which names the path;
- *  anything else parks, and the only lift is the dial — the host reading is never asked here, so no word of the command
- *  can come back as "… is fine". Every network reach stayed on the `outward` park above this. */
-const pastTheWorktree = async (deps: Deps, o: { readonly dial: { readonly taskId: string; readonly now: number }; readonly ask: { readonly line: string; readonly call: string }; readonly logins: HostLogins }, req: PermissionRequest): Promise<Decision> => {
-  // The owner's permit for the program answers before the model half is asked (row 6): `"strings" is fine`.
-  const permitted = permittedProgram(req, liftsIn(deps.store, deps.repo));
-  const said = permitted ? 'ordinary' : deps.classify === undefined ? 'unknown' : await deps.classify(o.ask);
-  const why = 'it reaches past the worktree';
-  if (said !== 'ordinary') return parkedUnlessLogin(deps, o.logins, { ...o.dial, req }, { why, because: said, lift: programLift(req) });
-  return allowedByTheDial(deps, o.dial, req, `${req.what} (${why}, which the jail bounds)`);
-};
 
 /** The owner's own line for this task, which is the only thing the model half is told besides the call. The
  *  row's `brief` is that line as the board holds it; with no task there is nothing to tell it, and an empty line

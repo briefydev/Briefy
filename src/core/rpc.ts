@@ -8,6 +8,7 @@ import { nativeUsageSchema } from './meter.js';
 import { boardRow } from './board-row.js';
 import { waitingLine } from './events.js';
 import { MADE_TYPES } from './made.js';
+import { updateShown } from './update-check.js';
 
 /** `cid` (scale step 6c): the command's own id, the same however often it is sent — a call sent again under it runs
  *  once (`harness/once.ts`). `id` is the line's, numbered per connection. A daemon older than `cid` runs it as any call. */
@@ -114,7 +115,7 @@ export const cockpitSizes = z.object({
   agents: z.array(z.object({ task: z.string().min(1), label: z.string().min(1) })).optional(),
 });
 export type CockpitSizes = z.infer<typeof cockpitSizes>;
-export const statusResult = z.object({ build: z.string().optional(), candidate: z.string(), prefixHash: z.string(), busy: z.boolean(), /** When this daemon's process started: a turn begun before it is one a stop cut short, and one begun since is another attachment's to finish (2026-09-26). 0 from an older daemon. */ bootAt: z.number().default(0), pending: z.array(pendingQuestion), /** The lines waiting for the conversation's turn (front-door E2); none from an older daemon. */ waiting: z.array(waitingLine).default([]), quota: z.record(z.string(), z.unknown()).default({}), card: z.string().default(''), adapters: z.array(z.string()).default([]), /** The adapters whose workers run on a real terminal (M17 17.2): `a` on one of their tasks takes raw keys. */ terminals: z.array(z.string()).default([]), /** The theme every client paints in (M17 17.0); a word, read by `themeOf`. */ theme: z.string().default(DEFAULT_THEME), /** The daemon's relay answers (M14): the floor's strip says `phone ✓` (17.3). */ relay: z.boolean().default(false), /** This repo's effort dial (`effort.ts`: low, medium, high), so a phone shows the level it would turn. Absent on an older daemon. */ effort: z.string().optional(), /** Read on attach: before this the dialog waited on an event to learn a repo was in shadow, and could not confirm until one came (R20 pass 6, filed). */ shadow: shadowStatus.default({ state: 'off', line: '', mayConfirm: false }), /** The cockpit's edges as this folder last kept them (T20); absent on a daemon that never kept any. */ sizes: cockpitSizes.optional(), /** The paired Chrome (T3): the sidebar's `browser` row on attach, `browser.changed` after. Absent on a daemon that has no link — an eval's, or one older than the row — and then no row is drawn. */ browser: browserState.optional(), /** This repo's goals done and waiting on your merge (`goal-report.ts readyGoals`): the board's needs-you rows on attach, however long ago `goal.done` was said. None from an older daemon. */ ready: z.array(z.object({ goalId: z.string(), line: z.string() })).default([]), /** Every goal of this repo by its ask (`goal-report.ts goalAsks`): what a goal and its own steps are titled by, however long ago it was planned. None from an older daemon. */ asks: z.array(z.object({ goalId: z.string(), line: z.string() })).default([]) });
+export const statusResult = z.object({ build: z.string().optional(), candidate: z.string(), prefixHash: z.string(), busy: z.boolean(), /** When this daemon's process started: a turn begun before it is one a stop cut short, and one begun since is another attachment's to finish (2026-09-26). 0 from an older daemon. */ bootAt: z.number().default(0), pending: z.array(pendingQuestion), /** The lines waiting for the conversation's turn (front-door E2); none from an older daemon. */ waiting: z.array(waitingLine).default([]), quota: z.record(z.string(), z.unknown()).default({}), card: z.string().default(''), adapters: z.array(z.string()).default([]), /** The adapters whose workers run on a real terminal (M17 17.2): `a` on one of their tasks takes raw keys. */ terminals: z.array(z.string()).default([]), /** The theme every client paints in (M17 17.0); a word, read by `themeOf`. */ theme: z.string().default(DEFAULT_THEME), /** The daemon's relay answers (M14): the floor's strip says `phone ✓` (17.3). */ relay: z.boolean().default(false), /** This repo's effort dial (`effort.ts`: low, medium, high), so a phone shows the level it would turn. Absent on an older daemon. */ effort: z.string().optional(), /** Read on attach: before this the dialog waited on an event to learn a repo was in shadow, and could not confirm until one came (R20 pass 6, filed). */ shadow: shadowStatus.default({ state: 'off', line: '', mayConfirm: false }), /** The cockpit's edges as this folder last kept them (T20); absent on a daemon that never kept any. */ sizes: cockpitSizes.optional(), /** The paired Chrome (T3): the sidebar's `browser` row on attach, `browser.changed` after. Absent on a daemon that has no link — an eval's, or one older than the row — and then no row is drawn. */ browser: browserState.optional(), /** This repo's goals done and waiting on your merge (`goal-report.ts readyGoals`): the board's needs-you rows on attach, however long ago `goal.done` was said. None from an older daemon. */ ready: z.array(z.object({ goalId: z.string(), line: z.string() })).default([]), /** Every goal of this repo by its ask (`goal-report.ts goalAsks`): what a goal and its own steps are titled by, however long ago it was planned. None from an older daemon. */ asks: z.array(z.object({ goalId: z.string(), line: z.string() })).default([]), /** Where this copy's update stands: the status line's pill, null for none or from an older daemon. */ update: updateShown.nullable().default(null) });
 export type StatusResult = z.infer<typeof statusResult>;
 /** What `browser.pair` answers (T33): the human line — the state, or the one load step. `browser.key` answers the
  *  host with `protocol.ts fromHost`; `clients/browser-host.ts` reads it there. */
@@ -129,7 +130,7 @@ const roleRow = z.object({ role: z.string(), model: z.string(), by: z.string(), 
 /** Your own API key as every surface says it (task row 109, `providers/keys.ts`): its name, whether it is on, and where it comes
  *  from — your shell or Briefy's sealed store. Never the key, nor any part of it. */
 const keyRow = z.object({ vendor: z.string(), name: z.string(), state: z.enum(['none', 'on', 'off']), source: z.enum(['', 'env', 'sealed']), /** On, and refused by its vendor at the last ask of its model list: the picker offers a new paste. Absent from an older daemon. */ refused: z.boolean().optional(), perk: z.string().optional(), /** What Briefy billed it since the 1st of this month (task row 125). */ spentUsd: z.number().optional() });
-export const frontListResult = z.object({ notice: z.string().optional(), chosen: z.boolean(), fronts: z.array(frontOption), roles: z.array(roleRow).default([]), nativeUsage: nativeUsageSchema.nullable().optional(), /** Each key, for the picker's own rows (task row 109): a vendor with none offers one. Absent from an older daemon. */ keys: z.array(keyRow).optional(), /** Whether a task filed here now has a worker to run on, with own calls on: what the new-task box reads to know Briefy can take one (`ui/capsule.ts briefyReady`). Absent with own calls off, with no pool, and from an older daemon. */ tasks: z.boolean().optional(), /** Each agent's name, mark and what pays for it (task row 125): what the sidebar says under it. */ workers: z.array(z.object({ id: z.string(), name: z.string(), mark: z.string(), paid: z.string() })).optional() });
+export const frontListResult = z.object({ notice: z.string().optional(), chosen: z.boolean(), fronts: z.array(frontOption), roles: z.array(roleRow).default([]), nativeUsage: nativeUsageSchema.nullable().optional(), /** Each key, for the picker's own rows (task row 109): a vendor with none offers one. Absent from an older daemon. */ keys: z.array(keyRow).optional(), /** Whether a task filed here now has a worker to run on: what the new-task box reads to know Briefy can take one (`ui/capsule.ts briefyReady`). Absent with no pool, and from an older daemon. */ tasks: z.boolean().optional(), /** Each agent's name, mark and what pays for it (task row 125): what the sidebar says under it. */ workers: z.array(z.object({ id: z.string(), name: z.string(), mark: z.string(), paid: z.string() })).optional() });
 export const roleParams = z.object({ role: z.string().min(1), id: z.string().default('') });
 export type FrontListResult = z.infer<typeof frontListResult>;
 /** `task.switch` (row 50): the adapter, and — each absent for unchanged — the model, the effort ('' is the dial's again)
@@ -282,13 +283,10 @@ export const boardSince = z.object({ rows: boardResult, ids: z.array(z.string())
 
 /** `/checks` as a surface: what the repo declares, what briefy detects, and the worker weight it asks for. Both
  *  halves at once — the declaration alone cannot say whether it is missing something (pass 4 §2). */
-const checkShape = z.object({ name: z.string(), run: z.string() });
-export const checksResult = z.object({ path: z.string(), source: z.string(), note: z.string(), declared: z.array(checkShape), detected: z.array(checkShape), policy: z.string() });
 /** An "always" a card was answered with, as the memory modal's own section lists it (pass 4 §1). */
 export const grantsResult = z.array(z.object({ id: z.number(), tool: z.string(), target: z.string(), state: z.string(), used: z.number() }));
 export const grantParams = z.object({ id: z.number().int().positive() });
 
-export const planParams = z.object({ line: z.string().min(1) });
 /** `goal.recheck`: the goal whose own checks run again — whether it is one, and failed, the runner says (`goal-stack.ts`). */
 export const goalParams = z.object({ goalId: z.string().min(1) });
 export const goalStatusResult = z.object({ id: z.string(), state: z.string(), text: z.string(), branch: z.string(), card: pendingQuestion.nullable() }).nullable();
@@ -394,12 +392,11 @@ export const settingsView = z.object({
   /** The `/tests` word (task row 60); a daemon that predates it says nothing, which reads as the default. */
   tests: z.string().default('off'),
   /** The `/suggest` word (task row 96); a daemon that predates it says nothing, which reads as the default. */
-  suggest: z.string().default('sure'),
+  suggest: z.string().default('on'),
   /** Whether Briefy reviews every pull request opened in this folder (`/review prs on`). */
   prReviews: z.boolean(),
-  /** Briefy's own calls in workers, for this folder (`config.ts ownCallsInWorkers`, `/own-calls`); a daemon that
-   *  predates it says nothing, which reads as off. */
-  ownCallsInWorkers: z.boolean().default(false),
+  /** This folder's `/github` word, or `ask` where none is kept: the one-time card asks before the first push. */
+  publishing: z.string().default('ask'),
   /** Integrated plan chat, off unless enabled or retained from a saved plan chat choice. */
   planChat: z.boolean().default(false),
   /** The one answer to the fast-mode card: '' while never asked, `yes`, `no`. */
@@ -424,6 +421,8 @@ export const settingsView = z.object({
   maskedLogins: z.number().default(0),
   /** Briefy holds a ChatGPT plan (task row 106, `providers/chatgpt-plan.ts`) — asked without opening it; `/chatgpt` says whose. */
   chatgpt: z.boolean().default(false),
+  /** The features switched off (`/settings films|phone|files off`, `config.ts featureOn`). */
+  off: z.array(z.string()).default([]),
   nativeCodex: z.object({ enabled: z.boolean(), stopAt: z.number().nullable(), noticeChoice: z.string(), command: z.string(), usage: nativeUsageSchema.nullable() }).optional(),
   /** Your own API keys (task row 109): name, on or off, and where each comes from — never a key. Absent from an older daemon. */
   keys: z.array(keyRow).optional(),
@@ -441,7 +440,7 @@ export const settingsView = z.object({
   /** Each CLI you can drive here, by name, and where it stands on a login (sign in on the fly): information only — the
    *  `+` form signs it in as it opens. */
   drives: z.array(z.object({ name: z.string(), login: z.enum(['ready', 'signs-in', 'key']), plan: z.string().optional() })).default([]),
-  about: z.object({ version: z.string(), build: z.string(), bootAt: z.number(), home: z.string(), jail: z.string(), latest: z.string(), checkedAt: z.number().default(0), checks: z.boolean() }),
+  about: z.object({ version: z.string(), build: z.string(), bootAt: z.number(), home: z.string(), jail: z.string(), latest: z.string(), checkedAt: z.number().default(0), checks: z.boolean(), /** `update.auto`: a found release installs itself. */ auto: z.boolean().default(true), /** The config file's fields that could not be read, each at its default (`config.ts unreadFields`). */ skipped: z.array(z.string()).default([]) }),
 });
 export type SettingsView = z.infer<typeof settingsView>;
 /** `settings.set`: one settings line, run as the command it is and never as a turn (`harness/settings-handlers.ts`). */

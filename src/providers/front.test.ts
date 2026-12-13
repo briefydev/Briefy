@@ -18,13 +18,13 @@ const chatSelection = (answer = '') => {
   vi.spyOn(loginHomes, 'briefyCodexProfile').mockResolvedValue(err('stand-in native profile'));
   const legacy = { ...c('openai-api:gpt-5.6-luna'), quota: 'api' as const };
   const cli = c('acp:cursor');
-  const state = { answer, enabled: true, cancelled: false, current: 'none:no-model', saved: undefined as string | undefined, rows: [cli], legacy: [legacy] as Candidate[], preferred: legacy.id, lent: null as string | null, planOff: false };
+  const state = { answer, cancelled: false, current: 'none:no-model', saved: undefined as string | undefined, rows: [cli], legacy: [legacy] as Candidate[], preferred: legacy.id, lent: null as string | null, planOff: false };
   const ask = vi.fn<(text: string, options: readonly string[]) => Promise<string>>().mockImplementation((_text, options) => Promise.resolve(options[0] ?? ''));
   const save = vi.fn((word: 'keep' | 'move') => { state.answer = word; return Promise.resolve(); });
   const ready = vi.fn(() => Promise.resolve());
   const apply = vi.fn((next: Candidate) => { state.current = next.id; return Promise.resolve(); });
   const keep = vi.fn((id: string) => { state.saved = id; return Promise.resolve(); });
-  const selection = { available: () => state.rows, current: () => state.current, enabled: () => state.enabled, cancelled: () => state.cancelled, keep, apply };
+  const selection = { available: () => state.rows, current: () => state.current, cancelled: () => state.cancelled, keep, apply };
   const make = (saveAnswer: (word: 'keep' | 'move') => Promise<void> = save) => cliChoice({
     ...selection, saved: () => state.saved, preferred: () => state.preferred, ready, ask,
     select: (id) => selectFront(selection, id),
@@ -59,7 +59,7 @@ describe('remembering keep or move', () => {
     // The line sent again acts on the word: the kept chat, and no question.
     expect([await f.make()(), f.state.current, f.ask.mock.calls.length]).toEqual([ok(undefined), f.legacy.id, 1]);
     const own = { ...f.cli, id: 'acp:own', model: 'default', short: 'Some CLI · installed CLI' };
-    expect(await selectFront({ ...f.selection, available: () => [own] }, own.id)).toEqual(ok('Some CLI answers you now'));
+    expect(await selectFront({ ...f.selection, available: () => [own] }, own.id)).toEqual(ok('Chat model is now Some CLI'));
   });
 
   it('says the word that leads out where an answer leads nowhere, and names it on the card', async () => {
@@ -152,7 +152,7 @@ describe('remembering keep or move', () => {
     expect(result.ok).toBe(!failure);
     const expected = failure ? err('could not remember this repo’s chat choice: read only') : ok(undefined);
     expect(await turn).toEqual(expected);
-    expect(await selectFront(f.selection, 'unavailable:choice')).toEqual(err('no such front: unavailable:choice'));
+    expect(await selectFront(f.selection, 'unavailable:choice')).toEqual(err('No chat model named unavailable:choice'));
     expect(await f.choice()).toEqual(expected);
     expect(f.keep).toHaveBeenCalledTimes(1);
     expect(f.apply.mock.calls.map(([next]) => next.id)).toEqual(failure ? [] : [f.cli.id]);
@@ -164,7 +164,6 @@ describe('remembering keep or move', () => {
     { word, mode: 'failed', firstResult: err('could not remember your chat choice: no space'), secondResult: err('could not remember your chat choice: no space') },
     { word, mode: 'cancelled', firstResult: ok(undefined), secondResult: err('Chat choice cancelled') },
     { word, mode: 'owner-cancelled', firstResult: err('Chat choice cancelled'), secondResult: ok(undefined) },
-    { word, mode: 'owner-switched', firstResult: err('Chat mode changed while saving the choice; send your line again.'), secondResult: ok(undefined) },
   ]))('shares global consent across repos and preserves each caller ($word, $mode)', async ({ word, mode, firstResult, secondResult }) => {
     const a = chatSelection(), b = chatSelection();
     a.ask.mockResolvedValueOnce(word === 'keep' ? 'Keep today’s chat' : 'Move to an installed CLI').mockResolvedValue(a.cli.id);
@@ -181,7 +180,6 @@ describe('remembering keep or move', () => {
     expect(a.apply.mock.calls.length + b.apply.mock.calls.length).toBe(0);
     b.state.cancelled = mode === 'cancelled';
     a.state.cancelled = mode === 'owner-cancelled';
-    a.state.enabled = mode !== 'owner-switched';
     if (mode === 'failed') disk.reject(new Error('no space'));
     else disk.resolve(undefined);
     expect(await first).toEqual(firstResult);
@@ -196,21 +194,19 @@ describe('remembering keep or move', () => {
     expect(save).toHaveBeenCalledTimes(mode === 'failed' ? 2 : 1);
   });
 
-  it.each(['cancel', 'switch'] as const)('preserves a %s during consent persistence without opening a front', async (change) => {
+  it('preserves a cancel during consent persistence without opening a front', async () => {
     const f = chatSelection();
     const disk = Promise.withResolvers<undefined>();
     f.ask.mockResolvedValue('Move to an installed CLI');
     f.save.mockImplementation((answer) => { f.state.answer = answer; return disk.promise; });
     const waiting = f.choice();
     await vi.waitFor(() => { expect(f.save).toHaveBeenCalledTimes(1); });
-    if (change === 'cancel') f.state.cancelled = true;
-    else f.state.enabled = false;
+    f.state.cancelled = true;
     disk.resolve(undefined);
-    expect(await waiting).toEqual(err(change === 'cancel' ? 'Chat choice cancelled' : 'Chat mode changed while saving the choice; send your line again.'));
+    expect(await waiting).toEqual(err('Chat choice cancelled'));
     expect(f.apply).not.toHaveBeenCalled();
     expect(f.keep).not.toHaveBeenCalled();
     f.state.cancelled = false;
-    f.state.enabled = true;
     f.ask.mockResolvedValue(f.cli.id);
     expect(await f.choice()).toEqual(ok(undefined));
     expect(f.save).toHaveBeenCalledTimes(1);
@@ -327,7 +323,7 @@ describe('remembering keep or move', () => {
 
     it.each([
       { kept: true, off: true, why: `your ${CLAUDE.name} is off — /key claude on brings it back` },
-      { kept: false, off: false, why: `your ${CLAUDE.name} is not kept here — /key claude pastes one` },
+      { kept: false, off: false, why: `your ${CLAUDE.name} is not kept here — /key claude opens a hidden box for one` },
       { kept: true, off: false, why: `your ${CLAUDE.name} does not list that model now` },
     ])('says why, and the way back, where no such CLI is here: $why', async ({ kept, off, why }) => {
       const f = chatSelection('move');
@@ -381,16 +377,15 @@ describe('remembering keep or move', () => {
     expect(f.ask.mock.calls[0]?.[0]).not.toContain('plan chat is off');
   });
 
-  it('restores legacy ranking with the switch off and asks again over an unknown saved answer with it on', async () => {
+  it('asks again over an unknown saved answer, then keeps the legacy chat without asking', async () => {
     const f = chatSelection('future-word');
     f.ask.mockResolvedValueOnce('Keep today’s chat');
-    // The unknown word is asked again once and the new answer saved; then the switch-off turns start from nothing.
+    // The unknown word is asked again once and the new answer saved; then the turns start from nothing.
     expect([await f.choice(), f.ask.mock.calls.length, f.save.mock.calls]).toEqual([ok(undefined), 1, [['keep']]]);
     f.ask.mockClear();
     f.save.mockClear();
     f.apply.mockClear();
     f.state.current = 'none:no-model';
-    f.state.enabled = false;
     expect(await f.choice()).toEqual(ok(undefined));
     expect(f.state.current).toBe(f.legacy.id);
     expect(await f.choice()).toEqual(ok(undefined));
@@ -399,17 +394,16 @@ describe('remembering keep or move', () => {
     expect(f.save).not.toHaveBeenCalled();
   });
 
-  it.each(['cancel', 'switch', 'unavailable'] as const)('rechecks %s after persisting an exact picker selection', async (change) => {
+  it.each(['cancel', 'unavailable'] as const)('rechecks %s after persisting an exact picker selection', async (change) => {
     const f = chatSelection('move');
     f.keep.mockImplementation((id) => {
       f.state.saved = id;
       if (change === 'cancel') f.state.cancelled = true;
-      if (change === 'switch') f.state.enabled = false;
       if (change === 'unavailable') f.state.rows = [];
       return Promise.resolve();
     });
     const selected = await selectFront(f.selection, f.cli.id);
-    expect(selected).toEqual(err(change === 'cancel' ? 'Chat choice cancelled' : change === 'switch' ? 'Chat mode changed while saving the choice; send your line again.' : `${f.cli.id} is unavailable; your repo’s choice is unchanged. Choose another installed CLI with /use.`));
+    expect(selected).toEqual(err(change === 'cancel' ? 'Chat choice cancelled' : `${f.cli.id} is unavailable; your repo’s choice is unchanged. Choose another installed CLI with /use.`));
     expect(f.keep).toHaveBeenCalledExactlyOnceWith(f.cli.id);
     expect(f.apply).not.toHaveBeenCalled();
   });
@@ -449,7 +443,7 @@ it('shares a pending choice, releases a rejected question, and remembers a later
     return Promise.resolve(ok(id));
   });
   const choice = cliChoice({
-    enabled: () => true, available: () => [candidate], current: () => current, saved: () => saved,
+    available: () => [candidate], current: () => current, saved: () => saved,
     preferred: () => null, ready: () => Promise.resolve(), ask, select,
     keep: () => Promise.resolve(), apply: () => Promise.resolve(),
   });
@@ -471,12 +465,11 @@ describe('chooseFront', () => {
   it('never switches an unavailable explicit native login to another login or billing path', () => {
     expect(chooseFront(available, 'codex-native-thread:gpt-x')).toBeNull();
     for (const id of ['codex-native-thread:cli', 'claude-binary:cli', 'acp:cursor', 'acp:copilot']) {
-      expect(startingFront(available, id, { ownCalls: true })?.candidate.id).toBe('none:no-model');
-      expect(startingFront([...available, c(id)], id, { ownCalls: true })?.candidate.id).toBe(id);
+      expect(startingFront(available, id)?.candidate.id).toBe('none:no-model');
+      expect(startingFront([...available, c(id)], id)?.candidate.id).toBe(id);
     }
-    expect(startingFront(available, null, { ownCalls: true })?.candidate.id).toBe('none:no-model');
-    expect(startingFront(available, 'openai-api:gpt-5.6-luna', { ownCalls: false })?.candidate.id).toBe('openai-api:gpt-5.6-luna');
-    expect(startingFront(available, 'openai-api:gpt-5.6-luna', { ownCalls: true, keepChat: 'keep' })?.candidate.id).toBe('openai-api:gpt-5.6-luna');
+    expect(startingFront(available, null)?.candidate.id).toBe('none:no-model');
+    expect(startingFront(available, 'openai-api:gpt-5.6-luna', { keepChat: 'keep' })?.candidate.id).toBe('openai-api:gpt-5.6-luna');
   });
   it('takes the user choice when it is available, else Claude by default', () => {
     expect(chooseFront(available, 'openai-api:gpt-5.6-luna')?.candidate.id).toBe('openai-api:gpt-5.6-luna');

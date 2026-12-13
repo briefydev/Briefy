@@ -373,7 +373,7 @@ export const openTab = async (backend: Link, url: string, o: OpenOptions = {}): 
   const link = counting(backend, o.signal);
   const ears = listenFacts(link);
   const caller = o.caller ?? '';
-  const { went, ahead } = await reach(link, url, { caller, show: o.show === true, signal: o.signal });
+  const went = await reach(link, url, { caller, show: o.show === true, signal: o.signal });
   if (!went.ok) {
     ears.off();
     return went;
@@ -383,7 +383,7 @@ export const openTab = async (backend: Link, url: string, o: OpenOptions = {}): 
     return err(wrong(went.value));
   }
   const tab = handsFor(link, ears, went.value, o);
-  if (!ahead) await settled(ears, tab.tabId, { from: 0, ms: GOAL.settleMs, routed: false, signal: o.signal });
+  await settled(ears, tab.tabId, { from: 0, ms: GOAL.settleMs, routed: false, signal: o.signal });
   if (stopped(o.signal)) { tab.close(); return err(TURN_STOPPED); }
   return ok(tab);
 };

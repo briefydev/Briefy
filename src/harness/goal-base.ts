@@ -5,20 +5,19 @@
 // asked — full-auto, a kept `never ask me` — it is decided and said (the owner's pick): behind only, from the upstream,
 // which holds everything the checkout has; with commits of its own too, from the checkout, which keeps them.
 import { plural } from '../core/words.js';
-import type { Store, TaskRow } from '../memory/store.js';
+import { WORK_OVER, type Store, type TaskRow } from '../memory/store.js';
 import type { Git } from '../workers/deps.js';
 import { tracedId } from '../workers/coauthor.js';
 import { withoutAnsi } from '../workers/filter.js';
 import { freshness, type Freshness } from './base-sync.js';
 import type { Dialled as Deps } from './ceiling.js';
 import { loadedRunOf } from './check-words.js';
-import { scopedFiles } from './light.js';
 import { landedTaskOf } from './merge-way.js';
 import { nobodyAskedFor } from './never.js';
 import { dayHeld, pausedByOwner } from './park.js';
 import { failedCasesOf } from './red-alone.js';
 import { workNamed } from './review-name.js';
-import { parseSpec, splitSpec } from './spec.js';
+import { parseSpec } from './spec.js';
 import { inside } from './spec-paths.js';
 import type { Check } from './verify.js';
 
@@ -59,7 +58,6 @@ export const goalBase = async (d: Deps, goalId: string): Promise<string | undefi
 // A reached baseline red belongs to a goal only with evidence: the same failure on its first-parent line,
 // immediately after a loaded green run. Ownership comes from the existing tasks and their filed scopes.
 type Book = Pick<Store, 'goal' | 'goalTasks' | 'events' | 'recent'>;
-const ENDED = new Set(['done', 'merged', 'failed', 'dropped']);
 /** At most eight historical checkouts per file; a truncated line proves no cause. */
 const HISTORY_READ = 8;
 const LANDINGS_READ = 500;
@@ -85,13 +83,14 @@ type Goal = {
   readonly landed: () => readonly TaskRow[];
 };
 
-/** Each claim is read off an actual other open task on this goal, never the plan's old task indexes. */
+/** Each claim is read off an actual other open task on this goal, never the plan's old task indexes: the files its
+ *  filing or its spec names, never a guess from the words of its brief. */
 const claims = (store: Book, task: TaskRow, file: string): boolean | undefined => {
   const read = store.events(task.id, 1, ['task.created']);
   if (!read.ok) return undefined;
   const filed = read.value.find((e) => e.type === 'task.created' && e.taskId === task.id);
   const files = filed?.type === 'task.created' ? filed.files : undefined;
-  const scope = [files, parseSpec(task.brief)?.files].find((named) => named !== undefined && named.length > 0) ?? scopedFiles(splitSpec(task.brief).line);
+  const scope = [files, parseSpec(task.brief)?.files].find((named) => named !== undefined && named.length > 0) ?? [];
   return scope.some((path) => inside(file, path));
 };
 
@@ -99,7 +98,7 @@ const ownerOf = (store: Book, task: TaskRow, file: string): string | null | unde
   if (task.goalId === null) return null;
   const rows = store.goalTasks(task.goalId);
   if (!rows.ok) return undefined;
-  const open = rows.value.filter((r) => r.id !== task.id && r.goalId === task.goalId && r.mode !== 'review' && (!ENDED.has(r.state) || dayHeld(r)));
+  const open = rows.value.filter((r) => r.id !== task.id && r.goalId === task.goalId && r.mode !== 'review' && (!WORK_OVER.has(r.state) || dayHeld(r)));
   let unread = false;
   for (const r of open) {
     const owns = claims(store, r, file);

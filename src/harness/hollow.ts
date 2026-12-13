@@ -119,7 +119,7 @@ const spelledIn = (path: string): Cases | undefined => [...IN_SOURCE, ...IN_TEST
 
 /** How this file's cases are counted — its spelling, and the part of each side that is the suite — or null when
  *  it holds no suite on either side. */
-export const casesOf = (path: string, sides: readonly [string, string]): { readonly lang: Cases; readonly sides: readonly [string, string] } | null => {
+const casesOf = (path: string, sides: readonly [string, string]): { readonly lang: Cases; readonly sides: readonly [string, string] } | null => {
   if (isTestFile(path)) return { lang: spelledIn(path) ?? JS, sides };
   const lang = inSource(path);
   if (lang === undefined) return null;
@@ -187,7 +187,7 @@ const calledAsCase = (text: string, name: string): boolean => new RegExp(`(?<![.
  *  calls it. Without them `it(` made `onHost(` was a case removed, and every worker that did it wrote "skip" on the
  *  file to get past. Only a module whose import the side calls with a title is read: a suite's helpers
  *  cost no read. */
-export const aliasesAt = async (cwd: string, ref: string, path: string, text: string): Promise<readonly string[]> => {
+const aliasesAt = async (cwd: string, ref: string, path: string, text: string): Promise<readonly string[]> => {
   const called = importsOf(text).filter((i) => i.from.startsWith('.') && calledAsCase(text, i.local));
   const modules = [...new Set(called.map((i) => i.from))];
   const bound = new Map(await Promise.all(modules.map(async (from) => [from, new Set(testAliases(await firstHeld(cwd, ref, modulesFor(path, from))))] as const)));

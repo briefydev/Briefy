@@ -3,6 +3,7 @@ import { relative } from 'node:path';
 import type { z } from 'zod';
 import { inside } from '../core/files.js';
 import type { Result } from '../core/result.js';
+import type { Fault } from '../core/fault.js';
 import type { JsonSchema } from '../core/schema.js';
 
 type ProviderId = 'openai' | 'anthropic' | 'claude-session' | 'codex-thread' | 'codex-native-thread' | 'acp';
@@ -20,8 +21,7 @@ export type Billing = 'plan' | 'api' | 'local';
 export type ToolSpec = { readonly name: string; readonly description: string; readonly inputSchema: JsonSchema };
 
 /** What a vendor-managed tool loop needs to host our tools itself (MCP): the zod shape and a way back into our dispatcher. */
-/** `recordOnly`: the turn's own bookkeeping (`ToolDef.recordOnly`), which a turn ends on (`turn.ts endsOn`). */
-export type ManagedTool = ToolSpec & { readonly shape: z.ZodRawShape; readonly recordOnly?: boolean };
+export type ManagedTool = ToolSpec & { readonly shape: z.ZodRawShape };
 
 export type Dispatch = (name: string, input: unknown, signal?: AbortSignal) => Promise<Result<unknown, string>>;
 
@@ -105,7 +105,7 @@ export type Usage = {
   readonly cacheRead: number;
   readonly cacheWrite: number;
   /** false: the vendor sent no cache count at all, so `cacheRead` and `cacheWrite` are 0 by default and say nothing
-   *  (`cacheMetrics`). Absent where it sent one. */
+   *  — never a 0% hit that reads as a miss. Absent where it sent one. */
   readonly cacheKnown?: false;
 };
 
@@ -146,7 +146,8 @@ export type StreamEvent = (
   /** A line steered into the turn (`Provider.steer`), taken in now: the vendor finishes the words it was writing first,
    *  so this is where the line stands in the conversation. */
   | { readonly type: 'steered'; readonly text: string }
-  | { readonly type: 'error'; readonly message: string }
+  /** `fault`: what failed, why and what to do now, where the code that caught it knows (`core/fault.ts`). */
+  | { readonly type: 'error'; readonly message: string; readonly fault?: Fault }
 ) & { readonly usageObservation?: UsageObservation };
 
 /** dispatch: the harness runs tools between rounds · managed: the vendor loop runs them and we only observe · none. */
@@ -244,21 +245,6 @@ export const addUsage = (a: Usage, b: Usage): Usage => ({
 /** Where a path counts its cached tokens: **inside** `input` (the OpenAI APIs and Codex, whose `input` is the whole
  *  request) or **beside** it (Anthropic's, whose `input` is only what came after the last cache breakpoint). */
 export type CacheSide = 'inside' | 'beside';
-export const cacheSideOf = (p: Pick<Provider, 'id'>): CacheSide => (p.id === 'openai' || p.id === 'codex-thread' ? 'inside' : 'beside');
-
-/** One request's input as a cache sees it: what came back cached, what was paid for fresh, and the cached share in
- *  whole percent. **Unavailable where the vendor sent no count** — never an estimate, never a 0% that reads as a
- *  miss. Nothing sent reads 0%. */
-export type CacheMetrics = { readonly known: true; readonly cached: number; readonly fresh: number; readonly hitPct: number } | { readonly known: false };
-
-const PERCENT = 100;
-
-export const cacheMetrics = (u: Usage, side: CacheSide): CacheMetrics => {
-  if (u.cacheKnown === false) return { known: false };
-  const fresh = side === 'inside' ? u.input - u.cacheRead : u.input + u.cacheWrite;
-  const total = fresh + u.cacheRead;
-  return { known: true, cached: u.cacheRead, fresh, hitPct: total <= 0 ? 0 : Math.round((u.cacheRead / total) * PERCENT) };
-};
 
 /** Tool arguments arrive as JSON text from every vendor; a bad payload is the model's error, not a crash. */
 export const parseToolInput = (json: string): unknown => {

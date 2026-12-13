@@ -115,6 +115,8 @@ export const startupError = (evidence: string): string | null => {
 const loadLine = (e: Extract<Evidence, { readonly kind: 'load' }>): string =>
   `accepted as load: ${e.file} green alone${e.ran === null ? ` — ${lastWords(e.output)}` : `, ${String(e.ran.passed)} passed`}`;
 
+/** Red on the base too: run whole there (a red that named no file), or with no new failing case. */
+const basedLine = (e: Extract<Evidence, { readonly kind: 'based' }>): string => `${e.file}: red on the base ${e.base.slice(0, SHORT)} too, ${e.cases.head.length === 0 ? 'run whole there — not the change’s' : `no new failing case — with the change: ${e.cases.head.join('; ')} · on the base: ${e.cases.base.join('; ')}`}`;
 /** One file's evidence, in words. */
 export const evidenceLine = (e: Evidence): string => {
   if (e.kind === 'goal') return goalRedLine(e);
@@ -122,7 +124,7 @@ export const evidenceLine = (e: Evidence): string => {
   if (e.kind === 'reachable') return `${e.file} ${e.hits.length > 0 ? `reached the change at ${e.hits.join(', ')}` : 'hit no planted throw'} — ${e.why}`;
   if (e.kind === 'zero') return `${e.file}: 0 hits from ${String(e.planted)} throws planted in the changed lines (${String(e.ran.passed)} passed, ${String(e.ran.failed)} failed with them in)`;
   if (e.kind === 'load') return loadLine(e);
-  if (e.kind === 'based') return `${e.file}: red on the base ${e.base.slice(0, SHORT)} too, no new failing case — with the change: ${e.cases.head.join('; ')} · on the base: ${e.cases.base.join('; ')}`;
+  if (e.kind === 'based') return basedLine(e);
   if (e.kind === 'startup') return `tests could not start here: ${e.error}`;
   if (e.kind === 'startup-regression') return `${e.file}: tests started on the base ${e.base.slice(0, SHORT)}, but could not start with the change: ${e.error}`;
   return `${e.file}: ${UNSETTLED[e.kind]} — ${e.why}`;
@@ -333,6 +335,13 @@ const runAt = async ({ git, repo, runs }: In, sha: string, check: DeclaredCheck)
   }
 };
 
+/** **A red that named no file, run whole on the base**: red there too, it is no fault of the change's; green there, it is
+ *  the change's. Null where the base could not be run. */
+const wholeOnBase = async (i: In, o: Of): Promise<Evidence | null> => {
+  const ran = await runAt(i, o.base, o.check); if (ran === null) return null;
+  return ran.ok ? { kind: 'reachable', file: o.check.name, hits: [], why: `green on the base ${o.base.slice(0, SHORT)}, red with the change` } : { kind: 'based', file: o.check.name, base: o.base, run: o.check.run, cases: { head: [], base: [] } };
+};
+
 /** What a file no throw hit is: what its base run rules where that run tells — the change's, red there already, or a
  *  goal's — and what the head alone said where it cannot. A test the change wrote is never red there already or a
  *  goal's: only the change's, or what the head said. */
@@ -423,6 +432,7 @@ const changeOf = async (git: Git<string>, repo: string, o: Of): Promise<Result<{
  *  the repo: the throwaways are cut from the main one (`throwaway.ts checkoutAt`). */
 export const throwProbe = async (git: Git<string>, repo: string, o: Of, runs: Runs = jailed): Promise<readonly Evidence[]> => {
   if (o.startup !== undefined) o = { ...o, files: [o.check.name] };
+  if (o.files.length === 0) { const whole = await wholeOnBase({ git, repo, runs }, o); return whole === null ? [] : [whole]; }
   const change = await changeOf(git, repo, o);
   if (!change.ok) return o.files.map((file) => ({ kind: 'unavailable', file, why: `the diff was not read: ${change.error}` }));
   const { paths, lines: plant } = change.value;
@@ -455,7 +465,7 @@ const leaseOf = (row: Pick<TaskRow, 'worktree' | 'base'>): { readonly worktree: 
 export const probeOn =
   (store: Pick<Store, 'tasks' | 'goal' | 'goalTasks' | 'events' | 'recent'>, runs: Runs = jailed): Probe =>
   async (taskId, red) => {
-    const files = (c: Parameters<Probe>[1][number]): readonly string[] => c.startup !== undefined ? [c.name] : c.failing;
+    const files = (c: Parameters<Probe>[1][number]): readonly string[] => c.startup !== undefined || c.failing.length === 0 ? [c.name] : c.failing;
     const none = (why: string): readonly Evidence[] => red.flatMap((c) => files(c).map((file): Evidence => ({ kind: 'unavailable', file, why })));
     const row = taskRows(store).find((r) => r.id === taskId);
     const lease = row === undefined ? null : leaseOf(row);

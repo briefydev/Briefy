@@ -376,12 +376,12 @@ describe('worker retirement races', () => {
     } finally { h.store.close(); }
   });
 
-  it.each(['stop', 'dirty checkout', 'committed checkout'] as const)('publishes no done after %s during worker close', async (change) => {
+  // A file left untracked after the checks changes nothing that lands, and never holds the work (`verify.ts` reads the tree first).
+  it.each(['stop', 'committed checkout'] as const)('publishes no done after %s during worker close', async (change) => {
     const h = await retiringTask();
     try {
       expect(h.seen).toEqual([]);
       if (change === 'stop') expect(h.runner.kill('7').ok).toBe(true);
-      else if (change === 'dirty checkout') await writeFile(join(h.path, 'late-output.txt'), 'unverified output');
       else await commitFiles(h.path, { 'late-output.txt': 'unverified output' }, 'Late worker output');
       await heldAfterClose(h, change === 'stop' ? { paused: 0, failed: 1 } : { paused: 1, failed: 0 });
       const row = taskIn(h.booted.store, '7');
@@ -520,10 +520,9 @@ describe('native completion retirement', () => {
     } finally { raw.close(); h.store.close(); }
   });
 
-  it.each(['request', 'artifact', 'stop'] as const)('refuses success when %s changes during retirement', async (change) => {
+  it.each(['request', 'stop'] as const)('refuses success when %s changes during retirement', async (change) => {
     const h = await nativeCompletionWork();
     if (change === 'request') h.bus.emit({ type: 'task.told', taskId: h.id, text: 'a revised request during retirement' });
-    if (change === 'artifact') await writeFile(join(h.dir, 'late-output.txt'), 'unverified late output');
     if (change === 'stop') {
       const row = valueOf(h.store.task(h.id));
       if (row === null) throw new Error('missing fixture task');
@@ -906,7 +905,7 @@ describe('durable task completion evidence', () => {
     const h = await completionWork();
     try {
       const { prepared, sent, replacement } = firstTurn(h);
-      const spec = floorSpec({ line: h.at.row.brief, mode: 'implement', size: 'small', doneWhen: ['the export keeps every row'], checks: [], feedback: [], lessons: [] });
+      const spec = floorSpec({ line: h.at.row.brief, mode: 'implement', size: 'small', doneWhen: ['the export keeps every row'], checks: [], feedback: [] });
       valueOf(h.store.updateTask(h.id, { brief: withSpec(h.at.row.brief, spec) }));
       const correction = fixLineOf(taskIn(h.store, h.id) ?? h.at.row, [{ path: 'src/export.ts', line: 3, severity: 'must-fix', claim: 'the export drops its last row' }]);
       expect(h.bus.emit({ type: 'task.told', taskId: h.id, text: correction, by: 'briefy' })).not.toBeNull();
@@ -1166,11 +1165,12 @@ describe('durable task completion evidence', () => {
       expect(learned).toHaveBeenCalledOnce();
       expect(valueOf(h.store.task(h.id))?.state).toBe('done');
       const done = h.seen.filter((e) => e.type === 'task.done');
-      expect(done).toMatchObject([{ kept: { facts: Number(!refused), decisions: Number(!refused) } }]);
+      // The report's lesson is kept no more (2026-12-13): the decision alone is learnt.
+      expect(done).toMatchObject([{ kept: { facts: 0, decisions: Number(!refused) } }]);
       expect(valueOf(h.store.events(h.id, 10, ['task.done']))).toEqual(done);
       expect(valueOf(h.store.byKind('decision', h.repo))).toHaveLength(Number(!refused));
-      expect(valueOf(h.store.byKind('project', h.repo)).filter((memory) => memory.source === `task:${h.id}`)).toHaveLength(Number(!refused));
-      expect(h.seen.filter((e) => e.type === 'memory.written')).toHaveLength(refused ? 0 : 2);
+      expect(valueOf(h.store.byKind('project', h.repo)).filter((memory) => memory.source === `task:${h.id}`)).toHaveLength(0);
+      expect(h.seen.filter((e) => e.type === 'memory.written')).toHaveLength(Number(!refused));
       if (failure === 'ingest') expect(h.seen.flatMap((event) => event.type === 'task.alert' ? [event.detail] : [])).toContain('could not save work state: learning unreadable');
     } finally { raw.close(); h.store.close(); }
     const reopened = freshStore(h.path);
@@ -1342,13 +1342,14 @@ describe('durable task completion evidence', () => {
     h.store.close();
   });
 
-  it('refuses a moved or dirty revision, even an amend retaining the checked tree', async () => {
+  it('refuses a moved revision, even an amend retaining the checked tree, and never a file a check left behind', async () => {
     const h = await completionWork();
     gitSync(h.dir, ['commit', '-q', '--allow-empty', '-m', 'same tree, new revision']);
     expect(await recordCompletion({ store: h.store, cwd: h.dir, at: h.at }, h.report, { passed: true, checks: [GREEN] })).toEqual(err('completion revision changed during verification'));
     const at = valueOf(await beforeCompletion(h.store, h.id, h.dir));
-    await writeFile(join(h.dir, 'uncommitted.txt'), 'not checked');
-    expect(await recordCompletion({ store: h.store, cwd: h.dir, at }, h.report, { passed: true, checks: [GREEN] })).toEqual(err('completion revision changed during verification'));
+    // The verifier read the tree before its checks ran (`verify.ts`): what a check wrote after is not the work's.
+    await writeFile(join(h.dir, 'left-by-a-check.txt'), 'not the work');
+    expect((await recordCompletion({ store: h.store, cwd: h.dir, at }, h.report, { passed: true, checks: [GREEN] })).ok).toBe(true);
     h.store.close();
   });
 });

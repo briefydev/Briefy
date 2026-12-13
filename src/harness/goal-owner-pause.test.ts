@@ -3,15 +3,15 @@
 // goal's own pause holds its queued tasks, pauses its running ones, and is lifted by the owner and nobody else.
 import { describe, expect, it, vi } from 'vitest';
 import { heldLine } from '../core/limits.js';
-import { err, ok } from '../core/result.js';
+import { ok } from '../core/result.js';
 import { STARTING_ROW } from '../core/words.js';
 import { parsePlan } from '../core/goal.js';
 import { taskRows, type GoalRow } from '../memory/store.js';
-import { bootHarness, filedTask, goalRunnerOn, recordedHarness, reportDone, walls, workerStarted, type GoalSession, type TestHarness } from './fixture.js';
+import { bootHarness, filedTask, goalRunnerOn, recordedHarness, reportDone, workerStarted, type GoalSession, type TestHarness } from './fixture.js';
+import { startedAre } from './accepted-goal-fixture.js';
 import type { GoalsOptions } from './goals.js';
 import { pausedOutcome } from './legs.js';
 import { ownerPaused, pausedByOwner } from './park.js';
-import type { Planner } from './planner.js';
 import { answerLine } from './worker-answer.js';
 import { cancellationIO, cancellationSignal } from '../core/abort.js';
 
@@ -65,7 +65,8 @@ const PLAN = '{"tasks":[{"line":"add the auth middleware","depends_on":[]},{"lin
 const UPLOADER = 'Ship uploader\nDone when: retries work\nConstraint: preserve API';
 const OWNER = 'Keep filenames intact.\nKeep exponential backoff.';
 
-/** An initial planner failed before executable work was filed, as in #3609 and #3613. */
+/** A goal whose first list failed before executable work was filed, as in #3609 and #3613 (an old row: its planner
+ *  answer failed). */
 const failedPlanningGoal = (h: TestHarness, state: GoalRow['state']): string => {
   const added = h.store.addGoal(UPLOADER, OWNER);
   if (!added.ok) throw added.error;
@@ -103,51 +104,6 @@ describe('/pause gN (S197)', () => {
     expect(s.goals.pause(gid)).toEqual({ ok: false, error: '“ship the login” is already merged; nothing to pause' });
   });
 
-  it.each(['before answer', 'after answer', 'after restart'] as const)('holds a planner-only goal until resumed %s (#3654)', async (resumeAt) => {
-    const h = recordedHarness();
-    const pending = Promise.withResolvers<Awaited<ReturnType<GoalsOptions['planner']>>>();
-    const planner = vi.fn(() => pending.promise);
-    const s = goalRunnerOn(h, { plan: null, planner, answer: 'y', profile: 'full-auto' });
-    const filed = s.goals.plan('ship the login');
-    if (!filed.ok) throw new Error(filed.error);
-    const gid = filed.value.goalId;
-    await vi.waitFor(() => { expect(planner).toHaveBeenCalledTimes(1); }, WAIT);
-    expect(s.goals.pause(gid).ok).toBe(true);
-    expect(goalRow(h, gid)).toEqual(PAUSED(gid));
-    expect(h.seen.filter((e) => e.type === 'goal.waiting').at(-1)).toMatchObject({ goalId: gid, reason: ownerPaused(gid) });
-    if (resumeAt === 'before answer') expect(s.goals.unpause(gid).ok).toBe(true);
-    const plan = parsePlan(PLAN);
-    if (plan === null) throw new Error('invalid fixture plan');
-    pending.resolve(ok(plan));
-    if (resumeAt === 'before answer') {
-      await vi.waitFor(() => { expect(s.started).toHaveLength(2); }, WAIT);
-    } else {
-      await vi.waitFor(() => {
-        const row = h.store.goal(gid);
-        expect(row.ok ? row.value?.plan : '').toBe(JSON.stringify(plan));
-      }, WAIT);
-      expect(goalRow(h, gid)).toEqual(PAUSED(gid));
-      expect(s.started).toEqual([]);
-      expect(h.asker.pending()).toEqual([]);
-      expect(taskRows(h.store)).toEqual([]);
-      if (resumeAt === 'after restart') {
-        s.goals.stop();
-        const again = goalRunnerOn(h, { plan: null, planner, answer: 'y', profile: 'full-auto' });
-        again.goals.resume();
-        expect(goalRow(h, gid)).toEqual(PAUSED(gid));
-        expect(again.goals.unpause(gid).ok).toBe(true);
-        await vi.waitFor(() => { expect(again.started).toHaveLength(2); }, WAIT);
-        again.goals.stop();
-      } else {
-        expect(s.goals.unpause(gid).ok).toBe(true);
-        await vi.waitFor(() => { expect(s.started).toHaveLength(2); }, WAIT);
-      }
-    }
-    expect(planner).toHaveBeenCalledTimes(1);
-    expect(h.seen.filter((e) => e.type === 'goal.approved')).toHaveLength(1);
-    s.goals.stop();
-  });
-
   it('pauses a task of it that starts while it is paused: its slot was granted before the pause', () => {
     const { h, s, gid, queued, calls } = goalOf();
     s.goals.pause(gid);
@@ -168,13 +124,9 @@ describe('/pause gN (S197)', () => {
     expect(lastActionOf(h, granted)).toBe(STARTING_ROW);
   });
 
-  it('stays paused by you when a park pause under it clears: only your /resume lifts it', () => {
+  it('stays paused by you when its tasks finish: only your /resume lifts it', () => {
     const { h, s, gid, running, queued } = goalOf();
-    walls.parked(h.bus, running);
-    walls.parked(h.bus, queued);
-    expect(goalRow(h, gid).state).toBe('awaiting');
     expect(s.goals.pause(gid).ok).toBe(true);
-    // Both parks clear: a goal its parks alone paused would carry on here.
     reportDone(h, running);
     reportDone(h, queued);
     expect(goalRow(h, gid)).toEqual(PAUSED(gid));
@@ -197,31 +149,18 @@ describe('/pause gN (S197)', () => {
 });
 
 describe('/resume gN (S197)', () => {
-  it.each(['failed', 'awaiting', 'open fallback card'] as const)('re-plans after initial planner failure from %s without duplicates or overriding owner pauses', async (stage) => {
+  it('puts its card up again after its list failed to file, and keeps your pause over it', async () => {
     const h = recordedHarness();
-    const gid = failedPlanningGoal(h, stage === 'open fallback card' ? 'planning' : stage);
-    let finish: (plan: Awaited<ReturnType<Planner>>) => void = () => { throw new Error('planner did not start'); };
-    const planner = vi.fn<Planner>(() => new Promise((resolve) => { finish = resolve; }));
-    if (stage === 'open fallback card') planner.mockResolvedValueOnce(err('interrupted'));
-    const s = goalRunnerOn(h, { plan: null, answer: null, planner });
+    const gid = failedPlanningGoal(h, 'failed');
+    const s = goalRunnerOn(h, { plan: null, answer: null });
     try {
-      if (stage === 'open fallback card') {
-        s.goals.resume();
-        await vi.waitFor(() => { expect(h.asker.pending().filter((q) => q.kind === 'plan' && q.goalId === gid)).toHaveLength(1); });
-      }
-      expect(s.goals.unpause(gid)).toEqual(ok(`goal ${gid} carries on: retrying its initial plan`));
-      expect(s.goals.unpause(gid)).toEqual(err(`goal ${gid} is already planning`));
-      const calls = stage === 'open fallback card' ? 2 : 1;
-      await vi.waitFor(() => { expect(planner).toHaveBeenCalledTimes(calls); });
-      expect(planner.mock.calls[calls - 1]?.[0]).toContain(UPLOADER);
-      expect(planner.mock.calls[calls - 1]?.[1]).toContain(OWNER);
-      expect(h.seen.filter((e) => e.type === 'goal.resumed')).toHaveLength(1);
+      expect(s.goals.unpause(gid)).toEqual(ok(`goal ${gid} carries on: its card goes up again`));
       expect(s.goals.pause(gid).ok).toBe(true);
-      const plan = parsePlan(PLAN);
-      if (plan === null) throw new Error('invalid plan fixture');
-      finish(ok(plan));
-      await vi.waitFor(() => { expect(h.store.goal(gid)).toMatchObject({ ok: true, value: { plan: JSON.stringify(plan), state: 'awaiting', summary: ownerPaused(gid) } }); });
-      expect(s.started).toEqual([]);
+      await s.goals.whenIdle?.();
+      const row = h.store.goal(gid);
+      expect(row).toMatchObject({ ok: true, value: { state: 'awaiting', summary: ownerPaused(gid) } });
+      expect(parsePlan(row.ok ? row.value?.plan ?? null : null)?.tasks.map((t) => t.line)).toEqual([UPLOADER.split('\n')[0]]);
+      expect([h.seen.filter((e) => e.type === 'goal.resumed').length, s.started, h.asker.pending()]).toEqual([1, [], []]);
     } finally { s.goals.stop(); h.store.close(); }
   });
 
@@ -303,8 +242,6 @@ describe('/resume gN (S197)', () => {
 // The goal token pause (the owner, 2026-10-29) is retired, 2026-11-16: a goal is one request, and its request's allowance
 // holds every leg of it before the leg starts, on every dial (`request-room.ts`; decisions 18-20). A goal past what used to
 // pause it runs on here; one that pause paused before the change still waits on the owner's own word.
-/** The goal's tasks started so far, once they are `ids`. */
-const startedAre = (s: { readonly started: readonly { readonly taskId: string }[] }, ids: readonly string[]): Promise<void> => vi.waitFor(() => { expect(s.started.map((t) => t.taskId)).toEqual(ids); }, WAIT);
 
 /** Two tasks running at g154's 351M-token shape, past where the retired pause stopped a goal. */
 const pastTheOldPause = async (): Promise<{ readonly h: TestHarness; readonly s: GoalSession; readonly calls: string[] }> => {

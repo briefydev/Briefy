@@ -4,7 +4,7 @@
 // cherry-picked onto it by hand (S101): its commits are there under new names, each the same patch as one of its own.
 //
 // Read as narrowly as it must be (the review of row 102): only your landing branch — your rule's, else the repo's default
-// — never a branch you cut from the work to try it; only finished work, never a worker still on it; never work merged and
+// — never a branch you cut from the work to try it; only work no worker is on, never one still on it; never work merged and
 // then reverted, by Briefy's own re-gate or by hand, which is in the history and not in the tree; and never work a merge
 // of Briefy's is landing this moment, whose re-gate may still take it back.
 import type { EventBus } from '../core/events.js';
@@ -12,10 +12,9 @@ import { isGoalId } from '../core/goal.js';
 import { attempt, err, mapErr, ok, tryCatch, type Result } from '../core/result.js';
 import { preferencesFor } from '../memory/preferences.js';
 import { latestCompletion } from '../memory/task-completion.js';
-import { taskRows, type GoalRow, type Store, type TaskRow } from '../memory/store.js';
+import { taskIn, taskRows, type GoalRow, type Store, type TaskRow } from '../memory/store.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { goalTasksMerged } from './goal-tasks.js';
-import { awaitsGoalJudgment } from './goal-check.js';
 import { elsewhereOf } from './merge-into.js';
 import type { Gated } from './merge-after.js';
 
@@ -34,6 +33,10 @@ export type Work = Landable & {
 };
 
 export const label = (work: Pick<Landable, 'kind' | 'id'>): string => (work.kind === 'goal' ? `goal ${work.id}` : `task #${work.id}`);
+/** **Work no worker is on is finished for landing, whatever its row ended as** (wave 5): work the chat or you merged by
+ *  hand while its row said failed, paused or blocked — or its goal's said awaiting its judgment — stayed unmerged for good.
+ *  A task's states here; a goal also at rest awaiting. Never work you dropped: its name may be another task's (`heldNames`). */
+const AT_REST = ['done', 'failed', 'paused', 'blocked'] as const;
 
 export const git = async (repo: string, args: readonly string[]): Promise<Result<string, string>> => mapErr(await daemonGit(repo, args), (e) => e.message);
 
@@ -42,7 +45,7 @@ export const git = async (repo: string, args: readonly string[]): Promise<Result
  *  it, so a re-merge, or work that landed outside Briefy, never keeps an older merge's record.
  *  Callers report refusals after their enclosing transaction returns; an alert here could be delivered and rolled back. */
 export const markMerged = (deps: { readonly store: Store; readonly bus: EventBus }, row: Landable, o: { readonly files: readonly string[]; readonly auto: boolean; readonly sha: string; readonly into: string; readonly gated?: Gated | undefined; readonly note?: string }): Result<void, Error> => {
-  const saved = deps.store.transaction(() => saveMerged(deps, row, o));
+  const saved = deps.store.transaction(() => saveMerged(deps, row, o, o.gated === undefined ? '' : JSON.stringify(o.gated)));
   if (!saved.ok) return err(new Error(`${label(row)} landed in git, but its merged state could not be saved: ${saved.error.message}`));
   return saved;
 };
@@ -50,19 +53,18 @@ export const markMerged = (deps: { readonly store: Store; readonly bus: EventBus
 /** The branch a merge landed on, as both merged events carry it: nothing where it is not known. */
 const intoOf = (into: string): { readonly into?: string } => (into === '' ? {} : { into });
 
-const saveMerged = (deps: { readonly store: Store; readonly bus: EventBus }, row: Landable, o: Parameters<typeof markMerged>[2]): Result<void, Error> => {
+const saveMerged = (deps: { readonly store: Store; readonly bus: EventBus }, row: Landable, o: Parameters<typeof markMerged>[2], gated: string): Result<void, Error> => {
   const read = deps.store[row.kind](row.id);
   if (!read.ok) return read;
-  if (read.value?.branch !== row.branch) throw new Error(`${label(row)} changed during merge reconciliation`);
+  if (read.value === null || (read.value.branch ?? '') !== row.branch) throw new Error(`${label(row)} changed during merge reconciliation`);
   if (read.value.state === 'merged') return ok(undefined);
-  const gated = o.gated === undefined ? '' : JSON.stringify(o.gated);
   const stamp = { repo: read.value.repo ?? '', at: Date.now(), ...(o.note === undefined ? {} : { note: o.note }) };
   const saved = row.kind === 'goal'
     ? deps.store.writeRowEvent(
       { kind: 'goal', id: row.id, expectedState: read.value.state, patch: { state: 'merged', fromStates: ['planning', 'awaiting', 'running', 'done', 'failed', 'dropped'], landed: o.sha, gated } },
       { type: 'goal.merged', goalId: row.id, branch: row.branch, sha: o.sha, ...intoOf(o.into), ...stamp }, deps.bus.inject)
     : deps.store.writeRowEvent(
-      { kind: 'task', id: row.id, expectedState: read.value.state, patch: { state: 'merged', fromStates: ['done'], landed: o.sha, gated } },
+      { kind: 'task', id: row.id, expectedState: read.value.state, patch: { state: 'merged', fromStates: [...AT_REST], landed: o.sha, gated } },
       { type: 'task.merged', taskId: row.id, branch: row.branch, files: [...o.files], auto: o.auto, sha: o.sha, ...intoOf(o.into), ...stamp }, deps.bus.inject);
   return saved.ok ? ok(undefined) : saved;
 };
@@ -175,11 +177,8 @@ const inHistory = async (repo: string, row: { readonly branch: string; readonly 
   return ![...own, ...carried].some((sha) => reverted.has(sha));
 };
 
-/** Only successful work is finished for landing; a terminal failure is not.
- *  A judgment wait can reach the queue only on the owner's word. Follow that authorized merge to main without
- *  calling the goal done first; every other awaiting goal keeps its hold, including a judgment never queued. */
-export const finishedForMerge = (row: Pick<Work, 'id' | 'state' | 'summary' | 'landed'>): boolean =>
-  row.state === 'done' || (isGoalId(row.id) && row.landed !== null && row.landed !== '' && awaitsGoalJudgment(row));
+/** Whether no worker is on the work, so what of it is in its landing branch has landed (`AT_REST`). */
+export const finishedForMerge = (row: Pick<Work, 'state'>): boolean => row.state === 'awaiting' || AT_REST.some((state) => state === row.state);
 
 /** `vouched`: your `/merge` of a goal awaiting its judgment (`merge-wait.ts ownerMergeWord`), or the judgment of a goal
  *  whose tasks all settled (`judgedInHome`). g169's branch reached main inside g173 on 2026-10-27, and `/merge g169` said
@@ -249,6 +248,8 @@ const workRead = (store: Store, id: string): Result<Work | null, Error> => {
   return ok(g === undefined ? null : goalWork(g));
 };
 
+/** What `/merge` and `/drop` take for a task: its goal where it is part of one, which merges as one. */
+export const heldWorkId = (store: Store, taskId: string): string => taskIn(store, taskId)?.goalId ?? taskId;
 /** A task or a goal by its id, null where there is none or it cannot be read. */
 export const workOf = (store: Store, id: string): Work | null => {
   const read = workRead(store, id);

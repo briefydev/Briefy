@@ -252,7 +252,8 @@ const STATE = [
 ];
 // Walk 8 (2026-12-09): seven plain-speech rows the router kept raw as memory (e1-013, 086, 147, 155, 157, 182, 203)
 // are no longer the router's to keep: the model reads them, or the front's re-read holds the one that compiles.
-const OWN_IDS = ['e1-080', 'e1-084', 'e1-111', 'e1-116', 'e1-225', 'e1-261', 'e1-262', 'e1-263', 'e1-264', 'e1-265'];
+// The five mashed-keyboard rows (e1-261 to 265) are the model's too: no letter test answers them first.
+const OWN_IDS = ['e1-080', 'e1-084', 'e1-111', 'e1-116', 'e1-225'];
 
 it('E78 answers every state question in one line and holds its E1 own-word subset to 95%', async () => {
   const corpus = await parseJsonl('src/evals/sets/e1.jsonl', z.object({ id: z.string(), input: z.string(), label: z.string() }));

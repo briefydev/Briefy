@@ -12,7 +12,8 @@ import { isObject, typeSaid } from '../core/schema.js';
 import { EMPTY_CATALOG, setCatalog } from './catalog.js';
 import type { Answerer, AppServer, Notice } from './codex-app.js';
 import { codexThreadProvider, zeroReasoning } from './codex-thread.js';
-import { SPENT_PLAN } from './openai-fixture.js';
+import { SPENT_PLAN, SPENT_SPEC } from './openai-fixture.js';
+import { spentSaid } from './keys.js';
 import { fromModelsDev, NO_PRICES, setPrices } from './prices.js';
 import { collectText } from './stream.js';
 import type { ChatRequest, ManagedTool, OwnDoor, StreamEvent, ToolSpec } from './types.js';
@@ -242,7 +243,7 @@ describe('the installed own-login chat uses the shared Briefy MCP bridge', () =>
     const tools = managed(registry);
     let owner = 'this-is-the-first-turn-owner-capability';
     const front = createFrontTools({ tools, folder: ctx.cwd, dispatch: (name, input) => dispatcher.call('mcp-call', name, input), turn: () => ({ id: owner, owner }) });
-    const handle = frontToolsHandler({ front, tasks: { ownCalls: () => true } });
+    const handle = frontToolsHandler({ front });
     const connected = vi.fn((): Promise<Result<Client, string>> => Promise.resolve(ok({
       call: (method, params) => method === 'repo.attach' ? Promise.resolve(ok({ repo: '', folder: ctx.cwd, note: '' })) : handle(params),
       close: vi.fn(), attach: vi.fn(), onEvent: () => vi.fn(),
@@ -266,7 +267,7 @@ describe('the installed own-login chat uses the shared Briefy MCP bridge', () =>
       const listed = service?.tools ?? [];
       expect(listed.map((t) => t.name)).toEqual(['delegate']);
       for (const t of listed) expect.soft(instructions).toContain(`\n${t.name}(${typeSaid(t.inputSchema)})`);
-      expect.soft(instructions).toContain('\ndelegate({task: string, doneWhen?: string[], constraints?: string[], goal?: boolean, ');
+      expect.soft(instructions).toContain('\ndelegate({task: string, doneWhen?: string[], constraints?: string[], tasks?: {task: string, ');
     };
     const turn = async (params: unknown) => {
       // Native tool approvals have no handler: actions must go through Briefy's owned MCP door.
@@ -339,7 +340,7 @@ describe('the installed own-login chat uses the shared Briefy MCP bridge', () =>
     const bridge = vi.spyOn(mcp, 'serveTools');
     const own: OwnDoor = { permit: () => Promise.resolve('phone turn cannot run programs'), forbid: () => null, seen: () => undefined, said: () => undefined };
     const candidate = candidates(NOTHING_SIGNED_IN, {
-      prefix: 'front instructions', cwd: ctx.cwd, ownCalls: () => true, cliBin: () => '/installed/codex',
+      prefix: 'front instructions', cwd: ctx.cwd, cliBin: () => '/installed/codex',
       tools, own, toolOwner: () => owner,
       dispatch: (name, input) => dispatcher.call('mcp-call', name, input),
     })[0];
@@ -742,7 +743,7 @@ describe('a codex thread that reconnects', () => {
   it('ends the turn on a spent plan and interrupts it, so the server makes none of its tries (S206)', async () => {
     fresh();
     const out = await events(codexThreadProvider({ model: null, prefix: 'p', cwd: '/tmp' }), request('SPENT plan'));
-    expect(out.at(-1)).toEqual({ type: 'error', message: SPENT_PLAN });
+    expect(out.at(-1)).toEqual({ type: 'error', message: SPENT_PLAN, fault: spentSaid(SPENT_SPEC) });
     expect(out.filter((ev) => ev.type === 'retry')).toEqual([]);
     expect(sent('turn/interrupt')).toEqual([{ threadId: 'th1', turnId: 'tu1' }]);
     // A late interrupt from the spent turn must not end the next turn on the stub's reused thread and turn ids.

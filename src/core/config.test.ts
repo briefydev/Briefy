@@ -3,7 +3,7 @@ import { chmod, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { githubSaid, publishingDoor, PUBLISHING_SAID } from './config.js';
-import { featureOff, featureOn, featureSaid, featuresSaid, heldConfig, ownCallsInWorkers, ownCallsKept, ownCallsOr, rolesIn, PHONE_OFF, readConfig, relayOf, writeConfig } from './config.js';
+import { featureOff, featureOn, featureSaid, featuresSaid, heldConfig, rolesIn, PHONE_OFF, readConfig, relayOf, unreadFields, writeConfig } from './config.js';
 import { featureWord, FEATURES } from './features.js';
 import { KEYS } from '../providers/keys.js';
 import { isPlanChat } from '../providers/logins.js';
@@ -21,7 +21,7 @@ const heldMarks = async (path: string): Promise<readonly [string, number]> => [(
 describe('config', () => {
   it('reads an absent or broken file as "not chosen" and round-trips a choice', async () => {
     const path = join(await mkdtemp(join(tmpdir(), 'briefy-cfg-')), 'config.json');
-    const defaults = { nativeCodex: { enabled: false, stopAt: null, noticeReset: 0, noticeChoice: '', ordinaryAllowed: null, spendStopped: false }, front: null, policy: 'balanced', pin: '', pins: {}, roles: {}, review: 'on', tests: 'off', suggest: 'sure', theme: 'clay', repos: [], archived: [], fullAuto: [], dials: {}, efforts: {}, workerModels: {}, ownCalls: {}, publishing: {}, fastMode: '', modelFallback: '', keepChat: '', prReviews: [], linearTeams: {}, marks: 'dots', slack: { folder: '', user: '', channel: '' }, schedules: [], sizes: {}, limits: {}, relay: { url: '', id: '', daemonToken: '', phoneToken: '', sealKey: '', pushTickets: [], activityTickets: [], activityEndedAt: 0, summaryAt: '', summarySent: 0 }, endpoints: [], keys: {}, keyLimits: {}, context: [], browser: { port: 0, token: '', always: '' }, eye: { local: false }, onboarding: { toured: '', tips: [] }, learn: { idle: false, decisions: false }, update: { check: true, auto: true, prices: true, latest: '', checkedAt: 0, snoozedUntil: 0, snoozes: 0, ran: '' }, whenOut: {}, scale: { egressThread: true, egressTokens: true, tunnels: null, pinLocal: true, releaseRooms: true, holderBundle: true, holderTolerant: true, rollingUpdate: true, weighFootprint: true, countFollowsMemory: false, subscriptions: true, keptCards: true }, off: [] };
+    const defaults = { nativeCodex: { enabled: false, stopAt: null, noticeReset: 0, noticeChoice: '', ordinaryAllowed: null, spendStopped: false }, front: null, policy: 'balanced', pin: '', pins: {}, roles: {}, review: 'on', tests: 'off', suggest: 'on', theme: 'clay', repos: [], archived: [], fullAuto: [], dials: {}, efforts: {}, workerModels: {}, publishing: {}, fastMode: '', modelFallback: '', keepChat: '', prReviews: [], linearTeams: {}, marks: 'dots', slack: { folder: '', user: '', channel: '' }, schedules: [], sizes: {}, limits: {}, relay: { url: '', id: '', daemonToken: '', phoneToken: '', sealKey: '', pushTickets: [], activityTickets: [], activityEndedAt: 0, summaryAt: '', summarySent: 0 }, endpoints: [], keys: {}, keyLimits: {}, context: [], browser: { port: 0, token: '', always: '' }, eye: { local: false }, onboarding: { toured: '', tips: [] }, learn: { idle: false, decisions: false }, update: { check: true, auto: true, prices: true, latest: '', checkedAt: 0, snoozedUntil: 0, snoozes: 0, ran: '' }, whenOut: {}, scale: { egressThread: true, egressTokens: true, tunnels: null, pinLocal: true, releaseRooms: true, holderBundle: true, holderTolerant: true, rollingUpdate: true, weighFootprint: true, countFollowsMemory: false, subscriptions: true, keptCards: true }, off: [] };
     expect(await readConfig(path)).toEqual({ ...defaults, planChat: false });
     expect((await writeConfig(path, { front: 'x:y' })).ok).toBe(true);
     expect(await readConfig(path)).toEqual({ ...defaults, planChat: false, front: 'x:y' });
@@ -35,7 +35,7 @@ describe('config', () => {
 
   it('round-trips the kept chat answer beside model fallback without losing old settings', async () => {
     const path = join(await mkdtemp(join(tmpdir(), 'briefy-cfg-chat-')), 'config.json');
-    const saved = { front: 'openai-api:gpt-5.6-luna', modelFallback: 'wait', roles: { '/a': { reviewer: 'codex' } }, ownCalls: { '/a': 'off' } };
+    const saved = { front: 'openai-api:gpt-5.6-luna', modelFallback: 'wait', roles: { '/a': { reviewer: 'codex' } } };
     await writeFile(path, JSON.stringify(saved));
     const old = await readConfig(path);
     expect(old).toMatchObject({ ...saved, keepChat: '', theme: 'clay' });
@@ -97,27 +97,26 @@ describe('config', () => {
     expect((await readConfig(off)).browser.always).toBe('');
   });
 
-  // The no-key handoff's step 1 (the owner, 2026-10-24): Briefy's own calls in workers, by folder, through one reader.
-  // On by default since the owner's decision 1 (2026-11-16); off stays only where a folder said it.
-  it('reads Briefy’s own calls in workers on for every folder until one says off, and keeps that folder’s word alone', async () => {
+  // Own calls in the worker's own session are the one way (wave 7): a folder's old `ownCalls` word, `off` too, is read
+  // as nothing — no error, no note, no field kept back — and the next write leaves it out.
+  it('reads a config that said own calls off as any other, and drops the word on its next write', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'briefy-cfg-own-')), path = join(dir, 'config.json');
-    // A machine with no config file yet, and a file written before the key existed.
-    expect(ownCallsInWorkers(await readConfig(join(dir, 'never-written.json')), '/a')).toBe(true);
-    await writeFile(path, JSON.stringify({ repos: ['/a', '/b'], efforts: { '/a': 'high' } }));
-    const before = await readConfig(path);
-    expect(['/a', '/b', ''].map((f) => ownCallsInWorkers(before, f))).toEqual([true, true, true]);
-    // An explicit off is kept as a word and stays off; every other folder keeps the default.
-    expect((await writeConfig(path, ownCallsKept(before, '/a', 'off'))).ok).toBe(true);
-    const off = await readConfig(path);
-    expect(off.ownCalls).toEqual({ '/a': 'off' });
-    expect([ownCallsInWorkers(off, '/a'), ownCallsInWorkers(off, '/b'), off.efforts['/a']]).toEqual([false, true, 'high']);
-    // On said back is kept as a word too; a word this build does not know is the default.
-    expect((await writeConfig(path, ownCallsKept(off, '/a', 'on'))).ok).toBe(true);
-    expect((await readConfig(path)).ownCalls).toEqual({ '/a': 'on' });
-    expect(ownCallsInWorkers(await readConfig(path), '/a')).toBe(true);
-    expect(ownCallsInWorkers({ ownCalls: { '/a': 'yes' } }, '/a')).toBe(true);
-    // Where no config is handed at all, the one fallback reads the same default; a word handed is kept.
-    expect([ownCallsOr(undefined, '/a'), ownCallsOr(() => ({ ownCalls: { '/a': 'off' } }), '/a')]).toEqual([true, false]);
+    await writeFile(path, JSON.stringify({ repos: ['/a'], efforts: { '/a': 'high' }, ownCalls: { '/a': 'off', '/b': 'on' } }));
+    const read = await readConfig(path);
+    expect([read.repos, read.efforts['/a'], unreadFields(read), 'ownCalls' in read]).toEqual([['/a'], 'high', [], false]);
+    expect((await writeConfig(path, read)).ok).toBe(true);
+    expect(JSON.parse(await readFile(path, 'utf8'))).not.toHaveProperty('ownCalls');
+  });
+
+  // The leg cap is gone (2026-12-13): a saved `limits.legs` is read as nothing — no error, no note — and the next write
+  // leaves it out, the limits beside it standing.
+  it('reads a config that capped a task’s legs as any other, and drops the cap on its next write', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'briefy-cfg-legs-')), path = join(dir, 'config.json');
+    await writeFile(path, JSON.stringify({ repos: ['/a'], limits: { legs: 4, workers: 3 } }));
+    const saved = await readConfig(path);
+    expect([saved.repos, saved.limits, unreadFields(saved)]).toEqual([['/a'], { workers: 3 }, []]);
+    expect((await writeConfig(path, saved)).ok).toBe(true);
+    expect(JSON.parse(await readFile(path, 'utf8'))).not.toHaveProperty('limits.legs');
   });
 
   // The developer drive, 2026-12-10: a second repo asked "choose who answers" again.
@@ -258,10 +257,14 @@ describe('/github: how full-auto sends finished work to GitHub, by folder', () =
   it('says it is not chosen, keeps a word for its folder alone, and refuses a word it does not know', async () => {
     const path = join(await mkdtemp(join(tmpdir(), 'briefy-cfg-github-')), 'config.json');
     const door = publishingDoor('/a', path), other = publishingDoor('/b', path);
-    expect(await githubSaid(door, [])).toEqual({ ok: true, value: 'github: not chosen — asked before the first push · /github pr|merge|local' });
+    expect(await githubSaid(door, [])).toEqual({ ok: true, value: 'github: not chosen — asked before the first push · /github pr|merge|local|ask' });
     expect(await githubSaid(door, ['merge'])).toEqual({ ok: true, value: `github merge: ${PUBLISHING_SAID.merge}` });
     expect([await door.now(), await other.now()]).toEqual(['merge', null]);
-    expect(await githubSaid(door, ['always'])).toEqual({ ok: false, error: 'no such word: always · /github pr|merge|local' });
+    expect(await githubSaid(door, ['always'])).toEqual({ ok: false, error: 'no such word: always · /github pr|merge|local|ask' });
     expect(await door.now()).toBe('merge');
+    // 2026-12-12: `ask` takes the word back, the settings row's way to the default; the other folder's word stays.
+    await githubSaid(other, ['local']);
+    expect((await githubSaid(door, ['ask'])).ok).toBe(true);
+    expect([await door.now(), await other.now()]).toEqual([null, 'local']);
   });
 });

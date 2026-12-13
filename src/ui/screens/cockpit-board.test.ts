@@ -559,7 +559,7 @@ describe('the board, drawn', () => {
 
   // The owner's screenshot, 2026-10-28 22:14: 15 queued review rows all read "You are reviewing a change, not…".
   it('names each queued review row for the task it reviews, restored and live, never the reviewer prompt', async () => {
-    const r = reviewerHarness({ word: 'on', answer: '{"findings":[]}' });
+    const r = reviewerHarness({ answer: '{"findings":[]}' });
     const queued: string[] = [];
     const job = { ...r.job, session: { ...r.job.session, start: (id: string) => { queued.push(id); } } };
     const of = [
@@ -569,7 +569,7 @@ describe('the board, drawn', () => {
     const reviews = of.map((id) => {
       const reviewed = taskIn(r.h.store, id);
       if (reviewed === undefined) throw new Error('missing task');
-      return reviewInOneCall({ line: 'Review', diff: '+x', wrote: 'writer-cli:model-a', rungs: [], job: { ...job, of: reviewed } });
+      return reviewInOneCall({ line: 'Review', diff: '+x', wrote: 'writer-cli:model-a', job: { ...job, of: reviewed } });
     });
     await vi.waitFor(() => { expect(queued).toHaveLength(of.length); });
     const rows = r.h.store.tasks();

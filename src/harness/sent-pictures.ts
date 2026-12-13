@@ -3,7 +3,7 @@
 // `@<path>` (`ui/drop.ts`, `front-images.ts`); a phone has no path to give. So the bytes ride the call, are kept
 // under the home's `drops` — the folder a passing screenshot is already copied to, emptied by the same reclaim
 // (`earlier-life.ts`) — and the line gains the same mentions. Everything after that is the one existing road: in a line
-// asking for work, a picture is copied into the project's `Sources/` as any dropped file is (`project-files.ts`).
+// asking for work, a picture is copied into the project's `Files/` as any dropped file is (`project-files.ts`).
 import { mkdir, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';

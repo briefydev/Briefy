@@ -29,14 +29,6 @@ export const DEMO = {
   test: { path: 'tests/trim.sh', text: '[ "$(slug \'  Trim me  \')" = trim-me ] || { echo "slug should trim the spaces around it"; false; }\n' },
   fix: { path: 'slug.sh', text: 'slug() { printf \'%s\' "$1" | sed \'s/^ *//;s/ *$//\' | tr \'[:upper:] \' \'[:lower:]-\'; }\n' },
   finding: { path: 'slug.sh', line: 1, severity: 'nit', claim: 'tabs around the text are not trimmed — only spaces' } satisfies Finding,
-  proof: { n: 1, file: 'proof/slug.test.sh', run: 'sh proof/slug.test.sh', content: [
-    'set -eu',
-    '. ./slug.sh',
-    "[ \"$(slug '  MiXeD  case  ')\" = mixed--case ]",
-    'printf "briefy-test-ran %s\\n" "$0"',
-    'printf "TAP version 13\\n1..1\\nok 1 - trims outer spaces and keeps inner separators\\n# pass 1\\n# fail 0\\n"',
-    '',
-  ].join('\n') },
 } as const;
 
 /** Where the sandbox probe writes: the home, outside every checkout. A path nobody owns, so even the machine with no
@@ -111,15 +103,12 @@ async function* build(o: SpawnOptions, told: (p: Probed) => void): AsyncGenerato
   yield builtReport();
 }
 
-/** Scripted replies on either supported review transport; all checks still execute in real scratch. */
-export const dryRunReview = (input: string): string => JSON.stringify({ findings: [DEMO.finding], ...(input.includes('review_check') ? { review_check: DEMO.proof } : {}) });
-
 /** The reviewer: reads the change and leaves one small note — a nit, so nothing is filed against it. */
-async function* review(input: string): AsyncGenerator<WorkerEvent> {
+async function* review(): AsyncGenerator<WorkerEvent> {
   yield tool('r1', 'Read', { file_path: DEMO.fix.path });
   await sleep(BEAT_MS);
   yield result('r1', `read ${DEMO.fix.path}`, { ok: true });
-  yield { type: 'output', output: emptyReport({ summary: '1 nit — the change does what it says', findings: [DEMO.finding], ...(input.includes('review_check') ? { review_check: DEMO.proof } : {}) }) };
+  yield { type: 'output', output: emptyReport({ summary: '1 nit — the change does what it says', findings: [DEMO.finding] }) };
 }
 
 /** The adapter, told what the sandbox did so the run can say it. */
@@ -128,7 +117,7 @@ export const dryRunAdapter = (told: (p: Probed) => void): WorkerAdapter => ({
   spawn: (o): Worker => ({
     id: o.workerId,
     capability: DRY_RUN,
-    send: (input) => (o.mode === 'review' ? review(input) : input.startsWith(TESTER_OPENING) ? tests(o) : build(o, told)),
+    send: (input) => (o.mode === 'review' ? review() : input.startsWith(TESTER_OPENING) ? tests(o) : build(o, told)),
     interrupt: () => Promise.resolve(),
     close: () => Promise.resolve(),
   }),

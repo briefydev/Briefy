@@ -6,12 +6,11 @@ import { symlink } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
-import { attempt, ok, type Result } from '../core/result.js';
+import { attempt } from '../core/result.js';
 import { commitAll, fixtureRepo, gitIn, headSha } from '../workers/fixture.js';
-import { proofBody, proveClaims, proveClean, shownOnly, type Claim } from './prove.js';
+import { proofBody, proveClaims, runChecks, type Claim } from './prove.js';
 import { onHost } from '../workers/jail-fixture.js';
 import { assertReviewRoute, reviewerHarness } from './review-fixture.js';
-import { WORKER_MARK } from './spec.js';
 import * as checkLane from './check-lane.js';
 // onHost cases (from main's #523) need a real nested check, which a jail refuses (S168): they skip inside the jail and run on the host.
 
@@ -39,7 +38,8 @@ const TESTS = [
   { n: 5, file: 'src/m.js', content: 'process.exit(1)\n', run: 'node src/m.js' },
 ];
 
-const rung = { name: 'model-b', ask: (): Promise<Result<string, string>> => Promise.resolve(ok(JSON.stringify({ tests: TESTS }))) };
+/** The proof writer's session, answering with `TESTS`. */
+const writing = (): ReturnType<typeof reviewerHarness>['job'] => reviewerHarness({ answer: JSON.stringify({ tests: TESTS }) }).job;
 
 afterEach(() => { vi.restoreAllMocks(); });
 
@@ -66,30 +66,28 @@ const proofExecutor = (options: { readonly execution?: true; readonly alias?: 'a
 };
 
 describe('a review’s must-fix', () => {
-  it.each([{ word: 'off', answerIn: 'notes' }, { word: 'on', answerIn: 'notes' }, { word: 'on', answerIn: 'summary' }, { word: 'on', answerIn: 'earlier' }] as const)('$word / $answerIn: the proof writer returns its verdict through the selected path', async ({ word, answerIn }) => {
-    const r = reviewerHarness({ word, answerIn, answer: '{"tests":[{"n":1,"not":"the requirement was explicitly waived"}]}' });
-    const proofs = await proveClaims({ cwd: '/r', rung: r.rung, job: r.job }, { head: 'abc123', claims: [HALF] });
+  it.each([{ answerIn: 'notes' }, { answerIn: 'summary' }, { answerIn: 'earlier' }] as const)('$answerIn: the proof writer returns its verdict through a worker session', async ({ answerIn }) => {
+    const r = reviewerHarness({ answerIn, answer: '{"tests":[{"n":1,"not":"the requirement was explicitly waived"}]}' });
+    const proofs = await proveClaims({ cwd: '/r', job: r.job }, { head: 'abc123', claims: [HALF] });
     expect(proofs).toEqual([{ claim: HALF, verdict: 'opinion', test: null, evidence: 'the requirement was explicitly waived' }]);
-    assertReviewRoute(r, word, 1, 'half divides by 3');
+    assertReviewRoute(r, 1, 'half divides by 3');
   });
 
   it('on reports a worker failure or unusable proof answer instead of silently clearing findings', async () => {
-    const failed = reviewerHarness({ word: 'on', answer: '{}', failure: 'reviewer unavailable' });
-    await expect(proveClaims({ cwd: '/r', rung: failed.rung, job: failed.job }, { head: 'abc123', claims: [HALF] })).rejects.toThrow('proof writer: reviewer unavailable');
-    const bad = reviewerHarness({ word: 'on', answer: '{}' });
-    await expect(proveClaims({ cwd: '/r', rung: bad.rung, job: bad.job }, { head: 'abc123', claims: [HALF] })).rejects.toThrow('proof writer answered something other than tests');
-    expect([...failed.asked, ...bad.asked]).toEqual([]);
+    const failed = reviewerHarness({ answer: '{}', failure: 'reviewer unavailable' });
+    await expect(proveClaims({ cwd: '/r', job: failed.job }, { head: 'abc123', claims: [HALF] })).rejects.toThrow('proof writer: reviewer unavailable');
+    const bad = reviewerHarness({ answer: '{}' });
+    await expect(proveClaims({ cwd: '/r', job: bad.job }, { head: 'abc123', claims: [HALF] })).rejects.toThrow('proof writer answered something other than tests');
   });
 
-  it.each(['off', 'on'] as const)('%s: saves and executes finding tests in writable scratch, returns evidence, and leaves the reviewed tree alone', async (word) => {
+  it('saves and executes finding tests in writable scratch, returns evidence, and leaves the reviewed tree alone', async () => {
     const repo = await fixtureRepo({ 'src/m.cjs': SCRIPT }, 'reviewed');
     const head = headSha(repo);
     const r = reviewerHarness({
-      word,
       answer: (prompt) => JSON.stringify({ tests: prompt.includes('Briefy saves and runs those tests in an isolated writable scratch checkout') ? [SCRIPT_TEST] : [] }),
     });
     const { dirs, ran } = proofExecutor();
-    const proofs = await proveClaims({ cwd: repo, rung: r.rung, job: r.job }, { head, claims: [SCRIPT_CLAIM] });
+    const proofs = await proveClaims({ cwd: repo, job: r.job }, { head, claims: [SCRIPT_CLAIM] });
     expect(proofs).toEqual([{ claim: SCRIPT_CLAIM, verdict: 'proven', test: SCRIPT_TEST, evidence: 'half(6): 2' }]);
     expect(ran.mock.results).toHaveLength(2);
     expect(dirs[0]).not.toBe(repo);
@@ -102,8 +100,8 @@ describe('a review’s must-fix', () => {
     const body = proofBody(head, proofs);
     expect(body).toContain(SCRIPT_TEST.content.trim());
     expect(body).toContain('half(6): 2');
-    assertReviewRoute(r, word, 1, 'half divides by 3');
-    if (word === 'on') expect(r.starts[0]?.line).not.toContain('do not edit files, run checks');
+    assertReviewRoute(r, 1, 'half divides by 3');
+    expect(r.starts[0]?.line).not.toContain('do not edit files, run checks');
   });
 
   const cleanRepo = (): Promise<string> => fixtureRepo({ 'src/m.cjs': SCRIPT.replace('/ 3', '/ 2') }, 'reviewed');
@@ -111,15 +109,15 @@ describe('a review’s must-fix', () => {
     expect(readFileSync(join(repo, 'src/m.cjs'), 'utf8')).toBe(source);
     expect(existsSync(join(repo, SCRIPT_TEST.file))).toBe(false);
   };
-  const checkHalf = (repo: string, check = SCRIPT_TEST) => proveClean({ cwd: repo, by: 'review-cli:model-b', check }, { head: headSha(repo), path: 'src/m.cjs', requirement: 'half(6) equals 3' });
+  // A must-fix's own check, run after its fix round (`round-check.ts`): written as the reviewer wrote it, run once.
+  const checkHalf = async (repo: string, check = SCRIPT_TEST) => ({ proof: (await runChecks(repo, headSha(repo), [{ ...SCRIPT_CLAIM, check }]))[0] });
 
-  it('a verdict’s positive check executes new source once on the captured head', async () => {
+  it('a must-fix’s check executes its source once on the captured head', async () => {
     const source = SCRIPT.replace('/ 3', '/ 2');
     const repo = await cleanRepo();
     const head = headSha(repo);
     const { dirs, ran } = proofExecutor({ execution: true });
     const result = await checkHalf(repo);
-    expect(result.by).toBe('review-cli:model-b');
     expect(result.proof).toMatchObject({ verdict: 'passed', test: SCRIPT_TEST });
     expect(result.proof?.evidence).toContain('half(6): passed');
     expect(ran).toHaveBeenCalledTimes(1);
@@ -154,7 +152,7 @@ describe('a review’s must-fix', () => {
     expect((await checkHalf(await cleanRepo(), { ...SCRIPT_TEST, run: 'python3 -m unittest proof.other' })).proof?.verdict).toBe('unloaded');
   });
 
-  it('a failed positive check is not inverted into a clean result', async () => {
+  it('a failed check is not inverted into a passing one', async () => {
     const repo = await fixtureRepo({ 'src/m.cjs': SCRIPT }, 'reviewed');
     const { ran } = proofExecutor({ execution: true });
     const result = await checkHalf(repo);
@@ -166,7 +164,7 @@ describe('a review’s must-fix', () => {
     if (kind.endsWith('unrelated')) return `the run of ${SCRIPT_TEST.file} counted 1 passed and 0 failed`;
     return kind === 'echo-file' ? `${SCRIPT_TEST.file} exited 0 and no test case was counted` : `${SCRIPT_TEST.file} ran zero test cases`;
   };
-  it.each(['zero-tests', 'refused-jail', 'syntax-only', 'echo-file', 'unreported-script', 'syntax-unrelated', 'echo-unrelated'] as const)('%s never certifies an executed independent assertion', async (kind) => {
+  it.each(['zero-tests', 'refused-jail', 'syntax-only', 'echo-file', 'unreported-script', 'syntax-unrelated', 'echo-unrelated'] as const)('%s never passes as an executed assertion', async (kind) => {
     const source = SCRIPT.replace('/ 3', '/ 2');
     const repo = await cleanRepo();
     const command = kind.startsWith('syntax') ? `node --check ${SCRIPT_TEST.file}` : kind.startsWith('echo') ? `echo ${SCRIPT_TEST.file}` : SCRIPT_TEST.run;
@@ -215,9 +213,9 @@ describe('a review’s must-fix', () => {
     commitAll(repo, 'link fixtures');
     const claims = [SCRIPT_CLAIM, { ...SCRIPT_CLAIM }, { ...SCRIPT_CLAIM, path: 'escape/m.cjs' }];
     const tests = [{ ...SCRIPT_TEST, file: 'escape/nested/proof.cjs' }, { ...SCRIPT_TEST, n: 2, file: 'dangling.cjs' }, { ...SCRIPT_TEST, n: 3 }];
-    const writer = { name: 'model-b', ask: () => Promise.resolve(ok(JSON.stringify({ tests }))) };
+    const writer = reviewerHarness({ answer: JSON.stringify({ tests }) });
     const { ran } = proofExecutor();
-    const proofs = await proveClaims({ cwd: repo, rung: writer }, { head: headSha(repo), claims });
+    const proofs = await proveClaims({ cwd: repo, job: writer.job }, { head: headSha(repo), claims });
     expect(proofs.map((p) => p.verdict)).toEqual(['none', 'none', 'unfixed']);
     expect(ran.mock.results).toHaveLength(2);
     expect(existsSync(join(repo, 'src', 'nested'))).toBe(false);
@@ -226,37 +224,9 @@ describe('a review’s must-fix', () => {
     expect(gitIn(repo, ['status', '--porcelain'])).toBe('');
   });
 
-  // The final race, 2026-12-03: three reviews of a task about branch names chased how commit labels are named, each
-  // shown by a failing test. Only evidence that nobody asked sets a shown defect down. The rule's first build never ran
-  // with own calls on — the answer's strict parse dropped the word — and failed a true quote on its wording.
-  const REQUEST = ['Task: halve a number', 'Constraint: keep the old name\n| for every caller', 'Done when: half of six is three', `Accept: when given a half\n| it rounds to even${WORKER_MARK}`, `Accept: a failed write causes no data loss${WORKER_MARK}`].join('\n');
-  it.each([
-    { said: 'a line of the request', breaks: 'half of six is three', blocks: true },
-    { said: 'that line in other spacing, capitals and quotes', breaks: '“Half of  six is three.”', blocks: true },
-    { said: 'the owner’s limit, across the break it was written with', breaks: 'keep the old name for every caller', blocks: true },
-    { said: 'a harm no request has to ask for, with its detail', breaks: 'Security hole: path traversal', blocks: true },
-    { said: 'words code cannot place in the request', breaks: 'thirds are rounded up', blocks: true },
-    { said: 'no word of it, as an older answer', breaks: undefined, blocks: true },
-    { said: 'nothing', breaks: '', blocks: false },
-    { said: 'the worker’s own line, by the first of its two', breaks: 'when given a half', blocks: false },
-    // The second read, 2026-12-03: a harm is a harm in a quote of the worker's own line, and two words name no line.
-    { said: 'a harm the worker’s own line names', breaks: 'a failed write causes no data loss', blocks: true },
-    { said: 'two words of the worker’s own line', breaks: 'rounds to', blocks: true },
-  ].flatMap((c) => (['on', 'off'] as const).map((word) => ({ ...c, word }))))('own calls $word: a must-fix a test shows, breaking $said, blocks: $blocks', async ({ breaks, blocks, word }) => {
-    const repo = await fixtureRepo({ 'src/m.cjs': SCRIPT }, 'reviewed');
-    const r = reviewerHarness({ word, answer: JSON.stringify({ tests: [{ ...SCRIPT_TEST, ...(breaks === undefined ? {} : { breaks }) }] }) });
-    proofExecutor();
-    const out = await shownOnly({ cwd: repo, rung: r.rung, job: r.job }, { head: headSha(repo), found: [{ ...SCRIPT_CLAIM, severity: 'must-fix' }], request: REQUEST });
-    expect(out.map((f) => [f.severity, f.claim])).toEqual([blocks ? ['must-fix', SCRIPT_CLAIM.claim] : ['nit', `not a blocker, as a test shows it, but it breaks no line of the request — ${SCRIPT_CLAIM.claim}`]]);
-    assertReviewRoute(r, word, 1, 'Each test entry also carries "breaks"');
-    // A PR's review has no request to quote: its proof asks for no such word, and a failing test stands as it did.
-    expect((await proveClaims({ cwd: repo, rung: r.rung }, { head: headSha(repo), claims: [SCRIPT_CLAIM] })).map((p) => p.verdict)).toEqual(['proven']);
-    expect(r.asked.at(-1)).not.toContain('Each test entry also carries "breaks"');
-  });
-
   onHost('is proven by a test that fails on the code and passes with the suggestion; the rest say what their test did', async () => {
     const repo = await fixtureRepo({ 'package.json': '{"type":"module"}\n', 'src/m.js': SRC }, 'base');
-    const proofs = await proveClaims({ cwd: repo, rung }, { head: headSha(repo), claims: CLAIMS });
+    const proofs = await proveClaims({ cwd: repo, job: writing() }, { head: headSha(repo), claims: CLAIMS });
     expect(proofs.map((p) => p.verdict)).toEqual(['proven', 'passed', 'shown', 'unloaded', 'none']);
     expect(proofs[0]?.evidence).toContain('got 1.3333333333333333');
     expect(proofs[0]?.evidence).not.toContain('\u001b');
@@ -266,7 +236,7 @@ describe('a review’s must-fix', () => {
   onHost('whose suggestion does not fix it is said to be wrong', async () => {
     const repo = await fixtureRepo({ 'package.json': '{"type":"module"}\n', 'src/m.js': SRC }, 'base');
     const wrong = [{ ...HALF, suggestion: 'export const half = (n) => n / 4;' }];
-    const proofs = await proveClaims({ cwd: repo, rung }, { head: headSha(repo), claims: wrong });
+    const proofs = await proveClaims({ cwd: repo, job: writing() }, { head: headSha(repo), claims: wrong });
     expect(proofs.map((p) => p.verdict)).toEqual(['unfixed']);
   }, 60_000);
 
@@ -281,20 +251,4 @@ describe('a review’s must-fix', () => {
     expect(body).toContain('Run: `node proof/one.mjs`');
     expect(body).toContain('It failed with:\n```\ngot 1.33\n```');
   });
-
-  onHost('that is no defect of behaviour, or whose test passes, stops blocking; one a test shows still blocks', async () => {
-    const repo = await fixtureRepo({ 'package.json': '{"type":"module"}\n', 'src/m.js': SRC }, 'base');
-    const said = { tests: [TESTS[0], { n: 2, not: 'a missing test, not a defect' }, { ...TESTS[1], n: 3 }] };
-    const judge = { name: 'model-b', ask: (): Promise<Result<string, string>> => Promise.resolve(ok(JSON.stringify(said))) };
-    const found = [
-      { ...HALF, severity: 'must-fix' },
-      { ...TWICE, claim: 'no test covers twice', severity: 'must-fix' },
-      { ...TWICE, severity: 'must-fix' },
-      { ...TWICE, claim: 'a far nit', severity: 'nit' },
-    ];
-    const out = await shownOnly({ cwd: repo, rung: judge }, { head: headSha(repo), found });
-    expect(out.map((f) => f.severity)).toEqual(['must-fix', 'nit', 'nit', 'nit']);
-    expect(out[1]?.claim).toBe('not a blocker, as it names no defect of behaviour (a missing test, not a defect) — no test covers twice');
-    expect(out[2]?.claim).toBe('not a blocker, as a test written for it passes on this code — twice is wrong');
-  }, 60_000);
 });

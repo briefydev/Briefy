@@ -17,22 +17,23 @@ import { answerInWorker } from './worker-answer.js';
 const lease = answerLease(async function* () { await Promise.resolve(); yield* []; });
 
 // Decision 22: a review's findings go into the writer's saved session only where a resume would reopen it — the checkout
-// still the row's, under the context ceiling, on the CLI and model this task is placed on. Else a fix task.
+// still the row's, on the CLI and model this task is placed on. Else a fix task. A long context is no reason: the CLI
+// compacts its own session, and a row kept with the old ceiling it passed reopens all the same.
 describe("whether a finished task's saved session can take its review's findings", () => {
   const here = mkdtempSync(join(tmpdir(), 'kept-checkout-'));
   it.each([
     { case: 'its own checkout and route', kept: {}, worktree: here, why: null },
     { case: 'another model', kept: { model: 'model-b' }, worktree: here, why: "it would run on codex's own model, not the model-b that wrote it" },
     { case: 'another CLI', kept: { adapter: 'other-cli' }, worktree: here, why: 'other-cli, which wrote it, is not offered for it now' },
-    { case: 'a context past the ceiling', kept: { contextTokens: 101 }, worktree: here, why: 'its context was 101 tokens, past the 100 a rotation hands over at' },
+    { case: 'a context past the old ceiling', kept: {}, worktree: here, why: null, old: { contextTokens: 101, ceiling: 100 } },
     { case: 'a checkout the row moved off', kept: {}, worktree: '/elsewhere', why: 'its checkout is not the one it ran in' },
     { case: 'a checkout given back', kept: {}, worktree: '', why: 'its checkout is not the one it ran in' },
-  ])('$case', ({ kept, worktree, why }) => {
+  ])('$case', ({ kept, worktree, why, old }) => {
     const h = bootHarness();
     try {
-      const saved: Kept = { adapter: 'codex', model: null, workerId: 'w1', home: here, cwd: here, session: 's1', contextTokens: 10, ceiling: 100, why: 'awaiting feedback', ...kept };
+      const saved: Kept = { adapter: 'codex', model: null, workerId: 'w1', home: here, cwd: here, session: 's1', why: 'awaiting feedback', ...kept };
       const id = filedTask(h, 'persist pending updates', { state: 'done' });
-      h.store.updateTask(id, { workerId: 'w1', worktree, reopen: JSON.stringify(saved) });
+      h.store.updateTask(id, { workerId: 'w1', worktree, reopen: JSON.stringify({ ...old, ...saved }) });
       const { reopens } = resumeControls(answerRunner(h, lease).options, { run: vi.fn<TaskRunner['run']>(), going: new Map(), active: new Map(), rowOf: (taskId) => taskIn(h.store, taskId), held: () => undefined, busy: () => 'busy' });
       expect(reopens(id)).toBe(why);
     } finally { h.store.close(); }
@@ -58,7 +59,7 @@ describe("a task's start, with the jail off", () => {
 // task's start line where someone can answer, and is held before its first turn where nobody is asked.
 describe("a task's start, on its route's CLI", () => {
   afterEach(() => { vi.restoreAllMocks(); });
-  const UNTESTED = 'codex 0.169.0 is newer than the versions Briefy was tested on (0.157.1 to 0.166.0)';
+  const UNTESTED = 'codex 0.178.0 is newer than the versions Briefy was tested on (0.157.1 to 0.177.1)';
   type Start = { readonly lines: readonly string[]; readonly ran: boolean; readonly turns: number; readonly row: { readonly state: string; readonly summary: string } | null };
   /** One answer task, its worker spawned on `bin`, which says it is `version`; `nobody`: nobody is asked here;
    *  `unread`: the task's spend history becomes unreadable once its worker is leased — past the gate's own reading at
@@ -94,12 +95,12 @@ describe("a task's start, on its route's CLI", () => {
     const tested = await startOn({ bin: '/cli/codex', version: '0.160.0', nobody: true });
     expect(tested).toMatchObject({ ran: true, turns: 1 });
     expect(tested.lines).toHaveLength(1);
-    expect(tested.lines).toEqual((await startOn({ bin: '', version: '0.169.0', nobody: true })).lines);
+    expect(tested.lines).toEqual((await startOn({ bin: '', version: '0.178.0', nobody: true })).lines);
     expect(tested.lines[0]).not.toContain('tested on');
   });
 
   it('runs where someone can answer, and says once that a newer version is untested', async () => {
-    const { lines: [line, ...more], ran, turns } = await startOn({ bin: '/cli/codex', version: '0.169.0', nobody: false });
+    const { lines: [line, ...more], ran, turns } = await startOn({ bin: '/cli/codex', version: '0.178.0', nobody: false });
     expect({ ran, turns, more }).toEqual({ ran: true, turns: 1, more: [] });
     expect(line?.split(' · ').filter((part) => part === UNTESTED)).toHaveLength(1);
     expect(line?.endsWith(` · ${UNTESTED}`)).toBe(true);
@@ -108,14 +109,14 @@ describe("a task's start, on its route's CLI", () => {
   // 2026-12-02: four tasks were held here by a check that could not start ("this repo tracks no file the check could
   // use"). A check that proved nothing is a note on the start line; only a control that did not hold holds a task.
   it('runs where nobody is asked and the check of its version could not start, saying so once on its start line', async () => {
-    const { lines: [line, ...more], ran, turns } = await startOn({ bin: '/cli/codex', version: '0.169.0', nobody: true });
+    const { lines: [line, ...more], ran, turns } = await startOn({ bin: '/cli/codex', version: '0.178.0', nobody: true });
     expect({ ran, turns, more }).toEqual({ ran: true, turns: 1, more: [] });
     expect(line).toContain(` · ${UNTESTED} · Briefy’s own check of this version proved nothing either way: the check could not start: `);
   });
 
   // …and a control that did not hold still holds the start before its first turn, the row paused and saying why.
   it('holds a start where nobody is asked on a version whose control did not hold in Briefy’s own check', async () => {
-    const held = await startOn({ bin: '/cli/codex', version: '0.169.0', nobody: true, broken: 'a command wrote outside its sandbox' });
+    const held = await startOn({ bin: '/cli/codex', version: '0.178.0', nobody: true, broken: 'a command wrote outside its sandbox' });
     expect(held).toMatchObject({ lines: [], ran: false, turns: 0, row: { state: 'paused' } });
     expect(held.row?.summary).toContain('Briefy’s own check of this version did not pass: a command wrote outside its sandbox');
   });

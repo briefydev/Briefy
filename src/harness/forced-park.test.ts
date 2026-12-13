@@ -12,21 +12,16 @@ import { describe, expect } from 'vitest';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { mkdtemp } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { LEASH, PROGRESS } from '../core/budgets.js';
+import { PROGRESS } from '../core/budgets.js';
 import type { Stamped } from '../core/events.js';
 import { ok, type Result } from '../core/result.js';
-import { bootOn, capabilityNamed, mustBoot, NO_AUTH, reportWith } from '../evals/kit.js';
+import { capabilityNamed, mustBoot, NO_AUTH, reportWith } from '../evals/kit.js';
 import { SCRIPTED } from '../evals/scripted.js';
 import { ADAPTER_IDS, denialOf, PARKED_CALL, type Capability, type PermissionRequest, type SpawnOptions, type Worker, type WorkerAdapter, type WorkerEvent } from '../workers/adapter.js';
 import { fixtureRepo, tempRepo, until } from '../workers/fixture.js';
 import { CHECKPOINT_PROMPT, emptyCheckpoint, type Checkpoint } from '../workers/report.js';
 import { cuttable } from '../workers/parking.js';
-import type { BootOptions, Booted } from './boot.js';
-import { parkThrough } from './leash.js';
-import { byTheLeash, goalPaused, isLeashPark, leashPaused } from './park.js';
-import { createGoalPauses } from './goal-pause.js';
+import type { Booted } from './boot.js';
 import { board, FIRST_JUDGED_MS, JUDGED_MS } from './task-fixture.js';
 import { TESTER_OPENING } from './tester.js';
 import { onHost } from '../workers/jail-fixture.js';
@@ -169,14 +164,9 @@ type Running = { readonly b: Booted; readonly seen: Stamped[]; readonly running:
 const PROOF = 'make the proof';
 const TESTED = `${PROOF}\nDone when: proof.txt is written`;
 
-/** A checkpoint's question waits on its answer between legs only on the old way, said off at boot: with own calls on,
- *  the default since the owner's decision 1 (2026-11-16), the owner is asked on a card and the next leg goes on at once
- *  with what does not depend on it (`answers.ts askOwner`). A worker's own call waits on its card either way. */
-const ANSWERS_AWAITED = { ownCalls: 'off' } as const;
-
 /** Task 1 running on `adapter` in `cwd`, asked `line`, every event it emits kept. */
-const runOn = async (adapter: WorkerAdapter, cwd: string, { parkAfterMs = PARK_AFTER_MS, line = PROOF, ownCalls }: { readonly parkAfterMs?: number; readonly line?: string } & Pick<BootOptions, 'ownCalls'> = {}): Promise<Running> => {
-  const b = await mustBoot({ adapters: [adapter], parkAfterMs, cwd, db: ':memory:', auth: NO_AUTH, preferred: null, workers: 'cold', ...(ownCalls === undefined ? {} : { ownCalls }) });
+const runOn = async (adapter: WorkerAdapter, cwd: string, { parkAfterMs = PARK_AFTER_MS, line = PROOF }: { readonly parkAfterMs?: number; readonly line?: string } = {}): Promise<Running> => {
+  const b = await mustBoot({ adapters: [adapter], parkAfterMs, cwd, db: ':memory:', auth: NO_AUTH, preferred: null, workers: 'cold' });
   const seen: Stamped[] = [];
   b.bus.subscribe((e) => seen.push(e));
   // Manual, so the call is a card and not a grant; no review, so the task ends at its own verdict.
@@ -257,16 +247,6 @@ describe('a park inside the checkpoint the runner asked for', () => {
     expectNoResume(seen);
   }, caseMs(3));
 
-  onHost('withdraws a parked checkpoint question before shutdown drains, without resuming', async () => {
-    const interrupts: Interrupts = { n: 0, spawns: [] };
-    const { b, seen, running } = await runOn(asksBetweenLegs(interrupts), await tempRepo(), ANSWERS_AWAITED);
-    const card = await cardUp(seen);
-    await shutdownParked(b, seen, card, 'proof.txt');
-    expect(await ended(running)).toContain(BY_A_RESTART);
-    expect(interrupts.spawns.filter((spawn) => spawn.resume !== undefined)).toEqual([]);
-    expectNoResume(seen);
-  }, caseMs(3));
-
   onHost('stops when it was killed on its card before any park, rather than waiting on a card nobody will answer (R20 pass 8)', async () => {
     const told = await toldAndAsked();
     expect(await killedOnItsCard(told)).toContain('killed by you');
@@ -344,37 +324,29 @@ describe('a tester killed on its card before it parks', () => {
 });
 
 /** A first leg that works until the runner cuts it to ask for a checkpoint. That ask waits on its card long enough to
- *  park — or, given `asks`, writes a checkpoint asking that, whose answer the next leg waits on, through a park whose
- *  exit `exits` holds. Every input it is sent is kept in `sent`. These cases were driven by the watch's stop on a
+ *  park. Every input it is sent is kept in `sent`. These cases were driven by the watch's stop on a
  *  check going backwards until 2026-11-16, when that streak became a note on the row: your stop is the kill that
  *  still lands on a worker with no process to interrupt. */
-type Asking = { readonly sent: string[]; readonly asks?: string; readonly exits?: Promise<void> };
+type Asking = { readonly sent: string[] };
 const asksOnACut = (o: Asking): WorkerAdapter => ({
   capability: SCRIPTED,
   spawn: (s) => {
     const leg = interruptible();
-    return parkable(s, { session: 'session-cut', capability: SCRIPTED, interrupt: leg.interrupt, ...(o.exits === undefined ? {} : { exits: o.exits }) }, async function* (input, card) {
+    return parkable(s, { session: 'session-cut', capability: SCRIPTED, interrupt: leg.interrupt }, async function* (input, card) {
       leg.sent();
       o.sent.push(input);
       yield TOOL;
       yield { type: 'result', id: 't1', tail: '', ok: true, lines: [] };
       if (input !== CHECKPOINT_PROMPT) yield await leg.until();
-      else if (o.asks !== undefined) yield { type: 'output', output: emptyCheckpoint({ goal: 'g', remaining: ['r'], open_questions: [o.asks] }) };
       else if (!(await card())) yield PARKED_LEG;
     });
   },
 });
 
-/** The question a checkpoint asks between legs, whose answer the next leg waits on. */
-const ASKS = 'which file should hold the proof?';
-const askedIn = async ({ seen }: Running): Promise<void> => {
-  expect(await until(() => seen.some((e) => e.type === 'question.asked' && e.text === ASKS), STEP_MS)).toBe(true);
-};
-
 /** Task 1 on `asksOnACut(o)`, told something so the runner asks for a checkpoint, and stopped by you once `meanwhile`
  *  is done; `stoppedAt` is how many events had been seen when the stop was asked. */
 const toldThenStopped = async (o: Asking, meanwhile: (r: Running) => Promise<void>): Promise<Running & { readonly stoppedAt: number }> => {
-  const running = await runOn(asksOnACut(o), await tempRepo(), o.asks === undefined ? {} : ANSWERS_AWAITED);
+  const running = await runOn(asksOnACut(o), await tempRepo());
   expect(running.b.runner?.tell('1', 'where are you?').ok).toBe(true);
   await meanwhile(running);
   const stoppedAt = running.seen.length;
@@ -400,33 +372,6 @@ describe('a stop that lands on a parked task', () => {
     expect(parkedAt).toBeLessThan(stopped.stoppedAt);
   }, caseMs(3));
 
-  // R20 review of loose-ends, B1: the kill takes the question's card down, the answers come back at once — and the
-  // continuation went on to the next leg, because nothing between the answers and that leg read the kill.
-  onHost('ends the task when the stop lands while a checkpoint’s answers are awaited, and runs no leg after them', async () => {
-    const sent: string[] = [];
-    await endedOnTheStop(await toldThenStopped({ sent, asks: ASKS }, askedIn), sent);
-  }, caseMs(3));
-
-  // Loose-ends filing 7: the answers came back while the park they waited through was still exiting, so the continuation
-  // in place waits that exit out — and a kill landing then woke the wait and was read as no kill at all. The parked
-  // session was reopened and continued on a task that had been stopped.
-  onHost('ends the task when the stop lands after the answers, while the park they waited through is still exiting', async () => {
-    const sent: string[] = [];
-    const exits = Promise.withResolvers<undefined>();
-    const answered = (e: Stamped): boolean => e.type === 'question.answered' && e.answer === 'proof.txt';
-    const answeredOnThePark = async (r: Running): Promise<void> => {
-      await askedIn(r);
-      // Longer than the wait takes to park: the answer lands on a park under way, whose exit is still held.
-      await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
-      const card = r.seen.find((e) => e.type === 'question.asked' && e.text === ASKS);
-      r.b.asker.answer(card?.type === 'question.asked' ? card.questionId : '', 'proof.txt');
-      expect(await until(() => r.seen.some(answered), STEP_MS)).toBe(true);
-    };
-    const stopped = await toldThenStopped({ sent, asks: ASKS, exits: exits.promise }, answeredOnThePark);
-    expect(stopped.seen.findIndex(answered)).toBeLessThan(stopped.stoppedAt);
-    exits.resolve(undefined);
-    await endedOnTheStop(stopped, sent);
-  }, caseMs(4));
 });
 
 /** Parks on its card; resumed, it checkpoints without making the call again, and makes it only in the leg after. */
@@ -459,91 +404,6 @@ describe('an answer the resumed leg never used', () => {
     await b.stop();
     expect(outcome).toBe('done');
     expect(cards()).toHaveLength(2);
-  }, caseMs(3));
-});
-
-const LEASHED = { repo: '', taskId: '1', why: '3 judge blocks in a row: it is fighting a rule, not writing code' };
-
-/** Whether task 1's row on this boot says the leash's pause landed on it. */
-const leashPausedIn = (b: Booted): boolean => {
-  const row = board(b.store, '1');
-  return leashPaused({ state: row?.state ?? '', summary: row?.summary ?? '' });
-};
-
-/** What a goal waiting on two parked tasks comes back as on this boot: task 1, and a task 2 whose pause landed long
- *  ago. Still `paused` only if task 1's park is counted — the restart's own question (`goals.ts` `reoffer`). */
-const goalAfter = (b: Booted): string => {
-  const one = board(b.store, '1');
-  const pauses = createGoalPauses({ store: b.store, bus: b.bus, rowOf: () => ({ state: 'awaiting', summary: goalPaused(LEASH.parksBeforePause) }), asked: new Set() });
-  return pauses.restore('g1', [{ id: '1', state: one?.state ?? '', summary: one?.summary ?? '' }, { id: '2', state: 'paused', summary: `paused ${byTheLeash(LEASHED.why)}` }]);
-};
-
-describe('the leash parking a task through its runner', () => {
-  onHost('says no park the runner refused: a tester still writing refuses a pause (R20 pass 7, filed)', async () => {
-    const testing = await testerAsking([]);
-    expect(parkThrough(testing.b, LEASHED)).toBe(false);
-    expect(testing.seen.some(isLeashPark)).toBe(false);
-    expect(await killedOnItsCard(testing)).toContain('killed by you');
-  }, caseMs(2));
-
-  onHost('says the park the runner took, and the row the pause lands on carries the leash\'s reason, not "by you"', async () => {
-    const { b, seen, running } = await runOn(vendor([]), await tempRepo());
-    // No card for the checkpoint's call, so the ask ends in a checkpoint rather than a park of its own.
-    b.tasks.setProfile('full-auto');
-    expect(parkThrough(b, LEASHED)).toBe(true);
-    expect(seen.some(isLeashPark)).toBe(true);
-    const outcome = await ended(running);
-    const landed = leashPausedIn(b);
-    await b.stop();
-    expect(outcome).toContain('paused by the leash');
-    expect(landed).toBe(true);
-  }, caseMs(1));
-
-  // p15-park residual (d): the pause lands a checkpoint after the park is taken, and a daemon that stopped in between
-  // left a row that said "interrupted by a restart" and a park only the replay window could still find.
-  onHost('comes back from a daemon that died before the pause landed as the leash\'s pause, however far its log ran on', async () => {
-    const repo = await tempRepo();
-    const home = await mkdtemp(join(tmpdir(), 'briefy-leash-'));
-    const spawned = new Set<string>();
-    const closed = new Set<string>();
-    // Model closure of the local active turn; this says nothing about remote effects. The old timer
-    // ignored close, so shutdown waited sixty seconds after the restart assertions were ready.
-    const worker: WorkerAdapter = {
-      capability: SCRIPTED,
-      spawn: (s) => {
-        spawned.add(s.workerId);
-        const ended = Promise.withResolvers<undefined>();
-        return scriptedWorker(s.workerId, async function* (): AsyncGenerator<WorkerEvent> {
-          yield TOOL;
-          await ended.promise;
-          yield { type: 'error', message: 'interrupted: worker closed' };
-        }, {
-          interrupt: () => Promise.resolve(),
-          close: () => { closed.add(s.workerId); ended.resolve(undefined); return Promise.resolve(); },
-        });
-      },
-    };
-    const boot = (): Promise<Booted> => bootOn(repo, join(home, 'store.sqlite'), [worker]);
-    const first = await boot();
-    void first.runner?.run('1', 'make the proof', 'implement');
-    expect(await until(() => board(first.store, '1')?.state === 'running', STEP_MS)).toBe(true);
-    expect(parkThrough(first, LEASHED)).toBe(true);
-    // The leg the pause waits for runs on, and its log runs past everything a restart reads back.
-    for (let i = 0; i <= LEASH.replayEvents; i += 1) first.bus.emit({ type: 'worker.text', taskId: '1', workerId: 'w1', text: 'still here' });
-    // The daemon dies here, with no stop: the store is what a kill leaves, and the next boot is the recovery.
-    const second = await boot();
-    const trace = second.store.events('1', LEASH.replayEvents);
-    const landed = leashPausedIn(second);
-    const goal = goalAfter(second);
-    await second.stop();
-    await first.stop();
-    rmSync(home, { recursive: true, force: true });
-    // What a restart reads back of the log no longer reaches the park (R20 review of 678e273): only the row says it.
-    expect(trace.ok && trace.value.some(isLeashPark)).toBe(false);
-    expect(landed).toBe(true);
-    expect(goal).toBe('paused');
-    expect(spawned.size).toBeGreaterThan(0);
-    expect([...closed].sort()).toEqual([...spawned].sort());
   }, caseMs(3));
 });
 
@@ -669,19 +529,6 @@ const onItsCard = (interrupts: Interrupts, reopened?: { before: number }): Worke
       yield await leg.until();
     });
 
-/** A first leg that ends on its own checkpoint, which asks a question the next leg waits on. */
-const asksBetweenLegs = (interrupts: Interrupts): WorkerAdapter => ({
-  capability: SCRIPTED,
-  spawn: (s) => {
-    interrupts.spawns.push(s);
-    // eslint-disable-next-line @typescript-eslint/require-await
-    return parkable(s, { session: 'session-asks', capability: SCRIPTED, interrupt: () => (interrupts.n += 1) }, async function* () {
-      yield TOOL;
-      yield { type: 'output', output: emptyCheckpoint({ goal: 'make the proof', remaining: ['r'], open_questions: [ASKS] }) };
-    });
-  },
-});
-
 /** Task 1 ended paused by you: the row says paused and holds a checkpoint, nothing failed, and its checkout is there.
  *  Read before the stop, which removes an ephemeral pool's checkouts — the paused task's own is still there until then. */
 const pausedWithACheckpoint = async ({ b, seen, running }: Running): Promise<{ readonly cp: Checkpoint; readonly worktree: string }> => {
@@ -787,8 +634,8 @@ describe('a pause the runner took (S112)', () => {
     const interrupts = { n: 0, spawns: [] };
     const release = Promise.withResolvers<undefined>();
     const r = await runOn(endsAtOnce(interrupts, { release: release.promise }), await tempRepo());
-    // The leash's pause first, as #262's was, then yours while the checkpoint it asked for is being written.
-    expect(parkThrough(r.b, LEASHED)).toBe(true);
+    // A first pause, as #262's was, then yours while the checkpoint it asked for is being written.
+    expect(r.b.tasks.pause('1', 'by the first pause').ok).toBe(true);
     // The checkpoint ask is under way once its own call shows.
     expect(await until(() => r.seen.filter((e) => e.type === 'worker.tool').length > 1, STEP_MS)).toBe(true);
     pauseIt(r);
@@ -822,21 +669,6 @@ describe('a pause the runner took (S112)', () => {
     expect(r.seen.some((e) => e.type === 'worker.parked')).toBe(false);
   }, caseMs(2));
 
-  onHost('waits out its checkpoint’s question between legs, and ends paused on the checkpoint that follows your answer', async () => {
-    const interrupts = { n: 0, spawns: [] };
-    const r = await runOn(asksBetweenLegs(interrupts), await tempRepo(), ANSWERS_AWAITED);
-    expect(await until(() => r.seen.some((e) => e.type === 'question.asked' && e.text === ASKS), STEP_MS)).toBe(true);
-    const asked = r.seen.find((e) => e.type === 'question.asked' && e.text === ASKS);
-    const card = asked?.type === 'question.asked' ? asked.questionId : '';
-    pauseIt(r);
-    await stillOnItsCard(r, card, interrupts);
-    r.b.asker.answer(card, 'proof.txt');
-    const { cp } = await pausedWithACheckpoint(r);
-    await r.b.stop();
-    expect(cp.open_questions).toEqual([ASKS]);
-    expect(answersOf(r.seen)).toEqual(['proof.txt']);
-    expect(interrupts.n).toBe(0);
-  }, caseMs(2));
 });
 
 /** Asks its one call on every leg: committed once it is answered, the parked leg's error once a park cut it. */

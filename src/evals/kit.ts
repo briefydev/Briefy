@@ -29,7 +29,7 @@ import { denialOf, NO_CONTROLS, type Capability, type PermissionRequest, type Sp
 import { allPass, bootScripted, mustBoot, NO_AUTH, reportEvent, reportWith, scriptedWorker, SCRIPTED, SCRIPTED_MACHINE, bootScriptedMany, type AsTester } from './scripted.js';
 import { fakeDone } from '../harness/completion-fixture.js';
 
-export { allPass, atLeast, orNoAdapters, askedOf, bootOnLadder, bootPlanned, bootScripted, bootScriptedMany, checkpointEvent, GOAL_MET, mustBoot, NO_AUTH, playGoal, readIn, reportEvent, reportWith, runOne } from './scripted.js';
+export { allPass, atLeast, orNoAdapters, askedOf, bootPlanned, bootScripted, bootScriptedMany, checkpointEvent, mustBoot, NO_AUTH, playGoal, readIn, reportEvent, reportWith, runOne } from './scripted.js';
 export { OK_COLUMN, parseJsonl, ratio, runEval, sampleOf, write, type EvalCase, type Sample } from './runner.js';
 /** The statistic every clock gate is defined in (R1, R7, 1.46): one owner, `core/stats.ts`, reached the way an
  *  eval reaches everything else. Four evals had grown their own inline median before this. */
@@ -49,8 +49,9 @@ type Script = (o: SpawnOptions) => (input: string) => AsyncGenerator<WorkerEvent
 /** A scripted adapter from one script; the script sees the spawn options (cwd, permission gate) and each input. */
 export const adapterOf = (script: Script, capability: Capability = SCRIPTED, asTester: AsTester = 'skips', commitReports = true): WorkerAdapter => ({ capability, spawn: (o) => ({ ...scriptedWorker(o, script(o), asTester, commitReports), capability }) });
 
-/** A context past its ceiling in a small window: the watch alerts mid-leg, and the leg after a checkpoint it comes with rotates. */
-export const CROWDED: WorkerEvent = { type: 'usage', usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextTokens: 900, costUsd: 0, window: 1000, model: null };
+/** A served model that changes under the task mid-leg (`watch.ts` `model-mismatch`): the watch alerts, and the leg after a
+ *  checkpoint it comes with rotates. Spread into a leg's events; its usage readings spend nothing. */
+export const MODEL_MOVED: readonly WorkerEvent[] = ['m-1', 'm-2'].map((model): WorkerEvent => ({ type: 'usage', usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextTokens: 100, costUsd: 0, window: null, model }));
 
 export const toolEvent = (name: string, input: unknown = {}): WorkerEvent => ({ type: 'tool', id: '', name, input, parent: null });
 
@@ -128,7 +129,7 @@ export const capabilityNamed = (id: Capability['id'], quota: Capability['quota']
 
 /** One more repo on the same daemon: its own board, pool and worktrees, the same store underneath (A8). */
 export const attachTo = async (shared: Shared, cwd: string, adapters: readonly WorkerAdapter[]): Promise<Booted> => {
-  const booted = await attachRepo(shared, { cwd, db: ':memory:', workers: 'cold', adapters: [...adapters], preferred: null, auth: NO_AUTH, sweeper: SCRIPTED_MACHINE, supervisor: [] });
+  const booted = await attachRepo(shared, { cwd, db: ':memory:', workers: 'cold', adapters: [...adapters], preferred: null, auth: NO_AUTH, sweeper: SCRIPTED_MACHINE });
   if (!booted.ok) throw new Error(booted.error);
   return booted.value;
 };
@@ -171,8 +172,8 @@ export const runningRows = (b: Booted): number => {
 };
 
 /** A scripted boot on a store file, review off: what an eval that restarts a daemon needs twice. `more` is the
- *  planner, the supervisor rungs, the machine's load and the dial a case names, where it names them. */
-export const bootOn = async (repo: string, db: string, adapters: readonly WorkerAdapter[], more: Pick<BootOptions, 'planner' | 'supervisor' | 'load' | 'dial'> = {}): Promise<Booted> => {
+ *  machine's load and the dial a case names, where it names them. */
+export const bootOn = async (repo: string, db: string, adapters: readonly WorkerAdapter[], more: Pick<BootOptions, 'load' | 'dial'> = {}): Promise<Booted> => {
   const b = await mustBoot({ cwd: repo, db, workers: 'cold', adapters, preferred: null, auth: NO_AUTH, ...more });
   await b.tasks.setReviewMode('off');
   return b;
@@ -250,9 +251,8 @@ export const keyContext = (over: Partial<KeyContext> = {}): KeyContext => ({
 export type Observed = { readonly b: Booted; readonly seen: readonly Stamped[] };
 
 /** Boot on a throwaway repo (or `cwd`) with several adapters and record every event the bus emits. Rotation,
- *  assignment and review all need somewhere to rotate *to*: with one adapter they pass without doing anything.
- *  `more.ownCalls`: `off` where a case measures the old way (own calls are on by default since 2026-11-16). */
-export const observeMany = async (adapters: readonly WorkerAdapter[], cwd?: string, more: Pick<BootOptions, 'ownCalls'> = {}): Promise<Observed> => observed(await bootScriptedMany(adapters, cwd, more));
+ *  assignment and review all need somewhere to rotate *to*: with one adapter they pass without doing anything. */
+export const observeMany = async (adapters: readonly WorkerAdapter[], cwd?: string): Promise<Observed> => observed(await bootScriptedMany(adapters, cwd));
 
 /** A boot with every event the bus emits from here on recorded — one owner for the scripted boots and the real
  *  one (E92), so the record is kept one way. */

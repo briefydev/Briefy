@@ -16,20 +16,18 @@
 // until the ladder measures it). A task the size judge reads as large, on full-auto, gets a second attempt the moment
 // its spec is compiled: the same brief, both marked as one race, so the evidence above picks which goes out and the
 // disposition takes neither alone (`disposition.ts ours`). Two tries on the same model, not two vendors.
-import { taskIn, taskRows, type Store, type TaskRow } from '../memory/store.js';
+import { WORK_OVER, taskIn, taskRows, type Store, type TaskRow } from '../memory/store.js';
 import { fixesOf } from './review.js';
 import { REVIEW_FEEDBACK } from './kept-session.js';
 import type { EventBus, Stamped } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
-import { briefLine, compileIntent } from '../core/intent.js';
+import { briefLine, compileIntent, RACE_LINE as MARK } from '../core/intent.js';
 import type { StartTask, TaskControls } from '../tools/types.js';
 import type { Profile } from './modes.js';
 import type { RequestIdentity } from '../memory/invocation-usage.js';
 import { fileChild, fileUnder } from './accounting-parent.js';
 import { looksOf, pickCard } from './kept-shown.js';
 
-const MARK = /^Race (r\d+) · attempt (\d+) of (\d+) · (\S+)$/mu;
-const ENDED: ReadonlySet<string> = new Set(['done', 'merged', 'failed', 'dropped']);
 const MIN_ATTEMPTS = 2;
 const USD_DECIMALS = 2;
 const MS_PER_S = 1000;
@@ -143,7 +141,7 @@ export const createRaces = (d: { readonly store: Store; readonly bus: EventBus; 
   /** Every attempt ended, each done one read, none sent back to its session, and no fix of one still running. */
   const settledIn = (attempts: readonly TaskRow[]): boolean => {
     const expected = Number(MARK.exec(attempts[0]?.brief ?? '')?.[3] ?? '0');
-    const one = (r: TaskRow): boolean => ENDED.has(r.state) && !sentBack(r) && (r.state !== 'done' || blocking.has(r.id)) && fixesOf(d.store, r.id).every((f) => ENDED.has(f.state));
+    const one = (r: TaskRow): boolean => WORK_OVER.has(r.state) && !sentBack(r) && (r.state !== 'done' || blocking.has(r.id)) && fixesOf(d.store, r.id).every((f) => WORK_OVER.has(f.state));
     return attempts.length === expected && attempts.every(one);
   };
   /** Every attempt with its evidence: its review's must-fix, and the rivals' tests it passes where `cross` runs them. */

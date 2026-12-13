@@ -1,25 +1,23 @@
-// A goal is one line the AO plans into tasks (A1): one shallow schema the developer approves before anything runs —
-// never an agent negotiating with another. Shape, repair, dependency order and the card live here; the model call
-// lives in `harness/planner.ts`, the lifecycle in `harness/goals.ts`.
+// A goal is the pieces the chat listed as linked tasks (A1, wave 7): one shallow schema the developer approves before
+// anything runs — never an agent negotiating with another. Shape, repair, dependency order and the card live here;
+// the chat's list comes in by `tools/delegate.ts`, the lifecycle is `harness/goals.ts`.
 import { z } from 'zod';
-import { briefLine, compileIntent, parseBriefLine, piecesOf, saysOneTask, type Mode } from './intent.js';
+import { briefLine, compileIntent, type Mode } from './intent.js';
 
 const plannedSchema = z.object({
   line: z.string().min(1),
   mode: z.enum(['investigate', 'implement', 'review', 'browse', 'run']).default('implement'),
   /** Indexes into this same plan: the task starts when all of them have reported done. */
   depends_on: z.array(z.number().int().nonnegative()).default([]),
-  /** **The files the task creates or edits, as the planner names them** (task row 62, 2026-10-04): the one place a
-   *  plan says paths — the line stays free of them. Goal g10's list and inline-edit parts ran at once and both
-   *  created `TodoItem.tsx`; nothing said so until they conflicted. `harness/planner.ts takeTurns` orders two tasks
-   *  that name one. Anything but a list of paths is dropped, never the plan with it; absent, the task is as it was. */
+  /** **The files the task creates or edits, as a plan names them** (task row 62, 2026-10-04): the one place a plan
+   *  says paths — the line stays free of them. Plans filed before wave 7 carry them; anything but a list of paths is
+   *  dropped, never the plan with it; absent, the task is as it was. */
   files: z.array(z.string()).optional().catch(undefined),
-  /** The file that made `takeTurns` order this task after another, said on the card; the planner is never asked for it. */
+  /** The file that made an older plan order this task after another, said on the card. */
   shares: z.string().optional().catch(undefined),
-  /** **The waits only a shared file made** (S264, 2026-10-22): the depends_on indexes `takeTurns` added, never one the
-   *  planner set. g125's eight eval transfers shared only `scripts/evals.sh`, and #1323-#1325 sat 5-6 hours behind a
-   *  held #1322: a wait listed here holds while its predecessor runs, and lets go once it stalls (`goals.ts launch`).
-   *  The planner is never asked for it. */
+  /** **The waits only a shared file made** (S264, 2026-10-22): depends_on indexes an older plan added for a file two
+   *  tasks shared. g125's eight eval transfers shared only `scripts/evals.sh`, and #1323-#1325 sat 5-6 hours behind a
+   *  held #1322: a wait listed here holds while its predecessor runs, and lets go once it stalls (`goals.ts launch`). */
   shares_on: z.array(z.number().int().nonnegative()).optional().catch(undefined),
   /** **The goal brief's own words for this task** (S200, 2026-10-17): g34's brief gave each finding word for word —
    *  S41 with its file:line and the cut-off quote — and the plan's one-line task named it with a paraphrase or nothing;
@@ -28,14 +26,14 @@ const plannedSchema = z.object({
    *  acceptance line and the review checks it apart from the rest (S171: two fixes in one line, one of them done). */
   carries: z.array(z.string()).optional().catch(undefined),
   /** **How the worker works, never what it builds** (S145/S171): the goal brief's rules for a worker — "if load is over
-   *  12, wait before a test run", how many workers run — word for word. They reach the brief as constraints the spec's
-   *  expansion is never shown (`workerRulesOut`), so none becomes an acceptance line a review then blocks on. */
+   *  12, wait before a test run", how many workers run — word for word. They reach the brief as constraints, never as
+   *  lines of done, so none becomes an acceptance line a review then blocks on. */
   rules: z.array(z.string()).optional().catch(undefined),
-  /** A worker the planner asks for by name; the assignment policy decides when it is null. */
+  /** A worker a plan asks for by name; the assignment policy decides when it is null. */
   adapter: z.string().nullish(),
 });
 
-/** `notes`: what Briefy saw beside the plan (`planner.ts notesOf`), said on its card — never a reason to refuse it. A plan
+/** `notes`: what Briefy saw beside the plan, said on its card — never a reason to refuse it. A plan
  *  longer than `PLAN.maxTasks` is one of them, no longer a parse failure (the owner, 2026-12-05). */
 const planSchema = z.object({ tasks: z.array(plannedSchema), notes: z.array(z.string()).optional().catch(undefined) });
 
@@ -43,7 +41,7 @@ export type Planned = z.infer<typeof plannedSchema>;
 export type Plan = z.infer<typeof planSchema>;
 
 /** What leads a carried line of done, and a worker rule's constraint: said so the worker reads which is which. */
-const CARRIED = 'settled as the goal brief words it: ';
+const CARRIED = 'exactly as the goal says: ';
 export const WORKER_RULE = 'how you work, never what you build: ';
 /** Carry entries keep their layout and quoted whitespace as well as their words. */
 const nonempty = (items: readonly string[] | undefined): readonly string[] => (items ?? []).filter((s) => s.trim() !== '');
@@ -51,7 +49,7 @@ const nonempty = (items: readonly string[] | undefined): readonly string[] => (i
 /** A planned task as its brief is written from it: the line and mode, and what it carries of the goal's own words. */
 export type Briefed = { readonly line: string; readonly mode: Mode; readonly carries?: readonly string[] | undefined; readonly rules?: readonly string[] | undefined };
 
-/** The brief of a planned task: the same compiled intent a typed line gets, with the planner's mode (R7, R14), its
+/** The brief of a planned task: the same compiled intent a typed line gets, with the plan's mode (R7, R14), its
  *  carried words each a line of done and its worker rules each a constraint (S200, S145). One spelling, because a task
  *  is filed under it and its spec is drafted under it before it is filed (row 59). */
 export const briefOf = (t: Briefed): string => {
@@ -61,13 +59,6 @@ export const briefOf = (t: Briefed): string => {
 
 /** The files a planned task names, for its diff pane before the first change (S205); nothing where it named none. */
 export const plannedFiles = (t: Planned): { files?: string[] } => (t.files === undefined ? {} : { files: t.files });
-
-/** The brief less its worker rules: what the spec's expansion is shown, so a rule for the worker is never a line of
- *  acceptance (S145: "if load is over 12, wait before a test run" became one, and a review made it a blocker). */
-export const workerRulesOut = (brief: string): string => {
-  const intent = parseBriefLine(brief);
-  return briefLine({ ...intent, mode: 'implement', constraints: intent.constraints.filter((c) => !c.startsWith(WORKER_RULE)) });
-};
 
 /** Models answer with the object, with fences around it, or with a sentence before it: take the outermost braces. */
 const jsonOf = (text: string): unknown => {
@@ -116,7 +107,7 @@ export const parsePlan = (raw: unknown, o: { readonly allowEmpty?: boolean } = {
 /** A goal's id (`g12`), never a task's, which is a number: what tells the two apart where one field carries either. */
 export const isGoalRef = (id: string): boolean => /^g\d+$/u.test(id);
 
-/** One task from a line nobody planned: the fallback when the planner is unavailable, and the shape of a plain line. */
+/** One task from a line nobody split: an older goal filed with no list, and the shape of a plain line. */
 export const singlePlan = (line: string, mode: Planned['mode']): Plan => ({ tasks: [{ line, mode, depends_on: [], adapter: null }] });
 
 /** What one answer to the plan card means: run it unattended, run it approving each edit, or drop it. */
@@ -190,17 +181,9 @@ export const planCard = (line: string, plan: Plan, { note = '', where = '', esti
     ...(where === '' ? [] : [`^G edits ${where} · Esc keeps planning`]),
   ].join('\n');
 
-/** A sequence in the ask, or work the section-aware intent compiler already split into several pieces.
- *  "First … then" is read from the last "first" before the "then", so a pasted line is never rescanned from
- *  every occurrence of "first" (2026-10-01). Acceptance sections are excluded before reading the sequence.
- *  A line that opens by saying it is one task stays one (`intent.ts saysOneTask`). */
-const SEQUENCE = /\b(?:and then|then also|after that|,\s*then\b|first\b(?:(?!\bfirst\b).)*\bthen\b)/iu;
-
-/** Deterministic (R1: the router never waits for a model): is this line more than one piece of work? */
 /** A goal's id — `g1`, `g2` — never a task's (`store-goals.ts`): what a pane or a merge tells the two apart by. */
 export const isGoalId = (id: string): boolean => /^g\d+$/u.test(id);
 /** **How a piece of work's id is written**: a task's `#3`, a goal's `g1` — never `#g1` (the repeat walk, 2026-11-28: the
  *  goal's hold, its tab and its diff pane all said `#g1`). Every place that writes an id that may be a goal's says it so. */
 export const workLabel = (id: string): string => (isGoalId(id) ? id : `#${id}`);
 
-export const isGoal = (line: string): boolean => !saysOneTask(line) && (SEQUENCE.test(compileIntent(line).task) || piecesOf(line) > 1);

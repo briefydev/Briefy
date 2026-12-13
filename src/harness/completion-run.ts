@@ -10,7 +10,7 @@ import { taskRequest } from '../memory/task-completion.js';
 import { ownersWord } from './answers.js';
 import { taskIn } from '../memory/store.js';
 import { verifyAnswer } from './worker-answer.js';
-import { beforeCompletion, completionRevision, completionTidy, recordCompletion, reportedBasis, resentBrief } from './task-completion.js';
+import { beforeCompletion, completionRevision, recordCompletion, reportedBasis, resentBrief } from './task-completion.js';
 import type { Verification } from './verify.js';
 import type { Next } from './recourse.js';
 import { fromTheUser, taken } from './early-ask.js';
@@ -83,7 +83,6 @@ export const createCompletions = (o: Pick<TaskRunnerOptions, 'store' | 'bus' | '
   };
   const current = async (p: Progress, ref: CompletionRef | undefined): Promise<boolean> => {
     if (ref === undefined) return false;
-    if (!(await completionTidy(p.lease.worktree.path, { mode: p.mode, repo: o.repo }))) return false;
     const revision = await completionRevision(p.lease.worktree.path);
     return revision.ok && revision.value.head === ref.head && revision.value.tree === ref.tree;
   };

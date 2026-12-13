@@ -5,16 +5,12 @@ import { attempt, err, ok, type Result } from '../core/result.js';
 import type { Mode } from '../core/intent.js';
 import type { EventBus } from '../core/events.js';
 import { taskIn, type Store, type GoalRow } from '../memory/store.js';
-import { requireGoalParts, saveGoalParts } from '../memory/goal-parts.js';
+import { partsOrRows, saveGoalParts } from '../memory/goal-parts.js';
 import { liveGoal } from './goal-plan-filing.js';
 import { goalParent } from '../memory/goal-requirements.js';
 
-const additionGoal = (o: { readonly store: Store }, goalId: string): GoalRow => {
-  // Joined under an owner's pause, the part waits for the resume like the rest of the goal's work.
-  const row = liveGoal(o.store, goalId, 'the goal for this added part', { paused: 'held' });
-  requireGoalParts(o.store, row);
-  return row;
-};
+// Joined under an owner's pause, the part waits for the resume like the rest of the goal's work.
+const additionGoal = (o: { readonly store: Store }, goalId: string): GoalRow => liveGoal(o.store, goalId, 'the goal for this added part', { paused: 'held' });
 const additionTask = (o: { readonly store: Store }, brief: string, mode: Mode, parent: RequestIdentity | undefined): string => {
   const made = o.store.addTask(brief, mode);
   if (!made.ok) throw made.error;
@@ -22,12 +18,14 @@ const additionTask = (o: { readonly store: Store }, brief: string, mode: Mode, p
   if (!bound.ok) throw bound.error;
   return made.value;
 };
-const retainAddition = (store: Store, row: GoalRow, taskId: string, brief: string): string => {
-  const task = taskIn(store, taskId), parent = goalParent(store, row);
+/** The part kept for what joins the goal; none where the goal is judged from its rows (`partsOrRows`): the task is its record. */
+const retainAddition = (store: Store, row: GoalRow, taskId: string, brief: string): string | null => {
+  const read = partsOrRows(store, row), task = taskIn(store, taskId), parent = goalParent(store, row);
+  if (read.unread !== '') return null;
   if (task === undefined) throw new Error('the added goal part disappeared');
   if (parent === null) throw new Error('the added part has no original request parent');
   return saveGoalParts(store, { kind: 'goal-parts', goal: { id: row.id, at: row.at, repo: row.repo ?? '' }, parent, owner: row.owner,
-    basis: `addition:${task.id}@${String(task.at)}`, source: 'addition', previous: requireGoalParts(store, row).map((entry) => entry.key), parts: [{ text: brief, task: { id: task.id, at: task.at }, spec: { line: brief, mode: task.mode, dependsOn: task.dependsOn } }],
+    basis: `addition:${task.id}@${String(task.at)}`, source: 'addition', previous: read.parts.map((entry) => entry.key), parts: [{ text: brief, task: { id: task.id, at: task.at }, spec: { line: brief, mode: task.mode, dependsOn: task.dependsOn } }],
   });
 };
 export const fileGoalAddition = (o: { readonly store: Store; readonly bus: EventBus }, goalId: string, brief: string, meta: { readonly mode: Mode; readonly dependsOn: readonly string[]; readonly parentRequest?: RequestIdentity }): Result<string, string> => {
@@ -38,9 +36,9 @@ export const fileGoalAddition = (o: { readonly store: Store; readonly bus: Event
     const linked = o.store.updateTask(taskId, { goalId, repo: row.repo, dependsOn: JSON.stringify(meta.dependsOn) });
     if (!linked.ok) throw linked.error;
     const planReceipt = retainAddition(o.store, row, taskId, brief);
-    const created = o.store.writeRowEvent({ kind: 'task', id: taskId, patch: { goalId, repo: row.repo, dependsOn: JSON.stringify(meta.dependsOn) } }, { type: 'task.created', acceptedPart: { receipt: planReceipt, index: 1, text: brief }, taskId, brief, compiled: null, repo: row.repo ?? '', at: Date.now() }, o.bus.inject);
+    const created = o.store.writeRowEvent({ kind: 'task', id: taskId, patch: { goalId, repo: row.repo, dependsOn: JSON.stringify(meta.dependsOn) } }, { type: 'task.created', ...(planReceipt === null ? {} : { acceptedPart: { receipt: planReceipt, index: 1, text: brief } }), taskId, brief, compiled: null, repo: row.repo ?? '', at: Date.now() }, o.bus.inject);
     if (!created.ok) throw created.error;
-    const kept = o.store.writeRowEvent({ kind: 'goal', id: goalId, patch: {} }, { type: 'goal.parts-recorded', goalId, planReceipt, source: 'addition', repo: row.repo ?? '', at: Date.now() }, o.bus.inject);
+    const kept = planReceipt === null ? ok(undefined) : o.store.writeRowEvent({ kind: 'goal', id: goalId, patch: {} }, { type: 'goal.parts-recorded', goalId, planReceipt, source: 'addition', repo: row.repo ?? '', at: Date.now() }, o.bus.inject);
     if (!kept.ok) throw kept.error;
     return taskId;
   }));

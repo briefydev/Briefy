@@ -15,6 +15,7 @@ import { createKeyLimits } from './key-limits.js';
 import type { AdapterId } from '../workers/adapter.js';
 import { z } from 'zod';
 import { attempt, err, ok, type Result } from '../core/result.js';
+import type { Fault } from '../core/fault.js';
 import { KEY_FROM, SHELL_KEYS, shellKeysIn } from './shell-keys.js';
 import { catalog, type Family } from './catalog.js';
 import { localDay, localHour } from '../core/time.js';
@@ -78,18 +79,14 @@ export const apiLimits = createKeyLimits(KEYS);
  *  error takes — a usage limit is never a lapsed login, a lost network or a try to make again. */
 export const spentPlanIn = (words: string): KeySpec | undefined => KEYS.find((k) => k.plan.spent?.words.test(words) === true);
 
-/** **That limit in one plain sentence** (S206): the plan and its limit, its reset where known — a time, or as the sentence
- *  already said it (`spentResetIn`) — which connection waits and what to check — never a sign-in or a network to check. */
-export const spentSaid = (spec: KeySpec, resetsAt: number | string | null = null): { readonly what: string; readonly why: string; readonly next: string } => ({
-  what: `${spec.plan.spent?.name ?? 'Your plan'}: ${spec.plan.spent?.limit ?? 'usage limit'} reached${resetsAt === null ? '' : ` — resets ${typeof resetsAt === 'string' ? resetsAt : `${localDay(resetsAt)}, ${localHour(resetsAt)}`}`}`,
+/** **That limit in one plain sentence** (S206): the plan and its limit, its reset where known, which connection waits and
+ *  what to check — never a sign-in or a network to check: the fault a screen draws it in (`core/fault.ts`). */
+export const spentSaid = (spec: KeySpec, resetsAt: number | null = null): Fault => ({
+  what: `${spec.plan.spent?.name ?? 'Your plan'}: ${spec.plan.spent?.limit ?? 'usage limit'} reached${resetsAt === null ? '' : ` — resets ${localDay(resetsAt)}, ${localHour(resetsAt)}`}`,
   why: 'Requests through this ChatGPT connection are paused. Your overall plan may still have usage left.',
   next: `Review app limits at ${spec.plan.usage ?? MANAGE_USAGE}, or wait for the applicable reset`,
+  fix: null,
 });
-
-/** The reset that sentence named, as it named it — `21 Oct, 12:36 am` — or null: a screen handed the sentence (a held
- *  turn's `turn.error`, `fault.ts`) says it again with its reset, never without. */
-const RESET_SAID = / reached — resets ([^.\n]+)\./u;
-export const spentResetIn = (words: string): string | null => RESET_SAID.exec(words)?.[1] ?? null;
 
 /** The plan a candidate runs on, where its vendor says when that plan's usage is spent. */
 const planOfCandidate = (candidateId: string): KeySpec | undefined => KEYS.find((k) => k.plan.spent !== undefined && candidateId.startsWith(`${k.plan.family}:`));
@@ -99,11 +96,20 @@ const planOfCandidate = (candidateId: string): KeySpec | undefined => KEYS.find(
 export const spentHold = (candidateId: string, now = Date.now()): string | null => {
   const cap = apiLimits.get(candidateId, now);
   if (cap !== null) return apiLimits.said(cap);
+  const s = planHeld(candidateId, now);
+  return s === null ? null : `${s.what}. ${s.why} ${s.next}.`;
+};
+
+/** The plan's hold, in the fault a screen draws it in: none while the limit is an API's own, said as it came. */
+const planHeld = (candidateId: string, now: number): Fault | null => {
   const spec = planOfCandidate(candidateId);
   const spent = spec === undefined ? null : planSpent(spec.plan.adapter);
-  if (spec === undefined || spent === null || spent.until <= now) return null;
-  const s = spentSaid(spec, spent.resetsAt);
-  return `${s.what}. ${s.why} ${s.next}.`;
+  return spec === undefined || spent === null || spent.until <= now ? null : spentSaid(spec, spent.resetsAt);
+};
+/** …and that hold beside its sentence, for the event that says it (`front-session.ts heldOff`). */
+export const heldFault = (candidateId: string, now = Date.now()): { readonly fault?: Fault } => {
+  const s = apiLimits.get(candidateId, now) === null ? planHeld(candidateId, now) : null;
+  return s === null ? {} : { fault: s };
 };
 
 /** **Words of a plan's usage spent, heard** (S206) where every plan's limit is (`planHeard`) — a turn's, a task's, a
@@ -288,7 +294,7 @@ export const keyRows = (): readonly KeyRow[] =>
 
 /** A key its vendor refused at the last ask, said where the key is named (the live walk, 2026-12-11: doctor ticked it,
  *  and the chat read it as in use). */
-const REFUSED_SAID = 'refused by its vendor at the last ask — /key pastes a new one';
+const REFUSED_SAID = 'refused by its vendor at the last ask — /key <vendor> opens a hidden box for a new one';
 
 /** **Where each key that is on comes from** (2026-12-11), as `/models` says it: a shell's wins over a pasted one. */
 export const keysFromSaid = (rows: readonly KeyRow[] = keyRows()): readonly string[] =>

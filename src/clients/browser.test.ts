@@ -21,7 +21,7 @@ import { openDoor } from '../../extension/handshake.js';
 import { DOORS } from '../browser/protocol.js';
 import { ownPort } from '../workers/env.js';
 import { onHost } from '../workers/jail-fixture.js';
-import { aheadVersion, keepAhead, takeAhead } from '../browser/preopened.js';
+import { linkVersion } from '../browser/link-version.js';
 import { reach } from '../browser/read.js';
 
 const BEAT_MS = 40;
@@ -144,20 +144,19 @@ const readingExtension = async (s: Stood & { readonly port: number }, browser: s
   return ext;
 };
 
-const AHEAD_URL = 'https://ahead.example/';
-const keepPage = (version = aheadVersion()): void => { keepAhead('front', { url: AHEAD_URL, tabId: 9, landed: AHEAD_URL }, version); };
+const PAGE_URL = 'https://page.example/';
+const NAVIGATED = ok({ of: 'navigate', tabId: 9, url: PAGE_URL });
 
-const expectPreloadDiscarded = (version: number): void => {
-  expect(takeAhead('front', AHEAD_URL)).toBeNull();
-  keepPage(version);
-  expect(takeAhead('front', AHEAD_URL)).toBeNull();
+/** The chat's own reach to the page lands as one navigation. */
+const navigates = async (link: Parameters<typeof reach>[0]): Promise<void> => {
+  expect(await reach(link, PAGE_URL, { caller: 'front' })).toEqual(NAVIGATED);
 };
 
 const expectNavigation = (ext: Awaited<ReturnType<typeof extension>>, id: number): void => {
-  expect(ext.heard.filter((m) => m['type'] === 'navigate')).toEqual([{ type: 'navigate', id, url: AHEAD_URL, caller: 'front' }]);
+  expect(ext.heard.filter((m) => m['type'] === 'navigate')).toEqual([{ type: 'navigate', id, url: PAGE_URL, caller: 'front' }]);
 };
 
-/** Preload cases share a quiet peer and always close the stand, including a failed assertion or handshake. */
+/** Navigation cases share a quiet peer and always close the stand, including a failed assertion or handshake. */
 const withReadingStand = async (run: (s: Awaited<ReturnType<typeof pairedStand>>, before: Awaited<ReturnType<typeof extension>>) => Promise<void>): Promise<void> => {
   const s = await pairedStand(undefined, CALM_BEAT_MS);
   try { await run(s, await readingExtension(s, 'Brave')); }
@@ -338,31 +337,26 @@ describe('createBrowserLink', () => {
     await s.link.stop();
   });
 
-  it('reuses a preloaded tab on the same connection but navigates again after the selected peer changes', () => withReadingStand(async (s, before) => {
-    keepPage();
+  it('navigates on the peer driven now, and on the new one once the selected peer changes', () => withReadingStand(async (s, before) => {
     s.link.refresh();
     expect(s.link.drive('Brave')).toBe(true);
-    const went = ok({ of: 'navigate', tabId: 9, url: AHEAD_URL });
-    expect(await reach(s.link, AHEAD_URL, { caller: 'front' })).toEqual({ went, ahead: true });
-    expect(before.heard.filter((m) => m['type'] === 'navigate')).toHaveLength(0);
-    keepPage();
+    await navigates(s.link);
+    expectNavigation(before, 1);
     const after = await readingExtension(s, 'Google Chrome');
-    expect(await reach(s.link, AHEAD_URL, { caller: 'front' })).toEqual({ went, ahead: false });
-    expect(before.heard.filter((m) => m['type'] === 'navigate')).toHaveLength(0);
-    expectNavigation(after, 1);
+    await navigates(s.link);
+    expectNavigation(before, 1);
+    expectNavigation(after, 2);
   }));
 
-  it('drops a disconnected peer’s cached tab before reconnecting and ignores its unfinished preload', () => withReadingStand(async (s, before) => {
-    const version = aheadVersion();
-    keepPage(version);
+  it('starts a new connection when a peer goes, so its tab numbers address nothing after it', () => withReadingStand(async (s, before) => {
+    const version = linkVersion();
     // A pending call settles only once the server has handled this peer's close.
     const pending = s.link.ask({ type: 'get_text', tabId: 9 });
     before.ws.close();
     expect(await pending).toEqual(err('the browser went away — the extension closed the socket'));
-    expectPreloadDiscarded(version);
+    expect(linkVersion()).toBeGreaterThan(version);
     const after = await readingExtension(s, 'Brave');
-    const loaded = await reach(s.link, AHEAD_URL, { caller: 'front' });
-    expect(loaded).toEqual({ went: ok({ of: 'navigate', tabId: 9, url: AHEAD_URL }), ahead: false });
+    await navigates(s.link);
     expectNavigation(after, 2);
   }));
 
@@ -474,10 +468,9 @@ describe('createBrowserLink', () => {
     const s = await pairedStand();
     const before = await extension(s.port, s.cfg().browser.token, 1);
     await NEXT();
-    const version = aheadVersion();
-    keepPage(version);
+    const version = linkVersion();
     await s.link.stop();
-    expectPreloadDiscarded(version);
+    expect(linkVersion()).toBeGreaterThan(version);
     expect(await before.closed).toBe(1000);
     const back = await s.again();
     expect(back.link.status()).toEqual({ state: 'disconnected', tabs: 0, port: s.port, recording: '', own: 0, door: '', doorTabs: 0, ours: 0, waiting: 0 });

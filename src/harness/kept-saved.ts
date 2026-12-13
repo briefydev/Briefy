@@ -415,7 +415,7 @@ export const saveFinal = async (d: { readonly store: Pick<Store, 'events' | 'tas
   });
 };
 
-/** **A fix carried onto the task it fixes is that task's version now** (`recheck.ts takeFix`): the fix's draft of the
+/** **A fix carried onto the task it fixes is that task's version now** (`round-check.ts takeFix`): the fix's draft of the
  *  very commit carried is written on the task, already in your folder, so every surface reading the task's record
  *  (`core/made.ts madeBy`) says the version its branch holds — and never a fix's that stayed off it (the second review of
  *  PR #513). Written the moment the branch moves, never behind another save (the review of round 2): it copies nothing,

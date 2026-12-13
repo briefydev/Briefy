@@ -27,7 +27,7 @@ const LOOK_EVERY_MS = 1000;
  *  and 8 min 16 s — the longest a task's checks queued and ran, every early-paused task idle meanwhile. */
 const DEADLINE_MS = 120_000;
 
-export const UPDATE_SAID = 'the daemon restarts once every agent is between turns, and a task it paused goes on by itself after';
+export const UPDATE_SAID = 'Briefy restarts once every agent is between turns, and paused tasks continue by themselves after';
 /** **An update nobody at the screen asked for waits for no card** (speed build 6; the owner 2026-10-27, "file both"):
  *  the merge queue asks one after it lands work on main (`scripts/gate.sh take_main`), and a restart closes every card
  *  still up (`cards-left.ts`), so while one waits on you it is not asked at all — the next landing asks again. */

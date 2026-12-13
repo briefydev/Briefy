@@ -19,7 +19,7 @@ describe('✕ exit, clicked on the real screen', () => {
     expect(m.frame().at(-1)).toContain('✕ exit');
     expect(m.frame()[0]).not.toContain('✕ exit');
     await pressExit(m);
-    expect(m.app.parting()).toBe('briefy stopped');
+    expect(m.app.parting()).toBe('Briefy stopped');
   });
 
   it('comes back to the strip when the sidebar folds, and still quits in one press', async () => {

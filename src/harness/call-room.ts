@@ -9,7 +9,7 @@ import type { InvocationStart } from '../memory/invocation-usage.js';
 import type { Store } from '../memory/store.js';
 import { claimsNow, drawsReserve, roomOfRequest } from './spend-reservations.js';
 
-export type RequestLimits = () => Pick<Limits, 'taskRequestTokens' | 'goalRequestTokens'>;
+type RequestLimits = () => Pick<Limits, 'taskRequestTokens' | 'goalRequestTokens'>;
 /** What a call reserves, its most tokens, or the sentence it is refused in: asked as its row is written. */
 export type CallReserve = (start: InvocationStart, most: number) => number | string;
 

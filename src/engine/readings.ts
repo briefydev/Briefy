@@ -32,7 +32,7 @@ export const statusLineOf = (st: State, live: LiveInput): StatusLine => {
   const { subject: pane, held } = barSubject(st.ui);
   const here = st.extra.repos.find((r) => r.repo === st.attached.folder);
   const room = st.ui.attached === null ? undefined : st.tree.tasks[st.ui.attached];
-  return statusOf({ profile: st.ui.profile, shadowed: st.ui.shadow.state === 'shadow', live, screen: st.screen, fronts: st.extra.fronts, branch: here?.branch ?? '', subject: pane, attached: st.ui.attached !== null && st.ui.attached === pane, held, asks: askedBy(asksOf(st), st), gone: st.extra.gone, stopped: st.extra.stopped, daemonBusy: st.extra.daemonBusy, signedOut: signedOutRoom(room), shell: typingShell(st.editor.text, st.ui, questionOf(st)), tour: st.ui.tour !== null, leave: st.ui.leave, ...ruleOf(st) });
+  return statusOf({ profile: st.ui.profile, shadowed: st.ui.shadow.state === 'shadow', live, screen: st.screen, fronts: st.extra.fronts, branch: here?.branch ?? '', subject: pane, attached: st.ui.attached !== null && st.ui.attached === pane, held, asks: askedBy(asksOf(st), st), gone: st.extra.gone, stopped: st.extra.stopped, daemonBusy: st.extra.daemonBusy, signedOut: signedOutRoom(room), shell: typingShell(st.editor.text, st.ui, questionOf(st)), tour: st.ui.tour !== null, leave: st.ui.leave, update: st.extra.update ?? null, ...ruleOf(st) });
 };
 
 const askedBy = (q: Question | null, st: State): string | undefined =>

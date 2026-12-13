@@ -7,7 +7,7 @@
 import { z } from 'zod';
 import { err, ok, type Result } from '../core/result.js';
 import { namedTask } from '../core/task-name.js';
-import { boardResult, boardReportResult, checksResult, grantsResult } from '../core/rpc.js';
+import { boardResult, boardReportResult, grantsResult } from '../core/rpc.js';
 import { taskUsageLines, usageShort } from '../harness/spend-usage.js';
 import { lockSaid } from '../core/changes.js';
 import { costResult, findingsResult } from './review-wire.js';
@@ -44,15 +44,6 @@ const reportJson = z.object({
 
 const REPORT_KEYS: readonly Hint[] = [{ key: KEY.diff, label: 'its diff', strong: true }, { key: KEY.merge, label: 'merge it' }, { key: 'esc', label: 'back' }];
 const MEMORY_KEYS: readonly Hint[] = [{ key: '↑↓', label: 'walk' }, { key: KEY.forget, label: 'forget · revoke' }, { key: KEY.why, label: 'why' }, { key: 'esc', label: 'back' }];
-/** `w` is offered **only where it would do something**. `/checks write` declares the detected checks into a
- *  repo that has no declaration; on one that already has a `.briefy.json` the daemon answers `already declared`
- *  and writes nothing — so a modal offering the key there is a dead end, which is the one thing §6 forbids
- *  (found by pressing it on a real repo, R27). Where the declaration exists and is missing something, the row
- *  that says `N not declared` names the file to edit, and that is the honest answer until the handler learns
- *  to add to a declaration it already has. */
-const CHECKS_KEYS: readonly Hint[] = [{ key: KEY.write, label: 'declare what was detected', strong: true }, { key: 'esc', label: 'back' }];
-const READ_ONLY: readonly Hint[] = [{ key: 'esc', label: 'back' }];
-const WRITES: ReadonlySet<string> = new Set(['detected', 'none']);
 
 const parsed = <T>(r: { readonly ok: boolean; readonly value?: unknown }, schema: z.ZodType<T>): T | null => {
   const shaped = r.ok ? schema.safeParse(r.value) : null;
@@ -223,17 +214,8 @@ const memoryOf = async (client: Asking, arg: string, now: number): Promise<Opene
   };
 };
 
-const checksOf = async (client: Asking): Promise<Opened> => {
-  const got = parsed(await client.call('checks.get'), checksResult);
-  if (got === null) return { kind: 'checks', checks: { path: '.briefy.json', source: '', note: 'this folder is not a git repo, so there is no gate to read', declared: [], detected: [], policy: '', keys: [{ key: 'esc', label: 'back' }] } };
-  // A declaration of none with something detected is written over too (`refreshChecks`, row 15).
-  const writes = WRITES.has(got.source) || (got.declared.length === 0 && got.detected.length > 0);
-  return { kind: 'checks', checks: { ...got, declared: [...got.declared], detected: [...got.detected], keys: writes ? CHECKS_KEYS : READ_ONLY } };
-};
-
 /** The view an ask resolves to, or null when the answer could not be read at all. */
 export const openedView = (client: Asking, ask: Ask, at: () => { readonly now: number }): Promise<Opened | null> => {
   if (ask.kind === 'report') return reportOf(client, ask.arg);
-  if (ask.kind === 'memory') return memoryOf(client, ask.arg, at().now);
-  return checksOf(client);
+  return memoryOf(client, ask.arg, at().now);
 };

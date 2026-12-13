@@ -597,10 +597,9 @@ describe('a press on a row of the dock’s own conversation (T19 rows 6–7)', (
     click(caption.x, caption.y);
     expect(copied).toEqual(['const r = await fn(req)']);
     s.patch({ selected: null });
-    // `#60` is drawn as its task's title (`ui/work-title.ts`, the owner, 2026-10-29), and a press on it is a press on #60.
-    const title = 'put the limiter on the retry path';
-    const id = rowOf(title);
-    for (const x of [id.x, id.x + title.length - 1]) {
+    // `#60` is drawn as the agent wrote it, not swapped for its task's title, and a press on it is a press on #60.
+    const id = rowOf('#60 filed it');
+    for (const x of [id.x, id.x + '#60'.length - 1]) {
       s.patch({ selected: null });
       click(x, id.y);
       expect(s.state().ui.selected).toBe(ID);
@@ -615,7 +614,7 @@ describe('a press on a row of the dock’s own conversation (T19 rows 6–7)', (
   it('a goal id opens its report, as `/report g125` typed would', () => {
     const { s, ran, rowOf, click } = onDock('Repair retry handling');
     s.patch({ callFolds: { 'front:why:t1': true }, selected: null });
-    const goal = rowOf('Repair retry handling holds the rest');
+    const goal = rowOf('g125 holds the rest');
     click(goal.x, goal.y);
     expect([ran, s.state().ui.selected]).toEqual([['/report g125'], null]);
   });

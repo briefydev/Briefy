@@ -74,26 +74,24 @@ describe('a new key over the one the chat runs on', () => {
     useKeyRing({ sealed: (door) => sealed.get(door) ?? null, off: () => false, plan: () => false });
     const applied: Refit[] = [];
     const queue: Promise<void>[] = [];
-    let newKeys = 0;
-    const stop = refitOnKeys({ available: () => [ON_KEY, PLAN], current: () => ON_KEY.id, preferred: () => ON_KEY.id, run: (work) => (queue.push(work()), Promise.resolve()), apply: (fit) => (applied.push(fit), Promise.resolve()), newKey: () => { newKeys += 1; } });
+    const stop = refitOnKeys({ available: () => [ON_KEY, PLAN], current: () => ON_KEY.id, preferred: () => ON_KEY.id, run: (work) => (queue.push(work()), Promise.resolve()), apply: (fit) => (applied.push(fit), Promise.resolve()) });
     sealed.set(FIRST.door, NEW_KEY);
     keysChanged();
     keysChanged();
     await Promise.all(queue);
     stop();
     expect(applied).toEqual([{ to: ON_KEY, reason: 'opened again on your new key' }]);
-    // The kept-ahead sessions on a key are told once, for the one change of value, not for the change that changed nothing.
-    expect(newKeys).toBe(1);
   });
 
-  it('shows the plan setup guidance after the last key is removed', async () => {
+  // A chat kept in Briefy (`/settings chat keep`) is the one a key change can move off the installed CLIs.
+  it('shows a kept chat the plan setup guidance after the last key is removed', async () => {
     process.env[FIRST.env] = '';
     const ring = new Map([[FIRST.door, OLD_KEY]]), queue: Promise<void>[] = [];
     useKeyRing({ sealed: (door) => ring.get(door) ?? null, off: () => false, plan: () => false });
     const replies: string[] = [];
     const stop = refitOnKeys({
       available: () => [], current: () => ON_KEY.id, preferred: () => ON_KEY.id,
-      setup: { planLogin: true, planChat: () => false }, newKey: () => undefined,
+      setup: { planLogin: true, planChat: () => false }, keepChat: () => 'keep',
       run: (work) => { queue.push(work()); return Promise.resolve(); },
       apply: async (fit) => {
         const provider = fit.to.open();
@@ -112,29 +110,26 @@ describe('a new key over the one the chat runs on', () => {
     } finally { stop(); }
   });
 
-  it('reads the switch and keep answer when queued key work runs, preserving new-key notifications', async () => {
+  it('reads the keep answer when queued key work runs', async () => {
     const ring = keptRing();
-    let ownCalls = false, answer = 'move', newKeys = 0;
+    let answer = 'move';
     const applied: Refit[] = [], queue: (() => Promise<void>)[] = [];
     const stop = refitOnKeys({
       available: () => [ON_KEY], current: () => ON_KEY.id, preferred: () => ON_KEY.id,
-      ownCalls: () => ownCalls, keepChat: () => answer,
+      keepChat: () => answer,
       run: (work) => { queue.push(work); return Promise.resolve(); },
       apply: (fit) => { applied.push(fit); return Promise.resolve(); },
-      newKey: () => { newKeys += 1; },
     });
     try {
-      for (const mode of ['move', 'keep', 'off']) {
+      for (const mode of ['move', 'keep']) {
         ring.set(FIRST.door, `${NEW_KEY}-${mode}`);
         keysChanged();
-        ownCalls = mode !== 'off';
         answer = mode;
         for (const work of queue.splice(0)) await work();
       }
       // Beside the installed CLIs too (`move`): a key's row is offered there since 2026-11-27, and a chat on it holds
       // the key it opened with as every session does.
-      expect(applied.map((fit) => [fit.to.id, fit.reason])).toEqual(Array(3).fill([ON_KEY.id, 'opened again on your new key']));
-      expect(newKeys).toBe(3);
+      expect(applied.map((fit) => [fit.to.id, fit.reason])).toEqual(Array(2).fill([ON_KEY.id, 'opened again on your new key']));
     } finally { stop(); }
   });
 

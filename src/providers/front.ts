@@ -73,27 +73,23 @@ export const chooseFront = (available: readonly Candidate[], preferred: string |
 };
 
 /** A remembered own-CLI choice is exact: no model ranking or other login replaces it. */
-export const startingFront = (available: readonly Candidate[], preferred: string | null, o: { readonly ownCalls: boolean; readonly keepChat?: string; readonly planLogin?: boolean; readonly planChat?: () => boolean }): FrontChoice | null => {
-  // The plan-chat switch belongs to the path with own calls off (or kept): with them on, the installed CLI's own chat needs none.
-  const switched = !o.ownCalls || o.keepChat === 'keep';
-  const setup = switched && available.length === 0 && o.planLogin === true ? () => o.planChat?.() === true ? 'Choose a chat model in /settings models.' : PLAN_CHAT_SETUP : undefined;
-  if (o.ownCalls && o.keepChat !== 'keep') return { candidate: available.find((c) => c.id === preferred) ?? offlineCandidate(setup), reason: 'this repo’s CLI chat choice' };
+export const startingFront = (available: readonly Candidate[], preferred: string | null, o: { readonly keepChat?: string; readonly planLogin?: boolean; readonly planChat?: () => boolean } = {}): FrontChoice | null => {
+  // The plan-chat switch belongs to a kept chat: the installed CLI's own chat needs none.
+  const kept = o.keepChat === 'keep';
+  const setup = kept && available.length === 0 && o.planLogin === true ? () => o.planChat?.() === true ? 'Choose a chat model in /settings models.' : PLAN_CHAT_SETUP : undefined;
+  if (!kept) return { candidate: available.find((c) => c.id === preferred) ?? offlineCandidate(setup), reason: 'this repo’s CLI chat choice' };
   return chooseFront(available, preferred) ?? (available.length === 0 ? { candidate: offlineCandidate(setup), reason: 'no model is signed in' } : null);
 };
 
 type Selection = {
   readonly available: () => readonly Candidate[];
   readonly current: () => string;
-  readonly enabled: () => boolean;
   readonly keep: (id: string) => Promise<void>;
   readonly apply: (next: Candidate, reason: string) => Promise<void>;
   readonly cancelled?: () => boolean;
 };
 
-const choiceProblem = (o: Selection, stage: string): string | null => {
-  if (o.cancelled?.() === true) return 'Chat choice cancelled';
-  return o.enabled() ? null : `Chat mode changed while ${stage}; send your line again.`;
-};
+const choiceProblem = (o: Selection): string | null => (o.cancelled?.() === true ? 'Chat choice cancelled' : null);
 const selectedReady = (selected: Result<string, string>): Result<void, string> => selected.ok ? ok(undefined) : selected;
 /** /use and the turn's selector share this setter even when their options are spread into separate objects. */
 const selections = new WeakMap<Selection['keep'], { readonly id: string; readonly done: Promise<Result<string, string>>; readonly durable: () => boolean }>();
@@ -105,27 +101,22 @@ export const calledOf = (c: Pick<Candidate, 'model' | 'short'>): string => (c.mo
 
 const appliedFront = async (o: Selection, next: Candidate, opts?: { readonly fresh?: boolean }): Promise<Result<string, string>> => {
   const same = next.id === o.current();
-  if (same && opts?.fresh !== true) return ok(`${calledOf(next)} answers you`);
+  if (same && opts?.fresh !== true) return ok(`Chat model: ${calledOf(next)}`);
   await o.apply(next, same ? 'signed in again' : 'chosen by the user');
-  return ok(same ? `${calledOf(next)} answers you again` : `${calledOf(next)} answers you now`);
+  return ok(same ? `Chat model: ${calledOf(next)} · signed in again` : `Chat model is now ${calledOf(next)}`);
 };
 
 /** A choice made durable before its provider opens: kept as this repo's, and still wanted once the write landed. */
 const durably = async (o: Selection, id: string): Promise<Result<void, string>> => {
   const kept = await tryCatch(() => o.keep(id));
   if (!kept.ok) return err(`could not remember this repo’s chat choice: ${kept.error.message}`);
-  const problem = choiceProblem(o, 'saving the choice');
+  const problem = choiceProblem(o);
   return problem === null ? ok(undefined) : err(problem);
 };
 
 /** The existing /use and picker operation. An own-CLI choice must be durable before its provider opens. */
 const selectingFront = async (o: Selection, next: Candidate, opts?: { readonly fresh?: boolean }): Promise<Result<string, string>> => {
   const id = next.id;
-  if (!o.enabled()) {
-    const applied = await appliedFront(o, next, opts);
-    await o.keep(id);
-    return applied;
-  }
   const kept = await durably(o, id);
   if (!kept.ok) return kept;
   const offered = o.available().find((c) => c.id === id);
@@ -137,7 +128,7 @@ const selectingFront = async (o: Selection, next: Candidate, opts?: { readonly f
 export const selectFront = (o: Selection, id: string, opts?: { readonly fresh?: boolean }): Promise<Result<string, string>> => {
   if (o.cancelled?.() === true) return Promise.resolve(err('Chat choice cancelled'));
   const next = o.available().find((c) => c.id === id);
-  if (next === undefined) return Promise.resolve(err(`no such front: ${id}`));
+  if (next === undefined) return Promise.resolve(err(`No chat model named ${id}`));
   let durable = false;
   const done = selectingFront({ ...o, keep: async (chosen) => { await o.keep(chosen); durable = true; } }, next, opts);
   selections.set(o.keep, { id, done, durable: () => durable });
@@ -160,7 +151,7 @@ const unavailableSaid = (id: string): string => {
   const spec = keyOfRow(id);
   if (spec === undefined) return `${id} is unavailable; your repo’s choice is unchanged. Choose another installed CLI with /use.`;
   const word = spec.words[0] ?? spec.vendor;
-  const why = { off: `is off — /key ${word} on brings it back`, none: `is not kept here — /key ${word} pastes one`, on: 'does not list that model now' }[keyState(spec)] ?? 'is not on';
+  const why = { off: `is off — /key ${word} on brings it back`, none: `is not kept here — /key ${word} opens a hidden box for one`, on: 'does not list that model now' }[keyState(spec)] ?? 'is not on';
   return `${id} is unavailable: your ${spec.name} ${why}. Your repo’s choice is unchanged; /use picks another.`;
 };
 
@@ -250,7 +241,7 @@ export const cliChoice = (o: Selection & {
     return applied.ok ? ok(undefined) : err(applied.error.message);
   };
   const restore = async (): Promise<Result<void, string>> => {
-    const legacy = startingFront(o.chat?.legacy() ?? o.available(), o.preferred(), { ownCalls: false });
+    const legacy = startingFront(o.chat?.legacy() ?? o.available(), o.preferred(), { keepChat: 'keep' });
     if (legacy === null) return err('no front available: no API key, no plan login (R22)');
     if (legacy.candidate.id === o.current()) return ok(undefined);
     return apply(legacy.candidate, legacy.reason);
@@ -263,7 +254,7 @@ export const cliChoice = (o: Selection & {
       const prior = await pending.done;
       if (!prior.ok && !pending.durable()) return prior;
     }
-    const problem = choiceProblem(o, 'saving the choice');
+    const problem = choiceProblem(o);
     return problem === null ? ok(undefined) : err(problem);
   };
   const remembered = async (saved: string): Promise<Result<void, string>> => {
@@ -325,11 +316,11 @@ export const cliChoice = (o: Selection & {
     const answer = await o.ask(`${asks}\n${await unavailableCliChats(said.noCli ? [] : clis.map((c) => c.id))}${more}`, clis.map((c) => c.short));
     // `keep` said while this card stood (`/settings chat keep` runs at once): the pick would be written as the kept
     // chat's own choice, over the one it had. The line is sent again, and acts on the word.
-    const problem = choiceProblem(o, 'choosing') ?? (o.chat?.answer() === 'keep' ? 'Your chat choice changed while choosing; send your line again.' : null);
+    const problem = choiceProblem(o) ?? (o.chat?.answer() === 'keep' ? 'Your chat choice changed while choosing; send your line again.' : null);
     if (problem !== null) return err(problem);
     const id = clis.find((c) => c.short === answer || c.id === answer)?.id ?? answer;
     const selected = await select(id);
-    if (selected.ok && choiceProblem(o, 'saving the choice') === null) answered = selected;
+    if (selected.ok && choiceProblem(o) === null) answered = selected;
     return selectedReady(selected);
   };
   const pick = async (): Promise<Result<void, string>> => {
@@ -344,15 +335,14 @@ export const cliChoice = (o: Selection & {
     return askWhich(clis.length > 0 ? clis : available, { others: clis.length < available.length, noCli: clis.length === 0 });
   };
   const interrupted = (): Promise<Result<void, string>> | null => {
-    if (o.cancelled?.() === true) return Promise.resolve(err('Chat choice cancelled'));
-    return o.enabled() ? null : restore();
+    return o.cancelled?.() === true ? Promise.resolve(err('Chat choice cancelled')) : null;
   };
   const run = async (): Promise<Result<void, string>> => {
     const before = interrupted();
     if (before !== null) return before;
     const answer = await consent();
     if (!answer.ok) return answer;
-    const problem = choiceProblem(o, 'saving the choice');
+    const problem = choiceProblem(o);
     if (problem !== null) return err(problem);
     if (answer.value === 'keep') return interrupted() ?? kept();
     await o.ready();

@@ -64,13 +64,12 @@ const dialogsFor = (platform: string, o: { readonly home: string; readonly env: 
 
 /** Where a binary is on the PATH: the first entry that holds it, the one a shell would run — null where none does.
  *  `which` is not spawned for this: one `existsSync` per PATH entry is cheaper than a process, and it answers the
- *  same question. Detection asks where as well as whether (row 41): `/usr/bin/python3` may be a stub that is no
- *  python at all (`harness/runnable.ts`).
+ *  same question.
  *
  *  The extensions matter on Windows and nowhere else: the binary there is `powershell.exe`, so looking only for
  *  the bare name would have made the Windows branch answer `unavailable` on every real Windows machine — a claim
  *  the code could not keep (R20 review). `PATHEXT` is the list the shell itself uses. */
-export const whereOn = (file: string, env: NodeJS.ProcessEnv, exists: (p: string) => boolean = existsSync): string | null => {
+const whereOn = (file: string, env: NodeJS.ProcessEnv, exists: (p: string) => boolean = existsSync): string | null => {
   const suffixes = ['', ...(env['PATHEXT'] ?? '').split(';').filter((ext) => ext !== '')];
   return (env['PATH'] ?? '')
     .split(delimiter)
