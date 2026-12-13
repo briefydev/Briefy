@@ -15,6 +15,7 @@ import { err, ok } from '../core/result.js';
 import { tellSession } from './tell-card.js';
 import { givenBack, reclaimSpent } from './reclaim.js';
 import { reviewOnRecord } from './findings.js';
+import { executedReviewCheck } from './review-fixture.js';
 import { taskRows, type TaskRow } from '../memory/store.js';
 import * as verification from './verify.js';
 import * as throwProbe from './throw-probe.js';
@@ -230,6 +231,8 @@ it.each([
 ] as const)('returns a must-fix review to the task’s session, recovering from its checkpoint if reopening fails ($delivery, changed: $changed)', async ({ delivery, changed, diff, sessions }) => {
   const releaseReview = Promise.withResolvers<undefined>();
   const releaseFeedback = Promise.withResolvers<undefined>();
+  // A must-fix goes back for its one round only with a check (`round-check.ts`): this one passes once WORK.md is right.
+  const check = executedReviewCheck("assert.equal(require('node:fs').readFileSync(require.resolve('../WORK.md'), 'utf8').trim(), '1 + 1 = 2');");
   const reviews: SpawnOptions[] = [];
   let calls = 0;
   const reviewer: WorkerAdapter = {
@@ -239,7 +242,7 @@ it.each([
         reviews.push(o);
         const first = calls++ === 0;
         await releaseReview.promise;
-        yield { type: 'output', output: emptyReport({ summary: 'reviewed arithmetic', confidence: 1, findings: first ? [{ path: 'WORK.md', line: 1, severity: 'must-fix', claim: 'fix arithmetic' }] : [] }) };
+        yield { type: 'output', output: emptyReport({ summary: 'reviewed arithmetic', confidence: 1, findings: first ? [{ path: 'WORK.md', line: 1, severity: 'must-fix', claim: 'fix arithmetic', check: check.check }] : [] }) };
       });
     },
   };
@@ -299,8 +302,11 @@ it.each([
   const refused = async (original: CompletedFeedback): Promise<void> => {
     const failure = 'feedback delivery refused';
     expect(await until(() => seen.some((e) => e.type === 'task.alert' && e.detail.includes('feedback could not continue')), 10_000)).toBe(true);
+    // A round that could not start is a note on the work, and the work goes on (`review.ts unstarted`).
+    expect(await until(() => seen.some((e) => e.type === 'task.review-accepted' && e.taskId === '1'), 10_000)).toBe(true);
     const row = board(b.store, '1');
-    expect(row?.review?.blocking).toBe(1);
+    expect(row?.review?.blocking).toBe(0);
+    expect(check.ran).not.toHaveBeenCalled();
     expect(row?.lastAction).toContain(failure);
     expect(seen.flatMap((e) => e.type === 'task.alert' && e.kind === 'no-start' ? [[e.taskId, e.detail]] : []))
       .toContainEqual(['1', expect.stringContaining(failure)]);
@@ -350,7 +356,10 @@ it.each([
       await refused(original);
       return;
     }
-    expect(await until(() => seen.filter((e) => e.type === 'task.reviewed').length === 2, 10_000)).toBe(true);
+    // The round's end: its check run once on the head the round left, and the must-fix a note — no second review.
+    expect(await until(() => seen.some((e) => e.type === 'task.review-accepted' && e.taskId === '1'), 10_000)).toBe(true);
+    expect(check.ran).toHaveBeenCalledTimes(1);
+    expect(seen.flatMap((e) => (e.type === 'task.review-accepted' ? [e.noted] : []))).toEqual(['one fix round done: 1 of 1 must-fix now pass their check · what stands is a note, and the work goes on — /review 1 reads them']);
     const session = sessions.at(-1);
     expect(inputs.map(({ session, cwd: at }) => [session, at])).toEqual(sessions.map((session) => [session, original.worktree]));
     expect(times(inputs.at(-1)?.text ?? '', 'fix arithmetic')).toBe(1);
@@ -359,7 +368,7 @@ it.each([
     expect(seen.flatMap((e) => e.type === 'task.started' && e.taskId === '1' ? [e.taskId] : [])).toEqual(sessions.map(() => '1'));
     const reviewed = board(b.store, '1')?.review;
     expect(reviewed?.blocking).toBe(0);
-    expect(reviewOnRecord(b.store, '1')).toContain('was reviewed and nothing was found');
+    expect(reviewOnRecord(b.store, '1')).toContain('nit WORK.md:1 — not a blocker, as its check passes after the one fix round — fix arithmetic');
     const identity = { id: original.id, worktree: original.worktree, branch: original.branch, brief: original.brief, state: 'done' };
     expect(completed.map((row, index) => feedbackCompletion(row, index === 0 ? 'original-session' : session))).toMatchObject([identity, identity]);
     expect(gitIn(cwd, ['rev-parse', original.branch])).not.toBe(tip);
@@ -367,10 +376,9 @@ it.each([
     await runner.whenIdle('1');
     await Promise.all(started.map((id) => runner.whenIdle(id)));
     await released(original);
-    expect(started).toHaveLength(2);
-    expect(new Set(started).size).toBe(2);
-    expect(reviews.map((r) => [r.mode, r.resume, r.kept])).toEqual([['review', undefined, undefined], ['review', undefined, undefined]]);
-  } finally { releaseReview.resolve(undefined); releaseFeedback.resolve(undefined); unsubscribe(); await b.stop(); tellSpy.mockRestore(); resumeSpy.mockRestore(); }
+    expect(started).toHaveLength(1);
+    expect(reviews.map((r) => [r.mode, r.resume, r.kept])).toEqual([['review', undefined, undefined]]);
+  } finally { releaseReview.resolve(undefined); releaseFeedback.resolve(undefined); unsubscribe(); await b.stop(); tellSpy.mockRestore(); resumeSpy.mockRestore(); check.ran.mockRestore(); }
 });
 
 describe('a tell to a paused task (S46)', () => {
