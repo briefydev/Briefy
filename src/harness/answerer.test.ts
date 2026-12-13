@@ -86,12 +86,12 @@ const room = (o: { readonly rule?: boolean; readonly taskless?: boolean; readonl
   };
 };
 
-/** A room whose one question was put on the owner's card and nobody answered it, so the rule's default stands.
- *  Every block below starts from one, and writing it out at the top of each is what jscpd is a gate against. */
+/** A room with no “never ask me” whose one question was put on the owner's card and nobody answered it, so Briefy's
+ *  default stands. Every block below starts from one, and writing it out at the top of each is what jscpd is a gate against. */
 const asked = async (): Promise<Room> => {
   vi.useFakeTimers({ now: NOW });
   try {
-    const r = room();
+    const r = room({ rule: false });
     await r.ask();
     await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs);
     return r;
@@ -106,15 +106,18 @@ const withdrawn = async (): Promise<Room> => {
 };
 
 describe('the supervisor answers where nobody is asked, and the answer is the worker’s', () => {
-  it.each(['rule', 'full-auto'] as const)('answers a taskless worker by its rule when %s prevents asking', async (by) => {
-    const r = room({ taskless: true, rule: by === 'rule', dial: by === 'full-auto' ? 'full-auto' : 'auto-edits' });
+  it.each([
+    { by: 'rule', taskless: true }, { by: 'full-auto', taskless: true }, { by: 'rule', taskless: false }, { by: 'full-auto', taskless: false },
+  ] as const)('answers a worker by its rule, before anybody is asked, when $by prevents asking (taskless $taskless)', async ({ by, taskless }) => {
+    const r = room({ taskless, rule: by === 'rule', dial: by === 'full-auto' ? 'full-auto' : 'auto-edits' });
     const reason = "Briefy's rule is to finish the task with the least that cannot be undone";
     expect(await r.ask()).toBe(`briefy answered this for you: ${SUPERVISED.text} (${reason})`);
     expect({ cards: r.cards(), from: r.from(), reasons: r.made().map((decision) => decision.reason) }).toEqual({ cards: [], from: ['supervisor'], reasons: [reason] });
   });
 
   it('records one decision carrying everything needed to take it back', async () => {
-    const r = await asked();
+    const r = room();
+    await r.ask();
     expect(r.made()).toHaveLength(1);
     expect(r.made()[0]).toMatchObject({
       taskId: '1',
@@ -155,8 +158,8 @@ describe('a worker’s question goes to a person before its default', () => {
   beforeEach(() => { vi.useFakeTimers({ now: NOW }); });
   afterEach(() => { vi.useRealTimers(); });
 
-  it.each([true, false])('raises one card before any decision, with the default first (rule %s)', async (rule) => {
-    const r = room({ rule });
+  it('raises one card before any decision, with the default first', async () => {
+    const r = room({ rule: false });
     const notice = await r.ask();
     expect(notice).toContain('owner is being asked');
     expect(notice).toContain('carry on with what does not depend on it');
@@ -168,7 +171,7 @@ describe('a worker’s question goes to a person before its default', () => {
   });
 
   it('delivers the card answer to the worker without making a default decision', async () => {
-    const r = room();
+    const r = room({ rule: false });
     await r.ask();
     expect(r.reply('use a fixed delay for this endpoint')).toBe(true);
     await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs);
@@ -178,11 +181,11 @@ describe('a worker’s question goes to a person before its default', () => {
   });
 
   it('applies the default once after the existing wait and records how long nobody answered', async () => {
-    const r = room();
+    const r = room({ rule: false });
     await r.ask();
     expect(r.made()).toEqual([]);
     await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs);
-    expect(r.made()).toEqual([expect.objectContaining({ question: QUESTION, answer: SUPERVISED.text, reason: 'nobody answered in 10 min', rule: 'never ask me', until: NOW + REVERSE_MS })]);
+    expect(r.made()).toEqual([expect.objectContaining({ question: QUESTION, answer: SUPERVISED.text, reason: 'nobody answered in 10 min', rule: '', until: NOW + REVERSE_MS })]);
     expect(r.told).toHaveLength(1);
     expect(r.told[0]?.text).toContain(SUPERVISED.text);
     expect(r.from()).toEqual(['supervisor']);
@@ -192,7 +195,7 @@ describe('a worker’s question goes to a person before its default', () => {
   });
 
   it.each(['accepted', 'refused then retried', 'refused then asked again'])('takes back the timed-out default through reverseDecision with delivery %s', async (delivery) => {
-    const r = room();
+    const r = room({ rule: false });
     await r.ask();
     await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs);
     if (delivery !== 'accepted') r.refuse('is not running');
@@ -214,7 +217,7 @@ describe('a worker’s question goes to a person before its default', () => {
   });
 
   it.each(['human', 'timeout'] as const)('retains a refused %s answer until the runner can receive it', async (source) => {
-    const r = room();
+    const r = room({ rule: false });
     r.refuse('the tester is writing the checks');
     await r.ask();
     if (source === 'human') r.reply('use a fixed delay');
@@ -230,7 +233,7 @@ describe('a worker’s question goes to a person before its default', () => {
   });
 
   it('returns a retained answer on the next ask if the task could not accept a tell', async () => {
-    const r = room();
+    const r = room({ rule: false });
     await r.ask();
     r.refuse('is not running');
     r.reply('use a fixed delay');
@@ -243,7 +246,7 @@ describe('a worker’s question goes to a person before its default', () => {
   });
 
   it('keeps the silence watchdog and interrupting tells active while the card stays open after timeout', async () => {
-    const r = room();
+    const r = room({ rule: false });
     const quiet = turnWatch({}, WORKER.askTimeoutMs, () => r.asker.waitedOn('1').length > 0, vi.fn());
     try {
       await r.ask();
@@ -262,7 +265,7 @@ describe('one decision is one event, and the digest prints it once', () => {
     // when. Both would be one act on two rows, and `^Z` reading one of them (R7).
     const r = await asked();
     expect(r.seen.filter((e) => e.type === 'supervisor.decided')).toEqual([]);
-    expect(r.digest()).toEqual([`#1 answered “${QUESTION}”: ${SUPERVISED.text} — ${NOBODY} (your rule: never ask me)`]);
+    expect(r.digest()).toEqual([`#1 answered “${QUESTION}”: ${SUPERVISED.text} — ${NOBODY}`]);
   });
 
   it('and the withdrawal is its own line, so a week’s digest shows both halves of one act', async () => {

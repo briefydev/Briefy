@@ -149,6 +149,8 @@ describe('the light worker\'s one hand-back', () => {
   onHost('re-places the task on the vendor\'s worker with the spec and the failures, once', async () => {
     const told: string[] = [];
     const { b, seen } = await observeMany([claimsDone(), fixesIt(told)], await lightRepo());
+    // The vendor's worker is the one the role names: light goes in front of it, on the route it shares (`assign.ts lightIn`).
+    await b.front.chooseRole('worker', 'codex');
     await runOne(b, '1', `fix the failing expectation in ${RED_TEST}`);
     const state = taskState(b, '1');
     const retries = b.store.taskRetries('1');

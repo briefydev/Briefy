@@ -34,7 +34,7 @@ import * as bins from '../providers/cli-bins.js';
 import { keyDoor } from './key-door.js';
 import { tools } from '../tools/index.js';
 import { ADAPTER_IDS, familyOfAdapter } from '../workers/adapter.js';
-import { OWN_CALLS_ROUTED, SUPERVISOR } from './answerer.js';
+import { OWN_CALLS_ROUTED, SUPERVISED, SUPERVISOR } from './answerer.js';
 import { createAnswerer } from './answers.js';
 import { permissionGate } from './permissions.js';
 import { arbiterOn } from './arbiter.js';
@@ -448,7 +448,8 @@ describe('the repo’s explicit CLI chat choice', () => {
     permission.mockRestore();
     keepRule(h, 'never ask me', '/a');
     const answerer = createAnswerer({ ...h, repo: '/a', supervisor: SUPERVISOR });
-    expect(await answerer.ask('1', 'keep the existing format?', ['keep', 'replace'])).toContain('carry on with what does not depend on it');
+    // Under “never ask me” the rule answers before anybody is asked (`answers.ts one`).
+    expect(await answerer.ask('1', 'keep the existing format?', ['keep', 'replace'])).toContain(`briefy answered this for you: ${SUPERVISED.text}`);
     const judge = arbiterOn();
     expect((await judge.recourse({ repeated: false, retries: 0, canAsk: true })).kind).toBe('retry');
     expect(await judge.depth({ size: 'small' })).toBe('one-call');

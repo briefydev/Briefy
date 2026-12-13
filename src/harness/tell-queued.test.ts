@@ -277,12 +277,12 @@ it.each([
   };
   /** Once the review has spoken, the checkout is not held for it any more (`reclaim.ts awaitsFeedback`, #257, decision
    *  22): the review loop gives it back after a clean verdict or word that none comes, the next give-back after a delivery
-   *  that failed. The row keeps its branch, brief and finished state. */
-  const released = async (original: CompletedFeedback): Promise<void> => {
+   *  that failed. The row keeps its branch, brief and finished state — merged where the round's note let the work go on. */
+  const released = async (original: CompletedFeedback, state: 'done' | 'merged' = 'done'): Promise<void> => {
     expect(await until(() => reviewSettled(original.id), 10_000)).toBe(true);
     await givenBack(b.store, cwd, { recycle }, original.id);
     expect(await until(() => (board(b.store, original.id)?.worktree ?? '') === '', 10_000)).toBe(true);
-    expect(plainRow(board(b.store, original.id))).toMatchObject({ id: original.id, branch: original.branch, brief: original.brief, state: 'done' });
+    expect(plainRow(board(b.store, original.id))).toMatchObject({ id: original.id, branch: original.branch, brief: original.brief, state });
   };
   /** Nothing to read: no reviewer is bought, the ending is said, and the checkout goes back with it. The review says
    *  its own note; then, on full-auto — where a folder nobody dialled is (`shadow.ts DEFAULT_PROFILE`, 2026-12-04) — the
@@ -375,7 +375,8 @@ it.each([
     expect(reviewed?.upTo).toBe(gitIn(cwd, ['rev-parse', original.branch]));
     await runner.whenIdle('1');
     await Promise.all(started.map((id) => runner.whenIdle(id)));
-    await released(original);
+    // The must-fix is a note now, and nothing holds the work: on a folder nobody dialled (full-auto) it lands.
+    await released(original, 'merged');
     expect(started).toHaveLength(1);
     expect(reviews.map((r) => [r.mode, r.resume, r.kept])).toEqual([['review', undefined, undefined]]);
   } finally { releaseReview.resolve(undefined); releaseFeedback.resolve(undefined); unsubscribe(); await b.stop(); tellSpy.mockRestore(); resumeSpy.mockRestore(); check.ran.mockRestore(); }
