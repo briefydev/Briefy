@@ -388,6 +388,8 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
       toolStop?.abort();
       await shells.close();
       unheld(); unkeyed(); unshut();
+      // A line still waiting its turn starts now, sees the stop, and says so: before the store closes, not after it.
+      await lane.drained();
       await session.provider.close();
     },
   };

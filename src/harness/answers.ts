@@ -3,8 +3,8 @@
 //
 // …and where nobody is asked — `never ask me` kept (P12), or the dial at full-auto, shadow or live (the owner,
 // 2026-09-14) — the card step is gone: memory still answers what it can, and what it cannot the supervisor answers
-// itself, one line in the digest each. Own calls offers the rule's default on a card first, while the worker
-// carries on with independent work; only the existing card timeout applies that default.
+// itself, one line in the digest each. Below that a task's question is a card while the worker carries on: its
+// clock applies the rule's default, and the dial reaching full-auto under it applies the rule's answer.
 import { MEMORY, WORKER } from '../core/budgets.js';
 import type { EventBus, Stamped } from '../core/events.js';
 import { localMinute } from '../core/time.js';
@@ -134,8 +134,8 @@ const keyOf = (ref: Ref): string => `${ref.taskId}\n${ref.question}`;
  *  unless another ask of its task still waits on it: a checkpoint carrying its words reads it there.
  *
  *  `waited`: the task's run waits on the card — a stop takes it down, a tell goes to it, the dial reaching full-auto
- *  answers it. A card can opt out when the worker carries on independently. Such a card, like a host-login card,
- *  is the owner's to read, and nothing holds the task for it. */
+ *  answers it. A card the worker carries on past (`ref.waited` false) holds nothing, and is still the dial's to take:
+ *  full-auto would not have raised it. A host-login card (`waited` false) is neither, and stays the owner's to read. */
 const createCards = (asker: Asker, { waited }: { readonly waited: boolean }): Cards => {
   const up = new Map<string, Card>();
   // The tasks that have ended and not started again. `end` alone was not enough: an ask whose card goes up after its
@@ -150,7 +150,7 @@ const createCards = (asker: Asker, { waited }: { readonly waited: boolean }): Ca
     const id = cardId('a', ref.taskId);
     // The dial's to take: full-auto raises no such card, so one already up when the dial gets there is answered as
     // full-auto would have answered it — by the supervisor, below (the owner, 2026-09-16, #70).
-    const said = asker.ask(ref.text ?? ref.question, ref.options, { id, taskId: ref.taskId, kind: 'question', ...(waited && ref.waited !== false ? { stopsWithTask: true, dialTakes: true } : {}) });
+    const said = asker.ask(ref.text ?? ref.question, ref.options, { id, taskId: ref.taskId, kind: 'question', ...(waited ? { dialTakes: true, ...(ref.waited === false ? {} : { stopsWithTask: true }) } : {}) });
     const card = { said, id, ref, waiting: 0 };
     up.set(key, card);
     void said.then(() => up.delete(key));
@@ -404,8 +404,10 @@ export const createAnswerer = (deps: Deps): Answerer => {
       if (defaultMade === null) return;
       ownerFirst.set(key, answer);
       delivery.send({ taskId: asked.taskId, question: asked.question, answer, from: 'user', insteadOf: defaultMade });
-    }).then((given) => {
+    }).then(async (given) => {
       if (given === WITHDRAWN || given === UNASKED) {
+        // The dial took the card on its way to full-auto: the rule answers as full-auto would have, and the worker is told.
+        if (given === UNASKED) delivery.send({ taskId: asked.taskId, question: asked.question, answer: await decidedBy(deps, asked, { rule: '', note: WHEN_THE_DIAL_MOVED }), from: 'supervisor' });
         ownerFirst.delete(key);
         held.cards.settle(asked.taskId, (question) => question === asked.question);
         return;
@@ -437,8 +439,9 @@ export const createAnswerer = (deps: Deps): Answerer => {
     const remembered = fromMemory(question, hits);
     const already = remembered ?? held.late.get(question) ?? null;
     const asked: Ref = { taskId, question, options };
-    if (already === null && taskId !== '') return askOwner(asked, signal);
     const decidedText = already === null ? await supervised(deps, asked) : null;
+    // Where somebody is asked, a task's worker carries on while the owner reads the card; a room's waits on it below.
+    if (already === null && decidedText === null && taskId !== '') return askOwner(asked, signal);
     const settled = already ?? decidedText;
     const got = settled === null ? await fromCard(asked, signal) : { decided: decidedText, answer: settled };
     // Answered any way but the clock — memory, a late answer, the supervisor, or the card itself, which is closed
