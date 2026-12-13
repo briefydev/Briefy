@@ -9,7 +9,6 @@ import { err } from '../core/result.js';
 import type { TaskControls } from '../tools/types.js';
 import { createAsker, type Asker } from './ask.js';
 import { createGate, type Gate } from './gate.js';
-import { createLeash, leashPark, type Leashed } from './leash.js';
 import { createSemaphore } from '../core/semaphore.js';
 import { DEFAULT_LIMITS } from '../core/limits.js';
 import type { Quota } from './quota.js';
@@ -296,36 +295,14 @@ export const goalRunnerOn = (h: TestHarness, o: Pick<GoalsOptions, 'worker' | 'r
   return { h, started, goals: { ...goals, plan: (line, plan, owner) => goals.plan(line, plan ?? listed ?? singlePlan(line, 'implement'), owner) } };
 };
 
-/** The four things that happen to a task the leash counts, written as the gates really emit them: a judge
- *  block that was not done, a decision that went through, a report the verifier refused, and a review that
- *  sent the work back. A test and an eval both walk a task into them, so they are written once (R7). */
-export const walls = {
-  blocked: (bus: EventBus, taskId: string): void => {
-    bus.emit({ type: 'supervisor.decided', taskId, what: 'would have sent API_KEY out of the jail', outcome: 'parked', rule: 'never ask me', lift: 'API_KEY may be read', until: 0, routine: false });
-  },
-  through: (bus: EventBus, taskId: string): void => {
-    bus.emit({ type: 'supervisor.decided', taskId, what: 'wrote src/a.ts', outcome: 'allowed', rule: 'never ask me', lift: '', until: 0, routine: true });
-  },
-  refused: (bus: EventBus, taskId: string): void => {
-    bus.emit({ type: 'task.verified', taskId, passed: false, checks: [{ name: 'test', ok: false, evidence: '1 failing', rule: '' }] });
-  },
-  sentBack: (bus: EventBus, taskId: string): void => {
-    bus.emit({ type: 'task.reviewed', taskId, reviewTaskId: '9', adapter: 'x', blockers: 1, blocking: 1, fixTaskId: '', findings: [] });
-  },
-  /** The leash taking the task off its work, as the daemon says it — the only park a goal counts (B5). */
-  parked: (bus: EventBus, taskId: string): void => {
-    leashPark(bus, { repo: '', taskId, why: 'judge blocks in a row: it is fighting a rule, not writing code' });
-  },
-} as const;
-
 /** A worker coming up on a task, as the runner says it: a `/resume` of it, or a task queued for a slot getting one.
- *  A goal test, a leash test and the awake hold's test all start tasks this way, so it is written once (R7). */
+ *  A goal test and the awake hold's test both start tasks this way, so it is written once (R7). */
 export const workerStarted = (bus: EventBus, taskId: string): void => {
   bus.emit({ type: 'task.started', taskId, workerId: 'w1', adapter: 'x', cwd: '/', rulesHash: '', cardHash: '', reason: '', light: false });
 };
 
-/** What a worker does when it is done, as the runner does it: the row first, then the event (E11 ordering). A goal
- *  test and a leash test both finish tasks this way, so it is written once (R7). */
+/** What a worker does when it is done, as the runner does it: the row first, then the event (E11 ordering). Goal tests
+ *  finish tasks this way, so it is written once (R7). */
 export const reportDone = (h: TestHarness, taskId: string): void => {
   const saved = fakeWorkerDone(h.store, taskId, h.bus); if (!saved.ok) throw saved.error;
 };
@@ -359,20 +336,6 @@ export const gateOverLedger = (h: TestHarness, o: { readonly usd: number; readon
     holds: () => DEFAULT_LIMITS.workers,
     assign: { rank: () => o.placed ?? ON_A_KEY },
   });
-};
-
-/** A leash over a bus of its own, and every park it asked for: a test and an eval both read it this way. */
-export const leashRecording = (): { readonly bus: EventBus; readonly parks: readonly Leashed[]; readonly stop: () => void } => {
-  const { bus } = recording();
-  const parks: Leashed[] = [];
-  const leash = createLeash({
-    bus,
-    park: (l) => {
-      parks.push(l);
-      return true;
-    },
-  });
-  return { bus, parks, stop: leash.stop };
 };
 
 /** A daemon that has already spent `usd` today with a busy hour of ordinary decisions in front of it, and the

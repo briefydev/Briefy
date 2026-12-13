@@ -18,7 +18,7 @@ import { accountingParent } from './accounting-parent.js';
 import { diffBase } from './diff-base.js';
 import { git } from './results.js';
 import type { Asker } from './ask.js';
-import { pausedByOwner, pausedByParks } from './park.js';
+import { pausedByOwner } from './park.js';
 
 export type GoalCheckRow = Pick<TaskRow, 'id' | 'report' | 'base'> & Partial<Pick<TaskRow, 'mode'>>;
 
@@ -74,7 +74,7 @@ const goalInRepo = (store: GoalReader, row: GoalRow, repo: string): boolean => {
 
 const waitState = (row: GoalRow): string => {
   if (row.state !== 'awaiting') return row.state;
-  const needsAction = pausedByOwner(row) || pausedByParks(row.summary) || / — (?:\/(?:resume|recheck)\s|answer “)/u.test(row.summary);
+  const needsAction = pausedByOwner(row) || / — (?:\/(?:resume|recheck)\s|answer “)/u.test(row.summary);
   return needsAction ? 'paused' : row.state;
 };
 

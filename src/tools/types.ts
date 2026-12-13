@@ -58,8 +58,8 @@ type Cost = 'free' | 'io' | 'llm';
  *  caller, no flow, no drive note. The pins are what decide a model now, and they stay. */
 /** The pins that decide which model takes a task come straight from A6, not a second copy of it. */
 /** Who asked for a pause, when nobody said otherwise. It lives beside the contract rather than inside the
- *  runner because two surfaces write it — `/pause` and the leash — and a row that says "by you" about a park
- *  no person made is the one sentence this item cannot afford (R7, R29). */
+ *  runner because more than one surface writes a pause, and a row that says "by you" about a park no person
+ *  made is the one sentence this item cannot afford (R7, R29). */
 export const BY_YOU = 'by you';
 
 export type TaskControls = Pick<Assign, 'pin' | 'pins' | 'roles'> & Pick<Review, 'reviewMode' | 'setReviewMode' | 'reviewing'> & {
@@ -113,7 +113,7 @@ export type TaskControls = Pick<Assign, 'pin' | 'pins' | 'roles'> & Pick<Review,
   /** The floor's live pane sizes the worker's terminal (17.3). */
   readonly resize: (taskId: string, size: Size) => Result<string, string>;
   /** Stop after the next checkpoint, resumable by id. `why` is who asked, said in the row it leaves behind:
-   *  the developer by default, and the leash when a task was parked with nobody asked (part E item 4). */
+   *  the developer by default, or the goal or update that paused it. */
   readonly pause: (taskId: string, why?: string) => Result<string, string>;
   /** `door` is the command the kill came through (`/kill`), named in the row's reason; none is the board. */
   readonly kill: (taskId: string, door?: string) => Result<string, string>;

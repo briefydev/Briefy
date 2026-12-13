@@ -9,7 +9,7 @@ import { reviewRef } from './review-fixture.js';
 import { freshStore, settled } from './fixture.js';
 import { createDisposition, type Verdict } from './disposition.js';
 import { mergeTask } from './results.js';
-import { goalPaused, ownerPaused } from './park.js';
+import { ownerPaused } from './park.js';
 import { sweptOnto } from './landed.js';
 import { DECLARATION } from '../core/prefer.js';
 import { declarationText } from './checks.js';
@@ -201,7 +201,6 @@ describe('the owner merges a goal held only by completion judgment', () => {
   });
 
   it.each([
-    { hold: 'parked tasks', summary: goalPaused(2), taskState: 'paused' },
     { hold: 'failed tasks', summary: 'waiting on #1: test failed — /resume 1', taskState: 'failed' },
     { hold: 'ceiling', summary: 'parked: its budget ceiling', taskState: 'done' },
     { hold: 'owner pause', summary: ownerPaused('g1'), taskState: 'done' },

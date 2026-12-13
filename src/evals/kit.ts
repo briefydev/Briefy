@@ -49,11 +49,9 @@ type Script = (o: SpawnOptions) => (input: string) => AsyncGenerator<WorkerEvent
 /** A scripted adapter from one script; the script sees the spawn options (cwd, permission gate) and each input. */
 export const adapterOf = (script: Script, capability: Capability = SCRIPTED, asTester: AsTester = 'skips', commitReports = true): WorkerAdapter => ({ capability, spawn: (o) => ({ ...scriptedWorker(o, script(o), asTester, commitReports), capability }) });
 
-/** A usage reading that spends nothing, served by `model`. */
-const servedBy = (model: string): WorkerEvent => ({ type: 'usage', usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextTokens: 100, costUsd: 0, window: null, model });
 /** A served model that changes under the task mid-leg (`watch.ts` `model-mismatch`): the watch alerts, and the leg after a
- *  checkpoint it comes with rotates. Spread into a leg's events; it spends nothing. */
-export const MODEL_MOVED: readonly WorkerEvent[] = [servedBy('m-1'), servedBy('m-2')];
+ *  checkpoint it comes with rotates. Spread into a leg's events; its usage readings spend nothing. */
+export const MODEL_MOVED: readonly WorkerEvent[] = ['m-1', 'm-2'].map((model): WorkerEvent => ({ type: 'usage', usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextTokens: 100, costUsd: 0, window: null, model }));
 
 export const toolEvent = (name: string, input: unknown = {}): WorkerEvent => ({ type: 'tool', id: '', name, input, parent: null });
 

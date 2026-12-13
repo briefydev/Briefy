@@ -254,17 +254,6 @@ export const HOLLOW = {
   readMs: 10_000, // one git read of it: a blob this size is milliseconds, so this is a hung git, not a slow one
 } as const;
 
-/** **The leash** (part E item 4): how far one task may go around the loop before it is parked rather than
- *  handed to a person. Nothing waits on a human, so a wall is not a reason to wake somebody up — the task
- *  parks with its diff, the fleet moves on, and the digest carries the line. Read by `harness/leash.ts`, which
- *  says what each of these counts. */
-export const LEASH = {
-  blocksInARow: 3, // judge blocks with nothing through between them: the task is fighting a rule it will not win
-  pushedBack: 8, // decisions of the task's that did not stand in one run of it, start to end: it is thrashing, not progressing
-  parksBeforePause: 2, // parked tasks under one goal before the goal itself stops: one is worked around, two is not
-  replayEvents: 300, // a task's newest events read back at a restart for a leash park no row says — the row is read first, and says a pause taken or landed
-} as const;
-
 /** The raw-harness worker (R13): our own loop over any API model; tool output is filtered before it costs tokens. */
 /** What a goal is expected to cost, and when being wrong about it is worth interrupting you for (§12 phase 3). */
 export const ESTIMATE = {

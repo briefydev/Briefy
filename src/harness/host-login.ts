@@ -3,8 +3,8 @@
 // the judge parked each one — outward, or a call the model half could not read — and a worker that tried three times
 // was three judge blocks: the leash paused the task for fighting a rule it could never win, and the owner learned only
 // that it was parked. Now the probe is still not run, the worker is told why and not to try again, and the owner gets
-// **one** card per task and CLI saying the task needs a logged-in CLI on the host. Nothing here is a decision the
-// leash counts, and nothing here runs anything: the jail and every floor stay exactly where they were.
+// **one** card per task and CLI saying the task needs a logged-in CLI on the host. Nothing here is a park, and
+// nothing here runs anything: the jail and every floor stay exactly where they were.
 import type { EventBus } from '../core/events.js';
 import type { Decision, PermissionRequest } from '../workers/adapter.js';
 import type { Asker } from './ask.js';
