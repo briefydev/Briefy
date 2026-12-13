@@ -145,7 +145,7 @@ export const workerFaces = (): readonly WorkerFace[] => [
   ...Object.entries(OWN).map(([id, face]) => ({ id, ...face })),
 ];
 /** Your own API keys as every surface says them (task row 109): from here, beside the CLIs' own names. */
-export { keyRows, loginsBehind, onPlan } from './keys.js';
+export { keyRows, loginsBehind } from './keys.js';
 export { keyGate, keysIn } from './key-in-line.js';
 
 /** The placeholder a server that wants no key is sent: the SDK refuses an empty string. */
