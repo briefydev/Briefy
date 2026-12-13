@@ -114,7 +114,7 @@ afterEach(() => {
 });
 
 describe('worker questions', () => {
-  it.each([1, 0.4])('scopes answers to stored task membership at confidence %s', async (confidence) => {
+  it('answers no task from memory, in any goal’s scope: the supervisor answers each', async () => {
     const b = boot('/repo');
     const rule = 'the database migrations run with prisma migrate deploy';
     const broad = 'database migrations follow the project runbook';
@@ -122,7 +122,7 @@ describe('worker questions', () => {
     const answerer = createAnswerer({ ...b, dial: () => 'full-auto', supervisor });
     try {
       for (const input of [
-        { text: rule, kind: 'rule' as const, tags: ['goal:g19'], confidence },
+        { text: rule, kind: 'rule' as const, tags: ['goal:g19'] },
         { text: broad, kind: 'reference' as const },
       ]) {
         const kept = b.store.insertMemory({ ...input, repo: b.repo });
@@ -138,16 +138,9 @@ describe('worker questions', () => {
       for (const taskId of tasks) {
         supervisor.mockClear();
         const answer = await answerer.ask(taskId, 'which command runs the database migrations?', []);
-        if (taskId === own && confidence === 1) {
-          expect(answer).toBe(rule);
-          expect(supervisor).not.toHaveBeenCalled();
-        } else {
-          expect(answer).toContain('briefy answered this for you: consult the runbook');
-          expect(supervisor).toHaveBeenCalledTimes(1);
-        }
+        expect(answer, taskId).toContain('briefy answered this for you: consult the runbook');
+        expect(supervisor, taskId).toHaveBeenCalledTimes(1);
       }
-      b.store.updateTask(own, { goalId: 'invalid' });
-      await expect(answerer.ask(own, 'which command runs the database migrations?', [])).rejects.toThrow('invalid goal scope: goal:invalid');
     } finally { b.store.close(); }
   });
 
@@ -159,14 +152,6 @@ describe('worker questions', () => {
     expect(b.asker.pending()).toEqual([]);
   });
 
-  it('are answered from memory when a confident fact shares the words', async () => {
-    const b = boot();
-    b.curator.propose({ text: 'the database migrations run with prisma migrate deploy', kind: 'project' });
-    const text = await createAnswerer(b).answer('3', ['which command runs the database migrations?']);
-    expect(text).toContain('A: the database migrations run with prisma migrate deploy');
-    expect(b.seen.some((e) => e.type === 'task.answered' && e.from === 'memory')).toBe(true);
-    expect(b.asker.pending()).toHaveLength(0);
-  });
   // The owner's run of 2026-09-25: two shared words — "vite", "mode" — answered a question about the dial with a note
   // about CSS, from memory, as if it were the answer.
   it('are not answered from memory by a fact that shares two common words and nothing of what was asked', async () => {
@@ -178,13 +163,17 @@ describe('worker questions', () => {
   });
   // The owner's store, 2026-11-24: from 25 September memory settled 11 worker questions, none with what was asked: two
   // with another task's dismissed finding, one with a 3,170-character note, eight with a worker's unverified lesson.
+  // So no answer is guessed from memory by shared words (2026-12-13), not even the owner's own kept rule: the rules are
+  // in the worker's brief already.
   it.each([
+    ['the owner’s own kept rule that shares the words', { text: 'never install the eleven CLIs on a host', kind: 'rule', source: 'rule:owner' }],
+    ['a confident fact of the owner’s that shares the words', { text: 'the eleven CLIs are installed on one host', kind: 'project', source: 'tool:t47' }],
     ['another project’s dismissed finding', { text: 'Reviewing src/host.ts: "the eleven CLIs be installed on a host" was dismissed — the owner installs', kind: 'feedback', source: 'dismiss:9' }],
     ['a worker’s unverified lesson', { text: 'the eleven CLIs are installed on one host', kind: 'project', source: 'task:9', provenance: 'worker', confidence: 0.9 }],
     ['a worker’s decision', { text: 'eleven CLIs installed on one host', kind: 'decision', source: 'task:9', provenance: 'worker', confidence: 0.9 }],
     ['a fact a scan read', { text: 'eleven CLIs installed, host', kind: 'project', source: 'scan', provenance: 'scan', confidence: 0.9 }],
     ['a long note that only holds the words', { text: `eleven CLIs, a host. ${Array.from({ length: 40 }, (_, i) => `point${String(i)}`).join(' ')}`, kind: 'project', source: 'tool:t46' }],
-  ] as const)('are put on a card where memory holds only %s', async (_what, fact) => {
+  ] as const)('are put on a card, never answered from memory, where it holds %s', async (_what, fact) => {
     const b = boot('/repo');
     const kept = b.store.insertMemory({ ...fact, repo: b.repo });
     if (!kept.ok) throw kept.error;
@@ -197,19 +186,6 @@ describe('worker questions', () => {
     await tick();
     expect(b.told).toEqual([toldTo('3', 'yes, all of them', question)]);
     expect(sources(b)).toEqual(['user']);
-    b.store.close();
-  });
-  it('are answered from memory by a short rule the owner set for every project', async () => {
-    const b = boot('/repo');
-    keepRule(b, 'never install the CLIs on a host', b.repo);
-    expect(await createAnswerer(b).answer('3', ['Should the eleven CLIs be installed on a host?'])).toContain('A: never install the CLIs on a host');
-    expect(sources(b)).toEqual(['memory']);
-    b.store.close();
-  });
-  it('are answered from memory by the words as the index reads them, whatever their ending', async () => {
-    const b = boot('/repo');
-    keepRule(b, 'prisma deploy handles every database migration', b.repo);
-    expect(await createAnswerer(b).answer('3', ['How are the database migrations deployed?'])).toContain('A: prisma deploy handles every database migration');
     b.store.close();
   });
   it('fall through to a card the developer answers, and the answer is kept for next time', async () => {

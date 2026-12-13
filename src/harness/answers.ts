@@ -5,13 +5,11 @@
 // 2026-09-14) — the card step is gone: memory still answers what it can, and what it cannot the supervisor answers
 // itself, one line in the digest each. Below that a task's question is a card while the worker carries on: its
 // clock applies the rule's default, and the dial reaching full-auto under it applies the rule's answer.
-import { MEMORY, WORKER } from '../core/budgets.js';
+import { WORKER } from '../core/budgets.js';
 import type { EventBus, Stamped } from '../core/events.js';
 import { localMinute } from '../core/time.js';
-import { contentWords, sharedWords } from '../core/tokens.js';
 import { asks } from '../core/words.js';
-import { dismissed, type MemoryKind } from '../memory/kinds.js';
-import { recallInContext, taskMemoryContext, type Memory, type Store } from '../memory/store.js';
+import type { Store } from '../memory/store.js';
 import { UNANSWERED_ASK } from '../workers/adapter.js';
 import { cardId, NO_CLIENT, UNASKED, WITHDRAWN, type Asker } from './ask.js';
 import type { Profile } from './modes.js';
@@ -54,12 +52,6 @@ type Deps = {
 /** What a caller that hands no dial means by it: any position below full-auto. */
 const BELOW_FULL_AUTO: Profile = 'auto-edits';
 
-const ANSWERING_KINDS: ReadonlySet<MemoryKind> = new Set(['rule', 'decision', 'project', 'feedback', 'user']);
-const RECALL_LIMIT = 5;
-/** The share of a fact's own words the question holds before it answers: a 3,170-character note holds half of any
- *  question's words (2026-10-16). Of the fact, not of the shorter text: half of a short question's words are already
- *  asked for, so that share would hold nothing back. */
-const FACT_SHARE = 0.25;
 const MS_PER_MINUTE = 60_000;
 /** A card nobody answered — its clock ran out, or its last client went — kept to ask again on `/resume` (S57). */
 const PARKED = UNANSWERED_ASK;
@@ -69,31 +61,6 @@ const ASKED = 'The owner is being asked — put the question in open_questions a
 /** How the answer reaches the worker: briefy's own voice, so a worker never reads a decision as the developer's
  *  words. The reason rides with it — a worker told *why* can tell when the answer stops fitting what it finds. */
 const said = (a: Answer): string => `briefy answered this for you: ${a.text} (${a.reason})`;
-
-/** Everything memory has on the question, best first. One recall, read twice: the hit strong enough to *be*
- *  the answer, and — when there is none — the rest, which are what the supervisor is shown. Asking the store
- *  the same question twice for those two readings would be two recalls of one fact (R7). */
-const recallFor = (store: Store, question: string, context: ReturnType<typeof taskMemoryContext>): readonly Memory[] => {
-  const words = contentWords(question);
-  if (words.length === 0) return [];
-  return recallInContext(store, words.join(' '), RECALL_LIMIT, context);
-};
-
-/** **Only the owner's own words answer for the owner**: a worker's lesson or decision and a scan's fact are unverified,
- *  and a dismissal is the next review's to read. Each is still handed to the supervisor with the question. */
-const mayAnswer = (m: Memory): boolean => m.provenance === 'user' && !dismissed(m) && ANSWERING_KINDS.has(m.kind) && m.confidence >= MEMORY.answerMinConfidence;
-
-/** The one hit that answers outright: the owner's, confident enough, and enough of the question's own words in it and
- *  of its own in the question. Anything weaker is context, not an answer. */
-const fromMemory = (question: string, hits: readonly Memory[]): string | null => {
-  const words = contentWords(question);
-  const needed = Math.max(MEMORY.answerMinOverlap, Math.ceil(words.length * MEMORY.answerMinShare));
-  const onPoint = (text: string): boolean => {
-    const shared = sharedWords(words, text);
-    return shared >= needed && shared >= contentWords(text).length * FACT_SHARE;
-  };
-  return hits.find((m) => mayAnswer(m) && onPoint(m.text))?.text ?? null;
-};
 
 /** The cards a task's questions are up on, by the task and the words. */
 type Cards = {
@@ -289,8 +256,7 @@ type Ref = { readonly taskId: string; readonly question: string; readonly option
 
 /** Who actually answered, in the one word the event carries. A late answer the developer gave to a card that
  *  had already timed out is still theirs, so it stays `user` (P1). */
-const sourceOf = (o: { readonly remembered: string | null; readonly decided: string | null; readonly answer: string | null }): 'memory' | 'supervisor' | 'parked' | 'user' => {
-  if (o.remembered !== null) return 'memory';
+const sourceOf = (o: { readonly decided: string | null; readonly answer: string | null }): 'supervisor' | 'parked' | 'user' => {
   if (o.decided !== null) return 'supervisor';
   return o.answer === null ? 'parked' : 'user';
 };
@@ -433,23 +399,21 @@ export const createAnswerer = (deps: Deps): Answerer => {
   const one = async (taskId: string, question: string, options: readonly string[], signal?: AbortSignal): Promise<string | null> => {
     const owed = delivery.take(taskId, question);
     if (owed !== null) return owed;
-    // Memory first, exactly as before — a fact that answers it is a better answer than either a card or a
-    // default. Only what memory cannot settle reaches the rule, and under it never reaches a card.
-    const hits = recallFor(deps.store, question, taskMemoryContext(deps.store, deps.repo, taskId));
-    const remembered = fromMemory(question, hits);
-    const already = remembered ?? held.late.get(question) ?? null;
+    // No answer is guessed from memory by shared words: the owner's kept rules are in the worker's brief already, and
+    // a fact that only shared two words with the question was handed back as the owner's answer (2026-09-25).
+    const already = held.late.get(question) ?? null;
     const asked: Ref = { taskId, question, options };
     const decidedText = already === null ? await supervised(deps, asked) : null;
     const settled = already ?? decidedText;
     // Where somebody is asked, a task's worker carries on while the owner reads the card; a room's waits on it below.
     if (settled === null && taskId !== '') return askOwner(asked, signal);
     const got = settled === null ? await fromCard(asked, signal) : { decided: decidedText, answer: settled };
-    // Answered any way but the clock — memory, a late answer, the supervisor, or the card itself, which is closed
+    // Answered any way but the clock — a late answer, the supervisor, or the card itself, which is closed
     // already — the task's own card for these words has nothing left to be answered for (`createCards`). The
     // supervisor was missing from this list, and under “never ask me” its card stayed up (the lane's second R20 review).
     // A worker that stopped waiting has nothing left to read an answer with either (row 41).
     if (got.answer !== null) held.cards.settle(taskId, (q) => q === question);
-    return answered(deps.bus, { taskId, question }, { remembered, decided: got.decided, answer: got.answer });
+    return answered(deps.bus, { taskId, question }, { decided: got.decided, answer: got.answer });
   };
   return {
     flush: delivery.flush,

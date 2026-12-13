@@ -901,7 +901,8 @@ When you open a CLI yourself, more of it is yours:
   either instruction is removed.
   Existing scope tags are indexed in the memory scope table on upgrade, preserving their text and provenance.
   Recall without a work selection searches all planned work for inspection; explicit selections apply scope before its limit.
-  Worker answers, supervisor recall context and browser planner memory use stored task membership; callers without a task receive only broad facts.
+  Supervisor recall context and browser planner memory use stored task membership; callers without a task receive only broad facts.
+  A worker's question is never answered from memory by shared words: the work's rules are already in its brief.
   Default-loop task briefs use stored membership and inherit that work's instructions
   without keyword overlap, including implementation, fix and review tasks. Unrelated tasks receive only broad rules.
   The existing memory store provides the shared applicability decoder and stored task context for these readers.

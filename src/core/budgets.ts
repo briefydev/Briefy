@@ -222,9 +222,6 @@ export const GRANT = { ttlMs: 604_800_000 } as const; // 7 days
 
 export const MEMORY = {
   workerTtlMs: 1_209_600_000, // 14 days: an inferred fact nobody reconfirmed is gone
-  answerMinConfidence: 0.7, // below this a remembered fact does not answer a worker's question
-  answerMinOverlap: 2, // content words the fact must share with the question
-  answerMinShare: 0.5, // …and at least this share of them: two common words ("vite", "mode") answered a question about the dial with a note about CSS (2026-09-25)
   listPageSize: 60, // facts `/memory` prints before it says how many more there are
   cardMaxFacts: 12, // facts a repo scan may put on the project card
   cardFactChars: 160, // longest scanned fact
