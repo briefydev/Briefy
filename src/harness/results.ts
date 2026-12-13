@@ -73,20 +73,21 @@ export const rowOf = (store: Store, id: string): Result<Work, string> => {
   return row ? ok({ ...row, kind: 'task', goalId: row.goalId }) : err(`no task #${id}`);
 };
 
+/** The row read now, handed on; a missing one is said. */
+export const withRow = async <T>(store: Store, id: string, then: (row: Work) => Promise<Result<T, string>>): Promise<Result<T, string>> => { const row = rowOf(store, id); return row.ok ? then(row.value) : row; };
+
 /** For everything that acts on the *branch*: the diff, the PR, the undo. None of them need a checkout, and
  *  since a merged task gives its checkout back (A14) demanding one turned `/diff`, `/pr` and `^Z` into "has no
  *  work yet" the moment the work actually landed — `revertMerge` only runs on `merged`, so it had become
  *  unreachable in every case it exists for (R20 review). The branch is the work; the checkout was a place to do
  *  it. */
-export const withBranch = async <T = string>(store: Store, id: string, then: (row: Work & { readonly branch: string; readonly named?: string }) => Promise<Result<T, string>>): Promise<Result<T, string>> => {
-  const row = rowOf(store, id);
-  if (!row.ok) return row;
-  const { branch } = row.value;
-  if (branch === null || branch === '') return err(`${label(row.value)} has no work yet`);
+export const withBranch = <T = string>(store: Store, id: string, then: (row: Work & { readonly branch: string; readonly named?: string }) => Promise<Result<T, string>>): Promise<Result<T, string>> => withRow(store, id, async (row) => {
+  const { branch } = row;
+  if (branch === null || branch === '') return err(`${label(row)} has no work yet`);
   // A merged task's branch may be set aside, out of your branch list: its work is read through Briefy's ref, and named by
   // the branch it was (task row 107).
-  return then({ ...row.value, ...(await readThrough(git, { ...row.value, branch })) });
-};
+  return then({ ...row, ...(await readThrough(git, { ...row, branch })) });
+});
 
 /** For the one thing that needs the checkout itself: `/open`. Everything else acts on the branch. */
 export const withWork = (store: Store, id: string, then: (row: Work & { readonly worktree: string; readonly branch: string }) => Promise<Result<string, string>>): Promise<Result<string, string>> =>
