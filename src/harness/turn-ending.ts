@@ -1,5 +1,5 @@
-// **How a turn ended, in facts** (S55, S66). A turn whose rounds ran out, or whose answer had no words, says what it ran
-// and what is left (`unfinished`); a turn cut under it says how, after how long, and what it had done (`cut`). Neither
+// **How a turn ended, in facts** (S55, S66). A chat turn whose answer had no words says what it ran and what is left
+// (`unfinished`); a turn cut under it says how, after how long, and what it had done (`cut`). Neither
 // reads the answer's words: an answer that ends "let me file the fix now" with no call is the answer, as written — the
 // person reads it and says "go on" (the owner's pick, 2026-12-12: Briefy adds facts beside the words, never rewrites them
 // or sends the model back for what they seem to promise).
@@ -13,17 +13,12 @@ const counted = (names: readonly string[]): string => {
   return [...times].map(([name, n]) => (n === 1 ? name : `${name} ×${String(n)}`)).join(', ');
 };
 
-const whyOf = (rounds: number | null): string => (rounds === null ? 'The answer came back with no words.' : `Out of tool rounds (${String(rounds)}) before the answer was done.`);
-
-/** **A turn never ends in silence** (S66). Its tool rounds spent with the model still calling, or its last answer
- *  without a word, it says what it ran — the calls, by name — and what is left: the calls it asked for and was not
- *  let run, or the answer itself. Names only: a call's input may hold a key, and none goes into
- *  the words or the history. `rounds` is the cap the turn hit, null where it hit none. */
-export const unfinished = (o: { readonly ran: readonly string[]; readonly unrun: readonly string[]; readonly rounds: number | null }): string => {
-  const ran = counted(o.ran);
-  const unrun = counted(o.unrun);
-  const left = unrun === '' ? 'the answer itself, from what ran' : `${unrun} (asked for, not run)`;
-  return `${whyOf(o.rounds)} Ran: ${ran === '' ? 'no tool' : ran}. Left: ${left}. Say “go on” to carry it on.`;
+/** **A turn never ends in silence** (S66). Its last answer without a word, it says what it ran — the calls, by name —
+ *  and that the answer itself is left. Names only: a call's input may hold a key, and none goes into the words or the
+ *  history. */
+export const unfinished = (calls: readonly string[]): string => {
+  const ran = counted(calls);
+  return `The answer came back with no words. Ran: ${ran === '' ? 'no tool' : ran}. Left: the answer itself, from what ran. Say “go on” to carry it on.`;
 };
 
 const MS_PER_S = 1000;

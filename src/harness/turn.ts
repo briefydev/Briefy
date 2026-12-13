@@ -250,25 +250,24 @@ const soFar = (ran: readonly string[], open: readonly string[], started: number,
   return { ran: finished, open, said: words.some((s) => s.trim() !== ''), ms: performance.now() - started };
 };
 
-/** A round the turn ends on: no calls, a managed path, or the last (whose calls never run). */
-const endsOn = (t: TurnOptions, r: Round, round: number): boolean => r.calls.length === 0 || t.provider.toolMode !== 'dispatch' || round === FRONT.maxToolRounds;
+/** A round the turn ends on: one with no calls, or a managed path's, whose vendor ran its own loop. No count of rounds
+ *  ends a turn, as none ends a plain agent's: each call is held to its request's allowance before it is sent
+ *  (`call-room.ts`), and that money limit is what stops a turn that would run on. */
+const endsOn = (t: TurnOptions, r: Round): boolean => r.calls.length === 0 || t.provider.toolMode !== 'dispatch';
 
-/** How the turn's rounds ended: every call it ran, on any path (`ranOf`), the calls its last round asked for and was
- *  not let run, and whether it spent every round. */
-type Ending = { readonly messages: readonly ChatMessage[]; readonly asked: number; readonly ran: readonly string[]; readonly unrun: readonly ToolCall[]; readonly spent: boolean };
+/** How the turn's rounds ended: every call it ran, on any path (`ranOf`). */
+type Ending = { readonly messages: readonly ChatMessage[]; readonly asked: number; readonly ran: readonly string[] };
 
-/** **Never silence** (S66): a chat answer of no words, its rounds run out or not, or any answer whose last round still
- *  asked for calls, ends on what the turn ran and what is left (`turn-ending.ts unfinished`) — streamed after what was
- *  said, or held with it for `settle`. An event's or a task's empty answer stays empty, its rounds spent or not: its
+/** **Never silence** (S66): a chat answer of no words ends on what the turn ran and that the answer is left
+ *  (`turn-ending.ts unfinished`) — streamed, or held for `settle`. An event's or a task's empty answer stays empty: its
  *  caller says what none means — the news stays drawn (`front-wake.ts spokenAnswer`, `news-said.ts`), and `file-task.ts`
- *  says "the task was not filed"; a note in its place would read as the front's answer and hide them. The answer's own
- *  words are never read for what they promise: they stand as written, and the note is only what ran and what did not. */
+ *  says "the task was not filed"; a note in its place would read as the front's answer and hide them. An answer with
+ *  words is never read for what it promises: it stands as written. */
 const told = (t: TurnOptions, said: string, at: Ending): string => {
-  if (said.trim() === '' ? t.kind !== 'chat' : at.unrun.length === 0) return said;
-  const note = unfinished({ ran: at.ran, unrun: at.unrun.map((c) => c.name), rounds: at.spent ? FRONT.maxToolRounds : null });
-  const added = said.trim() === '' ? note : `\n${note}`;
-  piece(t, added);
-  return `${said}${added}`;
+  if (said.trim() !== '' || t.kind !== 'chat') return said;
+  const note = unfinished(at.ran);
+  piece(t, note);
+  return `${said}${note}`;
 };
 
 /** The turn's last words as said and kept: never none, settled, and the history as the next turn is sent it. A reply's
@@ -323,28 +322,23 @@ const turnOf = async (t: TurnOptions, ran: readonly string[], open: () => readon
   let text = '';
   let finish: Finish = 'unknown';
   let reading: Reading | null = null;
-  // The last round forbids tool calls (tools stay declared: vendors reject histories with tool blocks otherwise),
-  // so a model that keeps calling them still ends with an answer — and one that calls them anyway has none run.
-  let ending: Pick<Ending, 'unrun' | 'spent'> = { unrun: [], spent: false };
-  for (let round = 0; round <= FRONT.maxToolRounds; round += 1) {
-    const last = round === FRONT.maxToolRounds;
+  for (;;) {
     roundOpens(t);
-    const r = await runRound(t, messages, { tools: t.request.tools, toolChoice: last ? 'none' : 'auto' }, onFirstToken);
+    const r = await runRound(t, messages, { tools: t.request.tools, toolChoice: 'auto' }, onFirstToken);
     usage = addUsage(usage, r.usage);
     asks = plus(asks, r.requests);
     finish = r.finish;
     reading = r.reading ?? reading;
     if (r.error !== null) return failed(t, r.error, soFar(ran, open(), started, [r.text, ...messages.slice(asked).map((m) => (m.role === 'assistant' ? m.content : ''))]), r.fault);
-    if (endsOn(t, r, round)) {
+    if (endsOn(t, r)) {
       text = r.text;
-      ending = { unrun: last ? r.calls : [], spent: last };
       break;
     }
     // The round's answer as its vendor returned it, where the path keeps one: its sealed reasoning goes back with the
     // calls, for the rounds of this turn (task row 52).
     messages = [...messages, { role: 'assistant', content: r.text, toolCalls: r.calls, ...(r.replay === undefined ? {} : { replay: r.replay }) }, ...(await toolResults(t, r.calls))];
   }
-  ({ text, messages } = closing(t, text, { messages, asked, ran, ...ending }));
+  ({ text, messages } = closing(t, text, { messages, asked, ran }));
   const totalMs = performance.now() - started;
   const held = heldOf(t, usage, reading);
   t.bus.emit({ type: 'turn.done', turnId: t.turnId, usage, ttftMs, totalMs, ...held, ...policyOf(t), ...requestsField(asks), ...receiptOf(checked(), t.input) });
