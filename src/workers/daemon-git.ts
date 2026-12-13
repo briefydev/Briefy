@@ -36,7 +36,6 @@ import { execOff } from './spawn-off.js';
 import { pins, type Pin } from './git-pins.js';
 export { pinnedGitdir, pinnedDirs } from './git-pins.js';
 
-
 /** The two keys the pin alone cannot close: their value is the developer's committed config (a source the worker
  *  cannot write), but the program each names is a path *inside the tree* an ignored file lets the worker supply —
  *  a repo that keeps its hooks at `core.hooksPath=.husky/_`, an `fsmonitor` script beside the code. Forced here so
@@ -156,13 +155,3 @@ export const defaultBranch = async (path: string): Promise<string> => {
   return head.ok && head.value !== '' ? head.value.replace(/^origin\//u, '') : 'main';
 };
 
-/** A file's text as the repo held it at `ref`, read from git — never from the checkout, which is the worker's to write —
- *  or null where git has none. `cwd` is a task's checkout as often as the repo, so this is the pinned git (§1.51): a
- *  gate read through a `.git` the worker pointed elsewhere is a gate the worker wrote. */
-export const treeAt = (cwd: string, ref: string): Promise<{ readonly read: (file: string) => Promise<string | null> }> =>
-  Promise.resolve({
-    read: async (file) => {
-      const r = await daemonGit(cwd, ['show', `${ref}:${file}`], { raw: true });
-      return r.ok ? r.value : null;
-    },
-  });

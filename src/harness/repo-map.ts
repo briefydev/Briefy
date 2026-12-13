@@ -64,9 +64,8 @@ const lineOf = (path: string, names: ReadonlyMap<string, number>): string => {
   return top.length === 0 ? path : `${path}: ${top.join(', ')}`;
 };
 
-/** The test files that import a file: the tests a change to it answers to. The spec's pins are read from them too
- *  (`spec-pins.ts`). */
-export const testsOf = (g: Graph, at: number): readonly string[] => g.refs.filter((r) => r.to === at && TEST_FILE.test(g.files[r.from] ?? '')).map((r) => g.files[r.from] ?? '');
+/** The test files that import a file: the tests a change to it answers to. */
+const testsOf = (g: Graph, at: number): readonly string[] => g.refs.filter((r) => r.to === at && TEST_FILE.test(g.files[r.from] ?? '')).map((r) => g.files[r.from] ?? '');
 
 /** The tests for the files this task names and the map's top ones, and the command that runs only them, where the repo
  *  declares a test check. None where nothing imports them. */
