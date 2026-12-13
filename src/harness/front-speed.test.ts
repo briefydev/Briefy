@@ -6,7 +6,6 @@
 import { describe, expect, it } from 'vitest';
 import { compileIntent } from '../core/intent.js';
 import { route } from '../core/router.js';
-import { addressIn } from '../drive/scope.js';
 import { keep } from '../memory/keep.js';
 import { needsBrowser } from './delegated.js';
 import { bootHarness } from './fixture.js';
@@ -28,7 +27,6 @@ const READERS: Readonly<Record<string, () => Read>> = {
   },
   'compileIntent (a task turn)': () => compileIntent,
   'needsBrowser (a task turn)': () => needsBrowser,
-  'addressIn (a chat turn)': () => addressIn,
 };
 
 /** The shapes, and what each one caught on 2026-10-01. */
