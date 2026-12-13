@@ -30,12 +30,8 @@ export const SUPERVISED: Answer = { text: 'take the option that still finishes t
 /** The supervisor: Briefy's rule, said as the reason. */
 export const SUPERVISOR: Supervisor = () => Promise.resolve({ ...SUPERVISED, reason: "Briefy's rule is to finish the task with the least that cannot be undone" });
 
-/** One call on a model, outside the conversation.
- *
- *  `held`: the text the session this door opens carries in its prefix — the project card, on the supervisor's own —
- *  which an aside points to and is told the change against (`aside-input.ts`). Absent, it holds nothing, and every
- *  part is sent whole. */
-export type Once = ((prompt: string, maxOutputTokens: number, ms?: number) => Promise<Result<string, string>>) & { readonly held?: () => string };
+/** One call on a model, outside the conversation. */
+export type Once = (prompt: string, maxOutputTokens: number, ms?: number) => Promise<Result<string, string>>;
 /** The same call with one picture in front of the words (T6, the eye's cloud look): what a crop of the screen is
  *  put to, on the same sealed session, and nothing else — a path with no place for a picture refuses it. */
 export type Zoom = (prompt: string, image: Image, maxOutputTokens: number, ms?: number) => Promise<Result<string, string>>;

@@ -8,12 +8,10 @@
 // State` and — with "Allow remote debugging for this browser instance" ticked at `chrome://inspect` — its port
 // file into; the door Briefy adopts, signed in as the person.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { access } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
-import { attempt, tryCatch } from '../core/result.js';
-import { browserInstalled } from '../workers/browser.js';
+import { attempt } from '../core/result.js';
 
 const MAC_APPS = ['Google Chrome', 'Chromium', 'Microsoft Edge', 'Brave Browser', 'Google Chrome for Testing'];
 const LINUX_NAMES = ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', 'microsoft-edge', 'brave-browser'];
@@ -145,44 +143,4 @@ export const installedIn = (id: string, profiles: readonly LiveProfile[] = liveP
     }
   }
   return null;
-};
-
-/** **Every browser on this machine, by its name, looked for by Briefy outside any jail** (the 17-job matrix, 2026-11-30:
- *  a reviewer wrote "this machine has no browser at all — no /Applications and no ~/Library" with Brave installed; a
- *  worker's jail and gate keep both from it, so its own look can only come back empty). Chrome's family as the person
- *  uses it (`personChromes`), Firefox and Safari, each in `/Applications` or `~/Applications` on macOS, and last the
- *  headless Chromium `briefy setup browser` installs (`workers/browser.ts browserInstalled`). Looked for without a sync
- *  call: the daemon asks. */
-const MAC_OTHERS = ['Firefox', 'Firefox Developer Edition', 'Firefox Nightly', 'Safari', ...MAC_APPS, ...MORE_MAC];
-const LINUX_OTHERS = ['firefox', 'firefox-esr', ...LINUX_NAMES, ...MORE_LINUX];
-const setUp = async (): Promise<readonly string[]> => {
-  const installed = await browserInstalled();
-  return installed.ok ? [installed.value] : [];
-};
-const there = async (path: string): Promise<boolean> => (await tryCatch(() => access(path))).ok;
-type Browser = { readonly name: string; readonly path: string };
-export const browsersHere = async (o: { readonly dirs?: readonly string[]; readonly mac?: boolean; readonly builds?: () => Promise<readonly string[]> } = {}): Promise<readonly Browser[]> => {
-  const mac = o.mac ?? process.platform === 'darwin';
-  const dirs = o.dirs ?? ['/Applications', join(homedir(), 'Applications')];
-  const wanted = mac
-    ? MAC_OTHERS.flatMap((app) => dirs.map((dir) => ({ name: app, path: join(dir, `${app}.app`) })))
-    : [...LINUX_OTHERS.map((n) => ({ name: n, path: `/usr/bin/${n}` })), { name: 'chromium', path: SNAP }, { name: 'firefox', path: '/snap/bin/firefox' }];
-  const found = (await Promise.all(wanted.map(async (b) => ((await there(b.path)) ? [b] : [])))).flat();
-  const builds = await (o.builds ?? setUp)().catch((): readonly string[] => []);
-  const headless = builds.slice(0, 1).map((path) => ({ name: 'the headless Chromium `briefy setup browser` installs', path }));
-  return [...found.filter((b, i) => found.findIndex((x) => x.name === b.name) === i), ...headless];
-};
-
-/** **A reason that says there is no browser, put beside Briefy's own look** (the same review, 2026-11-30): a review's
- *  "no check can run" that speaks of a browser gets what this machine has — or, with none, what installs one. A reason
- *  that says nothing of a browser stands as it was. */
-const SAYS_BROWSER = /\bbrowsers?\b|\bchrom(?:e|ium)\b|\bpuppeteer\b|\bplaywright\b/iu;
-const NAMED = 4;
-export const browserTruth = async (reason: string, look: () => Promise<readonly Browser[]> = browsersHere): Promise<string> => {
-  if (!SAYS_BROWSER.test(reason)) return reason;
-  const found = await look();
-  if (found.length === 0) return `${reason}\nBriefy looked outside the jail too: no browser is installed on this machine — \`briefy setup browser\` installs the headless Chromium Briefy opens pages in (~95 MB, once).`;
-  const more = found.length - NAMED;
-  const names = found.slice(0, NAMED).map((b) => `${b.name} (${b.path})`).join(', ');
-  return `${reason}\nBriefy looked outside the jail: this machine has ${names}${more > 0 ? ` and ${String(more)} more` : ''} — a worker's jail keeps /Applications and ~/Library from it, so a look from inside finds none.`;
 };

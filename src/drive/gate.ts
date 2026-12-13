@@ -16,7 +16,7 @@ import { REF_IN_LINE } from '../browser/frames.js';
 import { isLoopbackUrl } from '../harness/hosts.js';
 import type { Look } from './hands.js';
 import { lineOf } from './heal.js';
-import { stepSaid, type PlanStep, type RunStep } from './plan.js';
+import type { PlanStep } from './plan.js';
 import { askedWords, removes } from './removal.js';
 import { irreversible } from './simulate.js';
 
@@ -140,10 +140,6 @@ export const gated = (steps: readonly PlanStep[], at: number, look: Look, o: { r
   if (s.step === 'code') return true;
   return irreversible(s, targetOf(steps, at, look), look.where) || (outcome !== '' && WORDLESS.has(s.step)) || unread(steps, at, look);
 };
-
-/** A step as the look ahead reads it: its words, and a code step's code whole — what it does is there, and a tail
- *  it was not shown is where a page's words would put what they want run. */
-export const lookedAt = (s: RunStep): string => (s.step === 'code' ? `code: ${s.js}` : stepSaid(s));
 
 const HOME = homedir();
 /** What a word may carry around a file's name in a line: quotes, brackets, the sentence's own marks. The closing run

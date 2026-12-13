@@ -80,15 +80,6 @@ export const ARBITER = {
   decisionsShown: 8, // decisions briefy made for the task, newest, when a refusal is judged
 } as const;
 
-/** What one aside's own message may carry (`harness/aside-input.ts`), in approximate tokens. Task #445's probe
- *  (2026-10-16) put the same aside to fresh Codex threads: ~8.7k tokens came back cached every time — the session's
- *  prefix — and 10–15k per aside was fresh, the call's own message. The aim is at most 5k fresh and 80% of the input
- *  cached (`freshTokens`, `hitRate`); each kind gets a budget under that, and an input over its budget is an error,
- *  never cut to fit. answerer: the question, its options, the brief, the trace and what memory recalled · judge: the
- *  owner's line and the one call · arbiter: the line, the failing tails, the report and the decisions · spec: the
- *  line, the mode and the card, sent whole. */
-export const ASIDE_INPUT = { freshTokens: 5000, hitRate: 0.8, answerer: 4000, judge: 2000, arbiter: 4000, spec: 5000 } as const;
-
 /** Workers (R15, §7): a warm spare per adapter hides the boot; each CLI compacts its own context. */
 export const WORKER = {
   // Every jailed worker — and the checks the verifier runs in its checkout — starts this many steps below the

@@ -44,7 +44,6 @@ import { otherProgram } from './pr-program.js';
 import { routesOf } from './pr-video.js';
 import { proofBody } from './prove.js';
 import { scanSource } from './repo-map-scan.js';
-import { pathsIn } from './shape.js';
 import { runnerOf, writesAFile } from './shell-line.js';
 import { fill, slowShapes, type Read } from './speed-fixture.js';
 import { without } from './hollow.js';
@@ -118,7 +117,6 @@ const READERS: Readonly<Record<string, readonly [Read, Shapes]>> = {
   'otherProgram (a pyproject a worker wrote)': [pyproject, { 'blank lines and no entry': (n) => `[project.scripts]\n${fill('\n', n)}!`, 'comments and no entry': (n) => `[project.scripts]\n${fill('# c\n', n)}!` }],
   'phrase (what the owner said, kept)': [phrase, { 'a run of stops': (n) => `a${fill('.', n)}b` }],
   'carriedFor (a task line)': [(line) => carriedFor([], { mode: 'implement', line }), { 'a path with a run of stops': (n) => `a/${fill('.', n)}b` }],
-  'pathsIn (a task line)': [pathsIn, { 'one long word': (n) => fill('a', n) }],
   'planFrom (a plan the owner edited)': [planFrom, { 'blanks and a lone return': (n) => `1. implement · a${fill(' ', n)}\rb` }],
   'act.namedBy (a publish the owner asked for)': [(line) => act.namedBy?.({ verb: 'publish', id: '', text: 'repo' }, line), { 'a run of stops in a word': (n) => `a${fill('.', n)}b` }],
   'noSuchCommand (a command line)': [noSuchCommand, { 'turn on, blanks, a break': (n) => `turn on${fill(' ', n)}\nx\ny` }],

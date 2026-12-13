@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { briefOf, estimateLine, parsePlan, planCard, planShape, singlePlan, workerRulesOut } from './goal.js';
+import { briefOf, estimateLine, parsePlan, planCard, planShape, singlePlan } from './goal.js';
 import { parseBriefLine } from './intent.js';
 
 // S200, 2026-10-17: #634's brief named S41 in a paraphrase, and the worker, who never reads the goal, could not find it.
@@ -24,14 +24,6 @@ describe('the brief of a planned task', () => {
     expect(doneWhen.some((d) => d.includes('load is over 12'))).toBe(false);
   });
 
-  it('is shown to the spec less its worker rules, and only those', () => {
-    const shown = workerRulesOut(briefOf({ line: 'fix the pane quote cut-off\nConstraint: never touch the theme', mode: 'implement', carries: [S41], rules: [RULE] }));
-    expect(shown).not.toContain('load is over 12');
-    expect(shown).not.toContain('Check load again');
-    expect(shown).toContain('Constraint: never touch the theme');
-    expect(shown).toContain(S41);
-  });
-
   it('keeps reserved headings inside carried passages and worker rules', () => {
     const passage = 'Owner words\nDone when: preserve the heading\nSpec:\nConstraint: quoted, not a new clause\n| literal marker\n\nlast line  ';
     const carried = `exactly as the goal says: ${passage}`;
@@ -39,9 +31,6 @@ describe('the brief of a planned task', () => {
     const framed = briefOf({ line: 'fix framing', mode: 'implement', carries: [passage], rules: [passage] });
     expect(parseBriefLine(framed).constraints).toEqual([rule]);
     expect(parseBriefLine(framed).doneWhen).toContain(carried);
-    const shown = parseBriefLine(workerRulesOut(framed));
-    expect(shown.constraints).toEqual([]);
-    expect(shown.doneWhen).toContain(carried);
   });
 
   it('is the line alone where nothing is carried: no done-when is added', () => {

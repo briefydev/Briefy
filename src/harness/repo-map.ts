@@ -90,9 +90,6 @@ const rankedFor = (g: Graph, line: string): { readonly refs: readonly Reference[
   return { refs, scores, order, pointed: order.filter((i) => (personal[i] ?? 0) > 0 && !TEST_FILE.test(g.files[i] ?? '')).slice(0, FOCUS) };
 };
 
-/** The files a line's own words point to, the most used first: the map's focus, and what the spec's pins are read
- *  for (`spec-pins.ts`), so the two can never come to mean different files. */
-export const pointedAt = (g: Graph, line: string): readonly number[] => rankedFor(g, line).pointed;
 
 /** Every file of the graph, ranked for this line: the tests to run, the preface, then a line a file. The brief's segment
  *  takes what fits, the tests first. */

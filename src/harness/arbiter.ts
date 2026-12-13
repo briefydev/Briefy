@@ -14,9 +14,6 @@ export type Size = 'trivial' | 'small' | 'large';
 const SIZES: readonly Size[] = ['trivial', 'small', 'large'];
 export const asSize = (text: string): Size | null => SIZES.find((s) => s === text.trim()) ?? null;
 
-/** The size, and — where the line asks for no change to the repo at all — what it is instead ("a greeting"), else
- *  empty. Asked here, before anything is expanded, so a worker can start once the line is sized (S205). */
-export type Sized = { readonly size: Size; readonly nothing: string; readonly sizeReason?: string };
 /** How much review a finished task is worth. `session` is today's reviewer task; `one-call` is one provider
  *  call with the diff (fix 4); `none` is the row saying so. */
 type Depth = 'none' | 'one-call' | 'session';

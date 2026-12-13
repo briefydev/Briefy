@@ -130,11 +130,6 @@ const countLine = (findings: readonly Finding[]): string => {
 const reviewCovers = (repo: string, all: readonly TaskRow[], row: TaskRow): Promise<boolean> =>
   recordStands(repo, row, chainOf(all, row).filter((f) => f.id !== row.id && FINISHED.has(f.state)));
 
-/** Findings this fix was sent and did not take: a merge reads one a fix took as settled (`merge-wait.ts standingAt`). */
-export const unfixed = (findings: readonly Finding[], fixId: string): readonly Finding[] => findings.map((f) => {
-  const { fix, ...rest } = f;
-  return fix === fixId ? rest : f;
-});
 
 /** What `/review <task>` answers before anything is spent: the review already on record, or `null` for the door
  *  to file one. `again` is the developer asking for a fresh review over the record, and it is the only way to

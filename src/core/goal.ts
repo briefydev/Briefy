@@ -2,7 +2,7 @@
 // anything runs — never an agent negotiating with another. Shape, repair, dependency order and the card live here;
 // the chat's list comes in by `tools/delegate.ts`, the lifecycle is `harness/goals.ts`.
 import { z } from 'zod';
-import { briefLine, compileIntent, parseBriefLine, type Mode } from './intent.js';
+import { briefLine, compileIntent, type Mode } from './intent.js';
 
 const plannedSchema = z.object({
   line: z.string().min(1),
@@ -26,8 +26,8 @@ const plannedSchema = z.object({
    *  acceptance line and the review checks it apart from the rest (S171: two fixes in one line, one of them done). */
   carries: z.array(z.string()).optional().catch(undefined),
   /** **How the worker works, never what it builds** (S145/S171): the goal brief's rules for a worker — "if load is over
-   *  12, wait before a test run", how many workers run — word for word. They reach the brief as constraints the spec's
-   *  expansion is never shown (`workerRulesOut`), so none becomes an acceptance line a review then blocks on. */
+   *  12, wait before a test run", how many workers run — word for word. They reach the brief as constraints, never as
+   *  lines of done, so none becomes an acceptance line a review then blocks on. */
   rules: z.array(z.string()).optional().catch(undefined),
   /** A worker a plan asks for by name; the assignment policy decides when it is null. */
   adapter: z.string().nullish(),
@@ -59,13 +59,6 @@ export const briefOf = (t: Briefed): string => {
 
 /** The files a planned task names, for its diff pane before the first change (S205); nothing where it named none. */
 export const plannedFiles = (t: Planned): { files?: string[] } => (t.files === undefined ? {} : { files: t.files });
-
-/** The brief less its worker rules: what the spec's expansion is shown, so a rule for the worker is never a line of
- *  acceptance (S145: "if load is over 12, wait before a test run" became one, and a review made it a blocker). */
-export const workerRulesOut = (brief: string): string => {
-  const intent = parseBriefLine(brief);
-  return briefLine({ ...intent, mode: 'implement', constraints: intent.constraints.filter((c) => !c.startsWith(WORKER_RULE)) });
-};
 
 /** Models answer with the object, with fences around it, or with a sentence before it: take the outermost braces. */
 const jsonOf = (text: string): unknown => {

@@ -239,7 +239,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   const shells = createShellTurns(o);
   /** Briefy's own calls run in workers, code rules and the chat's turn: these doors open no side session on a model,
    *  and each refuses with `OWN_CALLS_ROUTED`, so its caller takes the worker's road. */
-  const sealed: Once = Object.assign(() => Promise.resolve(err(OWN_CALLS_ROUTED)), { held: () => session.prefix });
+  const sealed: Once = () => Promise.resolve(err(OWN_CALLS_ROUTED));
   const zoom: Front['zoom'] = () => Promise.resolve(err(OWN_CALLS_ROUTED));
   /** A turn on the model, with the state in front of the line (`front-state.ts`); a throw still closes the turn. */
   // The news lately landed, for the state: an event turn is not in the thread (T67 row 2).

@@ -1,15 +1,14 @@
 // T68 row 2: a spec's `files`, `follow` and `out_of_scope` name paths that exist at the task's base, or the path
 // is dropped and the spec says so. The drive's #3 said `Out of scope: src/slugify.js` in a repo with no such file.
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WORKER_RULE } from '../core/goal.js';
 import { fixtureRepo, headSha } from '../workers/fixture.js';
 import type { Spec } from './spec.js';
-import { bare, constraintGate, fileRules, forbiddenFile, pathsAt, scopeAt } from './spec-paths.js';
+import { bare, constraintGate, fileRules, forbiddenFile, pathsAt } from './spec-paths.js';
 import { stageExternalGoalReferences } from './goal-external-files.js';
-import * as daemonGit from '../workers/daemon-git.js';
 
 const SPEC: Spec = {
   size: 'small', files: ['src/slug.js', 'src/reverse.js', 'src/made-up.js'], follow: 'src/nowhere.js', outOfScope: ['src/slugify.js', 'test/slug.test.js', 'the router'],
@@ -55,7 +54,7 @@ describe('a spec names only paths that exist', () => {
     expect([...(known ?? [])].sort()).toEqual(['.briefy.json', 'src', 'src/', 'src/a.ts', 'src/deep', 'src/deep/', 'src/deep/d.ts', 'src/deep/er', 'src/deep/er/', 'src/deep/er/b.ts', 'src/deep/er/c.ts', 'top.md']);
   });
 
-  it('keeps the E162 tests-that-use scope without a create verb, and reads a forbidden path as forbidden', async () => {
+  it('keeps the E162 tests-that-use scope without a create verb, and reads a forbidden path as forbidden', () => {
     const known = new Set(['src', 'src/', 'test/revive.test.ts', 'test/uncited.ts', 'docs/pattern.md']);
     const spec = { ...SPEC, files: ['src/revive.ts'], follow: '', outOfScope: [] };
     const race = 'Implement revive\nThe change is checked by tests that use:\n- src/revive.ts: `export const revive = …`';
@@ -65,18 +64,6 @@ describe('a spec names only paths that exist', () => {
     // A quoted log still names the path in the brief; deciding whether its prose asks to create it caused E162.
     expect(keep('Implement revive\n> "src/revive.ts does not exist at the task base"')).toBe('');
     expect(keep(`${race}\nConstraint: Never touch src/revive.ts`)).toContain('src/revive.ts is disallowed by Constraint');
-    const read = vi.fn((file: string) => Promise.resolve(file === 'test/revive.test.ts' ? `${race}\nFollow docs/pattern.md` : 'src/invented.ts'));
-    const tree = vi.spyOn(daemonGit, 'treeAt').mockResolvedValue({ read });
-    try {
-      const line = 'Implement revive as checked in `./test/revive.test.ts:12` and test/revive.test.ts';
-      const scope = await scopeAt({ cwd: '/task', base: 'fork', line }, known);
-      expect(ruled(spec, scope)).toBe('');
-      expect(ruled(spec, { ...scope, line: `${line}\nConstraint: Only touch test/**` })).toContain('src/revive.ts is disallowed by Constraint');
-      expect(tree.mock.calls).toEqual([['/task', 'fork']]);
-      expect(read.mock.calls).toEqual([['test/revive.test.ts']]);
-      await scopeAt({ cwd: '/task', base: 'fork', line: 'Implement revive' }, known);
-      expect(tree).toHaveBeenCalledTimes(1);
-    } finally { tree.mockRestore(); }
   });
 
   it.each([

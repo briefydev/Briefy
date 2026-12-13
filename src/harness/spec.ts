@@ -256,12 +256,6 @@ export const reviewedSpec = (spec: string, doneWhen: readonly string[]): string 
   const marked = (v: string): string => (theirs(v) ? `${v}${WORKER_MARK}` : v);
   return [...lines.map(marked), ...(lines.some(theirs) ? [WORKER_LINES] : [])].map(frameBriefLine).join('\n');
 };
-/** The reviewer's copy, by whose line each is: the owner's, and the ones marked as the worker's own (`prove.ts
- *  unaskedBy`). A line of several is read whole, as it was written (`briefLines`): the mark ends it. */
-export const linesByOwner = (reviewed: string): { readonly owners: readonly string[]; readonly others: readonly string[] } => {
-  const lines = briefLines(reviewed).filter((v) => v !== WORKER_LINES), marked = (v: string): boolean => v.endsWith(WORKER_MARK);
-  return { owners: lines.filter((v) => !marked(v)), others: lines.filter(marked) };
-};
 
 /** Every acceptance line the spec carries — the omission list is acceptance too, and the verifier makes no
  *  distinction between a requirement the developer asked for and one the owner had to ask for ten times. */
