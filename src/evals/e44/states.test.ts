@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { differences, gridOfCapture, gridOfScreen, reportOf, type Grid } from './capture.js';
 import { THUMB, TRACK } from '../../ui/screens/scroll.js';
 import { STATES, UNBUILT } from './states.js';
-import { cockpitScreen } from '../../ui/screens/cockpit.js';
+import { cockpitScreen, type View } from '../../ui/screens/cockpit.js';
 import { aboveRect } from '../../ui/screens/cockpit-dock.js';
 import { aboveOf } from '../../ui/screens/dock-above.js';
 import { excusedRows, halfMaxes, halfRowsAt, headerRowsAt, NEW_WORD } from '../../ui/screens/cockpit-sidebar.js';
@@ -210,6 +210,13 @@ const currentHeader = (grid: Grid, header: Rect): Grid => {
   return within(grid, header, (cell) => ({ ...cell, bg: '', ...(cell.ch === '│' && cell.fg === hidden ? { fg: paintOf(LOOK, inkOf('surface1')).color } : {}) }));
 };
 
+/** The cells a menu or a dialog draws: what the frame shows differently without them. */
+const drawnOver = (view: View, got: Grid, size: { readonly cols: number; readonly rows: number }): ((x: number, y: number) => boolean) => {
+  const { menu, modals, ...under } = view;
+  const bare = menu === undefined && modals === undefined ? got : gridOfScreen(cockpitScreen(under), { ...size, look: LOOK });
+  return (x, y) => JSON.stringify(got[y]?.[x]) !== JSON.stringify(bare[y]?.[x]);
+};
+
 describe('every herdr reference state against our own frame', () => {
   for (const [name, bySize] of Object.entries(STATES)) {
     for (const [cols, rows] of SIZES) {
@@ -223,10 +230,7 @@ describe('every herdr reference state against our own frame', () => {
         const captured = currentSidebar(gridOfCapture(readFileSync(file, 'utf8'), { cols, rows, look: LOOK }), sidebar);
         const folded = view.geometry?.collapsed === true;
         const got = gridOfScreen(cockpitScreen(view), { cols, rows, look: LOOK });
-        // The cells a menu or a dialog draws: what the frame shows differently without them.
-        const { menu, modals, ...under } = view;
-        const bare = menu === undefined && modals === undefined ? got : gridOfScreen(cockpitScreen(under), { cols, rows, look: LOOK });
-        const over = (x: number, y: number): boolean => JSON.stringify(got[y]?.[x]) !== JSON.stringify(bare[y]?.[x]);
+        const over = drawnOver(view, got, { cols, rows });
         const want = currentHeader(currentStrip(folded ? currentFolded(captured, sidebar) : currentRepos(captured, { sidebar, rows, count: view.sidebar.repos.length, foot: view.sidebar.foot, over }), tabbar), header);
         if (name === '11-modal') {
           const text = got.map((row) => row.map((cell) => cell.ch).join(''));
