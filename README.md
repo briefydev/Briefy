@@ -73,6 +73,16 @@ changes the answer, and `briefy doctor` says it. Say `never push` to keep merges
 | `full-auto` | runs without asking · actions outside the project wait for you · on GitHub, Briefy pushes, opens the PR and merges it |
 | `plan` | read only · makes a plan for you to approve |
 
+## Uninstall
+
+```sh
+briefy stop --force && briefy uninstall    # stop Briefy, running tasks too; remove its login item, if any
+rm -rf ~/.local/share/briefy ~/.local/bin/briefy ~/.briefy
+```
+
+The second line deletes the program and Briefy's home, with every task's checkout in it: commit or merge work you
+want first. [The guide](docs/guide.md#uninstall) covers `briefy lid off`, the browser helper and moved folders.
+
 ## How it works
 
 <img alt="The Briefy cockpit 64 seconds into the filmed run: two workers in the sidebar, the chat with the plan, its three tasks and the first finished task, and the board with three tasks under Working" src="docs/readme/cockpit.svg" width="880">

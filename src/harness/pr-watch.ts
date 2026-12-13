@@ -136,18 +136,6 @@ const rememberRead = (d: PrWatchDeps, pr: PrRow, view: Result<PrView, string>): 
 const sayPrState = (d: PrWatchDeps, pr: PrRow, patch: PrPatch, line: string): boolean =>
   rowSaved(d.bus, pr.workId, savePrState(d, pr, patch, line));
 
-/** **A goal whose tasks went out as their own PRs is merged with the last of them** (2026-09-25, one PR per task):
- *  GitHub merged every one, so the record is this file's, as a goal PR's merge is (`landed`). `into`: the base they went
- *  into, '' where none is kept. */
-export const mergedApart = (d: { readonly store: PrWatchDeps['store']; readonly bus: PrWatchDeps['bus'] }, goalId: string, branch: string, into = ''): void => {
-  const row = d.store.goal(goalId);
-  if (!row.ok || row.value === null || row.value.state === 'merged') return;
-  rowSaved(d.bus, goalId, d.store.writeRowEvent(
-    { kind: 'goal', id: goalId, expectedState: row.value.state, patch: { state: 'merged', fromStates: ['planning', 'awaiting', 'running', 'done', 'failed', 'dropped'] } },
-    { type: 'goal.merged', goalId, branch, ...(into === '' ? {} : { into }), repo: row.value.repo ?? '', at: Date.now() }, d.bus.inject,
-  ));
-};
-
 /** A goal's task merges with a merge commit, never squashed (2026-09-25, one PR per task): the next task's branch
  *  was cut from the goal branch and carries this task's own commits, so a squash would show them again in its PR. */
 const wayOf = (d: PrWatchDeps, pr: PrRow): 'merge' | 'squash' => {

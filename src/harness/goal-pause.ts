@@ -32,7 +32,7 @@ import { heldLine } from '../core/limits.js';
 import { err, ok, type Result } from '../core/result.js';
 import { waitFor } from '../core/wait.js';
 import { isStartingRow, WITH_GOAL } from '../core/words.js';
-import { taskRows, type GoalRow, type Store, type TaskRow } from '../memory/store.js';
+import { WORK_OVER, taskRows, type GoalRow, type Store, type TaskRow } from '../memory/store.js';
 import type { TaskControls } from '../tools/types.js';
 import { says } from './goal-waits.js';
 import { TERMINAL } from './landing.js';
@@ -194,7 +194,6 @@ export type OwnerPauseOptions = {
 };
 
 /** A goal over: nothing of it is left to pause or to stop. */
-export const GOAL_OVER: ReadonlySet<string> = new Set(['done', 'failed', 'dropped', 'merged']);
 
 /** What a task its goal's pause stopped says it was paused with. */
 const withGoal = (goalId: string): string => `${WITH_GOAL} ${goalId}`;
@@ -227,7 +226,7 @@ export const pendingPlans = (): {
 };
 
 const pausable = (goal: Pick<GoalRow, 'state' | 'summary' | 'line'>, goalId: string): Result<null, string> => {
-  if (GOAL_OVER.has(goal.state)) return err(`${workNamed(goalId, goal.line)} is already ${goal.state}; nothing to pause`);
+  if (WORK_OVER.has(goal.state)) return err(`${workNamed(goalId, goal.line)} is already ${goal.state}; nothing to pause`);
   if (pausedByOwner(goal)) return err(`${workNamed(goalId, goal.line)} is already paused — /resume ${goalId} to carry it on`);
   return ok(null);
 };
@@ -292,7 +291,7 @@ export const createOwnerPause = (o: OwnerPauseOptions): OwnerPause => {
 export const killGoal = (o: Pick<OwnerPauseOptions, 'bus' | 'rowOf' | 'rowsOf'> & { readonly store: Pick<Store, 'updateGoal' | 'tasks'>; readonly tasks: { readonly kill: (taskId: string) => Result<string, string> }; readonly stateOf: (row: TaskRow) => string }, goalId: string): Result<string, string> => {
   const g = o.rowOf(goalId);
   if (g === null) return err(`no goal ${goalId}`);
-  if (GOAL_OVER.has(g.state)) return err(`${workNamed(goalId, g.line)} is already ${g.state}; nothing to stop`);
+  if (WORK_OVER.has(g.state)) return err(`${workNamed(goalId, g.line)} is already ${g.state}; nothing to stop`);
   const asks = new Set([answerLine('investigate', goalId), answerLine('review', goalId)]);
   const live = [...o.rowsOf(goalId), ...taskRows(o.store).filter((r) => asks.has(r.brief))].filter((r) => !TERMINAL.has(o.stateOf(r)));
   const stopped = live.map((r) => o.tasks.kill(r.id)).filter((r) => r.ok).length;

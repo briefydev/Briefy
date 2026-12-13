@@ -8,6 +8,7 @@ import { tempDir } from '../workers/fixture.js';
 import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { keeperFiles } from '../workers/keeper-identity.js';
+import { scratchKey } from '../workers/scratch.js';
 
 /** A day and a second after now: read once the folders are made, so each of them is older than the day. */
 const dayOn = (): number => Date.now() + 86_400_000 + 1000;
@@ -106,5 +107,18 @@ describe('behind the boot', () => {
     // A copy of a file the chat changed (task row 99): a week on, nobody undoes that change.
     expect(lines.some((l) => l.includes('the copies of 1 file the chat changed'))).toBe(true);
     expect(readdirSync(join(home, 'edits'))).toEqual([]);
+  });
+
+  // Wave 5: a crash while a room holder lived kept all of `tmp` (`clearRunFiles`), and a worker's scratch with it.
+  it('removes a worker’s scratch no task’s checkout holds, once made before this life, and keeps a live task’s', async () => {
+    const home = await tempDir(), store = freshStore();
+    const live = join(home, 'checkouts', 'live'), kept = scratchKey(live), spent = scratchKey(join(home, 'checkouts', 'gone'));
+    filedTask({ store }, 'still at work', { state: 'running', worktree: live });
+    for (const key of [kept, spent]) mkdirSync(join(home, 'tmp', key, 's'), { recursive: true });
+    try {
+      expect(await afterBoot({ store, home, tmp: home, now: Date.now() - 1000 })).toEqual([]);
+      expect(await afterBoot({ store, home, tmp: home, now: dayOn() })).toEqual([`boot: removed 1 worker scratch folder no task holds (${spent})`]);
+      expect(readdirSync(join(home, 'tmp'))).toEqual([kept]);
+    } finally { store.close(); }
   });
 });

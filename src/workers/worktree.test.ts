@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { bentCheckout, decoyGit, diskClones, gitSync as git, NO_RULES, refStoreOf, tempDir, tempRepo } from './fixture.js';
 import { heldNames } from './branch-names.js';
+import { seedStore } from '../memory/fixture.js';
 import { pinFromRepo, pinnedGitdir } from './daemon-git.js';
 import { createWorktree, ensureCommitIdentity, gitDirsOf, gitIn, gitWritableOf, inGitTurn, pruneWorktreeRoots, rebaseWorktree, removeWorktree, renameBranch, uncommittedWork, type Worktree } from './worktree.js';
 import { bornWithConsent, ensureBorn } from './born.js';
@@ -76,14 +77,32 @@ describe('worktree', () => {
     expect(git(dir, ['branch', '--list', `${branch}*`]).trim()).toBe('');
   });
 
-  it('never cuts a new branch under a name a row holds, though git has no such branch any more', async () => {
+  it('never cuts a new branch under a name a row holds, though git has no such branch any more — until that row is over', async () => {
     const repo = await tempRepo();
-    heldNames(repo, ['feat/held', '', null]);
-    const fresh = await createWorktree(repo, 'feat/held', NO_RULES, { fresh: true });
-    expect(fresh.ok ? fresh.value.branch : fresh.error.message).toBe('feat/held-2');
+    const store = seedStore([]);
+    const row = (line: string, patch: { readonly branch: string; readonly state: string }): void => {
+      const id = store.addTask(line, 'implement');
+      expect(id.ok && store.updateTask(id.value, patch).ok).toBe(true);
+    };
+    row('held', { branch: 'feat/held', state: 'failed' });
+    row('merged', { branch: 'feat/merged', state: 'merged' });
+    row('pushed', { branch: 'feat/pushed', state: 'dropped' });
+    git(repo, ['update-ref', 'refs/remotes/origin/feat/pushed', 'HEAD']);
+    const goal = store.addGoal('ship it');
+    expect(goal.ok && store.updateGoal(goal.value, { branch: 'feat/ship-it' }).ok).toBe(true);
+    await heldNames(repo, store);
+    const cut = async (want: string): Promise<string> => {
+      const w = await createWorktree(repo, want, NO_RULES, { fresh: true });
+      return w.ok ? w.value.branch : w.error.message;
+    };
+    // A failed task may resume onto its name, a goal is at work, and a dropped one's name is still a branch on origin.
+    expect([await cut('feat/held'), await cut('feat/ship-it'), await cut('feat/pushed')]).toEqual(['feat/held-2', 'feat/ship-it-2', 'feat/pushed-2']);
+    // Merged, its branch gone here and there: filed again it gets the plain name, and a second filed beside it does not.
+    expect([await cut('feat/merged'), await cut('feat/merged')]).toEqual(['feat/merged', 'feat/merged-2']);
     // The task whose name it is takes it up again.
     const own = await createWorktree(repo, 'feat/held', NO_RULES);
     expect(own.ok ? own.value.branch : own.error.message).toBe('feat/held');
+    store.close();
   });
 
   it('takes back a checkout whose files could not be written, with the branch cut for it', async () => {

@@ -18,7 +18,7 @@ import { asMode } from '../core/intent.js';
 import { ok, type Result } from '../core/result.js';
 import { isObject } from '../core/schema.js';
 import { parseWorkerOutput } from '../workers/report.js';
-import { taskIn, taskRows, type Store, type TaskRow } from '../memory/store.js';
+import { WORK_OVER, taskIn, taskRows, type Store, type TaskRow } from '../memory/store.js';
 import { REVIEW_UNREAD, reviewRan } from './reviewed.js';
 import { blockingIn, mustFixLine } from './severity.js';
 import { shortReview } from './review-session.js';
@@ -83,7 +83,6 @@ export const supersededKept = (had: readonly Finding[], found: readonly Finding[
 };
 
 /** A row that has stopped. A review not on one of these has not answered yet. */
-const OVER: ReadonlySet<string> = new Set(['done', 'merged', 'failed', 'dropped']);
 /** A fix whose commits a review on record must cover: one that finished, never one still at work or given up. */
 const FINISHED: ReadonlySet<string> = new Set(['done', 'merged']);
 
@@ -106,7 +105,7 @@ const answered = (r: TaskRow): boolean => {
 const reviewedAlready = (row: TaskRow, all: readonly TaskRow[], id: string): boolean => (row.reviewFindings ?? '') !== '' || all.some((r) => r.reviewOf === id && r.report !== null && answered(r));
 
 /** The review row still reading the task, never the fix a one-call review filed against the task itself. */
-export const runningReview = (all: readonly TaskRow[], id: string): TaskRow | undefined => all.find((r) => r.reviewOf === id && asMode(r.mode) === 'review' && !OVER.has(r.state));
+export const runningReview = (all: readonly TaskRow[], id: string): TaskRow | undefined => all.find((r) => r.reviewOf === id && asMode(r.mode) === 'review' && !WORK_OVER.has(r.state));
 
 /** A completed review on record, with no replacement review still reading the task or failed over its old findings. */
 export const reviewFinished = (store: Store, id: string): boolean => {

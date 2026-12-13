@@ -10,7 +10,7 @@ import { parsePlan, singlePlan, type Plan } from '../core/goal.js';
 import { asMode } from '../core/intent.js';
 import { err, ok, type Result } from '../core/result.js';
 import { log } from '../core/log.js';
-import { taskIn, taskRows, type GoalRow, type Store, type TaskRow } from '../memory/store.js';
+import { WORK_OVER, taskIn, taskRows, type GoalRow, type Store, type TaskRow } from '../memory/store.js';
 import { handoff } from '../workers/handoff.js';
 import { emptyCheckpoint, parseWorkerOutput } from '../workers/report.js';
 import { gitIn } from '../workers/worktree.js';
@@ -28,7 +28,6 @@ import { goalInputs, planWithInputs, type GoalInputs } from './goal-external-fil
 import { foundLines } from './findings.js';
 import type { Approved, PlanCard } from './plan-card.js';
 import type { Planner, PlanResult } from './planner.js';
-import { GOAL_OVER } from './goal-pause.js';
 import { windowShut } from './quota.js';
 import { rowSaved } from './row-news.js';
 
@@ -58,7 +57,7 @@ export const initialGoalPlan = async (o: Pick<GoalsOptions, 'repo' | 'planner' |
 export const discardGoalPlan = (store: Pick<Store, 'goals'>, goalId: string): boolean => {
   const rows = store.goals();
   const goal = rows.ok ? rows.value.find((g) => g.id === goalId) : undefined;
-  if (goal === undefined || !GOAL_OVER.has(goal.state)) return false;
+  if (goal === undefined || !WORK_OVER.has(goal.state)) return false;
   log(`goal ${goalId} is ${goal.state}: dropped late plan`);
   return true;
 };

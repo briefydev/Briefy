@@ -4,7 +4,8 @@
 // So once a merge has landed and its checkout is reclaimed, the tip is kept in Briefy's own ref — `refs/briefy/tasks/<id>`,
 // which `git branch` never lists and `git gc` keeps — and the branch goes. Those three read through the ref, and `^Z`
 // puts the branch back where the work can be merged again.
-import type { Result } from '../core/result.js';
+import type { Result } from '../core/result.js'; import { givesNameBack } from '../workers/branch-names.js';
+import { WORK_OVER } from '../memory/store.js';
 
 type Git = (repo: string, args: readonly string[]) => Promise<Result<string, string>>;
 
@@ -13,10 +14,10 @@ const asideRef = (id: string): string => `refs/briefy/${/^g\d+$/u.test(id) ? 'go
 
 const has = async (git: Git, repo: string, ref: string): Promise<boolean> => (await git(repo, ['show-ref', '--verify', '--quiet', ref])).ok;
 
-/** The tip kept, then the branch deleted — never the other way round, so the work is never out of reach. */
-const setAside = async (git: Git, repo: string, row: { readonly id: string; readonly branch: string }): Promise<void> => {
-  if ((await git(repo, ['update-ref', asideRef(row.id), `refs/heads/${row.branch}`])).ok) await git(repo, ['branch', '-D', row.branch]);
-};
+/** The tip kept, then the branch deleted — never the other way round, so the work is never out of reach. Whether both
+ *  were. `/drop` keeps it in `refs/briefy/dropped/<id>` instead (`drop-work.ts`), which nothing of Briefy's reads. */
+export const setAside = async (git: Git, repo: string, row: { readonly id: string; readonly branch: string }, ref: string = asideRef(row.id)): Promise<boolean> =>
+  (await git(repo, ['update-ref', ref, `refs/heads/${row.branch}`])).ok && (await git(repo, ['branch', '-D', row.branch])).ok;
 
 /** Out of your branch list once nothing can advance it again: a task merged with a commit of its own, its checkout
  *  reclaimed or never kept. */
@@ -25,10 +26,11 @@ export const setAsideMerged = async (git: Git, repo: string, row: { readonly id:
 };
 
 /** The ref a row's work is read through: its branch, or — set aside — Briefy's ref for it, `named` by the branch it
- *  was. Any row whose branch has left the list: a merged task, a goal's, a review's (`setAsideSpent`). */
+ *  was. Any row whose branch has left the list: a merged task, a goal's, a review's (`setAsideSpent`). A row that is over
+ *  is read through Briefy's ref wherever there is one: its name may be another task's branch now (`heldNames`). */
 export const readThrough = async (git: Git, row: { readonly id: string; readonly kind: string; readonly state: string; readonly branch: string; readonly repo?: string | null }): Promise<{ readonly branch: string; readonly named?: string }> => {
   const repo = row.repo ?? '';
-  const kept = repo === '' || (await has(git, repo, `refs/heads/${row.branch}`));
+  const kept = repo === '' || (!givesNameBack(row.state) && (await has(git, repo, `refs/heads/${row.branch}`)));
   return !kept && (await has(git, repo, asideRef(row.id))) ? { branch: asideRef(row.id), named: row.branch } : { branch: row.branch };
 };
 
@@ -36,11 +38,10 @@ export const readThrough = async (git: Git, row: { readonly id: string; readonly
 type Spent = { readonly id: string; readonly kind: 'task' | 'goal'; readonly state: string; readonly mode?: string; readonly branch: string | null; readonly worktree: string | null; /** The branch its work lands on, where the row says one: a branch of yours, never set aside. */ readonly landsOn?: string | null };
 /** The modes that only read: a review, a plan, a goal's judge. Their branch never carries work of yours. */
 const READS: ReadonlySet<string> = new Set(['review', 'investigate']);
-const OVER: ReadonlySet<string> = new Set(['done', 'failed', 'dropped', 'merged']);
 /** Nothing can advance its branch again: its checkout is given back, and it is merged — a task, a goal's task, a goal —
  *  or it is a task that only read and is over. Work that is unmerged and yours (a stopped task with commits, a dropped goal) is not. */
 const spent = (r: Spent): boolean =>
-  (r.worktree === null || r.worktree === '') && (r.state === 'merged' || (r.kind === 'task' && READS.has(r.mode ?? '') && OVER.has(r.state)));
+  (r.worktree === null || r.worktree === '') && (r.state === 'merged' || (r.kind === 'task' && READS.has(r.mode ?? '') && WORK_OVER.has(r.state)));
 
 /** **A branch stays in your list only while it carries work that is nowhere else** (the first-run walk, 2026-11-28).
  *  Task row 107 took a merged task's branch out of `git branch`; a review's, a plan's, a goal's tasks' and the merged
@@ -57,8 +58,7 @@ export const setAsideSpent = async (git: Git, repo: string, rows: readonly Spent
   for (const row of rows.filter(over)) {
     const branch = row.branch ?? '';
     if (branch === '' || live.has(branch) || !(await has(git, repo, `refs/heads/${branch}`))) continue;
-    await setAside(git, repo, { id: row.id, branch });
-    if (!(await has(git, repo, `refs/heads/${branch}`))) gone += 1;
+    if (await setAside(git, repo, { id: row.id, branch })) gone += 1;
   }
   return gone;
 };

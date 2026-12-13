@@ -26,7 +26,7 @@ import { DECLARATION, vouchingFor } from './checks.js'; import { noChecks } from
 import type { DispositionOptions, Verdict } from './disposition.js';
 import type { Profile } from './modes.js';
 import { FIX_MARKER } from './integrate.js';
-import { mergedApart } from './pr-watch.js';
+import { markMerged } from './landed.js'; import { rowSaved } from './row-news.js';
 import { dialStill } from './merge-wait.js';
 import { onPublished, REPO_WAIT, withoutRepoWait } from './goal-publish.js';
 import { heldInShadow } from './shadow.js';
@@ -142,7 +142,8 @@ const apartInto = (store: Store, goalId: string): string => {
 /** The goal's word once its tasks went out apart: merged with the last of them, or which PRs it waits on. */
 const settleApart = (o: Pick<GoalDeps, 'store' | 'bus'>, row: GoalRow, out: NonNullable<ReturnType<typeof apart>>): void => {
   if (out.merged) {
-    mergedApart(o, row.id, row.branch ?? '', apartInto(o.store, row.id));
+    // GitHub merged every one, so the record is ours, as a goal PR's merge is (`landed.ts markMerged`).
+    rowSaved(o.bus, row.id, markMerged(o, { id: row.id, kind: 'goal', branch: row.branch ?? '' }, { files: [], auto: false, sha: '', into: apartInto(o.store, row.id) }));
     return;
   }
   holdGoal(o, row, `its tasks went out as their own PRs (${out.numbers.map((n) => `#${String(n)}`).join(' ')}) — the goal is merged as they are`);

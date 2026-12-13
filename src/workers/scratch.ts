@@ -64,7 +64,7 @@ export const scratchEnv = (scratch?: string, goalFiles?: string, cache?: string)
 });
 
 /** With lease scratch, hide the daemon's temp files too: read-only host sockets still accept connections. */
-export const inheritedTemp = (scratch?: string): { readonly own: readonly string[]; readonly hidden: readonly string[] } =>
+const inheritedTemp = (scratch?: string): { readonly own: readonly string[]; readonly hidden: readonly string[] } =>
   scratch === undefined ? { own: [tmpdir()], hidden: [] } : { own: [], hidden: [tmpdir()] };
 
 /** **The temp places a jail writes**: the lease's or the process's own, and the package managers' home folders — or, for
@@ -80,14 +80,22 @@ export type Scratches = { readonly for: (checkout: string) => string; readonly d
 
 type Where = { readonly root?: string | undefined; readonly env?: NodeJS.ProcessEnv; readonly home?: string };
 
+/** A checkout's scratch folder's name under Briefy's home: stable across daemon restarts too — a resident keeper may still
+ *  hold this checkout and its jail — so a boot knows which of them a row still names (`earlier-life.ts afterBoot`). */
+export const scratchKey = (checkout: string, chars: number = KEY_CHARS): string => createHash('sha256').update(checkout).digest('hex').slice(0, chars);
+
+/** A checkout's scratch taken off the disk, whoever made it — this daemon's pool or one that crashed (`drop-work.ts`). */
+export const dropScratch = async (checkout: string): Promise<void> => {
+  const at = attempt(() => scratchOf(checkout));
+  if (at.ok) await rm(at.value.dir, { recursive: true, force: true });
+};
+
 /** Where a checkout's scratch goes, refused before anything is made when a socket in it would not fit. `leased` when it
  *  lies in a lease's own scratch, the host's folder to keep private. */
 export const scratchOf = (checkout: string, o: Where = {}): { readonly dir: string; readonly leased: boolean } => {
   const lease = o.root === undefined ? socketScratch(o.env) : undefined;
   const root = realBeside(o.root ?? lease ?? join(o.home ?? paths.home, 'tmp'));
-  // Stable across daemon restarts too: a resident keeper may still hold this checkout and its jail.
-  const key = createHash('sha256').update(checkout).digest('hex').slice(0, lease === undefined ? KEY_CHARS : LEASED_KEY_CHARS);
-  const dir = join(root, key);
+  const dir = join(root, scratchKey(checkout, lease === undefined ? KEY_CHARS : LEASED_KEY_CHARS));
   const long = socketTooLong(join(dir, 's'.repeat(SOCKET_ROOM)));
   if (long !== '') throw new Error(`worker scratch: ${long}`);
   return { dir, leased: lease !== undefined };

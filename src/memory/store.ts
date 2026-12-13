@@ -67,6 +67,9 @@ export type Store = ReturnType<typeof taskTransactions> & UsageAccess & TaskRetr
     readonly checkpointHere: (yes: boolean) => void;
   };
 
+/** The states work ends in: no worker moves a row in one of them again. */
+export const WORK_OVER: ReadonlySet<string> = new Set(['done', 'merged', 'failed', 'dropped']);
+
 /** Every task row, or none — the unwrap `store.tasks()` needs wherever a reader has no error to report and a
  *  database that will not answer is simply an empty board. Written here once because two callers four files
  *  apart had it identically and jscpd is a gate (R7). */
