@@ -49,11 +49,14 @@ describe('a key given while the daemon runs', () => {
       expect(onKey().length).toBeGreaterThan(0);
       // Beside the installed CLIs a key moves the chat only where your own word puts it (`front-refit.ts exactFit`).
       const picked = onKey()[0] ?? '';
-      expect((await b.front.select(picked)).ok).toBe(true);
-      expect(b.front.candidate).toBe(picked);
       // Tasks follow the chat onto your key — never before it (task row 125: a key takes no work by itself) — on the vendor's
       // own CLI there first, then Briefy's light worker on the same key (task row 126).
-      expect(b.assign?.rank(task).map((p) => p.adapter)).toEqual([FIRST.cli, FIRST.worker]);
+      const onIt = (): void => {
+        expect(b.front.candidate).toBe(picked);
+        expect(b.assign?.rank(task).map((p) => p.adapter)).toEqual([FIRST.cli, FIRST.worker]);
+      };
+      expect((await b.front.select(picked)).ok).toBe(true);
+      onIt();
 
       // Switched off, its rows and its worker go at once; with no CLI of that vendor here the chat stays, and its next
       // turn says so. Switched on, both are back, the chat still on your pick.
@@ -63,8 +66,7 @@ describe('a key given while the daemon runs', () => {
       off = [];
       keysChanged();
       expect(onKey()).toContain(picked);
-      expect(b.front.candidate).toBe(picked);
-      expect(b.assign?.rank(task).map((p) => p.adapter)).toEqual([FIRST.cli, FIRST.worker]);
+      onIt();
     } finally {
       await b.stop();
     }

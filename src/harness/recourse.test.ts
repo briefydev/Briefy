@@ -30,6 +30,9 @@ const REPORT: Report = { kind: 'report', summary: 'done: the sum test passes', c
 const refusedBy = (evidence: string): Verification => ({ passed: false, checks: [{ name: 'committed', ok: true, evidence: 'clean' }, { name: 'test', ok: false, evidence }] });
 
 const fresh = (): Refusals => ({ retries: 0, refused: '' });
+/** What follows `report` refused on its `committed` check alone, with `evidence`. */
+const afterUncommitted = (deps: Parameters<typeof afterRefusal>[0], report: Report, evidence: string): ReturnType<typeof afterRefusal> =>
+  afterRefusal(deps, TASK, { v: { passed: false, checks: [{ name: 'committed', ok: false, evidence }] }, report }, fresh());
 /** The main watch's gate a red already on the base is filed as a heal past (`main-watch.ts healHeld`): full-auto, in a
  *  repo that publishes. */
 const HEALING = { dial: (): Profile => 'full-auto', publishes: (): Promise<boolean> => Promise.resolve(true) };
@@ -62,10 +65,7 @@ describe('what the judge’s word does to the task', () => {
     h.store.ensureTask('1', 'Hello', 'implement');
     const { judge, asked } = judgeSaying({ recourse: { kind: 'accept', why: 'must not reach the judge' } });
     const report = { ...REPORT, changes: [], summary };
-    const next = await afterRefusal({ ...h, judge }, TASK, {
-      v: { passed: false, checks: [{ name: 'committed', ok: false, evidence }] },
-      report,
-    }, fresh());
+    const next = await afterUncommitted({ ...h, judge }, report, evidence);
     expect(next).toEqual({ outcome: ok(report) });
     expect(asked.recourse).toEqual([]);
     expect(h.seen.flatMap((e) => (e.type === 'task.alert' ? [e.detail] : []))).toEqual([note]);
@@ -79,10 +79,7 @@ describe('what the judge’s word does to the task', () => {
   ] as const)('keeps ordinary refusal for %s / %j / %s', async (summary, changes, evidence) => {
     const h = bootHarness();
     const { judge, asked } = judgeSaying({ recourse: { kind: 'kill', why: 'the refusal stands' } });
-    const next = await afterRefusal({ ...h, judge }, TASK, {
-      v: { passed: false, checks: [{ name: 'committed', ok: false, evidence }] },
-      report: { ...REPORT, changes: [...changes], summary },
-    }, fresh());
+    const next = await afterUncommitted({ ...h, judge }, { ...REPORT, changes: [...changes], summary }, evidence);
     expect(next).toEqual({ outcome: err(`verifier: committed failed — the refusal stands — it said last: ${evidence}`) });
     expect(asked.recourse).toHaveLength(1);
   });

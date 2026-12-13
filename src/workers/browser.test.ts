@@ -5,7 +5,7 @@ import { readdir } from 'node:fs/promises';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createBus } from '../core/events.js';
 import { briefLine, compileIntent, type Mode } from '../core/intent.js';
-import { createFlows } from '../drive/flows.js';
+import { seedOn } from './browser-fixture.js';
 import { machineGate } from '../harness/gate-fixture.js';
 import { fakeSession, servePage, tempDir } from './fixture.js';
 import { browserInstalled, installerOf, openBrowserSession } from './browser.js';
@@ -96,7 +96,7 @@ describe('one browser per task, held by the pool', () => {
     const browsers = createBrowsers({
       ...installedBrowser, open,
       taskOf: (id) => id === '7' ? { brief: 'a real task', mode: 'implement' } : null,
-      seed: { profile: () => 'manual', memory: () => [], flows: createFlows(), looks: null, sites: null, workflows: null, spent: () => 0, log: () => undefined },
+      seed: seedOn(),
     });
     const access = browsers.accessFor(() => 'pr-7', { onPermission: () => Promise.resolve('allow'), onAsk: () => Promise.resolve('') });
     try {
@@ -127,7 +127,7 @@ describe('one browser per task, held by the pool', () => {
     const open = vi.fn(() => Promise.resolve(ok(fakeSession().session)));
     const browsers = createBrowsers({
       ...installedBrowser, open, taskOf: () => ({ brief: 'inspect the page', mode: 'browse' }),
-      seed: { profile: () => 'full-auto', memory: () => [], flows: createFlows(), looks: null, sites: null, workflows: null, spent: () => 0, log: () => undefined },
+      seed: seedOn('full-auto'),
     });
     let taskId: string | null = 'paired';
     const access = browsers.accessFor(() => taskId, { onPermission: () => Promise.resolve('allow'), onAsk: () => Promise.resolve('') });
@@ -157,7 +157,7 @@ describe('one browser per task, held by the pool', () => {
     const browsers = createBrowsers({
       ...installedBrowser,
       taskOf: () => ({ brief: 'inspect https://app.example', mode: 'browse' }),
-      seed: { profile: () => 'full-auto', memory: () => [], flows: createFlows(), looks: null, sites: null, workflows: null, spent: () => 0, log: () => undefined },
+      seed: seedOn('full-auto'),
     });
     try {
       const access = browsers.accessFor(() => '7', { onPermission: () => Promise.resolve('allow'), onAsk: () => Promise.resolve('') });
@@ -251,7 +251,7 @@ describe('one browser per task, held by the pool', () => {
       ...installedBrowser,
       taskOf: () => ({ brief: 'delete the repository at https://github.com/x/y', mode: 'browse' }),
       open: () => Promise.resolve(ok(session)),
-      seed: { profile: () => profile, memory: () => [], flows: createFlows(), looks: null, sites: null, workflows: null, spent: () => 0, log: () => undefined },
+      seed: seedOn(profile),
     });
     const access = browsers.accessFor(() => '7', { onPermission: (req) => machine.ask(repo, { workerId: 'w', taskId: '7', mode: 'browse' }, req), onAsk: () => Promise.resolve('') });
     const refused = await runBrowserAction(access, { action: 'click', selector: '#del' });

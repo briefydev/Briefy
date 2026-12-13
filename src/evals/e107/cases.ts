@@ -17,7 +17,7 @@ import { sleep } from '../../core/time.js';
 import { eyeDir, installEye } from '../../browser/eye-install.js';
 import { eyeSaid } from '../../browser/eye-said.js';
 import type { Asked } from '../../browser/protocol.js';
-import { openStore } from '../../memory/store.js';
+import { openStore, type Store } from '../../memory/store.js';
 import type { Backend } from '../../browser/backend.js';
 import { attachWorker, goalRig, outOf, type Eyes } from '../browser-stand.js';
 import { evaluate, type Chrome } from '../browser-fixture.js';
@@ -130,82 +130,82 @@ const realPress = async (s: Eyes, chrome: Chrome, f: Fixture): Promise<Case> => 
   ]);
 };
 
+/** A case on the nameless page, with a fresh store for its looks — held where no store opens. */
+const onNameless = (f: Fixture, run: (url: string, looks: Store) => Promise<Case>): Promise<Case> => {
+  const store = openStore(':memory:');
+  return store.ok ? run(`${f.origin}/nameless`, store.value) : Promise.resolve(held([['a store for the looks', false]]));
+};
+
 /** Row 4 · the look, rare · early · once. One nameless icon: one look, small, started before the planner
  *  answered — and never paid again, in this process or the next one on the same store. */
-const theLook = async (s: Eyes, f: Fixture): Promise<Case> => {
-  const url = `${f.origin}/nameless`;
-  const store = openStore(':memory:');
-  if (!store.ok) return held([['a store for the looks', false]]);
-  let captureAt = 0;
-  let plannedAt = 0;
-  let answeredAt = 0;
-  const timed: Eyes = {
-    link: () => {
-      const link: Backend = s.link();
-      return {
-        onFact: link.onFact,
-        ask: (c, o) => {
-          if (c.type === 'capture' && captureAt === 0) captureAt = Date.now();
-          return link.ask(c, o);
-        },
-      };
-    },
-  };
-  const first = goalRig(timed, {
-    looks: store.value,
-    look: async () => {
-      await sleep(LOOK_MS);
-      answeredAt = Date.now();
-      return 'export';
-    },
-    plan: (p) => {
-      plannedAt = Date.now();
-      return { steps: [{ step: 'click', ref: byWords(p, ['button']) }, { step: 'wait', signal: 'idle' }] };
-    },
-  });
-  await first.goals.do('export the report', url);
-  const clip = first.calls.flatMap((c: Asked) => (c.type === 'capture' ? (c.clips ?? []) : []))[0] ?? { w: 0, h: 0 };
-  const tokens = Math.ceil(clip.w / TOKEN_PX) * Math.ceil(clip.h / TOKEN_PX);
+const theLook = (s: Eyes, f: Fixture): Promise<Case> => onNameless(f, async (url, looks) => {
+    let captureAt = 0;
+    let plannedAt = 0;
+    let answeredAt = 0;
+    const timed: Eyes = {
+      link: () => {
+        const link: Backend = s.link();
+        return {
+          onFact: link.onFact,
+          ask: (c, o) => {
+            if (c.type === 'capture' && captureAt === 0) captureAt = Date.now();
+            return link.ask(c, o);
+          },
+        };
+      },
+    };
+    const first = goalRig(timed, {
+      looks,
+      look: async () => {
+        await sleep(LOOK_MS);
+        answeredAt = Date.now();
+        return 'export';
+      },
+      plan: (p) => {
+        plannedAt = Date.now();
+        return { steps: [{ step: 'click', ref: byWords(p, ['button']) }, { step: 'wait', signal: 'idle' }] };
+      },
+    });
+    await first.goals.do('export the report', url);
+    const clip = first.calls.flatMap((c: Asked) => (c.type === 'capture' ? (c.clips ?? []) : []))[0] ?? { w: 0, h: 0 };
+    const tokens = Math.ceil(clip.w / TOKEN_PX) * Math.ceil(clip.h / TOKEN_PX);
 
-  const second = goalRig(s, { looks: store.value, look: () => 'export', plan: (p) => ({ steps: [{ step: 'click', ref: byWords(p, ['export']) }, { step: 'wait', signal: 'idle' }] }) });
-  await second.goals.do('export the report again', url);
-  const kept = store.value.looksOf(new URL(url).origin);
-  return held([
-    [`the first goal looked once: ${String(first.looked.length)}`, first.looked.length === ONE],
-    [`at a crop of ${String(clip.w)}×${String(clip.h)} — ${String(tokens)} image tokens`, all([tokens > 0, tokens <= MAX_IMAGE_TOKENS, clip.w <= EYE.cropPx, clip.h <= EYE.cropPx])],
-    [`started before the planner answered: capture ${String(captureAt - plannedAt)} ms against the plan, the look landed ${String(answeredAt - plannedAt)} ms after it`, all([captureAt > 0, plannedAt > 0, captureAt <= plannedAt, answeredAt > plannedAt])],
-    [`the second goal looked none: ${String(second.looked.length)}`, second.looked.length === 0],
-    [`and the name is kept for every later visit: ${kept.ok ? kept.value.map((k) => `${k.name} · ${k.source}`).join(' · ') : kept.error.message}`, kept.ok && kept.value.length === ONE && kept.value[0]?.name === 'export'],
-  ]);
-};
+    const second = goalRig(s, { looks, look: () => 'export', plan: (p) => ({ steps: [{ step: 'click', ref: byWords(p, ['export']) }, { step: 'wait', signal: 'idle' }] }) });
+    await second.goals.do('export the report again', url);
+    const kept = looks.looksOf(new URL(url).origin);
+    return held([
+      [`the first goal looked once: ${String(first.looked.length)}`, first.looked.length === ONE],
+      [`at a crop of ${String(clip.w)}×${String(clip.h)} — ${String(tokens)} image tokens`, all([tokens > 0, tokens <= MAX_IMAGE_TOKENS, clip.w <= EYE.cropPx, clip.h <= EYE.cropPx])],
+      [`started before the planner answered: capture ${String(captureAt - plannedAt)} ms against the plan, the look landed ${String(answeredAt - plannedAt)} ms after it`, all([captureAt > 0, plannedAt > 0, captureAt <= plannedAt, answeredAt > plannedAt])],
+      [`the second goal looked none: ${String(second.looked.length)}`, second.looked.length === 0],
+      [`and the name is kept for every later visit: ${kept.ok ? kept.value.map((k) => `${k.name} · ${k.source}`).join(' · ') : kept.error.message}`, kept.ok && kept.value.length === ONE && kept.value[0]?.name === 'export'],
+    ]);
+});
 
 /** Row 5 · the `/eye` door. The look is the worker's own, so a goal pays one cloud look; and the door itself:
  *  nothing is downloaded without the card, nothing is kept that does not match its checksum, and `/eye off`
  *  leaves nothing behind. */
-const eyeDoor = async (s: Eyes, f: Fixture): Promise<Case> => {
-  const url = `${f.origin}/nameless`;
-  const store = openStore(':memory:');
-  if (!store.ok) return held([['a store for the looks', false]]);
-  const plan = (p: string): unknown => ({ steps: [{ step: 'click', ref: byWords(p, ['button']) }, { step: 'wait', signal: 'idle' }] });
-  const off = goalRig(s, { looks: store.value, look: () => 'cloud', plan });
-  await off.goals.do('export the report', url);
+const eyeDoor = (s: Eyes, f: Fixture): Promise<Case> => onNameless(f, async (url, looks) => {
+    const plan = (p: string): unknown => ({ steps: [{ step: 'click', ref: byWords(p, ['button']) }, { step: 'wait', signal: 'idle' }] });
+    const off = goalRig(s, { looks, look: () => 'cloud', plan });
+    await off.goals.do('export the report', url);
 
-  let cfg: Config = { ...DEFAULT_CONFIG, eye: { local: true } };
-  const deps = { config: () => cfg, save: (patch: Partial<Config>) => { cfg = { ...cfg, ...patch }; return Promise.resolve(); }, ask: () => Promise.resolve('no') };
-  mkdirSync(join(eyeDir(), 'llama'), { recursive: true });
-  writeFileSync(join(eyeDir(), 'model.gguf'), 'not a model');
-  const said = await eyeSaid(['off'], deps);
-  const gone = !existsSync(eyeDir());
-  const refused = await eyeSaid(['on'], deps);
-  const bad = await installEye(() => Promise.resolve(err('nobody asked for this')));
-  rmSync(eyeDir(), { recursive: true, force: true });
-  return held([
-    [`a goal pays one cloud look: ${String(off.looked.length)}`, off.looked.length === ONE],
-    [`/eye off leaves nothing under the home: ${said}`, all([gone, !cfg.eye.local])],
-    [`and nothing is downloaded without the card: ${refused}`, all([refused.includes('nothing was downloaded'), !existsSync(join(eyeDir(), 'model.gguf'))])],
-    [`a file that does not match its checksum is not kept: ${bad.ok ? 'it was' : bad.error.split('—')[0] ?? ''}`, !bad.ok],
-  ]);
-};
+    let cfg: Config = { ...DEFAULT_CONFIG, eye: { local: true } };
+    const deps = { config: () => cfg, save: (patch: Partial<Config>) => { cfg = { ...cfg, ...patch }; return Promise.resolve(); }, ask: () => Promise.resolve('no') };
+    mkdirSync(join(eyeDir(), 'llama'), { recursive: true });
+    writeFileSync(join(eyeDir(), 'model.gguf'), 'not a model');
+    const said = await eyeSaid(['off'], deps);
+    const gone = !existsSync(eyeDir());
+    const refused = await eyeSaid(['on'], deps);
+    const bad = await installEye(() => Promise.resolve(err('nobody asked for this')));
+    rmSync(eyeDir(), { recursive: true, force: true });
+    return held([
+      [`a goal pays one cloud look: ${String(off.looked.length)}`, off.looked.length === ONE],
+      [`/eye off leaves nothing under the home: ${said}`, all([gone, !cfg.eye.local])],
+      [`and nothing is downloaded without the card: ${refused}`, all([refused.includes('nothing was downloaded'), !existsSync(join(eyeDir(), 'model.gguf'))])],
+      [`a file that does not match its checksum is not kept: ${bad.ok ? 'it was' : bad.error.split('—')[0] ?? ''}`, !bad.ok],
+    ]);
+});
 
 export const e107Cases = (s: Eyes, chrome: Chrome, f: Fixture): readonly (readonly [string, () => Promise<Case>])[] => [
   ['e107-describing-tree', () => describing(s, chrome, f)],

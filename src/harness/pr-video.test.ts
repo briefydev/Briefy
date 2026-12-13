@@ -135,6 +135,12 @@ const walkFilm = (store: Store): Parameters<typeof filmed>[2] => async (w) => {
   }, { goal: `click ${seen.value} to add milk`, start: where, kind: 'do', mode: 'browse' });
 };
 
+/** The walk took one turn of the worker, and the film closed its session once — however the walk ended. */
+const oneTurnClosed = (r: ReturnType<typeof filmRig>): void => {
+  expect(r.calls.filter((c) => c === 'close')).toHaveLength(1);
+  expect(r.turn).toHaveBeenCalledTimes(1);
+};
+
 describe('a film borrows its existing worker session', () => {
   afterEach(() => vi.restoreAllMocks());
 
@@ -142,8 +148,7 @@ describe('a film borrows its existing worker session', () => {
     const r = filmRig({ capability });
     const walked = await r.run();
     expect(walked.ok && walked.value).toMatchObject({ done: true, why: '', reel: { marks: [{ said: 'click e1' }] } });
-    expect(r.calls.filter((c) => c === 'close')).toHaveLength(1);
-    expect(r.turn).toHaveBeenCalledTimes(1);
+    oneTurnClosed(r);
     expect(r.requests).toHaveLength(3);
     expect(r.requests[0]?.content).toContainEqual({ type: 'image', data: r.image, mimeType: 'image/png' });
     expect(replyText(r.requests[1])).toContain('Goal: click Add to add milk');
@@ -206,8 +211,7 @@ describe('a film borrows its existing worker session', () => {
     });
     expect(await r.run()).toEqual(err(how === 'disconnect' ? 'the worker disconnected' : 'the walk took over 90 s'));
     expect(r.drive.pending().isError).toBe(true);
-    expect(r.calls.filter((c) => c === 'close')).toHaveLength(1);
-    expect(r.turn).toHaveBeenCalledTimes(1);
+    oneTurnClosed(r);
   });
 });
 

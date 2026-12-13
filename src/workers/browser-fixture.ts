@@ -8,6 +8,8 @@ import { fakeSession, tempDir } from './fixture.js';
 import { workerDrive } from '../drive/worker.js';
 import { NO_CLOCK } from '../drive/clock.js';
 import type { BrowserAccess } from './browser-tool.js';
+import type { GoalSeed } from './browsers.js';
+import { createFlows } from '../drive/flows.js';
 
 /** A completed fixture goal preserves either the worker's answer or its refusal. */
 export const goalResultFixture = (seen: Result<string, string>): Awaited<ReturnType<Goals['do']>> =>
@@ -43,3 +45,6 @@ export const eyeDriveFixture = (png: string): BrowserAccess => {
     }),
   });
 };
+
+/** The goal seed of a browser host on `profile`'s dial: nothing remembered, looked at or spent, and flows of its own. */
+export const seedOn = (profile: ReturnType<GoalSeed['profile']> = 'manual'): GoalSeed => ({ profile: () => profile, memory: () => [], flows: createFlows(), looks: null, sites: null, workflows: null, spent: () => 0, log: () => undefined });

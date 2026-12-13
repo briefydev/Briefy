@@ -297,6 +297,9 @@ describe('a blocker stands only on its own confirmation', () => {
 });
 
 describe('review jobs on the existing worker path', () => {
+  /** The reviewer's one call on `job`, for a one-line change that `writer-cli:model-a` wrote. */
+  const reviewOneLine = (job: NonNullable<Parameters<typeof reviewInOneCall>[0]['job']>): ReturnType<typeof reviewInOneCall> =>
+    reviewInOneCall({ line: 'Review', diff: '+x', wrote: 'writer-cli:model-a', job });
   it('quick review returns findings and excludes the writer from a separate session', async () => {
     const r = reviewerHarness({ answer: ANSWER });
     const result = await reviewInOneCall({ line: 'Review the change', diff: '+a / 0', wrote: 'writer-cli:model-a', job: { ...r.job, from: 'task-7' } });
@@ -378,14 +381,14 @@ describe('review jobs on the existing worker path', () => {
         : announce({ store: r.h.store, bus: r.h.bus, curator: r.h.curator, repo: '/r' }, id, err(NO_REPORT), '');
       expect(saved).toEqual(ok(undefined));
     } } };
-    const result = await reviewInOneCall({ line: 'Review', diff: '+x', wrote: 'writer-cli:model-a', job });
+    const result = await reviewOneLine(job);
     expect(result).toEqual(cleared ? ok({ findings: [], by: 'review-cli:model-b' }) : err(why));
   });
 
   it('on accepts an empty verdict without an API ladder, but refuses malformed or self-reviewed answers', async () => {
     const run = (o: Parameters<typeof reviewerHarness>[0]) => {
       const r = reviewerHarness(o);
-      return { r, result: reviewInOneCall({ line: 'Review', diff: '+x', wrote: 'writer-cli:model-a', job: r.job }) };
+      return { r, result: reviewOneLine(r.job) };
     };
     const clean = run({ answer: '{"findings":[]}' });
     expect(await clean.result).toEqual(ok({ findings: [], by: 'review-cli:model-b' }));
@@ -449,7 +452,7 @@ describe('review jobs on the existing worker path', () => {
       r.h.store.updateTask(id, { adapter: 'review-cli', model: 'model-b', report: JSON.stringify({ kind: 'report', summary: 'repository reads were refused', confidence: 0, findings: [], notes: '{"findings":[]}' }) });
       reportDone(r.h, id);
     } } };
-    const result = await reviewInOneCall({ line: 'Review', diff: '+x', wrote: 'writer-cli:model-a', job });
+    const result = await reviewOneLine(job);
     expect(result).toEqual(err('the reviewer did not read the change — repository reads were refused · the reviewer reported no confidence in it'));
   });
 });

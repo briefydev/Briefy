@@ -8,9 +8,9 @@
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { Size } from '../../core/cell.js';
 import type { Plan } from '../../core/goal.js';
 import type { Stamped } from '../../core/events.js';
-import type { Size } from '../../core/cell.js';
 import type { Client as App } from '../../engine/loop.js';
 import type { FakeTerm } from '../../engine/fake.js';
 import { standListening } from '../daemon-fixture.js';

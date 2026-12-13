@@ -120,10 +120,10 @@ describe('the repo’s explicit CLI chat choice', () => {
     // No chat kept from before: nothing to ask keep or move about.
     vi.spyOn(providers, 'legacyCandidates').mockReturnValue([]);
   };
-  const choosing = (settings: ReturnType<typeof liveConfig>) => {
+  const choosing = (settings = liveConfig(DEFAULT_CONFIG, () => Promise.resolve())) => {
     const requests: ChatRequest[] = [];
     available(requests);
-    return { ...chat(settings, '/a'), requests };
+    return { ...chat(settings, '/a'), requests, settings };
   };
 
   it.each(['read', 'write'] as const)('refuses direct model and tool dispatch when request intake cannot %s', async (failure) => {
@@ -603,19 +603,18 @@ describe('the repo’s explicit CLI chat choice', () => {
   });
 
   it.each(['cursor:unbuilt', 'withdrawn'])('shows an empty state and recovers from an unavailable or withdrawn answer (%s)', async (answer) => {
-    const settings = liveConfig(DEFAULT_CONFIG, () => Promise.resolve());
-    const a = choosing(settings);
+    const a = choosing();
     const ask = vi.spyOn(a.h.asker, 'ask').mockResolvedValueOnce(answer).mockResolvedValue('Codex · installed CLI');
     expect(turnText(await a.front.run('why is the sky blue'))).toContain('No chat model named');
-    expect(settings.config().roles).toEqual({});
+    expect(a.settings.config().roles).toEqual({});
     expect(a.requests).toHaveLength(0);
     expect(turnText(await a.front.run('why is the sea blue'))).toBe('same bytes\n');
     expect(ask).toHaveBeenCalledTimes(2);
     expect(a.requests).toHaveLength(1);
     expect(a.front.candidate).toBe('codex-native-thread:cli');
-    expect(settings.config().roles).toEqual({ '/a': { front: 'codex-native-thread:cli' } });
+    expect(a.settings.config().roles).toEqual({ '/a': { front: 'codex-native-thread:cli' } });
     vi.mocked(providers.candidates).mockReturnValue([]);
-    const b = chat(settings, '/b');
+    const b = chat(a.settings, '/b');
     const bAsk = vi.spyOn(b.h.asker, 'ask');
     expect(turnText(await b.front.run('why are clouds white'))).toContain(NO_INSTALLED_CHAT);
     expect(bAsk).not.toHaveBeenCalled();
@@ -641,7 +640,7 @@ describe('the repo’s explicit CLI chat choice', () => {
   // Front-door E2: on 2026-10-27 ten ^C each stopped whichever waiting line had just begun. A stop names the turn the
   // person saw; one that already ended, or another that began since, is left alone.
   it('stops only the turn a stop names, never another', async () => {
-    const a = choosing(liveConfig(DEFAULT_CONFIG, () => Promise.resolve()));
+    const a = choosing();
     const waiting = a.front.run('why is the sky blue');
     await cardRaised(a);
     // A fresh front's turns count from t1: this line's turn is t1, and t2 is one that began after it.
@@ -723,8 +722,7 @@ describe('the repo’s explicit CLI chat choice', () => {
   it.each([
     { cancel: 'Esc' }, { cancel: 'disconnect' },
   ])('lets $cancel close the choice card and asks again on a later turn', async ({ cancel }) => {
-    const settings = liveConfig(DEFAULT_CONFIG, () => Promise.resolve());
-    const a = choosing(settings);
+    const a = choosing();
     const ask = vi.spyOn(a.h.asker, 'ask');
     const waiting = a.front.run('why is the sky blue');
     // The lane starts in a microtask; wait for the card through its existing event.
@@ -733,14 +731,14 @@ describe('the repo’s explicit CLI chat choice', () => {
     else expect(a.h.asker.denyAll()).toBe(1);
     expect(turnText(await waiting)).toBe('Chat choice cancelled');
     expect(a.h.asker.pending()).toEqual([]);
-    expect(settings.config().roles).toEqual({});
+    expect(a.settings.config().roles).toEqual({});
     expect(a.front.candidate).toBe('none:no-model');
     expect(a.requests).toHaveLength(0);
     ask.mockResolvedValue('Codex · installed CLI');
     expect(turnText(await a.front.run('why is the sea blue'))).toBe('same bytes\n');
     expect(turnText(await a.front.run('why are clouds white'))).toBe('same bytes\n');
     expect(ask).toHaveBeenCalledTimes(2);
-    expect(settings.config().roles).toEqual({ '/a': { front: 'codex-native-thread:cli' } });
+    expect(a.settings.config().roles).toEqual({ '/a': { front: 'codex-native-thread:cli' } });
     expect(a.requests).toHaveLength(2);
     expect(a.h.seen.filter((e) => e.type === 'turn.delta').map((e) => e.text).join('')).toBe('same bytes\nsame bytes\n');
   });

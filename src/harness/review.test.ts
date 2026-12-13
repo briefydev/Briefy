@@ -107,6 +107,19 @@ const finishReviewJobs = (w: Awaited<ReturnType<typeof workerReview>>, o: { read
   return o.size === 'trivial' ? 0 : 1;
 };
 
+/** The verdict sessions finished at `size`, and the review over. */
+const finishedAt = async (w: Awaited<ReturnType<typeof workerReview>>, size: Parameters<typeof finishReviewJobs>[1]['size']): Promise<void> => {
+  finishReviewJobs(w, { size });
+  expect(await until(() => !w.loop.reviewing(w.id), 10_000)).toBe(true);
+};
+
+type Loop = Parameters<typeof createReview>[0];
+/** The review loop on `h` in `/repo` at high effort, its verdicts saved: the rest is the case's own. */
+const highLoop = (h: Pick<Loop, 'store' | 'bus'> & Partial<Loop>, more: Pick<Loop, 'start' | 'reviewerFor'> & Partial<Loop>): Review =>
+  createReview({ ...h, repo: '/repo', effort: () => 'high', saved: 'on', save: () => Promise.resolve(), ...more });
+/** The verdicts filed on `h`'s bus. */
+const verdictsOf = (h: { readonly seen: readonly Stamped[] }): readonly Stamped[] => h.seen.filter((e) => e.type === 'task.reviewed');
+
 /** The one verdict session, started and waited for: nothing else is filed beside it. */
 const reviewOnce = async (w: Awaited<ReturnType<typeof workerReview>>, args: Parameters<StartTask>): Promise<Parameters<StartTask>> => {
   w.r.job.session.start(...args);
@@ -200,10 +213,10 @@ describe('review decisions', () => {
       h.store.updateTask(reviewId, { base: tip, adapter: 'review-cli', model: 'y-sol-6', report: JSON.stringify(emptyReport({ findings })) });
       reportDone(h, reviewId);
     });
-    const loop = createReview({ ...h, repo: '/repo', runner, start, effort: () => 'high', saved: 'on', save: () => Promise.resolve(), reviewerFor: () => 'review-cli:y-sol-6' });
+    const loop = highLoop(h, { runner, start, reviewerFor: () => 'review-cli:y-sol-6' });
     try {
       reportDone(h, id);
-      await vi.waitFor(() => { expect(h.seen.filter((e) => e.type === 'task.reviewed')).toHaveLength(1); }, { timeout: 10_000 });
+      await vi.waitFor(() => { expect(verdictsOf(h)).toHaveLength(1); }, { timeout: 10_000 });
       expect(findingsOf(h.store, id)).toEqual(findings);
       expect(start).toHaveBeenCalledTimes(1);
       expect(taskRows(h.store)).toHaveLength(2);
@@ -311,10 +324,10 @@ describe('review decisions', () => {
     const finding = { path: 'save.ts', line: 1, severity: 'must-fix' as const, claim: 'the shutdown path loses updates' };
     const { id, start } = reviewedWriter(h, tip, [finding]);
     const runner = { whenIdle: vi.fn().mockResolvedValue(undefined), tell: vi.fn().mockReturnValue(ok('queued')), resume: vi.fn().mockResolvedValue(ok(emptyReport())), reopens: vi.fn(() => null) };
-    const loop = createReview({ ...h, repo: '/repo', runner, start, effort: () => 'high', saved: 'on', save: () => Promise.resolve(), reviewerFor: () => 'reviewer:model-b' });
+    const loop = highLoop(h, { runner, start, reviewerFor: () => 'reviewer:model-b' });
     try {
       reportDone(h, id);
-      await vi.waitFor(() => { expect(h.seen.filter((e) => e.type === 'task.reviewed')).toMatchObject([{ taskId: id, blockers: 0, blocking: 0, fixTaskId: '' }]); }, { timeout: 10_000 });
+      await vi.waitFor(() => { expect(verdictsOf(h)).toMatchObject([{ taskId: id, blockers: 0, blocking: 0, fixTaskId: '' }]); }, { timeout: 10_000 });
       expect(findingsOf(h.store, id)).toEqual([setDown(finding, NO_CHECK)]);
       expect(taskIn(h.store, id)?.lastAction).toBe(`1 must-fix kept as a note: ${NO_CHECK} — the work goes on · /review ${id} reads them`);
       expect([runner.tell.mock.calls.length, runner.resume.mock.calls.length, fixesOf(h.store, id).length, h.asker.pending()]).toEqual([0, 0, 0, []]);
@@ -330,7 +343,7 @@ describe('review decisions', () => {
       h.store.updateTask(job, { base: reviewRef('new-tip'), adapter: 'reviewer', report: JSON.stringify(emptyReport()) });
       reportDone(h, job);
     });
-    const loop = createReview({ ...h, repo: '/repo', start, effort: () => 'high', saved: 'on', save: () => Promise.resolve(), reviewerFor: () => 'reviewer' });
+    const loop = highLoop(h, { start, reviewerFor: () => 'reviewer' });
     try {
       if (by === 'automatic') reportDone(h, id);
       else expect((await loop.review(id)).ok).toBe(true);
@@ -346,7 +359,7 @@ describe('review decisions', () => {
     const finding = { path: 'save.ts', line: 1, severity: 'must-fix' as const, claim: 'the shutdown path loses updates', check: CHECK };
     const { id, start } = reviewedWriter(h, tip, [finding]);
     const ran = ranChecks('shown');
-    const loop = createReview({ ...h, repo: '/repo', start, effort: () => 'high', saved: 'on', save: () => Promise.resolve(), reviewerFor: () => 'reviewer:model-b' });
+    const loop = highLoop(h, { start, reviewerFor: () => 'reviewer:model-b' });
     try {
       reportDone(h, id);
       await vi.waitFor(() => { expect(fixesOf(h.store, id)).toHaveLength(1); });
@@ -483,8 +496,7 @@ describe('worker reviews keep depth by size', () => {
       expect(await until(() => size === 'trivial' ? !loop.reviewing(id) : pending.length === sessions, 10_000)).toBe(true);
       expect(r.h.seen.filter((e) => e.type === 'review.priced').map((e) => e.reviewTaskId)).toEqual(pending.map(([taskId]) => taskId));
       expect(r.h.seen.filter((e) => e.type === 'task.reviewed')).toEqual([]);
-      finishReviewJobs(w, { size });
-      expect(await until(() => !loop.reviewing(id), 10_000)).toBe(true);
+      await finishedAt(w, size);
       expect(r.starts).toHaveLength(sessions);
       expect(taskCost(r.h.store, id)).toMatchObject({ costUsd: 0, reviews: pending.map(([taskId]) => ({ taskId, costUsd: 0.2 })) });
       if (size !== 'trivial') {
@@ -597,8 +609,7 @@ describe('worker reviews keep depth by size', () => {
       // The row never promises a call on another model where there is none to make it: it says whose model reads it.
       expect(r.h.seen.some((e) => e.type === 'task.alert' && e.detail.includes('one call on another model'))).toBe(false);
       expect(r.h.seen.some((e) => e.type === 'task.alert' && e.detail.includes('a small change — one call in a fresh session of the writer’s model'))).toBe(size !== 'large');
-      finishReviewJobs(w, { size });
-      expect(await until(() => !loop.reviewing(id), 10_000)).toBe(true);
+      await finishedAt(w, size);
       expect(r.h.seen.filter((e) => e.type === 'task.reviewed' && e.taskId === id).map((e) => e.type === 'task.reviewed' && e.findings)).toEqual([each(finding)]);
       expect(taskIn(r.h.store, id)?.review?.state).toBe('reviewed');
       expect(findingsOf(r.h.store, id)).toEqual(each(finding));
@@ -1254,10 +1265,14 @@ describe('one call with the diff on the other model (fix 4)', () => {
     review.stop();
     return { h, repo, id, asked, started, fixId, fixTip, noted: noted(), verdicts: h.seen.filter((e) => e.type === 'task.reviewed'), findings: findingsOf(h.store, id), row: taskIn(h.store, id), tip: gitSync(repo, ['rev-parse', 'briefy/task-1']) };
   };
+  /** A round on the misspelt line, its check one the fix makes pass (`ROUND_1`). */
+  const roundOne = async () => {
+    const check = executedReviewCheck(ROUND_1);
+    return { check, r: await roundOf(misspelled(check.check)) };
+  };
 
   it('one review per task: a must-fix with its check gets one fix round, and no model reads the fix again', async () => {
-    const check = executedReviewCheck(ROUND_1);
-    const r = await roundOf(misspelled(check.check));
+    const { check, r } = await roundOne();
     expect([r.asked.length, r.verdicts.length, r.started.length]).toEqual([1, 1, 1]);
     expect(r.verdicts[0]).toMatchObject({ blockers: 1, blocking: 1, fixTaskId: r.fixId });
     expect(r.started[0]).toContain('This is its one fix round');
@@ -1266,8 +1281,7 @@ describe('one call with the diff on the other model (fix 4)', () => {
   });
 
   it('a must-fix whose check passes after the one round is a note, and the task has taken the fix', async () => {
-    const check = executedReviewCheck(ROUND_1);
-    const r = await roundOf(misspelled(check.check));
+    const { check, r } = await roundOne();
     expect(r.noted).toEqual([`one fix round done: 1 of 1 must-fix now pass their check · what stands is a note, and the work goes on — /review ${r.id} reads them`]);
     expect(r.findings).toMatchObject([{ severity: 'nit', claim: 'not a blocker, as its check passes after the one fix round — the line is misspelled', fix: r.fixId }]);
     expect([r.tip, r.row?.review?.upTo, r.row?.review?.blocking]).toEqual([r.fixTip, r.fixTip, 0]);

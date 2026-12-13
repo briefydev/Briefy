@@ -160,6 +160,16 @@ const ask = (over: Partial<Ask> = {}): Ask => ({ goal: 'add milk to the list', s
 /** A goal that asks for the removal the "Delete all" press makes: the look ahead's own tests, not the removal floor's. */
 const CLEAR = ask({ goal: 'delete all items from the list' });
 const page = (): Page => ({ lines: ['textbox "New item" [e1]', 'button "Add" [e2]', 'button "Delete all" [e3]'], text: 'List\nnothing yet' });
+/** Nothing kept as a flow for the page: a drive nobody verified teaches nothing. */
+const noFlow = (r: Rig): void => { expect(r.deps.flows.onSite('browser', 'https://app.example')).toEqual([]); };
+/** A press the permission gate held on `profile`: refused, or not pressed on full-auto, with one card for it and nothing run. */
+const heldAtGate = (r: Rig, got: Awaited<ReturnType<typeof driveGoal>>, o: { readonly profile: string; readonly goal: string; readonly step: string; readonly element: string }): void => {
+  expect(got.ok && got.value.done).toBe(false);
+  expect(got.ok && got.value.why).toContain(`${o.profile === 'full-auto' ? 'not pressed' : 'you refused'} ${o.step}: irreversible action needs your decision`);
+  expect(r.prompts).toHaveLength(1);
+  expect(r.cards).toEqual([{ tool: 'mcp__briefy__browser', input: { goal: o.goal, step: o.step }, what: `browser: ${o.step} on ${o.element} at https://app.example — irreversible action needs your decision`, blastRadius: worldChangeReach('https://app.example'), reversible: false }]);
+  expect(r.runs).toEqual([]);
+};
 const outcomeOf = async (r: Rig, a: Ask = ask()): Promise<Outcome> => {
   const got = await driveGoal(r.deps, a);
   if (!got.ok) throw new Error(got.error);
@@ -929,7 +939,7 @@ describe('driveGoal', () => {
     expect(r.cards.map((card) => card.what)).toEqual([expect.stringContaining('click e1'), expect.stringContaining('click e2')]);
     expect(r.runs).toEqual([first.steps]);
     expect(r.judged).toHaveLength(0);
-    expect(r.deps.flows.onSite('browser', 'https://app.example')).toEqual([]);
+    noFlow(r);
   });
 
   it.each(['empty', 'wait', 'unchanged'] as const)('an observation flag on an %s plan still needs verification', async (kind) => {
@@ -941,7 +951,7 @@ describe('driveGoal', () => {
     await expectUnfinished(r, 'could not verify');
     expectOnePlanAndVerdict(r);
     expect(r.runs).toHaveLength(kind === 'empty' ? 0 : 1);
-    expect(r.deps.flows.onSite('browser', 'https://app.example')).toEqual([]);
+    noFlow(r);
   });
 
   it('a dialog the plan opened is planned on at once with no validator turn, and the validator judges where the goal ends (2026-09-24, Google Flights)', async () => {
@@ -1126,18 +1136,13 @@ describe('driveGoal', () => {
     expect(r.prompts[1]).toContain(screen.text);
     expect(r.prompts[1]).not.toContain('private answer');
     expect(r.runs.flat().map((s) => s.step)).toEqual(['wait', cleared ? 'expect' : 'wait']);
-    expect(r.deps.flows.onSite('browser', 'https://app.example')).toEqual([]);
+    noFlow(r);
   });
 
   it.each(['manual', 'full-auto'] as const)('worker look-ahead uses the permission gate on %s, never a model or the plan’s own prediction', async (profile) => {
     const r = rig({ page: page(), plans: [{ steps: [{ step: 'click', ref: 'e3', outcome: 'every item goes' }] }], profile: () => profile, card: () => false });
-    const got = await driveGoal({ ...r.deps }, CLEAR);
-    expect(got.ok && got.value.done).toBe(false);
-    expect(got.ok && got.value.why).toContain(`${profile === 'full-auto' ? 'not pressed' : 'you refused'} click e3: irreversible action needs your decision`);
+    heldAtGate(r, await driveGoal({ ...r.deps }, CLEAR), { profile, goal: CLEAR.goal, step: 'click e3', element: 'button "Delete all" [e3]' });
     expect(r.prompts.filter((p) => p.startsWith('Before a step'))).toEqual([]);
-    expect(r.prompts).toHaveLength(1);
-    expect(r.cards).toEqual([{ tool: 'mcp__briefy__browser', input: { goal: CLEAR.goal, step: 'click e3' }, what: 'browser: click e3 on button "Delete all" [e3] at https://app.example — irreversible action needs your decision', blastRadius: worldChangeReach('https://app.example'), reversible: false }]);
-    expect(r.runs).toEqual([]);
   });
 
   it.each(['manual', 'full-auto'] as const)('worker Submit uses the %s permission gate without a carried outcome', async (profile) => {
@@ -1145,12 +1150,7 @@ describe('driveGoal', () => {
     const plans = [{ steps: [{ step: 'click', ref: 'e1' }] }];
     const request = ask({ goal: 'submit the application' });
     const r = rig({ page: screen, plans, profile: () => profile, card: () => false });
-    const got = await driveGoal({ ...r.deps }, request);
-    expect(got.ok && got.value.done).toBe(false);
-    expect(got.ok && got.value.why).toContain(`${profile === 'full-auto' ? 'not pressed' : 'you refused'} click e1: irreversible action needs your decision`);
-    expect(r.prompts).toHaveLength(1);
-    expect(r.cards).toEqual([{ tool: 'mcp__briefy__browser', input: { goal: request.goal, step: 'click e1' }, what: 'browser: click e1 on button "Submit application" [e1] at https://app.example — irreversible action needs your decision', blastRadius: worldChangeReach('https://app.example'), reversible: false }]);
-    expect(r.runs).toEqual([]);
+    heldAtGate(r, await driveGoal({ ...r.deps }, request), { profile, goal: request.goal, step: 'click e1', element: 'button "Submit application" [e1]' });
   });
 
   it('a hover the page ignored is made for real — the pointer moved there, nothing pressed — and the program goes on from the wait after it (T41)', async () => {
@@ -1448,7 +1448,7 @@ describe('driveGoal', () => {
     expect(r.runs).toHaveLength(1);
     expect(done.done).toBe(false);
     expect(done.why).toContain(when === 'before' ? 'the goal\'s time budget for a model answer is spent' : `the browser decision did not answer within ${String(GOAL.judgeMs)} ms`);
-    expect(r.deps.flows.onSite('browser', 'https://app.example')).toEqual([]);
+    noFlow(r);
   }));
 
   it('ends a model wait whose caller ignores its allowance and discards the late plan', async () => {
@@ -1477,7 +1477,7 @@ describe('driveGoal', () => {
       expect(r.runs).toHaveLength(0);
       expect(r.judged).toHaveLength(0);
       expect(closed).toHaveBeenCalledTimes(1);
-      expect(r.deps.flows.onSite('browser', 'https://app.example')).toEqual([]);
+      noFlow(r);
       expect(vi.getTimerCount()).toBe(0);
     } finally {
       answer.resolve(err('test finished'));

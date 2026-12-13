@@ -29,6 +29,10 @@ const chain = (fixHead = reviewRef('fix-head')): void => {
   });
 };
 
+type Loop = Parameters<typeof createReview>[0];
+/** The review loop on `h`'s store and bus in `/r`, its verdicts saved: the rest is the case's own. */
+const loopOn = (h: Pick<ReturnType<typeof bootHarness>, 'store' | 'bus'>, more: Omit<Loop, 'store' | 'bus' | 'repo' | 'saved' | 'save'>): ReturnType<typeof createReview> =>
+  createReview({ store: h.store, bus: h.bus, repo: '/r', saved: 'on', save: () => Promise.resolve(), ...more });
 const documentationRead = (args: readonly string[]) => args[0] === 'diff' ? ok(args.includes('--name-only') ? 'README.md\0' : 'diff --git a/README.md b/README.md\n@@ -1 +1 @@\n-before\n+after\n') : undefined;
 
 describe('immutable review verdicts', () => {
@@ -44,8 +48,7 @@ describe('immutable review verdicts', () => {
       branch: 'resolution-ref', base: reviewRef('before-merge'), adapter: 'writer-cli', model: 'model-a',
     });
     const started: string[] = [];
-    const makeLoop = () => createReview({
-      store: h.store, bus: h.bus, repo: '/r', saved: 'on', save: () => Promise.resolve(),
+    const makeLoop = () => loopOn(h, {
       effort: () => 'high', reviewerFor: () => 'review-cli:model-b',
       start: (id) => { started.push(id); },
     });
@@ -154,8 +157,7 @@ describe('immutable review verdicts', () => {
       branch: 'resolution-ref', base: reviewRef('base'), adapter: 'writer-cli', model: 'model-a',
     });
     const started: string[] = [];
-    const loop = createReview({
-      store: h.store, bus: h.bus, repo: '/r', saved: 'on', save: () => Promise.resolve(),
+    const loop = loopOn(h, {
       reviewerFor: () => 'review-cli:model-b',
       // The one call is a short reviewer job, held as its worker would hold it; the sessions are the case's own to end.
       start: (id, line) => {
@@ -284,7 +286,7 @@ describe('immutable review verdicts', () => {
     startedJob(h.store, job);
     chain(reviewRef('fix-read'));
     const started: string[] = [];
-    const loop = createReview({ store: h.store, bus: h.bus, repo: '/r', start: (_id, line) => { started.push(line); }, reviewerFor: () => '', saved: 'on', save: () => Promise.resolve() });
+    const loop = loopOn(h, { start: (_id, line) => { started.push(line); }, reviewerFor: () => '' });
     return { h, target, job, started, loop };
   };
 

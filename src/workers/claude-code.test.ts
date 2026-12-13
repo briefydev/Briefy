@@ -120,10 +120,12 @@ const binaryRun = async (): Promise<BinaryRun> => {
   if (run.done) throw new Error('no binary fixture');
   return run.value;
 };
-const onBinary = async (overrides: Partial<SpawnOptions> = {}): Promise<Worker> => claudeCodeAdapter.spawn({
+/** `adapter`'s worker in a fresh folder and vendor home, every permission allowed: the rest is `overrides`. */
+const spawnedOn = async (adapter: typeof claudeCodeAdapter, overrides: Partial<SpawnOptions>): Promise<Worker> => adapter.spawn({
   ...rawSpawn({ cwd: await tempDir(), onPermission: () => Promise.resolve('allow') }),
   vendorHome: await tempDir(), ...overrides,
 });
+const onBinary = (overrides: Partial<SpawnOptions> = {}): Promise<Worker> => spawnedOn(claudeCodeAdapter, overrides);
 const withBinary = async (options: Partial<SpawnOptions>, run: (worker: Worker, process: BinaryRun) => Promise<void>): Promise<void> => {
   const worker = await onBinary(options);
   try { await run(worker, await binaryRun()); }
@@ -144,12 +146,14 @@ const installedClaude = (): void => {
 
 /** The SDK route is your key's worker: a plan worker runs the installed CLI, own calls on or off (`onBinary`). */
 const sdkWorker = async (overrides: Partial<SpawnOptions> = {}, adapter = claudeCodeKeyAdapter) => {
-  const worker = adapter.spawn({
-    ...rawSpawn({ cwd: await tempDir(), onPermission: () => Promise.resolve('allow') }),
-    vendorHome: await tempDir(), ...overrides,
-  });
+  const worker = await spawnedOn(adapter, overrides);
   await vi.dynamicImportSettled();
   return worker;
+};
+/** What the hosted tool `name` answers `input` with, on a worker whose browser is `access`. */
+const viaHosted = async (access: BrowserAccess, name: string, input: Parameters<HostedTool['handler']>[0]): Promise<unknown> => {
+  const worker = await sdkWorker({ browser: access });
+  try { return await hosted.find((tool) => tool.name === name)?.handler(input); } finally { await worker.close(); }
 };
 
 it('forwards SDK cancellation to browser actions and goals before they start', async () => {
@@ -170,10 +174,7 @@ it('forwards SDK cancellation to browser actions and goals before they start', a
 it.each(['task', 'paired'] as const)('delivers the %s screenshot image through the existing MCP browser tool', async (target) => {
   const { session, path, png } = await screenshotFixture();
   const access: BrowserAccess = { session: () => Promise.resolve({ ok: true, value: session }), pairedScreenshot: () => Promise.resolve(ok({ mediaType: 'image/png', data: png })), goals: () => null, device: () => null, gate: () => ({ card: () => Promise.resolve(null), line: 'inspect the app' }) };
-  const worker = await sdkWorker({ browser: access });
-  try {
-    expect(await hosted.find((tool) => tool.name === 'browser')?.handler({ action: 'screenshot', target })).toEqual({ content: [{ type: 'text', text: target === 'task' ? path : 'Current paired-browser page for this task' }, { type: 'image', data: png, mimeType: 'image/png' }] });
-  } finally { await worker.close(); }
+  expect(await viaHosted(access, 'browser', { action: 'screenshot', target })).toEqual({ content: [{ type: 'text', text: target === 'task' ? path : 'Current paired-browser page for this task' }, { type: 'image', data: png, mimeType: 'image/png' }] });
 });
 
 it('delivers a goal’s own eye request over MCP and resumes it through the same hosted browser tool', async () => {
@@ -195,10 +196,7 @@ it.each(['browser', 'device'])('keeps %s reads literal over MCP', async (hands) 
     goals: () => ({ do: outcome, check: outcome, read: (url) => Promise.resolve(ok({ title: text, url, settled: true, lines: [] })) }),
     device: () => ({ do: outcome, check: outcome, read: () => Promise.resolve(ok({ app: text, view: '', lines: [] })) }),
   };
-  const worker = await sdkWorker({ browser: access });
-  try {
-    expect(await hosted.find((tool) => tool.name === `${hands}_read`)?.handler({ url: 'https://app.example' })).toEqual({ content: [{ type: 'text', text }] });
-  } finally { await worker.close(); }
+  expect(await viaHosted(access, `${hands}_read`, { url: 'https://app.example' })).toEqual({ content: [{ type: 'text', text }] });
 });
 
 const spawned = async (adapter = claudeCodeKeyAdapter): Promise<{ readonly cwd: string; readonly options: Record<string, unknown> }> => {

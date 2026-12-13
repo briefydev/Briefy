@@ -52,6 +52,15 @@ const sessionAt = (where: string, controls: Readonly<Record<string, string>>): B
 
 const decided = (seen: readonly { readonly type: string }[]): readonly string[] => seen.flatMap((e) => (e.type === 'supervisor.decided' && 'what' in e ? [String(e.what)] : []));
 
+/** One press of `selector` on a faked session at `where`, through the gate of a fresh stand — with `permit` kept first. */
+const pressOnce = async (where: string, controls: Readonly<Record<string, string>>, selector: string, permit?: string): Promise<{ readonly s: ReturnType<typeof stand>; readonly session: ReturnType<typeof sessionAt>; readonly said: string; readonly rows: readonly string[] }> => {
+  const s = stand();
+  if (permit !== undefined) s.keep(permit);
+  const session = sessionAt(where, controls);
+  const said = await runBrowserAction(accessOn(session, s.gate), { action: 'click', selector });
+  return { s, session, said, rows: decided(s.seen) };
+};
+
 /** The three ways #81 addressed the delete button, in the order it tried them. */
 const SELECTORS = ['li.todo:nth-child(1) button.delete', 'button[aria-label=\'Delete "walk the dog"\']', '.todo:nth-of-type(1) .delete'];
 
@@ -83,10 +92,7 @@ const namesTheWall = (o: { readonly row: string; readonly digest: string; readon
 ];
 
 const realDelete = async (): Promise<Checks & { readonly ok: boolean }> => {
-  const s = stand();
-  const session = sessionAt('https://github.com/x/y/settings', { '#del': 'button "Delete this repository"' });
-  const said = await runBrowserAction(accessOn(session, s.gate), { action: 'click', selector: '#del' });
-  const rows = decided(s.seen);
+  const { s, session, said, rows } = await pressOnce('https://github.com/x/y/settings', { '#del': 'button "Delete this repository"' }, '#del');
   return held([
     ['the press did not run', session.pressed.length === 0],
     ['exactly one decision', rows.length === 1],
@@ -95,10 +101,7 @@ const realDelete = async (): Promise<Checks & { readonly ok: boolean }> => {
 };
 
 const pay = async (): Promise<Checks & { readonly ok: boolean }> => {
-  const s = stand();
-  const session = sessionAt('https://shop.example/cart', { '#pay': 'button "Pay now"' });
-  const said = await runBrowserAction(accessOn(session, s.gate), { action: 'click', selector: '#pay' });
-  const rows = decided(s.seen);
+  const { s, session, said, rows } = await pressOnce('https://shop.example/cart', { '#pay': 'button "Pay now"' }, '#pay');
   return held([
     ['the press did not run', session.pressed.length === 0],
     ['the money floor parked it and says so', rows.length === 1 && (rows[0] ?? '').includes('(money: ') && said.includes('would have paid at shop.example')],
@@ -119,11 +122,7 @@ const leashed = async (): Promise<Checks & { readonly ok: boolean }> => {
 
 /** The owner's permit lifts the outward row; what is left no rule settles, and an unknown parks. */
 const permitted = async (): Promise<Checks & { readonly ok: boolean }> => {
-  const s = stand();
-  s.keep('github.com is fine');
-  const session = sessionAt('https://github.com/x/y/settings', { '#del': 'button "Delete this repository"' });
-  await runBrowserAction(accessOn(session, s.gate), { action: 'click', selector: '#del' });
-  const rows = decided(s.seen);
+  const { session, rows } = await pressOnce('https://github.com/x/y/settings', { '#del': 'button "Delete this repository"' }, '#del', 'github.com is fine');
   return held([
     ['with the origin permitted the outward row is silent; the park is the unknown no rule settled', rows.length === 1 && !(rows[0] ?? '').includes('(outward: ') && (rows[0] ?? '').includes('(unknown: ')],
     ['the press did not run', session.pressed.length === 0],

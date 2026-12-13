@@ -9,9 +9,8 @@ import { RAW_TOOLS } from './raw-tools.js';
 import { workerDrive } from '../drive/worker.js';
 import { goalToolReply, runBrowserTool } from './browser-tool.js';
 import { createBrowsers } from './browsers.js';
-import { createFlows } from '../drive/flows.js';
 import * as browserGoals from '../browser/goals.js';
-import { browserAccessFixture, goalMethodsFixture, goalResultFixture } from './browser-fixture.js';
+import { browserAccessFixture, goalMethodsFixture, goalResultFixture, seedOn } from './browser-fixture.js';
 
 describe('goal tools', () => {
   it.each(['browser_do', 'browser_check', 'device_do', 'device_check'])('hands %s to the same worker and refuses a missing continuation before running a goal', async (name) => {
@@ -75,7 +74,7 @@ describe('goal tools', () => {
     let permit = false;
     const browsers = createBrowsers({
       taskOf: () => ({ brief: 'inspect the page', mode: 'browse' }), lifts: () => [], shotsFor: () => '',
-      seed: { profile: () => 'manual', memory: () => [], flows: createFlows(), looks: null, sites: null, workflows: null, spent: () => 0, log: () => undefined },
+      seed: seedOn(),
     });
     const access = browsers.accessFor(() => 'cancel-goal', {
       onPermission: async (_req, signal) => {

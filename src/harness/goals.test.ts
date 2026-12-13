@@ -1,6 +1,6 @@
 import { fakeDone, fakeGoalDone } from './completion-fixture.js';
 import { requestTaskStop } from './task-stop.js';
-import { finishAcceptedParts } from './accepted-goal-fixture.js';
+import { finishAcceptedParts, startedAre } from './accepted-goal-fixture.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import * as os from 'node:os';
@@ -673,7 +673,7 @@ describe('a goal of the chat’s linked tasks', () => {
       expect((await firstPlanned(h)).tasks.map((t) => t.line)).toEqual(['add the cache', 'make the client use it']);
       await vi.waitFor(() => { expect(s.started.map((t) => t.taskId)).toEqual(['1']); }, WAIT);
       reportDone(h, '1');
-      await vi.waitFor(() => { expect(s.started.map((t) => t.taskId)).toEqual(['1', '2']); }, WAIT);
+      await startedAre(s, ['1', '2']);
       reportDone(h, '2');
       await completed(h);
       const rows = h.store.goalTasks('g1');
@@ -1078,7 +1078,7 @@ describe('goals', () => {
     const cp = emptyCheckpoint({ goal: 'add the auth middleware', done: ['the session parser'], remaining: ['the token check', 'the refresh path'] });
     capTask(s.h, '1', { summary, branch: 'feat/auth-middleware', base, worktree: repo, checkpoint: JSON.stringify(cp) });
     reportDone(s.h, '2');
-    await vi.waitFor(() => { expect(s.started.map((t) => t.taskId)).toEqual(['1', '2', '4']); }, WAIT);
+    await startedAre(s, ['1', '2', '4']);
     // Review of #2818: a second pass — a runner from before a restart — files nothing again: the rest is filed once.
     const again = goalRunnerOn({ ...bootHarness(), store: s.h.store }, { plan: PLAN, answer: null });
     again.goals.resume();
