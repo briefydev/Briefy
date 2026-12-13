@@ -51,7 +51,8 @@ const kept = <T>(at: Map<string, T>, key: string, made: T): T => {
 const paintOf = (c: IBufferCell): string =>
   [c.getFgColorMode(), c.getFgColor(), c.getBgColorMode(), c.getBgColor(), c.isBold(), c.isDim(), c.isItalic(), c.isUnderline(), c.isInverse(), c.isBlink()].join(' ');
 
-const made = (c: IBufferCell, ch: string): Cell => ({
+/** A cell xterm holds, shown as `ch`, in the shape of Briefy's cell. */
+export const cellOf = (c: IBufferCell, ch: string): Cell => ({
   ch,
   fg: colour(c.getFgColorMode(), c.getFgColor()),
   bg: colour(c.getBgColorMode(), c.getBgColor()),
@@ -68,7 +69,7 @@ const lookOf = (c: IBufferCell): Cell => {
   const ch = c.getWidth() === 0 ? CONTINUATION : c.getChars() || ' ';
   const paint = paintOf(c);
   const glyphs = paints.get(paint) ?? kept(paints, paint, new Map<string, Cell>());
-  return glyphs.get(ch) ?? kept(glyphs, ch, made(c, ch));
+  return glyphs.get(ch) ?? kept(glyphs, ch, cellOf(c, ch));
 };
 
 const EMPTY = blank('');

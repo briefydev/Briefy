@@ -9,7 +9,7 @@ import { dropGoalFiles, dropScratch } from '../workers/scratch.js';
 import { gh as realGh, type Gh } from './gh.js';
 import { closedOutside, WATCHED } from './pr-outside.js';
 import { queued } from './reclaim.js';
-import { git, label, reclaim, rowOf, type Work } from './results.js';
+import { git, label, reclaim, rowOf, withRow, type Work } from './results.js';
 import { setAside } from './set-aside.js';
 
 type DropDeps = { readonly store: Store; readonly bus: EventBus; readonly tasks?: { readonly kill: (id: string, door?: string) => Result<string, string> }; readonly gh?: Gh };
@@ -58,32 +58,28 @@ const branchGone = async (d: DropDeps, row: Work): Promise<readonly string[]> =>
 };
 
 /** One task or goal thrown away, read again now — a goal's files too; one still stopping is refused, nothing of it removed. */
-const dropRow = async (d: DropDeps, id: string): Promise<Result<string, string>> => {
-  const found = rowOf(d.store, id);
-  if (!found.ok) return found;
-  const checkout = WORK_OVER.has(found.value.state) ? await checkoutGone(d, found.value.repo ?? '', id) : err(`${label(found.value)} is still stopping — /drop ${id} again once it has`);
+const dropRow = async (d: DropDeps, row: Work): Promise<Result<string, string>> => {
+  const checkout = WORK_OVER.has(row.state) ? await checkoutGone(d, row.repo ?? '', row.id) : err(`${label(row)} is still stopping — /drop ${row.id} again once it has`);
   if (!checkout.ok) return checkout;
-  const said = [checkout.value, ...(await branchGone(d, found.value))].filter((s) => s !== '');
-  if (found.value.kind === 'goal') await dropGoalFiles(id);
-  return ok(`dropped ${label(found.value)}${said.length === 0 ? ' — nothing of it was left to remove' : `: ${said.join(' · ')}`}`);
+  const said = [checkout.value, ...(await branchGone(d, row))].filter((s) => s !== '');
+  if (row.kind === 'goal') await dropGoalFiles(row.id);
+  return ok(`dropped ${label(row)}${said.length === 0 ? ' — nothing of it was left to remove' : `: ${said.join(' · ')}`}`);
 };
 
 /** **`/drop <task|goal>`**: unfinished work — a goal's own, or a task of a goal already over — asked to stop and waited
  *  for first. A refusal says what went before it, and nothing after it goes. */
-export const dropTask = async (d: DropDeps, id: string): Promise<Result<string, string>> => {
-  const found = rowOf(d.store, id);
-  if (!found.ok) return found;
-  const tasks = found.value.kind === 'goal' ? taskRows(d.store).filter((t) => t.goalId === id) : [], ids = [...tasks.map((t) => t.id), id];
-  for (const one of WORK_OVER.has(found.value.state) ? tasks.filter((t) => !WORK_OVER.has(t.state)).map((t) => t.id) : [id]) {
-    const asked = d.tasks?.kill(one, '/drop') ?? err(`${label(found.value)} still has work at it, and nothing here can stop it`);
+export const dropTask = (d: DropDeps, id: string): Promise<Result<string, string>> => withRow(d.store, id, async (found) => {
+  const tasks = found.kind === 'goal' ? taskRows(d.store).filter((t) => t.goalId === id) : [], ids = [...tasks.map((t) => t.id), id];
+  for (const one of WORK_OVER.has(found.state) ? tasks.filter((t) => !WORK_OVER.has(t.state)).map((t) => t.id) : [id]) {
+    const asked = d.tasks?.kill(one, '/drop') ?? err(`${label(found)} still has work at it, and nothing here can stop it`);
     if (!asked.ok) return asked;
   }
   await Promise.all(ids.map((one) => over(d, one)));
   const said: string[] = [];
   for (const one of ids) {
-    const r = await dropRow(d, one);
+    const r = await withRow(d.store, one, (row) => dropRow(d, row));
     if (!r.ok) return err([...said, r.error].join('\n'));
     said.push(r.value);
   }
   return ok(said.join('\n'));
-};
+});

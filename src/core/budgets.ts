@@ -508,7 +508,9 @@ export const WEIGHT = {
   // Owner approved keeping immutable 5.1.9 on 2026-10-24: no dependencies of its own, the persistent map behind
   // the client's task table. Owner-supplied in-process measurements at 20,000 rows: board key p50 79 ms on main
   // to 2.1 ms; task.row p50 88 ms to 1.5 ms and p95 394 ms to 1.8 ms. These were not measured by this task.
-  prodDeps: 10, // eight dependencies; two more left as headroom, each still a raise made on purpose
+  // Wave 6 of the harness plan (2026-12-12) took string-width for cell widths and xterm's headless terminal with its
+  // Unicode 11 widths in place of Briefy's own width table and terminal: three more.
+  prodDeps: 12, // twelve dependencies, no headroom left: the next one is a raise made on purpose
   roomMb: 3, // one more open room, a full 160×50 screen and 400 rows of scrollback: 1.3 MB on bun on 2026-09-27 (20.6 with a thread each)
   firstRoomMb: 30, // the first open room with the terminals' thread it starts, paid once: 16 MB on bun on 2026-09-27
 } as const;
