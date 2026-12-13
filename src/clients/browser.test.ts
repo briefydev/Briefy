@@ -147,6 +147,11 @@ const readingExtension = async (s: Stood & { readonly port: number }, browser: s
 const PAGE_URL = 'https://page.example/';
 const NAVIGATED = ok({ of: 'navigate', tabId: 9, url: PAGE_URL });
 
+/** The chat's own reach to the page lands as one navigation. */
+const navigates = async (link: Parameters<typeof reach>[0]): Promise<void> => {
+  expect(await reach(link, PAGE_URL, { caller: 'front' })).toEqual(NAVIGATED);
+};
+
 const expectNavigation = (ext: Awaited<ReturnType<typeof extension>>, id: number): void => {
   expect(ext.heard.filter((m) => m['type'] === 'navigate')).toEqual([{ type: 'navigate', id, url: PAGE_URL, caller: 'front' }]);
 };
@@ -335,10 +340,10 @@ describe('createBrowserLink', () => {
   it('navigates on the peer driven now, and on the new one once the selected peer changes', () => withReadingStand(async (s, before) => {
     s.link.refresh();
     expect(s.link.drive('Brave')).toBe(true);
-    expect(await reach(s.link, PAGE_URL, { caller: 'front' })).toEqual(NAVIGATED);
+    await navigates(s.link);
     expectNavigation(before, 1);
     const after = await readingExtension(s, 'Google Chrome');
-    expect(await reach(s.link, PAGE_URL, { caller: 'front' })).toEqual(NAVIGATED);
+    await navigates(s.link);
     expectNavigation(before, 1);
     expectNavigation(after, 2);
   }));
@@ -351,7 +356,7 @@ describe('createBrowserLink', () => {
     expect(await pending).toEqual(err('the browser went away — the extension closed the socket'));
     expect(linkVersion()).toBeGreaterThan(version);
     const after = await readingExtension(s, 'Brave');
-    expect(await reach(s.link, PAGE_URL, { caller: 'front' })).toEqual(NAVIGATED);
+    await navigates(s.link);
     expectNavigation(after, 2);
   }));
 

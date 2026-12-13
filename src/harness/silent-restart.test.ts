@@ -172,15 +172,9 @@ describe('a worker that never speaks', () => {
   });
 
   // The session that answers again takes the task up off its checkout and finishes it, with nothing failed on the way.
-  it('finishes the task in the first session that answers again', async () => {
-    const r = await stalling({ stalls: true, works: 'tool' });
-    try {
-      expect(await until(() => r.s.ids.length >= SESSIONS, WAIT_MS)).toBe(true);
-      r.s.answer = WENT_ON;
-      const outcome = await r.outcome;
-      expect([outcome.ok, rowOf(r.b, TASK)?.state, rowOf(r.b, TASK)?.summary, stops(r.seen)]).toEqual([true, 'done', WENT_ON, []]);
-    } finally {
-      await r.b.stop();
-    }
-  }, CASE_MS);
+  replacing('finishes the task in the first session that answers again', { stalls: true, works: 'tool' }, async (r) => {
+    r.s.answer = WENT_ON;
+    const outcome = await r.outcome;
+    expect([outcome.ok, rowOf(r.b, TASK)?.state, rowOf(r.b, TASK)?.summary, stops(r.seen)]).toEqual([true, 'done', WENT_ON, []]);
+  });
 });

@@ -6,8 +6,8 @@ import { createFlows } from '../../drive/flows.js';
 import type { Fixture } from '../app-fixture.js';
 import type { Asked } from '../../browser/protocol.js';
 import { goalRig, type Eyes, type Script } from '../browser-stand.js';
-import { all, asOutcome, held, refIn, type Checks } from '../kit.js';
 import type { Chrome } from '../browser-fixture.js';
+import { all, asOutcome, held, refIn, type Checks } from '../kit.js';
 
 type Case = Checks & { readonly ok: boolean };
 

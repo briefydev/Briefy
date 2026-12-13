@@ -60,6 +60,20 @@ const leaver = adapterOf(
  *  cap. Every input it was given is kept, so the cap's warning is read where it lands. `spend`: the fresh input each
  *  leg reads, none by default — a run that spends nothing never ends, so only a run refused before its first turn
  *  leaves it at none; `closeSpend`: what the closing turn reads, the same by default. */
+/** A worker that keeps every input it is sent and answers each with `answer`. */
+const keeping = (sent: string[], answer: (input: string) => WorkerEvent): WorkerAdapter =>
+  adapterOf(() => async function* send(input: string): AsyncGenerator<WorkerEvent> {
+    sent.push(input);
+    yield await Promise.resolve(answer(input));
+  });
+
+/** Task 1's earlier runs, staged: `legs` on its row, and room in its request at ten task caps, so the task's own
+ *  budget is what stops it. */
+const staged = (b: Awaited<ReturnType<typeof observe>>['b'], legs: number): void => {
+  expect(admittedRequest(b.store, '1', { taskRequestTokens: 10 * KILL.maxTaskTokens, goalRequestTokens: 10 * KILL.maxTaskTokens }).ok).toBe(true);
+  b.store.updateTask('1', { legs });
+};
+
 const capped = (sent: string[], spend = 0, missingClose = false, closeSpend = spend): WorkerAdapter =>
   adapterOf(
     (o) =>
@@ -286,19 +300,15 @@ describe('the task token budget', () => {
 
   it('warns a resumed worker before its first leg so it can finish within its remaining cap', async () => {
     const sent: string[] = [];
-    const adapter = adapterOf(() => async function* send(input: string): AsyncGenerator<WorkerEvent> {
-      sent.push(input);
-      yield await Promise.resolve(input.includes('save what you have to disk now')
-        ? reportWith('did a thing', [])
-        : { type: 'output', output: emptyCheckpoint({ goal: 'do a thing', remaining: ['finish the work'] }) });
-    });
+    const adapter = keeping(sent, (input) => (input.includes('save what you have to disk now')
+      ? reportWith('did a thing', [])
+      : { type: 'output', output: emptyCheckpoint({ goal: 'do a thing', remaining: ['finish the work'] }) }));
     const { b } = await observe(adapter);
     const task = 'finish the remaining work';
     b.store.ensureTask('1', task, 'implement');
     // Four legs spent two thirds of its budget: what is left lasts two legs more at that rate.
     const LEGS_BEFORE = 4;
-    expect(admittedRequest(b.store, '1', { taskRequestTokens: 10 * KILL.maxTaskTokens, goalRequestTokens: 10 * KILL.maxTaskTokens }).ok).toBe(true);
-    b.store.updateTask('1', { legs: LEGS_BEFORE });
+    staged(b, LEGS_BEFORE);
     b.store.addUsage({ taskId: '1', workerId: 'scripted-1', path: 'worker', role: 'builder', input: (KILL.maxTaskTokens * 2) / 3, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0 });
     const outcome = await b.runner?.run('1', task, 'implement');
     const legs = rowOf(b, '1')?.legs;
@@ -314,11 +324,10 @@ describe('the task token budget', () => {
   it('runs a task past thirteen legs that keep naming the same failure, to its report', async () => {
     const LEGS = 13;
     const sent: string[] = [];
-    const adapter = adapterOf(() => async function* send(input: string): AsyncGenerator<WorkerEvent> {
-      sent.push(input);
+    const adapter = keeping(sent, () => {
       // Every other checkpoint drops the attempt, so each one after names it as new again.
       const failed = sent.length % 2 === 1 ? ['tests time out'] : [];
-      yield await Promise.resolve(sent.length > LEGS ? reportWith('did a thing', []) : { type: 'output', output: { ...emptyCheckpoint({ goal: 'do a thing', remaining: ['the rest of it'] }), failed_attempts: failed } });
+      return sent.length > LEGS ? reportWith('did a thing', []) : { type: 'output', output: { ...emptyCheckpoint({ goal: 'do a thing', remaining: ['the rest of it'] }), failed_attempts: failed } };
     });
     const { ended, seen } = await ran(adapter);
     expect([ended, sent.length]).toEqual(['done', LEGS + 1]);
@@ -335,10 +344,8 @@ describe('the task token budget', () => {
       const sent: string[] = [];
       const { b } = await observe(capped(sent, spend));
       b.store.ensureTask('1', 'do a thing', 'implement');
-      // Its staged history, 2.9M of legs and a 3M tester's leg, is more than a lone request's allowance holds: room in
-      // its request, at ten task caps, so the task's own caps are what stop it.
-      expect(admittedRequest(b.store, '1', { taskRequestTokens: 10 * KILL.maxTaskTokens, goalRequestTokens: 10 * KILL.maxTaskTokens }).ok).toBe(true);
-      b.store.updateTask('1', { legs: LEGS_BEFORE });
+      // Its staged history, 2.9M of legs and a 3M tester's leg, is more than a lone request's allowance holds.
+      staged(b, LEGS_BEFORE);
       const booked = { taskId: '1', workerId: 'scripted-1', path: 'worker', output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0 };
       b.store.addUsage({ ...booked, role: 'builder', input: SPENT_BEFORE });
       b.store.addUsage({ ...booked, role: TESTER_LEG, input: KILL.maxTaskTokens });

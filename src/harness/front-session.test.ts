@@ -394,14 +394,7 @@ describe('the front\'s thread', () => {
   it('kept here, sends every turn past twelve at the model’s own output room, until its measured size restarts it', async () => {
     const asked: ChatRequest[] = [];
     let context = 1_000;
-    const api = candidate('api-a:model-a', () => ({
-      ...answering('ok'),
-      // eslint-disable-next-line @typescript-eslint/require-await
-      stream: async function* stream(req) {
-        asked.push(req);
-        yield* [{ type: 'delta', text: 'ok' }, { type: 'done', usage: EMPTY_USAGE, finish: 'stop', providerTtftMs: 0, reading: { context, window: null, model: 'model-a' } }] satisfies StreamEvent[];
-      },
-    }));
+    const api = apiChat((req) => asked.push(req), () => context);
     const { s, seen } = session(api);
     for (let n = 1; n <= 14; n += 1) await modelTurn(s, typed(String(n)));
     expect(asked.at(-1)?.messages.filter((m) => m.role === 'user')).toHaveLength(14);
@@ -471,18 +464,24 @@ describe('a restarted thread', () => {
   });
 });
 
+/** An API-key chat (its thread kept here) that hands each request to `heard` and answers "ok", with `context` as the
+ *  measured size of each request when given. */
+const apiChat = (heard: (req: ChatRequest) => void, context?: () => number): ReturnType<typeof candidate> =>
+  candidate('api-a:model-a', () => ({
+    ...answering('ok'),
+    // eslint-disable-next-line @typescript-eslint/require-await
+    stream: async function* stream(req) {
+      heard(req);
+      const reading = context === undefined ? {} : { reading: { context: context(), window: null, model: 'model-a' } };
+      yield* [{ type: 'delta', text: 'ok' }, { type: 'done', usage: EMPTY_USAGE, finish: 'stop', providerTtftMs: 0, ...reading }] satisfies StreamEvent[];
+    },
+  }));
+
 // Task row 52, item 7: a front booted where it talked before opens on its newest turns (`front-remembers.test.ts`).
 describe('a front booted on turns it had before', () => {
   it('still holds them past its first answer on a path whose thread is kept here, not by the vendor', async () => {
     const asked: (readonly ChatMessage[])[] = [];
-    const api = candidate('api-a:model-a', () => ({
-      ...answering('ok'),
-      // eslint-disable-next-line @typescript-eslint/require-await
-      stream: async function* stream(req) {
-        asked.push(req.messages);
-        yield* [{ type: 'delta', text: 'ok' }, { type: 'done', usage: EMPTY_USAGE, finish: 'stop', providerTtftMs: 0 }] satisfies StreamEvent[];
-      },
-    }));
+    const api = apiChat((req) => asked.push(req.messages));
     const { s } = session(api);
     const rows = [{ type: 'turn.started', turnId: 't1', kind: 'chat', input: 'how do I run the parser?' }, { type: 'turn.delta', turnId: 't1', text: 'with npm run parse' }, { type: 'turn.done', turnId: 't1', usage: EMPTY_USAGE, ttftMs: 1, totalMs: 2 }];
     rows.forEach((e, i) => s.o.store.appendEvent(asStamped(e, { seq: i + 1 })));
