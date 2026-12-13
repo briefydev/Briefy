@@ -62,7 +62,7 @@ const leaver = adapterOf(
  *  leaves it at none; `closeSpend`: what the closing turn reads, the same by default. */
 /** A worker that keeps every input it is sent and answers each with `answer`. */
 const keeping = (sent: string[], answer: (input: string) => WorkerEvent): WorkerAdapter =>
-  adapterOf(() => async function* send(input: string): AsyncGenerator<WorkerEvent> {
+  adapterOf(() => async function* (input: string): AsyncGenerator<WorkerEvent> {
     sent.push(input);
     yield await Promise.resolve(answer(input));
   });
