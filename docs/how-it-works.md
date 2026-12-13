@@ -1251,8 +1251,10 @@ When you open a CLI yourself, more of it is yours:
   corrections cannot assume a fresh allowance. This does not implement automatic reconciliation of unknown work.
 - **A task's budget holds for its whole life.** A task's 3M weighted tokens count every run it has had:
   a resume, a restart, a fresh session or a move to another worker carries on from what it spent, never from zero.
-  The board's inspector shows the spend as its Budget once a leg has spent: `1.2M of 3M tokens`. A task also has
-  a 12-leg cap. Two legs short of either cap, or on its first turn back if it resumes that near, the worker is told to
+  The board's inspector shows the spend as its Budget once a leg has spent: `1.2M of 3M tokens`. How many legs a
+  task runs, a failure it repeats, the words its worker uses and a session that keeps going silent (replaced each
+  time from its checkout) never stop it. When the tokens left would last
+  two more legs at the rate it spends them, or on its first turn back if it resumes that near, the worker is told to
   save what it has on disk and end there: unless it reports done on that turn, the task stops as `handed on near its
   task cap`. It keeps its commits, and Briefy files what is left as one fresh task whose worker plans it, which it
   also starts. Down one chain that happens twice at most, and then planned work waits on the task. Nothing resumes a task over its budget by itself: not a stall, a restart or the queue,

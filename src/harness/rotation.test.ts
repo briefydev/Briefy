@@ -1,14 +1,14 @@
 import { expectNoTaskFailures, standInLeg } from './retry-fixture.js';
-// A poisoned trajectory hands over (g22, `rotation.ts`), as a switch does: the checkpoint saved before the next worker
-// exists, that worker told the whole of it and none of the old transcript, one rotation however many alerts, a failed
-// save that starts nothing, and a worker taken over that never acts again. A full context hands nothing over: the CLI
-// compacts its own session.
+// A served model that changes under the task hands over (g22, `rotation.ts`), as a switch does: the checkpoint saved
+// before the next worker exists, that worker told the whole of it and none of the old transcript, one rotation however
+// many alerts, a failed save that starts nothing, and a worker taken over that never acts again. A full context hands
+// nothing over: the CLI compacts its own session, and the worker's own words never do (owner, 2026-12-13).
 import { describe, expect, it, vi } from 'vitest';
 import { KILL } from '../core/budgets.js';
 import type { Stamped } from '../core/events.js';
 import { err } from '../core/result.js';
 import * as time from '../core/time.js';
-import { adapterOf, capabilityNamed, POISONED, observe, reportEvent, rowOf, untilEvent, type WorkerEvent } from '../evals/kit.js';
+import { adapterOf, capabilityNamed, MODEL_MOVED, observe, reportEvent, rowOf, untilEvent, type WorkerEvent } from '../evals/kit.js';
 import { unjailed } from '../workers/jail.js';
 import { emptyCheckpoint, type Checkpoint } from '../workers/report.js';
 import type { Booted } from './boot.js';
@@ -20,6 +20,8 @@ import { spentOf } from './spend.js';
 import * as workerAnswer from './worker-answer.js';
 
 const PROSE = 'thinking aloud about the routes table';
+/** Prose that used to restart a session as "agreeing, not thinking". */
+const FLATTERING: WorkerEvent = { type: 'text', text: 'You’re absolutely right, and you are completely right.' };
 const checkpoint = (over: Partial<Checkpoint>): WorkerEvent => ({ type: 'output', output: emptyCheckpoint({ goal: 'add auth', ...over }) });
 
 /** Each spawn's inputs, in order: what every worker the task had was handed. */
@@ -55,7 +57,7 @@ const over = async (r: Awaited<ReturnType<typeof run>>, rotated: number, workers
   expect(r.seen.some((e) => e.type === ending)).toBe(true);
 };
 
-describe('a rotation on a poisoned trajectory', () => {
+describe('a rotation on a served model that moved', () => {
   // Owner's store, 2026-10-30: #3396 (g228) and #3500 (g238) met a raw capacity failure in the hand-over's checkpoint
   // ask, both on the selected native model.
   it('retries capacity during the hand-over and pauses on the selected model and login', async () => {
@@ -66,7 +68,7 @@ describe('a rotation on a poisoned trajectory', () => {
     vi.spyOn(workerAnswer, 'headForAnswer').mockReturnValue({ stop: () => Promise.resolve() });
     standInLeg('add auth');
     const send = vi.fn(async function* (): AsyncGenerator<WorkerEvent> {
-      yield await Promise.resolve(send.mock.calls.length === 1 ? POISONED : { type: 'error', message: capacity } satisfies WorkerEvent);
+      for (const e of send.mock.calls.length === 1 ? MODEL_MOVED : [{ type: 'error', message: capacity } satisfies WorkerEvent]) yield await Promise.resolve(e);
     });
     const lease = {
       worker: { id: 'builder', capability: capabilityNamed('codex-native', 'plan'), send, interrupt: () => Promise.resolve(), close: () => Promise.resolve() },
@@ -96,7 +98,7 @@ describe('a rotation on a poisoned trajectory', () => {
     const before = { done: ['read the routes'], decisions: ['use jose'], remaining: ['wire the middleware'] };
     const r = await run([
       [{ type: 'text', text: PROSE }, checkpoint(before)],
-      [POISONED, checkpoint({ ...before, remaining: ['test the middleware'] })],
+      [...MODEL_MOVED, checkpoint({ ...before, remaining: ['test the middleware'] })],
     ]);
     await over(r, 1, 2, 'task.done');
     const next = r.given()[1]?.[0] ?? '';
@@ -106,8 +108,8 @@ describe('a rotation on a poisoned trajectory', () => {
 
   it('rotates once and starts one worker, however many alerts come in the leg and in the checkpoint ask', async () => {
     const r = await run([
-      [POISONED, POISONED, POISONED, { type: 'text', text: PROSE }],
-      [POISONED, POISONED, checkpoint({ done: ['read the routes'], remaining: ['wire the middleware'] })],
+      [...MODEL_MOVED, ...MODEL_MOVED, ...MODEL_MOVED, { type: 'text', text: PROSE }],
+      [...MODEL_MOVED, ...MODEL_MOVED, checkpoint({ done: ['read the routes'], remaining: ['wire the middleware'] })],
     ]);
     await over(r, 1, 2, 'task.done');
     // The leg and the checkpoint ask, and nothing more, on the worker the alerts came from.
@@ -116,7 +118,7 @@ describe('a rotation on a poisoned trajectory', () => {
 
   it('starts nothing on a checkpoint it could not save, says why, and goes on from that checkpoint at /resume', async () => {
     const restore: (() => void)[] = [];
-    const { b, seen, given } = await run([[POISONED, checkpoint({ done: ['read the routes'], remaining: ['wire the middleware'] })]], (booted) => {
+    const { b, seen, given } = await run([[...MODEL_MOVED, checkpoint({ done: ['read the routes'], remaining: ['wire the middleware'] })]], (booted) => {
       const original = booted.store.updateTask.bind(booted.store);
       const spy = vi.spyOn(booted.store, 'updateTask').mockImplementation((id, patch) => ('checkpoint' in patch ? err(new Error('disk full')) : original(id, patch)));
       restore.push(() => { spy.mockRestore(); });
@@ -139,7 +141,7 @@ describe('a rotation on a poisoned trajectory', () => {
   });
 
   it('sends nothing to the next worker when the task is stopped as it takes over', async () => {
-    const r = await run([[POISONED, checkpoint({ remaining: ['wire the middleware'] })]], (booted) => {
+    const r = await run([[...MODEL_MOVED, checkpoint({ remaining: ['wire the middleware'] })]], (booted) => {
       booted.bus.subscribe((e) => { if (e.type === 'worker.rotated') booted.tasks.kill(e.taskId); });
     });
     await over(r, 1, 1, 'task.failed');
@@ -153,9 +155,9 @@ describe('a rotation on a poisoned trajectory', () => {
     const little = 1_000;
     const spending = (input: number): WorkerEvent => ({ type: 'usage', usage: { input, output: 0, cacheRead: 0, cacheWrite: 0 }, contextTokens: 900, costUsd: 0, window: 1000, model: null });
     const r = await run([
-      [spending(little), POISONED],
+      [spending(little), ...MODEL_MOVED],
       [spending(little), checkpoint({ remaining: ['wire the middleware'] })],
-      [spending(little), POISONED],
+      [spending(little), ...MODEL_MOVED],
       [spending(KILL.maxTaskTokens - 3 * little + 1), checkpoint({ remaining: ['test the middleware'] })],
     ]);
     const rows = r.b.store.usage({ taskId: '1' });
@@ -167,7 +169,7 @@ describe('a rotation on a poisoned trajectory', () => {
   });
 
   it('takes a report sent back while the hand-over was pending to the next worker, never the same session', async () => {
-    const r = await run([[POISONED, { type: 'text', text: PROSE }], [reportEvent('I added auth')]]);
+    const r = await run([[...MODEL_MOVED, { type: 'text', text: PROSE }], [reportEvent('I added auth')]]);
     await over(r, 1, 2, 'task.done');
     const [first] = rotations(r.seen);
     expect(first?.type === 'worker.rotated' && first.to !== first.from).toBe(true);
@@ -176,6 +178,18 @@ describe('a rotation on a poisoned trajectory', () => {
     expect(next).toContain('I added auth');
     expect(next).toContain('the verifier sent the last report back');
     expect(next).not.toContain(PROSE);
+  });
+
+  // Owner, 2026-12-13: what the worker says never stops or restarts it. "You're absolutely right" three times in a leg,
+  // and again in the next, used to restart the session as agreeing rather than thinking.
+  it('restarts no session for what its worker says, and the task reports', async () => {
+    const r = await run([
+      [FLATTERING, FLATTERING, FLATTERING, checkpoint({ done: ['read the routes'], remaining: ['wire the middleware'] })],
+      [FLATTERING, FLATTERING, FLATTERING, checkpoint({ done: ['read the routes'], remaining: ['test the middleware'] })],
+    ]);
+    await over(r, 0, 1, 'task.done');
+    expect(r.given()[0]).toHaveLength(3);
+    expect(r.seen.filter((e) => e.type === 'task.alert' && (e.kind === 'trajectory' || e.kind === 'kill'))).toEqual([]);
   });
 });
 

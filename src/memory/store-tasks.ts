@@ -27,10 +27,10 @@ export type TaskRow = RowHead &
   readonly switchModel?: string;
   readonly effort?: string;
   readonly contextTokens: number;
-  /** **The legs this task has run, over every run of it** (Dependable, part 15, v52): what `KILL.maxLegs` is held
-   *  against, carried across a resume, a restart and a re-placement — a run's own watch began at 0, and #2300 ran 43
-   *  legs under a 12-leg cap. A leg is the runner's (`watch.ts leg`), never a ledger row: a raw worker books a row
-   *  per tool round and a checkpoint ask books its own. Absent while none has run, and on a row filed before v52. */
+  /** **The legs this task has run, over every run of it** (Dependable, part 15, v52): the rate its token budget is
+   *  spent at (`watch.ts nearCap`), carried across a resume, a restart and a re-placement — a run's own watch began at
+   *  0. A leg is the runner's (`watch.ts leg`), never a ledger row: a raw worker books a row per tool round and a
+   *  checkpoint ask books its own. Absent while none has run, and on a row filed before v52. */
   readonly legs?: number;
   /** **The weighted tokens this task has spent, over every run of it** (Dependable, part 15, v53): its watch's own
    *  total (`watch.ts Before.kept`), what `KILL.maxTaskTokens` is held against — the board row reads it against that

@@ -61,7 +61,7 @@ export const treeNow = async (at: string, own: readonly string[]): Promise<Resul
 
 /** What `/done` would commit, as a tree: Briefy's own files left out, and the repo's text of a rules file it tracks
  *  taken in (the reading `uncommittedWork` makes). One at a time per checkout: a burst of asks reads it once each. */
-export const workNow = (at: string): Promise<Result<string, string>> =>
+const workNow = (at: string): Promise<Result<string, string>> =>
   oneAtATime(`work-now:${resolve(at)}`, async () => {
     const tracked = await keepRulesOut(at);
     return treeNow(at, (await ownPaths(at)).filter((p) => !tracked.includes(p)));

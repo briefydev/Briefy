@@ -81,8 +81,7 @@ export type TaskRunnerOptions = Pick<GateOptions, 'holds' | 'slowed' | 'doors'> 
   readonly quota: Quota;
   /** The repo these tasks belong to: no brief and no answer may carry another repo's memory (A7, A8). */
   readonly repo: string;
-  /** This repo's limits as they stand (P14): what the fan-out line promises, how many legs a task may take, and
-   *  what a day may cost. Read at every use, so a number the owner changes holds from the next spawn. */
+  /** This repo's limits as they stand (P14): what the fan-out line promises and what a day may cost. Read at every use, so a number the owner changes holds from the next spawn. */
   readonly limits: () => Limits;
   /** One task line → a spec of six parts, once, before the first leg (M17 E1). Absent in an eval and on a
    *  machine with no login; then the line travels as it always did and the verifier has no acceptance to run. */
@@ -136,7 +135,7 @@ const addSpent = (a: Spent, b: Spent): Spent => ({ raw: a.raw + b.raw, weighted:
  *  runner because that is what they are about — and because `tasks.ts` sits at its 300-line cap (R6), so the
  *  room a new responsibility needs is paid for by putting an old one where it belonged (the same trade
  *  `gate.ts` made). Nothing about any of them changed in the move. */
-export type Paused = { readonly cp: Checkpoint; readonly contextTokens: number | null; readonly window: number | null; /** A silent session is replaced from its checkout, without a checkpoint ask (`rotation.ts silenced` counts them). */ readonly fresh?: true; /** The runner cut the turn short to ask for this checkpoint (`parking.ts checkpoint`). */ readonly asked?: true };
+export type Paused = { readonly cp: Checkpoint; readonly contextTokens: number | null; readonly window: number | null; /** A silent session is replaced from its checkout, without a checkpoint ask (`tasks.ts`). */ readonly fresh?: true; /** The runner cut the turn short to ask for this checkpoint (`parking.ts checkpoint`). */ readonly asked?: true };
 
 /** Git is durable even when the vendor cannot answer a checkpoint request. */
 const CHECKOUT_RECOVERY = 'Read git status, git diff and the commits in this checkout; preserve completed work and continue the task. The previous session stopped responding.';
@@ -145,7 +144,7 @@ export const fromCheckout = (p: Progress, r: Leg): { readonly p: Progress; reado
   const cp = { ...(p.prev ?? emptyCheckpoint({ goal: splitSpec(p.line).line })), open_questions: [], remaining: [CHECKOUT_RECOVERY, ...remaining] };
   return { p, paused: { cp, contextTokens: r.contextTokens, window: r.window, fresh: true }, leg: { ...r, output: cp, error: null, touched: true } };
 };
-/** A silent leg's spend is charged as an ask's, never as a leg: a vendor stall is no step toward the leg cap. */
+/** A silent leg's spend is charged as an ask's, never as a leg: a vendor stall is no step toward the budget's rate. */
 export const charged = (p: Progress, r: Leg): Alert | null => (r.timedOut === true ? p.watch.ask(r.spent) : p.watch.leg(r.spent));
 
 /** A leg that ended on `report` and spent nothing: what checks cut by an update read again (`update-leave.ts`). */
@@ -161,15 +160,6 @@ export const pausedOf = (r: Leg): Paused | null => (r.error === null && r.output
  *  and a switched-to worker reads a checkpoint written right after that refusal. A checkpoint the worker wrote on its
  *  own cut nothing, and says nothing of it. */
 export const cutShort = (paused: Paused): string => (paused.asked === true ? `${CUT_SHORT}\n` : '');
-
-/** What failed in this leg: the error, or the newest attempt the checkpoint added to the don't-repeat list (the
- *  list itself persists by design; only an addition counts as a new failure). */
-export const failureOf = (r: Leg, prev: Checkpoint | null): string | null => {
-  if (r.error !== null) return r.error;
-  if (r.output?.kind !== 'checkpoint') return null;
-  const before = new Set(prev?.failed_attempts ?? []);
-  return r.output.failed_attempts.filter((a) => !before.has(a)).at(-1) ?? null;
-};
 
 export const parseCheckpoint = (text: string | null): Checkpoint | null => {
   const out = text === null ? null : parseWorkerOutput(text);
@@ -311,11 +301,9 @@ const relayWork = (o: LegEnv, p: Progress, ev: Exclude<WorkerEvent, { type: 'tex
 };
 
 
-/** Check streaming text and served models before a leg ends. */
+/** Check the served model before a leg ends. */
 const watched = (p: Progress, ev: WorkerEvent, onAlert: (a: Alert) => void): void => {
-  const prose = ev.type === 'text' ? p.watch.text(ev.text) : null;
-  const served = ev.type === 'usage' ? p.watch.model(ev.model) : null;
-  const alert = prose ?? served;
+  const alert = ev.type === 'usage' ? p.watch.model(ev.model) : null;
   if (alert) onAlert(alert);
 };
 

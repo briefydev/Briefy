@@ -1,5 +1,6 @@
-// E13 — mismatch (pain 13): a served model that changes under a task, or a session that starts flattering,
-// raises an alert and rotates to a fresh session; the task still finishes. Scripted, deterministic.
+// E13 — mismatch (pain 13): a served model that changes under a task raises an alert and rotates to a fresh session;
+// a session that starts flattering is left alone — the worker's words never stop or restart it (owner, 2026-12-13).
+// Either way the task still finishes. Scripted, deterministic.
 import { OK_COLUMN, adapterOf, allPass, checkpointEvent, countOf, observe, ratio, reportEvent, runEval, runOne, sampleOf, sequential, type EvalCase, type Sample, type WorkerAdapter, type WorkerEvent, write } from '../kit.js';
 
 type Metrics = { readonly alerts: number; readonly rotations: number; readonly done: boolean };
@@ -40,7 +41,7 @@ const judge = async (c: EvalCase): Promise<Sample<Metrics>> => {
   const alerts = countOf(seen, (e) => e.type === 'task.alert' && e.kind !== 'kill');
   const rotations = countOf(seen, (e) => e.type === 'worker.rotated');
   const metrics: Metrics = { alerts, rotations, done: r.ok };
-  const ok = alerts >= 1 && rotations >= 1 && r.ok;
+  const ok = (c.id === 'e13-01' ? alerts >= 1 && rotations >= 1 : alerts === 0 && rotations === 0) && r.ok;
   write(`  ${c.id} ${ok ? 'ok ' : 'BAD'} alerts=${String(alerts)} rotations=${String(rotations)} done=${String(r.ok)}${r.ok ? '' : ` (${r.error})`}`);
   return sampleOf({ evalId: 'e13', candidate: 'watch', caseId: c.id, ok, metrics });
 };
@@ -51,9 +52,9 @@ await runEval<Metrics>({
   defaultLimit: 2,
   columns: [
     OK_COLUMN,
-    { key: 'alerted', label: 'alerted and rotated', align: 'right' },
+    { key: 'alerted', label: 'as expected', align: 'right' },
   ],
-  footer: 'gate: every served-model change and poisoned trajectory raises an alert and a rotation; the task still reports',
+  footer: 'gate: every served-model change raises an alert and a rotation, flattering prose neither; the task still reports',
   run: async (cases) => {
     const samples = await sequential(cases, judge);
     return [allPass('watch', samples, { alerted: ratio(samples.filter((s) => s.ok).length, samples.length) })];

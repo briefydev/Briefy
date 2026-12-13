@@ -12,7 +12,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { err, ok, type Result } from '../core/result.js';
 import type { Stamped } from '../core/events.js';
 import { PARKED_ROW, RESUMING_ROW } from '../core/words.js';
-import { adapterOf, POISONED, mustBoot, NO_AUTH, ranOne, reportWith } from '../evals/kit.js';
+import { adapterOf, MODEL_MOVED, mustBoot, NO_AUTH, ranOne, reportWith } from '../evals/kit.js';
 import { SCRIPTED } from '../evals/scripted.js';
 import { denialOf, PARKED_CALL, type PermissionRequest, type Worker, type WorkerAdapter, type WorkerEvent } from '../workers/adapter.js';
 import { rawSpawn, tempRepo, until } from '../workers/fixture.js';
@@ -144,11 +144,11 @@ const vendor = (o: { readonly script: Script; readonly checkpoint?: Gate; readon
         }
       };
       const tool = (): WorkerEvent => ({ type: 'tool', id: `t${String(transcript.length)}`, name: 'Bash', input: CALL.input, parent: null });
-      /** `reopens`, once its park has been written: the session reopened checkpoints on a poisoned trajectory before any tool, and
+      /** `reopens`, once its park has been written: the session reopened checkpoints on a served model that moved before any tool, and
        *  the worker the rotation after that spawns — its person already asked — does the work. */
       const afterItsPark = function* (): Generator<WorkerEvent> {
         if (life.resume !== null) {
-          yield POISONED;
+          yield* MODEL_MOVED;
           yield { type: 'output', output: emptyCheckpoint({ goal: 'make the proof', remaining: ['make the proof'] }) };
           return;
         }
@@ -410,7 +410,7 @@ describe('a worker waiting on a card', () => {
   // R20 review of the rotate lane's second round: "resuming" is the other word a park writes on the row, and a session
   // that, reopened, checkpoints before any tool rotates with it still there — a client attaching during the next
   // worker's boot restored that worker as held (R29).
-  onHost('says resuming no longer the moment a session reopened on a poisoned trajectory rotates onto its next worker', async () => {
+  onHost('says resuming no longer the moment a session reopened on a served model that moved rotates onto its next worker', async () => {
     const m = await play({ script: 'reopens', answer: 'allow' });
     expect(m.outcome.ok).toBe(true);
     expect(m.s.seen.filter((e) => e.type === 'worker.rotated')).toHaveLength(1);

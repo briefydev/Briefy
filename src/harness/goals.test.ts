@@ -114,8 +114,8 @@ const failTask = (h: TestHarness, taskId: string): void => {
   h.bus.emit({ type: 'task.failed', taskId, message: 'worker gave up' });
 };
 
-/** The leg cap stops a task, as the runner says it: the row, with what it kept, then the event. */
-const CAPPED = `killed: ${String(KILL.maxLegs + 1)} legs: over the ${String(KILL.maxLegs)}-leg cap — its uncommitted work is kept as 0123abcd on its branch`;
+/** The token budget stops a task, as the runner says it: the row, with what it kept, then the event. */
+const CAPPED = `killed: ${String(KILL.maxTaskTokens + 1)} weighted tokens spent: over the task budget — cache reads at 10% — its uncommitted work is kept as 0123abcd on its branch`;
 const capTask = (h: TestHarness, taskId: string, kept: TaskPatch = {}): void => {
   h.store.updateTask(taskId, { state: 'failed', summary: CAPPED, ...kept });
   h.bus.emit({ type: 'task.failed', taskId, message: kept.summary ?? CAPPED });

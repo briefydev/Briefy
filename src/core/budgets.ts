@@ -229,13 +229,9 @@ export const MEMORY = {
   ruleChars: 500, // a standing rule is a sentence: the longest any test or eval phrases one is 89 (E1's e1-086), so a line past this is a paste, kept as typed, as advice, and never read by the grammar — a 200 KB one held the daemon's loop 89 s there (2026-10-01)
 } as const;
 
-/** Kill criteria and limits (pain 6/9): a task that loops, repeats itself, or eats the budget is stopped, not admired. */
+/** Kill criteria and limits (pain 6/9): a task that eats its token budget is stopped, not admired — the money limit. */
 export const KILL = {
-  maxLegs: 12, // checkpoints a task may take before it is stopped
-  capWarnLegs: 2, // legs short of maxLegs at which the worker's next input says "commit what you have now" (S110): #250 died at the cap with 12 files changed and nothing committed
-  // The same failed attempt or error this many times → reassign; sessions in a row replaced without a word (review of
-  // #2690: they spend nothing a cap reads), after which a task pauses rather than starts another worker.
-  stuckRepeats: 3, silentSessions: 3,
+  capWarnLegs: 2, // legs short of the token budget, at the rate a task spends it, at which the worker's next input says "commit what you have now" (S110): #250 died at a cap with 12 files changed and nothing committed
   // handOns: times a capped task's rest is handed on down one chain before its goal waits on it instead (goal-block.ts
   // mayHandOn): each fresh task has a whole budget, so an unbounded chain is the burn the cap stops.
   handOns: 2, maxTaskTokens: 3_000_000, // tokens a task SPENDS over all its legs — every request's input, its cache read weighted at what the model bills it (spend.ts spentOf, a tenth today) — never the size of one request's context
@@ -245,7 +241,6 @@ export const KILL = {
   // it a new build start is a filer in a loop, refused out loud rather than queued for ever.
   wipLimit: 6, queued: 200,
   fanOut: 0, // subagents one worker may start: none (tasks 2026-09-17 row 9) — a sub-agent runs outside the jail, the budget and the board; a limit above 0 offers it again on the terminal path
-  tellsBeforeRotate: 2, // sycophancy tells in one session → the trajectory is poisoned, rotate
   verifyRetries: 2, // a report the verifier refuses goes back at most this many times — each one the judge's call, never the loop's (`harness/recourse.ts`)
   verifyTimeoutMs: 300_000, // one verifier command, where its repo gives it no time of its own
 } as const;
@@ -296,7 +291,7 @@ export const BUDGET = {
   // 1.93M and the busiest day 4.01M, at ~$9.67 a million — so the day is twice those, never under the dollar line at
   // that price, and in order with the task kill: a task (3M) ≤ the day.
   // **The day's tokens hold key work only** (S115): scaled by the dollar rule, they put a dollar rule on a plan's free
-  // work (2026-10-15, 32252k of 32000k). A plan's day is its own window's, and the legs, the task kill and the leash.
+  // work (2026-10-15, 32252k of 32000k). A plan's day is its own window's, and the task kill's.
   // **Retired, 2026-11-16**: a goal's own token ceiling (4M weighted) and its token pause (350M, the owner 2026-10-29).
   // A goal is one request now, and its request's allowance holds every leg of it on every dial (decisions 18-20).
   // **A request's allowance** (the architecture plan, "Budget and context": one request has one total budget, chat,

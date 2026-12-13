@@ -1,7 +1,7 @@
 // The task token budget bounds what a task spends (R20 pass 8, B6). A worker reports two numbers on one usage
 // event — the size of its last request, which the gauge rotates on, and what the turn spent, which the budget
 // sums — and the runner must hand the budget the second. Summed as context, a task on a 200k window could never
-// reach it: the leg cap always fired first.
+// reach it: a twelve-leg cap always fired first.
 //
 // And what a task spends is what is *paid for* (row 19, 2026-09-16). A worker re-reads its whole context from the
 // cache on every tool turn, and the vendor bills that read at a fraction of an uncached token — so a budget that
@@ -58,7 +58,8 @@ const leaver = adapterOf(
 
 /** #250 itself (S110): a file written and a checkpoint taken every leg, nothing committed, until the leg after the
  *  cap. Every input it was given is kept, so the cap's warning is read where it lands. `spend`: the fresh input each
- *  leg reads, none by default; `closeSpend`: what the closing turn reads, the same by default. */
+ *  leg reads, none by default — a run that spends nothing never ends, so only a run refused before its first turn
+ *  leaves it at none; `closeSpend`: what the closing turn reads, the same by default. */
 const capped = (sent: string[], spend = 0, missingClose = false, closeSpend = spend): WorkerAdapter =>
   adapterOf(
     (o) =>
@@ -180,7 +181,6 @@ describe('the task token budget', () => {
   // #3204 (g222, 8 legs, 3.09M), #3294 (g152, 12 legs, 3.00M), #3387 (g230, 11 legs, 3.20M).
   // Each said "killed: … weighted tokens spent: over the task budget"; 5% is a price weight, not a hit rate.
   it.each([
-    { cap: 'leg cap', spend: 0, missingClose: false, turns: KILL.maxLegs - KILL.capWarnLegs + 1 },
     { cap: 'token budget', spend: 500_000, missingClose: false, turns: 5 },
     { cap: 'token budget without a closing checkpoint', spend: 500_000, missingClose: true, turns: 5 },
   ])('commits and hands remaining work on near the $cap', async ({ spend, missingClose, turns }) => {
@@ -193,14 +193,15 @@ describe('the task token budget', () => {
     expect(parseCheckpoint(k.checkpoint ?? null)?.remaining).toContain('the rest of it');
   });
 
-  it('tells the worker to save its files in the input after its legs reach the cap less two, and not before (S110)', async () => {
+  it('tells the worker to save its files in the input after its tokens come within two legs of the budget, and not before (S110)', async () => {
     const sent: string[] = [];
-    const { b } = await observe(capped(sent));
+    const SPEND = 500_000;
+    const { b } = await observe(capped(sent, SPEND));
     await b.runner?.run('1', 'do a thing', 'implement');
     await b.stop();
     const warned = sent.map((input) => input.includes('save what you have to disk now'));
-    // Input n follows n legs: the first that may carry it follows the leg that left `capWarnLegs` before the cap.
-    const at = KILL.maxLegs - KILL.capWarnLegs;
+    // Input n follows n legs: the first that may carry it follows the leg that left `capWarnLegs` legs' worth of tokens.
+    const at = KILL.maxTaskTokens / SPEND - KILL.capWarnLegs;
     expect(warned.length).toBe(at + 1);
     expect(warned.slice(0, at)).not.toContain(true);
     expect(warned.slice(at)).not.toContain(false);
@@ -294,14 +295,34 @@ describe('the task token budget', () => {
     const { b } = await observe(adapter);
     const task = 'finish the remaining work';
     b.store.ensureTask('1', task, 'implement');
-    b.store.updateTask('1', { legs: KILL.maxLegs - 1 });
+    // Four legs spent two thirds of its budget: what is left lasts two legs more at that rate.
+    const LEGS_BEFORE = 4;
+    expect(admittedRequest(b.store, '1', { taskRequestTokens: 10 * KILL.maxTaskTokens, goalRequestTokens: 10 * KILL.maxTaskTokens }).ok).toBe(true);
+    b.store.updateTask('1', { legs: LEGS_BEFORE });
+    b.store.addUsage({ taskId: '1', workerId: 'scripted-1', path: 'worker', role: 'builder', input: (KILL.maxTaskTokens * 2) / 3, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0 });
     const outcome = await b.runner?.run('1', task, 'implement');
     const legs = rowOf(b, '1')?.legs;
     await b.stop();
     expect(outcome?.ok === true ? 'done' : outcome?.error).toBe('done');
     expect(sent).toHaveLength(1);
     expect(sent[0]).toContain('save what you have to disk now');
-    expect(legs).toBe(KILL.maxLegs);
+    expect(legs).toBe(LEGS_BEFORE + 1);
+  });
+
+  // Owner, 2026-12-13: only money stops a task's work. Thirteen legs, each checkpoint naming the same failed attempt
+  // again, used to be killed twice over — stuck three times on one failure, and past a twelve-leg cap.
+  it('runs a task past thirteen legs that keep naming the same failure, to its report', async () => {
+    const LEGS = 13;
+    const sent: string[] = [];
+    const adapter = adapterOf(() => async function* send(input: string): AsyncGenerator<WorkerEvent> {
+      sent.push(input);
+      // Every other checkpoint drops the attempt, so each one after names it as new again.
+      const failed = sent.length % 2 === 1 ? ['tests time out'] : [];
+      yield await Promise.resolve(sent.length > LEGS ? reportWith('did a thing', []) : { type: 'output', output: { ...emptyCheckpoint({ goal: 'do a thing', remaining: ['the rest of it'] }), failed_attempts: failed } });
+    });
+    const { ended, seen } = await ran(adapter);
+    expect([ended, sent.length]).toEqual(['done', LEGS + 1]);
+    expect(seen.filter((e) => e.type === 'task.alert' && e.kind === 'kill')).toHaveLength(0);
   });
 
   // Dependable, part 15 (2026-10-28): every run began a fresh watch, so a resume, a restart or a re-placement gave a
@@ -309,6 +330,7 @@ describe('the task token budget', () => {
   // are the task's: a run starts from the legs on its row and the tokens on its ledger, the tester's leg not among them.
   it('holds a resumed task to the legs and tokens its earlier runs spent', async () => {
     const SPENT_BEFORE = 2_900_000;
+    const LEGS_BEFORE = 11;
     const resumed = async (spend: number): Promise<{ readonly error: string; readonly ran: number; readonly legs: number | undefined; readonly tokens: number | undefined }> => {
       const sent: string[] = [];
       const { b } = await observe(capped(sent, spend));
@@ -316,7 +338,7 @@ describe('the task token budget', () => {
       // Its staged history, 2.9M of legs and a 3M tester's leg, is more than a lone request's allowance holds: room in
       // its request, at ten task caps, so the task's own caps are what stop it.
       expect(admittedRequest(b.store, '1', { taskRequestTokens: 10 * KILL.maxTaskTokens, goalRequestTokens: 10 * KILL.maxTaskTokens }).ok).toBe(true);
-      b.store.updateTask('1', { legs: KILL.maxLegs - 1 });
+      b.store.updateTask('1', { legs: LEGS_BEFORE });
       const booked = { taskId: '1', workerId: 'scripted-1', path: 'worker', output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0 };
       b.store.addUsage({ ...booked, role: 'builder', input: SPENT_BEFORE });
       b.store.addUsage({ ...booked, role: TESTER_LEG, input: KILL.maxTaskTokens });
@@ -325,15 +347,16 @@ describe('the task token budget', () => {
       await b.stop();
       return { error: outcome?.ok === false ? outcome.error : '', ran: sent.length, legs, tokens };
     };
-    // 11 legs before: the 12th closes the task and hands its checkpoint on, with no 13th leg.
+    // 2.9M over 11 legs before: what is left lasts under two legs at that rate, so the 12th closes the task and hands its
+    // checkpoint on, with no 13th leg.
     const atCap = await resumed(0);
     expect(atCap.error).toContain('handed on near its task cap');
-    expect([atCap.ran, atCap.legs]).toEqual([1, KILL.maxLegs]);
+    expect([atCap.ran, atCap.legs]).toEqual([1, LEGS_BEFORE + 1]);
     // 2.9M weighted before: the first leg that spends 200k more is past the 3M budget — and the row the board reads
     // says the watch's own lifetime total, the earlier runs' tokens in it and the tester's not.
     const overBudget = await resumed(200_000);
     expect(overBudget.error).toContain('weighted tokens spent: over the task budget');
-    expect([overBudget.ran, overBudget.legs, overBudget.tokens]).toEqual([1, KILL.maxLegs, SPENT_BEFORE + 200_000]);
+    expect([overBudget.ran, overBudget.legs, overBudget.tokens]).toEqual([1, LEGS_BEFORE + 1, SPENT_BEFORE + 200_000]);
   });
 
   // …and a resume of a task at its caps read its whole history again for one leg more. No door resumes it: the restart
@@ -345,10 +368,10 @@ describe('the task token budget', () => {
     if (!b.runner) throw new Error('no runner');
     const runner = b.runner;
     b.store.ensureTask('1', 'do a thing', 'implement');
-    b.store.updateTask('1', { state: 'paused', legs: KILL.maxLegs, summary: 'paused by a restart — /resume 1' });
+    b.store.updateTask('1', { state: 'paused', legs: 12, summary: 'paused by a restart — /resume 1' });
     b.store.ensureTask('2', 'do another thing', 'implement');
     b.store.updateTask('2', { state: 'queued' });
-    b.store.addUsage({ taskId: '2', workerId: 'scripted-1', path: 'worker', role: 'builder', input: KILL.maxTaskTokens, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0 });
+    for (const taskId of ['1', '2']) b.store.addUsage({ taskId, workerId: 'scripted-1', path: 'worker', role: 'builder', input: KILL.maxTaskTokens, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0 });
     const waiter = rowOf(b, '2');
     if (waiter === null) throw new Error('no task 2');
     goOn({ cut: ['1'], queued: [waiter] }, { store: b.store, bus: b.bus, resume: (id) => b.tasks.resume(id), queue: (id, rank) => runner.resume(id, undefined, rank), updated: [] });
@@ -357,12 +380,13 @@ describe('the task token budget', () => {
     const [one, two] = [rowOf(b, '1'), rowOf(b, '2')];
     await b.stop();
     expect([sent.length, seen.some((e) => e.type === 'task.started' || e.type === 'task.resumed')]).toEqual([0, false]);
-    expect([one?.state, one?.lastAction]).toEqual(['paused', expect.stringContaining(`0 of its ${String(KILL.maxTaskTokens)} weighted tokens and ${String(KILL.maxLegs)} of its ${String(KILL.maxLegs)} legs spent`)]);
+    const spentAll = `${String(KILL.maxTaskTokens)} of its ${String(KILL.maxTaskTokens)} weighted tokens spent`;
+    expect([one?.state, one?.lastAction]).toEqual(['paused', expect.stringContaining(spentAll)]);
     // The slot waiter is paused, not left queued for a run that never comes.
-    expect([two?.state, two?.summary]).toEqual(['paused', expect.stringContaining(`over its budget — ${String(KILL.maxTaskTokens)} of its ${String(KILL.maxTaskTokens)} weighted tokens and 0 of`)]);
+    expect([two?.state, two?.summary]).toEqual(['paused', expect.stringContaining(`over its budget — ${spentAll}`)]);
     expect(briefys.ok ? briefys.value : briefys.error).toContain('task #1 is over its budget');
     const said = yours.ok ? yours.value : yours.error;
-    expect(said).toContain(`task #1 is over its budget — 0 of its ${String(KILL.maxTaskTokens)} weighted tokens and ${String(KILL.maxLegs)} of its ${String(KILL.maxLegs)} legs spent`);
+    expect(said).toContain(`task #1 is over its budget — ${spentAll}`);
     expect(said).toContain('Split it instead: delegate what is left of it as smaller tasks that each start fresh');
   });
 

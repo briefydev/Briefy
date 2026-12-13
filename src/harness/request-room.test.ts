@@ -3,7 +3,7 @@
 // connections and across a restart; at its line no leg starts, said once per level, and a "carry on" raises it once.
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { BUDGET, KILL } from '../core/budgets.js';
+import { BUDGET } from '../core/budgets.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { Store } from '../memory/store.js';
 import { tempDir } from '../workers/fixture.js';
@@ -16,7 +16,7 @@ import { reservationIdentity } from './spend-reservation-fixture.js';
 
 const LIMITS: { readonly taskRequestTokens: number; readonly goalRequestTokens: number } = { taskRequestTokens: BUDGET.perTaskRequestTokens, goalRequestTokens: BUDGET.perGoalRequestTokens };
 /** One plan leg's slice of its request (`spend-reservations.ts LEG_SLICE`). */
-const SLICE = KILL.maxTaskTokens / KILL.maxLegs;
+const SLICE = 250_000;
 const fail = (why: unknown): never => { throw new Error(String(why)); };
 const must = <T>(r: Result<T, unknown>): T => (r.ok ? r.value : fail(r.error));
 const spent = (store: Store, taskId: string, input: number): void => {

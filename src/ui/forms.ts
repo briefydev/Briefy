@@ -196,16 +196,16 @@ const misfiled = (e: Extract<Stamped, { type: 'task.alert' }>): Pair => {
   return pair({ key: `misfiled:${e.taskId}`, ink: 'fail', verb: `#${e.taskId}`, task: e.taskId, subject: why, result: outcome });
 };
 
-/** An alert the supervisor *acted* on: it rotated the worker and the task carried on. Both were invisible —
+/** An alert the supervisor *acted* on: it rotated the worker and the task carried on. It was invisible —
  *  a rotation writes no `task.failed`, so the only trace was the row's `lastAction`, which the worker's next
  *  tool call overwrites (`legs.ts` writes the tool name there) and `task.failed` blanks. So the room never said
- *  that a session was replaced for agreeing rather than thinking, or that the model under a task had changed.
+ *  that the model under a task had changed.
  *  A thing the supervisor does to your work is said where you are looking; a thing that merely *is* stays on
  *  the row. That is the line — not "every alert is noise" (R20 review) and not "draw them all". */
 /** `rotate` joined them (§27 P8): a worker changed under your task for a reason you would act on — the verifier
  *  would not take a lighter worker's report (`relight.ts`), or a worker rotated off its task may still be running
  *  (`pool.ts`). The detail — which session replaced which — stays on `worker.rotated`, which the room does not draw. */
-const ACTED: ReadonlySet<string> = new Set(['trajectory', 'model-mismatch', 'rotate', 'granted']);
+const ACTED: ReadonlySet<string> = new Set(['model-mismatch', 'rotate', 'granted']);
 
 /** What briefy **decided**, rather than what stopped: the three above, what it read the checks contract as
  *  (`declared`) and the hold it chose (`no-take`). All of them draw, and all of them draw in accent — red is for
