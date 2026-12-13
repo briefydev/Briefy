@@ -250,8 +250,8 @@ const KEPT_AS: Readonly<Record<Ended, { readonly subject: string; readonly why: 
   died: { subject: 'Work in progress: kept when its worker stopped', why: 'The worker ended before it reported, with this uncommitted; nothing checked it. Kept so a correction or a person can take it up.' },
 };
 
-/** **Work left uncommitted is not lost to a cap** (S110, with S61). #250 was stopped at its leg cap with twelve files
- *  changed and nothing committed, so its branch held nothing to merge or review. A task the cap or the watch stops
+/** **Work left uncommitted is not lost to a cap** (S110, with S61). #250 was stopped at a cap with twelve files
+ *  changed and nothing committed, so its branch held nothing to merge or review. A task the budget or the watch stops
  *  keeps what its worktree holds as one commit on the detached HEAD its branch follows (`head.ts`) — never main's,
  *  never the landing branch's — through the repo's own hooks like any commit. An ignored file never shows in the
  *  status, and a secret (`riskOf`) is left out even where the worker staged it: `commit --only` takes the paths named.

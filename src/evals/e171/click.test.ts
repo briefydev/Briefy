@@ -170,9 +170,9 @@ describe('E171 sidebar click selection', () => {
 });
 
 describe('E171 board distributions', () => {
-  // Every sample is a real paint. Fewer rows keep the counts and gates at less of the eval's paint cost; the
-  // board's inspector, which the samples read, needs the full width.
-  const SAMPLED = { cols: 200, rows: 24 };
+  // Every sample is a real paint. The accounting test needs two selectable rows and the inspector, not the
+  // eval's tall screen: repainting the extra rows across all three workloads exhausted its CI timeout.
+  const SAMPLED = { cols: 200, rows: 16 };
   // Taken before any case spies on it: a spy over a spy that is still on would call itself.
   const mount = drive.mount;
   it('keeps every size, warm-up and channel, and gates each new distribution and held call', async () => {
@@ -193,8 +193,11 @@ describe('E171 board distributions', () => {
     });
     const stop = vi.fn(() => Promise.resolve());
     const check = vi.fn();
-    const recording = vi.spyOn(retention, 'recordRetention').mockResolvedValue({ check, complete: vi.fn(), stop });
-    vi.useFakeTimers({ toFake: ['performance'] });
+    const recording = vi.spyOn(retention, 'recordRetention').mockImplementation(() => {
+      // Only the three-hour retention phase needs a virtual clock. Setup's bounded waits need the real one.
+      vi.useFakeTimers({ toFake: ['performance'] });
+      return Promise.resolve({ check, complete: vi.fn(), stop });
+    });
     const sleep = time.sleep;
     const projects: (readonly string[])[] = [];
     const pauses = vi.spyOn(time, 'sleep').mockImplementation(async (ms) => {
@@ -208,6 +211,10 @@ describe('E171 board distributions', () => {
       vi.advanceTimersByTime(60 * 60_000);
     });
     const stages: string[] = [];
+    onTestFinished(() => {
+      mounted.forEach((m) => { m.app.quit(); });
+      summary.mockRestore(); mounting.mockRestore(); recording.mockRestore(); pauses.mockRestore(); vi.useRealTimers();
+    });
     try {
       const result = await boardScale(undefined, (tasks, stage) => { stages.push(`${String(tasks)} ${stage}`); },
         { directory: 'evals/results/board-test', revision: 'measured-tree', workload: {} });

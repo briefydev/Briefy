@@ -61,7 +61,7 @@ import { claimNativeAssignment, withTaskOwner } from '../memory/task-owner.js';
 import { reservationIdentity, closedProducer } from './spend-reservation-fixture.js';
 import { reserveDayTokens } from './spend.js';
 import { BUDGET } from '../core/budgets.js';
-import { byTheLeash, heldByTheDay } from './park.js';
+import { heldByTheDay } from './park.js';
 import { SHELVED } from './parking.js';
 import { refusedLogin } from './login-refused.js';
 import { proveRestarts, restartRandom } from './restart-crash-fixture.js';
@@ -1349,7 +1349,7 @@ describe('work a restart interrupted', () => {
   it.each([
     pausedOutcome(FOR_AN_UPDATE), pausedOutcome(BY_A_RESTART),
     pausedOutcome(heldByTheDay('daily budget', 'raise the daily limit')),
-    quotaPause(), SHELVED, pausedOutcome(byTheLeash('rule refused the next tool')),
+    quotaPause(), SHELVED,
   ])('ends short jobs with %s, preserves owner holds, and asks the review again', (summary) => {
     const store = freshStore();
     const { bus, seen } = recording();

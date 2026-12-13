@@ -312,7 +312,7 @@ const parkedByTheDial = (deps: Deps, o: { readonly taskId: string; readonly now:
 };
 
 /** **A dial park, unless the call only asks a CLI who it is logged in as** (S135): the jail never shows it a login, so
- *  that is the owner's one card (`host-login.ts`) and no block for the leash to count. Every other park is as it was. */
+ *  that is the owner's one card (`host-login.ts`) and no park. Every other park is as it was. */
 const parkedUnlessLogin = (deps: Deps, logins: HostLogins, o: { readonly taskId: string; readonly now: number; readonly req: PermissionRequest }, park: { readonly why: string; readonly because: string; readonly lift: string }): Decision =>
   logins({ taskId: o.taskId, req: o.req, because: park.because }) ?? parkedByTheDial(deps, o, park);
 
@@ -446,7 +446,7 @@ const askedByRule = (deps: Deps, at: At, standing: { readonly rule: string; read
  *  That ask was a card for the owner; nobody is asked on the dial now, and sent to the judge instead, a Codex worker's
  *  one approval for its whole session read `unknown` on a slow model, parked, and was kept as the session's refusal —
  *  no task on it could start. Live full-auto allows it outright, and shadow allows it **as live does**: the misfiled
- *  line where the task was filed for less, and no digest line, so the leash counts one run the same on both (round 2).
+ *  line where the task was filed for less, and no digest line, so one run reads the same on both (round 2).
  *  Only the dial: `never ask me` on a lower position was handled above this, and changes no position. */
 const allowedAsAskedFor = (deps: Deps, at: At): boolean => at.nobody?.rule === '' && rulingUnder(deps.dial?.() ?? deps.profile(), at.ref.mode, at.req, at.checks).verdict === 'allow';
 

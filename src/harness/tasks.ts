@@ -12,7 +12,7 @@ import { taskChecks, taskDiffBase } from './checks.js'; import { keptBase } from
 import { leasedCredit } from './credit.js'; import { advisedStart } from './start-notes.js'; import { createProving } from './route-proof.js';
 import { identify, type Identity } from './identity.js'; import { keepStart } from './goal-waits.js';
 import { watchProgress, type ProgressWatch } from './progress.js';
-import { announce, board, briefFor, charged, cutShort, failureOf, fromCheckout, leg, oneRun, pausedOf, pausedOutcome, pauseIdle, reportLeg, requestLine, settled, waiting, type Leg, type Paused, type Progress, type TaskRunnerOptions } from './legs.js'; import { rowSaved } from './row-news.js'; import { sayLanding } from './lands-on.js';
+import { announce, board, briefFor, charged, cutShort, fromCheckout, leg, oneRun, pausedOf, pausedOutcome, pauseIdle, reportLeg, requestLine, settled, waiting, type Leg, type Paused, type Progress, type TaskRunnerOptions } from './legs.js'; import { rowSaved } from './row-news.js'; import { sayLanding } from './lands-on.js';
 import { browseOnTask } from './browsers.js';
 import { allowanceUnavailable, legForMode, refusedWorkerAdmission, taskWatch } from './spend.js';
 import { handBack, requeueLight } from './relight.js';
@@ -136,7 +136,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
   // interrupt then takes the road every pause takes.
   const holds = createHolds({ bus: o.bus, waits, interrupt: (taskId, how) => active.get(taskId)?.worker.interrupt(how === 'soft' ? { soft: true } : undefined) });
 
-  /** An alert interrupts the leg: mismatch and trajectory rotate on the same adapter; a kill ends the task.
+  /** An alert interrupts the leg: a model mismatch rotates on the same adapter; the budget's kill ends the task.
    *  `switches` plus the interrupt is the whole of it — `forcedPause` then asks for the checkpoint, and `proceed`
    *  rotates on the path a `/switch` has always taken. */
   const onAlert = (p: Progress, kills: Map<string, string>) => (a: Alert) => {
@@ -215,14 +215,11 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
     const next = await afterRefusal({ ...o, start: (id, line, mode, opts) => void run(id, line, mode, opts ?? {}) }, p, { v, report: ready.report }, l.refused); return watchedAgain(await completions.checked(p, { at: at.value, v }, next));
   };
 
-  /** What this leg is judged to have failed at — nothing when the runner interrupted it. That error is ours,
-   *  not the worker's, and counting it would kill a task for rotating: three handovers wear one signature. */
   /** The runner asked this leg to stop, its session went silent past the limit, or it reached the worker CLI's turn
    *  cap (`error_max_turns`): either way the leg's error is not the worker's failure. A silent session is never asked
    *  for a checkpoint — it cannot answer — and goes on from its checkout (`stopped`, 2026-10-28: #2585, #2624 and #2572
    *  failed waiting on a stalled vendor for one); the others write one on their own session (2026-10-27: #2188, #2192). */
   const toCheckpoint = (p: Progress, r: Leg, h: Sent): boolean => (asked(p.taskId, h) && !(beside.reasks(p.taskId, r) && !switches.has(p.taskId) && !pauses.has(p.taskId))) || r.timedOut === true || r.error?.startsWith('error_max_turns') === true;
-  const failedAfter = (p: Progress, r: Leg, h: Sent, cap: Alert | null): Alert | null => cap ?? p.watch.failure(toCheckpoint(p, r, h) && r.error !== null ? null : failureOf(r, p.prev));
 
   /** What this leg left: the checkpoint the worker wrote, or — any of the asks above, mid-leg — the one the runner asks
    *  for after interrupting it. The interrupted leg's own error is **ours** — a vendor ends an interrupted turn as an
@@ -294,7 +291,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
     const back = await settle(p, r, l);
     // Past a park, the leg is over: a pause from here is the checkpoint asked for below, never an interrupt of that ask.
     if (back !== null) return back;
-    const sent = holds.over(p.taskId); const cap = charged(p, r); const closing = nearCapEnd(o, p, r, { input: at.nearCap, cap }); if (closing !== null) { l.kills.set(p.taskId, closing); return { outcome: err(closing) }; } const kill = killed(p, failedAfter(p, r, sent, cap), l.kills);
+    const sent = holds.over(p.taskId); const cap = charged(p, r); const closing = nearCapEnd(o, p, r, { input: at.nearCap, cap }); if (closing !== null) { l.kills.set(p.taskId, closing); return { outcome: err(closing) }; } const kill = killed(p, cap, l.kills);
     if (kill !== null) return { outcome: err(`killed: ${kill}`) };
     // Every leg lands its lifecycle before a spec correction can ask for another.
     const left = await stopped(beside.on(p), r, l.kills, sent);

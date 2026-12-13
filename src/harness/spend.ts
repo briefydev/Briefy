@@ -12,7 +12,6 @@ import { beginRetryDispatch } from './retry-limits.js';
 import { BUDGET } from '../core/budgets.js';
 import { unknownNativeUsage } from '../core/native-usage.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
-import type { Limits } from '../core/limits.js';
 import { taskRows, type Store, type TaskRow, type UsageRow } from '../memory/store.js';
 import { cachedInputRatio } from '../providers/models.js';
 import type { Usage } from '../providers/types.js';
@@ -100,7 +99,7 @@ const thousands = (n: number): string => `${String(Math.round(n / KILO))}k`;
  *
  *  **Spend, not context** (R20 pass 8, B6; ruled by the lane lead). When the stream began reporting the last
  *  request's context rather than the turn's summed input, the task budget kept summing that: twelve legs of a
- *  200k window can never reach 3,000,000, so the leg cap always fired first and the budget meant nothing on any
+ *  200k window can never reach 3,000,000, so a twelve-leg cap fired first and the budget meant nothing on any
  *  model that size. The budget bounds what a task *costs*, and the gauge bounds how big one session grows — two
  *  readings of the same usage event, kept apart here.
  *
@@ -185,14 +184,14 @@ export const spentBefore = (store: Store, taskId: string, legs: number): Result<
  *  on its row as they run — what the board row reads against the budget, never a second meter: a resume, a restart
  *  or a re-placement is the same task under the same caps. Unreadable or incomplete history refuses
  *  initialization; it must never start a fresh zero counter. */
-export const taskWatch = (o: { readonly store: Store; readonly limits: () => Pick<Limits, 'legs'> }, taskId: string): Result<TaskWatch, Error> => {
+export const taskWatch = (o: { readonly store: Store }, taskId: string): Result<TaskWatch, Error> => {
   const task = o.store.task(taskId);
   if (!task.ok) return task;
   if (task.value === null) return err(new Error(`no task #${taskId}`));
   const legs = task.value.legs ?? 0;
   const before = spentBefore(o.store, taskId, legs);
   if (!before.ok) return before;
-  return ok(createWatch(o.limits().legs, { ...before.value, kept: (n) => { o.store.updateTask(taskId, { legs: n.legs, tokensSpent: Math.round(n.weighted) }); } }));
+  return ok(createWatch({ ...before.value, kept: (n) => { o.store.updateTask(taskId, { legs: n.legs, tokensSpent: Math.round(n.weighted) }); } }));
 };
 
 /** Point at work already filed instead of asking for the same remainder to be planned again. */
@@ -202,14 +201,14 @@ const capNext = (store: Store, id: string): string => {
   return `Its remaining work is already filed: ${next.map((r) => `#${r.id} (${r.state === 'queued' || r.state === 'paused' ? '/resume' : '/report'} ${r.id})`).join(', ')}`;
 };
 
-/** **A task at its caps is not resumed, it is split** (Dependable, part 15): what it spent over its whole life, read as
- *  its watch would start from it (`spentBefore`, the row's legs), against its caps (`watch.ts reached`) — as the words its
- *  row and a `/resume` say, else ''. Every resume asks it: a person's, a restart's, the queue's send-back, the front's
+/** **A task at its budget is not resumed, it is split** (Dependable, part 15): what it spent over its whole life, read
+ *  as its watch would start from it (`spentBefore`), against its budget (`watch.ts reached`) — as the words its row and
+ *  a `/resume` say, else ''. Every resume asks it: a person's, a restart's, the queue's send-back, the front's
  *  recovery. Unreadable or incomplete history holds the resume until its evidence is restored. */
-export const overBudget = (o: { readonly store: Store; readonly limits: () => Pick<Limits, 'legs'> }, row: Pick<TaskRow, 'id' | 'legs' | 'tokensSpent' | 'summary'>): string => {
+export const overBudget = (o: { readonly store: Store }, row: Pick<TaskRow, 'id' | 'legs' | 'tokensSpent' | 'summary'>): string => {
   const before = spentBefore(o.store, row.id, row.legs ?? 0);
   if (!before.ok) return allowanceUnavailable(before.error);
-  const spent = row.summary.startsWith(CAP_HANDOFF) ? CAP_HANDOFF : reached({ legs: row.legs ?? 0, weighted: before.value.weighted }, o.limits().legs);
+  const spent = row.summary.startsWith(CAP_HANDOFF) ? CAP_HANDOFF : reached(before.value.weighted);
   if (spent === '') return '';
   const reason = spent === CAP_HANDOFF ? spent : `over its budget — ${spent}`;
   return `${reason}: a resume would read its whole history again, so it is not resumed. ${capNext(o.store, row.id)}`;
@@ -304,7 +303,7 @@ export const dayTokens = (dayUsd: number): number => Math.round((BUDGET.perDayTo
  *  So `plan`, the adapters a spawn on no key could land on, reads the day as that work's own: the dollars its own
  *  workers billed (a plan's extra usage — nothing, on a plan inside its window), and no token line. A plan's tokens
  *  are bounded by the plan's own window (`quota.ts`, the gate's `waitOutQuota`) and by Briefy's runaway guards: the
- *  legs, the task budget (`KILL.maxTaskTokens`), the leash, and its request's allowance (`request-room.ts`). Work that can bill a
+ *  task budget (`KILL.maxTaskTokens`) and its request's allowance (`request-room.ts`). Work that can bill a
  *  key meets its dollars exactly as before, over every row, and the token line over the rows that billed a key: an
  *  unpriced key model books `$0` (`providers/index.ts spentOn`), and the token line is the only one that ever reaches
  *  it. Summed over every row, a day of free plan tokens held the first task a role then pointed at a key put up (R20

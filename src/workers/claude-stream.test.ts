@@ -27,7 +27,6 @@ import type { Store } from '../memory/store.js';
 import { freshStore } from '../harness/fixture.js';
 import { rewind } from '../memory/fixture.js';
 import { ALIVE_MS, recordedStream, stillest } from './stream-fixture.js';
-import { KILL } from '../core/budgets.js';
 import { cachedInputRatio, costUsd } from '../providers/models.js';
 import { spentOf } from '../harness/spend.js';
 import { VITEST_FAIL } from '../harness/test-run-fixture.js';
@@ -396,7 +395,7 @@ describe('what the stream spends reaches the row', () => {
 
   it('still kills a runaway task on the task budget, which sums what the turns spent and not one request’s context (R20 pass 8, B6)', () => {
     // Sixty requests of ~150k each in one leg: ~9M tokens spent, while the last request's context is ~150k. Summed as
-    // context, twelve legs of this can never reach the budget and the leg cap fired at leg 13 instead. The 150k is
+    // context, twelve legs of this could never reach the budget, and a twelve-leg cap fired at leg 13 instead. The 150k is
     // sent fresh every request, none of it from the cache: a cache re-read is billed at a fraction and weighted so
     // (row 19, `harness/budget.test.ts`), and a worker that re-reads its context on every tool turn is healthy, not
     // a runaway. This one is.
@@ -412,7 +411,7 @@ describe('what the stream spends reaches the row', () => {
     const usage = [...requests, summed].flatMap((m) => fromMessage(m, marks)).find((e) => e.type === 'usage');
     if (usage?.type !== 'usage') throw new Error('the turn reported no usage');
     expect(usage.contextTokens).toBe(PER_REQUEST);
-    const watch = createWatch(KILL.maxLegs);
+    const watch = createWatch();
     expect(watch.leg(spentOf(usage.usage, cachedInputRatio(usage.model)))?.detail).toContain('over the task budget');
   });
 });

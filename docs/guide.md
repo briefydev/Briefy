@@ -246,7 +246,7 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   `/resume 3`, `/kill 3`; `/switch 3 <model>` moves a running task to another model.
   `/tell` reaches reviewers at a checkpoint too; a resumed reviewer
   keeps its full original brief and your steering. `/pause g1` holds **Improve uploads** (g1) even while its card is up;
-  `/resume g1` carries it on. A worker near its task's leg or token cap is told to save what
+  `/resume g1` carries it on. A worker near its task's token budget is told to save what
   it has and end there, including on its first turn after a resume.
   Stopping a planning or other read-only task with `/kill` reports `killed by you: stopped with /kill`, without
   treating your stop as a recurring failure to fix.

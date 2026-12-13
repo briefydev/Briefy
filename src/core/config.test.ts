@@ -108,6 +108,17 @@ describe('config', () => {
     expect(JSON.parse(await readFile(path, 'utf8'))).not.toHaveProperty('ownCalls');
   });
 
+  // The leg cap is gone (2026-12-13): a saved `limits.legs` is read as nothing — no error, no note — and the next write
+  // leaves it out, the limits beside it standing.
+  it('reads a config that capped a task’s legs as any other, and drops the cap on its next write', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'briefy-cfg-legs-')), path = join(dir, 'config.json');
+    await writeFile(path, JSON.stringify({ repos: ['/a'], limits: { legs: 4, workers: 3 } }));
+    const saved = await readConfig(path);
+    expect([saved.repos, saved.limits, unreadFields(saved)]).toEqual([['/a'], { workers: 3 }, []]);
+    expect((await writeConfig(path, saved)).ok).toBe(true);
+    expect(JSON.parse(await readFile(path, 'utf8'))).not.toHaveProperty('limits.legs');
+  });
+
   // The developer drive, 2026-12-10: a second repo asked "choose who answers" again.
   it('gives a folder never set up the one chat every other folder chose, and keeps every folder’s own', () => {
     const roles = { '/a': { front: 'cli:x', reviewer: 'r' }, '/b': { worker: 'w' }, '/cleared': {} };

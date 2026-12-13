@@ -333,7 +333,7 @@ describe('a goal with a task that stopped beside a paused one', () => {
     const { h, s } = await working(TWO);
     pause(h, '2');
     save(h, '1', { checkpoint: JSON.stringify(emptyCheckpoint({ goal: 'add the login', remaining: ['the form'] })) });
-    ends(h, '1', `killed: ${String(KILL.maxLegs + 1)} legs: over the ${String(KILL.maxLegs)}-leg cap`);
+    ends(h, '1', `killed: ${String(KILL.maxTaskTokens + 1)} weighted tokens spent: over the task budget — cache reads at 10%`);
     await idle(s);
     expect([s.started.map((t) => t.taskId), goalStateIn(h)]).toEqual([['1', '2', '3'], 'running']);
     expect(taskIn(h.store, '3')?.brief.split('\n')[0]).toBe(TWO[0]);

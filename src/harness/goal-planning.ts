@@ -79,7 +79,7 @@ export const createGoalPlanning = (o: Options): {
     if (!rowSaved(o.bus, g.id, o.store.updateGoal(g.id, { state: 'awaiting', fromStates: ['planning', 'awaiting', 'running'], summary: reason }))) return;
     o.bus.emit({ type: 'goal.waiting', goalId: g.id, taskId: '', reason, words: g.line });
   };
-  /** A task of the goal its leg cap or token budget stopped (`cause.ts` 'budget') whose rest nothing carries on yet, and
+  /** A task of the goal its token budget stopped (`cause.ts` 'budget') whose rest nothing carries on yet, and
    *  may still be handed on (`mayHandOn`). */
   const cappedTask = (rows: readonly TaskRow[], r: TaskRow): boolean =>
     r.reviewOf === null && o.stateOf(r) === 'failed' && causeOf(r.summary) === 'budget' && overItsCap(r.summary) && !outOfCrew(r) && !handedOn(rows, r.id) && mayHandOn(rows, r);

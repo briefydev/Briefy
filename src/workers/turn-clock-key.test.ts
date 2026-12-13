@@ -5,7 +5,6 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import type { Stamped } from '../core/events.js';
 import { ranLong } from '../core/words.js';
-import { KILL } from '../core/budgets.js';
 import { mustBoot, NO_AUTH } from '../evals/kit.js';
 import { claudeCodeKeyAdapter } from './claude-code.js';
 import { fixtureRepo, rawSpawn, tempDir } from './fixture.js';
@@ -188,19 +187,22 @@ describe('a Claude Code turn past its clock', () => {
   // dispatch (v66, `spend-reservations.ts`). Before, no proof could ever settle one, and the first replacement was held.
   it('with compiler bypassed an investigation settles each turn’s claim by the usage it booked, so its replacements run', async () => {
     cli.outOfTurns = 0;
+    const SESSIONS = 3;
+    const carried = carryingOn(true, SESSIONS);
     // The compiler's sizing uses a separate front aside, even with mustBoot's supervisor ladder empty.
     // Its unknown invocation can hold the task before this SDK runs. An investigate answer isolates that dependency;
     // real worker admission, the adapter and reservations remain intact. This proves no initial-route parity.
     const s = await started(claudeCodeKeyAdapter, true, {}, { answer: true });
+    await awaitCarry(s, carried);
     try {
+      // Each silent session was replaced, none held on a claim, until you stopped it: nothing else does.
+      s.b.tasks.kill('7');
       const outcome = await s.running;
       expect(s.b.store.invocationIssues({ taskId: '7', allowReservedPending: true })).toEqual(ok([]));
-      // Each silent session was replaced, none held on a claim, until the silent-session bound paused it.
       const said = outcome.ok ? '' : outcome.error;
-      expect(said).toContain(`paused ${String(KILL.silentSessions)} sessions in a row`);
+      expect(said).toContain('killed by you');
       expect(said).not.toContain('prior dispatch spending remains unresolved');
-      expect(cli.sent).toHaveLength(KILL.silentSessions);
-      expect(s.failed).toEqual([]);
+      expect(cli.sent.length).toBeGreaterThanOrEqual(SESSIONS);
       // Every leg booked its usage under its dispatch: nothing is left open, and nothing is unknown.
       expect([s.b.store.spendReservations(), s.b.store.unknownReservations()]).toEqual([ok([]), ok([])]);
     } finally { await s.b.stop(); }
@@ -217,10 +219,10 @@ describe('a Claude Code turn past its clock', () => {
     await replaced(claudeCodeKeyAdapter, { checkpoint: false, turns: 2 });
   }, 60_000);
 
-  // A silent leg is charged as an ask, never a leg (`legs.ts charged`): a vendor stall is no step toward the leg cap.
-  // The third session is past the cap, and the last before the silent-session bound pauses (`rotation.ts silenced`).
-  it('on claude-code-key keeps replacing a silent session past a 2-leg cap', async () => {
-    await replaced(claudeCodeKeyAdapter, { checkpoint: true, turns: KILL.silentSessions, files: { '.briefy.json': JSON.stringify({ checks: [], limits: { legs: 2 } }) } });
+  // Owner, 2026-12-13: restarting a silent session is a recovery, never a reason to pause the task. Three silent sessions
+  // in a row used to pause it; the fourth runs too.
+  it('on claude-code-key keeps replacing a silent session, and never pauses the task for it', async () => {
+    await replaced(claudeCodeKeyAdapter, { checkpoint: true, turns: 4 });
   }, 60_000);
 
   // 2026-10-27: #2188 and #2192 failed at the 80-turn cap with their work half done, each waiting on a person's /resume.

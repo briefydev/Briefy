@@ -16,7 +16,6 @@ import type { OwnerPause } from './goal-pause.js';
 import type { Profile } from './modes.js';
 import { nobodyAskedFor } from './never.js';
 import { workNamed } from './review-name.js';
-import { pausedByParks } from './park.js';
 import { rowSaved } from './row-news.js';
 
 /** What a goal's question is asked through, or decided by where nobody is asked: the ceiling's, and where its branch is
@@ -53,14 +52,9 @@ const spending = (deps: Dialled, goalId: string, rows: readonly TaskRow[], liste
   return null;
 };
 
-/** **A goal its parked tasks paused keeps that reason** (R20 pass 7 review). The card below is a question, and the
- *  goal runs on while it is up: two parks in that time pause it, and a no written over the pause's row made any
- *  task starting carry the goal on with both still parked. The pause is the stricter of the two — the resume that
- *  lifts it is also the resume a ceiling waits for, and the ceiling is asked again at the next step. */
 const park = (deps: Dialled, goalId: string, reason: string): void => {
   const goals = deps.store.goals();
   const row = goals.ok ? goals.value.find((g) => g.id === goalId) : undefined;
-  if (row?.state === 'awaiting' && pausedByParks(row.summary)) return;
   rowSaved(deps.bus, goalId, deps.store.writeRowEvent(
     { kind: 'goal', id: goalId, patch: { state: 'awaiting', fromStates: ['planning', 'awaiting', 'running'], summary: `parked: ${reason}` } },
     { type: 'goal.dropped', goalId, state: 'awaiting', reason, repo: row?.repo ?? deps.repo, at: Date.now() }, deps.bus.inject,

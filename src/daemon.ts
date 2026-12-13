@@ -21,7 +21,6 @@ import { foldersNear } from './harness/folders.js'; import { projectRoutes } fro
 import { closeRepos, createRepos } from './harness/repos.js';
 import { goOnEverywhere } from './harness/restart.js';
 import { firstRun } from './harness/first-run.js';
-import { leashRepos } from './harness/leash.js';
 import { keepAwake, type Awake } from './harness/awake.js'; import { lidHold } from './harness/lid.js';
 import { keepUpMarks } from './harness/up-marks.js';
 import { saySwept, sweepGone, sweptLine } from './harness/gone.js';
@@ -259,7 +258,7 @@ const start = async (standing: (folder: string) => number, windows: () => number
   // attachment, no task, no worker (#79).
   const sites = await openSites({ store: () => shared.value.store });
   if (!sites.ok) log(sites.error);
-  const leash = leashRepos(bus, repos); const menu = menuFor({ home: paths.home, log, held: () => heldIn(repos.all()), cards: () => [asker, ...shared.value.askers].flatMap((a) => a.pending()).length, answer: ON_YOUR_ANSWER, chats: openChats((l) => bus.subscribe(l)) }); // the Mac's menu bar
+  const menu = menuFor({ home: paths.home, log, held: () => heldIn(repos.all()), cards: () => [asker, ...shared.value.askers].flatMap((a) => a.pending()).length, answer: ON_YOUR_ANSWER, chats: openChats((l) => bus.subscribe(l)) }); // the Mac's menu bar
   return ok({
     route: withRepos,
     onEvent: (l) => bus.subscribe(l),
@@ -270,7 +269,6 @@ const start = async (standing: (folder: string) => number, windows: () => number
     touch: repos.touch,
     stop: async () => {
       dial.stop();
-      leash.stop();
       served();
       closeSites();
       closeSlack();

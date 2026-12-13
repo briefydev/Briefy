@@ -1,5 +1,5 @@
-// S66 on every front path: a turn that runs out of tool rounds, or whose answer has no words, ends with words that say
-// what it ran and what is left (`harness/turn.ts told`). Here, not beside turn.ts: the paths are named by their vendor
+// S66 on every front path: a turn whose answer has no words ends with words that say what it ran and what is left
+// (`harness/turn.ts told`), however many rounds its calls took. Here, not beside turn.ts: the paths are named by their vendor
 // ids, which only this folder may hold (R18).
 import { describe, expect, it } from 'vitest';
 import type { Stamped } from '../core/events.js';
@@ -21,8 +21,9 @@ const MODES = ['dispatch', 'managed', 'none'] as const satisfies readonly Provid
 
 const ENDED: StreamEvent = { type: 'done', usage: EMPTY_USAGE, finish: 'stop', providerTtftMs: null };
 
-/** One turn on `id` in `toolMode`, its model at its worst there: calling `recall` every round where Briefy runs the
- *  tools, running it itself and saying nothing where the vendor loop does, saying nothing where there are none. */
+/** One turn on `id` in `toolMode`, its model at its worst there: calling `recall` for eight rounds where Briefy runs
+ *  the tools, then saying nothing; running it itself and saying nothing where the vendor loop does; saying nothing where
+ *  there are none. */
 const worst = async (id: Provider['id'], toolMode: Provider['toolMode']): Promise<{ readonly text: string; readonly events: readonly Stamped[] }> => {
   const base = toolCtx();
   const events: Stamped[] = [];
@@ -32,7 +33,7 @@ const worst = async (id: Provider['id'], toolMode: Provider['toolMode']): Promis
   let round = 0;
   const stream = async function* (): AsyncGenerator<StreamEvent> {
     round += 1;
-    if (toolMode === 'dispatch') yield { type: 'tool_call', call: { id: `c${String(round)}`, name: 'recall', input: { query: 'node' } } };
+    if (toolMode === 'dispatch' && round <= 8) yield { type: 'tool_call', call: { id: `c${String(round)}`, name: 'recall', input: { query: 'node' } } };
     if (toolMode === 'managed') await dispatcher.call(`m${String(round)}`, 'recall', { query: 'node' });
     yield ENDED;
   };
@@ -42,7 +43,7 @@ const worst = async (id: Provider['id'], toolMode: Provider['toolMode']): Promis
 };
 
 const WORDS: Readonly<Record<Provider['toolMode'], string>> = {
-  dispatch: 'Out of tool rounds (5) before the answer was done. Ran: recall ×5. Left: recall (asked for, not run). Say “go on” to carry it on.',
+  dispatch: 'The answer came back with no words. Ran: recall ×8. Left: the answer itself, from what ran. Say “go on” to carry it on.',
   managed: 'The answer came back with no words. Ran: recall. Left: the answer itself, from what ran. Say “go on” to carry it on.',
   none: 'The answer came back with no words. Ran: no tool. Left: the answer itself, from what ran. Say “go on” to carry it on.',
 };

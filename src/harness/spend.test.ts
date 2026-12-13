@@ -64,17 +64,18 @@ const onClock = (start: number, body: (store: Store) => void): void => {
 };
 
 describe('what a task cost', () => {
-  it('refuses a resume past the leg cap, after a cap hand-over, and past the lifetime token cap', () => {
+  // Owner, 2026-12-13: the legs a task ran never hold its resume — only its tokens, the money limit.
+  it('resumes a task past thirteen legs, and refuses one after a cap hand-over or past the lifetime token cap', () => {
     const store = freshStore();
     const { id } = filedWith(store, []);
-    const row = { id, legs: KILL.maxLegs + 1, summary: '', tokensSpent: 0 };
-    const options = { store, limits: () => ({ legs: KILL.maxLegs }) };
+    const row = { id, legs: 13, summary: '', tokensSpent: 0 };
+    const options = { store };
     try {
-      expect(overBudget(options, row)).toContain('over its budget');
+      expect(overBudget(options, row)).toBe('');
       const handedOn = { ...row, summary: CAP_HANDOFF };
       expect(overBudget(options, handedOn)).toContain(CAP_HANDOFF);
       billed(store, { taskId: id, workerId: 'builder', role: 'builder', costUsd: 0, input: KILL.maxTaskTokens });
-      expect(overBudget(options, { ...row, legs: 0 })).toContain(`${String(KILL.maxTaskTokens)} of its ${String(KILL.maxTaskTokens)} weighted tokens`);
+      expect(overBudget(options, row)).toContain(`over its budget — ${String(KILL.maxTaskTokens)} of its ${String(KILL.maxTaskTokens)} weighted tokens spent`);
     } finally { store.close(); }
   });
 
@@ -420,7 +421,7 @@ describe('worker allowance evidence', () => {
     store.updateTask(id, { state: 'paused', legs: 4, tokensSpent: 1234 });
     const row = store.task(id); if (!row.ok || row.value === null) throw new Error('missing saved task');
     const read = vi.spyOn(store, 'usage').mockReturnValue(err(new Error('saved history unavailable')));
-    const options = { store, limits: () => ({ legs: 12 }) };
+    const options = { store };
     try {
       expect(overBudget(options, row.value)).toContain('spend allowance unavailable: saved history unavailable');
       expect(taskWatch(options, id)).toEqual(err(new Error('saved history unavailable')));
@@ -449,7 +450,7 @@ describe('worker allowance evidence', () => {
       expect(saved.ok).toBe(true);
       expect(store.usage({ taskId: '1' })).toMatchObject({ ok: true, value: [{ input, cacheRead: 0, cacheWrite: 0, cacheKnown: false }] });
       const row = store.task('1'); if (!row.ok || row.value === null) throw new Error('missing native task');
-      expect(overBudget({ store, limits: () => ({ legs: 12 }) }, row.value)).toContain(`${String(input)} of its ${String(KILL.maxTaskTokens)} weighted tokens`);
+      expect(overBudget({ store }, row.value)).toContain(`${String(input)} of its ${String(KILL.maxTaskTokens)} weighted tokens`);
       expect(overDay(store, BUDGET.perDayUsd, Date.now(), ['codex'])).toBe('');
     } finally { issues.mockRestore(); store.close(); }
   });
@@ -460,26 +461,26 @@ describe('worker allowance evidence', () => {
 // keeps its own task caps, which bound one task's run, not what a request costs.
 describe('a heal’s allowance', () => {
   const HEAL_LINE = 'Fix main: it is red at bbbbbbbb (after "a push"). Make it green again with the smallest change that does it:';
-  const options = (store: Store) => ({ store, limits: () => ({ legs: KILL.maxLegs }) });
+  const options = (store: Store) => ({ store });
   const rowOf = (store: Store, id: string) => {
     const row = store.task(id);
     if (!row.ok || row.value === null) throw new Error(`missing task #${id}`);
     return row.value;
   };
-  /** A task, and a heal it found, charged to its request or not; `legs` the finder has run. */
-  const found = (store: Store, o: { readonly charged: boolean; readonly legs: number }): { readonly finder: string; readonly heal: string } => {
+  /** A task, and a heal it found, charged to its request or not. */
+  const found = (store: Store, o: { readonly charged: boolean }): { readonly finder: string; readonly heal: string } => {
     const finder = store.addTask('a task', 'implement'), heal = store.addTask(HEAL_LINE, 'implement');
     if (!finder.ok || !heal.ok) throw new Error('not filed');
-    store.updateTask(finder.value, { legs: o.legs });
     if (o.charged) expect(chargeToFinder(store, heal.value, { taskId: finder.value, repo: '/r' })).toEqual(ok(undefined));
     return { finder: finder.value, heal: heal.value };
   };
 
   // A heal's own caps are its own runaway guards; what it spends is its finder's request's (`request-room.ts`).
-  it.each([true, false])('holds a heal at its own caps, never at the legs its finder ran: charged %s', (charged) => {
+  it.each([true, false])('holds a heal at its own budget, never at the tokens its finder spent: charged %s', (charged) => {
     const store = freshStore();
     try {
-      const { heal } = found(store, { charged, legs: KILL.maxLegs });
+      const { finder, heal } = found(store, { charged });
+      billed(store, { taskId: finder, workerId: 'builder', role: 'builder', costUsd: 0, input: KILL.maxTaskTokens });
       expect(overBudget(options(store), rowOf(store, heal))).toBe('');
     } finally { store.close(); }
   });
@@ -487,7 +488,7 @@ describe('a heal’s allowance', () => {
   it('counts a heal’s spend in its finder’s request, not on its finder’s task', () => {
     const store = freshStore();
     try {
-      const { finder, heal } = found(store, { charged: true, legs: 3 });
+      const { finder, heal } = found(store, { charged: true });
       billed(store, { taskId: heal, workerId: 'builder', role: 'builder', costUsd: 0, input: KILL.maxTaskTokens });
       expect(overBudget(options(store), rowOf(store, finder))).toBe('');
       expect(requestLines(store, { kind: 'task', id: finder })).toEqual([`its request so far: ${humanTokens(KILL.maxTaskTokens)} weighted tokens over 2 tasks and the calls made for it`]);

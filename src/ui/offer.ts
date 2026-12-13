@@ -122,7 +122,7 @@ export const forTask = (id: string, row: OfferInput['tasks'][number]): readonly 
   // Nor is work merged that lands elsewhere — a plan, a review (`board-waits.ts landsElsewhere`, the board's own rule) —
   // or work whose review is still out (the first-time walk, 2026-11-28: `Merge into main` stood under a review running).
   if (row.state === 'done') return merges(row) ? [...publishOf(id, row), { key: 'm', label: row.landsOn === undefined || row.landsOn === '' ? 'Merge?' : `Merge into ${row.landsOn}?`, line: `/merge ${id}` }, ...diff] : diff;
-  // `state === 'paused'` is the task itself stopped — a restart's rows, and a pause the leash took — and carries on
+  // `state === 'paused'` is the task itself stopped — a restart's rows, and a pause you took — and carries on
   // with the same line as a failed one (the drive's row 3).
   if (row.state === 'failed' || row.state === 'paused') return resumeOf(id, row, diff);
   // **Work that is going asks you nothing** (the owner, 2026-11-11: a task just started stood under `Pause #1?` with

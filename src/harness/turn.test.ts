@@ -390,72 +390,64 @@ const recalling = (n: number): readonly StreamEvent[] => [{ type: 'tool_call', c
 /** The words the turn ended with on the bus, after everything it streamed. */
 const saidOn = (events: readonly Stamped[]): string => events.flatMap((e) => (e.type === 'turn.delta' ? [e.text] : [])).join('');
 
-// S66: the last round is sent with toolChoice none, and a model may still call tools or say nothing — the turn ended
-// with turn.done and no words. Every front path, by its own id and toolMode: `providers/turn-paths.test.ts`.
-describe('a turn that runs out of tool rounds never ends in silence (S66)', () => {
-  it('a model that keeps calling tools every round ends with words — what it ran and what is left — and its last round runs none', async () => {
+// No count of rounds ends a turn, as none ends a plain agent's: 0.1.9's five ended an API-key research turn with
+// "Out of tool rounds (5)" (the owner, 2026-12-13). S66: an answer of no words still ends with words, saying what ran.
+// Every front path, by its own id and toolMode: `providers/turn-paths.test.ts`.
+const PAST_FIVE = [0, 1, 2, 3, 4, 5, 6, 7];
+const SAID_NOTHING = 'The answer came back with no words. Ran: recall ×8. Left: the answer itself, from what ran. Say “go on” to carry it on.';
+describe('a turn runs every round its model calls tools in, and never ends in silence (S66)', () => {
+  it('runs a model past five rounds of calls, each round free to call, and ends on its answer', async () => {
     const sent: ChatRequest[] = [];
-    const { result, events } = await asked(rounds([0, 1, 2, 3, 4, 5].map(recalling), sent));
-    expect(sent.map((r) => r.toolChoice)).toEqual(['auto', 'auto', 'auto', 'auto', 'auto', 'none']);
-    expect(events.filter((e) => e.type === 'tool.called')).toHaveLength(5);
+    const { result, events } = await asked(rounds([...PAST_FIVE.map(recalling), [{ type: 'delta', text: 'node is 24.' }]], sent));
+    expect(sent.map((r) => r.toolChoice)).toEqual(Array.from({ length: 9 }, () => 'auto'));
+    expect(events.filter((e) => e.type === 'tool.called')).toHaveLength(8);
+    expect(result.ok && result.value.text).toBe('node is 24.');
+    const kept = result.ok ? result.value.messages : [];
+    expect(kept.filter((m) => m.role === 'tool')).toHaveLength(8);
+  });
+
+  it('an answer of no words after its calls ends with words — what it ran — kept as the history’s last answer', async () => {
+    const { result, events } = await asked(rounds([...PAST_FIVE.map(recalling), []], []));
     const text = result.ok ? result.value.text : result.error;
-    expect(text).toBe('Out of tool rounds (5) before the answer was done. Ran: recall ×5. Left: recall (asked for, not run). Say “go on” to carry it on.');
+    expect(text).toBe(SAID_NOTHING);
     expect(saidOn(events)).toBe(text);
     expect(events.at(-1)?.type).toBe('turn.done');
     // The next line carries it on: the words are the history's last answer, after every result, and no key is in them.
     const kept = result.ok ? result.value.messages : [];
     expect(kept.at(-1)).toEqual({ role: 'assistant', content: text, toolCalls: [] });
-    expect(kept.filter((m) => m.role === 'tool')).toHaveLength(5);
+    expect(kept.filter((m) => m.role === 'tool')).toHaveLength(8);
     expect(text).not.toContain(KEY);
-  });
-
-  it('a last round that returns empty text ends with words', async () => {
-    const { result } = await asked(rounds([...[0, 1, 2, 3, 4].map(recalling), []], []));
-    expect(result.ok && result.value.text).toBe('Out of tool rounds (5) before the answer was done. Ran: recall ×5. Left: the answer itself, from what ran. Say “go on” to carry it on.');
-  });
-
-  it('keeps what a last round said beside its calls, as written, and adds what is left', async () => {
-    const said: (readonly StreamEvent[])[] = [...[0, 1, 2, 3, 4].map(recalling), [{ type: 'delta', text: 'Recall finds nothing yet. Let me run the tests next.' }, ...recalling(5)]];
-    const { result, events } = await asked(rounds(said, []));
-    const text = result.ok ? result.value.text : result.error;
-    expect(text).toBe('Recall finds nothing yet. Let me run the tests next.\nOut of tool rounds (5) before the answer was done. Ran: recall ×5. Left: recall (asked for, not run). Say “go on” to carry it on.');
-    expect(saidOn(events)).toBe(text);
   });
 
   it('says it once, settled, on a turn whose answer is held — and never counts another turn’s calls', async () => {
     const { bus, events, dispatcher, registry } = stand();
     bus.emit({ type: 'tool.called', turnId: 't0', callId: 'x', name: 'board', input: {} });
-    const provider = rounds([...[0, 1, 2, 3, 4].map(recalling), [{ type: 'delta', text: 'Task #3 is done.' }, ...recalling(5)]], []);
-    const r = await runTurn({ turnId: 't1', kind: 'event', input: 'news', provider, request: { model: 'm', prefix: '', tools: registry.list(), maxOutputTokens: 100, effort: 'none' }, history: [], dispatcher, bus, settle: (text) => `[${text}]` });
-    expect(r.ok && r.value.text).toBe('[Task #3 is done.\nOut of tool rounds (5) before the answer was done. Ran: recall ×5. Left: recall (asked for, not run). Say “go on” to carry it on.]');
+    const provider = rounds([...PAST_FIVE.map(recalling), []], []);
+    const r = await runTurn({ turnId: 't1', kind: 'chat', input: 'which node?', provider, request: { model: 'm', prefix: '', tools: registry.list(), maxOutputTokens: 100, effort: 'none' }, history: [], dispatcher, bus, settle: (text) => `[${text}]` });
+    expect(r.ok && r.value.text).toBe(`[${SAID_NOTHING}]`);
     expect(events.filter((e) => e.type === 'turn.delta')).toHaveLength(1);
   });
 
   // The review of task #248 and its fix #251: an event's or a task's empty answer is its caller's to say — the news stays
-  // drawn (`spokenAnswer`, `news-said.ts`), "the task was not filed" — within its rounds and with every round spent.
-  it('leaves an event’s or a task’s empty answer empty, its rounds spent or not, and says nothing on the bus', async () => {
+  // drawn (`spokenAnswer`, `news-said.ts`), "the task was not filed" — after calls or with none.
+  it('leaves an event’s or a task’s empty answer empty, after calls or with none, and says nothing on the bus', async () => {
     for (const kind of ['event', 'task'] as const) {
-      for (const spent of [false, true]) {
+      for (const called of [false, true]) {
         const { bus, events, dispatcher, registry } = stand();
         const settle = kind === 'event' ? { settle: (text: string): string => text } : {};
-        const provider = spent ? rounds([0, 1, 2, 3, 4, 5].map(recalling), []) : toolless('');
-        const r = await runTurn({ turnId: 't1', kind, input: 'news', provider, request: { model: 'm', prefix: '', tools: spent ? registry.list() : [], maxOutputTokens: 100, effort: 'none' }, history: [], dispatcher, bus, ...settle });
-        const which = `${kind}, ${spent ? 'spent' : 'within its rounds'}`;
+        const provider = called ? rounds([...PAST_FIVE.map(recalling), []], []) : toolless('');
+        const r = await runTurn({ turnId: 't1', kind, input: 'news', provider, request: { model: 'm', prefix: '', tools: called ? registry.list() : [], maxOutputTokens: 100, effort: 'none' }, history: [], dispatcher, bus, ...settle });
+        const which = `${kind}, ${called ? 'after calls' : 'with none'}`;
         expect(r.ok && r.value.text, which).toBe('');
         expect(saidOn(events), which).toBe('');
-        expect(events.filter((e) => e.type === 'tool.called'), which).toHaveLength(spent ? 5 : 0);
+        expect(events.filter((e) => e.type === 'tool.called'), which).toHaveLength(called ? 8 : 0);
         expect(events.at(-1)?.type, which).toBe('turn.done');
       }
     }
   });
 
   it('names only the tools a registry could name: an invented one is refused, never said', () => {
-    expect(unfinished({ ran: ['recall', 'recall', 'not a tool; rm -rf', 'x'.repeat(65), ''], unrun: [], rounds: 5 })).toBe('Out of tool rounds (5) before the answer was done. Ran: recall ×2. Left: the answer itself, from what ran. Say “go on” to carry it on.');
-  });
-
-  it('leaves an answer with words, and no calls left, as it was', async () => {
-    const { result } = await asked(rounds([...[0, 1, 2, 3, 4].map(recalling), [{ type: 'delta', text: 'node is 24.' }]], []));
-    expect(result.ok && result.value.text).toBe('node is 24.');
+    expect(unfinished(['recall', 'recall', 'not a tool; rm -rf', 'x'.repeat(65), ''])).toBe('The answer came back with no words. Ran: recall ×2. Left: the answer itself, from what ran. Say “go on” to carry it on.');
   });
 });
 

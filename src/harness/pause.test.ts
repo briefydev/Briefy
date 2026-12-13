@@ -8,7 +8,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterRow, isStartingRow } from '../core/words.js';
 import { sleep } from '../core/time.js';
-import { POISONED, checkpointEvent, countOf, observe, observeMany, oneStepWorker, reportEvent, taskState, toolEvent, untilEvent, type WorkerAdapter, type WorkerEvent } from '../evals/kit.js';
+import { MODEL_MOVED, checkpointEvent, countOf, observe, observeMany, oneStepWorker, reportEvent, taskState, toolEvent, untilEvent, type WorkerAdapter, type WorkerEvent } from '../evals/kit.js';
 import { SCRIPTED, scriptedWorker, stopsRefused } from '../evals/scripted.js';
 import type { AdapterId } from '../workers/adapter.js';
 import { createBus, type EventBus, type Stamped } from '../core/events.js';
@@ -101,13 +101,13 @@ const pausedAt = async (adapters: readonly WorkerAdapter[], at: (e: Stamped) => 
 };
 
 describe('/pause on a running worker', () => {
-  it.each(['pause', 'trajectory'] as const)('holds only the task whose interrupt fails, without another turn (%s)', async (cause) => {
+  it.each(['pause', 'model'] as const)('holds only the task whose interrupt fails, without another turn (%s)', async (cause) => {
     const reason = 'Codex launcher did not confirm that its owned processes ended.';
     let sent = 0;
     const base = worker('codex', (c) => async function* () {
       sent += 1;
       yield toolEvent('Read', { file_path: 'note.md' });
-      if (cause === 'trajectory') yield POISONED;
+      if (cause === 'model') yield* MODEL_MOVED;
       await c.stopped;
     });
     let spawned = 0;

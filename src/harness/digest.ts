@@ -11,7 +11,7 @@
 import type { Stamped } from '../core/events.js';
 import type { Store } from '../memory/store.js';
 import { plural, TESTS_KEPT } from '../core/words.js';
-import { dayHeld, dayParkAsOf, dayParkStands, isDayPark, isGoalPause } from './park.js';
+import { dayHeld, dayParkAsOf, dayParkStands, isDayPark } from './park.js';
 import { byCost, costOf, markUndo, type Cost } from './reversal.js';
 import { loopNumbers, numberLines, proposalKey, withdrawnIn } from './learned.js';
 import { BUDGET, KILL } from '../core/budgets.js';
@@ -69,9 +69,9 @@ const routineUnder = (e: Stamped): string | null =>
 
 type Ranked = { readonly cost: Cost; readonly line: string };
 
-type Sorted = { readonly folded: Map<string, number>; readonly days: Ranked[]; readonly paused: Ranked[]; readonly ranked: Ranked[] };
+type Sorted = { readonly folded: Map<string, number>; readonly days: Ranked[]; readonly ranked: Ranked[] };
 
-/** What one decision becomes at `now`: a fold under a rule, one of the two hoisted parks, or a line to be ranked. */
+/** What one decision becomes at `now`: a fold under a rule, the hoisted day's park, or a line to be ranked. */
 const sortInto = (e: Stamped, into: Sorted, now: number): void => {
   const said = decisionLine(dayParkAsOf(e, now)) ?? autoLine(e);
   if (said === null) return;
@@ -82,29 +82,26 @@ const sortInto = (e: Stamped, into: Sorted, now: number): void => {
   }
   const cost = costOf(e);
   const one: Ranked = { cost, line: markUndo(said, cost) };
-  if (isGoalPause(e)) into.paused.push(one);
-  else if (dayParkStands(e, now)) into.days.push(one);
+  if (dayParkStands(e, now)) into.days.push(one);
   else into.ranked.push(one);
 };
 
-/** Every decision in this tail as the digest shows it: the two parks that change what you have to do next
+/** Every decision in this tail as the digest shows it: the day's park, which changes what you have to do next,
  *  hoisted above everything, the routine ones folded into a clause per rule, and the rest ranked by what
  *  taking them back would cost rather than by when they happened (`reversal.ts`).
  *
  *  **The day's spend is the first line** when the day's ceiling was reached: it is the reason nothing else on
- *  the list will start, and it is the daemon's whole day rather than one goal's. A goal that stopped at its
- *  parked tasks comes next, because it is the reason part of the list stopped growing. Only the **newest** day
+ *  the list will start, and it is the daemon's whole day rather than one goal's. Only the **newest** day
  *  park is hoisted — one sentence about one daemon's day, however many spawns met it — and the others fall
  *  into the ranking with everything else rather than being dropped. So does a day park older than a day at `now`,
  *  said as that day's (`park.ts` `dayParkAsOf`): the spend it named has left the day, so it is a decision that was
  *  taken, not the reason for anything now. */
 export const digestBody = (tail: readonly Stamped[], now = Date.now()): readonly string[] => {
-  const into: Sorted = { folded: new Map<string, number>(), days: [], paused: [], ranked: [] };
+  const into: Sorted = { folded: new Map<string, number>(), days: [], ranked: [] };
   for (const e of tail) sortInto(e, into, now);
   const today = into.days.at(-1);
   return [
     ...(today === undefined ? [] : [today.line]),
-    ...into.paused.map((p) => p.line),
     ...byCost([...into.days.slice(0, -1), ...into.ranked]),
     ...[...into.folded].map(([rule, n]) => `${plural(n, 'routine decision')} under “${rule}”`),
   ];

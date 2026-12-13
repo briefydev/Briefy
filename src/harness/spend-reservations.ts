@@ -124,10 +124,10 @@ export const claimsNow = (store: Store): Claims => {
   return { open: open.value, lost: lost.value };
 };
 
-/** One leg's slice of a plan route's request (the task budget over its legs, 250k; above the p90 leg measured, 210,735
- *  weighted, `estimate.ts budgetCap`, 2026-11-03): a leg may spend past it — the route is advisory and its rows count — but
- *  one leg never holds a whole request while its siblings wait. */
-const LEG_SLICE = Math.round(KILL.maxTaskTokens / KILL.maxLegs);
+/** One leg's slice of a plan route's request (250k weighted, above the p90 leg measured, 210,735 weighted,
+ *  `estimate.ts budgetCap`, 2026-11-03): a leg may spend past it — the route is advisory and its rows count — but one
+ *  leg never holds a whole request while its siblings wait. */
+const LEG_SLICE = 250_000;
 type Fit = number | { readonly by: 'day' | 'request' | 'task'; readonly held: string };
 const requestFit = (store: Store, ask: Ask, claims: Claims, available: number): Fit => {
   const request = requestRoom(store, ask, claims);

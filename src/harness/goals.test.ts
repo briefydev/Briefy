@@ -5,12 +5,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import * as os from 'node:os';
 import { join } from 'node:path';
-import { bootHarness, filedTask, goalRunnerOn, reportDone, walls, workerStarted, type GoalSession, type TestHarness } from './fixture.js';
-import { goalPaused, heldByTheDay } from './park.js';
+import { bootHarness, filedTask, goalRunnerOn, reportDone, workerStarted, type GoalSession, type TestHarness } from './fixture.js';
+import { heldByTheDay } from './park.js';
 import { pausedOutcome, requeue } from './legs.js';
 import type { Stamped } from '../core/events.js';
-import { sleep } from '../core/time.js';
-import { KILL, LEASH } from '../core/budgets.js';
+import { KILL } from '../core/budgets.js';
 import type { Profile } from './modes.js';
 import { afterRow, STARTING_ROW } from '../core/words.js';
 import { parsePlan, type Plan } from '../core/goal.js';
@@ -114,8 +113,8 @@ const failTask = (h: TestHarness, taskId: string): void => {
   h.bus.emit({ type: 'task.failed', taskId, message: 'worker gave up' });
 };
 
-/** The leg cap stops a task, as the runner says it: the row, with what it kept, then the event. */
-const CAPPED = `killed: ${String(KILL.maxLegs + 1)} legs: over the ${String(KILL.maxLegs)}-leg cap — its uncommitted work is kept as 0123abcd on its branch`;
+/** The token budget stops a task, as the runner says it: the row, with what it kept, then the event. */
+const CAPPED = `killed: ${String(KILL.maxTaskTokens + 1)} weighted tokens spent: over the task budget — cache reads at 10% — its uncommitted work is kept as 0123abcd on its branch`;
 const capTask = (h: TestHarness, taskId: string, kept: TaskPatch = {}): void => {
   h.store.updateTask(taskId, { state: 'failed', summary: CAPPED, ...kept });
   h.bus.emit({ type: 'task.failed', taskId, message: kept.summary ?? CAPPED });
@@ -1450,25 +1449,21 @@ describe('the ceiling under “never ask me”', () => {
     expect(s.h.seen.some((e) => e.type === 'supervisor.decided')).toBe(false);
     s.goals.stop();
   });
-  // R20 pass 7: why a goal waits has one answer, and a restart reads it off the row rather than guessing it.
-  it('comes back from a restart still parked at its ceiling, not paused by the parks it collected while it waited', async () => {
-    const s = await overspending(40, 'never ask me');
-    s.h.bus.subscribe((e) => void s.h.store.appendEvent(e));
-    await awaiting(s.h);
-    // Two tasks the leash parks after the ceiling already stopped the goal: a count, not the reason it waits.
-    walls.parked(s.h.bus, '2');
-    walls.parked(s.h.bus, '3');
+});
+
+// The pause a goal's parked tasks took went with the leash (2026-12-13): a goal it held before then carries on.
+describe('a goal its parked tasks paused before that pause was retired', () => {
+  it('carries on at the next restart', async () => {
+    const s = await firstTwoStarted(session('y'));
+    const id = goalOf(s.h)?.id ?? '';
+    s.h.store.updateGoal(id, { state: 'awaiting', summary: 'paused this goal: 2 of its tasks are parked and nobody was asked — /resume one of them to carry on' });
     const again = restarted(s);
-    expect(goalOf(s.h)?.summary).toContain('ceiling');
-    expect(goalOf(s.h)?.summary).not.toContain(goalPaused(LEASH.parksBeforePause));
-    // …so a `/resume` of either of its tasks is the developer saying carry on, as a ceiling park always was.
-    workerStarted(s.h.bus, '2');
-    expect(goalOf(s.h)?.state).toBe('running');
+    expect(goalOf(s.h)).toMatchObject({ state: 'running', summary: 'carried on after a restart' });
     again.goals.stop();
   });
 });
 
-const goalOf = (h: TestHarness): { readonly state: string; readonly summary: string } | undefined => {
+const goalOf = (h: TestHarness): { readonly id: string; readonly state: string; readonly summary: string } | undefined => {
   const goals = h.store.goals();
   return goals.ok ? goals.value[0] : undefined;
 };
@@ -1516,75 +1511,3 @@ describe('the ceiling card when the dial reaches full-auto', () => {
   });
 });
 
-// R20 pass 7 review: a pause and a ceiling can both hold one goal, because the ceiling's card is a question that
-// stays up while the goal still runs. Whichever comes second, the two parked tasks still decide when it carries on.
-describe('a goal paused by its parks and parked at its ceiling at once', () => {
-  const FIVE = '{"tasks":[{"line":"add the auth middleware","depends_on":[]},{"line":"add the login route","depends_on":[]},{"line":"add the logout route","depends_on":[]},{"line":"add the session store","depends_on":[]},{"line":"document the middleware","depends_on":[0]}]}';
-  const RUNNING = 4;
-  const SETTLE_MS = 200;
-
-  /** Four tasks running, the first finished past the ceiling, and the ceiling's card up with nobody answering it. */
-  const cardUp = async (): Promise<{ readonly h: TestHarness; readonly s: GoalSession; readonly answer: (a: string) => void }> => {
-    const h = bootHarness();
-    const ceiling: string[] = [];
-    h.bus.subscribe((e) => {
-      if (e.type !== 'question.asked') return;
-      if (e.text.includes('has spent')) ceiling.push(e.questionId);
-      else h.asker.answer(e.questionId, 'y');
-    });
-    const s = goalRunnerOn(h, { plan: FIVE, answer: null });
-    s.goals.plan('add auth, a login, a logout, a session store, and document the middleware');
-    await vi.waitFor(() => {
-      expect(s.started).toHaveLength(RUNNING);
-    }, WAIT);
-    h.store.updateTask('1', { costUsd: 40 });
-    reportDone(h, '1');
-    await vi.waitFor(() => {
-      expect(ceiling).toHaveLength(1);
-    }, WAIT);
-    return { h, s, answer: (a) => h.asker.answer(ceiling[0] ?? '', a) };
-  };
-
-  /** Two of its tasks parked while the card was up, and then the card answered `said`. */
-  const pausedThenAnswered = async (said: string): Promise<{ readonly h: TestHarness; readonly s: GoalSession }> => {
-    const { h, s, answer } = await cardUp();
-    walls.parked(h.bus, '2');
-    walls.parked(h.bus, '3');
-    answer(said);
-    await sleep(SETTLE_MS);
-    return { h, s };
-  };
-
-  /** Still waiting, and nothing more started. */
-  const held = (h: TestHarness, s: GoalSession): void => {
-    expect(s.started).toHaveLength(RUNNING);
-    expect(goalOf(h)?.state).toBe('awaiting');
-    s.goals.stop();
-  };
-
-  it('keeps the pause’s reason when the card is refused after it, and a task that was not parked starting does not carry it on', async () => {
-    const { h, s } = await pausedThenAnswered('n');
-    expect(goalOf(h)?.summary).toContain(goalPaused(LEASH.parksBeforePause));
-    workerStarted(h.bus, '4');
-    held(h, s);
-  });
-
-  it('launches nothing when the card is allowed after the goal paused', async () => {
-    const { h, s } = await pausedThenAnswered('y');
-    held(h, s);
-  });
-
-  it('is paused by its parks once a resume lifts the ceiling with two of its tasks still parked', async () => {
-    const { h, s, answer } = await cardUp();
-    answer('n');
-    await vi.waitFor(() => {
-      expect(goalOf(h)?.summary).toContain('parked:');
-    }, WAIT);
-    walls.parked(h.bus, '2');
-    walls.parked(h.bus, '3');
-    workerStarted(h.bus, '4');
-    expect(goalOf(h)?.summary).toContain(goalPaused(LEASH.parksBeforePause));
-    await sleep(SETTLE_MS);
-    held(h, s);
-  });
-});

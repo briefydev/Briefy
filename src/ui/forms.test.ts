@@ -278,11 +278,10 @@ describe('what a task costs the conversation', () => {
   });
 
   it('says what the supervisor did to a task, in accent, because the task is still running', () => {
-    // Both rotate the worker and leave the task going, so no `task.failed` ever carries the reason and the row's
-    // `lastAction` is overwritten by the worker's next tool call. Silent until now (2026-09-04).
-    const poisoned = pairOf(ev({ type: 'task.alert', taskId: '9', kind: 'trajectory', detail: '2 sycophancy tells: the session is agreeing, not thinking' }));
-    expect(poisoned).toMatchObject({ ink: 'accent', verb: '#9' });
-    expect(poisoned.subject).toContain('sycophancy tells');
+    // It rotates the worker and leaves the task going, so no `task.failed` ever carries the reason and the row's
+    // `lastAction` is overwritten by the worker's next tool call. Silent until now (2026-09-04). The worker's words
+    // never rotate it any more (owner, 2026-12-13): a stored alert from before draws nothing.
+    expect(formOf(ev({ type: 'task.alert', taskId: '9', kind: 'trajectory', detail: '2 sycophancy tells: the session is agreeing, not thinking' }))).toBeNull();
     const moved = pairOf(ev({ type: 'task.alert', taskId: '9', kind: 'model-mismatch', detail: 'served m-two, task started on m-one' }));
     expect(moved).toMatchObject({ ink: 'accent', verb: '#9' });
     expect(moved.subject).toContain('task started on');
@@ -299,7 +298,7 @@ describe('what a task costs the conversation', () => {
     const long = `${'a sentence the worker wrote over many lines '.repeat(3)}\nand its end`;
     const said = [
       pairOf(ev({ type: 'task.done', taskId: '8', summary: `Added the test.\n\n- ${long}`, confidence: 1, workerId: 'w8', kept: { facts: 0, decisions: 0 }, branch: 'briefy/task-8', firstDone: false, reviewOf: null })),
-      pairOf(ev({ type: 'task.alert', taskId: '9', kind: 'trajectory', detail: `two tells:\nagreeing · ${long}` })),
+      pairOf(ev({ type: 'task.alert', taskId: '9', kind: 'model-mismatch', detail: `served another model:\nmoved · ${long}` })),
       pairOf(ev({ type: 'task.answered', taskId: '9', from: 'memory', question: 'which\nport?', answer: 'the one in\n.env' })),
       pairOf(ev({ type: 'goal.waiting', goalId: 'g1', taskId: '9', reason: `it asked:\n${long}`, words: '' })),
       asPair(deniedForm({ questionId: 'q2', text: 'w1', options: [], taskId: '3', detail: { who: 'w1', run: "run: cat <<'EOF'\nhello\nEOF", reach: 'worktree', reversible: false } })),

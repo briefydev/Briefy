@@ -21,7 +21,7 @@ import type { BrowserDeps, BrowserLink } from '../clients/browser.js';
 import type { Config } from '../core/config.js';
 import type { OwnChrome } from './backend-chrome.js';
 import type { Answer, Asked, Fact } from './protocol.js';
-import { aheadVersion } from './preopened.js';
+import { linkVersion } from './link-version.js';
 
 /** What every backend implements: the calls, and the facts. */
 export type Backend = {
@@ -79,7 +79,7 @@ export type Backends = {
   readonly kept: () => Door | '';
   /** The extension on its socket this moment, when it is plainly the person's browser — the one connected, or the one
    *  they chose — else null: for a call that may ask nothing, wait for nothing and open no window of Briefy's own (a
-   *  page loaded ahead of its goal, `preopened.ts`). */
+   *  read the browser tool makes for the chat). */
   readonly now: () => Backend | null;
 };
 
@@ -142,10 +142,10 @@ const backendsOn = (d: BackendDeps): Backends => {
   const ownChrome = (): Result<OwnChrome, string> => (d.own === null ? err(`browser: no Chrome on this machine to open — ${step()}`) : ok(d.own));
   type Picked = { readonly ask: Backend['ask']; readonly at: string; readonly release?: Backend['release'] };
   const fromExtension = (ext: BrowserLink): Picked => {
-    const version = aheadVersion();
+    const version = linkVersion();
     return { ask: ext.ask, at: '', release: async (tabId) => {
       // A tab number from an earlier connection must never address its replacement.
-      if (version === aheadVersion()) await ext.ask({ type: 'press', tabId });
+      if (version === linkVersion()) await ext.ask({ type: 'press', tabId });
     } };
   };
   /** The person's browser through its door, waited for up to `ms` when the person was just asked to tick. */

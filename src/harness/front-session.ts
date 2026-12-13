@@ -5,7 +5,8 @@ import { accountingParent } from './accounting-parent.js';
 import { invocationProvider } from './invocation-stream.js';
 import { callReserveOn, type CallReserve } from './call-room.js';
 import { carriedTurn } from './front-input.js';
-import { FRONT } from '../core/budgets.js';
+import { FRONT, RAW } from '../core/budgets.js';
+import { outputRoom } from '../providers/models.js';
 import { cancellationSignal, createCancellation, onAbort } from '../core/abort.js';
 import type { Stamped, TurnKind } from '../core/events.js';
 import { err, tryCatch, type Result } from '../core/result.js';
@@ -48,17 +49,9 @@ export const managedDoor = (dispatcher: Dispatcher, closing: () => boolean, pare
   };
 };
 
-/** Stateful providers keep history themselves; for the rest, the window is the last N *user turns*, cut at a
- *  user message so no vendor ever sees a tool result without its call. */
-const window = (provider: Provider, messages: readonly ChatMessage[]): ChatMessage[] => {
-  if (provider.keepsHistory) return [];
-  let turns = 0;
-  for (let i = messages.length - 1; i >= 0; i -= 1) {
-    if (messages[i]?.role === 'user') turns += 1;
-    if (turns === FRONT.historyTurns) return messages.slice(i);
-  }
-  return [...messages];
-};
+/** Stateful providers keep history themselves; for the rest, Briefy keeps the whole conversation, as a plain agent
+ *  does, until its measured size restarts it (`restart`): no count of turns cuts it. */
+const kept = (provider: Provider, messages: readonly ChatMessage[]): ChatMessage[] => (provider.keepsHistory ? [] : [...messages]);
 
 /** What a session reaches of the front's options: the bus it reports on, the store that prices it, the tools. */
 type SessionDeps = Pick<FrontOptions, 'bus' | 'store' | 'registry' | 'tasks' | 'cwd' | 'repo'> & Partial<Pick<FrontOptions, 'fleet'>>;
@@ -175,7 +168,7 @@ const ACCOUNT_MS = 60_000;
 /** The old thread's account of itself, asked on that thread before it closes (`spend` closes it), or nothing where it
  *  gave none in time: the turns are carried either way. */
 const accountOf = async (s: Session, parent: RequestIdentity): Promise<string> => {
-  const request = { model: s.candidate.model, prefix: s.prefix, messages: [{ role: 'user', content: ACCOUNT_ASK } as const], tools: s.specs, maxOutputTokens: ACCOUNT_TOKENS, effort: s.candidate.effort };
+  const request = { model: s.candidate.model, prefix: s.prefix, messages: [...s.history, { role: 'user', content: ACCOUNT_ASK } as const], tools: s.specs, maxOutputTokens: ACCOUNT_TOKENS, effort: s.candidate.effort };
   const said = await spend(metered(s, parent), request, AbortSignal.timeout(ACCOUNT_MS));
   if (!said.ok) return '';
   return said.value.text.trim();
@@ -283,8 +276,8 @@ const shared = (s: Session, { turnId, kind, input, from, content, images, signal
     model: s.candidate.model,
     prefix: s.prefix,
     tools: s.specs,
-    // The reply is budgeted by E4; the API cap must leave room for a tool call carrying a brief (R14).
-    maxOutputTokens: s.specs.length > 0 ? FRONT.toolCallMaxTokens : kind === 'task' ? FRONT.ackMaxTokens : FRONT.replyMaxTokens,
+    // The model's own output room, as a plain agent has it: no cap of Briefy's cuts an answer or a call's input.
+    maxOutputTokens: outputRoom(s.candidate.model) ?? RAW.maxOutputTokens,
     effort: effortOf(s, kind),
   },
   dispatcher: s.dispatcher,
@@ -330,11 +323,11 @@ const putTurn = async (s: Session, t: Turn): Promise<Result<TurnResult, string>>
   if (!result.ok) return result;
   heardBack(s.candidate.id);
   s.carry = null;
-  s.history = window(s.provider, opened(result.value.messages, s.history.length, carry));
+  s.history = kept(s.provider, opened(result.value.messages, s.history.length, carry));
   s.recent = [...s.recent, { asked: t.input, said: result.value.text }].slice(-FRONT.recapTurns);
   // The thread's own size, as its last request measured it — never the turn's sum: five tool rounds on a 31k thread
-  // summed to 171,871 and restarted it (task row 95).
-  const size = held === undefined ? 0 : (result.value.held ?? 0);
+  // summed to 171,871 and restarted it (task row 95). A conversation Briefy keeps is measured the same way.
+  const size = s.provider.keepsHistory && held === undefined ? 0 : (result.value.held ?? 0);
   if (size >= FRONT.threadTokens) await restart(s, size, parent.value);
   return result;
 };

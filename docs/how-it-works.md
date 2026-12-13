@@ -901,7 +901,8 @@ When you open a CLI yourself, more of it is yours:
   either instruction is removed.
   Existing scope tags are indexed in the memory scope table on upgrade, preserving their text and provenance.
   Recall without a work selection searches all planned work for inspection; explicit selections apply scope before its limit.
-  Worker answers, supervisor recall context and browser planner memory use stored task membership; callers without a task receive only broad facts.
+  Supervisor recall context and browser planner memory use stored task membership; callers without a task receive only broad facts.
+  A worker's question is never answered from memory by shared words: the work's rules are already in its brief.
   Default-loop task briefs use stored membership and inherit that work's instructions
   without keyword overlap, including implementation, fix and review tasks. Unrelated tasks receive only broad rules.
   The existing memory store provides the shared applicability decoder and stored task context for these readers.
@@ -1250,8 +1251,10 @@ When you open a CLI yourself, more of it is yours:
   corrections cannot assume a fresh allowance. This does not implement automatic reconciliation of unknown work.
 - **A task's budget holds for its whole life.** A task's 3M weighted tokens count every run it has had:
   a resume, a restart, a fresh session or a move to another worker carries on from what it spent, never from zero.
-  The board's inspector shows the spend as its Budget once a leg has spent: `1.2M of 3M tokens`. A task also has
-  a 12-leg cap. Two legs short of either cap, or on its first turn back if it resumes that near, the worker is told to
+  The board's inspector shows the spend as its Budget once a leg has spent: `1.2M of 3M tokens`. How many legs a
+  task runs, a failure it repeats, the words its worker uses and a session that keeps going silent (replaced each
+  time from its checkout) never stop it. When the tokens left would last
+  two more legs at the rate it spends them, or on its first turn back if it resumes that near, the worker is told to
   save what it has on disk and end there: unless it reports done on that turn, the task stops as `handed on near its
   task cap`. It keeps its commits, and Briefy files what is left as one fresh task whose worker plans it, which it
   also starts. Down one chain that happens twice at most, and then planned work waits on the task. Nothing resumes a task over its budget by itself: not a stall, a restart or the queue,

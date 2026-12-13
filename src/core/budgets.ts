@@ -10,11 +10,8 @@ export const LATENCY = {
 
 export const FRONT = {
   ackMaxTokens: 60, // R14: a task acknowledgement is at most this long
-  toolCallMaxTokens: 900, // room for a delegate brief in one tool call, and for the reply after it (task row 95)
   askMaxOptions: 4, // R11: one key per option
   replyMaxTokens: 900, // R14: a chat reply is field-budgeted, never an essay — room for R24's twelve whole lines (task row 95)
-  maxToolRounds: 5, // a front that needs more tool rounds than this is doing a worker's job
-  historyTurns: 12, // rolling window rebuilt from state each turn (§3.2)
   // A thread the vendor keeps (a session, a thread) is restarted once it holds this much — 60 % of a 200k window;
   // the drive's front read 140k after ~20 turns (T67 row 3).
   threadTokens: 120_000,
@@ -92,7 +89,6 @@ export const WORKER = {
   weighAfterMs: 15_000, // a spare's resident memory is read this long after it spawns — past the slower CLI's boot
   reclaimAfterDays: 7, // a goal merged or dropped this long ago gives back its checkout and its tasks'; branches stay
   dropWaitMs: 30_000, // `/drop` waits this long for a worker it asked to stop; past it, the reply says to drop again once it has
-  maxTurns: 80, // agentic turns before a worker must report
   turnTimeoutMs: 900_000, // a worker turn silent this long, with no tool or card running, goes on in a fresh session
   // **A headless worker's shell call runs this long before the first CLI moves it to the background** (task row 62,
   // 2026-10-04). The CLI's own clock is 120 s — read off the bundled 2.1.282 and 2.1.289 binaries: 120000, overridden by
@@ -226,9 +222,6 @@ export const GRANT = { ttlMs: 604_800_000 } as const; // 7 days
 
 export const MEMORY = {
   workerTtlMs: 1_209_600_000, // 14 days: an inferred fact nobody reconfirmed is gone
-  answerMinConfidence: 0.7, // below this a remembered fact does not answer a worker's question
-  answerMinOverlap: 2, // content words the fact must share with the question
-  answerMinShare: 0.5, // …and at least this share of them: two common words ("vite", "mode") answered a question about the dial with a note about CSS (2026-09-25)
   listPageSize: 60, // facts `/memory` prints before it says how many more there are
   cardMaxFacts: 12, // facts a repo scan may put on the project card
   cardFactChars: 160, // longest scanned fact
@@ -236,13 +229,9 @@ export const MEMORY = {
   ruleChars: 500, // a standing rule is a sentence: the longest any test or eval phrases one is 89 (E1's e1-086), so a line past this is a paste, kept as typed, as advice, and never read by the grammar — a 200 KB one held the daemon's loop 89 s there (2026-10-01)
 } as const;
 
-/** Kill criteria and limits (pain 6/9): a task that loops, repeats itself, or eats the budget is stopped, not admired. */
+/** Kill criteria and limits (pain 6/9): a task that eats its token budget is stopped, not admired — the money limit. */
 export const KILL = {
-  maxLegs: 12, // checkpoints a task may take before it is stopped
-  capWarnLegs: 2, // legs short of maxLegs at which the worker's next input says "commit what you have now" (S110): #250 died at the cap with 12 files changed and nothing committed
-  // The same failed attempt or error this many times → reassign; sessions in a row replaced without a word (review of
-  // #2690: they spend nothing a cap reads), after which a task pauses rather than starts another worker.
-  stuckRepeats: 3, silentSessions: 3,
+  capWarnLegs: 2, // legs short of the token budget, at the rate a task spends it, at which the worker's next input says "commit what you have now" (S110): #250 died at a cap with 12 files changed and nothing committed
   // handOns: times a capped task's rest is handed on down one chain before its goal waits on it instead (goal-block.ts
   // mayHandOn): each fresh task has a whole budget, so an unbounded chain is the burn the cap stops.
   handOns: 2, maxTaskTokens: 3_000_000, // tokens a task SPENDS over all its legs — every request's input, its cache read weighted at what the model bills it (spend.ts spentOf, a tenth today) — never the size of one request's context
@@ -252,7 +241,6 @@ export const KILL = {
   // it a new build start is a filer in a loop, refused out loud rather than queued for ever.
   wipLimit: 6, queued: 200,
   fanOut: 0, // subagents one worker may start: none (tasks 2026-09-17 row 9) — a sub-agent runs outside the jail, the budget and the board; a limit above 0 offers it again on the terminal path
-  tellsBeforeRotate: 2, // sycophancy tells in one session → the trajectory is poisoned, rotate
   verifyRetries: 2, // a report the verifier refuses goes back at most this many times — each one the judge's call, never the loop's (`harness/recourse.ts`)
   verifyTimeoutMs: 300_000, // one verifier command, where its repo gives it no time of its own
 } as const;
@@ -264,17 +252,6 @@ export const KILL = {
 export const HOLLOW = {
   readBytes: 1_048_576, // one side of one file, or one file's diff: 1 MiB
   readMs: 10_000, // one git read of it: a blob this size is milliseconds, so this is a hung git, not a slow one
-} as const;
-
-/** **The leash** (part E item 4): how far one task may go around the loop before it is parked rather than
- *  handed to a person. Nothing waits on a human, so a wall is not a reason to wake somebody up — the task
- *  parks with its diff, the fleet moves on, and the digest carries the line. Read by `harness/leash.ts`, which
- *  says what each of these counts. */
-export const LEASH = {
-  blocksInARow: 3, // judge blocks with nothing through between them: the task is fighting a rule it will not win
-  pushedBack: 8, // decisions of the task's that did not stand in one run of it, start to end: it is thrashing, not progressing
-  parksBeforePause: 2, // parked tasks under one goal before the goal itself stops: one is worked around, two is not
-  replayEvents: 300, // a task's newest events read back at a restart for a leash park no row says — the row is read first, and says a pause taken or landed
 } as const;
 
 /** The raw-harness worker (R13): our own loop over any API model; tool output is filtered before it costs tokens. */
@@ -303,7 +280,7 @@ export const BUDGET = {
   // 1.93M and the busiest day 4.01M, at ~$9.67 a million — so the day is twice those, never under the dollar line at
   // that price, and in order with the task kill: a task (3M) ≤ the day.
   // **The day's tokens hold key work only** (S115): scaled by the dollar rule, they put a dollar rule on a plan's free
-  // work (2026-10-15, 32252k of 32000k). A plan's day is its own window's, and the legs, the task kill and the leash.
+  // work (2026-10-15, 32252k of 32000k). A plan's day is its own window's, and the task kill's.
   // **Retired, 2026-11-16**: a goal's own token ceiling (4M weighted) and its token pause (350M, the owner 2026-10-29).
   // A goal is one request now, and its request's allowance holds every leg of it on every dial (decisions 18-20).
   // **A request's allowance** (the architecture plan, "Budget and context": one request has one total budget, chat,
@@ -365,7 +342,6 @@ export const SHELL_LINE = {
 } as const;
 
 export const RAW = {
-  maxRounds: 40, // tool rounds per leg before the worker must report or checkpoint
   toolOutputChars: 6000, // a tool result longer than this keeps its head and tail (pain 4)
   toolTimeoutMs: 120_000, // one shell command
   outsideMs: 600_000, // one command a worker runs outside the sandbox: a whole SwiftPM or Bazel build (`workers/outside.ts`)

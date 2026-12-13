@@ -7,7 +7,7 @@ import { ok } from '../core/result.js';
 import { STARTING_ROW } from '../core/words.js';
 import { parsePlan } from '../core/goal.js';
 import { taskRows, type GoalRow } from '../memory/store.js';
-import { bootHarness, filedTask, goalRunnerOn, recordedHarness, reportDone, walls, workerStarted, type GoalSession, type TestHarness } from './fixture.js';
+import { bootHarness, filedTask, goalRunnerOn, recordedHarness, reportDone, workerStarted, type GoalSession, type TestHarness } from './fixture.js';
 import { startedAre } from './accepted-goal-fixture.js';
 import type { GoalsOptions } from './goals.js';
 import { pausedOutcome } from './legs.js';
@@ -124,13 +124,9 @@ describe('/pause gN (S197)', () => {
     expect(lastActionOf(h, granted)).toBe(STARTING_ROW);
   });
 
-  it('stays paused by you when a park pause under it clears: only your /resume lifts it', () => {
+  it('stays paused by you when its tasks finish: only your /resume lifts it', () => {
     const { h, s, gid, running, queued } = goalOf();
-    walls.parked(h.bus, running);
-    walls.parked(h.bus, queued);
-    expect(goalRow(h, gid).state).toBe('awaiting');
     expect(s.goals.pause(gid).ok).toBe(true);
-    // Both parks clear: a goal its parks alone paused would carry on here.
     reportDone(h, running);
     reportDone(h, queued);
     expect(goalRow(h, gid)).toEqual(PAUSED(gid));

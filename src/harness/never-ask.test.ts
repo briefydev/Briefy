@@ -124,12 +124,13 @@ describe('with the rule kept, no card is ever raised', () => {
   });
 
   // Memory is still asked first: a fact that answers the question is a better answer than a default.
-  it('lets memory answer before the supervisor does', async () => {
+  // A remembered fact sharing the question's words is not handed back as the answer (2026-12-13): the supervisor answers.
+  it('lets the supervisor answer, even where memory shares the question’s words', async () => {
     const r = room();
     keep(r, 'never ask me');
     r.store.insertMemory({ kind: 'project', text: 'retries back off exponentially in this repo', source: 'test', repo: REPO });
-    expect(await r.askWorker('should retries back off exponentially?')).toContain('back off exponentially');
-    expect(r.seen.filter((e) => e.type === 'task.answered' && e.from === 'memory')).toHaveLength(1);
+    expect(await r.askWorker('should retries back off exponentially?')).toContain('briefy answered this for you');
+    expect(r.seen.flatMap((e) => (e.type === 'task.answered' ? [e.from] : []))).toEqual(['supervisor']);
   });
 });
 

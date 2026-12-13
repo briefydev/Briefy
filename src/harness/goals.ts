@@ -28,12 +28,12 @@ import { judgedInHome } from './landed.js';
 import type { Profile } from './modes.js';
 import { createCard, retainResume, retryInitialPlan, type Approved } from './plan-card.js';
 import { withinCeiling } from './ceiling.js';
-import { createGoalPauses, createOwnerPause, killGoal, pauseLanded, pendingPlans, type OwnerPause, type OwnerPauseOptions, type Unparked } from './goal-pause.js';
+import { createOwnerPause, killGoal, pauseLanded, pendingPlans, type OwnerPause, type OwnerPauseOptions } from './goal-pause.js';
 import { blockBehind, createGoalConflicts, handedOn, heldBy, heldToday, leftOn, predecessors, ranOn, startsFrom, turnsOf, unblock, waitsOn, type GoalConflicts } from './goal-block.js';
 import { createGoalRest } from './goal-rest.js'; import { goalCheckout, goalFolder } from './goal-folder.js';
 import { outOfCrew } from './crew.js';
-import { afterRow, KILLED_BY_YOU, STARTING_ROW, taskOutcome } from '../core/words.js';
-import { isLeashPark, pausedByOwner } from './park.js';
+import { afterRow, STARTING_ROW, taskOutcome } from '../core/words.js';
+import { pausedByOwner, pausedByParks } from './park.js';
 import { backToGoal, goalShut, goalStarts, says, startsWithout, withPredecessors } from './goal-waits.js';
 import { planParentGoal, createGoalPlanning, discardGoalPlan, filePlanTasks } from './goal-planning.js';
 import { goalInputs, planWithInputs } from './goal-external-files.js';
@@ -317,10 +317,8 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
   /** After a restart nothing else would ever land, report or answer these: a running goal is chased on, and a card
    *  that was still up goes back up with the plan it showed. Terminal goals are left exactly as they are (R20 review). */
   const revive = (g: GoalRow): void => {
-    // Its parked tasks come back first, so a park from before the restart still counts toward the next one.
     if (g.state === 'running') {
       const rows = rowsOf(g.id);
-      pauses.restore(g.id, rows);
       // Carried on past a conflict whose question was still up: that question is asked again, the work going on.
       if (conflicts.leftAsked(g, rows, stateOf)) void preparing.track(shutdown.run(() => conflicts.reoffer(g, rowsOf(g.id), stateOf) ?? Promise.resolve()));
       advance(g.id);
@@ -333,10 +331,11 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
   // running it would spend past what stopped it (R20 review, M3). Restore the reason before offering any plan.
   const restoreTasks = (g: GoalRow): boolean => {
     if (rowsOf(g.id).length === 0) return false;
-    const restored = pauses.restore(g.id, rowsOf(g.id)); if (restored === 'carried on') advance(g.id);
+    // A goal its parked tasks paused before that pause was retired (2026-12-13) carries on; its tasks wait as they were.
+    const restored = pausedByParks(g.summary) && rowSaved(o.bus, g.id, o.store.updateGoal(g.id, { state: 'running', fromStates: ['awaiting'], summary: 'carried on after a restart' })); if (restored) advance(g.id);
     // A goal waiting on a task keeps that row: that task resuming or starting carries it on.
     // A goal you paused stays paused by you: only your `/resume g1` carries it on (S197).
-    if (restored !== 'not paused' || waitsOn(g) || pausedByOwner(g) || g.summary.startsWith(ADVANCE_FAILED)) return true;
+    if (restored || waitsOn(g) || pausedByOwner(g) || g.summary.startsWith(ADVANCE_FAILED)) return true;
     asked.add(g.id); o.store.updateGoal(g.id, { summary: 'parked at its ceiling before the restart — /resume one of its tasks to carry on' }); return true;
   };
 
@@ -354,26 +353,14 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
 
   /** A goal parked at its ceiling comes back only when the developer resumes one of its tasks — an explicit
    *  `task.started` under an `awaiting` goal — and the ceiling question is asked again at the next overrun (R20
-   *  review, M2). **A goal its parked tasks paused is not this path's to carry on** (R20 pass 7, B4): any task of it
-   *  starting is not a resume — the one queued for a slot the pause freed starts too — so only a parked task
-   *  leaving the parked set lifts it, and `goal-pause.ts` decides that.
-   *
-   *  **The guard and the recount are not one check written twice** (R20 pass 8 filed them as redundant; measured
-   *  2026-09-13). They end in the same row, but the guard is what keeps a goal its parks paused from being carried on
-   *  here and paused again by the recount behind it — a second `goal.dropped` and a second parked decision, printed
-   *  in the room and the digest for a pause that never lifted (`leash.test.ts`, red without it). The recount is for the
-   *  other road in: a goal this path does carry on, from its ceiling, with two tasks parked while it waited there. */
+   *  review, M2). */
   const onStarted = (taskId: string): void => {
     const goalId = goalOf(taskId);
     if (goalId === null) return;
-    const pausedByParks = pauses.holds(goalId);
-    pauses.unparked(goalId, taskId, 'resumed');
     if (ranOn(o.store, goalRow(goalId), taskId)) return;
-    if (pausedByParks || owner.onStart(goalId, taskId) || goalRow(goalId)?.state !== 'awaiting' || !asked.has(goalId)) return;
+    if (owner.onStart(goalId, taskId) || goalRow(goalId)?.state !== 'awaiting' || !asked.has(goalId)) return;
     asked.delete(goalId);
-    if (!rowSaved(o.bus, goalId, o.store.updateGoal(goalId, { state: 'running', fromStates: ['awaiting'], summary: `resumed by you at task #${taskId}` }))) return;
-    // Carried on from its ceiling with two of its tasks parked while it waited there: those are why it waits now.
-    pauses.recount(goalId);
+    rowSaved(o.bus, goalId, o.store.updateGoal(goalId, { state: 'running', fromStates: ['awaiting'], summary: `resumed by you at task #${taskId}` }));
   };
 
   /** task.resumed is emitted before run takes ownership, and task.paused before it gives it up: observe its promise after
@@ -384,18 +371,14 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
   const onResumed = (taskId: string): void => { const goalId = goalOf(taskId); if (goalId === null) return; outcome.delete(taskId); started.delete(taskId); if (!resumeWaiting(goalId, taskId)) return; advance(goalId);
     whenOver(taskId, () => { const row = taskIn(o.store, taskId); if (rest.resting(goalId) || (goalRow(goalId)?.state === 'running' && row?.state === 'queued' && row.workerId === null && o.running?.(taskId) !== true)) advance(goalId); }); };
 
-  /** The goal that stops at its second parked task, and what counts as one (`goal-pause.ts`, R20 pass 6 B5). */
-  const pauses = createGoalPauses({ store: o.store, bus: o.bus, rowOf: goalRow, asked });
   const owner = createOwnerPause({ store: o.store, bus: o.bus, rowOf: goalRow, rowsOf, asked, tasks: o.tasks, carryOn: (goalId) => {
-    const g = goalRow(goalId); if (g !== null && rowsOf(goalId).length === 0) { if (!preparing.has(goalId)) void preparing.track(shutdown.run(() => reoffer(g))); return; } pauses.recount(goalId); advance(goalId); } });
-  const onParked = (taskId: string): void => { const goalId = goalOf(taskId); if (goalId !== null) pauses.parked(goalId, taskId); };
+    const g = goalRow(goalId); if (g !== null && rowsOf(goalId).length === 0) { if (!preparing.has(goalId)) void preparing.track(shutdown.run(() => reoffer(g))); return; } advance(goalId); } });
 
   /** A task this goal waited on that ended instead — stopped by you while paused — is nothing to wait on (`goal-rest.ts`). */
-  const onSettled = (taskId: string, settled: 'done' | 'failed', how: Unparked): void => {
+  const onSettled = (taskId: string, settled: 'done' | 'failed'): void => {
     outcome.set(taskId, settled);
     const goalId = goalOf(taskId);
     if (goalId === null) { if (settled === 'failed') void preparing.track(shutdown.run(async () => { await planning.handOn(null, taskId); })); return; }
-    pauses.unparked(goalId, taskId, how);
     if (settled === 'done') { unblock({ store: o.store, rows: rowsOf(goalId), stateOf, goal: goalRow(goalId), forget: [started, outcome] }, taskId); landedOn.add(goalId); }
     resumeWaiting(goalId, taskId); advance(goalId);
   };
@@ -422,13 +405,12 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
 
   const unsubscribe = o.bus.subscribe((e) => {
     retainResume({ store: o.store, bus: o.bus }, e);
-    if (e.type === 'supervisor.decided' && isLeashPark(e)) onParked(e.taskId);
-    else if (e.type === 'task.resumed') onResumed(e.taskId);
+    if (e.type === 'task.resumed') onResumed(e.taskId);
     else if (e.type === 'task.started') onStarted(e.taskId);
-    else if (e.type === 'task.done') onSettled(e.taskId, 'done', 'done');
+    else if (e.type === 'task.done') onSettled(e.taskId, 'done');
     // A pause is not a failure: the task is waiting for you, and its goal waits with it (R20 review).
     else if (pauseLanded(e)) onPaused(e.taskId);
-    else if (e.type === 'task.failed') onSettled(e.taskId, 'failed', e.message.startsWith(KILLED_BY_YOU) ? 'killed' : 'failed');
+    else if (e.type === 'task.failed') onSettled(e.taskId, 'failed');
     else onGone(e);
   });
 

@@ -230,7 +230,9 @@ const boardAt = async (tasks: number, progress: (stage: string) => void, recordi
     press('\t');
     await sleep(READ_AHEAD_MS);
     // The selected task's detail is read once as the board opens; on a loaded runner it landed in the samples' calls.
-    if (!await until(() => OPEN_READS.every((method) => askedFor(m, method).length > 0))) throw new Error('the board never read its selected detail');
+    if (!await until(() => OPEN_READS.every((method) => askedFor(m, method).length > 0))) {
+      throw new Error(`the board never read its selected detail (${OPEN_READS.filter((method) => askedFor(m, method).length === 0).join(', ')}):\n${m.app.frame().join('\n')}`);
+    }
     progress('ready');
     const asked = m.fake.asked.length;
     const first = board[0];

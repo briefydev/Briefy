@@ -6,7 +6,6 @@
 // (`browser/backend.ts`, T11): the paired extension, else a Chrome of Briefy's own; the planner speaks through
 // the sealed door and the validator through the cheapest rung — the two doors every tool holds (`types.ts`).
 import { z } from 'zod';
-import { FRONT_CALLER } from '../browser/ahead.js';
 import { goalsFor as goalsOnBackend, type GoalDeps, type Goals } from '../browser/goals.js';
 import { captionOf } from '../harness/pr-captions.js';
 import type { Once } from '../harness/answerer.js';
@@ -37,6 +36,9 @@ const told = (seed: ReturnType<typeof handsSeed>, tell: ((text: string) => void)
 
 /** The goals, on the front's own hands (`hands.ts`) and the backend the daemon picks for them (T11). */
 /** The front's goals (T42): on the front's own tab, in its own lane — the tab a line's page is loaded in ahead. */
+/** The front's own caller (T42): the tab its reads and goals run in. */
+const FRONT_CALLER = 'front';
+
 const goalsFor = (ctx: ToolContext, worker?: WorkerDrive): Goals => goalsOnBackend({ ...told(handsSeed(ctx, worker), ctx.progress), caller: FRONT_CALLER });
 
 const ONE_OF = 'browser takes one of read, do or check';

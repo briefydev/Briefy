@@ -221,7 +221,7 @@ const legsOf = async (o: TaskRunnerOptions, i: TesterInput, p: Progress, brief: 
  *  is judged from, even one that changed no file: a builder must commit on top of the tester, never be credited
  *  with the tester's commit as its own.
  *
- *  **The leg is not billed to the builder's runaway budget.** The watch's leg cap and token budget bound the build;
+ *  **The leg is not billed to the builder's runaway budget.** The watch's token budget bounds the build;
  *  counting the tester's leg there killed a live task at 3,081,175 tokens whose builder alone had spent 2,647,319
  *  (R27, 2026-09-13). What the tester cost is on the ledger and the row like any other leg's. */
 const write = async (o: TaskRunnerOptions, i: TesterInput, p: Progress, { lines, runners }: Writing): Promise<Written> => {

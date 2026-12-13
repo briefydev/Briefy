@@ -14,7 +14,6 @@ import { createAnswerer } from './answers.js';
 import { createAsker, type Asker } from './ask.js';
 import { digestLines, digestText } from './digest.js';
 import { bootHarness, filedTask, keepRule } from './fixture.js';
-import type { MemoryKind } from '../memory/kinds.js';
 import { turnWatch } from './silence.js';
 import { tellPaused, tellRunning } from './tell-card.js';
 import type { Profile } from './modes.js';
@@ -43,8 +42,6 @@ type Room = {
   readonly made: () => readonly Extract<Stamped, { readonly type: 'decision.made' }>[];
   readonly told: readonly { readonly taskId: string; readonly text: string; readonly by: 'briefy' }[];
   readonly reverse: (now?: number) => Result<string, string>;
-  /** A fact in this store: `project` is the kind that answers. */
-  readonly remember: (kind: MemoryKind, text: string) => void;
 };
 
 /** The answerer over one store with the real supervisor, Briefy's rule. */
@@ -80,9 +77,6 @@ const room = (o: { readonly rule?: boolean; readonly taskless?: boolean; readonl
     from: () => h.seen.flatMap((e) => (e.type === 'task.answered' ? [e.from] : [])),
     made: () => h.seen.flatMap((e) => (e.type === 'decision.made' ? [e] : [])),
     reverse: (now = NOW) => reverseDecision({ tail: h.seen, taskId: task, now, bus: h.bus, tell }),
-    remember: (kind, text) => {
-      h.store.insertMemory({ kind, text, source: 'test', repo: REPO });
-    },
   };
 };
 
@@ -149,13 +143,6 @@ describe('the supervisor answers where nobody is asked, and the answer is the wo
       expect(r.told).toEqual([]);
       expect(r.seen.filter((e) => e.type === 'task.alert' || e.type === 'decision.made')).toEqual([]);
     }
-  });
-
-  it('lets memory answer first, and asks nobody for a question memory already settled', async () => {
-    const r = room();
-    r.remember('project', 'the retry should back off exponentially, everywhere in this repo');
-    expect(await r.ask()).toContain('everywhere in this repo');
-    expect({ cards: r.cards(), made: r.made(), from: r.from() }).toEqual({ cards: [], made: [], from: ['memory'] });
   });
 });
 

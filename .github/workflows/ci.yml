@@ -83,7 +83,8 @@ jobs:
       # boundary the evals job needs, for the same reason. macOS has its own, seatbelt.
       - if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
+          # These packages come from Ubuntu; unrelated preinstalled sources must not hold setup.
+          sudo apt-get update -o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
           sudo apt-get install -y bubblewrap
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - run: git config --global user.email eval@briefy.local && git config --global user.name briefy-eval
@@ -123,7 +124,7 @@ jobs:
           echo "$RUNNER_TEMP/bun/bin" >> "$GITHUB_PATH"
       - if: steps.scope.outputs.full == 'false' && runner.os == 'Linux'
         run: |
-          sudo apt-get update
+          sudo apt-get update -o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
           sudo apt-get install -y bubblewrap
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - if: steps.scope.outputs.full == 'false'
@@ -163,7 +164,7 @@ jobs:
           echo "$RUNNER_TEMP/bun/bin" >> "$GITHUB_PATH"
       - if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
+          sudo apt-get update -o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
           sudo apt-get install -y bubblewrap
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - run: git config --global user.email eval@briefy.local && git config --global user.name briefy-eval
@@ -196,7 +197,7 @@ jobs:
           echo "$RUNNER_TEMP/bun/bin" >> "$GITHUB_PATH"
       - if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
+          sudo apt-get update -o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
           sudo apt-get install -y bubblewrap
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       # What the runners lack and two evals use: ffmpeg, which films a PR's before/after (E149), and the headless shell

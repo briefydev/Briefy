@@ -71,13 +71,3 @@ const STOPWORDS: ReadonlySet<string> = new Set(['the', 'and', 'for', 'with', 'th
 
 /** The words of a line worth searching memory with: distinct, lowercase, no stopwords, no short tokens. */
 export const contentWords = (text: string): string[] => [...new Set(text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= MIN_WORD_CHARS && !STOPWORDS.has(w)))];
-
-/** A word as the index's tokenizer folds its ending: `saved` is `save` and `planned` is `plan`, as Porter reads them. A
- *  longer derivation (`migrate`, `migration`) is the index's alone. */
-const folded = (word: string): string => stem(word).replace(/([^aeiouylsz])\1$/u, '$1').replace(/e$/u, '');
-
-/** How many of these words the text holds too, whatever their ending: the index that found the text matched by stem. */
-export const sharedWords = (words: readonly string[], text: string): number => {
-  const theirs = new Set(contentWords(text).map(folded));
-  return words.filter((w) => theirs.has(folded(w))).length;
-};
