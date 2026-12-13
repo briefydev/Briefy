@@ -236,12 +236,13 @@ const measuredDepth = async (d: DepthDeps, row: TaskRow): Promise<Depth> => {
 };
 
 /** **Whether this change's first review will be one call**, measured as `depthOf` measures it but saying nothing on its
- *  row: made no file, more than trivial, and its code lines small. The early review (`review.ts early`) starts on
- *  this alone, while the checks run; `depthOf` still decides and says the depth when the task is done. */
+ *  row: made no file, more than trivial, and its code lines small but some — a branch that changes nothing is read by
+ *  nobody (`reviewWork`), so no reviewer is bought for it early. The early review (`review.ts early`) starts on this
+ *  alone, while the checks run; `depthOf` still decides and says the depth when the task is done. */
 export const quickBySize = async (store: Store, repo: string, row: TaskRow): Promise<boolean> => {
   if (madeOf(store, row.id).files.length > 0 || (parseSpec(row.brief)?.size ?? 'large') === 'trivial') return false;
   const read = await diffRead(store, repo, row.id, 'review');
-  return read.ok && small(codeLines(read.value.files));
+  return read.ok && read.value.files.length > 0 && small(codeLines(read.value.files));
 };
 
 /** **How much review this finished change gets, said on its row.** A task that made a file — a film, a deck, a workbook,

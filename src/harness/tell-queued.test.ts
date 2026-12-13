@@ -257,8 +257,11 @@ it.each([
   // its filing): the copy is taken once its flight has landed and every review it filed has started, so only the
   // give-back and the sweep below can write the row between the two copies (2026-11-16, the row moved under them).
   const reviewSettled = (id: string): boolean => !b.tasks.reviewing(id) && taskRows(b.store).filter((r) => r.reviewOf === id).every((r) => started.includes(r.id));
+  // A small change's review is one reviewer job held inside the review (`review.ts oneCall`): its flight lands only with
+  // the verdict, so the copy is taken while that job is held — started, and the review's price said on the row.
+  const reviewHeld = (id: string): boolean => b.tasks.reviewing(id) && reviews.length === 1 && started.length === 1 && seen.some((e) => e.type === 'review.priced' && e.taskId === id);
   const retained = async (original: CompletedFeedback): Promise<void> => {
-    expect(await until(() => reviewSettled(original.id), 10_000)).toBe(true);
+    expect(await until(() => reviewHeld(original.id), 10_000)).toBe(true);
     const before = feedbackCompletion(board(b.store, original.id));
     expect(await givenBack(b.store, cwd, { recycle }, original.id)).toBeNull();
     expect(await reclaimSpent(b.store, cwd)).toEqual({ swept: 0, kept: 0, checkouts: [] });
