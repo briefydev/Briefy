@@ -312,7 +312,6 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
         begin(kind, input, doorOf(opts), { owner: opts.toolOwner, from: opts.from });
         if (input.startsWith('!')) return shells.run({ turnId, input, door: turnDoor, ...turnFrom });
         if (kind === 'command') return local(o, turnId, { kind, input, ...turnFrom, answer: () => commandOn(owned(o, undefined, caller.request), input) });
-        o.ahead?.(input);
         return onModel(kind, input, { tab: opts.context, ...(caller.request === undefined ? {} : { parent: caller.request }) });
       }, { input, from: opts.from });
     })),

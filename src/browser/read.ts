@@ -10,7 +10,6 @@ import { err, ok, type Result } from '../core/result.js';
 import type { Image } from '../providers/types.js';
 import type { Backend } from './backend.js';
 import type { Answer, Fact } from './protocol.js';
-import { aheadVersion, keepAhead, takeAhead } from './preopened.js';
 
 /** What a read answers: the page's lines, or its table, under its title and where it ended up. */
 /** `where` (T33 reopened): said when the page was not read in the person's own browser — "in Briefy's own browser —
@@ -172,13 +171,13 @@ const readOnce = async (link: Backend, url: string, o: Options, keep?: KeepScree
   const ears = listenFacts(link);
   let opened: number | undefined;
   try {
-    const { went, ahead } = await reach(link, url, o);
+    const went = await reach(link, url, o);
     opened = navigatedTab(went);
     if (stopped(o.signal)) return err(TURN_STOPPED);
     if (!went.ok) return went;
     if (went.value.of !== 'navigate') return err(went.value.of === 'error' ? `browser: ${went.value.text}` : 'browser: the wrong answer came back');
     const tabId = went.value.tabId;
-    const quiet = ahead || (await settled(ears, tabId, { from: 0, ms: settleOf(o), routed: false, signal: o.signal }));
+    const quiet = await settled(ears, tabId, { from: 0, ms: settleOf(o), routed: false, signal: o.signal });
     const text = await wordsOf(link, tabId, o);
     if (stopped(o.signal)) return err(TURN_STOPPED);
     if (!text.ok) return text;
@@ -290,32 +289,11 @@ export const inTurn = <T>(caller: string, job: () => Promise<T>, signal?: AbortS
 /** How long a read waits for its page to settle. */
 const settleOf = (o: Options): number => o.settleMs ?? READ_SETTLE_MS;
 
-/** A caller's tab on an address: the one loaded ahead of this call (`preopened.ts`), taken as it is — a navigate to
- *  the address a tab is on reloads it — else a navigate. `ahead`: it was, and has settled already. */
-export const reach = async (link: Backend, url: string, o: { readonly caller?: string; readonly show?: boolean; readonly signal?: AbortSignal | undefined }): Promise<{ readonly went: Result<Answer, string>; readonly ahead: boolean }> => {
-  if (stopped(o.signal)) return { went: err(TURN_STOPPED), ahead: false };
+/** A caller's tab on an address, navigated now. */
+export const reach = async (link: Backend, url: string, o: { readonly caller?: string; readonly show?: boolean; readonly signal?: AbortSignal | undefined }): Promise<Result<Answer, string>> => {
+  if (stopped(o.signal)) return err(TURN_STOPPED);
   const caller = o.caller ?? '';
-  const loaded = o.show === true ? null : takeAhead(caller, url);
-  if (loaded !== null) return { went: ok({ of: 'navigate', tabId: loaded.tabId, url: loaded.url }), ahead: true };
-  return { went: await link.ask({ type: 'navigate', url, ...(caller === '' ? {} : { caller }), ...(o.show === true ? { show: true } : {}) }), ahead: false };
-};
-
-/** A page loaded ahead of the goal or read the person's line is about to ask for (`preopened.ts`): on the caller's
- *  tab, in the caller's turn — behind anything it is already doing — and left there for the call that follows. */
-export const preopen = (link: Backend, url: string, caller: string): Promise<void> => {
-  const version = aheadVersion();
-  return inTurn(caller, async () => {
-    const ears = listenFacts(link);
-    try {
-      const went = await link.ask({ type: 'navigate', url, ...(caller === '' ? {} : { caller }) });
-      if (!went.ok || went.value.of !== 'navigate') return;
-      const tabId = went.value.tabId;
-      await settled(ears, tabId, { from: 0, ms: READ_SETTLE_MS, routed: false });
-      keepAhead(caller, { url, tabId, landed: landedOn(ears, tabId, went.value.url) }, version);
-    } finally {
-      ears.off();
-    }
-  });
+  return link.ask({ type: 'navigate', url, ...(caller === '' ? {} : { caller }), ...(o.show === true ? { show: true } : {}) });
 };
 
 /** One page, read: navigate, wait for the load, take the words — on the caller's tab, in the caller's turn. */

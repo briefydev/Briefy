@@ -3,7 +3,6 @@
 // depends on it being a repo, booted again when a bare folder grows into one (`attach-body.ts`).
 import { closeLeftCards } from './cards-left.js';
 import { rowFacts, rowNews } from './row-news.js';
-import { aheadOfLine } from '../browser/ahead.js';
 import { themeOf, type Theme } from '../core/theme.js';
 import { groundOf } from '../ui/paint/paint.js';
 import { rolesIn, type Config } from '../core/config.js';
@@ -229,7 +228,7 @@ export const attachRepo = async (shared: Shared, o: BootOptions): Promise<Result
     return r.ok ? ok(String(r.value)) : r;
   };
   const front = createFront({
-    answers, auth, cwd: o.cwd, bus, registry: toolsFor(o.registry), preferred, chat: chatChoice(shared), remember: (id) => save({ front: id }), roles, chooseRole, theme, chooseTheme: (t) => shared.save({ theme: t }).then(() => regroundAll(groundOf(t))), context: { servers: () => shared.config().context, keep: (context) => shared.save({ context }) }, elsewhere, addEndpoint: keepEndpoint(shared, { bus: shared.bus, file: catalogPath(), log: () => undefined }), keys, ahead: aheadOfLine,
+    answers, auth, cwd: o.cwd, bus, registry: toolsFor(o.registry), preferred, chat: chatChoice(shared), remember: (id) => save({ front: id }), roles, chooseRole, theme, chooseTheme: (t) => shared.save({ theme: t }).then(() => regroundAll(groundOf(t))), context: { servers: () => shared.config().context, keep: (context) => shared.save({ context }) }, elsewhere, addEndpoint: keepEndpoint(shared, { bus: shared.bus, file: catalogPath(), log: () => undefined }), keys,
     fleet: () => ({ wip: shared.slots.state(), view: shared.limits.view(body.repo), quota: body.workers === null ? '' : body.workers.quota.backoff(body.workers.ids()).line, slowed: shared.limits.slowed() }),
     growth: { now: () => growth.now, grow: () => grow({ again: true }) }, undo, fileIn: (at, line, said) => shared.fileIn?.current(at, line, said) ?? Promise.resolve(NO_DOOR),
     // Read through to the body the folder has now, never copied: the front outlives a bare folder's body (`grow`).

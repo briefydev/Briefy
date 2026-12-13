@@ -5,7 +5,7 @@ import { ok, type Result } from '../core/result.js';
 import type { OwnChrome } from './backend-chrome.js';
 import { backendFor, doorStep, IN_DOOR, IN_OWN, startBackends, type Backends, type Door } from './backend.js';
 import type { Answer, Asked, BrowserState } from './protocol.js';
-import { forgetAhead } from './preopened.js';
+import { newLink } from './link-version.js';
 
 const STEP = 'Briefy\'s extension is not in your browser yet — load it once';
 const TICK = doorStep('Brave Browser');
@@ -110,7 +110,7 @@ describe('the backend picked (T11, T33, T44)', () => {
     expect(sent).toEqual([NAV, { type: 'press', tabId: 7 }]);
     expect(lookups).toHaveBeenCalledTimes(picked);
     expect(choices).not.toHaveBeenCalled();
-    forgetAhead();
+    newLink();
     await b.release?.(7);
     expect(sent).toHaveLength(2);
   });
