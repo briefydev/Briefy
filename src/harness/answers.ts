@@ -440,9 +440,9 @@ export const createAnswerer = (deps: Deps): Answerer => {
     const already = remembered ?? held.late.get(question) ?? null;
     const asked: Ref = { taskId, question, options };
     const decidedText = already === null ? await supervised(deps, asked) : null;
-    // Where somebody is asked, a task's worker carries on while the owner reads the card; a room's waits on it below.
-    if (already === null && decidedText === null && taskId !== '') return askOwner(asked, signal);
     const settled = already ?? decidedText;
+    // Where somebody is asked, a task's worker carries on while the owner reads the card; a room's waits on it below.
+    if (settled === null && taskId !== '') return askOwner(asked, signal);
     const got = settled === null ? await fromCard(asked, signal) : { decided: decidedText, answer: settled };
     // Answered any way but the clock — memory, a late answer, the supervisor, or the card itself, which is closed
     // already — the task's own card for these words has nothing left to be answered for (`createCards`). The

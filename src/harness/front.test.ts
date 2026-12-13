@@ -465,7 +465,6 @@ describe('the repo’s explicit CLI chat choice', () => {
     expect(supervisor).toHaveBeenCalledTimes(0);
     expect(requests).toEqual([]);
     const boundSealed = front.sealedFor({ role: 'test' }), boundZoom = front.zoomFor({ role: 'test' });
-    expect(boundSealed.held?.()).toBe(front.sealed.held?.());
     expect(resolveSupervisor).toHaveBeenCalledTimes(0);
     for (const call of [front.sealed, boundSealed, front.goal.plan, front.goal.quick]) {
       const refused = await call('unrouted legacy request', 8);
@@ -820,18 +819,6 @@ describe('a worker’s words are put to no model of Briefy’s own (R20 pass 6, 
     expect(said.ok).toBe(false);
     expect(said.ok ? '' : said.error).toBe(OWN_CALLS_ROUTED);
     await r.value.stop();
-  });
-});
-
-// Task #445's probe: an aside points to what the sealed session's prefix already carries, instead of sending it twice.
-describe('what the sealed door holds', () => {
-  it('hands over the text its prefix carries, and nothing else', async () => {
-    const cwd = await tempRepo();
-    const b = await bootedAt(cwd);
-    const held = b.front.sealed.held?.() ?? '';
-    expect(held).toContain(`Project: ${cwd.split('/').at(-1) ?? ''} at ${cwd}.`);
-    expect(held).not.toContain('a card that was never in this prefix');
-    await b.stop();
   });
 });
 

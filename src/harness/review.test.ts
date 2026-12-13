@@ -1281,7 +1281,7 @@ describe('one call with the diff on the other model (fix 4)', () => {
   });
 
   it('a must-fix whose check passes after the one round is a note, and the task has taken the fix', async () => {
-    const { check, r } = await roundOne();
+    const { r } = await roundOne();
     expect(r.noted).toEqual([`one fix round done: 1 of 1 must-fix now pass their check · what stands is a note, and the work goes on — /review ${r.id} reads them`]);
     expect(r.findings).toMatchObject([{ severity: 'nit', claim: 'not a blocker, as its check passes after the one fix round — the line is misspelled', fix: r.fixId }]);
     expect([r.tip, r.row?.review?.upTo, r.row?.review?.blocking]).toEqual([r.fixTip, r.fixTip, 0]);
