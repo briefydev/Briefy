@@ -267,7 +267,7 @@ describe('the installed own-login chat uses the shared Briefy MCP bridge', () =>
       const listed = service?.tools ?? [];
       expect(listed.map((t) => t.name)).toEqual(['delegate']);
       for (const t of listed) expect.soft(instructions).toContain(`\n${t.name}(${typeSaid(t.inputSchema)})`);
-      expect.soft(instructions).toContain('\ndelegate({task: string, doneWhen?: string[], constraints?: string[], goal?: boolean, ');
+      expect.soft(instructions).toContain('\ndelegate({task: string, doneWhen?: string[], constraints?: string[], tasks?: {task: string, ');
     };
     const turn = async (params: unknown) => {
       // Native tool approvals have no handler: actions must go through Briefy's owned MCP door.
