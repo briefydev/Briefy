@@ -64,7 +64,7 @@ export const scratchEnv = (scratch?: string, goalFiles?: string, cache?: string)
 });
 
 /** With lease scratch, hide the daemon's temp files too: read-only host sockets still accept connections. */
-export const inheritedTemp = (scratch?: string): { readonly own: readonly string[]; readonly hidden: readonly string[] } =>
+const inheritedTemp = (scratch?: string): { readonly own: readonly string[]; readonly hidden: readonly string[] } =>
   scratch === undefined ? { own: [tmpdir()], hidden: [] } : { own: [], hidden: [tmpdir()] };
 
 /** **The temp places a jail writes**: the lease's or the process's own, and the package managers' home folders — or, for
