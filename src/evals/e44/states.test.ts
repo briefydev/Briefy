@@ -178,6 +178,31 @@ const currentFolded = (grid: Grid, sidebar: Rect): Grid => {
   return within(grid, { ...sidebar, w: sidebar.w - 1 }, (cell) => (cell.bg !== fill ? cell : { ...cell, bg: '', ...(/\d/u.test(cell.ch) ? { bold: true } : {}) }));
 };
 
+/** Translate the expanded repos half of the frozen reference captures into what it wears now (`cockpit-sidebar.ts
+ *  REPOS_HALF`, the owner, 2026-12-13): each entry's two rows pulled up to two apart, no gap between entries, the rows
+ *  they left the sidebar's blank, and no fill under the entry you are on. Every glyph and ink of the entries, and the
+ *  half's last row with herdr's footer on it, stay under comparison. Every state's repos fit unscrolled. A dialog or
+ *  menu over the half (`over`) stands where it stands on both sides: its cells are left where they are, and a row
+ *  pulled up from under one reads the sidebar's blank there. */
+const currentRepos = (grid: Grid, o: { readonly sidebar: Rect; readonly rows: number; readonly count: number; readonly foot: Parameters<typeof halfRowsAt>[1]; readonly over: (x: number, y: number) => boolean }): Grid => {
+  const top = o.sidebar.y + (headerRowsAt(o.rows)[0] ?? 0) + HEAD_ROWS;
+  const shown = halfRowsAt(o.rows, o.foot)[0];
+  const herdr = { pitch: 3, rows: 2 };
+  const drawn = Math.min(o.count, Math.floor(shown / herdr.rows));
+  const blank = grid[top - 1];
+  const fills = new Set([surfaceBackground(groundOf('activeRowBg'), LOOK), surfaceBackground(groundOf('selectionBg'), LOOK)]);
+  return grid.map((row, y) => {
+    const at = y - top;
+    if (at < 0 || at >= Math.min(shown - 1, drawn * herdr.pitch - 1) || blank === undefined) return row;
+    const from = at < drawn * herdr.rows ? top + Math.floor(at / herdr.rows) * herdr.pitch + (at % herdr.rows) : top - 1;
+    return row.map((cell, x) => {
+      if (x < o.sidebar.x || x >= o.sidebar.x + o.sidebar.w - 1 || o.over(x, y)) return cell;
+      const pulled = (o.over(x, from) ? blank[x] : grid[from]?.[x]) ?? cell;
+      return fills.has(pulled.bg) ? { ...pulled, bg: '' } : pulled;
+    });
+  });
+};
+
 /** …and the narrow shape's header (`cockpit.ts headerRows`), for the same reason: neither of its two bands, and the
  *  rule between them in the hairline that is meant to be seen, where it was the terminal's own colour. */
 const currentHeader = (grid: Grid, header: Rect): Grid => {
@@ -196,8 +221,13 @@ describe('every herdr reference state against our own frame', () => {
         const view = { ...v, id: 'X', name: 'x', cols, rows };
         const { sidebar, tabbar, header } = layout(cols, rows, { ...view.geometry, diff: view.diff !== undefined });
         const captured = currentSidebar(gridOfCapture(readFileSync(file, 'utf8'), { cols, rows, look: LOOK }), sidebar);
-        const want = currentHeader(currentStrip(view.geometry?.collapsed === true ? currentFolded(captured, sidebar) : captured, tabbar), header);
+        const folded = view.geometry?.collapsed === true;
         const got = gridOfScreen(cockpitScreen(view), { cols, rows, look: LOOK });
+        // The cells a menu or a dialog draws: what the frame shows differently without them.
+        const { menu, modals, ...under } = view;
+        const bare = menu === undefined && modals === undefined ? got : gridOfScreen(cockpitScreen(under), { cols, rows, look: LOOK });
+        const over = (x: number, y: number): boolean => JSON.stringify(got[y]?.[x]) !== JSON.stringify(bare[y]?.[x]);
+        const want = currentHeader(currentStrip(folded ? currentFolded(captured, sidebar) : currentRepos(captured, { sidebar, rows, count: view.sidebar.repos.length, foot: view.sidebar.foot, over }), tabbar), header);
         if (name === '11-modal') {
           const text = got.map((row) => row.map((cell) => cell.ch).join(''));
           expect(text.some((line) => /budget per planned work +\$20/u.test(line))).toBe(true);

@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { canvasOf, type Mark } from './canvas.js';
-import { ENTRY_PITCH, halfRowsAt, markOf, sidebarRows, type Repo, type Sidebar, type Worker } from './cockpit-sidebar.js';
+import { halfRowsAt, markOf, pitchOf, REPOS_HALF, WORKERS_HALF, sidebarRows, type Repo, type Sidebar, type Worker } from './cockpit-sidebar.js';
 import { LIP } from './sidebar-lift.js';
 import { NEW_TAB_HIT, tabColumnsOf, tabRows, type Tab, type TabBar } from './cockpit-tabs.js';
 import { drawPane, inDirection, paneRects, type Node } from './cockpit-panes.js';
 import { cockpitScreen, isCockpit, workPaneSize, COCKPIT_COLUMNS, COCKPIT_ROWS, type Diff, type Header, type Menu, type Modal } from './cockpit.js';
 import type { Note, Toast } from './dialog.js';
-import { c } from '../paint/model.js';
+import { c, type Cell } from '../paint/model.js';
 import { inkOf, toneOf } from '../theme.js';
 import { paintOf } from '../paint/paint.js';
 import { movedCell } from '../paint/moving.js';
@@ -70,13 +70,13 @@ describe('the sidebar', () => {
       get label() { workerReads.push(i); return `reading-module-${String(i)}`; },
     }));
     const rect = { ...RECT, h: 50 };
-    const from = 33 * ENTRY_PITCH + 1;
-    const rows = sidebarRows({ repos, workers, reposFrom: from, workersFrom: from }, rect);
+    const reposFrom = 33 * pitchOf(REPOS_HALF), workersFrom = 33 * pitchOf(WORKERS_HALF) + 1;
+    const rows = sidebarRows({ repos, workers, reposFrom, workersFrom }, rect);
     const [top, bottom] = halfRowsAt(rect.h);
     expect(repoReads.length).toBeGreaterThan(0);
     expect(workerReads.length).toBeGreaterThan(0);
-    expect(repoReads.length).toBeLessThanOrEqual(Math.ceil(top / ENTRY_PITCH) + 2);
-    expect(workerReads.length).toBeLessThanOrEqual(Math.ceil(bottom / ENTRY_PITCH) + 2);
+    expect(repoReads.length).toBeLessThanOrEqual(Math.ceil(top / pitchOf(REPOS_HALF)) + 2);
+    expect(workerReads.length).toBeLessThanOrEqual(Math.ceil(bottom / pitchOf(WORKERS_HALF)) + 2);
     const drawn = rows.map((r) => r.cells.map((c) => c.text).join('')).join('\n');
     expect(drawn).toContain('branch-33');
     expect(drawn).toContain('reading-module-33');
@@ -92,43 +92,64 @@ describe('the sidebar', () => {
     expect(text(rows, 3)).toContain('↑2');
   });
 
-  it('leaves one row between entries in both halves: blank, or half a cell of the focused entry’s ground on the two beside it (§A4, herdr `sidebar.rs:299-305`)', () => {
-    const alpha: Repo = { name: 'alpha', branch: 'main', state: 'idle' };
-    const beta: Repo = { name: 'beta', branch: 'main', state: 'idle' };
-    const gamma: Repo = { name: 'gamma', branch: 'main', state: 'idle' };
-    const focused: Sidebar = { repos: [{ ...alpha, focused: true }, beta, gamma], workers: [...WORKERS, { host: '', repo: 'beta', tab: '2', label: 'codex-2', state: 'idle' }] };
-    const rows = sidebarRows(focused, { ...RECT, h: 24 });
-    // Entries on rows 2–3, 5–6, 8–9: two rows each and one row between. Beside the focused entry that row is its lip
-    // (the owner, 2026-11-28: "some padding from top and bottom", not a full row): half a cell of its ground, the lower
-    // half above it and the upper half below, in the ink that is that ground. Everywhere else, the sidebar's edge alone.
-    expect(text(rows, 2)).toContain('alpha');
-    expect(text(rows, 1)).toBe(lipText('above', DEFAULT_WIDTH));
-    expect(text(rows, 4)).toBe(lipText('below', DEFAULT_WIDTH));
-    expect([rows[1]?.cells[0]?.ink, rows[4]?.cells[0]?.ink]).toEqual(['lift', 'lift']);
-    expect(text(rows, 5)).toContain('beta');
-    expect(text(rows, 7).trim()).toBe('│');
-    expect(text(rows, 8)).toContain('gamma');
-    // The ground is the entry's — its name and its branch — and never the row above or under it: a lip is ink on the
-    // sidebar's own ground. A box of four rows was tried for a morning (2026-09-17) and read as dead.
-    const ground = rows.map((r) => r.surface);
-    expect(ground[2]).toBe(ground[3]);
-    expect(ground[1]).not.toBe(ground[2]);
-    expect(ground[4]).not.toBe(ground[2]);
-    // The gap carries no hit — a click on it answers nothing.
-    expect(rows[1]?.hit).toBeUndefined();
-    expect(rows[4]?.hit).toBeUndefined();
-    // …and beta, not lifted, is the sidebar's own ground, the same as every gap.
-    expect(ground.slice(4, 8)).toEqual(Array.from({ length: 4 }, () => ground[1]));
-    // Lifting the middle entry moves nothing: every name stays on its row, and the lift is beta's two rows.
-    const middle = sidebarRows({ ...focused, repos: [alpha, { ...beta, focused: true }, gamma] }, { ...RECT, h: 24 });
-    for (const [row, name] of [[2, 'alpha'], [5, 'beta'], [8, 'gamma']] as const) expect(text(middle, row)).toContain(name);
-    expect([text(middle, 1).trim(), text(middle, 4), text(middle, 7)]).toEqual(['│', lipText('above', DEFAULT_WIDTH), lipText('below', DEFAULT_WIDTH)]);
-    const mid = middle.map((r) => r.surface);
-    expect(mid.slice(5, 7)).toEqual([ground[2], ground[2]]);
-    expect([mid[1], mid[2], mid[3], mid[4], mid[7], mid[8], mid[9]]).toEqual(Array.from({ length: 7 }, () => ground[1]));
-    // The crew half spaces its entries the same way.
+  it('stacks repos two rows apart with no row between, on the sidebar’s own ground (the owner, 2026-12-13)', () => {
+    const alpha: Repo = { name: 'alpha', branch: 'main', path: '/alpha', state: 'idle' };
+    const beta: Repo = { name: 'beta', branch: 'main', path: '/beta', state: 'idle' };
+    const gamma: Repo = { name: 'gamma', branch: 'main', path: '/gamma', state: 'idle' };
+    for (const repos of [[{ ...alpha, focused: true }, beta, gamma], [alpha, { ...beta, focused: true }, gamma], [alpha, { ...beta, selected: true }, gamma]]) {
+      const rows = sidebarRows({ repos, workers: [] }, { ...RECT, h: 24 });
+      // Entries on rows 2–3, 4–5, 6–7: the name, then its branch, then the next name.
+      for (const [row, name] of [[2, 'alpha'], [4, 'beta'], [6, 'gamma']] as const) {
+        expect(text(rows, row)).toContain(name);
+        expect(text(rows, row + 1)).toContain('main');
+      }
+      // No fill and no lip anywhere in the half: the one you are on is told by its name alone.
+      const ground = rows[1]?.surface;
+      expect(rows.slice(1, 9).map((r) => r.surface)).toEqual(Array.from({ length: 8 }, () => ground));
+      expect(rows.slice(1, 9).flatMap((r) => r.cells).some((cell) => cell.ink === 'lift')).toBe(false);
+      expect(text(rows, 1).trim()).toBe('│');
+      // Two neighbours own their rows outright: the branch is one entry's, the next row the other's.
+      expect(rows[3]?.hit).toEqual(rows[2]?.hit);
+      expect(rows[4]?.hit).not.toEqual(rows[3]?.hit);
+    }
+  });
+
+  it('leaves one row between crew entries: blank, or half a cell of the focused worker’s ground on the two beside it (§A4, herdr `sidebar.rs:299-305`)', () => {
+    const one: Worker = { taskId: '1', host: '', repo: 'alpha', tab: '', label: 'codex', state: 'idle' };
+    const two: Worker = { taskId: '2', host: '', repo: 'beta', tab: '', label: 'codex-2', state: 'idle' };
+    const three: Worker = { taskId: '3', host: '', repo: 'gamma', tab: '', label: 'codex-3', state: 'idle' };
+    const rows = sidebarRows({ repos: [], workers: [one, { ...two, focused: true }, three] }, { ...RECT, h: 30 });
     const crew = rows.findIndex((r) => r.cells.map((c) => c.text).join('').includes('workers'));
-    expect(text(rows, crew + 4).trim()).toBe('│');
+    // Entries at +2, +5, +8: two rows each and one row between. Beside the focused one that row is its lip (the owner,
+    // 2026-11-28: "some padding from top and bottom"), in the ink that is its ground; everywhere else, the edge alone.
+    for (const [row, name] of [[2, 'alpha'], [5, 'beta'], [8, 'gamma']] as const) expect(text(rows, crew + row)).toContain(name);
+    expect([text(rows, crew + 1).trim(), text(rows, crew + 4), text(rows, crew + 7)]).toEqual(['│', lipText('above', DEFAULT_WIDTH), lipText('below', DEFAULT_WIDTH)]);
+    expect([rows[crew + 4]?.cells[0]?.ink, rows[crew + 7]?.cells[0]?.ink]).toEqual(['lift', 'lift']);
+    // The ground is the entry's two rows and never the row above or under it; the gap carries no hit.
+    const ground = rows.map((r) => r.surface);
+    expect(ground[crew + 5]).toBe(ground[crew + 6]);
+    expect(ground[crew + 5]).not.toBe(ground[crew + 4]);
+    expect([ground[crew + 2], ground[crew + 4], ground[crew + 7], ground[crew + 8]]).toEqual(Array.from({ length: 4 }, () => ground[crew + 1]));
+    expect([rows[crew + 4]?.hit, rows[crew + 7]?.hit]).toEqual([undefined, undefined]);
+  });
+
+  it.each([20, 21, 24, 25, 30])('never draws a repo’s name without its branch, scrolled or not, at %i rows', (h) => {
+    const repos: Repo[] = Array.from({ length: 12 }, (_, i) => ({ name: `r${String(i)}`, branch: `b${String(i)}`, state: 'idle' }));
+    for (const reposFrom of [0, 1, 3, 99]) {
+      const rows = sidebarRows({ repos, workers: [] }, { ...RECT, h });
+      const scrolled = sidebarRows({ repos, workers: [], reposFrom }, { ...RECT, h });
+      for (const drawn of [rows, scrolled]) {
+        const divider = drawn.findIndex((r) => text([r], 0).includes('─'));
+        const half = drawn.slice(2, divider).map((_, i) => text(drawn, i + 2));
+        half.forEach((line, i) => {
+          const name = /\br(\d+)\b/u.exec(line)?.[1];
+          if (name !== undefined) expect(half[i + 1]).toContain(`b${name}`);
+          const branch = /\bb(\d+)\b/u.exec(line)?.[1];
+          if (branch !== undefined) expect(half[i - 1]).toContain(`r${branch}`);
+        });
+        expect(half.filter((line) => /\br\d+\b/u.test(line)).length).toBe(Math.floor(halfRowsAt(h)[0] / pitchOf(REPOS_HALF)));
+      }
+    }
   });
 
   // The lips of 2026-09-23 were a quarter above and an eighth below (`▂`, `▇` inverted) and left seams between cells;
@@ -161,13 +182,15 @@ describe('the sidebar', () => {
 
   it('keeps the header gap blank when the half scrolls and reserves the scrollbar column', () => {
     const repos: Repo[] = Array.from({ length: 12 }, (_, i) => ({ name: `r${String(i)}`, branch: 'main', state: 'idle', ...(i === 0 ? { focused: true } : {}) }));
-    const rows = sidebarRows({ repos, workers: [], reposFrom: 1 }, { ...RECT, h: 24 });
-    // One row down, the name has scrolled away: the header keeps its blank row, with no decorative edge, and the
-    // branch sits under it — not under the header with no air, as it did.
+    // The repos half moves in whole entries: a row's scroll still opens on r0's name, two open on r1's.
+    const rows = sidebarRows({ repos, workers: [], reposFrom: 2 }, { ...RECT, h: 24 });
+    expect(text(sidebarRows({ repos, workers: [], reposFrom: 1 }, { ...RECT, h: 24 }), 2)).toContain('r0');
+    // The header keeps its blank row, with no decorative edge, and the next name sits under it — not under the
+    // header with no air, as it did.
     expect(text(rows, 1)).toBe(`${' '.repeat(DEFAULT_WIDTH - 2)} │`);
-    expect(text(rows, 2)).toContain('main');
+    expect(text(rows, 2)).toContain('r1');
     expect(text(rows, 2)).not.toContain('r0');
-    // The lifted row stops where the bar starts, on every row of the half — the first included.
+    // The bar runs beside every row of the half — the first included.
     const bar = DEFAULT_WIDTH - 1;
     expect(text(rows, 2)[bar]).toBe(text(rows, 5)[bar]);
     expect(text(rows, 2)[bar]).not.toBe(' ');
@@ -176,22 +199,33 @@ describe('the sidebar', () => {
   // The ground ran from column 0 (herdr `sidebar.rs:653-672`) until the lips came: a terminal that carries an edge
   // cell's ground into the window's padding drew the entry's two rows wider than its lips, which are ink (the owner,
   // 2026-11-28: "the first row looks cut off left"). Column 0 is ink now too, on the sidebar's own ground.
-  it('starts a lifted entry’s ground half a cell in, as its lips do, with the mark at column 1 and the branch at column 3', () => {
+  it('starts a lifted worker’s ground half a cell in, as its lips do; a focused repo has no lift, its mark at column 1 and its branch at column 3', () => {
+    const lone = sidebarRows({ repos: [], workers: [{ host: '', repo: 'alpha', tab: '', label: 'codex', state: 'idle', focused: true }] }, { ...RECT, h: 24 });
+    const at = lone.findIndex((r) => text([r], 0).includes('alpha'));
+    expect([lone[at]?.surface, lone[at + 1]?.surface]).toEqual(['focus', 'focus']);
+    for (const y of [at, at + 1]) expect(lone[y]?.cells[0]).toEqual({ ink: 'lift', text: LIP.edge, surface: lone[at - 1]?.surface });
+    expect([text(lone, at - 1)[0], text(lone, at + 2)[0]]).toEqual([LIP.aboveEdge, LIP.belowEdge]);
     const rows = sidebarRows({ repos: [{ name: 'alpha', branch: 'main', ahead: 2, state: 'idle', focused: true }], workers: [] }, RECT);
-    expect(rows[2]?.surface).toBe('focus');
-    expect(rows[3]?.surface).toBe('focus');
-    for (const y of [2, 3]) expect(rows[y]?.cells[0]).toEqual({ ink: 'lift', text: LIP.edge, surface: rows[1]?.surface });
-    expect([text(rows, 1)[0], text(rows, 4)[0]]).toEqual([LIP.aboveEdge, LIP.belowEdge]);
+    expect([rows[2]?.surface, rows[3]?.surface]).toEqual([rows[1]?.surface, rows[1]?.surface]);
+    expect([text(rows, 1)[0], text(rows, 2)[0], text(rows, 3)[0], text(rows, 4)[0]]).toEqual([' ', ' ', ' ', ' ']);
     expect(text(rows, 2).indexOf('○')).toBe(1);
     expect(text(rows, 2).indexOf('alpha')).toBe(3);
     expect(text(rows, 3).indexOf('main')).toBe(3);
   });
 
-  it('inks a focused repo’s branch one step up the ramp, never in the purple the plans wear', () => {
-    const rows = sidebarRows({ repos: [{ name: 'alpha', branch: 'main', state: 'idle', focused: true }, { name: 'beta', branch: 'main', state: 'idle' }], workers: [] }, RECT);
-    expect(rows[3]?.cells.find((c) => c.text === 'main')?.ink).toBe('t2');
-    expect(rows[6]?.cells.find((c) => c.text === 'main')?.ink).toBe('t4');
-    expect(rows.flatMap((r) => r.cells).some((c) => c.ink === 'plan')).toBe(false);
+  it('marks the repo you are on, or one selected, by its bold bright name and brighter branch alone', () => {
+    for (const here of [{ focused: true }, { selected: true }]) {
+      const rows = sidebarRows({ repos: [{ name: 'alpha', branch: 'main', state: 'idle', ...here }, { name: 'beta', branch: 'main', state: 'idle' }], workers: [] }, RECT);
+      const cell = (y: number, said: string): Cell | undefined => rows[y]?.cells.find((c) => c.text === said);
+      expect(cell(2, 'alpha')).toMatchObject({ ink: 't1', paint: { bold: true } });
+      expect(cell(4, 'beta')).toMatchObject({ ink: 't2' });
+      expect(cell(4, 'beta')?.paint?.bold).toBeUndefined();
+      expect([cell(3, 'main')?.ink, cell(5, 'main')?.ink]).toEqual(['t2', 't4']);
+      const ground = rows[1]?.surface;
+      const grounds = rows.slice(1, 6).flatMap((r) => [r.surface, ...r.cells.flatMap((c) => (c.surface === undefined ? [] : [c.surface]))]);
+      expect(grounds).toEqual(grounds.map(() => ground));
+      expect(rows.flatMap((r) => r.cells).some((c) => c.ink === 'plan')).toBe(false);
+    }
   });
 
   it('right-aligns a worker’s state word on its first row, and cuts the name before the word (§B9)', () => {
