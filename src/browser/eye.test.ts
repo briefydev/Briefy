@@ -16,7 +16,7 @@ const refOf = (o: Partial<Ref> & { readonly ref: string }): Ref => ({ role: 'but
 it('returns its crop to the driving worker, applies that worker’s name and reuses it without another look', async () => {
   const worker = workerDrive();
   let captures = 0;
-  const eye = createEye({ crops: () => { captures += 1; return Promise.resolve(['Y3JvcA==']); }, zoom: worker.zoom, local: null, store: null, log: () => undefined });
+  const eye = createEye({ crops: () => { captures += 1; return Promise.resolve(['Y3JvcA==']); }, zoom: worker.zoom, store: null, log: () => undefined });
   const refs = [refOf({ ref: 'e4' })];
   const reply = goalToolReply(await worker.run(async () => {
     eye.seen('https://app.example', refs, VIEW);
@@ -45,7 +45,6 @@ const eyeOn = (o: { readonly says: string; readonly store?: ReturnType<typeof op
       looked.push(image.data);
       return Promise.resolve(ok(o.says));
     },
-    local: null,
     store,
     log: () => undefined,
   });

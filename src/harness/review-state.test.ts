@@ -7,15 +7,14 @@ import { reviewerHarness, reviewRef, startedJob } from './review-fixture.js';
 import { createReview } from './review.js';
 import { fileReviewTask } from './review-session.js';
 import { afterRestart } from './restart.js';
-import * as recheck from './recheck.js';
 import * as results from './results.js';
 import * as branchDiff from './branch-diff.js';
-import { commitFiles, fixtureRepo, headSha, until } from '../workers/fixture.js';
-import { ASKED_AGAIN, LEFT_BEHIND } from '../memory/short-jobs.js';
+import { until } from '../workers/fixture.js';
+import { ASKED_AGAIN, SHORT_REVIEW } from '../memory/short-jobs.js';
 import { captureReviewInput } from './clean-review.js';
-import { currentReview, reviewedCodePath } from './review-state.js';
+import { atReviewedHead } from './review-state.js';
 import { emptyReport } from '../workers/report.js';
-import { DEFAULT_CONFIG } from '../core/config.js';
+import { SMALL_CHANGE_LINES } from './review-size.js';
 
 afterEach(() => { vi.restoreAllMocks(); });
 const FOUND = { path: 'src/a.ts', line: 1, severity: 'must-fix', claim: 'standing blocker' };
@@ -30,6 +29,10 @@ const chain = (fixHead = reviewRef('fix-head')): void => {
   });
 };
 
+type Loop = Parameters<typeof createReview>[0];
+/** The review loop on `h`'s store and bus in `/r`, its verdicts saved: the rest is the case's own. */
+const loopOn = (h: Pick<ReturnType<typeof bootHarness>, 'store' | 'bus'>, more: Omit<Loop, 'store' | 'bus' | 'repo' | 'saved' | 'save'>): ReturnType<typeof createReview> =>
+  createReview({ store: h.store, bus: h.bus, repo: '/r', saved: 'on', save: () => Promise.resolve(), ...more });
 const documentationRead = (args: readonly string[]) => args[0] === 'diff' ? ok(args.includes('--name-only') ? 'README.md\0' : 'diff --git a/README.md b/README.md\n@@ -1 +1 @@\n-before\n+after\n') : undefined;
 
 describe('immutable review verdicts', () => {
@@ -45,8 +48,7 @@ describe('immutable review verdicts', () => {
       branch: 'resolution-ref', base: reviewRef('before-merge'), adapter: 'writer-cli', model: 'model-a',
     });
     const started: string[] = [];
-    const makeLoop = () => createReview({
-      store: h.store, bus: h.bus, repo: '/r', saved: 'on', save: () => Promise.resolve(),
+    const makeLoop = () => loopOn(h, {
       effort: () => 'high', reviewerFor: () => 'review-cli:model-b',
       start: (id) => { started.push(id); },
     });
@@ -133,7 +135,8 @@ describe('immutable review verdicts', () => {
   it.each(['decision', 'one-call', 'conclude'] as const)('reconsiders a changed head completed during a held %s', async (road) => {
     const h = bootHarness();
     let head = reviewRef('reviewed-head');
-    let effort: 'high' | 'low' = 'high';
+    // The change's size picks the road (`review-size.ts depthOf`): past the quick read's lines a session, within them one call.
+    let lines = SMALL_CHANGE_LINES + 1;
     let holdHead = false;
     const entered = Promise.withResolvers<undefined>();
     const release = Promise.withResolvers<undefined>();
@@ -148,21 +151,23 @@ describe('immutable review verdicts', () => {
       return release.promise.then(() => ok(`${road === 'decision' ? read : head}\n`));
     });
     vi.spyOn(branchDiff, 'diffRead').mockImplementation(() => Promise.resolve(ok({
-      text: '+new work', files: [], shown: 0, base: reviewRef('base'), head,
+      text: '+new work', files: [{ file: 'src/a.ts', added: lines, removed: 0 }], shown: 1, base: reviewRef('base'), head,
     })));
     const target = filedTask(h, 'resolve the merge conflicts', {
       branch: 'resolution-ref', base: reviewRef('base'), adapter: 'writer-cli', model: 'model-a',
     });
     const started: string[] = [];
-    // A decision, one call or a conclude by the reviewer's own model: the old way, said off: own calls are on by default since the owner's decision 1 (2026-11-16).
-    const loop = createReview({
-      store: h.store, bus: h.bus, repo: '/r', config: () => ({ ...DEFAULT_CONFIG, ownCalls: { '/r': 'off' } }), saved: 'on', save: () => Promise.resolve(),
-      effort: () => effort, reviewerFor: () => 'review-cli:model-b',
-      start: (id) => { started.push(id); },
-      rungs: () => [{ name: 'plan-session:model-b', ask: () => {
+    const loop = loopOn(h, {
+      reviewerFor: () => 'review-cli:model-b',
+      // The one call is a short reviewer job, held as its worker would hold it; the sessions are the case's own to end.
+      start: (id, line) => {
+        if (!line.includes(SHORT_REVIEW)) { started.push(id); return; }
         entered.resolve(undefined);
-        return release.promise.then(() => ok('{"findings":[]}'));
-      } }],
+        void release.promise.then(() => {
+          h.store.updateTask(id, { adapter: 'review-cli', model: 'model-b', report: JSON.stringify({ kind: 'report', summary: 'reviewed', notes: '{"findings":[]}' }) });
+          reportDone(h, id);
+        });
+      },
     });
     const clean = JSON.stringify(emptyReport({ summary: 'clean resolution', confidence: 0.9, findings: [] }));
     const complete = (): void => {
@@ -183,7 +188,7 @@ describe('immutable review verdicts', () => {
         reportDone(h, target);
       } else {
         head = reviewRef('intermediate-head');
-        effort = road === 'one-call' ? 'low' : 'high';
+        lines = road === 'one-call' ? 1 : SMALL_CHANGE_LINES + 1;
         reportDone(h, target);
         if (road === 'conclude') {
           await idle(loop, target);
@@ -194,7 +199,7 @@ describe('immutable review verdicts', () => {
       await entered.promise;
       expect(loop.reviewing(target)).toBe(true);
       head = reviewRef('latest-head');
-      effort = 'high';
+      lines = SMALL_CHANGE_LINES + 1;
       reportDone(h, target);
       reportDone(h, target);
       release.resolve(undefined);
@@ -213,12 +218,13 @@ describe('immutable review verdicts', () => {
   });
 
   it('refuses clearance without a saved immutable head', async () => {
-    expect(await currentReview('/r', { branch: 'task-ref', worktree: null }, undefined))
-      .toEqual(err('the review has no immutable input head; ask again for the current work'));
+    const stale = vi.fn(), publish = vi.fn();
+    await atReviewedHead('/r', { branch: 'task-ref', worktree: null }, { head: undefined, publish, stale });
+    expect([stale.mock.calls, publish.mock.calls]).toEqual([[['the review has no immutable input head; ask again for the current work']], []]);
   });
 
   it('replays original evidence but refuses to clear a branch that has moved on', async () => {
-    const r = reviewerHarness({ word: 'on', answer: '{"findings":[]}' });
+    const r = reviewerHarness({ answer: '{"findings":[]}' });
     const target = filedTask(r.h, 'change a', { branch: 'task-ref', base: reviewRef('base'), state: 'done', reviewFindings: JSON.stringify([FOUND]) });
     const of = taskIn(r.h.store, target);
     if (of === undefined) throw new Error('missing task');
@@ -230,7 +236,7 @@ describe('immutable review verdicts', () => {
     afterRestart(r.h.store, r.h.bus, '', undefined);
     const git = vi.spyOn(results, 'git').mockImplementation((_repo, args) => Promise.resolve(documentationRead(args) ?? ok(`${reviewRef('new-head')}\n`)));
     const ended = Promise.withResolvers<undefined>();
-    const loop = createReview({ ...r.job.session, repo: '/r', folder: '/r', config: r.job.config, saved: 'on', save: () => Promise.resolve(), reviewerFor: () => 'review-cli:model-b', settled: () => { ended.resolve(undefined); } });
+    const loop = createReview({ ...r.job.session, repo: '/r', saved: 'on', save: () => Promise.resolve(), reviewerFor: () => 'review-cli:model-b', settled: () => { ended.resolve(undefined); } });
     try {
       expect(loop.recover(target).ok).toBe(true);
       await ended.promise;
@@ -270,9 +276,8 @@ describe('immutable review verdicts', () => {
   });
 
   /** #2600 as the 17:41 restart left it: the re-check of fix F against task T's review, filed before v50 saved its
-   *  request, its reviewer cut at the fix commit it read. `newer` is a later fix of the chain that never finished;
-   *  `fail` a re-check that threw, or (a string) one that could not be made and said why, as #2600's vendor did. */
-  const legacyRecheck = (o: { readonly fail?: Error | string; readonly newer?: string } = {}) => {
+   *  request, its reviewer cut at the fix commit it read. `newer` is a later fix of the chain that never finished. */
+  const legacyRecheck = (o: { readonly newer?: string } = {}) => {
     const h = bootHarness();
     const target = filedTask(h, 'change a', { branch: 'task-ref', base: reviewRef('base'), state: 'done', reviewFindings: JSON.stringify([FOUND]), review: { state: 'reviewed', blocking: 1, other: 0, confidence: null, upTo: reviewRef('task-head') } });
     const fix = filedTask(h, 'fix what the review found', { branch: 'fix-ref', state: 'done', reviewOf: target });
@@ -280,67 +285,21 @@ describe('immutable review verdicts', () => {
     const job = filedTask(h, `Review prefix\n\nRe-check fix #${fix} of task #${target}: what it changed\n\nThis is a short reviewer job. Read only the supplied evidence.`, { mode: 'review', reviewOf: target, base: reviewRef('fix-read') });
     startedJob(h.store, job);
     chain(reviewRef('fix-read'));
-    const checked = vi.spyOn(recheck, 'recheckFix').mockImplementation((_repo, w) => o.fail instanceof Error ? Promise.reject(o.fail)
-      : Promise.resolve({ found: [FOUND], by: 'review-cli:model-b', why: o.fail ?? '', head: o.fail === undefined ? w.job?.inputState?.head ?? '' : '' }));
     const started: string[] = [];
-    const settled = Promise.withResolvers<undefined>();
-    const loop = createReview({ store: h.store, bus: h.bus, repo: '/r', start: (_id, line) => { started.push(line); }, reviewerFor: () => '', saved: 'on', save: () => Promise.resolve(), settled: (id) => { if (id === target) settled.resolve(undefined); } });
-    return { h, target, fix, job, checked, started, loop, settled: settled.promise };
+    const loop = loopOn(h, { start: (_id, line) => { started.push(line); }, reviewerFor: () => '' });
+    return { h, target, job, started, loop };
   };
 
-  it.each([{ newer: undefined }, { newer: 'failed' }, { newer: 'merged' }])('re-checks the fix a restart cut, at the commit its reviewer read, once (newer fix: $newer)', async ({ newer }) => {
-    const { h, target, fix, job, checked, started, loop } = legacyRecheck(newer === undefined ? {} : { newer });
+  // Wave 7: no model reads a fix again. The re-check a restart cut is asked of nobody: its round ends as a round does
+  // now (`round-check.ts`), and no review is filed in its place.
+  it.each([{ newer: undefined }, { newer: 'failed' }, { newer: 'merged' }])('ends the re-check a restart cut, asking no model, once (newer fix: $newer)', async ({ newer }) => {
+    const { h, target, job, started, loop } = legacyRecheck(newer === undefined ? {} : { newer });
     try {
       expect(afterRestart(h.store, h.bus, '', undefined).reread).toEqual([target]);
       expect(loop.recover(target).ok).toBe(true);
       expect(await until(() => taskIn(h.store, job)?.summary === ASKED_AGAIN, 10_000)).toBe(true);
-      expect(checked.mock.calls.map(([, w]) => [w.fix.id, w.of.id, w.job?.inputState?.head])).toEqual([[fix, target, reviewRef('fix-read')]]);
-      expect(started.filter((line) => line.startsWith('Review the change'))).toEqual([]);
+      expect(started).toEqual([]);
       expect(afterRestart(h.store, h.bus, '', undefined).reread).toEqual([]);
     } finally { loop.stop(); }
-  });
-
-  it.each([
-    { how: 'thrown', fail: new Error('vendor down'), said: () => 'short job recovery: vendor down' },
-    { how: 'said why', fail: 'vendor down', said: (fix: string) => `re-check of fix #${fix} could not settle it — vendor down` },
-  ])('says a failed re-ask on the task and leaves the job for the next daemon to ask: $how', async ({ fail, said }) => {
-    const { h, target, fix, job, loop, settled } = legacyRecheck({ fail });
-    try {
-      afterRestart(h.store, h.bus, '', undefined);
-      expect(loop.recover(target).ok).toBe(true);
-      await settled;
-      expect(h.seen.flatMap((e) => e.type === 'task.alert' && e.taskId === target ? [e.detail] : [])).toContain(said(fix));
-      expect(taskIn(h.store, job)?.summary).toBe(LEFT_BEHIND);
-      expect(afterRestart(h.store, h.bus, '', undefined).reread).toEqual([target]);
-    } finally { loop.stop(); }
-  });
-
-  it('keeps the original fix identity and refuses to take it when its target changed during the re-check', async () => {
-    const r = reviewerHarness({ word: 'on', answer: '{"findings":[]}' });
-    const target = filedTask(r.h, 'the task', { branch: 'task-ref' });
-    const fixed = filedTask(r.h, 'the fix', { branch: 'fix-ref', reviewOf: target });
-    const of = taskIn(r.h.store, target), fix = taskIn(r.h.store, fixed);
-    if (of === undefined || fix === undefined) throw new Error('missing task or fix');
-    vi.spyOn(results, 'git').mockImplementation((_repo, args) => Promise.resolve(ok(args[0] === 'rev-parse' ? `${args[1] === 'task-ref' ? reviewRef('new-target') : args[1] ?? ''}\n` : '+saved fix')));
-    const ask = vi.fn<Parameters<typeof recheck.recheckFix>[2]>(() => Promise.resolve(ok({ findings: [], by: 'review-cli:model-b' })));
-    const result = await recheck.recheckFix('/r', { of, fix, had: [FOUND], job: { ...r.job, of, fix, inputState: { head: reviewRef('fix-head'), targetHead: reviewRef('old-target') } } }, ask);
-    expect(ask.mock.calls).toHaveLength(1);
-    expect(ask.mock.calls[0]?.[0]).toMatchObject({ diff: '+saved fix', inputState: { head: reviewRef('fix-head'), targetHead: reviewRef('old-target') } });
-    expect(result).toEqual({ found: [FOUND], by: 'review-cli:model-b', why: 'the branch changed after this review was requested; its answer cannot clear the newer work', head: '' });
-  });
-});
-
-// Decision 27 (2026-11-16): the clean check is aimed at the changed code. `head-guard.test.ts` sorted before
-// `head-guard.ts`, and h-375's check writer was shown the worker's test alone.
-describe('the code a clean check is aimed at', () => {
-  it.each([
-    { change: { 'src/guard.test.ts': 'it("ran")\n', 'src/guard.ts': 'export const guard = 1;\n' }, path: 'src/guard.ts' },
-    { change: { 'src/guard.test.ts': 'it("ran")\n' }, path: 'src/guard.test.ts' },
-    { change: { 'NOTES.md': 'prose\n' }, path: undefined },
-  ])('checks $path: the changed code before its test, a test-only change still, prose never', async ({ change, path }) => {
-    const repo = await fixtureRepo({ 'README.md': 'hello\n' }, 'base');
-    const base = headSha(repo);
-    await commitFiles(repo, change, 'change');
-    expect(await reviewedCodePath(repo, base, headSha(repo))).toEqual(ok(path));
   });
 });

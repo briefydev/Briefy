@@ -8,9 +8,9 @@ import type { Asked } from '../daemon-fixture.js';
 import type { Note } from '../journey.js';
 import { count, DONE, KEY, LINE, PLAN_LINES, screen, type, until, type Stand } from './stand.js';
 
-/** The first task line, and the goal-shaped one. Typed with the composer's `delegate:` prefix — the `+` dialog
- *  spelled out — so neither reaches a model: since fix 2 a bare line is the front's model's to read, and this
- *  journey runs on CI with no login (2026-09-16). The second is a sequence (`core/goal.ts isGoal`). */
+/** The first task line, typed with the composer's `delegate:` prefix — the `+` dialog spelled out — so it reaches no
+ *  model: since fix 2 a bare line is the front's model's to read, and this journey runs on CI with no login
+ *  (2026-09-16). The goal's line is the chat's to split (wave 7): the stand files its two pieces (`Stand.fileGoal`). */
 const GOAL = `${PLAN_LINES[0]}, then ${PLAN_LINES[1]}`;
 const typedAsTask = (line: string): string => `delegate: ${line}`;
 
@@ -77,10 +77,10 @@ export const reported = async (st: Stand, note: Note<'report'>): Promise<boolean
   return ended;
 };
 
-/** The goal-shaped line, typed and sent. */
-export const sendGoal = async (st: Stand): Promise<void> => {
-  await type(st, typedAsTask(GOAL));
-  await type(st, KEY.enter);
+/** The goal's two pieces, filed as the chat's `delegate` files them. */
+export const sendGoal = (st: Stand): Promise<void> => {
+  st.fileGoal(GOAL);
+  return Promise.resolve();
 };
 
 /** The goal's approval, waited for on the wire: `heard`, and `whole` where it carries the plan's tasks. */

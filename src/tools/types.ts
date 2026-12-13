@@ -4,6 +4,7 @@ import type { RequestIdentity } from '../memory/invocation-usage.js';
 import type { z } from 'zod';
 import type { JoinTask } from '../harness/goal-stack.js';
 import type { Mode } from '../core/intent.js';
+import type { Plan } from '../core/goal.js';
 import type { Meter } from '../core/meter.js';
 import type { HeldHere } from '../harness/held-work.js';
 import type { Said } from '../harness/delegated.js';
@@ -23,7 +24,6 @@ import type { Effort } from '../harness/effort.js';
 import type { effortSetter } from '../harness/effort-dial.js';
 import type { TestsMode } from '../harness/tests-mode.js';
 import type { SuggestMode } from '../harness/suggest-mode.js';
-import type { OwnCallsWord } from '../core/config.js';
 import type { Profile } from '../harness/modes.js';
 import type { ShadowStatus } from '../harness/shadow.js';
 import type { EventBus, TurnKind } from '../core/events.js';
@@ -69,9 +69,9 @@ export type TaskControls = Pick<Assign, 'pin' | 'pins' | 'roles'> & Pick<Review,
   /** A line begun in this repo's composer (task row 128): its spares warmed now, so a task the line files starts on an
    *  agent already up — and a daemon nobody is typing to holds none. */
   readonly warm: () => void;
-  /** A line that is more than one task: planned off the hot path, carded, then run in dependency order (A1). `owner`:
-   *  the owner's own words that made it (task row 102) — absent where the line itself is theirs (`/plan`, a phone). */
-  readonly plan: (line: string, owner?: string, parent?: RequestIdentity) => Result<{ readonly goalId: string; readonly ack: string }, string>;
+  /** The pieces the chat listed for a line of several, as linked tasks on one goal: carded, then run in dependency order
+   *  (A1). `owner`: the owner's own words that made it (task row 102). */
+  readonly plan: (line: string, plan: Plan, owner?: string, parent?: RequestIdentity) => Result<{ readonly goalId: string; readonly ack: string }, string>;
   /** One more task on a goal not merged yet: from its branch, landing back on it (`goal-stack.ts`). */
   readonly join: JoinTask;
   /** `/recheck gN` and `goal.recheck` (S151/S178): a failed goal's own checks again, nothing new filed (`goal-stack.ts`). */
@@ -181,11 +181,6 @@ export type TaskControls = Pick<Assign, 'pin' | 'pins' | 'roles'> & Pick<Review,
   /** The `/suggest` word (task row 96): read live, kept in the config. */
   readonly suggestMode: () => SuggestMode;
   readonly setSuggestMode: (m: SuggestMode) => Promise<void>;
-  /** Briefy's own calls in workers, here (`/own-calls`): read through the one reader off the live config, and kept by
-   *  folder only on the owner's word. On uses code rules for permissions, unanswered worker questions,
-   *  failed-check recourse and review depth without a model call; unsettled permissions ask or park. */
-  readonly ownCalls: () => boolean;
-  readonly setOwnCalls: (said: OwnCallsWord) => Promise<void>;
   /** The Shift+Tab dial for new tasks. */
   readonly profile: () => Profile;
   readonly setProfile: (p: Profile) => void;
@@ -261,8 +256,7 @@ export type ToolContext = {
   readonly zoom: Zoom;
   /** The same call on the cheapest model that can answer (the ladder's first rung): a verdict, not a plan. */
   readonly cheap: Once;
-  /** A goal's own doors (`harness/goal-doors.ts`): the planner's turn on a session whose prefix is the user's rules
-   *  alone, and the word that a goal has started so its sessions boot while the page loads. Absent: `sealed`. */
+  /** A goal's own doors: the planner's turn, and the word that a goal has started. Absent: `sealed`. */
   readonly goal?: { readonly plan: Once; readonly warm: () => void };
 };
 
@@ -276,11 +270,9 @@ export type ToolDef<S extends z.ZodRawShape, O> = {
    *  Absent, `permission` stands for every call. */
   readonly permissionOf?: (input: z.output<z.ZodObject<S>>, place?: Pick<ToolContext, 'cwd'>) => Permission | Promise<Permission>;
   readonly cost: Cost;
-  /** Records turn extras without asking the model to read a result or continue. */
-  readonly recordOnly?: boolean;
-  /** **Its input is words for a reader** — a brief for a worker, a question for the owner, a note for memory, the
-   *  turn's bookkeeping: the call touches nothing those words name, so no rule reads them (decision 11;
-   *  `workers/describe.ts saysOnly`, which a test holds to this). A tool that only records is one. */
+  /** **Its input is words for a reader** — a brief for a worker, a question for the owner, a note for memory: the
+   *  call touches nothing those words name, so no rule reads them (decision 11; `workers/describe.ts saysOnly`, which
+   *  a test holds to this). */
   readonly message?: boolean;
   /** **The card's sentence for this call**, in words (the owner's run, 2026-09-26: the publish card read
    *  `act {"verb":"publish","id":"","text":"admin-dashboard-3"}`). Absent, the tool's name and its input. */
@@ -310,8 +302,6 @@ export type Tool = {
   readonly shape: z.ZodRawShape;
   readonly permission: Permission;
   readonly cost: Cost;
-  /** A final batch consisting only of these calls needs no model continuation. */
-  readonly recordOnly?: boolean;
   /** Its input is words for a reader, never read by a rule (`ToolDef.message`). */
   readonly message: boolean;
   /** What this call needs: the input read, or `permission` where the tool is one thing for every call. An input
@@ -364,8 +354,7 @@ export const defineTool = <S extends z.ZodRawShape, O>(def: ToolDef<S, O>): Tool
     return parsed?.success === true && def.permissionOf !== undefined ? def.permissionOf(parsed.data, place) : def.permission;
   },
   cost: def.cost,
-  recordOnly: def.recordOnly ?? false,
-  message: def.message ?? def.recordOnly ?? false,
+  message: def.message ?? false,
   askedOf: (raw, place) => {
     const parsed = def.asked === undefined ? null : def.schema.safeParse(raw);
     return parsed?.success === true && def.asked !== undefined ? def.asked(parsed.data, place) : calledAs(def.name, raw);

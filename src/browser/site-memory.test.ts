@@ -3,7 +3,6 @@
 // every host shares a `com`.
 import { describe, expect, it, vi } from 'vitest';
 import { createBus } from '../core/events.js';
-import { ok } from '../core/result.js';
 import { createCurator } from '../memory/curator.js';
 import { seedStore } from '../memory/fixture.js';
 import { createBrowsers } from '../workers/browsers.js';
@@ -38,10 +37,9 @@ describe('site memory', () => {
         if (!scoped.ok) throw scoped.error;
       }
       const seed = storeSeed(store, REPO, 0);
-      const once = vi.fn(() => Promise.resolve(ok('unused')));
       const browsers = createBrowsers({
         taskOf: () => ({ brief: 'Inspect app.example.com', mode: 'browse' }), lifts: () => [], shotsFor: () => '',
-        seed: { ...seed, once, cheap: once, zoom: null, profile: () => 'full-auto', sites: null, workflows: null, log: () => undefined },
+        seed: { ...seed, profile: () => 'full-auto', sites: null, workflows: null, log: () => undefined },
       });
       for (const taskId of ['other', 'alone', 'foreign', 'missing', 'own']) {
         browsers.accessFor(() => taskId, { onPermission: () => Promise.resolve('allow'), onAsk: () => Promise.resolve('') }).goals();

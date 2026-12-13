@@ -40,7 +40,7 @@ export const runReturned = (store: Store, id: string): void => { returned.set(st
 /** A job its restart kept for its caller to await: untaken, and not one whose run returned here. */
 export const kept = (store: Store, r: TaskRow): boolean => untaken(r) && returned.get(store)?.has(r.id) !== true;
 
-type ReviewInput = { readonly of?: TaskRow; readonly fix?: TaskRow; readonly from?: string; readonly against?: string; readonly inputState?: JobInput };
+type ReviewInput = { readonly of?: TaskRow; readonly from?: string; readonly against?: string; readonly inputState?: JobInput };
 type RecheckRequest = { readonly operation: 'recheck'; readonly jobId: string; readonly targetId: string; readonly fixId: string; readonly inputState: JobInput };
 type DetachedReview = { readonly operation: 'review'; readonly jobId: string };
 export type RecoveryRequest = string | RecheckRequest | DetachedReview;
@@ -71,7 +71,7 @@ const evidenceOf = (brief: string): string => {
   return brief.slice(start + marker.length).split('\n\nThis is a short reviewer job.')[0]?.split('\n\nThe files it touches, whole:')[0] ?? '';
 };
 
-const fixOf = (o: ReviewInput): TaskRow | undefined => o.fix ?? (o.of?.mode === 'implement' && o.of.reviewOf !== null ? o.of : undefined);
+const fixOf = (o: ReviewInput): TaskRow | undefined => (o.of?.mode === 'implement' && o.of.reviewOf !== null ? o.of : undefined);
 const sourceState = (source: TaskRow | undefined): JobInput => ({
   ...(source?.branch === undefined || source.branch === null ? {} : { branch: source.branch }),
   ...(source?.base === undefined || source.base === null ? {} : { base: source.base }),
@@ -82,8 +82,7 @@ const inputOf = (source: TaskRow | undefined, o: ReviewInput): JobInput => ({
   ...(o.against === undefined ? {} : { against: o.against }),
   ...o.inputState,
 });
-const targetOf = (o: ReviewInput, fix: TaskRow | undefined): string | null =>
-  o.fix === undefined ? fix?.reviewOf ?? o.of?.id ?? null : o.of?.id ?? null;
+const targetOf = (o: ReviewInput, fix: TaskRow | undefined): string | null => fix?.reviewOf ?? o.of?.id ?? null;
 
 export const reviewRequest = (brief: string, o: ReviewInput): ShortJobRequest => {
   const fix = fixOf(o);
@@ -97,11 +96,11 @@ export const reviewRequest = (brief: string, o: ReviewInput): ShortJobRequest =>
 };
 
 /** **A re-check filed before v50 saved its request** (#2600, 2026-10-28 17:41): only its brief names the fix and the task,
- *  as `recheck.ts recheckLineOf` wrote it, and its `base` is the fix commit its reviewer's checkout was cut at. */
-export const legacyRecheck = (row: TaskRow): { readonly fixId: string; readonly targetId: string; readonly head: string } | null => {
+ *  as an earlier version wrote it. */
+export const legacyRecheck = (row: TaskRow): { readonly fixId: string; readonly targetId: string } | null => {
   const named = row.shortRequest === undefined ? /^Re-check fix #(\d+) of task #(\d+):/mu.exec(row.brief) : null;
   const [, fixId, targetId] = named ?? [];
-  return fixId === undefined || targetId === undefined ? null : { fixId, targetId, head: row.base ?? '' };
+  return fixId === undefined || targetId === undefined ? null : { fixId, targetId };
 };
 
 export const recoveryOf = (row: TaskRow): RecoveryRequest | null => {

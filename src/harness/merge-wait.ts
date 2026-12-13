@@ -15,7 +15,7 @@ import { FIX_MARKER } from './integrate.js';
 import { LAND_MARKER } from './land-fix.js';
 import { clip, DONE_STATES, idsOf, TERMINAL } from './landing.js';
 import { outOfCrew } from './crew.js';
-import { findingsOf, paneOf, reviewFinished, runningReview } from './findings.js';
+import { paneOf, reviewFinished, runningReview } from './findings.js';
 import { fixesWhat, clearedBy, clearNewestAt } from './fix-line.js';
 import { fixesOf } from './review.js';
 import { readAtHead } from './proof-conflict.js';
@@ -130,8 +130,8 @@ export const retryOver = async (cwd: string, store: Store, row: TaskRow, e: { re
 
 /** What the fixes against `of` say about merging `row` — null where none holds it back. One still on its way does. So
  *  does a later round, done, where the row is an earlier round of the same task's fixes: a still-stands fix is cut from
- *  the fix before it, so it lands both, and the row alone lands what its re-check found wanting. A done fix of the row's
- *  own is no news: a clean re-check has already moved the row's branch to it (`recheck.ts takeFix`). */
+ *  the fix before it, so it lands both, and the row alone lands what its round left. A done fix of the row's
+ *  own is no news: the round's end has already moved the row's branch to it (`round-check.ts takeFix`). */
 const fixesSay = (row: { readonly id: string; readonly label: string }, of: TaskRow, fixes: readonly TaskRow[], what: string): string | null => {
   const mine = of.id === row.id;
   const round = fixes.some((f) => f.id === row.id);
@@ -192,23 +192,18 @@ export type CarriedReview = { readonly id: string; readonly label: string; reado
 type CarriedReads = {
   readonly head: (branch: string) => Promise<Result<string, string>>;
   readonly lands: Lands;
-  readonly clean: (row: TaskRow, claimed: boolean) => Promise<string | null>;
 };
-const carriedUnread = (store: Store, row: TaskRow, at: { readonly staleClearance: boolean }): boolean | undefined => {
-  if (at.staleClearance || row.review?.state === 'failed') return true;
-  if (blockingIn(findingsOf(store, row.id)).length > 0) return false;
-  return undefined;
-};
+const carriedUnread = (row: TaskRow, at: { readonly staleClearance: boolean }): boolean => at.staleClearance || row.review?.state === 'failed';
 /** Read the newest exact-tip clearance before deciding which historical findings still hold delivery. */
 export const carriedReviewHolds = async (store: Store, row: { readonly id: string; readonly label: string }, reads: CarriedReads): Promise<readonly CarriedReview[]> => {
   const all = taskRows(store), holds: CarriedReview[] = [];
   for (const carried of [...all.filter((task) => task.id === row.id), ...carriedBy(store, row.id)]) {
     const newest = clearedBy(all, carried);
     // Keep the old review rows as history; only a current exact-tip fix settles their delivery hold.
-    if (newest !== undefined && await clearNewestAt(newest, reads) && await reads.clean(newest, true) === null) continue;
+    if (newest !== undefined && await clearNewestAt(newest, reads)) continue;
     // Rejected clearance keeps older findings standing, even where their fix commits are carried.
     const findings = await standingAt(store, carried.id, { lands: reads.lands, staleClearance: newest !== undefined });
-    const unread = carriedUnread(store, carried, { staleClearance: newest !== undefined }) ?? await reads.clean(carried, false) !== null;
+    const unread = carriedUnread(carried, { staleClearance: newest !== undefined });
     holds.push({ id: carried.id, label: carried.id === row.id ? row.label : `task #${carried.id} (carried by ${row.label})`, reads: unread ? `/review ${carried.id} again buys another` : `/review ${carried.id} reads them`, findings, unread });
   }
   return holds;

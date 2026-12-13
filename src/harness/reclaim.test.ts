@@ -514,7 +514,7 @@ describe('a task’s checkout is given back the moment it ends', () => {
       yield toolEvent('Write', { file_path: 'WORK.md' });
       yield { type: 'output', output: emptyReport({ summary: 'wrote WORK.md', changes: [{ path: 'WORK.md', kind: 'added', note: '' }] }) };
     });
-    const b = await bootPlanned(repo, [worker], { tasks: [] });
+    const b = await bootPlanned(repo, [worker]);
     if (b.runner === null) throw new Error('this boot has no runner');
     await b.runner.run('1', 'write WORK.md', 'implement');
     // The run ended: its checkout is gone, its row points at none, and its branch holds the work.
@@ -770,8 +770,8 @@ describe('a checkout holding work nobody committed is never reclaimed (R20 pass 
     });
 
   it('keeps a killed goal’s task checkout and its uncommitted file past the wait, and counts it', async () => {
-    const b = await bootPlanned(await tempRepo(), [leavesWork()], { tasks: [{ line: 'write the file', mode: 'implement', depends_on: [] }] });
-    const goalId = approvedGoal(b, 'write the file');
+    const b = await bootPlanned(await tempRepo(), [leavesWork()]);
+    const goalId = approvedGoal(b, 'write the file', { tasks: [{ line: 'write the file', mode: 'implement', depends_on: [] }] });
     const task = (): ReturnType<typeof board> => {
       const rows = b.store.tasks();
       return rows.ok ? rows.value.find((r) => r.goalId === goalId) : undefined;

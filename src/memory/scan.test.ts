@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest';
 import { bootHarness } from '../harness/fixture.js';
 import { fixtureRepo } from '../workers/fixture.js';
 import { refreshCard } from './scan.js';
-import { toolsOf } from './scan-facts.js';
 
 describe('project card scan', () => {
   it('writes facts about this repo and replaces them on the next scan', async () => {
@@ -30,17 +29,5 @@ describe('project card scan', () => {
     await refreshCard(deps, dir, dir);
     const forgotten = deps.seen.flatMap((e) => (e.type === 'memory.forgotten' ? [e] : []));
     expect(forgotten.map((e) => [e.text, e.quiet])).toEqual([['files by type: md 1', true]]);
-  });
-
-  // Row 52, item 5: the tools a lesson may be about are read back off the facts the scan wrote, in its own words.
-  it('reads back the tools its facts record: dependencies, dev tooling, npm and what each script runs', async () => {
-    const deps = bootHarness();
-    const many = Object.fromEntries(['react', 'vite', 'a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8', 'a9', 'a10', 'a11'].map((d) => [d, '1']));
-    const pkg = { name: 'shop', scripts: { test: 'vitest run', build: 'tsc -b && vite build' }, dependencies: many, devDependencies: { '@testing-library/react': '1', jsdom: '1' } };
-    const dir = await fixtureRepo({ 'package.json': JSON.stringify(pkg) }, 'init');
-    await refreshCard(deps, dir, dir);
-    const rows = deps.store.byKind('project');
-    const tools = toolsOf(rows.ok ? rows.value.map((m) => m.text) : []);
-    expect([...tools].sort()).toEqual(['@testing-library/react', 'a1', 'a10', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8', 'a9', 'jsdom', 'npm', 'react', 'tsc', 'vite', 'vitest']);
   });
 });

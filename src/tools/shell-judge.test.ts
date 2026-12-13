@@ -33,7 +33,7 @@ const ABORT = "/opt/homebrew/bin/soffice: line 2:  6622 Abort trap: 6 '/Applicat
 const folders: string[] = [];
 
 type Day = { readonly dir: string; readonly cards: string[]; readonly judged: string[]; readonly runs: string[]; readonly events: Stamped[]; readonly call: (command: string, background?: boolean) => Promise<Result<unknown, string>> };
-type DayOf = { readonly dial?: Profile; readonly said?: Result<string, string>; readonly turn?: Partial<ToolContext>; readonly ownCalls?: true; readonly looked?: string; readonly real?: true; readonly onDesk?: (dir: string) => void; readonly files?: Readonly<Record<string, string>> };
+type DayOf = { readonly dial?: Profile; readonly said?: Result<string, string>; readonly turn?: Partial<ToolContext>; readonly scriptedCli?: true; readonly looked?: string; readonly real?: true; readonly onDesk?: (dir: string) => void; readonly files?: Readonly<Record<string, string>> };
 
 /** One typed turn at `dial`, the judge answering `said` (or failing). Scripted, the look is turned away as run 4's soffice
  *  was (`looked`), and the desk jail's run (`desk:` in `runs`) and a free run answer `done`; `real` runs them all. */
@@ -54,10 +54,11 @@ const day = async (o: DayOf = {}): Promise<Day> => {
     vi.spyOn(runner, 'runShell').mockImplementation((_cwd, command) => { runs.push(`free:${command}`); return Promise.resolve({ command, ok: true, output: 'done' }); });
     vi.spyOn(runner, 'startShell').mockImplementation((_cwd, command, jail) => { runs.push(`${jail === undefined ? 'free' : 'desk'}:${command}`); return Promise.resolve(ok(7)); });
   }
+  // The person's CLI is the judge, shown its policy and then the question; a case that scripts that CLI keeps its own.
+  if (o.scriptedCli !== true) vi.spyOn(cli, 'cliJudge').mockReturnValue({ ask: ({ system, prompt }) => { judged.push(`${system}\n\n${prompt}`); return Promise.resolve(o.said ?? ok('ordinary')); }, spent: () => null });
   const ctx: ToolContext = {
     ...base, turnLine: 'convert report.docx to pdf, then play talk.mp4 from 14 seconds',
-    tasks: { ...base.tasks, ownCalls: () => o.ownCalls ?? false, profile: () => o.dial ?? 'auto-edits', shadow: () => ({ state: 'live', line: '', mayConfirm: false }) },
-    sealed: (prompt) => { judged.push(prompt); return Promise.resolve(o.said ?? ok('ordinary')); },
+    tasks: { ...base.tasks, profile: () => o.dial ?? 'auto-edits', shadow: () => ({ state: 'live', line: '', mayConfirm: false }) },
     ask: (text) => { cards.push(text); return Promise.resolve('n'); },
     ...o.turn,
   };
@@ -83,7 +84,7 @@ describe('the judge before the chat’s shell card', () => {
     for (const command of [SOFFICE, FFPLAY, QUICKTIME(d.dir)]) { const r = await d.call(command); said.push(r.ok ? String(r.value) : r.error); }
     expect([d.cards.length, d.judged.length, d.runs]).toEqual([0, 2, [`desk:${SOFFICE}`, `free:${FFPLAY}`, `free:${QUICKTIME(d.dir)}`]]);
     expect(said.map((s) => s.split('\n')[0])).toEqual([JUDGED_DESK, 'done', JUDGED_FREE]);
-    expect(judgedOf(d)).toEqual([[SOFFICE, 'sealed', 'ordinary', true], [QUICKTIME(d.dir), 'sealed', 'ordinary', true]]);
+    expect(judgedOf(d)).toEqual([[SOFFICE, 'cli', 'ordinary', true], [QUICKTIME(d.dir), 'cli', 'ordinary', true]]);
     expect(questionIn(d.judged[0] ?? '')).toMatchObject({ untrusted: true, personTyped: 'convert report.docx to pdf, then play talk.mp4 from 14 seconds', command: SOFFICE, whyBriefyWouldAsk: REASONS.refused });
     expect(d.judged[0]).not.toContain('Abort trap');
   });
@@ -145,14 +146,14 @@ describe('the judge before the chat’s shell card', () => {
     expect([d.cards.length, d.judged.length]).toEqual([1, 1]);
   });
 
-  it('asks the person’s own CLI while own calls are on: ordinary is no card; sensitive, garbage or a kill is the card', async () => {
+  it('asks the person’s own CLI: ordinary is no card; sensitive, garbage or a kill is the card', async () => {
     const real = cli.cliJudge;
     const out = (verdict: string): cli.Printed => ({ code: 0, err: '', out: JSON.stringify({ structured_output: { verdict }, duration_ms: 2933, usage: { input_tokens: 2, output_tokens: 280 } }) });
     const answers: readonly (readonly [cli.Printed, number])[] = [[out('ordinary'), 0], [out('sensitive'), 1], [{ code: 0, err: '', out: 'sure, go ahead' }, 1], [{ code: null, err: 'killed', out: '' }, 1]];
     for (const [answer, cards] of answers) {
       const asked: string[] = [];
       vi.spyOn(cli, 'cliJudge').mockImplementation(() => real({ find: () => Promise.resolve('/bin/cli'), version: () => Promise.resolve(ok('2.1.332')), print: (_bin, args, stdin) => { asked.push(args[args.indexOf('--system-prompt') + 1] ?? '', stdin); return Promise.resolve(answer); } }));
-      const d = await day({ ownCalls: true });
+      const d = await day({ scriptedCli: true });
       await d.call(SOFFICE);
       expect([d.cards.length, d.judged.length, d.runs.length], answer.out).toEqual([cards, 0, 1 - cards]);
       expect(d.events.flatMap((e) => (e.type === 'chat.judged' ? [[e.door, e.spent?.output ?? null]] : [])), answer.out).toEqual([['cli', answer.out.startsWith('{') ? 280 : null]]);

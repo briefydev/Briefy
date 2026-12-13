@@ -4,9 +4,8 @@ import { existsSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createBus } from '../core/events.js';
-import { ownCallsInWorkers, type OwnCallsWord } from '../core/config.js';
 import { briefLine, compileIntent, type Mode } from '../core/intent.js';
-import { createFlows } from '../drive/flows.js';
+import { seedOn } from './browser-fixture.js';
 import { machineGate } from '../harness/gate-fixture.js';
 import { fakeSession, servePage, tempDir } from './fixture.js';
 import { browserInstalled, installerOf, openBrowserSession } from './browser.js';
@@ -20,7 +19,7 @@ import { runBrowserTool } from './browser-tool.js';
 import { NO_CLOCK } from '../drive/clock.js';
 import { browseChecksOn, browsersOn } from '../harness/browsers.js';
 import type { Effort } from '../harness/effort.js';
-import { bootHarness, savedConfig } from '../harness/fixture.js';
+import { bootHarness } from '../harness/fixture.js';
 import * as pageLooking from '../harness/page-look.js';
 import { answerAsk } from './browser-asks.js';
 import { landed, screenshotOf } from '../browser/read.js';
@@ -33,7 +32,7 @@ const installedBrowser = { lifts: () => [], shotsFor: () => '', installed: () =>
 const ALLOWS = { onPermission: () => Promise.resolve('allow' as const), onAsk: () => Promise.resolve('') };
 /** The daemon's own browsers over a fresh harness, at one effort. */
 const hostedAt = (h: ReturnType<typeof bootHarness>, effort: Effort): ReturnType<typeof browsersOn> =>
-  browsersOn({ ...h, config: savedConfig({}).config, once: () => Promise.resolve(err('no model')), rungs: () => [], effort: () => effort }, () => 'auto-edits');
+  browsersOn({ ...h, effort: () => effort }, () => 'auto-edits');
 
 // The mode is the filer's word: no opening words move a writer to reading, and a task filed to investigate keeps its page.
 it('hands no page at low effort to an implement task, whatever its opening words, and keeps one for a filed investigation', () => {
@@ -86,8 +85,7 @@ describe('the hosts a task may reach from its page', () => {
 });
 
 describe('one browser per task, held by the pool', () => {
-  it('binds a PR card only with the switch on, keeps its scope and revokes its tools and pending decisions on release', async () => {
-    let own = false;
+  it('binds a PR card, keeps its scope and revokes its tools and pending decisions on release', async () => {
     const { session, closed } = fakeSession();
     const open = vi.fn((options: Parameters<typeof openBrowserSession>[0]) => {
       expect(options.allow('review.example')).toBe(true);
@@ -95,17 +93,13 @@ describe('one browser per task, held by the pool', () => {
       expect(options.allow('unasked.example')).toBe(false);
       return Promise.resolve(ok(session));
     });
-    const supporting = vi.fn(() => Promise.resolve(ok('legacy')));
     const browsers = createBrowsers({
       ...installedBrowser, open,
       taskOf: (id) => id === '7' ? { brief: 'a real task', mode: 'implement' } : null,
-      seed: { once: supporting, cheap: supporting, zoom: null, ownCalls: () => own, profile: () => 'manual', memory: () => [], flows: createFlows(), looks: null, sites: null, workflows: null, spent: () => 0, log: () => undefined },
+      seed: seedOn(),
     });
     const access = browsers.accessFor(() => 'pr-7', { onPermission: () => Promise.resolve('allow'), onAsk: () => Promise.resolve('') });
     try {
-      expect(browsers.bind?.('pr-7', 'inspect https://review.example')).toEqual(err('cannot bind a PR film without own calls in workers on'));
-      expect(await access.session()).toBeNull();
-      own = true;
       expect(browsers.bind?.('7', 'replace the task')).toEqual(err('this card already holds browser work; no second film ran'));
       expect(browsers.bind?.('pr-7', 'inspect https://review.example')).toEqual(ok(undefined));
       expect(browsers.bind?.('pr-7', 'replace the PR')).toEqual(err('this card already holds browser work; no second film ran'));
@@ -122,7 +116,6 @@ describe('one browser per task, held by the pool', () => {
       expect(await access.session()).toBeNull();
       expect(closed).toEqual(['x']);
       expect(open).toHaveBeenCalledTimes(1);
-      expect(supporting).toHaveBeenCalledTimes(0);
       expect(browsers.bind?.('pr-8', 'another PR')).toEqual(ok(undefined));
       await browsers.closeAll();
       expect(browsers.accessFor(() => 'pr-8', { onPermission: () => Promise.resolve('allow'), onAsk: () => Promise.resolve('') }).worker?.()).toBeNull();
@@ -132,10 +125,9 @@ describe('one browser per task, held by the pool', () => {
   it('routes paired screenshots by the worker’s current task and releases paired-only pages with its lease', async () => {
     const capture = vi.fn(() => Promise.resolve(ok({ mediaType: 'image/jpeg' as const, data: 'cGFnZQ==' })));
     const open = vi.fn(() => Promise.resolve(ok(fakeSession().session)));
-    const once = vi.fn(() => Promise.resolve(ok('unused')));
     const browsers = createBrowsers({
       ...installedBrowser, open, taskOf: () => ({ brief: 'inspect the page', mode: 'browse' }),
-      seed: { once, cheap: once, zoom: null, ownCalls: () => true, profile: () => 'full-auto', memory: () => [], flows: createFlows(), looks: null, sites: null, workflows: null, spent: () => 0, log: () => undefined },
+      seed: seedOn('full-auto'),
     });
     let taskId: string | null = 'paired';
     const access = browsers.accessFor(() => taskId, { onPermission: () => Promise.resolve('allow'), onAsk: () => Promise.resolve('') });
@@ -149,14 +141,11 @@ describe('one browser per task, held by the pool', () => {
       expect((await runBrowserTool(access, shot)).content).toEqual([{ type: 'text', text: 'this worker holds no task with a paired browser' }]);
       expect(capture).toHaveBeenCalledTimes(1);
       expect(open).toHaveBeenCalledTimes(0);
-      expect(once).toHaveBeenCalledTimes(0);
     } finally { await browsers.closeAll(); }
     expect((await screenshotOf('task paired')).ok).toBe(false);
   });
 
-  it('wires the live switch to the task’s own planner and validator continuations, retaining the off calls', async () => {
-    let own = false;
-    const supporting = vi.fn(() => Promise.resolve(ok('legacy')));
+  it('wires the task’s own planner and validator continuations', async () => {
     const factory = vi.spyOn(browserGoals, 'goalsFor').mockImplementation((seed) => {
       const doGoal = async (): ReturnType<browserGoals.Goals['do']> => {
         const plan = await seed.once('plan the page', 1);
@@ -168,26 +157,17 @@ describe('one browser per task, held by the pool', () => {
     const browsers = createBrowsers({
       ...installedBrowser,
       taskOf: () => ({ brief: 'inspect https://app.example', mode: 'browse' }),
-      seed: { once: supporting, cheap: supporting, zoom: null, ownCalls: () => own, profile: () => 'full-auto', memory: () => [], flows: createFlows(), looks: null, sites: null, workflows: null, spent: () => 0, log: () => undefined },
+      seed: seedOn('full-auto'),
     });
     try {
       const access = browsers.accessFor(() => '7', { onPermission: () => Promise.resolve('allow'), onAsk: () => Promise.resolve('') });
       const tool = GOAL_SPECS.find((g) => g.name === 'browser_do');
-      expect(await tool?.run(access, { goal: 'inspect' })).toBe('legacy');
-      expect(supporting).toHaveBeenCalledTimes(2);
-      own = true;
       expect(await tool?.run(access, { goal: 'inspect' })).toContain('plan the page');
-      // A folder setting changed while the worker was reading the first request must not strand its drive.
-      own = false;
       const pending = await answerAsk(access, { hands: 'browser', kind: 'act', text: '{"action":"pending"}' });
       expect(pending).toContain('plan the page');
       const checking = await answerAsk(access, { hands: 'browser', kind: 'act', text: '{"action":"answer","decision":"1","text":"plan"}' });
       expect(checking).toContain('check the page');
       expect((await runBrowserTool(access, { action: 'answer', decision: '2', text: 'checked by this worker' })).content).toEqual([{ type: 'text', text: 'checked by this worker' }]);
-      expect(supporting).toHaveBeenCalledTimes(2);
-      expect(await answerAsk(access, { hands: 'browser', kind: 'act', text: '{"action":"open","url":"https://app.example"}' })).toContain('browser act needs own calls in workers on');
-      expect(await tool?.run(access, { goal: 'inspect' })).toBe('legacy');
-      expect(supporting).toHaveBeenCalledTimes(4);
       // A page task: there is a page to look at (`browsers.ts looksAt`), and the look itself is stood in below.
       vi.spyOn(pageLooking, 'pageToLook').mockReturnValue(true);
       const looking = vi.spyOn(pageLooking, 'pageLook').mockImplementation(async (p) => {
@@ -207,12 +187,7 @@ describe('one browser per task, held by the pool', () => {
         });
         const withoutTurn = { taskId: '7', port: 0, brief: 'inspect', cwd: '.', mode: 'implement' as const };
         const request = { ...withoutTurn, drive: ok(turn) };
-        expect(await checks(request)).toEqual([{ name: 'page', ok: true, evidence: 'legacy' }]);
-        expect(supporting).toHaveBeenCalledTimes(6);
-        expect(turn).toHaveBeenCalledTimes(0);
-        own = true;
         expect(await checks(request)).toEqual([{ name: 'page', ok: true, evidence: 'checked by the leased worker' }]);
-        expect(supporting).toHaveBeenCalledTimes(6);
         expect(turn).toHaveBeenCalledTimes(1);
         expect(await checks({ ...request, drive: err('this CLI cannot receive screenshots') })).toEqual([{ name: 'browser/device', ok: false, evidence: 'this CLI cannot receive screenshots; no drive ran' }]);
         expect(await checks(withoutTurn)).toEqual([{ name: 'browser/device', ok: false, evidence: 'this task has no worker turn for browser/device checking; no drive ran' }]);
@@ -220,20 +195,15 @@ describe('one browser per task, held by the pool', () => {
         try {
           expect(await checks(request)).toEqual([{ name: 'browser/device', ok: false, evidence: 'this worker cannot receive drive continuations; no drive ran' }]);
         } finally { withoutWorker.mockRestore(); }
-        expect(looking).toHaveBeenCalledTimes(2);
+        expect(looking).toHaveBeenCalledTimes(1);
         looking.mockResolvedValueOnce([]);
         expect(await checks(request)).toEqual([]);
         expect(turn).toHaveBeenCalledTimes(1);
-        own = false;
-        expect(await checks(request)).toEqual([{ name: 'page', ok: true, evidence: 'legacy' }]);
-        expect(supporting).toHaveBeenCalledTimes(8);
-        own = true;
         const failedTurn = vi.fn(() => Promise.resolve(err('the worker turn failed')));
         expect(await checks({ ...request, drive: ok(failedTurn) })).toEqual([{ name: 'browser/device', ok: false, evidence: 'the worker turn failed' }]);
         expect(failedTurn).toHaveBeenCalledTimes(1);
-        expect(looking).toHaveBeenCalledTimes(5);
-        expect(supporting).toHaveBeenCalledTimes(8);
-        // Nothing to look at, no page here (2026-11-17): with own calls on, no drive is asked for and nothing fails.
+        expect(looking).toHaveBeenCalledTimes(3);
+        // Nothing to look at, no page here (2026-11-17): no drive is asked for and nothing fails.
         // It was a failed check, so every full-auto build on a worker that takes no drive turn ended failed.
         vi.mocked(pageLooking.pageToLook).mockReturnValueOnce(false);
         looking.mockResolvedValueOnce([]);
@@ -273,34 +243,21 @@ describe('one browser per task, held by the pool', () => {
     expect(await browsers.forTask('1')).toBeNull();
   });
 
-  it.each((['manual', 'full-auto'] as const).flatMap((profile) => ['Delete repository', 'Submit application'].map((control) => ({ profile, control }))))('reads the folder switch for $control through the real $profile gate, then restores the off path', async ({ profile, control }) => {
+  it.each((['manual', 'full-auto'] as const).flatMap((profile) => ['Delete repository', 'Submit application'].map((control) => ({ profile, control }))))('asks before $control through the real $profile gate, consulting no model', async ({ profile, control }) => {
     const repo = '/repo';
-    let word: OwnCallsWord = 'off';
-    const once = vi.fn(() => Promise.resolve(ok('{"outcome":"the repository is deleted","serves":true}')));
     const machine = machineGate(profile, 'no');
     const { session, pressed } = fakeSession({ where: 'https://github.com/x/y/settings', controls: { '#del': `button "${control}"` } });
     const browsers = createBrowsers({
       ...installedBrowser,
       taskOf: () => ({ brief: 'delete the repository at https://github.com/x/y', mode: 'browse' }),
       open: () => Promise.resolve(ok(session)),
-      seed: { once, cheap: once, zoom: null, ownCalls: () => ownCallsInWorkers({ ownCalls: { [repo]: word } }, repo), profile: () => profile, memory: () => [], flows: createFlows(), looks: null, sites: null, workflows: null, spent: () => 0, log: () => undefined },
+      seed: seedOn(profile),
     });
     const access = browsers.accessFor(() => '7', { onPermission: (req) => machine.ask(repo, { workerId: 'w', taskId: '7', mode: 'browse' }, req), onAsk: () => Promise.resolve('') });
-    const click = (): Promise<string> => runBrowserAction(access, { action: 'click', selector: '#del' });
-    const models = control === 'Delete repository' ? 1 : 0;
-    const looked = `${models === 1 ? 'looked ahead: the repository is deleted\n' : ''}Todos — https://github.com/x/y/settings`;
-    expect(await click()).toBe(looked);
-    expect(once).toHaveBeenCalledTimes(models);
-    word = 'on';
-    const refused = await click();
+    const refused = await runBrowserAction(access, { action: 'click', selector: '#del' });
     expect(refused).toContain(`irreversible action needs your decision: not done — ${profile === 'full-auto' ? 'parked because: outward' : 'denied by the user'}`);
-    expect(once).toHaveBeenCalledTimes(models);
-    expect(pressed).toEqual(['#del']);
+    expect(pressed).toEqual([]);
     expect(machine.cards().map((c) => c.what)).toEqual(profile === 'full-auto' ? [] : [`click button "${control}" at https://github.com — irreversible action needs your decision`]);
-    word = 'off';
-    expect(await click()).toBe(looked);
-    expect(once).toHaveBeenCalledTimes(models * 2);
-    expect(pressed).toEqual(['#del', '#del']);
   });
 
 });

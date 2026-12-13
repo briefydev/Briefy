@@ -1,14 +1,13 @@
 import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import { executionOf, loadedRunOf } from '../core/check-words.js';
 import type { Stamped } from '../core/events.js';
 import { NO_AUTH } from '../evals/scripted.js';
 import { NOTHING_SIGNED_IN } from '../providers/auth.js';
-import { DEMO, PROBE } from '../workers/dry-run.js';
-import { fixtureRepo, tempDir, tempRepo } from '../workers/fixture.js';
+import { PROBE } from '../workers/dry-run.js';
+import { tempDir, tempRepo } from '../workers/fixture.js';
 import { attachRepo, bootShared } from './boot.js';
 import type { Booted } from './booted.js';
 import { createDryRun } from './dry-run.js';
@@ -20,7 +19,7 @@ type Step = Extract<Stamped, { type: 'tour.step' }>;
 
 /** A daemon of one repo with the dry run beside it: the attach hands the dry-run folder its own boot, as the
  *  daemon's `createRepos` does. */
-const stand = async (ownCalls: 'off' | 'on' = 'off') => {
+const stand = async () => {
   const shared = await bootShared({ cwd: await tempRepo(), db: ':memory:', auth: NO_AUTH, workers: 'cold' });
   if (!shared.ok) throw new Error(shared.error);
   const steps: Step[] = [];
@@ -39,7 +38,6 @@ const stand = async (ownCalls: 'off' | 'on' = 'off') => {
   const dry = createDryRun({
     home,
     attach: async (folder) => {
-      await shared.value.save({ ownCalls: { ...shared.value.config().ownCalls, [folder]: ownCalls } });
       const b = await attachRepo(shared.value, { cwd: folder, db: ':memory:', workers: 'cold', ...dry.bootFor(folder) });
       if (b.ok) attached.set(folder, b.value);
       return b;
@@ -77,16 +75,8 @@ const startedToReady = async (s: Awaited<ReturnType<typeof stand>>): Promise<{ r
 };
 
 describe('the dry run', () => {
-  onHost.each(['broken', 'fixed'] as const)('the independent shell check reports an executed case only for %s slug behavior', async (state) => {
-    const repo = await fixtureRepo({ 'slug.sh': state === 'broken' ? DEMO.files['slug.sh'] : DEMO.fix.text, [DEMO.proof.file]: DEMO.proof.content }, 'scripted check');
-    const ran = spawnSync('sh', [DEMO.proof.file], { cwd: repo, encoding: 'utf8' });
-    expect(ran.status).toBe(state === 'fixed' ? 0 : 1);
-    expect(executionOf(ran.stdout).ran).toEqual(state === 'fixed' ? [DEMO.proof.file] : []);
-    expect(loadedRunOf(ran.stdout)).toEqual(state === 'fixed' ? { passed: 1, failed: 0, failures: [] } : null);
-  });
-
-  onHost.each(['off', 'on'] as const)('runs the real loop with own calls %s and says each stage once, in order', async (ownCalls) => {
-    const s = await stand(ownCalls);
+  onHost('runs the real loop and says each stage once, in order', async () => {
+    const s = await stand();
     const { folder, taskId } = await startedToReady(s);
     // The work waits for the `m` the sixth caption asks for: on the default dial, full-auto, it merged itself a second
     // after the review, under the diff `d` had opened (E163, 2026-12-09).
@@ -113,16 +103,16 @@ describe('the dry run', () => {
     expect(s.watched()).toBe(true);
     // The fix and the tester's case are on main now, and the repo's own check passes there.
     expect(() => execFileSync('sh', ['test.sh'], { cwd: folder })).not.toThrow();
-    expect(taskRows(s.shared.store).map((r) => r.id)).toEqual(ownCalls === 'on' ? ['1', '2'] : ['1']);
+    expect(taskRows(s.shared.store).map((r) => r.id)).toEqual(['1', '2']);
     const reviewed = s.shared.store.events(taskId, 1, ['task.reviewed']);
-    expect(reviewed.ok && reviewed.value[0]?.type === 'task.reviewed' && reviewed.value[0].checkReceipt).toEqual(expect.any(String));
+    expect(reviewed.ok && reviewed.value[0]?.type === 'task.reviewed' ? [reviewed.value[0].blocking, reviewed.value[0].findings.map((f) => f.severity)] : null).toEqual([0, ['nit']]);
     await s.dry.end();
     expect(existsSync(folder)).toBe(false);
     expect(s.archived).toEqual([folder]);
     // Its demo task and its review are forgotten with it (task row 107), and their numbers stay taken: the next task
     // of yours never shares a number the dry run showed you (the first-time walk, 2026-11-28).
     expect(taskRows(s.shared.store)).toEqual([]);
-    expect(s.shared.store.addTask('the first of mine', 'implement')).toEqual({ ok: true, value: ownCalls === 'on' ? '3' : '2' });
+    expect(s.shared.store.addTask('the first of mine', 'implement')).toEqual({ ok: true, value: '3' });
     await s.shared.close();
   }, 60_000);
 
@@ -156,7 +146,7 @@ describe('the dry run', () => {
     const s = await stand();
     expect(s.dry.bootFor('/somewhere/else')).toEqual({});
     // An ended run's folder that comes back up (walk 6, 2026-11-29) boots signed out, with no worker: nothing spends.
-    expect(s.dry.bootFor(join(s.home, 'dry-runs', '1', 'dry-run'))).toEqual({ adapters: [], supervisor: [], auth: NOTHING_SIGNED_IN, preferred: null });
+    expect(s.dry.bootFor(join(s.home, 'dry-runs', '1', 'dry-run'))).toEqual({ adapters: [], auth: NOTHING_SIGNED_IN, preferred: null });
     await s.shared.close();
   });
 });

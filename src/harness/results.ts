@@ -1,4 +1,3 @@
-import { cachedCleanReviewHold } from './clean-review-record.js';
 import { checkTaskReversal, restoreTaskCompletion } from './task-completion.js';
 // The results loop (pain 9, R26): a finished task's work lives on its branch in a kept worktree; the developer
 // sees the diff, merges it into the checkout (never onto a dirty tree), opens a PR, or drops it. Git and the
@@ -189,7 +188,6 @@ const mergeTarget = async (repo: string, row: Work & { readonly branch: string }
 export const clearCarried = (deps: Pick<MergeDeps, 'store'>, repo: string, row: Pick<Work, 'id' | 'kind'> & { readonly branch: string }): Promise<readonly CarriedReview[]> => carriedReviewHolds(deps.store, { id: row.id, label: label(row) }, {
   head: (branch) => git(repo, ['rev-parse', branch]),
   lands: async (fix) => (await git(repo, ['merge-base', '--is-ancestor', fix, row.branch])).ok,
-  clean: (task, claimed) => cachedCleanReviewHold(deps.store, repo, task, claimed ? { claimed: true, delivery: true } : { delivery: true }),
 });
 
 /** **Everything that is asked before git is touched**, in the order the answers have to arrive in, and the branch

@@ -24,7 +24,6 @@ import type { BrowserAccess } from '../workers/browser-tool.js';
 import type { Capability } from '../workers/adapter.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { Store } from '../memory/store.js';
-import type { Front } from './front.js';
 import type { Once, Zoom } from './answerer.js';
 import { secretIn } from './floors.js';
 import type { Gh } from './gh.js';
@@ -68,9 +67,8 @@ const LATE = 'the film ran out of time';
 export const callerOf = (): string => `video-${randomUUID().slice(0, SHORT_ID)}`;
 const SHORT_ID = 8;
 
-/** The planner's doors (the front's sealed one, the ladder's cheapest, the eye's zoom) and the browser the goal
- *  runs in — the daemon's pick unless a caller hands one. */
-export type FilmDeps = { readonly store: Store; readonly repo: string; readonly cwd: string; readonly gh: Gh; readonly doors: { readonly once: Once; readonly cheap: Once; readonly zoom: Zoom | null }; readonly link?: () => Backend | null; readonly ownCalls?: () => boolean; readonly worker?: FilmSession };
+/** The worker session a film runs in, and the browser the goal runs in — the daemon's pick unless a caller hands one. */
+export type FilmDeps = { readonly store: Store; readonly repo: string; readonly cwd: string; readonly gh: Gh; readonly link?: () => Backend | null; readonly worker?: FilmSession };
 
 /** A lease the caller already holds, with its established tool transport and permission channels. `turn` must
  *  stop on the film's deadline, using the worker's existing send/interrupt mechanism. No pool is opened here. */
@@ -93,8 +91,7 @@ export const filmRefusal = (capability: FilmSession['capability']): string | nul
 
 /** Only the existing MCP and file-relay task workers can take an autonomous film turn. A room-only CLI belongs
  *  to its person; a raw tool loop cannot read the inline images or resume the drive. Refuse before recording. */
-const sessionFor = (d: FilmDeps): Result<BoundSession | null, string> => {
-  if (d.ownCalls?.() !== true) return ok(null);
+const sessionFor = (d: FilmDeps): Result<BoundSession, string> => {
   if (d.worker === undefined) return err(NO_SESSION);
   const { access, capability, ...session } = d.worker;
   const refused = filmRefusal(capability);
@@ -103,8 +100,6 @@ const sessionFor = (d: FilmDeps): Result<BoundSession | null, string> => {
   return drive === null ? err(NO_SESSION) : ok({ ...session, drive });
 };
 
-/** The doors a front lends the film. */
-export const doorsOf = (front: Front): FilmDeps['doors'] => ({ once: front.goal.plan, cheap: front.goal.quick, zoom: front.zoom });
 /** `attach`: the `--attach` flags. `section`: the body's before/after, naming each file where its player goes —
  *  `gh` swaps the path for the upload — under the words saying which side is which, since a video takes no alt
  *  text. `drop`: the files gone once GitHub has them — a video is never kept, and never committed. */
@@ -118,15 +113,15 @@ const notShown = (why: string): string => `${NOT_SHOWN} — ${why === '' ? 'the 
 
 type Walked = { readonly usd: number; readonly done: boolean; readonly why: string; readonly reel: Reel };
 type FilmWalk = Walking & { readonly zoom: Zoom | null; readonly caller: string };
-type FilmRun = Pick<FilmWalk, 'link' | 'late' | 'caller' | 'stepping'> & { readonly keptOnly: boolean; readonly session: BoundSession | null };
+type FilmRun = Pick<FilmWalk, 'link' | 'late' | 'caller' | 'stepping'> & { readonly keptOnly: boolean; readonly session: BoundSession };
 
-/** The same driver, with its model doors returned to the lease's tool loop. The base still has no doors. */
-const walkWith = async (d: FilmDeps, at: FilmRun, go: (w: FilmWalk) => Promise<Result<Outcome, string>>): Promise<Result<Outcome, string>> => {
+/** The same driver, with its model doors on the lease's tool loop. The base still has no doors. */
+const walkWith = async (at: FilmRun, go: (w: FilmWalk) => Promise<Result<Outcome, string>>): Promise<Result<Outcome, string>> => {
   const { session, keptOnly, ...walk } = at;
-  const { once, cheap, zoom } = session === null ? d.doors : keptOnly ? NO_MODEL : { once: session.drive.once, cheap: session.drive.once, zoom: session.drive.zoom };
+  const { once, cheap, zoom } = keptOnly ? NO_MODEL : { once: session.drive.once, cheap: session.drive.once, zoom: session.drive.zoom };
   const timed = <A extends readonly unknown[]>(door: (...a: A) => Promise<Result<string, string>>) => (...a: A): Promise<Result<string, string>> => inTime(at.late, err(LATE), () => door(...a));
-  const work = (): Promise<Result<Outcome, string>> => go({ ...walk, once: timed(once), cheap: timed(cheap), zoom: zoom === null ? null : timed(zoom), ...(session === null ? {} : { policy: { ...session.permissions(at.late), ownCalls: () => true } }) });
-  const ran = session === null ? ok(await work()) : await driveInSession(session.drive, work, (input) => inTime(at.late, err(LATE), () => session.turn(input, at.late)));
+  const work = (): Promise<Result<Outcome, string>> => go({ ...walk, once: timed(once), cheap: timed(cheap), zoom: zoom === null ? null : timed(zoom), policy: session.permissions(at.late) });
+  const ran = await driveInSession(session.drive, work, (input) => inTime(at.late, err(LATE), () => session.turn(input, at.late)));
   return ran.ok ? ran.value : ran;
 };
 
@@ -144,10 +139,10 @@ export const filmed = async (d: FilmDeps, at: { readonly frames: string; readonl
   let stopping: Promise<Reel> | null = null;
   const stopRecording = (): Promise<Reel> => stopping ??= rec.stop();
   const caller = callerOf();
-  const stop = (): void => session?.drive.close(LATE);
+  const stop = (): void => { session.drive.close(LATE); };
   late.addEventListener('abort', stop, { once: true });
   try {
-    const walked = await walkWith(d, { ...at, link: rec.link, late, caller, stepping: rec.mark, session }, go);
+    const walked = await walkWith({ ...at, link: rec.link, late, caller, stepping: rec.mark, session }, go);
     const reel = await stopRecording();
     if (late.aborted) return err(`the walk took over ${String(WALK_MS / MS_PER_S)} s`);
     if (!walked.ok) return walked;
@@ -195,7 +190,7 @@ const endingOf = (at: Pick<Side, 'keptOnly'>, w: Pick<Walked, 'done' | 'why'>): 
 
 /** The base side's doors: none. */
 const refused = (): Promise<Result<string, string>> => Promise.resolve(err('the base side runs the branch side’s steps, with no model'));
-const NO_MODEL: FilmDeps['doors'] = { once: refused, cheap: refused, zoom: null };
+const NO_MODEL: { readonly once: Once; readonly cheap: Once; readonly zoom: Zoom | null } = { once: refused, cheap: refused, zoom: null };
 
 /** One side: its checkout, its app walked and recorded — a page, or a terminal's screen — and the checkout gone. */
 const side = async (deps: FilmDeps, at: Side): Promise<Result<Shot, string>> => {
@@ -392,7 +387,7 @@ export const filmer = (d: FilmDeps): Filmer => ({
     const diff = await diffOf(d.cwd, w);
     const demo = { shows: showsOf(taskRows(d.store).find((r) => r.id === w.id)?.brief ?? ''), ...shownWords(diff, runs) };
     const at = { ...w, line: withRoutes(w.line, routesOf(diff)), ffmpeg, port: await freePort(), demo };
-    const { shots, only } = await pairOf({ ...d, ownCalls: () => session.value !== null }, at, dir);
+    const { shots, only } = await pairOf(d, at, dir);
     if (!shots.ok) {
       await drop();
       return shots;

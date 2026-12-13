@@ -84,48 +84,23 @@ const costOf = (c: ReturnType<Front['list']>[number]): string => {
   return c.priced && input !== null && output !== null ? `cost: $${String(input)} in · $${String(output)} out per MTok` : 'cost: ?';
 };
 
-/** **The supervisor's row says what will actually answer it** (T60 row 2). Every structured call of that role —
- *  the spec compiler's expansion, its coverage pass, the re-derivation an answer buys — climbs the front's
- *  ladder, and the ladder now starts at the model the role table names (`ladder.ts chosenFirst`). Where that
- *  model is not a rung at all — a local model, a candidate with no sealed session — the row names the rung that
- *  will answer instead: on the drive of 2026-09-21 this row read *"follows the model you chose"* while the spec
- *  calls ran on the model the developer had just switched away from, and the row is the only place a developer
- *  could have seen it. `null` where the table and the ladder already agree, which is the ordinary case. */
-const answering = (front: Front, model: string): { readonly model: string; readonly by: string; readonly why: string } | null => {
-  const rung = front.ladder()[0]?.name ?? '';
-  if (rung === model) return null;
-  if (rung === '') return { model: '—', why: 'nothing signed in here can answer a structured call', by: 'nothing to run it on' };
-  return { model: rung, by: 'answers the structured calls', why: `${model === '' ? 'the model you chose' : model} cannot answer one, so this one does` };
-};
+/** One role's row: what answers it at each size and why, in the words `/model` says it in (`roles.ts roleRunsSaid`). */
+const roleLine = (front: Front, r: RoleRow, rows: readonly RoleRow[]): string =>
+  r.role === 'front' ? `${ROLE_LABEL.front}: ${chatName(front)} — /use changes it` : roleRunsSaid(r, rows);
 
-/** One role's row: what answers it at each size and why, in the words `/model` says it in (`roles.ts roleRunsSaid`) —
- *  except where the supervisor's is not what the next structured call will really open on. */
-const roleLine = (front: Front, r: RoleRow, rows: readonly RoleRow[]): string => {
-  const said = r.role === 'supervisor' ? answering(front, r.model) : null;
-  if (r.role === 'front') return `${ROLE_LABEL.front}: ${chatName(front)} — /use changes it`;
-  return said === null ? roleRunsSaid(r, rows) : `${ROLE_LABEL[r.role]}: ${said.model} · ${said.by} · ${said.why}`;
-};
 
-/** The supervisor following Briefy's model: the one case its row is not said (task row 60). Typed off the role table,
- *  so the rule's name cannot drift from the word `roles.ts` decides with. */
-const FOLLOWS: RoleRow['by'] = 'follows the model you chose';
-
-/** **The supervisor is Briefy's own brain** (task row 60, the owner): its row is said only where it is not plainly
- *  Briefy's model — the developer chose another, or another answers the structured calls (`answering`, T60 row 2). */
-const supervisorShown = (front: Front, rows: readonly RoleRow[]): boolean => rows.some((r) => r.role === 'supervisor' && (r.by !== FOLLOWS || answering(front, r.model) !== null));
-
-/** When the reviewer runs, by the dial (`effort.ts reviewWay`, `review-size.ts`). */
+/** When the reviewer runs, by the dial (`review-size.ts`). */
 const FULL = 'a full review of every change';
 const REVIEW_WHEN: Readonly<Record<Effort, string>> = { low: 'one quick read of every change', medium: 'quick on small changes, full on big ones', high: FULL, xhigh: FULL, max: FULL };
 
 /** One role's row with when it runs (task row 60): the tester by `/tests`, the reviewer by `/review` and the dial —
- *  and Briefy's own row says it plans, where the supervisor's row is not said. */
-const rowOf = (o: FrontOptions, front: Front, r: RoleRow, at: { readonly rows: readonly RoleRow[]; readonly plans: boolean }): string => {
+ *  and Briefy's own row says it plans: workers and code rules do the supervisor's work, so it has no row. */
+const rowOf = (o: FrontOptions, front: Front, r: RoleRow, at: { readonly rows: readonly RoleRow[] }): string => {
   const label = ROLE_LABEL[r.role];
   const tests = o.tasks.testsMode();
   if (r.role === 'tester' && tests === 'off') return `${label}: off · /tests on or /tests auto turns it on`;
   if (r.role === 'reviewer' && o.tasks.reviewMode() === 'off') return `${label}: off · /review on turns it on`;
-  const when = r.role === 'tester' ? TESTS_SAID[tests] : r.role === 'reviewer' ? REVIEW_WHEN[o.tasks.effort()] : r.role === 'front' && at.plans ? 'plans each task too' : '';
+  const when = r.role === 'tester' ? TESTS_SAID[tests] : r.role === 'reviewer' ? REVIEW_WHEN[o.tasks.effort()] : r.role === 'front' ? 'plans each task too' : '';
   return when === '' ? roleLine(front, r, at.rows) : `${roleLine(front, r, at.rows)} · ${when}`;
 };
 
@@ -134,8 +109,7 @@ const rowOf = (o: FrontOptions, front: Front, r: RoleRow, at: { readonly rows: r
  *  costs, and the endpoints of the developer's own that some of them come from. The long form of `/model`'s line. */
 export const modelsText = (o: FrontOptions, front: Front): string => {
   const all = o.tasks.roles();
-  const plans = o.tasks.ownCalls() || !supervisorShown(front, all);
-  const roles = all.filter((r) => r.role !== 'supervisor' || !plans).map((r) => rowOf(o, front, r, { rows: all, plans }));
+  const roles = all.filter((r) => r.role !== 'supervisor').map((r) => rowOf(o, front, r, { rows: all }));
   const endpoints = [...keysFromSaid(), ...endpointsNow().map((e) => `endpoint ${e.name} · ${e.url}`)];
   const eye = [eyeModelRow()].filter((l) => l !== '');
   const rows = front.list().map((c) => `${c.selected ? '✔' : ' '} ${c.mark} ${c.id} · ${costOf(c)}`);

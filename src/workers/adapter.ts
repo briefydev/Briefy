@@ -193,12 +193,8 @@ export type Capability = {
   readonly id: AdapterId;
   /** What of this route's running work Briefy can stop, steer, gate, meter and cap (`RouteControls`). */
   readonly controls: RouteControls;
-  /** Context window in tokens; rotation triggers at WORKER.checkpointRatio of it. */
+  /** Context window in tokens: the CLI compacts its own session inside it. */
   readonly window: number;
-  /** The window a model is known to have before any turn of a leg names one (R23, dated): a leg cut at its ceiling
-   *  before its first turn ends never hears the vendor's own, and every worker of #1517 (2026-10-23) was cut at 120k,
-   *  the 200k default's share, on a million-token model. Null, or none, is `window`. */
-  readonly windowOf?: (model: string) => number | null;
   readonly toolReliability: 'high' | 'medium';
   readonly structuredOutput: boolean;
   readonly cacheSemantics: 'automatic' | 'explicit' | 'hidden';
@@ -292,8 +288,6 @@ export type SpawnOptions = {
   readonly workerId: string;
   /** Process lifetime evidence, including exits between turns and during retirement. */
   readonly onExecutorExit?: (exit: import('./native-executor.js').ExecutorExit) => void;
-  /** The repo switch, available before a warm worker has a task or browser gate. */
-  readonly ownCalls?: () => boolean;
   /** The binary the pool chose for this spawn, the one its lease records (`pool-room.ts binsOf`), so the start line's
    *  version check reads the binary that really runs. Absent or '', the adapter picks as it always has. */
   readonly bin?: string;
@@ -402,7 +396,7 @@ export type WorkerEvent =
   | { readonly type: 'result'; readonly id: string; readonly tail: string; readonly ok: boolean; /** …and its last lines (T18 row 2): the block the pane draws under a command, the error a failed call opens on. */ readonly lines: readonly string[]; /** The test run its whole output was (design #286 slice 9), read before its lines were cut. */ readonly tests?: TestRun; /** Only its launch (S136): the call runs on in the background, and its end is a second result. */ readonly background?: true; /** An edit's first changed line, in the file before and after, off the CLI's own patch: the pane numbers its hunk. */ readonly start?: { readonly old: number; readonly new: number } }
   /** A picture a call gave back (T18 row 9): the PNG, base64, with its size — drawn under the call in the pane. */
   | { readonly type: 'image'; readonly id: string; readonly png: string; readonly width: number; readonly height: number }
-  /** contextTokens: the last request's context, when the path exposes it; null means unknown (no token-based rotation). */
+  /** contextTokens: the last request's context, when the path exposes it; null means unknown. */
   /** model: what the vendor says actually served the turn — null when it does not say (E13 compares it). */
   | { readonly type: 'usage'; readonly usage: Usage; readonly contextTokens: number | null; readonly costUsd: number; readonly window: number | null; readonly model: string | null; /** Durable producer identity for a completed headless result. */ readonly sourceKey?: string; readonly settlement?: import('../core/worker-usage.js').WorkerUsageSettlement; readonly invocationMetered?: string; readonly nativeMetered?: import('../core/native-usage.js').NativeUsageIdentity }
   /** How full the context is right now, from a request mid-turn: the row moves while the worker works; the
@@ -650,7 +644,7 @@ export type WorkerAdapter = {
    *  (`RoomDoor.held`) — the Codex exec worker's call hook, which every call of its is asked through. */
   readonly held?: (home: string) => readonly HeldHook[];
   /** Sessions the vendor's own tool left behind for this directory, newest first — what adoption can take over. */
-  sessions?(dir: string, options?: Pick<SpawnOptions, 'ownCalls'>): Promise<readonly SessionInfo[]>;
+  sessions?(dir: string): Promise<readonly SessionInfo[]>;
   /** Absent where the vendor's CLI cannot host a room yet. */
   readonly room?: RoomDoor;
 };

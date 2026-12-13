@@ -6,12 +6,10 @@ import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { objectIn } from '../core/json.js';
 import type { Goals } from '../browser/goals.js';
 import type { DeviceGoals } from '../device/goals.js';
-import { changesTheWorld, simulate, WORKER_LOOK_AHEAD, type Simulated } from '../drive/simulate.js';
+import { changesTheWorld, pressSaid } from '../drive/simulate.js';
 import { siteOf } from '../drive/scope.js';
-import type { Once } from '../harness/answerer.js';
 import type { Outside } from './outside.js';
 import { isLoopbackUrl } from '../core/hosts.js';
-import { movesMoney } from '../core/money.js';
 import type { PermissionRequest } from './adapter.js';
 import type { BrowserSession } from './browser.js';
 import { worldChangeReach } from './describe.js';
@@ -61,9 +59,9 @@ export const BROWSER_STOPPED = 'the worker browser call was cancelled';
 const stopped = (signal?: AbortSignal): boolean => signal?.aborted === true;
 const cancelledReply = (): BrowserReply => ({ content: [{ type: 'text', text: BROWSER_STOPPED }], isError: true });
 
-/** What judges a press: the card as the gate answers it — null allowed, else the refusal's own words — the look
- *  ahead's door, and the line the owner typed for the task. */
-export type Gate = { readonly card: (req: PermissionRequest) => Promise<string | null>; readonly once: Once | null; readonly line: string; readonly ownCalls?: () => boolean };
+/** What judges a press: the card as the gate answers it — null allowed, else the refusal's own words — and the line
+ *  the owner typed for the task. */
+export type Gate = { readonly card: (req: PermissionRequest) => Promise<string | null>; readonly line: string };
 
 const lines = (items: readonly { readonly text: string }[], what: string): string => (items.length === 0 ? `nothing on the ${what} yet` : items.map((l) => l.text).join('\n'));
 const continues = (action: BrowserInput['action']): action is 'answer' | 'cancel' | 'pending' => action === 'answer' || action === 'cancel' || action === 'pending';
@@ -80,9 +78,6 @@ const ACTS: Readonly<Record<Exclude<BrowserInput['action'], 'answer' | 'cancel' 
   network: (s) => Promise.resolve(ok(lines(s.network(), 'network'))),
 };
 
-/** No door to look ahead through, or a press that pays: the card is raised on what is known, which is the safe side. */
-const NO_LOOK = (line: string): string => (movesMoney(line) ? 'it pays, and nothing here prices that' : 'no look ahead: nobody to ask');
-
 type Act = { readonly action: 'click'; readonly selector: string } | { readonly action: 'type' | 'select'; readonly selector: string; readonly text: string };
 type ActionContext = { readonly clock: ActionClock; readonly signal: AbortSignal | undefined };
 const withControls = async (s: BrowserSession, error: string): Promise<Result<never, string>> => {
@@ -90,7 +85,7 @@ const withControls = async (s: BrowserSession, error: string): Promise<Result<ne
   return err(controls.ok && controls.value ? `${error}\n${controls.value}` : error);
 };
 /** A public field can submit as it changes. Name it and judge it before acting. */
-const worldChangeOf = async (s: BrowserSession, act: Act, gate: Gate | null): Promise<Result<{ readonly line: string; readonly where: string } | null, string>> => {
+const worldChangeOf = async (s: BrowserSession, act: Act): Promise<Result<{ readonly line: string; readonly where: string } | null, string>> => {
   const where = s.at();
   if (isLoopbackUrl(where)) return ok(null);
   const control = await s.control(act.selector);
@@ -99,34 +94,23 @@ const worldChangeOf = async (s: BrowserSession, act: Act, gate: Gate | null): Pr
   }
   // Selection can trigger the same external change as typing.
   if (act.action !== 'click') return ok({ line: control.ok ? control.value : `the field at ${act.selector}`, where });
-  return ok(control.ok && changesTheWorld(where, control.value, { worker: gate?.ownCalls?.() === true }) ? { line: control.value, where } : null);
+  return ok(control.ok && changesTheWorld(where, control.value) ? { line: control.value, where } : null);
 };
-/** The step as the look ahead and the card name it: the press, or the words and the field they go into. */
+/** The step as the card names it: the press, or the words and the field they go into. */
 const stepOf = (act: Act, line: string): string => act.action === 'click' ? `click ${line}` : `${act.action} ${JSON.stringify(act.text)} ${act.action === 'select' ? 'in' : 'into'} ${line}`;
 
-/** The look ahead (D17) on the task's own line — or none, for money (§13) and for a daemon with no door: the card
- *  is raised on what is known, which is the safe side. */
-const lookedAhead = (gate: Gate, at: { readonly line: string; readonly where: string; readonly step: string }): Promise<Simulated> => {
-  if (gate.ownCalls?.() === true && !movesMoney(at.line)) return Promise.resolve(WORKER_LOOK_AHEAD);
-  return gate.once === null || movesMoney(at.line) ? Promise.resolve({ proceed: false, outcome: NO_LOOK(at.line) }) : simulate(gate.once, { goal: gate.line, step: at.step, line: at.line, where: at.where });
-};
-
-/** **A press, judged where the page is** (task #81; the owner, 2026-09-20): the reading above, then the look ahead
- *  — the press runs when its outcome serves the task's line — and otherwise a card that names the origin and the
- *  outcome. The card is the gate's, on the worker's own channels, so full-auto parks it with the origin named and
+/** **A press, judged where the page is** (task #81; the owner, 2026-09-20): the reading above, then a card that names
+ *  the origin and what the press does. The card is the gate's, on the worker's own channels, so full-auto parks it with the origin named and
  *  the refusal is the gate's own words — never "cannot name where to". Ok carries the note the result starts with. */
 const pressJudged = async (s: BrowserSession, gate: Gate | null, act: Act, { clock, signal }: ActionContext): Promise<Result<string, string>> => {
-  const target = await clock.time('pageMs', () => worldChangeOf(s, act, gate));
+  const target = await clock.time('pageMs', () => worldChangeOf(s, act));
   if (stopped(signal)) return err(BROWSER_STOPPED);
   if (!target.ok) return target;
   const at = target.value;
   if (at === null) return ok('');
   const origin = siteOf(at.where), step = stepOf(act, at.line);
   if (gate === null) return err(`${step} at ${origin}: not done — this worker holds no task to ask for`);
-  const seen = await clock.time('permissionMs', () => lookedAhead(gate, { ...at, step }));
-  if (stopped(signal)) return err(BROWSER_STOPPED);
-  if (seen.proceed) return ok(`looked ahead: ${seen.outcome}\n`);
-  const what = `${step} at ${origin} — ${seen.outcome}`;
+  const what = `${step} at ${origin} — ${pressSaid(at.line)}`;
   const refused = await clock.time('permissionMs', () => gate.card({ tool: BROWSER_TOOL_WIRE, input: act, what, blastRadius: worldChangeReach(origin), reversible: false }));
   if (stopped(signal)) return err(BROWSER_STOPPED);
   return refused === null ? ok('') : err(`${what}: not done — ${refused}`);
@@ -217,7 +201,7 @@ const screenshotReply = async (path: string): Promise<BrowserReply> => {
 
 const continueDrive = async (access: BrowserAccess, input: BrowserInput, signal?: AbortSignal): Promise<BrowserReply> => {
   const worker = access.worker?.() ?? null;
-  if (worker === null) return { content: [{ type: 'text', text: 'this worker has no active drive handoff; own calls must be on for this folder' }], isError: true };
+  if (worker === null) return { content: [{ type: 'text', text: 'this worker has no active drive handoff' }], isError: true };
   if (input.action === 'answer') return worker.answer(input.decision ?? '', input.text ?? '', signal);
   if (input.action === 'pending') return worker.pending();
   worker.close('the worker cancelled this drive');
@@ -228,7 +212,6 @@ const pairedImage = async (access: BrowserAccess, input: BrowserInput): Promise<
   if (input.action !== 'screenshot') return err('paired is a screenshot target only');
   const gate = access.gate();
   if (gate === null) return err('this worker holds no task with a paired browser');
-  if (gate.ownCalls?.() !== true) return err('paired screenshots need own calls in workers on for this folder');
   return await access.pairedScreenshot?.() ?? err('this worker cannot capture its paired-browser page');
 };
 
@@ -239,7 +222,8 @@ const pairedScreenshot = async (access: BrowserAccess, input: BrowserInput): Pro
     : { content: [{ type: 'text', text: shot.error }], isError: true };
 };
 
-const legacyReply = async (access: BrowserAccess, input: BrowserInput, signal?: AbortSignal): Promise<BrowserReply> => {
+/** A worker that holds no task: the act's words alone, no page read after it and no image. */
+const untaskedReply = async (access: BrowserAccess, input: BrowserInput, signal?: AbortSignal): Promise<BrowserReply> => {
   const text = await runBrowserAction(access, input, signal);
   return text === BROWSER_STOPPED && stopped(signal) ? cancelledReply() : { content: [{ type: 'text', text }] };
 };
@@ -286,13 +270,13 @@ const fieldsReply = async (access: BrowserAccess, input: BrowserInput, signal?: 
 };
 
 /** The worker reads its own screenshot: inline over MCP, or saved inside its facts directory by the relay client.
- *  Off retains the existing text-only reply and performs no image read. No eye model is involved. */
+ *  A worker that holds no task gets the text-only reply and no image read. No eye model is involved. */
 export const runBrowserTool = async (access: BrowserAccess, input: BrowserInput, signal?: AbortSignal): Promise<BrowserReply> => {
   if (stopped(signal)) return cancelledReply();
   if (input.then !== undefined) return fieldsReply(access, input, signal);
   if (input.readAfter === true) return taskReply(access, input, signal);
   if (input.target === 'paired') return pairedScreenshot(access, input);
   if (continues(input.action)) return continueDrive(access, input, signal);
-  if (access.gate(signal)?.ownCalls?.() !== true) return legacyReply(access, input, signal);
+  if (access.gate(signal) === null) return untaskedReply(access, input, signal);
   return taskReply(access, { ...input, readAfter: input.readAfter ?? ['open', 'click', 'type', 'select'].includes(input.action) }, signal);
 };

@@ -149,7 +149,7 @@ describe('the word a role is given', () => {
   // adapter nothing has — and the worker fell back as "not installed".
   it('takes an installed CLI’s own row as the worker that CLI runs, on the model the role runs there, and refuses one that runs none', () => {
     const [ONE = 'codex'] = ADAPTER_IDS;
-    const [row] = candidates(NOTHING_SIGNED_IN, { prefix: '', cwd: '/tmp', tools: [], dispatch: () => Promise.reject(new Error('not dispatched')), ownCalls: () => true, planChat: () => true, planBin: () => '/installed/cli' });
+    const [row] = candidates(NOTHING_SIGNED_IN, { prefix: '', cwd: '/tmp', tools: [], dispatch: () => Promise.reject(new Error('not dispatched')), planChat: () => true, planBin: () => '/installed/cli' });
     const id = row?.id ?? '';
     const now: RoleRow = { role: 'worker', model: identityOf(ONE, 'm-big'), by: 'detected default', why: '' };
     const picked = roleWord('worker', id, { now });
@@ -171,10 +171,10 @@ describe('the word a role is given', () => {
 describe('the settings a project made for a line keeps', () => {
   it('are each choice the folder it was typed in keeps, and none of its ties outside', async () => {
     const shared = kept();
-    await shared.save({ dials: { '/home': 'full-auto', '/other': 'plan' }, fullAuto: ['/home'], efforts: { '/home': 'high' }, workerModels: { '/home': 'opus' }, ownCalls: { '/home': 'off' }, roles: { '/home': { front: 'codex:x-model' } }, pins: { '/home': 'codex' }, sizes: { '/home': { sidebar: 30 } }, linearTeams: { '/home': 'ENG' } });
+    await shared.save({ dials: { '/home': 'full-auto', '/other': 'plan' }, fullAuto: ['/home'], efforts: { '/home': 'high' }, workerModels: { '/home': 'opus' }, roles: { '/home': { front: 'codex:x-model' } }, pins: { '/home': 'codex' }, sizes: { '/home': { sidebar: 30 } }, linearTeams: { '/home': 'ENG' } });
     await shared.save(carriedFrom('/home', '/made'));
     const c = shared.config();
-    expect([c.dials['/made'], c.fullAuto, c.efforts['/made'], c.workerModels['/made'], c.ownCalls['/made'], c.roles['/made'], c.pins['/made'], c.sizes['/made']]).toEqual(['full-auto', ['/home', '/made'], 'high', 'opus', 'off', { front: 'codex:x-model' }, 'codex', { sidebar: 30 }]);
+    expect([c.dials['/made'], c.fullAuto, c.efforts['/made'], c.workerModels['/made'], c.roles['/made'], c.pins['/made'], c.sizes['/made']]).toEqual(['full-auto', ['/home', '/made'], 'high', 'opus', { front: 'codex:x-model' }, 'codex', { sidebar: 30 }]);
     expect([c.linearTeams, c.dials['/other'], c.dials['/home']]).toEqual([{ '/home': 'ENG' }, 'plan', 'full-auto']);
     // A folder that kept nothing gives nothing: what a folder gone from that path once kept is not the new project's.
     await shared.save(carriedFrom('/quiet', '/made'));
@@ -283,9 +283,9 @@ describe('a key chosen for a role, routed by the worker model', () => {
 describe('a fix round, read back off its line', () => {
   const blockers = [{ path: 'a.ts', line: 1, severity: 'must-fix', claim: 'wrong' }];
 
-  it('is either opening a fix line is built with, and nothing else', () => {
+  it('is the opening a fix line is built with, or the one an earlier version built, and nothing else', () => {
     expect(isFixLine(fixLineOf({ id: '3', brief: 'add a file' }, blockers))).toBe(true);
-    expect(isFixLine(fixLineOf({ id: '3', brief: 'add a file' }, blockers, { id: '4' }))).toBe(true);
+    expect(isFixLine("Fix what still stands after fix #4 of task #3: its re-check proved these on the fix's own commit.")).toBe(true);
     expect(isFixLine('add a file')).toBe(false);
     expect(isFixLine('make the fix what the review of task #3 found')).toBe(false);
   });
@@ -296,7 +296,7 @@ it('keeps installed Codex chat distinct from native worker and reviewer selectio
   const dir = await mkdtemp(resolve('.native-choices-'));
   const path = join(dir, 'config.json');
   try {
-    const seed = { ...DEFAULT_CONFIG, nativeCodex: { ...DEFAULT_CONFIG.nativeCodex, enabled: true }, ownCalls: { '/repo': 'on' }, roles: { '/repo': { front: 'codex-native-thread:cli' } } };
+    const seed = { ...DEFAULT_CONFIG, nativeCodex: { ...DEFAULT_CONFIG.nativeCodex, enabled: true }, roles: { '/repo': { front: 'codex-native-thread:cli' } } };
     expect((await configFile.writeConfig(path, seed)).ok).toBe(true);
     const shared = liveConfig(seed, async (patch) => {
       const saved = await configFile.writeConfig(path, patch);
@@ -315,6 +315,5 @@ it('keeps installed Codex chat distinct from native worker and reviewer selectio
     const reloaded = await configFile.readConfig(path);
     expect(reloaded.roles['/repo']).toEqual({ front: 'codex-native-thread:cli', worker: 'codex-native:gpt-6.1-sol', reviewer: 'codex-native:gpt-6-astra' });
     expect(reloaded.nativeCodex).toEqual(seed.nativeCodex);
-    expect(reloaded.ownCalls).toEqual(seed.ownCalls);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });

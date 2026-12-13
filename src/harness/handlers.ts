@@ -20,7 +20,7 @@ import { chatBack, sinceStart } from './chat-start.js';
 import { renewUndo } from './renew.js';
 import { asKind, listMemories } from '../memory/view.js';
 import { ONE_FACT } from '../memory/kinds.js';
-import { ownCallsInWorkers, readConfig, rolesIn } from '../core/config.js';
+import { readConfig, rolesIn } from '../core/config.js';
 import { MEMORY, WORKER } from '../core/budgets.js';
 import { paths } from '../core/paths.js';
 import { withSentPictures } from './sent-pictures.js';
@@ -29,7 +29,7 @@ import { realDirIn } from '../core/files.js';
 import { readPreview } from './preview.js'; import { imageHandlers } from './task-image.js';
 import { buildStamp } from './install.js';
 import { goalAsks, readyGoals } from './goal-report.js';
-import { cancelParams, STOP_NAMES_TURN, cockpitSizes, frameParams, answerParams, cardParams, dismissParams, forgetParams, frontParams, goalParams, grantParams, hunkParams, keysParams, memoryParams, pinParams, readParams, renewUndoParams, repoPathParams, restoreParams, planParams, profileParams, reviewParams, resizeParams, rulesParams, screenParams, tailParams, taskParams, taskEventsParams, TASK_EVENT_LIMIT, timelineParams, TIMELINE_EVENTS, REPLAYED_EVENTS, tellParams, turnParams, joinParams, whyParams } from '../core/rpc.js';
+import { cancelParams, STOP_NAMES_TURN, cockpitSizes, frameParams, answerParams, cardParams, dismissParams, forgetParams, frontParams, goalParams, grantParams, hunkParams, keysParams, memoryParams, pinParams, readParams, renewUndoParams, repoPathParams, restoreParams, profileParams, reviewParams, resizeParams, rulesParams, screenParams, tailParams, taskParams, taskEventsParams, TASK_EVENT_LIMIT, timelineParams, TIMELINE_EVENTS, REPLAYED_EVENTS, tellParams, turnParams, joinParams, whyParams } from '../core/rpc.js';
 import { err, mapErr, ok, type Result } from '../core/result.js';
 import { screenTail } from './screen.js';
 import type { Booted } from './boot.js';
@@ -112,18 +112,13 @@ const handlers = new Map<string, Handler>([['front.tools', frontToolsHandler(b)]
   handlers.set('turn.steer', steerHandler(front.steer));
   // The picker row that stands for a role's model: the candidate itself for the roles that call from the daemon,
   // the row that runs it for the roles that spawn (`rowOfWorker`); '' when no row does.
-  handlers.set('front.list', async () => { const [config, usage] = await Promise.all([readConfig(paths.config), nativeUsage()]); const ownCalls = ownCallsInWorkers(config, b.folder), fronts = front.list(), known = logins();
-    return ok({ notice: nativePickerNotice(b.auth, { enabled: config.nativeCodex.enabled }, fronts), chosen: ownCalls ? rolesIn(config, b.folder)['front'] !== undefined : config.front !== null, fronts: fronts.map((f) => ({ ...f, paid: frontPaid(f), ...frontAllowance(f), ...(ownCalls && known[f.id] !== undefined ? { login: known[f.id] } : {}) })), roles: b.tasks.roles().map((r) => ({ ...r, front: spawns(r.role) ? rowOfWorker(fronts, r.model) : r.model })), keys: withSpend(keyRows(), store), ...tasksHere({ ownCalls, assign: b.assign }), workers: workerFaces().map(({ id, name, mark, paid }) => ({ id, name, mark, paid })), nativeUsage: usage }); });
+  handlers.set('front.list', async () => { const [config, usage] = await Promise.all([readConfig(paths.config), nativeUsage()]); const fronts = front.list(), known = logins();
+    return ok({ notice: nativePickerNotice(b.auth, { enabled: config.nativeCodex.enabled }, fronts), chosen: rolesIn(config, b.folder)['front'] !== undefined, fronts: fronts.map((f) => ({ ...f, paid: frontPaid(f), ...frontAllowance(f), ...(known[f.id] !== undefined ? { login: known[f.id] } : {}) })), roles: b.tasks.roles().map((r) => ({ ...r, front: spawns(r.role) ? rowOfWorker(fronts, r.model) : r.model })), keys: withSpend(keyRows(), store), ...tasksHere({ assign: b.assign }), workers: workerFaces().map(({ id, name, mark, paid }) => ({ id, name, mark, paid })), nativeUsage: usage }); });
   handlers.set('role.set', roleSet(b, front));
   handlers.set('front.select', taking(frontParams, 'front.select needs {id}', (p) => front.select(p.id, { fresh: p.fresh === true })));
   // The board beside the Briefy tab reads this repo's pull requests (2026-09-24); read-only, the watch's own rows.
   handlers.set('prs.list', () => Promise.resolve(mapErr(shownPrs(store, b.repo), (e) => e.message)));
   handlers.set('goals.list', () => Promise.resolve(mapErr(store.goals(), (e) => e.message)));
-  handlers.set('goal.plan', (params) => {
-    const p = planParams.safeParse(params);
-    if (!p.success) return Promise.resolve(err('goal.plan needs {line}'));
-    const planned = b.tasks.plan(p.data.line); return Promise.resolve(planned.ok ? ok(planned.value.ack) : planned);
-  });
   // The same re-check `/recheck gN` makes (S151/S178): a failed goal's own checks again, nothing new filed.
   handlers.set('goal.recheck', taking(goalParams, 'goal.recheck needs {goalId}', (p) => b.tasks.recheck(p.goalId)));
   // Only the turn the person saw stops (front-door E2): ten ^C on 2026-10-27 each stopped whichever line had just begun.

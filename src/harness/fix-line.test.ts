@@ -1,15 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { fixChainRefusal, fixLineOf, workOf } from './fix-line.js';
-import { filedTask, recordedHarness, reportDone } from './fixture.js';
-import { taskIn, taskRows } from '../memory/store.js';
+import { fixLineOf, workOf } from './fix-line.js';
+import { filedTask, recordedHarness } from './fixture.js';
 import { commitFiles, fixtureRepo, gitSync, headSha } from '../workers/fixture.js';
 import { diffRead } from './branch-diff.js';
 import { onHost } from '../workers/jail-fixture.js';
 import * as results from './results.js';
 import { ok } from '../core/result.js';
-import { FIX_UNCHANGED, recheckFix, type RecheckAsk } from './recheck.js';
-import { keptForReview } from './kept-shown.js';
-import type { Called } from './review-call.js';
 
 const opened: { close: () => void }[] = [];
 afterEach(() => { vi.restoreAllMocks(); for (const store of opened.splice(0)) store.close(); });
@@ -20,24 +16,12 @@ const incrementalWork = () => {
   return { store: h.store, id: filedTask(h, 'save updates', { branch: 'work', base: 'original', state: 'done' }) };
 };
 
-it('a fix round follows only the newest fix, finished and unlanded, and stops at the cap', () => {
-  const h = recordedHarness();
-  opened.push(h.store);
-  const root = filedTask(h, 'persist updates');
-  let previous = root;
-  const file = (state: string) => { previous = filedTask(h, fixLineOf({ id: root, brief: 'persist updates' }, [{ path: 'save.ts', line: 7, severity: 'must-fix', claim: 'updates are lost' }]), { reviewOf: previous, state, branch: `fix-${previous}` }); };
-  const chain = () => taskRows(h.store).filter((r) => r.id !== root);
-  const newest = () => { const row = taskIn(h.store, previous); if (row === undefined) throw new Error('missing fix'); return row; };
-  for (const state of ['done', 'paused']) file(state);
-  expect(fixChainRefusal(chain(), newest())).toContain('(paused)');
-  reportDone(h, previous);
-  expect(newest().state).toBe('done');
-  expect(fixChainRefusal(chain(), newest())).toBeNull();
-  // A newest fix that landed with its task (2026-11-26) closes the chain, and says so: nothing of it is left to finish.
-  expect(h.store.updateTask(previous, { state: 'merged', fromStates: ['done'] }).ok).toBe(true);
-  expect(fixChainRefusal(chain(), newest())).toBe(`newest fix #${previous} has already landed; another round is new work on landed code — file it as a task of its own`);
-  file('done');
-  expect(fixChainRefusal(chain(), newest())).toContain('no fourth round');
+it('a fix round is told it is the one round, and each blocker the check Briefy runs after it', () => {
+  const check = { file: 'test/save.test.ts', content: "it('keeps updates', () => {});", run: 'npx vitest run test/save.test.ts' };
+  const line = fixLineOf({ id: '4', brief: 'persist updates' }, [{ path: 'save.ts', line: 7, severity: 'must-fix', claim: 'updates are lost', check }, { path: 'save.ts', line: 9, severity: 'nit', claim: 'name it better' }]);
+  expect(line).toContain('Fix what the review of task #4 found. This is its one fix round.');
+  expect(line).toContain(`| - save.ts:7 updates are lost\n|   Briefy runs this check once this round ends, and it must pass: \`${check.run}\` (${check.file}):\n| ${check.content}`);
+  expect(line).not.toContain('name it better');
 });
 
 it('pins every incremental read to the preceding reviewed tip', async () => {
@@ -70,59 +54,6 @@ it('a cut log cannot claim a whole file when a later patch to that file was omit
   expect(read.value.files).toEqual([{ file: 'save.ts', added: 2, removed: 0 }]);
   expect(read.value.shown).toBe(0);
   expect(read.value.text).toContain('(diff cut: 0 of 1 file shown)');
-});
-
-/** A filed task and its finished fix, with git answering a reviewed tip, a feedback tip and the fix's delta between them,
- *  and a reviewer that says the findings it is given still stand. */
-const feedbackWork = (h: ReturnType<typeof recordedHarness>, done: { readonly task: string; readonly fix: string; readonly found: Called['findings'] }) => {
-  const root = filedTask(h, done.task, { branch: 'work', state: 'done' });
-  const fix = filedTask(h, done.fix, { branch: 'fix', reviewOf: root, state: 'done' });
-  const of = taskIn(h.store, root), row = taskIn(h.store, fix);
-  if (of === undefined || row === undefined) throw new Error('missing feedback work');
-  const output: Record<string, string> = { 'rev-parse work': 'reviewed-tip', 'rev-parse fix': 'feedback-tip', 'diff reviewed-tip..feedback-tip': 'feedback delta' };
-  vi.spyOn(results, 'git').mockImplementation((_repo, args) => Promise.resolve(ok(output[args.join(' ')] ?? 'storage.ts')));
-  return { fix, of, row, output, ask: vi.fn<RecheckAsk>().mockResolvedValue(ok({ findings: [...done.found], by: 'independent reviewer' })) };
-};
-
-it('a filed feedback recheck supplies the reviewed tip, requirements and critical old-line exceptions', async () => {
-  const h = recordedHarness();
-  opened.push(h.store);
-  const found = [{ path: 'storage.ts', line: 9, severity: 'must-fix' as const, claim: 'shutdown drops unsaved data' }];
-  const { fix, of, row, output, ask } = feedbackWork(h, { task: 'persist updates\nDone when: shutdown preserves all unsaved updates', fix: 'flush the buffer', found });
-  const checked = await recheckFix('/repo', { of, fix: row, had: found }, ask);
-  expect(ask).toHaveBeenCalledTimes(1);
-  const input = ask.mock.calls[0]?.[0];
-  if (input === undefined) throw new Error('no recheck request');
-  expect(input.inputState).toMatchObject({ targetHead: 'reviewed-tip', head: 'feedback-tip' });
-  expect(input.diff).toBe('feedback delta');
-  expect(input.line).toContain('Previous reviewed tip: reviewed-tip');
-  expect(input.line).toContain('shutdown preserves all unsaved updates');
-  expect(input.line).toContain('shutdown drops unsaved data');
-  expect(input.line).toContain('never waives data loss, security holes or broken Done-when requirements');
-  expect(input.line).not.toContain('notes with nit severity');
-  expect(checked.why).toBe('');
-  expect(checked.head).toBe('feedback-tip');
-  // With nothing to show, nobody is asked: the must-fix stands, and no longer as one this fix took.
-  output['diff reviewed-tip..feedback-tip'] = '';
-  expect(await recheckFix('/repo', { of, fix: row, had: [fix, 'another'].flatMap((by) => found.map((f) => ({ ...f, fix: by }))) }, ask)).toEqual({ found: [...found, { ...found[0], fix: 'another' }], by: '', why: FIX_UNCHANGED, head: '' });
-  expect(ask).toHaveBeenCalledTimes(1);
-});
-
-// The walk of 2026-11-29: a fix filed as its own task was re-checked in one call shown its diff and not its film, so a
-// must-fix "the film is 15 s, the owner asked 30 s" could be called settled while the fix's own render kept 15 s again.
-it('a re-check of a fix that made a film is shown that film after what its review had found', async () => {
-  const h = recordedHarness();
-  opened.push(h.store);
-  const found = [{ path: 'short.html', line: 3, severity: 'must-fix' as const, claim: 'the film is 15 s, the owner asked 30 s' }];
-  const { fix, of, row, ask } = feedbackWork(h, { task: 'cut a 30-second Short', fix: 'make the Short 30 seconds', found });
-  const film = { path: 'out/short.mp4', sha256: '5e'.repeat(32), bytes: 4096, facts: { seconds: 15, width: 1080, height: 1920, sound: true } };
-  h.store.appendEvent({ type: 'task.verified', taskId: fix, passed: true, checks: [{ name: 'render', ok: true, evidence: 'rendered', rule: '', kept: [film] }], seq: 1, at: 1 });
-  await recheckFix('/repo', { of, fix: row, had: found, made: keptForReview(h.store, fix) }, ask);
-  await recheckFix('/repo', { of, fix: row, had: found }, ask);
-  const [shown, plain] = ask.mock.calls.map((call) => call[0].line);
-  const at = ['the film is 15 s, the owner asked 30 s', `out/short.mp4 (4 KB, 15.0 s 1080×1920 sound, sha256 ${film.sha256})`, 'First, before the diff, compare this file', 'The branch now holds'].map((part) => shown?.indexOf(part) ?? -1);
-  expect({ asked: ask.mock.calls.length, inOrder: at.every((n, i) => n >= 0 && n > (at[i - 1] ?? -1)), plainHasNoFilm: plain?.includes('Briefy built the result') === false })
-    .toEqual({ asked: 2, inOrder: true, plainHasNoFilm: true });
 });
 
 onHost('incremental reviews exclude imported main changes while retaining the feedback delta', async () => {

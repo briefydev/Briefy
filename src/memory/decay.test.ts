@@ -4,17 +4,18 @@ import { bootHarness as boot } from '../harness/fixture.js';
 import { compileMemory } from './compile.js';
 
 describe('curator v2: provenance, decay, decisions', () => {
-  it('a report\'s lessons and decisions become worker facts that expire unless reconfirmed', () => {
+  it('a report\'s decisions become worker facts that expire unless reconfirmed, and its lessons are kept no more', () => {
     const { store, curator } = boot();
     const kept = curator.ingest('7', { kind: 'report', summary: 's', changes: [], decisions: ['use zod for the wire schema because vendors reject bare unions on 3 of 3 runs'], open_questions: [], lessons: ['when: the tests run; cause: the runner needs the nvm node; fix: put it on PATH; check: node --version prints it'], confidence: 0.8, done_when: [], findings: [] });
     // The count is what the result card shows: facts and decisions separately (A7).
-    expect(kept).toEqual({ facts: 1, decisions: 1 });
+    expect(kept).toEqual({ facts: 0, decisions: 1 });
     const decisions = store.byKind('decision');
     expect(decisions.ok && decisions.value[0]?.text).toBe('use zod for the wire schema');
     expect(decisions.ok && decisions.value[0]?.why).toBe('vendors reject bare unions on 3 of 3 runs');
     expect(decisions.ok && decisions.value[0]?.provenance).toBe('worker');
     expect(decisions.ok && decisions.value[0]?.expiresAt).not.toBeNull();
-    expect(curator.sweep(Date.now() + MEMORY.workerTtlMs + 1)).toBe(2);
+    expect(store.byKind('project')).toMatchObject({ value: [] });
+    expect(curator.sweep(Date.now() + MEMORY.workerTtlMs + 1)).toBe(1);
     const after = store.byKind('project');
     expect(after.ok && after.value.length).toBe(0);
   });

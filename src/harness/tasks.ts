@@ -1,6 +1,6 @@
-// The task loop (§3 task path, R15): brief → warm worker → legs → checkpoint → handoff → fresh session; never
-// compaction. A report passes the verifier before the developer sees it (E9); a watcher can rotate or kill a
-// task (E13); WIP is limited; a task resumes from its last checkpoint by id (E11).
+// The task loop (§3 task path, R15): brief → warm worker → legs → checkpoint → continue, or a fresh session for a
+// switch; the worker's CLI compacts its own context. A report passes the verifier before the developer sees it (E9); a
+// watcher can rotate or kill a task (E13); WIP is limited; a task resumes from its last checkpoint by id (E11).
 import { cleanupHeld, cleanupHold, WorkerCleanupError } from '../workers/cleanup.js'; import { asMode, type Mode } from '../core/intent.js'; import { NO_WORKER, type AssignTask, type Placement } from './assign.js';
 import { err, ok, toError, tryCatch, type Result } from '../core/result.js'; import { BY_A_RESTART, OWN_FAULT, STARTUP_SPENT, STOPPED_BY_BRIEFY, stopWords, taskWord } from '../core/words.js';
 import { taskIn, type TaskRow } from '../memory/store.js';
@@ -12,8 +12,7 @@ import { taskChecks, taskDiffBase } from './checks.js'; import { keptBase } from
 import { leasedCredit } from './credit.js'; import { advisedStart } from './start-notes.js'; import { createProving } from './route-proof.js';
 import { identify, type Identity } from './identity.js'; import { keepStart } from './goal-waits.js';
 import { watchProgress, type ProgressWatch } from './progress.js';
-import { announce, board, briefFor, ceilingOf, charged, cutShort, failureOf, fromCheckout, knownWindow, leg, oneRun, pausedOf, pausedOutcome, pauseIdle, reportLeg, requestLine, settled, waiting, type Leg, type Paused, type Progress, type TaskRunnerOptions } from './legs.js'; import { rowSaved } from './row-news.js'; import { sayLanding } from './lands-on.js';
-import { reviewCheckFollowup } from './review-check-followup.js';
+import { announce, board, briefFor, charged, cutShort, failureOf, fromCheckout, leg, oneRun, pausedOf, pausedOutcome, pauseIdle, reportLeg, requestLine, settled, waiting, type Leg, type Paused, type Progress, type TaskRunnerOptions } from './legs.js'; import { rowSaved } from './row-news.js'; import { sayLanding } from './lands-on.js';
 import { browseOnTask } from './browsers.js';
 import { allowanceUnavailable, legForMode, refusedWorkerAdmission, taskWatch } from './spend.js';
 import { handBack, requeueLight } from './relight.js';
@@ -107,8 +106,8 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
   // Every harness turn passes here (`legs.ts leg`): the builder's, the tester's, a dispute's and a checkpoint ask
   // each wait out a usage cap on their own route, again on the session capacity left them, rather than failing the task.
   const recovered: NonNullable<TaskRunnerOptions['recover']> = (p, input, turn) => { let on = p; return withQuota(p.taskId, p.lease.adapter, async () => { const r = await capacity.run(on, input, queuedTells(told, turn)); on = r.p; return r; }, (r) => r.leg.error); };
-  const roomy = (p: Progress, paused: Paused): boolean => paused.contextTokens === null || paused.contextTokens <= ceilingOf(paused.window, knownWindow(p.lease.worker.capability, p.lease.model)); const inputFor = (p: Progress): Promise<string> => p.lease.answer === true ? Promise.resolve(answerInput(o.store, p, told.get(p.taskId) ?? [])) : briefFor(o, p, () => told.get(p.taskId) ?? []);
-  /** A worker that paused continues in place while its context is small — unless a switch is pending or it is not. */
+  const inputFor = (p: Progress): Promise<string> => p.lease.answer === true ? Promise.resolve(answerInput(o.store, p, told.get(p.taskId) ?? [])) : briefFor(o, p, () => told.get(p.taskId) ?? []);
+  /** A worker that paused continues in place — unless a switch is pending or its session stopped answering. */
   const proceed = async (p: Progress, paused: Paused, kills: ReadonlyMap<string, string>): Promise<Result<Next, string>> => {
     const wanted = switches.get(p.taskId) ?? (paused.fresh === true ? capacity.instead(p) : null);
     switches.delete(p.taskId);
@@ -119,7 +118,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
     // Tells stay queued through the hand-over, a rotation's awaits included, and are handed to the leg that takes over
     // once the last of them is past, so none falls between two legs (S150) and none is in the brief as well.
     const handed = (r: Result<Next, string>): Result<Next, string> => (r.ok ? ok({ ...r.value, input: `${r.value.input}${fromTheUser(taken(told, p.taskId))}` }) : r);
-    if (wanted === null && paused.fresh !== true && roomy(p, paused)) return handed(await parking.inPlace(p, paused.cp, `Continue.\n${handoff(paused.cp, p.prev).text}\n${extra}`));
+    if (wanted === null && paused.fresh !== true) return handed(await parking.inPlace(p, paused.cp, `Continue.\n${handoff(paused.cp, p.prev).text}\n${extra}`));
     const rotated = await rotation.rotate(p, paused, wanted);
     if (!rotated.ok) return rotated;
     const input = `${await inputFor(rotated.value)}\n${extra}`;
@@ -128,7 +127,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
     return killed === null ? handed(ok({ p: rotated.value, input })) : err(killed);
   };
 
-  /** The runner has asked this worker to stop mid-leg: a switch, a message, a pause, or a context at its ceiling — a
+  /** The runner has asked this worker to stop mid-leg: a switch, a message or a pause — a
    *  pause held on a card that never reached the worker (`unsent`) is not one, and the leg's own error is its own. */
   const asked = (taskId: string, h: Sent = { unsent: false }): boolean => switches.has(taskId) || told.has(taskId) || (pauses.has(taskId) && !h.unsent);
   /** The task waits on a person: a card of its run is up, or its worker gave its process back to wait (P15). */
@@ -137,10 +136,9 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
   // interrupt then takes the road every pause takes.
   const holds = createHolds({ bus: o.bus, waits, interrupt: (taskId, how) => active.get(taskId)?.worker.interrupt(how === 'soft' ? { soft: true } : undefined) });
 
-  /** An alert interrupts the leg: mismatch, trajectory and a context at its ceiling all rotate on the same
-   *  adapter; a kill ends the task. `switches` plus the interrupt is the whole of it — `forcedPause` then asks
-   *  for the checkpoint in the session that still has room to write one, and `proceed` rotates on the path a
-   *  `/switch` has always taken. */
+  /** An alert interrupts the leg: mismatch and trajectory rotate on the same adapter; a kill ends the task.
+   *  `switches` plus the interrupt is the whole of it — `forcedPause` then asks for the checkpoint, and `proceed`
+   *  rotates on the path a `/switch` has always taken. */
   const onAlert = (p: Progress, kills: Map<string, string>) => (a: Alert) => {
     o.bus.emit({ type: 'task.alert', taskId: p.taskId, kind: a.kind, detail: a.detail });
     if (a.kind === 'kill') kills.set(p.taskId, a.detail);
@@ -322,8 +320,6 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
     if (paused !== null) return checkpointReply(p, paused, l, reply);
     if (reply !== null) return reply;
     p = rebriefed(o.store, beside.on(p), { kept: beside.kept(p.taskId) });
-    const check = await reviewCheckFollowup(o, p, leg, l.refused);
-    if (check !== null) return check;
     const v = p.lease.answer === true ? await completions.answer(p, leg) : await verify(p, leg, l);
     if ('outcome' in v) return v;
     const back = onto(p, v); return switches.has(back.p.taskId) ? sentOn(back, p, sentBack(back.p, leg, v.retry), l) : { next: back };

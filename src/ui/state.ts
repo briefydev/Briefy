@@ -101,8 +101,8 @@ export type Screen = Named & {
   /** The turn whose hand-over line is being dropped (`appendDelta`): its start went, so the rest of that line goes. */
   /** `memoryTurn`: the turn that answers a memory line, while it is the one talking: its reply is marked (`Line reply.memory`). */
   readonly acking: string | null; readonly memoryTurn?: string | null;
-  /** The turn that made its bookkeeping call (`record_ledger`, `suggest_next`), until it ends: what it writes from there is
-   *  held where it could say its answer again (`said-once.ts`). */
+  /** The turn that made its bookkeeping call (`record_ledger`, `suggest_next`, on turns stored before 2026-12-13), until it
+   *  ends: what it writes from there is held where it could say its answer again (`said-once.ts`). */
   readonly recorded?: string | null;
   readonly login: Login | null;
   /** Every open question, oldest first; the head is rendered. */

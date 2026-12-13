@@ -17,8 +17,9 @@ vi.mock(import('../providers/index.js'), async (importOriginal) => ({ ...(await 
 describe('the front on a model, asked where the checkout stands', () => {
   it('sends the commit main is at as of each turn, never the one an earlier turn read', async () => {
     const repo = await tempRepo();
-    // The front on a model is the old way, said off at boot: own calls, the default since 2026-11-16, chat only in an installed CLI.
-    const b = await mustBoot({ cwd: repo, db: ':memory:', auth: NOTHING_SIGNED_IN, workers: 'none', preferred: MODEL, ownCalls: 'off' });
+    const b = await mustBoot({ cwd: repo, db: ':memory:', auth: NOTHING_SIGNED_IN, workers: 'none', preferred: MODEL });
+    // A chat is chosen at its first turn, never at boot: taken here as `/use` takes it.
+    await b.front.select(MODEL);
     sent.length = 0;
     const before = headSha(repo);
     await b.front.run('where is main?');

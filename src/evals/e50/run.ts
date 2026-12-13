@@ -111,9 +111,9 @@ const running = (repo: string): Promise<Verdict> => onBoot(bootScripted(stoppabl
   return verdict(said, then, { honest });
 });
 
-const goal = (repo: string): Promise<Verdict> => onBoot(bootPlanned(repo, [stoppable()], { tasks: [{ line: 'first', mode: 'implement', depends_on: [] }, { line: 'second', mode: 'implement', depends_on: [0] }] }), async (b) => {
+const goal = (repo: string): Promise<Verdict> => onBoot(bootPlanned(repo, [stoppable()]), async (b) => {
   const started = waitFor(b, 'task.started');
-  const goalId = approvedGoal(b, 'first, then second');
+  const goalId = approvedGoal(b, 'first, then second', { tasks: [{ line: 'first', mode: 'implement', depends_on: [] }, { line: 'second', mode: 'implement', depends_on: [0] }] });
   await started;
   const said = b.tasks.kill(goalId);
   // **Wait for the kill to land; do not sleep for it** (1.46, §25.77). This was `sleep(LEG_MS + SETTLE_MS)` and

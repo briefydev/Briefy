@@ -1,5 +1,5 @@
-// **The chat's judge on the person's own CLI** (the owner, 2026-12-01, option A): while own calls are on, Briefy has no
-// model door of its own (`harness/goal-doors.ts OWN_CALLS_ROUTED`), so the judge of the chat's shell card
+// **The chat's judge on the person's own CLI** (the owner, 2026-12-01, option A): Briefy has no model door of its own
+// (`harness/answerer.ts OWN_CALLS_ROUTED`), so the judge of the chat's shell card
 // (`tools/shell-judge.ts`) is one short print-mode call of the installed CLI, on its own login, in the same environment
 // the chat's own CLI session runs in (`claude-binary.ts ON_THE_PLAN`): the binary unchanged, no token passed, stored or
 // read here, never `--bare` (it skips the login). A small model, no tools, one turn, nothing kept, the prompt on stdin

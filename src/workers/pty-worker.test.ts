@@ -68,8 +68,8 @@ describe('ordinary reply prose on the terminal worker path', () => {
       const report = lean ? { brief: 'current.signed', ...(checkpoint === true ? { checkpoint: true } : {}) } : undefined;
       const rendered = worker.capability.render?.({ intent: { task: 'fix retries', mode: 'implement', constraints: [], doneWhen: [] }, prefix: [], context: [], rules: [], contract: '', ...(report === undefined ? {} : { report }) });
       expect(rendered?.includes('with the Write tool')).toBe(!lean);
-      expect(rendered).not.toContain('review_check');
-      expect(reviewerPrompt(worker)).toContain('review_check');
+      expect(rendered).not.toContain('"check":{');
+      expect(reviewerPrompt(worker)).toContain('"check":{');
       const running = (async () => { for await (const event of worker.send('brief', undefined, report)) seen.push(event); })();
       await vi.advanceTimersByTimeAsync(PTY.readyQuietMs);
       const spec = await relayTurn({ transcript, onHook, tools: tools !== false, file: file !== false, reportPath });

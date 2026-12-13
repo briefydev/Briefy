@@ -27,7 +27,6 @@ export const SURFACE: Readonly<Record<string, Surface>> = {
   '/diff': 'pane',
   '/trace': 'pane',
   '/review': 'pane',
-  '/plan': 'modal',
   '/report': 'modal',
   '/why': 'modal',
   '/memory': 'modal',

@@ -7,7 +7,7 @@ import { asProfile, DIAL_SAID, PROFILES } from '../harness/modes.js';
 import { DEFAULT_PROFILE } from '../harness/shadow.js';
 import { asEffort, DEFAULT_EFFORT, EFFORT_SAID, EFFORTS, FAST_WORDS, fastWordOf } from '../harness/effort.js';
 import { asTestsMode, DEFAULT_TESTS, TESTS_MODES, TESTS_SAID } from '../harness/tests-mode.js';
-import { DEFAULT_SUGGEST, SUGGEST_SAID } from '../harness/suggest-mode.js';
+import { asSuggestMode, DEFAULT_SUGGEST, SUGGEST_MODES, SUGGEST_SAID, suggestModeOf } from '../harness/suggest-mode.js';
 import { DEFAULT_LIMITS } from '../core/limits.js';
 import { SHOWN_ROLES, shownRoles, type Role } from '../core/roles.js';
 import { endpointOf } from '../core/commands.js';
@@ -17,7 +17,7 @@ import { rolePicker } from './modal-stack.js';
 import { ceiling, flag, folderName, isAmount, kept, ON_OFF, type ChoiceRow, type GoRow, type SettingsInput, type Tab, type TypedRow, WAITING } from './settings-model.js';
 import { lookTab, aboutTab } from './settings-look.js';
 import { publish, rulesTab } from './settings-rules.js';
-import { apiKeys, chatgpt, planChat } from './settings-logins.js';
+import { apiKeys, chatgpt } from './settings-logins.js';
 import { connections } from './settings-connections.js';
 import { nativeContinue, nativeLogin, nativeStop, nativeWeek } from './settings-native.js';
 
@@ -74,23 +74,19 @@ const tests: ChoiceRow = {
   means: (word) => `${word}: ${TESTS_SAID[asTestsMode(word) ?? DEFAULT_TESTS]}`,
 };
 
-/** The guess at your next line (task row 96), every repo: on or off here; `/suggest every` is the command's alone, and
- *  reads as on. */
+/** The guess at your next line (task row 96), every repo: the chat model's own, on or off. A word an older daemon says
+ *  (`sure`, `every`) reads as on. */
 const suggest: ChoiceRow = {
   kind: 'choice',
   id: 'suggest',
   name: 'Suggest next message',
   standard: DEFAULT_SUGGEST,
-  help: 'After an answer, Briefy suggests your next message. Tab accepts it.',
+  help: 'After an answer, the chat model guesses your next line. Tab takes it.',
   applies: 'applies to the next answer',
-  details: '/suggest every suggests after every answer, not only when the guess is likely right.',
-  choices: [
-    { word: 'sure', label: 'on' },
-    { word: 'off', label: 'off' },
-  ],
-  current: (s) => (s.view?.suggest === 'every' ? 'sure' : (s.view?.suggest ?? '')),
+  choices: SUGGEST_MODES.map((m) => ({ word: m, label: m })),
+  current: (s) => (s.view === null ? '' : suggestModeOf(s.view.suggest)),
   choose: (word) => kept(`/suggest ${word}`),
-  means: (word, s) => (word === 'off' ? `off: ${SUGGEST_SAID.off}` : `on: ${SUGGEST_SAID[s.view?.suggest === 'every' ? 'every' : 'sure']}`),
+  means: (word) => `${word}: ${SUGGEST_SAID[asSuggestMode(word) ?? DEFAULT_SUGGEST]}`,
 };
 
 const prs: ChoiceRow = {
@@ -272,13 +268,11 @@ const servers: TypedRow = {
   verb: 'add one',
 };
 
-// `/own-calls` has no row here (the owner, 2026-11-26): it switches back to the old way while that still exists, and a
-// control for a switch-over is not a setting a user is asked to understand. The command still answers.
 const models: Tab = {
   name: 'Models',
   groups: [
     { head: here, rows: SHOWN_ROLES.map((r) => roleRow(r)) },
-    { head: () => 'Sign-ins · all projects', rows: [chatgpt, apiKeys, servers, planChat] },
+    { head: () => 'Sign-ins · all projects', rows: [chatgpt, apiKeys, servers] },
     { head: () => 'Codex · all projects', rows: [nativeLogin, nativeStop, nativeWeek, nativeContinue] },
   ],
 };

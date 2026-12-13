@@ -13,9 +13,6 @@ import { z } from 'zod';
 import { createServer } from 'node:net';
 import { socketAnswers } from './core/paths.js';
 import { HOST } from './core/budgets.js';
-import { writeConfig } from './core/config.js';
-import { repoKey } from './core/same-path.js';
-import { SIGN_IN_THEN, SIGN_IN_WAYS } from './providers/logins.js';
 import { HELP } from './verbs.js';
 import { gitSync } from './workers/fixture.js';
 import { onHost } from './workers/jail-fixture.js';
@@ -364,21 +361,3 @@ describe('a daemon that starts while another finishes its shutdown', () => {
   }, HANDOVER_TEST_MS);
 });
 
-// Nothing signed in used to read "log into a coding CLI or set an API key (R22)": which CLI, which variable, and a
-// rule id no newcomer can look up. The ways are the providers' own list, printed under the row.
-describe('briefy doctor with nothing signed in', () => {
-  it('names every way to give briefy a model with own calls off, and no rule id', async () => {
-    const where = await away();
-    const home = freshHome('doctor-none');
-    await mkdir(home, { recursive: true });
-    // This generic sign-in list is the separate-call path; the default names selected CLI routes instead.
-    expect((await writeConfig(join(home, 'config.json'), { ownCalls: { [repoKey(where.cwd)]: 'off' } })).ok).toBe(true);
-    const ran = await runCli(home, ['doctor'], where);
-    expect(ran.out).not.toMatch(/\(R\d+\)/u);
-    const models = ran.out.split('\n').find((l) => l.includes(' models ')) ?? '';
-    // A machine running Ollama has a model with no sign-in at all; the list is for every other machine.
-    if (models.startsWith('✓')) return;
-    for (const way of SIGN_IN_WAYS) expect(ran.out).toContain(way);
-    expect(ran.out).toContain(SIGN_IN_THEN);
-  });
-});

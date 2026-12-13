@@ -11,15 +11,14 @@ import { GOAL } from '../core/budgets.js';
 import { ok, type Result } from '../core/result.js';
 import { describeGoalRetry, describeGoalWrite, worldChangeReach } from '../workers/describe.js';
 import { isLoopbackUrl } from '../harness/hosts.js';
-import { movesMoney } from '../harness/modes.js';
 import { keptStep, type Kept, type Print } from './flows.js';
 import type { Hands, Look, Ran } from './hands.js';
 import { chooseRef } from './choose.js';
 import { failedKind, heal, repeatKey, whyLine, type Healing, type Obstacle, type ObstacleKind, type Rung } from './heal.js';
-import { filesUnasked, gated, lookedAt, outcomeOf, targetOf } from './gate.js';
+import { filesUnasked, gated, outcomeOf, targetOf } from './gate.js';
 import { planSteps, stepSaid, type Before, type PlanStep, type RunStep } from './plan.js';
 import { inScope, isWrite, scopeOf, scopeSaid, siteOf, writesAfter, type Scope } from './scope.js';
-import { foreseen } from './simulate.js';
+import { pressSaid } from './simulate.js';
 import { removalUnasked, unaskedSaid } from './removal.js';
 import { given } from './addresses.js';
 import type { Ask, DriveDeps, Finding } from './drive.js';
@@ -110,7 +109,7 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
   /** The screen is this machine's: a page on loopback, the task's own app (#81), or hands that say their screen is. */
   const own = (): boolean => hands.own === true || isLoopbackUrl(hands.where());
   /** Whether step `i` is read before it runs: the gate's press (`gate.ts`), or files nobody named. */
-  const stops = (i: number): boolean => gated(s.steps, i, s.look, { own: own(), worker: d.ownCalls?.() === true }) || unasked(i).length > 0;
+  const stops = (i: number): boolean => gated(s.steps, i, s.look, { own: own() }) || unasked(i).length > 0;
   const relook = async (): Promise<Result<Look, string>> => {
     const looked = await hands.look();
     if (looked.ok) s.look = looked.value;
@@ -302,19 +301,15 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
   /** The prediction and its permission outcome, shared by freshly planned and kept steps. */
   const pressAfterLook = async (step: RunStep, at: { readonly line: string; readonly origin: string }): Promise<Stop | null> => {
     const { line, origin } = at;
-    const worker = d.ownCalls?.() === true;
-    const seen = await foreseen((...args) => { s.turns += 1; return d.once(...args); }, { goal: ask.goal, step: lookedAt(step), line, where: hands.where(), outcome: outcomeOf(step), profile: d.profile, own, worker });
-    // Full-auto asks nobody (the owner, 2026-09-24): a press the look ahead says goes past the goal is not made, and
-    // the goal stops saying why. Money is the one card every dial keeps (§13).
-    if (!worker && !seen.proceed && d.profile() === 'full-auto' && !movesMoney(line)) return stop(`not pressed: ${stepSaid(step)} — ${seen.outcome}; full-auto asks nobody, so a press past the goal is not made`);
+    const seen = pressSaid(line);
     // The worker's unsettled prediction reaches the same gate as its tools: ask, or park on full-auto.
-    if (!seen.proceed && !(await carded(step, `${stepSaid(step)} on ${line} at ${origin} — ${seen.outcome}`, origin))) return stop(`${worker && d.profile() === 'full-auto' ? 'not pressed' : 'you refused'} ${stepSaid(step)}: ${seen.outcome}`);
+    if (!(await carded(step, `${stepSaid(step)} on ${line} at ${origin} — ${seen}`, origin))) return stop(`${d.profile() === 'full-auto' ? 'not pressed' : 'you refused'} ${stepSaid(step)}: ${seen}`);
     return cleared();
   };
   /** One card on the step at hand: its words, the origin its reach is said by. */
   // The worker's request uses the same tool identity as its MCP/relay acts, so the existing gate reads its world
   // change reach. A bare "browser"/"device" is unknown to that gate and full-auto would allow it as local work.
-  const carded = (step: RunStep, what: string, origin: string): Promise<boolean> => d.card({ tool: d.ownCalls?.() === true ? `mcp__briefy__${d.words.hands}` : d.words.hands, input: { goal: ask.goal, step: stepSaid(step) }, what: `${d.words.hands}: ${what}`, blastRadius: worldChangeReach(origin), reversible: false });
+  const carded = (step: RunStep, what: string, origin: string): Promise<boolean> => d.card({ tool: `mcp__briefy__${d.words.hands}`, input: { goal: ask.goal, step: stepSaid(step) }, what: `${d.words.hands}: ${what}`, blastRadius: worldChangeReach(origin), reversible: false });
   /** The step at hand read and let through: it runs at the head of the next batch. */
   const cleared = (): null => { s.simulated.add(s.at); return null; };
   /** Files the person's words never named and this goal never downloaded, into a page — where a page's words would

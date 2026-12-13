@@ -88,8 +88,8 @@ rm -rf ~/.briefy     # Briefy's home: settings, store, logs, keys, tool caches, 
 2. **Watch the dry run.** On the first open, choose who answers you; the welcome card then says what it found.
    <kbd>Enter</kbd> runs one whole task on a throwaway repo with a scripted worker: free, and nothing of yours is
    touched. <kbd>Esc</kbd> skips it; `/tour` runs it any time.
-3. **Say what you want**, in your own words: `add rate limiting to the upload route`. `/plan <line>` shows the tasks
-   before anything runs. With own calls on (the default), chat runs in a coding
+3. **Say what you want**, in your own words: `add rate limiting to the upload route`. One piece of work runs as one
+   task; for several, the chat lists them as linked tasks on one goal and shows the list before anything runs. Chat runs in a coding
    CLI installed and signed in on its own login, or on your own API key: your first line asks which CLI answers, and no
    switch stands before it. A key's models stand beside your CLIs in `/model`, for the chat and for tasks; with a key
    and no CLI, your first line asks which of its models answers. With neither, the welcome card,
@@ -201,22 +201,21 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   selected login and billing route. **Check again** rechecks readiness; **Keep paused** leaves them for you to resume.
 - **One loop.** The lean loop was removed. A `.briefy.json` that still says `"loop": "lean"` reads as before: the
   key is ignored, the default path runs, and `briefy doctor` says so in one line.
-- **Bigger work gets a plan.** It becomes several tasks, run at once where they don't depend on each other, and lands
-  on one branch. For **Improve uploads** (g1), use `/diff g1`, `/merge g1`, `/pr g1`. When its judge passes,
-  `/merge g1` lands it or `/pr g1` opens one pull request from that branch; nothing goes out until you say so. Only
+- **Bigger work becomes linked tasks.** The chat lists its pieces; Briefy files them as tasks on one goal, run at once
+  where they don't depend on each other, and lands them on one branch. Briefy plans nothing itself and no model judges
+  the goal: it finishes on its tasks' declared checks and its branch's. Where its branch's checks are red, it files one
+  task to close that gap, and if they are still red it ends with the gap said in its summary. A request of one piece
+  runs as a plain task, with no goal. For **Improve uploads** (g1), use `/diff g1`, `/merge g1`, `/pr g1`. Once it is
+  done, `/merge g1` lands it or `/pr g1` opens one pull request from that branch; nothing goes out until you say so. Only
   full-auto, switched on for a repo with checks, acts unasked, within your rules and once every task's review is clean
   too: one pull request if the repo is on GitHub, `gh` is signed in and the merge queue is off, otherwise a merge. Its
   tasks never go out as their own pull requests.
   Tasks filed through chat keep that order too: “A, then B using A” queues B until A has landed on the shared branch.
-  Follow-up plans index findings from all of this work's landed investigations, including earlier rounds.
   Worker briefs keep each finding they act on in full, including its file:line and quoted text.
-  If the planner cannot produce an initial plan, Briefy says why and offers one task with your full requirements.
-  Words you add with `/tell g1 …` while **Improve uploads** (g1) is still planning are planned again before its plan
-  is shown or run, so a change of mind is never lost to a plan made from your first words.
-  A leading build request stays in implement mode even when it mentions a review or PR; explicit review and
-  investigation requests stay read-only.
-  If the initial planner for **Improve uploads** (g1) fails before tasks are filed, `/resume g1` retries planning
-  from the saved request and your decisions.
+  Words you type on the plan card that are not one of its three answers bring the same list back up: tell the chat
+  what to change, and it files the changed list.
+  If the list of **Improve uploads** (g1) could not be filed before any task existed, `/resume g1` puts its card up
+  again from the saved list.
 - **Red branches get priority.** When a slot frees, fixes for a red main or planned work's branch run before reviews and new
   build work, unless you have put a task ahead with `/first`. Alerts and repair briefs name the branch that is red;
   a repair for planned work lands on its branch.
@@ -245,8 +244,8 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   worker builds (off by default). `/review off` skips the review.
 - **Steer while it runs.** For **Add rate limiting to the upload route** (#3), use `/tell 3 <words>`, `/pause 3`,
   `/resume 3`, `/kill 3`; `/switch 3 <model>` moves a running task to another model.
-  `/tell` reaches planners and reviewers at a checkpoint too; a resumed planner or reviewer
-  keeps its full original brief and your steering. `/pause g1` holds **Improve uploads** (g1) even while it is still planning;
+  `/tell` reaches reviewers at a checkpoint too; a resumed reviewer
+  keeps its full original brief and your steering. `/pause g1` holds **Improve uploads** (g1) even while its card is up;
   `/resume g1` carries it on. A worker near its task's leg or token cap is told to save what
   it has and end there, including on its first turn after a resume.
   Stopping a planning or other read-only task with `/kill` reports `killed by you: stopped with /kill`, without
@@ -331,11 +330,9 @@ Codex agent tabs check the installed CLI's model settings before opening and sen
 the sharing connection. Model and effort choices stay yours, including when reopening a saved session. After this
 update, existing rooms move to the updated background process when idle; busy turns continue on their current process.
 
-Goal completion checks prefer that reviewer when none of the goal's writers used its model, with own calls on or
-off. The goal judge's row keeps a note naming the chosen model and the reason for its selection, even after later row writes.
 If `/model add` cannot save an endpoint, it reports the write error and leaves the previous configuration in place.
 
-Integrated plan chat applies with own calls off and is off by default; enable it in Settings → Models or with `/settings plan-chat on`. Earlier saved plan-chat choices remain enabled. With own calls on, an installed CLI's own chat row needs no switch. Workers and CLI rooms keep their own login behavior.
+Integrated plan chat applies to a chat kept with `/settings chat keep` and is off by default; enable it in Settings → Models or with `/settings plan-chat on`. Earlier saved plan-chat choices remain enabled. An installed CLI's own chat row needs no switch. Workers and CLI rooms keep their own login behavior.
 
 The model picker keeps named native Codex models available when installed CLI chat is selected.
 The installed Codex chat connection and Briefy's native Codex worker login are separate: choose a
@@ -363,7 +360,7 @@ that work in briefs and reviews; tasks in other planned work, or standalone task
 
 An instruction or reference kept for particular planned work reaches only its plan, implement, fix and review tasks,
 even when their wording differs. Instructions kept without that scope still follow topic recall.
-Each task also gets up to three past lessons that match its work.
+Briefy hands a task no past lessons: put what every task should know in the repo's AGENTS.md.
 
 A **when-rule** acts when an agent's turn ends. On your yes, Briefy first tries it on your agents' past sessions on
 this machine and shows how often it would have fired; then you choose whether it drafts the words or sends them.
@@ -439,7 +436,6 @@ Reloading the client keeps an open form's purpose, selected agent and model, cur
 
 | Inside Briefy | |
 |---|---|
-| `/plan <line>` | plan your words into tasks and show them first |
 | `/diff` · `/merge` · `/pr` | read, land or open a pull request for a task or planned work |
 | `/tell` · `/pause` · `/resume` · `/kill` | steer a running task |
 | `/drive <cli>` · `/done` | drive your own agent CLI, then have it checked |

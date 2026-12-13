@@ -18,7 +18,7 @@ import { askThroughDir, FACTS_ENV, type BrowserAsk } from '../workers/browser-as
 import { browserReplySchema, type BrowserReply } from '../workers/browser-schema.js';
 
 const USAGE: Readonly<Record<BrowserAsk['hands'], string>> = {
-  browser: 'usage: briefy browser pair — the extension\'s state and, when none is on, the one load step · briefy browser do "<goal>" [url] · check "<claim>" [url] · read <url> — from inside a task · act \'<JSON>\' controls the task page with own calls on. Use act --stdio for several actions, one JSON line each. Open, click, type and select return page text and controls. Use "readAfter":false for only the receipt.',
+  browser: 'usage: briefy browser pair — the extension\'s state and, when none is on, the one load step · briefy browser do "<goal>" [url] · check "<claim>" [url] · read <url> — from inside a task · act \'<JSON>\' controls the task page. Use act --stdio for several actions, one JSON line each. Open, click, type and select return page text and controls. Use "readAfter":false for only the receipt.',
   device: 'usage: briefy device do "<goal>" [app] · check "<claim>" [app] · read [app] — from inside a task; the app by its bundle id or package, else the one in front',
   outside: 'usage: briefy outside "<command>" — from inside a task: one command run outside the sandbox in the task’s folder, once the person or full-auto’s judge allows it; only for a tool that refuses to run in the sandbox',
 };

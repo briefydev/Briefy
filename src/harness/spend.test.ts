@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Store } from '../memory/store.js';
 import { freshStore } from './fixture.js';
 import { costText, usageText } from './front-self.js';
-import { dayStart, legForMode, measuredSamples, overBudget, dayAllowance, allowanceUnavailable, reserveDayTokens, settleReservation, spentOnTask, spentToday, spentTokens, taskCost, taskWatch, TESTER_LEG, REVIEW_LEG, usageOf } from './spend.js';
+import { dayStart, legForMode, measuredSamples, overBudget, dayAllowance, allowanceUnavailable, reserveDayTokens, settleReservation, spentOnTask, spentToday, spentTokens, taskCost, taskWatch, TESTER_LEG, usageOf } from './spend.js';
 import { usageLines, type UsageTotals } from './spend-usage.js';
 import { NATIVE_USAGE_BASELINE, NATIVE_USAGE_BOUNDARY, NATIVE_USAGE_UNREPORTED } from '../core/native-usage.js';
 import { BUDGET, KILL } from '../core/budgets.js';
@@ -100,17 +100,6 @@ describe('what a task cost', () => {
     // The front's own turns belong to no task at all and must never land on one.
     billed(store, { taskId: null, workerId: 'front', role: '', costUsd: 5 });
     expect(spentOnTask(store, '1')).toEqual({ costUsd: 0.5, shares: [{ role: 'builder', costUsd: 0.5 }] });
-    store.close();
-  });
-
-  it('bills a one-call review to the task it read, and names it', () => {
-    const store = freshStore();
-    billed(store, { taskId: '1', workerId: 'w-5', role: 'builder', costUsd: 0.24 });
-    // `review-call.ts` has no worker row of its own; booked as a bare aside its cost reached no task and no report.
-    billed(store, { taskId: '1', workerId: 'aside', role: REVIEW_LEG, costUsd: 0.06 });
-    const spent = spentOnTask(store, '1');
-    expect(spent.costUsd).toBeCloseTo(0.3);
-    expect(spent.shares.map((s) => s.role)).toEqual(['builder', 'review']);
     store.close();
   });
 

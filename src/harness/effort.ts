@@ -28,7 +28,7 @@ export const DEFAULT_EFFORT: Effort = 'medium';
 export const asEffort = (word: string): Effort | null => EFFORTS.find((e) => e === word.trim().toLowerCase()) ?? null;
 
 /** Whether the dial is at `floor` or past it: what `high` buys, `xhigh` and `max` buy too. */
-export const atLeast = (dial: Effort, floor: Effort): boolean => EFFORTS.indexOf(dial) >= EFFORTS.indexOf(floor);
+const atLeast = (dial: Effort, floor: Effort): boolean => EFFORTS.indexOf(dial) >= EFFORTS.indexOf(floor);
 
 /** The levels a vendor's model is asked at. `xhigh` and `max` are chosen only on the dial's own `xhigh` and `max`, and
  *  sent only to a model whose provider lists them (`levelFor`). */
@@ -91,10 +91,6 @@ export const legEffort = (dial: Effort, p: { readonly role: string; readonly mod
  *  ran before the dial (measured 2026-09-25: effort moves a short answer by less than the noise with thinking off) —
  *  so the dial reaches the chat as the effort level alone: terser and fewer tool calls at `low`, today's at `high`. */
 export const frontEffort = (dial: Effort): ModelEffort => dial;
-
-/** How a review is bought: one read of the diff that blocks only on must-fix, the depth judge's call, or a session. */
-export type ReviewWay = 'quick' | 'judged' | 'session';
-export const reviewWay = (dial: Effort): ReviewWay => (dial === 'low' ? 'quick' : dial === 'medium' ? 'judged' : 'session');
 
 
 /** Fast mode — Opus served at up to 2.5× the output speed, billed to usage credits and never to the plan — is a

@@ -7,7 +7,6 @@ import { REVIEW } from '../core/budgets.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { Store, TaskRow } from '../memory/store.js';
 import { wholeDiff } from './branch-diff.js';
-import type { Rung } from './ladder.js';
 import { batches, filesIn } from './pr-review.js';
 import { combinedReviews, preparedCalls, reviewInOneCall, type CallInput, type Called } from './review-call.js';
 import { touchedFiles } from './review-files.js';
@@ -31,7 +30,7 @@ const callParts = async (inputs: readonly CallInput[]): Promise<Result<readonly 
   return ok(called.flatMap((c) => (c.ok ? [c.value] : [])));
 };
 
-export const reviewInBatches = async (d: { readonly store: Store; readonly repo: string; readonly row: TaskRow; readonly line: string; readonly decided: string; readonly wrote: string; readonly rungs: readonly Rung[]; readonly job?: ReviewerJob; readonly since?: string }): Promise<Result<Called & { readonly head: string }, string>> => {
+export const reviewInBatches = async (d: { readonly store: Store; readonly repo: string; readonly row: TaskRow; readonly line: string; readonly decided: string; readonly wrote: string; readonly job?: ReviewerJob; readonly since?: string }): Promise<Result<Called & { readonly head: string }, string>> => {
   const diff = await wholeDiff(d.store, d.repo, d.row.id, d.since);
   if (!diff.ok) return diff;
   const { head, base } = diff.value;
@@ -46,7 +45,7 @@ export const reviewInBatches = async (d: { readonly store: Store; readonly repo:
   const inputs = await Promise.all(parts.map(async (part, i): Promise<CallInput> => {
     const text = part.map((f) => f.text).join('');
     const line = parts.length === 1 ? d.line : `${d.line}\n${partOf({ at: i + 1, of: parts.length, paths: files.map((f) => f.path) })}`;
-    return { line: `${line}\n\n${context}`, decided: d.decided, diff: text, files: await touchedFiles(d.repo, head, text), wrote: d.wrote, rungs: d.rungs, ...(job === undefined ? {} : { job }) };
+    return { line: `${line}\n\n${context}`, decided: d.decided, diff: text, files: await touchedFiles(d.repo, head, text), wrote: d.wrote, ...(job === undefined ? {} : { job }) };
   }));
   const read = await callParts(inputs);
   if (!read.ok) return read;

@@ -118,7 +118,11 @@ export const takeBack = (diff: string, want: WantedHunk): Taken | null => {
   return hunk === undefined ? null : { file: hunk.file, at: startsAt(hunk), patch: reversePatch(hunk) };
 };
 
+/** A must-fix's own check, as its reviewer wrote it: a NEW test file, its source, and the command that runs only it. */
+export type FindingCheck = { readonly file: string; readonly content: string; readonly run: string };
+
 /** `superseded`: the owner overruled it, and why (S146) — kept on the record, never blocking, never raised again.
- *  `fix`: the fix task the verdict filed for it (S215) — once that fix is in the branch being merged, it is settled. */
-export type Finding = { readonly path: string; readonly line: number; readonly severity: string; readonly claim: string; readonly superseded?: string; readonly fix?: string };
+ *  `fix`: the fix task the verdict filed for it (S215) — once that fix is in the branch being merged, it is settled.
+ *  `check`: the test that fails while the defect is there (`round-check.ts`); a must-fix without one is a note. */
+export type Finding = { readonly path: string; readonly line: number; readonly severity: string; readonly claim: string; readonly superseded?: string; readonly fix?: string; readonly check?: FindingCheck | null | undefined };
 

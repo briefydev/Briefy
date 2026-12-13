@@ -26,7 +26,8 @@ export const LIFECYCLE = {
     unfinished: ['planning', 'awaiting', 'running'],
     moves: {
       planning: ['awaiting', 'running', 'failed', 'dropped', 'merged'],
-      awaiting: ['planning', 'running', 'failed', 'dropped', 'merged'],
+      // A plan is filed again only from a failed goal (`plan-card.ts`): a goal awaiting its card is never re-planned.
+      awaiting: ['running', 'failed', 'dropped', 'merged'],
       running: ['awaiting', 'done', 'failed', 'dropped', 'merged'],
       // goal-stack.ts joins work to a completed goal, and rechecks failed work.
       done: ['running', 'merged'],

@@ -3,14 +3,11 @@
 // (`stopReason`, `task-stop.ts`), or `/remove` (`crew.ts removeRow`, its dismissal marked `by: 'owner'`). A blocked
 // dependent keeps its own requirement. A resume, or the task back on the board, makes the part required again.
 import { z } from 'zod';
-import { attempt, err, type Result } from '../core/result.js';
 import type { Store, GoalRow, TaskRow } from './store.js';
 import type { AcceptedPartRef } from '../core/completion.js';
 import { completionBasis, latestCompletion, taskAcceptedPart } from './task-completion.js';
 import { partsOrRows, type AcceptedParts } from './goal-parts.js';
 
-/** What the goal judge is told of retained parts (`goal-check.ts`): it reads them, the parts check enforces them. */
-export const PARTS_RULE = 'Retained accepted parts cannot be removed or reworded. Every part needs current task completion evidence, including linked continuations. Briefy removing a crew row does not waive its requirement. A generic owner steering event is not a part-specific waiver authorization; a part whose task the owner stopped or removed is waived by that act. Stopping a prerequisite does not waive any dependent part. Report unmet parts instead of inventing a waiver. Never infer a waiver from worker plans, summaries or missing rows.';
 export const partWaiver = z.object({ part: z.string(), ownerEvent: z.number().int().positive() });
 type Waiver = z.infer<typeof partWaiver>;
 type Source = Pick<Store, 'events' | 'findReceipt' | 'keepReceipt' | 'workRequest' | 'task' | 'recent' | 'goalTasks'>;
@@ -73,10 +70,4 @@ export const requireCompletedGoalParts = (store: Source, row: GoalRow, waivers: 
   for (const entry of history) for (const [index] of entry.value.parts.entries()) {
     if (!covered(d, entry, index, new Set())) throw new Error(`accepted part ${entry.key}:${String(index + 1)} has no current completion evidence or explicit owner waiver`);
   }
-};
-/** A met verdict without every retained part's current evidence is not met (plan S5), whatever the judge said. */
-export const metWithParts = <A extends { readonly verdict: string; readonly waivedParts?: readonly Waiver[] | undefined }>(store: Source, row: GoalRow, answer: Result<A, string>): Result<A, string> => {
-  if (!answer.ok || answer.value.verdict !== 'met') return answer;
-  const parts = attempt(() => { requireCompletedGoalParts(store, row, answer.value.waivedParts); });
-  return parts.ok ? answer : err(parts.error.message);
 };

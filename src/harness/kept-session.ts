@@ -5,9 +5,9 @@ import { z } from 'zod';
 import { attempt } from '../core/result.js';
 import type { TaskRow } from '../memory/store.js';
 
-const keptShape = z.object({ adapter: z.string(), model: z.string().nullable(), workerId: z.string(), home: z.string(), cwd: z.string(), session: z.string(), contextTokens: z.number(), ceiling: z.number(), why: z.string(), basis: z.object({ request: z.string(), told: z.number(), brief: z.string() }).optional() });
+const keptShape = z.object({ adapter: z.string(), model: z.string().nullable(), workerId: z.string(), home: z.string(), cwd: z.string(), session: z.string(), why: z.string(), basis: z.object({ request: z.string(), told: z.number(), brief: z.string() }).optional() });
 /** What reopening a task's session needs: the CLI and model it ran on, the worker whose home holds its transcript, the
- *  session and its checkout, its context at the stop beside the ceiling a rotation hands over at, and why it stopped. */
+ *  session and its checkout, and why it stopped. Its context is the CLI's own to keep small: it compacts the session. */
 export type Kept = z.infer<typeof keptShape>;
 
 export const keptOn = (text: string): Kept | null => {

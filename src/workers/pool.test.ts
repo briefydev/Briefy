@@ -57,7 +57,7 @@ const withHomeScratch = async (run: () => Promise<void>): Promise<void> => {
 
 /** A pool over one scripted adapter, recording the model every spawn was given. `on` puts a second pool over a
  *  repo the first one already used, which is the only way to write down what a daemon restart does to it. */
-type Spawned = { readonly id: string; readonly home: string | null; readonly model: string | null; readonly profile: string; readonly context: readonly string[]; readonly env: Readonly<Record<string, string>>; readonly ownCalls: PoolOptions['ownCalls']; readonly ownCallsAtSpawn: boolean; readonly toolOwner: string | undefined; readonly forbid: SpawnOptions['forbid'] };
+type Spawned = { readonly id: string; readonly home: string | null; readonly model: string | null; readonly profile: string; readonly context: readonly string[]; readonly env: Readonly<Record<string, string>>; readonly toolOwner: string | undefined; readonly forbid: SpawnOptions['forbid'] };
 const envOf = (spawned: readonly Spawned[], id: string): Spawned['env'] => {
   const seen = spawned.findLast((s) => s.id === id);
   if (seen === undefined) throw new Error(`no spawn for ${id}`);
@@ -128,7 +128,7 @@ const adaptersForPool = (adapter: WorkerAdapter, alsoNative: true | undefined): 
   return alsoNative === true ? [adapter, { ...adapter, capability, spawn: (o) => ({ ...adapter.spawn(o), capability }) }] : [adapter];
 };
 
-const poolOn = async (o: { readonly spareModel: () => string | null; readonly adapter?: AdapterId; readonly alsoNative?: true; readonly on?: string; readonly profile?: Profile; readonly roomOnly?: true; readonly context?: PoolOptions['context']; readonly bin?: () => string | null; readonly ownCalls?: () => boolean; readonly onClose?: () => void } & Daemonish): Promise<PoolStand> => {
+const poolOn = async (o: { readonly spareModel: () => string | null; readonly adapter?: AdapterId; readonly alsoNative?: true; readonly on?: string; readonly profile?: Profile; readonly roomOnly?: true; readonly context?: PoolOptions['context']; readonly bin?: () => string | null; readonly onClose?: () => void } & Daemonish): Promise<PoolStand> => {
   const spawned: Spawned[] = [];
   const told: string[] = [];
   const closed: string[] = [];
@@ -141,7 +141,7 @@ const poolOn = async (o: { readonly spareModel: () => string | null; readonly ad
   bus.subscribe((e) => events.push(e));
   const scripted = adapterOf((s) => {
     const lease = s.toolBridge?.register([{ name: 'browser', description: 'Task browser', inputSchema: { type: 'object' } }], () => Promise.resolve(ok('task browser')));
-    spawned.push({ id: s.workerId, home: s.vendorHome, model: s.model ?? null, profile: s.profile, context: (s.context ?? []).map((c) => c.name), env: spawnEnv(s), ownCalls: s.ownCalls, ownCallsAtSpawn: s.ownCalls?.() === true, toolOwner: lease?.owner, forbid: s.forbid });
+    spawned.push({ id: s.workerId, home: s.vendorHome, model: s.model ?? null, profile: s.profile, context: (s.context ?? []).map((c) => c.name), env: spawnEnv(s), toolOwner: lease?.owner, forbid: s.forbid });
     // This pool test never runs a turn: the worker only has to exist, be identifiable and be closable.
     return async function* send(): AsyncGenerator<WorkerEvent> {
       await Promise.resolve();
@@ -168,7 +168,6 @@ const poolOn = async (o: { readonly spareModel: () => string | null; readonly ad
     browsers: createBrowsers({ taskOf: () => null, lifts: () => [], shotsFor: () => '', installed: () => Promise.resolve(false) }),
     rules: () => ({ rules: '', card: '', feedback: '', profile: '', settings: '', dropped: {} }),
     profile: () => o.profile ?? 'auto-edits',
-    ownCalls: () => o.ownCalls?.() === true,
     size: o.size ?? (() => 1),
     fanOut: () => KILL.fanOut,
     bus,
@@ -702,33 +701,6 @@ describe('the warm pool', () => {
     } finally { letClose?.(); await acquiring; await pool.close(); }
   });
 
-  it.each([false, true])('respawns a spare when own calls change from %s, and keeps one on the current route', async (initial) => {
-    let own = initial, size = 1;
-    const { pool, spawned, closed } = await poolOn({ spareModel: () => MODEL, ownCalls: () => own, size: () => size });
-    try {
-      await pool.warm();
-      const stale = spawned[0];
-      if (stale === undefined) throw new Error('no warm spare');
-      own = !initial; size = 0;
-      const changed = await pool.acquire({ adapter: 'codex', taskId: '1', mode: 'implement', model: MODEL, branch: 'feat/changed-route' });
-      if (!changed.ok) throw new Error(changed.error);
-      expect(changed.value.worker.id).not.toBe(stale.id);
-      expect(closed).toContain(stale.id);
-      expect(spawned.map((s) => s.ownCallsAtSpawn)).toEqual([initial, !initial]);
-
-      size = 1;
-      await pool.warm();
-      const current = spawned.at(-1);
-      if (current === undefined) throw new Error('no current spare');
-      size = 0;
-      const kept = await pool.acquire({ adapter: 'codex', taskId: '2', mode: 'implement', model: MODEL, branch: 'feat/current-route' });
-      if (!kept.ok) throw new Error(kept.error);
-      expect(kept.value.worker.id).toBe(current.id);
-      expect(closed).not.toContain(current.id);
-      expect(spawned).toHaveLength(3);
-    } finally { await pool.close(); }
-  });
-
   it('moves a spare cut before a merge onto the HEAD the task forks from — never the old tree under the new base', async () => {
     const { repo, pool } = await warmOn();
     writeFileSync(join(repo, 'landed.txt'), 'merged after the spare booted\n');
@@ -749,8 +721,8 @@ describe('the warm pool', () => {
 describe('the dial reaches every worker', () => {
   /** A pool on `full-auto` with a spare warmed, one task taken, and the refill behind it settled: two workers,
    *  which is what makes "every worker the pool holds" mean anything. */
-  const busy = async (ownCalls?: () => boolean): Promise<PoolStand> => {
-    const stand = await poolOn({ spareModel: () => MODEL, profile: 'full-auto', ...(ownCalls === undefined ? {} : { ownCalls }) });
+  const busy = async (): Promise<PoolStand> => {
+    const stand = await poolOn({ spareModel: () => MODEL, profile: 'full-auto' });
     await stand.pool.warm();
     await stand.pool.acquire({ adapter: 'codex', taskId: '1', mode: 'implement', model: MODEL, branch: 'feat/one' });
     // The refill behind the claim is already booting the next spare, and a boot in flight counts: wait for it.
@@ -759,14 +731,10 @@ describe('the dial reaches every worker', () => {
   };
 
   it('spawns every worker in the position the dial is on', async () => {
-    let own = true;
-    const { pool, spawned } = await busy(() => own);
+    const { pool, spawned } = await busy();
     try {
       expect(spawned.length).toBeGreaterThan(1);
       expect(new Set(spawned.map((w) => w.profile))).toEqual(new Set(['full-auto']));
-      expect(spawned.map((w) => w.ownCalls?.())).toEqual(spawned.map(() => true));
-      own = false;
-      expect(spawned.map((w) => w.ownCalls?.())).toEqual(spawned.map(() => false));
       const [claimed, spare] = spawned;
       const owned = toolsOf(pool, claimed);
       expect(owned.tools.map((t) => t.name)).toEqual(['browser']);

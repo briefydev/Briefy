@@ -1797,7 +1797,8 @@ describe('the PR watch, on full-auto', () => {
     expect(s.said.at(-1)).toContain('pushed fix');
     expect(s.said.at(-1)).not.toContain('now runs before every PR');
     expect(readFileSync(join(s.repo, '.briefy.json'), 'utf8')).toBe(configBefore);
-    expect(candidateOf(s, 'check lint: npm run lint')).toMatchObject({ provenance: 'worker', source: `task:${fixId}` });
+    // A fix's lesson is kept nowhere (2026-12-13): it rides the report alone.
+    expect(candidateOf(s, 'check lint: npm run lint')).toBeUndefined();
     expect(await mergeOnGreen(s)).toEqual(['pr', 'merge', '12', '--squash', '--match-head-commit', kept(s)?.pushed, '--repo', 'github.com/o/r']);
     expect(prState(s)).toBe('merged');
     // The fix went out inside the PR, so it is merged with it — it read `done` for good, a row waiting on a merge (2026-11-26).
@@ -2131,14 +2132,14 @@ describe('the PR watch, on full-auto', () => {
     }
   });
 
-  it('a comment is fixed and answered, while its inferred lesson stays a worker candidate', async () => {
+  it('a comment is fixed and answered, while its inferred lesson is kept nowhere', async () => {
     const s = await commentedOnce('name the flag in kebab-case');
     const fixId = s.started[0] ?? '';
     await fixLands(s, fixId, ['name every CLI flag in kebab-case']);
     expect(s.h.calls.some((c) => c[1] === 'comment' && (c.at(-1) ?? '').startsWith('Fixed in'))).toBe(true);
     const kept = s.store.byKind('feedback', s.repo);
     expect(kept.ok ? kept.value.map((m) => m.text) : []).not.toContain('name every CLI flag in kebab-case');
-    expect(candidateOf(s, 'name every CLI flag in kebab-case')).toMatchObject({ source: `task:${fixId}`, provenance: 'worker', confidence: 0.5 });
+    expect(candidateOf(s, 'name every CLI flag in kebab-case')).toBeUndefined();
     expect(s.cards).toEqual([]);
     void s.watch.stop();
   });
@@ -2153,7 +2154,7 @@ describe('the PR watch, on full-auto', () => {
       expect(ask).toHaveBeenCalledTimes(1);
       expect(ask.mock.calls[0]?.[0]).toContain('Keep it as a standing line?');
       expect(s.store.byKind('feedback', s.repo)).toMatchObject({ value: [expect.objectContaining({ text: 'name every CLI flag in kebab-case', provenance: 'user', source: 'github:pr-12' })] });
-      expect(candidateOf(s, 'name every CLI flag in kebab-case')).toMatchObject({ provenance: 'worker', source: `task:${id}` });
+      expect(candidateOf(s, 'name every CLI flag in kebab-case')).toBeUndefined();
     } finally { ask.mockRestore(); closeStand(s); }
   });
 

@@ -12,7 +12,6 @@
 // -l 5000 … | grep root` failed three rounds on a port macOS holds, and a build that was green failed with it. A
 // line is prose now, read by the worker, the tester and the reviewer; what proves the work is the repo's own checks
 // (`harness/checks.ts`), and a `Check:` line an older brief still carries is read past.
-import { z } from 'zod';
 import { SPEC } from '../core/budgets.js';
 import { EVIDENCE_RULE } from '../core/worker-instructions.js';
 import { briefLines, frameBriefLine, SPEC_HEAD, type Mode } from '../core/intent.js';
@@ -24,11 +23,6 @@ import type { DeclaredCheck } from './checks.js';
  *  writes a failing test for, what the reviewer reads the diff against — never a command the verifier runs. */
 export type Acceptance = { readonly when: string; readonly shall: string };
 
-/** What a model's answer may contribute to this shape, in the one spelling every call that writes into it parses
- *  by (R7): the expansion (`spec-expand.ts`), its coverage pass, and the re-derivation an answer triggers
- *  (`spec-answered.ts`). A cap written here and nowhere else cannot come to mean two lengths. */
-export const clauseSchema = z.string().min(1).max(SPEC.lineChars);
-export const acceptedSchema = z.object({ when: clauseSchema, shall: clauseSchema });
 
 /** The six parts. Scope is three fields because it is three things a worker asks: which files, what does this
  *  already look like here, and what must I leave alone. */
@@ -62,7 +56,8 @@ export type Spec = {
   /** **This repo's lessons, as notes** (tasks 2026-09-17 row 5): what a worker learnt here — "`git fsck
    *  --lost-found` is not read-only" — is context for the next worker, never a line it is judged by. They were
    *  pasted into the omission list as `THE SYSTEM SHALL <the lesson>`, and #77 was held to #76's discovery and
-   *  #74's failure. A note is read; an acceptance line is verified. */
+   *  #74's failure. A note is read; an acceptance line is verified. Written by briefs until 2026-12-13, when lessons
+   *  were kept no more: read and kept, never written now. */
   readonly notes: readonly string[];
   /** Lines a spec written by an older Briefy dropped for its scope: read and kept, never written now. */
   readonly dropped: readonly string[];
@@ -232,17 +227,6 @@ export const specAndReview = (spec: string): { readonly spec: string; readonly r
   return at < 0 ? { spec, review: '' } : { spec: all.slice(0, at).join('\n'), review: all.slice(at + 1).join('\n').trim() };
 };
 
-/** Refresh only carried note fields. Framing preserves every other logical line byte-for-byte. */
-export const refreshSpecNotes = (brief: string, refresh: (note: string) => readonly string[]): string => {
-  const lines = briefLines(brief), head = lines.indexOf(SPEC_HEAD);
-  if (head < 0) return brief;
-  return lines.flatMap((line, index) => {
-    if (index <= head || !line.startsWith(NOTE)) return [line];
-    const note = line.slice(NOTE.length).trim(), next = refresh(note);
-    return next.length === 1 && next[0] === note ? [line] : next.map((value) => `${NOTE}${value}`);
-  }).map(frameBriefLine).join('\n');
-};
-
 /** Strip the old serialisation through its own grammar, keeping non-spec tails such as race identity and later
  *  owner clauses. They move above the replacement spec, so neither parsing nor a new compile can lose them. */
 export const workerLine = (brief: string): string => {
@@ -272,23 +256,10 @@ export const reviewedSpec = (spec: string, doneWhen: readonly string[]): string 
   const marked = (v: string): string => (theirs(v) ? `${v}${WORKER_MARK}` : v);
   return [...lines.map(marked), ...(lines.some(theirs) ? [WORKER_LINES] : [])].map(frameBriefLine).join('\n');
 };
-/** The reviewer's copy, by whose line each is: the owner's, and the ones marked as the worker's own (`prove.ts
- *  unaskedBy`). A line of several is read whole, as it was written (`briefLines`): the mark ends it. */
-export const linesByOwner = (reviewed: string): { readonly owners: readonly string[]; readonly others: readonly string[] } => {
-  const lines = briefLines(reviewed).filter((v) => v !== WORKER_LINES), marked = (v: string): boolean => v.endsWith(WORKER_MARK);
-  return { owners: lines.filter((v) => !marked(v)), others: lines.filter(marked) };
-};
 
 /** Every acceptance line the spec carries — the omission list is acceptance too, and the verifier makes no
  *  distinction between a requirement the developer asked for and one the owner had to ask for ten times. */
 export const acceptanceOf = (spec: Spec): readonly Acceptance[] => [...spec.acceptance, ...spec.omissions];
-
-/** **A goal writes its docs once** (task row 37). Twenty proof runs: about three conflicts in four were README.md —
- *  every page task of one dashboard goal took the docs line above, edited the same README section beside its
- *  siblings, and each landing filed a resolve task (and again on its PR). The towncrier/changesets answer, with
- *  Briefy as the fragment store: a goal's task leaves shared docs alone, its report says what it did, and the goal
- *  files one docs task over every report once its work has landed (`goals.ts`). One writer, no conflict. */
-export const GOAL_DOCS = 'README.md and other shared docs: the goal brings them up to date once, after its tasks land';
 
 /** S256: an investigation reports on the build contract; satisfying it belongs to the builds it plans. */
 export const INVESTIGATION = "The goal's build constraints and Done when criteria apply to the follow-up build tasks this report plans; this investigation delivers a report without changing code. Report which rows or parts can be built, how to split them into build tasks, and any genuine conflicts as named findings with evidence. Code-changing requirements do not conflict with this investigation's no-code scope. A conflict found during investigation is a finding in the report, never a failed task: complete the report with findings, leaving conflict and conflict_sides empty.";
@@ -299,7 +270,7 @@ const reportCriterion = (a: Acceptance): Acceptance =>
   a.shall.startsWith(REPORT_ON) ? a : { when: 'this investigation is done', shall: `${REPORT_ON}${earsLine(a)}` };
 
 /** The floor and model additions assess the build contract; neither makes an investigation fulfil it. */
-export const investigationSpec = (spec: Spec, mode: Mode): Spec => mode === 'investigate' ? {
+const investigationSpec = (spec: Spec, mode: Mode): Spec => mode === 'investigate' ? {
   ...spec,
   acceptance: [{ when: 'this investigation is done', shall: REPORT }, ...spec.acceptance.filter((a) => a.shall !== REPORT).map(reportCriterion)],
   omissions: spec.omissions.map(reportCriterion),
@@ -342,10 +313,6 @@ export type SpecInput = {
   readonly checks: readonly DeclaredCheck[];
   /** The owner's own corrections, in their words: acceptance. */
   readonly feedback: readonly string[];
-  /** What workers learnt in this repo: notes, never acceptance (row 5). */
-  readonly lessons: readonly string[];
-  /** A task of a goal: it leaves the shared docs to the goal (`GOAL_DOCS`). */
-  readonly inGoal?: boolean | undefined;
   /** The owner's `/tests` word, read as the task compiles (task row 60, `tests-mode.ts`). Absent — a caller that
    *  predates the word — reads as `on`, the floor every such task got before it. */
   readonly tests?: TestsMode | undefined;
@@ -367,8 +334,6 @@ export const floorSpec = (o: SpecInput, carried: readonly Acceptance[] = []): Sp
   ...EMPTY,
   size: o.size,
   acceptance: doneLines(o.doneWhen),
-  outOfScope: o.inGoal === true ? [GOAL_DOCS] : [],
   omissions: o.size === 'trivial' && carried.length === 0 ? [] : correctionsFor(o.feedback, carried),
-  notes: [...o.lessons],
   testsFirst: o.size !== 'trivial' && o.mode === 'implement' && o.checks.length > 0 && testsFor(o.tests ?? 'on', o.size),
 }, o.mode);

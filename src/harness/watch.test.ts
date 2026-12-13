@@ -1,8 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
-import { checkpointLimit, KILL, WORKER } from '../core/budgets.js';
+import { describe, expect, it } from 'vitest';
+import { KILL } from '../core/budgets.js';
 import { createWatch, overItsCap, type Spent } from './watch.js';
-
-const MILLION = 1_000_000;
 
 /** A leg that spent `n` tokens, none of them from a cache: the two readings agree and the weight is moot. */
 const spent = (n: number): Spent => ({ weighted: n, raw: n, cacheRatio: 1 });
@@ -57,38 +55,6 @@ describe('task watch', () => {
     t.leg(spent(KILL.maxTaskTokens / SIXTHS));
     expect(t.nearCap()).toContain(`of this task's ${String(KILL.maxTaskTokens)} weighted tokens are spent: save what you have to disk now and return a checkpoint`);
   });
-  // The push (27.1 row 1.34). Nothing used to read the gauge until the worker chose to checkpoint.
-  it('asks for a rotation the first time the context passes the ceiling, once a leg', () => {
-    const w = createWatch();
-    const limit = checkpointLimit(MILLION);
-    expect(limit).toBe(WORKER.checkpointTokens);
-    expect(w.context(limit, limit)).toBeNull();
-    const alert = w.context(limit + 1, limit);
-    expect(alert?.kind).toBe('ceiling');
-    expect(alert?.detail).toContain(String(limit));
-    // The gauge is read from a log that repeats itself: one handover asked for, not one per line.
-    expect(w.context(limit * 2, limit)).toBeNull();
-    w.leg(spent(limit * 2));
-    expect(w.context(limit + 1, limit)?.kind).toBe('ceiling');
-  });
-  it('counts tool calls in place of a gauge only while the adapter reports none', () => {
-    const blind = createWatch();
-    for (let i = 0; i < WORKER.checkpointTools; i += 1) expect(blind.context(null, checkpointLimit(MILLION))).toBeNull();
-    expect(blind.context(null, checkpointLimit(MILLION))?.kind).toBe('ceiling');
-    const gauged = createWatch();
-    expect(gauged.context(1, checkpointLimit(MILLION))).toBeNull();
-    for (let i = 0; i < WORKER.checkpointTools * 2; i += 1) expect(gauged.context(null, checkpointLimit(MILLION))).toBeNull();
-  });
-  it('asks for no rotation, by gauge or by tool count, in a bench arm with rotation off', () => {
-    vi.stubEnv('BRIEFY_CHECKPOINT_TOKENS', 'off');
-    try {
-      const gauged = createWatch();
-      expect(gauged.context(MILLION * 10, checkpointLimit(MILLION))).toBeNull();
-      const blind = createWatch();
-      for (let i = 0; i <= WORKER.checkpointTools * 2; i += 1) expect(blind.context(null, checkpointLimit(MILLION))).toBeNull();
-    } finally { vi.unstubAllEnvs(); }
-    expect(createWatch().context(WORKER.checkpointTokens + 1, checkpointLimit(MILLION))?.kind).toBe('ceiling');
-  });
   // 27.1 row 1.29: a fresh `createWatch()` on every rotation made `maxLegs` a per-session cap, so a task that
   // rotated every twelve legs was unbounded — and now that the daemon asks for the rotations itself, that loop
   // has a motor. What is the *session's* starts again, so the rotation cannot re-fire the alert that caused it.
@@ -103,19 +69,6 @@ describe('task watch', () => {
     expect(w.leg(spent(10))).toBeNull();
     const capped = w.leg(spent(10));
     expect(capped?.detail).toContain(`${String(KILL.maxLegs + 1)} legs`);
-  });
-  it('starts the ceiling gauge again with the session, so a session handed over mid-leg leaves none of it behind', () => {
-    // The tester's session is handed to the builder's with no leg closed between them (P10): its spent push and
-    // its tool count were the builder's first leg's, which rotated early on a blind adapter and never on a gauged one.
-    const limit = checkpointLimit(MILLION);
-    const w = createWatch();
-    expect(w.context(limit + 1, limit)?.kind).toBe('ceiling');
-    w.rotated();
-    expect(w.context(limit + 1, limit)?.kind).toBe('ceiling');
-    const blind = createWatch();
-    for (let i = 0; i < WORKER.checkpointTools; i += 1) blind.context(null, limit);
-    blind.rotated();
-    expect(blind.context(null, limit)).toBeNull();
   });
   it('carries the task token budget across a rotation', () => {
     const w = createWatch();

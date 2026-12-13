@@ -8,6 +8,7 @@
 //  - a line with an act in it is kept for the task's next checkpoint, without the interrupt: the card stays the person's
 //    to answer, and the worker reads it once it has gone on; typed at the vendor's own prompt, it never resolves that.
 import type { EventBus } from '../core/events.js';
+import type { Plan } from '../core/goal.js';
 import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
 import { ASK_AGAIN, CANNOT_GO_ON, plural, resumeHold, resumeWith } from '../core/words.js';
 import type { TaskRow } from '../memory/store.js';
@@ -156,10 +157,9 @@ export const markedTells = <T extends Tells>(tasks: T, line: () => string): T =>
 };
 
 /** **A goal the model files carries the words the owner typed in this turn** (task row 102): the chat line its
- *  `delegate` or its `/plan` answers, or none on a turn of the daemon's own news. Before, the planner looked them up by
- *  time, and a `/plan` typed after a question was planned as the question. */
-type Plans = { readonly plan: (line: string, owner?: string) => Result<{ readonly goalId: string; readonly ack: string }, string> };
+ *  `delegate` answers, or none on a turn of the daemon's own news. */
+type Plans = { readonly plan: (line: string, plan: Plan, owner?: string) => Result<{ readonly goalId: string; readonly ack: string }, string> };
 export const ownedPlans = <T extends Plans>(tasks: T, owner: () => string): T => ({
   ...tasks,
-  plan: (line: string, words?: string) => tasks.plan(line, words ?? owner()),
+  plan: (line: string, plan: Plan, words?: string) => tasks.plan(line, plan, words ?? owner()),
 });

@@ -250,15 +250,8 @@ const soFar = (ran: readonly string[], open: readonly string[], started: number,
   return { ran: finished, open, said: words.some((s) => s.trim() !== ''), ms: performance.now() - started };
 };
 
-/** A round the turn ends on: no calls, a managed path, the last (whose calls never run), or recordings alone. */
-const endsOn = async (t: TurnOptions, r: Round, round: number): Promise<boolean> => {
-  if (r.calls.length === 0 || t.provider.toolMode !== 'dispatch' || round === FRONT.maxToolRounds) return true;
-  if (!r.calls.every((call) => t.dispatcher.recordOnly?.(call.name) === true)) return false;
-  // Recording is the model's last action. Dispatch for validation and events, but keep its results out of
-  // model history: continuing here would resend the conversation just to acknowledge these extras.
-  await Promise.all(r.calls.map((call) => t.dispatcher.call(call.id, call.name, call.input, t.parentRequest)));
-  return true;
-};
+/** A round the turn ends on: no calls, a managed path, or the last (whose calls never run). */
+const endsOn = (t: TurnOptions, r: Round, round: number): boolean => r.calls.length === 0 || t.provider.toolMode !== 'dispatch' || round === FRONT.maxToolRounds;
 
 /** How the turn's rounds ended: every call it ran, on any path (`ranOf`), the calls its last round asked for and was
  *  not let run, and whether it spent every round. */
@@ -342,7 +335,7 @@ const turnOf = async (t: TurnOptions, ran: readonly string[], open: () => readon
     finish = r.finish;
     reading = r.reading ?? reading;
     if (r.error !== null) return failed(t, r.error, soFar(ran, open(), started, [r.text, ...messages.slice(asked).map((m) => (m.role === 'assistant' ? m.content : ''))]), r.fault);
-    if (await endsOn(t, r, round)) {
+    if (endsOn(t, r, round)) {
       text = r.text;
       ending = { unrun: last ? r.calls : [], spent: last };
       break;

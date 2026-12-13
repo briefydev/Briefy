@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { commitAll, GREEN, RED_TEST, redRepo } from '../workers/fixture.js';
-import { adapterOf, observeMany, reportEvent, runOne, taskState, toolEvent, type WorkerAdapter, type WorkerEvent } from '../evals/kit.js';
+import { adapterOf, observeMany, runOne, taskState, toolEvent, type WorkerAdapter, type WorkerEvent } from '../evals/kit.js';
 import { SCRIPTED } from '../evals/scripted.js';
 import type { Stamped } from '../core/events.js';
 import { afterLight, lightFits, needsOutward } from './light.js';
@@ -43,14 +43,19 @@ describe('what a light worker may not take', () => {
   });
 });
 
-/** Briefy's own worker, as a light placement sees it: it claims the work is done and never makes it so. On this machine, so
- *  light may put it first by itself: a key never takes work until a role picks it (task row 109). */
+/** A report naming the test file as the change it made, as both workers below say they did. */
+const namesTheTest = (note: string): WorkerEvent => ({ type: 'output', output: { kind: 'report', summary: `done: ${note}`, changes: [{ path: RED_TEST, kind: 'modified', note }], decisions: [], open_questions: [], lessons: [], confidence: 1, done_when: [], findings: [] } });
+
+/** Briefy's own worker, as a light placement sees it: its report claims the fix and the fix is never made. A report that
+ *  claims no change at all is taken at its word and ends the task with a note (`recourse.ts honestlyEmpty`); a claimed
+ *  change the branch does not hold is what the verifier refuses. On this machine, so light may put it first by itself:
+ *  a key never takes work until a role picks it (task row 109). */
 const claimsDone = (): WorkerAdapter =>
   adapterOf(
     () =>
       async function* send(): AsyncGenerator<WorkerEvent> {
         yield toolEvent('Edit', { file_path: RED_TEST });
-        yield await Promise.resolve(reportEvent('done: the sum test passes'));
+        yield await Promise.resolve(namesTheTest('the sum test passes'));
       },
     { ...SCRIPTED, id: 'raw-ollama', quota: 'plan' },
   );
@@ -65,7 +70,7 @@ const fixesIt = (told: string[]): WorkerAdapter =>
         await writeFile(join(o.cwd, RED_TEST), GREEN);
         commitAll(o.cwd, 'green');
         yield toolEvent('Edit', { file_path: RED_TEST });
-        yield { type: 'output', output: { kind: 'report', summary: 'done: the expectation was wrong', changes: [{ path: RED_TEST, kind: 'modified', note: 'the expectation was wrong' }], decisions: [], open_questions: [], lessons: [], confidence: 1, done_when: [], findings: [] } };
+        yield namesTheTest('the expectation was wrong');
       },
     { ...SCRIPTED, id: 'codex' },
   );
@@ -143,8 +148,9 @@ describe('the light worker\'s one hand-back', () => {
 
   onHost('re-places the task on the vendor\'s worker with the spec and the failures, once', async () => {
     const told: string[] = [];
-    // These scripted workers write no spec of their own: the old way, said off (own calls are on by default since 2026-11-16).
-    const { b, seen } = await observeMany([claimsDone(), fixesIt(told)], await lightRepo(), { ownCalls: 'off' });
+    const { b, seen } = await observeMany([claimsDone(), fixesIt(told)], await lightRepo());
+    // The vendor's worker is the one the role names: light goes in front of it, on the route it shares (`assign.ts lightIn`).
+    await b.front.chooseRole('worker', 'codex');
     await runOne(b, '1', `fix the failing expectation in ${RED_TEST}`);
     const state = taskState(b, '1');
     const retries = b.store.taskRetries('1');

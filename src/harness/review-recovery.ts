@@ -5,30 +5,25 @@ import type { EventBus } from '../core/events.js';
 import { taskIn, taskRows, type Store, type TaskRow } from '../memory/store.js';
 import { pausedByOwner } from './park.js';
 import { legacyRecheck, ownerPausedReview, quickReview, unfinishedWork, untaken, type RecoveryRequest } from './job-request.js';
-import { endProvers, firstProof, overtaken, owedReview, sayLost, type OwedReview } from './review-owed.js';
+import { endJobs, firstProof, overtaken, owedReview, sayLost, type OwedReview } from './review-owed.js';
 import type { Flight } from './review-flight.js';
 import { endUnreviewed } from './review-size.js';
 import { REVIEW_REFUSAL, reviewerLeaf } from './reviewer-answer.js';
 import { reviewerAsk, shortReview, type ReviewerJob } from './review-session.js';
 import { combinedReviews, reviewInOneCall, type Called } from './review-call.js';
 import { REVIEW } from '../core/budgets.js';
-import { ownCallsInWorkers } from '../core/config.js';
-import { findingsOf, reviewRead, runningReview, supersededKept, unfixed } from './findings.js';
-import { chainOf, fixesIn, fixSourceIn, landedOf, owedBy, reviewTarget } from './fix-line.js';
-import type { RecheckAsk, RecheckWork } from './recheck.js';
-import { keptForReview } from './kept-shown.js';
-import { ownerSaid } from './goal-requirements.js';
+import { reviewRead, runningReview } from './findings.js';
+import { chainOf, landedOf, owedBy, reviewTarget } from './fix-line.js';
 import { reviewOwnerCurrent } from './clean-review.js';
-import type { Rung } from './ladder.js';
 import { titleOf } from '../ui/work-title.js';
-import { CLEAN_CHECK_ASK } from '../workers/review-check.js';
 
 type Recovery = {
   readonly store: Store;
   readonly bus: EventBus;
   readonly repo: string;
   readonly review: (target: TaskRow, jobs: readonly TaskRow[]) => Promise<void>;
-  readonly recheck: (fix: TaskRow, target: TaskRow, jobs: readonly TaskRow[]) => Promise<void>;
+  /** A fix's round ended (`review.ts roundEnded`): its checks run. What an earlier version saved to re-check it is ended. */
+  readonly round: (fix: TaskRow, target: TaskRow) => Promise<void>;
   /** A finished review session, concluded as at its end. */
   readonly session: (review: TaskRow) => Promise<void>;
   readonly reviewing: Flight['reviewing'];
@@ -43,37 +38,12 @@ type Recovery = {
 const groupOf = (job: TaskRow): string =>
   JSON.stringify([job.operation, job.targetId, job.fixId, job.inputState?.batchId ?? job.inputState?.runId ?? job.originalRequest]);
 
-/** A fix that changed nothing took none of what it was sent, wherever that is on record. */
-export const tookNothing = (store: Store, of: TaskRow, fix: TaskRow): void => {
-  for (const id of new Set([of.id, fixSourceIn(store, fix, of).id])) {
-    const findings = findingsOf(store, id);
-    if (findings.some((f) => f.fix === fix.id)) store.updateTask(id, { reviewFindings: JSON.stringify(unfixed(findings, fix.id)) });
-  }
-};
-
-const proofJob = (source: ReviewerJob, jobs: readonly TaskRow[] | undefined): ReviewerJob => {
-  const replay = jobs?.find((r) => r.inputState?.answer === 'notes');
-  return { ...source, inputState: jobs?.[0]?.inputState ?? source.inputState ?? {}, ...(replay === undefined ? {} : { replay }) };
-};
-const sessionProof = (job: ReviewerJob): boolean => job.replay !== undefined || ownCallsInWorkers(job.config(), job.folder);
-
-export const recheckInput = (d: { readonly store: Store; readonly of: TaskRow; readonly fix: TaskRow; readonly job: ReviewerJob; readonly rungs: readonly Rung[]; readonly jobs?: readonly TaskRow[] | undefined }): { readonly work: RecheckWork; readonly ask: RecheckAsk; readonly prover: Rung | null | undefined } => {
-  const job = proofJob(d.job, d.jobs);
-  return {
-    // The chain's rounds spent (`review.ts fixFor` files no more), the task takes this one with what stands (`recheck.ts`).
-    // A fix filed as its own task is re-checked in one call, which is shown what the fix made (its film, deck, workbook).
-    work: { of: d.of, fix: d.fix, had: supersededKept(findingsOf(d.store, d.of.id), findingsOf(d.store, fixSourceIn(d.store, d.fix, d.of).id)), job, last: fixesIn(taskRows(d.store), d.of.id).length >= REVIEW.fixRounds, made: keptForReview(d.store, d.fix.id), owner: () => ownerSaid(d.store, d.of.id) },
-    ask: (i) => d.jobs === undefined ? reviewInOneCall({ ...i, line: `${i.line}\n${CLEAN_CHECK_ASK}`, rungs: d.rungs, job: { ...job, inputState: { ...job.inputState, ...i.inputState } } }) : replayFindings(job, d.jobs),
-    prover: d.rungs[0] ?? (sessionProof(job) ? null : undefined),
-  };
-};
-
 /** Saved evidence goes directly to the original session; no current diff is read to reconstruct it. */
 export const replayFindings = async (job: ReviewerJob, jobs: readonly TaskRow[]): Promise<Result<Called, string>> => {
   const mains = jobs.filter((r) => r.inputState?.answer !== 'notes');
   if (mains.length === 0) return err('the saved review has no parent findings request');
   const called = await Promise.all(mains.map((replay) => reviewInOneCall({
-    line: replay.originalRequest ?? replay.brief, diff: replay.evidence ?? '', rungs: [],
+    line: replay.originalRequest ?? replay.brief, diff: replay.evidence ?? '',
     wrote: replay.inputState?.against ?? job.wrote ?? '', job: { ...job, replay },
   })));
   const failed = called.find((r) => !r.ok);
@@ -87,7 +57,7 @@ export const replayFindings = async (job: ReviewerJob, jobs: readonly TaskRow[])
 export const replayDetached = async (job: ReviewerJob, jobs: readonly TaskRow[]): Promise<void> => {
   for (const replay of jobs) {
     const saved: ReviewerJob = { ...job, replay, wrote: replay.inputState?.against ?? job.wrote ?? '', ...(replay.inputState?.answer === 'findings' ? { answer: 'findings' } : {}) };
-    const said = await reviewerAsk(saved, null, replay.originalRequest ?? replay.brief, REVIEW.oneCallTokens);
+    const said = await reviewerAsk(saved, replay.originalRequest ?? replay.brief, REVIEW.oneCallTokens);
     if (!said.ok) throw new Error(said.error);
   }
 };
@@ -97,9 +67,12 @@ const rootsIn = (rows: readonly TaskRow[]): readonly TaskRow[] => {
   return rows.filter((r) => r.shortRequest !== undefined && r.operation !== 'answer' && !replacements.has(r.id));
 };
 
+/** A re-check an earlier version saved of a fix is no longer asked: it is ended, and the fix's round ends as now. */
 const dispatch = (d: Recovery, jobs: readonly TaskRow[], target: TaskRow | undefined, fix: TaskRow | undefined): Promise<void> => {
   if (target === undefined) return d.detached(jobs);
-  return fix === undefined ? d.review(target, jobs) : d.recheck(fix, target, jobs);
+  if (fix === undefined) return d.review(target, jobs);
+  endJobs(d, jobs);
+  return d.round(fix, target);
 };
 
 const participants = (rows: readonly TaskRow[], job: TaskRow): Result<{ readonly target: TaskRow | undefined; readonly fix: TaskRow | undefined }, string> => {
@@ -134,8 +107,8 @@ const run = (d: Recovery, rows: readonly TaskRow[], jobs: readonly TaskRow[]): R
 };
 
 /** A job filed before v50 saved its request names its task only by `reviewOf`; once what it was for has been asked
- *  again its row says so (`ASKED_AGAIN`). An ask that failed — thrown, or a re-check that could not be made and said
- *  why on the task (`review.ts recheck`), as #2600's vendor failure was — leaves it pending for the next daemon. */
+ *  again its row says so (`ASKED_AGAIN`). An ask that failed — thrown, as #2600's vendor failure was — leaves it
+ *  pending for the next daemon. */
 const legacyRow = (r: TaskRow): boolean => r.shortRequest === undefined && shortReview(r);
 const askedAgain = (d: Recovery, targetId: string, jobs: readonly TaskRow[]): Result<string, string> => {
   if (jobs.length === 0) return ok(`nothing of #${targetId} is left to ask again`);
@@ -160,28 +133,28 @@ const partsOf = (d: Recovery, rows: readonly TaskRow[], answer: TaskRow): readon
   const parts = answer.inputState?.batchId === undefined ? [answer] : rootsIn(rows).filter((r) => groupOf(r) === groupOf(answer));
   return parts.flatMap((r) => { const leaf = reviewerLeaf(d.store, r); return leaf.ok ? [leaf.value] : []; });
 };
-/** The saved answer published as it would have been: no reviewer is asked again. The verdict asks for its own prover.
- *  One overtaken is said lost instead, and nothing of it is left to run (`review-owed.ts overtaken`). */
+/** The saved answer published as it would have been: no reviewer is asked again. One overtaken is said lost instead, and
+ *  nothing of it is left to run (`review-owed.ts overtaken`). */
 const publishOwed = async (d: Recovery, o: { readonly rows: readonly TaskRow[]; readonly pending: readonly TaskRow[] }, owed: OwedReview): Promise<void> => {
   const { answer, target } = owed;
   const parts = partsOf(d, o.rows, answer);
   const why = parts.length < (answer.inputState?.batchSize ?? 1) ? `a part of the answer of task #${answer.id} is missing` : await overtaken(d, owed);
   if (why !== '') {
     sayLost(d, target.id, why);
-    endProvers(d, o.pending);
+    endJobs(d, o.pending);
   } else if (quickReview(answer)) await d.review(target, parts);
   else await d.session(answer);
 };
-/** A first verdict's prover is asked for by that verdict where it is found, and ended where it is not coming. null: the
- *  jobs left are asked again themselves. */
+/** A prover an earlier version filed is ended: no verdict reads its answer now. A saved answer nobody published is
+ *  published. null: the jobs left are asked again themselves. */
 const owedNow = (d: Recovery, targetId: string, o: { readonly rows: readonly TaskRow[]; readonly pending: readonly TaskRow[] }): Result<string, string> | null => {
   const said = ok(`the saved review of #${targetId} is taken up`);
   const provers = o.pending.filter(firstProof);
-  if (provers.length < o.pending.length) { endProvers(d, provers); return null; }
+  endJobs(d, provers);
+  if (provers.length < o.pending.length) return null;
   if (d.reviewing(targetId)) return provers.length === 0 ? null : said;
   const owed = owedReview(d.store, o.rows, targetId);
   if (owed !== undefined) flown(d, { key: `owed:${owed.answer.id}`, ids: [targetId], work: () => publishOwed(d, o, owed) });
-  else endProvers(d, provers);
   return owed === undefined && provers.length === 0 ? null : said;
 };
 
@@ -229,20 +202,6 @@ const answeredSince = (store: Store, row: TaskRow, job: TaskRow | undefined): bo
   const last = said.ok ? said.value.at(-1) : undefined;
   return last !== undefined && job !== undefined && last.at > job.at;
 };
-type Unsettled = { readonly of: TaskRow; readonly fix: TaskRow; readonly result: { readonly why: string; readonly head: string; readonly held?: true }; readonly jobs: readonly TaskRow[] | undefined };
-/** **A re-check that could not be settled says its verdict once**: true where none is to be published now. A held proof
- *  has none yet, so the task reads unread. One asked again after a restart that read nothing of the work as it is (no
- *  `head`) puts an old list over neither the verdict already out nor a row still unread. */
-export const endedUnsettled = (d: { readonly store: Store; readonly bus: EventBus; readonly unread: (why: string) => void }, { of, fix, result, jobs }: Unsettled): boolean => {
-  if (result.why === '') return false;
-  const detail = `re-check of fix #${fix.id} could not settle it — ${result.why}`;
-  d.bus.emit({ type: 'task.alert', taskId: of.id, kind: 'declared', detail });
-  const again = jobs !== undefined && result.head === '';
-  if (again && answeredSince(d.store, of, jobs[0])) return true;
-  const unread = result.held === true || (again && of.review?.state === 'failed');
-  if (unread) d.unread(detail);
-  return unread;
-};
 /** **A replay that failed or answered badly ends as the live call does**: a refusal is said on the task, anything else
  *  goes to a session, where the task is still the finished work that was asked about. It threw, so after a restart the
  *  task had an alert and neither a verdict nor a review. A request with no findings part was never a review's own. */
@@ -281,8 +240,8 @@ export const savedReview = (d: SavedReview): Recovery['review'] => async (row, j
   else unanswered(d, row, jobs, called.error);
 };
 
-/** The fix a task is owed a re-check of: its chain's newest finished one (`landedOf`), whatever came after it — a newer
- *  fix that failed, was dropped or merged still leaves this one unread — where the re-check is ours (`owedBy`). */
+/** The fix a task is owed the round's checks of: its chain's newest finished one (`landedOf`), whatever came after it — a
+ *  newer fix that failed, was dropped or merged still leaves this one unread — where the round is ours (`owedBy`). */
 const owedFix = (store: Store, rows: readonly TaskRow[], row: TaskRow): TaskRow | null => {
   const fix = landedOf(chainOf(rows, row));
   return fix !== undefined && fix.id !== row.id && owedBy(store, fix)?.id === row.id ? fix : null;
@@ -291,14 +250,12 @@ const owedFix = (store: Store, rows: readonly TaskRow[], row: TaskRow): TaskRow 
 type Asking = {
   readonly store: Store;
   readonly repo: string;
-  /** '' once the re-check was made, or why it could not be (`recheck.ts recheckFix`). */
-  readonly recheck: (fix: TaskRow, of: TaskRow, jobs: readonly TaskRow[] | undefined, at: JobInput | undefined) => Promise<string>;
+  readonly round: (fix: TaskRow, of: TaskRow) => Promise<void>;
   readonly start: (row: TaskRow) => Result<string, string> | Promise<Result<string, string>>;
 };
 
 /** **What was owed already waits** (2026-10-29 11:31: the first restart onto saved jobs asked #2569's and #2639's old
- *  jobs again and filed re-checks #2997 and #2995 of their fixes beside the reviews #2742 and #2743 of the same fixes,
- *  queued under g176, which the owner had paused). A review of it filed and not over answers it (`findings.ts
+ *  jobs again beside the reviews #2742 and #2743 of the same fixes, queued under g176, which the owner had paused). A review of it filed and not over answers it (`findings.ts
  *  runningReview`): ''. A goal the owner paused is asked nothing, no token spent on it, until a daemon finds it running
  *  again: why. null: ask it now. */
 const notNow = (store: Store, rows: readonly TaskRow[], row: TaskRow, owed: TaskRow): string | null => {
@@ -309,11 +266,10 @@ const notNow = (store: Store, rows: readonly TaskRow[], row: TaskRow, owed: Task
 
 /** **A job filed before v50 saved its request, asked again from its rows** (#2600, 2026-10-28 17:41: the re-check of
  *  fix #2593 against #2568's review was ended, and nothing asked it again). It asks what `/review` asks — the record
- *  where it covers the newest commit (`findings.ts reviewCovers`) — and otherwise what was owed: the re-check of the
- *  chain's newest finished fix, at the fix commit the job's reviewer read where the job was that re-check (its `base`,
- *  `job-request.ts legacyRecheck`), or a review of a task with no finished fix. A newer fix still at work is re-checked
- *  when it finishes, so nothing is spent on it here. */
-export const legacyAsk = (d: Asking): Recovery['legacy'] => async (targetId, jobs) => {
+ *  where it covers the newest commit (`findings.ts reviewCovers`) — and otherwise what was owed: the end of the chain's
+ *  newest finished fix's round, or a review of a task with no finished fix. A newer fix still at work ends its round when
+ *  it finishes, so nothing is spent on it here. */
+export const legacyAsk = (d: Asking): Recovery['legacy'] => async (targetId) => {
   const row = taskIn(d.store, targetId);
   if (row === undefined) throw new Error(`no task #${targetId}`);
   if ((await reviewRead(d.store, d.repo, targetId, undefined)) !== null) return '';
@@ -321,8 +277,7 @@ export const legacyAsk = (d: Asking): Recovery['legacy'] => async (targetId, job
   const fix = owedFix(d.store, rows, row);
   const held = notNow(d.store, rows, row, fix ?? row);
   if (held !== null) return held;
-  const named = jobs.flatMap((r) => legacyRecheck(r) ?? []).findLast((n) => n.fixId === fix?.id && n.head !== '');
-  if (fix !== null) return d.recheck(fix, row, undefined, named === undefined ? undefined : { head: named.head });
+  if (fix !== null) { await d.round(fix, row); return ''; }
   if (reviewTarget(rows, row).id !== row.id) return '';
   const started = await d.start(row);
   if (!started.ok) throw new Error(started.error);

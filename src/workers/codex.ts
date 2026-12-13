@@ -185,7 +185,7 @@ const fromEvent = (ev: ThreadEvent | Relayed, model: string | null): readonly Wo
     case 'item.completed':
       return fromItem(ev.item);
     case 'turn.completed':
-      // Codex reports totals for the whole turn, not the last request's context: unknown, so no token-based rotation.
+      // Codex reports totals for the whole turn, not the last request's context: unknown.
       return [{ type: 'usage', usage: codexUsage(ev.usage), contextTokens: null, costUsd: 0, window: null, model }];
     case 'turn.failed':
       return [{ type: 'error', message: ev.error.message }];

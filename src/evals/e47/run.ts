@@ -11,8 +11,7 @@ import type { Plan } from '../../core/goal.js';
 import { sleep } from '../../core/time.js';
 import type { Booted } from '../../harness/boot.js';
 import { tempRepo } from '../../workers/fixture.js';
-import { GOAL_MET, OK_COLUMN, adapterOf, allPass, bootOn, bootPlanned, goalStateOf as goalState, playGoal, ratio, reportEvent, runEval, sampleOf, sequential, toolEvent, type EvalCase, type Sample, type WorkerAdapter, type WorkerEvent, write } from '../kit.js';
-import { isDocsTask } from '../../harness/goal-docs.js';
+import { OK_COLUMN, adapterOf, allPass, bootOn, bootPlanned, goalStateOf as goalState, playGoal, ratio, reportEvent, runEval, sampleOf, sequential, toolEvent, type EvalCase, type Sample, type WorkerAdapter, type WorkerEvent, write } from '../kit.js';
 import { BUDGET } from '../../core/budgets.js';
 import { waitsOn } from '../../harness/goal-block.js';
 
@@ -35,9 +34,8 @@ const exitOf = (b: Booted, id: string): string => {
   const goals = b.store.goals();
   return waitsOn(goals.ok ? (goals.value.find((g) => g.id === id) ?? null) : null) ? WAITING : goalState(b, id);
 };
+/** The pieces the chat listed: the goal ends on their declared checks, with no model judging it (wave 7). */
 const PLAN: Plan = { tasks: [{ line: 'first', mode: 'implement', depends_on: [] }, { line: 'second', mode: 'implement', depends_on: [0] }] };
-/** A goal ends done only once a reviewer finds it met (S248); here that reviewer is scripted, as the workers are. */
-const JUDGE = [GOAL_MET];
 
 type Behaviour = 'clean' | 'failing' | 'heavy' | 'slow';
 
@@ -84,8 +82,8 @@ const answerCards = (b: Booted, ...answers: ('y' | 'n')[]): void => {
 
 /** A goal played to its report with workers that behave one way. */
 const played = async (repo: string, how: Behaviour): Promise<Metrics> => {
-  const b = await bootPlanned(repo, [worker(how)], PLAN, JUDGE);
-  const seen = await playGoal(b, 'first, then second');
+  const b = await bootPlanned(repo, [worker(how)]);
+  const seen = await playGoal(b, 'first, then second', PLAN);
   const exit = exitOf(b, 'g1');
   await b.stop();
   return { exit, path: seen.join(' · ') };
@@ -109,7 +107,7 @@ const reached = (b: Booted, id: string, state: string): boolean => (state === 'a
 /** File the goal, answer its cards as told, and wait for it to reach a state. */
 const planUntil = async (b: Booted, ceiling: 'y' | 'n', state: string, then: 'y' | 'n' = ceiling): Promise<string> => {
   answerCards(b, ceiling, then);
-  const planned = b.tasks.plan('first, then second');
+  const planned = b.tasks.plan('first, then second', PLAN);
   const goalId = planned.ok ? planned.value.goalId : '';
   for (let i = 0; i < POLLS && !reached(b, goalId, state); i += 1) await sleep(SETTLE_MS);
   return goalId;
@@ -117,7 +115,7 @@ const planUntil = async (b: Booted, ceiling: 'y' | 'n', state: string, then: 'y'
 
 /** Parked at its ceiling after the first task, then a task of it is resumed: the goal must come back and finish. */
 const parkedThenResumed = async (repo: string): Promise<Metrics> => {
-  const b = await bootPlanned(repo, [worker('heavy')], PLAN, JUDGE);
+  const b = await bootPlanned(repo, [worker('heavy')]);
   // Parked with `n`; after the resume the ceiling is asked again (R20 review, M2) and the answer is `y`.
   const goalId = await planUntil(b, 'n', 'awaiting', 'y');
   const parkedAt = goalState(b, goalId);
@@ -128,7 +126,7 @@ const parkedThenResumed = async (repo: string): Promise<Metrics> => {
 };
 
 const killed = async (repo: string): Promise<Metrics> => {
-  const b = await bootPlanned(repo, [worker('slow')], PLAN, JUDGE);
+  const b = await bootPlanned(repo, [worker('slow')]);
   const goalId = await planUntil(b, 'y', 'running');
   const said = b.tasks.kill(goalId);
   const exit = await untilGoalTerminal(b, goalId);
@@ -139,7 +137,7 @@ const killed = async (repo: string): Promise<Metrics> => {
 /** A goal parked under one daemon, picked up by the next: the store on disk is what survives, the exit is a report. */
 const restarted = async (repo: string): Promise<Metrics> => {
   const db = join(await mkdtemp(join(tmpdir(), 'briefy-e47-')), 'store.sqlite');
-  const boot = (): Promise<Booted> => bootOn(repo, db, [worker('heavy')], { planner: () => Promise.resolve({ ok: true, value: PLAN }), supervisor: JUDGE });
+  const boot = (): Promise<Booted> => bootOn(repo, db, [worker('heavy')]);
   const first = await boot();
   const goalId = await planUntil(first, 'n', 'awaiting', 'n');
   const before = goalState(first, goalId);
@@ -153,9 +151,8 @@ const restarted = async (repo: string): Promise<Metrics> => {
   await second.tasks.resume('2');
   const after = await untilGoalTerminal(second, goalId);
   const rows = second.store.tasks();
-  // The plan's own tasks, not a review the loop may file nor the goal's one docs task (task row 37): refiling would
-  // double them.
-  const tasks = rows.ok ? rows.value.filter((r) => r.goalId === goalId && r.reviewOf === null && !isDocsTask(r.brief)).length : -1;
+  // The plan's own tasks, not a review the loop may file: refiling would double them.
+  const tasks = rows.ok ? rows.value.filter((r) => r.goalId === goalId && r.reviewOf === null).length : -1;
   await second.stop();
   return { exit: stillParked ? after : 'ran-past-the-ceiling', path: `${before} before the restart · still parked after it: ${String(stillParked)} · ${String(tasks)} tasks on the board (not refiled) · resumed #2 · ${after}` };
 };

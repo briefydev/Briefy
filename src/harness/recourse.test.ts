@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Recourse } from './arbiter.js';
 import { UNASKED, WITHDRAWN } from './ask.js';
-import { answering, bootHarness, judgeSaying, recordedHarness, settled } from './fixture.js';
+import { answering, bootHarness, judgeSaying, recordedHarness } from './fixture.js';
 import { failingOf } from './check-words.js';
 import { fileHeal, isHealLine } from './main-watch.js';
 import { afterRefusal, goalRedCarry, type Refusals } from './recourse.js';
@@ -30,6 +30,9 @@ const REPORT: Report = { kind: 'report', summary: 'done: the sum test passes', c
 const refusedBy = (evidence: string): Verification => ({ passed: false, checks: [{ name: 'committed', ok: true, evidence: 'clean' }, { name: 'test', ok: false, evidence }] });
 
 const fresh = (): Refusals => ({ retries: 0, refused: '' });
+/** What follows `report` refused on its `committed` check alone, with `evidence`. */
+const afterUncommitted = (deps: Parameters<typeof afterRefusal>[0], report: Report, evidence: string): ReturnType<typeof afterRefusal> =>
+  afterRefusal(deps, TASK, { v: { passed: false, checks: [{ name: 'committed', ok: false, evidence }] }, report }, fresh());
 /** The main watch's gate a red already on the base is filed as a heal past (`main-watch.ts healHeld`): full-auto, in a
  *  repo that publishes. */
 const HEALING = { dial: (): Profile => 'full-auto', publishes: (): Promise<boolean> => Promise.resolve(true) };
@@ -44,7 +47,7 @@ it('sends all-unrun checks to the judge, which may ask for a retry', async () =>
   const l = fresh();
   const next = await afterRefusal({ ...h, judge }, TASK, { v: { passed: false, checks }, report: REPORT }, l);
   expect('retry' in next ? next.retry : '').toContain('The judge’s note: repair the declared selector');
-  expect(asked.recourse[0]?.failed).toEqual(checks.map((c) => ({ name: c.name, tail: c.evidence })));
+  expect(asked.recourse).toHaveLength(1);
   expect(l.retries).toBe(1);
 });
 
@@ -62,28 +65,21 @@ describe('what the judge’s word does to the task', () => {
     h.store.ensureTask('1', 'Hello', 'implement');
     const { judge, asked } = judgeSaying({ recourse: { kind: 'accept', why: 'must not reach the judge' } });
     const report = { ...REPORT, changes: [], summary };
-    const next = await afterRefusal({ ...h, config: () => ({ ownCalls: { [h.repo]: 'on' } }), judge }, TASK, {
-      v: { passed: false, checks: [{ name: 'committed', ok: false, evidence }] },
-      report,
-    }, fresh());
+    const next = await afterUncommitted({ ...h, judge }, report, evidence);
     expect(next).toEqual({ outcome: ok(report) });
     expect(asked.recourse).toEqual([]);
     expect(h.seen.flatMap((e) => (e.type === 'task.alert' ? [e.detail] : []))).toEqual([note]);
   });
 
-  // A report that claims a change on an empty branch, a dirty tree, or own calls off is still refused.
+  // A report that claims a change on an empty branch, or a dirty tree, is still refused.
   it.each([
-    ['off', 'Nothing to do: a greeting', [], 'nothing was committed — the branch is exactly its base'],
-    ['on', 'Nothing to do: a greeting', REPORT.changes, 'nothing was committed — the report claims a change'],
-    ['on', 'Added the flag to src/flags.ts', REPORT.changes, 'nothing was committed — the branch is exactly its base'],
-    ['on', 'Nothing to do: a greeting', [], 'uncommitted changes in a.txt'],
-  ] as const)('keeps ordinary refusal for %s / %s / %j / %s', async (word, summary, changes, evidence) => {
+    ['Nothing to do: a greeting', REPORT.changes, 'nothing was committed — the report claims a change'],
+    ['Added the flag to src/flags.ts', REPORT.changes, 'nothing was committed — the branch is exactly its base'],
+    ['Nothing to do: a greeting', [], 'uncommitted changes in a.txt'],
+  ] as const)('keeps ordinary refusal for %s / %j / %s', async (summary, changes, evidence) => {
     const h = bootHarness();
     const { judge, asked } = judgeSaying({ recourse: { kind: 'kill', why: 'the refusal stands' } });
-    const next = await afterRefusal({ ...h, config: () => ({ ownCalls: { [h.repo]: word } }), judge }, TASK, {
-      v: { passed: false, checks: [{ name: 'committed', ok: false, evidence }] },
-      report: { ...REPORT, changes: [...changes], summary },
-    }, fresh());
+    const next = await afterUncommitted({ ...h, judge }, { ...REPORT, changes: [...changes], summary }, evidence);
     expect(next).toEqual({ outcome: err(`verifier: committed failed — the refusal stands — it said last: ${evidence}`) });
     expect(asked.recourse).toHaveLength(1);
   });
@@ -118,40 +114,12 @@ describe('what the judge’s word does to the task', () => {
   });
 });
 
-/** What the judge is shown after these decisions were made — persisted the way `boot.ts` persists the bus, because the
- *  judge reads the decisions off the store's log. */
-const judgedAfter = async (decided: (bus: ReturnType<typeof bootHarness>['bus'], allowed: (taskId: string, what: string) => void) => void): Promise<ReturnType<typeof judgeSaying>['asked']['recourse'][number] | undefined> => {
-  const h = recordedHarness();
-  decided(h.bus, (taskId, what) => h.bus.emit({ type: 'supervisor.decided', taskId, what, outcome: 'allowed', rule: '', lift: '', until: 0, routine: true }));
-  await settled();
-  const { judge, asked } = judgeSaying({ recourse: { kind: 'kill', why: '' } });
-  await afterRefusal({ ...h, judge, nobodyAsked: () => true }, TASK, { v: refusedBy('FAIL sum'), report: REPORT }, fresh());
-  return asked.recourse[0];
-};
-
 describe('what the judge is shown', () => {
-  it('the task’s own line without its spec, the failing check, the report, and the decisions briefy made for it', async () => {
-    const shown = await judgedAfter((bus, allowed) => {
-      allowed('1', 'allowed npm test');
-      allowed('2', 'another task’s');
-      bus.emit({ type: 'decision.made', taskId: '1', question: 'which runner?', answer: 'node:test', reason: 'the repo has it', until: 0, rule: '' });
-    });
-    const asked = { recourse: [shown] };
-    expect(asked.recourse[0]?.line).toBe('fix the sum');
-    expect(asked.recourse[0]?.failed).toEqual([{ name: 'test', tail: 'FAIL sum' }]);
-    expect(asked.recourse[0]?.report).toBe('done: the sum test passes\ndecisions: kept node:test');
-    expect(asked.recourse[0]?.decided).toEqual(['allowed: allowed npm test', 'answered “which runner?” with “node:test” — the repo has it']);
-    expect(asked.recourse[0]?.canAsk).toBe(false);
-  });
-
-  // 2026-09-25 (heavy workspaces): the decisions were the repo's newest forty with this task's kept; a busy crew's
-  // pushed task 1's out and the judge raised a question the supervisor had already settled.
-  it('the task’s own decisions, however many the rest of the crew made since', async () => {
-    const shown = await judgedAfter((_bus, allowed) => {
-      allowed('1', 'allowed npm test');
-      for (let i = 0; i < 60; i += 1) allowed(String(100 + i), 'another task’s');
-    });
-    expect(shown?.decided).toEqual(['allowed: allowed npm test']);
+  it('the round alone — whether it repeated, how many went before, and whether somebody can be asked — never the task’s words', async () => {
+    const h = bootHarness();
+    const { judge, asked } = judgeSaying({ recourse: { kind: 'kill', why: '' } });
+    await afterRefusal({ ...h, judge, nobodyAsked: () => true }, TASK, { v: refusedBy('FAIL sum'), report: REPORT }, fresh());
+    expect(asked.recourse).toEqual([{ repeated: false, retries: 0, canAsk: false }]);
   });
 
   it('the same check refusing with the same output again is said as repeated; a different failure is not', async () => {
@@ -318,14 +286,13 @@ describe('a failing test, put to the throw-probe first', () => {
   };
   /** A refusal of `v` put to a probe that finds `evidence`, before a judge that would take it: `nobody` is full-auto. */
   /** …and `probedWith`, what the probe was asked of. `task` is TASK's place, `says` the judge's word in place of accept. */
-  const probedOn = async (evidence: readonly Evidence[] | Error, o: { readonly v?: Verification; readonly nobody?: true; readonly answer?: string; readonly task?: typeof TASK; readonly says?: Recourse; readonly ownCalls?: 'on' | 'off' } = {}): Promise<{ readonly h: ReturnType<typeof bootHarness>; readonly next: Awaited<ReturnType<typeof afterRefusal>>; readonly asked: ReturnType<typeof judgeSaying>['asked']; readonly l: Refusals; readonly probedWith: Parameters<Probe>[1][] }> => {
+  const probedOn = async (evidence: readonly Evidence[] | Error, o: { readonly v?: Verification; readonly nobody?: true; readonly answer?: string; readonly task?: typeof TASK; readonly says?: Recourse } = {}): Promise<{ readonly h: ReturnType<typeof bootHarness>; readonly next: Awaited<ReturnType<typeof afterRefusal>>; readonly asked: ReturnType<typeof judgeSaying>['asked']; readonly l: Refusals; readonly probedWith: Parameters<Probe>[1][] }> => {
     const h = bootHarness();
     if (o.answer !== undefined) answering(h, o.answer);
     const { judge, asked } = o.says === undefined ? unjudged() : judgeSaying({ recourse: o.says });
     const l = fresh();
     const { probe, asked: probedWith } = probing(evidence);
-    const ownCalls = o.ownCalls;
-    const next = await afterRefusal({ ...h, judge, probe, ...(ownCalls === undefined ? {} : { config: () => ({ ownCalls: { [h.repo]: ownCalls } }) }), ...(o.nobody === undefined ? {} : { nobodyAsked: () => true }) }, o.task ?? TASK, { v: o.v ?? red(), report: REPORT }, l);
+    const next = await afterRefusal({ ...h, judge, probe, ...(o.nobody === undefined ? {} : { nobodyAsked: () => true }) }, o.task ?? TASK, { v: o.v ?? red(), report: REPORT }, l);
     return { h, next, asked, l, probedWith };
   };
   /** Nobody ruled on it: the judge was asked for no recourse, and no supervisor decision was said. */
@@ -347,7 +314,7 @@ describe('a failing test, put to the throw-probe first', () => {
     ["Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'missing'", ['sum.test.mjs']],
   ] as const)('startup failure on both branch and base: finishes over red and keeps the caveat on the saved done card: %s, %j', async (error, failing) => {
     const v: Verification = { passed: false, checks: [{ name: 'test', ok: false, tests: true, evidence: `FAIL sum.test.mjs\n${error}`, failing }] };
-    const { h, next, asked, l, probedWith } = await probedOn([{ ...STARTUP, error }], { v, ownCalls: 'on', nobody: true });
+    const { h, next, asked, l, probedWith } = await probedOn([{ ...STARTUP, error }], { v, nobody: true });
     expect('outcome' in next && next.outcome.ok).toBe(true);
     expect(probedWith).toEqual([[{ name: 'test', failing, startup: error }]]);
     expect(l.retries).toBe(0);
@@ -377,7 +344,7 @@ describe('a failing test, put to the throw-probe first', () => {
       says: { kind: 'retry', note: 'fix the types' },
     });
     if (other) {
-      expect(asked.recourse.map((a) => a.failed)).toEqual([[{ name: 'typecheck', tail: 'TS2322' }]]);
+      expect(asked.recourse).toHaveLength(1);
       expect('retry' in next && next.retry).toContain('- typecheck: TS2322');
     } else {
       expect(next).toEqual({ outcome: err(`held: test unresolved — ${proof}`) });
@@ -406,7 +373,7 @@ describe('a failing test, put to the throw-probe first', () => {
     const { h, next, asked, l, probedWith } = await probedOn([
       { kind: 'unavailable', file, why },
       { kind: 'unavailable', file: otherFile, why },
-    ], { ...options, ownCalls: 'on', v: { ...v, checks: v.checks.map((c) => c.name === 'test' ? { ...c, evidence: `${c.evidence}${startup}` } : c) } });
+    ], { ...options, v: { ...v, checks: v.checks.map((c) => c.name === 'test' ? { ...c, evidence: `${c.evidence}${startup}` } : c) } });
     expect(probedWith).toEqual([[
       { name: 'test', failing: ['sum.test.mjs'], ...(options.startup ? { startup: FIRST_ERROR } : {}) },
       { name: 'unit', failing: ['other.test.mjs'], ...(options.startup ? { startup: FIRST_ERROR } : {}) },
@@ -422,15 +389,14 @@ describe('a failing test, put to the throw-probe first', () => {
     expect(h.seen.filter((e) => e.type === 'task.done' || e.type === 'supervisor.decided')).toEqual([]);
   });
 
-  it('startup recourse stays off unless enabled, and an unnamed red alone is never startup evidence', async () => {
-    for (const [ownCalls, evidence] of [
-      ['off', crashed()],
-      ['on', crashed('the runner exited without naming a file')],
-      ['on', crashed(`${FIRST_ERROR}\nTests  1 failed (1)`)],
-      ['on', crashed('AssertionError: expected 1 to be 2')],
-    ] as const) {
+  it('an unnamed red alone is never startup evidence', async () => {
+    for (const evidence of [
+      crashed('the runner exited without naming a file'),
+      crashed(`${FIRST_ERROR}\nTests  1 failed (1)`),
+      crashed('AssertionError: expected 1 to be 2'),
+    ]) {
       // Unnamed and unattributed: run whole on the base, then back to the worker once, said so, never as a startup error (g307).
-      const { next, probedWith } = await probedOn([STARTUP], { v: evidence, ownCalls, nobody: true });
+      const { next, probedWith } = await probedOn([STARTUP], { v: evidence, nobody: true });
       expect('retry' in next && next.retry).toContain('without naming a failing test file');
       expect('retry' in next && next.retry).not.toContain('could not start');
       expect(probedWith).toEqual([[{ name: 'test', failing: [] }]]);
@@ -441,9 +407,9 @@ describe('a failing test, put to the throw-probe first', () => {
     const v = crashed();
     const { next, asked } = await probedOn(other === 'test' ? [STARTUP, UNSURE] : [STARTUP], {
       v: { ...v, checks: [...v.checks, { name: other === 'test' ? 'unit' : other, ok: false, evidence: other === 'test' ? 'FAIL sum.test.mjs' : 'TS2322', ...(other === 'test' ? { failing: ['sum.test.mjs'] } : {}) }] },
-      ownCalls: 'on', answer: 'accept',
+      answer: 'accept',
     });
-    expect(asked.recourse.map((a) => a.failed)).toEqual(other === 'test' ? [] : [[{ name: 'typecheck', tail: 'TS2322' }]]);
+    expect(asked.recourse).toHaveLength(other === 'test' ? 0 : 1);
     expect('outcome' in next && next.outcome.ok && next.outcome.value.decisions).toContain(`tests could not start here: ${FIRST_ERROR}`);
   });
 
@@ -455,7 +421,7 @@ describe('a failing test, put to the throw-probe first', () => {
     const h = bootHarness();
     const { probe, asked: probedWith } = probing([{ kind: 'startup-regression', file, base: 'b'.repeat(40), error: FIRST_ERROR }]);
     const { judge, asked } = judgeSaying({ recourse: { kind: 'retry', note: 'fix the types' } });
-    const o = { ...h, judge, probe, config: () => ({ ownCalls: { [h.repo]: 'on' as const } }), nobodyAsked: () => true };
+    const o = { ...h, judge, probe, nobodyAsked: () => true };
     const refused = { v: file === 'test' ? crashed() : red(), report: REPORT };
     const l = fresh();
     if (retriedTypes) {
@@ -467,7 +433,7 @@ describe('a failing test, put to the throw-probe first', () => {
     expect(await afterRefusal(o, TASK, refused, l)).toEqual({ outcome: err(`held: test unresolved — ${file}: tests started on the base bbbbbbbb, but could not start with the change: ${FIRST_ERROR}`) });
     expect(l.retries).toBe(retriedTypes ? 2 : 1);
     expect(probedWith).toHaveLength(2);
-    expect(asked.recourse.map((a) => a.failed)).toEqual(retriedTypes ? [[{ name: 'typecheck', tail: 'TS2322' }]] : []);
+    expect(asked.recourse).toHaveLength(retriedTypes ? 1 : 0);
   });
 
   // Task #3774 (2026-11-07): `test` was killed at 5 min with one of its seven files red on the base too, and the whole
@@ -567,8 +533,8 @@ describe('a failing test, put to the throw-probe first', () => {
     expect(await said(cut({ timedOut: true }))).toBe(`${whole}; test: its run was stopped at its time limit, so not every file of it ran`);
   });
 
-  it.each(['on', 'off'] as const)('reachable with own-calls %s: back to the worker with the lines it reached, the round counted, and the judge never asked', async (ownCalls) => {
-    const { next, asked, l, probedWith } = await probedOn([REACHED], { ownCalls });
+  it('reachable: back to the worker with the lines it reached, the round counted, and the judge never asked', async () => {
+    const { next, asked, l, probedWith } = await probedOn([REACHED]);
     expect(probedWith).toEqual([[{ name: 'test', failing: ['sum.test.mjs'] }]]);
     expect('retry' in next && next.retry).toContain('The throw-probe’s note: sum.test.mjs reached the change at sum.mjs:3 — green on the base, red with the change');
     expect(l.retries).toBe(1);
@@ -841,7 +807,7 @@ describe('a failing test, put to the throw-probe first', () => {
     const h = bootHarness();
     const { judge, asked } = judgeSaying({ recourse: { kind: 'retry', note: 'fix the types' } });
     const next = await afterRefusal({ ...h, judge, probe: probing([ZERO]).probe }, TASK, { v: red([{ name: 'typecheck', ok: false, evidence: 'TS2322' }]), report: REPORT }, fresh());
-    expect(asked.recourse[0]?.failed).toEqual([{ name: 'typecheck', tail: 'TS2322' }]);
+    expect(asked.recourse).toHaveLength(1);
     expect('retry' in next && next.retry).toContain('- typecheck: TS2322');
     expect('retry' in next && next.retry).not.toContain('FAIL sum.test.mjs');
     const decided = h.seen.find((e) => e.type === 'supervisor.decided');
@@ -854,7 +820,7 @@ describe('a failing test, put to the throw-probe first', () => {
       [[], 'sum.test.mjs: inconclusive — the probe returned no attribution'],
     ];
     for (const [evidence, why] of cases) {
-      const { h, next, asked, l, probedWith } = await probedOn(evidence, { nobody: true, ownCalls: 'off' });
+      const { h, next, asked, l, probedWith } = await probedOn(evidence, { nobody: true });
       expect('outcome' in next && !next.outcome.ok && next.outcome.error).toBe(`held: test unresolved — ${why}`);
       expect(probedWith).toEqual([[{ name: 'test', failing: ['sum.test.mjs'] }]]);
       expect(l.retries).toBe(0);
@@ -868,15 +834,12 @@ describe('a failing test, put to the throw-probe first', () => {
   // go-http (2026-12-05): red again, it sat `held:` with nobody asked. It fails, in the check's own last lines.
   it('a red test that named no failing file, with nobody to ask: back to the worker once, said as unattributed, then failed with its output — never held, judged or taken', async () => {
     const unnamed: Verification = { passed: false, checks: [{ name: 'test', ok: false, evidence: COUNTED }] };
-    // A test runner that crashed at load: no file named, no count a runner's words read — a test check by its declaration.
-    const crashed: Verification = { passed: false, checks: [{ name: 'test', ok: false, evidence: 'SyntaxError: Unexpected token }', tests: true }] };
-    // Off, said: with own calls on (the default) a runner that crashed at load is a startup error, compared on the base.
-    for (const v of [unnamed, crashed]) {
+    for (const v of [unnamed]) {
       const h = bootHarness();
       const { judge, asked } = unjudged();
       // The run on the base settled nothing (no base it could run on): it answers of no file.
       const { probe, asked: probedWith } = probing([]);
-      const o = { ...h, judge, probe, config: () => ({ ownCalls: { [h.repo]: 'off' as const } }), nobodyAsked: () => true };
+      const o = { ...h, judge, probe, nobodyAsked: () => true };
       const l = fresh();
       const first = await afterRefusal(o, TASK, { v, report: REPORT }, l);
       expect('retry' in first && first.retry).toContain('The throw-probe’s note: the test check failed without naming a failing test file');
@@ -924,7 +887,7 @@ describe('a failing test, put to the throw-probe first', () => {
 
   it('inconclusive beside another red check: the judge decides the other, and cannot take the report over the unresolved test', async () => {
     const { h, next, asked } = await probedOn([UNSURE], { v: red([{ name: 'typecheck', ok: false, evidence: 'TS2322' }]), nobody: true });
-    expect(asked.recourse[0]?.failed).toEqual([{ name: 'typecheck', tail: 'TS2322' }]);
+    expect(asked.recourse).toHaveLength(1);
     expect('outcome' in next && !next.outcome.ok && next.outcome.error).toBe('held: test unresolved — sum.test.mjs: inconclusive — red on the base too');
     expect(h.seen.some((e) => e.type === 'supervisor.decided')).toBe(false);
   });
@@ -935,7 +898,7 @@ describe('a failing test, put to the throw-probe first', () => {
     it('an empty change: nothing was probed, so the judge rules on the whole refusal (eval e9)', async () => {
       const UNCHANGED: Evidence = { kind: 'unchanged', file: 'sum.test.mjs' };
       const { h, next, asked, l } = await probedOn([UNCHANGED], { v: red([{ name: 'typecheck', ok: false, evidence: 'TS2322' }]), nobody: true, says: { kind: 'retry', note: 'nothing was changed' } });
-      expect(asked.recourse[0]?.failed).toEqual([{ name: 'test', tail: 'FAIL sum.test.mjs' }, { name: 'typecheck', tail: 'TS2322' }]);
+      expect(asked.recourse).toHaveLength(1);
       expect('retry' in next && next.retry).toContain('The judge’s note: nothing was changed');
       expect(l.retries).toBe(1);
       expect(h.seen.some((e) => e.type === 'supervisor.decided' || e.type === 'question.asked')).toBe(false);
@@ -1003,18 +966,7 @@ describe('a failing test, put to the throw-probe first', () => {
       const retry = 'retry' in next ? next.retry : '';
       expect(retry).toContain('TS2322: expected number, got string');
       expect(retry).not.toContain('FAIL sum.test.mjs');
-      expect(asked.recourse).toEqual([expect.objectContaining({ failed: [{ name: 'typecheck', tail: 'TS2322: expected number, got string' }] })]);
-    });
-
-    it.each([
-      'FAIL sum.test.mjs',
-      "FAIL sum.test.mjs\nError [ERR_MODULE_NOT_FOUND]: Cannot find package 'missing'",
-    ])('own-calls off keeps a named red on the failing-file path when only its source is in the task line: %s', async (evidence) => {
-      const v: Verification = { passed: false, checks: [{ name: 'test', ok: false, tests: true, evidence, failing: ['sum.test.mjs'] }] };
-      const { next, asked, probedWith } = await probedOn([UNSURE], { v, ownCalls: 'off', task: { taskId: '1', line: 'fix sum.mjs' }, nobody: true });
-      expect(probedWith).toEqual([[{ name: 'test', failing: ['sum.test.mjs'] }]]);
-      expect('outcome' in next && !next.outcome.ok && next.outcome.error).toBe('held: test unresolved — sum.test.mjs: inconclusive — red on the base too');
-      expect(asked.recourse).toEqual([]);
+      expect(asked.recourse).toHaveLength(1);
     });
   });
 });

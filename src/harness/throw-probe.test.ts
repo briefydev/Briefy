@@ -990,7 +990,7 @@ describe('the probe behind a refused report', () => {
         ] },
       }, { retries: 0, refused: '' });
 
-      expect(asked.recourse.map((ask) => ask.failed)).toEqual([[{ name: 'typecheck', tail: 'TS2322: unrelated existing error' }]]);
+      expect(asked.recourse).toHaveLength(1);
       expect(next).toMatchObject({ outcome: { ok: true } });
       if (!('outcome' in next) || !next.outcome.ok) throw new Error('normal checks did not accept the report');
       expect(next.outcome.value.notes).toContain('#2 owns the remaining red in sum.test.mjs');

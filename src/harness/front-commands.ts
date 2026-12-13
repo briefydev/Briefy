@@ -27,7 +27,7 @@ import { asReviewMode } from './review.js';
 import { asEffort, EFFORTS, effortLine, FAST_WORDS, fastWordOf } from './effort.js';
 import { asTestsMode, TESTS_MODES, TESTS_SAID, testsLine } from './tests-mode.js';
 import { asSuggestMode, SUGGEST_MODES, SUGGEST_SAID, suggestLine } from './suggest-mode.js';
-import { marksSaid, ownCallsSaid, settingsCommand } from './settings-said.js'; import { githubSaid, publishingDoor } from '../core/config.js';
+import { marksSaid, settingsCommand } from './settings-said.js'; import { githubSaid, publishingDoor } from '../core/config.js';
 import { publishRepo } from './publish-repo.js';
 import { mergeTask, reportOf } from './results.js';
 import { dropTask } from './drop-work.js';
@@ -56,7 +56,6 @@ import { log } from '../core/log.js';
 import { prTask } from './pr-open.js';
 import { scheduleCommand } from './every.js';
 import { folderKey, repoKey } from '../core/same-path.js';
-import { ledgerSaid } from './ledger-owner.js';
 import { studyText } from './room-study.js';
 import { revokeSaid, roomKeys } from './room-keys.js';
 import { taskRows } from '../memory/store.js';
@@ -133,7 +132,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   '/model': (o, front, rest) => (rest[0] === 'add' ? addSaid(o, rest.slice(1)) : modelRowsText(o, front, rest[0] ?? '')),
   '/models': (o, front) => modelsText(o, front),
   // Your own API key (task row 109): pasted once on a card, kept sealed, switched off and on, forgotten — no restart.
-  '/key': (o, front, rest) => keySaid({ ...o, front, chosen: () => (o.tasks.ownCalls() ? o.roles().front : undefined) }, rest),
+  '/key': (o, front, rest) => keySaid({ ...o, front, chosen: () => o.roles().front }, rest),
   // The paired Chrome (T3): the daemon's one link, read here so the room can say it and pair it (the front is the
   // only channel); the sidebar draws the same fact off `browser.changed`.
   '/browser': (_o, _front, rest) => browserSaid(rest),
@@ -178,10 +177,6 @@ const COMMANDS: Readonly<Record<string, Command>> = {
     const r = await front.select(rest.join(' '));
     return r.ok ? r.value : r.error;
   },
-  '/plan': (o, _front, rest) => {
-    const planned = o.tasks.plan(rest.join(' '), undefined, o.parentRequest);
-    return planned.ok ? planned.value.ack : err(planned.error);
-  },
   '/memory': (o, _front, rest) => {
     const kind = asKind(rest[0] ?? '');
     if (rest.length > 0 && kind === null) return `no such kind: ${rest[0] ?? ''} · ${memoryHelp()}`;
@@ -206,7 +201,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
     o.bus.emit({ type: 'theme.changed', theme: wanted, ...(kept > 0 ? { kept } : {}) });
     return `theme ${wanted}`;
   },
-  '/marks': (_o, _front, rest) => marksSaid(rest), '/own-calls': (o, _front, rest) => ownCallsSaid(o.tasks, rest), '/github': (o, _front, rest) => githubSaid(publishingDoor(folderKey(o.cwd, o.repo)), rest),
+  '/marks': (_o, _front, rest) => marksSaid(rest), '/github': (o, _front, rest) => githubSaid(publishingDoor(folderKey(o.cwd, o.repo)), rest),
   '/settings': settingsCommand,
   '/relay': async () => {
     const { relay } = await readConfig(paths.config);
@@ -214,7 +209,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
     return `relay: ${relay.url} as ${relay.id}\n${phoneLine(relay, relay.id)}`;
   },
   // Briefy's own ChatGPT plan (task row 106): whose, where its usage is managed, how it is signed in and out — never a token.
-  '/chatgpt': (o) => chatgptLine(o.store, o.tasks.roles(), o.auth, o.tasks.ownCalls()),
+  '/chatgpt': (o) => chatgptLine(o.store, o.tasks.roles(), o.auth),
   // The other half of "never ask me" (P12): no card was ever raised, so this is the only place the owner sees
   // what was decided in their name — and which parks are still waiting on a rule being written.
   // …and, while full-auto is still in shadow, the rate that says whether briefy is ready to be trusted with it
@@ -245,10 +240,10 @@ const COMMANDS: Readonly<Record<string, Command>> = {
     const wanted = asEffort(rest[0] ?? '');
     return wanted === null ? `usage: /effort ${EFFORTS.join('|')} — ${effortLine(o.tasks.effort())}` : o.tasks.setEffort(wanted);
   },
-  '/review': async (o, front, rest) => {
+  '/review': async (o, _front, rest) => {
     const wanted = asReviewMode(rest[0] ?? '');
     if (rest.length === 0) return `automatic review is ${o.tasks.reviewMode()} · ? for the rest`;
-    if (rest[0] === 'pr' || rest[0] === 'prs') return githubReview({ cwd: o.cwd, rungs: () => front.ladder(), bus: o.bus, repo: o.repo, store: o.store, start: o.tasks.start }, rest);
+    if (rest[0] === 'pr' || rest[0] === 'prs') return githubReview({ cwd: o.cwd, bus: o.bus, repo: o.repo, store: o.store, start: o.tasks.start }, rest);
     if (wanted === null) return o.tasks.review(rest[0] ?? '', (rest[1] ?? '') === 'again');
     await o.tasks.setReviewMode(wanted);
     return `automatic review ${wanted}`;
@@ -317,8 +312,6 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   '/rename': (o, _front, rest) => renameSaid({ store: o.store, bus: o.bus }, rest),
   // Task row 123: the branch a task lands on when you merge it — kept with it, changed only here (`lands-on.ts`).
   '/into': (o, _front, rest) => intoSaid({ store: o.store, bus: o.bus, repo: o.cwd }, rest),
-  // Part D of the owner's 2026-10-17 goal: this folder's ledger, shown, struck and corrected (`ledger-owner.ts`).
-  '/ledger': (o, _front, rest) => ledgerSaid({ store: o.store, bus: o.bus, folder: folderKey(o.cwd, o.repo) }, rest),
   // `/remove` is the row menu's `remove from the crew` (`task.remove`), said in the chat (2026-10-28: g171 waited on
   // #2348 and no line could take it off the board — only ^A X in the client could).
   '/drop': (o, _front, rest) => dropTask(o, rest[0] ?? ''), '/remove': (o, _front, rest) => removeRow({ store: o.store, bus: o.bus, ...(o.tasks.roomClose === undefined ? {} : { close: o.tasks.roomClose }) }, (rest[0] ?? '').replace(/^#/u, '')),
@@ -374,7 +367,7 @@ export const phoneRefusal = (input: string, dial: Profile | null = null): string
 /** The commands whose answer can move a setting the settings dialog shows: after each one that worked comes
  *  `settings.changed` (R29), whichever door the line came in by — typed, the phone, or the dialog's own. A bare name
  *  only reads, and says nothing. */
-const MOVES: ReadonlySet<string> = new Set(['/effort', '/review', '/tests', '/suggest', '/theme', '/marks', '/own-calls', '/github', '/settings', '/browser', '/learn', '/eye', '/linear', '/slack', '/context', '/login', '/model']);
+const MOVES: ReadonlySet<string> = new Set(['/effort', '/review', '/tests', '/suggest', '/theme', '/marks', '/github', '/settings', '/browser', '/learn', '/eye', '/linear', '/slack', '/context', '/login', '/model']);
 const moved = async (o: FrontOptions, name: string, answer: Promise<Answer> | Answer): Promise<Answer> => {
   const said = await answer;
   if (typeof said === 'string' || said.ok) o.bus.emit({ type: 'settings.changed', what: name });

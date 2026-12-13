@@ -2,7 +2,7 @@ import { nativeRequestAuthority } from './native-authority.js';
 import { workerInvocation, workerDispatch } from './worker-invocation.js';
 // One leg of a task (§3 task path): the brief or a continuation in, every worker event relayed to the bus,
 // the ledger and the board, the last output or error out. The runner in tasks.ts sequences legs.
-import { checkpointLimit, WORKER } from '../core/budgets.js';
+import { WORKER } from '../core/budgets.js';
 import { PAUSE_ENDS, pauseEnd, pauseLift, plural, ranLong } from '../core/words.js';
 import type { Limits } from '../core/limits.js';
 import type { Config } from '../core/config.js';
@@ -18,7 +18,7 @@ import type { Curator } from '../memory/curator.js';
 import type { Store, TaskPatch, TaskRow } from '../memory/store.js';
 import { cachedInputRatio } from '../providers/models.js';
 import { vendorClosed } from '../providers/retry.js';
-import { checkpointFollows, type Capability, type WorkerEvent } from '../workers/adapter.js';
+import { checkpointFollows, type WorkerEvent } from '../workers/adapter.js';
 import type { Net } from './offline.js';
 import { keepReported, salvageLeg, salvageOn } from './salvage.js';
 import type { createCapacity } from './capacity.js';
@@ -61,7 +61,7 @@ export type TaskRunnerOptions = Pick<GateOptions, 'holds' | 'slowed' | 'doors'> 
   readonly login?: (pick: Placement, role: Role) => Promise<LoginRow>;
   readonly loginEvents?: EventBus;
   /** The same live config the compiler reads, for an enabled worker's no-change refusal. */
-  readonly config?: () => Pick<Config, 'ownCalls'> & Partial<Pick<Config, 'modelFallback'>>;
+  readonly config?: () => Partial<Pick<Config, 'modelFallback'>>;
   /** Where the owner's model-fallback answer is kept (`capacity.ts`); absent — a test — it holds for this runner only. */
   readonly save?: (patch: Pick<Config, 'modelFallback'>) => Promise<void>;
   /** The daemon's WIP semaphore, shared by every repo it serves (§13). */
@@ -310,30 +310,12 @@ const relayWork = (o: LegEnv, p: Progress, ev: Exclude<WorkerEvent, { type: 'tex
   }
 };
 
-const READINGS: ReadonlySet<WorkerEvent['type']> = new Set(['context', 'usage', 'tool']);
 
-/** Every reading of the worker's context this leg produces: the gauge mid-turn, the served request at the end
- *  of one, and — for an adapter that reports no context at all — the tool call itself, which the watch counts
- *  in its place. This is the whole of the push: without it the 60% rule was evaluated only *after* a checkpoint
- *  the worker chose to write, so a worker that never checkpointed grew until the vendor refused the prompt. */
-const reading = (p: Progress, ev: WorkerEvent, limit: number): Alert | null => {
-  if (!READINGS.has(ev.type)) return null;
-  return p.watch.context(ev.type === 'context' || ev.type === 'usage' ? ev.contextTokens : null, limit);
-};
-
-/** **A leg's ceiling, the one owner of it** (R7): the push mid-leg and `proceed` at the checkpoint both read it, so
- *  the two can never disagree. The window the adapter named this leg — a window that is no positive number names
- *  none — or the capability's until it names one, under `checkpointTokens`: 200k on a million-token window. */
-export const ceilingOf = (named: number | null, fallback: number): number => checkpointLimit(named !== null && Number.isFinite(named) && named > 0 ? named : fallback);
-
-/** The window a leg falls back to while none of its turns has named one: the model's known window, else the adapter's. */
-export const knownWindow = (c: Pick<Capability, 'window' | 'windowOf'>, model: string | null): number => (model === null ? null : c.windowOf?.(model)) ?? c.window;
-
-/** Check streaming text, served models and context before a leg ends. */
-const watched = (p: Progress, ev: WorkerEvent, { limit }: { readonly limit: number }, onAlert: (a: Alert) => void): void => {
+/** Check streaming text and served models before a leg ends. */
+const watched = (p: Progress, ev: WorkerEvent, onAlert: (a: Alert) => void): void => {
   const prose = ev.type === 'text' ? p.watch.text(ev.text) : null;
   const served = ev.type === 'usage' ? p.watch.model(ev.model) : null;
-  const alert = prose ?? served ?? reading(p, ev, limit);
+  const alert = prose ?? served;
   if (alert) onAlert(alert);
 };
 
@@ -386,7 +368,7 @@ const oneLeg = async (o: LegEnv, p: Progress, { input, onAlert, reply = () => un
       // Words are said whole sentences at a time — never a stored delta on the bus — and a thought between the pieces
       // of a sentence does not end it.
       relaySpeech(said, ev, (event) => { relay(o, p, event); });
-      watched(p, ev, { limit: ceilingOf(window, knownWindow(p.lease.worker.capability, p.lease.model)) }, onAlert);
+      watched(p, ev, onAlert);
     }
   });
   said.end();

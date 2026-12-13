@@ -64,9 +64,8 @@ const lineOf = (path: string, names: ReadonlyMap<string, number>): string => {
   return top.length === 0 ? path : `${path}: ${top.join(', ')}`;
 };
 
-/** The test files that import a file: the tests a change to it answers to. The spec's pins are read from them too
- *  (`spec-pins.ts`). */
-export const testsOf = (g: Graph, at: number): readonly string[] => g.refs.filter((r) => r.to === at && TEST_FILE.test(g.files[r.from] ?? '')).map((r) => g.files[r.from] ?? '');
+/** The test files that import a file: the tests a change to it answers to. */
+const testsOf = (g: Graph, at: number): readonly string[] => g.refs.filter((r) => r.to === at && TEST_FILE.test(g.files[r.from] ?? '')).map((r) => g.files[r.from] ?? '');
 
 /** The tests for the files this task names and the map's top ones, and the command that runs only them, where the repo
  *  declares a test check. None where nothing imports them. */
@@ -90,9 +89,6 @@ const rankedFor = (g: Graph, line: string): { readonly refs: readonly Reference[
   return { refs, scores, order, pointed: order.filter((i) => (personal[i] ?? 0) > 0 && !TEST_FILE.test(g.files[i] ?? '')).slice(0, FOCUS) };
 };
 
-/** The files a line's own words point to, the most used first: the map's focus, and what the spec's pins are read
- *  for (`spec-pins.ts`), so the two can never come to mean different files. */
-export const pointedAt = (g: Graph, line: string): readonly number[] => rankedFor(g, line).pointed;
 
 /** Every file of the graph, ranked for this line: the tests to run, the preface, then a line a file. The brief's segment
  *  takes what fits, the tests first. */
@@ -111,7 +107,7 @@ const testRun = async (repo: string, base: string): Promise<string | null> => (a
 
 /** The map's lines for a line in the tree `base` holds, none where the tree cannot be read: a map is never a reason for
  *  a brief or a plan to fail. The planner reads it too (`planner.ts`, S2). */
-export const mapFor = async (o: { readonly repo: string; readonly base: string; readonly line: string }): Promise<readonly string[]> => {
+const mapFor = async (o: { readonly repo: string; readonly base: string; readonly line: string }): Promise<readonly string[]> => {
   const graph = await tryCatch(() => graphAt(o.repo, o.base));
   const run = await tryCatch(() => testRun(o.repo, o.base));
   return graph.ok && graph.value !== null ? mapOf(graph.value, o.line, run.ok ? run.value : null) : [];

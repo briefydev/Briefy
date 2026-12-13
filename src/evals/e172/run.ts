@@ -10,11 +10,10 @@
 // prints the reviewer's answer on stdout — the owner's own CLI and model, never one chosen here. Unset, the eval only
 // proves the set (the verifier passes every case) and spends nothing.
 import { execFileSync } from 'node:child_process';
-import { err, ok } from '../../core/result.js';
-import { reviewInOneCall } from '../../harness/review-call.js';
+import { err, type Result } from '../../core/result.js';
+import { calledFrom, oneCallPrompt, type Called, type CallInput } from '../../harness/review-call.js';
 import { reviewLineOf } from '../../harness/review-session.js';
 import { touchedFiles } from '../../harness/review-files.js';
-import type { Rung } from '../../harness/ladder.js';
 import { gitIn } from '../../workers/fixture.js';
 import { allPass, OK_COLUMN, ratio, runEval, sampleOf, write, type Sample } from '../kit.js';
 import { oracleSays, scored, scoreLine, SEEDED, verdictOf, verifiedCase, type Seeded, type Verdict } from './seeded.js';
@@ -26,24 +25,22 @@ const ANSWER_BYTES = 4_000_000;
 
 type Metrics = { readonly verified: boolean; readonly oracle: Verdict; readonly expected: Verdict; readonly verdict: Verdict | 'none' };
 
-/** The owner's reviewer as a rung of a ladder: the prompt in, the answer out, a failure said as the command's own. */
-const commandRung = (command: string): Rung => ({
-  name: 'owner-command:reviewer',
-  ask: (prompt) => {
-    try {
-      return Promise.resolve(ok(execFileSync('/bin/sh', ['-c', command], { input: prompt, encoding: 'utf8', timeout: REVIEW_MS, maxBuffer: ANSWER_BYTES })));
-    } catch (e) {
-      return Promise.resolve(err(e instanceof Error ? e.message : String(e)));
-    }
-  },
-});
+/** The owner's reviewer: Briefy's one-call prompt in, the answer out and read as a one-call review reads it, a failure
+ *  said as the command's own. */
+const commandReview = (command: string, input: CallInput): Result<Called, string> => {
+  try {
+    return calledFrom({ text: execFileSync('/bin/sh', ['-c', command], { input: oneCallPrompt(input), encoding: 'utf8', timeout: REVIEW_MS, maxBuffer: ANSWER_BYTES }), by: 'owner-command:reviewer' });
+  } catch (e) {
+    return err(e instanceof Error ? e.message : String(e));
+  }
+};
 
 /** The review a one-call review would have made of this change, or 'none' where no reviewer is named or it gave none. */
 const reviewed = async (c: Seeded, cwd: string, base: string): Promise<Verdict | 'none'> => {
   if (REVIEWER === '') return 'none';
   const diff = gitIn(cwd, ['diff', `${base}..HEAD`]);
   const line = reviewLineOf({ id: c.id, brief: c.request, base }, 'attached');
-  const called = await reviewInOneCall({ line, diff, files: await touchedFiles(cwd, 'HEAD', diff), wrote: '', rungs: [commandRung(REVIEWER)] });
+  const called = commandReview(REVIEWER, { line, diff, files: await touchedFiles(cwd, 'HEAD', diff), wrote: '' });
   if (!called.ok) write(`  ${c.id}: the reviewer gave no verdict — ${called.error}`);
   return called.ok ? verdictOf(called.value.findings) : 'none';
 };

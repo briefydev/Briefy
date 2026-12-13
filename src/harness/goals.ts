@@ -1,10 +1,10 @@
 import { goalApprovalBasis } from './goal-plan-filing.js';
-// One line can be a goal (A1, A2): the row and the ack are instant, the planner answers off the hot path, the plan
-// card is the developer's approval, and from there dependencies — not a model — decide what starts when. Every
-// task of a goal branches from the goal's own branch and lands back on it by git; the goal reports once.
+// A goal is the pieces the chat listed (A1, A2, wave 7): the row and the ack are instant, the plan card is the
+// developer's approval, and from there dependencies — not a model — decide what starts when. Every task of a goal
+// branches from the goal's own branch and lands back on it by git; the goal finishes on its declared checks, once.
 import type { RequestIdentity } from '../memory/invocation-usage.js';
 import { PLAN } from '../core/budgets.js'; import type { EventBus, Stamped } from '../core/events.js';
-import { parsePlan, type Plan } from '../core/goal.js';
+import { parsePlan, singlePlan, type Plan } from '../core/goal.js';
 import { asMode, type Mode } from '../core/intent.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import { log } from '../core/log.js';
@@ -26,7 +26,7 @@ import { joinOptions, type JoinAfter, dependencyGoal, fileGoalTask, joinGoal, no
 import { clip, createLanding, DONE_STATES, FAILED_STATES, TERMINAL } from './landing.js';
 import { judgedInHome } from './landed.js';
 import type { Profile } from './modes.js';
-import { createCard, ownedAfter, retainResume, retryInitialPlan, type Approved } from './plan-card.js';
+import { createCard, retainResume, retryInitialPlan, type Approved } from './plan-card.js';
 import { withinCeiling } from './ceiling.js';
 import { createGoalPauses, createOwnerPause, killGoal, pauseLanded, pendingPlans, type OwnerPause, type OwnerPauseOptions, type Unparked } from './goal-pause.js';
 import { blockBehind, createGoalConflicts, handedOn, heldBy, heldToday, leftOn, predecessors, ranOn, startsFrom, turnsOf, unblock, waitsOn, type GoalConflicts } from './goal-block.js';
@@ -35,16 +35,14 @@ import { outOfCrew } from './crew.js';
 import { afterRow, KILLED_BY_YOU, STARTING_ROW, taskOutcome } from '../core/words.js';
 import { isLeashPark, pausedByOwner } from './park.js';
 import { backToGoal, goalShut, goalStarts, says, startsWithout, withPredecessors } from './goal-waits.js';
-import type { Planner } from './planner.js';
-import type { Bill, Rung } from './ladder.js';
-import { planParentGoal, createGoalPlanning, discardGoalPlan, filePlanTasks, goalInputs, initialGoalPlan, planningOf, planWithInputs } from './goal-planning.js';
+import { planParentGoal, createGoalPlanning, discardGoalPlan, filePlanTasks } from './goal-planning.js';
+import { goalInputs, planWithInputs } from './goal-external-files.js';
 import type { WorkerAnswer } from './worker-answer.js';
 
 export type GoalsOptions = {
   readonly store: Store;
   readonly bus: EventBus;
   readonly asker: Asker;
-  readonly planner: Planner;
   /** The same fire-and-forget start a plain task uses (§3); `from` is the branch the work starts on. */
   readonly start: (taskId: string, line: string, mode: Mode, opts?: { readonly from?: string }) => void;
   readonly profile: () => Profile;
@@ -64,25 +62,23 @@ export type GoalsOptions = {
   readonly reviewing?: (taskId: string) => boolean;
   /** Runner ownership before a worker is visible, and completion after it releases a resumed task. */
   readonly running?: (taskId: string) => boolean; readonly whenIdle?: (taskId: string) => Promise<void>;
-  readonly rungs?: (bill?: Bill) => readonly Rung[];
-  /** The live reviewer role, resolved by the same assignment table as task reviews. */
-  readonly reviewerFor?: (against: string) => string;
-  readonly ownCalls?: () => boolean;
   readonly worker?: WorkerAnswer;
 };
 
-/** The goal's id and the line the developer sees while the planner is still thinking. */
+/** The goal's id and the line the developer sees until its card goes up. */
 type Planning = { readonly goalId: string; readonly ack: string }; const ADVANCE_FAILED = 'planned work could not continue: ';
+/** What the card of a goal filed before wave 7 with no list says: its line runs as one task. */
+const OLD_GOAL = 'filed before goals took the chat’s list: its line runs as one task';
 
 export type Goals = { /** An admitted planning/advancement chain, rather than the repository attachment. */ readonly owns: (goalId: string) => boolean;
-  /** Files the goal, acks instantly, plans behind the ack, then puts the plan card up (R1). `owner`: the owner's own
-   *  words that made it, as the door knew them — '' where nobody typed any (task row 102). */
-  readonly plan: (line: string, owner?: string, parent?: RequestIdentity) => Result<Planning, string>;
+  /** Files the goal with the pieces the chat listed, acks instantly, then puts the plan card up (R1). `owner`: the
+   *  owner's own words that made it, as the door knew them — '' where nobody typed any (task row 102). */
+  readonly plan: (line: string, plan: Plan, owner?: string, parent?: RequestIdentity) => Result<Planning, string>;
   /** Pick every goal that was running back up: after a restart nothing else would ever land or report it. */
   readonly resume: () => void;
   /** Stop a goal: every live task stopped, the goal dropped — the exit a parked or wedged goal never had (M11.5). */
   readonly kill: (goalId: string) => Result<string, string>;
-  /** `/recheck gN` and `goal.recheck`: retry failed checks or an awaiting judgment, its tasks as they are. */
+  /** `/recheck gN` and `goal.recheck`: retry failed checks, or finish one older goal left awaiting its judge, its tasks as they are. */
   readonly recheck: (goalId: string) => Result<string, string>;
   /** `/pause g1` (S197): the goal waits, its queued tasks held and its running ones paused, until `/resume g1`.
    *  `relaunch`: `/resume` of a task of a goal that never ran sends it back to its goal, which starts it after its
@@ -97,20 +93,16 @@ export type Goals = { /** An admitted planning/advancement chain, rather than th
 };
 
 
+/** What its landing and branch say against a goal: work not integrated, no branch at all (it integrated nothing: never a
+ *  quiet green), and its branch's red check, the one gap a task may close (`goalCompletion`). */
+const landingNotes = (g: { readonly problems: readonly string[]; readonly noBranch: boolean; readonly verdict: GoalProof['checks'] }): { readonly notes: readonly string[]; readonly red: string } => ({
+  notes: [...g.problems.map((p) => `not integrated: ${p}`), ...(g.noBranch ? ['this work never got a branch: nothing was integrated'] : [])],
+  red: g.verdict?.passed === false ? `its branch fails its own checks: ${g.verdict.text}` : '',
+});
+
 export const createGoals = (input: GoalsOptions): Goals => { const shutdown = goalShutdown(input), o = shutdown.options;
   const fail = (goalId: string, reason: string): void => { const row = goalRow(goalId); if (stopped || goalShut(row) !== null) return; rowSaved(o.bus, goalId, o.store.writeRowEvent({ kind: 'goal', id: goalId, patch: { state: 'failed', fromStates: ['planning', 'awaiting', 'running', 'failed'], summary: reason } }, { type: 'goal.dropped', goalId, state: 'failed', reason, repo: row?.repo ?? '', at: Date.now() }, o.bus.inject)); };
-  // Feedback on a plan is answered by planning again, not by arguing in the card: the third option is a round
-  // trip through the same planner that made the first one.
-  // Their feedback is their own words too: a part it names is one they named.
-  // A feedback round may name an input the goal did not: it is copied, or said, before the planner is asked.
-  const replan = async (goalId: string, line: string, feedback: string): Promise<Plan | null> => {
-    const owner = ownedAfter(o.store, goalRow(goalId), feedback, o.bus);
-    const inputs = await goalInputs(o, goalId, [line, owner]);
-    if (!inputs.ok) { fail(goalId, inputs.error); return null; }
-    const again = await planningOf(o, goalId, line)(inputs.value(`${line}\n\nThe developer read your plan and said: ${feedback}\nPlan it again, answering that.`), inputs.value(owner));
-    return again.ok && again.value.tasks.length > 0 ? planWithInputs(again.value, inputs.value) : null;
-  };
-  const card = createCard({ store: o.store, bus: o.bus, asker: o.asker, replan, dial: o.profile, stopped: () => stopped });
+  const card = createCard({ store: o.store, bus: o.bus, asker: o.asker, dial: o.profile, stopped: () => stopped });
   // What the bus already said about a task, so a dependent never waits on a board row written a tick later.
   const outcome = new Map<string, 'done' | 'failed'>(); const started = new Set<string>(); let stopped = false;
   /** A goal asks about its ceiling once: a card per step would be worse than no ceiling at all. */
@@ -183,7 +175,7 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
    *  whatever they say (`goalCompletion`), so they run only once everything is on the branch; none without a branch. */
   const branchVerdict = (g: { readonly goalId: string; readonly goal: Worktree | null; readonly rows: readonly TaskRow[]; readonly unlanded: readonly string[] }, summary: string): Promise<GoalProof['checks']> => g.goal === null || g.unlanded.length > 0 ? Promise.resolve(null) : verifiedGoal({ ...o, rows: g.rows }, g.goalId, g.goal, summary);
 
-  /** Task outcomes, integration, and branch checks must pass, then the goal must meet its own words (S248). */
+  /** Task outcomes, integration and branch checks decide; a known gap is one task, once, then a note (wave 7). */
   const report = async (goalId: string, goal: Worktree | null): Promise<void> => {
     if (!runningGoal(goalId)) return; const at = await beforeGoalReport(o.store, goalRow(goalId), goal);
     const rows = rowsOf(goalId);
@@ -192,25 +184,23 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
     const mine = rows.filter((r) => r.reviewOf === null);
     const parts = rows.map((r) => `#${r.id} ${taskOutcome({ state: stateOf(r), summary: clip(r.summary, PLAN.predecessorChars) })}`);
     const problems = goal === null ? [] : await landing.notIntegrated(goalId, goal); const verdict = await branchVerdict({ goalId, goal, rows, unlanded: problems }, parts.join(' · '));
-    const notes = [
-      ...problems.map((p) => `not integrated: ${p}`),
-      // A goal that should have integrated but has no branch integrated nothing: never a quiet green.
-      ...(goal === null && o.repo !== '' ? ['this work never got a branch: nothing was integrated'] : []),
-      ...(verdict?.passed === false ? [`its branch fails its own checks: ${verdict.text}`] : []),
-    ];
+    const { notes, red } = landingNotes({ problems, noBranch: goal === null && o.repo !== '', verdict });
     const done = mine.filter((r) => DONE_STATES.has(stateOf(r))).length;
     // A task you stopped, or removed from the crew, remains failed in the store, but is neither a success nor a failure
-    // of the goal's requirements: the judge reads the goal as it stands (`outOfCrew`, the rows `waitedOn` waits on none of).
+    // of the goal's requirements: the goal is read as it stands (`outOfCrew`, the rows `waitedOn` waits on none of).
     // Nor is a task stopped at its cap whose rest is carried on: the tasks carrying it are counted (`handedOn`).
     const failed = mine.filter((r) => !DONE_STATES.has(stateOf(r)) && !outOfCrew({ ...r, state: stateOf(r) }) && !handedOn(rows, r.id)).length + notes.length;
-    let judgment: GoalProof['judgment'] = null; const judgeSaid: string[] = []; const state = await goalCompletion({ ...o, rows, failed, verdict, join: joined, current: () => runningGoal(goalId), judged: (answer) => { judgment = answer; if (answer.verdict === 'noted') judgeSaid.push(`note: ${answer.gap}`); } }, goalRow(goalId), goal);
+    const gaps: string[] = [];
+    const state = goalCompletion({ ...o, rows, failed, red, ...gapJoin(goalId), noted: (gap) => gaps.push(`note: ${gap}`) }, goalRow(goalId));
     if (state === 'awaiting') return;
+    const judgment: GoalProof['judgment'] = state === 'done' ? { verdict: 'met', gap: '' } : null;
     // Why it failed leads (task row 102): the news a reader is woken with is the summary's head, and the red check's own
     // words sat behind four tasks' lines, past what the chat was told. A green branch is said last.
     // Parts whose record cannot be read hold nothing: the goal is judged from its tasks as they are, and says so.
     const rowsSaid = [partsOrRows(o.store, at.row).unread].filter((u) => u !== '').map((u) => `judged from its tasks as they are: its accepted parts could not be read — ${u}`);
-    const summary = [...notes, ...judgeSaid, ...rowsSaid, ...parts, ...(verdict?.passed === true ? [`goal branch: ${verdict.text}`] : [])].join(' · ');
-    await saveGoalReport({ ...o, goal, at, current: () => runningGoal(goalId), proof: { state, summary, report: planning.report(goalRow(goalId), { goalId, tasks: parts, notes }), done, failed, notes: notes.length, checks: verdict, judgment } });
+    const said = [...notes, red, ...gaps].filter((w) => w !== '');
+    const summary = [...said, ...rowsSaid, ...parts, ...(verdict?.passed === true ? [`goal branch: ${verdict.text}`] : [])].join(' · ');
+    await saveGoalReport({ ...o, goal, at, current: () => runningGoal(goalId), proof: { state, summary, report: JSON.stringify({ goalId, tasks: parts, notes: said }), done, failed: failed + Number(red !== ''), notes: said.length, checks: verdict, judgment } });
   };
 
   /** Its branch already in main, it is merged (g169, `landed.ts judgedInHome`), never judged from main's tip. */
@@ -225,15 +215,9 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
     // Everything is terminal — but a task that finished while the last pass was landing is not integrated yet, and
     // landing it may file a fix task. A goal is finished only once nothing is left to land (E29 caught this).
     const goal = await landWork(goalId);
-    // A task of it stopped: it waits on that task — judged, and its docs written, once it is carried on (plan step 3).
+    // A task of it stopped: it waits on that task — finished once it is carried on (plan step 3).
     if (!runningGoal(goalId)) return; if (!settled(goalId)) { advance(goalId); return; }
     if (await conflicts.finish(goalRow(goalId), rowsOf(goalId), stateOf)) return;
-    if (await planning.finish(goalRow(goalId), await landing.integratedIds(goalId, goal))) return;
-    // Its work all landed, the goal writes its docs once (`goal-docs.ts`) — and reports when that has landed too.
-    if (goal !== null && (await landing.docs(goalId, goal))) {
-      advance(goalId);
-      return;
-    }
     await reported(goalId, goal);
   };
 
@@ -244,7 +228,7 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
     await landWork(goalId, false);
     // A goal awaiting you starts nothing more: its parked tasks — or its ceiling — are the reason, and launching
     // past them was the pause that stopped nothing (R20 pass 6, B5). What already finished still lands above. One
-    // awaiting only its completion judge is no pause (2026-10-29: #2958 and #2989, g171's and g215's merges into their
+    // awaiting only its completion judge (a goal from before wave 7) is no pause (2026-10-29: #2958 and #2989, g171's and g215's merges into their
     // goal branch, sat queued 4 h with no reason said until a person's `/resume`): the work it has goes on.
     // One whose unfinished work is all paused has nothing to spend on: it waits, its ceiling unasked (`goal-rest.ts`).
     if (halted(goalId) || (await rest.restedUnasked(goalId))) return;
@@ -252,7 +236,7 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
     // The ceiling's card is a question, and the goal ran on while it was up: two parks in that time paused it, and a
     // yes to spending is not a yes past them (R20 pass 7 review), nor past a drop (`goalShut`).
     if (halted(goalId)) return;
-    // A task stopped at its cap is carried on by the tasks the planner files for its rest, never resumed (`handOn`).
+    // A task stopped at its cap is carried on by one task filed for its rest, never resumed (`handOn`).
     if (await planning.handOn(goalRow(goalId))) { advance(goalId); return; }
     const goal = await folder(goalId), landed = await landing.integratedIds(goalId, goal);
     const ready: Ready = { rows: rowsOf(goalId), from: goal?.branch ?? null, landed };
@@ -262,6 +246,9 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
     await finish(goalId);
   };
 
+  /** Goals checked again by hand (`/recheck`): their tasks as they are, so their next finish files no gap task. */
+  const checkOnly = new Set<string>();
+  const gapJoin = (goalId: string): { readonly join?: Goals['join'] } => (checkOnly.delete(goalId) ? {} : { join: joined });
   const reopen = (goalId: string): boolean => rowSaved(o.bus, goalId, o.store.updateGoal(goalId, { state: 'running', fromStates: ['awaiting', 'running', 'done', 'failed'] }));
   // Carrying on approves no new plan: keep the approval feed and the existing tasks' drafts intact.
   const resumeWaiting = (goalId: string, taskId?: string): boolean => {
@@ -306,26 +293,29 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
     const plan = planWithInputs(accepted, inputs.value);
     o.setProfile(profile); await openBranch(goalId, plan, expected);
     if (planHeld(goalId)) return;
-    const filed = filePlanTasks({ ...o, approval: { expected, accepted, report: planning.filed(goalRow(goalId)) } }, goalId, plan);
+    const filed = filePlanTasks({ ...o, approval: { expected, accepted } }, goalId, plan);
     if (filed.ok) advance(goalId); else if (stillAccepted(goalId, expected)) fail(goalId, filed.error);
   };
 
-  /** Planned from the goal's words as you left them: words added while it plans are planned again, at once or, under your pause
-   *  (said as waiting, as the card says it), once you resume (`reoffer` finds no plan) — never from older words (auto drive, 2026-12-10). */
+  /** **The pieces the chat listed go up on the card** (wave 7): the row keeps them from its filing, and the card shows
+   *  them naming the copies of the outside inputs their words name (`goalInputs`) — one missing fails the goal before
+   *  anything is filed. A goal from before wave 7, filed with no list, runs its line as one task, and says so. */
   const run = async (g: Pick<GoalRow, 'id' | 'line' | 'owner'>): Promise<void> => {
-    const prepared = await initialGoalPlan(o, g); if (stopped || discardGoalPlan(o.store, g.id)) return;
-    const note = prepared.ok ? await noteWithStack(o.store, o.repo, prepared.value.plan.tasks.map((t) => t.line), prepared.value.note) : '', now = goalRow(g.id);
-    if (now !== null && now.owner !== g.owner) { if (pausedByOwner(now)) o.bus.emit({ type: 'goal.waiting', goalId: g.id, taskId: '', reason: now.summary, words: now.owner }); else await run(now); return; }
-    if (!prepared.ok) { fail(g.id, prepared.error); return; }
+    const inputs = await goalInputs(o, g.id, [g.line, g.owner]);
+    if (stopped || discardGoalPlan(o.store, g.id)) return;
+    if (!inputs.ok) { fail(g.id, inputs.error); return; }
+    const kept = parsePlan(goalRow(g.id)?.plan ?? null), asked = inputs.value(g.line);
+    const whole = { tasks: singlePlan(asked, 'implement').tasks.map((t) => ({ ...t, line: asked.split('\n')[0] ?? '', carries: [asked] })) };
+    const plan = planWithInputs(kept ?? whole, inputs.value);
+    const note = await noteWithStack(o.store, o.repo, plan.tasks.map((t) => t.line), kept === null ? OLD_GOAL : '');
     // The card retains a late answer under the owner's pause without approving or starting it.
-    const approved = await card(g.id, g.line, prepared.value.plan, note); if (approved !== null) await approve(g.id, approved);
+    const approved = await card(g.id, g.line, plan, note); if (approved !== null) await approve(g.id, approved);
   };
   const preparing = pendingPlans();
-  const planning = createGoalPlanning({ ...o, rowOf: goalRow, rowsOf, stateOf, card, approve, advance });
+  const planning = createGoalPlanning({ ...o, rowOf: goalRow, rowsOf, stateOf, advance });
 
-  /** After a restart nothing else would ever land, report or answer these: a running goal is chased on, a card
-   *  that was still up goes back up with the plan it showed, and a goal whose planner never came back is planned
-   *  again. Terminal goals are left exactly as they are (R20 review). */
+  /** After a restart nothing else would ever land, report or answer these: a running goal is chased on, and a card
+   *  that was still up goes back up with the plan it showed. Terminal goals are left exactly as they are (R20 review). */
   const revive = (g: GoalRow): void => {
     // Its parked tasks come back first, so a park from before the restart still counts toward the next one.
     if (g.state === 'running') {
@@ -350,10 +340,10 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
     asked.add(g.id); o.store.updateGoal(g.id, { summary: 'parked at its ceiling before the restart — /resume one of its tasks to carry on' }); return true;
   };
 
-  /** A revived card: the plan the row carries, or a fresh planning round if the row never got one. */
+  /** A revived card: the plan the row carries, or its line as one task where the row never got one (`run`). */
   const reoffer = async (g: GoalRow): Promise<void> => {
     if (stopped || pausedByOwner(g)) return; if (awaitsGoalJudgment(g)) return;
-    const pending = conflicts.reoffer(g, rowsOf(g.id), stateOf) ?? planning.reoffer(g); if (pending !== null) return pending; if (restoreTasks(g)) return;
+    const pending = conflicts.reoffer(g, rowsOf(g.id), stateOf); if (pending !== null) return pending; if (restoreTasks(g)) return;
     const plan = parsePlan(g.plan);
     if (plan === null) return preparing.run(g.id, () => shutdown.run(() => run(g)));
     const approved = await card(g.id, g.line, plan, 'this card was still up when briefy restarted');
@@ -448,14 +438,14 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
     kill, pause: owner.pause, unpause: (id) => { const g = goalRow(id); if (g?.state === 'awaiting' && g.summary.startsWith(ADVANCE_FAILED)) { const saved = o.store.updateGoal(id, { state: 'running', fromStates: ['awaiting'], summary: '' }); if (!rowSaved(o.bus, id, saved)) return err(saved.error.message); o.bus.emit({ type: 'goal.resumed', goalId: id }); advance(id); return ok(`${g.line} carries on`); }
       return g !== null && pausedByOwner(g) ? owner.unpause(id) : retryInitialPlan(o, g, preparing, (row) => shutdown.run(() => run(row))) ?? planning.resume(id) ?? owner.unpause(id); }, relaunch: (taskId) => backToGoal({ store: o.store, bus: o.bus }, taskId, (goalId) => { started.delete(taskId); advance(goalId); }),
     join: joined,
-    recheck: (goalId) => recheckGoal({ row: goalRow(goalId), reopen: () => reopen(goalId), advance: () => { advance(goalId); } }, goalId),
+    recheck: (goalId) => recheckGoal({ row: goalRow(goalId), reopen: () => reopen(goalId), advance: () => { checkOnly.add(goalId); advance(goalId); } }, goalId),
     reviewed: (taskId) => { if (stopped) return; const goalId = goalOf(taskId); if (goalId !== null) advance(goalId); },
     resume: () => {
       const goals = o.store.goals();
       if (!goals.ok) return;
       for (const goal of goals.value) revive(goal);
     },
-    plan: (line, owner = line, parent) => planParentGoal(o.store, { line, owner, ...(parent === undefined ? {} : { parent }) }, (id) => { void preparing.run(id, () => shutdown.run(() => run(goalRow(id) ?? { id, line, owner }))); }, { unattended: o.profile() === 'full-auto' }),
+    plan: (line, plan, owner = line, parent) => planParentGoal(o.store, { line, plan, owner, ...(parent === undefined ? {} : { parent }) }, (id) => { void preparing.run(id, () => shutdown.run(() => run(goalRow(id) ?? { id, line, owner }))); }, { unattended: o.profile() === 'full-auto' }),
     stop: () => { if (stopped) return; stopped = true; conflicts.stop(); unsubscribe(); card.stop(); shutdown.stop(); }, whenIdle: async () => { do { const pending = [...chains]; await Promise.all([preparing.whenIdle(), ...pending.map(([, chain]) => chain)]); for (const [id, chain] of pending) if (chains.get(id) === chain) chains.delete(id); } while (chains.size > 0 || preparing.busy()); await shutdown.drain(); },
   };
 };

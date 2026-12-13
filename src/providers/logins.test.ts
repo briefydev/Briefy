@@ -16,7 +16,7 @@ import { createRootCause } from '../harness/root-cause.js';
 import type { Placement } from '../harness/assign.js';
 
 it.each([true, false])('refreshes session admission and recovery after boot signedIn=%s', async (bootSignedIn) => {
-  const binary = vi.spyOn(cliBins, 'claudeExecutable').mockReturnValue({ pathToClaudeCodeExecutable: '/stand-in/claude' });
+  const binary = vi.spyOn(cliBins.planInstallation, 'binary').mockReturnValue('/stand-in/claude');
   const status = vi.spyOn(cliStatus, 'claudeLogin').mockResolvedValue({ signedIn: true, how: 'claude.ai · max', plan: 'max' });
   const h = recordedHarness(), pick: Placement = { adapter: 'claude-code', model: 'chosen' };
   const resume = vi.fn((taskId: string) => {
@@ -24,7 +24,7 @@ it.each([true, false])('refreshes session admission and recovery after boot sign
     h.bus.emit({ type: 'task.resumed', taskId });
     return Promise.resolve();
   });
-  const check = workerLoginCheck({}, { ...NOTHING_SIGNED_IN, sessionLogin: bootSignedIn }, { store: h.store, ownCalls: () => false });
+  const check = workerLoginCheck({}, { ...NOTHING_SIGNED_IN, sessionLogin: bootSignedIn }, { store: h.store });
   const holds = createRouteRefusals({ ...h, ...check, quota: NO_QUOTA, current: () => pick, resume });
   const file = vi.fn(() => Promise.reject(new Error('a sign-in incident must not create a code repair')));
   const roots = createRootCause({ ...h, file });
@@ -72,7 +72,7 @@ describe('the ways to give briefy a model', () => {
     for (const said of ['`claude auth login`', 'Claude Code', '`briefy login chatgpt`', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY', '`ollama serve`', 'OLLAMA_HOST', 'OPENAI_BASE_URL', '`/model add <name> <url> [KEY_ENV]`']) expect(all).toContain(said);
     // No restart (2026-12-11): it said "`briefy restart` for a CLI login or a variable", false since logins are read live.
     expect(SIGN_IN_THEN).toContain('No restart needed');
-    expect(SIGN_IN_THEN).toContain('own calls off');
+    expect(SIGN_IN_THEN).toContain('kept in Briefy needs `briefy restart`');
   });
 
   it('is what a turn with no model answers, with when no restart is needed instead of "before starting the daemon"', async () => {

@@ -35,7 +35,7 @@ import { ASSERTIONS, assertionsDropped, caseTextsAt, isRunnerConfig, saidNo, sam
 import { inSeries } from '../core/series.js';
 import { ranOf, runCheck, runFacts, type CheckRun, type Jailed, type RunLoad } from './check-lane.js';
 import { recordedGate, receiptsFor, type GateProof } from './receipts.js'; import { gateChecks } from './gate-run.js';
-import { isDocsTask } from './goal-docs.js'; import { redCasesOf, type RedCase } from './red-alone.js';
+import { redCasesOf, type RedCase } from './red-alone.js';
 import { keeping } from './kept.js';
 import { probeIn } from './kept-probe.js';
 
@@ -418,9 +418,9 @@ const answersIts = (id: string, report: Report): readonly Check[] => {
 
 /** What the mode asks of the log — and, when it asks for a commit, how many changes the report claimed, so the
  *  refusal can name the files that are not there. A docs pass that reports no changes may leave no commit (S225). */
-type Wants = { readonly wants: 'no commit' } | { readonly wants: 'a commit'; readonly claimed: number; readonly brief: string };
+type Wants = { readonly wants: 'no commit' } | { readonly wants: 'a commit'; readonly claimed: number };
 
-/** The files a report claims: its commits' list and what it named besides them (`unheld`), so a docs pass on an empty
+/** The files a report claims: its commits' list and what it named besides them (`unheld`), so a report on an empty
  *  branch that names files is still told they are not on it. */
 const claimedBy = (report: Report): number => report.changes.length + (report.unheld?.length ?? 0);
 
@@ -455,17 +455,16 @@ const changesSince = async (cwd: string, base: string): Promise<Result<boolean, 
   return ok(fresh.some(Boolean));
 };
 
-/** An implement task's log: its commits must change something, except a docs pass reporting no changes. */
-const changedSince = async (o: { readonly cwd: string; readonly base: string; readonly claimed: number; readonly brief: string }, count: number, commits: string): Promise<Verdict> => {
+/** An implement task's log: its commits must change something. */
+const changedSince = async (o: { readonly cwd: string; readonly base: string; readonly claimed: number }, count: number, commits: string): Promise<Verdict> => {
   const changed = count === 0 ? ok(false) : await changesSince(o.cwd, o.base);
   if (!changed.ok) return { ok: false, evidence: changed.error };
   if (changed.value) return { ok: true, evidence: `working tree clean, ${commits} on the branch` };
-  if (o.claimed === 0 && isDocsTask(o.brief)) return { ok: true, evidence: 'no shared doc to change, as the report says' };
   return { ok: false, evidence: nothingCommitted(o.claimed, count) };
 };
 
 /** What a branch added since it forked, read in the direction the mode asks for: a review must add nothing, an
- *  implement task must add something, except a docs pass reporting no changes. The polarity belongs to the caller:
+ *  implement task must add something. The polarity belongs to the caller:
  *  sharing one `ok` between the contracts is how this went wrong — until 2026-09-05 the count was asked only on the review path, so
  *  "branch has a commit" (plan.md §0.1) was never asked of the one mode that writes code. A branch with zero
  *  commits passed with "working tree clean" and "0 changed paths all reported", reached `done`, and was merged as a
@@ -606,7 +605,7 @@ export const verifyWorktree = async ({ cwd, base, mode, report, jail, brief = ''
   const mutated = await mutantsFor({ cwd, from, tested, green: [...ran, ...own].every((c) => c.ok), tests: gate.filter((c) => takesTests(c) && !own.some((o) => o.name === c.name)).flatMap((c) => { const form = ownForm(c, touched, exists); return form === null ? [] : [async () => (await run(c, form.run)).ok]; }) });
   // Every command this verification runs — the contract's — so the scripts behind them are guarded.
   const [summary, ...deeper] = await whatChanged({ cwd, base, from, report, tested, brief, commands: [...[...gate, ...ruleChecks].map((c) => c.run), ...gate.flatMap((c) => [c.scoped, c.wider, c.select].filter((line) => line !== undefined))] });
-  const committed = treeAndLog('committed', tidy, await committedSince({ cwd, base: from, wants: 'a commit', claimed: claimedBy(report), brief })); const said = gatedBy(saidInstalled(contract, installed), ran, own);
+  const committed = treeAndLog('committed', tidy, await committedSince({ cwd, base: from, wants: 'a commit', claimed: claimedBy(report) })); const said = gatedBy(saidInstalled(contract, installed), ran, own);
   const checks = [...answers, committed, ...(summary === undefined ? [] : [summary]), said, ...ran, ...ownRefused(own), ...assumptions(parseSpec(brief), report), ...deeper, ...mutated, ...(await lookedAt(said, browse))];
   await keep(ran, checks); return { passed: [...checks, ...own].every((c) => c.ok), checks, ...(own.length === 0 ? {} : { own }), ...ungatedIf(said), ...timedOutBeside(checks, own) };
 };

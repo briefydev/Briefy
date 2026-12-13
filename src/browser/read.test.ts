@@ -153,7 +153,7 @@ describe('readPage', () => {
       forgetScreenshot(caller);
       released.resolve(undefined);
       expect(await reading).toEqual(ok({ url: 'https://docs.example/', title: 'Docs', settled: true, lines: ['hello'] }));
-      expect(await screenshotOf(caller)).toEqual(err('no paired-browser page is open for this task; use browser do/check/read first with own calls on'));
+      expect(await screenshotOf(caller)).toEqual(err('no paired-browser page is open for this task; use browser do/check/read first'));
       expect(f.asked.filter((call) => call.type === 'capture')).toEqual([]);
       expect(landedAt(caller)).toBe('https://docs.example/');
     } finally { released.resolve(undefined); await reading; forgetScreenshot(caller); }
@@ -166,7 +166,7 @@ describe('readPage', () => {
     try {
       await readPage(f.link, 'https://docs.example/', { caller, screenshots: true });
       expect(f.asked.filter((c) => c.type === 'capture')).toEqual([]);
-      expect(await screenshotOf('task somebody-else')).toEqual(err('no paired-browser page is open for this task; use browser do/check/read first with own calls on'));
+      expect(await screenshotOf('task somebody-else')).toEqual(err('no paired-browser page is open for this task; use browser do/check/read first'));
       expect(await screenshotOf(caller)).toEqual(ok({ mediaType: 'image/jpeg', data: image }));
       image = '';
       expect(await screenshotOf(caller)).toEqual(err('the browser returned an empty screenshot'));

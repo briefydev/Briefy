@@ -23,7 +23,6 @@ import * as binaryLookup from './cli-bins.js';
 import * as childProcess from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { PLAN_CHAT_SETUP } from './logins.js';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -604,12 +603,10 @@ const chatMcp = (method: string, params: unknown = {}): Record<string, unknown> 
 });
 
 describe('the installed-binary front (no plan login is exercised)', () => {
-  // The owner, 2026-10-29: with own calls off a plan row opened the Agent SDK on the plan login, which Anthropic's terms
-  // forbid unless approved; every plan row now runs the installed CLI and takes none of Briefy's own calls.
-  it.each([
-    { row: 'claude-binary:cli', model: 'default', on: true },
-    { row: 'claude-session:claude-sonnet-5', model: 'claude-sonnet-5', on: false },
-  ])('excludes inherited key overrides from plan chat without opening an SDK fallback ($row)', async ({ row, model, on }) => {
+  // The owner, 2026-10-29: a plan row opened the Agent SDK on the plan login, which Anthropic's terms forbid unless
+  // approved; every plan row now runs the installed CLI and takes none of Briefy's own calls.
+  it('excludes inherited key overrides from plan chat without opening an SDK fallback', async () => {
+    const row = 'claude-binary:cli', model = 'default';
     vi.stubEnv('ANTHROPIC_API_KEY', 'stand-in-key');
     vi.stubEnv('ANTHROPIC_AUTH_TOKEN', 'stand-in-token');
     const installed = vi.spyOn(binaryLookup, 'onPathAsync').mockResolvedValue('/installed/claude');
@@ -625,7 +622,7 @@ describe('the installed-binary front (no plan login is exercised)', () => {
     });
     const before = opened.length;
     let planChat = true;
-    const rows = candidates(auth({ sessionLogin: true }), { ...ctx, ownCalls: () => on, planChat: () => planChat, planBin: () => '/installed/claude' });
+    const rows = candidates(auth({ sessionLogin: true }), { ...ctx, planChat: () => planChat, planBin: () => '/installed/claude' });
     expect(rows.filter((c) => c.quota === 'plan').map((c) => c.sealed)).toEqual(rows.filter((c) => c.quota === 'plan').map(() => null));
     const candidate = rows.find((c) => c.id === row);
     if (candidate === undefined) throw new Error('no installed plan candidate');
@@ -638,13 +635,12 @@ describe('the installed-binary front (no plan login is exercised)', () => {
       expect(spawn.mock.calls[0]?.[2]?.env).toMatchObject({ ANTHROPIC_API_KEY: '', ANTHROPIC_AUTH_TOKEN: '', PATH: process.env['PATH'] });
       expect(opened.length).toBe(before);
       planChat = false;
-      // The switch governs the plan session with own calls off. The installed CLI's own row holds its login and needs
-      // none: it stays offered and keeps answering (the owner, 2026-11-19).
-      const offered = candidates(auth({ sessionLogin: true }), { ...ctx, ownCalls: () => on, planChat: () => planChat, planBin: () => '/installed/claude' }).map((c) => c.id);
-      expect(offered).toEqual(on ? ['claude-binary:cli'] : []);
+      // The installed CLI's own row holds its login and needs no plan-chat switch: it stays offered and keeps answering
+      // (the owner, 2026-11-19).
+      const offered = candidates(auth({ sessionLogin: true }), { ...ctx, planChat: () => planChat, planBin: () => '/installed/claude' }).map((c) => c.id);
+      expect(offered).toEqual(['claude-binary:cli']);
       const again = await collectText(provider, request, new AbortController().signal);
-      if (on) expect(again).toMatchObject({ ok: true, value: { text: 'plan reply' } });
-      else expect(again).toEqual(err(PLAN_CHAT_SETUP));
+      expect(again).toMatchObject({ ok: true, value: { text: 'plan reply' } });
       expect(spawn).toHaveBeenCalledTimes(1);
     } finally {
       await provider.close();

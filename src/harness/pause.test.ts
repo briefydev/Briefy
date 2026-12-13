@@ -8,7 +8,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterRow, isStartingRow } from '../core/words.js';
 import { sleep } from '../core/time.js';
-import { CROWDED, checkpointEvent, countOf, observe, observeMany, oneStepWorker, reportEvent, taskState, toolEvent, untilEvent, type WorkerAdapter, type WorkerEvent } from '../evals/kit.js';
+import { POISONED, checkpointEvent, countOf, observe, observeMany, oneStepWorker, reportEvent, taskState, toolEvent, untilEvent, type WorkerAdapter, type WorkerEvent } from '../evals/kit.js';
 import { SCRIPTED, scriptedWorker, stopsRefused } from '../evals/scripted.js';
 import type { AdapterId } from '../workers/adapter.js';
 import { createBus, type EventBus, type Stamped } from '../core/events.js';
@@ -18,7 +18,6 @@ import { FIRST_JUDGED_MS, JUDGED_MS } from './task-fixture.js';
 import { BRANCHED, branchedRepo, fixtureRepo, gitIn, until } from '../workers/fixture.js';
 import { onHost } from '../workers/jail-fixture.js';
 import * as progress from './progress.js';
-import * as config from '../core/config.js';
 import { ok } from '../core/result.js';
 import { fakeDone } from './completion-fixture.js';
 
@@ -102,13 +101,13 @@ const pausedAt = async (adapters: readonly WorkerAdapter[], at: (e: Stamped) => 
 };
 
 describe('/pause on a running worker', () => {
-  it.each(['pause', 'ceiling'] as const)('holds only the task whose interrupt fails, without another turn (%s)', async (cause) => {
+  it.each(['pause', 'trajectory'] as const)('holds only the task whose interrupt fails, without another turn (%s)', async (cause) => {
     const reason = 'Codex launcher did not confirm that its owned processes ended.';
     let sent = 0;
     const base = worker('codex', (c) => async function* () {
       sent += 1;
       yield toolEvent('Read', { file_path: 'note.md' });
-      if (cause === 'ceiling') yield CROWDED;
+      if (cause === 'trajectory') yield POISONED;
       await c.stopped;
     });
     let spawned = 0;
@@ -137,7 +136,6 @@ describe('/pause on a running worker', () => {
   });
 
   onHost('lands a pause with a checkpoint on a worker that has only begun, before any correction leg', async () => {
-    vi.spyOn(config, 'ownCallsInWorkers').mockReturnValue(true);
     const sent: string[] = [];
     const pending = worker('raw-openai', (c) => async function* send(input) {
       sent.push(input);

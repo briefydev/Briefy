@@ -49,10 +49,10 @@ const MMPROJ: Asset = { url: `${HF}/Holo-3.1-0.8B.mmproj-Q8_0.gguf`, sha256: 'ed
 export const MODEL_NAME = 'Holo-3.1-0.8B';
 
 export const eyeDir = (): string => join(paths.home, 'eye');
-export const modelPath = (): string => join(eyeDir(), 'model.gguf');
-export const mmprojPath = (): string => join(eyeDir(), 'mmproj.gguf');
+const modelPath = (): string => join(eyeDir(), 'model.gguf');
+const mmprojPath = (): string => join(eyeDir(), 'mmproj.gguf');
 /** The server inside the release build: the archive keeps its binaries under `build/bin`. */
-export const serverPath = (): string => join(eyeDir(), 'llama', 'build', 'bin', 'llama-server');
+const serverPath = (): string => join(eyeDir(), 'llama', 'build', 'bin', 'llama-server');
 
 const serverFor = (): Asset | null => SERVERS[`${platform()}-${arch()}`] ?? null;
 

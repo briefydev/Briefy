@@ -32,7 +32,7 @@ const viewOn = async (fields: Record<string, unknown>, doors: readonly string[] 
   const dir = await tempDir();
   const config = join(dir, 'config.json');
   await writeFile(config, JSON.stringify(fields));
-  return { cwd: dir, config, store: { hasDoor: (name) => doors.includes(name), loginOrigins: () => ['https://shop.example'], byKind: () => ok([]) }, tasks: { effort: () => 'low', reviewMode: () => 'off', testsMode: () => 'off', suggestMode: () => 'sure', ownCalls: () => false }, fleet: () => FLEET };
+  return { cwd: dir, config, store: { hasDoor: (name) => doors.includes(name), loginOrigins: () => ['https://shop.example'], byKind: () => ok([]) }, tasks: { effort: () => 'low', reviewMode: () => 'off', testsMode: () => 'off', suggestMode: () => 'on' }, fleet: () => FLEET };
 };
 
 describe('settings.get — every setting the client does not hold, for its folder', () => {
@@ -108,7 +108,7 @@ describe('/settings as text, for a client with no dialogs', () => {
     const said = settingsText(await readSettings(await viewOn({})), { folder: '/work/shop', mode: 'auto-edits', theme: 'clay' });
     const lines = said.split('\n');
     expect(lines[0]).toBe('settings for shop');
-    expect(lines[1]).toBe('work · mode auto-edits · effort low · review finished work off · write tests first off · next-line guess sure · review PRs here off · fast mode ask');
+    expect(lines[1]).toBe('work · mode auto-edits · effort low · review finished work off · write tests first off · next-line guess on · review PRs here off · fast mode ask');
     // Your rules that set how Briefy works (task row 93), with none of them kept: what each is by default.
     expect(lines[2]).toBe('rules · new rules stay in their project · co-author line off · merge into your checkout’s branch · work lands squashed, planned work by merge commit');
     expect(lines[3]).toBe(`models · ${PLAN_CHAT_NAME} off · /settings plan-chat on|off`);
@@ -125,16 +125,15 @@ describe('/settings as text, for a client with no dialogs', () => {
   it('says the keep-or-move answer again: the card\'s two words, kept by its own setter, and what it is now', async () => {
     let answer = '';
     const chat = { answer: () => answer, save: (word: 'keep' | 'move') => { answer = word; return Promise.resolve(); } };
-    const on = { ownCalls: true, keeps: () => ({ model: 'model-k', quota: 'api' as const }) };
+    const on = { keeps: () => ({ model: 'model-k', quota: 'api' as const }) };
     const now = async (): Promise<string> => { const said = await chatSaid(chat, [], on); return said.ok ? said.value : said.error; };
     expect(await now()).toBe('chat as each project chose · /settings chat keep|move');
     // `keep` names the model and who is billed before anything moves: the word is typed, not a card for a chat that exists.
     expect(await chatSaid(chat, ['keep'], on)).toEqual(ok('chat goes to model-k, billed to your API key, from your next line · /settings chat move goes to an installed CLI'));
     expect([answer, await now()]).toEqual(['keep', 'chat kept on your API or ChatGPT model · /settings chat keep|move']);
     expect([(await chatSaid(chat, ['move'], on)).ok, answer, await now()]).toEqual([true, 'move', 'chat on an installed CLI · /settings chat keep|move']);
-    // A word that is neither keeps nothing; nor does either word where the card is never asked (own calls off).
+    // A word that is neither keeps nothing.
     for (const rest of [['maybe'], ['keep', 'extra']]) expect(await chatSaid(chat, rest, on)).toEqual({ ok: false, error: 'usage: /settings chat keep|move' });
-    expect(await chatSaid(chat, ['keep'], { ...on, ownCalls: false })).toEqual(ok('no effect while own calls are off here: /model chooses the chat'));
     expect(answer).toBe('move');
     expect(await chatSaid({ answer: () => '', save: () => Promise.reject(new Error('disk full')) }, ['keep'], on)).toEqual({ ok: false, error: 'chat choice not kept — disk full' });
     expect(await chatSaid(undefined, ['keep'], on)).toEqual({ ok: false, error: 'the chat choice is unavailable here' });
@@ -144,14 +143,14 @@ describe('/settings as text, for a client with no dialogs', () => {
     { quota: 'plan' as const, billed: 'on your plan' },
     { quota: 'local' as const, billed: 'on this machine, billed to nobody' },
   ])('says who a kept chat bills: $quota', async ({ quota, billed }) => {
-    const said = await chatSaid({ answer: () => '', save: () => Promise.resolve() }, ['keep'], { ownCalls: true, keeps: () => ({ model: 'model-k', quota }) });
+    const said = await chatSaid({ answer: () => '', save: () => Promise.resolve() }, ['keep'], { keeps: () => ({ model: 'model-k', quota }) });
     expect(said).toEqual(ok(`chat goes to model-k, ${billed}, from your next line · /settings chat move goes to an installed CLI`));
   });
 
   it('keeps nothing where there is no chat to keep: the typed word moves nobody onto a model they never chose', async () => {
     let saves = 0;
     const save = (): Promise<void> => { saves += 1; return Promise.resolve(); };
-    expect(await chatSaid({ answer: () => '', save }, ['keep'], { ownCalls: true, keeps: () => null })).toEqual({ ok: false, error: 'nothing to keep: no API key or ChatGPT plan model is signed in here · /key adds a key' });
+    expect(await chatSaid({ answer: () => '', save }, ['keep'], { keeps: () => null })).toEqual({ ok: false, error: 'nothing to keep: no API key or ChatGPT plan model is signed in here · /key adds a key' });
     expect(saves).toBe(0);
   });
 
@@ -277,28 +276,6 @@ describe('the dialog\'s door — the command table, no turn, and the event every
     expect(await marks()).toBe(other);
     expect(await set?.({ line: `/marks ${was}` })).toEqual({ ok: true, value: `marks ${was}` });
     expect(await marks()).toBe(was);
-  });
-
-  // The no-key handoff's step 1 (the owner, 2026-10-24): one switch, moved by the dialog and the chat alike through the
-  // live config, and read back by the dialog from the same memory. On by default since the owner's decision 1 (2026-11-16).
-  it('turns Briefy’s own calls in workers off and on from the dialog and the chat, and refuses any other word', async () => {
-    const b = await offlineFront();
-    const seen = heard(b);
-    const table = new Map(settingsHandlers(b));
-    const shown = async (): Promise<boolean> => {
-      const got = await table.get('settings.get')?.(undefined);
-      return settingsView.parse(got?.ok === true ? got.value : null).ownCallsInWorkers;
-    };
-    const on = 'own calls in workers on here, the default — Briefy’s code rules decide permissions, unanswered worker questions, failed-check recourse and review depth without a model call; unsettled permissions ask you or park';
-    expect([await shown(), b.tasks.ownCalls()]).toEqual([true, true]);
-    expect(turnText(await b.front.run('/own-calls'))).toBe(on);
-    expect(await table.get('settings.set')?.({ line: '/own-calls off' })).toEqual({ ok: true, value: 'own calls in workers off here — Briefy’s own separate calls, the old way, kept until it is removed · /own-calls on goes back to the default' });
-    expect([await shown(), b.tasks.ownCalls()]).toEqual([false, false]);
-    expect(turnText(await b.front.run('/own-calls maybe'))).toBe('no such word: maybe · /own-calls on|off');
-    expect(turnText(await b.front.run('/own-calls on'))).toBe(on);
-    expect([await shown(), b.tasks.ownCalls()]).toEqual([true, true]);
-    // The two that moved it; neither the bare read nor the refusal.
-    expect(seen.filter((e) => e.type === 'settings.changed')).toHaveLength(2);
   });
 
   // Task row 97 (the owner, 2026-10-08: "when i click on \"this project\" it takes me in chat"): the rules tab's choices

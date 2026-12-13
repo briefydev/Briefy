@@ -6,22 +6,13 @@
 // branch — a page is reached, then used — and the base side runs those kept steps with no model at all. Never faked: the files GitHub is handed are read back as they were
 // handed — real MP4s, not the same film twice.
 import { existsSync } from 'node:fs';
-import { ok } from '../../core/result.js';
 import { gh } from '../../harness/gh.js';
 import { OWN_MARK } from '../../harness/pr-read.js';
 import { filmer, keepFilmer } from '../../harness/pr-video.js';
-import { held, PASS, type Checks } from '../kit.js';
+import { held, type Checks } from '../kit.js';
 import { drove, git, prOf, read, until, type Drove } from './stand.js';
 import type { Attached } from './gh.js';
 
-/** One wait for the page to settle, then the greeting it shows: every side has one. */
-const PLAN = JSON.stringify({ steps: [{ step: 'wait', signal: 'idle', timeoutMs: 1500 }, { step: 'expect', fact: 'text', value: 'Hello' }] });
-/** The program run at the prompt, and the greeting it prints (rows 5 and 7). Its wait names its own time, the most
- *  a wait may (`WAIT_MAX_MS`), as a planner does for a program's start: on a loaded CI Mac `node greet.js` in its jail
- *  outlived the 5 s default, the re-plan was a second planner turn and the kept flow six steps, not four (2026-10-02). */
-const PROGRAM_START_MS = 10_000;
-const RUN_IT = (command: string): string => JSON.stringify({ steps: [{ step: 'type', text: command }, { step: 'key', text: 'Enter' }, { step: 'wait', signal: 'text', value: 'Hello', timeoutMs: PROGRAM_START_MS }, { step: 'expect', fact: 'text', value: 'Hello' }] });
-const COMMAND: Readonly<Record<'node' | 'go', string>> = { node: 'node greet.js', go: 'go run .' };
 const MAX_BYTES = 10_485_760;
 const ASSET = 'https://github.com/user-attachments/assets/';
 
@@ -45,13 +36,12 @@ const named = (text: string, p: Pair | null): boolean => {
   return before >= 0 && after > before && text.indexOf(`${ASSET}${b.sha}`) > before && text.indexOf(`${ASSET}${a.sha}`) > after && !text.includes('](/');
 };
 
-/** A drive with the planner scripted and counted, and the filmer the daemon keeps — only its planner is scripted. */
+/** A drive with the filmer the daemon keeps. */
 const filming = async (o: { readonly program?: 'node' | 'go' } = {}): Promise<{ readonly d: Drove; readonly planned: () => number }> => {
-  let planned = 0;
-  const plan = o.program === undefined ? PLAN : RUN_IT(COMMAND[o.program]);
-  const doors = { once: () => { planned += 1; return Promise.resolve(ok(plan)); }, cheap: () => Promise.resolve(PASS), zoom: null };
-  const d = await drove({ ...(o.program === undefined ? { ui: true } : { program: o.program }), before: (b, repo) => { keepFilmer(b.repo, filmer({ store: b.store, repo: b.repo, cwd: repo, gh, doors })); } });
-  return { d, planned: () => planned };
+  // A film runs in a worker's session now (`pr-video.ts sessionFor`); this stand hands the filmer none, so it refuses
+  // until the stand drives a worker film session, and nothing is planned here.
+  const d = await drove({ ...(o.program === undefined ? { ui: true } : { program: o.program }), before: (b, repo) => { keepFilmer(b.repo, filmer({ store: b.store, repo: b.repo, cwd: repo, gh })); } });
+  return { d, planned: () => 0 };
 };
 
 /** Planner turns a film takes: a page is reached, then used from the page it reached (`pr-walk.ts`), a turn each; a

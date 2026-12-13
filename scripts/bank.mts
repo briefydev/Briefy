@@ -154,7 +154,7 @@ const sideEnv = async (side: Side, home: string, o: { readonly model: string; re
   const roles = ['worker', 'reviewer', 'tester'].map((r) => `${r}=${own}:${o.model}`).join(',');
   return {
     ...env, BRIEFY_HOME: home, BENCH_EFFORT: o.effort, BENCH_TIMEOUT_MIN: String(o.minutes), BENCH_TOOL: side, BENCH_ARM: `bank-${side}`,
-    ...(side === 'briefy' ? { BENCH_DOOR: 'runner', BENCH_STORE: 'home', BENCH_OWN_CALLS: 'on', BENCH_ROLES: roles } : { BENCH_MODEL: o.model }),
+    ...(side === 'briefy' ? { BENCH_DOOR: 'runner', BENCH_STORE: 'home', BENCH_ROLES: roles } : { BENCH_MODEL: o.model }),
   };
 };
 

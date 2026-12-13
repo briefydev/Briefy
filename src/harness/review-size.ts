@@ -14,7 +14,6 @@
 // whatever its lines and its size, which opens what it made and checks it against what was asked (`depthOf`).
 import type { EventBus } from '../core/events.js';
 import type { Finding } from '../core/hunks.js';
-import { parseBriefLine } from '../core/intent.js';
 import { taskIn, type Store, type TaskRow } from '../memory/store.js';
 import type { Arbiter } from './arbiter.js';
 import { diffRead, reviewChanges, type DiffRead } from './branch-diff.js';
@@ -27,7 +26,7 @@ import { err, ok, type Result } from '../core/result.js';
 import type { JobInput } from '../memory/short-jobs.js';
 import { changedIn, type Changed } from './changes.js';
 import { isTestFile } from './hollow.js';
-import { parseSpec, splitSpec } from './spec.js';
+import { parseSpec } from './spec.js';
 import { failedAnswer } from './worker-answer.js';
 import { goalStarts, neverRan, queuedAgain, shutFor } from './goal-waits.js';
 import { filedFrom, fixesIn } from './fix-line.js';
@@ -222,7 +221,7 @@ const quickRead = (d: DepthDeps, read: { readonly lines: number; readonly fix: b
  *  lines, took a second full session for a fix of 9, and the reviews after a fix cost 304 s and 0.88M tokens in all.
  *  The review of a fix is asked about what moved since the commit its verdict read (`review.ts oneCall`), with that
  *  verdict's findings beside it, so those lines say how much there is to read. */
-const measuredDepth = async (d: DepthDeps, row: TaskRow, changed: readonly string[]): Promise<Depth> => {
+const measuredDepth = async (d: DepthDeps, row: TaskRow): Promise<Depth> => {
   const size = parseSpec(row.brief)?.size ?? 'large';
   const measured = size === 'trivial' && d.owed !== true ? null : await measuredRead(d, row);
   if (measured?.read.ok === true) {
@@ -233,16 +232,17 @@ const measuredDepth = async (d: DepthDeps, row: TaskRow, changed: readonly strin
   }
   if (d.owed === true) return 'session';
   // `none` is said by the caller, which reaches that ending by a second road too (`review.ts unreviewed`).
-  return d.judge.depth({ bill: { taskId: row.id, taskAt: row.at, role: 'review-depth' }, line: parseBriefLine(splitSpec(row.brief).line).task, size, summary: row.summary, changed });
+  return d.judge.depth({ size });
 };
 
 /** **Whether this change's first review will be one call**, measured as `depthOf` measures it but saying nothing on its
- *  row: made no file, more than trivial, and its code lines small. The early review (`review.ts early`) starts on
- *  this alone, while the checks run; `depthOf` still decides and says the depth when the task is done. */
+ *  row: made no file, more than trivial, and its code lines small but some — a branch that changes nothing is read by
+ *  nobody (`reviewWork`), so no reviewer is bought for it early. The early review (`review.ts early`) starts on this
+ *  alone, while the checks run; `depthOf` still decides and says the depth when the task is done. */
 export const quickBySize = async (store: Store, repo: string, row: TaskRow): Promise<boolean> => {
   if (madeOf(store, row.id).files.length > 0 || (parseSpec(row.brief)?.size ?? 'large') === 'trivial') return false;
   const read = await diffRead(store, repo, row.id, 'review');
-  return read.ok && small(codeLines(read.value.files));
+  return read.ok && read.value.files.length > 0 && small(codeLines(read.value.files));
 };
 
 /** **How much review this finished change gets, said on its row.** A task that made a file — a film, a deck, a workbook,
@@ -251,9 +251,9 @@ export const quickBySize = async (store: Store, repo: string, row: TaskRow): Pro
  *  Reel it kept). The lines a change moved say how likely its code is to hide a bug — row 60's research read code bugs —
  *  and nothing of whether what it made is what was asked: a session opens the file, with the owner's words beside it
  *  (`kept-shown.ts`). What it made is the record's (`core/made.ts`); a change that made nothing is measured as before. */
-export const depthOf = async (d: DepthDeps, row: TaskRow, changed: readonly string[]): Promise<Depth> => {
+export const depthOf = async (d: DepthDeps, row: TaskRow): Promise<Depth> => {
   const made = madeDepthSaid(madeOf(d.store, row.id));
-  if (made === '') return measuredDepth(d, row, changed);
+  if (made === '') return measuredDepth(d, row);
   d.bus.emit({ type: 'task.alert', taskId: row.id, kind: 'declared', detail: made });
   return 'session';
 };

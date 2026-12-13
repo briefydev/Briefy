@@ -8,18 +8,9 @@ import type { Store } from '../memory/store.js';
 import { tempDir } from '../workers/fixture.js';
 import { answerLease, answerRunner } from './model-fixture.js';
 import { freshStore, recording, recordedHarness } from './fixture.js';
-import { supervisorOn } from './answerer.js';
-import { classifierOn } from './judge.js';
-import { arbiterOn } from './arbiter.js';
-import type { Once } from './answerer.js';
-import type { Bill } from './ladder.js';
-import { capturedWorkerOnce, type OnceFor } from './worker-parent-call.js';
 import { answerAgain, answerInWorker, answerLine } from './worker-answer.js';
 import { requestIn } from './job-request.js';
 import type { TaskRunner } from './tasks.js';
-import { collectText } from '../providers/stream.js';
-import { invocationProvider } from './invocation-stream.js';
-import type { ChatRequest, Provider } from '../providers/types.js';
 
 const root = (store: Store, ref: string): RequestIdentity => {
   const saved = store.takeRequest('/repo', ref, `request ${ref}`);
@@ -48,104 +39,6 @@ const priorAnswer = (store: Store, goalId: string, inputState: Record<string, st
   if (!made.ok) throw made.error;
   return { original, row: taskRow(store, made.value) };
 };
-
-describe('immutable worker call parents', () => {
-  it('uses the bound factory for supervisor, classifier and arbiter ports without sending accounting metadata', async () => {
-    const prompts: string[] = [];
-    const plain = vi.fn<Once>().mockResolvedValue(err('plain call must not run'));
-    const bill: Bill = { taskId: 'work-id', taskAt: 1, request: { repo: 'private-repo', ref: 'private-ref', at: 1 }, role: 'supervision' };
-    const factory = vi.fn<OnceFor>(() => (prompt) => { prompts.push(prompt); return Promise.resolve(err('model unavailable')); });
-    await supervisorOn(plain, () => false, factory)({ bill, question: 'choose', options: ['yes', 'no'], brief: 'work', card: '', recalled: [], trace: [] });
-    await classifierOn(plain, () => false, factory)({ bill, line: 'work', call: 'read a file' });
-    const arbiter = arbiterOn(plain, () => false, factory);
-    await arbiter.size({ bill, line: 'work', card: '', checks: [] });
-    await arbiter.recourse({ bill, line: 'work', failed: [], report: '', decided: [], repeated: false, retries: 0, canAsk: false });
-    await arbiter.depth({ bill, line: 'work', size: 'small', summary: '', changed: [] });
-    expect(factory.mock.calls.map(([at]) => at)).toEqual([bill, bill, bill, bill, bill]);
-    expect(plain).not.toHaveBeenCalled();
-    expect(prompts).toHaveLength(5);
-    expect(prompts.every((prompt) => !prompt.includes('private-ref') && !prompt.includes('private-repo'))).toBe(true);
-  });
-
-  it('uses one explicit unknown root for an unbound call and preserves the live route guard', async () => {
-    const store = freshStore(), source = vi.fn<OnceFor>(() => () => Promise.resolve(ok('answer')));
-    let ownCalls = false;
-    const once = capturedWorkerOnce({ store, repo: '/repo', source, ownCalls: () => ownCalls }, {});
-    expect(await once('background', 10)).toEqual(ok('answer'));
-    expect(source.mock.calls[0]?.[0].request?.origin).toBe('legacy-work');
-    const roots = store.requestsIn('/repo', {});
-    expect(roots.ok && roots.value.rows.length).toBe(1);
-    ownCalls = true;
-    expect((await once('must use workers now', 10)).ok).toBe(false);
-    expect(source).toHaveBeenCalledTimes(1);
-    store.close();
-  });
-
-  it('retains separate parents when concurrent supervisor calls finish out of order', async () => {
-    const store = freshStore(), one = work(store, 'task', 'one'), two = work(store, 'task', 'two');
-    const first = Promise.withResolvers<Result<string, string>>(), second = Promise.withResolvers<Result<string, string>>();
-    const source = vi.fn<OnceFor>((bill) => () => bill.taskId === one.id ? first.promise : second.promise);
-    const a = capturedWorkerOnce({ store, repo: '/repo', source }, { taskId: one.id, taskAt: one.at, role: 'answerer' })('first prompt', 10);
-    const b = capturedWorkerOnce({ store, repo: '/repo', source }, { taskId: two.id, taskAt: two.at, role: 'answerer' })('second prompt', 10);
-    second.resolve(ok('second')); expect(await b).toEqual(ok('second'));
-    first.resolve(ok('first')); expect(await a).toEqual(ok('first'));
-    expect(source.mock.calls.map(([bill]) => bill.request)).toEqual([one.parent, two.parent]);
-    store.close();
-  });
-
-  it('refuses a reused task id after the parent was captured', async () => {
-    vi.useFakeTimers({ now: 1000 });
-    const store = freshStore(), original = work(store, 'task', 'original'), source = vi.fn<OnceFor>(() => () => Promise.resolve(ok('unexpected')));
-    try {
-      const once = capturedWorkerOnce({ store, repo: '/repo', source }, { taskId: original.id, taskAt: original.at });
-      expect(store.deleteTask(original.id).ok).toBe(true);
-      vi.setSystemTime(2000);
-      expect(store.ensureTask(original.id, 'replacement', 'implement').ok).toBe(true);
-      expect(await once('old input', 10)).toEqual(err('accounting task was replaced'));
-      expect(source).not.toHaveBeenCalled();
-    } finally { store.close(); vi.useRealTimers(); }
-  });
-
-  it('starts no model when parent binding or reading fails', async () => {
-    const store = freshStore(), original = work(store, 'task', 'original'), source = vi.fn<OnceFor>(() => () => Promise.resolve(ok('unexpected')));
-    vi.spyOn(store, 'ensureWorkRequest').mockReturnValue(err(new Error('parent disk failed')));
-    const once = capturedWorkerOnce({ store, repo: '/repo', source }, { taskId: original.id, taskAt: original.at });
-    expect(await once('input', 10)).toEqual(err('parent disk failed'));
-    expect(source).not.toHaveBeenCalled();
-    store.close();
-  });
-
-  it('preserves unknown legacy provenance even when later caller metadata says front', async () => {
-    const store = freshStore(), made = store.addTask('old work', 'implement');
-    if (!made.ok) throw made.error;
-    const row = taskRow(store, made.value), source = vi.fn<OnceFor>(() => () => Promise.resolve(ok('answer')));
-    await capturedWorkerOnce({ store, repo: '/repo', source }, { taskId: row.id, taskAt: row.at })('first', 10);
-    const legacy = source.mock.calls[0]?.[0].request;
-    if (legacy === undefined) throw new Error('missing captured parent');
-    await capturedWorkerOnce({ store, repo: '/repo', source }, { taskId: row.id, taskAt: row.at, request: { ...legacy, origin: 'front' } })('again', 10);
-    expect(source.mock.calls.map(([bill]) => bill.request?.origin)).toEqual(['legacy-work', 'legacy-work']);
-    expect(store.requestsIn('/repo', {}).ok).toBe(true);
-    store.close();
-  });
-
-  it('retains goal ledger grouping while the invocation records a separate goal identity', async () => {
-    const store = freshStore(), goal = work(store, 'goal', 'goal');
-    const provider: Provider = { id: 'openai', toolMode: 'none', keepsHistory: false, async *stream() { await Promise.resolve(); yield { type: 'done', usage: { input: 5, output: 2, cacheRead: 0, cacheWrite: 0 }, finish: 'stop', providerTtftMs: 0 }; }, close: () => Promise.resolve() };
-    const request: ChatRequest = { model: 'test', prefix: '', messages: [{ role: 'user', content: 'judge' }], tools: [], maxOutputTokens: 10, effort: 'none' };
-    const source: OnceFor = (bill) => async () => {
-      if (bill.request === undefined) return err('missing parent');
-      const metered = invocationProvider(provider, { store, parent: bill.request, dispatchId: null, taskId: null, goalId: goal.id, workerId: 'aside', path: 'test', role: 'review', model: 'test' });
-      const result = await collectText(metered, request, new AbortController().signal);
-      return result.ok ? ok(result.value.text) : result;
-    };
-    expect((await capturedWorkerOnce({ store, repo: '/repo', source }, { goalId: goal.id, goalAt: goal.at })('judge', 10)).ok).toBe(true);
-    const rows = store.usage({ taskId: goal.id });
-    expect(rows.ok && rows.value.length).toBe(1);
-    if (!rows.ok) throw rows.error;
-    expect(rows.value[0]?.input).toBe(5);
-    store.close();
-  });
-});
 
 describe('short-job parent commit ordering', () => {
   it.each(['commit', 'rollback'] as const)('publishes and runs only after outer %s', async (outcome) => {

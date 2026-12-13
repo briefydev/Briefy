@@ -126,15 +126,6 @@ export const spentTokens = (store: Store, filter: { readonly taskId?: string; re
   return rows.ok ? rows.value.filter(counts).reduce((n, r) => n + spentOf(r, ratio).weighted, 0) : 0;
 };
 
-/** **Every token these tasks were billed for, the four kinds whole** — input, output, cache read, cache write, as the
- *  ledger keeps them and a task's usage lines say them (`spend-usage.ts usageTotals`): what a review round says it has
- *  spent so far (`review-rounds.ts`). No limit reads it: a request's allowance is weighted (`request-room.ts`). */
-export const tokensBilled = (store: Store, taskIds: readonly string[]): number =>
-  taskIds.reduce((n, taskId) => {
-    const rows = store.usage({ taskId });
-    return rows.ok ? rows.value.reduce((m, r) => m + r.input + r.output + r.cacheRead + r.cacheWrite, n) : n;
-  }, 0);
-
 /** A share of what a task cost: which leg spent it, and how much. First-seen order, so a split reads in the
  *  order the work happened — the tester before the builder before the fix. */
 export type Share = { readonly role: string; readonly costUsd: number };
@@ -167,11 +158,9 @@ export const usageOf = (store: Store, filter: { readonly taskId?: string; readon
   return ok(why.length === 0 ? total.value : { ...total.value, incomplete: why.join('; ') });
 };
 
-/** The tests-first leg (`tester.ts`), and a review that ran as one call rather than a session (`review-call.ts`).
- *  Named here beside `Share` because the writer and the reader must spell them the same: a vocabulary written
- *  twice is how a word comes back that no reader counted (`severity.ts`, T57 row 1). */
+/** The tests-first leg (`tester.ts`). Named here beside `Share` because the writer and the reader must spell it the
+ *  same: a vocabulary written twice is how a word comes back that no reader counted (`severity.ts`, T57 row 1). */
 export const TESTER_LEG = 'tester';
-export const REVIEW_LEG = 'review';
 /** The worker id every call made **outside a session** is booked under — the front's asides and the one-call
  *  review among them. One spelling, because two files write this row and one reads it back. */
 export const ASIDE = 'aside';
@@ -209,7 +198,7 @@ export const taskWatch = (o: { readonly store: Store; readonly limits: () => Pic
 /** Point at work already filed instead of asking for the same remainder to be planned again. */
 const capNext = (store: Store, id: string): string => {
   const next = taskRows(store).filter((r) => carriesOn(r) === id);
-  if (next.length === 0) return 'Split it instead: /plan what is left of it, as smaller tasks that each start fresh';
+  if (next.length === 0) return 'Split it instead: delegate what is left of it as smaller tasks that each start fresh';
   return `Its remaining work is already filed: ${next.map((r) => `#${r.id} (${r.state === 'queued' || r.state === 'paused' ? '/resume' : '/report'} ${r.id})`).join(', ')}`;
 };
 

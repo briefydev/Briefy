@@ -23,7 +23,7 @@ is named with why, and the rest still go back.
 
 ## Merges and conflicts
 
-Planned work's tasks collect on its branch and wait for its judge before publishing as one pull request,
+Planned work's tasks collect on its branch and wait for its checks before publishing as one pull request,
 with the merge queue on or off. For **Improve uploads** (g1), `/pr 3` is refused if **Add rate limiting** (#3)
 belongs to that work; the reply names `/pr g1` for **Improve uploads** instead.
 Repeated or overlapping requests for the same work update its existing pull request.
@@ -178,7 +178,7 @@ own. The terminal it was typed in moves there once Briefy has answered, and noth
 is filed, Briefy takes back the folder it made and files nothing. Drops over 2 GB, or ones that would leave the disk
 under 10 GB free, ask once, naming the size and what it takes of the disk; not now, or Esc, makes nothing, and ↑ brings
 the line back. The new project keeps the settings of the folder the line was typed in: the dial (and full-auto switched
-on), the effort, the worker model, Briefy's own calls, each role's model (the chat's CLI among them), the pin and the
+on), the effort, the worker model, each role's model (the chat's CLI among them), the pin and the
 window's edges, so the chat answers there on the CLI you chose, with no card asking which. If its first commit fails for
 good, Briefy takes back what it made there — the safety net, its ignore file and the copies — and says so. `^Z` in the
 project takes the line back in one confirm: its tasks stop, and the folder goes — only what Briefy made, while nothing
@@ -772,8 +772,8 @@ measured.
 | --- | --- | --- |
 | The checkout | private data | — |
 | Browser `open`, `text`, `console`, `network`, `screenshot` on a page not on this machine | untrusted input | The page can only be loopback, a host the brief names, or a host you permitted |
-| Browser `click` on a page not on this machine | a change outside | Judged by the control's own words: a look ahead, else a card. With own calls on there is no look ahead: such a press, a submit among them, asks on a card; full-auto refuses it, and "never ask me" may let it through and lists it |
-| Browser `type` or `select` on a page not on this machine | a way out (a page can send as you type) | Judged before it acts, as a press is: a look ahead, else a card. With own calls on it asks on a card; full-auto refuses it, and "never ask me" may let it through and lists it |
+| Browser `click` on a page not on this machine | a change outside | Judged by the control's own words, with no look ahead: such a press, a submit among them, asks on a card; full-auto refuses it, and "never ask me" may let it through and lists it |
+| Browser `type` or `select` on a page not on this machine | a way out (a page can send as you type) | Judged before it acts, as a press is: it asks on a card; full-auto refuses it, and "never ask me" may let it through and lists it |
 | Web fetch | untrusted input and a way out (the URL carries data) | Codex worker: the proxy's card. The other vendor's CLI worker, headless: the same egress policy is asked in its hook (the list, a grant for this repo, or a card). Its attach terminal: you are at it, and the CLI's own prompts are yours |
 | Context servers (`/context add`) | untrusted input and a way out (its queries reach its server) | Allowed without a card. A server started by command runs in the jail on every route (on the other vendor's CLI through its command prefix, `jail-prefix.ts`), so a new site is the proxy's card. A server named by URL is reached at that URL alone, which you chose when you added it; on the other vendor's CLI routes that call leaves outside the proxy |
 | Hosts on the egress list, and hosts allowed always for this repo | a way out | The list is never asked: model APIs, package registries and code hosts are on it. An "always for this repo" answer lasts 7 days, then the host is asked again |
@@ -904,9 +904,6 @@ When you open a CLI yourself, more of it is yours:
   Worker answers, supervisor recall context and browser planner memory use stored task membership; callers without a task receive only broad facts.
   Default-loop task briefs use stored membership and inherit that work's instructions
   without keyword overlap, including implementation, fix and review tasks. Unrelated tasks receive only broad rules.
-  Goal planners also use stored task membership to keep other goals' task decisions out of their project card,
-  including older decisions saved without a goal tag. Standalone task decisions remain available; without a goal
-  selection, the project card still includes task decisions across goals.
   The existing memory store provides the shared applicability decoder and stored task context for these readers.
 - **Capacity recovery covers every task turn.** The task runner handles it for builders, testers, disputes and
   checkpoint asks, keeping completed work, token accounting and task limits across retries and live model changes.
@@ -1144,7 +1141,7 @@ When you open a CLI yourself, more of it is yours:
   even when every other check passes: it ends `held: test unresolved — …`. Where you can be asked, a card comes up
   first: **retry** sends the work back within its correction limit, while **accept**, or no answer, still ends held.
   If something else is red too, that can still go back to the worker, but accepting it does not lift the hold.
-- **Tests that cannot start are compared with the base.** With own calls on (the default), a test check
+- **Tests that cannot start are compared with the base.** A test check
   that fails while starting — a setup error, a missing package or module, a runner refused permission — runs again
   on the task's branch and base, even when no failing file is named. The same startup error on both is not the change's: the check
   stays red but does not hold the task by itself, the remaining checks decide it, and the done card says `tests could
@@ -1200,20 +1197,19 @@ When you open a CLI yourself, more of it is yours:
   redirect; retries and redirects retain unknown aggregate coverage. Hidden vendor attempts remain unknown.
   This is not a universal physical-request count or a native spend cap.
 - **Goal requirements survive summaries.** Workers and reviewers receive the stored goal line and full current
-  owner words with the exact original request reference. Goal judgment also reads original task filing events,
+  owner words with the exact original request reference. A goal's finish also reads original task filing events,
   including removed and carried parts, rather than treating a shortened replacement plan as the request.
   Owner steering changes the requirements; removing a task records its disposition without claiming its work
   was delivered. Missing legacy originals are disclosed, unreadable or replaced bound references hold, and
   input overflow holds instead of dropping protected goal words. The completion basis includes these references
-  and filing records; older goal completion proofs require a fresh judgment. This does not establish semantic
-  coverage of every requirement, or prevent a model from misjudging the supplied evidence.
+  and filing records; older goal completion proofs require a fresh check. A goal finishes on its tasks' declared
+  checks and its branch's, with no model judging it, so this does not establish semantic coverage of every requirement.
 - **Accounting parents persist with work.** Direct front inputs and stateless tool calls carry their durable
-  request into task/goal filing; goal planning, compiler calls and existing review bills resolve that parent.
+  request into task/goal filing; compiler calls and existing review bills resolve that parent.
   The parent is bound atomically and cannot be replaced when work resumes. Legacy work receives one explicitly
   labeled accounting root, with its original front request unknown; historical usage is not reassigned.
   Worker supervision captures the parent and creation stamp before preparing a model call, then rechecks them
-  before dispatch. Goal planner/judge short jobs bind that parent with their own row; replacements and restarts
-  preserve it. Child publication and execution wait for the outermost commit; rollback starts neither and resolves
+  before dispatch; replacements and restarts preserve it. Child publication and execution wait for the outermost commit; rollback starts neither and resolves
   the waiting caller with an error. Task-less eager spec drafts and managed provider callbacks still need original
   parent propagation; direct background entries remain explicitly legacy/unattributed. They never borrow a mutable
   current turn. These remaining callers do not establish full original-parent coverage.
@@ -1257,20 +1253,20 @@ When you open a CLI yourself, more of it is yours:
   The board's inspector shows the spend as its Budget once a leg has spent: `1.2M of 3M tokens`. A task also has
   a 12-leg cap. Two legs short of either cap, or on its first turn back if it resumes that near, the worker is told to
   save what it has on disk and end there: unless it reports done on that turn, the task stops as `handed on near its
-  task cap`. It keeps its commits, and Briefy files what is left as fresh tasks: smaller ones for planned work, one for
-  a lone task, which it also starts. Down one chain that happens twice at most, and then planned work waits on the task. Nothing resumes a task over its budget by itself: not a stall, a restart or the queue,
+  task cap`. It keeps its commits, and Briefy files what is left as one fresh task whose worker plans it, which it
+  also starts. Down one chain that happens twice at most, and then planned work waits on the task. Nothing resumes a task over its budget by itself: not a stall, a restart or the queue,
   and its row says why. Resuming **Update slug handling** (#1) with `/resume 1` names
-  the task carrying it on, or offers `/plan` to split the rest where there is none.
+  the task carrying it on, or says to split the rest through the chat where there is none.
 - **Planned work with nothing left but paused tasks waits on them.** When every task it has left is paused, or queued
   behind one that is, the planned work waits: its row and one notice name each paused task, why it is paused, and the
-  `/resume`, or the open card, that lifts it. Until then it is not judged and its docs are not written, its spending
+  `/resume`, or the open card, that lifts it. Until then it does not finish, its spending
   limit is not asked, and it does not hold the machine awake. Resuming, answering or stopping any task it names
   carries it on. No clock does, and no restart: a restart says nothing again. Tasks paused for an update go on by
   themselves in the next daemon, and planned work you paused yourself waits for your own `/resume`.
 - **A resumed task reopens its own session.** When a task stops short of its end (paused for an update or by you,
   or stopped), its row keeps where its worker's session is. The next `/resume`, or the daemon after an update,
   copies that transcript into the new worker's home and starts the worker CLI on it in the same checkout. The
-  session is told why it stopped and what to do now. Planners and reviewers also receive their full saved request,
+  session is told why it stopped and what to do now. Reviewers also receive their full saved request,
   checkpoint and your steering, even when reopening a session. A shortened continuation needs saved evidence
   of the request actually delivered to that same session; missing evidence sends the current full request.
 - **A paused task gives its checkout back after a week untouched.** A task paused for 7 days with nothing changed on
@@ -1281,17 +1277,13 @@ When you open a CLI yourself, more of it is yours:
   wrote the session, one whose sessions Briefy can reopen (both Codex routes and the other vendor's CLI), and the same checkout.
   The context must also be under the 60% / 200k line above; anything else starts a fresh session
   from the checkpoint. The worker's start line says `reopened its session`, or `fresh session:` and why.
-- **The chat keeps a ledger.** After every turn, each folder's conversation keeps what it decided: your decisions and
-  answers in your own words, the facts you stated, what Briefy said it would do (open until it is done or dropped), each
-  with its date and turn, and an item a later one replaced marked as superseded by it. Card answers, commands that act,
-  filed tasks and already planned work cost no call; with own calls on (the default) the chat model records a chat line's
-  items in its own turn, and with them off the line gets one call on the cheapest model. Either way a fixed daily budget
-  holds, and only words found as you said them are kept. Nothing in it becomes a rule. `/ledger` shows it.
-- **A restart keeps what was said.** A new chat thread is handed the open ledger first — each item dated, and a
-  decision that replaced another names the old words and their date — then the newest turns whole, inside 8k tokens
-  (the ledger takes at most half). The chat says so in one line: `new thread · the old one held 121k · carried 7
-  decisions, 2 open asks, the last 6 turns`. Asked what was said, the chat recalls every word said in this repo's
-  chat, by words or by date, and quotes it with its date and turn.
+- **The chat keeps no ledger of its own.** A chat turn is one model request: Briefy adds no record-keeping call after
+  the answer and no call beside it. The conversation is the chat CLI's own, with its own memory as your settings have
+  it; a standing rule is kept with `remember`, and the repo's AGENTS.md holds what every agent should know.
+- **A restart keeps what was said.** A new chat thread is handed the old thread's account of itself and the newest
+  turns whole, inside 8k tokens. The chat says so in one line: `new thread · the old one held 121k · carried the last 6
+  turns`. Asked what was said, the chat recalls every word said in this repo's chat, by words or by date, and quotes it
+  with its date and turn.
 - **Memory is SQLite with full-text search**, one file, one writer (the curator). It keeps where every fact came from.
   The task store maintains board rows, repository counts and placement outcomes as tasks are written, moved or
   removed, so reading them does not rescan historical task bodies. It rebuilds that state when the store opens,
@@ -1304,20 +1296,12 @@ When you open a CLI yourself, more of it is yours:
   plan, implement, fix and review tasks in the same repo, regardless of their wording. Briefy uses the task's stored
   membership in that work to choose these instructions. Keeping the same words for other planned work preserves each scope;
   instructions kept without that scope continue to be recalled by topic.
-  A task receives up to three lessons matching its work. Popularity alone does not select a lesson; when none match,
-  the brief carries no past lessons. Worker lessons remain **unverified candidates**, not instructions. A passing
-  check proves its recorded artifact/check outcome, not a lesson's explanation or semantic truth. A candidate can
-  be shown as uncertain context only while its original task creation, completion receipt, request, report and
-  scanned repository context still match; missing or unreadable evidence withholds it. A later passing rerun
-  cannot refresh an old candidate. Cached specs recheck known worker-memory citations too; ambiguous legacy citations
-  are labelled unverified with provenance unavailable. Owner-authored and nonmemory notes stay intact. Its situation
-  and conditions for reuse must be checked against current evidence.
-  Repeated wording, even in another project, is not independent corroboration: candidates stay repo-local and no
-  automatic cross-project promotion occurs. Worker decisions stay stored and readable, off the settled project
-  card; owner-authored instructions and decisions retain their existing authority. Automatic PR fixes likewise
-  keep inferred lessons as worker candidates, not owner rules or new gate commands. A non-automatic standing-rule
-  or command change requires an actual owner answer. Per-lesson semantic endorsement, independent accepted
-  compatible bases and comparative learning evaluation remain future work; this is not a claim of verified learning.
+  Briefy keeps no worker lessons and hands none to a task: what the next task should know goes in the repo's
+  AGENTS.md, and each worker CLI keeps its own memory. A report still lists its lessons, shown under "learned"; from an
+  automatic PR fix's lessons Briefy offers a `check <name>: <command>` for the local gate on a card, never unasked. Lessons
+  kept before this change stay in the store, off the card and out of every brief. Worker decisions stay stored and
+  readable, off the settled project card; owner-authored instructions and decisions retain their existing authority.
+  A standing-rule or command change requires an actual owner answer.
 - **A default-loop brief says where the worker runs.** The daemon reads its host's OS and shell and the jail the worker was given —
   BSD or GNU tools, zsh's globs, the network the jail lets out — and the brief says so, never assumed. A jailed worker
   is told to keep its `BRIEFY_JAILED` mark, to report a check the jail cannot run as host-only rather than rewrite what

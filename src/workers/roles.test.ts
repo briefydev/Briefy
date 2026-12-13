@@ -3,8 +3,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { NO_PRICES, setPrices, type Price } from '../providers/prices.js';
 import { claudeCodeWindow } from './roles.js';
-import { claudeCodeAdapter } from './claude-code.js';
-import { ceilingOf, knownWindow } from '../harness/legs.js';
 
 const listed = (context: number): Price => ({ provider: 'anthropic', usdPerMTok: { input: 4, cachedInput: 0.2, output: 20 }, maxOutput: 128_000, context });
 
@@ -33,16 +31,3 @@ describe('a terminal worker’s window', () => {
   });
 });
 
-// #1517, 2026-10-23: 13 workers in 55 min, each cut at 120k — the 200k default's share — before its first turn ended and
-// named the model's million-token window, so none ever learned it. A model whose window is known holds a headless
-// worker to it from the first token (`legs.ts knownWindow`): the current models to the 200k cap, an older or an unnamed
-// one to the default.
-describe('the window a headless worker falls back to', () => {
-  it("is the model's known window before any turn names one, the adapter's otherwise", () => {
-    const capability = claudeCodeAdapter.capability;
-    expect(ceilingOf(null, knownWindow(capability, 'claude-opus-5-5'))).toBe(200_000);
-    expect(ceilingOf(null, knownWindow(capability, 'claude-opus-4-6'))).toBe(120_000);
-    expect(ceilingOf(null, knownWindow(capability, null))).toBe(120_000);
-    expect(ceilingOf(150_000, knownWindow(capability, 'claude-opus-5-5'))).toBe(90_000);
-  });
-});

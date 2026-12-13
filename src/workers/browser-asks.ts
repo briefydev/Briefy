@@ -62,11 +62,11 @@ const wordsFor = (ask: BrowserAsk): (typeof WORDS)[keyof typeof WORDS] => (ask.h
 const isRequest = (name: string): boolean => name.startsWith(PREFIX) && name.endsWith(REQUEST) && !name.endsWith(ANSWER);
 
 const actionRefused = (text: string): string => JSON.stringify({ content: [{ type: 'text', text }], isError: true });
-/** Both CLI transports keep direct actions behind the folder switch. A waiting drive can still be released. */
+/** Both CLI transports keep direct actions to a worker that holds a task. A waiting drive can still be released. */
 export const workerActRefusal = (access: BrowserAccess, action: unknown, signal?: AbortSignal): string | null => {
-  if (access.gate(signal)?.ownCalls?.() === true) return null;
+  if (access.gate(signal) !== null) return null;
   if (typeof action === 'string' && ['answer', 'cancel', 'pending'].includes(action) && (access.worker?.() ?? null) !== null) return null;
-  return 'browser act needs own calls in workers on for this folder; use the existing browser do, check or read commands while it is off';
+  return 'browser act needs a task this worker holds; no browser action ran';
 };
 
 /** Direct acts use the same browser tool and permission gate as MCP, on the same task and relay. */

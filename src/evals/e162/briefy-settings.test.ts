@@ -44,7 +44,7 @@ const bench = (): Parameters<typeof prepareBriefy>[0] => {
   return {
     auth: { ...NOTHING_SIGNED_IN, codexLogin: true },
     bus: createBus(),
-    tasks: { roles, reviewMode: () => 'on', ownCalls: () => false, setOwnCalls: unset, testsMode: () => 'on', setTestsMode: unset, effort: () => 'medium', setEffort: unset },
+    tasks: { roles, reviewMode: () => 'on', testsMode: () => 'on', setTestsMode: unset, effort: () => 'medium', setEffort: unset },
     front: {
       candidate: '',
       settings: {

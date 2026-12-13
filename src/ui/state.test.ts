@@ -287,7 +287,7 @@ describe('screen reducer', () => {
   // folder leaving the sidebar — empties every client standing in it, and the guess about the old one goes with it.
   it('empties the room on the daemon\'s chat.cleared, the guess at the next line with it', () => {
     let s = reduceClient(initial('x'), { type: 'local.note', text: 'from before' });
-    s = reduce(s, { type: 'front.suggested', turnId: 't1', line: 'push it', sure: true, seq: 1, at: 0, repo: '' });
+    s = reduce(s, { type: 'front.suggested', turnId: 't1', line: 'push it', seq: 1, at: 0, repo: '' });
     const cleared = reduce(s, { type: 'chat.cleared', seq: 2, at: 0, repo: '' });
     expect([cleared.lines, cleared.guess]).toEqual([[], null]);
   });
@@ -305,7 +305,7 @@ describe('a restarted thread (Part B of the owner’s 2026-10-17 goal)', () => {
 
 describe('the guess at your next line (task row 96)', () => {
   it('is kept from the daemon’s word until the next turn starts', () => {
-    const s = reduce(initial('x'), { type: 'front.suggested', turnId: 't1', line: 'push it', sure: true, seq: 1, at: 0, repo: '' });
+    const s = reduce(initial('x'), { type: 'front.suggested', turnId: 't1', line: 'push it', seq: 1, at: 0, repo: '' });
     expect(s.guess).toEqual({ turnId: 't1', line: 'push it' });
     expect(reduce(s, { type: 'turn.started', turnId: 't2', kind: 'chat', input: 'no, wait', seq: 2, at: 0, repo: '' }).guess).toBeNull();
   });

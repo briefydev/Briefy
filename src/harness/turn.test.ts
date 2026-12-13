@@ -1,12 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { z } from 'zod';
 import type { EventBus, Stamped } from '../core/events.js';
 import { EMPTY_USAGE, type ChatRequest, type Provider, type ReplayBlock, type StreamEvent, type Usage } from '../providers/types.js';
 import { toolCtx } from '../tools/fixture.js';
 import { tools } from '../tools/index.js';
-import { defineTool, toolOk, type ToolContext } from '../tools/types.js';
-import { createRegistry } from '../tools/registry.js';
-import { err } from '../core/result.js';
+import type { ToolContext } from '../tools/types.js';
 import { askingPermits, CANCELLED, createDispatcher, type Dispatcher } from './dispatch.js';
 import { runTurn, STOPPED } from './turn.js';
 import { unfinished } from './turn-ending.js';
@@ -123,41 +120,6 @@ describe('runTurn', () => {
     expect(events.find((e) => e.type === 'turn.done')).toMatchObject({ requests: 2 });
     expect(events.map((e) => e.type)).toEqual(['turn.started', 'turn.delta', 'tool.called', 'tool.result', 'turn.delta', 'turn.done']);
     expect(result.value.ttftMs).not.toBeNull();
-  });
-
-  it.each([['', false], ['recall', false], ['unknown', false], ['', true]] as const)('records a final batch without a continuation, including refusals; other calls continue (%s, refused %s)', async (extra, refused) => {
-    const { bus, events, registry: shared } = stand();
-    const record = defineTool({
-      name: 'record', description: 'record', schema: z.object({ text: z.string() }), permission: 'read',
-      cost: 'free', recordOnly: true, handler: (input) => Promise.resolve(refused ? err('record refused') : toolOk(input.text)),
-    });
-    const registry = createRegistry([...shared.list(), record]);
-    const base = toolCtx();
-    const dispatcher = createDispatcher({ registry, bus, permits: askingPermits, context: () => ({ ...base, bus }) });
-    const sent: ChatRequest[] = [];
-    const provider = rounds([[
-      { type: 'delta', text: 'SQLite fits.' },
-      { type: 'tool_call', call: { id: 'record', name: 'record', input: { text: 'keep this' } } },
-      ...(extra === '' ? [] : [{ type: 'tool_call' as const, call: { id: 'extra', name: extra, input: { query: 'node' } } }]),
-    ], [{ type: 'delta', text: 'Continued answer.' }]], sent);
-    const result = await runTurn({
-      turnId: 't1', kind: 'chat', input: 'which store?', provider,
-      request: { model: 'fake', prefix: '', tools: registry.list(), maxOutputTokens: 60, effort: 'none' },
-      history: [], dispatcher, bus,
-    });
-    if (!result.ok) throw new Error(result.error);
-    expect(sent).toHaveLength(extra === '' ? 1 : 2);
-    expect(result.value.text).toBe(extra === '' ? 'SQLite fits.' : 'Continued answer.');
-    expect(events.flatMap((e) => e.type === 'tool.result' && e.name === 'record' ? [e.output] : []))
-      .toEqual([refused ? { error: 'record refused' } : 'keep this']);
-    if (extra === '') {
-      expect(result.value.messages).toEqual([
-        { role: 'user', content: 'which store?' }, { role: 'assistant', content: 'SQLite fits.', toolCalls: [] },
-      ]);
-    } else {
-      expect(sent[1]?.messages.filter((m) => m.role === 'tool').map((m) => m.name)).toEqual(['record', extra]);
-    }
-    expect(events.at(-1)?.type).toBe('turn.done');
   });
 
   // Task row 81: what the model says it is doing is the status row's, never the answer's.

@@ -6,7 +6,6 @@
 // catalog live, so every repo's front lists the new rows the moment they land.
 import { join } from 'node:path';
 import type { Config } from '../core/config.js';
-import { ownCallsOr } from '../core/config.js';
 import type { EventBus } from '../core/events.js';
 import { paths } from '../core/paths.js';
 import { err, ok, toError, tryCatch, type Result } from '../core/result.js';
@@ -66,11 +65,7 @@ const land = async (o: Refresh, landed: Landed, given: Catalog): Promise<void> =
 
 /** Every signed-in door asked, the catalog made current, kept, and said. */
 export const refreshDiscovered = async (o: Refresh): Promise<void> => {
-  // The catalog is shared: any folder's on switch selects direct session discovery. '' stands for a folder that never
-  // said, and with no saved picks to read (an eval's boot) the default is read (`config.ts ownCallsOr`).
-  const read = o.picks?.config;
-  const ownCalls = ['', ...Object.keys(read?.().ownCalls ?? {})].some((folder) => ownCallsOr(read, folder));
-  const landed = await discoverAll(o.auth, o.probes, catalog(), { ownCalls });
+  const landed = await discoverAll(o.auth, o.probes, catalog());
   await land(o, landed, landed.catalog);
 };
 

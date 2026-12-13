@@ -11,7 +11,7 @@ import { GRANT, WORKER } from '../core/budgets.js';
 import { cardId, EDIT_PREFIX, NO_CLIENT, UNASKED, WITHDRAWN, type Asker } from './ask.js';
 import { taskChecks, type DeclaredCheck } from './checks.js';
 import { onlyLooks, programLift, reachesOutward, rulingUnder, shellGrantTarget, type Profile, type Ruling } from './modes.js';
-import { clockOnly, escalationOf, judgeOf, PARKED_BECAUSE, releaseHolds, verdictFor, type Classifier, type Facts, type Judgment } from './judge.js';
+import { clockOnly, escalationOf, judgeOf, PARKED_BECAUSE, releaseHolds, verdictFor, type Facts, type Judgment } from './judge.js';
 import { floorOf, liftsIn, unpermittedHost, PARK_MS, secretReadIn, type Floor } from './floors.js';
 import { nobodyAskedFor, type Standing } from './never.js';
 import { isUnjailed, reachesScratch, sessionReachOf, UNJAILED } from '../workers/describe.js';
@@ -27,10 +27,6 @@ type Deps = {
   readonly profile: () => Profile;
   readonly repo: string;
   readonly now?: () => number;
-  /** The judge's model half (item 3). Absent is not a loophole and not a failure: with no model, every act the
-   *  code half did not settle reads `unknown` and goes to the person, which is what this gate did before it
-   *  existed. R22 — nothing here requires a key. */
-  readonly classify?: Classifier;
   /** **The seam the answerer will be bolted to** (split 2). It is declared here so the promise that matters can
    *  be tested before the thing exists: for money, a secret, an outward call and a tainted task this is never
    *  called, and a test asserts exactly that. With nothing wired, an `answerer` verdict — reached only on the
@@ -515,15 +511,10 @@ const byMode = (deps: Deps, seen: Seen, at: At): Decision | Promise<Decision> =>
  *
  *  **The grant is asked before this, deliberately.** An "always" is the owner's own word about that exact tool
  *  and target, given at a card they had already been shown; overriding it here would make the button a lie. */
-const classifierAsk = (deps: Deps, taskId: string | null, call: string) => {
-  const row = taskId === null ? undefined : taskIn(deps.store, taskId);
-  return { line: row?.brief ?? '', call, ...(taskId === null ? {} : { bill: { taskId, ...(row === undefined ? {} : { taskAt: row.at }), role: 'classifier' } }) };
-};
 const judged = async (deps: Deps, o: { readonly taskId: string | null; readonly tainted: Map<string, string>; readonly logins: HostLogins; readonly card: () => Promise<Decision>; readonly dial: { readonly taskId: string; readonly now: number } | null }, req: PermissionRequest): Promise<Decision> => {
   if (o.dial === null) return o.card();
-  const ask = classifierAsk(deps, o.taskId, req.what);
   const tainted = o.taskId === null ? null : (o.tainted.get(o.taskId) ?? null);
-  const verdict = await verdictFor(req, { lifts: liftsIn(deps.store, deps.repo), tainted, ask, ...(o.taskId === null ? {} : { there: thereFor(deps.store)(o.taskId) }), ...(deps.classify === undefined ? {} : { classify: deps.classify }) });
+  const verdict = verdictFor(req, { lifts: liftsIn(deps.store, deps.repo), tainted, ...(o.taskId === null ? {} : { there: thereFor(deps.store)(o.taskId) }) });
   const said = goesOnSaying(req, verdict);
   return said === null ? parkedUnlessLogin(deps, o.logins, { ...o.dial, req }, { why: verdict.why, because: verdict.because ?? 'unknown', lift: liftFor(deps, req, verdict) }) : allowedByTheDial(deps, o.dial, req, said);
 };

@@ -20,15 +20,12 @@ import type { Registry } from '../tools/registry.js';
 import { spend } from './aside.js';
 import { CANCELLED, type Dispatcher } from './dispatch.js';
 import { frontEffort, levelFor, type ModelEffort } from './effort.js';
-import { ledgerOf, type LedgerItem } from './ledger.js';
-import { LEDGER } from './ledger-read.js';
-import { ledgerNews, ownerNote, standingLines } from './ledger-owner.js';
 import type { FrontOptions } from './front.js';
 import { runTurn, startedOf, type TurnOptions, type TurnResult } from './turn.js';
 import { sinceStart } from './chat-start.js';
 
 export const managed = (registry: Registry): ManagedTool[] =>
-  registry.list().map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema, shape: t.shape, ...(t.recordOnly ? { recordOnly: true } : {}) }));
+  registry.list().map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema, shape: t.shape }));
 
 /** The door a session's own tools call through (managed mode): each call numbered for the trace, and none answered
  *  while a closing thread writes its account of itself (`restart`), so it can draw no card and act on nothing. */
@@ -94,15 +91,13 @@ export type Session = {
   accounting?: boolean;
   /** The newest turn run on this thread: what a guess its path makes after the turn is a guess about (task row 96). */
   last?: string;
-  /** The newest of the owner's ledger edits this thread was told of (`ledger-owner.ts`): each is told once. */
-  ledgerTold?: number;
 };
 
-/** **The path's own guess at your next line** (task row 96): shown on `/suggest every`, as the turn's guess. Briefy's
- *  own guesser makes none for a path that makes its own (`suggest.ts`); on `/suggest sure` this one is not shown. */
+/** **The path's own guess at your next line** (task row 96): its CLI makes one after a turn, and it is the turn's guess
+ *  unless `/suggest off`. Briefy makes none of its own. */
 const guessed = (s: Session, line: string): void => {
-  if (s.last === undefined || s.o.tasks.suggestMode() !== 'every') return;
-  s.o.bus.emit({ type: 'front.suggested', turnId: s.last, line, sure: false });
+  if (s.last === undefined || s.o.tasks.suggestMode() === 'off') return;
+  s.o.bus.emit({ type: 'front.suggested', turnId: s.last, line });
 };
 
 export const open = (s: Session, candidate: Candidate, reason: string): void => {
@@ -151,29 +146,18 @@ const tuned = async (s: Session): Promise<void> => {
 };
 
 /** What a carry held, counted for the line the chat shows (`front.restarted`). */
-type Kept ={ readonly carried: number; readonly decisions: number; readonly facts: number; readonly asks: number };
+type Kept = { readonly carried: number };
 
-/** The whole open ledger (`ledger.ts`) and the newest turns, whole, go into the fresh thread's first message, once,
- *  inside `FRONT.carryTokens` — the ledger first, each item quoted short and all of it inside `LEDGER.carryTokens`
- *  so the turns keep the rest, and newest first of each when it must cut — and the turns leave
- *  `recent`: the next carry is that thread's own. `why` is the thread's reason for holding none of them; `held` is the
- *  old thread's own account of itself, where it gave one. */
+/** The newest turns, whole, go into the fresh thread's first message, once, inside `FRONT.carryTokens` — newest first
+ *  when it must cut — and leave `recent`: the next carry is that thread's own. `why` is the thread's reason for holding
+ *  none of them; `held` is the old thread's own account of itself, where it gave one. */
 const carryOver = (s: Session, why: string, held = ''): Kept => {
   const account = held === '' ? [] : ['What it held, in its own words:', held];
-  const all = ledgerOf(s.o.store, folderKey(s.o.cwd, s.o.repo));
-  // The fresh thread reads the ledger as corrected: the owner's edits so far need no telling on it.
-  s.ledgerTold = ledgerNews(all, 0).mark;
-  const open = all.filter((i) => i.status === 'open');
-  const lines = fitted(standingLines(all), Math.min(LEDGER.carryTokens, FRONT.carryTokens - approxTokens(held)));
-  const items = open.slice(open.length - lines.length);
-  const ledger = lines.length === 0 ? [] : ['What this conversation decided and holds open, oldest first:', ...lines];
-  const left = FRONT.carryTokens - approxTokens([held, ...ledger].join('\n'));
-  const carried = fitted(s.recent.slice(-FRONT.recapTurns).map((r) => `- asked: ${r.asked}\n  you said: ${r.said}`), left);
+  const carried = fitted(s.recent.slice(-FRONT.recapTurns).map((r) => `- asked: ${r.asked}\n  you said: ${r.said}`), FRONT.carryTokens - approxTokens(held));
   const turns = carried.length === 0 ? [] : ['Its newest turns, oldest first, for context only:', ...carried];
-  s.carry = account.length + ledger.length + turns.length === 0 ? null : [`This conversation was restarted ${why}.`, ...account, ...ledger, ...turns].join('\n');
+  s.carry = account.length + turns.length === 0 ? null : [`This conversation was restarted ${why}.`, ...account, ...turns].join('\n');
   s.recent = [];
-  const counted = (kind: LedgerItem['kind']): number => items.filter((i) => i.kind === kind).length;
-  return { carried: carried.length, decisions: counted('decision'), facts: counted('fact'), asks: counted('commitment') };
+  return { carried: carried.length };
 };
 
 /** Asked of a thread about to close (task row 95): the turns alone, 300 characters a side, were all a fresh thread
@@ -197,7 +181,7 @@ const accountOf = async (s: Session, parent: RequestIdentity): Promise<string> =
   return said.value.text.trim();
 };
 
-/** **A checkpoint, never a compaction** (T67 row 3), as a worker's is at `WORKER.checkpointRatio`: the vendor keeps
+/** **A checkpoint, never a compaction** (T67 row 3): the vendor keeps
  *  the thread, so nothing on this side ever trimmed it — the drive's front read 140k of 200k after ~20 turns and
  *  carried 69 % across a relaunch. Past `FRONT.threadTokens` the thread closes, a fresh one opens on the same
  *  model, and its first message carries the old thread's account of itself and the newest turns; the bar hears it
@@ -208,7 +192,8 @@ const restart = async (s: Session, held: number, parent: RequestIdentity): Promi
     s.accounting = false;
   });
   open(s, s.candidate, 'restarted to keep the thread short');
-  s.o.bus.emit({ type: 'front.restarted', candidate: s.candidate.id, held, ...carryOver(s, 'to keep it short', account) });
+  // The ledger's counts are 0 since 2026-12-13: it is the chat CLI's own conversation now (`core/events.ts`).
+  s.o.bus.emit({ type: 'front.restarted', candidate: s.candidate.id, held, ...carryOver(s, 'to keep it short', account), decisions: 0, facts: 0, asks: 0 });
 };
 
 /** What the transcript keeps of a turn: its start, its words, its end. */
@@ -320,15 +305,6 @@ const metered = (s: Session, parent: RequestIdentity): Provider => {
 const opened = (messages: readonly ChatMessage[], at: number, carry: string | null): readonly ChatMessage[] =>
   carry === null ? messages : messages.map((m, i) => (i === at && m.role === 'user' ? { ...m, content: `${carry}\n\n${m.content}` } : m));
 
-/** What opens the line: the recap, once, then the owner's edits to the ledger since the thread was last told of them
- *  (`ledger-owner.ts`, Part D of the owner's 2026-10-17 goal), with the open ledger as it now stands. */
-const leadOf = (s: Session): { readonly carry: string | null; readonly told: number } => {
-  const told = s.ledgerTold ?? 0;
-  const note = ownerNote(ledgerOf(s.o.store, folderKey(s.o.cwd, s.o.repo)), told);
-  if (note === null) return { carry: s.carry, told };
-  return { carry: s.carry === null ? note.text : `${s.carry}\n\n${note.text}`, told: note.mark };
-};
-
 /** **A turn on a plan whose usage is spent waits** (S206), never put to it: a line is told why in the one sentence
  *  (`keys.ts spentHold`); the daemon's news is shown and goes unanswered, never a sentence per piece of news. */
 const heldOff = (s: Session, t: Turn): Result<TurnResult, string> | null => {
@@ -344,7 +320,7 @@ const putTurn = async (s: Session, t: Turn): Promise<Result<TurnResult, string>>
   await tuned(s);
   if (t.settle !== undefined) return eventTurn(s, t, t.settle);
   s.last = t.turnId;
-  const { carry, told } = leadOf(s);
+  const carry = s.carry;
   const held = s.provider.keepsHistory ? s.provider.heldTokens : undefined;
   const base = shared(s, t);
   const parent = accountingParent(s.o.store, s.o.repo, t.parentRequest === undefined ? {} : { request: t.parentRequest });
@@ -354,7 +330,6 @@ const putTurn = async (s: Session, t: Turn): Promise<Result<TurnResult, string>>
   if (!result.ok) return result;
   heardBack(s.candidate.id);
   s.carry = null;
-  s.ledgerTold = told;
   s.history = window(s.provider, opened(result.value.messages, s.history.length, carry));
   s.recent = [...s.recent, { asked: t.input, said: result.value.text }].slice(-FRONT.recapTurns);
   // The thread's own size, as its last request measured it — never the turn's sum: five tool rounds on a 31k thread
@@ -382,10 +357,10 @@ const recovered = async (s: Session, available: readonly Candidate[], t: Turn, f
     if (again.ok || !loginFailed(again.error)) return again;
   }
   // **The other login the card offers is never your key in place of a plan** (2026-11-27): a key's models stand beside
-  // the installed CLIs now and rank first, so a lapsed CLI's card read `use <the same model> instead` — one press, and
+  // the installed CLIs and rank first, so a lapsed CLI's card read `use <the same model> instead` — one press, and
   // the chat and every task after it billed the key, unsaid. A key is offered only to a chat that is on a key already.
   const onKey = (c: Candidate): boolean => c.quota === 'api';
-  const next = rankCandidates(available).find((c) => family(c.id) !== family(s.candidate.id) && !(s.o.tasks.ownCalls() && onKey(c) && !onKey(s.candidate)));
+  const next = rankCandidates(available).find((c) => family(c.id) !== family(s.candidate.id) && !(onKey(c) && !onKey(s.candidate)));
   const signIn = s.candidate.signIn === undefined ? null : { command: s.candidate.signIn.command, args: [...s.candidate.signIn.args] };
   s.o.bus.emit({ type: 'login.lapsed', candidate: s.candidate.id, model: calledOf(s.candidate), signIn, alternative: next === undefined ? null : { id: next.id, model: calledOf(next) }, ...(key === undefined ? {} : { key: { name: key.name, word: key.words[0] ?? key.vendor } }) });
   return err(key === undefined ? `${calledOf(s.candidate)} is not signed in (${first})` : `${key.name} was refused (${first})`);

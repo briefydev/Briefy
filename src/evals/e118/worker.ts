@@ -70,7 +70,7 @@ const selectedRoute = async (b: Booted, selected: Settings): Promise<void> => {
   if (b.chatDrive === undefined || b.assign === null) throw new Error('E118 needs the existing browse worker continuation; no worker pool is available');
   await b.front.chooseRole('worker', selected.worker);
   await assignedWorker(b.assign, selected.worker);
-  const adapter = adaptersFor(b.auth, { ownCalls: true, planInstalled: planInstallation.binary() !== null }).find((candidate) => candidate.capability.id === splitIdentity(selected.worker).adapter);
+  const adapter = adaptersFor(b.auth, { planInstalled: planInstallation.binary() !== null }).find((candidate) => candidate.capability.id === splitIdentity(selected.worker).adapter);
   const refused = adapter === undefined ? 'the selected adapter is unavailable' : filmRefusal(adapter.capability);
   if (refused !== null) throw new Error(`E118 cannot use ${selected.worker}: ${refused}`);
 };
@@ -104,7 +104,7 @@ export const e118WorkerUp = async (): Promise<{ readonly b: Booted; readonly clo
     await refreshDiscovered({ auth, bus: createBus(), file: catalogPath(), log: (line) => process.stderr.write(`${line}\n`) });
     cwd = await fixtureRepo({ 'README.md': '# Browser timing fixture\n' }, 'fixture');
     database = await mkdtemp(join(tmpdir(), 'e118-worker-'));
-    const boot: Omit<BootOptions, 'cwd'> = { db: join(database, 'store.sqlite'), auth, workers: 'cold', preferred: selected.front, nativeCodex: selected.nativeCodex, ownCalls: 'on', supervisor: [], suggest: 'off' };
+    const boot: Omit<BootOptions, 'cwd'> = { db: join(database, 'store.sqlite'), auth, workers: 'cold', preferred: selected.front, nativeCodex: selected.nativeCodex, suggest: 'off' };
     const opened = await bootShared({ cwd, ...boot });
     if (!opened.ok) throw new Error(opened.error);
     shared = opened.value;

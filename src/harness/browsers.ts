@@ -6,7 +6,6 @@ import { replayFor } from '../browser/replay.js';
 import { sitesFor } from '../browser/sites.js';
 import { workflowsOn } from '../browser/workflows.js';
 import { log } from '../core/log.js';
-import { ownCallsInWorkers } from '../core/config.js';
 import { paths } from '../core/paths.js';
 import type { Profile } from '../core/profile.js';
 import type { SpawnOptions, WorkerRef } from '../workers/adapter.js';
@@ -31,7 +30,7 @@ const BROWSE_WORKER = 'browser';
 const unchecked = (why: string): readonly Check[] => [{ name: 'browser/device', ok: false, evidence: why }];
 
 const checkedInWorker = async (access: BrowserAccess, work: () => Promise<readonly Check[]>, drive: Result<DriveTurn, string> = err('this task has no worker turn for browser/device checking')): Promise<readonly Check[]> => {
-  if (access.gate()?.ownCalls?.() !== true) return work();
+  if (access.gate() === null) return work();
   if (!drive.ok) return unchecked(`${drive.error}; no drive ran`);
   const worker = access.worker?.() ?? null;
   if (worker === null) return unchecked('this worker cannot receive drive continuations; no drive ran');
@@ -54,8 +53,8 @@ const browseTurn = (o: BrowseEnv, p: Progress, on: TurnChannels): Result<DriveTu
 export const browseOnTask = (o: BrowseEnv, p: Progress, on: TurnChannels): (() => Promise<readonly Check[]>) =>
   async () => await o.browse?.({ taskId: p.taskId, port: p.lease.port, brief: p.line, cwd: p.lease.worktree.path, mode: p.mode, drive: browseTurn(o, p, on) }) ?? [];
 
-/** **Whether a task's checks would look at anything**, by each check's own first test (2026-11-17). With own calls on,
- *  the default since 2026-11-16, a look runs in the worker's own session (`checkedInWorker`), and one that could not
+/** **Whether a task's checks would look at anything**, by each check's own first test (2026-11-17). A look runs in the
+ *  worker's own session (`checkedInWorker`), and one that could not
  *  start there was a failed check: every full-auto build on a worker that takes no drive turn ended "browser/device
  *  failed — the same check refused it twice", for a look it never needed (#272's near run: dispute, restart). */
 const looksAt = (p: { readonly mode: string; readonly cwd: string; readonly brief: string }): boolean =>
@@ -79,16 +78,12 @@ export const browseChecksOn = (browsers: Browsers, channelsFor: (ref: WorkerRef)
   };
 };
 
-/** The daemon's model doors, dial, memories, site modules, workflows and ledger. */
-const seedOn = (d: Pick<WorkerDeps, 'store' | 'repo' | 'once' | 'zoom' | 'rungs' | 'curator' | 'config'>, profile: () => Profile): GoalSeed => ({
+/** The daemon's dial, memories, site modules, workflows and ledger: the model doors are each task's worker's. */
+const seedOn = (d: Pick<WorkerDeps, 'store' | 'repo' | 'curator'>, profile: () => Profile): GoalSeed => ({
   ...storeSeed(d.store, d.repo, Date.now()),
   ...learnSeed(d.curator),
   sites: sitesFor({ curator: d.curator }),
   workflows: workflowsOn({ store: d.store, curator: d.curator }),
-  once: d.once,
-  zoom: d.zoom ?? null,
-  cheap: (prompt, tokens, ms) => (d.rungs()[0]?.ask ?? d.once)(prompt, tokens, ms),
-  ownCalls: () => ownCallsInWorkers(d.config(), d.repo),
   profile,
   log,
 });
@@ -97,7 +92,7 @@ const seedOn = (d: Pick<WorkerDeps, 'store' | 'repo' | 'once' | 'zoom' | 'rungs'
 const pageless = (effort: Effort, task: { readonly brief: string; readonly mode: string }): boolean =>
   effort === 'low' && task.mode === 'implement' && !needsBrowser(task.brief);
 
-export const browsersOn = (d: Pick<WorkerDeps, 'store' | 'repo' | 'bus' | 'once' | 'rungs' | 'curator' | 'effort' | 'config'>, profile: () => Profile): Browsers =>
+export const browsersOn = (d: Pick<WorkerDeps, 'store' | 'repo' | 'bus' | 'curator' | 'effort'>, profile: () => Profile): Browsers =>
   createBrowsers({
     bus: d.bus,
     holds: (task) => !pageless(d.effort(), task),

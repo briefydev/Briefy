@@ -130,7 +130,7 @@ const roleRow = z.object({ role: z.string(), model: z.string(), by: z.string(), 
 /** Your own API key as every surface says it (task row 109, `providers/keys.ts`): its name, whether it is on, and where it comes
  *  from — your shell or Briefy's sealed store. Never the key, nor any part of it. */
 const keyRow = z.object({ vendor: z.string(), name: z.string(), state: z.enum(['none', 'on', 'off']), source: z.enum(['', 'env', 'sealed']), /** On, and refused by its vendor at the last ask of its model list: the picker offers a new paste. Absent from an older daemon. */ refused: z.boolean().optional(), perk: z.string().optional(), /** What Briefy billed it since the 1st of this month (task row 125). */ spentUsd: z.number().optional() });
-export const frontListResult = z.object({ notice: z.string().optional(), chosen: z.boolean(), fronts: z.array(frontOption), roles: z.array(roleRow).default([]), nativeUsage: nativeUsageSchema.nullable().optional(), /** Each key, for the picker's own rows (task row 109): a vendor with none offers one. Absent from an older daemon. */ keys: z.array(keyRow).optional(), /** Whether a task filed here now has a worker to run on, with own calls on: what the new-task box reads to know Briefy can take one (`ui/capsule.ts briefyReady`). Absent with own calls off, with no pool, and from an older daemon. */ tasks: z.boolean().optional(), /** Each agent's name, mark and what pays for it (task row 125): what the sidebar says under it. */ workers: z.array(z.object({ id: z.string(), name: z.string(), mark: z.string(), paid: z.string() })).optional() });
+export const frontListResult = z.object({ notice: z.string().optional(), chosen: z.boolean(), fronts: z.array(frontOption), roles: z.array(roleRow).default([]), nativeUsage: nativeUsageSchema.nullable().optional(), /** Each key, for the picker's own rows (task row 109): a vendor with none offers one. Absent from an older daemon. */ keys: z.array(keyRow).optional(), /** Whether a task filed here now has a worker to run on: what the new-task box reads to know Briefy can take one (`ui/capsule.ts briefyReady`). Absent with no pool, and from an older daemon. */ tasks: z.boolean().optional(), /** Each agent's name, mark and what pays for it (task row 125): what the sidebar says under it. */ workers: z.array(z.object({ id: z.string(), name: z.string(), mark: z.string(), paid: z.string() })).optional() });
 export const roleParams = z.object({ role: z.string().min(1), id: z.string().default('') });
 export type FrontListResult = z.infer<typeof frontListResult>;
 /** `task.switch` (row 50): the adapter, and — each absent for unchanged — the model, the effort ('' is the dial's again)
@@ -287,7 +287,6 @@ export const boardSince = z.object({ rows: boardResult, ids: z.array(z.string())
 export const grantsResult = z.array(z.object({ id: z.number(), tool: z.string(), target: z.string(), state: z.string(), used: z.number() }));
 export const grantParams = z.object({ id: z.number().int().positive() });
 
-export const planParams = z.object({ line: z.string().min(1) });
 /** `goal.recheck`: the goal whose own checks run again — whether it is one, and failed, the runner says (`goal-stack.ts`). */
 export const goalParams = z.object({ goalId: z.string().min(1) });
 export const goalStatusResult = z.object({ id: z.string(), state: z.string(), text: z.string(), branch: z.string(), card: pendingQuestion.nullable() }).nullable();
@@ -393,14 +392,11 @@ export const settingsView = z.object({
   /** The `/tests` word (task row 60); a daemon that predates it says nothing, which reads as the default. */
   tests: z.string().default('off'),
   /** The `/suggest` word (task row 96); a daemon that predates it says nothing, which reads as the default. */
-  suggest: z.string().default('sure'),
+  suggest: z.string().default('on'),
   /** Whether Briefy reviews every pull request opened in this folder (`/review prs on`). */
   prReviews: z.boolean(),
   /** This folder's `/github` word, or `ask` where none is kept: the one-time card asks before the first push. */
   publishing: z.string().default('ask'),
-  /** Briefy's own calls in workers, for this folder (`config.ts ownCallsInWorkers`, `/own-calls`); a daemon that
-   *  predates it says nothing, which reads as off. */
-  ownCallsInWorkers: z.boolean().default(false),
   /** Integrated plan chat, off unless enabled or retained from a saved plan chat choice. */
   planChat: z.boolean().default(false),
   /** The one answer to the fast-mode card: '' while never asked, `yes`, `no`. */

@@ -266,17 +266,6 @@ describe('a call in hand', () => {
     expect(progress.map((e) => (e.type === 'tool.progress' ? [e.callId, e.text] : []))).toEqual([['m9', 'planning the next steps']]);
   });
 
-  it('says a record-only call as a record on both its events, and any other call as it is', async () => {
-    const bus = createBus();
-    const seen: Stamped[] = [];
-    bus.subscribe((e) => { if (e.type === 'tool.called' || e.type === 'tool.result') seen.push(e); });
-    const record = defineTool({ name: 'keep', description: '', schema: z.object({}), permission: 'read', cost: 'free', recordOnly: true, handler: () => Promise.resolve(toolOk('kept')) });
-    const d = createDispatcher({ registry: createRegistry([record, on('read')]), bus, permits: askingPermits, context: () => ({ ...toolCtx(), bus, turnId: 't1' }) });
-    await d.call('m1', 'keep', {});
-    await d.call('m2', 't-read', {});
-    expect(seen.map((e) => [e.type, 'record' in e ? e.record : undefined])).toEqual([['tool.called', true], ['tool.result', true], ['tool.called', undefined], ['tool.result', undefined]]);
-  });
-
   // …and a command it runs (the chat's `git init` is `/init`, 2026-12-04): every card the command raises names the call.
   it('runs a command with its own id, so a card the command raises names the call it holds up', async () => {
     const said: unknown[] = [];

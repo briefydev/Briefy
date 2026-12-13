@@ -48,7 +48,6 @@ import { filePlanTasks } from './goal-planning.js';
 import * as choices from './choices.js';
 import { createReview } from './review.js';
 import { backToGoal, resumeOn } from './goal-waits.js';
-import * as recheck from './recheck.js';
 import { ASKED_AGAIN } from '../memory/short-jobs.js';
 import type { StartTask } from '../tools/types.js';
 import { EMPTY_USAGE } from '../providers/types.js';
@@ -1378,7 +1377,9 @@ describe('work a restart interrupted', () => {
 
   // #2600 (g194, 2026-10-28 17:41): the re-check of fix #2593 against #2568's review was cut by a restart, and the boot read
   // #2592, the review on record from before the fix, as the answer: nothing asked it again.
-  it('asks a fix’s re-check a restart cut again at the next boot, at the fix’s commit, and once across another restart', async () => {
+  // Wave 7: no model reads a fix again. The re-check a restart cut ends the fix's round at the next boot: the task takes the
+  // fix, and what stood is a note — once, across another restart too.
+  it('ends a fix’s re-check a restart cut at the next boot, taking the fix, and once across another restart', async () => {
     vi.spyOn(THIS_FENCE, 'table').mockResolvedValue(ok([]));
     keepChoices();
     const cwd = await tempRepo();
@@ -1391,12 +1392,6 @@ describe('work a restart interrupted', () => {
     };
     const [older, fixCommit] = [commit('task'), commit('fix')];
     gitIn(cwd, ['checkout', '-q', 'main']);
-    const checked = vi.spyOn(recheck, 'recheckFix').mockImplementation((_repo, w) => {
-      const head = w.job?.inputState?.head ?? '';
-      if (w.of.branch === null) throw new Error('missing root branch');
-      gitIn(cwd, ['update-ref', `refs/heads/${w.of.branch}`, head]);
-      return Promise.resolve({ found: [], by: 'review-cli:model-b', why: '', head, rootHead: head });
-    });
     const boot = (): Promise<Booted> => mustBoot({ cwd, db, adapters: [], auth: NO_AUTH, preferred: null, workers: 'cold', tests: 'off' });
     const first = await boot();
     let target = '', fix = '', job = '';
@@ -1408,15 +1403,17 @@ describe('work a restart interrupted', () => {
     } finally { await first.stop(); }
 
     const second = await boot();
+    let noted: string | null = null;
     try {
       expect(await until(() => rowOf(second.store, target).review?.upTo === fixCommit, 10_000)).toBe(true);
-      expect(checked.mock.calls.map(([, w]) => [w.fix.id, w.of.id, w.job?.inputState?.head])).toEqual([[fix, target, fixCommit]]);
+      expect([gitIn(cwd, ['rev-parse', 'task']), rowOf(second.store, target).review?.blocking]).toEqual([fixCommit, 0]);
       expect(await until(() => rowOf(second.store, job).summary === ASKED_AGAIN, 10_000)).toBe(true);
+      noted = rowOf(second.store, target).reviewFindings;
     } finally { await second.stop(); }
 
     const third = await boot();
     try {
-      expect([checked.mock.calls.length, rowOf(third.store, job).summary]).toEqual([1, ASKED_AGAIN]);
+      expect([rowOf(third.store, target).reviewFindings, rowOf(third.store, job).summary]).toEqual([noted, ASKED_AGAIN]);
     } finally { await third.stop(); }
   });
 

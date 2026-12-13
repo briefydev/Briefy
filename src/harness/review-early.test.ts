@@ -5,7 +5,7 @@ import { createEarlyReview } from './review-early.js';
 
 // The owner, 2026-12-04: "Dont leave any loophole". An early quick review is used only where it asked the very question
 // the task's end asks and was answered; every other early ask is stopped, its reviewer job too.
-const input = (diff: string): CallInput => ({ line: 'review it', diff, wrote: 'cli:model-a', rungs: [] });
+const input = (diff: string): CallInput => ({ line: 'review it', diff, wrote: 'cli:model-a' });
 const FOUND: Called = { findings: [], by: 'cli:model-b' };
 const harness = (answers: readonly Result<Called, string>[]) => {
   const asked: string[] = [], kill = vi.fn<(reviewerId: string, door: string) => unknown>();

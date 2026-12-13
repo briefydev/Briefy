@@ -140,15 +140,13 @@ const heardIn = (turn: Turn, cwd: string, m: SDKMessage): void => {
 };
 
 /** What the harness registers: `heard` beside its own stream reader, `stop` as its Stop hook. */
-/** `beforeEnd`: the same settling, for a turn the harness ends itself (`record-end.ts`): the CLI runs no Stop hook
- *  after a hook ended its turn (measured on CLI 2.1.335, 2026-12-03). */
 /** **How long the CLI waits on a hook that may run the tests**, in seconds: past the run's own limit, so the run stops
  *  first and says so, never the CLI's wait (the review of #592). */
 const MS_A_SECOND = 1000;
 const MARGIN_S = 60;
 export const CHECKED_WAIT_S = Math.ceil(RAW.toolTimeoutMs / MS_A_SECOND) + MARGIN_S;
 
-export type DoneChecked = { readonly heard: (m: SDKMessage) => void; readonly stop: HookCallback; readonly beforeEnd: () => Promise<string | null>; readonly began: () => void };
+export type DoneChecked = { readonly heard: (m: SDKMessage) => void; readonly stop: HookCallback; readonly began: () => void };
 
 export const doneChecked = (own: OwnDoor, cwd: string, checking: Checking = CHECKING): DoneChecked => {
   const turn: Turn = { pending: new Map(), steps: [], sentBack: false };
@@ -159,7 +157,6 @@ export const doneChecked = (own: OwnDoor, cwd: string, checking: Checking = CHEC
       const reason = await settled(own, checking, turn, input.cwd);
       return reason === null || input.stop_hook_active ? {} : { decision: 'block', reason };
     },
-    beforeEnd: () => settled(own, checking, turn, cwd),
     // A new turn: nothing changed yet, nothing sent back (`claude-own.ts Harness.began`).
     began: () => { turn.pending.clear(); turn.steps = []; turn.sentBack = false; },
   };

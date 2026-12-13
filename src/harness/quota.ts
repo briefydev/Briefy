@@ -52,7 +52,7 @@ const resetIn = (error: string, now: number): number | null => {
 /** A vendor's words that its window is shut, with the reset they name (`null` when they name none); `null` for any
  *  other error. The one reading `refused` holds an adapter on, also read where no adapter is held: the goal planner,
  *  whose turn runs on the same login (`goal-planning.ts settle`). */
-export const windowShut = (error: string, now = Date.now()): { readonly resetsAt: number | null } | null =>
+const windowShut = (error: string, now = Date.now()): { readonly resetsAt: number | null } | null =>
   modelCapacity(error) || (!REFUSAL.test(error) && !shutWords(error)) ? null : { resetsAt: resetIn(error, now) };
 
 /** Keep the same call and route across a temporary usage refusal, before it can become a task outcome. */

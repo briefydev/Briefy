@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { taskRows, type TaskRow } from '../memory/store.js';
 import { freshStore } from './fixture.js';
-import { MIN_SAMPLE, sizeLimitLine, sizesByRoute, sizesText } from './size-reliability.js';
+import { MIN_SAMPLE, sizesByRoute, sizesText } from './size-reliability.js';
 
 const MINUTE = 60_000;
 
@@ -48,15 +48,6 @@ describe('reliability by task length, per route', () => {
     const text = sizesText(rows, '/r').split('\n');
     expect(text[1]).toBe('  codex: <15m 5/5 100% · 15m-1h 3/5 60% · 1-4h — · >=4h 0/1 0% — holds it up to <15m');
     expect(text[2]).toBe('  raw-openai: <15m 1/1 100% · 15m-1h — · 1-4h — · >=4h — — holds the target at no length yet');
-  });
-
-  it('tells the planner where a route falls below the target, and nothing while none measurably does', () => {
-    const rows = rowsOf([
-      ...codexRows(),
-      { adapter: 'raw-openai', state: 'failed', minutes: 30 },
-    ]);
-    expect(sizeLimitLine(rows, '/r')).toBe('On this repo, codex finished 3 of 5 tasks at 15m-1h, and 80% or more up to <15m. Keep each task shorter than the length where its route falls below 80%: split longer work into ordered tasks that each leave the repo passing its checks.');
-    expect(sizeLimitLine(rowsOf([{ adapter: 'codex', state: 'failed', minutes: 30 }]), '/r')).toBe('');
   });
 
   it('says so when nothing has ended', () => {

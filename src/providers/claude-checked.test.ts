@@ -77,22 +77,21 @@ describe('doneChecked', () => {
     expect(h.said[0]).toContain('tests: failed (npm run -s test)');
   });
 
-  // A turn the harness ends on its bookkeeping hears no Stop (CLI 2.1.335): the same settling, once a turn.
-  it('settles before a turn the harness ends: one failure goes back, a second is drawn only, a new turn may send again', async () => {
+  // A turn stopped by Esc may end unheard (the review of #592): a new turn starts with nothing to test, and may send a
+  // failure back once again.
+  it('starts each turn over: a new turn may send a failure back again, and one with no edit of its own runs nothing', async () => {
     const { door } = heardDoor();
-    const checking = faked([{ ok: false, output: 'expected 1, got 2' }, { ok: false, output: 'still red' }, { ok: false, output: 'red again' }]);
+    const checking = faked([{ ok: false, output: 'expected 1, got 2' }, { ok: false, output: 'red again' }]);
     const checked = doneChecked(door, '/repo', checking);
+    const timed = { signal: AbortSignal.timeout(1000) };
     editedIn(checked.heard, 'x1');
-    expect(await checked.beforeEnd()).toContain('expected 1, got 2');
+    expect(JSON.stringify(await checked.stop(FIRST, undefined, timed))).toContain('expected 1, got 2');
+    checked.began();
     editedIn(checked.heard, 'x2');
-    expect(await checked.beforeEnd()).toBeNull();
-    checked.began();
+    expect(JSON.stringify(await checked.stop(FIRST, undefined, timed))).toContain('red again');
     editedIn(checked.heard, 'x3');
-    expect(await checked.beforeEnd()).toContain('red again');
-    // A turn stopped by Esc leaves its edits behind; the next turn starts with none to test.
-    editedIn(checked.heard, 'x4');
     checked.began();
-    expect([await checked.beforeEnd(), checking.runs]).toEqual([null, ['npm run -s test', 'npm run -s test', 'npm run -s test']]);
+    expect([await checked.stop(FIRST, undefined, timed), checking.runs]).toEqual([{}, ['npm run -s test', 'npm run -s test']]);
   });
 
   it('ends a passing turn with one shell row and its fact', async () => {
@@ -123,14 +122,14 @@ describe('doneChecked', () => {
     expect(h.seen).toEqual([]);
   });
 
-  // Only PreToolUse reached the installed CLI until 2026-12-03: the after-call hooks (the bookkeeping's end, an edit's
-  // measures) and this Stop never ran on it.
-  it('is the harness’s Stop hook, forwarded with its after-call hooks to the installed CLI under their own ids', () => {
+  // Only PreToolUse reached the installed CLI until 2026-12-03: the after-call hook (an edit's measures) and this Stop
+  // never ran on it.
+  it('is the harness’s Stop hook, forwarded with its after-call hook to the installed CLI under their own ids', () => {
     const { door } = heardDoor();
     const { options } = wholeHarness(door, '', '/repo');
     expect(options.hooks?.Stop?.[0]?.hooks).toHaveLength(1);
     const ids = (event: string, o: Parameters<typeof claudeControls>[0]): readonly string[] => Object.keys(claudeControls(o).hooks?.[event]?.[0]?.callbacks ?? {});
-    expect([ids('Stop', options), ids('PostToolUse', options)]).toEqual([['Stop-0-0'], ['PostToolUse-0-0', 'PostToolUse-0-1']]);
+    expect([ids('Stop', options), ids('PostToolUse', options)]).toEqual([['Stop-0-0'], ['PostToolUse-0-0']]);
     expect([ids('Stop', {}), ids('PostToolUse', {})]).toEqual([[], []]);
   });
 });

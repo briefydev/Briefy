@@ -67,7 +67,7 @@ type Stand = {
  *  whole wire's word across the outage. */
 const stand = async (): Promise<Stand> => {
   const folder = await tempRepo(join(await mkdtemp(join(tmpdir(), 'e112-')), 'repo'));
-  const stood = await standUp(folder, { workers: 'cold', adapters: [askingAdapter([PUSH], [])], supervisor: [], auth: NO_AUTH });
+  const stood = await standUp(folder, { workers: 'cold', adapters: [askingAdapter([PUSH], [])], auth: NO_AUTH });
   await stood.repos.all()[0]?.tasks.setReviewMode('off');
   let socket: Listening = await listen(stood, 'b112-');
   const heard: Stamped[] = [];

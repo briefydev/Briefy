@@ -103,8 +103,8 @@ export const loginMasksReady = async (plan: Parameters<typeof useOpenaiToken>[0]
  *  yours is needed for it. */
 const onYourKey = (auth: AuthStatus): WorkerAdapter[] => (keysOf(auth).messagesKey === null ? [] : [claudeCodeKeyAdapter]);
 
-/** The on path needs an installed CLI, whose login it owns; the off path retains its existing auth decision. */
-export const adaptersFor = (auth: AuthStatus, cli: { readonly ownCalls?: boolean; readonly planInstalled?: boolean } = {}): WorkerAdapter[] => [...((cli.ownCalls === true ? cli.planInstalled === true : auth.sessionLogin) ? [claudeCodeAdapter] : []), ...onYourKey(auth), ...(keysOf(auth).codexLogin ? [codexAdapterFor(auth.codexModel)] : []), ...rawAdapters(auth), ...(auth.nativeCodex !== undefined ? [codexNativeAdapterFor(null)] : [])];
+/** The plan's worker needs an installed CLI, whose login it owns. */
+export const adaptersFor = (auth: AuthStatus, cli: { readonly planInstalled?: boolean } = {}): WorkerAdapter[] => [...(cli.planInstalled === true ? [claudeCodeAdapter] : []), ...onYourKey(auth), ...(keysOf(auth).codexLogin ? [codexAdapterFor(auth.codexModel)] : []), ...rawAdapters(auth), ...(auth.nativeCodex !== undefined ? [codexNativeAdapterFor(null)] : [])];
 
 /** The CLIs Briefy opens only as your own, in a room (rooms P3, task row 19): offered to the pool and the rooms alone —
  *  never to the quota, the roles or a task. Each is checked when a room opens (`RoomDoor.ready`), so a CLI you have not

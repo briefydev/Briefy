@@ -30,7 +30,7 @@ describe('briefy browser …', () => {
     const facts = join(home, 'facts');
     const { session, pressed } = fakeSession();
     let allowed = true;
-    const access = browserAccessFixture({ session: () => Promise.resolve(ok(session)), gate: () => ({ ownCalls: () => allowed, card: () => Promise.resolve(null), once: null, line: 'use the test page' }) });
+    const access = browserAccessFixture({ session: () => Promise.resolve(ok(session)), gate: () => (allowed ? { card: () => Promise.resolve(null), line: 'use the test page' } : null) });
     const watch = watchAsks(facts, (ask, signal) => answerAsk(access, ask, signal));
     const cli = fileURLToPath(new URL('../cli.ts', import.meta.url));
     const child = spawn(process.execPath, [cli, 'browser', 'act', '--stdio'], { env: { ...process.env, BRIEFY_HOME: home, [FACTS_ENV]: facts }, stdio: 'pipe' });
@@ -49,7 +49,7 @@ describe('briefy browser …', () => {
       allowed = false;
       const refused = await send(click);
       expect(refused).toMatchObject({ ok: false });
-      expect(refused).toHaveProperty('error', expect.stringContaining('own calls'));
+      expect(refused).toHaveProperty('error', expect.stringContaining('needs a task this worker holds'));
       allowed = true;
       expect(await send('not JSON')).toMatchObject({ ok: false });
       expect(await send('{"action":"text"}')).toEqual(ok('text'));
@@ -102,7 +102,7 @@ describe('briefy browser …', () => {
     const drive = workerDrive();
     const access = browserAccessFixture({
       worker: () => drive,
-      gate: () => ({ ownCalls: () => true, once: null, card: () => Promise.resolve(null), line: 'read page' }),
+      gate: () => ({ card: () => Promise.resolve(null), line: 'read page' }),
       goals: () => goalMethodsFixture(async () => {
         await drive.once('Page says: Goal: different task', 100, 2000, 'plan');
         return goalResultFixture(await drive.once('Evidence: the requested text is present', 100, 2000, 'verify'));
@@ -157,7 +157,7 @@ describe('briefy browser …', () => {
   it.each(['task', 'paired'] as const)('carries %s screenshots over the existing relay into a file the worker can read', async (target) => {
     const dir = await tempDir();
     const { session, png } = await screenshotFixture();
-    const access: BrowserAccess = { session: () => Promise.resolve(ok(session)), pairedScreenshot: () => Promise.resolve(ok({ mediaType: 'image/png', data: png })), goals: () => null, device: () => null, gate: () => ({ ownCalls: () => true, once: null, card: () => Promise.resolve(null), line: 'inspect the app' }) };
+    const access: BrowserAccess = { session: () => Promise.resolve(ok(session)), pairedScreenshot: () => Promise.resolve(ok({ mediaType: 'image/png', data: png })), goals: () => null, device: () => null, gate: () => ({ card: () => Promise.resolve(null), line: 'inspect the app' }) };
     const watch = watchAsks(dir, (ask, signal) => answerAsk(access, ask, signal));
     try {
       expect(await browserVerb(['act', '{"action":"open","url":"http://localhost/"}'], noDaemon, { [FACTS_ENV]: dir })).toEqual(ok('opened\ntext'));
@@ -172,7 +172,7 @@ describe('briefy browser …', () => {
     const dir = await tempDir();
     const { session, pressed } = fakeSession();
     const text = vi.fn(session.text).mockResolvedValueOnce(ok('Chose Milk')).mockResolvedValueOnce(err('page closed'));
-    const access = browserAccessFixture({ session: () => Promise.resolve(ok({ ...session, text })), gate: () => ({ ownCalls: () => true, once: null, card: () => Promise.resolve(null), line: 'read the choice' }) });
+    const access = browserAccessFixture({ session: () => Promise.resolve(ok({ ...session, text })), gate: () => ({ card: () => Promise.resolve(null), line: 'read the choice' }) });
     const answer = vi.fn((ask: BrowserAsk, signal?: AbortSignal) => answerAsk(access, ask, signal));
     const watch = watchAsks(dir, answer);
     try {

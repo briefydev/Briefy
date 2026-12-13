@@ -16,6 +16,7 @@ import { requireCompletedGoalParts } from '../memory/goal-parts-completion.js';
 import { goalRequirements, taskGoalRequirements } from '../memory/goal-requirements.js';
 import { dispatchRequest } from './task-completion.js';
 import { createGoalPlanning } from './goal-planning.js';
+import * as worktree from '../workers/worktree.js';
 import { clearStoppedTask, requestTaskStop } from './task-stop.js';
 import { completionRequest, latestCompletion, requiredTask } from '../memory/task-completion.js';
 
@@ -32,7 +33,7 @@ const fixture = (store = freshStore()) => {
   const id = made.value;
   expect(store.updateGoal(id, { state: 'awaiting', repo: '/accepted-parts', plan: JSON.stringify(PLAN) }).ok).toBe(true);
   const expected = goalApprovalBasis(store, goal(store, id));
-  const o = { store, bus, pin, approval: { expected, accepted: PLAN, report: '' } };
+  const o = { store, bus, pin, approval: { expected, accepted: PLAN } };
   return { store, bus, pin, seen, id, o };
 };
 const approve = (f: ReturnType<typeof fixture>): readonly string[] => {
@@ -341,20 +342,18 @@ describe('immutable accepted goal parts', () => {
     } finally { f.store.close(); }
   });
 
-  it.each([false, true])('leaves a resumed source and its goal untouched after the continuation planner returns (carrier=%s)', async (carrier) => {
+  it.each([false, true])('leaves a resumed source and its goal untouched after its rest was read to hand on (carrier=%s)', async (carrier) => {
     const f = fixture();
     let release = (): void => undefined, entered = (): void => undefined;
     const held = new Promise<void>((resolve) => { release = resolve; });
     const asked = new Promise<void>((resolve) => { entered = resolve; });
+    // Its rest reads its diff before it is filed: the source is resumed meanwhile.
+    const diff = vi.spyOn(worktree, 'gitIn').mockImplementation(async () => { entered(); await held; return err(new Error('no diff')); });
     try {
       const id = approve(f)[0] ?? '';
-      expect(f.store.updateTask(id, { state: 'failed', summary: 'handed on near its task cap', ...(carrier ? { brief: 'Work left\nCarries on task #999, stopped at its cap' } : {}) }).ok).toBe(true);
+      expect(f.store.updateTask(id, { state: 'failed', summary: 'handed on near its task cap', branch: 'feat/capped', base: 'goal-base', worktree: '/capped', ...(carrier ? { brief: 'Work left\nCarries on task #999, stopped at its cap' } : {}) }).ok).toBe(true);
       const rowsOf = () => { const rows = f.store.goalTasks(f.id); if (!rows.ok) throw rows.error; return rows.value; };
-      const planning = createGoalPlanning({ ...f, repo: '', start: vi.fn(),
-        planner: async () => { entered(); await held; return err('planner unavailable'); },
-        rowOf: () => goal(f.store, f.id), rowsOf, stateOf: (row) => row.state,
-        card: () => Promise.resolve(null), approve: () => Promise.resolve(), advance: vi.fn(),
-      });
+      const planning = createGoalPlanning({ ...f, repo: '', start: vi.fn(), rowOf: () => goal(f.store, f.id), rowsOf, stateOf: (row) => row.state, advance: vi.fn() });
       const before = goal(f.store, f.id), pending = planning.handOn(before);
       await asked;
       expect(f.store.updateTask(id, { state: 'queued', summary: 'resumed by owner' }).ok).toBe(true);
@@ -364,7 +363,7 @@ describe('immutable accepted goal parts', () => {
       expect(rowsOf()).toHaveLength(PLAN.tasks.length);
       expect(requireGoalParts(f.store, goal(f.store, f.id))).toHaveLength(1);
       expect(f.seen.filter((type) => type === 'goal.waiting' || type === 'goal.parts-recorded')).toEqual([]);
-    } finally { release(); f.store.close(); }
+    } finally { release(); diff.mockRestore(); f.store.close(); }
   });
 
   it('keeps an addition made under owner pause waiting for the resume, and binds a later addition to its actual intake', () => {

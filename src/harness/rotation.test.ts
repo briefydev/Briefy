@@ -1,19 +1,19 @@
 import { expectNoTaskFailures, standInLeg } from './retry-fixture.js';
-// A context at its ceiling hands over (g22, `rotation.ts`): the checkpoint saved before the next worker exists, that
-// worker told the whole of it and none of the old transcript, one rotation however many alerts, a failed save that
-// starts nothing, and a worker taken over that never acts again.
+// A poisoned trajectory hands over (g22, `rotation.ts`), as a switch does: the checkpoint saved before the next worker
+// exists, that worker told the whole of it and none of the old transcript, one rotation however many alerts, a failed
+// save that starts nothing, and a worker taken over that never acts again. A full context hands nothing over: the CLI
+// compacts its own session.
 import { describe, expect, it, vi } from 'vitest';
 import { KILL } from '../core/budgets.js';
 import type { Stamped } from '../core/events.js';
 import { err } from '../core/result.js';
 import * as time from '../core/time.js';
-import { adapterOf, capabilityNamed, CROWDED, observe, reportEvent, rowOf, untilEvent, type WorkerEvent } from '../evals/kit.js';
+import { adapterOf, capabilityNamed, POISONED, observe, reportEvent, rowOf, untilEvent, type WorkerEvent } from '../evals/kit.js';
 import { unjailed } from '../workers/jail.js';
 import { emptyCheckpoint, type Checkpoint } from '../workers/report.js';
 import type { Booted } from './boot.js';
 import * as credit from './credit.js';
 import { bootHarness } from './fixture.js';
-import { ceilingOf } from './legs.js';
 import { answerRunner } from './model-fixture.js';
 import { sentBack, unusable } from './rotation.js';
 import { spentOf } from './spend.js';
@@ -55,11 +55,10 @@ const over = async (r: Awaited<ReturnType<typeof run>>, rotated: number, workers
   expect(r.seen.some((e) => e.type === ending)).toBe(true);
 };
 
-describe('a context at its ceiling', () => {
-  // Owner's store, 2026-10-30: #3396 (g228), ceiling at 12:04:31, raw capacity failure at 12:05:32;
-  // #3500 (g238), ceiling at 13:20:26, same failure at 13:20:31, both on the selected native model.
-  // The alert read "173361 context tokens, past the 155040 ceiling: hand over rather than grow".
-  it('retries capacity during the ceiling hand-over and pauses on the selected model and login', async () => {
+describe('a rotation on a poisoned trajectory', () => {
+  // Owner's store, 2026-10-30: #3396 (g228) and #3500 (g238) met a raw capacity failure in the hand-over's checkpoint
+  // ask, both on the selected native model.
+  it('retries capacity during the hand-over and pauses on the selected model and login', async () => {
     const h = bootHarness();
     const capacity = 'Selected model is at capacity. Please try a different model.';
     vi.spyOn(time, 'sleep').mockResolvedValue(undefined);
@@ -67,7 +66,7 @@ describe('a context at its ceiling', () => {
     vi.spyOn(workerAnswer, 'headForAnswer').mockReturnValue({ stop: () => Promise.resolve() });
     standInLeg('add auth');
     const send = vi.fn(async function* (): AsyncGenerator<WorkerEvent> {
-      yield await Promise.resolve(send.mock.calls.length === 1 ? CROWDED : { type: 'error', message: capacity } satisfies WorkerEvent);
+      yield await Promise.resolve(send.mock.calls.length === 1 ? POISONED : { type: 'error', message: capacity } satisfies WorkerEvent);
     });
     const lease = {
       worker: { id: 'builder', capability: capabilityNamed('codex-native', 'plan'), send, interrupt: () => Promise.resolve(), close: () => Promise.resolve() },
@@ -97,7 +96,7 @@ describe('a context at its ceiling', () => {
     const before = { done: ['read the routes'], decisions: ['use jose'], remaining: ['wire the middleware'] };
     const r = await run([
       [{ type: 'text', text: PROSE }, checkpoint(before)],
-      [CROWDED, checkpoint({ ...before, remaining: ['test the middleware'] })],
+      [POISONED, checkpoint({ ...before, remaining: ['test the middleware'] })],
     ]);
     await over(r, 1, 2, 'task.done');
     const next = r.given()[1]?.[0] ?? '';
@@ -107,8 +106,8 @@ describe('a context at its ceiling', () => {
 
   it('rotates once and starts one worker, however many alerts come in the leg and in the checkpoint ask', async () => {
     const r = await run([
-      [CROWDED, CROWDED, CROWDED, { type: 'text', text: PROSE }],
-      [CROWDED, CROWDED, checkpoint({ done: ['read the routes'], remaining: ['wire the middleware'] })],
+      [POISONED, POISONED, POISONED, { type: 'text', text: PROSE }],
+      [POISONED, POISONED, checkpoint({ done: ['read the routes'], remaining: ['wire the middleware'] })],
     ]);
     await over(r, 1, 2, 'task.done');
     // The leg and the checkpoint ask, and nothing more, on the worker the alerts came from.
@@ -117,7 +116,7 @@ describe('a context at its ceiling', () => {
 
   it('starts nothing on a checkpoint it could not save, says why, and goes on from that checkpoint at /resume', async () => {
     const restore: (() => void)[] = [];
-    const { b, seen, given } = await run([[CROWDED, checkpoint({ done: ['read the routes'], remaining: ['wire the middleware'] })]], (booted) => {
+    const { b, seen, given } = await run([[POISONED, checkpoint({ done: ['read the routes'], remaining: ['wire the middleware'] })]], (booted) => {
       const original = booted.store.updateTask.bind(booted.store);
       const spy = vi.spyOn(booted.store, 'updateTask').mockImplementation((id, patch) => ('checkpoint' in patch ? err(new Error('disk full')) : original(id, patch)));
       restore.push(() => { spy.mockRestore(); });
@@ -140,23 +139,23 @@ describe('a context at its ceiling', () => {
   });
 
   it('sends nothing to the next worker when the task is stopped as it takes over', async () => {
-    const r = await run([[CROWDED, checkpoint({ remaining: ['wire the middleware'] })]], (booted) => {
+    const r = await run([[POISONED, checkpoint({ remaining: ['wire the middleware'] })]], (booted) => {
       booted.bus.subscribe((e) => { if (e.type === 'worker.rotated') booted.tasks.kill(e.taskId); });
     });
     await over(r, 1, 1, 'task.failed');
     expect(r.seen.flatMap((e) => (e.type === 'task.failed' ? [e.message] : []))).toEqual([expect.stringContaining('killed by you')]);
   });
 
-  // The ask after each push is billed on the ledger, and its spend went to no budget: two pushes' asks let a task run on
+  // The ask after each alert is billed on the ledger, and its spend went to no budget: two alerts' asks let a task run on
   // past the budget its ledger already read. The legs spend little, so the rate that closes a task near its cap
   // (`watch.ts nearCap`) never fires, and only the second ask, counted, crosses the budget.
-  it('counts the checkpoint ask after each push in the task budget once, and the kill reads the ledger’s sum', async () => {
+  it('counts the checkpoint ask after each alert in the task budget once, and the kill reads the ledger’s sum', async () => {
     const little = 1_000;
     const spending = (input: number): WorkerEvent => ({ type: 'usage', usage: { input, output: 0, cacheRead: 0, cacheWrite: 0 }, contextTokens: 900, costUsd: 0, window: 1000, model: null });
     const r = await run([
-      [spending(little), { type: 'text', text: PROSE }],
+      [spending(little), POISONED],
       [spending(little), checkpoint({ remaining: ['wire the middleware'] })],
-      [spending(little), { type: 'text', text: PROSE }],
+      [spending(little), POISONED],
       [spending(KILL.maxTaskTokens - 3 * little + 1), checkpoint({ remaining: ['test the middleware'] })],
     ]);
     const rows = r.b.store.usage({ taskId: '1' });
@@ -167,8 +166,8 @@ describe('a context at its ceiling', () => {
     expect(r.seen.flatMap((e) => (e.type === 'task.failed' ? [e.message] : []))).toEqual([expect.stringContaining('over the task budget')]);
   });
 
-  it('takes a report sent back while the ceiling was pending to the next worker, never the same session', async () => {
-    const r = await run([[CROWDED, { type: 'text', text: PROSE }], [reportEvent('I added auth')]]);
+  it('takes a report sent back while the hand-over was pending to the next worker, never the same session', async () => {
+    const r = await run([[POISONED, { type: 'text', text: PROSE }], [reportEvent('I added auth')]]);
     await over(r, 1, 2, 'task.done');
     const [first] = rotations(r.seen);
     expect(first?.type === 'worker.rotated' && first.to !== first.from).toBe(true);
@@ -178,40 +177,6 @@ describe('a context at its ceiling', () => {
     expect(next).toContain('the verifier sent the last report back');
     expect(next).not.toContain(PROSE);
   });
-});
-
-// The push mid-leg and the decision at the checkpoint read one ceiling (`ceilingOf`, R7): SCRIPTED's 100k window
-// when the leg names none, the named one under the 200k cap otherwise.
-const WINDOWS = [
-  { named: null, ceiling: 60_000 },
-  { named: 1_000_000, ceiling: 200_000 },
-  { named: 150_000, ceiling: 90_000 },
-] as const;
-
-describe('the ceiling a leg is held to', () => {
-  it('is the named window’s share under 200k, and the fallback’s for a window that is null or no positive number', () => {
-    for (const { named, ceiling } of WINDOWS) expect(ceilingOf(named, 100_000)).toBe(ceiling);
-    for (const named of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) expect(ceilingOf(named, 100_000)).toBe(60_000);
-  });
-
-  for (const { named, ceiling } of WINDOWS) {
-    it(`agrees between the push and the checkpoint on either side of ${String(ceiling)}, on the first session and the fresh one (window ${String(named)})`, async () => {
-      const at = (contextTokens: number, window: number | null = named): WorkerEvent => ({ type: 'usage', usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextTokens, costUsd: 0, window, model: null });
-      const r = await run([
-        // At the ceiling, then a usage that names no window (a turn cut short): no push, and the worker's own
-        // checkpoint goes on in place — measured against the window named, never the fallback.
-        [at(ceiling), at(ceiling, null), checkpoint({ remaining: ['wire the middleware'] })],
-        // One past it: the push, and the ask's checkpoint rotates.
-        [at(ceiling + 1), at(ceiling + 1, null), { type: 'text', text: PROSE }],
-        [at(ceiling + 1), at(ceiling + 1, null), checkpoint({ remaining: ['test the middleware'] })],
-        // The fresh session at the ceiling: no push, and in place again.
-        [at(ceiling), at(ceiling, null), checkpoint({ remaining: ['ship it'] })],
-      ]);
-      await over(r, 1, 2, 'task.done');
-      expect(r.seen.filter((e) => e.type === 'task.alert' && e.kind === 'ceiling')).toHaveLength(1);
-      expect(r.given().map((s) => s.length)).toEqual([3, 2]);
-    });
-  }
 });
 
 describe('what a rotation goes on from', () => {
@@ -232,19 +197,5 @@ describe('what a rotation goes on from', () => {
       window: 1000,
     });
     expect(sentBack({ line: 'add auth to the api', prev: null }, { output: null, contextTokens: null, window: null }, 'again').cp).toMatchObject({ goal: 'add auth to the api', done: [], remaining: ['the verifier sent the last report back: again'] });
-  });
-});
-
-// #1517, 2026-10-23: 11 hand-overs in 55 min, each fresh worker full within 2–10 min, until the leg cap failed it — ~45
-// min and their tokens after it was plain the hand-over was not keeping the context small. Three hand-overs, each inside
-// KILL.quickRotationMs of the one before, pause the task with why; the checkpoint is saved, and /resume goes on from it.
-describe('hand-overs that come too fast', () => {
-  it('pauses the task at the third, saying why, with no fresh worker after it', async () => {
-    const legs = Array.from({ length: 4 }, (_, n) => [CROWDED, checkpoint({ done: [`part ${String(n)}`], remaining: ['the rest'] })]);
-    const r = await run(legs);
-    await r.b.stop();
-    expect(rotations(r.seen)).toHaveLength(KILL.quickRotations - 1);
-    expect(r.given()).toHaveLength(KILL.quickRotations);
-    expect(r.seen.flatMap((e) => (e.type === 'task.paused' ? [e.why] : []))).toEqual([expect.stringContaining('fresh workers in a row each filled their context')]);
   });
 });

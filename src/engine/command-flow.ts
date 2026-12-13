@@ -78,12 +78,9 @@ const picked = (s: Session, patch: Parameters<Session['patch']>[0]): boolean => 
   s.patch(patch);
   return true;
 };
-/** Why `/role supervisor` opens no picker. With own calls on, the default, there is none to choose for, and the old
- *  sentence named a command that is then refused (`role-command.ts`, 2026-11-28); with them off it follows Briefy's. */
-const noSupervisor = (s: Session): string =>
-  s.state().extra.settings?.ownCallsInWorkers === true
-    ? 'There is no supervisor here: workers and code rules do that work. /role worker and /role reviewer choose their models.'
-    : 'The supervisor follows Briefy’s model. Use /role supervisor <model> to set a separate model.';
+/** Why `/role supervisor` opens no picker: there is none to choose for, and the old sentence named a command that is
+ *  then refused (`role-command.ts`, 2026-11-28). */
+const NO_SUPERVISOR = 'There is no supervisor here: workers and code rules do that work. /role worker and /role reviewer choose their models.';
 const openModel = (s: Session, name: string): boolean => {
   if (name === '/models' || name === '/use') return picked(s, { picking: true, pick: -1, pickFor: 0 });
   const word = /^\/role\s+(\w+)$/u.exec(name)?.[1];
@@ -91,7 +88,7 @@ const openModel = (s: Session, name: string): boolean => {
   if (role === null) return false;
   const index = shownRoles(s.state().extra.settings?.tests).indexOf(role);
   if (index >= 0) return picked(s, { commandForm: null, picking: true, pick: -1, pickFor: index });
-  readText(s, 'Role unavailable', role === 'supervisor' ? noSupervisor(s) : 'The tester is off. Enable tests in /tests before choosing its model.');
+  readText(s, 'Role unavailable', role === 'supervisor' ? NO_SUPERVISOR : 'The tester is off. Enable tests in /tests before choosing its model.');
   return true;
 };
 const partialTask = (s: Session, name: string, changed: () => void): boolean => {

@@ -4,7 +4,7 @@ import { emptyEditor, type Editor } from './editor.js';
 import type { CommandChoice } from '../core/command-options.js';
 export type { CommandChoice } from '../core/command-options.js';
 
-export type ChoiceSource = 'task' | 'room' | 'queued' | 'ready' | 'repo' | 'cli' | 'model' | 'memory' | 'schedule' | 'ledger' | 'team' | 'site' | 'server' | 'vendor' | 'turn' | 'finding' | 'recording';
+export type ChoiceSource = 'task' | 'room' | 'queued' | 'ready' | 'repo' | 'cli' | 'model' | 'memory' | 'schedule' | 'team' | 'site' | 'server' | 'vendor' | 'turn' | 'finding' | 'recording';
 export type CommandField = {
   readonly key: string;
   readonly label: string;

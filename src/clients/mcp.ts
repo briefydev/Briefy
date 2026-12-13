@@ -114,10 +114,8 @@ const dispatchOf = (base: McpDeps): Dispatch => async (name, input, signal) => {
 };
 
 /** **Whether this server is Briefy's own tools** (`TOOLS`) rather than a turn's registry: any launch that is no turn's
- *  bridge — a person's own `briefy mcp` in another agent's settings — serves `say`, `wait` and `board`, whatever the
- *  own-calls switch says. It read the switch until own calls became the default (the owner's decision 1, 2026-11-16),
- *  which would have taken those three from every such agent: "That depends on nothing they rely on being missing"
- *  (the plan). Every bridge Briefy starts carries its turn's owner file (`core/runtime.ts turnBridge`). */
+ *  bridge — a person's own `briefy mcp` in another agent's settings — serves `say`, `wait` and `board`. Every bridge
+ *  Briefy starts carries its turn's owner file (`core/runtime.ts turnBridge`). */
 const servesTools = (d: McpDeps, ownerFile: string | undefined): boolean => d.toolOwner === undefined && ownerFile === undefined;
 
 /** **A turn's bridge serves the Briefy that wrote its owner file, and no other.** The CLI that starts this process
