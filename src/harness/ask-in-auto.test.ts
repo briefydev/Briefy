@@ -4,11 +4,11 @@
 // decided is a line in the digest, never a card. These drive a real boot, so a reader wired to the dial
 // in force rather than the dial as asked for shows up as a card. The seven cases that wait on that boot's worker are
 // onHost: run alone inside the jail they time out on the base too (the owner, 2026-10-22).
-import { execFileSync } from 'node:child_process';
-import { mkdtemp, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { mkdtemp, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { Stamped } from '../core/events.js';
 import { sleep } from '../core/time.js';
 import { mustBoot, NO_AUTH, runOne } from '../evals/scripted.js';
@@ -28,10 +28,13 @@ const WAIT_MS = 15_000;
 /** Never: a run with no card to watch for is awaited to its end, and one a card holds runs out the test's timeout. */
 const NEVER = new Promise<never>(() => undefined);
 
-/** A worker that asks one question mid-turn and says what it was told. */
+/** A worker that asks one question mid-turn and says what it was told, and holds its turn until `held` settles: one
+ *  carrying on past a card, with something left to do, while the owner reads it. */
 const heard: string[] = [];
+let held: Promise<void> = Promise.resolve();
 const asking: WorkerAdapter = oneStepWorker(async function* ask(o): AsyncGenerator<WorkerEvent> {
   heard.push(await o.onAsk('on a 500 from upstream: retry with backoff or fail fast?', ['retry with backoff', 'fail fast']));
+  await held;
   yield { type: 'tool', id: '', name: 'answered', input: {}, parent: null };
 });
 
@@ -146,11 +149,21 @@ describe('a card already up when the dial reaches full-auto is Briefy’s to ans
     heard.length = 0;
     const { b } = await boot('manual', 'asking');
     const { digest } = seenOn(b);
+    // The worker carries on past its card and is told the answer mid-run, by briefy: its turn holds until then.
+    const toldBy: string[] = [];
+    let release = (): void => undefined;
+    held = new Promise((resolve) => { release = resolve; });
+    b.bus.subscribe((e) => {
+      if (e.type !== 'task.told' || e.taskId !== '7' || e.by !== 'briefy') return;
+      toldBy.push(e.text);
+      release();
+    });
     const run = runOne(b, '7', 'retry the upstream call');
     await cardUp(b, '7', 'question');
     b.tasks.setProfile('full-auto');
     expect(await ranWithin(run)).toBe('ran');
-    expect(heard[0]).toContain(`briefy answered this for you: ${SUPERVISED.text}`);
+    expect(heard[0]).toMatch(/^The owner is being asked/u);
+    expect(toldBy).toEqual([expect.stringContaining(`briefy answered this for you: ${SUPERVISED.text}`)]);
     expect(digest().filter((line) => line.includes(MOVED))).toEqual([expect.stringContaining('#7 answered')]);
     await noCardLeft(b);
   });
