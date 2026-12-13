@@ -320,8 +320,8 @@ const jailCheck = (): Check => {
 /** The checks row where the folder has no commit yet. */
 const NOT_READ_YET = 'not read yet — they are found in the repo’s first commit, which your first task (or `/init`) makes';
 
-/** What a task here must pass (M11.3): declared, detected, or nothing to run — an honest state with its note, which
- *  no task writes a file over (row 41) — so only a declaration the parser cannot read is a mark against the repo. A
+/** What a task here must pass (M11.3): declared, or nothing declared — an honest state with its note, which no task
+ *  writes a file over (row 41) — so only a declaration the parser cannot read is a mark against the repo. A
  *  file that still names the removed `loop` key gets one more row saying so, never a ✗. */
 const checksCheck = async (cwd: string): Promise<readonly Check[]> => {
   // Read off the repo's first commit (`checks.ts declaredChecks`): before there is one, "nothing here to run" was said over

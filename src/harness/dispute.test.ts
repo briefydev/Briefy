@@ -57,8 +57,8 @@ const runWith = async (repo: string, tester: { readonly writes: Readonly<Record<
   const { b } = await observe(worker, repo);
   if (told !== undefined) tell = () => { expect(b.tasks.tell('1', told).ok).toBe(true); };
   await unattended(b);
-  // Its words ask for a test (decision 26: a usual line only where the request asks), so the tester has one to write.
-  const r = await runOne(b, '1', 'make the dbl function double its number, with a test');
+  // Its done-when is the line the tester writes a test for: Briefy adds no line of its own to the spec.
+  const r = await runOne(b, '1', 'make the dbl function double its number\nDone when: dbl(2) returns 4');
   const rows = b.store.tasks();
   await b.stop();
   return { error: r.ok ? '' : r.error, disputes, tested: (rows.ok ? rows.value[0]?.tested : null) ?? '', inputs };

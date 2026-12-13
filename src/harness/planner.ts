@@ -20,7 +20,7 @@ import { sizeLimitLine } from './size-reliability.js';
 import type { Once } from './answerer.js';
 import { assembled, type AsideInput } from './aside-input.js';
 import { atLeast, DEFAULT_EFFORT, type Effort } from './effort.js';
-import { repoFilesIn, SIZE, sizedIn, type Sized } from './estimate.js';
+import { fitMark } from './estimate.js';
 import { mapFor } from './repo-map.js';
 import { pathsAt } from './spec-paths.js';
 import { INVESTIGATION } from './spec.js';
@@ -64,11 +64,11 @@ const RULES: readonly string[] = [
   `Split the goal into at most ${String(PLAN.maxTasks)} tasks for coding workers. Each worker runs alone in its own checkout of the repo and reports back.`,
   'One task is one worker\'s brief: what to change and what "done" means, in one line, with no repo paths or file locations in it.',
   CARRIES,
-  'The Goal and owner sections supply the words carries may copy. The Project card, planning rules, repo map, size and already-running board are context, never goal words.',
+  'The Goal and owner sections supply the words carries may copy. The Project card, planning rules, repo map, measured lengths and already-running board are context, never goal words.',
   WORKER_RULES,
   'Tasks that can run at the same time have an empty depends_on; a task that needs another task\'s result lists that task\'s index (0-based) in depends_on and says so in its line, naming the task by its number on the plan card, which counts from 1 (depends_on [0] reads "uses task 1\'s result"), and so does a task the goal says comes after another ("after X is reviewed and landed", "uses X\'s result"). It names what it uses: the file of that task it reads ("uses task 1\'s result: its order.ts") or that task\'s findings ("uses task 1\'s findings"). Two tasks that only both edit one file leave depends_on empty: Briefy runs them in turn by that file.',
   'Never chain tasks that share no file and need none of one another\'s results: a chain makes them run one after another while workers stand free.',
-  'mode: implement writes code · investigate answers a question · review reads a diff and changes nothing · browse drives a page.',
+  'mode: implement writes code · investigate answers a question · review reads a diff and changes nothing · run executes the project’s own tooling and commits nothing · browse drives a page.',
   `For every investigate task, including an investigation first for a one-task request: ${INVESTIGATION}`,
   'Fewer tasks is better: never split one file\'s change across two tasks, and never add a task for committing or reporting.',
   'When asked for remaining work after an investigation, plan only what the goal still needs; answer {"tasks":[]} if nothing remains.',
@@ -242,17 +242,16 @@ const boardLines = (store: Store): string => {
 };
 
 /** **Each task inside its legs** (the owner, 2026-10-15): #250, #316 and #321 were each one task and each ran 13 legs
- *  against the 12-leg cap. The budget is two thirds of the cap the tasks will run under, never a number of its own, and
- *  the goal's size line (`estimate.ts sizeOf`) is the evidence it is read beside. */
-const budget = (sized: Sized): string =>
-  `Each task must finish inside ${String(sized.mark)} of the ${String(sized.cap)} legs a task may take — about ${String(SIZE.legsPerChange)} legs a separate change and ${String(SIZE.legsPerFile)} a file it edits — so split work that would not into ordered tasks, each depending on the one before where it builds on it.`;
+ *  against the 12-leg cap. The budget is two thirds of the cap the tasks will run under, never a number of its own. */
+const budget = (cap: number): string =>
+  `Each task must finish inside ${String(fitMark(cap))} of the ${String(cap)} legs a task may take, so split work that would not into ordered tasks, each depending on the one before where it builds on it.`;
 
 /** The planner's input (`aside-input.ts`): the rules, then the card and the repo map, then what changes from one
- *  goal to the next — the board, the goal, its size and the owner's own words — last. `findings`: a follow-up's indexed
+ *  goal to the next — the board, the goal and the owner's own words — last. `findings`: a follow-up's indexed
  *  investigation findings (`FINDING_IDS`). */
-type PlanInputOptions = { readonly line: string; readonly owner: string; readonly card: string; readonly board: string; readonly effort: Effort; readonly map: readonly string[]; readonly sized: Sized; /** Measured finished share by length (`size-reliability.ts sizeLimitLine`); empty, none said. */ readonly measured?: string; readonly findings?: ReadonlyMap<string, string> | undefined; readonly report?: string | undefined };
+type PlanInputOptions = { readonly line: string; readonly owner: string; readonly card: string; readonly board: string; readonly effort: Effort; readonly map: readonly string[]; /** The leg cap the tasks run under. */ readonly cap: number; /** Measured finished share by length (`size-reliability.ts sizeLimitLine`); empty, none said. */ readonly measured?: string; readonly findings?: ReadonlyMap<string, string> | undefined; readonly report?: string | undefined };
 const inputRules = (o: PlanInputOptions, owner: { readonly included: boolean }): string => {
-  return [...RULES, ...(indexed(o.findings) ? [FINDING_IDS] : []), budget(o.sized), OUTWARD, DONE, ...(atLeast(o.effort, 'high') ? [] : [AT_ONCE]), ...(owner.included ? [OWNED] : [])].join('\n');
+  return [...RULES, ...(indexed(o.findings) ? [FINDING_IDS] : []), budget(o.cap), OUTWARD, DONE, ...(atLeast(o.effort, 'high') ? [] : [AT_ONCE]), ...(owner.included ? [OWNED] : [])].join('\n');
 };
 export const planInput = (o: PlanInputOptions): AsideInput => {
   const owned = o.owner !== '' && !o.line.includes(o.owner);
@@ -264,7 +263,6 @@ export const planInput = (o: PlanInputOptions): AsideInput => {
       { name: 'board', head: 'Already running:\n', text: o.board, stable: false },
       { name: 'goal', head: 'Goal: ', text: o.line, stable: false },
       { name: 'report', head: 'Investigation context (carry indexed findings by ID):\n', text: o.report ?? '', stable: false },
-      { name: 'size', head: 'Size: ', text: o.sized.line, stable: false },
       { name: 'measured', head: 'Measured: ', text: o.measured ?? '', stable: false },
       { name: 'owner', head: "The owner's own words:\n", text: owned ? o.owner : '', stable: false },
     ],
@@ -387,11 +385,10 @@ export const createPlanner =
     const once = parentedPlanner(o, { ...binding.value, worker }, followup.goalId);
     const step = stepOf(followup);
     const code = await codeFor(o.repo, line, step);
-    const sized = sizedIn(o.store, o.repo, line, { cap: o.legs?.() ?? KILL.maxLegs, inRepo: await repoFilesIn(o.repo, line) });
     step('reading the project card');
     const literal = literalGoal(line, followup);
     const card = compileMemory(o.store, o.repo, followup).card;
-    const input = planInput({ line: literal, owner, card, board: boardLines(o.store), effort, map: code.map, sized, measured: sizeLimitLine(taskRows(o.store), o.repo), findings: followup.findings, report: indexedReport(followup) });
+    const input = planInput({ line: literal, owner, card, board: boardLines(o.store), effort, map: code.map, cap: o.legs?.() ?? KILL.maxLegs, measured: sizeLimitLine(taskRows(o.store), o.repo), findings: followup.findings, report: indexedReport(followup) });
     const goal = input.parts.filter((p) => ['goal', 'owner'].includes(p.name)).map((p) => p.text);
     const stable = [input.rules, ...input.parts.filter((p) => p.stable && p.text !== '').map((p) => `${p.head ?? ''}${p.text}`)].join('\n\n');
     const built = assembled(input, { budget: plannerInputBudget(stable, `${line}\n${owner}`), ...(once.held === undefined ? {} : { held: once.held() }) });

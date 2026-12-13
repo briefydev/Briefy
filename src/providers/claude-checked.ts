@@ -1,19 +1,18 @@
 // **Done means checked.** The one lasting way a harness makes the same model's work better is an outside check fed back
 // to it — real test results, not a rule asking it to re-check. So when the chat's turn is about to end, and in this
-// turn it changed code in a folder whose tests Briefy knows (`harness/checks.ts declaredChecks`: the repo's own
-// declaration, else what its markers ask for, `detect.ts`), and no test command ran after the last change, Briefy runs
-// those tests itself, in the chat shell's read-only look jail (`harness/shell.ts lookFirst`), bounded by the shell's own
-// time. Passed: the turn ends, with the run drawn as one shell row and its fact. Failed: the stop is blocked once, with
-// the failing output, so the model fixes it; `stop_hook_active` keeps it to once. No known tests, or a change to docs,
+// turn it changed code in a folder that declares checks (`harness/checks.ts declaredChecks`, the repo's own
+// `.briefy.json`: Briefy guesses none), and that check's own command did not run after the last change, Briefy runs it
+// itself, in the chat shell's read-only look jail (`harness/shell.ts lookFirst`), bounded by the shell's own time.
+// Passed: the turn ends, with the run drawn as one shell row and its fact. Failed: the stop is blocked once, with the
+// failing output, so the model fixes it; `stop_hook_active` keeps it to once. No declared check, or a change to docs,
 // media or data alone: nothing runs.
 import { randomUUID } from 'node:crypto';
 import { isAbsolute, relative, resolve } from 'node:path';
 import type { HookCallback, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { isObject } from '../core/schema.js';
-import { covered, declaredChecks, type DeclaredCheck } from '../harness/checks.js';
+import { covered, declaredChecks, takesTests, type DeclaredCheck } from '../harness/checks.js';
 import { lookFirst, shellJail } from '../harness/shell.js';
 import { CHECKED_ID, isCode } from '../harness/turn-checked.js';
-import { runsTests } from '../harness/spec.js';
 import { RAW } from '../core/budgets.js';
 import { TIMED_OUT } from '../workers/raw-tools.js';
 import type { OwnDoor } from './types.js';
@@ -21,26 +20,30 @@ import type { OwnDoor } from './types.js';
 /** One thing the turn did that the decision reads: a file it changed (relative to the folder), or a shell line. */
 export type Step = { readonly kind: 'edit'; readonly path: string } | { readonly kind: 'shell'; readonly command: string };
 
-/** A shell line that ran tests: the known command itself, or one that names a test runner (`spec.ts runsTests`). */
-const ranTests = (command: string, known: string): boolean => command.includes(known) || runsTests({ name: '', run: command });
+/** The declared check a turn's end runs for these changed paths: of those whose `covers` meet them, one whose scoped form
+ *  takes `{tests}` first, then one that names its `covers`, then the first — none where no declared check covers them. */
+const checkFor = (checks: readonly DeclaredCheck[], paths: readonly string[]): DeclaredCheck | undefined => {
+  const fit = checks.filter((c) => covered(c, paths));
+  return fit.find(takesTests) ?? fit.find((c) => c.covers !== undefined) ?? fit[0];
+};
 
-/** **Whether the turn's end needs the tests run**: the command to run, or null — no known tests, no code changed, the
- *  check's declared `covers` misses every changed file, or a test line ran after the last code change. */
-export const testsDue = (steps: readonly Step[], check: DeclaredCheck | null): string | null => {
-  if (check === null) return null;
+/** **Whether the turn's end needs a check run**: its command, or null — no declared check covers the changed code, no
+ *  code changed, or a shell line after the last code change already held that check's command. */
+export const testsDue = (steps: readonly Step[], checks: readonly DeclaredCheck[]): string | null => {
   const code = steps.flatMap((s, at) => (s.kind === 'edit' && isCode(s.path) ? [{ at, path: s.path }] : []));
   const last = code.at(-1);
-  if (last === undefined || !covered(check, code.map((c) => c.path))) return null;
-  const tested = steps.slice(last.at + 1).some((s) => s.kind === 'shell' && ranTests(s.command, check.run));
+  const check = last === undefined ? undefined : checkFor(checks, code.map((c) => c.path));
+  if (last === undefined || check === undefined) return null;
+  const tested = steps.slice(last.at + 1).some((s) => s.kind === 'shell' && s.command.includes(check.run));
   return tested ? null : check.run;
 };
 
 /** A run's end: passed or not, and what it printed. Null where it could not say — no jail here, or the jail turned
  *  something away, which is the jail's word on the run and not the code's. */
 export type Ran = { readonly ok: boolean; readonly output: string };
-export type Checking = { readonly known: (cwd: string) => Promise<DeclaredCheck | null>; readonly run: (cwd: string, command: string) => Promise<Ran | null> };
+export type Checking = { readonly known: (cwd: string) => Promise<readonly DeclaredCheck[]>; readonly run: (cwd: string, command: string) => Promise<Ran | null> };
 
-const knownTests = async (cwd: string): Promise<DeclaredCheck | null> => (await declaredChecks(cwd, 'HEAD')).checks.find(runsTests) ?? null;
+const knownChecks = async (cwd: string): Promise<readonly DeclaredCheck[]> => (await declaredChecks(cwd, 'HEAD')).checks;
 
 const jailedRun = async (cwd: string, command: string): Promise<Ran | null> => {
   if (!(await shellJail(cwd, 'look')).ok) return null;
@@ -51,7 +54,7 @@ const jailedRun = async (cwd: string, command: string): Promise<Ran | null> => {
   return { ok: run.ok, output: run.output };
 };
 
-const CHECKING: Checking = { known: knownTests, run: jailedRun };
+const CHECKING: Checking = { known: knownChecks, run: jailedRun };
 
 /** The last of a long output, from a line's start: what a failing run's reason carries. */
 const TAIL_CHARS = 4000;
@@ -84,8 +87,8 @@ const drawn = (own: OwnDoor, command: string, ran: Ran): void => {
 const settled = async (own: OwnDoor, checking: Checking, turn: Turn, cwd: string): Promise<string | null> => {
   const steps = turn.steps;
   turn.steps = [];
-  const check = steps.some((s) => s.kind === 'edit' && isCode(s.path)) ? await checking.known(cwd) : null;
-  const command = testsDue(steps, check);
+  const checks = steps.some((s) => s.kind === 'edit' && isCode(s.path)) ? await checking.known(cwd) : [];
+  const command = testsDue(steps, checks);
   const ran = command === null ? null : await checking.run(cwd, command);
   if (command === null || ran === null) return null;
   drawn(own, command, ran);

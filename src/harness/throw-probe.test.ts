@@ -109,9 +109,9 @@ describe('a reached red on the goal’s base', () => {
 
   it.each([
     { brief: 'repair arithmetic\nSpec:\nScope: sum.test.mjs', files: [], file: 'sum.test.mjs', owner: '2' },
-    { brief: 'repair sum.test.mjs', files: [], file: 'sum.test.mjs', owner: '2' },
-    // The code-made spec names no files (2026-12-08): the line's own still say whose the file is.
-    { brief: 'repair sum.test.mjs\nSpec:\nSize: small', files: [], file: 'sum.test.mjs', owner: '2' },
+    // A file the brief's words name is no claim: only the filing's files and the spec's Scope say whose a file is.
+    { brief: 'repair sum.test.mjs', files: [], file: 'sum.test.mjs', owner: null },
+    { brief: 'repair sum.test.mjs\nSpec:\nSize: small', files: [], file: 'sum.test.mjs', owner: null },
     { brief: 'repair arithmetic\nSpec:\nScope: sum.test.mjs', files: ['other.test.mjs'], file: 'sum.test.mjs', owner: null },
     { brief: 'repair arithmetic\nSpec:\nScope: src/**', files: [], file: 'src/client.test.ts', owner: '2' },
     { brief: 'repair arithmetic\nSpec:\nScope: src/**', files: [], file: 'src/harness/client.test.ts', owner: '2' },

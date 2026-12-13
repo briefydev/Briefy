@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { checkpointLimit, KILL, WORKER } from '../core/budgets.js';
-import { createWatch, legsOver, type Spent } from './watch.js';
+import { createWatch, overItsCap, type Spent } from './watch.js';
 
 const MILLION = 1_000_000;
 
@@ -32,12 +32,12 @@ describe('task watch', () => {
     for (let i = 0; i < KILL.maxLegs; i += 1) expect(w.leg(spent(10))).toBeNull();
     expect(w.leg(spent(10))?.detail).toContain('leg cap');
   });
-  // The sizing reads a row's stop back in the one spelling the kill writes (the owner, 2026-10-15).
-  it('reads the legs a stop ran and its cap back off the kill it wrote, and nothing off other words', () => {
+  // A row's stop is read back in the one spelling the kill writes (the owner, 2026-10-15).
+  it('writes the legs a stop ran and its cap in the kill, read back as a cap stop, and nothing off other words', () => {
     const w = createWatch(3);
     for (let i = 0; i < 3; i += 1) w.leg(spent(10));
-    expect(legsOver(w.leg(spent(10))?.detail ?? '')).toEqual({ ran: 4, cap: 3 });
-    expect(legsOver('stopped: the tests time out')).toBeNull();
+    const detail = w.leg(spent(10))?.detail ?? '';
+    expect([detail.includes('4 legs: over the 3-leg cap'), overItsCap(detail), overItsCap('stopped: the tests time out')]).toEqual([true, true, false]);
   });
   // S110: #250 died at the cap with nothing committed. Two legs short of it, the next input says so.
   it('tells the worker to save its files once it is two legs from the cap, and not before', () => {
@@ -137,7 +137,7 @@ describe('task watch', () => {
       expect(capped.ask(spent(10))).toBeNull();
     }
     const kill = capped.leg(spent(10));
-    expect(legsOver(kill?.detail ?? '')).toEqual({ ran: 4, cap: 3 });
+    expect(kill?.detail).toContain('4 legs: over the 3-leg cap');
     expect(capped.ask(spent(10))?.detail).toBe(kill?.detail);
   });
   it('sums every push’s ask with its leg exactly, the weighted and the raw readings both', () => {

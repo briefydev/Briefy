@@ -28,7 +28,7 @@ const LEAVE = 'leave it';
 const question = (id: string, m: Ratchet): string =>
   `#${id}'s worker changed ${DECLARATION}, and a worker may tighten it but never loosen it on its own: its version ${[...m.looser, ...m.tighter].join(', ')}. Your ${DECLARATION} was kept and the rest of the work merged. Take the worker's version?`;
 
-/** Take it: the worker's file written and committed the way `/checks write` commits one (`checks.ts`), on the
+/** Take it: the worker's file written and committed the way an added check commits one (`checks.ts`), on the
  *  checkout's lock, and only over the file your branch holds — never over an edit of yours not yet committed. */
 const take = (o: Offer, ref: string): Promise<Result<string, string>> =>
   oneAtATime(o.repo, async () => {
@@ -37,7 +37,7 @@ const take = (o: Offer, ref: string): Promise<Result<string, string>> =>
     const onDisk = existsSync(path) ? await readFile(path, 'utf8') : null;
     if (onDisk !== (mine.ok ? mine.value : null)) return err(`${DECLARATION} · the worker's version was not taken: yours has changes not yet committed — it stays at ${ref} and is asked again at the next start`);
     await (theirs.ok ? writeFile(path, theirs.value) : rm(path, { force: true }));
-    const committed = await commitDeclaration(o.repo, `Take the ${DECLARATION} a worker proposed`, null);
+    const committed = await commitDeclaration(o.repo, `Take the ${DECLARATION} a worker proposed`);
     if (!committed.ok) return committed;
     await o.git(o.repo, ['update-ref', '-d', ref]);
     return ok(`${DECLARATION} · took the worker's version`);

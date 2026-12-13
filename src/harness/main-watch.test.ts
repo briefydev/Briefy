@@ -24,7 +24,6 @@ import * as redAlone from './red-alone.js';
 import * as results from './results.js';
 import * as slowChecks from './slow-checks.js';
 import * as daemonGit from '../workers/daemon-git.js';
-import * as detect from './detect.js';
 import * as mainWatch from './main-watch.js';
 import { readTip } from './main-tip.js';
 import { createPrRoad } from './pr-auto.js';
@@ -244,10 +243,11 @@ describe('slow observations of main', () => {
     const w = observing();
     w.fast.mockResolvedValue([{ name: 'test', ok: false, evidence: 'Red with the suite', failing: ['src/load.test.ts'] }]);
     vi.mocked(checks.declaredChecks).mockImplementation(declared);
-    vi.spyOn(detect, 'treeAt').mockResolvedValue({
-      names: new Set(['.briefy.json']),
-      read: (file) => Promise.resolve(file === '.briefy.json' ? declaration : null),
-    });
+    // The declaration is read with `git show <ref>:.briefy.json` (`checks.ts declaredChecks`): answered with this repo's own,
+    // every other git call passed through.
+    const git = daemonGit.daemonGit;
+    vi.spyOn(daemonGit, 'daemonGit').mockImplementation((path, args, io) =>
+      args[0] === 'show' && (args[1] ?? '').endsWith(':.briefy.json') ? Promise.resolve(ok(declaration)) : git(path, args, io));
     w.slow.mockImplementation(read);
     const root = await mkdtemp(join(process.cwd(), '.main-watch-'));
     vi.spyOn(os, 'homedir').mockReturnValue(root);

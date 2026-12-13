@@ -9,7 +9,7 @@ import { fixtureRepo, headSha } from '../workers/fixture.js';
 import { parseSpec, renderSpec, type Spec } from './spec.js';
 import { bare, constraintGate, fileRules, forbiddenFile, pathsAt, realPaths, scopeAt } from './spec-paths.js';
 import { stageExternalGoalReferences } from './goal-external-files.js';
-import * as detect from './detect.js';
+import * as daemonGit from '../workers/daemon-git.js';
 
 const SPEC: Spec = {
   size: 'small', files: ['src/slug.js', 'src/reverse.js', 'src/made-up.js'], follow: 'src/nowhere.js', outOfScope: ['src/slugify.js', 'test/slug.test.js', 'the router'],
@@ -68,7 +68,7 @@ describe('a spec names only paths that exist', () => {
     expect(keep('Implement revive\n> "src/revive.ts does not exist at the task base"')).toBe('');
     expect(keep(`${race}\nConstraint: Never touch src/revive.ts`)).toContain('src/revive.ts is disallowed by Constraint');
     const read = vi.fn((file: string) => Promise.resolve(file === 'test/revive.test.ts' ? `${race}\nFollow docs/pattern.md` : 'src/invented.ts'));
-    const tree = vi.spyOn(detect, 'treeAt').mockResolvedValue({ names: known, read });
+    const tree = vi.spyOn(daemonGit, 'treeAt').mockResolvedValue({ read });
     try {
       const line = 'Implement revive as checked in `./test/revive.test.ts:12` and test/revive.test.ts';
       const scope = await scopeAt({ cwd: '/task', base: 'fork', line }, known);

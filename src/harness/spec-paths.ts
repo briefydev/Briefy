@@ -12,7 +12,7 @@ import { tryCatch } from '../core/result.js';
 import { parseBriefLine } from '../core/intent.js';
 import { WORKER_RULE } from '../core/goal.js';
 import { splitSpec, type Spec } from './spec.js';
-import { treeAt } from './detect.js';
+import { treeAt } from '../workers/daemon-git.js';
 
 export const FILE_SCOPE_RULE = 'File:line citations in prose or findings are evidence, not an allowed-file list. Explicit owner Scope lines and Constraints govern edits; otherwise use the files needed for the requested change. Files lists are implementation plans, not exclusive limits.';
 

@@ -7,7 +7,6 @@ import { sitesFor } from '../browser/sites.js';
 import { workflowsOn } from '../browser/workflows.js';
 import { log } from '../core/log.js';
 import { ownCallsInWorkers } from '../core/config.js';
-import { briefInvestigatesOnly } from '../core/intent.js';
 import { paths } from '../core/paths.js';
 import type { Profile } from '../core/profile.js';
 import type { SpawnOptions, WorkerRef } from '../workers/adapter.js';
@@ -94,10 +93,9 @@ const seedOn = (d: Pick<WorkerDeps, 'store' | 'repo' | 'once' | 'zoom' | 'rungs'
   log,
 });
 
-/** Low effort grants implement tasks a page only when their brief asks for one, and so the ones read as investigations
- *  by their opening words: a wording match hands out no page. */
+/** Low effort grants implement tasks a page only when their brief asks for one. */
 const pageless = (effort: Effort, task: { readonly brief: string; readonly mode: string }): boolean =>
-  effort === 'low' && (task.mode === 'implement' || (task.mode === 'investigate' && briefInvestigatesOnly(task.brief))) && !needsBrowser(task.brief);
+  effort === 'low' && task.mode === 'implement' && !needsBrowser(task.brief);
 
 export const browsersOn = (d: Pick<WorkerDeps, 'store' | 'repo' | 'bus' | 'once' | 'rungs' | 'curator' | 'effort' | 'config'>, profile: () => Profile): Browsers =>
   createBrowsers({

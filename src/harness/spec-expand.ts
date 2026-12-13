@@ -40,7 +40,7 @@ import { climb, type Bill, type Rung } from './ladder.js';
 import { revisePrompt, revisedSchema, revisedWith, workerCarried, workerFloor, type Revision } from './spec-answered.js';
 import { pinsAt, pinsText, questionSchema, settle, type Pin, type Settled } from './spec-pins.js';
 import { FILE_SCOPE_RULE, pathsAt, realPaths, scopeAt } from './spec-paths.js';
-import { acceptanceOf, acceptedSchema, clauseSchema, floorSpec, investigationSpec, renderSpec, scopedOmissions, withSpec, type Acceptance, type Spec, type SpecInput } from './spec.js';
+import { acceptanceOf, acceptedSchema, clauseSchema, floorSpec, investigationSpec, renderSpec, withSpec, type Acceptance, type Spec, type SpecInput } from './spec.js';
 import type { TestsMode } from './tests-mode.js';
 import { carriedFor } from './learned.js';
 import { dismissed } from '../memory/kinds.js';
@@ -50,7 +50,7 @@ import { waiting } from './legs.js';
 import { TERMINAL } from './landing.js';
 import { SPEC_ROW, specPhased, type SpecPhase } from '../core/words.js';
 import { saysAssumed } from './openings.js';
-import { repoFilesIn, sizeFor, type SizingContext } from './estimate.js';
+import { sizeFor, type SizingContext } from './estimate.js';
 
 const expansionSchema = z.object({
   files: z.array(clauseSchema).default([]),
@@ -196,16 +196,6 @@ const revised = async (rungs: readonly Rung[], o: { readonly base: string; reado
   });
 };
 
-/** **The scope has the last word on the omission list** (T59 row 2). Last, because the expansion is where the
- *  `Out of scope` lines are first known at all — the floor writes the omissions before anything has been asked —
- *  and because everything that may add a line to the list has run by here: the coverage pass and the
- *  re-derivation an answer buys. What goes is said in the spec itself, so the worker, the tester and the reviewer
- *  read the same account of it as the developer (`spec.ts scopedOmissions`). */
-const scoped = (spec: Spec): Spec => {
-  const { kept, dropped } = scopedOmissions(spec.omissions, spec.outOfScope);
-  return dropped.length === 0 ? spec : { ...spec, omissions: kept, dropped };
-};
-
 /** The ledger of a compile that went no further than the expansion's own call. */
 const UNSPENT: SpecLedger = { ...EMPTY_LEDGER, coverageTokens: 0, added: 0, asked: 0, assumed: 0 };
 
@@ -261,7 +251,7 @@ export const expandSpec = async (rungs: readonly Rung[], o: ExpandInput): Promis
   const full: Spec = { ...widened, acceptance: [...widened.acceptance, ...added].slice(0, keep), assumptions: settled.assumptions };
   const answer = await revised(rungs, { base, spec: full, settled, feedback: i.feedback });
   return {
-    spec: investigationSpec(scoped(answer.spec), i.mode),
+    spec: investigationSpec(answer.spec, i.mode),
     refused: answer.refused,
     ledger: { ...EMPTY_LEDGER, added: added.length, asked: settled.answered.length, assumed: settled.assumptions.length },
   };
@@ -412,17 +402,15 @@ const draftSpec = async (d: CompilerDeps, o: DraftInput): Promise<Draft> => {
   const { feedback, lessons, handed } = recalled(d, o);
   const { card } = compileMemory(d.store, d.repo, taskMemoryContext(d.store, d.repo, o.taskId));
   // The first gate (fix 3): how big the line is — asked beside the expansion, whose prompt never reads it (row 59).
-  const { size, legs } = sizeFor(d, { bill, line: o.line, card, checks: declared.checks.map((c) => c.name) }, o.mode, await repoFilesIn(d.repo, o.line));
+  const size = sizeFor(d, { bill, line: o.line, card, checks: declared.checks.map((c) => c.name) });
   const input = { line: o.line, mode: o.mode, doneWhen: parseBriefLine(o.line).doneWhen, checks: declared.checks, feedback, lessons, inGoal: o.inGoal, tests: d.tests?.() };
-  if (ownCallsOr(d.config, d.repo)) return { ...await workerFloor(input, Promise.resolve(size), () => legs().line, o.phase), ledger: UNSPENT, refused: '', handed };
+  if (ownCallsOr(d.config, d.repo)) return { ...await workerFloor(input, Promise.resolve(size), o.phase), ledger: UNSPENT, refused: '', handed };
   // **A goal's part is never dropped as no change** (the plan's second review, S5), as no own-calls task is
   // (`arbiter.ts`, `estimate.ts sizeFor`): its plan was accepted, and a `dropped` row is no state its goal settles in
   // (`goals.ts settled`) nor one a remove or a resume lets go of — the goal waited on it for good, saying nothing.
   const { spec: expanded, ledger, refused, nothing } = await expandSpec(d.rungs(bill), { ...input, size: o.goalPart ? Promise.resolve(size).then((s) => ({ ...s, nothing: '' })) : size, card, nobodyAsked: d.nobodyAsked(), ask: o.ask, sized: o.sized, phase: o.phase, pins: await pinned });
   if (refused !== '' || nothing !== undefined) return { spec: expanded, ledger, refused, ...(nothing === undefined ? {} : { nothing }) };
-  // **And how many legs it should take, said with the evidence** (the owner, 2026-10-15): a brief past two thirds of
-  // the cap was planned as a goal before it was filed (`delegated.ts oversized`), so this line says why one task fits.
-  const spec = { ...realPaths(expanded, await scopeAt(o, await pathsAt(o.cwd, o.base))), legs: legs().line };
+  const spec = realPaths(expanded, await scopeAt(o, await pathsAt(o.cwd, o.base)));
   // **And never an address this repo cannot account for** (T60 row 1, `account.ts`). Read here, where the brief
   // is about to become the row a worker is started on — and the two git calls behind it are made only for a
   // spec that names an address at all, which is almost none of them.

@@ -76,14 +76,13 @@ describe('the folders briefy refuses to make a repo', () => {
 
   // The owner, 2026-11-29: a person who drops files where no project lives is offered a new one, never a dead end —
   // and the folders Briefy keeps projects in hold many, so neither is one of them, while a project inside is.
-  it('refuses the folders Briefy keeps projects in, and starts a project from every place no project lives but a synced one', () => {
-    for (const root of [join(home, 'Movies', 'Briefy'), join(home, 'Briefy')]) {
-      mkdirSync(join(root, 'Spring Sale'), { recursive: true });
-      expect(refusedInit(root, ok)).toContain('Briefy keeps your projects here');
-      expect(refusedInit(join(root, 'Spring Sale'), ok)).toBe(null);
-    }
+  it('refuses the folder Briefy keeps projects in, and starts a project from every place no project lives but a synced one', () => {
+    const root = join(home, 'Briefy');
+    mkdirSync(join(root, 'Spring Sale'), { recursive: true });
+    expect(refusedInit(root, ok)).toContain('Briefy keeps your projects here');
+    expect(refusedInit(join(root, 'Spring Sale'), ok)).toBe(null);
     mkdirSync(join(home, 'Downloads'), { recursive: true });
-    const places = [home, join(home, 'Downloads'), '/Volumes/STICK', '/', join(home, 'Movies', 'Briefy'), join(home, 'Dropbox', 'work'), join(home, 'Movies', 'Briefy', 'Spring Sale')];
+    const places = [home, join(home, 'Downloads'), '/Volumes/STICK', '/', root, join(home, 'Dropbox', 'work'), join(root, 'Spring Sale')];
     expect(places.map((p) => startsProject(p, home))).toEqual([true, true, true, true, true, false, false]);
   });
 

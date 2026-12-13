@@ -10,22 +10,27 @@ const edit = (path: string): Step => ({ kind: 'edit', path });
 const shell = (command: string): Step => ({ kind: 'shell', command });
 
 describe('testsDue', () => {
-  it('runs the known tests after a code change no test line followed', () => {
-    expect(testsDue([edit('src/a.ts')], NPM)).toBe('npm run -s test');
-    expect(testsDue([shell('npm run -s test'), edit('src/a.ts'), shell('ls')], NPM)).toBe('npm run -s test');
+  it('runs the declared check after a code change no line running it followed', () => {
+    expect(testsDue([edit('src/a.ts')], [NPM])).toBe('npm run -s test');
+    expect(testsDue([shell('npm run -s test'), edit('src/a.ts'), shell('ls')], [NPM])).toBe('npm run -s test');
   });
 
-  it('skips with no known tests, a change to docs, media or data alone, or a test line after the last change', () => {
-    expect(testsDue([edit('src/a.ts')], null)).toBeNull();
-    expect(testsDue([edit('README.md'), edit('cut.mp4'), edit('data.csv'), shell('ls')], NPM)).toBeNull();
-    expect(testsDue([edit('src/a.ts'), shell('npm run -s test')], NPM)).toBeNull();
-    expect(testsDue([edit('src/a.ts'), shell('bun --bun node_modules/vitest/vitest.mjs run src/a.test.ts')], NPM)).toBeNull();
-    expect(testsDue([shell('pytest'), edit('calc.py')], { name: 'pytest', run: 'python3 -m pytest' })).toBe('python3 -m pytest');
+  // Briefy guesses no check from a command's words: only a line holding the declared check's own command ran it.
+  it('skips with no declared check, a change to docs, media or data alone, or the check’s command after the last change', () => {
+    expect(testsDue([edit('src/a.ts')], [])).toBeNull();
+    expect(testsDue([edit('README.md'), edit('cut.mp4'), edit('data.csv'), shell('ls')], [NPM])).toBeNull();
+    expect(testsDue([edit('src/a.ts'), shell('npm run -s test -- src/a.test.ts')], [NPM])).toBeNull();
+    expect(testsDue([edit('src/a.ts'), shell('bun --bun node_modules/vitest/vitest.mjs run src/a.test.ts')], [NPM])).toBe('npm run -s test');
+    expect(testsDue([shell('pytest'), edit('calc.py')], [{ name: 'pytest', run: 'python3 -m pytest' }])).toBe('python3 -m pytest');
   });
 
-  it('keeps to a declared check’s covers', () => {
-    expect(testsDue([edit('scripts/x.sh')], { ...NPM, covers: ['src/**'] })).toBeNull();
-    expect(testsDue([edit('src/x.ts')], { ...NPM, covers: ['src/**'] })).toBe('npm run -s test');
+  it('keeps to a declared check’s covers, and runs the one whose scoped form takes {tests} first', () => {
+    expect(testsDue([edit('scripts/x.sh')], [{ ...NPM, covers: ['src/**'] }])).toBeNull();
+    expect(testsDue([edit('src/x.ts')], [{ ...NPM, covers: ['src/**'] }])).toBe('npm run -s test');
+    const lint = { name: 'lint', run: 'npm run -s lint' };
+    expect(testsDue([edit('src/x.ts')], [lint, { ...NPM, scoped: 'npx vitest run {tests}' }])).toBe('npm run -s test');
+    expect(testsDue([edit('src/x.ts')], [lint, { ...NPM, covers: ['src/**'] }])).toBe('npm run -s test');
+    expect(testsDue([edit('src/x.ts')], [lint, NPM])).toBe('npm run -s lint');
   });
 
   it('says the count a runner printed', () => {
@@ -46,7 +51,7 @@ const faked = (results: readonly Ran[]): Checking & { readonly runs: string[]; r
   return {
     runs,
     asked,
-    known: (cwd) => { asked.push(cwd); return Promise.resolve(NPM); },
+    known: (cwd) => { asked.push(cwd); return Promise.resolve([NPM]); },
     run: (_cwd, command) => { runs.push(command); return Promise.resolve(results[runs.length - 1] ?? null); },
   };
 };
@@ -110,7 +115,7 @@ describe('doneChecked', () => {
     editedIn(checked.heard, 'd', '/repo/README.md');
     await checked.stop(FIRST, undefined, { signal: AbortSignal.timeout(1000) });
     editedIn(checked.heard, 'e');
-    checked.heard(wrote('t', 'mcp__briefy__shell', { command: 'npm test' }));
+    checked.heard(wrote('t', 'mcp__briefy__shell', { command: 'npm run -s test' }));
     checked.heard(answered('t', { failed: true }));
     await checked.stop(FIRST, undefined, { signal: AbortSignal.timeout(1000) });
     expect(checking.asked).toEqual(['/repo']);

@@ -14,7 +14,8 @@ describe('the brief of a planned task', () => {
     const done = parseBriefLine(brief).doneWhen;
     expect(done.filter((d) => d.startsWith('exactly as the goal says: '))).toEqual([`exactly as the goal says: ${S41}`, `exactly as the goal says: ${S42}\n  and nowhere else`]);
     expect(brief).toContain(`${S42}\n|   and nowhere else`);
-    expect(done).toContain('existing tests still pass');
+    // Nothing beside them: no done-when is invented for a planned task.
+    expect(done).toHaveLength(2);
   });
 
   it('gives each worker rule as a constraint on how the worker works, never a line of done', () => {
@@ -24,7 +25,7 @@ describe('the brief of a planned task', () => {
   });
 
   it('is shown to the spec less its worker rules, and only those', () => {
-    const shown = workerRulesOut(briefOf({ line: 'fix the pane quote cut-off, but never touch the theme', mode: 'implement', carries: [S41], rules: [RULE] }));
+    const shown = workerRulesOut(briefOf({ line: 'fix the pane quote cut-off\nConstraint: never touch the theme', mode: 'implement', carries: [S41], rules: [RULE] }));
     expect(shown).not.toContain('load is over 12');
     expect(shown).not.toContain('Check load again');
     expect(shown).toContain('Constraint: never touch the theme');
@@ -43,8 +44,8 @@ describe('the brief of a planned task', () => {
     expect(shown.doneWhen).toContain(carried);
   });
 
-  it('is the line’s brief as it always was where nothing is carried', () => {
-    expect(briefOf({ line: 'add auth', mode: 'implement' })).toBe('add auth\nDone when: the change is committed on the task branch\nDone when: existing tests still pass');
+  it('is the line alone where nothing is carried: no done-when is added', () => {
+    expect(briefOf({ line: 'add auth', mode: 'implement' })).toBe('add auth');
   });
 });
 
@@ -116,13 +117,15 @@ describe('what counts as a goal', () => {
     expect(isGoal('Fix the parser\nConstraints:\n- verify the client\n- keep the cache')).toBe(false);
   });
 
-  it('is deterministic: a list, a sequence, or a line the intent compiler already split', () => {
+  // A one-line ask is no longer cut into clauses by its words, so a sequence is read off the whole line and a `;`
+  // alone makes no second piece of work.
+  it('is deterministic: a list, a sequence, or work on lines of its own', () => {
     expect(isGoal('add auth to the api')).toBe(false);
     expect(isGoal('fix the flaky test')).toBe(false);
-    expect(isGoal('Fix the parser, then verify it')).toBe(false);
+    expect(isGoal('Fix the parser, then verify it')).toBe(true);
     expect(isGoal('add the auth middleware, then add the login route')).toBe(true);
     expect(isGoal('ship the release:\n- bump the version\n- write the notes')).toBe(true);
-    expect(isGoal('add a cache; make the client use it')).toBe(true);
+    expect(isGoal('add a cache; make the client use it')).toBe(false);
     expect(isGoal('Fix filing\n## Done means\n1. File once\n2. First persist, then start the worker')).toBe(false);
     expect(isGoal('Fix filing\nDone when:\n- File once\n- Retain all checks')).toBe(false);
     // Row 41: a minus is one piece of work, not two — it used to be read as a pause and planned as a goal.
@@ -132,7 +135,7 @@ describe('what counts as a goal', () => {
       expect([line, isGoal(line)]).toEqual([line, false]);
     }
     // 2026-10-27: a brief that says it is one task is one, however many sentences of evidence and steps follow (g168–g182).
-    const ONE = 'Root fix: the sizer counts cited paths as files. Make the sizer count only repo files; rewrite the estimate docs for it.';
+    const ONE = 'Root fix: the sizer counts cited paths as files.\nMake the sizer count only repo files.\nRewrite the estimate docs for it.';
     expect([isGoal(ONE), isGoal(`delegate: One task. ${ONE}`)]).toEqual([true, false]);
   });
 });

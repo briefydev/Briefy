@@ -15,7 +15,7 @@ import { NO_AUTH } from '../evals/scripted.js';
 import { offlineFront, toolReq } from './fixture.js';
 import { rulingUnder } from './modes.js';
 import { worldChangeReach } from '../workers/describe.js';
-import { oneAtATime } from '../core/serialize.js';
+import * as checks from './checks.js';
 import { PREPARING_ROW, PREPARING_SAID } from '../core/words.js';
 import { until } from '../workers/fixture.js';
 import { repoKey } from '../core/same-path.js';
@@ -159,9 +159,9 @@ describe('a line naming a file outside its project', () => {
     expect(f.asked).toEqual([]);
     const rows = f.o.store.tasks();
     const row = rows.ok ? rows.value[0] : undefined;
-    expect(row?.brief).toContain('@Footage/a.mov');
+    expect(row?.brief).toContain('@Files/a.mov');
     expect(row?.brief).not.toContain(clip);
-    expect(execFileSync('git', ['-C', f.o.repo, 'show', '--name-only', '--format=%s', row?.base ?? ''], { encoding: 'utf8' }).trim().split('\n')).toEqual(['Add 1 clip to Footage', '', 'Footage/a.mov']);
+    expect(execFileSync('git', ['-C', f.o.repo, 'show', '--name-only', '--format=%s', row?.base ?? ''], { encoding: 'utf8' }).trim().split('\n')).toEqual(['Add 1 file to Files', '', 'Files/a.mov']);
     expect(f.started).toHaveLength(1);
     await f.stop();
   });
@@ -258,12 +258,13 @@ describe('work the chat chose starts at once', () => {
     await f.stop();
   });
 
-  it('on the plan dial, a line with something open starts with what it assumed on its row', async () => {
+  // Nothing is assumed of a line and written on its row: the line goes to its worker as it was given.
+  it('on the plan dial, a line starts at once with nothing assumed on its row', async () => {
     const f = await repoFiling();
     f.dial('plan');
     await delegated(f.o, 'add a health endpoint', { waits: true });
     const rows = f.o.store.tasks();
-    expect([f.asked.length, f.started.length, rows.ok && rows.value[0]?.lastAction.startsWith('assumed ')]).toEqual([0, 1, true]);
+    expect([f.asked.length, f.started.length, rows.ok && rows.value[0]?.lastAction.includes('assumed')]).toEqual([0, 1, false]);
     await f.stop();
   });
 
@@ -333,20 +334,21 @@ describe('a line its delegate names a project for', () => {
   const madeProject = (o: Filing, name: string): string => {
     const folder = join(mkdtempSync(join(tmpdir(), 'briefy-made-')), name);
     mkdirSync(folder);
-    o.bus.emit({ type: 'repo.initialised', folder, files: 0, ignored: false, how: 'card', kept: true, made: { place: `Movies › ${name}`, line: 'make it' } });
+    o.bus.emit({ type: 'repo.initialised', folder, files: 0, ignored: false, how: 'card', kept: true, made: { place: `Briefy › ${name}`, line: 'make it' } });
     return folder;
   };
   /** A door in a repo, what its offer was asked, and what was filed elsewhere. */
-  const named = async (): Promise<{ readonly o: Filing; readonly offered: unknown[]; readonly filed: string[]; readonly stop: () => Promise<void> }> => {
+  const named = async (): Promise<{ readonly o: Filing; readonly offered: unknown[]; readonly names: unknown[]; readonly filed: string[]; readonly stop: () => Promise<void> }> => {
     const f = await repoFiling();
-    const [offered, filed]: [unknown[], string[]] = [[], []];
+    const [offered, names, filed]: [unknown[], unknown[], string[]] = [[], [], []];
     const offer: Offer = (_folder, _nobody, by) => {
       offered.push(by?.anew);
-      by?.made?.({ folder: '/Users/someone/Movies/Briefy/Rosie', place: 'Movies › Briefy › Rosie', takeBack: () => Promise.resolve('taken back') });
-      return Promise.resolve(ok({ asked: false, settled: Promise.resolve(ok('Movies › Briefy › Rosie is a new project')) }));
+      names.push(by?.name);
+      by?.made?.({ folder: '/Users/someone/Briefy/Rosie', place: 'Briefy › Rosie', takeBack: () => Promise.resolve('taken back') });
+      return Promise.resolve(ok({ asked: false, settled: Promise.resolve(ok('Briefy › Rosie is a new project')) }));
     };
     const o: Filing = { ...f.o, offer, fileIn: (folder, line) => { filed.push(`${basename(folder)}: ${line}`); return Promise.resolve('→ implement #1 · /kill 1 stops it'); } };
-    return { o, offered, filed, stop: f.stop };
+    return { o, offered, names, filed, stop: f.stop };
   };
 
   it('files it in a project made before, from anywhere, and makes nothing', async () => {
@@ -360,17 +362,25 @@ describe('a line its delegate names a project for', () => {
 
   it('makes a project of its own for "new" and files it there, noting a line that names the project it is in', async () => {
     const { o, offered, filed, stop } = await named();
-    expect(await delegated(o, 'a reel for Rosie’s Bakery', { person: true, project: 'new' })).toBe('→ implement #1 · /kill 1 stops it\nMovies › Briefy › Rosie is a new project');
+    expect(await delegated(o, 'a reel for Rosie’s Bakery', { person: true, project: 'new' })).toBe('→ implement #1 · /kill 1 stops it\nBriefy › Rosie is a new project');
     expect([offered, filed]).toEqual([[true], ['Rosie: a reel for Rosie’s Bakery']]);
     const here = basename(o.repo);
     // The owner, 2026-12-05: the filer's "new" stands; that the line names this folder is said beside the ack.
-    expect(await delegated(o, `another cut for ${here}`, { person: true, project: 'new' })).toBe(`→ implement #1 · /kill 1 stops it\nMovies › Briefy › Rosie is a new project\nnote: the line names ${here}, the project it was typed in`);
+    expect(await delegated(o, `another cut for ${here}`, { person: true, project: 'new' })).toBe(`→ implement #1 · /kill 1 stops it\nBriefy › Rosie is a new project\nnote: the line names ${here}, the project it was typed in`);
     // Whole words only: a line that names this folder's name inside another word is not about it.
-    expect(await delegated(o, `a reel for the ${here}s next door`, { person: true, project: 'new' })).toBe('→ implement #1 · /kill 1 stops it\nMovies › Briefy › Rosie is a new project');
+    expect(await delegated(o, `a reel for the ${here}s next door`, { person: true, project: 'new' })).toBe('→ implement #1 · /kill 1 stops it\nBriefy › Rosie is a new project');
     // A dropped file's path names its folders, not the work (the walk, 2026-11-30: "the line names vicky" from home).
-    expect(await delegated(o, `@/Users/x/${here}/clip.mp4 a reel for the bakery`, { person: true, project: 'new' })).toBe('→ implement #1 · /kill 1 stops it\nMovies › Briefy › Rosie is a new project');
+    expect(await delegated(o, `@/Users/x/${here}/clip.mp4 a reel for the bakery`, { person: true, project: 'new' })).toBe('→ implement #1 · /kill 1 stops it\nBriefy › Rosie is a new project');
     expect(await delegated(o, 'a cut', { person: true, project: 'Nobody Made This' })).toBe('not filed: Briefy made no project called “Nobody Made This” — name one the state lists, or delegate again without project');
     expect(offered).toEqual([true, true, true, true]);
+    await stop();
+  });
+
+  // The chat names a new project: `new: Wedding film` makes its folder `Wedding film`; bare `new` leaves it to the day.
+  it('hands the name a "new: <name>" gives to the project it makes, and none for a bare "new"', async () => {
+    const { o, offered, names, stop } = await named();
+    for (const project of ['new: Wedding film', 'New:  Spring Sale ', 'new']) await delegated(o, 'cut the film', { person: true, project });
+    expect([offered, names]).toEqual([[true, true, true], ['Wedding film', 'Spring Sale', '']]);
     await stop();
   });
 });
@@ -378,15 +388,15 @@ describe('a line its delegate names a project for', () => {
 // The owner, 2026-11-30: a line where no project lives is filed in the project made for it, in the same call, through the
 // daemon's door into that folder; the window that sent it moves there after its turn. Stopped first, nothing is filed.
 describe('a line a project was made for', () => {
-  const PROJECT = '/Users/someone/Movies/Briefy/Spring Sale';
+  const PROJECT = '/Users/someone/Briefy/Spring Sale';
   /** A bare folder's door whose offer makes a project for the line, and what was filed there and taken back. */
   const madeFor = async (stopped = { now: false }): Promise<{ readonly o: Filing; readonly filed: string[]; readonly back: number[]; readonly chosen: unknown[]; readonly stop: () => Promise<void> }> => {
     const f = await repoFiling();
     const [filed, back, chosen]: [string[], number[], unknown[]] = [[], [], []];
     f.o.bus.subscribe((e) => { if (e.type === 'repo.chosen') chosen.push(e); });
     const offer: Offer = (_folder, _nobody, by) => {
-      by?.made?.({ folder: PROJECT, place: 'Movies › Briefy › Spring Sale', takeBack: () => { back.push(1); return Promise.resolve('Briefy took back the folder it made'); } });
-      return Promise.resolve(ok({ asked: false, settled: Promise.resolve(ok('Movies › Briefy › Spring Sale is a new project')) }));
+      by?.made?.({ folder: PROJECT, place: 'Briefy › Spring Sale', takeBack: () => { back.push(1); return Promise.resolve('Briefy took back the folder it made'); } });
+      return Promise.resolve(ok({ asked: false, settled: Promise.resolve(ok('Briefy › Spring Sale is a new project')) }));
     };
     const o: Filing = { ...f.o, repo: '', offer, stopped: () => stopped.now, fileIn: (folder, line) => { filed.push(`${folder}: ${line}`); return Promise.resolve('→ implement #1 · done when: it is made · /kill 1 stops it'); } };
     return { o, filed, back, chosen, stop: f.stop };
@@ -395,7 +405,7 @@ describe('a line a project was made for', () => {
   it('files it there in the same call, the ack first, and moves the window that sent it', async () => {
     const { o, filed, back, chosen, stop } = await madeFor();
     const said = await delegated(o, 'make a reel', { person: true, owner: 'make a reel @~/Downloads/a.mov', from: 'your phone' });
-    expect([said, filed, back, chosen]).toEqual(['→ implement #1 · done when: it is made · /kill 1 stops it\nMovies › Briefy › Spring Sale is a new project', [`${PROJECT}: make a reel`], [], [expect.objectContaining({ folder: PROJECT, asked: hashOf('make a reel @~/Downloads/a.mov'), filed: true })]]);
+    expect([said, filed, back, chosen]).toEqual(['→ implement #1 · done when: it is made · /kill 1 stops it\nBriefy › Spring Sale is a new project', [`${PROJECT}: make a reel`], [], [expect.objectContaining({ folder: PROJECT, asked: hashOf('make a reel @~/Downloads/a.mov'), filed: true })]]);
     await stop();
   });
 
@@ -442,64 +452,44 @@ describe('a paid Start card goes with its task', () => {
   });
 });
 
-// The owner, 2026-10-15: #250 combined three changes in one brief and ran 13 legs against the 12-leg cap; #316 and #321
-// did too, each waiting on a person. A brief sized past two thirds of the cap goes to the plan card, not to a worker.
-describe('a brief too big for one task’s legs', () => {
+// The owner's plan, wave 4: no word count or file count makes a filing a goal. A brief the filer said is one task is
+// filed and started as one, however long; whether to split work is the planner's, told the leg cap it plans inside.
+describe('a long brief filed as one task', () => {
   const THREE = [
     'Size the ceiling alert in src/harness/ceiling.ts and src/harness/ceiling-line.ts',
     'Add a fourth pane to src/ui/panes.ts, src/ui/layout.ts and src/ui/dock.ts',
     'Move the goal card into src/harness/goals.ts, src/harness/plan-card.ts and src/harness/goal-pane.ts',
   ].join('\n');
-  /** The filing door with its planner recorded: what was planned, and what it said back. */
-  const planning = async (): Promise<{ readonly f: Awaited<ReturnType<typeof repoFiling>>; readonly o: Filing; readonly planned: readonly string[] }> => {
+  const LONG = `Rework the row reader in src/a.ts so ${Array.from({ length: 60 }, (_, i) => `caller ${String(i)} in src/c${String(i)}.ts keeps its order`).join(', ')}`;
+
+  it.each([
+    ['three changes over eight files, said to be one task', THREE, { goal: false }],
+    ['one line of 400 words naming sixty files', LONG, {}],
+    ['a review naming nine files', `Review ${Array.from({ length: 9 }, (_, i) => `src/harness/f${String(i)}.ts`).join(', ')}`, { mode: 'review' }],
+  ] as const)('%s stays one task, started as one, with no plan', async (_, brief, said) => {
     const f = await repoFiling();
     f.dial('full-auto');
     const planned: string[] = [];
     const o: Filing = { ...f.o, tasks: { ...f.o.tasks, plan: (line) => { planned.push(line); return f.o.tasks.plan(line); } } };
-    return { f, o, planned };
-  };
-
-  it('is planned as ordered smaller tasks on the plan card, even filed as one, and starts nothing', async () => {
-    const { f, o, planned } = await planning();
-    // Its eight files are new ones in folders the repo has: a path with nowhere in the repo to go is not charged.
-    for (const folder of ['src/harness', 'src/ui']) mkdirSync(join(o.repo, folder), { recursive: true });
-    const ack = await delegated(o, THREE, { goal: false });
-    expect(planned).toEqual([THREE]);
-    expect(ack).toContain('sized: ~12 of 12 legs, past the 8-leg two-thirds mark: 3 changes, 8 files');
-    expect(ack).toContain('planned as ordered smaller tasks on the plan card');
-    expect(f.started).toEqual([]);
-    await f.stop();
-  });
-
-  // The review of #348 adds the second: a review citing nine files read as more legs than the mark and went to the plan
-  // card, though it edits none of them.
-  it.each([
-    ['a one-file brief', 'fix the typo in src/a.ts', {}],
-    ['a review naming nine files', `Review ${Array.from({ length: 9 }, (_, i) => `src/harness/f${String(i)}.ts`).join(', ')}`, { mode: 'review' }],
-  ] as const)('%s stays one task, started as one, with no plan', async (_, brief, said) => {
-    const { f, o, planned } = await planning();
-    await delegated(o, brief, { goal: false, ...said });
-    expect(planned).toEqual([]);
-    expect(f.started).toHaveLength(1);
+    const ack = await delegated(o, brief, said);
+    expect([planned, f.started.length, ack.includes('sized:')]).toEqual([[], 1, false]);
     await f.stop();
   });
 });
 
 // Front-door E1: a `+` or `say --task` row exists the moment it is filed, and its line was answered only after setup —
-// here, `.briefy.json` refreshed in the checkout's own turn while a merge holds it. Setup still running, the line is
+// here, the read of the checks it is judged by, held until `release`. Setup still running, the line is
 // answered with the task it filed and that it prepares, and the row says so; a setup that then fails keeps the brief on
 // the row with how to start it again, and says it as news.
 describe('a filing whose setup outlives its answer', () => {
   const WAIT_MS = 10_000;
-  /** A repo whose empty declaration a filing refreshes in the checkout's turn, that turn held until `release`. */
-  const heldCheckout = (repo: string): { readonly release: () => void; readonly held: Promise<void> } => {
-    writeFileSync(join(repo, '.briefy.json'), '{"checks":[]}');
-    writeFileSync(join(repo, 'package.json'), '{"scripts":{"test":"vitest run"}}');
-    execFileSync('git', ['-C', repo, 'add', '.']);
-    execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'grew a test script']);
-    let release = (): void => undefined;
-    const held = oneAtATime(repo, () => new Promise<void>((resolve) => { release = resolve; }));
-    return { release: () => { release(); }, held };
+  /** A filing's read of the checks it is judged by, held until `release`: setup that outlives the answer. */
+  const heldCheckout = (): { readonly release: () => void; readonly held: Promise<void> } => {
+    const gate = Promise.withResolvers<undefined>();
+    const read = checks.declaredChecks;
+    const spy = vi.spyOn(checks, 'declaredChecks').mockImplementation(async (cwd, ref) => { await gate.promise; return read(cwd, ref); });
+    onTestFinished(() => { spy.mockRestore(); });
+    return { release: () => { gate.resolve(undefined); }, held: gate.promise };
   };
 
   /** The answer, while the checkout is still held — or null, where it waited for the setup behind it. */
@@ -510,7 +500,7 @@ describe('a filing whose setup outlives its answer', () => {
     const row = all.ok ? all.value.find((r) => r.brief.includes(word)) : undefined;
     return row === undefined ? { id: '', brief: '', state: '', lastAction: '' } : { id: row.id, brief: row.brief, state: row.state, lastAction: row.lastAction };
   };
-  const ACKED = (id: string): string => `→ implement #${id} · done when: the change is committed on the task branch · existing tests still pass`;
+  const ACKED = (id: string): string => `→ implement #${id}`;
   /** Each row line said on the bus, in order. */
   const rowLines = (o: Filing): readonly string[] => {
     const lines: string[] = [];
@@ -522,7 +512,7 @@ describe('a filing whose setup outlives its answer', () => {
   const heldFiling = async (): Promise<{ readonly f: Awaited<ReturnType<typeof repoFiling>>; readonly checkout: ReturnType<typeof heldCheckout>; readonly news: string[]; readonly rows: readonly string[] }> => {
     const f = await repoFiling();
     f.dial('auto-edits');
-    return { f, checkout: heldCheckout(f.o.cwd), news: [], rows: rowLines(f.o) };
+    return { f, checkout: heldCheckout(), news: [], rows: rowLines(f.o) };
   };
 
   it('answers with the task filed and that it prepares, the row saying so, and a setup that fails after keeps the brief', async () => {
@@ -547,13 +537,14 @@ describe('a filing whose setup outlives its answer', () => {
     checkout.release();
     await checkout.held;
     expect(await until(() => f.started.length === 1, WAIT_MS)).toBe(true);
-    // The assumption is written on the row alone (`startFork`): said again, so an open screen drops `preparing` too.
-    const assumed = 'assumed the change is committed on the task branch · existing tests still pass';
-    expect([rowWith(f.o, 'later.txt').lastAction, rows.at(-1), news]).toEqual([assumed, assumed, []]);
+    // Nothing is assumed on the row: `preparing` goes, and the row says again the fact its setup wrote about its checks —
+    // none declared, which is a note, never a stop — so an open screen drops `preparing` too.
+    expect([rowWith(f.o, 'later.txt').lastAction, rows.at(-1), news]).toEqual([checks.NONE_DECLARED, checks.NONE_DECLARED, []]);
     await f.stop();
   });
 
-  it('says on the row what kind it assumed for a line read two ways, and nothing of it where the kind was said', async () => {
+  // The owner's plan, wave 4: the kind is the filer's word. A line naming a pull request is not read as a review.
+  it('files a line naming a pull request as implement where no kind was said, as said where one was, assuming nothing', async () => {
     const { f, checkout } = await heldFiling();
     checkout.release();
     await checkout.held;
@@ -561,8 +552,10 @@ describe('a filing whose setup outlives its answer', () => {
     expect(await until(() => f.started.length === 1, WAIT_MS)).toBe(true);
     await delegated(f.o, 'Fix the three tests switched off on main since PR #9', { mode: 'review' });
     expect(await until(() => f.started.length === 2, WAIT_MS)).toBe(true);
-    const done = 'findings listed by severity with file:line, nothing else';
-    expect([rowWith(f.o, 'PR #8').lastAction, rowWith(f.o, 'PR #9').lastAction]).toEqual([`assumed a review that changes no code, since the line names a pull request or an audit · ${done}`, `assumed ${done}`]);
+    const all = f.o.store.tasks();
+    const modeOf = (word: string): string | undefined => (all.ok ? all.value.find((r) => r.brief.includes(word))?.mode : undefined);
+    expect([modeOf('PR #8'), modeOf('PR #9')]).toEqual(['implement', 'review']);
+    expect([rowWith(f.o, 'PR #8').lastAction, rowWith(f.o, 'PR #9').lastAction].filter((l) => l.includes('assumed'))).toEqual([]);
     await f.stop();
   });
 });

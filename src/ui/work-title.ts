@@ -17,7 +17,7 @@ import { isFixLine } from '../harness/fix-line.js';
 import { isDocsTask } from '../harness/goal-docs.js';
 import { FIX_MARKER } from '../harness/integrate.js';
 import { LAND_MARKER } from '../harness/land-fix.js';
-import { ID_REF, inWords } from './links.js';
+import { ID_REF } from './links.js';
 import { clipWords } from './paint/lay.js';
 import { c, widthOf, type Cell, type Ink } from './paint/model.js';
 import type { Store, TaskRow } from '../memory/store.js';
@@ -98,7 +98,7 @@ const DOES: readonly (readonly [(brief: string) => boolean, string])[] = [
 /** **A title is a label, never the whole ask** (the owner, 2026-11-26: "nobody likes to read a lot"): a first sentence
  *  ran to 170 characters, and the chat said it whole — three rows in the link's ink — on every line about that work.
  *  Seventy-two cells is a commit subject's own outer limit, and one row of the chat; the ask itself stays on the work's
- *  card and its report. Cut at a word, last of all: the words a title is read out of (`inWords`) are found first. */
+ *  card and its report. Cut at a word, last of all. */
 const TITLE_MAX = 72;
 /** **A label cut short says so** (the sixth walk, 2026-11-29): cut where a phrase ends and said with no `…`, "Add a
  *  search command that finds links whose title" read whole, and ran on into the words drawn after it — a done card's
@@ -164,12 +164,11 @@ const taskTitle = (t: Held, at: Reading, depth: number): string => {
 /** A goal by its ask; an older one, whose planning was never replayed to this client (`rememberName` hears only what is
  *  replayed on connect, so the owner's chat still read `goal g165 failed`, 2026-10-29), by the first of its own tasks the
  *  client holds — the board's rows carry each task's goal (`tree-board.ts`) — never by Briefy's own work on it. */
-const worded = (title: string): string => inWords(title) || title;
 const goalTitle = (id: string, at: Reading): string => {
   const ask = at.ask(id);
-  if (ask !== '') return at.cut(worded(asked(ask)));
+  if (ask !== '') return at.cut(asked(ask));
   const first = at.tasksOf(id).filter(([, t]) => helperOf(t) === null).sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }))[0]?.[1];
-  return first === undefined ? '' : worded(ownName(first)) || at.cut(worded(asked(first.brief)));
+  return first === undefined ? '' : ownName(first) || at.cut(asked(first.brief));
 };
 
 const rowsIn = (at: Titles | StoredTitles): Rows => (stored(at) ? storedIn(at) : heldIn(at));

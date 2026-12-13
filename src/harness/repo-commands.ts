@@ -9,7 +9,7 @@ import { compileMemory } from '../memory/compile.js';
 import { exportManagedSection } from '../workers/rules-files.js';
 import { auditRepo } from './audit.js';
 import { showFile } from './show-file.js';
-import { declareChecks, declaredChecks } from './checks.js';
+import { declaredChecks } from './checks.js';
 import { repoLines, repoState } from './repo-state.js';
 import { archiveRepo, ARCHIVE, REMOVE, removeRepo, type LeaveAsk } from './repo-leave.js';
 import type { GoneRepo } from './repo-rows.js';
@@ -79,13 +79,10 @@ export const REPO_COMMANDS: Readonly<Record<string, RepoCommand>> = {
     return written.ok ? `rules exported to ${written.value.join(', ')}` : written.error.message;
   },
   '/checks': async (o, rest, front) => {
-    if (rest[0] === 'ci' && front !== undefined) return front.file(ciChecksBrief((await declaredChecks(o.cwd, 'HEAD')).note));
-    if (rest[0] === 'write') {
-      const written = await declareChecks(o.cwd);
-      return written.ok ? written.value.note : written.error;
-    }
-    // Every note already names where it came from — the declaration, what was detected, or that there is
-    // neither — so a `source:` label in front of it only stuttered: "detected: detected test · lint" (R27).
+    // `write` is `ci`'s other name: Briefy never writes a check it guessed — your agent declares them, and the task's gate runs each.
+    if ((rest[0] === 'ci' || rest[0] === 'write') && front !== undefined) return front.file(ciChecksBrief((await declaredChecks(o.cwd, 'HEAD')).note));
+    // Every note already names where it came from — the declaration, or that there is none — so a `source:` label in
+    // front of it only stuttered (R27).
     return (await declaredChecks(o.cwd, 'HEAD')).note;
   },
   // Security scanning, on demand and nothing bundled: the manager the repo already uses reads its own lockfile

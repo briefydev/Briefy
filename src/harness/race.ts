@@ -21,14 +21,13 @@ import { fixesOf } from './review.js';
 import { REVIEW_FEEDBACK } from './kept-session.js';
 import type { EventBus, Stamped } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
-import { briefLine, compileIntent } from '../core/intent.js';
+import { briefLine, compileIntent, RACE_LINE as MARK } from '../core/intent.js';
 import type { StartTask, TaskControls } from '../tools/types.js';
 import type { Profile } from './modes.js';
 import type { RequestIdentity } from '../memory/invocation-usage.js';
 import { fileChild, fileUnder } from './accounting-parent.js';
 import { looksOf, pickCard } from './kept-shown.js';
 
-const MARK = /^Race (r\d+) · attempt (\d+) of (\d+) · (\S+)$/mu;
 const ENDED: ReadonlySet<string> = new Set(['done', 'merged', 'failed', 'dropped']);
 const MIN_ATTEMPTS = 2;
 const USD_DECIMALS = 2;

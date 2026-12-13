@@ -3,7 +3,7 @@
 import { REVIEW } from '../core/budgets.js';
 import type { EventBus } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
-import { DEFAULT_DONE, asMode, briefLine, parseBriefLine, type Intent } from '../core/intent.js';
+import { asMode, briefLine, parseBriefLine, typedDone, type Intent } from '../core/intent.js';
 import { guarded } from '../core/guard.js';
 import { taskIn, taskRows, type Store, type TaskRow } from '../memory/store.js';
 import { identityOf } from '../workers/adapter.js';
@@ -101,9 +101,9 @@ export const fixLineOf = (reviewed: Pick<TaskRow, 'id' | 'brief'>, blockers: rea
     doneWhen: ['the change is committed on the task branch'],
     mode: 'implement',
   };
-  // Only what the developer typed is worth protecting: a done-when that is merely the mode's default is not a
+  // Only what the developer typed is worth protecting: a done-when an older brief carries as Briefy's default is not a
   // clause anyone wrote, and restoring it duplicates what `framed` already says (R20 review).
-  const typed = asked.doneWhen.length === DEFAULT_DONE.implement.length && asked.doneWhen.every((d, i) => d === DEFAULT_DONE.implement[i]) ? [] : asked.doneWhen;
+  const typed = typedDone(asked.doneWhen);
   // The spec travels with the fix (M17 E1). A fix task is judged by the same verifier as the task it fixes, and
   // a fix filed without the spec would be a task whose acceptance list is the two generic defaults — the very
   // contract this item replaced. It is appended rather than rebuilt: the supervisor already paid for it once.

@@ -421,12 +421,6 @@ export const CACHE = {
   hitRate: 0.7,
 } as const;
 
-/** What detection may spend asking this machine whether a check's runner is here (`harness/runnable.ts`). */
-export const DETECT = {
-  probeMs: 10_000, // one `python3 -c "import pytest"` or `java -version`: tenths of a second here, so past this it is hung, not slow
-  missMs: 15_000, // a runner found missing is asked again after this: reading the miss, installing it and typing the next line take longer, and asking costs a few process starts (under 0.2 s for all of them, measured)
-} as const;
-
 /** Progress is repo state (M11.4): the cheapest declared check after every quiet moment that follows a write. */
 export const PROGRESS = {
   quietMs: 2000, // no write for this long → the check runs

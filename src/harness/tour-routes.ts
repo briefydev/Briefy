@@ -66,7 +66,7 @@ const checksLine = async (b: Seen | null): Promise<string> => {
   // synced folder is never offered, as the offer itself would say.
   if (b.repo === '') return placeSaid(b.folder, homedir()) ?? NOT_YET;
   const declared = await declaredChecks(b.folder, '');
-  return declared.checks.length === 0 ? 'no checks found — commit and summary are the gate' : `checks: ${declared.checks.map((c) => c.name).join(' · ')}`;
+  return declared.checks.length === 0 ? declared.note : `checks: ${declared.checks.map((c) => c.name).join(' · ')}`;
 };
 
 /** A first run is one that has never been offered the card and has never run a task. An install with history —

@@ -49,19 +49,15 @@ it('sends all-unrun checks to the judge, which may ask for a retry', async () =>
 });
 
 describe('what the judge’s word does to the task', () => {
+  // The owner's plan, wave 4: no words of the summary are read. An empty branch whose report claims no change ends done
+  // as it said, the summary's first line quoted in the note, whatever that line says.
   it.each([
-    ['Nothing to do here: a greeting\nasks for no repo change', 'a greeting asks for no repo change'],
-    ['Nothing to do. a greeting asks for no repo change', 'a greeting asks for no repo change'],
-    ['Nothing to do — a greeting asks for no repo change', 'a greeting asks for no repo change'],
-    ['Nothing to do here — a greeting asks for no repo change', 'a greeting asks for no repo change'],
-    ['Nothing to do here a greeting asks for no repo change', 'a greeting asks for no repo change'],
-    ['Nothing to do a greeting asks for no repo change', 'a greeting asks for no repo change'],
-    ['nothing to do here: the flag is already on', 'the flag is already on'],
-    ['Nothing to do here: 已完成', '已完成'],
-    ['Nothing to do  here:  the flag\tis on', 'the flag is on'],
-    ['Nothing to do. Here the flag is on', 'the flag is on'],
-    ['Nothing to do: it is there already', 'it is there already', 'no change was committed — the branch has commits, and every file is as its base has it, so there is nothing to merge'],
-  ])('finishes an enabled honest no-change report as it said, a note on its row, never a pause: %s', async (summary, reason, evidence = 'nothing was committed — the branch is exactly its base, so there is nothing to merge') => {
+    ['Nothing to do here: a greeting\nasks for no repo change', 'nothing to do here: “Nothing to do here: a greeting” — finished with no change'],
+    ['The flag is already on in src/flags.ts; nothing needed changing', 'nothing to do here: “The flag is already on in src/flags.ts; nothing needed changing” — finished with no change'],
+    ['done', 'nothing to do here: “done” — finished with no change'],
+    ['', 'nothing to do here — finished with no change'],
+    ['It is there already', 'nothing to do here: “It is there already” — finished with no change', 'no change was committed — the branch has commits, and every file is as its base has it, so there is nothing to merge'],
+  ])('finishes an enabled honest no-change report as it said, a note on its row, never a pause: %j', async (summary, note, evidence = 'nothing was committed — the branch is exactly its base, so there is nothing to merge') => {
     const h = bootHarness();
     h.store.ensureTask('1', 'Hello', 'implement');
     const { judge, asked } = judgeSaying({ recourse: { kind: 'accept', why: 'must not reach the judge' } });
@@ -72,36 +68,15 @@ describe('what the judge’s word does to the task', () => {
     }, fresh());
     expect(next).toEqual({ outcome: ok(report) });
     expect(asked.recourse).toEqual([]);
-    expect(h.seen.flatMap((e) => (e.type === 'task.alert' ? [e.detail] : []))).toEqual([`nothing to do here: ${reason} — finished with no change`]);
+    expect(h.seen.flatMap((e) => (e.type === 'task.alert' ? [e.detail] : []))).toEqual([note]);
   });
 
+  // A report that claims a change on an empty branch, a dirty tree, or own calls off is still refused.
   it.each([
     ['off', 'Nothing to do: a greeting', [], 'nothing was committed — the branch is exactly its base'],
-    ['on', 'Nothing to do', [], 'nothing was committed — the branch is exactly its base'],
-    ['on', 'Nothing to do here', [], 'nothing was committed — the branch is exactly its base'],
-    ['on', '...', [], 'nothing was committed — the branch is exactly its base'],
-    ['on', ': +', [], 'nothing was committed — the branch is exactly its base'],
-    ['on', 'Nothing to do here...', [], 'nothing was committed — the branch is exactly its base'],
-    ['on', 'Nothing to do here: — ...', [], 'nothing was committed — the branch is exactly its base'],
-    ['on', 'Nothing to do here: +', [], 'nothing was committed — the branch is exactly its base'],
-    ['on', 'Nothing to do here: 42', [], 'nothing was committed — the branch is exactly its base'],
-    ['on', 'Nothing to do here: a + b', [], 'nothing was committed — the branch is exactly its base'],
-    ['on', 'Nothing to do here —', [], 'nothing was committed — the branch is exactly its base'],
-    ['on', 'Nothing to do —', [], 'nothing was committed — the branch is exactly its base'],
-    ['on', 'Nothing to do here :', [], 'nothing was committed — the branch is exactly its base'],
-    ['on', 'Nothing to do here .', [], 'nothing was committed — the branch is exactly its base'],
-    ['on', 'Nothing to do here -', [], 'nothing was committed — the branch is exactly its base'],
-    ['on', 'Nothing to do here:\n  ', [], 'nothing was committed — the branch is exactly its base'],
-    ['on', 'Nothing to do  here', [], 'nothing was committed — the branch is exactly its base'],
-    ['on', 'Nothing to do\there', [], 'nothing was committed — the branch is exactly its base'],
-    ['on', 'Nothing to do. Here', [], 'nothing was committed — the branch is exactly its base'],
-    ['on', 'Nothing to do: here.', [], 'nothing was committed — the branch is exactly its base'],
-    ['on', 'Nothing to do... here.', [], 'nothing was committed — the branch is exactly its base'],
-    ['on', 'Nothing to do here here', [], 'nothing was committed — the branch is exactly its base'],
-    ['on', 'Nothing to doing: a greeting', [], 'nothing was committed — the branch is exactly its base'],
     ['on', 'Nothing to do: a greeting', REPORT.changes, 'nothing was committed — the report claims a change'],
+    ['on', 'Added the flag to src/flags.ts', REPORT.changes, 'nothing was committed — the branch is exactly its base'],
     ['on', 'Nothing to do: a greeting', [], 'uncommitted changes in a.txt'],
-    ['on', 'done', [], 'nothing was committed — the branch is exactly its base'],
   ] as const)('keeps ordinary refusal for %s / %s / %j / %s', async (word, summary, changes, evidence) => {
     const h = bootHarness();
     const { judge, asked } = judgeSaying({ recourse: { kind: 'kill', why: 'the refusal stands' } });

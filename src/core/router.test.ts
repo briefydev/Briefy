@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { describe, expect, it } from 'vitest';
-import { controlCommand, correctionRest, route, saysNoWork, unsureKindRest } from './router.js';
+import { controlCommand, correctionRest, route, unsureKindRest } from './router.js';
 
 // F-e1 preservation ledger — E1/R1 §3.1, fix 2 (2026-09-16), owner's #75.
 // Every original id/input/label in sets/e1.jsonl maps unchanged to this file's
@@ -14,9 +14,10 @@ import { controlCommand, correctionRest, route, saysNoWork, unsureKindRest } fro
 // Walk 8 (2026-12-09): seven rows first labelled memory are labelled chat — e1-013, 086, 147, 155, 157, 182, 203. Each
 // is plain speech with no asking word ("from now on please dont reply like a story…", "make it a strict rule i cant
 // dictate every time…"), which the router kept raw; the model reads them now and keeps what should be kept, in clean
-// words, a rule too (e1-086). The zero-stolen-chat gate below holds the router to that.
+// words, a rule too (e1-086). The zero-stolen-chat gate below holds the router to that. The five mashed-keyboard rows,
+// e1-261 to 265, are labelled chat: no letter test reads a line before the model does.
 describe('E1 routing corpus', () => {
-  const labelled = z.object({ id: z.string(), input: z.string(), label: z.enum(['chat', 'task', 'memory', 'command', 'unknown']) });
+  const labelled = z.object({ id: z.string(), input: z.string(), label: z.enum(['chat', 'task', 'memory', 'command']) });
   const corpus = readFileSync(new URL('../evals/sets/e1.jsonl', import.meta.url), 'utf8')
     .split('\n').filter((line) => line.trim() !== '').map((line) => labelled.parse(JSON.parse(line)));
 
@@ -35,10 +36,10 @@ describe('E1 routing corpus', () => {
 describe('the task-control rule', () => {
   it('routes a control line to the command it means', () => {
     expect(route('stop all tasks')).toEqual({ kind: 'command', rule: 'task-control' });
-    expect(route('please kill everything')).toEqual({ kind: 'command', rule: 'task-control' });
+    expect(route('kill everything')).toEqual({ kind: 'command', rule: 'task-control' });
     expect(route('pause #12')).toEqual({ kind: 'command', rule: 'task-control' });
     expect(controlCommand('stop all tasks')).toBe('/kill all');
-    expect(controlCommand('ok, cancel the workers')).toBe('/kill all');
+    expect(controlCommand('cancel the workers')).toBe('/kill all');
     expect(controlCommand('pause #12')).toBe('/pause 12');
     expect(controlCommand('resume task 7')).toBe('/resume 7');
     expect(controlCommand('stop 3.')).toBe('/kill 3');
@@ -87,7 +88,7 @@ describe('the task-control rule', () => {
   // The word list is gone (fix 2, 2026-09-16): "check how much more time is needed" spawned a $0.88 worker to
   // answer a question, because `check` was a verb and "check how" a rule. No verb, path, URL, issue reference,
   // "do it" or length makes a line a task here any more — the model reads those, with `delegate` in hand.
-  it('routes every line that is not a command, a control line, a rule or gibberish to the model', () => {
+  it('routes every line that is not a command, a control line or a rule to the model', () => {
     for (const line of [
       'check how much more time is needed for #74',
       'check if he fixed it',
@@ -111,17 +112,16 @@ describe('the task-control rule', () => {
     expect(route('delegate:').kind).toBe('chat');
   });
 
-  // "Hey", sent from the phone's `New task` box, was filed as task #4808 (the owner, 2026-11-23).
-  it('reads a greeting, a thank-you or bare filler as no work, and one word more as work again', () => {
-    for (const line of ['Hey', 'hi', 'Hello!', 'hey there', 'Hi Briefy 👋', 'good morning', 'thanks', 'ok thank you!', 'How is it going', 'ok', 'yes please', '👋']) {
-      expect([line, saysNoWork(line)]).toEqual([line, true]);
+  // No list of greetings, filler words or unpronounceable letters reads a line first: the model answers a "hey", a
+  // thank-you and a mashed keyboard as it answers anything else.
+  it('leaves a greeting, a thank-you, bare filler and a mashed keyboard to the model', () => {
+    for (const line of ['Hey', 'hi', 'Hello!', 'Hi Briefy 👋', 'good morning', 'thanks', 'ok', 'yes please', '👋', 'asdkjhasd', 'xkcdjklsdf']) {
+      expect([line, route(line)]).toEqual([line, { kind: 'chat', rule: 'default' }]);
     }
-    for (const line of ['hey, fix the login page', 'hi can you add a README', 'thanks, now deploy it', 'add a greeting that says hello', 'history', 'why does the limiter drop packets', 'do it']) {
-      expect([line, saysNoWork(line)]).toEqual([line, false]);
-    }
-    // `delegate:` typed before a greeting files nothing either: the line is the conversation's.
-    expect(route('delegate: hey').kind).toBe('chat');
-    expect(route('delegate: hey, add a health endpoint')).toEqual({ kind: 'task', rule: 'delegate-prefix' });
+    // A word before a control line or an opener leaves it to the model too: only the line's own shape is read.
+    expect(['please kill everything', 'ok, cancel the workers'].map((line) => [route(line).kind, controlCommand(line)])).toEqual([['chat', null], ['chat', null]]);
+    // `delegate:` is the `+` box typed out: it files what was typed after it.
+    expect(route('delegate: hey')).toEqual({ kind: 'task', rule: 'delegate-prefix' });
   });
 
   it('does not turn a question or a complaint that names a file into work (R27, 2026-09-04)', () => {
@@ -174,7 +174,7 @@ describe('the task-control rule', () => {
   // not a rule; a money/limit line is a rule, stored without the surrounding prose; when unsure, ask once.
   it.each([
     ['Not that edit: keep the retry loop and drop the new flag', 'keep the retry loop and drop the new flag'],
-    ['No, not that edit, never touch the lockfile', 'never touch the lockfile'],
+    ['Not that edit, never touch the lockfile', 'never touch the lockfile'],
     ['undo that change', ''],
     ['that edit was wrong — put the old timeout back', 'put the old timeout back'],
   ])('reads %j as a correction of the last edit for the model, never memory (S47/S67/S108)', (line, rest) => {
@@ -206,17 +206,11 @@ describe('the task-control rule', () => {
     }
   });
 
-  it('reads a line in any script, and still catches a mashed keyboard (R27, 2026-09-04)', () => {
-    // The vowel test is Latin-only, so every token of another script scored as unpronounceable and the whole
-    // line was answered "I could not read that as anything" — the product unreachable in those languages.
-    for (const line of ['почему сборка падает', '添加一个测试', 'なぜテストが失敗するのですか', 'เพิ่มการทดสอบ', '안녕하세요 테스트를 추가해 주세요']) {
-      expect(route(line).kind).not.toBe('unknown');
+  it('leaves a line in any script to the model, and this repo\'s own vocabulary too (R27, 2026-09-04)', () => {
+    // A Latin-only vowel test once scored every token of another script as unpronounceable, and the whole line was
+    // answered "I could not read that as anything" — the product unreachable in those languages.
+    for (const line of ['почему сборка падает', '添加一个测试', 'なぜテストが失敗するのですか', 'เพิ่มการทดสอบ', '안녕하세요 테스트를 추가해 주세요', '为什么构建失败？', 'tsc npm ssh sql']) {
+      expect([line, route(line).kind]).toEqual([line, 'chat']);
     }
-    // A question ends in `？` where it is written in those scripts — the model's, like every question.
-    expect(route('为什么构建失败？').kind).toBe('chat');
-    // What the rule is actually for.
-    expect(route('xkcdjklsdf').kind).toBe('unknown');
-    // And what it must never catch: this repo's own vocabulary.
-    expect(route('tsc npm ssh sql').kind).not.toBe('unknown');
   });
 });

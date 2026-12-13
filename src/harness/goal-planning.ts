@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { BRIEF, PLAN } from '../core/budgets.js';
 import { fields, parsed } from '../core/json.js';
 import { parsePlan, singlePlan, type Plan } from '../core/goal.js';
-import { asMode, modeOf } from '../core/intent.js';
+import { asMode } from '../core/intent.js';
 import { err, ok, type Result } from '../core/result.js';
 import { log } from '../core/log.js';
 import { taskIn, taskRows, type GoalRow, type Store, type TaskRow } from '../memory/store.js';
@@ -50,7 +50,7 @@ export const initialGoalPlan = async (o: Pick<GoalsOptions, 'repo' | 'planner' |
   const answer = await planningOf(o, goalId, line)(asked, inputs.value(owner));
   const planned = answer.ok && answer.value.tasks.length === 0 ? err('the planner returned an empty initial plan') : answer;
   const headline = asked.split('\n')[0] ?? '';
-  const plan = planned.ok ? planned.value : { tasks: singlePlan(asked, modeOf(headline, { goalFallback: true })).tasks.map((task) => task.mode === 'implement' ? { ...task, line: headline, carries: [asked] } : task) };
+  const plan = planned.ok ? planned.value : { tasks: singlePlan(asked, 'implement').tasks.map((task) => ({ ...task, line: headline, carries: [asked] })) };
   return ok({ plan: planWithInputs(plan, inputs.value), note: planned.ok ? '' : `the planner did not answer (${clip(planned.error, PLAN.predecessorChars)}) — this runs as one task` });
 };
 

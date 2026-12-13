@@ -2,7 +2,7 @@
 // and failed the verifier. The judge's sizing call now says when a line asks for no change (`arbiter.ts`, S205), before
 // the expansion is read (`spec-expand.ts nothingToDo`): no worker starts and the row is dropped. With own calls in
 // workers, the worker explains the no-change intent instead; the verifier refuses the empty branch, and recourse ends
-// the task done as the worker said, a note on its row — never a pause.
+// the task done as its report said, the summary's first line quoted in a note.
 import { describe, expect, it, vi } from 'vitest';
 import { ok } from '../core/result.js';
 import type { OwnCallsWord } from '../core/config.js';
@@ -70,7 +70,7 @@ describe('a line that asks for no change', () => {
     expect(out.brief).toContain('Size: small');
     expect(out.sent[0]).not.toContain('write your own short spec');
     expect(out.state).toBe('done');
-    expect(out.summary).toContain('the line is a greeting and asks for no repo change');
+    expect(out.summary).toBe('nothing to do here: the line is a greeting and asks for no repo change');
     expect(out.failedChecks).toContainEqual(expect.stringContaining('nothing was committed'));
   });
 

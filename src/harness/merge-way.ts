@@ -13,7 +13,6 @@ import { wholeSubject } from '../core/phrase.js';
 import { withRulesAside } from '../workers/rules-files.js';
 import { BRIEFY_COAUTHOR, sameTrailer, taskTrace, tracedId } from '../workers/coauthor.js';
 import { isGoalId } from '../core/goal.js';
-import { inWords, namesWork } from '../ui/links.js';
 import { DECLARATION, declaredIdentity } from './checks.js';
 import type { MergeWay } from '../core/prefer.js';
 import { loosens, movedBy, putBack, type Ratchet } from './declared-ratchet.js';
@@ -39,13 +38,13 @@ const SENTENCE_END = /(?<=[.!?])\s/;
 
 /** **A task's merge onto its goal's branch is titled apart from the commit it brings** (goal g306, 2026-12-04: `git log`
  *  read each part twice, its own commit and the `--no-ff` merge of it under the very same subject). The merge says it is
- *  one, in git's own word, and names no id or branch (`subjectOf`); the task's commit keeps its subject. */
+ *  one, in git's own word; the task's commit keeps its subject. */
 const MERGING = 'Merge: ';
 
 /** A landing's commit message — a `/merge`'s and a task's landing on its goal alike. **The subject says what changed, in
  *  words** (the owner, 2026-10-29: "the commits, PRs etc should look meaningfull instead of just g123"; it read
  *  `Merge goal g187: Fix the root cause of…`, three said `One task`): `summary`, the work's own commit (`workSubject`),
- *  else the first sentence of what it was asked — a goal's is its ask — cut whole to the 60 columns a commit-msg hook
+ *  else the first sentence of what it was asked, as written — a goal's is its ask — cut whole to the 60 columns a hook
  *  holds it to (`hookWidth`, `core/phrase.ts wholeSubject`), the whole line leading the body when it was cut (drive
  *  2026-09-22 row 17). A goal's body is what it landed (`landedList`). Which work it was is the trace on its last line
  *  (`Briefy-Task: <id>`), as a worker's own commits carry it: the goal check, the goal's base and the edits reader find a
@@ -54,16 +53,16 @@ export const landingMessage = (id: string, brief: string, summary: string, mergi
   const asked = (brief.split('\n')[0] ?? '').trim();
   const [first = '', ...rest] = isGoalId(id) ? [] : unhinted(summary).trim().split('\n');
   const line = first.trim() !== '' ? first.trim() : (asked.split(SENTENCE_END)[0] ?? asked).replace(/\.$/, '');
-  const { said, whole } = subjectLine(line, asked, { merging });
+  const { said, whole } = subjectLine(line, { merging });
   const body = isGoalId(id) ? doneOf(unhinted(summary)) : rest.join('\n').trim();
   return judged([said, whole, body, taskTrace(id)].filter((part) => part !== '').join('\n\n'));
 };
 
 /** The subject a landing's `line` makes, a merge's said as one (`MERGING`), cut whole to the hook's width — and the
  *  whole line for the body where the subject is not it. */
-const subjectLine = (line: string, asked: string, o: { readonly merging: boolean }): { readonly said: string; readonly whole: string } => {
+const subjectLine = (line: string, o: { readonly merging: boolean }): { readonly said: string; readonly whole: string } => {
   const lead = o.merging ? MERGING : '';
-  const said = wholeSubject(`${lead}${subjectOf(line, asked)}`, SUBJECT_COLS, hookWidth);
+  const said = wholeSubject(`${lead}${line}`, SUBJECT_COLS, hookWidth);
   return { said, whole: said === `${lead}${line}` ? '' : line };
 };
 
@@ -114,16 +113,6 @@ const landedList = async (read: Read, from: string, branch: string): Promise<str
  *  is a goal's — its commits are no task's own work either; `merging`: a task's `--no-ff` merge onto its goal's branch. */
 export const messageFor = async (read: Read, row: { readonly id: string; readonly brief: string; readonly base?: string | null; readonly branch: string }, onto: string, at: { readonly beyond?: string | undefined; readonly merging?: boolean } = {}): Promise<string> =>
   landingMessage(row.id, row.brief, isGoalId(row.id) ? await landedList(read, onto, row.branch) : await workSubject(read, row, [onto, at.beyond ?? '']), at.merging);
-
-/** **A subject never names an id, a branch or an id placeholder** (goal g241, 2026-10-30: main took "Starting from branch
- *  carry/g165 (this goal's work so…" from a goal's first sentence, word for word): `line` as it is where it names none,
- *  else in words as the board titles the work (`ui/work-title.ts`, `inWords`), else the first sentence of what was
- *  asked that says something in words, else what the landing does. */
-const subjectOf = (line: string, asked: string): string => {
-  if (!namesWork(line)) return line;
-  const sentences = [line, ...asked.split(SENTENCE_END).map((s) => s.trim().replace(/\.$/u, ''))];
-  return sentences.map(inWords).find((s) => s !== '') ?? 'Land the work';
-};
 
 /** The task a landing on a goal's branch landed: the one its trace names (`landingMessage`; `traced`, the trace's values),
  *  or, from before 2026-10-29, the one its subject named (`Land task #7 on goal/x: …`). */
@@ -219,7 +208,7 @@ const shortForms = (message: string, commits: string, keep: readonly string[]): 
   const credited = fallbackOf(message, commits, keep);
   const bare = fallbackOf(message, commits);
   const traced = tracedId(message);
-  // The last resort says what the landing does and leaves which work it was to the trace: a subject names no id (`subjectOf`).
+  // The last resort says what the landing does and leaves which work it was to the trace.
   const goal = /^Merge goal g\d+\b/u.test(message) || (traced !== undefined && isGoalId(traced));
   const task = /^(?:Land|Merge) task #\d+\b/u.test(message) || traced !== undefined;
   const last = goal ? "Land the goal's work" : task ? "Land the task's work" : undefined;

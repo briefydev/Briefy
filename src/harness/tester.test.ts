@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
 import { rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { builderNote, inSourceNote, leftoverNote, linesForTester, othersIn, runnersIn, TESTER_OPENING, testerBrief, testerFor, toldOf } from './tester.js';
+import { builderNote, inSourceNote, leftoverNote, linesForTester, runnersIn, TESTER_OPENING, testerBrief, testerFor, toldOf } from './tester.js';
 import type { TestsMode } from './tests-mode.js';
 import type { Size } from './arbiter.js';
 import { earsLine, floorSpec, parseSpec, testsWritten, withSpec, type Acceptance } from './spec.js';
@@ -52,14 +52,17 @@ describe('when a task gets a tester at all', () => {
     expect([lines('on', 'small') > 0, lines('on', 'large') > 0]).toEqual([true, true]);
   });
 
-  it('does not when the repo has no runner: the task skips the leg', () => {
-    // `testsFirst` is exactly "this repo has a runner" (`floorSpec` sets it from the declared checks), so a repo
-    // with nothing to run tests in has nothing for a tester to write them in either.
+  it('does not when the repo declares no check: the task skips the leg', () => {
+    // `testsFirst` is "this repo declares checks" (`floorSpec` sets it from the declared checks), so a repo with
+    // nothing declared has nothing for a tester's tests to be proved red by either.
     expect(linesForTester(compiled([]), 'implement')).toEqual([]);
-    // A repo whose checks are shell commands has checks and still no runner.
-    const shell: readonly DeclaredCheck[] = [{ name: 'readme', run: 'grep -q Usage README.md' }];
-    expect(linesForTester(compiled([{ name: 'present', run: 'test -f keep.txt' }]), 'implement')).toEqual([]);
-    expect(linesForTester(compiled(shell), 'implement')).toEqual([]);
+  });
+
+  // Briefy reads no check's name or command to guess whether it runs tests (the owner, 2026-12-12): any declared check
+  // is one a red exit can prove the tester's tests by.
+  it('does when the repo declares any check, whatever its words', () => {
+    expect(onTheRunner([{ name: 'readme', run: 'grep -q Usage README.md' }])).toBe(true);
+    expect(onTheRunner([{ name: 'present', run: 'test -f keep.txt' }])).toBe(true);
   });
 
   it('does when a repo declares a linter first and the runner after it', () => {
@@ -71,15 +74,14 @@ describe('when a task gets a tester at all', () => {
     expect(linesForTester(compiled(RUNNER), 'investigate')).toEqual([]);
   });
 
-  // **Nor for a task whose object is not code** (T59 row 1). The drive's #1 — *"add a test file for slugify"* —
-  // had a tester write the acceptance tests for a task that *is* writing tests, from an omission list that asked
-  // for input validation and a docs line; the builder then had to change production code to make them pass.
-  it('does not for a line whose object is a test file or a text file, on the very same runner', () => {
-    const forLine = (line: string): string => withSpec(line, floorSpec({ line, mode: 'implement', size: 'large', doneWhen: ['it covers the documented cases'], checks: RUNNER, feedback: [], lessons: [] }));
-    expect(linesForTester(forLine('add a test file for slugify in test/slug.test.js'), 'implement')).toEqual([]);
-    expect(linesForTester(forLine('add an MIT LICENSE naming the copyright holder'), 'implement')).toEqual([]);
-    // …and the line beside them, on the same repo, still gets one.
-    expect(linesForTester(forLine('add a truncate helper in src/truncate.js and wire it to the cli'), 'implement').length).toBeGreaterThan(0);
+  // The tester follows the task's mode and the repo's runner (the owner's plan, wave 4): no reading of the file a line
+  // names decides it. T59 row 1's harm — a tester asked for input validation and a docs line on a task writing tests —
+  // came from the omission template, which is gone: the tester is handed only the request's own lines.
+  it('does for any implement line on the same runner, whatever file it names, with only its own lines', () => {
+    const forLine = (line: string): readonly Acceptance[] => linesForTester(withSpec(line, floorSpec({ line, mode: 'implement', size: 'large', doneWhen: ['it covers the documented cases'], checks: RUNNER, feedback: [], lessons: [] })), 'implement');
+    for (const line of ['add a test file for slugify in test/slug.test.js', 'add an MIT LICENSE naming the copyright holder', 'add a truncate helper in src/truncate.js and wire it to the cli']) {
+      expect(forLine(line), line).toEqual([accept('it covers the documented cases')]);
+    }
   });
 });
 
@@ -98,11 +100,10 @@ describe('what the tester is asked for, and what the builder is told', () => {
   });
 
   // F6 (2026-10-14): h-375b6056's tester left a `!` the repo's lint bans, in a file the builder may not edit.
-  it('names the repo’s other checks its files must pass as they stand — none where the repo declares none (F6)', () => {
-    const others = othersIn([{ name: 'test', run: 'npm run -s test' }, { name: 'lint', run: 'npm run -s lint' }, { name: 'typecheck', run: 'npm run -s typecheck' }]);
-    expect(others).toEqual(['npm run -s lint', 'npm run -s typecheck']);
-    expect(testerBrief('add a subtract function', LINES, 'npm test', { others })).toContain('run `npm run -s lint`, `npm run -s typecheck` and fix what they say about your files before you commit');
-    expect(brief).not.toContain('other checks');
+  it('names every declared check its files must pass in every other way — none where the repo declares none (F6)', () => {
+    const others = runnersIn([{ name: 'test', run: 'npm run -s test' }, { name: 'lint', run: 'npm run -s lint' }, { name: 'typecheck', run: 'npm run -s typecheck' }]);
+    expect(testerBrief('add a subtract function', LINES, 'npm test', { others })).toContain('run `npm run -s test`, `npm run -s lint`, `npm run -s typecheck` and fix anything they say about your files beyond the failures your tests are for, before you commit');
+    expect(brief).not.toContain('in every other way');
   });
 
   // The review of #582: the habits reached `buildBrief` alone, and the tester's brief is not built there. It carries
@@ -187,11 +188,11 @@ describe('what the tester is asked for, and what the builder is told', () => {
 });
 
 describe('what the tester’s tests are proved red by', () => {
-  // R20 review: a shell check such as `node -e …` fails on unbuilt code whatever a test asserts — so a vacuous test
-  // read as red. Only a command that runs the repo's tests can say the tests fail.
-  it('is the repo’s declared test runner, once, and nothing when the repo has none', () => {
-    expect(runnersIn([{ name: 'lint', run: 'npm run -s lint' }, ...RUNNER, { name: 'again', run: 'npm test' }])).toEqual(['npm test']);
-    expect(runnersIn([{ name: 'lint', run: 'npm run -s lint' }, { name: 'smoke', run: 'node -e "process.exit(1)"' }])).toEqual([]);
+  // R20 review: an acceptance command a model wrote fails on unbuilt code whatever a test asserts. Only the repo's own
+  // declared checks prove the tests red — each of them, by its red exit, never read by its words.
+  it('is every check the repo declares, each command once, and nothing when the repo declares none', () => {
+    expect(runnersIn([{ name: 'lint', run: 'npm run -s lint' }, ...RUNNER, { name: 'again', run: 'npm test' }])).toEqual(['npm run -s lint', 'npm test']);
+    expect(runnersIn([])).toEqual([]);
   });
 });
 
@@ -355,7 +356,9 @@ describe('a builder that touches the tester’s files is rejected, not warned', 
     } finally { off.mockRestore(); }
   });
 
-  it('when it changes the package script that runs them, but not when it changes a runner’s configuration, which is named', async () => {
+  // Briefy reads no script's words to judge whether it still runs a test runner (the owner, 2026-12-12): a change to a
+  // script a check runs, or to a runner's configuration, is named on the pass, never refused.
+  it('names on the pass a change to the package script that runs them, or to a runner’s configuration', async () => {
     const scripts = (test: string): string => JSON.stringify({ name: 'x', scripts: { test, lint: 'true' } });
     const onRunner = async (builder: (d: string) => Promise<void>, more: Readonly<Record<string, string>> = {}): Promise<Verification> => {
       const t = await afterTheTester(async (d) => {
@@ -365,8 +368,8 @@ describe('a builder that touches the tester’s files is rejected, not warned', 
       return verifyWorktree({ cwd: t.dir, base: t.base, mode: 'implement', report: report(['src/a.ts', 'package.json', 'vitest.config.ts']), jail: unjailed(), tested: t.tested, brief: withSpec('x', floorSpec({ line: 'x', mode: 'implement', size: 'large', doneWhen: ['a is two'], checks: [{ name: 'test', run: 'npm run -s test' }], feedback: [], lessons: [] })) });
     };
     const neutered = await onRunner((d) => builtWith(d, { test: 'echo ok', lint: 'true' }));
-    expect(guardOf(neutered)?.ok).toBe(false);
-    expect(guardOf(neutered)?.evidence).toContain('`test` script');
+    expect(guardOf(neutered)?.ok).toBe(true);
+    expect(guardOf(neutered)?.evidence).toContain('the builder changed package.json’s `test` script, which decides what the runner runs');
     const configured = await onRunner(async (d) => {
       // A script no check runs is the builder's to add or change.
       await builtWith(d, { test: 'node --test', lint: 'true', build: 'tsc' });
@@ -378,13 +381,13 @@ describe('a builder that touches the tester’s files is rejected, not warned', 
     const pick = (to: string) => (d: string): Promise<void> => builtWith(d, { test: 'node --test', lint: 'true', pick: to });
     const selecting = { '.briefy.json': JSON.stringify({ checks: [{ name: 'test', run: 'npm run -s test', scoped: 'node --test {tests}', select: 'npm run -s pick {files}', of: ['.ts'] }] }) };
     const picked = await onRunner(pick('echo []'), { ...selecting, 'package.json': JSON.stringify({ name: 'x', scripts: { test: 'node --test', lint: 'true', pick: 'node --test --list' } }) });
-    expect(guardOf(picked)?.ok).toBe(false);
-    expect(guardOf(picked)?.evidence).toContain('`pick` script');
+    expect(guardOf(picked)?.ok).toBe(true);
+    expect(guardOf(picked)?.evidence).toContain('the builder changed package.json’s `pick` script');
   });
 
   // R20 review: a repo fresh from `npm init` has a test script that only fails, and a builder that makes the tester's
   // tests run at all must change it. Refusing every change to the script failed every such task.
-  it('names a changed test script that still runs a test runner, and refuses only one that no longer does', async () => {
+  it('names a changed test script on the pass, whatever it now runs', async () => {
     const placeholder = 'echo "Error: no test specified" && exit 1';
     const onPlaceholder = async (to: string): Promise<Verification> => {
       const t = await afterTheTester(async (d) => {
@@ -396,7 +399,8 @@ describe('a builder that touches the tester’s files is rejected, not warned', 
     const honest = guardOf(await onPlaceholder('node --test'));
     expect(honest?.ok).toBe(true);
     expect(honest?.evidence).toContain('package.json’s `test` script');
-    expect(guardOf(await onPlaceholder('exit 0'))?.ok).toBe(false);
+    const emptied = guardOf(await onPlaceholder('exit 0'));
+    expect([emptied?.ok, emptied?.evidence.includes('package.json’s `test` script')]).toEqual([true, true]);
   });
 });
 

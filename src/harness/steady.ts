@@ -20,9 +20,6 @@ export const TEST_FILE = /(?:^|\/)(?:__tests__|tests?)\/|\.(?:test|spec)\.[cm]?[
 /** The runs a red check has had when its re-run is red too: run 1 and run 2. */
 const RED_THEN_GREEN = 2;
 
-/** A check that runs the tests, by the name the contract gives it — `test`, `test:unit`, `unit tests`. */
-const runsTests = (name: string): boolean => /test/iu.test(name);
-
 /** How a flaky check's evidence begins. A warning, as every warning's evidence is (`verifierPrompt` cuts `warning: `). */
 const FLAKY = 'warning: flaky — red on run 1, green on run 2. Run 1 said:';
 
@@ -107,12 +104,11 @@ const aloneOnce = (o: Runs): Promise<Check> => alone(o, { reds: [o.first], runs:
 /** **A goal's once-run, its timeouts alone** (2026-10-29, g217): the goal's final check runs its selection once, so a
  *  case cut by its own 40 s timeout at load ~45 failed the goal twice, its task having shown the file green alone. Such
  *  files run alone as a task's do; any other red stands, and the batch never runs again. */
-export const timeoutsAlone = (o: Runs): Promise<Check> => (runsTests(o.first.name) && !o.first.ok && timedOutOnly(o) ? aloneOnce(o) : Promise.resolve(o.first));
+export const timeoutsAlone = (o: Runs): Promise<Check> => (!o.first.ok && timedOutOnly(o) ? aloneOnce(o) : Promise.resolve(o.first));
 
-/** A test check as it stands after its re-runs: a green one as it stands, a red one once more (`redAgain`). Only a
- *  test check: lint, types and a build go red the same way twice, and a red round would cost twice its time (row 105's
- *  review). */
+/** A declared check as it stands after its re-runs: a green one as it stands, a red one once more (`redAgain`), whatever
+ *  its name — Briefy never reads a check's name to guess what it runs. */
 export const steadied = async (o: Runs): Promise<Check> => {
-  if (!runsTests(o.first.name) || o.first.ok) return o.first;
+  if (o.first.ok) return o.first;
   return timedOutOnly(o) ? aloneOnce(o) : redAgain(o);
 };

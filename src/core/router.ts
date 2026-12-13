@@ -1,6 +1,7 @@
-// Deterministic first (R1 §3.1) — but only for what the shape of a line settles on its own. Four rules: a slash
-// command, a control line about Briefy's own tasks, a memory opener, and a mashed keyboard. **Everything else is
-// chat, and the front's model decides whether it is a question or a piece of work** (2026-09-16, fix 2).
+// Deterministic first (R1 §3.1) — but only for what the shape of a line settles on its own: a slash command, the
+// `delegate:` prefix, the `#` sigil, a control line about Briefy's own tasks, and a memory opener. **Everything else is
+// chat, and the front's model decides whether it is a question, a greeting or a piece of work** (2026-09-16, fix 2) —
+// a mashed keyboard and a "hey" too: no list of greetings, filler words or unpronounceable letters reads them first.
 //
 // This used to hold a list of eighty verbs, an opener rule, a path rule and a "check if/how/whether" rule, and it
 // filed a task on any of them. "check how much more time is needed" spawned a $0.88 worker to answer a question
@@ -14,10 +15,6 @@ import { preferenceOf } from './prefer.js';
 
 export type Route = { readonly kind: TurnKind; readonly rule: string };
 
-/** Words that carry no intent at the start of a line; stripped repeatedly before the head is read. */
-const FILLER =
-  /^(?:[^\p{L}\p{N}/]+|(?:okay|ok|yes|yeah|yep|no|nope|now|also|and|or|but|so|then|please|just|simply|first|firstly|meanwhile|next|before that|after that|at least|good|great|nice|perfect|cool|fine|looks good|lets|let's|can you|could you|would you|will you|can we|could we|kindly|go ahead and|you can|you should|you need to|you have to|i want you to|i want you|i want to|i need you to|i need to)\b[\s,:;-]*)+/iu;
-
 /** The shape of a slash command: `/model`, `/kill 3`. Never `/Users/me/repo/a.ts`, which is a path — the slash straight
  *  after the word says so. */
 const SLASH = /^\/[a-z]+\b(?!\/)/iu;
@@ -25,23 +22,6 @@ const COMMAND = new RegExp(`${SLASH.source}|^turn (on|off)\\b`, 'iu');
 
 /** `delegate: …` is the composer's `+` typed out: file it, ask no model. `core/intent.ts` strips the prefix. */
 const DELEGATE = /^delegate:\s*\S/iu;
-const DELEGATE_PREFIX = /^delegate:\s*/iu;
-
-/** Words that only greet or thank. Whole words, and the line must be made of nothing else. */
-const SOCIAL =
-  /^(?:(?:he+y+|hi+|hello+|hiya|yo|howdy|good\s+(?:morning|afternoon|evening|night|day)|thanks|thank\s+you|thx|cheers|bye|goodbye|there|briefy|how\s+are\s+you|how\s+is\s+it\s+going|how['’]s\s+it\s+going|what['’]s\s+up)\b[^\p{L}\p{N}]*)+$/iu;
-
-/** **A line with no work in it**: a greeting, a thank-you, or nothing but filler ("ok", "yes please"). "Hey", sent
- *  from the phone's `New task` box, was filed as task #4808 — a worktree, a branch and a brief that read "Hey / Done
- *  when: the change is committed" (the owner, 2026-11-23). No door files such a line: `+` and `delegate:` ask for a
- *  piece of work, and there is none here to do. Narrow on purpose — one word of anything else and the line is work
- *  again, the box's to file or the model's to read. */
-export const saysNoWork = (text: string): boolean => {
-  // The line and its filler-stripped head, as the memory openers are read: "good" is filler, and "good morning" is not.
-  const raw = text.trim().replace(DELEGATE_PREFIX, '');
-  const head = raw.replace(FILLER, '');
-  return head === '' || SOCIAL.test(head) || SOCIAL.test(raw);
-};
 
 /** A line that asks to be kept, in so many words: `remember …`, `note that …`, `note: …`, `rule: …`. The whole line is
  *  the fact, so where it matches is where it starts.
@@ -59,12 +39,11 @@ export const saysNoWork = (text: string): boolean => {
 const MEMORY_OPENS = /^(remember|note that)\b|^(?:note|rule):/iu;
 const URL = /https?:\/\/\S+/iu;
 
-const isMemory = (raw: string, head: string): boolean =>
-  // Both the line and its filler-stripped head, anchored either way: an asking word can only ever lead, never be found
-  // trailing behind work. "In this project, remember …" leads with where the fact holds, so the opener is read past those
-  // words too (task rows 91, 93) — and a preference ("no co-author lines", "new rules apply to this project") is a rule
-  // however it opens (`prefer.ts`), read whole too: "no" is filler to the head.
-  !URL.test(raw) && (MEMORY_OPENS.test(head) || MEMORY_OPENS.test(raw) || MEMORY_OPENS.test(whereSaid(head).line) || preferenceOf(raw) !== null || preferenceOf(head) !== null);
+const isMemory = (raw: string): boolean =>
+  // Anchored: an asking word can only ever lead, never be found trailing behind work. "In this project, remember …"
+  // leads with where the fact holds, so the opener is read past those words too (task rows 91, 93) — and a preference
+  // ("no co-author lines", "new rules apply to this project") is a rule however it opens (`prefer.ts`).
+  !URL.test(raw) && (MEMORY_OPENS.test(raw) || MEMORY_OPENS.test(whereSaid(raw).line) || preferenceOf(raw) !== null);
 
 /** **A correction of the last edit** (S47/S67/S108): "Not that edit: …", "undo that change", "that edit was wrong". It
  *  asks for that edit to be undone or redone, once — never for a standing rule. Read as one, "Not that edit: keep the
@@ -75,12 +54,10 @@ const CORRECTION = new RegExp(String.raw`^(?:not\s+(?:like\s+)?${LAST_EDIT}|(?:u
 
 /** What a correction of the last edit says after it ("Not that edit: never touch the lockfile" → "never touch the
  *  lockfile"), `''` when nothing, or null for a line that is not one. One reading (R7): the router keeps the line out
- *  of memory, the rule readers out of the rules (`own-words.ts standingLine`, `learned.ts oneOff`), and the chips ask
+ *  of memory, the rule readers out of the rules (`own-words.ts standingLine`, `learned.ts toldOnce`), and the chips ask
  *  once about what follows it (`ui/offer.ts`). */
 export const correctionRest = (text: string): string | null => {
-  const raw = text.trim();
-  const head = raw.replace(FILLER, '');
-  const m = CORRECTION.exec(head) ?? CORRECTION.exec(raw);
+  const m = CORRECTION.exec(text.trim());
   return m === null ? null : m.input.slice(m[0].length).replace(/^[\s,:;.!—–-]+/u, '').trim();
 };
 
@@ -94,15 +71,14 @@ const UNSURE_KIND = new RegExp(String.raw`^(?:(?:remember|note)\b[\s,:]*)?(?:(?:
  *  (R7): the router keeps it as memory, the keeper asks which kind instead of keeping it (`memory/keep.ts`), and the
  *  chips answer (`ui/offer.ts`). */
 export const unsureKindRest = (text: string): string | null => {
-  const raw = text.trim();
-  const m = UNSURE_KIND.exec(raw.replace(FILLER, '')) ?? UNSURE_KIND.exec(raw);
+  const m = UNSURE_KIND.exec(text.trim());
   const rest = m === null ? '' : m.input.slice(m[0].length).trim();
   return rest === '' ? null : rest;
 };
 
-const beforeModel = (raw: string, head: string): Route | null => {
+const beforeModel = (raw: string): Route | null => {
   if (COMMAND.test(raw)) return { kind: 'command', rule: 'slash' };
-  if (DELEGATE.test(raw) && !saysNoWork(raw)) return { kind: 'task', rule: 'delegate-prefix' };
+  if (DELEGATE.test(raw)) return { kind: 'task', rule: 'delegate-prefix' };
   // `# never push to main`: a correction filed as a constraint, in one keystroke (M12.3, the screens' sigil). A `#`
   // right against a digit is a task's number, never the sigil: "#188 is done. Once its review is clean, merge it"
   // was kept as standing rule #618, and its echo dropped the `#` (S19, 2026-10-14). `# 188 …`, spaced, is still one.
@@ -110,7 +86,7 @@ const beforeModel = (raw: string, head: string): Route | null => {
   // Before the memory openers: a correction of the last edit is the model's to carry out, never a rule (S47/S67/S108).
   if (correctionRest(raw) !== null) return { kind: 'chat', rule: 'correction' };
   if (unsureKindRest(raw) !== null) return { kind: 'memory', rule: 'unsure-kind' };
-  if (isMemory(raw, head)) return { kind: 'memory', rule: 'memory-phrase' };
+  if (isMemory(raw)) return { kind: 'memory', rule: 'memory-phrase' };
   return null;
 };
 
@@ -131,7 +107,7 @@ const BARE_CONTROL = new RegExp(`^(stop|kill|cancel|halt|abort|pause|resume|unpa
 
 /** The slash command a control line means — `/kill all`, `/pause 12`, `/resume 7` — or null when it is not one. */
 export const controlCommand = (text: string): string | null => {
-  const line = text.trim().replace(FILLER, '');
+  const line = text.trim();
   const m = CONTROL.exec(line) ?? BARE_CONTROL.exec(line);
   if (!m) return null;
   const [, verb = '', id] = m;
@@ -139,38 +115,11 @@ export const controlCommand = (text: string): string | null => {
   return `${name} ${id ?? 'all'}`;
 };
 
-const control = (head: string): Route | null => (CONTROL.test(head) ? { kind: 'command', rule: 'task-control' } : BARE_CONTROL.test(head) ? { kind: 'command', rule: 'bare-control' } : null);
-
-const WORD_MIN_CHARS = 3;
-const CONSONANT_RUN = /[^aeiouy\W\d_]{5,}/iu;
-/** A vowel-less token this short is an acronym or a command, not a mashed keyboard: `npm`, `tsc`, `ssh`, `sql`,
- *  `css`, `tls`, `csrf`. They are what this repo is *about*, and a line of them was answered with "I could not
- *  read that as anything" (R20 review). */
-const ACRONYM_MAX_CHARS = 4;
-const VOWEL = /[aeiouy]/iu;
-const WORDS = /[\p{L}']+/gu;
-
-/** The vowel and consonant tests below read Latin letters and nothing else, so they may only judge Latin words.
- *  Every token of another script scored as unpronounceable, and since the rule asks whether *every* token does,
- *  a whole line of Russian, Chinese, Japanese or Thai was answered "I could not read that as anything" — chat,
- *  task, memory and goal all unreachable, in those languages, for every line (measured 2026-09-04, R27). */
-const LATIN_WORD = /^[a-z']+$/iu;
-
-/** A token nobody types on purpose: no vowel at all, or five consonants in a row. Deliberately narrow — every
- *  other rule has already declined by the time this is asked, and a real word must never be caught. */
-const notAWord = (token: string): boolean => LATIN_WORD.test(token) && token.length >= WORD_MIN_CHARS && ((!VOWEL.test(token) && token.length > ACRONYM_MAX_CHARS) || CONSONANT_RUN.test(token));
-
-/** Anything unrecognised used to fall through to a full model turn, which answered a mashed keyboard with a
- *  confident paragraph (§13, complaint 12). If every word in the line is unpronounceable, say so instead. */
-const gibberish = (raw: string): Route | null => {
-  const tokens = [...raw.matchAll(WORDS)].map((m) => m[0]).filter((w) => w.length >= WORD_MIN_CHARS);
-  return tokens.length > 0 && tokens.every(notAWord) ? { kind: 'unknown', rule: 'no-word' } : null;
-};
+const control = (line: string): Route | null => (CONTROL.test(line) ? { kind: 'command', rule: 'task-control' } : BARE_CONTROL.test(line) ? { kind: 'command', rule: 'bare-control' } : null);
 
 /** `default` is not a residue any more: it is where a question and a piece of work both go, to be told apart by
  *  the front's model, which has `delegate` for the one and an answer for the other. */
 export const route = (input: string): Route => {
   const raw = input.trim();
-  const head = raw.replace(FILLER, '');
-  return beforeModel(raw, head) ?? control(head) ?? gibberish(raw) ?? { kind: 'chat', rule: 'default' };
+  return beforeModel(raw) ?? control(raw) ?? { kind: 'chat', rule: 'default' };
 };

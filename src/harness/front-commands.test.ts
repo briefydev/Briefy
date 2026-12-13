@@ -85,6 +85,20 @@ const heardFront = async (o: Parameters<typeof offlineFront>[0] = {}): Promise<{
   return { b, seen };
 };
 
+// Briefy guesses no check (the owner, 2026-12-12): `/checks write` no longer commits checks it found — it is `/checks ci`'s
+// other name, and files the task in which the agent declares them.
+it('/checks write files the declare task, as /checks ci does, and commits nothing itself', async () => {
+  const b = await offlineFront();
+  const filed = vi.spyOn(b.front, 'file').mockResolvedValue('filed #1');
+  try {
+    expect([text(await b.front.run('/checks write')), text(await b.front.run('/checks ci'))]).toEqual(['filed #1', 'filed #1']);
+    const [write, ci] = filed.mock.calls.map(([line]) => line);
+    expect(write).toBe(ci);
+    expect(write).toContain('Declare in .briefy.json the checks this repo runs (its CI, task runner or project files)');
+    expect(write).toContain('Briefy runs these now: .briefy.json declares no checks.');
+  } finally { filed.mockRestore(); await b.stop(); }
+});
+
 describe('a short status with details on request', () => {
   it('keeps text help short and reads the requested topic', async () => {
     const b = await offlineFront();

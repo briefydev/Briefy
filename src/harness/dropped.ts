@@ -78,7 +78,7 @@ const readIn = async (words: string, o: Where): Promise<{ readonly named: Named;
 
 /** **A login or a key is never copied in** (bugs.md row 4): what the jail keeps from every worker (`jail.ts
  *  keptFromWorkers`: `~/.ssh`, `~/.config/gh`, `~/.npmrc`, the keychains) and what a first commit names a secret
- *  (`secrets.ts riskOf`: a `credentials.json`, a `.pem`), read where the original is — its copy's flat name in `Sources/`
+ *  (`secrets.ts riskOf`: a `credentials.json`, a `.pem`), read where the original is — its copy's flat name in `Files/`
  *  escapes both. Briefy's own drops are the one place in its home a person hands files over from. */
 const secretAt = (source: string, home: string): boolean =>
   [source, basename(source)].some((p) => riskOf(p) === 'secret') || (!inside(join(paths.home, 'drops'), source).ok && keptFromWorkers(source, home));

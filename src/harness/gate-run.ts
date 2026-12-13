@@ -13,11 +13,10 @@ import { keepDurations } from '../test-near.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import type { Jail } from '../workers/jail.js';
 import type { Worktree } from '../workers/worktree.js';
-import { checkLimitMs, newerSaid, taskChecks, taskDiffBase, type DeclaredCheck } from './checks.js';
+import { checkLimitMs, newerSaid, takesTests, taskChecks, taskDiffBase, type DeclaredCheck } from './checks.js';
 import { keeping } from './kept.js';
 import { probeIn } from './kept-probe.js';
 import { gateRecorder, receiptsFor } from './receipts.js';
-import { runsTests } from './spec.js';
 import { noted } from './steady.js';
 import { existsIn, formOf, GOAL_TESTS_COVERED, planned, ruleUncovered, saidTimedOut, scopedCheck, scopeOf, touchedOf, widerFor } from './verify-scope.js';
 import { changedIn, clean, command, gateOf, tipOf, touchedIn, wholeRun, type Check, type VerifyInput } from './verify.js';
@@ -33,8 +32,8 @@ type GateRun = {
   readonly run: (c: DeclaredCheck, line?: string, ms?: number, timed?: true) => Promise<Check>; readonly ran: readonly Check[]; readonly own: readonly Check[]; readonly keep: Awaited<ReturnType<typeof gateRecorder>>;
 };
 
-/** A rule check, and a check Briefy found from the project's files, are Briefy's own, not the project's declared check: their red never blocks. */
-const RULE_NOTE = 'a rule check Briefy compiled went red; a note, not a block', GUESSED_NOTE = 'a check Briefy found from the project’s files went red; a note, not a block — `/checks ci` has your agent declare it';
+/** A rule check is Briefy's own, not the project's declared check: its red never blocks. */
+const RULE_NOTE = 'a rule check Briefy compiled went red; a note, not a block';
 
 /** The checks of a task's gate on its tree, each through its receipt, and what the verifier reads beside them: where the
  *  builder's work starts (`from`), the contract, the gate's checks, what was touched, the one way a check's
@@ -44,7 +43,7 @@ export const gateChecks = async ({ cwd, base, jail, ruleChecks = [], tested = ''
   // the suite are all read from there, never from a base whose next commit is somebody else's. The contract is
   // still read at the base — a tester may not rewrite the checks it is about to be held to.
   const tip = tipOf(tested); const from = tip === '' ? base : tip;
-  const { contract, gate, declared, added, byProject } = await gateOf(cwd, base, checksRef);
+  const { contract, gate, declared, added } = await gateOf(cwd, base, checksRef);
   // The verifier's own boundary: the worker's, with the loopback a test suite serves itself on (`forChecks`).
   const gated = jail.forChecks(); const keep = await gateRecorder({ cwd, boundary: gated, tidy: () => clean(cwd, repo), checks: declared, kind: 'checked' });
   const stop = signal === undefined ? {} : { signal };
@@ -67,20 +66,20 @@ export const gateChecks = async ({ cwd, base, jail, ruleChecks = [], tested = ''
   const remaining = async (c: DeclaredCheck, files: readonly string[]): Promise<Check> => scopedCheck(c, await planned(c, { cwd, scope: files, touched: files, select: selecting(c), goalTests: true }), { run: (line: string, ms?: number, timed?: true) => run(c, line, ms, timed), touched: files, wider: null, ms: checkLimitMs(c), once: true });
   const checked = async (c: DeclaredCheck): Promise<Check> => {
     // **A tree with no change still has a verdict, the tree's own** (E9, 2026-10-20): a claim of done that changed nothing
-    // — a merge with no file changed counts for `committed` — runs its test check once in full, as a room's quiet check does, or takes
-    // that check's receipt for this exact tree. A red tree sends the claim back, as before `covers`; every other check of
-    // it stays unrun.
-    // A covered goal has no test command left to run; other checks still see the whole goal change.
+    // — a merge with no file changed counts for `committed` — runs each declared check once in full, as a room's quiet
+    // check does, or takes that check's receipt for this exact tree. A red tree sends the claim back.
+    // A covered goal has no test command left to run: only a check whose scoped form takes `{tests}` is narrowed to the
+    // goal's tests; other checks still see the whole goal change.
     // A check that keeps files is no suite to narrow: narrowed, or covered and not run, it would pass and keep nothing.
-    const suite = runsTests(c) && c.keeps === undefined;
-    const ran = suite && goalTests !== undefined ? goalTests.length === 0 ? { name: c.name, ok: true, evidence: GOAL_TESTS_COVERED } : await remaining(c, goalTests) : suite && touched?.length === 0 ? await wholeRun(cwd, gated, receipt, signal)(c) : await scoped(c);
-    return { ...(await newerSaid({ cwd, base, checksRef }, ran)), ...(runsTests(c) && ran.unrun !== true ? { tests: true } : {}) };
+    const whole = c.keeps === undefined, suite = whole && takesTests(c);
+    const ran = suite && goalTests !== undefined ? goalTests.length === 0 ? { name: c.name, ok: true, evidence: GOAL_TESTS_COVERED } : await remaining(c, goalTests) : whole && touched?.length === 0 ? await wholeRun(cwd, gated, receipt, signal)(c) : await scoped(c);
+    return { ...(await newerSaid({ cwd, base, checksRef }, ran)), ...(takesTests(c) && ran.unrun !== true ? { tests: true } : {}) };
   };
   // One after another, as `repoChecks` runs them: side by side they starved each other past their time (`core/series.ts`).
   // The project's, then the checks the branch added, each run the same way and kept apart, so none of them is ever read
   // as the project's (`verify.ts Verification.own`), then the rules'. A rule's check, like any check, runs only where the
   // task changed a file (`ruleUncovered`). A rule's check is Briefy's, compiled from memory: its red is a note (`noted`).
-  const project = (await inSeries(gate.filter((c) => !added.includes(c)), checked)).map((c) => (byProject ? { ...c, declared: true as const } : noted(c, GUESSED_NOTE))), own = (await inSeries(added, checked)).map((c) => ({ ...c, declared: true as const }));
+  const project = (await inSeries(gate.filter((c) => !added.includes(c)), checked)).map((c) => ({ ...c, declared: true as const })), own = (await inSeries(added, checked)).map((c) => ({ ...c, declared: true as const }));
   const ran = [...project, ...(await inSeries(ruleChecks, async (c) => ruleUncovered(c, touched) ?? noted(await receipt({ purpose: 'run', declared: c, lines: [c.run], ms: KILL.verifyTimeoutMs, changed: null, base }, async () => saidTimedOut(await command(cwd, c.name, gated.wrap('/bin/sh', ['-c', c.run]), { rule: c.rule, ...stop }))), RULE_NOTE)))];
   return { from, contract, gate, touched, exists, run, ran, own, keep };
 };

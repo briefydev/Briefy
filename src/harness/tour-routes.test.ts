@@ -42,7 +42,7 @@ describe('the welcome card, in a folder git has never seen', () => {
   // while the first line asking for work there starts one. The card says what happens now; a synced folder is refused.
   it('says work asked for in home starts a project, a synced folder is refused, and promises the offer anywhere else', async () => {
     expect(await found(homedir())).toContain(STARTS_HERE);
-    expect(STARTS_HERE).toBe('no project here yet — say what to make (drop files in too) and Briefy starts one in Movies › Briefy or Briefy');
+    expect(STARTS_HERE).toBe('no project here yet — say what to make (drop files in too) and Briefy starts one in your Briefy folder');
     const synced = join(homedir(), 'Dropbox', 'notes');
     expect(await found(synced)).toContain(refusedPlace(synced, homedir()));
     expect(await found(join(homedir(), 'code', 'snake'))).toContain('not a git repo yet — your first task offers to make it one');

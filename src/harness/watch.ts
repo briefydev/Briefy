@@ -61,13 +61,13 @@ const overTaskBudget = (weighted: number, raw: number, cacheRatio: number): Aler
   why: `${String(raw)} tokens read in all, every cache read counted in full`,
 });
 
-/** The leg cap's kill, in the one spelling it is written in and read back by (R7): `legsOver` is how the planner and
- *  the spec writer find this repo's tasks that ran out of legs (`estimate.ts sizeOf`), off the row's summary. */
+/** The leg cap's kill, in the one spelling it is written in and read back by (R7): `legsOver` reads it off the row's
+ *  summary. */
 const overCap = (legs: number, maxLegs: number): string => `${String(legs)} legs: over the ${String(maxLegs)}-leg cap`;
 const OVER_CAP = /\b(\d+) legs: over the (\d+)-leg cap\b/u;
 
 /** The legs a stopped task ran and the cap it ran against, where its summary is the leg cap's kill; else null. */
-export const legsOver = (text: string): { readonly ran: number; readonly cap: number } | null => {
+const legsOver = (text: string): { readonly ran: number; readonly cap: number } | null => {
   const m = OVER_CAP.exec(text);
   return m?.[1] === undefined || m[2] === undefined ? null : { ran: Number(m[1]), cap: Number(m[2]) };
 };

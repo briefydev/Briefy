@@ -22,18 +22,18 @@ shot with the hook on it, never black.
 
 ## 1. Read the footage and the music, once
 
-The footage is in `Footage/`, the music in `Music/` (or wherever the request says). For each clip:
+The person's files are in `Files/` (or wherever the request says): the clips and the music among them. For each clip:
 
 ```sh
-ffprobe -v error -show_entries format=duration:stream=codec_type,width,height,r_frame_rate -of compact Footage/a.mp4
-mkdir -p notes && ffmpeg -v error -y -i Footage/a.mp4 -vf "fps=1,scale=180:-2,tile=8x2" -frames:v 1 notes/a-sheet.png
+ffprobe -v error -show_entries format=duration:stream=codec_type,width,height,r_frame_rate -of compact Files/a.mp4
+mkdir -p notes && ffmpeg -v error -y -i Files/a.mp4 -vf "fps=1,scale=180:-2,tile=8x2" -frames:v 1 notes/a-sheet.png
 ```
 
 Open each sheet: it is the clip, a frame a second. Note its best two to four seconds. For a track, its length, and
 where its beats land:
 
 ```sh
-DO_NOT_TRACK=1 HYPERFRAMES_NO_TELEMETRY=1 HYPERFRAMES_NO_UPDATE_CHECK=1 npx hyperframes audio Music/track.mp3 --json > notes/track-beats.json
+DO_NOT_TRACK=1 HYPERFRAMES_NO_TELEMETRY=1 HYPERFRAMES_NO_UPDATE_CHECK=1 npx hyperframes audio Files/track.mp3 --json > notes/track-beats.json
 ```
 
 Keep `notes/` out of git. Do not read a clip a second time. Run the film tool, here and everywhere, with its
@@ -150,22 +150,22 @@ one ends, and fades in over it: that is the crossfade. `data-media-start` is whe
   <body>
     <div id="root" data-composition-id="main" data-start="0" data-duration="18" data-width="1080" data-height="1920">
       <div id="shot-1" class="shot" style="z-index: 1"><div class="move">
-        <video id="clip-1" class="clip" src="Footage/a.mp4" muted playsinline data-start="0" data-duration="3.4" data-media-start="1" data-track-index="0"></video>
+        <video id="clip-1" class="clip" src="Files/a.mp4" muted playsinline data-start="0" data-duration="3.4" data-media-start="1" data-track-index="0"></video>
       </div></div>
       <div id="shot-2" class="shot" style="z-index: 2"><div class="move">
-        <video id="clip-2" class="clip" src="Footage/b.mp4" muted playsinline data-start="3" data-duration="3.4" data-media-start="2" data-track-index="1"></video>
+        <video id="clip-2" class="clip" src="Files/b.mp4" muted playsinline data-start="3" data-duration="3.4" data-media-start="2" data-track-index="1"></video>
       </div></div>
       <div id="shot-3" class="shot" style="z-index: 3"><div class="move">
-        <video id="clip-3" class="clip" src="Footage/c.mp4" muted playsinline data-start="6" data-duration="3.4" data-media-start="0" data-track-index="2"></video>
+        <video id="clip-3" class="clip" src="Files/c.mp4" muted playsinline data-start="6" data-duration="3.4" data-media-start="0" data-track-index="2"></video>
       </div></div>
       <div id="shot-4" class="shot" style="z-index: 4"><div class="move">
-        <video id="clip-4" class="clip" src="Footage/d.mp4" muted playsinline data-start="9" data-duration="3.4" data-media-start="1" data-track-index="3"></video>
+        <video id="clip-4" class="clip" src="Files/d.mp4" muted playsinline data-start="9" data-duration="3.4" data-media-start="1" data-track-index="3"></video>
       </div></div>
       <div id="shot-5" class="shot" style="z-index: 5"><div class="move">
-        <video id="clip-5" class="clip" src="Footage/e.mp4" muted playsinline data-start="12" data-duration="3.4" data-media-start="0" data-track-index="4"></video>
+        <video id="clip-5" class="clip" src="Files/e.mp4" muted playsinline data-start="12" data-duration="3.4" data-media-start="0" data-track-index="4"></video>
       </div></div>
       <div id="shot-6" class="shot" style="z-index: 6"><div class="move">
-        <video id="clip-6" class="clip" src="Footage/f.mp4" muted playsinline data-start="15" data-duration="3" data-media-start="3" data-track-index="5"></video>
+        <video id="clip-6" class="clip" src="Files/f.mp4" muted playsinline data-start="15" data-duration="3" data-media-start="3" data-track-index="5"></video>
       </div></div>
       <h1 id="cap-1" class="clip caption high" data-start="0" data-duration="3" data-track-index="10" style="z-index: 20">The hook, in a few words</h1>
       <p id="cap-2" class="clip caption low" data-start="3.2" data-duration="2.8" data-track-index="11" style="z-index: 20">What this shot shows</p>
@@ -175,7 +175,7 @@ one ends, and fades in over it: that is the crossfade. `data-media-start` is whe
       <div id="end-shade" class="clip" data-start="15.4" data-duration="2.6" data-track-index="15" style="z-index: 19"></div>
       <h1 id="end-big" class="clip end" data-start="15.4" data-duration="2.6" data-track-index="16" style="z-index: 21">The ask</h1>
       <p id="end-small" class="clip end" data-start="15.7" data-duration="2.3" data-track-index="17" style="z-index: 21">@name · the date</p>
-      <audio id="music" src="Music/track.mp3" data-start="0" data-duration="18" data-media-start="0" data-volume="0.8" data-fade-in="0.3" data-fade-out="1" data-track-index="30"></audio>
+      <audio id="music" src="Files/track.mp3" data-start="0" data-duration="18" data-media-start="0" data-volume="0.8" data-fade-in="0.3" data-fade-out="1" data-track-index="30"></audio>
     </div>
     <script>
       const tl = gsap.timeline({ paused: true });

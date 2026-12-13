@@ -65,12 +65,12 @@ describe('what a piece of work is called', () => {
     expect(rowTitle('2668', references)).toBe('Follow up on task #2658 · Inspect findings');
   });
 
-  // Goal g241 (2026-10-30): a goal carried over asks "Starting from branch carry/g224 (…), finish this goal: …", and its
-  // title, which its commit subject takes, read the branch. Said in words, the board and the commit say the same.
-  it('titles a goal whose ask opens on a branch and an id by what it asks, in words', () => {
+  // A goal's title keeps its ask's words as written — an id or a branch in it too — as a task's title does: nothing
+  // rewrites them into other words. Only the cut to a label applies.
+  it('titles a goal by its ask as written, ids and branches too', () => {
     const carried = { ...AT, goals: { g227: "Starting from branch carry/g224 (this goal's work so far, carried from the private history on 2026-10-30), finish this goal: Make every common action one key or one click. The owner asked." } };
-    expect(titleOf('g227', carried)).toBe('Make every common action one key or one click');
-    expect(titleOf('g7', { ...AT, goals: { g7: 'Review g7 against its Done when' } })).toBe('Review the planned work against its Done when');
+    expect(titleOf('g227', carried)).toBe('Starting from branch carry/g224, finish this goal…');
+    expect(titleOf('g12', { ...AT, goals: { g12: 'Review g12 against its Done when' } })).toBe('Review g12 against its Done when');
   });
 
   it('calls Briefy’s own work by what it does to whose, never by the prompt it was given', () => {

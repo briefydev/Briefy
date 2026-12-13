@@ -9,6 +9,7 @@ import { bareModel, shortOf } from '../providers/models.js';
 import { addUsage, EMPTY_USAGE } from '../providers/types.js';
 import { CANCELLED, type Dispatcher } from './dispatch.js';
 import { receiptOf, receiptWatch, type Receipt } from './turn-checked.js';
+import { declaredChecks } from './checks.js';
 import { cut, unfinished } from './turn-ending.js';
 
 /** What a turn the person stopped (Esc, or the next line taking over) ends as. */
@@ -43,6 +44,8 @@ export type TurnOptions = {
   readonly settle?: (text: string) => string;
   /** What the thread holds after this turn, where the path keeps one (`Provider.heldTokens`): `turn.done` carries it. */
   readonly held?: (u: Usage) => number;
+  /** The folder whose declared checks say which shell line was a test run, for the receipt (`turn-checked.ts`). */
+  readonly cwd?: string;
 };
 
 export type TurnResult = {
@@ -354,7 +357,7 @@ const turnOf = async (t: TurnOptions, ran: readonly string[], open: () => readon
 
 export const runTurn = async (t: TurnOptions): Promise<Result<TurnResult, string>> => {
   const calls = ranOf(t);
-  const checked = receiptWatch(t.bus, t.turnId);
+  const checked = receiptWatch(t.bus, t.turnId, t.cwd === undefined ? undefined : declaredChecks(t.cwd, 'HEAD').then((d) => d.checks.map((c) => c.run)));
   try {
     return await turnOf(t, calls.ran, calls.open, checked.take);
   } finally {

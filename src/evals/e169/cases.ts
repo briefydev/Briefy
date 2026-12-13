@@ -22,7 +22,7 @@ const ASIDES: Readonly<Record<string, (card: string) => AsideCase>> = {
   recourse: () => ({ input: recourseInput({ line: LINE, failed: [{ name: 'test', tail: 'not ok 1 - identity --json\n  expected {"n":1}, got 1' }], report: 'added --json; the test for it fails', decided: ['one object per line'], repeated: false, retries: 0, canAsk: true }), budget: ASIDE_INPUT.arbiter, holds: true }),
   depth: () => ({ input: depthInput({ line: LINE, size: 'small', summary: 'added --json to identity, with a test', changed: ['src/index.ts', 'src/index.test.ts'] }), budget: ASIDE_INPUT.arbiter, holds: true }),
   spec: (card) => ({ input: specInput({ card, mode: 'implement', line: LINE }), budget: ASIDE_INPUT.spec, holds: false }),
-  planner: (card) => ({ input: planInput({ line: LINE, owner: LINE, card, board: '(nothing running)', effort: 'medium', map: ['src/index.ts', 'src/index.test.ts'], sized: { legs: 4, mark: 8, cap: 12, over: false, line: '~4 of 12 legs' } }), budget: ASIDE_INPUT.planner, holds: true }),
+  planner: (card) => ({ input: planInput({ line: LINE, owner: LINE, card, board: '(nothing running)', effort: 'medium', map: ['src/index.ts', 'src/index.test.ts'], cap: 12 }), budget: ASIDE_INPUT.planner, holds: true }),
 };
 
 /** The chat's case: a line typed into the chat, put behind the chat's own state (`front-state.ts`). */

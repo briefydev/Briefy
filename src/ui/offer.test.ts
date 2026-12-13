@@ -189,15 +189,11 @@ describe('the next move as a chip (T19 row 2)', () => {
   });
 
   // The drive's row 11 (2026-09-22): with #12 finished and selected, `↳ Merge? [m] · Diff [d]` was drawn under
-  // the router's rejection of gibberish and under the output of `/models` and `/budget` — a next move offered
-  // for a task the answer above it was never about. Each case fails on a one-line revert of `inherits`.
+  // the output of `/models` and `/budget` — a next move offered for a task the answer above it was never about.
+  // Each case fails on a one-line revert of `inherits`. A mashed line is a chat turn now, answered like any other.
   describe('offers nothing under an answer that was never about the work (row 11)', () => {
     const done = [row('12', 'done')];
     const under = (said: string, reply: string): readonly string[] => offersOf({ reply, said, tasks: done, selected: '12' }).map((c) => c.key);
-
-    it('says nothing under a line the front could not act on', () => {
-      expect(under('asdkjhaskdjhaskjdhaskjdh', 'That is not something I can act on — tell me what you want done.')).toEqual([]);
-    });
 
     it('says nothing under a command’s own output', () => {
       expect(under('/models', 'sonnet-5 answers you · opus-5 · fable-5 are available')).toEqual([]);

@@ -2,13 +2,12 @@
 // read from the task's base commit — never from the worker's branch, whose edits to the checks declared there are inert
 // (a task that rewrites the gate that judges it is the verify.ts mistake in a new costume). A check the branch adds
 // under a name of its own runs beside them, which only adds proof: its result is the verdict's `own`, apart from the
-// project's (`addedAt`, `verify.ts gateOf`). Where nothing is declared,
-// what the repo's markers ask for and this machine can run is the gate (`detect.ts`). **Nothing to run is an honest
-// state, not a file** (row 41, 2026-10-01): it used to fail the gate, so the first task committed `{"checks": []}`
-// onto the person's branch under their name to get past it — a file that then told every teammate who cloned the
-// repo that nothing gates it. Now it holds, with a note that says plainly no check gates the task, and the verdict
-// says `ungated` (`verify.ts`). The one contract that parks a task is a declaration the parser cannot read. A
-// typed line's task, a goal's, a fix task and an adopted session all read it the same way, at their base.
+// project's (`addedAt`, `verify.ts gateOf`). Briefy never guesses a check from the repo's files: where the base
+// declares none, the checks the branch's own declaration names are the gate (`broughtAt`), and where that names none
+// either, nothing gates the task. **Nothing to run is an honest state, not a file** (row 41, 2026-10-01): it holds,
+// with a note that says plainly no check gates the task, and the verdict says `ungated` (`verify.ts`). The one
+// contract that parks a task is a declaration the parser cannot read. A typed line's task, a goal's, a fix task and
+// an adopted session all read it the same way, at their base.
 import { execFile } from 'node:child_process';
 import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -17,7 +16,6 @@ import { promisify } from 'node:util';
 import { asLimitPatch, type LimitPatch } from '../core/limits.js';
 import { KILL } from '../core/budgets.js';
 import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
-import { oneAtATime } from '../core/serialize.js';
 import { compileRule } from '../memory/ratchet.js';
 import type { ProposalInput } from '../memory/kinds.js';
 import { standingOf } from '../memory/rules.js';
@@ -30,9 +28,7 @@ import { daemonGit, defaultBranch } from '../workers/daemon-git.js';
 import { FILES, TESTS } from './check-forms.js';
 import { landedAfter } from './check-words.js';
 import { diffBase, landingTip } from './diff-base.js';
-import { detect, detectedIn, treeAt } from './detect.js';
 import { asRepoPolicy, DEFAULT_REPO_POLICY, type RepoPolicy } from './light.js';
-import { runnable, type Can } from './runnable.js';
 
 const run = promisify(execFile);
 
@@ -156,32 +152,32 @@ export const widerRun = (c: DeclaredCheck, changed: readonly string[] | null): {
   return files.length === 0 ? null : { run: c.wider.replaceAll(FILES, files.map(quoted).join(' ')), files };
 };
 
-export type Declared = { readonly checks: readonly DeclaredCheck[]; readonly slowChecks?: readonly DeclaredSlowCheck[]; readonly source: 'declared' | 'detected' | 'none' | 'malformed'; readonly note: string; /** The checks the markers asked for that this machine cannot run, where nothing else gates the task. */ readonly unrun?: readonly string[]; /** The file still names the removed `loop` key, which is ignored (`LOOP_REMOVED`). */ readonly loopRemoved?: true };
+export type Declared = { readonly checks: readonly DeclaredCheck[]; readonly slowChecks?: readonly DeclaredSlowCheck[]; readonly source: 'declared' | 'none' | 'malformed'; readonly note: string; /** The file still names the removed `loop` key, which is ignored (`LOOP_REMOVED`). */ readonly loopRemoved?: true };
 
 /** What `briefy doctor` says once about a file that still names `loop`: one plain sentence, and nothing else changes. */
 export const LOOP_REMOVED = `the lean loop was removed: ${DECLARATION}'s "loop" key is ignored and this repo runs the default path`;
 
-/** Whether a task here may be judged at all: a declaration it can read, checks it detected — or nothing to run, which
- *  holds with its note and is said `ungated` on the verdict. Only a declaration the parser cannot read fails it. */
+/** The note for a repo with no declaration: nothing blocks, and the one way to get checks is said. */
+export const NONE_DECLARED = `no checks declared in ${DECLARATION} — commit and summary are the gate; /checks ci has your agent declare them`;
+
+/** Whether a task here may be judged at all: a declaration it can read — or none, which holds with its note and is
+ *  said `ungated` on the verdict. Only a declaration the parser cannot read fails it. */
 export const contractHolds = (d: Declared): boolean => d.source !== 'malformed';
 
-/** Detection's own reading, here because every caller of the contract already imports it from this file (R7). */
-export { detectedIn };
-
 /** **How many checks vouch for a branch**: the checkout's declaration, or — where it declares nothing — what the
- *  branch brought, which the verifier already ran as the gate (`verify.ts gateOf`). The take read the declaration
- *  alone, so task #83's 13 green vitest tests were "nothing mechanical vouches" a moment after they ran (2026-09-24). */
+ *  branch's own declaration brought, which the verifier already ran as the gate (`verify.ts gateOf`). The take read
+ *  the declaration alone, so task #83's 13 green tests were "nothing mechanical vouches" a moment after they ran. */
 export const vouchingFor = async (cwd: string, branch: string | null): Promise<number> => {
   const declared = await declaredChecks(cwd, '');
   if (declared.checks.length > 0 || declared.source === 'malformed' || branch === null || branch === '') return declared.checks.length;
-  return (await detectedIn(cwd, branch)).length;
+  return Math.min((await declaredChecks(cwd, branch)).checks.length, ADDED_MAX);
 };
 
 /** **What a branch brought as its own gate**, where its base declares none (`verify.ts gateOf`): the checks its own
- *  declaration names at its tip (`declared`), else those detected there, which are a guess. */
-export const broughtAt = async (cwd: string): Promise<{ readonly checks: readonly DeclaredCheck[]; readonly declared: boolean }> => {
+ *  declaration names at its tip, held as the checks a branch adds are (`heldTo`), each in the verifier's own time. */
+export const broughtAt = async (cwd: string): Promise<{ readonly checks: readonly DeclaredCheck[]; readonly more: string }> => {
   const tip = await declaredChecks(cwd, 'HEAD');
-  return tip.source === 'declared' && tip.checks.length > 0 ? { checks: tip.checks, declared: true } : { checks: await detectedIn(cwd, 'HEAD'), declared: false };
+  return heldTo(tip.checks, KILL.verifyTimeoutMs);
 };
 
 /** Those a branch's declaration names at its tip under a name `declared` — the gate's own, read at `at` or the base — does
@@ -220,10 +216,15 @@ export const nameSaid = (name: string): string => {
  *  `checks`, so they never vouch (`verify.ts Verification`). */
 export const addedAt = async (cwd: string, o: { readonly declared: Declared; readonly base: string; readonly at: string | undefined }): Promise<{ readonly checks: readonly DeclaredCheck[]; readonly said: string }> => {
   if (!contractHolds(o.declared) || o.declared.checks.length === 0) return { checks: [], said: '' };
-  const own = await ownAt(cwd, { ...o, declared: o.declared.checks }), longest = Math.max(...o.declared.checks.map(checkLimitMs));
-  const checks = own.slice(0, ADDED_MAX).map((c) => ({ ...c, minutes: Math.min(checkLimitMs(c), longest) / MS_PER_MINUTE }));
-  const left = own.length - checks.length, more = left === 0 ? '' : `; it declared ${String(left)} more, not run: a task adds ${String(ADDED_MAX)} checks at most`;
+  const { checks, more } = heldTo(await ownAt(cwd, { ...o, declared: o.declared.checks }), Math.max(...o.declared.checks.map(checkLimitMs)));
   return { checks, said: checks.length === 0 ? '' : `${ADDED} ${checks.map((c) => nameSaid(c.name)).join(' · ')}, run beside the project’s checks${more}` };
+};
+
+/** The first `ADDED_MAX` checks a branch declares of its own, each held to `longest`, and the words for those left out. */
+const heldTo = (own: readonly DeclaredCheck[], longest: number): { readonly checks: readonly DeclaredCheck[]; readonly more: string } => {
+  const checks = own.slice(0, ADDED_MAX).map((c) => ({ ...c, minutes: Math.min(checkLimitMs(c), longest) / MS_PER_MINUTE }));
+  const left = own.length - checks.length;
+  return { checks, more: left === 0 ? '' : `; it declared ${String(left)} more, not run: a task adds ${String(ADDED_MAX)} checks at most` };
 };
 
 const fromDeclaration = (text: string): Declared => {
@@ -233,18 +234,11 @@ const fromDeclaration = (text: string): Declared => {
   return { checks: decl.checks, slowChecks: decl.slowChecks ?? [], ...(namesRemovedLoop(text) ? { loopRemoved: true } : {}), source: 'declared', note: decl.checks.length === 0 ? `${DECLARATION} declares no checks` : `${DECLARATION}: ${names}` };
 };
 
-/** What a check the markers asked for and this machine cannot run left behind, after the note it belongs to. */
-const andUnrun = (unrun: readonly string[]): string => (unrun.length === 0 ? '' : `; ${unrun.join('; ')}`);
-
-/** The checks for a checkout, read at `ref` — a task's base commit, or HEAD for the developer's own. `can` is what
- *  this machine runs (`runnable.ts`); a test hands it a machine of its own. */
-export const declaredChecks = async (cwd: string, ref: string, can: Can = runnable): Promise<Declared> => {
-  const t = await treeAt(cwd, ref === '' ? 'HEAD' : ref);
-  const text = await t.read(DECLARATION);
-  if (text !== null) return fromDeclaration(text);
-  const { checks, unrun } = await detect(t, can);
-  if (checks.length > 0) return { checks, source: 'detected', note: `detected ${checks.map((c) => c.name).join(' · ')} — if your CI runs more, /checks ci has your agent declare it${andUnrun(unrun)}` };
-  return { checks: [], source: 'none', note: `no checks — ${unrun.length === 0 ? 'nothing here to run, so' : `${unrun.join('; ')};`} commit and summary are the gate`, unrun };
+/** The checks a checkout declares, read at `ref` — a task's base commit, or HEAD for the developer's own. None where
+ *  it has no declaration: Briefy never guesses one from the repo's files. */
+export const declaredChecks = async (cwd: string, ref: string): Promise<Declared> => {
+  const shown = await daemonGit(cwd, ['show', `${ref === '' ? 'HEAD' : ref}:${DECLARATION}`], { raw: true });
+  return shown.ok ? fromDeclaration(shown.value) : { checks: [], source: 'none', note: NONE_DECLARED };
 };
 
 /** **Where a task's checks are read** (2026-10-14): the tip of the branch it lands on, which its own branch cannot
@@ -322,8 +316,7 @@ const shownAt = (cwd: string, ref = 'HEAD'): Promise<Result<{ readonly stdout: s
  *  branch rewrote — but everything a repo declares *about itself* is read here, by one function (R7). A second
  *  copy of this five-line read is how `policy` and `ask` would come to disagree about a malformed file. */
 const declaredAt = async (cwd: string): Promise<Declaration | null> => {
-  // The file itself, in one command. `treeAt` lists the tree first, which nothing here reads — a second process
-  // per call, on a path every task start now walks (§5, the attribution).
+  // The file itself, in one command, on a path every task start walks (§5, the attribution).
   const shown = await shownAt(cwd);
   return shown.ok ? declarationOf(shown.value.stdout) : null;
 };
@@ -444,58 +437,10 @@ const INDENT = 2;
 
 export const declarationText = (checks: readonly DeclaredCheck[], slowChecks?: readonly DeclaredSlowCheck[]): string => `${JSON.stringify({ checks, slowChecks }, null, INDENT)}\n`;
 
-const headSha = async (cwd: string): Promise<Result<string, string>> => {
-  const head = await tryCatch(() => run('git', ['-C', cwd, 'rev-parse', 'HEAD']));
-  return head.ok ? ok(head.value.stdout.trim()) : err(head.error.message);
-};
-
-/** The declaration a commit would hold: the developer's own file in the checkout, read before it is committed
- *  under their name — a half-written one is refused, never committed and then failed at the gate (R20 review),
- *  and one they fixed but did not commit is taken as it stands. Null when the checkout holds no file. */
-const ownDeclaration = async (cwd: string): Promise<Declared | null> => (existsSync(join(cwd, DECLARATION)) ? fromDeclaration(await readFile(join(cwd, DECLARATION), 'utf8')) : null);
-
-/** What the committed contract says it holds: the developer's own words, none, or the detected names. None is said
- *  without "nothing to run": a repo whose tests need a runner this machine lacks has tests, and runs none of them. */
-const namesOf = (own: Declared | null, detected: readonly DeclaredCheck[]): string => (own !== null ? 'as you wrote them' : detected.length === 0 ? 'none — no check runs here, so commit and summary are the gate' : detected.map((c) => c.name).join(' · '));
-
-/** **`/checks write`, the person's own command**: detect, write and commit the contract in one move. Nothing else
- *  writes it — a task never did by right, and since row 41 (2026-10-01) none does at all: a commit on the person's
- *  branch is theirs to ask for. Only `.briefy.json` enters the commit: the checkout's other changes stay the
- *  developer's, and a declaration they already wrote by hand but had not committed is committed as it stands, never
- *  rewritten (R20 review). A declaration that exists and cannot be read is theirs to fix, never overwritten. The sha
- *  is the commit the contract landed in. The note is `subject · result`, the form the room draws it in (ui/forms.ts). */
-export const declareChecks = async (cwd: string): Promise<Result<{ readonly sha: string; readonly note: string }, string>> => {
-  const d = await declaredChecks(cwd, 'HEAD');
-  if (d.source === 'declared') {
-    // A declaration of none is the one briefy still fills in itself (`refreshChecks`), so `/checks write` does
-    // now what the next task would: one voice on the file, never "add them by hand" and then a commit (row 15).
-    const grew = await refreshChecks(cwd);
-    if (!grew.ok) return grew;
-    if (grew.value !== null) return ok(grew.value);
-    const head = await headSha(cwd);
-    return head.ok ? ok({ sha: head.value, note: `already declared · ${d.note}` }) : err(head.error);
-  }
-  const own = await ownDeclaration(cwd);
-  const held = own ?? d;
-  if (held.source === 'malformed') return err(`${held.note} — fix it and commit it`);
-  const committed = await commitDeclaration(cwd, 'Declare the checks tasks here are held to', own === null ? d.checks : null);
-  if (!committed.ok) return committed;
-  const names = namesOf(own, d.checks);
-  return ok({ sha: committed.value, note: `${DECLARATION} written and committed · checks: ${names}` });
-};
-
-/** The declaration written where it can be committed under the developer's name, and committed. Its own function
- *  since T70 gave it a second caller (R7): `/checks write` and a later refresh write the same file the same way,
- *  and only the message and whether the file is ours to write differ.
- *
- *  `write` is null where the file is the developer's own, already on disk and taken as it stands. */
-export const commitDeclaration = async (cwd: string, message: string, write: readonly DeclaredCheck[] | null, slowChecks?: readonly DeclaredSlowCheck[]): Promise<Result<string, string>> => {
+/** The declaration as it stands in the checkout, committed under the developer's name: the sha, or what stopped it. */
+export const commitDeclaration = async (cwd: string, message: string): Promise<Result<string, string>> => {
   const identity = await ensureCommitIdentity(cwd);
   if (!identity.ok) return err(`${IDENTITY_FAILED}: ${identity.error.message}`);
-  if (write !== null) {
-    const written = await tryCatch(() => writeFile(join(cwd, DECLARATION), declarationText(write, slowChecks)));
-    if (!written.ok) return err(written.error.message);
-  }
   const committed = await commitOnly(cwd, [DECLARATION], message);
   return committed.ok ? committed : err(`${DECLARATION} is written but not committed (${committed.error}) — commit it`);
 };
@@ -516,31 +461,6 @@ export const commitOnly = async (cwd: string, paths: readonly string[], message:
   return committed.ok ? ok(committed.value) : err(gitSaid(committed.error.message));
 };
 
-/** **A repo that grew a test runner after briefy first looked** (T70).
- *
- *  The first task in a folder with nothing detectable used to commit `{"checks": []}` (until row 41, 2026-10-01),
- *  and `/checks write` still does where the person asks. But a declaration is read before detection, so from that
- *  commit on briefy never looked again: the developer added `package.json` with a `test` script, and every task
- *  there was still gated by nothing, the row still read `checks: none`, and full-auto still held every finished task
- *  because nothing mechanical vouched for the diff. The repo had a gate; briefy was reading a note it had written to
- *  itself before the gate existed — and repos that carry one from those days still do.
- *
- *  So an **empty** declaration is re-read against what can be detected now, and where something is found it is
- *  written and committed in the same one move `/checks write` makes. Only the empty one: a declaration with a
- *  check in it is the developer's answer and is never second-guessed, and one that names fewer checks than
- *  briefy can see is a choice — `/checks` is where that conversation happens (pass 4 §2). */
-export const refreshChecks = async (cwd: string): Promise<Result<{ readonly sha: string; readonly note: string } | null, string>> => {
-  const d = await declaredChecks(cwd, 'HEAD');
-  if (d.source !== 'declared' || d.checks.length > 0) return ok(null);
-  const found = await detectedIn(cwd, 'HEAD');
-  if (found.length === 0) return ok(null);
-  // The one write a filing makes in your checkout, so it takes the checkout's own turn — the one a merge takes
-  // (`results.ts mergeTask`): a filing no longer waits behind a merge for anything else (front-door E1).
-  const committed = await oneAtATime(cwd, () => patchDeclaration(cwd, (kept) => ({ ...kept, checks: found }), 'Declare the checks this repo grew'));
-  if (!committed.ok) return committed;
-  return ok({ sha: committed.value, note: `${DECLARATION} declared none and this repo now runs ${found.map((c) => c.name).join(' · ')} — declared` });
-};
-
 /** The checks the rules compile to (M12.1): "always run X before every commit" is a check, not a sentence. */
 export type RuleCheck = DeclaredCheck & { readonly rule: string };
 
@@ -550,8 +470,8 @@ export const ruleChecks = (rules: readonly string[]): readonly RuleCheck[] => ru
 });
 
 /** **A check GitHub taught** (row 1, step 5): red CI named a check this repo's local gate was missing, and the
- *  fix named the command that reproduces it here. Added to the declaration and committed, in the same one move
- *  the first task's declaration makes; a name already declared is left as the owner wrote it. */
+ *  fix named the command that reproduces it here. Added to the declaration and committed; a name already declared is
+ *  left as the owner wrote it. */
 export const addDeclaredCheck = async (cwd: string, check: DeclaredCheck): Promise<Result<string, string>> => {
   const held = await declaredToGrow(cwd);
   if (!held.ok) return held;
@@ -572,7 +492,7 @@ const declaredToGrow = async (cwd: string): Promise<Result<Declared, string>> =>
 const patchDeclaration = async (cwd: string, patch: (kept: Readonly<Record<string, unknown>>) => Record<string, unknown>, message: string): Promise<Result<string, string>> => {
   const written = await tryCatch(() => writeFile(join(cwd, DECLARATION), `${JSON.stringify(patch(onDisk(cwd)), null, INDENT)}\n`));
   if (!written.ok) return err(written.error.message);
-  return commitDeclaration(cwd, message, null);
+  return commitDeclaration(cwd, message);
 };
 
 /** The declaration as it stands in the checkout — what a commit of it would hold — or an empty one. */
@@ -583,9 +503,9 @@ const onDisk = (cwd: string): Readonly<Record<string, unknown>> => {
 };
 
 /** **A rule for the team** (task row 93): `for the team: never merge into master` joins the repo's `ask` list and is
- *  committed on its own, as `/checks write` commits the checks — so everyone who pulls it is held to it, and a worker's
- *  branch cannot loosen it (`declared-ratchet.ts`). A file not there yet is declared with the checks this repo has, the
- *  way `/checks write` would declare them. The sha it landed in, or '' where the team declared it already. */
+ *  committed on its own — so everyone who pulls it is held to it, and a worker's branch cannot loosen it
+ *  (`declared-ratchet.ts`). A file not there yet is declared with no checks beside the rule. The sha it landed in, or ''
+ *  where the team declared it already. */
 export const addDeclaredRule = async (cwd: string, line: string): Promise<Result<string, string>> => {
   const listed = onDisk(cwd)['ask'];
   const ask = Array.isArray(listed) ? listed.filter((a): a is string => typeof a === 'string') : [];

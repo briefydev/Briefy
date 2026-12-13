@@ -5,7 +5,7 @@ import { readdir } from 'node:fs/promises';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createBus } from '../core/events.js';
 import { ownCallsInWorkers, type OwnCallsWord } from '../core/config.js';
-import { briefLine, compileIntent } from '../core/intent.js';
+import { briefLine, compileIntent, type Mode } from '../core/intent.js';
 import { createFlows } from '../drive/flows.js';
 import { machineGate } from '../harness/gate-fixture.js';
 import { fakeSession, servePage, tempDir } from './fixture.js';
@@ -35,21 +35,22 @@ const ALLOWS = { onPermission: () => Promise.resolve('allow' as const), onAsk: (
 const hostedAt = (h: ReturnType<typeof bootHarness>, effort: Effort): ReturnType<typeof browsersOn> =>
   browsersOn({ ...h, config: savedConfig({}).config, once: () => Promise.resolve(err('no model')), rungs: () => [], effort: () => effort }, () => 'auto-edits');
 
-it('hands no page at low effort to a task moved from writing to reading by its opening words', () => {
+// The mode is the filer's word: no opening words move a writer to reading, and a task filed to investigate keeps its page.
+it('hands no page at low effort to an implement task, whatever its opening words, and keeps one for a filed investigation', () => {
   const h = bootHarness();
-  const held = (effort: Effort, line: string): boolean => {
-    const intent = compileIntent(line);
+  const held = (effort: Effort, line: string, mode?: Mode): boolean => {
+    const intent = compileIntent(line, mode);
     const task = h.store.addTask(briefLine(intent), intent.mode);
     if (!task.ok) throw task.error;
     return hostedAt(h, effort).accessFor(() => task.value, ALLOWS).device() !== null;
   };
-  const moved = ['One task. Investigate only, read and report: the queue', 'One task.\nInvestigate only, read and report', 'One task, investigate only, no edits'];
-  for (const line of moved) {
-    expect(compileIntent(line).mode, line).toBe('investigate');
-    // What the writer it would have been holds (the page is asked for as its goals are, `browsers.ts holds`): none at low effort, unless its words ask for a page.
+  const unnamed = ['One task. Investigate only, read and report: the queue', 'One task.\nInvestigate only, read and report', 'One task, investigate only, no edits'];
+  for (const line of unnamed) {
+    expect(compileIntent(line).mode, line).toBe('implement');
+    // An implement task holds a page as its goals ask for one (`browsers.ts holds`): none at low effort, unless its words ask for a page.
     expect([held('low', line), held('high', line)], line).toEqual([false, true]);
   }
-  expect(held('low', 'Investigate only, read and report: the queue')).toBe(true);
+  expect(held('low', 'Investigate only, read and report: the queue', 'investigate')).toBe(true);
   h.store.close();
 });
 
