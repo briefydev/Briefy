@@ -294,20 +294,20 @@ describe('a worker is offered only what it may use, and keeps no memory of its o
   });
 });
 
-it('leaves the CLI its own compaction and keeps the turn cap on, on both routes', async () => {
+it('leaves the CLI its own compaction and sets no turn cap, on both routes', async () => {
   const options = {};
   const worker = await sdkWorker(options);
   try {
     const env = z.record(z.string(), z.string()).parse(opened.at(-1)?.['env']);
     expect(env).not.toHaveProperty('DISABLE_AUTO_COMPACT');
     expect(env).not.toHaveProperty('DISABLE_COMPACT');
-    expect(opened.at(-1)?.['maxTurns']).toBe(WORKER.maxTurns);
+    expect(opened.at(-1)).not.toHaveProperty('maxTurns');
   } finally { await worker.close(); }
   installedClaude();
   try {
     await withBinary(options, (_worker, run) => {
       expect(run.options.env).not.toHaveProperty('DISABLE_AUTO_COMPACT');
-      expect(run.args.includes('--max-turns')).toBe(true);
+      expect(run.args.includes('--max-turns')).toBe(false);
       return Promise.resolve();
     });
   } finally { vi.restoreAllMocks(); }
@@ -517,7 +517,7 @@ describe('own-calls plan workers on the shared persistent driver', () => {
       expect(run.args).toEqual(expect.arrayContaining([
         '--tools', 'default', '--exclude-dynamic-system-prompt-sections', '--disallowedTools', 'Agent,Task,Workflow,ScheduleWakeup,ListAgents',
         '--setting-sources', '', '--include-partial-messages', '--strict-mcp-config',
-        '--json-schema', '--max-turns', String(WORKER.maxTurns), '--model', 'opus', '--resume', SESSION_ID,
+        '--json-schema', '--model', 'opus', '--resume', SESSION_ID,
         '--settings', '{"fastMode":true}', '--allowedTools', 'mcp__docs',
       ]));
       // The repo's packs, each as a plugin folder of Briefy's own: the one way a worker that reads no settings gets a skill.

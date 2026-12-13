@@ -398,7 +398,6 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
         // the session's init says why (`extra_usage_disabled` on the owner's plan, 2026-09-25).
         includePartialMessages: true,
         strictMcpConfig: true,
-        maxTurns: WORKER.maxTurns,
         // **No `maxBudgetUsd`** (task row 75). The CLI holds a plan login to it at list price — `--max-budget-usd
         // 0.0001` on the owner's Max login ended `error_max_budget_usd` (2.1.291, 2026-10-06) — so its $5 stopped a
         // session nobody paid for. Money is the ledger's to judge, billed turns only (`claude-stream.ts paid`).
