@@ -13,7 +13,8 @@ import { greenGateAt, greenGateHeads, useReceipts } from './receipts.js';
 import { createWorktree, uncommittedWork } from '../workers/worktree.js';
 import type { Report } from '../workers/report.js';
 import { failureKey } from './arbiter.js';
-import { verifiedCheck, verifiedRows } from './verified-check.js';
+import { KILL } from '../core/budgets.js';
+import { heardBy, verifiedCheck, verifiedRows } from './verified-check.js';
 import { changedIn, clean, command, gateOf, verifierPrompt, verifyWorktree, type Check, type Verification, type VerifyInput } from './verify.js';
 import { verdictGate } from './nothing-ran.js';
 import { UNGATED_OWN } from '../core/words.js';
@@ -97,20 +98,27 @@ describe('Briefy’s own checks send work back once', () => {
     const base = headSha(dir);
     await commitFiles(dir, { 'a.txt': 'work\n' }, 'the work');
     await writeFile(join(dir, 'left.txt'), 'built by a check\n');
-    const told = (from: string, o: { readonly sentBack: boolean }): Promise<Verification> => verifyWorktree({ jail: unjailed(), cwd: dir, base: from, mode: 'implement', report: report(['a.txt']), ...o });
-    expect((await told(base, { sentBack: false })).passed).toBe(false);
-    const after = await told(base, { sentBack: true });
+    const told = (from: string, o: { readonly sentBack: (check: string) => boolean }): Promise<Verification> => verifyWorktree({ jail: unjailed(), cwd: dir, base: from, mode: 'implement', report: report(['a.txt']), ...o });
+    expect((await told(base, { sentBack: (check) => check === 'declared checks' })).passed).toBe(false);
+    const after = await told(base, { sentBack: (check) => check === 'committed' });
     const left = after.checks.find((c) => c.name === 'committed');
     expect([after.passed, left?.ok, left?.warning, left?.evidence.includes('left.txt')]).toEqual([true, true, true, true]);
     // Nothing on the branch is no work, however often it is said.
-    expect((await told(headSha(dir), { sentBack: true })).passed).toBe(false);
+    expect((await told(headSha(dir), { sentBack: () => true })).passed).toBe(false);
+  });
+
+  it('counts a check as heard only where it was sent back itself, or nothing more goes back', () => {
+    const red = { type: 'task.verified' as const, taskId: '1', passed: false, ungated: false, checks: [{ name: 'test', ok: false, evidence: 'red', rule: '' }, { name: 'committed', ok: true, evidence: '', rule: '' }], seq: 1, at: 1, repo: '' };
+    const store = { events: () => ({ ok: true as const, value: [red] }) };
+    expect(['test', 'committed'].map(heardBy(store, '1', 1))).toEqual([true, false]);
+    expect(heardBy(store, '1', KILL.verifyRetries)('committed')).toBe(true);
   });
 
   it('takes a review whose finding names no line once it was sent back, and never one that read nothing', async () => {
     const dir = await tempRepo();
     const vague = { ...report([]), findings: [{ path: 'src/a.ts', line: 0, severity: 'blocker' as const, claim: 'something is wrong' }] };
     const unread = { ...report([]), confidence: 0, done_when: [{ criterion: 'read the diff', met: false, evidence: 'Operation not permitted' }] };
-    const reads = await Promise.all([vague, unread].map((said) => verifyWorktree({ jail: unjailed(), cwd: dir, base: '', mode: 'review', report: said, sentBack: true })));
+    const reads = await Promise.all([vague, unread].map((said) => verifyWorktree({ jail: unjailed(), cwd: dir, base: '', mode: 'review', report: said, sentBack: () => true })));
     expect(reads.map((v) => v.passed)).toEqual([true, false]);
   });
 });

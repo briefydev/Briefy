@@ -57,8 +57,9 @@ const ours = (from: { readonly name: string; readonly source: string } | undefin
 const gate =
   (own: OwnDoor): CanUseTool =>
   async (tool, input, { signal, mcpServer, toolUseID }) => {
-    if (LOOKS.has(tool) || ours(mcpServer)) return { behavior: 'allow', updatedInput: input };
-    const refused = await own.permit(ownCallOf(tool, input), signal, toolUseID);
+    const call = ownCallOf(tool, input);
+    if (ours(mcpServer) || (LOOKS.has(tool) && (await own.asks?.(tool, input, call)) !== true)) return { behavior: 'allow', updatedInput: input };
+    const refused = await own.permit(call, signal, toolUseID);
     return refused === null ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: refused };
   };
 
@@ -66,6 +67,17 @@ const gate =
  *  checks refuse — an edit whose text is not in the file, a file not read yet — never reaches a hook (measured on
  *  2.1.294, task row 100), so its row is drawn from these when its refusal comes back. */
 type Calls = { readonly written: Map<string, { readonly tool: string; readonly input: Readonly<Record<string, unknown>> }>; readonly shown: Set<string>; readonly cwd: string };
+
+/** **A call the person answers first is asked whatever the CLI's settings say**: an allow list lets a call run with no
+ *  question, and `gate` never hears of it; this answer sends it there. */
+const asksHook =
+  (own: OwnDoor): HookCallback =>
+  async (input) => {
+    if (input.hook_event_name !== 'PreToolUse') return {};
+    const args = isObject(input.tool_input) ? input.tool_input : {};
+    const asks = await own.asks?.(input.tool_name, args, ownCallOf(input.tool_name, args));
+    return asks === true ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } } : {};
+  };
 
 /** Every call, before it runs, whether it will ask or not: shown, and a file it edits kept as it was. */
 const seenHook =
@@ -174,7 +186,7 @@ export const wholeHarness = (own: OwnDoor, prefix: string, cwd: string): Harness
       settingSources: ['user'],
       strictMcpConfig: false,
       canUseTool: gate(own),
-      hooks: { PreToolUse: [{ hooks: [forbidHook({ forbid: (tool, input) => own.forbid(tool, input, ownCallOf(tool, isObject(input) ? input : {})) }), seenHook(own, calls)] }], PostToolUse: [{ hooks: [measuredHook(own)] }], Stop: [{ hooks: [checked.stop], timeout: CHECKED_WAIT_S }] },
+      hooks: { PreToolUse: [{ hooks: [forbidHook({ forbid: (tool, input) => own.forbid(tool, input, ownCallOf(tool, isObject(input) ? input : {})) }), asksHook(own), seenHook(own, calls)] }], PostToolUse: [{ hooks: [measuredHook(own)] }], Stop: [{ hooks: [checked.stop], timeout: CHECKED_WAIT_S }] },
     },
     heard: (m) => { checked.heard(m); ownHeard(m); },
     began: () => { checked.began(); },

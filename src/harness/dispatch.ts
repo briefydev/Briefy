@@ -22,8 +22,7 @@ export type Permits = (tool: Tool, input: unknown, ctx: ToolContext) => Promise<
 
 /** **Nobody typed this turn** (2026-09-22 row 1). Every turn kind but `event` began with a line of the developer's;
  *  `event` is the daemon waking the front with what just landed (`front-wake.ts`), and on one of those there is no
- *  line and nothing was asked for. The front may still report it and name the next command — those are reads — but
- *  an act is nobody's.
+ *  line: a read is free, and an act is the person's to say yes to.
  *
  *  **Except where the owner has taken the switch.** The one dial on which Briefy acts unasked is full-auto, and
  *  `inForce` is what says the owner took it rather than merely asked for it: in shadow the dial reads `full-auto`
@@ -34,12 +33,6 @@ export type Permits = (tool: Tool, input: unknown, ctx: ToolContext) => Promise<
  *  Read here rather than as a fifth permission: it is about the *turn*, not about the tool, and a tool cannot see
  *  the turn it was called on (`permissionOf` gets only the input and folder). */
 export const nobodyTyped = (ctx: ToolContext): boolean => ctx.turnKind === 'event' && inForce(ctx.tasks.profile(), ctx.tasks.shadow().state) !== 'full-auto';
-
-/** Why an act is refused on a turn nobody typed: the words the model reports instead (a tool that asks itself says them too). */
-export const unaskedWords = (name: string, ctx: ToolContext): string =>
-  `${name} is not yours to run: nobody typed this turn — it is Briefy’s own news — so nothing here was asked for. Report the news and name the command the developer would type. The dial is ${ctx.tasks.profile()}; full-auto, once taken for this repo, is the one position on which Briefy acts unasked.`;
-
-const unasked = (tool: Tool, ctx: ToolContext): Decision => ({ refused: unaskedWords(tool.name, ctx) });
 
 /** **Behind the dial** (tasks 2026-09-17 row 1): a `write` is a card — unless the dial as asked for says nobody is
  *  asked (`never.ts nobodyAskedFor`), which is the one reading every card in the product is decided by (R7). An
@@ -122,9 +115,11 @@ const dialPermits: Permits = async (tool, input, ctx) => {
   return (await recovering(tool, input, ctx)) ?? dialed(tool, input, ctx, permission);
 };
 
-/** Past a recovery: refused on a turn nobody typed, allowed on the line's word or where nobody is asked, else a card. */
+const onNews = (tool: Tool, input: unknown, ctx: ToolContext): Decision | Promise<Decision> => (marked(tool) && ctx.tasks.profile() === 'plan' ? { refused: PLANNED } : carded(tool, input, ctx));
+/** Past a recovery: a card on a turn nobody typed (2026-12-16: it was refused, and the person never got to say yes),
+ *  allowed on the line's word or where nobody is asked, else a card. */
 const dialed = (tool: Tool, input: unknown, ctx: ToolContext, permission: Permission): Decision | Promise<Decision> => {
-  if (nobodyTyped(ctx)) return unasked(tool, ctx);
+  if (nobodyTyped(ctx)) return onNews(tool, input, ctx);
   if (lineAsked(tool, input, ctx, permission)) return 'allow';
   const dial = permission === 'write' && personTyped(ctx) && undoable(tool, input, ctx.cwd) ? UNDOABLE_AT[ctx.tasks.profile()] : undefined;
   if (dial !== undefined) return dial;

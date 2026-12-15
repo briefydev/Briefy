@@ -36,7 +36,7 @@ export type Limits = {
   readonly goalUsd: number;
   /** Everything this daemon runs in a day. */
   readonly dayUsd: number;
-  /** The cores one task's processes may hold for ten minutes before it is paused (`harness/cpu-budget.ts`). */
+  /** The cores one task's processes may hold for ten minutes before its row says so (`harness/cpu-budget.ts`). */
   readonly workerCores: number;
   /** Starts that may wait for a slot at once, across every repo (`core/semaphore.ts`): past it a new build start is
    *  refused, said why. The daemon's alone, as `workers` is: a repo has no queue of its own (`harness/limits.ts`). */

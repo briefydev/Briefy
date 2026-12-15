@@ -11,7 +11,6 @@ import { SEEN } from '../harness/show-file.js';
 import { measuring } from '../harness/made-here.js';
 import { linePlaces } from '../harness/lost-places.js';
 import { scratchEnv, turnMade, turnScratch } from '../harness/turn-scratch.js';
-import { nobodyTyped, unaskedWords } from '../harness/dispatch.js';
 import { settleSnap } from '../harness/snapshot.js';
 import { defineTool, toolOk, type ToolContext } from './types.js';
 import { askedOf, weighed, type Snap } from './weighed.js';
@@ -47,7 +46,6 @@ export const shell = measuring(defineTool({
     const { why, snap } = await weighed({ kind: 'shell', command: input.command, ...(background ? { background } : {}) }, ctx);
     // The line you typed is this command: that is the yes.
     if (why !== null && typedAs(ctx.turnLine ?? '') !== spaced(input.command)) {
-      if (nobodyTyped(ctx)) return err(unaskedWords('shell', ctx));
       if (await ctx.ask(askedOf(input.command, why), ['y', 'n']) !== 'y') return err('denied by user: shell');
     }
     if (background) return startedOn(input.command, ctx);

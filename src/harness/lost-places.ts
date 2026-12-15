@@ -41,6 +41,8 @@ const AIMS: Readonly<Record<string, (rest: readonly string[]) => readonly string
   dd: (rest) => rest.filter((w) => w.startsWith('of=')).map((w) => w.slice('of='.length)),
   // A size, an angle or a property's name is no place sips writes: only its files, or its `--out`.
   sips: (rest) => { const out = [...valueOf(rest, '-o'), ...valueOf(rest, '--out')]; return out.length > 0 ? out : operands(rest).filter((w) => !NUMBER.test(w)); },
+  // A stash lies in git's store, which no copy of the project holds.
+  git: (rest) => { const [dir = '.'] = valueOf(rest, '-C'); return [rest.includes('stash') ? `${dir}/.git` : dir]; },
   ffmpeg: unflagged,
   unzip: (rest) => { const to = valueOf(rest, '-d'); return to.length > 0 ? to : ['.']; },
 };

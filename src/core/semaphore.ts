@@ -79,9 +79,9 @@ export type SlotCaps = {
    *  wait is refused (`QUEUE_FULL`). Without it the queue has no bound, as a check lane's has none. */
   readonly queued?: () => number;
   /** The machine's memory, in bytes (`harness/limits.ts`): what every start may book between them now — null where no
-   *  memory is read, and bytes then hold nothing back — the whole machine's share, and what a start placed as `start`
+   *  memory is read, and bytes then hold nothing back — and what a start placed as `start`
    *  books for its worker. Running checks reserve bytes in this same semaphore without taking worker slots. */
-  readonly memory?: { readonly budget: () => number | null; readonly ceiling: () => number; readonly cost: (start?: Start) => number };
+  readonly memory?: { readonly budget: () => number | null; readonly cost: (start?: Start) => number };
   /** Measured worker CPU shares the load-adjusted core budget. Unknown kinds keep their existing count rule. */
   readonly cpu?: { readonly budget: () => number | null; readonly cost: (start?: Start) => number | undefined };
 };

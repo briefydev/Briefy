@@ -529,7 +529,7 @@ const LOSES = (one: string): boolean => HISTORY(one) || WRITES_THE_STORE(one) ||
  *  written in the worktree, the worker's own home or the jail's scratch, and a shell line that loses nothing and
  *  replaces no file it does not own (`overwrites`). Read only of a scope question, which is never outward, past the
  *  worktree or a fetch that is run — those are plain cards. */
-export const undoable = (req: PermissionRequest): boolean => {
+const undoable = (req: PermissionRequest): boolean => {
   if (FILE_TOOLS.has(req.tool)) return req.reversible;
   return (req.tool === 'Bash' || req.tool === 'command') && !names(LOSES, commandOf(req)) && !overwrites(req);
 };

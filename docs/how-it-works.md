@@ -1226,7 +1226,8 @@ When you open a CLI yourself, more of it is yours:
   charged before dispatch. `/resume` always starts a stopped task again, whatever ended it. A correction charged but
   never made is taken up as it stands, charging nothing again, and its worker is told again what it said; any other
   start has new counters, and a worker whose checks refused its last report is told what they said, with your words
-  after it where you gave some. Nobody's turn resumes a task by itself more than twice. Timeouts remain unresolved
+  after it where you gave some. Nobody's turn resumes a task by itself more than twice,
+  and a goal's planner settles one task's conflict once: met again, the goal waits for you. Timeouts remain unresolved
   checks, not code defects, while an owner-requested recheck still spends retry allowance. A failed pre-dispatch marker
   starts no worker turn. The one review follow-up a request has stays spent.
 - **Briefy's own checks send work back once.** A test file that lost cases nobody accounted for, a file left uncommitted

@@ -1,6 +1,6 @@
 // The task loop (§3 task path, R15): brief → warm worker → legs → checkpoint → continue, or a fresh session for a
 // switch; the worker's CLI compacts its own context. A report passes the verifier before the developer sees it (E9); a
-// watcher can rotate or kill a task (E13); WIP is limited; a task resumes from its last checkpoint by id (E11).
+// watcher can rotate a task (E13); WIP is limited; a task resumes from its last checkpoint by id (E11).
 import { cleanupHeld, cleanupHold, WorkerCleanupError } from '../workers/cleanup.js'; import { asMode, type Mode } from '../core/intent.js'; import { NO_WORKER, type AssignTask, type Placement } from './assign.js';
 import { err, ok, toError, tryCatch, type Result } from '../core/result.js'; import { BY_A_RESTART, OWN_FAULT, STOPPED_BY_BRIEFY, stopWords, taskWord } from '../core/words.js';
 import { taskIn, type TaskRow } from '../memory/store.js';
@@ -20,7 +20,7 @@ import { STARTUP_HOLD, startupFailure } from './silence.js'; import { loadedRefu
 import { createGate } from './gate.js'; import { quotaWaiting, retryQuota } from './quota.js';
 import { createParking, SHELVED, type Checkpointed } from './parking.js';
 import { afterRefusal, goalRedCarry, onto, type Next as Judged, type Refusals } from './recourse.js';
-import { verifyWorktree } from './verify.js'; import { verifiedRows, rulesOf } from './verified-check.js'; import { withCheckWaiting } from './check-lane.js'; import { watchGate } from './gate-run.js';
+import { verifyWorktree } from './verify.js'; import { heardBy, verifiedRows, rulesOf } from './verified-check.js'; import { withCheckWaiting } from './check-lane.js'; import { watchGate } from './gate-run.js';
 import { readied } from './dispute.js'; import { inputBasis, rebriefed, preparedProgress, projectionAfterMetadata, projectionLine, needsFreshInput, type RequestBasis } from './task-completion.js'; import { createCompletions } from './completion-run.js';
 import { testedFirst, type Tested } from './tester.js';
 import { queuedTells, tellPaused, tellRunning } from './tell-card.js';
@@ -201,7 +201,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
     // The gate on screen (fix 5): the row says which checks are running while they run. Only implement mode runs any. The
     // watch stops before its checkout's packages are swapped (`verify.ts ownInstall`): its run would read the swap as red.
     o.bus.emit({ type: 'task.verifying', taskId: p.taskId, checks: p.mode === 'implement' ? [...ready.checks.checks, ...ruled].map((c) => c.name) : [] });
-    const v = await withCheckWaiting((line) => { waiting(o, p.taskId, line); }, () => verifyWorktree({ cwd: p.lease.worktree.path, repo: p.lease.worktree.repo, base: ready.base, mode: p.mode, report: ready.report, jail: p.lease.jail, brief: requestLine(p), briefId: p.briefId, ruleChecks: ruled, sentBack: l.refused.retries > 0, checksRef: ready.checks.ref, tested: rowOf(p.taskId)?.tested ?? '', ownInstall: { before: () => { swapped = true; p.progress.stop(); } }, ...(o.browse === undefined ? {} : { browse: browseOnTask(o, p, { alert: onAlert(p), held: (next) => { p = next; active.set(p.taskId, p.lease); }, stopped: (next) => parking.killed(next.taskId) }) }) }));
+    const v = await withCheckWaiting((line) => { waiting(o, p.taskId, line); }, () => verifyWorktree({ cwd: p.lease.worktree.path, repo: p.lease.worktree.repo, base: ready.base, mode: p.mode, report: ready.report, jail: p.lease.jail, brief: requestLine(p), briefId: p.briefId, ruleChecks: ruled, sentBack: heardBy(o.store, p.taskId, l.refused.retries), checksRef: ready.checks.ref, tested: rowOf(p.taskId)?.tested ?? '', ownInstall: { before: () => { swapped = true; p.progress.stop(); } }, ...(o.browse === undefined ? {} : { browse: browseOnTask(o, p, { alert: onAlert(p), held: (next) => { p = next; active.set(p.taskId, p.lease); }, stopped: (next) => parking.killed(next.taskId) }) }) }));
     leaving.checked(p.taskId); o.bus.emit({ type: 'task.verified', taskId: p.taskId, passed: v.passed, ungated: v.ungated === true, ...verifiedRows(v) });
     if (v.passed) { clearRefusal(o, p, l.refused); return watchedAgain(await completions.checked(p, { at: at.value, v }, { outcome: ok(ready.report) })); }
     const retrying = board(o, p.taskId, { state: 'running', fromStates: ['verifying'] }); if (!retrying.ok) return { outcome: err(retrying.error.message) };
@@ -373,7 +373,6 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
       const step = await afterLeg(p, r, l);
       // Finished on the lease the task holds now: a checkpoint ask that resumed across a park ends its leg on the
       // session it reopened (`parking.checkpoint`), and parking the one before left that worker open until the pool closed.
-      // Common finish keeps the work a cap or watch kill stopped.
       const next = 'outcome' in step ? await finish(onHeld(p), { outcome: step.outcome, touched: l.touched, kept: r.kept }, l) : step.next; if ('outcome' in next) return next;
       p = beside.on(next.p);
       active.set(s.taskId, p.lease);

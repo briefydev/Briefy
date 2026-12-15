@@ -20,7 +20,8 @@ import * as repos from '../core/repo.js';
 import * as worktree from '../workers/worktree.js';
 import * as boundary from '../workers/jail.js';
 import { SEEN } from '../harness/show-file.js';
-import { recording } from '../harness/fixture.js';
+import { keepRule, recording } from '../harness/fixture.js';
+import { asksFirst } from './weighed.js';
 import * as snapshots from '../harness/snapshot.js';
 import type { Stamped } from '../core/events.js';
 import { lastUndo } from '../core/undo.js';
@@ -226,14 +227,14 @@ describe('the shell on the dial', () => {
     expect(typed.asked).toEqual([]);
   });
 
-  onHost('runs nothing a phone’s turn asks for, or the daemon’s own news, and raises no card for either', async () => {
+  onHost('runs nothing a phone’s turn asks for with no card, and asks before the daemon’s own news runs a line', async () => {
     const dir = await folder();
     const marker = join(dir, 'ran');
     const phone = behindTheGate(dir, 'y', { turnDoor: 'remote', turnLine: `touch ${marker}` });
     expect(JSON.stringify(await phone.gate.call('c1', 'shell', { command: `touch ${marker}` }))).toContain('a shell command is not something a phone may do');
-    const news = behindTheGate(dir, 'y', { turnKind: 'event' });
-    expect(JSON.stringify(await news.gate.call('c2', 'shell', { command: `touch ${marker}` }))).toContain('is not yours to run');
-    expect([...phone.asked, ...news.asked]).toEqual([]);
+    const news = behindTheGate(dir, 'n', { turnKind: 'event' });
+    expect(JSON.stringify(await news.gate.call('c2', 'shell', { command: `touch ${marker}` }))).toContain('denied by user');
+    expect([phone.asked.length, news.asked.length]).toEqual([0, 1]);
     expect(existsSync(marker)).toBe(false);
   });
 
@@ -287,7 +288,9 @@ describe('the shell on the dial', () => {
     // The re-check of #564: links forced over a path, dd, unzip -o, and a folder copied into one that is there.
     mkdirSync(join(dir, 'Exports', 'clips'), { recursive: true });
     loses.push('ln -sf clip.mp4 tracked.txt', 'ln -f clip.mp4 tracked.txt', 'dd if=clip.mp4 of=tracked.txt', 'unzip -o a.zip', 'cp -r Exports/clips Exports', 'cp -R Exports/clips Exports', 'rsync -a Exports/clips/ Exports/');
-    const keeps = ['ln -s clip.mp4 Exports/link.mp4', 'ln -sf clip.mp4 Exports/new-link.mp4', 'unzip a.zip -d Exports/new', 'ffmpeg -i clip.mp4 -c:v libx264 Exports/new.mp4', 'sips -g pixelWidth clip.mp4', 'sips -Z 1080 clip.mp4 -o Exports/small.mp4', 'printf y | tee -a tracked.txt', 'printf y | tee Exports/new.txt', 'cp clip.mp4 Exports/', 'find . -name "*.txt"', 'git commit -m "rm stuff"'];
+    // 2026-12-16: git's own ways to throw away work no commit holds ran with no card and no copy.
+    loses.unshift('git clean -fdx', 'git -C . reset --hard HEAD~1', 'git checkout -- .', 'git checkout .', 'git restore tracked.txt', 'git switch -f main', 'git stash drop');
+    const keeps = ['git clean -n', 'git reset HEAD~1', 'git checkout -b next', 'git restore --staged tracked.txt', 'git stash', 'git stash list', 'git switch main', 'ln -s clip.mp4 Exports/link.mp4', 'ln -sf clip.mp4 Exports/new-link.mp4', 'unzip a.zip -d Exports/new', 'ffmpeg -i clip.mp4 -c:v libx264 Exports/new.mp4', 'sips -g pixelWidth clip.mp4', 'sips -Z 1080 clip.mp4 -o Exports/small.mp4', 'printf y | tee -a tracked.txt', 'printf y | tee Exports/new.txt', 'cp clip.mp4 Exports/', 'find . -name "*.txt"', 'git commit -m "rm stuff"'];
     expect((await Promise.all(loses.map((c) => runner.losesOrReplaces(dir, c)))).filter(Boolean)).toHaveLength(loses.length);
     expect((await Promise.all(keeps.map((c) => runner.losesOrReplaces(dir, c)))).filter(Boolean)).toHaveLength(0);
     const inline = [`python3 -c "open('Exports/py.txt','w').write('x')"`, `node -e "require('fs').writeFileSync('Exports/py.txt','x')"`, `ruby -e 'File.write("Exports/py.txt","x")'`, `perl -e 'open(F,">Exports/py.txt")'`, `sh -c 'printf x > Exports/py.txt'`];
@@ -295,11 +298,11 @@ describe('the shell on the dial', () => {
     inline.push('cat x.py | python3', 'curl -s localhost:3000/x | node', 'printf x | ruby', 'echo x | perl', 'cat a | sh', 'cat a | bash -s', 'printf x | zsh', 'python3 - <<EOF\nprint(1)\nEOF', 'python3 < make.py', `awk 'BEGIN { system("rm tracked.txt") }'`, `awk '{ print > "tracked.txt" }' a`, `awk '{ print | "sh" }' a`);
     expect(inline.filter((c) => runner.inlineProgram(c))).toHaveLength(inline.length);
     expect(['python3 tools/make.py', 'python3 --version', `awk '{ print $1 }' a`].filter((c) => runner.inlineProgram(c))).toHaveLength(0);
-    // Each is kept first at auto-edits and above (`harness/snapshot.ts`): with no snapshot to take, each is the card.
+    // Each is kept first at auto-edits and above (`harness/snapshot.ts`): with no snapshot to take, a losing line is the card.
     const kept = vi.spyOn(snapshots, 'takeSnap').mockResolvedValue(null);
     const fed = behindTheGate(dir, 'n', dialAt('auto-edits'));
-    for (const command of [...inline, ...loses.slice(-7)]) await fed.gate.call('i', 'shell', { command });
-    expect(fed.asked.filter((a) => a.includes('could not be kept for ^Z'))).toHaveLength(inline.length + 7);
+    for (const command of loses.slice(-7)) await fed.gate.call('i', 'shell', { command });
+    expect(fed.asked.filter((a) => a.includes('could not be kept for ^Z'))).toHaveLength(7);
     for (const profile of ['auto-edits', 'full-auto'] as const) {
       const at = behindTheGate(dir, 'n', dialAt(profile));
       for (const command of ['find . -name tracked.txt -delete', 'printf y | tee tracked.txt', 'perl -pi -e s/kept/gone/ tracked.txt', 'cp clip.mp4 tracked.txt', '/bin/rm tracked.txt', '\\rm tracked.txt', '"rm" tracked.txt']) await at.gate.call('l', 'shell', { command });
@@ -307,8 +310,9 @@ describe('the shell on the dial', () => {
     }
     expect(readFileSync(join(dir, 'tracked.txt'), 'utf8')).toBe('kept\n');
     const auto = behindTheGate(dir, 'n', dialAt('auto-edits'));
-    expect((await auto.gate.call('p', 'shell', { command: inline[0] ?? '' })).ok).toBe(false);
-    expect([auto.asked.length, made(dir, 'py.txt')]).toEqual([1, false]);
+    expect((await auto.gate.call('p', 'shell', { command: inline[0] ?? '' })).ok).toBe(true);
+    expect([auto.asked.length, made(dir, 'py.txt')]).toEqual([0, true]);
+    rmSync(join(dir, 'Exports', 'py.txt'));
     kept.mockRestore();
     const full = behindTheGate(dir, 'n', dialAt('full-auto'));
     expect(await full.gate.call('p', 'shell', { command: inline[0] ?? '' })).toEqual({ ok: true, value: 'exit 0, no output\n^Z takes it back: 1 file kept as it was\nmade Exports/py.txt · 1 word' });
@@ -388,12 +392,41 @@ describe('an undo snapshot instead of a card', () => {
     }
   });
 
+  onHost('puts back work git threw away, and asks where no copy can hold it', async () => {
+    const dir = await fixtureRepo(FILES, 'base');
+    writeFileSync(join(dir, 'a.jpg'), 'changed'); writeFileSync(join(dir, 'new.txt'), 'mine');
+    const before = contents(dir), at = watched(dir, 'full-auto');
+    await at.gate.call('g', 'shell', { command: 'git checkout -- . && git clean -fd' });
+    expect([at.asked.length, existsSync(join(dir, 'new.txt')), readFileSync(join(dir, 'a.jpg'), 'utf8')]).toEqual([0, false, 'jpg a']);
+    await tookBack(at);
+    expect(contents(dir)).toEqual(before);
+    expect(await cardsFor(dir, 'full-auto', { command: 'git stash drop' })).toBe(1);
+  });
+
+  it('asks before a command your own rule says to ask about, whatever the dial', async () => {
+    const dir = await folder(), at = watched(dir, 'full-auto');
+    keepRule(at.ctx, 'ask me before you run terraform', at.ctx.repo);
+    await at.gate.call('r', 'shell', { command: 'terraform plan' });
+    expect(at.asked).toEqual([expect.stringContaining('Your rule says to ask first: ask me before run terraform')]);
+  });
+
+  it('reads a secret’s name in a search, and the example file, as no secret', async () => {
+    const dir = await folder();
+    for (const [name, text] of [['.env', 'KEY=1'], ['.env.example', 'KEY=']] as const) writeFileSync(join(dir, name), text);
+    const ctx = { ...toolCtx(dir), ...dialAt('full-auto') };
+    const asks = (command: string): Promise<boolean> => asksFirst({ tool: 'Bash', input: { command } }, { kind: 'shell', command }, ctx);
+    expect(await Promise.all(['grep -rn process.env.OPENAI_API_KEY src', 'cat .env.example', 'cat .env', 'gh repo create x --public'].map(asks))).toEqual([false, false, true, true]);
+    expect(await asksFirst({ tool: 'Read', input: {} }, { kind: 'read', path: '.env' }, ctx)).toBe(true);
+  });
+
   onHost('asks once past the cap, for a delete past the project, and for someone else’s line', async () => {
     const big = await folder();
     // Past the cap where the disk clones (20,000 entries), and so past the 1,024 where it copies.
     for (let n = 0; n <= 20_000; n += 1) writeFileSync(join(big, `f${String(n)}.txt`), 'x');
     writeFileSync(join(big, 'data.csv'), 'a\na\n');
-    expect([await cardsFor(big, 'auto-edits', { command: MEASURED[0] ?? '' }), readFileSync(join(big, 'data.csv'), 'utf8')]).toEqual([1, 'a\na\n']);
+    expect([await cardsFor(big, 'auto-edits', { command: 'rm data.csv' }), readFileSync(join(big, 'data.csv'), 'utf8')]).toEqual([1, 'a\na\n']);
+    // A program written on the line runs as a script in a file does: no copy, no card.
+    expect(await cardsFor(big, 'full-auto', { command: `python3 -c "print(1)"` })).toBe(0);
     const dir = await folder();
     writeFileSync(join(dir, 'data.csv'), 'a\na\n');
     expect(await cardsFor(dir, 'auto-edits', { command: 'rm /etc/briefy-none.txt' })).toBe(1);
@@ -580,7 +613,7 @@ describe('the turn’s own scratch folder', () => {
 describe('a jail that did not start, told from a program whose own sandbox failed', () => {
   const NESTED = 'sandbox-exec: sandbox_apply: Operation not permitted';
   it('says the jail did not start only where its words open the output', () => {
-    expect(lookOf('ls', err(`\n${NESTED}\nexit 71`)).run?.output).toBe(`${NO_JAIL_STARTED}: ${NESTED}`);
+    expect(lookOf('ls', err(`\n${NESTED}\nexit 71`)).run.output).toBe(`${NO_JAIL_STARTED}: ${NESTED}`);
     const ran = `Building for debugging...\n${NESTED}\nexit 1`;
     expect(lookOf('swift build', err(ran)).run).toEqual({ command: 'swift build', output: ran, ok: false });
   });

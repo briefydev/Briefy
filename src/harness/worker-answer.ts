@@ -306,6 +306,6 @@ const leftOr = (answered: Result<string, string>): Promise<Result<string, string
 export const verifyAnswer = async (o: Pick<TaskRunnerOptions, 'repo'>, p: Progress, r: Leg): Promise<Result<{ readonly report: Report; readonly verification: Verification }, string>> => {
   const answer = settled(r);
   if (!answer.ok) return answer;
-  const checked = await verifyWorktree({ cwd: p.lease.worktree.path, repo: o.repo, base: p.lease.worktree.base, mode: 'review', report: answer.value, jail: p.lease.jail, briefId: p.briefId, sentBack: true });
+  const checked = await verifyWorktree({ cwd: p.lease.worktree.path, repo: o.repo, base: p.lease.worktree.base, mode: 'review', report: answer.value, jail: p.lease.jail, briefId: p.briefId, sentBack: () => true });
   return checked.passed ? ok({ report: answer.value, verification: checked }) : err(checked.checks.filter((c) => !c.ok).map((c) => `${c.name}: ${c.evidence}`).join('; '));
 };

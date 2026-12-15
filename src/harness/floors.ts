@@ -198,7 +198,7 @@ export const secretReadIn = (req: Named, there: (path: string) => boolean): stri
   const line = stages.every((s, i) => s === cut[i]) ? text : stages.join('\n');
   const printsEnv = readsEnviron(text) || stages.some((s) => (ENVIRON.test(s) && !SEARCH.test(s)) || commandsIn(s).some((c) => PRINTS_ENV.test(c)));
   const kept = (): string | undefined => stages.filter((s) => commandsIn(s).some((c) => KEEPS.test(masked(c)))).map(nameIn).find((n) => n !== undefined);
-  const named = SECRET_VALUE.exec(text)?.[1] ?? (printsEnv ? nameIn(line) : kept());
+  const named = SECRET_VALUE.exec(withoutPatterns(text))?.[1] ?? (printsEnv ? nameIn(line) : kept());
   return named ?? wordsOf(withoutPatterns(text)).find((w) => riskOf(w) === 'secret' && there(w)) ?? null;
 };
 

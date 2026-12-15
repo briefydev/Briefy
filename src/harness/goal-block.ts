@@ -249,6 +249,8 @@ export const createGoalConflicts = (o: Options): GoalConflicts => {
   /** Each conflict read, and what its goal's wait last said of it: a goal carried on past it says that again at its end. */
   const handled = new Map<string, { readonly summary: string; readonly why: string; readonly lift: string }>();
   const cards = new Map<string, string>();
+  /** Tasks the planner settled once: the same conflict again is the person's, or planner and worker go round for ever. */
+  const settled = new Set<string>();
   /** The windows a goal's task waits to reopen in (`reopens`), each timed once. */
   const opening: Waits['opening'] = new Map();
   const unsubscribe = o.bus.subscribe((e) => {
@@ -303,6 +305,7 @@ export const createGoalConflicts = (o: Options): GoalConflicts => {
     if (latest === undefined) return;
     const kept = keepOwner(o.store, latest, said, o.bus);
     if (!kept.ok) { wait(latest, row, `conflict answer could not be retained: ${kept.error}`); return; }
+    settled.delete(row.id);
     resume({ ...latest, owner: kept.value }, row, said, 'owner');
   };
   const resolve = async (goal: GoalRow, row: TaskRow): Promise<void> => {
@@ -312,7 +315,8 @@ export const createGoalConflicts = (o: Options): GoalConflicts => {
     const response = read.ok ? read.value : err(read.error.message);
     const answer = response.ok ? readAnswer(response.value) : response;
     if (!answer.ok) { wait(goal, row, answer.error, `/resume ${row.id} <what holds>`); return; }
-    if (answer.value.kind === 'settled') resume(goal, row, answer.value.answer, 'planner');
+    if (answer.value.kind === 'settled' && settled.has(row.id)) wait(goal, row, `the planner settled this once and the worker met it again: ${answer.value.answer}`, `/resume ${row.id} <what holds>`);
+    else if (answer.value.kind === 'settled') { settled.add(row.id); resume(goal, row, answer.value.answer, 'planner'); }
     else void ask(goal, row, answer.value);
   };
   const conflicted = (rows: readonly TaskRow[], stateOf: (row: TaskRow) => string): TaskRow | undefined =>

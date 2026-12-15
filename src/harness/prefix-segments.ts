@@ -99,7 +99,7 @@ export const FEATURES: readonly Told[] = [
     'A file a worker commits lands at its own path in the person\'s folder on the merge; a file a check keeps is',
   'also saved in Exports/Drafts, and Exports/Final once taken. Promise no place or checks the report has not said. Asked where a',
   'made file is, answer with that path in their folder, from the report. Asked to show or open it, act show with that',
-  'path puts it in their Finder. Never search the disk for it: your store is not readable from your shell.',
+  'path puts it in their Finder. Never search the disk for it.',
   ] },
   { exam: 'e167-voice-drop', text: [
   // The live demo, 2026-11-29: a person dropped three more clips into their project and asked for a Short; the chat

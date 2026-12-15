@@ -1,6 +1,6 @@
 // The front's own tools behind the dial (tasks 2026-09-17 row 1): a read runs, an act your line named runs, a
 // write is a card unless nobody is asked, and an act that leaves the machine is a card on every dial.
-// …and on a turn nobody typed, nothing that changes anything runs at all (2026-09-22 row 1).
+// …and on a turn nobody typed, nothing that changes anything runs without a card (2026-12-16).
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { toolCtx } from '../tools/fixture.js';
@@ -175,7 +175,7 @@ describe('askingPermits', () => {
     base.store.close();
   });
 
-  it('runs an undoable edit unasked at auto-edits, cards it at manual, refuses it at plan, and refuses it when nobody typed', async () => {
+  it('runs an undoable edit unasked at auto-edits, cards it at manual and when nobody typed, and refuses it at plan', async () => {
     const edit: UndoableEdit = { ...on('write'), undoable: () => true };
     const asked: string[] = [];
     const base = toolCtx();
@@ -185,10 +185,11 @@ describe('askingPermits', () => {
     expect(await askingPermits(edit, {}, ctx('manual'))).toBe('allow');
     expect(asked).toEqual(['t-write']);
     expect(refusal(await askingPermits(edit, {}, ctx('plan')))).toBe(PLANNED);
-    expect(refusal(await askingPermits(edit, {}, ctx('auto-edits', 'event')))).toContain('nobody typed this turn');
+    expect(refusal(await askingPermits(edit, {}, ctx('plan', 'event')))).toBe(PLANNED);
+    expect(await askingPermits(edit, {}, ctx('auto-edits', 'event'))).toBe('allow');
     // Any other write: still a card at auto-edits.
     expect(refusal(await askingPermits(on('write'), {}, { ...ctx('auto-edits'), ask: () => Promise.resolve('n') }))).toBe('denied by user: t-write');
-    expect(asked).toEqual(['t-write']);
+    expect(asked).toEqual(['t-write', 't-write']);
   });
 
   it('reads the permission off the call, not the tool, where the input decides it', async () => {
@@ -214,22 +215,14 @@ describe('askingPermits', () => {
       expect(await askingPermits(on('ask'), {}, ctx)).toBe('allow');
     });
 
-    it('refuses every act in words, and raises no card doing it', async () => {
-      const { ctx, asked } = woken('auto-edits', OFF);
-      for (const p of ['yours', 'write', 'outward'] as const) {
-        const said = refusal(await askingPermits(on(p), {}, ctx));
-        expect(said).toContain(`t-${p} is not yours to run`);
-        expect(said).toContain('nobody typed this turn');
-        // The words the front reports with: the dial it is on, and the one position that acts unasked.
-        expect(said).toContain('The dial is auto-edits');
-        expect(said).toContain('full-auto');
+    // 2026-12-16: each was refused, so work a person had asked for stopped with nobody asked.
+    it('asks one card for every act below full-auto, and takes a no', async () => {
+      for (const profile of ['auto-edits', 'manual'] as const) {
+        const { ctx, asked } = woken(profile, OFF);
+        for (const p of ['yours', 'write', 'outward'] as const) expect(await askingPermits(on(p), {}, ctx)).toBe('allow');
+        expect(asked).toEqual(['t-yours', 't-write', 't-outward']);
+        expect(refusal(await askingPermits(on('yours'), {}, { ...ctx, ask: () => Promise.resolve('n') }))).toBe('denied by user: t-yours');
       }
-      expect(asked).toEqual([]);
-    });
-
-    it('refuses on manual too — the dial below asks more, never less', async () => {
-      const { ctx } = woken('manual', OFF);
-      expect(refusal(await askingPermits(on('yours'), {}, ctx))).toContain('nobody typed this turn');
     });
 
     it('lets the news be acted on where the owner took the full-auto switch for this repo', async () => {
@@ -255,8 +248,9 @@ describe('askingPermits', () => {
       failedAs(below.ctx, 'conflict: remove the setup rows contradicts src/ui/picker.test.ts');
       expect(await askingPermits(act, resume, below.ctx)).toBe('allow');
       expect(below.asked).toEqual(['resume #166 with this settled: the repo’s picker test holds: keep the setup rows?']);
-      // Every other act stays the user's on a turn nobody typed.
-      expect(refusal(await askingPermits(act, { verb: 'merge', id: '166', text: '' }, below.ctx))).toContain('nobody typed this turn');
+      // Every other act asks too on a turn nobody typed.
+      expect(await askingPermits(act, { verb: 'merge', id: '166', text: '' }, below.ctx)).toBe('allow');
+      expect(below.asked).toHaveLength(2);
       const tried = woken('full-auto', LIVE);
       failedAs(tried.ctx, 'conflict: one', 'conflict: two', 'conflict: three');
       expect(refusal(await askingPermits(act, resume, tried.ctx))).toContain('has failed 3 times and Briefy has tried it twice');
@@ -273,9 +267,9 @@ describe('askingPermits', () => {
     });
 
     it('does not count full-auto in shadow: the dial says it, the owner has not taken it', async () => {
-      const { ctx } = woken('full-auto', SHADOW);
-      expect(refusal(await askingPermits(on('yours'), {}, ctx))).toContain('nobody typed this turn');
-      expect(refusal(await askingPermits(on('write'), {}, ctx))).toContain('nobody typed this turn');
+      const { ctx, asked } = woken('full-auto', SHADOW);
+      for (const p of ['yours', 'write'] as const) await askingPermits(on(p), {}, ctx);
+      expect(asked).toEqual(['t-yours', 't-write']);
     });
   });
 });

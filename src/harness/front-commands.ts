@@ -285,7 +285,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   // standing rule about merging ask rather than refuse (`judge.ts`). `task.merge` has passed one since P11; the
   // typed command never did, so the same merge behaved differently depending on whether you typed it or took it
   // from the row's menu.
-  '/merge': (o, _front, rest) => mergeTask({ store: o.store, bus: o.bus, asker: o.asker, reviewing: o.tasks.reviewing }, o.cwd, rest[0] ?? ''),
+  '/merge': (o, _front, rest) => mergeTask({ store: o.store, bus: o.bus, asker: o.asker, reviewing: o.tasks.reviewing }, o.cwd, rest[0] ?? '', { auto: o.unasked === true }),
   '/every': (o, _front, rest) => scheduleCommand(folderKey(o.cwd, o.repo), rest, Date.now(), repoKey(o.cwd)),
   '/context': (o, _front, rest) => contextSaid(o.context, rest),
   '/race': (o, _front, rest) => {

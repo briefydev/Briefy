@@ -90,7 +90,7 @@ const connect = (child: ChildProcessWithoutNullStreams, hear: (method: string, p
     if (m.method !== undefined) {
       if (m.id === undefined) hear(m.method, m.params ?? {});
       else void ask(m.method, m.params ?? {}).then((result) => {
-        write({ jsonrpc: '2.0', id: m.id, ...(result === null ? { error: { code: NOT_FOUND, message: 'Use Briefy tools for this operation' } } : { result }) });
+        write({ jsonrpc: '2.0', id: m.id, ...(result === null ? { error: { code: NOT_FOUND, message: 'Not offered here: use your own tools for this' } } : { result }) });
       }).catch((error: unknown) => { end(error instanceof Error ? error : new Error(String(error))); });
       return;
     }

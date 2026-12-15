@@ -163,7 +163,7 @@ const verifyRoom = async (store: Store, l: Leased, row: TaskRow, work: { readonl
   if (!before.ok) return before;
   if (before.value.row.workerId !== l.worker.id) return err('the room no longer owns this task');
   const rules = store.byKind('rule');
-  const v = await verifyWorktree({ cwd: l.worktree.path, repo: l.worktree.repo, base, mode: 'implement', report, sentBack: true, jail: l.jail, brief: row.brief, tested: row.tested ?? '', ruleChecks: ruleChecks(rules.ok ? rules.value.map((m) => m.text) : []) });
+  const v = await verifyWorktree({ cwd: l.worktree.path, repo: l.worktree.repo, base, mode: 'implement', report, sentBack: () => true, jail: l.jail, brief: row.brief, tested: row.tested ?? '', ruleChecks: ruleChecks(rules.ok ? rules.value.map((m) => m.text) : []) });
   if (!v.passed) return ok({ passed: false, checks: v.checks, ...(v.own === undefined ? {} : { own: v.own }), report, changed });
   const completion = await recordCompletion({ store, cwd: l.worktree.path, at: before.value }, report, v);
   return completion.ok ? ok({ passed: true, checks: v.checks, ...(v.own === undefined ? {} : { own: v.own }), report, changed, completion: completion.value }) : completion;
@@ -232,7 +232,7 @@ export const roomReady = async (d: DoneDeps, row: TaskRow, v: { readonly checked
     void roundClosed(d, { taskId: row.id, lines, ...round });
   };
   const take = async (by: 'itself' | 'card'): Promise<void> => {
-    const merged = await mergeTask({ store: d.store, bus: d.bus, asker: d.asker }, d.repo, row.id);
+    const merged = await mergeTask({ store: d.store, bus: d.bus, asker: d.asker }, d.repo, row.id, { auto: by === 'itself' });
     d.say(row.id, merged.ok ? merged.value : merged.error);
     // **A take that did not land is news** (task row 102): it went to this row alone, under a card that had said "taken
     // into your branch" — the chat, the board and the owner all heard the work had landed. Said as every hold is.

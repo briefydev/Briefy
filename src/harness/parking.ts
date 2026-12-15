@@ -43,8 +43,7 @@ export type Parking = {
 
 /** What a checkpoint ask left: the task on the session that answered it, what that leg wrote, and the leg itself —
  *  which is the one whose outcome stands, because the leg the runner interrupted ended in an error that was ours. A
- *  task stopped while the ask was parked is a leg whose error is the stop, so it ends the way every stop does.
- *  `over`: the first cap the ask's own turns crossed (`watch.ts ask`), which stops the task as the leg's would. */
+ *  task stopped while the ask was parked is a leg whose error is the stop, so it ends the way every stop does. */
 export type Checkpointed = { readonly p: Progress; readonly paused: Paused | null; readonly leg: Leg };
 
 /** What a resumed session reads when its park carried no words of its own — a wait between legs, whose answers

@@ -13,10 +13,9 @@ import type { EventBus, Stamped } from '../core/events.js';
 import { notFromAPhone, type Door } from '../core/relay.js';
 import type { Store } from '../memory/store.js';
 import { workerEnv } from '../workers/env.js';
-import { headOf, segmentsOf, wordsOf } from './shell-line.js';
+import { gitVerbAt } from '../core/shell-line.js'; import { headOf, segmentsOf, wordsOf } from './shell-line.js';
 import { detectJailBackend, jailFor, unjailed, type Jail } from '../workers/jail.js';
 import { agentReads } from '../workers/agent-homes.js';
-import { sends } from './typed-reach.js';
 import { asLaunched } from '../workers/owned.js';
 import { runCommand, type Owned } from '../workers/raw-tools.js';
 import { shellCheckout } from './shell-checkout.js';
@@ -135,34 +134,12 @@ export const shellJail = async (cwd: string): Promise<Result<Jail, string>> => {
   return ok(jailFor({ backend: backend.value, worktree: repo, home: homedir(), guarded, vendor: [], writable: builds, net: 'local', denied: [], shared: await agentReads(), readOnly: { root: repo, writable: builds } }));
 };
 
-/** A web address past this machine: the look cannot reach it, and `curl -s` fails there saying nothing. */
-const REMOTE = /\b(?:https?|wss?|ftp):\/\/(?!(?:localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)(?:[:/]|$))([^\s/:'"`]+)/iu;
-
 /** The words of a command line as the shell splits them, quotes taken off: enough to tell what a word is to its
  *  command. A separator (`;`, `|`, `&`, a bracket, a redirect) ends a word and is none. */
 const WORD = /(?:[^\s;|&()<>'"\\]|'[^']*'|"(?:\\.|[^"\\])*"|\\.)+/gu;
 const QUOTED = /'([^']*)'|"((?:\\.|[^"\\])*)"|\\(.)/gu;
 const unquoted = (word: string): string => word.replace(QUOTED, (_all, single?: string, double?: string, escaped?: string) => single ?? double?.replace(/\\(.)/gu, '$1') ?? escaped ?? '');
 export const shellWords = (command: string): readonly string[] => [...command.matchAll(WORD)].map((m) => unquoted(m[0]));
-
-/** The flags whose value is what a request sends, never where it goes: curl's body, form and header options. */
-const DATA_FLAGS: ReadonlySet<string> = new Set(['-d', '--data', '--data-raw', '--data-binary', '--data-ascii', '--data-urlencode', '--json', '-F', '--form', '--form-string', '-H', '--header']);
-const SHORT_DATA = /^-[dFH]./u;
-/** A word that is data, not a place: a data flag's value, given apart, joined (`-d{…}`) or after `=` — or a JSON
- *  document whole, which names addresses as values. */
-const isData = (word: string, before: string): boolean => {
-  if (DATA_FLAGS.has(before) || SHORT_DATA.test(word) || DATA_FLAGS.has(word.split('=')[0] ?? '') && word.includes('=')) return true;
-  if (!/^\s*[[{]/u.test(word)) return false;
-  try { JSON.parse(word); return true; } catch { return false; }
-};
-
-/** **The host a command reaches past this machine** (walk 3, 2026-11-28: "it reaches example.com" for a curl to
- *  127.0.0.1 whose only example.com was in the JSON it posted): the first address in a word that is not data. A URL
- *  in a script's own words (`python -c "…urlopen('https://…')"`) is still a reach: only data is let through. */
-const reachedHost = (command: string): string | undefined => {
-  const words = shellWords(command);
-  return words.flatMap((w, i) => (isData(w, words[i - 1] ?? '') ? [] : [REMOTE.exec(w)?.[1] ?? ''])).find((host) => host !== '');
-};
 
 /** **What a look tells the programs it runs: there is no internet here.** A package runner waits out its own retries
  *  on a registry it cannot reach before it says so. Measured 2026-11-29, in this jail: `npx tsx -e …` answered after
@@ -219,6 +196,15 @@ const copyLoses: Loses = async (cwd, rest) => {
 /** Anything at a path, a link included: what `ln -f` takes the place of. */
 const anyAt = async (cwd: string, word: string): Promise<boolean> => (await tryCatch(() => lstat(resolve(cwd, word)))).ok;
 const linkLoses: Loses = async (_cwd, rest) => rest.some((w) => /^-\w*f/u.test(w) || w === '--force') && anyAt(_cwd, operands(rest).at(-1) ?? '');
+/** Git's verbs that throw away work no commit holds: a plain agent loses it for good, and `^Z` brings it back here. */
+const GIT_LOSES: Readonly<Record<string, (args: readonly string[]) => boolean>> = {
+  clean: (args) => !args.some((w) => /^-\w*n/u.test(w) || w === '--dry-run'),
+  reset: (args) => args.includes('--hard'),
+  restore: (args) => !args.some((w) => w === '--staged' || w === '-S') || args.includes('--worktree'),
+  stash: (args) => args[0] === 'drop' || args[0] === 'clear',
+  checkout: (args) => args.some((w) => ['--', '.', '-f', '--force'].includes(w)),
+  switch: (args) => args.some((w) => ['-f', '--force', '--discard-changes'].includes(w)),
+};
 /** How each program that can replace a file does so, read off its own words. */
 const LOSES_BY: Readonly<Record<string, Loses>> = {
   find: (_cwd, rest) => rest.some((w) => /^-(?:delete|exec|execdir|ok|okdir)$/u.test(w)),
@@ -230,6 +216,7 @@ const LOSES_BY: Readonly<Record<string, Loses>> = {
   cp: copyLoses,
   mv: copyLoses,
   ln: linkLoses,
+  git: (_cwd, rest) => { const [verb = '', ...args] = rest.slice(gitVerbAt(['git', ...rest]) - 1); return GIT_LOSES[verb]?.(args) === true; },
   dd: (_cwd, rest) => rest.some((w) => w.startsWith('of=')),
   unzip: (_cwd, rest) => rest.some((w) => /^-\w*o/u.test(w)),
 };
@@ -269,31 +256,14 @@ export const inlineProgram = (command: string): boolean => {
   return segments.some((one) => inlineIn(one, { piped: command.includes('|') }));
 };
 
-/** What runs a line as the machine's administrator: a global install (`sudo pip install x`) asks on every dial. */
-const ADMIN: ReadonlySet<string> = new Set(['sudo', 'doas', 'su']);
-
-/** Why a line is not tried in a look, or null: it reaches past this machine, the person's desk, or records them.
- *  Every reason is said where more than one holds (the review of #542). */
-const notTried = (command: string): string | null => {
-  const remote = reachedHost(command);
-  const desk = deskProgram(command);
-  const records = recorder(command);
-  const admin = segmentsOf(command).map((one) => headOf(wordsOf(one))).find((head) => ADMIN.has(head));
-  const sent = sends(command);
-  const why = [...(remote === undefined ? [] : [`it reaches ${remote}, past this machine`]), ...(desk === undefined ? [] : [`${desk} reaches your apps, windows or processes`]), ...(records === undefined ? [] : [`${records} records your screen, camera or microphone`]), ...(admin === undefined ? [] : [`${admin} runs it as the machine's administrator`]), ...(sent === undefined ? [] : [`${sent} sends to a registry or fetches past it`])];
-  return why.length > 0 ? why.join('; ') : null;
-};
-
 /** A look: the run, and what it needs past a look — null where nothing was turned away. */
-export type Look = { readonly run: ShellRun | null; readonly needs: string | null };
+export type Look = { readonly run: ShellRun; readonly needs: string | null };
 
-/** A command run in the read-only jail. One that names a web address past this machine, a desk program or a recorder is
- *  not tried there: its answer would not be the truth. */
+/** A command run in the read-only jail: the project's own check, after the chat's change. */
 export const lookFirst = async (cwd: string, command: string): Promise<Look> => {
   const jail = await shellJail(cwd);
   if (!jail.ok) return { run: { command, output: jail.error, ok: false }, needs: null };
-  const why = notTried(command);
-  return why === null ? lookOf(command, await runCommand(cwd, command, jail.value, { env: { ...workerEnv(), ...LOOK_ENV } })) : { run: null, needs: why };
+  return lookOf(command, await runCommand(cwd, command, jail.value, { env: { ...workerEnv(), ...LOOK_ENV } }));
 };
 
 /** What a run says: its output, or how it ended where it printed nothing. */

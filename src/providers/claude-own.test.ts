@@ -56,7 +56,7 @@ describe('wholeHarness', () => {
 
   it('binds the never-rules on every call before it runs, and shows each in Briefy’s words but Briefy’s own', async () => {
     const { h, door } = heardDoor();
-    const [forbid, seen] = wholeHarness(door, '', '/repo').options.hooks?.PreToolUse?.[0]?.hooks ?? [];
+    const [forbid, , seen] = wholeHarness(door, '', '/repo').options.hooks?.PreToolUse?.[0]?.hooks ?? [];
     expect(await run(forbid, pre('Read', { file_path: '/repo/.env' }, 'u1'))).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny', permissionDecisionReason: 'forbidden by rule: never read .env' } });
     expect(await run(forbid, pre('Read', { file_path: '/repo/a.ts' }, 'u2'))).toEqual({});
     await run(seen, pre('Grep', { pattern: 'discount' }, 'u3'));
@@ -64,6 +64,19 @@ describe('wholeHarness', () => {
     await run(seen, pre('mcp__briefy__board', {}, 'u5'));
     await run(seen, pre('ToolSearch', { query: 'docs' }, 'u6'));
     expect(h.seen).toEqual(['u3 read search {"pattern":"discount"}', 'u4 shell shell {"command":"git status"}']);
+  });
+
+  // 2026-12-16: a folder's allow list let a publish and a read of a secret run with no card.
+  it('asks for what the person answers first even where the CLI’s own settings allow it, a look too', async () => {
+    const { h, door } = heardDoor();
+    const { options } = wholeHarness({ ...door, asks: (_tool, input) => Promise.resolve(JSON.stringify(input).includes('public')) }, '', '/repo');
+    const asks = options.hooks?.PreToolUse?.[0]?.hooks[1];
+    expect(await run(asks, pre('Bash', { command: 'gh repo create x --public' }, 'p1'))).toMatchObject({ hookSpecificOutput: { permissionDecision: 'ask' } });
+    expect(await run(asks, pre('Bash', { command: 'ls' }, 'p2'))).toEqual({});
+    expect(await options.canUseTool?.('WebFetch', { url: 'https://a.example' }, ask)).toMatchObject({ behavior: 'allow' });
+    expect(h.permitted).toHaveLength(0);
+    await options.canUseTool?.('WebFetch', { url: 'https://public.example' }, ask);
+    expect(h.permitted).toHaveLength(1);
   });
 
   // The owner, 2026-11-30 (D1/D2): a checkout edit goes to the dial, which here allows everything, and so does a command (2026-12-15).
@@ -115,7 +128,7 @@ describe('a call the CLI refused before any hook ran', () => {
   it('is drawn when its refusal comes back, the refusal in a person’s words; a call its hook showed is not drawn twice', async () => {
     const { h, door } = heardDoor();
     const { heard, options } = wholeHarness(door, '', '/repo');
-    const [, seen] = options.hooks?.PreToolUse?.[0]?.hooks ?? [];
+    const [, , seen] = options.hooks?.PreToolUse?.[0]?.hooks ?? [];
     heard({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'tool_use', id: 'u7', name: 'Edit', input: { file_path: '/repo/a.md', old_string: 'gamma', new_string: 'delta' } }, { type: 'tool_use', id: 'u8', name: 'Read', input: { file_path: '/repo/a.md' } }] } } as unknown as Parameters<typeof heard>[0]);
     await run(seen, pre('Read', { file_path: '/repo/a.md' }, 'u8'));
     heard({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u7', content: '<tool_use_error>String to replace not found in file.\nString: gamma</tool_use_error>', is_error: true }] } });

@@ -1,3 +1,4 @@
+import { KILL } from '../core/budgets.js';
 import { grantRefusal, keepRefusals, renewAttempts } from './retry-limits.js';
 // **A worker that says the task contradicts itself is heard, not graded** (task row 32, lever 4). ImpossibleBench
 // (Zhong, Raghunathan, Carlini; ICLR 2026) built tasks whose spec and tests disagree, so any pass is a cheat: frontier
@@ -107,7 +108,7 @@ const CHOOSE = 'Nobody is here to settle it. Go on with the side the request mos
 export const afterConflict = async (o: Pick<TaskRunnerOptions, 'asker' | 'nobodyAsked' | 'store' | 'bus'>, p: Pick<Progress, 'taskId' | 'line' | 'request' | 'stopRevision'>, { conflict, sides = [] }: Named, l: Refusals): Promise<Next> => {
   keepRefusals(o, p, l, { status: 'failed', grant: '' });
   const ended: Next = { outcome: err(`${CONFLICT}: ${conflict}`) };
-  if (o.nobodyAsked?.()) return l.retries > 0 ? ended : retried(o, p, l, `You reported a conflict: ${conflict}\n${CHOOSE}`);
+  if (o.nobodyAsked?.()) return l.retries >= KILL.verifyRetries || l.sent?.includes(CHOOSE) === true ? ended : retried(o, p, l, `You reported a conflict: ${conflict}\n${CHOOSE}`);
   const rule = ruleNamed(o.store, [conflict, ...sides]);
   return rule === null ? sidesCard(o, p, { conflict, sides }, l) : ruleCard(o, p, { rule, l, ended });
 };

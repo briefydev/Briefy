@@ -248,8 +248,7 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   `/resume 3`, `/kill 3`; `/switch 3 <model>` moves a running task to another model.
   `/tell` reaches reviewers at a checkpoint too; a resumed reviewer
   keeps its full original brief and your steering. `/pause g1` holds **Improve uploads** (g1) even while its card is up;
-  `/resume g1` carries it on. A worker near its task's token budget is told to save what
-  it has and end there, including on its first turn after a resume.
+  `/resume g1` carries it on.
   Stopping a planning or other read-only task with `/kill` reports `killed by you: stopped with /kill`, without
   treating your stop as a recurring failure to fix.
 - **A clean stop finishes saving.** A normal daemon shutdown waits for active reviews, PR polling and repair
@@ -451,12 +450,12 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
 
 ## Safety
 
-- **The sandbox.** Every command a worker or agent runs is in the OS's own sandbox: seatbelt on macOS, bubblewrap on
+- **The sandbox.** Every command a task's worker or an agent in a tab runs is in the OS's own sandbox: seatbelt on macOS, bubblewrap on
   Linux. The kernel refuses its writes outside the worktree, temp folders, package caches and the agent's own home and
   git files. Some agents' own process runs outside it
   ([the table](how-it-works.md#what-briefy-can-control-on-each-route) says which).
-- **The proxy.** A worker's sandboxed commands reach the web only through Briefy's proxy; a chat command you approved
-  reaches https sites directly. A host passes if it is on a short
+- **The proxy.** A worker's sandboxed commands reach the web only through Briefy's proxy; the chat's own commands
+  reach the web directly. A host passes if it is on a short
   list (model APIs, package registries, git hosts), allowed for this repo, or allowed on a card you answered.
   HTTP cards name the URL's host and port; approvals cover that port only, and the list covers HTTP 80 and HTTPS 443.
   Unreadable request authorities are refused without a permission card.
@@ -476,15 +475,15 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   identity at all, `briefy <briefy@localhost>`. A repository that names its own identity is left as it is. The copy
   stays if you later change your global identity: `git config --local --unset user.name` and the same for `user.email`
   remove it.
-- **A look first, then a card.** The chat first tries a command in a locked box, with no card (not a line you typed as
-  that command, one left running, or one that names a web address): your checkout is
-  read-only (temp folders, ignored build folders and package caches stay writable) and nothing past this machine can be
-  reached (on a Mac, anything listening on this machine can be; on Linux, not even that). If the box turns anything
-  away, or it opens an app, reads your processes or the clipboard, or plays sound, a card shows the exact command
-  first. On your yes, or when the line you typed is that command, it runs as you, outside the box, with your full
-  reach, as a terminal agent runs a command you allowed: it can write your checkout and drive your apps. A command
-  left running takes a card unless the line you typed is that command. Never from a phone. On Briefy's own news only
-  the look runs; on full-auto a card still comes first.
+- **The chat's own commands run as you, with no sandbox.** They run once, with your full reach, as a terminal agent
+  runs them; only tasks' workers are in the sandbox. A card comes first, on every dial, for a command Briefy reads as
+  one that publishes, spends, reads a secret, deletes or replaces a file past the project, records you, runs as the
+  administrator, changes the machine's settings or reaches another machine, and for one a rule of yours says to ask
+  about. At manual and plan every command that does more than look is a card; on Briefy's own news, so it is on every
+  dial below full-auto. A line that may lose a project file is kept first, and `^Z` puts the files back; where no copy
+  can be made, it is a card. This is a reading of the command's text: a script can do what its line does not say, and
+  a program written on the line runs as a script does. Never from a phone. On Cursor and Copilot the card comes only
+  for the calls their CLI asks about; what it allows by itself, Briefy shows and does not hold.
 - **A task's one command outside the sandbox.** A tool that refuses to run inside any sandbox (SwiftPM, Bazel,
   `xcodebuild`) can be run by a task's worker with `briefy outside "<command>"`: one command, in the task's own folder,
   as you, with no sandbox, for up to 10 minutes. Below full-auto it is your card, even for a command that only reads.

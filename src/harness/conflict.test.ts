@@ -36,7 +36,8 @@ const expectUnchanged = (h: ReturnType<typeof onGoal>): void => {
 
 describe('afterConflict', () => {
   it('with nobody to ask the worker is sent on once to choose and say so; the conflict again stops it, and /failures reads it as one', async () => {
-    const o = { ...bootHarness(), nobodyAsked: () => true }, l = fresh();
+    // A red check sent it back before: the conflict is still heard once.
+    const o = { ...bootHarness(), nobodyAsked: () => true }, l: Refusals = { ...fresh(), retries: 1, sent: 'the test is red' };
     const first = await afterConflict(o, TASK, NAMED, l);
     expect('retry' in first && first.retry).toContain(`You reported a conflict: ${SAID}\nNobody is here to settle it.`);
     const next = await afterConflict(o, TASK, NAMED, l);

@@ -491,7 +491,7 @@ describe('one memory budget', () => {
    *  the test moves and a machine share of 4096 MB. */
   const budgeted = (at: number): { readonly s: Semaphore; readonly set: (mb: number) => void; readonly order: string[]; readonly wait: (id: string, group: string, start?: () => Start) => Promise<void> } => {
     let budget = at * MB;
-    const s = createSemaphore({ ...capsOf(6), memory: { budget: () => budget, ceiling: () => 4096 * MB, cost: (start) => (start?.adapter === 'heavy' ? 5000 : start?.adapter === 'big' ? 3000 : 1000) * MB } });
+    const s = createSemaphore({ ...capsOf(6), memory: { budget: () => budget, cost: (start) => (start?.adapter === 'heavy' ? 5000 : start?.adapter === 'big' ? 3000 : 1000) * MB } });
     const order: string[] = [];
     const wait = (id: string, group: string, start?: () => Start): Promise<void> => s.take(id, group, 'build', start).then(() => { order.push(id); });
     return { s, order, wait, set: (mb) => { budget = mb * MB; } };

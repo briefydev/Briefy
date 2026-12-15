@@ -131,7 +131,7 @@ export const gitPermission = (args: readonly string[]): Permission => {
 };
 
 /** Closed administration verbs: an unfamiliar command cannot become a checkout-write escape on full-auto.
- *  gitPermission remains the shared dial classifier, also read by native-tool permissions. */
+ *  gitPermission remains the dial classifier. */
 const ADMIN: ReadonlySet<string> = new Set(['branch', 'tag', 'worktree', 'remote', 'config', 'reflog', 'fetch', 'push', 'ls-remote', 'gc', 'prune', 'repack', 'pack-refs', 'maintenance', 'update-ref']);
 const STASH_ADMIN: ReadonlySet<string> = new Set(['list', 'show', 'drop', 'clear']);
 const WORKTREE_ADMIN: ReadonlySet<string> = new Set(['list', 'remove', 'prune', 'move', 'lock', 'unlock', 'repair']);

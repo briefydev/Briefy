@@ -15,7 +15,8 @@ export type Risk = 'secret' | 'bulk';
 
 /** Matched on the whole relative path, so `config/id_rsa` and `.env` both answer. */
 const SECRET: readonly RegExp[] = [
-  /(^|\/)\.env(\.|$)/u,
+  // …never the example everybody commits on purpose.
+  /(^|\/)\.env(?!\.(?:example|sample|template)$)(\.|$)/u,
   /(^|\/)\.netrc$/u,
   /(^|\/)\.npmrc$/u,
   /(^|\/)\.pypirc$/u,

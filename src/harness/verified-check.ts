@@ -3,6 +3,15 @@ import type { Stamped } from '../core/events.js';
 import type { Check, Verification } from './verify.js';
 import type { Store } from '../memory/store.js';
 import { ruleChecks } from './checks.js';
+import { KILL } from '../core/budgets.js';
+
+/** **What this worker has heard of Briefy's own checks**: the ones an earlier verdict of its task sent back, and every
+ *  one once no more is sent back — they never end a task (`verify.ts onceOnly`). */
+export const heardBy = (store: Pick<Store, 'events'>, taskId: string, retries: number): ((check: string) => boolean) => {
+  const seen = store.events(taskId, KILL.verifyRetries + 1, ['task.verified']);
+  const told = new Set((seen.ok ? seen.value : []).flatMap((e) => (e.type === 'task.verified' ? e.checks.filter((c) => !c.ok).map((c) => c.name) : [])));
+  return (check) => retries >= KILL.verifyRetries || told.has(check);
+};
 
 export const rulesOf = (o: { readonly store: Pick<Store, 'byKind'> }): ReturnType<typeof ruleChecks> => { const rules = o.store.byKind('rule'); return ruleChecks(rules.ok ? rules.value.map((m) => m.text) : []); };
 

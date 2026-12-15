@@ -11,9 +11,9 @@ import { paths } from '../core/paths.js';
 import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
 import { putEach } from '../core/undo.js';
 import type { OwnCall, OwnDoor } from '../providers/types.js';
-import { editMakes, inFolder, ownRefusal, ownTool, scratchFor } from '../tools/own.js';
+import { editMakes, inFolder, ownRefusal, ownTool, ruled, scratchFor } from '../tools/own.js';
 import { nativeCommand } from '../tools/own-shell.js';
-import type { Snap } from '../tools/weighed.js';
+import { asksFirst, type Snap } from '../tools/weighed.js';
 import type { ToolContext } from '../tools/types.js';
 import { forCall, type Permits } from './dispatch.js';
 import { editMeasured } from './made-here.js';
@@ -93,7 +93,7 @@ export const createOwnDoor = (o: OwnDoorOptions): OwnDoor => {
     const at = resolve(ctx.cwd, call.path);
     const top = inFolder(ctx.cwd, call.path) ? null : await scratchFor(at, new Set([...scratch, ...turn]));
     const makes = top === null ? null : await editMakes(at);
-    const refused = await dialled(ownTool(call, ctx.cwd, { scratch: top !== null }), ctx);
+    const refused = await dialled(ruled(ownTool(call, ctx.cwd, { scratch: top !== null }), call, ctx), ctx);
     // What this edit makes is the session's and the turn's own: never the folder it lies in.
     if (refused === null && makes !== null) { scratch.add(makes); turn.add(makes); }
     return refused;
@@ -110,8 +110,9 @@ export const createOwnDoor = (o: OwnDoorOptions): OwnDoor => {
     permit: async (call, _signal, callId) => {
       const ctx = callId === undefined ? o.context() : forCall(o.context(), callId);
       if (call.kind === 'shell') return ownRefusal(call, { remote: ctx.turnDoor === 'remote' }) ?? command(call, ctx, callId);
-      return call.kind === 'edit' ? edited(call, ctx) : dialled(ownTool(call, ctx.cwd), ctx);
+      return call.kind === 'edit' ? edited(call, ctx) : dialled(ruled(ownTool(call, ctx.cwd), call, ctx), ctx);
     },
+    asks: async (tool, input, call) => !tool.startsWith('mcp__briefy__') && asksFirst({ tool, input }, call, o.context()),
     forbid: (tool, input, call) => {
       // Briefy's own tools meet the rules where every route's calls of them arrive (`dispatch.ts`).
       if (tool.startsWith('mcp__briefy__')) return null;

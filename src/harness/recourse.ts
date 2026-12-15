@@ -51,7 +51,7 @@ import { withoutAnsi } from '../workers/filter.js';
 
 /** The original task keeps correction counts and the last refusal key across runners and routes.
  *  Direct unit callers may supply the same small in-memory shape; supervised work always loads durable state. */
-export type Refusals = { durable?: DurableRefusals; reportRetried?: boolean; retries: number; refused: string; /** A proven startup regression went back with its base proof once. */ startupRetried?: boolean; /** The builder's conflict went back to the tester once (`dispute.ts`). */ disputed?: boolean; /** A story summary went back once for a headline (`dispute.ts headlined`). */ rewritten?: boolean };
+export type Refusals = { durable?: DurableRefusals; /** The words the last correction went back with. */ sent?: string | undefined; reportRetried?: boolean; retries: number; refused: string; /** A proven startup regression went back with its base proof once. */ startupRetried?: boolean; /** The builder's conflict went back to the tester once (`dispute.ts`). */ disputed?: boolean; /** A story summary went back once for a headline (`dispute.ts headlined`). */ rewritten?: boolean };
 
 /** `p`: the task on another session than the one that reported — a dispute handed it to the tester and back. */
 export type Next = { readonly outcome: Result<Report, string> } | { readonly retry: string; readonly p?: Progress };

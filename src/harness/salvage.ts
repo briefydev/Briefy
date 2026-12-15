@@ -192,7 +192,7 @@ const leftChangedIn = async (cwd: string, base: string): Promise<Left | null> =>
 
 /** What is true of each as the line is said, and nothing about later: nothing here changes what becomes of them. Work
  *  left uncommitted by a task that is not a build is not committed by its report (`keepReported`), so the report lands
- *  none of it. A cap or a watch kill after it still keeps what the checkout holds as a commit on the branch, whatever
+ *  none of it. A worker that died after it still has kept what the checkout holds as a commit on the branch, whatever
  *  the filing (`keptOn`), so the line promises nothing Briefy will never do. Its own commits are on its branch with no
  *  check run on them (`verify.ts reported` passes every such task), and that branch lands as any finished task's does,
  *  into its goal's branch with nobody asked, or on `/merge` (`landing.ts eligible`). */

@@ -54,6 +54,8 @@ export type OwnDoor = {
   readonly permit: (call: OwnCall, signal?: AbortSignal, /** The call's own id (task row 100): its card names it, so its row says it waits on you. */ callId?: string) => Promise<string | null>;
   /** The never-rules (`harness/never.ts`), read off the call as its vendor names it: the rule that forbids it, or null. */
   readonly forbid: (tool: string, input: unknown, call?: OwnCall) => string | null | Promise<string | null>;
+  /** Whether the person answers this call first, even where the CLI's own settings allow it (`tools/weighed.ts asksFirst`). */
+  readonly asks?: (tool: string, input: unknown, call: OwnCall) => Promise<boolean>;
   /** A call about to run, before it runs: drawn in the chat as Briefy's own tools' rows are — `shown` in Briefy's
    *  words (shell, read_file, edit, search), never the vendor's — and a file it edits is kept as it was, for `^Z`. */
   readonly seen: (id: string, call: OwnCall, shown: { readonly name: string; readonly input: unknown }) => void;

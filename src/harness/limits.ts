@@ -161,7 +161,7 @@ export const createFleet = (o: { readonly global: () => LimitPatch; readonly mac
       here: (group) => of(group).here,
       login: (start) => o.login?.(start)?.cap ?? Number.POSITIVE_INFINITY,
       queued: () => of('').queued,
-      memory: { budget: () => o.budget?.(machineBytes(host)) ?? null, ceiling: () => machineBytes(host), cost: costOf },
+      memory: { budget: () => o.budget?.(machineBytes(host)) ?? null, cost: costOf },
       cpu: { budget: () => o.cpuBudget?.(machineCores(host)) ?? null, cost: cpuOf },
     },
     slowed: (start) => {

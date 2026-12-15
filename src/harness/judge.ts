@@ -377,7 +377,7 @@ export const refusedCall = (store: Store, tool: string, input: unknown, call: st
   if (!rules.ok || tool === 'act') return null;
   const act = tool === 'shell' ? { tool: 'Bash', input } : ownGitRun(tool, input);
   const ruling = ruleRuling(rules.value, act);
-  // A rule that asks is asked where the act is made.
+  // A rule that asks is asked where the act is made: a command's in `hard-limit.ts`, a push's in `mayBriefy`.
   if (ruling.kind !== 'deny') return null;
   const left = looksOnly(act) ? spendOverride(store, ruling, act) : spendOverride(store, ruling, undefined, call);
   return left.kind === 'deny' ? `your rule refuses this: ${left.rule} — /override m${String(left.id)} <why> lets one through` : null;

@@ -9,11 +9,13 @@ import { z } from 'zod';
 import { err, tryCatch, type Result } from '../core/result.js';
 import { paths } from '../core/paths.js';
 import { notFromAPhone } from '../core/relay.js';
+import { riskOf } from '../core/secrets.js';
+import { rulesSay } from '../harness/judge.js';
 import type { OwnCall } from '../providers/types.js';
 import { agentShared } from '../workers/agent-homes.js';
 import { keptFromWorkers } from '../workers/jail.js';
 import { onDiskSoFar } from '../workers/jail-paths.js';
-import { defineTool, inWords, type Tool } from './types.js';
+import { defineTool, inWords, type Tool, type ToolContext } from './types.js';
 import type { UndoableEdit } from '../harness/dispatch.js';
 
 /** Why a call may not run before any dial is read: a phone's turn runs no program on this machine. */
@@ -142,8 +144,17 @@ const editTool = ({ path, change }: Extract<OwnCall, { readonly kind: 'edit' }>,
   return { tool: freeEdit(cwd, path) ? edit : editAsked, input: { path: relative(cwd, resolve(cwd, path)), ...shown } };
 };
 
-/** A read that holds a secret: what no worker may read, but for an agent CLI's skills and the like. */
-const secretRead = (path: string): boolean => keptFromWorkers(path) && !agentShared(path);
+/** A read that holds a secret: what no worker may read, but for an agent CLI's skills and the like, and a project's own
+ *  (`.env`, a key), as a command that reads one is. */
+export const secretRead = (path: string): boolean => (keptFromWorkers(path) && !agentShared(path)) || riskOf(path) === 'secret';
+
+/** **The person's "ask me before…" on a read or a change**: the card, in their rule's words, on every dial. */
+export const ruled = (native: { readonly tool: Tool; readonly input: unknown }, call: OwnCall, ctx: ToolContext): { readonly tool: Tool; readonly input: unknown } => {
+  if (call.kind !== 'edit' && call.kind !== 'read') return native;
+  const said = rulesSay(ctx.store, { tool: call.kind === 'edit' ? 'Edit' : 'Read', input: { file_path: resolve(ctx.cwd, call.path) } });
+  if (said.kind !== 'ask') return native;
+  return { ...native, tool: { ...native.tool, permission: 'outward', permissionOf: () => 'outward', askedOf: () => `${call.kind === 'edit' ? 'change' : 'read'} ${call.path}? Your rule says to ask first: ${said.rule}.` } };
+};
 
 /** The tool a call is decided as, and the input its card reads: a path as the folder names it where it is inside. A
  *  command is decided by what it does (`own-shell.ts`). */

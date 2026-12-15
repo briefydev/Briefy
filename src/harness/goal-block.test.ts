@@ -114,6 +114,25 @@ describe('the tasks a goal’s wait names', () => {
   });
 });
 
+// 2026-12-16: each resume starts a task's counts over, so a planner that settled the same conflict again and again would
+// send planner and worker round for ever. It settles one once; met again, the goal waits and says how to carry on.
+it('lets the planner settle a task’s conflict once, and then waits for you', async () => {
+  const store = freshStore(), { bus } = recording(store), resumed: string[] = [];
+  const goalId = store.addGoal('add auth'), taskId = store.addTask('add the token check', 'implement');
+  if (!goalId.ok || !taskId.ok) throw new Error('not filed');
+  const tasks = { ...noTasks, resume: (id: string) => { resumed.push(id); return Promise.resolve(ok('resumed')); } };
+  const worker = (): Promise<ReturnType<typeof ok<string>>> => Promise.resolve(ok(JSON.stringify({ kind: 'settled', answer: 'the goal holds' })));
+  const conflicts = createGoalConflicts({ store, bus, asker: createAsker(bus), rules: () => NO_RULES, tasks, worker });
+  for (const said of ['first', 'second']) {
+    store.updateGoal(goalId.value, { state: 'running' });
+    store.updateTask(taskId.value, { goalId: goalId.value, state: 'failed', summary: `conflict: ${said}` });
+    await conflicts.finish(goalIn(store, goalId.value) ?? null, taskRows(store), (r) => r.state);
+  }
+  expect(resumed).toEqual([taskId.value]);
+  expect(goalIn(store, goalId.value)?.summary).toContain('the planner settled this once');
+  conflicts.stop(); store.close();
+});
+
 // Research of 2026-11-03 (vendor-out points 5, 9): a vendor's window shut with a reset time, its tasks failed, and 10
 // goals waited on a `/resume` nobody typed. The goal waits on the window, says its reset, and resumes the task once.
 const WINDOW_AT = 1_000_000;

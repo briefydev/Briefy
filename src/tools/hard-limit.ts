@@ -6,6 +6,7 @@ import { access } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, resolve } from 'node:path';
 import { floorOf, liftsIn, secretReadIn } from '../harness/floors.js';
+import { rulesSay } from '../harness/judge.js';
 import { losesOnlyItsOwn } from '../harness/lost-places.js';
 import { inlineProgram, losesOrReplaces, recorder, shellWords } from '../harness/shell.js';
 import { turnMade } from '../harness/turn-scratch.js';
@@ -17,7 +18,7 @@ import type { ToolContext } from './types.js';
 const word = (w: string): string => basename(w.replace(/^\\/u, ''));
 const ADMIN: ReadonlySet<string> = new Set(['sudo', 'doas', 'su']);
 /** Settings of the machine, the keychain and the clipboard: past the project whatever the line's words say. */
-const MACHINE: ReadonlySet<string> = new Set(['launchctl', 'crontab', 'systemsetup', 'networksetup', 'pmset', 'diskutil', 'csrutil', 'spctl', 'security', 'pbpaste', 'pbcopy', 'nvram', 'scutil', 'dscl', 'kextload', 'tccutil']);
+const MACHINE: ReadonlySet<string> = new Set(['launchctl', 'crontab', 'systemsetup', 'networksetup', 'pmset', 'diskutil', 'csrutil', 'spctl', 'security', 'pbpaste', 'nvram', 'scutil', 'dscl', 'kextload', 'tccutil']);
 /** Programs that act on another machine, or hand it files. */
 const NETWORK: ReadonlySet<string> = new Set(['ssh', 'scp', 'sftp', 'ftp', 'nc', 'ncat', 'netcat', 'telnet', 'socat', 'mosh']);
 /** An `rsync` with a machine in a place it names (`host:path`): one between two folders here is a copy. */
@@ -66,6 +67,8 @@ const placesThere = async (cwd: string, command: string): Promise<(path: string)
 
 /** **Why this line asks first**, or null. `temp`: the turn's own scratch folder, whose files are the line's to delete. */
 export const hardLimit = async (command: string, ctx: ToolContext, temp: string | null): Promise<string | null> => {
+  const rule = rulesSay(ctx.store, { tool: 'Bash', input: { command } });
+  if (rule.kind === 'ask') return `your rule says to ask first: ${rule.rule}`;
   const said = limitOf(command, { ctx, there: await placesThere(ctx.cwd, command) });
   if (said !== undefined) return said;
   if (((await losesOrReplaces(ctx.cwd, command)) || inlineProgram(command)) && NAMES_HOME.test(command)) return 'it may delete or replace a file in your home';
