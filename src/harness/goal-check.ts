@@ -118,7 +118,7 @@ export const verifiedGoal = async (o: { readonly store: Pick<Store, 'goal' | 're
   const base = await goalFork(goal);
   // Which tests the goal still needs is Briefy's own reading (owner, 2026-12-05): unread, the declared full form runs.
   const scope = await goalTestScope(o, goalId, goal, base);
-  const v = await verifyWorktree({ cwd: goal.path, repo: goal.repo, base, checksRef: checks.value.trim(), mode: 'implement', report, jail: o.jail(goal), ...(scope.ok ? { goalTests: scope.value } : { full: true as const }) });
+  const v = await verifyWorktree({ cwd: goal.path, repo: goal.repo, base, checksRef: checks.value.trim(), mode: 'implement', report, sentBack: true, jail: o.jail(goal), ...(scope.ok ? { goalTests: scope.value } : { full: true as const }) });
   const { ran, note } = subsetNoted(v), said = verdictSaid({ passed: [...ran, ...(v.own ?? [])].every((c) => c.ok), checks: ran });
   const empty = v.checks.some((c) => c.tests === true && c.evidence === GOAL_TESTS_COVERED) ? GOAL_TESTS_COVERED : '';
   return { passed: said.passed, text: [said.words, empty, note].filter((part) => part !== '').join(' · '), checks: [...ran] };

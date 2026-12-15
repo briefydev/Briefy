@@ -260,11 +260,10 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
 - **A silent start has a limit.** A worker with no activity at the start of a turn is
   interrupted after five minutes; a card waiting on you holds the clock. Before work has begun, Briefy allows at most
   two silent attempts across the available routes, then reports the failure and waits for you. For **Add rate limiting
-  to the upload route** (#3), `/resume 3` gives it no new attempts: the task stays paused, and Briefy says to ask for
-  the work again, which files it as a new task. Work already done stays in its checkout or on its branch.
-- **A task held for your word goes on with it.** When #3's checks hold or refuse its report, or it stops on a
-  conflict in its own brief, `/resume 3 <what holds>` carries it on with your words; a bare `/resume 3` is refused and
-  says so. With its corrections spent, ask for the work again.
+  to the upload route** (#3), `/resume 3` starts it again with new attempts. Work already done stays in its checkout
+  or on its branch.
+- **Any stopped task goes on.** When #3's checks refuse its report, or it stops on a conflict in its own brief,
+  `/resume 3` sends it back with what stopped it, and `/resume 3 <what holds>` with your words. Its attempts start over.
 
 In depth — merges and conflicts, processes, context and memory: [docs/how-it-works.md](how-it-works.md).
 

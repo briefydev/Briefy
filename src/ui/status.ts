@@ -18,7 +18,7 @@ import { DIAL_MARK, type Profile } from '../harness/modes.js';
 import { kOf, moneyOf, spanWords } from './paint/units.js';
 import { movingSpan } from './paint/moving.js';
 import type { Cell } from './paint/model.js';
-import { CLOSED_ROW, PARKED_ROW, resumeNext, RESUMING_ROW, roomHead, SIGNED_OUT_ROW, taskWord } from '../core/words.js';
+import { CLOSED_ROW, PARKED_ROW, resumeLift, RESUMING_ROW, roomHead, SIGNED_OUT_ROW, taskWord } from '../core/words.js';
 import { QUEUED } from '../core/limits.js';
 import type { FrontListResult } from '../core/rpc.js';
 import { momentOf, type LiveInput } from './screens/live.js';
@@ -221,11 +221,11 @@ const runningNext = (i: StatusInput, w: WorkerNode | null): string => (i.subject
  *  and nothing after any other. The key a finished or asking row offers next was said here (`enter to open the card`,
  *  `d for the diff · m to merge`); it is the `?` overlay's now (slice 6a, design 286), and the state word is the fact.
  *  A pause's `/resume 12` is no key: it is half of the pause itself, the line every other surface says with it (E137),
- *  and task 325 took it off the bar with the keys — and it is the line that does carry it on (`words.ts resumeNext`). */
+ *  and task 325 took it off the bar with the keys — and it is the line that does carry it on (`words.ts resumeLift`). */
 const nextOf = (i: StatusInput, w: WorkerNode | null, state: string): string => {
   if (RUNNING.has(state)) return runningNext(i, w);
   if (i.subject === null) return '';
-  if (state === 'paused') return resumeNext(i.subject, i.live.tree.tasks[i.subject]?.summary ?? '');
+  if (state === 'paused') return resumeLift(i.subject);
   return state === 'queued' ? heldBy(i.live.tree.tasks[i.subject]?.lastAction ?? '') : '';
 };
 

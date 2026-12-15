@@ -2,7 +2,7 @@
 // switch; the worker's CLI compacts its own context. A report passes the verifier before the developer sees it (E9); a
 // watcher can rotate or kill a task (E13); WIP is limited; a task resumes from its last checkpoint by id (E11).
 import { cleanupHeld, cleanupHold, WorkerCleanupError } from '../workers/cleanup.js'; import { asMode, type Mode } from '../core/intent.js'; import { NO_WORKER, type AssignTask, type Placement } from './assign.js';
-import { err, ok, toError, tryCatch, type Result } from '../core/result.js'; import { BY_A_RESTART, OWN_FAULT, STARTUP_SPENT, STOPPED_BY_BRIEFY, stopWords, taskWord } from '../core/words.js';
+import { err, ok, toError, tryCatch, type Result } from '../core/result.js'; import { BY_A_RESTART, OWN_FAULT, STOPPED_BY_BRIEFY, stopWords, taskWord } from '../core/words.js';
 import { taskIn, type TaskRow } from '../memory/store.js';
 import type { AdapterId, WorkerScreen } from '../workers/adapter.js'; import { attachControls, keptScreens, screenOfLease } from './screen.js'; import { handoff } from '../workers/handoff.js';
 import { WARM_PREFIX, WARMING, type Leased } from '../workers/pool.js'; import { untestedOn, type Untested } from '../workers/route-versions.js'; import { BY_YOU, type TaskControls } from '../tools/types.js';
@@ -208,7 +208,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
     // The gate on screen (fix 5): the row says which checks are running while they run. Only implement mode runs any. The
     // watch stops before its checkout's packages are swapped (`verify.ts ownInstall`): its run would read the swap as red.
     o.bus.emit({ type: 'task.verifying', taskId: p.taskId, checks: p.mode === 'implement' ? [...ready.checks.checks, ...ruled].map((c) => c.name) : [] });
-    const v = await withCheckWaiting((line) => { waiting(o, p.taskId, line); }, () => verifyWorktree({ cwd: p.lease.worktree.path, repo: p.lease.worktree.repo, base: ready.base, mode: p.mode, report: ready.report, jail: p.lease.jail, brief: requestLine(p), briefId: p.briefId, ruleChecks: ruled, checksRef: ready.checks.ref, tested: rowOf(p.taskId)?.tested ?? '', ownInstall: { before: () => { swapped = true; p.progress.stop(); } }, ...(o.browse === undefined ? {} : { browse: browseOnTask(o, p, { alert: onAlert(p, l.kills), held: (next) => { p = next; active.set(p.taskId, p.lease); }, stopped: (next) => killed(next, l.kills) }) }) }));
+    const v = await withCheckWaiting((line) => { waiting(o, p.taskId, line); }, () => verifyWorktree({ cwd: p.lease.worktree.path, repo: p.lease.worktree.repo, base: ready.base, mode: p.mode, report: ready.report, jail: p.lease.jail, brief: requestLine(p), briefId: p.briefId, ruleChecks: ruled, sentBack: l.refused.retries > 0, checksRef: ready.checks.ref, tested: rowOf(p.taskId)?.tested ?? '', ownInstall: { before: () => { swapped = true; p.progress.stop(); } }, ...(o.browse === undefined ? {} : { browse: browseOnTask(o, p, { alert: onAlert(p, l.kills), held: (next) => { p = next; active.set(p.taskId, p.lease); }, stopped: (next) => killed(next, l.kills) }) }) }));
     leaving.checked(p.taskId); o.bus.emit({ type: 'task.verified', taskId: p.taskId, passed: v.passed, ungated: v.ungated === true, ...verifiedRows(v) });
     if (v.passed) { clearRefusal(o, p, l.refused); return watchedAgain(await completions.checked(p, { at: at.value, v }, { outcome: ok(ready.report) })); }
     const retrying = board(o, p.taskId, { state: 'running', fromStates: ['verifying'] }); if (!retrying.ok) return { outcome: err(retrying.error.message) };
@@ -424,7 +424,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
       // not take, and then the vendor's worker takes the task over once and answers for it (P16).
       if (outcome.ok || touched || userKills.has(taskId)) return handBack({ bus: o.bus, taskId, order, pick, outcome, retake: (p, carry) => { const queued = requeueLight(o.store, taskId, options.stopRevision, outcome.ok ? undefined : outcome.error); return queued.ok ? attempt({ taskId, line, mode, pick: p, options: { ...options, carry }, wanted }).then((a) => a.outcome) : Promise.resolve(queued); } });
       if (!startupCorrection(o, taskId, outcome.error)) {
-        last = err(pausedOutcome(`${outcome.error}; ${STARTUP_HOLD}; ${STARTUP_SPENT}`));
+        last = err(pausedOutcome(`${outcome.error}; ${STARTUP_HOLD}`));
         break;
       }
       // Why it produced nothing is the whole question, and the outcome has been carrying the answer all along:

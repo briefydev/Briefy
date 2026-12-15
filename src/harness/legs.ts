@@ -3,7 +3,7 @@ import { workerInvocation, workerDispatch } from './worker-invocation.js';
 // One leg of a task (§3 task path): the brief or a continuation in, every worker event relayed to the bus,
 // the ledger and the board, the last output or error out. The runner in tasks.ts sequences legs.
 import { WORKER } from '../core/budgets.js';
-import { PAUSE_ENDS, pauseEnd, pauseLift, plural, ranLong } from '../core/words.js';
+import { PAUSE_END, PAUSE_ENDS, plural, resumeLift, ranLong } from '../core/words.js';
 import type { Limits } from '../core/limits.js';
 import type { Config } from '../core/config.js';
 import type { EventBus } from '../core/events.js';
@@ -196,9 +196,9 @@ export type Progress = {
 export const requestLine = (p: Pick<Progress, 'line' | 'requestBrief'>): string => p.requestBrief ?? p.line;
 
 /** The one spelling of a pause's outcome, written by the runner and read back here (R7): `paused <who>; /resume to
- *  continue`, or what a hold no resume lifts says instead (`words.ts pauseEnd`). `pausedBy` reads who out of it, or null for anything that is not a pause. */
+ *  continue`. `pausedBy` reads who out of it, or null for anything that is not a pause. */
 const PAUSED = new RegExp(`^paused (.+?); (?:${PAUSE_ENDS.map((end) => end.replace(/[.*+?^${}()|[\]\\/]/gu, '\\$&')).join('|')})$`, 'u');
-export const pausedOutcome = (why: string): string => `paused ${why}; ${pauseEnd(why)}`;
+export const pausedOutcome = (why: string): string => `paused ${why}; ${PAUSE_END}`;
 export const pausedBy = (error: string): string | null => PAUSED.exec(error)?.[1] ?? null;
 
 /** What `/pause` says of a task that was queued (S197): it was refused as "not running", so a queued task could not be
@@ -236,7 +236,7 @@ const announceFailure = (o: Pick<TaskRunnerOptions, 'store' | 'bus'> & { readonl
     // event's name, and a pause that rode `task.failed` drew "failed" on every one of them.
     const saved = pause === null
       ? o.store.writeRowEvent({ kind: 'task', id: taskId, patch: { state: 'failed', fromStates: o.ownerStop === true ? ['queued', 'running', 'verifying', 'paused', 'blocked'] : ['queued', 'running', 'verifying'], summary: message, lastAction: '' } }, { type: 'task.failed', taskId, message, ...withFault(fault), repo, at: Date.now() }, o.bus.inject)
-      : o.store.writeRowEvent({ kind: 'task', id: taskId, patch: { state: 'paused', fromStates: ['queued', 'running', 'verifying'], summary: message, lastAction: '' } }, { type: 'task.paused', taskId, why: pause, lift: pauseLift(pause, taskId), repo, at: Date.now() }, o.bus.inject);
+      : o.store.writeRowEvent({ kind: 'task', id: taskId, patch: { state: 'paused', fromStates: ['queued', 'running', 'verifying'], summary: message, lastAction: '' } }, { type: 'task.paused', taskId, why: pause, lift: resumeLift(taskId), repo, at: Date.now() }, o.bus.inject);
     if (!rowSaved(o.bus, taskId, saved)) {
       if (row.ok && row.value !== null && ['queued', 'running', 'verifying'].includes(row.value.state)) board(o, taskId, { lastAction: `completion blocked: ${message}` });
       return saved;

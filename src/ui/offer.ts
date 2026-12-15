@@ -15,7 +15,7 @@
 // one selected; its state decides what is offered, read off the tree the sidebar draws from, so a chip never
 // offers a merge the daemon would refuse — nor one under an answer that was never about a task (`inherits`).
 import { correctionRest, route, unsureKindRest } from '../core/router.js';
-import { asksForPr, resumeHold, resumeLift, stoppedByYou, whereSaid } from '../core/words.js';
+import { asksForPr, resumeLift, stoppedByYou, whereSaid } from '../core/words.js';
 import { typingRule } from './rule-draft.js';
 import { standingLine } from '../memory/own-words.js';
 import { LEGACY_WORK_FAILED_NOTICE, WORK_FAILED_NOTICE } from './screens/news-said.js';
@@ -91,12 +91,9 @@ const waitingTake = (i: OfferInput): string | null => i.tasks.findLast((t) => t.
  *  Finished work is read whole before it is merged (developer drive, 2026-12-10: `/diff` put it in a 46-column pane, cut
  *  with "…"): `/review` opens the full-screen review, every hunk with its findings, `m` merging from there. */
 const diffOf = (id: string, row: OfferInput['tasks'][number]): readonly Chip[] => (NOTHING_TO_MERGE.has(row.mode ?? '') ? [] : [{ key: 'd', label: 'Diff', line: `${row.state === 'done' ? '/review' : '/diff'} ${id}` }]);
-/** …never under a row no plain resume carries on (`words.ts resumeHold`): "Resume?" stood under "ordinary
- *  resume cannot replenish it" (the fourth walk, 2026-11-29). What carries that work on is your own words —
- *  `/resume 7 <what holds>`, or the work asked for again — which is no chip. Nor under a stop you made, which the news
- *  of it offers none after either (`words.ts stoppedByYou`). */
+/** …never under a stop you made, which the news of it offers none after either (`words.ts stoppedByYou`). */
 const resumeOf = (id: string, row: OfferInput['tasks'][number], diff: readonly Chip[]): readonly Chip[] =>
-  row.held === true || row.stopped === true ? diff : [{ key: 'r', label: 'Resume?', line: resumeLift(id) }, ...diff];
+  row.stopped === true ? diff : [{ key: 'r', label: 'Resume?', line: resumeLift(id) }, ...diff];
 /** **Work you asked to go out as a pull request offers that first** (the 17-job matrix, 2026-11-30: "add a --json flag and
  *  open a PR" finished on "Merge #1 into main?" alone, and the PR had to be asked for again in words). Where origin is no
  *  GitHub, `/pr` pushes the branch and opens none (`pr-open.ts pushOnly`), and the offer says that. */
@@ -219,7 +216,7 @@ export const offerRow = (tree: { readonly tasks: Readonly<Record<string, Pick<Ta
   const t = tree.tasks[taskId];
   if (t === undefined) return { taskId, state: '', paused: false, landsOn: '', goal: '' };
   const ask = madeAsk(madeIn(made, taskId));
-  return { taskId, state: t.state, paused: t.paused.open > 0, landsOn: t.landsOn, goal: t.goal, mode: t.mode, reviewing: reviewOut(t), ...(resumeHold(t.summary) === null ? {} : { held: true }), ...(t.state === 'failed' && stoppedByYou(t.summary) ? { stopped: true } : {}), ...(t.review?.state === 'reviewed' ? { review: t.review } : {}), ...(t.fixedBy === undefined ? {} : { fixedBy: t.fixedBy }), ...(ask === null ? {} : { ask }), ...prOf(t) };
+  return { taskId, state: t.state, paused: t.paused.open > 0, landsOn: t.landsOn, goal: t.goal, mode: t.mode, reviewing: reviewOut(t), ...(t.state === 'failed' && stoppedByYou(t.summary) ? { stopped: true } : {}), ...(t.review?.state === 'reviewed' ? { review: t.review } : {}), ...(t.fixedBy === undefined ? {} : { fixedBy: t.fixedBy }), ...(ask === null ? {} : { ask }), ...prOf(t) };
 };
 
 /** The latest reply's chips, off the room and the tree (R7: one reading for the frame and for the keys): the

@@ -1,6 +1,5 @@
 // Where a row's menu opens (§3, task row 74): on the row a right click landed on, or — from the board's keys — on its
 // lit row, just under it, so the row it is about stays in sight. Only on a row: a right click on nothing is nothing.
-import { resumeHold } from '../core/words.js';
 import { targetAt, type Target } from '../ui/screens/cockpit-hit.js';
 import { cockpitFrom } from '../ui/screens/cockpit-live.js';
 import { endedMenu } from '../ui/screens/row-menu.js';
@@ -28,11 +27,10 @@ export const menuOn = (s: Session, target: Target | null, at: At, crew: readonly
 
 const stateOf = (s: Session, taskId: string | undefined): string | undefined => (taskId === undefined ? undefined : s.state().tree.tasks[taskId]?.state);
 
-/** A board row's menu, on the kind the board draws it as now; a row the board no longer has opens nothing. A row no plain
- *  resume carries on says so in its menu (`words.ts resumeHold`), as its chip does. */
+/** A board row's menu, on the kind the board draws it as now; a row the board no longer has opens nothing. */
 const boardMenu = (s: Session, key: string, spot: { readonly x: number; readonly y: number; readonly at: number }): Partial<Ui> | null => {
-  const of = boardKindOf(s, key), hold = resumeHold(s.state().tree.tasks[key]?.summary ?? '');
-  return of === undefined ? null : { rowMenu: { ...spot, kind: 'board', key, of, ...(hold === null ? {} : { hold }) }, boardAt: key };
+  const of = boardKindOf(s, key);
+  return of === undefined ? null : { rowMenu: { ...spot, kind: 'board', key, of }, boardAt: key };
 };
 
 /** The board's lit row's menu, from the keys (`.`): read off the frame that was drawn — the row whose hit says it is

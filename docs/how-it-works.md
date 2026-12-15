@@ -1039,13 +1039,10 @@ When you open a CLI yourself, more of it is yours:
   the load cap. Running workers and your answers are not held back. A plan's window slows only work placed on that
   plan: work moved to a billed key runs at your cap, held by the machine and the day's budget.
   Its sub-agents fan out under the cap their task met. A start that names no adapter meets every plan's window.
-- **One task never takes the machine.** A running task whose processes hold `workerCores` (half the machine's cores
-  unless you set it) at each of ten looks a minute apart is paused at its next checkpoint, and its row says what ran;
-  `/resume` takes it up. Only processes over half a core count, so a long test run or build can be what pauses it. The
-  watch itself stops no process, and that stays off until the owner says so; the pause ends what the worker left
-  running, as `/pause` does, its files and branch kept. A task you drive yourself — a room, or a
-  worker whose terminal you opened — is not paused. A pause refused while its tester writes is said once and asked
-  again at the next looks, ten in all. These worker readings do not feed start admission.
+- **A task that holds the machine says so.** A running task whose processes hold `workerCores` (half the machine's cores
+  unless you set it) at each of ten looks a minute apart says once on its row what ran and how much it held, and goes on:
+  `/pause` or `/kill` is yours. Only processes over half a core count. A task you drive yourself — a room, or a worker
+  whose terminal you opened — is not said. These worker readings do not feed start admission.
 - **A worker limit you say in chat holds.** *Run at most 2 workers globally and at most 2 workers in this repo* is
   kept as a rule and caps new starts from the next one, across restarts too. A rule kept for one repo sets the count
   for all, higher or lower, only where your own words say the number is for every repo: *globally*, as above, *in
@@ -1167,9 +1164,8 @@ When you open a CLI yourself, more of it is yours:
   including thinking, ends the startup wait; a card waiting on you holds its clock. With no activity for five
   minutes, Briefy interrupts the turn and reports the last observed startup stage, where available, without claiming a cause.
   Before the task has done work, its available routes get an initial silent attempt and at most one durable startup correction. After two, the failure
-  says `startup recovery stopped after two silent attempts`; if the routes run out, it stops sooner. The task then stays held;
-  ordinary `/resume` does not create a fresh allowance or replay a correction whose outcome is unknown, so its row and
-  the resume door say to ask for the work again, which files it as a new task.
+  says `startup recovery stopped after two silent attempts`; if the routes run out, it stops sooner. The task is then
+  paused, and `/resume` starts it again with new attempts.
   A task that has already done work keeps its checkout for recovery,
   including when the turn asking for a checkpoint never starts.
 - **A stalled turn keeps its work.** After a turn's first activity, its clock counts silence, not its age:
@@ -1227,25 +1223,18 @@ When you open a CLI yourself, more of it is yours:
   counted. For a CLI turn this is advisory admission, not a finite per-action cap, and none of it is a statement of all
   remote billing. Chat replies and Briefy's own side calls on a key reserve their most tokens, which the day counts until
   their usage is in; they are never refused for it. A key worker's call the day cannot hold is not sent.
-- **Correction limits belong to the original task.** Verifier retries, report/headline rewrites, tester disputes,
-  proven startup repairs and silent-start recovery keep durable counters across resume, restart and model rotation.
-  Corrections consume their existing allowance before dispatch; changing requirements does not reset the counters.
-  A live supervised run may continue its committed correction. After an orderly end (an update, a restart, your pause
-  or its goal's, an allowance hold) with no native owner left, the next run takes over that same charged correction,
-  charging nothing again, and its worker is told again what that correction said; one whose words no record keeps
-  stays held. A report whose checks an update cut is checked first. Any other fresh runner cannot replay
-  an issued grant: unknown correction outcomes stay held. A task that ended waiting on your word (its checks held or
-  refused its report, or it named a conflict nobody settled) goes on with `/resume N <what holds>`: your words, or its
-  goal's settlement, count as one correction while one is left, and its worker is told them once, even when a restart
-  pauses it before the worker starts; a bare resume or Briefy's own words never settle it. Every other held task says
-  `nothing can carry it on from where it stopped`: ask for the work again, and it is filed as a new task. Every door
-  says so before a resume starts, and a goal waiting on such a step names `/remove N` (or `/kill N` for a paused one)
-  to go on without it. Timeouts remain unresolved checks, not code
-  defects, while an owner-requested recheck still spends retry allowance. A failed pre-dispatch marker starts no
-  worker turn; a failed later counter write retains the original attempt marker across restart. Normal logical
-  checkpoint/finish clears only that marker, never remote ownership, spending holds or historical counters.
-  Tasks predating these records have unknown historical usage: ordinary work may continue, but automatic
-  corrections cannot assume a fresh allowance. This does not implement automatic reconciliation of unknown work.
+- **Correction limits belong to one start of a task.** Verifier retries, report/headline rewrites, tester disputes,
+  proven startup repairs and silent-start recovery keep durable counters across a restart and a model rotation, and are
+  charged before dispatch. `/resume` always starts a stopped task again, whatever ended it. A correction charged but
+  never made is taken up as it stands, charging nothing again, and its worker is told again what it said; any other
+  start has new counters, and a worker whose checks refused its last report is told what they said, with your words
+  after it where you gave some. Nobody's turn resumes a task by itself more than twice. Timeouts remain unresolved
+  checks, not code defects, while an owner-requested recheck still spends retry allowance. A failed pre-dispatch marker
+  starts no worker turn. The one review follow-up a request has stays spent.
+- **Briefy's own checks send work back once.** A test file that lost cases nobody accounted for, a file left uncommitted
+  beside the commits, an edit to the tester's files and a finding with no line each go back to the worker with the
+  reason. Found again, each is a note on the verdict, for you and the reviewer. Only the project's checks, or a branch
+  with no work on it, can end a task at its verdict.
 - **Only money stops a task's work.** How many tokens or legs a task uses, a failure it repeats, the words its worker
   uses and a session that keeps going silent (replaced each time from its checkout) never stop it. The limits are
   dollars of billed money: per planned work and per day. The board's details show a task's tokens over every run it

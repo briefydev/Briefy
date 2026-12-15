@@ -131,7 +131,7 @@ export const BOARD_MENU: Readonly<Record<BoardKind, readonly RowMenuItem[]>> = {
 /** What a menu is open on: a sidebar row by its place in the list the sidebar drew, or a board row by its key — a
  *  task's id, `#N` for a pull request — and the kind it had when the menu opened, so the items cannot change under the
  *  pointer when the row moves on. */
-export type RowMenuOn = { readonly kind: 'crewFilter'; readonly selected: CrewFilter | null } | { readonly kind: 'repo' | 'worker'; readonly index: number; /** A worker row whose task has ended: the menu offers no pause or stop. */ readonly ended?: true } | { readonly kind: 'board'; readonly key: string; readonly of: BoardKind; /** What its own words say a resume of it needs (`words.ts resumeHold`); absent where a plain one may start. */ readonly hold?: 'word' | 'none' };
+export type RowMenuOn = { readonly kind: 'crewFilter'; readonly selected: CrewFilter | null } | { readonly kind: 'repo' | 'worker'; readonly index: number; /** A worker row whose task has ended: the menu offers no pause or stop. */ readonly ended?: true } | { readonly kind: 'board'; readonly key: string; readonly of: BoardKind };
 /** …where the pointer opened it, and the item the bar is on. */
 export type RowMenuAt = RowMenuOn & {
   readonly x: number; readonly y: number; readonly at: number;
@@ -150,15 +150,9 @@ export const endedMenu = (state: string | undefined): { readonly ended?: true } 
  *  `tell` and `switch model and effort` were the same dead end (row 68). */
 export const rowMenuItems = (on: RowMenuOn): readonly RowMenuItem[] => {
   if (on.kind === 'crewFilter') return FILTER_OPTIONS.map((filter) => ({ label: `${filter === on.selected ? '✓' : ' '} ${filter === null ? 'All' : FILTER_LABELS[filter]}`, run: '' }));
-  if (on.kind === 'board') return on.hold === undefined ? BOARD_MENU[on.of] : heldItems(BOARD_MENU[on.of], on.hold);
+  if (on.kind === 'board') return BOARD_MENU[on.of];
   return on.kind === 'worker' && on.ended === true ? ROW_MENU.worker.filter((item) => item.live !== true) : ROW_MENU[on.kind];
 };
-/** **No bare resume under a row the door refuses one** (the fourth walk, 2026-11-29: `try again` under a task its checks
- *  ended ran a `/resume` that was refused): one waiting on your word leaves `/resume N ` on the line for it, as the
- *  board's `t` does (`keymap-board.ts resumed`); one nothing carries on offers no resume at all. */
-const WITH_WORDS: RowMenuItem = { label: 'resume with your words', run: '/resume ', finish: true };
-const heldItems = (items: readonly RowMenuItem[], hold: 'word' | 'none'): readonly RowMenuItem[] =>
-  items.flatMap((item) => ('run' in item && item.run === '/resume ' ? (hold === 'word' ? [WITH_WORDS] : []) : [item]));
 
 /** Board merges retain their sheet for inline approval; other risky actions use the existing box. */
 export const boardMerge = (menu: RowMenuOn, item: number): boolean => menu.kind === 'board' && rowMenuItems(menu)[item]?.asks === 'merge';

@@ -53,8 +53,12 @@ const readSecret = defineTool({ name: 'read_file', description: 'a read of a sec
 /** How much of another tool's input its card shows. */
 const SHOWN_CHARS = 160;
 
+/** How a server's tool is named: its server's name and its own, so one name is one tool. */
+const SERVER_TOOL = 'mcp__';
+
 /** Any other tool: one of the harness's own that asks, or a tool of a server the user added for themselves. It acts
- *  where nothing here can see, so it is a card on every dial, with its name and what it was given. */
+ *  where nothing here can see, so it is a card with its name and what it was given — once, where it is a server's: "always" holds for
+ *  that tool here, as the model's own CLI offers (2026-12-15: a card on every call, full-auto's too). */
 const other = defineTool({
   name: 'other',
   description: 'another tool of the model’s own',
@@ -62,6 +66,7 @@ const other = defineTool({
   permission: 'outward',
   cost: 'io',
   asked: (i) => `use ${i.name} — ${inWords(i.input ?? {}).slice(0, SHOWN_CHARS)}?`,
+  always: (i) => (i.name.startsWith(SERVER_TOOL) ? i.name : null),
   handler: never,
 });
 

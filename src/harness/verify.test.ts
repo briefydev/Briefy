@@ -33,21 +33,19 @@ import type { Probe } from './throw-probe.js';
 const report = (paths: readonly string[]): Report => ({ kind: 'report', summary: 's', changes: paths.map((path) => ({ path, kind: 'modified', note: '' })), decisions: [], open_questions: [], lessons: [], confidence: 1, done_when: [], findings: [] });
 
 describe('a report has to answer the brief it was sent', () => {
-  it('refuses one that names another brief, and takes silence for what it is', async () => {
+  it('says where one names another brief, judging the work all the same, and takes silence for what it is', async () => {
     const dir = await tempRepo();
     const base = headSha(dir);
     const mine = briefId(taskHashOf({ repoRoot: dir, base, brief: 'add dark mode', rulesHash: 'r', cardHash: 'c' }));
     const forged = briefId(taskHashOf({ repoRoot: dir, base, brief: 'something else entirely', rulesHash: 'r', cardHash: 'c' }));
     const answering = (claimed: string): Promise<Verification> => verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: { ...report([]), brief: claimed }, briefId: mine });
 
-    // The forged report: the right shape, signed for a brief this task is not. Nothing else is even looked at —
-    // no check runs, no worktree is read — because there is nothing a worker could do to fix it.
+    const named = (v: Verification): Verification['checks'][number] | undefined => v.checks.find((c) => c.name === 'brief');
     const wrong = await answering(forged);
-    expect(wrong.passed).toBe(false);
-    expect(wrong.checks.map((c) => c.name)).toEqual(['brief']);
-    expect(wrong.checks[0]?.evidence).toContain('not this brief');
-    // The mac is the half a worker cannot compute: the right hash with the wrong signature is still refused.
-    expect((await answering(`${mine.split('.')[0] ?? ''}.0000000000000000`)).passed).toBe(false);
+    expect([named(wrong)?.warning, wrong.checks.some((c) => c.name === 'committed')]).toEqual([true, true]);
+    expect(named(wrong)?.evidence).toContain('not this brief');
+    // The mac is the half a worker cannot compute: the right hash with the wrong signature is still said.
+    expect(named(await answering(`${mine.split('.')[0] ?? ''}.0000000000000000`))?.warning).toBe(true);
     // Its own brief passes the check (the rest of the gate still judges the work).
     expect((await answering(mine)).checks.find((c) => c.name === 'brief')?.ok).toBe(true);
     // Saying nothing is not a claim: an adapter that never learned the field must not fail every task on it.
@@ -92,6 +90,31 @@ const uncapped = (): void => {
 // 2026-11-16: a Constraint that forbids a file was read only against the worker's plan, written before it had read any
 // code; a worker that planned one file and edited a forbidden one passed. The commits are read against the same rules,
 // and since 2026-12-11 what they find is a note, never a refusal: live, a rule allowing the README refused its edit twice.
+// Owner, 2026-12-15: a check of Briefy's own, red twice, ended a task whose project checks were all green.
+describe('Briefy’s own checks send work back once', () => {
+  it('refuses a file left beside the commits the first time, and says it on a pass after that', async () => {
+    const dir = await tempRepo();
+    const base = headSha(dir);
+    await commitFiles(dir, { 'a.txt': 'work\n' }, 'the work');
+    await writeFile(join(dir, 'left.txt'), 'built by a check\n');
+    const told = (from: string, o: { readonly sentBack: boolean }): Promise<Verification> => verifyWorktree({ jail: unjailed(), cwd: dir, base: from, mode: 'implement', report: report(['a.txt']), ...o });
+    expect((await told(base, { sentBack: false })).passed).toBe(false);
+    const after = await told(base, { sentBack: true });
+    const left = after.checks.find((c) => c.name === 'committed');
+    expect([after.passed, left?.ok, left?.warning, left?.evidence.includes('left.txt')]).toEqual([true, true, true, true]);
+    // Nothing on the branch is no work, however often it is said.
+    expect((await told(headSha(dir), { sentBack: true })).passed).toBe(false);
+  });
+
+  it('takes a review whose finding names no line once it was sent back, and never one that read nothing', async () => {
+    const dir = await tempRepo();
+    const vague = { ...report([]), findings: [{ path: 'src/a.ts', line: 0, severity: 'blocker' as const, claim: 'something is wrong' }] };
+    const unread = { ...report([]), confidence: 0, done_when: [{ criterion: 'read the diff', met: false, evidence: 'Operation not permitted' }] };
+    const reads = await Promise.all([vague, unread].map((said) => verifyWorktree({ jail: unjailed(), cwd: dir, base: '', mode: 'review', report: said, sentBack: true })));
+    expect(reads.map((v) => v.passed)).toEqual([true, false]);
+  });
+});
+
 describe('the owner’s file rules, held to the change itself', () => {
   const kept = (v: Verification): Check | undefined => v.checks.find((c) => c.name === 'constraints');
   const ruled = (dir: string, base: string, rule: string): Promise<Verification> => verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', brief: `edit a.ts${rule}`, report: report([]) });

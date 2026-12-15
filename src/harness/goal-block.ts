@@ -20,8 +20,7 @@ import { CONFLICT } from './conflict.js';
 import type { GoalsOptions } from './goals.js';
 import { clip, FAILED_STATES, idsOf } from './landing.js';
 import { waiting } from './legs.js';
-import { BARE_RESUME, resumeBar } from './retry-limits.js';
-import { conflictSettled, goOnWithout } from '../core/words.js';
+import { conflictSettled } from '../core/words.js';
 import { blockedOut, outOfCrew } from './crew.js';
 import { checksLine } from './merge-after.js';
 import { dayHeld } from './park.js';
@@ -174,18 +173,8 @@ const stoppedOf = ({ rows, stateOf }: Crew): readonly TaskRow[] => rows.filter((
 const stoppedHeld = (o: Pick<Waits, 'store'>, goal: GoalRow, row: TaskRow, stateOf: Crew['stateOf']): Held => ({
   id: row.id,
   why: [refusedBy(o.store, goal, row.id), clip(row.summary, REASON_CHARS)].filter((w) => w !== '').join(' · '),
-  // The door's step first: a check hold reads "held: …" as an old day hold does (`park.ts dayHeld`), and is no such hold.
-  lift: stepLift(o.store, row, stateOf(row), heldToday(row, stateOf) ? `/resume ${row.id}` : `/resume ${row.id}, or /resume ${row.id} <what holds>`),
+  lift: heldToday(row, stateOf) ? `/resume ${row.id}` : `/resume ${row.id}, or /resume ${row.id} <what holds>`,
 });
-/** **What truly carries the goal on past this step** (the fourth walk, 2026-11-29): where a plain resume of it is barred
- *  (`retry-limits.ts resumeBar`), your word where it waits on one; else the command that lets the goal go on without it —
- *  `/remove` takes a failed row off the crew, `/kill` ends a paused one (`crew.ts removeRow`; `goals.ts onLeft`,
- *  `onSettled`) — as work asked for again is filed outside the goal and never ends this wait. `otherwise` where one may start. */
-export const stepLift = (store: Store, row: TaskRow, state: string, otherwise: string): string => {
-  const bar = resumeBar(store, { ...row, state }, BARE_RESUME);
-  if (bar === null) return otherwise;
-  return bar.kind === 'word' ? bar.lift : goOnWithout(state === 'paused' ? '/kill' : '/remove', row.id);
-};
 /** Every task of these that stopped on its own, as a wait that names paused tasks too says it (`goal-rest.ts`). */
 export const failedHeld = (o: Pick<Waits, 'store'>, goal: GoalRow, crew: Crew): readonly Held[] =>
   stoppedOf(crew).filter((r) => crew.stateOf(r) === 'failed').map((r) => stoppedHeld(o, goal, r, crew.stateOf));
@@ -293,9 +282,6 @@ export const createGoalConflicts = (o: Options): GoalConflicts => {
     if (!saved.ok) { wait(goal, row, `conflict answer could not be saved: ${saved.error.message}`); return; }
     waiting(o, row.id, summary);
     // resume resolves when the whole task ends, so a card must not hold the goal's step queue behind that run.
-    // The answer as it was given, and on the row: the admission puts it in the settled words of the correction it charges,
-    // told the worker once (`retry-limits.ts answerHeld`); handed in already put, it read "Since then it was settled: This
-    // task stopped before…" twice over, and carried by this run alone it was lost to a pause before the worker started.
     void tryCatch(() => o.tasks.resume(row.id, answer, 'briefy')).then((ran) => {
       const failure = ran.ok ? ran.value : err(ran.error.message);
       if (!failure.ok && !stopped && taskIn(o.store, row.id)?.summary === summary) wait(goal, row, `conflict resume failed: ${failure.error}`);

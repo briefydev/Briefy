@@ -6,7 +6,6 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Stamped } from '../core/events.js';
 import type { Plan } from '../core/goal.js';
 import { err, ok } from '../core/result.js';
-import { ASK_AGAIN, CANNOT_GO_ON, CORRECTION_HELD } from '../core/words.js';
 import { checkpointEvent, observe, oneStepWorker, reportEvent, toolEvent, type WorkerAdapter, type WorkerEvent } from '../evals/kit.js';
 import { SCRIPTED, scriptedWorker } from '../evals/scripted.js';
 import { denialOf, type PermissionRequest, type SpawnOptions } from '../workers/adapter.js';
@@ -430,15 +429,6 @@ describe('whose words the chat’s tell carries', () => {
       expect(interrupt).not.toHaveBeenCalled();
       expect(h.store.events(id, 1, ['task.told'])).toMatchObject({ ok: true, value: [] });
     } finally { save.mockRestore(); h.store.close(); }
-  });
-
-  // The fourth walk, 2026-11-29: "it stays paused until you /resume it" under a pause no resume carries on.
-  it('tells a paused task no resume carries on what does, not to resume it', () => {
-    const h = recordedHarness(), id = filedTask(h, 'original request', { state: 'paused', summary: `paused ${CORRECTION_HELD}; ${ASK_AGAIN}` }), row = board(h.store, id);
-    try {
-      // A row of this repo, as the daemon files one: a tell to another repo's is handed on (`tell-anywhere.ts`).
-      expect(row === undefined ? null : tellPaused({ ...h, row: { ...row, repo: h.repo }, kept: new Map() }, id, 'use pnpm')).toEqual(ok(`task #${id} is paused, and ${CANNOT_GO_ON} — ${ASK_AGAIN}`));
-    } finally { h.store.close(); }
   });
 
   it('says on the log whose words reached the task', () => {

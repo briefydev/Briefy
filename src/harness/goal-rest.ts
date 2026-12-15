@@ -9,7 +9,7 @@
 // is resumed, answered, stopped or removed carries it on (`goals.ts`) — never a clock, and never a boot.
 import { resumeLift } from '../core/words.js';
 import type { GoalRow, TaskRow } from '../memory/store.js';
-import { failedHeld, heldToday, predecessors, stepLift, waitLine, type GoalConflicts, type Held } from './goal-block.js';
+import { failedHeld, heldToday, predecessors, waitLine, type GoalConflicts, type Held } from './goal-block.js';
 import { saveWait } from './goal-gap.js';
 import type { GoalsOptions } from './goals.js';
 import { FIX_MARKER } from './integrate.js';
@@ -84,7 +84,7 @@ const liftOf = (o: Pick<Options, 'store' | 'asker'>, row: TaskRow): string => {
   const open = o.asker.pending();
   const route = open.length === 0 ? null : routeCard(o, row);
   const card = open.find((q) => q.questionId === route);
-  return card === undefined ? stepLift(o.store, row, 'paused', resumeLift(row.id)) : `answer “${lineOf(card.text, CARD_CHARS)}”`;
+  return card === undefined ? resumeLift(row.id) : `answer “${lineOf(card.text, CARD_CHARS)}”`;
 };
 
 export const createGoalRest = (o: Options): GoalRest => {

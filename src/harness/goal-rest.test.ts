@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { BUDGET } from '../core/budgets.js';
 import type { Plan } from '../core/goal.js';
 import { err, ok } from '../core/result.js';
-import { afterRow, ASK_AGAIN, CANNOT_GO_ON, CORRECTION_HELD, FOR_AN_UPDATE, goOnWithout } from '../core/words.js';
+import { afterRow, FOR_AN_UPDATE } from '../core/words.js';
 import { waitFor } from '../core/wait.js';
 import { taskIn, type TaskPatch } from '../memory/store.js';
 import { approveGoal } from './accepted-goal-fixture.js';
@@ -15,9 +15,6 @@ import { FIX_MARKER } from './integrate.js';
 import { pausedOutcome, requeue } from './legs.js';
 import { heldByTheDay, ownerPaused } from './park.js';
 import { afterRestart, goOn } from './restart.js';
-import { admitResume } from './goal-waits.js';
-import { withRetryOwner } from './retry-fixture.js';
-import { keepRefusals } from './retry-limits.js';
 import type { WorkerAnswer } from './worker-answer.js';
 
 const PAST_CEILING = BUDGET.perGoalUsd + 5;
@@ -178,26 +175,6 @@ describe('a goal with nothing left but paused tasks', () => {
     other(h);
     await idle(s);
     unsaid(h);
-    s.goals.stop();
-  });
-
-  // Truth review, 2026-11-29: Briefy's own resume of a step paused for an update, its refused report unsettled, was
-  // refused at the door and nothing was written — the row still read "/resume to continue", so its goal never rested and
-  // every boot asked again. The door writes the hold, and the goal waits on the stop that lets it go on without the step.
-  it('rests on a step paused for an update whose resume the door refuses, the hold written on its row', async () => {
-    const { h, s } = await working(['add the login']);
-    await withRetryOwner(h.store, '1', (l) => { keepRefusals(h, { taskId: '1' }, l, { refused: 'failure', status: 'failed', grant: '' }); });
-    pause(h, '1', FOR_AN_UPDATE);
-    await idle(s);
-    unsaid(h);
-    const row = taskIn(h.store, '1');
-    expect(row === undefined ? null : admitResume(h, ok(row), { text: '', by: 'briefy' })).toEqual(err(`task #1 is not resumed: ${CANNOT_GO_ON} — ${ASK_AGAIN}`));
-    await idle(s);
-    expect(taskIn(h.store, '1')?.summary).toBe(pausedOutcome(CORRECTION_HELD));
-    waiting(h, `waiting on #1: paused ${CORRECTION_HELD} — ${goOnWithout('/kill', '1')}`);
-    ends(h, '1', 'killed by you while paused');
-    await idle(s);
-    expect(goalSummaryIn(h).startsWith('waiting on #1')).toBe(false);
     s.goals.stop();
   });
 

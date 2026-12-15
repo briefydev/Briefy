@@ -4,7 +4,7 @@ export const LATENCY = {
   overheadMs: 30, // R1: keypress → request sent
   ttftP50Ms: 500, // R1: first token on screen, median
   ttftP95Ms: 900, // R1: first token on screen, tail
-  turnTimeoutMs: 90_000, // one model round with no human in the loop
+  turnTimeoutMs: 300_000, // the longest silence of one model round with no human in the loop: a model may think this long before it says a word
   managedRoundTimeoutMs: 600_000, // a managed loop waits for permission cards inside the stream
 } as const;
 

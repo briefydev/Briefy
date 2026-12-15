@@ -159,6 +159,22 @@ describe('askingPermits', () => {
   });
 
   // The owner, 2026-11-30 (D1/D2): an edit `^Z` takes back runs unasked from auto-edits up; any other write keeps its card.
+  // 2026-12-15: a tool of the person's own server asked on every call, full-auto's too, with no way to stop it asking.
+  it('asks once for a tool whose card offers "always", and again for another tool, another repo or a plain yes', async () => {
+    const asked: (readonly string[])[] = [];
+    let answer = 'allow';
+    const base = toolCtx(), ctx = { ...base, ask: (_text: string, options: readonly string[]) => { asked.push(options); return Promise.resolve(answer); } };
+    const tool = defineTool({ name: 'other', description: '', schema: z.object({ name: z.string() }), permission: 'outward', cost: 'free', always: (i) => i.name, handler: () => Promise.resolve(toolOk(null)) });
+    const use = (name: string, at: ToolContext = ctx) => askingPermits(tool, { name }, at);
+    expect([await use('mcp__docs__create'), await use('mcp__docs__create'), asked.length]).toEqual(['allow', 'allow', 2]);
+    answer = 'always';
+    expect([await use('mcp__docs__create'), await use('mcp__docs__create'), asked.length]).toEqual(['allow', 'allow', 3]);
+    answer = 'deny';
+    expect([refusal(await use('mcp__docs__send')), refusal(await use('mcp__docs__create', { ...ctx, repo: '/elsewhere' }))]).toEqual(['denied by user: other', 'denied by user: other']);
+    expect(asked[0]).toEqual(['allow', 'deny', 'always']);
+    base.store.close();
+  });
+
   it('runs an undoable edit unasked at auto-edits, cards it at manual, refuses it at plan, and refuses it when nobody typed', async () => {
     const edit: UndoableEdit = { ...on('write'), undoable: () => true };
     const asked: string[] = [];
@@ -248,8 +264,10 @@ describe('askingPermits', () => {
       failedAs(yours.ctx, 'conflict: one', 'killed by you: stopped from the board');
       expect(refusal(await askingPermits(act, resume, yours.ctx))).toContain('was stopped by the user');
       const silent = woken('full-auto', LIVE);
-      failedAs(silent.ctx, 'worker produced no events in 300s; cause unknown; startup recovery stopped after two silent attempts');
-      expect(refusal(await askingPermits(act, resume, silent.ctx))).toContain('no resume carries it on');
+      const quiet = 'worker produced no events in 300s; cause unknown; startup recovery stopped after two silent attempts';
+      // A start that stayed silent leaves its task paused: each counts, so nobody's turn starts one for ever.
+      for (const seq of [1, 2, 3]) silent.ctx.store.appendEvent({ type: 'task.paused', taskId: '166', why: quiet, lift: '/resume 166', seq, at: seq, repo: silent.ctx.repo });
+      expect(refusal(await askingPermits(act, resume, silent.ctx))).toContain('has failed 3 times and Briefy has tried it twice');
       expect(silent.asked).toEqual([]);
       expect(await askingPermits(act, resume, { ...silent.ctx, turnKind: 'command' })).toBe('allow');
     });

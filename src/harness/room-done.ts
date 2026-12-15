@@ -163,7 +163,7 @@ const verifyRoom = async (store: Store, l: Leased, row: TaskRow, work: { readonl
   if (!before.ok) return before;
   if (before.value.row.workerId !== l.worker.id) return err('the room no longer owns this task');
   const rules = store.byKind('rule');
-  const v = await verifyWorktree({ cwd: l.worktree.path, repo: l.worktree.repo, base, mode: 'implement', report, jail: l.jail, brief: row.brief, tested: row.tested ?? '', ruleChecks: ruleChecks(rules.ok ? rules.value.map((m) => m.text) : []) });
+  const v = await verifyWorktree({ cwd: l.worktree.path, repo: l.worktree.repo, base, mode: 'implement', report, sentBack: true, jail: l.jail, brief: row.brief, tested: row.tested ?? '', ruleChecks: ruleChecks(rules.ok ? rules.value.map((m) => m.text) : []) });
   if (!v.passed) return ok({ passed: false, checks: v.checks, ...(v.own === undefined ? {} : { own: v.own }), report, changed });
   const completion = await recordCompletion({ store, cwd: l.worktree.path, at: before.value }, report, v);
   return completion.ok ? ok({ passed: true, checks: v.checks, ...(v.own === undefined ? {} : { own: v.own }), report, changed, completion: completion.value }) : completion;

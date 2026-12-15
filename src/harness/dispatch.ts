@@ -2,6 +2,7 @@
 import type { RequestIdentity } from '../memory/invocation-usage.js';
 import type { EventBus } from '../core/events.js';
 import { notFromAPhone } from '../core/relay.js';
+import { GRANT } from '../core/budgets.js';
 import { err, type Result } from '../core/result.js';
 import type { Registry } from '../tools/registry.js';
 import { calledAs, shownOn, type Permission, type Tool, type ToolContext } from '../tools/types.js';
@@ -79,20 +80,33 @@ const fromAPhone = (tool: Tool, input: unknown, ctx: ToolContext): Decision | nu
  *  stopped, and never past two tries: a task that failed three times waits for the user. Null: not a recovery. */
 const TRIES = 2;
 const FAILURES_READ = 500;
-/** Each time this task failed, oldest first, in the words it failed with. */
+/** Each time this task failed or its worker never started, oldest first, in the words it ended with. */
 const failuresOf = (ctx: ToolContext, taskId: string): readonly string[] => {
-  const seen = ctx.store.recent(['task.failed'], FAILURES_READ, ctx.repo);
-  return (seen.ok ? seen.value : []).flatMap((e) => (e.type === 'task.failed' && e.taskId === taskId ? [e.message] : []));
+  const seen = ctx.store.recent(['task.failed', 'task.paused'], FAILURES_READ, ctx.repo);
+  return (seen.ok ? seen.value : []).flatMap((e) => (e.type === 'task.failed' && e.taskId === taskId ? [e.message] : e.type === 'task.paused' && e.taskId === taskId && startupFailed(e.why) ? [e.why] : []));
 };
 /** Why Briefy may not carry this task on by itself, or null where it may. */
 const notToRecover = (taskId: string, failures: readonly string[]): Decision | null => {
-  if (startupFailed(failures.at(-1) ?? '')) return { refused: `#${taskId}: silent startup exhausted its available routes, and no resume carries it on. Report the error and wait for the user: when they ask for the work again, it is filed as a new task.` };
   if (failures.at(-1)?.startsWith(KILLED_BY_YOU) === true) return { refused: `#${taskId} was stopped by the user: resuming it is theirs to ask for. Report it and name /resume ${taskId}.` };
   return failures.length > TRIES ? { refused: `#${taskId} has failed ${String(failures.length)} times and Briefy has tried it twice: it waits for the user now. Say why, and the command that settles it: /resume ${taskId} <what holds>.` } : null;
 };
 /** One card, y or n, in the call's own words. */
-const carded = async (tool: Tool, input: unknown, ctx: ToolContext): Promise<Decision> =>
-  (await ctx.ask((await tool.askedOf?.(input, ctx)) ?? calledAs(tool.name, input), ['y', 'n'], ...shownOn(tool, input))) === 'y' ? 'allow' : { refused: `denied by user: ${tool.name}` };
+const asks = async (tool: Tool, input: unknown, ctx: ToolContext, options: readonly string[] = ['y', 'n']): Promise<string> =>
+  ctx.ask((await tool.askedOf?.(input, ctx)) ?? calledAs(tool.name, input), options, ...shownOn(tool, input));
+/** …and "always" where the tool says what one covers (`ToolDef.always`), kept as a worker's is: for this repo, a week,
+ *  listed and taken back in `/memory`. */
+const onceFor = async (tool: Tool, input: unknown, ctx: ToolContext, target: string): Promise<string> => {
+  const now = Date.now(), covers = { repo: ctx.repo, tool: tool.name, target }, given = ctx.store.matchGrant({ ...covers, now });
+  if (given.ok && given.value !== null) return 'y';
+  const answer = await asks(tool, input, ctx, ['allow', 'deny', 'always']);
+  if (answer === 'always') ctx.store.grant({ ...covers, createdAt: now, expiresAt: now + GRANT.ttlMs, source: 'chat' });
+  return answer;
+};
+const carded = async (tool: Tool, input: unknown, ctx: ToolContext): Promise<Decision> => {
+  const target = tool.alwaysOf?.(input) ?? null;
+  const answer = await (target === null ? asks(tool, input, ctx) : onceFor(tool, input, ctx, target));
+  return ['y', 'allow', 'always'].includes(answer) ? 'allow' : { refused: `denied by user: ${tool.name}` };
+};
 const recovering = async (tool: Tool, input: unknown, ctx: ToolContext): Promise<Decision | null> => {
   const taskId = ctx.turnKind === 'event' ? (tool.recoversOf?.(input) ?? null) : null;
   if (taskId === null) return null;

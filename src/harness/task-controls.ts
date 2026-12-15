@@ -14,7 +14,8 @@ import { tellGoal } from './tell-anywhere.js';
 import { greyedClis, roomControls } from './room-controls.js';
 import { roomAdapters } from '../workers/index.js';
 import { switchDoor } from './switch-door.js';
-import { admitResume, resumeOn } from './goal-waits.js';
+import { resumeOn } from './goal-waits.js';
+import { resumeWithWords } from './task-stop.js';
 import { reviewRead } from './findings.js';
 import { tableRows, type RoleRow } from './roles.js';
 import type { Goals } from './goals.js';
@@ -95,11 +96,11 @@ export const taskControls = (workers: Workers, d: TaskDeps): TaskControls => {
     if (isGoalId(taskId)) return Promise.resolve(dial.goals?.unpause(taskId) ?? err('no goal runner yet')); if (!workers) return Promise.resolve(err(noPool));
     // The run takes minutes and nobody waits for it, but whether it could start at all is known now — saying
     // "resumes from its last checkpoint" about a task that does not exist is the bug this replaces (§13).
-    const allowed = admitResume({ store, bus }, workers.runner.resumable(taskId), { text: settled, by, ownerResume });
+    const allowed = resumeWithWords({ store, bus }, workers.runner.resumable(taskId), { text: settled, by, ownerResume });
     if (!allowed.ok) return Promise.resolve(err(allowed.error));
     // Said to the task as a tell is, so the brief it resumes on carries them above its line (`answers.ts ownersWord`,
     // S97): #279's "Take your option (a), I authorise it" rode only the handoff, below "never edit a test".
-    const resumed = resumeOn({ runner: workers.runner, relaunch: dial.goals?.relaunch, refile: (id) => dial.review?.resumeFiled(id) ?? null }, taskId, settled, allowed.value.owed);
+    const resumed = resumeOn({ runner: workers.runner, relaunch: dial.goals?.relaunch, refile: (id) => dial.review?.resumeFiled(id) ?? null }, taskId, settled);
     return Promise.resolve(ok(dial.profile === 'plan' ? `${resumed} · ${UNDER_PLAN}` : resumed));
   },
   };

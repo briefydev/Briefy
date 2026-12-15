@@ -66,6 +66,8 @@ describe('ownTool', () => {
     const { tool, input } = ownTool({ kind: 'other', name: 'mcp__docs__create', input: { title: 'plan' } }, '/repo');
     expect(tool.permission).toBe('outward');
     expect(tool.askedOf?.(input)).toBe('use mcp__docs__create — title: plan?');
+    // One name is one tool only where a server's name is in it: a harness's own call by a loose name offers no "always".
+    expect([tool.alwaysOf?.(input), tool.alwaysOf?.({ name: 'stdin', input: {} })]).toEqual(['mcp__docs__create', null]);
   });
 });
 
