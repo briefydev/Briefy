@@ -672,7 +672,7 @@ describe('the installed-binary front (no plan login is exercised)', () => {
         messages: [{ role: 'user', content: 'old input must not be replayed' }, { role: 'assistant', content: 'old reply', toolCalls: [] }, { role: 'user', content: `turn ${String(n)}` }],
       }));
       expect(await binaryWrite(run, 'user')).toEqual({
-        type: 'user', session_id: n === 0 ? '' : BINARY_SESSION, parent_tool_use_id: null, origin: { kind: 'human' }, message: { role: 'user', content: `turn ${String(n)}` },
+        type: 'user', uuid: expect.any(String) as unknown, session_id: n === 0 ? '' : BINARY_SESSION, parent_tool_use_id: null, origin: { kind: 'human' }, message: { role: 'user', content: `turn ${String(n)}` },
       });
       const k = n + 1;
       run.emit(binaryDelta(`word ${String(n)}`));
@@ -746,6 +746,29 @@ describe('the installed-binary front (no plan login is exercised)', () => {
     expectBinaryError(await drained, /cancelled/u);
     expect(await second).toEqual([{ type: 'delta', text: 'new reply' }, BINARY_DONE]);
     expect(fixture.transport.start).toHaveBeenCalledOnce();
+    await provider.close();
+  });
+
+  // The live walk, 2026-12-15: "also count the lines", typed while it read seven files, waited for the whole answer; the
+  // CLI's own window takes it at the next step. Which line the CLI took, and when, is what its frames say.
+  it.each(['in the turn', 'as its last words came'])('takes a line typed while it answers: begun %s, it is said once, and one answer ends both', async (when) => {
+    const { provider, iterator, first, run } = await openedBinaryStream([]);
+    const mine = z.object({ uuid: z.string() }).parse(await binaryWrite(run, 'user')).uuid;
+    expect(await provider.steer?.('too soon')).toBe(false);
+    const step = (id: string, state: string): void => { run.emit({ type: 'command_lifecycle', state, command_uuid: id, uuid: `${id}-${state}` }); };
+    run.emit({ type: 'system', subtype: 'init', apiKeySource: 'none', session_id: BINARY_SESSION, capabilities: ['interrupt_cancel_queued_v1', 'msg_lifecycle_v1'] });
+    step(mine, 'started');
+    run.emit(binaryDelta('reading'));
+    expect(await first).toEqual({ done: false, value: { type: 'delta', text: 'reading' } });
+    const rest = binaryEvents({ [Symbol.asyncIterator]: () => iterator });
+    expect(await provider.steer?.('and count the lines')).toBe(true);
+    const said = z.object({ uuid: z.string(), priority: z.literal('next'), message: z.object({ content: z.literal('and count the lines') }) }).parse(await binaryWrite(run, 'user')).uuid;
+    const late = when !== 'in the turn';
+    if (late) run.emit({ ...binaryResult('reading'), user_message_uuids: [mine], result_index: 0 });
+    step(said, 'started');
+    run.emit(binaryDelta(' 68 lines'));
+    run.emit({ ...binaryResult('68 lines'), user_message_uuids: late ? [said] : [mine, said], result_index: late ? 1 : 0 });
+    expect((await rest).map((e) => (e.type === 'steered' || e.type === 'delta' ? e.text : e.type))).toEqual(['and count the lines', ' 68 lines', 'done']);
     await provider.close();
   });
 
@@ -1100,7 +1123,7 @@ describe('the installed-binary front (no plan login is exercised)', () => {
     const run = await fixture.next();
     expect(run.bin).toBe('/installed/claude');
     expect(run.cwd).toBe(ctx.cwd);
-    expect(JSON.parse(run.send.mock.calls[1]?.[0] ?? '')).toEqual({ type: 'user', session_id: '', parent_tool_use_id: null, origin: { kind: 'human' }, message: { role: 'user', content: text } });
+    expect(JSON.parse(run.send.mock.calls[1]?.[0] ?? '')).toEqual({ type: 'user', uuid: expect.any(String) as unknown, session_id: '', parent_tool_use_id: null, origin: { kind: 'human' }, message: { role: 'user', content: text } });
     expect(run.args.slice(0, 9)).toEqual(['--print', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json', '--include-partial-messages', '--permission-prompt-tool', 'stdio']);
     expect(run.args[run.args.indexOf('--system-prompt') + 1]).toBe(ctx.prefix);
     expect(run.args).toContain('--strict-mcp-config');

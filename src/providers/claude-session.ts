@@ -1,6 +1,7 @@
 // A Claude plan login as a front: one long-lived Agent SDK session fed by streaming input.
 // The prefix is the session's system prompt, so it is fixed at creation (R1: byte-identical anyway).
 // Tools are hosted for the CLI as an in-process MCP server that calls back into our dispatcher (managed mode).
+import { randomUUID } from 'node:crypto';
 import { toolText } from '../core/tool-text.js';
 import { emptyCliSession } from '../workers/cli-temp.js';
 import { onDiskSoFar } from '../workers/jail-paths.js';
@@ -13,6 +14,7 @@ import { claudeExecutable } from './cli-bins.js';
 import { writtenAs } from './claude-calls.js';
 import type { Harness } from './claude-own.js';
 import { sdkClaudeQuery, type ClaudeQuery } from './claude-protocol.js';
+import { moreToCome, steeredIn, steerLine, type Steered } from './claude-steered.js';
 import { writingStep, type Writing } from './calling.js';
 import { userBlocks } from './anthropic.js';
 import { claudeRetry } from './retry.js';
@@ -191,6 +193,8 @@ type Turn = {
   idle: Promise<void>;
   /** Aborted at `close`: a session being closed takes no next turn, so nothing is drained for one. */
   readonly shut: AbortSignal;
+  /** The lines said to the turn that is running (`claude-steered.ts`). */
+  readonly steered: Steered;
   /** Turns started on this session: a guess heard after a newer turn began is that turn's message, not a guess. */
   turns: number;
   /** Who hears the CLI's guess at your next line (`Provider.hears`), or nobody. */
@@ -237,7 +241,7 @@ const drain = async (t: Turn, pending: Promise<IteratorResult<SDKMessage>>): Pro
     return;
   }
   const deadline = AbortSignal.any([AbortSignal.timeout(DRAIN_MS), t.shut]);
-  await tryCatch(() => withAbort(t.session.interrupt(), deadline));
+  await tryCatch(() => withAbort(t.session.interrupt(t.steered.size > 0 ? { cancelQueued: true } : {}), deadline));
   for (;;) {
     const next = await tryCatch(() => withAbort(pending, deadline));
     if (!next.ok || next.value.done) {
@@ -322,7 +326,10 @@ const accounted = (t: Turn, message: SDKMessage, out: StreamEvent): StreamEvent 
   return out;
 };
 
-const askedIn = (requests: Set<string>, m: SDKMessage): void => {
+/** What a message tells beside its words: the harness's calls, the request it came in, and the plan's limit. */
+const noted = (t: Turn, requests: Set<string>, m: SDKMessage): void => {
+  t.heard(m);
+  if (m.type === 'rate_limit_event') planHeard({ adapter: 'claude-code', ...planLimitOf(m) });
   if (m.type === 'assistant' && m.parent_tool_use_id === null) requests.add(m.message.id);
 };
 /** None seen is unknown, never zero: every answer is at least one request, and a stream without whole messages names none. */
@@ -331,23 +338,22 @@ const counted = (out: StreamEvent, requests: ReadonlySet<string>): StreamEvent =
 async function* replies(t: Turn, req: ChatRequest, signal?: AbortSignal): AsyncGenerator<StreamEvent> {
   t.turns += 1;
   t.began();
-  t.inbox.push({ type: 'user', message: { role: 'user', content: userBlocks(lastUserContent(req.messages), lastUserImages(req.messages)) }, parent_tool_use_id: null });
+  t.steered.clear();
+  t.inbox.push({ type: 'user', message: { role: 'user', content: userBlocks(lastUserContent(req.messages), lastUserImages(req.messages)) }, parent_tool_use_id: null, uuid: randomUUID() });
   let seen: Seen = { sawDelta: false, last: null, thought: null, writing: null };
   // **The model requests of the turn**: one message id each (a message comes a block at a time). The result's `num_turns`
   // is not this: one request with one call read 3 there (CLI 2.1.335, 2026-12-03).
   const requests = new Set<string>();
   for (;;) {
     const { message, error } = await pullOne(t, signal);
-    if (message === null) {
-      yield error ?? { type: 'error', message: 'claude-session: no message' };
-      return;
-    }
-    t.heard(message);
-    askedIn(requests, message);
-    if (message.type === 'rate_limit_event') planHeard({ adapter: 'claude-code', ...planLimitOf(message) });
+    if (message === null) { yield error ?? { type: 'error', message: 'claude-session: no message' }; return; }
+    noted(t, requests, message);
     const news = newsIn(message, { ...seen, last: lastOf(message, seen.last) }, t.cwd);
     seen = { ...news.seen, ...(opensText(message) ? { apart: news.seen.sawDelta } : {}) };
     yield* news.out;
+    yield* steeredIn(t.steered, message);
+    // A line that came as the last words were written is answered next, in this turn: its result is the turn's, and counts both.
+    if (moreToCome(t.steered, message)) continue;
     for (const out of fromMessage(message, seen, t.totals)) {
       const said = spaced(seen, out);
       seen = saidAfter(seen, out);
@@ -383,7 +389,7 @@ export const claudeSessionProvider = (opts: SessionOptions, binary?: (inbox: Cha
   const shut = new AbortController();
   /** The CLI's id for this session, once a message said it: its temp folders go when it closes (`cli-temp.ts`). */
   const named: { id?: string } = {};
-  const t: Turn = { session, inbox, prefix: opts.prefix, tooled: opts.tools.length > 0 || opts.harness !== undefined, poisoned: false, inflight: null, idle: Promise.resolve(), shut: shut.signal, turns: 0, hear: null, began: () => { opts.harness?.began?.(); }, heard: (m) => { if ('session_id' in m && typeof m.session_id === 'string') named.id = m.session_id; opts.harness?.heard(m); }, cwd: opts.cwd, ...(binary === undefined ? {} : { totals: {} }) };
+  const t: Turn = { session, inbox, prefix: opts.prefix, tooled: opts.tools.length > 0 || opts.harness !== undefined, poisoned: false, inflight: null, idle: Promise.resolve(), shut: shut.signal, turns: 0, steered: new Map(), hear: null, began: () => { opts.harness?.began?.(); }, heard: (m) => { if ('session_id' in m && typeof m.session_id === 'string') named.id = m.session_id; opts.harness?.heard(m); }, cwd: opts.cwd, ...(binary === undefined ? {} : { totals: {} }) };
   return {
     id: 'claude-session',
     toolMode: 'managed',
@@ -391,6 +397,7 @@ export const claudeSessionProvider = (opts: SessionOptions, binary?: (inbox: Cha
     // Everything sent, cached or not, and the answer that joins it.
     heldTokens: (u) => u.input + u.cacheRead + u.cacheWrite + u.output,
     stream: (req, signal) => turn(t, req, signal),
+    steer: (text) => Promise.resolve(steerLine(t.steered, session, text)),
     hears: (listener) => {
       t.hear = listener;
     },

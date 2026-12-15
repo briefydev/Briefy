@@ -237,7 +237,7 @@ type WorkerSource = {
   readonly ready: Promise<ClaudeProtocol>;
   readonly sessionId: () => string | null;
   readonly close: () => Promise<void>; readonly closed: () => Promise<void>;
-  readonly beforeTurn?: () => void; readonly afterTurn?: () => void;
+  readonly beforeTurn?: () => void;
 };
 
 /** Both readers need this small query surface, independent of the SDK's runtime. */
@@ -283,7 +283,6 @@ export const claudeWorkerQuery = (inbox: Channel<SDKUserMessage>, open: (observe
         source.beforeTurn?.();
         turn = protocol.begin(message.message.content, source.sessionId(), message.uuid, 'observer');
         await turn.done.promise;
-        source.afterTurn?.();
         if (turn.failure !== null) throw turn.failure;
         turn = null;
       }

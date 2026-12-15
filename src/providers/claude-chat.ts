@@ -63,12 +63,12 @@ const chatQuery = (o: ChatOptions, inbox: Channel<SDKUserMessage>, transport?: T
     } }, transport);
     return {
       ...driver, ready: driver.open(() => chatArguments(o)), closed: () => Promise.resolve(),
+      // Held until the next turn: a line said to this one can be answered after its first result. The front refuses a call of a turn that ended.
       beforeTurn: () => {
         const owner = o.toolOwner?.();
         const turn = o.frontTools?.tools(owner).turn;
         lease = owner === undefined || turn === undefined || turn === null ? null : { owner, turn };
       },
-      afterTurn: () => { lease = null; },
     };
   }, { foregroundOnly: true });
 };

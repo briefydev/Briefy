@@ -61,13 +61,16 @@ export const holderOf = (first: Client): Holder => {
   let repo = '';
   let closed = false;
   let socket = first;
+  let lost = false;
   let off: readonly (() => void)[] = [];
   const hold = (next: Client): void => {
     for (const f of off) f();
     socket = next;
+    lost = false;
     if (repo !== '') next.attach(repo);
     const onDead = (): void => {
       if (closed) return;
+      lost = true;
       for (const d of deaths) d();
     };
     off = [next.onEvent(fan), next.onClose?.(onDead) ?? ((): void => undefined), next.onBusy?.(fanBusy) ?? ((): void => undefined)];
@@ -116,6 +119,8 @@ export const holderOf = (first: Client): Holder => {
     },
     onDead: (l) => {
       deaths.add(l);
+      // A socket that died before anyone listened: a window opened as its daemon restarted never knocked again (2026-12-15).
+      if (lost) l();
       return () => { deaths.delete(l); };
     },
     onBusy: (l) => {
