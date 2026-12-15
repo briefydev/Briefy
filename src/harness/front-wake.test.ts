@@ -74,7 +74,7 @@ describe('what the daemon wakes the front with', () => {
     expect(wakeLine(stamped({ type: 'task.paused', taskId: '77', why: 'by the leash: 3 parks', lift: '/resume 77' }))).toBe('task #77 paused by the leash: 3 parks — /resume 77 carries on');
     // Walk 8: your own pause is on the task's row; as news it stayed under the chat after the task ran on and merged.
     expect(wakeLine(stamped({ type: 'task.paused', taskId: '5', why: BY_YOU, lift: '/resume 5' }))).toBeNull();
-    expect(wakeLine(stamped({ type: 'task.paused', taskId: '7', ...claimPause('7') }))).toBe(`task #7 paused ${claimPause('7').why} — ${claimPause('7').lift}`);
+    expect(wakeLine(stamped({ type: 'task.paused', taskId: '7', ...claimPause('7') }))).toBe(`task #7 paused ${claimPause('7').why} — ${claimPause('7').lift} carries on`);
     expect(wakeLine(stamped({ type: 'task.merged', taskId: '76', branch: 'b', files: ['a', 'b'], auto: true }))).toBe('task #76 merged by Briefy — 2 files landed in the checkout · /report 76 has the details');
     // A goal's task lands on the goal's branch, not in the checkout (live drive, 2026-12-11).
     expect(wakeLine(stamped({ type: 'task.merged', taskId: '18', branch: 'b', files: ['a', 'b'], auto: true, into: 'feat/goal' }))).toBe('task #18 merged by Briefy — 2 files landed on feat/goal · /report 18 has the details');

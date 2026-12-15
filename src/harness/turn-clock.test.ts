@@ -289,7 +289,7 @@ it('keeps progress readings and asks for the report contract', async () => {
   });
   try {
     const result = await runner.run('7', 'inspect progress', 'investigate');
-    expect(result.ok).toBe(true);
+    expect(result).toMatchObject({ ok: true });
     expect(reporting).toBeUndefined();
     expect(sent).toContain(REPORT_PROMPT);
     expect(h.store.task('7')).toMatchObject({ ok: true, value: { checks: 'proof red', state: 'done' } });

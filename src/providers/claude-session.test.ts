@@ -1048,7 +1048,7 @@ describe('the installed-binary front (no plan login is exercised)', () => {
     const initialize = await binaryWrite(run, 'control_request');
     expect(initialize).toMatchObject({ request: {
       subtype: 'initialize', sdkMcpServers: ['briefy'],
-      hooks: { PreToolUse: [{ hookCallbackIds: ['worker-0-0', 'worker-0-1'] }] },
+      hooks: { PreToolUse: [{ hookCallbackIds: ['worker-0-0', 'worker-0-1', 'worker-0-2'] }] },
       sdkMcpServerManifests: { briefy: {
         initializeResult: { protocolVersion: '2025-11-25', capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'briefy', version: '1' } },
         toolsListResult: { tools: [{ name: 'board', description: 'Read the board', inputSchema: { type: 'object' } }] },
@@ -1074,7 +1074,7 @@ describe('the installed-binary front (no plan login is exercised)', () => {
     expect(await binaryControl(run, 'shell', { subtype: 'can_use_tool', tool_name: 'Bash', tool_use_id: 'bash', input: { command: 'touch made.txt' } })).toMatchObject({ response: { behavior: 'deny', message: 'denied by user: shell' } });
     const pre = { hook_event_name: 'PreToolUse', session_id: BINARY_SESSION, transcript_path: '', cwd: ctx.cwd, tool_use_id: 'edit', tool_name: 'Edit', tool_input: { file_path: '/tmp/.env', old_string: 'a', new_string: 'b' } };
     expect(await binaryControl(run, 'forbid', { subtype: 'hook_callback', callback_id: 'worker-0-0', input: pre })).toMatchObject({ response: { hookSpecificOutput: { permissionDecision: 'deny', permissionDecisionReason: 'forbidden by rule: never read .env' } } });
-    await binaryControl(run, 'prepare', { subtype: 'hook_callback', callback_id: 'worker-0-1', input: { ...pre, tool_input: { file_path: '/tmp/a.ts', old_string: 'a', new_string: 'b' } } });
+    await binaryControl(run, 'prepare', { subtype: 'hook_callback', callback_id: 'worker-0-2', input: { ...pre, tool_input: { file_path: '/tmp/a.ts', old_string: 'a', new_string: 'b' } } });
     expect(h.seen).toEqual(['edit edit edit {"path":"a.ts"}']);
     expect(await binaryControl(run, 'board-call', chatMcp('tools/call', { name: 'board', arguments: {} }))).toMatchObject({ response: { mcp_response: { result: { isError: false, content: [{ type: 'text', text: '{"tasks":["42"]}' }] } } } });
     turn = { id: 'two', owner: 'front-owner-two' };

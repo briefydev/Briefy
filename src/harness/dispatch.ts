@@ -32,7 +32,7 @@ export type Permits = (tool: Tool, input: unknown, ctx: ToolContext) => Promise<
  *
  *  Read here rather than as a fifth permission: it is about the *turn*, not about the tool, and a tool cannot see
  *  the turn it was called on (`permissionOf` gets only the input and folder). */
-export const nobodyTyped = (ctx: ToolContext): boolean => ctx.turnKind === 'event' && inForce(ctx.tasks.profile(), ctx.tasks.shadow().state) !== 'full-auto';
+const nobodyTyped = (ctx: ToolContext): boolean => ctx.turnKind === 'event' && inForce(ctx.tasks.profile(), ctx.tasks.shadow().state) !== 'full-auto';
 
 /** **Behind the dial** (tasks 2026-09-17 row 1): a `write` is a card — unless the dial as asked for says nobody is
  *  asked (`never.ts nobodyAskedFor`), which is the one reading every card in the product is decided by (R7). An

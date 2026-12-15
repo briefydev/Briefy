@@ -150,7 +150,7 @@ export const legForMode = (mode: string): string => (mode === 'implement' ? 'bui
  *  its watch read them live — each turn at the cache weight of the model that served it (`legs.ts`), the tester's
  *  leg left out as it is from the budget (`tester.ts write`). A ledger that cannot be read is the error, never a
  *  task that starts again from nothing. */
-export const spentBefore = (store: Store, taskId: string, legs: number): Result<Omit<Before, 'kept'>, Error> => {
+const spentBefore = (store: Store, taskId: string, legs: number): Result<Omit<Before, 'kept'>, Error> => {
   const rows = store.usage({ taskId });
   if (!rows.ok) return err(rows.error);
   const spent = rows.value.filter((r) => r.path === 'worker' && r.role !== TESTER_LEG).map((r) => spentOf(r, cachedInputRatio(r.model === '' ? null : r.model)));

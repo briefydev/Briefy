@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { bootHarness, filedTask, goalRunnerOn, reportDone, workerStarted, type GoalSession, type TestHarness } from './fixture.js';
 import { heldByTheDay } from './park.js';
 import { pausedOutcome, requeue } from './legs.js';
+import { KILL } from '../core/budgets.js';
 import type { Stamped } from '../core/events.js';
 import type { Profile } from './modes.js';
 import { afterRow, STARTING_ROW } from '../core/words.js';
@@ -312,7 +313,7 @@ describe('owner settlements on resume', () => {
     const run = async (taskId: string): Promise<string> => {
       const report = worker(buildBrief(s.h.store, { taskId, line, repo: REPO }).text);
       if (conflictOf(report) === '') { reportDone(s.h, taskId); return report.summary; }
-      const next = await afterConflict({ ...s.h, nobodyAsked: () => true }, { taskId, line }, { conflict: conflictOf(report), sides: report.conflict_sides ?? [] }, { retries: 0, refused: '' });
+      const next = await afterConflict({ ...s.h, nobodyAsked: () => true }, { taskId, line }, { conflict: conflictOf(report), sides: report.conflict_sides ?? [] }, { retries: KILL.verifyRetries, refused: '' });
       if (!('outcome' in next) || next.outcome.ok) throw new Error('the unresolved contradiction did not stop');
       s.h.store.updateTask(taskId, { state: 'failed', summary: next.outcome.error });
       s.h.bus.emit({ type: 'task.failed', taskId, message: next.outcome.error });
