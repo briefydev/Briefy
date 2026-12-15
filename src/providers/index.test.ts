@@ -213,7 +213,7 @@ describe('installed ACP chat', () => {
     expect(lookup).toHaveBeenCalledTimes(3);
   });
 
-  it.each([['cursor', '/installed/agent', ['acp']], ['copilot', '/installed/copilot', ['--acp', '--excluded-tools=bash']]])('streams %s before prompt completion, hands only the private file to MCP and cleans up', async (front, bin, args) => {
+  it.each([['cursor', '/installed/agent', ['acp']], ['copilot', '/installed/copilot', ['--acp']]])('streams %s before prompt completion, hands only the private file to MCP and cleans up', async (front, bin, args) => {
     const cli = acpProcess();
     let owner = OWNER;
     const row = candidates(auth({}), { ...ctx, cwd: process.cwd(), prefix: 'front instructions', acpBin: (id) => id === front ? bin : null, toolOwner: () => owner })[0];
@@ -253,10 +253,35 @@ describe('installed ACP chat', () => {
     cli.send({ jsonrpc: '2.0', id: asked.id, result: { stopReason: 'end_turn' } });
     expect((await stream.next()).value).toMatchObject({ type: 'done', finish: 'stop', usage: { cacheKnown: false } });
     expect(await stream.next()).toEqual({ done: true, value: undefined });
+    // Kept for the next turn, its bridge told no turn's owner meanwhile; gone with the chat.
+    expect(cli.child.kill).not.toHaveBeenCalled();
+    expect(await readFile(file, 'utf8')).toBe('');
+    await provider.close();
     expect(cli.child.kill).toHaveBeenCalledExactlyOnceWith('SIGKILL');
     await expect(access(file)).rejects.toThrow();
-    await provider.close();
     expect(cli.spawn).toHaveBeenCalledTimes(1);
+  });
+
+  // The owner, 2026-12-15: each line started Copilot again and sent the whole chat, at twice its own time.
+  it('says a later line alone in the session it kept, and opens a new one with the whole chat where the history changed', async () => {
+    const prompts: string[] = [];
+    const cli = acpProcess((m) => {
+      if (m.method === 'initialize') cli.send({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: 1 } });
+      if (m.method === 'session/new') cli.send({ jsonrpc: '2.0', id: m.id, result: { sessionId: 's1' } });
+      if (m.method === 'session/prompt') { prompts.push(JSON.stringify(m.params?.['prompt'])); cli.send({ jsonrpc: '2.0', id: m.id, result: { stopReason: 'end_turn' } }); }
+    });
+    const provider = acpProvider(acpOptions());
+    const line = (content: string) => ({ role: 'user' as const, content }), answer = { role: 'assistant' as const, content: 'done', toolCalls: [] };
+    const say = (messages: ChatRequest['messages']) => collectAcp(provider.stream(acpRequest({ messages })));
+    expect((await say([line('one')])).at(-1)?.type).toBe('done');
+    expect((await say([line('one'), answer, line('two')])).at(-1)?.type).toBe('done');
+    expect(cli.calls.map((c) => c.method)).toEqual(['initialize', 'session/new', 'session/prompt', 'session/prompt']);
+    expect(prompts[0]).toContain('front instructions');
+    expect(JSON.parse(prompts[1] ?? '')).toEqual([{ type: 'text', text: 'two' }]);
+    await say([line('another chat')]);
+    expect(cli.calls.filter((c) => c.method === 'session/new')).toHaveLength(2);
+    expect(prompts[2]).toContain('front instructions');
+    await provider.close();
   });
 
   it('cancels the active prompt, releases the process and refuses overlap or later use after close', async () => {

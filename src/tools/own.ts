@@ -13,29 +13,11 @@ import type { OwnCall } from '../providers/types.js';
 import { agentShared } from '../workers/agent-homes.js';
 import { keptFromWorkers } from '../workers/jail.js';
 import { onDiskSoFar } from '../workers/jail-paths.js';
-import { gitPermission } from './git.js';
-import { unshutRead } from '../harness/git-shut.js';
-import { shell } from './shell.js';
 import { defineTool, inWords, type Tool } from './types.js';
 import type { UndoableEdit } from '../harness/dispatch.js';
 
-/** What a native command hears: the shell tool runs it. */
-export const OWN_SHELL = 'Use your shell tool for this command.';
-
-/** Native commands cannot inherit the daemon's shell jail; redirect them to the one tool that holds it. **An edit is no
- *  refusal, in a checkout or not** (the owner, 2026-11-30, D1/D2): the chat makes a small change itself, kept as it was
- *  for `^Z` and under git, and the dial decides it as any write (`edit`, below). */
-export const ownRefusal = async (call: OwnCall, cwd: string, remote = false, session = ''): Promise<string | null> => {
-  if (call.kind !== 'shell') return null;
-  if (!gitRead(call.command)) return remote ? notFromAPhone('a shell command') : OWN_SHELL;
-  // **A git read the harness runs is unjailed, with the repo's config, and none of the git tool's settings**: where a
-  // shell line could have put a program in its way (`git-shut.ts unshutRead`), it goes to Briefy's git tool instead.
-  // `session`: the repo the chat started in; a repo that appeared since is a shell line's (`unshutRead`).
-  const unsafe = await unshutRead(cwd, session);
-  return unsafe === null ? null : `${OWN_GIT}: ${unsafe}`;
-};
-/** What a git read the harness may not run hears. */
-export const OWN_GIT = 'Use your git tool for this command';
+/** Why a call may not run before any dial is read: a phone's turn runs no program on this machine. */
+export const ownRefusal = (call: OwnCall, o: { readonly remote: boolean }): string | null => (o.remote && call.kind === 'shell' ? notFromAPhone('a shell command') : null);
 
 const never = (): Promise<Result<never, string>> => Promise.resolve(err('the model’s own harness runs this call, never Briefy'));
 const onPath = z.object({ path: z.string() });
@@ -142,15 +124,6 @@ export const editMakes = async (path: string): Promise<string | null> => {
   return onDiskSoFar(at);
 };
 
-/** One plain git line — no quote, no pipe, nothing the shell would read — whose words git's own table reads as a read
- *  (`git.ts gitPermission`): silent, as `git status` is through Briefy's own git tool. A harness that asks of every
- *  command (Codex's `untrusted`) would otherwise raise a card for `git log`. */
-const PLAIN_GIT = /^git((?:\s+[\w./:=@^~+-]+)+)$/u;
-const gitRead = (command: string): boolean => {
-  const words = PLAIN_GIT.exec(command.trim())?.[1]?.trim().split(/\s+/u);
-  return words !== undefined && gitPermission(words) === 'read';
-};
-
 /** An edit as the dial decides it: in the folder, a write or an edit `^Z` undoes; outside it, a card — but in the
  *  chat's own scratch (`scratchFor`), an edit `^Z` undoes. */
 const editTool = ({ path, change }: Extract<OwnCall, { readonly kind: 'edit' }>, cwd: string, o: { readonly scratch: boolean }): { readonly tool: Tool; readonly input: unknown } => {
@@ -162,11 +135,10 @@ const editTool = ({ path, change }: Extract<OwnCall, { readonly kind: 'edit' }>,
 /** A read that holds a secret: what no worker may read, but for an agent CLI's skills and the like. */
 const secretRead = (path: string): boolean => keptFromWorkers(path) && !agentShared(path);
 
-/** The tool a call is decided as, and the input its card reads: a path as the folder names it where it is inside. */
-export const ownTool = (call: OwnCall, cwd: string, o: { readonly scratch: boolean } = { scratch: false }): { readonly tool: Tool; readonly input: unknown } => {
+/** The tool a call is decided as, and the input its card reads: a path as the folder names it where it is inside. A
+ *  command is decided by what it does (`own-shell.ts`). */
+export const ownTool = (call: Exclude<OwnCall, { readonly kind: 'shell' }>, cwd: string, o: { readonly scratch: boolean } = { scratch: false }): { readonly tool: Tool; readonly input: unknown } => {
   switch (call.kind) {
-    case 'shell':
-      return gitRead(call.command) ? { tool: { ...read, programOf: (raw) => shell.programOf?.(raw) ?? null }, input: { path: '.', command: call.command } } : { tool: shell, input: { command: call.command } };
     case 'edit':
       return editTool(call, cwd, o);
     case 'read':

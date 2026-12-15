@@ -31,7 +31,7 @@ export type Dispatch = (name: string, input: unknown, signal?: AbortSignal) => P
 export type OwnCall =
   | { readonly kind: 'read'; readonly path: string }
   | { readonly kind: 'edit'; readonly path: string; /** The harness's own call as it made it — the old text and the new, or the whole file — for the card that asks leave for it to show. Absent where a maker's call has no such shape. */ readonly change?: unknown }
-  | { readonly kind: 'shell'; readonly command: string }
+  | { readonly kind: 'shell'; readonly command: string; /** Left running past its answer. */ readonly background?: true }
   | { readonly kind: 'other'; readonly name: string; readonly input: unknown };
 
 /** **A path as the chat pane shows it** (task row 99): from the folder where it is inside it, as Briefy's own tools
@@ -44,6 +44,8 @@ export const shownPath = (cwd: string, path: string): string => {
 /** Briefy's tools a harness's own tools do again (task row 99): not given to a chat whose model holds its own, so it
  *  has one way to read. */
 export const OWN_DOES: ReadonlySet<string> = new Set(['read_file', 'search', 'list_files', 'edit_file']);
+/** …and where it runs its own commands too, Briefy's shell and git. */
+export const OWN_RUNS: ReadonlySet<string> = new Set([...OWN_DOES, 'shell', 'git']);
 
 /** What a harness that runs its own tools reaches Briefy through (task row 99). */
 export type OwnDoor = {

@@ -423,7 +423,7 @@ describe('the chat’s own tools over stdio', () => {
     } finally { lease.close(); await room.close(); }
   });
 
-  it.each([['Cursor', '/installed/agent', ['acp']], ['Copilot', '/installed/copilot', ['--acp', '--excluded-tools=bash']]])('%s files a task through ACP’s private-file MCP bridge and streams its acknowledgement', async (_name, bin, args) => {
+  it.each([['Cursor', '/installed/agent', ['acp']], ['Copilot', '/installed/copilot', ['--acp']]])('%s files a task through ACP’s private-file MCP bridge and streams its acknowledgement', async (_name, bin, args) => {
     const git = vi.spyOn(worktree, 'gitIn').mockResolvedValue(ok('test-head'));
     const identity = vi.spyOn(worktree, 'ensureCommitIdentity').mockResolvedValue(ok('configured'));
     const declared = vi.spyOn(checks, 'declaredChecks').mockResolvedValue({ source: 'none', checks: [], note: 'no checks' });
@@ -459,7 +459,10 @@ describe('the chat’s own tools over stdio', () => {
       expect(room.seen.flatMap((e) => (e.type === 'turn.delta' && e.turnId === own ? [e.text] : [])).join('')).toBe(ack);
       expect(room.seen.filter((e) => e.type === 'tool.called').map((e) => e.name)).toEqual(['delegate']);
       expect(cli.spawn).toHaveBeenCalledExactlyOnceWith(bin, args, { cwd, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
-      expect(cli.child.kill).toHaveBeenCalledExactlyOnceWith('SIGKILL');
+      // Between turns the kept bridge serves no turn's tools.
+      expect(cli.child.kill).not.toHaveBeenCalled();
+      expect(wordsOf(await bridge.ask(call(2, 'delegate', { task: 'Late', doneWhen: [], constraints: [], mode: 'implement' })))).not.toContain('#');
+      expect(room.seen.filter((e) => e.type === 'task.created')).toHaveLength(1);
     } finally {
       await bridge?.end();
       vi.unstubAllEnvs();

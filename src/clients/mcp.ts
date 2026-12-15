@@ -22,7 +22,7 @@ import { isObject, toJsonSchema } from '../core/schema.js';
 import { attachFolder } from '../engine/attach.js';
 import { holderOf, type Holder } from '../engine/reconnect.js';
 import { failed, mcpSession, RPC, type Served } from '../providers/mcp-rpc.js';
-import type { Dispatch, ToolSpec } from '../providers/types.js';
+import { OWN_RUNS, type Dispatch, type ToolSpec } from '../providers/types.js';
 import type { Client } from '../ui/client.js';
 import { runTurn } from '../ui/turn-wire.js';
 import { openAgain, sayJson, waitOn, type WaitBudget } from './wait.js';
@@ -156,16 +156,20 @@ export const served = async (d: McpDeps): Promise<Served> => {
   const ownerFile = process.env['BRIEFY_TOOL_OWNER_FILE'];
   if (servesTools(d, ownerFile)) return { tools: TOOLS, dispatch: dispatchOf(d), name: 'briefy', eras: 'both', instructions: INSTRUCTIONS };
   if (!isAbsolute(d.cwd)) throw new Error('chat tools need an absolute folder');
-  const { owner, via } = await turnOf(d, ownerFile);
-  const list = async (c: Holder) => {
+  const { via } = await turnOf(d, ownerFile);
+  // A bridge outlives a turn: the turn it serves is read as each call arrives, and between turns it serves none.
+  const ownerNow = async (): Promise<string | undefined> => (await turnOf(d, ownerFile)).owner;
+  const list = async (c: Holder, owner: string | undefined) => {
     const r = await c.call('front.tools', { action: 'list', ...(owner === undefined ? {} : { owner }) });
     if (!r.ok) return r;
     const parsed = frontToolsResult.safeParse(r.value);
     return parsed.success ? ok(parsed.data) : err('front.tools returned an invalid registry');
   };
-  const listed = await onConnection(via, projectFolder, list);
+  const first = await ownerNow();
+  const listed = await onConnection(via, projectFolder, (c) => list(c, first));
   if (!listed.ok) throw new Error(listed.error);
-  const { tools } = listed.value;
+  const twins = process.env['BRIEFY_OWN_TOOLS'] === '1' ? OWN_RUNS : new Set<string>();
+  const tools = listed.value.tools.filter((t) => !twins.has(t.name));
   return {
     tools, name: 'briefy', eras: 'both', rawArguments: true,
     result: listed.value.mcpResults === true ? mcpResult : textResult,
@@ -174,10 +178,13 @@ export const served = async (d: McpDeps): Promise<Served> => {
       if (!tools.some((t) => t.name === name)) return err(`no tool named ${name}`);
       const folder = isObject(input) ? input['folder'] : undefined;
       if (folder !== undefined && (typeof folder !== 'string' || !isAbsolute(folder))) return err('folder must be an absolute path');
+      const mine = await tryCatch(ownerNow);
+      if (!mine.ok) return err(mine.error.message);
+      const owner = mine.value;
       const request = signal === undefined ? via : { ...via, signal };
       const called = await tryCatch(() => onConnection(request, typeof folder === 'string' ? folder : projectFolder, async (c, cwd) => {
         if (cwd !== projectFolder) return err('this chat turn has ended or belongs to another folder');
-        const current = await list(c);
+        const current = await list(c, owner);
         if (signal?.aborted === true) return err(CANCELLED);
         if (!current.ok) return current;
         if (current.value.turn === null) return err('no chat turn is running in this folder');

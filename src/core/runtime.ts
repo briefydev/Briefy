@@ -57,9 +57,9 @@ export const self = (verb: string, args: readonly string[] = []): Command =>
  *  its own, so a bridge left to inherit its home looked in `~/.briefy`: on 2026-11-15 a bench Briefy on a home of its
  *  own had eight bridges attach its folders to the daemon there. Every launcher of the bridge builds its launch here,
  *  so none can leave the home out; the bridge refuses a file from another home either way (`clients/mcp.ts`). */
-export const turnBridge = (ownerFile: string): { readonly command: string; readonly args: readonly string[]; readonly env: Readonly<Record<string, string>> } => {
+export const turnBridge = (ownerFile: string, o: { /** The CLI holds its own files, search, shell and git: Briefy's twins of them are not served. */ readonly ownTools?: true } = {}): { readonly command: string; readonly args: readonly string[]; readonly env: Readonly<Record<string, string>> } => {
   const { file, args } = self('mcp');
-  return { command: file, args, env: { BRIEFY_HOME: paths.home, BRIEFY_TOOL_OWNER_FILE: ownerFile } };
+  return { command: file, args, env: { BRIEFY_HOME: paths.home, BRIEFY_TOOL_OWNER_FILE: ownerFile, ...(o.ownTools === true ? { BRIEFY_OWN_TOOLS: '1' } : {}) } };
 };
 
 /** The daemon started, detached, its output into `log` (an open file): the client's start (`start.ts`, which a

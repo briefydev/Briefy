@@ -12,11 +12,13 @@ const OURS = 'mcp__briefy__';
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 
+const leftOn = (input: Readonly<Record<string, unknown>>): { readonly background?: true } => (input['run_in_background'] === true ? { background: true } : {});
+
 /** A call as every path says it (`OwnCall`): a read, an edit, a command, or any other tool by name. */
 export const ownCallOf = (tool: string, input: Readonly<Record<string, unknown>>): OwnCall => {
   switch (tool) {
     case 'Bash':
-      return { kind: 'shell', command: text(input['command']) };
+      return { kind: 'shell', command: text(input['command']), ...leftOn(input) };
     case 'Read':
     case 'Grep':
     case 'Glob':

@@ -148,30 +148,6 @@ export const plantedConfig = async (repo: string, session: string = repo): Promi
   return null;
 };
 
-/** The fsmonitor values that name no program (`git help config`, core.fsmonitor: "If set to true…"; else a hook path). */
-const NO_MONITOR = /^(?:|true|false|yes|no|on|off|1|0)$/iu;
-/** A gitlink in the index, as `ls-files --stage -z` gives it: a submodule, whose work tree a shell line can replace. */
-const GITLINK = /(?:^|\0)160000 /u;
-
-/** **Why a git read the model's own harness runs may not run here, or null** (`tools/own.ts`). That harness runs git
- *  itself, as the person, outside the jail, with the repo's config and none of `SHUT`: Briefy cannot hand it a `-c`.
- *  So a read goes to Briefy's git tool where it could run a program a shell line can reach: a planted config, an
- *  fsmonitor that names a program (it may sit in the tree), or a submodule (`git status` runs git inside it). */
-export const unshutRead = async (repo: string, session: string): Promise<string | null> => {
-  const planted = await plantedConfig(repo, session);
-  // Where git finds no repo at all, the harness's git reads no repo config either; a store it finds but cannot place —
-  // a bare one a `.git` file names, say — is refused.
-  if (planted?.startsWith(UNREAD_STORE) === true) return (await closedGit(repo, ['rev-parse', '--git-dir'])).ok ? planted : null;
-  if (planted !== null) return planted;
-  // Read as the config says it, without `SHUT`'s own `core.fsmonitor=false` over it; a read of config runs nothing.
-  const [monitor, staged, programs] = await Promise.all([gitIn(repo, ['config', '--get', 'core.fsmonitor']), closedGit(repo, ['ls-files', '--stage', '-z']), programsOf(repo)]);
-  // The harness takes no `-c`: a driver a line could change is one it would run (`git-programs.ts`).
-  if (programs.driver !== null) return programs.driver;
-  if (monitor.ok && !NO_MONITOR.test(monitor.value.trim())) return 'this repo’s core.fsmonitor names a program, which a git read outside Briefy’s git tool would run';
-  if (!staged.ok || GITLINK.test(staged.value)) return 'this repo has a submodule, whose work tree a shell line can replace, and a git read outside Briefy’s git tool would run git inside it';
-  return null;
-};
-
 /** The push flags whose value is the next word, so the remote and the refs are read past them. */
 const PUSH_VALUES: ReadonlySet<string> = new Set(['--repo', '--receive-pack', '--exec', '-o', '--push-option']);
 /** The remote and the local refs a `push` line names: `[-u] origin a +b:c` is origin, a and b. */
