@@ -109,16 +109,18 @@ const daemonOf = (o: { readonly screen?: () => ScreenView | null } = {}): FakeCl
   });
 };
 
-/** The conversation the client replays on connect — and a `turn.done` to close the last one. Without it the
- *  front is busy for ever and every command is *queued* rather than run, which is right and would have made
- *  this eval assert a queue while calling it a run. */
+const NO_USAGE = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+/** The conversation the client replays on connect — and a `turn.done` to close each turn, as a daemon's own replay
+ *  has (`engine/attach.ts completed`): only its own end closes one. Without them the front is busy for ever and every
+ *  command is *queued* rather than run, which is right and would have made this eval assert a queue while calling it
+ *  a run. */
 const tail = (): Stamped[] => [
   ...Array.from({ length: LINES }, (_, i): Stamped =>
     i % EVERY_OTHER === 0
       ? { type: 'turn.started', turnId: `t${String(i)}`, kind: 'chat', input: `line ${String(i)}`, seq: i, at: i }
       : { type: 'turn.delta', turnId: `t${String(i - 1)}`, text: `answer ${String(i)}\n`, seq: i, at: i },
   ),
-  { type: 'turn.done', turnId: `t${String(LINES - EVERY_OTHER)}`, usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, ttftMs: 1, totalMs: 1, seq: LINES, at: LINES },
+  ...Array.from({ length: LINES / EVERY_OTHER }, (_, i): Stamped => ({ type: 'turn.done', turnId: `t${String(i * EVERY_OTHER)}`, usage: NO_USAGE, ttftMs: 1, totalMs: 1, seq: LINES + i, at: LINES + i })),
 ];
 
 /** A crew, as the board the client boots with: enough workers to overflow the sidebar's second half. The first
@@ -317,7 +319,6 @@ export const feed = (stand: Booted, ...events: readonly Stamped[]): void => {
   stand.app.flush();
 };
 
-const NO_USAGE = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 /** A whole turn of the conversation, settled: the line you typed, the answer it drew, and the end that closes
  *  it. One owner (R7) — E94 reads a chip and a fold off one, E134 a long answer, and T62's trace test the rows
  *  it scrolls back through; three copies of the same three events is three grammars of the same turn. */

@@ -87,13 +87,15 @@ const BRIEF = { task: 'Make list --tag ignore case', doneWhen: [], constraints: 
  *  and calls Briefy's tools through the bridge (the case does), never through this front's dispatch. */
 type Turning = { readonly after?: Promise<unknown>; readonly own?: boolean };
 
-/** The one model a front here opens on: each turn files one brief through `delegate`, and counts itself. */
+/** The one model a front here opens on: each turn files one brief through `delegate`, says so, and counts itself. One
+ *  stopped has said nothing. */
 const delegating = (ctx: providers.CandidateContext, turns: { n: number }, o: Turning = {}): Provider => ({
   id: 'openai', toolMode: 'dispatch', keepsHistory: false, close: () => Promise.resolve(),
   async *stream(_req, signal) {
     turns.n += 1;
     if (o.own !== true) await ctx.dispatch('delegate', BRIEF, signal);
     await o.after;
+    if (signal?.aborted !== true) yield { type: 'delta', text: 'Filed.' };
     yield { type: 'done', usage: EMPTY_USAGE, finish: 'stop', providerTtftMs: 0 };
   },
 });

@@ -48,9 +48,22 @@ const shown = (call: OwnCall, cwd: string): { readonly name: string; readonly in
     case 'other': return { name: call.name, input: call.input };
   }
 };
-type Tracked = { call: NativeCall; readonly rows: Map<string, string>; finished: boolean };
+/** A tool of Briefy's own server, as Copilot (`briefy-git`, 1.0.127) and Cursor (`briefy: git`, 2026.10.22) title it. It
+ *  goes through Briefy's dispatcher, which asks and shows it itself: here it is neither asked of nor drawn a second time
+ *  (2026-12-15: a `git log` raised a card on full-auto, and Briefy's own shell was refused with "use your shell tool"). */
+const OURS = /^briefy(?:-|: )[a-z_]+$/u;
+const isOurs = (call: NativeCall): boolean => OURS.test(nameOf(call));
+/** The tool's own name, as the person's rules read it: `delegate`, never `briefy: delegate`. */
+const bareName = (call: NativeCall): string => isOurs(call) ? nameOf(call).replace(/^briefy(?:-|: )/u, '') : nameOf(call);
+/** What a call answered: its words where the CLI wraps them (Copilot's `{content, detailedContent, contents}`). */
+const outputOf = (call: NativeCall): unknown => isObject(call.rawOutput) && typeof call.rawOutput['content'] === 'string' ? call.rawOutput['content'] : call.rawOutput ?? call.content ?? '';
+type Tracked = { ours: boolean; call: NativeCall; readonly rows: Map<string, string>; finished: boolean };
 const keyOf = (call: OwnCall): string => call.kind === 'edit' || call.kind === 'read' ? `${call.kind}:${call.path}` : call.kind;
 const ended = (call: NativeCall): boolean => call.status === 'completed' || call.status === 'failed';
+const refusedBy = (options: z.infer<typeof permission>['options']): unknown => {
+  const reject = options.find((option) => option.kind === 'reject_once');
+  return { outcome: reject === undefined ? { outcome: 'cancelled' } : { outcome: 'selected', optionId: reject.optionId } };
+};
 type AcpOwn = {
   readonly permit: (session: string | null, params: Record<string, unknown>, signal: AbortSignal) => Promise<unknown>;
   readonly observe: (update: Record<string, unknown>) => void;
@@ -61,13 +74,20 @@ type AcpOwn = {
 export const acpOwn = (own: OwnDoor | undefined, cwd: string): AcpOwn => {
   const tracked = new Map<string, Tracked>();
   const remember = (call: NativeCall): Tracked => {
-    const state = tracked.get(call.toolCallId) ?? { call, rows: new Map<string, string>(), finished: false };
+    const state = tracked.get(call.toolCallId) ?? { ours: isOurs(call), call, rows: new Map<string, string>(), finished: false };
     state.call = { ...state.call, ...Object.fromEntries(Object.entries(call).filter(([, v]) => v !== undefined && v !== null)) };
     tracked.set(call.toolCallId, state);
     return state;
   };
+  /** A call its CLI asks for. Copilot's first word of one guesses the kind by the tool's name; the request says it: a
+   *  server's tool is `other`, and a command of the CLI's own never is, whatever its title. */
+  const requested = (call: NativeCall): Tracked => {
+    const state = remember(call);
+    state.ours &&= kindOf(call) === 'other';
+    return state;
+  };
   const start = (state: Tracked): void => {
-    if (state.finished || own === undefined) return;
+    if (state.finished || state.ours || own === undefined) return;
     const done = ended(state.call);
     for (const call of callsOf(state.call, cwd)) {
       if (done && call.kind === 'edit') continue;
@@ -85,9 +105,13 @@ export const acpOwn = (own: OwnDoor | undefined, cwd: string): AcpOwn => {
   };
   const decide = async (state: Tracked, signal: AbortSignal): Promise<string | null> => {
     if (own === undefined) return 'ACP has no permission door';
-    const no = await own.forbid(nameOf(state.call), state.call.rawInput);
-    if (no !== null) return no;
+    // The person's own rules first, for Briefy's tools too: its dispatcher asks the dial, never them.
+    const no = await own.forbid(bareName(state.call), state.call.rawInput);
+    if (no === null && state.ours) return null;
+    // Refused here, Briefy's dispatcher never hears of it, so this door shows it.
+    state.ours = false;
     start(state);
+    if (no !== null) return no;
     for (const call of callsOf(state.call, cwd)) {
       const refusal = await own.permit(call, signal, state.rows.get(keyOf(call)));
       if (refusal !== null) return refusal;
@@ -99,14 +123,15 @@ export const acpOwn = (own: OwnDoor | undefined, cwd: string): AcpOwn => {
     permit: async (session, params, signal) => {
       const p = permission.safeParse(params);
       if (!p.success || p.data.sessionId !== session || signal.aborted || own === undefined) return { outcome: { outcome: 'cancelled' } };
-      const state = remember(p.data.toolCall);
+      const state = requested(p.data.toolCall);
       const calls = callsOf(state.call, cwd);
       const once = p.data.options.find((option) => option.kind === 'allow_once');
       if (state.finished || ended(state.call) || calls.length === 0 || once === undefined) return { outcome: { outcome: 'cancelled' } };
       const no = await decide(state, signal);
       if (no !== null) {
         finish(state, no, { failed: true });
-        return { outcome: { outcome: 'cancelled' } };
+        // This one call is refused, and the answer goes on: `cancelled` says the person stopped the whole turn.
+        return refusedBy(p.data.options);
       }
       return { outcome: { outcome: 'selected', optionId: once.optionId } };
     },
@@ -116,7 +141,7 @@ export const acpOwn = (own: OwnDoor | undefined, cwd: string): AcpOwn => {
       if (!p.success) return;
       const state = remember(p.data);
       start(state);
-      if (ended(state.call)) finish(state, state.call.rawOutput ?? state.call.content ?? '', { failed: state.call.status === 'failed' });
+      if (ended(state.call)) finish(state, outputOf(state.call), { failed: state.call.status === 'failed' });
     },
     close: () => {
       for (const state of tracked.values()) finish(state, 'ACP turn ended before the tool completed', { failed: true });

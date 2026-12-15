@@ -16,6 +16,7 @@ import { nativeCatalog, nativeSession } from './native-session.js';
 import { access, readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
+import { answers } from './answers.js';
 import { acpInstallation, acpProvider } from './acp.js';
 import * as bins from './cli-bins.js';
 import type { ChatRequest, StreamEvent } from './types.js';
@@ -212,7 +213,7 @@ describe('installed ACP chat', () => {
     expect(lookup).toHaveBeenCalledTimes(3);
   });
 
-  it.each([['cursor', '/installed/agent', ['acp']], ['copilot', '/installed/copilot', ['--acp']]])('streams %s before prompt completion, hands only the private file to MCP and cleans up', async (front, bin, args) => {
+  it.each([['cursor', '/installed/agent', ['acp']], ['copilot', '/installed/copilot', ['--acp', '--excluded-tools=bash']]])('streams %s before prompt completion, hands only the private file to MCP and cleans up', async (front, bin, args) => {
     const cli = acpProcess();
     let owner = OWNER;
     const row = candidates(auth({}), { ...ctx, cwd: process.cwd(), prefix: 'front instructions', acpBin: (id) => id === front ? bin : null, toolOwner: () => owner })[0];
@@ -341,12 +342,49 @@ describe('installed ACP chat', () => {
     expect(permit).toHaveBeenCalledExactlyOnceWith({ kind: 'shell', command: 'pwd' }, expect.any(AbortSignal), 'native1');
     forbid.mockReturnValue('never allowed');
     expect((await cli.request('forbidden', 'session/request_permission', params)).result).toEqual({ outcome: { outcome: 'cancelled' } });
+    expect((await cli.request('refused', 'session/request_permission', { ...params, toolCall: { ...params.toolCall, toolCallId: 'native2' }, options: [...params.options, { kind: 'reject_once', optionId: 'not-this' }] })).result).toEqual({ outcome: { outcome: 'selected', optionId: 'not-this' } });
     expect(permit).toHaveBeenCalledTimes(1);
     expect((await cli.request('fs', 'fs/read_text_file', { sessionId: 's1', path: '/private' })).error).toEqual({ code: -32601, message: 'Use Briefy tools for this operation' });
     expect(cli.calls[0]?.params?.['clientCapabilities']).toEqual({});
     cli.send({ jsonrpc: '2.0', id: asked.id, result: { stopReason: 'end_turn' } });
     expect((await result).at(-1)).toMatchObject({ type: 'done' });
     await provider.close();
+  });
+
+  it('leaves Briefy’s own tools to Briefy’s dispatcher: no second card and no second row', async () => {
+    const cli = acpProcess(), permit = vi.fn(() => Promise.resolve('asked')), forbid = vi.fn<(tool: string) => string | null>(() => null), seen = vi.fn(), said = vi.fn();
+    const provider = acpProvider({ ...acpOptions(), own: { permit, forbid, seen, said } });
+    const result = collectAcp(provider.stream(acpRequest())), prompt = await cli.prompts;
+    const allowed = async (toolCallId: string, title: string, kind: string, asked = 'other'): Promise<unknown> => {
+      const toolCall = { toolCallId, title, kind, rawInput: { command: 'pwd' } };
+      cli.send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'tool_call', ...toolCall, status: 'pending' } } });
+      return (await cli.request(toolCallId, 'session/request_permission', { sessionId: 's1', toolCall: { ...toolCall, title: title.replace('briefy-', ''), kind: asked }, options: [{ kind: 'allow_once', optionId: 'once' }] })).result;
+    };
+    const yes = { outcome: { outcome: 'selected', optionId: 'once' } }, no = { outcome: { outcome: 'cancelled' } };
+    expect([await allowed('a', 'briefy-shell', 'execute'), await allowed('b', 'briefy: git', 'other')]).toEqual([yes, yes]);
+    expect([permit.mock.calls.length, seen.mock.calls.length, said.mock.calls.length]).toEqual([0, 0, 0]);
+    // The person's own rules bind them by their bare names, and a call they refuse is shown here.
+    expect(forbid.mock.calls.map(([tool]) => tool)).toEqual(['shell', 'git']);
+    forbid.mockReturnValueOnce('never read .env');
+    expect(await allowed('e', 'briefy-shell', 'execute')).toEqual(no);
+    expect(said).toHaveBeenCalledExactlyOnceWith('e', 'never read .env', true);
+    expect([permit.mock.calls.length, seen.mock.calls.length]).toEqual([0, 1]);
+    // Another server's tool, and a command that only bears the name, are asked of as before.
+    expect([await allowed('c', 'other-git', 'other'), await allowed('d', 'briefy-git', 'execute', 'execute')]).toEqual([no, no]);
+    expect(permit).toHaveBeenCalledTimes(2);
+    cli.send({ jsonrpc: '2.0', id: prompt.id, result: { stopReason: 'end_turn' } });
+    expect((await result).at(-1)?.type).toBe('done');
+    await provider.close();
+  });
+
+  it('answers a pick’s check with no turn behind it, and hands that process none of Briefy’s tools', async () => {
+    const cli = acpProcess();
+    const c = candidates(auth({}), { ...ctx, cwd: process.cwd(), acpBin: (id) => id === 'copilot' ? '/installed/copilot' : null }).find((x) => x.id === 'acp:copilot');
+    if (c === undefined) throw new Error('no copilot row');
+    const checked = answers(c), prompt = await cli.prompts;
+    cli.send({ jsonrpc: '2.0', id: prompt.id, result: { stopReason: 'end_turn' } });
+    expect((await checked).ok).toBe(true);
+    expect(cli.calls.find((m) => m.method === 'session/new')?.params?.['mcpServers']).toEqual([]);
   });
 
   it('maps ACP kinds to existing call classes and refuses file operations whose paths are unknown', async () => {

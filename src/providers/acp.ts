@@ -13,10 +13,11 @@ import { onPathAsync } from './cli-bins.js';
 import type { Candidate, CandidateContext } from './index.js';
 import { EMPTY_USAGE, fixedToolsRefusal, lastUserContent, lastUserImages, type ChatMessage, type ChatRequest, type CliTurnOptions, type Image, type OwnDoor, type Provider, type StreamEvent } from './types.js';
 
-/** Later ACP fronts add data here, never another provider. Commands verified against installed help, 2026-10-25. */
+/** Later ACP fronts add data here, never another provider. Commands verified against installed help, 2026-10-25.
+ *  Copilot's own shell is left out: a call of it goes to Briefy's, and Copilot ends its whole answer on any refusal (2026-12-15). */
 const FRONTS = [
   { id: 'cursor', name: 'Cursor', command: 'agent', args: ['acp'] },
-  { id: 'copilot', name: 'Copilot', command: 'copilot', args: ['--acp'] },
+  { id: 'copilot', name: 'Copilot', command: 'copilot', args: ['--acp', '--excluded-tools=bash'] },
 ] as const;
 export type AcpInstallation = {
   readonly binary: (front: string) => string | null;
@@ -42,10 +43,12 @@ export const acpCandidates = (ctx: CandidateContext): Candidate[] => FRONTS.flat
     id: `acp:${f.id}`, model: 'default', mark: '◇', short: `${f.name} · installed CLI`,
     effort: 'none', cacheMinTokens: null, quota: 'plan', priced: false, sealed: null,
     open: () => acpProvider({ ...ctx, bin, args: f.args }),
+    proof: () => acpProvider({ bin, args: f.args, cwd: ctx.cwd, prefix: '', alone: true }),
   }];
 });
 
-type Options = CliTurnOptions & { readonly bin: string; readonly args: readonly string[]; readonly cwd: string; readonly prefix: string; readonly own?: OwnDoor };
+/** `alone`: asked with no tools of Briefy's and no turn behind it, as a pick's one-word check is (`answers.ts`). */
+type Options = CliTurnOptions & { readonly alone?: true; readonly bin: string; readonly args: readonly string[]; readonly cwd: string; readonly prefix: string; readonly own?: OwnDoor };
 const object = z.record(z.string(), z.unknown());
 const message = z.object({ jsonrpc: z.literal('2.0'), id: z.union([z.number(), z.string()]).optional(), method: z.string().optional(), params: object.optional(), result: object.optional(), error: z.object({ message: z.string() }).optional() });
 const update = z.object({ sessionId: z.string(), update: object });
@@ -134,7 +137,7 @@ const connect = (child: ChildProcessWithoutNullStreams, hear: (method: string, p
 
 const refusal = (o: Options, req: ChatRequest, owner: string | undefined): string | null => {
   if (!isAbsolute(o.cwd) || !isAbsolute(o.bin)) return 'ACP needs an absolute folder and installed executable';
-  if (owner === undefined || owner.trim().length < OWNER_CHARS) return 'ACP needs this turn’s tool-owner capability';
+  if (o.alone !== true && (owner === undefined || owner.trim().length < OWNER_CHARS)) return 'ACP needs this turn’s tool-owner capability';
   if (req.prefix !== o.prefix) return 'ACP prefix differs from the front';
   if (req.model !== 'default') return 'ACP uses the installed CLI’s default model';
   if (lastUserContent(req.messages).trim() === '' && lastUserImages(req.messages).length === 0) return 'ACP needs a user message';
@@ -142,7 +145,7 @@ const refusal = (o: Options, req: ChatRequest, owner: string | undefined): strin
 };
 const OWNER_CHARS = 32;
 // The front supplies its effort dial even for an unknown CLI model. Carry it as guidance; the CLI owns model settings.
-const prompt = (req: ChatRequest, messages: readonly unknown[] = req.messages): string => `${req.prefix}\n\nUse the briefy MCP tools for Briefy tasks, board, commands and browser. They enforce this turn’s permissions.${req.effort === 'none' ? '' : ` Effort preference: ${req.effort}.`} Conversation (role and content, in order):\n${JSON.stringify(messages)}`;
+const prompt = (req: ChatRequest, messages: readonly unknown[] = req.messages): string => `${req.prefix}\n\nUse the briefy MCP tools for Briefy tasks, board and browser, and its shell tool for every command: your own shell is not run here. They enforce this turn’s permissions.${req.effort === 'none' ? '' : ` Effort preference: ${req.effort}.`} Conversation (role and content, in order):\n${JSON.stringify(messages)}`;
 
 /** The pictures of every user message, in conversation order, each named in the replayed text by its place
  *  (`image 1`, …) and sent once as the agent's own image block: never base64 inside the JSON text. */
@@ -219,7 +222,7 @@ export const acpProvider = (o: Options): Provider => {
       agree(await wire.call('initialize', { protocolVersion: VERSION, clientInfo: { name: 'briefy', version: '0.1.0' }, clientCapabilities: {} }), prompted);
       // The bridge's launch is every bridge's (`core/runtime.ts turnBridge`): it names the home with the owner file.
       const launch = turnBridge(file);
-      const made = await wire.call('session/new', { cwd: o.cwd, mcpServers: [{ name: 'briefy', command: launch.command, args: launch.args, env: Object.entries(launch.env).map(([name, value]) => ({ name, value })) }] });
+      const made = await wire.call('session/new', { cwd: o.cwd, mcpServers: o.alone === true ? [] : [{ name: 'briefy', command: launch.command, args: launch.args, env: Object.entries(launch.env).map(([name, value]) => ({ name, value })) }] });
       session = z.string().min(1).parse(made['sessionId']);
       const running = wire.call('session/prompt', { sessionId: session, prompt: prompted });
       void running.then((result) => {

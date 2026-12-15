@@ -238,8 +238,7 @@ const keepCut = (t: TurnOptions, at: Cut, why: string): void => {
 
 /** A turn that ended on an error, said on the bus. One the person stopped says so: the vendor's "The operation
  *  was aborted." read as a failure (2026-09-23). */
-const failed = (t: TurnOptions, e: { readonly error: string; readonly fault?: Fault | undefined }, so: SoFar, at: Cut): Result<TurnResult, string> => {
-  const { error, fault } = e;
+const failed = (t: TurnOptions, { error, fault }: { readonly error: string; readonly fault?: Fault | undefined }, so: SoFar, at: Cut): Result<TurnResult, string> => {
   // A stop with a reason of its own says it; Esc's has none, and is the owner's. A line gone on elsewhere (a folder
   // born mid-turn, `repos.ts`) is `moved`: not a failure, and not drawn as one.
   const reason: unknown = t.signal?.aborted === true ? t.signal.reason : undefined;
@@ -349,12 +348,12 @@ const another = (t: TurnOptions, r: Round, messages: readonly ChatMessage[]): Ch
   return r.text.trim() === '' && t.kind === 'chat' && !messages.slice(t.history.length).includes(NO_WORDS) ? [...messages, NO_WORDS] : null;
 };
 
+/** Why the turn ends at this round, or null. A key's stream stopped before its first word just ends, with no error of its own. */
+const brokeOff = (t: TurnOptions, r: Round): string | null => r.error ?? (t.signal?.aborted === true && r.calls.length === 0 && r.text.trim() === '' ? STOPPED : null);
 const turnOf = async (t: TurnOptions, ran: readonly string[], open: () => readonly string[], checked: () => Receipt): Promise<Result<TurnResult, string>> => {
   const started = performance.now();
   let ttftMs: number | null = null;
-  const onFirstToken = (): void => {
-    ttftMs ??= performance.now() - started;
-  };
+  const onFirstToken = (): void => { ttftMs ??= performance.now() - started; };
   t.bus.emit(startedOf(t));
   const asked = t.history.length;
   let messages: ChatMessage[] = [...t.history, lineOf(t)];
@@ -373,7 +372,8 @@ const turnOf = async (t: TurnOptions, ran: readonly string[], open: () => readon
     asks = plus(asks, r.requests);
     finish = r.finish;
     reading = r.reading ?? reading;
-    if (r.error !== null) return failed(t, { error: r.error, fault: r.fault }, soFar(ran, open(), started, [r.text, ...messages.slice(asked).map((m) => (m.role === 'assistant' ? m.content : ''))]), { messages, taken, asked, text: r.text });
+    const broke = brokeOff(t, r);
+    if (broke !== null) return failed(t, { error: broke, fault: r.fault }, soFar(ran, open(), started, [r.text, ...messages.slice(asked).map((m) => (m.role === 'assistant' ? m.content : ''))]), { messages, taken, asked, text: r.text });
     taken = messages;
     if (endsOn(t, r)) {
       const next = another(t, r, messages);
