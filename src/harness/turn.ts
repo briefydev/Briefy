@@ -1,5 +1,6 @@
 // One turn on the hot path (§3): stream first, dispatch tools between rounds, emit every step, never block the first token.
 import { toolText } from '../core/tool-text.js';
+import { picturesOpened } from '../providers/picture.js';
 import type { RequestIdentity } from '../memory/invocation-usage.js';
 import { z } from 'zod';
 import { FRONT, LATENCY } from '../core/budgets.js';
@@ -191,13 +192,11 @@ const runRound = async (t: TurnOptions, messages: readonly ChatMessage[], round:
 /** The round's error as the turn says it, with its maker's fault only while the words are still the maker's. */
 const roundError = (error: string | null, fault: Fault | undefined, say: (error: string) => string): Pick<Round, 'error' | 'fault'> => { const said = error === null ? null : say(error); return said === error ? { error, fault } : { error: said }; };
 
-const toolResults = async (t: TurnOptions, calls: readonly ToolCall[]): Promise<ChatMessage[]> =>
-  Promise.all(
-    calls.map(async (call) => {
-      const r = await t.dispatcher.call(call.id, call.name, call.input, t.parentRequest);
-      return { role: 'tool' as const, callId: call.id, name: call.name, output: r.ok ? toolText(r.value) : r.error, isError: !r.ok };
-    }),
-  );
+const toolResults = async (t: TurnOptions, calls: readonly ToolCall[]): Promise<ChatMessage[]> => {
+  const answers = await Promise.all(calls.map(async (call) => ({ call, r: await t.dispatcher.call(call.id, call.name, call.input, t.parentRequest) })));
+  const said = answers.map(({ call, r }): ChatMessage => ({ role: 'tool', callId: call.id, name: call.name, output: r.ok ? toolText(r.value) : r.error, isError: !r.ok }));
+  return [...said, ...(await picturesOpened(answers.map(({ r }) => (r.ok ? r.value : null))))];
+};
 
 /** The line as the model is sent it: the state in front of it where there is one, and its pictures. */
 const lineOf = (t: TurnOptions): ChatMessage => ({ role: 'user', content: t.content ?? t.input, ...(t.images === undefined || t.images.length === 0 ? {} : { images: t.images }) });

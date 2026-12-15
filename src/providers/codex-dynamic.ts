@@ -3,6 +3,8 @@ import { z } from 'zod';
 import type { Answerer } from './codex-app.js';
 import type { Dispatch, ManagedTool } from './types.js';
 import { untrusted } from './codex-sealed.js';
+import { picturesOpened } from './picture.js';
+import { toolText } from '../core/tool-text.js';
 
 const call = z.object({ tool: z.string(), arguments: z.unknown() });
 
@@ -19,5 +21,6 @@ export const codexDynamicAnswer = (tools: readonly ManagedTool[], dispatch: Disp
   const input = z.object(tool.shape).safeParse(parsed.data.arguments);
   if (!input.success) return { success: false, contentItems: [{ type: 'inputText', text: `Invalid ${tool.name} arguments: ${input.error.message}` }] };
   const answered = await dispatch(tool.name, input.data);
-  return { success: answered.ok, contentItems: [{ type: 'inputText', text: answered.ok ? JSON.stringify(answered.value) : answered.error }] };
+  const images = (await picturesOpened([answered.ok ? answered.value : null])).flatMap((m) => ('images' in m ? m.images ?? [] : []));
+  return { success: answered.ok, contentItems: [{ type: 'inputText', text: answered.ok ? toolText(answered.value) : answered.error }, ...images.map((i) => ({ type: 'inputImage', imageUrl: `data:${i.mediaType};base64,${i.data}` }))] };
 };

@@ -1,9 +1,10 @@
-import { readFile } from 'node:fs/promises';
+import { access, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { resolve } from 'node:path';
 import { fromHome } from '../core/repo.js';
 import { z } from 'zod';
-import { err } from '../core/result.js';
+import { err, type Result } from '../core/result.js';
+import { isPicture } from '../providers/picture.js';
 import { defineTool, toolOk } from './types.js';
 
 /** A read is as long as the vendor's own read tool lets one be (2,000 lines), and **whole lines only**, at most
@@ -50,15 +51,16 @@ const numbered = (lines: readonly string[], from: number): readonly string[] => 
  *  accept a boundary here that agent doesn't have). */
 export const readFileTool = defineTool({
   name: 'read_file',
-  description: 'Read a text file by path — inside the repo, or anywhere else on this machine (e.g. where a dropped screenshot or log file actually lives). Up to 2,000 whole lines a call; when there is more, `next` is the line to read from. Binary files (images, PDFs, ...) are refused with a plain reason, never returned as garbled text.',
+  description: 'Read a file by path — inside the repo, or anywhere else on this machine (e.g. where a dropped screenshot or log file actually lives). Up to 2,000 whole lines a call; when there is more, `next` is the line to read from. A PNG or JPEG is shown to you. Other binary files (PDFs, ...) are refused with a plain reason.',
   schema: z.object({ path: z.string().min(1), from_line: z.number().int().positive().default(1) }),
   permission: 'read',
   cost: 'io',
-  handler: async (input, ctx) => {
+  handler: async (input, ctx): Promise<Result<Readonly<Record<string, unknown>>, string>> => {
     // A dropped file is mentioned `~/…` (`ui/drop.ts`): home's own, not a folder named `~` here.
     const full = resolve(ctx.cwd, fromHome(input.path, homedir()));
+    if (isPicture(full)) { await access(full); return toolOk({ path: input.path, picture: full }); }
     const raw = await readFile(full);
-    if (looksBinary(raw)) return err(`${input.path} is a binary file (image, PDF, or similar) — this tool reads text, and cannot describe binary content`);
+    if (looksBinary(raw)) return err(`${input.path} is a binary file (PDF or similar) — this tool reads text, and cannot describe binary content`);
     const lines = linesOf(raw.toString('utf8'));
     const shown = numbered(lines, input.from_line);
     const to = input.from_line + shown.length - 1;

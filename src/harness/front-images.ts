@@ -6,19 +6,15 @@
 // PNG"), and a codex front never read one at all. Here a mention is taken the way the drop wrote it, spaces and
 // all: the shortest run after the `@` that ends in an image's extension and is a file. The model reads
 // `[image: <name>]` where the mention stood, so nothing tries to open the path a second time.
-import { spawnSync } from 'node:child_process';
-import { readFile, stat } from 'node:fs/promises';
+import { stat } from 'node:fs/promises';
 import { basename, isAbsolute, join } from 'node:path';
-import { homedir, tmpdir } from 'node:os';
+import { homedir } from 'node:os';
 import { fromHome } from '../core/repo.js';
 import type { Image } from '../providers/types.js';
+import { pictureAt } from '../providers/picture.js';
 
 /** An image's extension, at the end of a run of the line — before a space or the line's end. */
 const ENDS_IMAGE = /\.(png|jpe?g)(?=\s|$)/giu;
-/** Past this a picture is made smaller before it is sent: the vendors refuse one of five megabytes. */
-const MAX_BYTES = 4_500_000;
-/** The longest side a picture made smaller keeps: a screen's words still read at it. */
-const MAX_SIDE = 2000;
 /** At most this many pictures ride one line. */
 const MAX_IMAGES = 4;
 /** At most this many lookups for one line: a mention read, and each run of it looked up on disk. A dropped picture
@@ -34,27 +30,12 @@ const lookups = (n: number): (() => boolean) => {
 
 export type Pictured = { readonly text: string; readonly images: readonly Image[] };
 
-const mediaOf = (path: string): Image['mediaType'] => (/\.png$/iu.test(path) ? 'image/png' : 'image/jpeg');
-
 const isFile = async (path: string): Promise<boolean> => {
   try {
     return (await stat(path)).isFile();
   } catch {
     return false;
   }
-};
-
-/** The picture's bytes as a vendor takes them: as they are, or — too big — a JPEG made smaller by macOS's own
- *  `sips`; null where it is too big and cannot be made smaller here. */
-const bytesOf = async (path: string): Promise<Image | null> => {
-  const bytes = await readFile(path);
-  if (bytes.length <= MAX_BYTES) return { mediaType: mediaOf(path), data: bytes.toString('base64') };
-  if (process.platform !== 'darwin') return null;
-  const out = join(tmpdir(), `briefy-${String(process.pid)}-${basename(path)}.jpg`);
-  const made = spawnSync('sips', ['-s', 'format', 'jpeg', '-Z', String(MAX_SIDE), path, '--out', out], { encoding: 'utf8' });
-  if (made.status !== 0) return null;
-  const small = await readFile(out);
-  return small.length <= MAX_BYTES ? { mediaType: 'image/jpeg', data: small.toString('base64') } : null;
 };
 
 /** The file a mention at `at` names, spaces and all: the shortest run after the `@` ending in an image's
@@ -84,7 +65,7 @@ export const pictured = async (line: string, cwd: string): Promise<Pictured> => 
   for (let at = line.indexOf('@'); at !== -1 && images.length < MAX_IMAGES; at = line.indexOf('@', from)) {
     const startsWord = at === 0 || /\s/u.test(line[at - 1] ?? '');
     const found = startsWord ? await mentioned(line, at, cwd, spend) : null;
-    const image = found === null ? null : await bytesOf(found.path).catch(() => null);
+    const image = found === null ? null : await pictureAt(found.path).catch(() => null);
     if (found === null || image === null) {
       text += line.slice(from, at + 1);
       from = at + 1;
