@@ -1,7 +1,7 @@
+import { describe, expect, it, vi } from 'vitest';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
 import type { EventBus, Stamped } from '../core/events.js';
 import { EMPTY_USAGE, type ChatMessage, type ChatRequest, type Provider, type ReplayBlock, type StreamEvent, type Usage } from '../providers/types.js';
 import { toolCtx } from '../tools/fixture.js';
@@ -437,7 +437,7 @@ describe('a line said while the answer works, and an answer with no words (2026-
     const picture = join(await mkdtemp(join(tmpdir(), 'briefy-turn-')), 'a.png'), kept: (readonly ChatMessage[])[] = [];
     await writeFile(picture, Buffer.from('89504e470d0a1a0a', 'hex'));
     const calls: Dispatcher = { dispatched: () => true, call: () => Promise.resolve(ok({ picture })) };
-    const opening = rounds([recalling(0)], []);
+    const opening = rounds([recalling(0), recalling(0)], []);
     let round = 0;
     const provider: Provider = { ...opening, async *stream(req) {
       round += 1;
@@ -447,6 +447,13 @@ describe('a line said while the answer works, and an answer with no words (2026-
     } };
     await asked(provider, undefined, calls, { cut: (messages) => { kept.push(messages); } });
     expect(JSON.stringify(kept)).not.toContain('"images"');
+    // Stopped before its vendor took the picture: the call stays with its answer, and the picture goes there too.
+    const esc = new AbortController();
+    const halted: Dispatcher = { dispatched: () => true, call: () => { esc.abort(); return Promise.resolve(ok({ picture })); } };
+    round = 0;
+    await asked(provider, undefined, halted, { signal: esc.signal, cut: (messages) => { kept.push(messages); } });
+    expect(kept.at(-1)?.map((m) => m.role)).toContain('tool');
+    expect(JSON.stringify(kept.at(-1))).not.toContain('"images"');
   });
 
   it('takes no line once it is being stopped, and keeps one it took before its vendor failed', async () => {

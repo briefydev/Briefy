@@ -228,10 +228,11 @@ type Cut = { readonly messages: readonly ChatMessage[]; readonly taken: readonly
 /** **A turn cut short is still part of the conversation** (the owner, 2026-12-13: a stopped answer "starts from the
  *  beginning"): its line, its calls and what they found stay for the next line, then how it ended. After an error only
  *  what the vendor had taken stays, so a message it refuses is not sent again with every line after it — and the lines
- *  said to the turn since, which its person sees as said, never a picture a call opened, which may be what it refused. */
+ *  said to the turn since, which its person sees as said. A picture a call opened that it never took goes either way: it may refuse it. */
 const keepCut = (t: TurnOptions, at: Cut, why: string): void => {
-  const since = at.messages.slice(Math.max(at.taken.length, at.asked + 1)).filter((m) => m.role === 'user' && m.images === undefined);
-  const sent = t.signal?.aborted === true ? at.messages : [...at.taken, ...since];
+  const from = Math.max(at.taken.length, at.asked + 1);
+  const since = at.messages.slice(from).filter((m) => m.role !== 'user' || m.images === undefined);
+  const sent = t.signal?.aborted === true ? [...at.messages.slice(0, from), ...since] : [...at.taken, ...since.filter((m) => m.role === 'user')];
   if (sent.length > at.asked) t.cut?.(asKept(t, [...sent, { role: 'assistant', content: `${at.text}\n\n(${why})`.trim(), toolCalls: [] }], at.asked));
 };
 

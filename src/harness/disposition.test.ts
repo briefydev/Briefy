@@ -398,13 +398,12 @@ describe('what a restart picks up again', () => {
     try {
       bus.emit({ type: 'task.verified', taskId: id, passed, checks: [{ name: 'test', ok: passed, evidence: passed ? 'passed' : 'failed', rule: '' }] });
       bus.emit({ type: 'task.reviewed', taskId: id, reviewTaskId: '', adapter, blockers: 0, blocking: 0, fixTaskId: '', findings: [] });
-      await vi.waitFor(() => { expect(prepare).toHaveBeenCalledWith(goal.value); });
-      expect(merge).not.toHaveBeenCalled();
+      const heldForGoal = async (): Promise<void> => { await vi.waitFor(() => { expect(prepare).toHaveBeenCalledWith(goal.value); }); expect(merge).not.toHaveBeenCalled(); };
+      await heldForGoal();
       prepare.mockClear();
       disposition.stop();
       disposition = boot();
-      await vi.waitFor(() => { expect(prepare).toHaveBeenCalledWith(goal.value); });
-      expect(merge).not.toHaveBeenCalled();
+      await heldForGoal();
       // A goal's part holds nothing up, and is not said to (2026-12-15: "not taken" beside work that landed a second later).
       const alerts = store.recent(['task.alert'], 50);
       expect((alerts.ok ? alerts.value : []).filter((e) => e.type === 'task.alert' && e.taskId === id && e.detail.includes('which merges as one'))).toHaveLength(0);

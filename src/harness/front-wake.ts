@@ -85,9 +85,8 @@ const doneLine = (e: Of<'task.done'>, gates: Gates, goalOf: GoalOf): string | nu
  *  agent had "nothing built" over 287 lines it wrote). No resume is offered to a task handed on near its cap (its rest is
  *  a fresh task, `spend.ts overBudget`), nor one the door refuses (fourth walk, 2026-11-29): the step the door names. */
 const failedLine = (e: Of<'task.failed'>, liftOf: LiftOf): string | null => {
-  if (e.message.startsWith(STOPPED_BY_BRIEFY)) return null;
   const by = stoppedBy(e.message);
-  if (by !== null) return `task #${e.taskId} stopped ${head(by)}`;
+  if (by !== null) return e.message.startsWith(STOPPED_BY_BRIEFY) ? null : `task #${e.taskId} stopped ${head(by)}`;
   const message = e.message.replace(`; ${STARTUP_HOLD}`, '');
   const hold = message === e.message ? '' : `${STARTUP_HOLD}; `;
   return `task #${e.taskId} failed — ${wholeWhy(`${hold}${message}`, e.taskId)}${nextAfter(e, liftOf)}`;

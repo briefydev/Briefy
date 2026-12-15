@@ -1,7 +1,7 @@
 // A picture file as a model is shown it: one dropped on the line (`harness/front-images.ts`), and one the chat opens itself.
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -15,23 +15,23 @@ const MAX_BYTES = 4_500_000;
 /** The longest side a picture made smaller keeps: a screen's words still read at it. */
 const MAX_SIDE = 2000;
 
-/** How a PNG and a JPEG begin. */
-const STARTS = [Buffer.from('89504e47', 'hex'), Buffer.from('ffd8ff', 'hex')];
-
-const mediaOf = (path: string): Image['mediaType'] => (/\.png$/iu.test(path) ? 'image/png' : 'image/jpeg');
+/** How a PNG and a JPEG begin: the type sent is the bytes' own, since a vendor refuses one its name got wrong. */
+const STARTS = [{ type: 'image/png', start: Buffer.from('89504e47', 'hex') }, { type: 'image/jpeg', start: Buffer.from('ffd8ff', 'hex') }] as const;
 
 /** The picture's bytes as a vendor takes them: as they are, or — too big — a JPEG made smaller by macOS's own
  *  `sips`; null where it is too big and cannot be made smaller here, or is no picture whatever its name (a Git LFS
  *  pointer, an empty file): a vendor refuses the whole request over one. */
 export const pictureAt = async (path: string): Promise<Image | null> => {
   const bytes = await readFile(path);
-  if (!STARTS.some((start) => bytes.subarray(0, start.length).equals(start))) return null;
-  if (bytes.length <= MAX_BYTES) return { mediaType: mediaOf(path), data: bytes.toString('base64') };
+  const kind = STARTS.find(({ start }) => bytes.subarray(0, start.length).equals(start));
+  if (kind === undefined) return null;
+  if (bytes.length <= MAX_BYTES) return { mediaType: kind.type, data: bytes.toString('base64') };
   if (process.platform !== 'darwin') return null;
   const out = join(tmpdir(), `briefy-${randomUUID()}.jpg`);
   const made = await tryCatch(() => promisify(execFile)('sips', ['-s', 'format', 'jpeg', '-Z', String(MAX_SIDE), path, '--out', out]));
   if (!made.ok) return null;
   const small = await readFile(out);
+  await rm(out, { force: true });
   return small.length <= MAX_BYTES ? { mediaType: 'image/jpeg', data: small.toString('base64') } : null;
 };
 
@@ -42,10 +42,10 @@ export const isPicture = (path: string): boolean => /\.(?:png|jpe?g)$/iu.test(pa
 const opened = z.object({ picture: z.string() });
 
 const picturesIn = (messages: readonly ChatMessage[]): readonly Image[] => messages.flatMap((m) => (m.role === 'user' ? m.images ?? [] : []));
-/** Whether a thread holds the most pictures one request may, by count or by weight. */
+/** Whether a thread has no room left for the pictures one more line may bring, by count or by weight. */
 export const picturesFull = (messages: readonly ChatMessage[]): boolean => {
   const held = picturesIn(messages);
-  return held.length >= FRONT.picturesMost || held.reduce((n, i) => n + i.data.length, 0) >= FRONT.threadPictures;
+  return held.length > FRONT.picturesMost - FRONT.picturesLine || held.reduce((n, i) => n + i.data.length, 0) >= FRONT.threadPictures;
 };
 
 /** **The pictures these answers opened**, shown as an agent's own reader shows them (2026-12-15): the chat on a key was told

@@ -78,7 +78,12 @@ describe('read_file', () => {
     // Twenty in one conversation, and what only bears the name is not sent.
     const twenty = [{ role: 'user' as const, content: '', images: Array.from({ length: 20 }, () => ({ mediaType: 'image/png' as const, data: '' })) }];
     expect(await picturesOpened([{ picture: png }], twenty)).toEqual([{ role: 'user', content: `[${png} is not shown: 20 pictures at most in one conversation]` }]);
-    expect([picturesFull(twenty), picturesFull([])]).toEqual([true, false]);
+    // A line may bring four more: past sixteen there is no room for them.
+    const holding = (n: number) => picturesFull([{ role: 'user', content: '', images: twenty.flatMap((m) => m.images.slice(0, n)) }]);
+    expect([holding(17), holding(16)]).toEqual([true, false]);
+    // A JPEG that bears a PNG's name is sent as what it is.
+    await writeFile(png, Buffer.from('ffd8ffe0', 'hex'));
+    expect(await picturesOpened([{ picture: png }])).toMatchObject([{ images: [{ mediaType: 'image/jpeg' }] }]);
     await writeFile(png, 'version https://git-lfs.github.com/spec/v1');
     expect(await picturesOpened([{ picture: png }])).toEqual([{ role: 'user', content: `[${png} could not be read as a picture]` }]);
     await writeFile(png, bytes);

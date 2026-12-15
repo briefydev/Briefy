@@ -18,6 +18,7 @@ export const FRONT = {
   threadShare: 0.6,
   threadMost: 250_000, // under the size where a vendor's long-context price starts
   picturesMost: 20, // pictures in one thread: past it a vendor refuses any whose side is over 2,000 pixels, the earlier ones too
+  picturesLine: 4, // pictures one typed line carries
   threadPictures: 7_000_000, // characters of pictures a thread keeps: one more line of four stays under an API's 32 MB a request
   recapTurns: 6, // of the conversation carried into the restarted thread, newest, each whole
   // What a restarted thread is handed, at most: the whole open ledger first, then the newest turns whole, newest first

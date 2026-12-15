@@ -9,14 +9,13 @@
 import { stat } from 'node:fs/promises';
 import { basename, isAbsolute, join } from 'node:path';
 import { homedir } from 'node:os';
+import { FRONT } from '../core/budgets.js';
 import { fromHome } from '../core/repo.js';
 import type { Image } from '../providers/types.js';
 import { pictureAt } from '../providers/picture.js';
 
 /** An image's extension, at the end of a run of the line — before a space or the line's end. */
 const ENDS_IMAGE = /\.(png|jpe?g)(?=\s|$)/giu;
-/** At most this many pictures ride one line. */
-const MAX_IMAGES = 4;
 /** At most this many lookups for one line: a mention read, and each run of it looked up on disk. A dropped picture
  *  takes two. A line of hundreds of `@…png` is a paste, not pictures: looked up whole, it cost the square of its
  *  mentions, and its turn never reached the model (2026-10-01). */
@@ -62,7 +61,7 @@ export const pictured = async (line: string, cwd: string): Promise<Pictured> => 
   const spend = lookups(MAX_LOOKUPS);
   let text = '';
   let from = 0;
-  for (let at = line.indexOf('@'); at !== -1 && images.length < MAX_IMAGES; at = line.indexOf('@', from)) {
+  for (let at = line.indexOf('@'); at !== -1 && images.length < FRONT.picturesLine; at = line.indexOf('@', from)) {
     const startsWord = at === 0 || /\s/u.test(line[at - 1] ?? '');
     const found = startsWord ? await mentioned(line, at, cwd, spend) : null;
     const image = found === null ? null : await pictureAt(found.path).catch(() => null);
