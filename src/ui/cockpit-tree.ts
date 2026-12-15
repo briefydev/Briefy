@@ -405,8 +405,8 @@ export const resize = (c: Cockpit, dir: 'h' | 'j' | 'k' | 'l'): Cockpit => {
 
 /** `^A c`: a new tab, one empty pane — and the keys in the dock, as they open (`OPENS_ON`): the new pane holds
  *  nothing until a worker is put in it, and the composer is the dock's on every tab (P6). */
-export const newTab = (c: Cockpit, o: { readonly label?: string; readonly pending?: boolean } = {}): Cockpit => {
-  const tab = freshId(c, 't');
+export const newTab = (c: Cockpit, o: { readonly label?: string; readonly pending?: boolean; /** One no later tab takes, where an answer still comes for this one. */ readonly id?: string } = {}): Cockpit => {
+  const tab = o.id ?? freshId(c, 't');
   const pane = freshId(c, 'p');
   // The new tab opens on **an empty transcript**: `subject: null` is the supervisor, and its own `back: 0` is
   // the live end (§B10). A label rides on the tab; without one the strip labels it by its ordinal, which is

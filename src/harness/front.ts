@@ -345,7 +345,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
       fits: async (input) => keysIn(input).length === 0 && (await pictured(input, o.cwd)).images.length === 0,
       into: () => ({ provider: session.provider, live: inFlight !== null && turnKind === 'chat', inbox: session.inbox }),
       kept: (said) => { turnLine = `${turnLine}\n${said}`; },
-      gone: (said) => { turnLine = turnLine.replace(`\n${said}`, () => ''); },
+      gone: (said) => { const at = `${turnLine}\n`.lastIndexOf(`\n${said}\n`); if (at >= 0) turnLine = turnLine.slice(0, at) + turnLine.slice(at + 1 + said.length); },
     }),
     cancel: (why, only) => {
       // Esc reaches a `+` line too; a move (`/clear`, the folder grown into a repo) never stops the line that grew it.

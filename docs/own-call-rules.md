@@ -36,8 +36,6 @@ On a device screen with no named elements, the existing eye seam sends the platf
 
 The PR film's existing walk borrows a worker continuation and its permission channels. Its branch-side planner, validator and screenshot look return through that worker's browser tool; the base retains no model doors. The film keeps its typed result and recorder cleanup, and passes its existing deadline to the actual worker turn. A caller without the required session is refused before filming. The post-task dispatcher reclaims the completed task's checkout through the existing pool and reserves an existing fleet slot for both sides, returning both after the film.
 
-PR reviews use that same film dispatcher with their existing `pr-N` card identity. The browser registry binds the review's brief only while it holds its worker slot; release revokes the browser work, screenshot access and pending decisions, including when worker acquisition fails. No task row is filed for the film. The review caller keeps its existing review, attachment, posting and reply contracts.
-
 Browser work replies are decoded only for worker-owned do/check jobs. Reads keep their exact text, even when a page contains JSON shaped like a drive handoff. The existing file relay binds structured browser work replies to its request filename, including across the keeper callback; it adds no process or polling. A worker that holds no task can still answer, inspect or cancel an already-held continuation, while new direct acts stay refused.
 
 Plan workers and plan chat use the installed binary driver's existing process lifetime and their existing readers. Only the API-key route keeps its SDK query and options; installed chat requires the cached installation, without an SDK login probe.

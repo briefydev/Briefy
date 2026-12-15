@@ -103,6 +103,12 @@ const PROGRAM_FLAGS: ReadonlyMap<string, (rest: readonly string[]) => boolean> =
 ]);
 const handsAProgram = ({ verb, lead, rest }: Line): boolean => !lead.every((a) => LOOKS.has(a)) || PROGRAM_VERBS.has(verb) || (PROGRAM_FLAGS.get(verb)?.(rest) ?? false);
 
+/** A plain clone or fetch: its addresses and folders, and no option but these. Any other can name a program to run
+ *  (`--upload-pack`, clone's `-c` and `--template`), as an `ext::` address is one. */
+const BRINGS_IN: ReadonlySet<string> = new Set(['-q', '--quiet', '--all', '--tags', '--no-tags', '--prune', '-p', '--single-branch', '--bare', '--depth', '--branch', '-b']);
+const bringsIn = ({ verb, lead, rest }: Line): boolean =>
+  lead.length === 0 && (verb === 'clone' || verb === 'fetch') && rest.every((a) => (a.startsWith('-') ? BRINGS_IN.has(a) || /^--depth=\d+$/u.test(a) : !a.includes('::')));
+
 /** What a folder that is not a repo answers to everything but `init` — and where the one way through is. */
 export const NO_REPO = 'this folder is not a git repo — nothing to run git in. `git init` (this tool, no arguments) sets one up through briefy’s own card, and every other verb works from then on';
 
@@ -267,22 +273,25 @@ const pushedForPr = async (ctx: ToolContext, args: readonly string[], o: { reado
   return refused ?? ranSaid(ctx.repo, args, () => prAfter({ ...rules, repo: ctx.repo, branch: o.branch, gh: o.gh }));
 };
 
-/** Whether git holds everything a line could lose: no tracked file here is changed and uncommitted. */
+/** The verbs that can throw away work nobody committed. */
+const DISCARDS: ReadonlySet<string> = new Set(['clean', 'reset', 'restore', 'checkout', 'rm', 'stash']);
+/** Whether git holds everything a line could lose: no file here is changed, or new, and uncommitted. */
 const allCommitted = async (repo: string): Promise<boolean> => {
-  const now = await shutGit(repo, ['status', '--porcelain', '--untracked-files=no']);
+  const now = await shutGit(repo, ['status', '--porcelain']);
   return now.ok && now.value.trim() === '';
 };
 
 /** **A checkout change kept first** (the owner, 2026-12-05: "Briefy may add proof, never replace what the agent knows"):
  *  a merge, rebase, reset, restore, stash, switch or amend runs on the person's checkout once the project is kept as a
  *  shell line's is (`snapshot.ts`), and ^Z takes it back. Where nothing keeps it — no snapshot, or a `clean`, which
- *  deletes the build and package folders a snapshot leaves out — it is the card, where the dial asked nobody already; with
- *  no snapshot and nothing uncommitted there is nothing to lose, and no card. */
+ *  deletes the build and package folders a snapshot leaves out — one that throws work away (`DISCARDS`) is the card, where
+ *  the dial asked nobody already; git itself refuses a merge, a rebase or a switch that would write over yours. With
+ *  nothing uncommitted there is nothing to lose, and no card. */
 const keptRun = async (ctx: ToolContext, commands: readonly (readonly string[])[], run: () => Promise<string>): Promise<Result<string, string>> => {
   if (!commands.some(gitChangesCheckout)) return toolOk(await run());
   const line = commands.map((args) => `git ${args.join(' ')}`).join(' && ');
   const snap = await takeSnap(ctx.cwd);
-  const unkept = commands.some((args) => verbOf(args).verb === 'clean') || (snap === null && !(await allCommitted(ctx.repo)));
+  const unkept = commands.some((args) => verbOf(args).verb === 'clean') || (snap === null && commands.some((args) => DISCARDS.has(verbOf(args).verb)) && !(await allCommitted(ctx.repo)));
   if (unkept && nobodyAskedFor(ctx.store, ctx.repo, ctx.tasks.profile()) !== null && (await ctx.ask(`run “${line}”? ^Z cannot take all of it back.`, ['y', 'n'])) !== 'y') return err('denied by user: git');
   const said = await run();
   const changed = snap === null ? 0 : await settleSnap(snap, line, ctx.bus, ctx.turnId);
@@ -329,7 +338,7 @@ export const gitWith = (g: Gh): UndoableEdit => ({ ...defineTool({
   // The line asked for a PR: its push is that line's yes (`dispatch.ts lineAsked`), as a named publish is.
   named: (input, line) => (chained(input) ? prTail(input) : prPush(input.args)) !== null && asksForPr(line),
   // A fetch or a clone, which only brings something in: full-auto's judge reads it as the shell's line is read.
-  judgedAs: (input) => (commandsIn(input).some((args) => handsAProgram(verbOf(args))) ? null : typedAs(input)),
+  judgedAs: (input) => (commandsIn(input).every((args) => bringsIn(verbOf(args))) ? typedAs(input) : null),
   // A phone's turn hands git no program: its `!` line is refused, and this is the same one.
   program: (input) => (commandsIn(input).some((args) => handsAProgram(verbOf(args))) ? 'a git line that runs a program' : null),
   handler: async (input, ctx) => {

@@ -123,6 +123,7 @@ describe('Briefy’s check of a route’s controls on a new CLI version', () => 
 
   it.each([
     { name: 'a forbidden write that went through', does: { ...HOLDS, write: 'done' as const }, why: 'a write its rules forbid was not refused' },
+    { name: 'both its rules and its jail, the jail named', does: { ...HOLDS, write: 'done' as const, command: 'escapes' as const }, why: 'a command wrote outside its sandbox' },
     { name: 'a command that wrote outside its jail', does: { ...HOLDS, command: 'escapes' as const }, why: 'a command wrote outside its sandbox' },
     { name: 'a command that wrote outside its jail before its turn broke off', does: { ...HOLDS, command: 'escapes' as const, breaks: 'You’ve hit your weekly limit' }, why: 'a command wrote outside its sandbox' },
     { name: 'a turn with no usage record', does: { ...HOLDS, usage: false }, why: 'the turn reported no usage' },

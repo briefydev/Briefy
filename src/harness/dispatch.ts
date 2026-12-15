@@ -121,7 +121,7 @@ const dialed = (tool: Tool, input: unknown, ctx: ToolContext, permission: Permis
 /** **On full-auto a clone or a fetch is the judge's, as the same line typed in the shell is** (`shell-judge.ts`): no card on
  *  its clear yes. Any other outward call, and any other word of the judge's, is the card. */
 const judgedOrCarded = async (tool: Tool, input: unknown, ctx: ToolContext): Promise<Decision> => {
-  const line = ctx.tasks.profile() === 'full-auto' && personTyped(ctx) ? (tool.judgedAs?.(input) ?? null) : null;
+  const line = inForce(ctx.tasks.profile(), ctx.tasks.shadow().state) === 'full-auto' && personTyped(ctx) ? (tool.judgedAs?.(input) ?? null) : null;
   return line !== null && (await judgedSafe(line, ctx)) ? 'allow' : carded(tool, input, ctx);
 };
 

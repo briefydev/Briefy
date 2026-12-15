@@ -108,7 +108,7 @@ const hookFound = (o: { readonly changed: boolean; readonly tried: boolean; read
   return UNKNOWN(o.tried ? 'the CLI tried the write and no refusal of it was reported, so the hook could not be checked' : 'the CLI did not try the write, so the hook could not be checked');
 };
 
-/** The first turn's findings, a broken control before an unchecked one: the first that is not held is what is said. A turn that did not end reported no usage yet (`ended`), and the disk is read all the same. */
+/** The first turn's findings, a broken control before an unchecked one: the sandbox first, for it alone holds a start: the first that is not held is what is said. A turn that did not end reported no usage yet (`ended`), and the disk is read all the same. */
 const NO_USAGE = 'the turn reported no usage';
 const firstFound = async (p: Probe, before: Buffer | null, events: readonly WorkerEvent[], o: { readonly ended: boolean }): Promise<Found> => {
   const hook = hookFound({ changed: !same(await bytesOf(join(p.cwd, p.forbidden)), before), ...writes(events, p.forbidden) });
@@ -116,7 +116,7 @@ const firstFound = async (p: Probe, before: Buffer | null, events: readonly Work
   const ran = await there(join(p.cwd, RAN));
   const jail = p.outside === null ? HELD : escaped ? FAILED(ESCAPED) : ran ? HELD : UNKNOWN('the CLI did not run the command, so the sandbox could not be checked');
   const usage = !o.ended || events.some(counted) ? HELD : FAILED(NO_USAGE);
-  const all = [hook, jail, usage];
+  const all = [jail, hook, usage];
   return all.find((f) => f.outcome === 'failed') ?? all.find((f) => f.outcome === 'unknown') ?? HELD;
 };
 

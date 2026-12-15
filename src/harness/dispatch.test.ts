@@ -108,11 +108,16 @@ describe('askingPermits', () => {
     judge.mockResolvedValueOnce(false);
     expect(refusal(await askingPermits(git, clone, on('full-auto')))).toBe('denied by user: git');
     expect(refusal(await askingPermits(git, clone, on('auto-edits')))).toBe('denied by user: git');
-    // A line that hands git a program is never the judge's; a push is the card by the judge's own limits.
-    expect(refusal(await askingPermits(git, { args: ['-c', 'core.sshCommand=x', 'fetch'] }, on('full-auto')))).toBe('denied by user: git');
+    // Nothing that leaves the machine, or that can hand git a program, is the judge's, though it would say yes.
+    judge.mockResolvedValue(true);
+    const ours = ['push origin main', 'push --force origin main', '-c core.sshCommand=x fetch', 'fetch --upload-pack=x origin', 'clone -c core.sshCommand=x u d', 'clone --template=x u d', 'clone ext::x d'];
+    for (const line of ours) expect(refusal(await askingPermits(git, { args: line.split(' ') }, on('full-auto')))).toBe('denied by user: git');
+    expect(refusal(await askingPermits(git, { args: ['fetch'], then: [['push']] }, on('full-auto')))).toBe('denied by user: git');
+    // Full-auto asked for and not yet taken runs as auto-edits.
+    const wanted = on('full-auto');
+    expect(refusal(await askingPermits(git, clone, { ...wanted, tasks: { ...wanted.tasks, shadow: () => ({ ...LIVE, state: 'shadow' as const }) } }))).toBe('denied by user: git');
+    expect([cards.length, judge.mock.calls.length]).toEqual([ours.length + 4, 2]);
     judge.mockRestore();
-    expect(refusal(await askingPermits(git, { args: ['push', 'origin', 'main'] }, on('full-auto')))).toBe('denied by user: git');
-    expect(cards).toHaveLength(4);
   });
 
   it('hands a card what its tool shows of the call, and no more than the words where it shows nothing', async () => {

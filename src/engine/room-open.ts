@@ -284,7 +284,8 @@ const startingTab = (s: Session, d: RoomDeps, name: string): { readonly here: ()
   const back = tabOf(s.state().ui.cockpit).id, held = s.state().ui.attached, { folder } = s.state().attached;
   // The CLI you were in is left the `^Q` way, as going into another leaves it (`enterRoom`).
   if (held !== null) d.call('task.detach', { taskId: held });
-  openReading(s, `Opening ${name}`)(`Starting ${name}. It takes this tab as soon as it is up; the other tabs and the chat stay yours.`, { pending: true });
+  const title = `Opening ${name}`;
+  openReading(s, title)(`Starting ${name}. It takes this tab as soon as it is up; the other tabs and the chat stay yours.`, { pending: true });
   const { id, tree } = tabOf(s.state().ui.cockpit);
   const here = (): boolean => s.state().attached.folder === folder && !s.state().ui.cockpit.front && tabOf(s.state().ui.cockpit).id === id;
   return {
@@ -292,11 +293,13 @@ const startingTab = (s: Session, d: RoomDeps, name: string): { readonly here: ()
     close: () => {
       // Another project's tabs are numbered alike, and are not this one's to close.
       if (s.state().attached.folder !== folder) return;
+      // …and one you closed by hand has given its id back: what opened on it since is yours.
+      const reads = s.state().ui.commandReads ?? {}, panes = new Set(panesIn(tree));
+      if (![...panes].some((pane) => reads[pane]?.title === title)) return;
       const c = s.state().ui.cockpit, at = c.tabs.findIndex((t) => t.id === id);
       if (at >= 0) s.patch({ cockpit: here() ? selectTab(dropTab(c, at), back) : dropTab(c, at) });
       // Its words go with it: the agent's own tab takes the same pane id, and was drawn under them (live, 2026-12-15).
-      const panes = new Set(panesIn(tree));
-      s.patch({ commandReads: Object.fromEntries(Object.entries(s.state().ui.commandReads ?? {}).filter(([pane]) => !panes.has(pane))) });
+      s.patch({ commandReads: Object.fromEntries(Object.entries(reads).filter(([pane]) => !panes.has(pane))) });
     },
   };
 };
@@ -327,7 +330,7 @@ export const openFromForm = (s: Session, d: RoomDeps, pick: RoomPick & { readonl
     if (here) s.patch({ newTask: was.newTask, newPick: was.newPick });
     else {
       // The words given to it are on ↑ then, as a line the composer sent is.
-      updateDraft(s, (e) => remembered(e, was.newTask ?? ''));
+      if ((was.newTask ?? '') !== '') updateDraft(s, (e) => remembered(e, was.newTask ?? ''));
       d.say(`${name} did not open — ${why}`);
     }
     return here;

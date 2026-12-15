@@ -142,15 +142,17 @@ describe('durable invocation accounting', () => {
     vi.useFakeTimers();
     try {
       const kept: (number | undefined)[] = [];
-      for (const seconds of [0, 10]) {
+      for (const [seconds, said] of [[0, 'cut'], [10, 'cut'], [10, 'silent']] as const) {
+        const stop = new AbortController();
         const { store, start } = setup(), end = vi.spyOn(store, 'endInvocation');
-        const provider: Provider = { ...providerOf([]), async *stream() { if (seconds > 0) yield { type: 'thinking', tokens: 0, ended: false }; await vi.advanceTimersByTimeAsync(seconds * 1000); yield { type: 'error', message: 'cut' }; } };
-        await collected(invocationStream(provider, { ...request, maxOutputTokens: 100_000 }, { store, start }));
+        const provider: Provider = { ...providerOf([]), async *stream() { if (seconds > 0 && said === 'cut') yield { type: 'thinking', tokens: 0, ended: false }; await vi.advanceTimersByTimeAsync(seconds * 1000); if (said === 'silent') stop.abort(); yield { type: 'error', message: 'cut' }; } };
+        await collected(invocationStream(provider, { ...request, maxOutputTokens: 100_000 }, { store, start, signal: stop.signal }));
         kept.push(end.mock.calls[0]?.[1].most?.tokens);
         store.close();
       }
-      // Refused before anything: nothing. Ten seconds of thought: at least what a fast model writes in them.
-      expect([kept[0], (kept[1] ?? 0) >= 4_000]).toEqual([0, true]);
+      // Refused before anything: nothing. Ten seconds of thought, said or — a vendor that tells none — stopped by us in
+      // silence: at least what a fast model writes in them.
+      expect([kept[0], (kept[1] ?? 0) >= 4_000, (kept[2] ?? 0) >= 4_000]).toEqual([0, true, true]);
     } finally { vi.useRealTimers(); }
   });
 
