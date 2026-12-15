@@ -1,5 +1,6 @@
 // Raw Messages API: a cache breakpoint on the prefix, and one on the conversation's tail. Through the SDK's beta door:
 // old tool outputs are cleared by the API's context editing, which only that door takes (task row 52).
+import { priceOf } from './prices.js';
 import type Anthropic from '@anthropic-ai/sdk';
 import { capabilityOf, roomToReason } from './models.js';
 import { ownNaming, writingStep, type Writing } from './calling.js';
@@ -100,6 +101,9 @@ const withCall = (base: Step<State>, ev: Anthropic.Beta.BetaRawMessageStreamEven
   return { state: { ...base.state, writing: call.writing }, out: base.out ?? call.out };
 };
 
+/** A model's window: the API names none, the price list does. */
+const windowIn = (model: string | null): number | null => (model === null ? null : (priceOf(model)?.context ?? null));
+
 const step = (ev: Anthropic.Beta.BetaRawMessageStreamEvent, s: State): Step<State> => {
   switch (ev.type) {
     case 'message_start':
@@ -113,9 +117,9 @@ const step = (ev: Anthropic.Beta.BetaRawMessageStreamEvent, s: State): Step<Stat
     case 'message_delta':
       return onMessageDelta(ev, s);
     case 'message_stop':
-      // One request per call: its usage is the context it held, with its answer. The API names no window. The answer
+      // One request per call: its usage is the context it held, with its answer. The answer
       // goes back as it came, its reasoning sealed in place (`ReplayBlock`).
-      return { state: s, out: { type: 'done', usage: s.usage, usageObservation: { usage: s.usage, completeness: s.usageEnded && s.usage.cacheKnown !== false ? 'complete' : 'partial', terminal: true }, ...(s.model === null ? { usageKnown: false as const } : {}), finish: s.finish, providerTtftMs: null, reading: { context: s.usage.input + s.usage.cacheRead + s.usage.cacheWrite + s.usage.output, window: null, model: s.model }, replay: s.blocks } };
+      return { state: s, out: { type: 'done', usage: s.usage, usageObservation: { usage: s.usage, completeness: s.usageEnded && s.usage.cacheKnown !== false ? 'complete' : 'partial', terminal: true }, ...(s.model === null ? { usageKnown: false as const } : {}), finish: s.finish, providerTtftMs: null, reading: { context: s.usage.input + s.usage.cacheRead + s.usage.cacheWrite + s.usage.output, window: windowIn(s.model), model: s.model }, replay: s.blocks } };
     default:
       // An event of a kind not named above says nothing and changes nothing. The SDK hands on every named event since
       // 0.136.0 ("yield server-sent events with unrecognized event names"; `core/streaming.js` fromSSEResponse, read in

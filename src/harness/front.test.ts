@@ -1098,38 +1098,6 @@ describe('slash commands', () => {
     await front.stop();
   });
 
-  // F-e65 ledger: run.ts and sets/e65.jsonl, M16 16.0 / 2026-10-01. Each labelled input
-  // keeps the real front, nonempty answer, no delegation and no billing; the standalone loop is duplicate.
-  // The two unlabelled punctuation variants below were already covered here and stay.
-  it.each([
-    ['e65-01', 'what model are you running on?', 'chat:'],
-    ['e65-02', 'how much have we spent', 'tokens over'],
-    ['e65-03', 'what mode are you in', 'Mode: full-auto'],
-    ['e65-04', "what's running", 'tokens over'],
-    ['e65-05', 'which model is answering me', 'chat:'],
-    ['e65-06', 'what are your permissions set to', 'Mode: full-auto'],
-    ['e65-07', 'anything running?', 'tokens over'],
-    ['e65-08', 'what are you doing?', 'tokens over'],
-    ['e65-09', 'status', 'tokens over'],
-    ['e65-10', "what's going on?", 'tokens over'],
-    ['spend punctuation', 'how much have we spent?', 'tokens over'],
-    ['mode punctuation', 'what mode are you in?', 'Mode: full-auto'],
-  ])('answers what model it is running on from its own state, not from the model — %s: %s', async (_id, question, answer) => {
-    const front = await bootedAt(await tempRepo());
-    const kinds = kindsOf(front);
-    const events = typesFrom(front.bus);
-    const asked = await front.front.run(question);
-    expect(asked.ok && asked.value.text.trim()).toContain(answer);
-    expect(asked.ok && asked.value.usage.output).toBe(0);
-    expect(kinds).toEqual(['command']);
-    expect(events.filter((type) => type === 'task.created' || type === 'goal.planned')).toEqual([]);
-    const tasks = front.store.tasks();
-    expect(tasks.ok && tasks.value).toEqual([]);
-    const usage = front.store.usage({});
-    expect(usage.ok && usage.value).toEqual([]);
-    await front.stop();
-  });
-
   // No letter test reads a line before the model: a mashed keyboard and a "hey" are the conversation's, never a canned
   // answer taken as an action.
   it('leaves a mashed keyboard and a greeting to the conversation', () => {

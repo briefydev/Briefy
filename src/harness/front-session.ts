@@ -178,7 +178,7 @@ const accountOf = async (s: Session, parent: RequestIdentity): Promise<string> =
 
 /** **A checkpoint, never a compaction** (T67 row 3): the vendor keeps
  *  the thread, so nothing on this side ever trimmed it — the drive's front read 140k of 200k after ~20 turns and
- *  carried 69 % across a relaunch. Past `FRONT.threadTokens` the thread closes, a fresh one opens on the same
+ *  carried 69 % across a relaunch. Past `TurnResult.limit` the thread closes, a fresh one opens on the same
  *  model, and its first message carries the old thread's account of itself and the newest turns; the bar hears it
  *  (`front.restarted`). */
 const restart = async (s: Session, held: number, parent: RequestIdentity): Promise<void> => {
@@ -312,6 +312,8 @@ const heldOff = (s: Session, t: Turn): Result<TurnResult, string> | null => {
 };
 
 const parentOf = (s: Session, t: Turn): ReturnType<typeof accountingParent> => accountingParent(s.o.store, s.o.repo, t.parentRequest === undefined ? {} : { request: t.parentRequest });
+/** The size its thread restarts at: its model's, as the turn said it. */
+const fullAt = (r: TurnResult): number => r.limit ?? FRONT.threadTokens;
 const putTurn = async (s: Session, t: Turn): Promise<Result<TurnResult, string>> => {
   await tuned(s);
   if (t.settle !== undefined) return eventTurn(s, t, t.settle);
@@ -334,7 +336,7 @@ const putTurn = async (s: Session, t: Turn): Promise<Result<TurnResult, string>>
   // The thread's own size, as its last request measured it — never the turn's sum: five tool rounds on a 31k thread
   // summed to 171,871 and restarted it (task row 95). A conversation Briefy keeps is measured the same way.
   const size = s.provider.keepsHistory && held === undefined ? 0 : (result.value.held ?? 0);
-  if (size >= FRONT.threadTokens) await restart(s, size, parent.value);
+  if (size >= fullAt(result.value)) await restart(s, size, parent.value);
   return result;
 };
 

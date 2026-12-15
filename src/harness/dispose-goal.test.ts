@@ -75,11 +75,10 @@ describe('disposeGoal', () => {
     expect(disposeGoal({ ...takeable, branch: '' }).why).toContain('nothing was integrated');
   });
 
-  // Owner, 2026-12-05: no declared checks is a note on the goal's merge, never a hold; a held task still holds it.
-  it('takes where nothing mechanical vouches, with how to make it vouch as a note on its merge', () => {
+  // Owner, 2026-12-05: no declared checks never holds a goal; a held task still holds it.
+  it('takes where the project declares no checks, says so in its why, and adds no note', () => {
     const v = disposeGoal({ ...takeable, declaredChecks: 0 });
-    // It names its subject, so it is never read as "this work's check never ran" (2026-11-29).
-    expect([v.take, v.note]).toEqual([true, 'the branch it lands on has no checks yet: .briefy.json declares none']);
+    expect([v.take, v.note, v.why]).toEqual([true, undefined, expect.stringContaining('no checks declared')]);
     expect(disposeGoal({ ...takeable, declaredChecks: 0, tasks: [{ id: '2', verdict: heldBack }] }).take).toBe(false);
   });
 

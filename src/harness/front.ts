@@ -301,14 +301,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
     run: (input, opts = {}) => keyGate(input, { ...(doorOf(opts) === 'remote' ? {} : { ask: (text, options, outcomes) => asker.ask(text, options, { kind: 'question', outcomes }) }), keep: (spec, key) => o.keys?.keep(spec, key) ?? Promise.resolve(err('API keys are the daemon’s to keep — this boot holds none')) }, (held) => local(o, `t${String(n += 1)}`, { kind: 'command', input: held.input, answer: () => held.said }).then((r) => (r.ok ? ok({ ...r.value, filed: [] }) : r)), () => requests.run({ ref: opts.ref ?? randomUUID(), input }, opts.signal, (caller) => {
       opts = { ...opts, signal: caller };
       const kind = forcedKind(input, opts.as);
-      // Before delegation, not after it (M16 16.0). "what model are you running on" is a question about Briefy,
-      // answered from state; "what merged" is the board's, which the model answers from the board in its state
-      // (2026-10-01). This check used to sit below the task branch, so a state question phrased as an instruction
-      // reached a worker first — one of them cost the owner 36k of context and came back with the wrong answer.
-      // It is `selfAnswer` and not the command it resolves to because a question wants the **answer**, one line
-      // of it (§27 P8): the commands are the long form and stay exactly as long as they are. Read when the line
-      // comes, as an action is taken then (front-door E1).
-      const here = kind === 'memory' || kind === 'command' ? null : answeredHere(o, front, input);
+      const here = kind === 'memory' || kind === 'command' ? null : answeredHere(o, input);
       if (isAction(kind, input, here)) {
         const [id, by] = [`t${String(n += 1)}`, { input, ...(opts.from === undefined ? {} : { from: opts.from }) }];
         if (later(kind, input)) return taken.take(input, doorOf(opts), (answer) => local(o, id, { kind: 'command', ...by, answer }));

@@ -64,6 +64,8 @@ export type TurnResult = {
   /** What the thread holds after this turn, as `turn.done` says it (`heldOf`): the last request's own size where the
    *  vendor measured one. Absent where neither the vendor nor the path says. */
   readonly held?: number;
+  /** The size at which its thread restarts, by the window its model said (`threadLimit`). */
+  readonly limit?: number;
 };
 
 type Round = { readonly text: string; readonly calls: readonly ToolCall[]; readonly usage: Usage; readonly finish: Finish; readonly error: string | null; /** The error's fault, while the error is its maker's words. */ readonly fault?: Fault | undefined; readonly reading: Reading | null; readonly replay: readonly ReplayBlock[] | undefined; readonly requests: number | null };
@@ -254,8 +256,10 @@ const heldOf = (t: TurnOptions, usage: Usage, r: Reading | null): { readonly hel
   return { held: r.context, ...(r.window === null ? {} : { window: r.window }), ...(r.model === null ? {} : { model: shortOf(bareModel(r.model)) }) };
 };
 
-/** The thread's size alone, for the session's restart (`front-session.ts modelTurn`). */
-const sizeOf = (h: { readonly held?: number }): Pick<TurnResult, 'held'> => (h.held === undefined ? {} : { held: h.held });
+/** Where a thread restarts: at a share of its model's own window, and at the old fixed size where nothing says one. */
+const threadLimit = (window: number | undefined): number => window === undefined ? FRONT.threadTokens : Math.min(Math.round(window * FRONT.threadShare), FRONT.threadMost);
+/** The thread's size and where it restarts, for the session (`front-session.ts modelTurn`). */
+const sizeOf = (h: { readonly held?: number; readonly window?: number }): Pick<TurnResult, 'held' | 'limit'> => (h.held === undefined ? {} : { held: h.held, limit: threadLimit(h.window) });
 
 /** A held answer said once, as `settle` shows it; a streamed one is already said. */
 const settled = (t: TurnOptions, text: string): string => {
@@ -265,7 +269,7 @@ const settled = (t: TurnOptions, text: string): string => {
   return shown;
 };
 
-const policyOf = (t: TurnOptions): Pick<Extract<Stamped, { type: 'turn.done' }>, 'contextPolicy'> => t.kind === 'chat' ? { contextPolicy: { kind: 'checkpoint', limit: FRONT.threadTokens } } : {};
+const policyOf = (t: TurnOptions, window: number | undefined): Pick<Extract<Stamped, { type: 'turn.done' }>, 'contextPolicy'> => t.kind === 'chat' ? { contextPolicy: { kind: 'checkpoint', limit: threadLimit(window) } } : {};
 
 /** What the turn had done when a round failed: its calls, any words its rounds said, and how long it ran. */
 /** `open`: the calls still running when the turn ended — said apart, never as run (`turn-ending.ts cut`). */
@@ -385,7 +389,7 @@ const turnOf = async (t: TurnOptions, ran: readonly string[], open: () => readon
   ({ text, messages } = closing(t, text, { messages, asked, ran }));
   const totalMs = performance.now() - started;
   const held = heldOf(t, usage, reading);
-  t.bus.emit({ type: 'turn.done', turnId: t.turnId, usage, ttftMs, totalMs, ...held, ...policyOf(t), ...requestsField(asks), ...receiptOf(checked()) });
+  t.bus.emit({ type: 'turn.done', turnId: t.turnId, usage, ttftMs, totalMs, ...held, ...policyOf(t, held.window), ...requestsField(asks), ...receiptOf(checked()) });
   return ok({ text, finish, usage, messages, ttftMs, totalMs, ...sizeOf(held) });
 };
 

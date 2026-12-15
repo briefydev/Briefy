@@ -13,7 +13,7 @@ import type { EventBus, Stamped } from '../core/events.js';
 import { attempt, err, tryCatch, type Result } from '../core/result.js';
 import { ADAPTER_IDS, collide, identityOf, splitIdentity } from '../workers/adapter.js';
 import { taskIn, taskRows, type Store, type TaskRow } from '../memory/store.js';
-import { vouchingFor } from './checks.js'; import { noChecks } from './no-checks.js';
+import { vouchingFor } from './checks.js';
 import { goalDisposition } from './dispose-goal.js';
 import { watchStuck } from './stuck.js';
 import type { StartTask } from '../tools/types.js';
@@ -58,7 +58,7 @@ export type DispositionInput = {
    *  (`soleModels`). Absent, none: every review by a writer's model holds, the old way. */
   readonly soleModel?: readonly string[];
   /** How many checks the repo's contract declares right now: zero is a note on the take, never a hold (owner, 2026-12-05). */
-  readonly declaredChecks: number; /** What the take notes of its checks: none declared (`no-checks.ts`), or none ran; absent, the plain sentence where none are declared. */ readonly note?: string;
+  readonly declaredChecks: number; /** What the take notes of its checks: none of its declared ones ran; absent, the plain sentence where none are declared. */ readonly note?: string;
   readonly goalId: string | null; /** Briefy's one retry of the must-fix is over (`merge-wait.ts retryOver`): on full-auto a note on the take. */ readonly over?: boolean;
   /** Legacy publishing capability hint, retained for callers. A goal's members always wait for the goal. */
   readonly perTask?: boolean;
@@ -90,7 +90,7 @@ export const disposeOf = (i: DispositionInput): Verdict => {
 const placed = (i: DispositionInput): Verdict => {
   const same = sameModelOf(i), how = same.shared ? 'reviewed in a fresh session of the only model set up' : 'independently reviewed';
   const { who } = same, [said, left] = i.blocking === 0 ? ['no blockers', ''] : ['must-fix noted', `${mustFixLine(i.blocking)} stand unfixed`];
-  const notes = [who, i.note ?? (i.declaredChecks === 0 ? noChecks(null) : ''), left].filter((n) => n !== '');
+  const notes = [who, i.note ?? '', left].filter((n) => n !== '');
   return { take: true, why: `verified · ${who === '' ? how : 'reviewed'} · ${said} · ${i.declaredChecks === 0 ? 'no checks declared' : 'checks declared'}${notes.map((n) => ` · note: ${n}`).join('')}`, ...(notes.length === 0 ? {} : { note: notes.join(' · ') }), ...(left === '' ? {} : { standing: left }) };
 };
 
@@ -314,7 +314,7 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
       wroteIt,
       reviewedBy: reviewerIdentity(o.store, e.reviewTaskId, e.adapter),
       soleModel: soleModels(wroteIt, o.reviewerFor),
-      declaredChecks: vouching, ...notesOf([vouching === 0 ? noChecks(row.landsOn) : ran === null ? '' : saysUngated(ran) ? `${ran} on it` : ran, unread ?? '']),
+      declaredChecks: vouching, ...notesOf([vouching === 0 || ran === null ? '' : saysUngated(ran) ? `${ran} on it` : ran, unread ?? '']),
     };
     if (row.goalId !== null) wouldTake.set(row.id, heldOn(disposeOf({ ...input, goalId: null }), hold));
     await prepareGoal(row);
@@ -436,7 +436,7 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
    *  nobody asked): never where a declared check is red, a must-fix stands, shadow holds it, or there is no change to land. */
   const unreadTaken = async (row: TaskRow, why: Unread): Promise<void> => {
     const hold = staysUnread(row, why) ? '' : gateHold(o.store, row.id, { queued: await queueTakes(row.id) });
-    if (hold === null) await taken(row.id, `${whyUnread(row, why)}${(await vouchingFor(o.cwd, row.branch)) === 0 ? ` · ${noChecks(row.landsOn)}` : ''}`); else stands(row, null, why);
+    if (hold === null) await taken(row.id, whyUnread(row, why)); else stands(row, null, why);
   };
   const staysUnread = (row: TaskRow, why: Unread): boolean => why === 'unchanged' || row.state !== 'done' || o.shadowed?.() === true || blockingIn(findingsOf(o.store, row.id)).length > 0;
   /** Work the queue sent back with its red lines goes back to work on them: a task resumed with them, a goal given one

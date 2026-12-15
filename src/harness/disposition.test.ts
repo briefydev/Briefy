@@ -9,7 +9,6 @@ import { emptyReport, type Report } from '../workers/report.js';
 import * as gitOutput from '../core/git-output.js';
 import { goalIn, taskIn, taskRows, type Store } from '../memory/store.js';
 import { DECLARATION, declarationText } from './checks.js';
-import { noChecks } from './no-checks.js';
 import { createDisposition, disposeOf, unfinishedOf, type DispositionInput, type DispositionOptions } from './disposition.js';
 import { filedTask, freshStore, recordedHarness, recording, settled } from './fixture.js';
 import { fakeDone, fakeGoalDone } from './completion-fixture.js';
@@ -93,8 +92,8 @@ describe('disposeOf', () => {
     expect(disposeOf({ ...takeable, wroteIt: [] }).take).toBe(true);
   });
 
-  it('takes where nothing mechanical vouches for the diff, and notes it', () => {
-    expect([disposeOf({ ...takeable, declaredChecks: 0 }).take, disposeOf({ ...takeable, declaredChecks: 0 }).note]).toEqual([true, noChecks('the branch it lands on')]);
+  it('takes where the project declares no checks, says so in its why, and adds no note', () => {
+    expect([disposeOf({ ...takeable, declaredChecks: 0 }).take, disposeOf({ ...takeable, declaredChecks: 0 }).note]).toEqual([true, undefined]);
     expect(disposeOf({ ...takeable, declaredChecks: 0 }).why).toContain('no checks declared');
   });
 
@@ -528,12 +527,12 @@ describe('a verdict no check ran', () => {
   });
 
   // The bank run of 2026-12-05: five finished, reviewed tasks in repos with no checks sat unmerged on "nothing mechanical
-  // vouches". Full-auto takes them, and the same words go on the merge line as a note.
-  it('takes work where the repo declares no checks, with those words as a note on its merge', async () => {
+  // vouches". Full-auto takes them. The task says it has no checks as it starts; said again on every merge it was a nag (2026-12-15).
+  it('takes work where the repo declares no checks, with no note on its merge', async () => {
     const s = await fullAuto(null);
     const id = filedTask(s.h, 'the work, no checks anywhere', { state: 'done', branch: 'briefy/task-none', adapter: 'codex', model: 'm1', landsOn: 'main' });
     s.h.bus.emit({ type: 'task.verified', taskId: id, passed: true, ungated: true, checks: [] });
-    expect(await takenClear(s, id)).toEqual(['main has no checks yet: .briefy.json declares none', []]);
+    expect(await takenClear(s, id)).toEqual([undefined, []]);
   });
 
   // The read of the second build: where only the checks the task's own `.briefy.json` added ran, the hold said "no checks
