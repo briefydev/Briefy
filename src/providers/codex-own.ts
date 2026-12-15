@@ -31,11 +31,17 @@ const callsOf = (p: Readonly<Record<string, unknown>>): readonly OwnCall[] => {
 };
 
 /** Each call put to the never-rules and then the dial, in order, each by the id its row is drawn under (task row 100: its
- *  card names it); the first no is the answer. */
-const allowed = async (own: OwnDoor, ruled: readonly (readonly [string, unknown])[], calls: readonly (readonly [OwnCall, string])[]): Promise<boolean> => {
-  for (const [tool, input] of ruled) if ((await own.forbid(tool, input)) !== null) return false;
-  for (const [call, id] of calls) if ((await own.permit(call, undefined, id)) !== null) return false;
-  return true;
+ *  card names it); the first no is the answer, in its own words. */
+const refusalOf = async (own: OwnDoor, ruled: readonly (readonly [string, unknown])[], calls: readonly (readonly [OwnCall, string])[]): Promise<string | null> => {
+  for (const [tool, input] of ruled) {
+    const said = await own.forbid(tool, input);
+    if (said !== null) return said;
+  }
+  for (const [call, id] of calls) {
+    const said = await own.permit(call, undefined, id);
+    if (said !== null) return said;
+  }
+  return null;
 };
 
 type Item = Readonly<Record<string, unknown>>;
@@ -43,11 +49,11 @@ type Item = Readonly<Record<string, unknown>>;
 const failedOf = (item: Item): boolean => item['status'] !== 'completed';
 
 /** What each kind of item the CLI runs puts in the chat pane, at its start and at its end. */
-const SHOWN: Readonly<Record<string, (own: OwnDoor, item: Item, o: { readonly done: boolean; readonly changes: Map<string, readonly string[]>; readonly cwd: string }) => void>> = {
-  commandExecution: (own, item, { done }) => {
+const SHOWN: Readonly<Record<string, (own: OwnDoor, item: Item, o: { readonly done: boolean; readonly refused: string; readonly changes: Map<string, readonly string[]>; readonly cwd: string }) => void>> = {
+  commandExecution: (own, item, { done, refused }) => {
     const id = text(item['id']);
     if (!done) own.seen(id, { kind: 'shell', command: commandOf(item) }, { name: 'shell', input: { command: commandOf(item) } });
-    else own.said(id, text(item['aggregatedOutput']), failedOf(item) || (typeof item['exitCode'] === 'number' && item['exitCode'] !== 0));
+    else own.said(id, text(item['aggregatedOutput']) || refused, failedOf(item) || (typeof item['exitCode'] === 'number' && item['exitCode'] !== 0));
   },
   // Each file of a change is a row of its own, kept as it was before the change is let through.
   fileChange: (own, item, { done, changes, cwd }) => {
@@ -74,25 +80,31 @@ export type CodexHarness = { readonly answer: Answerer; readonly observe: (n: No
 export const codexHarness = (own: OwnDoor, cwd: string): CodexHarness => {
   /** Each file change's paths, by its item, from its start until its ask is answered. */
   const changes = new Map<string, readonly string[]>();
-  const decide = async (method: string, p: Readonly<Record<string, unknown>>): Promise<boolean> => {
+  /** Why each refused item was refused, until its end is read: the CLI's own notice of it carries no words. */
+  const refusals = new Map<string, string>();
+  const decide = async (method: string, p: Readonly<Record<string, unknown>>): Promise<string | null> => {
     const item = text(p['itemId']);
     if (method === 'item/commandExecution/requestApproval') {
-      if (p['kind'] !== undefined && p['kind'] !== 'command') return own.permit({ kind: 'other', name: 'stdin', input: { command: commandOf(p) } }, undefined, item).then((r) => r === null);
-      return allowed(own, [['Bash', { command: commandOf(p) }]], callsOf(p).map((call) => [call, item] as const));
+      if (p['kind'] !== undefined && p['kind'] !== 'command') return own.permit({ kind: 'other', name: 'stdin', input: { command: commandOf(p) } }, undefined, item);
+      return refusalOf(own, [['Bash', { command: commandOf(p) }]], callsOf(p).map((call) => [call, item] as const));
     }
     const paths = changes.get(item) ?? [];
-    if (paths.length === 0) return false;
-    return allowed(own, paths.map((path) => ['Edit', { file_path: path }] as const), paths.map((path, i) => [{ kind: 'edit', path }, `${item}:${String(i)}`] as const));
+    if (paths.length === 0) return 'Briefy could not read which file this changes';
+    return refusalOf(own, paths.map((path) => ['Edit', { file_path: path }] as const), paths.map((path, i) => [{ kind: 'edit', path }, `${item}:${String(i)}`] as const));
   };
   return {
     answer: async (method, p) => {
       if (method !== 'item/commandExecution/requestApproval' && method !== 'item/fileChange/requestApproval') return null;
-      return { decision: (await decide(method, p)) ? 'accept' : 'decline' };
+      const refused = await decide(method, p);
+      if (refused !== null) refusals.set(text(p['itemId']), refused);
+      return { decision: refused === null ? 'accept' : 'decline' };
     },
     observe: (n) => {
       const item = n.params['item'];
       if (!isObject(item) || (n.method !== 'item/started' && n.method !== 'item/completed')) return;
-      SHOWN[text(item['type'])]?.(own, item, { done: n.method === 'item/completed', changes, cwd });
+      const id = text(item['id']), done = n.method === 'item/completed';
+      SHOWN[text(item['type'])]?.(own, item, { done, refused: refusals.get(id) ?? '', changes, cwd });
+      if (done) refusals.delete(id);
     },
   };
 };

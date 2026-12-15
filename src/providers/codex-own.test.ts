@@ -36,6 +36,14 @@ describe('codexHarness', () => {
     expect(await answer('item/permissions/requestApproval', { threadId: 't' })).toBeNull();
   });
 
+  it('says on a refused command’s row why it was refused', async () => {
+    const { h, door } = heardDoor();
+    const { answer, observe } = codexHarness(door, '/r');
+    await answer('item/commandExecution/requestApproval', command([{ type: 'read', command: 'cat .env', name: '.env', path: '/r/.env' }]));
+    observe(notice('item/completed', { type: 'commandExecution', id: 'c', command: 'cat .env', aggregatedOutput: null, exitCode: null, status: 'declined' }));
+    expect(h.said).toEqual([expect.stringMatching(/^c ".+" true$/u)]);
+  });
+
   it('shows a file change from its start, puts each of its files to the dial, and says how it ended', async () => {
     const { h, door } = heardDoor();
     const { answer, observe } = codexHarness(door, '/r');
