@@ -39,8 +39,10 @@ type At = { readonly ctx: ToolContext; readonly there: (path: string) => boolean
 type Limit = (command: string, words: readonly string[], at: At) => string | undefined;
 const secretOrMoney: Limit = (command, words, { ctx, there }) => {
   const req = describePermission('Bash', { command }, ctx.cwd);
-  const read = floorOf(req, liftsIn(ctx.store, ctx.repo), there) !== null || secretReadIn(req, there) !== null || words.some((w) => pathish(w) && keptFromWorkers(placeOf(ctx.cwd, w)) && !ownLog(placeOf(ctx.cwd, w)));
-  return read ? 'it reads a secret or spends money' : undefined;
+  const floor = floorOf(req, liftsIn(ctx.store, ctx.repo), there);
+  if (floor?.kind === 'money') return 'it spends money';
+  if (floor !== null || secretReadIn(req, there) !== null) return 'it reads a secret';
+  return words.some((w) => pathish(w) && keptFromWorkers(placeOf(ctx.cwd, w)) && !ownLog(placeOf(ctx.cwd, w))) ? 'it opens a folder where keys and logins are kept' : undefined;
 };
 const BASE: readonly Limit[] = [
   (_c, words) => (words.some((w) => ADMIN.has(word(w))) ? 'it runs as the administrator' : undefined),

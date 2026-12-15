@@ -30,6 +30,12 @@ describe('the one reading of which commands ask first', () => {
     ])).toEqual([]);
   });
 
+  it('says which of them it is: a secret, or a folder where keys are kept', async () => {
+    const ctx = toolCtx(await fixtureRepo({ '.env': 'API_KEY=x\n' }, 'base'));
+    expect(await hardLimit('cat .env', ctx, null)).toContain('reads a secret');
+    expect(await hardLimit(`echo ok > ${join(paths.home, 'note.txt')}`, ctx, null)).toContain('opens a folder where keys and logins are kept');
+  });
+
   it('asks before a line deletes or replaces a file past the project', async () => {
     expect(await unasked(['rm -f /etc/briefy-none.txt', 'rm -rf ~/Documents/briefy-none', `python3 -c "import shutil; shutil.rmtree('$HOME/x')"`, 'cp report.docx /etc/hosts', 'rm -rf .git', 'rm -f .git/HEAD', 'rm -rf "$PWD"', 'rm -rf ./'])).toEqual([]);
   });
