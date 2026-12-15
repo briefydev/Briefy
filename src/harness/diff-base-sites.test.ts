@@ -11,6 +11,7 @@ import type { SpawnOptions, WorkerAdapter, WorkerEvent } from '../workers/adapte
 import { commitFiles, gitIn, headSha, tempRepo } from '../workers/fixture.js';
 import { emptyReport } from '../workers/report.js';
 import { board, roomDoneAt } from './task-fixture.js';
+import { reclaimSpent } from './reclaim.js';
 import { turnLedger } from './room-ledger.js';
 
 const TURN_MS = 800;
@@ -62,6 +63,30 @@ describe('the verifier reads a task’s diff from where its branch left main', (
     expect(verdicts.length).toBeGreaterThan(0);
     expect(verdicts.flatMap((v) => v.checks.map((c) => c.evidence)).filter((said) => said.includes('front-state.ts'))).toEqual([]);
     expect(outcome.ok).toBe(true);
+  }, 60_000);
+});
+
+// Live drive, 2026-12-15: a task that stopped on a question with nothing committed had its empty branch cleared away, and
+// `/resume 2 <the answer>` failed on it: "fatal: not a valid object name: 'feat/function-discount'".
+describe('a task stopped with nothing committed, its empty branch cleared from the list', () => {
+  it('has its branch back and works on when it is resumed with the answer', async () => {
+    const repo = await tempRepo(), branch = 'feat/mine-ts';
+    gitIn(repo, ['branch', branch]);
+    const { b } = await booted(adapterOf(async function* send(o) {
+      await commitFiles(o.cwd, { 'mine.ts': 'mine\n' }, 'the task');
+      yield toolEvent('Edit', { file_path: 'mine.ts' });
+      yield WROTE_MINE;
+    }), repo);
+    b.store.ensureTask('1', 'write mine.ts', 'implement');
+    b.store.updateTask('1', { state: 'failed', branch, worktree: '', repo, landsOn: 'main', base: headSha(repo), summary: 'conflict: which name?' });
+    await reclaimSpent(b.store, repo);
+    expect(gitIn(repo, ['branch', '--list', branch])).toBe('');
+    const over = untilEvent(b, (e) => e.type === 'task.done' || e.type === 'task.failed');
+    expect((await b.tasks.resume('1', 'call it mine')).ok).toBe(true);
+    await over;
+    expect(board(b.store, '1')?.summary).toBe('wrote mine.ts');
+    expect(gitIn(repo, ['log', '-1', '--format=%s', branch])).toBe('the task');
+    await b.stop();
   }, 60_000);
 });
 

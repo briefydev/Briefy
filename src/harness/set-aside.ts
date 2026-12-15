@@ -63,8 +63,8 @@ export const setAsideSpent = async (git: Git, repo: string, rows: readonly Spent
   return gone;
 };
 
-/** `^Z` on a merge: the branch back at the tip it was set aside at, so the task can be merged again. */
-export const putBack = async (git: Git, repo: string, row: { readonly id: string; readonly branch: string }): Promise<void> => {
-  if (row.branch === '' || (await has(git, repo, `refs/heads/${row.branch}`)) || !(await has(git, repo, asideRef(row.id)))) return;
-  if ((await git(repo, ['branch', row.branch, asideRef(row.id)])).ok) await git(repo, ['update-ref', '-d', asideRef(row.id)]);
+/** `^Z` on a merge, or a resume: the branch back at the tip it was set aside at, so the task can go on. */
+export const putBack = async (git: Git, repo: string, { id, branch = '' }: { readonly id: string; readonly branch?: string | null }): Promise<void> => {
+  if (branch === null || branch === '' || (await has(git, repo, `refs/heads/${branch}`)) || !(await has(git, repo, asideRef(id)))) return;
+  if ((await git(repo, ['branch', branch, asideRef(id)])).ok) await git(repo, ['update-ref', '-d', asideRef(id)]);
 };
