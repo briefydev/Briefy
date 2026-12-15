@@ -30,7 +30,9 @@ export class Whose {
       this.asked = false;
       return !forPerson(m, o.turn ?? undefined);
     }
-    return WORDS.has(type) && typeof m.parent_tool_use_id !== 'string' && !(o.named ? this.asked : o.turn !== null);
+    // A helper agent's calls go on past the turn that started it: the turn's while one runs, else heard here.
+    if (typeof m.parent_tool_use_id === 'string') return o.turn === null && WORDS.has(type);
+    return WORDS.has(type) && !(o.named ? this.asked : o.turn !== null);
   }
 }
 

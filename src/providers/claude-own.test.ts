@@ -18,7 +18,7 @@ describe('wholeHarness', () => {
     const { options, hosts } = wholeHarness(heardDoor().door, 'BRIEFY PREFIX', '/repo');
     expect(options.systemPrompt).toMatchObject({ type: 'preset', preset: 'claude_code' });
     expect(JSON.stringify(options.systemPrompt)).toContain('BRIEFY PREFIX');
-    expect(options.tools).toEqual(['Bash', 'Read', 'Grep', 'Glob', 'Edit', 'Write', 'NotebookEdit', 'LSP', 'WebFetch', 'WebSearch', 'Skill', 'ToolSearch', 'TaskStop']);
+    expect(options.tools).toEqual(['Bash', 'Read', 'Grep', 'Glob', 'Edit', 'Write', 'NotebookEdit', 'LSP', 'WebFetch', 'WebSearch', 'Skill', 'ToolSearch', 'TaskStop', 'Agent', 'Monitor', 'ListMcpResourcesTool', 'ReadMcpResourceTool']);
     expect(options.settingSources).toEqual(['user']);
     expect(options.settings).toBeUndefined();
     // Told which memory its workers read: a rule kept in the CLI's own folder alone reaches no worker.
@@ -83,7 +83,7 @@ describe('wholeHarness', () => {
     const { heard } = wholeHarness(door, '', '/repo');
     heard({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'ok', is_error: false }, { type: 'tool_result', tool_use_id: 'u2', content: 'denied', is_error: true }] } });
     heard({ type: 'user', parent_tool_use_id: 'sub', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u3', content: 'theirs' }] } });
-    expect(h.said).toEqual(['u1 "ok" false', 'u2 "denied" true']);
+    expect(h.said).toEqual(['u1 "ok" false', 'u2 "denied" true', 'u3 "theirs" false']);
   });
 
   it('reads an answer’s structured twin for its one fact, never the whole of it (task row 100)', () => {
@@ -135,6 +135,8 @@ describe('ownCallOf and shownOf', () => {
     expect(shownOf('Read', { file_path: '/etc/hosts' }, '/repo')).toEqual({ name: 'read_file', input: { path: '/etc/hosts' } });
     expect(shownOf('Glob', { pattern: '**/*.ts' }, '/repo')).toEqual({ name: 'list_files', input: { dir: '**/*.ts' } });
     expect(shownOf('WebSearch', { query: 'bun check' }, '/repo')).toEqual({ name: 'web', input: { query: 'bun check' } });
+    expect(ownCallOf('Monitor', { command: 'tail -f log' })).toEqual({ kind: 'shell', command: 'tail -f log', background: true });
+    expect(shownOf('Agent', { description: 'find callers', prompt: 'long' }, '/repo')).toEqual({ name: 'agent', input: { description: 'find callers' } });
     expect(shownOf('Skill', { skill: 'debug' }, '/repo')).toEqual({ name: 'skill', input: { skill: 'debug' } });
   });
 });

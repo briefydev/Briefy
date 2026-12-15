@@ -1055,7 +1055,7 @@ describe('the installed-binary front (no plan login is exercised)', () => {
       } },
     } });
     expect(run.args[run.args.indexOf('--setting-sources') + 1]).toBe('user');
-    expect(run.args[run.args.indexOf('--tools') + 1]).toBe('Bash,Read,Grep,Glob,Edit,Write,NotebookEdit,LSP,WebFetch,WebSearch,Skill,ToolSearch,TaskStop');
+    expect(run.args[run.args.indexOf('--tools') + 1]).toBe('Bash,Read,Grep,Glob,Edit,Write,NotebookEdit,LSP,WebFetch,WebSearch,Skill,ToolSearch,TaskStop,Agent,Monitor,ListMcpResourcesTool,ReadMcpResourceTool');
     expect(run.args[run.args.indexOf('--append-system-prompt') + 1]).toMatch(/\n\np$/u);
     expect(run.args).not.toContain('--settings');
     expect(run.args).toContain('--prompt-suggestions');

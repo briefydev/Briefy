@@ -17,7 +17,12 @@ import { defineTool, inWords, type Tool } from './types.js';
 import type { UndoableEdit } from '../harness/dispatch.js';
 
 /** Why a call may not run before any dial is read: a phone's turn runs no program on this machine. */
-export const ownRefusal = (call: OwnCall, o: { readonly remote: boolean }): string | null => (o.remote && call.kind === 'shell' ? notFromAPhone('a shell command') : null);
+export const ownRefusal = (call: OwnCall, o: { readonly remote: boolean }): string | null => {
+  if (!o.remote) return null;
+  if (call.kind === 'shell') return notFromAPhone('a shell command');
+  // A helper agent runs on past the phone's turn, with a shell of its own.
+  return call.kind === 'other' && call.name === 'agent' ? notFromAPhone('a helper agent') : null;
+};
 
 const never = (): Promise<Result<never, string>> => Promise.resolve(err('the model’s own harness runs this call, never Briefy'));
 const onPath = z.object({ path: z.string() });
