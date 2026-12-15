@@ -6,6 +6,7 @@ import { isAbsolute } from 'node:path';
 import { createInterface } from 'node:readline';
 import { z } from 'zod';
 import { withAbort } from '../core/abort.js';
+import { PTY } from '../core/budgets.js';
 import { CLIENT_APP } from '../workers/claude-home.js';
 import { tooOld } from '../workers/room-cli.js';
 import { cliVersion, onPathAsync } from './cli-bins.js';
@@ -63,7 +64,13 @@ const claudeBinaryTransport = (
       child.once('exit', (code) => { resolve({ code, error: failure || diagnostic.trim() }); });
     });
     const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
-    return { lines, ended, send: (text) => { child.stdin.write(text); }, stop: () => { child.kill('SIGKILL'); lines.close(); } };
+    return { lines, ended, send: (text) => { child.stdin.write(text); }, stop: () => {
+      // Asked to end, so it ends the commands it left running too: killed outright, a server it started for the chat stayed up (2026-12-15).
+      child.kill('SIGTERM');
+      const hard = setTimeout(() => { child.kill('SIGKILL'); }, PTY.killGraceMs);
+      void ended.then(() => { clearTimeout(hard); });
+      lines.close();
+    } };
   },
 });
 

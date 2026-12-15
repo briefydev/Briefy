@@ -102,6 +102,13 @@ const refusedEarly = (own: OwnDoor, calls: Calls, id: string): void => {
 /** The CLI's own refusal in the words a person reads: its `<tool_use_error>` wrapping gone. */
 const refusal = (content: unknown): unknown => (typeof content === 'string' ? content.replace(/<\/?tool_use_error>/gu, '').trim() : content);
 
+/** An answer of text parts alone, as the one text it is: a helper agent's report came back so, and its row said "1 item". */
+const joined = (content: unknown): unknown => {
+  if (!Array.isArray(content)) return content;
+  const texts = content.flatMap((part) => (isObject(part) && typeof part['text'] === 'string' ? [part['text']] : []));
+  return texts.length > 0 && texts.length === content.length ? texts.join('\n') : content;
+};
+
 const num = (v: unknown): number => (typeof v === 'number' ? v : 0);
 
 /** The lines a change put in and took out, off its patch's own `+` and `-` lines; a new file is all put in. */
@@ -145,7 +152,7 @@ const heardFrom = (own: OwnDoor, calls: Calls) => (m: SDKMessage): void => {
   for (const block of answers) {
     if (block.type !== 'tool_result') continue;
     refusedEarly(own, calls, block.tool_use_id);
-    own.said(block.tool_use_id, block.is_error === true ? refusal(block.content) : (fact ?? block.content), block.is_error === true);
+    own.said(block.tool_use_id, block.is_error === true ? refusal(block.content) : (fact ?? joined(block.content)), block.is_error === true);
   }
 };
 

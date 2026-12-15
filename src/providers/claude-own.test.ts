@@ -82,7 +82,7 @@ describe('wholeHarness', () => {
     const { h, door } = heardDoor();
     const { heard } = wholeHarness(door, '', '/repo');
     heard({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'ok', is_error: false }, { type: 'tool_result', tool_use_id: 'u2', content: 'denied', is_error: true }] } });
-    heard({ type: 'user', parent_tool_use_id: 'sub', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u3', content: 'theirs' }] } });
+    heard({ type: 'user', parent_tool_use_id: 'sub', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u3', content: [{ type: 'text', text: 'theirs' }] }] } });
     expect(h.said).toEqual(['u1 "ok" false', 'u2 "denied" true', 'u3 "theirs" false']);
   });
 
