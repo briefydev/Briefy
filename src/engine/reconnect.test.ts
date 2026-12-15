@@ -577,6 +577,13 @@ describe('createReconnect', () => {
       stop();
       return { busy: s.state().screen.busy, next, tree: s.state().tree, cards: s.state().screen.questions.map((q) => q.questionId), said: s.state().screen.questions.map((q) => q.text) };
     };
+    it('stays in the folder on screen: every call after a restart is about it', async () => {
+      const next = resuming({ more: false });
+      const stamped: string[] = [];
+      await away({ ...next, client: { ...next.client, attach: (folder) => { stamped.push(folder); } } });
+      expect(stamped).toEqual(['/a']);
+    });
+
     it('ends the turn the daemon went down under: the new one says nothing is running', async () => {
       const { busy, next: back } = await away(resuming({ more: false, kept: [] }), [{ type: 'turn.started', turnId: 't9', kind: 'chat', input: 'build it', seq: 2, at: 2 }]);
       expect([busy, back.calls.includes('transcript.tail')]).toEqual([false, false]);

@@ -162,6 +162,9 @@ const TERMINAL = { client: TERMINAL_CLIENT, capabilities: [CAN.rows, CAN.resume,
  *  against the daemon's board while connected (`check`, S208). `stop` is quitting. */
 export const createReconnect = (holder: Holder, d: Deps): { readonly stop: () => void; readonly check: () => Promise<void> } => {
   const s = d.session;
+  // The folder on screen, carried to every socket after the first: the launcher stamped that one itself, so the chat
+  // after a restart worked in the daemon's home folder under the project's own name (2026-12-15).
+  if (s.state().attached.folder !== '') holder.attach(s.state().attached.folder);
   // The newest kept event heard, and what this connection's daemon can do (step 6b): said again on every socket.
   const marks: Marks = { seq: 0, at: 0 };
   marked(marks, d.tail ?? []);
