@@ -1,7 +1,7 @@
 // The front's own tools behind the dial (tasks 2026-09-17 row 1): a read runs, an act your line named runs, a
 // write is a card unless nobody is asked, and an act that leaves the machine is a card on every dial.
 // …and on a turn nobody typed, nothing that changes anything runs at all (2026-09-22 row 1).
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { toolCtx } from '../tools/fixture.js';
 import { defineTool, toolOk, type Permission } from '../tools/types.js';
@@ -11,7 +11,6 @@ import { createBus, type Stamped } from '../core/events.js';
 import { createRegistry } from '../tools/registry.js';
 import { act } from '../tools/act.js';
 import { git } from '../tools/git.js';
-import * as judged from '../tools/shell-judge.js';
 import { cancellationSignal } from '../core/abort.js';
 import { err, ok } from '../core/result.js';
 import { createAsker } from './ask.js';
@@ -97,27 +96,20 @@ describe('askingPermits', () => {
     expect(asked).toEqual(['t-write', 't-outward']);
   });
 
-  it('lets full-auto’s judge answer for a clone’s card on a clear yes alone, and never below full-auto or for a push', async () => {
+  it('clones and fetches with no card on full-auto, and never below it, nor for a push or a line that can name a program', async () => {
     const base = toolCtx('/app'), cards: string[] = [];
-    const judge = vi.spyOn(judged, 'judgedSafe');
     const on = (profile: 'auto-edits' | 'full-auto') => ({ ...base, turnLine: 'get me a copy of x', tasks: { ...base.tasks, profile: () => profile, shadow: () => LIVE }, ask: (text: string) => { cards.push(text); return Promise.resolve('n'); } });
     const clone = { args: ['clone', 'https://github.com/example/x.git', '/tmp/x'] };
-    judge.mockResolvedValueOnce(true);
     expect(await askingPermits(git, clone, on('full-auto'))).toBe('allow');
-    expect(judge.mock.calls.map(([line]) => line)).toEqual(['git clone https://github.com/example/x.git /tmp/x']);
-    judge.mockResolvedValueOnce(false);
-    expect(refusal(await askingPermits(git, clone, on('full-auto')))).toBe('denied by user: git');
+    expect(await askingPermits(git, { args: ['fetch', '--prune', 'origin'] }, on('full-auto'))).toBe('allow');
     expect(refusal(await askingPermits(git, clone, on('auto-edits')))).toBe('denied by user: git');
-    // Nothing that leaves the machine, or that can hand git a program, is the judge's, though it would say yes.
-    judge.mockResolvedValue(true);
     const ours = ['push origin main', 'push --force origin main', '-c core.sshCommand=x fetch', 'fetch --upload-pack=x origin', 'clone -c core.sshCommand=x u d', 'clone --template=x u d', 'clone ext::x d'];
     for (const line of ours) expect(refusal(await askingPermits(git, { args: line.split(' ') }, on('full-auto')))).toBe('denied by user: git');
     expect(refusal(await askingPermits(git, { args: ['fetch'], then: [['push']] }, on('full-auto')))).toBe('denied by user: git');
     // Full-auto asked for and not yet taken runs as auto-edits.
     const wanted = on('full-auto');
     expect(refusal(await askingPermits(git, clone, { ...wanted, tasks: { ...wanted.tasks, shadow: () => ({ ...LIVE, state: 'shadow' as const }) } }))).toBe('denied by user: git');
-    expect([cards.length, judge.mock.calls.length]).toEqual([ours.length + 4, 2]);
-    judge.mockRestore();
+    expect(cards).toHaveLength(ours.length + 3);
   });
 
   it('hands a card what its tool shows of the call, and no more than the words where it shows nothing', async () => {

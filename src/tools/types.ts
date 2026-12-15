@@ -285,9 +285,8 @@ export type ToolDef<S extends z.ZodRawShape, O> = {
    *  named admin-dashboard-20" and then a card asking the same). An outward act the owner's own line names is that
    *  line's yes; absent, every outward call is a card. */
   readonly named?: (input: z.output<z.ZodObject<S>>, line: string) => boolean;
-  /** **The call as a shell line**, for the judge that stands in for an outward call's card on full-auto, or null where it
-   *  is always the card (`shell-judge.ts judgedSafe`). */
-  readonly judgedAs?: (input: z.output<z.ZodObject<S>>) => string | null;
+  /** **Whether an outward call only brings something in** (a fetch, a clone): no card on full-auto. */
+  readonly bringsIn?: (input: z.output<z.ZodObject<S>>) => boolean;
   /** **What this call runs as a program on this machine**, in words for the refusal (`a shell command`), or null.
    *  A phone's turn runs none (security pass 2026-09-25), and is refused before any card (`dispatch.ts`). */
   readonly program?: (input: z.output<z.ZodObject<S>>) => string | null;
@@ -317,8 +316,8 @@ export type Tool = {
   readonly shownOf?: (raw: unknown) => unknown;
   /** Whether the typed line names this call (`ToolDef.named`). */
   readonly namedBy?: (raw: unknown, line: string) => boolean;
-  /** The call as the shell line a judge reads, or null (`ToolDef.judgedAs`). */
-  readonly judgedAs?: (raw: unknown) => string | null;
+  /** Whether the call only brings something in (`ToolDef.bringsIn`). */
+  readonly bringsIn?: (raw: unknown) => boolean;
   /** The program this call runs here, in words, or null (`ToolDef.program`). */
   readonly programOf?: (raw: unknown) => string | null;
   /** The task this call carries on, or null (`ToolDef.recovers`). */
@@ -368,9 +367,9 @@ export const defineTool = <S extends z.ZodRawShape, O>(def: ToolDef<S, O>): Tool
     const parsed = def.shown === undefined ? null : def.schema.safeParse(raw);
     return parsed?.success === true ? def.shown?.(parsed.data) : undefined;
   },
-  judgedAs: (raw) => {
-    const parsed = def.judgedAs === undefined ? null : def.schema.safeParse(raw);
-    return parsed?.success === true ? (def.judgedAs?.(parsed.data) ?? null) : null;
+  bringsIn: (raw) => {
+    const parsed = def.bringsIn === undefined ? null : def.schema.safeParse(raw);
+    return parsed?.success === true && def.bringsIn?.(parsed.data) === true;
   },
   namedBy: (raw, line) => {
     const parsed = def.named === undefined ? null : def.schema.safeParse(raw);

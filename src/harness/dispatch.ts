@@ -6,7 +6,6 @@ import { err, type Result } from '../core/result.js';
 import type { Registry } from '../tools/registry.js';
 import { calledAs, shownOn, type Permission, type Tool, type ToolContext } from '../tools/types.js';
 import { nobodyAskedFor } from './never.js';
-import { judgedSafe } from '../tools/shell-judge.js';
 import { KILLED_BY_YOU } from '../core/words.js';
 import { startupFailed } from './silence.js';
 import { inForce } from './shadow.js';
@@ -115,15 +114,12 @@ const dialed = (tool: Tool, input: unknown, ctx: ToolContext, permission: Permis
   const dial = permission === 'write' && personTyped(ctx) && undoable(tool, input, ctx.cwd) ? UNDOABLE_AT[ctx.tasks.profile()] : undefined;
   if (dial !== undefined) return dial;
   if (permission === 'write' && nobodyAskedFor(ctx.store, ctx.repo, ctx.tasks.profile()) !== null) return 'allow';
-  return judgedOrCarded(tool, input, ctx);
+  return broughtOrCarded(tool, input, ctx);
 };
 
-/** **On full-auto a clone or a fetch is the judge's, as the same line typed in the shell is** (`shell-judge.ts`): no card on
- *  its clear yes. Any other outward call, and any other word of the judge's, is the card. */
-const judgedOrCarded = async (tool: Tool, input: unknown, ctx: ToolContext): Promise<Decision> => {
-  const line = inForce(ctx.tasks.profile(), ctx.tasks.shadow().state) === 'full-auto' && personTyped(ctx) ? (tool.judgedAs?.(input) ?? null) : null;
-  return line !== null && (await judgedSafe(line, ctx)) ? 'allow' : carded(tool, input, ctx);
-};
+/** **On full-auto a clone or a fetch runs unasked**: it only brings something in. Any other outward call is the card. */
+const broughtOrCarded = (tool: Tool, input: unknown, ctx: ToolContext): Decision | Promise<Decision> =>
+  inForce(ctx.tasks.profile(), ctx.tasks.shadow().state) === 'full-auto' && personTyped(ctx) && tool.bringsIn?.(input) === true ? 'allow' : carded(tool, input, ctx);
 
 export const askingPermits: Permits = (tool, input, ctx) => {
   const refused = fromAPhone(tool, input, ctx);

@@ -339,8 +339,7 @@ export const gitWith = (g: Gh): UndoableEdit => ({ ...defineTool({
   },
   // The line asked for a PR: its push is that line's yes (`dispatch.ts lineAsked`), as a named publish is.
   named: (input, line) => (chained(input) ? prTail(input) : prPush(input.args)) !== null && asksForPr(line),
-  // A fetch or a clone, which only brings something in: full-auto's judge reads it as the shell's line is read.
-  judgedAs: (input) => (commandsIn(input).every((args) => bringsIn(verbOf(args))) ? typedAs(input) : null),
+  bringsIn: (input) => commandsIn(input).every((args) => bringsIn(verbOf(args))),
   // A phone's turn hands git no program: its `!` line is refused, and this is the same one.
   program: (input) => (commandsIn(input).some((args) => handsAProgram(verbOf(args))) ? 'a git line that runs a program' : null),
   handler: async (input, ctx) => {
