@@ -1,12 +1,13 @@
 // A picture file as a model is shown it: one dropped on the line (`harness/front-images.ts`), and one the chat opens itself.
-import { spawnSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
+import { promisify } from 'node:util';
 import { z } from 'zod';
 import { FRONT } from '../core/budgets.js';
-import { err } from '../core/result.js';
+import { err, tryCatch } from '../core/result.js';
 import type { ChatMessage, Dispatch, Image, Provider } from './types.js';
 
 /** Past this a picture is made smaller before it is sent: the vendors refuse one of five megabytes. */
@@ -28,8 +29,8 @@ export const pictureAt = async (path: string): Promise<Image | null> => {
   if (bytes.length <= MAX_BYTES) return { mediaType: mediaOf(path), data: bytes.toString('base64') };
   if (process.platform !== 'darwin') return null;
   const out = join(tmpdir(), `briefy-${randomUUID()}.jpg`);
-  const made = spawnSync('sips', ['-s', 'format', 'jpeg', '-Z', String(MAX_SIDE), path, '--out', out], { encoding: 'utf8' });
-  if (made.status !== 0) return null;
+  const made = await tryCatch(() => promisify(execFile)('sips', ['-s', 'format', 'jpeg', '-Z', String(MAX_SIDE), path, '--out', out]));
+  if (!made.ok) return null;
   const small = await readFile(out);
   return small.length <= MAX_BYTES ? { mediaType: 'image/jpeg', data: small.toString('base64') } : null;
 };

@@ -31,7 +31,6 @@
   "src/harness/earlier-life.ts": {"fs": 5},
   "src/harness/folders.ts": {"fs": 2},
   "src/harness/front-folders.ts": {"fs": 2},
-  "src/harness/front-images.ts": {"subprocess": 1},
   "src/harness/identity.ts": {"fs": 4},
   "src/harness/init-repo.ts": {"fs": 1},
   "src/harness/inspect.ts": {"fs": 3},

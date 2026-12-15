@@ -250,6 +250,19 @@ describe('screen reducer', () => {
     expect(cleared.tokens).toEqual(s.tokens);
   });
 
+  // 2026-12-15: "… and add", a task's card, then " a Contributing section" under it as a reply of its own.
+  it('goes on with a sentence over the news that landed under it, and opens a new reply after a call', () => {
+    const at = { seq: 1, at: 0, repo: '' }, said = (text: string) => ({ type: 'turn.delta' as const, turnId: 't1', text, ...at });
+    const replies = (screen: typeof s): readonly string[] => screen.lines.flatMap((l) => (l.kind === 'reply' ? [l.text] : []));
+    let s = reduce(initial('x'), { type: 'turn.started', turnId: 't1', kind: 'chat', input: 'two jobs', ...at });
+    s = reduce(s, said('One, and'));
+    s = reduceClient(s, { type: 'local.note', text: 'news' });
+    s = reduce(s, said(' two.'));
+    expect(replies(s)).toEqual(['One, and two.']);
+    s = reduce(s, { type: 'tool.called', turnId: 't1', callId: 'c1', name: 'recall', input: {}, ...at });
+    expect(replies(reduce(s, said('Three.')))).toEqual(['One, and two.', 'Three.']);
+  });
+
   // Task row 104: turn ids start again at every daemon's boot, so a replay across two holds an old `t1` — and a quiet
   // command numbered `t1` in the later one drew its end under that old answer, a bare `✳ 2s · done` with nothing above.
   it('draws a turn\'s end under its own answer only, whatever an earlier daemon numbered its turns', () => {
