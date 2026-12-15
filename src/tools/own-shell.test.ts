@@ -64,6 +64,7 @@ describe('a command in the model’s own harness', () => {
     door.seen('u1', call, { name: 'shell', input: { command: 'rm notes.md' } });
     expect(await door.permit(call, undefined, 'u1')).toBeNull();
     rmSync(file);
+    expect(await door.measured?.('u1')).toContain('^Z puts back');
     door.said('u1', '', false);
     await vi.waitFor(() => { expect(events.filter((e) => e.type === 'chat.ran')).toHaveLength(1); });
     expect(cards).toEqual([]);

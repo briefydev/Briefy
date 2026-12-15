@@ -44,6 +44,9 @@ export const keepNow = (path: string): Copy | undefined => {
   return copied.ok ? { path, id, kept } : undefined;
 };
 
+/** Read by the model beside the answer of a command the project was kept before: it told a user a deleted file was gone. */
+const KEPT_SAID = 'Briefy kept the project as it was before this command: ^Z puts back what it deleted or changed.';
+
 export type OwnDoorOptions = { readonly permits: Permits; readonly context: () => ToolContext };
 
 export const createOwnDoor = (o: OwnDoorOptions): OwnDoor => {
@@ -96,6 +99,7 @@ export const createOwnDoor = (o: OwnDoorOptions): OwnDoor => {
   };
   return {
     measured: async (id) => {
+      if (snaps.has(id)) return KEPT_SAID;
       const edit = edits.get(id);
       edits.delete(id);
       const line = edit === undefined ? null : await editMeasured({ ...o.context(), turnId: edit.turnId }, edit);
