@@ -37,7 +37,7 @@ const ranUpdate = async (b: Behind): Promise<Result<void, string>> => {
   return ran.ok ? ok(undefined) : err(ran.error.message.trim().split('\n').at(-1) ?? 'it failed');
 };
 
-export type CliNewsDeps = {
+type CliNewsDeps = {
   readonly rows: () => readonly CliRelease[];
   /** The models each sign-in lists now, by family. */
   readonly models: () => Readonly<Record<string, readonly string[]>>;
