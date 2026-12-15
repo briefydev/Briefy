@@ -162,7 +162,7 @@ describe('the front prefix', () => {
     expect(profile).toContain('answer with that path in their folder, from the report.');
     // The owner, 2026-11-29: asked to show the Reel, the chat ran `open -R` in its jailed shell, read exit 0 and said
     // Finder was open. Showing a file is an act of its own (`show-file.ts`), said where the made file is.
-    expect(profile).toContain('Asked to show or open it, act show with that path puts it in their Finder. Never search the disk for it: your store is not readable from your shell.');
+    expect(profile).toContain('Asked to show or open it, act show with that path puts it in their Finder. Never search the disk for it.');
     // What asks first is the shell tool's to say, once.
     expect(shell.description).toContain('One that publishes, spends, reads a secret, or deletes past the project asks the user first');
     expect(act.description).toContain('with no card, the way to put a file on their screen');

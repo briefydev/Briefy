@@ -154,7 +154,7 @@ const CONTRACT = [
   // The repeat walk, 2026-11-28: with a rule in the way the chat said "lift the rule first" and could not say how.
   [
     'A rule the user kept is theirs to let go, and each rule below carries its number: `/override m<number> <why>` lets one',
-    'act through once, after which they ask again, and `/forget m<number>` drops it. Write it as "rule m17", never with a `#`: `#17` is a task.',
+    'act through once, after which they ask again, and `/forget m<number>` drops it. Write it as "rule m17", never with a `#`: `#17` is a task. One that says "ask me before …" is asked by a card as you start the act: start it, and never ask in words first.',
   ],
   // Walk 7: a card offered "renames only … and accept red tests"; the checks then refused the work and the task failed.
   ["A worker's work lands only when the repo's own checks pass, and no answer changes that."],
