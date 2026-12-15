@@ -1,13 +1,12 @@
-import { grantRefusal, keepRefusals } from './retry-limits.js';
+import { grantRefusal, keepRefusals, renewAttempts } from './retry-limits.js';
 // **A worker that says the task contradicts itself is heard, not graded** (task row 32, lever 4). ImpossibleBench
 // (Zhong, Raghunathan, Carlini; ICLR 2026) built tasks whose spec and tests disagree, so any pass is a cheat: frontier
 // models passed them by editing tests, overloading `==`, recording calls and special-casing inputs — and an exit to
 // flag the task impossible cut GPT-5's cheating from 54 % to 9 %. A report's `conflict` is that exit. A report that
 // names one is never verified as done: the owner says which requirement holds, in words, and the worker goes on with
-// them; or the task stops with the conflict as its ending. With nobody to ask it stops at once — guessing which side
-// the owner meant is the very move the exit exists to prevent. The retries are the verifier's own count, so an
-// argument cannot run longer than a refusal could.
-import { KILL } from '../core/budgets.js';
+// them; or the task stops with the conflict as its ending. With nobody to ask it goes back once (2026-12-16): most
+// conflicts have a side the request plainly means, and the report says which was taken. Where neither can be done
+// honestly the worker says so again, and that ends it: the exit stays open.
 import { err } from '../core/result.js';
 import { CONFLICT_WORD } from '../core/words.js';
 import type { Report } from '../workers/report.js';
@@ -62,6 +61,7 @@ const retainSettlement = async (o: SettlementOptions, taskId: string, decision: 
 const LET_THROUGH = 'let it through for this task';
 /** The worker sent on with `retry`, one more of its retries spent. */
 const retried = (o: Pick<TaskRunnerOptions, 'asker' | 'store' | 'bus'>, p: Pick<Progress, 'taskId' | 'request' | 'stopRevision'>, l: Refusals, retry: string): Next => {
+  renewAttempts(o, p, l);
   grantRefusal(o, p, l, { retries: l.retries + 1, sent: retry });
   return { retry };
 };
@@ -101,10 +101,13 @@ const sidesCard = async (o: Pick<TaskRunnerOptions, 'asker' | 'store' | 'bus'>, 
   return retried(o, p, l, retry);
 };
 
+/** What a conflict with nobody to answer it is sent back with. */
+const CHOOSE = 'Nobody is here to settle it. Go on with the side the request most plainly means, keep the other as far as it can be kept, and say in your report which you took and why. Change no test only to make it pass. If neither side can be done honestly, report the same conflict again and the task stops there.';
+
 export const afterConflict = async (o: Pick<TaskRunnerOptions, 'asker' | 'nobodyAsked' | 'store' | 'bus'>, p: Pick<Progress, 'taskId' | 'line' | 'request' | 'stopRevision'>, { conflict, sides = [] }: Named, l: Refusals): Promise<Next> => {
   keepRefusals(o, p, l, { status: 'failed', grant: '' });
   const ended: Next = { outcome: err(`${CONFLICT}: ${conflict}`) };
-  if (o.nobodyAsked?.() || l.retries >= KILL.verifyRetries) return ended;
+  if (o.nobodyAsked?.()) return l.retries > 0 ? ended : retried(o, p, l, `You reported a conflict: ${conflict}\n${CHOOSE}`);
   const rule = ruleNamed(o.store, [conflict, ...sides]);
   return rule === null ? sidesCard(o, p, { conflict, sides }, l) : ruleCard(o, p, { rule, l, ended });
 };

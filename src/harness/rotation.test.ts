@@ -13,7 +13,7 @@ import { emptyCheckpoint, type Checkpoint } from '../workers/report.js';
 import type { Booted } from './boot.js';
 import * as credit from './credit.js';
 import { bootHarness } from './fixture.js';
-import { answerRunner } from './model-fixture.js';
+import { answerRunner, switchesOnMove } from './model-fixture.js';
 import { sentBack, unusable } from './rotation.js';
 import * as workerAnswer from './worker-answer.js';
 
@@ -42,6 +42,7 @@ const scripted = (spawns: Spawns, legs: readonly (readonly WorkerEvent[])[]) => 
 const run = async (legs: readonly (readonly WorkerEvent[])[], before?: (b: Booted) => void): Promise<{ readonly b: Booted; readonly seen: readonly Stamped[]; readonly given: () => Spawns }> => {
   const spawns: Spawns = [];
   const { b, seen } = await observe(scripted(spawns, legs));
+  switchesOnMove(b);
   before?.(b);
   await b.runner?.run('1', 'add auth to the api', 'implement');
   return { b, seen, given: () => spawns.filter((s) => s.length > 0) };
@@ -55,7 +56,7 @@ const over = async (r: Awaited<ReturnType<typeof run>>, rotated: number, workers
   expect(r.seen.some((e) => e.type === ending)).toBe(true);
 };
 
-describe('a rotation on a served model that moved', () => {
+describe('a hand-over to the next worker, at a person’s switch', () => {
   // Owner's store, 2026-10-30: #3396 (g228) and #3500 (g238) met a raw capacity failure in the hand-over's checkpoint
   // ask, both on the selected native model.
   it('retries capacity during the hand-over and pauses on the selected model and login', async () => {
@@ -75,6 +76,7 @@ describe('a rotation on a served model that moved', () => {
     } as const;
     try {
       const { runner, acquire } = answerRunner(h, lease);
+      h.bus.subscribe((e) => { if (e.type === 'task.alert' && e.kind === 'model-mismatch') void runner.switch('1', { adapter: 'codex-native', model: 'm-3' }); });
       const result = await runner.run('1', 'add auth', 'investigate');
       expect(result).toEqual(err(expect.stringContaining(`paused gpt-6.1-sol at capacity: ${capacity}`)));
       expect(h.store.task('1')).toMatchObject({ ok: true, value: { state: 'paused', adapter: 'codex-native', model: 'gpt-6.1-sol' } });
@@ -104,13 +106,13 @@ describe('a rotation on a served model that moved', () => {
     expect(next).not.toContain(PROSE);
   });
 
-  it('rotates once and starts one worker, however many alerts come in the leg and in the checkpoint ask', async () => {
+  it('rotates once and starts one worker, however many switches come in the leg and in the checkpoint ask', async () => {
     const r = await run([
       [...MODEL_MOVED, ...MODEL_MOVED, ...MODEL_MOVED, { type: 'text', text: PROSE }],
       [...MODEL_MOVED, ...MODEL_MOVED, checkpoint({ done: ['read the routes'], remaining: ['wire the middleware'] })],
     ]);
     await over(r, 1, 2, 'task.done');
-    // The leg and the checkpoint ask, and nothing more, on the worker the alerts came from.
+    // The leg and the checkpoint ask, and nothing more, on the worker the switches came to.
     expect(r.given()[0]).toHaveLength(2);
   });
 

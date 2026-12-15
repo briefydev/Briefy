@@ -286,15 +286,16 @@ describe('a failing test, put to the throw-probe first', () => {
   };
   /** A refusal of `v` put to a probe that finds `evidence`, before a judge that would take it: `nobody` is full-auto. */
   /** …and `probedWith`, what the probe was asked of. `task` is TASK's place, `says` the judge's word in place of accept. */
-  const probedOn = async (evidence: readonly Evidence[] | Error, o: { readonly v?: Verification; readonly nobody?: true; readonly answer?: string; readonly task?: typeof TASK; readonly says?: Recourse } = {}): Promise<{ readonly h: ReturnType<typeof bootHarness>; readonly next: Awaited<ReturnType<typeof afterRefusal>>; readonly asked: ReturnType<typeof judgeSaying>['asked']; readonly l: Refusals; readonly probedWith: Parameters<Probe>[1][] }> => {
+  const probedOn = async (evidence: readonly Evidence[] | Error, o: { readonly v?: Verification; readonly nobody?: true; readonly answer?: string; readonly task?: typeof TASK; readonly says?: Recourse; /** Its retries are spent. */ readonly spent?: true } = {}): Promise<{ readonly h: ReturnType<typeof bootHarness>; readonly next: Awaited<ReturnType<typeof afterRefusal>>; readonly asked: ReturnType<typeof judgeSaying>['asked']; readonly l: Refusals; readonly probedWith: Parameters<Probe>[1][] }> => {
     const h = bootHarness();
     if (o.answer !== undefined) answering(h, o.answer);
     const { judge, asked } = o.says === undefined ? unjudged() : judgeSaying({ recourse: o.says });
-    const l = fresh();
+    const l = { ...fresh(), retries: o.spent === true ? 99 : 0 };
     const { probe, asked: probedWith } = probing(evidence);
     const next = await afterRefusal({ ...h, judge, probe, ...(o.nobody === undefined ? {} : { nobodyAsked: () => true }) }, o.task ?? TASK, { v: o.v ?? red(), report: REPORT }, l);
     return { h, next, asked, l, probedWith };
   };
+  const endingOf = (next: Awaited<ReturnType<typeof afterRefusal>>): string => ('retry' in next ? 'sent back' : next.outcome.ok ? 'taken' : next.outcome.error);
   /** Nobody ruled on it: the judge was asked for no recourse, and no supervisor decision was said. */
   const undecided = (h: Pick<ReturnType<typeof bootHarness>, 'seen'>, asked: ReturnType<typeof judgeSaying>['asked']): void => {
     expect(asked.recourse).toEqual([]);
@@ -335,31 +336,27 @@ describe('a failing test, put to the throw-probe first', () => {
     { other: true, setup: false },
     { other: false, setup: true },
     { other: true, setup: true },
-  ])('an unavailable probe stays unresolved beside normal checks, other red check: $other, setup error: $setup', async ({ other, setup }) => {
+  ])('an unavailable probe goes back to the worker with its evidence, then holds, other red check: $other, setup error: $setup', async ({ other, setup }) => {
     const why = setup ? 'EACCES: probe checkout is unreadable' : "the base did not load — Cannot find package 'dep'";
     const proof = `sum.test.mjs: could not check — ${why}`;
-    const { h, next, asked } = await probedOn(setup ? new Error(why) : [{ kind: 'unavailable', file: 'sum.test.mjs', why }], {
-      nobody: true,
-      v: red(other ? [{ name: 'typecheck', ok: false, evidence: 'TS2322' }] : []),
-      says: { kind: 'retry', note: 'fix the types' },
-    });
-    if (other) {
-      expect(asked.recourse).toHaveLength(1);
-      expect('retry' in next && next.retry).toContain('- typecheck: TS2322');
-    } else {
-      expect(next).toEqual({ outcome: err(`held: test unresolved — ${proof}`) });
-      expect(asked.recourse).toEqual([]);
-      expect(h.seen.filter((e) => e.type === 'task.alert')).toEqual([]);
-    }
+    const o = { nobody: true, v: red(other ? [{ name: 'typecheck', ok: false, evidence: 'TS2322' }] : []) } as const;
+    const evidence = setup ? new Error(why) : [{ kind: 'unavailable', file: 'sum.test.mjs', why } as const];
+    const back = await probedOn(evidence, o);
+    expect('retry' in back.next && back.next.retry).toContain(`The throw-probe’s note: ${proof}\nnothing here can say whether this red is your change’s.`);
+    expect('retry' in back.next && back.next.retry.includes('- typecheck: TS2322')).toBe(other);
+    const { h, next, asked } = await probedOn(evidence, { ...o, spent: true });
+    expect(next).toEqual({ outcome: err(`held: test unresolved — ${proof}`) });
+    expect(asked.recourse).toEqual([]);
+    expect(h.seen.filter((e) => e.type === 'task.alert')).toEqual([]);
     expect(h.seen.filter((e) => e.type === 'supervisor.decided')).toEqual([]);
   });
 
   it.each([
-    { mode: 'automatic', nobody: true as const, startup: false },
-    { mode: 'card', answer: 'accept', startup: false },
-    { mode: 'automatic', nobody: true as const, startup: true },
-    { mode: 'card', answer: 'accept', startup: true },
-  ])('all red tests could not be probed: held with evidence, never accepted in $mode, startup: $startup', async (options) => {
+    { mode: 'automatic', nobody: true as const, startup: false, taken: 0 },
+    { mode: 'card', answer: 'accept', startup: false, taken: 1 },
+    { mode: 'automatic', nobody: true as const, startup: true, taken: 0 },
+    { mode: 'card', answer: 'accept', startup: true, taken: 1 },
+  ])('all red tests could not be probed, its retries spent: held with nobody to ask, the owner’s accept taken, in $mode, startup: $startup', async (options) => {
     const why = options.startup ? 'the base did not start tests or show the same startup error' : 'probe checkout is unreadable';
     const file = options.startup ? 'test' : 'sum.test.mjs';
     const otherFile = options.startup ? 'unit' : 'other.test.mjs';
@@ -373,20 +370,20 @@ describe('a failing test, put to the throw-probe first', () => {
     const { h, next, asked, l, probedWith } = await probedOn([
       { kind: 'unavailable', file, why },
       { kind: 'unavailable', file: otherFile, why },
-    ], { ...options, v: { ...v, checks: v.checks.map((c) => c.name === 'test' ? { ...c, evidence: `${c.evidence}${startup}` } : c) } });
+    ], { ...options, spent: true, v: { ...v, checks: v.checks.map((c) => c.name === 'test' ? { ...c, evidence: `${c.evidence}${startup}` } : c) } });
     expect(probedWith).toEqual([[
       { name: 'test', failing: ['sum.test.mjs'], ...(options.startup ? { startup: FIRST_ERROR } : {}) },
       { name: 'unit', failing: ['other.test.mjs'], ...(options.startup ? { startup: FIRST_ERROR } : {}) },
     ]]);
     const held = `held: test, unit unresolved — ${proof}; ${otherProof}`;
-    expect(next).toEqual({ outcome: err(held) });
+    expect(endingOf(next)).toBe(options.taken === 1 ? 'taken' : held);
     expect(asked.recourse).toEqual([]);
-    expect(l.retries).toBe(0);
+    expect(l.retries).toBe(99);
     const cards = h.seen.filter((e) => e.type === 'question.asked');
     if (options.mode === 'card') {
       expect(cards).toMatchObject([{ text: `the verifier refused the report — \`test\`, \`unit\` failed\ntest:\nFAIL sum.test.mjs${startup}\nunit:\nFAIL other.test.mjs${startup}\nthe throw-probe:\n${proof}\n${otherProof}` }]);
     } else expect(cards).toEqual([]);
-    expect(h.seen.filter((e) => e.type === 'task.done' || e.type === 'supervisor.decided')).toEqual([]);
+    expect(h.seen.filter((e) => e.type === 'supervisor.decided')).toHaveLength(options.taken);
   });
 
   it('an unnamed red alone is never startup evidence', async () => {
@@ -397,7 +394,7 @@ describe('a failing test, put to the throw-probe first', () => {
     ]) {
       // Unnamed and unattributed: run whole on the base, then back to the worker once, said so, never as a startup error (g307).
       const { next, probedWith } = await probedOn([STARTUP], { v: evidence, nobody: true });
-      expect('retry' in next && next.retry).toContain('without naming a failing test file');
+      expect('retry' in next && next.retry).toContain('it named no failing test file');
       expect('retry' in next && next.retry).not.toContain('could not start');
       expect(probedWith).toEqual([[{ name: 'test', failing: [] }]]);
     }
@@ -407,7 +404,7 @@ describe('a failing test, put to the throw-probe first', () => {
     const v = crashed();
     const { next, asked } = await probedOn(other === 'test' ? [STARTUP, UNSURE] : [STARTUP], {
       v: { ...v, checks: [...v.checks, { name: other === 'test' ? 'unit' : other, ok: false, evidence: other === 'test' ? 'FAIL sum.test.mjs' : 'TS2322', ...(other === 'test' ? { failing: ['sum.test.mjs'] } : {}) }] },
-      answer: 'accept',
+      answer: 'accept', spent: true,
     });
     expect(asked.recourse).toHaveLength(other === 'test' ? 0 : 1);
     expect('outcome' in next && next.outcome.ok && next.outcome.value.decisions).toContain(`tests could not start here: ${FIRST_ERROR}`);
@@ -442,7 +439,7 @@ describe('a failing test, put to the throw-probe first', () => {
     const SLOW = 'slow.test.mjs';
     const cut = (picked?: readonly string[], also: Partial<Check> = {}): Verification => ({ passed: false, checks: [{ name: 'test', ok: false, tests: true, scoped: true, timedOut: true, evidence: 'stopped at 5m00s: it ran past its time — it said last: FAIL sum.test.mjs', failing: ['sum.test.mjs'], ...(picked === undefined ? {} : { picked }), ...also }] });
     /** Each file asked of the probe, answered by what it is: the first run's named file red on the base, `slow` as given. */
-    const cutOn = async (slow: Evidence, o: { readonly v?: Verification; readonly named?: Evidence; readonly answer?: string } = {}): Promise<{ readonly h: ReturnType<typeof recordedHarness>; readonly next: Awaited<ReturnType<typeof afterRefusal>>; readonly asked: Parameters<Probe>[1][]; readonly alerts: string; readonly l: Refusals; readonly roots: readonly string[] }> => {
+    const cutOn = async (slow: Evidence, o: { readonly v?: Verification; readonly named?: Evidence; readonly answer?: string; readonly spent?: true } = {}): Promise<{ readonly h: ReturnType<typeof recordedHarness>; readonly next: Awaited<ReturnType<typeof afterRefusal>>; readonly asked: Parameters<Probe>[1][]; readonly alerts: string; readonly l: Refusals; readonly roots: readonly string[] }> => {
       const h = recordedHarness();
       h.store.ensureTask('1', TASK.line, 'implement');
       if (o.answer !== undefined) answering(h, o.answer);
@@ -450,7 +447,7 @@ describe('a failing test, put to the throw-probe first', () => {
       const watch = createRootCause({ ...h, file: (line) => { roots.push(line); return Promise.resolve('→ implement #9'); } });
       const asked: Parameters<Probe>[1][] = [];
       const probe: Probe = (_id, tests) => { asked.push(tests); return Promise.resolve(tests.flatMap((t) => t.failing.map((file) => file === SLOW ? slow : { ...(o.named ?? BASED), file }))); };
-      const l = fresh();
+      const l = { ...fresh(), retries: o.spent === true ? 99 : 0 };
       const refused = { v: o.v ?? cut(['sum.test.mjs', SLOW]), report: REPORT };
       const next = await afterRefusal({ ...h, judge: unjudged().judge, probe, ...(o.answer === undefined ? { nobodyAsked: () => true } : {}) }, TASK, refused, l);
       // The same cut on a second task: a held one would be the repeat a root-cause task is filed for.
@@ -479,11 +476,12 @@ describe('a failing test, put to the throw-probe first', () => {
       expect(taken((await cutOn({ ...BASED, file: SLOW })).next)).toBe(true);
     });
 
-    it('puts an unfinished file the probe cannot clear on the existing road: the owner’s card, or the hold it always had', async () => {
+    it('puts an unfinished file the probe cannot clear on the existing road: the worker, then the owner’s card, or the hold it always had', async () => {
       const unsure: Evidence = { ...UNSURE, file: SLOW };
-      const held = await cutOn(unsure);
+      expect('retry' in (await cutOn(unsure)).next).toBe(true);
+      const held = await cutOn(unsure, { spent: true });
       expect(held.next).toEqual({ outcome: err(expect.stringMatching(/^held: test unresolved — .*slow\.test\.mjs: inconclusive — red on the base too$/u)) });
-      const card = await cutOn(unsure, { answer: 'accept' });
+      const card = await cutOn(unsure, { answer: 'accept', spent: true });
       expect(taken(card.next)).toBe(true);
     });
 
@@ -814,16 +812,18 @@ describe('a failing test, put to the throw-probe first', () => {
     expect(decided?.type === 'supervisor.decided' && decided.what).toContain('set test aside as unrelated to the change — sum.test.mjs: 0 hits');
   });
 
-  it('inconclusive or no evidence at all, with nobody to ask: held — never sent back, never taken, never judged', async () => {
+  it('inconclusive or no evidence at all, with nobody to ask: back to the worker, then held — never taken, never judged', async () => {
     const cases: readonly (readonly [readonly Evidence[], string])[] = [
       [[UNSURE], 'sum.test.mjs: inconclusive — red on the base too'],
       [[], 'sum.test.mjs: inconclusive — the probe returned no attribution'],
     ];
     for (const [evidence, why] of cases) {
-      const { h, next, asked, l, probedWith } = await probedOn(evidence, { nobody: true });
+      const back = await probedOn(evidence, { nobody: true });
+      expect('retry' in back.next && back.next.retry).toContain(why);
+      expect(back.l.retries).toBe(1);
+      const { h, next, asked, probedWith } = await probedOn(evidence, { nobody: true, spent: true });
       expect('outcome' in next && !next.outcome.ok && next.outcome.error).toBe(`held: test unresolved — ${why}`);
       expect(probedWith).toEqual([[{ name: 'test', failing: ['sum.test.mjs'] }]]);
-      expect(l.retries).toBe(0);
       expect(asked.recourse).toEqual([]);
       expect(h.seen.some((e) => e.type === 'supervisor.decided' || e.type === 'task.alert')).toBe(false);
     }
@@ -842,7 +842,7 @@ describe('a failing test, put to the throw-probe first', () => {
       const o = { ...h, judge, probe, nobodyAsked: () => true };
       const l = fresh();
       const first = await afterRefusal(o, TASK, { v, report: REPORT }, l);
-      expect('retry' in first && first.retry).toContain('The throw-probe’s note: the test check failed without naming a failing test file');
+      expect('retry' in first && first.retry).toContain(`The throw-probe’s note: test: ${NONE_NAMED}\nnothing here can say whether this red is your change’s.`);
       expect(l.retries).toBe(1);
       const again = await afterRefusal(o, TASK, { v, report: REPORT }, l);
       expect('outcome' in again && !again.outcome.ok && again.outcome.error).toBe(`verifier: test failed — red with no failing test file named, and its retry is spent: ${v.checks[0]?.evidence.split('\n').join(' · ') ?? ''}`);
@@ -857,39 +857,40 @@ describe('a failing test, put to the throw-probe first', () => {
     const said = ['Error: Test timed out in 20000ms.', ' ❯ src/harness/judge-verdicts.test.ts:490:21', 'This error originated in "src/ui/client.test.ts" test file. It doesn\'t mean the error was thrown inside the file itself, but while it was running.', 'The latest test that might\'ve caused the error is "reaches its caller whole".'].join('\n');
     const v: Verification = { passed: false, checks: [{ name: 'test', ok: false, evidence: said, ...failingOf(said) }] };
     const files = ['src/harness/judge-verdicts.test.ts', 'src/ui/client.test.ts'];
-    const { next, probedWith } = await probedOn(files.map((file) => ({ ...UNSURE, file })), { v, nobody: true });
+    const { next, probedWith } = await probedOn(files.map((file) => ({ ...UNSURE, file })), { v, nobody: true, spent: true });
     expect(probedWith).toEqual([[{ name: 'test', failing: ['src/harness/judge-verdicts.test.ts', 'src/ui/client.test.ts'] }]]);
     expect('outcome' in next && !next.outcome.ok && next.outcome.error).toBe(`held: test unresolved — ${files.map((file) => `${file}: inconclusive — red on the base too`).join('; ')}`);
   });
 
   it('a zero beside an inconclusive is still unresolved: zero-hit proof must cover every failing file', async () => {
     const h = bootHarness();
-    const next = await afterRefusal({ ...h, judge: unjudged().judge, probe: probing([ZERO, { ...UNSURE, file: 'b.test.mjs' }]).probe, nobodyAsked: () => true }, TASK, { v: red(), report: REPORT }, fresh());
+    const next = await afterRefusal({ ...h, judge: unjudged().judge, probe: probing([ZERO, { ...UNSURE, file: 'b.test.mjs' }]).probe, nobodyAsked: () => true }, TASK, { v: red(), report: REPORT }, { ...fresh(), retries: 99 });
     expect('outcome' in next && !next.outcome.ok && next.outcome.error).toBe('held: test unresolved — sum.test.mjs: 0 hits from 2 throws planted in the changed lines (0 passed, 1 failed with them in); b.test.mjs: inconclusive — red on the base too');
   });
 
   it('a red test that named no file beside one with zero-hit proof: unresolved, never taken as unrelated', async () => {
-    const { h, next, asked, probedWith } = await probedOn([ZERO], { v: red([{ name: 'e2e', ok: false, evidence: COUNTED }]), nobody: true });
+    const { h, next, asked, probedWith } = await probedOn([ZERO], { v: red([{ name: 'e2e', ok: false, evidence: COUNTED }]), nobody: true, spent: true });
     expect(probedWith).toEqual([[{ name: 'test', failing: ['sum.test.mjs'] }, { name: 'e2e', failing: [] }]]);
     expect('outcome' in next && !next.outcome.ok && next.outcome.error).toBe(`held: test, e2e unresolved — sum.test.mjs: 0 hits from 2 throws planted in the changed lines (0 passed, 1 failed with them in); e2e: ${NONE_NAMED}`);
     undecided(h, asked);
   });
 
   it('inconclusive with someone to ask: the owner’s card carries the evidence, and their word decides', async () => {
-    const { h, next, asked } = await probedOn([UNSURE], { answer: 'retry' });
+    const { h, next, asked, l } = await probedOn([UNSURE], { answer: 'retry', spent: true });
+    // The owner's own retry runs, whatever was spent before it.
+    expect(l.retries).toBe(1);
     const card = h.seen.find((e) => e.type === 'question.asked');
     expect(card?.type === 'question.asked' && card.text).toBe('the verifier refused the report — `test` failed\ntest:\nFAIL sum.test.mjs\nthe throw-probe:\nsum.test.mjs: inconclusive — red on the base too');
     expect('retry' in next && next.retry).toContain('The judge’s note: the owner sent it back');
     expect(asked.recourse).toEqual([]);
-    const { next: held } = await probedOn([UNSURE], { answer: WITHDRAWN });
+    const { next: held } = await probedOn([UNSURE], { answer: WITHDRAWN, spent: true });
     expect('outcome' in held && !held.outcome.ok && held.outcome.error).toBe('held: test unresolved — sum.test.mjs: inconclusive — red on the base too');
   });
 
-  it('inconclusive beside another red check: the judge decides the other, and cannot take the report over the unresolved test', async () => {
-    const { h, next, asked } = await probedOn([UNSURE], { v: red([{ name: 'typecheck', ok: false, evidence: 'TS2322' }]), nobody: true });
-    expect(asked.recourse).toHaveLength(1);
-    expect('outcome' in next && !next.outcome.ok && next.outcome.error).toBe('held: test unresolved — sum.test.mjs: inconclusive — red on the base too');
-    expect(h.seen.some((e) => e.type === 'supervisor.decided')).toBe(false);
+  it('inconclusive beside another red check: both go back to the worker in one note', async () => {
+    const { next, asked } = await probedOn([UNSURE], { v: red([{ name: 'typecheck', ok: false, evidence: 'TS2322' }]), nobody: true });
+    expect('retry' in next && ['- typecheck: TS2322', 'sum.test.mjs: inconclusive — red on the base too'].every((said) => next.retry.includes(said))).toBe(true);
+    expect(asked.recourse).toEqual([]);
   });
 
   describe('the judge’s word, as before #444 (S183)', () => {
@@ -905,7 +906,7 @@ describe('a failing test, put to the throw-probe first', () => {
       const { next: killed } = await probedOn([UNCHANGED], { nobody: true, says: KILL });
       expect('outcome' in killed && !killed.outcome.ok && killed.outcome.error).toBe(KILLED);
       const { next: held, asked: unasked } = await probedOn([UNCHANGED, { kind: 'unavailable', file: 'other.test.mjs', why: 'probe checkout is unreadable' }], {
-        v: red([{ name: 'unit', ok: false, evidence: 'FAIL other.test.mjs', failing: ['other.test.mjs'] }]), nobody: true,
+        v: red([{ name: 'unit', ok: false, evidence: 'FAIL other.test.mjs', failing: ['other.test.mjs'] }]), nobody: true, spent: true,
       });
       expect(held).toEqual({ outcome: err('held: test, unit unresolved — sum.test.mjs: not probed — the change is empty, no path differs from the base; other.test.mjs: could not check — probe checkout is unreadable') });
       expect(unasked.recourse).toEqual([]);

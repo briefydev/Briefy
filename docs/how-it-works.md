@@ -1130,10 +1130,10 @@ When you open a CLI yourself, more of it is yours:
   remain under your control; recovery does not override them. Failed diagnostics and failed resumes show their
   reason on the task.
 - **A recheck that cannot run says so.** If packages, permissions or setup prevent Briefy
-  from rechecking a failing test, the task keeps `could not check` and the reason. That missing recheck holds the task
-  even when every other check passes: it ends `held: test unresolved — …`. Where you can be asked, a card comes up
-  first: **retry** sends the work back within its correction limit, while **accept**, or no answer, still ends held.
-  If something else is red too, that can still go back to the worker, but accepting it does not lift the hold.
+  from rechecking a failing test, the task keeps `could not check` and the reason, and the work goes back to the
+  worker with it: it runs the check itself, fixes what is its own, and says in its report what is not. If the same
+  test is still red after that, a card comes up where you can be asked: **retry** sends the work back again, and
+  **accept** takes it as done. With no answer it ends `held: test unresolved — …`, its branch kept.
 - **Tests that cannot start are compared with the base.** A test check
   that fails while starting — a setup error, a missing package or module, a runner refused permission — runs again
   on the task's branch and base, even when no failing file is named. The same startup error on both is not the change's: the check

@@ -10,6 +10,7 @@ import { DEFAULT_LIMITS } from '../core/limits.js';
 import { createSemaphore } from '../core/semaphore.js';
 import { emptyReport } from '../workers/report.js';
 import type { Leased, Pool } from '../workers/pool.js';
+import type { Booted } from './boot.js';
 import type { TestHarness } from './fixture.js';
 import { NO_DOORS, NO_QUOTA } from './fixture.js';
 import { createTaskRunner, type TaskRunner, type TaskRunnerOptions } from './tasks.js';
@@ -111,4 +112,14 @@ export const answerRunner = (h: TestHarness, lease: Leased): { readonly options:
     },
   };
   return { options, runner: createTaskRunner(options), acquire, rotate, park, slots, compile };
+};
+
+/** A person who moves a task to a fresh worker of its own CLI the moment its row says another model served it
+ *  (`kit.ts MODEL_MOVED`): what a test of the hand-over drives it with. */
+export const switchesOnMove = (b: Pick<Booted, 'bus' | 'store' | 'tasks'>): void => {
+  const adapterIn = (store: Booted['store'], id: string): string => { const row = store.task(id); return row.ok ? row.value?.adapter ?? '' : ''; };
+  b.bus.subscribe((e) => {
+    if (e.type !== 'task.alert' || e.kind !== 'model-mismatch') return;
+    void b.tasks.switch(e.taskId, { adapter: adapterIn(b.store, e.taskId), model: 'm-3' });
+  });
 };

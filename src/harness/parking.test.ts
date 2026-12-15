@@ -18,6 +18,7 @@ import { denialOf, PARKED_CALL, type PermissionRequest, type Worker, type Worker
 import { rawSpawn, tempRepo, until } from '../workers/fixture.js';
 import { emptyCheckpoint } from '../workers/report.js';
 import { cuttable, exited } from '../workers/parking.js';
+import { switchesOnMove } from './model-fixture.js';
 import type { Booted } from './boot.js';
 import { board } from './task-fixture.js';
 import { insideJail, onHost, signalPid } from '../workers/jail-fixture.js';
@@ -210,6 +211,7 @@ const stand = async (v: Vendor & { readonly adapter: WorkerAdapter }): Promise<S
   const b = await mustBoot({ cwd: await tempRepo(), db: ':memory:', auth: NO_AUTH, workers: 'cold', adapters: [v.adapter], preferred: null, parkAfterMs: PARK_AFTER_MS });
   await b.tasks.setReviewMode('off');
   b.tasks.setProfile('manual');
+  switchesOnMove(b);
   const seen: Stamped[] = [];
   const rows: string[] = [];
   b.bus.subscribe((e) => {
@@ -410,7 +412,7 @@ describe('a worker waiting on a card', () => {
   // R20 review of the rotate lane's second round: "resuming" is the other word a park writes on the row, and a session
   // that, reopened, checkpoints before any tool rotates with it still there — a client attaching during the next
   // worker's boot restored that worker as held (R29).
-  onHost('says resuming no longer the moment a session reopened on a served model that moved rotates onto its next worker', async () => {
+  onHost('says resuming no longer the moment a session reopened is switched onto its next worker', async () => {
     const m = await play({ script: 'reopens', answer: 'allow' });
     expect(m.outcome.ok).toBe(true);
     expect(m.s.seen.filter((e) => e.type === 'worker.rotated')).toHaveLength(1);

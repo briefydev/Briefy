@@ -128,7 +128,7 @@ const NOTHING_SPENT: Spent = { raw: 0, weighted: 0, cacheRatio: cachedInputRatio
 const failedLeg = (error: string): Leg => ({ output: null, error, contextTokens: null, window: null, touched: false, spent: NOTHING_SPENT });
 
 /** Two readings summed. The newest weight stands: a leg's usage events are one served model's, and a change under
- *  the task is the watch's `model-mismatch`, which rotates. */
+ *  the task is the watch's `model-mismatch`, said on the row. */
 const addSpent = (a: Spent, b: Spent): Spent => ({ raw: a.raw + b.raw, weighted: a.weighted + b.weighted, cacheRatio: b.cacheRatio });
 
 /** What a leg's output *means*, for the runner that sequences them. These live beside `Leg` rather than in the

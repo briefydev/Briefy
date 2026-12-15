@@ -54,6 +54,19 @@ export const grantRefusal = (o: Context, p: Pick<Progress, 'taskId' | 'request' 
   keepRefusals(o, p, l, { sent: undefined, ...patch, status: 'issued', grant: randomUUID() });
   if (l.durable !== undefined) recordCorrection(o.store, { taskId: p.taskId, taskAt: l.durable.identity.taskAt, state: l.durable.state, cause: o.diagnosticCause ?? 'unknown' });
 };
+/** **A retry the owner asked for always runs** (2026-12-16): the count bounds what Briefy sends back by itself, and the
+ *  card offered "retry" that it then refused. Their word starts it over; the failure last seen is kept, so the same
+ *  one again asks them again. */
+export const renewAttempts = (o: Context, p: Pick<Progress, 'taskId' | 'request' | 'stopRevision'>, l: Refusals): void => {
+  if (l.retries < KILL.verifyRetries) return;
+  if (l.durable === undefined) { l.retries = 0; return; }
+  const { identity, state } = refreshed(o, p, l.durable), { refused } = l;
+  const saved = twice(() => o.store.freshTaskRetries(identity, state.revision));
+  if (!saved.ok) throw heldError(saved.error.message);
+  l.durable = { identity, state: saved.value };
+  Object.assign(l, saved.value);
+  keepRefusals(o, p, l, { status: 'failed', grant: '', refused, activeRun: state.activeRun });
+};
 export const retryDispatchHold = (store: Store, taskId: string): string => {
   const read = store.taskRetries(taskId);
   if (!read.ok) return `correction limits cannot be read: ${read.error.message}`;

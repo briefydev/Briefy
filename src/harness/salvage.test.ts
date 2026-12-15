@@ -55,21 +55,21 @@ const leftWith = async (files: Readonly<Record<string, string>>): Promise<{ read
 };
 
 describe('keep', () => {
-  it('names the report save when final leg usage kills a now-clean task', async () => {
+  it('names the report save when its worker dies on a now-clean tree', async () => {
     const { cwd } = await leftWith({ 'a.txt': 'saved at report\n' });
     const kept = await keep(cwd, '7', { message: 'Keep the reported change' });
     if (!kept.ok || kept.value === null) throw new Error('the report did not save its work');
-    const stopped = await keptOn(err('token cap'), { cwd, taskId: '7', kills: new Map([['7', 'token cap']]), byYou: new Map(), reported: kept.value });
-    expect(stopped).toEqual(err(`token cap${keptLine(kept)}`));
+    const stopped = await keptOn(err('exit 143'), { cwd, taskId: '7', died: true, byYou: new Map(), reported: kept.value });
+    expect(stopped).toEqual(err(`exit 143${keptLine(kept)}`));
   });
 
-  it.each(['completed', 'paused by you; /resume to continue', 'killed by you', 'real hang', 'worker threw', 'token cap'])('keeps uncommitted work only where a cap or watch kill stopped it: %s', async (stop) => {
+  it.each(['completed', 'paused by you; /resume to continue', 'killed by you', 'real hang', 'worker threw', 'exit 143'])('keeps uncommitted work only where its worker died: %s', async (stop) => {
     const { cwd, base } = await leftWith({ 'a.txt': 'preserved\n' });
     const outcome = stop === 'completed' ? ok(emptyReport({ summary: 'finished' })) : err(stop);
-    const capped = stop === 'token cap';
+    const capped = stop === 'exit 143';
     const result = await keptOn(outcome, {
       cwd, taskId: '7',
-      kills: new Map(capped ? [['7', stop]] : []),
+      died: capped,
       byYou: new Map(stop.includes('by you') ? [['7', stop]] : []),
     });
     expect(gitIn(cwd, ['rev-list', '--count', `${base}..HEAD`])).toBe(capped ? '1' : '0');
@@ -128,7 +128,7 @@ describe('keep', () => {
     const kept = await keep(cwd, '7');
     expect(kept.ok).toBe(false);
     expect(keptLine(kept)).toContain('not kept');
-    const ended = await keptOn(err('token cap'), { cwd, taskId: '7', kills: new Map([['7', 'token cap']]), byYou: new Map() });
+    const ended = await keptOn(err('exit 143'), { cwd, taskId: '7', died: true, byYou: new Map() });
     expect(ended.ok).toBe(false);
     if (!ended.ok) expect(ended.error).toContain('uncommitted work was not kept');
     expect((await keep('', '7')).ok).toBe(false);

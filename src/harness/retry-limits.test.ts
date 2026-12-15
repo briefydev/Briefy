@@ -363,9 +363,9 @@ describe('correction authority across supervised runs', () => {
           expect('retry' in next && next.retry).toContain('nothing failed');
           if ('retry' in next) corrections += 1;
         }
-        await expect(afterRefusal(h, p, refused, l)).rejects.toThrow('no fix attempts are left');
-        expect(corrections).toBe(2);
-        expect(retryDispatchHold(h.store, '1')).toBe(CORRECTION_HELD);
+        // Spent, and the owner says retry again: their word runs, its count started over.
+        expect('retry' in (await afterRefusal(h, p, refused, l))).toBe(true);
+        expect([corrections, l.retries, retryDispatchHold(h.store, '1')]).toEqual([2, 1, '']);
       });
     } finally { h.store.close(); }
   });

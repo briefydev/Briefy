@@ -1,5 +1,5 @@
 import { hashOf } from '../core/prefix.js';
-import { correctionCause, keepRefusals, refusalDecision, type DurableRefusals } from './retry-limits.js';
+import { correctionCause, keepRefusals, refusalDecision, renewAttempts, type DurableRefusals } from './retry-limits.js';
 // What becomes of a report the verifier refused (fix 3, gate a): the judge's call, never the loop's.
 //
 // The loop sent every refused report back `KILL.verifyRetries` times and then failed the task — #74 ran the same
@@ -19,8 +19,7 @@ import { correctionCause, keepRefusals, refusalDecision, type DurableRefusals } 
 // base too with no new failing case, it is a red that was already there: taken as unrelated, both case lists kept, and
 // that red filed once as its own fix, the row naming that heal (S259); unavailable probes and tests that could not
 // start stay unresolved with their evidence, as does other inconclusive evidence
-// — the owner's card, or held — never taken by briefy on its own, nor put to the judge. With nobody to ask, a red
-// that named no failing file goes back to the worker once first, said as unattributed (`unresolved`).
+// — back to the worker with it, then the owner's card, or held — never taken by briefy on its own (`unresolved`).
 //
 // **A change the probe finds empty** — no path at all between base and head — had nothing to test, so the whole
 //     refusal is the judge's: a "done" that changed nothing is a false done (eval e9). A change of docs, JSON or tests
@@ -40,7 +39,7 @@ import { attributionOf } from './root-cause.js';
 /** What this reads of the runner and the task: named, so a test can hand it exactly that. `probe`: a test seam — absent,
  *  the throw-probe runs on the task's own checkout. `start`: what starts a heal for a red already on the base — absent
  *  (a test, an eval), nothing is filed; `dial` decides whether one is (`base-heal.ts`). */
-type Deps = Pick<TaskRunnerOptions, 'store' | 'bus' | 'asker' | 'repo' | 'judge' | 'nobodyAsked' | 'dial' | 'publishes'> & { readonly probe?: Probe; readonly start?: StartTask };
+type Deps = Pick<TaskRunnerOptions, 'store' | 'bus' | 'asker' | 'repo' | 'judge' | 'nobodyAsked' | 'dial' | 'publishes'> & { readonly probe?: Probe; readonly start?: StartTask; /** The owner's own word sent it back: its attempts start over. */ readonly renew?: () => void };
 type Task = Pick<Progress, 'taskId' | 'line' | 'request' | 'stopRevision'> & { readonly taskAt?: number | undefined };
 import { refusedBy, verifierPrompt, type Check, type Verification } from './verify.js';
 import { ACCEPTED_OVER, acceptedOverRed, CHECKS_HELD, OWNER_ACCEPTED, passedApartFromBase, SCOPED_PASSED, SET_ASIDE } from '../core/words.js';
@@ -145,13 +144,15 @@ export const unanswered = (said: string): boolean => said === NO_CLIENT || said 
 const asked = async (o: Deps, p: Task, v: Verification, round: number): Promise<Recourse | null> => wordOf(await cardOf(o, p, { v, round }));
 
 /** The card raised, and its answer as it came back. `probe`: the throw-probe's evidence, said under the checks. */
-const cardOf = (o: Deps, p: Task, { v, round, probe = [] }: { readonly v: Verification; readonly round: number; readonly probe?: readonly string[] }): Promise<string> => {
+const cardOf = async (o: Deps, p: Task, { v, round, probe = [] }: { readonly v: Verification; readonly round: number; readonly probe?: readonly string[] }): Promise<string> => {
   const refused = v.checks.filter((c) => !c.ok);
   // The check by name and the last lines it printed — the card is the gate's face (fix 5). No `Task #n:` — the
   // dialog's chip says whose it is — and no sentence about the keys: each row says what it does under itself.
   const said = probe.length === 0 ? [] : [`the throw-probe:\n${probe.join('\n')}`];
   const text = [`the verifier refused the report — ${refused.map((c) => `\`${c.name}\``).join(', ')} failed`, ...refused.map((c) => `${c.name}:\n${tailOf(c.evidence)}`), ...said].join('\n');
-  return cardSaid(o, p, { id: `verify-${p.taskId}-${String(round)}`, text, choices: CHOICES, does: DOES });
+  const answer = await cardSaid(o, p, { id: `verify-${p.taskId}-${String(round)}`, text, choices: CHOICES, does: DOES });
+  if (wordOf(answer)?.kind === 'retry') o.renew?.();
+  return answer;
 };
 
 /** A card nobody answered pauses the task with that said, never fails it (owner, 2026-12-05). */
@@ -219,6 +220,7 @@ const timedOut = async (o: Deps, p: Task, { v, report }: Refused): Promise<Next>
     if (said === NO_CLIENT) continue;
     if (said === WITHDRAWN) return { outcome: err(`${HELD}${late} timed out — the task was stopped`) };
     if (said === 'accept') return taken(OWNER_ACCEPTED);
+    o.renew?.();
     return { retry: said === 'retry' ? again : `${again}\nThe owner: ${said}` };
   }
 };
@@ -242,32 +244,29 @@ const unprovedRefusal = (o: Deps, p: Task, refused: Refused): Promise<Next> | un
 /** A refused report, judged. `l` is the run's own count and is advanced here: the retry the judge grants is the
  *  one the next round is counted against. */
 export const afterRefusal = async (o: Deps, p: Task, refused: Refused, l: Refusals): Promise<Next> => {
-  const row = o.store.task(p.taskId); p = { ...p, taskAt: row.ok ? row.value?.at : undefined };
+  const row = o.store.task(p.taskId); p = { ...p, taskAt: row.ok ? row.value?.at : undefined }; const on = { ...o, renew: () => { renewAttempts(o, p, l); } };
   const { v } = refused, why = noChangeReason(refused);
   // An honest empty branch ends the task with its report, a note on its row — never a pause.
   if (why !== undefined) { o.bus.emit({ type: 'task.alert', taskId: p.taskId, kind: 'declared', detail: noChangeNote(why) }); return { outcome: ok(refused.report) }; }
   // Timeouts alone are no failure to judge, and a run again on them is not a round counted against the work. A scoped
   // check killed at its cap is one too (10-28/29: six holds "named no failing test file" on near runs killed at 5 min,
   // probed as failed tests): `Verification.timedOut` leaves it out, as nothing then proved the work, so it is read here.
-  const timeout = unprovedRefusal(o, p, refused); if (timeout !== undefined) return refusalDecision({ ...o, diagnosticCause: 'unknown' }, p, l, await timeout);
+  const timeout = unprovedRefusal(on, p, refused); if (timeout !== undefined) return refusalDecision({ ...o, diagnosticCause: 'unknown' }, p, l, await timeout);
   const key = hashOf(failureKey(v.checks));
   // A heal and the request that found it spend one correction limit (`heal-charge.ts`): a new task resets nothing.
   const at: Round = { repeated: key === l.refused, retries: l.retries + sharedRetries(o.store, p.taskId), canAsk: !(o.nobodyAsked?.() ?? false) };
   keepRefusals(o, p, l, { refused: key, status: 'failed', grant: '' });
-  return refusalDecision({ ...o, diagnosticCause: correctionCause(v) }, p, l, await probed(o, p, refused, { at, l }));
+  return refusalDecision({ ...o, diagnosticCause: correctionCause(v) }, p, l, await probed(on, p, refused, { at, l }));
 };
 
 /** What a round knows of itself: the same failure again, the retries spent so far, and whether anyone can be asked. */
 type Round = { readonly repeated: boolean; readonly retries: number; readonly canAsk: boolean };
 
-/** The judge's path. `hold`: why the report cannot be taken whatever the judge says — an accept is held instead. */
-const judged = async (o: Deps, p: Task, refused: Refused, at: Round & { readonly hold?: string }): Promise<Next> => {
-  const { v } = refused;
-  const { hold, ...round } = at;
+/** The judge's path. */
+const judged = async (o: Deps, p: Task, refused: Refused, round: Round): Promise<Next> => {
   const judge = o.judge ?? arbiterOn();
   const said = await judge.recourse(round);
-  const word = settled(said.kind === 'ask' ? ((await asked(o, p, v, at.retries)) ?? (await judge.recourse({ ...round, canAsk: false }))) : said);
-  return hold !== undefined && word.kind === 'accept' ? { outcome: err(`${HELD}${hold}`) } : acted(o, p, refused, word);
+  return acted(o, p, refused, settled(said.kind === 'ask' ? ((await asked(o, p, refused.v, round.retries)) ?? (await judge.recourse({ ...round, canAsk: false }))) : said));
 };
 
 /** A red test check: one whose declared check runs tests — whatever it printed, a crash at load or words no runner's
@@ -296,9 +295,9 @@ const probedFor = async (o: Deps, taskId: string, tests: readonly Check[]): Prom
 
 /** What the throw-probe found of a refusal's red tests: `which` names them, `proof` is its evidence in words, `rest` is
  *  the refusal without them — what the judge still decides once the probe has spoken for them — and `others` whether
- *  anything in it is still red. `unchecked`: some probe could not run, so an accept cannot settle it. `cut`: each run
+ *  anything in it is still red. `cut`: each run
  *  of them stopped at its time limit, in words. */
-type Probed = { readonly which: string; readonly proof: readonly string[]; readonly rest: Refused; readonly others: boolean; readonly unchecked: boolean; /** Every red named no failing file: the probe had nothing to go on. */ readonly unnamed: boolean; readonly cut: readonly string[]; /** How many failing cases were red the same way on the base, where every red was (`based`); absent otherwise. */ readonly onBase?: number };
+type Probed = { readonly which: string; readonly proof: readonly string[]; readonly rest: Refused; readonly others: boolean; /** Every red named no failing file: the probe had nothing to go on. */ readonly unnamed: boolean; readonly cut: readonly string[]; /** How many failing cases were red the same way on the base, where every red was (`based`); absent otherwise. */ readonly onBase?: number };
 
 /** Where every red the probe ruled on was red on the base the same way, how many cases fail: the ones already there. A
  *  run stopped at its limit never ran every file, so it is no pass apart from them (`probed`). */
@@ -374,7 +373,7 @@ const probed = async (o: Deps, p: Task, refused: Refused, { at, l }: { readonly 
   const proof = attributed.map(({ decision, evidence: e }) => decision.kind === 'change' && e.kind === 'based'
     ? `${e.file}: red only with the change: ${e.cases.head.filter((c) => !e.cases.base.includes(c)).join('; ')}`
     : healedSaid(heals)(e));
-  const found: Probed = { which: tests.map((c) => c.name).join(', '), proof, cut: tests.flatMap(cutWords), rest, others: rest.v.checks.some((c) => !c.ok), unchecked: evidence.some((e) => e.kind === 'unavailable'), unnamed: allUnnamed(evidence), ...allOnBase(evidence, tests) };
+  const found: Probed = { which: tests.map((c) => c.name).join(', '), proof, cut: tests.flatMap(cutWords), rest, others: rest.v.checks.some((c) => !c.ok), unnamed: allUnnamed(evidence), ...allOnBase(evidence, tests) };
   if (changed) {
     const changes = attributed.flatMap(({ decision, evidence: e }) => decision.kind === 'change' ? [e] : []);
     const aside = proof.filter((_, i) => attributed[i]?.decision.kind !== 'change');
@@ -408,30 +407,20 @@ const unrelated = (o: Deps, p: Task, refused: Refused, { at, found }: { readonly
   return judged(o, p, found.rest, at);
 };
 
-/** What a worker sent back over a red that named no file is told: whose it is is unknown, so it reads its own run. */
-const UNNAMED_NOTE = 'the test check failed without naming a failing test file, so the throw-probe had nothing to check and cannot say whether the red is your change’s. Run the check yourself and read what failed: if your change caused it, fix it; if it did not, change nothing for it and say in your report why it is not yours, with what shows it.';
+/** What a worker sent back over a red nobody could attribute is told: whose it is is unknown, so it reads its own run. */
+const UNKNOWN_NOTE = 'nothing here can say whether this red is your change’s. Run the check yourself and read what failed: if your change caused it, fix it; if it did not, change nothing for it and say in your report why it is not yours, with what shows it.';
 
-/** With nobody to ask, a red that named no file and has a retry left goes back to the worker (`unresolved`); red again,
- *  it fails in the check's own last lines: nobody is there to be held for (owner, 2026-12-05). Null where one is asked. */
-const unnamedNext = (o: Deps, p: Task, refused: Refused, { at, found }: { readonly at: Round; readonly found: Probed }): Next | null => {
-  if (at.canAsk || !found.unnamed) return null;
-  const output = refused.v.checks.filter((c) => !c.ok).map((c) => tailOf(c.evidence).split('\n').filter((l) => l.trim() !== '').join(' · ')).join('; ');
-  return acted(o, p, refused, defaultRecourse(at).kind === 'retry' ? { kind: 'retry', note: UNNAMED_NOTE, by: 'throw-probe' } : { kind: 'kill', why: `red with no failing test file named, and its retry is spent: ${output}`, by: 'throw-probe' });
-};
-
-/** Evidence missing or inconclusive: never taken on briefy's own word. The owner's card, with the evidence on it, or
- *  held; beside other red checks, the judge decides those, and cannot take the report. **A red that named no file, with
- *  nobody to ask, goes back to the worker once first** (g307, 2026-12-04): on full-auto it was held at once, with no
- *  card and no retry, and its goal sat waiting on a person who had handed the work over. The probe had nothing to go
- *  on, so the worker's own run is the only evidence there is: it hears that and decides. The same red again, or the
- *  retries spent, fails the task with the check's output (go-http, 2026-12-05: held with nobody asked). Probed evidence
- *  that stayed inconclusive holds as it did. */
+/** Evidence missing or inconclusive. **It goes back to the worker first, on every dial** (2026-12-16): the probe knows
+ *  less of the change than the session that made it, whose own run is the evidence there is. The same red again, or the
+ *  retries spent, is the owner's card, and their word stands; with nobody to answer, your check is still red and the
+ *  task ends on it: held with the probe's evidence, or in the check's own last lines where it named no file. */
 const unresolved = async (o: Deps, p: Task, refused: Refused, { at, found }: { readonly at: Round; readonly found: Probed }): Promise<Next> => {
-  const hold = `${found.which} unresolved — ${found.proof.length === 0 ? 'no throw-probe evidence' : found.proof.join('; ')}`;
-  if (found.others) return judged(o, p, found.rest, { ...at, hold });
-  const unnamed = unnamedNext(o, p, refused, { at, found });
-  if (unnamed !== null) return unnamed;
+  const proof = found.proof.length === 0 ? 'no throw-probe evidence' : found.proof.join('; ');
+  if (defaultRecourse(at).kind === 'retry') return acted(o, p, refused, { kind: 'retry', note: `${proof}\n${UNKNOWN_NOTE}`, by: 'throw-probe' });
   const said = at.canAsk ? await cardOf(o, p, { v: refused.v, round: at.retries, probe: found.proof }) : UNASKED;
   const word = unanswered(said) ? null : wordOf(said);
-  return word === null || (found.unchecked && word.kind === 'accept') ? { outcome: err(`${HELD}${hold}`) } : acted(o, p, refused, settled(word));
+  if (word !== null) return acted(o, p, refused, settled(word));
+  if (at.canAsk || !found.unnamed) return { outcome: err(`${HELD}${found.which} unresolved — ${proof}`) };
+  const output = refused.v.checks.filter((c) => !c.ok).map((c) => tailOf(c.evidence).split('\n').filter((l) => l.trim() !== '').join(' · ')).join('; ');
+  return acted(o, p, refused, { kind: 'kill', why: `red with no failing test file named, and its retry is spent: ${output}`, by: 'throw-probe' });
 };

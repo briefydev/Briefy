@@ -280,16 +280,15 @@ export const keptLine = (kept: Result<string | null, string>): string => {
   return kept.value === null ? '' : ` — its uncommitted work is kept as ${kept.value.slice(0, SHORT)} on its branch`;
 };
 
-type Ending = { readonly kills?: ReadonlyMap<string, string>; readonly byYou: ReadonlyMap<string, string>; readonly taskId: string; readonly died?: boolean };
+type Ending = { readonly byYou: ReadonlyMap<string, string>; readonly taskId: string; readonly died?: boolean };
 /** Why a failed task's work is kept, or null where it is left as it is. */
 const keptFor = (error: string, at: Ending): Ended | null => {
   if (at.byYou.has(at.taskId)) return null;
-  if (at.kills?.has(at.taskId) === true) return 'stopped';
   return at.died === true && pausedBy(error) === null ? 'died' : null;
 };
 /** A build task's worker that did something before its session ended: what `keptOn` reads as `died` on a failure. */
 export const diedBuilding = (p: Pick<Progress, 'mode' | 'lease'>, tried: { readonly touched: boolean }): boolean => tried.touched && p.mode === 'implement' && p.lease.answer !== true;
-/** A cap or watch kill keeps the work its worktree holds, and so does a build whose worker **died** (`died`: it did
+/** A build whose worker **died** keeps the work its worktree holds (`died`: it did
  *  something, then its session ended in a failure that is not a pause). Bench task h-7f106085 (2026-12-03): the worker
  *  made the fix and its test passed 6/6, then a chained check hung under load and its CLI was ended (exit 143); nothing
  *  was committed, the task failed and its branch held nothing. A kill you asked for, and a pause, leave it as it is. */
