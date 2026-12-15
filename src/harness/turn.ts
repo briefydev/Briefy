@@ -341,9 +341,9 @@ const saidSince = (t: TurnOptions): readonly ChatMessage[] => (t.signal?.aborted
   t.bus.emit({ type: 'turn.steered', turnId: t.turnId, input: content });
   return { role: 'user', content };
 });
-/** The messages of the round after one that made no call, or null where the turn ends there. */
+/** The messages of the round after one that made no call, or null where the turn ends there, as one you stopped does. */
 const another = (t: TurnOptions, r: Round, messages: readonly ChatMessage[]): ChatMessage[] | null => {
-  if (t.provider.toolMode !== 'dispatch') return null;
+  if (t.provider.toolMode !== 'dispatch' || t.signal?.aborted === true) return null;
   const lines = saidSince(t);
   if (lines.length > 0) return [...messages, ...(r.text.trim() === '' ? [] : [{ role: 'assistant' as const, content: r.text, toolCalls: [] }]), ...lines];
   return r.text.trim() === '' && t.kind === 'chat' && !messages.slice(t.history.length).includes(NO_WORDS) ? [...messages, NO_WORDS] : null;
