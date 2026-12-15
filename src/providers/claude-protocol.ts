@@ -6,6 +6,7 @@ import { toError } from '../core/result.js';
 import { claudeMcpReply } from './claude-controls.js';
 import type { mcpManifest } from './mcp-rpc.js';
 import { claudeSdkMessage } from './claude-messages.js';
+import { forPerson, Whose } from './claude-unasked.js';
 
 export type BinaryExit = { readonly code: number | null; readonly error: string };
 export type BinaryProcess = {
@@ -28,6 +29,8 @@ export type BinaryObserver = {
   readonly message: (value: unknown) => void;
   readonly ended: (cause: Error) => void;
   readonly foregroundOnly?: true;
+  /** What the CLI says in a turn it started itself, between the person's lines (`unasked`). Absent: it stays in the stream. */
+  readonly between?: (value: unknown) => void;
 };
 export type ProtocolCounts = { spawns: number; sentBytes: number; receivedBytes: number };
 const envelope = z.object({ type: z.string() });
@@ -51,8 +54,6 @@ const matchesTurn = (m: z.infer<typeof metadata>, uuid: string | undefined): boo
 const STEERS = ['interrupt_cancel_queued_v1', 'msg_lifecycle_v1'];
 type Stop = { readonly cancelQueued?: boolean };
 const interruptOf = (o: Stop = {}): JsonObject => ({ subtype: 'interrupt', ...(o.cancelQueued === true ? { cancel_queued: true } : {}) });
-const humanOrigin = (origin: z.infer<typeof metadata>['origin']): boolean =>
-  origin === undefined || (typeof origin === 'string' ? origin : origin.kind) === 'human';
 const childStream = (m: z.infer<typeof metadata>, type: string): boolean =>
   type === 'stream_event' && typeof m.parent_tool_use_id === 'string';
 
@@ -60,6 +61,7 @@ export class ClaudeProtocol {
   private readonly pending = new Map<string, Pending>();
   private readonly callbacks = new Map<string, AbortController>();
   private turn: Turn | null = null;
+  private readonly whose = new Whose();
   private serial = 0;
   private resultIndex = -1;
   private failure: Error | null = null;
@@ -127,7 +129,9 @@ export class ClaudeProtocol {
   private heard(m: z.infer<typeof metadata>, type: string): void {
     if (m.session_id !== undefined) this.notifications.session(m.session_id);
     if (type === 'system' && m.subtype === 'init') this.steers = STEERS.every((c) => m.capabilities?.includes(c) === true);
-    if (type === 'command_lifecycle' && m.state === 'started' && this.turn !== null && m.command_uuid === this.turn.uuid) this.turn.started = true;
+    if (type !== 'command_lifecycle' || m.state !== 'started') return;
+    this.whose.begins();
+    if (this.turn !== null && m.command_uuid === this.turn.uuid) this.turn.started = true;
   }
   private fail(cause: Error): void {
     const first = this.failure === null;
@@ -181,17 +185,25 @@ export class ClaudeProtocol {
   private foreground(m: z.infer<typeof metadata>, type: string): boolean {
     // Background/subagent answers never complete a foreground turn.
     if (typeof m.parent_tool_use_id === 'string' && type === 'result') return false;
-    if (!humanOrigin(m.origin)) return false;
-    if (type === 'result' && !matchesTurn(m, this.turn?.uuid)) return false;
+    const line = this.turn?.uuid;
+    if (!forPerson(m, line) || (type === 'result' && !matchesTurn(m, line))) return false;
     if (type === 'result' && m.result_index !== undefined) {
       if (m.result_index <= this.resultIndex) return false;
       this.resultIndex = m.result_index;
     }
     return true;
   }
+  /** A frame between the person's lines goes to who hears those; true where it went there. */
+  private went(value: unknown, m: z.infer<typeof metadata>, type: string): boolean {
+    const between = this.notifications.observer?.between;
+    if (between === undefined || !this.whose.unasked(m, type, { turn: this.turn === null ? null : this.turn.uuid, named: this.steers })) return false;
+    between(value);
+    return true;
+  }
   private deliver(value: unknown, type: string): void {
     const m = metadata.parse(value);
     this.heard(m, type);
+    if (this.went(value, m, type)) return;
     const foreground = this.foreground(m, type);
     const observer = this.notifications.observer;
     if (observer !== undefined && ((foreground && !childStream(m, type)) || observer.foregroundOnly !== true)) observer.message(value);
@@ -241,7 +253,7 @@ type WorkerSource = {
 };
 
 /** Both readers need this small query surface, independent of the SDK's runtime. */
-export type ClaudeQuery = Pick<Query, 'next' | 'setModel' | 'applyFlagSettings'> & { readonly interrupt: (o?: Stop) => Promise<unknown>; readonly close: () => void | Promise<void>; /** A steered line no step has read yet, taken back: false where it was too late. */ readonly unsteer?: (uuid: string) => Promise<boolean>; /** `ClaudeProtocol.steer`, where the reader has one. */ readonly steer?: (content: string, uuid: string) => boolean };
+export type ClaudeQuery = Pick<Query, 'next' | 'setModel' | 'applyFlagSettings'> & { readonly interrupt: (o?: Stop) => Promise<unknown>; readonly close: () => void | Promise<void>; /** A steered line no step has read yet, taken back: false where it was too late. */ readonly unsteer?: (uuid: string) => Promise<boolean>; /** Hears the messages of a turn the CLI started itself. */ readonly between?: (listener: (m: SDKMessage) => void) => void; /** `ClaudeProtocol.steer`, where the reader has one. */ readonly steer?: (content: string, uuid: string) => boolean };
 
 /** Start loading immediately, retain failures for the reader, and close even during construction. */
 export const lazyClaudeQuery = (open: () => Promise<ClaudeQuery>): ClaudeQuery => {
@@ -255,6 +267,7 @@ export const lazyClaudeQuery = (open: () => Promise<ClaudeQuery>): ClaudeQuery =
     interrupt: async (o) => (await ready).interrupt(o),
     setModel: async (model) => (await ready).setModel(model),
     applyFlagSettings: async (settings) => (await ready).applyFlagSettings(settings),
+    between: (listener) => { void ready.then((q) => { q.between?.(listener); }, () => undefined); },
     steer: (content, uuid) => opened?.steer?.(content, uuid) ?? false,
     unsteer: async (uuid) => (await opened?.unsteer?.(uuid)) ?? false,
     close: () => closing ??= ready.then((q) => q.close()),
@@ -270,11 +283,12 @@ export const sdkClaudeQuery = (prompt: Channel<SDKUserMessage>, options: (sdk: t
 
 /** Project one raw observer onto the existing worker reader, including frames received between sends. */
 export const claudeWorkerQuery = (inbox: Channel<SDKUserMessage>, open: (observer: BinaryObserver) => WorkerSource, options: Pick<BinaryObserver, 'foregroundOnly'> = {}): ClaudeQuery => {
+  let aside: ((m: SDKMessage) => void) | null = null;
   const messages = channel<SDKMessage>(), output = messages[Symbol.asyncIterator]();
   let failure: Error | null = null;
   let turn: ReturnType<ClaudeProtocol['begin']> | null = null;
   const failed = (cause: unknown): void => { failure ??= toError(cause); messages.close(); };
-  const source = open({ ...options, message: (value) => { messages.push(claudeSdkMessage(value)); }, ended: failed });
+  const source = open({ ...options, ...(options.foregroundOnly === true ? { between: (value: unknown) => { aside?.(claudeSdkMessage(value)); } } : {}), message: (value) => { messages.push(claudeSdkMessage(value)); }, ended: failed });
   // Held once ready, so a steer is decided at once: an await between it and the send would let the turn's result in.
   let ready: ClaudeProtocol | null = null;
   const pumping = (async (): Promise<void> => {
@@ -301,6 +315,7 @@ export const claudeWorkerQuery = (inbox: Channel<SDKUserMessage>, open: (observe
       if (turn === null) await protocol.control(interruptOf(o));
       else await protocol.interrupt(turn, o);
     },
+    between: (listener) => { aside = listener; },
     steer: (content, uuid) => ready?.steer(content, source.sessionId(), uuid) ?? false,
     unsteer: async (uuid) => (await ready?.control({ subtype: 'cancel_async_message', message_uuid: uuid }))?.['cancelled'] === true,
     setModel: async (model) => { await (await source.ready).control({ subtype: 'set_model', model }); },

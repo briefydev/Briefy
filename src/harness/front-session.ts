@@ -67,6 +67,8 @@ type Carried = { readonly asked: string; readonly said: string };
 
 export type Session = {
   readonly o: SessionDeps;
+  /** Hears what the model says when no line asked (`Provider.speaks`). */
+  readonly spoke?: (words: string) => void;
   candidate: Candidate;
   provider: Provider;
   /** Built again when the folder grows into a repo (`front.ts refit`). */
@@ -126,6 +128,7 @@ export const readied = (s: Session): void => {
   s.provider.hears?.((line) => {
     guessed(s, line);
   });
+  s.provider.speaks?.((words) => { s.spoke?.(words); });
 };
 
 /** The dial's level as near as the chat's model offers one (`levelFor`): `xhigh` and `max` only where its provider

@@ -1130,6 +1130,31 @@ describe('the installed-binary front (no plan login is exercised)', () => {
     await provider.close();
   });
 
+  // 2026-12-15, live: a command left running ended, the model said so, and it came glued to the answer of the next line.
+  it('hears what the model says between lines on its own, and never as the next line’s answer', async () => {
+    const fixture = binaryFixture();
+    const { provider } = binarySession(fixture);
+    const spoken: string[] = [];
+    const begins = (at: BinaryRun, sent: unknown): void => { at.emit({ type: 'command_lifecycle', state: 'started', command_uuid: z.object({ uuid: z.string() }).parse(sent).uuid }); };
+    provider.speaks?.((words) => { spoken.push(words); });
+    const first = binaryEvents(provider.stream(asked('auto', 'start it')));
+    const run = await fixture.next();
+    run.emit({ type: 'system', subtype: 'init', apiKeySource: 'none', session_id: BINARY_SESSION, capabilities: ['interrupt_cancel_queued_v1', 'msg_lifecycle_v1'] });
+    begins(run, await binaryWrite(run, 'user'));
+    run.emit({ ...chatResult('started'), result_index: 0 });
+    await first;
+    const next = binaryEvents(provider.stream(asked('auto', '2+2?')));
+    const line = await binaryWrite(run, 'user');
+    run.emit(binaryDelta('It finished.'));
+    run.emit({ ...chatResult('It finished.'), origin: { kind: 'task-notification' }, result_index: 1 });
+    begins(run, line);
+    run.emit(binaryDelta('4'));
+    run.emit({ ...chatResult('4'), result_index: 2 });
+    expect((await next).flatMap((e) => (e.type === 'delta' ? [e.text] : []))).toEqual(['4']);
+    expect(spoken).toEqual(['It finished.']);
+    await provider.close();
+  });
+
   it('streams before completion, keeps stdin open and sends only the newest input on the same process', async () => {
     const fixture = binaryFixture();
     const provider = claudeChatProvider({ ...BINARY_OPTIONS, effort: 'low' }, fixture.transport);

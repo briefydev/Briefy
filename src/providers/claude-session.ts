@@ -15,6 +15,7 @@ import { writtenAs } from './claude-calls.js';
 import type { Harness } from './claude-own.js';
 import { sdkClaudeQuery, type ClaudeQuery } from './claude-protocol.js';
 import { moreToCome, overAt, steeredIn, steersInto, type Steered } from './claude-steered.js';
+import { spokenWords } from './claude-unasked.js';
 import { writingStep, type Writing } from './calling.js';
 import { userBlocks } from './anthropic.js';
 import { claudeRetry } from './retry.js';
@@ -400,9 +401,8 @@ export const claudeSessionProvider = (opts: SessionOptions, binary?: (inbox: Cha
     heldTokens: (u) => u.input + u.cacheRead + u.cacheWrite + u.output,
     stream: (req, signal) => turn(t, req, signal),
     ...steersInto(t, session),
-    hears: (listener) => {
-      t.hear = listener;
-    },
+    hears: (listener) => { t.hear = listener; },
+    speaks: (listener) => { session.between?.((m) => { t.heard(m); const words = spokenWords(m); if (words !== null) listener(words); }); },
     // The dial's level on the live session: a flag setting the CLI applies from the next turn, thinking left as it
     // opened (the CLI's own on the chat's session, `thinks`). The cache survives it on Opus 5.5.
     tune: async (effort) => {

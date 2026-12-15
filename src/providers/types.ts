@@ -186,6 +186,8 @@ export type Provider = {
   /** **The path's own guess at your next line** (task row 96), where its vendor makes one after a turn: who hears it.
    *  It comes after the turn's `done`, so it never holds the turn up. */
   readonly hears?: (listener: (line: string) => void) => void;
+  /** **What the model says when no line asked** — a command it left running has ended: the words of that turn, whole. */
+  readonly speaks?: (listener: (words: string) => void) => void;
   close(): Promise<void>;
 };
 
