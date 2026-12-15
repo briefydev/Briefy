@@ -73,9 +73,7 @@ describe('a very large paste (2026-12-13)', () => {
       const picture = keepLarge(home)(encodeURIComponent(bytes)) ?? '';
       expect([picture.endsWith('.png'), readFileSync(picture).equals(Buffer.from(bytes, 'latin1'))]).toEqual([true, true]);
       expect(keepLarge(home)('a few lines\n'.repeat(100))).toBeNull();
-    } finally {
-      rmSync(home, { recursive: true, force: true });
-    }
+    } finally { rmSync(home, { recursive: true, force: true }); }
   });
 });
 

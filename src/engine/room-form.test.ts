@@ -2,7 +2,7 @@
 // said a room opens on, and Enter opens the room in a tab of its own with your keys — or says why not, words kept.
 import { describe, expect, it } from 'vitest';
 import { fakeClient, frontList } from '../evals/frame-fixture.js';
-import { tabOf } from '../ui/cockpit-tree.js';
+import { dropTab, newTab, tabOf } from '../ui/cockpit-tree.js';
 import { openForm, openFromForm } from './room-open.js';
 import { sessionOn, taskStarted, until } from './loop-fixture.js';
 import { click, mount, sent, settle } from './drive-fixture.js';
@@ -31,6 +31,13 @@ const typedInForm = async (s: Session, d: Parameters<typeof openFromForm>[1]): P
   s.patch({ newTask: 'fix the login' });
 };
 const entered = (s: Session, d: Parameters<typeof openFromForm>[1]): void => { openFromForm(s, d, { cli: 'codex', prompt: 'fix the login' }); };
+
+/** A session whose box holds the line, the daemon to answer `#112`. Enter is the test's own: the answer is on its way from there. */
+const formTyped = async (): Promise<ReturnType<typeof rig>> => {
+  const r = rig(() => ({ taskId: '112', signIn: '' }));
+  await typedInForm(r.s, r.d);
+  return r;
+};
 
 describe('the + form', () => {
   it('opens on a task outside a room, and offers the CLIs the daemon’s checks said a room opens on', async () => {
@@ -64,18 +71,14 @@ describe('the + form', () => {
   });
 
   it('opens behind, and takes no keys, where you moved to another tab while it started', async () => {
-    const { s, calls, d } = rig(() => ({ taskId: '112', signIn: '' }));
-    await typedInForm(s, d);
-    entered(s, d);
+    const { s, calls, d } = await formTyped(); entered(s, d);
     s.patch({ cockpit: { ...s.state().ui.cockpit, front: true } });
     await until(() => s.state().ui.cockpit.tabs.some((t) => t.label === '#112'));
     expect([s.state().ui.cockpit.front, s.state().ui.attached, calls, s.state().ui.cockpit.tabs.some((t) => t.label === 'Opening codex')]).toEqual([true, null, [], false]);
   });
 
   it('stands in front and leaves the keys in the composer where you had begun to write there', async () => {
-    const { s, calls, d } = rig(() => ({ taskId: '112', signIn: '' }));
-    await typedInForm(s, d);
-    entered(s, d);
+    const { s, calls, d } = await formTyped(); entered(s, d);
     s.set({ editor: { ...s.state().editor, text: 'and then' } });
     await until(() => tabOf(s.state().ui.cockpit).label === '#112');
     expect([s.state().ui.focus, s.state().ui.attached, s.state().editor.text, calls]).toEqual(['input', null, 'and then', []]);
@@ -93,12 +96,19 @@ describe('the + form', () => {
   });
 
   it('leaves no tab saying it opens where the daemon came back before it answered', async () => {
-    const { s, fake, d } = rig(() => ({ taskId: '112', signIn: '' }));
-    await typedInForm(s, d);
-    entered(s, d);
+    const { s, fake, d } = await formTyped(); entered(s, d);
     s.set({ attached_seq: s.state().attached_seq + 1 });
     await until(() => fake.calls.includes('task.room') && s.state().ui.cockpit.tabs.length === 0);
     expect(s.state().ui.commandReads).toEqual({});
+  });
+
+  it('drops no tab that took its place after you closed it by hand', async () => {
+    const { s, fake, d } = await formTyped(); entered(s, d);
+    const empty = dropTab(s.state().ui.cockpit, s.state().ui.cockpit.at);
+    s.patch({ cockpit: newTab({ ...empty, front: false }, { label: 'mine' }) });
+    s.set({ attached_seq: s.state().attached_seq + 1 });
+    await until(() => fake.calls.includes('task.room') && Object.keys(s.state().ui.commandReads ?? {}).length === 0);
+    expect(s.state().ui.cockpit.tabs.map((t) => t.label)).toEqual(['mine']);
   });
 
   it('labels its tab with its CLI’s mark, as the daemon names it (task row 64)', async () => {

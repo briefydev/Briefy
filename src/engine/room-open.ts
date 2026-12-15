@@ -294,12 +294,11 @@ const startingTab = (s: Session, d: RoomDeps, name: string): { readonly here: ()
       // Another project's tabs are numbered alike, and are not this one's to close.
       if (s.state().attached.folder !== folder) return;
       // …and one you closed by hand has given its id back: what opened on it since is yours.
-      const reads = s.state().ui.commandReads ?? {}, panes = new Set(panesIn(tree));
-      if (![...panes].some((pane) => reads[pane]?.title === title)) return;
-      const c = s.state().ui.cockpit, at = c.tabs.findIndex((t) => t.id === id);
+      const c = s.state().ui.cockpit, at = c.tabs.findIndex((t) => t.id === id && t.label === title);
       if (at >= 0) s.patch({ cockpit: here() ? selectTab(dropTab(c, at), back) : dropTab(c, at) });
       // Its words go with it: the agent's own tab takes the same pane id, and was drawn under them (live, 2026-12-15).
-      s.patch({ commandReads: Object.fromEntries(Object.entries(reads).filter(([pane]) => !panes.has(pane))) });
+      const panes = new Set(panesIn(tree));
+      s.patch({ commandReads: Object.fromEntries(Object.entries(s.state().ui.commandReads ?? {}).filter(([pane, read]) => !(panes.has(pane) && read.title === title))) });
     },
   };
 };

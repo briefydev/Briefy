@@ -40,16 +40,23 @@ describe('a + task line', () => {
   });
 });
 
+/** A line filed, and the session changed by `to` while the daemon is still answering it. */
+const filedAcross = (to: (now: ReturnType<Session['state']>) => Parameters<Session['set']>[0]): Pick<ReturnType<typeof boxOn>, 's' | 'said'> => {
+  const box: { s: Session | null } = { s: null };
+  const on = boxOn((method) => {
+    if (method !== 'turn.run') return null;
+    if (box.s !== null) box.s.set(to(box.s.state()));
+    return { text: 'not started — no worker is free' };
+  });
+  box.s = on.s;
+  on.tasks.file('add a test');
+  return on;
+};
+
 // 2026-12-13: the socket came back while the line was being answered, and its `#` tab stood on the screen for good.
 describe('a + task line answered after the daemon came back, in the same project', () => {
   it('closes its tab all the same', async () => {
-    const box: { s: Session | null } = { s: null };
-    const { s, tasks } = boxOn((method) => {
-      if (method === 'turn.run' && box.s !== null) box.s.set({ attached_seq: box.s.state().attached_seq + 1 });
-      return method === 'turn.run' ? { text: 'not started — no worker is free' } : null;
-    });
-    box.s = s;
-    tasks.file('add a test');
+    const { s } = filedAcross((now) => ({ attached_seq: now.attached_seq + 1 }));
     await settled();
     expect(s.state().ui.cockpit.tabs.filter((t) => t.pending === true)).toEqual([]);
   });
@@ -58,14 +65,7 @@ describe('a + task line answered after the daemon came back, in the same project
 // The review of 2026-10-01: its `#…` tab went with the project you left, so the answer closes no tab of the one you are in.
 describe('a + task line answered after you moved to another project', () => {
   it('closes no tab of the project you are in, and says nothing there', async () => {
-    const box: { s: Session | null } = { s: null };
-    const { s, said, tasks } = boxOn((method) => {
-      // The switch lands while the daemon is still answering the line.
-      if (method === 'turn.run' && box.s !== null) box.s.set({ attached_seq: box.s.state().attached_seq + 1, attached: { ...box.s.state().attached, folder: '/elsewhere' } });
-      return method === 'turn.run' ? { text: 'not started — no worker is free' } : null;
-    });
-    box.s = s;
-    tasks.file('add a test');
+    const { s, said } = filedAcross((now) => ({ attached_seq: now.attached_seq + 1, attached: { ...now.attached, folder: '/elsewhere' } }));
     const tabs = s.state().ui.cockpit.tabs.length;
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(s.state().ui.cockpit.tabs).toHaveLength(tabs);

@@ -8,8 +8,8 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { delimiter, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { z } from 'zod';
-import { paths } from '../core/paths.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
+import { paths } from '../core/paths.js';
 import { CHECK_EVERY_MS, newer } from '../core/update-check.js';
 import { cliVersion } from './cli-bins.js';
 

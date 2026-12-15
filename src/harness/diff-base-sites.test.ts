@@ -73,8 +73,8 @@ describe('a task stopped with nothing committed, its empty branch cleared from t
     const repo = await tempRepo(), branch = 'feat/mine-ts';
     gitIn(repo, ['branch', branch]);
     const { b } = await booted(adapterOf(async function* send(o) {
-      await commitFiles(o.cwd, { 'mine.ts': 'mine\n' }, 'the task');
       yield toolEvent('Edit', { file_path: 'mine.ts' });
+      await commitFiles(o.cwd, { 'mine.ts': 'mine\n' }, 'the task');
       yield WROTE_MINE;
     }), repo);
     b.store.ensureTask('1', 'write mine.ts', 'implement');

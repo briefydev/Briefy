@@ -72,7 +72,7 @@ const mostSpent = (options: Options, { provider, request }: { readonly provider:
   return state.failed && state.silent && options.signal?.aborted !== true ? { tokens: 0, usd: 0 } : { tokens: mostOf(request, provider) - cap + output, usd: mostUsd(options, provider, request, output) };
 };
 const recordEvent = (options: Options, event: StreamEvent, state: Observed): void => {
-  if (event.type === 'error') state.failed = true; else state.silent = false;
+  if (event.type === 'error') state.failed = true; else if (event.type !== 'retry') state.silent = false;
   state.heard += heardIn(event);
   timed(state, event);
   const marked = markProblem(options, event, state);

@@ -118,8 +118,8 @@ describe('a checkout change in a project too large to keep for ^Z', () => {
     await writeFile(join(repo, 'new.txt'), 'mine\n');
     await git.invoke({ args: ['merge', '--ff-only', 'HEAD'] }, ctx);
     expect(asked).toEqual([]);
-    await git.invoke({ args: ['stash', '-u'] }, ctx);
-    expect([asked.length, existsSync(join(repo, 'new.txt'))]).toEqual([1, true]);
+    for (const args of [['stash', '-u'], ['switch', '-f', 'main'], ['merge', '--abort']]) await git.invoke({ args }, ctx);
+    expect([asked.length, existsSync(join(repo, 'new.txt'))]).toEqual([3, true]);
     kept.mockRestore();
   });
 });

@@ -274,10 +274,12 @@ const pushedForPr = async (ctx: ToolContext, args: readonly string[], o: { reado
 };
 
 /** The verbs that can throw away work nobody committed. */
-const DISCARDS: ReadonlySet<string> = new Set(['clean', 'reset', 'restore', 'checkout', 'rm', 'stash']);
+const DISCARDS: ReadonlySet<string> = new Set(['clean', 'reset', 'restore', 'checkout', 'checkout-index', 'switch', 'rm', 'stash']);
+/** …and giving up a merge or a rebase throws away what was settled of its conflicts. */
+const discards = (args: readonly string[]): boolean => DISCARDS.has(verbOf(args).verb) || args.includes('--abort');
 /** Whether git holds everything a line could lose: no file here is changed, or new, and uncommitted. */
 const allCommitted = async (repo: string): Promise<boolean> => {
-  const now = await shutGit(repo, ['status', '--porcelain']);
+  const now = await shutGit(repo, ['status', '--porcelain', '--untracked-files=normal']);
   return now.ok && now.value.trim() === '';
 };
 
@@ -285,13 +287,13 @@ const allCommitted = async (repo: string): Promise<boolean> => {
  *  a merge, rebase, reset, restore, stash, switch or amend runs on the person's checkout once the project is kept as a
  *  shell line's is (`snapshot.ts`), and ^Z takes it back. Where nothing keeps it — no snapshot, or a `clean`, which
  *  deletes the build and package folders a snapshot leaves out — one that throws work away (`DISCARDS`) is the card, where
- *  the dial asked nobody already; git itself refuses a merge, a rebase or a switch that would write over yours. With
+ *  the dial asked nobody already; git itself refuses a merge or a rebase that would write over yours. With
  *  nothing uncommitted there is nothing to lose, and no card. */
 const keptRun = async (ctx: ToolContext, commands: readonly (readonly string[])[], run: () => Promise<string>): Promise<Result<string, string>> => {
   if (!commands.some(gitChangesCheckout)) return toolOk(await run());
   const line = commands.map((args) => `git ${args.join(' ')}`).join(' && ');
   const snap = await takeSnap(ctx.cwd);
-  const unkept = commands.some((args) => verbOf(args).verb === 'clean') || (snap === null && commands.some((args) => DISCARDS.has(verbOf(args).verb)) && !(await allCommitted(ctx.repo)));
+  const unkept = commands.some((args) => verbOf(args).verb === 'clean') || (snap === null && commands.some(discards) && !(await allCommitted(ctx.repo)));
   if (unkept && nobodyAskedFor(ctx.store, ctx.repo, ctx.tasks.profile()) !== null && (await ctx.ask(`run “${line}”? ^Z cannot take all of it back.`, ['y', 'n'])) !== 'y') return err('denied by user: git');
   const said = await run();
   const changed = snap === null ? 0 : await settleSnap(snap, line, ctx.bus, ctx.turnId);

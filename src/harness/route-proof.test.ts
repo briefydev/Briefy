@@ -256,14 +256,12 @@ describe('a task start on a CLI version outside the shipped record', () => {
   it('keeps saying the control that did not hold, where a later check proves nothing either way', async () => {
     const BROKEN = 'a command wrote outside its sandbox';
     await keepFailed({ route: 'codex', version: '0.999.0', why: BROKEN, at: 5000 - 86_400_000 }, proofs);
-    const w = await world({ ...HOLDS, write: 'never tried' });
     // Due a new check after its day: it runs, proves nothing, and the sandbox seen broken still holds the start…
-    const held = await w.proving.start('7', w.task, HELD);
+    const w = await world({ ...HOLDS, write: 'never tried' }), held = await w.proving.start('7', w.task, HELD);
     expect(held).toMatchObject(broken(BROKEN));
     expect(held.held).toContain(`${BROKEN}. Update the CLI, or /mode auto-edits`);
     // …and stands from that check on: the next start is held with no check of its own.
-    expect(await w.proving.start('8', w.task, HELD)).toEqual(held);
-    expect(w.acquired).toHaveLength(1);
+    expect([await w.proving.start('8', w.task, HELD), w.acquired.length]).toEqual([held, 1]);
     w.store.close();
   });
 
