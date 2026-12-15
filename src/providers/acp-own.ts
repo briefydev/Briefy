@@ -53,6 +53,8 @@ const shown = (call: OwnCall, cwd: string): { readonly name: string; readonly in
  *  (2026-12-15: a `git log` raised a card on full-auto, and Briefy's own shell was refused with "use your shell tool"). */
 const OURS = /^briefy(?:-|: )[a-z_]+$/u;
 const isOurs = (call: NativeCall): boolean => OURS.test(nameOf(call));
+/** The tool's own name, as the person's rules read it: `delegate`, never `briefy: delegate`. */
+const bareName = (call: NativeCall): string => isOurs(call) ? nameOf(call).replace(/^briefy(?:-|: )/u, '') : nameOf(call);
 /** What a call answered: its words where the CLI wraps them (Copilot's `{content, detailedContent, contents}`). */
 const outputOf = (call: NativeCall): unknown => isObject(call.rawOutput) && typeof call.rawOutput['content'] === 'string' ? call.rawOutput['content'] : call.rawOutput ?? call.content ?? '';
 type Tracked = { ours: boolean; call: NativeCall; readonly rows: Map<string, string>; finished: boolean };
@@ -103,10 +105,13 @@ export const acpOwn = (own: OwnDoor | undefined, cwd: string): AcpOwn => {
   };
   const decide = async (state: Tracked, signal: AbortSignal): Promise<string | null> => {
     if (own === undefined) return 'ACP has no permission door';
-    if (state.ours) return null;
-    const no = await own.forbid(nameOf(state.call), state.call.rawInput);
-    if (no !== null) return no;
+    // The person's own rules first, for Briefy's tools too: its dispatcher asks the dial, never them.
+    const no = await own.forbid(bareName(state.call), state.call.rawInput);
+    if (no === null && state.ours) return null;
+    // Refused here, Briefy's dispatcher never hears of it, so this door shows it.
+    state.ours = false;
     start(state);
+    if (no !== null) return no;
     for (const call of callsOf(state.call, cwd)) {
       const refusal = await own.permit(call, signal, state.rows.get(keyOf(call)));
       if (refusal !== null) return refusal;

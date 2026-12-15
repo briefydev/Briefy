@@ -352,17 +352,23 @@ describe('installed ACP chat', () => {
   });
 
   it('leaves Briefy’s own tools to Briefy’s dispatcher: no second card and no second row', async () => {
-    const cli = acpProcess(), permit = vi.fn(() => Promise.resolve('asked')), seen = vi.fn(), said = vi.fn();
-    const provider = acpProvider({ ...acpOptions(), own: { permit, forbid: () => null, seen, said } });
+    const cli = acpProcess(), permit = vi.fn(() => Promise.resolve('asked')), forbid = vi.fn<(tool: string) => string | null>(() => null), seen = vi.fn(), said = vi.fn();
+    const provider = acpProvider({ ...acpOptions(), own: { permit, forbid, seen, said } });
     const result = collectAcp(provider.stream(acpRequest())), prompt = await cli.prompts;
     const allowed = async (toolCallId: string, title: string, kind: string, asked = 'other'): Promise<unknown> => {
       const toolCall = { toolCallId, title, kind, rawInput: { command: 'pwd' } };
       cli.send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'tool_call', ...toolCall, status: 'pending' } } });
-      return (await cli.request(toolCallId, 'session/request_permission', { sessionId: 's1', toolCall: { ...toolCall, title: 'git', kind: asked }, options: [{ kind: 'allow_once', optionId: 'once' }] })).result;
+      return (await cli.request(toolCallId, 'session/request_permission', { sessionId: 's1', toolCall: { ...toolCall, title: title.replace('briefy-', ''), kind: asked }, options: [{ kind: 'allow_once', optionId: 'once' }] })).result;
     };
     const yes = { outcome: { outcome: 'selected', optionId: 'once' } }, no = { outcome: { outcome: 'cancelled' } };
     expect([await allowed('a', 'briefy-shell', 'execute'), await allowed('b', 'briefy: git', 'other')]).toEqual([yes, yes]);
     expect([permit.mock.calls.length, seen.mock.calls.length, said.mock.calls.length]).toEqual([0, 0, 0]);
+    // The person's own rules bind them by their bare names, and a call they refuse is shown here.
+    expect(forbid.mock.calls.map(([tool]) => tool)).toEqual(['shell', 'git']);
+    forbid.mockReturnValueOnce('never read .env');
+    expect(await allowed('e', 'briefy-shell', 'execute')).toEqual(no);
+    expect(said).toHaveBeenCalledExactlyOnceWith('e', 'never read .env', true);
+    expect([permit.mock.calls.length, seen.mock.calls.length]).toEqual([0, 1]);
     // Another server's tool, and a command that only bears the name, are asked of as before.
     expect([await allowed('c', 'other-git', 'other'), await allowed('d', 'briefy-git', 'execute', 'execute')]).toEqual([no, no]);
     expect(permit).toHaveBeenCalledTimes(2);
