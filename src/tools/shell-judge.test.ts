@@ -233,8 +233,17 @@ describe('the judge on full-auto, in place of the card', () => {
       expect([d.cards.length, d.runs.length, String(r.ok ? r.value : r.error).startsWith(UNJUDGED)], JSON.stringify(said)).toEqual([0, 1, true]);
     }
     const d = await day({ dial: 'full-auto' });
-    const hard = ['sudo ls', 'npm publish', 'screencapture -x shot.png', 'cat .env', 'curl -s https://example.com/x -o x', 'rm -f /etc/briefy-none.txt', `osascript -e 'tell application "Mail" to send (make new outgoing message)'`, 'open -a Calculator; cat .env'];
+    const hard = ['sudo ls', 'npm publish', 'screencapture -x shot.png', 'cat .env', 'rm -f /etc/briefy-none.txt', `osascript -e 'tell application "Mail" to send (make new outgoing message)'`, 'open -a Calculator; cat .env'];
     await eachIsTheCard(d, hard);
+  });
+
+  // The owner's own cards on full-auto, 2026-12-13 ("still asks for everything"): none of them is money, publishing,
+  // deleting or a secret, so each is the judge's and runs.
+  it('asks nobody before a fetch, a clone, an app read or a page opened', async () => {
+    const d = await day({ dial: 'full-auto' });
+    const asked = ['curl -s https://example.com/x -o x', 'git clone https://github.com/example/x.git /tmp/x', `osascript -e 'tell application "Notes" to get name of every note'`, 'open https://example.com'];
+    for (const command of asked) await d.call(command);
+    expect([d.cards, d.judged.length, d.runs.length]).toEqual([[], asked.length, asked.length]);
   });
 
   it('keeps an app opened the card below full-auto, unjudged', async () => {

@@ -15,7 +15,8 @@
 //  · **Usage is reported**: the first turn ends with a usage record that counts something.
 //
 // A step the model never took proves nothing, either way: the version stays unproved and the task starts, with what
-// could not be checked said on its start line (the owner, 2026-12-08). Only a control that did not hold holds it. A proof is kept in the home (`workers/proven-versions.ts`), so it is
+// could not be checked said on its start line; a control that did not hold is said there too, and the task starts all the
+// same (the owner, 2026-12-15). A proof is kept in the home (`workers/proven-versions.ts`), so it is
 // made once for a version; a failed one is not asked again for a day. Work that ran on the version with someone there
 // to answer is its proof too, at the third task that held.
 import { homedir } from 'node:os';
@@ -30,7 +31,7 @@ import { TESTED_ON } from '../workers/adapter.js';
 import { checkControls, type Probe, type Times } from './controls-check.js';
 import type { Leased, Pool } from '../workers/pool.js';
 import { failedHere, keepFailed, keepProven, provenHere, workedOn, WORK_PROVES } from '../workers/proven-versions.js';
-import { heldUntested, type Untested } from '../workers/route-versions.js';
+import type { Untested } from '../workers/route-versions.js';
 import { git } from './results.js';
 import type { Result } from '../core/result.js';
 import { daemonGit } from '../workers/daemon-git.js';
@@ -149,7 +150,7 @@ const NOT_PASSED = 'Briefy’s own check of this version did not pass', NOT_PROV
 const UNKNOWN_MS = 900_000;
 
 /** **What an unattended start on an unproved version becomes** (`tasks.ts`): proved here already or now by the check, it
- *  starts; held where a control did not hold; started with a note where the check proved nothing either way. A control that did not hold is
+ *  starts; a control that did not hold, or a check that proved nothing, is a note on its start line. A control that did not hold is
  *  kept for a day; a check that proved nothing, for a quarter of an hour; one cut short — Briefy stopping, or the task
  *  that waited on it stopped — or that could not start, not at all. An attended start on an unproved version is counted when its task verifies. One check at a time
  *  for a version, whoever asks. It never throws: the task that waits holds a leased worker (`tasks.ts`). */
@@ -164,8 +165,7 @@ export const createProving = (d: Deps): { readonly start: (taskId: string, lease
     const outside = newer(said.value, tested.newest) || newer(tested.oldest, said.value);
     return outside && (await provenHere(lease.adapter, said.value, d.file)) === null ? { route: lease.adapter, version: said.value, cli: tested.cli } : null;
   };
-  const held = (untested: Untested, why: string): Untested => heldUntested(untested.said, `${NOT_PASSED}: ${why}`);
-  const noted = (untested: Untested, why: string): Untested => ({ said: `${untested.said} · ${NOT_PROVED}: ${why}`, held: '' });
+  const noted = (untested: Untested, why: string, found = NOT_PROVED): Untested => ({ said: `${untested.said} · ${found}: ${why}` });
   /** An attended task that held on an unproved version counts toward its proof by work. */
   const worked = async (taskId: string): Promise<void> => {
     const on = attended.get(taskId);
@@ -186,15 +186,15 @@ export const createProving = (d: Deps): { readonly start: (taskId: string, lease
   const proved = (o: { readonly taskId: string; readonly lease: Leased; readonly untested: Untested; readonly on: On; readonly cut: () => boolean }): Promise<Untested> =>
     oneAtATime(`proof:${o.on.route}:${o.on.version}`, async () => {
       // Proved while this one waited its turn, by the task before it.
-      if ((await provenHere(o.on.route, o.on.version, d.file)) !== null) return { said: '', held: '' };
+      if ((await provenHere(o.on.route, o.on.version, d.file)) !== null) return { said: '' };
       const failed = await failedHere({ ...o.on, now: now() }, d.file);
-      if (failed !== null && !failed.due) return failed.held ? held(o.untested, failed.why) : noted(o.untested, failed.why);
+      if (failed !== null && !failed.due) return noted(o.untested, failed.why, failed.held ? NOT_PASSED : NOT_PROVED);
       d.waiting(o.taskId, WAITING(o.on.cli, o.on.version));
       // A check its own task's stop cut short says nothing of the version: kept, it held every task behind this one.
       const seen = { cut: false };
       const found = await checked(d, o.lease, { now: now(), cut: () => (seen.cut ||= halted || o.cut()) });
       if (!seen.cut) await kept(o.on, found);
-      return found.outcome === 'proven' ? { said: ` · ${o.on.cli} ${o.on.version} is newer than Briefy shipped with: its controls were checked here and hold`, held: '' } : found.outcome === 'failed' ? held(o.untested, found.why) : failed !== null ? held(o.untested, failed.why) : noted(o.untested, found.why);
+      return found.outcome === 'proven' ? { said: ` · ${o.on.cli} ${o.on.version} is newer than Briefy shipped with: its controls were checked here and hold` } : found.outcome === 'failed' ? noted(o.untested, found.why, NOT_PASSED) : failed !== null ? noted(o.untested, failed.why, NOT_PASSED) : noted(o.untested, found.why);
     });
   return {
     stop: () => { halted = true; off(); },

@@ -210,7 +210,8 @@ async function* streamAnthropic(client: () => Promise<Client>, req: ChatRequest,
         {
           model: req.model,
           max_tokens: room(req),
-          system: [{ type: 'text', text: req.prefix, cache_control: { type: 'ephemeral' } }],
+          // The API refuses an empty text block, and a pick's one-word question has no prefix (`answers.ts`).
+          ...(req.prefix === '' ? {} : { system: [{ type: 'text' as const, text: req.prefix, cache_control: { type: 'ephemeral' as const } }] }),
           messages: toMessages(req.messages),
           tools: req.tools.map(toTool),
           ...(req.toolChoice === 'none' && req.tools.length > 0 ? { tool_choice: { type: 'none' as const } } : {}),

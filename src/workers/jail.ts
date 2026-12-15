@@ -6,6 +6,7 @@
 // the confinement inherited through sh → node → sh. Two backends behind one interface — seatbelt on macOS,
 // bubblewrap on Linux — and no backend means no worker: the jail fails closed. `BRIEFY_JAIL=off` is the one way
 // to run unconfined, and it is said out loud at boot.
+import { SERVICES } from './jail-services.js';
 import { existsSync, lstatSync, readdirSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
@@ -220,16 +221,21 @@ export const scratchDirs = (): readonly string[] => [...existing(TMP_DIRS), tmpd
 /** What a worker may reach on the network, from who makes its model calls and what the task is for. */
 export const netFor = (network: WorkerNetwork, mode: string): Net => (network === 'self' ? 'https' : mode === 'run' ? 'loopback' : 'none');
 
+/** Whether a path is a login, a key or a token: one of the home's secrets, or Briefy's own kept keys. */
+export const holdsSecret = (path: string, home: string = homedir()): boolean => {
+  const at = onDiskSoFar(path);
+  return [...secretsOf(home), join(paths.home, 'keys.json')].map(onDiskSoFar).some((dir) => at === dir || at.startsWith(`${dir}${sep}`));
+};
+
 /** Whether the jail keeps a path from every worker — a login, a key, a token under the home, and Briefy's own home
- *  but for its worktrees, each its own worker's to read — by the path it really has, so a link to one is one. What
+ *  but for its worktrees, each its own worker's to read, and what the person dropped — by the path it really has, so a link to one is one. What
  *  the daemon reads into a page for a goal (a file uploaded, dropped, pasted: `browser/hand-run.ts`) keeps to the
  *  same line: it never reads for a caller what no worker may. */
 export const keptFromWorkers = (path: string, home: string = homedir()): boolean => {
   // A file not made yet is placed by the folders it would be in: a home under /tmp is /private/tmp's on macOS.
   const at = onDiskSoFar(path);
   const within = (dir: string): boolean => at === dir || at.startsWith(`${dir}${sep}`);
-  const secret = secretsOf(home).map(onDiskSoFar).some(within);
-  return secret || (within(onDiskSoFar(paths.home)) && !within(onDiskSoFar(paths.worktrees)) && !within(onDiskSoFar(paths.goalFiles)));
+  return holdsSecret(path, home) || (within(onDiskSoFar(paths.home)) && !within(onDiskSoFar(paths.worktrees)) && !within(onDiskSoFar(paths.goalFiles)) && !dropsIn().some((d) => within(onDiskSoFar(d))));
 };
 
 /** Every entry a directory already holds, bound read-only over itself: what an opened directory keeps. A symlink
@@ -241,33 +247,6 @@ const covers = (dir: string): readonly string[] =>
     .filter((p) => lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink() === false)
     .flatMap((p) => ['--ro-bind', p, p]);
 
-
-/** **The macOS services a jailed process may look up, and no other** (rooms task row 6, the reference's sandbox
- *  parity-plus). Every one was reachable but the clipboard's; every vendor sandbox keeps a short list. This is Anthropic's
- *  sandbox-runtime base list (after Chrome's policy) — logs, notifications, fonts, user and group lookups, the temp-dir
- *  helper, power, the app database read-only — with TLS trust evaluation beside it, since the jail's one way out is
- *  https. Left out on purpose: the clipboard (read, whatever was copied last, a password among it; written, a command
- *  in front of the next paste), the keychain's server, Apple Events, and launching apps, which would run outside the
- *  jail. */
-const SERVICES: readonly string[] = [
-  'com.apple.audio.systemsoundserver',
-  'com.apple.distributed_notifications@Uv3',
-  'com.apple.FontObjectsServer',
-  'com.apple.fonts',
-  'com.apple.logd',
-  'com.apple.lsd.mapdb',
-  'com.apple.PowerManagement.control',
-  'com.apple.system.logger',
-  'com.apple.system.notification_center',
-  'com.apple.system.opendirectoryd.libinfo',
-  'com.apple.system.opendirectoryd.membership',
-  'com.apple.bsd.dirhelper',
-  'com.apple.securityd.xpc',
-  'com.apple.trustd.agent',
-  // File watching: `fs.watch`, a dev server's reload, a CLI that watches its own files (2026-09-30: without it the
-  // third CLI quit at its first screen). The service answers only for paths the watcher may read.
-  'com.apple.FSEvents',
-];
 const subpaths = (dirs: readonly string[]): string => dirs.map((d) => `(subpath ${sbString(d)})`).join(' ');
 
 /** The seatbelt profile (macOS). Later rules win: everything readable, Briefy's own home denied, the worktree
@@ -280,9 +259,13 @@ const linesOf = (s: JailSpec): { readonly hidden: readonly string[]; readonly se
   const hidden = [...secretsOf(s.home), paths.toolOwners, ...s.denied];
   // A CLI outside the jail keeps its home to read, and only the folders it names in it to write (`cliOutside`).
   const homes = s.cliOutside === undefined ? { own: s.vendor, kept: [] } : { own: s.cliOutside.open, kept: s.vendor };
-  return { hidden, secrets: reals(hidden), own: [s.worktree, ...s.writable, ...homes.own, ...toolHomeOf(s)].map(realBeside), kept: [...homes.kept, ...answersIn(s)].map(realBeside), scratch: reals([...(s.temps ?? scratchDirs()), '/dev', ...jailTemps(s, () => existing(under(s.home, VENDOR_DIRS))).vendor]) };
+  return { hidden, secrets: reals(hidden), own: [s.worktree, ...s.writable, ...homes.own, ...toolHomeOf(s)].map(realBeside), kept: [...homes.kept, ...answersIn(s), ...dropsIn()].map(realBeside), scratch: reals([...(s.temps ?? scratchDirs()), '/dev', ...jailTemps(s, () => existing(under(s.home, VENDOR_DIRS))).vendor]) };
 };
 
+/** **What the person dropped or pasted, read by every worker and written by none** (`ui/drop.ts`, a phone's picture): kept in
+ *  Briefy's home, which is closed, so a worker asked to look at a screenshot could not open it (2026-12-13). Read as it
+ *  stands at the spawn: one dropped later lands in the same folder. */
+const dropsIn = (): readonly string[] => [join(paths.home, 'drops')];
 /** The daemon's answers to this jail's hooks, where it has any: read like a kept home, and never written (task row 116). */
 const answersIn = (s: JailSpec): readonly string[] => (s.answers === undefined ? [] : [s.answers]);
 /** What a process of the jail never writes: the guarded paths, and the answers. */
@@ -517,6 +500,7 @@ export const bwrapArgs = (s: JailSpec, bridge: Bridge | null = null, egress: Bri
     ...vendor,
     ...way,
     ...answersMounts(s),
+    ...reals(existing(dropsIn())).flatMap((d) => ['--ro-bind', d, d]),
     ...pinnedMounts(s),
     ...guardedMounts(s),
     ...blankMounts(s),

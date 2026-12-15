@@ -241,21 +241,20 @@ const learn = async (d: PrFixDeps, pr: PrRow, fix: PrRepair): Promise<readonly s
   return said === null ? learnt : [...learnt, said];
 };
 
-/** The filmer, where the fix can be filmed and the owner wants it: a change the app runs, by itself on full-auto
- *  and on a card otherwise. Why not is said unless it is only that there is nothing to see. */
+/** The filmer, where the fix can be filmed and the owner says yes to it on a card: a video is posted where it was
+ *  asked for, never by itself (2026-12-13: full-auto put two videos of unrelated screens on a pull request). Why not is said unless it is only that there is nothing to see. */
 const filmsFix = async (d: PrFixDeps, pr: PrRow, n: string, was: string): Promise<Filmer | null> => {
-  const f = filmerFor(pr.repo);
+  const f = d.auto() ? null : filmerFor(pr.repo);
   const why = f === null || was === '' ? 'nothing to see' : await f.why(pr.pushed, was);
   if (f === null || why !== '') {
     if (!why.startsWith('nothing to see')) sayPr(d, pr.workId, `${n} — no video: ${why}`);
     return null;
   }
-  if (d.auto()) return f;
   return (await d.asker.ask(`${n}: post a before/after video of the fix on the PR?`, ['with video', 'without'], { taskId: pr.workId, kind: 'question' })) === 'with video' ? f : null;
 };
 
 /** **A fix is filmed too** (step 10; the owner: "whenever there is something runnable in the task"): the PR as it
- *  was and as the fix left it, made the way the PR's own video is — by itself on full-auto, on a card otherwise —
+ *  was and as the fix left it, made the way the PR's own video is — where the person says yes —
  *  and posted as one comment under Briefy's mark, so the watch never reads it as a reviewer's. */
 const filmFix = async (d: PrFixDeps, pr: PrRow, fix: PrRepair, was: string): Promise<void> => {
   const n = `PR #${String(pr.number)}: fix #${fix.id}`;

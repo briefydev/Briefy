@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { dropElsewhere, dropFrom, dropped, keepDropped, mentionsFor } from './drop.js';
+import { dropElsewhere, dropFrom, dropped, keepDropped, keepLarge, mentionsFor } from './drop.js';
 
 const REAL = new Set(['/Users/me/repo/src/a.ts', '/Users/me/repo/a.ts', '/Users/me/repo/my file.txt', '/Users/me/repo/b.ts', '/Users/me/repo/notes (old).md']);
 const exists = (p: string): boolean => REAL.has(p);
@@ -59,6 +59,23 @@ describe('a dropped file', () => {
     expect(dropFrom({ repo: '', folder: '/Users/me/code/site' }, starts)).toBe('/Users/me/code/site');
     expect(dropFrom({ repo: '/Users/me/code/app', folder: '/Users/me/code/app' }, starts)).toBe('/Users/me/code/app');
     expect(mentionsFor(['/Users/me/code/site/notes.md'], dropFrom({ repo: '', folder: '/Users/me/code/site' }, starts), '/Users/me')).toBe('@notes.md ');
+  });
+});
+
+describe('a very large paste (2026-12-13)', () => {
+  it('is kept as a file, a picture’s pasted bytes as the picture, and a paste of any usual size stays text', () => {
+    const home = mkdtempSync('/tmp/briefy-home-');
+    try {
+      const long = 'a long log line\n'.repeat(10_000);
+      const text = keepLarge(home)(long) ?? '';
+      expect([text.startsWith(join(home, 'drops')), readFileSync(text, 'utf8') === long]).toEqual([true, true]);
+      const bytes = `\u0089PNG${'\u00ff\u0000x'.repeat(40_000)}`;
+      const picture = keepLarge(home)(encodeURIComponent(bytes)) ?? '';
+      expect([picture.endsWith('.png'), readFileSync(picture).equals(Buffer.from(bytes, 'latin1'))]).toEqual([true, true]);
+      expect(keepLarge(home)('a few lines\n'.repeat(100))).toBeNull();
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 });
 

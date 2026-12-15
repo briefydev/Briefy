@@ -126,18 +126,17 @@ export const targetOf = (steps: readonly PlanStep[], at: number, look: Look): st
 };
 
 /** The presses with no words of their own: what their plan says of them is all there is to read. */
-const WORDLESS: ReadonlySet<string> = new Set(['key', 'keys', 'pointer']);
+const WORDLESS: ReadonlySet<string> = new Set(['key', 'keys', 'pointer', 'code']);
 
 /** Whether a step is read before it runs: any step its plan says removes something, and — off this machine (`own`:
  *  a page on loopback, the task's own app, #81) — a press on a control that changes the world, a key no words can
- *  be read for, a wordless press its plan says cannot be taken back, and code in the page. */
+ *  be read for, and a wordless press or code in the page its plan says cannot be taken back: code that only reads is no card. */
 export const gated = (steps: readonly PlanStep[], at: number, look: Look, o: { readonly own?: boolean } = {}): boolean => {
   const s = steps[at];
   if (s === undefined) return false;
   const outcome = outcomeOf(s);
   if (removes(outcome)) return true;
   if (o.own ?? isLoopbackUrl(look.where)) return false;
-  if (s.step === 'code') return true;
   return irreversible(s, targetOf(steps, at, look), look.where) || (outcome !== '' && WORDLESS.has(s.step)) || unread(steps, at, look);
 };
 

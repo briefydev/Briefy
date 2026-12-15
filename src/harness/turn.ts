@@ -40,6 +40,10 @@ export type TurnOptions = {
   readonly bus: EventBus;
   /** The user's interrupt (Esc): aborts the round in flight; the partial reply stays. */
   readonly signal?: AbortSignal;
+  /** The lines said to this turn while it runs, each handed over once: taken between rounds, where Briefy runs the tools. */
+  readonly inbox?: () => readonly string[];
+  /** Told what a turn that ended early did, as the next turn is to be sent it (`keepCut`). */
+  readonly cut?: (messages: readonly ChatMessage[]) => void;
   /** The answer is held, not streamed, and this says what is shown of it — once, before the turn ends (T67 row 1:
    *  an event's one-word answer is Briefy's to render). Absent, every piece streams as it comes. */
   readonly settle?: (text: string) => string;
@@ -209,14 +213,29 @@ const cutOr = (t: TurnOptions, reason: unknown, error: string, so: SoFar): strin
   return why === null ? error : cut({ why, ...so });
 };
 
+/** The messages as the next turn is sent them: the line as typed, and each answer's words and calls (`closing`). */
+const asKept = (t: TurnOptions, all: readonly ChatMessage[], asked: number): ChatMessage[] =>
+  all.map((m, i) => (i === asked && m.role === 'user' ? { role: 'user', content: t.input } : m.role === 'assistant' ? { role: 'assistant', content: m.content, toolCalls: m.toolCalls } : m));
+/** Where a round that failed stood: what it was sent, what the vendor had taken before it, and the words it got out. */
+type Cut = { readonly messages: readonly ChatMessage[]; readonly taken: readonly ChatMessage[]; readonly asked: number; readonly text: string };
+/** **A turn cut short is still part of the conversation** (the owner, 2026-12-13: a stopped answer "starts from the
+ *  beginning"): its line, its calls and what they found stay for the next line, then how it ended. After an error only
+ *  what the vendor had taken stays, so a message it refuses is not sent again with every line after it. */
+const keepCut = (t: TurnOptions, at: Cut, why: string): void => {
+  const sent = t.signal?.aborted === true ? at.messages : at.taken;
+  if (sent.length > at.asked) t.cut?.(asKept(t, [...sent, { role: 'assistant', content: `${at.text}\n\n(${why})`.trim(), toolCalls: [] }], at.asked));
+};
+
 /** A turn that ended on an error, said on the bus. One the person stopped says so: the vendor's "The operation
  *  was aborted." read as a failure (2026-09-23). */
-const failed = (t: TurnOptions, error: string, so: SoFar, fault?: Fault): Result<TurnResult, string> => {
+const failed = (t: TurnOptions, e: { readonly error: string; readonly fault?: Fault | undefined }, so: SoFar, at: Cut): Result<TurnResult, string> => {
+  const { error, fault } = e;
   // A stop with a reason of its own says it; Esc's has none, and is the owner's. A line gone on elsewhere (a folder
   // born mid-turn, `repos.ts`) is `moved`: not a failure, and not drawn as one.
   const reason: unknown = t.signal?.aborted === true ? t.signal.reason : undefined;
   const moved = MOVED.safeParse(reason);
   const message = moved.success ? moved.data.moved : cutOr(t, reason, error, so);
+  if (!moved.success) keepCut(t, at, message);
   t.bus.emit({ type: 'turn.error', turnId: t.turnId, message, ...(moved.success ? { moved: true } : message === error && fault !== undefined ? { fault } : {}) });
   return err(message);
 };
@@ -280,7 +299,7 @@ const closing = (t: TurnOptions, said: string, at: Ending): { readonly text: str
   // So is a picture: sent once, not with every turn after it. And so is the turn's sealed reasoning: each seal is bound
   // to the line as it was sent, which this just changed — sent again it is refused, so it goes, all of it (dropping
   // every one voids none, the vendor's docs, 2026-10-03), and the next turn is sent each answer's words and calls.
-  return { text, messages: all.map((m, i) => (i === at.asked && m.role === 'user' ? { role: 'user', content: t.input } : m.role === 'assistant' ? { role: 'assistant', content: m.content, toolCalls: m.toolCalls } : m)) };
+  return { text, messages: asKept(t, all, at.asked) };
 };
 
 /** Every call the turn runs, by name, on any path: the dispatcher says each on the bus — ours between rounds, and a
@@ -307,6 +326,23 @@ const ranOf = (t: TurnOptions): { readonly ran: readonly string[]; readonly open
  *  shape for the model's turns and the ones no model answers. */
 export const startedOf = (t: Pick<TurnOptions, 'turnId' | 'kind' | 'input' | 'from'>): Extract<Parameters<EventBus['emit']>[0], { type: 'turn.started' }> => ({ type: 'turn.started', turnId: t.turnId, kind: t.kind, input: t.input, ...(t.from === undefined ? {} : { from: t.from }) });
 
+/** **What was said to the turn since its last round**, each line part of it from here (`turn.steered`): the work goes on
+ *  with the line in front of it, never stopped for it (the owner, 2026-12-13). */
+const saidSince = (t: TurnOptions): readonly ChatMessage[] => (t.inbox?.() ?? []).map((content) => {
+  t.bus.emit({ type: 'turn.steered', turnId: t.turnId, input: content });
+  return { role: 'user', content };
+});
+/** Asked once of a chat answer that came back with no words (the owner, 2026-12-13: sixteen reads, then nothing), and
+ *  never kept in the history. */
+const NO_WORDS: ChatMessage = { role: 'user', content: 'Your last reply had no words, so the user sees no answer. Give the answer now, from what you found, or go on with the work.' };
+/** The messages of the round after one that made no call, or null where the turn ends there. */
+const another = (t: TurnOptions, r: Round, at: { readonly messages: ChatMessage[]; readonly nudged: boolean }): { readonly messages: ChatMessage[]; readonly nudge: boolean } | null => {
+  if (t.provider.toolMode !== 'dispatch') return null;
+  const lines = saidSince(t);
+  if (lines.length > 0) return { messages: [...at.messages, ...(r.text.trim() === '' ? [] : [{ role: 'assistant' as const, content: r.text, toolCalls: [] }]), ...lines], nudge: false };
+  return r.text.trim() === '' && t.kind === 'chat' && !at.nudged ? { messages: at.messages, nudge: true } : null;
+};
+
 const turnOf = async (t: TurnOptions, ran: readonly string[], open: () => readonly string[], checked: () => Receipt): Promise<Result<TurnResult, string>> => {
   const started = performance.now();
   let ttftMs: number | null = null;
@@ -322,21 +358,25 @@ const turnOf = async (t: TurnOptions, ran: readonly string[], open: () => readon
   let text = '';
   let finish: Finish = 'unknown';
   let reading: Reading | null = null;
+  let taken: readonly ChatMessage[] = t.history, nudge = false;
   for (;;) {
     roundOpens(t);
-    const r = await runRound(t, messages, { tools: t.request.tools, toolChoice: 'auto' }, onFirstToken);
+    const r = await runRound(t, nudge ? [...messages, NO_WORDS] : messages, { tools: t.request.tools, toolChoice: 'auto' }, onFirstToken);
     usage = addUsage(usage, r.usage);
     asks = plus(asks, r.requests);
     finish = r.finish;
     reading = r.reading ?? reading;
-    if (r.error !== null) return failed(t, r.error, soFar(ran, open(), started, [r.text, ...messages.slice(asked).map((m) => (m.role === 'assistant' ? m.content : ''))]), r.fault);
+    if (r.error !== null) return failed(t, { error: r.error, fault: r.fault }, soFar(ran, open(), started, [r.text, ...messages.slice(asked).map((m) => (m.role === 'assistant' ? m.content : ''))]), { messages, taken, asked, text: r.text });
+    taken = messages;
     if (endsOn(t, r)) {
+      const next = another(t, r, { messages, nudged: nudge });
+      if (next !== null) { ({ messages, nudge } = next); continue; }
       text = r.text;
       break;
     }
     // The round's answer as its vendor returned it, where the path keeps one: its sealed reasoning goes back with the
     // calls, for the rounds of this turn (task row 52).
-    messages = [...messages, { role: 'assistant', content: r.text, toolCalls: r.calls, ...(r.replay === undefined ? {} : { replay: r.replay }) }, ...(await toolResults(t, r.calls))];
+    messages = [...messages, { role: 'assistant', content: r.text, toolCalls: r.calls, ...(r.replay === undefined ? {} : { replay: r.replay }) }, ...(await toolResults(t, r.calls)), ...(t.provider.toolMode === 'dispatch' ? saidSince(t) : [])];
   }
   ({ text, messages } = closing(t, text, { messages, asked, ran }));
   const totalMs = performance.now() - started;

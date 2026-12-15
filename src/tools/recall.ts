@@ -20,6 +20,11 @@ type Said = { readonly date: string; readonly turn: number | null; readonly seq:
 /** Rows one read takes while news lines and acks are passed over: a busy day is a few reads, not one per row. */
 const PAGE = 200;
 
+/** The most characters of one row handed back: a pasted file kept as a line of yours is said as cut, never sent whole
+ *  (2026-12-13: one pasted picture came back as 7.5 MB, and no call after it could be sent). */
+const ROW_CHARS = 20_000;
+const cut = (words: string): string => (words.length <= ROW_CHARS ? words : `${words.slice(0, ROW_CHARS)} … (${String(words.length - ROW_CHARS)} more characters not shown)`);
+
 const DAY = /^\d{4}-\d{2}-\d{2}$/u;
 
 /** A day (`2026-10-12`, read in this machine's time) or a moment; `end` reads a day as through its last millisecond. */
@@ -43,6 +48,11 @@ const saidOf = (e: Stamped): Omit<Said, 'turn' | 'seq'> | null => {
 
 /** `seq`: the first seq read — the one after an `after` given, so a read goes on past rows that share a millisecond. */
 type Range = { readonly at: number; readonly until: number; readonly seq: number; readonly words: readonly string[] };
+/** The last `limit` rows said, oldest first: a read that names no words, no dates and no place to go on from. */
+const lastRows = (ctx: ToolContext, limit: number): Result<readonly Stamped[], string> => {
+  const read = ctx.store.recent(SAID, Math.max(limit, PAGE), ctx.repo);
+  return read.ok ? ok(read.value.filter((e) => saidOf(e) !== null).sort((a, b) => a.seq - b.seq).slice(-limit)) : err(read.error.message);
+};
 
 /** The first `limit` rows said in the range, oldest first: read a page at a time from its first row, so the first
  *  turn is never the one dropped, and a news line or an ack is passed over rather than taking a hit's place. */
@@ -82,7 +92,6 @@ const rangeOf = (input: Asked): Result<Range, string> => {
   const at = input.from === undefined ? 0 : momentOf(input.from, { end: false });
   const until = input.to === undefined ? Number.MAX_SAFE_INTEGER : momentOf(input.to, { end: true });
   if (at === null || until === null) return err(`recall: not a date: ${String(at === null ? input.from : input.to)}`);
-  if (words.length === 0 && input.from === undefined && input.to === undefined) return err('recall: the conversation is searched by words, by dates, or both');
   return ok({ at, until, seq: input.after === undefined ? 0 : input.after + 1, words });
 };
 
@@ -90,20 +99,21 @@ const rangeOf = (input: Asked): Result<Range, string> => {
 const conversation = (input: Asked, ctx: ToolContext): Result<readonly Said[], string> => {
   const range = rangeOf(input);
   if (!range.ok) return range;
-  const rows = saidRows(ctx, input.limit, range.value);
+  const named = range.value.words.length > 0 || input.from !== undefined || input.to !== undefined || input.after !== undefined;
+  const rows = named ? saidRows(ctx, input.limit, range.value) : lastRows(ctx, input.limit);
   if (!rows.ok) return rows;
   const turn = turnsOf(ctx, rows.value);
   if (!turn.ok) return turn;
   return ok(rows.value.flatMap((e) => {
     const said = saidOf(e);
-    return said === null ? [] : [{ ...said, turn: turn.value(e), seq: e.seq }];
+    return said === null ? [] : [{ ...said, words: cut(said.words), turn: turn.value(e), seq: e.seq }];
   }));
 };
 
 export const recall = defineTool({
   name: 'recall',
   description:
-    'Search stored memories by words; returns the best matches first. With in: "conversation", search everything said in this repo\'s chat since its first turn instead — by words (each must appear), by dates (from/to: a day YYYY-MM-DD or a moment), or both — and get the exact words back with their date, turn, seq and who said them, oldest first, the first `limit` of them; for the ones after, ask again the same way with after: the last seq you got. Quote them as they are.',
+    'Search stored memories by words; returns the best matches first. With in: "conversation", search everything said in this repo\'s chat since its first turn instead — by words (each must appear), by dates (from/to: a day YYYY-MM-DD or a moment), or both, or with neither for the last things said — and get the exact words back with their date, turn, seq and who said them, oldest first, the first `limit` of them; for the ones after, ask again the same way with after: the last seq you got. Quote them as they are.',
   schema: z.object({
     query: z.string().default(''),
     limit: z.number().int().positive().default(DEFAULT_LIMIT),

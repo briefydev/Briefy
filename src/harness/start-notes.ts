@@ -7,8 +7,7 @@ import type { Limits } from '../core/limits.js';
 import type { RequestIdentity } from '../memory/invocation-usage.js';
 import type { Store } from '../memory/store.js';
 import type { RouteControls } from '../workers/adapter.js';
-import { UNTESTED_HELD, type Untested } from '../workers/route-versions.js';
-import type { EventBus } from '../core/events.js';
+import type { Untested } from '../workers/route-versions.js';
 import { humanTokens } from './front-format.js';
 import { admittedRequest } from './request-room.js';
 
@@ -32,27 +31,13 @@ const saidBefore = (store: Store, request: RequestIdentity, part: string): boole
 };
 
 type Route = { readonly adapter: string; readonly worker: { readonly capability: { readonly controls: Pick<RouteControls, 'spendCap' | 'usage'> } } };
-/** The start line's notes: #240's untested-version sentence or hold (`route-versions.ts untestedOn`), and, the first time
+/** The start line's notes: #240's untested-version sentence (`route-versions.ts untestedOn`), and, the first time
  *  a request starts on a route its allowance cannot hold to the token, that sentence. A request its gate cannot establish
  *  says nothing here: its first leg is refused there (`request-room.ts`). */
 export const advisedStart = (o: { readonly store: Store; readonly limits: () => Pick<Limits, 'taskRequestTokens' | 'goalRequestTokens'> }, at: { readonly taskId: string; readonly lease: Route }, untested: Untested): Untested => {
-  if (untested.held !== '') return untested;
   const part = advisoryOn(at.lease.adapter, at.lease.worker.capability.controls);
   const admitted = part === '' ? null : admittedRequest(o.store, at.taskId, o.limits());
   if (admitted?.ok !== true || saidBefore(o.store, admitted.value.request, part)) return untested;
   // Before #240's untested-version sentence, which ends the line as it always has.
-  return { said: ` · its request’s ${humanTokens(admitted.value.allowance)}-token allowance ${part}${untested.said}`, held: '' };
+  return { said: ` · its request’s ${humanTokens(admitted.value.allowance)}-token allowance ${part}${untested.said}` };
 };
-
-/** **A start held for want of someone to ask carries on once someone can be** (the first-run walk, 2026-11-28: the plan
- *  card's first answer put the dial at full-auto on a CLI newer than its route's range, both tasks of the goal were held
- *  before their first turn, and going on took `/mode` and then a `/resume` typed for each). The dial moved to where a
- *  person answers — `nobody` says whether one still is not (`never.ts nobodyAskedFor`) — so each task here paused on that
- *  hold is resumed as Briefy's own, as the hold's own words promise (`route-versions.ts WAY_ON`). */
-export const carriedOnAsked = (o: { readonly store: Pick<Store, 'tasks'>; readonly bus: EventBus; readonly nobody: () => boolean; readonly resume: (taskId: string) => void }): { readonly stop: () => void } => ({
-  stop: o.bus.subscribe((e) => {
-    if (e.type !== 'profile.changed' || o.nobody()) return;
-    const rows = o.store.tasks();
-    for (const row of rows.ok ? rows.value : []) if (row.state === 'paused' && row.summary.includes(UNTESTED_HELD)) o.resume(row.id);
-  }),
-});

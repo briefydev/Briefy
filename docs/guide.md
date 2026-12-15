@@ -128,7 +128,9 @@ the modal shows that action; it does nothing in the normal overview.
 
 `/status` gives a short overview of current work, model, mode and cost. Waiting reasons and permission
 warnings stay visible. Use `/status details` for worker limits, usage breakdowns and baseline comparisons.
-`/update` checks for a newer Briefy now and says where its update stands, with a link to what is new.
+`/update` checks for a newer Briefy now and says where its update stands, with a link to what is new. It also lists
+each installed agent CLI with a newer release (looked up once a day on the npm registry) and any model your sign-ins
+did not list before; the same pill counts them. `/update agents` runs each one’s own update command.
 Text clients get a short `/help`; use `/help status` for one command, `/help task` for a group, or `/help all`
 for the complete reference. Questions about the current mode show the current choice and any permission warning.
 
@@ -399,7 +401,7 @@ Each of these is on until you turn it off, and `on` brings it back. Nothing is d
 
 | Line | What stops |
 |---|---|
-| `/settings films off` | Pull requests open with no before/after video, and no card offers one. |
+| `/settings films off` | No card offers a before/after video for a pull request. With it on, one is made only where you say yes. |
 | `/settings phone off` | This machine stops dialing the relay; `briefy pair` says it is off. Your pairing keys stay. |
 | `/settings files off` | A check keeps none of the files it declares (it says so), and a chat line's files are not measured. |
 

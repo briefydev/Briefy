@@ -36,11 +36,18 @@ export const createPicks = (d: Deps): Picks => {
     d.setFronts(parsed.data);
     d.changed();
   };
+  const ticked = (id: string): void => {
+    const now = d.fronts();
+    if (now) d.setFronts({ ...now, chosen: true, fronts: now.fronts.map((f) => ({ ...f, selected: f.id === id })) });
+    d.changed();
+  };
   return {
     refetch,
     pick: async (index, role) => {
       const chosen = d.fronts()?.fronts[index];
       if (!chosen) return;
+      // The row is ticked as it is pressed; the daemon's own list, read after its answer, corrects one it refused.
+      if (role === 'front') ticked(chosen.id);
       const r = await d.client.call(role === 'front' ? 'front.select' : 'role.set', role === 'front' ? { id: chosen.id } : { role, id: chosen.id });
       if (!r.ok) d.say(`rejected: ${r.error}`);
       else if (typeof r.value === 'string') d.say(r.value);

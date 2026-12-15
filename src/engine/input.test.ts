@@ -96,6 +96,17 @@ describe('the input decoder', () => {
     expect(d.feed(` done${ESC}[201~`)).toEqual([{ kind: 'paste', text: 'half done' }]);
   });
 
+  it('reads a paste that comes in many pieces whole, its end cut anywhere between two of them', () => {
+    const end = `${ESC}[201~`;
+    for (let cut = 1; cut < end.length; cut += 1) {
+      const d = createDecoder();
+      for (const piece of [`${ESC}[200~one `, 'two ', `three${end.slice(0, cut)}`]) expect(d.feed(piece)).toEqual([]);
+      expect(d.pendingPaste()).toBe(true);
+      expect(d.feed(`${end.slice(cut)}x`)).toEqual([{ kind: 'paste', text: 'one two three' }, key('x')]);
+      expect(d.pendingPaste()).toBe(false);
+    }
+  });
+
   // The third walk: Esc, and the pointer moving at once — `ESC` then `ESC [<35;104;37M` — typed `[<35;104;37M`.
   const ESC_KEY = key('', { escape: true });
   const MOUSE_MOVE: Input = { kind: 'mouse', report: '[<35;104;37M' };

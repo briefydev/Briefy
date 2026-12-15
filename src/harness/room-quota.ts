@@ -65,7 +65,7 @@ const takers = async (o: RefusalDeps, from: AdapterId): Promise<readonly Adapter
 const offer = async (o: RefusalDeps, r: { readonly taskId: string; readonly from: AdapterId; readonly words: string }): Promise<void> => {
   const clis = (await takers(o, r.from)).slice(0, OFFERED);
   if (clis.length === 0) {
-    o.say(r.taskId, `${cliFace(r.from).name} is out of quota — no other CLI signed in here has quota left to take it`);
+    o.say(r.taskId, `${cliFace(r.from).name} is out of quota: ${lineOf(r.words, WORDS_CHARS)} — no other CLI signed in here has quota left to take it; + opens an agent on one of your API keys`);
     return;
   }
   const text = [`#${r.taskId}'s ${cliFace(r.from).name} is out of quota: ${lineOf(r.words, WORDS_CHARS)}`, 'carry it on in another CLI — the same agent, in its own tab, with your asks, the answers and the work'].join('\n');

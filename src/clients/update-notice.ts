@@ -7,8 +7,8 @@
 import type { Config } from '../core/config.js';
 import { err, type Result } from '../core/result.js';
 import { dueForCheck, newer, noticed, type UpdateShown } from '../core/update-check.js';
-import { installedAs, runningCopy } from './install.js';
-import { latestRelease, releaseBase, updateTo, type Latest, type Updated } from './self-update.js';
+import { installedAs, runningCopy } from '../harness/install.js';
+import { latestRelease, releaseBase, updateTo, type Latest, type Updated } from '../harness/self-update.js';
 
 export type NoticeDeps = {
   readonly config: () => Config;

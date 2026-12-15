@@ -185,9 +185,9 @@ describe('recall in the conversation (Part C: every word ever said here)', () =>
     expect(await words({ to: new Date(day(5) - 1).toISOString() })).toEqual(['one']);
   });
 
-  it('refuses a search with nothing to search by, and a date it cannot read', async () => {
+  it('answers a conversation asked with nothing to search by with the last things said, and refuses a date it cannot read', async () => {
     const ctx = toolCtx(APP);
-    expect(await reg.call('recall', { in: 'conversation' }, ctx)).toEqual({ ok: false, error: 'recall: the conversation is searched by words, by dates, or both' });
+    expect(await reg.call('recall', { in: 'conversation' }, ctx)).toEqual({ ok: true, value: [] });
     expect(await reg.call('recall', { in: 'conversation', query: 'x', from: 'last week' }, ctx)).toEqual({ ok: false, error: 'recall: not a date: last week' });
     expect(await reg.call('recall', {}, ctx)).toEqual({ ok: false, error: 'recall: memory is searched by words' });
   });

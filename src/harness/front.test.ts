@@ -111,6 +111,7 @@ describe('the repo’s explicit CLI chat choice', () => {
     installedCli();
     vi.spyOn(providers, 'candidates').mockImplementation((_auth, ctx) => [scriptedCandidate(id, async function* () {
       await ctx.dispatch(name, input);
+      yield { type: 'delta', text: 'done' };
       yield { type: 'done', usage: EMPTY_USAGE, finish: 'stop', providerTtftMs: 0 };
     })]);
   };
@@ -755,9 +756,13 @@ describe('the repo’s explicit CLI chat choice', () => {
     const { front, h } = chat(liveConfig({ ...DEFAULT_CONFIG, front: first }, () => Promise.resolve()), '/a', undefined, { more: { answers } });
     // Read when the answer fails, and matched by the sign-in command: `first` is the row whose CLI the status names.
     const status = vi.spyOn(keyStatus, 'cliLoginStatuses').mockResolvedValueOnce({ [first]: { signedIn: true, billing: 'plan', plan: null } }).mockResolvedValueOnce({ [first]: { signedIn: false, billing: null, plan: null } });
-    expect(await front.select(second)).toEqual(ok('test-model did not answer: Not logged in · Please run /login'));
+    // The pick answers at once, before the model has (2026-12-13: switching was "very laggy"); what it said follows.
+    const unanswered = (): readonly string[] => h.seen.flatMap((e) => (e.type === 'task.alert' ? [e.detail] : []));
+    expect(await front.select(second)).toEqual(ok('Chat model is now test-model'));
+    await vi.waitFor(() => { expect(unanswered()).toEqual(['test-model did not answer: Not logged in · Please run /login']); });
     expect(h.seen.filter((e) => e.type === 'login.lapsed')).toEqual([]);
-    expect(await front.select(second)).toEqual(ok('test-model did not answer: Not logged in · Please run /login — l on its card signs you in'));
+    expect(await front.select(second)).toEqual(ok('Chat model: test-model'));
+    await vi.waitFor(() => { expect(unanswered().at(-1)).toBe('test-model did not answer: Not logged in · Please run /login — l on its card signs you in'); });
     expect(h.seen.filter((e) => e.type === 'login.lapsed')).toEqual([expect.objectContaining({ candidate: second, model: 'test-model', signIn: { command: 'vendor', args: ['login'] }, alternative: null })]);
     // Picked all the same: the choice is the person's, and the card says how it answers.
     expect(front.candidate).toBe(second);

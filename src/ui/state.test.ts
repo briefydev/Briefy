@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { LATENCY } from '../core/budgets.js';
 import { waitingTasks } from './derive.js';
 import { initial, reduce, reduceClient, type Question } from './state.js';
 import { MAX_TRANSCRIPT_LINES } from './keys.js';
@@ -34,11 +33,6 @@ describe('screen reducer', () => {
     s = reduce(s, { type: 'turn.delta', turnId: 't1', text: 'the lint step', seq: 4, at: 3, repo: '' });
     s = reduce(s, { type: 'turn.done', turnId: 't1', ...DONE, seq: 5, at: 4 });
     expect([s.busy, s.turn]).toEqual([false, null]);
-    // A turn whose end never came — its daemon died under it — is let go past a model round, never busy for ever.
-    s = reduce(s, { type: 'turn.started', turnId: 't3', kind: 'chat', input: 'hello', seq: 6, at: 5, repo: '' });
-    s = reduce(s, { type: 'turn.started', turnId: 't4', kind: 'command', input: '/pause 4', seq: 7, at: 5 + LATENCY.turnTimeoutMs, repo: '' });
-    s = reduce(s, { type: 'turn.done', turnId: 't4', ...DONE, seq: 8, at: 6 + LATENCY.turnTimeoutMs });
-    expect(s.busy).toBe(false);
   });
   it('leaves the time a chat card waited on you out of the turn\'s worked time, and keeps it apart', () => {
     const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
@@ -58,12 +52,12 @@ describe('screen reducer', () => {
     s = reduce(s, { type: 'turn.done', turnId: 't2', usage, ttftMs: 1, totalMs: 22_000, seq: 4, at: 82_000, repo: '' });
     expect(s.lines.flatMap((l) => (l.kind === 'ended' ? [[l.ms, l.waited]] : []))).toEqual([[22_000, undefined]]);
   });
-  it('stays busy through a chat turn that works for minutes, since each of its own events shows it alive', () => {
+  it('stays busy through a chat turn that works in its tools for minutes with no word, whatever answers beside it', () => {
     let s = reduce(initial('x'), { type: 'turn.started', turnId: 't1', kind: 'chat', input: 'build the deck', seq: 1, at: 0, repo: '' });
-    const step = LATENCY.turnTimeoutMs - 1;
-    for (const k of [1, 2, 3]) s = reduce(s, { type: 'turn.delta', turnId: 't1', text: `step ${String(k)} `, seq: 1 + k, at: k * step, repo: '' });
-    s = reduce(s, { type: 'turn.started', turnId: 't2', kind: 'command', input: '/status', seq: 5, at: 3 * step + 1, repo: '' });
-    s = reduce(s, { type: 'turn.done', turnId: 't2', usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, ttftMs: 1, totalMs: 1, repo: '', seq: 6, at: 3 * step + 2 });
+    const later = 10 * 60_000;
+    s = reduce(s, { type: 'tool.called', turnId: 't1', callId: 'c1', name: 'shell', input: {}, seq: 2, at: 1_000, repo: '' });
+    s = reduce(s, { type: 'turn.started', turnId: 't2', kind: 'event', input: 'task #9 done', seq: 5, at: later, repo: '' });
+    s = reduce(s, { type: 'turn.done', turnId: 't2', usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, ttftMs: 1, totalMs: 1, repo: '', seq: 6, at: later + 1 });
     expect([s.busy, s.turn]).toEqual([true, 't1']);
   });
   it('keeps your echo for your own line when another sender says the same words first (E2)', () => {

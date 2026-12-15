@@ -3,6 +3,7 @@
 // and its first argument — and, between calls, `thinking` for everything else (the owner: "it only says thinking
 // always"). The call's own row keeps the tool's grammar (`⏺ act g10`); this is the live line's sentence.
 import { gitCallCommands } from '../core/git-calls.js';
+import { remembered } from '../core/remembered.js';
 import { isObject } from '../core/schema.js';
 import { ENV_ASSIGN, inlineProgramOf, stagesOf, writesAFile } from '../harness/shell-line.js';
 import type { CommandAction } from '../providers/command-actions.js';
@@ -186,7 +187,7 @@ const TEST_RUNNER = /^(?:vitest(?:\.[cm]?js)?|pytest|jest|mocha|test|go test|car
 const wordsIn = (stage: string): readonly string[] => (stage.match(/"[^"]*"|'[^']*'|[^\s;&|]+/gu) ?? []).map((word) => word.replace(/^["']|["']$/gu, ''));
 
 /** A command's subject, without its flags. The original stays on the call's disclosure. */
-const commandSubject = (command: string): string => {
+const commandSubject: (command: string) => string = remembered((command) => {
   // **Named by the first stage that does something**, never by one that only makes ready for it: `chmod +x soak.sh &&
   // time ./soak.sh` ran the script for six seconds under `Running chmod…` (2026-11-27).
   const stages = stagesOf(command);
@@ -200,7 +201,7 @@ const commandSubject = (command: string): string => {
     return test === undefined ? 'tests' : `tests · ${fileOf(test)}`;
   }
   return NAMED[program] ?? or(program, 'a command');
-};
+});
 
 const RUN = ['running', 'ran', 'run'] as const;
 const WORKER_ACTIONS: Readonly<Record<string, readonly [string, string, string]>> = {

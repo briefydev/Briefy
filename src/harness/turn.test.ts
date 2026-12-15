@@ -5,7 +5,7 @@ import { toolCtx } from '../tools/fixture.js';
 import { tools } from '../tools/index.js';
 import type { ToolContext } from '../tools/types.js';
 import { askingPermits, CANCELLED, createDispatcher, type Dispatcher } from './dispatch.js';
-import { runTurn, STOPPED } from './turn.js';
+import { runTurn, STOPPED, type TurnOptions } from './turn.js';
 import { unfinished } from './turn-ending.js';
 import type { Probe } from './kept-facts.js';
 import { madeLines } from './made-here.js';
@@ -77,7 +77,7 @@ const stand = (): { readonly bus: EventBus; readonly events: Stamped[]; readonly
 };
 
 /** One `which node?` turn on a tool-using path, and everything it said on the bus. */
-const asked = async (provider: Provider, held?: (u: Usage) => number, calls?: Dispatcher): Promise<{ readonly result: Awaited<ReturnType<typeof runTurn>>; readonly events: readonly Stamped[] }> => {
+const asked = async (provider: Provider, held?: (u: Usage) => number, calls?: Dispatcher, more: Pick<TurnOptions, 'inbox' | 'cut' | 'signal'> = {}): Promise<{ readonly result: Awaited<ReturnType<typeof runTurn>>; readonly events: readonly Stamped[] }> => {
   const { bus, events, registry, dispatcher: own } = stand();
   const dispatcher = calls ?? own;
   const result = await runTurn({
@@ -90,6 +90,7 @@ const asked = async (provider: Provider, held?: (u: Usage) => number, calls?: Di
     dispatcher,
     bus,
     ...(held === undefined ? {} : { held }),
+    ...more,
   });
   return { result, events };
 };
@@ -395,6 +396,43 @@ const saidOn = (events: readonly Stamped[]): string => events.flatMap((e) => (e.
 // Every front path, by its own id and toolMode: `providers/turn-paths.test.ts`.
 const PAST_FIVE = [0, 1, 2, 3, 4, 5, 6, 7];
 const SAID_NOTHING = 'The answer came back with no words. Ran: recall ×8. Left: the answer itself, from what ran. Say “go on” to carry it on.';
+describe('a line said while the answer works, and an answer with no words (2026-12-13)', () => {
+  it('joins the running turn at its next round, or keeps it going where it was about to end', async () => {
+    for (const at of [0, 1]) {
+      const sent: ChatRequest[] = [], said = [[], []].map((_, i) => (i === at ? ['also the docs'] : []));
+      const script: readonly (readonly StreamEvent[])[] = [recalling(0), [{ type: 'delta', text: 'node is 24.' }], [{ type: 'delta', text: 'and the docs say so.' }]];
+      const { result, events } = await asked(rounds(script, sent), undefined, undefined, { inbox: () => said.shift() ?? [] });
+      expect(sent).toHaveLength(at + 2);
+      expect(sent.at(-1)?.messages.at(-1)).toEqual({ role: 'user', content: 'also the docs' });
+      // Nothing done before the line is lost or done again.
+      expect(sent.at(-1)?.messages.filter((m) => m.role === 'tool')).toHaveLength(1);
+      expect(events.filter((e) => e.type === 'turn.steered')).toMatchObject([{ input: 'also the docs' }]);
+      expect(result.ok && result.value.messages.filter((m) => m.role === 'user')).toHaveLength(2);
+    }
+  });
+
+  it('is asked once for its words, and the asking is not kept', async () => {
+    const sent: ChatRequest[] = [];
+    const { result } = await asked(rounds([recalling(0), [], [{ type: 'delta', text: 'node is 24.' }]], sent));
+    expect([sent.length, result.ok && result.value.text]).toEqual([3, 'node is 24.']);
+    expect(JSON.stringify(sent[2]?.messages)).toContain('Your last reply had no words');
+    expect(JSON.stringify(result)).not.toContain('Your last reply had no words');
+  });
+
+  it('leaves what a stopped turn did to the next one: its line, its calls and their results', async () => {
+    const stop = new AbortController(), first = rounds([recalling(0)], []), kept: (readonly string[])[] = [];
+    let round = 0;
+    const provider: Provider = { ...first, async *stream(req) {
+      round += 1;
+      if (round === 1) { yield* first.stream(req); return; }
+      stop.abort();
+      yield { type: 'error', message: 'The operation was aborted.' };
+    } };
+    await asked(provider, undefined, undefined, { signal: stop.signal, cut: (messages) => { kept.push(messages.map((m) => m.role)); } });
+    expect(kept).toEqual([['user', 'assistant', 'tool', 'assistant']]);
+  });
+});
+
 describe('a turn runs every round its model calls tools in, and never ends in silence (S66)', () => {
   it('runs a model past five rounds of calls, each round free to call, and ends on its answer', async () => {
     const sent: ChatRequest[] = [];

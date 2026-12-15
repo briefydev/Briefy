@@ -41,7 +41,7 @@ import { keptLines } from './turn-join.js';
 import type { RequestIdentity } from '../memory/invocation-usage.js';
 import { accountingDoors } from './accounting-doors.js';
 import { frontRequestAnswer, frontRequestValue } from './front-request.js';
-import { steeredKept } from './front-steer.js';
+import { log } from '../core/log.js'; import { steeredKept } from './front-steer.js'; import { pictured } from './front-images.js';
 import { local, saidIn, answeredHere, doorOf } from './front-local.js';
 import { chatStart } from './chat-start.js';
 import { planChatChoice } from './choices.js';
@@ -205,7 +205,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   // conversation — tasks, the board, memory, every command — works exactly as it does with one (R22, §13).
   const choice = startingFront(available(), exact() ? (o.roles().front ?? null) : preferred(), { keepChat: keepChat(), planLogin: o.auth.sessionLogin, planChat: planChatChoice(o.chat, o.preferred) });
   if (!choice) return err('no front available: no API key, no plan login (R22)');
-  const session: Session = { o, candidate: choice.candidate, provider: choice.candidate.open(), prefix: prefix.text, specs: [], dispatcher, history: [], recent: [], carry: null };
+  const session: Session = { o, candidate: choice.candidate, provider: choice.candidate.open(), prefix: prefix.text, specs: [], dispatcher, history: [], recent: [], carry: null, inbox: [] };
   readied(session);
   // What this folder's front said before this boot: its first turn opens on the newest of it (task row 52).
   resumed(session);
@@ -278,6 +278,15 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   };
   const wake = createWake({ bus: o.bus, push: (input, routine) => front.wake(input, { routine }), taskOf: (id) => taskIn(o.store, id) ?? null, liftOf: (id) => resumeLiftOf(o.store, id) });
   const requests = keptLines({ get store() { return o.store; }, get repo() { return o.repo; } }, frontRequestAnswer, frontRequestValue);
+  const proved = async (c: Candidate): Promise<void> => {
+    const proof = await o.answers?.(c);
+    // The person may have moved on while it was asked: nothing is said of a row no longer picked.
+    if (proof === undefined || proof.ok || session.candidate.id !== c.id) return;
+    const logins = c.signIn === undefined ? {} : await cliLoginStatuses({ cli: cli.binary(), plan: planInstallation.binary(), acp: acp.binary });
+    const signIn = available().some((f) => f.signIn?.command === c.signIn?.command && logins[f.id]?.signedIn === false) ? c.signIn : undefined;
+    if (signIn !== undefined) o.bus.emit({ type: 'login.lapsed', candidate: c.id, model: calledOf(c), signIn: { command: signIn.command, args: [...signIn.args] }, alternative: null });
+    o.bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail: `${calledOf(c)} did not answer: ${proof.error}${signIn === undefined ? '' : ' — l on its card signs you in'}` });
+  };
   const front: Front = {
     get candidate() { return session.candidate.id; },
     get prefixHash() { return prefix.hash; },
@@ -329,7 +338,8 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
       await o.chooseRole(role, model);
     },
     // A line the answer took is the owner's too: a goal that answer files carries it (task row 102's review).
-    steer: (input) => keysIn(input).length > 0 ? Promise.resolve(false) : steeredKept({ provider: session.provider, live: inFlight !== null && turnKind === 'chat' }, input, (said) => (turnLine = `${turnLine}\n${said}`)),
+    // One with a key or a picture in it waits for a turn of its own, which takes both as they are.
+    steer: async (input) => keysIn(input).length > 0 || (await pictured(input, o.cwd)).images.length > 0 ? false : steeredKept({ provider: session.provider, live: inFlight !== null && turnKind === 'chat', inbox: session.inbox }, input, (said) => (turnLine = `${turnLine}\n${said}`)),
     cancel: (why, only) => {
       // Esc reaches a `+` line too; a move (`/clear`, the folder grown into a repo) never stops the line that grew it.
       const boxed = typeof why === 'object' ? 0 : boxes.stop(only);
@@ -369,9 +379,11 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
       await ready();
       return cliLoginStatuses({ cli: cli.binary(), plan: planInstallation.binary(), acp: acp.binary });
     },
-    // **Ready after an answer** (2026-12-11): a pick asks one word (`providers/answers.ts`); a row that does not answer is kept, said in its CLI's words, and offered a sign-in only where its CLI's status, read then, says signed out (a model its plan refuses is no sign-in). Its CLI is the one whose own row signs in with the same command.
-    select: async (id, opts) => { await ready(); const r = await selectFront(selection, id, opts), c = session.candidate, proof = r.ok && o.answers !== undefined ? await o.answers(c) : r; if (proof.ok || !r.ok) return r;
-      const logins = c.signIn === undefined ? {} : await cliLoginStatuses({ cli: cli.binary(), plan: planInstallation.binary(), acp: acp.binary }), signIn = available().some((f) => f.signIn?.command === c.signIn?.command && logins[f.id]?.signedIn === false) ? c.signIn : undefined; if (signIn !== undefined) o.bus.emit({ type: 'login.lapsed', candidate: c.id, model: calledOf(c), signIn: { command: signIn.command, args: [...signIn.args] }, alternative: null }); return ok(`${calledOf(c)} did not answer: ${proof.error}${signIn === undefined ? '' : ' — l on its card signs you in'}`); },
+    // **A pick answers at once** (the owner, 2026-12-13: "very laggy"); the one word that proves it is asked behind it
+    // (2026-12-11, `providers/answers.ts`). A row that does not answer is kept and said in its CLI's words, with a sign-in
+    // offered only where its CLI's status, read then, says signed out (a model its plan refuses is no sign-in). Its CLI is
+    // the one whose own row signs in with the same command.
+    select: async (id, opts) => { await ready(); const r = await selectFront(selection, id, opts); if (r.ok) void proved(session.candidate).catch((e: unknown) => { log(`the picked model could not be asked: ${e instanceof Error ? e.message : String(e)}`); }); return r; },
     sealed,
     goal: { plan: sealed, quick: sealed, warm: () => undefined, forBill: () => ({ plan: sealed, quick: sealed }) },
     zoom,

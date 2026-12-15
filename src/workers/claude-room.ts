@@ -146,6 +146,7 @@ export const claudeRoom = (capability: Capability): RoomDoor => ({
   // Its hooks are every room event (`hooks.ts ROOM_EVENTS`): a turn's end and an API error's both.
   ends: endsOf(sameNames([...ROOM_EVENTS])),
   ready,
+  release: { file: () => onPath(CLI), update: `${CLI} update`, pkg: '@anthropic-ai/claude-code' },
   signIn: SIGN_IN,
   // The CLI's own word, in a room's environment (task row 106): signed in where your own `claude` is.
   signedIn: async () => {

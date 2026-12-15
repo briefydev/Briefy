@@ -119,7 +119,7 @@ const session = (first: Candidate, tasks: Session['o']['tasks'] = noTasks): { re
       throw new Error('no tool runs in this test');
     },
   });
-  return { s: { o: { bus, store: memory(), registry, tasks, cwd: '', repo: '' }, candidate: first, provider: first.open(), prefix: '', specs: [], dispatcher, history: [], recent: [], carry: null }, seen };
+  return { s: { o: { bus, store: memory(), registry, tasks, cwd: '', repo: '' }, candidate: first, provider: first.open(), prefix: '', specs: [], dispatcher, history: [], inbox: [], recent: [], carry: null }, seen };
 };
 
 const lapsed = { attempted: ok(err(LAPSED)), cancelled: false };

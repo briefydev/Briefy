@@ -74,7 +74,7 @@ export const shell = measuring(defineTool({
     if (typedAs(ctx.turnLine ?? '') === spaced(input.command)) return approved(input.command, ctx);
     // `pgrep` alone reads the process list, which the jail hides, and reaches no network: a check runs it as it is, after
     // a plain `sleep` too (`sleep 2; pgrep -fl ffplay`, the fifth 17-job matrix's vplay).
-    if (input.check === true) return await deskAlone(ctx.cwd, afterSleep(input.command)) === 'pgrep' ? approved(input.command, ctx) : withShow(checked(await lookFirst(ctx.cwd, input.command, 'look', await lineOf(ctx))), input.command);
+    if (input.check === true) return await deskAlone(ctx.cwd, afterSleep(input.command)) === 'pgrep' ? approved(input.command, ctx) : withShow(checked(await lookFirst(ctx.cwd, input.command, 'look', { ...(await lineOf(ctx)), check: true })), input.command);
     return onTheDial(input.command, ctx);
   },
 }));
@@ -251,15 +251,16 @@ const snapped = async (command: string, ctx: ToolContext): Promise<Result<string
  *  its claims (2026-11-29) a look the jail turned away raised "run … as you?" for a run that only confirmed an invoice
  *  number. So what the jail turns away goes back to the model, which checks another way or says it could not. */
 const checked = (look: Look | null): Result<string, string> => {
-  if (look === null) return err('a check needs the read-only jail, and this machine has none');
-  if (look.run === null) return err(`a check runs with no internet: ${look.needs ?? ''}`);
+  if (!look?.run) return err('a check needs the read-only jail, and this machine has none');
   // **A check that wrote** (matrix run 7, dclean, 2026-12-03): the read-only jail turned the write away (`/bin/sh` puts a
   // here document where the look keeps read-only), and the chat spent three calls on an error it could not read.
-  return look.needs === null ? answered(look.run) : err(`${shellSaid(look.run)}\n${CHECK_READS}`);
+  // One that failed without a word (`curl -s`) is told the same: an exit code alone says nothing of why.
+  const { run } = look, silent = !run.ok && /^(?:exit \S+)?$/u.test(run.output.trim());
+  return look.needs === null && !silent ? answered(run) : err(`${shellSaid(run)}\n${CHECK_READS}`);
 };
 
-/** What a check that tried to write is told. */
-export const CHECK_READS = 'a check runs read-only and writes nothing, not even a here document: run the line without check to write.';
+/** What a check the jail turned away is told. */
+export const CHECK_READS = 'a check runs read-only, with no internet and no reach to your apps, and writes nothing, not even a here document: run the line without check for those.';
 
 /** A refusal of `open` names the act that shows a file instead; anything that ran is answered as it ran. */
 const withShow = (r: Result<string, string>, command: string): Result<string, string> => (r.ok ? r : err(`${r.error}${showInstead(command)}`));

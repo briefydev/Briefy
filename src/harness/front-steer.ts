@@ -1,6 +1,7 @@
 // A line for the answer in flight (task row 81): typed while the front answers, it goes into that answer where the
 // front's path can take it (`codex app-server`'s `turn/steer`), so a correction lands while the words are still coming
-// — "only the failing ones" — instead of waiting behind the turn it corrects. A path that cannot take it leaves the
+// — "only the failing ones" — instead of waiting behind the turn it corrects. On a key Briefy runs the tools itself, and
+// the line joins the answer between two of its rounds (`turn.ts saidSince`). A path that cannot take it leaves the
 // line where it was, queued for the next turn, as every line was before. Taken, it still waits in the queue on screen
 // until the turn takes it in (`turn.steered`, from the path's own stream): the words being written are finished first,
 // and the line said before them split a sentence around it.
@@ -9,12 +10,18 @@ import { turnParams } from '../core/rpc.js';
 import type { Provider } from '../providers/types.js';
 
 /** The line handed to the turn in flight; false where nothing took it. */
-export const steered = async (o: { readonly provider: Provider; readonly live: boolean }, input: string): Promise<boolean> =>
-  o.live && o.provider.steer !== undefined && (await o.provider.steer(input));
+type Into = { readonly provider: Provider; readonly live: boolean; /** Where Briefy runs the tools: the lines its next round takes. */ readonly inbox?: string[] };
+export const steered = async (o: Into, input: string): Promise<boolean> => {
+  if (!o.live) return false;
+  if (o.provider.steer !== undefined) return o.provider.steer(input);
+  if (o.provider.toolMode !== 'dispatch' || o.inbox === undefined) return false;
+  o.inbox.push(input);
+  return true;
+};
 
 /** …and a line the answer took is the owner's too (task row 102's review): `kept` hears it, so a goal that answer files
  *  carries it as their words. */
-export const steeredKept = async (o: { readonly provider: Provider; readonly live: boolean }, input: string, kept: (input: string) => void): Promise<boolean> => {
+export const steeredKept = async (o: Into, input: string, kept: (input: string) => void): Promise<boolean> => {
   const took = await steered(o, input);
   if (took) kept(input);
   return took;

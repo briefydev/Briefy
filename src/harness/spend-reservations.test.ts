@@ -124,11 +124,11 @@ const ALLOWANCE = 4_000_000;
 /** What a worker leg of it may claim: its allowance less the delivery reserve only a review, a check or a repair draws. */
 const ROOM = ALLOWANCE - BUDGET.deliveryReserveTokens;
 /** Task `taskId` filed under the store's one request, and asked for under it as it stands once bound. */
-const inRequest = (store: Store, taskId: string): SpendIdentity => {
+const inRequest = (store: Store, taskId: string, allowance = ALLOWANCE): SpendIdentity => {
   reservationIdentity(store, taskId);
   const request = typedLine(store, 'line-1');
   expect(fileUnder(store, () => ok(request), () => ok(taskId)).ok).toBe(true);
-  expect(admittedRequest(store, taskId, { taskRequestTokens: ALLOWANCE, goalRequestTokens: ALLOWANCE }).ok).toBe(true);
+  expect(admittedRequest(store, taskId, { taskRequestTokens: allowance, goalRequestTokens: allowance }).ok).toBe(true);
   return reservationIdentity(store, taskId);
 };
 
@@ -156,8 +156,11 @@ describe('a request’s balance over a sibling’s partly spent claim', () => {
 // (v66), or closed as unknown when none came back. Unknown is kept in the day and the request, never refunded, and it frees
 // the task's next leg (the manager's ruling on the owner's #162 decision, 2026-11-16).
 describe('a claim the ledger settles', () => {
+  /** One leg's slice on a key (2026-12-13: a leg claimed all 3M, and its siblings never started), and a request with room
+   *  for one and part of another. */
+  const SLICE = 250_000, LEFT = 330_000;
   /** A leg of task `taskId` of the store's one request, on a route that books its own usage. */
-  const ledgerLeg = (store: Store, taskId: string, dispatchId = `dispatch-${taskId}`): SpendIdentity & { readonly proof: 'ledger' } => ({ ...inRequest(store, taskId), dispatchId, proof: 'ledger' });
+  const ledgerLeg = (store: Store, taskId: string, dispatchId = `dispatch-${taskId}`): SpendIdentity & { readonly proof: 'ledger' } => ({ ...inRequest(store, taskId, LEFT + BUDGET.deliveryReserveTokens), dispatchId, proof: 'ledger' });
   const granted = (store: Store, ask: SpendIdentity & { readonly proof: 'ledger' }): number | string => {
     const saved = reserveDayTokens(store, ask, BUDGET.perDayUsd, Date.now());
     if (!saved.ok) throw saved.error;
@@ -169,12 +172,12 @@ describe('a claim the ledger settles', () => {
     expect(store.addUsage({ taskId: ask.taskId, workerId: ask.workerId, path: 'worker', role: 'builder', input, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0, dispatchId: ask.dispatchId }).ok).toBe(true);
   };
   const isOpen = (store: Store): readonly string[] => { const open = store.spendReservations(); return open.ok ? open.value.map((row) => row.dispatchId) : ['unreadable']; };
-  /** Each case on a store of its own, from task 1's first leg, which is granted the whole task budget. */
+  /** Each case on a store of its own, from task 1's first leg, which is granted one slice. */
   const fromFirstLeg = (check: (store: Store, first: SpendIdentity & { readonly proof: 'ledger' }) => void): void => {
     const store = freshStore();
     try {
       const first = ledgerLeg(store, '1');
-      expect(granted(store, first)).toBe(KILL.maxTaskTokens);
+      expect(granted(store, first)).toBe(SLICE);
       check(store, first);
     } finally { store.close(); }
   };
@@ -182,35 +185,35 @@ describe('a claim the ledger settles', () => {
   const sibling = (store: Store): number | string => granted(store, ledgerLeg(store, '2'));
 
   it('settles by the rows its leg booked, releasing the rest, and lets the task’s next leg reserve', () => { fromFirstLeg((store, first) => {
-    booked(store, first, 1_000_000);
+    booked(store, first, 100_000);
     expect(settleReservation(store, first)).toBe(true);
     expect([isOpen(store), closedUnknown(store, first)]).toEqual([[], false]);
-    // The request's 4M less the 1M its leg booked; the claim's unused 2M is released, being proven unspent.
-    expect(sibling(store)).toBe(ROOM - 1_000_000);
+    // The request's room less the 100k its leg booked; the claim's unused 150k is released, being proven unspent.
+    expect(sibling(store)).toBe(LEFT - 100_000);
   }); });
 
   it('closes as unknown when no usage came back: the next leg reserves, and the day and the request still count it', () => { fromFirstLeg((store, first) => {
     expect(settleReservation(store, first)).toBe(true);
     expect([isOpen(store), closedUnknown(store, first)]).toEqual([[], true]);
-    // Its next leg is not held on the lost one; it is granted what the request has left beside the unknown 3M.
-    expect(granted(store, ledgerLeg(store, '1', 'dispatch-1-again'))).toBe(ROOM - KILL.maxTaskTokens);
-    expect(sibling(store)).toContain('3.8M more held by legs and calls still running or never reported, 160k kept for its review and delivery');
+    // Its next leg is not held on the lost one; it is granted what the request has left beside the unknown 250k.
+    expect(granted(store, ledgerLeg(store, '1', 'dispatch-1-again'))).toBe(LEFT - SLICE);
+    expect(sibling(store)).toContain('330k more held by legs and calls still running or never reported, 160k kept for its review and delivery');
   }); });
 
   it('counts a row booked late under an unknown claim once, lowering the claim by what the ledger now holds', () => { fromFirstLeg((store, first) => {
     expect(settleReservation(store, first)).toBe(true);
-    booked(store, first, 1_000_000);
-    // 1M in the ledger and 2M still unknown: the request has 1M left, where counting the late row twice would leave none.
-    expect(sibling(store)).toBe(ROOM - KILL.maxTaskTokens);
+    booked(store, first, 100_000);
+    // 100k in the ledger and 150k still unknown: the request has 80k left, where counting the late row twice would leave none.
+    expect(sibling(store)).toBe(LEFT - SLICE);
   }); });
 
   it('closes a claim a restart finds open as unknown, booked rows or not, and keeps the rest of it counted', () => { fromFirstLeg((store, first) => {
     const invoked = reservationIdentity(store, '3');
     expect(reserveDayTokens(store, invoked, BUDGET.perDayUsd, Date.now())).toMatchObject({ ok: true, value: { held: '' } });
-    booked(store, first, 500_000);
+    booked(store, first, 50_000);
     for (let boot = 0; boot < 2; boot += 1) expect(reconcileReservations(store).length).toBe(boot === 0 ? 1 : 0);
-    // The invocation claim waits for its exact proof, as before; the ledger claim is unknown, 2.5M of it still counted,
-    // so the request's other task is granted the 1M left.
-    expect([isOpen(store), closedUnknown(store, first), sibling(store)]).toEqual([[invoked.dispatchId], true, ROOM - KILL.maxTaskTokens]);
+    // The invocation claim waits for its exact proof, as before; the ledger claim is unknown, 200k of it still counted,
+    // so the request's other task is granted the 80k left.
+    expect([isOpen(store), closedUnknown(store, first), sibling(store)]).toEqual([[invoked.dispatchId], true, LEFT - SLICE]);
   }); });
 });

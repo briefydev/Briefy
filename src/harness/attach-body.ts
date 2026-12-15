@@ -47,7 +47,6 @@ import { effortSetter, fastOn, fastSetter } from './effort-dial.js';
 import type { TestsMode } from './tests-mode.js';
 import type { SuggestMode } from './suggest-mode.js';
 import { heldRuns, landings, namedCheckouts } from './reclaim.js'; import { heldNames } from '../workers/branch-names.js';
-import { carriedOnAsked } from './start-notes.js';
 import { createCompiler } from './spec-expand.js';
 import { publishingDoor } from '../core/config.js'; import { dialMovedTo, neverGuards, neverHides, neverRules, nobodyAskedFor } from './never.js'; import { constraintGate } from './spec-paths.js'; import { folderGuards, folderRules } from './folder-rules.js';
 import type { Profile } from './modes.js';
@@ -256,8 +255,7 @@ const bodyOn = async (sh: Shell, { repo, announce }: Recovered): Promise<Result<
   // (A14, P15). Reclaimed in the background — a boot must not wait on git for directories nobody is about to
   // read — and again each time work lands. And what lands is looked after (task row 102): a conflict on the way into
   // your branch gets its one fix, and work that landed outside Briefy is said merged (`land-fix.ts`).
-  // A start held on an untested CLI with nobody to ask goes on by itself once the dial is where someone answers.
-  const giveBack = landings({ store, bus, repo, tasks, asker, ...heldRuns(workers) }), asked = carriedOnAsked({ store, bus, nobody: () => nobodyAskedFor(store, repo, dial.profile) !== null, resume: (id) => void tasks.resume(id, undefined, 'briefy') });
+  const giveBack = landings({ store, bus, repo, tasks, asker, ...heldRuns(workers) });
   const chat = chatBrowseOption({ repo, store, effort: () => dial.effort }, booted.film);
   /** What `finish` starts, for the stop: the drains it waits on, and every loop it let go of. */
   let late: { readonly restarting: { readonly stop: () => void }; readonly review: Review; readonly goals: Goals; readonly road: PrRoad; readonly loops: readonly { readonly stop: () => void }[] } | null = null;
@@ -267,7 +265,7 @@ const bodyOn = async (sh: Shell, { repo, announce }: Recovered): Promise<Result<
   const quiet = (): void => {
     if (quieted) return;
     quieted = true;
-    late?.restarting.stop(); workers?.runner.stop(); for (const running of late?.loops ?? [dialled, giveBack, told, asked]) running.stop();
+    late?.restarting.stop(); workers?.runner.stop(); for (const running of late?.loops ?? [dialled, giveBack, told]) running.stop();
   };
   let stopping: Promise<void> | undefined;
   // Goal stop aborts its calls and checks; both loops drain cancellation cleanup before storage closes.
@@ -308,7 +306,7 @@ const bodyOn = async (sh: Shell, { repo, announce }: Recovered): Promise<Result<
     dial.loop = loop;
     // A when-rule you type gets its card: tried on your past, then drafted, sent or dropped on your word (task row 87).
     const whens = createWhenPreview({ bus, asker, store, curator });
-    late = { restarting, review, goals, road, loops: [goals, review, disposition, loop, road, dialled, giveBack, told, whens, spilled, asked] };
+    late = { restarting, review, goals, road, loops: [goals, review, disposition, loop, road, dialled, giveBack, told, whens, spilled] };
     return Object.assign(body, { goals, prs: road });
   };
   const body: Body = { repo, mark, store, asker, curator, workers, tasks, offer, segments: segments(o.cwd, store, repo), chatDrive: chat.chatDrive, finish, quiet, stop };

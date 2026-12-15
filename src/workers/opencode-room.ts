@@ -127,6 +127,7 @@ export const opencodeRoom = roomDoor({
   cli: CLI,
   versions: ROOM_VERSIONS,
   update: `${CLI} upgrade`,
+  pkg: 'opencode-ai',
   home: opencodeHome,
   ...FORK_DOOR,
   login: { env: KEY, asks: 'an OpenCode Zen API key', make: 'opencode.ai → Zen → API keys', shape: /^[\w-]{20,}$/u },

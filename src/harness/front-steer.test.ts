@@ -27,6 +27,11 @@ describe('a line for the answer in flight', () => {
     expect(await steered({ provider: path(false), live: true }, 'x')).toBe(false);
   });
 
+  it('waits in the inbox of a turn whose tools Briefy runs, for its next round, and only while one is running', async () => {
+    const inbox: string[] = [], provider: Provider = { ...path(null), toolMode: 'dispatch' };
+    expect([await steered({ provider, live: true, inbox }, 'also the docs'), await steered({ provider, live: false, inbox }, 'late'), inbox]).toEqual([true, false, ['also the docs']]);
+  });
+
   it('answers `turn.steer` with whether the line was taken', async () => {
     const handler = steerHandler((input) => Promise.resolve(input === 'yes'));
     expect(await handler({ input: 'yes' })).toEqual({ ok: true, value: true });

@@ -242,8 +242,8 @@ export const doingRow = (d: Doing, o: { readonly glyph?: Cell; readonly clock?: 
 /** **What you said while it works waits in a box** (the design, 2026-10-22; Cursor's queued follow-ups, the reference CLI's
  *  gray rows above its spinner): `┌ follow-ups` and its keys, then each line on `○`, all on the warn ground across the
  *  width — over the live line, which is where the turn is. The keys are the box's own on an empty line (`keymap.ts
- *  queueKey`): `↑` takes the last line back, `⏎` stops the answer so the lines go now, `esc` drops the last one. */
-const QUEUE_KEYS = ['↑ edit · ⏎ steer now · esc drop', '↑ edit · ⏎ steer · esc drop', '↑ edit'] as const;
+ *  queueKey`): `↑` takes the last line back, `esc` drops the last one. */
+const QUEUE_KEYS = ['↑ edit · esc drop', '↑ edit'] as const;
 const QUEUE_HEAD = ' ┌ follow-ups';
 /** The least air between the box's word and its keys. */
 const KEYS_AIR = 2;

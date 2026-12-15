@@ -61,6 +61,14 @@ describe('fetchAll', () => {
     expect(replay.reduce(reduce, initial('fake:model')).busy).toBe(false);
   });
 
+  it('closes a turn from before the daemon started though it is busy now, and one another turn ended beside', async () => {
+    const turn = (id: string, seq: number): Stamped => ({ type: 'turn.started', turnId: id, kind: 'chat', input: 'go', seq, at: seq });
+    const tail: readonly Stamped[] = [turn('old', 1), turn('beside', 2), { type: 'turn.done', turnId: 'beside', usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, ttftMs: 0, totalMs: 0, seq: 3, at: 3 }, turn('now', 20)];
+    const { replay } = await fetchAll(fakeClient((method) => (method === 'status' ? { candidate: 'fake:model', prefixHash: 'h', busy: true, bootAt: 10, pending: [] } : method === 'transcript.tail' ? tail : method === 'board.list' ? [] : null)).client);
+    expect(replay.slice(tail.length)).toMatchObject([{ type: 'turn.error', turnId: 'old' }]);
+    expect(replay.reduce(reduce, initial('fake:model')).turn).toBe('now');
+  });
+
   // A room that starts mid-conversation said nothing of the lines before it (the reference CLIs' "N previous messages"):
   // one event more than is kept is asked for, so a tail cut short says so and one that holds it all does not.
   it('says when the tail was cut short, and keeps only the tail’s own length', async () => {

@@ -40,13 +40,28 @@ describe('a + task line', () => {
   });
 });
 
+// 2026-12-13: the socket came back while the line was being answered, and its `#` tab stood on the screen for good.
+describe('a + task line answered after the daemon came back, in the same project', () => {
+  it('closes its tab all the same', async () => {
+    const box: { s: Session | null } = { s: null };
+    const { s, tasks } = boxOn((method) => {
+      if (method === 'turn.run' && box.s !== null) box.s.set({ attached_seq: box.s.state().attached_seq + 1 });
+      return method === 'turn.run' ? { text: 'not started — no worker is free' } : null;
+    });
+    box.s = s;
+    tasks.file('add a test');
+    await settled();
+    expect(s.state().ui.cockpit.tabs.filter((t) => t.pending === true)).toEqual([]);
+  });
+});
+
 // The review of 2026-10-01: its `#…` tab went with the project you left, so the answer closes no tab of the one you are in.
 describe('a + task line answered after you moved to another project', () => {
   it('closes no tab of the project you are in, and says nothing there', async () => {
     const box: { s: Session | null } = { s: null };
     const { s, said, tasks } = boxOn((method) => {
       // The switch lands while the daemon is still answering the line.
-      if (method === 'turn.run' && box.s !== null) box.s.set({ attached_seq: box.s.state().attached_seq + 1 });
+      if (method === 'turn.run' && box.s !== null) box.s.set({ attached_seq: box.s.state().attached_seq + 1, attached: { ...box.s.state().attached, folder: '/elsewhere' } });
       return method === 'turn.run' ? { text: 'not started — no worker is free' } : null;
     });
     box.s = s;

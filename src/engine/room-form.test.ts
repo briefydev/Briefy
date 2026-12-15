@@ -24,12 +24,13 @@ const inRoom = (s: Session): void => {
   s.patch({ attached: '110', selected: '110', focus: 'pty' });
 };
 
-/** `+`, `fix the login` typed, Enter on the codex chip. */
-const typedInForm = (s: Session, d: Parameters<typeof openFromForm>[1]): void => {
+/** `+`, its CLIs in, `fix the login` typed; then Enter on the codex chip (`entered`). */
+const typedInForm = async (s: Session, d: Parameters<typeof openFromForm>[1]): Promise<void> => {
   openForm(s, d.changed);
+  await until(() => (s.state().ui.newPick?.offers.length ?? 0) > 0);
   s.patch({ newTask: 'fix the login' });
-  openFromForm(s, d, { cli: 'codex', prompt: 'fix the login' });
 };
+const entered = (s: Session, d: Parameters<typeof openFromForm>[1]): void => { openFromForm(s, d, { cli: 'codex', prompt: 'fix the login' }); };
 
 describe('the + form', () => {
   it('opens on a task outside a room, and offers the CLIs the daemon’s checks said a room opens on', async () => {
@@ -50,24 +51,37 @@ describe('the + form', () => {
   it('opens the room in a tab of its own, leaves the one you were in, and gives the new one your keys', async () => {
     const { s, calls, d, fake } = rig(() => ({ taskId: '112', signIn: '' }));
     inRoom(s);
-    typedInForm(s, d);
-    expect(s.state().ui.newPick?.opening).toBe(true);
+    await typedInForm(s, d);
+    entered(s, d);
+    // The box is gone and its tab stands at once, before the daemon answers (2026-12-13: forty seconds on the box).
+    expect([s.state().ui.newTask, tabOf(s.state().ui.cockpit).label]).toEqual([null, 'Opening codex']);
     await until(() => calls.some((c) => c.method === 'task.attach'));
     expect(fake.asked.find((a) => a.method === 'task.room')?.params).toEqual({ cli: 'codex', prompt: 'fix the login' });
     expect(calls.map((c) => c.method)).toEqual(['task.detach', 'task.attach']);
     expect([s.state().ui.newTask, s.state().ui.attached, s.state().ui.focus, tabOf(s.state().ui.cockpit).label]).toEqual([null, '112', 'pty', '#112']);
   });
 
+  it('opens behind, and takes no keys, where you moved to another tab while it started', async () => {
+    const { s, calls, d } = rig(() => ({ taskId: '112', signIn: '' }));
+    await typedInForm(s, d);
+    entered(s, d);
+    s.patch({ cockpit: { ...s.state().ui.cockpit, front: true } });
+    await until(() => s.state().ui.cockpit.tabs.some((t) => t.label === '#112'));
+    expect([s.state().ui.cockpit.front, s.state().ui.attached, calls, s.state().ui.cockpit.tabs.some((t) => t.label === 'Opening codex')]).toEqual([true, null, [], false]);
+  });
+
   it('labels its tab with its CLI’s mark, as the daemon names it (task row 64)', async () => {
     const { s, calls, d } = rig(() => ({ taskId: '112', signIn: '', mark: '⬢' }));
-    typedInForm(s, d);
+    await typedInForm(s, d);
+    entered(s, d);
     await until(() => calls.some((c) => c.method === 'task.attach'));
     expect(tabOf(s.state().ui.cockpit).label).toBe('⬢ #112');
   });
 
   it('refused, says why in the form and keeps your words', async () => {
     const { s, d } = rig(() => null);
-    typedInForm(s, d);
+    await typedInForm(s, d);
+    entered(s, d);
     await until(() => s.state().ui.newPick?.refused !== undefined);
     expect([s.state().ui.newPick?.refused, s.state().ui.newPick?.opening, s.state().ui.newTask]).toEqual(['no codex on your PATH to open a room with — install it, then /room codex', undefined, 'fix the login']);
   });

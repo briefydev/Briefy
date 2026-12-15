@@ -52,7 +52,7 @@ describe('a call made for a request and no leg', () => {
       expect(sent()).toBe(0);
       const [said, ...more] = events;
       expect([said?.type, more]).toEqual(['error', []]);
-      expect(said?.type === 'error' ? said.message : '').toMatch(/^Not sent: its request has no room left for this call \([^)]*kept for its review and delivery\); carrying its work on raises its allowance\.$/u);
+      expect(said?.type === 'error' ? said.message : '').toMatch(/^Not sent: its request has no room left for this call, up to \d+ tokens \([^)]*kept for its review and delivery\); carrying its work on raises its allowance\.$/u);
       expect(store.reservedCalls(request)).toEqual(ok([]));
     } finally { store.close(); }
   });

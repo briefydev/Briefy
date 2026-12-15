@@ -265,15 +265,19 @@ const pushedForPr = async (ctx: ToolContext, args: readonly string[], o: { reado
   return refused ?? ranSaid(ctx.repo, args, () => prAfter({ ...rules, repo: ctx.repo, branch: o.branch, gh: o.gh }));
 };
 
+/** The verbs that can throw away work nobody committed. */
+const DISCARDS: ReadonlySet<string> = new Set(['clean', 'reset', 'restore', 'checkout', 'rm', 'stash']);
+
 /** **A checkout change kept first** (the owner, 2026-12-05: "Briefy may add proof, never replace what the agent knows"):
  *  a merge, rebase, reset, restore, stash, switch or amend runs on the person's checkout once the project is kept as a
  *  shell line's is (`snapshot.ts`), and ^Z takes it back. Where nothing keeps it — no snapshot, or a `clean`, which
- *  deletes the build and package folders a snapshot leaves out — it is the card, where the dial asked nobody already. */
+ *  deletes the build and package folders a snapshot leaves out — one that throws work away (`DISCARDS`) is the card, where
+ *  the dial asked nobody already; git itself refuses a merge, a rebase or a switch that would write over yours. */
 const keptRun = async (ctx: ToolContext, commands: readonly (readonly string[])[], run: () => Promise<string>): Promise<Result<string, string>> => {
   if (!commands.some(gitChangesCheckout)) return toolOk(await run());
   const line = commands.map((args) => `git ${args.join(' ')}`).join(' && ');
   const snap = await takeSnap(ctx.cwd);
-  const unkept = snap === null || commands.some((args) => verbOf(args).verb === 'clean');
+  const unkept = commands.some((args) => { const { verb } = verbOf(args); return verb === 'clean' || (snap === null && DISCARDS.has(verb)); });
   if (unkept && nobodyAskedFor(ctx.store, ctx.repo, ctx.tasks.profile()) !== null && (await ctx.ask(`run “${line}”? ^Z cannot take all of it back.`, ['y', 'n'])) !== 'y') return err('denied by user: git');
   const said = await run();
   const changed = snap === null ? 0 : await settleSnap(snap, line, ctx.bus, ctx.turnId);

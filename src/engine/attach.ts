@@ -283,10 +283,12 @@ export const chatTail = async (client: Pick<Client, 'call'>): Promise<Tail> => (
  *  nothing will ever close (bugs.md #4, 2026-09-05). */
 const STOPPED = 'the daemon stopped while this turn was answering — nothing came back; send the line again';
 
-/** The turn the transcript left open, if any. Not "the last event is a `turn.started`": on the drive that found
- *  this, the repo scan's `memory.written` rows sat behind the dangling one, and the turn is open across them. */
-const unclosedTurn = (tail: readonly Stamped[]): string | null =>
-  tail.reduce<string | null>((open, e) => (e.type === 'turn.started' ? e.turnId : e.type === 'turn.done' || e.type === 'turn.error' ? null : open), null);
+/** The turns the transcript left open. Not "the last event is a `turn.started`": on the drive that found this, the repo
+ *  scan's `memory.written` rows sat behind the dangling one, and the turn is open across them — and across another turn
+ *  that began and ended beside it. */
+const unclosed = (tail: readonly Stamped[]): readonly Begun[] =>
+  tail.reduce<readonly Begun[]>((open, e) => (e.type === 'turn.started' ? [...open, { id: e.turnId, at: e.at }] : e.type === 'turn.done' || e.type === 'turn.error' ? open.filter((t) => t.id !== e.turnId) : open), []);
+type Begun = { readonly id: string; readonly at: number };
 
 /** History cannot say what is running *now*, and folding it as if it could is what poisoned every later client:
  *  the room read the open turn as a turn in flight, drew "the front is answering" before a key was pressed, and
@@ -301,14 +303,17 @@ const unclosedTurn = (tail: readonly Stamped[]): string | null =>
  *  became a repo mid-turn, the client re-attached, and the old attachment's turn — still finishing, its line already
  *  sent again on the new one — read as "the daemon stopped … send the line again". Such a turn ends quietly here;
  *  only one begun before the daemon's own start (`bootAt`, 0 from an older daemon) is said to have been stopped. */
-const completed = (tail: readonly Stamped[], o: { readonly running: boolean; readonly bootAt: number }): readonly Stamped[] => {
+export const endings = (open: readonly Begun[], s: Pick<StatusResult, 'busy' | 'bootAt'>, last: { readonly seq: number; readonly at: number; readonly repo?: string | undefined }): readonly Stamped[] => {
+  const before = (t: Begun): boolean => s.bootAt > 0 && t.at < s.bootAt;
+  // A turn from before the daemon's own start is over whatever it answers now.
+  return open.filter((t) => !s.busy || before(t)).map((t, i): Stamped => {
+    const stamp = { turnId: t.id, seq: last.seq + 1 + i, at: last.at, ...(last.repo === undefined ? {} : { repo: last.repo }) };
+    return s.bootAt === 0 || before(t) ? { type: 'turn.error', message: STOPPED, ...stamp } : { type: 'turn.done', usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, ttftMs: 0, totalMs: 0, ...stamp };
+  });
+};
+const completed = (tail: readonly Stamped[], s: Result<StatusResult, string>): readonly Stamped[] => {
   const last = tail.at(-1);
-  const turnId = o.running ? null : unclosedTurn(tail);
-  if (turnId === null || last === undefined) return tail;
-  const began = tail.find((e) => e.type === 'turn.started' && e.turnId === turnId)?.at ?? 0;
-  const repo = last.repo === undefined ? {} : { repo: last.repo };
-  if (o.bootAt > 0 && began >= o.bootAt) return [...tail, { type: 'turn.done', turnId, usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, ttftMs: 0, totalMs: 0, seq: last.seq + 1, at: last.at, ...repo }];
-  return [...tail, { type: 'turn.error', turnId, message: STOPPED, seq: last.seq + 1, at: last.at, ...repo }];
+  return last === undefined || !s.ok ? tail : [...tail, ...endings(unclosed(tail), s.value, last)];
 };
 
 /** The dial, or null where it did not answer. */
@@ -337,7 +342,7 @@ export const fetchAll = async (client: Client, first?: { readonly forced: boolea
   const opened = first === undefined ? { list: listed, note: null } : first.forced ? { list: listed === null ? null : { ...listed, chosen: false }, note: null } : await keepSignedIn(client, listed);
   const welcome = first === undefined ? null : await welcomed(client);
   // The card says which model answers, so the line that would say it again under the card is not written.
-  return { s, list: opened.list, rows, replay: completed(replay.events, { running: !s.ok || s.value.busy, bootAt: s.ok ? s.value.bootAt : 0 }), older: replay.older, read: replay.events.reduce((top, e) => Math.max(top, e.seq), -1), dial, kept: welcome === null ? opened.note : null, welcome, missed };
+  return { s, list: opened.list, rows, replay: completed(replay.events, s), older: replay.older, read: replay.events.reduce((top, e) => Math.max(top, e.seq), -1), dial, kept: welcome === null ? opened.note : null, welcome, missed };
 };
 
 /** The four reads the room is built from, each that did not answer standing in empty, and whether one did not. */

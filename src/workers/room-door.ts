@@ -2,6 +2,7 @@
 // installed under, the versions a room opens on, its home readied and what it is told to find it by, its command line,
 // its titles, what a never-rule is answered with and in whose words, and the login its rooms can be given. Everything
 // else a room is — its terminal, its hooks' channel, its stillness — is `roomTerminal`'s.
+import { packageIn } from '../providers/cli-news.js';
 import { join } from 'node:path';
 import { rootCertificates } from 'node:tls';
 import { onPath } from '../providers/cli-bins.js';
@@ -88,6 +89,8 @@ export type DoorSpec = {
   readonly versions: RoomVersions;
   /** The command that updates it, for the refusal of one too old. */
   readonly update: string;
+  /** The npm package its releases are in, where `update` does not name it. */
+  readonly pkg?: string;
   /** The home readied, and what the CLI is told to find it by. */
   readonly home: (r: Readied) => Readonly<Record<string, string>>;
   readonly args: (r: RoomSpawn, home: string, masked: Masked | null) => readonly string[];
@@ -112,6 +115,12 @@ export type DoorSpec = {
 /** Where the CLI is on your PATH, under its own name or another it is installed under — null where it is nowhere. */
 const fileOf = (s: DoorSpec): string | null => [s.cli, ...(s.also ?? [])].map((name) => onPath(name)).find((file) => file !== null) ?? null;
 
+/** A row's `RoomDoor.release`: the package it names, else the one its own npm command installs. */
+export const releaseOf = (r: { readonly file: () => string | null; readonly update: string; readonly pkg?: string | undefined }): NonNullable<RoomDoor['release']> => {
+  const pkg = r.pkg ?? packageIn(r.update);
+  return { file: r.file, update: r.update, ...(pkg === undefined ? {} : { pkg }) };
+};
+
 export const roomDoor =
   (s: DoorSpec) =>
   (capability: Capability): RoomDoor => ({
@@ -123,6 +132,7 @@ export const roomDoor =
       return readyCli({ cli: s.cli, file: fileOf(s), versions: s.versions, update: s.update });
     },
     onPath: () => fileOf(s) !== null,
+    release: releaseOf({ file: () => fileOf(s), update: s.update, pkg: s.pkg }),
     open: (o, r) => {
       const { home, facts } = roomHome(o);
       // Most doors hand the room a placeholder; a CLI that owns its authentication takes its key through `home`.

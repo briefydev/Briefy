@@ -7,7 +7,7 @@ import { paths } from '../core/paths.js';
 import { toError, tryCatch, type Result } from '../core/result.js';
 import { fetchPrices, keepPrices, loadPrices, prices, setPrices, type Prices } from '../providers/prices.js';
 import { askingWhenStale, type Asking } from './discovery.js';
-import { mayFetch } from './update-notice.js';
+import { mayFetch } from '../clients/update-notice.js';
 
 /** Beside `models.json`: what the public list priced, and when it was fetched. */
 export const pricesPath = (home: string = paths.home): string => join(home, 'prices.json');

@@ -555,16 +555,20 @@ describe('createReconnect', () => {
       });
       return daemon;
     };
-    const away = async (next: FakeClient): Promise<{ readonly next: FakeClient; readonly tree: Tree; readonly cards: readonly string[]; readonly said: readonly string[] }> => {
+    const away = async (next: FakeClient, heard: readonly Stamped[] = []): Promise<{ readonly busy: boolean; readonly next: FakeClient; readonly tree: Tree; readonly cards: readonly string[]; readonly said: readonly string[] }> => {
       const { first, s, stop } = rig(() => ok(next.client), { tail: [CREATED] });
       // A card the daemon that went had up, drawn here: gone with it, never kept as the new daemon's.
       s.dispatch({ type: 'local.restore', questions: [{ ...CARD, questionId: 'went-with-it' }] });
-      first.emit(CREATED);
+      for (const e of [CREATED, ...heard]) first.emit(e);
       first.die();
       await until(() => !s.state().extra.gone);
       stop();
-      return { next, tree: s.state().tree, cards: s.state().screen.questions.map((q) => q.questionId), said: s.state().screen.questions.map((q) => q.text) };
+      return { busy: s.state().screen.busy, next, tree: s.state().tree, cards: s.state().screen.questions.map((q) => q.questionId), said: s.state().screen.questions.map((q) => q.text) };
     };
+    it('ends the turn the daemon went down under: the new one says nothing is running', async () => {
+      const { busy, next: back } = await away(resuming({ more: false, kept: [] }), [{ type: 'turn.started', turnId: 't9', kind: 'chat', input: 'build it', seq: 2, at: 2 }]);
+      expect([busy, back.calls.includes('transcript.tail')]).toEqual([false, false]);
+    });
     it('reads the conversation after the newest event it heard and the rows since — never the board or the tail', async () => {
       const { next: back, tree, cards } = await away(resuming({ more: false }));
     expect(cards).toEqual(['q9']);

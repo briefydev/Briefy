@@ -12,7 +12,7 @@ import { NATIVE_RUNTIME_IDENTITY } from '../providers/native-runtime.js';
 import { TESTED_ON, type AdapterId } from './adapter.js';
 import { codexAdapterFor } from './codex.js';
 import { binsOf } from './pool-room.js';
-import { heldUntested, untestedOn, type Untested } from './route-versions.js';
+import { untestedOn, type Untested } from './route-versions.js';
 
 afterEach(() => { vi.restoreAllMocks(); });
 
@@ -58,7 +58,7 @@ describe('what a task start makes of the CLI its worker was spawned on', () => {
     vi.spyOn(bins, 'cliVersion').mockResolvedValue(version === null ? err('it said nothing') : ok(version));
     return untestedOn(lease, () => nobody);
   };
-  const SILENT: Untested = { said: '', held: '' };
+  const SILENT: Untested = { said: '' };
   const NEWER = 'codex 0.178.0 is newer than the versions Briefy was tested on (0.157.1 to 0.177.1)';
 
   it('says nothing and holds nothing on a version inside its range, or for a worker that runs no CLI of its own', async () => {
@@ -70,23 +70,22 @@ describe('what a task start makes of the CLI its worker was spawned on', () => {
   });
 
   it('says a newer or an older version is untested, in one sentence, where someone can answer', async () => {
-    expect(await startOn('0.178.0', { adapter: 'codex', bin: '/cli/codex' })).toEqual({ said: ` · ${NEWER}`, held: '' });
-    expect(await startOn('2.1.289', { adapter: 'claude-code', bin: '/cli/claude' })).toEqual({ said: ' · claude 2.1.289 is older than the versions Briefy was tested on (2.1.310 to 2.1.331)', held: '' });
-    expect(await startOn('2.1.325', { adapter: 'claude-code-key', bin: '/cli/claude' })).toEqual({ said: ' · claude 2.1.325 is newer than the versions Briefy was tested on (2.1.296)', held: '' });
+    expect(await startOn('0.178.0', { adapter: 'codex', bin: '/cli/codex' })).toEqual({ said: ` · ${NEWER}` });
+    expect(await startOn('2.1.289', { adapter: 'claude-code', bin: '/cli/claude' })).toEqual({ said: ' · claude 2.1.289 is older than the versions Briefy was tested on (2.1.310 to 2.1.331)' });
+    expect(await startOn('2.1.325', { adapter: 'claude-code-key', bin: '/cli/claude' })).toEqual({ said: ' · claude 2.1.325 is newer than the versions Briefy was tested on (2.1.296)' });
   });
 
   // 2026-12-08: a version Briefy has not seen holds no task by itself. Where nobody is asked the runner's check of it is
-  // owed (`harness/route-proof.ts`), and only a control that did not hold there holds the task, in these words.
+  // owed (`harness/route-proof.ts`), and what it found is said on the start line: it holds nothing either (2026-12-15).
   it('says the same sentence where nobody is asked, marks the check as owed, and holds nothing by itself', async () => {
     const start = await startOn('0.178.0', { adapter: 'codex', bin: '/cli/codex' }, true);
-    expect(start).toEqual({ said: ` · ${NEWER}`, held: '', unasked: true });
-    expect(heldUntested(start.said, 'its check did not pass')).toEqual({ said: '', held: `on an untested CLI: ${NEWER}. Nobody is asked here, so it does not start on its own. It runs where you can be asked: /mode auto-edits carries it on (a kept "never ask me" holds it too). its check did not pass` });
+    expect(start).toEqual({ said: ` · ${NEWER}`, unasked: true });
   });
 
   it('treats a CLI that did not say its version as untested, rather than passing it', async () => {
     const unread = 'the codex it runs did not say its version, so Briefy cannot tell whether it is one it was tested on (0.157.1 to 0.177.1)';
-    expect(await startOn(null, { adapter: 'codex', bin: '/cli/codex' })).toEqual({ said: ` · ${unread}`, held: '' });
-    expect(await startOn(null, { adapter: 'codex', bin: '/cli/codex' }, true)).toEqual({ said: ` · ${unread}`, held: '', unasked: true });
+    expect(await startOn(null, { adapter: 'codex', bin: '/cli/codex' })).toEqual({ said: ` · ${unread}` });
+    expect(await startOn(null, { adapter: 'codex', bin: '/cli/codex' }, true)).toEqual({ said: ` · ${unread}`, unasked: true });
     expect(bins.cliVersion).toHaveBeenCalledTimes(2);
     expect(bins.cliVersion).toHaveBeenCalledWith('/cli/codex');
   });
@@ -130,7 +129,7 @@ describe('which codex a Codex exec task runs on, by whether anyone can be asked'
     expect(m.bundled).not.toBe('');
     const { lease, start } = await startOn({ nobody: true });
     expect(lease).toEqual({ adapter: 'codex', bin: m.bundled, passedOver: m.yours });
-    expect(start).toEqual({ said: ` · ran codex 0.160.0 (${m.bundled}) rather than 0.178.0 (${m.yours}): nobody is asked here, and this route's controls were tested on 0.157.1 to 0.177.1`, held: '' });
+    expect(start).toEqual({ said: ` · ran codex 0.160.0 (${m.bundled}) rather than 0.178.0 (${m.yours}): nobody is asked here, and this route's controls were tested on 0.157.1 to 0.177.1` });
   });
 
   it.each([
@@ -141,7 +140,7 @@ describe('which codex a Codex exec task runs on, by whether anyone can be asked'
     const m = await machine(`${yours}-${String(nobody)}`, { bundled: '0.160.0', yours });
     const { lease, start } = await startOn({ nobody });
     expect(lease).toEqual({ adapter: 'codex', bin: m.yours });
-    expect(start).toEqual({ said, held: '' });
+    expect(start).toEqual({ said });
     expect(start.said.split(NEWER_178)).toHaveLength(said === '' ? 1 : 2);
   });
 
@@ -149,6 +148,6 @@ describe('which codex a Codex exec task runs on, by whether anyone can be asked'
     const m = await machine('outside', { bundled: '0.156.0', yours: '0.178.0' });
     const { lease, start } = await startOn({ nobody: true });
     expect(lease).toEqual({ adapter: 'codex', bin: m.yours });
-    expect(start).toEqual({ said: ` · ${NEWER_178}`, held: '', unasked: true });
+    expect(start).toEqual({ said: ` · ${NEWER_178}`, unasked: true });
   });
 });

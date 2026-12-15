@@ -19,7 +19,7 @@ import { boardHasKeys, boardKey, toChat, TYPED, type BoardKey } from './keymap-b
 import { diffKey } from './keymap-diff.js';
 import { modeKey, scrollKey } from './keymap-dialogs.js';
 import { dialogKey, firstKeys, redraw } from './keymap-stack.js';
-import { call, patch, quitArmed, stopShown } from './keymap-cmd.js';
+import { call, patch, quitArmed } from './keymap-cmd.js';
 import { chordName } from './keymap-chord.js';
 import type { Cockpit, DiffPin, PaneRoom } from './cockpit-tree.js';
 import type { Arrow, Edge, Grabbed } from './edges.js';
@@ -476,12 +476,7 @@ const ctrlD = (c: KeyContext): Command[] => {
 /** Enter: a newline with ⇧ or ⌥ where the terminal reports them (`\↵` and ^J always are); otherwise it sends — and
  *  with nothing typed, what the empty composer offers (`emptyEnter`). An open dial never reaches this — `routed()`
  *  gives it to `dialKey` first. */
-const enterKey = (c: KeyContext): Command[] => (c.key.shift || c.key.meta ? [{ type: 'edit', action: { type: 'newline' } }] : (deckTaken(c) ?? steerNow(c) ?? emptyEnter(c) ?? [{ type: 'submit' }]));
-
-/** **`⏎ steer now`** (the design, 2026-10-22; the reference CLI's Enter on an empty prompt, "stop the current turn and send your queued
- *  message immediately"): Enter on an empty line while lines wait behind the turn stops the answer, and the lines go next
- *  (`loop.ts settle`). A front that can take a line mid-answer already has it (`front-steer.ts`); this is for every other. */
-const steerNow = (c: KeyContext): Command[] | null => (c.busy && c.queued > 0 && c.editor.text === '' && c.popup === null ? [stopShown(c)] : null);
+const enterKey = (c: KeyContext): Command[] => (c.key.shift || c.key.meta ? [{ type: 'edit', action: { type: 'newline' } }] : (deckTaken(c) ?? emptyEnter(c) ?? [{ type: 'submit' }]));
 
 /** `^E` opens the draft in your editor (T19 row 3) — readline's end-of-line is `End` and `⌥→` here, the way
  *  `^A` is the prefix and its start-of-line is `^A ^A`. Whether the terminal sent the letter with its flag or

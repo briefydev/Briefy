@@ -1,13 +1,11 @@
 // A route's controls hold on the CLI versions they were tested on (`adapter.ts TESTED_ON`, plan scenario 12). The plan:
 // "Unknown or incompatible protocol behavior must surface a capability limitation, preserve work and block the affected
 // unattended action." So a task whose worker was spawned on another version says so once on its start line where a
-// person is there to answer. Where nobody is asked it says so too, and is held before its first turn only where Briefy's
-// own check of the route's controls on that version ran and a control did not hold (the owner, 2026-12-08: a version
-// Briefy has not seen, or could not check, is a note; four tasks were held on 2026-12-02 by a check that could not start).
+// person is there to answer, and so does one nobody is asked on, with what Briefy's own check of the route's controls on
+// that version found (`harness/route-proof.ts`). **It is a note, whatever the check found, and never holds the task** (the
+// owner, 2026-12-15: a plan out of quota failed the check, and the review stopped on "a version error").
 // Where nobody is asked, a Codex exec spawn first takes an installed codex inside its range (`codex.ts unattendedPick`),
-// and the start line says which ran instead of which; it is held only where none is inside.
-// A version outside the range is proved on the machine it runs on (`proven-versions.ts`, the owner, 2026-11-28): the
-// runner has Briefy's own check of the route's controls made before it holds a task (`harness/route-proof.ts`).
+// and the start line says which ran instead of which.
 import { newer } from '../core/update-check.js';
 import { cliVersion } from '../providers/cli-bins.js';
 import { TESTED_ON, type AdapterId, type TestedOn } from './adapter.js';
@@ -33,20 +31,10 @@ const untestedSaid = async (route: AdapterId, version: string | null): Promise<s
   return side === null || (await provenHere(route, version)) !== null ? '' : `${tested.cli} ${version} is ${side} than the versions Briefy was tested on (${range})`;
 };
 
-/** What a hold's reason opens with: how a held row is told from any other pause (`start-notes.ts carriedOnAsked`). */
-export const UNTESTED_HELD = 'on an untested CLI';
-
-/** The way on from a hold, said after the sentence: one a person can take as it reads (the first-run walk, 2026-11-28 —
- *  it said "prove that version and add it to its route's tested range", which no user of Briefy can do). */
-const WAY_ON = 'Nobody is asked here, so it does not start on its own. It runs where you can be asked: /mode auto-edits carries it on (a kept "never ask me" holds it too)';
-
 /** What a task's start makes of the CLI its worker was spawned on. `said`: ` · ` and the sentence for its start line, or
- *  ''. `held`: why it does not start — only what the runner's check of the version found (`harness/route-proof.ts`).
- *  `unasked`: nobody is asked here (`never.ts nobodyAskedFor`, the runner's `nobodyAsked`), so that check is owed. */
-export type Untested = { readonly said: string; readonly held: string; readonly unasked?: true };
-/** The hold of a version whose check found a control that did not hold: `said` is its start-line sentence. */
-export const heldUntested = (said: string, why: string): Untested => ({ said: '', held: `${UNTESTED_HELD}:${said.replace(/^ ·/u, '')}. ${WAY_ON}. ${why}` });
-const TESTED: Untested = { said: '', held: '' };
+ *  ''. `unasked`: nobody is asked here (`never.ts nobodyAskedFor`, the runner's `nobodyAsked`), so the check is owed. */
+export type Untested = { readonly said: string; readonly unasked?: true };
+const TESTED: Untested = { said: '' };
 
 type Lease = { readonly adapter: AdapterId; readonly bin?: string | undefined; readonly passedOver?: string | undefined };
 
@@ -56,7 +44,7 @@ type Lease = { readonly adapter: AdapterId; readonly bin?: string | undefined; r
 const ranInside = async (t: TestedOn, lease: Lease & { readonly bin: string }, version: string): Promise<Untested> => {
   if (lease.passedOver === undefined) return TESTED;
   const other = await cliVersion(lease.passedOver);
-  return { said: ` · ran ${t.cli} ${version} (${lease.bin}) rather than ${other.ok ? other.value : 'one that did not say its version'} (${lease.passedOver}): nobody is asked here, and this route's controls were tested on ${rangeOf(t)}`, held: '' };
+  return { said: ` · ran ${t.cli} ${version} (${lease.bin}) rather than ${other.ok ? other.value : 'one that did not say its version'} (${lease.passedOver}): nobody is asked here, and this route's controls were tested on ${rangeOf(t)}` };
 };
 
 /** `lease.bin` is the binary its worker was spawned on (`Leased.bin`); '' or absent for a worker that runs no CLI of its
@@ -67,5 +55,5 @@ export const untestedOn = async (lease: Lease, nobodyAsked?: () => boolean): Pro
   const said = await cliVersion(bin);
   const sentence = await untestedSaid(lease.adapter, said.ok ? said.value : null);
   if (sentence === '') return said.ok ? ranInside(tested, { ...lease, bin }, said.value) : TESTED;
-  return nobodyAsked?.() === true ? { said: ` · ${sentence}`, held: '', unasked: true } : { said: ` · ${sentence}`, held: '' };
+  return nobodyAsked?.() === true ? { said: ` · ${sentence}`, unasked: true } : { said: ` · ${sentence}` };
 };

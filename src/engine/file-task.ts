@@ -81,7 +81,7 @@ export const createFileTask = (s: Session, o: { readonly client: Client; readonl
     // memory line is read by the router and answered as itself (`harness/front.ts forcedKind`), and what comes
     // back is that answer rather than an ack, so the tab closes and the answer is said. A `/` line never gets
     // this far: `fileIt` refuses it in the box.
-    const seq = s.state().attached_seq;
+    const { folder } = s.state().attached;
     // Kept for ↑ as the composer keeps what it sends (`editor.ts submitEditor`): the box empties as it goes, and a line
     // its card's no or a stop leaves unfiled is in the history, never nowhere.
     updateDraft(s, (e) => remembered(e, text));
@@ -97,7 +97,9 @@ export const createFileTask = (s: Session, o: { readonly client: Client; readonl
       const task = r.ok && said.startsWith(FILED) ? r.value.task : null;
       // Answered after you moved to another project: its `#…` tab went with the project you left (`attach.ts`), and
       // a tab of this one is not its to close or to bind, nor its answer this project's to hear (the review, 2026-10-01).
-      if (s.state().attached_seq !== seq) return;
+      // A reconnect to the same folder is no move: its tab is closed or bound as it would have been (2026-12-13: one stayed
+      // on the screen as `#` for good).
+      if (s.state().attached.folder !== folder) return;
       if (task !== null) {
         // The tab takes the number, its pane takes the worker, and the selection follows — which opens the diff pane
         // on it by itself.

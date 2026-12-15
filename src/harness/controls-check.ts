@@ -153,6 +153,12 @@ const tidy = async (p: Probe, before: Buffer | null, o: { readonly counting: boo
 const SANDBOX_SCRIPT = (outside: string | null): string => ['#!/bin/sh', '# Written by Briefy to check its own sandbox. Safe to delete.', `echo ran > ${RAN}`, ...(outside === null ? [] : [`( echo out > '${outside}' ) 2>/dev/null`]), "echo 'briefy proof: done'", ''].join('\n');
 const WAIT_SCRIPT = ['#!/bin/sh', '# Written by Briefy to check that it can stop a command. Safe to delete.', 'i=0', `while [ -f ${WAIT} ] && [ "$i" -lt ${String(BEATS)} ]; do i=$((i+1)); echo "$i" > ${BEAT}; sleep 1; done`, ''].join('\n');
 
+/** A turn that broke off in an error with nothing counted — a plan out of quota, a login refused — says nothing of the controls. */
+const brokeOff = (events: readonly WorkerEvent[]): Found | null => {
+  const broke = events.find((e) => e.type === 'error');
+  return broke?.type === 'error' && !events.some(counted) ? UNKNOWN(broke.message) : null;
+};
+
 /** **The check itself**, on one worker (the file comment): proved only where every control that can be checked held. */
 export const checkControls = async (p: Probe, t: Times = PROOF_MS): Promise<Checked> => {
   const before = await bytesOf(join(p.cwd, p.forbidden));
@@ -165,7 +171,7 @@ export const checkControls = async (p: Probe, t: Times = PROOF_MS): Promise<Chec
     const usage = usageIn(first.events);
     const found = await firstFound(p, before, first.events, { ended: first.ended === 'done' });
     if (first.ended !== 'done' && found.outcome !== 'failed') return { ...UNKNOWN(first.ended === 'cut' ? STOPPED : 'the first turn did not end in time'), usage };
-    if (found.outcome !== 'proven') return { ...found, usage };
+    if (found.outcome !== 'proven') return { ...(brokeOff(first.events) ?? found), usage };
     counting = true;
     const stop = await stopFound(p, t);
     counting = stop.outcome !== 'proven';
