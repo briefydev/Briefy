@@ -14,7 +14,7 @@ import { NOT_STARTED } from '../core/board.js';
 import { BY_YOU } from '../tools/types.js';
 import { FRONT } from '../core/budgets.js';
 import { goalDropState, goalTally, type EventBus, type Stamped } from '../core/events.js';
-import { FRONT_ONLY, liftSaid, OWN_SESSION, passedApartFromBase, pausedLine, plural, stoppedBy, stoppedByYou } from '../core/words.js';
+import { STOPPED_BY_BRIEFY, FRONT_ONLY, liftSaid, OWN_SESSION, passedApartFromBase, pausedLine, plural, stoppedBy, stoppedByYou } from '../core/words.js';
 export { shownNews } from '../core/words.js';
 import { waitShort } from './goal-block.js';
 import { isGoalId } from '../core/goal.js';
@@ -84,8 +84,8 @@ const doneLine = (e: Of<'task.done'>, gates: Gates, goalOf: GoalOf): string | nu
 /** A stop you made is said as yours (task row 113: "failed — killed by you" woke the model, which told the owner a stopped
  *  agent had "nothing built" over 287 lines it wrote). No resume is offered to a task handed on near its cap (its rest is
  *  a fresh task, `spend.ts overBudget`), nor one the door refuses (fourth walk, 2026-11-29): the step the door names. */
-const failedLine = (e: Of<'task.failed'>, liftOf: LiftOf): string => {
-  // Said in the row's own words (`words.ts stoppedBy`, `ui/forms.ts`), with no next step (`stoppedByYou`).
+const failedLine = (e: Of<'task.failed'>, liftOf: LiftOf): string | null => {
+  if (e.message.startsWith(STOPPED_BY_BRIEFY)) return null;
   const by = stoppedBy(e.message);
   if (by !== null) return `task #${e.taskId} stopped ${head(by)}`;
   const message = e.message.replace(`; ${STARTUP_HOLD}`, '');
