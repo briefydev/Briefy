@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
 import { underHome } from '../core/repo.js';
 import { ok } from '../core/result.js';
-import { picturesOpened, showing } from '../providers/picture.js';
+import { picturesFull, picturesOpened, showing } from '../providers/picture.js';
 import { readFileTool } from './read_file.js';
 import { toolCtx as ctx } from './fixture.js';
 
@@ -75,6 +75,13 @@ describe('read_file', () => {
       { role: 'user', content: '[image: shot.png]', images: [{ mediaType: 'image/png', data: bytes.toString('base64') }] },
       { role: 'user', content: `[${join(repo, 'gone.png')} could not be read as a picture]` },
     ]);
+    // Twenty in one conversation, and what only bears the name is not sent.
+    const twenty = [{ role: 'user' as const, content: '', images: Array.from({ length: 20 }, () => ({ mediaType: 'image/png' as const, data: '' })) }];
+    expect(await picturesOpened([{ picture: png }], twenty)).toEqual([{ role: 'user', content: `[${png} is not shown: 20 pictures at most in one conversation]` }]);
+    expect([picturesFull(twenty), picturesFull([])]).toEqual([true, false]);
+    await writeFile(png, 'version https://git-lfs.github.com/spec/v1');
+    expect(await picturesOpened([{ picture: png }])).toEqual([{ role: 'user', content: `[${png} could not be read as a picture]` }]);
+    await writeFile(png, bytes);
     // Through a path that runs the tools itself: shown, or said to be unseen, never left to be guessed.
     const seen: unknown[] = [], value = { path: 'shot.png', picture: png };
     const call = (show?: () => Promise<boolean>) => showing(() => Promise.resolve(ok(value)), () => (show === undefined ? {} : { show }))('read_file', {});

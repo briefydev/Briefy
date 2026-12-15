@@ -192,10 +192,10 @@ const runRound = async (t: TurnOptions, messages: readonly ChatMessage[], round:
 /** The round's error as the turn says it, with its maker's fault only while the words are still the maker's. */
 const roundError = (error: string | null, fault: Fault | undefined, say: (error: string) => string): Pick<Round, 'error' | 'fault'> => { const said = error === null ? null : say(error); return said === error ? { error, fault } : { error: said }; };
 
-const toolResults = async (t: TurnOptions, calls: readonly ToolCall[]): Promise<ChatMessage[]> => {
+const toolResults = async (t: TurnOptions, calls: readonly ToolCall[], before: readonly ChatMessage[]): Promise<ChatMessage[]> => {
   const answers = await Promise.all(calls.map(async (call) => ({ call, r: await t.dispatcher.call(call.id, call.name, call.input, t.parentRequest) })));
   const said = answers.map(({ call, r }): ChatMessage => ({ role: 'tool', callId: call.id, name: call.name, output: r.ok ? toolText(r.value) : r.error, isError: !r.ok }));
-  return [...said, ...(await picturesOpened(answers.map(({ r }) => (r.ok ? r.value : null))))];
+  return [...said, ...(await picturesOpened(answers.map(({ r }) => (r.ok ? r.value : null)), before))];
 };
 
 /** The line as the model is sent it: the state in front of it where there is one, and its pictures. */
@@ -228,9 +228,9 @@ type Cut = { readonly messages: readonly ChatMessage[]; readonly taken: readonly
 /** **A turn cut short is still part of the conversation** (the owner, 2026-12-13: a stopped answer "starts from the
  *  beginning"): its line, its calls and what they found stay for the next line, then how it ended. After an error only
  *  what the vendor had taken stays, so a message it refuses is not sent again with every line after it — and the lines
- *  said to the turn since, which its person sees as said. */
+ *  said to the turn since, which its person sees as said, never a picture a call opened, which may be what it refused. */
 const keepCut = (t: TurnOptions, at: Cut, why: string): void => {
-  const since = at.messages.slice(Math.max(at.taken.length, at.asked + 1)).filter((m) => m.role === 'user');
+  const since = at.messages.slice(Math.max(at.taken.length, at.asked + 1)).filter((m) => m.role === 'user' && m.images === undefined);
   const sent = t.signal?.aborted === true ? at.messages : [...at.taken, ...since];
   if (sent.length > at.asked) t.cut?.(asKept(t, [...sent, { role: 'assistant', content: `${at.text}\n\n(${why})`.trim(), toolCalls: [] }], at.asked));
 };
@@ -345,7 +345,7 @@ const another = (t: TurnOptions, r: Round, messages: readonly ChatMessage[]): Ch
   if (t.provider.toolMode !== 'dispatch') return null;
   const lines = saidSince(t);
   if (lines.length > 0) return [...messages, ...(r.text.trim() === '' ? [] : [{ role: 'assistant' as const, content: r.text, toolCalls: [] }]), ...lines];
-  return r.text.trim() === '' && t.kind === 'chat' && !messages.includes(NO_WORDS) ? [...messages, NO_WORDS] : null;
+  return r.text.trim() === '' && t.kind === 'chat' && !messages.slice(t.history.length).includes(NO_WORDS) ? [...messages, NO_WORDS] : null;
 };
 
 const turnOf = async (t: TurnOptions, ran: readonly string[], open: () => readonly string[], checked: () => Receipt): Promise<Result<TurnResult, string>> => {
@@ -382,7 +382,7 @@ const turnOf = async (t: TurnOptions, ran: readonly string[], open: () => readon
     }
     // The round's answer as its vendor returned it, where the path keeps one: its sealed reasoning goes back with the
     // calls, for the rounds of this turn (task row 52).
-    messages = [...messages, { role: 'assistant', content: r.text, toolCalls: r.calls, ...(r.replay === undefined ? {} : { replay: r.replay }) }, ...(await toolResults(t, r.calls)), ...(t.provider.toolMode === 'dispatch' ? saidSince(t) : [])];
+    messages = [...messages, { role: 'assistant', content: r.text, toolCalls: r.calls, ...(r.replay === undefined ? {} : { replay: r.replay }) }, ...(await toolResults(t, r.calls, messages)), ...(t.provider.toolMode === 'dispatch' ? saidSince(t) : [])];
   }
   ({ text, messages } = closing(t, text, { messages, asked, ran, replay }));
   const totalMs = performance.now() - started;

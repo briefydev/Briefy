@@ -22,12 +22,13 @@ const steerLine = (steered: Steered, session: Pick<ClaudeQuery, 'steer'>, text: 
 };
 
 /** The lines' two ways at the chat's path: into the running turn, and the last of those words back out of it, unread. */
-export const steersInto = (steered: Steered, session: Pick<ClaudeQuery, 'steer' | 'unsteer'>): Required<Pick<Provider, 'steer' | 'unsteer'>> => ({
-  steer: (text) => Promise.resolve(steerLine(steered, session, text)),
+export const steersInto = (turn: { readonly steered: Steered; readonly ended: boolean }, session: Pick<ClaudeQuery, 'steer' | 'unsteer'>): Required<Pick<Provider, 'steer' | 'unsteer'>> => ({
+  steer: (text) => Promise.resolve(steerLine(turn.steered, session, text)),
   unsteer: async (text) => {
-    const id = [...steered].findLast(([, held]) => held.text === text && !held.begun)?.[0];
+    // Past the turn's own result the line is what its end waits on.
+    const id = turn.ended ? undefined : [...turn.steered].findLast(([, held]) => held.text === text && !held.begun)?.[0];
     if (id === undefined || (await session.unsteer?.(id)) !== true) return false;
-    steered.delete(id);
+    turn.steered.delete(id);
     return true;
   },
 });

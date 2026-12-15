@@ -1,3 +1,6 @@
+import { mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { EventBus, Stamped } from '../core/events.js';
 import { EMPTY_USAGE, type ChatMessage, type ChatRequest, type Provider, type ReplayBlock, type StreamEvent, type Usage } from '../providers/types.js';
@@ -11,6 +14,7 @@ import type { Probe } from './kept-facts.js';
 import { madeLines } from './made-here.js';
 import * as checks from './checks.js';
 import { tryAgain, type Fault } from '../core/fault.js';
+import { ok } from '../core/result.js';
 
 /** Round 1 calls `recall`, round 2 answers with the result — the shape of every tool-using chat turn. */
 const fakeProvider = (): Provider => {
@@ -76,7 +80,7 @@ const stand = (): { readonly bus: EventBus; readonly events: Stamped[]; readonly
 };
 
 /** One `which node?` turn on a tool-using path, and everything it said on the bus. */
-const asked = async (provider: Provider, held?: (u: Usage) => number, calls?: Dispatcher, more: Pick<TurnOptions, 'inbox' | 'cut' | 'signal'> = {}): Promise<{ readonly result: Awaited<ReturnType<typeof runTurn>>; readonly events: readonly Stamped[] }> => {
+const asked = async (provider: Provider, held?: (u: Usage) => number, calls?: Dispatcher, more: Pick<TurnOptions, 'inbox' | 'cut' | 'signal'> & { readonly history?: readonly ChatMessage[] } = {}): Promise<{ readonly result: Awaited<ReturnType<typeof runTurn>>; readonly events: readonly Stamped[] }> => {
   const { bus, events, registry, dispatcher: own } = stand();
   const dispatcher = calls ?? own;
   const result = await runTurn({
@@ -423,6 +427,26 @@ describe('a line said while the answer works, and an answer with no words (2026-
     const { result } = await asked(rounds([recalling(0), [], recalling(1), [{ type: 'delta', text: 'node is 24.' }]], sent));
     const at = sent.slice(2).map((r) => r.messages.findIndex((m) => m.role === 'user' && m.content.startsWith('Your last reply had no words')));
     expect([at, result.ok && result.value.text]).toEqual([[3, 3], 'node is 24.']);
+  });
+
+  it('asks again on a later turn of the same conversation, and leaves out a picture its vendor may have refused', async () => {
+    const first = await asked(rounds([recalling(0), [], [{ type: 'delta', text: 'node is 24.' }]], []));
+    const history = first.result.ok ? first.result.value.messages : [], sent: ChatRequest[] = [];
+    await asked(rounds([recalling(1), [], [{ type: 'delta', text: 'still 24.' }]], sent), undefined, undefined, { history });
+    expect(sent).toHaveLength(3);
+    const picture = join(await mkdtemp(join(tmpdir(), 'briefy-turn-')), 'a.png'), kept: (readonly ChatMessage[])[] = [];
+    await writeFile(picture, Buffer.from('89504e470d0a1a0a', 'hex'));
+    const calls: Dispatcher = { dispatched: () => true, call: () => Promise.resolve(ok({ picture })) };
+    const opening = rounds([recalling(0)], []);
+    let round = 0;
+    const provider: Provider = { ...opening, async *stream(req) {
+      round += 1;
+      if (round === 1) { yield* opening.stream(req); return; }
+      expect(req.messages.at(-1)).toMatchObject({ images: [{ mediaType: 'image/png' }] });
+      yield { type: 'error', message: 'invalid_request_error' };
+    } };
+    await asked(provider, undefined, calls, { cut: (messages) => { kept.push(messages); } });
+    expect(JSON.stringify(kept)).not.toContain('"images"');
   });
 
   it('takes no line once it is being stopped, and keeps one it took before its vendor failed', async () => {

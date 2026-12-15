@@ -24,6 +24,7 @@ import { frontEffort, levelFor, type ModelEffort } from './effort.js';
 import type { FrontOptions } from './front.js';
 import { runTurn, startedOf, type TurnOptions, type TurnResult } from './turn.js';
 import { sinceStart } from './chat-start.js';
+import { picturesFull } from '../providers/picture.js';
 
 export const managed = (registry: Registry): ManagedTool[] =>
   registry.list().map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema, shape: t.shape }));
@@ -313,8 +314,7 @@ const heldOff = (s: Session, t: Turn): Result<TurnResult, string> | null => {
 
 const parentOf = (s: Session, t: Turn): ReturnType<typeof accountingParent> => accountingParent(s.o.store, s.o.repo, t.parentRequest === undefined ? {} : { request: t.parentRequest });
 /** Whether its thread restarts: at its model's own size, as the turn said it, or where its pictures near the most one request may weigh. */
-const isFull = (s: Session, r: TurnResult, size: number): boolean => size >= (r.limit ?? FRONT.threadTokens) || picturesIn(s.history) >= FRONT.threadPictures;
-const picturesIn = (kept: readonly ChatMessage[]): number => kept.reduce((n, m) => n + (m.role === 'user' ? (m.images ?? []).reduce((k, i) => k + i.data.length, 0) : 0), 0);
+const isFull = (s: Session, r: TurnResult, size: number): boolean => size >= (r.limit ?? FRONT.threadTokens) || picturesFull(s.history);
 const putTurn = async (s: Session, t: Turn): Promise<Result<TurnResult, string>> => {
   await tuned(s);
   if (t.settle !== undefined) return eventTurn(s, t, t.settle);

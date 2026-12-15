@@ -399,7 +399,7 @@ export const claudeSessionProvider = (opts: SessionOptions, binary?: (inbox: Cha
     // Everything sent, cached or not, and the answer that joins it.
     heldTokens: (u) => u.input + u.cacheRead + u.cacheWrite + u.output,
     stream: (req, signal) => turn(t, req, signal),
-    ...steersInto(t.steered, session),
+    ...steersInto(t, session),
     hears: (listener) => {
       t.hear = listener;
     },
