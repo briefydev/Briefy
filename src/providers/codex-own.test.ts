@@ -12,15 +12,15 @@ const notice = (method: string, item: Record<string, unknown>): Notice => ({ met
 
 describe('codexHarness', () => {
   // The owner, 2026-11-30 (D1/D2, de010170): a checkout edit is the dial's to decide on every route (`tools/own.ts
-  // ownRefusal`), as `claude-own.test.ts` says; this dial allows everything, so the edits pass. A command never does.
-  it('puts checkout changes to the dial and refuses unjailed commands even when every permission is allowed, while keeping native reads', async () => {
+  // ownRefusal`), as `claude-own.test.ts` says; this dial allows everything, so the edits and the commands pass.
+  it('puts checkout changes, commands and reads to the dial, which here allows everything', async () => {
     const { dir, door } = checkoutDoor();
     const { answer, observe } = codexHarness(door, dir);
     observe(notice('item/started', { type: 'fileChange', id: 'f1', changes: [{ path: join(dir, 'new.ts'), kind: { type: 'add' }, diff: '+made here' }], status: 'inProgress' }));
     expect(await answer('item/fileChange/requestApproval', { itemId: 'f1' })).toEqual({ decision: 'accept' });
     observe(notice('item/started', { type: 'fileChange', id: 'f2', changes: [{ path: join(dir, '..', 'plain.txt'), kind: { type: 'update', move_path: join(dir, 'moved.ts') } }], status: 'inProgress' }));
     expect(await answer('item/fileChange/requestApproval', { itemId: 'f2' })).toEqual({ decision: 'accept' });
-    expect(await answer('item/commandExecution/requestApproval', command([{ type: 'unknown', command: 'git commit -am bypass' }]))).toEqual({ decision: 'decline' });
+    expect(await answer('item/commandExecution/requestApproval', command([{ type: 'unknown', command: 'git commit -am one' }]))).toEqual({ decision: 'accept' });
     expect(await answer('item/commandExecution/requestApproval', command([{ type: 'read', path: join(dir, 'a.ts'), command: 'cat a.ts' }]))).toEqual({ decision: 'accept' });
   });
 

@@ -21,17 +21,15 @@ import { forbidHook } from '../workers/claude-stream.js';
 import { deltaIn, linesIn } from './calling.js';
 import { ownCallOf, shownOf } from './claude-calls.js';
 import { CHECKED_WAIT_S, doneChecked } from './claude-checked.js';
-import { OWN_DOES, type OwnDoor } from './types.js';
+import { OWN_RUNS, type OwnDoor } from './types.js';
 
 /** The CLI's own tools the chat holds, by name, never its preset: a tool a newer CLI adds is not the chat's until it
  *  is read here (R23). Left out: its agents (`Task`; the chat hands work to a worker), its question card (Briefy's
  *  `ask_user` is the one), its plan mode, worktrees, schedules, monitors, workflows and messages to other sessions —
  *  each a surface of its own terminal, with nowhere to draw here. `Grep` and `Glob` are not in 2.1.294's preset;
- *  named, they are on. And not its `Bash` (the Reel rehearsal, 2026-11-29): the hook refused every command but a plain
- *  git read, the chat reached for it first anyway (`ls -laR` on a new user's folder), and the user's first answer
- *  opened on "PreToolUse:Bash hook error: forbidden by rule". Briefy's own `git` tool reads git as quietly, and its
- *  `shell` runs any other command, so nothing the chat may do is lost. */
-const OWN_TOOLS: readonly string[] = ['Read', 'Grep', 'Glob', 'Edit', 'Write', 'NotebookEdit', 'LSP', 'WebFetch', 'WebSearch', 'Skill', 'ToolSearch', 'TaskStop'];
+ *  named, they are on. Its `Bash` runs as it does in its
+ *  own terminal (the owner, 2026-12-15); Briefy's shell and git are not given beside it (`OWN_RUNS`). */
+const OWN_TOOLS: readonly string[] = ['Bash', 'Read', 'Grep', 'Glob', 'Edit', 'Write', 'NotebookEdit', 'LSP', 'WebFetch', 'WebSearch', 'Skill', 'ToolSearch', 'TaskStop'];
 
 /** The CLI's tools that only look (the web as `browser` reads it, a skill, a deferred tool's schema, its own
  *  background command): allowed without a card, as Briefy's own reads are. The never-rules still bind on the hook. */
@@ -42,8 +40,8 @@ const LOOKS: ReadonlySet<string> = new Set(['WebFetch', 'WebSearch', 'Skill', 'T
  *  tools were "Briefy’s", it spoke of Briefy as the other party whenever one of them said no. */
 const HARNESS = [
   'You are Briefy, running inside Claude Code and using its tools. Your own tools (named mcp__briefy__…) reach your',
-  'board, your workers, your memory, the user’s browser, GitHub and phone, and run commands: the shell and git tools stand',
-  'in for Bash. Where the words below name read_file, search or list_files, use Read, Grep and Glob.',
+  'board, your workers, your memory, the user’s browser, GitHub and phone. Where the words below name a shell or git tool,',
+  'use Bash; where they name read_file, search or list_files, use Read, Grep and Glob.',
   // The CLI's own memory beside Briefy's (step 4): said, or a rule for the workers is kept where no worker reads it.
   'Your memory folder is the one the user’s own Claude Code keeps for this folder, so what it holds is yours. Your',
   'workers never read it: anything a worker must follow goes through your remember tool too.',
@@ -171,6 +169,6 @@ export const wholeHarness = (own: OwnDoor, prefix: string, cwd: string): Harness
     },
     heard: (m) => { checked.heard(m); ownHeard(m); },
     began: () => { checked.began(); },
-    hosts: (tool) => !OWN_DOES.has(tool),
+    hosts: (tool) => !OWN_RUNS.has(tool),
   };
 };

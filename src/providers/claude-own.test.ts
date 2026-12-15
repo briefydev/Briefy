@@ -18,13 +18,12 @@ describe('wholeHarness', () => {
     const { options, hosts } = wholeHarness(heardDoor().door, 'BRIEFY PREFIX', '/repo');
     expect(options.systemPrompt).toMatchObject({ type: 'preset', preset: 'claude_code' });
     expect(JSON.stringify(options.systemPrompt)).toContain('BRIEFY PREFIX');
-    // No `Bash` (the Reel rehearsal): refused for all but a git read, it opened a new user's first answer on a hook error.
-    expect(options.tools).toEqual(['Read', 'Grep', 'Glob', 'Edit', 'Write', 'NotebookEdit', 'LSP', 'WebFetch', 'WebSearch', 'Skill', 'ToolSearch', 'TaskStop']);
+    expect(options.tools).toEqual(['Bash', 'Read', 'Grep', 'Glob', 'Edit', 'Write', 'NotebookEdit', 'LSP', 'WebFetch', 'WebSearch', 'Skill', 'ToolSearch', 'TaskStop']);
     expect(options.settingSources).toEqual(['user']);
     expect(options.settings).toBeUndefined();
     // Told which memory its workers read: a rule kept in the CLI's own folder alone reaches no worker.
     expect(JSON.stringify(options.systemPrompt)).toContain('anything a worker must follow goes through your remember tool too');
-    expect([hosts('read_file'), hosts('search'), hosts('list_files'), hosts('edit_file'), hosts('board'), hosts('shell')]).toEqual([false, false, false, false, true, true]);
+    expect([hosts('read_file'), hosts('search'), hosts('list_files'), hosts('edit_file'), hosts('shell'), hosts('git'), hosts('board')]).toEqual([false, false, false, false, false, false, true]);
   });
 
   it('lets looks and Briefy’s own tools through, and puts every other call to the dial', async () => {
@@ -67,15 +66,15 @@ describe('wholeHarness', () => {
     expect(h.seen).toEqual(['u3 read search {"pattern":"discount"}', 'u4 shell shell {"command":"git status"}']);
   });
 
-  // The owner, 2026-11-30 (D1/D2): a checkout edit goes to the dial, which here allows everything; a git write still never runs.
-  it('puts checkout edits to the dial in the callback and the always-run hook, and still refuses a native git write', async () => {
+  // The owner, 2026-11-30 (D1/D2): a checkout edit goes to the dial, which here allows everything, and so does a command (2026-12-15).
+  it('puts checkout edits to the dial in the callback and the always-run hook, and a native git write too', async () => {
     const { dir, door } = checkoutDoor();
     const { options } = wholeHarness(door, '', dir);
     const [forbid] = options.hooks?.PreToolUse?.[0]?.hooks ?? [];
     const input = { file_path: join(dir, 'new.ts'), content: 'made here' };
     expect(await options.canUseTool?.('Write', input, ask)).toEqual({ behavior: 'allow', updatedInput: input });
     expect(await run(forbid, pre('Write', input, 'edit'))).toEqual({});
-    expect(await run(forbid, pre('Bash', { command: 'git commit -am bypass' }, 'commit'))).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny' } });
+    expect(await run(forbid, pre('Bash', { command: 'git commit -am one' }, 'commit'))).toEqual({});
     expect(await run(forbid, pre('Bash', { command: 'git status' }, 'read'))).toEqual({});
   });
 
