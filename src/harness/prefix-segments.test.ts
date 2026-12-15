@@ -57,7 +57,7 @@ describe('the front prefix', () => {
   it('says each rule in one place: the instructions, or the one tool it is about', async () => {
     const profile = segments(await tempDir(), store()).find((s) => s.name === 'profile')?.text ?? '';
     const told = [profile, ...tools().list().map((t) => t.description)].join('\n');
-    const once = ['Delegating gives an isolated checkout', 'osascript, pbpaste, sudo, another host and recording always ask'];
+    const once = ['Delegating gives an isolated checkout', 'secret, or deletes past the project asks the user first'];
     expect(once.map((rule) => told.split(rule).length - 1)).toEqual(once.map(() => 1));
     expect(told).not.toMatch(/never say you cannot|a process, a port/u);
     // The size the chat reads on every turn, in words: facts about Briefy, and no rules on how to work (2026-12-15: 1,900
@@ -163,10 +163,8 @@ describe('the front prefix', () => {
     // The owner, 2026-11-29: asked to show the Reel, the chat ran `open -R` in its jailed shell, read exit 0 and said
     // Finder was open. Showing a file is an act of its own (`show-file.ts`), said where the made file is.
     expect(profile).toContain('Asked to show or open it, act show with that path puts it in their Finder. Never search the disk for it: your store is not readable from your shell.');
-    // What the shell reaches, and when, is the shell tool's to say; the act says what it does. The owner, 2026-11-30
-    // (D1/D3): on a typed line at auto-edits or above, the shell writes the folder and runs desk apps with no card.
-    expect(shell.description).toContain('On a line the user typed, at auto-edits or above, it writes the project folder directly, and the temp folders and your tool caches as scratch, and reaches the public package registries');
-    expect(shell.description).toContain('plain open, say, afplay and pgrep lines run with no card, a plain project command left running (background: true) starts with no card, and osascript, pbpaste, sudo, another host and recording always ask. At manual every write asks.');
+    // What asks first is the shell tool's to say, once.
+    expect(shell.description).toContain('One that publishes, spends, reads a secret, or deletes past the project asks the user first');
     expect(act.description).toContain('with no card, the way to put a file on their screen');
   });
 
@@ -175,9 +173,6 @@ describe('the front prefix', () => {
   it('tells the agent nothing of how to think, look or phrase: that is its own', async () => {
     const told = segments(await tempDir(), store()).filter((s) => s.name === 'profile' || s.name === 'contract').map((s) => s.text).join('\n');
     expect(told).not.toMatch(/recall before you answer|Make an answer true|Say how you know|Four answers|Most answers take|your words begin with/u);
-    // When a command does show a card is the shell tool's to say, once.
-    expect(shell.description).toContain('what that turns away (a remote host, a write) goes on a card with the exact command');
-    expect(shell.description).toContain('checking a claim before you make it (check: true — read-only, no internet, never a card)');
   });
 
   // Walks 1, 3 and 5: "Briefy refused the bump", "Briefy wants to make this folder a git repo", "I asked Briefy to resume

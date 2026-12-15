@@ -6,16 +6,14 @@
 // TEMP, and LibreOffice's profile in it). What a line or an edit of the turn makes there, or anywhere in temp, is the
 // turn's own (`tools/shell.ts`, `own-door.ts`). The folder goes when the turn ends — kept only where the project holds a
 // link into it — and one left behind (a daemon that stopped mid-turn) is swept a day on, as the undo snapshots are.
-import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import type { Dirent } from 'node:fs';
 import { cp, lstat, mkdir, readdir, readFile, readlink, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { within } from '../core/files.js';
 import { tryCatch } from '../core/result.js';
 import { onDiskSoFar } from '../workers/jail-paths.js';
-import { scratchDirs } from '../workers/jail.js';
 
 /** The name every turn's folder starts with: what the sweep looks for, and nothing else. */
 const TURN_PREFIX = 'briefy-turn-';
@@ -119,13 +117,6 @@ export const turnMade = (cwd: string, turnId: string): Set<string> => {
   return turns.get(cwd)?.made ?? new Set();
 };
 
-/** **The temp places a line of the turn may write** (`workers/jail.ts JailSpec.temps`): its folder, and what the turn made
- *  below the system's temp folders — never one of those folders whole, nor anything past them. */
-export const turnTemps = (cwd: string, turnId: string): readonly string[] => {
-  const roots = scratchDirs().map(onDiskSoFar);
-  return [...turnMade(cwd, turnId)].filter((p) => roots.some((r) => p !== r && within(p, r)));
-};
-
 /** **The turn is over** (`front.ts`): its folder goes. */
 export const endTurn = async (cwd: string, turnId: string): Promise<void> => {
   const turn = turns.get(cwd);
@@ -138,33 +129,6 @@ export const endTurn = async (cwd: string, turnId: string): Promise<void> => {
  *  `soffice --convert-to` writes nothing under ~/Library. */
 export const scratchEnv = (dir: string): Readonly<Record<string, string>> =>
   ({ TMPDIR: dir, TMP: dir, TEMP: dir, UserInstallation: `file://${dir}/lo` });
-
-/** **macOS's per-user folders, as `getconf` names them**: asked once each; none elsewhere.
- *  - `DARWIN_USER_CACHE_DIR`, which a program with a window writes: without it ffplay crashed in the desk jail and
- *    LibreOffice made no file (measured 2026-12-01).
- *  - `DARWIN_USER_TEMP_DIR`, where Foundation puts a file it writes safely whatever TMPDIR says (`sips --resampleWidth`
- *    in place). The jail does not write it: other apps' saves pass through it (the review of #592); the tests name it. */
-const asked = new Map<string, Promise<readonly string[]>>();
-export const userDirs = (name: 'DARWIN_USER_CACHE_DIR' | 'DARWIN_USER_TEMP_DIR'): Promise<readonly string[]> => {
-  const was = asked.get(name);
-  if (was !== undefined) return was;
-  const dirs: Promise<readonly string[]> = process.platform === 'darwin'
-    ? new Promise((done) => { execFile('/usr/bin/getconf', [name], { encoding: 'utf8' }, (_e, out) => { const said = out.trim(); done(said === '' ? [] : [said.replace(/\/$/u, '')]); }); })
-    : Promise.resolve([]);
-  asked.set(name, dirs);
-  return dirs;
-};
-
-/** **Where a jailed line's programs keep their caches** (the 17-job race, run 8, 2026-12-03): `~/.cache` is the jail's to
- *  read, never to write, so fontconfig — behind matplotlib, ffmpeg's text, ImageMagick — said "No writable cache
- *  directories" and the chat spent a call on it. Pointed into the turn's folder, a program writes its cache there by the
- *  XDG convention, and the home stays unwritten. uv's download cache, which the jail writes where it is (`typed-reach.ts
- *  toolCaches`, passed as `caches`), is named so it is still the one used. A yes runs with the person's own caches. */
-export const cacheEnv = (dir: string, caches: readonly string[], home: string = homedir()): Readonly<Record<string, string>> => {
-  const uv = join(home, '.cache', 'uv');
-  const keepUv = process.env['UV_CACHE_DIR'] === undefined && caches.includes(uv);
-  return { XDG_CACHE_HOME: join(dir, 'cache'), ...(keepUv ? { UV_CACHE_DIR: uv } : {}) };
-};
 
 /** The line the turn's state carries. */
 export const scratchSaid = (dir: string): string => `this turn's scratch folder, TMPDIR in your shell lines: ${dir} — removed when the turn ends`;

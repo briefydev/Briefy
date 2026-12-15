@@ -1,12 +1,12 @@
 // **Ready is said after an answer** (outside first-run test, 2026-12-11; the owner: "Briefy assumes instead of checking,
 // then says everything's fine"). A model just picked is asked one short question, the way a health check asks a model
 // server (LiteLLM's `/health`: one real request, a few tokens) — the agent CLIs' own checks only read the login, and a
-// stored login can end days before it says. The installed CLI is asked through the judge's door (`cli-judge.ts`: print
-// mode on its own login, no tools, one turn, nothing kept in its history); every other row through its sealed door (no
+// stored login can end days before it says. The installed CLI is asked in print mode (`cli-answers.ts`:
+// on its own login, no tools, one turn, nothing kept in its history); every other row through its sealed door (no
 // tools, an ephemeral thread on Codex), else a fresh connection of its own — never the chat's session, whose thread
 // would keep the question. Closed at the first word.
 import { err, ok, type Result } from '../core/result.js';
-import { cliAnswers } from './cli-judge.js';
+import { cliAnswers } from './cli-answers.js';
 import type { Candidate } from './index.js';
 
 /** How long the pick waits on the word (measured: 3 s on a warm plan login, 12 ms to "Not logged in"); a slower model is said so. */

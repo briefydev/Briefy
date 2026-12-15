@@ -23,7 +23,7 @@ import { CONTAINER_HOMES, containerPaths } from './jail-containers.js';
 import { AGENT_HOMES } from './agent-homes.js'; import { NATIVE_PROFILES } from '../providers/login-homes.js';
 import { pinnedDirs } from './daemon-git.js';
 import { inScratch, jailTemps } from './scratch.js';
-import { DESK_RULES, sbNet, sbString, type DeskOf } from './jail-net.js';
+import { sbNet, sbString } from './jail-net.js';
 
 export type JailBackend = 'seatbelt' | 'bwrap' | 'off';
 
@@ -114,7 +114,7 @@ export type JailSpec = {
    *  `jail-guards.ts`): a room's CLI's say in the checkout, where that CLI reads an empty folder there as nothing. Seatbelt
    *  needs none: its rule on a guarded path holds one made later. */
   readonly blanks?: readonly string[];
-} & DeskOf;
+};
 
 /** A command to spawn instead of the one asked for. */
 export type Jailed = { readonly file: string; readonly args: readonly string[] };
@@ -313,7 +313,7 @@ export const seatbeltProfile = (s: JailSpec): string => {
     ...readOnlyRules(s),
     // A pinned folder's own path, never what is in it: a rename, a removal or a link in its place is a write to the folder.
     ...(pinnedIn(s).length === 0 ? [] : [`(deny file-write* ${pinnedIn(s).map((d) => `(literal ${sbString(d)})`).join(' ')})`]),
-    ...sbNet(s.net, s.doors), ...(s.desk === true ? DESK_RULES : []),
+    ...sbNet(s.net, s.doors),
     ...sockets.flatMap((d) => [`(allow network-bind network-inbound (local unix-socket (subpath ${sbString(d)})))`, `(allow network-outbound (remote unix-socket (subpath ${sbString(d)})))`]),
     // Last, so no socket opened above reaches one: a container daemon's socket, and its clients (`jail-containers.ts`).
     ...containerRules(containerPaths(real, s.home)),

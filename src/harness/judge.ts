@@ -426,18 +426,6 @@ export const PARKED_BECAUSE = 'parked because: ';
 
 export type Judgment = { readonly verdict: Verdict; readonly because: Because | null; readonly why: string };
 
-/** The three words a judge on the person's own CLI may answer with (`tools/shell-judge.ts`), and the only three. */
-type Word = 'ordinary' | 'sensitive' | 'unknown';
-
-/** The word in whatever came back. `sensitive` is read first because a reply carrying both words is not one
- *  that read the call as ordinary, and anything that is neither is `unknown` — which is the person. `ordinary` only as
- *  the whole answer, its case and punctuation aside: "not ordinary" is no allow (the review of #575). */
-export const wordIn = (text: string): Word => {
-  const said = text.toLowerCase();
-  if (said.includes('sensitive')) return 'sensitive';
-  return said.replace(/[^a-z]/gu, '') === 'ordinary' ? 'ordinary' : 'unknown';
-};
-
 /** What the code half found, if anything. */
 type Row = { readonly because: Because; readonly why: string };
 

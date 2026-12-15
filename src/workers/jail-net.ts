@@ -56,30 +56,3 @@ export const sbNet = (net: Net, doors?: readonly number[]): readonly string[] =>
   }
 };
 
-/** **What a program with a window or sound needs, and no more** (measured 2026-12-01 from the sandbox's own denials, on
- *  macOS: `soffice --headless --convert-to pdf` aborted without the window server, launch services' check-in and the
- *  HIServices helper; `ffplay` drew and played with the GPU and audio clients added, and the per-user cache folder
- *  written — `harness/shell.ts shellJail`). Left out: Apple Events (driving
- *  another app), the clipboard, the network's configuration, and every network rule — the jail's own stand. Launch
- *  services is looked up but cannot open an app from here (`open -a Calculator` answered -54). LibreOffice's own pipe
- *  (`OSL_PIPE_…` in /tmp) is bound, never connected to: another office's pipe is not reached. */
-const DESK_SERVICES: readonly string[] = [
-  'com.apple.windowserver.active', 'com.apple.windowmanager.server', 'com.apple.window_proxies', 'com.apple.CARenderServer',
-  'com.apple.hiservices-xpcservice', 'com.apple.ViewBridgeAuxiliary', 'com.apple.touchbarserver.mig', 'com.apple.MenuBarAgent.systemservices',
-  'com.apple.dock.fullscreen', 'com.apple.tccd', 'com.apple.tccd.system', 'com.apple.DiskArbitration.diskarbitrationd',
-  'com.apple.CoreServices.coreservicesd', 'com.apple.coreservices.quarantine-resolver', 'com.apple.coreservices.launchservicesd',
-  'com.apple.audio.audiohald', 'com.apple.audio.coreaudiod', 'com.apple.audio.AudioSession', 'com.apple.audio.AudioComponentRegistrar', 'com.apple.cvmsServ',
-];
-const DESK_CLIENTS: readonly string[] = ['IOSurfaceRootUserClient', 'AGXDeviceUserClient', 'IOAudioEngineUserClient'];
-export const DESK_RULES: readonly string[] = [
-  `(allow mach-lookup ${DESK_SERVICES.map((name) => `(global-name ${sbString(name)})`).join(' ')})`,
-  `(allow iokit-open-user-client ${DESK_CLIENTS.map((c) => `(iokit-user-client-class ${sbString(c)})`).join(' ')})`,
-  '(allow system-info iokit-get-properties user-preference-read)',
-  // LibreOffice puts its pipe in /tmp only where `access("/tmp", W_OK)` says yes: that much of the folder, and its pipe.
-  '(allow file-write-data (literal "/private/tmp"))',
-  '(allow file-write-create file-write-unlink (regex #"^/private/tmp/OSL_PIPE_"))',
-  '(allow network-bind network-inbound (local unix-socket (regex #"^/private/tmp/OSL_PIPE_")))',
-];
-/** **The desk jail** (the chat's judged shell line, `tools/shell-judge.ts`): the window and app services a program with a
- *  window or sound needs (`DESK_RULES`), on top of what the jail already reaches. Seatbelt only. */
-export type DeskOf = { readonly desk?: true };
