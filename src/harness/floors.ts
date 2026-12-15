@@ -285,10 +285,7 @@ const onlyThisMachine = (line: string): boolean => {
  *    dotless name before a path, so there `src/checkout/` and `briefy-checkout-x` are read as they always were —
  *    unless the fetch only writes to it (review of #394): `curl -o src/checkout/out.json …` saves there and never
  *    fetches it, read off the fetch's own words as it reads them (`carries.ts writtenAt`), and nor does a redirect.
- *
- *  **The line is read as the shell reads it** (review of #394's fix): cut by `shell-scan.ts scan`, each word as its
- *  program is handed it (`shell-word.ts wordText`). Cut at its blanks, `curl -X POST -H x\ -o payhost/checkout`
- *  handed `-o` the URL, `> -o` read a redirect's target as an option, and `$(echo payhost)/checkout` read a path. */
+ *  The line is cut as the shell cuts it (`shell-scan.ts scan`), never at its blanks. */
 const CHECKOUT = /checkout/giu;
 /** What stands in for a blanked checkout: a word's character, so neither side of it becomes a word of its own. */
 const NOT_PAID = '_';
@@ -330,7 +327,8 @@ const patternsIn = (words: readonly Piece[]): readonly Piece[] => {
 };
 /** **What takes a file's name and shows nothing in it** (2026-12-16): `ls -la .env`, `git check-ignore .env` and
  *  `echo .env >> .gitignore` were each a card that said a secret was read. Read whole where the line hands names on. */
-const NAMES_ONLY: ReadonlySet<string> = new Set(['ls', 'echo', 'printf', 'test', '[', '[[', 'stat', 'touch', 'chmod', 'chown', 'rm', 'find', 'basename', 'dirname', 'realpath', 'git rm', 'git check-ignore', 'git ls-files', 'git status']);
+const LISTS: readonly string[] = ['ls', 'echo', 'printf', 'test', '[', '[[', 'stat', 'basename', 'dirname', 'realpath', 'git check-ignore', 'git ls-files', 'git status'];
+const NAMES_ONLY: ReadonlySet<string> = new Set([...LISTS, 'find', 'touch', 'chmod', 'chown', 'rm', 'git rm']);
 const HANDS_ON = /\$\(|`|[<>]\(|\b(?:xargs|(?:ba|z)?sh)\b|\s-(?:exec|ok)/u;
 const namesIn = (words: readonly Piece[]): readonly Piece[] => {
   const [name, args] = calledAs(words);
@@ -351,6 +349,13 @@ const blanked = (line: string, pick: (words: readonly Piece[]) => readonly Piece
 /** **A search's pattern blanked, its paths kept** (#2188): `grep -E "…(.*\.key)…" src/ui` reads no key file. */
 const withoutPatterns = (line: string): string => blanked(line, patternsIn);
 const opened = (line: string): string => (HANDS_ON.test(line) ? line : blanked(line, namesIn, '>'));
+/** **The line a kept rule is read against**: without the words of what only lists, or, for a rule about an act, only shows
+ *  (2026-12-16: "never push" refused `grep "git push"`). What it writes to is kept. */
+const LISTERS: ReadonlySet<string> = new Set(LISTS), SHOWERS: ReadonlySet<string> = new Set([...LISTS, ...SEARCHERS, 'cat', 'head', 'tail', 'wc', 'git log', 'git show', 'git diff']);
+export const ruledOn = (line: string, rule: { readonly runs: boolean }): string => {
+  const left = rule.runs ? SHOWERS : LISTERS;
+  return HANDS_ON.test(line) ? line : blanked(line, (words) => (left.has(calledAs(words)[0]) ? calledAs(words)[1] : []));
+};
 
 /** Which paths are only paths on this call's line. */
 type Local = (path: string) => boolean;

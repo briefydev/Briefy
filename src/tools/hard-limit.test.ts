@@ -3,6 +3,8 @@
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { paths } from '../core/paths.js';
+import { keepRule } from '../harness/fixture.js';
+import { rulesSay } from '../harness/judge.js';
 import { fixtureRepo } from '../workers/fixture.js';
 import { toolCtx } from './fixture.js';
 import { hardLimit } from './hard-limit.js';
@@ -41,6 +43,14 @@ describe('the one reading of which commands ask first', () => {
     expect(await unasked(ordinary)).toEqual(ordinary);
     const theirs = ["bash <<'E'\ngit push\nE", "sh <<E\ncat .env\nE", 'x=1 git push', 'cd a && git push', 'bash -c "git push"', 'echo "$(cat .env)"', 'cat <<E\n$(cat .env)\nE', 'npm publish', 'sudo ls', "cat .env <<'E'\nE", "ssh host <<'E'\nls\nE", 'echo hi | sudo tee /etc/x', 'env A=1 sudo ls', 'xargs git push', 'time git push', "eval 'git push'", 'git push --no-verify', 'security find-generic-password -s x -w', 'timeout 5 ssh h ls', 'source .env'];
     expect(await unasked(theirs)).toEqual([]);
+  });
+
+  it('holds a kept rule against a line that does the thing, never one that only shows its words', async () => {
+    const ctx = toolCtx(await fixtureRepo({ 'a.md': 'x\n' }, 'base'));
+    for (const rule of ['never push to main', 'never read .env', 'ask me before you run npm version', 'never deploy to cloudflare']) keepRule(ctx, rule, ctx.repo);
+    const said = (command: string): string => rulesSay(ctx.store, { tool: 'Bash', input: { command } }).kind;
+    expect(['grep -rn "git push origin main" src', 'echo .env >> .gitignore', 'ls -la .env', 'grep -rn "npm version" docs', 'cat src/deploy-cloudflare.md'].map(said)).toEqual(Array(5).fill('allow'));
+    expect(['git push origin main', 'cat .env', 'bash -c "git push origin main"', 'npm version patch'].map(said)).toEqual(['deny', 'deny', 'deny', 'ask']);
   });
 
   it('says which of them it is: a secret, or a folder where keys are kept', async () => {
