@@ -290,7 +290,7 @@ const namedProject = async (o: Filing, input: string, said: Said): Promise<strin
   const typedIn = o.repo === '' ? o.cwd : o.repo;
   if (newProjectName(project) !== null) return newProject(o, { input, said, here, typedIn });
   const folder = await madeNamed(o.store, project);
-  if (folder === null) return `not filed: Briefy made no project called “${project}” — name one the state lists, or delegate again without project`;
+  if (folder === null) return project === basename(typedIn) ? null : `not filed: Briefy made no project called “${project}” — name one the state lists, or delegate again without project`;
   if (repoKey(folder) === repoKey(typedIn)) return null;
   const place = finderWords(folder, homedir());
   return filedThere(o, { folder, place, takeBack: () => Promise.resolve(`${place} stays: it was made before`) }, { input, said: here }, `filed in ${place}, a project made before`);

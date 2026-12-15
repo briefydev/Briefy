@@ -75,11 +75,12 @@ const sameModelOf = (i: DispositionInput): { readonly shared: boolean; readonly 
   return { shared: shared.length > 0, who: i.reviewedBy === '' || i.wroteIt.length === 0 ? 'cannot tell which model wrote this or which reviewed it' : held ? `reviewed by ${i.reviewedBy}, which also wrote part of this — not independent` : '' };
 };
 
-/** The whole policy, pure: every branch returns the sentence the row will carry. */
+/** The whole policy, pure: every branch returns the sentence the row will carry; a goal's part holds nothing up, and says none. */
+const partOf = (goal: string): string => `part of goal ${goal}, which merges as one`;
 export const disposeOf = (i: DispositionInput): Verdict => {
   if (i.blocking > 0 && !(i.profile === 'full-auto' && i.over === true)) return { take: false, why: `review found ${mustFixLine(i.blocking)} — they wait for you` };
   if (i.profile !== 'full-auto') return { take: false, why: `profile ${i.profile} — ready to take, /merge lands it` };
-  if (i.goalId !== null) return { take: false, why: `part of goal ${i.goalId}, which merges as one` };
+  if (i.goalId !== null) return { take: false, why: partOf(i.goalId) };
   if (i.state !== 'done') return { take: false, why: `the task is ${i.state}, and only verified work merges` };
   return placed(i);
 };
@@ -277,7 +278,7 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
     o.bus.emit({ type: 'task.alert', taskId, kind, detail: said });
   };
   const held = (taskId: string, why: string): void => { say(taskId, `not taken — ${why}`); };
-  const heldOnce = (taskId: string, why: string): void => { if (taskIn(o.store, taskId)?.lastAction !== `not taken — ${why}`) held(taskId, why); };
+  const heldOnce = (taskId: string, why: string): void => { const row = taskIn(o.store, taskId); if (row?.lastAction !== `not taken — ${why}` && why !== partOf(row?.goalId ?? '')) held(taskId, why); };
   /** The closing word, said once, at the moment nothing more will happen to this task (row 5) — not again at a restart. */
   const stands = (of: TaskRow, fix: TaskRow | null, unread: Unread | null = null): void => {
     const line = standsAt(of, fix, blockingIn(findingsOf(o.store, of.id)).length, unread);
@@ -340,12 +341,10 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
     if (!merged.ok) void clean.held(id, merged.error, () => { if (isGoalId(id)) goals.again(id); else void taken(id, by?.note); });
     return merged;
   };
-  /** What a verdict that takes nothing leaves said — past its retry a must-fix is a note, so the hold it names is said. It
-   *  tried nothing, so words the row carries already are not said again (430 stored repeats, 2026-12-08). */
+  /** What a verdict that takes nothing leaves said, once: past its retry a must-fix is a note, so the hold it names is said. */
   const notTaken = (row: TaskRow, verdict: Verdict, e: Reviewed): void => {
     if (surprising(o.profile(), verdict.over === true ? 0 : blockingOf(e))) heldOnce(e.taskId, verdict.why);
-    // Shadow's hold goes on the row alone — `shadow-held`, which the live row takes and the chat never says: the done line
-    // already offered `/merge N` (`shadow.ts heldInShadow`).
+    // Shadow's hold goes on the row alone (`shadow-held`): the done line already offered `/merge N` (`shadow.ts heldInShadow`).
     else if (o.shadowed?.() === true && row.goalId === null && blockingOf(e) === 0) say(e.taskId, `not taken — ${heldInShadow(e.taskId)}`, 'shadow-held');
     else if (o.profile() === 'full-auto' && roundOver((id) => taskIn(o.store, id), e)) standReviewed(row);
   };
