@@ -304,6 +304,16 @@ describe('createReconnect', () => {
     stop();
   });
 
+  it('knocks again where the new socket dies while the room is read off it, and is back only on one that lives', async () => {
+    const second = mortal({ board: () => { second.die(); return []; } });
+    const sockets = [second, mortal()];
+    const { first, s, said, stop } = rig(() => { const next = sockets.shift(); return next === undefined ? err('ECONNREFUSED') : ok(next.client); });
+    first.die();
+    await until(() => said.length > 0);
+    expect([said, s.state().extra.gone, sockets.length, second.calls.includes('board.list')]).toEqual([[BACK], false, 0, true]);
+    stop();
+  });
+
   it('quit while the socket is opening: the one that opens is closed, never held', async () => {
     const late = mortal();
     let closed = false;
