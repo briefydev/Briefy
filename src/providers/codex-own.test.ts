@@ -26,22 +26,16 @@ describe('codexHarness', () => {
 
   it('runs a command made only of reads silently, puts any other to the dial, and lets the never-rules refuse first', async () => {
     const { h, door } = heardDoor();
-    const { answer } = codexHarness(door, '/r');
-    const ask = 'item/commandExecution/requestApproval';
+    const { answer, observe } = codexHarness(door, '/r'), ask = 'item/commandExecution/requestApproval';
     expect(await answer(ask, command([{ type: 'read', command: 'cat README.md', name: 'README.md', path: '/r/README.md' }, { type: 'listFiles', command: 'ls', path: null }]))).toEqual({ decision: 'accept' });
     expect(await answer(ask, command([{ type: 'unknown', command: 'touch made.txt' }]))).toEqual({ decision: 'decline' });
     expect(await answer(ask, command([{ type: 'read', command: 'cat .env', name: '.env', path: '/r/.env' }]))).toEqual({ decision: 'decline' });
+    // Its row says why: the CLI's own notice of a refused command carries no words.
+    observe(notice('item/completed', { type: 'commandExecution', id: 'c', command: 'cat .env', aggregatedOutput: null, exitCode: null, status: 'declined' }));
+    expect(h.said).toEqual([expect.stringMatching(/^c ".+" true$/u)]);
     expect(h.permitted).toEqual([{ kind: 'read', path: '/r/README.md' }, { kind: 'read', path: '.' }, { kind: 'shell', command: 'touch made.txt' }]);
     // A request it does not know is refused by the process's own answer, never guessed at.
     expect(await answer('item/permissions/requestApproval', { threadId: 't' })).toBeNull();
-  });
-
-  it('says on a refused command’s row why it was refused', async () => {
-    const { h, door } = heardDoor();
-    const { answer, observe } = codexHarness(door, '/r');
-    await answer('item/commandExecution/requestApproval', command([{ type: 'read', command: 'cat .env', name: '.env', path: '/r/.env' }]));
-    observe(notice('item/completed', { type: 'commandExecution', id: 'c', command: 'cat .env', aggregatedOutput: null, exitCode: null, status: 'declined' }));
-    expect(h.said).toEqual([expect.stringMatching(/^c ".+" true$/u)]);
   });
 
   it('shows a file change from its start, puts each of its files to the dial, and says how it ended', async () => {
