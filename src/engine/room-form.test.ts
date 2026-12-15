@@ -59,6 +59,8 @@ describe('the + form', () => {
     expect(fake.asked.find((a) => a.method === 'task.room')?.params).toEqual({ cli: 'codex', prompt: 'fix the login' });
     expect(calls.map((c) => c.method)).toEqual(['task.detach', 'task.attach']);
     expect([s.state().ui.newTask, s.state().ui.attached, s.state().ui.focus, tabOf(s.state().ui.cockpit).label]).toEqual([null, '112', 'pty', '#112']);
+    // Nothing of "Starting codex" stays over the agent's screen.
+    expect(s.state().ui.commandReads).toEqual({});
   });
 
   it('opens behind, and takes no keys, where you moved to another tab while it started', async () => {

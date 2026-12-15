@@ -281,13 +281,16 @@ const startingTab = (s: Session, d: RoomDeps, name: string): { readonly here: ()
   // The CLI you were in is left the `^Q` way, as going into another leaves it (`enterRoom`).
   if (held !== null) d.call('task.detach', { taskId: held });
   openReading(s, `Opening ${name}`)(`Starting ${name}. It takes this tab as soon as it is up; the other tabs and the chat stay yours.`, { pending: true });
-  const id = tabOf(s.state().ui.cockpit).id;
+  const { id, tree } = tabOf(s.state().ui.cockpit);
   const here = (): boolean => tabOf(s.state().ui.cockpit).id === id;
   return {
     here,
     close: () => {
       const c = s.state().ui.cockpit, at = c.tabs.findIndex((t) => t.id === id);
       if (at >= 0) s.patch({ cockpit: here() ? selectTab(dropTab(c, at), back) : dropTab(c, at) });
+      // Its words go with it: the agent's own tab takes the same pane id, and was drawn under them (live, 2026-12-15).
+      const panes = new Set(panesIn(tree));
+      s.patch({ commandReads: Object.fromEntries(Object.entries(s.state().ui.commandReads ?? {}).filter(([pane]) => !panes.has(pane))) });
     },
   };
 };
