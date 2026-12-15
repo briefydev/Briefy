@@ -19,7 +19,7 @@ export const steered = async (o: Into, input: string): Promise<boolean> => {
   return true;
 };
 
-/** **The lines said to the answer in flight, and one taken back** before its next round took it: dropped or edited in the
+/** **The lines said to the answer in flight, and one taken back** before its next round took it: edited in the
  *  client's queue, it is not the answer's any more. `into` is read when the line lands, not when it was sent.
  *  A line it took is the owner's too (task row 102's review): `kept` hears it, so a goal that answer files carries it. */
 export const steering = (o: { readonly into: () => Into; readonly fits: (input: string) => Promise<boolean>; readonly kept: (input: string) => void; readonly gone: (input: string) => void }): { readonly steer: (input: string) => Promise<boolean>; readonly unsteer: (input: string) => Promise<boolean> } => {
@@ -32,9 +32,9 @@ export const steering = (o: { readonly into: () => Into; readonly fits: (input: 
     })()),
     unsteer: async (input) => {
       await last;
-      const { inbox = [] } = o.into(), at = inbox.lastIndexOf(input);
-      if (at < 0) return false;
-      inbox.splice(at, 1);
+      const { inbox = [], provider } = o.into(), at = inbox.lastIndexOf(input);
+      if (at >= 0) inbox.splice(at, 1);
+      else if ((await provider.unsteer?.(input)) !== true) return false;
       o.gone(input);
       return true;
     },

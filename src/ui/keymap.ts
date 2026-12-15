@@ -251,9 +251,8 @@ export type Command =
   | { readonly type: 'open-new-task' }
   | { readonly type: 'clearDraft' }
   | { readonly type: 'quit' }
-  /** ↑ on an empty composer while lines are queued: the last one comes back into the draft (C3 `↑ to take back`) — or,
-   *  `drop`, goes for good (Esc, the follow-ups box's `esc drop`). */
-  | { readonly type: 'unqueue'; readonly drop?: true }
+  /** ↑ on an empty composer while lines are queued: the last one comes back into the draft (C3 `↑ to take back`). */
+  | { readonly type: 'unqueue' }
   /** Enter on the row the pointer rests on (T18): what a click there does, keyed from the keyboard. */
   | { readonly type: 'press-hovered' }
   /** `y`: the pane's selection to the clipboard (T18 row 7). */

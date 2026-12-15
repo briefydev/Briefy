@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import type { ClaudeQuery } from './claude-protocol.js';
-import type { StreamEvent } from './types.js';
+import type { Provider, StreamEvent } from './types.js';
 
 /** The lines the turn took that no result has answered yet, by the id each was sent under. */
 export type Steered = Map<string, { readonly text: string; readonly begun: boolean }>;
@@ -14,12 +14,23 @@ export type Steered = Map<string, { readonly text: string; readonly begun: boole
 const line = z.object({ type: z.literal('command_lifecycle'), state: z.string(), command_uuid: z.string() });
 
 /** A line into the turn that is running; false where the CLI cannot take it, and it waits for the next turn. */
-export const steerLine = (steered: Steered, session: Pick<ClaudeQuery, 'steer'>, text: string): boolean => {
+const steerLine = (steered: Steered, session: Pick<ClaudeQuery, 'steer'>, text: string): boolean => {
   const uuid = randomUUID();
   if (session.steer?.(text, uuid) !== true) return false;
   steered.set(uuid, { text, begun: false });
   return true;
 };
+
+/** The lines' two ways at the chat's path: into the running turn, and the last of those words back out of it, unread. */
+export const steersInto = (steered: Steered, session: Pick<ClaudeQuery, 'steer' | 'unsteer'>): Required<Pick<Provider, 'steer' | 'unsteer'>> => ({
+  steer: (text) => Promise.resolve(steerLine(steered, session, text)),
+  unsteer: async (text) => {
+    const id = [...steered].findLast(([, held]) => held.text === text && !held.begun)?.[0];
+    if (id === undefined || (await session.unsteer?.(id)) !== true) return false;
+    steered.delete(id);
+    return true;
+  },
+});
 
 /** What a frame says of the lines: one begun is said as taken in, one a stop cancelled is no longer waited for. */
 export const steeredIn = (steered: Steered, m: SDKMessage): readonly StreamEvent[] => {

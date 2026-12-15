@@ -41,6 +41,9 @@ describe('a line for the answer in flight', () => {
     await steer('and the tests');
     inbox.splice(0);
     expect(await unsteer('and the tests')).toBe(false);
+    // A path that holds the line itself gives it back, where the model has not read it.
+    const own = steering({ into: () => ({ provider: { ...path(true), unsteer: (l) => Promise.resolve(l === 'waits') }, live: true }), fits: () => Promise.resolve(true), kept: () => undefined, gone: (l) => { heard.push(`own-${l}`); } });
+    expect([await own.unsteer('waits'), await own.unsteer('read'), heard.at(-1)]).toEqual([true, false, 'own-waits']);
   });
 
   it('answers `turn.steer` with whether the line was taken', async () => {

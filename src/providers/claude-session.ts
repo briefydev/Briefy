@@ -14,7 +14,7 @@ import { claudeExecutable } from './cli-bins.js';
 import { writtenAs } from './claude-calls.js';
 import type { Harness } from './claude-own.js';
 import { sdkClaudeQuery, type ClaudeQuery } from './claude-protocol.js';
-import { moreToCome, overAt, steeredIn, steerLine, type Steered } from './claude-steered.js';
+import { moreToCome, overAt, steeredIn, steersInto, type Steered } from './claude-steered.js';
 import { writingStep, type Writing } from './calling.js';
 import { userBlocks } from './anthropic.js';
 import { claudeRetry } from './retry.js';
@@ -399,7 +399,7 @@ export const claudeSessionProvider = (opts: SessionOptions, binary?: (inbox: Cha
     // Everything sent, cached or not, and the answer that joins it.
     heldTokens: (u) => u.input + u.cacheRead + u.cacheWrite + u.output,
     stream: (req, signal) => turn(t, req, signal),
-    steer: (text) => Promise.resolve(steerLine(t.steered, session, text)),
+    ...steersInto(t.steered, session),
     hears: (listener) => {
       t.hear = listener;
     },

@@ -402,10 +402,10 @@ describe('↑ takes a queued line back (C3)', () => {
 
   // The follow-ups box's other key (the design, 2026-10-22), on an empty line only. Enter there stopped the answer, and the
   // work began again from its start (2026-12-13): a waiting line goes to the running turn by itself, so Enter stops nothing.
-  it('drops the last line on Esc and stops nothing on Enter while lines wait; Esc interrupts with none', () => {
+  it('stops the answer on Esc, lines waiting or not, and stops nothing on Enter', () => {
     const esc = { ...NO_KEYS, escape: true };
     const enter = { ...NO_KEYS, return: true };
-    expect(routeKey(keyContext({ key: esc, busy: true, queued: 2 }))).toEqual([{ type: 'unqueue', drop: true }]);
+    expect(routeKey(keyContext({ key: esc, busy: true, queued: 2 }))).toEqual([call('turn.cancel')]);
     expect(routeKey(keyContext({ key: enter, busy: true, queued: 2 }))).not.toContainEqual(call('turn.cancel'));
     expect(routeKey(keyContext({ key: esc, busy: true, queued: 0 }))).toEqual([call('turn.cancel')]);
     expect(routeKey(keyContext({ key: enter, busy: true, queued: 2, editor: { ...keyContext().editor, text: 'more' } }))).toEqual([{ type: 'submit' }]);
