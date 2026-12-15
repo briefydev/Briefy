@@ -795,6 +795,9 @@ describe('a codex thread streams its turn', () => {
     const { turn, stop } = await answering(p);
     expect(await p.steer?.('only the failing ones')).toBe(true);
     expect(sent('turn/steer')).toEqual([{ threadId: 'th1', input: [{ type: 'text', text: 'only the failing ones', text_elements: [] }], expectedTurnId: 'tu1' }]);
+    // A picture a tool opened goes in the same way, and is nobody's line.
+    expect(await p.show?.([{ mediaType: 'image/png', data: 'AAAA' }])).toBe(true);
+    expect(sent('turn/steer').at(-1)).toMatchObject({ input: [{ type: 'image', url: 'data:image/png;base64,AAAA' }], expectedTurnId: 'tu1' });
     await new Promise((r) => setTimeout(r, 5));
     stop.abort();
     // The turn's own line is no steer; the one taken in later is, where the turn took it.

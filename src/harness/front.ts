@@ -41,7 +41,7 @@ import { keptLines } from './turn-join.js';
 import type { RequestIdentity } from '../memory/invocation-usage.js';
 import { accountingDoors } from './accounting-doors.js';
 import { frontRequestAnswer, frontRequestValue } from './front-request.js';
-import { log } from '../core/log.js'; import { steering } from './front-steer.js'; import { pictured } from './front-images.js';
+import { log } from '../core/log.js'; import { steering } from './front-steer.js'; import { pictured } from './front-images.js'; import { showing } from '../providers/picture.js';
 import { local, saidIn, answeredHere, doorOf } from './front-local.js';
 import { chatStart } from './chat-start.js';
 import { planChatChoice } from './choices.js';
@@ -194,7 +194,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   };
   /** A slash command on this turn: a phone's runs only what a phone may (`phoneRefusal`). */
   const commandOn = (via: FrontOptions, line: string, door: Door = turnDoor, { ownerResume = true, from }: { readonly ownerResume?: boolean; readonly from?: string | undefined } = {}): Promise<Answer> | Answer => { const scoped: FrontOptions = { ...via, tasks: { ...via.tasks, resume: (id, settled, by) => via.tasks.resume(id, settled, by, ownerResume ? true : undefined), ...onlyYou({ person: ownerResume && door === 'here' && from === undefined }, via.tasks) } }; return door === 'remote' ? (phoneRefusal(line, via.tasks.profile()) ?? command(scoped, front, line)) : command(scoped, front, line); };
-  const permits = digging(askingPermits), dispatcher = createDispatcher({ registry: o.registry, bus: o.bus, permits, context, ready: grownFirst(o.growth, () => toolStop?.signal) }), dispatch = managedDoor(dispatcher, () => session.accounting === true, () => turnParent);
+  const permits = digging(askingPermits), dispatcher = createDispatcher({ registry: o.registry, bus: o.bus, permits, context, ready: grownFirst(o.growth, () => toolStop?.signal) }), dispatch = showing(managedDoor(dispatcher, () => session.accounting === true, () => turnParent), () => session.provider);
   const frontTools = createFrontTools({ tools: managed(o.registry), dispatch, folder: o.cwd, turn: () => toolStop === null || toolStop.signal.aborted ? null : { id: turnId, ...(toolOwner === undefined ? {} : { owner: toolOwner }) } });
   // Read every time it is asked, never once at boot: the candidates fold in what each sign-in said it offers,
   // and that lands behind the boot (`discovery.ts`) — a list taken here would be the dated one for the daemon's
