@@ -140,9 +140,9 @@ export const claudeBinaryDriver = (
     protocolStats: () => ({ ...counts }),
     signal: shut.signal,
     close: async () => {
-      const closing = live?.close();
+      // Its end awaited before the abort, whose signal kills at once and leaves the CLI's own commands running.
+      await live?.close();
       shut.abort(new Error(CLOSED));
-      await closing;
     },
   };
 };
