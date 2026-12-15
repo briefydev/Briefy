@@ -70,18 +70,6 @@ export const SPEC = {
   pinLines: 40, pinTokens: 1_000,
 } as const;
 
-/** The arbiter (the owner's fix 3, 2026-09-16): one judge, one call, at three gates — a spec filed, a report the
- *  verifier refused, a task done. Off every hot path: nothing is held open while it thinks, so it may take longer
- *  than the answerer's five seconds and still costs one call of about a thousand tokens in, a word and a sentence
- *  out. A gate whose only answer is settled by code asks nothing (`harness/arbiter.ts`). */
-export const ARBITER = {
-  outputTokens: 160, // the schema: a word and one sentence, never an essay
-  ms: 20_000, // one call; past it the code's own default stands, which is what the gate did before there was a judge
-  tailLines: 20, // of a failed check's output, the last ones the judge reads
-  reportChars: 800, // of the report — summary, decisions, open questions — the judge reads
-  decisionsShown: 8, // decisions briefy made for the task, newest, when a refusal is judged
-} as const;
-
 /** Workers (R15, §7): a warm spare per adapter hides the boot; each CLI compacts its own context. */
 export const WORKER = {
   // Every jailed worker — and the checks the verifier runs in its checkout — starts this many steps below the

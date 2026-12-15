@@ -916,8 +916,9 @@ When you open a CLI yourself, more of it is yours:
   ends the wait.
 - **The native weekly heads-up keeps your answer through reset-time corrections and restarts.** Its saved week identity follows the nearest provider week; the meter and reopening time still show the latest reported reset.
 - **Native workers ask Briefy before each command, file change and context tool.** Each one is checked against your
-  never-rules, the task's Constraint files and Briefy's rule against moving the checkout's HEAD, and a refused one
-  does not run; the model is told it was rejected and the turn goes on. A browser or device goal is a command, so it
+  never-rules and Briefy's rule against moving the checkout's HEAD, and a refused one does not run; the model is told
+  it was rejected and the turn goes on. The first change to a file the task's Constraint lines name is sent back with
+  that line; made again, it goes through, and the report says why. A browser or device goal is a command, so it
   is checked the same way. Not checked per action: Codex's own web search, which runs on the vendor's side, and
   `view_image`, which only reads; sub-agents are switched off on this route, and typed input reaches no running
   command. A command's own child processes are not checked one by one, on any route.

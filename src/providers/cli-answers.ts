@@ -9,7 +9,7 @@ import { ON_THE_PLAN } from './claude-binary.js';
 import { onPathAsync } from './cli-bins.js';
 
 /** What one print call ran: its exit code, what it printed, and how long it took. */
-export type Printed = { readonly code: number | null; readonly out: string; readonly err: string };
+type Printed = { readonly code: number | null; readonly out: string; readonly err: string };
 /** **The one spawn**: the binary as installed, in the chat's environment, in a folder of no project, the prompt on its
  *  stdin; killed at `ms`. A seam, so a test runs no CLI. */
 const printOnce = (bin: string, args: readonly string[], prompt: string, ms: number): Promise<Printed> =>

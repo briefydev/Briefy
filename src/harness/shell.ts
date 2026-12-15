@@ -159,7 +159,7 @@ const isData = (word: string, before: string): boolean => {
 /** **The host a command reaches past this machine** (walk 3, 2026-11-28: "it reaches example.com" for a curl to
  *  127.0.0.1 whose only example.com was in the JSON it posted): the first address in a word that is not data. A URL
  *  in a script's own words (`python -c "…urlopen('https://…')"`) is still a reach: only data is let through. */
-export const reachedHost = (command: string): string | undefined => {
+const reachedHost = (command: string): string | undefined => {
   const words = shellWords(command);
   return words.flatMap((w, i) => (isData(w, words[i - 1] ?? '') ? [] : [REMOTE.exec(w)?.[1] ?? ''])).find((host) => host !== '');
 };

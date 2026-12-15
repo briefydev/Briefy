@@ -110,7 +110,7 @@ const configFiles = (listed: string, repo: string): readonly string[] =>
 export const UNREAD_STORE = 'git could not say where this repo keeps its store';
 
 /** Said where the repo git finds is not the one the chat started in. */
-export const NOT_SESSIONS = 'this git repo is not the one this chat started in, and a shell line may have made it, so Briefy runs no git outside the jail in it — /init adopts a repo';
+const NOT_SESSIONS = 'this git repo is not the one this chat started in, and a shell line may have made it, so Briefy runs no git outside the jail in it — /init adopts a repo';
 
 /** **A store a shell line could have made or written** (the review of #594): one in the temp folders or the tool caches
  *  (a bare store there, named by a `.git` file a line wrote), or anywhere in the work tree but the session repo's own

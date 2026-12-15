@@ -15,7 +15,7 @@ type RequestSpend = { readonly weighted: number; readonly tasks: number; readonl
 
 /** The request's spend, or the error that kept its ledger from being read: never a total of nothing: what
  *  `/report` says. */
-export const requestSpend = (store: Store, request: RequestIdentity): Result<RequestSpend, Error> => {
+const requestSpend = (store: Store, request: RequestIdentity): Result<RequestSpend, Error> => {
   const tasks = store.requestTasks(request);
   if (!tasks.ok) return tasks;
   const read = store.requestUsage(request, tasks.value);

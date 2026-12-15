@@ -43,7 +43,7 @@ export const shownPath = (cwd: string, path: string): string => {
 
 /** Briefy's tools a harness's own tools do again (task row 99): not given to a chat whose model holds its own, so it
  *  has one way to read. */
-export const OWN_DOES: ReadonlySet<string> = new Set(['read_file', 'search', 'list_files', 'edit_file']);
+const OWN_DOES: ReadonlySet<string> = new Set(['read_file', 'search', 'list_files', 'edit_file']);
 /** …and where it runs its own commands too, Briefy's shell and git. */
 export const OWN_RUNS: ReadonlySet<string> = new Set([...OWN_DOES, 'shell', 'git']);
 
