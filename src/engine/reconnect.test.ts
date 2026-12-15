@@ -86,7 +86,7 @@ describe('holderOf', () => {
     const holder = holderOf(first.client);
     first.die();
     const merged = holder.call('task.merge', { taskId: '7' });
-    const read = holder.call('board.list');
+    const [read, line, named] = [holder.call('board.list'), holder.call('turn.run', { input: 'add a test' }), holder.call('turn.run', { input: 'add a test', ref: 'r1' })];
     await sleep(0);
     const second = mortal();
     holder.swap(second.client);
@@ -95,6 +95,8 @@ describe('holderOf', () => {
     expect(was?.cid).toMatch(/^[0-9a-f-]{36}$/u);
     expect(again?.cid).toBe(was?.cid);
     expect(second.calls).not.toContain('board.list');
+    // A line to the chat goes again the same way; one sent under a name of its own is asked for by it, not sent twice.
+    expect([(await line).ok, (await named).ok, second.asked.filter((a) => a.method === 'turn.run').map((a) => a.cid)]).toEqual([true, false, [first.asked.find((a) => a.method === 'turn.run')?.cid]]);
   });
 
   it('a close of its own is not a death', () => {

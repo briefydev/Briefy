@@ -18,6 +18,7 @@ import type { Stamped } from '../core/events.js';
 import { randomUUID } from 'node:crypto';
 import type { Result } from '../core/result.js';
 import { RESENT_METHODS, statusResult } from '../core/rpc.js';
+import { isObject } from '../core/schema.js';
 import { readBoard } from './board-read.js';
 import { driftLine, logClient } from '../core/stalls.js';
 import { buildStamp, newerDaemon } from '../harness/install.js';
@@ -88,7 +89,8 @@ export const holderOf = (first: Client): Holder => {
     return socket.call(method, params, { cid });
   };
   return {
-    call: (method, params, o) => (RESENT_METHODS.has(method) && o === undefined ? resent(method, params) : socket.call(method, params, o)),
+    // A line sent under a name of its own asks for its answer by that name instead (`ui/turn-wire.ts rejoined`).
+    call: (method, params, o) => (RESENT_METHODS.has(method) && o === undefined && !(isObject(params) && 'ref' in params) ? resent(method, params) : socket.call(method, params, o)),
     attach: (where) => {
       repo = where;
       socket.attach(where);

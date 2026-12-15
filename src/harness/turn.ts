@@ -384,7 +384,7 @@ const turnOf = async (t: TurnOptions, ran: readonly string[], open: () => readon
   ({ text, messages } = closing(t, text, { messages, asked, ran }));
   const totalMs = performance.now() - started;
   const held = heldOf(t, usage, reading);
-  t.bus.emit({ type: 'turn.done', turnId: t.turnId, usage, ttftMs, totalMs, ...held, ...policyOf(t), ...requestsField(asks), ...receiptOf(checked(), t.input) });
+  t.bus.emit({ type: 'turn.done', turnId: t.turnId, usage, ttftMs, totalMs, ...held, ...policyOf(t), ...requestsField(asks), ...receiptOf(checked()) });
   return ok({ text, finish, usage, messages, ttftMs, totalMs, ...sizeOf(held) });
 };
 

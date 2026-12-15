@@ -9,7 +9,6 @@ import { runTurn, STOPPED, type TurnOptions } from './turn.js';
 import { unfinished } from './turn-ending.js';
 import type { Probe } from './kept-facts.js';
 import { madeLines } from './made-here.js';
-import { askedOf, mismatchOf, receiptLine } from './turn-checked.js';
 import * as checks from './checks.js';
 import { tryAgain, type Fault } from '../core/fault.js';
 
@@ -542,18 +541,18 @@ describe('a turn ends with a receipt of what Briefy itself checked', () => {
   };
   const edit: Step = { name: 'edit', input: { path: 'src/app.ts' }, output: { added: 3, removed: 1 } };
 
-  it('says the tests that passed after the last change, the file made with its measures, and what was asked and not made', async () => {
+  it('says the tests that passed after the last change, and the file made with its measures', async () => {
     const tested: Step = { name: 'shell', input: { command: 'npm test' }, output: 'Test Files 2 passed\nTests 6 passed (6)' };
     const done = await doneOf(acting([edit, tested], '/work'), 'make a 10-second vertical reel');
-    expect(done).toMatchObject({ receipt: 'reel.mp4: asked 10 s, made 12.4 s · checked: tests passed · made reel.mp4 (12.4 s, 1080×1920, 30 fps, sound: yes)' });
+    expect(done).toMatchObject({ receipt: 'checked: tests passed · made reel.mp4 (12.4 s, 1080×1920, 30 fps, sound: yes)' });
   });
 
-  it('says "not checked" where code changed after the last test, and a failing run as failed', async () => {
+  it('says a failing run as failed, and nothing where it saw no declared check run after the last change', async () => {
     const failing: Step = { name: 'shell', input: { command: 'npx vitest run' }, output: { error: 'exit 1\nTests 2 failed | 4 passed' } };
-    expect(await doneOf(acting([failing, edit]), 'fix it')).toMatchObject({ receipt: 'not checked: no test ran after the last code change' });
+    expect(await doneOf(acting([failing, edit]), 'fix it')).not.toHaveProperty('receipt');
     expect(await doneOf(acting([edit, failing]), 'fix it')).toMatchObject({ receipt: 'checked: tests failed' });
     // Briefy guesses no test run from a line's words: where the folder declares no check, the line is no test run.
-    expect(await doneOf(acting([edit, failing]), 'fix it', [])).toMatchObject({ receipt: 'not checked: no test ran after the last code change' });
+    expect(await doneOf(acting([edit, failing]), 'fix it', [])).not.toHaveProperty('receipt');
   });
 
   it('says no number of tests: a runner that prints several counts is not guessed at', async () => {
@@ -566,20 +565,5 @@ describe('a turn ends with a receipt of what Briefy itself checked', () => {
     // The run the chat's checked hook draws: a command no runner's name is in still counts, by the id only Briefy gives.
     const own: Step = { id: 'checked-1', name: 'shell', input: { command: 'make check' }, output: 'tests: passed (make check)' };
     expect(await doneOf(acting([edit, own]), 'fix it')).toMatchObject({ receipt: 'checked: tests passed' });
-  });
-
-  it('reads a length, a shape and a width off the line, and keeps quiet where the file matches', () => {
-    expect(askedOf('a 2 min landscape clip, 1280 wide')).toEqual({ seconds: [120], shapes: ['horizontal'], widths: [1280] });
-    expect(askedOf('Trim video/weather-15s-sound.mp4 to its first 8 seconds as video/clip-8s.mp4').seconds).toEqual([8]);
-    expect(askedOf('cut talk-30s.mov to 10s').seconds).toEqual([10]);
-    // One line asking for several files: each file is held to the asks it can be, never only to the first one named.
-    const line = 'a 20-second 1080p video, then trim it to 15 seconds, and a second vertical 9:16 cut';
-    const film = (path: string, facts: string) => ({ verb: 'made' as const, path, facts });
-    const cuts = [film('master.mp4', '20.0 s · 1920×1080'), film('cut.mp4', '15.0 s · 1920×1080'), film('reel.mp4', '15.0 s · 1080×1920')];
-    expect(receiptLine({ codeChanged: false, tested: null, made: cuts }, line)).not.toContain('asked');
-    expect(receiptLine({ codeChanged: false, tested: null, made: [film('cut.mp4', '12.0 s · 1920×1080')] }, line)).toMatch(/^cut\.mp4: asked 20 s or 15 s, made 12\.0 s · cut\.mp4: asked vertical, made 1920×1080 · /u);
-    expect(mismatchOf(askedOf('a 10 s vertical reel'), '10.2 s · 1080×1920 · sound: none')).toEqual([]);
-    expect(mismatchOf(askedOf('a vertical reel 1080 wide'), '10.0 s · 1920×1080')).toEqual(['asked vertical, made 1920×1080', 'asked 1080 wide, made 1920']);
-    expect(receiptLine({ codeChanged: false, tested: null, made: [{ verb: 'made', path: 'a.md', facts: '3 words' }, { verb: 'changed', path: 'a.md', facts: '4 words' }] }, '')).toBe('checked: made a.md (4 words)');
   });
 });
