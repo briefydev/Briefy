@@ -26,11 +26,12 @@ import type { Assign, AssignTask, Placement } from './assign.js';
 import { isFixLine } from './fix-line.js';
 import { isHealLine } from './main-watch.js';
 import { closedUnknown } from './spend-reservations.js';
-import { admittedRequest, atRequestLimit, unreportedHold, type Admitted, type LimitDeps } from './request-room.js';
+import { requestOfTask } from './task-request.js';
+import { log } from '../core/log.js';
 import { pausedOutcome, queuedPaused } from './legs.js';
 import { waitFor } from '../core/wait.js';
 import { goalHeld, heldByTheDay, pastTheDay, pausedByOwner } from './park.js';
-import { allowanceRows, allowanceUnavailable, dayAllowance, reserveDayTokens, settleReservation, type SpendDispatch } from './spend.js';
+import { allowanceUnavailable, dayAllowance, reserveDayTokens, settleReservation, type SpendDispatch } from './spend.js';
 import { askOf, callFit } from './spend-reservations.js';
 import { rowSaved } from './row-news.js';
 
@@ -77,7 +78,7 @@ export type GateOptions = {
   readonly assign: Pick<Assign, 'rank'>;
   /** The block of doors a start reads: the machine's own, unless a test is not about doors (`fixture.ts NO_DOORS`). */
   readonly doors?: DoorLook | undefined;
-} & Pick<LimitDeps, 'asker' | 'nobodyAsked' | 'resumeHeld'>;
+};
 
 export type Gate = {
   /** Why this task is held, if the day is over its ceiling — '' every ordinary moment: the spend, in the words the
@@ -87,10 +88,10 @@ export type Gate = {
    *  bill a key meets the whole day as it always has; one on plans alone meets only what its own workers billed,
    *  and never a key's earlier spend nor a token line a dollar rule scales (`spend.ts overDay`). */
   readonly overToday: (task: AssignTask) => string;
-  /** `overToday`, then this dispatch's claim on its request (`request-room.ts`), reserved in the store before its worker
-   *  is handed input (`spend.ts reserveDayTokens`), with — for work that can bill a key — its share of the day's tokens.
-   *  '' reserved, or nothing to reserve on a route that reports no usage and is under its request's line. A dispatch
-   *  naming a `call` is one call of its running leg, fitted to that leg's claim (`spend-reservations.ts callFit`). */
+  /** `overToday`, then — for work that can bill a key — this dispatch's share of the day's tokens, reserved in the store
+   *  before its worker is handed input (`spend.ts reserveDayTokens`). '' reserved, or nothing to reserve: a plan bills
+   *  nothing, so no count of its tokens holds it. A dispatch naming a `call` is one call of its running leg, fitted to
+   *  that leg's claim (`spend-reservations.ts callFit`). */
   readonly reserveToday: (task: AssignTask, workerId: string, dispatch: SpendDispatch) => string;
   /** The leg a reservation was made for has ended. Unresolved (silent, thrown, usage unaccounted) keeps the claim. */
   readonly settleSpend: (taskId: string, dispatch: SpendDispatch) => void;
@@ -259,9 +260,8 @@ export const createGate = (o: GateOptions): Gate => {
     o.bus.emit({ type: 'wip.changed', ...all });
   };
   const todayFor = (task: AssignTask, plan: readonly string[] | undefined): string => {
-    const read = dayAllowance(o.store, o.limits().dayUsd, Date.now(), plan), lifetime = allowanceRows(o.store, { taskId: task.taskId });
+    const read = dayAllowance(o.store, o.limits().dayUsd, Date.now(), plan);
     if (!read.ok) return allowanceUnavailable(read.error);
-    if (!lifetime.ok) return allowanceUnavailable(lifetime.error);
     return read.value === '' ? '' : parkedByDay(task, read.value);
   };
   const overToday = (task: AssignTask): string => { const placed = o.assign.rank(task); return todayFor(task, placed.some((p) => p.billed === true) ? undefined : placed.map((p) => p.adapter)); };
@@ -271,25 +271,19 @@ export const createGate = (o: GateOptions): Gate => {
       return heldByTheDay(over, lift);
   };
   const reserved = new Map<string, { readonly taskId: string; readonly workerId: string; readonly dispatchId: string; readonly requestHash: string }>();
-  const limitDeps: LimitDeps = { store: o.store, bus: o.bus, asker: o.asker, nobodyAsked: o.nobodyAsked, resumeHeld: o.resumeHeld };
-  const claimHeld = (task: AssignTask, at: Admitted, claim: { readonly held: string; readonly by?: 'day' | 'request' | 'task' }): string => {
-    if (claim.by === 'request') return atRequestLimit(limitDeps, { ...at, taskId: task.taskId, over: claim.held });
-    return claim.by === 'task' ? `— held: ${claim.held}` : parkedByDay(task, claim.held);
-  };
-  /** **Every dispatch, on every route, is charged to its request first** (`request-room.ts`): one that cannot be
-   *  established starts no leg. Work on a key also meets the day; work on a plan holds one leg's slice. Each call of a
-   *  route that bounds its calls asks again, at its most tokens, and is not sent where it cannot fit. */
+  /** Every dispatch is counted under its request (`task-request.ts`), and only work on a key meets the day's tokens. Each
+   *  call of a route that bounds its calls asks again, at its most tokens, and is not sent where it cannot fit. */
   const reserveToday = (task: AssignTask, workerId: string, dispatch: SpendDispatch): string => {
     const held = todayFor(task, dispatch.billed ? undefined : [dispatch.adapter]);
     if (held !== '') return held;
-    const at = admittedRequest(o.store, task.taskId, o.limits());
-    if (!at.ok) return allowanceUnavailable(at.error);
-    if (dispatch.unreported === true) return unreportedHold(limitDeps, { ...at.value, taskId: task.taskId });
+    const request = requestOfTask(o.store, task.taskId);
+    if (!request.ok) log(`task #${task.taskId}: its request could not be bound: ${request.error.message}`);
+    if (!dispatch.billed || dispatch.unreported === true) return '';
     const identity = { taskId: task.taskId, workerId, dispatchId: dispatch.dispatchId, requestHash: dispatch.requestHash };
     const claim = dispatch.call === undefined ? reserveDayTokens(o.store, askOf(identity, dispatch), o.limits().dayUsd, Date.now()) : callFit(o.store, askOf(identity, dispatch), dispatch.call, { dayUsd: o.limits().dayUsd, now: Date.now() });
     if (!claim.ok) return allowanceUnavailable(claim.error);
     if (claim.value.id !== null) reserved.set(dispatch.dispatchId, identity);
-    return claim.value.held === '' ? '' : claimHeld(task, at.value, claim.value);
+    return claim.value.held === '' ? '' : parkedByDay(task, claim.value.held);
   };
   const settleSpend = (taskId: string, dispatch: SpendDispatch): void => {
     const identity = reserved.get(dispatch.dispatchId);

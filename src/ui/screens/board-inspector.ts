@@ -1,7 +1,6 @@
 // The selected row's facts and inspector, using the client's existing question, plan, spend and named surfaces.
 import { plural } from '../../core/words.js'; import { contextShare, type TaskNode, type WorkerNode } from '../tree.js';
 import { kOf, moneyOf, spanStart, spanWords, type Spend } from '../paint/units.js';
-import { KILL } from '../../core/budgets.js';
 import { bold, c, p, unbold, widthOf, type Cell } from '../paint/model.js';
 import { between, clipWords } from '../paint/lay.js';
 import { bandCells } from '../paint/band.js';
@@ -87,12 +86,12 @@ export const inspectorFacts = (input: InspectorInput): Pick<BoardRow, 'answers' 
     ...(change === undefined ? [] : [{ label: 'Changes', value: `+${String(change.added)} −${String(change.removed)} in ${plural(change.files, 'file')}` }]),
     ...(context === null ? [] : [{ label: 'Context', value: `${String(Math.round(context * PERCENT))}%` }]),
     { label: 'Spent', value: moneyOf(spend) },
-    // Its watch's own lifetime count against the task budget (Dependable, part 15): unknown until a leg has spent.
-    ...(tokensSpent === undefined ? [] : [{ label: 'Budget', value: `${kOf(tokensSpent)} of ${kOf(KILL.maxTaskTokens)} tokens` }]),
+    // Its watch's own lifetime count (Dependable, part 15): unknown until a leg has spent.
+    ...(tokensSpent === undefined ? [] : [{ label: 'Tokens', value: kOf(tokensSpent) }]),
   ].filter((fact) => fact.value !== '');
   // **The short line says one thing a number each** (walk 3, 2026-11-28: "context 2%  23k of 3M tokens" read as two counts
-  // of one thing): the task budget is the expanded details' own row, by its label, never a bare number beside the context.
-  const numbers = facts.filter((f) => f.label !== 'Budget').map(({ label, value }) => [c('t3', label === 'Context' ? `context ${value}` : value)]);
+  // of one thing): the task's tokens are the expanded details' own row, by its label, never a bare number beside the context.
+  const numbers = facts.filter((f) => f.label !== 'Tokens').map(({ label, value }) => [c('t3', label === 'Context' ? `context ${value}` : value)]);
   return { answers, steps, numbers: spaced(numbers, NARROW_GAP), facts };
 };
 

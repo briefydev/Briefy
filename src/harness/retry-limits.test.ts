@@ -8,7 +8,6 @@ import { BY_YOU } from '../tools/types.js';
 import * as legs from './legs.js';
 import * as spend from './spend.js';
 import { heldByTheDay } from './park.js';
-import { REQUEST_HELD } from './request-room.js';
 import { standInLeg, withRetryOwner, withRetryTask } from './retry-fixture.js';
 import { answering, bootHarness, judgeSaying } from './fixture.js';
 import { loadedRefusals, keepRefusals, grantRefusal, clearRefusal, BARE_RESUME, owedCorrection, recoverRetryAttempt, resumeBar, resumeVerdict, settledCarry, startupCorrection, beginRetryDispatch, prepareRetryAdmission, retryDispatchHold } from './retry-limits.js';
@@ -335,7 +334,7 @@ describe('correction authority across supervised runs', () => {
     });
   });
 
-  it.each([FOR_AN_UPDATE, BY_A_RESTART, BY_YOU, `— ${REQUEST_HELD}: all of it; its work is kept`, heldByTheDay('$5 today', 'raise the day')])('moves a charged correction to the run after one that ended “%s”, charging nothing', async (why) => {
+  it.each([FOR_AN_UPDATE, BY_A_RESTART, BY_YOU, heldByTheDay('$5 today', 'raise the day')])('moves a charged correction to the run after one that ended “%s”, charging nothing', async (why) => {
     await withRetryTask('read the task', 'investigate', async (h) => {
       await correctionSent(h);
       const row = pausedRow(h, why);
@@ -396,7 +395,7 @@ describe('correction authority across supervised runs', () => {
     });
   });
 
-  const allowance = `— ${REQUEST_HELD}: all of it; its work is kept`;
+  const allowance = heldByTheDay('$5 today', 'raise the day');
   it.each([
     { why: BY_YOU, at: 'turn', turns: 3 }, { why: FOR_AN_UPDATE, at: 'turn', turns: 3 }, { why: 'with goal g1', at: 'turn', turns: 3 },
     { why: allowance, at: 'dispatch', turns: 2 }, { why: allowance, at: 'dispatch', turns: 2, session: SESSION },

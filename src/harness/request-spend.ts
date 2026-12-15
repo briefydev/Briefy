@@ -13,8 +13,8 @@ import { spentOf } from './spend.js';
 
 type RequestSpend = { readonly weighted: number; readonly tasks: number; readonly unknown: readonly string[] };
 
-/** The request's spend, or the error that kept its ledger from being read: never a total of nothing. What a request's
- *  room is held against (`request-room.ts`) and what `/report` says. */
+/** The request's spend, or the error that kept its ledger from being read: never a total of nothing: what
+ *  `/report` says. */
 export const requestSpend = (store: Store, request: RequestIdentity): Result<RequestSpend, Error> => {
   const tasks = store.requestTasks(request);
   if (!tasks.ok) return tasks;

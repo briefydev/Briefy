@@ -20,9 +20,6 @@ import type { Render } from './render.js';
 import type { RoomState } from './room-signals.js';
 import type { ToolBridge } from '../providers/mcp-rpc.js';
 
-/** Headless routes whose input excludes cache reads and writes; missing cache counts leave total input unknown. */
-export const EXCLUSIVE_INPUT_WORKERS: readonly string[] = ['claude-code', 'claude-code-key'];
-
 export type AdapterId = 'claude-code' | 'claude-code-key' | 'codex' | 'codex-native' | 'raw-openai' | 'raw-anthropic' | 'raw-ollama' | RoomOnlyId | 'dry-run';
 
 /** The CLIs Briefy opens as your own in a room and nothing else (rooms P3, task row 6): no headless worker of theirs. */

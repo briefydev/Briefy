@@ -676,17 +676,15 @@ control a route lacks is stated here rather than silently doing nothing.
   CLIs: it cannot end a turn, and stopping the tab closes its CLI. You steer it there, and its permission questions
   are its own. Briefy does not meter it: its calls reach no ledger, so its report says its usage is not counted,
   never that none was recorded. Briefy reads only its context size and what it says it has left.
-- **Spend cap**: `hard` means Briefy makes each model call itself and checks it before sending it: every byte of its
-  input plus its output maximum must fit what the request (and, on a key, the day) has left, or the call is not sent
-  and the task pauses with its work kept. `advisory` means the token ceiling stops new work once reported usage
-  reaches it, and a turn already running can pass it. Dollar ceilings are advisory on every route.
-- A request keeps 160k tokens of its allowance for its review, checks and delivery repairs; other work stops short of
-  it. Chat replies and Briefy's own side calls for a request are checked against its allowance the same way before
-  they are sent, and one that cannot fit is not sent.
+- **Spend cap**: on an API key, `hard` means Briefy makes each model call itself and checks it before sending it: every
+  byte of its input plus its output maximum must fit what the day has left, or the call is not sent and the task pauses
+  with its work kept. `advisory` means the day's limit stops new work once reported usage reaches it, and a turn already
+  running can pass it. Dollar ceilings are advisory on every route. On a plan with nothing billed, no count of tokens
+  stops anything.
 
 Headless workers keep missing cache counts marked as unknown, including when a turn is interrupted. Reports
-show those totals as partial. When the route reports cached input separately from its other input, missing
-cache counts hold new spending until complete usage is available. Known zero cache counts remain zero.
+show those totals as partial. Missing
+counts hold no work. Known zero cache counts remain zero.
 Both headless routes count the difference between cumulative per-model totals, including auxiliary query calls.
 A resumed worker seeds its first total from saved history without booking that history again; interrupted
 requests already counted are deducted from later totals. Calls outside the vendor query pipeline remain uncounted.
@@ -1164,7 +1162,7 @@ When you open a CLI yourself, more of it is yours:
   sub-agent's tokens are booked to the task but never count toward it. The handoff fits in 1,500 tokens and keeps
   the places the last leg found as `file:line — claim`, cut only after what is already in git, so the next leg
   does not read its way back to them. The turns that ask for the checkpoint count once toward the leg's and the
-  task's token limits, and a limit they cross stops the task as the leg's own would.
+  task's tokens, as the leg's own do.
 - **A silent start has a deadline.** Any activity from the worker at the start of a turn,
   including thinking, ends the startup wait; a card waiting on you holds its clock. With no activity for five
   minutes, Briefy interrupts the turn and reports the last observed startup stage, where available, without claiming a cause.
@@ -1214,10 +1212,9 @@ When you open a CLI yourself, more of it is yours:
   the waiting caller with an error. Task-less eager spec drafts and managed provider callbacks still need original
   parent propagation; direct background entries remain explicitly legacy/unattributed. They never borrow a mutable
   current turn. These remaining callers do not establish full original-parent coverage.
-- **Worker admission requires readable spend evidence.** Unreadable usage, invalid counters or unresolved source
-  identity holds new worker turns and resumes. Missing native usage or an unproven resumed-turn boundary stays
-  unknown and keeps its reserved tokens charged to the request; the next leg may use the remaining allowance.
-  A real request limit still stops new work on every dial. A reviewer refused by spend ends the review with its
+- **Worker admission requires a readable ledger.** A ledger that cannot be read holds new worker turns. Usage that
+  came back incomplete holds nothing: it stays marked unknown, and on an API key its reserved tokens stay counted in
+  the day. A reviewer refused by spend ends the review with its
   reason on the task row, without a fallback session or an endless wait; temporary route-capacity waits remain.
   Spend is checked again after a queued worker gets capacity, before acquiring its
   worker, and immediately before sending a turn. Known native input with unknown cache subdivision is counted
@@ -1228,8 +1225,8 @@ When you open a CLI yourself, more of it is yours:
   explicit single observed SDK fetch coverage with no redirect. Hidden or repeated transport attempts and missing
   usage keep a key worker's claim held; a CLI turn's claim closes on the usage it booked, or as unknown and still
   counted. For a CLI turn this is advisory admission, not a finite per-action cap, and none of it is a statement of all
-  remote billing. Key and local model calls, chat replies and Briefy's own side calls each reserve their most tokens
-  before they are sent, and one its request cannot hold is not sent; already accepted work can remain in flight.
+  remote billing. Chat replies and Briefy's own side calls on a key reserve their most tokens, which the day counts until
+  their usage is in; they are never refused for it. A key worker's call the day cannot hold is not sent.
 - **Correction limits belong to the original task.** Verifier retries, report/headline rewrites, tester disputes,
   proven startup repairs and silent-start recovery keep durable counters across resume, restart and model rotation.
   Corrections consume their existing allowance before dispatch; changing requirements does not reset the counters.
@@ -1249,17 +1246,10 @@ When you open a CLI yourself, more of it is yours:
   checkpoint/finish clears only that marker, never remote ownership, spending holds or historical counters.
   Tasks predating these records have unknown historical usage: ordinary work may continue, but automatic
   corrections cannot assume a fresh allowance. This does not implement automatic reconciliation of unknown work.
-- **A task's budget holds for its whole life.** A task's 3M weighted tokens count every run it has had:
-  a resume, a restart, a fresh session or a move to another worker carries on from what it spent, never from zero.
-  The board's inspector shows the spend as its Budget once a leg has spent: `1.2M of 3M tokens`. How many legs a
-  task runs, a failure it repeats, the words its worker uses and a session that keeps going silent (replaced each
-  time from its checkout) never stop it. When the tokens left would last
-  two more legs at the rate it spends them, or on its first turn back if it resumes that near, the worker is told to
-  save what it has on disk and end there: unless it reports done on that turn, the task stops as `handed on near its
-  task cap`. It keeps its commits, and Briefy files what is left as one fresh task whose worker plans it, which it
-  also starts. Down one chain that happens twice at most, and then planned work waits on the task. Nothing resumes a task over its budget by itself: not a stall, a restart or the queue,
-  and its row says why. Resuming **Update slug handling** (#1) with `/resume 1` names
-  the task carrying it on, or says to split the rest through the chat where there is none.
+- **Only money stops a task's work.** How many tokens or legs a task uses, a failure it repeats, the words its worker
+  uses and a session that keeps going silent (replaced each time from its checkout) never stop it. The limits are
+  dollars of billed money: per planned work and per day. The board's details show a task's tokens over every run it
+  has had, once a leg has spent: `Tokens 1.2M`.
 - **Planned work with nothing left but paused tasks waits on them.** When every task it has left is paused, or queued
   behind one that is, the planned work waits: its row and one notice name each paused task, why it is paused, and the
   `/resume`, or the open card, that lifts it. Until then it does not finish, its spending

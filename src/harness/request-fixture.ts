@@ -1,6 +1,5 @@
-// Test-only: a line typed at the front and the work filed under it, the way the front files it — what the request-budget
-// tests (`request-room`, `start-notes`, `call-room`) build their requests from, written once (R7, and jscpd is a gate),
-// and the provider their calls are put to.
+// Test-only: a line typed at the front and the work filed under it, the way the front files it — what the
+// request tests build their requests from, written once (R7, and jscpd is a gate), and the provider their calls are put to.
 import { fileUnder } from './accounting-parent.js';
 import type { Store } from '../memory/store.js';
 import type { RequestIdentity } from '../memory/invocation-usage.js';

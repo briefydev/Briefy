@@ -14,7 +14,6 @@ import { KILL } from '../core/budgets.js';
 import { ASK_AGAIN, awaitsYourWord, BY_A_RESTART, CANNOT_GO_ON, CLAIM_HELD, CORRECTION_HELD as HOLD, correctionHeld, endedAtChecks, FOR_AN_UPDATE, RETRIES_SPENT, resumeWith, settledAnswer, settledByGoal, STARTUP_UNSETTLED, WITH_GOAL } from '../core/words.js';
 import { BY_YOU } from '../tools/types.js';
 import { dayHeld } from './park.js';
-import { REQUEST_HELD } from './request-room.js';
 import { startupFailed, startupCorrectionLimit } from './silence.js';
 import { pausedOutcome, type Progress } from './legs.js';
 
@@ -93,10 +92,10 @@ export const refusalDecision = (o: Context, p: Pick<Progress, 'taskId' | 'reques
 /** How many of a task's starts and endings are read back to its last worker start; a longer tail proves nothing. */
 const ENDS_READ = 50;
 const ENDS = ['task.started', 'task.paused', 'task.failed', 'task.done'] as const;
-/** A pause that says how the run before it ended: an update's, a restart's, yours (its goal's too) or an allowance's. */
+/** A pause that says how the run before it ended: an update's, a restart's, yours (its goal's too) or the day's ceiling's. */
 const orderly = (why: string): boolean =>
   why === FOR_AN_UPDATE || why === BY_YOU || why.startsWith(BY_A_RESTART) || why.startsWith(`${WITH_GOAL} `)
-  || why.startsWith(`— ${REQUEST_HELD}`) || dayHeld({ state: 'paused', summary: `paused ${why}` });
+  || dayHeld({ state: 'paused', summary: `paused ${why}` });
 /** A run after an orderly end may take up the attempt that ended there: an original one, or a correction already charged
  *  whose words are on record, so its worker can be told them (`owedCorrection`).
  *  Every counter stays as spent, a refused report with no correction charged stays held, and so does a native owner. */

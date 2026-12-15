@@ -16,7 +16,6 @@ import { FIX_MARKER } from './integrate.js';
 import { heldForUpdate } from './job-request.js';
 import { DONE_STATES, FAILED_STATES, lineOf, TERMINAL, type Landing } from './landing.js';
 import { pausedBy } from './legs.js';
-import { requestCard } from './request-room.js';
 
 type Options = Pick<GoalsOptions, 'store' | 'bus' | 'asker' | 'reviewing' | 'running'> & {
   readonly rowOf: (goalId: string) => GoalRow | null;
@@ -27,8 +26,6 @@ type Options = Pick<GoalsOptions, 'store' | 'bus' | 'asker' | 'reviewing' | 'run
   readonly conflicts: Pick<GoalConflicts, 'finish' | 'owed'>;
   /** The fixes still open on this task's landing: a conflict one of them owns, or one its turn comes behind. */
   readonly fixes: Landing['openFixes'];
-  /** Whether a task of these rows stopped at its cap with its rest still to hand on (`goal-planning.ts handOn`). */
-  readonly capped: (rows: readonly TaskRow[]) => boolean;
 };
 
 type GoalRest = {
@@ -85,8 +82,8 @@ const routeCard = (o: Pick<Options, 'store'>, row: TaskRow): string | null => {
  *  or — where no resume carries it on — the stop that lets the goal go without it. */
 const liftOf = (o: Pick<Options, 'store' | 'asker'>, row: TaskRow): string => {
   const open = o.asker.pending();
-  const route = open.length === 0 ? null : routeCard(o, row), request = requestCard(o.store, row);
-  const card = open.find((q) => q.questionId === route || (request !== null && q.questionId.startsWith(request)));
+  const route = open.length === 0 ? null : routeCard(o, row);
+  const card = open.find((q) => q.questionId === route);
   return card === undefined ? stepLift(o.store, row, 'paused', resumeLift(row.id)) : `answer “${lineOf(card.text, CARD_CHARS)}”`;
 };
 
@@ -139,7 +136,7 @@ export const createGoalRest = (o: Options): GoalRest => {
     moving, held, resting, rested,
     restedUnasked: (goalId) => {
       const rows = o.rowsOf(goalId);
-      return !resting(goalId) || o.capped(rows) || o.conflicts.owed(rows, o.stateOf) ? Promise.resolve(false) : rested(goalId);
+      return !resting(goalId) || o.conflicts.owed(rows, o.stateOf) ? Promise.resolve(false) : rested(goalId);
     },
   };
 };

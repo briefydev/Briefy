@@ -1,96 +1,50 @@
-// A request's calls are held to its room before they are sent (`call-room.ts`, `spend-reservations.ts callFit`; the
-// plan's "Budget and context"): a raw route's call that cannot fit is never sent and its leg ends paused, and a chat
-// turn or side call its request cannot hold is refused in one sentence; what a sent call reserved holds until its usage
-// settles it, and for good when that never comes back.
+// What a call on a key holds of its day (`spend-reservations.ts callsToday`, `callFit`): a raw route's call the day cannot
+// hold is never sent and its leg ends paused, and what a sent call reserved counts until its usage settles it, and for good
+// when that never comes back. A plan bills nothing, so its calls hold nothing (2026-12-15).
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BUDGET } from '../core/budgets.js';
 import { ok } from '../core/result.js';
-import { observe, rowOf } from '../evals/kit.js';
 import { openDb } from '../memory/db.js';
 import { SDK_RETRIES } from '../providers/fetch-observation.js';
 import type { ChatRequest, Provider, StreamEvent } from '../providers/types.js';
-import { tempDir } from '../workers/fixture.js';
+import { rawSpawn, tempDir } from '../workers/fixture.js';
 import { mostOf, rawAdapter } from '../workers/raw.js';
-import { callReserveOn } from './call-room.js';
 import { freshStore } from './fixture.js';
 import { humanTokens } from './front-format.js';
 import { invocationProvider } from './invocation-stream.js';
 import { standInProvider, typedLine } from './request-fixture.js';
-import { admittedRequest, REQUEST_HELD } from './request-room.js';
-import { callsToday, reconcileReservations, reserveDayTokens, roomOfRequest } from './spend-reservations.js';
+import { callFit, callsToday, reconcileReservations, reserveDayTokens } from './spend-reservations.js';
 import { reservationIdentity } from './spend-reservation-fixture.js';
-import { allowanceRows, dayAllowance } from './spend.js';
+import { dayAllowance } from './spend.js';
 
 const USAGE = { input: 100, output: 20, cacheRead: 0, cacheWrite: 0 };
 const REQUEST: ChatRequest = { model: 'stand-in', prefix: 'You answer.', messages: [{ role: 'user', content: 'What is running?' }], tools: [], toolChoice: 'none', maxOutputTokens: 200, effort: 'low' };
 const MOST = mostOf(REQUEST, {});
-/** A provider that answers with `USAGE`, or — `lost` — ends before saying what the call used; `sent`, how often asked. */
-const answering = (lost?: 'lost') => {
-  let sent = 0;
-  const provider = standInProvider(async function* (): AsyncGenerator<StreamEvent> {
-    sent += 1;
-    if (lost === undefined) yield await Promise.resolve({ type: 'done', usage: USAGE, finish: 'stop', providerTtftMs: null } satisfies StreamEvent);
-  });
-  return { sent: () => sent, provider };
-};
+const done = (usage: typeof USAGE): StreamEvent => ({ type: 'done', usage, finish: 'stop', providerTtftMs: null });
 const consume = async (events: AsyncIterable<StreamEvent>): Promise<readonly StreamEvent[]> => { const seen: StreamEvent[] = []; for await (const one of events) seen.push(one); return seen; };
 
 type OpenStore = ReturnType<typeof freshStore>;
 type Request = ReturnType<typeof typedLine>;
-type Route = { readonly allowance?: number; readonly path?: string; readonly cost?: () => number };
-const chat = (store: OpenStore, parent: Request, provider: Provider, { allowance = BUDGET.perTaskRequestTokens, ...route }: Route = {}): Provider =>
-  invocationProvider(provider, { store, parent, dispatchId: null, taskId: null, goalId: null, workerId: 'front', path: 'stand-in', role: 'front', model: 'stand-in', reserve: callReserveOn(store, () => ({ taskRequestTokens: allowance, goalRequestTokens: allowance })), ...route });
-
-describe('a call made for a request and no leg', () => {
-  it('is not sent past its request’s room, and says so in one sentence', async () => {
-    const store = freshStore();
-    try {
-      const request = typedLine(store, 'line-1'), { sent, provider } = answering();
-      // A chat turn may not draw the delivery reserve, so an allowance no larger than it holds no turn at all.
-      const events = await consume(chat(store, request, provider, { allowance: BUDGET.deliveryReserveTokens }).stream(REQUEST));
-      expect(sent()).toBe(0);
-      const [said, ...more] = events;
-      expect([said?.type, more]).toEqual(['error', []]);
-      expect(said?.type === 'error' ? said.message : '').toMatch(/^Not sent: its request has no room left for this call, up to \d+ tokens \([^)]*kept for its review and delivery\); carrying its work on raises its allowance\.$/u);
-      expect(store.reservedCalls(request)).toEqual(ok([]));
-    } finally { store.close(); }
-  });
-
-  it('holds what it reserved until its usage settles it, and for good when none comes back', async () => {
-    const store = freshStore();
-    try {
-      const request = typedLine(store, 'line-1');
-      expect(await consume(chat(store, request, answering().provider).stream(REQUEST))).toHaveLength(1);
-      await consume(chat(store, request, answering('lost').provider).stream(REQUEST));
-      const row = { id: '', role: 'front', retries: 0, usd: null, booked: 0, cut: false, path: 'stand-in', workerId: 'front', model: 'stand-in' };
-      const calls = store.reservedCalls(request);
-      // Each call's id is its own; everything else it keeps is said here.
-      expect(calls.ok ? calls.value.map((call) => ({ ...call, id: '' })) : calls.error).toEqual([{ ...row, reserved: MOST, usage: USAGE, usageState: 'complete' }, { ...row, reserved: MOST, usage: null, usageState: 'incomplete' }]);
-      // The settled call counts what it spent, the lost one what it reserved, and the reserve is kept beside them.
-      const left = roomOfRequest(store, { request, draws: false }, { open: [], lost: [] }).room;
-      expect(left).toBe(BUDGET.perTaskRequestTokens - USAGE.input - MOST - BUDGET.deliveryReserveTokens);
-    } finally { store.close(); }
-  });
-});
+type Route = { readonly path?: string; readonly cost?: () => number };
+const chat = (store: OpenStore, parent: Request, provider: Provider, route: Route = {}): Provider =>
+  invocationProvider(provider, { store, parent, dispatchId: null, taskId: null, goalId: null, workerId: 'front', path: 'stand-in', role: 'front', model: 'stand-in', reserve: (_start, most) => most, ...route });
 
 describe('a call that can no longer report all it spent', () => {
   const DAY = 86_400_000, TRIES = 1 + SDK_RETRIES, USD = 30;
   const ON_KEY = 'openai-api:gpt-5-nano', A_PLAN = 'codex-native-thread:cli', UNCOVERED = 'SDK transport retried or redirected; aggregate usage is unknown';
   const retry = (attempt: number | null): StreamEvent => ({ type: 'retry', attempt, of: 5, inMs: 0, reason: 'network' });
   const saying = (events: readonly StreamEvent[]): Provider => standInProvider(async function* (): AsyncGenerator<StreamEvent> { await Promise.resolve(); yield* events; });
-  const done = (usage: typeof USAGE): StreamEvent => ({ type: 'done', usage, finish: 'stop', providerTtftMs: null });
   /** A key transport's terminal count, its SDK having sent the request again. */
   const sentAgain = (retries: number, usage: typeof USAGE): StreamEvent => ({ ...done(usage), usageObservation: { usage, completeness: 'complete', terminal: true, incompleteReason: UNCOVERED, retries } });
   const HELPERS_CUT: StreamEvent = { type: 'alive', usageObservation: { usage: USAGE, completeness: 'partial', incompleteReason: 'its helpers were cut off' } };
   const SAID: StreamEvent = { type: 'delta', text: 'so ' };
-  const heldWhy = (store: OpenStore): string => { const read = allowanceRows(store, {}); return read.ok ? '' : read.error.message; };
   const onLine = async (check: (store: OpenStore, request: Request) => Promise<void> | void): Promise<void> => {
     const store = freshStore();
     try { await check(store, typedLine(store, 'line-1')); } finally { store.close(); }
   };
-  /** What the request's line counts against it: what it spent and what its calls hold. */
-  const room = (store: OpenStore, request: Request): number => BUDGET.perTaskRequestTokens - BUDGET.deliveryReserveTokens - roomOfRequest(store, { request, draws: false }, { open: [], lost: [] }).room;
+  /** The tokens the day a call began in counts for it. */
+  const tokens = (store: OpenStore): number => callsToday(store, Date.now()).tokens;
   /** A daemon's start over this store, and what it wrote in its log. */
   const boot = (store: OpenStore): readonly string[] => { const said: string[] = []; reconcileReservations(store, (line) => { said.push(line); }); return said; };
   /** The log line for a chat answer cut off with `held` tokens held for it. */
@@ -114,24 +68,20 @@ describe('a call that can no longer report all it spent', () => {
     expect(store.beginInvocation({ id: 'lost', parent: request, dispatchId: null, taskId: null, goalId: null, workerId: 'front', path: `openai-api:${o.model}`, role: 'front', model: o.model, requestHash: 'request' }, () => o.tokens).ok).toBe(true);
   };
 
-  it('closes a call the daemon died on at the next start: it holds no other work, its reservation counted once', async () => {
-    const { after, request } = await diedOn(['stand-in', A_PLAN]);
+  it('closes a call the daemon died on at the next start: it holds no other work, and is said once', async () => {
+    const { after } = await diedOn(['stand-in', A_PLAN]);
     try {
-      // Until a start closes them they hold every task, as they always did.
-      // Counted, never named by their ids: the reason is read by a person.
-      expect(heldWhy(after)).toContain('usage is incomplete: 2 model calls did not report their usage');
       expect(boot(after)).toEqual([cutWords(MOST), cutWords(MOST)]);
-      expect([heldWhy(after), room(after, request)]).toEqual(['', 2 * MOST]);
       // A second start books nothing again and says nothing again.
-      expect([boot(after), heldWhy(after), room(after, request)]).toEqual([[], '', 2 * MOST]);
+      expect(boot(after)).toEqual([]);
       // Neither bills a key: no day's line holds anything for them.
       expect([callsToday(after, Date.now()), dayLine(after)]).toEqual([{ tokens: 0, usd: 0 }, ok('')]);
     } finally { after.close(); }
   });
 
-  it('holds a key’s call the daemon died on once for every try its connection may have made unseen, in its day too', async () => {
-    const died = await diedOn([ON_KEY], { cost: () => USD }), counted = () => [heldWhy(died.after), room(died.after, died.request), callsToday(died.after, Date.now())];
-    const held = ['', TRIES * MOST, { tokens: TRIES * MOST, usd: TRIES * USD }];
+  it('holds a key’s call the daemon died on once for every try its connection may have made unseen, in its day', async () => {
+    const died = await diedOn([ON_KEY], { cost: () => USD }), counted = () => callsToday(died.after, Date.now());
+    const held = { tokens: TRIES * MOST, usd: TRIES * USD };
     try {
       expect([boot(died.after), counted()]).toEqual([[cutWords(TRIES * MOST, FOR_ITS_TRIES)], held]);
       expect(dayLine(died.after)).toEqual(ok('$90.00 spent today, $90.00 of it held for calls that never said what they spent, of a $50 daily ceiling'));
@@ -140,9 +90,9 @@ describe('a call that can no longer report all it spent', () => {
   });
 
   it('closes without a word a call whose usage was whole before the daemon died: nothing more is held for it', async () => {
-    const whole = await diedOn([A_PLAN], { heard: [done(USAGE)] });
+    const whole = await diedOn([ON_KEY], { heard: [done(USAGE)] });
     try {
-      expect([boot(whole.after), heldWhy(whole.after), room(whole.after, whole.request)]).toEqual([[], '', USAGE.input]);
+      expect([boot(whole.after), tokens(whole.after)]).toEqual([[], 0]);
       expect(whole.after.reservedCalls(whole.request)).toMatchObject({ ok: true, value: [{ usageState: 'complete', cut: false }] });
     } finally { whole.after.close(); }
   });
@@ -158,14 +108,14 @@ describe('a call that can no longer report all it spent', () => {
     } finally { older.close(); }
   });
 
-  it('charges a call cut off more than a day before the start to no later day, and to its request for good', async () => {
-    const { after, request, path } = await diedOn([ON_KEY], { cost: () => USD });
+  it('charges a call cut off more than a day before the start to no later day', async () => {
+    const { after, path } = await diedOn([ON_KEY], { cost: () => USD });
     try {
       const db = openDb(path);
       db.prepare('UPDATE invocations SET at = at - ?').run(2 * DAY);
       db.close();
       expect(boot(after)).toHaveLength(1);
-      expect([heldWhy(after), room(after, request), callsToday(after, Date.now())]).toEqual(['', TRIES * MOST, { tokens: 0, usd: 0 }]);
+      expect(callsToday(after, Date.now())).toEqual({ tokens: 0, usd: 0 });
     } finally { after.close(); }
   });
 
@@ -174,31 +124,19 @@ describe('a call that can no longer report all it spent', () => {
     expect(await running[Symbol.asyncIterator]().next()).toMatchObject({ value: SAID });
     expect([boot(store), callsToday(store, Date.now())]).toEqual([[], { tokens: 0, usd: 0 }]);
     await consume(running);
-    expect([heldWhy(store), room(store, request)]).toEqual(['', USAGE.input]);
+    expect(tokens(store)).toBe(0);
     expect(store.reservedCalls(request)).toMatchObject({ ok: true, value: [{ usageState: 'complete', cut: false }] });
   }));
 
-  it('counts the tries a call said before the daemon died on it, and keeps holding one whose retry nobody numbered', async () => {
+  it('counts the tries a call said before the daemon died on it', async () => {
     const numbered = await diedOn([A_PLAN], { heard: [retry(1)] });
-    try {
-      boot(numbered.after);
-      expect([heldWhy(numbered.after), room(numbered.after, numbered.request)]).toEqual(['', 2 * MOST]);
-    } finally { numbered.after.close(); }
-    const unnumbered = await diedOn([A_PLAN], { heard: [retry(null)] });
-    try {
-      expect(boot(unnumbered.after)).toHaveLength(1);
-      expect(heldWhy(unnumbered.after)).toContain('provider retry has no proven aggregate usage coverage');
-    } finally { unnumbered.after.close(); }
+    try { expect(boot(numbered.after)).toEqual([cutWords(2 * MOST, ', for the 2 tries it may have made')]); } finally { numbered.after.close(); }
   });
 
-  it.each([{ on: A_PLAN, tries: 2, input: 100 }, { on: A_PLAN, tries: 1, input: 5_000 }, { on: ON_KEY, tries: 1, input: 100 }, { on: ON_KEY, tries: 2, input: 5_000 }])('holds an ended call’s reservation once more for each of $tries counted retries on $on, beside the $input it used', ({ on, tries, input }) => onLine(async (store, request) => {
-    const usage = { ...USAGE, input, output: 0 }, key = on === ON_KEY;
-    const heard = key ? [sentAgain(tries, usage)] : [...Array.from({ length: tries }, (_, at) => retry(at + 1)), done(usage)];
-    await consume(chat(store, request, saying(heard), { path: on, cost: () => 1 }).stream(REQUEST));
-    expect(allowanceRows(store, {})).toMatchObject({ ok: true, value: [{ input }] });
-    expect(room(store, request)).toBe(Math.max(MOST, input) + tries * MOST);
+  it.each([{ tries: 1, input: 100 }, { tries: 2, input: 5_000 }])('holds an ended call’s reservation once more for each of $tries counted retries on a key, beside its own usage of $input', ({ tries, input }) => onLine(async (store, request) => {
+    await consume(chat(store, request, saying([sentAgain(tries, { ...USAGE, input, output: 0 })]), { path: ON_KEY, cost: () => 1 }).stream(REQUEST));
     // Its day holds what its booked usage left of the reservation, and the reservation again for each try before it.
-    expect(callsToday(store, Date.now())).toEqual(key ? { tokens: Math.max(0, MOST - input) + tries * MOST, usd: tries } : { tokens: 0, usd: 0 });
+    expect(callsToday(store, Date.now())).toEqual({ tokens: Math.max(0, MOST - input) + tries * MOST, usd: tries });
   }));
 
   const REDIRECTED: StreamEvent = { ...done(USAGE), usageObservation: { usage: USAGE, completeness: 'complete', terminal: true, incompleteReason: UNCOVERED } };
@@ -207,19 +145,20 @@ describe('a call that can no longer report all it spent', () => {
     { why: 'a problem beside the retry', route: ON_KEY, events: [sentAgain(1, USAGE), HELPERS_CUT] },
     { why: 'a transport that counted no try', route: ON_KEY, events: [REDIRECTED] },
     { why: 'two counts that disagree', route: A_PLAN, events: [done(USAGE), done({ ...USAGE, output: 8 })] },
-  ])('still holds admission for an ended call as before: $why', ({ route, events }) => onLine(async (store, request) => {
+  ])('holds no other work for an ended call that never said all it used: $why', ({ route, events }) => onLine(async (store, request) => {
     await consume(chat(store, request, saying(events), { path: route }).stream(REQUEST));
-    expect(heldWhy(store)).toContain('usage is incomplete');
+    expect([dayLine(store), dayLine(store, 0, [route])]).toEqual([ok(''), ok('')]);
   }));
 
   it('holds a call whose count never reached its end at its reservation, not at that count', () => onLine(async (store, request) => {
-    await consume(chat(store, request, saying([{ type: 'alive', usageObservation: { usage: USAGE, completeness: 'complete' } }])).stream(REQUEST));
-    expect([heldWhy(store), room(store, request)]).toEqual(['', MOST]);
+    await consume(chat(store, request, saying([{ type: 'alive', usageObservation: { usage: USAGE, completeness: 'complete' } }]), { path: ON_KEY }).stream(REQUEST));
+    // The 100 it did report are booked, and the rest of its reservation is held beside them.
+    expect(tokens(store)).toBe(MOST - USAGE.input);
   }));
 
   it('reserves the output cap its path really sends, not the one it was asked for', () => onLine(async (store, request) => {
-    await consume(chat(store, request, { ...saying([]), outputCap: () => 64_000 }).stream(REQUEST));
-    expect(room(store, request)).toBe(MOST - REQUEST.maxOutputTokens + 64_000);
+    await consume(chat(store, request, { ...saying([]), outputCap: () => 64_000 }, { path: ON_KEY }).stream(REQUEST));
+    expect(tokens(store)).toBe(MOST - REQUEST.maxOutputTokens + 64_000);
   }));
 
   it('holds its dollars in the day it began, on a key alone', () => onLine(async (store, request) => {
@@ -239,7 +178,7 @@ describe('a call that can no longer report all it spent', () => {
     expect(dayLine(store)).toEqual(ok(''));
     expect(store.endInvocation('lost', { outcome: 'cancelled' }).ok).toBe(true);
     const ask = reservationIdentity(store, '1');
-    expect(reserveDayTokens(store, ask, BUDGET.perDayUsd, Date.now())).toMatchObject({ ok: true, value: { id: null, by: 'day' } });
+    expect(reserveDayTokens(store, ask, BUDGET.perDayUsd, Date.now())).toMatchObject({ ok: true, value: { id: null } });
     expect([dayLine(store), dayLine(store, 2 * DAY)]).toEqual([ok('8001k tokens on a key today, of a 8000k daily ceiling'), ok('')]);
   }));
 
@@ -253,18 +192,25 @@ describe('a call that can no longer report all it spent', () => {
 });
 
 describe('a call of a raw route’s leg', () => {
-  it('is not sent where its request cannot hold its most tokens, and its leg ends paused', async () => {
-    const { sent, provider } = answering();
-    const { b } = await observe(rawAdapter({ id: 'raw-ollama', model: 'stand-in', window: 100_000, quota: 'plan', open: () => provider }));
+  it('is sent where its day can hold its most tokens, and not where it cannot', () => {
+    const store = freshStore(), now = Date.now(), at = { dayUsd: BUDGET.perDayUsd, now };
     try {
-      // Room for the leg's claim, a thousand tokens past the reserve, and none for a call of the brief's size.
-      b.store.ensureTask('1', 'do a thing', 'implement');
-      const allowance = BUDGET.deliveryReserveTokens + 1_000;
-      expect(admittedRequest(b.store, '1', { taskRequestTokens: allowance, goalRequestTokens: allowance }).ok).toBe(true);
-      const outcome = await b.runner?.run('1', 'do a thing', 'implement');
-      expect(sent()).toBe(0);
-      expect(outcome?.ok === false ? outcome.error : '').toMatch(new RegExp(`^paused — ${REQUEST_HELD}: .*kept for its review and delivery; its work is kept; /resume to continue$`, 'u'));
-      expect(rowOf(b, '1')?.state).toBe('paused');
-    } finally { await b.stop(); }
+      const ask = reservationIdentity(store, '1');
+      // Room for the leg's claim, the day's last thousand tokens.
+      expect(store.addUsage({ taskId: null, workerId: 'raw-openai-9', path: 'worker', role: '', input: BUDGET.perDayTokens - 1_000, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0 }).ok).toBe(true);
+      expect(reserveDayTokens(store, ask, BUDGET.perDayUsd, now)).toMatchObject({ ok: true, value: { held: '' } });
+      expect(callFit(store, ask, 900, at)).toMatchObject({ ok: true, value: { held: '' } });
+      const over = callFit(store, ask, 1_100, at);
+      expect(over.ok && over.value.held).toContain('nothing of the day\'s token limit on a key is left');
+    } finally { store.close(); }
+  });
+
+  it('never reaches the provider once refused, and the turn ends in the words it was held in', async () => {
+    let sent = 0;
+    const provider = standInProvider(async function* (): AsyncGenerator<StreamEvent> { sent += 1; yield await Promise.resolve(done(USAGE)); });
+    const worker = rawAdapter({ id: 'raw-openai', model: 'stand-in', window: 100_000, quota: 'api', open: () => provider }).spawn(rawSpawn({ cwd: await tempDir(), onPermission: () => Promise.resolve('deny') }));
+    const heard = [];
+    for await (const event of worker.send('do a thing', undefined, undefined, { callRoom: () => 'the day is spent' })) heard.push(event);
+    expect([sent, heard.at(-1)]).toMatchObject([0, { type: 'error', message: 'the day is spent' }]);
   });
 });

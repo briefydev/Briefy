@@ -71,7 +71,7 @@ export const boardRow = z.object({
   plan: rowPlan.optional(),
   /** The successful merge's time, independent of later row writes; absent where an older daemon never kept it. */
   mergedAt: z.number().nonnegative().optional(),
-  /** The weighted tokens the task has spent over all its runs, as its watch counts them against `KILL.maxTaskTokens`
+  /** The weighted tokens the task has spent over all its runs, as its watch counts them
    *  (`watch.ts Before.kept`): absent before its first leg spends, and from an older daemon — unknown, never a zero. */
   tokensSpent: count.optional(),
   /** What holds it while it waits and what lifts it (E4, `harness/row-wait.ts`): absent while it is not waiting, and from an older daemon. */

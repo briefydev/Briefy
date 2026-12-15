@@ -24,7 +24,6 @@ import { clip } from './landing.js';
 import { blockingOf, mustFixLine } from './severity.js';
 import { STARTUP_HOLD } from './silence.js';
 import { onRow } from './stuck.js';
-import { CAP_HANDOFF } from './watch.js';
 import { NOT_PUBLISHED, PUBLISHED_AS_ASKED } from './pr-asked.js';
 
 const SUMMARY_CHARS = 200;
@@ -82,8 +81,7 @@ const doneLine = (e: Of<'task.done'>, gates: Gates, goalOf: GoalOf): string | nu
 };
 
 /** A stop you made is said as yours (task row 113: "failed — killed by you" woke the model, which told the owner a stopped
- *  agent had "nothing built" over 287 lines it wrote). No resume is offered to a task handed on near its cap (its rest is
- *  a fresh task, `spend.ts overBudget`), nor one the door refuses (fourth walk, 2026-11-29): the step the door names. */
+ *  agent had "nothing built" over 287 lines it wrote). No resume is offered to a task the door refuses (fourth walk, 2026-11-29): the step the door names. */
 const failedLine = (e: Of<'task.failed'>, liftOf: LiftOf): string | null => {
   const by = stoppedBy(e.message);
   if (by !== null) return e.message.startsWith(STOPPED_BY_BRIEFY) ? null : `task #${e.taskId} stopped ${head(by)}`;
@@ -92,7 +90,7 @@ const failedLine = (e: Of<'task.failed'>, liftOf: LiftOf): string | null => {
   return `task #${e.taskId} failed — ${wholeWhy(`${hold}${message}`, e.taskId)}${nextAfter(e, liftOf)}`;
 };
 const nextAfter = (e: Of<'task.failed'>, liftOf: LiftOf): string => {
-  if (e.message.startsWith('killed') || e.message.startsWith(CAP_HANDOFF)) return '';
+  if (e.message.startsWith('killed')) return '';
   const lift = liftOf(e.taskId);
   return lift === null ? ` · /resume ${e.taskId} tries again from its checkpoint` : ` · ${lift}`;
 };

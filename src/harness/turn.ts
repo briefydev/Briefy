@@ -281,8 +281,7 @@ const soFar = (ran: readonly string[], open: readonly string[], started: number,
 };
 
 /** A round the turn ends on: one with no calls, or a managed path's, whose vendor ran its own loop. No count of rounds
- *  ends a turn, as none ends a plain agent's: each call is held to its request's allowance before it is sent
- *  (`call-room.ts`), and that money limit is what stops a turn that would run on. */
+ *  ends a turn, as none ends a plain agent's. */
 const endsOn = (t: TurnOptions, r: Round): boolean => r.calls.length === 0 || t.provider.toolMode !== 'dispatch';
 
 /** How the turn's rounds ended: every call it ran, on any path (`ranOf`). */

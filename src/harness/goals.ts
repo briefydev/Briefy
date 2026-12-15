@@ -35,7 +35,7 @@ import { outOfCrew } from './crew.js';
 import { afterRow, STARTING_ROW, taskOutcome } from '../core/words.js';
 import { pausedByOwner, pausedByParks } from './park.js';
 import { backToGoal, goalShut, goalStarts, says, startsWithout, withPredecessors } from './goal-waits.js';
-import { planParentGoal, createGoalPlanning, discardGoalPlan, filePlanTasks } from './goal-planning.js';
+import { planParentGoal, discardGoalPlan, filePlanTasks } from './goal-planning.js';
 import { goalInputs, planWithInputs } from './goal-external-files.js';
 import type { WorkerAnswer } from './worker-answer.js';
 
@@ -168,7 +168,7 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
   // until a `/resume`, and `waitedOn` waits on it (S115).
   const settled = (goalId: string): boolean => rowsOf(goalId).every((r) => (TERMINAL.has(stateOf(r)) || heldToday(r, stateOf)) && o.reviewing?.(r.id) !== true);
   /** Nothing of it moves by itself, and it is not settled: it waits on what is paused (`goal-rest.ts`), judged by nobody. */
-  const rest = createGoalRest({ ...o, rowOf: goalRow, rowsOf, stateOf, started, conflicts, fixes: landing.openFixes, capped: (rows) => planning.capped(rows) });
+  const rest = createGoalRest({ ...o, rowOf: goalRow, rowsOf, stateOf, started, conflicts, fixes: landing.openFixes });
 
   /** **No branch check on work that has not landed** (2026-10-29, g217): a task's fix sat off the branch behind its
    *  review, and the goal ran its branch's tests five times in an hour on old code. Work not integrated fails the goal
@@ -236,8 +236,6 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
     // The ceiling's card is a question, and the goal ran on while it was up: two parks in that time paused it, and a
     // yes to spending is not a yes past them (R20 pass 7 review), nor past a drop (`goalShut`).
     if (halted(goalId)) return;
-    // A task stopped at its cap is carried on by one task filed for its rest, never resumed (`handOn`).
-    if (await planning.handOn(goalRow(goalId))) { advance(goalId); return; }
     const goal = await folder(goalId), landed = await landing.integratedIds(goalId, goal);
     const ready: Ready = { rows: rowsOf(goalId), from: goal?.branch ?? null, landed };
     // A review, and the fix a review asks for, are started by the review loop that filed them (A3). A task that
@@ -312,7 +310,6 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
     const approved = await card(g.id, g.line, plan, note); if (approved !== null) await approve(g.id, approved);
   };
   const preparing = pendingPlans();
-  const planning = createGoalPlanning({ ...o, rowOf: goalRow, rowsOf, stateOf, advance });
 
   /** After a restart nothing else would ever land, report or answer these: a running goal is chased on, and a card
    *  that was still up goes back up with the plan it showed. Terminal goals are left exactly as they are (R20 review). */
@@ -378,7 +375,7 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
   const onSettled = (taskId: string, settled: 'done' | 'failed'): void => {
     outcome.set(taskId, settled);
     const goalId = goalOf(taskId);
-    if (goalId === null) { if (settled === 'failed') void preparing.track(shutdown.run(async () => { await planning.handOn(null, taskId); })); return; }
+    if (goalId === null) return;
     if (settled === 'done') { unblock({ store: o.store, rows: rowsOf(goalId), stateOf, goal: goalRow(goalId), forget: [started, outcome] }, taskId); landedOn.add(goalId); }
     resumeWaiting(goalId, taskId); advance(goalId);
   };
@@ -418,7 +415,7 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
 
   return { owns: (id) => !stopped && (preparing.has(id) || chains.has(id)),
     kill, pause: owner.pause, unpause: (id) => { const g = goalRow(id); if (g?.state === 'awaiting' && g.summary.startsWith(ADVANCE_FAILED)) { const saved = o.store.updateGoal(id, { state: 'running', fromStates: ['awaiting'], summary: '' }); if (!rowSaved(o.bus, id, saved)) return err(saved.error.message); o.bus.emit({ type: 'goal.resumed', goalId: id }); advance(id); return ok(`${g.line} carries on`); }
-      return g !== null && pausedByOwner(g) ? owner.unpause(id) : retryInitialPlan(o, g, preparing, (row) => shutdown.run(() => run(row))) ?? planning.resume(id) ?? owner.unpause(id); }, relaunch: (taskId) => backToGoal({ store: o.store, bus: o.bus }, taskId, (goalId) => { started.delete(taskId); advance(goalId); }),
+      return g !== null && pausedByOwner(g) ? owner.unpause(id) : retryInitialPlan(o, g, preparing, (row) => shutdown.run(() => run(row))) ?? owner.unpause(id); }, relaunch: (taskId) => backToGoal({ store: o.store, bus: o.bus }, taskId, (goalId) => { started.delete(taskId); advance(goalId); }),
     join: joined,
     recheck: (goalId) => recheckGoal({ row: goalRow(goalId), reopen: () => reopen(goalId), advance: () => { checkOnly.add(goalId); advance(goalId); } }, goalId),
     reviewed: (taskId) => { if (stopped) return; const goalId = goalOf(taskId); if (goalId !== null) advance(goalId); },

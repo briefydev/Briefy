@@ -15,9 +15,9 @@ export type InvocationRecord = InvocationStart & { readonly usageState: 'pending
  *  `booked`, the dollars its ledger row holds. `cut`: a start closed it, and it had not reached its end (`abandonInvocations`). */
 export type ReservedCall = Pick<InvocationStart, 'id' | 'role' | 'path' | 'workerId' | 'model'> & { readonly reserved: number; readonly usage: Usage | null; readonly usageState: InvocationRecord['usageState']; readonly retries: number; readonly usd: number | null; readonly booked: number; readonly cut: boolean };
 export type InvocationStore = {
-  /** `reserve`: asked in the same transaction, before the call is written — the tokens its request holds for it, or the
-   *  refusal, which writes nothing and is the error (`harness/call-room.ts`). `usd`: the dollars those tokens may cost. */
-  readonly beginInvocation: (start: InvocationStart, reserve?: () => number | string, usd?: number | null) => Result<{ readonly inserted: boolean; readonly invocation: InvocationRecord }, Error>;
+  /** `reserve`: asked in the same transaction, before the call is written — the tokens its day holds for
+   *  it (`harness/spend-reservations.ts callsToday`). `usd`: the dollars those tokens may cost. */
+  readonly beginInvocation: (start: InvocationStart, reserve?: () => number, usd?: number | null) => Result<{ readonly inserted: boolean; readonly invocation: InvocationRecord }, Error>;
   /** The calls a request reserved for, settled or not (`harness/spend-reservations.ts` counts what each still holds). */
   readonly reservedCalls: (request: RequestIdentity) => Result<readonly ReservedCall[], Error>;
   /** Every reserved call begun since, less those this process still runs: what a day holds for a missing report. */
@@ -176,9 +176,7 @@ export const invocationStore = (db: Db, keep: <T>(work: () => T) => Result<T, Er
         requireDispatch(db, start);
         const root = parent.get(start.parent.repo, start.parent.ref);
         if (root?.['at'] !== start.parent.at) throw new Error('invocation parent request is missing or replaced');
-        // A refusal is its request's answer, not the store failing: nothing is written, and it is said as it is.
         const tokens = reserve?.() ?? null;
-        if (typeof tokens === 'string') return tokens;
         const encoded = JSON.stringify(start);
         const inserted = Number(insert.run(start.id, start.parent.repo, start.parent.ref, start.parent.at, start.dispatchId, start.taskId, start.workerId, Date.now(), encoded, tokens === null ? null : Math.max(1, Math.ceil(tokens)), tokens === null ? null : usd ?? null).changes) === 1;
         const held = read(start.id);
@@ -186,7 +184,6 @@ export const invocationStore = (db: Db, keep: <T>(work: () => T) => Result<T, Er
         return { inserted, invocation: held };
       });
       if (!begun.ok) return begun;
-      if (typeof begun.value === 'string') return err(new Error(begun.value));
       if (begun.value.inserted) live.add(begun.value.invocation.id);
       return ok(begun.value);
     },

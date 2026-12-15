@@ -75,8 +75,8 @@ const BY_OWNER = 'paused by you';
  *  own opener, so nothing but that word reads as lifting it. */
 export const ownerPaused = (goalId: string): string => `${BY_OWNER} — /resume ${goalId} to carry on`;
 
-/** What a goal's row said when the goal token pause (2026-10-29) stopped it. That pause is retired — a goal's tokens
- *  are its request's allowance (`request-room.ts`, 2026-11-16) — but a goal it paused before then still waits on the
+/** What a goal's row said when the goal token pause (2026-10-29) stopped it. That pause is retired,
+ *  but a goal it paused before then still waits on the
  *  owner's own word, and `/resume gN` still lifts it. */
 const AT_TOKENS = 'paused at its token pause: ';
 

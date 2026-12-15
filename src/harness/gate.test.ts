@@ -8,7 +8,6 @@ import { bootHarness, filedTask, freshStore, gateOverLedger, NO_QUOTA, recording
 import type { AssignTask } from './assign.js';
 import { createGate, type DoorLook, type Gate, type GateOptions } from './gate.js';
 import { createFleet } from './limits.js';
-import { DEFAULT_LIMITS } from '../core/limits.js';
 import { err, ok } from '../core/result.js';
 import { queuedPaused, leg } from './legs.js';
 import { legProgress } from './task-fixture.js';
@@ -17,20 +16,13 @@ import { unjailed } from '../workers/jail.js';
 import { NO_CONTROLS, type WorkerEvent, type SendOptions } from '../workers/adapter.js';
 import type { Leased } from '../workers/pool.js';
 import { ownerPaused } from './park.js';
-import { admittedRequest, REQUEST_HELD } from './request-room.js';
-import { BUDGET, KILL } from '../core/budgets.js';
-import type { SpendDispatch } from './spend.js';
 import { admission, memoryBudget } from '../core/pressure.js';
-import { taskIn, type SpendIdentity } from '../memory/store.js';
+import { taskIn } from '../memory/store.js';
 import { boardRowOf } from './board-list.js';
 import { reservationIdentity, closedProducer } from './spend-reservation-fixture.js';
 import { withTaskOwner } from '../memory/task-owner.js';
 import { fakeDone } from './completion-fixture.js';
 import { requestTaskStop, resumeTaskRow } from './task-stop.js';
-import { nativeObservation } from '../workers/native-usage-fixture.js';
-import { NATIVE_USAGE_UNREPORTED } from '../core/native-usage.js';
-import { requestSpend } from './request-spend.js';
-import { requestRoomNow } from './spend-reservations.js';
 import { keepAwake } from './awake.js';
 
 const REPO = '/a';
@@ -57,14 +49,6 @@ const leasedOne = (worker: Pick<Leased['worker'], 'id' | 'capability' | 'send'>)
   jail: unjailed(), worktree: { repo: '/r', path: '/r', branch: 'feat/work', base: '' },
   worker: { close: () => Promise.resolve(), interrupt: () => Promise.resolve(), ...worker },
 });
-const nativeDispatch = (store: OneSlot['store'], taskId: string, dispatchId: string) => ({
-  ...reservationIdentity(store, taskId), workerId: `codex-native-${dispatchId}`, dispatchId, adapter: 'codex-native', billed: false, proof: 'ledger' as const,
-});
-const nativeReview = (store: OneSlot['store'], taskId: string, dispatchId: string) => {
-  store.ensureTask(taskId, 'review the change', 'review');
-  store.updateTask(taskId, { reviewOf: '1' });
-  return nativeDispatch(store, taskId, dispatchId);
-};
 
 type OneSlot = { readonly gate: Gate; readonly slots: ReturnType<typeof createSemaphore>; readonly store: ReturnType<typeof freshStore>; readonly seen: ReturnType<typeof recording>; readonly said: (id: string) => readonly string[] };
 
@@ -123,10 +107,9 @@ describe('a freed slot, by rank', () => {
     } finally { h.store.close(); }
   });
 
-  it.each(['ledger', 'native issues'] as const)('holds admission when the %s reader fails', (read) => {
+  it('holds admission when the ledger reader fails', () => {
     const h = oneSlot();
-    const spy = read === 'ledger' ? vi.spyOn(h.store, 'usage') : vi.spyOn(h.store, 'nativeUsageIssues');
-    spy.mockReturnValue(err(new Error('usage storage unavailable')));
+    const spy = vi.spyOn(h.store, 'usage').mockReturnValue(err(new Error('usage storage unavailable')));
     try {
       expect(h.gate.overToday(asked('1'))).toContain('spend allowance unavailable: usage storage unavailable');
       expect(h.slots.state().taken).toBe(0);
@@ -134,15 +117,15 @@ describe('a freed slot, by rank', () => {
     } finally { spy.mockRestore(); h.store.close(); }
   });
 
-  it('reserves the day’s key tokens per dispatch, and one leg’s slice of its request for work on plans alone', () => {
+  it('reserves the day’s key tokens per dispatch, and nothing for work on plans alone', () => {
     const keyed = oneSlot({ rank: () => [{ adapter: 'raw-openai', model: null, billed: true }] }), plan = oneSlot({ rank: () => [{ adapter: 'codex', model: null }] });
     const open = (h: OneSlot): readonly string[] => { const rows = h.store.spendReservations(); if (!rows.ok) throw rows.error; return rows.value.map((r) => r.taskId); };
     try {
-      keyed.store.addUsage({ taskId: null, workerId: 'raw-openai-1', path: 'worker', role: '', input: 7_000_000, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0 });
+      keyed.store.addUsage({ taskId: null, workerId: 'raw-openai-1', path: 'worker', role: '', input: 7_800_000, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0 });
       const first = { ...reservationIdentity(keyed.store, '1'), adapter: 'raw-openai', billed: true };
       const second = { ...reservationIdentity(keyed.store, '2'), adapter: 'raw-openai', billed: true };
       expect(keyed.gate.reserveToday(asked('1'), first.workerId, first)).toBe('');
-      expect(keyed.gate.reserveToday(asked('2'), second.workerId, second)).toContain('1000000 reserved');
+      expect(keyed.gate.reserveToday(asked('2'), second.workerId, second)).toContain('200000 reserved');
       expect(open(keyed)).toEqual(['1']);
       keyed.gate.settleSpend('1', first);
       expect(open(keyed)).toEqual(['1']);
@@ -154,82 +137,11 @@ describe('a freed slot, by rank', () => {
       expect(open(keyed)).toEqual([]);
       expect(keyed.gate.reserveToday(asked('2'), second.workerId, second)).toBe('');
       expect(open(keyed)).toEqual(['2']);
-      // A plan's work meets no day's token line (S115), but every route is charged to its request (decision 18).
+      // A plan bills nothing, so its work is never held and claims nothing (S115; 2026-12-15).
       const planned = { ...reservationIdentity(plan.store, '1'), adapter: 'codex', billed: false, proof: 'ledger' as const };
       expect(plan.gate.reserveToday(asked('1'), 'codex-1', planned)).toBe('');
-      expect(open(plan)).toEqual(['1']);
+      expect(open(plan)).toEqual([]);
     } finally { keyed.store.close(); plan.store.close(); }
-  });
-
-  it.each(['missing', 'resumed'] as const)('starts one review after %s native counts, retains unknown claims, and still stops at the request limit', (gap) => {
-    const h = oneSlot({ rank: () => [{ adapter: 'codex-native', model: null }] });
-    const first = nativeDispatch(h.store, '1', 'first'), second = nativeDispatch(h.store, '1', 'second');
-    const book = (dispatch: typeof first, observation: ReturnType<typeof nativeObservation>): void => {
-      expect(h.store.recordNativeUsage({ dispatchId: dispatch.dispatchId, observation, attribution: { taskId: dispatch.taskId, workerId: dispatch.workerId, path: 'worker', role: 'builder' } }).ok).toBe(true);
-    };
-    try {
-      expect(h.gate.reserveToday(asked('1'), first.workerId, first)).toBe('');
-      book(first, nativeObservation(100, gap === 'missing' ? { total: null, last: null, reason: NATIVE_USAGE_UNREPORTED } : {}));
-      h.gate.settleSpend('1', first);
-      expect(h.gate.reserveToday(asked('1'), second.workerId, second)).toBe('');
-      book(second, nativeObservation(300, { turnId: 'turn-2', before: null, fresh: false, ...(gap === 'missing' ? { total: null, last: null, reason: NATIVE_USAGE_UNREPORTED } : {}) }));
-      if (gap === 'missing') book(second, nativeObservation(300, { turnId: 'turn-3', before: null, fresh: false }));
-      h.gate.settleSpend('1', second); h.gate.settleSpend('1', second);
-      const unknown = h.store.unknownReservations();
-      expect(unknown.ok && unknown.value.map((r) => [r.tokens, r.unknown])).toEqual(Array.from({ length: gap === 'missing' ? 2 : 1 }, () => [250_000, true]));
-      expect(h.store.spendReservations()).toEqual(ok([]));
-      const review = nativeReview(h.store, '2', 'review');
-      const task = { taskId: '2', mode: 'review' as const };
-      expect(h.gate.reserveToday(task, review.workerId, review)).toBe('');
-      expect(h.gate.reserveToday(task, review.workerId, review)).toBe('');
-      expect(h.store.spendReservations()).toMatchObject({ value: [{ taskId: '2', dispatchId: 'review', tokens: 250_000 }] });
-      const parent = admittedRequest(h.store, '1', DEFAULT_LIMITS), child = admittedRequest(h.store, '2', DEFAULT_LIMITS);
-      expect(child).toEqual(parent);
-      if (!parent.ok) throw parent.error;
-      expect(parent.value.allowance).toBe(BUDGET.perTaskRequestTokens);
-      const spent = requestSpend(h.store, parent.value.request), room = requestRoomNow(h.store, '2');
-      if (!spent.ok) throw spent.error;
-      expect(spent.value.unknown).toContain('native usage crosses an unproven turn boundary');
-      expect(h.seen.seen.filter((e) => e.type === 'task.paused' || e.type === 'supervisor.decided')).toEqual([]);
-      if (!room.ok) throw room.error;
-      expect(room.value.room).toBe(BUDGET.perTaskRequestTokens - (gap === 'missing' ? 750_000 : 500_055));
-      h.store.addUsage({ taskId: '1', workerId: 'codex-native-known', path: 'worker', role: 'builder', input: room.value.room, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0 });
-      const next = nativeReview(h.store, '3', 'next-review');
-      const held = h.gate.reserveToday({ taskId: '3', mode: 'review' }, next.workerId, next);
-      expect(held).toContain(REQUEST_HELD); expect(held).toContain('its work is kept');
-      expect(held).not.toContain('spend allowance unavailable');
-      expect(h.store.spendReservations()).toMatchObject({ value: [{ taskId: '2', dispatchId: 'review' }] });
-      expect(h.store.unknownReservations()).toEqual(unknown);
-      expect(h.seen.seen.filter((e) => e.type === 'supervisor.decided')).toHaveLength(1);
-      expect(h.seen.seen.filter((e) => e.type === 'question.asked')).toHaveLength(0);
-    } finally { h.store.close(); }
-  });
-
-  // A goal's own token room is retired (2026-11-16): a goal is one request, and its request's room holds its siblings.
-  it('holds a sibling its request’s open claim leaves no room for by its request, not by the day', () => {
-    const h = oneSlot({ rank: () => [{ adapter: 'raw-openai', model: null, billed: true }] });
-    const goal = h.store.addGoal('keyed planned work', 'owner');
-    if (!goal.ok) throw goal.error;
-    const member = (taskId: string): SpendIdentity & SpendDispatch => {
-      h.store.ensureTask(taskId, 'keyed work', 'implement');
-      h.store.updateTask(taskId, { goalId: goal.value });
-      return { ...reservationIdentity(h.store, taskId), adapter: 'raw-openai', billed: true };
-    };
-    const left = BUDGET.perGoalRequestTokens - KILL.maxTaskTokens;
-    try {
-      member('3');
-      expect(admittedRequest(h.store, '3', DEFAULT_LIMITS).ok).toBe(true);
-      // Spent on a plan, so the key's day does not count it; the goal's request does.
-      h.store.addUsage({ taskId: '3', workerId: 'codex-1', path: 'worker', role: '', input: left, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0 });
-      const first = member('1'), second = member('2');
-      expect(h.gate.reserveToday(asked('1'), first.workerId, first)).toBe('');
-      const held = h.gate.reserveToday(asked('2'), second.workerId, second);
-      expect(held).toContain(REQUEST_HELD);
-      expect(held).not.toContain('day’s ceiling');
-      expect(h.seen.seen.filter((event) => event.type === 'supervisor.decided').map((e) => e.outcome)).toEqual(['parked']);
-      const rows = h.store.spendReservations();
-      expect(rows.ok && rows.value.map((r) => r.taskId)).toEqual(['1']);
-    } finally { h.store.close(); }
   });
 
   it('passes the exact granted invocation binding through the supervised leg', async () => {

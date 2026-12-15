@@ -144,8 +144,8 @@ export const fromCheckout = (p: Progress, r: Leg): { readonly p: Progress; reado
   const cp = { ...(p.prev ?? emptyCheckpoint({ goal: splitSpec(p.line).line })), open_questions: [], remaining: [CHECKOUT_RECOVERY, ...remaining] };
   return { p, paused: { cp, contextTokens: r.contextTokens, window: r.window, fresh: true }, leg: { ...r, output: cp, error: null, touched: true } };
 };
-/** A silent leg's spend is charged as an ask's, never as a leg: a vendor stall is no step toward the budget's rate. */
-export const charged = (p: Progress, r: Leg): Alert | null => (r.timedOut === true ? p.watch.ask(r.spent) : p.watch.leg(r.spent));
+/** A silent leg's spend is counted as an ask's, never as a leg. */
+export const charged = (p: Progress, r: Leg): void => { if (r.timedOut === true) p.watch.ask(r.spent); else p.watch.leg(r.spent); };
 
 /** A leg that ended on `report` and spent nothing: what checks cut by an update read again (`update-leave.ts`). */
 export const reportLeg = (report: Report): Leg => ({ output: report, error: null, contextTokens: null, window: null, touched: false, spent: NOTHING_SPENT });

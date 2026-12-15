@@ -11,7 +11,6 @@ import type { Leased } from '../workers/pool.js';
 import { CHECKPOINT_PROMPT, type Checkpoint, type Report } from '../workers/report.js';
 import { board, fromCheckout, leg, pausedOf, pausedOutcome, type Leg, type Paused, type Progress, type TaskRunnerOptions } from './legs.js';
 import { startupFailed } from './silence.js';
-import { CAP_HANDOFF, type Alert } from './watch.js';
 
 type Next = { readonly p: Progress; readonly input: string };
 /** What the runner does after a leg: the task's outcome, or the next leg to run (`tasks.ts afterLeg`). */
@@ -46,7 +45,7 @@ export type Parking = {
  *  which is the one whose outcome stands, because the leg the runner interrupted ended in an error that was ours. A
  *  task stopped while the ask was parked is a leg whose error is the stop, so it ends the way every stop does.
  *  `over`: the first cap the ask's own turns crossed (`watch.ts ask`), which stops the task as the leg's would. */
-export type Checkpointed = { readonly p: Progress; readonly paused: Paused | null; readonly leg: Leg; readonly over?: Alert };
+export type Checkpointed = { readonly p: Progress; readonly paused: Paused | null; readonly leg: Leg };
 
 /** What a resumed session reads when its park carried no words of its own — a wait between legs, whose answers
  *  already ride the continuation. */
@@ -60,20 +59,6 @@ export const SHELVED = pausedOutcome(UNANSWERED);
 
 /** A checkpoint the runner asked for, marked as one: it cut the worker's turn short to ask (`legs.ts cutShort`). */
 const asked = (paused: Paused | null): Paused | null => (paused === null ? null : { ...paused, asked: true });
-
-/** The near-cap turn closes the task instead of rotating into more work. Keep its checkpoint even if that turn
- *  crossed a cap; a missing answer falls back to git and the previous checkpoint, never another work leg. A session
- *  that went silent never closed it: it is replaced from its checkout as any silent leg is, and the fresh one is given
- *  the closing input again (a vendor stall is no step toward the cap, `legs.ts charged`). A turn that
- *  crossed a cap as it closed is still the graceful ending, said with the cap it crossed, so its rest is handed on as
- *  a closing turn's is (`goal-planning.ts handOnAlone`), and a hard stop's summary keeps its own `killed:`. */
-export const nearCapEnd = (o: Pick<TaskRunnerOptions, 'store' | 'bus'>, p: Progress, r: Leg, at: { readonly input: string; readonly cap: Alert | null }): string | null => {
-  if (at.input === '' || r.output?.kind === 'report' || r.timedOut === true) return null;
-  board(o, p.taskId, { checkpoint: JSON.stringify(pausedOf(r)?.cp ?? fromCheckout(p, r).paused.cp) });
-  if (at.cap === null) return CAP_HANDOFF;
-  o.bus.emit({ type: 'task.alert', taskId: p.taskId, ...at.cap });
-  return `${CAP_HANDOFF} — ${at.cap.detail}`;
-};
 
 export const createParking = (o: TaskRunnerOptions, stopped: (taskId: string) => string | undefined): Parking => {
   const wakes = new Map<string, () => void>();
@@ -176,18 +161,15 @@ export const createParking = (o: TaskRunnerOptions, stopped: (taskId: string) =>
     checkpoint: async (p, kills, hold) => {
       let on = p;
       let input = CHECKPOINT_PROMPT;
-      let over: Alert | null = null;
       for (;;) {
         const ran = await leg(o, on, { input, checkpoint: input === CHECKPOINT_PROMPT, onAlert: () => undefined });
         on = ran.on;
         // Every turn of the ask, a park's resumed one too, is the interrupted leg's spend: counted here once each.
-        const crossed = on.watch.ask(ran.spent);
-        over ??= crossed;
+        on.watch.ask(ran.spent);
         const back = await resumed(on, kills);
-        const ended = over === null ? {} : { over };
         const stalled = ran.timedOut === true || (ran.error !== null && startupFailed(ran.error));
-        if (back === null) return { ...(stalled ? fromCheckout(on, ran) : { p: on, paused: asked(pausedOf(ran)), leg: ran }), ...ended };
-        if (!back.ok) return { p: on, paused: null, leg: { ...ran, output: null, error: back.error }, ...ended };
+        if (back === null) return stalled ? fromCheckout(on, ran) : { p: on, paused: asked(pausedOf(ran)), leg: ran };
+        if (!back.ok) return { p: on, paused: null, leg: { ...ran, output: null, error: back.error } };
         hold(back.value.p.lease);
         ({ p: on, input } = back.value);
       }

@@ -72,9 +72,8 @@ export const createRotation = ({ o, active }: Deps): Rotation => {
       o.bus.emit({ type: 'worker.rotated', taskId: p.taskId, from: p.lease.worker.id, to: next.value.worker.id, contextTokens: contextTokens ?? 0, adapter: next.value.adapter, ...(next.value.model === null ? {} : { model: next.value.model }) });
       // The row names the model it moved to (row 50): a switch to another adapter kept the one before's on it.
       board(o, p.taskId, { workerId: next.value.worker.id, adapter: next.value.adapter, ...modelOnRow(next.value, p.lease.adapter) });
-      // The watch travels with the task, it is not re-made for the session (27.1 row 1.29): `maxTaskTokens` bounds a
-      // *task*, and a fresh one every rotation is what made a task that rotates unbounded — now that the daemon
-      // itself asks for rotations, that loop had a motor.
+      // The watch travels with the task, it is not re-made for the session (27.1 row 1.29): its legs and
+      // tokens are the task's, whichever session spent them.
       p.watch.rotated();
       return ok({ ...p, lease: next.value, handoffText: await handedTo(p.lease, next.value, cp), prev: cp, rotations: p.rotations + 1 });
     },

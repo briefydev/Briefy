@@ -9,7 +9,7 @@ import { WARM_PREFIX, WARMING, type Leased } from '../workers/pool.js'; import {
 import { emptyCheckpoint, type Checkpoint, type Report } from '../workers/report.js'; import { splitSpec } from './spec.js';
 import { createRouteRefusals, noStart, refusedLogin, workerRoute } from './login-refused.js';
 import { taskChecks, taskDiffBase } from './checks.js'; import { keptBase } from './diff-base.js'; import { putBack } from './set-aside.js'; import { git } from './landed.js';
-import { leasedCredit } from './credit.js'; import { advisedStart } from './start-notes.js'; import { createProving } from './route-proof.js';
+import { leasedCredit } from './credit.js'; import { createProving } from './route-proof.js';
 import { identify, type Identity } from './identity.js'; import { keepStart } from './goal-waits.js';
 import { watchProgress, type ProgressWatch } from './progress.js';
 import { announce, board, briefFor, charged, cutShort, fromCheckout, leg, oneRun, pausedOf, pausedOutcome, pauseIdle, reportLeg, requestLine, settled, waiting, type Leg, type Paused, type Progress, type TaskRunnerOptions } from './legs.js'; import { rowSaved } from './row-news.js'; import { sayLanding } from './lands-on.js';
@@ -18,7 +18,7 @@ import { allowanceUnavailable, legForMode, refusedWorkerAdmission, taskWatch } f
 import { handBack, requeueLight } from './relight.js';
 import { STARTUP_HOLD, startupFailure } from './silence.js'; import { loadedRefusals, clearRefusal, creationRefusal, owedCorrection, prepareRetryAdmission, startupCorrection, finishRetryAttempt, endedStartup } from './retry-limits.js';
 import { createGate } from './gate.js'; import { quotaWaiting, retryQuota } from './quota.js';
-import { createParking, nearCapEnd, SHELVED, type Checkpointed } from './parking.js';
+import { createParking, SHELVED, type Checkpointed } from './parking.js';
 import { afterRefusal, goalRedCarry, onto, type Next as Judged, type Refusals } from './recourse.js';
 import { verifyWorktree } from './verify.js'; import { verifiedRows, rulesOf } from './verified-check.js'; import { withCheckWaiting } from './check-lane.js'; import { watchGate } from './gate-run.js';
 import { readied } from './dispute.js'; import { inputBasis, rebriefed, preparedProgress, projectionAfterMetadata, projectionLine, needsFreshInput, type RequestBasis } from './task-completion.js'; import { createCompletions } from './completion-run.js';
@@ -95,7 +95,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
 
   // Whether a worker may start at all: the day's ceiling, a vendor's shut window, the slot itself, and what the
   // queue's rows say while none of the three has let this task through (P14, `gate.ts`).
-  const gate = createGate({ ...o, resumeHeld: (taskId) => { void resume(taskId); } });
+  const gate = createGate(o);
   // A worker that waited long enough on a person gave its process back; this is how its task comes back (P15).
   const parking = createParking(o, (taskId) => userKills.get(taskId));
 
@@ -208,7 +208,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
     // The gate on screen (fix 5): the row says which checks are running while they run. Only implement mode runs any. The
     // watch stops before its checkout's packages are swapped (`verify.ts ownInstall`): its run would read the swap as red.
     o.bus.emit({ type: 'task.verifying', taskId: p.taskId, checks: p.mode === 'implement' ? [...ready.checks.checks, ...ruled].map((c) => c.name) : [] });
-    const v = await withCheckWaiting((line) => { waiting(o, p.taskId, line); }, () => verifyWorktree({ cwd: p.lease.worktree.path, repo: p.lease.worktree.repo, base: ready.base, mode: p.mode, report: ready.report, jail: p.lease.jail, brief: requestLine(p), briefId: p.briefId, ruleChecks: ruled, checksRef: ready.checks.ref, tested: rowOf(p.taskId)?.tested ?? '', ownInstall: { before: () => { swapped = true; p.progress.stop(); } }, ...(o.browse === undefined ? {} : { browse: browseOnTask(o, p, { alert: onAlert(p, l.kills), held: (next) => { p = next; active.set(p.taskId, p.lease); }, stopped: (next, alert) => killed(next, alert, l.kills) }) }) }));
+    const v = await withCheckWaiting((line) => { waiting(o, p.taskId, line); }, () => verifyWorktree({ cwd: p.lease.worktree.path, repo: p.lease.worktree.repo, base: ready.base, mode: p.mode, report: ready.report, jail: p.lease.jail, brief: requestLine(p), briefId: p.briefId, ruleChecks: ruled, checksRef: ready.checks.ref, tested: rowOf(p.taskId)?.tested ?? '', ownInstall: { before: () => { swapped = true; p.progress.stop(); } }, ...(o.browse === undefined ? {} : { browse: browseOnTask(o, p, { alert: onAlert(p, l.kills), held: (next) => { p = next; active.set(p.taskId, p.lease); }, stopped: (next) => killed(next, l.kills) }) }) }));
     leaving.checked(p.taskId); o.bus.emit({ type: 'task.verified', taskId: p.taskId, passed: v.passed, ungated: v.ungated === true, ...verifiedRows(v) });
     if (v.passed) { clearRefusal(o, p, l.refused); return watchedAgain(await completions.checked(p, { at: at.value, v }, { outcome: ok(ready.report) })); }
     const retrying = board(o, p.taskId, { state: 'running', fromStates: ['verifying'] }); if (!retrying.ok) return { outcome: err(retrying.error.message) };
@@ -228,11 +228,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
   // The preceding turn was cut; the checkpoint ask still uses the task's normal capacity recovery.
   const stopped = async (p: Progress, r: Leg, kills: ReadonlyMap<string, string>, h: Sent): Promise<Checkpointed> => { if (r.timedOut === true) return fromCheckout(p, r); if (pausedOf(r) !== null || !toCheckpoint(p, r, h)) return { p, paused: pausedOf(r), leg: r }; checkpointing.add(p.taskId); try { return await parking.checkpoint(p, kills, (lease) => active.set(p.taskId, lease)); } finally { checkpointing.delete(p.taskId); } };
 
-  const killed = (p: Progress, byWatch: Alert | null, kills: Map<string, string>): string | null => {
-    // Recorded where a kill raised mid-leg is, so the task ends on the one path that keeps its work (`attempt`, S110).
-    if (byWatch) { o.bus.emit({ type: 'task.alert', taskId: p.taskId, kind: 'kill', detail: byWatch.detail, ...(byWatch.why === undefined ? {} : { why: byWatch.why }) }); kills.set(p.taskId, kills.get(p.taskId) ?? byWatch.detail); }
-    return kills.get(p.taskId) ?? null;
-  };
+  const killed = (p: Progress, kills: ReadonlyMap<string, string>): string | null => kills.get(p.taskId) ?? null;
 
   type StartOptions = RunOptions & { readonly projection?: RequestBasis }; type Start = { readonly taskId: string; readonly line: string; readonly mode: Mode; readonly pick: Placement; readonly options: StartOptions; readonly wanted: AssignTask }; type Beginning = { readonly base: string; readonly handed: string; readonly projection?: RequestBasis | undefined; /** A CLI outside its route's tested versions (`route-versions.ts`): said on the start line. */ readonly untested: Untested; /** Why this worker took the task, read before the start is on its row: after that the row says only that it resumed. */ readonly why: string };
   const runningPatch = (s: Start, lease: Leased, id: Identity, base: string) => ({ state: 'running', fromStates: ['queued', 'running'], workerId: lease.worker.id, adapter: lease.adapter, worktree: lease.worktree.path, branch: lease.worktree.branch, base, rulesHash: id.rulesHash, cardHash: id.cardHash, dismissedAt: 0, reopen: reopened(s.options, lease) ? JSON.stringify(s.options.reopen) : '', model: lease.model ?? '' });
@@ -284,21 +280,21 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
    *  reached the worker (`unsent`) lands only on a checkpoint: a leg that failed on its own fails (#291's review). */
   const lands = (taskId: string, left: Checkpointed, kills: ReadonlyMap<string, string>, h: Sent): boolean => pauses.has(taskId) && (left.paused !== null || (!h.unsent && left.leg.output?.kind !== 'report' && endedByUs(left.leg.error) && !userKills.has(taskId) && !kills.has(taskId)));
   /** After a leg: killed, paused (continue or rotate), or reported (verify, maybe send back). */
-  const afterStopped = async (p: Progress, r: Leg, l: Loop, at: { readonly nearCap: string }): Promise<Stepped> => {
+  const afterStopped = async (p: Progress, r: Leg, l: Loop): Promise<Stepped> => {
     const refused = refusedWorkerAdmission(r, userKills.get(p.taskId));
     if (refused !== null) return { outcome: refused };
     // Before anything reads the leg's error: a park interrupted it on purpose, and the leg that counts is the resumed one.
     const back = await settle(p, r, l);
     // Past a park, the leg is over: a pause from here is the checkpoint asked for below, never an interrupt of that ask.
     if (back !== null) return back;
-    const sent = holds.over(p.taskId); const cap = charged(p, r); const closing = nearCapEnd(o, p, r, { input: at.nearCap, cap }); if (closing !== null) { l.kills.set(p.taskId, closing); return { outcome: err(closing) }; } const kill = killed(p, cap, l.kills);
+    const sent = holds.over(p.taskId); charged(p, r); const kill = killed(p, l.kills);
     if (kill !== null) return { outcome: err(`killed: ${kill}`) };
     // Every leg lands its lifecycle before a spec correction can ask for another.
     const left = await stopped(beside.on(p), r, l.kills, sent);
     // The checkpoint ask's own turns are this leg's spend (`parking.checkpoint`).
-    if (left.over !== undefined || left.leg.error === SHELVED) return { outcome: err(left.over === undefined ? SHELVED : `killed: ${killed(p, left.over, l.kills) ?? left.over.detail}`) };
+    if (left.leg.error === SHELVED) return { outcome: err(SHELVED) };
     return lands(p.taskId, left, l.kills, sent) ? pausedHere(left.p, l, left.paused, left.leg.error) : onward(left, l); };
-  const afterLeg = async (p: Progress, r: Leg, l: Loop, at: { readonly nearCap: string }): Promise<Stepped> => { const cleanup = await holds.stopped(p.taskId, r.cleanup); if (cleanup === null) return afterStopped(p, r, l, at); l.touched = true; return { outcome: cleanup }; };
+  const afterLeg = async (p: Progress, r: Leg, l: Loop): Promise<Stepped> => { const cleanup = await holds.stopped(p.taskId, r.cleanup); if (cleanup === null) return afterStopped(p, r, l); l.touched = true; return { outcome: cleanup }; };
 
   /** Keep the checkpoint/rotation path, carrying its spec answer into the session that continues. */
   const checkpointReply = async (p: Progress, paused: Paused, l: Loop, reply: Stepped | null): Promise<Stepped> => {
@@ -375,17 +371,16 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
     // committing the acceptance lines as failing tests; the task comes back on the builder's session, on that commit.
     // `was`, read before `identify` stamped it: a row no identity had stamped, run `from` somewhere, forked where its lease was cut (`keptBase`).
     // Leased, and not the task's to give back yet (`begin` sets it): a throw in here parks the worker itself, or it stayed open (an independent read, 2026-11-29).
-    const began = await startedOrBack(o.pool, acquired.value, () => active.get(s.taskId) === acquired.value, async () => begin(s, acquired.value, id, { base: await keptBase(acquired.value, was, s.options.from), handed: await handedTo(s.options, acquired.value, s.options.checkpoint), projection, why: o.assign.reason(acquired.value.adapter, s.wanted), untested: advisedStart(o, { taskId: s.taskId, lease: acquired.value }, await proving.start(s.taskId, acquired.value, await untestedOn(acquired.value, o.nobodyAsked), () => userKills.has(s.taskId))) }));
+    const began = await startedOrBack(o.pool, acquired.value, () => active.get(s.taskId) === acquired.value, async () => begin(s, acquired.value, id, { base: await keptBase(acquired.value, was, s.options.from), handed: await handedTo(s.options, acquired.value, s.options.checkpoint), projection, why: o.assign.reason(acquired.value.adapter, s.wanted), untested: await proving.start(s.taskId, acquired.value, await untestedOn(acquired.value, o.nobodyAsked), () => userKills.has(s.taskId)) }));
     if (!began.ok) { board(o, s.taskId, { worktree: acquired.value.worktree.path, branch: acquired.value.worktree.branch }); await o.pool.park(acquired.value); return { outcome: err(began.error), touched: false, refused: true }; }
     const tested = await testedFirst(o, { p: began.value, fresh, hold: (lease) => active.set(s.taskId, lease), testing, stopped: () => userKills.get(s.taskId), parked: parking.resumed }); flushAnswers(s.taskId);
     const first = await firstOf(s, tested, l);
     if ('outcome' in first) return first;
     let { p, input } = first; active.set(s.taskId, p.lease);
     for (;;) {
-      holds.leg(s.taskId, pauses.has(s.taskId)); const nearCap = p.watch.nearCap();
-      // Close near either cap, including the first turn after a resume with earlier spend.
-      const r = await leg(o, p, { input: `${input}${nearCap}`, onAlert: onAlert(p, l.kills), reply: sessionReply(o, p.lease, () => rowOf(p.taskId)) }); p = switcher.held(r.on); l.touched ||= r.touched;
-      const step = await afterLeg(p, r, l, { nearCap });
+      holds.leg(s.taskId, pauses.has(s.taskId));
+      const r = await leg(o, p, { input, onAlert: onAlert(p, l.kills), reply: sessionReply(o, p.lease, () => rowOf(p.taskId)) }); p = switcher.held(r.on); l.touched ||= r.touched;
+      const step = await afterLeg(p, r, l);
       // Finished on the lease the task holds now: a checkpoint ask that resumed across a park ends its leg on the
       // session it reopened (`parking.checkpoint`), and parking the one before left that worker open until the pool closed.
       // Common finish keeps the work a cap or watch kill stopped.

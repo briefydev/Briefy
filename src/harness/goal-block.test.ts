@@ -2,8 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { TaskRow } from '../memory/store.js';
 import { goalIn, taskRows } from '../memory/store.js';
 import { freshStore, noTasks, recording } from './fixture.js';
-import { CARRIES_ON, CARRIES_WHOLE, createGoalConflicts, leftOn, mayHandOn, predecessors, unblock, unblockable, waitLine, waitShort, waitsOn } from './goal-block.js';
-import { KILL } from '../core/budgets.js';
+import { CARRIES_ON, createGoalConflicts, leftOn, predecessors, unblock, unblockable, waitLine, waitShort, waitsOn } from './goal-block.js';
 import { err, ok } from '../core/result.js';
 import { waitFor } from '../core/wait.js';
 import { createAsker } from './ask.js';
@@ -112,17 +111,6 @@ describe('the tasks a goal’s wait names', () => {
     const { store, goal } = waitingOn('41', '5');
     expect([leftOn(store, goal, '4'), leftOn(store, goal, '5')]).toEqual([false, true]);
     expect(goal === null ? null : goalIn(store, goal.id)).toMatchObject({ state: 'running', summary: 'runs on: #5 left the crew' });
-  });
-});
-
-// Review of #2818: each task filed for a capped one's rest has a whole fresh budget, so the chain of hand-ons ends.
-describe('mayHandOn', () => {
-  it(`hands a capped task's rest on ${String(KILL.handOns)} times down a chain, and never one filed again whole`, () => {
-    const store = freshStore();
-    const carried = (id: string): string => `\n\n${CARRIES_ON}${id}, stopped at its cap`;
-    for (const brief of ['add auth', `add the token check${carried('1')}`, `add the expiry${carried('2')}`, `add auth${carried('1')}\nthe planner did not answer: ${CARRIES_WHOLE}`]) store.addTask(brief, 'implement');
-    const rows = taskRows(store);
-    expect(rows.map((r) => mayHandOn(rows, r))).toEqual([true, true, false, false]);
   });
 });
 

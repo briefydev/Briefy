@@ -1,7 +1,7 @@
 // The six limits: what a written one reads as, how the four sources fold, and the ceiling the machine keeps
 // whatever the owner asks for (P14).
 import { describe, expect, it } from 'vitest';
-import { BUDGET, KILL } from './budgets.js';
+import { KILL } from './budgets.js';
 import { asLimitPatch, DEFAULT_LIMITS, fleetCountOf, fleetLine, fleetWorkersOf, holdsNote, limitLines, limitMeant, limitOfRule, limitSaid, limitsOfRules, checkLanes, firstLine, machineBytes, machineHolds, queuedLine, startBytes, resolveLimits, type LimitPatch, type Machine } from './limits.js';
 
 const GB = 1024 * 1024 * 1024;
@@ -146,17 +146,8 @@ describe('where a limit comes from', () => {
     expect(asLimitPatch({ workers: 0 })).toEqual({});
     expect(asLimitPatch('not an object')).toEqual({});
     expect(asLimitPatch({ spares: 0 })).toEqual({ spares: 0 });
-    // A request's allowance is the owner's number too, read from the same file, and the goal ceiling until written.
-    expect(asLimitPatch({ taskRequestTokens: 3_000_000 })).toEqual({ taskRequestTokens: 3_000_000 });
-    expect(asLimitPatch({ goalRequestTokens: 0 })).toEqual({});
-    expect([DEFAULT_LIMITS.taskRequestTokens, DEFAULT_LIMITS.goalRequestTokens]).toEqual([BUDGET.perTaskRequestTokens, BUDGET.perGoalRequestTokens]);
-  });
-
-  // Day ≥ request ≥ task: a request's allowance under a task's own cap stops every task of it before that cap, and the
-  // cap's hand-on never runs (decision 19's first 2.0M, corrected to 3.5M on 2026-11-16).
-  it('keeps every request allowance at or above a task’s own cap', () => {
-    expect(DEFAULT_LIMITS.taskRequestTokens).toBeGreaterThanOrEqual(KILL.maxTaskTokens);
-    expect(DEFAULT_LIMITS.goalRequestTokens).toBeGreaterThanOrEqual(KILL.maxTaskTokens);
+    // The token limits of 2026-11-16 went on 2026-12-15: a file that still names one says nothing.
+    expect(asLimitPatch({ taskRequestTokens: 3_000_000, goalRequestTokens: 9_000_000 })).toEqual({});
   });
 });
 

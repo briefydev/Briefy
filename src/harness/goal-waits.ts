@@ -11,8 +11,7 @@ import { GOAL_FILES, goalFilesOf } from '../workers/scratch.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { unstamped } from './diff-base.js';
 import { clip } from './landing.js';
-import { pausedOutcome, pauseIdle, waiting, type TaskRunnerOptions } from './legs.js';
-import { overBudget } from './spend.js';
+import { pausedOutcome, waiting, type TaskRunnerOptions } from './legs.js';
 import type { TaskRunner } from './tasks.js';
 import { rowSaved } from './row-news.js';
 import { resumeVerdict, settledCarry } from './retry-limits.js';
@@ -172,18 +171,12 @@ const heldOnRow = (o: Door, row: TaskRow): void => {
   rowSaved(o.bus, row.id, o.store.writeRowEvent({ kind: 'task', id: row.id, patch: { state: 'paused', fromStates: ['paused'], summary: pausedOutcome(CORRECTION_HELD), lastAction: '' } }, { type: 'task.paused', taskId: row.id, why: CORRECTION_HELD, lift: pauseLift(CORRECTION_HELD, row.id), repo: row.repo ?? '', at: Date.now() }, o.bus.inject));
 };
 
-/** **The row a resume may start, if any** (Dependable, part 15): none for no task, none of a dropped goal
- *  (`goalShut`), and none for one at its caps (`spend.ts overBudget`), which is split, never resumed — every door says
- *  why on its row, a queued one paused where it stands, and the one that asked hears what it spent and the split
- *  offered. */
+/** **The row a resume may start, if any** (Dependable, part 15): none for no task, and none of a dropped goal (`goalShut`). */
 export const resumableRow = (o: TaskRunnerOptions, taskId: string, row: TaskRow | undefined): Result<TaskRow, string> => {
   if (row === undefined) return err(`no task #${taskId}`);
   const shut = shutFor(o.store, row.goalId);
   if (shut !== null) return err(notResumed(taskId, shut));
-  const over = overBudget(o, row);
-  if (over === '') return ok(row);
-  if (pauseIdle(o, row, over) === null) waiting(o, taskId, over);
-  return err(`task #${taskId} is ${over}`);
+  return ok(row);
 };
 
 /** A `/resume` taken, and what it says: a goal's task that never ran goes back to its goal (`backToGoal`), or — a review

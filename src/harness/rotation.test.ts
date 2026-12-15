@@ -4,7 +4,6 @@ import { expectNoTaskFailures, standInLeg } from './retry-fixture.js';
 // many alerts, a failed save that starts nothing, and a worker taken over that never acts again. A full context hands
 // nothing over: the CLI compacts its own session, and the worker's own words never do (owner, 2026-12-13).
 import { describe, expect, it, vi } from 'vitest';
-import { KILL } from '../core/budgets.js';
 import type { Stamped } from '../core/events.js';
 import { err } from '../core/result.js';
 import * as time from '../core/time.js';
@@ -16,7 +15,6 @@ import * as credit from './credit.js';
 import { bootHarness } from './fixture.js';
 import { answerRunner } from './model-fixture.js';
 import { sentBack, unusable } from './rotation.js';
-import { spentOf } from './spend.js';
 import * as workerAnswer from './worker-answer.js';
 
 const PROSE = 'thinking aloud about the routes table';
@@ -146,26 +144,6 @@ describe('a rotation on a served model that moved', () => {
     });
     await over(r, 1, 1, 'task.failed');
     expect(r.seen.flatMap((e) => (e.type === 'task.failed' ? [e.message] : []))).toEqual([expect.stringContaining('killed by you')]);
-  });
-
-  // The ask after each alert is billed on the ledger, and its spend went to no budget: two alerts' asks let a task run on
-  // past the budget its ledger already read. The legs spend little, so the rate that closes a task near its cap
-  // (`watch.ts nearCap`) never fires, and only the second ask, counted, crosses the budget.
-  it('counts the checkpoint ask after each alert in the task budget once, and the kill reads the ledger’s sum', async () => {
-    const little = 1_000;
-    const spending = (input: number): WorkerEvent => ({ type: 'usage', usage: { input, output: 0, cacheRead: 0, cacheWrite: 0 }, contextTokens: 900, costUsd: 0, window: 1000, model: null });
-    const r = await run([
-      [spending(little), ...MODEL_MOVED],
-      [spending(little), checkpoint({ remaining: ['wire the middleware'] })],
-      [spending(little), ...MODEL_MOVED],
-      [spending(KILL.maxTaskTokens - 3 * little + 1), checkpoint({ remaining: ['test the middleware'] })],
-    ]);
-    const rows = r.b.store.usage({ taskId: '1' });
-    await over(r, 1, 2, 'task.failed');
-    const ledger = rows.ok ? rows.value.filter((u) => u.path === 'worker').reduce((n, u) => n + spentOf(u, 1).weighted, 0) : 0;
-    expect(ledger).toBe(KILL.maxTaskTokens + 1);
-    expect(r.seen.flatMap((e) => (e.type === 'task.alert' && e.kind === 'kill' ? [e.detail] : []))).toEqual([expect.stringContaining(`${String(ledger)} weighted tokens spent: over the task budget`)]);
-    expect(r.seen.flatMap((e) => (e.type === 'task.failed' ? [e.message] : []))).toEqual([expect.stringContaining('over the task budget')]);
   });
 
   it('takes a report sent back while the hand-over was pending to the next worker, never the same session', async () => {

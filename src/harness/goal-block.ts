@@ -12,7 +12,6 @@
 // stopped task waits on it — `awaiting`, its summary naming the task — instead of being judged.
 import { z } from 'zod';
 import type { EventBus } from '../core/events.js';
-import { KILL } from '../core/budgets.js';
 import { objectIn } from '../core/json.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { goalIn, taskIn, type GoalRow, type Store, type TaskRow } from '../memory/store.js';
@@ -113,7 +112,7 @@ const refusedBy = (store: Pick<Store, 'recent'>, goal: GoalRow, taskId: string):
 
 /** **A task stopped at its cap is carried on, never resumed** (Dependable, part 15, 2026-10-28): the task filed for what
  *  it left opens a line of its brief with this and the task's id, and starts from that task's branch,
- *  which holds its commits (`goal-planning.ts handOn`). Read off the brief, as `FIX_MARKER` is, so a restart reads it too. */
+ *  which holds its commits ; none is filed since 2026-12-15, when the cap went, and old rows still name one. Read off the brief, as `FIX_MARKER` is, so a restart reads it too. */
 export const CARRIES_ON = 'Carries on task #';
 const CARRIER = new RegExp(`^${CARRIES_ON}(\\d+)\\b`, 'mu');
 
@@ -122,21 +121,6 @@ export const carriesOn = (row: Pick<TaskRow, 'brief'>): string | null => CARRIER
 
 /** Whether what this task left is filed already: a row of its goal carries it on. */
 export const handedOn = (rows: readonly TaskRow[], id: string): boolean => rows.some((r) => carriesOn(r) === id);
-
-/** How a capped task's rest, filed as one task whose worker plans it, says so (`handOn`): it is never handed on again. */
-export const CARRIES_WHOLE = 'this one task carries on the whole of it';
-
-/** How many hand-ons this row's work came down: the tasks it carries on, up the chain. */
-const handOns = (rows: readonly TaskRow[], row: TaskRow, seen: ReadonlySet<string> = new Set()): number => {
-  const up = rows.find((r) => r.id === carriesOn(row));
-  return up === undefined || seen.has(up.id) ? 0 : 1 + handOns(rows, up, new Set([...seen, up.id]));
-};
-
-/** **A hand-on chain ends** (review of #2818): each task filed for a capped one's rest starts with a whole budget, so a
- *  planner that is down, or answers nothing smaller, would hand the same work on for ever. A capped row's rest is handed
- *  on only while fewer than `KILL.handOns` hand-ons lie above it, and never where it was itself filed whole — it was no
- *  smaller. Past that the goal waits on it (`waitedOn`). */
-export const mayHandOn = (rows: readonly TaskRow[], row: TaskRow): boolean => !row.brief.includes(CARRIES_WHOLE) && handOns(rows, row) < KILL.handOns;
 
 /** The rows a row waits for before it starts: a wait only a shared file made lets go of a task that stopped (S264). */
 export const predecessors = (rows: readonly TaskRow[], row: TaskRow, stateOf: (row: TaskRow) => string): readonly TaskRow[] => {

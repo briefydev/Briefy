@@ -9,23 +9,19 @@ import { bootHarness, filedTask, goalRunnerOn, reportDone, workerStarted, type G
 import { heldByTheDay } from './park.js';
 import { pausedOutcome, requeue } from './legs.js';
 import type { Stamped } from '../core/events.js';
-import { KILL } from '../core/budgets.js';
 import type { Profile } from './modes.js';
 import { afterRow, STARTING_ROW } from '../core/words.js';
 import { parsePlan, type Plan } from '../core/goal.js';
 import { err, ok } from '../core/result.js';
-import { goalIn, taskIn, type TaskPatch } from '../memory/store.js';
-import { emptyCheckpoint, emptyReport } from '../workers/report.js';
-import { commitFiles, gitIn, headSha, tempRepo } from '../workers/fixture.js';
+import { goalIn, taskIn } from '../memory/store.js';
+import { emptyReport } from '../workers/report.js';
 import { board } from './task-fixture.js';
 import * as goalExternalFiles from './goal-external-files.js';
 import * as goalReport from './goal-report.js';
-import * as worktree from '../workers/worktree.js';
 import * as landing from './landing.js';
 import { withPredecessors } from './goal-waits.js';
 import { formOf } from '../ui/forms.js';
 import { removeRow } from './crew.js';
-import { CARRIES_WHOLE } from './goal-block.js';
 import type { WorkerAnswer } from './worker-answer.js';
 import { goalFilesOf } from '../workers/scratch.js';
 import { ownersWord } from './answers.js';
@@ -113,25 +109,6 @@ const failTask = (h: TestHarness, taskId: string): void => {
   h.bus.emit({ type: 'task.failed', taskId, message: 'worker gave up' });
 };
 
-/** The token budget stops a task, as the runner says it: the row, with what it kept, then the event. */
-const CAPPED = `killed: ${String(KILL.maxTaskTokens + 1)} weighted tokens spent: over the task budget — cache reads at 10% — its uncommitted work is kept as 0123abcd on its branch`;
-const capTask = (h: TestHarness, taskId: string, kept: TaskPatch = {}): void => {
-  h.store.updateTask(taskId, { state: 'failed', summary: CAPPED, ...kept });
-  h.bus.emit({ type: 'task.failed', taskId, message: kept.summary ?? CAPPED });
-};
-
-/** A goal runner, its two tasks with nothing before them started. */
-const twoStartedOn = (): Promise<GoalSession> => firstTwoStarted(goalRunnerOn(bootHarness(), { plan: PLAN, answer: 'y' }));
-
-/** The first task capped and the second done: its rest filed whole as #4, and started. */
-const restStartedOn = async (): Promise<GoalSession> => {
-  const s = await twoStartedOn();
-  capTask(s.h, '1');
-  reportDone(s.h, '2');
-  await vi.waitFor(() => { expect(s.started.map((t) => t.taskId)).toEqual(['1', '2', '4']); }, WAIT);
-  return s;
-};
-
 /** Both first tasks started, the first failed and the second done: what the third, waiting on both, starts without. */
 const firstFailed = async (s: GoalSession): Promise<GoalSession> => {
   await firstTwoStarted(s);
@@ -214,13 +191,6 @@ it.each(['saved', 'receipt failure', 'event failure'] as const)('keeps goal comp
 /** Nothing judged the goal: no report, and no check of its branch. */
 const unjudged = (h: TestHarness): boolean => !h.seen.some((e) => e.type === 'goal.done' || e.type === 'goal.checking');
 
-/** The fourth, carrying the first on, finishes: the third starts with the goal unjudged, finishes too, and the goal is done. */
-const carriedToEnd = async (s: Pick<GoalSession, 'h' | 'started'>): Promise<void> => {
-  reportDone(s.h, '4');
-  await vi.waitFor(() => { expect([s.started.at(-1)?.taskId, unjudged(s.h)]).toEqual(['3', true]); }, WAIT);
-  reportDone(s.h, '3');
-  await completed(s.h);
-};
 /** The first task finishes after all: the third, held behind it, starts and finishes too — and the goal is done. */
 const firstDoneAfterAll = async (s: Pick<GoalSession, 'h' | 'started'>): Promise<void> => {
   reportDone(s.h, '1');
@@ -1063,144 +1033,6 @@ describe('goals', () => {
       expect([goalOf(s.h)?.state, taskIn(s.h.store, '3')?.state, s.started.length]).toEqual(['failed', 'blocked', 2]);
       expect(s.h.seen.some((e) => e.type === 'goal.done' && e.state === 'done')).toBe(false);
     } finally { s.goals.stop(); }
-  });
-
-  // Dependable, part 15 (the owner, 2026-10-28: "its supposed to consume 11x less"): a task at its cap waited on a
-  // `/resume` that reopened it with its whole history. It ends with its commits kept on its branch, and its rest goes on
-  // its goal as one fresh task (wave 7: no planner turn), from that branch with a short handoff: checkpoint and diff.
-  it.each([CAPPED, 'handed on near its task cap'])('files the rest as one fresh task from the committed branch and checkpoint after %s', async (summary) => {
-    const repo = await tempRepo();
-    const base = headSha(repo);
-    gitIn(repo, ['checkout', '-q', '-b', 'feat/auth-middleware']);
-    await commitFiles(repo, { 'src/auth.ts': 'export const parsed = true;\n' }, "Keep task #1's work, stopped by a cap");
-    const s = await twoStartedOn();
-    const cp = emptyCheckpoint({ goal: 'add the auth middleware', done: ['the session parser'], remaining: ['the token check', 'the refresh path'] });
-    capTask(s.h, '1', { summary, branch: 'feat/auth-middleware', base, worktree: repo, checkpoint: JSON.stringify(cp) });
-    reportDone(s.h, '2');
-    await startedAre(s, ['1', '2', '4']);
-    // Review of #2818: a second pass — a runner from before a restart — files nothing again: the rest is filed once.
-    const again = goalRunnerOn({ ...bootHarness(), store: s.h.store }, { plan: PLAN, answer: null });
-    again.goals.resume();
-    await again.goals.whenIdle?.();
-    again.goals.stop();
-    const rows = s.h.store.goalTasks('g1');
-    expect((rows.ok ? rows.value : []).map((r) => r.id)).toEqual(['1', '2', '3', '4']);
-    // A fresh task on the goal, from the capped branch and with nothing else to start with: no session to resume.
-    expect(s.started.slice(2).map((t) => t.opts)).toEqual([{ from: 'feat/auth-middleware' }]);
-    const left = taskIn(s.h.store, '4');
-    expect([left?.goalId, left?.brief.split('\n')[0]]).toEqual(['g1', 'add the auth middleware']);
-    // The handoff: the task it carries on, its diff off its branch, its checkpoint's done and left, and that its worker
-    // plans what is left, never handed on again.
-    for (const part of ['Carries on task #1, stopped at its cap', `${base}..feat/auth-middleware`, 'src/auth.ts', '- the session parser', '- the refresh path', CARRIES_WHOLE]) expect(left?.brief).toContain(part);
-    // Nothing waits on the capped task: what waited on it waits on the task carrying it on, and the goal ends done.
-    expect(s.started.map((t) => t.taskId)).not.toContain('3');
-    reportDone(s.h, '4');
-    await vi.waitFor(() => { expect(s.started.at(-1)?.taskId).toBe('3'); }, WAIT);
-    reportDone(s.h, '3');
-    await completed(s.h);
-    expect(s.h.seen.find((e) => e.type === 'goal.done')).toMatchObject({ done: 3, failed: 0 });
-    expect(s.h.seen.filter((e) => e.type === 'goal.waiting')).toEqual([]);
-    s.goals.stop();
-  });
-
-  const briefsOf = (s: GoalSession): readonly (string | undefined)[] => { const rows = s.h.store.goalTasks('g1'); return rows.ok ? rows.value.map((r) => r.brief.split('\n')[0]) : []; };
-  /** `meanwhile` runs each time a capped task's rest reads its diff, before it is filed; the reads so far. */
-  const whileHanding = (meanwhile: (read: number) => void): { readonly reads: () => number; readonly done: () => void } => {
-    let read = 0;
-    const real = worktree.gitIn;
-    const spy = vi.spyOn(worktree, 'gitIn').mockImplementation((at, args, more) => {
-      if (args[0] === 'diff' && args[1] === '--stat') { read += 1; meanwhile(read); }
-      return real(at, args, more);
-    });
-    return { reads: () => read, done: () => { spy.mockRestore(); } };
-  };
-  const neverBlocked = (s: GoalSession): void => { expect(s.h.seen.filter((e) => e.type === 'task.paused' && e.taskId === '3')).toEqual([]); };
-
-  // Two tasks capped close together: only the first was handed on, and the same step blocked the second one's dependents.
-  it('hands on two tasks capped at once before it blocks what waits on them', async () => {
-    const s = await twoStartedOn();
-    for (const id of ['1', '2']) capTask(s.h, id);
-    await vi.waitFor(() => { expect(s.started.map((t) => t.taskId)).toEqual(['1', '2', '4', '5']); }, WAIT);
-    expect(briefsOf(s).slice(3)).toEqual(['add the auth middleware', 'add the login route']);
-    for (const id of ['4', '5']) reportDone(s.h, id);
-    await vi.waitFor(() => { expect(s.started.at(-1)?.taskId).toBe('3'); }, WAIT);
-    neverBlocked(s);
-    s.goals.stop();
-  });
-
-  // The goal itself changed while its capped task's rest was handed on: that rest is of the goal as it was, so it is
-  // handed on once more — then the goal waits, saying so, and hands nothing on again by itself.
-  it.each([1, 2])('hands a rest on once more where the goal changed meanwhile, and waits where it changed again (%i changes)', async (changes) => {
-    const s = await twoStartedOn();
-    const reading = whileHanding((read) => { if (read <= changes) expect(s.h.store.updateGoal('g1', { owner: `add auth, change ${String(read)}` }).ok).toBe(true); });
-    try {
-      capTask(s.h, '1', { branch: 'feat/auth', base: 'goal-base', worktree: '/capped-worktree' });
-      await vi.waitFor(() => { expect(reading.reads()).toBe(2); }, WAIT);
-      await s.goals.whenIdle?.();
-      neverBlocked(s);
-      expect([goalOf(s.h)?.state, goalOf(s.h)?.summary, briefsOf(s).slice(3), reading.reads()]).toEqual(changes === 1
-        ? ['running', '', ['add the auth middleware'], 2]
-        : ['awaiting', 'remaining work: #1 stopped at its cap and the goal changed each time its rest was handed on — /resume g1 to try again', [], 2]);
-    } finally { reading.done(); s.goals.stop(); }
-  });
-
-  // g230, 2026-10-30: a dependent blocked behind a failed task stayed blocked after that task was resumed, capped and
-  // handed on, and the task carrying it on had finished. Only a hold blocks one now: the day's ceiling here.
-  it('starts what was blocked behind a capped task once the tasks carrying it on are done', async () => {
-    const s = await firstHeld(goalRunnerOn(bootHarness(), { plan: PLAN, answer: 'y' }));
-    const third = (): string | undefined => taskIn(s.h.store, '3')?.state;
-    expect(third()).toBe('blocked');
-    s.h.store.updateTask('1', { state: 'queued' });
-    s.h.bus.emit({ type: 'task.resumed', taskId: '1' });
-    capTask(s.h, '1');
-    await vi.waitFor(() => { expect(s.started.at(-1)?.taskId).toBe('4'); }, WAIT);
-    expect([third(), unjudged(s.h)]).toEqual(['blocked', true]);
-    await carriedToEnd(s);
-    s.goals.stop();
-  });
-
-  // Review of #2818: a capped task's own line filed again whole, with a fresh budget, and capped again, was handed on
-  // again — for ever, the burn the cap stops. Filed whole it was no smaller: capped, its goal waits on it, and nothing
-  // is filed for it again.
-  it('never hands on again a task its capped one was filed again whole as, and the goal waits on it', async () => {
-    const s = await restStartedOn();
-    capTask(s.h, '4');
-    // What waited on it starts without it, told so; once that is done the goal waits on the capped one.
-    await vi.waitFor(() => { expect(s.started.map((t) => t.taskId)).toEqual(['1', '2', '4', '3']); }, WAIT);
-    reportDone(s.h, '3');
-    await awaiting(s.h);
-    const rows = s.h.store.goalTasks('g1');
-    expect([goalOf(s.h)?.summary.split(':')[0], (rows.ok ? rows.value : []).map((r) => r.id)]).toEqual(['waiting on #4', ['1', '2', '3', '4']]);
-    s.goals.stop();
-  });
-
-  // The plan's second review (S5): a capped part is never dropped: its own line goes on whole, the goal finishes only
-  // once that does, and the capped row stays named in the goal's report.
-  it('never drops a capped part: its line goes on whole, and the goal finishes only after it', async () => {
-    const s = await restStartedOn();
-    const whole = s.h.store.task('4');
-    const brief = whole.ok ? whole.value?.brief ?? '' : '';
-    expect([brief.split('\n')[0], brief.includes('Carries on task #1, stopped at its cap'), brief.includes(CARRIES_WHOLE), unjudged(s.h)]).toEqual(['add the auth middleware', true, true, true]);
-    // The review that waited on #1 waits on the task carrying it on, and the goal is still unjudged when it starts.
-    await carriedToEnd(s);
-    const done = s.h.seen.filter((e) => e.type === 'goal.done');
-    expect(done.map((e) => [e.done, e.failed, e.summary.includes('#1 failed: killed:')])).toEqual([[3, 0, true]]);
-    s.goals.stop();
-  });
-
-  // #2988: a rest that could not be filed said `/resume g1 to try again`, and that /resume refused.
-  it('files the rest of a capped task on /resume once filing it failed', async () => {
-    const s = await twoStartedOn();
-    vi.spyOn(s.h.store, 'addTask').mockReturnValueOnce(err(new Error('disk full')));
-    capTask(s.h, '1');
-    reportDone(s.h, '2');
-    await awaiting(s.h);
-    expect(goalOf(s.h)?.summary).toBe('remaining work: #1 stopped at its cap and its rest could not be filed (disk full) — /resume g1 to try again');
-    expect(s.goals.unpause('g1')).toEqual(ok('goal g1 carries on: handing on its remaining work again'));
-    await vi.waitFor(() => { expect(s.started.map((t) => t.taskId)).toEqual(['1', '2', '4']); }, WAIT);
-    const filed = s.h.store.task('4');
-    expect([goalOf(s.h)?.state, filed.ok && filed.value?.brief.split('\n')[0]]).toEqual(['running', 'add the auth middleware']);
-    s.goals.stop();
   });
 
   // 2026-10-29: #2958 and #2989, g171's and g215's merges into their goal branch, sat queued 4 h under goals awaiting

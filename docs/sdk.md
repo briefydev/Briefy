@@ -317,8 +317,8 @@ project, path or id.
 Every event has `type`, `seq` and `at`, and `repo` unless it is the daemon's own. Grouped by what they are about:
 
 - **The conversation:** `turn.started`, `turn.delta`, `turn.done` (never after silence: a chat turn whose answer had no words
-  says in a last `turn.delta` what it ran and that the answer is left; no count of tool rounds ends a turn, only its
-  request's money allowance; an event's or a task's empty answer stays empty, for its caller to say), `turn.error`, `turn.retry`, `turn.doing` (what the
+  says in a last `turn.delta` what it ran and that the answer is left; no count of tool rounds ends a turn;
+  an event's or a task's empty answer stays empty, for its caller to say), `turn.error`, `turn.retry`, `turn.doing` (what the
   front's model says it is doing — its preamble, a reasoning title — the status row's words, live only, never stored),
   `turn.thinking` (the front's model thinking, where its vendor says so: a stretch opening, its running `tokens`
   estimate, its end as `ended` — the status row's, live only, never stored), `turn.calling` (the call the front's model
