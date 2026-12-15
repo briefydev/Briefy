@@ -100,8 +100,7 @@ describe('what a task spends', () => {
   // 2026-12-15: 3M weighted tokens used to kill it, on a plan that billed nothing for them.
   it('runs a task to its report however many tokens it reads', async () => {
     const { ended, seen } = await ran(spender);
-    expect(ended).toBe('done');
-    expect(seen.filter((e) => e.type === 'task.alert' && e.kind === 'kill')).toHaveLength(0);
+    expect([ended, seen.some((e) => e.type === 'task.alert' && e.kind === 'kill')]).toEqual(['done', false]);
   });
 
   // Owner, 2026-12-13: only money stops a task's work. Thirteen legs, each checkpoint naming the same failed attempt

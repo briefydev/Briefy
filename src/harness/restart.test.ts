@@ -1668,16 +1668,11 @@ describe('a task the last daemon left claimed by its native run', () => {
     return { next: await mustBoot(options), sent };
   };
 
-  it('runs again by itself after a restart where its record proves no agent was ever started', async () => {
-    const { next, sent } = await leftClaimed(0);
-    try {
-      expect(await until(() => rowOf(next.store, '1').state === 'done', 10_000)).toBe(true);
-      expect(sent.length).toBe(1);
-    } finally { await next.stop(); }
-  });
-
-  it('is taken over where an agent may have started: the sweep at start stopped what the last daemon left', async () => {
-    const { next, sent } = await leftClaimed(1);
+  it.each([
+    ['runs again by itself after a restart where its record proves no agent was ever started', 0],
+    ['is taken over where an agent may have started: the sweep at start stopped what the last daemon left', 1],
+  ])('%s', async (_name, attempts) => {
+    const { next, sent } = await leftClaimed(attempts);
     try {
       expect(await until(() => rowOf(next.store, '1').state === 'done', 10_000)).toBe(true);
       expect([rowOf(next.store, '1').ownerToken ?? '', sent.length]).toEqual(['', 1]);

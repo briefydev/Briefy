@@ -262,10 +262,10 @@ describe('the shell on the dial', () => {
 
   // No copy of the project holds its git store, so ^Z could not give the history back.
   onHost('asks before the git store is deleted, on every dial', async () => {
-    const dir = await project();
-    await atEveryDial(dir, async (at, profile) => {
-      for (const command of ['rm -rf .git', 'rm -f .git/HEAD']) await at.gate.call('g', 'shell', { command });
-      expect(at.asked, profile).toHaveLength(2);
+    const dir = await project(), losing = ['rm -rf .git', 'rm -f .git/HEAD'];
+    await atEveryDial(dir, async ({ gate, asked }, profile) => {
+      for (const command of losing) await gate.call('g', 'shell', { command });
+      expect(asked, profile).toHaveLength(losing.length);
     });
     expect(existsSync(join(dir, '.git', 'HEAD'))).toBe(true);
   });

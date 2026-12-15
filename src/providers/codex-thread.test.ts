@@ -638,6 +638,13 @@ await serveStdio({ name: 'briefy', eras: 'both', tools: [{ name: 'bridge_ready',
 });
 
 describe('a codex chat in its own harness (task row 99)', () => {
+  /** What the thread was opened with, once it answered a line: no sandbox, and every call asked of. */
+  const started = async (p: ReturnType<typeof codexThreadProvider>) => {
+    expect((await collectText(p, request('hi'), AbortSignal.timeout(2000))).ok).toBe(true);
+    const start = sent('thread/start')[0] ?? {};
+    expect(start).toMatchObject({ sandbox: 'danger-full-access', approvalPolicy: 'untrusted', config: { web_search: 'live' } });
+    return start;
+  };
   it('keeps its own tools, runs what is allowed with no sandbox behind the answer, asks of every call, and answers each ask through its door', async () => {
     fresh();
     answerers.clear();
@@ -646,9 +653,7 @@ describe('a codex chat in its own harness (task row 99)', () => {
     const board = { name: 'board', description: 'the board', inputSchema: { type: 'object' }, shape: {} };
     const read = { name: 'read_file', description: 'reads', inputSchema: { type: 'object' }, shape: {} };
     const p = codexThreadProvider({ model: null, prefix: 'p', cwd: '/tmp', tools: [board, read], dispatch: () => Promise.resolve(ok(null)), own });
-    expect((await collectText(p, request('hi'), AbortSignal.timeout(2000))).ok).toBe(true);
-    const start = sent('thread/start')[0] ?? {};
-    expect(start).toMatchObject({ sandbox: 'danger-full-access', approvalPolicy: 'untrusted', config: { web_search: 'live' } });
+    const start = await started(p);
     const config = z.object({ features: z.record(z.string(), z.boolean()) }).parse(start['config']);
     // Its own shell stays on; what acts where no ask reaches is off, as the CLI lists it.
     expect(config.features['shell_tool']).toBeUndefined();
@@ -672,9 +677,7 @@ describe('a codex chat in its own harness (task row 99)', () => {
       model: null, prefix: 'p', cwd: process.cwd(), tools: [tool('board'), tool('shell'), tool('git')], dispatch: () => Promise.resolve(ok(null)), own,
       toolOwner: () => 'this-turn-has-a-private-owner-capability', native: { mcp: true, connect: () => Promise.resolve(ok(server)), before: () => Promise.resolve(ok(undefined)) },
     });
-    expect((await collectText(p, request('hi'), AbortSignal.timeout(2000))).ok).toBe(true);
-    const start = sent('thread/start')[0] ?? {};
-    expect(start).toMatchObject({ sandbox: 'danger-full-access', approvalPolicy: 'untrusted', config: { web_search: 'live' } });
+    const start = await started(p);
     expect(start).not.toHaveProperty('environments');
     expect(sent('turn/start')[0]).not.toHaveProperty('environments');
     expect(bridgeOf(start).config.env).toMatchObject({ BRIEFY_OWN_TOOLS: '1' });

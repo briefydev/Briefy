@@ -1,9 +1,9 @@
 // **Which request a task's spend is counted under** (the architecture plan, "Budget and context"): bound once, before its
 // first leg. It is a record, never a limit (2026-12-15): what stops work is billed money alone, the day's and a goal's.
-import { isGoalId } from '../core/goal.js';
-import { err, ok, type Result } from '../core/result.js';
 import type { RequestIdentity } from '../memory/invocation-usage.js';
 import type { Store, TaskRow } from '../memory/store.js';
+import { isGoalId } from '../core/goal.js';
+import { err, ok, type Result } from '../core/result.js';
 import { accountingParent, fileChild } from './accounting-parent.js';
 import { carriesOn } from './goal-block.js';
 

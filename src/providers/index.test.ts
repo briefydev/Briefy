@@ -323,8 +323,7 @@ describe('installed ACP chat', () => {
       if (m.method === 'session/new') cli.send({ jsonrpc: '2.0', id: m.id, result: { sessionId: 's1' } });
       if (m.method === 'session/prompt') { prompted.resolve(m.params?.['prompt']); cli.send({ jsonrpc: '2.0', id: m.id, result: { stopReason: 'end_turn' } }); }
     });
-    const provider = acpProvider(acpOptions());
-    const events = await collectAcp(provider.stream(acpRequest({ messages: pictures })));
+    const picturing = acpProvider(acpOptions()), events = await collectAcp(picturing.stream(acpRequest({ messages: pictures })));
     const blocks = z.array(z.record(z.string(), z.string())).parse(await prompted.promise);
     expect(blocks.slice(1)).toEqual([{ type: 'image', mimeType: 'image/png', data: 'aGk=' }, { type: 'image', mimeType: 'image/jpeg', data: 'eW8=' }]);
     expect(blocks[0]?.['type']).toBe('text');
@@ -332,7 +331,7 @@ describe('installed ACP chat', () => {
     expect(blocks[0]?.['text']).toContain('"images":["image 2"]');
     expect(blocks[0]?.['text']).not.toContain('aGk=');
     expect(events.at(-1)?.type).toBe('done');
-    await provider.close();
+    await picturing.close();
   });
 
   it('refuses pictures after initialize where the agent does not read images, opening no session', async () => {
@@ -369,7 +368,7 @@ describe('installed ACP chat', () => {
     expect((await cli.request('forbidden', 'session/request_permission', params)).result).toEqual({ outcome: { outcome: 'cancelled' } });
     expect((await cli.request('refused', 'session/request_permission', { ...params, toolCall: { ...params.toolCall, toolCallId: 'native2' }, options: [...params.options, { kind: 'reject_once', optionId: 'not-this' }] })).result).toEqual({ outcome: { outcome: 'selected', optionId: 'not-this' } });
     expect(permit).toHaveBeenCalledTimes(1);
-    expect((await cli.request('fs', 'fs/read_text_file', { sessionId: 's1', path: '/private' })).error).toEqual({ code: -32601, message: 'Use Briefy tools for this operation' });
+    expect((await cli.request('fs', 'fs/read_text_file', { sessionId: 's1', path: '/private' })).error).toEqual({ code: -32601, message: 'Not offered here: use your own tools for this' });
     expect(cli.calls[0]?.params?.['clientCapabilities']).toEqual({});
     cli.send({ jsonrpc: '2.0', id: asked.id, result: { stopReason: 'end_turn' } });
     expect((await result).at(-1)).toMatchObject({ type: 'done' });

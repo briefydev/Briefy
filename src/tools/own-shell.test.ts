@@ -1,9 +1,9 @@
 // A command the model's own harness runs, through the real door and the real dial: an ordinary one runs with no card, as
 // in its own CLI, and only what publishes, reads a secret, deletes past the project or changes the machine asks.
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import type { Profile } from '../core/profile.js';
 import { lastUndo } from '../core/undo.js';
 import { askingPermits } from '../harness/dispatch.js';

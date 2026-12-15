@@ -1,8 +1,8 @@
+import { describe, expect, it } from 'vitest';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
-import { tempDir } from '../workers/fixture.js';
 import { sends, toolCaches } from './typed-reach.js';
+import { tempDir } from '../workers/fixture.js';
 
 describe('what a line reaches past the project', () => {
   it('reads a line that publishes, by each registry’s own words, and never one that only fetches', () => {
