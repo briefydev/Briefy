@@ -31,7 +31,7 @@ export type Dispatch = (name: string, input: unknown, signal?: AbortSignal) => P
 export type OwnCall =
   | { readonly kind: 'read'; readonly path: string }
   | { readonly kind: 'edit'; readonly path: string; /** The harness's own call as it made it — the old text and the new, or the whole file — for the card that asks leave for it to show. Absent where a maker's call has no such shape. */ readonly change?: unknown }
-  | { readonly kind: 'shell'; readonly command: string }
+  | { readonly kind: 'shell'; readonly command: string; /** Left running past its answer. */ readonly background?: true }
   | { readonly kind: 'other'; readonly name: string; readonly input: unknown };
 
 /** **A path as the chat pane shows it** (task row 99): from the folder where it is inside it, as Briefy's own tools
@@ -43,7 +43,9 @@ export const shownPath = (cwd: string, path: string): string => {
 
 /** Briefy's tools a harness's own tools do again (task row 99): not given to a chat whose model holds its own, so it
  *  has one way to read. */
-export const OWN_DOES: ReadonlySet<string> = new Set(['read_file', 'search', 'list_files', 'edit_file']);
+const OWN_DOES: ReadonlySet<string> = new Set(['read_file', 'search', 'list_files', 'edit_file']);
+/** …and where it runs its own commands too, Briefy's shell and git. */
+export const OWN_RUNS: ReadonlySet<string> = new Set([...OWN_DOES, 'shell', 'git']);
 
 /** What a harness that runs its own tools reaches Briefy through (task row 99). */
 export type OwnDoor = {
@@ -52,6 +54,8 @@ export type OwnDoor = {
   readonly permit: (call: OwnCall, signal?: AbortSignal, /** The call's own id (task row 100): its card names it, so its row says it waits on you. */ callId?: string) => Promise<string | null>;
   /** The never-rules (`harness/never.ts`), read off the call as its vendor names it: the rule that forbids it, or null. */
   readonly forbid: (tool: string, input: unknown, call?: OwnCall) => string | null | Promise<string | null>;
+  /** Whether the person answers this call first, even where the CLI's own settings allow it (`tools/weighed.ts asksFirst`). */
+  readonly asks?: (tool: string, input: unknown, call: OwnCall) => Promise<boolean>;
   /** A call about to run, before it runs: drawn in the chat as Briefy's own tools' rows are — `shown` in Briefy's
    *  words (shell, read_file, edit, search), never the vendor's — and a file it edits is kept as it was, for `^Z`. */
   readonly seen: (id: string, call: OwnCall, shown: { readonly name: string; readonly input: unknown }) => void;
@@ -184,6 +188,8 @@ export type Provider = {
   /** **The path's own guess at your next line** (task row 96), where its vendor makes one after a turn: who hears it.
    *  It comes after the turn's `done`, so it never holds the turn up. */
   readonly hears?: (listener: (line: string) => void) => void;
+  /** **What the model says when no line asked** — a command it left running has ended: the words of that turn, whole. */
+  readonly speaks?: (listener: (words: string) => void) => void;
   close(): Promise<void>;
 };
 

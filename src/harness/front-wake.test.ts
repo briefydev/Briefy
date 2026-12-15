@@ -7,11 +7,9 @@ import { offlineFront } from './fixture.js';
 import { EVENT_PREFIX } from './front-state.js';
 import { createWake, wakeLine, shownNews } from './front-wake.js';
 import { BY_YOU } from '../tools/types.js';
-import { ASK_AGAIN, CORRECTION_HELD, FRONT_ONLY } from '../core/words.js';
-import { FRONT, KILL } from '../core/budgets.js';
+import { FRONT_ONLY } from '../core/words.js';
+import { FRONT } from '../core/budgets.js';
 import { claimPause } from './reopen.js';
-import { withRetryOwner, withRetryTask } from './retry-fixture.js';
-import { keepRefusals, resumeLiftOf } from './retry-limits.js';
 import { formOf } from '../ui/forms.js';
 import { reduceTree, emptyTree } from '../ui/tree.js';
 import { REPLAYED_EVENTS } from '../core/rpc.js';
@@ -61,8 +59,6 @@ describe('what the daemon wakes the front with', () => {
       `task #2188 done — added split · /report 2188 has the details\n${FRONT_ONLY}its branch is chore/audit-board-rows; it lands with goal g176`,
     );
     expect(wakeLine(stamped({ type: 'task.failed', taskId: '77', message: 'verifier: test failed' }))).toBe('task #77 failed — verifier: test failed · /resume 77 tries again from its checkpoint');
-    // A task handed on near its cap is never resumed (`spend.ts overBudget`): the wake offers no /resume it would refuse.
-    expect(wakeLine(stamped({ type: 'task.failed', taskId: '78', message: 'handed on near its task cap — its uncommitted work is kept as 12345678 on its branch' }))).not.toContain('/resume 78');
     // A stop you made is said as yours (task row 113): "failed — killed by you" read as a failure to explain.
     expect(wakeLine(stamped({ type: 'task.failed', taskId: '77', message: 'killed by you' }))).toBe('task #77 stopped by you');
     expect(wakeLine(stamped({ type: 'task.failed', taskId: '77', message: 'killed by you: removed from the crew' }))).toBe('task #77 stopped by you — removed from the crew');
@@ -78,9 +74,7 @@ describe('what the daemon wakes the front with', () => {
     expect(wakeLine(stamped({ type: 'task.paused', taskId: '77', why: 'by the leash: 3 parks', lift: '/resume 77' }))).toBe('task #77 paused by the leash: 3 parks — /resume 77 carries on');
     // Walk 8: your own pause is on the task's row; as news it stayed under the chat after the task ran on and merged.
     expect(wakeLine(stamped({ type: 'task.paused', taskId: '5', why: BY_YOU, lift: '/resume 5' }))).toBeNull();
-    // A lift that is no resume says what to do itself (truth review, 2026-11-29: "…it is filed as a new task carries on").
-    expect(wakeLine(stamped({ type: 'task.paused', taskId: '7', why: CORRECTION_HELD, lift: ASK_AGAIN }))).toBe('task #7 paused as nothing can carry it on from where it stopped — ask for the work again: it is filed as a new task');
-    expect(wakeLine(stamped({ type: 'task.paused', taskId: '7', ...claimPause('7') }))).toBe(`task #7 paused ${claimPause('7').why} — ${claimPause('7').lift}`);
+    expect(wakeLine(stamped({ type: 'task.paused', taskId: '7', ...claimPause('7') }))).toBe(`task #7 paused ${claimPause('7').why} — ${claimPause('7').lift} carries on`);
     expect(wakeLine(stamped({ type: 'task.merged', taskId: '76', branch: 'b', files: ['a', 'b'], auto: true }))).toBe('task #76 merged by Briefy — 2 files landed in the checkout · /report 76 has the details');
     // A goal's task lands on the goal's branch, not in the checkout (live drive, 2026-12-11).
     expect(wakeLine(stamped({ type: 'task.merged', taskId: '18', branch: 'b', files: ['a', 'b'], auto: true, into: 'feat/goal' }))).toBe('task #18 merged by Briefy — 2 files landed on feat/goal · /report 18 has the details');
@@ -121,15 +115,6 @@ describe('what the daemon wakes the front with', () => {
     const not = `${NOT_PUBLISHED} — add --json flag · checks: test ✓ · your rule refuses this: never push`;
     expect([out, not, 'updated PR #7'].map((detail) => wakeLine(stamped({ type: 'task.alert', taskId: '1', kind: 'pr', detail })))).toEqual([`#1: ${out}`, `#1: ${not}`, null]);
   });
-
-  // The fourth walk, 2026-11-29: "/resume 36 tries again from its checkpoint" under an ending the door refuses a bare
-  // resume of. The news names the step the door names: your word while a correction is left, else the work asked again.
-  it.each([[0, '/resume 1 <what holds>'], [KILL.verifyRetries, ASK_AGAIN]] as const)('names the step the resume door names for a failure it refuses, %i corrections spent', (retries, lift) =>
-    withRetryTask('mend the note', 'implement', async (h) => {
-      await withRetryOwner(h.store, '1', (l) => { keepRefusals(h, { taskId: '1' }, l, { refused: 'failure', status: 'failed', grant: '', retries }); });
-      expect(h.store.updateTask('1', { state: 'failed', summary: 'verifier: constraints failed' }).ok).toBe(true);
-      expect(wakeLine(stamped({ type: 'task.failed', taskId: '1', message: 'verifier: constraints failed' }), new Map(), undefined, (id) => resumeLiftOf(h.store, id))).toBe(`task #1 failed — verifier: constraints failed · ${lift}`);
-    }));
 
   // Row 41 (2026-10-01): the row said `ungated` and the front, told only "done", reported a pass.
   it('says ungated on the done line of a task whose newest verdict ran no check, and nothing of it where one ran', async () => {

@@ -1048,14 +1048,14 @@ describe('the installed-binary front (no plan login is exercised)', () => {
     const initialize = await binaryWrite(run, 'control_request');
     expect(initialize).toMatchObject({ request: {
       subtype: 'initialize', sdkMcpServers: ['briefy'],
-      hooks: { PreToolUse: [{ hookCallbackIds: ['worker-0-0', 'worker-0-1'] }] },
+      hooks: { PreToolUse: [{ hookCallbackIds: ['worker-0-0', 'worker-0-1', 'worker-0-2'] }] },
       sdkMcpServerManifests: { briefy: {
         initializeResult: { protocolVersion: '2025-11-25', capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'briefy', version: '1' } },
         toolsListResult: { tools: [{ name: 'board', description: 'Read the board', inputSchema: { type: 'object' } }] },
       } },
     } });
     expect(run.args[run.args.indexOf('--setting-sources') + 1]).toBe('user');
-    expect(run.args[run.args.indexOf('--tools') + 1]).toBe('Read,Grep,Glob,Edit,Write,NotebookEdit,LSP,WebFetch,WebSearch,Skill,ToolSearch,TaskStop');
+    expect(run.args[run.args.indexOf('--tools') + 1]).toBe('Bash,Read,Grep,Glob,Edit,Write,NotebookEdit,LSP,WebFetch,WebSearch,Skill,ToolSearch,TaskStop,Agent,Monitor,ListMcpResourcesTool,ReadMcpResourceTool');
     expect(run.args[run.args.indexOf('--append-system-prompt') + 1]).toMatch(/\n\np$/u);
     expect(run.args).not.toContain('--settings');
     expect(run.args).toContain('--prompt-suggestions');
@@ -1074,7 +1074,7 @@ describe('the installed-binary front (no plan login is exercised)', () => {
     expect(await binaryControl(run, 'shell', { subtype: 'can_use_tool', tool_name: 'Bash', tool_use_id: 'bash', input: { command: 'touch made.txt' } })).toMatchObject({ response: { behavior: 'deny', message: 'denied by user: shell' } });
     const pre = { hook_event_name: 'PreToolUse', session_id: BINARY_SESSION, transcript_path: '', cwd: ctx.cwd, tool_use_id: 'edit', tool_name: 'Edit', tool_input: { file_path: '/tmp/.env', old_string: 'a', new_string: 'b' } };
     expect(await binaryControl(run, 'forbid', { subtype: 'hook_callback', callback_id: 'worker-0-0', input: pre })).toMatchObject({ response: { hookSpecificOutput: { permissionDecision: 'deny', permissionDecisionReason: 'forbidden by rule: never read .env' } } });
-    await binaryControl(run, 'prepare', { subtype: 'hook_callback', callback_id: 'worker-0-1', input: { ...pre, tool_input: { file_path: '/tmp/a.ts', old_string: 'a', new_string: 'b' } } });
+    await binaryControl(run, 'prepare', { subtype: 'hook_callback', callback_id: 'worker-0-2', input: { ...pre, tool_input: { file_path: '/tmp/a.ts', old_string: 'a', new_string: 'b' } } });
     expect(h.seen).toEqual(['edit edit edit {"path":"a.ts"}']);
     expect(await binaryControl(run, 'board-call', chatMcp('tools/call', { name: 'board', arguments: {} }))).toMatchObject({ response: { mcp_response: { result: { isError: false, content: [{ type: 'text', text: '{"tasks":["42"]}' }] } } } });
     turn = { id: 'two', owner: 'front-owner-two' };
@@ -1127,6 +1127,31 @@ describe('the installed-binary front (no plan login is exercised)', () => {
     ]);
     expect(await suggested.promise).toBe('what next?');
     expect(fixture.transport.start).toHaveBeenCalledOnce();
+    await provider.close();
+  });
+
+  // 2026-12-15, live: a command left running ended, the model said so, and it came glued to the answer of the next line.
+  it('hears what the model says between lines on its own, and never as the next line’s answer', async () => {
+    const fixture = binaryFixture();
+    const { provider } = binarySession(fixture);
+    const spoken: string[] = [];
+    const begins = (at: BinaryRun, sent: unknown): void => { at.emit({ type: 'command_lifecycle', state: 'started', command_uuid: z.object({ uuid: z.string() }).parse(sent).uuid }); };
+    provider.speaks?.((words) => { spoken.push(words); });
+    const first = binaryEvents(provider.stream(asked('auto', 'start it')));
+    const run = await fixture.next();
+    run.emit({ type: 'system', subtype: 'init', apiKeySource: 'none', session_id: BINARY_SESSION, capabilities: ['interrupt_cancel_queued_v1', 'msg_lifecycle_v1'] });
+    begins(run, await binaryWrite(run, 'user'));
+    run.emit({ ...chatResult('started'), result_index: 0 });
+    await first;
+    const next = binaryEvents(provider.stream(asked('auto', '2+2?')));
+    const line = await binaryWrite(run, 'user');
+    run.emit(binaryDelta('It finished.'));
+    run.emit({ ...chatResult('It finished.'), origin: { kind: 'task-notification' }, result_index: 1 });
+    begins(run, line);
+    run.emit(binaryDelta('4'));
+    run.emit({ ...chatResult('4'), result_index: 2 });
+    expect((await next).flatMap((e) => (e.type === 'delta' ? [e.text] : []))).toEqual(['4']);
+    expect(spoken).toEqual(['It finished.']);
     await provider.close();
   });
 

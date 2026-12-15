@@ -586,6 +586,15 @@ describe('what a task has read that is a secret (the taint)', () => {
     };
     expect(Object.fromEntries(Object.keys(said).map((command) => [command, read(command)]))).toEqual(said);
   });
+  it('a line that only names a secret’s file reads nothing of it, and one that opens it or hands its name on does', () => {
+    const reads = (command: string): boolean => secretReadIn({ input: { command }, what: 'Bash' }, (path) => path.endsWith('.env')) !== null;
+    const names = ['ls -la .env', 'git check-ignore -v .env', 'echo .env >> .gitignore', '[ -f .env ] || touch .env', 'cp .env.example .env', 'echo PORT=1 > .env', 'find . -name .env'];
+    expect(names.filter(reads)).toEqual([]);
+    const opens = ['cat .env', 'cat < .env', 'cp .env /tmp/x', 'mv .env a.txt', 'source .env', 'ls .env | xargs cat', 'echo "$(cat .env)"', 'find . -name .env -exec cat {} +', 'ls .env; cat .env', 'git add .env'];
+    expect(opens.filter((l) => !reads(l))).toEqual([]);
+    expect(reads('echo $GITHUB_TOKEN')).toBe(true);
+  });
+
   it('a key file that is there taints, and a secret by name taints wherever it is', () => {
     expect(secretReadIn({ input: { file_path: 'certs/server.key' }, what: 'Read' }, there(['certs/server.key']))).toBe('certs/server.key');
     expect(secretReadIn({ input: { command: 'echo $API_KEY' }, what: 'Bash' }, there([]))).toBe('API_KEY');

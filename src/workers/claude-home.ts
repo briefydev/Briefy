@@ -83,12 +83,10 @@ export const HEADLESS_SHELL = { BASH_DEFAULT_TIMEOUT_MS: String(WORKER.bashTimeo
  *  never the attach terminal or a room: those are the developer at their own CLI (a room reads their memory, task row 52). */
 export const NO_MEMORY = { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' } as const;
 
-/** **The CLI's tools a worker is not offered** (task row 9; decision 26, 2026-11-16). `Agent` and `Task` start a sub-agent,
- *  and so does `Workflow` ("orchestrates multiple subagents", its own description): a worker starts none, and the hook
- *  refuses the call too (`subagents.ts`). `ScheduleWakeup` paces the `/loop` command and `ListAgents` lists sessions to
- *  message, neither a worker's. Each was in every worker call — 5,371, 4,886 and 1,151 characters of tool definition on
- *  2.1.325, read off a stand-in's capture of the request — and gone from it with them named here. */
-export const WORKER_TOOLS_OFF: readonly string[] = ['Agent', 'Task', 'Workflow', 'ScheduleWakeup', 'ListAgents'];
+/** **The CLI's tools a worker is not offered** (decision 26, 2026-11-16). `Workflow` is a script that starts dozens of
+ *  agents, which the CLI itself offers only to a person who asks for one. `ScheduleWakeup` paces the `/loop` command and
+ *  `ListAgents` lists sessions to message, neither a worker's. Its sub-agents (`Agent`, `Task`) are its own (2026-12-15). */
+export const WORKER_TOOLS_OFF: readonly string[] = ['Workflow', 'ScheduleWakeup', 'ListAgents'];
 
 /** **How long the CLI keeps what it caches.** On a plan login it writes every entry for an hour unless told otherwise
  *  (2.1.282 and 2.1.287 alike: a subscriber's `sdk` turns are on its one-hour list, and `FORCE_PROMPT_CACHING_5M` is

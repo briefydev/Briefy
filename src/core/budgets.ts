@@ -4,7 +4,7 @@ export const LATENCY = {
   overheadMs: 30, // R1: keypress → request sent
   ttftP50Ms: 500, // R1: first token on screen, median
   ttftP95Ms: 900, // R1: first token on screen, tail
-  turnTimeoutMs: 90_000, // one model round with no human in the loop
+  turnTimeoutMs: 300_000, // the longest silence of one model round with no human in the loop: a model may think this long before it says a word
   managedRoundTimeoutMs: 600_000, // a managed loop waits for permission cards inside the stream
 } as const;
 
@@ -31,7 +31,7 @@ export const FRONT = {
   // A line sent while another turn answers waits its turn, first come first served (row 41: ten `briefy say` at
   // once came back nine refusals). A person queues a few, the phone, the panel and an agent's `say` add theirs; past
   // this many waiting the lines are a script in a loop, each a paid turn, so the next is refused and said instead.
-  linesWaiting: 16,
+  linesWaiting: 1000,
 } as const;
 
 /** Goals (A1): the chat files the linked tasks, one card, then git and the verifier do the rest. */
@@ -68,18 +68,6 @@ export const BRIEF = {
 export const SPEC = {
   omissions: 6,
   pinLines: 40, pinTokens: 1_000,
-} as const;
-
-/** The arbiter (the owner's fix 3, 2026-09-16): one judge, one call, at three gates — a spec filed, a report the
- *  verifier refused, a task done. Off every hot path: nothing is held open while it thinks, so it may take longer
- *  than the answerer's five seconds and still costs one call of about a thousand tokens in, a word and a sentence
- *  out. A gate whose only answer is settled by code asks nothing (`harness/arbiter.ts`). */
-export const ARBITER = {
-  outputTokens: 160, // the schema: a word and one sentence, never an essay
-  ms: 20_000, // one call; past it the code's own default stands, which is what the gate did before there was a judge
-  tailLines: 20, // of a failed check's output, the last ones the judge reads
-  reportChars: 800, // of the report — summary, decisions, open questions — the judge reads
-  decisionsShown: 8, // decisions briefy made for the task, newest, when a refusal is judged
 } as const;
 
 /** Workers (R15, §7): a warm spare per adapter hides the boot; each CLI compacts its own context. */
@@ -234,18 +222,13 @@ export const MEMORY = {
   ruleChars: 500, // a standing rule is a sentence: the longest any test or eval phrases one is 89 (E1's e1-086), so a line past this is a paste, kept as typed, as advice, and never read by the grammar — a 200 KB one held the daemon's loop 89 s there (2026-10-01)
 } as const;
 
-/** Kill criteria and limits (pain 6/9): a task that eats its token budget is stopped, not admired — the money limit. */
+/** Limits on how much runs at once, and for how long (pain 6/9). */
 export const KILL = {
-  capWarnLegs: 2, // legs short of the token budget, at the rate a task spends it, at which the worker's next input says "commit what you have now" (S110): #250 died at a cap with 12 files changed and nothing committed
-  // handOns: times a capped task's rest is handed on down one chain before its goal waits on it instead (goal-block.ts
-  // mayHandOn): each fresh task has a whole budget, so an unbounded chain is the burn the cap stops.
-  handOns: 2, maxTaskTokens: 3_000_000, // tokens a task SPENDS over all its legs — every request's input, its cache read weighted at what the model bills it (spend.ts spentOf, a tenth today) — never the size of one request's context
   // wipLimit: tasks running at once; the rest wait as queued (review bandwidth is the real limit). queued: starts that
-  // may wait for a slot at once, every repo's together (`core/semaphore.ts`) — a guess, NOT a measurement: no queue depth
-  // has been measured. Twice the hundred tasks at once the scale eval files (e6), so ordinary work never meets it; past
-  // it a new build start is a filer in a loop, refused out loud rather than queued for ever.
-  wipLimit: 6, queued: 200,
-  fanOut: 0, // subagents one worker may start: none (tasks 2026-09-17 row 9) — a sub-agent runs outside the jail, the budget and the board; a limit above 0 offers it again on the terminal path
+  // may wait for a slot at once, every repo's together (`core/semaphore.ts`): no bound worth meeting, since waiting is
+  // what a queue is for; a person's own lower limit holds.
+  wipLimit: 6, queued: 1_000_000,
+  fanOut: 1000, // sub-agents one worker may start: as many as its work asks for; a person's own lower limit holds
   verifyRetries: 2, // a report the verifier refuses goes back at most this many times — each one the judge's call, never the loop's (`harness/recourse.ts`)
   verifyTimeoutMs: 300_000, // one verifier command, where its repo gives it no time of its own
 } as const;
@@ -283,26 +266,11 @@ export const BUDGET = {
   // cache reads at what the model bills for them (`harness/spend.ts spentOf`): counted whole, a healthy goal "spent"
   // 13.8M and parked three tasks of a day nobody paid for (2026-09-25). Weighed so, the dearest goal on record took
   // 1.93M and the busiest day 4.01M, at ~$9.67 a million — so the day is twice those, never under the dollar line at
-  // that price, and in order with the task kill: a task (3M) ≤ the day.
+  // that price.
   // **The day's tokens hold key work only** (S115): scaled by the dollar rule, they put a dollar rule on a plan's free
-  // work (2026-10-15, 32252k of 32000k). A plan's day is its own window's, and the task kill's.
-  // **Retired, 2026-11-16**: a goal's own token ceiling (4M weighted) and its token pause (350M, the owner 2026-10-29).
-  // A goal is one request now, and its request's allowance holds every leg of it on every dial (decisions 18-20).
-  // **A request's allowance** (the architecture plan, "Budget and context": one request has one total budget, chat,
-  // reviews and repairs included), in the weighted unit above, by kind, fixed on the request at its first admission and
-  // owner-settable as `limits.taskRequestTokens` and `limits.goalRequestTokens` (decisions 19 and 20, 2026-11-16). Read
-  // 2026-11-16 off the owner's store (read-only, the 14 days from 2026-11-02): 15 of 1164 tasks carried a request, so
-  // the units were grouped by hand. A goal with its tasks: p90 8.83M over 24 units, so 9.0M, rounded up to the next
-  // 0.5M; one 4M line would have paused 7 of the 24 goals. A lone task's was 2.0M (its p90 with its reviews and fixes,
-  // 1.95M over 90 units) until corrected the same day (decision 19): under the task's own cap (`KILL.maxTaskTokens`, 3M)
-  // its request stopped it first, and the nesting the day, a request and a task keep (day ≥ request ≥ task) broke. So
-  // the task's cap plus room for its reviews and checks, measured at about 0.16M a task in that night's bench: 3.5M.
-  // `limits.test.ts` holds every default at or above the task's cap.
-  // **Its delivery reserve** (the plan: "Preserve room for verification and delivery"): the part of a request's room
-  // only a review, a check's leg and a repair of reviewed or delivered work may draw; every other leg and call stops
-  // short of it (`harness/spend-reservations.ts drawsReserve`). One task's review and checks, measured at about 0.16M a
-  // task in the bench of 2026-11-16: 160k, so the last review of a request is never starved by its own build legs.
-  perTaskRequestTokens: 3_500_000, perGoalRequestTokens: 9_000_000, deliveryReserveTokens: 160_000, // a request's allowance by kind; its delivery reserve
+  // work (2026-10-15, 32252k of 32000k). A plan's day is its own window's.
+  // **Retired, 2026-12-15**: a task's token cap (3M) and a request's allowance (3.5M, 9M for a goal). Tokens are not money;
+  // the dollars of a day and of a goal are, and they alone stop work.
   perDayTokens: 8_000_000, // what work that can bill a key runs in a day, beside its dollars: an unpriced key model books $0
   heldListed: 5, // tasks a day's ceiling still holds from an earlier day, named in the digest newest first; the rest are one clause
 } as const;

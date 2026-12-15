@@ -40,6 +40,8 @@ export type FrontOptions = {
   /** The offer to make this folder a repo — what `/init` runs, and what a task with no pool raises (§27.1 1.33). */
   readonly offer: Offer;
   readonly tasks: TaskControls;
+  /** A command the chat runs by itself on full-auto, on news nobody typed: its merge is an automatic one. */
+  readonly unasked?: boolean;
   /** The pooled continuation for a chat browser or phone goal, when workers are available. */
   readonly chatDrive?: ((turn: ChatTurn) => NonNullable<ToolContext['drive']>) | undefined;
   /** Prefix segments in their fixed order: profile, rules, project card (§3.2). */

@@ -33,8 +33,7 @@ export type TaskRow = RowHead &
    *  checkpoint ask books its own. Absent while none has run, and on a row filed before v52. */
   readonly legs?: number;
   /** **The weighted tokens this task has spent, over every run of it** (Dependable, part 15, v53): its watch's own
-   *  total (`watch.ts Before.kept`), what `KILL.maxTaskTokens` is held against — the board row reads it against that
-   *  budget. Absent while no leg has spent, and on a row filed before v53. */
+   *  total (`watch.ts Before.kept`), which the board's details say. Absent while no leg has spent, and on a row filed before v53. */
   readonly tokensSpent?: number;
   readonly costUsd: number;
   readonly lastAction: string;

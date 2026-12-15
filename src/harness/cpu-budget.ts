@@ -4,11 +4,9 @@
 // one that spent half a core or more since the last look is weighed to the running task whose checkout it runs in, where
 // it carries this daemon's mark (`owned.ts`), alone or with a worker's leg after it — a process the worker started and
 // let go of included, which a tree from the worker's own process misses. A task over its `workerCores` (a limit: half
-// the cores unless set) at ten looks in a row is paused at its checkpoint, said with what ran; `/resume` takes it up, and
-// the limit is a repo's `.briefy.json` or the daemon's to raise. A task you drive yourself is not paused: a room, or a
-// worker whose terminal you opened. **It pauses only.** It stops no process itself, and that stays off until the owner
-// says so: what is over half a core may be the worker's own CLI, in the middle of its checkpoint. The pause, once it lands,
-// ends what the worker left running, as `/pause` does (`pool.ts closeLeg`); its files and branch stay.
+// the cores unless set) at ten looks in a row has that said on it once, with what ran, and goes on: it was paused until
+// 2026-12-15, and a big test suite, a build or a video render is the work, not a fault. `/pause` or `/kill` is the
+// person's. A task you drive yourself is not said: a room, or a worker whose terminal you opened.
 import { realpath } from 'node:fs/promises';
 import { tryCatch, type Result } from '../core/result.js';
 import { taskRows, type TaskRow } from '../memory/store.js';
@@ -17,21 +15,18 @@ import { markOf, ownerOf, SAME_OWNER_S, thisOwner } from '../workers/owned.js';
 import { cwdsOf } from '../workers/weigh.js';
 import type { EventBus } from '../core/events.js';
 import type { Store } from '../memory/store.js';
-import type { TaskControls } from '../tools/types.js';
 
 /** A minute between looks: a test run is minutes of many cores and ends; a model server is hours and does not. */
 const EVERY_MS = 60_000;
-/** Looks in a row over the budget before the task is paused: ten minutes. */
+/** Looks in a row over the budget before it is said: ten minutes. */
 export const LOOKS = 10;
-/** Looks a refused pause is asked again at, the first included; then not until the task has been under its budget. */
-const ASKS = LOOKS;
-/** What a process must have spent since the last look to count toward the existing per-task pause. */
+/** What a process must have spent since the last look to count toward its task's budget. */
 const HEAVY = 0.5;
 const MS = 1000;
 
-/** What the watch reads of an attached repo (`booted.ts Booted`): its rows, its tasks' pause, where a refused one is
+/** What the watch reads of an attached repo (`booted.ts Booted`): its rows, where a task over its budget is
  *  said, and a worker's terminal, which a pool's worker has only while you have it open. */
-export type Repo = { readonly repo: string; readonly store: Pick<Store, 'tasks'>; readonly tasks: Pick<TaskControls, 'pause'>; readonly bus: Pick<EventBus, 'emit'>; readonly runner: { readonly screen: (taskId: string) => Result<{ readonly live: () => boolean }, string> } | null };
+export type Repo = { readonly repo: string; readonly store: Pick<Store, 'tasks'>; readonly bus: Pick<EventBus, 'emit'>; readonly runner: { readonly screen: (taskId: string) => Result<{ readonly live: () => boolean }, string> } | null };
 /** How the machine is read; the real one in production, a played one in a test. */
 export type CpuMachine = {
   readonly table: () => Promise<Result<readonly Spent[], string>>;
@@ -88,7 +83,7 @@ const chargeTo = async (measured: readonly Measured[], repos: readonly Repo[], m
 
 const coresOf = (procs: readonly Measured[]): number => procs.reduce((sum, p) => sum + p.cores, 0);
 
-/** What a paused task says ran: its heaviest processes by name, and how much of the machine they held. */
+/** What ran: its heaviest processes by name, and how much of the machine they held. */
 const overLine = (cores: number, budget: number, procs: readonly Measured[]): string => {
   const names = [...new Set(procs.toSorted((a, b) => b.cores - a.cores).map((p) => p.name))].join(', ');
   return `it held ${cores.toFixed(1)} cores for ${String(LOOKS)} min (${names}), over its budget of ${String(budget)}`;
@@ -111,19 +106,14 @@ export const watchCpu = (d: { readonly all: () => readonly Repo[]; readonly core
   let last = new Map<number, Spent>();
   let lastAt: number | null = null;
   const over = new Map<string, number>();
-  /** One task's look: one more in a row over its budget, or none; a pause asked for at `LOOKS`, and where it is refused at
-   *  the next ones, said once. */
+  /** One task's look: one more in a row over its budget, or none; said at `LOOKS`, once until it has been under. */
   const weigh = (id: string, c: Charged): void => {
     const cores = coresOf(c.procs);
     const budget = d.cores(c.repo.repo);
     const looks = cores >= budget && !driven(c.repo, c.task) ? (over.get(id) ?? 0) + 1 : 0;
     if (looks === 0) over.delete(id);
     else over.set(id, looks);
-    if (looks < LOOKS || looks >= LOOKS + ASKS) return;
-    const held = overLine(cores, budget, c.procs);
-    const asked = c.repo.tasks.pause(id, `${held} — /resume goes on, or raise workerCores in limits`);
-    if (asked.ok) over.delete(id);
-    else if (looks === LOOKS) c.repo.bus.emit({ type: 'task.alert', taskId: id, kind: 'declared', detail: `${held}, and could not be paused: ${asked.error}` });
+    if (looks === LOOKS) c.repo.bus.emit({ type: 'task.alert', taskId: id, kind: 'declared', detail: `${overLine(cores, budget, c.procs)} — it goes on; /pause ${id} holds it, and workerCores in limits sets the budget` });
   };
   const tick = async (): Promise<void> => {
     const table = await m.table();

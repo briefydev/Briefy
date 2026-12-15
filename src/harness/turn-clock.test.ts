@@ -27,7 +27,7 @@ import { unjailed } from '../workers/jail.js';
 import * as head from '../workers/head.js';
 import * as progress from './progress.js';
 import * as maps from './repo-map.js';
-import { ASK_AGAIN, BY_A_RESTART, CORRECTION_HELD, ranLong } from '../core/words.js';
+import { BY_A_RESTART, ranLong } from '../core/words.js';
 import { taskMemoryContext } from '../memory/store.js';
 import type { Assign } from './assign.js';
 import { bootHarness, held, NO_DOORS, recording } from './fixture.js';
@@ -256,11 +256,8 @@ it('stops fallthrough after two silent attempts and retains the charge on owner 
   };
   try {
     const first = await runner.run('7', 'inspect startup', 'investigate');
-    const message = 'paused worker produced no events in 0.1s (no WorkerEvent, including thinking, text, tool or usage); last observed: opening worker thread and executor; cause unknown; startup recovery stopped after two silent attempts; no start attempts are left; ask for the work again: it is filed as a new task';
+    const message = 'paused worker produced no events in 0.1s (no WorkerEvent, including thinking, text, tool or usage); last observed: opening worker thread and executor; cause unknown; startup recovery stopped after two silent attempts; /resume to continue';
     expect(first).toEqual(err(message));
-    expectAttempts();
-    const again = await runner.resume('7');
-    expect(again).toEqual(err(`paused ${CORRECTION_HELD}; ${ASK_AGAIN}`));
     expectAttempts();
     const retry = h.store.taskRetries('7');
     expect(retry.ok && retry.value.state).toMatchObject({ startup: 1, status: 'failed' });
@@ -292,7 +289,7 @@ it('keeps progress readings and asks for the report contract', async () => {
   });
   try {
     const result = await runner.run('7', 'inspect progress', 'investigate');
-    expect(result.ok).toBe(true);
+    expect(result).toMatchObject({ ok: true });
     expect(reporting).toBeUndefined();
     expect(sent).toContain(REPORT_PROMPT);
     expect(h.store.task('7')).toMatchObject({ ok: true, value: { checks: 'proof red', state: 'done' } });

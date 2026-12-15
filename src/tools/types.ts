@@ -233,6 +233,8 @@ export type ToolContext = {
   /** **A long call's own step, said under its row as it goes** (task row 100): what a browser goal is doing now. Set by
    *  the dispatcher for the call in hand; absent outside one. */
   readonly progress?: (text: string) => void;
+  /** The call this is (`dispatch.ts forCall`): a rule's override it spent at the door holds to its end. */
+  readonly callId?: string;
   /** The turn's own stop (the front's): Esc, the next line, or the turn over. A tool that waits — the browser on an
    *  extension being loaded — stops waiting on it. Absent where there is no turn to stop. */
   readonly signal?: AbortSignal;
@@ -293,6 +295,9 @@ export type ToolDef<S extends z.ZodRawShape, O> = {
   /** **The task this call carries on**, or null (plan step 3): a resume Briefy makes on its own news is its recovery —
    *  run on full-auto, a card below it, and no more than twice a task (`dispatch.ts recovering`). */
   readonly recovers?: (input: z.output<z.ZodObject<S>>) => string | null;
+  /** **What an "always" on this call's card covers**: its card offers one, and no later call under the same words asks. Null: this call's
+   *  card offers none. */
+  readonly always?: (input: z.output<z.ZodObject<S>>) => string | null;
   readonly handler: (input: z.output<z.ZodObject<S>>, ctx: ToolContext) => Promise<Result<O, string>>;
 };
 
@@ -322,6 +327,8 @@ export type Tool = {
   readonly programOf?: (raw: unknown) => string | null;
   /** The task this call carries on, or null (`ToolDef.recovers`). */
   readonly recoversOf?: (raw: unknown) => string | null;
+  /** What an "always" on this call's card covers, or null where it offers none (`ToolDef.always`). */
+  readonly alwaysOf?: (raw: unknown) => string | null;
   readonly invoke: (raw: unknown, ctx: ToolContext) => Promise<Result<unknown, string>>;
 };
 
@@ -382,6 +389,10 @@ export const defineTool = <S extends z.ZodRawShape, O>(def: ToolDef<S, O>): Tool
   recoversOf: (raw) => {
     const parsed = def.schema.safeParse(raw);
     return parsed.success ? (def.recovers?.(parsed.data) ?? null) : null;
+  },
+  alwaysOf: (raw) => {
+    const parsed = def.schema.safeParse(raw);
+    return parsed.success ? (def.always?.(parsed.data) ?? null) : null;
   },
   invoke: async (raw, ctx) => {
     const parsed = def.schema.safeParse(raw);

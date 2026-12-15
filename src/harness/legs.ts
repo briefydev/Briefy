@@ -2,8 +2,8 @@ import { nativeRequestAuthority } from './native-authority.js';
 import { workerInvocation, workerDispatch } from './worker-invocation.js';
 // One leg of a task (§3 task path): the brief or a continuation in, every worker event relayed to the bus,
 // the ledger and the board, the last output or error out. The runner in tasks.ts sequences legs.
-import { WORKER } from '../core/budgets.js';
-import { PAUSE_ENDS, pauseEnd, pauseLift, plural, ranLong } from '../core/words.js';
+import { KILL, WORKER } from '../core/budgets.js';
+import { PAUSE_END, PAUSE_ENDS, plural, resumeLift, ranLong } from '../core/words.js';
 import type { Limits } from '../core/limits.js';
 import type { Config } from '../core/config.js';
 import type { EventBus } from '../core/events.js';
@@ -128,7 +128,7 @@ const NOTHING_SPENT: Spent = { raw: 0, weighted: 0, cacheRatio: cachedInputRatio
 const failedLeg = (error: string): Leg => ({ output: null, error, contextTokens: null, window: null, touched: false, spent: NOTHING_SPENT });
 
 /** Two readings summed. The newest weight stands: a leg's usage events are one served model's, and a change under
- *  the task is the watch's `model-mismatch`, which rotates. */
+ *  the task is the watch's `model-mismatch`, said on the row. */
 const addSpent = (a: Spent, b: Spent): Spent => ({ raw: a.raw + b.raw, weighted: a.weighted + b.weighted, cacheRatio: b.cacheRatio });
 
 /** What a leg's output *means*, for the runner that sequences them. These live beside `Leg` rather than in the
@@ -144,8 +144,8 @@ export const fromCheckout = (p: Progress, r: Leg): { readonly p: Progress; reado
   const cp = { ...(p.prev ?? emptyCheckpoint({ goal: splitSpec(p.line).line })), open_questions: [], remaining: [CHECKOUT_RECOVERY, ...remaining] };
   return { p, paused: { cp, contextTokens: r.contextTokens, window: r.window, fresh: true }, leg: { ...r, output: cp, error: null, touched: true } };
 };
-/** A silent leg's spend is charged as an ask's, never as a leg: a vendor stall is no step toward the budget's rate. */
-export const charged = (p: Progress, r: Leg): Alert | null => (r.timedOut === true ? p.watch.ask(r.spent) : p.watch.leg(r.spent));
+/** A silent leg's spend is counted as an ask's, never as a leg. */
+export const charged = (p: Progress, r: Leg): void => { if (r.timedOut === true) p.watch.ask(r.spent); else p.watch.leg(r.spent); };
 
 /** A leg that ended on `report` and spent nothing: what checks cut by an update read again (`update-leave.ts`). */
 export const reportLeg = (report: Report): Leg => ({ output: report, error: null, contextTokens: null, window: null, touched: false, spent: NOTHING_SPENT });
@@ -196,9 +196,9 @@ export type Progress = {
 export const requestLine = (p: Pick<Progress, 'line' | 'requestBrief'>): string => p.requestBrief ?? p.line;
 
 /** The one spelling of a pause's outcome, written by the runner and read back here (R7): `paused <who>; /resume to
- *  continue`, or what a hold no resume lifts says instead (`words.ts pauseEnd`). `pausedBy` reads who out of it, or null for anything that is not a pause. */
+ *  continue`. `pausedBy` reads who out of it, or null for anything that is not a pause. */
 const PAUSED = new RegExp(`^paused (.+?); (?:${PAUSE_ENDS.map((end) => end.replace(/[.*+?^${}()|[\]\\/]/gu, '\\$&')).join('|')})$`, 'u');
-export const pausedOutcome = (why: string): string => `paused ${why}; ${pauseEnd(why)}`;
+export const pausedOutcome = (why: string): string => `paused ${why}; ${PAUSE_END}`;
 export const pausedBy = (error: string): string | null => PAUSED.exec(error)?.[1] ?? null;
 
 /** What `/pause` says of a task that was queued (S197): it was refused as "not running", so a queued task could not be
@@ -236,7 +236,7 @@ const announceFailure = (o: Pick<TaskRunnerOptions, 'store' | 'bus'> & { readonl
     // event's name, and a pause that rode `task.failed` drew "failed" on every one of them.
     const saved = pause === null
       ? o.store.writeRowEvent({ kind: 'task', id: taskId, patch: { state: 'failed', fromStates: o.ownerStop === true ? ['queued', 'running', 'verifying', 'paused', 'blocked'] : ['queued', 'running', 'verifying'], summary: message, lastAction: '' } }, { type: 'task.failed', taskId, message, ...withFault(fault), repo, at: Date.now() }, o.bus.inject)
-      : o.store.writeRowEvent({ kind: 'task', id: taskId, patch: { state: 'paused', fromStates: ['queued', 'running', 'verifying'], summary: message, lastAction: '' } }, { type: 'task.paused', taskId, why: pause, lift: pauseLift(pause, taskId), repo, at: Date.now() }, o.bus.inject);
+      : o.store.writeRowEvent({ kind: 'task', id: taskId, patch: { state: 'paused', fromStates: ['queued', 'running', 'verifying'], summary: message, lastAction: '' } }, { type: 'task.paused', taskId, why: pause, lift: resumeLift(taskId), repo, at: Date.now() }, o.bus.inject);
     if (!rowSaved(o.bus, taskId, saved)) {
       if (row.ok && row.value !== null && ['queued', 'running', 'verifying'].includes(row.value.state)) board(o, taskId, { lastAction: `completion blocked: ${message}` });
       return saved;
@@ -368,7 +368,8 @@ const oneLeg = async (o: LegEnv, p: Progress, { input, onAlert, reply = () => un
   return { ...cleanupOf(ran), requestDelivered: received, request: request.request, requestBrief: request.brief, requestTold: request.told, kept, output, error, contextTokens, window, touched, spent, ...(timedOut ? { timedOut } : {}), ...withFault(fault), ...room.refused() };
 };
 
-const fanOutRule = (fanOut: number): string => `You may start at most ${plural(fanOut, 'subagent')}; one more is refused.`;
+/** Said only where the person set a lower limit than Briefy's own. */
+const fanOutRule = (fanOut: number): readonly string[] => fanOut >= KILL.fanOut ? [] : [`You may start at most ${plural(fanOut, 'subagent')}; one more is refused.`];
 
 /** **Say what you do, and keep a list** (the owner, 2026-10-22: check the reference CLIs' own way): the
  *  reference CLI's own words to its model — one sentence before the first call, a short update at the moments that matter —
@@ -417,7 +418,7 @@ export const briefFor = async (o: TaskRunnerOptions, p: Progress, queued: () => 
     // every task of this repo in this mode.
     context: [...parts.context, ...(p.briefId === '' ? [] : [{ name: 'brief', text: briefLabel(p.briefId) }])],
     ...(brief.intent === undefined ? {
-      rules: [...linesOfRules(brief.text), fanOutRule(o.limits().fanOut), NARRATE, TODO],
+      rules: [...linesOfRules(brief.text), ...fanOutRule(o.limits().fanOut), NARRATE, TODO],
       contract: contractFor(p.mode),
     } : { rules: [], contract: '' }),
   };

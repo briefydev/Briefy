@@ -87,7 +87,6 @@
   "src/memory/store-tasks.ts": {"sqlite": 7},
   "src/memory/store-transitions.ts": {"sqlite": 2},
   "src/memory/store-usage.ts": {"sqlite": 10},
-  "src/memory/request-allowance.ts": {"sqlite": 4},
   "src/memory/worker-usage.ts": {"sqlite": 4},
   "src/memory/store.ts": {"sqlite": 13},
   "src/memory/task-counts.ts": {"sqlite": 2},

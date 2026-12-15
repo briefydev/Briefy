@@ -30,7 +30,6 @@ import { ALIVE_MS, recordedStream, stillest } from './stream-fixture.js';
 import { cachedInputRatio, costUsd } from '../providers/models.js';
 import { spentOf } from '../harness/spend.js';
 import { VITEST_FAIL } from '../harness/test-run-fixture.js';
-import { createWatch } from '../harness/watch.js';
 import type { ApiKeySource, CanUseTool, ModelUsage, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { ASK_USE_ID, CACHE_READ, CONTEXT_TOKENS, COST_USD, HEADLESS_TURN, INPUT_TOKENS, OUTPUT_TOKENS, RESUMED_TOTAL_USD, RESUMED_TURN, RESUMED_TURN_USD, SESSION_ID, TOOL_USE_ID } from './transcripts/headless-turn.js';
 
@@ -411,8 +410,7 @@ describe('what the stream spends reaches the row', () => {
     const usage = [...requests, summed].flatMap((m) => fromMessage(m, marks)).find((e) => e.type === 'usage');
     if (usage?.type !== 'usage') throw new Error('the turn reported no usage');
     expect(usage.contextTokens).toBe(PER_REQUEST);
-    const watch = createWatch();
-    expect(watch.leg(spentOf(usage.usage, cachedInputRatio(usage.model)))?.detail).toContain('over the task budget');
+    expect(spentOf(usage.usage, cachedInputRatio(usage.model)).weighted).toBe(REQUESTS * PER_REQUEST);
   });
 });
 

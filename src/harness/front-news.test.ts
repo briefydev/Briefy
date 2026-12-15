@@ -50,7 +50,7 @@ describe('the front on a model, woken by news', () => {
     await withRetryOwner(b.store, '5', (l) => { keepRefusals(b, { taskId: '5' }, l, { refused: 'failure', status: 'failed', grant: '' }); });
     b.bus.emit({ type: 'task.failed', taskId: '5', message: 'verifier: test failed' });
     await until(() => answers.length === 4, WAIT_MS);
-    expect(answers[3]).toBe('task #5 failed — verifier: test failed · /resume 5 <what holds>');
+    expect(answers[3]).toBe('task #5 failed — verifier: test failed · /resume 5 tries again from its checkpoint');
     // The model still reads what landed: the next typed turn's state carries every line of it.
     await b.front.run('what landed?');
     expect(sent).toHaveLength(1);

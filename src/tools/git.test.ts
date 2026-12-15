@@ -11,7 +11,6 @@ import { git, gitWith } from './git.js';
 import { paths } from '../core/paths.js';
 import { programsOf } from '../harness/git-programs.js';
 import { checkoutLine } from '../harness/checkout-now.js';
-import { ownRefusal } from './own.js';
 import * as worktree from '../workers/worktree.js';
 import * as snapshots from '../harness/snapshot.js';
 import { err, ok } from '../core/result.js';
@@ -207,7 +206,6 @@ describe('a driver the config names in the work tree', () => {
     const added = await git.invoke({ args: ['add', 'f.txt'] }, c);
     expect(added.ok && String(added.value)).toContain('stages nothing through it');
     expect(await checkoutLine(repo)).toContain('changed, not committed');
-    expect(await ownRefusal({ kind: 'shell', command: 'git diff' }, repo, false, repo)).toContain('a program a shell line can change');
     expect(existsSync(marker)).toBe(false);
     const lfs = await tempRepo();
     execFileSync('git', ['-C', lfs, 'config', 'filter.lfs.process', 'git-lfs filter-process']);

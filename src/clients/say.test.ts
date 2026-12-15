@@ -13,7 +13,6 @@ import { createBus } from '../core/events.js';
 import { encode, LINE_UNKNOWN, request, type BoardRow } from '../core/rpc.js';
 import { connect, DISCONNECTED, LOST, type Client } from '../ui/client.js';
 import { boardRow } from '../evals/board-fixture.js';
-import { ASK_AGAIN, CORRECTION_HELD } from '../core/words.js';
 import { fakeClient } from '../evals/frame-fixture.js';
 import { fakeTermIo, until, type FakeIo } from '../engine/loop-fixture.js';
 import { onHost } from '../workers/jail-fixture.js';
@@ -545,12 +544,6 @@ describe('briefy say --wait on a line that set several tasks going', () => {
   ] as const)('%s ends it on the one that is, by its id', async (status, seven, cards, code) => {
     const r = await pair(seven, {}, [...cards]).run;
     expect([r.code, JSON.parse(r.out[0] ?? '')]).toMatchObject([code, { task: '7', tasks: ['7', '8'], status }]);
-  });
-
-  // The fourth walk, 2026-11-29: every pause named `briefy say "/resume N"`, one no resume carries on too.
-  it('names no shell resume for a pause none carries on: its own words say what does', async () => {
-    const held = `paused ${CORRECTION_HELD}; ${ASK_AGAIN}`;
-    expect((await pair({ state: 'paused', summary: held }, { json: false }).run).out.join('\n')).toBe(`#7 ${held}`);
   });
 
   // What the daemon leaves out of `tasks` — a race's attempts, a task the same turn dropped — and an older daemon: main's answer.

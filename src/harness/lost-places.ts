@@ -6,7 +6,7 @@
 // itself (`mkdir`, `touch`, a new file's `>`); else it takes the card, as before #572.
 import { lstat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, dirname, resolve } from 'node:path';
+import { basename, dirname, resolve, sep } from 'node:path';
 import { OPENING, segmentLoses, shellWords } from './shell.js';
 import { onDiskSoFar } from '../workers/jail-paths.js';
 import { tryCatch } from '../core/result.js';
@@ -41,6 +41,8 @@ const AIMS: Readonly<Record<string, (rest: readonly string[]) => readonly string
   dd: (rest) => rest.filter((w) => w.startsWith('of=')).map((w) => w.slice('of='.length)),
   // A size, an angle or a property's name is no place sips writes: only its files, or its `--out`.
   sips: (rest) => { const out = [...valueOf(rest, '-o'), ...valueOf(rest, '--out')]; return out.length > 0 ? out : operands(rest).filter((w) => !NUMBER.test(w)); },
+  // A stash lies in git's store, which no copy of the project holds.
+  git: (rest) => { const [dir = '.'] = valueOf(rest, '-C'); return [rest.includes('stash') ? `${dir}/.git` : dir]; },
   ffmpeg: unflagged,
   unzip: (rest) => { const to = valueOf(rest, '-d'); return to.length > 0 ? to : ['.']; },
 };
@@ -175,7 +177,7 @@ export const linePlaces = async (cwd: string, command: string, temp?: string): P
     const by = await madeBy(one, words, base, temp);
     made.push(...by.made);
     aimed.push(...by.over);
-    if (await segmentLoses(base ?? cwd, words)) aimed.push(...aimsOf(words).filter((w) => !SINKS.has(w) && !flag(w)).map((w) => placed(w, base, temp)));
+    if (await segmentLoses(base ?? cwd, words)) aimed.push(...aimsOf(words).filter((w) => !SINKS.has(w) && !flag(w)).map((w) => placed(w, base, temp)).map((p) => (program === 'rm' && p !== null && onDiskSoFar(p) === onDiskSoFar(cwd) ? null : p)));
   }
   return { made: made.map(onDiskSoFar), aimed: aimed.map((p) => (p === null ? null : onDiskSoFar(p))) };
 };
@@ -190,5 +192,7 @@ export const losesOnlyItsOwn = async (cwd: string, command: string, o: Owned): P
   const project = onDiskSoFar(cwd);
   const own = [...made, ...o.own];
   const inside = (o.inside ?? []).map(onDiskSoFar);
-  return aimed.every((p) => p !== null && (within(p, project) || own.some((d) => within(p, d)) || inside.some((d) => p !== d && within(p, d))));
+  // No copy of the project holds its git store (`snapshot.ts skipped`): its history is never a line's own to lose.
+  const kept = (p: string): boolean => within(p, project) && !p.slice(project.length).split(sep).includes('.git');
+  return aimed.every((p) => p !== null && (kept(p) || own.some((d) => within(p, d)) || inside.some((d) => p !== d && within(p, d))));
 };

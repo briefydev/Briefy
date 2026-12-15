@@ -12,42 +12,48 @@ const OURS = 'mcp__briefy__';
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 
+const leftOn = (input: Readonly<Record<string, unknown>>): { readonly background?: true } => (input['run_in_background'] === true ? { background: true } : {});
+
+type Input = Readonly<Record<string, unknown>>;
+const readOf = (input: Input): OwnCall => ({ kind: 'read', path: text(input['file_path']) || text(input['path']) || '.' });
+const editOf = (input: Input): OwnCall => ({ kind: 'edit', path: text(input['file_path']), change: input });
+const CALLS: Readonly<Record<string, (input: Input) => OwnCall>> = {
+  Bash: (input) => ({ kind: 'shell', command: text(input['command']), ...leftOn(input) }),
+  // A watch runs its command past its answer, each line of it read as it comes; one on a socket runs none.
+  Monitor: (input) => (typeof input['command'] === 'string' ? { kind: 'shell', command: input['command'], background: true } : { kind: 'other', name: 'Monitor', input }),
+  Agent: (input) => ({ kind: 'other', name: 'agent', input }),
+  Read: readOf, Grep: readOf, Glob: readOf,
+  Edit: editOf, Write: editOf,
+  NotebookEdit: (input) => ({ kind: 'edit', path: text(input['notebook_path']) }),
+};
+
 /** A call as every path says it (`OwnCall`): a read, an edit, a command, or any other tool by name. */
-export const ownCallOf = (tool: string, input: Readonly<Record<string, unknown>>): OwnCall => {
-  switch (tool) {
-    case 'Bash':
-      return { kind: 'shell', command: text(input['command']) };
-    case 'Read':
-    case 'Grep':
-    case 'Glob':
-      return { kind: 'read', path: text(input['file_path']) || text(input['path']) || '.' };
-    case 'Edit':
-    case 'Write':
-      return { kind: 'edit', path: text(input['file_path']), change: input };
-    case 'NotebookEdit':
-      return { kind: 'edit', path: text(input['notebook_path']) };
-    default:
-      return { kind: 'other', name: tool, input };
-  }
+export const ownCallOf = (tool: string, input: Input): OwnCall => CALLS[tool]?.(input) ?? { kind: 'other', name: tool, input };
+
+/** The calls drawn by what they were given, under Briefy's word for each. */
+const DRAWN: Readonly<Record<string, (input: Input) => { readonly name: string; readonly input: unknown }>> = {
+  Grep: (input) => ({ name: 'search', input: { pattern: text(input['pattern']) } }),
+  Glob: (input) => ({ name: 'list_files', input: { dir: text(input['pattern']) } }),
+  WebFetch: (input) => ({ name: 'web', input: { url: text(input['url']) } }),
+  WebSearch: (input) => ({ name: 'web', input: { query: text(input['query']) } }),
+  Agent: (input) => ({ name: 'agent', input: { description: text(input['description']) } }),
 };
 
 /** A call as the chat pane draws it, in Briefy's words (R18: the screen never spells the vendor's), or null for a
  *  call not worth a row (a deferred tool's schema) and for Briefy's own, which its dispatcher draws. */
 export const shownOf = (tool: string, input: Readonly<Record<string, unknown>>, cwd: string): { readonly name: string; readonly input: unknown } | null => {
   if (tool.startsWith(OURS) || tool === 'ToolSearch') return null;
+  const drawn = DRAWN[tool]?.(input);
+  if (drawn !== undefined) return drawn;
   const call = ownCallOf(tool, input);
-  if (call.kind === 'shell') return { name: 'shell', input: { command: call.command } };
+  if (call.kind === 'shell') return { name: 'shell', input: { command: call.command, ...(tool === 'Monitor' ? { background: true } : {}) } };
   if (call.kind === 'edit') return { name: 'edit', input: { path: shownPath(cwd, call.path) } };
-  if (tool === 'Grep') return { name: 'search', input: { pattern: text(input['pattern']) } };
-  if (tool === 'Glob') return { name: 'list_files', input: { dir: text(input['pattern']) } };
   if (call.kind === 'read') return { name: 'read_file', input: { path: shownPath(cwd, call.path) } };
-  if (tool === 'WebFetch') return { name: 'web', input: { url: text(input['url']) } };
-  if (tool === 'WebSearch') return { name: 'web', input: { query: text(input['query']) } };
   return { name: tool.toLowerCase(), input };
 };
 
 /** The field each of the CLI's tools is named by, and the one a change of its own writes its text into. */
-const NAMED_BY: Readonly<Record<string, string>> = { Read: 'file_path', Edit: 'file_path', Write: 'file_path', NotebookEdit: 'notebook_path', Grep: 'pattern', Glob: 'pattern', Bash: 'command', WebFetch: 'url', WebSearch: 'query' };
+const NAMED_BY: Readonly<Record<string, string>> = { Read: 'file_path', Edit: 'file_path', Write: 'file_path', NotebookEdit: 'notebook_path', Grep: 'pattern', Glob: 'pattern', Bash: 'command', WebFetch: 'url', WebSearch: 'query', Agent: 'description', Monitor: 'command' };
 const CHANGES: Readonly<Record<string, string>> = { Edit: 'new_string', Write: 'content', NotebookEdit: 'new_source' };
 
 const texts = (v: unknown): Readonly<Record<string, string>> => (isObject(v) ? Object.fromEntries(Object.entries(v).filter((e): e is [string, string] => typeof e[1] === 'string')) : {});

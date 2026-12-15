@@ -213,7 +213,7 @@ describe('installed ACP chat', () => {
     expect(lookup).toHaveBeenCalledTimes(3);
   });
 
-  it.each([['cursor', '/installed/agent', ['acp']], ['copilot', '/installed/copilot', ['--acp', '--excluded-tools=bash']]])('streams %s before prompt completion, hands only the private file to MCP and cleans up', async (front, bin, args) => {
+  it.each([['cursor', '/installed/agent', ['acp']], ['copilot', '/installed/copilot', ['--acp']]])('streams %s before prompt completion, hands only the private file to MCP and cleans up', async (front, bin, args) => {
     const cli = acpProcess();
     let owner = OWNER;
     const row = candidates(auth({}), { ...ctx, cwd: process.cwd(), prefix: 'front instructions', acpBin: (id) => id === front ? bin : null, toolOwner: () => owner })[0];
@@ -253,10 +253,35 @@ describe('installed ACP chat', () => {
     cli.send({ jsonrpc: '2.0', id: asked.id, result: { stopReason: 'end_turn' } });
     expect((await stream.next()).value).toMatchObject({ type: 'done', finish: 'stop', usage: { cacheKnown: false } });
     expect(await stream.next()).toEqual({ done: true, value: undefined });
+    // Kept for the next turn, its bridge told no turn's owner meanwhile; gone with the chat.
+    expect(cli.child.kill).not.toHaveBeenCalled();
+    expect(await readFile(file, 'utf8')).toBe('');
+    await provider.close();
     expect(cli.child.kill).toHaveBeenCalledExactlyOnceWith('SIGKILL');
     await expect(access(file)).rejects.toThrow();
-    await provider.close();
     expect(cli.spawn).toHaveBeenCalledTimes(1);
+  });
+
+  // The owner, 2026-12-15: each line started Copilot again and sent the whole chat, at twice its own time.
+  it('says a later line alone in the session it kept, and opens a new one with the whole chat where the history changed', async () => {
+    const prompts: string[] = [];
+    const cli = acpProcess((m) => {
+      if (m.method === 'initialize') cli.send({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: 1 } });
+      if (m.method === 'session/new') cli.send({ jsonrpc: '2.0', id: m.id, result: { sessionId: 's1' } });
+      if (m.method === 'session/prompt') { prompts.push(JSON.stringify(m.params?.['prompt'])); cli.send({ jsonrpc: '2.0', id: m.id, result: { stopReason: 'end_turn' } }); }
+    });
+    const provider = acpProvider(acpOptions());
+    const line = (content: string) => ({ role: 'user' as const, content }), answer = { role: 'assistant' as const, content: 'done', toolCalls: [] };
+    const say = (messages: ChatRequest['messages']) => collectAcp(provider.stream(acpRequest({ messages })));
+    expect((await say([line('one')])).at(-1)?.type).toBe('done');
+    expect((await say([line('one'), answer, line('two')])).at(-1)?.type).toBe('done');
+    expect(cli.calls.map((c) => c.method)).toEqual(['initialize', 'session/new', 'session/prompt', 'session/prompt']);
+    expect(prompts[0]).toContain('front instructions');
+    expect(JSON.parse(prompts[1] ?? '')).toEqual([{ type: 'text', text: 'two' }]);
+    await say([line('another chat')]);
+    expect(cli.calls.filter((c) => c.method === 'session/new')).toHaveLength(2);
+    expect(prompts[2]).toContain('front instructions');
+    await provider.close();
   });
 
   it('cancels the active prompt, releases the process and refuses overlap or later use after close', async () => {
@@ -298,8 +323,7 @@ describe('installed ACP chat', () => {
       if (m.method === 'session/new') cli.send({ jsonrpc: '2.0', id: m.id, result: { sessionId: 's1' } });
       if (m.method === 'session/prompt') { prompted.resolve(m.params?.['prompt']); cli.send({ jsonrpc: '2.0', id: m.id, result: { stopReason: 'end_turn' } }); }
     });
-    const provider = acpProvider(acpOptions());
-    const events = await collectAcp(provider.stream(acpRequest({ messages: pictures })));
+    const picturing = acpProvider(acpOptions()), events = await collectAcp(picturing.stream(acpRequest({ messages: pictures })));
     const blocks = z.array(z.record(z.string(), z.string())).parse(await prompted.promise);
     expect(blocks.slice(1)).toEqual([{ type: 'image', mimeType: 'image/png', data: 'aGk=' }, { type: 'image', mimeType: 'image/jpeg', data: 'eW8=' }]);
     expect(blocks[0]?.['type']).toBe('text');
@@ -307,7 +331,7 @@ describe('installed ACP chat', () => {
     expect(blocks[0]?.['text']).toContain('"images":["image 2"]');
     expect(blocks[0]?.['text']).not.toContain('aGk=');
     expect(events.at(-1)?.type).toBe('done');
-    await provider.close();
+    await picturing.close();
   });
 
   it('refuses pictures after initialize where the agent does not read images, opening no session', async () => {
@@ -344,7 +368,7 @@ describe('installed ACP chat', () => {
     expect((await cli.request('forbidden', 'session/request_permission', params)).result).toEqual({ outcome: { outcome: 'cancelled' } });
     expect((await cli.request('refused', 'session/request_permission', { ...params, toolCall: { ...params.toolCall, toolCallId: 'native2' }, options: [...params.options, { kind: 'reject_once', optionId: 'not-this' }] })).result).toEqual({ outcome: { outcome: 'selected', optionId: 'not-this' } });
     expect(permit).toHaveBeenCalledTimes(1);
-    expect((await cli.request('fs', 'fs/read_text_file', { sessionId: 's1', path: '/private' })).error).toEqual({ code: -32601, message: 'Use Briefy tools for this operation' });
+    expect((await cli.request('fs', 'fs/read_text_file', { sessionId: 's1', path: '/private' })).error).toEqual({ code: -32601, message: 'Not offered here: use your own tools for this' });
     expect(cli.calls[0]?.params?.['clientCapabilities']).toEqual({});
     cli.send({ jsonrpc: '2.0', id: asked.id, result: { stopReason: 'end_turn' } });
     expect((await result).at(-1)).toMatchObject({ type: 'done' });

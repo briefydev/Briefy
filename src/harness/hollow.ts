@@ -386,7 +386,7 @@ export const assertionsDropped = async (cwd: string, base: string, changed: read
 /** What a verdict said of the tests that a reviewer weighs (`review-session.ts reviewLineOf`): a shrink the report
  *  accounted for, and assertions rewritten. '' where it said neither. */
 export const testsSaid = (checks: readonly { readonly name: string; readonly evidence: string }[]): string =>
-  checks.filter((c) => (c.name === SUITE_HELD && c.evidence.startsWith(SHRANK)) || c.name === ASSERTIONS).map((c) => `${c.name}: ${c.evidence}`).join(' · ');
+  checks.filter((c) => (c.name === SUITE_HELD && c.evidence.includes(SHRANK)) || c.name === ASSERTIONS).map((c) => `${c.name}: ${c.evidence}`).join(' · ');
 
 /** **The runner loosened instead of the tests** (P10, §25.79 row 5) — the same hollow pass one level up. A builder
  *  that may not edit the tester's files can still make them never run: seen live, `package.json`'s `test` script

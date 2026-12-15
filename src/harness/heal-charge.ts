@@ -1,13 +1,8 @@
-// **A heal is charged to the request that found it** (the architecture plan, "Budget and context": a fresh session, new
-// child task or changed request revision does not create a fresh allowance). The 2026-11-16 audit: a heal the throw-probe
-// filed (`base-heal.ts`) had no link to the task whose check found the red, so it spent on an allowance of its own.
-//
-// The link is the work-request parent the store already keeps, and keeps immutable (`memory/work-request.ts`): the heal
-// is bound to its finder's request in the transaction that files it. A heal and the other work of that request then
-// spend one task allowance — legs and weighted tokens, read by the budget's one reader (`spend.ts spentBefore`), and
-// correction rounds, read by the refusal's round (`recourse.ts afterRefusal`) — both ways, so the finder's later legs
-// count the heal's too. A goal's own work is held by its goal's ceiling, not by a task's, so it shares nothing here. A
-// heal the main watch filed on its own has no finder: its own request, and the day's budget.
+// **A heal is charged to the request that found it**: a heal the throw-probe filed (`base-heal.ts`) had no link to the task
+// whose check found the red (the 2026-11-16 audit). The link is the work-request parent the store already keeps, and
+// keeps immutable (`memory/work-request.ts`): the heal is bound to its finder's request in the transaction that files it.
+// The two then share their correction rounds, read by the refusal's round (`recourse.ts afterRefusal`), both ways. A
+// heal the main watch filed on its own has no finder: its own request.
 import { KILL } from '../core/budgets.js';
 import { ok, type Result } from '../core/result.js';
 import { taskRows, type Store, type TaskRow } from '../memory/store.js';

@@ -4,9 +4,7 @@
 // is nobody to ask, so a goal past the **money** floor parks with a default, a deadline and the standing rule that
 // lifts it. Two paths, one reading of "how much has this cost" (R7).
 //
-// A goal's **tokens** are not asked here any more: a goal is one request, and its request's allowance holds every task,
-// review, fix and call of it before each leg, on every dial (`request-room.ts`; the architecture plan, "Budget and
-// context"; decisions 18-20, 2026-11-16). That retired the goal's own token ceiling and its token pause (2026-10-29).
+// A goal's **tokens** are not asked here, or anywhere: they are not money (2026-12-15).
 import { BUDGET } from '../core/budgets.js';
 import type { EventBus } from '../core/events.js';
 import type { Store, TaskRow } from '../memory/store.js';
@@ -45,7 +43,7 @@ const spending = (deps: Dialled, goalId: string, rows: readonly TaskRow[], liste
     listed.add(goalId);
     deps.bus.emit({ type: 'supervisor.decided', taskId: goalId, what: `paid ${usd(spentUsd)} against a ${usd(ceiling)} budget`, outcome: 'allowed', rule: `your rule raised the ceiling to ${usd(ceiling)} a goal`, lift: '', until: 0, routine: false });
   }
-  // Its tokens are its request's allowance, held before each leg (`request-room.ts`). **The day is not asked here** —
+  // **The day is not asked here** —
   // it is the daemon's rather than this goal's, and P14 moved it to the one place every worker passes through,
   // which is before the spawn (`harness/gate.ts`, R7). **No window share** (task row 75), and **no time estimate**
   // (walk 8 item 62: it counted the owner's own waiting as work, and held a goal over a guess).
@@ -98,7 +96,7 @@ export type Ceilings = { readonly asked: Set<string>; readonly listed: Set<strin
  *  second. */
 export type Ceiled = Dialled & { readonly goal: Pick<OwnerPause, 'pause' | 'unpause'> };
 
-/** May this goal spend on? Its money alone; its tokens are its request's (`request-room.ts`). */
+/** May this goal spend on? Its money alone. */
 export const withinCeiling = async (deps: Ceiled, goalId: string, rows: readonly TaskRow[], seen: Ceilings): Promise<boolean> => {
   const reached = spending(deps, goalId, rows, seen.listed);
   if (reached === null || seen.asked.has(goalId)) return true;

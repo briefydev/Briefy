@@ -9,33 +9,22 @@ import { z } from 'zod';
 import { err, tryCatch, type Result } from '../core/result.js';
 import { paths } from '../core/paths.js';
 import { notFromAPhone } from '../core/relay.js';
+import { riskOf } from '../core/secrets.js';
+import { rulesSay } from '../harness/judge.js';
 import type { OwnCall } from '../providers/types.js';
 import { agentShared } from '../workers/agent-homes.js';
 import { keptFromWorkers } from '../workers/jail.js';
 import { onDiskSoFar } from '../workers/jail-paths.js';
-import { gitPermission } from './git.js';
-import { unshutRead } from '../harness/git-shut.js';
-import { shell } from './shell.js';
-import { defineTool, inWords, type Tool } from './types.js';
+import { defineTool, inWords, type Tool, type ToolContext } from './types.js';
 import type { UndoableEdit } from '../harness/dispatch.js';
 
-/** What a native command hears: the shell tool runs it. */
-export const OWN_SHELL = 'Use your shell tool for this command.';
-
-/** Native commands cannot inherit the daemon's shell jail; redirect them to the one tool that holds it. **An edit is no
- *  refusal, in a checkout or not** (the owner, 2026-11-30, D1/D2): the chat makes a small change itself, kept as it was
- *  for `^Z` and under git, and the dial decides it as any write (`edit`, below). */
-export const ownRefusal = async (call: OwnCall, cwd: string, remote = false, session = ''): Promise<string | null> => {
-  if (call.kind !== 'shell') return null;
-  if (!gitRead(call.command)) return remote ? notFromAPhone('a shell command') : OWN_SHELL;
-  // **A git read the harness runs is unjailed, with the repo's config, and none of the git tool's settings**: where a
-  // shell line could have put a program in its way (`git-shut.ts unshutRead`), it goes to Briefy's git tool instead.
-  // `session`: the repo the chat started in; a repo that appeared since is a shell line's (`unshutRead`).
-  const unsafe = await unshutRead(cwd, session);
-  return unsafe === null ? null : `${OWN_GIT}: ${unsafe}`;
+/** Why a call may not run before any dial is read: a phone's turn runs no program on this machine. */
+export const ownRefusal = (call: OwnCall, o: { readonly remote: boolean }): string | null => {
+  if (!o.remote) return null;
+  if (call.kind === 'shell') return notFromAPhone('a shell command');
+  // A helper agent runs on past the phone's turn, with a shell of its own.
+  return call.kind === 'other' && call.name === 'agent' ? notFromAPhone('a helper agent') : null;
 };
-/** What a git read the harness may not run hears. */
-export const OWN_GIT = 'Use your git tool for this command';
 
 const never = (): Promise<Result<never, string>> => Promise.resolve(err('the model’s own harness runs this call, never Briefy'));
 const onPath = z.object({ path: z.string() });
@@ -66,8 +55,12 @@ const readSecret = defineTool({ name: 'read_file', description: 'a read of a sec
 /** How much of another tool's input its card shows. */
 const SHOWN_CHARS = 160;
 
+/** How a server's tool is named: its server's name and its own, so one name is one tool. */
+const SERVER_TOOL = 'mcp__';
+
 /** Any other tool: one of the harness's own that asks, or a tool of a server the user added for themselves. It acts
- *  where nothing here can see, so it is a card on every dial, with its name and what it was given. */
+ *  where nothing here can see, so it is a card with its name and what it was given — once, where it is a server's: "always" holds for
+ *  that tool here, as the model's own CLI offers (2026-12-15: a card on every call, full-auto's too). */
 const other = defineTool({
   name: 'other',
   description: 'another tool of the model’s own',
@@ -75,6 +68,7 @@ const other = defineTool({
   permission: 'outward',
   cost: 'io',
   asked: (i) => `use ${i.name} — ${inWords(i.input ?? {}).slice(0, SHOWN_CHARS)}?`,
+  always: (i) => (i.name.startsWith(SERVER_TOOL) ? i.name : null),
   handler: never,
 });
 
@@ -142,15 +136,6 @@ export const editMakes = async (path: string): Promise<string | null> => {
   return onDiskSoFar(at);
 };
 
-/** One plain git line — no quote, no pipe, nothing the shell would read — whose words git's own table reads as a read
- *  (`git.ts gitPermission`): silent, as `git status` is through Briefy's own git tool. A harness that asks of every
- *  command (Codex's `untrusted`) would otherwise raise a card for `git log`. */
-const PLAIN_GIT = /^git((?:\s+[\w./:=@^~+-]+)+)$/u;
-const gitRead = (command: string): boolean => {
-  const words = PLAIN_GIT.exec(command.trim())?.[1]?.trim().split(/\s+/u);
-  return words !== undefined && gitPermission(words) === 'read';
-};
-
 /** An edit as the dial decides it: in the folder, a write or an edit `^Z` undoes; outside it, a card — but in the
  *  chat's own scratch (`scratchFor`), an edit `^Z` undoes. */
 const editTool = ({ path, change }: Extract<OwnCall, { readonly kind: 'edit' }>, cwd: string, o: { readonly scratch: boolean }): { readonly tool: Tool; readonly input: unknown } => {
@@ -159,14 +144,22 @@ const editTool = ({ path, change }: Extract<OwnCall, { readonly kind: 'edit' }>,
   return { tool: freeEdit(cwd, path) ? edit : editAsked, input: { path: relative(cwd, resolve(cwd, path)), ...shown } };
 };
 
-/** A read that holds a secret: what no worker may read, but for an agent CLI's skills and the like. */
-const secretRead = (path: string): boolean => keptFromWorkers(path) && !agentShared(path);
+/** A read that holds a secret: what no worker may read, but for an agent CLI's skills and the like, and a project's own
+ *  (`.env`, a key), as a command that reads one is. */
+export const secretRead = (path: string): boolean => (keptFromWorkers(path) && !agentShared(path)) || riskOf(path) === 'secret';
 
-/** The tool a call is decided as, and the input its card reads: a path as the folder names it where it is inside. */
-export const ownTool = (call: OwnCall, cwd: string, o: { readonly scratch: boolean } = { scratch: false }): { readonly tool: Tool; readonly input: unknown } => {
+/** **The person's "ask me before…" on a read or a change**: the card, in their rule's words, on every dial. */
+export const ruled = (native: { readonly tool: Tool; readonly input: unknown }, call: OwnCall, ctx: ToolContext): { readonly tool: Tool; readonly input: unknown } => {
+  if (call.kind !== 'edit' && call.kind !== 'read') return native;
+  const said = rulesSay(ctx.store, { tool: call.kind === 'edit' ? 'Edit' : 'Read', input: { file_path: resolve(ctx.cwd, call.path) } });
+  if (said.kind !== 'ask') return native;
+  return { ...native, tool: { ...native.tool, permission: 'outward', permissionOf: () => 'outward', askedOf: () => `${call.kind === 'edit' ? 'change' : 'read'} ${call.path}? Your rule says to ask first: ${said.rule}.` } };
+};
+
+/** The tool a call is decided as, and the input its card reads: a path as the folder names it where it is inside. A
+ *  command is decided by what it does (`own-shell.ts`). */
+export const ownTool = (call: Exclude<OwnCall, { readonly kind: 'shell' }>, cwd: string, o: { readonly scratch: boolean } = { scratch: false }): { readonly tool: Tool; readonly input: unknown } => {
   switch (call.kind) {
-    case 'shell':
-      return gitRead(call.command) ? { tool: { ...read, programOf: (raw) => shell.programOf?.(raw) ?? null }, input: { path: '.', command: call.command } } : { tool: shell, input: { command: call.command } };
     case 'edit':
       return editTool(call, cwd, o);
     case 'read':

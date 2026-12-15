@@ -2,24 +2,19 @@
 // `running` for days with nothing in them a machine could move, picked up, held awake for and asked their ceiling at
 // every boot. Each case drives the real goal runner over a real store, on the events the task runner says.
 import { describe, expect, it, vi } from 'vitest';
-import { BUDGET, KILL } from '../core/budgets.js';
+import { BUDGET } from '../core/budgets.js';
 import type { Plan } from '../core/goal.js';
 import { err, ok } from '../core/result.js';
-import { afterRow, ASK_AGAIN, CANNOT_GO_ON, CORRECTION_HELD, FOR_AN_UPDATE, goOnWithout } from '../core/words.js';
+import { afterRow, FOR_AN_UPDATE } from '../core/words.js';
 import { waitFor } from '../core/wait.js';
 import { taskIn, type TaskPatch } from '../memory/store.js';
-import { emptyCheckpoint } from '../workers/report.js';
 import { approveGoal } from './accepted-goal-fixture.js';
 import { removeRow } from './crew.js';
 import { filedTask, goalRunnerOn, goalStateIn, goalSummaryIn, recordedHarness, reportDone, settled, type GoalSession, type TestHarness } from './fixture.js';
 import { FIX_MARKER } from './integrate.js';
 import { pausedOutcome, requeue } from './legs.js';
 import { heldByTheDay, ownerPaused } from './park.js';
-import { admittedRequest, atRequestLimit } from './request-room.js';
 import { afterRestart, goOn } from './restart.js';
-import { admitResume } from './goal-waits.js';
-import { withRetryOwner } from './retry-fixture.js';
-import { keepRefusals } from './retry-limits.js';
 import type { WorkerAnswer } from './worker-answer.js';
 
 const PAST_CEILING = BUDGET.perGoalUsd + 5;
@@ -183,26 +178,6 @@ describe('a goal with nothing left but paused tasks', () => {
     s.goals.stop();
   });
 
-  // Truth review, 2026-11-29: Briefy's own resume of a step paused for an update, its refused report unsettled, was
-  // refused at the door and nothing was written — the row still read "/resume to continue", so its goal never rested and
-  // every boot asked again. The door writes the hold, and the goal waits on the stop that lets it go on without the step.
-  it('rests on a step paused for an update whose resume the door refuses, the hold written on its row', async () => {
-    const { h, s } = await working(['add the login']);
-    await withRetryOwner(h.store, '1', (l) => { keepRefusals(h, { taskId: '1' }, l, { refused: 'failure', status: 'failed', grant: '' }); });
-    pause(h, '1', FOR_AN_UPDATE);
-    await idle(s);
-    unsaid(h);
-    const row = taskIn(h.store, '1');
-    expect(row === undefined ? null : admitResume(h, ok(row), { text: '', by: 'briefy' })).toEqual(err(`task #1 is not resumed: ${CANNOT_GO_ON} — ${ASK_AGAIN}`));
-    await idle(s);
-    expect(taskIn(h.store, '1')?.summary).toBe(pausedOutcome(CORRECTION_HELD));
-    waiting(h, `waiting on #1: paused ${CORRECTION_HELD} — ${goOnWithout('/kill', '1')}`);
-    ends(h, '1', 'killed by you while paused');
-    await idle(s);
-    expect(goalSummaryIn(h).startsWith('waiting on #1')).toBe(false);
-    s.goals.stop();
-  });
-
   it('waits again on a task whose resume was refused, once the run that paused it is over', async () => {
     const going = new Set<string>(), runs: (() => void)[] = [];
     const { h, s } = await working(['add the login'], { running: (id) => going.has(id), whenIdle: (id) => (going.has(id) ? new Promise<void>((over) => { runs.push(over); }) : Promise.resolve()) });
@@ -329,20 +304,6 @@ describe('a goal with a task that stopped beside a paused one', () => {
     s.goals.stop();
   });
 
-  it('hands a capped task on before it waits, and waits on the paused one once that rest is done', async () => {
-    const { h, s } = await working(TWO);
-    pause(h, '2');
-    save(h, '1', { checkpoint: JSON.stringify(emptyCheckpoint({ goal: 'add the login', remaining: ['the form'] })) });
-    ends(h, '1', `killed: ${String(KILL.maxTaskTokens + 1)} weighted tokens spent: over the task budget — cache reads at 10%`);
-    await idle(s);
-    expect([s.started.map((t) => t.taskId), goalStateIn(h)]).toEqual([['1', '2', '3'], 'running']);
-    expect(taskIn(h.store, '3')?.brief.split('\n')[0]).toBe(TWO[0]);
-    reportDone(h, '3');
-    await idle(s);
-    waiting(h, ON_SECOND);
-    s.goals.stop();
-  });
-
   it.each(['paused', 'failed'] as const)('judges nothing where the wait on a %s task could not be saved, and waits at its next step', async (stop) => {
     const { h, s } = await working(['add the login']);
     const write = h.store.writeRowEvent.bind(h.store), update = h.store.updateGoal.bind(h.store);
@@ -466,21 +427,6 @@ describe('what lifts a pause a card holds', () => {
     s.goals.stop();
   });
 
-  it('names the card its request’s allowance is asked on while it is up, and its /resume once it is answered', async () => {
-    const { h, s } = await working(['add the login']);
-    const at = admittedRequest(h.store, '1', { taskRequestTokens: 1_000_000, goalRequestTokens: 1_000_000 });
-    if (!at.ok) throw at.error;
-    const held = atRequestLimit({ store: h.store, bus: h.bus, asker: h.asker, nobodyAsked: () => false }, { ...at.value, taskId: '1', over: '1M of its 1M tokens' });
-    pause(h, '1', held);
-    await idle(s);
-    expect(goalSummaryIn(h)).toMatch(/^waiting on #1: paused — held by its request’s allowance: .+ — answer “.+ has spent 1M of its 1M tokens\. Carry on/u);
-    h.asker.answer(h.asker.pending()[0]?.questionId ?? '', 'n');
-    resume(h, '1');
-    pause(h, '1', held);
-    await idle(s);
-    expect(goalSummaryIn(h).endsWith(' — /resume 1')).toBe(true);
-    s.goals.stop();
-  });
 });
 
 describe('a restart that cut a goal’s task', () => {

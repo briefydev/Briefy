@@ -8,8 +8,6 @@ import { lastUndo } from '../core/undo.js';
 import { watchedCtx } from '../tools/fixture.js';
 import type { Permits } from './dispatch.js';
 import { createOwnDoor, putBack } from './own-door.js';
-import { OWN_SHELL } from '../tools/own.js';
-import { checkoutDoor } from '../providers/own-fixture.js';
 import { factOf } from '../ui/fact.js';
 
 /** A door on a fresh folder, every event it says kept, and a dial that says no to commands. */
@@ -28,21 +26,9 @@ const of = <T extends Stamped['type']>(events: readonly Stamped[], type: T): Ext
 describe('createOwnDoor', () => {
   it('puts each call to the dial as the tool it is, and hands back a refusal in its own words', async () => {
     const { door, decided } = opened();
-    expect(await door.permit({ kind: 'shell', command: 'touch made.txt' })).toBe(OWN_SHELL);
+    expect(await door.permit({ kind: 'shell', command: 'touch made.txt' })).toBe('denied by user: shell');
     expect(await door.permit({ kind: 'edit', path: 'README.md' })).toBeNull();
-    expect(decided).toEqual(['edit:write:{"path":"README.md"}']);
-  });
-
-  // The owner, 2026-11-30 (D1/D2): a checkout edit is the dial's to decide (`tools/own.test.ts`), no longer refused here.
-  it('leaves native checkout edits to the dial, and refuses native commands before even an always-allow dial or hook', async () => {
-    const { door } = checkoutDoor();
-    const edit = { kind: 'edit', path: 'src/new.ts' } as const;
-    expect(await door.permit(edit)).toBeNull();
-    expect(await door.forbid('Edit', { file_path: edit.path }, edit)).toBeNull();
-    expect(await door.permit({ kind: 'shell', command: 'git commit -am bypass' })).toBe(OWN_SHELL);
-    expect(await door.permit({ kind: 'read', path: 'README.md' })).toBeNull();
-    expect(await door.permit({ kind: 'shell', command: 'git log --oneline -5' })).toBeNull();
-    expect(await door.forbid('Bash', { command: 'git status' }, { kind: 'shell', command: 'git status' })).toBeNull();
+    expect(decided).toEqual(['shell:read:{"command":"touch made.txt"}', 'edit:write:{"path":"README.md"}']);
   });
 
   it('shows a call and its answer as Briefy rows, keeps an edited file as the turn found it, and ^Z puts it back', () => {

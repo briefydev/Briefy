@@ -2,8 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { TaskRow } from '../memory/store.js';
 import { goalIn, taskRows } from '../memory/store.js';
 import { freshStore, noTasks, recording } from './fixture.js';
-import { CARRIES_ON, CARRIES_WHOLE, createGoalConflicts, leftOn, mayHandOn, predecessors, unblock, unblockable, waitLine, waitShort, waitsOn } from './goal-block.js';
-import { KILL } from '../core/budgets.js';
+import { CARRIES_ON, createGoalConflicts, leftOn, predecessors, unblock, unblockable, waitLine, waitShort, waitsOn } from './goal-block.js';
 import { err, ok } from '../core/result.js';
 import { waitFor } from '../core/wait.js';
 import { createAsker } from './ask.js';
@@ -115,15 +114,23 @@ describe('the tasks a goal’s wait names', () => {
   });
 });
 
-// Review of #2818: each task filed for a capped one's rest has a whole fresh budget, so the chain of hand-ons ends.
-describe('mayHandOn', () => {
-  it(`hands a capped task's rest on ${String(KILL.handOns)} times down a chain, and never one filed again whole`, () => {
-    const store = freshStore();
-    const carried = (id: string): string => `\n\n${CARRIES_ON}${id}, stopped at its cap`;
-    for (const brief of ['add auth', `add the token check${carried('1')}`, `add the expiry${carried('2')}`, `add auth${carried('1')}\nthe planner did not answer: ${CARRIES_WHOLE}`]) store.addTask(brief, 'implement');
-    const rows = taskRows(store);
-    expect(rows.map((r) => mayHandOn(rows, r))).toEqual([true, true, false, false]);
-  });
+// 2026-12-16: each resume starts a task's counts over, so a planner that settled the same conflict again and again would
+// send planner and worker round for ever. It settles one once; met again, the goal waits and says how to carry on.
+it('lets the planner settle a task’s conflict once, and then waits for you', async () => {
+  const store = freshStore(), { bus } = recording(store), resumed: string[] = [];
+  const goalId = store.addGoal('add auth'), taskId = store.addTask('add the token check', 'implement');
+  if (!goalId.ok || !taskId.ok) throw new Error('not filed');
+  const tasks = { ...noTasks, resume: (id: string) => { resumed.push(id); return Promise.resolve(ok('resumed')); } };
+  const worker = (): Promise<ReturnType<typeof ok<string>>> => Promise.resolve(ok(JSON.stringify({ kind: 'settled', answer: 'the goal holds' })));
+  const conflicts = createGoalConflicts({ store, bus, asker: createAsker(bus), rules: () => NO_RULES, tasks, worker });
+  for (const said of ['first', 'second']) {
+    store.updateGoal(goalId.value, { state: 'running' });
+    store.updateTask(taskId.value, { goalId: goalId.value, state: 'failed', summary: `conflict: ${said}` });
+    await conflicts.finish(goalIn(store, goalId.value) ?? null, taskRows(store), (r) => r.state);
+  }
+  expect(resumed).toEqual([taskId.value]);
+  expect(goalIn(store, goalId.value)?.summary).toContain('the planner settled this once');
+  conflicts.stop(); store.close();
 });
 
 // Research of 2026-11-03 (vendor-out points 5, 9): a vendor's window shut with a reset time, its tasks failed, and 10

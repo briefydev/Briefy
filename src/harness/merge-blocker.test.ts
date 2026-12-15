@@ -95,26 +95,22 @@ describe('/merge holds back over a must-fix fix still out (S117)', () => {
     expect(existsSync(join(r.repo, 'WORK.md'))).toBe(true);
   });
 
-  it('refuses a task whose own must-fix fix is still running, and names the fix, the must-fix and where it is', async () => {
-    const r = await standing();
+  it('lands on the owner’s word while a fix of it is still on its way, and says so; an automatic merge waits for it', async () => {
+    const r = await readyTask();
     const fix = fixOf(r, r.id, { state: 'running' });
-    expect(await merging(r, r.id)).toEqual({ said: `task #${r.id} has must-fix fix #${fix} still running against its 1 must-fix at src/a.ts:3 — /merge ${fix} once it is done (it carries task #${r.id} too)`, landed: false });
+    const open = `task #${r.id} has must-fix fix #${fix} still running against it — /merge ${fix} once it is done (it carries task #${r.id} too)`;
+    const auto = await mergeTask({ store: r.store, bus: createBus() }, r.repo, r.id, { auto: true });
+    expect(auto.ok ? '' : auto.error).toBe(open);
+    const own = await merging(r, r.id);
+    expect([own.landed, own.said.includes(`taken on your word: ${open.replaceAll('task ', '')}`)]).toEqual([true, true]);
   });
 
-  // The #271 shape: the fix is done, its re-check filed the still-stands round against the task, and `/merge` names the
-  // fix. Before S117 it read only the fix's own row, found nothing, and landed.
-  it('refuses a fix whose carried task has a still-stands fix running, naming the carried task, the fix and its must-fix', async () => {
-    const { r, first } = await fixedOnce('found');
-    const again = fixOf(r, r.id, { state: 'running', after: first });
-    expect(await merging(r, first)).toEqual({ said: `task #${first} carries task #${r.id}, and must-fix fix #${again} against its 1 must-fix at src/a.ts:3 is still running — /merge ${again} once it is done (it carries both)`, landed: false });
-    expect(board(r.store, first)?.state).toBe('done');
-  });
-
-  // A row that keeps no findings (one filed before verdicts were kept) still names the fix, as `it`.
-  it('sends a fix whose still-stands round is done to that round, which carries both', async () => {
+  // The #271 shape: the fix is done, and its re-check filed the still-stands round against the task it carries.
+  it.each(['running', 'done'])('names to an automatic merge the still-stands round of the task it carries: %s', async (state) => {
     const { r, first } = await fixedOnce();
-    const again = fixOf(r, r.id, { state: 'done', after: first });
-    expect((await merging(r, first)).said).toBe(`task #${first} carries task #${r.id}, and must-fix fix #${again} against it is done and not in this branch — /merge ${again} instead (it carries both)`);
+    const again = fixOf(r, r.id, { state, after: first });
+    const auto = await mergeTask({ store: r.store, bus: createBus() }, r.repo, first, { auto: true });
+    expect(auto.ok ? '' : auto.error).toContain(`task #${first} carries task #${r.id}, and must-fix fix #${again} against it is ${state === 'done' ? 'done and not in this branch' : 'still running'} — /merge ${again}`);
   });
 
   it('says a must-fix standing on the carried task, as the task it is', async () => {
@@ -273,7 +269,7 @@ describe('the decision is read again before the branch moves (S117)', () => {
     expect([owners.ok, existsSync(join(r.repo, 'WORK.md')), board(r.store, r.id)?.state]).toEqual([true, true, 'merged']);
   });
 
-  it('holds back a merge whose fix was filed while its card was up, and lands nothing', async () => {
+  it('lands a merge the owner said yes to, whatever fix was filed while its card was up', async () => {
     const r = await standing();
     const bus = createBus();
     const asker = createAsker(bus);
@@ -285,7 +281,7 @@ describe('the decision is read again before the branch moves (S117)', () => {
       asker.answer(e.questionId, 'merge anyway');
     });
     const done = await mergeTask({ store: r.store, bus, asker }, r.repo, r.id);
-    expect(done.ok ? done.value : done.error).toBe(`task #${r.id} did not merge: task #${r.id} has must-fix fix #${fix} still running against its 1 must-fix at src/a.ts:3 — /merge ${fix} once it is done (it carries task #${r.id} too); nothing landed`);
-    expect([existsSync(join(r.repo, 'WORK.md')), board(r.store, r.id)?.state]).toEqual([false, 'done']);
+    expect(done.ok ? done.value : done.error).toContain(`fix #${fix} still running`);
+    expect([existsSync(join(r.repo, 'WORK.md')), board(r.store, r.id)?.state]).toEqual([true, 'merged']);
   });
 });

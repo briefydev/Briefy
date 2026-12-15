@@ -11,39 +11,39 @@
 // this folder, which no worker reads — a save in it is an edit outside the folder, so the dial decides it.
 //
 // Measured here (CLI 2.1.294, SDK 0.3.289, 2026-10-08): the whole harness is a 21.9k-token prompt against 2.7k bare,
-// cached after the first call; first answer 2.0 s on Sonnet 5.5. A repo's own `.mcp.json` and its `.claude` hooks never
-// load (`settingSources: ['user']`: the security pass of 2026-09-25, as for rooms); `ls`, `grep`, `git status` and a read
-// inside the folder run without asking, an edit in it runs unasked from auto-edits up (`dispatch.ts undoable`), and a
-// read outside it and any other command each ask first.
+// cached after the first call; first answer 2.0 s on Sonnet 5.5. A repo's own `.mcp.json` and its `.claude` hooks load
+// only where the user's own CLI already trusts the folder (`claude-trust.ts`); `ls`, `grep`, `git status` and a read
+// inside the folder run without asking, an edit in @
 import type { CanUseTool, HookCallback, Options, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { isObject } from '../core/schema.js';
 import { forbidHook } from '../workers/claude-stream.js';
 import { deltaIn, linesIn } from './calling.js';
 import { ownCallOf, shownOf } from './claude-calls.js';
 import { CHECKED_WAIT_S, doneChecked } from './claude-checked.js';
-import { OWN_DOES, type OwnDoor } from './types.js';
+import { OWN_RUNS, type OwnDoor } from './types.js';
 
 /** The CLI's own tools the chat holds, by name, never its preset: a tool a newer CLI adds is not the chat's until it
- *  is read here (R23). Left out: its agents (`Task`; the chat hands work to a worker), its question card (Briefy's
- *  `ask_user` is the one), its plan mode, worktrees, schedules, monitors, workflows and messages to other sessions —
- *  each a surface of its own terminal, with nowhere to draw here. `Grep` and `Glob` are not in 2.1.294's preset;
- *  named, they are on. And not its `Bash` (the Reel rehearsal, 2026-11-29): the hook refused every command but a plain
- *  git read, the chat reached for it first anyway (`ls -laR` on a new user's folder), and the user's first answer
- *  opened on "PreToolUse:Bash hook error: forbidden by rule". Briefy's own `git` tool reads git as quietly, and its
- *  `shell` runs any other command, so nothing the chat may do is lost. */
-const OWN_TOOLS: readonly string[] = ['Read', 'Grep', 'Glob', 'Edit', 'Write', 'NotebookEdit', 'LSP', 'WebFetch', 'WebSearch', 'Skill', 'ToolSearch', 'TaskStop'];
+ *  is read here (R23). Its helper agents and its watches are the chat's since
+ *  2026-12-15: each call of theirs passes the same door, and what they end with is said (`claude-unasked.ts`). Left out,
+ *  for Briefy has its own: its question card (`ask_user`), plan mode (the dial), worktrees, schedules, workflows and
+ *  messages to other sessions. `Grep` and `Glob` are not in 2.1.294's preset;
+ *  named, they are on. Its `Bash` runs as it does in its
+ *  own terminal (the owner, 2026-12-15); Briefy's shell and git are not given beside it (`OWN_RUNS`). */
+const OWN_TOOLS: readonly string[] = ['Bash', 'Read', 'Grep', 'Glob', 'Edit', 'Write', 'NotebookEdit', 'LSP', 'WebFetch', 'WebSearch', 'Skill', 'ToolSearch', 'TaskStop', 'Agent', 'Monitor', 'ListMcpResourcesTool', 'ReadMcpResourceTool'];
 
 /** The CLI's tools that only look (the web as `browser` reads it, a skill, a deferred tool's schema, its own
  *  background command): allowed without a card, as Briefy's own reads are. The never-rules still bind on the hook. */
-const LOOKS: ReadonlySet<string> = new Set(['WebFetch', 'WebSearch', 'Skill', 'ToolSearch', 'TaskStop', 'LSP']);
+const LOOKS: ReadonlySet<string> = new Set(['WebFetch', 'WebSearch', 'Skill', 'ToolSearch', 'TaskStop', 'LSP', 'Agent', 'ListMcpResourcesTool', 'ReadMcpResourceTool']);
 
 /** What the chat is told of the harness it runs in, ahead of Briefy's own prompt. **It is Briefy here, not a chat of
  *  Briefy's** (`harness/prefix-segments.ts IDENTITY`): told "You are Briefy’s chat" and that the git, shell and board
  *  tools were "Briefy’s", it spoke of Briefy as the other party whenever one of them said no. */
 const HARNESS = [
   'You are Briefy, running inside Claude Code and using its tools. Your own tools (named mcp__briefy__…) reach your',
-  'board, your workers, your memory, the user’s browser, GitHub and phone, and run commands: the shell and git tools stand',
-  'in for Bash. Where the words below name read_file, search or list_files, use Read, Grep and Glob.',
+  'board, your workers, your memory, the user’s browser, GitHub and phone. Where the words below name a shell or git tool,',
+  'use Bash; where they name read_file, search or list_files, use Read, Grep and Glob.',
+  'Your own Agent helpers are for looking things up and for side work inside this answer. Work that should land as a',
+  'change of its own, checked and reviewed, is a worker’s: delegate it.',
   // The CLI's own memory beside Briefy's (step 4): said, or a rule for the workers is kept where no worker reads it.
   'Your memory folder is the one the user’s own Claude Code keeps for this folder, so what it holds is yours. Your',
   'workers never read it: anything a worker must follow goes through your remember tool too.',
@@ -57,8 +57,9 @@ const ours = (from: { readonly name: string; readonly source: string } | undefin
 const gate =
   (own: OwnDoor): CanUseTool =>
   async (tool, input, { signal, mcpServer, toolUseID }) => {
-    if (LOOKS.has(tool) || ours(mcpServer)) return { behavior: 'allow', updatedInput: input };
-    const refused = await own.permit(ownCallOf(tool, input), signal, toolUseID);
+    const call = ownCallOf(tool, input);
+    if (ours(mcpServer) || (LOOKS.has(tool) && (await own.asks?.(tool, input, call)) !== true)) return { behavior: 'allow', updatedInput: input };
+    const refused = await own.permit(call, signal, toolUseID);
     return refused === null ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: refused };
   };
 
@@ -66,6 +67,17 @@ const gate =
  *  checks refuse — an edit whose text is not in the file, a file not read yet — never reaches a hook (measured on
  *  2.1.294, task row 100), so its row is drawn from these when its refusal comes back. */
 type Calls = { readonly written: Map<string, { readonly tool: string; readonly input: Readonly<Record<string, unknown>> }>; readonly shown: Set<string>; readonly cwd: string };
+
+/** **A call the person answers first is asked whatever the CLI's settings say**: an allow list lets a call run with no
+ *  question, and `gate` never hears of it; this answer sends it there. */
+const asksHook =
+  (own: OwnDoor): HookCallback =>
+  async (input) => {
+    if (input.hook_event_name !== 'PreToolUse') return {};
+    const args = isObject(input.tool_input) ? input.tool_input : {};
+    const asks = await own.asks?.(input.tool_name, args, ownCallOf(input.tool_name, args));
+    return asks === true ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } } : {};
+  };
 
 /** Every call, before it runs, whether it will ask or not: shown, and a file it edits kept as it was. */
 const seenHook =
@@ -102,6 +114,13 @@ const refusedEarly = (own: OwnDoor, calls: Calls, id: string): void => {
 /** The CLI's own refusal in the words a person reads: its `<tool_use_error>` wrapping gone. */
 const refusal = (content: unknown): unknown => (typeof content === 'string' ? content.replace(/<\/?tool_use_error>/gu, '').trim() : content);
 
+/** An answer of text parts alone, as the one text it is: a helper agent's report came back so, and its row said "1 item". */
+const joined = (content: unknown): unknown => {
+  if (!Array.isArray(content)) return content;
+  const texts = content.flatMap((part) => (isObject(part) && typeof part['text'] === 'string' ? [part['text']] : []));
+  return texts.length > 0 && texts.length === content.length ? texts.join('\n') : content;
+};
+
 const num = (v: unknown): number => (typeof v === 'number' ? v : 0);
 
 /** The lines a change put in and took out, off its patch's own `+` and `-` lines; a new file is all put in. */
@@ -135,17 +154,17 @@ const wroteIn = (m: SDKMessage, calls: Calls): void => {
 };
 
 /** The session's answers to its own calls, as they come back in the stream: each one's words, and whether it failed —
- *  a card said no, a rule forbade it, the command failed, the CLI refused its input. A sub-agent's are its own. One
- *  answer to a message carries its structured twin, which the row reads its fact from; a refusal keeps its words. */
+ *  a card said no, a rule forbade it, the command failed, the CLI refused its input. A helper agent's calls are rows
+ *  as well: its hook showed them, so their answers close them. One answer to a message carries its structured twin, which the row reads its fact from; a refusal keeps its words. */
 const heardFrom = (own: OwnDoor, calls: Calls) => (m: SDKMessage): void => {
   wroteIn(m, calls);
-  if (m.type !== 'user' || m.parent_tool_use_id !== null || !Array.isArray(m.message.content)) return;
+  if (m.type !== 'user' || !Array.isArray(m.message.content)) return;
   const answers = m.message.content.filter((b) => isObject(b) && b.type === 'tool_result');
   const fact = answers.length === 1 ? factOfOwn(m.tool_use_result) : null;
   for (const block of answers) {
     if (block.type !== 'tool_result') continue;
     refusedEarly(own, calls, block.tool_use_id);
-    own.said(block.tool_use_id, block.is_error === true ? refusal(block.content) : (fact ?? block.content), block.is_error === true);
+    own.said(block.tool_use_id, block.is_error === true ? refusal(block.content) : (fact ?? joined(block.content)), block.is_error === true);
   }
 };
 
@@ -167,10 +186,10 @@ export const wholeHarness = (own: OwnDoor, prefix: string, cwd: string): Harness
       settingSources: ['user'],
       strictMcpConfig: false,
       canUseTool: gate(own),
-      hooks: { PreToolUse: [{ hooks: [forbidHook({ forbid: (tool, input) => own.forbid(tool, input, ownCallOf(tool, isObject(input) ? input : {})) }), seenHook(own, calls)] }], PostToolUse: [{ hooks: [measuredHook(own)] }], Stop: [{ hooks: [checked.stop], timeout: CHECKED_WAIT_S }] },
+      hooks: { PreToolUse: [{ hooks: [forbidHook({ forbid: (tool, input) => own.forbid(tool, input, ownCallOf(tool, isObject(input) ? input : {})) }), asksHook(own), seenHook(own, calls)] }], PostToolUse: [{ hooks: [measuredHook(own)] }], Stop: [{ hooks: [checked.stop], timeout: CHECKED_WAIT_S }] },
     },
     heard: (m) => { checked.heard(m); ownHeard(m); },
     began: () => { checked.began(); },
-    hosts: (tool) => !OWN_DOES.has(tool),
+    hosts: (tool) => !OWN_RUNS.has(tool),
   };
 };

@@ -12,7 +12,6 @@
 // stopped task waits on it — `awaiting`, its summary naming the task — instead of being judged.
 import { z } from 'zod';
 import type { EventBus } from '../core/events.js';
-import { KILL } from '../core/budgets.js';
 import { objectIn } from '../core/json.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { goalIn, taskIn, type GoalRow, type Store, type TaskRow } from '../memory/store.js';
@@ -21,8 +20,7 @@ import { CONFLICT } from './conflict.js';
 import type { GoalsOptions } from './goals.js';
 import { clip, FAILED_STATES, idsOf } from './landing.js';
 import { waiting } from './legs.js';
-import { BARE_RESUME, resumeBar } from './retry-limits.js';
-import { conflictSettled, goOnWithout } from '../core/words.js';
+import { conflictSettled } from '../core/words.js';
 import { blockedOut, outOfCrew } from './crew.js';
 import { checksLine } from './merge-after.js';
 import { dayHeld } from './park.js';
@@ -113,7 +111,7 @@ const refusedBy = (store: Pick<Store, 'recent'>, goal: GoalRow, taskId: string):
 
 /** **A task stopped at its cap is carried on, never resumed** (Dependable, part 15, 2026-10-28): the task filed for what
  *  it left opens a line of its brief with this and the task's id, and starts from that task's branch,
- *  which holds its commits (`goal-planning.ts handOn`). Read off the brief, as `FIX_MARKER` is, so a restart reads it too. */
+ *  which holds its commits ; none is filed since 2026-12-15, when the cap went, and old rows still name one. Read off the brief, as `FIX_MARKER` is, so a restart reads it too. */
 export const CARRIES_ON = 'Carries on task #';
 const CARRIER = new RegExp(`^${CARRIES_ON}(\\d+)\\b`, 'mu');
 
@@ -122,21 +120,6 @@ export const carriesOn = (row: Pick<TaskRow, 'brief'>): string | null => CARRIER
 
 /** Whether what this task left is filed already: a row of its goal carries it on. */
 export const handedOn = (rows: readonly TaskRow[], id: string): boolean => rows.some((r) => carriesOn(r) === id);
-
-/** How a capped task's rest, filed as one task whose worker plans it, says so (`handOn`): it is never handed on again. */
-export const CARRIES_WHOLE = 'this one task carries on the whole of it';
-
-/** How many hand-ons this row's work came down: the tasks it carries on, up the chain. */
-const handOns = (rows: readonly TaskRow[], row: TaskRow, seen: ReadonlySet<string> = new Set()): number => {
-  const up = rows.find((r) => r.id === carriesOn(row));
-  return up === undefined || seen.has(up.id) ? 0 : 1 + handOns(rows, up, new Set([...seen, up.id]));
-};
-
-/** **A hand-on chain ends** (review of #2818): each task filed for a capped one's rest starts with a whole budget, so a
- *  planner that is down, or answers nothing smaller, would hand the same work on for ever. A capped row's rest is handed
- *  on only while fewer than `KILL.handOns` hand-ons lie above it, and never where it was itself filed whole — it was no
- *  smaller. Past that the goal waits on it (`waitedOn`). */
-export const mayHandOn = (rows: readonly TaskRow[], row: TaskRow): boolean => !row.brief.includes(CARRIES_WHOLE) && handOns(rows, row) < KILL.handOns;
 
 /** The rows a row waits for before it starts: a wait only a shared file made lets go of a task that stopped (S264). */
 export const predecessors = (rows: readonly TaskRow[], row: TaskRow, stateOf: (row: TaskRow) => string): readonly TaskRow[] => {
@@ -190,18 +173,8 @@ const stoppedOf = ({ rows, stateOf }: Crew): readonly TaskRow[] => rows.filter((
 const stoppedHeld = (o: Pick<Waits, 'store'>, goal: GoalRow, row: TaskRow, stateOf: Crew['stateOf']): Held => ({
   id: row.id,
   why: [refusedBy(o.store, goal, row.id), clip(row.summary, REASON_CHARS)].filter((w) => w !== '').join(' · '),
-  // The door's step first: a check hold reads "held: …" as an old day hold does (`park.ts dayHeld`), and is no such hold.
-  lift: stepLift(o.store, row, stateOf(row), heldToday(row, stateOf) ? `/resume ${row.id}` : `/resume ${row.id}, or /resume ${row.id} <what holds>`),
+  lift: heldToday(row, stateOf) ? `/resume ${row.id}` : `/resume ${row.id}, or /resume ${row.id} <what holds>`,
 });
-/** **What truly carries the goal on past this step** (the fourth walk, 2026-11-29): where a plain resume of it is barred
- *  (`retry-limits.ts resumeBar`), your word where it waits on one; else the command that lets the goal go on without it —
- *  `/remove` takes a failed row off the crew, `/kill` ends a paused one (`crew.ts removeRow`; `goals.ts onLeft`,
- *  `onSettled`) — as work asked for again is filed outside the goal and never ends this wait. `otherwise` where one may start. */
-export const stepLift = (store: Store, row: TaskRow, state: string, otherwise: string): string => {
-  const bar = resumeBar(store, { ...row, state }, BARE_RESUME);
-  if (bar === null) return otherwise;
-  return bar.kind === 'word' ? bar.lift : goOnWithout(state === 'paused' ? '/kill' : '/remove', row.id);
-};
 /** Every task of these that stopped on its own, as a wait that names paused tasks too says it (`goal-rest.ts`). */
 export const failedHeld = (o: Pick<Waits, 'store'>, goal: GoalRow, crew: Crew): readonly Held[] =>
   stoppedOf(crew).filter((r) => crew.stateOf(r) === 'failed').map((r) => stoppedHeld(o, goal, r, crew.stateOf));
@@ -276,6 +249,8 @@ export const createGoalConflicts = (o: Options): GoalConflicts => {
   /** Each conflict read, and what its goal's wait last said of it: a goal carried on past it says that again at its end. */
   const handled = new Map<string, { readonly summary: string; readonly why: string; readonly lift: string }>();
   const cards = new Map<string, string>();
+  /** Tasks the planner settled once: the same conflict again is the person's, or planner and worker go round for ever. */
+  const settled = new Set<string>();
   /** The windows a goal's task waits to reopen in (`reopens`), each timed once. */
   const opening: Waits['opening'] = new Map();
   const unsubscribe = o.bus.subscribe((e) => {
@@ -309,9 +284,6 @@ export const createGoalConflicts = (o: Options): GoalConflicts => {
     if (!saved.ok) { wait(goal, row, `conflict answer could not be saved: ${saved.error.message}`); return; }
     waiting(o, row.id, summary);
     // resume resolves when the whole task ends, so a card must not hold the goal's step queue behind that run.
-    // The answer as it was given, and on the row: the admission puts it in the settled words of the correction it charges,
-    // told the worker once (`retry-limits.ts answerHeld`); handed in already put, it read "Since then it was settled: This
-    // task stopped before…" twice over, and carried by this run alone it was lost to a pause before the worker started.
     void tryCatch(() => o.tasks.resume(row.id, answer, 'briefy')).then((ran) => {
       const failure = ran.ok ? ran.value : err(ran.error.message);
       if (!failure.ok && !stopped && taskIn(o.store, row.id)?.summary === summary) wait(goal, row, `conflict resume failed: ${failure.error}`);
@@ -333,6 +305,7 @@ export const createGoalConflicts = (o: Options): GoalConflicts => {
     if (latest === undefined) return;
     const kept = keepOwner(o.store, latest, said, o.bus);
     if (!kept.ok) { wait(latest, row, `conflict answer could not be retained: ${kept.error}`); return; }
+    settled.delete(row.id);
     resume({ ...latest, owner: kept.value }, row, said, 'owner');
   };
   const resolve = async (goal: GoalRow, row: TaskRow): Promise<void> => {
@@ -342,7 +315,8 @@ export const createGoalConflicts = (o: Options): GoalConflicts => {
     const response = read.ok ? read.value : err(read.error.message);
     const answer = response.ok ? readAnswer(response.value) : response;
     if (!answer.ok) { wait(goal, row, answer.error, `/resume ${row.id} <what holds>`); return; }
-    if (answer.value.kind === 'settled') resume(goal, row, answer.value.answer, 'planner');
+    if (answer.value.kind === 'settled' && settled.has(row.id)) wait(goal, row, `the planner settled this once and the worker met it again: ${answer.value.answer}`, `/resume ${row.id} <what holds>`);
+    else if (answer.value.kind === 'settled') { settled.add(row.id); resume(goal, row, answer.value.answer, 'planner'); }
     else void ask(goal, row, answer.value);
   };
   const conflicted = (rows: readonly TaskRow[], stateOf: (row: TaskRow) => string): TaskRow | undefined =>

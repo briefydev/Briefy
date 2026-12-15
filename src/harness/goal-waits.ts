@@ -3,7 +3,7 @@
 // stays there; these are the two things a dependent is handed on the way in.
 import { PLAN } from '../core/budgets.js';
 import { waitFor, type Wait } from '../core/wait.js';
-import { afterOf, CORRECTION_HELD, noResume, pauseLift } from '../core/words.js';
+import { afterOf } from '../core/words.js';
 import type { EventBus } from '../core/events.js';
 import { type Result, err, ok } from '../core/result.js';
 import { goalIn, taskIn, type GoalRow, type Store, type TaskRow } from '../memory/store.js';
@@ -11,12 +11,10 @@ import { GOAL_FILES, goalFilesOf } from '../workers/scratch.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { unstamped } from './diff-base.js';
 import { clip } from './landing.js';
-import { pausedOutcome, pauseIdle, waiting, type TaskRunnerOptions } from './legs.js';
-import { overBudget } from './spend.js';
+import { waiting, type TaskRunnerOptions } from './legs.js';
 import type { TaskRunner } from './tasks.js';
 import { rowSaved } from './row-news.js';
-import { resumeVerdict, settledCarry } from './retry-limits.js';
-import { resumeWithWords } from './task-stop.js';
+import { settledCarry } from './retry-limits.js';
 import { reportIn } from '../workers/report.js';
 
 const PREDECESSORS = 'Already done for this goal:';
@@ -150,51 +148,22 @@ export const shutFor = (store: Pick<Store, 'goal'>, goalId: string | null | unde
 /** What a resume refused that way says, at every resume door. */
 export const notResumed = (taskId: string, shut: string): string => `task #${taskId} is not resumed: ${shut}`;
 
-type Door = { readonly store: Store; readonly bus: EventBus };
-/** **A resume at the door, for every caller**: refused where the admission would hold it, with what carries it on instead
- *  (`retry-limits.ts resumeVerdict`) — never "resumes" over a task that then stays as it was (the fourth walk,
- *  2026-11-29) — else its words kept (`task-stop.ts resumeWithWords`). `owed`: those words settle a hold, and reach the
- *  worker through the correction they charge (`owedCorrection`), so the run is given no carry of them (`resumeOn`). */
-export const admitResume = (o: Door, row: Result<TaskRow, string>, words: Parameters<typeof resumeWithWords>[2]): Result<{ readonly row: TaskRow; readonly owed: boolean }, string> => {
-  if (!row.ok) return row;
-  const { bar, settles } = resumeVerdict(o.store, row.value, { text: words.text, owners: words.by === undefined });
-  if (bar?.kind === 'none') heldOnRow(o, row.value);
-  if (bar !== null) return err(notResumed(row.value.id, `${bar.why} — ${bar.lift}`));
-  const allowed = resumeWithWords(o, row, words);
-  return allowed.ok ? ok({ row: allowed.value, owed: settles }) : allowed;
-};
-/** **A paused row no resume carries on says so** (truth review, 2026-11-29): refused at the door, Briefy's own resume of
- *  a row paused for an update left it reading "/resume to continue", so its goal never rested and every boot asked
- *  again. It is written as its run would have ended (`legs.ts announceFailure`); a failed row, and one that waits on
- *  your word, keep their own ending, which is what its next resume reads. */
-const heldOnRow = (o: Door, row: TaskRow): void => {
-  if (row.state !== 'paused' || noResume(row.summary)) return;
-  rowSaved(o.bus, row.id, o.store.writeRowEvent({ kind: 'task', id: row.id, patch: { state: 'paused', fromStates: ['paused'], summary: pausedOutcome(CORRECTION_HELD), lastAction: '' } }, { type: 'task.paused', taskId: row.id, why: CORRECTION_HELD, lift: pauseLift(CORRECTION_HELD, row.id), repo: row.repo ?? '', at: Date.now() }, o.bus.inject));
-};
-
-/** **The row a resume may start, if any** (Dependable, part 15): none for no task, none of a dropped goal
- *  (`goalShut`), and none for one at its caps (`spend.ts overBudget`), which is split, never resumed — every door says
- *  why on its row, a queued one paused where it stands, and the one that asked hears what it spent and the split
- *  offered. */
+/** **The row a resume may start, if any** (Dependable, part 15): none for no task, and none of a dropped goal (`goalShut`). */
 export const resumableRow = (o: TaskRunnerOptions, taskId: string, row: TaskRow | undefined): Result<TaskRow, string> => {
   if (row === undefined) return err(`no task #${taskId}`);
   const shut = shutFor(o.store, row.goalId);
   if (shut !== null) return err(notResumed(taskId, shut));
-  const over = overBudget(o, row);
-  if (over === '') return ok(row);
-  if (pauseIdle(o, row, over) === null) waiting(o, taskId, over);
-  return err(`task #${taskId} is ${over}`);
+  return ok(row);
 };
 
 /** A `/resume` taken, and what it says: a goal's task that never ran goes back to its goal (`backToGoal`), or — a review
  *  or its fix — to the review loop that filed it (`refile`, S262); any other resumes from its last checkpoint, with what
  *  was settled since it stopped (`retry-limits.ts settledCarry`) — read beside its row's summary, so one held at its
- *  checks acts on the words before they run again (S220). Words `owed` through the correction they settle are not
- *  carried as well: the worker read them twice. */
-export const resumeOn = (o: { readonly runner: Pick<TaskRunner, 'resume' | 'resumable'>; readonly relaunch: ((taskId: string) => string | null) | undefined; readonly refile?: (taskId: string) => string | null }, taskId: string, settled: string, owed = false): string => {
+ *  checks acts on the words before they run again (S220). */
+export const resumeOn = (o: { readonly runner: Pick<TaskRunner, 'resume' | 'resumable'>; readonly relaunch: ((taskId: string) => string | null) | undefined; readonly refile?: (taskId: string) => string | null }, taskId: string, settled: string): string => {
   const back = o.relaunch?.(taskId) ?? o.refile?.(taskId) ?? null;
   if (back !== null) return back;
   const row = o.runner.resumable(taskId);
-  void o.runner.resume(taskId, owed ? undefined : settledCarry(settled, row.ok ? row.value.summary : '').carry);
+  void o.runner.resume(taskId, settledCarry(settled, row.ok ? row.value.summary : '').carry);
   return `task #${taskId} resumes from its last checkpoint${settled.trim() === '' ? '' : `, told: ${settled.trim()}`}`;
 };

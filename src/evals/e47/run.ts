@@ -21,8 +21,7 @@ const LEG_MS = 400;
 const SETTLE_MS = 250;
 const POLLS = 60;
 /** Enough billed money to cross the goal's ceiling: past `BUDGET.perGoalUsd`. It was half a context window until task
- *  row 75 took that line away, and a goal's token line is past its task's own kill (`KILL.maxTaskTokens`), so one
- *  task can only cross it by being stopped first. */
+ *  row 75 took that line away; only money stops a task's work. */
 const PAST_BY_USD = 5;
 const HEAVY_USD = BUDGET.perGoalUsd + PAST_BY_USD;
 const HEAVY_CONTEXT = 150_000;

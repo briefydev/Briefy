@@ -41,6 +41,11 @@ const releaseClaim = (o: Context, id: string, claim: Claim, detail = 'Native exe
   const saved = o.store.writeRowEvent({ kind: 'task', id, patch: { ownerToken: '', expectedOwnerRevision: claim.revision, expectedOwnerToken: claim.token } }, { type: 'task.alert', taskId: id, kind: 'declared', detail, repo: claim.repo, at: Date.now() }, o.bus.inject);
   return saved.ok ? ok(undefined) : err(saved.error.message);
 };
+/** **A resume takes a claim back** (2026-12-15): a crash left it on the row, and the run it names ended with
+ *  its daemon, whose processes the next one stops at boot (`workers/reap.ts`). Refusing it left one way on: drop the work. */
+export const takeBackClaim = (o: Context, row: TaskRow | undefined): Result<void, string> =>
+  row === undefined || (row.ownerToken ?? '') === '' ? ok(undefined)
+    : releaseClaim(o, row.id, { revision: row.ownerRevision ?? 0, token: row.ownerToken ?? '', repo: row.repo ?? '' }, 'An earlier agent run of it was never confirmed ended; this resume takes the work over.');
 /** **A claim an ended run left, given back where its own record proves no agent start was ever attempted** (2026-11-20:
  *  two tasks waiting for their vendor's window stayed claimed by a daemon that crashed). Any other stays held. Proof and
  *  release are one transaction on that claim's token, so a run still holding it can record no start once it is given

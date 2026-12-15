@@ -5,7 +5,7 @@ import type { NativeUsageSink } from '../core/native-usage.js';
 import type { Notice } from '../providers/codex-app.js';
 import type { Store } from '../memory/store.js';
 import { freshStore } from '../harness/fixture.js';
-import { allowanceRows, usageOf } from '../harness/spend.js';
+import { usageOf } from '../harness/spend.js';
 import { scriptedNativeServer } from './native-fixture.js';
 import { nativeTokens } from './native-usage-fixture.js';
 import { tempDir } from './fixture.js';
@@ -101,7 +101,6 @@ it('keeps missing turns unknown across a new turn without freezing admission', a
   h.usage('turn-3', 300); h.usage('turn-3', 300);
   expect(rows(h).map((r) => [r.taskId, r.cacheKnown])).toEqual([['first', false], ['second', false], ['third', false]]);
   expect(usageResult(h).incomplete).toContain('native usage crosses an unproven turn boundary');
-  expect(allowanceRows(h.store, {}).ok).toBe(true);
 });
 
 it('keeps a resumed worker’s unproven counter unknown after reopening the store', async () => {
@@ -115,7 +114,6 @@ it('keeps a resumed worker’s unproven counter unknown after reopening the stor
     const used = usageOf(reopened, {});
     if (!used.ok) throw used.error;
     expect(used.value.turns).toBe(2); expect(used.value.incomplete).toContain('unproven turn boundary');
-    expect(allowanceRows(reopened, {}).ok).toBe(true);
   } finally { meter.close(); reopened.close(); }
 });
 

@@ -11,7 +11,6 @@ import { COMMANDS } from '../core/commands.js';
 import type { Stamped } from '../core/events.js';
 import { liftOf } from '../memory/rules.js';
 import { readOwnWords } from '../memory/own-words.js';
-import { BUDGET } from '../core/budgets.js';
 import { humanTokens } from './front-format.js';
 import { dayTokens } from './spend.js';
 import { bootScripted, quietWorker } from '../evals/kit.js';
@@ -332,10 +331,7 @@ describe('/budget', () => {
     expect(bare[0]).toMatch(/^Spent in this repo: \$0\.\d\d over 0 tasks$/u);
     expect(bare[1]).toMatch(/^Limits: \$\d+\.\d\d per planned work · \$\d+\.\d\d a day/u);
     // S115: the day's token line is only for work that can bill a key, so a plan's day is never told a dollar rule.
-    expect(bare[1]).toContain('on a plan with nothing billed, only the request limit below applies');
-    // One request, one budget: said with its two numbers, what happens at the line, and how they are set.
-    expect(bare[2]).toContain(`may spend ${humanTokens(BUDGET.perTaskRequestTokens)} weighted tokens, or ${humanTokens(BUDGET.perGoalRequestTokens)} for planned work. A request is a line you type`);
-    expect(bare[2]).toContain('At the limit no new step starts');
+    expect(bare[1]).toContain('on a plan with nothing billed, nothing stops for what it used');
     const asked = text(await b.front.run('/budget 10'));
     const sentence = /say "([^"]+)"/u.exec(asked)?.[1] ?? '';
     expect(sentence).toBe('spend up to $10.00 per planned work');
@@ -353,7 +349,7 @@ describe('/budget', () => {
     const saved = text(await b.front.run('/budget')).split('\n');
     expect(saved[1]).toMatch(/^Limits: \$7\.00 per planned work · \$25\.00 a day/u);
     // A goal's own token line is retired (2026-11-16): its request's allowance, said on the next line, holds it.
-    expect(saved[1]).toContain('on a plan with nothing billed, only the request limit below applies');
+    expect(saved[1]).toContain('on a plan with nothing billed, nothing stops for what it used');
     expect(saved[1]).not.toContain('tokens per planned work is the line');
     expect(saved[1]).toContain(`${humanTokens(dayTokens(25))} tokens a day, which rises with the dollar limit`);
     await b.stop();

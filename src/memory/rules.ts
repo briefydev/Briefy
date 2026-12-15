@@ -381,7 +381,9 @@ export const literalVerbOf = (body: string): string | null => LITERAL_VERB.exec(
  *  judges the action as the shell runs it, not words inside a message (decided 2026-11-16), so a rule on a command never
  *  reads a commit's message; the co-author trailer is no such word but what the commit adds, so its rule reads it. */
 /** `looks`: whether the rule holds against a call that only looks (`judge.ts`); false for a rule about changing. */
-export type Matchers = { readonly patterns: readonly string[]; readonly verb: string | null; readonly reads: 'act' | 'written'; readonly looks: boolean };
+export type Matchers = { readonly patterns: readonly string[]; readonly verb: string | null; readonly reads: 'act' | 'written'; readonly looks: boolean; /** Whether it forbids running something, so a line that only shows that word is none of its business. */ readonly runs: boolean };
+/** The words that wrap what a rule forbids running: "never run terraform", "never use sudo". */
+const RUNS = /\b(?:run|use|call|execute)\b/iu;
 
 /** The words that say "change it", whole: what an edit, a write or a delete does, and a read does not. */
 const CHANGE_WORDS: ReadonlySet<string> = new Set(
@@ -407,8 +409,8 @@ export const matchersOf = (body: string): Matchers => {
   const targets = targetsOf(body);
   // **The co-author line, however it is said** (task row 93): "no co-author", "never add co-author lines" name no
   // object the grammar reads, and the act they forbid is one: a commit carrying the trailer, whatever its spelling.
-  if (targets.length === 0 && namesCoAuthor(body)) return { patterns: [COAUTHOR_TRAILER], verb: null, reads: 'written', looks: true };
-  return { patterns: targets.length > 0 ? targets : verb === null ? [] : [verb], verb, reads: 'act', looks: forbidsLooks(body) };
+  if (targets.length === 0 && namesCoAuthor(body)) return { patterns: [COAUTHOR_TRAILER], verb: null, reads: 'written', looks: true, runs: false };
+  return { patterns: targets.length > 0 ? targets : verb === null ? [] : [verb], verb, reads: 'act', looks: forbidsLooks(body), runs: verb !== null || RUNS.test(body) };
 };
 
 const escape = (s: string): string => s.replace(/[.+?^${}()|[\]\\]/gu, '\\$&');

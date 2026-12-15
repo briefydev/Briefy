@@ -77,7 +77,8 @@ type Clock = { readonly signal: AbortSignal; readonly heard: () => void; readonl
 /** **A managed round's clock is a silence** (2026-10-15): that round is the vendor's whole tool loop, so a change the
  *  chat makes itself is one round, and a fixed ten minutes cut 5 of the 8 hard tasks at 601 s, two with the work right
  *  (E162 L3). Each event starts it again; a card nobody answers, or a loop that says nothing, still ends at ten
- *  minutes, never sooner than before. A round of ours is one model call, and its clock stays fixed. */
+ *  minutes, never sooner than before. A round of ours is one model call, and its clock is a silence too (2026-12-15): a fixed
+ *  ninety seconds cut a long answer while its words were still coming. */
 const roundClock = (t: TurnOptions): Clock => {
   const own = new AbortController();
   // Unref'd as `AbortSignal.timeout`'s is: a pending clock never keeps a process alive.
@@ -93,7 +94,7 @@ const roundClock = (t: TurnOptions): Clock => {
     stop();
     timer = arm();
   };
-  return { signal: t.signal ? AbortSignal.any([own.signal, t.signal]) : own.signal, heard: t.provider.toolMode === 'managed' ? heard : () => undefined, stop };
+  return { signal: t.signal ? AbortSignal.any([own.signal, t.signal]) : own.signal, heard, stop };
 };
 
 const MINUTE_MS = 60_000;
@@ -281,8 +282,7 @@ const soFar = (ran: readonly string[], open: readonly string[], started: number,
 };
 
 /** A round the turn ends on: one with no calls, or a managed path's, whose vendor ran its own loop. No count of rounds
- *  ends a turn, as none ends a plain agent's: each call is held to its request's allowance before it is sent
- *  (`call-room.ts`), and that money limit is what stops a turn that would run on. */
+ *  ends a turn, as none ends a plain agent's. */
 const endsOn = (t: TurnOptions, r: Round): boolean => r.calls.length === 0 || t.provider.toolMode !== 'dispatch';
 
 /** How the turn's rounds ended: every call it ran, on any path (`ranOf`). */
@@ -348,8 +348,9 @@ const another = (t: TurnOptions, r: Round, messages: readonly ChatMessage[]): Ch
   return r.text.trim() === '' && t.kind === 'chat' && !messages.slice(t.history.length).includes(NO_WORDS) ? [...messages, NO_WORDS] : null;
 };
 
-/** Why the turn ends at this round, or null. A key's stream stopped before its first word just ends, with no error of its own. */
-const brokeOff = (t: TurnOptions, r: Round): string | null => r.error ?? (t.signal?.aborted === true && r.calls.length === 0 && r.text.trim() === '' ? STOPPED : null);
+/** Why the turn ends at this round, or null. A key's stream that is stopped just ends, with no error and no finish of its
+ *  own: half an answer was then kept as a whole one. */
+const brokeOff = (t: TurnOptions, r: Round): string | null => r.error ?? (t.signal?.aborted === true && r.calls.length === 0 && (r.finish === 'unknown' || r.text.trim() === '') ? STOPPED : null);
 const turnOf = async (t: TurnOptions, ran: readonly string[], open: () => readonly string[], checked: () => Receipt): Promise<Result<TurnResult, string>> => {
   const started = performance.now();
   let ttftMs: number | null = null;

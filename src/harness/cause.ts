@@ -16,7 +16,6 @@ import { DEPENDABILITY_EVENTS, dependabilityLine, dependabilityOf, dependability
 import { isHealLine } from './main-watch.js';
 import { blockingOf } from './severity.js';
 import { PLAN_LIMIT } from '../workers/room-refusal.js';
-import { overItsCap } from './watch.js';
 
 export type Cause = 'conflict' | 'stopped' | 'blocked' | 'setup' | 'quota' | 'vendor' | 'protocol' | 'budget' | 'flake' | 'checks' | 'other';
 
@@ -37,7 +36,7 @@ const RULES: readonly (readonly [Cause, Pick<RegExp, 'test'>])[] = [
   ['setup', /repo folder is gone|is not a git repo|before the folder was a git project|not a repo of yours|failed at boot/u],
   ['quota', { test: (message) => PLAN_LIMIT.test(message) || /usage limit|session limit|rate limit|quota/iu.test(message) }],
   ['flake', /was green and has been red/u],
-  ['budget', { test: (message) => overItsCap(message) || /tokens spent: over the task budget|max_turns|maximum number of turns|over its budget|daily ceiling/iu.test(message) }],
+  ['budget', /tokens spent: over the task budget|near its task cap|max_turns|maximum number of turns|over its budget|daily ceiling/iu],
   ['protocol', { test: (message) => /returned no report|no report or checkpoint/u.test(message) || unreadReport(message) }],
   ['vendor', /exited with code|worker threw|ECONN|ENOTFOUND|network|timed? ?out/iu],
   ['checks', /^verifier\b|checks? failed|hollow|tester's files/u],

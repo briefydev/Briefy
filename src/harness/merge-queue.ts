@@ -121,7 +121,8 @@ export const hostBeforeQueue = async (deps: { readonly store: Store; readonly bu
   const label = `task #${row.id}`;
   const clear = (): Promise<string | null> => hostReview(deps.store, { id: row.id, label }, o);
   const ran = await hostChecks(deps.git, repo, { branch: row.branch, base: await o.base(), clear });
-  if (!ran.ok) return ran;
+  // Work no clear review has read never runs on your Mac outside the sandbox: the run is left out, and the merge goes on.
+  if (!ran.ok) return ok(`note: Briefy's host run was left out: ${ran.error}`);
   const red = ran.value.filter((c) => !c.ok);
   if (red.length === 0) return ok('');
   return ok(`note: Briefy's host run went red (${red.map((c) => c.name).join(', ')}); the project's declared checks decide`);

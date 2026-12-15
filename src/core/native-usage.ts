@@ -11,7 +11,3 @@ export const NATIVE_USAGE_MODEL = 'native turn changed model; per-model attribut
 export const NATIVE_USAGE_UNREPORTED = 'native turn ended without a usage observation';
 export const NATIVE_USAGE_BASELINE = 'native usage resumed without a known cumulative baseline';
 export const NATIVE_USAGE_BOUNDARY = 'native usage crosses an unproven turn boundary';
-/** A missing count or turn boundary stays unknown against its reservation, but cannot freeze later legs.
- * Identity, invalid counters and storage failures still refuse admission (18 Nov 2026, resumed native worker). */
-export const unknownNativeUsage = (issue: string): boolean =>
-  [NATIVE_USAGE_UNREPORTED, NATIVE_USAGE_BASELINE, NATIVE_USAGE_BOUNDARY].includes(issue);

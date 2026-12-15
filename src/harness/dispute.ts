@@ -1,5 +1,5 @@
 import { inputBasis } from './task-completion.js';
-import { grantRefusal } from './retry-limits.js';
+import { grantRefusal, renewAttempts } from './retry-limits.js';
 // **A test the tester got wrong goes back to the tester** (task row 32, after the K=3 bench). The tester writes the
 // acceptance tests before any code exists (P10), and the builder may not edit them — so a tester that wrote
 // `median([100,1,50,2])` as 25.5, or `100h100m100s` as 363700, left a bar no correct build can clear. The builder
@@ -167,7 +167,9 @@ const disputed = async (o: TaskRunnerOptions, p: Progress, d: Dispute, l: Refusa
     const next = await afterConflict(o, p, { conflict: `${d.conflict} — the tester held its test${answer.held === '' ? '' : ` (${answer.held})`}: ${why}`, sides: d.sides }, l);
     return 'outcome' in next ? next : resumed(o, d, { on, was: p }, next.retry);
   }
-  grantRefusal(o, { ...on, request: inputBasis(o.store, on.taskId).request }, l, { retries: l.retries + 1 });
+  const owed = { ...on, request: inputBasis(o.store, on.taskId).request };
+  renewAttempts(o, owed, l);
+  grantRefusal(o, owed, l, { retries: l.retries + 1 });
   board(o, p.taskId, { tested: testedRange(endsOf(d.tested).from, answer.tip) });
   say(o, p.taskId, `tester: corrected ${files.join(', ')} on the builder’s dispute`);
   return resumed(o, d, { on, was: p }, `A builder before you stopped on a conflict: ${d.conflict}\nThe tester worked its test out again from the task and corrected it: ${why}\nThat builder's work is in this checkout. The tests are still not yours to edit: make them pass, and report as before.`);

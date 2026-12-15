@@ -1,8 +1,7 @@
 // A park (part E item 4): what happens when nobody answers — "not done, at 09:00, unless you say otherwise".
 //
 // The gates that park each write the same three things in their own words: the **default** (what happens if nobody
-// speaks), the **deadline** (when the default becomes the answer — where there is one: a request's room waits for its
-// card, and writes `NO_DEADLINE`), and the standing **rule** that would have let it through. `floors.ts` parks a
+// speaks), the **deadline** (when the default becomes the answer — where there is one), and the standing **rule** that would have let it through. `floors.ts` parks a
 // payment and a secret over one tool call, `ceiling.ts` parks a goal past its money floor, and `gate.ts` parks a
 // spawn past the day. The leash, which paused a task for its judge blocks and pushed-back decisions, and the goal
 // pause its parks took, are gone (2026-12-13): money and the owner's own word hold work, a wall is the worker's to meet.
@@ -16,11 +15,6 @@ import { plural } from '../core/words.js';
 
 /** The two halves of a pause, as `task.paused` carries them: who took it, and the command that carries on. */
 export type Pause = { readonly why: string; readonly lift: string };
-
-/** **A park that waits for you, not for a clock** (R20 pass 6, filed): nothing becomes the answer at any hour, and a
- *  `PARK_MS` deadline written there would be read by nothing at all. `0` is the event's own "no deadline", the one
- *  the day's park already writes. */
-export const NO_DEADLINE = 0;
 
 /** The opener the hoisted park is written with. The gate says it and the digest recognises it; neither half reads
  *  the other's prose, and neither can drift without the other failing its test. */
@@ -75,8 +69,8 @@ const BY_OWNER = 'paused by you';
  *  own opener, so nothing but that word reads as lifting it. */
 export const ownerPaused = (goalId: string): string => `${BY_OWNER} — /resume ${goalId} to carry on`;
 
-/** What a goal's row said when the goal token pause (2026-10-29) stopped it. That pause is retired — a goal's tokens
- *  are its request's allowance (`request-room.ts`, 2026-11-16) — but a goal it paused before then still waits on the
+/** What a goal's row said when the goal token pause (2026-10-29) stopped it. That pause is retired,
+ *  but a goal it paused before then still waits on the
  *  owner's own word, and `/resume gN` still lifts it. */
 const AT_TOKENS = 'paused at its token pause: ';
 

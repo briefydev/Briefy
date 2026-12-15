@@ -7,7 +7,6 @@
 // `@path` in it — the way the history is the session's. Nothing is written anywhere: a ranking is a
 // convenience, and one that survived a restart would be a file the daemon does not own (R29).
 import { COMMANDS, requiredArgs } from '../core/commands.js';
-import { ASK_AGAIN, resumeWith } from '../core/words.js';
 import type { MenuItem } from './menu.js';
 import { ageDue } from './paint/living.js';
 
@@ -68,8 +67,6 @@ export type PreviewContext = {
   readonly branch: string;
   /** The branch a task lands on (task row 123), '' where it has not been said. */
   readonly landsOn?: (taskId: string) => string;
-  /** What a task's own words say a resume of it needs (`words.ts resumeHold`); null where a plain one may start. */
-  readonly holdOf?: (taskId: string) => 'word' | 'none' | null;
   readonly running: number;
   readonly theme: string;
   readonly motion: boolean;
@@ -84,13 +81,6 @@ const takesTask = (name: string): boolean => {
 
 /** The branch a task lands on, as the preview was told it — '' where it was not. */
 const landsOf = (id: string, x: PreviewContext): string => x.landsOn?.(id) ?? '';
-/** What `/resume` would do with this row: never "continue" one the door refuses a bare resume of (the fourth walk). */
-const resumePreview = (id: string, state: string, hold: 'word' | 'none' | null): string => {
-  if (hold === 'word') return `#${id} waits for your word: ${resumeWith(id)}`;
-  if (hold === 'none') return `#${id} cannot continue from where it stopped · ${ASK_AGAIN}`;
-  return state === 'failed' ? `Continue #${id} from its last checkpoint` : `#${id} is ${state}`;
-};
-
 /** One line of what a command would do **now** — the row you are on, the model that answers, the dial — or
  *  null where the client knows nothing the help does not already say. */
 const ON_TASK: Readonly<Record<string, (id: string, state: string, x: PreviewContext) => string>> = {
@@ -101,7 +91,7 @@ const ON_TASK: Readonly<Record<string, (id: string, state: string, x: PreviewCon
   '/report': (id) => `Show the full report on #${id}`,
   '/drop': (id) => `Throw #${id} away · its branch, PR and checkout go`,
   '/remove': (id, state) => (state === 'running' ? `#${id} is running · /kill stops it` : `Remove #${id} from the board, with the work that waits on it`),
-  '/resume': (id, state, x) => resumePreview(id, state, x.holdOf?.(id) ?? null),
+  '/resume': (id, state) => (state === 'failed' ? `Continue #${id} from its last checkpoint` : `#${id} is ${state}`),
   '/tell': (id, state) => (state === 'running' ? `Send #${id} a message · it reads it at its next checkpoint` : `#${id} is ${state} · it cannot take a message`),
   '/pause': (id, state) => (state === 'running' ? `Pause #${id} at its next checkpoint` : state === 'queued' ? `Keep #${id} from starting until you /resume it` : `#${id} is ${state}`),
   '/kill': (id, state) => (state === 'running' ? `Stop #${id} now · its worktree stays` : `#${id} is ${state}`),

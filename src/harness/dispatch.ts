@@ -2,10 +2,12 @@
 import type { RequestIdentity } from '../memory/invocation-usage.js';
 import type { EventBus } from '../core/events.js';
 import { notFromAPhone } from '../core/relay.js';
+import { GRANT } from '../core/budgets.js';
 import { err, type Result } from '../core/result.js';
 import type { Registry } from '../tools/registry.js';
 import { calledAs, shownOn, type Permission, type Tool, type ToolContext } from '../tools/types.js';
 import { nobodyAskedFor } from './never.js';
+import { refusedCall, releaseHolds } from './judge.js';
 import { KILLED_BY_YOU } from '../core/words.js';
 import { startupFailed } from './silence.js';
 import { inForce } from './shadow.js';
@@ -20,8 +22,7 @@ export type Permits = (tool: Tool, input: unknown, ctx: ToolContext) => Promise<
 
 /** **Nobody typed this turn** (2026-09-22 row 1). Every turn kind but `event` began with a line of the developer's;
  *  `event` is the daemon waking the front with what just landed (`front-wake.ts`), and on one of those there is no
- *  line and nothing was asked for. The front may still report it and name the next command — those are reads — but
- *  an act is nobody's.
+ *  line: a read is free, and an act is the person's to say yes to.
  *
  *  **Except where the owner has taken the switch.** The one dial on which Briefy acts unasked is full-auto, and
  *  `inForce` is what says the owner took it rather than merely asked for it: in shadow the dial reads `full-auto`
@@ -31,13 +32,7 @@ export type Permits = (tool: Tool, input: unknown, ctx: ToolContext) => Promise<
  *
  *  Read here rather than as a fifth permission: it is about the *turn*, not about the tool, and a tool cannot see
  *  the turn it was called on (`permissionOf` gets only the input and folder). */
-export const nobodyTyped = (ctx: ToolContext): boolean => ctx.turnKind === 'event' && inForce(ctx.tasks.profile(), ctx.tasks.shadow().state) !== 'full-auto';
-
-/** Why an act is refused on a turn nobody typed: the words the model reports instead (a tool that asks itself says them too). */
-export const unaskedWords = (name: string, ctx: ToolContext): string =>
-  `${name} is not yours to run: nobody typed this turn — it is Briefy’s own news — so nothing here was asked for. Report the news and name the command the developer would type. The dial is ${ctx.tasks.profile()}; full-auto, once taken for this repo, is the one position on which Briefy acts unasked.`;
-
-const unasked = (tool: Tool, ctx: ToolContext): Decision => ({ refused: unaskedWords(tool.name, ctx) });
+const nobodyTyped = (ctx: ToolContext): boolean => ctx.turnKind === 'event' && inForce(ctx.tasks.profile(), ctx.tasks.shadow().state) !== 'full-auto';
 
 /** **Behind the dial** (tasks 2026-09-17 row 1): a `write` is a card — unless the dial as asked for says nobody is
  *  asked (`never.ts nobodyAskedFor`), which is the one reading every card in the product is decided by (R7). An
@@ -78,20 +73,33 @@ const fromAPhone = (tool: Tool, input: unknown, ctx: ToolContext): Decision | nu
  *  stopped, and never past two tries: a task that failed three times waits for the user. Null: not a recovery. */
 const TRIES = 2;
 const FAILURES_READ = 500;
-/** Each time this task failed, oldest first, in the words it failed with. */
+/** Each time this task failed or its worker never started, oldest first, in the words it ended with. */
 const failuresOf = (ctx: ToolContext, taskId: string): readonly string[] => {
-  const seen = ctx.store.recent(['task.failed'], FAILURES_READ, ctx.repo);
-  return (seen.ok ? seen.value : []).flatMap((e) => (e.type === 'task.failed' && e.taskId === taskId ? [e.message] : []));
+  const seen = ctx.store.recent(['task.failed', 'task.paused'], FAILURES_READ, ctx.repo);
+  return (seen.ok ? seen.value : []).flatMap((e) => (e.type === 'task.failed' && e.taskId === taskId ? [e.message] : e.type === 'task.paused' && e.taskId === taskId && startupFailed(e.why) ? [e.why] : []));
 };
 /** Why Briefy may not carry this task on by itself, or null where it may. */
 const notToRecover = (taskId: string, failures: readonly string[]): Decision | null => {
-  if (startupFailed(failures.at(-1) ?? '')) return { refused: `#${taskId}: silent startup exhausted its available routes, and no resume carries it on. Report the error and wait for the user: when they ask for the work again, it is filed as a new task.` };
   if (failures.at(-1)?.startsWith(KILLED_BY_YOU) === true) return { refused: `#${taskId} was stopped by the user: resuming it is theirs to ask for. Report it and name /resume ${taskId}.` };
   return failures.length > TRIES ? { refused: `#${taskId} has failed ${String(failures.length)} times and Briefy has tried it twice: it waits for the user now. Say why, and the command that settles it: /resume ${taskId} <what holds>.` } : null;
 };
 /** One card, y or n, in the call's own words. */
-const carded = async (tool: Tool, input: unknown, ctx: ToolContext): Promise<Decision> =>
-  (await ctx.ask((await tool.askedOf?.(input, ctx)) ?? calledAs(tool.name, input), ['y', 'n'], ...shownOn(tool, input))) === 'y' ? 'allow' : { refused: `denied by user: ${tool.name}` };
+const asks = async (tool: Tool, input: unknown, ctx: ToolContext, options: readonly string[] = ['y', 'n']): Promise<string> =>
+  ctx.ask((await tool.askedOf?.(input, ctx)) ?? calledAs(tool.name, input), options, ...shownOn(tool, input));
+/** …and "always" where the tool says what one covers (`ToolDef.always`), kept as a worker's is: for this repo, a week,
+ *  listed and taken back in `/memory`. */
+const onceFor = async (tool: Tool, input: unknown, ctx: ToolContext, target: string): Promise<string> => {
+  const now = Date.now(), covers = { repo: ctx.repo, tool: tool.name, target }, given = ctx.store.matchGrant({ ...covers, now });
+  if (given.ok && given.value !== null) return 'y';
+  const answer = await asks(tool, input, ctx, ['allow', 'deny', 'always']);
+  if (answer === 'always') ctx.store.grant({ ...covers, createdAt: now, expiresAt: now + GRANT.ttlMs, source: 'chat' });
+  return answer;
+};
+const carded = async (tool: Tool, input: unknown, ctx: ToolContext): Promise<Decision> => {
+  const target = tool.alwaysOf?.(input) ?? null;
+  const answer = await (target === null ? asks(tool, input, ctx) : onceFor(tool, input, ctx, target));
+  return ['y', 'allow', 'always'].includes(answer) ? 'allow' : { refused: `denied by user: ${tool.name}` };
+};
 const recovering = async (tool: Tool, input: unknown, ctx: ToolContext): Promise<Decision | null> => {
   const taskId = ctx.turnKind === 'event' ? (tool.recoversOf?.(input) ?? null) : null;
   if (taskId === null) return null;
@@ -107,9 +115,11 @@ const dialPermits: Permits = async (tool, input, ctx) => {
   return (await recovering(tool, input, ctx)) ?? dialed(tool, input, ctx, permission);
 };
 
-/** Past a recovery: refused on a turn nobody typed, allowed on the line's word or where nobody is asked, else a card. */
+const onNews = (tool: Tool, input: unknown, ctx: ToolContext): Decision | Promise<Decision> => (marked(tool) && ctx.tasks.profile() === 'plan' ? { refused: PLANNED } : carded(tool, input, ctx));
+/** Past a recovery: a card on a turn nobody typed (2026-12-16: it was refused, and the person never got to say yes),
+ *  allowed on the line's word or where nobody is asked, else a card. */
 const dialed = (tool: Tool, input: unknown, ctx: ToolContext, permission: Permission): Decision | Promise<Decision> => {
-  if (nobodyTyped(ctx)) return unasked(tool, ctx);
+  if (nobodyTyped(ctx)) return onNews(tool, input, ctx);
   if (lineAsked(tool, input, ctx, permission)) return 'allow';
   const dial = permission === 'write' && personTyped(ctx) && undoable(tool, input, ctx.cwd) ? UNDOABLE_AT[ctx.tasks.profile()] : undefined;
   if (dial !== undefined) return dial;
@@ -152,6 +162,7 @@ export const forCall = (turn: ToolContext, callId: string): ToolContext => {
   const progress = (text: string): void => { turn.bus.emit({ type: 'tool.progress', turnId: turn.turnId, callId, text }); };
   return {
     ...turn,
+    callId,
     ask: (text, options, extra) => turn.ask(text, options, { ...extra, callId }),
     // A card the filing raises — the git card, before any task exists — names this call too (2026-10-14: the delegate's
     // row said `running 10s` under the git card it was waiting on); and a long copy of the files it names says how far
@@ -173,6 +184,9 @@ export const createDispatcher = (opts: DispatchOptions): Dispatcher => {
   const stopped = (ctx: ToolContext): boolean => ctx.signal?.aborted === true;
   const run = async (tool: Tool, name: string, input: unknown, ctx: ToolContext): Promise<Result<unknown, string>> => {
     if (stopped(ctx)) return err(CANCELLED);
+    // The person's "never" rules, on every route: a CLI's own hook leaves Briefy's tools to this one reading.
+    const rule = refusedCall(ctx.store, name, input, ctx.callId ?? '');
+    if (rule !== null) return err(rule);
     const decision = await opts.permits(tool, input, ctx);
     if (stopped(ctx)) return err(CANCELLED);
     return decision === 'allow' ? opts.registry.call(name, input, ctx) : err(decision.refused);
@@ -192,7 +206,7 @@ export const createDispatcher = (opts: DispatchOptions): Dispatcher => {
       opts.bus.emit({ type: 'tool.called', turnId: ctx.turnId, callId, name, input });
       const started = performance.now();
       const key = `${ctx.turnId}\n${name}\n${JSON.stringify(input)}`;
-      const once = inflight.get(key) ?? run(tool, name, input, ctx).finally(() => inflight.delete(key));
+      const once = inflight.get(key) ?? run(tool, name, input, ctx).finally(() => { inflight.delete(key); releaseHolds(ctx.store, callId); });
       inflight.set(key, once);
       const result = await once;
       opts.bus.emit({ type: 'tool.result', turnId: ctx.turnId, callId, name, output: result.ok ? result.value : { error: result.error }, ms: performance.now() - started });

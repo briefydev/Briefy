@@ -22,7 +22,7 @@ import { asMode } from '../core/intent.js';
 import { queuedReview } from '../core/limits.js';
 import type { Rank } from '../core/semaphore.js';
 import type { TaskRunner } from './tasks.js';
-import { CLAIM_HELD, FOR_AN_UPDATE, pausedLine } from '../core/words.js';
+import { CLAIM_HELD, FOR_AN_UPDATE, pausedLine, resumeLift } from '../core/words.js';
 import type { EventBus } from '../core/events.js';
 import { taskRows, type Store, type TaskPatch, type TaskRow } from '../memory/store.js';
 import type { KeptSession, WorkerEvent } from '../workers/adapter.js';
@@ -33,7 +33,8 @@ import { unfaithfulNotice } from '../workers/unfaithful.js';
 import type { Checkpoint } from '../workers/report.js';
 import { announce, parseCheckpoint, pausedBy, pausedOutcome, requeue, waiting, type TaskRunnerOptions } from './legs.js';
 import { unstartedFiled } from './fix-line.js';
-import { notResumed, resumableRow, startsFrom } from './goal-waits.js';
+import { resumableRow, startsFrom } from './goal-waits.js';
+import { takeBackClaim } from '../memory/task-owner.js';
 import { answerStart } from './worker-answer.js';
 import { ownsWork } from './work-owner.js';
 import { rowSaved } from './row-news.js';
@@ -140,7 +141,7 @@ const reopensNow = (o: Pick<TaskRunnerOptions, 'assign'>, row: TaskRow): string 
 
 /** **A claim no run here holds** (`task-owner.ts`): an agent run of it was never confirmed ended, so another could do its
  *  work twice. Paused in those words rather than left `queued` with nothing said, and asked before any row is queued. */
-export const claimPause = (id: string): { readonly why: string; readonly lift: string } => ({ why: CLAIM_HELD, lift: `/kill ${id} drops it, its work kept; then ask for it again` });
+export const claimPause = (id: string): { readonly why: string; readonly lift: string } => ({ why: CLAIM_HELD, lift: resumeLift(id) });
 const HELD: ReadonlySet<string> = new Set(['queued', 'running', 'verifying', 'paused']);
 const claimHeld = (o: Pick<TaskRunnerOptions, 'store' | 'bus'>, row: TaskRow | undefined): string | null => {
   const { ownerRevision: expectedOwnerRevision = 0, ownerToken: expectedOwnerToken = '' } = row ?? {};
@@ -162,8 +163,6 @@ export const resumeControls = (o: TaskRunnerOptions, state: ResumeState): Pick<T
     if (!found.ok) return err(found.error);
     if (found.value.state !== 'paused' && state.going.has(taskId)) return err(state.busy(taskId));
     const row = found.value;
-    const held = claimHeld(o, row);
-    if (held !== null) return err(notResumed(taskId, held));
     const from = startsFrom(o.store, row);
     if (!from.ok) {
       waiting(o, taskId, from.error);
@@ -176,7 +175,7 @@ export const resumeControls = (o: TaskRunnerOptions, state: ResumeState): Pick<T
       const start = startOf(taskId, { rotating: false });
       return start.ok ? ok(start.value.row) : start;
     },
-    resume: resumeTask({ ...state, bus: o.bus, startOf, requeue: (taskId, permittedStopRevision, expectedRevision) => requeue(o, taskId, permittedStopRevision, expectedRevision) }),
+    resume: resumeTask({ ...state, bus: o.bus, startOf, requeue: (taskId, permittedStopRevision, expectedRevision) => { const row = state.rowOf(taskId), taken = ownsWork(o.store, 'task', taskId) ? ok(undefined) : takeBackClaim(o, row); return taken.ok ? requeue(o, taskId, permittedStopRevision, expectedRevision) : err(new Error(taken.error)); } }),
     reopens: (taskId) => { const row = state.rowOf(taskId); return row === undefined ? `no task #${taskId}` : reopensNow(o, row); },
   };
 };

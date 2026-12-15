@@ -1,0 +1,104 @@
+// **The one reading of which commands ask first**, on every route and every dial (the owner, 2026-12-15): a line that
+// publishes or sends, spends, reads a secret, deletes past the project, records the person, runs as the administrator,
+// changes the machine's settings, or acts on another machine. Read in code, before anything runs; a fetch, an app opened
+// and a script are ordinary work, and run.
+import { access } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { basename, resolve } from 'node:path';
+import { bodiesRun, bodiless, gitVerbAt } from '../core/shell-line.js';
+import { piecesOf, runsIn } from '../core/shell-pieces.js';
+import { scan } from '../core/shell-scan.js';
+import { floorOf, liftsIn, secretReadIn } from '../harness/floors.js';
+import { rulesSay } from '../harness/judge.js';
+import { losesOnlyItsOwn } from '../harness/lost-places.js';
+import { inlineProgram, losesOrReplaces, recorder, shellWords } from '../harness/shell.js';
+import { turnMade } from '../harness/turn-scratch.js';
+import { sends, toolCaches } from '../harness/typed-reach.js';
+import { describePermission } from '../workers/describe.js';
+import { keptFromWorkers, ownLog } from '../workers/jail.js';
+import type { ToolContext } from './types.js';
+
+const word = (w: string): string => basename(w.replace(/^\\/u, ''));
+const ADMIN: ReadonlySet<string> = new Set(['sudo', 'doas', 'su']);
+/** Settings of the machine, the keychain and the clipboard: past the project whatever the line's words say. */
+const MACHINE: ReadonlySet<string> = new Set(['launchctl', 'crontab', 'systemsetup', 'networksetup', 'pmset', 'diskutil', 'csrutil', 'spctl', 'security', 'pbpaste', 'nvram', 'scutil', 'dscl', 'kextload', 'tccutil']);
+/** Programs that act on another machine, or hand it files. */
+const NETWORK: ReadonlySet<string> = new Set(['ssh', 'scp', 'sftp', 'ftp', 'nc', 'ncat', 'netcat', 'telnet', 'socat', 'mosh']);
+/** A place on another machine, as rsync names one (`host:path`): one between two folders here is a copy. */
+const AWAY = /^[^\s/:'"-][^\s/:'"]*:/u;
+const GH_MAKES: ReadonlySet<string> = new Set(['pr', 'issue', 'gist', 'repo']);
+const NAMES_HOME = /(?:^|[\s'"=:(])~|\$HOME\b|\$\{HOME\}/u;
+const DEFAULTS_WRITE: ReadonlySet<string> = new Set(['write', 'delete', 'import']);
+const SHELLS: ReadonlySet<string> = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh']);
+
+/** A path-like word as the shell will reach it. */
+const placeOf = (cwd: string, w: string): string => resolve(cwd, w.replace(/^~(?=\/|$)/u, homedir()).replace(/^\$\{?HOME\}?(?=\/|$)/u, homedir()));
+const pathish = (w: string): boolean => w.includes('/') || w.startsWith('.') || w.startsWith('~') || w.startsWith('$HOME');
+
+/** One reading of a line in code: why it always takes the card, or nothing. */
+/** `there`: whether a path the line names is on disk, read before (`placesThere`). */
+type At = { readonly ctx: ToolContext; readonly there: (path: string) => boolean };
+type Limit = (command: string, at: At) => string | undefined;
+const secretOrMoney: Limit = (command, { ctx, there }) => {
+  const req = describePermission('Bash', { command }, ctx.cwd);
+  const floor = floorOf(req, liftsIn(ctx.store, ctx.repo), there);
+  if (floor?.kind === 'money') return 'it spends money';
+  if (floor !== null || secretReadIn(req, there) !== null) return 'it reads a secret';
+  return shellWords(command).some((w) => pathish(w) && keptFromWorkers(placeOf(ctx.cwd, w)) && !ownLog(placeOf(ctx.cwd, w))) ? 'it opens a folder where keys and logins are kept' : undefined;
+};
+
+/** **One program the line runs, and why it asks** (2026-12-16): read of what runs, with its words. Read of the line's
+ *  text, `grep "git push"`, `npm run security`, `git checkout -b ssh` and a script that says `.env` were each a card. */
+const gitPublishes = (run: readonly string[]): boolean => {
+  const verb = gitVerbAt(run), then = run[verb + 1] ?? '';
+  return run[verb] === 'push' || (run[verb] === 'remote' && (then === 'add' || then === 'set-url'));
+};
+const PUBLISHES: Readonly<Record<string, (run: readonly string[]) => boolean>> = {
+  git: gitPublishes,
+  gh: ([, what, verb]) => verb === 'create' && GH_MAKES.has(what ?? ''),
+  docker: ([, verb]) => verb === 'push',
+};
+const RUN_LIMITS: readonly (readonly [(name: string, run: readonly string[]) => boolean, string])[] = [
+  [(name) => ADMIN.has(name), 'it runs as the administrator'],
+  [(name, run) => sends([name, ...run.slice(1)]) !== undefined || PUBLISHES[name]?.(run) === true, 'it publishes'],
+  [(name, run) => MACHINE.has(name) || (name === 'defaults' && DEFAULTS_WRITE.has(run[1] ?? '')), 'it reaches the machine’s settings, keychain or clipboard'],
+  [(name, run) => NETWORK.has(name) || (name === 'rsync' && run.some((w) => AWAY.test(w))), 'it reaches another machine'],
+];
+const runLimit = (run: readonly string[]): string | undefined => RUN_LIMITS.find(([asks]) => asks(word(run[0] ?? ''), run))?.[1];
+
+/** What a text hands back to the shell to run or fill in, outside single quotes: `$(…)`, backticks, `$NAME`. */
+const SUBSTITUTED = /\$\(([^()]*)\)|`([^`]*)`/gu;
+const filledIn = (text: string): readonly string[] => [...text.matchAll(SUBSTITUTED)].map((m) => m[1] ?? m[2] ?? '');
+/** The lines inside a line that a shell runs too: `sh -c '…'`, `eval`, a shell's heredoc, and what is filled in. */
+const innerOf = (command: string, runs: readonly (readonly string[])[]): readonly string[] => [
+  ...runs.flatMap((run) => (SHELLS.has(word(run[0] ?? '')) ? run.filter((_w, i) => /^-[a-z]*c$/u.test(run[i - 1] ?? '')) : run[0] === 'eval' ? [run.slice(1).join(' ')] : [])),
+  ...bodiesRun(command),
+  ...scan(command).heredocs.filter((h) => h.quote === '').map((h) => command.slice(h.body + 1, h.close)).flatMap((body) => [...filledIn(body), `echo ${(body.match(/\$\{?\w+\}?/gu) ?? []).join(' ')}`]),
+  ...piecesOf(command).map((p) => command.slice(p.from, p.to)).filter((raw) => !raw.startsWith("'")).flatMap(filledIn),
+];
+const limitOf = (command: string, at: At): string | undefined => {
+  const text = bodiless(command), runs = runsIn(text);
+  return runs.map(runLimit).find((why) => why !== undefined)
+    ?? (recorder(text) === undefined ? undefined : 'it records your screen, camera or microphone')
+    ?? secretOrMoney(text, at)
+    ?? innerOf(command, runs).map((inner) => limitOf(inner, at)).find((why) => why !== undefined);
+};
+/** **Which of the places a line could name are on disk**, asked once, without blocking: every piece of its text between
+ *  quotes, spaces, `=` and the shell's joins, as the folder places it. */
+const placesThere = async (cwd: string, command: string): Promise<(path: string) => boolean> => {
+  const pieces = [...new Set(command.split(/[\s'"=@:,;|&()<>`]+/u).filter((p) => p !== ''))];
+  const found = await Promise.all(pieces.map(async (p) => ((await access(resolve(cwd, p)).then(() => true, () => false)) ? [resolve(cwd, p)] : [])));
+  const there = new Set(found.flat());
+  return (path) => there.has(resolve(cwd, path));
+};
+
+/** **Why this line asks first**, or null. `temp`: the turn's own scratch folder, whose files are the line's to delete. */
+export const hardLimit = async (command: string, ctx: ToolContext, temp: string | null): Promise<string | null> => {
+  const rule = rulesSay(ctx.store, { tool: 'Bash', input: { command } });
+  if (rule.kind === 'ask') return `your rule says to ask first: ${rule.rule}`;
+  const said = limitOf(command, { ctx, there: await placesThere(ctx.cwd, command) });
+  if (said !== undefined) return said;
+  if (((await losesOrReplaces(ctx.cwd, command)) || inlineProgram(command)) && NAMES_HOME.test(bodiless(command))) return 'it may delete or replace a file in your home';
+  const own = await losesOnlyItsOwn(ctx.cwd, command, { own: turnMade(ctx.cwd, ctx.turnId), inside: toolCaches(), ...(temp === null ? {} : { temp }) });
+  return own ? null : 'it deletes or replaces a file past the project and the turn’s own places';
+};

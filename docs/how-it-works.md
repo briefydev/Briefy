@@ -676,17 +676,15 @@ control a route lacks is stated here rather than silently doing nothing.
   CLIs: it cannot end a turn, and stopping the tab closes its CLI. You steer it there, and its permission questions
   are its own. Briefy does not meter it: its calls reach no ledger, so its report says its usage is not counted,
   never that none was recorded. Briefy reads only its context size and what it says it has left.
-- **Spend cap**: `hard` means Briefy makes each model call itself and checks it before sending it: every byte of its
-  input plus its output maximum must fit what the request (and, on a key, the day) has left, or the call is not sent
-  and the task pauses with its work kept. `advisory` means the token ceiling stops new work once reported usage
-  reaches it, and a turn already running can pass it. Dollar ceilings are advisory on every route.
-- A request keeps 160k tokens of its allowance for its review, checks and delivery repairs; other work stops short of
-  it. Chat replies and Briefy's own side calls for a request are checked against its allowance the same way before
-  they are sent, and one that cannot fit is not sent.
+- **Spend cap**: on an API key, `hard` means Briefy makes each model call itself and checks it before sending it: every
+  byte of its input plus its output maximum must fit what the day has left, or the call is not sent and the task pauses
+  with its work kept. `advisory` means the day's limit stops new work once reported usage reaches it, and a turn already
+  running can pass it. Dollar ceilings are advisory on every route. On a plan with nothing billed, no count of tokens
+  stops anything.
 
 Headless workers keep missing cache counts marked as unknown, including when a turn is interrupted. Reports
-show those totals as partial. When the route reports cached input separately from its other input, missing
-cache counts hold new spending until complete usage is available. Known zero cache counts remain zero.
+show those totals as partial. Missing
+counts hold no work. Known zero cache counts remain zero.
 Both headless routes count the difference between cumulative per-model totals, including auxiliary query calls.
 A resumed worker seeds its first total from saved history without booking that history again; interrupted
 requests already counted are deducted from later totals. Calls outside the vendor query pipeline remain uncounted.
@@ -822,10 +820,10 @@ CLIs.
   Briefy's own check before each tool call; the native Codex session has hooks switched off. The Codex worker runs
   only Briefy's own check before each call, from a hook written into its private home; your hook files are not
   copied there.
-- **Sub-agents**: the other vendor's CLI worker is started without its agent tools, and Briefy's limit of sub-agents
-  per worker is 0 unless a repo raises it. The native Codex session has them switched off. On the Codex worker,
-  Briefy's check is asked before each call, so your rules hold there, and a sub-agent's start is always refused,
-  whatever the limit: what it spends would not reach Briefy's ledger.
+- **Sub-agents**: the other vendor's CLI worker starts its own when its work asks for them; each runs inside the worker,
+  in its jail, and every call it makes meets the same rules. `fanOut` in your limits sets a lower count, 0 for none. The
+  native Codex session has them switched off. On the Codex worker a start is refused: what it spends would not reach
+  Briefy's ledger.
 
 When you open a CLI yourself, more of it is yours:
 
@@ -836,7 +834,7 @@ When you open a CLI yourself, more of it is yours:
 | Codex as a room | unknown | passes through | passes through | unknown | works | no | passes through |
 
 - In these three the MCP servers are your own, not the ones from `/context`.
-- Attached to a running worker you share that worker's sub-agent limit, which is 0 unless a repo raises it.
+- Attached to a running worker you share that worker's sub-agent limit, where you set one.
 - A Codex room trusts only the hooks the room itself writes, so your own do not run.
 
 ## Under the hood
@@ -918,8 +916,9 @@ When you open a CLI yourself, more of it is yours:
   ends the wait.
 - **The native weekly heads-up keeps your answer through reset-time corrections and restarts.** Its saved week identity follows the nearest provider week; the meter and reopening time still show the latest reported reset.
 - **Native workers ask Briefy before each command, file change and context tool.** Each one is checked against your
-  never-rules, the task's Constraint files and Briefy's rule against moving the checkout's HEAD, and a refused one
-  does not run; the model is told it was rejected and the turn goes on. A browser or device goal is a command, so it
+  never-rules and Briefy's rule against moving the checkout's HEAD, and a refused one does not run; the model is told
+  it was rejected and the turn goes on. The first change to a file the task's Constraint lines name is sent back with
+  that line; made again, it goes through, and the report says why. A browser or device goal is a command, so it
   is checked the same way. Not checked per action: Codex's own web search, which runs on the vendor's side, and
   `view_image`, which only reads; sub-agents are switched off on this route, and typed input reaches no running
   command. A command's own child processes are not checked one by one, on any route.
@@ -1041,13 +1040,10 @@ When you open a CLI yourself, more of it is yours:
   the load cap. Running workers and your answers are not held back. A plan's window slows only work placed on that
   plan: work moved to a billed key runs at your cap, held by the machine and the day's budget.
   Its sub-agents fan out under the cap their task met. A start that names no adapter meets every plan's window.
-- **One task never takes the machine.** A running task whose processes hold `workerCores` (half the machine's cores
-  unless you set it) at each of ten looks a minute apart is paused at its next checkpoint, and its row says what ran;
-  `/resume` takes it up. Only processes over half a core count, so a long test run or build can be what pauses it. The
-  watch itself stops no process, and that stays off until the owner says so; the pause ends what the worker left
-  running, as `/pause` does, its files and branch kept. A task you drive yourself — a room, or a
-  worker whose terminal you opened — is not paused. A pause refused while its tester writes is said once and asked
-  again at the next looks, ten in all. These worker readings do not feed start admission.
+- **A task that holds the machine says so.** A running task whose processes hold `workerCores` (half the machine's cores
+  unless you set it) at each of ten looks a minute apart says once on its row what ran and how much it held, and goes on:
+  `/pause` or `/kill` is yours. Only processes over half a core count. A task you drive yourself — a room, or a worker
+  whose terminal you opened — is not said. These worker readings do not feed start admission.
 - **A worker limit you say in chat holds.** *Run at most 2 workers globally and at most 2 workers in this repo* is
   kept as a rule and caps new starts from the next one, across restarts too. A rule kept for one repo sets the count
   for all, higher or lower, only where your own words say the number is for every repo: *globally*, as above, *in
@@ -1068,12 +1064,9 @@ When you open a CLI yourself, more of it is yours:
   queued tasks where they stand, with a notice naming **Improve checkout** as paused, while other work takes the slots, until `/resume g3`.
   You can pause planned work before it has tasks. A plan that arrives during the pause stays saved until you resume;
   it does not start tasks, even on full-auto. The hold survives a daemon restart.
-- **The queue has a bound.** At most 200 starts wait for a slot at once, across every repo; `queued` in the
-  `limits` of `~/.briefy/config.json` changes it from the next start (200 is a guess, not a measured depth). A new
-  build start past it ends failed with `the slot queue is full: task #7 was not queued behind 200 starts already
-  waiting…`, and `/resume 7` starts it again once some have started. Work you put first, a repair, a review or its
-  fix, a task resumed from its checkpoint and a wait carried over a restart always queue (except a carried review of
-  a branch that names no task, which counts as new work), and nothing already waiting is turned out. Stopping,
+- **The queue takes every start.** `queued` in the `limits` of `~/.briefy/config.json` sets a bound of your own: a new
+  build start past it ends with `the slot queue is full`, and `/resume 7` starts it again once some have started. Work
+  you put first, a repair, a review or its fix, and a task that had its place always queue. Stopping,
   steering and `/status` never wait in this queue.
 - **Heavy checks wait for room.** Repo hosts share the daemon's machine-wide check queue. It runs a fixed number of
   heavy checks at once: one lane for every two CPU cores beyond the one Briefy keeps for itself, never fewer than
@@ -1138,10 +1131,10 @@ When you open a CLI yourself, more of it is yours:
   remain under your control; recovery does not override them. Failed diagnostics and failed resumes show their
   reason on the task.
 - **A recheck that cannot run says so.** If packages, permissions or setup prevent Briefy
-  from rechecking a failing test, the task keeps `could not check` and the reason. That missing recheck holds the task
-  even when every other check passes: it ends `held: test unresolved — …`. Where you can be asked, a card comes up
-  first: **retry** sends the work back within its correction limit, while **accept**, or no answer, still ends held.
-  If something else is red too, that can still go back to the worker, but accepting it does not lift the hold.
+  from rechecking a failing test, the task keeps `could not check` and the reason, and the work goes back to the
+  worker with it: it runs the check itself, fixes what is its own, and says in its report what is not. If the same
+  test is still red after that, a card comes up where you can be asked: **retry** sends the work back again, and
+  **accept** takes it as done. With no answer it ends `held: test unresolved — …`, its branch kept.
 - **Tests that cannot start are compared with the base.** A test check
   that fails while starting — a setup error, a missing package or module, a runner refused permission — runs again
   on the task's branch and base, even when no failing file is named. The same startup error on both is not the change's: the check
@@ -1164,14 +1157,13 @@ When you open a CLI yourself, more of it is yours:
   sub-agent's tokens are booked to the task but never count toward it. The handoff fits in 1,500 tokens and keeps
   the places the last leg found as `file:line — claim`, cut only after what is already in git, so the next leg
   does not read its way back to them. The turns that ask for the checkpoint count once toward the leg's and the
-  task's token limits, and a limit they cross stops the task as the leg's own would.
+  task's tokens, as the leg's own do.
 - **A silent start has a deadline.** Any activity from the worker at the start of a turn,
   including thinking, ends the startup wait; a card waiting on you holds its clock. With no activity for five
   minutes, Briefy interrupts the turn and reports the last observed startup stage, where available, without claiming a cause.
   Before the task has done work, its available routes get an initial silent attempt and at most one durable startup correction. After two, the failure
-  says `startup recovery stopped after two silent attempts`; if the routes run out, it stops sooner. The task then stays held;
-  ordinary `/resume` does not create a fresh allowance or replay a correction whose outcome is unknown, so its row and
-  the resume door say to ask for the work again, which files it as a new task.
+  says `startup recovery stopped after two silent attempts`; if the routes run out, it stops sooner. The task is then
+  paused, and `/resume` starts it again with new attempts.
   A task that has already done work keeps its checkout for recovery,
   including when the turn asking for a checkpoint never starts.
 - **A stalled turn keeps its work.** After a turn's first activity, its clock counts silence, not its age:
@@ -1214,10 +1206,9 @@ When you open a CLI yourself, more of it is yours:
   the waiting caller with an error. Task-less eager spec drafts and managed provider callbacks still need original
   parent propagation; direct background entries remain explicitly legacy/unattributed. They never borrow a mutable
   current turn. These remaining callers do not establish full original-parent coverage.
-- **Worker admission requires readable spend evidence.** Unreadable usage, invalid counters or unresolved source
-  identity holds new worker turns and resumes. Missing native usage or an unproven resumed-turn boundary stays
-  unknown and keeps its reserved tokens charged to the request; the next leg may use the remaining allowance.
-  A real request limit still stops new work on every dial. A reviewer refused by spend ends the review with its
+- **Worker admission requires a readable ledger.** A ledger that cannot be read holds new worker turns. Usage that
+  came back incomplete holds nothing: it stays marked unknown, and on an API key its reserved tokens stay counted in
+  the day. A reviewer refused by spend ends the review with its
   reason on the task row, without a fallback session or an endless wait; temporary route-capacity waits remain.
   Spend is checked again after a queued worker gets capacity, before acquiring its
   worker, and immediately before sending a turn. Known native input with unknown cache subdivision is counted
@@ -1228,38 +1219,25 @@ When you open a CLI yourself, more of it is yours:
   explicit single observed SDK fetch coverage with no redirect. Hidden or repeated transport attempts and missing
   usage keep a key worker's claim held; a CLI turn's claim closes on the usage it booked, or as unknown and still
   counted. For a CLI turn this is advisory admission, not a finite per-action cap, and none of it is a statement of all
-  remote billing. Key and local model calls, chat replies and Briefy's own side calls each reserve their most tokens
-  before they are sent, and one its request cannot hold is not sent; already accepted work can remain in flight.
-- **Correction limits belong to the original task.** Verifier retries, report/headline rewrites, tester disputes,
-  proven startup repairs and silent-start recovery keep durable counters across resume, restart and model rotation.
-  Corrections consume their existing allowance before dispatch; changing requirements does not reset the counters.
-  A live supervised run may continue its committed correction. After an orderly end (an update, a restart, your pause
-  or its goal's, an allowance hold) with no native owner left, the next run takes over that same charged correction,
-  charging nothing again, and its worker is told again what that correction said; one whose words no record keeps
-  stays held. A report whose checks an update cut is checked first. Any other fresh runner cannot replay
-  an issued grant: unknown correction outcomes stay held. A task that ended waiting on your word (its checks held or
-  refused its report, or it named a conflict nobody settled) goes on with `/resume N <what holds>`: your words, or its
-  goal's settlement, count as one correction while one is left, and its worker is told them once, even when a restart
-  pauses it before the worker starts; a bare resume or Briefy's own words never settle it. Every other held task says
-  `nothing can carry it on from where it stopped`: ask for the work again, and it is filed as a new task. Every door
-  says so before a resume starts, and a goal waiting on such a step names `/remove N` (or `/kill N` for a paused one)
-  to go on without it. Timeouts remain unresolved checks, not code
-  defects, while an owner-requested recheck still spends retry allowance. A failed pre-dispatch marker starts no
-  worker turn; a failed later counter write retains the original attempt marker across restart. Normal logical
-  checkpoint/finish clears only that marker, never remote ownership, spending holds or historical counters.
-  Tasks predating these records have unknown historical usage: ordinary work may continue, but automatic
-  corrections cannot assume a fresh allowance. This does not implement automatic reconciliation of unknown work.
-- **A task's budget holds for its whole life.** A task's 3M weighted tokens count every run it has had:
-  a resume, a restart, a fresh session or a move to another worker carries on from what it spent, never from zero.
-  The board's inspector shows the spend as its Budget once a leg has spent: `1.2M of 3M tokens`. How many legs a
-  task runs, a failure it repeats, the words its worker uses and a session that keeps going silent (replaced each
-  time from its checkout) never stop it. When the tokens left would last
-  two more legs at the rate it spends them, or on its first turn back if it resumes that near, the worker is told to
-  save what it has on disk and end there: unless it reports done on that turn, the task stops as `handed on near its
-  task cap`. It keeps its commits, and Briefy files what is left as one fresh task whose worker plans it, which it
-  also starts. Down one chain that happens twice at most, and then planned work waits on the task. Nothing resumes a task over its budget by itself: not a stall, a restart or the queue,
-  and its row says why. Resuming **Update slug handling** (#1) with `/resume 1` names
-  the task carrying it on, or says to split the rest through the chat where there is none.
+  remote billing. Chat replies and Briefy's own side calls on a key reserve their most tokens, which the day counts until
+  their usage is in; they are never refused for it. A key worker's call the day cannot hold is not sent.
+- **Correction limits belong to one start of a task.** Verifier retries, report/headline rewrites, tester disputes,
+  proven startup repairs and silent-start recovery keep durable counters across a restart and a model rotation, and are
+  charged before dispatch. `/resume` always starts a stopped task again, whatever ended it. A correction charged but
+  never made is taken up as it stands, charging nothing again, and its worker is told again what it said; any other
+  start has new counters, and a worker whose checks refused its last report is told what they said, with your words
+  after it where you gave some. Nobody's turn resumes a task by itself more than twice,
+  and a goal's planner settles one task's conflict once: met again, the goal waits for you. Timeouts remain unresolved
+  checks, not code defects, while an owner-requested recheck still spends retry allowance. A failed pre-dispatch marker
+  starts no worker turn. The one review follow-up a request has stays spent.
+- **Briefy's own checks send work back once.** A test file that lost cases nobody accounted for, a file left uncommitted
+  beside the commits, an edit to the tester's files and a finding with no line each go back to the worker with the
+  reason. Found again, each is a note on the verdict, for you and the reviewer. Only the project's checks, or a branch
+  with no work on it, can end a task at its verdict.
+- **Only money stops a task's work.** How many tokens or legs a task uses, a failure it repeats, the words its worker
+  uses and a session that keeps going silent (replaced each time from its checkout) never stop it. The limits are
+  dollars of billed money: per planned work and per day. The board's details show a task's tokens over every run it
+  has had, once a leg has spent: `Tokens 1.2M`.
 - **Planned work with nothing left but paused tasks waits on them.** When every task it has left is paused, or queued
   behind one that is, the planned work waits: its row and one notice name each paused task, why it is paused, and the
   `/resume`, or the open card, that lifts it. Until then it does not finish, its spending

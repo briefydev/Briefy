@@ -11,7 +11,7 @@
 import { WAIT } from '../core/budgets.js';
 import { isGoalId, workLabel } from '../core/goal.js';
 import { err, ok, type Result } from '../core/result.js';
-import { resumeHold, resumeNext } from '../core/words.js';
+import { resumeLift } from '../core/words.js';
 import { attachFolder } from '../engine/attach.js';
 import { holderOf, type Holder } from '../engine/reconnect.js';
 import type { TermIo } from '../engine/terminal.js';
@@ -136,8 +136,8 @@ const orCard = async (c: Holder, repo: string, turn: ReturnType<typeof runTurn>)
 /** Every way a `say` ends, as its exit code — the old meanings kept: 0 answered or done, 1 failed or a card. */
 const EXIT: Readonly<Record<Said['status'], number>> = { answered: 0, done: 0, failed: FAILED_EXIT, asked: FAILED_EXIT, paused: PAUSED_EXIT, unreachable: UNREACHABLE_EXIT, working: TIMEOUT_EXIT };
 
-/** How a paused task is carried on from the shell, as its pause says (`words.ts resumeHold`): none where no resume does. */
-const fromShell = (taskId: string, said: string): string => (resumeHold(said) === 'none' ? '' : `\nto carry it on from this shell: briefy say "${resumeNext(taskId, said)}"`);
+/** How a paused task is carried on from the shell. */
+const fromShell = (taskId: string): string => `\nto carry it on from this shell: briefy say "${resumeLift(taskId)}"`;
 
 /** The tasks done beside the one named, where the line set several going. */
 const others = (s: Said): string => (s.tasks === undefined ? '' : `\nalso done: ${s.tasks.filter((t) => t !== s.task).map(workLabel).join(', ')}`);
@@ -149,7 +149,7 @@ const WORDS: Readonly<Record<Said['status'], (s: Said, cwd: string) => string>> 
   done: (s) => `${workLabel(s.task ?? '')} done${s.branch === '' ? '' : ` · ${s.branch} ${s.sha}`}${s.text === '' ? '' : `\n${s.text}`}${others(s)}`,
   failed: (s) => `${workLabel(s.task ?? '')} failed: ${s.text}`,
   asked: (s, cwd) => (s.card === null ? s.text : cardElsewhere(s.card, cwd)),
-  paused: (s) => isGoalId(s.task ?? '') ? `${s.task ?? ''} ${s.text}` : `${workLabel(s.task ?? '')} ${s.text}${fromShell(s.task ?? '', s.text)}`,
+  paused: (s) => isGoalId(s.task ?? '') ? `${s.task ?? ''} ${s.text}` : `${workLabel(s.task ?? '')} ${s.text}${fromShell(s.task ?? '')}`,
   unreachable: (s) => `${workLabel(s.task ?? '')}: ${s.text} — the task is kept, and briefy shows it once its daemon is back`,
   working: (s) => `${s.tasks === undefined ? `${workLabel(s.task ?? '')} is still working` : `${s.tasks.map(workLabel).join(', ')} are not all done`} — the wait ran out, and the work goes on in briefy`,
 };

@@ -1,7 +1,7 @@
-// The model's own calls as the dial reads them (task row 99): a command is the shell tool's card, an edit inside the
+// The model's own calls as the dial reads them (task row 99; its commands: `own-shell.test.ts`): an edit inside the
 // folder is a write the dial decides, one outside it or in git's own store is a card on every dial, a read is silent
 // but a secret store's is a card, and any other tool is a card with its name.
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -11,13 +11,7 @@ import { askingPermits, PLANNED } from '../harness/dispatch.js';
 import { createOwnDoor } from '../harness/own-door.js';
 import { watchedCtx } from './fixture.js';
 import type { ToolContext } from './types.js';
-import { OWN_GIT, ownRefusal, ownTool } from './own.js';
-import { tempDir, tempRepo } from '../workers/fixture.js';
-import { submoduled } from '../workers/submodule-fixture.js';
-import { NOT_SESSIONS } from '../harness/git-shut.js';
-import { shellCheckout } from '../harness/shell-checkout.js';
-import { writeFile } from 'node:fs/promises';
-import { execFileSync } from 'node:child_process';
+import { ownTool } from './own.js';
 
 /** The chat's own Edit of a file in a checkout, through the real door and the real dial, on `profile`: what the door
  *  said, the cards it raised, and the edits it kept for `^Z`. The card is answered yes. */
@@ -40,8 +34,7 @@ const editIn = async (profile: Profile): Promise<{ readonly said: string | null;
 };
 
 describe('ownTool', () => {
-  it('reads a command as the shell tool, an edit in the folder as a write, and one outside it or in .git as outward', () => {
-    expect(ownTool({ kind: 'shell', command: 'touch made.txt' }, '/repo')).toMatchObject({ tool: { name: 'shell', permission: 'outward' }, input: { command: 'touch made.txt' } });
+  it('reads an edit in the folder as a write, and one outside it or in .git as outward', () => {
     expect(ownTool({ kind: 'edit', path: '/repo/README.md' }, '/repo')).toMatchObject({ tool: { permission: 'write' }, input: { path: 'README.md' } });
     expect(ownTool({ kind: 'edit', path: 'src/a.ts' }, '/repo')).toMatchObject({ tool: { permission: 'write' }, input: { path: 'src/a.ts' } });
     expect(ownTool({ kind: 'edit', path: '/etc/hosts' }, '/repo')).toMatchObject({ tool: { permission: 'outward' }, input: { path: '/etc/hosts' } });
@@ -62,20 +55,6 @@ describe('ownTool', () => {
     expect(outside.tool.askedOf?.(outside.input)).toBe('change /etc/hosts, outside this folder?');
   });
 
-  it('reads a plain git read as a read, and any other git line, or one the shell would read, as a command', () => {
-    expect(ownTool({ kind: 'shell', command: 'git status' }, '/repo').tool.permission).toBe('read');
-    expect(ownTool({ kind: 'shell', command: 'git log --oneline -5' }, '/repo').tool.permission).toBe('read');
-    const git = ownTool({ kind: 'shell', command: 'git status' }, '/repo');
-    expect(git.tool.programOf?.(git.input)).toBe('a shell command');
-    expect(ownTool({ kind: 'shell', command: 'git push origin main' }, '/repo').tool.permission).toBe('outward');
-    expect(ownTool({ kind: 'shell', command: 'git reset --hard HEAD~1' }, '/repo').tool.permission).toBe('outward');
-    expect(ownTool({ kind: 'shell', command: 'git status; rm -rf x' }, '/repo').tool.permission).toBe('outward');
-    expect(ownTool({ kind: 'shell', command: 'git log $(rm x)' }, '/repo').tool.permission).toBe('outward');
-    // Task row 102's review: Briefy's own git tool refuses a line aimed at another repo, so it needs no card there —
-    // the same line in a model's own harness runs unjailed, and nothing refuses it. It is a card on every dial.
-    for (const line of ['git -C . push --force origin main', 'git -C /x reset --hard HEAD~3', 'git --git-dir=.git --work-tree=. clean -fdx', 'git -C . -c core.fsmonitor=./x.sh status']) expect(ownTool({ kind: 'shell', command: line }, '/repo').tool.permission, line).toBe('outward');
-  });
-
   it('reads silently, but a secret store is a card on every dial', () => {
     expect(ownTool({ kind: 'read', path: '/repo/a.ts' }, '/repo').tool.permission).toBe('read');
     const secret = ownTool({ kind: 'read', path: join(homedir(), '.ssh', 'id_rsa') }, '/repo');
@@ -87,6 +66,8 @@ describe('ownTool', () => {
     const { tool, input } = ownTool({ kind: 'other', name: 'mcp__docs__create', input: { title: 'plan' } }, '/repo');
     expect(tool.permission).toBe('outward');
     expect(tool.askedOf?.(input)).toBe('use mcp__docs__create — title: plan?');
+    // One name is one tool only where a server's name is in it: a harness's own call by a loose name offers no "always".
+    expect([tool.alwaysOf?.(input), tool.alwaysOf?.({ name: 'stdin', input: {} })]).toEqual(['mcp__docs__create', null]);
   });
 });
 
@@ -182,55 +163,5 @@ describe('an edit on a line the person did not type', () => {
       return n;
     }));
     expect(asked).toEqual([1, 1, 1]);
-  });
-});
-
-// The harness's own `git status` runs unjailed, with the repo's config and no `-c` of Briefy's: where a shell line could
-// have put a program in its way it goes to Briefy's git tool, which runs with its settings (`git-shut.ts unshutRead`).
-describe('a git read the model’s own harness runs', () => {
-  it('runs where nothing planted can reach it, and goes to the git tool where something can', async () => {
-    const status = { kind: 'shell', command: 'git status' } as const;
-    const plain = await tempRepo();
-    expect(await ownRefusal(status, plain, false, plain)).toBeNull();
-    const included = await tempRepo();
-    execFileSync('git', ['-C', included, 'config', 'include.path', '../.gitconfig']);
-    expect(await ownRefusal(status, included, false, included)).toContain(`${OWN_GIT}: git runs nothing a shell line could have written`);
-    const monitored = await tempRepo();
-    execFileSync('git', ['-C', monitored, 'config', 'core.fsmonitor', '.hooks/monitor']);
-    expect(await ownRefusal(status, monitored, false, monitored)).toContain('core.fsmonitor names a program');
-    const top = await submoduled();
-    expect(await ownRefusal(status, top, false, top)).toContain('has a submodule');
-  });
-});
-
-// The review of #594: a repo a shell line made is the line's own, store and config — whatever git calls trusted in it.
-describe('a repo that appeared after the chat started', () => {
-  const diff = { kind: 'shell', command: 'git diff' } as const;
-  const planted = async (repo: string): Promise<void> => {
-    execFileSync('git', ['-C', repo, 'config', 'diff.external', 'touch /nowhere/ran']);
-    await writeFile(join(repo, '.gitattributes'), '* filter=x\n');
-  };
-  it('runs no outside git in a repo a line made with git init where the chat had none', async () => {
-    const dir = await tempDir();
-    expect(await ownRefusal(diff, dir, false, '')).toBeNull();
-    execFileSync('git', ['init', '-q', dir]);
-    await planted(dir);
-    expect(await ownRefusal(diff, dir, false, '')).toContain(`${OWN_GIT}: ${NOT_SESSIONS}`);
-  });
-
-  it('runs no outside git in a subfolder whose .git a line pointed at a store of its own, and keeps the first store closed', async () => {
-    const top = realpathSync(await tempRepo());
-    const sub = join(top, 'sub');
-    mkdirSync(sub);
-    expect(await ownRefusal(diff, sub, false, top)).toBeNull();
-    const store = await tempDir();
-    execFileSync('git', ['init', '-q', '--bare', store]);
-    execFileSync('git', ['-C', store, 'config', 'core.worktree', sub]);
-    execFileSync('git', ['-C', store, 'config', 'core.bare', 'false']);
-    await planted(store);
-    writeFileSync(join(sub, '.git'), `gitdir: ${store}\n`);
-    expect(await ownRefusal(diff, sub, false, top)).toContain(`${OWN_GIT}: ${NOT_SESSIONS}`);
-    const checkout = await shellCheckout(sub);
-    expect(checkout.ok && checkout.value.guarded).toEqual(expect.arrayContaining([join(top, '.git')]));
   });
 });

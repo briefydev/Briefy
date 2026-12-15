@@ -20,7 +20,7 @@ describe('edit_file', () => {
     { profile: 'full-auto', turnKind: 'chat', asks: 0, edited: 1, after: 'after\n' },
     { profile: 'manual', turnKind: 'chat', asks: 1, edited: 1, after: 'after\n' },
     { profile: 'plan', turnKind: 'chat', asks: 0, edited: 0, after: 'before\n' },
-    { profile: 'auto-edits', turnKind: 'event', asks: 0, edited: 0, after: 'before\n' },
+    { profile: 'auto-edits', turnKind: 'event', asks: 1, edited: 1, after: 'after\n' },
   ] as const)('edits a checkout file on $profile ($turnKind turn) with $asks card(s) and $edited ^Z copy', async ({ profile, turnKind, asks, edited, after }) => {
     const { dir, ctx, events } = folder();
     const checkout = join(dir, 'project');
@@ -31,7 +31,7 @@ describe('edit_file', () => {
     const context = { ...ctx, ask, turnKind, tasks: { ...ctx.tasks, profile: () => profile, shadow: () => ({ state: 'live' as const, line: '', mayConfirm: false }) } };
     const gate = createDispatcher({ registry: createRegistry([editFile]), bus: ctx.bus, permits: askingPermits, context: () => context });
     const said = await gate.call('c1', 'edit_file', { path: 'project/a.ts', old: 'before', new: 'after' });
-    expect(said.ok ? '' : said.error).toEqual(edited === 1 ? '' : profile === 'plan' ? PLANNED : expect.stringContaining('nobody typed this turn'));
+    expect(said.ok ? '' : said.error).toEqual(edited === 1 ? '' : PLANNED);
     expect(ask).toHaveBeenCalledTimes(asks);
     expect(events.filter((e) => e.type === 'chat.edited')).toHaveLength(edited);
     expect(readFileSync(join(checkout, 'a.ts'), 'utf8')).toBe(after);

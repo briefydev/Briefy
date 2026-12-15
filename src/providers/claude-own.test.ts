@@ -18,13 +18,12 @@ describe('wholeHarness', () => {
     const { options, hosts } = wholeHarness(heardDoor().door, 'BRIEFY PREFIX', '/repo');
     expect(options.systemPrompt).toMatchObject({ type: 'preset', preset: 'claude_code' });
     expect(JSON.stringify(options.systemPrompt)).toContain('BRIEFY PREFIX');
-    // No `Bash` (the Reel rehearsal): refused for all but a git read, it opened a new user's first answer on a hook error.
-    expect(options.tools).toEqual(['Read', 'Grep', 'Glob', 'Edit', 'Write', 'NotebookEdit', 'LSP', 'WebFetch', 'WebSearch', 'Skill', 'ToolSearch', 'TaskStop']);
+    expect(options.tools).toEqual(['Bash', 'Read', 'Grep', 'Glob', 'Edit', 'Write', 'NotebookEdit', 'LSP', 'WebFetch', 'WebSearch', 'Skill', 'ToolSearch', 'TaskStop', 'Agent', 'Monitor', 'ListMcpResourcesTool', 'ReadMcpResourceTool']);
     expect(options.settingSources).toEqual(['user']);
     expect(options.settings).toBeUndefined();
     // Told which memory its workers read: a rule kept in the CLI's own folder alone reaches no worker.
     expect(JSON.stringify(options.systemPrompt)).toContain('anything a worker must follow goes through your remember tool too');
-    expect([hosts('read_file'), hosts('search'), hosts('list_files'), hosts('edit_file'), hosts('board'), hosts('shell')]).toEqual([false, false, false, false, true, true]);
+    expect([hosts('read_file'), hosts('search'), hosts('list_files'), hosts('edit_file'), hosts('shell'), hosts('git'), hosts('board')]).toEqual([false, false, false, false, false, false, true]);
   });
 
   it('lets looks and Briefy’s own tools through, and puts every other call to the dial', async () => {
@@ -57,7 +56,7 @@ describe('wholeHarness', () => {
 
   it('binds the never-rules on every call before it runs, and shows each in Briefy’s words but Briefy’s own', async () => {
     const { h, door } = heardDoor();
-    const [forbid, seen] = wholeHarness(door, '', '/repo').options.hooks?.PreToolUse?.[0]?.hooks ?? [];
+    const [forbid, , seen] = wholeHarness(door, '', '/repo').options.hooks?.PreToolUse?.[0]?.hooks ?? [];
     expect(await run(forbid, pre('Read', { file_path: '/repo/.env' }, 'u1'))).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny', permissionDecisionReason: 'forbidden by rule: never read .env' } });
     expect(await run(forbid, pre('Read', { file_path: '/repo/a.ts' }, 'u2'))).toEqual({});
     await run(seen, pre('Grep', { pattern: 'discount' }, 'u3'));
@@ -67,15 +66,28 @@ describe('wholeHarness', () => {
     expect(h.seen).toEqual(['u3 read search {"pattern":"discount"}', 'u4 shell shell {"command":"git status"}']);
   });
 
-  // The owner, 2026-11-30 (D1/D2): a checkout edit goes to the dial, which here allows everything; a git write still never runs.
-  it('puts checkout edits to the dial in the callback and the always-run hook, and still refuses a native git write', async () => {
+  // 2026-12-16: a folder's allow list let a publish and a read of a secret run with no card.
+  it('asks for what the person answers first even where the CLI’s own settings allow it, a look too', async () => {
+    const { h, door } = heardDoor();
+    const { options } = wholeHarness({ ...door, asks: (_tool, input) => Promise.resolve(JSON.stringify(input).includes('public')) }, '', '/repo');
+    const asks = options.hooks?.PreToolUse?.[0]?.hooks[1];
+    expect(await run(asks, pre('Bash', { command: 'gh repo create x --public' }, 'p1'))).toMatchObject({ hookSpecificOutput: { permissionDecision: 'ask' } });
+    expect(await run(asks, pre('Bash', { command: 'ls' }, 'p2'))).toEqual({});
+    expect(await options.canUseTool?.('WebFetch', { url: 'https://a.example' }, ask)).toMatchObject({ behavior: 'allow' });
+    expect(h.permitted).toHaveLength(0);
+    await options.canUseTool?.('WebFetch', { url: 'https://public.example' }, ask);
+    expect(h.permitted).toHaveLength(1);
+  });
+
+  // The owner, 2026-11-30 (D1/D2): a checkout edit goes to the dial, which here allows everything, and so does a command (2026-12-15).
+  it('puts checkout edits to the dial in the callback and the always-run hook, and a native git write too', async () => {
     const { dir, door } = checkoutDoor();
     const { options } = wholeHarness(door, '', dir);
     const [forbid] = options.hooks?.PreToolUse?.[0]?.hooks ?? [];
     const input = { file_path: join(dir, 'new.ts'), content: 'made here' };
     expect(await options.canUseTool?.('Write', input, ask)).toEqual({ behavior: 'allow', updatedInput: input });
     expect(await run(forbid, pre('Write', input, 'edit'))).toEqual({});
-    expect(await run(forbid, pre('Bash', { command: 'git commit -am bypass' }, 'commit'))).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny' } });
+    expect(await run(forbid, pre('Bash', { command: 'git commit -am one' }, 'commit'))).toEqual({});
     expect(await run(forbid, pre('Bash', { command: 'git status' }, 'read'))).toEqual({});
   });
 
@@ -83,8 +95,8 @@ describe('wholeHarness', () => {
     const { h, door } = heardDoor();
     const { heard } = wholeHarness(door, '', '/repo');
     heard({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'ok', is_error: false }, { type: 'tool_result', tool_use_id: 'u2', content: 'denied', is_error: true }] } });
-    heard({ type: 'user', parent_tool_use_id: 'sub', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u3', content: 'theirs' }] } });
-    expect(h.said).toEqual(['u1 "ok" false', 'u2 "denied" true']);
+    heard({ type: 'user', parent_tool_use_id: 'sub', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u3', content: [{ type: 'text', text: 'theirs' }] }] } });
+    expect(h.said).toEqual(['u1 "ok" false', 'u2 "denied" true', 'u3 "theirs" false']);
   });
 
   it('reads an answer’s structured twin for its one fact, never the whole of it (task row 100)', () => {
@@ -116,7 +128,7 @@ describe('a call the CLI refused before any hook ran', () => {
   it('is drawn when its refusal comes back, the refusal in a person’s words; a call its hook showed is not drawn twice', async () => {
     const { h, door } = heardDoor();
     const { heard, options } = wholeHarness(door, '', '/repo');
-    const [, seen] = options.hooks?.PreToolUse?.[0]?.hooks ?? [];
+    const [, , seen] = options.hooks?.PreToolUse?.[0]?.hooks ?? [];
     heard({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'tool_use', id: 'u7', name: 'Edit', input: { file_path: '/repo/a.md', old_string: 'gamma', new_string: 'delta' } }, { type: 'tool_use', id: 'u8', name: 'Read', input: { file_path: '/repo/a.md' } }] } } as unknown as Parameters<typeof heard>[0]);
     await run(seen, pre('Read', { file_path: '/repo/a.md' }, 'u8'));
     heard({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u7', content: '<tool_use_error>String to replace not found in file.\nString: gamma</tool_use_error>', is_error: true }] } });
@@ -136,6 +148,8 @@ describe('ownCallOf and shownOf', () => {
     expect(shownOf('Read', { file_path: '/etc/hosts' }, '/repo')).toEqual({ name: 'read_file', input: { path: '/etc/hosts' } });
     expect(shownOf('Glob', { pattern: '**/*.ts' }, '/repo')).toEqual({ name: 'list_files', input: { dir: '**/*.ts' } });
     expect(shownOf('WebSearch', { query: 'bun check' }, '/repo')).toEqual({ name: 'web', input: { query: 'bun check' } });
+    expect(ownCallOf('Monitor', { command: 'tail -f log' })).toEqual({ kind: 'shell', command: 'tail -f log', background: true });
+    expect(shownOf('Agent', { description: 'find callers', prompt: 'long' }, '/repo')).toEqual({ name: 'agent', input: { description: 'find callers' } });
     expect(shownOf('Skill', { skill: 'debug' }, '/repo')).toEqual({ name: 'skill', input: { skill: 'debug' } });
   });
 });

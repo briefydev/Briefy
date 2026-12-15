@@ -181,16 +181,10 @@ const wordsOf = (text: string): readonly string[] =>
     .filter((w) => w !== '');
 const secretsIn = (text: string): readonly string[] => wordsOf(text).filter((w) => riskOf(w) === 'secret' || SECRET_NAME.test(w));
 
-/** **What a task has read that is a secret** — the taint's own reading (item 3). A secret's name counts where it is
- *  read as its value (`SECRET_VALUE`, `PRINTS_ENV`); a word that is a secret only by the shape of a path counts where
- *  there is such a file to read (`there`). A search for `event.key` — code, not a key file — tainted the owner's Users
- *  page on 2026-09-25 and parked its `vite preview` as an outward call carrying a secret; the same line on the run
- *  before parked #85. A search of src for `SECRET_RE` — code, not a secret — parked task #262's /tmp writes on
- *  2026-10-15 (S113). A word `there` cannot settle — a glob, a variable — counts, the side to fail on. On a line that
- *  prints values a name is read as a variable's, in any case (`credentialName`): `aws configure get aws_secret_access_key`.
- *  The environment's printers name it anywhere on the line (`env | grep TOKEN`); a keeper on its own stage, so
- *  `git show HEAD~1 | grep SECRET_RE` is a diff searched. A variable the line removes is no read (`withoutRemovals`).
- *  A search's pattern is no path it reads (`withoutPatterns`): its paths are read as every other command's. */
+/** **What a line has read that is a secret**. A secret's name counts where it is read as its value (`SECRET_VALUE`,
+ *  `PRINTS_ENV`); a path that is a secret's counts where there is such a file (`there`) and the line opens it, never where
+ *  it only names it (`opened`). A word `there` cannot settle — a glob, a variable — counts, the side to fail on. The
+ *  environment's printers name a variable anywhere on the line (`env | grep TOKEN`), a keeper on its own stage. */
 export const secretReadIn = (req: Named, there: (path: string) => boolean): string | null => {
   const text = textOf(req);
   const cut = stagesOf(text);
@@ -198,13 +192,11 @@ export const secretReadIn = (req: Named, there: (path: string) => boolean): stri
   const line = stages.every((s, i) => s === cut[i]) ? text : stages.join('\n');
   const printsEnv = readsEnviron(text) || stages.some((s) => (ENVIRON.test(s) && !SEARCH.test(s)) || commandsIn(s).some((c) => PRINTS_ENV.test(c)));
   const kept = (): string | undefined => stages.filter((s) => commandsIn(s).some((c) => KEEPS.test(masked(c)))).map(nameIn).find((n) => n !== undefined);
-  const named = SECRET_VALUE.exec(text)?.[1] ?? (printsEnv ? nameIn(line) : kept());
-  return named ?? wordsOf(withoutPatterns(text)).find((w) => riskOf(w) === 'secret' && there(w)) ?? null;
+  const named = SECRET_VALUE.exec(withoutPatterns(text))?.[1] ?? (printsEnv ? nameIn(line) : kept());
+  return named ?? wordsOf(opened(withoutPatterns(text))).find((w) => riskOf(w) === 'secret' && there(w)) ?? null;
 };
 
-/** `/proc/…/environ` where a line reads it: never as a search's pattern, told apart by where the word stands and not by
- *  its quotes (PR #229 follow-up, 2026-11-16) — the line arrives as the shell hands it (`asRun`), so `grep -rn
- *  "/proc/self/environ" src` is a search, and `grep KEY "/proc/self/environ"` reads the file its quotes once hid. */
+/** `/proc/…/environ` where a line reads it, never as a search's pattern: told by where the word stands, not its quotes. */
 const readsEnviron = (text: string): boolean => ENVIRON.test(masked(text)) && ENVIRON.test(masked(withoutPatterns(text)));
 
 /** The secret this call names, wherever it is going. `secretFloor` guards this reading with `reachesOutward`
@@ -293,10 +285,7 @@ const onlyThisMachine = (line: string): boolean => {
  *    dotless name before a path, so there `src/checkout/` and `briefy-checkout-x` are read as they always were —
  *    unless the fetch only writes to it (review of #394): `curl -o src/checkout/out.json …` saves there and never
  *    fetches it, read off the fetch's own words as it reads them (`carries.ts writtenAt`), and nor does a redirect.
- *
- *  **The line is read as the shell reads it** (review of #394's fix): cut by `shell-scan.ts scan`, each word as its
- *  program is handed it (`shell-word.ts wordText`). Cut at its blanks, `curl -X POST -H x\ -o payhost/checkout`
- *  handed `-o` the URL, `> -o` read a redirect's target as an option, and `$(echo payhost)/checkout` read a path. */
+ *  The line is cut as the shell cuts it (`shell-scan.ts scan`), never at its blanks. */
 const CHECKOUT = /checkout/giu;
 /** What stands in for a blanked checkout: a word's character, so neither side of it becomes a word of its own. */
 const NOT_PAID = '_';
@@ -309,26 +298,26 @@ const PATH = /^[\w./~][\w./~-]*$/u;
 /** A path no fetch reads as a host: from the root (never `//`, a host's), from a home, or from `./` or `../`. */
 const LOCAL = /^(?:\/(?!\/)|~|\.\.?\/)/u;
 
-/** The programs that take a pattern before their paths (`git grep` by its verb). */
-const SEARCHERS: ReadonlySet<string> = new Set(['grep', 'egrep', 'fgrep', 'rg', 'ag']);
+/** The programs that take a pattern before their paths. */
+const SEARCHERS: ReadonlySet<string> = new Set(['grep', 'egrep', 'fgrep', 'rg', 'ag', 'git grep']);
 /** `-e`, `--regexp`, or a bundle ending in `e` (`-ie`): the pattern is the next word. `-eX`, `-ieX`, `--regexp=X`:
  *  it is this one. Either way no operand is the pattern then. */
 const NAMES_NEXT = /^(?:-[A-Za-z]*e|--regexp)$/u;
 const NAMES_HERE = /^(?:-[A-Za-z]*e.|--regexp=)/u;
 /** A file of patterns (`-f`, `--file`, in a bundle too): a read, so that search is read whole, as it always was. */
 const PATTERN_FILE = /^(?:-[A-Za-z]*f|--file(?:=|$))/u;
-/** Its program's own name: `/usr/bin/grep` is grep, and `git grep` is grep by its verb. */
-const searchArgs = (words: readonly Piece[]): readonly Piece[] => {
+/** A command's own name, git's with its verb (`/usr/bin/grep` is grep, `git -C x grep` is `git grep`), and its words. */
+const calledAs = (words: readonly Piece[]): readonly [string, readonly Piece[]] => {
   const program = words.findIndex((w) => !OPENS.has(w.said) && !ENV_ASSIGN.test(w.said));
   const name = words[program]?.said.split('/').at(-1) ?? '';
-  if (SEARCHERS.has(name)) return words.slice(program + 1);
-  if (name !== 'git') return [];
-  const verb = program + gitVerbAt(words.slice(program).map((w) => w.said));
-  return words[verb]?.said === 'grep' ? words.slice(verb + 1) : [];
+  const verb = name === 'git' ? program + gitVerbAt(words.slice(program).map((w) => w.said)) : program;
+  return [name === 'git' ? `git ${words[verb]?.said ?? ''}` : name, words.slice(verb + 1)];
 };
 /** The words of a search that are its pattern: what `-e`/`--regexp` name, else its first operand. Options end at
  *  `--`: in `grep -- -e id.key` the pattern is `-e` and `id.key` is read. */
-const patternsIn = (args: readonly Piece[]): readonly Piece[] => {
+const patternsIn = (words: readonly Piece[]): readonly Piece[] => {
+  const [name, args] = calledAs(words);
+  if (!SEARCHERS.has(name)) return [];
   const { ended, options } = optionsOf(args);
   if (options.some((w) => PATTERN_FILE.test(w.said))) return [];
   const named = options.flatMap((w, i) => (NAMES_NEXT.test(w.said) ? [args[i + 1]] : NAMES_HERE.test(w.said) ? [w] : [])).filter((w) => w !== undefined);
@@ -336,20 +325,36 @@ const patternsIn = (args: readonly Piece[]): readonly Piece[] => {
   const operand = args.find((w, i) => (ended < 0 || i < ended ? !w.said.startsWith('-') : i > ended));
   return operand === undefined ? [] : [operand];
 };
-/** **A search's pattern blanked, its paths kept** (#2188, 2026-10-27): `grep -E "…(.*\.key)…" src/ui` read its
- *  pattern as a key file nothing could rule out (a glob counts as there), and the taint parked the task's own render
- *  steps. A redirect's target is a read, never an argument, so it is never the pattern. Only grep's family, `rg`, `ag`
- *  and `git grep` are read this way; every other command keeps every word. */
-const withoutPatterns = (line: string): string => {
-  const commands: Piece[][] = [[]];
-  let target = false;
+/** **What takes a file's name and shows nothing in it** (2026-12-16): `ls -la .env`, `git check-ignore .env` and
+ *  `echo .env >> .gitignore` were each a card that said a secret was read. Read whole where the line hands names on. */
+const LISTS: readonly string[] = ['ls', 'echo', 'printf', 'test', '[', '[[', 'stat', 'basename', 'dirname', 'realpath', 'git check-ignore', 'git ls-files', 'git status'];
+const NAMES_ONLY: ReadonlySet<string> = new Set([...LISTS, 'find', 'touch', 'chmod', 'chown', 'rm', 'git rm']);
+const HANDS_ON = /\$\(|`|[<>]\(|\b(?:xargs|(?:ba|z)?sh)\b|\s-(?:exec|ok)/u;
+const namesIn = (words: readonly Piece[]): readonly Piece[] => {
+  const [name, args] = calledAs(words);
+  return NAMES_ONLY.has(name) ? args : name === 'cp' ? args.slice(-1) : [];
+};
+/** The line with those words of each command blanked, and the target of each redirect that has `sign` in it. */
+const blanked = (line: string, pick: (words: readonly Piece[]) => readonly Piece[], sign = 'none'): string => {
+  const commands: Piece[][] = [[]], targets: Piece[] = [];
+  let into = '';
   for (const piece of piecesOf(line)) {
     if (piece.kind === 'end') commands.push([]);
-    else if (piece.kind === 'word' && !target) commands.at(-1)?.push(piece);
-    target = piece.kind === 'redirect';
+    else if (piece.kind === 'word') (into === '' ? commands.at(-1) : into.includes(sign) ? targets : [])?.push(piece);
+    into = piece.kind === 'redirect' ? piece.said : '';
   }
-  const blanks = commands.flatMap((words) => patternsIn(searchArgs(words))).map((w) => [w.from, w.to] as const);
-  return blanks.length === 0 ? line : spliced(line, blanks, (from, to) => ' '.repeat(to - from));
+  const blanks = [...commands.flatMap(pick), ...targets].map((w) => [w.from, w.to] as const).sort((a, b) => a[0] - b[0]);
+  return spliced(line, blanks, (from, to) => ' '.repeat(to - from));
+};
+/** **A search's pattern blanked, its paths kept** (#2188): `grep -E "…(.*\.key)…" src/ui` reads no key file. */
+const withoutPatterns = (line: string): string => blanked(line, patternsIn);
+const opened = (line: string): string => (HANDS_ON.test(line) ? line : blanked(line, namesIn, '>'));
+/** **The line a kept rule is read against**: without the words of what only lists, or, for a rule about an act, only shows
+ *  (2026-12-16: "never push" refused `grep "git push"`). What it writes to is kept. */
+const LISTERS: ReadonlySet<string> = new Set(LISTS), SHOWERS: ReadonlySet<string> = new Set([...LISTS, ...SEARCHERS, 'cat', 'head', 'tail', 'wc', 'git log', 'git show', 'git diff']);
+export const ruledOn = (line: string, rule: { readonly runs: boolean }): string => {
+  const left = rule.runs ? SHOWERS : LISTERS;
+  return HANDS_ON.test(line) ? line : blanked(line, (words) => (left.has(calledAs(words)[0]) ? calledAs(words)[1] : []));
 };
 
 /** Which paths are only paths on this call's line. */

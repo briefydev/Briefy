@@ -152,7 +152,7 @@ const bridgeOf = (params: unknown) => {
   expect(name).toMatch(/^briefy_[a-f0-9]{32}$/u);
   const config = z.object({
     command: z.string(), args: z.array(z.string()), cwd: z.string(), required: z.boolean(), default_tools_approval_mode: z.string(),
-    env: z.object({ BRIEFY_HOME: z.string(), BRIEFY_TOOL_OWNER_FILE: z.string() }).strict(),
+    env: z.object({ BRIEFY_HOME: z.string(), BRIEFY_TOOL_OWNER_FILE: z.string(), BRIEFY_OWN_TOOLS: z.literal('1').optional() }).strict(),
   }).loose().parse(raw);
   return { name, config, servers };
 };
@@ -270,8 +270,8 @@ describe('the installed own-login chat uses the shared Briefy MCP bridge', () =>
       expect.soft(instructions).toContain('\ndelegate({task: string, doneWhen?: string[], constraints?: string[], tasks?: {task: string, ');
     };
     const turn = async (params: unknown) => {
-      // Native tool approvals have no handler: actions must go through Briefy's owned MCP door.
-      expect(answerers.size).toBe(0);
+      // Its own commands ask Briefy's door, which says no here: a phone's turn runs no program.
+      expect(await answerers.get('th1')?.('item/commandExecution/requestApproval', { threadId: 'th1', itemId: 'c1', kind: 'command', command: 'touch made.txt' })).toEqual({ decision: 'decline' });
       const service = services.at(-1);
       if (service === undefined) throw new Error('no briefy mcp service');
       const p = z.object({ threadId: z.string(), input: z.array(z.object({ text: z.string() })) }).parse(params);
@@ -312,8 +312,8 @@ describe('the installed own-login chat uses the shared Briefy MCP bridge', () =>
         expect(config.required).toBe(true);
         expect(config.default_tools_approval_mode).toBe('approve');
         expect.soft(params).toMatchObject({ config: { projects: { [ctx.cwd]: { trust_level: 'untrusted' } } } });
-        // None of the CLI's own tools, its sleep and its question with them: nobody answers that question here.
-        expect.soft(params).toMatchObject({ config: { features: { shell_tool: false, sleep_tool: false }, tools: { experimental_request_user_input: { enabled: false } }, include_collaboration_mode_instructions: false } });
+        // Its own shell is on; its sleep and its question are not: nobody answers that question here.
+        expect.soft(params).toMatchObject({ config: { features: { sleep_tool: false }, tools: { experimental_request_user_input: { enabled: false } }, include_collaboration_mode_instructions: false } });
         const instructions = z.object({ developerInstructions: z.string() }).parse(params).developerInstructions;
         expect.soft(instructions).toContain(`tools.mcp__${name}__<name>`);
         const file = config.env.BRIEFY_TOOL_OWNER_FILE;
@@ -351,14 +351,12 @@ describe('the installed own-login chat uses the shared Briefy MCP bridge', () =>
       expect(first.ok ? first.value.text : first.error).toBe('reply to one');
       expect(first).toMatchObject({ ok: true, value: { usage: { input: 600, output: 60, cacheRead: 60, cacheWrite: 6 } } });
       const start = sent('thread/start')[0] ?? {};
-      expect(start).toMatchObject({ cwd: ctx.cwd, sandbox: 'read-only', approvalPolicy: 'untrusted', allowProviderModelFallback: false, environments: [], config: {
-        features: { shell_tool: false, plugins: false, hooks: false }, project_doc_max_bytes: 0,
+      expect(start).toMatchObject({ cwd: ctx.cwd, sandbox: 'danger-full-access', approvalPolicy: 'untrusted', allowProviderModelFallback: false, config: {
+        features: { plugins: false, hooks: false }, project_doc_max_bytes: 0,
       } });
       expect(start).not.toHaveProperty('dynamicTools');
       expect(start).not.toHaveProperty('model');
-      expect(answerers.size).toBe(0);
       expect(String(start['developerInstructions'])).toContain(`tools.mcp__${bridgeOf(start).name}__<name>`);
-      expect(sent('turn/start')[0]).toMatchObject({ environments: [] });
       expect(ctx.store.task('1')).toMatchObject({ ok: true, value: { brief: 'Add the empty state', mode: 'implement' } });
       // B2 gives raw arguments to the dispatcher: invalid input reaches its permission/validation path too.
       expect(permits).toHaveBeenCalledTimes(3);
@@ -640,7 +638,14 @@ await serveStdio({ name: 'briefy', eras: 'both', tools: [{ name: 'bridge_ready',
 });
 
 describe('a codex chat in its own harness (task row 99)', () => {
-  it('keeps its own tools, writes in its folder, asks of every call, and answers each ask through its door', async () => {
+  /** What the thread was opened with, once it answered a line: no sandbox, and every call asked of. */
+  const started = async (p: ReturnType<typeof codexThreadProvider>) => {
+    expect((await collectText(p, request('hi'), AbortSignal.timeout(2000))).ok).toBe(true);
+    const start = sent('thread/start')[0] ?? {};
+    expect(start).toMatchObject({ sandbox: 'danger-full-access', approvalPolicy: 'untrusted', config: { web_search: 'live' } });
+    return start;
+  };
+  it('keeps its own tools, runs what is allowed with no sandbox behind the answer, asks of every call, and answers each ask through its door', async () => {
     fresh();
     answerers.clear();
     const permitted: string[] = [];
@@ -648,9 +653,7 @@ describe('a codex chat in its own harness (task row 99)', () => {
     const board = { name: 'board', description: 'the board', inputSchema: { type: 'object' }, shape: {} };
     const read = { name: 'read_file', description: 'reads', inputSchema: { type: 'object' }, shape: {} };
     const p = codexThreadProvider({ model: null, prefix: 'p', cwd: '/tmp', tools: [board, read], dispatch: () => Promise.resolve(ok(null)), own });
-    expect((await collectText(p, request('hi'), AbortSignal.timeout(2000))).ok).toBe(true);
-    const start = sent('thread/start')[0] ?? {};
-    expect(start).toMatchObject({ sandbox: 'workspace-write', approvalPolicy: 'untrusted', config: { web_search: 'live' } });
+    const start = await started(p);
     const config = z.object({ features: z.record(z.string(), z.boolean()) }).parse(start['config']);
     // Its own shell stays on; what acts where no ask reaches is off, as the CLI lists it.
     expect(config.features['shell_tool']).toBeUndefined();
@@ -663,6 +666,24 @@ describe('a codex chat in its own harness (task row 99)', () => {
     // A thread that closes stops answering: nothing of it is left behind on the shared process.
     await p.close();
     expect(answerers.has('th1')).toBe(false);
+  });
+
+  it('on the CLI you installed too: its own shell in its own environment, and the bridge serves none of its twins', async () => {
+    fresh();
+    answerers.clear();
+    const own: OwnDoor = { permit: () => Promise.resolve(null), forbid: () => null, seen: () => undefined, said: () => undefined };
+    const tool = (name: string) => ({ name, description: name, inputSchema: { type: 'object' }, shape: {} });
+    const p = codexThreadProvider({
+      model: null, prefix: 'p', cwd: process.cwd(), tools: [tool('board'), tool('shell'), tool('git')], dispatch: () => Promise.resolve(ok(null)), own,
+      toolOwner: () => 'this-turn-has-a-private-owner-capability', native: { mcp: true, connect: () => Promise.resolve(ok(server)), before: () => Promise.resolve(ok(undefined)) },
+    });
+    const start = await started(p);
+    expect(start).not.toHaveProperty('environments');
+    expect(sent('turn/start')[0]).not.toHaveProperty('environments');
+    expect(bridgeOf(start).config.env).toMatchObject({ BRIEFY_OWN_TOOLS: '1' });
+    expect(String(start['developerInstructions'])).toContain('yours on this thread: board.');
+    expect(await answerers.get('th1')?.('item/commandExecution/requestApproval', { threadId: 'th1', itemId: 'c1', kind: 'command', command: 'npm test' })).toEqual({ decision: 'accept' });
+    await p.close();
   });
 });
 

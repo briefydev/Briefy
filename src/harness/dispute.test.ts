@@ -117,7 +117,8 @@ describe('a builder disputing the tester’s own test', () => {
     const { r } = await onPlanted({ writes: { [TEST]: HEAD + PLANTED + WRONG }, answers: { [TEST]: BENT } });
     expect(r.disputes).toBe(1);
     expect(causeOf(r.error)).toBe('conflict');
-    expect(r.error).toContain('changed a line that was there before its tests');
+    // With nobody to ask, the builder hears why once, and chooses (`conflict.ts`).
+    expect(r.inputs.join('\n')).toContain('changed a line that was there before its tests');
   }, 60_000);
 
   it('a tester’s first commit that rewrites a test already there is not taken: no tests guarded, and the task ends in conflict', async () => {

@@ -40,8 +40,7 @@
 // that free go to it.
 //
 // **The queue is bounded; what unblocks work is not.** Past `SlotCaps.queued` waiting, every repo's together, a new
-// build start is refused out loud the way a start too heavy for the machine is, rather than queued for ever behind a
-// filer in a loop. Only new build work meets it: the owner's `/first`, a heal and a review (each unblocks work already
+// build start is refused out loud, where the person set that bound: Briefy's own is past any queue worth meeting. Only new build work meets it: the owner's `/first`, a heal and a review (each unblocks work already
 // done) and a start that already had its place (`rejoin`: a resume from a checkpoint, a wait carried over a restart, a
 // goal's own answer, a slot taken back) always queue, and nothing waiting is ever turned out by it. Stop, steer and
 // status take no slot. A carried short review that names no task carries no mark of its place and waits as new build
@@ -80,19 +79,15 @@ export type SlotCaps = {
    *  wait is refused (`QUEUE_FULL`). Without it the queue has no bound, as a check lane's has none. */
   readonly queued?: () => number;
   /** The machine's memory, in bytes (`harness/limits.ts`): what every start may book between them now — null where no
-   *  memory is read, and bytes then hold nothing back — the whole machine's share, and what a start placed as `start`
+   *  memory is read, and bytes then hold nothing back — and what a start placed as `start`
    *  books for its worker. Running checks reserve bytes in this same semaphore without taking worker slots. */
-  readonly memory?: { readonly budget: () => number | null; readonly ceiling: () => number; readonly cost: (start?: Start) => number };
+  readonly memory?: { readonly budget: () => number | null; readonly cost: (start?: Start) => number };
   /** Measured worker CPU shares the load-adjusted core budget. Unknown kinds keep their existing count rule. */
   readonly cpu?: { readonly budget: () => number | null; readonly cost: (start?: Start) => number | undefined };
 };
 
-/** What a take that can never fit says (`harness/gate.ts` hands it on as the task's outcome). */
-export const TOO_BIG = 'too big for this machine';
 /** What a new build start refused by the queue's bound says, handed on the same way. */
 export const QUEUE_FULL = 'the slot queue is full';
-const MB = 1_048_576;
-const mb = (bytes: number): string => `${String(Math.round(bytes / MB))} MB`;
 
 export type Semaphore = {
   /** Resolves when a slot is free. Taken before the worker is acquired, never after: `active` only fills in once
@@ -215,10 +210,6 @@ export const createSemaphore = (caps: SlotCaps, now: () => number = Date.now): S
     const ahead = r === undefined || r.id === id ? 0 : placing(r.start).bytes;
     return b === null || (reserved() === 0 && ahead === 0) || reserved() + bytes + ahead <= b;
   };
-  /** More than the machine's whole share: it would wait for ever, so it is refused instead. */
-  const tooBig = (bytes: number): boolean => budget() !== null && bytes > (caps.memory?.ceiling() ?? Number.POSITIVE_INFINITY);
-  const tooBigWhy = (id: string, bytes: number): string =>
-    `${TOO_BIG}: task #${id} needs ${mb(bytes)} for its worker, more than the ${mb(caps.memory?.ceiling() ?? 0)} every worker and check here shares`;
   /** As many wait as may, the bound read now: a new build start would join them, so it is refused instead. Never a
    *  better rank, never a start that had its place (`rejoin`), and never anyone already waiting. */
   const full = (rank: Rank): boolean => rank === 'build' && caps.queued !== undefined && queue.length >= caps.queued();
@@ -247,10 +238,10 @@ export const createSemaphore = (caps: SlotCaps, now: () => number = Date.now): S
     };
   /** A repo at its own cap does not take a freed slot, however long it has waited. */
   const roomIn = (group: string): boolean => runningIn(group) < caps.here(group);
-  /** Held back by its bytes alone: a slot and its repo have room, and it is no heavier than the machine's share. */
+  /** Held back by its bytes alone: a slot and its repo have room. One heavier than the machine's share starts alone. */
   const bytesOnly = (q: Waiter): boolean => {
     const { bytes } = placing(q.start);
-    return !held.has(q.id) && taken < capFor(q.start) && roomIn(q.group) && loginFits(placing(q.start).start) && !tooBig(bytes) && !fits(bytes, q.id) && cpuFits(placing(q.start).start);
+    return !held.has(q.id) && taken < capFor(q.start) && roomIn(q.group) && loginFits(placing(q.start).start) && !fits(bytes, q.id) && cpuFits(placing(q.start).start);
   };
   const grant = (group: string, id: string, start: Placing | undefined): void => {
     for (const q of queue) if (q.id !== id && bytesOnly(q)) q.skipped += 1;
@@ -268,8 +259,6 @@ export const createSemaphore = (caps: SlotCaps, now: () => number = Date.now): S
     taken < capFor(start) && roomIn(group) && loginFits(placing(start).start) && fits(placing(start).bytes, id) && cpuFits(placing(start).start);
   /** `take` for a new start, and for one that had its place (`rejoin`), which the queue's bound never refuses. */
   const enter = (bound: 'new' | 'kept') => (id = '', group = '', rank: Rank = 'build', start?: Placing): Promise<void> => {
-    const { bytes } = placing(start);
-    if (tooBig(bytes)) return Promise.reject(new Error(tooBigWhy(id, bytes)));
     if (!held.has(id) && roomFor(group, start, id)) {
       grant(group, id, start);
       return Promise.resolve();
@@ -285,15 +274,8 @@ export const createSemaphore = (caps: SlotCaps, now: () => number = Date.now): S
    *  so does a hold (S197), so a paused goal's heal never holds an unrelated build back either. And so does the cap its
    *  own start meets (S213): a plan-slowed task waiting first never holds back one placed on a key — nor do the bytes it
    *  books, so a heavy start the budget cannot cover yet never holds back a lighter one it can. */
-  const ready = (q: Waiter): boolean => !held.has(q.id) && roomFor(q.group, q.start, q.id) && !tooBig(placing(q.start).bytes);
+  const ready = (q: Waiter): boolean => !held.has(q.id) && roomFor(q.group, q.start, q.id);
 
-  /** Waiters that grew too big while they waited (a heavier worker weighed, P15) leave the queue, said why. */
-  const refuseTooBig = (): void => {
-    for (const q of queue.filter((w) => tooBig(placing(w.start).bytes))) {
-      queue.splice(queue.indexOf(q), 1);
-      q.drop(tooBigWhy(q.id, placing(q.start).bytes));
-    }
-  };
   /** The rank a waiter stands in now: its own, raised by aging. */
   const standing = (q: Waiter): number => (q.rank === 'first' ? rankAt('first') : Math.max(AGED_TOP, rankAt(q.rank) - Math.floor(q.passed / AGING_PASSES)));
   const inTurn = (): number | null => {
@@ -352,7 +334,6 @@ export const createSemaphore = (caps: SlotCaps, now: () => number = Date.now): S
   };
   // No repo freed anything, so no prefix is warm: whoever has waited longest, and a fresh run for each.
   const admit = once((): void => {
-    refuseTooBig();
     if (drain() > 0) run = 0;
   });
   /** The caps of every start running or waiting; empty when there is neither. */
@@ -376,7 +357,6 @@ export const createSemaphore = (caps: SlotCaps, now: () => number = Date.now): S
       running.set(group, Math.max(0, runningIn(group) - 1));
       unbook(group, id);
       if (id !== undefined) placed.delete(id);
-      refuseTooBig();
       // A cap that pressure lowered while this ran is not refilled: the freed slot is the drop it waited for.
       const at = nextAt(group);
       const next = queue[at];

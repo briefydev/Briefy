@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { route } from '../core/router.js';
 import { kindOf } from '../memory/keep.js';
 import { guessOf, offerRow, offersOf } from './offer.js';
-import { ASK_AGAIN, CORRECTION_HELD, RETRIES_SPENT, STARTUP_UNSETTLED } from '../core/words.js';
 import { decisionOf } from './screens/offer-card.js';
 import type { Keyed } from './state.js';
 import type { TaskNode } from './tree.js';
@@ -66,17 +65,10 @@ describe('the next move as a chip (T19 row 2)', () => {
   });
 
   // The repeat walk, 2026-11-28: memory's answer `kept #13 for linkbox2: …` stood over `Diff d` — task #13's, a review.
-  // The fourth walk, 2026-11-29: "Resume? [r]" stood under "ordinary resume cannot replenish it", and under a task its
-  // checks had ended, where no plain resume is ever admitted. A failure of another kind keeps its resume.
-  it('offers no resume where a plain one carries nothing on, and keeps it for any other stop', () => {
+  it('offers a resume under every stop but one you made', () => {
     const under = (state: TaskNode['state'], summary: string): readonly string[] =>
       keysOf({ reply: '#7 stopped', said: '', tasks: [offerRow({ tasks: { 7: { state, summary, paused: { open: 0, since: null, ms: 0 }, landsOn: '', goal: '', mode: 'implement', stage: '' } } }, '7')], selected: null });
-    expect(under('paused', `paused ${CORRECTION_HELD} — ${ASK_AGAIN}`)).toEqual(['d']);
-    // …nor under a start whose correction never settled, nor one past its corrections (truth review, 2026-11-29).
-    expect([under('paused', `paused worker said nothing; ${STARTUP_UNSETTLED}; ${ASK_AGAIN}`), under('paused', `paused held: ${RETRIES_SPENT}; ${ASK_AGAIN}`)]).toEqual([['d'], ['d']]);
-    expect(under('failed', 'held: test unresolved — the planted run did not load')).toEqual(['d']);
-    expect(under('failed', 'verifier: test failed')).toEqual(['d']);
-    expect(under('failed', 'conflict: the brief asks for both')).toEqual(['d']);
+    expect(under('failed', 'verifier: test failed')).toEqual(['r', 'd']);
     expect(under('failed', 'the agent stopped')).toEqual(['r', 'd']);
     expect(under('paused', 'paused by a restart — /resume 7')).toEqual(['r', 'd']);
     // The sixth walk, 2026-11-29: `/kill 23`, then "Resume #23?". A stop you made offers no resume, as its news names none.

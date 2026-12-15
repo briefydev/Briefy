@@ -46,11 +46,10 @@ export type Checking = { readonly known: (cwd: string) => Promise<readonly Decla
 const knownChecks = async (cwd: string): Promise<readonly DeclaredCheck[]> => (await declaredChecks(cwd, 'HEAD')).checks;
 
 const jailedRun = async (cwd: string, command: string): Promise<Ran | null> => {
-  if (!(await shellJail(cwd, 'look')).ok) return null;
-  const look = await lookFirst(cwd, command, 'look');
-  const run = look?.run ?? null;
+  if (!(await shellJail(cwd)).ok) return null;
+  const { run, needs } = await lookFirst(cwd, command);
   // A run stopped at its time limit, like one the jail refused, says nothing about the code (the review of #592).
-  if (run === null || (!run.ok && (look?.needs !== null || run.output.trimEnd().endsWith(TIMED_OUT)))) return null;
+  if (!run.ok && (needs !== null || run.output.trimEnd().endsWith(TIMED_OUT))) return null;
   return { ok: run.ok, output: run.output };
 };
 

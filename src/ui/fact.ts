@@ -11,7 +11,7 @@ const CHARS = 60;
 /** `task` is the delegate's ask (row 4), `verb` the act's, `args` git's, `command` the shell's (task row 84), `do`,
  *  `read` and `check` the browser's and `url` the web's (task row 100; the row read `do · url`): the one argument each of
  *  those is about. */
-const PATH_KEYS = ['path', 'file', 'query', 'pattern', 'dir', 'text', 'name', 'id', 'task', 'verb', 'args', 'command', 'do', 'read', 'check', 'url'];
+const PATH_KEYS = ['path', 'file', 'query', 'pattern', 'dir', 'text', 'name', 'id', 'task', 'verb', 'args', 'command', 'do', 'read', 'check', 'url', 'description'];
 /** A count by what it counts: `1 line`, `3 files`, `2 found`. */
 const COUNT_KEYS: readonly (readonly [string, (n: number) => string])[] = [
   ['lines', (n) => plural(n, 'line')],

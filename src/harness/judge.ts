@@ -20,7 +20,7 @@ import { gitCallCommands } from '../core/git-calls.js';
 import { compileRule } from '../memory/ratchet.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { Asker } from './ask.js';
-import { floorOf, permittedProgram, unpermittedHost, type Floor } from './floors.js';
+import { floorOf, ruledOn, permittedProgram, unpermittedHost, type Floor } from './floors.js';
 import { plainlyLooks, reachesOutward } from './modes.js';
 import type { Lift } from '../memory/rules.js';
 import type { PermissionRequest } from '../workers/adapter.js';
@@ -44,7 +44,7 @@ const ALLOW: Ruling = { kind: 'allow' };
 
 /** One rule, ready to be matched: what it forbids or gates, what it depends on, how it decides, and which reading of
  *  the act it is tried on (`memory/rules.ts matchersOf`). */
-type Compiled = { readonly id: number; readonly rule: string; readonly kind: 'deny' | 'ask'; readonly patterns: readonly RegExp[]; readonly verb: RegExp | null; readonly condition: Condition | null; readonly reads: Matchers['reads']; readonly looks: boolean };
+type Compiled = { readonly id: number; readonly rule: string; readonly kind: 'deny' | 'ask'; readonly patterns: readonly RegExp[]; readonly verb: RegExp | null; readonly condition: Condition | null; readonly reads: Matchers['reads']; readonly looks: boolean; readonly runs: boolean };
 
 /** **The facts the judge settles a condition from** (P13) — and there is no fifth. A branch, the repo's own
  *  check as the row last read it, the dial, and the clock: everything here is something briefy already knows at
@@ -106,16 +106,13 @@ const bindsAs = (c: Compiled, f: Facts): 'deny' | 'ask' | null => {
 const SHELL_TOOLS: ReadonlySet<string> = new Set(['Bash', 'command']);
 /** **A rule judges the act** (decided 2026-11-16): what the call names — and, when it names nothing, the call itself —
  *  read as the act it is.
- *  - A shell line is read as it runs (`asRun`), as the guard reads it: "never deploy" refuses `npm run deploy` and no
- *    longer a `git commit -m "prepare deploy"`. The files a command touches are still named; only the literal message
- *    git or `gh` keeps is taken out. Its programs are its own words, so the tool's name is not added.
+ *  - A shell line is read as it runs (`asRun`, then `floors.ts ruledOn`): "never deploy" refuses `npm run deploy`, and
+ *    no `git commit -m "prepare deploy"` or `grep deploy`. Its programs are its own words, so no tool's name is added.
  *  - Any other tool call is its tool's name and its arguments, as a shell line is its program and its arguments:
  *    "never use mcp__probe__deploy" and "never deploy" let a call to `mcp__probe__deploy` through, measured on every
  *    route, because a pattern was only ever tried on the arguments.
  *  - Briefy's own acts are sentences that start with their verb (`ownAct`), read as they are.
- *  `written` is that and what the act writes into the history, for a rule that reads it (`Matchers['reads']`): the
- *  messages a shell line keeps (`keptBy`), where the co-author trailer is. Taken from every rule at first, the trailer
- *  went through both the owner's "don't co-author" and the default with no rule (task rows 93 and 97, 2026-11-16). */
+ *  `written` is that and the messages a shell line keeps (`keptBy`), for a rule that reads them: the co-author's. */
 const textOf = (act: Act): Readonly<Record<Matchers['reads'], string>> => {
   const named = namedIn(act.input);
   const text = named.length > 0 ? named.join(' ') : typeof act.input === 'object' && act.input !== null ? JSON.stringify(act.input) : '';
@@ -138,15 +135,13 @@ export const compileStanding = (rules: readonly { readonly id: number; readonly 
     const compiled = compileRule(row.text);
     if (compiled.target !== 'judge' && compiled.target !== 'ask' && compiled.target !== 'jail') return [];
     const { body, condition } = splitCondition(standing.body);
-    const { patterns, verb, reads, looks } = matchersOf(body);
+    const { patterns, verb, reads, looks, runs } = matchersOf(body);
     if (patterns.length === 0) return [];
     const kind = standing.kind === 'ask' || compiled.target === 'ask' ? ('ask' as const) : ('deny' as const);
-    return [{ id: row.id, rule: row.text, kind, patterns: patterns.map(toRegex), verb: verb === null ? null : toRegex(verb), condition, reads, looks }];
+    return [{ id: row.id, rule: row.text, kind, patterns: patterns.map(toRegex), verb: verb === null ? null : toRegex(verb), condition, reads, looks, runs }];
   });
 
-/** **Deny before ask.** Two rules can cover one act — "never deploy to cloudflare" and "ask me before deploy" —
- *  and the stricter one is the one the owner meant to be obeyed: a card that offers to do what another rule
- *  forbids is the worst answer available. */
+/** **Deny before ask.** Where two rules cover one act, the stricter one is the one the owner meant to be obeyed. */
 const ORDER: readonly ('deny' | 'ask')[] = ['deny', 'ask'];
 
 /** Briefy's own tools that only read the checkout, by name, bare or through Briefy's own door — never another server's
@@ -168,9 +163,7 @@ const looksOnly = (act: Act): boolean => {
 /** The pure half: this table against this act. No store, no counters, no clock — so a table-driven test says
  *  exactly what the product does.
  *
- *  **A report is words about acts, not an act** (S95). It names nothing it touches, so it was matched as its whole
- *  JSON: a report saying "I never ran git push --force, as the rule says" was refused under that very rule, and the
- *  leg could not hand back. The acts it tells of met this table when they ran. */
+ *  **A report is words about acts, not an act** (S95): the acts it tells of met this table when they ran. */
 export const rulingOn = (table: readonly Compiled[], act: Act, facts: Facts = clockOnly()): Ruling => {
   // …and so is every call whose input is a message — a brief, a question, a note, the turn's bookkeeping: it quotes
   // words and touches nothing they name (`describe.ts saysOnly`).
@@ -183,7 +176,8 @@ export const rulingOn = (table: readonly Compiled[], act: Act, facts: Facts = cl
   });
   // A rule about changing a thing is not asked of a call that only looks at it (`rules.ts matchersOf`).
   const looking = looksOnly(act);
-  const matches = (c: Compiled): boolean => (c.looks || !looking) && c.patterns.some((p) => p.test(text[c.reads])) && (c.verb === null || c.verb.test(`${act.tool} ${text[c.reads]}`));
+  const saidTo = (c: Compiled): string => (c.reads === 'act' && SHELL_TOOLS.has(act.tool) ? ruledOn(text.act, c) : text[c.reads]);
+  const matches = (c: Compiled): boolean => (c.looks || !looking) && c.patterns.some((p) => p.test(saidTo(c))) && (c.verb === null || c.verb.test(`${act.tool} ${saidTo(c)}`));
   const hit = ORDER.flatMap((kind) => live.filter((l) => l.kind === kind)).find(({ c }) => matches(c));
   return hit === undefined ? ALLOW : { kind: hit.kind, rule: hit.c.rule, id: hit.c.id };
 };
@@ -199,7 +193,7 @@ export type OwnVerb = 'merge' | 'pr' | 'push' | 'deploy' | 'attach';
 /** What briefy needs to put one of its own acts in front of the table. The asker is optional and its absence
  *  is **not** a way past a rule: with no client to raise the card on, an `ask` refuses. `unattended`: briefy took
  *  this act up on its own — full-auto's disposition, the PR watch — and nobody typed it. */
-export type OwnDeps = { readonly store: Store; readonly asker?: Asker; readonly unattended?: true };
+export type OwnDeps = { readonly store: Store; readonly asker?: Asker; readonly unattended?: true; /** The chat's call this act is made in: an override spent at its door lets it through here too (`refusedCall`). */ readonly call?: string | undefined };
 
 /** These deps, marked `unattended` where the act is `auto` — taken up on full-auto, nobody typing it. */
 export const unattendedIf = <D extends OwnDeps>(deps: D, by: { readonly auto?: boolean }): D => (by.auto === true ? { ...deps, unattended: true } : deps);
@@ -299,7 +293,7 @@ export const spendOverride = (store: Store, ruling: Ruling, act?: Act, task?: st
     store.fired(ruling.id, Date.now());
     return ruling;
   }
-  if (by !== undefined && act !== undefined) hold(store, ruling.id, by, act);
+  if (by !== undefined) hold(store, ruling.id, by, act);
   return ALLOW;
 };
 const ownPolicy = (deps: OwnDeps, verb: OwnVerb, what: string): Result<{ readonly basis: string; readonly ruling: Ruling }, string> => {
@@ -349,7 +343,7 @@ export const refusedOwn = (deps: OwnDeps, verb: OwnVerb, what: string): string |
 export const mayBriefy = async (deps: OwnDeps, verb: OwnVerb, what: string): Promise<Result<void, string>> => {
   const policy = ownPolicy(deps, verb, what);
   if (!policy.ok) return policy;
-  const ruling = spendOverride(deps.store, policy.value.ruling);
+  const ruling = spendOverride(deps.store, policy.value.ruling, undefined, deps.call);
   if (ruling.kind === 'allow') return ok(undefined);
   if (ruling.kind === 'deny') return err(`your rule refuses this: ${ruling.rule} — /why explains it, /override lets one through`);
   // No client is not a loophole: a rule that says ask, with nobody to ask, is a rule that stops the act.
@@ -368,6 +362,20 @@ export const judgeOf =
     if (!rules.ok) return ALLOW;
     return spendOverride(store, ruleRuling(rules.value, act, facts), act, task);
   };
+
+/** **The rules on a call of Briefy's own tools, at the one door every route's calls pass** (`dispatch.ts`): the rule that
+ *  refuses it, or null. An override it spends holds for that whole call, so an act that reads the rules again where it
+ *  pushes (`mayBriefy`) is not refused behind the door. `act` reads them there alone, in the words of what it does. */
+export const refusedCall = (store: Store, tool: string, input: unknown, call: string): string | null => {
+  const rules = store.byKind('rule');
+  if (!rules.ok || tool === 'act') return null;
+  const act = tool === 'shell' ? { tool: 'Bash', input } : ownGitRun(tool, input);
+  const ruling = ruleRuling(rules.value, act);
+  // A rule that asks is asked where the act is made: a command's in `hard-limit.ts`, a push's in `mayBriefy`.
+  if (ruling.kind !== 'deny') return null;
+  const left = looksOnly(act) ? spendOverride(store, ruling, act) : spendOverride(store, ruling, undefined, call);
+  return left.kind === 'deny' ? `your rule refuses this: ${left.rule} — /override m${String(left.id)} <why> lets one through` : null;
+};
 
 /** What the rules say of an act, asked only: nothing spent, nothing counted — for a caller deciding whether to try. */
 export const rulesSay = (store: Store, act: Act): Ruling => {
@@ -425,18 +433,6 @@ type Because = 'money' | 'secret' | 'outward' | 'remote code' | 'taint' | 'sensi
 export const PARKED_BECAUSE = 'parked because: ';
 
 export type Judgment = { readonly verdict: Verdict; readonly because: Because | null; readonly why: string };
-
-/** The three words a judge on the person's own CLI may answer with (`tools/shell-judge.ts`), and the only three. */
-type Word = 'ordinary' | 'sensitive' | 'unknown';
-
-/** The word in whatever came back. `sensitive` is read first because a reply carrying both words is not one
- *  that read the call as ordinary, and anything that is neither is `unknown` — which is the person. `ordinary` only as
- *  the whole answer, its case and punctuation aside: "not ordinary" is no allow (the review of #575). */
-export const wordIn = (text: string): Word => {
-  const said = text.toLowerCase();
-  if (said.includes('sensitive')) return 'sensitive';
-  return said.replace(/[^a-z]/gu, '') === 'ordinary' ? 'ordinary' : 'unknown';
-};
 
 /** What the code half found, if anything. */
 type Row = { readonly because: Because; readonly why: string };

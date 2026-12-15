@@ -490,7 +490,6 @@ describe('what one worker costs, once the machine has weighed one', () => {
   it('books a start at its own adapter’s weight, else the heaviest weighed, and shares the budget pressure leaves', () => {
     const fleet = createFleet({ global: () => ({}), machine: ROOMY, budget: (ceiling) => ceiling / 2 });
     const memory = fleet.caps.memory;
-    expect(memory?.ceiling()).toBe(ROOMY.totalBytes / 2);
     expect(memory?.budget()).toBe(ROOMY.totalBytes / 4);
     expect(memory?.cost()).toBe(151 * MB);
     fleet.weigh('heavy', 400 * MB);

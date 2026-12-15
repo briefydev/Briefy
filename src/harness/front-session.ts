@@ -3,7 +3,6 @@
 import type { RequestIdentity } from '../memory/invocation-usage.js';
 import { accountingParent } from './accounting-parent.js';
 import { invocationProvider } from './invocation-stream.js';
-import { callReserveOn, type CallReserve } from './call-room.js';
 import { carriedTurn } from './front-input.js';
 import { FRONT, RAW } from '../core/budgets.js';
 import { outputRoom } from '../providers/models.js';
@@ -56,17 +55,16 @@ const kept = (provider: Provider, messages: readonly ChatMessage[]): ChatMessage
 
 /** What a session reaches of the front's options: the bus it reports on, the store that prices it, the tools. */
 type SessionDeps = Pick<FrontOptions, 'bus' | 'store' | 'registry' | 'tasks' | 'cwd' | 'repo'> & Partial<Pick<FrontOptions, 'fleet'>>;
-/** A chat turn's call, held to its request's room before it is sent (`call-room.ts`), where the fleet's limits are known. */
-const reserving = (o: SessionDeps): { readonly reserve?: CallReserve } => {
-  const { fleet } = o;
-  return fleet === undefined ? {} : { reserve: callReserveOn(o.store, () => fleet().view.limits) };
-};
+/** A chat turn's call is counted at its most tokens until its usage is in. */
+const mostReserved = (_start: unknown, most: number): number => most;
 
 /** One turn as a fresh thread is handed it: the line and its answer, whole (`carryOver` fits them to its budget). */
 type Carried = { readonly asked: string; readonly said: string };
 
 export type Session = {
   readonly o: SessionDeps;
+  /** Hears what the model says when no line asked (`Provider.speaks`). */
+  readonly spoke?: (words: string) => void;
   candidate: Candidate;
   provider: Provider;
   /** Built again when the folder grows into a repo (`front.ts refit`). */
@@ -126,6 +124,7 @@ export const readied = (s: Session): void => {
   s.provider.hears?.((line) => {
     guessed(s, line);
   });
+  s.provider.speaks?.((words) => { s.spoke?.(words); });
 };
 
 /** The dial's level as near as the chat's model offers one (`levelFor`): `xhigh` and `max` only where its provider
@@ -237,7 +236,7 @@ const eventTurn = async (s: Session, t: Turn, settle: (text: string) => string):
   try {
     const parent = accountingParent(s.o.store, s.o.repo, t.parentRequest === undefined ? {} : { request: t.parentRequest });
     if (!parent.ok) return err(parent.error.message);
-    const accounted = invocationProvider(provider, { store: s.o.store, parent: parent.value, dispatchId: null, taskId: null, goalId: null, workerId: 'front', path: s.candidate.id, role: 'event', model: s.candidate.model, cost: (usage) => spentOn(s.candidate, usage), ...reserving(s.o) });
+    const accounted = invocationProvider(provider, { store: s.o.store, parent: parent.value, dispatchId: null, taskId: null, goalId: null, workerId: 'front', path: s.candidate.id, role: 'event', model: s.candidate.model, cost: (usage) => spentOn(s.candidate, usage), reserve: mostReserved });
     const result = await runTurn({ ...shared(s, t), provider: accounted, history: [], settle });
     if (result.ok) heardBack(s.candidate.id);
     return result;
@@ -292,7 +291,7 @@ const shared = (s: Session, { turnId, kind, input, from, content, images, signal
  *  model the call was sent to, or `/status` says the row's model was not recorded (review of #448). */
 const metered = (s: Session, parent: RequestIdentity): Provider => {
   const candidate = s.candidate;
-  return invocationProvider(s.provider, { store: s.o.store, parent, dispatchId: null, taskId: null, goalId: null, workerId: 'front', path: candidate.id, role: 'front', model: candidate.model, cost: (usage) => spentOn(candidate, usage), ...reserving(s.o) });
+  return invocationProvider(s.provider, { store: s.o.store, parent, dispatchId: null, taskId: null, goalId: null, workerId: 'front', path: candidate.id, role: 'front', model: candidate.model, cost: (usage) => spentOn(candidate, usage), reserve: mostReserved });
 };
 
 /** The line at `at` as it was sent, the recap in front of it. A thread the vendor keeps holds that first message for

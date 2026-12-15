@@ -385,7 +385,7 @@ describe('the merge queue (root-fix step 1)', () => {
     }
   });
 
-  it.each(['missing', 'running', 'blockers', 'failed'])('runs no host test and queues nothing when review has %s', async (review) => {
+  it.each(['missing', 'running', 'blockers', 'failed'])('leaves the host test out, says so, and queues the work the owner merged when review has %s', async (review) => {
     const r = await queued();
     writeFileSync(join(r.path, 'host.test.ts'), "onHost('must wait for review', f);\n");
     commitAll(r.path, 'host suite');
@@ -410,13 +410,10 @@ describe('the merge queue (root-fix step 1)', () => {
     expect(asked).toHaveLength(['blockers', 'failed'].includes(review) ? 1 : 0);
     if (review === 'failed') {
       expect(asked[0]).toContain('not reviewed');
-      expect(said(reply)).toBe(`task #${r.id} needs a completed review before its host tests run — /review ${r.id}, then /merge ${r.id}`);
     }
-    expect(reply.ok).toBe(false);
-    expect(said(reply)).toMatch(/review|must-fix/u);
-    expect(run).not.toHaveBeenCalled();
-    expect([onOrigin(r.repo, r.ref), board(r.store, r.id)?.state]).toEqual(['', 'done']);
-    expect(r.deps.seen.filter((e) => e.type === 'task.alert' && e.kind === 'queued')).toHaveLength(0);
+    expect([reply.ok, said(reply).includes('host run was left out')]).toEqual([true, true]);
+    expect(run.mock.calls.filter((c) => JSON.stringify(c).includes('host.test.ts'))).toEqual([]);
+    expect(onOrigin(r.repo, r.ref)).not.toBe('');
   });
 
   onHost('queues the gated merge without moving main, then lands the row once main has it', async () => {

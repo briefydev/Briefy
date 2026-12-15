@@ -10,7 +10,7 @@
 import type { EventBus } from '../core/events.js';
 import type { Plan } from '../core/goal.js';
 import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
-import { ASK_AGAIN, CANNOT_GO_ON, plural, resumeHold, resumeWith } from '../core/words.js';
+import { plural } from '../core/words.js';
 import type { TaskRow } from '../memory/store.js';
 import { answersOnly, type Asker } from './ask.js';
 import { fromTheUser } from './early-ask.js';
@@ -120,16 +120,8 @@ export const tellPaused = (t: IdleTeller, taskId: string, text: string, by?: 'br
   if (!saved.ok) return saved;
   t.kept.set(taskId, [...(t.kept.get(taskId) ?? []), text]);
   if (t.row?.state === 'done') return ok(`task #${taskId} keeps your message for its saved session; /resume ${taskId} continues it`);
-  return ok(t.row?.state === 'queued' ? `task #${taskId} has not started — your message goes with its first leg` : pausedKeeps(taskId, t.row));
+  return ok(t.row?.state === 'queued' ? `task #${taskId} has not started — your message goes with its first leg` : `task #${taskId} is paused — your message is queued for its next leg; it stays paused until you /resume it`);
 };
-/** What a paused task does with a message, as its pause says it goes on (`words.ts resumeHold`): never "until you /resume
- *  it" over a pause no resume carries on. */
-const pausedKeeps = (taskId: string, row: TaskRow | undefined): string => {
-  const hold = resumeHold(row?.summary ?? '');
-  if (hold === 'none') return `task #${taskId} is paused, and ${CANNOT_GO_ON} — ${ASK_AGAIN}`;
-  return `task #${taskId} is paused — your message is queued for its next leg; ${hold === 'word' ? `it goes on with ${resumeWith(taskId)}` : 'it stays paused until you /resume it'}`;
-};
-
 /** A line as words alone: lower case, one apostrophe, and every other mark a blank — so "Use pnpm." is in "tell 4 to use
  *  pnpm, not npm". `#` stays, so `#4` is a word. */
 const wordsOf = (line: string): string => ` ${line.toLowerCase().replace(/[‘’]/gu, "'").replace(/[^\p{L}\p{N}'#]+/gu, ' ').trim()} `;

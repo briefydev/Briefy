@@ -4,9 +4,10 @@ import { ok, toError, type Result } from '../core/result.js';
 import type { InvocationStart, InvocationObservation, InvocationStore } from '../memory/invocation-usage.js';
 import type { ChatRequest, Provider, StreamEvent, Usage } from '../providers/types.js';
 import { capSent, mostOf } from '../workers/raw.js';
-import type { CallReserve } from './call-room.js';
 
-/** `reserve`: a call made for a request and no leg, held to its request's room at its most tokens (`call-room.ts`). */
+/** What a call made for a request and no leg reserves on its own row, of its most tokens: what its day counts for it until
+ *  its usage is in (`spend-reservations.ts callsToday`). */
+type CallReserve = (start: InvocationStart, most: number) => number;
 type Options = { readonly store: InvocationStore; readonly start: InvocationStart; readonly signal?: AbortSignal; readonly cost?: (usage: Usage) => number | null; readonly reserve?: CallReserve };
 type Context = Omit<InvocationStart, 'id' | 'requestHash'> & Pick<Options, 'store' | 'cost' | 'reserve'>;
 /** `attempt`: the last number a retry of this call said (`triesTold`). `heard`: the most tokens its answer held so far.

@@ -119,6 +119,9 @@ describe('a task killed while it waited', () => {
     const again = runner.kill(id.value);
     // A stop you made is not a failure (step 4): it is said as one you made.
     expect(!again.ok && again.error).toContain('is already stopped — nothing to stop');
+    b.store.updateTask(id.value, { state: 'dropped' });
+    const dropped = runner.kill(id.value);
+    expect(!dropped.ok && dropped.error).toContain('nothing to stop');
     await b.stop();
   });
 
