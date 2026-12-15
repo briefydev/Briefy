@@ -150,6 +150,10 @@ const turnOf = async (d: McpDeps, ownerFile: string | undefined): Promise<{ read
   return { owner: await ownerIn(ownerFile), via: reaching(d) };
 };
 
+const NO_TURN = 'no chat turn is running in this folder';
+/** An owner file goes with its turn: a call that comes after belongs to none. */
+const lateSaid = (e: Error): string => ('code' in e && e.code === 'ENOENT' ? NO_TURN : e.message);
+
 export const served = async (d: McpDeps): Promise<Served> => {
   const projectFolder = d.cwd;
   // As on the existing HTTP bridge, the capability stays out of command lines and process environments.
@@ -179,7 +183,7 @@ export const served = async (d: McpDeps): Promise<Served> => {
       const folder = isObject(input) ? input['folder'] : undefined;
       if (folder !== undefined && (typeof folder !== 'string' || !isAbsolute(folder))) return err('folder must be an absolute path');
       const mine = await tryCatch(ownerNow);
-      if (!mine.ok) return err(mine.error.message);
+      if (!mine.ok) return err(lateSaid(mine.error));
       const owner = mine.value;
       const request = signal === undefined ? via : { ...via, signal };
       const called = await tryCatch(() => onConnection(request, typeof folder === 'string' ? folder : projectFolder, async (c, cwd) => {
@@ -187,7 +191,7 @@ export const served = async (d: McpDeps): Promise<Served> => {
         const current = await list(c, owner);
         if (signal?.aborted === true) return err(CANCELLED);
         if (!current.ok) return current;
-        if (current.value.turn === null) return err('no chat turn is running in this folder');
+        if (current.value.turn === null) return err(NO_TURN);
         return c.call('front.tools', { action: 'call', ...(owner === undefined ? {} : { owner }), turn: current.value.turn, name, input });
       }));
       return called.ok ? called.value : err(called.error.message);

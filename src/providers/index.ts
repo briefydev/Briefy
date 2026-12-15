@@ -250,7 +250,7 @@ const ownCliCandidates = (ctx: CandidateContext): Candidate[] => {
   const open = (): Provider => {
     const owner = {};
     const provider = codexThreadProvider({
-      model: null, prefix: ctx.prefix, cwd: ctx.cwd, tools: ctx.tools, dispatch: ctx.dispatch,
+      model: null, prefix: ctx.prefix, cwd: ctx.cwd, tools: ctx.tools, dispatch: ctx.dispatch, ...(ctx.own === undefined ? {} : { own: ctx.own }),
       native: { connect: () => warmServer(bin, {}, { ownLogin: true, owner }), before: () => Promise.resolve(ok(undefined)), mcp: true }, ...(ctx.toolOwner === undefined ? {} : { toolOwner: ctx.toolOwner }),
     });
     return { ...provider, close: async () => { try { await provider.close(); } finally { releaseServer(owner); } } };

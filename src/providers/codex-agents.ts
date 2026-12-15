@@ -10,6 +10,7 @@
 // not. A request the CLI was making for it when it was stopped never reports its usage.
 import { isObject } from '../core/schema.js';
 import { GONE, type AppServer, type Notice } from './codex-app.js';
+import type { CodexHarness } from './codex-own.js';
 import { asUsage, codexTurnUsage, HEARD_NOTHING, heardOf, minus, NO_TOKENS, partialUsage, usageOf, type Breakdown } from './codex-heard.js';
 import { addUsage, EMPTY_USAGE, type StreamEvent, type Usage } from './types.js';
 
@@ -37,7 +38,7 @@ type Agents = {
 
 /** A turn's watcher: the process, what each thread the chat started came to by its turns before (kept on the chat's
  *  thread, so one taken up again counts from there), the drain, and the turn's inbox. */
-type Watch = { readonly server: AppServer; readonly booked: Map<string, Breakdown>; readonly drainMs: number; readonly inbox: { readonly push: (n: Notice) => void } };
+type Watch = { readonly server: AppServer; readonly booked: Map<string, Breakdown>; readonly drainMs: number; readonly inbox: { readonly push: (n: Notice) => void }; /** The chat's own harness, whose door a sub-agent's calls pass and whose rows they are. */ readonly harness?: CodexHarness | null };
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 const turnOf = (n: Notice): Readonly<Record<string, unknown>> => (isObject(n.params['turn']) ? n.params['turn'] : {});
@@ -90,6 +91,7 @@ export const watchAgents = (w: Watch): Agents => {
   const heard = (id: string, n: Notice): void => {
     const c = children.get(id);
     if (c === undefined) return;
+    w.harness?.observe(n);
     observe(n);
     STEPS[n.method]?.(c, n);
     if (n.method === 'turn/started') interrupt(id, c);
@@ -100,7 +102,9 @@ export const watchAgents = (w: Watch): Agents => {
     const known = children.get(id);
     if (known !== undefined) { known.running ||= o.running; return; }
     const booked = w.booked.get(id) ?? null;
-    children.set(id, { turn: null, running: o.running, cut: false, base: booked, total: booked, off: w.server.listen(id, (n) => { heard(id, n); }) });
+    const off = w.server.listen(id, (n) => { heard(id, n); });
+    const unasked = w.harness === undefined || w.harness === null ? null : w.server.asks(id, w.harness.answer);
+    children.set(id, { turn: null, running: o.running, cut: false, base: booked, total: booked, off: () => { off(); unasked?.(); } });
   };
   const observe = (n: Notice): void => {
     const said = activityOf(n);

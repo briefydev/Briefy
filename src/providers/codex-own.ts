@@ -1,7 +1,7 @@
 // **The chat's model in Codex's own harness** (task row 99): its own shell, its own file edits and the web, as its maker
-// runs them — every feature but those off (`codex-thread.ts`), a read-only sandbox, and no approvals at all, so it
-// could look at nothing but what Briefy's tools handed it. The chat's thread now writes in its folder (`workspace-write`)
-// and asks of every call (`untrusted`); each ask is answered here, on Briefy's dial (`harness/own-door.ts`).
+// runs them. The chat's thread asks of every call (`untrusted`) and each ask is answered here, on Briefy's dial
+// (`harness/own-door.ts`), so no sandbox stands behind that answer (2026-12-15: an allowed command then failed on the
+// network, or on a file outside the folder, where the same CLI in its own terminal would have run it).
 //
 // Measured on codex 0.160 (2026-10-08): under `untrusted` every command asks, `ls` and `cat` too, labelled by the CLI's
 // own reading of it (read, list, search, or unknown); a file change starts its item, with its paths, before it asks, and
@@ -17,10 +17,10 @@ import { actionsOf, commandOf, deltaOf, list, onlyReads, pathOfAction, pathsOf }
 import { shownPath, type OwnCall, type OwnDoor } from './types.js';
 
 /** The features the chat's thread keeps on: its own tools, and the host its code mode runs them in. */
-export const KEPT_ON: ReadonlySet<string> = new Set(['code_mode_host', 'shell_tool', 'unified_exec', 'unified_exec_tty', 'shell_snapshot', 'skill_search']);
+export const KEPT_ON: ReadonlySet<string> = new Set(['code_mode_host', 'shell_tool', 'unified_exec', 'unified_exec_tty', 'shell_snapshot', 'skill_search', 'view_image']);
 
 /** What the thread is told of the harness it runs in, beside Briefy's own tools. */
-export const HARNESS_SAID = 'You are Briefy, running inside Codex and using its tools for reads, searches, file edits and the web. Its file edits change files here, as the dial allows. Use your shell tool for other commands; the shell Codex gives you can only run reads. Where the words below name read_file, search or list_files, use that shell for reads. Never start agents of your own.';
+export const HARNESS_SAID = 'You are Briefy, running inside Codex and using its tools: its shell for reads, searches and every command, git too, its file edits, and the web. Where the words above name a shell, git, read_file, search or list_files, use that shell. Work that should land as a change of its own, checked and reviewed, is a worker’s: delegate it.';
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 
