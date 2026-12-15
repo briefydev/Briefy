@@ -113,6 +113,8 @@ export const createOwnDoor = (o: OwnDoorOptions): OwnDoor => {
       return call.kind === 'edit' ? edited(call, ctx) : dialled(ownTool(call, ctx.cwd), ctx);
     },
     forbid: (tool, input, call) => {
+      // Briefy's own tools meet the rules where every route's calls of them arrive (`dispatch.ts`).
+      if (tool.startsWith('mcp__briefy__')) return null;
       const ctx = o.context();
       return (call === undefined ? null : ownRefusal(call, { remote: ctx.turnDoor === 'remote' })) ?? neverRules(ctx.store)(tool, input);
     },

@@ -174,11 +174,11 @@ const prPush = (args: readonly string[]): string | null => {
   return plain && branch !== undefined && ownBranch(branch) ? branch : null;
 };
 
-type Ruled = { readonly store: Parameters<typeof mayBriefy>[0]['store']; readonly ask: (text: string, options: readonly string[]) => Promise<string> };
+type Ruled = Pick<Parameters<typeof mayBriefy>[0], 'store' | 'call'> & { readonly ask: (text: string, options: readonly string[]) => Promise<string> };
 /** **The person's rules, read for an act their line asked for** (`judge.ts mayBriefy`, as a task's push reads them): a
  *  rule that refuses it refuses it, one that says ask first is asked here, on this turn. Null where it may go on. */
 const ruled = async (o: Ruled, verb: 'push' | 'pr', what: string): Promise<string | null> => {
-  const may = await mayBriefy({ store: o.store }, verb, what);
+  const may = await mayBriefy({ store: o.store, call: o.call }, verb, what);
   if (may.ok) return null;
   const asks = /^your rule says to ask first: (.*) — and there is no client attached/su.exec(may.error);
   if (asks === null) return may.error;
@@ -275,7 +275,7 @@ const ranSaid = async (repo: string, args: readonly string[], more?: () => Promi
 /** A push the line asked a PR for, uncarded on its word: the person's rules first, as a task's push reads them
  *  (`pr-open.ts mayPublish`), then the push, then the PR or why there is none. */
 const pushedForPr = async (ctx: ToolContext, args: readonly string[], o: { readonly branch: string; readonly gh: Gh }): Promise<string> => {
-  const rules: Ruled = { store: ctx.store, ask: (t, options) => ctx.ask(t, options) };
+  const rules: Ruled = { store: ctx.store, call: ctx.callId, ask: (t, options) => ctx.ask(t, options) };
   const refused = await ruled(rules, 'push', `${o.branch} to origin`);
   return refused ?? ranSaid(ctx.repo, args, () => prAfter({ ...rules, repo: ctx.repo, branch: o.branch, gh: o.gh }));
 };

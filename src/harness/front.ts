@@ -26,7 +26,6 @@ import type { FleetStatus } from './limits.js';
 import { createFrontTools, type FrontTools } from './front-tools.js';
 import { delegated, type Said } from './delegated.js'; import { createBoxStops, growingDoor, grownFirst } from './front-grow.js';
 import { askingPermits, createDispatcher } from './dispatch.js';
-import { digging } from './front-dig.js';
 import { command, phoneRefusal, type Answer } from './front-commands.js';
 import { createShellTurns } from './shell.js';
 import { SHUT_UNDER, type TurnResult } from './turn.js';
@@ -194,7 +193,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   };
   /** A slash command on this turn: a phone's runs only what a phone may (`phoneRefusal`). */
   const commandOn = (via: FrontOptions, line: string, door: Door = turnDoor, { ownerResume = true, from }: { readonly ownerResume?: boolean; readonly from?: string | undefined } = {}): Promise<Answer> | Answer => { const scoped: FrontOptions = { ...via, tasks: { ...via.tasks, resume: (id, settled, by) => via.tasks.resume(id, settled, by, ownerResume ? true : undefined), ...onlyYou({ person: ownerResume && door === 'here' && from === undefined }, via.tasks) } }; return door === 'remote' ? (phoneRefusal(line, via.tasks.profile()) ?? command(scoped, front, line)) : command(scoped, front, line); };
-  const permits = digging(askingPermits), dispatcher = createDispatcher({ registry: o.registry, bus: o.bus, permits, context, ready: grownFirst(o.growth, () => toolStop?.signal) }), dispatch = showing(managedDoor(dispatcher, () => session.accounting === true, () => turnParent), () => session.provider);
+  const permits = askingPermits, dispatcher = createDispatcher({ registry: o.registry, bus: o.bus, permits, context, ready: grownFirst(o.growth, () => toolStop?.signal) }), dispatch = showing(managedDoor(dispatcher, () => session.accounting === true, () => turnParent), () => session.provider);
   const frontTools = createFrontTools({ tools: managed(o.registry), dispatch, folder: o.cwd, turn: () => toolStop === null || toolStop.signal.aborted ? null : { id: turnId, ...(toolOwner === undefined ? {} : { owner: toolOwner }) } });
   // Read every time it is asked, never once at boot: the candidates fold in what each sign-in said it offers,
   // and that lands behind the boot (`discovery.ts`) — a list taken here would be the dated one for the daemon's

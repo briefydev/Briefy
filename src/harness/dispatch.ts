@@ -6,6 +6,7 @@ import { err, type Result } from '../core/result.js';
 import type { Registry } from '../tools/registry.js';
 import { calledAs, shownOn, type Permission, type Tool, type ToolContext } from '../tools/types.js';
 import { nobodyAskedFor } from './never.js';
+import { refusedCall, releaseHolds } from './judge.js';
 import { KILLED_BY_YOU } from '../core/words.js';
 import { startupFailed } from './silence.js';
 import { inForce } from './shadow.js';
@@ -152,6 +153,7 @@ export const forCall = (turn: ToolContext, callId: string): ToolContext => {
   const progress = (text: string): void => { turn.bus.emit({ type: 'tool.progress', turnId: turn.turnId, callId, text }); };
   return {
     ...turn,
+    callId,
     ask: (text, options, extra) => turn.ask(text, options, { ...extra, callId }),
     // A card the filing raises — the git card, before any task exists — names this call too (2026-10-14: the delegate's
     // row said `running 10s` under the git card it was waiting on); and a long copy of the files it names says how far
@@ -173,6 +175,9 @@ export const createDispatcher = (opts: DispatchOptions): Dispatcher => {
   const stopped = (ctx: ToolContext): boolean => ctx.signal?.aborted === true;
   const run = async (tool: Tool, name: string, input: unknown, ctx: ToolContext): Promise<Result<unknown, string>> => {
     if (stopped(ctx)) return err(CANCELLED);
+    // The person's "never" rules, on every route: a CLI's own hook leaves Briefy's tools to this one reading.
+    const rule = refusedCall(ctx.store, name, input, ctx.callId ?? '');
+    if (rule !== null) return err(rule);
     const decision = await opts.permits(tool, input, ctx);
     if (stopped(ctx)) return err(CANCELLED);
     return decision === 'allow' ? opts.registry.call(name, input, ctx) : err(decision.refused);
@@ -192,7 +197,7 @@ export const createDispatcher = (opts: DispatchOptions): Dispatcher => {
       opts.bus.emit({ type: 'tool.called', turnId: ctx.turnId, callId, name, input });
       const started = performance.now();
       const key = `${ctx.turnId}\n${name}\n${JSON.stringify(input)}`;
-      const once = inflight.get(key) ?? run(tool, name, input, ctx).finally(() => inflight.delete(key));
+      const once = inflight.get(key) ?? run(tool, name, input, ctx).finally(() => { inflight.delete(key); releaseHolds(ctx.store, callId); });
       inflight.set(key, once);
       const result = await once;
       opts.bus.emit({ type: 'tool.result', turnId: ctx.turnId, callId, name, output: result.ok ? result.value : { error: result.error }, ms: performance.now() - started });

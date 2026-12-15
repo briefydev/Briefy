@@ -248,6 +248,19 @@ describe('a turn with pictures, and a turn stopped (2026-09-24)', () => {
     expect(sent).toHaveLength(1);
   });
 
+  // 2026-12-15: half an answer, stopped with Esc, was kept as a whole one, and the next line read it as said.
+  it('ends a turn stopped mid-answer as stopped, not as a finished answer', async () => {
+    const stop = new AbortController();
+    const half: Provider = { ...toolless(''), toolMode: 'dispatch', async *stream(): AsyncGenerator<StreamEvent> {
+      yield { type: 'delta', text: 'The three causes are: first' };
+      await Promise.resolve();
+      stop.abort();
+    } };
+    const { error, said } = await erred(half, { signal: stop.signal });
+    expect(error).toMatch(new RegExp(`^${STOPPED}, `, 'u'));
+    expect(said).toMatchObject({ type: 'turn.error' });
+  });
+
   // The plan's wave 6: the vendor's failure reaches the chat with its maker's what, why and next beside its words.
   it('says a vendor’s failure on the bus as its maker said it, its words as they came', async () => {
     const { error, said } = await erred(toolless('', { fail: 'session: The operation was aborted.', fault: CUT }));

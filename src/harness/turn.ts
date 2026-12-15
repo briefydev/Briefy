@@ -348,8 +348,9 @@ const another = (t: TurnOptions, r: Round, messages: readonly ChatMessage[]): Ch
   return r.text.trim() === '' && t.kind === 'chat' && !messages.slice(t.history.length).includes(NO_WORDS) ? [...messages, NO_WORDS] : null;
 };
 
-/** Why the turn ends at this round, or null. A key's stream stopped before its first word just ends, with no error of its own. */
-const brokeOff = (t: TurnOptions, r: Round): string | null => r.error ?? (t.signal?.aborted === true && r.calls.length === 0 && r.text.trim() === '' ? STOPPED : null);
+/** Why the turn ends at this round, or null. A key's stream that is stopped just ends, with no error and no finish of its
+ *  own: half an answer was then kept as a whole one. */
+const brokeOff = (t: TurnOptions, r: Round): string | null => r.error ?? (t.signal?.aborted === true && r.calls.length === 0 && (r.finish === 'unknown' || r.text.trim() === '') ? STOPPED : null);
 const turnOf = async (t: TurnOptions, ran: readonly string[], open: () => readonly string[], checked: () => Receipt): Promise<Result<TurnResult, string>> => {
   const started = performance.now();
   let ttftMs: number | null = null;

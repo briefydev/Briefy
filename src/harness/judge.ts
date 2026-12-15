@@ -199,7 +199,7 @@ export type OwnVerb = 'merge' | 'pr' | 'push' | 'deploy' | 'attach';
 /** What briefy needs to put one of its own acts in front of the table. The asker is optional and its absence
  *  is **not** a way past a rule: with no client to raise the card on, an `ask` refuses. `unattended`: briefy took
  *  this act up on its own — full-auto's disposition, the PR watch — and nobody typed it. */
-export type OwnDeps = { readonly store: Store; readonly asker?: Asker; readonly unattended?: true };
+export type OwnDeps = { readonly store: Store; readonly asker?: Asker; readonly unattended?: true; /** The chat's call this act is made in: an override spent at its door lets it through here too (`refusedCall`). */ readonly call?: string | undefined };
 
 /** These deps, marked `unattended` where the act is `auto` — taken up on full-auto, nobody typing it. */
 export const unattendedIf = <D extends OwnDeps>(deps: D, by: { readonly auto?: boolean }): D => (by.auto === true ? { ...deps, unattended: true } : deps);
@@ -299,7 +299,7 @@ export const spendOverride = (store: Store, ruling: Ruling, act?: Act, task?: st
     store.fired(ruling.id, Date.now());
     return ruling;
   }
-  if (by !== undefined && act !== undefined) hold(store, ruling.id, by, act);
+  if (by !== undefined) hold(store, ruling.id, by, act);
   return ALLOW;
 };
 const ownPolicy = (deps: OwnDeps, verb: OwnVerb, what: string): Result<{ readonly basis: string; readonly ruling: Ruling }, string> => {
@@ -349,7 +349,7 @@ export const refusedOwn = (deps: OwnDeps, verb: OwnVerb, what: string): string |
 export const mayBriefy = async (deps: OwnDeps, verb: OwnVerb, what: string): Promise<Result<void, string>> => {
   const policy = ownPolicy(deps, verb, what);
   if (!policy.ok) return policy;
-  const ruling = spendOverride(deps.store, policy.value.ruling);
+  const ruling = spendOverride(deps.store, policy.value.ruling, undefined, deps.call);
   if (ruling.kind === 'allow') return ok(undefined);
   if (ruling.kind === 'deny') return err(`your rule refuses this: ${ruling.rule} — /why explains it, /override lets one through`);
   // No client is not a loophole: a rule that says ask, with nobody to ask, is a rule that stops the act.
@@ -368,6 +368,20 @@ export const judgeOf =
     if (!rules.ok) return ALLOW;
     return spendOverride(store, ruleRuling(rules.value, act, facts), act, task);
   };
+
+/** **The rules on a call of Briefy's own tools, at the one door every route's calls pass** (`dispatch.ts`): the rule that
+ *  refuses it, or null. An override it spends holds for that whole call, so an act that reads the rules again where it
+ *  pushes (`mayBriefy`) is not refused behind the door. `act` reads them there alone, in the words of what it does. */
+export const refusedCall = (store: Store, tool: string, input: unknown, call: string): string | null => {
+  const rules = store.byKind('rule');
+  if (!rules.ok || tool === 'act') return null;
+  const act = tool === 'shell' ? { tool: 'Bash', input } : ownGitRun(tool, input);
+  const ruling = ruleRuling(rules.value, act);
+  // A rule that asks is asked where the act is made.
+  if (ruling.kind !== 'deny') return null;
+  const left = looksOnly(act) ? spendOverride(store, ruling, act) : spendOverride(store, ruling, undefined, call);
+  return left.kind === 'deny' ? `your rule refuses this: ${left.rule} — /override m${String(left.id)} <why> lets one through` : null;
+};
 
 /** What the rules say of an act, asked only: nothing spent, nothing counted — for a caller deciding whether to try. */
 export const rulesSay = (store: Store, act: Act): Ruling => {

@@ -233,6 +233,8 @@ export type ToolContext = {
   /** **A long call's own step, said under its row as it goes** (task row 100): what a browser goal is doing now. Set by
    *  the dispatcher for the call in hand; absent outside one. */
   readonly progress?: (text: string) => void;
+  /** The call this is (`dispatch.ts forCall`): a rule's override it spent at the door holds to its end. */
+  readonly callId?: string;
   /** The turn's own stop (the front's): Esc, the next line, or the turn over. A tool that waits — the browser on an
    *  extension being loaded — stops waiting on it. Absent where there is no turn to stop. */
   readonly signal?: AbortSignal;
