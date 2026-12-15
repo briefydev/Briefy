@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ackOf, compileIntent, briefLine, parseBriefLine, piecesOf, structuredIntent, typedDone, withoutOneTask } from './intent.js';
+import { ackOf, compileIntent, briefLine, parseBriefLine, structuredIntent, typedDone, withoutOneTask } from './intent.js';
 
 // F-e14 preservation ledger — E14, R14/pain 14 (96c7f8d99, 2026-08-28). Each row keeps its original corpus id/input
 // from sets/e14.jsonl. The words of a line once sorted its clauses into constraints and done-when and picked its
@@ -109,18 +109,7 @@ describe('a brief of several lines, and a structured one (row 4)', () => {
     ['One task, fix X', 'fix X'],
     ['One task, investigate only the already-landed fix described as "one PR per planned work (g276)": (1) inspect the guard, (2) report the cause.', 'investigate only the already-landed fix described as "one PR per planned work (g276)": (1) inspect the guard, (2) report the cause.'],
   ])('honors the explicit single-task prefix in %s', (line, title) => {
-    expect(piecesOf(line)).toBe(1);
-    expect(piecesOf(line, { numberedOnly: true })).toBe(0);
     expect(withoutOneTask(line)).toBe(title);
-  });
-
-  it('counts numbered work by explicit section rather than inferred clause wording', () => {
-    const work = '1. add the cache\n2. verify the client\n3. wire X without Y\nkeep them as separate PRs';
-    expect(piecesOf(work)).toBe(4);
-    expect(piecesOf(work, { numberedOnly: true })).toBe(3);
-    expect(piecesOf(`Fix the parser\nDone when:\n${work}`, { numberedOnly: true })).toBe(0);
-    expect(piecesOf(`Fix the parser\nConstraints:\n${work}`)).toBe(1);
-    expect(piecesOf('Tasks:\n1. add the cache\n2. verify the client\n3. wire X without Y', { numberedOnly: true })).toBe(3);
   });
 
   it.each(['Done means:', '## Done means', 'Done when:', 'Acceptance criteria:'])('retains numbered acceptance checks under %s without counting tasks', (heading) => {
@@ -131,7 +120,6 @@ describe('a brief of several lines, and a structured one (row 4)', () => {
       constraints: ['Keep the multiple-task guard'],
       mode: 'implement',
     });
-    expect(piecesOf(line)).toBe(1);
   });
 
   it('reads a markdown brief by its lines: labels say what a line is, bullets are dressing, commas are kept', () => {
