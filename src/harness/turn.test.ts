@@ -240,6 +240,14 @@ describe('a turn with pictures, and a turn stopped (2026-09-24)', () => {
     expect(said).not.toHaveProperty('fault');
   });
 
+  // Both vendors' own SDKs end a stream you stop with no error at all.
+  it('says "stopped" where a key’s stream just ends at the stop, and asks it for no more words', async () => {
+    const sent: ChatRequest[] = [], signal = AbortSignal.abort();
+    const { error } = await erred({ ...toolless('', { sent }), toolMode: 'dispatch' }, { signal });
+    expect(error).toMatch(new RegExp(`^${STOPPED}, `, 'u'));
+    expect(sent).toHaveLength(1);
+  });
+
   // The plan's wave 6: the vendor's failure reaches the chat with its maker's what, why and next beside its words.
   it('says a vendor’s failure on the bus as its maker said it, its words as they came', async () => {
     const { error, said } = await erred(toolless('', { fail: 'session: The operation was aborted.', fault: CUT }));
