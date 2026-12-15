@@ -153,6 +153,13 @@ describe('the jail', () => {
     expect(!existsSync(sock) || hidden.includes(real(sock))).toBe(true);
   });
 
+  // 2026-12-13: a screenshot pasted or dropped is kept in Briefy's home, which no worker could open.
+  it('lets a worker read what the person dropped, write none of it, and read nothing else of Briefy’s home', () => {
+    const picture = join(paths.home, 'drops', 'screen.png'), { rules } = jailFor(spec());
+    expect([rules.reads(picture), rules.writes(picture), rules.reads(join(paths.home, 'briefy.sqlite'))]).toEqual([true, false, false]);
+    expect([keptFromWorkers(picture), keptFromWorkers(join(paths.home, 'keys.json'))]).toEqual([false, true]);
+  });
+
   it('limits worker sockets to private scratch and keeps the filmed-terminal grant', () => {
     expect(seatbeltProfile(spec({ net: 'loopback' }))).not.toContain('(local unix-socket');
     const film = seatbeltProfile(spec({ net: 'loopback', sockets: ['/film/home'] }));
@@ -483,7 +490,7 @@ say('write-other',attempt(()=>f.writeFileSync(p.join(other,'file'),'x')));})().c
   onHost('reads the daemon’s answers to its hooks and never writes them, on both backends', async () => {
     const answers = join(paths.answers, 'room-9');
     const p = seatbeltProfile(spec({ answers }));
-    expect(p.indexOf(`(allow file-read* (subpath "${answers}"))`)).toBeGreaterThan(p.indexOf(`(deny file-read* (subpath "${real(paths.home)}"))`));
+    expect(p.indexOf(`(allow file-read* (subpath "${answers}") (subpath "${join(real(paths.home), 'drops')}"))`)).toBeGreaterThan(p.indexOf(`(deny file-read* (subpath "${real(paths.home)}"))`));
     expect(p.lastIndexOf(`(deny file-write* (subpath "${answers}"))`)).toBeGreaterThan(p.lastIndexOf('(allow file-read* file-write*'));
     const rules = jailFor(spec({ answers })).rules;
     expect([rules.reads(join(answers, 'held')), rules.writes(join(answers, 'x.ans'))]).toEqual([true, false]);

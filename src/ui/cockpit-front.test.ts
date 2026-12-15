@@ -1,7 +1,7 @@
 // The Briefy tab (the owner, 2026-09-24): the strip's first chip, never closed, holding no worker. Its work area is
 // the conversation, whole; the board stands beside it where there is room. Every worker tab means what it meant.
 import { describe, expect, it } from 'vitest';
-import { BOARD_PANE, BRIEFY_TAB, closePane, closePending, diffOpen, DOCK_PANE, dockFills, emptyCockpit, focusPane, gotoTab, newTab, nextRegion, openingCockpit, panesIn, pinnedNext, resize, selectedIn, selectTab, showIn, sizedOf, split, stepTab, swapDir, tabOf, treeToKeep, zoom, type Cockpit } from './cockpit-tree.js';
+import { bindPending, BOARD_PANE, BRIEFY_TAB, closePane, closePending, diffOpen, DOCK_PANE, dockFills, emptyCockpit, focusPane, gotoTab, newTab, nextRegion, openingCockpit, panesIn, pinnedNext, resize, selectedIn, selectTab, showIn, sizedOf, split, stepTab, swapDir, tabOf, treeToKeep, zoom, type Cockpit } from './cockpit-tree.js';
 import { DOCK_DEFAULT } from './screens/cockpit-dock.js';
 import { DEFAULT_WIDTH } from './screens/layout.js';
 
@@ -69,6 +69,10 @@ describe('the Briefy tab, as state', () => {
     // A refusal with another tab open lands on it, as it always did.
     const two = newTab(newTab(openingCockpit), { pending: true });
     expect(closePending(two)).toMatchObject({ tabs: [two.tabs[0]], at: 0, front: false });
+    // Two filed together: each answer finds its own tab, in either order; with none named, all that wait go.
+    const waiting = newTab(two, { pending: true }), last = waiting.tabs[2]?.id ?? '';
+    expect(bindPending(waiting, last, '9').tabs.map((t) => t.label)).toEqual([undefined, '#…', '#9']);
+    expect([closePending(waiting, last).tabs.length, closePending(waiting).tabs.length]).toEqual([2, 1]);
   });
 
   // A press on a pane's `✕` (`pane-close.ts`, 2026-11-27): that pane goes, whichever holds the keys.

@@ -188,6 +188,7 @@ export const codexRoom = (capability: Capability): RoomDoor => ({
   ends: endsOf(sameNames([...CODEX_EVENTS])),
   // Their trust rides the command line; the hooks themselves, a file in the home, are held (task row 119).
   held: heldFile(hooksFileIn),
+  release: { file: () => onPath(CLI), update: `${CLI} update`, pkg: '@openai/codex' },
   ready: async () => {
     await openaiMasks.ready();
     // The binary the model lists came from (task row 63), so the `+` form offers only what it runs; before any refresh,

@@ -1,7 +1,7 @@
 // Raw Messages API: a cache breakpoint on the prefix, and one on the conversation's tail. Through the SDK's beta door:
 // old tool outputs are cleared by the API's context editing, which only that door takes (task row 52).
 import type Anthropic from '@anthropic-ai/sdk';
-import { capabilityOf, roomToReason } from './models.js';
+import { capabilityOf, roomToReason, windowIn } from './models.js';
 import { ownNaming, writingStep, type Writing } from './calling.js';
 import { once, streamOn, type Step } from './stream.js';
 import { observeFetch, SDK_RETRIES, withCoverage, type FetchTransport } from './fetch-observation.js';
@@ -113,9 +113,9 @@ const step = (ev: Anthropic.Beta.BetaRawMessageStreamEvent, s: State): Step<Stat
     case 'message_delta':
       return onMessageDelta(ev, s);
     case 'message_stop':
-      // One request per call: its usage is the context it held, with its answer. The API names no window. The answer
+      // One request per call: its usage is the context it held, with its answer. The answer
       // goes back as it came, its reasoning sealed in place (`ReplayBlock`).
-      return { state: s, out: { type: 'done', usage: s.usage, usageObservation: { usage: s.usage, completeness: s.usageEnded && s.usage.cacheKnown !== false ? 'complete' : 'partial', terminal: true }, ...(s.model === null ? { usageKnown: false as const } : {}), finish: s.finish, providerTtftMs: null, reading: { context: s.usage.input + s.usage.cacheRead + s.usage.cacheWrite + s.usage.output, window: null, model: s.model }, replay: s.blocks } };
+      return { state: s, out: { type: 'done', usage: s.usage, usageObservation: { usage: s.usage, completeness: s.usageEnded && s.usage.cacheKnown !== false ? 'complete' : 'partial', terminal: true }, ...(s.model === null ? { usageKnown: false as const } : {}), finish: s.finish, providerTtftMs: null, reading: { context: s.usage.input + s.usage.cacheRead + s.usage.cacheWrite + s.usage.output, window: windowIn(s.model), model: s.model }, replay: s.blocks } };
     default:
       // An event of a kind not named above says nothing and changes nothing. The SDK hands on every named event since
       // 0.136.0 ("yield server-sent events with unrecognized event names"; `core/streaming.js` fromSSEResponse, read in
@@ -210,7 +210,8 @@ async function* streamAnthropic(client: () => Promise<Client>, req: ChatRequest,
         {
           model: req.model,
           max_tokens: room(req),
-          system: [{ type: 'text', text: req.prefix, cache_control: { type: 'ephemeral' } }],
+          // The API refuses an empty text block, and a pick's one-word question has no prefix (`answers.ts`).
+          ...(req.prefix === '' ? {} : { system: [{ type: 'text' as const, text: req.prefix, cache_control: { type: 'ephemeral' as const } }] }),
           messages: toMessages(req.messages),
           tools: req.tools.map(toTool),
           ...(req.toolChoice === 'none' && req.tools.length > 0 ? { tool_choice: { type: 'none' as const } } : {}),

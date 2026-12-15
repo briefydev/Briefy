@@ -104,11 +104,14 @@ export const heldFrom = (s: Screen, e: { readonly type: string; readonly turnId:
 export const opened = (s: Screen, turnId: string, text: string): { readonly text: string; readonly after?: string } =>
   s.recorded === turnId && s.lines.some((l) => openOf(turnId)(l) && l.text.trim() !== '') ? { text: '', after: text } : { text };
 
-/** A piece of the turn's text into its reply: the one that holds for it, wherever it stands — news may have landed under
- *  it — or else its open reply standing last; null where neither is, and the piece opens a reply of its own. */
+/** News: a task's rows, a note, another turn's words. It lands while an answer is still being written, and is no part of it. */
+const NEWS: ReadonlySet<Line['kind']> = new Set(['pair', 'compiled', 'note', 'memo', 'step']);
+const newsTo = (turnId: string) => (l: Keyed): boolean => NEWS.has(l.kind) || (l.kind === 'reply' && l.turnId !== turnId);
+/** A piece of the turn's text into its reply: the one that holds for it, or else its open reply with nothing but news under
+ *  it (2026-12-15: a task's card cut a sentence in two); null where neither is, and the piece opens a reply of its own. */
 export const intoReply = (lines: readonly Keyed[], turnId: string, text: string): readonly Keyed[] | null => {
   const held = lines.findLastIndex(heldOf(turnId));
-  const at = held >= 0 ? held : lines.length - 1;
+  const at = held >= 0 ? held : lines.findLastIndex((l) => !newsTo(turnId)(l));
   const l = lines[at];
   if (l === undefined || !openOf(turnId)(l)) return null;
   return lines.map((x, i) => (i !== at ? x : l.after === undefined ? { ...l, text: l.text + text } : { ...l, after: l.after + text }));

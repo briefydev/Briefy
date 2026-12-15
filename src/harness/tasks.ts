@@ -8,7 +8,7 @@ import type { AdapterId, WorkerScreen } from '../workers/adapter.js'; import { a
 import { WARM_PREFIX, WARMING, type Leased } from '../workers/pool.js'; import { untestedOn, type Untested } from '../workers/route-versions.js'; import { BY_YOU, type TaskControls } from '../tools/types.js';
 import { emptyCheckpoint, type Checkpoint, type Report } from '../workers/report.js'; import { splitSpec } from './spec.js';
 import { createRouteRefusals, noStart, refusedLogin, workerRoute } from './login-refused.js';
-import { taskChecks, taskDiffBase } from './checks.js'; import { keptBase } from './diff-base.js';
+import { taskChecks, taskDiffBase } from './checks.js'; import { keptBase } from './diff-base.js'; import { putBack } from './set-aside.js'; import { git } from './landed.js';
 import { leasedCredit } from './credit.js'; import { advisedStart } from './start-notes.js'; import { createProving } from './route-proof.js';
 import { identify, type Identity } from './identity.js'; import { keepStart } from './goal-waits.js';
 import { watchProgress, type ProgressWatch } from './progress.js';
@@ -234,7 +234,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
     return kills.get(p.taskId) ?? null;
   };
 
-  type StartOptions = RunOptions & { readonly projection?: RequestBasis }; type Start = { readonly taskId: string; readonly line: string; readonly mode: Mode; readonly pick: Placement; readonly options: StartOptions; readonly wanted: AssignTask }; type Beginning = { readonly base: string; readonly handed: string; readonly projection?: RequestBasis | undefined; /** A CLI outside its route's tested versions (`route-versions.ts`): said on the start line, or held where nobody is asked. */ readonly untested: Untested; /** Why this worker took the task, read before the start is on its row: after that the row says only that it resumed. */ readonly why: string };
+  type StartOptions = RunOptions & { readonly projection?: RequestBasis }; type Start = { readonly taskId: string; readonly line: string; readonly mode: Mode; readonly pick: Placement; readonly options: StartOptions; readonly wanted: AssignTask }; type Beginning = { readonly base: string; readonly handed: string; readonly projection?: RequestBasis | undefined; /** A CLI outside its route's tested versions (`route-versions.ts`): said on the start line. */ readonly untested: Untested; /** Why this worker took the task, read before the start is on its row: after that the row says only that it resumed. */ readonly why: string };
   const runningPatch = (s: Start, lease: Leased, id: Identity, base: string) => ({ state: 'running', fromStates: ['queued', 'running'], workerId: lease.worker.id, adapter: lease.adapter, worktree: lease.worktree.path, branch: lease.worktree.branch, base, rulesHash: id.rulesHash, cardHash: id.cardHash, dismissedAt: 0, reopen: reopened(s.options, lease) ? JSON.stringify(s.options.reopen) : '', model: lease.model ?? '' });
   type Loop = { readonly kills: Map<string, string>; readonly refused: Refusals; touched: boolean };
 
@@ -245,7 +245,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
   };
 
   const begin = (s: Start, lease: Leased, id: Identity, { base, handed, projection, untested, why }: Beginning): Result<Progress, string> => {
-    const stopped = taskStopReason(options.store, s.taskId, s.options.stopRevision); if (stopped !== '') return err(stopped); if (untested.held !== '') return err(heldStart(o, s.taskId, untested.held)); const watch = taskWatch(o, s.taskId); if (!watch.ok) return err(heldStart(o, s.taskId, allowanceUnavailable(watch.error))); const saved = projectionAfterMetadata(o.store, s.taskId, { source: projection, update: () => { const stopped = taskStopReason(o.store, s.taskId, s.options.stopRevision); if (stopped !== '') throw new Error(stopped); const written = o.store.updateTask(s.taskId, runningPatch(s, lease, id, base)); if (!written.ok) throw written.error; } }); if (!rowSaved(o.bus, s.taskId, saved)) return err(saved.error.message); const prepared = saved.value.current; void sayLanding(o, s.taskId, { path: lease.worktree.path, branch: lease.worktree.branch });
+    const stopped = taskStopReason(options.store, s.taskId, s.options.stopRevision); if (stopped !== '') return err(stopped); if (untested.held !== undefined) return err(heldStart(o, s.taskId, untested.held)); const watch = taskWatch(o, s.taskId); if (!watch.ok) return err(heldStart(o, s.taskId, allowanceUnavailable(watch.error))); const saved = projectionAfterMetadata(o.store, s.taskId, { source: projection, update: () => { const stopped = taskStopReason(o.store, s.taskId, s.options.stopRevision); if (stopped !== '') throw new Error(stopped); const written = o.store.updateTask(s.taskId, runningPatch(s, lease, id, base)); if (!written.ok) throw written.error; } }); if (!rowSaved(o.bus, s.taskId, saved)) return err(saved.error.message); const prepared = saved.value.current; void sayLanding(o, s.taskId, { path: lease.worktree.path, branch: lease.worktree.branch });
     const cp = s.options.checkpoint ?? null;
     // The checkpoint's handoff, and whatever a re-placement carries over (P16), in the one segment the brief has
     // for "what the worker before you left" — never a second grammar for the same thing. The carry goes first: the
@@ -354,15 +354,15 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
   const rejectedStart = (s: Start, error: string): Attempt => { const cleanup = cleanupHeld(error); if (cleanup) announce(o, s.taskId, err(error), ''); return { outcome: err(error), touched: cleanup }; };
   const admittedAttempt = async (s: Start): Promise<Attempt> => {
     starting.add(s.taskId);
-    // The spare is gone and this task pays for a boot: five seconds on one vendor's client, nine to twelve on
-    // the other, and the row said nothing at all for every one of them (P14). `poolSize` is one, so the second
-    // task of any burst is always this one.
+    // The spare is gone and this task pays for a boot: five to twelve seconds, and the row said nothing for any of them
+    // (P14). `poolSize` is one, so the second task of any burst is always this one.
     // The board alone reaches only the next client to attach, which is what the gate learnt about its own waits
     // (R29): said on the bus, this is the last step of the wait a client watches from `queued` to `started`.
     warming(s);
     const was = rowOf(s.taskId);
     const stamped = projectionAfterMetadata(o.store, s.taskId, { source: s.options.projection, update: () => identify({ store: o.store, repo: o.repo }, { taskId: s.taskId, line: s.line, mode: s.mode, from: s.options.from }, was) }); if (!stamped.ok) { starting.delete(s.taskId); return { outcome: err(stamped.error.message), touched: false, refused: true }; } const { value: id, basis: projection } = stamped.value;
-    const fresh = freshBranch(was);
+    // An empty branch leaves the list when its task stops (`setAsideSpent`): a resume has it back before it is checked out.
+    const fresh = freshBranch(was); await putBack(git, o.repo, { ...was, id: s.taskId });
     const acquired = await withQuota(s.taskId, s.pick.adapter, async () => leaseFor(s, id, { fresh, ...(await leasedCredit(o, s.taskId)) }), (r) => r.ok ? null : r.error);
     starting.delete(s.taskId);
     // Stopped while its worker was still booting: parked without a leg, never run and then stopped twice (R20 review, M4).

@@ -61,7 +61,7 @@ const publishOrMerge = (d: PrDeps & { readonly gh: Gh; readonly repo: string; re
   if (off !== null || way === null) return err(`not published — ${off ?? 'how work goes to GitHub here is not answered: /github pr, merge or local'}`);
   if (way === 'local') return merge(id, by);
   d.lift(id);
-  const opened = await prTask({ store: d.store, bus: d.bus, unattended: true, gh: d.gh }, cwd, id, { video: 'auto' });
+  const opened = await prTask({ store: d.store, bus: d.bus, unattended: true, gh: d.gh }, cwd, id, { video: 'none' });
   return opened.ok ? opened : err(`not published — ${opened.error}`);
 };
 

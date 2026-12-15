@@ -108,11 +108,13 @@ export const viewActions = (d: ViewDeps): ApplyInput['view'] => {
       copyText(text, { write: d.write, platform: process.platform });
       s.patch({ selection: null });
     },
-    unqueue: (drop) => {
+    unqueue: () => {
       const last = s.state().extra.queue.at(-1);
       if (last === undefined) return;
       s.setExtra((x) => ({ ...x, queue: x.queue.slice(0, -1) }));
-      if (!drop) d.update((e) => reduceEditor(e, { type: 'set', text: last }));
+      // The answer in flight may hold it for its next round (`lines.ts queue`): taken back there too.
+      void d.client.call('turn.unsteer', { input: last });
+      d.update((e) => reduceEditor(e, { type: 'set', text: last }));
     },
     editPlan: () => {
       void openPlan({ client: d.client, say: d.say, io: d.io, env: process.env, ...(d.there === undefined ? {} : { there: d.there }) });

@@ -92,7 +92,9 @@ export const WORK_PROVES = 3;
 export const workedOn = (o: { readonly route: string; readonly version: string; readonly at: number }, file: string = provenFile()): Promise<boolean> =>
   changing(file, async () => {
     const kept = await read(file), key = keyOf(o.route, o.version);
-    if (kept.proven[key] !== undefined) return false;
+    // A control seen broken is not proved whole by work nobody watched it do: it stands until its own check holds.
+    const broken = kept.failed[key];
+    if (kept.proven[key] !== undefined || (broken !== undefined && broken.forMs === undefined)) return false;
     const count = (kept.worked[key] ?? 0) + 1;
     if (count < WORK_PROVES) {
       await write(file, { ...kept, worked: { ...kept.worked, [key]: count } });

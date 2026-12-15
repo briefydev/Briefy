@@ -13,7 +13,7 @@ import type { EventBus, Stamped } from '../core/events.js';
 import { attempt, err, tryCatch, type Result } from '../core/result.js';
 import { ADAPTER_IDS, collide, identityOf, splitIdentity } from '../workers/adapter.js';
 import { taskIn, taskRows, type Store, type TaskRow } from '../memory/store.js';
-import { vouchingFor } from './checks.js'; import { noChecks } from './no-checks.js';
+import { vouchingFor } from './checks.js';
 import { goalDisposition } from './dispose-goal.js';
 import { watchStuck } from './stuck.js';
 import type { StartTask } from '../tools/types.js';
@@ -58,7 +58,7 @@ export type DispositionInput = {
    *  (`soleModels`). Absent, none: every review by a writer's model holds, the old way. */
   readonly soleModel?: readonly string[];
   /** How many checks the repo's contract declares right now: zero is a note on the take, never a hold (owner, 2026-12-05). */
-  readonly declaredChecks: number; /** What the take notes of its checks: none declared (`no-checks.ts`), or none ran; absent, the plain sentence where none are declared. */ readonly note?: string;
+  readonly declaredChecks: number; /** What the take notes of its checks: none of its declared ones ran; absent, the plain sentence where none are declared. */ readonly note?: string;
   readonly goalId: string | null; /** Briefy's one retry of the must-fix is over (`merge-wait.ts retryOver`): on full-auto a note on the take. */ readonly over?: boolean;
   /** Legacy publishing capability hint, retained for callers. A goal's members always wait for the goal. */
   readonly perTask?: boolean;
@@ -75,11 +75,12 @@ const sameModelOf = (i: DispositionInput): { readonly shared: boolean; readonly 
   return { shared: shared.length > 0, who: i.reviewedBy === '' || i.wroteIt.length === 0 ? 'cannot tell which model wrote this or which reviewed it' : held ? `reviewed by ${i.reviewedBy}, which also wrote part of this — not independent` : '' };
 };
 
-/** The whole policy, pure: every branch returns the sentence the row will carry. */
+/** The whole policy, pure: every branch returns the sentence the row will carry; a goal's part holds nothing up, and says none. */
+const partOf = (goal: string): string => `part of goal ${goal}, which merges as one`;
 export const disposeOf = (i: DispositionInput): Verdict => {
   if (i.blocking > 0 && !(i.profile === 'full-auto' && i.over === true)) return { take: false, why: `review found ${mustFixLine(i.blocking)} — they wait for you` };
   if (i.profile !== 'full-auto') return { take: false, why: `profile ${i.profile} — ready to take, /merge lands it` };
-  if (i.goalId !== null) return { take: false, why: `part of goal ${i.goalId}, which merges as one` };
+  if (i.goalId !== null) return { take: false, why: partOf(i.goalId) };
   if (i.state !== 'done') return { take: false, why: `the task is ${i.state}, and only verified work merges` };
   return placed(i);
 };
@@ -90,7 +91,7 @@ export const disposeOf = (i: DispositionInput): Verdict => {
 const placed = (i: DispositionInput): Verdict => {
   const same = sameModelOf(i), how = same.shared ? 'reviewed in a fresh session of the only model set up' : 'independently reviewed';
   const { who } = same, [said, left] = i.blocking === 0 ? ['no blockers', ''] : ['must-fix noted', `${mustFixLine(i.blocking)} stand unfixed`];
-  const notes = [who, i.note ?? (i.declaredChecks === 0 ? noChecks(null) : ''), left].filter((n) => n !== '');
+  const notes = [who, i.note ?? '', left].filter((n) => n !== '');
   return { take: true, why: `verified · ${who === '' ? how : 'reviewed'} · ${said} · ${i.declaredChecks === 0 ? 'no checks declared' : 'checks declared'}${notes.map((n) => ` · note: ${n}`).join('')}`, ...(notes.length === 0 ? {} : { note: notes.join(' · ') }), ...(left === '' ? {} : { standing: left }) };
 };
 
@@ -115,7 +116,7 @@ const gateHold = (store: Store, taskId: string, o: { readonly queued: boolean })
   const onBase = onBaseOf(store, taskId), gate = verdictGate(verdict, onBase), work = heldWorkId(store, taskId);
   // A run that ran nothing is no red, nor one whose every red was red on the base first: a note on the take (`verdictOn`), never a hold (owner, 2026-12-05).
   if (gate === null || saysUngated(gate) || onBase !== undefined) return null;
-  return `nothing mechanical vouches for this diff: ${gate}, and the judge took it anyway — yours to /merge ${work} or /drop ${work}`;
+  return `${gate}, and the judge took it anyway — yours to /merge ${work} or /drop ${work}`;
 };
 const heldOn = (v: Verdict, hold: string | null): Verdict => (v.take && hold !== null ? { take: false, why: hold } : v);
 /** A review that did not read the change: a note on the take, never a hold. */
@@ -277,7 +278,7 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
     o.bus.emit({ type: 'task.alert', taskId, kind, detail: said });
   };
   const held = (taskId: string, why: string): void => { say(taskId, `not taken — ${why}`); };
-  const heldOnce = (taskId: string, why: string): void => { if (taskIn(o.store, taskId)?.lastAction !== `not taken — ${why}`) held(taskId, why); };
+  const heldOnce = (taskId: string, why: string): void => { const row = taskIn(o.store, taskId); if (row?.lastAction !== `not taken — ${why}` && why !== partOf(row?.goalId ?? '')) held(taskId, why); };
   /** The closing word, said once, at the moment nothing more will happen to this task (row 5) — not again at a restart. */
   const stands = (of: TaskRow, fix: TaskRow | null, unread: Unread | null = null): void => {
     const line = standsAt(of, fix, blockingIn(findingsOf(o.store, of.id)).length, unread);
@@ -314,7 +315,7 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
       wroteIt,
       reviewedBy: reviewerIdentity(o.store, e.reviewTaskId, e.adapter),
       soleModel: soleModels(wroteIt, o.reviewerFor),
-      declaredChecks: vouching, ...notesOf([vouching === 0 ? noChecks(row.landsOn) : ran === null ? '' : saysUngated(ran) ? `${ran} on it` : ran, unread ?? '']),
+      declaredChecks: vouching, ...notesOf([vouching === 0 || ran === null ? '' : saysUngated(ran) ? `${ran} on it` : ran, unread ?? '']),
     };
     if (row.goalId !== null) wouldTake.set(row.id, heldOn(disposeOf({ ...input, goalId: null }), hold));
     await prepareGoal(row);
@@ -340,12 +341,10 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
     if (!merged.ok) void clean.held(id, merged.error, () => { if (isGoalId(id)) goals.again(id); else void taken(id, by?.note); });
     return merged;
   };
-  /** What a verdict that takes nothing leaves said — past its retry a must-fix is a note, so the hold it names is said. It
-   *  tried nothing, so words the row carries already are not said again (430 stored repeats, 2026-12-08). */
+  /** What a verdict that takes nothing leaves said, once: past its retry a must-fix is a note, so the hold it names is said. */
   const notTaken = (row: TaskRow, verdict: Verdict, e: Reviewed): void => {
     if (surprising(o.profile(), verdict.over === true ? 0 : blockingOf(e))) heldOnce(e.taskId, verdict.why);
-    // Shadow's hold goes on the row alone — `shadow-held`, which the live row takes and the chat never says: the done line
-    // already offered `/merge N` (`shadow.ts heldInShadow`).
+    // Shadow's hold goes on the row alone (`shadow-held`): the done line already offered `/merge N` (`shadow.ts heldInShadow`).
     else if (o.shadowed?.() === true && row.goalId === null && blockingOf(e) === 0) say(e.taskId, `not taken — ${heldInShadow(e.taskId)}`, 'shadow-held');
     else if (o.profile() === 'full-auto' && roundOver((id) => taskIn(o.store, id), e)) standReviewed(row);
   };
@@ -436,7 +435,7 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
    *  nobody asked): never where a declared check is red, a must-fix stands, shadow holds it, or there is no change to land. */
   const unreadTaken = async (row: TaskRow, why: Unread): Promise<void> => {
     const hold = staysUnread(row, why) ? '' : gateHold(o.store, row.id, { queued: await queueTakes(row.id) });
-    if (hold === null) await taken(row.id, `${whyUnread(row, why)}${(await vouchingFor(o.cwd, row.branch)) === 0 ? ` · ${noChecks(row.landsOn)}` : ''}`); else stands(row, null, why);
+    if (hold === null) await taken(row.id, whyUnread(row, why)); else stands(row, null, why);
   };
   const staysUnread = (row: TaskRow, why: Unread): boolean => why === 'unchanged' || row.state !== 'done' || o.shadowed?.() === true || blockingIn(findingsOf(o.store, row.id)).length > 0;
   /** Work the queue sent back with its red lines goes back to work on them: a task resumed with them, a goal given one

@@ -6,12 +6,8 @@
 // merges; branch protection stops at "waiting on approval"; the owner's "never push" keeps it all local.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { caseGroup, droveOn, OK_COLUMN, rowOf, runEval, write, type Checks, type Saw } from '../kit.js';
+import { caseGroup, droveOn, OK_COLUMN, rowOf, runEval, type Checks, type Saw } from '../kit.js';
 import { drove, git, originHead, prOf, read, SHORT_SHA, type Drove } from './stand.js';
-import { execFileSync } from 'node:child_process';
-import { attempt } from '../../core/result.js';
-import { filmed, fixFilmed, goFilmed, terminalFilmed } from './film.js';
-import { onStand } from '../browser-stand.js';
 
 
 // ── 1. red CI → fixed → the check learnt ────────────────────────────────────────────────────────────────────
@@ -107,19 +103,12 @@ const nothingToSee = (d: Drove): Saw => {
   };
 };
 
-/** e149-10 needs Go on this machine: said aloud when it is not run, never passed quietly. */
-const goCase = (): readonly (readonly [string, () => Promise<Checks & { readonly ok: boolean }>])[] => {
-  if (attempt(() => execFileSync('go', ['version'], { stdio: 'ignore' })).ok) return [['e149-10 a Go program is built and filmed', goFilmed]];
-  write('  e149-10 not run: no go on this machine');
-  return [];
-};
-
 await runEval<Checks>({
   id: 'e149',
   casesPath: 'src/evals/sets/e149.jsonl',
-  defaultLimit: 10,
+  defaultLimit: 6,
   columns: [OK_COLUMN, { key: 'checks', label: 'checks held', align: 'right' }],
-  footer: 'gate: full-auto publishes to GitHub; red CI and a comment are fixed, pushed, answered and learnt from; green on the pushed head merges; protection waits, once; "never push" stays local; a change the app runs gets a real before/after video, planned once, each side named over its player and kept through a second publish; a fix to the page gets its own, posted under Briefy’s mark; a program’s change is filmed at a jailed terminal, a Go one built first; and a change with nothing to see gets none',
+  footer: 'gate: full-auto publishes to GitHub; red CI and a comment are fixed, pushed, answered and learnt from; green on the pushed head merges; protection waits, once; "never push" stays local',
   run: async () => [
     await caseGroup('e149', 'pr-road', [
       ['e149-01 red CI is fixed and its check learnt', () => droveOn('red CI', () => drove({ lessons: ['check lint: npm run lint'] }), redCi)],
@@ -129,6 +118,5 @@ await runEval<Checks>({
       ['e149-05 never push stays local', () => droveOn('never push', () => drove({ rule: 'never push' }), neverPush)],
       ['e149-06 nothing to see, no video', () => droveOn('nothing to see', () => drove(), nothingToSee)],
     ]),
-    ...(await onStand('e149', () => Promise.resolve({ close: () => Promise.resolve() }), () => [['e149-07 the before/after reaches the PR', filmed], ['e149-08 a fix is filmed too', fixFilmed], ['e149-09 a terminal app is filmed', terminalFilmed], ...goCase()])),
   ],
 });

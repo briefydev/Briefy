@@ -10,7 +10,6 @@ import { bootHarness } from './fixture.js';
 import { bareOrigin } from './task-fixture.js';
 import { commitFiles, fixtureRepo, gitSync, headSha } from '../workers/fixture.js';
 import { batches, createPrReviews, filesIn, reviewPr, type Foreign } from './pr-review.js';
-import { keepFilmer } from './pr-video.js';
 import { answeringReviews, assertReviewRoute, reviewerHarness } from './review-fixture.js';
 import { taskIn } from '../memory/store.js';
 import { fakeDone } from './completion-fixture.js';
@@ -268,24 +267,5 @@ describe('a teammate asking Briefy to fix their PR', () => {
     expect(started[0]).toContain('Add every test below that failed');
     expect(started[0]).toContain('Run: `node proof/one.mjs`');
     reviews.stop();
-  });
-});
-
-// A review that runs the code (`pr-review.ts filmed`): the PR's app before and after it, posted on the PR.
-describe('a PR whose app can be run', () => {
-  it('is filmed after its review, and the film is posted on the PR', async () => {
-    const { gh, posted } = fakeGh();
-    const comments: string[][] = [];
-    const filming: Gh = (cwd, args) => {
-      if (args[0] === 'pr' && args[1] === 'comment') comments.push([...args]);
-      return gh(cwd, args);
-    };
-    keepFilmer('/film', { why: () => Promise.resolve(''), take: () => Promise.resolve(ok({ attach: ['--attach', 'after.mp4'], section: 'BEFORE AND AFTER', line: 'before/after posted', drop: () => Promise.resolve() })) });
-    const r = reviewerHarness({ answer: PR_ANSWER });
-    const said = await reviewPr({ gh: filming, cwd: '/r', job: r.job, repo: '/film' }, PR);
-    expect(said.ok && said.value).toBe('reviewed PR #7 — 2 findings, 1 on its lines · no must-fix could be written as a test · before/after posted');
-    expect(posted).toHaveLength(1);
-    expect(comments[0]).toEqual(expect.arrayContaining(['--attach', 'after.mp4']));
-    expect(comments[0]?.join(' ')).toContain('BEFORE AND AFTER');
   });
 });

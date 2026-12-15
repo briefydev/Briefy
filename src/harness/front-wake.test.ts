@@ -69,8 +69,8 @@ describe('what the daemon wakes the front with', () => {
     // The sixth walk, 2026-11-29: in the row's own words, and no next step after a stop you made.
     expect(wakeLine(stamped({ type: 'task.failed', taskId: '23', message: 'killed by you: stopped with /kill' }))).toBe('task #23 stopped by you with /kill');
     expect(wakeLine(stamped({ type: 'task.failed', taskId: '23', message: 'killed by you: removed from the crew\nits checkout is kept' }))).toBe('task #23 stopped by you — removed from the crew');
-    // A stop Briefy made itself is said as Briefy's, never yours (g305, 2026-12-04).
-    expect(wakeLine(stamped({ type: 'task.failed', taskId: '4871', message: 'stopped by Briefy: its early review no longer wanted' }))).toBe('task #4871 stopped by Briefy — its early review no longer wanted');
+    // A stop Briefy made itself is its own tidying, and no news (2026-12-15: it took a chat turn to say).
+    expect(wakeLine(stamped({ type: 'task.failed', taskId: '4871', message: 'stopped by Briefy: its early review no longer wanted' }))).toBeNull();
     // A goal merged says where it went, and the checkout only where Briefy made the merge there: a PR's landed nothing in it.
     expect(['abc1234', undefined].map((sha) => wakeLine(stamped({ type: 'goal.merged', goalId: 'g1', branch: 'goal/x', into: 'main', ...(sha === undefined ? {} : { sha }) })))).toEqual(['goal g1 merged into main — it landed in the checkout', 'goal g1 merged into main']);
     // A shadow hold is the row's alone: no news.

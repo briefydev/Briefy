@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_CONFIG, type Config } from '../core/config.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { UpdateShown } from '../core/update-check.js';
-import type { Updated } from './self-update.js';
+import type { Updated } from '../harness/self-update.js';
 import { updateNotice } from './update-notice.js';
 
 type Rig = { readonly notice: ReturnType<typeof updateNotice>; readonly asked: () => number; readonly cfg: () => Config; readonly installed: string[]; readonly restarts: () => number; readonly logged: string[]; readonly phases: (UpdateShown | null)[] };

@@ -16,9 +16,9 @@ describe('a daemon that stays gone', () => {
     return { at, again, five };
   };
 
-  it('is knocked for twice, started on the third miss, and once per streak', async () => {
+  it('is knocked for twice, started on the third miss, and again ten misses on where that one died as it started', async () => {
     const d = gone();
-    expect(await d.five()).toBe(1);
+    expect([await d.five(), await d.five(), await d.five()]).toEqual([1, 1, 2]);
     d.at.up = true;
     expect((await d.again()).ok).toBe(true);
   });

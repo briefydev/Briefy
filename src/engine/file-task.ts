@@ -11,6 +11,7 @@
 // filing raises — the git card, the size card — is answered inside that call, so its answer comes back in the same
 // turn. Nothing is sent again or put back into the composer: a line stopped before its work starts stays in the
 // history, where ↑ brings it back (`ui/editor.ts`).
+import { randomUUID } from 'node:crypto';
 import { bindPending, closePending, newTab } from '../ui/cockpit-tree.js';
 import type { Stamped } from '../core/events.js';
 import { hashOf } from '../core/prefix.js';
@@ -75,13 +76,14 @@ export const createFileTask = (s: Session, o: { readonly client: Client; readonl
     }
   };
   const file = (text: string): void => {
-    s.patch({ cockpit: newTab(s.state().ui.cockpit, { pending: true }), focus: 'input' });
+    const tab = `t-${randomUUID()}`;
+    s.patch({ cockpit: newTab(s.state().ui.cockpit, { pending: true, id: tab }), focus: 'input' });
     // `kind: 'task'`: the box asked for a piece of work, so a line that reads like a question — "why does the
     // limiter drop" — is still the task it was typed as. It is not a bypass — a command, a control line or a
     // memory line is read by the router and answered as itself (`harness/front.ts forcedKind`), and what comes
     // back is that answer rather than an ack, so the tab closes and the answer is said. A `/` line never gets
     // this far: `fileIt` refuses it in the box.
-    const seq = s.state().attached_seq;
+    const { folder } = s.state().attached;
     // Kept for ↑ as the composer keeps what it sends (`editor.ts submitEditor`): the box empties as it goes, and a line
     // its card's no or a stop leaves unfiled is in the history, never nowhere.
     updateDraft(s, (e) => remembered(e, text));
@@ -97,15 +99,17 @@ export const createFileTask = (s: Session, o: { readonly client: Client; readonl
       const task = r.ok && said.startsWith(FILED) ? r.value.task : null;
       // Answered after you moved to another project: its `#…` tab went with the project you left (`attach.ts`), and
       // a tab of this one is not its to close or to bind, nor its answer this project's to hear (the review, 2026-10-01).
-      if (s.state().attached_seq !== seq) return;
+      // A reconnect to the same folder is no move: its tab is closed or bound as it would have been (2026-12-13: one stayed
+      // on the screen as `#` for good).
+      if (s.state().attached.folder !== folder) return;
       if (task !== null) {
         // The tab takes the number, its pane takes the worker, and the selection follows — which opens the diff pane
         // on it by itself.
-        s.patch({ cockpit: bindPending(s.state().ui.cockpit, task), selected: task });
+        s.patch({ cockpit: bindPending(s.state().ui.cockpit, tab, task), selected: task });
         o.say(`#${task} queued`);
         return;
       }
-      s.patch({ cockpit: closePending(s.state().ui.cockpit) });
+      s.patch({ cockpit: closePending(s.state().ui.cockpit, tab) });
       o.say(said === '' ? 'the task was not filed' : said);
     });
   };

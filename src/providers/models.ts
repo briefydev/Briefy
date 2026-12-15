@@ -87,9 +87,12 @@ export const isModelId = (id: string): id is ModelId => Object.hasOwn(MODELS, id
  *  knows a model by — the task budget weighs a cache read by it — and the discovered catalog (`catalog.ts`)
  *  folds onto the dated lists by it. A window is read from the first `[` since the last `]` (row 41): every later one
  *  reads to the same `]`, and tried from each of 20k they cost the square of them. */
-const DATED = /-\d{8}$/u;
+const DATED = /-\d{4}(?:\d{4}|-\d{2}-\d{2})$/u;
 const WINDOWED = /\[(?<=(?:^|\])[^\][]*\[)[^\]]+\]$/u;
 export const bareModel = (id: string): string => id.replace(WINDOWED, '').replace(DATED, '');
+
+/** The window of the model an API served: the API names none, the price list does. */
+export const windowIn = (model: string | null): number | null => (model === null ? null : (priceOf(bareModel(model))?.context ?? null));
 
 /** `claude-sonnet-5` → `sonnet-5`: the family is the mark's job, not the name's. */
 export const shortOf = (model: string): string => model.replace(/^claude-/u, '');

@@ -78,7 +78,7 @@ describe('a room whose CLI is out of quota', () => {
     const alone = await refusing({ from: 'codex', clis: ['gemini'], answer: 'not now', signedIn: [] });
     alone.heard('3', 'codex', { kind: 'refused', words: WORDS });
     await vi.waitFor(() => {
-      expect(alone.said).toEqual(['3: Codex is out of quota — no other CLI signed in here has quota left to take it']);
+      expect(alone.said).toEqual([`3: Codex is out of quota: ${WORDS} — no other CLI signed in here has quota left to take it; + opens an agent on one of your API keys`]);
     });
     expect(alone.cards).toEqual([]);
   });

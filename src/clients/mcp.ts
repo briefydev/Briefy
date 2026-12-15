@@ -8,6 +8,7 @@
 // the agent approving its own push. The daemon is started when none is, as `briefy say` does.
 // A turn's own bridge — the owner file every bridge Briefy starts carries, or a capability handed in-process — serves
 // that chat turn's tools instead, through its turn-bound daemon door.
+import { textResult } from '../core/tool-text.js';
 import { isAbsolute } from 'node:path';
 import { readFile, realpath } from 'node:fs/promises';
 import type { Readable, Writable } from 'node:stream';
@@ -167,7 +168,7 @@ export const served = async (d: McpDeps): Promise<Served> => {
   const { tools } = listed.value;
   return {
     tools, name: 'briefy', eras: 'both', rawArguments: true,
-    ...(listed.value.mcpResults === true ? { result: mcpResult } : {}),
+    result: listed.value.mcpResults === true ? mcpResult : textResult,
     instructions: tools.length === 0 ? 'No chat tools are available in this folder.' : 'These are your own tools for this turn. Cards are the person’s to answer, on their screen.',
     dispatch: async (name, input, signal) => {
       if (!tools.some((t) => t.name === name)) return err(`no tool named ${name}`);

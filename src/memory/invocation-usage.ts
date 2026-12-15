@@ -30,7 +30,9 @@ export type InvocationStore = {
    *  stays counted (`reservedCalls`, `lostCalls`); the calls closed are returned for whoever says so. */
   readonly abandonInvocations: () => Result<readonly ReservedCall[], Error>;
   readonly observeInvocation: (id: string, observation: InvocationObservation) => Result<InvocationRecord, Error>;
-  readonly endInvocation: (id: string, outcome: { readonly outcome: InvocationOutcome }) => Result<InvocationRecord, Error>;
+  /** `most`: what a call ended here can have spent at most, read off what it sent and heard; its reservation is lowered
+   *  to it, never raised. Unset, as after a crash, it holds everything it reserved. */
+  readonly endInvocation: (id: string, outcome: { readonly outcome: InvocationOutcome; readonly most?: { readonly tokens: number; readonly usd: number | null } }) => Result<InvocationRecord, Error>;
   readonly markInvocationIncomplete: (id: string, reason: string) => Result<void, Error>;
   readonly invocation: (id: string) => Result<InvocationRecord | null, Error>;
   readonly invocationTools: (id: string, count: number) => Result<void, Error>;
@@ -121,7 +123,8 @@ export const invocationStore = (db: Db, keep: <T>(work: () => T) => Result<T, Er
   // One statement marks both kinds of problem: counted tries add to `retries` and keep any other problem already said;
   // a problem said with no count replaces what was there, as it always did.
   const issue = db.prepare("UPDATE invocations SET usage_state = 'incomplete', retries = retries + ?, issue = CASE WHEN ? > 0 AND issue <> '' THEN issue ELSE ? END WHERE id = ? AND usage_state <> 'conflict'");
-  const ended = db.prepare("UPDATE invocations SET consumer_outcome = ?, usage_state = CASE WHEN usage_state = 'pending' THEN 'incomplete' ELSE usage_state END WHERE id = ?");
+  // Its reservation is lowered where its count is not whole; one that reserved nothing stays so: MIN over a NULL is NULL.
+  const ended = db.prepare("UPDATE invocations SET consumer_outcome = ?, reserved = CASE WHEN usage_state = 'complete' THEN reserved ELSE MIN(reserved, ?) END, reserved_usd = CASE WHEN usage_state = 'complete' THEN reserved_usd ELSE MIN(reserved_usd, ?) END, usage_state = CASE WHEN usage_state = 'pending' THEN 'incomplete' ELSE usage_state END WHERE id = ?");
   const ledger = db.prepare('INSERT INTO usage (at, task_id, worker_id, path, role, input, output, cache_read, cache_write, cache_known, cost_usd, model, invocation_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
   const updateLedger = db.prepare('UPDATE usage SET input = ?, output = ?, cache_read = ?, cache_write = ?, cache_known = ?, cost_usd = ?, model = ? WHERE id = ? AND invocation_id = ?');
   const tools = db.prepare('UPDATE usage SET tool_calls = ? WHERE invocation_id = ? AND (tool_calls IS NULL OR tool_calls <= ?)');
@@ -188,7 +191,11 @@ export const invocationStore = (db: Db, keep: <T>(work: () => T) => Result<T, Er
       return ok(begun.value);
     },
     observeInvocation: (id, observation) => { const saved = mutate(() => observe(id, observation)); return saved.ok && saved.value.usageState === 'conflict' ? err(new Error(saved.value.issue)) : saved; },
-    endInvocation: (id, outcome) => { live.delete(id); return mutate(() => { read(id); ended.run(outcome.outcome, id); return read(id); }); },
+    endInvocation: (id, outcome) => { live.delete(id); return mutate(() => {
+      const { tokens = Number.MAX_SAFE_INTEGER, usd = null } = outcome.most ?? {};
+      ended.run(outcome.outcome, Math.max(1, Math.ceil(tokens)), usd ?? Number.MAX_VALUE, id);
+      return read(id);
+    }); },
     markInvocationIncomplete: (id, reason) => mutate(() => { mark(id, reason, 0); }),
     invocationRetried: (id, times) => mutate(() => {
       if (!Number.isSafeInteger(times) || times < 1) throw new Error('invocation retry count is invalid');

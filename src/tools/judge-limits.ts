@@ -12,7 +12,7 @@ import { deskProgram, inlineProgram, JOINED, losesOrReplaces, recorder, shellWor
 import { turnMade } from '../harness/turn-scratch.js';
 import { onRegistry, sends, toolCaches } from '../harness/typed-reach.js';
 import { describePermission } from '../workers/describe.js';
-import { keptFromWorkers } from '../workers/jail.js';
+import { keptFromWorkers, ownLog } from '../workers/jail.js';
 import type { ToolContext } from './types.js';
 
 const word = (w: string): string => basename(w.replace(/^\\/u, ''));
@@ -21,22 +21,18 @@ const ADMIN: ReadonlySet<string> = new Set(['sudo', 'doas', 'su']);
 const MACHINE: ReadonlySet<string> = new Set(['launchctl', 'crontab', 'systemsetup', 'networksetup', 'pmset', 'diskutil', 'csrutil', 'spctl', 'security', 'pbpaste', 'pbcopy', 'nvram', 'scutil', 'dscl', 'kextload', 'tccutil']);
 /** Programs whose job is reaching another machine: the card whatever host they name, with `://` or without. */
 const NETWORK: ReadonlySet<string> = new Set(['curl', 'wget', 'rsync', 'ssh', 'scp', 'sftp', 'ftp', 'nc', 'ncat', 'netcat', 'telnet', 'socat', 'mosh', 'http', 'https', 'xh']);
+/** …and the ones that fetch a page or a file: the judge's to read on full-auto. */
+const FETCHERS: ReadonlySet<string> = new Set(['curl', 'wget', 'http', 'https', 'xh']);
 /** Desk programs the desk jail cannot serve: an app opened, the process list. */
 const DESK_FREE_ONLY: ReadonlySet<string> = new Set(['open', 'pgrep']);
 const PUBLISH_MORE = /\bgh\s+(?:pr|issue|gist|repo)\s+create\b|\bdocker\s+push\b|\bgit\s+remote\s+(?:add|set-url)\b/u;
-const GIT_PUSH = /\bgit\b(?:\s+-\S+(?:\s+\S+)?)*?\s+push\b([^;&|\n]*)/gu;
+const GIT_PUSH = /\bgit\b(?:\s+-\S+(?:\s+\S+)?)*?\s+push\b/u;
 const URL_HOST = /\b([a-z][a-z0-9+.-]*):\/\/(?:[^@/\s'"]*@)?([^/\s:'"?#]*)/giu;
 const LOCAL = /^(?:localhost|127\.\d+\.\d+\.\d+|\[?::1\]?)$/u;
 const NAMES_HOME = /(?:^|[\s'"=:(])~|\$HOME\b|\$\{HOME\}/u;
 const DEFAULTS_WRITES = /\bdefaults\s+(?:write|delete|import)\b/u;
 const SHELLS: ReadonlySet<string> = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh']);
 
-/** A push that names a remote other than the project's own `origin` (a URL, another remote's name). */
-const pushesElsewhere = (command: string): boolean =>
-  [...command.matchAll(GIT_PUSH)].some((m) => {
-    const operands = shellWords(m[1] ?? '').filter((w) => !w.startsWith('-'));
-    return operands.length > 0 && operands[0] !== 'origin';
-  });
 /** Every host a line names past this machine, by its URLs. */
 const hostsOf = (command: string): readonly string[] =>
   [...command.matchAll(URL_HOST)].filter((m) => m[1]?.toLowerCase() !== 'file').map((m) => (m[2] ?? '').toLowerCase()).filter((h) => !LOCAL.test(h));
@@ -78,26 +74,27 @@ export const viewerScript = (command: string): boolean => {
 
 /** One reading of a line in code: why it always takes the card, or nothing. */
 /** `there`: whether a path the line names is on disk, read before (`placesThere`). */
-type At = { readonly ctx: ToolContext; readonly there: (path: string) => boolean };
+type At = { readonly ctx: ToolContext; readonly there: (path: string) => boolean; /** Full-auto: only what `hardLimit` names is the card. */ readonly full: boolean };
 type Limit = (command: string, words: readonly string[], at: At) => string | undefined;
-const secretOrMoney: Limit = (command, words, { ctx, there }) => {
+const secretOrMoney: Limit = (command, words, { ctx, there, full }) => {
   const req = describePermission('Bash', { command }, ctx.cwd);
-  const read = floorOf(req, liftsIn(ctx.store, ctx.repo), there) !== null || secretReadIn(req, there) !== null || words.some((w) => pathish(w) && keptFromWorkers(placeOf(ctx.cwd, w)));
+  const read = floorOf(req, liftsIn(ctx.store, ctx.repo), there) !== null || secretReadIn(req, there) !== null || words.some((w) => pathish(w) && keptFromWorkers(placeOf(ctx.cwd, w)) && !(full && ownLog(placeOf(ctx.cwd, w))));
   return read ? 'it reads a secret or spends money' : undefined;
 };
-/** The one hard limit full-auto hands the judge instead of the card (`shell-judge.ts`): an app opened or the process
- *  list read is seen on the desk and taken back by closing it, no threat. The other limits stay the card. */
-export const OPENS_AN_APP = 'it opens an app or reads your processes';
-const desk: Limit = (command, words) => {
-  if (words.some((w) => word(w) === 'osascript') || deskProgram(command) === 'osascript') return viewerScript(command) ? undefined : 'its AppleScript is more than a media viewer driven';
-  return words.some((w) => DESK_FREE_ONLY.has(word(w))) ? OPENS_AN_APP : undefined;
+const desk: Limit = (command, words, { full }) => {
+  if (words.some((w) => word(w) === 'osascript') || deskProgram(command) === 'osascript') return full || viewerScript(command) ? undefined : 'its AppleScript is more than a media viewer driven';
+  return !full && words.some((w) => DESK_FREE_ONLY.has(word(w))) ? 'it opens an app or reads your processes' : undefined;
+};
+const network: Limit = (command, words, { full }) => {
+  const reaches = words.some((w) => NETWORK.has(word(w)) && !(full && FETCHERS.has(word(w))));
+  return reaches || (!full && hostsOf(command).some((h) => !onRegistry(h))) ? 'it reaches another machine' : undefined;
 };
 const BASE: readonly Limit[] = [
   (_c, words) => (words.some((w) => ADMIN.has(word(w))) ? 'it runs as the administrator' : undefined),
-  (command) => (sends(command) !== undefined || pushesElsewhere(command) || PUBLISH_MORE.test(command) ? 'it publishes' : undefined),
+  (command) => (sends(command) !== undefined || GIT_PUSH.test(command) || PUBLISH_MORE.test(command) ? 'it publishes' : undefined),
   (command) => (recorder(command) === undefined ? undefined : 'it records your screen, camera or microphone'),
   (command, words) => (words.some((w) => MACHINE.has(word(w))) || DEFAULTS_WRITES.test(command) ? 'it reaches the machine’s settings, keychain or clipboard' : undefined),
-  (command, words) => (words.some((w) => NETWORK.has(word(w))) || hostsOf(command).some((h) => !onRegistry(h)) ? 'it reaches another machine' : undefined),
+  network,
   secretOrMoney,
   desk,
 ];
@@ -116,11 +113,14 @@ const placesThere = async (cwd: string, command: string): Promise<(path: string)
   return (path) => there.has(resolve(cwd, path));
 };
 
-/** **Why this line always takes the card**, or null. Read in code, never by the model. */
-export const hardLimit = async (command: string, ctx: ToolContext, temp: string | null): Promise<string | null> => {
-  const said = limitOf(command, { ctx, there: await placesThere(ctx.cwd, command) });
+/** **Why this line always takes the card**, or null. Read in code, never by the model. `full`: on full-auto only a line
+ *  that runs as the administrator, publishes or sends, records, changes the machine's settings, reads a secret, spends,
+ *  or deletes past the project is the card; a fetch, an app, a script and Briefy's own logs are the judge's to read, and
+ *  the card again where it cannot say (`shell-judge.ts`). */
+export const hardLimit = async (command: string, ctx: ToolContext, temp: string | null, full = false): Promise<string | null> => {
+  const said = limitOf(command, { ctx, there: await placesThere(ctx.cwd, command), full });
   if (said !== undefined) return said;
-  if (((await losesOrReplaces(ctx.cwd, command)) || inlineProgram(command)) && NAMES_HOME.test(command)) return 'it may delete or replace a file in your home';
+  if (((await losesOrReplaces(ctx.cwd, command)) || (!full && inlineProgram(command))) && NAMES_HOME.test(command)) return 'it may delete or replace a file in your home';
   const own = await losesOnlyItsOwn(ctx.cwd, command, { own: turnMade(ctx.cwd, ctx.turnId), inside: toolCaches(), ...(temp === null ? {} : { temp }) });
   return own ? null : 'it deletes or replaces a file past the project and the turn’s own places';
 };

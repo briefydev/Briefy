@@ -25,7 +25,6 @@ import { oneAtATime } from '../core/serialize.js';
 import { fileSize, plural } from '../core/words.js';
 import { ensureCommitIdentity, gitIn } from '../workers/worktree.js';
 import type { Asker } from './ask.js';
-import { insidePath } from '../core/same-path.js';
 import { commitOnly } from './checks.js';
 import { CHUNK, copiedInto, copying, COPY_STOPPED, DISKS, leftBehind, NOT_LET, unreadable, type Disks } from './copied-in.js';
 import { droppedIn, type Dropped, type Named } from './dropped.js';
@@ -261,10 +260,6 @@ const NOT_NOW = 'not now';
 const ROWS: readonly string[] = [COPY_THEM, NOT_NOW];
 /** What the model and the `+` door hear when the size card was answered no: nothing was copied, the line is in history. */
 const NOT_COPIED = 'not filed: the person said not now on the size card — nothing was copied and nothing runs; their line is in their history (↑ brings it back). Say so, and do not call delegate again this turn';
-/** **A drop Briefy keeps in its own drops** (a phone's picture, a pasted one, `sent-pictures.ts`): a worker in the person's
- *  own repo reads files where they are, and the jail hides that folder, so it is said rather than lost. */
-const IN_DROPS = 'not filed: the picture you sent is kept in Briefy’s own drops, which a worker in your own repo cannot read — send the line where no project lives, and Briefy makes a project with it';
-
 /** What a filing in a project hands the copy-in: the project, the person's home, the card's asker, **whether Briefy made the
  *  repo** (`made`: a project of its own, or a folder whose safety net it set up), the call the card holds up, where a long
  *  copy says how far it is, and who hears that the copy-in went ahead: what follows is the copy's, not the turn's. */
@@ -323,13 +318,14 @@ const plannedFor = async (o: Taking, words: readonly string[]): Promise<Result<P
 
 /** The files a line dropped, placed and copied in: the words back, each named by its place in the project. **In a repo
  *  Briefy did not make — your own — nothing is copied or committed** (the owner, 2026-11-30): the worker reads each file
- *  where it is, as a plain read past its checkout passes (`modes.ts`). */
+ *  where it is, as a plain read past its checkout passes (`modes.ts`), a picture kept in Briefy's own drops with them
+ *  (`jail.ts dropsIn`). */
 const copiedIn = async (o: Taking, words: readonly string[]): Promise<Result<readonly string[], string>> => {
   const planned = await plannedFor(o, words);
   if (!planned.ok) return planned;
   const p = planned.value;
   if (p === null) return ok(words);
-  if (!o.made) return p.named.some((n) => n.sources.some((at) => insidePath(at, join(paths.home, 'drops')))) ? err(IN_DROPS) : ok(words);
+  if (!o.made) return ok(words);
   if (keeping(p.placed).length === 0) return ok(words.map(inProject(p.named, p.placed)));
   const full = await roomFor(o.repo, p.placed);
   if (full !== null) return err(full);

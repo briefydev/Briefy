@@ -122,8 +122,8 @@ export type Screen = Named & {
   readonly candidate: string;
   readonly busy: boolean;
   /** **Every turn still open, by id, with when it started** (front-door E1): a slash command answers beside a chat turn
-   *  still streaming, so the screen is busy while any is open, and its turn is the newest still open. One whose end
-   *  never came — a daemon that died under it — is let go past a model round (`LATENCY.turnTimeoutMs`). */
+   *  still streaming, so the screen is busy while any is open, and its turn is the newest still open, however
+   *  long it is silent (`open-turns.ts`). */
   readonly open: OpenTurns;
   readonly tokens: { readonly input: number; readonly output: number; readonly cacheRead: number };
   /** What the front's thread holds (`turn.done` `held`, T67): the bar's gauge. Null until a turn has said it. */

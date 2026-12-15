@@ -72,8 +72,13 @@ export const capSent = (request: ChatRequest, path: Pick<Provider, 'outputCap'>)
 /** **A call's most tokens, known before it is sent** (the plan: a hard-cap route "cannot authorize beyond its
  *  allowance"): every byte of the request — no tokenizer in use makes a token of less than a byte, and the JSON's quotes
  *  and keys outweigh a chat format's markers — and the output maximum its path sends (`capSent`), which the provider
- *  enforces: a request that reasons is sent more room than it asked, and can spend all of it. */
-export const mostOf = (request: ChatRequest, path: Pick<Provider, 'outputCap'>): number => Buffer.byteLength(JSON.stringify(request), 'utf8') + capSent(request, path);
+ *  enforces: a request that reasons is sent more room than it asked, and can spend all of it. A picture is billed by its size on
+ *  screen, never by its bytes: it counts as `PICTURE` tokens (2026-12-13: one screenshot was held as 600,000). */
+const PICTURE = 16_000;
+export const mostOf = (request: ChatRequest, path: Pick<Provider, 'outputCap'>): number => {
+  const pictures = request.messages.flatMap((m) => ('images' in m ? m.images ?? [] : []));
+  return Buffer.byteLength(JSON.stringify(request), 'utf8') - pictures.reduce((all, p) => all + Math.max(0, p.data.length - PICTURE), 0) + capSent(request, path);
+};
 
 type RoundInput = { readonly shown: Pick<ChatRequest, 'messages' | 'clearOutputs'>; readonly signal: AbortSignal | undefined; readonly report: ReportContext | undefined; readonly invocation: WorkerInvocation | undefined; readonly spec: RawSpec; readonly room: SendOptions['callRoom'] };
 

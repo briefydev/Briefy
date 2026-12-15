@@ -114,7 +114,7 @@ describe('guided command choices', () => {
     const result = searchedPicker({ ...base, fronts }, 'Model 2 API');
     expect(result.indexes).toEqual([2]);
     expect(result.list.fronts[0]?.paid).toBe('API usage');
-    const c = keyContext({ fronts: { ...base, fronts }, key: { ...NO_KEYS, return: true }, ui: { ...keyContext().ui, picking: true, pickQuery: 'Model 2 API' } });
+    const c = keyContext({ fronts: { ...base, fronts }, input: '\r', key: { ...NO_KEYS, return: true }, ui: { ...keyContext().ui, picking: true, pickQuery: 'Model 2 API' } });
     expect(routeKey(c)).toContainEqual({ type: 'pick', index: 2, role: 'front' });
     const search = { ...c, input: '/Model 2 API', key: NO_KEYS, ui: { ...c.ui, pickQuery: null } };
     expect(routeKey(search)).toContainEqual({ type: 'patch', patch: { pickQuery: 'Model 2 API', pick: -1 } });

@@ -12,9 +12,14 @@ export const FRONT = {
   ackMaxTokens: 60, // R14: a task acknowledgement is at most this long
   askMaxOptions: 4, // R11: one key per option
   replyMaxTokens: 900, // R14: a chat reply is field-budgeted, never an essay — room for R24's twelve whole lines (task row 95)
-  // A thread the vendor keeps (a session, a thread) is restarted once it holds this much — 60 % of a 200k window;
-  // the drive's front read 140k after ~20 turns (T67 row 3).
+  // A thread is restarted once it holds this much: 60 % of a 200k window, or of the window its model says it has, up to
+  // `threadMost`. A fixed 120k had a chat with room for 1M start again, and forget, at an eighth of it (2026-12-15).
   threadTokens: 120_000,
+  threadShare: 0.6,
+  threadMost: 250_000, // under the size where a vendor's long-context price starts
+  picturesMost: 20, // pictures in one thread: past it a vendor refuses any whose side is over 2,000 pixels, the earlier ones too
+  picturesLine: 4, // pictures one typed line carries
+  threadPictures: 7_000_000, // characters of pictures a thread keeps: one more line of four stays under an API's 32 MB a request
   recapTurns: 6, // of the conversation carried into the restarted thread, newest, each whole
   // What a restarted thread is handed, at most: the whole open ledger first, then the newest turns whole, newest first
   // while they fit — 300 characters a side kept six turns and lost the rest (the owner, 2026-10-17). A fifteenth of

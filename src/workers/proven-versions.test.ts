@@ -46,6 +46,13 @@ describe('the CLI versions proved on this machine', () => {
     expect(await provenHere(ON.route, ON.version, at)).toEqual({ at: WORK_PROVES - 1, by: 'work' });
   });
 
+  it('never proves by work a version whose control was seen broken', async () => {
+    const at = file();
+    await keepFailed({ ...ON, why: 'a command wrote outside its sandbox', at: 1 }, at);
+    for (let n = 0; n <= WORK_PROVES; n += 1) expect(await workedOn({ ...ON, at: 2 + n }, at)).toBe(false);
+    expect(await provenHere(ON.route, ON.version, at)).toBeNull();
+  });
+
   it('reads a file it cannot parse as no proof at all, never as proved', async () => {
     const at = file();
     writeFileSync(at, '{ not json');

@@ -200,7 +200,8 @@ export const createLines = (s: Session, d: LineDeps): { readonly runLine: (text:
         // Words for the answer in flight go into it where the front can take them (task row 81); a command, a shell
         // line, or a front that cannot, waits its turn in the queue.
         // A line with an API key in it waits for its own turn, where its card is asked (`providers/key-in-line.ts`).
-        if (!text.startsWith('/') && !text.startsWith('!') && keysIn(text).length === 0) d.call('turn.steer', { input: text });
+        // With the daemon gone there is no answer to go into: the line waits, and nothing was refused.
+        if (!s.state().extra.gone && !text.startsWith('/') && !text.startsWith('!') && keysIn(text).length === 0) d.call('turn.steer', { input: text });
       },
       turn: () => {
         s.patch({ scroll: 0 });

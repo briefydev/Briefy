@@ -274,7 +274,8 @@ const alone = (ch: string): boolean => ch === DEL || ch === '\u001f' || (ch.char
  *  with its suffix, never arming (rooms task row 4, the other CLI's drive). */
 const splitRun = (text: string, out: Event[]): void => {
   let from = 0;
-  for (const [i, ch] of Array.from(text).entries()) {
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text.charAt(i);
     if (!alone(ch)) continue;
     if (i > from) out.push(text.slice(from, i));
     out.push(ch);
@@ -331,17 +332,34 @@ export type Decoder = {
 
 export const createDecoder = (): Decoder => {
   let held = '';
+  // **An open paste is kept in the pieces it came in**, and only each new piece is searched for its end: read whole again
+  // at every piece, a 7.5 MB paste froze the screen for half a minute (2026-12-13). `tail`: where an end may have begun.
+  let open: string[] | null = null, tail = '';
+  const keep = (pending: string): void => {
+    const pasting = pending.startsWith(PASTE_START);
+    [held, open, tail] = pasting ? ['', [pending], pending.slice(-PASTE_END.length + 1)] : [pending, null, ''];
+  };
   const toInputs = (events: readonly Event[]): readonly Input[] => events.map((e) => (typeof e === 'string' ? classify(e) : { kind: 'paste', text: e.paste }));
+  const read = (bytes: string): readonly Input[] => {
+    const r = split(bytes);
+    keep(r.pending);
+    return toInputs(r.events);
+  };
   return {
     feed: (chunk) => {
+      if (open !== null) {
+        const seam = tail + chunk;
+        open.push(chunk);
+        if (seam.includes(PASTE_END)) return read(open.join(''));
+        tail = seam.slice(-PASTE_END.length + 1);
+        return [];
+      }
       // A lone escape left by the last read, and a read that opens a sequence of its own: two writes, so the Esc
       // key and then that sequence — never one Alt chord made of the two.
       const esc = held === ESC && chunk.startsWith(ESC) ? [classify(ESC)] : [];
-      const r = split((esc.length > 0 ? '' : held) + chunk);
-      held = r.pending;
-      return [...esc, ...toInputs(r.events)];
+      return [...esc, ...read((esc.length > 0 ? '' : held) + chunk)];
     },
-    pending: () => held.startsWith(ESC) && !held.startsWith(PASTE_START) && held !== `${ESC}[200`,
+    pending: () => held.startsWith(ESC) && held !== `${ESC}[200`,
     flush: () => {
       if (!held.startsWith(ESC)) return [];
       const was = held;
@@ -349,49 +367,7 @@ export const createDecoder = (): Decoder => {
       // A doubled escape that opened a sequence never finished: the Esc key, then the half sequence (typed as nothing).
       return was.length > DOUBLED && was[1] === ESC ? [classify(ESC), classify(was.slice(1))] : [classify(was)];
     },
-    pendingPaste: () => held.startsWith(PASTE_START) || held === `${ESC}[200`,
-    flushPaste: () => {
-      const was = held.startsWith(PASTE_START) ? held.slice(PASTE_START.length) : '';
-      held = '';
-      const r = split(was);
-      held = r.pending;
-      return toInputs(r.events);
-    },
-  };
-};
-
-/** The decoder wired to a clock, so an unfinished sequence gives up on its own: a half escape in milliseconds,
- *  a bracketed paste that never closed in seconds. Without the second one every byte after the start marker was
- *  held for a paste that would never end — the developer's ^C and ^D with them — and the client was deaf until
- *  kill(1) (measured 2026-09-04, R27). Here rather than in the loop because decoding is this file's business. */
-export type Stream = { readonly feed: (bytes: string) => void; readonly stop: () => void };
-
-export const decodeStream = (o: { readonly onInput: (i: Input) => void; readonly onSettle: () => void; readonly escapeMs: number; readonly pasteMs: number }): Stream => {
-  const decoder = createDecoder();
-  const waits: ReturnType<typeof setTimeout>[] = [];
-  const takeLater = (take: () => readonly Input[]): void => {
-    for (const i of take()) o.onInput(i);
-    o.onSettle();
-  };
-  const giveUp = (w: { readonly after: number; readonly open: boolean; readonly take: () => readonly Input[] }): void => {
-    if (!w.open) return;
-    waits.push(
-      setTimeout(() => {
-        takeLater(w.take);
-      }, w.after),
-    );
-  };
-  const stop = (): void => {
-    for (const t of waits.splice(0)) clearTimeout(t);
-  };
-  return {
-    stop,
-    feed: (bytes) => {
-      for (const i of decoder.feed(bytes)) o.onInput(i);
-      stop();
-      giveUp({ after: o.escapeMs, open: decoder.pending(), take: decoder.flush });
-      giveUp({ after: o.pasteMs, open: decoder.pendingPaste(), take: decoder.flushPaste });
-      o.onSettle();
-    },
+    pendingPaste: () => open !== null || held === `${ESC}[200`,
+    flushPaste: () => read((open ?? []).join('').slice(PASTE_START.length)),
   };
 };

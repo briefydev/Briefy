@@ -9,8 +9,16 @@ import type { CallReserve } from './call-room.js';
 /** `reserve`: a call made for a request and no leg, held to its request's room at its most tokens (`call-room.ts`). */
 type Options = { readonly store: InvocationStore; readonly start: InvocationStart; readonly signal?: AbortSignal; readonly cost?: (usage: Usage) => number | null; readonly reserve?: CallReserve };
 type Context = Omit<InvocationStart, 'id' | 'requestHash'> & Pick<Options, 'store' | 'cost' | 'reserve'>;
-/** `attempt`: the last number a retry of this call said (`triesTold`). */
-type Observed = { failed: boolean; completed: boolean; failure: string | null; attempt: number };
+/** `attempt`: the last number a retry of this call said (`triesTold`). `heard`: the most tokens its answer held so far.
+ *  `hidden`: how long it worked with no count said, from its opening, and since when where it still does. `silent`: no answer. */
+type Observed = { failed: boolean; completed: boolean; failure: string | null; attempt: number; heard: number; silent: boolean; hidden: { ms: number; since: number | null } };
+/** More tokens than a model thinks in a second: what thought nobody counted may have cost. */
+const THOUGHT_PER_S = 400, MS_PER_S = 1000;
+/** Thought with no count of its own, timed from its start to the next thing heard. */
+const timed = (state: Observed, event?: StreamEvent): void => {
+  const now = Date.now(), { ms, since } = state.hidden;
+  state.hidden = { ms: ms + (since === null ? 0 : now - since), since: event?.type === 'thinking' && event.tokens === 0 && !event.ended ? now : null };
+};
 const readingModel = (event: StreamEvent): { readonly model?: string } => {
   if (event.type !== 'done') return {};
   const model = event.reading?.model;
@@ -46,13 +54,27 @@ const markProblem = (options: Options, event: StreamEvent, state: Observed): Res
 };
 /** The most dollars a call's reservation may cost (`mostOf`): its output cap, and its input sent or written to the cache,
  *  whichever is dearer. Zero where its route bills none; null where nobody said how it is priced. */
-const mostUsd = (options: Options, provider: Provider, request: ChatRequest): number | null => {
+const mostUsd = (options: Options, provider: Provider, request: ChatRequest, output = capSent(request, provider)): number | null => {
   if (options.cost === undefined) return null;
-  const output = capSent(request, provider), input = mostOf(request, provider) - output, none = { input: 0, output, cacheRead: 0, cacheWrite: 0 };
+  const input = mostOf(request, provider) - capSent(request, provider), none = { input: 0, output, cacheRead: 0, cacheWrite: 0 };
   return Math.max(options.cost({ ...none, input }) ?? 0, options.cost({ ...none, cacheWrite: input }) ?? 0);
 };
+/** The most tokens of the answer an event tells of: a byte each of what was written, and the vendor's own count of thought. */
+const heardIn = (event: StreamEvent): number =>
+  event.type === 'thinking' ? event.tokens : event.type === 'delta' ? Buffer.byteLength(event.text) : event.type === 'calling' || event.type === 'tool_call' ? Buffer.byteLength(JSON.stringify(event)) : 0;
+/** **What a call that ended here, with no whole count, may have spent** (the owner's store, 2026-12-13: three stopped
+ *  answers and one refused key held $17.84 of the day, nearly all of it output nobody wrote, and the day's other work
+ *  stopped): its input, the answer heard and the thought nobody counted, by its time — nothing where the vendor refused it before
+ *  any. A crash never comes here. */
+const mostSpent = (options: Options, { provider, request }: { readonly provider: Provider; readonly request: ChatRequest }, state: Observed): { readonly tokens: number; readonly usd: number | null } => {
+  timed(state);
+  const cap = capSent(request, provider), output = Math.min(cap, state.heard + Math.ceil((state.hidden.ms / MS_PER_S) * THOUGHT_PER_S));
+  return state.failed && state.silent && options.signal?.aborted !== true ? { tokens: 0, usd: 0 } : { tokens: mostOf(request, provider) - cap + output, usd: mostUsd(options, provider, request, output) };
+};
 const recordEvent = (options: Options, event: StreamEvent, state: Observed): void => {
-  if (event.type === 'error') state.failed = true;
+  if (event.type === 'error') state.failed = true; else if (event.type !== 'retry') state.silent = false;
+  state.heard += heardIn(event);
+  timed(state, event);
   const marked = markProblem(options, event, state);
   if (!marked.ok) { state.failure = marked.error.message; return; }
   const observation = observationOf(event);
@@ -60,16 +82,16 @@ const recordEvent = (options: Options, event: StreamEvent, state: Observed): voi
   const saved = options.store.observeInvocation(options.start.id, priced(options, observation));
   if (!saved.ok) state.failure = saved.error.message;
 };
-const end = (options: Options, state: Observed): void => {
+const end = (options: Options, sent: { readonly provider: Provider; readonly request: ChatRequest }, state: Observed): void => {
   const outcome = options.signal?.aborted === true ? 'cancelled' : !state.completed ? 'closed' : state.failed ? 'error' : 'success';
-  const saved = options.store.endInvocation(options.start.id, { outcome });
+  const saved = options.store.endInvocation(options.start.id, { outcome, ...(outcome === 'success' ? {} : { most: mostSpent(options, sent, state) }) });
   if (!saved.ok) throw new Error(`invocation finalization failed: ${saved.error.message}`);
 };
 export async function* invocationStream(provider: Provider, request: ChatRequest, options: Options): AsyncGenerator<StreamEvent> {
   const { reserve, start } = options;
   const admitted = options.store.beginInvocation(start, reserve === undefined ? undefined : () => reserve(start, mostOf(request, provider)), mostUsd(options, provider, request));
   if (!admitted.ok || !admitted.value.inserted) { yield { type: 'error', message: admitted.ok ? 'this invocation was already dispatched; it will not be sent again' : admitted.error.message }; return; }
-  const state: Observed = { failed: false, completed: false, failure: null, attempt: 0 };
+  const state: Observed = { failed: false, completed: false, failure: null, attempt: 0, heard: 0, silent: true, hidden: { ms: 0, since: Date.now() } };
   try {
     for await (const event of provider.stream(request, options.signal)) {
       recordEvent(options, event, state);
@@ -78,7 +100,7 @@ export async function* invocationStream(provider: Provider, request: ChatRequest
     }
     state.completed = true;
   } catch (cause: unknown) { state.failed = true; state.completed = true; state.failure = toError(cause).message; }
-  finally { end(options, state); }
+  finally { end(options, { provider, request }, state); }
   if (state.failure !== null) yield { type: 'error', message: `invocation accounting: ${state.failure}` };
 }
 const startOf = (context: Context, request: ChatRequest): InvocationStart => ({

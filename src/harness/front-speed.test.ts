@@ -11,7 +11,6 @@ import { needsBrowser } from './delegated.js';
 import { bootHarness } from './fixture.js';
 import { phoneRefusal } from './front-commands.js';
 import { pictured } from './front-images.js';
-import { selfCommand } from './front-self.js';
 import { fill, SIZES, slowShapes, weighedAsync, type Read } from './speed-fixture.js';
 import { onHost } from '../workers/jail-fixture.js';
 
@@ -19,7 +18,6 @@ import { onHost } from '../workers/jail-fixture.js';
  *  turn's curator keeps what it read, and the second keep of a line is a cheaper path than the first. */
 const READERS: Readonly<Record<string, () => Read>> = {
   'route (every line)': () => route,
-  'selfCommand (every line)': () => selfCommand,
   'phoneRefusal (a command from a phone)': () => phoneRefusal,
   'keep (a memory turn)': () => {
     const h = bootHarness();

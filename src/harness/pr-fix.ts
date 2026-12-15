@@ -16,8 +16,7 @@ import { addDeclaredCheck } from './checks.js';
 import type { Gh } from './gh.js';
 import { prSnapshot, sayPr, sayPrState } from './pr-open.js';
 import { failureOf, type PrAct } from './pr-decide.js';
-import { logTail, OWN_MARK } from './pr-read.js';
-import { filmerFor, type Filmer } from './pr-video.js';
+import { logTail } from './pr-read.js';
 import { git } from './results.js';
 import { carryTo } from './carry.js';
 import { keepOrAsk } from './keep-or-ask.js';
@@ -241,44 +240,13 @@ const learn = async (d: PrFixDeps, pr: PrRow, fix: PrRepair): Promise<readonly s
   return said === null ? learnt : [...learnt, said];
 };
 
-/** The filmer, where the fix can be filmed and the owner wants it: a change the app runs, by itself on full-auto
- *  and on a card otherwise. Why not is said unless it is only that there is nothing to see. */
-const filmsFix = async (d: PrFixDeps, pr: PrRow, n: string, was: string): Promise<Filmer | null> => {
-  const f = filmerFor(pr.repo);
-  const why = f === null || was === '' ? 'nothing to see' : await f.why(pr.pushed, was);
-  if (f === null || why !== '') {
-    if (!why.startsWith('nothing to see')) sayPr(d, pr.workId, `${n} — no video: ${why}`);
-    return null;
-  }
-  if (d.auto()) return f;
-  return (await d.asker.ask(`${n}: post a before/after video of the fix on the PR?`, ['with video', 'without'], { taskId: pr.workId, kind: 'question' })) === 'with video' ? f : null;
-};
-
-/** **A fix is filmed too** (step 10; the owner: "whenever there is something runnable in the task"): the PR as it
- *  was and as the fix left it, made the way the PR's own video is — by itself on full-auto, on a card otherwise —
- *  and posted as one comment under Briefy's mark, so the watch never reads it as a reviewer's. */
-const filmFix = async (d: PrFixDeps, pr: PrRow, fix: PrRepair, was: string): Promise<void> => {
-  const n = `PR #${String(pr.number)}: fix #${fix.id}`;
-  const f = await filmsFix(d, pr, n, was);
-  if (f === null) return;
-  const took = await f.take({ id: fix.id, branch: pr.pushed, base: was, line: fix.summary === '' ? `the fix for PR #${String(pr.number)}` : fix.summary });
-  if (!took.ok) {
-    sayPr(d, pr.workId, `${n} — no video: ${took.error}`);
-    return;
-  }
-  const body = [`Fix #${fix.id} (${pr.pushed.slice(0, SHORT)}), before and after.`, took.value.section, OWN_MARK].join('\n\n');
-  const posted = await d.gh(d.cwd, ['pr', 'comment', String(pr.number), '--body', body, ...took.value.attach]);
-  await took.value.drop();
-  sayPr(d, pr.workId, `${n} — ${posted.ok ? `${took.value.line} posted · ${pr.url}` : `the video did not post: ${posted.error.split('\n')[0] ?? ''}`}`);
-};
-
 /** The checkout of the work a PR carries: a task's, or a goal's. */
 const checkoutOf = (store: Store, id: string): string | null => {
   const goals = store.goals();
   return taskRows(store).find((r) => r.id === id)?.worktree ?? (goals.ok ? (goals.value.find((g) => g.id === id)?.worktree ?? null) : null);
 };
 
-/** **The fix landed**: push it to the PR, answer each comment, learn, film it, and hand the PR back to the watch. */
+/** **The fix landed**: push it to the PR, answer each comment, learn, and hand the PR back to the watch. */
 const recordFix = (d: PrFixDeps, pr: PrRow, fix: PrRepair, { sha, was, owned, line }: { readonly sha: string; readonly was: string; readonly owned: boolean; readonly line: string }): boolean => {
   const row = prSnapshot(d.store, pr.workId);
   if (repairLanded(row, fix.id)) return false;
@@ -327,7 +295,6 @@ export const landFix = async (d: PrFixDeps, pr: PrRow, fix: PrRepair): Promise<v
   if (!recordFix(d, pr, fix, { sha, was, owned, line })) return;
   const learnt = await learn(d, { ...pr, answering }, fix);
   if (learnt.length > 0) sayPr(d, pr.workId, [line, ...learnt].join(' · '));
-  await filmFix(d, { ...pr, pushed: sha }, fix, was);
 };
 
 /** The fix could not finish: the PR is the owner's now, said once. */

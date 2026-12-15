@@ -2,6 +2,8 @@
 // window), then any API key, then a local Ollama — every vendor name stays inside src/workers.
 import { cachedOllamaModels, keysOf, ollamaV1, ollamaWindow, type AuthStatus } from '../providers/auth.js';
 import { discovered, mergeModels, newestOf, type Family } from '../providers/catalog.js';
+import type { CliRelease } from '../providers/cli-news.js';
+import { cliFace } from '../providers/index.js';
 import { anthropicProvider } from '../providers/anthropic.js';
 import { openaiProvider } from '../providers/openai.js';
 import type { AdapterId, TurnEnd, WorkerAdapter } from './adapter.js';
@@ -128,6 +130,9 @@ export const roomOnlyAdapters = (): WorkerAdapter[] => [
 
 /** Every CLI a room can open, the first two with workers behind them too: what an eval that opens each room reads. */
 export const roomDoors = (): readonly WorkerAdapter[] => [claudeCodeAdapter, codexAdapterFor(null), ...roomOnlyAdapters()];
+
+/** Each agent CLI's own copy on this machine and how it is updated (`providers/cli-news.ts`). */
+export const cliReleases = (): readonly CliRelease[] => roomDoors().flatMap((a) => (a.room?.release === undefined ? [] : [{ name: cliFace(a.capability.id).name, ...a.room.release }]));
 
 /** **Every room a CLI can open here** (task row 107): the pool's own adapters, then each other door — Codex before your
  *  consent, the first CLI before its sign-in — so a CLI is offered with its sign-in, never hidden for want of one

@@ -7,7 +7,7 @@ const answer = z.object({ text: z.string() });
 export const answerText = (value: unknown): string => typeof value === 'string' ? value : answer.safeParse(value).data?.text ?? 'The command finished without a text result.';
 
 /** A reading tab remains beside the work, with the normal pane scrolling and selection. */
-const openReading = (s: Session, line: string): ((text: string, options?: { readonly pending: boolean }) => void) => {
+export const openReading = (s: Session, line: string): ((text: string, options?: { readonly pending: boolean }) => void) => {
   const cockpit = newTab(s.state().ui.cockpit, { label: line });
   const tab = tabOf(cockpit);
   const pane = panesIn(tab.tree)[0];

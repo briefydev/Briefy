@@ -22,7 +22,7 @@ export const reachesOutward = (line: string): boolean => URL.test(line);
 const LABEL = /^\s*(?:please\s+)?(?:goal|task|objective)\s*:\s*/iu;
 
 /** Task clauses are joined by this into the one line a worker reads. Never searched for: a `; ` the person wrote
- *  inside their own code is the same two characters (`piecesOf` counts the clauses instead). */
+ *  inside their own code is the same two characters. */
 const TASK_JOIN = '; ';
 
 /** One spelling of the brief's grammar, so the writer and the reader can never drift apart. */
@@ -59,7 +59,7 @@ export const typedDone = (doneWhen: readonly string[]): readonly string[] =>
 /** A mode that arrives as text — a board row, a plan — narrowed to the union; anything unknown implements. */
 export const asMode = (mode: string): Mode => MODES.find((m) => m === mode) ?? 'implement';
 
-type Clause = { readonly text: string; readonly kind: 'task' | 'constraint' | 'done'; readonly source?: string; readonly section?: 'task' | 'constraint' | 'done' | null; readonly taskList?: boolean };
+type Clause = { readonly text: string; readonly kind: 'task' | 'constraint' | 'done' };
 
 /** **A brief of several lines is read by its lines, never by its commas** (tasks 2026-09-17 row 4). The front's
  *  delegate wrote a markdown brief — a goal, a `Done when:` heading, bullets under it, a `Constraints:` line. Here a
@@ -68,22 +68,20 @@ type Clause = { readonly text: string; readonly kind: 'task' | 'constraint' | 'd
 const BULLET = /^\s*(?:[-*•]|\d+[.)])\s+/u;
 const LABEL_LINE = /^(done (?:when|means)|accept(?:ance)?(?: criteria)?|constraints?|goal|tasks?|objective)(?:\s*:\s*|\s*$)/iu;
 const kindOfLabel = (label: string): Clause['kind'] => (/^(?:done|accept)/iu.test(label) ? 'done' : /^constraint/iu.test(label) ? 'constraint' : 'task');
-const tasksLabel = (line: string): boolean => LABEL_LINE.exec(line)?.[1]?.toLowerCase() === 'tasks';
 const briefText = (line: string): string => line.replace(BULLET, '').trim().replace(/^#{1,6}\s+/u, '');
 
 const byLines = (text: string): readonly Clause[] => {
   const out: Clause[] = [];
   let section: Clause['kind'] | null = null;
-  let taskList = false;
   for (const raw of text.split('\n')) {
     const line = briefText(raw);
     if (line === '') continue;
     const label = LABEL_LINE.exec(line);
     const body = label === null ? line : line.slice(label[0].length).trim();
     const kind: Clause['kind'] | null = label === null ? section : kindOfLabel(label[1] ?? '');
-    if (label !== null) { section = kind; taskList = tasksLabel(line); }
+    if (label !== null) section = kind;
     if (body === '') continue;
-    out.push({ text: clean(body), kind: kind ?? 'task', source: raw, section, taskList });
+    out.push({ text: clean(body), kind: kind ?? 'task' });
   }
   return out;
 };
@@ -130,40 +128,16 @@ const DELEGATE = /^delegate:\s*/iu;
 /** **"One task." said first is the filer's own word for how many pieces of work a line is** (the owner, 2026-10-27):
  *  said, never guessed, as the chat's own `tasks` list is (`tools/delegate.ts`). */
 const ONE_TASK = /^\s*one task\s*[.,:;]/iu;
-const saysOneTask = (raw: string): boolean => ONE_TASK.test(raw.replace(DELEGATE, ''));
 /** `raw` with the filer's own `One task.` taken off, as a title reads it (`ui/work-title.ts`). */
 export const withoutOneTask = (raw: string): string => raw.replace(ONE_TASK, '').trimStart();
 
 /** A line's clauses: by its labelled lines when it has several, else the line itself, whole, as the task. */
-const classified = (line: string): readonly Clause[] => (line.includes('\n') ? byLines(line) : [{ text: line.trim(), kind: 'task', source: line }]);
+const classified = (line: string): readonly Clause[] => (line.includes('\n') ? byLines(line) : [{ text: line.trim(), kind: 'task' }]);
 
 /** `mode` is the filer's word; none said is `implement`. */
 export const compileIntent = (raw: string, forced?: Mode): Intent => {
   const line = raw.replace(DELEGATE, '');
   return assemble(classified(line), forced ?? 'implement', NOTHING_MORE);
-};
-
-/** The filing guard counts separate PRs or an explicit Tasks list, never numbered steps alone (cf817570). */
-const NUMBERED = /(?:^|[\s(])\(?(\d{1,2})[.)]\s/gu;
-const APART = /\bseparate\s+(?:pull\s+requests|prs)\b|\bone\s+(?:pr|pull\s+request)\s+(?:per|each|for\s+each)\b|\bone\s+per\s+feature\b/iu;
-const APART_AT_LEAST = 2;
-
-/** **How many pieces of work a line is**, as `compileIntent` reads it. The delegate's note asks only
- *  for explicit pieces; the same section reader keeps its numbered acceptance checks out too. Source lines retain lists
- *  the compiler strips, so listed work counts even when it sits under a label. A brief that says it is one task stays one. */
-export const piecesOf = (raw: string, o: { readonly numberedOnly?: boolean } = {}): number => {
-  if (saysOneTask(raw)) return o.numberedOnly === true ? 0 : 1;
-  const said = saidOf(classified(raw.replace(DELEGATE, '')));
-  const outside = said.filter((c) => c.section !== 'done' && c.section !== 'constraint');
-  const work = outside.map((c) => c.source ?? c.text).join('\n');
-  const numbers = new Set([...work.matchAll(NUMBERED)].map((m) => Number(m[1])));
-  let n = 0;
-  while (numbers.has(n + 1)) n += 1;
-  const apart = APART.test(work);
-  const explicit = apart ? Math.max(n, APART_AT_LEAST) : n;
-  const tasks = outside.some((c) => c.taskList === true || tasksLabel(c.source ?? ''));
-  const listed = outside.filter((c) => BULLET.test(c.source ?? '')).length;
-  return o.numberedOnly === true ? (apart || tasks ? explicit : 0) : Math.max(explicit, listed, piecesIn(said).length);
 };
 
 /** **The structured brief** (row 4): the front's delegate says the task, its constraints and its done-when as

@@ -22,7 +22,7 @@ describe('pictured (2026-09-24)', () => {
   it('reads a mention inside the repo by its short path, and two in one line', async () => {
     const dir = await aDir();
     await writeFile(join(dir, 'a.png'), PNG);
-    await writeFile(join(dir, 'b.jpg'), PNG);
+    await writeFile(join(dir, 'b.jpg'), Buffer.from('ffd8ffe0', 'hex'));
     const p = await pictured('compare @a.png with @b.jpg please', dir);
     expect(p.text).toBe('compare [image: a.png] with [image: b.jpg] please');
     expect(p.images.map((i) => i.mediaType)).toEqual(['image/png', 'image/jpeg']);

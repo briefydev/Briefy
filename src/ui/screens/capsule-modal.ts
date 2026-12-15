@@ -181,13 +181,14 @@ const underRows = (f: FrameInput, pick: NewPick, width: number): readonly Laid[]
   ];
 };
 
+const PAYS = { plan: 'your plan', api: 'API key', local: 'local' } as const;
 /** What a panel row says of its worker: Briefy's model and what pays, or the key it needs; a CLI's way, or why it is
  *  greyed. */
 const aboutOf = (f: FrameInput, pick: NewPick, e: Extract<Entry, { kind: 'who' }>): string => {
   if (e.who.id !== TASK) return e.who.unavailable !== '' ? e.who.unavailable : wayWord(e.who.way, e.who.plan);
   if (!e.ready) return 'does it for you · needs a key ›';
   const model = briefyModel(f, pick);
-  return model === '' ? 'plans, codes, checks it for you' : `does it for you · ${model} · ${briefyFront(pick, f.fronts)?.quota === 'local' ? 'local' : 'API key'}`;
+  return model === '' ? 'plans, codes, checks it for you' : `does it for you · ${model} · ${PAYS[briefyFront(pick, f.fronts)?.quota ?? 'api']}`;
 };
 
 /** The fold's row: `⋯ 3 more need a key`, and its `›` at the glass's edge. */

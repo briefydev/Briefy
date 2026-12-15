@@ -405,8 +405,8 @@ export const resize = (c: Cockpit, dir: 'h' | 'j' | 'k' | 'l'): Cockpit => {
 
 /** `^A c`: a new tab, one empty pane — and the keys in the dock, as they open (`OPENS_ON`): the new pane holds
  *  nothing until a worker is put in it, and the composer is the dock's on every tab (P6). */
-export const newTab = (c: Cockpit, o: { readonly label?: string; readonly pending?: boolean } = {}): Cockpit => {
-  const tab = freshId(c, 't');
+export const newTab = (c: Cockpit, o: { readonly label?: string; readonly pending?: boolean; /** One no later tab takes, where an answer still comes for this one. */ readonly id?: string } = {}): Cockpit => {
+  const tab = o.id ?? freshId(c, 't');
   const pane = freshId(c, 'p');
   // The new tab opens on **an empty transcript**: `subject: null` is the supervisor, and its own `back: 0` is
   // the live end (§B10). A label rides on the tab; without one the strip labels it by its ordinal, which is
@@ -416,10 +416,10 @@ export const newTab = (c: Cockpit, o: { readonly label?: string; readonly pendin
 };
 
 /** The tab a filed task was opened for, bound to the id the daemon answered with (§5): its label becomes `#57`,
- *  its pane shows that worker, and it stops being pending. The **oldest** pending tab, because tasks are
- *  answered in the order they are filed. */
-export const bindPending = (c: Cockpit, taskId: string): Cockpit => {
-  const at = c.tabs.findIndex((t) => t.pending === true);
+ *  its pane shows that worker, and it stops being pending. `tab`: the one opened for that line, since two lines filed
+ *  together may be answered in either order. */
+export const bindPending = (c: Cockpit, tab: string, taskId: string): Cockpit => {
+  const at = c.tabs.findIndex((t) => t.pending === true && t.id === tab);
   if (at < 0) return c;
   return {
     ...c,
@@ -432,10 +432,11 @@ export const bindPending = (c: Cockpit, taskId: string): Cockpit => {
   };
 };
 
-/** The daemon refused: the tab that was opened for it goes, and so does the promise it was making. */
-export const closePending = (c: Cockpit): Cockpit => {
-  const at = c.tabs.findIndex((t) => t.pending === true);
-  return at < 0 ? c : dropTab(c, at);
+/** The daemon refused: the tab that was opened for it (`tab`) goes, and so does the promise it was making. With none
+ *  named, every one waiting goes: nothing here will hear its answer. */
+export const closePending = (c: Cockpit, tab?: string): Cockpit => {
+  const at = c.tabs.findIndex((t) => t.pending === true && (tab === undefined || t.id === tab));
+  return at < 0 ? c : tab === undefined ? closePending(dropTab(c, at)) : dropTab(c, at);
 };
 
 /** The strip without the tab at `at`. The tab you are on, by identity rather than by index: removing an **earlier**

@@ -109,7 +109,7 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
   /** The screen is this machine's: a page on loopback, the task's own app (#81), or hands that say their screen is. */
   const own = (): boolean => hands.own === true || isLoopbackUrl(hands.where());
   /** Whether step `i` is read before it runs: the gate's press (`gate.ts`), or files nobody named. */
-  const stops = (i: number): boolean => gated(s.steps, i, s.look, { own: own() }) || unasked(i).length > 0;
+  const stops = (i: number): boolean => gated(s.steps, i, s.look, { own: own(), full: d.profile() === 'full-auto' }) || unasked(i).length > 0;
   const relook = async (): Promise<Result<Look, string>> => {
     const looked = await hands.look();
     if (looked.ok) s.look = looked.value;

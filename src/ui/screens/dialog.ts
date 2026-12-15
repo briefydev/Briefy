@@ -20,6 +20,7 @@ import { bold, c, widthOf, type Cell, type Ink } from '../paint/model.js';
 import { wrapHung, wrapPlain } from '../markdown.js';
 import { groundOf, inkOf, type ChromeInk } from '../theme.js';
 import { marked } from './dialog-mark.js';
+import { OPTION_DIGITS } from '../keys.js';
 import type { Fault } from '../../core/fault.js';
 
 /** The semantic a toast's dot wears. Colour *and* the word in the message, never the dot alone. */
@@ -125,18 +126,17 @@ const DESCRIPTION_LEAST = 12;
 
 /** The options, each as the rows it takes: `❯ N. label` on the bar row, `  N. label` on the rest, the number
  *  quiet, the cost under the bar row at the label's own column; a description in a column two past the widest
- *  label. Numbers are right-aligned to the widest, so a tenth row does not push its label a column past the
- *  rest (§12 decision 5). Rows per option rather than one flat list: the caller says which rows are whose
+ *  label. **A row past the ninth has no number**: one key takes a row, so `10` would take row 1 (live drive,
+ *  2026-12-15: it moved a chat from a key to the plan). Rows per option rather than one flat list: the caller says which rows are whose
  *  (`Modal.picks`), and a cost's rows are its option's. **Every part wraps** — the label, the description in
  *  its column, the cost — so a row longer than the dialog goes on under itself and is never cut (2026-09-25:
  *  the picker's `price unknown` was cut at the dialog's edge). */
 export const options = (items: readonly Option[], o: { readonly bar: number; readonly room: number; readonly kind: Kind }): readonly (readonly (readonly Cell[])[])[] => {
-  const digits = String(items.length).length;
-  const label = INDENT + BAR.length + digits + DOT.length;
+  const label = INDENT + BAR.length + 1 + DOT.length;
   const lay: Lay = { label, room: Math.max(1, o.room - label), column: Math.max(0, ...items.map((item) => widthOf(named(item)))) + REST.length };
   return items.map((item, i) => {
     const on = i === o.bar;
-    const head = [c(inkOf('accent'), `${pad(INDENT)}${on ? BAR : REST}`), c(inkOf('overlay1'), `${String(i + 1).padStart(digits)}${DOT}`)];
+    const head = [c(inkOf('accent'), `${pad(INDENT)}${on ? BAR : REST}`), c(inkOf('overlay1'), OPTION_DIGITS[i] === undefined ? pad(1 + DOT.length) : `${OPTION_DIGITS[i]}${DOT}`)];
     const cost = on && item.cost !== undefined && item.cost !== '' ? wrapPlain(item.cost, lay.room).map((line) => under(label, line, 'overlay1')) : [];
     return [...labelRows(item, head, { ...lay, ink: labelInk(item, { on }) }), ...cost];
   });

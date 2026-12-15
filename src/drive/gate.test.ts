@@ -92,9 +92,11 @@ describe('what a step will hit, read before it runs (security pass 2026-09-25)',
     }
   });
 
-  it('code in the page is read as a write off this machine: what it does is in no control\'s words', () => {
-    expect(at([{ step: 'code', js: 'return document.title' }])).toBe(true);
-    expect(at([{ step: 'code', js: 'return document.title' }], 0, look('http://127.0.0.1:5173/'))).toBe(false);
+  it('code in the page is read off this machine, and on full-auto only where its plan says it cannot be taken back', () => {
+    const reads: readonly PlanStep[] = [{ step: 'code', js: 'return document.title' }];
+    expect([at(reads), gated(reads, 0, look(), { full: true })]).toEqual([true, false]);
+    const sends = { step: 'code' as const, js: 'document.forms[0].submit()', outcome: 'the application is submitted' };
+    expect([gated([sends], 0, look(), { full: true }), at([sends], 0, look('http://127.0.0.1:5173/'))]).toEqual([true, false]);
   });
 });
 

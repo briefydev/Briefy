@@ -131,6 +131,8 @@ const turnEffort = (req: ChatRequest): { readonly effort?: (typeof TURN_LEVELS)[
 
 /** The turn running on a thread, which a line typed while it answers is steered into (`turn/steer`). */
 type Active = { current: { readonly t: Thread; readonly turnId: string } | null };
+const steered = async ({ current: on }: Active, input: readonly unknown[]): Promise<boolean> =>
+  on !== null && (await on.t.server.call('turn/steer', { threadId: on.t.id, input, expectedTurnId: on.turnId })).ok;
 
 /** One turn on the thread; Esc interrupts it at once, and a server that does not end it is given up on. Every thread
  *  it starts is counted in its usage and stopped with it, on Esc and at its end (`codex-agents.ts`). */
@@ -373,10 +375,8 @@ export const codexThreadProvider = (opts: CodexOptions): Provider => {
       yield* turnOn(thread.value, req, { ...(signal === undefined ? {} : { signal }), active, harness });
     },
     // A line typed while the thread answers goes into the answer itself (task row 81), as the turn's own input.
-    steer: async (said) => {
-      const on = active.current;
-      return on !== null && (await on.t.server.call('turn/steer', { threadId: on.t.id, input: [{ type: 'text', text: said, text_elements: [] }], expectedTurnId: on.turnId })).ok;
-    },
+    steer: (said) => steered(active, [{ type: 'text', text: said, text_elements: [] }]),
+    show: (images) => steered(active, images.map((i) => ({ type: 'image', url: `data:${i.mediaType};base64,${i.data}` }))),
     // The process and the thread are warm before the first line (task row 81): their boot is paid while nobody waits.
     // The thread opens on the provider's own prefix, which is the front's.
     warm: () => {

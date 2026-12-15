@@ -3,6 +3,8 @@ import { mkdtemp, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
 import { underHome } from '../core/repo.js';
+import { ok } from '../core/result.js';
+import { picturesFull, picturesOpened, showing } from '../providers/picture.js';
 import { readFileTool } from './read_file.js';
 import { toolCtx as ctx } from './fixture.js';
 
@@ -61,12 +63,34 @@ describe('read_file', () => {
     expect(r.ok && typeof r.value === 'object' && r.value !== null && 'text' in r.value ? r.value.text : null).toContain('hello from outside');
   });
 
-  it('refuses a binary file with a plain reason, never garbled text', async () => {
+  it('answers a picture with where it is, for its pixels to follow, and refuses any other binary file with a plain reason', async () => {
     const repo = await mkdtemp(join(tmpdir(), 'briefy-repo-'));
-    const png = join(repo, 'shot.png');
-    await writeFile(png, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00]));
-    const r = await readFileTool.invoke({ path: png }, ctx(repo));
-    expect(r.ok).toBe(false);
+    const [png, pdf] = [join(repo, 'shot.png'), join(repo, 'a.pdf')];
+    const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00]);
+    await Promise.all([png, pdf].map((at) => writeFile(at, bytes)));
+    expect(await readFileTool.invoke({ path: 'shot.png' }, ctx(repo))).toEqual({ ok: true, value: { path: 'shot.png', picture: png } });
+    const r = await readFileTool.invoke({ path: pdf }, ctx(repo));
     expect(!r.ok && r.error).toContain('binary file');
+    expect(await picturesOpened([{ path: 'shot.png', picture: png }, 'words', { picture: join(repo, 'gone.png') }])).toEqual([
+      { role: 'user', content: '[image: shot.png]', images: [{ mediaType: 'image/png', data: bytes.toString('base64') }] },
+      { role: 'user', content: `[${join(repo, 'gone.png')} could not be read as a picture]` },
+    ]);
+    // Twenty in one conversation, and what only bears the name is not sent.
+    const twenty = [{ role: 'user' as const, content: '', images: Array.from({ length: 20 }, () => ({ mediaType: 'image/png' as const, data: '' })) }];
+    expect(await picturesOpened([{ picture: png }], twenty)).toEqual([{ role: 'user', content: `[${png} is not shown: 20 pictures at most in one conversation]` }]);
+    // A line may bring four more: past sixteen there is no room for them.
+    const holding = (n: number) => picturesFull([{ role: 'user', content: '', images: twenty.flatMap((m) => m.images.slice(0, n)) }]);
+    expect([holding(17), holding(16)]).toEqual([true, false]);
+    // A JPEG that bears a PNG's name is sent as what it is.
+    await writeFile(png, Buffer.from('ffd8ffe0', 'hex'));
+    expect(await picturesOpened([{ picture: png }])).toMatchObject([{ images: [{ mediaType: 'image/jpeg' }] }]);
+    await writeFile(png, 'version https://git-lfs.github.com/spec/v1');
+    expect(await picturesOpened([{ picture: png }])).toEqual([{ role: 'user', content: `[${png} could not be read as a picture]` }]);
+    await writeFile(png, bytes);
+    // Through a path that runs the tools itself: shown, or said to be unseen, never left to be guessed.
+    const seen: unknown[] = [], value = { path: 'shot.png', picture: png };
+    const call = (show?: () => Promise<boolean>) => showing(() => Promise.resolve(ok(value)), () => (show === undefined ? {} : { show }))('read_file', {});
+    expect(await call(() => { seen.push('shown'); return Promise.resolve(true); })).toEqual(ok(value));
+    expect([seen, (await call()).ok, (await call(() => Promise.resolve(false))).ok]).toEqual([['shown'], false, false]);
   });
 });

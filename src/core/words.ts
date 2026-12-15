@@ -1,4 +1,5 @@
 // The wording every surface shares. Small on purpose: a rule about English, not about a screen.
+import { remembered } from './remembered.js';
 import { localTryAgain } from './time.js';
 
 /** The lines of a text that say something. A blank row is not a line anyone reads, and two surfaces that count
@@ -400,5 +401,5 @@ const ASKS_PR = /\b(?:open|opens|opening|create|make|raise|file|send|submit)\s+(
 const REFUSES = /\b(?:never|not|don['’]?t|dont|no|without)\b[^.\n]{0,24}$/iu;
 /** How far before an ask a refusal of it is looked for. */
 const REFUSED_WITHIN = 40;
-export const asksForPr = (request: string): boolean =>
-  [...request.matchAll(ASKS_PR)].some((m) => !REFUSES.test(request.slice(Math.max(0, m.index - REFUSED_WITHIN), m.index)));
+export const asksForPr = remembered((request: string): boolean =>
+  [...request.matchAll(ASKS_PR)].some((m) => !REFUSES.test(request.slice(Math.max(0, m.index - REFUSED_WITHIN), m.index))));

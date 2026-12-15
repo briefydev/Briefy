@@ -21,7 +21,6 @@ import { onHost } from '../workers/jail-fixture.js';
 /** The owner's own line from the proof runs, as typed. */
 const DASHBOARD = 'Build an admin dashboard. Features - (1) app shell with a collapsible sidebar, (2) Overview page with 4 KPI cards, (3) Users page with a table, (4) Orders page with status tabs, (5) Settings page with a profile form. Ship it as separate pull requests, one per feature with the shell first, and merge each PR into main before starting the next one.';
 const brief = { task: 'Build only the app shell', doneWhen: [], constraints: [] };
-const asOne = (n: number): string => `note: filed as one task — the line names ${String(n)} pieces of work; to file each as its own task on one goal, list them in tasks`;
 const startedIds = (s: ReturnType<typeof goalRunnerOn>): readonly string[] => s.started.map((r) => r.taskId);
 
 const filingOn = (h: ReturnType<typeof bootHarness>, join: typeof noTasks.join, repo = process.cwd()) =>
@@ -161,13 +160,13 @@ describe('the pieces the chat lists go out as one goal', () => {
   });
 
   // The owner, 2026-12-05: never a refusal. Wave 7: Briefy plans nothing itself — pieces the chat did not list are one
-  // task, and the ack says how to file them as a goal.
-  it('files a line that numbers pieces none were listed for as one task, with a note, never a refusal', async () => {
+  // task: the chat lists them, or files a call each.
+  it('files a line that numbers pieces none were listed for as one task, and says nothing of its own about the list', async () => {
     for (const mode of [undefined, 'implement'] as const) {
       const ctx = { ...toolCtx(), turnLine: DASHBOARD };
       const file = vi.spyOn(ctx, 'file');
       const got = await delegate.invoke({ ...brief, ...(mode === undefined ? {} : { mode }) }, ctx);
-      expect(got.ok && String(got.value)).toBe(`→ implement #1: Build only the app shell\n${asOne(5)}`);
+      expect(got.ok && String(got.value)).toBe(`→ implement #1: Build only the app shell`);
       expect(file.mock.calls[0]?.[1]?.plan).toBeUndefined();
     }
   });
@@ -234,20 +233,6 @@ describe('the pieces the chat lists go out as one goal', () => {
     // The chat names a new project's folder itself: the name rides to the door as it gave it.
     await delegate.invoke({ task: 'cut the wedding film', project: 'new: Wedding film' }, { ...ctx, file, turnLine: 'cut the wedding film' });
     expect(file.mock.calls.map((call) => call[1]?.project)).toEqual(['new', undefined, 'new: Wedding film']);
-  });
-
-  it('notes three numbered features requested as one PR per feature, none listed', async () => {
-    expect(await said('Build (1) a shell, (2) a users page, (3) settings; one PR per feature.')).toContain(asOne(3));
-  });
-
-  it('notes numbered work with check and constraint wording requested as separate PRs, none listed', async () => {
-    expect(await said('1. add the cache\n2. verify the client\n3. wire X without Y\nkeep them as separate PRs')).toContain(asOne(3));
-  });
-
-  it('reads "one PR each" as pieces too — the words a person continues with', async () => {
-    expect(await said('continue with the remaining features, one PR each, merged in order')).toContain(asOne(2));
-    expect(await said('Tasks:\n1. add the cache\n2. wire the client')).toContain(asOne(2));
-    expect(await said('Tasks: 1. add the cache 2. wire the client')).toContain(asOne(2));
   });
 
   it.each(['Done means:', '## Done means', 'Done when:', 'Acceptance criteria:'])('keeps numbered checks under %s in one task', async (heading) => {

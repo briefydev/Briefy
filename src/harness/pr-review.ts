@@ -22,7 +22,6 @@ import { gh as realGh, type Gh } from './gh.js';
 import { repoKey } from '../core/same-path.js';
 import type { StartTask } from '../tools/types.js';
 import { reviewFixes } from './pr-review-fix.js';
-import { filmerFor } from './pr-video.js';
 import { OWN_MARK } from './pr-read.js';
 import { git } from './results.js';
 import { everyLook, type Away } from './looks.js';
@@ -132,33 +131,11 @@ const bodyOf = (parts: readonly Part[], o: { readonly by: string; readonly inlin
     ['| File | What changed |', '|---|---|', ...parts.flatMap((p) => p.files).map((f) => `| \`${f.path}\` | ${f.change.replace(/\|/gu, '/')} |`)].join('\n'),
     `**${String(o.inline + o.outside.length)} finding${o.inline + o.outside.length === 1 ? '' : 's'}** — ${String(o.inline)} on the lines below${o.outside.length === 0 ? '' : ':'}`,
     ...o.outside.map((f) => `- **${f.severity}** \`${f.path}:${String(f.line)}\` — ${f.claim}`),
-    '<sub>Reply `@briefy fix` and Briefy fixes these on this branch, with a before/after video.</sub>',
+    '<sub>Reply `@briefy fix` and Briefy fixes these on this branch.</sub>',
   ].join('\n\n');
 
-/** **A review that runs the code** (the owner, 2026-09-26: "think out of the box"). A review that reads a diff says what
- *  might go wrong; one that runs it shows what does. Where the PR's app can be run, its before and after are filmed —
- *  the film Briefy's own PRs carry (`pr-video.ts`) — and posted on the PR: the reviewer watches the change work, or not. */
-const filmed = async (d: { readonly gh: Gh; readonly cwd: string; readonly repo?: string }, pr: Foreign): Promise<string> => {
-  const f = d.repo === undefined ? null : filmerFor(d.repo);
-  if (f === null) return '';
-  const base = pr.base ?? 'main';
-  await git(d.cwd, ['fetch', '--quiet', 'origin', `pull/${String(pr.number)}/head`, base]);
-  const why = await f.why(pr.head, `origin/${base}`);
-  if (why !== '') return why.startsWith('nothing to see') ? '' : ` · no video: ${why}`;
-  const took = await f.take({ id: `pr-${String(pr.number)}`, branch: pr.head, base: `origin/${base}`, line: pr.title });
-  if (!took.ok) return ` · no video: ${took.error}`;
-  const posted = await d.gh(d.cwd, ['pr', 'comment', String(pr.number), '--body', [`Briefy ran this PR — the app before and after it.`, took.value.section, OWN_MARK].join('\n\n'), ...took.value.attach]);
-  await took.value.drop();
-  return posted.ok ? ` · ${took.value.line}` : ` · the video did not post: ${posted.error.split('\n')[0] ?? ''}`;
-};
-
-/** One review, posted on the PR's head — and the PR run and filmed where it can be. */
-export const reviewPr = async (d: { readonly gh: Gh; readonly cwd: string; readonly repo?: string; readonly notes?: readonly string[]; readonly job?: ReviewerJob }, pr: Foreign): Promise<Result<string, string>> => {
-  const read = await readPr(d, pr);
-  return read.ok ? ok(`${read.value}${await filmed(d, pr)}`) : read;
-};
-
-const readPr = async (d: { readonly gh: Gh; readonly cwd: string; readonly notes?: readonly string[]; readonly job?: ReviewerJob }, pr: Foreign): Promise<Result<string, string>> => {
+/** One review, posted on the PR's head. */
+export const reviewPr = async (d: { readonly gh: Gh; readonly cwd: string; readonly notes?: readonly string[]; readonly job?: ReviewerJob }, pr: Foreign): Promise<Result<string, string>> => {
   if (d.job === undefined) return err('no model is signed in to review with');
   const diff = await d.gh(d.cwd, ['pr', 'diff', String(pr.number)]);
   if (!diff.ok) return diff;
@@ -285,7 +262,7 @@ export const githubReview = async (d: { readonly cwd: string; readonly bus: Even
   const pr = open.find((p) => p.number === n);
   if (pr === undefined) return `PR #${String(n)} is not an open PR here`;
   const job: ReviewerJob = { session: d };
-  const reviewed = await reviewPr({ gh: realGh, cwd: d.cwd, repo: d.repo, job, notes: reviewNotes(d.store, d.repo) }, pr);
+  const reviewed = await reviewPr({ gh: realGh, cwd: d.cwd, job, notes: reviewNotes(d.store, d.repo) }, pr);
   // Kept as the watch keeps its own, so every-PR review never reads this head twice.
   if (reviewed.ok) d.bus.emit({ type: 'pr.reviewed', number: pr.number, head: pr.head, said: reviewed.value });
   return said(reviewed);

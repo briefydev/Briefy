@@ -270,6 +270,19 @@ describe('the shell behind its card', () => {
     expect([...asking.asked, ...news.asked]).toEqual([]);
   });
 
+  // 2026-12-15: Esc ended the turn, and the line it had started in the jail ran on to its end.
+  onHost('ends a jailed line with its turn and asks nobody', async () => {
+    const dir = await fixtureRepo({ 'a.txt': 'before\n' }, 'base');
+    const stop = new AbortController();
+    const { asked, gate } = behindTheGate(dir, 'y', { ...dialAt('auto-edits'), signal: stop.signal });
+    const line = gate.call('c2', 'shell', { command: 'touch started; sleep 30; touch late' });
+    await vi.waitFor(() => { expect(existsSync(join(dir, 'started'))).toBe(true); }, { timeout: 5000 });
+    stop.abort();
+    const ended = await line;
+    expect(ended.ok ? '' : ended.error).toMatch(/stopped with its turn$/u);
+    expect([existsSync(join(dir, 'late')), asked]).toEqual([false, []]);
+  });
+
   // The first exam run with the chat checking its claims, 2026-11-29: `npx tsx -e …` waited 71 s on a registry the
   // look cannot reach, was turned away, and raised a card for a run that only confirmed an invoice number.
   onHost('runs a check read-only and asks nobody, whatever the jail turns away, and tells npm the look has no internet', async () => {
@@ -277,7 +290,7 @@ describe('the shell behind its card', () => {
     const { asked, gate } = behindTheGate(dir, 'y');
     expect(await gate.call('c1', 'shell', { command: 'cat a.txt', check: true })).toEqual({ ok: true, value: 'before' });
     expect((await gate.call('c2', 'shell', { command: 'echo after > a.txt', check: true })).ok).toBe(false);
-    expect(await gate.call('c3', 'shell', { command: 'curl -s https://example.com/x', check: true })).toEqual({ ok: false, error: 'a check runs with no internet: it reaches example.com, past this machine' });
+    expect(await gate.call('c3', 'shell', { command: 'curl -s https://example.com/x', check: true })).toEqual({ ok: false, error: `\n\nexit 6\n${CHECK_READS}` });
     expect(asked).toEqual([]);
     expect(readFileSync(join(dir, 'a.txt'), 'utf8')).toBe('before\n');
     expect(await gate.call('c4', 'shell', { command: 'printenv npm_config_offline', check: true })).toEqual({ ok: true, value: 'true' });
@@ -305,7 +318,8 @@ describe('the shell behind its card', () => {
     const no = behindTheGate(await folder(), 'n', dialAt('manual'));
     // Step 5b: the way to Finder is said in the answer where `open` did not run, not in the tool's description.
     expect(await no.gate.call('c1', 'shell', { command: 'open -a Finder' })).toEqual({ ok: false, error: `denied by user: shell — open reaches your apps, windows or processes — ${SHOW_INSTEAD}` });
-    expect(await no.gate.call('c5', 'shell', { command: 'open -R brief.md', check: true })).toEqual({ ok: false, error: `a check runs with no internet: open reaches your apps, windows or processes — ${SHOW_INSTEAD}` });
+    const checked = await no.gate.call('c5', 'shell', { command: 'open -R brief.md', check: true });
+    expect(checked.ok ? '' : checked.error).toContain(` — ${SHOW_INSTEAD}`);
     expect(SHOW_INSTEAD).toBe('act show puts a file in Finder with no card');
     expect(shell.description).not.toContain('act show');
     expect(no.asked).toEqual(['run “open -a Finder” as you, outside Briefy\'s jail, with your full reach? It needs more than a read-only look — open reaches your apps, windows or processes']);
@@ -770,13 +784,14 @@ describe('the fourth matrix’s cards', () => {
   });
 
   // The fifth matrix's vplay: `sleep 2; pgrep -fl ffplay` was refused; a plain sleep first runs as a bare pgrep does.
-  it('runs a check’s plain pgrep as it is, after a plain sleep too, and still refuses one the shell joins', async () => {
+  it('runs a check’s plain pgrep as it is, after a plain sleep too, and tries one the shell joins in the read-only look', async () => {
     const dir = await folder();
     const run = vi.spyOn(runner, 'runShell').mockResolvedValue({ command: 'pgrep -fl ffplay', ok: true, output: '4242 ffplay x.mp4' });
     try {
       const at = watched(dir, 'manual');
       for (const command of ['pgrep -fl ffplay', 'sleep 2; pgrep -fl ffplay', 'sleep 1 && pgrep -fl ffplay']) expect(await at.gate.call('c', 'shell', { command, check: true }), command).toEqual({ ok: true, value: '4242 ffplay x.mp4' });
-      for (const command of ['pgrep -fl ffplay | head -1', 'sleep 2; pgrep -fl ffplay | head -1']) expect(await at.gate.call('j', 'shell', { command, check: true }), command).toEqual({ ok: false, error: 'a check runs with no internet: pgrep reaches your apps, windows or processes' });
+      for (const command of ['pgrep -fl ffplay | head -1', 'sleep 2; pgrep -fl ffplay | head -1']) expect(await at.gate.call('j', 'shell', { command, check: true }), command).not.toEqual({ ok: true, value: '4242 ffplay x.mp4' });
+      // Never refused unrun (2026-12-13: "could not run … a check runs with no internet"), and nobody is asked.
       expect([at.asked.length, run.mock.calls.length]).toEqual([0, 3]);
     } finally { vi.restoreAllMocks(); }
   });

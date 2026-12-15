@@ -1,7 +1,6 @@
 import { answersOnly } from './ask.js';
 import { cardsWaitLine } from './tell-card.js';
-import { selfAnswer } from './front-self.js';
-import type { Front, FrontOptions } from './front.js';
+import type { FrontOptions } from './front.js';
 import type { Door } from '../core/relay.js';
 // A turn answered without a model (R1): memory and slash lines, a task filed through `+`, a line nobody can parse, the
 // daemon's routine news. Out of `front.ts` for size (R6), whole: the turn's events, its refusal, and the answer.
@@ -49,10 +48,10 @@ export const local = async (o: { readonly bus: EventBus }, turnId: string, l: Lo
 };
 
 /** A line answered without a model: one that only answers while cards wait — the cards', never a turn (row 41,
- *  `tell-card.ts cardsWaitLine`) — or a question about Briefy's own state (`front-self.ts`). Null for every other. */
-export const answeredHere = (o: FrontOptions, front: Front, input: string): string | null => {
+ *  `tell-card.ts cardsWaitLine`). Null for every other: "what's going on?" is the model's, which holds the same state. */
+export const answeredHere = (o: { readonly asker: Pick<FrontOptions['asker'], 'pending'> }, input: string): string | null => {
   const waiting = answersOnly(input) ? o.asker.pending() : [];
-  return waiting.length > 0 ? cardsWaitLine(waiting) : selfAnswer(o, front, input);
+  return waiting.length > 0 ? cardsWaitLine(waiting) : null;
 };
 
 /** Where a turn was typed; a caller that does not say is at this machine. */

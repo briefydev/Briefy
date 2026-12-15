@@ -114,8 +114,12 @@ const dialed = (tool: Tool, input: unknown, ctx: ToolContext, permission: Permis
   const dial = permission === 'write' && personTyped(ctx) && undoable(tool, input, ctx.cwd) ? UNDOABLE_AT[ctx.tasks.profile()] : undefined;
   if (dial !== undefined) return dial;
   if (permission === 'write' && nobodyAskedFor(ctx.store, ctx.repo, ctx.tasks.profile()) !== null) return 'allow';
-  return carded(tool, input, ctx);
+  return broughtOrCarded(tool, input, ctx);
 };
+
+/** **On full-auto a clone or a fetch runs unasked**: it only brings something in. Any other outward call is the card. */
+const broughtOrCarded = (tool: Tool, input: unknown, ctx: ToolContext): Decision | Promise<Decision> =>
+  inForce(ctx.tasks.profile(), ctx.tasks.shadow().state) === 'full-auto' && personTyped(ctx) && tool.bringsIn?.(input) === true ? 'allow' : carded(tool, input, ctx);
 
 export const askingPermits: Permits = (tool, input, ctx) => {
   const refused = fromAPhone(tool, input, ctx);

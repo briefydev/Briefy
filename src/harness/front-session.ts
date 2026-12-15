@@ -24,6 +24,7 @@ import { frontEffort, levelFor, type ModelEffort } from './effort.js';
 import type { FrontOptions } from './front.js';
 import { runTurn, startedOf, type TurnOptions, type TurnResult } from './turn.js';
 import { sinceStart } from './chat-start.js';
+import { picturesFull } from '../providers/picture.js';
 
 export const managed = (registry: Registry): ManagedTool[] =>
   registry.list().map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema, shape: t.shape }));
@@ -82,6 +83,8 @@ export type Session = {
   /** Set while a closing thread writes its account of itself (`restart`): no tool of ours answers it then, so it
    *  can draw no card and act on nothing. */
   accounting?: boolean;
+  /** Lines said to the running turn on a path Briefy runs the tools for (`turn.ts saidSince`): emptied as it takes them. */
+  readonly inbox: string[];
   /** The newest turn run on this thread: what a guess its path makes after the turn is a guess about (task row 96). */
   last?: string;
 };
@@ -176,7 +179,7 @@ const accountOf = async (s: Session, parent: RequestIdentity): Promise<string> =
 
 /** **A checkpoint, never a compaction** (T67 row 3): the vendor keeps
  *  the thread, so nothing on this side ever trimmed it — the drive's front read 140k of 200k after ~20 turns and
- *  carried 69 % across a relaunch. Past `FRONT.threadTokens` the thread closes, a fresh one opens on the same
+ *  carried 69 % across a relaunch. Past `TurnResult.limit` the thread closes, a fresh one opens on the same
  *  model, and its first message carries the old thread's account of itself and the newest turns; the bar hears it
  *  (`front.restarted`). */
 const restart = async (s: Session, held: number, parent: RequestIdentity): Promise<void> => {
@@ -309,6 +312,9 @@ const heldOff = (s: Session, t: Turn): Result<TurnResult, string> | null => {
   return err(held);
 };
 
+const parentOf = (s: Session, t: Turn): ReturnType<typeof accountingParent> => accountingParent(s.o.store, s.o.repo, t.parentRequest === undefined ? {} : { request: t.parentRequest });
+/** Whether its thread restarts: at its model's own size, as the turn said it, or where its pictures near the most one request may weigh. */
+const isFull = (s: Session, r: TurnResult, size: number): boolean => size >= (r.limit ?? FRONT.threadTokens) || picturesFull(s.history);
 const putTurn = async (s: Session, t: Turn): Promise<Result<TurnResult, string>> => {
   await tuned(s);
   if (t.settle !== undefined) return eventTurn(s, t, t.settle);
@@ -316,19 +322,22 @@ const putTurn = async (s: Session, t: Turn): Promise<Result<TurnResult, string>>
   const carry = s.carry;
   const held = s.provider.keepsHistory ? s.provider.heldTokens : undefined;
   const base = shared(s, t);
-  const parent = accountingParent(s.o.store, s.o.repo, t.parentRequest === undefined ? {} : { request: t.parentRequest });
+  const parent = parentOf(s, t);
   if (!parent.ok) return err(parent.error.message);
   const provider = metered(s, parent.value);
-  const result = await runTurn({ ...carriedTurn(base, t, carry, held), provider, history: s.history });
+  s.inbox.length = 0;
+  const keep = (messages: readonly ChatMessage[]): void => { s.carry = null; s.history = kept(s.provider, opened(messages, s.history.length, s.provider.toolMode === 'dispatch' ? null : carry)); };
+  const result = await runTurn({ ...carriedTurn(base, t, carry, held), provider, history: s.history, inbox: () => s.inbox.splice(0), ...(s.provider.keepsHistory ? {} : { cut: keep }) });
+  // A line it never took is still in the client's queue, and is the next turn.
+  s.inbox.length = 0;
   if (!result.ok) return result;
   heardBack(s.candidate.id);
-  s.carry = null;
-  s.history = kept(s.provider, opened(result.value.messages, s.history.length, carry));
+  keep(result.value.messages);
   s.recent = [...s.recent, { asked: t.input, said: result.value.text }].slice(-FRONT.recapTurns);
   // The thread's own size, as its last request measured it — never the turn's sum: five tool rounds on a 31k thread
   // summed to 171,871 and restarted it (task row 95). A conversation Briefy keeps is measured the same way.
   const size = s.provider.keepsHistory && held === undefined ? 0 : (result.value.held ?? 0);
-  if (size >= FRONT.threadTokens) await restart(s, size, parent.value);
+  if (isFull(s, result.value, size)) await restart(s, size, parent.value);
   return result;
 };
 

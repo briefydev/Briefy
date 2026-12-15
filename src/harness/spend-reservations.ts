@@ -124,9 +124,10 @@ export const claimsNow = (store: Store): Claims => {
   return { open: open.value, lost: lost.value };
 };
 
-/** One leg's slice of a plan route's request (250k weighted, above the p90 leg measured, 210,735 weighted,
+/** One leg's slice of its request, on a plan or where its own process books what it spends (250k weighted, above the p90 leg measured, 210,735 weighted,
  *  `estimate.ts budgetCap`, 2026-11-03): a leg may spend past it — the route is advisory and its rows count — but one
- *  leg never holds a whole request while its siblings wait. */
+ *  leg never holds a whole request while its siblings wait (2026-12-13: on a key each leg claimed 3,000,000 tokens, and
+ *  two of a goal's tasks never started). */
 const LEG_SLICE = 250_000;
 type Fit = number | { readonly by: 'day' | 'request' | 'task'; readonly held: string };
 const requestFit = (store: Store, ask: Ask, claims: Claims, available: number): Fit => {
@@ -145,7 +146,7 @@ const dayRoom = (store: Store, claims: Claims, at: Day): Room => {
   return { room: dayTokens(at.dayUsd) - spent - others, over: `${String(spent)} tokens spent and ${String(others)} reserved by unresolved dispatches; no positive daily/task allowance remains (advisory)` };
 };
 const keyFit = (store: Store, ask: Ask, claims: Claims, at: Day & { readonly taskLeft: number }): Fit => {
-  const day = dayRoom(store, claims, at), available = Math.min(at.taskLeft, day.room);
+  const day = dayRoom(store, claims, at), available = Math.min(at.taskLeft, day.room, ask.proof === 'ledger' ? LEG_SLICE : Number.POSITIVE_INFINITY);
   return available < 1 ? { by: 'day', held: day.over } : requestFit(store, ask, claims, available);
 };
 /** Work on a plan: no day's token line (S115); one leg's slice of its request. */

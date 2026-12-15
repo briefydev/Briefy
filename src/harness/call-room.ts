@@ -7,6 +7,7 @@
 import type { Limits } from '../core/limits.js';
 import type { InvocationStart } from '../memory/invocation-usage.js';
 import type { Store } from '../memory/store.js';
+import { humanTokens } from './front-format.js';
 import { claimsNow, drawsReserve, roomOfRequest } from './spend-reservations.js';
 
 type RequestLimits = () => Pick<Limits, 'taskRequestTokens' | 'goalRequestTokens'>;
@@ -14,7 +15,7 @@ type RequestLimits = () => Pick<Limits, 'taskRequestTokens' | 'goalRequestTokens
 export type CallReserve = (start: InvocationStart, most: number) => number | string;
 
 /** The one sentence a call its request cannot hold is refused in; `over` is what the request has spent and holds. */
-const notSent = (over: string): string => `Not sent: its request has no room left for this call (${over}); carrying its work on raises its allowance.`;
+const notSent = (over: string, most: number): string => `Not sent: its request has no room left for this call, up to ${humanTokens(Math.round(most))} tokens (${over}); carrying its work on raises its allowance.`;
 
 /** **The reservation a request's call makes**: its request's allowance fixed if this is its first admission, as the
  *  gate fixes a leg's (`request-room.ts admittedRequest`), then its most tokens against what the request has left. A call
@@ -25,5 +26,5 @@ export const callReserveOn = (store: Store, limits: RequestLimits): CallReserve 
   const row = start.taskId === null ? null : store.task(start.taskId);
   if (row?.ok === false) throw row.error;
   const room = roomOfRequest(store, { request: start.parent, draws: drawsReserve(row?.value ?? null, {}) }, claimsNow(store));
-  return room.room >= most ? most : notSent(room.over);
+  return room.room >= most ? most : notSent(room.over, most);
 };

@@ -12,7 +12,7 @@ import { burst } from '../ui/chords.js';
 import { createApply, createSubmit } from '../ui/commands.js';
 import { commandAction } from './command-flow.js';
 import { closesCards, keepsRefusedCards, sendsHeldAnswers } from './card-close.js';
-import { dropElsewhere, dropFrom, dropInserter, keepDropped } from '../ui/drop.js';
+import { dropElsewhere, dropFrom, dropInserter, keepDropped, keepLarge } from '../ui/drop.js';
 import { paths } from '../core/paths.js';
 import { startsProject } from '../core/refuse-init.js';
 import { createLive } from '../ui/live.js';
@@ -41,12 +41,12 @@ import { createAddRepo } from './add-repo.js';
 import { DOCK_PANE, focusPane, gotoTab } from '../ui/cockpit-tree.js';
 import { createAnchor } from './anchor.js';
 import { createFileTask, type FileTask } from './file-task.js';
-import { landFronts, leftCrew, newTask } from './room-open.js';
+import { landFronts, agentLeft, newTask } from './room-open.js';
 import { createExit } from './exit.js';
 import { createTour } from './tour.js';
 import { cornerNamed, cornerSaid, createCall, createSay, type Say } from './say.js';
 import { modalScroller } from './modal.js';
-import { decodeStream, type Input } from './input.js';
+import { decodeStream } from './decode-stream.js'; import type { Input } from './input.js';
 import { paste } from './pty-input.js';
 import { createEffects } from './effects.js';
 import { clientStallWatch, inputWord, LAG_SAMPLE_MS, timedClient } from './stalls.js';
@@ -142,7 +142,7 @@ const createActions = (s: Session, term: Term, painter: Painter, o: { readonly f
   // Built per drop, so a path is resolved against the repo this session is in *now* (17.1), not the one it opened in.
   // With the daemon on another machine a dropped file is said, never mentioned: the file is here (`briefy --host`).
   // A folder where work starts a project spells every drop from home (`dropFrom`), so its files are found to copy in.
-  const insertDrop = (text: string): boolean => (there === undefined ? dropInserter({ update: s.updateEditor, repo: dropFrom(s.state().attached, (folder) => startsProject(folder, homedir())), exists: existsSync, keep: keepDropped(paths.home) })(text) : dropElsewhere(text, { exists: existsSync, say, target: there.target }));
+  const insertDrop = (text: string): boolean => (there === undefined ? dropInserter({ update: s.updateEditor, repo: dropFrom(s.state().attached, (folder) => startsProject(folder, homedir())), exists: existsSync, keep: keepDropped(paths.home), large: keepLarge(paths.home) })(text) : dropElsewhere(text, { exists: existsSync, say, target: there.target }));
   const { addRepo, browsed, holds } = createAddRepo(s, painter, { runLine });
   adds.current = addRepo;
 
@@ -269,8 +269,9 @@ export const runClient = (raw: ClientProps, term: Term): Client & Pick<Session, 
     live(e);
     repoEvent(e);
     cornerNamed(e, actions.say);
-    // A row removed from the crew lets the selection, the keys and its tabs go with it (`room-open.ts leftCrew`).
-    if (e.type === 'task.dismissed') leftCrew(s, e.taskId);
+    // A row removed from the crew lets the selection, the keys and its tabs go with it (`room-open.ts agentLeft`).
+    // An agent of yours that was stopped, or never opened, has no terminal left to show: its tab goes the same way.
+    agentLeft(s, e);
     // Where this copy's update stands (2026-12-11): the daemon's word — the status line's pill (`update-shown.ts`).
     if (e.type === 'update.changed') showUpdate(pillWindow, e.shown);
     if (e.type === 'models.discovered') void actions.frontsChanged();

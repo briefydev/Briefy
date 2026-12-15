@@ -1,21 +1,18 @@
 // The turns a screen has open (front-door E1): a slash command is an action, answered beside a chat turn still
 // streaming, so a screen is busy while any turn is open — never only until the first of them ends.
-import { LATENCY } from '../core/budgets.js';
 
-/** Every turn still open, by id, with when it was last heard. */
+/** Every turn still open, by id, with when it began. */
 export type OpenTurns = readonly { readonly id: string; readonly at: number; readonly kind: string }[];
 /** A turn's event as this reads it: which turn, what happened to it, and when. */
 type Heard = { readonly type: string; readonly turnId: string; readonly at: number; readonly kind?: string };
 
-/** The turns open once a turn's event is heard: a start opens one, an end closes its own, and one whose end never came —
- *  a daemon that died under it — is let go once silent past a model round (`LATENCY.turnTimeoutMs`), never busy for
- *  ever. `at` is when the turn was last heard, not when it started: a turn that works for minutes, or waits on a card,
- *  is alive at every event of its own, and timing it from its start dropped it after 90 s, so the chat looked done
- *  while it worked (owner, 2026-12-04). */
+/** The turns open once a turn's event is heard: a start opens one, and only its own end closes it. How long it has been
+ *  silent says nothing: a chat turn at work in its tools for minutes was read as over, its working row went, and the next
+ *  line was sent as a turn of its own (the owner, 2026-12-13). One whose daemon died under it is ended as the client
+ *  comes back to a daemon (`engine/attach.ts endings`). */
 const openAfter = (open: OpenTurns, e: Heard): OpenTurns => {
-  const live = open.flatMap((t) => (t.id === e.turnId ? [{ ...t, at: e.at }] : e.at - t.at < LATENCY.turnTimeoutMs ? [t] : []));
-  if (e.type === 'turn.started') return [...live, { id: e.turnId, at: e.at, kind: e.kind ?? '' }];
-  return e.type === 'turn.done' || e.type === 'turn.error' ? live.filter((t) => t.id !== e.turnId) : live;
+  if (e.type === 'turn.started') return [...open.filter((t) => t.id !== e.turnId), { id: e.turnId, at: e.at, kind: e.kind ?? '' }];
+  return e.type === 'turn.done' || e.type === 'turn.error' ? open.filter((t) => t.id !== e.turnId) : open;
 };
 
 /** The kinds that answer on the conversation's lane: the turn a stop is for (front-door E2). An action answers at once,

@@ -10,6 +10,7 @@ import { askingPermits, createDispatcher, forCall, PLANNED, type UndoableEdit } 
 import { createBus, type Stamped } from '../core/events.js';
 import { createRegistry } from '../tools/registry.js';
 import { act } from '../tools/act.js';
+import { git } from '../tools/git.js';
 import { cancellationSignal } from '../core/abort.js';
 import { err, ok } from '../core/result.js';
 import { createAsker } from './ask.js';
@@ -93,6 +94,22 @@ describe('askingPermits', () => {
     // Outward never rides the dial: full-auto was never consent to leave the machine.
     expect(refusal(await askingPermits(on('outward'), {}, ctx('full-auto')))).toBe('denied by user: t-outward');
     expect(asked).toEqual(['t-write', 't-outward']);
+  });
+
+  it('clones and fetches with no card on full-auto, and never below it, nor for a push or a line that can name a program', async () => {
+    const base = toolCtx('/app'), cards: string[] = [];
+    const on = (profile: 'auto-edits' | 'full-auto') => ({ ...base, turnLine: 'get me a copy of x', tasks: { ...base.tasks, profile: () => profile, shadow: () => LIVE }, ask: (text: string) => { cards.push(text); return Promise.resolve('n'); } });
+    const clone = { args: ['clone', 'https://github.com/example/x.git', '/tmp/x'] };
+    expect(await askingPermits(git, clone, on('full-auto'))).toBe('allow');
+    for (const line of ['fetch --prune origin', 'fetch origin pull/7/head:pr-7']) expect(await askingPermits(git, { args: line.split(' ') }, on('full-auto'))).toBe('allow');
+    expect(refusal(await askingPermits(git, clone, on('auto-edits')))).toBe('denied by user: git');
+    const ours = ['push origin main', 'push --force origin main', '-c core.sshCommand=x fetch', 'fetch --upload-pack=x origin', 'clone -c core.sshCommand=x u d', 'clone --template=x u d', 'clone ext::x d', 'fetch origin +main:feature', 'fetch --prune origin main:work'];
+    for (const line of ours) expect(refusal(await askingPermits(git, { args: line.split(' ') }, on('full-auto')))).toBe('denied by user: git');
+    expect(refusal(await askingPermits(git, { args: ['fetch'], then: [['push']] }, on('full-auto')))).toBe('denied by user: git');
+    // Full-auto asked for and not yet taken runs as auto-edits.
+    const wanted = on('full-auto');
+    expect(refusal(await askingPermits(git, clone, { ...wanted, tasks: { ...wanted.tasks, shadow: () => ({ ...LIVE, state: 'shadow' as const }) } }))).toBe('denied by user: git');
+    expect(cards).toHaveLength(ours.length + 3);
   });
 
   it('hands a card what its tool shows of the call, and no more than the words where it shows nothing', async () => {

@@ -100,22 +100,18 @@ const beforeModel = (raw: string): Route | null => {
  *  all tasks now" (R27, 2026-09-04). The panic word must never start a worker. */
 const CONTROL_TAIL = /(?:\s+(?:right\s+)?(?:now|please|immediately|asap|already))*\s*[.!]*$/u.source;
 const CONTROL = new RegExp(`^(stop|kill|cancel|halt|abort|pause|resume|unpause)\\s+(?:(?:all|every)\\s+(?:the\\s+)?(?:running\\s+)?(?:tasks?|workers?)|the\\s+(?:running\\s+)?(?:tasks|workers)|everything|(?:task\\s+)?#?(\\d+))${CONTROL_TAIL}`, 'iu');
-/** The verb on its own, with nothing after it. "stop" filed a task called "stop" and spawned a worker to do it.
- *  It is not work and it is not a question: it is the developer reaching for the brake, so it lands on the
- *  control command and the command says what it stopped. */
-const BARE_CONTROL = new RegExp(`^(stop|kill|cancel|halt|abort|pause|resume|unpause)${CONTROL_TAIL}`, 'iu');
-
-/** The slash command a control line means — `/kill all`, `/pause 12`, `/resume 7` — or null when it is not one. */
+/** The slash command a control line means — `/kill all`, `/pause 12`, `/resume 7` — or null when it is not one. A bare
+ *  "stop" is the model's: it killed every running task unasked (2026-12-15). */
 export const controlCommand = (text: string): string | null => {
   const line = text.trim();
-  const m = CONTROL.exec(line) ?? BARE_CONTROL.exec(line);
+  const m = CONTROL.exec(line);
   if (!m) return null;
   const [, verb = '', id] = m;
   const name = verb.toLowerCase() === 'pause' ? '/pause' : verb.toLowerCase() === 'resume' || verb.toLowerCase() === 'unpause' ? '/resume' : '/kill';
   return `${name} ${id ?? 'all'}`;
 };
 
-const control = (line: string): Route | null => (CONTROL.test(line) ? { kind: 'command', rule: 'task-control' } : BARE_CONTROL.test(line) ? { kind: 'command', rule: 'bare-control' } : null);
+const control = (line: string): Route | null => (CONTROL.test(line) ? { kind: 'command', rule: 'task-control' } : null);
 
 /** `default` is not a residue any more: it is where a question and a piece of work both go, to be told apart by
  *  the front's model, which has `delegate` for the one and an answer for the other. */

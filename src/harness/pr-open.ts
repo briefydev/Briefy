@@ -29,8 +29,8 @@ import { droppedPublication, publicationRemote, pushedOnly } from './pr-publicat
 import type { PrPatch } from '../memory/store-prs.js';
 
 export type PrDeps = OwnDeps & { readonly bus: EventBus; readonly gh?: Gh; /** Asked while a PR waits for GitHub (`pr-offline.ts`); a test's own. */ readonly net?: Net };
-/** How a video is decided (step 10): `auto` films whenever it can (full-auto), `ask` offers it on a card, `none`
- *  films nothing. `chosen` keeps the card's answer, so a PR made again once the network is back asks nothing twice. */
+/** How a video is decided (step 10): `auto` films it, the person having said yes; `ask` offers it on a card; `none`
+ *  films nothing, as full-auto does (2026-12-13: it put two videos of unrelated screens on a pull request). `chosen` keeps the card's answer, so a PR made again once the network is back asks nothing twice. */
 type Video = { readonly video?: 'auto' | 'ask' | 'none'; readonly chosen?: { video?: boolean } };
 
 const SHORT = 8;
@@ -83,7 +83,7 @@ export const prSnapshot = (store: PrDeps['store'], workId: string): PrRow => {
 
 type Branched = Parameters<Parameters<typeof withBranch>[2]>[0];
 
-/** Full-auto films by itself; a typed `/pr` offers it, and a caller with nobody to ask films nothing. */
+/** A typed `/pr` offers it, and a caller with nobody to ask films nothing. */
 const wantsVideo = async (d: PrDeps, row: Branched, o: Video): Promise<boolean> => {
   if (o.video === 'auto') return true;
   if (o.video === 'none' || d.asker === undefined) return false;
@@ -92,8 +92,8 @@ const wantsVideo = async (d: PrDeps, row: Branched, o: Video): Promise<boolean> 
   return yes;
 };
 
-/** **The video, decided** (step 10): filmed where the change can be seen and the owner's words allow it — by
- *  itself on full-auto, on a "with video" card otherwise. What comes back is the `--attach` flags, what the body
+/** **The video, decided** (step 10): filmed where the change can be seen and the owner said yes, on
+ *  a "with video" card. What comes back is the `--attach` flags, what the body
  *  says (the players' places, or why there is no video) and the line that says what happened. */
 type Filmed = { readonly attach: readonly string[]; readonly body: string; readonly line: string; readonly drop?: () => Promise<void> };
 

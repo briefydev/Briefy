@@ -58,6 +58,7 @@ export const kiloRoom = roomDoor({
   also: ['kilocode'],
   versions: ROOM_VERSIONS,
   update: `${CLI} upgrade`,
+  pkg: '@kilocode/cli',
   home: kiloHome,
   ...FORK_DOOR,
   login: { env: KEY, asks: 'a Kilo API key', make: 'app.kilo.ai → your account', shape: /^[\w.-]{20,}$/u },

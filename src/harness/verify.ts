@@ -531,7 +531,7 @@ const reviewed = async ({ cwd, base, report, repo }: Pick<VerifyInput, 'cwd' | '
  *  its `checks` (`Verification`), so it never vouches: where none of the project's ran for real the verdict is
  *  `ungated` and full-auto holds it (the read of the first build: a worker's own `"run": "true"` beside a project check
  *  that did not apply had full-auto merge a diff no project check ran on). */
-/** How a gate's line says the work brought its own checks (`no-checks.ts` reads it back). */
+/** How a gate's line says the work brought its own checks. */
 export const BROUGHT = 'the branch brought';
 export const gateOf = async (cwd: string, base: string, at?: string): Promise<{ readonly contract: Check; readonly gate: readonly DeclaredCheck[]; readonly declared: readonly DeclaredCheck[]; readonly added: readonly DeclaredCheck[] }> => {
   const declared = await declaredChecks(cwd, at ?? base);

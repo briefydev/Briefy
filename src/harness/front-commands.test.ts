@@ -7,7 +7,6 @@ import { compileMemory } from '../memory/compile.js';
 import { offlineFront, turnText } from './fixture.js';
 import { fakeWorkerDone } from './completion-fixture.js';
 import { NO_INSTALLED_CHAT } from '../providers/logins.js';
-import { voiceOf } from '../core/voice-fixture.js';
 import { COMMANDS } from '../core/commands.js';
 import type { Stamped } from '../core/events.js';
 import { liftOf } from '../memory/rules.js';
@@ -174,7 +173,7 @@ describe('the running line counts goals (row 10)', () => {
       const goals = front.store.goals();
       if (!goals.ok) throw goals.error;
       vi.spyOn(front.store, 'goals').mockReturnValue(ok(goals.value.map((g) => ({ ...g, state }))));
-      const said = await front.front.run('what is running');
+      const said = await front.front.run('/status');
       const word = state === 'running' ? state : `unknown (${state})`;
       expect(said.ok && said.value.text).toContain(`Nothing is running · no tasks in this repo yet · goal ${g.value} ${word}`);
     } finally {
@@ -207,18 +206,12 @@ describe('the running line says the work you asked for, by its title once', () =
 
 describe('the same lines through the real turn (R29)', () => {
   // Nothing is signed in and no CLI installed: a line that reaches the chat's turn is answered with why there is no chat.
-  it('answers the status question from the store and hands the repo and the work to the model — never a worker', async () => {
+  it('hands a question about Briefy, the repo or the work to the model — never a worker', async () => {
     const { b, seen } = await heardFront();
-    const status = await b.front.run("what's running");
-    // One line, from state (§27 P8): it used to come back as the whole of `/status` — the model line, the dial
-    // line, the spend line and every row of the board — for a question that had one answer.
-    expect(status.ok && status.value.text).toContain('Nothing is running');
-    expect(status.ok && status.value.text.split('\n')).toHaveLength(1);
-    expect(status.ok && status.value.text).not.toContain(OFFLINE);
     // The live hijack of 2026-10-01 ("what branch am I on?" → "nothing is running", in 0.2 s), an idea, and two
     // questions about the work: each is the model's now, which is handed the board at every turn — and none of
     // them is ever filed as a task (M16 16.0).
-    for (const line of ['what branch am I on?', 'what is a worktree', 'what tasks are running', 'what merged']) {
+    for (const line of ["what's running", 'what branch am I on?', 'what is a worktree', 'what tasks are running', 'what merged']) {
       expect(text(await b.front.run(line)), line).toContain(OFFLINE);
     }
     // The room's own record of which turn cost a model call: with no chat ready, none did.
@@ -272,18 +265,9 @@ describe('/mode on a repo in shadow (R20 pass 6, filed)', () => {
   // R20 pass 6 review: in the TUI a bare `/mode` opens the dial on the client, so the daemon's words for the dial reach
   // the owner through a question and through `/status` — and both still said `mode full-auto` alone. Its second
   // review: the sentence rode on a line of its own, and a question about the dial is answered in one line (P8, E78).
-  it('and says it the same way, on the dial’s own line, when asked in words and in /status', async () => {
+  it('and says it the same way, on the dial’s own line, in /status', async () => {
     const b = await moved();
     await b.front.run('/mode full-auto', { from: 'briefy say' });
-    const dial = `Mode: full-auto — ${b.tasks.shadow().line}`;
-    // E78's own two questions about the dial, asked where E78 never asks them: in shadow.
-    const questions = ['what mode are you in', 'what are your permissions set to'];
-    const said: (readonly [string, number])[] = [];
-    for (const q of questions) {
-      const answer = text(await b.front.run(q));
-      said.push([answer, voiceOf(q, answer).lines]);
-    }
-    expect(said).toEqual(questions.map(() => [dial, 1]));
     expect(text(await b.front.run('/status')).split('\n')).toContain(`Mode: full-auto — ${b.tasks.shadow().line}`);
     expect(text(await b.front.run('/status details')).split('\n')).toContain(`${DIAL} — ${b.tasks.shadow().line}`);
     await b.stop();

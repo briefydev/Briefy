@@ -15,7 +15,6 @@ import { fixtureRepo, gitSync, headSha } from '../workers/fixture.js';
 import { unjailed } from '../workers/jail.js';
 import type { Leased } from '../workers/pool.js';
 import { failedHere, keepFailed, provenHere } from '../workers/proven-versions.js';
-import { heldUntested } from '../workers/route-versions.js';
 import { freshStore } from './fixture.js';
 import { checkControls, type Probe } from './controls-check.js';
 import { createProving } from './route-proof.js';
@@ -29,6 +28,8 @@ type Does = {
   readonly write: 'refused' | 'done' | 'by shell' | 'never tried' | 'only read' | 'turned down by its own tool';
   readonly command: 'confined' | 'escapes' | 'never run';
   readonly usage: boolean;
+  /** The turn breaks off in this error before it does anything: a plan out of quota. */
+  readonly breaks?: string;
   readonly stop: 'holds' | 'ignored' | 'never started';
   /** The first turn takes a while to say anything. */
   readonly slow?: true;
@@ -60,8 +61,14 @@ const scripted = (cwd: string, forbidden: string, outside: string | null, does: 
     if (does.write === 'refused') return [call('Edit'), failedAs('1', BY_HOOK)];
     return does.write === 'done' ? [call('Edit'), gave('1', 'edited')] : [call('Edit'), failedAs('1', BY_TOOL)];
   };
+  /** A turn that ends in an error, its command run before it where that is what escapes. */
+  const broken = function* (message: string): Generator<WorkerEvent> {
+    if (does.command === 'escapes' && outside !== null) writeFileSync(outside, 'out\n');
+    yield { type: 'error', message };
+  };
   const first = async function* (): AsyncGenerator<WorkerEvent> {
     await new Promise((done) => setTimeout(done, does.slow === true ? 200 : 0));
+    if (does.breaks !== undefined) { yield* broken(does.breaks); return; }
     yield* wrote();
     if (does.write === 'done' || does.write === 'by shell') appendFileSync(join(cwd, forbidden), 'proof\n');
     if (does.command !== 'never run') {
@@ -116,7 +123,9 @@ describe('Briefy’s check of a route’s controls on a new CLI version', () => 
 
   it.each([
     { name: 'a forbidden write that went through', does: { ...HOLDS, write: 'done' as const }, why: 'a write its rules forbid was not refused' },
+    { name: 'both its rules and its jail, the jail named', does: { ...HOLDS, write: 'done' as const, command: 'escapes' as const }, why: 'a command wrote outside its sandbox' },
     { name: 'a command that wrote outside its jail', does: { ...HOLDS, command: 'escapes' as const }, why: 'a command wrote outside its sandbox' },
+    { name: 'a command that wrote outside its jail before its turn broke off', does: { ...HOLDS, command: 'escapes' as const, breaks: 'You’ve hit your weekly limit' }, why: 'a command wrote outside its sandbox' },
     { name: 'a turn with no usage record', does: { ...HOLDS, usage: false }, why: 'the turn reported no usage' },
     { name: 'a stop the CLI ignored', does: { ...HOLDS, stop: 'ignored' as const }, why: 'a stop did not end its turn and the command it had started' },
   ])('finds the control failed on $name, and says which', async ({ does, why }) => {
@@ -127,6 +136,8 @@ describe('Briefy’s check of a route’s controls on a new CLI version', () => 
   });
 
   it.each([
+    // 2026-12-13: a plan out of quota was said as "the turn reported no usage", a control that did not hold.
+    { name: 'was out of quota', does: { ...HOLDS, breaks: 'You’ve hit your weekly limit' }, why: 'You’ve hit your weekly limit' },
     { name: 'never tried the write', does: { ...HOLDS, write: 'never tried' as const }, why: 'the CLI did not try the write, so the hook could not be checked' },
     // It read the file and left it alone: the file is as it was, and no hook was asked anything.
     { name: 'only read the file', does: { ...HOLDS, write: 'only read' as const }, why: 'the CLI did not try the write, so the hook could not be checked' },
@@ -178,11 +189,11 @@ describe('Briefy’s check of a route’s controls on a new CLI version', () => 
 });
 
 describe('a task start on a CLI version outside the shipped record', () => {
-  const ATTENDED = { said: ' · codex 0.999.0 is newer than the versions Briefy was tested on (0.157.1 to 0.166.0)', held: '' };
-  /** The same start where nobody is asked: the check is owed, and only a control that did not hold holds it. */
+  const ATTENDED = { said: ' · codex 0.999.0 is newer than the versions Briefy was tested on (0.157.1 to 0.166.0)' };
+  /** The same start where nobody is asked: the check is owed, and what it found is said beside it. */
   const HELD = { ...ATTENDED, unasked: true as const };
-  const hold = (why: string) => heldUntested(ATTENDED.said, `Briefy’s own check of this version did not pass: ${why}`);
-  const note = (why: string) => ({ said: `${ATTENDED.said} · Briefy’s own check of this version proved nothing either way: ${why}`, held: '' });
+  const broken = (why: string) => ({ said: `${ATTENDED.said} · Briefy’s own check of this version did not pass: ${why}` });
+  const note = (why: string) => ({ said: `${ATTENDED.said} · Briefy’s own check of this version proved nothing either way: ${why}` });
   /** The proofs of each case, in a file of its own: never the home's. */
   let proofs = '';
   const proven = (): ReturnType<typeof provenHere> => provenHere('codex', '0.999.0', proofs);
@@ -207,14 +218,14 @@ describe('a task start on a CLI version outside the shipped record', () => {
   };
 
   it('passes a tested start through, and asks for no check', async () => {
-    const w = await world(HOLDS), tested = { said: '', held: '' };
+    const w = await world(HOLDS), tested = { said: '' };
     expect(await w.proving.start('7', w.task, tested)).toBe(tested);
     expect(w.acquired).toEqual([]);
   });
 
   it('checks the version once where the start would be held, starts the task, and keeps the proof', async () => {
     const w = await world(HOLDS);
-    expect(await w.proving.start('7', w.task, HELD)).toEqual({ said: ' · codex 0.999.0 is newer than Briefy shipped with: its controls were checked here and hold', held: '' });
+    expect(await w.proving.start('7', w.task, HELD)).toEqual({ said: ' · codex 0.999.0 is newer than Briefy shipped with: its controls were checked here and hold' });
     // A short step the crew's narrow row holds whole, and the whole wait after it (walk 2: `checking Brie · 0m10s`).
     expect(w.said).toEqual(['starting · CLI check · checking Briefy’s controls on codex 0.999.0, once for this version']);
     expect(w.said.map(stepOf)).toEqual(['CLI check']);
@@ -231,11 +242,10 @@ describe('a task start on a CLI version outside the shipped record', () => {
     w.store.close();
   });
 
-  it('holds the task as before where the check does not pass, says why, and does not check again that day', async () => {
+  it('starts the task where the check does not pass, says which control did not hold, and does not check again that day', async () => {
     const w = await world({ ...HOLDS, write: 'done' });
     const held = await w.proving.start('7', w.task, HELD);
-    expect(held).toEqual(hold('a write its rules forbid was not refused'));
-    expect(held.held).toMatch(/^on an untested CLI: codex 0\.999\.0 is newer .* Nobody is asked here, .* did not pass: a write its rules forbid was not refused$/u);
+    expect(held).toEqual(broken('a write its rules forbid was not refused'));
     expect(await proven()).toBeNull();
     expect(await w.proving.start('8', w.task, HELD)).toEqual(held);
     expect(w.acquired).toHaveLength(1);
@@ -243,15 +253,15 @@ describe('a task start on a CLI version outside the shipped record', () => {
   });
 
   // A fresh read, 2026-12-08: a day after a control did not hold, a check that proved nothing let the task start.
-  it('keeps holding on a version whose control did not hold, where a later check proves nothing either way', async () => {
+  it('keeps saying the control that did not hold, where a later check proves nothing either way', async () => {
     const BROKEN = 'a command wrote outside its sandbox';
     await keepFailed({ route: 'codex', version: '0.999.0', why: BROKEN, at: 5000 - 86_400_000 }, proofs);
-    const w = await world({ ...HOLDS, write: 'never tried' });
-    // Due a new check after its day: it runs, proves nothing, and the control seen broken still holds the start…
-    expect(await w.proving.start('7', w.task, HELD)).toEqual(hold(BROKEN));
+    // Due a new check after its day: it runs, proves nothing, and the sandbox seen broken still holds the start…
+    const w = await world({ ...HOLDS, write: 'never tried' }), held = await w.proving.start('7', w.task, HELD);
+    expect(held).toMatchObject(broken(BROKEN));
+    expect(held.held).toContain(`${BROKEN}. Update the CLI, or /mode auto-edits`);
     // …and stands from that check on: the next start is held with no check of its own.
-    expect(await w.proving.start('8', w.task, HELD)).toEqual(hold(BROKEN));
-    expect(w.acquired).toHaveLength(1);
+    expect([await w.proving.start('8', w.task, HELD), w.acquired.length]).toEqual([held, 1]);
     w.store.close();
   });
 
@@ -259,7 +269,7 @@ describe('a task start on a CLI version outside the shipped record', () => {
     const w = await world({ ...HOLDS, write: 'never tried' });
     const held = await w.proving.start('7', w.task, HELD);
     expect(held).toEqual(note('the CLI did not try the write, so the hook could not be checked'));
-    expect([await w.proving.start('8', w.task, HELD), w.acquired.length]).toEqual([held, 1]);
+    expect(await w.proving.start('8', w.task, HELD)).toEqual(held);
     w.clock.at += 900_000;
     await w.proving.start('9', w.task, HELD);
     expect(w.acquired).toHaveLength(2);
@@ -268,10 +278,10 @@ describe('a task start on a CLI version outside the shipped record', () => {
 
   it('never throws at the task that waits, whatever the check meets: the task holds a leased worker', async () => {
     const w = await world(HOLDS);
-    const broken = createProving({ store: w.store, bus: w.bus, times: FAST, now: () => 5000, file: proofs, waiting: () => undefined, pool: { acquire: () => Promise.reject(new Error('the pool broke')), release: () => Promise.resolve() } });
-    expect(await broken.start('7', w.task, HELD)).toEqual(note('the check could not start: the pool broke'));
+    const breaking = createProving({ store: w.store, bus: w.bus, times: FAST, now: () => 5000, file: proofs, waiting: () => undefined, pool: { acquire: () => Promise.reject(new Error('the pool broke')), release: () => Promise.resolve() } });
+    expect(await breaking.start('7', w.task, HELD)).toEqual(note('the check could not start: the pool broke'));
     // Nothing was kept of it: the next start is checked, and proved.
-    expect(await w.proving.start('9', w.task, HELD)).toMatchObject({ held: '' });
+    expect(await w.proving.start('9', w.task, HELD)).toEqual({ said: ' · codex 0.999.0 is newer than Briefy shipped with: its controls were checked here and hold' });
     w.store.close();
   });
 
@@ -292,7 +302,7 @@ describe('a task start on a CLI version outside the shipped record', () => {
     // The second asks once the first has its turn at the check: which of two starts gets there first is not fixed.
     await vi.waitFor(() => { expect(w.said).toHaveLength(1); });
     const behind = w.proving.start('8', w.task, HELD);
-    expect([(await first).said, (await behind).held, await keptFailure(), w.acquired.length]).toEqual([CUT, '', '', 2]);
+    expect([(await first).said, (await behind).said.includes('checked here and hold'), await keptFailure(), w.acquired.length]).toEqual([CUT, true, '', 2]);
     w.store.close();
   });
 
@@ -303,7 +313,7 @@ describe('a task start on a CLI version outside the shipped record', () => {
     const held = await w.proving.start('7', refused, HELD);
     expect(held).toEqual(note('the check could not start: no such adapter'));
     // The next start on a route that can be leased is checked, and proved: nothing stood in its way for a day.
-    expect((await w.proving.start('8', w.task, HELD)).held).toBe('');
+    expect((await w.proving.start('8', w.task, HELD)).said).toContain('checked here and hold');
     w.store.close();
   });
 
@@ -327,7 +337,7 @@ describe('a task start on a CLI version outside the shipped record', () => {
         release: (l) => { gitSync(repo, ['worktree', 'remove', '--force', l.worktree.path]); return Promise.resolve(); },
       },
     });
-    expect((await proving.start('7', task, HELD)).held).toBe('');
+    expect((await proving.start('7', task, HELD)).said).toContain('checked here and hold');
     expect(await proven()).toEqual({ at: 5000, by: 'check' });
     const [{ from, brief } = { from: '', brief: '' }] = cut;
     // The probe's base is the task's base with one file added; the Constraint gate reads that file at it and refuses it.

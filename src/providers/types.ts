@@ -177,6 +177,10 @@ export type Provider = {
   readonly warm?: () => void;
   /** A line for the turn in flight, taken into it where the path can (task row 81): true when the turn took it. */
   readonly steer?: (text: string) => Promise<boolean>;
+  /** Pictures a tool of this turn opened, put in front of the model as the turn's own input: false where it could not. */
+  readonly show?: (images: readonly Image[]) => Promise<boolean>;
+  /** A line it took, taken back before the model read it; false where it was too late. */
+  readonly unsteer?: (text: string) => Promise<boolean>;
   /** **The path's own guess at your next line** (task row 96), where its vendor makes one after a turn: who hears it.
    *  It comes after the turn's `done`, so it never holds the turn up. */
   readonly hears?: (listener: (line: string) => void) => void;
