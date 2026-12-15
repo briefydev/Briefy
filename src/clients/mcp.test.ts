@@ -423,7 +423,7 @@ describe('the chat’s own tools over stdio', () => {
     } finally { lease.close(); await room.close(); }
   });
 
-  it.each([['Cursor', '/installed/agent', ['acp']], ['Copilot', '/installed/copilot', ['--acp']]])('%s files a task through ACP’s private-file MCP bridge and streams its acknowledgement', async (_name, bin, args) => {
+  it.each([['Cursor', '/installed/agent', ['acp']], ['Copilot', '/installed/copilot', ['--acp', '--excluded-tools=bash']]])('%s files a task through ACP’s private-file MCP bridge and streams its acknowledgement', async (_name, bin, args) => {
     const git = vi.spyOn(worktree, 'gitIn').mockResolvedValue(ok('test-head'));
     const identity = vi.spyOn(worktree, 'ensureCommitIdentity').mockResolvedValue(ok('configured'));
     const declared = vi.spyOn(checks, 'declaredChecks').mockResolvedValue({ source: 'none', checks: [], note: 'no checks' });

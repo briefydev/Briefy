@@ -49,6 +49,8 @@ export type Candidate = {
    *  sealed thread reads what to turn off from the CLI itself — every feature it has on, and every MCP server
    *  the person's config names (`codex-sealed.ts`, 2026-09-24); null had put a codex supervisor's planner out. */
   readonly sealed: (() => Provider) | null;
+  /** The door a pick's check asks through, where `open` answers only inside a turn (`answers.ts`). */
+  readonly proof?: () => Provider;
 };
 
 export type CandidateContext = CliTurnOptions & {
