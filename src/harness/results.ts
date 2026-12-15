@@ -319,7 +319,7 @@ const mergedSaid = async (deps: MergedDeps, repo: string, row: Landing, was: Was
   const declared = declaredLine(landed.moved);
   await offerTheirs(deps, repo, row, landed);
   if (was.auto && declared !== '') deps.bus.emit({ type: 'task.alert', taskId: row.id, kind: 'declared', detail: declared });
-  return ok(`merged ${label(row)} (${row.branch}) into ${was.onto}${landedLine(landed.files)}${was.said.map((part) => said(part)).join('')}${said(landed.line)}${said(pushed.ok ? pushed.value : pushed.error)}${said(declared)}${said(droppedLine(landed))}${said(landed.omitted)}${said(exported)}`);
+  return ok(`merged ${label(row)} (${row.branch}) into ${was.onto}${landedLine(landed.files)}${was.auto ? '' : said(was.note ?? '')}${was.said.map((part) => said(part)).join('')}${said(landed.line)}${said(pushed.ok ? pushed.value : pushed.error)}${said(declared)}${said(droppedLine(landed))}${said(landed.omitted)}${said(exported)}`);
 };
 
 /** One read of your checkout, for everything that has to know about it (R7): an undo needs it clean, a commit

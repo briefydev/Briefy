@@ -458,7 +458,7 @@ export const limitLines = (v: { readonly limits: Limits; readonly note: string; 
   const l = v.limits;
   const said = limitSaid(v.rules);
   return [
-    `limits · ${plural(l.workers, 'worker')} at once · ${plural(l.here, 'worker')} in this repo · ${plural(l.spares, 'warm spare')} · ${l.fanOut === 0 ? 'no sub-agents' : `${plural(l.fanOut, 'sub-agent')} a worker`}`,
+    `limits · ${plural(l.workers, 'worker')} at once · ${plural(l.here, 'worker')} in this repo · ${plural(l.spares, 'warm spare')}${l.fanOut >= KILL.fanOut ? '' : l.fanOut === 0 ? ' · no sub-agents' : ` · ${plural(l.fanOut, 'sub-agent')} a worker`}`,
     ceilingsLine(v),
     ...(said === '' ? [] : [`kept from your rules: ${said}`]),
   ];

@@ -2,7 +2,7 @@ import { nativeRequestAuthority } from './native-authority.js';
 import { workerInvocation, workerDispatch } from './worker-invocation.js';
 // One leg of a task (§3 task path): the brief or a continuation in, every worker event relayed to the bus,
 // the ledger and the board, the last output or error out. The runner in tasks.ts sequences legs.
-import { WORKER } from '../core/budgets.js';
+import { KILL, WORKER } from '../core/budgets.js';
 import { PAUSE_END, PAUSE_ENDS, plural, resumeLift, ranLong } from '../core/words.js';
 import type { Limits } from '../core/limits.js';
 import type { Config } from '../core/config.js';
@@ -368,7 +368,8 @@ const oneLeg = async (o: LegEnv, p: Progress, { input, onAlert, reply = () => un
   return { ...cleanupOf(ran), requestDelivered: received, request: request.request, requestBrief: request.brief, requestTold: request.told, kept, output, error, contextTokens, window, touched, spent, ...(timedOut ? { timedOut } : {}), ...withFault(fault), ...room.refused() };
 };
 
-const fanOutRule = (fanOut: number): string => `You may start at most ${plural(fanOut, 'subagent')}; one more is refused.`;
+/** Said only where the person set a lower limit than Briefy's own. */
+const fanOutRule = (fanOut: number): readonly string[] => fanOut >= KILL.fanOut ? [] : [`You may start at most ${plural(fanOut, 'subagent')}; one more is refused.`];
 
 /** **Say what you do, and keep a list** (the owner, 2026-10-22: check the reference CLIs' own way): the
  *  reference CLI's own words to its model — one sentence before the first call, a short update at the moments that matter —
@@ -417,7 +418,7 @@ export const briefFor = async (o: TaskRunnerOptions, p: Progress, queued: () => 
     // every task of this repo in this mode.
     context: [...parts.context, ...(p.briefId === '' ? [] : [{ name: 'brief', text: briefLabel(p.briefId) }])],
     ...(brief.intent === undefined ? {
-      rules: [...linesOfRules(brief.text), fanOutRule(o.limits().fanOut), NARRATE, TODO],
+      rules: [...linesOfRules(brief.text), ...fanOutRule(o.limits().fanOut), NARRATE, TODO],
       contract: contractFor(p.mode),
     } : { rules: [], contract: '' }),
   };

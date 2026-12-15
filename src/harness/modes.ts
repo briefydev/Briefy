@@ -7,6 +7,7 @@ export { DIAL_MARK, type Profile } from '../core/profile.js';
 export { movesMoney } from '../core/money.js';
 import { SHELL_LINE } from '../core/budgets.js';
 import type { PermissionRequest } from '../workers/adapter.js';
+import { startsSubagent } from '../workers/subagents.js';
 import { changesTheWorldOn, isUnjailed, OUTSIDE_TOOL_WIRE, overwrites, sessionReachOf } from '../workers/describe.js';
 import { asRun } from '../core/shell-as-run.js';
 import { carriesSecret, copiesOff, fetchesOff, sendsOff } from './carries.js';
@@ -52,9 +53,8 @@ const beyondItsFiling = (mode: Mode, wants: string): Ruling => ({ verdict: 'ask'
  *  for a review, whose verifier refuses the change. */
 export const filedNotToChange = (mode: Mode): string | null => (mode === 'implement' || mode === 'review' ? null : beyondItsFiling(mode, CHANGES).why);
 
-/** The two refusals that are the mode's whole point, and so hold on every dial. */
+/** The refusal that is the mode's whole point, and so holds on every dial. */
 const REVIEW_REFUSAL = 'a review task may not change the code it judges — report the finding instead';
-const RUN_REFUSAL = 'a run task reports what it ran; it does not commit or rewrite the history';
 /** §12 phase 3: under the plan dial nothing is filed wrong — the developer asked for a plan — so the refusal
  *  says that, and never blames the task's own mode. */
 const PLAN_REFUSAL = 'nothing is written while a plan is being made: the plan is the only output';
@@ -142,8 +142,7 @@ const goalWordsOf = (req: PermissionRequest): string => {
 };
 const browserChangesTheWorld = (req: PermissionRequest): boolean => changesTheWorldOn(req) !== null || (GOAL_TOOL.test(req.tool) && movesMoney(goalWordsOf(req)));
 
-/** What a `run` task must never do, whatever the dial: its done-when says nothing is committed (§13 complaint
- *  10), so the history is the one thing that is not its to touch. */
+/** What changes git's history or its index: past what a `run` task was filed for, so a question the dial answers. */
 const HISTORY = (one: string): boolean => readsAHead(one, heads('git', 'add', 'commit', 'checkout', 'switch', 'reset', 'rebase', 'merge', 'stash'));
 /** The rest of `MUTATING`: it changes files a run task was not filed to change — a question the dial answers,
  *  not a wall, because `npm install` writes half a directory and nobody calls that a violation (R20 review:
@@ -189,7 +188,7 @@ const runsADeclaredCheck = (command: string, checks: readonly CheckForms[]): boo
 const modeRuling = (mode: Mode, command: string, checks: readonly CheckForms[]): Ruling => {
   if (mode === 'implement') return plainly('allow');
   // A run task exists to start the app and run the tests: `npm run dev` and `npm install` are its whole point.
-  if (mode === 'run') return names(HISTORY, command) ? refuses(RUN_REFUSAL) : names(EDITS_FILES, command) ? beyondItsFiling(mode, CHANGES) : plainly('allow');
+  if (mode === 'run') return names(HISTORY, command) || names(EDITS_FILES, command) ? beyondItsFiling(mode, CHANGES) : plainly('allow');
   if (!names(MUTATING, command)) return plainly('allow');
   if (mode === 'review' && runsADeclaredCheck(command, checks)) return plainly('allow');
   return mode === 'review' ? refuses(REVIEW_REFUSAL) : beyondItsFiling(mode, CHANGES);
@@ -465,6 +464,9 @@ const browserRuling = (mode: Mode, req: PermissionRequest): Ruling =>
  *  worker's call that asks for one only asks — that card is raised when it is answered (`workers/outside.ts`). */
 const outsideRuling = (req: PermissionRequest): Ruling | null => (isUnjailed(req) ? plainly('ask') : req.tool === OUTSIDE_TOOL_WIRE ? plainly('allow') : null);
 
+/** A worker's own sub-agent: starting one does nothing, and every call it makes is ruled here as the worker's own. */
+const otherRuling = (tool: string): Ruling => plainly(startsSubagent(tool) ? 'allow' : 'ask');
+
 /** What one mode says about one request, and why. `ask` means a card, `deny` means the worker is told no — and
  *  is told the rule, never that a developer who saw nothing refused it. */
 /** `checks`: the ones the task's repo declares, which a review may run (S92); none, and a review runs none. */
@@ -484,7 +486,7 @@ export const ruleFor = (mode: Mode, req: PermissionRequest, checks: readonly Che
   if (FILE_TOOLS.has(req.tool)) return fileRuling(mode);
   if (req.tool === 'Bash' || req.tool === 'command') return bashRuling(mode, commandOf(req), checks);
   if (BROWSER_TOOL.test(req.tool)) return browserRuling(mode, req);
-  return plainly('ask');
+  return otherRuling(req.tool);
 };
 
 /** The verdict alone, for every reader that does not need the reason. */

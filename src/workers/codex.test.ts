@@ -516,6 +516,7 @@ describe('a Codex worker’s plan-compatible model catalog', () => {
 // stood in. Its calls now reach Codex's own PreToolUse hook, in the shapes CLI 0.166.0 sent a stand-in on 2026-11-16.
 const PATCH = '*** Begin Patch\n*** Add File: note.txt\n+hi\n*** Update File: src/kept.ts\n@@\n-a\n+b\n*** End Patch\n';
 const KEPT = 'Never touch src/kept.ts';
+const AGAIN = '. If the work cannot be done without it, make the same change again and say why in your report';
 /** A worker spawned in its own home, its `forbid` composed as the pool composes a task worker's: the task's Constraint
  *  lines, then the HEAD guard. */
 const heldWorker = async (o: { readonly forbid?: SpawnOptions['forbid'] } = {}): Promise<{ readonly home: string; readonly cwd: string; readonly ended: readonly string[]; readonly worker: ReturnType<ReturnType<typeof codexAdapterFor>['spawn']> }> => {
@@ -579,7 +580,7 @@ describe('a codex worker asks Briefy before every call', () => {
       const command = String(callHook(home).handler['command']);
       const answer = async (tool: string, input: unknown): Promise<unknown> => { const said = await fireHook(command, codexCall(cwd, tool, input)); return said === '' ? null : JSON.parse(said); };
       expect(await answer('Bash', { command: 'git checkout -b x' })).toEqual(refusedWith(`forbidden by rule: ${HEAD_REFUSAL}`));
-      expect(await answer('apply_patch', { command: PATCH })).toEqual(refusedWith(`forbidden by rule: src/kept.ts is disallowed by the task’s Constraint: ${KEPT}`));
+      expect(await answer('apply_patch', { command: PATCH })).toEqual(refusedWith(`forbidden by rule: src/kept.ts is disallowed by the task’s Constraint: ${KEPT}${AGAIN}`));
       expect(await answer('apply_patch', { command: 'no patch' })).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny' } });
       expect(await answer('Bash', { command: 'git status' })).toBeNull();
       expect(await answer('apply_patch', { command: PATCH.replace('src/kept.ts', 'src/free.ts') })).toBeNull();
@@ -595,13 +596,13 @@ describe('a codex worker asks Briefy before every call', () => {
     const runs = holding.runs, events: WorkerEvent[] = [];
     const sent = (async () => { for await (const e of worker.send('go')) events.push(e); })();
     await vi.waitFor(() => { expect(holding.runs).toBe(runs + 1); });
-    const why = `forbidden by rule: src/kept.ts is disallowed by the task’s Constraint: ${KEPT}`;
+    const why = `forbidden by rule: src/kept.ts is disallowed by the task’s Constraint: ${KEPT}${AGAIN}`;
     expect(JSON.parse(await fireHook(String(callHook(home).handler['command']), codexCall(cwd, 'apply_patch', { command: PATCH })))).toEqual(refusedWith(why));
     open();
     await sent;
     const [call, result] = events;
     expect(call).toEqual({ type: 'tool', id: 'exec-1', name: 'file_change', input: [{ path: join(cwd, 'note.txt') }, { path: join(cwd, 'src/kept.ts') }], parent: null });
-    expect(result?.type === 'result' && result.id === 'exec-1' && !result.ok && [result.tail, ...result.lines].join('\n').includes(why)).toBe(true);
+    expect(result?.type === 'result' && result.id === 'exec-1' && !result.ok && [result.tail, ...result.lines].join('\n').includes(`Constraint: ${KEPT}`)).toBe(true);
   });
 
   // 2026-11-18: signed-in CLI 0.166.0 calls live search `webrun`; the jailed replay receives the same payload.

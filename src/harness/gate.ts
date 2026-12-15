@@ -17,7 +17,7 @@ import { err, ok, type Result } from '../core/result.js';
 import { taskStopReason, taskStopRevision } from './task-stop.js';
 import { STARTING_ROW, stopWords } from '../core/words.js';
 import type { EventBus } from '../core/events.js';
-import { QUEUE_FULL, TOO_BIG, type Rank, type Semaphore } from '../core/semaphore.js';
+import { QUEUE_FULL, type Rank, type Semaphore } from '../core/semaphore.js';
 import { taskIn, type Store } from '../memory/store.js';
 import type { AdapterId } from '../workers/adapter.js';
 import { doorsFull, lookDoors } from '../workers/env.js';
@@ -43,12 +43,8 @@ import { rowSaved } from './row-news.js';
 const QUOTA_WAIT_MS = 60_000;
 const QUOTA_STEPS = 5;
 
-/** How often a start held by a full block of doors looks again, and how many looks it waits through — five minutes —
- *  before it is refused with the holders named: an orphan that holds the block for good never holds a start for ever. */
+/** How often a start held by a full block of doors looks again: its row names who holds them, and `/kill` ends the wait. */
 const DOOR_LOOK_MS = 1000;
-const DOOR_LOOKS = 300;
-/** What a start refused for want of a door ends with: who holds the block, and what lifts it. */
-const noDoor = (holders: string): string => `no door to start on: all of Briefy's doors stayed taken for five minutes, held by ${holders}; stop what holds them and start it again`;
 /** What a start killed before it had a slot or a door ends with. */
 class SpendHeld extends Error {}
 const KILLED_QUEUED = 'killed by you: stopped before it started';
@@ -104,7 +100,7 @@ export type Gate = {
    *  the task is killed in the queue (M11.5); every waiting row is re-read either way. **Pressure is weighed for where the
    *  task is placed** (S213, `assign.rank`'s first choice, asked again at every decision): a plan's pace slows only a
    *  start on that plan, and one billed to a key meets the day's dollars and the machine alone. Before the slot, a full
-   *  block of doors holds it with the holders on its row, and rejects with them past five minutes (`noDoor`). `kept`:
+   *  block of doors holds it with the holders on its row, and it waits there. `kept`:
    *  a start that already had its place — a resume from a checkpoint, a wait carried over a restart, a goal's own
    *  answer — which the queue's bound never refuses (`Semaphore.rejoin`); a new build start past it rejects in the
    *  bound's words (`QUEUE_FULL`). */
@@ -166,10 +162,10 @@ export const createGate = (o: GateOptions): Gate => {
   const holding = new Map<string, Holding>();
   /** Tasks that gave their slot back to wait out a vendor's window and have not taken one again: `freeSlot` skips them. */
   const givenBack = new Set<string>();
-  /** Preserve a machine or a full queue's refusal; otherwise say whether the owner paused or killed this queued start. */
+  /** Preserve a full queue's refusal; otherwise say whether the owner paused or killed this queued start. */
   const slotFailed = (e: unknown, taskId: string, revision: number): never => {
     if (e instanceof SpendHeld) throw e;
-    if (e instanceof Error && (e.message.includes(TOO_BIG) || e.message.includes(QUEUE_FULL))) throw e;
+    if (e instanceof Error && e.message.includes(QUEUE_FULL)) throw e;
     const stopped = taskStopReason(o.store, taskId, revision); if (stopped !== '') throw new Error(stopped);
     const why = pausing.get(taskId);
     throw new Error(why === undefined ? KILLED_QUEUED : pausedOutcome(why));
@@ -217,13 +213,12 @@ export const createGate = (o: GateOptions): Gate => {
   };
   /** **A full block of doors holds a start** (Dependable part 16): every worker's jail is given doors of its own, and
    *  with none to give it would share one every jail reaches. So while the block is full — a listener's word, or a
-   *  look's (`env.ts lookDoors`), taken again each second — the row says who holds it and waits, and past `DOOR_LOOKS`
-   *  the start is refused with them. A kill or a pause ends the wait as one in the slot queue does, so a stopped task
+   *  look's (`env.ts lookDoors`), taken again each second — the row says who holds it and waits, for as long
+   *  as they hold it. A kill or a pause ends the wait as one in the slot queue does, so a stopped task
    *  is never started when a door frees. */
   const doorFor = async (taskId: string, at: Doorway, first: string): Promise<void> => {
     let look = 0;
     for (let holders: string | null = first; holders !== null; holders = await blockFor(at), look += 1) {
-      if (look === DOOR_LOOKS) throw new Error(noDoor(holders));
       // Said once, as a quota's wait is: the holders as the block filled, not a line rewritten every second.
       if (look === 0) {
         const saved = o.store.updateTask(taskId, { state: 'queued', fromStates: ['queued'], lastAction: doorLine(holders) });
@@ -375,8 +370,7 @@ export const createGate = (o: GateOptions): Gate => {
           o.bus.emit({ type: 'task.alert', taskId, kind: 'no-start', detail: STARTING_ROW });
         }
       } catch (e) {
-        // Out of the queue before a slot: the outcome the runner announces — too big for this machine's memory, or the
-        // queue full, else paused by a `/pause`, else killed.
+        // Out of the queue before a slot: the outcome the runner announces — the queue full by your own limit, else paused by a `/pause`, else killed.
         slotFailed(e, taskId, revision);
       } finally {
         waiting.delete(taskId);

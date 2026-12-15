@@ -450,28 +450,32 @@ describe('a full block of doors', () => {
     expect([said(id), said(other), gate.cancel(id), gate.pause(other, 'by you')]).toEqual([lines, lines, false, null]);
   });
 
-  it('refuses a start the block holds for five minutes, naming who holds it', async () => {
+  it('holds a start for as long as the block does, naming who holds it, and starts it when a door frees', async () => {
     const { gate, store, id } = await blocked();
-    const refused = expect(gate.slotFor(asked(id))).rejects.toThrow(`no door to start on: all of Briefy's doors stayed taken for five minutes, held by ${HOLDERS}`);
-    await vi.advanceTimersByTimeAsync(299_000);
+    const started = gate.slotFor(asked(id));
+    await vi.advanceTimersByTimeAsync(900_000);
     expect(taskIn(store, id)?.state).toBe('queued');
+    gate.freeSlot('running');
+    doorBlock('daemon', null);
     await vi.advanceTimersByTimeAsync(1000);
-    await refused;
+    await started;
   });
 
   // The review of task #2859: a start was held only while a listener of the daemon's waited on the block. One arriving
   // before any had walked it, or after each gave up its wait at 30 s, read the block free and took a slot.
-  it('holds a start on a full block no listener waits on, as the look finds it, and refuses it after five minutes', async () => {
+  it('holds a start on a full block no listener waits on, as the look finds it, until a look finds one free', async () => {
     const { gate, store, said, id } = await blocked();
     doorBlock('daemon', null);
     looks.found = HOLDERS;
-    const refused = expect(gate.slotFor(asked(id))).rejects.toThrow(`no door to start on: all of Briefy's doors stayed taken for five minutes, held by ${HOLDERS}`);
+    const started = gate.slotFor(asked(id));
     const line = `queued · waits for a door · all taken, held by ${HOLDERS}`;
     await vi.advanceTimersByTimeAsync(299_000);
     // Looked at as it asked, then once each second it waited.
     expect([said(id), taskIn(store, id)?.state, looks.made]).toEqual([[line], 'queued', 300]);
+    gate.freeSlot('running');
+    looks.found = null;
     await vi.advanceTimersByTimeAsync(1000);
-    await refused;
+    await started;
   });
 
   it('admits a start in the tick it asks while a look finds a door free', async () => {
@@ -497,20 +501,7 @@ describe('a full block of doors', () => {
   });
 });
 
-// A start that weighs more than the machine's whole byte budget is refused rather than queued for ever, and its outcome
-// says so — not that the owner killed it.
-describe('a start too big for the machine', () => {
-  it('ends with what it needs against what the machine shares', async () => {
-    const fleet = createFleet({ global: () => ({ workers: 2 }), machine: { totalBytes: 2 ** 30, cores: 8 }, budget: (ceiling) => ceiling });
-    fleet.weigh('heavy', 801 * 1_048_576);
-    const store = freshStore();
-    const gate = createGate({ store, bus: recording().bus, slots: createSemaphore(fleet.caps), quota: NO_QUOTA, repo: REPO, limits: () => fleet.of(REPO), holds: fleet.holds, assign: { rank: () => [] }, doors: DOORS });
-    const build = filedTask({ store }, 'add a settings screen');
-    await expect(gate.slotFor(asked(build))).rejects.toThrow(`too big for this machine: task #${build} needs 801 MB for its worker, more than the 512 MB every worker and check here shares`);
-  });
-});
-
-// The same refusal for a queue at its bound: the outcome names the bound, not a kill, and a start that had its place
+// A queue at the person's own bound: the outcome names the bound, not a kill, and a start that had its place
 // still queues past it.
 describe('a start past the queue’s bound', () => {
   it('ends with the bound’s words, while a resumed or a carried start still queues', async () => {

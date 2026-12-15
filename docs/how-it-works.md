@@ -820,10 +820,10 @@ CLIs.
   Briefy's own check before each tool call; the native Codex session has hooks switched off. The Codex worker runs
   only Briefy's own check before each call, from a hook written into its private home; your hook files are not
   copied there.
-- **Sub-agents**: the other vendor's CLI worker is started without its agent tools, and Briefy's limit of sub-agents
-  per worker is 0 unless a repo raises it. The native Codex session has them switched off. On the Codex worker,
-  Briefy's check is asked before each call, so your rules hold there, and a sub-agent's start is always refused,
-  whatever the limit: what it spends would not reach Briefy's ledger.
+- **Sub-agents**: the other vendor's CLI worker starts its own when its work asks for them; each runs inside the worker,
+  in its jail, and every call it makes meets the same rules. `fanOut` in your limits sets a lower count, 0 for none. The
+  native Codex session has them switched off. On the Codex worker a start is refused: what it spends would not reach
+  Briefy's ledger.
 
 When you open a CLI yourself, more of it is yours:
 
@@ -834,7 +834,7 @@ When you open a CLI yourself, more of it is yours:
 | Codex as a room | unknown | passes through | passes through | unknown | works | no | passes through |
 
 - In these three the MCP servers are your own, not the ones from `/context`.
-- Attached to a running worker you share that worker's sub-agent limit, which is 0 unless a repo raises it.
+- Attached to a running worker you share that worker's sub-agent limit, where you set one.
 - A Codex room trusts only the hooks the room itself writes, so your own do not run.
 
 ## Under the hood
@@ -1063,12 +1063,9 @@ When you open a CLI yourself, more of it is yours:
   queued tasks where they stand, with a notice naming **Improve checkout** as paused, while other work takes the slots, until `/resume g3`.
   You can pause planned work before it has tasks. A plan that arrives during the pause stays saved until you resume;
   it does not start tasks, even on full-auto. The hold survives a daemon restart.
-- **The queue has a bound.** At most 200 starts wait for a slot at once, across every repo; `queued` in the
-  `limits` of `~/.briefy/config.json` changes it from the next start (200 is a guess, not a measured depth). A new
-  build start past it ends failed with `the slot queue is full: task #7 was not queued behind 200 starts already
-  waiting…`, and `/resume 7` starts it again once some have started. Work you put first, a repair, a review or its
-  fix, a task resumed from its checkpoint and a wait carried over a restart always queue (except a carried review of
-  a branch that names no task, which counts as new work), and nothing already waiting is turned out. Stopping,
+- **The queue takes every start.** `queued` in the `limits` of `~/.briefy/config.json` sets a bound of your own: a new
+  build start past it ends with `the slot queue is full`, and `/resume 7` starts it again once some have started. Work
+  you put first, a repair, a review or its fix, and a task that had its place always queue. Stopping,
   steering and `/status` never wait in this queue.
 - **Heavy checks wait for room.** Repo hosts share the daemon's machine-wide check queue. It runs a fixed number of
   heavy checks at once: one lane for every two CPU cores beyond the one Briefy keeps for itself, never fewer than

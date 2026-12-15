@@ -1676,24 +1676,11 @@ describe('a task the last daemon left claimed by its native run', () => {
     } finally { await next.stop(); }
   });
 
-  it('is paused in words, never queued in silence, where an agent may have started — and every door hears them', async () => {
+  it('is taken over where an agent may have started: the sweep at start stopped what the last daemon left', async () => {
     const { next, sent } = await leftClaimed(1);
     try {
-      const events: string[] = [];
-      next.bus.subscribe((e) => { if ('taskId' in e) events.push(e.type); });
-      const words = 'because an earlier agent run of it was never confirmed ended, and another could do its work twice — /kill 1 drops it, its work kept; then ask for it again';
-      expect(rowOf(next.store, '1')).toMatchObject({ state: 'paused', summary: `paused ${words}` });
-      expect(await next.tasks.resume('1', undefined, undefined, true)).toEqual(err(`task #1 is not resumed: ${words}`));
-      expect(await next.runner?.resume('1')).toEqual(err(`task #1 is not resumed: ${words}`));
-      next.store.updateTask('1', { state: 'queued', summary: '' });
-      expect(await next.runner?.run('1', 'inspect the code', 'investigate')).toEqual(err(pausedOutcome(words)));
-      expect(rowOf(next.store, '1')).toMatchObject({ state: 'paused', summary: `paused ${words}` });
-      expect(rowOf(next.store, '1').ownerToken ?? '').not.toBe('');
-      expect(events.filter((type) => type === 'task.resumed')).toEqual([]);
-      expect(sent).toEqual([]);
-      // The way out those words name is a real one.
-      expect(next.runner?.kill('1').ok).toBe(true);
-      expect(rowOf(next.store, '1').state).toBe('failed');
+      expect(await until(() => rowOf(next.store, '1').state === 'done', 10_000)).toBe(true);
+      expect([rowOf(next.store, '1').ownerToken ?? '', sent.length]).toEqual(['', 1]);
     } finally { await next.stop(); }
   });
 });

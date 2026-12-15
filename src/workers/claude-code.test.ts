@@ -269,7 +269,7 @@ describe('a worker is offered only what it may use, and keeps no memory of its o
   };
 
   it('names the same tools off on your key’s SDK session and on your plan’s installed CLI', async () => {
-    const off = ['Agent', 'Task', 'Workflow', 'ScheduleWakeup', 'ListAgents'];
+    const off = ['Workflow', 'ScheduleWakeup', 'ListAgents'];
     expect((await spawned()).options['disallowedTools']).toEqual(off);
     await withInstalled((run) => {
       expect(run.args.filter((_, i) => run.args[i - 1] === '--disallowedTools')).toEqual([off.join(',')]);
@@ -515,7 +515,7 @@ describe('own-calls plan workers on the shared persistent driver', () => {
     try {
       expect(run.options.detached).toBe(true);
       expect(run.args).toEqual(expect.arrayContaining([
-        '--tools', 'default', '--exclude-dynamic-system-prompt-sections', '--disallowedTools', 'Agent,Task,Workflow,ScheduleWakeup,ListAgents',
+        '--tools', 'default', '--exclude-dynamic-system-prompt-sections', '--disallowedTools', 'Workflow,ScheduleWakeup,ListAgents',
         '--setting-sources', '', '--include-partial-messages', '--strict-mcp-config',
         '--json-schema', '--model', 'opus', '--resume', SESSION_ID,
         '--settings', '{"fastMode":true}', '--allowedTools', 'mcp__docs',

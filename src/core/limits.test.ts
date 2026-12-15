@@ -243,7 +243,7 @@ describe('what the rows and the bar say', () => {
   });
 
   it('says every limit on /status, and where a rule set one', () => {
-    const lines = limitLines({ limits: { ...DEFAULT_LIMITS, here: THREE }, note: 'you asked for 20; this machine holds about 8 at once — the rest queue', rules: { here: THREE } });
+    const lines = limitLines({ limits: { ...DEFAULT_LIMITS, here: THREE, fanOut: 0 }, note: 'you asked for 20; this machine holds about 8 at once — the rest queue', rules: { here: THREE } });
     expect(lines[0]).toBe(`limits · ${String(KILL.wipLimit)} workers at once · 3 workers in this repo · 1 warm spare · no sub-agents`);
     expect(lines[1]).toContain('$20 a goal · $50 a day');
     expect(lines[2]).toBe('kept from your rules: at most 3 workers at once');

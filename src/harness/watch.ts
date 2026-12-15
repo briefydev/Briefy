@@ -5,14 +5,14 @@
 // worker says, how often one failure repeats and how many legs it runs are never grounds to stop it (owner, 2026-12-13).
 
 /** `why`: the longer form the transcript keeps and no row draws (`task.alert` carries it the same way). */
-export type Alert = { readonly kind: 'model-mismatch' | 'kill'; readonly detail: string; readonly why?: string };
+export type Alert = { readonly kind: 'model-mismatch'; readonly detail: string; readonly why?: string };
 
 /** What a leg spent, in the two readings one usage event yields (`spend.ts` `spentOf`). `weighted`: every token at the
  *  weight it is billed, a cache read at `cacheRatio` of an uncached one. `raw`: every token read, the ledger's number. */
 export type Spent = { readonly weighted: number; readonly raw: number; readonly cacheRatio: number };
 
 export type TaskWatch = {
-  /** A usage event named the served model; an alert when it differs from the task's expected model. */
+  /** A usage event named the served model; an alert, once a change, when it differs from the one before. */
   readonly model: (model: string | null) => Alert | null;
   /** A live move changes the expected model; one in-flight call may still finish on `from`. */
   readonly retarget: (model: string, from?: string | null) => void;
@@ -55,7 +55,10 @@ export const createWatch = (before?: Before): TaskWatch => {
       if (model === null) return null;
       first ??= model;
       if (model === first) { finishing.clear(); return null; }
-      return finishing.delete(model) ? null : { kind: 'model-mismatch', detail: `served ${model}, task started on ${first}` };
+      if (finishing.delete(model)) return null;
+      const was = first;
+      first = model;
+      return { kind: 'model-mismatch', detail: `served ${model}, task started on ${was}` };
     },
     leg: (spent) => {
       legs += 1;

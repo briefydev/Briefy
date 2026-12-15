@@ -532,23 +532,17 @@ describe('one memory budget', () => {
     expect(order).toEqual(['a1', 'b1', 'c1']);
   });
 
-  it('refuses a start heavier than the machine’s share, and lets lighter work go past one that grew too heavy', async () => {
+  it('starts one heavier than the machine’s share alone, once nothing else runs, and refuses none', async () => {
     const { s, order, wait } = budgeted(1000);
-    await expect(wait('huge', 'repo-a', () => HEAVY)).rejects.toThrow('too big for this machine: task #huge needs 5000 MB for its worker, more than the 4096 MB every worker and check here shares');
     void wait('a1', 'repo-a');
-    let grew: Start = { adapter: 'light' };
-    const grown = wait('g1', 'repo-b', () => grew);
-    void wait('b2', 'repo-b');
+    void wait('huge', 'repo-b', () => HEAVY);
     await Promise.resolve();
     expect(order).toEqual(['a1']);
-    grew = HEAVY;
     s.release('repo-a', 'a1');
     await Promise.resolve();
-    expect(order).toEqual(['a1', 'b2']);
-    // The release that freed the bytes drops it, said why, rather than leave it queued until the pressure watch asks.
-    await expect(grown).rejects.toThrow('task #g1 needs 5000 MB');
-    expect(s.state()).toMatchObject({ taken: 1, waiting: 0 });
+    expect([order, s.state().waiting]).toEqual([['a1', 'huge'], 0]);
   });
+
 
   // Front-door E4: a start the budget could not cover yet let each lighter one past it, and a stream of them held it back
   // for ever. Passed four times while only its bytes held it, it reserves them; a lighter start goes past it then only

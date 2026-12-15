@@ -31,7 +31,7 @@ export const FRONT = {
   // A line sent while another turn answers waits its turn, first come first served (row 41: ten `briefy say` at
   // once came back nine refusals). A person queues a few, the phone, the panel and an agent's `say` add theirs; past
   // this many waiting the lines are a script in a loop, each a paid turn, so the next is refused and said instead.
-  linesWaiting: 16,
+  linesWaiting: 1000,
 } as const;
 
 /** Goals (A1): the chat files the linked tasks, one card, then git and the verifier do the rest. */
@@ -237,11 +237,10 @@ export const MEMORY = {
 /** Limits on how much runs at once, and for how long (pain 6/9). */
 export const KILL = {
   // wipLimit: tasks running at once; the rest wait as queued (review bandwidth is the real limit). queued: starts that
-  // may wait for a slot at once, every repo's together (`core/semaphore.ts`) — a guess, NOT a measurement: no queue depth
-  // has been measured. Twice the hundred tasks at once the scale eval files (e6), so ordinary work never meets it; past
-  // it a new build start is a filer in a loop, refused out loud rather than queued for ever.
-  wipLimit: 6, queued: 200,
-  fanOut: 0, // subagents one worker may start: none (tasks 2026-09-17 row 9) — a sub-agent runs outside the jail, the budget and the board; a limit above 0 offers it again on the terminal path
+  // may wait for a slot at once, every repo's together (`core/semaphore.ts`): no bound worth meeting, since waiting is
+  // what a queue is for; a person's own lower limit holds.
+  wipLimit: 6, queued: 1_000_000,
+  fanOut: 1000, // sub-agents one worker may start: as many as its work asks for; a person's own lower limit holds
   verifyRetries: 2, // a report the verifier refuses goes back at most this many times — each one the judge's call, never the loop's (`harness/recourse.ts`)
   verifyTimeoutMs: 300_000, // one verifier command, where its repo gives it no time of its own
 } as const;

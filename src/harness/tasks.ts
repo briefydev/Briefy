@@ -136,15 +136,8 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
   // interrupt then takes the road every pause takes.
   const holds = createHolds({ bus: o.bus, waits, interrupt: (taskId, how) => active.get(taskId)?.worker.interrupt(how === 'soft' ? { soft: true } : undefined) });
 
-  /** An alert interrupts the leg: a model mismatch rotates on the same adapter; the budget's kill ends the task.
-   *  `switches` plus the interrupt is the whole of it — `forcedPause` then asks for the checkpoint, and `proceed`
-   *  rotates on the path a `/switch` has always taken. */
-  const onAlert = (p: Progress, kills: Map<string, string>) => (a: Alert) => {
-    o.bus.emit({ type: 'task.alert', taskId: p.taskId, kind: a.kind, detail: a.detail });
-    if (a.kind === 'kill') kills.set(p.taskId, a.detail);
-    else if (!switches.has(p.taskId)) switches.set(p.taskId, { adapter: p.lease.adapter });
-    holds.cut(p.taskId);
-  };
+  /** An alert is said on the row, and the leg goes on: another model served is news, not a fault of the work. */
+  const onAlert = (p: Progress) => (a: Alert): void => { o.bus.emit({ type: 'task.alert', taskId: p.taskId, kind: a.kind, detail: a.detail }); };
 
   /** One attempt is over. It is only the task's outcome when the worker did something: an adapter that never got
    *  going hands the task to the next one, and announcing that as a failure would block the task's dependents on a
@@ -208,7 +201,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
     // The gate on screen (fix 5): the row says which checks are running while they run. Only implement mode runs any. The
     // watch stops before its checkout's packages are swapped (`verify.ts ownInstall`): its run would read the swap as red.
     o.bus.emit({ type: 'task.verifying', taskId: p.taskId, checks: p.mode === 'implement' ? [...ready.checks.checks, ...ruled].map((c) => c.name) : [] });
-    const v = await withCheckWaiting((line) => { waiting(o, p.taskId, line); }, () => verifyWorktree({ cwd: p.lease.worktree.path, repo: p.lease.worktree.repo, base: ready.base, mode: p.mode, report: ready.report, jail: p.lease.jail, brief: requestLine(p), briefId: p.briefId, ruleChecks: ruled, sentBack: l.refused.retries > 0, checksRef: ready.checks.ref, tested: rowOf(p.taskId)?.tested ?? '', ownInstall: { before: () => { swapped = true; p.progress.stop(); } }, ...(o.browse === undefined ? {} : { browse: browseOnTask(o, p, { alert: onAlert(p, l.kills), held: (next) => { p = next; active.set(p.taskId, p.lease); }, stopped: (next) => killed(next, l.kills) }) }) }));
+    const v = await withCheckWaiting((line) => { waiting(o, p.taskId, line); }, () => verifyWorktree({ cwd: p.lease.worktree.path, repo: p.lease.worktree.repo, base: ready.base, mode: p.mode, report: ready.report, jail: p.lease.jail, brief: requestLine(p), briefId: p.briefId, ruleChecks: ruled, sentBack: l.refused.retries > 0, checksRef: ready.checks.ref, tested: rowOf(p.taskId)?.tested ?? '', ownInstall: { before: () => { swapped = true; p.progress.stop(); } }, ...(o.browse === undefined ? {} : { browse: browseOnTask(o, p, { alert: onAlert(p), held: (next) => { p = next; active.set(p.taskId, p.lease); }, stopped: (next) => killed(next, l.kills) }) }) }));
     leaving.checked(p.taskId); o.bus.emit({ type: 'task.verified', taskId: p.taskId, passed: v.passed, ungated: v.ungated === true, ...verifiedRows(v) });
     if (v.passed) { clearRefusal(o, p, l.refused); return watchedAgain(await completions.checked(p, { at: at.value, v }, { outcome: ok(ready.report) })); }
     const retrying = board(o, p.taskId, { state: 'running', fromStates: ['verifying'] }); if (!retrying.ok) return { outcome: err(retrying.error.message) };
@@ -379,7 +372,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
     let { p, input } = first; active.set(s.taskId, p.lease);
     for (;;) {
       holds.leg(s.taskId, pauses.has(s.taskId));
-      const r = await leg(o, p, { input, onAlert: onAlert(p, l.kills), reply: sessionReply(o, p.lease, () => rowOf(p.taskId)) }); p = switcher.held(r.on); l.touched ||= r.touched;
+      const r = await leg(o, p, { input, onAlert: onAlert(p), reply: sessionReply(o, p.lease, () => rowOf(p.taskId)) }); p = switcher.held(r.on); l.touched ||= r.touched;
       const step = await afterLeg(p, r, l);
       // Finished on the lease the task holds now: a checkpoint ask that resumed across a park ends its leg on the
       // session it reopened (`parking.checkpoint`), and parking the one before left that worker open until the pool closed.
