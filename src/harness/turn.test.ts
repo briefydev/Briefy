@@ -183,9 +183,10 @@ describe('the model’s sealed reasoning (task row 52)', () => {
     expect(sent[1]?.messages[1]).toEqual({ role: 'assistant', content: 'checking… ', toolCalls: [{ id: 'c1', name: 'recall', input: { query: 'node' } }], replay: SEALED });
   });
 
-  it('is gone from the history the turn leaves: the line swapped in after it would void every seal', async () => {
-    const { result } = await asked(sealing([]));
-    expect(result.ok && result.value.messages.filter((m) => m.role === 'assistant' && m.replay !== undefined)).toEqual([]);
+  it('stays in the history as it was sent, the line with its state too, so the next turn is read from the cache', async () => {
+    const sent: ChatRequest[] = [];
+    const { result } = await asked(sealing(sent));
+    expect(result.ok && result.value.messages.slice(0, -1)).toEqual(sent.at(-1)?.messages);
   });
 });
 
@@ -210,12 +211,12 @@ describe('what the thread holds, as the vendor said it', () => {
 describe('a turn with pictures, and a turn stopped (2026-09-24)', () => {
   const image = { mediaType: 'image/png' as const, data: 'iVBORw0KGgo=' };
 
-  it('sends the picture on the line\'s message, and keeps only the words in the history', async () => {
+  it('sends the picture on the line\'s message, and keeps it for the next line', async () => {
     const { bus, dispatcher } = stand();
     const sent: ChatRequest[] = [];
-    const r = await runTurn({ turnId: 't1', kind: 'chat', input: '@shot.png what is this', content: '[image: shot.png] what is this', images: [image], provider: toolless('a red circle', { sent }), request: { model: 'm', prefix: '', tools: [], maxOutputTokens: 100, effort: 'none' }, history: [], dispatcher, bus });
+    const r = await runTurn({ turnId: 't1', kind: 'chat', input: '@shot.png what is this', content: '[image: shot.png] what is this', images: [image], provider: { ...toolless('a red circle', { sent }), toolMode: 'dispatch' }, request: { model: 'm', prefix: '', tools: [], maxOutputTokens: 100, effort: 'none' }, history: [], dispatcher, bus });
     expect(sent[0]?.messages.at(-1)).toEqual({ role: 'user', content: '[image: shot.png] what is this', images: [image] });
-    expect(r.ok && r.value.messages[0]).toEqual({ role: 'user', content: '@shot.png what is this' });
+    expect(r.ok && r.value.messages[0]).toEqual(sent[0]?.messages.at(-1));
   });
 
   /** What the provider's catch said of a request that closed early (`providers/stream.ts failedEvent`). */
@@ -410,12 +411,11 @@ describe('a line said while the answer works, and an answer with no words (2026-
     }
   });
 
-  it('is asked once for its words, and the asking is not kept', async () => {
+  it('is asked once for its words', async () => {
     const sent: ChatRequest[] = [];
     const { result } = await asked(rounds([recalling(0), [], [{ type: 'delta', text: 'node is 24.' }]], sent));
     expect([sent.length, result.ok && result.value.text]).toEqual([3, 'node is 24.']);
     expect(JSON.stringify(sent[2]?.messages)).toContain('Your last reply had no words');
-    expect(JSON.stringify(result)).not.toContain('Your last reply had no words');
   });
 
   it('keeps that asking at its place for the rest of the turn, where the model then works on', async () => {

@@ -32,7 +32,7 @@ export type TurnOptions = {
    *  (`front-state.ts`). The transcript and the history keep `input` — the line as typed — and only the model
    *  sees this. Absent, the line is the message. */
   readonly content?: string;
-  /** Pictures the line dropped in (`front-images.ts`): sent on this turn's message, never kept in the history. */
+  /** Pictures the line dropped in (`front-images.ts`), on this turn's message. */
   readonly images?: readonly Image[];
   readonly provider: Provider;
   readonly request: Omit<ChatRequest, 'messages'>;
@@ -216,11 +216,13 @@ const cutOr = (t: TurnOptions, reason: unknown, error: string, so: SoFar): strin
   return why === null ? error : cut({ why, ...so });
 };
 
-/** The messages as the next turn is sent them: the line as typed, and each answer's words and calls (`closing`). */
-const asKept = (t: TurnOptions, all: readonly ChatMessage[], asked: number): ChatMessage[] =>
-  all.map((m, i): ChatMessage => (i === asked && m.role === 'user' ? { role: 'user', content: t.input } : m.role === 'assistant' ? { role: 'assistant', content: m.content, toolCalls: m.toolCalls } : m)).filter((m) => m !== NO_WORDS);
-/** Asked once of a chat answer that came back with no words (the owner, 2026-12-13: sixteen reads, then nothing). It keeps
- *  its place for the rest of the turn, whose sealed reasoning is bound to what came before it, and no later turn has it. */
+/** **The messages as the next turn is sent them: exactly as this one sent them** (2026-12-15), state, pictures and sealed
+ *  reasoning with them, as the installed CLI keeps its own. A line swapped back after it was sent voided the cache and
+ *  every seal after it, so each message paid for the whole turn before it again, and a picture was gone by the next line.
+ *  A path that writes its history into one prompt (`managed`) keeps the line as typed. */
+const asKept = (t: TurnOptions, all: readonly ChatMessage[], asked: number): ChatMessage[] => t.provider.toolMode === 'dispatch' ? [...all] :
+  all.map((m, i): ChatMessage => (i === asked && m.role === 'user' ? { role: 'user', content: t.input } : m.role === 'assistant' ? { role: 'assistant', content: m.content, toolCalls: m.toolCalls } : m));
+/** Asked once of a chat answer that came back with no words (the owner, 2026-12-13: sixteen reads, then nothing). */
 const NO_WORDS: ChatMessage = { role: 'user', content: 'Your last reply had no words, so the user sees no answer. Give the answer now, from what you found, or go on with the work.' };
 /** Where a round that failed stood: what it was sent, what the vendor had taken before it, and the words it got out. */
 type Cut = { readonly messages: readonly ChatMessage[]; readonly taken: readonly ChatMessage[]; readonly asked: number; readonly text: string };
@@ -285,7 +287,7 @@ const soFar = (ran: readonly string[], open: readonly string[], started: number,
 const endsOn = (t: TurnOptions, r: Round): boolean => r.calls.length === 0 || t.provider.toolMode !== 'dispatch';
 
 /** How the turn's rounds ended: every call it ran, on any path (`ranOf`). */
-type Ending = { readonly messages: readonly ChatMessage[]; readonly asked: number; readonly ran: readonly string[] };
+type Ending = { readonly messages: readonly ChatMessage[]; readonly asked: number; readonly ran: readonly string[]; /** The last answer as its vendor returned it. */ readonly replay?: readonly ReplayBlock[] | undefined };
 
 /** **Never silence** (S66): a chat answer of no words ends on what the turn ran and that the answer is left
  *  (`turn-ending.ts unfinished`) — streamed, or held for `settle`. An event's or a task's empty answer stays empty: its
@@ -304,11 +306,7 @@ const told = (t: TurnOptions, said: string, at: Ending): string => {
 const closing = (t: TurnOptions, said: string, at: Ending): { readonly text: string; readonly messages: ChatMessage[] } => {
   const text = settled(t, told(t, said, at));
   // An empty assistant message is invalid for every vendor; a turn that produced none ends at the tool results.
-  const all: readonly ChatMessage[] = text === '' ? at.messages : [...at.messages, { role: 'assistant', content: text, toolCalls: [] }];
-  // The history keeps the line as typed: a state block is this turn's and would be a stale one in the next.
-  // So is a picture: sent once, not with every turn after it. And so is the turn's sealed reasoning: each seal is bound
-  // to the line as it was sent, which this just changed — sent again it is refused, so it goes, all of it (dropping
-  // every one voids none, the vendor's docs, 2026-10-03), and the next turn is sent each answer's words and calls.
+  const all: readonly ChatMessage[] = text === '' ? at.messages : [...at.messages, { role: 'assistant', content: text, toolCalls: [], ...(at.replay === undefined || text !== said ? {} : { replay: at.replay }) }];
   return { text, messages: asKept(t, all, at.asked) };
 };
 
@@ -366,6 +364,7 @@ const turnOf = async (t: TurnOptions, ran: readonly string[], open: () => readon
   let text = '';
   let finish: Finish = 'unknown';
   let reading: Reading | null = null;
+  let replay: Round['replay'];
   let taken: readonly ChatMessage[] = t.history;
   for (;;) {
     roundOpens(t);
@@ -379,14 +378,14 @@ const turnOf = async (t: TurnOptions, ran: readonly string[], open: () => readon
     if (endsOn(t, r)) {
       const next = another(t, r, messages);
       if (next !== null) { messages = next; continue; }
-      text = r.text;
+      ({ text, replay } = r);
       break;
     }
     // The round's answer as its vendor returned it, where the path keeps one: its sealed reasoning goes back with the
     // calls, for the rounds of this turn (task row 52).
     messages = [...messages, { role: 'assistant', content: r.text, toolCalls: r.calls, ...(r.replay === undefined ? {} : { replay: r.replay }) }, ...(await toolResults(t, r.calls)), ...(t.provider.toolMode === 'dispatch' ? saidSince(t) : [])];
   }
-  ({ text, messages } = closing(t, text, { messages, asked, ran }));
+  ({ text, messages } = closing(t, text, { messages, asked, ran, replay }));
   const totalMs = performance.now() - started;
   const held = heldOf(t, usage, reading);
   t.bus.emit({ type: 'turn.done', turnId: t.turnId, usage, ttftMs, totalMs, ...held, ...policyOf(t, held.window), ...requestsField(asks), ...receiptOf(checked()) });
