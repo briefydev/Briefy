@@ -115,7 +115,7 @@ const gateHold = (store: Store, taskId: string, o: { readonly queued: boolean })
   const onBase = onBaseOf(store, taskId), gate = verdictGate(verdict, onBase), work = heldWorkId(store, taskId);
   // A run that ran nothing is no red, nor one whose every red was red on the base first: a note on the take (`verdictOn`), never a hold (owner, 2026-12-05).
   if (gate === null || saysUngated(gate) || onBase !== undefined) return null;
-  return `nothing mechanical vouches for this diff: ${gate}, and the judge took it anyway — yours to /merge ${work} or /drop ${work}`;
+  return `${gate}, and the judge took it anyway — yours to /merge ${work} or /drop ${work}`;
 };
 const heldOn = (v: Verdict, hold: string | null): Verdict => (v.take && hold !== null ? { take: false, why: hold } : v);
 /** A review that did not read the change: a note on the take, never a hold. */

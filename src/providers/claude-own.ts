@@ -41,20 +41,12 @@ const LOOKS: ReadonlySet<string> = new Set(['WebFetch', 'WebSearch', 'Skill', 'T
  *  Briefy's** (`harness/prefix-segments.ts IDENTITY`): told "You are Briefy’s chat" and that the git, shell and board
  *  tools were "Briefy’s", it spoke of Briefy as the other party whenever one of them said no. */
 const HARNESS = [
-  // "to see what a folder holds, use Glob" stood here until 2026-12-03: 13 of 15 jobs of run 8 then opened with a
-  // listing in a request of its own, where the CLI alone looks and reads in one command.
-  'You are Briefy, running inside Claude Code and using its tools. Read, Grep and Glob read this folder and the',
-  'user’s other folders. Edit and Write change files here, as the dial allows.',
-  'Git reads use your git tool, and any other command your shell tool. Your own tools (named mcp__briefy__…) reach your board, your workers, your memory,',
-  'the user’s browser, GitHub and phone. Where the words below name read_file, search or list_files, use Read,',
-  'Grep and Glob. Never start agents of your own.',
+  'You are Briefy, running inside Claude Code and using its tools. Your own tools (named mcp__briefy__…) reach your',
+  'board, your workers, your memory, the user’s browser, GitHub and phone, and run commands: the shell and git tools stand',
+  'in for Bash. Where the words below name read_file, search or list_files, use Read, Grep and Glob.',
   // The CLI's own memory beside Briefy's (step 4): said, or a rule for the workers is kept where no worker reads it.
   'Your memory folder is the one the user’s own Claude Code keeps for this folder, so what it holds is yours. Your',
   'workers never read it: anything a worker must follow goes through your remember tool too.',
-  // Two sets of answer rules reach this session: the CLI's own, written for its terminal, and Briefy's below. Where they
-  // differ (the CLI asks for a line before a tool call; this pane draws the call itself), one sentence says which holds.
-  'Your pane draws your tool calls and your markdown itself. So where the rules on how to answer below differ from',
-  'the ones above, the ones below hold.',
 ].join(' ');
 
 /** Only the host can register an SDK server; names and missing provenance grant no ownership. */

@@ -120,12 +120,14 @@ const META = { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.mode
 const TOOL_OWNER = 'the-initiating-client-tool-capability';
 const OTHER_OWNER = 'another-client-with-its-own-capability';
 const call = (id: number, name: string, args: unknown, meta?: unknown): unknown => ({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args, ...(meta === undefined ? {} : { _meta: meta }) } });
-const textOf = (reply: Record<string, unknown>): unknown => {
+/** The chat’s own answer: its words, never JSON (`core/tool-text.ts`). */
+const wordsOf = (reply: Record<string, unknown>): string | null => {
   const result = reply['result'];
   const content = typeof result === 'object' && result !== null && 'content' in result && Array.isArray(result.content) ? result.content : [];
   const first: unknown = content[0];
-  return typeof first === 'object' && first !== null && 'text' in first ? JSON.parse(String(first.text)) : null;
+  return typeof first === 'object' && first !== null && 'text' in first ? String(first.text) : null;
 };
+const textOf = (reply: Record<string, unknown>): unknown => { const words = wordsOf(reply); return words === null ? null : JSON.parse(words); };
 
 describe('a tool whose folder could not be attached', () => {
   it('answers why and runs nothing in another one', async () => {
@@ -443,7 +445,7 @@ describe('the chat’s own tools over stdio', () => {
       vi.stubEnv('BRIEFY_TOOL_OWNER_FILE', file);
       bridge = await wired(connected(room), 0, { cwd });
       const response = await bridge.ask(call(1, 'delegate', { task: 'Add a greeting', doneWhen: ['The greeting is displayed'], constraints: [], mode: 'implement' }));
-      const ack = z.string().parse(textOf(response));
+      const ack = z.string().parse(wordsOf(response));
       const rows = room.store.tasks();
       expect(rows.ok && rows.value.map((t) => t.brief)).toEqual(['Add a greeting\nDone when: The greeting is displayed']);
       const created = room.seen.filter((e) => e.type === 'task.created');
@@ -547,7 +549,7 @@ describe('the chat’s own tools over stdio', () => {
       expect(room.front.tools().tools.map((t) => t.name)).toEqual(room.registry.list().map((t) => t.name));
       expect(textOf(await s.ask(call(2, 'probe', {})))).toEqual({ cwd: '/r', turnId: 't1', kind: 'chat', line: 'could you explain the implementation?', door: 'here', stopped: false });
       expect(await models.get('/r')?.context?.dispatch('probe', {})).toEqual(ok({ cwd: '/r', turnId: 't1', kind: 'chat', line: 'could you explain the implementation?', door: 'here', stopped: false }));
-      expect(textOf(await s.ask(call(3, 'act', { verb: 'resume', id: '7' })))).toBe('resumed #7');
+      expect(wordsOf(await s.ask(call(3, 'act', { verb: 'resume', id: '7' })))).toBe('resumed #7');
       expect(room.runs()).toBe(2);
       expect(daemon.calls.map(({ folder, method }) => [folder, method])).toEqual([
         ['', 'repo.attach'], ['/r', 'front.tools'],

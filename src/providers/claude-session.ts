@@ -1,6 +1,7 @@
 // A Claude plan login as a front: one long-lived Agent SDK session fed by streaming input.
 // The prefix is the session's system prompt, so it is fixed at creation (R1: byte-identical anyway).
 // Tools are hosted for the CLI as an in-process MCP server that calls back into our dispatcher (managed mode).
+import { toolText } from '../core/tool-text.js';
 import { emptyCliSession } from '../workers/cli-temp.js';
 import { onDiskSoFar } from '../workers/jail-paths.js';
 import type { Options, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
@@ -70,7 +71,7 @@ const mcpTools = (opts: SessionOptions, { createSdkMcpServer, tool }: typeof imp
     tools: hosted.map((t) =>
       tool(t.name, t.description, t.shape, async (args) => {
         const r = await opts.dispatch(t.name, args);
-        return { content: [{ type: 'text', text: r.ok ? JSON.stringify(r.value) : r.error }], isError: !r.ok };
+        return { content: [{ type: 'text', text: r.ok ? toolText(r.value) : r.error }], isError: !r.ok };
       }),
     ),
   });

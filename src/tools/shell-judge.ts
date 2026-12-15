@@ -27,9 +27,6 @@ import * as cli from '../providers/cli-judge.js';
 import { hardLimit, viewerScript } from './judge-limits.js';
 import { toolOk, type ToolContext } from './types.js';
 
-/** Said on the row of a line the judge let run: in the desk jail, or with none. */
-export const JUDGED_DESK = 'ran in the desk jail: judged safe for your request';
-export const JUDGED_FREE = 'ran outside the jail: judged safe for your request';
 /** Said first where full-auto ran a line its judge could not decide. */
 export const UNJUDGED = 'note: Briefy’s judge could not decide this line (unsure, failed or out of time), and full-auto ran it';
 
@@ -141,9 +138,9 @@ const kept = (c: CardAbout, ctx: ToolContext, v: Verdict): void => {
   ctx.bus.emit({ type: 'chat.judged', turnId: ctx.turnId, line: ctx.turnLine ?? '', command: c.command, door: 'cli', verdict: v.word, why: c.reason, ran: v.ran, ...(v.error === null ? {} : { error: v.error }), ...(v.spent === null ? {} : { spent: v.spent }) });
 };
 
-/** The run's answer under the row's words, and what `^Z` takes back where the project was kept. */
+/** The run's answer as the program gave it, under a note only where no judge answered, and what `^Z` takes back where the project was kept. */
 const saidOf = (r: Result<string, string>, o: { readonly changed: number; readonly free: boolean; readonly unjudged: boolean }): Result<string, string> => {
-  const head = o.unjudged ? `${UNJUDGED} ${o.free ? 'outside the jail' : 'in the desk jail'}` : o.free ? JUDGED_FREE : JUDGED_DESK;
+  const head = o.unjudged ? `${UNJUDGED} ${o.free ? 'outside the jail' : 'in the desk jail'}\n` : '';
   const back = o.changed === 0 ? '' : `\n^Z takes it back (${String(o.changed)} kept as they were)`;
-  return r.ok ? toolOk(`${head}\n${r.value}${back}`) : err(`${head}\n${r.error}${back}`);
+  return r.ok ? toolOk(`${head}${r.value}${back}`) : err(`${head}${r.error}${back}`);
 };

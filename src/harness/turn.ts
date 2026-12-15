@@ -1,4 +1,5 @@
 // One turn on the hot path (§3): stream first, dispatch tools between rounds, emit every step, never block the first token.
+import { toolText } from '../core/tool-text.js';
 import type { RequestIdentity } from '../memory/invocation-usage.js';
 import { z } from 'zod';
 import { FRONT, LATENCY } from '../core/budgets.js';
@@ -192,7 +193,7 @@ const toolResults = async (t: TurnOptions, calls: readonly ToolCall[]): Promise<
   Promise.all(
     calls.map(async (call) => {
       const r = await t.dispatcher.call(call.id, call.name, call.input, t.parentRequest);
-      return { role: 'tool' as const, callId: call.id, name: call.name, output: r.ok ? JSON.stringify(r.value) : r.error, isError: !r.ok };
+      return { role: 'tool' as const, callId: call.id, name: call.name, output: r.ok ? toolText(r.value) : r.error, isError: !r.ok };
     }),
   );
 

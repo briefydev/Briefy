@@ -21,7 +21,7 @@ import { toolCtx } from './fixture.js';
 import { paths } from '../core/paths.js';
 import { createRegistry } from './registry.js';
 import { shell } from './shell.js';
-import { BLOCKED, JUDGED_DESK, JUDGED_FREE, REASONS, UNJUDGED } from './shell-judge.js';
+import { BLOCKED, REASONS, UNJUDGED } from './shell-judge.js';
 import type { ToolContext } from './types.js';
 
 /** The run-4 lines a card stopped, rebuilt in the test's folder: soffice and ffplay aborting in the jail, QuickTime. */
@@ -84,7 +84,7 @@ describe('the judge before the chat’s shell card', () => {
     const said: string[] = [];
     for (const command of [SOFFICE, FFPLAY, QUICKTIME(d.dir)]) { const r = await d.call(command); said.push(r.ok ? String(r.value) : r.error); }
     expect([d.cards.length, d.judged.length, d.runs]).toEqual([0, 2, [`desk:${SOFFICE}`, `free:${FFPLAY}`, `free:${QUICKTIME(d.dir)}`]]);
-    expect(said.map((s) => s.split('\n')[0])).toEqual([JUDGED_DESK, 'done', JUDGED_FREE]);
+    expect(said.map((s) => s.split('\n')[0])).toEqual(['done', 'done', 'done']);
     expect(judgedOf(d)).toEqual([[SOFFICE, 'cli', 'ordinary', true], [QUICKTIME(d.dir), 'cli', 'ordinary', true]]);
     expect(questionIn(d.judged[0] ?? '')).toMatchObject({ untrusted: true, personTyped: 'convert report.docx to pdf, then play talk.mp4 from 14 seconds', command: SOFFICE, whyBriefyWouldAsk: REASONS.refused });
     expect(d.judged[0]).not.toContain('Abort trap');
@@ -208,7 +208,7 @@ describe('the judge on full-auto, in place of the card', () => {
   it('judges a line that opens an app the person asked to see, and runs it as them with no card', async () => {
     const d = await day({ dial: 'full-auto' });
     const r = await d.call(VIDEO);
-    expect([d.cards.length, d.judged.length, d.runs, r.ok ? String(r.value).split('\n')[0] : r.error]).toEqual([0, 1, [`free:${VIDEO}`], JUDGED_FREE]);
+    expect([d.cards.length, d.judged.length, d.runs, r.ok ? String(r.value).split('\n')[0] : r.error]).toEqual([0, 1, [`free:${VIDEO}`], 'done']);
     expect(questionIn(d.judged[0] ?? '')).toMatchObject({ fullAuto: true });
   });
 
@@ -216,7 +216,7 @@ describe('the judge on full-auto, in place of the card', () => {
     const d = await day({ dial: 'full-auto' });
     vi.mocked(runner.lookFirst).mockImplementation((_cwd, command) => Promise.resolve({ run: { command, output: ABORT, ok: false }, needs: ABORT }));
     const r = await d.call(SOFFICE);
-    expect([d.cards.length, d.runs, r.ok ? String(r.value).split('\n')[0] : r.error]).toEqual([0, [`free:${SOFFICE}`], JUDGED_FREE]);
+    expect([d.cards.length, d.runs, r.ok ? String(r.value).split('\n')[0] : r.error]).toEqual([0, [`free:${SOFFICE}`], 'done']);
   });
 
   it('blocks a line judged sensitive and tells the chat, with no card, every time', async () => {
@@ -274,7 +274,7 @@ describe('the desk jail, for real', () => {
   it.runIf(OFFICE)('converts a document with LibreOffice in the desk jail, with no card', async () => {
     const d = await day({ real: true, files: { 'report.txt': 'Quarterly report\n' } });
     const r = await d.call('soffice -env:UserInstallation=file://$TMPDIR/lo --headless --convert-to pdf report.txt');
-    expect([r.ok ? String(r.value).split('\n')[0] : r.error, d.cards.length, existsSync(join(d.dir, 'report.pdf'))]).toEqual([JUDGED_DESK, 0, true]);
+    expect([r.ok, d.cards.length, existsSync(join(d.dir, 'report.pdf'))]).toEqual([true, 0, true]);
   }, 120_000);
 
   it.runIf(PLAYER && !insideJail())('plays a film with ffplay as a player of a project file, with no card and no judge', async () => {

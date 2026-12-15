@@ -12,6 +12,7 @@
 // worker, so the address alone called the front's tools. Every call now carries a token that never touches a
 // command line or an environment: it waits in a file under Briefy's home, which no jail lets a worker read, and
 // codex reads it through its headers helper on each connection.
+import { textResult } from '../core/tool-text.js';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
@@ -80,7 +81,7 @@ export const serveTools = async (tools: readonly ManagedTool[], dispatch: Dispat
   mkdirSync(TOKENS_DIR, { recursive: true, mode: OWNER_ONLY.dir });
   writeFileSync(file, JSON.stringify({ [TOKEN_HEADER]: token }), { mode: OWNER_ONLY.file });
   const key = Buffer.from(token);
-  const session = mcpSession({ tools, dispatch, name: 'briefy', eras: 'legacy' });
+  const session = mcpSession({ tools, dispatch, name: 'briefy', eras: 'legacy', result: textResult });
   const server = createServer((req, res) => {
     if (req.url !== path || !carries(req, key)) {
       send(res, HTTP.notFound);

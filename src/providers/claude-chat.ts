@@ -1,4 +1,5 @@
 // The installed CLI takes the existing whole harness and session reader, without loading the SDK runtime.
+import { textResult } from '../core/tool-text.js';
 import type { Channel } from '../core/channel.js';
 import { err } from '../core/result.js';
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
@@ -51,7 +52,7 @@ const chatQuery = (o: ChatOptions, inbox: Channel<SDKUserMessage>, transport?: T
     if (o.frontTools === undefined) return o.dispatch(name, input);
     return mine === null ? Promise.resolve(err(ENDED)) : o.frontTools.callTool({ action: 'call', ...mine, name, input });
   };
-  const server = (mine: Lease | null, signal?: AbortSignal): Served => ({ tools, name: 'briefy', eras: 'both', rawArguments: true, dispatch: (name, input) =>
+  const server = (mine: Lease | null, signal?: AbortSignal): Served => ({ tools, name: 'briefy', eras: 'both', rawArguments: true, result: textResult, dispatch: (name, input) =>
     signal?.aborted === true ? Promise.resolve(err(ENDED)) : call(mine, name, input),
   });
   return claudeWorkerQuery(inbox, (observer) => {
