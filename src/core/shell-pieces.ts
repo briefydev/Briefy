@@ -106,4 +106,8 @@ const programsOfCommand = (words: readonly Piece[]): readonly Piece[] => {
   }
   return found;
 };
+/** **What a line runs**: each program with the words it is handed, a wrapper's program as its own. A word inside quotes, a
+ *  comment or a heredoc is text, never a program. */
+export const runsIn = (line: string): readonly (readonly string[])[] =>
+  commandsOf(line).flatMap((c) => programsOfCommand(c.words).map((p) => c.words.slice(c.words.indexOf(p)).map((w) => w.said)));
 export const programsIn = (line: string): readonly Piece[] => commandsOf(line).flatMap((c) => programsOfCommand(c.words));

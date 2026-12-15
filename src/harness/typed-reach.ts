@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { join, sep } from 'node:path';
 import { paths } from '../core/paths.js';
 import { existing, real } from '../workers/jail-paths.js';
-import { headOf, segmentsOf, wordsOf } from './shell-line.js';
+import { headOf } from './shell-line.js';
 
 /** **A line that publishes asks, on every dial** (the review of #572): a package pushed to a registry, a crate yanked, a
  *  release made: what is sent there cannot be taken back. */
@@ -14,13 +14,12 @@ const PUBLISH: Readonly<Record<string, RegExp>> = {
 };
 const PYTHON = /^python(?:\d+(?:\.\d+)?)?$/u;
 const firstArg = (rest: readonly string[]): string => rest.find((w) => !w.startsWith('-')) ?? '';
-export const sends = (command: string): string | undefined => segmentsOf(command).map((one) => {
-  const words = wordsOf(one).filter((w) => !/^\w+=/u.test(w));
-  const head = headOf(words);
-  const rest = words.slice(1);
+/** `words`: one program as a line runs it, with what it is handed (`shell-pieces.ts runsIn`). */
+export const sends = (words: readonly string[]): string | undefined => {
+  const head = headOf(words), rest = words.slice(1);
   if (PYTHON.test(head) && rest[0] === '-m' && rest[1] === 'twine') return 'twine';
   return PUBLISH[head]?.test(firstArg(rest)) === true ? head : undefined;
-}).find((head) => head !== undefined);
+};
 
 /** **The person's scratch past the project** (the owner, 2026-11-30: 14 of 19 cards in the 17-job matrix were a temp
  *  build folder, a pip download or a venv): the package managers' own download caches, beside the system temp folders
