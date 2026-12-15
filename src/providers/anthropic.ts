@@ -1,8 +1,7 @@
 // Raw Messages API: a cache breakpoint on the prefix, and one on the conversation's tail. Through the SDK's beta door:
 // old tool outputs are cleared by the API's context editing, which only that door takes (task row 52).
-import { priceOf } from './prices.js';
 import type Anthropic from '@anthropic-ai/sdk';
-import { capabilityOf, roomToReason } from './models.js';
+import { capabilityOf, roomToReason, windowIn } from './models.js';
 import { ownNaming, writingStep, type Writing } from './calling.js';
 import { once, streamOn, type Step } from './stream.js';
 import { observeFetch, SDK_RETRIES, withCoverage, type FetchTransport } from './fetch-observation.js';
@@ -100,9 +99,6 @@ const withCall = (base: Step<State>, ev: Anthropic.Beta.BetaRawMessageStreamEven
   const call = writingStep(ev, s.writing, { naming: ownNaming, cwd: '', now: Date.now() });
   return { state: { ...base.state, writing: call.writing }, out: base.out ?? call.out };
 };
-
-/** A model's window: the API names none, the price list does. */
-const windowIn = (model: string | null): number | null => (model === null ? null : (priceOf(model)?.context ?? null));
 
 const step = (ev: Anthropic.Beta.BetaRawMessageStreamEvent, s: State): Step<State> => {
   switch (ev.type) {

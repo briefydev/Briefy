@@ -93,8 +93,9 @@ const judgeable = async (c: CardAbout, ctx: ToolContext): Promise<Judgeable | nu
   if (!c.persons || (ctx.turnLine ?? '').trim() === '') return null;
   const temp = await turnScratch(ctx.cwd, ctx.turnId);
   if ((await hardLimit(c.command, ctx, temp, c.full === true)) !== null) return null;
-  const widened = c.full === true && (await hardLimit(c.command, ctx, temp)) !== null;
-  const mayLose = (await losesOrReplaces(ctx.cwd, c.command)) || inlineProgram(c.command);
+  const inline = inlineProgram(c.command);
+  const widened = c.full === true && (inline || (await hardLimit(c.command, ctx, temp)) !== null);
+  const mayLose = inline || (await losesOrReplaces(ctx.cwd, c.command));
   return c.left === true && mayLose ? null : { temp, mayLose, widened };
 };
 

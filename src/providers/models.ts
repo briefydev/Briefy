@@ -91,6 +91,9 @@ const DATED = /-\d{8}$/u;
 const WINDOWED = /\[(?<=(?:^|\])[^\][]*\[)[^\]]+\]$/u;
 export const bareModel = (id: string): string => id.replace(WINDOWED, '').replace(DATED, '');
 
+/** The window of the model an API served: the API names none, the price list does. */
+export const windowIn = (model: string | null): number | null => (model === null ? null : (priceOf(bareModel(model))?.context ?? null));
+
 /** `claude-sonnet-5` → `sonnet-5`: the family is the mark's job, not the name's. */
 export const shortOf = (model: string): string => model.replace(/^claude-/u, '');
 

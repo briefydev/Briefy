@@ -1,6 +1,6 @@
 import { claudeSessionProvider, windowOf } from './claude-session.js';
 import { ClaudeProtocol, claudeWorkerQuery, lazyClaudeQuery, type BinaryObserver, type BinaryProcess, type ClaudeQuery } from './claude-protocol.js';
-import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
+import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 // A plan-login session takes its tools at creation, not per request (R20 pass 6, B7). The SDK is replaced by a
 // session that records how it was opened and answers each message it is sent, so what reaches the CLI is a fact
 // read back rather than a flag trusted.
@@ -14,6 +14,7 @@ import type { ChatRequest, ManagedTool, StreamEvent } from './types.js';
 import { channel } from '../core/channel.js';
 import { claudeBinaryDriver } from './claude-binary.js';
 import { claudeChatProvider } from './claude-chat.js';
+import { overAt, type Steered } from './claude-steered.js';
 import { wholeHarness } from './claude-own.js';
 import { heardDoor } from './own-fixture.js';
 import { ok, err } from '../core/result.js';
@@ -771,6 +772,18 @@ describe('the installed-binary front (no plan login is exercised)', () => {
     await provider.close();
     return heard;
   };
+  it('a stopped turn is over once its result has come and no line is left to begin: cancelled, part of it, or answered after it', () => {
+    const frame = (m: unknown): SDKMessage => m as SDKMessage, result = frame(binaryResult('x'));
+    const step = (state: string): SDKMessage => frame({ type: 'command_lifecycle', state, command_uuid: 's' });
+    const ends = (frames: readonly SDKMessage[], ended = false): readonly boolean[] => {
+      const waiting: Steered = new Map([['s', { text: 'and that', begun: false }]]);
+      const at = { ended };
+      return frames.map((m) => overAt(waiting, m, at));
+    };
+    expect([ends([step('cancelled'), result]), ends([step('started'), result]), ends([result, step('started'), result]), ends([result, step('cancelled')]), ends([step('cancelled')], true)])
+      .toEqual([[false, true], [false, true], [false, false, true], [false, true], [true]]);
+  });
+
   it('takes a line typed while it answers, begun in the turn or as its last words came: said once, and one answer ends both', async () => {
     expect([await typedMidAnswer('in turn'), await typedMidAnswer('late')]).toEqual([['and count the lines', ' 68 lines', 'done'], ['and count the lines', ' 68 lines', 'done']]);
   });

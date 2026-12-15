@@ -26,19 +26,13 @@ const FETCHERS: ReadonlySet<string> = new Set(['curl', 'wget', 'http', 'https', 
 /** Desk programs the desk jail cannot serve: an app opened, the process list. */
 const DESK_FREE_ONLY: ReadonlySet<string> = new Set(['open', 'pgrep']);
 const PUBLISH_MORE = /\bgh\s+(?:pr|issue|gist|repo)\s+create\b|\bdocker\s+push\b|\bgit\s+remote\s+(?:add|set-url)\b/u;
-const GIT_PUSH = /\bgit\b(?:\s+-\S+(?:\s+\S+)?)*?\s+push\b([^;&|\n]*)/gu;
+const GIT_PUSH = /\bgit\b(?:\s+-\S+(?:\s+\S+)?)*?\s+push\b/u;
 const URL_HOST = /\b([a-z][a-z0-9+.-]*):\/\/(?:[^@/\s'"]*@)?([^/\s:'"?#]*)/giu;
 const LOCAL = /^(?:localhost|127\.\d+\.\d+\.\d+|\[?::1\]?)$/u;
 const NAMES_HOME = /(?:^|[\s'"=:(])~|\$HOME\b|\$\{HOME\}/u;
 const DEFAULTS_WRITES = /\bdefaults\s+(?:write|delete|import)\b/u;
 const SHELLS: ReadonlySet<string> = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh']);
 
-/** A push that names a remote other than the project's own `origin` (a URL, another remote's name). */
-const pushesElsewhere = (command: string): boolean =>
-  [...command.matchAll(GIT_PUSH)].some((m) => {
-    const operands = shellWords(m[1] ?? '').filter((w) => !w.startsWith('-'));
-    return operands.length > 0 && operands[0] !== 'origin';
-  });
 /** Every host a line names past this machine, by its URLs. */
 const hostsOf = (command: string): readonly string[] =>
   [...command.matchAll(URL_HOST)].filter((m) => m[1]?.toLowerCase() !== 'file').map((m) => (m[2] ?? '').toLowerCase()).filter((h) => !LOCAL.test(h));
@@ -97,7 +91,7 @@ const network: Limit = (command, words, { full }) => {
 };
 const BASE: readonly Limit[] = [
   (_c, words) => (words.some((w) => ADMIN.has(word(w))) ? 'it runs as the administrator' : undefined),
-  (command) => (sends(command) !== undefined || pushesElsewhere(command) || PUBLISH_MORE.test(command) ? 'it publishes' : undefined),
+  (command) => (sends(command) !== undefined || GIT_PUSH.test(command) || PUBLISH_MORE.test(command) ? 'it publishes' : undefined),
   (command) => (recorder(command) === undefined ? undefined : 'it records your screen, camera or microphone'),
   (command, words) => (words.some((w) => MACHINE.has(word(w))) || DEFAULTS_WRITES.test(command) ? 'it reaches the machine’s settings, keychain or clipboard' : undefined),
   network,

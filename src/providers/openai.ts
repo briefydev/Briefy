@@ -4,7 +4,7 @@ import type OpenAI from 'openai';
 import { ownNaming, writing, wrote, type Writing, type Wrote } from './calling.js';
 import { once, streamOn, type Step } from './stream.js';
 import { EMPTY_USAGE, parseToolInput, type ChatMessage, type ChatRequest, type Finish, type Image, type Provider, type StreamEvent, type ToolSpec, type Usage } from './types.js';
-import { capabilityOf, roomToReason } from './models.js';
+import { capabilityOf, roomToReason, windowIn } from './models.js';
 
 /** One cache key per user keeps OpenAI's automatic prefix cache routed to the same shard. */
 const CACHE_KEY = 'briefy-front';
@@ -30,7 +30,7 @@ const done = (r: OpenAI.Responses.Response, finish: Finish): StreamEvent => ({
   ...(r.usage ? {} : { usageKnown: false as const }),
   providerTtftMs: null,
   usage: r.usage ? { input: r.usage.input_tokens, output: r.usage.output_tokens, ...cacheOf(r.usage.input_tokens_details) } : { ...EMPTY_USAGE, cacheKnown: false },
-  ...(r.usage ? { reading: { context: r.usage.input_tokens + r.usage.output_tokens, window: null, model: servedBy(r) } } : {}),
+  ...(r.usage ? { reading: { context: r.usage.input_tokens + r.usage.output_tokens, window: windowIn(servedBy(r)), model: servedBy(r) } } : {}),
 });
 
 const onFinish = (ev: OpenAI.Responses.ResponseStreamEvent): StreamEvent | null => {

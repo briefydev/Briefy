@@ -14,7 +14,7 @@ import { claudeExecutable } from './cli-bins.js';
 import { writtenAs } from './claude-calls.js';
 import type { Harness } from './claude-own.js';
 import { sdkClaudeQuery, type ClaudeQuery } from './claude-protocol.js';
-import { moreToCome, steeredIn, steerLine, type Steered } from './claude-steered.js';
+import { moreToCome, overAt, steeredIn, steerLine, type Steered } from './claude-steered.js';
 import { writingStep, type Writing } from './calling.js';
 import { userBlocks } from './anthropic.js';
 import { claudeRetry } from './retry.js';
@@ -195,6 +195,8 @@ type Turn = {
   readonly shut: AbortSignal;
   /** The lines said to the turn that is running (`claude-steered.ts`). */
   readonly steered: Steered;
+  /** Whether a result of the running turn has come, with a line still to be answered. */
+  ended: boolean;
   /** Turns started on this session: a guess heard after a newer turn began is that turn's message, not a guess. */
   turns: number;
   /** Who hears the CLI's guess at your next line (`Provider.hears`), or nobody. */
@@ -249,7 +251,7 @@ const drain = async (t: Turn, pending: Promise<IteratorResult<SDKMessage>>): Pro
       return;
     }
     // No done event books a drained result; leave its usage for the next successful turn.
-    if (next.value.value.type === 'result') return;
+    if (overAt(t.steered, next.value.value, t)) return;
     pending = pull(t);
   }
 };
@@ -338,7 +340,7 @@ const counted = (out: StreamEvent, requests: ReadonlySet<string>): StreamEvent =
 async function* replies(t: Turn, req: ChatRequest, signal?: AbortSignal): AsyncGenerator<StreamEvent> {
   t.turns += 1;
   t.began();
-  t.steered.clear();
+  t.steered.clear(); t.ended = false;
   t.inbox.push({ type: 'user', message: { role: 'user', content: userBlocks(lastUserContent(req.messages), lastUserImages(req.messages)) }, parent_tool_use_id: null, uuid: randomUUID() });
   let seen: Seen = { sawDelta: false, last: null, thought: null, writing: null };
   // **The model requests of the turn**: one message id each (a message comes a block at a time). The result's `num_turns`
@@ -353,7 +355,7 @@ async function* replies(t: Turn, req: ChatRequest, signal?: AbortSignal): AsyncG
     yield* news.out;
     yield* steeredIn(t.steered, message);
     // A line that came as the last words were written is answered next, in this turn: its result is the turn's, and counts both.
-    if (moreToCome(t.steered, message)) continue;
+    if (moreToCome(t.steered, message)) { t.ended = true; continue; }
     for (const out of fromMessage(message, seen, t.totals)) {
       const said = spaced(seen, out);
       seen = saidAfter(seen, out);
@@ -389,7 +391,7 @@ export const claudeSessionProvider = (opts: SessionOptions, binary?: (inbox: Cha
   const shut = new AbortController();
   /** The CLI's id for this session, once a message said it: its temp folders go when it closes (`cli-temp.ts`). */
   const named: { id?: string } = {};
-  const t: Turn = { session, inbox, prefix: opts.prefix, tooled: opts.tools.length > 0 || opts.harness !== undefined, poisoned: false, inflight: null, idle: Promise.resolve(), shut: shut.signal, turns: 0, steered: new Map(), hear: null, began: () => { opts.harness?.began?.(); }, heard: (m) => { if ('session_id' in m && typeof m.session_id === 'string') named.id = m.session_id; opts.harness?.heard(m); }, cwd: opts.cwd, ...(binary === undefined ? {} : { totals: {} }) };
+  const t: Turn = { session, inbox, prefix: opts.prefix, tooled: opts.tools.length > 0 || opts.harness !== undefined, poisoned: false, ended: false, inflight: null, idle: Promise.resolve(), shut: shut.signal, turns: 0, steered: new Map(), hear: null, began: () => { opts.harness?.began?.(); }, heard: (m) => { if ('session_id' in m && typeof m.session_id === 'string') named.id = m.session_id; opts.harness?.heard(m); }, cwd: opts.cwd, ...(binary === undefined ? {} : { totals: {} }) };
   return {
     id: 'claude-session',
     toolMode: 'managed',

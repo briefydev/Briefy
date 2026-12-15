@@ -103,7 +103,7 @@ describe('askingPermits', () => {
     expect(await askingPermits(git, clone, on('full-auto'))).toBe('allow');
     expect(await askingPermits(git, { args: ['fetch', '--prune', 'origin'] }, on('full-auto'))).toBe('allow');
     expect(refusal(await askingPermits(git, clone, on('auto-edits')))).toBe('denied by user: git');
-    const ours = ['push origin main', 'push --force origin main', '-c core.sshCommand=x fetch', 'fetch --upload-pack=x origin', 'clone -c core.sshCommand=x u d', 'clone --template=x u d', 'clone ext::x d'];
+    const ours = ['push origin main', 'push --force origin main', '-c core.sshCommand=x fetch', 'fetch --upload-pack=x origin', 'clone -c core.sshCommand=x u d', 'clone --template=x u d', 'clone ext::x d', 'fetch origin +main:feature'];
     for (const line of ours) expect(refusal(await askingPermits(git, { args: line.split(' ') }, on('full-auto')))).toBe('denied by user: git');
     expect(refusal(await askingPermits(git, { args: ['fetch'], then: [['push']] }, on('full-auto')))).toBe('denied by user: git');
     // Full-auto asked for and not yet taken runs as auto-edits.

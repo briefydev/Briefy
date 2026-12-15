@@ -104,10 +104,11 @@ const PROGRAM_FLAGS: ReadonlyMap<string, (rest: readonly string[]) => boolean> =
 const handsAProgram = ({ verb, lead, rest }: Line): boolean => !lead.every((a) => LOOKS.has(a)) || PROGRAM_VERBS.has(verb) || (PROGRAM_FLAGS.get(verb)?.(rest) ?? false);
 
 /** A plain clone or fetch: its addresses and folders, and no option but these. Any other can name a program to run
- *  (`--upload-pack`, clone's `-c` and `--template`), as an `ext::` address is one. */
+ *  (`--upload-pack`, clone's `-c` and `--template`), as an `ext::` address is one, and a fetch that says which
+ *  branch of yours to write over (`+main:work`) can lose one. */
 const BRINGS_IN: ReadonlySet<string> = new Set(['-q', '--quiet', '--all', '--tags', '--no-tags', '--prune', '-p', '--single-branch', '--bare', '--depth', '--branch', '-b']);
 const bringsIn = ({ verb, lead, rest }: Line): boolean =>
-  lead.length === 0 && (verb === 'clone' || verb === 'fetch') && rest.every((a) => (a.startsWith('-') ? BRINGS_IN.has(a) || /^--depth=\d+$/u.test(a) : !a.includes('::')));
+  lead.length === 0 && (verb === 'clone' || verb === 'fetch') && rest.every((a) => (a.startsWith('-') ? BRINGS_IN.has(a) || /^--depth=\d+$/u.test(a) : !a.includes('::'))) && (verb === 'clone' || rest.filter((a) => !a.startsWith('-')).slice(1).every((a) => !a.includes(':')));
 
 /** What a folder that is not a repo answers to everything but `init` — and where the one way through is. */
 export const NO_REPO = 'this folder is not a git repo — nothing to run git in. `git init` (this tool, no arguments) sets one up through briefy’s own card, and every other verb works from then on';

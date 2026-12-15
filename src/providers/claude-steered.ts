@@ -9,7 +9,7 @@ import type { ClaudeQuery } from './claude-protocol.js';
 import type { StreamEvent } from './types.js';
 
 /** The lines the turn took that no result has answered yet, by the id each was sent under. */
-export type Steered = Map<string, string>;
+export type Steered = Map<string, { readonly text: string; readonly begun: boolean }>;
 
 const line = z.object({ type: z.literal('command_lifecycle'), state: z.string(), command_uuid: z.string() });
 
@@ -17,16 +17,18 @@ const line = z.object({ type: z.literal('command_lifecycle'), state: z.string(),
 export const steerLine = (steered: Steered, session: Pick<ClaudeQuery, 'steer'>, text: string): boolean => {
   const uuid = randomUUID();
   if (session.steer?.(text, uuid) !== true) return false;
-  steered.set(uuid, text);
+  steered.set(uuid, { text, begun: false });
   return true;
 };
 
 /** What a frame says of the lines: one begun is said as taken in, one a stop cancelled is no longer waited for. */
 export const steeredIn = (steered: Steered, m: SDKMessage): readonly StreamEvent[] => {
-  const said = line.safeParse(m), text = said.success ? steered.get(said.data.command_uuid) : undefined;
-  if (!said.success || text === undefined) return [];
+  const said = line.safeParse(m), held = said.success ? steered.get(said.data.command_uuid) : undefined;
+  if (!said.success || held === undefined) return [];
   if (said.data.state === 'cancelled') steered.delete(said.data.command_uuid);
-  return said.data.state === 'started' ? [{ type: 'steered', text }] : [];
+  if (said.data.state !== 'started') return [];
+  steered.set(said.data.command_uuid, { ...held, begun: true });
+  return [{ type: 'steered', text: held.text }];
 };
 
 /** Whether this is a result with another still to come: one for a line that arrived as the last words were written. */
@@ -34,4 +36,13 @@ export const moreToCome = (steered: Steered, m: SDKMessage): boolean => {
   if (m.type !== 'result') return false;
   for (const id of [...(m.user_message_uuids ?? []), m.user_message_uuid ?? '']) steered.delete(id);
   return steered.size > 0;
+};
+
+/** Whether a stopped turn is over at this frame: its result has come (`ended`), and no line is left that the CLI may still
+ *  begin. One begun before a result was part of it; one not begun yet is cancelled, or ends in a result of its own. */
+export const overAt = (steered: Steered, m: SDKMessage, at: { ended: boolean }): boolean => {
+  steeredIn(steered, m);
+  if (m.type === 'result') for (const [id, held] of steered) if (held.begun) steered.delete(id);
+  at.ended ||= m.type === 'result';
+  return at.ended && steered.size === 0;
 };
