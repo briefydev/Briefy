@@ -751,7 +751,7 @@ describe('the installed-binary front (no plan login is exercised)', () => {
 
   // The live walk, 2026-12-15: "also count the lines", typed while it read seven files, waited for the whole answer; the
   // CLI's own window takes it at the next step. Which line the CLI took, and when, is what its frames say.
-  it.each(['in the turn', 'as its last words came'])('takes a line typed while it answers: begun %s, it is said once, and one answer ends both', async (when) => {
+  const typedMidAnswer = async (when: 'in turn' | 'late'): Promise<readonly string[]> => {
     const { provider, iterator, first, run } = await openedBinaryStream([]);
     const mine = z.object({ uuid: z.string() }).parse(await binaryWrite(run, 'user')).uuid;
     expect(await provider.steer?.('too soon')).toBe(false);
@@ -763,13 +763,16 @@ describe('the installed-binary front (no plan login is exercised)', () => {
     const rest = binaryEvents({ [Symbol.asyncIterator]: () => iterator });
     expect(await provider.steer?.('and count the lines')).toBe(true);
     const said = z.object({ uuid: z.string(), priority: z.literal('next'), message: z.object({ content: z.literal('and count the lines') }) }).parse(await binaryWrite(run, 'user')).uuid;
-    const late = when !== 'in the turn';
-    if (late) run.emit({ ...binaryResult('reading'), user_message_uuids: [mine], result_index: 0 });
+    if (when === 'late') run.emit({ ...binaryResult('reading'), user_message_uuids: [mine], result_index: 0 });
     step(said, 'started');
     run.emit(binaryDelta(' 68 lines'));
-    run.emit({ ...binaryResult('68 lines'), user_message_uuids: late ? [said] : [mine, said], result_index: late ? 1 : 0 });
-    expect((await rest).map((e) => (e.type === 'steered' || e.type === 'delta' ? e.text : e.type))).toEqual(['and count the lines', ' 68 lines', 'done']);
+    run.emit({ ...binaryResult('68 lines'), user_message_uuids: when === 'late' ? [said] : [mine, said], result_index: when === 'late' ? 1 : 0 });
+    const heard = (await rest).map((e) => (e.type === 'steered' || e.type === 'delta' ? e.text : e.type));
     await provider.close();
+    return heard;
+  };
+  it('takes a line typed while it answers, begun in the turn or as its last words came: said once, and one answer ends both', async () => {
+    expect([await typedMidAnswer('in turn'), await typedMidAnswer('late')]).toEqual([['and count the lines', ' 68 lines', 'done'], ['and count the lines', ' 68 lines', 'done']]);
   });
 
   it('correlates concurrent model/effort controls while permission and hook callbacks are pending', async () => {

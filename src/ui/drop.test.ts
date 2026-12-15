@@ -65,15 +65,12 @@ describe('a dropped file', () => {
 describe('a very large paste (2026-12-13)', () => {
   it('is kept as a file, a picture’s pasted bytes as the picture, and a paste of any usual size stays text', () => {
     const home = mkdtempSync('/tmp/briefy-home-');
-    try {
-      const long = 'a long log line\n'.repeat(10_000);
-      const text = keepLarge(home)(long) ?? '';
-      expect([text.startsWith(join(home, 'drops')), readFileSync(text, 'utf8') === long]).toEqual([true, true]);
-      const bytes = `\u0089PNG${'\u00ff\u0000x'.repeat(40_000)}`;
-      const picture = keepLarge(home)(encodeURIComponent(bytes)) ?? '';
-      expect([picture.endsWith('.png'), readFileSync(picture).equals(Buffer.from(bytes, 'latin1'))]).toEqual([true, true]);
-      expect(keepLarge(home)('a few lines\n'.repeat(100))).toBeNull();
-    } finally { rmSync(home, { recursive: true, force: true }); }
+    const long = 'a long log line\n'.repeat(10_000), bytes = `\u0089PNG${'\u00ff\u0000x'.repeat(40_000)}`;
+    const [text, picture, small] = [long, encodeURIComponent(bytes), 'a few lines\n'.repeat(100)].map(keepLarge(home));
+    const kept = [text, picture].map((at) => readFileSync(at ?? ''));
+    rmSync(home, { recursive: true, force: true });
+    expect([text?.startsWith(join(home, 'drops')), kept[0]?.toString() === long]).toEqual([true, true]);
+    expect([picture?.endsWith('.png'), kept[1]?.equals(Buffer.from(bytes, 'latin1')), small]).toEqual([true, true, null]);
   });
 });
 

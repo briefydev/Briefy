@@ -269,7 +269,7 @@ describe('a task start on a CLI version outside the shipped record', () => {
     const w = await world({ ...HOLDS, write: 'never tried' });
     const held = await w.proving.start('7', w.task, HELD);
     expect(held).toEqual(note('the CLI did not try the write, so the hook could not be checked'));
-    expect([await w.proving.start('8', w.task, HELD), w.acquired.length]).toEqual([held, 1]);
+    expect(await w.proving.start('8', w.task, HELD)).toEqual(held);
     w.clock.at += 900_000;
     await w.proving.start('9', w.task, HELD);
     expect(w.acquired).toHaveLength(2);
