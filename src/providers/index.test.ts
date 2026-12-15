@@ -367,7 +367,7 @@ describe('installed ACP chat', () => {
     expect([await allowed('c', 'other-git', 'other'), await allowed('d', 'briefy-git', 'execute', 'execute')]).toEqual([no, no]);
     expect(permit).toHaveBeenCalledTimes(2);
     cli.send({ jsonrpc: '2.0', id: prompt.id, result: { stopReason: 'end_turn' } });
-    await result;
+    expect((await result).at(-1)?.type).toBe('done');
     await provider.close();
   });
 
