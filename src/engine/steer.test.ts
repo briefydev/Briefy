@@ -3,6 +3,7 @@
 // under it — queued no longer.
 import { describe, expect, it } from 'vitest';
 import { asStamped, type Stamped } from '../core/events.js';
+import { err } from '../core/result.js';
 import { askedFor, emitted, mount, settle, typeLine } from './drive-fixture.js';
 
 const REPO = '/r/triage';
@@ -57,6 +58,14 @@ describe('a line for the answer in flight', () => {
     const m = answering();
     typeLine(m, '/status');
     expect(askedFor(m, 'turn.steer')).toEqual([]);
+  });
+
+  it('waits in the queue alone while the daemon is gone', () => {
+    const m = mount({ answer: () => null, again: () => Promise.resolve(err('ECONNREFUSED')) });
+    m.fake.die();
+    typeLine(m, 'only the failing ones');
+    expect([askedFor(m, 'turn.steer'), m.frame().join('\n').includes('○ only the failing ones')]).toEqual([[], true]);
+    m.app.quit();
   });
 });
 
