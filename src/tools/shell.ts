@@ -251,7 +251,8 @@ const snapped = async (command: string, ctx: ToolContext): Promise<Result<string
  *  its claims (2026-11-29) a look the jail turned away raised "run … as you?" for a run that only confirmed an invoice
  *  number. So what the jail turns away goes back to the model, which checks another way or says it could not. */
 const checked = (look: Look | null): Result<string, string> => {
-  if (!look?.run) return err('a check needs the read-only jail, and this machine has none');
+  if (look === null) return err('a check needs the read-only jail, and this machine has none');
+  if (look.run === null) return err(`${look.needs ?? ''}\n${CHECK_READS}`);
   // **A check that wrote** (matrix run 7, dclean, 2026-12-03): the read-only jail turned the write away (`/bin/sh` puts a
   // here document where the look keeps read-only), and the chat spent three calls on an error it could not read.
   // One that failed without a word (`curl -s`) is told the same: an exit code alone says nothing of why.

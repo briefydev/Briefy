@@ -202,23 +202,16 @@ export type Room = {
   readonly shadow: Ui['shadow'] | undefined;
 };
 
-/** Work filed but not yet answered (`#…` tabs) is not kept: bound later, such a tab took whatever the project filed
- *  next (`file-task.ts bind`). */
-const answered = (c: Ui['cockpit']): Ui['cockpit'] => {
-  const next = closePending(c);
-  return next === c ? c : answered(next);
-};
-
 /** The project being left, kept. */
 export const leftPlace = (st: Parameters<typeof yourDraft>[0] & Pick<Room, 'attached' | 'screen' | 'tree' | 'watched'> & { readonly attached_seq: number; readonly ui: Pick<Ui, 'cockpit' | 'selected' | 'boardAt' | 'profile' | 'shadow' | 'commandReads'>; readonly extra: Cached; readonly repo: readonly string[]; readonly now?: number }, frame: FrameInput): Place => ({
   attached_seq: st.attached_seq,
   commandReads: keptCommandReads(st.ui.commandReads),
   editor: yourDraft(st),
-  cockpit: answered(st.ui.cockpit.front && st.now !== undefined ? { ...st.ui.cockpit, boardSeen: st.now } : st.ui.cockpit),
+  cockpit: closePending(st.ui.cockpit.front && st.now !== undefined ? { ...st.ui.cockpit, boardSeen: st.now } : st.ui.cockpit),
   selected: st.ui.selected,
   boardAt: st.ui.boardAt,
   room: { attached: st.attached, screen: st.screen, tree: st.tree, watched: st.watched, profile: st.ui.profile, shadow: st.ui.shadow },
-  cache: cacheOf(st.extra, st, { ...frame, ui: { ...frame.ui, cockpit: answered(st.ui.cockpit) } }),
+  cache: cacheOf(st.extra, st, { ...frame, ui: { ...frame.ui, cockpit: closePending(st.ui.cockpit) } }),
   repo: st.repo,
 });
 

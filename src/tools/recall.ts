@@ -50,7 +50,10 @@ const saidOf = (e: Stamped): Omit<Said, 'turn' | 'seq'> | null => {
 type Range = { readonly at: number; readonly until: number; readonly seq: number; readonly words: readonly string[] };
 /** The last `limit` rows said, oldest first: a read that names no words, no dates and no place to go on from. */
 const lastRows = (ctx: ToolContext, limit: number): Result<readonly Stamped[], string> => {
-  const read = ctx.store.recent(SAID, Math.max(limit, PAGE), ctx.repo);
+  // Up to the turn that asks: its own words are no memory, and a long answer's pieces filled the page.
+  const asking = ctx.store.recent(['turn.started'], 1, ctx.repo, { turns: [ctx.turnId] });
+  if (!asking.ok) return err(asking.error.message);
+  const read = ctx.store.recent(SAID, Math.max(limit, PAGE), ctx.repo, { until: asking.value[0]?.at ?? Number.MAX_SAFE_INTEGER });
   return read.ok ? ok(read.value.filter((e) => saidOf(e) !== null).sort((a, b) => a.seq - b.seq).slice(-limit)) : err(read.error.message);
 };
 

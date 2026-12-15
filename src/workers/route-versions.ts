@@ -33,7 +33,7 @@ const untestedSaid = async (route: AdapterId, version: string | null): Promise<s
 
 /** What a task's start makes of the CLI its worker was spawned on. `said`: ` · ` and the sentence for its start line, or
  *  ''. `unasked`: nobody is asked here (`never.ts nobodyAskedFor`, the runner's `nobodyAsked`), so the check is owed. */
-export type Untested = { readonly said: string; readonly unasked?: true };
+export type Untested = { readonly said: string; readonly unasked?: true; /** Why it does not start: its sandbox let a command out, and nobody is here to answer. */ readonly held?: string };
 const TESTED: Untested = { said: '' };
 
 type Lease = { readonly adapter: AdapterId; readonly bin?: string | undefined; readonly passedOver?: string | undefined };

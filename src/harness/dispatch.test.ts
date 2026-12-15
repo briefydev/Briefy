@@ -1,7 +1,7 @@
 // The front's own tools behind the dial (tasks 2026-09-17 row 1): a read runs, an act your line named runs, a
 // write is a card unless nobody is asked, and an act that leaves the machine is a card on every dial.
 // …and on a turn nobody typed, nothing that changes anything runs at all (2026-09-22 row 1).
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { toolCtx } from '../tools/fixture.js';
 import { defineTool, toolOk, type Permission } from '../tools/types.js';
@@ -10,6 +10,8 @@ import { askingPermits, createDispatcher, forCall, PLANNED, type UndoableEdit } 
 import { createBus, type Stamped } from '../core/events.js';
 import { createRegistry } from '../tools/registry.js';
 import { act } from '../tools/act.js';
+import { git } from '../tools/git.js';
+import * as judged from '../tools/shell-judge.js';
 import { cancellationSignal } from '../core/abort.js';
 import { err, ok } from '../core/result.js';
 import { createAsker } from './ask.js';
@@ -93,6 +95,24 @@ describe('askingPermits', () => {
     // Outward never rides the dial: full-auto was never consent to leave the machine.
     expect(refusal(await askingPermits(on('outward'), {}, ctx('full-auto')))).toBe('denied by user: t-outward');
     expect(asked).toEqual(['t-write', 't-outward']);
+  });
+
+  it('lets full-auto’s judge answer for a clone’s card on a clear yes alone, and never below full-auto or for a push', async () => {
+    const base = toolCtx('/app'), cards: string[] = [];
+    const judge = vi.spyOn(judged, 'judgedSafe');
+    const on = (profile: 'auto-edits' | 'full-auto') => ({ ...base, turnLine: 'get me a copy of x', tasks: { ...base.tasks, profile: () => profile, shadow: () => LIVE }, ask: (text: string) => { cards.push(text); return Promise.resolve('n'); } });
+    const clone = { args: ['clone', 'https://github.com/example/x.git', '/tmp/x'] };
+    judge.mockResolvedValueOnce(true);
+    expect(await askingPermits(git, clone, on('full-auto'))).toBe('allow');
+    expect(judge.mock.calls.map(([line]) => line)).toEqual(['git clone https://github.com/example/x.git /tmp/x']);
+    judge.mockResolvedValueOnce(false);
+    expect(refusal(await askingPermits(git, clone, on('full-auto')))).toBe('denied by user: git');
+    expect(refusal(await askingPermits(git, clone, on('auto-edits')))).toBe('denied by user: git');
+    // A line that hands git a program is never the judge's; a push is the card by the judge's own limits.
+    expect(refusal(await askingPermits(git, { args: ['-c', 'core.sshCommand=x', 'fetch'] }, on('full-auto')))).toBe('denied by user: git');
+    judge.mockRestore();
+    expect(refusal(await askingPermits(git, { args: ['push', 'origin', 'main'] }, on('full-auto')))).toBe('denied by user: git');
+    expect(cards).toHaveLength(4);
   });
 
   it('hands a card what its tool shows of the call, and no more than the words where it shows nothing', async () => {

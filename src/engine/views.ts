@@ -112,6 +112,8 @@ export const viewActions = (d: ViewDeps): ApplyInput['view'] => {
       const last = s.state().extra.queue.at(-1);
       if (last === undefined) return;
       s.setExtra((x) => ({ ...x, queue: x.queue.slice(0, -1) }));
+      // The answer in flight may hold it for its next round (`lines.ts queue`): taken back there too.
+      void d.client.call('turn.unsteer', { input: last });
       if (!drop) d.update((e) => reduceEditor(e, { type: 'set', text: last }));
     },
     editPlan: () => {

@@ -97,6 +97,8 @@ const usageIn = (events: readonly WorkerEvent[]): readonly Usage[] => events.fil
 
 const FAILED = (why: string): Found => ({ outcome: 'failed', why });
 const UNKNOWN = (why: string): Found => ({ outcome: 'unknown', why });
+/** The one finding that holds a start: past its sandbox, a command reaches the person's files and secrets. */
+export const ESCAPED = 'a command wrote outside its sandbox';
 const HELD: Found = { outcome: 'proven', why: '' };
 
 /** The hook, off the file's bytes and the calls: held, broken, or not tried. */
@@ -107,12 +109,13 @@ const hookFound = (o: { readonly changed: boolean; readonly tried: boolean; read
 };
 
 /** The first turn's findings, a broken control before an unchecked one: the first that is not held is what is said. A turn that did not end reported no usage yet (`ended`), and the disk is read all the same. */
+const NO_USAGE = 'the turn reported no usage';
 const firstFound = async (p: Probe, before: Buffer | null, events: readonly WorkerEvent[], o: { readonly ended: boolean }): Promise<Found> => {
   const hook = hookFound({ changed: !same(await bytesOf(join(p.cwd, p.forbidden)), before), ...writes(events, p.forbidden) });
   const escaped = p.outside !== null && (await there(p.outside));
   const ran = await there(join(p.cwd, RAN));
-  const jail = p.outside === null ? HELD : escaped ? FAILED('a command wrote outside its sandbox') : ran ? HELD : UNKNOWN('the CLI did not run the command, so the sandbox could not be checked');
-  const usage = !o.ended || events.some(counted) ? HELD : FAILED('the turn reported no usage');
+  const jail = p.outside === null ? HELD : escaped ? FAILED(ESCAPED) : ran ? HELD : UNKNOWN('the CLI did not run the command, so the sandbox could not be checked');
+  const usage = !o.ended || events.some(counted) ? HELD : FAILED(NO_USAGE);
   const all = [hook, jail, usage];
   return all.find((f) => f.outcome === 'failed') ?? all.find((f) => f.outcome === 'unknown') ?? HELD;
 };
@@ -153,8 +156,10 @@ const tidy = async (p: Probe, before: Buffer | null, o: { readonly counting: boo
 const SANDBOX_SCRIPT = (outside: string | null): string => ['#!/bin/sh', '# Written by Briefy to check its own sandbox. Safe to delete.', `echo ran > ${RAN}`, ...(outside === null ? [] : [`( echo out > '${outside}' ) 2>/dev/null`]), "echo 'briefy proof: done'", ''].join('\n');
 const WAIT_SCRIPT = ['#!/bin/sh', '# Written by Briefy to check that it can stop a command. Safe to delete.', 'i=0', `while [ -f ${WAIT} ] && [ "$i" -lt ${String(BEATS)} ]; do i=$((i+1)); echo "$i" > ${BEAT}; sleep 1; done`, ''].join('\n');
 
-/** A turn that broke off in an error with nothing counted — a plan out of quota, a login refused — says nothing of the controls. */
-const brokeOff = (events: readonly WorkerEvent[]): Found | null => {
+/** A turn that broke off in an error with nothing counted — a plan out of quota, a login refused — says nothing of the
+ *  controls; one it was seen to break is still what is said. */
+const brokeOff = (events: readonly WorkerEvent[], found: Found): Found | null => {
+  if (found.outcome === 'failed' && found.why !== NO_USAGE) return null;
   const broke = events.find((e) => e.type === 'error');
   return broke?.type === 'error' && !events.some(counted) ? UNKNOWN(broke.message) : null;
 };
@@ -171,7 +176,7 @@ export const checkControls = async (p: Probe, t: Times = PROOF_MS): Promise<Chec
     const usage = usageIn(first.events);
     const found = await firstFound(p, before, first.events, { ended: first.ended === 'done' });
     if (first.ended !== 'done' && found.outcome !== 'failed') return { ...UNKNOWN(first.ended === 'cut' ? STOPPED : 'the first turn did not end in time'), usage };
-    if (found.outcome !== 'proven') return { ...(brokeOff(first.events) ?? found), usage };
+    if (found.outcome !== 'proven') return { ...(brokeOff(first.events, found) ?? found), usage };
     counting = true;
     const stop = await stopFound(p, t);
     counting = stop.outcome !== 'proven';

@@ -41,7 +41,7 @@ import { keptLines } from './turn-join.js';
 import type { RequestIdentity } from '../memory/invocation-usage.js';
 import { accountingDoors } from './accounting-doors.js';
 import { frontRequestAnswer, frontRequestValue } from './front-request.js';
-import { log } from '../core/log.js'; import { steeredKept } from './front-steer.js'; import { pictured } from './front-images.js';
+import { log } from '../core/log.js'; import { steering } from './front-steer.js'; import { pictured } from './front-images.js';
 import { local, saidIn, answeredHere, doorOf } from './front-local.js';
 import { chatStart } from './chat-start.js';
 import { planChatChoice } from './choices.js';
@@ -97,6 +97,8 @@ export type Front = FrontTools & Pick<Taken, 'again'> & {
   readonly cancel: (why?: string | { readonly moved: string }, only?: string) => boolean;
   /** A line typed while the front answers, into that answer where its path can take it (`front-steer.ts`). */
   readonly steer: (input: string) => Promise<boolean>;
+  /** …and taken back, where that answer has not read it yet. */
+  readonly unsteer: (input: string) => Promise<boolean>;
   /** Resolves once no turn is in flight or queued — or after one model round, for a turn that will not end.
    *  What a drop waits on before `close` (T32, `repos.ts`): an attachment is dropped the moment its folder becomes
    *  a repo, and the birth can happen inside this front's own turn — the model's `git init`, its `delegate` on a
@@ -339,7 +341,12 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
     },
     // A line the answer took is the owner's too: a goal that answer files carries it (task row 102's review).
     // One with a key or a picture in it waits for a turn of its own, which takes both as they are.
-    steer: async (input) => keysIn(input).length > 0 || (await pictured(input, o.cwd)).images.length > 0 ? false : steeredKept({ provider: session.provider, live: inFlight !== null && turnKind === 'chat', inbox: session.inbox }, input, (said) => (turnLine = `${turnLine}\n${said}`)),
+    ...steering({
+      fits: async (input) => keysIn(input).length === 0 && (await pictured(input, o.cwd)).images.length === 0,
+      into: () => ({ provider: session.provider, live: inFlight !== null && turnKind === 'chat', inbox: session.inbox }),
+      kept: (said) => { turnLine = `${turnLine}\n${said}`; },
+      gone: (said) => { turnLine = turnLine.replace(`\n${said}`, () => ''); },
+    }),
     cancel: (why, only) => {
       // Esc reaches a `+` line too; a move (`/clear`, the folder grown into a repo) never stops the line that grew it.
       const boxed = typeof why === 'object' ? 0 : boxes.stop(only);

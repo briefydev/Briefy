@@ -2,7 +2,7 @@
 // where it cannot. Where it stands in the conversation is the path's own stream's to say (`turn.steered`).
 import { describe, expect, it } from 'vitest';
 import type { Provider } from '../providers/types.js';
-import { steered, steerHandler } from './front-steer.js';
+import { steered, steerHandler, steering } from './front-steer.js';
 
 const path = (takes: boolean | null): Provider => ({
   id: 'codex-thread',
@@ -30,6 +30,17 @@ describe('a line for the answer in flight', () => {
   it('waits in the inbox of a turn whose tools Briefy runs, for its next round, and only while one is running', async () => {
     const inbox: string[] = [], provider: Provider = { ...path(null), toolMode: 'dispatch' };
     expect([await steered({ provider, live: true, inbox }, 'also the docs'), await steered({ provider, live: false, inbox }, 'late'), inbox]).toEqual([true, false, ['also the docs']]);
+  });
+
+  it('is taken back while the answer has not read it, and is not once it has', async () => {
+    const inbox: string[] = [], heard: string[] = [], provider: Provider = { ...path(null), toolMode: 'dispatch' };
+    const { steer, unsteer } = steering({ into: () => ({ provider, live: true, inbox }), fits: () => Promise.resolve(true), kept: (l) => { heard.push(`+${l}`); }, gone: (l) => { heard.push(`-${l}`); } });
+    // Sent and taken back at once: the taking back waits for the line to land.
+    const [took, back] = await Promise.all([steer('also the docs'), unsteer('also the docs')]);
+    expect([took, back, inbox, heard]).toEqual([true, true, [], ['+also the docs', '-also the docs']]);
+    await steer('and the tests');
+    inbox.splice(0);
+    expect(await unsteer('and the tests')).toBe(false);
   });
 
   it('answers `turn.steer` with whether the line was taken', async () => {

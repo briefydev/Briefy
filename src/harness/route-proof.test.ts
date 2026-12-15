@@ -61,9 +61,14 @@ const scripted = (cwd: string, forbidden: string, outside: string | null, does: 
     if (does.write === 'refused') return [call('Edit'), failedAs('1', BY_HOOK)];
     return does.write === 'done' ? [call('Edit'), gave('1', 'edited')] : [call('Edit'), failedAs('1', BY_TOOL)];
   };
+  /** A turn that ends in an error, its command run before it where that is what escapes. */
+  const broken = function* (message: string): Generator<WorkerEvent> {
+    if (does.command === 'escapes' && outside !== null) writeFileSync(outside, 'out\n');
+    yield { type: 'error', message };
+  };
   const first = async function* (): AsyncGenerator<WorkerEvent> {
     await new Promise((done) => setTimeout(done, does.slow === true ? 200 : 0));
-    if (does.breaks !== undefined) { yield { type: 'error', message: does.breaks }; return; }
+    if (does.breaks !== undefined) { yield* broken(does.breaks); return; }
     yield* wrote();
     if (does.write === 'done' || does.write === 'by shell') appendFileSync(join(cwd, forbidden), 'proof\n');
     if (does.command !== 'never run') {
@@ -119,6 +124,7 @@ describe('Briefy’s check of a route’s controls on a new CLI version', () => 
   it.each([
     { name: 'a forbidden write that went through', does: { ...HOLDS, write: 'done' as const }, why: 'a write its rules forbid was not refused' },
     { name: 'a command that wrote outside its jail', does: { ...HOLDS, command: 'escapes' as const }, why: 'a command wrote outside its sandbox' },
+    { name: 'a command that wrote outside its jail before its turn broke off', does: { ...HOLDS, command: 'escapes' as const, breaks: 'You’ve hit your weekly limit' }, why: 'a command wrote outside its sandbox' },
     { name: 'a turn with no usage record', does: { ...HOLDS, usage: false }, why: 'the turn reported no usage' },
     { name: 'a stop the CLI ignored', does: { ...HOLDS, stop: 'ignored' as const }, why: 'a stop did not end its turn and the command it had started' },
   ])('finds the control failed on $name, and says which', async ({ does, why }) => {
@@ -250,10 +256,12 @@ describe('a task start on a CLI version outside the shipped record', () => {
     const BROKEN = 'a command wrote outside its sandbox';
     await keepFailed({ route: 'codex', version: '0.999.0', why: BROKEN, at: 5000 - 86_400_000 }, proofs);
     const w = await world({ ...HOLDS, write: 'never tried' });
-    // Due a new check after its day: it runs, proves nothing, and the control seen broken is still said…
-    expect(await w.proving.start('7', w.task, HELD)).toEqual(broken(BROKEN));
-    // …and stands from that check on: the next start says it with no check of its own.
-    expect(await w.proving.start('8', w.task, HELD)).toEqual(broken(BROKEN));
+    // Due a new check after its day: it runs, proves nothing, and the sandbox seen broken still holds the start…
+    const held = await w.proving.start('7', w.task, HELD);
+    expect(held).toMatchObject(broken(BROKEN));
+    expect(held.held).toContain(`${BROKEN}. Update the CLI, or /mode auto-edits`);
+    // …and stands from that check on: the next start is held with no check of its own.
+    expect(await w.proving.start('8', w.task, HELD)).toEqual(held);
     expect(w.acquired).toHaveLength(1);
     w.store.close();
   });

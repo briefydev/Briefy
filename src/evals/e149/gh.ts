@@ -79,7 +79,7 @@ out('');
 const RUNNABLE = 0o755;
 
 /** A file `--attach` handed GitHub, as it was when it was handed. */
-export type Attached = { readonly path: string; readonly size: number; readonly mp4: boolean; readonly sha: string };
+type Attached = { readonly path: string; readonly size: number; readonly mp4: boolean; readonly sha: string };
 
 /** What the eval reads back: every call GitHub was asked, in order, every file attached, the PR's body as GitHub
  *  holds it, and every comment posted — the uploads' URLs in both where gh put them. */

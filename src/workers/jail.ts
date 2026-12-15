@@ -221,12 +221,6 @@ export const scratchDirs = (): readonly string[] => [...existing(TMP_DIRS), tmpd
 /** What a worker may reach on the network, from who makes its model calls and what the task is for. */
 export const netFor = (network: WorkerNetwork, mode: string): Net => (network === 'self' ? 'https' : mode === 'run' ? 'loopback' : 'none');
 
-/** Whether a path is a login, a key or a token: one of the home's secrets, or Briefy's own kept keys. */
-export const holdsSecret = (path: string, home: string = homedir()): boolean => {
-  const at = onDiskSoFar(path);
-  return [...secretsOf(home), join(paths.home, 'keys.json')].map(onDiskSoFar).some((dir) => at === dir || at.startsWith(`${dir}${sep}`));
-};
-
 /** Whether the jail keeps a path from every worker — a login, a key, a token under the home, and Briefy's own home
  *  but for its worktrees, each its own worker's to read, and what the person dropped — by the path it really has, so a link to one is one. What
  *  the daemon reads into a page for a goal (a file uploaded, dropped, pasted: `browser/hand-run.ts`) keeps to the
@@ -235,7 +229,14 @@ export const keptFromWorkers = (path: string, home: string = homedir()): boolean
   // A file not made yet is placed by the folders it would be in: a home under /tmp is /private/tmp's on macOS.
   const at = onDiskSoFar(path);
   const within = (dir: string): boolean => at === dir || at.startsWith(`${dir}${sep}`);
-  return holdsSecret(path, home) || (within(onDiskSoFar(paths.home)) && !within(onDiskSoFar(paths.worktrees)) && !within(onDiskSoFar(paths.goalFiles)) && !dropsIn().some((d) => within(onDiskSoFar(d))));
+  const secret = secretsOf(home).map(onDiskSoFar).some(within);
+  return secret || (within(onDiskSoFar(paths.home)) && !within(onDiskSoFar(paths.worktrees)) && !within(onDiskSoFar(paths.goalFiles)) && !dropsIn().some((d) => within(onDiskSoFar(d))));
+};
+
+/** Briefy's own logs, the one thing of its home a chat may be asked to read: the rest holds logins, keys and tokens. */
+export const ownLog = (path: string): boolean => {
+  const at = onDiskSoFar(path);
+  return dirname(at) === onDiskSoFar(paths.home) && at.endsWith('.log');
 };
 
 /** Every entry a directory already holds, bound read-only over itself: what an opened directory keeps. A symlink
@@ -500,7 +501,7 @@ export const bwrapArgs = (s: JailSpec, bridge: Bridge | null = null, egress: Bri
     ...vendor,
     ...way,
     ...answersMounts(s),
-    ...reals(existing(dropsIn())).flatMap((d) => ['--ro-bind', d, d]),
+    ...reals(existing(dropsIn()).filter(notLink)).flatMap((d) => ['--ro-bind', d, d]),
     ...pinnedMounts(s),
     ...guardedMounts(s),
     ...blankMounts(s),

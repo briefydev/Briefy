@@ -207,6 +207,8 @@ const ELSEWHERE_SAID = 'git runs in this repo only: -C, --git-dir, --work-tree a
 const ARG_LIST = z.array(z.string().min(1)).min(1);
 type Chain = { readonly args: readonly string[]; readonly then?: readonly (readonly string[])[] | undefined };
 const commandsIn = (input: Chain): readonly (readonly string[])[] => [input.args, ...(input.then ?? [])];
+/** The commands as one shell line. */
+const typedAs = (input: Chain): string => commandsIn(input).map((args) => `git ${args.map((a) => (/^[\w./:=@%+,-]+$/u.test(a) ? a : quoted(a))).join(' ')}`).join(' && ');
 const chained = (input: Chain): boolean => (input.then?.length ?? 0) > 0;
 /** Each command the chat's own change (`ownChange`) or a read: a batch ^Z undoes, or one before a PR's push. */
 const allOwnOrReads = (commands: readonly (readonly string[])[]): boolean => commands.every((args) => !elsewhere(args) && (ownChange(args) || gitPermission(args) === 'read'));
@@ -265,19 +267,22 @@ const pushedForPr = async (ctx: ToolContext, args: readonly string[], o: { reado
   return refused ?? ranSaid(ctx.repo, args, () => prAfter({ ...rules, repo: ctx.repo, branch: o.branch, gh: o.gh }));
 };
 
-/** The verbs that can throw away work nobody committed. */
-const DISCARDS: ReadonlySet<string> = new Set(['clean', 'reset', 'restore', 'checkout', 'rm', 'stash']);
+/** Whether git holds everything a line could lose: no tracked file here is changed and uncommitted. */
+const allCommitted = async (repo: string): Promise<boolean> => {
+  const now = await shutGit(repo, ['status', '--porcelain', '--untracked-files=no']);
+  return now.ok && now.value.trim() === '';
+};
 
 /** **A checkout change kept first** (the owner, 2026-12-05: "Briefy may add proof, never replace what the agent knows"):
  *  a merge, rebase, reset, restore, stash, switch or amend runs on the person's checkout once the project is kept as a
  *  shell line's is (`snapshot.ts`), and ^Z takes it back. Where nothing keeps it — no snapshot, or a `clean`, which
- *  deletes the build and package folders a snapshot leaves out — one that throws work away (`DISCARDS`) is the card, where
- *  the dial asked nobody already; git itself refuses a merge, a rebase or a switch that would write over yours. */
+ *  deletes the build and package folders a snapshot leaves out — it is the card, where the dial asked nobody already; with
+ *  no snapshot and nothing uncommitted there is nothing to lose, and no card. */
 const keptRun = async (ctx: ToolContext, commands: readonly (readonly string[])[], run: () => Promise<string>): Promise<Result<string, string>> => {
   if (!commands.some(gitChangesCheckout)) return toolOk(await run());
   const line = commands.map((args) => `git ${args.join(' ')}`).join(' && ');
   const snap = await takeSnap(ctx.cwd);
-  const unkept = commands.some((args) => { const { verb } = verbOf(args); return verb === 'clean' || (snap === null && DISCARDS.has(verb)); });
+  const unkept = commands.some((args) => verbOf(args).verb === 'clean') || (snap === null && !(await allCommitted(ctx.repo)));
   if (unkept && nobodyAskedFor(ctx.store, ctx.repo, ctx.tasks.profile()) !== null && (await ctx.ask(`run “${line}”? ^Z cannot take all of it back.`, ['y', 'n'])) !== 'y') return err('denied by user: git');
   const said = await run();
   const changed = snap === null ? 0 : await settleSnap(snap, line, ctx.bus, ctx.turnId);
@@ -317,12 +322,14 @@ export const gitWith = (g: Gh): UndoableEdit => ({ ...defineTool({
   permissionOf: (input) => (commandsIn(input).some(elsewhere) ? 'read' : prTail(input) !== null ? gitPermission(commandsIn(input).at(-1) ?? []) : chainPermission(input)),
   // The line as it would be typed (task row 102): the card printed its JSON. A push says where it goes (`git-push-said.ts`).
   asked: (input, place) => {
-    const line = `run “${commandsIn(input).map((args) => `git ${args.map((a) => (/^[\w./:=@%+,-]+$/u.test(a) ? a : quoted(a))).join(' ')}`).join(' && ')}” in this checkout?`;
+    const line = `run “${typedAs(input)}” in this checkout?`;
     const push = commandsIn(input).map(verbOf).find((l) => l.verb === 'push' && l.lead.length === 0);
     return push === undefined || place === undefined ? line : pushSaid(place.repo, push.rest).then((said) => `${line}${said}`);
   },
   // The line asked for a PR: its push is that line's yes (`dispatch.ts lineAsked`), as a named publish is.
   named: (input, line) => (chained(input) ? prTail(input) : prPush(input.args)) !== null && asksForPr(line),
+  // A fetch or a clone, which only brings something in: full-auto's judge reads it as the shell's line is read.
+  judgedAs: (input) => (commandsIn(input).some((args) => handsAProgram(verbOf(args))) ? null : typedAs(input)),
   // A phone's turn hands git no program: its `!` line is refused, and this is the same one.
   program: (input) => (commandsIn(input).some((args) => handsAProgram(verbOf(args))) ? 'a git line that runs a program' : null),
   handler: async (input, ctx) => {

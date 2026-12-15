@@ -44,6 +44,15 @@ const ask = async (ctx: ToolContext, input: Record<string, unknown>): Promise<un
 };
 
 describe('recall in the conversation (Part C: every word ever said here)', () => {
+  it('asked with nothing named, gives the last things said before the turn that asks, never that turn’s own pieces', async () => {
+    const { ctx, s } = chat();
+    s.line('ship it on Friday', day(1), { turnId: 'old' });
+    s.line('what did we say last?', day(2), { turnId: ctx.turnId });
+    for (let i = 0; i < 300; i += 1) s.answer(ctx.turnId, `piece ${String(i)}`, day(2) + i);
+    const said = JSON.stringify(await ask(ctx, {}));
+    expect([said.includes('ship it on Friday'), said.includes('piece')]).toEqual([true, false]);
+  });
+
   it('finds the first turn ever said, behind thousands of later turns and a /clear, word for word', async () => {
     const { ctx, s } = chat();
     const first = s.line('Pin node to 24 before the Zephyr migration, please.', day(1));

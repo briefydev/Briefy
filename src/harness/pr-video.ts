@@ -403,7 +403,7 @@ export const filmer = (d: FilmDeps): Filmer => ({
   },
 });
 
-/** One per repo, set by the boot that has a front: what `/pr`, full-auto and a fix's push film with — none while PR films are off (`on`). */
+/** One per repo, set by the boot that has a front: what `/pr` films with — none while PR films are off (`on`). */
 const filmers = new Map<string, { readonly film: Filmer; readonly on: () => boolean }>();
 export const keepFilmer = (repo: string, film: Filmer, on: () => boolean = () => true): void => void filmers.set(repo, { film, on });
 export const filmerFor = (repo: string): Filmer | null => (filmers.get(repo)?.on() === true ? filmers.get(repo)?.film ?? null : null);

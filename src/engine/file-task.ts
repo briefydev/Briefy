@@ -11,7 +11,7 @@
 // filing raises — the git card, the size card — is answered inside that call, so its answer comes back in the same
 // turn. Nothing is sent again or put back into the composer: a line stopped before its work starts stays in the
 // history, where ↑ brings it back (`ui/editor.ts`).
-import { bindPending, closePending, newTab } from '../ui/cockpit-tree.js';
+import { bindPending, closePending, newTab, tabOf } from '../ui/cockpit-tree.js';
 import type { Stamped } from '../core/events.js';
 import { hashOf } from '../core/prefix.js';
 import { remembered } from '../ui/editor.js';
@@ -76,6 +76,7 @@ export const createFileTask = (s: Session, o: { readonly client: Client; readonl
   };
   const file = (text: string): void => {
     s.patch({ cockpit: newTab(s.state().ui.cockpit, { pending: true }), focus: 'input' });
+    const tab = tabOf(s.state().ui.cockpit).id;
     // `kind: 'task'`: the box asked for a piece of work, so a line that reads like a question — "why does the
     // limiter drop" — is still the task it was typed as. It is not a bypass — a command, a control line or a
     // memory line is read by the router and answered as itself (`harness/front.ts forcedKind`), and what comes
@@ -103,11 +104,11 @@ export const createFileTask = (s: Session, o: { readonly client: Client; readonl
       if (task !== null) {
         // The tab takes the number, its pane takes the worker, and the selection follows — which opens the diff pane
         // on it by itself.
-        s.patch({ cockpit: bindPending(s.state().ui.cockpit, task), selected: task });
+        s.patch({ cockpit: bindPending(s.state().ui.cockpit, tab, task), selected: task });
         o.say(`#${task} queued`);
         return;
       }
-      s.patch({ cockpit: closePending(s.state().ui.cockpit) });
+      s.patch({ cockpit: closePending(s.state().ui.cockpit, tab) });
       o.say(said === '' ? 'the task was not filed' : said);
     });
   };

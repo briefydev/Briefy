@@ -390,14 +390,14 @@ const wayOut = async (reach: ShellReach): Promise<{ readonly way: Way | null; re
 /** A command tried in the read-only jail first — or, at `project`, the jail that writes the project folder. One that
  *  names a web address past this machine, a desk program or a recorder is not tried: it runs once, free, on your yes. */
 /** What a line of a typed turn is given (`tools/shell.ts lineOf`): what it is told, and the temp places it may write. */
-export type LineTurn = JailOf & { readonly env?: Readonly<Record<string, string>>; /** Run whatever the line names: a check, which nobody is asked about, so the jail itself is the answer. */ readonly check?: true };
+export type LineTurn = JailOf & { readonly env?: Readonly<Record<string, string>>; /** A check, which nobody is asked about: tried wherever it reaches, so the jail's own refusal is the answer — but for a desk program, which answers wrong in it and says nothing. */ readonly check?: true };
 /** `turn.desk`: the line the chat's judge let run (`tools/shell-judge.ts`), in the project's jail with the window and app
  *  services (`jail.ts DESK_RULES`): tried whatever program it names, since what is not for the jail was carded before. */
 export const lookFirst = async (cwd: string, command: string, reach: ShellReach = 'look', turn: LineTurn = {}): Promise<Look | null> => {
   // A typed line reaches the package registries through their proxy (`typed-reach.ts`), and asks for the rest here.
   const { way, env, done } = await wayOut(reach);
   const jail = await shellJail(cwd, reach, way, turn);
-  const why = turn.desk === true || turn.check === true ? null : notTried(command);
+  const why = turn.desk === true || (turn.check === true && deskProgram(command) === undefined) ? null : notTried(command);
   if (!jail.ok || why !== null) {
     done();
     return jail.ok ? { run: null, needs: why } : { run: { command, output: jail.error, ok: false }, needs: null };

@@ -138,6 +138,22 @@ describe('durable invocation accounting', () => {
     kept.store.close();
   });
 
+  it('keeps room for the thought nobody counted in a call cut before its count, by how long it thought', async () => {
+    vi.useFakeTimers();
+    try {
+      const kept: (number | undefined)[] = [];
+      for (const seconds of [0, 10]) {
+        const { store, start } = setup(), end = vi.spyOn(store, 'endInvocation');
+        const provider: Provider = { ...providerOf([]), async *stream() { if (seconds > 0) yield { type: 'thinking', tokens: 0, ended: false }; await vi.advanceTimersByTimeAsync(seconds * 1000); yield { type: 'error', message: 'cut' }; } };
+        await collected(invocationStream(provider, { ...request, maxOutputTokens: 100_000 }, { store, start }));
+        kept.push(end.mock.calls[0]?.[1].most?.tokens);
+        store.close();
+      }
+      // Refused before anything: nothing. Ten seconds of thought: at least what a fast model writes in them.
+      expect([kept[0], (kept[1] ?? 0) >= 4_000]).toEqual([0, true]);
+    } finally { vi.useRealTimers(); }
+  });
+
   it('keeps a call that reserved nothing of its own as it was: its retry is marked, never counted', async () => {
     const { store, start } = setup();
     const counted = vi.spyOn(store, 'invocationRetried');

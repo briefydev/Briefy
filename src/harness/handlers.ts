@@ -109,7 +109,7 @@ const handlers = new Map<string, Handler>([['front.tools', frontToolsHandler(b)]
   });
   // A socket that came back for its line (`turn-join.ts`): the line's own answer, never the line run again.
   handlers.set('turn.join', taking(joinParams, 'turn.join needs {ref}', async (p) => { const r = await front.join(p.ref); return r.ok ? withRequestGoal(store, b.repo, p.ref, frontRequestValue(r.value)) : r; }));
-  handlers.set('turn.steer', steerHandler(front.steer));
+  handlers.set('turn.steer', steerHandler(front.steer)); handlers.set('turn.unsteer', steerHandler(front.unsteer));
   // The picker row that stands for a role's model: the candidate itself for the roles that call from the daemon,
   // the row that runs it for the roles that spawn (`rowOfWorker`); '' when no row does.
   handlers.set('front.list', async () => { const [config, usage] = await Promise.all([readConfig(paths.config), nativeUsage()]); const fronts = front.list(), known = logins();

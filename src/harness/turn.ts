@@ -215,14 +215,19 @@ const cutOr = (t: TurnOptions, reason: unknown, error: string, so: SoFar): strin
 
 /** The messages as the next turn is sent them: the line as typed, and each answer's words and calls (`closing`). */
 const asKept = (t: TurnOptions, all: readonly ChatMessage[], asked: number): ChatMessage[] =>
-  all.map((m, i) => (i === asked && m.role === 'user' ? { role: 'user', content: t.input } : m.role === 'assistant' ? { role: 'assistant', content: m.content, toolCalls: m.toolCalls } : m));
+  all.map((m, i): ChatMessage => (i === asked && m.role === 'user' ? { role: 'user', content: t.input } : m.role === 'assistant' ? { role: 'assistant', content: m.content, toolCalls: m.toolCalls } : m)).filter((m) => m !== NO_WORDS);
+/** Asked once of a chat answer that came back with no words (the owner, 2026-12-13: sixteen reads, then nothing). It keeps
+ *  its place for the rest of the turn, whose sealed reasoning is bound to what came before it, and no later turn has it. */
+const NO_WORDS: ChatMessage = { role: 'user', content: 'Your last reply had no words, so the user sees no answer. Give the answer now, from what you found, or go on with the work.' };
 /** Where a round that failed stood: what it was sent, what the vendor had taken before it, and the words it got out. */
 type Cut = { readonly messages: readonly ChatMessage[]; readonly taken: readonly ChatMessage[]; readonly asked: number; readonly text: string };
 /** **A turn cut short is still part of the conversation** (the owner, 2026-12-13: a stopped answer "starts from the
  *  beginning"): its line, its calls and what they found stay for the next line, then how it ended. After an error only
- *  what the vendor had taken stays, so a message it refuses is not sent again with every line after it. */
+ *  what the vendor had taken stays, so a message it refuses is not sent again with every line after it — and the lines
+ *  said to the turn since, which its person sees as said. */
 const keepCut = (t: TurnOptions, at: Cut, why: string): void => {
-  const sent = t.signal?.aborted === true ? at.messages : at.taken;
+  const since = at.messages.slice(Math.max(at.taken.length, at.asked + 1)).filter((m) => m.role === 'user');
+  const sent = t.signal?.aborted === true ? at.messages : [...at.taken, ...since];
   if (sent.length > at.asked) t.cut?.(asKept(t, [...sent, { role: 'assistant', content: `${at.text}\n\n(${why})`.trim(), toolCalls: [] }], at.asked));
 };
 
@@ -327,20 +332,18 @@ const ranOf = (t: TurnOptions): { readonly ran: readonly string[]; readonly open
 export const startedOf = (t: Pick<TurnOptions, 'turnId' | 'kind' | 'input' | 'from'>): Extract<Parameters<EventBus['emit']>[0], { type: 'turn.started' }> => ({ type: 'turn.started', turnId: t.turnId, kind: t.kind, input: t.input, ...(t.from === undefined ? {} : { from: t.from }) });
 
 /** **What was said to the turn since its last round**, each line part of it from here (`turn.steered`): the work goes on
- *  with the line in front of it, never stopped for it (the owner, 2026-12-13). */
-const saidSince = (t: TurnOptions): readonly ChatMessage[] => (t.inbox?.() ?? []).map((content) => {
+ *  with the line in front of it, never stopped for it (the owner, 2026-12-13). A turn being stopped takes none: the line
+ *  waits for the next. */
+const saidSince = (t: TurnOptions): readonly ChatMessage[] => (t.signal?.aborted === true ? [] : t.inbox?.() ?? []).map((content) => {
   t.bus.emit({ type: 'turn.steered', turnId: t.turnId, input: content });
   return { role: 'user', content };
 });
-/** Asked once of a chat answer that came back with no words (the owner, 2026-12-13: sixteen reads, then nothing), and
- *  never kept in the history. */
-const NO_WORDS: ChatMessage = { role: 'user', content: 'Your last reply had no words, so the user sees no answer. Give the answer now, from what you found, or go on with the work.' };
 /** The messages of the round after one that made no call, or null where the turn ends there. */
-const another = (t: TurnOptions, r: Round, at: { readonly messages: ChatMessage[]; readonly nudged: boolean }): { readonly messages: ChatMessage[]; readonly nudge: boolean } | null => {
+const another = (t: TurnOptions, r: Round, messages: readonly ChatMessage[]): ChatMessage[] | null => {
   if (t.provider.toolMode !== 'dispatch') return null;
   const lines = saidSince(t);
-  if (lines.length > 0) return { messages: [...at.messages, ...(r.text.trim() === '' ? [] : [{ role: 'assistant' as const, content: r.text, toolCalls: [] }]), ...lines], nudge: false };
-  return r.text.trim() === '' && t.kind === 'chat' && !at.nudged ? { messages: at.messages, nudge: true } : null;
+  if (lines.length > 0) return [...messages, ...(r.text.trim() === '' ? [] : [{ role: 'assistant' as const, content: r.text, toolCalls: [] }]), ...lines];
+  return r.text.trim() === '' && t.kind === 'chat' && !messages.includes(NO_WORDS) ? [...messages, NO_WORDS] : null;
 };
 
 const turnOf = async (t: TurnOptions, ran: readonly string[], open: () => readonly string[], checked: () => Receipt): Promise<Result<TurnResult, string>> => {
@@ -358,10 +361,10 @@ const turnOf = async (t: TurnOptions, ran: readonly string[], open: () => readon
   let text = '';
   let finish: Finish = 'unknown';
   let reading: Reading | null = null;
-  let taken: readonly ChatMessage[] = t.history, nudge = false;
+  let taken: readonly ChatMessage[] = t.history;
   for (;;) {
     roundOpens(t);
-    const r = await runRound(t, nudge ? [...messages, NO_WORDS] : messages, { tools: t.request.tools, toolChoice: 'auto' }, onFirstToken);
+    const r = await runRound(t, messages, { tools: t.request.tools, toolChoice: 'auto' }, onFirstToken);
     usage = addUsage(usage, r.usage);
     asks = plus(asks, r.requests);
     finish = r.finish;
@@ -369,8 +372,8 @@ const turnOf = async (t: TurnOptions, ran: readonly string[], open: () => readon
     if (r.error !== null) return failed(t, { error: r.error, fault: r.fault }, soFar(ran, open(), started, [r.text, ...messages.slice(asked).map((m) => (m.role === 'assistant' ? m.content : ''))]), { messages, taken, asked, text: r.text });
     taken = messages;
     if (endsOn(t, r)) {
-      const next = another(t, r, { messages, nudged: nudge });
-      if (next !== null) { ({ messages, nudge } = next); continue; }
+      const next = another(t, r, messages);
+      if (next !== null) { messages = next; continue; }
       text = r.text;
       break;
     }

@@ -72,6 +72,35 @@ describe('the + form', () => {
     expect([s.state().ui.cockpit.front, s.state().ui.attached, calls, s.state().ui.cockpit.tabs.some((t) => t.label === 'Opening codex')]).toEqual([true, null, [], false]);
   });
 
+  it('stands in front and leaves the keys in the composer where you had begun to write there', async () => {
+    const { s, calls, d } = rig(() => ({ taskId: '112', signIn: '' }));
+    await typedInForm(s, d);
+    entered(s, d);
+    s.set({ editor: { ...s.state().editor, text: 'and then' } });
+    await until(() => tabOf(s.state().ui.cockpit).label === '#112');
+    expect([s.state().ui.focus, s.state().ui.attached, s.state().editor.text, calls]).toEqual(['input', null, 'and then', []]);
+  });
+
+  it('refused after you went on elsewhere, says so in the corner and opens no box over it', async () => {
+    const { s, d } = rig(() => null), said: string[] = [];
+    const heard = { ...d, say: (text: string): void => { said.push(text); } };
+    await typedInForm(s, heard);
+    entered(s, heard);
+    s.patch({ cockpit: { ...s.state().ui.cockpit, front: true } });
+    await until(() => said.length > 0);
+    expect([s.state().ui.newTask, s.state().ui.cockpit.tabs.length, said[0]?.startsWith('codex did not open — no codex on your PATH')]).toEqual([null, 0, true]);
+    expect(s.state().editor.history.at(-1)).toBe('fix the login');
+  });
+
+  it('leaves no tab saying it opens where the daemon came back before it answered', async () => {
+    const { s, fake, d } = rig(() => ({ taskId: '112', signIn: '' }));
+    await typedInForm(s, d);
+    entered(s, d);
+    s.set({ attached_seq: s.state().attached_seq + 1 });
+    await until(() => fake.calls.includes('task.room') && s.state().ui.cockpit.tabs.length === 0);
+    expect(s.state().ui.commandReads).toEqual({});
+  });
+
   it('labels its tab with its CLI’s mark, as the daemon names it (task row 64)', async () => {
     const { s, calls, d } = rig(() => ({ taskId: '112', signIn: '', mark: '⬢' }));
     await typedInForm(s, d);

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { EventBus, Stamped } from '../core/events.js';
-import { EMPTY_USAGE, type ChatRequest, type Provider, type ReplayBlock, type StreamEvent, type Usage } from '../providers/types.js';
+import { EMPTY_USAGE, type ChatMessage, type ChatRequest, type Provider, type ReplayBlock, type StreamEvent, type Usage } from '../providers/types.js';
 import { toolCtx } from '../tools/fixture.js';
 import { tools } from '../tools/index.js';
 import type { ToolContext } from '../tools/types.js';
@@ -417,6 +417,27 @@ describe('a line said while the answer works, and an answer with no words (2026-
     expect([sent.length, result.ok && result.value.text]).toEqual([3, 'node is 24.']);
     expect(JSON.stringify(sent[2]?.messages)).toContain('Your last reply had no words');
     expect(JSON.stringify(result)).not.toContain('Your last reply had no words');
+  });
+
+  it('keeps that asking at its place for the rest of the turn, where the model then works on', async () => {
+    const sent: ChatRequest[] = [];
+    const { result } = await asked(rounds([recalling(0), [], recalling(1), [{ type: 'delta', text: 'node is 24.' }]], sent));
+    const at = sent.slice(2).map((r) => r.messages.findIndex((m) => m.role === 'user' && m.content.startsWith('Your last reply had no words')));
+    expect([at, result.ok && result.value.text]).toEqual([[3, 3], 'node is 24.']);
+  });
+
+  it('takes no line once it is being stopped, and keeps one it took before its vendor failed', async () => {
+    for (const how of ['stopped', 'failed'] as const) {
+      const stop = new AbortController(), sent: ChatRequest[] = [], kept: (readonly ChatMessage[])[] = [], inbox = ['also the docs'];
+      const first = rounds([recalling(0)], sent);
+      const provider: Provider = { ...first, async *stream(req) {
+        if (sent.length > 0) { yield { type: 'error', message: 'overloaded' }; return; }
+        yield* first.stream(req);
+        if (how === 'stopped') stop.abort();
+      } };
+      await asked(provider, undefined, undefined, { signal: stop.signal, inbox: () => inbox.splice(0), cut: (messages) => { kept.push(messages); } });
+      expect([inbox, kept[0]?.some((m) => m.role === 'user' && m.content === 'also the docs')]).toEqual(how === 'stopped' ? [['also the docs'], false] : [[], true]);
+    }
   });
 
   it('leaves what a stopped turn did to the next one: its line, its calls and their results', async () => {

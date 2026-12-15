@@ -35,6 +35,7 @@ type Route = { readonly adapter: string; readonly worker: { readonly capability:
  *  a request starts on a route its allowance cannot hold to the token, that sentence. A request its gate cannot establish
  *  says nothing here: its first leg is refused there (`request-room.ts`). */
 export const advisedStart = (o: { readonly store: Store; readonly limits: () => Pick<Limits, 'taskRequestTokens' | 'goalRequestTokens'> }, at: { readonly taskId: string; readonly lease: Route }, untested: Untested): Untested => {
+  if (untested.held !== undefined) return untested;
   const part = advisoryOn(at.lease.adapter, at.lease.worker.capability.controls);
   const admitted = part === '' ? null : admittedRequest(o.store, at.taskId, o.limits());
   if (admitted?.ok !== true || saidBefore(o.store, admitted.value.request, part)) return untested;

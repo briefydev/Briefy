@@ -38,9 +38,6 @@ import { answerAsk } from '../workers/browser-asks.js';
 import { adaptersFor } from '../workers/index.js';
 import { createAsker } from './ask.js';
 import { worldChangeReach } from '../workers/describe.js';
-import { reviewPr } from './pr-review.js';
-import * as results from './results.js';
-import { reviewerHarness } from './review-fixture.js';
 
 type Said = { readonly create?: Result<string, string>; readonly lists?: string[]; readonly view?: string; readonly committed?: boolean };
 
@@ -465,28 +462,6 @@ describe('production film dispatch', () => {
     expect(r.store.usage({ taskId: job.id })).toMatchObject({ ok: true, value: [{ path: 'worker', role: 'pr-video', input: 31, output: 7, cacheRead: 4, toolCalls: 1, model: 'film-test' }] });
   });
 
-  it('returns a reviewed PR’s film and posting result through the existing caller', async () => {
-    const r = dispatchFilm();
-    const posted: string[][] = [];
-    const gh: Gh = (_cwd, args) => {
-      if (args[0] === 'pr' && args[1] === 'comment') posted.push([...args]);
-      return Promise.resolve(ok(args[1] === 'diff' ? 'diff --git a/a.ts b/a.ts\n@@ -1 +1 @@\n-old\n+new\n' : ''));
-    };
-    const reviewer = reviewerHarness({ answer: '{"summary":"changed","files":[],"findings":[]}' });
-    const fetched = vi.spyOn(results, 'git').mockResolvedValue(ok(''));
-    keepFilmer('/film', workerFilmer(r.deps, r.env, r.make));
-    try {
-      const reviewed = await reviewPr({ gh, cwd: '/film', repo: '/film', job: reviewer.job }, { number: 7, title: 'add milk', body: '', author: 'person', head: r.branch });
-      expect(reviewed).toEqual(ok('reviewed PR #7 — 0 findings, 0 on its lines · shown'));
-      expect(reviewer.starts).toHaveLength(1);
-      expect(posted).toHaveLength(1);
-      expect(posted[0]?.slice(0, 3)).toEqual(['pr', 'comment', '7']);
-      expect(posted[0]?.[4]).toContain('Briefy ran this PR — the app before and after it.');
-      expect(r.env.channels.mock.calls.map(([ref]) => ref.taskId)).toEqual(['pr-7']);
-      expect(r.env.pool.park).toHaveBeenCalledTimes(1);
-    } finally { fetched.mockRestore(); }
-  });
-
   it('revokes a PR card’s tool binding when the existing pool cannot acquire its worker', async () => {
     const r = dispatchFilm();
     r.env.pool.acquire.mockResolvedValueOnce(err('the pool closed'));
@@ -786,7 +761,7 @@ describe('the video reaches the PR', () => {
 });
 
 describe('the boot', () => {
-  it('keeps a filmer under the repo its task rows carry — the one `/pr`, full-auto and a fix look up', async () => {
+  it('keeps a filmer under the repo its task rows carry — the one `/pr` looks up', async () => {
     const b = await mustBoot({ cwd: await tempRepo(), db: ':memory:', auth: NO_AUTH, workers: 'cold', adapters: [quietWorker()], preferred: null });
     const filed = b.store.addTask('a change', 'implement');
     const repo = filed.ok ? (board(b.store, filed.value)?.repo ?? '') : '';

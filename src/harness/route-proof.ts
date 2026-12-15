@@ -16,7 +16,7 @@
 //
 // A step the model never took proves nothing, either way: the version stays unproved and the task starts, with what
 // could not be checked said on its start line; a control that did not hold is said there too, and the task starts all the
-// same (the owner, 2026-12-15). A proof is kept in the home (`workers/proven-versions.ts`), so it is
+// same (the owner, 2026-12-15) — but where a command got out of its sandbox, which holds it. A proof is kept in the home (`workers/proven-versions.ts`), so it is
 // made once for a version; a failed one is not asked again for a day. Work that ran on the version with someone there
 // to answer is its proof too, at the third task that held.
 import { homedir } from 'node:os';
@@ -28,7 +28,7 @@ import { newer } from '../core/update-check.js';
 import type { Store } from '../memory/store.js';
 import { cliVersion } from '../providers/cli-bins.js';
 import { TESTED_ON } from '../workers/adapter.js';
-import { checkControls, type Probe, type Times } from './controls-check.js';
+import { checkControls, ESCAPED, type Probe, type Times } from './controls-check.js';
 import type { Leased, Pool } from '../workers/pool.js';
 import { failedHere, keepFailed, keepProven, provenHere, workedOn, WORK_PROVES } from '../workers/proven-versions.js';
 import type { Untested } from '../workers/route-versions.js';
@@ -165,7 +165,10 @@ export const createProving = (d: Deps): { readonly start: (taskId: string, lease
     const outside = newer(said.value, tested.newest) || newer(tested.oldest, said.value);
     return outside && (await provenHere(lease.adapter, said.value, d.file)) === null ? { route: lease.adapter, version: said.value, cli: tested.cli } : null;
   };
-  const noted = (untested: Untested, why: string, found = NOT_PROVED): Untested => ({ said: `${untested.said} · ${found}: ${why}` });
+  const noted = (untested: Untested, why: string, found = NOT_PROVED): Untested => {
+    const said = `${untested.said} · ${found}: ${why}`;
+    return why === ESCAPED ? { said, held: `${said.replace(/^ · /u, '')}. Update the CLI, or /mode auto-edits and then /resume it, to run it where you can answer` } : { said };
+  };
   /** An attended task that held on an unproved version counts toward its proof by work. */
   const worked = async (taskId: string): Promise<void> => {
     const on = attended.get(taskId);

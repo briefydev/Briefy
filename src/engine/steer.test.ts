@@ -33,8 +33,8 @@ describe('a line for the answer in flight', () => {
   });
 
   // The follow-ups box's own keys on an empty line (the design, 2026-10-22): Esc drops the last line and the turn runs on;
-  // Enter stops the answer, and what waits goes next.
-  it('drops the last waiting line on Esc, and on Enter stops the answer so the waiting lines go now', async () => {
+  // Enter stops nothing: the answer has the lines, or they go next (2026-12-13: a second message stopped the work).
+  it('drops the last waiting line on Esc, and Enter on an empty line leaves the answer working', async () => {
     const m = answering();
     typeLine(m, '/status');
     typeLine(m, '/models');
@@ -45,9 +45,12 @@ describe('a line for the answer in flight', () => {
     expect(frame).not.toContain('○ /models');
     expect(frame).toContain('○ /status');
     expect(askedFor(m, 'turn.cancel')).toEqual([]);
+    // Taken back from the answer too, which may hold it for its next step.
+    expect(askedFor(m, 'turn.unsteer')).toEqual([{ input: '/models' }]);
     m.term.feed('\r');
     m.app.flush();
-    expect(askedFor(m, 'turn.cancel')).toHaveLength(1);
+    expect(askedFor(m, 'turn.cancel')).toEqual([]);
+    expect(m.frame().join('\n')).toContain('○ /status');
   });
 
   it('keeps a command typed while it answers in the queue alone', () => {
