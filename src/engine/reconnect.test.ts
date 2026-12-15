@@ -60,12 +60,15 @@ const until = (cond: () => boolean): Promise<void> => vi.waitFor(() => { expect(
 
 describe('holderOf', () => {
   // The live walk, 2026-12-15: a window opened as its daemon restarted onto newer code stood at "Disconnected" for good.
-  it('tells a listener of a death that came before it listened, and not once the next socket is in', () => {
+  it('tells a listener of a death that came before it listened, and not once the next socket is in', async () => {
     const first = mortal(), holder = holderOf(first.client), heard: string[] = [];
     first.die();
     holder.onDead(() => heard.push('early'));
+    expect(heard).toEqual([]);
+    await Promise.resolve();
     holder.swap(mortal().client);
     holder.onDead(() => heard.push('late'));
+    await Promise.resolve();
     expect(heard).toEqual(['early']);
   });
 

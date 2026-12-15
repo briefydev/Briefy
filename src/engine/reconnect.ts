@@ -55,9 +55,7 @@ export const holderOf = (first: Client): Holder => {
     if (kept !== null) kept.push(e);
     else for (const l of listeners) l(e);
   };
-  const fanBusy = (since: number | null): void => {
-    for (const l of busyers) l(since);
-  };
+  const fanBusy = (since: number | null): void => { for (const l of busyers) l(since); };
   let repo = '';
   let closed = false;
   let socket = first;
@@ -120,7 +118,8 @@ export const holderOf = (first: Client): Holder => {
     onDead: (l) => {
       deaths.add(l);
       // A socket that died before anyone listened: a window opened as its daemon restarted never knocked again (2026-12-15).
-      if (lost) l();
+      // Said once the caller is done: the loop arms this while it is still being built.
+      if (lost) queueMicrotask(() => { if (lost && deaths.has(l)) l(); });
       return () => { deaths.delete(l); };
     },
     onBusy: (l) => {
