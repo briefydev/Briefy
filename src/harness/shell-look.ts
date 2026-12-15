@@ -30,11 +30,11 @@ const JAIL_BROKE = /^\s*(?:sandbox-exec|bwrap): [^\n]*/u;
 export const NO_JAIL_STARTED = 'the jail could not start, so the line did not run, and it does not run outside the jail unasked: type it as your own line, or with !, to run it as you';
 
 /** A jailed run as the look reads it: a jail that never started refused, else the run and the first line the jail
- *  turned away, if any. */
-export const lookOf = (command: string, r: Result<string, string>): Look => {
+ *  turned away, if any. One its turn's `stop` ended needs nothing: nobody is asked. */
+export const lookOf = (command: string, r: Result<string, string>, stop?: AbortSignal): Look => {
   const broke = r.ok ? null : JAIL_BROKE.exec(r.error);
   if (broke !== null) return { run: { command, output: `${NO_JAIL_STARTED}: ${broke[0].trim()}`, ok: false }, needs: null };
   const run = r.ok ? { command, output: r.value, ok: true } : { command, output: r.error, ok: false };
-  const needs = run.output.split('\n').find((line) => REFUSED.some((p) => p.test(line)));
+  const needs = stop?.aborted === true ? undefined : run.output.split('\n').find((line) => REFUSED.some((p) => p.test(line)));
   return { run, needs: needs === undefined ? null : needs.trim().slice(0, WHY_CHARS) };
 };

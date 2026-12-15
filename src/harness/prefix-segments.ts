@@ -44,7 +44,7 @@ const WORK = [
 ];
 
 const RUNNING = [
-  'Every message opens with your state at this turn: the model, the dial, the fleet, the board, the cards waiting. It is',
+  'Each line the user types reaches you under your state at that turn: the model, the dial, the fleet, the board, the cards waiting. It is for you to read, and is',
   'true now; what an earlier turn said of a task, a card or git may not be. When the news and the board disagree, the board is right.',
 ];
 

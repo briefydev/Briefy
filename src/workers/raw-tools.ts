@@ -4,6 +4,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { z } from 'zod';
+import { onAbort } from '../core/abort.js';
 import { RAW } from '../core/budgets.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { inside, listFiles, readText } from '../core/files.js';
@@ -142,8 +143,10 @@ export type Owned = { readonly stop: () => void; readonly close: () => Promise<v
  *  owned line delegates cleanup to its owner; an unowned command ends its group even on normal exit. */
 /** The last line of a command's output that `runCommand` stopped at `RAW.toolTimeoutMs`. */
 export const TIMED_OUT = 'stopped at its time limit';
+/** …and of one whose turn was stopped while it ran (`signal`). */
+const TURN_STOPPED = 'stopped with its turn';
 
-export const runCommand = (cwd: string, command: string, jail: Jail, o: { readonly env?: Readonly<Record<string, string>>; readonly own?: (child: ChildProcess) => Owned; readonly ms?: number } = {}): Promise<Result<string, string>> => new Promise((resolve) => {
+export const runCommand = (cwd: string, command: string, jail: Jail, o: { readonly env?: Readonly<Record<string, string>>; readonly own?: (child: ChildProcess) => Owned; readonly ms?: number; readonly signal?: AbortSignal | undefined } = {}): Promise<Result<string, string>> => new Promise((resolve) => {
   const { file, args } = jail.wrap('/bin/sh', ['-c', command]);
   const child = spawn(file, [...args], { cwd, env: { ...(o.env ?? workerEnv()) }, detached: true });
   const owned = o.own?.(child);
@@ -166,6 +169,7 @@ export const runCommand = (cwd: string, command: string, jail: Jail, o: { readon
     why = TIMED_OUT;
     stop();
   }, o.ms ?? RAW.toolTimeoutMs);
+  const detach = onAbort(o.signal, () => { why = TURN_STOPPED; stop(); });
   child.once('exit', () => {
     if (owned === undefined) stop();
     setTimeout(() => { child.stdout.destroy(); child.stderr.destroy(); }, DRAIN_MS);
@@ -174,6 +178,7 @@ export const runCommand = (cwd: string, command: string, jail: Jail, o: { readon
     if (finished) return;
     finished = true;
     clearTimeout(cap);
+    detach();
     void stopping.then(async () => {
       const closed = await tryCatch(async () => owned?.close());
       if (!closed.ok) why = `could not stop command group: ${closed.error.message}`;

@@ -270,6 +270,19 @@ describe('the shell behind its card', () => {
     expect([...asking.asked, ...news.asked]).toEqual([]);
   });
 
+  // 2026-12-15: Esc ended the turn, and the line it had started in the jail ran on to its end.
+  onHost('ends a jailed line with its turn and asks nobody', async () => {
+    const dir = await fixtureRepo({ 'a.txt': 'before\n' }, 'base');
+    const stop = new AbortController();
+    const { asked, gate } = behindTheGate(dir, 'y', { ...dialAt('auto-edits'), signal: stop.signal });
+    const line = gate.call('c2', 'shell', { command: 'touch started; sleep 30; touch late' });
+    await vi.waitFor(() => { expect(existsSync(join(dir, 'started'))).toBe(true); }, { timeout: 5000 });
+    stop.abort();
+    const ended = await line;
+    expect(ended.ok ? '' : ended.error).toMatch(/stopped with its turn$/u);
+    expect([existsSync(join(dir, 'late')), asked]).toEqual([false, []]);
+  });
+
   // The first exam run with the chat checking its claims, 2026-11-29: `npx tsx -e …` waited 71 s on a registry the
   // look cannot reach, was turned away, and raised a card for a run that only confirmed an invoice number.
   onHost('runs a check read-only and asks nobody, whatever the jail turns away, and tells npm the look has no internet', async () => {

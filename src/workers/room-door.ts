@@ -116,7 +116,7 @@ export type DoorSpec = {
 const fileOf = (s: DoorSpec): string | null => [s.cli, ...(s.also ?? [])].map((name) => onPath(name)).find((file) => file !== null) ?? null;
 
 /** A row's `RoomDoor.release`: the package it names, else the one its own npm command installs. */
-export const releaseOf = (r: { readonly file: () => string | null; readonly update: string; readonly pkg?: string | undefined }): NonNullable<RoomDoor['release']> => {
+const releaseOf = (r: { readonly file: () => string | null; readonly update: string; readonly pkg?: string | undefined }): NonNullable<RoomDoor['release']> => {
   const pkg = r.pkg ?? packageIn(r.update);
   return { file: r.file, update: r.update, ...(pkg === undefined ? {} : { pkg }) };
 };

@@ -52,7 +52,7 @@ export const shell = measuring(defineTool({
   schema: z.object({
     command: z.string().min(1).describe('one shell line, as typed at a terminal'),
     background: z.boolean().optional().describe('true for a command that keeps running: started, left running, answered with its pid'),
-    check: z.boolean().optional().describe('true when the run only checks a claim for your answer: read-only, no internet, never a card. What the jail turns away comes back to you, and nobody is asked'),
+    check: z.boolean().optional().describe('true when the run only checks a claim for your answer: read-only, never a card, and with no internet, so leave it out of a line that fetches. What the jail turns away comes back to you, and nobody is asked'),
     stop: z.number().int().positive().optional().describe('the pid a background start answered: Briefy stops that program and what it started itself, with no card (a kill line runs in a jail that cannot signal it). Put the kill line in command'),
   }),
   permission: 'outward',
@@ -188,7 +188,7 @@ const tempOf = (ctx: ToolContext): Promise<string | null> => (ctx.turnKind === '
  *  its programs' caches in that folder too (`cacheEnv`). A line left running outlives the turn, and keeps the system's. */
 const lineOf = async (ctx: ToolContext): Promise<LineTurn> => {
   const temp = await tempOf(ctx);
-  return temp === null ? {} : { env: { ...scratchEnv(temp), ...cacheEnv(temp, toolCaches()) }, temps: turnTemps(ctx.cwd, ctx.turnId) };
+  return { signal: ctx.signal, ...(temp === null ? {} : { env: { ...scratchEnv(temp), ...cacheEnv(temp, toolCaches()) }, temps: turnTemps(ctx.cwd, ctx.turnId) }) };
 };
 /** What a line run free is told: the turn's folder as its temp folder, and the person's own caches. */
 const freeEnv = async (ctx: ToolContext): Promise<Readonly<Record<string, string>>> => {
