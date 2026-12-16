@@ -3,14 +3,14 @@
 // at once a day with Briefy's own release check and each time the model lists land; never at start-up, and never holding
 // work. Each is said once: what `/update` listed is kept in the home, and the same version or model is not news again.
 // The pill that shows it is `clients/update-pill.ts`'s; nothing here is installed without `/update agents`.
-import { execFile } from 'node:child_process';
-import { readFile, writeFile } from 'node:fs/promises';
+import { spawn } from 'node:child_process';
+import { open, readFile, writeFile } from 'node:fs/promises';
 import { delimiter, dirname, join } from 'node:path';
-import { promisify } from 'node:util';
 import { z } from 'zod';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { paths } from '../core/paths.js';
 import { CHECK_EVERY_MS, newer } from '../core/update-check.js';
+import { asLaunched } from '../workers/owned.js';
 import { cliVersion } from './cli-bins.js';
 
 /** An agent CLI as its own row says it: the file on your PATH, the command that updates it, and the npm package its
@@ -30,12 +30,25 @@ const latestOf = async (pkg: string): Promise<string | null> => {
   const got = await tryCatch(async () => z.object({ version: z.string() }).parse(await (await fetch(`https://registry.npmjs.org/${pkg}/latest`, { signal: AbortSignal.timeout(ASK_MS) })).json()));
   return got.ok ? got.value.version : null;
 };
-/** The CLI's own update command run as you would run it, its folder first on the PATH. */
-const ranUpdate = async (b: Behind): Promise<Result<void, string>> => {
-  const env = { ...process.env, PATH: [dirname(b.file), process.env['PATH'] ?? ''].join(delimiter) };
-  const ran = await tryCatch(() => promisify(execFile)('/bin/sh', ['-c', b.row.update], { timeout: UPDATE_MS, env }));
-  return ran.ok ? ok(undefined) : err(ran.error.message.trim().split('\n').at(-1) ?? 'it failed');
+/** `command` run in a shell that outlives this daemon: a restart half way stopped an install that had already moved the
+ *  old CLI aside, and left none. Its output goes to `log`, so nothing it writes waits on a reader that has gone. */
+export const ranApart = async (command: string, env: NodeJS.ProcessEnv, log: string): Promise<Result<void, string>> => {
+  const out = await tryCatch(() => open(log, 'w'));
+  if (!out.ok) return err(out.error.message);
+  const ended = await tryCatch(() => new Promise<number | null>((done, failed) => {
+    const child = spawn('/bin/sh', ['-c', command], { detached: true, stdio: ['ignore', out.value.fd, out.value.fd], timeout: UPDATE_MS, env: asLaunched(env) });
+    child.once('error', failed).once('exit', done);
+  }));
+  await tryCatch(() => out.value.close());
+  if (!ended.ok) return err(ended.error.message);
+  if (ended.value === 0) return ok(undefined);
+  const said = await tryCatch(() => readFile(log, 'utf8'));
+  const last = said.ok ? (said.value.trim().split('\n').at(-1) ?? '') : '';
+  return err(last === '' ? 'it failed' : last);
 };
+/** The CLI's own update command run as you would run it, its folder first on the PATH. */
+const ranUpdate = (b: Behind): Promise<Result<void, string>> =>
+  ranApart(b.row.update, { ...process.env, PATH: [dirname(b.file), process.env['PATH'] ?? ''].join(delimiter) }, join(paths.home, 'agent-update.log'));
 
 type CliNewsDeps = {
   readonly rows: () => readonly CliRelease[];

@@ -7,6 +7,7 @@ import { code, ref, replyRows, spoken, streamingReplyRows, t, type Block } from 
 import { blocksOf } from './blocks.js';
 import { build, clipWords } from '../paint/lay.js';
 import { GLYPH } from '../../core/glyphs.js';
+import { senderWords } from '../../core/relay.js';
 import { editRows, type Edit } from './edit-diff.js';
 import { toolRows, type ToolRow } from './tool-rows.js';
 import { doneRows, type Done } from './done-card.js';
@@ -250,7 +251,7 @@ const KEYS_AIR = 2;
 const queueKeys = (to: number): string => QUEUE_KEYS.find((keys) => widthOf(QUEUE_HEAD) + KEYS_AIR + widthOf(keys) <= to - 1) ?? '';
 export const queueRows = (queue: readonly Queued[], to: number = RIGHT): readonly Row[] => [
   build('warn').put('warn', QUEUE_HEAD).endAt(to - 1, 't3', queue.some((q) => q.from === undefined) ? queueKeys(to) : '').row(),
-  ...queue.map((q) => row('warn', [p(' '), c('t3', '○ '), ...(q.from === undefined ? [] : [c('t3', `${q.from} › `)]), ...(q.shell ? [c('t3', '!'), p(' ')] : []), c('warn', q.text)])),
+  ...queue.map((q) => row('warn', [p(' '), c('t3', '○ '), ...(q.from === undefined ? [] : [c('t3', `${senderWords(q.from)} › `)]), ...(q.shell ? [c('t3', '!'), p(' ')] : []), c('warn', q.text)])),
 ].map((r) => {
   const fill = Math.max(0, to - r.cells.reduce((n, cell) => n + widthOf(cell.text), 0));
   return { ...r, cells: [...r.cells, ...(fill === 0 ? [] : [p(' '.repeat(fill))])].map((cell) => ({ ...cell, surface: 'warn' as const })) };

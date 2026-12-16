@@ -17,6 +17,7 @@
 // is not drawn; that discipline is what deleted the dim-prose channel.
 import type { WaitingLine } from '../core/events.js';
 import type { Fault } from '../core/fault.js';
+import { senderWords } from '../core/relay.js';
 import { compiledRows } from './screens/turn.js';
 import { wrapPlain, type Line } from './markdown.js';
 import { wrapRuns } from './screens/wrap.js';
@@ -106,11 +107,13 @@ const youRow = (lead: Cell, text: string, width: number): Row => {
   return row('base', [...cells, { ...p(' '.repeat(Math.max(0, width - used))), surface: 'raise' }]);
 };
 
-/** Your line opens on the caret; another sender's on its name (front-door E2) — on 2026-10-27 another agent's `briefy say`
- *  lines were drawn as the owner's own, and `^P` walked them as the owner's turns. */
+/** Your line opens on the caret. Another sender's is set the same way on a quieter mark, with where it came from under
+ *  it: never drawn as the owner's own, and never walked by `^P` as one. */
+const SENT = '› ';
 const youRows = (l: { readonly text: string; readonly from?: string }, d: Draw): Row[] => {
-  const lead = l.from === undefined ? CARET : `${l.from} › `;
-  return wrapPlain(l.text, Math.max(1, d.width - lead.length)).map((t, i) => youRow(c(i > 0 ? 'plain' : l.from === undefined ? 't4' : DIM, i === 0 ? lead : ' '.repeat(l.from === undefined ? INDENT : lead.length)), t, d.width));
+  const lead = c(l.from === undefined ? 't4' : DIM, l.from === undefined ? CARET : SENT);
+  const words = wrapPlain(l.text, Math.max(1, d.width - INDENT)).map((t, i) => youRow(i === 0 ? lead : c('plain', ' '.repeat(INDENT)), t, d.width));
+  return l.from === undefined ? words : [...words, youRow(c(DIM, `  sent from ${senderWords(l.from)}`.slice(0, d.width)), '', d.width)];
 };
 
 /** The row that opens your turn — what a click on the transcript jumps between, and what `^P` walks. It is the

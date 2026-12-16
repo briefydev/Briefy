@@ -79,7 +79,7 @@ describe('panelOf', () => {
   it('maps a turn and its reply, a card taken, and the phone\'s lines; nothing else', () => {
     expect(panelOf({ type: 'turn.started', turnId: 't1', kind: 'chat', input: 'hi', ...stamp })).toEqual({ type: 'turn', turnId: 't1', kind: 'chat', input: 'hi' });
     // Front-door E2: another sender's line is never drawn as yours — the panel draws `kind: event` in the daemon's voice.
-    expect(panelOf({ type: 'turn.started', turnId: 't2', kind: 'chat', input: 'hi', from: 'briefy say', ...stamp })).toEqual({ type: 'turn', turnId: 't2', kind: 'event', input: 'briefy say › hi' });
+    expect(panelOf({ type: 'turn.started', turnId: 't2', kind: 'chat', input: 'hi', from: 'briefy say', ...stamp })).toEqual({ type: 'turn', turnId: 't2', kind: 'event', input: 'the command line › hi' });
     expect(panelOf({ type: 'turn.delta', turnId: 't1', text: 'he', ...stamp })).toEqual({ type: 'delta', turnId: 't1', text: 'he' });
     expect(panelOf({ type: 'turn.done', turnId: 't1', usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, ttftMs: 1, totalMs: 1, ...stamp })).toEqual({ type: 'done', turnId: 't1' });
     expect(panelOf({ type: 'question.answered', questionId: 'q', answer: 'y', ...stamp })).toEqual({ type: 'answered', questionId: 'q', answer: 'y' });
