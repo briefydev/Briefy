@@ -1,5 +1,5 @@
-// **Packs: the know-how a kind of work needs, handed to the worker.** A worker reads none of your settings and none of
-// the repo's, so it starts with no skill for work that is not code — a film, a workbook, a deck. On a public test of
+// **Packs: the know-how a kind of work needs, handed to the worker.** A worker carries your own skills and none of
+// the repo's, so it may start with no skill for work that is not code — a film, a workbook, a deck. On a public test of
 // 87 tasks, hand-picked skills raised agents' pass rate from 33.9% to 50.5%, and the skills an agent wrote for itself
 // lowered it by 8 to 11.5 points (SkillsBench, arXiv 2602.12670). So a pack is Briefy's own: a folder it ships, never
 // fetched and never written by a worker, and handed to every worker started in a repo in the way its CLI takes one.
