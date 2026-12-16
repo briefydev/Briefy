@@ -149,7 +149,7 @@ export const registerHost = async (o: { readonly home: string; readonly dirs: re
 };
 
 /** Briefy's Firefox add-on, by the id its manifest gives it (`extension/manifest.firefox.json`). */
-export const FIREFOX_ADDON = 'briefy@briefy.dev';
+const FIREFOX_ADDON = 'briefy@briefy.dev';
 /** Where Firefox reads user-level hosts — one folder for every profile — when Firefox is installed here. */
 const FIREFOX_APPS = ['/Applications/Firefox.app', '/Applications/Firefox Developer Edition.app', '/Applications/Firefox Nightly.app', '/usr/bin/firefox'];
 const firefoxHostDirs = (home: string = homedir(), platform: NodeJS.Platform = process.platform): readonly string[] => {

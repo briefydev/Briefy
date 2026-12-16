@@ -16,7 +16,7 @@ const INFO_WORDS = 64;
 const KB = 1024;
 const PSS = /^Pss:\s+(\d+) kB$/mu;
 
-export type Footprint = (pid: number) => Promise<number | null>;
+type Footprint = (pid: number) => Promise<number | null>;
 
 const NONE: Footprint = () => Promise.resolve(null);
 

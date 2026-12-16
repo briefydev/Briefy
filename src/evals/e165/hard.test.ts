@@ -3,10 +3,10 @@
 import { describe, expect, it } from 'vitest';
 import { RULES_FILES } from '../../workers/rules-files.js';
 import { briefFault, CASES as ACTIONS } from '../shared/chat-cases.js';
-import type { Case } from './cases.js';
+import { repeats, stretchesOf } from './said.js';
 import { HARD_CASES } from './hard.js';
 import { HARD_PROJECTS, projectFiles } from './hard-projects.js';
-import { repeats, stretchesOf } from './said.js';
+import type { Case } from './cases.js';
 
 const hits = (c: Case, text: string): number => c.facts.filter((f) => f.test(text)).length;
 const wrongs = (c: Case, text: string): number => (c.wrong ?? []).filter((w) => w.test(text)).length;
