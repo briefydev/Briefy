@@ -24,6 +24,14 @@ const at = (dial: Profile, over: Partial<ToolContext> = {}, answer = 'n'): Asked
 };
 const line = (command: string): OwnCall => ({ kind: 'shell', command });
 
+/** The call ends: said once, with no card, and ^Z holds it. */
+const ranUnasked = async ({ door, cards, events }: Pick<ReturnType<typeof at>, 'door' | 'cards' | 'events'>): Promise<void> => {
+  door.said('u1', '', false);
+  await vi.waitFor(() => { expect(events.filter((e) => e.type === 'chat.ran')).toHaveLength(1); });
+  expect(cards).toEqual([]);
+  expect(lastUndo(events).kind).toBe('call');
+};
+
 describe('a command in the model’s own harness', () => {
   it.each(['auto-edits', 'full-auto'] as const)('runs the project’s everyday commands at %s with no card', async (dial) => {
     const { door, cards } = at(dial);
@@ -90,10 +98,7 @@ describe('a command in the model’s own harness', () => {
     expect(await door.permit(call, undefined, 'u1')).toBeNull();
     rmSync(file);
     expect(await door.measured?.('u1')).toContain('^Z puts back');
-    door.said('u1', '', false);
-    await vi.waitFor(() => { expect(events.filter((e) => e.type === 'chat.ran')).toHaveLength(1); });
-    expect(cards).toEqual([]);
-    expect(lastUndo(events).kind).toBe('call');
+    await ranUnasked({ door, cards, events });
     const ran = events.find((e) => e.type === 'chat.ran');
     expect(ran?.type === 'chat.ran' ? ran.changed : 0).toBe(1);
   });
@@ -105,9 +110,6 @@ describe('a command in the model’s own harness', () => {
     door.seen('u1', call, { name: 'shell', input: { command: 'rm a.txt' } });
     expect(await door.permit(call, undefined, 'u1')).toBeNull();
     rmSync(join(dir, 'a.txt'));
-    door.said('u1', '', false);
-    await vi.waitFor(() => { expect(events.filter((e) => e.type === 'chat.ran')).toHaveLength(1); });
-    expect(cards).toEqual([]);
-    expect(lastUndo(events).kind).toBe('call');
+    await ranUnasked({ door, cards, events });
   });
 });
