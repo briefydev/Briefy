@@ -353,9 +353,8 @@ describe('the shell on the dial', () => {
 describe('Briefy’s own home, read-only to a line that names it', () => {
   const mark = `wall-${String(process.pid)}`;
   const note = join(paths.home, `${mark}.json`), db = join(paths.home, `${mark}.sqlite`);
-  const walls = process.platform === 'darwin' && !insideJail() && spawnSync('sqlite3', ['-version']).status === 0;
 
-  it.skipIf(!walls)('lets a look pass with no card and has the system refuse a change, on a live WAL database too', async () => {
+  it.skipIf(insideJail() || process.platform !== 'darwin')('lets a look pass with no card and has the system refuse a change, on a live WAL database too', async () => {
     mkdirSync(paths.home, { recursive: true });
     writeFileSync(note, '{"limit":200}\n');
     // A writer that keeps the database open in WAL mode, as the daemon keeps its store.
@@ -409,7 +408,7 @@ describe('Briefy’s own home, read-only to a line that names it', () => {
     expect([askedOf('ls', 'it publishes'), askedOf('ls', null), askedOf('ls', '')]).toEqual(['It publishes. Run “ls”?', 'run “ls”?', 'run “ls”?']);
   });
 
-  it.skipIf(!walls)('hands the wall to the line it runs, and none to a line that names no place of that home', async () => {
+  it.skipIf(insideJail() || process.platform !== 'darwin')('hands the wall to the line it runs, and none to a line that names no place of that home', async () => {
     const run = vi.spyOn(runner, 'runShell').mockImplementation((_cwd, command) => Promise.resolve({ command, ok: true, output: 'done' }));
     const dir = await folder();
     try {
