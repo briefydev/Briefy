@@ -6,17 +6,19 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createBus } from '../core/events.js';
-import type { Result } from '../core/result.js';
+import { mapErr, type Result } from '../core/result.js';
 import { decoyGit } from '../workers/fixture.js';
 import { declarationText } from './checks.js';
 import { BRIEFY_COAUTHOR } from '../workers/coauthor.js';
 import { advanceBranch } from '../workers/head.js';
-import { droppedLine, fallbackOf, landingMessage, landWork, worded, type Landable, type Landed } from './merge-way.js';
+import { droppedLine, fallbackOf, landingMessage, landWork, worded, type Gits, type Landable, type Landed } from './merge-way.js';
 import { git as inRepo, mergeTask, reclaim } from './results.js';
-import { roomGit } from './room-done.js';
+import { daemonGit } from '../workers/daemon-git.js';
 import { board, commitMore, editNotes, git, keptNotes, landsByRebase, notedCheckout, readyTask } from './task-fixture.js';
 import { reportJson } from './fixture.js';
 import { fakeDone } from './completion-fixture.js';
+
+const checkoutGit: Gits['checkout'] = async (cwd, args) => mapErr(await daemonGit(cwd, args), (error) => error.message);
 
 /** The developer moves on — a commit of theirs the replay must land on — and then the task is merged: it says merged, and
  *  its file is in their tree. */
@@ -91,14 +93,14 @@ describe('a rebase landing replays in the task’s checkout', () => {
 
 /** A repo that lands by rebase and keeps its own AGENTS.md, a task's checkout of it with Briefy's block in it, the task's
  *  edit there and its branch moved to it, then yours on your branch — and the landing, with the daemon's own git in the
- *  checkout as the results loop hands it (`roomGit` is that git). */
+ *  checkout as the results loop hands it. */
 const replayed = async (task: readonly [string, string], yours: readonly [string, string]): Promise<{ readonly repo: string; readonly path: string; readonly block: string; readonly tip: string; readonly landed: Result<Landed, string> }> => {
   const { repo, w, block } = await notedCheckout({ '.briefy.json': '{"checks":[],"merge":"rebase"}\n' });
   await editNotes(w.path, ...task);
   await advanceBranch(w);
   await editNotes(repo, ...yours);
   const tip = git(w.path, ['rev-parse', 'HEAD']);
-  return { repo, path: w.path, block, tip, landed: await landWork({ repo: inRepo, checkout: roomGit }, repo, { branch: w.branch, worktree: w.path, kind: 'task', label: '#1' }, { message: 'Merge #1: the notes' }) };
+  return { repo, path: w.path, block, tip, landed: await landWork({ repo: inRepo, checkout: checkoutGit }, repo, { branch: w.branch, worktree: w.path, kind: 'task', label: '#1' }, { message: 'Merge #1: the notes' }) };
 };
 
 // Row 53: a task's checkout keeps Briefy's block in the repo's own AGENTS.md, which git is told to leave alone, and the
@@ -133,7 +135,7 @@ const refusing = (word: string): string => `#!/bin/sh\nif grep -qi '${word}' "$1
 const OWN_HOOK = readFileSync(new URL('../../.githooks/commit-msg', import.meta.url), 'utf8');
 const lastMessage = (repo: string): string => git(repo, ['log', '-1', '--format=%B']).trim();
 const rowOf = (r: Awaited<ReturnType<typeof readyTask>>, kind: Landable['kind']): Landable => ({ branch: board(r.store, r.id)?.branch ?? '', worktree: r.path, kind, label: '#7' });
-const gits = { repo: inRepo, checkout: roomGit };
+const gits = { repo: inRepo, checkout: checkoutGit };
 const recordingGit = (messages: string[]): typeof inRepo => (cwd, args) => {
   if (args[0] === 'hook') messages.push(readFileSync(args.at(-1) ?? '', 'utf8').trimEnd());
   return inRepo(cwd, args);

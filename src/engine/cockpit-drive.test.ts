@@ -103,7 +103,7 @@ describe('the cockpit, driven', () => {
         await escape(m);
         palette(m, 'Model worker');
         expect(m.app.state().ui.picking).toBe(true);
-        expect(m.app.state().ui.pickFor).toBe(2);
+        expect(m.app.state().ui.pickFor).toBe(1);
         expect(m.frame().join('\n')).toContain('small');
         m.term.feed('\r');
         await settle();

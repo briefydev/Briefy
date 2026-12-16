@@ -32,7 +32,7 @@ import { ACCEPTED_OVER, acceptedOverRed, CHECKS_HELD, OWNER_ACCEPTED, passedApar
 
 /** The original task keeps correction counts and the last refusal key across runners and routes.
  *  Direct unit callers may supply the same small in-memory shape; supervised work always loads durable state. */
-export type Refusals = { durable?: DurableRefusals; /** The words the last correction went back with. */ sent?: string | undefined; reportRetried?: boolean; retries: number; refused: string; /** A proven startup regression went back with its base proof once. */ startupRetried?: boolean; /** The builder's conflict went back to the tester once (`dispute.ts`). */ disputed?: boolean; /** A story summary went back once for a headline (`dispute.ts headlined`). */ rewritten?: boolean };
+export type Refusals = { durable?: DurableRefusals; /** The words the last correction went back with. */ sent?: string | undefined; reportRetried?: boolean; retries: number; refused: string; /** A proven startup regression went back with its base proof once. */ startupRetried?: boolean; /** Read from older rows; nothing sets it now. */ disputed?: boolean; /** The same. */ rewritten?: boolean };
 
 /** `p`: the task on a watch of its own again, where its packages were swapped for the checks (`tasks.ts watchedAgain`). */
 export type Next = { readonly outcome: Result<Report, string> } | { readonly retry: string; readonly p?: Progress };

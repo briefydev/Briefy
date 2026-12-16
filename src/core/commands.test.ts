@@ -60,9 +60,10 @@ describe('the registry is in group order', () => {
   // `/plan` left on 2026-12-13: Briefy plans nothing itself; the chat lists several pieces as linked tasks on one goal.
   // `/ledger` went from the menu on 2026-12-13, with the chat's ledger: the conversation is the chat CLI's own.
   // `/own-calls` left on 2026-12-13: Briefy's own calls always run in workers, code rules and the chat's turn.
-  it('is seventy-two, of which the menu lists fifty-four', () => {
-    expect(COMMANDS).toHaveLength(72);
-    expect(MENU_COMMANDS).toHaveLength(54);
+  // `/tests` left on 2026-12-16: a worker writes its own tests.
+  it('is seventy-one, of which the menu lists fifty-three', () => {
+    expect(COMMANDS).toHaveLength(71);
+    expect(MENU_COMMANDS).toHaveLength(53);
     // …plus `/exit` and `/clear`, which the client answers itself, for the twenty-five the audit kept.
     expect(COMMANDS.filter((c) => c.menu === false).map((c) => c.name)).toEqual(['/show', '/github', '/use', '/role', '/models', '/pin', '/room', '/remove', '/theme', '/marks', '/context', '/relay', '/chatgpt', '/codex-login', '/decisions', '/override', '/export', '/dismiss']);
     expect(MENU_COMMANDS.map((c) => c.name)).toContain('/drive');

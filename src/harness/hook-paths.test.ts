@@ -1,26 +1,17 @@
 // Which paths of a branch reach the hooks the developer's checkout runs — read on a real repo, against the branch's
 // fork point, because that is the change a merge would carry in.
 import { describe, expect, it } from 'vitest';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { commitAll, gitIn, tempRepo } from '../workers/fixture.js';
+import { commitAll, gitIn, tempRepo, writeTree } from '../workers/fixture.js';
 import { hookPathsIn } from './hook-paths.js';
 import { git } from './results.js';
-
-const write = (repo: string, files: Readonly<Record<string, string>>): void => {
-  for (const [path, text] of Object.entries(files)) {
-    mkdirSync(dirname(join(repo, path)), { recursive: true });
-    writeFileSync(join(repo, path), text);
-  }
-};
 
 /** A repo whose branch `work` changed `files` on top of `base`; the checkout is back on main. */
 const branched = async (base: Readonly<Record<string, string>>, files: Readonly<Record<string, string>>): Promise<string> => {
   const repo = await tempRepo();
-  write(repo, base);
+  await writeTree(repo, base);
   commitAll(repo, 'base');
   gitIn(repo, ['checkout', '-q', '-b', 'work']);
-  write(repo, files);
+  await writeTree(repo, files);
   commitAll(repo, 'work');
   gitIn(repo, ['checkout', '-q', 'main']);
   return repo;
@@ -42,7 +33,7 @@ describe('hookPathsIn', () => {
 
   it('names nothing for a change that leaves the hooks alone, and nothing your own branch moved since the fork', async () => {
     const repo = await branched({ 'package.json': pkg({ test: 'vitest' }) }, { 'package.json': pkg({ test: 'vitest run' }), 'src/a.ts': 'x' });
-    write(repo, { '.husky/pre-commit': 'mine' });
+    await writeTree(repo, { '.husky/pre-commit': 'mine' });
     commitAll(repo, 'the developer’s own hook');
     expect(await hookPathsIn(git, repo, 'work')).toEqual([]);
   });

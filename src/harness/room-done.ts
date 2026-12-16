@@ -56,12 +56,11 @@ export const TAKE = 'take it';
 const PUBLISH = 'open a PR';
 export const BACK = 'back to the agent';
 
+/** git in a room's checkout, by the daemon's own hand, its failure in words. */
 const git = async (cwd: string, args: readonly string[]): Promise<Result<string, string>> => {
   const r = await daemonGit(cwd, args);
   return r.ok ? ok(r.value) : err(r.error.message);
 };
-/** git in a room's checkout, by the daemon's own hand, its failure in words. */
-export { git as roomGit };
 
 /** A row on the board for work a room does or waits on, said to the bus as any task's is: its id. */
 export const fileRoomTask = (d: { readonly store: Pick<Store, 'addTask' | 'updateTask' | 'transaction'>; readonly bus: Pick<EventBus, 'forRepo'>; readonly repo: string }, brief: string): Result<string, string> => {
