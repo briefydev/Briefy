@@ -23,8 +23,9 @@
 // on the path of a task read `test ✗` and `typecheck ✗` whatever it did. A folder of its own, each package a
 // link and the caches its own, is what `harness/throwaway.ts` already made for a check's checkout; it is made here once.
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, statSync, type Dirent } from 'node:fs';
-import { lstat, mkdir, readdir, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { platform } from 'node:os';
 import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -249,11 +250,42 @@ export const markOf = (dir: string, name: string): number | null => {
 
 export const LOCKS: readonly string[] = ['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock', 'uv.lock', 'poetry.lock'];
 
-/** The lockfile a checkout holds, as text; '' where it holds none. Two installs from the same bytes are the same install. */
-const lockOf = (dir: string): string => {
-  const at = LOCKS.map((l) => join(dir, l)).find((p) => existsSync(p));
-  const text = at === undefined ? null : attempt(() => readFileSync(at, 'utf8'));
-  return text?.ok === true ? text.value : '';
+/** A checkout's lockfile: where it is, and its text. Two installs from the same bytes are the same install. */
+export type Lock = { readonly file: string; readonly text: string };
+/** The lockfile a checkout holds; null where it holds none. */
+const lockOf = (dir: string): Lock | null => {
+  const file = LOCKS.map((l) => join(dir, l)).find((p) => existsSync(p));
+  if (file === undefined) return null;
+  const text = attempt(() => readFileSync(file, 'utf8'));
+  return text.ok ? { file, text: text.value } : null;
+};
+
+/** What an install Briefy placed carries (`kept-install.ts`): the key of the lockfile it was made from, so it is known
+ *  without a guess — a clone keeps the time its install first finished, older than the lockfile of the checkout it is in. */
+export const MADE_FROM = '.briefy-lock';
+const KEY_CHARS = 16;
+/** A lockfile as the name its install is kept under: which manager's, and its bytes. */
+export const keyOf = (lock: Lock): string => createHash('sha256').update(`${basename(lock.file)}\n${lock.text}`).digest('hex').slice(0, KEY_CHARS);
+/** The key Briefy marked the install in `dir/name` with; '' where it placed none there. */
+export const madeFrom = async (dir: string, name: string): Promise<string> => {
+  const read = await tryCatch(() => readFile(join(dir, name, MADE_FROM), 'utf8'));
+  return read.ok ? read.value.trim() : '';
+};
+
+/** **Whether the install in `dir/name` is the one `lock` names**: Briefy's own placing for it, else one beside the same
+ *  lockfile text that finished after that lockfile was last written. Every manager writes its mark last, and npm trusts
+ *  its own (`node_modules/.package-lock.json`) only where nothing it describes is newer, so a lockfile newer than the mark
+ *  is one nobody has installed: main fast-forwarded to a lockfile naming `string-width`, nobody installed, and the same
+ *  text read as the same install — every recheck linked the packages from before it and did not load (2026-12-14, #25
+ *  and #35). An install no manager marks is taken as it is. */
+export const madeFor = async (dir: string, name: string, lock: Lock): Promise<boolean> => {
+  const from = await madeFrom(dir, name);
+  if (from !== '') return from === keyOf(lock);
+  const theirs = lockOf(dir);
+  if (theirs?.text !== lock.text) return false;
+  const mark = markOf(dir, name);
+  const written = await tryCatch(() => stat(theirs.file));
+  return mark === null || !written.ok || mark >= written.value.mtimeMs;
 };
 
 /** Git, as the caller runs it: the gate's runner, or the pool's queue (`worktree.ts gitIn`). */
@@ -263,8 +295,8 @@ const LISTED = 'worktree ';
 
 /** **Where the repo's packages are installed**: its own checkout, or a checkout of it that has them — a task's, whose
  *  worker installed them. Work that lands on GitHub leaves the owner's checkout with none, and every film of the
- *  owner's run of 2026-09-26 died "the app exited before it answered". `exact` is the install whose lockfile is this
- *  checkout's; `any` is any complete one, the owner's own first. */
+ *  owner's run of 2026-09-26 died "the app exited before it answered". `exact` is an install made from this checkout's
+ *  lockfile (`madeFor`); `any` is any complete one, the owner's own first. */
 export const installsFor = async (git: Git, repo: string, o: { readonly name: string; readonly dir: string }): Promise<{ readonly exact: string | null; readonly any: string | null }> => {
   const listed = await git(repo, ['worktree', 'list', '--porcelain']);
   const trees = listed.ok ? listed.value.split('\n').filter((l) => l.startsWith(LISTED)).map((l) => l.slice(LISTED.length)) : [];
@@ -275,7 +307,8 @@ export const installsFor = async (git: Git, repo: string, o: { readonly name: st
     return folder?.ok === true && folder.value.isDirectory();
   });
   const lock = lockOf(o.dir);
-  return { exact: dirs.find((d) => lock !== '' && lockOf(d) === lock) ?? null, any: dirs[0] ?? null };
+  const made = lock === null ? [] : await Promise.all(dirs.map((d) => madeFor(d, o.name, lock)));
+  return { exact: dirs.find((_, i) => made[i] === true) ?? null, any: dirs[0] ?? null };
 };
 
 const PACKAGES = 'node_modules';
