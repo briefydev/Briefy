@@ -1,7 +1,7 @@
 // The money floor and the rules that lift it, what counts as a secret read, and the site a call names.
 import { describe, expect, it } from 'vitest';
 import { BUDGET } from '../core/budgets.js';
-import { credentialName, goalCeiling, liftsIn, moneyFloor, openSite, paysAt, secretReadIn } from './floors.js';
+import { goalCeiling, liftsIn, moneyFloor, openSite, paysAt, secretReadIn } from './floors.js';
 import { hostsIn } from '../core/hosts.js';
 import { liftOf, type Lift } from '../memory/rules.js';
 import { readOwnWords } from '../memory/own-words.js';
@@ -91,10 +91,10 @@ describe('the money floor', () => {
 describe('a variable named for a credential', () => {
   it('is one in any case, and an ordinary name is not', () => {
     for (const name of ['TOKEN', 'GITHUB_TOKEN', 'STRIPE_KEY', 'KEY', 'apiKey', 'db_password', 'WEBHOOK_SECRET', 'DATABASE_URL', 'REDIS_URI', 'SESSION_ID', 'AUTH', 'GH_AUTH', 'jwt', 'SENTRY_DSN']) {
-      expect(credentialName(name)).toBe(true);
+      expect([name, secretReadIn({ input: { command: `printenv ${name}` }, what: 'Bash' }, () => false)]).toEqual([name, name]);
     }
     for (const name of ['OWNER', 'REPO', 'VERSION', 'i', 'page', 'PWD', 'HOME', 'AUTHOR', 'MONKEY', 'keyword', 'BASE_URL']) {
-      expect(credentialName(name)).toBe(false);
+      expect([name, secretReadIn({ input: { command: `printenv ${name}` }, what: 'Bash' }, () => false)]).toEqual([name, null]);
     }
   });
 });

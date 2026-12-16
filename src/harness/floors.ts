@@ -140,7 +140,7 @@ const CAMEL_KEY = /[a-z\d]Key$/u;
 
 /** Whether a shell variable of this name plausibly holds a credential: `TOKEN`, `STRIPE_KEY`, `apiKey`,
  *  `DATABASE_URL` do; `OWNER`, `VERSION`, `page`, `i` do not. */
-export const credentialName = (name: string): boolean => CREDENTIAL.test(name.toUpperCase()) || CAMEL_KEY.test(name);
+const credentialName = (name: string): boolean => CREDENTIAL.test(name.toUpperCase()) || CAMEL_KEY.test(name);
 
 /** What a call is about, as a floor has to read it: the fields it names its subject with, else the sentence the
  *  card would have drawn. The same reading the judge's table gets, so the two never disagree about one act. A message
