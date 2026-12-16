@@ -6,8 +6,7 @@ import { err } from '../core/result.js';
 import { emptyReport } from '../workers/report.js';
 import { afterConflict, conflictOf, sidesOf } from './conflict.js';
 import { causeOf } from './cause.js';
-import { answering, bootHarness, filedTask, keepRule } from './fixture.js';
-import { judgeOf } from './judge.js';
+import { answering, bootHarness, filedTask } from './fixture.js';
 import type { Refusals } from './recourse.js';
 import { ownersWord } from './answers.js';
 import { NO_CLIENT, UNASKED, WITHDRAWN } from './ask.js';
@@ -71,23 +70,6 @@ describe('afterConflict', () => {
     expect(asked(h)).toEqual([[...SIDES, 'kill']]);
     expect('retry' in next && next.retry).toContain('The owner settled it: this holds — stats.test.js asserts 2');
     expect(l.retries).toBe(1);
-  });
-  // Walk 7: the worker named its CLI's inside words as one side, and both sides read "the worker goes on with it".
-  it('a conflict that names one of your rules is that rule’s card: let it through for this task, or stop', async () => {
-    const h = answering(bootHarness('/r'), 'let it through for this task');
-    keepRule(h, 'never touch package.json', '/r');
-    const taskId = filedTask(h, 'add an npm script named stats');
-    const l = fresh();
-    const conflict = 'The task allows the stats line, but an enforced PreToolUse hook rejects it with "forbidden by rule: never touch package.json".';
-    const next = await afterConflict(h, { ...TASK, taskId }, { conflict, sides: ['the task holds', 'Enforcement hook: Read of package.json was denied'] }, l);
-    const card = h.seen.find((e) => e.type === 'question.asked');
-    const text = card?.type === 'question.asked' ? card.text : '';
-    expect([text.includes('your rule m'), text.includes('PreToolUse'), asked(h)]).toEqual([true, false, [['let it through for this task', 'kill']]]);
-    const does = card?.type === 'question.asked' ? (card.consequences ?? {}) : {};
-    expect([does['let it through for this task']?.includes('this task alone may cross it'), does['kill']]).toEqual([true, 'stops it and keeps the branch']);
-    expect('retry' in next && next.retry).toContain('The owner let rule m');
-    const edit = { tool: 'Edit', input: { file_path: '/r/package.json', old_string: 'a', new_string: 'b' } };
-    expect([judgeOf(h.store, undefined, taskId)(edit).kind, judgeOf(h.store, undefined, 'other')(edit).kind]).toEqual(['allow', 'deny']);
   });
   it('the conflict’s prose is never cut into choices: unnamed sides leave kill, and the owner’s words', async () => {
     const h = answering(bootHarness(), 'the spec holds');

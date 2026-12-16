@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import { z } from 'zod';
 import { createBus } from '../core/events.js';
 import { paths } from '../core/paths.js';
-import { goalInputs } from './goal-external-files.js';
+import { goalInputs, stageExternalGoalReferences } from './goal-external-files.js';
 
 vi.mock('node:os', { spy: true });
 
@@ -313,5 +313,27 @@ it('g268 system and store evidence never becomes an input, while bounded handove
     chmodSync(unreadable, 0o600);
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
+  }
+});
+
+it('excludes local two-dot filenames from goal inputs while retaining parent-relative external files', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'goal-local-dots-'));
+  try {
+    const repo = join(root, 'repo');
+    mkdirSync(repo);
+    const local = join(repo, '..board.png'), external = join(root, 'outside.png');
+    writeFileSync(local, 'repo image');
+    writeFileSync(external, 'external image');
+    const escaped = '../outside.png';
+    const words = `Compare ${local} with ${escaped}`;
+    const result = await stageExternalGoalReferences(words, { repo, home: root, goalFiles: join(root, 'saved') });
+    const [copy] = result.found.flatMap((reference) => reference.stored);
+    expect(readFileSync(copy ?? '', 'utf8')).toBe('external image');
+    expect(result).toMatchObject({
+      found: [{ text: escaped, start: words.indexOf(escaped), end: words.length, matches: [external] }],
+      missing: [],
+    });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });

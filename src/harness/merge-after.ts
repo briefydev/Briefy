@@ -50,10 +50,12 @@ import { inSeries } from '../core/series.js';
 import { mergeChecks, type CheckRun } from './check-lane.js';
 import { mergeScope, type MergeScope } from './merge-scope.js';
 import { existsIn, planned, QUEUE_DECIDES, timedOutOnly } from './verify-scope.js';
-import { hasHostCases } from './cases.js';
-import { isTestFile } from './hollow.js';
+import { isTestFile } from './test-files.js';
 
 type Git = (cwd: string, args: readonly string[]) => Promise<Result<string, string>>;
+
+/** A suite that names the host-only cases (`workers/jail-fixture.ts`): one selected for nothing costs one run. */
+const HOST_CASE = /\bon(?:Host|Socket)\b/u;
 
 /** Select from the task's committed change, never from unrelated suites or uncommitted checkout writes. */
 const hostFiles = async (git: Git, repo: string, o: { readonly branch: string; readonly base: string }): Promise<Result<{ readonly sha: string; readonly files: readonly string[] }, string>> => {
@@ -66,7 +68,7 @@ const hostFiles = async (git: Git, repo: string, o: { readonly branch: string; r
   for (const file of new Set(changed.value.split('\0').filter((f) => isTestFile(f) && /\.[cm]?[jt]sx?$/u.test(f)))) {
     const text = await git(repo, ['show', `${sha}:${file}`]);
     if (!text.ok) return text;
-    if (hasHostCases(text.value)) files.push(file);
+    if (HOST_CASE.test(text.value)) files.push(file);
   }
   return ok({ sha, files });
 };

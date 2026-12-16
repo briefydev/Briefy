@@ -175,7 +175,7 @@ describe('what a restart picks up again', () => {
   const review = (taskId: string, blocking: number, seq: number, round: { readonly fixTaskId?: string; readonly inSession?: true } = {}): Stamped => ({ type: 'task.reviewed', taskId, reviewTaskId: '', adapter: 'raw-openai', blockers: blocking, blocking, fixTaskId: round.fixTaskId ?? '', ...(round.inSession === undefined ? {} : { inSession: true }), findings: [], seq, at: seq });
 
   // …and work whose must-fix its review sends nowhere more, or sent back into its session: the take decides it again
-  // (`retryOver`, `proof-conflict.ts decidedAgain`). A fix the store does not hold is not a round that is over, and one
+  // (`retryOver`, `decided-again.ts decidedAgain`). A fix the store does not hold is not a round that is over, and one
   // you stopped is yours to settle, as a dropped one is; a fix that failed on its own ends the round.
   it('is the newest review of work still done, clear of blockers, past its round or back from its session, with no PR — nothing else', () => {
     const [clear, published, spent, merged, cleared, fixing, inSession, lostFix, stoppedFix] = [filed('done'), filed('done'), filed('done'), filed('merged'), filed('done'), filed('done'), filed('done'), filed('done'), filed('done')];
@@ -949,7 +949,7 @@ describe('the pull request the request asked for', () => {
   });
 
   // The fifth 17-job matrix, 2026-12-01: the review's own check contradicted the request, the worker said so, and the
-  // must-fix was set down (`proof-conflict.ts`); the leg changed nothing, so no review read it again and nothing was pushed.
+  // must-fix was set down (`decided-again.ts`); the leg changed nothing, so no review read it again and nothing was pushed.
   it('is published once a set-down must-fix leaves the reviewed commit clear, and not for a commit no review read', async () => {
     const { h, id, published, cwd } = await finished({ brief: ASKED, dial: 'auto-edits', blocking: 1 });
     expect(published).toEqual([]);

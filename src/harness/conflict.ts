@@ -14,9 +14,6 @@ import type { Report } from '../workers/report.js';
 import type { Progress, TaskRunnerOptions } from './legs.js';
 import { cardSaid, unanswered, type Next, type Refusals } from './recourse.js';
 import { UNASKED } from './ask.js';
-import { letThrough } from './judge.js';
-import { memoryRef } from '../memory/rules.js';
-import type { Store } from '../memory/store.js';
 
 /** How a conflict's ending begins: what `/failures` reads as its cause (`cause.ts`). The words a resume of one carries
  *  once it is settled are `retry-limits.ts settledCarry`'s. */
@@ -55,39 +52,12 @@ const retainSettlement = async (o: SettlementOptions, taskId: string, decision: 
   return kept.ok ? null : kept.error;
 };
 
-/** **A conflict that is one of your rules is your rule's card** (walk 7): a worker refused by "never touch package.json"
- *  named the refusal by its CLI's inside words ("an enforced PreToolUse hook") as one side of a contradiction, and both
- *  sides read "the worker goes on with it". The rule is the owner's: the card names it by its number and its words, and
- *  its two answers say what each does — let it through for this task, or keep it and stop. */
-const LET_THROUGH = 'let it through for this task';
 /** The worker sent on with `retry`, one more of its retries spent. */
 const retried = (o: Pick<TaskRunnerOptions, 'asker' | 'store' | 'bus'>, p: Pick<Progress, 'taskId' | 'request' | 'stopRevision'>, l: Refusals, retry: string): Next => {
   renewAttempts(o, p, l);
   grantRefusal(o, p, l, { retries: l.retries + 1, sent: retry });
   return { retry };
 };
-type RuleHit = { readonly id: number; readonly text: string };
-/** The rules as the judge that refused the call reads them (`judge.ts judgeOf`): the store's own view of its repo. */
-const ruleNamed = (store: Store, said: readonly string[]): RuleHit | null => {
-  const rules = store.byKind('rule');
-  if (!rules.ok) return null;
-  const words = said.join('\n').toLowerCase();
-  const hit = rules.value.find((m) => m.text.trim() !== '' && words.includes(m.text.trim().toLowerCase().replace(/[.!]$/u, '')));
-  return hit === undefined ? null : { id: hit.id, text: hit.text.trim() };
-};
-const ruleCard = async (o: Pick<TaskRunnerOptions, 'asker' | 'store' | 'bus'>, p: Pick<Progress, 'taskId' | 'line' | 'request' | 'stopRevision'>, at: { readonly rule: RuleHit; readonly l: Refusals; readonly ended: Next }): Promise<Next> => {
-  const { rule, l, ended } = at;
-  const ref = memoryRef(rule.id);
-  const text = `the worker stopped: your rule ${ref} — "${rule.text}" — refuses what the task asks.\nLet it through for this task, or keep the rule and stop it.`;
-  const does = { [LET_THROUGH]: `rule ${ref} stays kept; this task alone may cross it, and the worker goes on`, ...STOP };
-  const said = await cardSaid(o, p, { id: `conflict-${p.taskId}-${String(l.retries)}`, text, choices: [LET_THROUGH, ...Object.keys(STOP)], does });
-  if (said !== LET_THROUGH) return ended;
-  const granted = letThrough(o.store, rule.id, p.taskId);
-  if (!granted.ok) return { outcome: err(granted.error) };
-  const retry = `The owner let rule ${ref} ("${rule.text}") through for this task. Go on with the task as briefed, and report as before.`;
-  return retried(o, p, l, retry);
-};
-
 const sidesCard = async (o: Pick<TaskRunnerOptions, 'asker' | 'store' | 'bus'>, p: Pick<Progress, 'taskId' | 'line' | 'request' | 'stopRevision'>, { conflict, sides = [] }: Named, l: Refusals): Promise<Next> => {
   const ended: Next = { outcome: err(`${CONFLICT}: ${conflict}`) };
   const text = `the worker stopped: the task contradicts itself — ${conflict}\nSay which one holds and it goes on, or stop it.`;
@@ -109,7 +79,6 @@ export const afterConflict = async (o: Pick<TaskRunnerOptions, 'asker' | 'nobody
   keepRefusals(o, p, l, { status: 'failed', grant: '' });
   const ended: Next = { outcome: err(`${CONFLICT}: ${conflict}`) };
   if (o.nobodyAsked?.()) return l.retries >= KILL.verifyRetries || l.sent?.includes(CHOOSE) === true ? ended : retried(o, p, l, `You reported a conflict: ${conflict}\n${CHOOSE}`);
-  const rule = ruleNamed(o.store, [conflict, ...sides]);
-  return rule === null ? sidesCard(o, p, { conflict, sides }, l) : ruleCard(o, p, { rule, l, ended });
+  return sidesCard(o, p, { conflict, sides }, l);
 };
 

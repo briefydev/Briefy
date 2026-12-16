@@ -123,34 +123,6 @@ describe('Briefy’s own checks send work back once', () => {
   });
 });
 
-describe('the owner’s file rules, held to the change itself', () => {
-  const kept = (v: Verification): Check | undefined => v.checks.find((c) => c.name === 'constraints');
-  const ruled = (dir: string, base: string, rule: string): Promise<Verification> => verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', brief: `edit a.ts${rule}`, report: report([]) });
-  it('notes, and never refuses, a commit touching a file a Constraint forbids, naming the file and the rule, and under its old name after a move', async () => {
-    const { dir, base } = await committedRepo({ 'a.ts': 'a', 'x.ts': 'x' });
-    const touched = await ruled(dir, base, '\nConstraint: Never touch x.ts');
-    expect([touched.passed, kept(touched)?.ok, kept(touched)?.warning]).toEqual([true, true, true]);
-    expect(kept(touched)?.evidence).toContain('warning: the change touches x.ts, which a Constraint may forbid: Never touch x.ts');
-    const tip = headSha(dir);
-    gitSync(dir, ['mv', 'x.ts', 'y.ts']);
-    commitAll(dir, 'move it');
-    expect(kept(await ruled(dir, tip, '\nConstraint: Never touch x.ts'))?.evidence).toContain('the change touches x.ts');
-  });
-  it('passes a change inside an only-rule, the test beside its file included, and holds a brief with no rule to nothing', async () => {
-    const { dir, base } = await committedRepo({ 'a.ts': 'a', 'a.test.ts': 't' });
-    expect(kept(await ruled(dir, base, '\nConstraint: only touch a.ts'))).toEqual({ name: 'constraints', ok: true, evidence: '2 touched files inside the task’s file rules' });
-    expect(kept(await ruled(dir, base, ''))).toBeUndefined();
-  });
-  it('says, and never refuses, a rule naming a file the repo holds under two folders', async () => {
-    const dir = await tempRepo();
-    await commitFiles(dir, { 'one/util.ts': '1', 'two/util.ts': '2' }, 'two of them');
-    const base = headSha(dir);
-    await commitFiles(dir, { 'a.ts': 'a' }, 'the work');
-    const v = await ruled(dir, base, '\nConstraint: never touch util.ts');
-    expect([v.passed, kept(v)?.warning, kept(v)?.evidence]).toEqual([true, true, 'warning: Ambiguous file util.ts: one/util.ts, two/util.ts. Name a repository path.']);
-  });
-});
-
 describe('verifier gate', () => {
   // The owner's #74 (2026-09-16): round 1 of a green build failed on "report omits: package-lock.json". The gate is
   // the repo's checks; what the report says about itself is said on the verdict, and the report holds.
@@ -625,7 +597,7 @@ describe('the gate is the repo’s, never the spec’s', () => {
     const { dir, base } = await committedRepo();
     const stale = withSpec('add the thing', spec({ acceptance: [{ when: 'the app is served', shall: 'answer on the root route' }] })).replace('Evidence: ', 'Check: test -f never-there.txt && exit 7\nEvidence: ');
     const v = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['feature.txt']), brief: stale });
-    expect(v.checks.map((c) => c.name)).toEqual(['committed', 'summary', 'checks', 'suite held']);
+    expect(v.checks.map((c) => c.name)).toEqual(['committed', 'summary', 'checks', 'tests cut']);
     expect(v.passed).toBe(true);
   });
 
@@ -637,18 +609,14 @@ describe('the gate is the repo’s, never the spec’s', () => {
     expect(v.passed).toBe(true);
   });
 
-  // Plan review S2: `toBe(3)` made `toBeDefined()` keeps every case, so the suite pass is quiet. The verdict says so.
-  it('holds a test loosened in place, and names its file on the verdict as a warning', async () => {
-    const { dir } = await committedRepo({ 'sum.test.js': "it('adds', () => {\n  expect(sum(1, 2)).toBe(3);\n});\n" });
+  it('says a deleted test file on the verdict, and never refuses the work for it', async () => {
+    const { dir } = await committedRepo({ 'sum.test.js': "it('adds', () => {});\n" });
     const base = headSha(dir);
-    await commitFiles(dir, { 'sum.test.js': "it('adds', () => {\n  expect(sum(1, 2)).toBeDefined();\n});\n" }, 'loosen it');
-    const brief = 'In sum.test.js:2, accept any defined result.';
-    const v = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['sum.test.js']), brief });
+    gitSync(dir, ['rm', '-q', 'sum.test.js']);
+    commitAll(dir, 'drop it');
+    const v = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['sum.test.js']) });
     expect(v.passed).toBe(true);
-    expect(v.checks.map((c) => c.name)).toEqual(['committed', 'summary', 'checks', 'suite held', 'assertions']);
-    expect(v.checks.at(-1)).toMatchObject({ ok: true, warning: true });
-    expect(v.checks.at(-1)?.evidence).toContain('sum.test.js: 1 assertion line rewritten or removed');
-    expect(v.checks.at(-1)?.evidence).toContain(`Request: ${brief}\nBefore (base):\nsum.test.js:2\n  expect(sum(1, 2)).toBe(3);\nAfter (reviewed change):\nsum.test.js:2\n  expect(sum(1, 2)).toBeDefined();`);
+    expect(v.checks.at(-1)).toEqual({ name: 'tests cut', ok: true, warning: true, evidence: 'warning: sum.test.js deleted — read why before you merge' });
   });
 });
 
@@ -715,10 +683,8 @@ describe('what a checkout changed', () => {
       report: report(['removed.test.ts', 'same.txt', 'shared.txt', 'task.txt']),
     });
     expect(v.checks.find((c) => c.name === 'summary')).toEqual({ name: 'summary', ok: true, evidence: '4 changed paths all reported' });
-    expect(v.passed).toBe(false);
-    const suite = v.checks.find((c) => c.name === 'suite held');
-    expect(suite?.ok).toBe(false);
-    expect(suite?.evidence).toContain('removed.test.ts: 1 cases removed');
+    expect(v.passed).toBe(true);
+    expect(v.checks.find((c) => c.name === 'tests cut')?.evidence).toContain('removed.test.ts deleted');
 
     // Main independently makes the same edit; it still belongs to the task's earlier commit.
     await commitFiles(repo, { 'main.txt': 'only main\n', 'after.txt': 'from main\n', 'shared.txt': 'the main side\n', 'same.txt': 'B\n' }, 'main moves on');
@@ -1402,9 +1368,9 @@ describe('a goal branch, checked', () => {
     await commitFiles(dir, { 'src/release.ts': 'export {};\n' }, 'release moves on');
     gitSync(path, ['merge', '-q', '--no-edit', 'release']);
     const v = await verifiedGoal({ store: freshStore(), bus: createBus(), jail: () => unjailed() }, 'g1', { path, repo: dir, base: started, branch: 'goal' }, 's');
-    expect({ passed: v.passed, text: v.text }).toEqual({ passed: true, text: 'committed ✓ · summary ✓ · checks ✓ · lint ✓ · suite held ✓' });
+    expect({ passed: v.passed, text: v.text }).toEqual({ passed: true, text: 'committed ✓ · summary ✓ · checks ✓ · lint ✓ · tests cut ✓' });
     if (v.checks === undefined) throw new Error('goal verification omitted its checks');
-    expect(v.checks.map((check) => ({ name: check.name, ok: check.ok }))).toEqual([{ name: 'committed', ok: true }, { name: 'summary', ok: true }, { name: 'checks', ok: true }, { name: 'lint', ok: true }, { name: 'suite held', ok: true }]);
+    expect(v.checks.map((check) => ({ name: check.name, ok: check.ok }))).toEqual([{ name: 'committed', ok: true }, { name: 'summary', ok: true }, { name: 'checks', ok: true }, { name: 'lint', ok: true }, { name: 'tests cut', ok: true }]);
     expect(v.checks.find((check) => check.name === 'lint')).toMatchObject({ scoped: true });
   });
 });

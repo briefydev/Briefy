@@ -21,7 +21,6 @@ import { createPool, type Leased, type Pool, type PoolOptions } from './pool.js'
 import { createWarmth, type Warmth } from './warmth.js';
 import { adapterOf, capabilityNamed } from '../evals/kit.js';
 import type { AdapterId, SpawnOptions, WorkerEvent, WorkerAdapter } from './adapter.js';
-import { constraintGate } from '../harness/spec-paths.js';
 import { HEAD_REFUSAL } from './head-guard.js';
 import type { Worktree } from './worktree.js';
 import type { Profile } from '../harness/modes.js';
@@ -89,7 +88,7 @@ type PoolStand = { readonly pool: Pool; readonly spawned: Spawned[]; /** Every `
 
 /** What P15 adds to a stand: the daemon's warmth shared with other pools, how a spare is weighed, and a real
  *  process per worker running in its checkout, the way every adapter's client does. */
-type Daemonish = { readonly warmth?: Warmth; readonly weigh?: PoolOptions['weigh']; readonly process?: 'real'; readonly jail?: JailBackend; readonly size?: () => number; readonly parkAfterMs?: number; /** A graceful stop lets workers that can be let go run on (scale step 3). */ readonly keepRooms?: boolean; readonly ephemeral?: boolean; readonly fence?: PoolOptions['fence'] } & Pick<PoolOptions, 'onExecutorExit' | 'nativeOwner' | 'sessionAuthority' | 'constraints' | 'egress'>;
+type Daemonish = { readonly warmth?: Warmth; readonly weigh?: PoolOptions['weigh']; readonly process?: 'real'; readonly jail?: JailBackend; readonly size?: () => number; readonly parkAfterMs?: number; /** A graceful stop lets workers that can be let go run on (scale step 3). */ readonly keepRooms?: boolean; readonly ephemeral?: boolean; readonly fence?: PoolOptions['fence'] } & Pick<PoolOptions, 'onExecutorExit' | 'nativeOwner' | 'sessionAuthority' | 'egress'>;
 
 // **No stand outlives its test** (the owner, 2026-10-18: "it should auto clean its mess"). Only a worker's close
 // stopped its process, so a worker the pool never closed — a spare, a test cut short by a failure or its timeout —
@@ -112,10 +111,9 @@ afterEach(async () => {
   stands.clear();
 });
 
-const fenceOf = (o: Daemonish): Pick<PoolOptions, 'fence' | 'onExecutorExit' | 'nativeOwner' | 'sessionAuthority' | 'constraints' | 'egress'> => ({
+const fenceOf = (o: Daemonish): Pick<PoolOptions, 'fence' | 'onExecutorExit' | 'nativeOwner' | 'sessionAuthority' | 'egress'> => ({
   ...(o.egress === undefined ? {} : { egress: o.egress }),
   ...(o.fence === undefined ? {} : { fence: o.fence }),
-  ...(o.constraints === undefined ? {} : { constraints: o.constraints }),
   ...(o.onExecutorExit === undefined ? {} : { onExecutorExit: o.onExecutorExit }),
   ...(o.nativeOwner === undefined ? {} : { nativeOwner: o.nativeOwner }),
   ...(o.sessionAuthority === undefined ? {} : { sessionAuthority: o.sessionAuthority }),
@@ -412,19 +410,17 @@ describe('a warm slot', () => {
 // HEAD guard never read the raw API workers' `bash`. A spare booted before its task holds both once it is claimed, and
 // the worker a rotation hands the task holds them too.
 describe('what a task’s worker is held to before each call', () => {
-  it('sends the first write to a Constraint file back and refuses a move of HEAD, on the spare it claims and after a rotation', async () => {
+  it('refuses the guarded file of Briefy’s own check and refuses a move of HEAD, on the spare it claims and after a rotation', async () => {
     const repo = await fixtureRepo({ 'src/x.ts': 'x\n', 'src/y.ts': 'y\n' }, 'base');
-    const { pool, spawned } = await poolOn({ spareModel: () => null, on: repo, constraints: (brief, base) => constraintGate(brief, repo, base) });
+    const { pool, spawned } = await poolOn({ spareModel: () => null, on: repo });
     await pool.warm();
-    const got = await pool.acquire({ adapter: 'codex', taskId: '1', mode: 'implement', branch: 'feat/one', brief: 'Fix src/y.ts\nConstraint: Never touch src/x.ts' });
+    const got = await pool.acquire({ adapter: 'codex', taskId: '1', mode: 'implement', branch: 'feat/one', brief: 'Fix src/y.ts', guarded: 'src/x.ts' });
     if (!got.ok) throw new Error(got.error);
     const at = got.value.worktree.path;
-    for (const [turn, lease] of [got, await pool.rotate(got.value, null)].entries()) {
+    for (const lease of [got, await pool.rotate(got.value, null)]) {
       if (!lease.ok) throw new Error(lease.error);
       const forbid = spawned.find((s) => s.id === lease.value.worker.id)?.forbid ?? (() => 'no spawn');
-      // Said once a task, whichever worker met it: the one a rotation hands the task is not told again.
-      const said = forbid('Edit', { file_path: join(at, 'src/x.ts') });
-      expect(said?.startsWith('src/x.ts is disallowed by the task’s Constraint: Never touch src/x.ts') ?? false).toBe(turn === 0);
+      expect(forbid('Edit', { file_path: join(at, 'src/x.ts') })).toBe('src/x.ts is disallowed by the task’s Constraint: Never touch src/x.ts');
       expect(forbid('Edit', { file_path: join(at, 'src/y.ts') })).toBeNull();
       expect(forbid('bash', { command: 'git switch main' })).toBe(HEAD_REFUSAL);
     }
