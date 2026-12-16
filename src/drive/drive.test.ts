@@ -128,7 +128,7 @@ const rig = (o: RigOptions): Rig => {
     },
   };
   const deps: DriveDeps = {
-    open: (url) => openTab(link, url, { secrets: o.secrets ?? null }),
+    open: (url) => openTab(link, url, { secrets: o.secrets ?? null, log: (line) => { logged.push(line); } }),
     words: BROWSER_WORDS,
     flows: o.flows ?? createFlows(),
     replay: o.replay ?? null,
@@ -1627,6 +1627,7 @@ describe('driveGoal', () => {
     expect([outcome.done, flows.length]).toEqual([true, 1]);
     expect(r.runs[0]?.[0]).toEqual({ step: 'type', ref: 'e1', text: 'hunter2', origin: 'https://app.example' });
     expect(JSON.stringify([outcome, flows, r.prompts, r.judged, r.cards, r.logged])).not.toContain('hunter2');
+    expect(r.logged.join('\n')).toContain('browser: filled a secret');
   });
 
   it('runs the browser\'s own hands between the runner\'s batches: a file into the picker, said to the validator (2026-09-24)', async () => {
