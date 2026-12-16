@@ -480,6 +480,14 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   files back. Temp folders are free to write and delete in. This is a reading of the command's text: a script can do what its line does not say, and
   a program written on the line runs as a script does. Never from a phone. On Cursor and Copilot the card comes only
   for the calls their CLI asks about; what it allows by itself, Briefy shows and does not hold.
+- **The chat does not wait on its workers.** It hands work out and ends its answer. On full-auto, once all the work it
+  handed out has ended, it takes one turn by itself: it goes on with what you asked, or says how the work ended. Below
+  full-auto the news is shown, and the chat reads it with your next line. `Esc` in that turn stops it.
+- **A card holds only the call that raised it.** On an API key, a card you have not answered in 20 seconds leaves the rest
+  of the answer free to go on; what the call came to is told to the chat once you answer.
+- **A long conversation stays small.** On an API key, at 60% of the model's window and never past 150,000 tokens, the
+  chat stops sending its oldest tool results while it answers; one still that big at the end of an answer starts again
+  from its own summary and the newest turns.
 - **A task's one command outside the sandbox.** A tool that refuses to run inside any sandbox (SwiftPM, Bazel,
   `xcodebuild`) can be run by a task's worker with `briefy outside "<command>"`: one command, in the task's own folder,
   as you, with no sandbox, for up to 10 minutes. Below full-auto it is your card, even for a command that only reads.

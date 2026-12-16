@@ -7,6 +7,9 @@ import { mustBoot } from '../evals/scripted.js';
 import { NOTHING_SIGNED_IN } from '../providers/auth.js';
 import { tempRepo, until } from '../workers/fixture.js';
 import { listeningModel, onlyModel } from './model-fixture.js';
+import type { Provider, StreamEvent } from '../providers/types.js';
+import { EMPTY_USAGE } from '../providers/types.js';
+import { FOLLOWS } from './front-follow.js';
 import { withRetryOwner } from './retry-fixture.js';
 import { keepRefusals } from './retry-limits.js';
 
@@ -17,7 +20,20 @@ const sent: string[] = [];
 const MODEL_SAID = 'the model reported it';
 /** The one model this machine has: the front opens on it, so nothing here is the offline front's own local answer. */
 const MODEL = 'plan-b:model-b';
-vi.mock(import('../providers/index.js'), async (importOriginal) => ({ ...(await importOriginal()), candidates: () => onlyModel(MODEL, () => listeningModel(sent, () => MODEL_SAID)) }));
+/** …or, where a test says so, one whose tools Briefy runs: it hands a job out on its first round, and answers on the rest. */
+let handsOut = false;
+const delegating = (): Provider => ({
+  ...listeningModel(sent, () => MODEL_SAID), toolMode: 'dispatch', keepsHistory: false,
+  // eslint-disable-next-line @typescript-eslint/require-await
+  stream: async function* stream(req): AsyncGenerator<StreamEvent> {
+    const last = req.messages.at(-1);
+    sent.push(last?.role === 'user' ? last.content : (last?.role ?? ''));
+    if (sent.length === 1) yield { type: 'tool_call', call: { id: 'c1', name: 'delegate', input: { task: 'add split', mode: 'implement' } } };
+    else yield { type: 'delta', text: MODEL_SAID };
+    yield { type: 'done', usage: EMPTY_USAGE, finish: 'stop', providerTtftMs: 0 };
+  },
+});
+vi.mock(import('../providers/index.js'), async (importOriginal) => ({ ...(await importOriginal()), candidates: () => onlyModel(MODEL, () => (handsOut ? delegating() : listeningModel(sent, () => MODEL_SAID))) }));
 
 describe('the front on a model, woken by news', () => {
   // Front-door E3: news is never a model's turn — in the 24 h to 2026-10-27 13:00 129 news turns held the chat 22 min.
@@ -57,5 +73,30 @@ describe('the front on a model, woken by news', () => {
     expect(sent[0]).toContain('task #3 merged · /report 3 has the details');
     expect(sent[0]).toContain('task #4 failed — verifier: test failed');
     await b.stop();
+  });
+
+  it('takes one turn of its own once the work it handed out has ended, on full-auto alone', async () => {
+    handsOut = true;
+    for (const dial of ['full-auto', 'manual'] as const) {
+      const b = await mustBoot({ cwd: await tempRepo(), db: ':memory:', auth: NOTHING_SIGNED_IN, workers: 'none', preferred: MODEL });
+      await b.front.select(MODEL);
+      sent.length = 0;
+      const ran = await b.front.run('add split');
+      expect(ran.ok && ran.value.filed).toHaveLength(1);
+      if (dial === 'manual') await b.front.run('/mode manual');
+      const before = sent.length, id = (ran.ok ? ran.value.filed[0] : undefined) ?? '';
+      b.store.updateTask(id, { state: 'running' });
+      // Another task's news is not the end of this one.
+      b.bus.emit({ type: 'task.failed', taskId: '99', message: 'verifier: test failed' });
+      await b.front.idle();
+      expect(sent).toHaveLength(before);
+      b.store.updateTask(id, { state: 'failed', summary: 'verifier: test failed' });
+      b.bus.emit({ type: 'task.failed', taskId: id, message: 'verifier: test failed' });
+      if (dial === 'full-auto') await until(() => sent.length > before, WAIT_MS);
+      await b.front.idle();
+      expect(sent.slice(before).map((line) => line.includes(FOLLOWS) && line.includes(`task #${id} failed`))).toEqual(dial === 'full-auto' ? [true] : []);
+      await b.stop();
+    }
+    handsOut = false;
   });
 });

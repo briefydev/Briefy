@@ -35,8 +35,6 @@ export type Once = (prompt: string, maxOutputTokens: number, ms?: number) => Pro
 /** The same call with one picture in front of the words (T6, the eye's cloud look): what a crop of the screen is
  *  put to, on the same sealed session, and nothing else — a path with no place for a picture refuses it. */
 export type Zoom = (prompt: string, image: Image, maxOutputTokens: number, ms?: number) => Promise<Result<string, string>>;
-/** What a door that opens no side session says: Briefy's own calls run in workers, code rules and the chat's turn. */
-export const OWN_CALLS_ROUTED = "Briefy's own calls run in workers, code rules and the chat's turn";
 
 /** How long `^Z` can still take a decision back. The same wait a card had before anyone was answering for the
  *  owner (`WORKER.askTimeoutMs`): if the owner would have had that long to answer the question, they have that

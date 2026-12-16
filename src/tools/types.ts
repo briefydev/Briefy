@@ -8,7 +8,6 @@ import type { Plan } from '../core/goal.js';
 import type { Meter } from '../core/meter.js';
 import type { HeldHere } from '../harness/held-work.js';
 import type { Said } from '../harness/delegated.js';
-import type { Once, Zoom } from '../harness/answerer.js';
 import type { DriveRoute } from '../drive/worker.js';
 
 /** How a task is put on a worker: the id, the line, the mode, and where it forks from · against whom it is read
@@ -245,15 +244,6 @@ export type ToolContext = {
   /** **`^Z` itself** (the owner, 2026-11-30): the daemon's one undo, answered in its words — `ask` is the one confirm, asked
    *  of every undo in place of the key's own. Absent where no daemon table serves the front. */
   readonly undo?: (ask: UndoAsk) => Promise<Result<string, string>>;
-  /** One call on the supervisor's model outside the conversation, tool-less (`front.ts sealed`): what a tool
-   *  that plans puts a page's words to (T5's planner), and the only door such words may take (B7). */
-  readonly sealed: Once;
-  /** The same door with a picture (T6): the eye's one cloud look at a crop of the screen. */
-  readonly zoom: Zoom;
-  /** The same call on the cheapest model that can answer (the ladder's first rung): a verdict, not a plan. */
-  readonly cheap: Once;
-  /** A goal's own doors: the planner's turn, and the word that a goal has started. Absent: `sealed`. */
-  readonly goal?: { readonly plan: Once; readonly warm: () => void };
 };
 
 export type ToolDef<S extends z.ZodRawShape, O> = {

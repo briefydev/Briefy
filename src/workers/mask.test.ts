@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ChatMessage } from '../providers/types.js';
-import { MASKED, masked, maskedCount, shownTo } from './mask.js';
+import { fuller, MASKED, masked, maskedCount, shownLess, shownTo } from './mask.js';
 
 const tool = (i: number): ChatMessage => ({ role: 'tool', callId: String(i), name: 'run', output: `out ${String(i)}`, isError: false });
 const trail = (n: number): ChatMessage[] => [{ role: 'user', content: 'go' }, ...Array.from({ length: n }, (_, i) => [{ role: 'assistant' as const, content: '', toolCalls: [] }, tool(i)]).flat()];
@@ -31,6 +31,12 @@ describe('masked', () => {
     const h = trail(25);
     expect(shownTo({ clearsOutputs: true }, h, 10)).toEqual({ messages: h, clearOutputs: 10 });
     expect(shownTo({}, h, 10)).toEqual({ messages: masked(h, 10) });
+  });
+  it('lets go of the count a full chat asks for, and never takes one back', () => {
+    const h = trail(25);
+    expect(outputs(shownLess({}, h, 3).messages).filter((o) => o === MASKED)).toHaveLength(3);
+    expect(shownLess({ clearsOutputs: true }, h, 3)).toEqual({ messages: h, clearOutputs: 3 });
+    expect([fuller(h, 10, 0), fuller(h, 10, 20), fuller(trail(12), 10, 0)]).toEqual([10, 20, 0]);
   });
   it('shows every output whole and clears none in a bench arm with masking off', () => {
     const h = trail(25);

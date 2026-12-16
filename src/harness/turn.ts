@@ -3,7 +3,7 @@ import { toolText } from '../core/tool-text.js';
 import { picturesOpened } from '../providers/picture.js';
 import type { RequestIdentity } from '../memory/invocation-usage.js';
 import { z } from 'zod';
-import { FRONT, LATENCY } from '../core/budgets.js';
+import { FRONT, LATENCY, RAW } from '../core/budgets.js';
 import type { EventBus, Stamped, TurnKind } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { Fault } from '../core/fault.js';
@@ -14,6 +14,8 @@ import { CANCELLED, type Dispatcher } from './dispatch.js';
 import { receiptOf, receiptWatch, type Receipt } from './turn-checked.js';
 import { declaredChecks } from './checks.js';
 import { cut, unfinished } from './turn-ending.js';
+import { heldByCards, type HeldByCards } from './turn-cards.js';
+import { fuller, shownLess } from '../workers/mask.js';
 
 /** What a turn the person stopped (Esc, or the next line taking over) ends as. */
 export const STOPPED = 'stopped — you interrupted it';
@@ -44,6 +46,10 @@ export type TurnOptions = {
   readonly signal?: AbortSignal;
   /** The lines said to this turn while it runs, each handed over once: taken between rounds, where Briefy runs the tools. */
   readonly inbox?: () => readonly string[];
+  /** …and what landed on the work it handed out, as the model reads it. */
+  readonly landed?: () => readonly string[];
+  /** How many of the thread's oldest tool outputs it no longer sends: the thread's own count, raised here once it is full. */
+  readonly hidden?: { count: number };
   /** Told what a turn that ended early did, as the next turn is to be sent it (`keepCut`). */
   readonly cut?: (messages: readonly ChatMessage[]) => void;
   /** What the thread holds after this turn, where the path keeps one (`Provider.heldTokens`): `turn.done` carries it. */
@@ -104,7 +110,6 @@ const stillTrying = (ev: StreamEvent, trying: string | null): string | null => (
 const gaveUp = (error: string, trying: string | null, clock: AbortSignal, t: TurnOptions): string =>
   trying === null || !clock.aborted || t.signal?.aborted === true ? error : `${trying} — gave up after ${String(Math.round(clockMs(t) / MINUTE_MS))} min`;
 
-/** A piece of the answer, said as it comes — unless the answer is held and said once, settled (`settle`). */
 /** **A round's words after words an earlier round said start a paragraph of their own** (the first-time walk,
  *  2026-11-28: "…and I will file it.I cannot: …"): each round streams its pieces into the one reply, and the next round's
  *  first word ran straight on from the last. Only the reply is spaced; each round's text stays as its vendor said it. */
@@ -142,6 +147,7 @@ const requestsOf = (t: TurnOptions, said: number | undefined): number | null => 
 const plus = (a: number | null, b: number | null): number | null => (a === null || b === null ? null : a + b);
 const requestsField = (n: number | null): { readonly requests?: number } => (n === null ? {} : { requests: n });
 
+const lightened = (t: TurnOptions, messages: readonly ChatMessage[]): Pick<ChatRequest, 'messages' | 'clearOutputs'> => shownLess(t.provider, messages, t.hidden?.count ?? 0);
 const runRound = async (t: TurnOptions, messages: readonly ChatMessage[], round: Pick<ChatRequest, 'tools' | 'toolChoice'>, onFirstToken: () => void): Promise<Round> => {
   let text = '';
   const calls: ToolCall[] = [];
@@ -155,7 +161,7 @@ const runRound = async (t: TurnOptions, messages: readonly ChatMessage[], round:
   let trying: string | null = null;
   const clock = roundClock(t);
   const { signal } = clock;
-  for await (const ev of t.provider.stream({ ...t.request, ...round, messages }, signal)) {
+  for await (const ev of t.provider.stream({ ...t.request, ...round, ...lightened(t, messages) }, signal)) {
     clock.heard();
     if (ev.type === 'alive') continue;
     trying = stillTrying(ev, trying);
@@ -190,8 +196,8 @@ const runRound = async (t: TurnOptions, messages: readonly ChatMessage[], round:
 /** The round's error as the turn says it, with its maker's fault only while the words are still the maker's. */
 const roundError = (error: string | null, fault: Fault | undefined, say: (error: string) => string): Pick<Round, 'error' | 'fault'> => { const said = error === null ? null : say(error); return said === error ? { error, fault } : { error: said }; };
 
-const toolResults = async (t: TurnOptions, calls: readonly ToolCall[], before: readonly ChatMessage[]): Promise<ChatMessage[]> => {
-  const answers = await Promise.all(calls.map(async (call) => ({ call, r: await t.dispatcher.call(call.id, call.name, call.input, t.parentRequest) })));
+const toolResults = async (cards: HeldByCards, calls: readonly ToolCall[], before: readonly ChatMessage[]): Promise<ChatMessage[]> => {
+  const answers = await Promise.all(calls.map(async (call) => ({ call, r: await cards.call(call) })));
   const said = answers.map(({ call, r }): ChatMessage => ({ role: 'tool', callId: call.id, name: call.name, output: r.ok ? toolText(r.value) : r.error, isError: !r.ok }));
   return [...said, ...(await picturesOpened(answers.map(({ r }) => (r.ok ? r.value : null)), before))];
 };
@@ -262,7 +268,6 @@ const sizeOf = (h: { readonly held?: number; readonly window?: number }): Pick<T
 
 const policyOf = (t: TurnOptions, window: number | undefined): Pick<Extract<Stamped, { type: 'turn.done' }>, 'contextPolicy'> => t.kind === 'chat' ? { contextPolicy: { kind: 'checkpoint', limit: threadLimit(window) } } : {};
 
-/** What the turn had done when a round failed: its calls, any words its rounds said, and how long it ran. */
 /** `open`: the calls still running when the turn ended — said apart, never as run (`turn-ending.ts cut`). */
 const soFar = (ran: readonly string[], open: readonly string[], started: number, words: readonly string[]): SoFar => {
   const left = [...open];
@@ -329,14 +334,24 @@ const saidSince = (t: TurnOptions): readonly ChatMessage[] => (t.signal?.aborted
   t.bus.emit({ type: 'turn.steered', turnId: t.turnId, input: content });
   return { role: 'user', content };
 });
-/** The messages of the round after one that made no call, or null where the turn ends there. */
-const another = (t: TurnOptions, r: Round, messages: readonly ChatMessage[]): ChatMessage[] | null => {
+/** **What the model hears between two rounds**: what a card it left behind came to, what landed, and what was said. */
+const heardSince = (t: TurnOptions, cards: HeldByCards): readonly ChatMessage[] =>
+  t.provider.toolMode !== 'dispatch' ? [] : [...[...cards.since(), ...(t.landed?.() ?? [])].map((content) => ({ role: 'user' as const, content })), ...saidSince(t)];
+/** The messages of the round after one that made no call, or null where the turn ends there. A call still waiting on its
+ *  card is waited for here, where nothing else is left to do. */
+const another = async (t: TurnOptions, r: Round, messages: readonly ChatMessage[], cards: HeldByCards): Promise<ChatMessage[] | null> => {
   if (t.provider.toolMode !== 'dispatch') return null;
-  const lines = saidSince(t);
+  await cards.next();
+  const lines = [...cards.since().map((content) => ({ role: 'user' as const, content })), ...saidSince(t)];
   if (lines.length > 0) return [...messages, ...(r.text.trim() === '' ? [] : [{ role: 'assistant' as const, content: r.text, toolCalls: [] }]), ...lines];
   return r.text.trim() === '' && t.kind === 'chat' && !messages.slice(t.history.length).includes(NO_WORDS) ? [...messages, NO_WORDS] : null;
 };
 
+/** **A thread that is full lets go of its oldest tool outputs while its answer runs** (2026-12-16): its size was read only
+ *  once the answer ended, so a long one only ever grew. */
+const lighten = (t: TurnOptions, r: Reading | null, messages: readonly ChatMessage[]): void => {
+  if (t.hidden !== undefined && r !== null && r.context >= threadLimit(r.window ?? undefined)) t.hidden.count = fuller(messages, RAW.keepOutputs, t.hidden.count);
+};
 /** Why the turn ends at this round, or null. A key's stream that is stopped just ends, with no error and no finish of its
  *  own: half an answer was then kept as a whole one. */
 const brokeOff = (t: TurnOptions, r: Round): string | null => r.error ?? (t.signal?.aborted === true && r.calls.length === 0 && (r.finish === 'unknown' || r.text.trim() === '') ? STOPPED : null);
@@ -355,6 +370,7 @@ const turnOf = async (t: TurnOptions, ran: readonly string[], open: () => readon
   let reading: Reading | null = null;
   let replay: Round['replay'];
   let taken: readonly ChatMessage[] = t.history;
+  const cards = heldByCards(t);
   for (;;) {
     roundOpens(t);
     const r = await runRound(t, messages, { tools: t.request.tools, toolChoice: 'auto' }, onFirstToken);
@@ -366,14 +382,15 @@ const turnOf = async (t: TurnOptions, ran: readonly string[], open: () => readon
     if (broke !== null) return failed(t, { error: broke, fault: r.fault }, soFar(ran, open(), started, [r.text, ...messages.slice(asked).map((m) => (m.role === 'assistant' ? m.content : ''))]), { messages, taken, asked, text: r.text });
     taken = messages;
     if (endsOn(t, r)) {
-      const next = another(t, r, messages);
+      const next = await another(t, r, messages, cards);
       if (next !== null) { messages = next; continue; }
       ({ text, replay } = r);
       break;
     }
     // The round's answer as its vendor returned it, where the path keeps one: its sealed reasoning goes back with the
     // calls, for the rounds of this turn (task row 52).
-    messages = [...messages, { role: 'assistant', content: r.text, toolCalls: r.calls, ...(r.replay === undefined ? {} : { replay: r.replay }) }, ...(await toolResults(t, r.calls, messages)), ...(t.provider.toolMode === 'dispatch' ? saidSince(t) : [])];
+    messages = [...messages, { role: 'assistant', content: r.text, toolCalls: r.calls, ...(r.replay === undefined ? {} : { replay: r.replay }) }, ...(await toolResults(cards, r.calls, messages)), ...heardSince(t, cards)];
+    lighten(t, r.reading, messages);
   }
   ({ text, messages } = closing(t, text, { messages, asked, ran, replay }));
   const totalMs = performance.now() - started;

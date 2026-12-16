@@ -16,7 +16,10 @@ export const FRONT = {
   // `threadMost`. A fixed 120k had a chat with room for 1M start again, and forget, at an eighth of it (2026-12-15).
   threadTokens: 120_000,
   threadShare: 0.6,
-  threadMost: 250_000, // under the size where a vendor's long-context price starts
+  // A 76-minute answer reached 660k tokens, each round paying for all of them (2026-12-16): at this size a running
+  // answer lets go of its oldest tool outputs, and a thread still over it at its end starts again.
+  threadMost: 150_000,
+  cardHoldMs: 20_000, // a card unanswered this long holds only the call that raised it, and the answer goes on
   picturesMost: 20, // pictures in one thread: past it a vendor refuses any whose side is over 2,000 pixels, the earlier ones too
   picturesLine: 4, // pictures one typed line carries
   threadPictures: 7_000_000, // characters of pictures a thread keeps: one more line of four stays under an API's 32 MB a request
