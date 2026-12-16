@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ms, renderTable } from './report.js';
+import { renderTable } from './report.js';
 
 describe('report', () => {
   it('pads columns to the widest cell and right-aligns numbers', () => {
@@ -14,9 +14,5 @@ describe('report', () => {
       ],
     );
     expect(out.split('\n')).toEqual(['name     n', '------  --', 'a        1', 'longer  10']);
-  });
-  it('renders NaN as a dash', () => {
-    expect(ms(Number.NaN)).toBe('—');
-    expect(ms(12.6)).toBe('13');
   });
 });

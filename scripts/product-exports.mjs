@@ -44,25 +44,39 @@ const TEST_ONLY = {
   'src/engine/loop-fixture.ts': 'the same, one layer down: a loop a test can step by hand',
   'src/engine/room-drive-fixture.ts': 'an agent\'s room opened in that loop, so the card tray\'s and the terminal size\'s tests open the same one; the product opens rooms from the daemon\'s events',
   'src/evals/kit.ts': 'what every eval needs to stand one up; the runners and the tests are all of its callers',
-  'src/evals/e91/retention-journey.ts': 'scripts seeded task visits, transient tab closure and held transcript races through Session/effects for the E91 host capture and regression tests; the product receives user actions and never scripts this measurement journey',
-  'src/evals/e91/retention.ts': 'records runtime heap artifacts and scalar session ownership for E91 soak measurements, the opt-in host capture and recorder regressions; shipped clients never run this eval-only ownership census',
-  'src/evals/e91/retention-pair.ts': 'validates approved paired heap artifacts and orders cleanup before board measurements for the E91 host capture and its regressions; shipped clients never compare eval captures',
-  'src/evals/e91/retention-heap.ts': 'reads retained sizes and retaining paths of client owners from a finished E91 capture\'s manifest-verified heaps, for the host capture and its regression; shipped clients never read their own heap snapshots',
-  'src/evals/e144/drive.ts': 'E144 retired 2026-10-22; its driver is the fixture of its survivor, src/engine/card-close.test.ts',
+  'src/evals/app-fixture.ts': 'serves the fixture web pages the browser tests drive; the product opens the person\'s own pages',
+  'src/evals/list-app.ts': 'the fixture page those tests open; the product never serves one',
+  'src/evals/browser-fixture.ts': 'launches Chrome with the built extension for page-world and hand-acts tests; the product uses the person\'s browser or its own',
+  'src/evals/browser-stand.ts': 'pairs that Chrome with a scripted daemon for the same tests; the product pairs through its real daemon',
+  'src/evals/own-stand.ts': 'stands Briefy\'s own Chrome up for hand-acts tests; the product starts it from a live goal',
+  'src/evals/mined.ts': 'reads one recorded row for the learned-rule tests; the product learns from its own store',
+  'src/evals/shared/browser-hands/cases.ts': 'the retired E150 cases that hand-acts.test.ts runs; the product acts on live pages',
+  'src/evals/shared/browser-hands/pages.ts': 'the pages those cases open; the product never serves them',
+  'src/evals/shared/page-read/cases.ts': 'the retired E97 cases that page-world.test.ts runs; the product reads live pages',
+  'src/evals/shared/page-read/pages.ts': 'the pages those cases open; the product never serves them',
+  'src/evals/shared/capture-oracle.ts': 'compares a recorded room screen step by step for room-terminal.test.ts; the product draws live rooms',
+  'src/evals/shared/chat-cases.ts': 'the lines that name what each chat feature must answer, read by prefix-segments and E165 tests; the product is told the features, never the cases',
+  'src/evals/shared/cockpit-stand.ts': 'mounts the cockpit for the anchor and chat-scroll tests; the product mounts it on a real terminal',
+  'src/evals/shared/hook-contracts.ts': 'asks the installed CLI which hooks it trusts, for codex-hooks.test.ts; the product reads that answer as it starts a worker',
+  'src/evals/shared/room-contracts.ts': 'asks each installed CLI for its version, help and config, for room-adapters.test.ts; the product opens rooms and never grades them',
+  'src/harness/gate-fixture.ts': 'the permission gate on a scripted machine, for the gate\'s tests; the product builds its gate at boot',
+  'src/workers/captures.ts': 'reads the recorded room screens for room-terminal.test.ts; the product never replays one',
+  'src/workers/room-fixture.ts': 'a stand-in CLI behind the real room flags, for the rooms\' tests; the product opens your own CLIs',
+  'src/evals/shared/card-close.ts': 'E144 retired 2026-10-22; its driver is the fixture of its survivor, src/engine/card-close.test.ts',
   'src/evals/frame-fixture.ts': 'the frame a screens test or an eval draws against, in one place so they agree',
-  'src/evals/board-fixture.ts': 'synthetic board rows for drive tests and scale evals, with observers that count task reads and worker scans in tests; the product receives real rows from the daemon',
+  'src/evals/board-fixture.ts': 'synthetic board rows for drive tests, with observers that count task reads and worker scans in tests; the product receives real rows from the daemon',
   'src/evals/board-frame-fixture.ts': 'synthetic inspector states for board golden frames and visual inspection; the product builds board views from live daemon facts, never these staged states',
   'src/evals/tabs-fixture.ts': 'the strip and the key the ctrl+q tests press on it, in one place so the toggle\'s and the cards\' tests agree; the product builds its tabs from what you open',
   'src/evals/png-fixture.ts': 'a PNG written by hand for the tests that decode, size or draw one (T18 row 9); the product reads PNGs, it never writes one',
-  'src/evals/e44/compare.ts': 'the E44 golden comparison its survivor tests (screens.test.ts) call; the product draws live screens and never compares them to a reference',
-  'src/evals/e44/capture.ts': 'E44 golden comparison and F-e76 layout tests paint and compare captured grids; the product composes live screens, never reference captures',
-  'src/evals/e44/remap.ts': 'maps reference capture colours for E44 golden tests; the product draws its own theme, never remaps the reference CLI',
-  'src/evals/e44/states.ts': 'recorded view models for E44 golden and F-e76 calibration tests; the product builds views from its live state',
-  'src/evals/e63/snapshot.ts': 'retained F-e63 recorded-paint and palette judges for snapshot/paint tests and the manual capture script; the product never scores or records its own paint',
-  'src/evals/e76/containers.ts': 'retained F-e76 container scanner for layout calibration tests; the product lays out containers, never discovers them in a painted reference grid',
-  'src/evals/e76/prose.ts': 'retained F-e76 transcript and source scanners for layout/prose tests; the product paints prose, it never judges its own output',
-  'src/evals/e76/rules.ts': 'retained F-e76 calibration rules over painted grids for layout tests; the product draws grids, it never scans them for violations',
-  'src/evals/e79/fixture.ts': 'the recorded F-e79 repository seeded by brief tests after runner retirement; the product reads the owner\'s repository, it never creates this fixture',
+  'src/evals/shared/screens/compare.ts': 'the E44 golden comparison its survivor tests (screens.test.ts) call; the product draws live screens and never compares them to a reference',
+  'src/evals/shared/screens/capture.ts': 'E44 golden comparison and F-e76 layout tests paint and compare captured grids; the product composes live screens, never reference captures',
+  'src/evals/shared/screens/remap.ts': 'maps reference capture colours for E44 golden tests; the product draws its own theme, never remaps the reference CLI',
+  'src/evals/shared/screens/states.ts': 'recorded view models for E44 golden and F-e76 calibration tests; the product builds views from its live state',
+  'src/evals/shared/paint/snapshot.ts': 'retained F-e63 recorded-paint and palette judges for snapshot/paint tests and the manual capture script; the product never scores or records its own paint',
+  'src/evals/shared/layout/containers.ts': 'retained F-e76 container scanner for layout calibration tests; the product lays out containers, never discovers them in a painted reference grid',
+  'src/evals/shared/layout/prose.ts': 'retained F-e76 transcript and source scanners for layout/prose tests; the product paints prose, it never judges its own output',
+  'src/evals/shared/layout/rules.ts': 'retained F-e76 calibration rules over painted grids for layout tests; the product draws grids, it never scans them for violations',
+  'src/evals/shared/prefix-files.ts': 'the recorded F-e79 repository seeded by brief tests after runner retirement; the product reads the owner\'s repository, it never creates this fixture',
   'src/core/budgets-fixture.ts': 'the budgets with one clock shortened, for the tests that drive a clock to its end (2026-10-14); the product runs on its real clocks',
   'src/core/lifecycle-fixture.ts': 'reads production TypeScript writes and their executable preconditions for lifecycle exactness tests; runtime stores enforce transitions directly and never inspect their own source',
   'src/core/voice-fixture.ts': 'F-e78 deterministic verdict over real front replies for voice/front tests; the product uses the voice contract, never grades its own answers',
@@ -107,7 +121,7 @@ const TEST_ONLY = {
  *  **read the reason before deleting a line**. The historical list may only shrink. A finding that disappears
  *  fails this gate until its line goes too.
  *
- *  One of the reasons is a finding about *this gate*, not about the code (§25.76): `src/evals/e44/states.test.ts`
+ *  One of the reasons is a finding about *this gate*, not about the code (§25.76): `src/evals/shared/screens/states.test.ts`
  *  is not a unit test but the cockpit's golden comparison against `reference/*.ans`, so what it consumes is
  *  load-bearing. The other, that a caller in `scripts/` was invisible, is gone: `knip.json` reads `scripts/` now. */
 const KNOWN = [
@@ -129,6 +143,17 @@ const KNOWN = [
   'src/harness/never.ts#compileNever',
   // `harness/modes.ts` belongs to the 1.45 lane this hour (a bare GET that carries a secret).
   'src/harness/modes.ts#policy',
+  // Each of these had an eval as its one caller beside tests, until the evals were cut to seventeen (2026-12-16). Live
+  // tests still drive the product through them: the terminal interpreter, the voice's filler and path words, the trace
+  // reader, the plan document read back, the relay's answer and its shape, and the endpoints a test puts in place.
+  'src/core/vt.ts#interpret',
+  'src/core/voice.ts#fillerIn',
+  'src/core/voice.ts#PATH',
+  'src/engine/trace.ts#parseTrace',
+  'src/harness/plan-doc.ts#planFrom',
+  'src/harness/relay-dial.ts#answerOf',
+  'src/core/relay.ts#relayAnswerSchema',
+  'src/providers/auth.ts#setEndpoints',
 ];
 const knip = () => {
   const bin = join(root, 'node_modules', '.bin', 'knip');

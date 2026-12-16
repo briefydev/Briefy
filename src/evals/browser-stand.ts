@@ -13,27 +13,17 @@ import { join, resolve } from 'node:path';
 import { serve, type Route } from '../harness/serve.js';
 import { extensionId, registerHost } from '../clients/browser-host.js';
 import { openTab, type Driven } from '../browser/execute.js';
-import { goalsOn, type GoalDeps, type Goals } from '../browser/goals.js';
 import { startBackends, type Backend } from '../browser/backend.js';
-import type { Asked } from '../browser/protocol.js';
-import type { LookStore } from '../memory/store-looks.js';
-import type { Image } from '../providers/types.js';
 import { waitingNow } from '../browser/read.js';
 import { browserLink, startBrowserLink, type BrowserDeps, type BrowserLink } from '../clients/browser.js';
 import { ok, type Result } from '../core/result.js';
-import { createFlows, type Flows } from '../drive/flows.js';
-import type { Sites, Workflows } from '../drive/keep.js';
-import type { Profile } from '../harness/modes.js';
-import type { PermissionRequest } from '../workers/adapter.js';
 import { DEFAULT_CONFIG, type Config } from '../core/config.js';
 import { createBus, type EventBus, type Stamped } from '../core/events.js';
 import { sleep } from '../core/time.js';
 import { initial, reduce, type Screen } from '../ui/state.js';
-import { evaluate, launchChrome, openPage, type Chrome, type Page } from './browser-fixture.js';
-import { caseGroup, PASS, write, type Checks } from './kit.js';
+import { launchChrome, type Chrome, type Page } from './browser-fixture.js';
+import { caseGroup, write, type Checks } from './kit.js';
 import type { Group } from './runner.js';
-
-const SETTLE_MS = 3000;
 const POLL_MS = 50;
 /** How long the stand waits for the extension to pair itself before an eval's cases run: scaffolding, not the
  *  gate — E96 measures the five seconds itself. The host is this program on bun here, 1.7 s cold on a
@@ -49,7 +39,7 @@ export type StandOptions = Pick<BrowserDeps, 'front'> & { readonly args?: readon
 
 /** The extension built, the stand up, and a Chrome up with the extension and the stand's host registered in its
  *  profile — the extension pairs itself from there (T33), and `pairedWithin` says how long it took. */
-export const browserUp = async (evalId: string, o: StandOptions = {}): Promise<{ readonly chrome: Chrome; readonly s: Stand }> => {
+const browserUp = async (evalId: string, o: StandOptions = {}): Promise<{ readonly chrome: Chrome; readonly s: Stand }> => {
   execFileSync(process.execPath, ['scripts/extension.mjs'], { stdio: 'ignore' });
   const s = await standUp(evalId, o);
   const chrome = await launchChrome(EXTENSION, write, { isolatedHost: true, prepare: (profile) => s.register(join(profile, HOSTS_DIR)), ...(o.args === undefined ? {} : { args: o.args }) });
@@ -65,7 +55,7 @@ export const browserUp = async (evalId: string, o: StandOptions = {}): Promise<{
 /** What a case's calls go out on: the link to the extension, or the daemon's own Chrome (E104) — a `Backend`
  *  either way, which is the point of T11. */
 export type Eyes = { readonly link: () => Backend };
-export type Stand = { readonly link: () => BrowserLink; readonly restart: () => Promise<void>; readonly cfg: () => Config; readonly seen: Stamped[]; readonly screen: () => Screen; readonly logged: string[]; readonly bus: EventBus; /** The stand's home: its socket and its host script. */ readonly home: string; /** The host registered in a folder — the throwaway profile's, before its Chrome opens; and again where a case removed it. */ readonly register: (dir: string) => Promise<void>; /** The folders the host was registered in, for a case that takes it away. */ readonly registered: string[]; /** The stand down: the socket closed, the home gone. After the link and the Chrome. */ readonly close: () => Promise<void> };
+type Stand = { readonly link: () => BrowserLink; readonly restart: () => Promise<void>; readonly cfg: () => Config; readonly seen: Stamped[]; readonly screen: () => Screen; readonly logged: string[]; readonly bus: EventBus; /** The stand's home: its socket and its host script. */ readonly home: string; /** The host registered in a folder — the throwaway profile's, before its Chrome opens; and again where a case removed it. */ readonly register: (dir: string) => Promise<void>; /** The folders the host was registered in, for a case that takes it away. */ readonly registered: string[]; /** The stand down: the socket closed, the home gone. After the link and the Chrome. */ readonly close: () => Promise<void> };
 
 /** The stand's socket: the daemon's own wire (`harness/serve.ts`) answering the one call the host makes. */
 const keyDoor = (home: string, link: () => BrowserLink): Promise<Server> =>
@@ -76,7 +66,7 @@ const keyDoor = (home: string, link: () => BrowserLink): Promise<Server> =>
     server.listen(join(home, 'briefy.sock'), () => { resolve(server); });
   });
 
-export const standUp = async (evalId: string, o: StandOptions = {}): Promise<Stand> => {
+const standUp = async (evalId: string, o: StandOptions = {}): Promise<Stand> => {
   let cfg = DEFAULT_CONFIG;
   const bus = createBus();
   const seen: Stamped[] = [];
@@ -116,34 +106,9 @@ export const untilMs = async (read: () => boolean | Promise<boolean>, ms: number
   return null;
 };
 
-const readStatus = async (chrome: Chrome, page: Page): Promise<string> => {
-  const v = await evaluate(chrome, page, "document.querySelector('#status').textContent");
-  return typeof v === 'string' ? v : '';
-};
-export const options = async (chrome: Chrome): Promise<Page> => {
-  const page = await openPage(chrome, `chrome-extension://${chrome.extensionId}/options.html`);
-  // Its script has run once the status says a word.
-  const start = Date.now();
-  while (Date.now() - start < SETTLE_MS && (await readStatus(chrome, page)) === '') await sleep(POLL_MS);
-  return page;
-};
-/** The page's status once it says what is wanted, or whatever it last said after `SETTLE_MS`. */
-export const statusOf = async (chrome: Chrome, page: Page, want: (s: string) => boolean): Promise<string> => {
-  let last = '';
-  const start = Date.now();
-  while (Date.now() - start < SETTLE_MS) {
-    last = await readStatus(chrome, page);
-    if (want(last)) return last;
-    await sleep(POLL_MS);
-  }
-  return last;
-};
-/** What the extension itself keeps, read in a page of its own. */
-export const kept = async (chrome: Chrome, page: Page, field: string): Promise<unknown> => evaluate(chrome, page, `chrome.storage.local.get(null).then((g) => ${field})`);
-
 /** Paired the way it pairs on a person's machine: nothing done — the extension asked the host and is on the socket
  *  within the wait, or an error saying how far it got. */
-export const pairedWithin = async (s: Stand, ms: number = CONNECT_WITHIN_MS): Promise<number> => {
+const pairedWithin = async (s: Stand, ms: number = CONNECT_WITHIN_MS): Promise<number> => {
   const took = await untilMs(() => s.link().status().state === 'connected', ms);
   if (took === null) throw new Error(`not connected within ${String(ms)} ms: the link says "${s.link().status().state}"; the stand logged: ${s.logged.join(' | ') || 'nothing'}`);
   return took;
@@ -164,60 +129,6 @@ const attachTarget = async (chrome: Chrome, type: 'page' | 'service_worker' | 'i
 };
 /** The tab the extension itself opened — the reader tab (T4) — found by where it is. */
 export const attachTab = (chrome: Chrome, urlPrefix: string): Promise<Page | null> => attachTarget(chrome, 'page', urlPrefix);
-/** A frame in a process of its own — a cross-site iframe (T38, E121) — is a target of its own, found by where it is. */
-export const attachFrame = (chrome: Chrome, urlPrefix: string): Promise<Page | null> => attachTarget(chrome, 'iframe', urlPrefix);
-/** What a fixture page says it did (its `#out`), read off the tab itself — so a check is about what the page
- *  did and not about the press (E107, E114). */
-export const outOf = async (chrome: Chrome, f: { readonly origin: string }, path: string): Promise<string> => {
-  const page = await attachTab(chrome, `${f.origin}${path}`);
-  const got = page === null ? null : await evaluate(chrome, page, 'document.querySelector("#out").textContent');
-  return typeof got === 'string' ? got : '';
-};
-/** The extension's service worker, to ask it what it registered (T10). */
-export const attachWorker = (chrome: Chrome): Promise<Page | null> => attachTarget(chrome, 'service_worker', `chrome-extension://${chrome.extensionId}/`);
-/** An expression evaluated in the extension's worker (E146, E147): its answer, or null with no worker. */
-export const inWorker = async (chrome: Chrome, expression: string): Promise<unknown> => {
-  const worker = await attachWorker(chrome);
-  return worker === null ? null : evaluate(chrome, worker, expression);
-};
-
-/** A planner by script: the prompt in, the plan out — with the refs read off the tree the prompt carries. */
-export type Script = (prompt: string) => unknown;
-export type Rig = { readonly goals: Goals; readonly calls: Asked[]; readonly planned: string[]; readonly cards: PermissionRequest[]; readonly logged: string[]; /** Every picture the eye put to a model (T6): what a gate counts and measures. */ readonly looked: Image[] };
-export type RigOptions = { readonly plan: Script; /** Who the goals are for (T42): a tab and a lane of its own; nameless without. */ readonly caller?: string; /** The planner's `ask` answered by script (T43): the person's words, '' for nobody. */ readonly question?: (what: string) => string; /** The store's logins (T43): what a `secret` step is filled with, and whether the planner is told one is kept. */ readonly secrets?: GoalDeps['secrets']; readonly login?: GoalDeps['login']; readonly verdict?: Result<string, string>; /** The validator by script, off the evidence it is shown; `verdict` is one word for every case. */ readonly judge?: (prompt: string) => Result<string, string>; readonly profile?: Profile; readonly card?: (req: PermissionRequest) => boolean; readonly flows?: Flows; readonly sites?: Sites | null; readonly workflows?: Workflows | null; /** The eye by script (T6): the name it answers for a crop, as slowly as the case wants. No cloud eye at all unless one is given. */ readonly look?: (prompt: string) => string | Promise<string>; /** What the eye already knows, shared between two rigs to gate "once". */ readonly looks?: LookStore | null; };
-
-/** The goals on the stand's link with a scripted planner and validator (E98, E100, E102; R7): every call, prompt,
- *  card and log line kept. A fresh flow cache unless one is handed in; no site modules and no workflows unless
- *  they are. */
-export const goalRig = (s: Eyes, o: RigOptions): Rig => {
-  const calls: Asked[] = [];
-  const planned: string[] = [];
-  const cards: PermissionRequest[] = [];
-  const logged: string[] = [];
-  const looked: Image[] = [];
-  const goals = goalsOn({
-    // The backend's word on where it ran travels through (T44): a goal's line on the door says so.
-    link: () => ({ ask: (c, opt) => { calls.push(c); return s.link().ask(c, opt); }, onFact: (l) => s.link().onFact(l), where: () => s.link().where?.() ?? '' }),
-    flows: o.flows ?? createFlows(),
-    sites: o.sites ?? null,
-    workflows: o.workflows ?? null,
-    once: (prompt) => { planned.push(prompt); return Promise.resolve(ok(JSON.stringify(o.plan(prompt)))); },
-    zoom: o.look === undefined ? null : async (prompt, image) => { looked.push(image); return ok(await (o.look?.(prompt) ?? '')); },
-    looks: o.looks ?? null,
-    cheap: (prompt) => Promise.resolve(o.judge?.(prompt) ?? o.verdict ?? PASS),
-    profile: () => o.profile ?? 'full-auto',
-    mode: 'browse',
-    ...(o.caller === undefined ? {} : { caller: o.caller }),
-    memory: () => [],
-    card: (req) => { cards.push(req); return Promise.resolve(o.card?.(req) ?? true); },
-    question: (what) => Promise.resolve(o.question?.(what) ?? ''),
-    ...(o.secrets === undefined ? {} : { secrets: o.secrets }),
-    ...(o.login === undefined ? {} : { login: o.login }),
-    spent: () => 0,
-    log: (l) => { logged.push(l); },
-  });
-  return { goals, calls, planned, cards, logged, looked };
-};
 
 /** A tab opened on a page and read once — the tab and its tree's lines: what a runner case starts from (E115,
  *  E117; R7). */
@@ -229,18 +140,6 @@ export const tabRead = async (s: Eyes, url: string): Promise<Result<{ readonly t
 };
 /** A program's failure in words — the runner's, or the wire's — or '' for one that ran (E117, E121; R7). */
 export const ranError = (ran: Result<{ readonly error: string }, string>): string => (ran.ok ? ran.value.error : ran.error);
-/** A tab opened on a page and read once, then the case's own body on it — or the one check that says why no tab
- *  (E121; R7). */
-export const withTab = async <C>(s: Eyes, url: string, body: (tab: Driven, lines: string) => Promise<C>, none: (why: string) => C): Promise<C> => {
-  const read = await tabRead(s, url);
-  return read.ok ? body(read.value.tab, read.value.lines) : none(`no tab on ${url}: ${read.error}`);
-};
-/** What a rig's calls say of the ladder it climbed (E115, E117; R7): how many programs ran, whether a step was
- *  patched to its words (text match), how many navigates were made (one is the goal's own). */
-export const climbed = (r: Rig): { readonly programs: number; readonly byWords: boolean; readonly navigates: number } => {
-  const runs = r.calls.filter((c) => c.type === 'run');
-  return { programs: runs.length, byWords: runs.flatMap((c) => c.steps).some((x) => 'name' in x && x.name !== undefined), navigates: r.calls.filter((c) => c.type === 'navigate').length };
-};
 
 type Case = Checks & { readonly ok: boolean };
 /** An eval's cases on a stand: each named, each a check of its own, run in order. */

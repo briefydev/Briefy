@@ -20,7 +20,7 @@ import * as spawnOff from '../workers/spawn-off.js';
 import { commitAll, commitFiles, decoyGit, fixtureRepo, gitSync, headSha, tempDir } from '../workers/fixture.js';
 import { ADAPTER_IDS, asAdapterId, type WorkerAdapter, type WorkerEvent } from '../workers/adapter.js';
 import { adapterOf, capabilityNamed, legAdapter, observe, readIn, reportWith, runOne } from '../evals/kit.js';
-import type { Report } from '../workers/report.js';
+import { emptyReport, type Report } from '../workers/report.js';
 import { onHost } from '../workers/jail-fixture.js';
 
 const accept = (shall: string): Acceptance => ({ when: 'this task is done', shall });
@@ -232,7 +232,7 @@ describe('the tester is not the mind that builds', () => {
   });
 });
 
-const report = (paths: readonly string[]): Report => ({ kind: 'report', summary: 'done', changes: paths.map((path) => ({ path, kind: 'modified', note: '' })), decisions: [], open_questions: [], lessons: [], confidence: 1, done_when: [], findings: [] });
+const report = (paths: readonly string[]): Report => emptyReport({ summary: 'done', changes: paths.map((path) => ({ path, kind: 'modified', note: '' })) });
 
 type Left = { readonly dir: string; readonly base: string; readonly tested: string };
 

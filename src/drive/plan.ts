@@ -18,10 +18,9 @@ import { askStep, navigateStep } from './steps.js';
 import { handSaid, isHand, type HandStep } from '../browser/hand-steps.js';
 import type { BrowserPlanStep } from '../browser/words.js';
 import type { DevicePlanStep } from '../device/words.js';
-import type { TerminalPlanStep } from '../terminal/words.js';
 
-/** A plan's step, whichever hands: the page's verbs, the phone's or the terminal's, and the daemon's two. */
-export type PlanStep = BrowserPlanStep | DevicePlanStep | TerminalPlanStep;
+/** A plan's step, whichever hands: the page's verbs or the phone's, and the daemon's two. */
+export type PlanStep = BrowserPlanStep | DevicePlanStep;
 /** The steps the hands run — every one but the daemon's own two. */
 export type RunStep = Exclude<PlanStep, { step: 'navigate' } | { step: 'ask' }>;
 
@@ -130,7 +129,6 @@ const actSaid = (s: Act): string => {
     case 'swipe':
       return `${targetSaid(s)} ${s.dir ?? ''}`.trim();
     case 'type':
-      // A terminal's `type` names no target: its text alone, never after a blank where the target would be.
       return `${targetSaid(s)} ${s.secret === undefined ? JSON.stringify(s.text) : `(filled a secret: the kept ${s.secret})`}`.trim();
     case 'select':
       return `${targetSaid(s)} ${JSON.stringify(s.value)}`.trim();
@@ -157,3 +155,9 @@ const restSaid = (s: Exclude<PlanStep, Act | HandStep>): string => {
 
 /** One step as the never-repeat set and the why line say it: `click e7`, `type e4 "Ada"`, `wait idle`. */
 export const stepSaid = (s: PlanStep): string => `${s.step} ${isHand(s) ? handSaid(s) : isAct(s) ? actSaid(s) : restSaid(s)}`.trim();
+
+const ORIGIN = /^https?:\/\/[^/?#]+/u;
+/** A batch of steps as a chat's row says it while it runs: its steps but its waits — the page's time, not a step
+ *  anyone takes — an address by its path, and '' for a batch of waits alone, the driver's own settles between steps. */
+export const captionOf = (steps: readonly PlanStep[]): string =>
+  steps.filter((x) => x.step !== 'wait').map((x) => (x.step === 'navigate' ? `open ${x.url.replace(ORIGIN, '') || '/'}` : stepSaid(x))).join(' · ');

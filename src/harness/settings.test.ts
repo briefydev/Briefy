@@ -171,8 +171,8 @@ describe('/settings as text, for a client with no dialogs', () => {
   it('says each feature and its switch on the last line, and refuses a word a switch does not take', async () => {
     const b = await offlineFront();
     try {
-      expect(turnText(await b.front.run('/settings')).split('\n').at(-1)).toBe('features · PR films on · the phone link on · made files on · /settings films|phone|files on|off');
-      expect(turnText(await b.front.run('/settings films maybe'))).toBe('usage: /settings films|phone|files on|off');
+      expect(turnText(await b.front.run('/settings')).split('\n').at(-1)).toBe('features · the phone link on · made files on · /settings phone|files on|off');
+      expect(turnText(await b.front.run('/settings files maybe'))).toBe('usage: /settings phone|files on|off');
     } finally { await b.stop(); }
   });
 });

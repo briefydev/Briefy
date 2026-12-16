@@ -10,7 +10,6 @@ import { ownedAttachment } from './work-owner.js';
 import { spill } from './spill.js';
 import { themeOf } from '../core/theme.js';
 import { groundOf } from '../ui/paint/paint.js';
-import { featureOn } from '../core/config.js';
 import type { EventBus } from '../core/events.js';
 import { repoLimitsOf, ruleTextsFor } from './limits.js';
 import { err, ok, toError, type Result } from '../core/result.js';
@@ -63,7 +62,7 @@ import { reviveRooms, withRooms } from './room-controls.js';
 import { offersOf } from './switch-door.js';
 import { absentReason, closeInOrder, closeWorkers, dropGoalCheckouts, goalsOf, type BootOptions, type RoleDeps, type WorkerDeps, type Workers } from './booted.js';
 import { goalFilesOfTask } from './goal-waits.js';
-import { chatBrowseOption } from './pr-video-worker.js'; import { planInstallation } from '../providers/cli-bins.js';
+import { chatBrowseOption, type BrowseWorkers } from './chat-browse.js'; import { planInstallation } from '../providers/cli-bins.js';
 import { taskControls, type Dial } from './task-controls.js';
 import type { Shared } from './boot.js';
 
@@ -74,7 +73,7 @@ const jailOn = (bus: EventBus): ReturnType<typeof detectJailBackend> => {
   return jail;
 };
 
-const bootWorkers = async (o: BootOptions, auth: AuthStatus, deps: WorkerDeps & { readonly loginEvents: EventBus }): Promise<Result<{ readonly workers: Workers; readonly noPool: string; readonly film?: Parameters<typeof createPrRoad>[0]['film'] }, string>> => {
+const bootWorkers = async (o: BootOptions, auth: AuthStatus, deps: WorkerDeps & { readonly loginEvents: EventBus }): Promise<Result<{ readonly workers: Workers; readonly noPool: string; readonly browse?: BrowseWorkers }, string>> => {
   await planInstallation.ready();
   const adapters = (): readonly WorkerAdapter[] => o.adapters ?? adaptersFor(auth, { planInstalled: planInstallation.binary() !== null });
   const why = absentReason({ ...o, adapters: adapters() }, auth, deps.repo); if (why !== null) return ok({ workers: null, noPool: why });
@@ -141,7 +140,7 @@ const bootWorkers = async (o: BootOptions, auth: AuthStatus, deps: WorkerDeps & 
     // The socket must answer before the CLIs have booted (R1): warming runs behind the first turn, never before it.
     if ((o.workers ?? 'none') === 'warm') void pool.warm();
     const runner = createTaskRunner({ ...workerLoginCheck(o, auth, deps), config: deps.config, save: deps.keep, slots: deps.slots, store: deps.store, bus: deps.bus, pool, asker: deps.asker, answerer, curator: deps.curator, assign, quota, repo: deps.repo, limits: () => deps.limits.of(deps.repo), holds: deps.limits.holds, slowed: deps.limits.slowed, judge, nobodyAsked, effort: deps.effort, turnMs: o.turnMs, net: o.net, doors: o.doors, compile: createCompiler({ store: deps.store, bus: deps.bus, repo: deps.repo, tests: deps.tests }), browse: browseChecksOn(browsers, (ref) => ({ onPermission: (req) => gate(ref, req), onAsk: (question, options) => answerer.ask(ref.taskId ?? '', question, options) }), deps.repo, deps.profile) });
-    return ok({ noPool: '', film: { pool, browsers, slots: deps.slots, assign, adapters, bus: deps.bus, profile: acting, channels: (ref) => ({ onPermission: (req, signal) => gate(ref, req, signal), onAsk: (question, options, signal) => answerer.ask(ref.taskId ?? '', question, options, signal) }) }, workers: { pool, ...withRooms({ store: deps.store, bus: deps.bus, asker: deps.asker, pool, adapters: roomAdapters(adapters()), repo: deps.repo, quota }, runner), quota, assign, judge, ids: () => adapters().map((a) => a.capability.id), offers: () => offersOf(adapters()), terminals: adapters().filter((a) => a.capability.screen === 'pty' || a.capability.attach).map((a) => a.capability.id), jail: jail.value, browser: async () => adapters().some((a) => a.capability.hostsTools === true) && (await browsers.offered()) } });
+    return ok({ noPool: '', browse: { pool, browsers, slots: deps.slots, assign, adapters, bus: deps.bus, channels: (ref) => ({ onPermission: (req, signal) => gate(ref, req, signal), onAsk: (question, options, signal) => answerer.ask(ref.taskId ?? '', question, options, signal) }) }, workers: { pool, ...withRooms({ store: deps.store, bus: deps.bus, asker: deps.asker, pool, adapters: roomAdapters(adapters()), repo: deps.repo, quota }, runner), quota, assign, judge, ids: () => adapters().map((a) => a.capability.id), offers: () => offersOf(adapters()), terminals: adapters().filter((a) => a.capability.screen === 'pty' || a.capability.attach).map((a) => a.capability.id), jail: jail.value, browser: async () => adapters().some((a) => a.capability.hostsTools === true) && (await browsers.offered()) } });
   } catch (cause) {
     // A boot that fails after the quota was made lets it go: a growth retried would leave one more listener each time.
     quota.stop?.();
@@ -256,7 +255,7 @@ const bodyOn = async (sh: Shell, { repo, announce }: Recovered): Promise<Result<
   // read — and again each time work lands. And what lands is looked after (task row 102): a conflict on the way into
   // your branch gets its one fix, and work that landed outside Briefy is said merged (`land-fix.ts`).
   const giveBack = landings({ store, bus, repo, tasks, asker, ...heldRuns(workers) });
-  const chat = chatBrowseOption({ repo, store, effort: () => dial.effort }, booted.film);
+  const chat = chatBrowseOption({ repo, store, effort: () => dial.effort }, booted.browse);
   /** What `finish` starts, for the stop: the drains it waits on, and every loop it let go of. */
   let late: { readonly restarting: { readonly stop: () => void }; readonly review: Review; readonly goals: Goals; readonly road: PrRoad; readonly loops: readonly { readonly stop: () => void }[] } | null = null;
   let quieted = false;
@@ -297,8 +296,8 @@ const bodyOn = async (sh: Shell, { repo, announce }: Recovered): Promise<Result<
     // rule to hold, and with no card to raise "don't merge to main without my permission" would have had nothing
     // to do but refuse it. Same table as a worker's `git merge`, same card.
     // **On GitHub, full-auto publishes** (row 1): push, PR, and the watch takes it to merged; elsewhere it merges here.
-    const road = createPrRoad({ store, bus, asker, curator, cwd: o.cwd, repo, publishing: publishingDoor(folder), ...(o.gh === undefined ? {} : { gh: o.gh }), dial: () => dial.profile, auto: () => inForce(dial.profile, sh.shadow()) === 'full-auto', start: tasks.start, front, films: () => featureOn(config(), 'films'), ...(booted.film === undefined ? {} : { film: booted.film }) });
-    const disposition = createDisposition({ store, bus, pick: (text, options) => asker.ask(text, options, { dialTakes: true }), cwd: o.cwd, repo, profile: () => inForce(dial.profile, sh.shadow()), shadowed: () => sh.shadow() === 'shadow', merge: road.merge, reviewerFor: (against) => workers?.assign.roles(against).find((r) => r.role === 'reviewer')?.model ?? '', perTask: road.perTask, start: tasks.start, resume: tasks.resume, join: tasks.join, publish: (id) => prTask({ store, bus, unattended: true, ...(o.gh === undefined ? {} : { gh: o.gh }) }, o.cwd, id, { video: 'none' }) });
+    const road = createPrRoad({ store, bus, asker, curator, cwd: o.cwd, repo, publishing: publishingDoor(folder), ...(o.gh === undefined ? {} : { gh: o.gh }), dial: () => dial.profile, auto: () => inForce(dial.profile, sh.shadow()) === 'full-auto', start: tasks.start, front });
+    const disposition = createDisposition({ store, bus, pick: (text, options) => asker.ask(text, options, { dialTakes: true }), cwd: o.cwd, repo, profile: () => inForce(dial.profile, sh.shadow()), shadowed: () => sh.shadow() === 'shadow', merge: road.merge, reviewerFor: (against) => workers?.assign.roles(against).find((r) => r.role === 'reviewer')?.model ?? '', perTask: road.perTask, start: tasks.start, resume: tasks.resume, join: tasks.join, publish: (id) => prTask({ store, bus, unattended: true, ...(o.gh === undefined ? {} : { gh: o.gh }) }, o.cwd, id) });
     dial.disposition = disposition;
     // **The loop that ends re-explaining** (part E item 2): one subscriber, so nothing that emits a rejection, a
     // review, a `/tell` or a reversal has to know it exists (R16). It proposes; the owner's `y` keeps.

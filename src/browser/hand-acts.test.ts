@@ -14,8 +14,8 @@ import { CDP_DOMAINS } from './protocol.js';
 import { onHost } from '../workers/jail-fixture.js';
 import { onStand } from '../evals/browser-stand.js';
 import { onOwnChrome } from '../evals/own-stand.js';
-import { e150Cases } from '../evals/e150/cases.js';
-import { serveFixture } from '../evals/e150/pages.js';
+import { e150Cases } from '../evals/shared/browser-hands/cases.js';
+import { serveFixture } from '../evals/shared/browser-hands/pages.js';
 
 type Sent = { readonly method: string; readonly params: Record<string, unknown>; readonly wait?: string };
 /** A debugger that keeps every command and answers from a table: a method's answer, and an event for a wait. */
@@ -50,7 +50,7 @@ onHost.each([
 // 2026-10-27 23:11: main's full run and a gate's ran E150 at once, and one run's clean-up took the other's download out
 // of the shared Downloads ("the file the page saved is in Downloads: "). Each run saves under a name of its own.
 it('gives each run its own download name, so two runs at once never take each other’s file', () => {
-  const name = (): string => spawnSync(process.execPath, ['-e', `import('${join(import.meta.dirname, '../evals/e150/pages.ts')}').then((m) => console.log(m.INVOICE))`], { encoding: 'utf8' }).stdout.trim();
+  const name = (): string => spawnSync(process.execPath, ['-e', `import('${join(import.meta.dirname, '../evals/shared/browser-hands/pages.ts')}').then((m) => console.log(m.INVOICE))`], { encoding: 'utf8' }).stdout.trim();
   const [a, b] = [name(), name()];
   expect(a).toMatch(/^briefy-e150-invoice-.+\.txt$/u);
   expect(a).not.toBe(b);

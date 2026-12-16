@@ -95,7 +95,7 @@ type Open = { readonly server: Server; readonly dir: string; readonly holders: S
 /** The host's end of every bridge a pool holds, by worker: opened at spawn, dropped when the worker is forgotten.
  *  A port is one listener however many workers hold it — a rotation spawns the next worker on the port before the
  *  last one's close has ended, and a resume takes the parked worker's port up again. */
-export type Forwards = {
+type Forwards = {
   readonly open: (workerId: string, b: Bridge | null) => void;
   readonly drop: (workerId: string) => void;
 };

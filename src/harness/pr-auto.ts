@@ -12,8 +12,6 @@ import type { AutoMerge } from './merge-wait.js';
 import { reofferDeclared } from './declared-offer.js';
 import { heldPushes } from './merge-push.js';
 import { createPrWatch, type PrWatch, type PrWatchDeps } from './pr-watch.js';
-import { filmer, keepFilmer } from './pr-video.js';
-import { workerFilmer } from './pr-video-worker.js';
 import type { Front } from './front.js';
 import { createPrReviews } from './pr-review.js';
 import { takeIssues } from './issues.js';
@@ -59,7 +57,7 @@ const publishOrMerge = (d: PrDeps & { readonly gh: Gh; readonly repo: string; re
   if (off !== null || way === null) return err(`not published — ${off ?? 'how work goes to GitHub here is not answered: /github pr, merge or local'}`);
   if (way === 'local') return merge(id, by);
   d.lift(id);
-  const opened = await prTask({ store: d.store, bus: d.bus, unattended: true, gh: d.gh }, cwd, id, { video: 'none' });
+  const opened = await prTask({ store: d.store, bus: d.bus, unattended: true, gh: d.gh }, cwd, id);
   return opened.ok ? opened : err(`not published — ${opened.error}`);
 };
 
@@ -74,12 +72,8 @@ const unlessHeld = (why: (id: string) => Promise<string | null>, merge: AutoMerg
  *  the watch to stop with the attachment. */
 export type PrRoad = PrWatch & { readonly merge: AutoMerge; /** Repository publishing capability, independent of goal membership. */ readonly publishes: () => Promise<boolean>; /** Legacy callback: offer an owner-requested repo on a card with the queue off; always false for goal members. */ readonly perTask: (goalId: string) => Promise<boolean> };
 
-export const createPrRoad = (d: Omit<PrWatchDeps, 'gh'> & { readonly dial: () => Profile; readonly gh?: PrWatchDeps['gh']; readonly front?: Front; readonly film?: Parameters<typeof workerFilmer>[1]; /** Whether PR films are on (`core/config.ts featureOn`); on where none says. */ readonly films?: () => boolean }): PrRoad => {
+export const createPrRoad = (d: Omit<PrWatchDeps, 'gh'> & { readonly dial: () => Profile; readonly gh?: PrWatchDeps['gh']; readonly front?: Front }): PrRoad => {
   const gh = d.gh ?? realGh;
-  if (d.front !== undefined) {
-    const video = { store: d.store, repo: d.repo, cwd: d.cwd, gh };
-    keepFilmer(d.repo, d.film === undefined ? filmer(video) : workerFilmer(video, d.film), d.films);
-  }
   const watch = createPrWatch({ ...d, gh });
   // What an earlier merge here left to ask — a worker's `.briefy.json` kept out of it — asked again: a card does not
   // outlive the daemon, the ref it is kept in does (`declared-offer.ts`).

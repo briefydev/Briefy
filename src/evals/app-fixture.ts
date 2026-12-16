@@ -43,7 +43,7 @@ const answerApi = (req: IncomingMessage, res: ServerResponse, api: Api): void =>
 };
 
 /** A server bound to a free loopback port, and the port it got: what every fixture server here does first. */
-export const listening = (server: Server, port = 0): Promise<number> =>
+const listening = (server: Server, port = 0): Promise<number> =>
   new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(port, '127.0.0.1', () => {

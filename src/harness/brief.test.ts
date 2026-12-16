@@ -13,7 +13,7 @@ import { OWNERS_SEGMENT } from '../core/brief.js';
 import { MODES, SPEC_HEAD } from '../core/intent.js';
 import { adapterOf, askedOf, bootScripted, capabilityNamed, observe, reportEvent, runOne, taskState, write } from '../evals/kit.js';
 import type { Capability } from '../workers/adapter.js';
-import { FILES as PREFIX_FILES } from '../evals/e79/fixture.js';
+import { FILES as PREFIX_FILES } from '../evals/shared/prefix-files.js';
 import { fixtureRepo, tempDir } from '../workers/fixture.js';
 import { onHost } from '../workers/jail-fixture.js';
 import { WARM_PREFIX } from '../workers/pool.js';

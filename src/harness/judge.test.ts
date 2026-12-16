@@ -271,7 +271,6 @@ describe('briefy’s own acts go through the judge (P11 gap 3)', () => {
       const ids = rules.ok ? rules.value.map((r) => r.id) : [];
       expect(ids).toHaveLength(1);
       for (const id of ids) expect(store.ratchetOf(id)).not.toMatchObject({ value: { fired: 1 } });
-      expect((await mayBriefy({ store, unattended: true }, 'attach', 'a video to the pull request')).ok).toBe(true);
       expect((await mayBriefy({ store, asker }, 'merge', 'briefy/t4 into main')).ok).toBe(true);
       expect(asked).toHaveLength(1);
     } finally { vi.unstubAllEnvs(); }

@@ -204,7 +204,7 @@ const readsEnviron = (text: string): boolean => ENVIRON.test(masked(text)) && EN
  *  is not outward. One reading of what "a secret" is, asked twice (R7). */
 export const secretNamed = (req: Named): string | null => secretsIn(textOf(req))[0] ?? null;
 
-/** The first secret a page's own words name — what keeps a video of it off GitHub (row 1, step 10). */
+/** The first secret these words name. */
 export const secretIn = (text: string): string | null => secretsIn(text)[0] ?? null;
 
 /** Does a permit the owner wrote name this thing? Read in a never-rule's grammar — a host, a path, a glob, a quoted

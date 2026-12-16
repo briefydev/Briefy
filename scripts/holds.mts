@@ -1,10 +1,10 @@
-// The loop-hold histogram of a daemon's log (scale step 0, `src/evals/e171/hold-histogram.ts`): every hold by day and by
+// The loop-hold histogram of a daemon's log (scale step 0, `src/evals/shared/hold-histogram.ts`): every hold by day and by
 // cause, CPU-bound apart from waiting — the numbers each scale step's report shows before and after. It only reads.
 // Usage: bun scripts/holds.mts [log] [--json]   (log: the daemon log of $BRIEFY_HOME, else ~/.briefy/daemon.log)
 import { readFileSync } from 'node:fs';
 import { paths } from '../src/core/paths.js';
 import { localDate, localMinute } from '../src/core/time.js';
-import { histogramOf, type Kind, type Tally } from '../src/evals/e171/hold-histogram.js';
+import { histogramOf, type Kind, type Tally } from '../src/evals/shared/hold-histogram.js';
 
 const args = process.argv.slice(2);
 const file = args.find((a) => !a.startsWith('--')) ?? paths.log;
