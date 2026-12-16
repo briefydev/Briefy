@@ -17,7 +17,8 @@ it('tells a move on the row’s own repo, falling back to the one the event name
   const named = { ...store, task: () => ({ ok: true as const, value: null }) };
   expect(moveTask({ store: named, bus }, id, {}, { type: 'task.resumed', repo: '/named' }).ok).toBe(true);
   expect(moveTask({ store, bus }, id, { repo: '/own' }, { type: 'task.resumed', repo: '/named' }).ok).toBe(true);
-  expect(heard.map((event) => event.repo)).toEqual(['/named', '/own']);
+  expect(moveTask({ store, bus }, id, {}, { type: 'task.resumed', repo: '/named' }).ok).toBe(true);
+  expect(heard.map((event) => event.repo)).toEqual(['/named', '/own', '/own']);
 });
 
 it('keeps the row and says nothing where the move is refused', () => {
