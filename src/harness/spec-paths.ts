@@ -174,7 +174,7 @@ export const fileRules = (line: string): readonly string[] => [...fileConstraint
  *  every route that asks one (`workers/task-constraints.ts`): the clause that forbids a file from the checkout's root.
  *  Null for a brief whose lines restrict no file — none at all, or only words like "keep dependencies minimal" — so no
  *  other task pays for the listing, and a route that cannot ask before each write refuses only a task that has some
- *  (`task-constraints.ts`); every file refused where the base cannot be listed, as the plan gate refuses then. Only the
+ *  (`task-constraints.ts`), and null where the base cannot be listed. Only the
  *  listed paths the lines could name are kept, since a big repo's list is megabytes: a name the lines hold is a
  *  substring of them, and so is its basename. */
 export const constraintGate = async (line: string, cwd: string, base: string): Promise<((file: string) => string | undefined) | null> => {
@@ -184,7 +184,6 @@ export const constraintGate = async (line: string, cwd: string, base: string): P
   const said = `only except ${constraints.join('\n')}`;
   const kept = new Set([...(known ?? [])].filter((path) => said.includes(posix.basename(path))));
   const restricting = constraints.filter((c) => !c.startsWith(WORKER_RULE)).flatMap((c) => c.split(CLAUSES)).some((clause) => (NEVER.test(clause) || onlyFiles(clause)) && namesIn(clause, kept).length > 0);
-  if (!restricting) return null;
-  if (known === null) return () => 'the task base could not be listed, so its Constraint lines cannot be checked';
+  if (!restricting || known === null) return null;
   return (file) => forbiddenFile(file, constraints, kept);
 };

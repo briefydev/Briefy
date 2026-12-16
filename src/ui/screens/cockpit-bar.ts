@@ -164,6 +164,7 @@ const PILL: Readonly<Record<UpdateShown['kind'], { readonly mark: string; readon
   restart: { mark: '↻', ink: 't2', surface: 'chip' },
   updated: { mark: GLYPH.ready, ink: 'onaccent', surface: 'spot', loud: true },
   failed: { mark: GLYPH.failed, ink: 'warn', surface: 'warn' },
+  agents: { mark: GLYPH.take, ink: 't2', surface: 'chip' },
 };
 const pillOf = (u: UpdateShown): Cell => {
   const look = PILL[u.kind];

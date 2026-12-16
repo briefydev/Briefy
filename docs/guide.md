@@ -128,7 +128,9 @@ the modal shows that action; it does nothing in the normal overview.
 
 `/status` gives a short overview of current work, model, mode and cost. Waiting reasons and permission
 warnings stay visible. Use `/status details` for worker limits, usage breakdowns and baseline comparisons.
-`/update` checks for a newer Briefy now and says where its update stands, with a link to what is new.
+`/update` checks for a newer Briefy now and says where its update stands, with a link to what is new. It also lists
+each installed agent CLI with a newer release (looked up once a day on the npm registry) and any model your sign-ins
+did not list before; the same pill counts them. `/update agents` runs each one’s own update command.
 Text clients get a short `/help`; use `/help status` for one command, `/help task` for a group, or `/help all`
 for the complete reference. Questions about the current mode show the current choice and any permission warning.
 
@@ -170,9 +172,12 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   check runs, so read such an edit before you merge.
   A repo that declares no checks has no gate, and the task says so: `no checks declared in .briefy.json — commit and
   summary are the gate; /checks ci has your agent declare them`. Nothing is written into your repo to hide that.
-- **Packs hand a worker the know-how its work needs.** A worker reads none of your settings, so it has no skill for a
-  film, a workbook or a deck. Every worker started on the other vendor's CLI gets Briefy's packs (`video`, `excel`,
-  `presentations`) as that CLI's own skills, with no setup. A repo narrows them (`"packs": ["video"]` in
+- **A worker on your plan's own CLI is your own agent** (the one that reads `SKILL.md` skills). It starts with your instructions, skills, commands, agents, output
+  styles and deny and ask rules, and never the repo's settings. Left out: your hooks, your plugins, and a skill, command
+  or agent that declares hooks or MCP servers of its own, since those would run outside the sandbox with nobody there;
+  and your `env` values and allow rules, since every command and edit is still Briefy's to rule on. Name an MCP server for your workers with `/context add`.
+- **Packs hand a worker the know-how its work needs.** You may have no skill for a film, a workbook or a deck. Every
+  worker started on that same CLI gets Briefy's packs (`video`, `excel`, `presentations`) as that CLI's own skills, with no setup. A repo narrows them (`"packs": ["video"]` in
   `.briefy.json`) or turns them off (`"packs": []`). Packs are Briefy's own, shipped with it and never fetched. [The detail](how-it-works.md#packs).
 - **A check can keep the files it makes.** Where the result of the work is a file — a rendered video, a built
   workbook, a deck — give its check `"keeps": ["out/final.mp4"]` in `.briefy.json`. After a green run Briefy copies
@@ -246,8 +251,7 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   `/resume 3`, `/kill 3`; `/switch 3 <model>` moves a running task to another model.
   `/tell` reaches reviewers at a checkpoint too; a resumed reviewer
   keeps its full original brief and your steering. `/pause g1` holds **Improve uploads** (g1) even while its card is up;
-  `/resume g1` carries it on. A worker near its task's token budget is told to save what
-  it has and end there, including on its first turn after a resume.
+  `/resume g1` carries it on.
   Stopping a planning or other read-only task with `/kill` reports `killed by you: stopped with /kill`, without
   treating your stop as a recurring failure to fix.
 - **A clean stop finishes saving.** A normal daemon shutdown waits for active reviews, PR polling and repair
@@ -258,11 +262,10 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
 - **A silent start has a limit.** A worker with no activity at the start of a turn is
   interrupted after five minutes; a card waiting on you holds the clock. Before work has begun, Briefy allows at most
   two silent attempts across the available routes, then reports the failure and waits for you. For **Add rate limiting
-  to the upload route** (#3), `/resume 3` gives it no new attempts: the task stays paused, and Briefy says to ask for
-  the work again, which files it as a new task. Work already done stays in its checkout or on its branch.
-- **A task held for your word goes on with it.** When #3's checks hold or refuse its report, or it stops on a
-  conflict in its own brief, `/resume 3 <what holds>` carries it on with your words; a bare `/resume 3` is refused and
-  says so. With its corrections spent, ask for the work again.
+  to the upload route** (#3), `/resume 3` starts it again with new attempts. Work already done stays in its checkout
+  or on its branch.
+- **Any stopped task goes on.** When #3's checks refuse its report, or it stops on a conflict in its own brief,
+  `/resume 3` sends it back with what stopped it, and `/resume 3 <what holds>` with your words. Its attempts start over.
 
 In depth — merges and conflicts, processes, context and memory: [docs/how-it-works.md](how-it-works.md).
 
@@ -399,7 +402,6 @@ Each of these is on until you turn it off, and `on` brings it back. Nothing is d
 
 | Line | What stops |
 |---|---|
-| `/settings films off` | Pull requests open with no before/after video, and no card offers one. |
 | `/settings phone off` | This machine stops dialing the relay; `briefy pair` says it is off. Your pairing keys stay. |
 | `/settings files off` | A check keeps none of the files it declares (it says so), and a chat line's files are not measured. |
 
@@ -450,12 +452,12 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
 
 ## Safety
 
-- **The sandbox.** Every command a worker or agent runs is in the OS's own sandbox: seatbelt on macOS, bubblewrap on
+- **The sandbox.** Every command a task's worker or an agent in a tab runs is in the OS's own sandbox: seatbelt on macOS, bubblewrap on
   Linux. The kernel refuses its writes outside the worktree, temp folders, package caches and the agent's own home and
   git files. Some agents' own process runs outside it
   ([the table](how-it-works.md#what-briefy-can-control-on-each-route) says which).
-- **The proxy.** A worker's sandboxed commands reach the web only through Briefy's proxy; a chat command you approved
-  reaches https sites directly. A host passes if it is on a short
+- **The proxy.** A worker's sandboxed commands reach the web only through Briefy's proxy; the chat's own commands
+  reach the web directly. A host passes if it is on a short
   list (model APIs, package registries, git hosts), allowed for this repo, or allowed on a card you answered.
   HTTP cards name the URL's host and port; approvals cover that port only, and the list covers HTTP 80 and HTTPS 443.
   Unreadable request authorities are refused without a permission card.
@@ -475,15 +477,15 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   identity at all, `briefy <briefy@localhost>`. A repository that names its own identity is left as it is. The copy
   stays if you later change your global identity: `git config --local --unset user.name` and the same for `user.email`
   remove it.
-- **A look first, then a card.** The chat first tries a command in a locked box, with no card (not a line you typed as
-  that command, one left running, or one that names a web address): your checkout is
-  read-only (temp folders, ignored build folders and package caches stay writable) and nothing past this machine can be
-  reached (on a Mac, anything listening on this machine can be; on Linux, not even that). If the box turns anything
-  away, or it opens an app, reads your processes or the clipboard, or plays sound, a card shows the exact command
-  first. On your yes, or when the line you typed is that command, it runs as you, outside the box, with your full
-  reach, as a terminal agent runs a command you allowed: it can write your checkout and drive your apps. A command
-  left running takes a card unless the line you typed is that command. Never from a phone. On Briefy's own news only
-  the look runs; on full-auto a card still comes first.
+- **The chat's own commands run as you, with no sandbox.** They run once, with your full reach, as a terminal agent
+  runs them; only tasks' workers are in the sandbox. A card comes first, on every dial, for a command Briefy reads as
+  one that publishes, spends, reads a secret, deletes or replaces a file past the project, records you, runs as the
+  administrator, changes the machine's settings or reaches another machine, and for one a rule of yours says to ask
+  about. At manual and plan every command that does more than look is a card; on Briefy's own news, so it is on every
+  dial below full-auto. A line that may lose a project file is kept first, and `^Z` puts the files back; where no copy
+  can be made, it is a card. This is a reading of the command's text: a script can do what its line does not say, and
+  a program written on the line runs as a script does. Never from a phone. On Cursor and Copilot the card comes only
+  for the calls their CLI asks about; what it allows by itself, Briefy shows and does not hold.
 - **A task's one command outside the sandbox.** A tool that refuses to run inside any sandbox (SwiftPM, Bazel,
   `xcodebuild`) can be run by a task's worker with `briefy outside "<command>"`: one command, in the task's own folder,
   as you, with no sandbox, for up to 10 minutes. Below full-auto it is your card, even for a command that only reads.

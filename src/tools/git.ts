@@ -103,6 +103,19 @@ const PROGRAM_FLAGS: ReadonlyMap<string, (rest: readonly string[]) => boolean> =
 ]);
 const handsAProgram = ({ verb, lead, rest }: Line): boolean => !lead.every((a) => LOOKS.has(a)) || PROGRAM_VERBS.has(verb) || (PROGRAM_FLAGS.get(verb)?.(rest) ?? false);
 
+/** A fetch that can take no branch of yours: git refuses one that would lose commits unless `+` forces it, and only a prune
+ *  deletes those a `from:to` names. */
+const losesNoBranch = (rest: readonly string[]): boolean => {
+  const named = rest.filter((a) => !a.startsWith('-'));
+  return named.every((a) => !a.startsWith('+')) && (!rest.some((a) => a === '--prune' || a === '-p') || named.slice(1).every((a) => !a.includes(':')));
+};
+/** A plain clone or fetch: its addresses and folders, and no option but these. Any other can name a program to run
+ *  (`--upload-pack`, clone's `-c` and `--template`), as an `ext::` address is one, and a fetch that says which
+ *  branch of yours to write over (`+main:work`) can lose one. */
+const BRINGS_IN: ReadonlySet<string> = new Set(['-q', '--quiet', '--all', '--tags', '--no-tags', '--prune', '-p', '--single-branch', '--bare', '--depth', '--branch', '-b']);
+const bringsIn = ({ verb, lead, rest }: Line): boolean =>
+  lead.length === 0 && (verb === 'clone' || verb === 'fetch') && rest.every((a) => (a.startsWith('-') ? BRINGS_IN.has(a) || /^--depth=\d+$/u.test(a) : !a.includes('::'))) && (verb === 'clone' || losesNoBranch(rest));
+
 /** What a folder that is not a repo answers to everything but `init` — and where the one way through is. */
 export const NO_REPO = 'this folder is not a git repo — nothing to run git in. `git init` (this tool, no arguments) sets one up through briefy’s own card, and every other verb works from then on';
 
@@ -118,7 +131,7 @@ export const gitPermission = (args: readonly string[]): Permission => {
 };
 
 /** Closed administration verbs: an unfamiliar command cannot become a checkout-write escape on full-auto.
- *  gitPermission remains the shared dial classifier, also read by native-tool permissions. */
+ *  gitPermission remains the dial classifier. */
 const ADMIN: ReadonlySet<string> = new Set(['branch', 'tag', 'worktree', 'remote', 'config', 'reflog', 'fetch', 'push', 'ls-remote', 'gc', 'prune', 'repack', 'pack-refs', 'maintenance', 'update-ref']);
 const STASH_ADMIN: ReadonlySet<string> = new Set(['list', 'show', 'drop', 'clear']);
 const WORKTREE_ADMIN: ReadonlySet<string> = new Set(['list', 'remove', 'prune', 'move', 'lock', 'unlock', 'repair']);
@@ -161,11 +174,11 @@ const prPush = (args: readonly string[]): string | null => {
   return plain && branch !== undefined && ownBranch(branch) ? branch : null;
 };
 
-type Ruled = { readonly store: Parameters<typeof mayBriefy>[0]['store']; readonly ask: (text: string, options: readonly string[]) => Promise<string> };
+type Ruled = Pick<Parameters<typeof mayBriefy>[0], 'store' | 'call'> & { readonly ask: (text: string, options: readonly string[]) => Promise<string> };
 /** **The person's rules, read for an act their line asked for** (`judge.ts mayBriefy`, as a task's push reads them): a
  *  rule that refuses it refuses it, one that says ask first is asked here, on this turn. Null where it may go on. */
 const ruled = async (o: Ruled, verb: 'push' | 'pr', what: string): Promise<string | null> => {
-  const may = await mayBriefy({ store: o.store }, verb, what);
+  const may = await mayBriefy({ store: o.store, call: o.call }, verb, what);
   if (may.ok) return null;
   const asks = /^your rule says to ask first: (.*) — and there is no client attached/su.exec(may.error);
   if (asks === null) return may.error;
@@ -207,6 +220,8 @@ const ELSEWHERE_SAID = 'git runs in this repo only: -C, --git-dir, --work-tree a
 const ARG_LIST = z.array(z.string().min(1)).min(1);
 type Chain = { readonly args: readonly string[]; readonly then?: readonly (readonly string[])[] | undefined };
 const commandsIn = (input: Chain): readonly (readonly string[])[] => [input.args, ...(input.then ?? [])];
+/** The commands as one shell line. */
+const typedAs = (input: Chain): string => commandsIn(input).map((args) => `git ${args.map((a) => (/^[\w./:=@%+,-]+$/u.test(a) ? a : quoted(a))).join(' ')}`).join(' && ');
 const chained = (input: Chain): boolean => (input.then?.length ?? 0) > 0;
 /** Each command the chat's own change (`ownChange`) or a read: a batch ^Z undoes, or one before a PR's push. */
 const allOwnOrReads = (commands: readonly (readonly string[])[]): boolean => commands.every((args) => !elsewhere(args) && (ownChange(args) || gitPermission(args) === 'read'));
@@ -260,20 +275,32 @@ const ranSaid = async (repo: string, args: readonly string[], more?: () => Promi
 /** A push the line asked a PR for, uncarded on its word: the person's rules first, as a task's push reads them
  *  (`pr-open.ts mayPublish`), then the push, then the PR or why there is none. */
 const pushedForPr = async (ctx: ToolContext, args: readonly string[], o: { readonly branch: string; readonly gh: Gh }): Promise<string> => {
-  const rules: Ruled = { store: ctx.store, ask: (t, options) => ctx.ask(t, options) };
+  const rules: Ruled = { store: ctx.store, call: ctx.callId, ask: (t, options) => ctx.ask(t, options) };
   const refused = await ruled(rules, 'push', `${o.branch} to origin`);
   return refused ?? ranSaid(ctx.repo, args, () => prAfter({ ...rules, repo: ctx.repo, branch: o.branch, gh: o.gh }));
+};
+
+/** The verbs that can throw away work nobody committed. */
+const DISCARDS: ReadonlySet<string> = new Set(['clean', 'reset', 'restore', 'checkout', 'checkout-index', 'switch', 'rm', 'stash']);
+/** …and giving up a merge or a rebase throws away what was settled of its conflicts. */
+const discards = (args: readonly string[]): boolean => DISCARDS.has(verbOf(args).verb) || args.includes('--abort');
+/** Whether git holds everything a line could lose: no file here is changed, or new, and uncommitted. */
+const allCommitted = async (repo: string): Promise<boolean> => {
+  const now = await shutGit(repo, ['status', '--porcelain', '--untracked-files=normal']);
+  return now.ok && now.value.trim() === '';
 };
 
 /** **A checkout change kept first** (the owner, 2026-12-05: "Briefy may add proof, never replace what the agent knows"):
  *  a merge, rebase, reset, restore, stash, switch or amend runs on the person's checkout once the project is kept as a
  *  shell line's is (`snapshot.ts`), and ^Z takes it back. Where nothing keeps it — no snapshot, or a `clean`, which
- *  deletes the build and package folders a snapshot leaves out — it is the card, where the dial asked nobody already. */
+ *  deletes the build and package folders a snapshot leaves out — one that throws work away (`DISCARDS`) is the card, where
+ *  the dial asked nobody already; git itself refuses a merge or a rebase that would write over yours. With
+ *  nothing uncommitted there is nothing to lose, and no card. */
 const keptRun = async (ctx: ToolContext, commands: readonly (readonly string[])[], run: () => Promise<string>): Promise<Result<string, string>> => {
   if (!commands.some(gitChangesCheckout)) return toolOk(await run());
   const line = commands.map((args) => `git ${args.join(' ')}`).join(' && ');
   const snap = await takeSnap(ctx.cwd);
-  const unkept = snap === null || commands.some((args) => verbOf(args).verb === 'clean');
+  const unkept = commands.some((args) => verbOf(args).verb === 'clean') || (snap === null && commands.some(discards) && !(await allCommitted(ctx.repo)));
   if (unkept && nobodyAskedFor(ctx.store, ctx.repo, ctx.tasks.profile()) !== null && (await ctx.ask(`run “${line}”? ^Z cannot take all of it back.`, ['y', 'n'])) !== 'y') return err('denied by user: git');
   const said = await run();
   const changed = snap === null ? 0 : await settleSnap(snap, line, ctx.bus, ctx.turnId);
@@ -313,12 +340,13 @@ export const gitWith = (g: Gh): UndoableEdit => ({ ...defineTool({
   permissionOf: (input) => (commandsIn(input).some(elsewhere) ? 'read' : prTail(input) !== null ? gitPermission(commandsIn(input).at(-1) ?? []) : chainPermission(input)),
   // The line as it would be typed (task row 102): the card printed its JSON. A push says where it goes (`git-push-said.ts`).
   asked: (input, place) => {
-    const line = `run “${commandsIn(input).map((args) => `git ${args.map((a) => (/^[\w./:=@%+,-]+$/u.test(a) ? a : quoted(a))).join(' ')}`).join(' && ')}” in this checkout?`;
+    const line = `run “${typedAs(input)}” in this checkout?`;
     const push = commandsIn(input).map(verbOf).find((l) => l.verb === 'push' && l.lead.length === 0);
     return push === undefined || place === undefined ? line : pushSaid(place.repo, push.rest).then((said) => `${line}${said}`);
   },
   // The line asked for a PR: its push is that line's yes (`dispatch.ts lineAsked`), as a named publish is.
   named: (input, line) => (chained(input) ? prTail(input) : prPush(input.args)) !== null && asksForPr(line),
+  bringsIn: (input) => commandsIn(input).every((args) => bringsIn(verbOf(args))),
   // A phone's turn hands git no program: its `!` line is refused, and this is the same one.
   program: (input) => (commandsIn(input).some((args) => handsAProgram(verbOf(args))) ? 'a git line that runs a program' : null),
   handler: async (input, ctx) => {

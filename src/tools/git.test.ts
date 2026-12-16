@@ -11,8 +11,8 @@ import { git, gitWith } from './git.js';
 import { paths } from '../core/paths.js';
 import { programsOf } from '../harness/git-programs.js';
 import { checkoutLine } from '../harness/checkout-now.js';
-import { ownRefusal } from './own.js';
 import * as worktree from '../workers/worktree.js';
+import * as snapshots from '../harness/snapshot.js';
 import { err, ok } from '../core/result.js';
 import type { Gh } from '../harness/gh.js';
 import { tempDir, tempRepo } from '../workers/fixture.js';
@@ -107,6 +107,22 @@ describe('the git tool runs nothing a shell line planted', () => {
 });
 
 // `gh pr create --fill` reads the commits through a git it starts, as the person: with the git tool's settings.
+describe('a checkout change in a project too large to keep for ^Z', () => {
+  it('is a card only where it can throw away what nobody committed, a new file among it', async () => {
+    const kept = vi.spyOn(snapshots, 'takeSnap').mockResolvedValue(null);
+    const repo = await tempRepo(), base = toolCtx(repo), asked: string[] = [];
+    const ctx = { ...base, tasks: { ...base.tasks, profile: () => 'full-auto' as const }, ask: (text: string) => { asked.push(text); return Promise.resolve('n'); } };
+    await git.invoke({ args: ['reset', '--hard', 'HEAD'] }, ctx);
+    expect(asked).toEqual([]);
+    await writeFile(join(repo, 'new.txt'), 'mine\n');
+    await git.invoke({ args: ['merge', '--ff-only', 'HEAD'] }, ctx);
+    expect(asked).toEqual([]);
+    for (const args of [['stash', '-u'], ['switch', '-f', 'main'], ['merge', '--abort']]) await git.invoke({ args }, ctx);
+    expect([asked.length, existsSync(join(repo, 'new.txt'))]).toEqual([3, true]);
+    kept.mockRestore();
+  });
+});
+
 describe('the PR the line asked for', () => {
   it('opens it with gh under the git tool’s settings', async () => {
     // GitHub by its address, a folder where the push goes: the push lands, and gh is asked for the PR.
@@ -190,7 +206,6 @@ describe('a driver the config names in the work tree', () => {
     const added = await git.invoke({ args: ['add', 'f.txt'] }, c);
     expect(added.ok && String(added.value)).toContain('stages nothing through it');
     expect(await checkoutLine(repo)).toContain('changed, not committed');
-    expect(await ownRefusal({ kind: 'shell', command: 'git diff' }, repo, false, repo)).toContain('a program a shell line can change');
     expect(existsSync(marker)).toBe(false);
     const lfs = await tempRepo();
     execFileSync('git', ['-C', lfs, 'config', 'filter.lfs.process', 'git-lfs filter-process']);

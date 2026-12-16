@@ -31,8 +31,9 @@ export const noticed = (s: UpdateState, latest: string, now: number): UpdateStat
 
 /** The pill: `out` a release this copy does not take by itself (`how` says how it updates), `getting` one downloading,
  *  `restart` one installed and waiting for the daemon's safe point, `updated` the version this daemon came up on, and
- *  `failed` an update that did not install (`how` says why). The daemon's word, on `status` and `update.changed`. */
-export const updateShown = z.object({ kind: z.enum(['out', 'getting', 'restart', 'updated', 'failed']), version: z.string(), how: z.string().default('') });
+ *  `failed` an update that did not install (`how` says why). `agents`: nothing of Briefy's own, but an agent CLI's update
+ *  or a new model, counted in `version` (`providers/cli-news.ts`). The daemon's word, on `status` and `update.changed`. */
+export const updateShown = z.object({ kind: z.enum(['out', 'getting', 'restart', 'updated', 'failed', 'agents']), version: z.string(), how: z.string().default('') });
 export type UpdateShown = z.infer<typeof updateShown>;
 
 /** The release out that this copy has not taken, or null: the check on, and the latest newer than what runs. */
@@ -44,4 +45,4 @@ export const notesOf = (version: string): string => `https://github.com/briefyde
 
 /** The pill's words, short enough for the status line. */
 export const pillWords = (u: UpdateShown): string =>
-  ({ out: `${u.version} available`, getting: `Updating to ${u.version}`, restart: `${u.version} ready`, updated: `Updated to ${u.version}`, failed: 'Update failed' })[u.kind];
+  ({ out: `${u.version} available`, getting: `Updating to ${u.version}`, restart: `${u.version} ready`, updated: `Updated to ${u.version}`, failed: 'Update failed', agents: u.version })[u.kind];

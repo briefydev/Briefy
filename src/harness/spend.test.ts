@@ -1,4 +1,3 @@
-import { EXCLUSIVE_INPUT_WORKERS } from '../workers/adapter.js';
 // **What a task cost, off the ledger** (the 2026-09-22 drive, row 6). The drive's own numbers are the cases here:
 // task #1 spent `$0.7841` on its tester and `$0.2442` on the builder that followed it, and every screen said
 // `$0.24` — the last worker's share. The ledger could always answer it; nothing asked.
@@ -9,17 +8,15 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Store } from '../memory/store.js';
 import { freshStore } from './fixture.js';
 import { costText, usageText } from './front-self.js';
-import { dayStart, legForMode, measuredSamples, overBudget, dayAllowance, allowanceUnavailable, reserveDayTokens, settleReservation, spentOnTask, spentToday, spentTokens, taskCost, taskWatch, TESTER_LEG, usageOf } from './spend.js';
+import { dayStart, legForMode, measuredSamples, dayAllowance, allowanceUnavailable, reserveDayTokens, settleReservation, spentOnTask, spentToday, spentTokens, taskCost, taskWatch, TESTER_LEG, usageOf } from './spend.js';
 import { usageLines, type UsageTotals } from './spend-usage.js';
 import { NATIVE_USAGE_BASELINE, NATIVE_USAGE_BOUNDARY, NATIVE_USAGE_UNREPORTED } from '../core/native-usage.js';
-import { BUDGET, KILL } from '../core/budgets.js';
+import { BUDGET } from '../core/budgets.js';
 import { err, mapErr, ok } from '../core/result.js';
 import { cachedInputRatio } from '../providers/models.js';
 import type { Client } from '../ui/client.js';
 import { openedView } from '../ui/opened-wire.js';
 import { reportOf } from './results.js';
-import { CAP_HANDOFF } from './watch.js';
-import { nativeObservation, nativeTokens } from '../workers/native-usage-fixture.js';
 import { reservationIdentity, closedProducer } from './spend-reservation-fixture.js';
 import { fakeDone } from './completion-fixture.js';
 import { chargeToFinder } from './heal-charge.js';
@@ -64,21 +61,6 @@ const onClock = (start: number, body: (store: Store) => void): void => {
 };
 
 describe('what a task cost', () => {
-  // Owner, 2026-12-13: the legs a task ran never hold its resume — only its tokens, the money limit.
-  it('resumes a task past thirteen legs, and refuses one after a cap hand-over or past the lifetime token cap', () => {
-    const store = freshStore();
-    const { id } = filedWith(store, []);
-    const row = { id, legs: 13, summary: '', tokensSpent: 0 };
-    const options = { store };
-    try {
-      expect(overBudget(options, row)).toBe('');
-      const handedOn = { ...row, summary: CAP_HANDOFF };
-      expect(overBudget(options, handedOn)).toContain(CAP_HANDOFF);
-      billed(store, { taskId: id, workerId: 'builder', role: 'builder', costUsd: 0, input: KILL.maxTaskTokens });
-      expect(overBudget(options, row)).toContain(`over its budget — ${String(KILL.maxTaskTokens)} of its ${String(KILL.maxTaskTokens)} weighted tokens spent`);
-    } finally { store.close(); }
-  });
-
   it('sums every leg of the task — the drive’s #1, tester then builder', () => {
     const store = freshStore();
     billed(store, { taskId: '1', workerId: 'w-3', role: TESTER_LEG, costUsd: 0.7841 });
@@ -162,7 +144,7 @@ describe('what a goal and a day spent, in tokens', () => {
     if (!row.ok) throw row.error;
   };
 
-  it('reads a row as the task kill reads a leg: the input side once, a cache read at what it is billed', () => {
+  it('reads a row as a task’s watch reads a leg: the input side once, a cache read at what it is billed', () => {
     const store = freshStore();
     const ratio = cachedInputRatio(null);
     // One vendor's input is the uncached part, its cache read beside it.
@@ -401,97 +383,46 @@ describe('what a task and a day used, by kind and model', () => {
 // S115, the owner's day of 2026-10-15: every role on a plan, the key's $1.00 in four hours, and the day held each new
 // worker — on $182 of the key's spend from before the move against $50, then on 32252k plan tokens against 32000k.
 describe('worker allowance evidence', () => {
-  it.each(EXCLUSIVE_INPUT_WORKERS.map((adapter) => `${adapter}-1`))('holds incomplete exclusive-input cache usage from %s', (workerId) => {
-    const store = freshStore();
-    try {
-      store.ensureTask('1', 'worker work', 'implement');
-      const saved = store.addUsage({ taskId: '1', workerId, path: 'worker', role: 'builder', input: 10, output: 2, cacheRead: 0, cacheWrite: 0, cacheKnown: false, costUsd: 0 });
-      expect(saved.ok).toBe(true);
-      const rows = store.usage({ taskId: '1' });
-      expect(rows).toMatchObject({ ok: true, value: [{ input: 10, output: 2, cacheKnown: false }] });
-      expect(overDay(store, BUDGET.perDayUsd, Date.now())).toContain(`worker ${workerId} has incomplete cache usage`);
-      const usage = usageOf(store, { taskId: '1' });
-      expect(usage).toMatchObject({ ok: true, value: { tokens: { input: 10, output: 2 }, incomplete: 'cache counts are unknown for some recorded usage' } });
-    } finally { store.close(); }
-  });
-
-  it('refuses a resume and watch initialization rather than resetting unreadable lifetime spend', () => {
+  it('starts no fresh count of a task’s tokens over a ledger it cannot read', () => {
     const store = freshStore(), id = 'ledger-held';
     store.ensureTask(id, 'saved work', 'implement');
-    store.updateTask(id, { state: 'paused', legs: 4, tokensSpent: 1234 });
-    const row = store.task(id); if (!row.ok || row.value === null) throw new Error('missing saved task');
     const read = vi.spyOn(store, 'usage').mockReturnValue(err(new Error('saved history unavailable')));
-    const options = { store };
-    try {
-      expect(overBudget(options, row.value)).toContain('spend allowance unavailable: saved history unavailable');
-      expect(taskWatch(options, id)).toEqual(err(new Error('saved history unavailable')));
-      expect(store.task(id)).toEqual(row);
-    } finally { read.mockRestore(); store.close(); }
+    try { expect(taskWatch({ store }, id)).toEqual(err(new Error('saved history unavailable'))); } finally { read.mockRestore(); store.close(); }
   });
 
-  it('holds known unresolved native usage, but counts known input without a cache discount when only cache is unknown', () => {
+  // 2026-12-15: a leg whose CLI left out one count held every later start of the day, on a plan that billed nothing.
+  it('shows usage nobody reported whole, and holds no work for it', () => {
     const store = freshStore();
-    const issues = vi.spyOn(store, 'nativeUsageIssues').mockReturnValue(ok(['missing native total']));
+    const issues = vi.spyOn(store, 'nativeUsageIssues');
     try {
-      expect(overDay(store, BUDGET.perDayUsd, Date.now(), ['codex'])).toContain('native usage is incomplete: missing native total');
-      // Unknown turn counts remain visible; reservation admission carries their held tokens separately.
-      for (const issue of [NATIVE_USAGE_UNREPORTED, NATIVE_USAGE_BASELINE, NATIVE_USAGE_BOUNDARY]) {
+      for (const issue of [NATIVE_USAGE_UNREPORTED, NATIVE_USAGE_BASELINE, NATIVE_USAGE_BOUNDARY, 'missing native total']) {
         issues.mockReturnValue(ok([issue]));
-        expect(overDay(store, BUDGET.perDayUsd, Date.now(), ['codex'])).toBe('');
+        expect([overDay(store, BUDGET.perDayUsd, Date.now(), ['codex']), overDay(store, BUDGET.perDayUsd, Date.now())]).toEqual(['', '']);
         const shown = usageOf(store, {});
         expect(shown.ok ? shown.value.incomplete : '').toContain(issue);
       }
-      issues.mockReturnValue(ok([NATIVE_USAGE_UNREPORTED, 'missing native total']));
-      expect(overDay(store, BUDGET.perDayUsd, Date.now(), ['codex'])).toContain('native usage is incomplete: missing native total;');
-      issues.mockReturnValue(ok([]));
-      const input = KILL.maxTaskTokens + 10;
-      store.ensureTask('1', 'native work', 'implement');
-      const saved = store.recordNativeUsage({ attribution: { taskId: '1', workerId: 'codex-1', path: 'worker', role: 'builder' }, observation: nativeObservation(input, { total: { ...nativeTokens(input), cachedInputTokens: 0, cacheKnown: false }, before: { ...nativeTokens(0), cacheKnown: false } }) });
-      expect(saved.ok).toBe(true);
-      expect(store.usage({ taskId: '1' })).toMatchObject({ ok: true, value: [{ input, cacheRead: 0, cacheWrite: 0, cacheKnown: false }] });
-      const row = store.task('1'); if (!row.ok || row.value === null) throw new Error('missing native task');
-      expect(overBudget({ store }, row.value)).toContain(`${String(input)} of its ${String(KILL.maxTaskTokens)} weighted tokens`);
-      expect(overDay(store, BUDGET.perDayUsd, Date.now(), ['codex'])).toBe('');
     } finally { issues.mockRestore(); store.close(); }
   });
 });
 
 // The plan, "Budget and context" (2026-11-16 audit): a new child task does not create a fresh allowance. A heal the probe
-// files is charged to the request that found it, so the two spend that request's allowance (`request-room.ts`); each
-// keeps its own task caps, which bound one task's run, not what a request costs.
-describe('a heal’s allowance', () => {
+// files is counted under the request that found it.
+describe('a heal’s spend', () => {
   const HEAL_LINE = 'Fix main: it is red at bbbbbbbb (after "a push"). Make it green again with the smallest change that does it:';
-  const options = (store: Store) => ({ store });
-  const rowOf = (store: Store, id: string) => {
-    const row = store.task(id);
-    if (!row.ok || row.value === null) throw new Error(`missing task #${id}`);
-    return row.value;
-  };
-  /** A task, and a heal it found, charged to its request or not. */
-  const found = (store: Store, o: { readonly charged: boolean }): { readonly finder: string; readonly heal: string } => {
+  /** A task, and a heal it found, charged to its request. */
+  const found = (store: Store): { readonly finder: string; readonly heal: string } => {
     const finder = store.addTask('a task', 'implement'), heal = store.addTask(HEAL_LINE, 'implement');
     if (!finder.ok || !heal.ok) throw new Error('not filed');
-    if (o.charged) expect(chargeToFinder(store, heal.value, { taskId: finder.value, repo: '/r' })).toEqual(ok(undefined));
+    expect(chargeToFinder(store, heal.value, { taskId: finder.value, repo: '/r' })).toEqual(ok(undefined));
     return { finder: finder.value, heal: heal.value };
   };
 
-  // A heal's own caps are its own runaway guards; what it spends is its finder's request's (`request-room.ts`).
-  it.each([true, false])('holds a heal at its own budget, never at the tokens its finder spent: charged %s', (charged) => {
+  it('counts a heal’s spend in its finder’s request', () => {
     const store = freshStore();
     try {
-      const { finder, heal } = found(store, { charged });
-      billed(store, { taskId: finder, workerId: 'builder', role: 'builder', costUsd: 0, input: KILL.maxTaskTokens });
-      expect(overBudget(options(store), rowOf(store, heal))).toBe('');
-    } finally { store.close(); }
-  });
-
-  it('counts a heal’s spend in its finder’s request, not on its finder’s task', () => {
-    const store = freshStore();
-    try {
-      const { finder, heal } = found(store, { charged: true });
-      billed(store, { taskId: heal, workerId: 'builder', role: 'builder', costUsd: 0, input: KILL.maxTaskTokens });
-      expect(overBudget(options(store), rowOf(store, finder))).toBe('');
-      expect(requestLines(store, { kind: 'task', id: finder })).toEqual([`its request so far: ${humanTokens(KILL.maxTaskTokens)} weighted tokens over 2 tasks and the calls made for it`]);
+      const { finder, heal } = found(store);
+      billed(store, { taskId: heal, workerId: 'builder', role: 'builder', costUsd: 0, input: 3_000_000 });
+      expect(requestLines(store, { kind: 'task', id: finder })).toEqual([`its request so far: ${humanTokens(3_000_000)} weighted tokens over 2 tasks and the calls made for it`]);
     } finally { store.close(); }
   });
 });
@@ -536,7 +467,7 @@ describe('the day a plan spawn is held against', () => {
 // store, so the second start, a restart and a lost worker all meet the first one's share.
 describe('the day’s key tokens, reserved before dispatch', () => {
   const DAY = BUDGET.perDayTokens;
-  const LEFT = 2_000_000;
+  const LEFT = 200_000;
   const onKey = (store: Store, taskId: string | null, input: number): void => {
     const row = store.addUsage({ taskId, workerId: 'raw-openai-1', path: 'worker', role: 'builder', input, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0 });
     if (!row.ok) throw row.error;
@@ -570,17 +501,16 @@ describe('the day’s key tokens, reserved before dispatch', () => {
       firstHolds(store);
       const b = claim(store, 'b');
       expect(b.id).toBeNull();
-      expect(b.held).toContain('6000000 tokens spent and 2000000 reserved by unresolved dispatches');
-      expect(b.held).toContain('advisory');
+      expect(b.held).toContain('7800000 tokens spent and 200000 reserved by unresolved dispatches');
       expect(open(store)).toEqual([{ taskId: 'a', tokens: LEFT }]);
       expect(open(store).reduce((n, r) => n + r.tokens, 0)).toBeLessThanOrEqual(LEFT);
     } finally { store.close(); }
   });
 
-  it('bounds a claim by the task’s own budget, and gives a later leg the same claim', () => {
+  it('claims one leg’s slice of the day, and gives a later leg the same claim', () => {
     withFreshReservationStore((store) => {
       const first = claim(store, 'a');
-      expect(open(store)).toEqual([{ taskId: 'a', tokens: KILL.maxTaskTokens }]);
+      expect(open(store)).toEqual([{ taskId: 'a', tokens: 250_000 }]);
       expect(claim(store, 'a')).toEqual(first);
       expect(open(store)).toHaveLength(1);
     });
@@ -606,8 +536,8 @@ describe('the day’s key tokens, reserved before dispatch', () => {
     const store = freshStore();
     try {
       firstHolds(store);
-      onKey(store, 'a', 500_000);
-      expect(claim(store, 'b').held).toContain('2000000 reserved');
+      onKey(store, 'a', 50_000);
+      expect(claim(store, 'b').held).toContain('200000 reserved');
       expect(settleReservation(store, reservationIdentity(store, 'a'))).toBe(false);
     } finally { store.close(); }
   });
@@ -651,7 +581,7 @@ describe('the day’s key tokens, reserved before dispatch', () => {
     const store = freshStore();
     try {
       firstHolds(store);
-      const later = reserveDayTokens(store, reservationIdentity(store, 'b'), BUDGET.perDayUsd / 4, Date.now() + 86_400_001);
+      const later = reserveDayTokens(store, reservationIdentity(store, 'b'), BUDGET.perDayUsd / 40, Date.now() + 86_400_001);
       expect(later.ok && later.value.id).toBeNull();
       expect(open(store)).toEqual([{ taskId: 'a', tokens: LEFT }]);
     } finally { store.close(); }

@@ -1042,17 +1042,17 @@ describe('the inspector metadata', () => {
     expect(numbers({ ...f, live: { ...f.live, windowTokens: 100_000 } })).toBe('context 82%  $1.24');
   });
 
-  // Dependable, part 15: the row reads the tokens its watch counted over every run against the task budget — the
+  // Dependable, part 15: the row reads the tokens its watch counted over every run — the
   // watch's own total kept on the row, so a resume's spend is on it too. Before a leg spends, nothing is said, never 0.
-  it("shows a row's lifetime spend against its task budget, live as its watch keeps it", () => {
+  it("shows a row's lifetime tokens, live as its watch keeps it", () => {
     const wire = { ...boardRow(0, 'running'), tokensSpent: 1_234_567 };
     const f = scaleFrame([wire]);
-    const budget = (input: FrameInput) => boardOf(input, { focused: false }).rows.find((r) => r.key === '1')?.facts?.find((fact) => fact.label === 'Budget')?.value;
-    expect(budget(f)).toBe('1.2M of 3M tokens');
+    const budget = (input: FrameInput) => boardOf(input, { focused: false }).rows.find((r) => r.key === '1')?.facts?.find((fact) => fact.label === 'Tokens')?.value;
+    expect(budget(f)).toBe('1.2M');
     const later = reduceTree(f.live.tree, ev({ type: 'task.row', taskId: '1', row: { ...wire, tokensSpent: 2_600_000 } }));
-    expect(budget({ ...f, live: { ...f.live, tree: later } })).toBe('2.6M of 3M tokens');
+    expect(budget({ ...f, live: { ...f.live, tree: later } })).toBe('2.6M');
     // …by its label in the details, never a bare number on the short line beside the context (walk 3, 2026-11-28).
-    expect(boardOf(f, { focused: false }).rows.find((r) => r.key === '1')?.numbers?.map((c) => c.text).join('') ?? '').not.toContain('of 3M');
+    expect(boardOf(f, { focused: false }).rows.find((r) => r.key === '1')?.numbers?.map((c) => c.text).join('') ?? '').not.toContain('1.2M');
     expect(boardOf(scaleFrame([boardRow(0, 'running')]), { focused: false }).rows[0]?.facts?.map((fact) => fact.label)).toEqual([]);
   });
 });

@@ -6,7 +6,7 @@ import { isObject } from '../core/schema.js';
 import { hookHash, writeRoomHooks } from './codex-hooks.js';
 import { tempDir } from './fixture.js';
 import { onHost } from './jail-fixture.js';
-import { CASES, hookChecks } from '../evals/e156/contracts.js';
+import { CASES, hookChecks } from '../evals/shared/hook-contracts.js';
 
 /** The open test's command (2026-09-27): for these two definitions `codex app-server`'s `hooks/list` said the two
  *  hashes below, on 0.149.1, 0.154.0 and 0.157.1 alike. */

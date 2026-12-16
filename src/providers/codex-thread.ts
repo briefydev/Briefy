@@ -26,7 +26,7 @@ import { frontFeaturesOff, onOwner, sealedConfig, untrusted, type Sealed } from 
 import { serveTools, type McpHttp } from './mcp-http.js';
 import { failedEvent } from './stream.js';
 import { codexDynamicAnswer, codexDynamicSettings } from './codex-dynamic.js';
-import { fixedToolsRefusal, lastUserContent, lastUserImages, OWN_DOES, type ChatRequest, type CliTurnOptions, type Dispatch, type Image, type ManagedTool, type OwnDoor, type Provider, type StreamEvent, type Usage } from './types.js';
+import { fixedToolsRefusal, lastUserContent, lastUserImages, OWN_RUNS, type ChatRequest, type CliTurnOptions, type Dispatch, type Image, type ManagedTool, type OwnDoor, type Provider, type StreamEvent, type Usage } from './types.js';
 
 /** `tools` and `dispatch`: the front's own, served to the thread over MCP (`mcp-http.ts`) — none for a thread that
  *  only talks. `sealed`: the aside (B7) — no tool of ours, none of the CLI's, no MCP server of the person's. */
@@ -77,7 +77,7 @@ export const codexUsage = (u: CodexUsage): Usage => ({ input: u.input_tokens, ou
  *  unavailable" (measured 2026-09-24). Each tool's argument follows, one line each, written from the schema it is
  *  served with (`typeSaid`): in code mode the thread is handed their names and nothing more — no argument, no field —
  *  until it reads one inside `exec` (CLI 0.166.0, 2026-11-16, on a stand-in server); 1,453 characters for the 17. */
-const toolsSaid = (tools: readonly ManagedTool[], namespace = 'briefy'): string => `Briefy's tools are yours on this thread: ${tools.map((t) => t.name).join(', ')}. They are how you reach Briefy's board, tasks, git, browser, the user's GitHub and phone, and how you run a command on this machine (shell). Where your tools sit inside \`exec\`, call them there as \`await tools.mcp__${namespace}__<name>({...})\`. Never say one is unavailable without calling it. What each one takes:\n${tools.map((t) => `${t.name}(${typeSaid(t.inputSchema)})`).join('\n')}`;
+const toolsSaid = (tools: readonly ManagedTool[], namespace = 'briefy'): string => `Briefy's tools are yours on this thread: ${tools.map((t) => t.name).join(', ')}. They are how you reach Briefy's board, tasks, browser, the user's GitHub and phone${tools.some((t) => t.name === 'shell') ? ', git, and how you run a command on this machine (shell)' : ''}. Where your tools sit inside \`exec\`, call them there as \`await tools.mcp__${namespace}__<name>({...})\`. Never say one is unavailable without calling it. What each one takes:\n${tools.map((t) => `${t.name}(${typeSaid(t.inputSchema)})`).join('\n')}`;
 
 /** What the thread is spawned as: the codex binary `cli-bins.ts` finds — the SDK's own finder reads a package off
  *  the disk, which a compiled Briefy has not got — and a sealed thread's config and its process's, read off that binary. */
@@ -131,13 +131,15 @@ const turnEffort = (req: ChatRequest): { readonly effort?: (typeof TURN_LEVELS)[
 
 /** The turn running on a thread, which a line typed while it answers is steered into (`turn/steer`). */
 type Active = { current: { readonly t: Thread; readonly turnId: string } | null };
+const steered = async ({ current: on }: Active, input: readonly unknown[]): Promise<boolean> =>
+  on !== null && (await on.t.server.call('turn/steer', { threadId: on.t.id, input, expectedTurnId: on.turnId })).ok;
 
 /** One turn on the thread; Esc interrupts it at once, and a server that does not end it is given up on. Every thread
  *  it starts is counted in its usage and stopped with it, on Esc and at its end (`codex-agents.ts`). */
 async function* turnOn(t: Thread, req: ChatRequest, o: { readonly signal?: AbortSignal; readonly active: Active; readonly harness: CodexHarness | null }): AsyncGenerator<StreamEvent> {
   const { signal } = o;
   const inbox = channel<Notice>();
-  const agents = watchAgents({ server: t.server, booked: t.agents, drainMs: DRAIN_MS, inbox });
+  const agents = watchAgents({ server: t.server, booked: t.agents, drainMs: DRAIN_MS, inbox, harness: o.harness });
   const off = t.server.listen(t.id, (n) => {
     o.harness?.observe(n);
     agents.observe(n);
@@ -180,6 +182,9 @@ type Hosting = { readonly tools: readonly ManagedTool[]; readonly dispatch: Disp
 const hostingFor = (opts: CodexOptions, tools: readonly ManagedTool[]): Hosting | null =>
   opts.sealed !== true && opts.dispatch !== undefined && tools.length > 0 ? { tools, dispatch: opts.dispatch, served: null } : null;
 
+/** Briefy's tools a thread is given: none its own harness does itself (`OWN_RUNS`). */
+const toolsOf = (opts: CodexOptions): readonly ManagedTool[] => (opts.tools ?? []).filter((t) => opts.own === undefined || opts.sealed === true || !OWN_RUNS.has(t.name));
+
 const installedMcp = (opts: CodexOptions): boolean => opts.native?.mcp === true;
 const dynamicNative = (opts: CodexOptions): boolean => opts.native !== undefined && !installedMcp(opts);
 const MCP_CONFIG = z.object({ mcp_servers: z.record(z.string(), z.unknown()).optional() }), MCP_LAYERS = z.object({ config: MCP_CONFIG, layers: z.array(z.object({ config: MCP_CONFIG })) });
@@ -191,16 +196,19 @@ const installedSettings = async (opts: CodexOptions, req: ChatRequest, bridge: {
   const read = await server.call('config/read', { cwd: opts.cwd, includeLayers: true }); if (!read.ok) throw new Error(`cannot inspect MCP configuration: ${read.error}`);
   const layers = MCP_LAYERS.safeParse(read.value); if (!layers.success) throw new Error('cannot inspect MCP configuration: missing or invalid layers');
   const disabled = Object.fromEntries([layers.data.config, ...layers.data.layers.map((l) => l.config)].flatMap((c) => Object.keys(c.mcp_servers ?? {}).map((name) => [name, { enabled: false }])));
-  if (Object.hasOwn(disabled, bridge.name)) throw new Error('owned MCP bridge name is already configured'); const launch = turnBridge(bridge.file);
-  return { cwd: opts.cwd, sandbox: 'read-only', approvalPolicy: 'untrusted', allowProviderModelFallback: false, environments: [], developerInstructions: `${req.prefix}\n\n${toolsSaid(opts.tools ?? [], bridge.name)}`,
-    config: { ...LISTS_OURS, web_search: 'disabled', project_doc_max_bytes: 0, projects: untrusted(opts.cwd),
+  if (Object.hasOwn(disabled, bridge.name)) throw new Error('owned MCP bridge name is already configured'); const own = opts.own !== undefined, launch = turnBridge(bridge.file, own ? { ownTools: true } : {});
+  const h = own ? HARNESSED : BRIDGED;
+  return { cwd: opts.cwd, sandbox: h.sandbox, approvalPolicy: h.approvalPolicy, allowProviderModelFallback: false, ...(own ? {} : { environments: [] }),
+    developerInstructions: [req.prefix, toolsSaid(toolsOf(opts), bridge.name), ...h.said].join('\n\n'),
+    config: { ...LISTS_OURS, features: offFor(LISTS_OURS.features, { own }), web_search: h.webSearch, project_doc_max_bytes: 0, projects: untrusted(opts.cwd),
       mcp_servers: { ...disabled, [bridge.name]: { ...launch, cwd: opts.cwd, required: true, tool_timeout_sec: TOOL_SECONDS, startup_timeout_sec: STARTUP_SECONDS, default_tools_approval_mode: 'approve' } },
     } };
 };
 
-/** What its own harness changes of a thread (task row 99, `codex-own.ts`): it writes in its folder, asks of every call,
- *  searches the web, and is told so. Else it only looks. */
-const HARNESSED = { sandbox: 'workspace-write', approvalPolicy: 'untrusted', webSearch: 'live', said: [HARNESS_SAID] } as const;
+/** What its own harness changes of a thread (task row 99, `codex-own.ts`): it asks of every call and runs what is allowed
+ *  as it would in its own terminal, searches the web, and is told so. Else it only looks, or reaches Briefy's tools alone. */
+const HARNESSED = { sandbox: 'danger-full-access', approvalPolicy: 'untrusted', webSearch: 'live', said: [HARNESS_SAID] } as const;
+const BRIDGED = { sandbox: 'read-only', approvalPolicy: 'untrusted', webSearch: 'disabled', said: [] } as const;
 const LOOKING = { sandbox: 'read-only', approvalPolicy: 'never', webSearch: 'disabled', said: [] } as const;
 const modelEffort = (opts: CodexOptions): string => zeroReasoning(opts.answersOn ?? opts.model ?? undefined);
 
@@ -282,9 +290,8 @@ const currentThread = (kept: Thread | null, connection: AppServer | null, o: { r
 
 export const codexThreadProvider = (opts: CodexOptions): Provider => {
   const sealed = opts.sealed === true;
-  const harness = !sealed && opts.native === undefined && opts.own !== undefined ? codexHarness(opts.own, opts.cwd) : null;
-  // In its own harness the CLI reads with its own shell: Briefy's reads are not given twice.
-  const tools = (opts.tools ?? []).filter((t) => harness === null || !OWN_DOES.has(t.name));
+  const harness = !sealed && !dynamicNative(opts) && opts.own !== undefined ? codexHarness(opts.own, opts.cwd) : null;
+  const tools = harness === null ? opts.tools ?? [] : toolsOf(opts);
   const hosting = hostingFor(opts, tools);
   let open: Promise<Result<Thread, string>> | null = null;
   const active: Active = { current: null };
@@ -338,7 +345,7 @@ export const codexThreadProvider = (opts: CodexOptions): Provider => {
         if (!opened.ok) { yield { type: 'error', message: `codex-thread: ${opened.error}` }; return; }
         thread = opened.value;
         abort.throwIfAborted();
-        yield* turnOn(thread, req, { signal: abort, active, harness: null });
+        yield* turnOn(thread, req, { signal: abort, active, harness });
       } finally {
         // Unsubscribe keeps MCP alive for 30 minutes. Archive unloads only this front's thread.
         const archived = thread === null ? ok(undefined) : await installedArchive(thread.server, thread);
@@ -373,10 +380,8 @@ export const codexThreadProvider = (opts: CodexOptions): Provider => {
       yield* turnOn(thread.value, req, { ...(signal === undefined ? {} : { signal }), active, harness });
     },
     // A line typed while the thread answers goes into the answer itself (task row 81), as the turn's own input.
-    steer: async (said) => {
-      const on = active.current;
-      return on !== null && (await on.t.server.call('turn/steer', { threadId: on.t.id, input: [{ type: 'text', text: said, text_elements: [] }], expectedTurnId: on.turnId })).ok;
-    },
+    steer: (said) => steered(active, [{ type: 'text', text: said, text_elements: [] }]),
+    show: (images) => steered(active, images.map((i) => ({ type: 'image', url: `data:${i.mediaType};base64,${i.data}` }))),
     // The process and the thread are warm before the first line (task row 81): their boot is paid while nobody waits.
     // The thread opens on the provider's own prefix, which is the front's.
     warm: () => {

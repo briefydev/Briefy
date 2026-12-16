@@ -98,6 +98,15 @@ describe('invocation and work request identities', () => {
     after.close();
   });
 
+  it('lowers an ended call’s reservation to the most it can have spent, and never raises it', () => {
+    const store = freshStore(), parent = root(store);
+    for (const id of ['cut', 'small']) expect(store.beginInvocation({ ...start(parent), id }, () => 500).ok).toBe(true);
+    expect(store.endInvocation('cut', { outcome: 'error', most: { tokens: 120, usd: null } }).ok).toBe(true);
+    expect(store.endInvocation('small', { outcome: 'error', most: { tokens: 9_000, usd: null } }).ok).toBe(true);
+    expect(store.reservedCalls(parent)).toMatchObject({ ok: true, value: [{ reserved: 120 }, { reserved: 500 }] });
+    store.close();
+  });
+
   it('lets admission pass an ended call whose every retry was counted, never one still running or with another problem', () => {
     const store = freshStore(), parent = root(store), all = ['counted', 'running', 'other'];
     const holding = (): readonly string[] => { const held = store.invocationIssues({ allowReservedPending: true }); return held.ok ? held.value.map((line) => line.replace(/:.*$/u, '')) : ['unreadable']; };

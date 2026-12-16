@@ -1,4 +1,5 @@
 // The wording every surface shares. Small on purpose: a rule about English, not about a screen.
+import { remembered } from './remembered.js';
 import { localTryAgain } from './time.js';
 
 /** The lines of a text that say something. A blank row is not a line anyone reads, and two surfaces that count
@@ -292,36 +293,13 @@ export const FOR_AN_UPDATE = 'for an update';
 export const WITH_GOAL = 'with goal';
 /** Why a task whose agent run was never confirmed ended is held (`reopen.ts claimPause`): its attempt stands as it was. */
 export const CLAIM_HELD = 'because an earlier agent run of it was never confirmed ended, and another could do its work twice';
-/** What a resume refused for good says (`retry-limits.ts resumeBar`): no record of the work lets a run take it up. */
-export const CANNOT_GO_ON = 'nothing can carry it on from where it stopped';
-/** A correction whose outcome no record settles (`retry-limits.ts`): no resume takes it up, so its pause never names one.
- *  **In words a person can act on** (the fourth walk, 2026-11-29): it read "Correction outcome or remaining allowance is
- *  unresolved; ordinary resume cannot replenish it. — only your own new request carries on", a "Resume?" stood under it,
- *  and the chat, asked to carry on, resumed the task and said so while nothing ran. After `paused `, as the news says it. */
-export const CORRECTION_HELD = `as ${CANNOT_GO_ON}`;
-/** What does carry such work on: the same ask, made again, is a task of its own with an allowance of its own. */
-export const ASK_AGAIN = 'ask for the work again: it is filed as a new task';
-/** The hold as rows written before these words said it: still read as the hold it is. */
-const CORRECTION_HELD_ONCE = 'Correction outcome or remaining allowance is unresolved; ordinary resume cannot replenish it.';
-/** Whether a pause's why is that hold itself, in either words: a pause that leaves the attempt as it was. */
-export const correctionHeld = (why: string): boolean => why.startsWith(CORRECTION_HELD) || why.startsWith(CORRECTION_HELD_ONCE);
-export const PAUSE_ENDS: readonly string[] = ['/resume to continue', ASK_AGAIN, 'only your own new request continues it'];
-export const pauseLift = (why: string, taskId: string): string => (noResume(why) ? ASK_AGAIN : resumeLift(taskId));
-export const pauseEnd = (why: string): string => (noResume(why) ? ASK_AGAIN : '/resume to continue');
-/** A start that stayed silent through every try it had: the allowance for those is spent, and no resume gives it back
- *  (it read "…allowance is exhausted; /resume to continue", and that resume was held at once). */
-export const STARTUP_SPENT = 'no start attempts are left';
-/** A start whose correction was granted, then ended before any record settled it (`retry-limits.ts endedStartup`). */
-export const STARTUP_UNSETTLED = 'its last start ended before Briefy could tell whether it worked';
+/** A run that found another run's correction still open on its task. A resume starts it over (`retry-limits.ts`). */
+export const CORRECTION_HELD = 'as an earlier run of it had not closed';
+/** What a pause ends with. The last two are on rows written while a resume could be refused: still read as pauses. */
+export const PAUSE_END = '/resume to continue';
+export const PAUSE_ENDS: readonly string[] = [PAUSE_END, 'ask for the work again: it is filed as a new task', 'only your own new request continues it'];
 /** A correction asked for past the task's allowance (`retry-limits.ts grantRefusal`). */
 export const RETRIES_SPENT = 'no fix attempts are left';
-/** These holds as rows written before the words above said them: still read as the holds they are. */
-const SAID_ONCE: readonly string[] = [CORRECTION_HELD_ONCE, 'remaining startup correction allowance is exhausted', 'startup correction outcome remains unresolved', 'the task correction retries are spent'];
-const NO_RESUME_SAID: readonly string[] = [CORRECTION_HELD, STARTUP_SPENT, STARTUP_UNSETTLED, RETRIES_SPENT, ...SAID_ONCE];
-/** Whether a pause's own words — its why, or the row's summary that holds it — say that no resume carries it on. */
-export function noResume(said: string): boolean {
-  return NO_RESUME_SAID.some((words) => said.includes(words));
-}
 /** A pause's lift as the news says it: a resume is what carries it on; any other lift says what to do itself. */
 export const liftSaid = (lift: string): string => (lift.startsWith('/resume') ? `${lift} carries on` : lift);
 /** How a task's checks end it: held with the evidence unresolved (`recourse.ts`), or refused (`verify.ts`). */
@@ -333,39 +311,10 @@ export function endedAtChecks(summary: string): boolean {
 }
 /** What a task that stopped on a contradiction in its own brief is called, on its row and everywhere it is read. */
 export const CONFLICT_WORD = 'conflict';
-/** **A row that ended waiting on your word**: its checks ended it, or it named a conflict nobody settled. Its refused
- *  report is unsettled on record, so a resume with no words is never admitted (`retry-limits.ts resumeBar`) — the screen
- *  offers none — and one with your words is the answer its card waited for (`answerHeld`). */
-export function awaitsYourWord(summary: string): boolean {
-  return endedAtChecks(summary) || summary.startsWith(`${CONFLICT_WORD}: `);
-}
 /** How a goal says on a task's row that it settled that task's conflict (`goal-block.ts`): the word its resume carries. */
 const CONFLICT_SETTLED = `${CONFLICT_WORD} settled by `;
 const SETTLED_BY = ': ';
 export const conflictSettled = (by: string, answer: string): string => `${CONFLICT_SETTLED}${by}${SETTLED_BY}${answer}`;
-export function settledByGoal(summary: string): boolean {
-  return summary.startsWith(CONFLICT_SETTLED);
-}
-/** The answer such a row gives, after who gave it: '' for any other row. */
-export const settledAnswer = (summary: string): string => {
-  const at = settledByGoal(summary) ? summary.indexOf(SETTLED_BY, CONFLICT_SETTLED.length) : -1;
-  return at < 0 ? '' : summary.slice(at + SETTLED_BY.length).trim();
-};
-/** The resume the owner's own words make, as a line to fill in. */
-export const resumeWith = (taskId: string): string => `/resume ${taskId} <what holds>`;
-/** **What a stopped row's own words say a resume of it needs**, one reading for every screen that offers one (the fourth
- *  walk, 2026-11-29: the board's `try again`, the bar and the shell each named a bare `/resume` the door refused):
- *  `word` where it ended waiting on yours, `none` where no resume carries it on, null where a plain one may. The daemon's
- *  doors read the attempt itself (`retry-limits.ts resumeBar`); a screen has the row alone. */
-export const resumeHold = (summary: string): 'word' | 'none' | null => (awaitsYourWord(summary) ? 'word' : noResume(summary) ? 'none' : null);
-/** The line that carries a stopped row on, as that reading says it. */
-export const resumeNext = (taskId: string, summary: string): string => {
-  const hold = resumeHold(summary);
-  return hold === 'word' ? resumeWith(taskId) : hold === 'none' ? ASK_AGAIN : resumeLift(taskId);
-};
-/** What carries a goal on past a step no resume carries on: the command that lets it go without the step, and the ask. */
-export const goOnWithout = (command: string, taskId: string): string => `${command} ${taskId} lets the goal go on without it, and asking for the work again redoes it`;
-
 /** **A bare yes or no, typed on a card** (an allow/deny card read a typed `y` as a refusal): the words alone, in any case,
  *  with any trailing punctuation. Anything longer is the person's own sentence, and the card reads it as theirs. */
 export const YES_WORDS: readonly string[] = ['y', 'yes', 'ok', 'okay', 'sure', 'allow it', 'go ahead'];
@@ -400,5 +349,5 @@ const ASKS_PR = /\b(?:open|opens|opening|create|make|raise|file|send|submit)\s+(
 const REFUSES = /\b(?:never|not|don['’]?t|dont|no|without)\b[^.\n]{0,24}$/iu;
 /** How far before an ask a refusal of it is looked for. */
 const REFUSED_WITHIN = 40;
-export const asksForPr = (request: string): boolean =>
-  [...request.matchAll(ASKS_PR)].some((m) => !REFUSES.test(request.slice(Math.max(0, m.index - REFUSED_WITHIN), m.index)));
+export const asksForPr = remembered((request: string): boolean =>
+  [...request.matchAll(ASKS_PR)].some((m) => !REFUSES.test(request.slice(Math.max(0, m.index - REFUSED_WITHIN), m.index))));

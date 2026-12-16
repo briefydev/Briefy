@@ -39,7 +39,7 @@ describe('what an action holds', () => {
   it('takes every line no model answers, but a shell line and the conversation\'s own commands', () => {
     expect(isAction('command', '/merge 5', null)).toBe(true);
     expect(isAction('task', 'add a readme', null)).toBe(true);
-    expect(isAction('chat', 'what model are you on', 'gpt-x')).toBe(true);
+    expect(isAction('chat', 'yes', 'a card waits')).toBe(true);
     expect(isAction('chat', 'why is the build red', null)).toBe(false);
     expect(isAction('command', '/model gpt-x', null)).toBe(false);
     expect(isAction('command', '!ls', null)).toBe(false);

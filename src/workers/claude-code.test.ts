@@ -70,6 +70,8 @@ vi.mock('./pty-worker.js', async (original) => {
   } };
 });
 vi.mock('./own-config.js', async (original) => ({ ...(await original<typeof import('./own-config.js')>()), seedOwnConfig: (): null => null }));
+/** The setup a worker carries is proved in `worker-setup.test.ts`: here nothing of your own is read. */
+vi.mock('./worker-setup.js', async (original) => ({ ...(await original<typeof import('./worker-setup.js')>()), carrySetup: () => Promise.resolve() }));
 
 vi.mock('node:child_process', async (original) => {
   const actual = await original<typeof import('node:child_process')>();
@@ -208,10 +210,11 @@ const spawned = async (adapter = claudeCodeKeyAdapter): Promise<{ readonly cwd: 
 };
 
 describe('a Claude worker reads the repo’s instructions and none of its settings', () => {
-  it('opens the headless session on no settings source, the worktree named again for its instruction files alone', async () => {
+  it('opens the headless session on the developer’s own settings and plugins, the worktree named again for its instruction files alone', async () => {
     const { cwd, options } = await spawned();
     // `project` was the repo's settings.json with the instructions: its allow rules, its hooks, its env.
-    expect(options['settingSources']).toEqual([]);
+    expect(options['settingSources']).toEqual(['user']);
+    expect(options['plugins']).toBeUndefined();
     expect(options['additionalDirectories']).toEqual([cwd]);
     expect(options['env']).toMatchObject({ CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: '1' });
     // …which is why its brief does not send it to read them again (decision 26, `brief.ts RULES_REFERENCE`), either way.
@@ -269,7 +272,7 @@ describe('a worker is offered only what it may use, and keeps no memory of its o
   };
 
   it('names the same tools off on your key’s SDK session and on your plan’s installed CLI', async () => {
-    const off = ['Agent', 'Task', 'Workflow', 'ScheduleWakeup', 'ListAgents'];
+    const off = ['Workflow', 'ScheduleWakeup', 'ListAgents'];
     expect((await spawned()).options['disallowedTools']).toEqual(off);
     await withInstalled((run) => {
       expect(run.args.filter((_, i) => run.args[i - 1] === '--disallowedTools')).toEqual([off.join(',')]);
@@ -515,12 +518,12 @@ describe('own-calls plan workers on the shared persistent driver', () => {
     try {
       expect(run.options.detached).toBe(true);
       expect(run.args).toEqual(expect.arrayContaining([
-        '--tools', 'default', '--exclude-dynamic-system-prompt-sections', '--disallowedTools', 'Agent,Task,Workflow,ScheduleWakeup,ListAgents',
-        '--setting-sources', '', '--include-partial-messages', '--strict-mcp-config',
+        '--tools', 'default', '--exclude-dynamic-system-prompt-sections', '--disallowedTools', 'Workflow,ScheduleWakeup,ListAgents',
+        '--setting-sources', 'user', '--include-partial-messages', '--strict-mcp-config',
         '--json-schema', '--model', 'opus', '--resume', SESSION_ID,
         '--settings', '{"fastMode":true}', '--allowedTools', 'mcp__docs',
       ]));
-      // The repo's packs, each as a plugin folder of Briefy's own: the one way a worker that reads no settings gets a skill.
+      // The repo's packs, each as a plugin folder of Briefy's own, then the plugins the developer enabled for themselves.
       expect(run.args.slice(-4)).toEqual(['--plugin-dir', '/briefy/packs/video', '--plugin-dir', '/briefy/packs/sheet']);
       expect(run.args).not.toContain('--bare');
       expect(run.args).not.toContain('--include-hook-events');

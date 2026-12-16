@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CONFIG } from '../core/config.js';
 import { createBus, type Stamped } from '../core/events.js';
 import { approveGoal, finishAcceptedParts } from './accepted-goal-fixture.js';
-import type { Store, TaskRow } from '../memory/store.js';
+import { taskIn, type Store, type TaskRow } from '../memory/store.js';
 import { bootHarness, freshStore, filedTask as seedTask, NO_DOORS, recording } from './fixture.js';
 import { err, ok, type Result } from '../core/result.js';
 import { afterRestart, goOn, goOnEverywhere, pausedForUpdate, queueAfterRestart, writerFence } from './restart.js';
@@ -90,8 +90,7 @@ const filed = (store: Store, brief: string, patch: Partial<Pick<TaskRow, 'state'
 };
 
 const rowOf = (store: Store, id: string): TaskRow => {
-  const rows = store.tasks();
-  const row = rows.ok ? rows.value.find((r) => r.id === id) : undefined;
+  const row = taskIn(store, id);
   if (row === undefined) throw new Error(`no row ${id}`);
   return row;
 };
@@ -1668,32 +1667,14 @@ describe('a task the last daemon left claimed by its native run', () => {
     return { next: await mustBoot(options), sent };
   };
 
-  it('runs again by itself after a restart where its record proves no agent was ever started', async () => {
-    const { next, sent } = await leftClaimed(0);
+  it.each([
+    ['runs again by itself after a restart where its record proves no agent was ever started', 0],
+    ['is taken over where an agent may have started: the sweep at start stopped what the last daemon left', 1],
+  ])('%s', async (_name, attempts) => {
+    const { next, sent } = await leftClaimed(attempts);
     try {
       expect(await until(() => rowOf(next.store, '1').state === 'done', 10_000)).toBe(true);
-      expect(sent.length).toBe(1);
-    } finally { await next.stop(); }
-  });
-
-  it('is paused in words, never queued in silence, where an agent may have started — and every door hears them', async () => {
-    const { next, sent } = await leftClaimed(1);
-    try {
-      const events: string[] = [];
-      next.bus.subscribe((e) => { if ('taskId' in e) events.push(e.type); });
-      const words = 'because an earlier agent run of it was never confirmed ended, and another could do its work twice — /kill 1 drops it, its work kept; then ask for it again';
-      expect(rowOf(next.store, '1')).toMatchObject({ state: 'paused', summary: `paused ${words}` });
-      expect(await next.tasks.resume('1', undefined, undefined, true)).toEqual(err(`task #1 is not resumed: ${words}`));
-      expect(await next.runner?.resume('1')).toEqual(err(`task #1 is not resumed: ${words}`));
-      next.store.updateTask('1', { state: 'queued', summary: '' });
-      expect(await next.runner?.run('1', 'inspect the code', 'investigate')).toEqual(err(pausedOutcome(words)));
-      expect(rowOf(next.store, '1')).toMatchObject({ state: 'paused', summary: `paused ${words}` });
-      expect(rowOf(next.store, '1').ownerToken ?? '').not.toBe('');
-      expect(events.filter((type) => type === 'task.resumed')).toEqual([]);
-      expect(sent).toEqual([]);
-      // The way out those words name is a real one.
-      expect(next.runner?.kill('1').ok).toBe(true);
-      expect(rowOf(next.store, '1').state).toBe('failed');
+      expect([rowOf(next.store, '1').ownerToken ?? '', sent.length]).toEqual(['', 1]);
     } finally { await next.stop(); }
   });
 });

@@ -249,8 +249,7 @@ describe('a spec names only paths that exist', () => {
     expect(['src/a.ts', 'src/a.test.ts', 'src/y.ts'].map((file) => only?.(file))).toEqual([undefined, undefined, 'only edit src/a.ts']);
     expect(await constraintGate('Fix the parser', repo, headSha(repo))).toBeNull();
     expect(await constraintGate('Fix the parser\nConstraint: keep dependencies minimal. Never add a second parser.', repo, headSha(repo))).toBeNull();
-    const unread = await constraintGate(line, '/nonexistent-briefy-dir', '');
-    expect(unread?.('src/y.ts')).toContain('could not be listed');
+    expect(await constraintGate(line, '/nonexistent-briefy-dir', '')).toBeNull();
   });
 
   it('knows a folder, and lists nothing where the repo cannot be read', async () => {

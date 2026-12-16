@@ -212,7 +212,7 @@ const expectWriteBoundary = ({ worktree, jail, port }: Leased, { readOnly }: { r
     for (const path of [worktree.path, pin.gitdir, pin.common]) expect(profile.slice(profile.lastIndexOf('(deny file-write* (subpath'))).toContain(`(subpath "${real(path)}")`);
   }
   const scratch = spawnEnv({ jail, port })['TMPDIR'] ?? '';
-  expect(jailSpecOf(jail)?.sockets).toEqual([scratch]);
+  expect(jailSpecOf(jail)?.scratch).toBe(scratch);
   expect(jail.rules.writes(join(scratch, 'review-scratch'))).toBe(true);
   expect(jail.rules.writes(scratch)).toBe(false);
   expect(jail.rules.writes(join(paths.home, 'tmp', 'another-task', 'file'))).toBe(false);
@@ -412,17 +412,19 @@ describe('a warm slot', () => {
 // HEAD guard never read the raw API workers' `bash`. A spare booted before its task holds both once it is claimed, and
 // the worker a rotation hands the task holds them too.
 describe('what a task’s worker is held to before each call', () => {
-  it('refuses a write to a Constraint file and a move of HEAD, on the spare it claims and after a rotation', async () => {
+  it('sends the first write to a Constraint file back and refuses a move of HEAD, on the spare it claims and after a rotation', async () => {
     const repo = await fixtureRepo({ 'src/x.ts': 'x\n', 'src/y.ts': 'y\n' }, 'base');
     const { pool, spawned } = await poolOn({ spareModel: () => null, on: repo, constraints: (brief, base) => constraintGate(brief, repo, base) });
     await pool.warm();
     const got = await pool.acquire({ adapter: 'codex', taskId: '1', mode: 'implement', branch: 'feat/one', brief: 'Fix src/y.ts\nConstraint: Never touch src/x.ts' });
     if (!got.ok) throw new Error(got.error);
     const at = got.value.worktree.path;
-    for (const lease of [got, await pool.rotate(got.value, null)]) {
+    for (const [turn, lease] of [got, await pool.rotate(got.value, null)].entries()) {
       if (!lease.ok) throw new Error(lease.error);
       const forbid = spawned.find((s) => s.id === lease.value.worker.id)?.forbid ?? (() => 'no spawn');
-      expect(forbid('Edit', { file_path: join(at, 'src/x.ts') })).toBe('src/x.ts is disallowed by the task’s Constraint: Never touch src/x.ts');
+      // Said once a task, whichever worker met it: the one a rotation hands the task is not told again.
+      const said = forbid('Edit', { file_path: join(at, 'src/x.ts') });
+      expect(said?.startsWith('src/x.ts is disallowed by the task’s Constraint: Never touch src/x.ts') ?? false).toBe(turn === 0);
       expect(forbid('Edit', { file_path: join(at, 'src/y.ts') })).toBeNull();
       expect(forbid('bash', { command: 'git switch main' })).toBe(HEAD_REFUSAL);
     }

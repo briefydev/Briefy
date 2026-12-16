@@ -2,18 +2,20 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CONFIG, type Config } from '../core/config.js';
 import type { UpdateShown } from '../core/update-check.js';
 import { UPDATE_SAID } from '../harness/safe-update.js';
-import { startUpdatePill, updatePill } from './update-pill.js';
+import { startUpdatePill, updatePill, type PillDeps } from './update-pill.js';
 
 const HOW = 'curl -fsSL https://briefy.sh/install | sh';
 
 /** A pill on a config held here: `set` moves its update block as a check would, `said` is every word it emitted. */
-const pill = (o: { readonly version?: string | null; readonly update?: Partial<Config['update']>; readonly miss?: string } = {}) => {
+const pill = (o: { readonly version?: string | null; readonly update?: Partial<Config['update']>; readonly miss?: string; readonly agents?: NonNullable<PillDeps['agents']>; readonly say?: (text: string) => void } = {}) => {
   const held = { config: DEFAULT_CONFIG, checks: 0 };
   const set = (u: Partial<Config['update']>): void => { held.config = { ...held.config, update: { ...held.config.update, ...u } }; };
   set(o.update ?? {});
   const said: (UpdateShown | null)[] = [];
   const p = startUpdatePill({
     how: () => HOW,
+    ...(o.agents === undefined ? {} : { agents: o.agents }),
+    ...(o.say === undefined ? {} : { say: o.say }),
     version: () => (o.version === undefined ? '0.2.0' : o.version),
     config: () => held.config,
     save: (patch) => Promise.resolve(void (held.config = { ...held.config, ...patch })),
@@ -25,6 +27,24 @@ const pill = (o: { readonly version?: string | null; readonly update?: Partial<C
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+describe('the agents’ updates on the pill (2026-12-13)', () => {
+  it('shows them where Briefy has no news of its own, lists them on /update, and installs them only on /update agents', async () => {
+    let words: string | null = '2 agent updates';
+    const told = vi.fn(() => { words = null; return Promise.resolve('Alpha 2.0.0 is out'); }), updateAll = vi.fn(() => Promise.resolve('Alpha updated')), say = vi.fn();
+    const { p, said, set } = pill({ agents: { words: () => words, look: () => Promise.resolve(), told, updateAll }, say });
+    expect(p.shown()).toEqual({ kind: 'agents', version: '2 agent updates', how: '/update' });
+    set({ latest: '0.3.0' });
+    expect(p.shown()?.kind).toBe('out');
+    set({ latest: '' });
+    expect((await p.answer()).split('\n').at(-1)).toBe('Alpha 2.0.0 is out');
+    expect([p.shown(), updateAll.mock.calls.length]).toEqual([null, 0]);
+    expect(await p.choose('agents')).toMatchObject({ ok: true });
+    expect(said.at(-1)).toMatchObject({ kind: 'agents', version: 'Updating agents' });
+    await vi.waitFor(() => { expect(say).toHaveBeenCalledWith('Alpha updated'); });
+    expect(p.shown()).toBeNull();
+  });
 });
 
 describe('the update pill (2026-12-11)', () => {
@@ -82,6 +102,6 @@ describe('the update pill (2026-12-11)', () => {
     expect(await kept('notify')).toEqual([true, true, false]);
     expect(await kept('off')).toEqual([true, false, false]);
     expect(await kept('automatic')).toEqual([true, true, true]);
-    expect(await r.p.choose('sometimes')).toEqual({ ok: false, error: 'usage: /update automatic|notify|off' });
+    expect(await r.p.choose('sometimes')).toEqual({ ok: false, error: 'usage: /update automatic|notify|off|agents' });
   });
 });

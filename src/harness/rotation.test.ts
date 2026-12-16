@@ -4,7 +4,6 @@ import { expectNoTaskFailures, standInLeg } from './retry-fixture.js';
 // many alerts, a failed save that starts nothing, and a worker taken over that never acts again. A full context hands
 // nothing over: the CLI compacts its own session, and the worker's own words never do (owner, 2026-12-13).
 import { describe, expect, it, vi } from 'vitest';
-import { KILL } from '../core/budgets.js';
 import type { Stamped } from '../core/events.js';
 import { err } from '../core/result.js';
 import * as time from '../core/time.js';
@@ -14,9 +13,8 @@ import { emptyCheckpoint, type Checkpoint } from '../workers/report.js';
 import type { Booted } from './boot.js';
 import * as credit from './credit.js';
 import { bootHarness } from './fixture.js';
-import { answerRunner } from './model-fixture.js';
+import { answerRunner, switchesOnMove } from './model-fixture.js';
 import { sentBack, unusable } from './rotation.js';
-import { spentOf } from './spend.js';
 import * as workerAnswer from './worker-answer.js';
 
 const PROSE = 'thinking aloud about the routes table';
@@ -44,6 +42,7 @@ const scripted = (spawns: Spawns, legs: readonly (readonly WorkerEvent[])[]) => 
 const run = async (legs: readonly (readonly WorkerEvent[])[], before?: (b: Booted) => void): Promise<{ readonly b: Booted; readonly seen: readonly Stamped[]; readonly given: () => Spawns }> => {
   const spawns: Spawns = [];
   const { b, seen } = await observe(scripted(spawns, legs));
+  switchesOnMove(b);
   before?.(b);
   await b.runner?.run('1', 'add auth to the api', 'implement');
   return { b, seen, given: () => spawns.filter((s) => s.length > 0) };
@@ -57,7 +56,7 @@ const over = async (r: Awaited<ReturnType<typeof run>>, rotated: number, workers
   expect(r.seen.some((e) => e.type === ending)).toBe(true);
 };
 
-describe('a rotation on a served model that moved', () => {
+describe('a hand-over to the next worker, at a person’s switch', () => {
   // Owner's store, 2026-10-30: #3396 (g228) and #3500 (g238) met a raw capacity failure in the hand-over's checkpoint
   // ask, both on the selected native model.
   it('retries capacity during the hand-over and pauses on the selected model and login', async () => {
@@ -77,6 +76,7 @@ describe('a rotation on a served model that moved', () => {
     } as const;
     try {
       const { runner, acquire } = answerRunner(h, lease);
+      h.bus.subscribe((e) => { if (e.type === 'task.alert' && e.kind === 'model-mismatch') void runner.switch('1', { adapter: 'codex-native', model: 'm-3' }); });
       const result = await runner.run('1', 'add auth', 'investigate');
       expect(result).toEqual(err(expect.stringContaining(`paused gpt-6.1-sol at capacity: ${capacity}`)));
       expect(h.store.task('1')).toMatchObject({ ok: true, value: { state: 'paused', adapter: 'codex-native', model: 'gpt-6.1-sol' } });
@@ -106,13 +106,13 @@ describe('a rotation on a served model that moved', () => {
     expect(next).not.toContain(PROSE);
   });
 
-  it('rotates once and starts one worker, however many alerts come in the leg and in the checkpoint ask', async () => {
+  it('rotates once and starts one worker, however many switches come in the leg and in the checkpoint ask', async () => {
     const r = await run([
       [...MODEL_MOVED, ...MODEL_MOVED, ...MODEL_MOVED, { type: 'text', text: PROSE }],
       [...MODEL_MOVED, ...MODEL_MOVED, checkpoint({ done: ['read the routes'], remaining: ['wire the middleware'] })],
     ]);
     await over(r, 1, 2, 'task.done');
-    // The leg and the checkpoint ask, and nothing more, on the worker the alerts came from.
+    // The leg and the checkpoint ask, and nothing more, on the worker the switches came to.
     expect(r.given()[0]).toHaveLength(2);
   });
 
@@ -146,26 +146,6 @@ describe('a rotation on a served model that moved', () => {
     });
     await over(r, 1, 1, 'task.failed');
     expect(r.seen.flatMap((e) => (e.type === 'task.failed' ? [e.message] : []))).toEqual([expect.stringContaining('killed by you')]);
-  });
-
-  // The ask after each alert is billed on the ledger, and its spend went to no budget: two alerts' asks let a task run on
-  // past the budget its ledger already read. The legs spend little, so the rate that closes a task near its cap
-  // (`watch.ts nearCap`) never fires, and only the second ask, counted, crosses the budget.
-  it('counts the checkpoint ask after each alert in the task budget once, and the kill reads the ledger’s sum', async () => {
-    const little = 1_000;
-    const spending = (input: number): WorkerEvent => ({ type: 'usage', usage: { input, output: 0, cacheRead: 0, cacheWrite: 0 }, contextTokens: 900, costUsd: 0, window: 1000, model: null });
-    const r = await run([
-      [spending(little), ...MODEL_MOVED],
-      [spending(little), checkpoint({ remaining: ['wire the middleware'] })],
-      [spending(little), ...MODEL_MOVED],
-      [spending(KILL.maxTaskTokens - 3 * little + 1), checkpoint({ remaining: ['test the middleware'] })],
-    ]);
-    const rows = r.b.store.usage({ taskId: '1' });
-    await over(r, 1, 2, 'task.failed');
-    const ledger = rows.ok ? rows.value.filter((u) => u.path === 'worker').reduce((n, u) => n + spentOf(u, 1).weighted, 0) : 0;
-    expect(ledger).toBe(KILL.maxTaskTokens + 1);
-    expect(r.seen.flatMap((e) => (e.type === 'task.alert' && e.kind === 'kill' ? [e.detail] : []))).toEqual([expect.stringContaining(`${String(ledger)} weighted tokens spent: over the task budget`)]);
-    expect(r.seen.flatMap((e) => (e.type === 'task.failed' ? [e.message] : []))).toEqual([expect.stringContaining('over the task budget')]);
   });
 
   it('takes a report sent back while the hand-over was pending to the next worker, never the same session', async () => {

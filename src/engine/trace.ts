@@ -5,7 +5,7 @@
 // so the gesture — a wheel's momentum burst, a trackpad's flick, a notch — is kept with its own timing; every
 // frame's three numbers (`stalls.ts`: plan · compose+diff · write) so a slow terminal can be told from a slow
 // frame; and the terminal's own answers (DEC 2026, the pointer protocol) so the first question is answered.
-// E77 replays the file on its stand (`evals/e77/replay.ts`) — the owner's gesture becomes a permanent case.
+// E77 replayed the file on its stand until it was retired.
 //
 // Nothing here is on the hot path but a push onto an array: the file is written on a timer, and synchronously
 // then, so a client that dies loses at most a quarter-second of trace. The reader lives beside the writer so the
@@ -120,7 +120,7 @@ export const inputTrace = (o: Setting): InputTrace | null => {
 
 // ---- the reader: what E77's replay feeds its stand ----
 
-export type Traced = {
+type Traced = {
   readonly header: { readonly at: string; readonly program: string; readonly term: string; readonly size: Size; readonly sizes: CockpitSizes };
   /** Every chunk, in order, `at` in microseconds from the trace's start. */
   readonly inputs: readonly { readonly at: number; readonly bytes: string }[];

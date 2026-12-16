@@ -1,0 +1,31 @@
+// **Whether the user's own CLI trusts this folder** (2026-12-15). A project may carry settings of its own for the CLI — its
+// hooks, rules, skills, helper agents and servers — and they run code, so the CLI asks in its own terminal before it reads
+// them. A session driven from here is never asked: it would run them at once. So the chat reads them where the user has
+// already said yes in that terminal, and only there; elsewhere it reads the user's own settings, as it always did.
+import { readFile, realpath, stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { tryCatch } from '../core/result.js';
+import { isObject } from '../core/schema.js';
+
+/** The checkout `dir` lies in, and the repo a linked worktree belongs to, whose trust the CLI reads for it. */
+const checkoutsOf = async (dir: string): Promise<readonly string[]> => {
+  const at = join(dir, '.git'), there = await tryCatch(() => stat(at));
+  if (!there.ok) return dirname(dir) === dir ? [] : checkoutsOf(dirname(dir));
+  if (there.value.isDirectory()) return [dir];
+  const link = await tryCatch(() => readFile(at, 'utf8'));
+  const main = link.ok ? /^gitdir: (.+)\/\.git\/worktrees\//u.exec(link.value)?.[1] : undefined;
+  return main === undefined ? [dir] : [dir, main];
+};
+
+const configFile = (env: NodeJS.ProcessEnv): string => join(env['CLAUDE_CONFIG_DIR'] ?? homedir(), '.claude.json');
+
+export const trustedByCli = async (cwd: string, env: NodeJS.ProcessEnv = process.env): Promise<boolean> => {
+  const config = await tryCatch(async (): Promise<unknown> => JSON.parse(await readFile(configFile(env), 'utf8')));
+  const projects = config.ok && isObject(config.value) ? config.value['projects'] : undefined;
+  if (!isObject(projects)) return false;
+  const real = await tryCatch(() => realpath(cwd));
+  const folders = [...new Set([cwd, ...(real.ok ? [real.value] : [])])];
+  const all = [...folders, ...(await Promise.all(folders.map(checkoutsOf))).flat()];
+  return all.some((dir) => { const kept = projects[dir]; return isObject(kept) && kept['hasTrustDialogAccepted'] === true; });
+};

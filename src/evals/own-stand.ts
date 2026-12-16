@@ -25,19 +25,19 @@ const PROFILE = 'chrome';
 
 /** What every stand on a Chrome over the wire has (E104's own Chrome, E124's door): its profile, an eye on the
  *  browser made again after it was closed and brought up anew, and every line the backend said. */
-export type WireStand = Eyes & { readonly profile: string; readonly eye: () => Promise<Chrome>; readonly logged: string[] };
-export type OwnStand = WireStand & { readonly own: OwnChrome };
+type WireStand = Eyes & { readonly profile: string; readonly eye: () => Promise<Chrome>; readonly logged: string[] };
+type OwnStand = WireStand & { readonly own: OwnChrome };
 
 /** A second client of the backend's wire — the own Chrome's pipe, the door's socket (T44) — the eye a case drives a
  *  page with: its calls and its sessions ride the backend's wire, and its `close` leaves that wire up. */
-export const eyeOn = (own: OwnChrome, binary: string): Promise<Chrome> => {
+const eyeOn = (own: OwnChrome, binary: string): Promise<Chrome> => {
   const wire = own.wire();
   if (wire === null) return Promise.reject(new Error('the browser is not up'));
   return Promise.resolve({ cdp: { ...wire, close: () => undefined }, binary, extensionId: '', close: () => Promise.resolve() });
 };
 
 /** The stand's log: every line the backend says, kept for the cases that read them. */
-export const standLog = (): { readonly logged: string[]; readonly log: (l: string) => void } => {
+const standLog = (): { readonly logged: string[]; readonly log: (l: string) => void } => {
   const logged: string[] = [];
   return { logged, log: (l) => { logged.push(l); } };
 };

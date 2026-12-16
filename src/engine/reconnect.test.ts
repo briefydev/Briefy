@@ -59,6 +59,19 @@ const POLL = { timeout: 500, interval: 5 };
 const until = (cond: () => boolean): Promise<void> => vi.waitFor(() => { expect(cond()).toBe(true); }, POLL);
 
 describe('holderOf', () => {
+  // The live walk, 2026-12-15: a window opened as its daemon restarted onto newer code stood at "Disconnected" for good.
+  it('tells a listener of a death that came before it listened, and not once the next socket is in', async () => {
+    const first = mortal(), holder = holderOf(first.client), heard: string[] = [];
+    first.die();
+    holder.onDead(() => heard.push('early'));
+    expect(heard).toEqual([]);
+    await Promise.resolve();
+    holder.swap(mortal().client);
+    holder.onDead(() => heard.push('late'));
+    await Promise.resolve();
+    expect(heard).toEqual(['early']);
+  });
+
   it('fans events and deaths from whatever socket is underneath, and keeps the repo stamp across a swap', () => {
     const first = mortal();
     const holder = holderOf(first.client);
@@ -86,7 +99,7 @@ describe('holderOf', () => {
     const holder = holderOf(first.client);
     first.die();
     const merged = holder.call('task.merge', { taskId: '7' });
-    const read = holder.call('board.list');
+    const [read, line, named] = [holder.call('board.list'), holder.call('turn.run', { input: 'add a test' }), holder.call('turn.run', { input: 'add a test', ref: 'r1' })];
     await sleep(0);
     const second = mortal();
     holder.swap(second.client);
@@ -95,6 +108,8 @@ describe('holderOf', () => {
     expect(was?.cid).toMatch(/^[0-9a-f-]{36}$/u);
     expect(again?.cid).toBe(was?.cid);
     expect(second.calls).not.toContain('board.list');
+    // A line to the chat goes again the same way; one sent under a name of its own is asked for by it, not sent twice.
+    expect([(await line).ok, (await named).ok, second.asked.filter((a) => a.method === 'turn.run').map((a) => a.cid)]).toEqual([true, false, [first.asked.find((a) => a.method === 'turn.run')?.cid]]);
   });
 
   it('a close of its own is not a death', () => {
@@ -299,6 +314,16 @@ describe('createReconnect', () => {
     up = true;
     await until(() => !s.state().extra.gone);
     expect(s.state().ui.newTask).toBe('half a line');
+    stop();
+  });
+
+  it('knocks again where the new socket dies while the room is read off it, and is back only on one that lives', async () => {
+    const second = mortal({ board: () => { second.die(); return []; } });
+    const sockets = [second, mortal()];
+    const { first, s, said, stop } = rig(() => { const next = sockets.shift(); return next === undefined ? err('ECONNREFUSED') : ok(next.client); });
+    first.die();
+    await until(() => said.length > 0);
+    expect([said, s.state().extra.gone, sockets.length, second.calls.includes('board.list')]).toEqual([[BACK], false, 0, true]);
     stop();
   });
 
@@ -555,16 +580,27 @@ describe('createReconnect', () => {
       });
       return daemon;
     };
-    const away = async (next: FakeClient): Promise<{ readonly next: FakeClient; readonly tree: Tree; readonly cards: readonly string[]; readonly said: readonly string[] }> => {
+    const away = async (next: FakeClient, heard: readonly Stamped[] = []): Promise<{ readonly busy: boolean; readonly next: FakeClient; readonly tree: Tree; readonly cards: readonly string[]; readonly said: readonly string[] }> => {
       const { first, s, stop } = rig(() => ok(next.client), { tail: [CREATED] });
       // A card the daemon that went had up, drawn here: gone with it, never kept as the new daemon's.
       s.dispatch({ type: 'local.restore', questions: [{ ...CARD, questionId: 'went-with-it' }] });
-      first.emit(CREATED);
+      for (const e of [CREATED, ...heard]) first.emit(e);
       first.die();
       await until(() => !s.state().extra.gone);
       stop();
-      return { next, tree: s.state().tree, cards: s.state().screen.questions.map((q) => q.questionId), said: s.state().screen.questions.map((q) => q.text) };
+      return { busy: s.state().screen.busy, next, tree: s.state().tree, cards: s.state().screen.questions.map((q) => q.questionId), said: s.state().screen.questions.map((q) => q.text) };
     };
+    it('stays in the folder on screen: every call after a restart is about it', async () => {
+      const next = resuming({ more: false });
+      const stamped: string[] = [];
+      await away({ ...next, client: { ...next.client, attach: (folder) => { stamped.push(folder); } } });
+      expect(stamped).toEqual(['/a']);
+    });
+
+    it('ends the turn the daemon went down under: the new one says nothing is running', async () => {
+      const { busy, next: back } = await away(resuming({ more: false, kept: [] }), [{ type: 'turn.started', turnId: 't9', kind: 'chat', input: 'build it', seq: 2, at: 2 }]);
+      expect([busy, back.calls.includes('transcript.tail')]).toEqual([false, false]);
+    });
     it('reads the conversation after the newest event it heard and the rows since — never the board or the tail', async () => {
       const { next: back, tree, cards } = await away(resuming({ more: false }));
     expect(cards).toEqual(['q9']);

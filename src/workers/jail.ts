@@ -6,6 +6,7 @@
 // the confinement inherited through sh → node → sh. Two backends behind one interface — seatbelt on macOS,
 // bubblewrap on Linux — and no backend means no worker: the jail fails closed. `BRIEFY_JAIL=off` is the one way
 // to run unconfined, and it is said out loud at boot.
+import { SERVICES } from './jail-services.js';
 import { existsSync, lstatSync, readdirSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
@@ -22,7 +23,7 @@ import { CONTAINER_HOMES, containerPaths } from './jail-containers.js';
 import { AGENT_HOMES } from './agent-homes.js'; import { NATIVE_PROFILES } from '../providers/login-homes.js';
 import { pinnedDirs } from './daemon-git.js';
 import { inScratch, jailTemps } from './scratch.js';
-import { DESK_RULES, sbNet, sbString, type DeskOf } from './jail-net.js';
+import { sbNet, sbString } from './jail-net.js';
 
 export type JailBackend = 'seatbelt' | 'bwrap' | 'off';
 
@@ -72,10 +73,8 @@ export type JailSpec = {
    *  before (`scale.pinLocal` off). Seatbelt's alone: under bubblewrap the jail's loopback is its own. A check's jail
    *  names none, whatever its worker's does (`forChecks`). */
   readonly doors?: readonly number[];
-  /** Folders a filmed terminal's local IPC may live in (row 5). A worker with private scratch uses only that
-   *  directory, regardless of this list. Bubblewrap isolates filesystem sockets by mounts, not its network namespace. */
-  readonly sockets?: readonly string[];
-  /** This lease's private temporary directory, also carried to the keeper and every wrapped command. */
+  /** This lease's private temporary directory, also carried to the keeper and every wrapped command: the one place its
+   *  local sockets may live. Bubblewrap isolates filesystem sockets by mounts, not its network namespace. */
   readonly scratch?: string;
   /** **The only temp places it writes**, in place of the system's temp folders whole (`scratchDirs`): a typed chat line's
    *  turn folder and what the turn made (`harness/turn-scratch.ts`), so a program written on the line cannot empty
@@ -113,7 +112,7 @@ export type JailSpec = {
    *  `jail-guards.ts`): a room's CLI's say in the checkout, where that CLI reads an empty folder there as nothing. Seatbelt
    *  needs none: its rule on a guarded path holds one made later. */
   readonly blanks?: readonly string[];
-} & DeskOf;
+};
 
 /** A command to spawn instead of the one asked for. */
 export type Jailed = { readonly file: string; readonly args: readonly string[] };
@@ -221,7 +220,7 @@ export const scratchDirs = (): readonly string[] => [...existing(TMP_DIRS), tmpd
 export const netFor = (network: WorkerNetwork, mode: string): Net => (network === 'self' ? 'https' : mode === 'run' ? 'loopback' : 'none');
 
 /** Whether the jail keeps a path from every worker — a login, a key, a token under the home, and Briefy's own home
- *  but for its worktrees, each its own worker's to read — by the path it really has, so a link to one is one. What
+ *  but for its worktrees, each its own worker's to read, and what the person dropped — by the path it really has, so a link to one is one. What
  *  the daemon reads into a page for a goal (a file uploaded, dropped, pasted: `browser/hand-run.ts`) keeps to the
  *  same line: it never reads for a caller what no worker may. */
 export const keptFromWorkers = (path: string, home: string = homedir()): boolean => {
@@ -229,7 +228,13 @@ export const keptFromWorkers = (path: string, home: string = homedir()): boolean
   const at = onDiskSoFar(path);
   const within = (dir: string): boolean => at === dir || at.startsWith(`${dir}${sep}`);
   const secret = secretsOf(home).map(onDiskSoFar).some(within);
-  return secret || (within(onDiskSoFar(paths.home)) && !within(onDiskSoFar(paths.worktrees)) && !within(onDiskSoFar(paths.goalFiles)));
+  return secret || (within(onDiskSoFar(paths.home)) && !within(onDiskSoFar(paths.worktrees)) && !within(onDiskSoFar(paths.goalFiles)) && !dropsIn().some((d) => within(onDiskSoFar(d))));
+};
+
+/** Briefy's own logs, the one thing of its home a chat may be asked to read: the rest holds logins, keys and tokens. */
+export const ownLog = (path: string): boolean => {
+  const at = onDiskSoFar(path);
+  return dirname(at) === onDiskSoFar(paths.home) && at.endsWith('.log');
 };
 
 /** Every entry a directory already holds, bound read-only over itself: what an opened directory keeps. A symlink
@@ -241,33 +246,6 @@ const covers = (dir: string): readonly string[] =>
     .filter((p) => lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink() === false)
     .flatMap((p) => ['--ro-bind', p, p]);
 
-
-/** **The macOS services a jailed process may look up, and no other** (rooms task row 6, the reference's sandbox
- *  parity-plus). Every one was reachable but the clipboard's; every vendor sandbox keeps a short list. This is Anthropic's
- *  sandbox-runtime base list (after Chrome's policy) — logs, notifications, fonts, user and group lookups, the temp-dir
- *  helper, power, the app database read-only — with TLS trust evaluation beside it, since the jail's one way out is
- *  https. Left out on purpose: the clipboard (read, whatever was copied last, a password among it; written, a command
- *  in front of the next paste), the keychain's server, Apple Events, and launching apps, which would run outside the
- *  jail. */
-const SERVICES: readonly string[] = [
-  'com.apple.audio.systemsoundserver',
-  'com.apple.distributed_notifications@Uv3',
-  'com.apple.FontObjectsServer',
-  'com.apple.fonts',
-  'com.apple.logd',
-  'com.apple.lsd.mapdb',
-  'com.apple.PowerManagement.control',
-  'com.apple.system.logger',
-  'com.apple.system.notification_center',
-  'com.apple.system.opendirectoryd.libinfo',
-  'com.apple.system.opendirectoryd.membership',
-  'com.apple.bsd.dirhelper',
-  'com.apple.securityd.xpc',
-  'com.apple.trustd.agent',
-  // File watching: `fs.watch`, a dev server's reload, a CLI that watches its own files (2026-09-30: without it the
-  // third CLI quit at its first screen). The service answers only for paths the watcher may read.
-  'com.apple.FSEvents',
-];
 const subpaths = (dirs: readonly string[]): string => dirs.map((d) => `(subpath ${sbString(d)})`).join(' ');
 
 /** The seatbelt profile (macOS). Later rules win: everything readable, Briefy's own home denied, the worktree
@@ -280,9 +258,13 @@ const linesOf = (s: JailSpec): { readonly hidden: readonly string[]; readonly se
   const hidden = [...secretsOf(s.home), paths.toolOwners, ...s.denied];
   // A CLI outside the jail keeps its home to read, and only the folders it names in it to write (`cliOutside`).
   const homes = s.cliOutside === undefined ? { own: s.vendor, kept: [] } : { own: s.cliOutside.open, kept: s.vendor };
-  return { hidden, secrets: reals(hidden), own: [s.worktree, ...s.writable, ...homes.own, ...toolHomeOf(s)].map(realBeside), kept: [...homes.kept, ...answersIn(s)].map(realBeside), scratch: reals([...(s.temps ?? scratchDirs()), '/dev', ...jailTemps(s, () => existing(under(s.home, VENDOR_DIRS))).vendor]) };
+  return { hidden, secrets: reals(hidden), own: [s.worktree, ...s.writable, ...homes.own, ...toolHomeOf(s)].map(realBeside), kept: [...homes.kept, ...answersIn(s), ...dropsIn()].map(realBeside), scratch: reals([...(s.temps ?? scratchDirs()), '/dev', ...jailTemps(s, () => existing(under(s.home, VENDOR_DIRS))).vendor]) };
 };
 
+/** **What the person dropped or pasted, read by every worker and written by none** (`ui/drop.ts`, a phone's picture): kept in
+ *  Briefy's home, which is closed, so a worker asked to look at a screenshot could not open it (2026-12-13). Read as it
+ *  stands at the spawn: one dropped later lands in the same folder. */
+const dropsIn = (): readonly string[] => [join(paths.home, 'drops')];
 /** The daemon's answers to this jail's hooks, where it has any: read like a kept home, and never written (task row 116). */
 const answersIn = (s: JailSpec): readonly string[] => (s.answers === undefined ? [] : [s.answers]);
 /** What a process of the jail never writes: the guarded paths, and the answers. */
@@ -293,7 +275,7 @@ const pinnedIn = (s: JailSpec): readonly string[] => [...reals(s.pinned ?? []), 
 
 export const seatbeltProfile = (s: JailSpec): string => {
   const { hidden, secrets, own, kept, scratch } = linesOf(s);
-  const sockets = s.scratch === undefined ? reals(s.sockets ?? []) : [s.scratch].filter(notLink).map(realBeside);
+  const sockets = s.scratch === undefined ? [] : [s.scratch].filter(notLink).map(realBeside);
   return [
     '(version 1)',
     '(deny default)',
@@ -329,7 +311,7 @@ export const seatbeltProfile = (s: JailSpec): string => {
     ...readOnlyRules(s),
     // A pinned folder's own path, never what is in it: a rename, a removal or a link in its place is a write to the folder.
     ...(pinnedIn(s).length === 0 ? [] : [`(deny file-write* ${pinnedIn(s).map((d) => `(literal ${sbString(d)})`).join(' ')})`]),
-    ...sbNet(s.net, s.doors), ...(s.desk === true ? DESK_RULES : []),
+    ...sbNet(s.net, s.doors),
     ...sockets.flatMap((d) => [`(allow network-bind network-inbound (local unix-socket (subpath ${sbString(d)})))`, `(allow network-outbound (remote unix-socket (subpath ${sbString(d)})))`]),
     // Last, so no socket opened above reaches one: a container daemon's socket, and its clients (`jail-containers.ts`).
     ...containerRules(containerPaths(real, s.home)),
@@ -517,6 +499,7 @@ export const bwrapArgs = (s: JailSpec, bridge: Bridge | null = null, egress: Bri
     ...vendor,
     ...way,
     ...answersMounts(s),
+    ...reals(existing(dropsIn()).filter(notLink)).flatMap((d) => ['--ro-bind', d, d]),
     ...pinnedMounts(s),
     ...guardedMounts(s),
     ...blankMounts(s),

@@ -254,6 +254,7 @@ describe('what a task costs the conversation', () => {
     // A reason that is no way of stopping is set off from it, as the chat's news says it too (`front-wake.ts`).
     expect(pairOf(ev({ type: 'task.failed', taskId: '6', message: 'killed by you: removed from the crew' }))).toMatchObject({ result: 'by you — removed from the crew' });
     expect(pairOf(ev({ type: 'task.failed', taskId: '6', message: 'killed by you: stopped from the board' })).ink).not.toBe('fail');
+    expect(formOf(ev({ type: 'task.failed', taskId: '6', message: 'stopped by Briefy: its early review no longer wanted' }))).toBeNull();
   });
 
   // Task row 62 (the R20 review): a typed merge was drawn nowhere — its command answered in the corner, which expires,

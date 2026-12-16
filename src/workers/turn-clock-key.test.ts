@@ -139,12 +139,11 @@ const awaitCarry = async (s: Awaited<ReturnType<typeof started>>, carried: Promi
 const isolateSpendForClock = async (work: () => Promise<void>): Promise<void> => {
   const watch = spending.taskWatch;
   const day = vi.spyOn(spending, 'dayAllowance').mockReturnValue(ok(''));
-  const rows = vi.spyOn(spending, 'allowanceRows').mockImplementation((store, filter) => store.usage(filter));
   const admission = vi.spyOn(spending, 'reserveDayTokens').mockReturnValue(ok({ held: '', id: null }));
   // Keep real recorded tokens and watch counters; suppress only the incomplete-invocation admission refusal.
   const watches = vi.spyOn(spending, 'taskWatch').mockImplementation((o, taskId) => watch({ ...o, store: { ...o.store, invocationIssues: () => ok([]) } }, taskId));
   try { await work(); expect(admission).toHaveBeenCalled(); } finally {
-    watches.mockRestore(); admission.mockRestore(); rows.mockRestore(); day.mockRestore();
+    watches.mockRestore(); admission.mockRestore(); day.mockRestore();
   }
 };
 

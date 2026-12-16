@@ -54,6 +54,16 @@ describe('the cache count on the Messages API', () => {
   });
 });
 
+describe('a request on the Messages API with no system words', () => {
+  it('sends no system at all: an empty one is refused with its cache mark on it', async () => {
+    const stand = await standIn(() => eventStream(answer({}, {})));
+    vi.stubEnv('ANTHROPIC_BASE_URL', stand.url);
+    for (const prefix of ['', 'p']) for await (const event of anthropicProvider('test-key').stream({ model: 'claude-opus-5-5', prefix, messages: [{ role: 'user', content: 'ok?' }], tools: [], toolChoice: 'none', maxOutputTokens: 10, effort: 'none' })) expect(event.type).not.toBe('error');
+    stand.close();
+    expect(stand.heard.map((h) => 'system' in h.body)).toEqual([false, true]);
+  });
+});
+
 describe('an answer on the Messages API', () => {
   // The SDK hands on every named event since 0.136.0, where 0.131.0 let only the six kinds of a message through: one
   // more kind in the middle of an answer ended it as an error with no `done` (read in the pinned 1.8.0, 2026-11-16).

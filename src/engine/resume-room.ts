@@ -8,7 +8,7 @@
 // answer — is the full read it always was (`reconnect.ts refresh`).
 import { LIVE_EVENTS, stampedSchema, type Stamped } from '../core/events.js';
 import { boardSince, statusResult, transcriptSince, type BoardRow, type StatusResult } from '../core/rpc.js';
-import { questionOf } from './attach.js';
+import { endings, questionOf } from './attach.js';
 import type { Holder } from './reconnect.js';
 import type { Session } from './session.js';
 
@@ -44,7 +44,7 @@ export const readWhole = (m: Marks, events: readonly Stamped[]): void => {
 
 /** What was missed, read: the conversation's events and the board's rows since — or null where a resume cannot cover
  *  it. */
-type Missed = { readonly events: readonly Stamped[]; readonly rows: readonly BoardRow[]; readonly ids: ReadonlySet<string>; readonly pending: StatusResult['pending'] };
+type Missed = { readonly events: readonly Stamped[]; readonly rows: readonly BoardRow[]; readonly ids: ReadonlySet<string>; readonly status: StatusResult };
 const readMissed = async (holder: Holder, folder: string, m: Marks): Promise<Missed | null> => {
   const attached = await holder.call('repo.attach', { cwd: folder });
   if (!attached.ok) return null;
@@ -53,7 +53,7 @@ const readMissed = async (holder: Holder, folder: string, m: Marks): Promise<Mis
   const board = boardSince.safeParse(rowsSince.ok ? rowsSince.value : null);
   const status = statusResult.safeParse(up.ok ? up.value : null);
   if (!events.success || !board.success || !status.success || events.data.more) return null;
-  return { events: events.data.events.flatMap((e) => stampedOrNone(e)), rows: board.data.rows, ids: new Set(board.data.ids), pending: status.data.pending };
+  return { events: events.data.events.flatMap((e) => stampedOrNone(e)), rows: board.data.rows, ids: new Set(board.data.ids), status: status.data };
 };
 const stampedOrNone = (e: unknown): readonly Stamped[] => {
   const p = stampedSchema.safeParse(e);
@@ -69,6 +69,8 @@ export const resumeRoom = async (holder: Holder, s: Session, m: Marks): Promise<
   const drawn = missed.events.filter((e) => e.repo === undefined || e.repo === folder);
   for (const e of drawn) s.event(e, { replayed: true });
   marked(m, missed.events);
+  // A turn whose daemon went under it: nothing read says its end, and nothing will.
+  for (const e of endings(s.state().screen.open, missed.status, { seq: m.seq, at: m.at, repo: folder })) s.event(e, { replayed: true });
   // What the socket said while this was read goes on now, after it and in its order, less what the read drew: heard
   // ahead of the read it put an answer above its question, and drawn from both it was there twice (2026-10-24).
   // An answer that ended under the read is in it as one packed row, so its pieces up to what was read are drawn too.
@@ -79,6 +81,6 @@ export const resumeRoom = async (holder: Holder, s: Session, m: Marks): Promise<
   for (const id of Object.keys(s.state().tree.tasks)) if (!missed.ids.has(id)) s.event({ type: 'task.row', taskId: id, row: null, seq: m.seq, at });
   // The cards up are the daemon's to say, as on a whole read (`switch.ts landed`): a restarted daemon's own, never the
   // ones the last one held — those went with it.
-  s.dispatch({ type: 'local.restore', questions: missed.pending.map((p) => questionOf(p, s.state().attached.repo)) });
+  s.dispatch({ type: 'local.restore', questions: missed.status.pending.map((p) => questionOf(p, s.state().attached.repo)) });
   return true;
 };

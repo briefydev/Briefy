@@ -92,12 +92,11 @@ const escapeRest = (c: KeyContext): Command[] => {
   return escapeDraft(c);
 };
 
-/** Esc on the turn and what stands around it (the design, 2026-10-22). The follow-ups box's `esc drop`: with lines
- *  waiting and nothing typed, Esc lets the last one go and the turn runs on — `ctrl+c` stops it, and the line you type
- *  on says so; with none, Esc interrupts the turn. At rest, `Not now`: the latest reply's offer is put away. */
+/** Esc on the turn and what stands around it (the design, 2026-10-22): while it runs Esc stops it, lines waiting or
+ *  not, as a plain agent's does. With one waiting it dropped the line and the work ran on (2026-12-15). At rest, `Not now`: the latest reply's offer is put away. */
 const turnEscape = (c: KeyContext): Command[] | null => {
   const empty = c.editor.text === '';
-  if (c.busy) return c.queued > 0 && empty ? [{ type: 'unqueue', drop: true }] : [stopShown(c)];
+  if (c.busy) return [stopShown(c)];
   const offered = offerKeys(c) && empty ? c.chips[0]?.at : undefined;
   return offered === undefined ? null : [patch({ offerShut: offered })];
 };

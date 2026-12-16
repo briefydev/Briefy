@@ -73,12 +73,6 @@ describe('what a step will hit, read before it runs (security pass 2026-09-25)',
     expect(at([{ step: 'keys', text: 'Delete' }], 0, look('http://127.0.0.1:5173/'))).toBe(false);
     // Code may move the focus anywhere: past it, the plan no longer says where a key goes.
     expect(at([{ step: 'type', ref: 'e5', text: 'socks' }, { step: 'code', js: 'document.querySelector("#msg").focus()' }, { step: 'key', text: 'Enter' }])).toBe(true);
-    // Hands whose screen is the task's own, jailed — the film's terminal: a command and its Enter, a TUI's letters.
-    const shell: readonly PlanStep[] = [{ step: 'type', text: 'node cli.js greet Ada' }, { step: 'key', text: 'Enter' }];
-    const tui: readonly PlanStep[] = [{ step: 'key', text: 'q' }];
-    const film = look('terminal · node cli.js');
-    expect([gated(shell, 1, film), gated(tui, 0, film)]).toEqual([true, true]);
-    expect([gated(shell, 1, film, { own: true }), gated(tui, 0, film, { own: true })]).toEqual([false, false]);
   });
 
   it.each(['https://app.example/', 'com.example.app'])('Submit is gated for browser and device presses at %s, preserving the own-screen path', (where) => {
@@ -92,9 +86,11 @@ describe('what a step will hit, read before it runs (security pass 2026-09-25)',
     }
   });
 
-  it('code in the page is read as a write off this machine: what it does is in no control\'s words', () => {
-    expect(at([{ step: 'code', js: 'return document.title' }])).toBe(true);
-    expect(at([{ step: 'code', js: 'return document.title' }], 0, look('http://127.0.0.1:5173/'))).toBe(false);
+  it('code in the page is read off this machine, and on full-auto only where its plan says it cannot be taken back', () => {
+    const reads: readonly PlanStep[] = [{ step: 'code', js: 'return document.title' }];
+    expect([at(reads), gated(reads, 0, look(), { full: true })]).toEqual([true, false]);
+    const sends = { step: 'code' as const, js: 'document.forms[0].submit()', outcome: 'the application is submitted' };
+    expect([gated([sends], 0, look(), { full: true }), at([sends], 0, look('http://127.0.0.1:5173/'))]).toEqual([true, false]);
   });
 });
 

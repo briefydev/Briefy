@@ -22,7 +22,7 @@
 import { attempt } from '../core/result.js';
 import { goalIn, taskIn, type GoalRow, type Store, type TaskRow } from '../memory/store.js';
 import { NOT_TAKEN } from '../memory/goal-completion.js';
-import { DECLARATION, vouchingFor } from './checks.js'; import { noChecks } from './no-checks.js';
+import { DECLARATION, vouchingFor } from './checks.js';
 import type { DispositionOptions, Verdict } from './disposition.js';
 import type { Profile } from './modes.js';
 import { FIX_MARKER } from './integrate.js';
@@ -57,9 +57,9 @@ export const disposeGoal = (i: GoalInput): Verdict => {
   if (i.profile !== 'full-auto') return { take: false, why: `profile ${i.profile} — ready to take, /merge ${i.goalId} lands it` };
   if (i.state !== 'done') return { take: false, why: `it is ${i.state}, and only finished work merges` };
   if (i.branch === null || i.branch === '') return { take: false, why: 'this work never got a branch, so nothing was integrated' };
-  // No declared checks, and must-fix past a task's fix round (`disposition.ts placed`), are notes, never holds (owner, 2026-12-05).
-  const notes = [...(i.declaredChecks === 0 ? [noChecks('the branch it lands on')] : []), ...i.tasks.flatMap((t) => ((t.verdict?.standing ?? '') === '' ? [] : [`task #${t.id}: ${t.verdict?.standing ?? ''}`]))];
-  const how = i.declaredChecks === 0 ? 'every task verified and reviewed' : `every task verified and independently reviewed · the goal branch passes ${DECLARATION}`;
+  // Must-fix past a task's fix round (`disposition.ts placed`), is a note, never a hold (owner, 2026-12-05).
+  const notes = i.tasks.flatMap((t) => ((t.verdict?.standing ?? '') === '' ? [] : [`task #${t.id}: ${t.verdict?.standing ?? ''}`]));
+  const how = i.declaredChecks === 0 ? 'every task verified and reviewed · no checks declared' : `every task verified and independently reviewed · the goal branch passes ${DECLARATION}`;
   return heldBy(i.tasks, i.goalId) ?? { take: true, why: `${how}${notes.map((n) => ` · note: ${n}`).join('')}`, ...(notes.length === 0 ? {} : { note: notes.join(' · ') }) };
 };
 

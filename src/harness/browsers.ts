@@ -38,7 +38,7 @@ const checkedInWorker = async (access: BrowserAccess, work: () => Promise<readon
   return done.ok ? done.value : unchecked(done.error);
 };
 
-type TurnChannels = { readonly alert: (a: Alert) => void; readonly held: (p: Progress) => void; readonly stopped: (p: Progress, alert: Alert | null) => string | null };
+type TurnChannels = { readonly alert: (a: Alert) => void; readonly held: (p: Progress) => void; readonly stopped: (p: Progress) => string | null };
 type BrowseEnv = Pick<TaskRunnerOptions, 'store' | 'bus' | 'effort' | 'turnMs' | 'recover' | 'browse'>;
 
 /** Verification borrows the task's own next leg, including its event relay, recovery and token budget. */
@@ -46,7 +46,8 @@ const browseTurn = (o: BrowseEnv, p: Progress, on: TurnChannels): Result<DriveTu
   p.lease.worker.capability.network === 'daemon' ? err('this raw worker cannot receive screenshots and answer browser continuations; use a worker CLI with those tools') : ok(async (input) => {
     const ran = await leg(o, p, { input, onAlert: on.alert });
     on.held(ran.on);
-    const stopped = on.stopped(ran.on, ran.on.watch.leg(ran.spent));
+    ran.on.watch.leg(ran.spent);
+    const stopped = on.stopped(ran.on);
     return stopped === null && ran.error === null ? ok(undefined) : err(stopped ?? ran.error ?? 'the drive turn stopped');
   });
 

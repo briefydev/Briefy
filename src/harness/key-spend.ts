@@ -19,6 +19,8 @@ const onKey = (spec: KeySpec, u: Ran): boolean => u.path.startsWith(`${spec.fami
 /** A ledger row that billed a key of any kind: either vendor's, or an endpoint of the developer's own (S115). What the
  *  day's token line counts (`spend.ts overDay`); a plan's row, or this machine's, is none of them. */
 export const billedAKey = (u: Ran): boolean => KEYS.some((k) => onKey(k, u)) || u.path.startsWith(`${COMPAT}:`);
+/** …and whose price nobody knows, so it booked $0: the tokens the day's token line counts. A priced row is its dollars'. */
+export const unpricedOnKey = (u: UsageRow): boolean => billedAKey(u) && u.costUsd === 0;
 /** Whether a worker of this id spends a key: what a claim's day is held against (S115), read as a row's is. */
 export const workerOnAKey = (workerId: string): boolean => KEYS.some((k) => workersOn(k).includes(workerId.replace(/-\d+$/u, '')));
 

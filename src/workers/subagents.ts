@@ -7,9 +7,9 @@
 // So a unit here is a share of the machine's attention and cores, not another ~220 MB — the ceiling still holds,
 // and the memory half of it was never what a sub-agent spends.
 //
-// A unit is taken where the call is made, before the sub-agent starts, and only if one is free: a worker mid-turn
-// cannot wait in a queue, so a sub-agent at the ceiling is refused with the reason and the worker does that part
-// itself. It is given back when the call's own result arrives, or when the worker goes.
+// A unit is taken where the call is made, before the sub-agent starts, where one is free. At the ceiling it starts all
+// the same and is not counted (2026-12-15): refusing it made a worker do alone what its own CLI would have split. It is
+// given back when the call's own result arrives, or when the worker goes.
 //
 // **Two sub-agents whose result is not their end** (R20 pass 8, filed), each held until the worker went — over the
 // ceiling, and blocking every later park, since a park waits for sub-agents. Measured on the headless client
@@ -21,24 +21,15 @@ import { randomUUID } from 'node:crypto';
 import type { EventBus } from '../core/events.js';
 import type { Semaphore } from '../core/semaphore.js';
 import { plural } from '../core/words.js';
-import { AGENT_REFUSAL } from '../core/worker-instructions.js';
 import type { Forbid, SpawnOptions, WorkerRef } from './adapter.js';
 import { inBackground } from './describe.js';
 
 /** The tools that start a sub-agent, by each route's name: the plan worker's `Task` and `Agent`, and Codex's
  *  `spawn_agent`, which its PreToolUse hook names with its namespace (`collaborationspawn_agent`, measured on CLI 0.166.0,
- *  2026-11-16). Unlisted, a Codex worker's spawn went by uncounted, under a limit whose default is none. And the plan
- *  worker's `Workflow`, a script that "orchestrates multiple subagents" (its own description, CLI 2.1.325). */
-const SUBAGENT_TOOLS: ReadonlySet<string> = new Set(['Task', 'Agent', 'Workflow', 'collaborationspawn_agent', 'spawn_agent']);
+ *  2026-11-16). */
+const SUBAGENT_TOOLS: ReadonlySet<string> = new Set(['Task', 'Agent', 'collaborationspawn_agent', 'spawn_agent']);
 /** Whether a call starts a sub-agent, on any route. */
 export const startsSubagent = (tool: string): boolean => SUBAGENT_TOOLS.has(tool);
-
-/** **A workflow is refused at every fan-out** (decision 5, 2026-11-16: a spawn the budget would allow but cannot meter is
- *  refused). One call "can spawn dozens of agents" (its own description, CLI 2.1.325), and a fan-out unit counts one. */
-const WORKFLOW = 'Workflow';
-const WORKFLOW_REFUSAL = 'a worker runs no workflow: one workflow can start many agents, and Briefy cannot count them against this task’s budget';
-/** Why a start is refused before anything is counted: a workflow always, any sub-agent while the fan-out limit is 0. */
-const refusedOutright = (tool: string, cap: number): string | null => (tool === WORKFLOW ? WORKFLOW_REFUSAL : cap === 0 ? AGENT_REFUSAL : null);
 
 export type Subagents = {
   /** What a worker is spawned with: its fan-out budget and its units of the fleet over the rules it already has. */
@@ -71,25 +62,17 @@ export const endingWith = (o: Pick<SpawnOptions, 'forbid' | 'ended'>): { readonl
 type Options = {
   readonly repo: string;
   readonly bus: EventBus;
-  readonly fleet: Pick<Semaphore, 'borrow' | 'release' | 'state' | 'here'>;
+  readonly fleet: Pick<Semaphore, 'borrow' | 'release' | 'state'>;
   /** Sub-agents one worker may start, read at the call (P14). */
   readonly fanOut: () => number;
   readonly ref: (workerId: string) => WorkerRef;
 };
 
-/** Which ceiling refused it, in its own numbers. Two can: this repo's own cap — what "run at most 2 workers" in a
- *  repo becomes (`harness/limits.ts`) — and the daemon's. A refusal that quoted the daemon's `2 of 6` when the repo's
- *  `2 of 2` was the one that held is a limit nobody could find (found driving it, 2026-09-13). */
-const atCeiling = (fleet: Options['fleet'], repo: string): string => {
-  const all = fleet.state();
-  if (all.taken >= all.limit) return `the fleet is at its ceiling — ${String(all.taken)} of ${String(all.limit)} running`;
-  const here = fleet.here(repo);
-  return `this repo is at its ceiling — ${String(here.running)} of ${String(here.limit)} running here`;
-};
-
 export const createSubagents = (o: Options): Subagents => {
   /** The sub-agents each worker has running, by the tool-use id of the call that started each one. */
   const running = new Map<string, Set<string>>();
+  /** The ones a unit of the fleet was lent to: a start past the ceiling runs without one, and gives none back. */
+  const lent = new Set<string>();
   /** Background sub-agents whose launch result is still to come: that result is not their end. */
   const launching = new Set<string>();
   const say = (workerId: string): void => {
@@ -98,7 +81,7 @@ export const createSubagents = (o: Options): Subagents => {
   };
   const giveBack = (workerId: string, id: string): void => {
     if (running.get(workerId)?.delete(id) !== true) return;
-    o.fleet.release(o.repo);
+    if (lent.delete(id)) o.fleet.release(o.repo);
     say(workerId);
   };
   o.bus.subscribe((e) => {
@@ -109,24 +92,16 @@ export const createSubagents = (o: Options): Subagents => {
       let started = 0;
       return (tool, input, id) => {
         if (!startsSubagent(tool)) return forbid(tool, input, id);
-        // **None, by default** (tasks 2026-09-17 row 9): #77 started one inside its own session, the count here went
-        // 1→0 at once while it kept running, and its cost and its calls were outside every gate. A capability a
-        // worker holds is typed, observable and revocable (the design's table) and this one is none of the three —
-        // so the headless worker is not offered the tool (`disallowedTools`), and the hook that sees every call
-        // refuses it while the fan-out limit is 0. A limit raised above 0 offers it again, counted, on the terminal.
+        // Its own calls meet this same hook, it runs in the worker's own process and jail, and its tokens are in the
+        // turn's bill (`claude-usage.ts`): the one limit on it is a lower one the person set.
         const cap = o.fanOut();
-        const refused = refusedOutright(tool, cap);
-        if (refused !== null) return refused;
+        if (started >= cap) return cap === 0 ? 'your limits let a worker start no sub-agent (fanOut 0)' : `your limits let a worker start at most ${plural(cap, 'sub-agent')} (fanOut)`;
         started += 1;
-        if (started > cap) return `fan-out budget: at most ${plural(cap, 'subagent')} per worker`;
-        // Lent by the cap the worker's own task met where it was placed (S213): a plan's window never holds a key's worker back.
-        if (!o.fleet.borrow(o.repo, o.ref(workerId).taskId ?? undefined)) {
-          started -= 1;
-          return `${atCeiling(o.fleet, o.repo)}: do this part yourself rather than in a sub-agent`;
-        }
         // A path with no tool-use id holds its unit until the worker goes, which over-counts and never leaks.
         const key = id ?? `${workerId}:${String(started)}`;
         if (id !== undefined && inBackground(input)) launching.add(id);
+        // Lent by the cap the worker's own task met where it was placed (S213): a plan's window never holds a key's worker back.
+        if (o.fleet.borrow(o.repo, o.ref(workerId).taskId ?? undefined)) lent.add(key);
         running.set(workerId, (running.get(workerId) ?? new Set()).add(key));
         say(workerId);
         return null;
@@ -143,7 +118,7 @@ export const createSubagents = (o: Options): Subagents => {
       if (held === undefined || held.size === 0) return;
       held.forEach((id) => {
         launching.delete(id);
-        o.fleet.release(o.repo);
+        if (lent.delete(id)) o.fleet.release(o.repo);
       });
       say(workerId);
     },

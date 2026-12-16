@@ -235,7 +235,7 @@ describe('dropped files', () => {
     expect([cards, said, readdirSync(w.repo).sort(), git(w.repo, 'rev-list', '--count', 'HEAD')]).toEqual([[], ok(['why does it crash? see @~/Downloads/a.mov']), ['.briefy.json', '.git', 'draft.txt'], '1']);
   });
 
-  it('says a picture kept in Briefy’s own drops, which a worker in the person’s repo cannot read', async () => {
+  it('hands on a picture kept in Briefy’s own drops, which every worker can read where it is', async () => {
     const w = await world();
     const drops = join(paths.home, 'drops');
     mkdirSync(drops, { recursive: true });
@@ -243,7 +243,7 @@ describe('dropped files', () => {
     writeFileSync(picture, 'png');
     const said = await takenInto({ repo: w.repo, home: w.home, asker: answering(null), made: false }, [`what is this? @${picture}`]);
     rmSync(picture);
-    expect(said.ok ? '' : said.error).toContain('kept in Briefy’s own drops');
+    expect(said).toEqual(ok([`what is this? @${picture}`]));
   });
 
   it('copies nothing where every file’s bytes are in the project already, or where the line names none', async () => {

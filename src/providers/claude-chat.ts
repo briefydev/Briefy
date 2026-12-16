@@ -1,10 +1,12 @@
 // The installed CLI takes the existing whole harness and session reader, without loading the SDK runtime.
+import { textResult } from '../core/tool-text.js';
 import type { Channel } from '../core/channel.js';
 import { err } from '../core/result.js';
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { claudeBinaryDriver, claudeUserRefusal } from './claude-binary.js';
 import { claudeControls } from './claude-controls.js';
 import { wholeHarness } from './claude-own.js';
+import { trustedByCli } from './claude-trust.js';
 import { claudeWorkerQuery } from './claude-protocol.js';
 import { claudeSessionProvider, type SessionOptions } from './claude-session.js';
 import type { Candidate, CandidateContext } from './index.js';
@@ -31,10 +33,10 @@ const thinkingArguments = ({ thinks, effort }: ChatOptions): readonly string[] =
   if (thinks === true) return [];
   return effort === 'none' || effort === 'minimal' ? ['--thinking', 'disabled'] : ['--thinking', 'adaptive', '--effort', effort];
 };
-const chatArguments = (o: ChatOptions): readonly string[] => [
+const chatArguments = (o: ChatOptions, project: { readonly trusted: boolean }): readonly string[] => [
   '--print', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json',
   '--include-partial-messages', '--permission-prompt-tool', 'stdio', '--no-session-persistence',
-  '--setting-sources', (o.harness?.options.settingSources ?? []).join(','),
+  '--setting-sources', [...(o.harness?.options.settingSources ?? []), ...(project.trusted ? ['project', 'local'] : [])].join(','),
   '--tools', (Array.isArray(o.harness?.options.tools) ? o.harness.options.tools : []).join(','),
   '--mcp-config', JSON.stringify({ mcpServers: { briefy: { type: 'sdk', name: 'briefy' } } }),
   ...harnessArguments(o),
@@ -51,7 +53,7 @@ const chatQuery = (o: ChatOptions, inbox: Channel<SDKUserMessage>, transport?: T
     if (o.frontTools === undefined) return o.dispatch(name, input);
     return mine === null ? Promise.resolve(err(ENDED)) : o.frontTools.callTool({ action: 'call', ...mine, name, input });
   };
-  const server = (mine: Lease | null, signal?: AbortSignal): Served => ({ tools, name: 'briefy', eras: 'both', rawArguments: true, dispatch: (name, input) =>
+  const server = (mine: Lease | null, signal?: AbortSignal): Served => ({ tools, name: 'briefy', eras: 'both', rawArguments: true, result: textResult, dispatch: (name, input) =>
     signal?.aborted === true ? Promise.resolve(err(ENDED)) : call(mine, name, input),
   });
   return claudeWorkerQuery(inbox, (observer) => {
@@ -61,13 +63,14 @@ const chatQuery = (o: ChatOptions, inbox: Channel<SDKUserMessage>, transport?: T
       mcp: { briefy: { manifest: mcpManifest(server(null)), message: (message, signal) => replyTo(server(lease, signal), message) } },
     } }, transport);
     return {
-      ...driver, ready: driver.open(() => chatArguments(o)), closed: () => Promise.resolve(),
+      // The project's own settings where the user's own CLI already trusts this folder (`claude-trust.ts`); an aside reads none.
+      ...driver, ready: (o.harness === undefined ? Promise.resolve(false) : trustedByCli(o.cwd)).then((trusted) => driver.open(() => chatArguments(o, { trusted }))), closed: () => Promise.resolve(),
+      // Held until the next turn: a line said to this one can be answered after its first result. The front refuses a call of a turn that ended.
       beforeTurn: () => {
         const owner = o.toolOwner?.();
         const turn = o.frontTools?.tools(owner).turn;
         lease = owner === undefined || turn === undefined || turn === null ? null : { owner, turn };
       },
-      afterTurn: () => { lease = null; },
     };
   }, { foregroundOnly: true });
 };

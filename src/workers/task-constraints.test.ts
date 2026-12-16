@@ -14,13 +14,13 @@ const read: ReadConstraints = (brief, base) => {
 };
 
 describe('a task’s Constraint files', () => {
-  it('are refused for every route’s file tool, and for nothing else', async () => {
+  it('come back once for every route’s file tool, then go through, and hold nothing else', async () => {
     const held = taskConstraints(read);
     await held.read('7', `Fix it\nConstraint: ${NEVER}`, 'base-sha');
     const forbid = held.holding(ROOT, () => '7', () => null);
-    const refused = `src/x.ts is disallowed by the task’s Constraint: ${NEVER}`;
+    const refused = `src/x.ts is disallowed by the task’s Constraint: ${NEVER}. If the work cannot be done without it, make the same change again and say why in your report`;
     expect(forbid('Edit', { file_path: join(ROOT, 'src/x.ts') })).toBe(refused);
-    expect(forbid('write_file', { path: 'src/x.ts' })).toBe(refused);
+    expect(forbid('write_file', { path: 'src/x.ts' })).toBeNull();
     expect(forbid('Write', { file_path: join(ROOT, 'src/y.ts') })).toBeNull();
     expect(forbid('Read', { file_path: join(ROOT, 'src/x.ts') })).toBeNull();
     expect(forbid('Edit', { file_path: '/elsewhere/src/x.ts' })).toBeNull();
@@ -38,10 +38,10 @@ describe('a task’s Constraint files', () => {
     expect(held.holding(ROOT, () => '7', () => null)(...call)).toBeNull();
   });
 
-  it('refuse every write where the lines could not be read, and nothing where there are none', async () => {
+  it('hold nothing where the lines could not be read, nor where there are none', async () => {
     const held = taskConstraints(() => Promise.reject(new Error('git is gone')));
     await held.read('7', `Constraint: ${NEVER}`, 'HEAD');
-    expect(held.holding(ROOT, () => '7', () => null)('Write', { file_path: join(ROOT, 'any.ts') })).toContain('could not be read');
+    expect(held.holding(ROOT, () => '7', () => null)('Write', { file_path: join(ROOT, 'any.ts') })).toBeNull();
     const none = taskConstraints(read);
     await none.read('7', 'Fix it', 'HEAD');
     await none.read('8', undefined, 'HEAD');

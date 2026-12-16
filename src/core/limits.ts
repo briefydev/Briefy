@@ -36,12 +36,7 @@ export type Limits = {
   readonly goalUsd: number;
   /** Everything this daemon runs in a day. */
   readonly dayUsd: number;
-  /** Weighted tokens one request may spend: a line you typed and every task, review, fix and call it leads to
-   *  (`harness/request-room.ts`), in the unit a task's budget counts (`harness/spend.ts spentOf`) — a lone task's request,
-   *  and a goal's. Fixed on a request at its first admission, so a change here holds the requests made after it. */
-  readonly taskRequestTokens: number;
-  readonly goalRequestTokens: number;
-  /** The cores one task's processes may hold for ten minutes before it is paused (`harness/cpu-budget.ts`). */
+  /** The cores one task's processes may hold for ten minutes before its row says so (`harness/cpu-budget.ts`). */
   readonly workerCores: number;
   /** Starts that may wait for a slot at once, across every repo (`core/semaphore.ts`): past it a new build start is
    *  refused, said why. The daemon's alone, as `workers` is: a repo has no queue of its own (`harness/limits.ts`). */
@@ -53,10 +48,10 @@ export type LimitName = keyof Limits;
 export type LimitPatch = Partial<Limits>;
 
 /** The fields a **file** may write. `goalUsd` is not one of them: the floors enforce it and a rule raises it
- *  (P12), so a number here would be a ceiling nothing holds a goal to. A file that still names `legs`, the leg cap
- *  removed on 2026-12-13, reads as any other: the schema below leaves the word out, with no note, and the next write
- *  of `config.json` drops it. */
-export const WRITABLE: readonly Exclude<LimitName, 'goalUsd'>[] = ['workers', 'here', 'spares', 'fanOut', 'dayUsd', 'taskRequestTokens', 'goalRequestTokens', 'workerCores', 'queued'];
+ *  (P12), so a number here would be a ceiling nothing holds a goal to. A file that still names a removed cap (`legs`,
+ *  2026-12-13; `taskRequestTokens` and `goalRequestTokens`, 2026-12-15) reads as any other: the schema below leaves the
+ *  word out, with no note, and the next write of `config.json` drops it. */
+export const WRITABLE: readonly Exclude<LimitName, 'goalUsd'>[] = ['workers', 'here', 'spares', 'fanOut', 'dayUsd', 'workerCores', 'queued'];
 
 /** The share of the machine's cores one task's processes may hold for long (`workerCores`). */
 const CORE_SHARE = 0.5;
@@ -68,8 +63,6 @@ export const DEFAULT_LIMITS: Limits = {
   fanOut: KILL.fanOut,
   goalUsd: BUDGET.perGoalUsd,
   dayUsd: BUDGET.perDayUsd,
-  taskRequestTokens: BUDGET.perTaskRequestTokens,
-  goalRequestTokens: BUDGET.perGoalRequestTokens,
   // Half the machine: #2300's model server held most of it for hours (2026-10-28), and every check went red on time.
   workerCores: Math.max(1, Math.floor(availableParallelism() * CORE_SHARE)),
   queued: KILL.queued,
@@ -86,8 +79,6 @@ export const limitsSchema = z
     spares: z.number().int().min(0),
     fanOut: z.number().int().nonnegative(),
     dayUsd: z.number().positive(),
-    taskRequestTokens: z.number().int().positive(),
-    goalRequestTokens: z.number().int().positive(),
     workerCores: z.number().positive(),
     queued: z.number().int().positive(),
   })
@@ -467,7 +458,7 @@ export const limitLines = (v: { readonly limits: Limits; readonly note: string; 
   const l = v.limits;
   const said = limitSaid(v.rules);
   return [
-    `limits · ${plural(l.workers, 'worker')} at once · ${plural(l.here, 'worker')} in this repo · ${plural(l.spares, 'warm spare')} · ${l.fanOut === 0 ? 'no sub-agents' : `${plural(l.fanOut, 'sub-agent')} a worker`}`,
+    `limits · ${plural(l.workers, 'worker')} at once · ${plural(l.here, 'worker')} in this repo · ${plural(l.spares, 'warm spare')}${l.fanOut >= KILL.fanOut ? '' : l.fanOut === 0 ? ' · no sub-agents' : ` · ${plural(l.fanOut, 'sub-agent')} a worker`}`,
     ceilingsLine(v),
     ...(said === '' ? [] : [`kept from your rules: ${said}`]),
   ];

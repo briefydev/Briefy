@@ -9,16 +9,20 @@ import { roomClisResult, roomOpened, roomWaits, type RoomClis, type RoomPick, ty
 import type { Result } from '../core/result.js';
 import { ctrlOf } from '../ui/keys.js';
 import { LEAVE } from '../ui/keymap-config.js';
-import { newTab, panesIn, selectedIn } from '../ui/cockpit-tree.js';
+import { dropTab, newTab, panesIn, selectedIn, selectTab, tabOf } from '../ui/cockpit-tree.js';
 import { openDiff } from '../ui/derive.js';
 import { holdingKeys } from '../ui/breakpoint.js';
 import { closeTaskTabs } from '../ui/tab-strip.js';
 import { markedTab } from '../ui/agent-tabs.js';
 import { closedRoom, lastWorkerOf, openRoom, signedOutRoom, type Tree } from '../ui/tree.js';
-import { firstWho, TASK, whySigning, type NewPick, type OpenAgent } from '../ui/new-form.js';
+import { firstWho, nameOf, TASK, whySigning, type NewPick, type OpenAgent } from '../ui/new-form.js';
 import { keyLanded, startOn } from '../ui/capsule.js';
 import type { FrontListResult } from '../core/rpc.js';
+import { remembered } from '../ui/editor.js';
+import { updateDraft } from './secret-line.js';
 import type { Session } from './session.js';
+import type { Stamped } from '../core/events.js';
+import { openReading } from './command-read.js';
 import { runLogin, signInAsked, type LoginDeps } from './room-sign-in.js';
 import { planElsewhere } from '../providers/logins.js';
 
@@ -29,7 +33,7 @@ export type RoomDeps = { readonly call: (method: string, params?: unknown) => vo
 /** How a room's opening — or an agent's switch onto a CLI (task row 113) — is answered: `refused` hears why it did not
  *  open, `opened` that it did, `keyed` that its CLI's rooms run on a key none was given — the form takes it in its hidden
  *  field. */
-export type Answered = { /** Its login already ran for this opening: a room that still waits on one is said, never signed in twice. */ readonly signed?: true; /** Its why was on screen as you chose it (the form's row and lines): its sign-in is not asked again on a card. */ readonly asked?: true; readonly refused: (why: string) => void; readonly opened?: () => void; readonly keyed?: (waits: RoomWaits) => void; readonly signing?: (waits: RoomWaits) => void };
+export type Answered = { /** The daemon came back, or you moved to another project, before the answer: nothing is opened here. */ readonly moved?: () => void; /** Its login already ran for this opening: a room that still waits on one is said, never signed in twice. */ readonly signed?: true; /** Its why was on screen as you chose it (the form's row and lines): its sign-in is not asked again on a card. */ readonly asked?: true; readonly refused: (why: string) => void; readonly opened?: () => void; /** Whether you still wait on it, asked once as it opens: moved on, it takes a tab behind and none of your keys. */ readonly waiting?: () => boolean; readonly keyed?: (waits: RoomWaits) => void; readonly signing?: (waits: RoomWaits) => void };
 
 /** A tab where you drive a CLI wears its mark beside the task (task row 64): `✳ #57`; Briefy's own stay `#59`. */
 const driveLabel = (o: { readonly taskId: string; readonly mark: string }): string => (o.mark === '' ? `#${o.taskId}` : `${o.mark} #${o.taskId}`);
@@ -45,10 +49,20 @@ const enterRoom = (s: Session, d: RoomDeps, opened: { readonly taskId: string; r
   const shown = selectedIn(newTab(st.ui.cockpit, { label }), taskId);
   // Not signed in: its CLI has the keys all the same, for signing in happens in it (the owner, 2026-10-05: a room's tab
   // is its CLI, `ui/room-keys.ts`), and Briefy's how-to is said in the chat and the corner — last, so the corner shows it.
-  s.patch({ cockpit: { ...shown, dockCollapsed: true }, selected: taskId, attached: taskId, focus: 'pty' });
-  d.call('task.attach', { taskId });
+  // Words you have begun in the composer stay yours: the agent's tab is in front, and its keys are a click away.
+  const typing = st.editor.text !== '';
+  s.patch({ cockpit: { ...shown, dockCollapsed: !typing }, selected: taskId, attached: typing ? null : taskId, focus: typing ? 'input' : 'pty' });
+  if (!typing) d.call('task.attach', { taskId });
   d.say(`${label} — ${ctrlOf(s.state().ui.leave ?? LEAVE)} talks to Briefy, it keeps running · /done checks it`);
   if (signIn !== '') d.say(signIn);
+  d.changed();
+};
+
+/** The CLI that opened after you moved to another tab: a tab of its own on the strip, the one you are on left in front. */
+const openBehind = (s: Session, d: RoomDeps, opened: { readonly taskId: string; readonly mark: string }): void => {
+  const was = s.state().ui.cockpit, label = driveLabel(opened);
+  s.patch({ cockpit: { ...selectedIn(newTab(was, { label }), opened.taskId), at: was.at, front: was.front } });
+  d.say(`${label} is open, on its own tab`);
   d.changed();
 };
 
@@ -58,7 +72,7 @@ export const openRoomOn = (s: Session, d: RoomDeps, pick: RoomPick & { readonly 
   const seq = s.state().attached_seq;
   // A client with a terminal to hand says so: the daemon answers the login a room waits on, and the client runs it.
   void s.props.client.call('task.room', d.login === undefined ? pick : { ...pick, hands: true }).then((r) => {
-    if (s.state().attached_seq !== seq) return;
+    if (s.state().attached_seq !== seq) { o.moved?.(); return; }
     if (waitsIn(d, r, { s, cli: pick.cli, done: 'opened', o, again: (next) => { openRoomOn(s, d, pick, next); } })) return;
     const opened = r.ok ? roomOpened.safeParse(r.value) : null;
     if (opened?.success !== true) {
@@ -66,9 +80,15 @@ export const openRoomOn = (s: Session, d: RoomDeps, pick: RoomPick & { readonly 
       d.changed();
       return;
     }
-    o.opened?.();
-    enterRoom(s, d, opened.data);
+    landed(s, d, opened.data, o);
   });
+};
+
+/** The CLI that opened: yours at once, or on a tab behind where you moved on while it started. */
+const landed = (s: Session, d: RoomDeps, opened: { readonly taskId: string; readonly signIn: string; readonly mark: string }, o: Answered): void => {
+  const enter = o.waiting?.() === false ? openBehind : enterRoom;
+  o.opened?.();
+  enter(s, d, opened);
 };
 
 /** Why a CLI that waits on its sign-in takes nothing: the sign-in ran and it still waits, or nothing here can take the
@@ -258,9 +278,37 @@ export const markTab = (s: Session, taskId: string, cli: string): void => {
   });
 };
 
-/** The form's Enter on a CLI: the box says `opening …` until the daemon answers; the CLI then takes a tab of its own
- *  and your keys, and the form closes. Refused — the CLI missing or too old, a repo with files and no commit — the box
- *  says why and keeps your words (the review, 2026-10-01). */
+/** **A tab at once for an agent still starting** (2026-12-13: the box stood over everything until the daemon answered, with
+ *  nothing else to do meanwhile): `close` takes it away and says whether you were still on it. */
+const startingTab = (s: Session, d: RoomDeps, name: string): { readonly here: () => boolean; readonly close: () => void } => {
+  const back = tabOf(s.state().ui.cockpit).id, held = s.state().ui.attached, { folder } = s.state().attached;
+  // The CLI you were in is left the `^Q` way, as going into another leaves it (`enterRoom`).
+  if (held !== null) d.call('task.detach', { taskId: held });
+  const title = `Opening ${name}`;
+  openReading(s, title)(`Starting ${name}. It takes this tab as soon as it is up; the other tabs and the chat stay yours.`, { pending: true });
+  const { id, tree } = tabOf(s.state().ui.cockpit);
+  const here = (): boolean => s.state().attached.folder === folder && !s.state().ui.cockpit.front && tabOf(s.state().ui.cockpit).id === id;
+  return {
+    here,
+    close: () => {
+      // Another project's tabs are numbered alike, and are not this one's to close.
+      if (s.state().attached.folder !== folder) return;
+      // …and one you closed by hand has given its id back: what opened on it since is yours.
+      const c = s.state().ui.cockpit, at = c.tabs.findIndex((t) => t.id === id && t.label === title);
+      if (at >= 0) s.patch({ cockpit: here() ? selectTab(dropTab(c, at), back) : dropTab(c, at) });
+      // Its words go with it: the agent's own tab takes the same pane id, and was drawn under them (live, 2026-12-15).
+      const panes = new Set(panesIn(tree));
+      s.patch({ commandReads: Object.fromEntries(Object.entries(s.state().ui.commandReads ?? {}).filter(([pane, read]) => !(panes.has(pane) && read.title === title))) });
+    },
+  };
+};
+
+/** A CLI the daemon listed with no sign-in to wait on: it opens with nothing more asked. */
+const startsNow = (form: NewPick | undefined, cli: string): form is NewPick => form?.offers.some((c) => c.id === cli && c.login === undefined) === true;
+
+/** The form's Enter on a CLI: the form closes and the CLI's tab stands at once, saying it starts; the CLI then takes it
+ *  and your keys. One that waits on its sign-in keeps the box, which says so. Refused — the CLI missing or too old, a
+ *  repo with files and no commit — the box comes back, says why and has your words (the review, 2026-10-01). */
 export const openFromForm = (s: Session, d: RoomDeps, pick: RoomPick & { readonly cli: string }): void => {
   /** The form's offer for the CLI as the daemon's answer has it now: what its row and its lines say. */
   const restated = (waits: RoomWaits, o: { readonly opening: boolean }): void => {
@@ -268,35 +316,62 @@ export const openFromForm = (s: Session, d: RoomDeps, pick: RoomPick & { readonl
     const offers = form?.offers.map((c) => (c.id === waits.id ? { ...c, login: waits.login, ...(waits.asks === undefined ? {} : { asks: waits.asks }) } : c));
     if (form !== undefined && offers !== undefined) s.patch({ newPick: { ...settled({ ...form, offers }), ...(o.opening ? { opening: true } : {}) } });
   };
-  openRoomOn(s, d, pick, { ...(s.state().ui.newPick?.refused === undefined ? { asked: true as const } : {}),
+  const was = s.state().ui;
+  const name = was.newPick === undefined ? pick.cli : nameOf(was.newPick, pick.cli);
+  let starting = startsNow(was.newPick, pick.cli) ? startingTab(s, d, name) : null;
+  if (starting !== null) s.patch({ newTask: null });
+  /** The box as you left it — true where it is up to say why. Not over what you went on to: there the corner says it. */
+  const boxBack = (why: string): boolean => {
+    if (starting === null) return true;
+    const here = starting.here() && s.state().ui.newTask === null && was.newPick !== undefined;
+    starting.close();
+    starting = null;
+    if (here) s.patch({ newTask: was.newTask, newPick: was.newPick });
+    else {
+      // The words given to it are on ↑ then, as a line the composer sent is.
+      if ((was.newTask ?? '') !== '') updateDraft(s, (e) => remembered(e, was.newTask ?? ''));
+      d.say(`${name} did not open — ${why}`);
+    }
+    return here;
+  };
+  openRoomOn(s, d, pick, { ...(was.newPick?.refused === undefined ? { asked: true as const } : {}),
+    waiting: () => starting?.here() ?? true,
+    moved: () => { starting?.close(); },
     refused: (why) => {
+      if (!boxBack(why)) return;
       const form = s.state().ui.newPick;
       if (form !== undefined) s.patch({ newPick: settled(form, why) });
     },
     opened: () => {
-      s.patch({ newTask: null });
+      if (starting === null) s.patch({ newTask: null });
+      else starting.close();
     },
     // Its rooms run on a key: the form's hidden field takes it, your words kept.
     keyed: (waits) => {
-      restated(waits, { opening: false });
+      if (boxBack('it needs a key: + takes it')) restated(waits, { opening: false });
     },
     signing: (waits) => {
-      restated(waits, { opening: true });
+      if (boxBack('it is signing in first')) restated(waits, { opening: true });
     },
   });
   const form = s.state().ui.newPick;
-  if (form !== undefined) s.patch({ newPick: { ...settled(form), opening: true } });
+  if (form !== undefined && starting === null) s.patch({ newPick: { ...settled(form), opening: true } });
 };
-
 
 /** A row that left the crew — here or from another client (row 20) — takes the selection, the keys and its tabs with it:
  *  the diff pane follows the selection and must not stand on a row the crew no longer draws, and a removed agent's tab
  *  on the strip was a terminal of nothing (the owner, 2026-10-05). */
-export const leftCrew = (s: Session, taskId: string): void => {
+const leftCrew = (s: Session, taskId: string): void => {
   const ui = s.state().ui;
   s.patch({
     cockpit: closeTaskTabs(ui.cockpit, taskId),
     ...(ui.selected === taskId ? { selected: null } : {}),
     ...(ui.attached === taskId ? { attached: null, focus: 'input' as const } : {}),
   });
+};
+
+/** A row removed from the crew, or an agent of yours stopped or never opened, which has no terminal left to show: its
+ *  selection, keys and tabs go with it. */
+export const agentLeft = (s: Session, e: Stamped): void => {
+  if (e.type === 'task.dismissed' || (e.type === 'task.failed' && s.state().tree.tasks[e.taskId]?.room === true)) leftCrew(s, e.taskId);
 };

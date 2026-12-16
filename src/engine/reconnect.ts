@@ -18,6 +18,7 @@ import type { Stamped } from '../core/events.js';
 import { randomUUID } from 'node:crypto';
 import type { Result } from '../core/result.js';
 import { RESENT_METHODS, statusResult } from '../core/rpc.js';
+import { isObject } from '../core/schema.js';
 import { readBoard } from './board-read.js';
 import { driftLine, logClient } from '../core/stalls.js';
 import { buildStamp, newerDaemon } from '../harness/install.js';
@@ -54,19 +55,20 @@ export const holderOf = (first: Client): Holder => {
     if (kept !== null) kept.push(e);
     else for (const l of listeners) l(e);
   };
-  const fanBusy = (since: number | null): void => {
-    for (const l of busyers) l(since);
-  };
+  const fanBusy = (since: number | null): void => { for (const l of busyers) l(since); };
   let repo = '';
   let closed = false;
   let socket = first;
+  let lost = false;
   let off: readonly (() => void)[] = [];
   const hold = (next: Client): void => {
     for (const f of off) f();
     socket = next;
+    lost = false;
     if (repo !== '') next.attach(repo);
     const onDead = (): void => {
       if (closed) return;
+      lost = true;
       for (const d of deaths) d();
     };
     off = [next.onEvent(fan), next.onClose?.(onDead) ?? ((): void => undefined), next.onBusy?.(fanBusy) ?? ((): void => undefined)];
@@ -88,16 +90,15 @@ export const holderOf = (first: Client): Holder => {
     return socket.call(method, params, { cid });
   };
   return {
-    call: (method, params, o) => (RESENT_METHODS.has(method) && o === undefined ? resent(method, params) : socket.call(method, params, o)),
+    // A line sent under a name of its own asks for its answer by that name instead (`ui/turn-wire.ts rejoined`).
+    call: (method, params, o) => (RESENT_METHODS.has(method) && o === undefined && !(isObject(params) && 'ref' in params) ? resent(method, params) : socket.call(method, params, o)),
     attach: (where) => {
       repo = where;
       socket.attach(where);
     },
     onEvent: (l) => {
       listeners.add(l);
-      return () => {
-        listeners.delete(l);
-      };
+      return () => { listeners.delete(l); };
     },
     close: () => {
       closed = true;
@@ -116,15 +117,14 @@ export const holderOf = (first: Client): Holder => {
     },
     onDead: (l) => {
       deaths.add(l);
-      return () => {
-        deaths.delete(l);
-      };
+      // A socket that died before anyone listened: a window opened as its daemon restarted never knocked again (2026-12-15).
+      // Said once the caller is done: the loop arms this while it is still being built.
+      if (lost) queueMicrotask(() => { if (lost && deaths.has(l)) l(); });
+      return () => { deaths.delete(l); };
     },
     onBusy: (l) => {
       busyers.add(l);
-      return () => {
-        busyers.delete(l);
-      };
+      return () => { busyers.delete(l); };
     },
   };
 };
@@ -166,6 +166,9 @@ const TERMINAL = { client: TERMINAL_CLIENT, capabilities: [CAN.rows, CAN.resume,
  *  against the daemon's board while connected (`check`, S208). `stop` is quitting. */
 export const createReconnect = (holder: Holder, d: Deps): { readonly stop: () => void; readonly check: () => Promise<void> } => {
   const s = d.session;
+  // The folder on screen, carried to every socket after the first: the launcher stamped that one itself, so the chat
+  // after a restart worked in the daemon's home folder under the project's own name (2026-12-15).
+  if (s.state().attached.folder !== '') holder.attach(s.state().attached.folder);
   // The newest kept event heard, and what this connection's daemon can do (step 6b): said again on every socket.
   const marks: Marks = { seq: 0, at: 0 };
   marked(marks, d.tail ?? []);
@@ -235,8 +238,12 @@ export const createReconnect = (holder: Holder, d: Deps): { readonly stop: () =>
     else reread();
     d.settle();
   };
-  /** The daemon is the session's again, whatever its answer held. */
+  /** The socket in use died, maybe while the room was still being read off it. */
+  let dead = false;
+  /** The daemon is the session's again, whatever its answer held — unless its socket died under the read: said "back"
+   *  then, the window stood on a dead socket and never knocked again (2026-12-15). */
   const back = (): void => {
+    if (dead) { unread(); return; }
     s.setExtra((x) => ({ ...x, gone: false }));
     refused = '';
     d.say(BACK);
@@ -285,7 +292,7 @@ export const createReconnect = (holder: Holder, d: Deps): { readonly stop: () =>
       // out of place): fanned at once, a kept event moved the marks past what was kept while away, and the loop drew it
       // ahead of the read and again from the read.
       // A daemon answers: Briefy is not stopped, whatever its answer for this folder turns out to be (`stopped.ts`).
-      holder.swap(opened.value, true); stop.knocked(null);
+      dead = false; holder.swap(opened.value, true); stop.knocked(null);
       await landNext();
     } finally {
       trying = false;
@@ -296,6 +303,7 @@ export const createReconnect = (holder: Holder, d: Deps): { readonly stop: () =>
     }
   };
   const gone = (): void => {
+    dead = true;
     if (stopped || s.state().extra.gone) return;
     unread();
     s.setExtra((x) => ({ ...x, gone: true, daemonBusy: false }));

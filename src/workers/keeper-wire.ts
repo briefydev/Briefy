@@ -13,15 +13,15 @@ export const keeperSize = z.object({ cols: z.number().int().positive().max(MAX_C
 const jailShape = z.object({
   backend: z.enum(['seatbelt', 'bwrap', 'off']), worktree: z.string(), writable: paths,
   net: z.enum(['none', 'local', 'loopback', 'https', 'proxied']), home: z.string(), denied: paths, guarded: paths, vendor: paths,
-  port: z.number().optional(), proxy: z.number().optional(), sockets: optionalPaths, closed: optionalPaths,
+  port: z.number().optional(), proxy: z.number().optional(), closed: optionalPaths,
   shared: optionalPaths, cliOutside: z.object({ open: paths }).optional(), answers: z.string().optional(),
   pinned: optionalPaths, blanks: optionalPaths, scratch: z.string().optional(), goalFiles: z.string().optional(),
   // Added in scale step 2, optional: a holder that reads none holds its room's jail open to the whole block, as before.
   doors: z.array(z.number()).optional(),
 });
 type ReadJail = z.infer<typeof jailShape>;
-const jailRoots = (s: ReadJail): Pick<JailSpec, 'sockets' | 'closed' | 'shared' | 'pinned' | 'blanks'> => ({
-  ...(s.sockets === undefined ? {} : { sockets: s.sockets }), ...(s.closed === undefined ? {} : { closed: s.closed }),
+const jailRoots = (s: ReadJail): Pick<JailSpec, 'closed' | 'shared' | 'pinned' | 'blanks'> => ({
+  ...(s.closed === undefined ? {} : { closed: s.closed }),
   ...(s.shared === undefined ? {} : { shared: s.shared }), ...(s.pinned === undefined ? {} : { pinned: s.pinned }),
   ...(s.blanks === undefined ? {} : { blanks: s.blanks }),
 });

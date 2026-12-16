@@ -16,6 +16,8 @@ export type TaskRetryStore = {
   readonly taskRetries: (taskId: string) => Result<{ readonly identity: RetryIdentity; readonly state: RetryState }, Error>;
   readonly reportRetrySpent: (taskId: string) => Result<boolean, Error>;
   readonly endTaskRetryAttempt: (identity: RetryIdentity, run: string) => Result<void, Error>;
+  /** A resumed task's corrections, started over; the one review follow-up a request has stays spent. */
+  readonly freshTaskRetries: (identity: RetryIdentity, expected: number) => Result<RetryState, Error>;
   readonly keepTaskRetries: (identity: RetryIdentity, expected: number, state: RetryState) => Result<RetryState, Error>;
 };
 const initial = ({ known }: { readonly known: boolean }): RetryState => ({ revision: 0, known, retries: 0, refused: '', startup: 0, startupRetried: false, disputed: false, rewritten: false, reportRetried: false, status: 'clear', grant: '', activeRun: '' });
@@ -65,6 +67,20 @@ export const taskRetryStore = (db: Db, stores: Deps): TaskRetryStore => {
     if (!request.ok) throw request.error;
     return { taskId, taskAt: row.value.at, stopRevision: row.value.stopRevision ?? 0, ownerRevision: row.value.ownerRevision ?? 0, ownerToken: row.value.ownerToken ?? '', request: request.value };
   };
+  const write = (identity: RetryIdentity, expected: number, nextOf: (before: RetryState) => RetryState): RetryState => {
+    guardTaskRetryOwner(stores, identity.taskId);
+    if (db.inTransaction()) throw new Error('correction admission requires its own durable commit');
+    return transact(db, () => {
+      if (stopped.get(identity.taskId)?.['stop_reason'] !== '') throw new Error('task correction is stopped');
+      const live = identityOf(identity.taskId), authority = taskOwnerPatch(stores.close, identity.taskId, {});
+      guardIdentity(identity, live, authority);
+      const before = stateOf(read.get(identity.taskId, identity.taskAt)), state = nextOf(before);
+      if (before.revision !== expected) throw new Error('task correction limits changed');
+      const updated = { ...state, revision: before.revision + 1 };
+      if (Number(save.run(JSON.stringify(updated), identity.taskId, identity.taskAt, JSON.stringify(before)).changes) !== 1) throw new Error('task correction update was refused');
+      return updated;
+    });
+  };
   return {
     reportRetrySpent: (taskId) => attempt(() => reportSpent(taskId)),
     taskRetries: (taskId) => attempt(() => { const identity = identityOf(taskId); return { identity, state: stateOf(read.get(taskId, identity.taskAt)) }; }),
@@ -79,21 +95,13 @@ export const taskRetryStore = (db: Db, stores: Deps): TaskRetryStore => {
         if (Number(save.run(JSON.stringify(next), identity.taskId, identity.taskAt, JSON.stringify(before)).changes) !== 1) throw new Error('attempt closure was refused');
       });
     }),
-    keepTaskRetries: (identity, expected, next) => attempt(() => {
-      guardTaskRetryOwner(stores, identity.taskId);
-      if (db.inTransaction()) throw new Error('correction admission requires its own durable commit');
-      return transact(db, () => {
-        if (stopped.get(identity.taskId)?.['stop_reason'] !== '') throw new Error('task correction is stopped');
-        const live = identityOf(identity.taskId), authority = taskOwnerPatch(stores.close, identity.taskId, {});
-        guardIdentity(identity, live, authority);
-        const before = stateOf(read.get(identity.taskId, identity.taskAt)), state = stateSchema.parse(next);
-        guardReportRetry(identity.taskId, before, state);
-        if (!before.known && state.status === 'issued') throw new Error('historic correction allowance is unknown');
-        if (before.revision !== expected || !monotone(before, state)) throw new Error('task correction limits changed');
-        const updated = { ...state, revision: before.revision + 1 };
-        if (Number(save.run(JSON.stringify(updated), identity.taskId, identity.taskAt, JSON.stringify(before)).changes) !== 1) throw new Error('task correction update was refused');
-        return updated;
-      });
-    }),
+    freshTaskRetries: (identity, expected) => attempt(() => write(identity, expected, (before) => ({ ...initial({ known: true }), reportRetried: before.reportRetried }))),
+    keepTaskRetries: (identity, expected, next) => attempt(() => write(identity, expected, (before) => {
+      const state = stateSchema.parse(next);
+      guardReportRetry(identity.taskId, before, state);
+      if (!before.known && state.status === 'issued') throw new Error('historic correction allowance is unknown');
+      if (!monotone(before, state)) throw new Error('task correction limits changed');
+      return state;
+    })),
   };
 };

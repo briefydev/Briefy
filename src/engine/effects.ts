@@ -44,7 +44,7 @@ const eventsOf = (raw: unknown): readonly Stamped[] =>
     return shaped.success ? [shaped.data] : [];
   }) : [];
 
-export type Effects = {
+type Effects = {
   /** Run after every change: whatever moved is asked for. */
   readonly run: () => void;
   /** The one fetch that happens once, at the start. */

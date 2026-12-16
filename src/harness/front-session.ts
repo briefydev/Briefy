@@ -3,7 +3,6 @@
 import type { RequestIdentity } from '../memory/invocation-usage.js';
 import { accountingParent } from './accounting-parent.js';
 import { invocationProvider } from './invocation-stream.js';
-import { callReserveOn, type CallReserve } from './call-room.js';
 import { carriedTurn } from './front-input.js';
 import { FRONT, RAW } from '../core/budgets.js';
 import { outputRoom } from '../providers/models.js';
@@ -24,6 +23,7 @@ import { frontEffort, levelFor, type ModelEffort } from './effort.js';
 import type { FrontOptions } from './front.js';
 import { runTurn, startedOf, type TurnOptions, type TurnResult } from './turn.js';
 import { sinceStart } from './chat-start.js';
+import { picturesFull } from '../providers/picture.js';
 
 export const managed = (registry: Registry): ManagedTool[] =>
   registry.list().map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema, shape: t.shape }));
@@ -55,17 +55,16 @@ const kept = (provider: Provider, messages: readonly ChatMessage[]): ChatMessage
 
 /** What a session reaches of the front's options: the bus it reports on, the store that prices it, the tools. */
 type SessionDeps = Pick<FrontOptions, 'bus' | 'store' | 'registry' | 'tasks' | 'cwd' | 'repo'> & Partial<Pick<FrontOptions, 'fleet'>>;
-/** A chat turn's call, held to its request's room before it is sent (`call-room.ts`), where the fleet's limits are known. */
-const reserving = (o: SessionDeps): { readonly reserve?: CallReserve } => {
-  const { fleet } = o;
-  return fleet === undefined ? {} : { reserve: callReserveOn(o.store, () => fleet().view.limits) };
-};
+/** A chat turn's call is counted at its most tokens until its usage is in. */
+const mostReserved = (_start: unknown, most: number): number => most;
 
 /** One turn as a fresh thread is handed it: the line and its answer, whole (`carryOver` fits them to its budget). */
 type Carried = { readonly asked: string; readonly said: string };
 
 export type Session = {
   readonly o: SessionDeps;
+  /** Hears what the model says when no line asked (`Provider.speaks`). */
+  readonly spoke?: (words: string) => void;
   candidate: Candidate;
   provider: Provider;
   /** Built again when the folder grows into a repo (`front.ts refit`). */
@@ -82,6 +81,8 @@ export type Session = {
   /** Set while a closing thread writes its account of itself (`restart`): no tool of ours answers it then, so it
    *  can draw no card and act on nothing. */
   accounting?: boolean;
+  /** Lines said to the running turn on a path Briefy runs the tools for (`turn.ts saidSince`): emptied as it takes them. */
+  readonly inbox: string[];
   /** The newest turn run on this thread: what a guess its path makes after the turn is a guess about (task row 96). */
   last?: string;
 };
@@ -123,6 +124,7 @@ export const readied = (s: Session): void => {
   s.provider.hears?.((line) => {
     guessed(s, line);
   });
+  s.provider.speaks?.((words) => { s.spoke?.(words); });
 };
 
 /** The dial's level as near as the chat's model offers one (`levelFor`): `xhigh` and `max` only where its provider
@@ -176,7 +178,7 @@ const accountOf = async (s: Session, parent: RequestIdentity): Promise<string> =
 
 /** **A checkpoint, never a compaction** (T67 row 3): the vendor keeps
  *  the thread, so nothing on this side ever trimmed it — the drive's front read 140k of 200k after ~20 turns and
- *  carried 69 % across a relaunch. Past `FRONT.threadTokens` the thread closes, a fresh one opens on the same
+ *  carried 69 % across a relaunch. Past `TurnResult.limit` the thread closes, a fresh one opens on the same
  *  model, and its first message carries the old thread's account of itself and the newest turns; the bar hears it
  *  (`front.restarted`). */
 const restart = async (s: Session, held: number, parent: RequestIdentity): Promise<void> => {
@@ -234,7 +236,7 @@ const eventTurn = async (s: Session, t: Turn, settle: (text: string) => string):
   try {
     const parent = accountingParent(s.o.store, s.o.repo, t.parentRequest === undefined ? {} : { request: t.parentRequest });
     if (!parent.ok) return err(parent.error.message);
-    const accounted = invocationProvider(provider, { store: s.o.store, parent: parent.value, dispatchId: null, taskId: null, goalId: null, workerId: 'front', path: s.candidate.id, role: 'event', model: s.candidate.model, cost: (usage) => spentOn(s.candidate, usage), ...reserving(s.o) });
+    const accounted = invocationProvider(provider, { store: s.o.store, parent: parent.value, dispatchId: null, taskId: null, goalId: null, workerId: 'front', path: s.candidate.id, role: 'event', model: s.candidate.model, cost: (usage) => spentOn(s.candidate, usage), reserve: mostReserved });
     const result = await runTurn({ ...shared(s, t), provider: accounted, history: [], settle });
     if (result.ok) heardBack(s.candidate.id);
     return result;
@@ -289,7 +291,7 @@ const shared = (s: Session, { turnId, kind, input, from, content, images, signal
  *  model the call was sent to, or `/status` says the row's model was not recorded (review of #448). */
 const metered = (s: Session, parent: RequestIdentity): Provider => {
   const candidate = s.candidate;
-  return invocationProvider(s.provider, { store: s.o.store, parent, dispatchId: null, taskId: null, goalId: null, workerId: 'front', path: candidate.id, role: 'front', model: candidate.model, cost: (usage) => spentOn(candidate, usage), ...reserving(s.o) });
+  return invocationProvider(s.provider, { store: s.o.store, parent, dispatchId: null, taskId: null, goalId: null, workerId: 'front', path: candidate.id, role: 'front', model: candidate.model, cost: (usage) => spentOn(candidate, usage), reserve: mostReserved });
 };
 
 /** The line at `at` as it was sent, the recap in front of it. A thread the vendor keeps holds that first message for
@@ -309,6 +311,9 @@ const heldOff = (s: Session, t: Turn): Result<TurnResult, string> | null => {
   return err(held);
 };
 
+const parentOf = (s: Session, t: Turn): ReturnType<typeof accountingParent> => accountingParent(s.o.store, s.o.repo, t.parentRequest === undefined ? {} : { request: t.parentRequest });
+/** Whether its thread restarts: at its model's own size, as the turn said it, or where its pictures near the most one request may weigh. */
+const isFull = (s: Session, r: TurnResult, size: number): boolean => size >= (r.limit ?? FRONT.threadTokens) || picturesFull(s.history);
 const putTurn = async (s: Session, t: Turn): Promise<Result<TurnResult, string>> => {
   await tuned(s);
   if (t.settle !== undefined) return eventTurn(s, t, t.settle);
@@ -316,19 +321,22 @@ const putTurn = async (s: Session, t: Turn): Promise<Result<TurnResult, string>>
   const carry = s.carry;
   const held = s.provider.keepsHistory ? s.provider.heldTokens : undefined;
   const base = shared(s, t);
-  const parent = accountingParent(s.o.store, s.o.repo, t.parentRequest === undefined ? {} : { request: t.parentRequest });
+  const parent = parentOf(s, t);
   if (!parent.ok) return err(parent.error.message);
   const provider = metered(s, parent.value);
-  const result = await runTurn({ ...carriedTurn(base, t, carry, held), provider, history: s.history });
+  s.inbox.length = 0;
+  const keep = (messages: readonly ChatMessage[]): void => { s.carry = null; s.history = kept(s.provider, opened(messages, s.history.length, s.provider.toolMode === 'dispatch' ? null : carry)); };
+  const result = await runTurn({ ...carriedTurn(base, t, carry, held), provider, history: s.history, inbox: () => s.inbox.splice(0), ...(s.provider.keepsHistory ? {} : { cut: keep }) });
+  // A line it never took is still in the client's queue, and is the next turn.
+  s.inbox.length = 0;
   if (!result.ok) return result;
   heardBack(s.candidate.id);
-  s.carry = null;
-  s.history = kept(s.provider, opened(result.value.messages, s.history.length, carry));
+  keep(result.value.messages);
   s.recent = [...s.recent, { asked: t.input, said: result.value.text }].slice(-FRONT.recapTurns);
   // The thread's own size, as its last request measured it — never the turn's sum: five tool rounds on a 31k thread
   // summed to 171,871 and restarted it (task row 95). A conversation Briefy keeps is measured the same way.
   const size = s.provider.keepsHistory && held === undefined ? 0 : (result.value.held ?? 0);
-  if (size >= FRONT.threadTokens) await restart(s, size, parent.value);
+  if (isFull(s, result.value, size)) await restart(s, size, parent.value);
   return result;
 };
 

@@ -31,7 +31,7 @@ vi.mock('./keeper-link.js', async () => {
   return { linkKeeper: () => Promise.resolve(ok({ call, tell: () => undefined, close: () => undefined, finish: () => undefined, live: () => true })), linkOlder: () => Promise.resolve(err('no holder answers')) };
 });
 
-const SPEC: JailSpec = { backend: 'off', worktree: '/tmp/room-9', writable: [], net: 'proxied', home: '/tmp/home', denied: [], guarded: [], vendor: [], scratch: '/tmp/private-room-9', sockets: ['/tmp/private-room-9'], pinned: ['/tmp/private-room-9'] };
+const SPEC: JailSpec = { backend: 'off', worktree: '/tmp/room-9', writable: [], net: 'proxied', home: '/tmp/home', denied: [], guarded: [], vendor: [], scratch: '/tmp/private-room-9', pinned: ['/tmp/private-room-9'] };
 const DEFAULT = { cols: 78, rows: 40 };
 const PANE = { cols: 55, rows: 35 };
 
@@ -86,7 +86,7 @@ describe('a room’s terminal over the holder', () => {
     // The holder answers: the program started at the default, and is told its pane.
     const packet = await answered(DEFAULT);
     expect(spawnEnv({ port: packet.port, jail: jailFor(packet.jail) })['TMPDIR']).toBe('/tmp/private-room-9');
-    expect([packet.jail.sockets, packet.jail.pinned]).toEqual([['/tmp/private-room-9'], ['/tmp/private-room-9']]);
+    expect([packet.jail.scratch, packet.jail.pinned]).toEqual(['/tmp/private-room-9', ['/tmp/private-room-9']]);
     await sentPane('room-9');
     expect(w.screen?.size).toEqual(PANE);
   });

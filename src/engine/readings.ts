@@ -17,7 +17,6 @@ import { completeOf as completion, type Complete, type PreviewContext } from '..
 import type { State } from './session.js';
 import type { Stamped } from '../core/events.js';
 import { DEFAULT_FRESH } from '../core/prefer.js';
-import { resumeHold } from '../core/words.js';
 import { workingWorkers } from '../ui/screens/crew.js';
 import { taskChanges } from '../ui/tree-board.js';
 import { titleOf, type Titles } from '../ui/work-title.js';
@@ -79,7 +78,6 @@ const previewOf = (st: State): Omit<PreviewContext, 'selected'> => ({
   profile: st.ui.profile,
   branch: st.extra.repos.find((r) => r.repo === st.attached.folder)?.branch ?? '',
   landsOn: (taskId) => st.tree.tasks[taskId]?.landsOn ?? '',
-  holdOf: (taskId) => resumeHold(st.tree.tasks[taskId]?.summary ?? ''),
   running: workingWorkers(st.tree).length,
   theme: st.theme,
   motion: st.ui.motion,

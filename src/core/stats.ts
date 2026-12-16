@@ -1,5 +1,5 @@
 // Nearest-rank percentiles: the only statistic the latency gates (R1) are defined in.
-export type Summary = {
+type Summary = {
   readonly n: number;
   readonly min: number;
   readonly p50: number;
@@ -32,15 +32,6 @@ export const summarize = (values: readonly number[]): Summary => {
     p95: percentile(sorted, P95),
     max: sorted[sorted.length - 1] ?? Number.NaN,
   };
-};
-
-const THIRDS = 3;
-
-/** How far a series' floor rose: the lowest reading of its last third less the lowest of its first. A collector's
- *  sawtooth swings the peaks and leaves the troughs where they were; what is kept lifts the troughs (E91, E171). */
-export const floorRise = (samples: readonly number[]): number => {
-  const third = Math.max(1, Math.floor(samples.length / THIRDS));
-  return Math.min(...samples.slice(-third)) - Math.min(...samples.slice(0, third));
 };
 
 /** `C(n, k)` as a float: small n only (a bench's runs per task), so no overflow guard is needed. */

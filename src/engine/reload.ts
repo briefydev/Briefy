@@ -5,6 +5,7 @@ import { topModal } from '../ui/modal-stack.js';
 import { z } from 'zod';
 import { cockpitSizes } from '../core/rpc.js';
 import { emptyEditor } from '../ui/editor.js';
+import { closePending } from '../ui/cockpit-tree.js';
 import { draftOf } from '../ui/new-form.js';
 import { yourDraft } from './secret-line.js';
 import { pickForReload, reloadPick } from './reload-form.js';
@@ -37,7 +38,8 @@ export const restoreClient = (s: Session, kept: ReloadState): void => {
   // Set, not typed: a draft carried over warms no agent. Beside a secret card that is up by now, never in its line.
   const { aside } = s.state(), editor = { ...emptyEditor(), ...kept.draft };
   s.set(aside === null ? { editor } : { aside: { ...aside, draft: editor } });
-  s.patch({ selected: kept.selected, cockpit: kept.cockpit, cockpitAt: { ...s.state().ui.cockpitAt, ...kept.edges }, newTask: kept.newTask, ...(kept.newDraft === undefined ? {} : { newDraft: { ...emptyEditor(), ...kept.newDraft } }), ...(kept.newPick === undefined ? {} : { newPick: kept.newPick }) });
+  // A tab waiting for its task's number is gone with the call that would have named it.
+  s.patch({ selected: kept.selected, cockpit: closePending(kept.cockpit), cockpitAt: { ...s.state().ui.cockpitAt, ...kept.edges }, newTask: kept.newTask, ...(kept.newDraft === undefined ? {} : { newDraft: { ...emptyEditor(), ...kept.newDraft } }), ...(kept.newPick === undefined ? {} : { newPick: kept.newPick }) });
   s.setExtra((x) => ({ ...x, queue: kept.queue }));
 };
 

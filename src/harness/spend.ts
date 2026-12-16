@@ -1,5 +1,4 @@
 import { stopWords } from '../core/words.js';
-import { EXCLUSIVE_INPUT_WORKERS } from '../workers/adapter.js';
 import { USAGE_UNFINISHED } from '../memory/invocation-usage.js';
 import { beginRetryDispatch } from './retry-limits.js';
 // What something cost, in tokens, off the **ledger** (M17 E6). Every model call this daemon makes writes a usage
@@ -10,16 +9,14 @@ import { beginRetryDispatch } from './retry-limits.js';
 // total. It falls back to nothing on a rotation, and a task that ran eight legs shows the eighth. A ceiling
 // compared against that number is a ceiling that rises and falls on its own.
 import { BUDGET } from '../core/budgets.js';
-import { unknownNativeUsage } from '../core/native-usage.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
-import { taskRows, type Store, type TaskRow, type UsageRow } from '../memory/store.js';
+import { taskRows, type Store, type UsageRow } from '../memory/store.js';
 import { cachedInputRatio } from '../providers/models.js';
 import type { Usage } from '../providers/types.js';
-import { adapterOfRow, billedAKey } from './key-spend.js';
+import { adapterOfRow, unpricedOnKey } from './key-spend.js';
 import { parseSpec } from './spec.js';
 import { callsUnreported, inputSide, usageTotals, type Sample, type SampleKey, type UsageRead, type UsageTotals } from './spend-usage.js';
-import { CAP_HANDOFF, createWatch, reached, type Before, type Spent, type TaskWatch } from './watch.js';
-import { carriesOn } from './goal-block.js';
+import { createWatch, type Before, type Spent, type TaskWatch } from './watch.js';
 import { pausedOutcome, type Leg, type Progress, type TaskRunnerOptions } from './legs.js';
 import { callsToday, type SpendDispatch } from './spend-reservations.js';
 import { taskStopReason } from './task-stop.js';
@@ -28,9 +25,6 @@ import { legDispatched, legEnded } from './legs-usage.js';
 const MS_PER_DAY = 86_400_000;
 const KILO = 1000;
 
-/** Admission must distinguish missing evidence from an empty ledger. A native receipt retains inclusive input, so full
- * input weight bounds an unknown cache split. Headless workers on exclusive-input counts may omit cached tokens
- * entirely; those cannot authorize more spending. */
 /** **A call's issue as a person reads it** (the first-time walk, 2026-11-28): its words, never its id — a hold's reason
  *  and a report's usage line named `<a raw call id>: …`. The calls that only never said their usage are a count; one
  *  with words of its own (a retry no one numbered) keeps them, once. */
@@ -40,29 +34,14 @@ const callsSaid = (issues: readonly string[]): readonly string[] => {
   return [...(silent === 0 ? [] : [callsUnreported(silent)]), ...new Set(words.filter((w) => w !== USAGE_UNFINISHED))];
 };
 
-export const allowanceRows = (store: Store, filter: { readonly taskId?: string; readonly since?: number }): Result<readonly UsageRow[], Error> => {
-  const rows = store.usage(filter);
-  if (!rows.ok) return rows;
-  const issues = store.nativeUsageIssues(filter), invocations = store.invocationIssues({ ...filter, allowReservedPending: true });
-  if (!issues.ok) return issues;
-  if (!invocations.ok) return invocations;
-  // A lost count or starting counter stays visible in usageOf and charged to the closed unknown reservation.
-  // It is not unreadable storage: the next leg may use only the request's remaining room (decision 20).
-  const held = issues.value.filter((issue) => !unknownNativeUsage(issue));
-  if (held.length > 0) return err(new Error(`native usage is incomplete: ${held.join('; ')}`));
-  const unknown = [...callsSaid(invocations.value), ...rows.value.filter((row) => row.cacheKnown === false && row.path === 'worker' && EXCLUSIVE_INPUT_WORKERS.includes(adapterOfRow(row))).map((row) => `worker ${row.workerId} has incomplete cache usage`)];
-  return unknown.length === 0 ? rows : err(new Error(`usage is incomplete: ${unknown.join('; ')}`));
-};
 export const allowanceUnavailable = (error: Error): string => `spend allowance unavailable: ${error.message}; restore readable, complete usage before resuming`;
 
-/** A check's leg may draw its request's delivery reserve (`spend-reservations.ts drawsReserve`). */
-const checking = (p: Pick<Progress, 'role'>, dispatch: SpendDispatch): SpendDispatch => (p.role === TESTER_LEG ? { ...dispatch, delivery: true } : dispatch);
 /** Keep durable stop refusal first; a spend hold cannot revive a stopped attempt. */
 export const workerDispatchHold = (o: Pick<TaskRunnerOptions, 'store' | 'spendAllowed'>, p: Progress, dispatch: SpendDispatch): string => {
   const stopped = taskStopReason(o.store, p.taskId, p.stopRevision);
   if (stopped !== '') return stopped;
   if (o.spendAllowed !== undefined) { const held = beginRetryDispatch(o.store, p.taskId); if (held !== '') return pausedOutcome(held); }
-  const held = o.spendAllowed?.(p, checking(p, dispatch)) ?? '';
+  const held = o.spendAllowed?.(p, dispatch) ?? '';
   if (held === '') legDispatched(p, dispatch.dispatchId);
   return held;
 };
@@ -73,7 +52,7 @@ export const workerDispatchHold = (o: Pick<TaskRunnerOptions, 'store' | 'spendAl
 export const callRoom = (o: Pick<TaskRunnerOptions, 'spendAllowed'>, p: Progress, dispatch: SpendDispatch): { readonly check: (tokens: number) => string; readonly refused: () => Pick<Leg, 'admission'> } => {
   let refused = '';
   return {
-    check: (tokens) => { if (refused === '') refused = o.spendAllowed?.(p, { ...checking(p, dispatch), call: tokens }) ?? ''; return refused; },
+    check: (tokens) => { if (refused === '') refused = o.spendAllowed?.(p, { ...dispatch, call: tokens }) ?? ''; return refused; },
     refused: () => (refused === '' ? {} : { admission: refused }),
   };
 };
@@ -87,8 +66,7 @@ export const refusedWorkerAdmission = (leg: Leg, killed?: string): Result<never,
 /** Tokens as a developer says them: `1200k`, not `1_234_567`. */
 const thousands = (n: number): string => `${String(Math.round(n / KILO))}k`;
 
-/** The tokens a turn's usage spent on its way in, summed over every request the turn made — the reading
- *  `KILL.maxTaskTokens` was measured on (a live task killed at 3,081,175 on 2026-09-13).
+/** The tokens a turn's usage spent on its way in, summed over every request the turn made.
  *
  *  **Whichever way the vendor counts its cache.** One vendor's `input` is the uncached part and its cache read is
  *  beside it; the other's `input` already includes what was read from cache (R20 review of this change: summing
@@ -171,19 +149,16 @@ export const legForMode = (mode: string): string => (mode === 'implement' ? 'bui
 /** **What a task spent before this run** (Dependable, part 15): the `legs` its row holds, and its ledger's rows read as
  *  its watch read them live — each turn at the cache weight of the model that served it (`legs.ts`), the tester's
  *  leg left out as it is from the budget (`tester.ts write`). A ledger that cannot be read is the error, never a
- *  task that starts again from nothing. A heal and the request that found it share that request's allowance, not a
- *  task's (`request-room.ts`, 2026-11-16): a task's caps stay its own runaway guards, so no other task's spend is here. */
-export const spentBefore = (store: Store, taskId: string, legs: number): Result<Omit<Before, 'kept'>, Error> => {
-  const rows = allowanceRows(store, { taskId });
+ *  task that starts again from nothing. */
+const spentBefore = (store: Store, taskId: string, legs: number): Result<Omit<Before, 'kept'>, Error> => {
+  const rows = store.usage({ taskId });
   if (!rows.ok) return err(rows.error);
   const spent = rows.value.filter((r) => r.path === 'worker' && r.role !== TESTER_LEG).map((r) => spentOf(r, cachedInputRatio(r.model === '' ? null : r.model)));
-  return ok({ legs, weighted: spent.reduce((n, s) => n + s.weighted, 0), raw: spent.reduce((n, s) => n + s.raw, 0) });
+  return ok({ legs, weighted: spent.reduce((n, s) => n + s.weighted, 0) });
 };
 
 /** **A run's watch, started from what the task spent before it** (`spentBefore`), its legs and weighted tokens kept
- *  on its row as they run — what the board row reads against the budget, never a second meter: a resume, a restart
- *  or a re-placement is the same task under the same caps. Unreadable or incomplete history refuses
- *  initialization; it must never start a fresh zero counter. */
+ *  on its row as they run: a resume, a restart or a re-placement is the same task, counted on. */
 export const taskWatch = (o: { readonly store: Store }, taskId: string): Result<TaskWatch, Error> => {
   const task = o.store.task(taskId);
   if (!task.ok) return task;
@@ -192,26 +167,6 @@ export const taskWatch = (o: { readonly store: Store }, taskId: string): Result<
   const before = spentBefore(o.store, taskId, legs);
   if (!before.ok) return before;
   return ok(createWatch({ ...before.value, kept: (n) => { o.store.updateTask(taskId, { legs: n.legs, tokensSpent: Math.round(n.weighted) }); } }));
-};
-
-/** Point at work already filed instead of asking for the same remainder to be planned again. */
-const capNext = (store: Store, id: string): string => {
-  const next = taskRows(store).filter((r) => carriesOn(r) === id);
-  if (next.length === 0) return 'Split it instead: delegate what is left of it as smaller tasks that each start fresh';
-  return `Its remaining work is already filed: ${next.map((r) => `#${r.id} (${r.state === 'queued' || r.state === 'paused' ? '/resume' : '/report'} ${r.id})`).join(', ')}`;
-};
-
-/** **A task at its budget is not resumed, it is split** (Dependable, part 15): what it spent over its whole life, read
- *  as its watch would start from it (`spentBefore`), against its budget (`watch.ts reached`) — as the words its row and
- *  a `/resume` say, else ''. Every resume asks it: a person's, a restart's, the queue's send-back, the front's
- *  recovery. Unreadable or incomplete history holds the resume until its evidence is restored. */
-export const overBudget = (o: { readonly store: Store }, row: Pick<TaskRow, 'id' | 'legs' | 'tokensSpent' | 'summary'>): string => {
-  const before = spentBefore(o.store, row.id, row.legs ?? 0);
-  if (!before.ok) return allowanceUnavailable(before.error);
-  const spent = row.summary.startsWith(CAP_HANDOFF) ? CAP_HANDOFF : reached(before.value.weighted);
-  if (spent === '') return '';
-  const reason = spent === CAP_HANDOFF ? spent : `over its budget — ${spent}`;
-  return `${reason}: a resume would read its whole history again, so it is not resumed. ${capNext(o.store, row.id)}`;
 };
 
 /** **What a task cost, and whose the money was** (the 2026-09-22 drive, row 6).
@@ -302,9 +257,8 @@ export const dayTokens = (dayUsd: number): number => Math.round((BUDGET.perDayTo
  *
  *  So `plan`, the adapters a spawn on no key could land on, reads the day as that work's own: the dollars its own
  *  workers billed (a plan's extra usage — nothing, on a plan inside its window), and no token line. A plan's tokens
- *  are bounded by the plan's own window (`quota.ts`, the gate's `waitOutQuota`) and by Briefy's runaway guards: the
- *  task budget (`KILL.maxTaskTokens`) and its request's allowance (`request-room.ts`). Work that can bill a
- *  key meets its dollars exactly as before, over every row, and the token line over the rows that billed a key: an
+ *  are bounded by the plan's own window alone (`quota.ts`, the gate's `waitOutQuota`). Work that can bill a
+ *  key meets its dollars exactly as before, over every row, and the token line over the rows on a key that no price is known for: an
  *  unpriced key model books `$0` (`providers/index.ts spentOn`), and the token line is the only one that ever reaches
  *  it. Summed over every row, a day of free plan tokens held the first task a role then pointed at a key put up (R20
  *  review of S115): the dollar rule's line, filled by work that cost no dollar.
@@ -319,7 +273,7 @@ export const dayTokens = (dayUsd: number): number => Math.round((BUDGET.perDayTo
  *  nothing asked it at all —
  *  `BUDGET.perDayUsd` appeared nowhere outside its own definition (§25.26 row 10). */
 export const dayAllowance = (store: Store, dayUsd: number, now: number, plan?: readonly string[]): Result<string, Error> => {
-  const rows = allowanceRows(store, { since: dayStart(now) });
+  const rows = store.usage({ since: dayStart(now) });
   if (!rows.ok) return rows;
   const mine = plan === undefined ? rows.value : rows.value.filter((r) => r.path === 'worker' && plan.includes(adapterOfRow(r)));
   // A call on a key that never said all it spent is held in the day it began, tokens and dollars (`callsToday`).
@@ -329,7 +283,7 @@ export const dayAllowance = (store: Store, dayUsd: number, now: number, plan?: r
   const lost = held.value.usd === 0 ? '' : `, $${held.value.usd.toFixed(USD_DECIMALS)} of it held for calls that never said what they spent`;
   if (usd > dayUsd) return ok(`$${usd.toFixed(USD_DECIMALS)} spent today${lost}, of a $${String(dayUsd)} daily ceiling`);
   if (plan !== undefined) return ok('');
-  const tokens = rows.value.filter(billedAKey).reduce((sum, row) => sum + spentOf(row, cachedInputRatio(null)).weighted, held.value.tokens), ceiling = dayTokens(dayUsd);
+  const tokens = rows.value.filter(unpricedOnKey).reduce((sum, row) => sum + spentOf(row, cachedInputRatio(null)).weighted, held.value.tokens), ceiling = dayTokens(dayUsd);
   return ok(tokens > ceiling ? `${thousands(tokens)} tokens on a key today, of a ${thousands(ceiling)} daily ceiling` : '');
 };
 

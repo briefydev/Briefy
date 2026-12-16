@@ -10,7 +10,7 @@
 // So: the bytes a terminal really sends for PgUp and `^End`, written by the trace writer and read back by its
 // reader, fed into a client whose last answer is thirty lines. Each case fails on a one-line revert.
 import { describe, expect, it } from 'vitest';
-import { askedLong, boot, dockLines, LONG_ANSWER_LINES, saidTo, typedKeys, type Booted } from '../evals/e77/stand.js';
+import { askedLong, boot, dockLines, LONG_ANSWER_LINES, saidTo, typedKeys, type Booted } from '../evals/shared/cockpit-stand.js';
 import { tracedKeys } from './trace-fixture.js';
 
 const ESC = String.fromCharCode(27);

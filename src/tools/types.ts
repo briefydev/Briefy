@@ -233,6 +233,8 @@ export type ToolContext = {
   /** **A long call's own step, said under its row as it goes** (task row 100): what a browser goal is doing now. Set by
    *  the dispatcher for the call in hand; absent outside one. */
   readonly progress?: (text: string) => void;
+  /** The call this is (`dispatch.ts forCall`): a rule's override it spent at the door holds to its end. */
+  readonly callId?: string;
   /** The turn's own stop (the front's): Esc, the next line, or the turn over. A tool that waits — the browser on an
    *  extension being loaded — stops waiting on it. Absent where there is no turn to stop. */
   readonly signal?: AbortSignal;
@@ -285,12 +287,17 @@ export type ToolDef<S extends z.ZodRawShape, O> = {
    *  named admin-dashboard-20" and then a card asking the same). An outward act the owner's own line names is that
    *  line's yes; absent, every outward call is a card. */
   readonly named?: (input: z.output<z.ZodObject<S>>, line: string) => boolean;
+  /** **Whether an outward call only brings something in** (a fetch, a clone): no card on full-auto. */
+  readonly bringsIn?: (input: z.output<z.ZodObject<S>>) => boolean;
   /** **What this call runs as a program on this machine**, in words for the refusal (`a shell command`), or null.
    *  A phone's turn runs none (security pass 2026-09-25), and is refused before any card (`dispatch.ts`). */
   readonly program?: (input: z.output<z.ZodObject<S>>) => string | null;
   /** **The task this call carries on**, or null (plan step 3): a resume Briefy makes on its own news is its recovery —
    *  run on full-auto, a card below it, and no more than twice a task (`dispatch.ts recovering`). */
   readonly recovers?: (input: z.output<z.ZodObject<S>>) => string | null;
+  /** **What an "always" on this call's card covers**: its card offers one, and no later call under the same words asks. Null: this call's
+   *  card offers none. */
+  readonly always?: (input: z.output<z.ZodObject<S>>) => string | null;
   readonly handler: (input: z.output<z.ZodObject<S>>, ctx: ToolContext) => Promise<Result<O, string>>;
 };
 
@@ -314,10 +321,14 @@ export type Tool = {
   readonly shownOf?: (raw: unknown) => unknown;
   /** Whether the typed line names this call (`ToolDef.named`). */
   readonly namedBy?: (raw: unknown, line: string) => boolean;
+  /** Whether the call only brings something in (`ToolDef.bringsIn`). */
+  readonly bringsIn?: (raw: unknown) => boolean;
   /** The program this call runs here, in words, or null (`ToolDef.program`). */
   readonly programOf?: (raw: unknown) => string | null;
   /** The task this call carries on, or null (`ToolDef.recovers`). */
   readonly recoversOf?: (raw: unknown) => string | null;
+  /** What an "always" on this call's card covers, or null where it offers none (`ToolDef.always`). */
+  readonly alwaysOf?: (raw: unknown) => string | null;
   readonly invoke: (raw: unknown, ctx: ToolContext) => Promise<Result<unknown, string>>;
 };
 
@@ -363,6 +374,10 @@ export const defineTool = <S extends z.ZodRawShape, O>(def: ToolDef<S, O>): Tool
     const parsed = def.shown === undefined ? null : def.schema.safeParse(raw);
     return parsed?.success === true ? def.shown?.(parsed.data) : undefined;
   },
+  bringsIn: (raw) => {
+    const parsed = def.bringsIn === undefined ? null : def.schema.safeParse(raw);
+    return parsed?.success === true && def.bringsIn?.(parsed.data) === true;
+  },
   namedBy: (raw, line) => {
     const parsed = def.named === undefined ? null : def.schema.safeParse(raw);
     return parsed?.success === true && def.named?.(parsed.data, line) === true;
@@ -374,6 +389,10 @@ export const defineTool = <S extends z.ZodRawShape, O>(def: ToolDef<S, O>): Tool
   recoversOf: (raw) => {
     const parsed = def.schema.safeParse(raw);
     return parsed.success ? (def.recovers?.(parsed.data) ?? null) : null;
+  },
+  alwaysOf: (raw) => {
+    const parsed = def.schema.safeParse(raw);
+    return parsed.success ? (def.always?.(parsed.data) ?? null) : null;
   },
   invoke: async (raw, ctx) => {
     const parsed = def.schema.safeParse(raw);

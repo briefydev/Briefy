@@ -1,11 +1,12 @@
 // The update pill, the daemon's side (the owner, 2026-12-11: "like Ghostty, in the bottom right of the terminal"): where
 // this copy's update stands, one word for every client — on `status` when it attaches and on `update.changed` after —
-// and what `/update` answers. The steps of an install's own update come from `harness/update-notice.ts`; a release out
+// and what `/update` answers. The steps of an install's own update come from `update-notice.ts`; a release out
 // that this copy does not take by itself is read off the config's `update` block; the version the daemon came up on,
 // newer than the one that ran before, is said for a minute after it started.
 import { newer, notesOf, outOf, type UpdateShown } from '../core/update-check.js';
 import { UPDATE_SAID } from '../harness/safe-update.js';
-import type { NoticeDeps } from '../harness/update-notice.js';
+import type { CliNews } from '../providers/cli-news.js';
+import type { NoticeDeps } from './update-notice.js';
 import { err, ok, type Result } from '../core/result.js';
 
 /** The config and this copy's version as the notice takes them, and: */
@@ -16,6 +17,10 @@ export type PillDeps = Pick<NoticeDeps, 'config' | 'save' | 'version'> & {
   readonly emit: (shown: UpdateShown | null) => void;
   /** The release asked now (`UpdateNotice.check`): why it did not answer, or ''. */
   readonly check: () => Promise<string>;
+  /** The agent CLIs' updates and the new models (`providers/cli-news.ts`), shown where Briefy has no news of its own. */
+  readonly agents?: Pick<CliNews, 'words' | 'look' | 'told' | 'updateAll'>;
+  /** Said in the chat, once the agents' updates are done. */
+  readonly say?: (text: string) => void;
 };
 
 export type UpdatePill = {
@@ -48,8 +53,11 @@ const WORDS: Readonly<Record<UpdateShown['kind'], (u: UpdateShown, current: stri
   getting: (u) => `Downloading Briefy ${u.version} · ${UPDATE_SAID}`,
   restart: (u) => `Briefy ${u.version} is installed · ${UPDATE_SAID} · what’s new: ${notesOf(u.version)}`,
   updated: (u) => `Updated to ${u.version} · what’s new: ${notesOf(u.version)}`,
+  agents: (u) => u.version,
   failed: (u) => `Updating to ${u.version} failed: ${u.how} · /update tries again`,
 };
+
+const AGENTS = 'agents';
 
 let running: UpdatePill | null = null;
 
@@ -58,7 +66,13 @@ export const updatePill = (): UpdatePill | null => running;
 
 export const startUpdatePill = (d: PillDeps): UpdatePill => {
   let live: UpdateShown | null = null;
-  const shown = (): UpdateShown | null => live ?? outOf(d.config().update, d.version(), d.how());
+  let updating = false;
+  const agents = (): UpdateShown | null => {
+    const words = updating ? 'Updating agents' : (d.agents?.words() ?? null);
+    return words === null || !d.config().update.check ? null : { kind: 'agents', version: words, how: '/update' };
+  };
+  const own = (): UpdateShown | null => live ?? outOf(d.config().update, d.version(), d.how());
+  const shown = (): UpdateShown | null => own() ?? agents();
   let said = JSON.stringify(shown());
   const settle = (): void => {
     const now = shown();
@@ -79,20 +93,38 @@ export const startUpdatePill = (d: PillDeps): UpdatePill => {
       setTimeout(() => { if (live?.kind === 'updated') phase(null); }, UPDATED_FOR_MS).unref();
     }
   }
-  const answer = async (): Promise<string> => {
+  const ownAnswer = async (): Promise<string> => {
     const version = d.version();
     if (version === null) return `this copy has no version to compare: it updates with ${d.how()}`;
     const busy = live?.kind === 'getting' || live?.kind === 'restart';
     const miss = busy || !d.config().update.check ? '' : await d.check();
     settle();
-    const now = shown();
+    const now = own();
     if (now !== null) return WORDS[now.kind](now, version);
     if (!d.config().update.check) return `briefy ${version} · update checks are off (update.check in the config)`;
     return miss === '' ? `briefy ${version} is the latest · what's new: ${notesOf(version)}` : `briefy ${version} · the release did not answer: ${miss}`;
   };
+  /** Briefy's own, then what is new for the agents: each said once, and the pill is gone after. */
+  const answer = async (): Promise<string> => {
+    const [said] = await Promise.all([ownAnswer(), d.config().update.check ? d.agents?.look() : undefined]);
+    return [said, (await d.agents?.told()) ?? ''].filter((line) => line !== '').join('\n');
+  };
+  /** `/update agents`: each CLI's own update command, run behind the answer, and how it went said when it is done. */
+  const updateAgents = (): string => {
+    if (d.agents === undefined || updating) return updating ? 'the agents are updating already' : 'no agent can be updated from here';
+    updating = true;
+    settle();
+    void d.agents.updateAll().catch((e: unknown) => `the agents were not updated: ${e instanceof Error ? e.message : String(e)}`).then((how) => {
+      updating = false;
+      settle();
+      d.say?.(how);
+    });
+    return 'updating the agents · you can go on working';
+  };
   const choose = async (word: string): Promise<Result<string, string>> => {
+    if (word === AGENTS) return ok(updateAgents());
     const w = UPDATE_WORDS[word];
-    if (w === undefined) return err(`usage: /update ${Object.keys(UPDATE_WORDS).join('|')}`);
+    if (w === undefined) return err(`usage: /update ${[...Object.keys(UPDATE_WORDS), AGENTS].join('|')}`);
     await d.save({ update: { ...d.config().update, check: w.check, ...(w.auto === undefined ? {} : { auto: w.auto }) } });
     settle();
     return ok(w.said);

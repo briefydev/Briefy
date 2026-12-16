@@ -1,5 +1,5 @@
 import { bootHarness, filedTask } from './fixture.js';
-import { answerLease, answerRunner } from './model-fixture.js';
+import { answerLease, answerRunner, switchesOnMove } from './model-fixture.js';
 import { emptyReport } from '../workers/report.js';
 import { resumeControls } from './reopen.js';
 import { taskIn } from '../memory/store.js';
@@ -109,26 +109,22 @@ describe('a resume taken (row 41)', () => {
     }
   });
 
-  // The fourth walk, 2026-11-29: a task its checks had ended, its refused report unsettled on record, was "resumed" by
-  // the chat twice and by the chip once. Each run was held at once, and nothing said what would carry it on.
-  it('tells a resume of a task that ended waiting on your word what carries it on, and runs on your own words', async () => {
-    // What its worker is given: the settled words once, as the correction they charge — never that and a carry as well.
+  // The fourth walk, 2026-11-29: a task its checks had ended, its refused report unsettled on record, was held again at
+  // once by every resume. It starts now, words or none (2026-12-15).
+  it('runs a task its checks had held on your own words, told once', async () => {
+    // What its worker is given: the settled words once; its count of corrections starts over.
     const inputs: string[] = [];
     const { b, seen } = await observe(adapterOf(() => async function* send(input: string): AsyncGenerator<WorkerEvent> { inputs.push(input); yield await Promise.resolve(reportWith('did the piece it was given', [])); }));
     b.store.ensureTask('1', 'mend the note', 'implement');
     await withRetryOwner(b.store, '1', (l) => { keepRefusals(b, { taskId: '1' }, l, { refused: 'failure', status: 'failed', grant: '' }); });
     b.store.updateTask('1', { state: 'failed', summary: 'held: test unresolved — the planted run did not load' });
     const over = untilEvent(b, (e) => e.type === 'task.done' || e.type === 'task.failed' || e.type === 'task.paused');
-    const waits = err('task #1 is not resumed: it waits for your word — /resume 1 <what holds>');
-    // Bare, or in Briefy's own words: evidence nothing settled is never sent back on Briefy's word.
-    expect([await b.tasks.resume('1'), await b.tasks.resume('1', 'carry on', 'briefy')]).toEqual([waits, waits]);
-    expect([rowOf(b, '1')?.state, seen.some((e) => e.type === 'task.resumed')]).toEqual(['failed', false]);
     expect((await b.tasks.resume('1', 'fix the import test')).ok).toBe(true);
     await over;
     const kept = b.store.taskRetries('1');
     await b.stop();
     expect(seen.flatMap((e) => (e.type === 'task.started' || e.type === 'task.paused' ? [e.type] : []))).toEqual(['task.started']);
-    expect(kept.ok ? kept.value.state.retries : kept.error.message).toBe(1);
+    expect(kept.ok ? kept.value.state.retries : kept.error.message).toBe(0);
     expect(inputs.join('\n').split('Since then the owner said: fix the import test')).toHaveLength(2);
   });
 
@@ -375,7 +371,7 @@ describe('a resume with what holds now', () => {
 describe('a tell to a running task', () => {
   const TOLD = 'use jose, not jsonwebtoken';
   /** A worker recording every input it is handed: a checkpoint on each of its first `checkpoints` legs, after `before`
-   *  (`MODEL_MOVED`: one the next leg rotates on), then a report. */
+   *  (`MODEL_MOVED`: one a person switches the task on), then a report. */
   const recording = (inputs: string[], checkpoints: number, before: readonly WorkerEvent[] = []) => adapterOf(() => async function* send(input: string) {
     inputs.push(input);
     if (inputs.length <= checkpoints) { yield toolEvent('Read', { file_path: 'routes.ts' }); yield* before; }
@@ -386,6 +382,7 @@ describe('a tell to a running task', () => {
   const toldAtStart = async (before: readonly WorkerEvent[]): Promise<readonly Stamped[]> => {
     const inputs: string[] = [];
     const { b, seen } = await observe(recording(inputs, 1, before));
+    switchesOnMove(b);
     const tell = b.bus.subscribe((e) => { if (e.type === 'worker.tool') { tell(); b.tasks.tell(e.taskId, TOLD); } });
     const ran = await b.runner?.run('1', 'add auth to the api', 'implement');
     await b.stop();

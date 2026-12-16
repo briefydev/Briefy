@@ -15,7 +15,7 @@ import { kOf, minutes, shortClock } from './paint/units.js';
 import { KILL } from '../core/budgets.js';
 import { NO_TESTS, type TestsSaid } from './tested.js';
 import { backForWork, renewedLine } from '../core/repo.js';
-import { plural, stoppedBy, UNGATED, WAITS_FOR_START } from '../core/words.js';
+import { STOPPED_BY_BRIEFY, plural, stoppedBy, UNGATED, WAITS_FOR_START } from '../core/words.js';
 import { blockingOf, mustFixLine } from '../harness/severity.js';
 import { IMPORTED } from '../memory/keep.js';
 import { memoryRef, writtenLine } from '../memory/rules.js';
@@ -250,7 +250,9 @@ const answered = (e: Extract<Stamped, { type: 'task.answered' }>): Pair | null =
  *  slice 3, `conversation.ts pairRows`): what failed, why and the step that carries on, all read out of `why` by the
  *  card (`harness/fault.ts`) — the task's failure in the one set of words the corner and the composer's fix read too
  *  (`taskFailed`), whole, never cut to a row. Its result is what failed, whole too, for the readers of the row itself. */
-const failedPair = (e: Extract<Stamped, { type: 'task.failed' }>): Pair => {
+const failedPair = (e: Extract<Stamped, { type: 'task.failed' }>): Pair | null => {
+  // Briefy tidying away a review it no longer needs is no news: the review that counts says its verdict.
+  if (e.message.startsWith(STOPPED_BY_BRIEFY)) return null;
   const by = stoppedBy(e.message);
   if (by !== null) return pair({ key: `done:${e.taskId}`, verb: `#${e.taskId}`, task: e.taskId, subject: 'stopped', result: by });
   return pair({ key: `done:${e.taskId}`, ink: 'fail', verb: `#${e.taskId}`, task: e.taskId, subject: 'failed', result: faultOf(e.message, e.fault).what, why: taskFailed(e.taskId, e.message), fault: e.fault });

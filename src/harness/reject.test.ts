@@ -191,12 +191,13 @@ describe('merging finished work whose branch or request moved after it was verif
     expect([board(r.store, r.id)?.state, landed(r.repo).includes('WORK.md'), landed(r.repo).includes('MORE.md')]).toEqual(['merged', true, false]);
   });
 
-  it('refuses work the owner steered after it finished, lands nothing, and names the resume that verifies it again', async () => {
+  it('lands work the owner steered after it finished, on their word, and says its checks ran before that; an automatic merge waits', async () => {
     const r = await readyTask();
-    const before = git(r.repo, ['rev-parse', 'HEAD']);
     expect(r.store.writeRowEvent({ kind: 'task', id: r.id, patch: {} }, { type: 'task.told', taskId: r.id, text: 'also cover the empty case', repo: r.repo, at: Date.now() }, () => undefined).ok).toBe(true);
+    const auto = await mergeTask({ store: r.store, bus: createBus() }, r.repo, r.id, { auto: true });
+    expect(auto.ok ? '' : auto.error).toBe(`task #${r.id} did not merge: its request changed after its completion evidence was recorded; nothing landed — /resume ${r.id} has it verified again, then /merge ${r.id}`);
     const merged = await mergeTask({ store: r.store, bus: createBus() }, r.repo, r.id);
-    expect(merged.ok ? '' : merged.error).toBe(`task #${r.id} did not merge: its request changed after its completion evidence was recorded; nothing landed — /resume ${r.id} has it verified again, then /merge ${r.id}`);
-    expect([board(r.store, r.id)?.state, git(r.repo, ['rev-parse', 'HEAD']), landed(r.repo).includes('WORK.md')]).toEqual(['done', before, false]);
+    expect(merged.ok ? merged.value : merged.error).toContain(`taken on your word: #${r.id} was asked for more after its checks ran`);
+    expect([board(r.store, r.id)?.state, landed(r.repo).includes('WORK.md')]).toEqual(['merged', true]);
   });
 });

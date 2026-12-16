@@ -77,6 +77,8 @@ const pickerMove = (c: KeyContext, list: FrontListResult, bar: number, tabs: num
   return c.key.upArrow || c.key.downArrow ? [patch({ pick: (bar + (c.key.upArrow ? -1 : 1) + n) % n })] : null;
 };
 
+/** A key that is a letter of the search, not one the picker acts on: Enter comes with a `\r` of its own. */
+const typed = ({ input, key }: KeyContext): boolean => input !== '' && !([key.ctrl, key.meta, key.return, key.tab].some(Boolean));
 /** The picker walks like every list: ↑↓ move the bar, Enter takes the row it is on, a digit takes one directly. */
 const pickerSearch = (c: KeyContext): Command[] | null => {
   const query = c.ui.pickQuery ?? null;
@@ -84,7 +86,7 @@ const pickerSearch = (c: KeyContext): Command[] | null => {
   if (search !== null) return [patch({ pickQuery: search, pick: -1 })];
   if (query !== null) {
     if (c.key.backspace || c.key.delete) return [patch({ pickQuery: query.slice(0, -1), pick: -1 })];
-    if (c.input !== '' && !c.key.ctrl && !c.key.meta) return [patch({ pickQuery: query + c.input, pick: -1 })];
+    if (typed(c)) return [patch({ pickQuery: query + c.input, pick: -1 })];
   }
   return null;
 };

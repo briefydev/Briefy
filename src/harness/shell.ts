@@ -1,7 +1,6 @@
 // `!` shell mode (R25, R26): the developer runs a command in the repo checkout and the filtered output enters the
 // conversation as a tool line. It stops there: handing that output to a model was a paid turn nobody asked for (§13).
-// The model runs one only through the front's `shell` tool: a look in a read-only jail, or on the developer's yes — a
-// card with the exact command, unless the line they typed is that command (task rows 84, 107) — free, as `!` runs.
+// A model with no shell of its own runs one through the front's `shell` tool (`tools/shell.ts`), as `!` runs.
 import { spawn, type ChildProcess } from 'node:child_process';
 import type { Stats } from 'node:fs';
 import { lstat, realpath, stat } from 'node:fs/promises';
@@ -14,15 +13,13 @@ import type { EventBus, Stamped } from '../core/events.js';
 import { notFromAPhone, type Door } from '../core/relay.js';
 import type { Store } from '../memory/store.js';
 import { workerEnv } from '../workers/env.js';
-import { headOf, segmentsOf, wordsOf } from './shell-line.js';
+import { gitVerbAt } from '../core/shell-line.js'; import { headOf, segmentsOf, wordsOf } from './shell-line.js';
 import { detectJailBackend, jailFor, unjailed, type Jail } from '../workers/jail.js';
 import { agentReads } from '../workers/agent-homes.js';
-import { registryWay, sends, toolCaches, type Way } from './typed-reach.js';
 import { asLaunched } from '../workers/owned.js';
 import { runCommand, type Owned } from '../workers/raw-tools.js';
 import { shellCheckout } from './shell-checkout.js';
 import { lookOf } from './shell-look.js';
-import { userDirs } from './turn-scratch.js';
 import { groupGone, killGroup } from './kill-group.js';
 import { local } from './front-local.js';
 import type { TurnResult } from './turn.js';
@@ -113,15 +110,6 @@ export const endLeftShellLines = (store: Pick<Store, 'recent'>, bus: Pick<EventB
   });
 };
 
-/** **The read-only look** (task row 107): one question in the chat cost six cards — `ls`, `node -v`, `head` among them —
- *  because a command ran as you, outside every jail, and so asked first. A command is tried first in a jail: your files
- *  to read but your secrets and Briefy's home, nothing of yours to write, localhost and no further — what a worker's
- *  checks get. No backend is a visible refusal, never an unconfined fallback. */
-
-/** What a jailed run may write: `look`, nothing of the folder's but its ignored build folders; `project`, the project
- *  folder as well, which the dial gives a typed turn at auto-edits and above (the owner, 2026-11-30, D1). */
-export type ShellReach = 'look' | 'project';
-
 /** **A folder that holds a home is no project** (the review of #564): the person's home itself, `/Users`, `/`, or a
  *  folder Briefy's own home lies in. Read as the disk has them, links followed, so a link to the home is the home. */
 const realOf = async (path: string): Promise<string> => {
@@ -134,40 +122,17 @@ export const holdsAHome = async (dir: string): Promise<boolean> => {
   return homes.some((home) => home === folder || home.startsWith(folder === sep ? sep : `${folder ?? ''}${sep}`));
 };
 
-/** **The look's jail**: the folder read-only but its ignored build folders, localhost and no further. With `project`
- *  the folder is writable too, and the person's tool caches (`toolCaches`) — and its git store (`guarded`), Briefy's
- *  home and your secrets stay closed, as in a worker's jail. `way`, the registries' proxy (`typed-reach.ts`): its one
- *  way out. The agent CLIs' skills and the like are read in every reach, never written (`agent-homes.ts agentReads`).
- *  A yes runs with none (`tools/shell.ts approved`): a fixed list of desk allowances failed what it did not list (the
- *  owner, 2026-11-30: osascript driving QuickTime was turned away after a yes). `temps`: a typed chat line's own temp
- *  places (`turn-scratch.ts`), the only ones it writes; else the system's temp folders. */
-/** The temp places a line's jail writes: the turn's own, and in the desk jail the per-user cache folder too
- *  (`turn-scratch.ts userDirs`). Never the per-user temp folder, not even Foundation's fresh names in it: other apps
- *  save documents through those names, and a line could swap one mid-save (the review of #592). */
-const tempsOf = async (o: JailOf): Promise<{ readonly temps?: readonly string[] }> => {
-  if (o.temps === undefined) return {};
-  return { temps: o.desk === true ? [...o.temps, ...(await userDirs('DARWIN_USER_CACHE_DIR'))] : o.temps };
-};
-/** `temps`: a typed chat line's own temp places; `desk`: the desk jail (`jail.ts JailSpec.desk`). */
-export type JailOf = { readonly temps?: readonly string[]; readonly desk?: true };
-const deskOf = (o: JailOf): { readonly desk?: true } => (o.desk === true ? { desk: true } : {});
-export const shellJail = async (cwd: string, reach: ShellReach = 'look', way: Way | null = null, o: JailOf = {}): Promise<Result<Jail, string>> => {
+/** **The look's jail**: the folder to read but your secrets and Briefy's home, nothing to write but its ignored build
+ *  folders, localhost and no further. It holds what Briefy runs unasked: the project's own check after the
+ *  chat's change. No backend is a visible refusal, never an unconfined fallback. */
+export const shellJail = async (cwd: string): Promise<Result<Jail, string>> => {
   const backend = detectJailBackend();
-  if (!backend.ok || backend.value === 'off') return err('Chat shell needs a jail to keep the checkout read-only; delegate code changes instead.');
+  if (!backend.ok || backend.value === 'off') return err('This machine has no jail to run the check in.');
   const checkout = await shellCheckout(cwd);
   if (!checkout.ok) return checkout;
   const { repo, builds, guarded } = checkout.value;
-  const writes = reach === 'project' && !(await holdsAHome(repo));
-  const writable = [...builds, ...(reach === 'project' ? toolCaches() : [])];
-  return ok(jailFor({ backend: backend.value, worktree: repo, home: homedir(), guarded, vendor: [], writable, ...netOf(way), denied: [], shared: await agentReads(), ...(await tempsOf(o)), ...(writes ? {} : { readOnly: { root: repo, writable: builds } }), ...deskOf(o) }));
+  return ok(jailFor({ backend: backend.value, worktree: repo, home: homedir(), guarded, vendor: [], writable: builds, net: 'local', denied: [], shared: await agentReads(), readOnly: { root: repo, writable: builds } }));
 };
-
-/** The network a line's jail reaches: localhost, or the registries' proxy (`typed-reach.ts`). */
-const netOf = (way: Way | null): { readonly net: 'local' } | { readonly net: 'proxied'; readonly proxy: number; readonly doors: readonly number[] } =>
-  (way === null ? { net: 'local' } : { net: 'proxied', proxy: way.port, doors: [way.port] });
-
-/** A web address past this machine: the look cannot reach it, and `curl -s` fails there saying nothing. */
-const REMOTE = /\b(?:https?|wss?|ftp):\/\/(?!(?:localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)(?:[:/]|$))([^\s/:'"`]+)/iu;
 
 /** The words of a command line as the shell splits them, quotes taken off: enough to tell what a word is to its
  *  command. A separator (`;`, `|`, `&`, a bracket, a redirect) ends a word and is none. */
@@ -175,25 +140,6 @@ const WORD = /(?:[^\s;|&()<>'"\\]|'[^']*'|"(?:\\.|[^"\\])*"|\\.)+/gu;
 const QUOTED = /'([^']*)'|"((?:\\.|[^"\\])*)"|\\(.)/gu;
 const unquoted = (word: string): string => word.replace(QUOTED, (_all, single?: string, double?: string, escaped?: string) => single ?? double?.replace(/\\(.)/gu, '$1') ?? escaped ?? '');
 export const shellWords = (command: string): readonly string[] => [...command.matchAll(WORD)].map((m) => unquoted(m[0]));
-
-/** The flags whose value is what a request sends, never where it goes: curl's body, form and header options. */
-const DATA_FLAGS: ReadonlySet<string> = new Set(['-d', '--data', '--data-raw', '--data-binary', '--data-ascii', '--data-urlencode', '--json', '-F', '--form', '--form-string', '-H', '--header']);
-const SHORT_DATA = /^-[dFH]./u;
-/** A word that is data, not a place: a data flag's value, given apart, joined (`-d{…}`) or after `=` — or a JSON
- *  document whole, which names addresses as values. */
-const isData = (word: string, before: string): boolean => {
-  if (DATA_FLAGS.has(before) || SHORT_DATA.test(word) || DATA_FLAGS.has(word.split('=')[0] ?? '') && word.includes('=')) return true;
-  if (!/^\s*[[{]/u.test(word)) return false;
-  try { JSON.parse(word); return true; } catch { return false; }
-};
-
-/** **The host a command reaches past this machine** (walk 3, 2026-11-28: "it reaches example.com" for a curl to
- *  127.0.0.1 whose only example.com was in the JSON it posted): the first address in a word that is not data. A URL
- *  in a script's own words (`python -c "…urlopen('https://…')"`) is still a reach: only data is let through. */
-export const reachedHost = (command: string): string | undefined => {
-  const words = shellWords(command);
-  return words.flatMap((w, i) => (isData(w, words[i - 1] ?? '') ? [] : [REMOTE.exec(w)?.[1] ?? ''])).find((host) => host !== '');
-};
 
 /** **What a look tells the programs it runs: there is no internet here.** A package runner waits out its own retries
  *  on a registry it cannot reach before it says so. Measured 2026-11-29, in this jail: `npx tsx -e …` answered after
@@ -219,69 +165,6 @@ export const recorder = (command: string): string | undefined => {
   if (QUICKTIME_RECORDING.test(command)) return 'osascript';
   const recording = segmentsOf(command).map((one) => wordsOf(one)).find((words) => RECORDERS.has(headOf(words)) || capturing(words));
   return recording === undefined ? undefined : headOf(recording);
-};
-
-/** **A desk line that runs free is one plain command** (the review of #564): `open` of files or folders of the project
- *  that run nothing, `say`, `afplay` of a project file, or `pgrep` — and nothing the shell joins, redirects or expands
- *  (`say ok; curl … | sh` was let through on the word `say`). `osascript` never is: no reading of its script holds
- *  (`«event sysoexec»`, a `¬` across two `-e`, Mail's `send`). Nor is `pbpaste`: the clipboard may hold a password.
- *  Both take the card, and a yes runs them free. */
-const FREE_DESK: ReadonlySet<string> = new Set(['open', 'say', 'afplay', 'pgrep']);
-export const JOINED = /[;&|`<>\n\r$]/u;
-/** Files `open` would run rather than show: scripts, apps, installers, terminal and web shortcuts. */
-const RUNNABLE = /\.(?:command|sh|bash|zsh|tool|app|workflow|scpt|scptd|applescript|terminal|pkg|mpkg|py|rb|pl|js|jar|webloc|inetloc|url|fileloc)\b/iu;
-/** Apps that run what they are handed. */
-const RUNNERS = /terminal|iterm|ghostty|warp|kitty|alacritty|wezterm|hyper|script\s+editor|automator|shortcuts|osascript/iu;
-/** A word naming another program to run: a URL scheme (`shortcuts://…`, `file:…`) opens whatever handles it. */
-const SCHEME = /^[a-z][a-z0-9+.-]*:/iu;
-/** Flags of `say` that write a file or send the speech away. */
-const SAY_SENDS = /^(?:-o|--output-file|-n|--network-send)/u;
-
-/** Any of the owner's, group's or others' execute bits. */
-const RUNS_BITS = 0o111;
-/** A file or folder of the project that runs nothing: inside the folder as the disk has it, no script or app by its
- *  name, no execute bit, no URL. */
-export const shownFile = async (cwd: string, word: string): Promise<boolean> => {
-  if (RUNNABLE.test(word) || SCHEME.test(word)) return false;
-  const [root, full] = await Promise.all([realOf(cwd), realOf(resolve(cwd, word))]);
-  const info = full === root || full.startsWith(`${root}${sep}`) ? await statAt(full, '.') : null;
-  return info !== null && (info.isDirectory() || (info.mode & RUNS_BITS) === 0);
-};
-
-/** `open` and `afplay`: at least one file of the project, every one shown or played and none run; for `open`, an app
- *  named only where it runs nothing it is handed, and no arguments passed on to it. */
-const APP_FLAGS: ReadonlySet<string> = new Set(['-a', '-b']);
-const showsFiles = async (cwd: string, words: readonly string[]): Promise<boolean> => {
-  const files = words.filter((w, i) => !w.startsWith('-') && !APP_FLAGS.has(words[i - 1] ?? ''));
-  if (files.length === 0 || words.includes('--args') || words.some((w, i) => APP_FLAGS.has(words[i - 1] ?? '') && RUNNERS.test(w))) return false;
-  return (await Promise.all(files.map((f) => shownFile(cwd, f)))).every(Boolean);
-};
-
-/** **A line that first moves into a folder of the project** (`cd <folder> && …`; the fifth 17-job matrix's vplay: `cd
- *  <project> && ffplay …` left running was no player, so it started in the project's jail, which has no window, and the
- *  player was gone 2 s later): read as what follows, from that folder. A folder named with an expansion, `~`, or past
- *  the project leaves the line as it was. */
-const MOVED_IN = /^\s*cd\s+("[^"$`\\]*"|'[^']*'|[^\s;&|<>()'"$`\\~]+)\s*&&\s*/u;
-export const fromItsFolder = async (cwd: string, command: string): Promise<{ readonly cwd: string; readonly command: string }> => {
-  const moved = MOVED_IN.exec(command);
-  if (moved === null) return { cwd, command };
-  const [root, full] = await Promise.all([realOf(cwd), realOf(resolve(cwd, unquoted(moved[1] ?? '')))]);
-  return full === root || full.startsWith(`${root}${sep}`) ? { cwd: full, command: command.slice(moved[0].length) } : { cwd, command };
-};
-
-/** **A plain wait before a look at the process list** (`sleep 2; pgrep -fl ffplay`): the line after the wait, else the
- *  line as it was. */
-const SLEPT = /^\s*sleep\s+\d+(?:\.\d+)?s?\s*(?:;|&&)\s*/u;
-export const afterSleep = (command: string): string => command.replace(SLEPT, '');
-
-/** The desk program a line is, where the whole line is that one program showing, playing or reading — else nothing. */
-export const deskAlone = async (cwd: string, line: string): Promise<string | undefined> => {
-  const { cwd: from, command } = await fromItsFolder(cwd, line);
-  if (JOINED.test(command) || recorder(command) !== undefined || reachedHost(command) !== undefined) return undefined;
-  const [head = '', ...rest] = shellWords(command);
-  if (!FREE_DESK.has(head)) return undefined;
-  const alone = head === 'open' || head === 'afplay' ? await showsFiles(from, rest) : head !== 'say' || !rest.some((w) => SAY_SENDS.test(w));
-  return alone ? head : undefined;
 };
 
 /** **What deletes or replaces a file, past what the dial's reading finds** (the review of #564): a deleting program by
@@ -313,6 +196,15 @@ const copyLoses: Loses = async (cwd, rest) => {
 /** Anything at a path, a link included: what `ln -f` takes the place of. */
 const anyAt = async (cwd: string, word: string): Promise<boolean> => (await tryCatch(() => lstat(resolve(cwd, word)))).ok;
 const linkLoses: Loses = async (_cwd, rest) => rest.some((w) => /^-\w*f/u.test(w) || w === '--force') && anyAt(_cwd, operands(rest).at(-1) ?? '');
+/** Git's verbs that throw away work no commit holds: a plain agent loses it for good, and `^Z` brings it back here. */
+const GIT_LOSES: Readonly<Record<string, (args: readonly string[]) => boolean>> = {
+  clean: (args) => !args.some((w) => /^-\w*n/u.test(w) || w === '--dry-run'),
+  reset: (args) => args.includes('--hard'),
+  restore: (args) => !args.some((w) => w === '--staged' || w === '-S') || args.includes('--worktree'),
+  stash: (args) => args[0] === 'drop' || args[0] === 'clear',
+  checkout: (args) => args.some((w) => ['--', '.', '-f', '--force'].includes(w)),
+  switch: (args) => args.some((w) => ['-f', '--force', '--discard-changes'].includes(w)),
+};
 /** How each program that can replace a file does so, read off its own words. */
 const LOSES_BY: Readonly<Record<string, Loses>> = {
   find: (_cwd, rest) => rest.some((w) => /^-(?:delete|exec|execdir|ok|okdir)$/u.test(w)),
@@ -324,6 +216,7 @@ const LOSES_BY: Readonly<Record<string, Loses>> = {
   cp: copyLoses,
   mv: copyLoses,
   ln: linkLoses,
+  git: (_cwd, rest) => { const [verb = '', ...args] = rest.slice(gitVerbAt(['git', ...rest]) - 1); return GIT_LOSES[verb]?.(args) === true; },
   dd: (_cwd, rest) => rest.some((w) => w.startsWith('of=')),
   unzip: (_cwd, rest) => rest.some((w) => /^-\w*o/u.test(w)),
 };
@@ -363,46 +256,14 @@ export const inlineProgram = (command: string): boolean => {
   return segments.some((one) => inlineIn(one, { piped: command.includes('|') }));
 };
 
-/** What runs a line as the machine's administrator: a global install (`sudo pip install x`) asks on every dial. */
-const ADMIN: ReadonlySet<string> = new Set(['sudo', 'doas', 'su']);
-
-/** Why a line is not tried in a look, or null: it reaches past this machine, the person's desk, or records them.
- *  Every reason is said where more than one holds (the review of #542). */
-export const notTried = (command: string): string | null => {
-  const remote = reachedHost(command);
-  const desk = deskProgram(command);
-  const records = recorder(command);
-  const admin = segmentsOf(command).map((one) => headOf(wordsOf(one))).find((head) => ADMIN.has(head));
-  const sent = sends(command);
-  const why = [...(remote === undefined ? [] : [`it reaches ${remote}, past this machine`]), ...(desk === undefined ? [] : [`${desk} reaches your apps, windows or processes`]), ...(records === undefined ? [] : [`${records} records your screen, camera or microphone`]), ...(admin === undefined ? [] : [`${admin} runs it as the machine's administrator`]), ...(sent === undefined ? [] : [`${sent} sends to a registry or fetches past it`])];
-  return why.length > 0 ? why.join('; ') : null;
-};
-
 /** A look: the run, and what it needs past a look — null where nothing was turned away. */
-export type Look = { readonly run: ShellRun | null; readonly needs: string | null };
+export type Look = { readonly run: ShellRun; readonly needs: string | null };
 
-/** A line's way out, what its programs are told, and its end: at `project` the registries' own, else none, offline. */
-const wayOut = async (reach: ShellReach): Promise<{ readonly way: Way | null; readonly env: Readonly<Record<string, string>>; readonly done: () => void }> => {
-  const way = reach === 'project' ? await registryWay() : null;
-  return { way, env: way?.env ?? LOOK_ENV, done: () => { way?.done(); } };
-};
-
-/** A command tried in the read-only jail first — or, at `project`, the jail that writes the project folder. One that
- *  names a web address past this machine, a desk program or a recorder is not tried: it runs once, free, on your yes. */
-/** What a line of a typed turn is given (`tools/shell.ts lineOf`): what it is told, and the temp places it may write. */
-export type LineTurn = JailOf & { readonly env?: Readonly<Record<string, string>> };
-/** `turn.desk`: the line the chat's judge let run (`tools/shell-judge.ts`), in the project's jail with the window and app
- *  services (`jail.ts DESK_RULES`): tried whatever program it names, since what is not for the jail was carded before. */
-export const lookFirst = async (cwd: string, command: string, reach: ShellReach = 'look', turn: LineTurn = {}): Promise<Look | null> => {
-  // A typed line reaches the package registries through their proxy (`typed-reach.ts`), and asks for the rest here.
-  const { way, env, done } = await wayOut(reach);
-  const jail = await shellJail(cwd, reach, way, turn);
-  const why = turn.desk === true ? null : notTried(command);
-  if (!jail.ok || why !== null) {
-    done();
-    return jail.ok ? { run: null, needs: why } : { run: { command, output: jail.error, ok: false }, needs: null };
-  }
-  return lookOf(command, await runCommand(cwd, command, jail.value, { env: { ...workerEnv(), ...turn.env, ...env } }).finally(done));
+/** A command run in the read-only jail: the project's own check, after the chat's change. */
+export const lookFirst = async (cwd: string, command: string): Promise<Look> => {
+  const jail = await shellJail(cwd);
+  if (!jail.ok) return { run: { command, output: jail.error, ok: false }, needs: null };
+  return lookOf(command, await runCommand(cwd, command, jail.value, { env: { ...workerEnv(), ...LOOK_ENV } }));
 };
 
 /** What a run says: its output, or how it ended where it printed nothing. */

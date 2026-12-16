@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { pointerStand, rectsIn, taskStarted } from './loop-fixture.js';
 import { regionUnder } from './pointing.js';
 import { FRAME_MS } from '../ui/coalesce.js';
-import { BOOST, NO_GESTURE, paceOf, release, rowsOwed, stepAt, stepOf, STREAM_MS, type Gesture } from './wheel.js';
+import { BOOST, NO_GESTURE, paceOf, release, rowsOwed, stepAt, STREAM_MS, type Gesture } from './wheel.js';
 import { GLOW, glowKey } from '../ui/screens/scroll.js';
 import { boardLocalTo, BOARD_PANE, DIFF_PANE, DOCK_PANE, drawnTree, panesIn, selectBoardTab, selectedIn, tabOf } from '../ui/cockpit-tree.js';
 import { foldKey } from '../ui/screens/diff.js';
@@ -235,7 +235,7 @@ describe('the rule and the step', () => {
   });
 
   it('pays a notch or less whole, more by halves, never under a notch, and keeps the sign', () => {
-    expect([1, 2, 3, 4, 6, 9, 18, -9].map(stepOf)).toEqual([1, 2, 3, 3, 3, 5, 9, -5]);
+    expect([1, 2, 3, 4, 6, 9, 18, -9].map((owed) => stepAt(owed, UI.wheelLines))).toEqual([1, 2, 3, 3, 3, 5, 9, -5]);
   });
 });
 

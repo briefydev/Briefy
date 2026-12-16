@@ -52,11 +52,11 @@ describe('the dial grants a session whose reach is the worktree', () => {
   });
 
   // The grant is the session's alone. A CLI ruled one call at a time is ruled as it was: what git can take back runs
-  // and keeps its filing mark, what it cannot still asks, and a run task still may not commit.
+  // and keeps its filing mark, what it cannot still asks, a run task's commit too.
   it('rules a single call of a task filed for less as it did: only what it cannot undo asks', () => {
     const commit = shellReq('git commit -am probe');
     const said = FILED_TO_READ.map((mode) => [rulingUnder('auto-edits', mode, WRITE_REQUEST), rulingUnder('auto-edits', mode, commit)].map((r) => `${r.verdict}${r.scope ? ' filed' : ''}`).join(', '));
-    expect(said).toEqual(['allow filed, ask filed', 'allow filed, ask filed', 'allow filed, deny']);
+    expect(said).toEqual(['allow filed, ask filed', 'allow filed, ask filed', 'allow filed, ask filed']);
   });
 
   // A card that did go up is refused, so an allow can only be the dial's and a regression is a red line, not a wait.

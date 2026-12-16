@@ -17,7 +17,7 @@ import { err, ok, type Result } from '../core/result.js';
 import { taskStopReason, taskStopRevision } from './task-stop.js';
 import { STARTING_ROW, stopWords } from '../core/words.js';
 import type { EventBus } from '../core/events.js';
-import { QUEUE_FULL, TOO_BIG, type Rank, type Semaphore } from '../core/semaphore.js';
+import { QUEUE_FULL, type Rank, type Semaphore } from '../core/semaphore.js';
 import { taskIn, type Store } from '../memory/store.js';
 import type { AdapterId } from '../workers/adapter.js';
 import { doorsFull, lookDoors } from '../workers/env.js';
@@ -26,11 +26,12 @@ import type { Assign, AssignTask, Placement } from './assign.js';
 import { isFixLine } from './fix-line.js';
 import { isHealLine } from './main-watch.js';
 import { closedUnknown } from './spend-reservations.js';
-import { admittedRequest, atRequestLimit, unreportedHold, type Admitted, type LimitDeps } from './request-room.js';
+import { requestOfTask } from './task-request.js';
+import { log } from '../core/log.js';
 import { pausedOutcome, queuedPaused } from './legs.js';
 import { waitFor } from '../core/wait.js';
 import { goalHeld, heldByTheDay, pastTheDay, pausedByOwner } from './park.js';
-import { allowanceRows, allowanceUnavailable, dayAllowance, reserveDayTokens, settleReservation, type SpendDispatch } from './spend.js';
+import { allowanceUnavailable, dayAllowance, reserveDayTokens, settleReservation, type SpendDispatch } from './spend.js';
 import { askOf, callFit } from './spend-reservations.js';
 import { rowSaved } from './row-news.js';
 
@@ -42,12 +43,8 @@ import { rowSaved } from './row-news.js';
 const QUOTA_WAIT_MS = 60_000;
 const QUOTA_STEPS = 5;
 
-/** How often a start held by a full block of doors looks again, and how many looks it waits through — five minutes —
- *  before it is refused with the holders named: an orphan that holds the block for good never holds a start for ever. */
+/** How often a start held by a full block of doors looks again: its row names who holds them, and `/kill` ends the wait. */
 const DOOR_LOOK_MS = 1000;
-const DOOR_LOOKS = 300;
-/** What a start refused for want of a door ends with: who holds the block, and what lifts it. */
-const noDoor = (holders: string): string => `no door to start on: all of Briefy's doors stayed taken for five minutes, held by ${holders}; stop what holds them and start it again`;
 /** What a start killed before it had a slot or a door ends with. */
 class SpendHeld extends Error {}
 const KILLED_QUEUED = 'killed by you: stopped before it started';
@@ -77,7 +74,7 @@ export type GateOptions = {
   readonly assign: Pick<Assign, 'rank'>;
   /** The block of doors a start reads: the machine's own, unless a test is not about doors (`fixture.ts NO_DOORS`). */
   readonly doors?: DoorLook | undefined;
-} & Pick<LimitDeps, 'asker' | 'nobodyAsked' | 'resumeHeld'>;
+};
 
 export type Gate = {
   /** Why this task is held, if the day is over its ceiling — '' every ordinary moment: the spend, in the words the
@@ -87,10 +84,10 @@ export type Gate = {
    *  bill a key meets the whole day as it always has; one on plans alone meets only what its own workers billed,
    *  and never a key's earlier spend nor a token line a dollar rule scales (`spend.ts overDay`). */
   readonly overToday: (task: AssignTask) => string;
-  /** `overToday`, then this dispatch's claim on its request (`request-room.ts`), reserved in the store before its worker
-   *  is handed input (`spend.ts reserveDayTokens`), with — for work that can bill a key — its share of the day's tokens.
-   *  '' reserved, or nothing to reserve on a route that reports no usage and is under its request's line. A dispatch
-   *  naming a `call` is one call of its running leg, fitted to that leg's claim (`spend-reservations.ts callFit`). */
+  /** `overToday`, then — for work that can bill a key — this dispatch's share of the day's tokens, reserved in the store
+   *  before its worker is handed input (`spend.ts reserveDayTokens`). '' reserved, or nothing to reserve: a plan bills
+   *  nothing, so no count of its tokens holds it. A dispatch naming a `call` is one call of its running leg, fitted to
+   *  that leg's claim (`spend-reservations.ts callFit`). */
   readonly reserveToday: (task: AssignTask, workerId: string, dispatch: SpendDispatch) => string;
   /** The leg a reservation was made for has ended. Unresolved (silent, thrown, usage unaccounted) keeps the claim. */
   readonly settleSpend: (taskId: string, dispatch: SpendDispatch) => void;
@@ -103,7 +100,7 @@ export type Gate = {
    *  the task is killed in the queue (M11.5); every waiting row is re-read either way. **Pressure is weighed for where the
    *  task is placed** (S213, `assign.rank`'s first choice, asked again at every decision): a plan's pace slows only a
    *  start on that plan, and one billed to a key meets the day's dollars and the machine alone. Before the slot, a full
-   *  block of doors holds it with the holders on its row, and rejects with them past five minutes (`noDoor`). `kept`:
+   *  block of doors holds it with the holders on its row, and it waits there. `kept`:
    *  a start that already had its place — a resume from a checkpoint, a wait carried over a restart, a goal's own
    *  answer — which the queue's bound never refuses (`Semaphore.rejoin`); a new build start past it rejects in the
    *  bound's words (`QUEUE_FULL`). */
@@ -165,10 +162,10 @@ export const createGate = (o: GateOptions): Gate => {
   const holding = new Map<string, Holding>();
   /** Tasks that gave their slot back to wait out a vendor's window and have not taken one again: `freeSlot` skips them. */
   const givenBack = new Set<string>();
-  /** Preserve a machine or a full queue's refusal; otherwise say whether the owner paused or killed this queued start. */
+  /** Preserve a full queue's refusal; otherwise say whether the owner paused or killed this queued start. */
   const slotFailed = (e: unknown, taskId: string, revision: number): never => {
     if (e instanceof SpendHeld) throw e;
-    if (e instanceof Error && (e.message.includes(TOO_BIG) || e.message.includes(QUEUE_FULL))) throw e;
+    if (e instanceof Error && e.message.includes(QUEUE_FULL)) throw e;
     const stopped = taskStopReason(o.store, taskId, revision); if (stopped !== '') throw new Error(stopped);
     const why = pausing.get(taskId);
     throw new Error(why === undefined ? KILLED_QUEUED : pausedOutcome(why));
@@ -216,13 +213,12 @@ export const createGate = (o: GateOptions): Gate => {
   };
   /** **A full block of doors holds a start** (Dependable part 16): every worker's jail is given doors of its own, and
    *  with none to give it would share one every jail reaches. So while the block is full — a listener's word, or a
-   *  look's (`env.ts lookDoors`), taken again each second — the row says who holds it and waits, and past `DOOR_LOOKS`
-   *  the start is refused with them. A kill or a pause ends the wait as one in the slot queue does, so a stopped task
+   *  look's (`env.ts lookDoors`), taken again each second — the row says who holds it and waits, for as long
+   *  as they hold it. A kill or a pause ends the wait as one in the slot queue does, so a stopped task
    *  is never started when a door frees. */
   const doorFor = async (taskId: string, at: Doorway, first: string): Promise<void> => {
     let look = 0;
     for (let holders: string | null = first; holders !== null; holders = await blockFor(at), look += 1) {
-      if (look === DOOR_LOOKS) throw new Error(noDoor(holders));
       // Said once, as a quota's wait is: the holders as the block filled, not a line rewritten every second.
       if (look === 0) {
         const saved = o.store.updateTask(taskId, { state: 'queued', fromStates: ['queued'], lastAction: doorLine(holders) });
@@ -259,9 +255,8 @@ export const createGate = (o: GateOptions): Gate => {
     o.bus.emit({ type: 'wip.changed', ...all });
   };
   const todayFor = (task: AssignTask, plan: readonly string[] | undefined): string => {
-    const read = dayAllowance(o.store, o.limits().dayUsd, Date.now(), plan), lifetime = allowanceRows(o.store, { taskId: task.taskId });
+    const read = dayAllowance(o.store, o.limits().dayUsd, Date.now(), plan);
     if (!read.ok) return allowanceUnavailable(read.error);
-    if (!lifetime.ok) return allowanceUnavailable(lifetime.error);
     return read.value === '' ? '' : parkedByDay(task, read.value);
   };
   const overToday = (task: AssignTask): string => { const placed = o.assign.rank(task); return todayFor(task, placed.some((p) => p.billed === true) ? undefined : placed.map((p) => p.adapter)); };
@@ -271,25 +266,19 @@ export const createGate = (o: GateOptions): Gate => {
       return heldByTheDay(over, lift);
   };
   const reserved = new Map<string, { readonly taskId: string; readonly workerId: string; readonly dispatchId: string; readonly requestHash: string }>();
-  const limitDeps: LimitDeps = { store: o.store, bus: o.bus, asker: o.asker, nobodyAsked: o.nobodyAsked, resumeHeld: o.resumeHeld };
-  const claimHeld = (task: AssignTask, at: Admitted, claim: { readonly held: string; readonly by?: 'day' | 'request' | 'task' }): string => {
-    if (claim.by === 'request') return atRequestLimit(limitDeps, { ...at, taskId: task.taskId, over: claim.held });
-    return claim.by === 'task' ? `— held: ${claim.held}` : parkedByDay(task, claim.held);
-  };
-  /** **Every dispatch, on every route, is charged to its request first** (`request-room.ts`): one that cannot be
-   *  established starts no leg. Work on a key also meets the day; work on a plan holds one leg's slice. Each call of a
-   *  route that bounds its calls asks again, at its most tokens, and is not sent where it cannot fit. */
+  /** Every dispatch is counted under its request (`task-request.ts`), and only work on a key meets the day's tokens. Each
+   *  call of a route that bounds its calls asks again, at its most tokens, and is not sent where it cannot fit. */
   const reserveToday = (task: AssignTask, workerId: string, dispatch: SpendDispatch): string => {
     const held = todayFor(task, dispatch.billed ? undefined : [dispatch.adapter]);
     if (held !== '') return held;
-    const at = admittedRequest(o.store, task.taskId, o.limits());
-    if (!at.ok) return allowanceUnavailable(at.error);
-    if (dispatch.unreported === true) return unreportedHold(limitDeps, { ...at.value, taskId: task.taskId });
+    const request = requestOfTask(o.store, task.taskId);
+    if (!request.ok) log(`task #${task.taskId}: its request could not be bound: ${request.error.message}`);
+    if (!dispatch.billed || dispatch.unreported === true) return '';
     const identity = { taskId: task.taskId, workerId, dispatchId: dispatch.dispatchId, requestHash: dispatch.requestHash };
     const claim = dispatch.call === undefined ? reserveDayTokens(o.store, askOf(identity, dispatch), o.limits().dayUsd, Date.now()) : callFit(o.store, askOf(identity, dispatch), dispatch.call, { dayUsd: o.limits().dayUsd, now: Date.now() });
     if (!claim.ok) return allowanceUnavailable(claim.error);
     if (claim.value.id !== null) reserved.set(dispatch.dispatchId, identity);
-    return claim.value.held === '' ? '' : claimHeld(task, at.value, claim.value);
+    return claim.value.held === '' ? '' : parkedByDay(task, claim.value.held);
   };
   const settleSpend = (taskId: string, dispatch: SpendDispatch): void => {
     const identity = reserved.get(dispatch.dispatchId);
@@ -381,8 +370,7 @@ export const createGate = (o: GateOptions): Gate => {
           o.bus.emit({ type: 'task.alert', taskId, kind: 'no-start', detail: STARTING_ROW });
         }
       } catch (e) {
-        // Out of the queue before a slot: the outcome the runner announces — too big for this machine's memory, or the
-        // queue full, else paused by a `/pause`, else killed.
+        // Out of the queue before a slot: the outcome the runner announces — the queue full by your own limit, else paused by a `/pause`, else killed.
         slotFailed(e, taskId, revision);
       } finally {
         waiting.delete(taskId);

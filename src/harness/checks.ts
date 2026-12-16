@@ -196,7 +196,7 @@ const ownAt = async (cwd: string, o: { readonly declared: readonly DeclaredCheck
  *  runs, and the read of the first build gave one branch 40 at an hour each. */
 const ADDED_MAX = 3;
 /** How the contract line says the branch added checks beside the base's: never `verify.ts BROUGHT`'s words, which say the
- *  base had none (`no-checks.ts` reads those). */
+ *  base had none. */
 const ADDED = 'the branch added';
 /** The most characters of a name the branch gave a check that its contract line says. */
 const NAME_CHARS = 40;

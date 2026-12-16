@@ -2,7 +2,7 @@
 // drop arrives: most *type* the path with shell escaping and no markers, some send it as a bracketed paste, and
 // Finder escapes spaces and punctuation. This turns whatever arrived into the files it names — or says it named
 // none, so the text stays what the developer typed. Pure: existence is asked, never read here.
-import { copyFileSync, mkdirSync } from 'node:fs';
+import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { canonicalPath, underHome } from '../core/repo.js';
@@ -82,6 +82,28 @@ export const keepDropped = (home: string) => (path: string): string => {
   }
 };
 
+/** A paste past this is kept as a file and mentioned, as a picture is: whole in the line, it went into every request
+ *  after it (2026-12-13: a picture pasted as 7.5 million characters froze the screen and then filled the chat). */
+const LARGE = 100_000;
+/** How a picture's bytes open when a terminal pastes them percent-encoded. */
+const PNG_PASTED = '%C2%89PNG';
+const PNG_MARK = '\u0089PNG';
+/** A very large paste written under the home's drops, and its path; null for any other, or where it could not be kept. */
+export const keepLarge = (home: string) => (text: string): string | null => {
+  if (text.length <= LARGE) return null;
+  try {
+    const raw = text.startsWith(PNG_PASTED) ? decodeURIComponent(text.trim()) : text;
+    const picture = raw.startsWith(PNG_MARK);
+    const dir = join(home, 'drops');
+    mkdirSync(dir, { recursive: true });
+    const kept = join(dir, `${String(Date.now())}-paste.${picture ? 'png' : 'txt'}`);
+    writeFileSync(kept, raw, picture ? 'latin1' : 'utf8');
+    return kept;
+  } catch {
+    return null;
+  }
+};
+
 /** A drop with the daemon on another machine (`briefy --host`): the file is here and whatever reads a mention is
  *  there, so no mention is made — it would name a file that machine does not have, or has as something else. The
  *  text stays as it arrived (false: not taken), and a drop that named files here says so. */
@@ -94,9 +116,10 @@ export const dropElsewhere = (text: string, o: { readonly exists: (path: string)
 
 /** The App's half, made pure enough to live here: whatever arrived becomes mentions in the draft, or nothing. */
 export const dropInserter =
-  (o: { readonly update: (f: (e: Editor) => Editor) => void; readonly repo: string; readonly exists: (path: string) => boolean; readonly keep?: (path: string) => string }) =>
+  (o: { readonly update: (f: (e: Editor) => Editor) => void; readonly repo: string; readonly exists: (path: string) => boolean; readonly keep?: (path: string) => string; /** Where a very large paste was kept (`keepLarge`). */ readonly large?: (text: string) => string | null }) =>
   (text: string): boolean => {
-    const { paths } = dropped(text, o.exists);
+    const big = o.large?.(text) ?? null;
+    const paths = big === null ? dropped(text, o.exists).paths : [big];
     if (paths.length === 0) return false;
     o.update((e) => reduceEditor(e, { type: 'insert', text: mentionsFor(paths.map(o.keep ?? ((p) => p)), o.repo) }));
     return true;

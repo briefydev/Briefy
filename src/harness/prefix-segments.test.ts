@@ -7,7 +7,7 @@ import { fixtureRepo, tempDir } from '../workers/fixture.js';
 import { FEATURES, notesChanged, segments } from './prefix-segments.js';
 import { KILL } from '../core/budgets.js';
 import { KEPT_DAYS } from '../core/made.js';
-import { untested } from '../evals/e167/cases.js';
+import { untested } from '../evals/shared/chat-cases.js';
 import { delegate } from '../tools/delegate.js';
 import { act } from '../tools/act.js';
 import { tools } from '../tools/index.js';
@@ -57,20 +57,18 @@ describe('the front prefix', () => {
   it('says each rule in one place: the instructions, or the one tool it is about', async () => {
     const profile = segments(await tempDir(), store()).find((s) => s.name === 'profile')?.text ?? '';
     const told = [profile, ...tools().list().map((t) => t.description)].join('\n');
-    const once = ['Delegating gives an isolated checkout', 'A question is answered, never delegated', 'osascript, pbpaste, sudo, another host and recording always ask', 'is out of your reach', 'offer to file', 'with a detail open'];
+    const once = ['Delegating gives an isolated checkout', 'secret, or deletes past the project asks the user first'];
     expect(once.map((rule) => told.split(rule).length - 1)).toEqual(once.map(() => 1));
     expect(told).not.toMatch(/never say you cannot|a process, a port/u);
-    // The final race, 2026-12-03: a clear job with an open detail is done with a chosen detail, never held for a question.
-    expect(profile).toContain('A clear job with a detail open (wording, a name, a length): pick one, do it, say which.');
-    expect(profile).not.toContain('Never start work on a guess');
-    // The size the chat reads on every turn, in words. A new sentence takes the place of one that goes.
+    // The size the chat reads on every turn, in words: facts about Briefy, and no rules on how to work (2026-12-15: 1,900
+    // words of them made the same model stiffer here than alone). A new sentence takes the place of one that goes.
     const words = (text: string): number => text.split(/\s+/u).filter((w) => w !== '').length;
-    expect(words(profile)).toBeLessThanOrEqual(1900);
+    expect(words(profile)).toBeLessThanOrEqual(850);
     expect(tools().list().reduce((n, t) => n + words(t.description), 0)).toBeLessThanOrEqual(2450);
     // The typed line reaches the worker itself, so the hand-over is told to add to it and never to speak for it.
     expect(delegate.description).toContain('doneWhen (each outcome the user asked for — in their line, an earlier turn or a file of theirs — as its own entry; none where they named none)');
     expect(delegate.description).not.toContain('each checkable outcome');
-    expect(profile.split('\n\n')).toHaveLength(7);
+    expect(profile.split('\n\n')).toHaveLength(6);
   });
 
   // 2026-11-29: kept files, where a film is saved, showing one, dropped files, a task's packages. Each was a feature the
@@ -97,9 +95,8 @@ describe('the front prefix', () => {
     expect(told.split('always delegated')).toHaveLength(1);
     for (const gone of ['a typo', 'a command to run here', 'Never use a yes to change', 'Full-auto never bypasses']) expect(told).not.toContain(gone);
     const sentences = told.split(/(?<=[.:])\s+/u);
-    expect(sentences.filter((x) => x.includes('isolated checkout'))).toEqual(['Delegating gives an isolated checkout, the project\'s checks, a fresh review and a merge or PR, in minutes and many tokens.']);
-    expect(profile).toContain('Doing it here takes seconds: it goes straight into their folder, your own edits keep a ^Z copy, git keeps the rest where the folder has it, and you check it yourself.');
-    expect(profile).toContain('Do the job here when you can finish and check it in this turn, a PR included: commit on a new branch, push and open it with the git tool. Delegate a big change across files, one needing the project\'s checks, a fresh review or longer than your shell\'s limit, or several pieces (in tasks).');
+    expect(sentences.filter((x) => x.includes('isolated checkout'))).toEqual(['Delegating gives an isolated checkout, the project\'s checks, a fresh review and a merge or PR, and several run at once while you go on talking; it takes minutes and many tokens.']);
+    expect(profile).toContain('Do the work here yourself, as you would alone. Your edits go straight into their folder, and keep a ^Z copy.');
     expect(profile.split('asks for review or a PR').length - 1).toBe(0);
     for (const text of [profile, delegate.description]) expect(text).not.toContain('you make yourself');
     expect(profile).toContain('only the tests that cover its change, never the whole suite');
@@ -111,12 +108,11 @@ describe('the front prefix', () => {
     const profile = segments(await tempDir(), store()).find((s) => s.name === 'profile')?.text ?? '';
     for (const text of [profile, act.description]) expect(text.match(/exactly as they typed them/gu)).toHaveLength(1);
     // Its review: an ask_user answer is not the line the turn was typed with, so a resume with it is refused as Briefy's.
-    expect(profile).toContain('ask in your reply, in one line, and resume nothing. Never ask with ask_user: its answer is not their line, and the door refuses it as yours. Resume with their next line.');
+    expect(profile).toContain('the door refuses reworded ones, and an ask_user answer, as yours. Where their line says nothing that holds, ask in your reply.');
     // The sixth walk: a line above still said "ask with ask_user" of a conflict's side the user wrote. Said one way only,
     // and with the task that waits for their word: both go on with the user's words alone.
     expect(profile.match(/(?<!Never )ask with ask_user/gu)).toBeNull();
     expect(profile).toContain('A task that waits for the user\'s word goes on only with their words, and so does a conflict whose side the user wrote.');
-    expect(profile.match(/ask in your reply, in one line/gu)).toHaveLength(1);
     // Passed so, they are the owner's at the door (`tell-card.ts ownWords`); reworded, they stay Briefy's.
     const line = 'resume 15: the imports still name the renamed .js files, so point them at the .ts ones';
     expect([ownWords('the imports still name the renamed .js files, so point them at the .ts ones', line), ownWords('Fix the .js imports to .ts', line)]).toEqual([true, false]);
@@ -144,7 +140,7 @@ describe('the front prefix', () => {
     // Briefy's store lets a copy go once no task needs it: asked, the chat says for how long it keeps one.
     expect(profile).toContain('Your store keeps its copy at least 30 days after the task ends, and for good while it is the person\'s only copy of work that is done or taken. Asked how you keep files or artifacts');
     // The Reel rehearsal: the front briefed ffmpeg and a committed path over the worker's own Reel skill.
-    expect(profile).toContain('and names no tool to make it with and no path to put it at, and never asks for it to be committed');
+    expect(profile).toContain('and names no tool to make it with and no path to put it at: its own skills know.');
     // Asked to open the film the board showed kept, the chat searched the disk, found nothing, and said it was never kept.
     expect(profile).toContain('a file a check keeps is also saved in Exports/Drafts, and Exports/Final once taken.');
     // The 17-job matrix: "saved in Exports/Drafts once its checks pass" was said of a workbook no check kept, and of a deck
@@ -154,41 +150,29 @@ describe('the front prefix', () => {
     expect(profile).not.toContain('as soon as its checks pass');
     // The 17-job matrix: "your workers carry skills for such files" sent a 10-second Reel to a worker for 5 minutes.
     expect(profile).not.toContain('Your workers carry skills');
-    expect(profile.split('You can make a film, Reel, workbook, deck or PDF here.')).toHaveLength(2);
-    expect(profile).toContain('Before calling it done, compare its measured facts with the request. A worker adds skills, review and checks for bigger work or code.');
+    expect(profile.split('You can make a film, Reel, workbook, deck or PDF here;')).toHaveLength(2);
     // The live demo: told to run cd, cp and git themselves, a video maker never reached the copy card. Since the cards step
     // (#544) there is no copy card at all: only a drop over 2 GB asks, and a repo the person made is read in place.
-    expect(profile).toContain('Files the person drops into their line (each `@` path) are used where they are, here or in the work you hand on. Never tell them to copy files, run a command or commit anything themselves.');
+    expect(profile).toContain('Files the person drops into their line (each `@` path) are used where they are, here or in the work you hand on.');
     // Step 5b: the size card says its size in the turn (`offer-init.test.ts`), and delegate's answer what was copied: no
     // typed size, and no worker's way of reading, stand here.
     expect(profile).not.toMatch(/2 GB|reads them in place/u);
-    expect(profile).toContain('work you hand on starts at once, with no card, on every dial (only a worker paid per call asks first).');
+    expect(profile).toContain('Work you hand on starts at once, with no card, on every dial (only a worker paid per call asks first).');
     expect(profile).not.toContain('Below full-auto your resume shows the user one card first');
     expect(profile).toContain('answer with that path in their folder, from the report.');
     // The owner, 2026-11-29: asked to show the Reel, the chat ran `open -R` in its jailed shell, read exit 0 and said
     // Finder was open. Showing a file is an act of its own (`show-file.ts`), said where the made file is.
-    expect(profile).toContain('Asked to show or open it, act show with that path puts it in their Finder. Never search the disk for it: your store is not readable from your shell.');
-    // What the shell reaches, and when, is the shell tool's to say; the act says what it does. The owner, 2026-11-30
-    // (D1/D3): on a typed line at auto-edits or above, the shell writes the folder and runs desk apps with no card.
-    expect(shell.description).toContain('On a line the user typed, at auto-edits or above, it writes the project folder directly, and the temp folders and your tool caches as scratch, and reaches the public package registries');
-    expect(shell.description).toContain('plain open, say, afplay and pgrep lines run with no card, a plain project command left running (background: true) starts with no card, and osascript, pbpaste, sudo, another host and recording always ask. At manual every write asks.');
+    expect(profile).toContain('Asked to show or open it, act show with that path puts it in their Finder. Never search the disk for it.');
+    // What asks first is the shell tool's to say, once.
+    expect(shell.description).toContain('One that publishes, spends, reads a secret, or deletes past the project asks the user first');
     expect(act.description).toContain('with no card, the way to put a file on their screen');
   });
 
-  // The first exam, 2026-11-29: level on facts with the installed CLI alone, and behind it by hand on three of twelve
-  // hard questions, each by one more look ("I ran it to confirm" against the chat's "I did not run it").
-  // Changed on purpose (run 8, 2026-12-03): "as a check, which runs read-only" made 24 of 54 lines checks, and a check
-  // that could not write cost a second request. The run is the dial's; the read-only check is the shell tool's to offer.
-  it('asks the chat to check before it claims, and leaves read-only checks to the shell tool', async () => {
-    const profile = segments(await tempDir(), store()).find((s) => s.name === 'profile')?.text ?? '';
-    expect(profile).toContain('run it with the shell tool and say that you ran it.');
-    expect(profile).not.toContain('as a check, which runs read-only');
-    expect(profile).toContain('Where one more read or one run would settle an open point, do it before you answer.');
-    // It was told every command raises a card: not so since the tool looks first in a read-only jail.
-    expect(profile).not.toContain('The user sees the command on a card first.');
-    // When a command does show a card is the shell tool's to say, once.
-    expect(shell.description).toContain('what that turns away (a remote host, a write) goes on a card with the exact command');
-    expect(shell.description).toContain('checking a claim before you make it (check: true — read-only, no internet, never a card)');
+  // 2026-12-15: told when to look, what to check, how to phrase and what shape an answer takes, the same model wrote
+  // stiffer answers here than alone, and ran its tools in silence.
+  it('tells the agent nothing of how to think, look or phrase: that is its own', async () => {
+    const told = segments(await tempDir(), store()).filter((s) => s.name === 'profile' || s.name === 'contract').map((s) => s.text).join('\n');
+    expect(told).not.toMatch(/recall before you answer|Make an answer true|Say how you know|Four answers|Most answers take|your words begin with/u);
   });
 
   // Walks 1, 3 and 5: "Briefy refused the bump", "Briefy wants to make this folder a git repo", "I asked Briefy to resume
@@ -199,12 +183,11 @@ describe('the front prefix', () => {
     typedRule(s, 'never change package.json');
     const told = segments(await tempDir(), s).filter((x) => x.name !== 'notes' && x.name !== 'project').map((x) => x.text).join('\n');
     expect(told.startsWith('You are Briefy: ')).toBe(true);
-    expect(told).toContain('So say "I" for everything Briefy does');
-    expect(told).toContain('One of your own tools may say no to you');
+    expect(told).toContain('so say "I" for what they do.');
     // Where "I" ends: the user's own code is "it" (the chat wrote "the last tax rate I saw" of their billing service).
-    expect(told).toContain('The project you are asked about is the user\'s, and it is not you.');
+    expect(told).toContain('The project is the user\'s, and it is not you');
     // Past its own opening, every act of the system is the chat's: "your workers", "your store", "your own news".
-    expect(told.slice(told.indexOf('The user types one line.'))).not.toMatch(/Briefy/u);
+    expect(told.slice(told.indexOf('The workers, their reviews'))).not.toMatch(/Briefy/u);
     // Every other word the chat is told with the turn: each tool.
     for (const text of tools().list().map((t) => t.description)) expect(text).not.toMatch(/Briefy/u);
   });

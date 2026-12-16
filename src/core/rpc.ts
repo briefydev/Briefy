@@ -15,8 +15,9 @@ import { updateShown } from './update-check.js';
 const CID_CHARS = 128;
 /** The commands a person gives that a client sends again, under the same `cid`, when its socket died under them
  *  (`engine/reconnect.ts holderOf`): each acts once, and a re-send of one that ran is answered what it said. A card's
- *  answer is not one: it has its own way back, held and sent again by the card's own id (`engine/card-close.ts`). */
-export const RESENT_METHODS: ReadonlySet<string> = new Set(['task.tell', 'task.pause', 'task.kill', 'task.resume', 'task.switch', 'task.merge', 'task.rename', 'task.into', 'task.dismiss']);
+ *  answer is not one: it has its own way back, held and sent again by the card's own id (`engine/card-close.ts`). A line
+ *  to the chat is one: typed as Briefy restarted, it was dropped with "Disconnected" under it (2026-12-15). */
+export const RESENT_METHODS: ReadonlySet<string> = new Set(['task.tell', 'task.pause', 'task.kill', 'task.resume', 'task.switch', 'task.merge', 'task.rename', 'task.into', 'task.dismiss', 'turn.run']);
 export const request = z.object({ id: z.number(), method: z.string(), params: z.unknown().optional(), cid: z.string().min(1).max(CID_CHARS).optional() });
 export type Request = z.infer<typeof request>;
 
@@ -421,7 +422,7 @@ export const settingsView = z.object({
   maskedLogins: z.number().default(0),
   /** Briefy holds a ChatGPT plan (task row 106, `providers/chatgpt-plan.ts`) — asked without opening it; `/chatgpt` says whose. */
   chatgpt: z.boolean().default(false),
-  /** The features switched off (`/settings films|phone|files off`, `config.ts featureOn`). */
+  /** The features switched off (`/settings phone|files off`, `config.ts featureOn`). */
   off: z.array(z.string()).default([]),
   nativeCodex: z.object({ enabled: z.boolean(), stopAt: z.number().nullable(), noticeChoice: z.string(), command: z.string(), usage: nativeUsageSchema.nullable() }).optional(),
   /** Your own API keys (task row 109): name, on or off, and where each comes from — never a key. Absent from an older daemon. */

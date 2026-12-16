@@ -213,14 +213,12 @@ export const usageText = (o: Pick<FrontOptions, 'store'>, now: number = Date.now
 export const budgetText = (o: FrontOptions, said: string): string => {
   const { rows } = tasksOf(o);
   const spent = rows.reduce((n, r) => n + r.costUsd, 0);
-  const { goalUsd, dayUsd, taskRequestTokens, goalRequestTokens } = o.fleet().view.limits;
+  const { goalUsd, dayUsd } = o.fleet().view.limits;
   const asked = Number(said.replace(/^\$/u, ''));
   const raise = said === '' ? [] : [Number.isFinite(asked) && asked > 0 ? `To set the limit for planned work, say "spend up to $${asked.toFixed(USD_DECIMALS)} per planned work". It is kept as a rule, and your newest one counts.` : `"${said}" is not an amount`];
   return [
     `Spent in this repo: $${spent.toFixed(USD_DECIMALS)} over ${String(rows.length)} task${rows.length === 1 ? '' : 's'}`,
-    `Limits: $${goalUsd.toFixed(USD_DECIMALS)} per planned work · $${dayUsd.toFixed(USD_DECIMALS)} a day of billed money (an API key or a plan's extra usage) · past either, work stops and asks · work billed to a key also stops at ${humanTokens(dayTokens(dayUsd))} tokens a day, which rises with the dollar limit · on a plan with nothing billed, only the request limit below applies`,
-    // One request, one budget (the architecture plan; decisions 19 and 20): its line, by kind, and what happens at it.
-    `Each request may spend ${humanTokens(taskRequestTokens)} weighted tokens, or ${humanTokens(goalRequestTokens)} for planned work. A request is a line you type and every task, review, fix and call it leads to. At the limit no new step starts, the work is kept, and you are asked whether to continue (full-auto stays paused). Change them in ~/.briefy/config.json: "limits": { "taskRequestTokens": n, "goalRequestTokens": n }`,
+    `Limits: $${goalUsd.toFixed(USD_DECIMALS)} per planned work · $${dayUsd.toFixed(USD_DECIMALS)} a day of billed money (an API key or a plan's extra usage) · past either, work stops and asks · work billed to a key also stops at ${humanTokens(dayTokens(dayUsd))} tokens a day, which rises with the dollar limit · on a plan with nothing billed, nothing stops for what it used`,
     ...raise,
   ].join('\n');
 };
@@ -283,127 +281,5 @@ const readyText = (o: FrontOptions): readonly string[] => {
   const all = [...ready, ...done];
   const first = all[0];
   return first === undefined ? [] : [`Ready to merge: ${all.join(', ')} · /merge ${first.replace(/^#/u, '')}`];
-};
-
-/** **A line is answered from Briefy's own state only when it can mean nothing else** (2026-10-01). The filter
- *  used to want a question word and a topic word, and on any line of six words or fewer not even an address:
- *  offline, 20 of 23 ordinary questions about a repo came back as a canned line — "what branch am I on?" as
- *  "nothing is running", "what mode does vim start in?" as the dial, "what's the model field in package.json?"
- *  as the model answering you. Every topic word means one thing about Briefy and another about a repo (`model`,
- *  `mode`, `running`, `status`, `cost`), so no word decides it. A line is canned when its **whole shape** is one
- *  of the few below — said to Briefy ("you", "your", "briefy"; "we" and "our" only for what we spent), asking one
- *  of four things, naming nothing else — or is one of the whole-line status phrases. Everything else reaches the
- *  model, which is handed the same state at every turn (`front-state.ts`): a miss costs a model turn, a wrong
- *  canned line costs the answer. Selective on purpose — abstain when unsure; `front-self.test.ts` is the corpus. */
-const LEAD = /^(?:(?:hey|hi|ok|okay|so|and|btw|briefy)\b[,:!]?\s*)+/u;
-/** What a line is said with behind it, longest first so "right now" is never read as "now". Taken off from the end
- *  by hand, not by a regex: a pattern ending in `[\s?!.]*$` is searched from every position, and a long run of `?`
- *  makes that quadratic (the lint ratchet caught it). */
-const TAIL_WORDS: readonly string[] = ['at the moment', 'right now', 'currently', 'briefy', 'now'];
-const END_MARKS = ' ?!.';
-const SEPARATORS = ' ,';
-
-/** `s` without the characters of `marks` at its end. */
-const trimmedEnd = (s: string, marks: string): string => {
-  let end = s.length;
-  while (end > 0 && marks.includes(s[end - 1] ?? '')) end -= 1;
-  return s.slice(0, end);
-};
-
-/** The line without its tail: the marks at the very end, then each tail word with the separator before it. */
-const untailed = (line: string): string => {
-  let s = trimmedEnd(line, END_MARKS);
-  for (;;) {
-    const word = TAIL_WORDS.find((w) => s.length > w.length && s.endsWith(w) && SEPARATORS.includes(s[s.length - w.length - 1] ?? ''));
-    if (word === undefined) return s;
-    s = trimmedEnd(s.slice(0, -word.length), SEPARATORS);
-  }
-};
-
-/** The line without what it is said with: case, a curly apostrophe, a greeting or the name in front, the name,
- *  "now" and the question mark behind. Nothing it asks is taken off. */
-const bare = (input: string): string => untailed(input.trim().toLowerCase().replace(/[‘’]/gu, "'").replace(/\s+/gu, ' ').replace(LEAD, ''));
-
-/** Which model answers: "what model are you on", "which model is answering me", "what's your model". */
-const ASKS_MODEL: readonly RegExp[] = [
-  /^(?:what|which) (?:model|llm) (?:are you|is briefy)(?: (?:on|using|running|running on|based on))?$/u,
-  /^(?:what|which) (?:model|llm) (?:do you|does briefy) (?:use|run on)$/u,
-  /^(?:what|which) (?:model|llm) (?:is (?:answering|replying to|talking to) me|am i (?:talking|speaking|chatting) (?:to|with))$/u,
-  /^(?:what's|whats|what is) your (?:current )?(?:model|llm)$/u,
-  /^what are you running on$/u,
-];
-
-/** The dial: "what mode are you in", "what are your permissions", "are you in plan mode" — the four names spelled
- *  as the dial spells them, a space allowed for the hyphen. */
-const DIALS = PROFILES.map((p) => p.replace('-', '[- ]')).join('|');
-const ASKS_MODE: readonly RegExp[] = [
-  /^(?:what|which) (?:mode|dial) (?:are you|is briefy)(?: (?:in|on|set to|using))?$/u,
-  /^(?:what's|whats|what is) your (?:current )?(?:mode|dial|permission mode)(?: set to)?$/u,
-  /^what are your permissions(?: set to)?$/u,
-  new RegExp(`^are you (?:in )?(?:${DIALS})(?: mode)?$`, 'u'),
-];
-
-/** What has been spent, the one thing "we" may ask: the line is the whole ledger, so a day, a task or a vendor
- *  named in it ("…on hosting this month") is a question the line does not answer — and "our bill" or "our cost"
- *  is as often the cloud's as Briefy's. */
-const ASKS_SPENT: readonly RegExp[] = [
-  /^how much (?:money )?(?:have|has|did) (?:you|we|briefy) (?:spent|spend|cost)(?: (?:me|us))?(?: so far| in total)?$/u,
-  /^how much (?:are|is) (?:you|we|briefy) (?:spending|costing)(?: (?:me|us))?$/u,
-  /^what (?:have|did) (?:you|we) spen[dt](?: so far| in total)?$/u,
-  /^(?:what's|whats|what is) (?:your (?:total )?(?:spend|spending|cost|bill)|our (?:total )?spend(?:ing)?)(?: so far)?$/u,
-  /^how many tokens (?:have|did) (?:you|we) (?:used|use|burned|spent)(?: so far| in total)?$/u,
-];
-
-/** What is running: the whole-line phrases — "status", "what's running", "anything running?", "what's going on?"
- *  — and what Briefy is doing, asked of Briefy. "what's running on this machine" names a machine and is not one. */
-const ASKS_RUNNING: readonly RegExp[] = [
-  /^(?:status|(?:is (?:there )?)?anything running|(?:what's|whats|what is) (?:running|going on))$/u,
-  /^(?:what are you|(?:what's|whats|what is) briefy) (?:doing|working on)$/u,
-  /^(?:what's|whats|what is) your status$/u,
-  /^are you busy$/u,
-];
-
-/** The one line a question about Briefy's own state is worth (§27 P8), by the command it resolved to. A question
- *  is not a request for a report: "what model are you on" used to come back as the `/model` block, and "what is
- *  running" as the whole of `/status` — the model line, the dial line, the spend line and every row of the board.
- *  The commands themselves are unchanged: typed, they are the long form, and that is what typing them asks for. */
-/** One line for a question about Briefy's own work: what is running, **and what it has cost**. `/cost` folded
- *  into `/status` when it was cut (pass 4 §1), so a question about money and a question about the work are now
- *  the same question with the same answer — they used to be two commands. Without the spend here, "how much
- *  have we spent" came back "nothing is running", which answers a question nobody asked (found by re-running
- *  the filter's own cases after the cut). */
-const statusLine = (o: FrontOptions): string => `${runningLine(o)} · ${costText(o)}`;
-
-const SELF_LINE = {
-  '/model': (o: FrontOptions, front: Front) => modelText(o, front),
-  '/mode': (o: FrontOptions) => modeText(o),
-  // **`/cost` and `/board` are no longer targets** (pass 4 §1): both were cut, and both folded into `/status` —
-  // the spend into its line and onto the action bar, the board into the sidebar. So a question about money and
-  // a question about what is running are the same question here, answered by the one command that still exists.
-  // A target with no command is how `selfCommand` would route a sentence to a handler that is not there (R7).
-  '/status': (o: FrontOptions) => statusLine(o),
-} as const;
-
-/** The commands a question may resolve to. Typed this way so the table above is **total**: a filter that routed
- *  a question to a command with no line here would send it to a model instead, which is the whole bug (M16 16.0). */
-type SelfCommand = keyof typeof SELF_LINE;
-
-/** What a question about Briefy's own state is answered with — `null` when the line is not one. */
-export const selfAnswer = (o: FrontOptions, front: Front, input: string): string | null => {
-  const said = selfCommand(input);
-  return said === null ? null : SELF_LINE[said](o, front);
-};
-
-/** Each shape and the command whose one line answers it. */
-const SHAPES: readonly (readonly [readonly RegExp[], SelfCommand])[] = [
-  [ASKS_MODEL, '/model'],
-  [ASKS_MODE, '/mode'],
-  [ASKS_SPENT, '/status'],
-  [ASKS_RUNNING, '/status'],
-];
-
-export const selfCommand = (input: string): SelfCommand | null => {
-  const line = bare(input);
-  return SHAPES.find(([shapes]) => shapes.some((s) => s.test(line)))?.[1] ?? null;
 };
 

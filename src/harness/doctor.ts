@@ -1,7 +1,5 @@
 // `briefy doctor` (phase 3): everything that has to be true before a task can run, checked in one place and said
 // in one line each. No model is asked anything — this is the machine talking about itself.
-import { ghAttaches } from './pr-video.js';
-import { hasDrawtext, hasFfmpeg } from './pr-film.js';
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -272,17 +270,7 @@ const worktreesCheck = async (): Promise<Check> => {
 const prCheck = async (): Promise<Check> => {
   const gh = await tryCatch(() => run('gh', ['--version']));
   if (!gh.ok) return { name: 'gh', ok: true, detail: 'not installed — /pr needs it; everything else works without it' };
-  const version = gh.value.stdout.split('\n')[0] ?? 'installed';
-  // A PR's before/after video goes up with `--attach`, which gh has had since 2.99 (row 1, step 10).
-  return { name: 'gh', ok: true, detail: ghAttaches(version) ? version : `${version} — update gh to attach videos (2.99 or later)` };
-};
-
-/** The PR film's (`pr-film.ts`): with no `ffmpeg`, `/pr` attaches pictures; with one built with no `drawtext` —
- *  Homebrew's own — a film with no captions. `ffmpeg-full` is keg-only, so installing it is not enough on its own. */
-const ffmpegCheck = async (): Promise<Check> => {
-  if (!(await hasFfmpeg())) return { name: 'ffmpeg', ok: true, detail: 'not installed — /pr attaches pictures, not a video' };
-  if (await hasDrawtext()) return { name: 'ffmpeg', ok: true, detail: 'PR films say each step in a caption' };
-  return { name: 'ffmpeg', ok: true, detail: 'no drawtext — PR films carry no captions (Homebrew: brew install ffmpeg-full, then put /opt/homebrew/opt/ffmpeg-full/bin first on your PATH)' };
+  return { name: 'gh', ok: true, detail: gh.value.stdout.split('\n')[0] ?? 'installed' };
 };
 
 /** `briefy --host` reaches another machine's daemon through your own ssh (`host.ts`); `ssh -V` answers on stderr. */
@@ -362,7 +350,7 @@ export const footprintCheck = async (table: () => Promise<Result<readonly Held[]
 
 /** Every check, in the order a developer would ask them. */
 export const doctor = async (cwd: string): Promise<readonly Check[]> => {
-  return [runtimeCheck(), await installCheck(cwd), await loginsCheck(cwd), jailCheck(), await browserCheck(), await daemonCheck(), await footprintCheck(), await terminalCheck(), await stallsCheck(), storeCheck(), ...await repositoryChecks(cwd), await worktreesCheck(), await prCheck(), await ffmpegCheck(), await sshCheck(), await configCheck()];
+  return [runtimeCheck(), await installCheck(cwd), await loginsCheck(cwd), jailCheck(), await browserCheck(), await daemonCheck(), await footprintCheck(), await terminalCheck(), await stallsCheck(), storeCheck(), ...await repositoryChecks(cwd), await worktreesCheck(), await prCheck(), await sshCheck(), await configCheck()];
 };
 
 /** The mark, the name and the detail; then any `more`, indented to where the detail starts. */

@@ -4,7 +4,7 @@
 // fixed as any task is. When every attempt has settled, the evidence decides: one that failed is out; then the most of
 // its rivals' tests passed (`race-cross.ts`: running beats reading); then the fewest must-fix left standing; then the
 // faster; then the cheaper. The winner goes out as a lone task would (`disposition.ts wonRace`: the same verdict on its
-// review, the dial asked again, then the disposition's own merge: its PR, its video, the merge gate); each loser is told
+// review, the dial asked again, then the disposition's own merge: its PR, the merge gate); each loser is told
 // why it lost.
 //
 // **Two results to look at, and you pick** (`kept-shown.ts pickCard`). Where every finished attempt's checks kept a

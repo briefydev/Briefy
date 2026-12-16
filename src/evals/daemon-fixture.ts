@@ -11,7 +11,6 @@ import { closeRepos, createRepos, type Repos, type ReposOptions } from '../harne
 import { firstRun } from '../harness/first-run.js';
 import type { Handler } from '../harness/handlers.js';
 import { fanOut, router, serve, type Wire } from '../harness/serve.js';
-import type { Stamped } from '../core/events.js';
 import { NO_AUTH } from './scripted.js';
 import { allPass, ratio, reportChecks, sampleOf, type EvalCase, type Sample } from './kit.js';
 import type { Group } from './runner.js';
@@ -21,7 +20,6 @@ const EVAL_BOOT = { db: ':memory:', auth: NO_AUTH, workers: 'none', preferred: n
 
 /** One check: the case it belongs to, what it says, whether it held. */
 export type Check = readonly [string, string, boolean];
-export type Asked = Extract<Stamped, { type: 'question.asked' }>;
 
 /** `routes`: the daemon's own calls ahead of any attachment — the first run's, where the stand asked for them. */
 export type Stood = { readonly shared: Shared; readonly repos: Repos; readonly routes: ReadonlyMap<string, Handler>; readonly close: () => Promise<void> };
@@ -49,7 +47,7 @@ export const standUp = async (cwd: string, over: Partial<Omit<BootOptions, 'cwd'
   };
 };
 
-export type Listening = {
+type Listening = {
   readonly path: string;
   /** The server itself, for what a daemon hangs on its connections — the idle exit (`harness/idle.ts idleServer`). */
   readonly server: Server;
@@ -64,7 +62,7 @@ export type Listening = {
  *  on close: a run that died leaves nothing behind that the next one trips over (R20 review). Short enough for a
  *  unix socket path. `close` takes the fan-out and the server down; the daemon itself is the caller's to stop.
  *  `again` is a path a killed daemon listened on, listened on once more (T36): the client that lost it finds it. */
-export const listen = async (stood: Stood, prefix: string, again?: string): Promise<Listening> => {
+const listen = async (stood: Stood, prefix: string, again?: string): Promise<Listening> => {
   const routed = router(stood.repos).route;
   // The production daemon owns this spanning route even when no first-run flow is active.
   const spanning = new Map(stood.routes);

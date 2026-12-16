@@ -147,7 +147,7 @@ const eventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('chat.ran'), turnId: z.string(), id: z.string(), command: z.string(), root: z.string(), changed: z.number() }),
   /** …and put back by `^Z`: the snapshot `id` names is spent. */
   z.object({ type: z.literal('chat.unran'), id: z.string() }),
-  /** **A shell card judged first** (`tools/shell-judge.ts`): the exact `command`, the judge's `verdict`, `why` the card would
+  /** **A shell card judged first**, until 2026-12-15 (nothing writes one now; kept for the rows on disk): the exact `command`, the judge's `verdict`, `why` the card would
    *  have shown in Briefy's words, the typed `line`, the `door` that answered, whether it `ran` with no card, the `error`
    *  behind an unknown, and what the judge's call `spent` where its CLI said. */
   z.object({ type: z.literal('chat.judged'), turnId: z.string(), line: z.string(), command: z.string(), door: z.enum(['sealed', 'cli']), verdict: z.enum(['ordinary', 'sensitive', 'unknown']), why: z.string(), ran: z.boolean(), error: z.string().optional(), spent: usage.extend({ ms: z.number() }).optional() }),
@@ -452,7 +452,7 @@ const eventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('worker.parked'), taskId: z.string(), workerId: z.string() }),
   /** The answers are in: the parked session is being opened again, on the same worker id. */
   z.object({ type: z.literal('worker.resuming'), taskId: z.string(), workerId: z.string() }),
-  /** A side worker — a film's, a chat browse's — gave its process back for good, however it ended, and leaves the
+  /** A side worker — a chat browse's — gave its process back for good, however it ended, and leaves the
    *  crew. It never had a task start, so no task's end retires it (the owner, 2026-10-28: `●19 working` while 2 ran). */
   z.object({ type: z.literal('worker.ended'), taskId: z.string(), workerId: z.string() }),
   /** Sub-agents this worker has running right now, each one a unit of the fleet's ceiling (P15). */

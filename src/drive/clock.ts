@@ -1,7 +1,6 @@
 // The clock on a goal's line (T49): `· 6.2 s (model 4.1 · browser 2.1) · 38 calls` — how much of a goal's time
-// was the model's turns, how much the hands' calls (named for the hands: a page's `browser`, a phone's `device`, a
-// `terminal`), and how many times the wire was crossed. The seconds are the
-// driver's own (from the first planner call to done; the page load and the first look before it are not on the
+// was the model's turns, how much the hands' calls (named for the hands: a page's `browser`, a phone's
+// `device`), and how many times the wire was crossed. The seconds are the driver's own (from the first planner call to done; the page load and the first look before it are not on the
 // clock, as jev counts it), so the model and the browser fit inside them and what is left is the driver's own
 // work. Counted here, said once: `drive.ts` wraps the two model doors and the hands in these on the way into the
 // driver, and the hands count their wire calls — one per message on the backend (`browser/execute.ts`), one per
@@ -74,6 +73,3 @@ const s = (ms: number): string => (ms / MS_PER_S).toFixed(DIGITS);
 /** The clock as the line says it: `6.2 s (model 4.1 · browser 2.1) · 38 calls` — the hands' share under their own
  *  name; a terminal's time was called the browser's (2026-09-24). */
 export const clockSaid = (ms: number, c: Clock, hands = 'browser'): string => `${s(ms)} s (model ${s(c.modelMs)} · ${hands} ${s(c.handsMs)}) · ${plural(c.calls, 'call')}`;
-
-/** What a line that carries the clock ends with — what a gate reads it by, whichever hands. */
-export const CLOCK_SAID = /(?<!\d)\d+\.\d s \(model \d+\.\d · (?:browser|device|terminal) \d+\.\d\) · \d+ calls?/u;

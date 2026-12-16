@@ -23,7 +23,8 @@ describe('a PR body a reviewer reads', () => {
     expect(said).toContain('**Changes**\n- `src/f0.ts` — part 0\n- `src/f1.ts` — part 1');
     expect(said).toContain('**Testing**\n- checks: ');
     for (const gone of ['What was asked', 'Accept:', 'Evidence:', 'Done when', 'Full report']) expect(said).not.toContain(gone);
-    expect(said.split('\n').at(-1)).toMatch(/^<sub>Opened by Briefy · .* · \$0\.00<\/sub>$/u);
+    // No model, cost or log mark on a page other people read (2026-12-13).
+    expect(said.split('\n').at(-1)).toBe('<sub>Opened by Briefy</sub>');
   });
 
   it('says the repo’s own checks, never the verifier’s contract with its worker', () => {
@@ -202,16 +203,5 @@ describe('a PR body a reviewer reads', () => {
     const held = 'Added the Orders page. · not taken — its review is not clean · not taken — /merge g1 lands it';
     expect([plainSummary(held), plainSummary('not taken — a merge was refused'), plainSummary('Orders were not taken — fixed.')]).toEqual(['Added the Orders page.', '', 'Orders were not taken — fixed.']);
     expect([body(seedStore([]), held).includes('not taken'), prTitle(BRIEF, 'Added the Orders page · not taken — /merge g1 lands it', '')]).toEqual([false, 'Added the Orders page']);
-  });
-
-  it('names the sealed log at the foot, and nothing before the seal', () => {
-    const store = seedStore([]);
-    store.ensureTask('4', BRIEF, 'implement');
-    for (const seq of [1, 2]) store.appendEvent({ type: 'worker.tool', taskId: '4', workerId: 'w', name: 'Edit', input: {}, parent: null, id: `c${String(seq)}`, seq, at: seq });
-    expect(body(store)).not.toContain('log `');
-    const tape = store.seal('4');
-    if (!tape.ok || tape.value === null) throw new Error('not sealed');
-    expect(tape.value.hash).toMatch(/^[0-9a-f]{64}$/u);
-    expect(body(store).split('\n').at(-1)).toContain(` · log \`${tape.value.hash.slice(0, 12)}\`</sub>`);
   });
 });

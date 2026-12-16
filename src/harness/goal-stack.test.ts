@@ -17,12 +17,6 @@ import { filePlanTasks, planParentGoal } from './goal-planning.js';
 import type { Plan } from '../core/goal.js';
 import { queuedAgain } from './goal-waits.js';
 import { answerRunner } from './model-fixture.js';
-import { withRetryOwner } from './retry-fixture.js';
-import { keepRefusals } from './retry-limits.js';
-import { removeRow } from './crew.js';
-import { waitsOn } from './goal-block.js';
-import { KILL } from '../core/budgets.js';
-import { goOnWithout } from '../core/words.js';
 import { ownerPaused } from './park.js';
 import { approveGoal, approvedGoalDone, startedAre } from './accepted-goal-fixture.js';
 import { createBus } from '../core/events.js';
@@ -169,26 +163,6 @@ describe('a goal awaiting a task whose checks refused it', () => {
     const dependent = filedTask(h, 'use the checked coupon', { goalId: 'g1', dependsOn: JSON.stringify([refused]) });
     return { h, s, refused, queued, dependent, ...run };
   };
-
-  // The fourth walk, 2026-11-29: the goal named `/resume 32, or /resume 32 <what holds>` for a step whose refused report
-  // was unsettled on record. No plain resume of it was ever admitted, and the chat resumed it twice for nothing.
-  /** Its refused report unsettled on record, `retries` corrections spent. */
-  const unsettled = (retries: number) => (h: ReturnType<typeof recordedHarness>, id: string) => withRetryOwner(h.store, id, (l) => { keepRefusals(h, { taskId: id }, l, { refused: 'failure', status: 'failed', grant: '', retries }); });
-  // …and a check hold ("held: …") is no day hold, which a bare /resume would lift (the second read, 2026-11-29).
-  it.each(['verifier: lint failed', 'held: test unresolved'])('names your word alone for a step that ended “%s”, its report unsettled', async (ended) => {
-    const { s } = await waitingGoal(ended, unsettled(0), (id) => `/resume ${id} <what holds>`);
-    s.goals.stop();
-  });
-
-  // Truth review, 2026-11-29: a step no resume carries on was told to ask for the work again — filed outside the goal,
-  // which waited on the step still. What moves the goal on without it is its removal from the crew.
-  it('names the removal that lets the goal go on past a step nothing carries on, and that removal carries it on', async () => {
-    const { h, s, refused } = await waitingGoal('verifier: lint failed', unsettled(KILL.verifyRetries), (id) => goOnWithout('/remove', id));
-    expect((await removeRow(h, refused)).ok).toBe(true);
-    await s.goals.whenIdle?.();
-    expect(waitsOn(goalIn(h.store, 'g1') ?? null, refused)).toBe(false);
-    s.goals.stop();
-  });
 
   it.each(['resume', 'join'] as const)('runs on and dispatches queued work after %s, clearing its old reason', async (trigger) => {
     const { h, s, refused, queued, dependent, runner, slots } = await waitingGoal();

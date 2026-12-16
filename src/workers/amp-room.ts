@@ -62,6 +62,7 @@ export const ampRoom = roomDoor({
   cli: CLI,
   versions: ROOM_VERSIONS,
   update: `${CLI} update`,
+  pkg: '@sourcegraph/amp',
   home: ampHome,
   args: () => [],
   titles: null,

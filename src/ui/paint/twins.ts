@@ -32,6 +32,3 @@ const FALLBACK = '?';
 
 /** The same text, every non-ASCII character replaced by its one-cell twin. */
 export const asciiTwin = (text: string): string => Array.from(text, (ch) => (ch.codePointAt(0) ?? 0) > LAST_ASCII ? (TWINS[ch] ?? FALLBACK) : ch).join('');
-
-/** True when nothing in the text needs a twin — what E62 asserts of every row under a non-UTF-8 locale. */
-export const isAscii = (text: string): boolean => Array.from(text).every((ch) => (ch.codePointAt(0) ?? 0) <= LAST_ASCII);

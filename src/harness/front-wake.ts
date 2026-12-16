@@ -14,7 +14,7 @@ import { NOT_STARTED } from '../core/board.js';
 import { BY_YOU } from '../tools/types.js';
 import { FRONT } from '../core/budgets.js';
 import { goalDropState, goalTally, type EventBus, type Stamped } from '../core/events.js';
-import { FRONT_ONLY, liftSaid, OWN_SESSION, passedApartFromBase, pausedLine, plural, stoppedBy, stoppedByYou } from '../core/words.js';
+import { STOPPED_BY_BRIEFY, FRONT_ONLY, liftSaid, OWN_SESSION, passedApartFromBase, pausedLine, plural, stoppedBy, stoppedByYou } from '../core/words.js';
 export { shownNews } from '../core/words.js';
 import { waitShort } from './goal-block.js';
 import { isGoalId } from '../core/goal.js';
@@ -24,7 +24,6 @@ import { clip } from './landing.js';
 import { blockingOf, mustFixLine } from './severity.js';
 import { STARTUP_HOLD } from './silence.js';
 import { onRow } from './stuck.js';
-import { CAP_HANDOFF } from './watch.js';
 import { NOT_PUBLISHED, PUBLISHED_AS_ASKED } from './pr-asked.js';
 
 const SUMMARY_CHARS = 200;
@@ -45,10 +44,6 @@ const NO_GOAL: GoalOf = () => null;
  *  (`sent-pictures.ts`), which the goal's news quoted as the user's words; a file of the repo, by its own path, stays. */
 const PICTURE_PATH = /(^|\s)@\/\S+\.(?:png|jpe?g)(?=\s|$)/giu;
 const ownWords = (words: string): string => clip(oneLine(words).replace(PICTURE_PATH, '$1(a picture)'), WORDS_CHARS);
-/** What the resume door would name to carry a stopped task on, where it refuses a plain resume (`retry-limits.ts
- *  resumeLiftOf`); null where one may start. */
-type LiftOf = (taskId: string) => string | null;
-const NO_LIFT: LiftOf = () => null;
 /** A task's row as the wake reads it: its goal, its mode and what it last said; null where it has none. */
 type TaskOf = (taskId: string) => { readonly goalId: string | null; readonly mode: string; readonly lastAction?: string } | null;
 /** A line's first row, whole. */
@@ -82,21 +77,15 @@ const doneLine = (e: Of<'task.done'>, gates: Gates, goalOf: GoalOf): string | nu
 };
 
 /** A stop you made is said as yours (task row 113: "failed — killed by you" woke the model, which told the owner a stopped
- *  agent had "nothing built" over 287 lines it wrote). No resume is offered to a task handed on near its cap (its rest is
- *  a fresh task, `spend.ts overBudget`), nor one the door refuses (fourth walk, 2026-11-29): the step the door names. */
-const failedLine = (e: Of<'task.failed'>, liftOf: LiftOf): string => {
-  // Said in the row's own words (`words.ts stoppedBy`, `ui/forms.ts`), with no next step (`stoppedByYou`).
+ *  agent had "nothing built" over 287 lines it wrote). */
+const failedLine = (e: Of<'task.failed'>): string | null => {
   const by = stoppedBy(e.message);
-  if (by !== null) return `task #${e.taskId} stopped ${head(by)}`;
+  if (by !== null) return e.message.startsWith(STOPPED_BY_BRIEFY) ? null : `task #${e.taskId} stopped ${head(by)}`;
   const message = e.message.replace(`; ${STARTUP_HOLD}`, '');
   const hold = message === e.message ? '' : `${STARTUP_HOLD}; `;
-  return `task #${e.taskId} failed — ${wholeWhy(`${hold}${message}`, e.taskId)}${nextAfter(e, liftOf)}`;
+  return `task #${e.taskId} failed — ${wholeWhy(`${hold}${message}`, e.taskId)}${nextAfter(e)}`;
 };
-const nextAfter = (e: Of<'task.failed'>, liftOf: LiftOf): string => {
-  if (e.message.startsWith('killed') || e.message.startsWith(CAP_HANDOFF)) return '';
-  const lift = liftOf(e.taskId);
-  return lift === null ? ` · /resume ${e.taskId} tries again from its checkpoint` : ` · ${lift}`;
-};
+const nextAfter = (e: Of<'task.failed'>): string => (e.message.startsWith('killed') ? '' : ` · /resume ${e.taskId} tries again from its checkpoint`);
 
 /** It names the command that reads what landed: named none, the front made one up — "check it out … via act diff 1",
  *  its own tool's name, on the first run (2026-09-30). A merge that lists no files says nothing of them (task row 62,
@@ -144,9 +133,9 @@ const parkedWhy = (why: string): string => head(why.startsWith(NOT_STARTED) ? wh
 
 /** The task landings, each the line the front is woken with. An event not read here is not news. A pause's lift ends
  *  in "carries on" only where it is a resume. Your own pause is no news (walk 8): its row says it, and news outlives it. */
-const taskLine = (e: Stamped, gates: Gates, goalOf: GoalOf, liftOf: LiftOf): string | null => {
+const taskLine = (e: Stamped, gates: Gates, goalOf: GoalOf): string | null => {
   if (e.type === 'task.done') return doneLine(e, gates, goalOf);
-  if (e.type === 'task.failed') return failedLine(e, liftOf);
+  if (e.type === 'task.failed') return failedLine(e);
   if (e.type === 'task.paused') return e.why === BY_YOU ? null : `task #${e.taskId} ${pausedLine(e.why, liftSaid(e.lift))}`;
   if (e.type === 'task.merged') return mergedLine(e);
   if (e.type === 'task.reviewed') return reviewedLine(e);
@@ -160,7 +149,7 @@ const NO_GATES: Gates = new Map();
 
 /** What one event says, in the words the front is woken with — or nothing, for an event that is not a landing.
  *  Each line names the next step in the product's own commands, so the front can offer it in the same breath. */
-export const wakeLine = (e: Stamped, gates: Gates = NO_GATES, goalOf: GoalOf = NO_GOAL, liftOf: LiftOf = NO_LIFT): string | null => {
+export const wakeLine = (e: Stamped, gates: Gates = NO_GATES, goalOf: GoalOf = NO_GOAL): string | null => {
   // A goal done says its tally and two commands, never its summary: every task's own, said as each landed, read as noise
   // glued in one paragraph (the first-time walk, 2026-11-28). Failed, its why first (task row 102: cut off, the chat named
   // a cause of its own). Merged, it is said once: the `/merge` that asked for it says nothing more (`endedNews`).
@@ -168,7 +157,7 @@ export const wakeLine = (e: Stamped, gates: Gates = NO_GATES, goalOf: GoalOf = N
   if (e.type === 'goal.merged') return goalMergedLine(e);
   if (e.type === 'goal.dropped') return interruption(e);
   if (e.type === 'goal.waiting') return waitingLine(e);
-  return taskLine(e, gates, goalOf, liftOf);
+  return taskLine(e, gates, goalOf);
 };
 /** A goal's wait. The user's own words ride along for the front (plan step 3): a side of a conflict they never wrote is
  *  Briefy's to settle. On a line of the front's own, never drawn (`words.ts FRONT_ONLY`). */
@@ -222,7 +211,7 @@ export type Wake = { readonly stop: () => void };
 /** `push` runs one turn on the front with the lines as its input and resolves when it is over; the wake never
  *  runs two at once, and lines that land during one wait for it. `routine`: every line of the batch is, so the front
  *  says it without its model (`routine`); one line that is not sends the whole batch to the model. */
-export type WakeOptions = { readonly bus: EventBus; readonly push: (input: string, routine: boolean) => Promise<void>; readonly taskOf?: TaskOf; readonly liftOf?: LiftOf };
+export type WakeOptions = { readonly bus: EventBus; readonly push: (input: string, routine: boolean) => Promise<void>; readonly taskOf?: TaskOf };
 
 /** A race's news: while it runs its rooms' checks and reviews are not news and no merge is offered (2026-09-30: "merge it
  *  with /merge 5" over a room still racing); as it settles, the winner. */
@@ -294,9 +283,9 @@ const reviewing = (late: (news: News) => void, taskOf: TaskOf): { readonly heard
 const joined = (done: News, news: News | null): News => (news === null ? done : { line: `${done.line}\n${news.line}`, routine: done.routine && news.routine });
 
 /** What one event says, and whether it is routine. A race's own word (`raced`) is never: it settles who won. */
-const newsOf = (e: Stamped, raced: string | null | undefined, gates: Gates, reads: { readonly goalOf: GoalOf; readonly liftOf: LiftOf }): News | null => {
+const newsOf = (e: Stamped, raced: string | null | undefined, gates: Gates, reads: { readonly goalOf: GoalOf }): News | null => {
   if (raced !== undefined) return raced === null ? null : { line: raced, routine: false };
-  const line = wakeLine(e, gates, reads.goalOf, reads.liftOf);
+  const line = wakeLine(e, gates, reads.goalOf);
   return line === null ? null : { line, routine: routine(e) };
 };
 
@@ -324,7 +313,7 @@ export const createWake = (o: WakeOptions): Wake => {
     setImmediate(() => void drain());
   };
   const taskOf: TaskOf = o.taskOf ?? (() => null);
-  const reads = { goalOf: (id: string) => taskOf(id)?.goalId ?? null, liftOf: o.liftOf ?? NO_LIFT };
+  const reads = { goalOf: (id: string) => taskOf(id)?.goalId ?? null };
   const reviews = reviewing(land, taskOf);
   // A task's newest verdict comes before its finish; the finish is said once, and lets it go.
   const gates = new Map<string, string>();

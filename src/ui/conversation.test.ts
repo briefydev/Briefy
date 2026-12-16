@@ -2139,7 +2139,7 @@ describe('the flow map (UITodo C)', () => {
     // T19 row 6: a goal's estimate against its spend. Changed on purpose (the design, 2026-10-22): the queue is the
     // follow-ups box over the live line, with its own keys, and the way out is the composer's `ctrl+c to stop` — so the
     // live line says neither the queue's count nor `esc to interrupt`.
-    expect(rows[1]).toMatch(/^ ┌ follow-ups +↑ edit · ⏎ steer now · esc drop *$/u);
+    expect(rows[1]).toMatch(/^ ┌ follow-ups +↑ edit · esc stop *$/u);
     expect(rows[2]?.trimEnd()).toBe(' ○ also the export route');
     expect(rows[3]?.trimEnd()).toBe(' ○ ! npm run lint');
     expect(rows[5]).toMatch(/^[✻✽✶✳✢·] Thinking… \(4s\)$/u);

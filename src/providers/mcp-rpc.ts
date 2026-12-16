@@ -134,7 +134,7 @@ export type Reply = { readonly jsonrpc: '2.0'; readonly id: Id | null } & ({ rea
 
 export const failed = (id: Id | null, code: number, message: string, data?: unknown): Reply => ({ jsonrpc: '2.0', id, error: { code, message, ...(data === undefined ? {} : { data }) } });
 
-/** One call's answer, as a tool result: the value as JSON text, or the error, flagged. */
+/** One call's answer, as a tool result: the value as JSON text, which another program reads (`briefy mcp`), or the error, flagged. */
 const argumentsOf = (s: Served, params: unknown): unknown => {
   const args = isObject(params) ? params['arguments'] : undefined;
   return s.rawArguments === true ? (args === undefined ? {} : args) : (isObject(args) ? args : {});

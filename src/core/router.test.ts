@@ -46,7 +46,8 @@ describe('the task-control rule', () => {
   });
 
   it('leaves work that merely starts with a control verb to the model, and app-talk to the chat', () => {
-    expect(route('stop')).not.toEqual({ kind: 'command', rule: 'task-control' });
+    // A bare verb names nothing: "stop" to a chat is not an order to kill every running task.
+    for (const line of ['stop', 'kill.', 'resume', 'pause please']) expect([route(line).kind, controlCommand(line)]).toEqual(['chat', null]);
     expect(controlCommand('stop the server')).toBeNull();
     expect(controlCommand('kill the mutex bug')).toBeNull();
     // The developer's own job, session and agents are not Briefy's tasks (R20 review): none of these may kill anything.
@@ -60,7 +61,7 @@ describe('the task-control rule', () => {
 
   it('never files a task for the brake, however it is typed (R27, 2026-09-04)', () => {
     // "stop all tasks now" filed a task called "stop all tasks now" and spawned a worker on it; so did "stop".
-    for (const line of ['stop all tasks now', 'kill everything now', 'pause all workers please', 'stop', 'kill.']) {
+    for (const line of ['stop all tasks now', 'kill everything now', 'pause all workers please']) {
       expect(route(line).kind).toBe('command');
       expect(controlCommand(line)).not.toBeNull();
     }

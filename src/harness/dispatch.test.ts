@@ -1,17 +1,20 @@
 // The front's own tools behind the dial (tasks 2026-09-17 row 1): a read runs, an act your line named runs, a
 // write is a card unless nobody is asked, and an act that leaves the machine is a card on every dial.
-// …and on a turn nobody typed, nothing that changes anything runs at all (2026-09-22 row 1).
+// …and on a turn nobody typed, nothing that changes anything runs without a card (2026-12-16).
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { toolCtx } from '../tools/fixture.js';
-import { defineTool, toolOk, type Permission } from '../tools/types.js';
+import { typedRule } from '../memory/fixture.js';
+import { mayBriefy } from './judge.js';
+import { defineTool, toolOk, type Permission, type ToolContext } from '../tools/types.js';
 import type { ShadowStatus } from './shadow.js';
 import { askingPermits, createDispatcher, forCall, PLANNED, type UndoableEdit } from './dispatch.js';
 import { createBus, type Stamped } from '../core/events.js';
 import { createRegistry } from '../tools/registry.js';
 import { act } from '../tools/act.js';
+import { git } from '../tools/git.js';
 import { cancellationSignal } from '../core/abort.js';
-import { err, ok } from '../core/result.js';
+import { err, ok, type Result } from '../core/result.js';
 import { createAsker } from './ask.js';
 import { managedDoor } from './front-session.js';
 
@@ -24,6 +27,41 @@ const SHADOW: ShadowStatus = { state: 'shadow', line: '3 of 4 agreed', mayConfir
 const OFF: ShadowStatus = { state: 'off', line: '', mayConfirm: false };
 
 const refusal = (d: Awaited<ReturnType<typeof askingPermits>>): string => (d === 'allow' ? '' : d.refused);
+
+describe('the person’s "never" rules on Briefy’s own tools', () => {
+  /** A dispatcher whose tools answer `ran`, its `push` one reading the rules again as it pushes. */
+  const ruledBy = (rule: string) => {
+    const base = toolCtx();
+    const id = typedRule(base.store, rule);
+    base.store.setRatchet(id, 'judge', []);
+    const named = (name: string, handler: (ctx: ToolContext) => Promise<Result<string, string>>): ReturnType<typeof defineTool> => defineTool({ name, description: '', schema: z.object({}).loose(), permission: 'read', cost: 'free', handler: (_input, ctx) => handler(ctx) });
+    const ran = (): Promise<Result<string, string>> => Promise.resolve(toolOk('ran'));
+    const pushes = async (ctx: ToolContext): Promise<Result<string, string>> => { const may = await mayBriefy({ store: ctx.store, call: ctx.callId }, 'push', 'fix to origin'); return may.ok ? toolOk('pushed') : err(may.error); };
+    const registry = createRegistry([named('shell', ran), named('read_file', ran), named('edit_file', ran), named('delegate', ran), named('git', pushes)]);
+    return { id, store: base.store, call: createDispatcher({ registry, bus: base.bus, permits: askingPermits, context: () => base }).call };
+  };
+
+  it('refuses a call a rule names, and lets words about it and other work through', async () => {
+    const { call, store } = ruledBy('never read .env');
+    for (const [name, input] of [['shell', { command: 'cat .env' }], ['read_file', { path: '.env' }]] as const) {
+      const r = await call(name, name, input);
+      expect(r.ok ? '' : r.error, name).toContain('your rule refuses this: never read .env');
+    }
+    for (const [name, input] of [['shell', { command: 'npm test' }], ['read_file', { path: 'src/a.ts' }], ['delegate', { task: 'fix it, and never read .env' }]] as const) expect(await call(name, name, input), name).toEqual({ ok: true, value: 'ran' });
+    store.close();
+  });
+
+  // One `/override` was spent at the door, and the push behind it refused under the same rule.
+  it('lets one override through a whole push, and the rule holds again after it', async () => {
+    const { id, call, store } = ruledBy('never push');
+    const push = { args: ['push', '-u', 'origin', 'fix'] };
+    expect((await call('a', 'git', push)).ok).toBe(false);
+    expect(store.overridden(id, Date.now(), 'just this one').ok).toBe(true);
+    expect(await call('b', 'git', push)).toEqual({ ok: true, value: 'pushed' });
+    expect((await call('c', 'git', push)).ok).toBe(false);
+    store.close();
+  });
+});
 
 describe('cancelled tool calls', () => {
   it('does not request permission or invoke an already stopped call', async () => {
@@ -95,6 +133,22 @@ describe('askingPermits', () => {
     expect(asked).toEqual(['t-write', 't-outward']);
   });
 
+  it('clones and fetches with no card on full-auto, and never below it, nor for a push or a line that can name a program', async () => {
+    const base = toolCtx('/app'), cards: string[] = [];
+    const on = (profile: 'auto-edits' | 'full-auto') => ({ ...base, turnLine: 'get me a copy of x', tasks: { ...base.tasks, profile: () => profile, shadow: () => LIVE }, ask: (text: string) => { cards.push(text); return Promise.resolve('n'); } });
+    const clone = { args: ['clone', 'https://github.com/example/x.git', '/tmp/x'] };
+    expect(await askingPermits(git, clone, on('full-auto'))).toBe('allow');
+    for (const line of ['fetch --prune origin', 'fetch origin pull/7/head:pr-7']) expect(await askingPermits(git, { args: line.split(' ') }, on('full-auto'))).toBe('allow');
+    expect(refusal(await askingPermits(git, clone, on('auto-edits')))).toBe('denied by user: git');
+    const ours = ['push origin main', 'push --force origin main', '-c core.sshCommand=x fetch', 'fetch --upload-pack=x origin', 'clone -c core.sshCommand=x u d', 'clone --template=x u d', 'clone ext::x d', 'fetch origin +main:feature', 'fetch --prune origin main:work'];
+    for (const line of ours) expect(refusal(await askingPermits(git, { args: line.split(' ') }, on('full-auto')))).toBe('denied by user: git');
+    expect(refusal(await askingPermits(git, { args: ['fetch'], then: [['push']] }, on('full-auto')))).toBe('denied by user: git');
+    // Full-auto asked for and not yet taken runs as auto-edits.
+    const wanted = on('full-auto');
+    expect(refusal(await askingPermits(git, clone, { ...wanted, tasks: { ...wanted.tasks, shadow: () => ({ ...LIVE, state: 'shadow' as const }) } }))).toBe('denied by user: git');
+    expect(cards).toHaveLength(ours.length + 3);
+  });
+
   it('hands a card what its tool shows of the call, and no more than the words where it shows nothing', async () => {
     const showing = defineTool({ name: 't-shows', description: '', schema: z.object({ to: z.string() }), permission: 'outward', cost: 'free', shown: (i) => ({ new_string: i.to }), handler: () => Promise.resolve(toolOk('ran')) });
     const cards: unknown[][] = [];
@@ -105,7 +159,23 @@ describe('askingPermits', () => {
   });
 
   // The owner, 2026-11-30 (D1/D2): an edit `^Z` takes back runs unasked from auto-edits up; any other write keeps its card.
-  it('runs an undoable edit unasked at auto-edits, cards it at manual, refuses it at plan, and refuses it when nobody typed', async () => {
+  // 2026-12-15: a tool of the person's own server asked on every call, full-auto's too, with no way to stop it asking.
+  it('asks once for a tool whose card offers "always", and again for another tool, another repo or a plain yes', async () => {
+    const asked: (readonly string[])[] = [];
+    let answer = 'allow';
+    const base = toolCtx(), ctx = { ...base, ask: (_text: string, options: readonly string[]) => { asked.push(options); return Promise.resolve(answer); } };
+    const tool = defineTool({ name: 'other', description: '', schema: z.object({ name: z.string() }), permission: 'outward', cost: 'free', always: (i) => i.name, handler: () => Promise.resolve(toolOk(null)) });
+    const use = (name: string, at: ToolContext = ctx) => askingPermits(tool, { name }, at);
+    expect([await use('mcp__docs__create'), await use('mcp__docs__create'), asked.length]).toEqual(['allow', 'allow', 2]);
+    answer = 'always';
+    expect([await use('mcp__docs__create'), await use('mcp__docs__create'), asked.length]).toEqual(['allow', 'allow', 3]);
+    answer = 'deny';
+    expect([refusal(await use('mcp__docs__send')), refusal(await use('mcp__docs__create', { ...ctx, repo: '/elsewhere' }))]).toEqual(['denied by user: other', 'denied by user: other']);
+    expect(asked[0]).toEqual(['allow', 'deny', 'always']);
+    base.store.close();
+  });
+
+  it('runs an undoable edit unasked at auto-edits, cards it at manual and when nobody typed, and refuses it at plan', async () => {
     const edit: UndoableEdit = { ...on('write'), undoable: () => true };
     const asked: string[] = [];
     const base = toolCtx();
@@ -115,10 +185,11 @@ describe('askingPermits', () => {
     expect(await askingPermits(edit, {}, ctx('manual'))).toBe('allow');
     expect(asked).toEqual(['t-write']);
     expect(refusal(await askingPermits(edit, {}, ctx('plan')))).toBe(PLANNED);
-    expect(refusal(await askingPermits(edit, {}, ctx('auto-edits', 'event')))).toContain('nobody typed this turn');
+    expect(refusal(await askingPermits(edit, {}, ctx('plan', 'event')))).toBe(PLANNED);
+    expect(await askingPermits(edit, {}, ctx('auto-edits', 'event'))).toBe('allow');
     // Any other write: still a card at auto-edits.
     expect(refusal(await askingPermits(on('write'), {}, { ...ctx('auto-edits'), ask: () => Promise.resolve('n') }))).toBe('denied by user: t-write');
-    expect(asked).toEqual(['t-write']);
+    expect(asked).toEqual(['t-write', 't-write']);
   });
 
   it('reads the permission off the call, not the tool, where the input decides it', async () => {
@@ -144,22 +215,14 @@ describe('askingPermits', () => {
       expect(await askingPermits(on('ask'), {}, ctx)).toBe('allow');
     });
 
-    it('refuses every act in words, and raises no card doing it', async () => {
-      const { ctx, asked } = woken('auto-edits', OFF);
-      for (const p of ['yours', 'write', 'outward'] as const) {
-        const said = refusal(await askingPermits(on(p), {}, ctx));
-        expect(said).toContain(`t-${p} is not yours to run`);
-        expect(said).toContain('nobody typed this turn');
-        // The words the front reports with: the dial it is on, and the one position that acts unasked.
-        expect(said).toContain('The dial is auto-edits');
-        expect(said).toContain('full-auto');
+    // 2026-12-16: each was refused, so work a person had asked for stopped with nobody asked.
+    it('asks one card for every act below full-auto, and takes a no', async () => {
+      for (const profile of ['auto-edits', 'manual'] as const) {
+        const { ctx, asked } = woken(profile, OFF);
+        for (const p of ['yours', 'write', 'outward'] as const) expect(await askingPermits(on(p), {}, ctx)).toBe('allow');
+        expect(asked).toEqual(['t-yours', 't-write', 't-outward']);
+        expect(refusal(await askingPermits(on('yours'), {}, { ...ctx, ask: () => Promise.resolve('n') }))).toBe('denied by user: t-yours');
       }
-      expect(asked).toEqual([]);
-    });
-
-    it('refuses on manual too — the dial below asks more, never less', async () => {
-      const { ctx } = woken('manual', OFF);
-      expect(refusal(await askingPermits(on('yours'), {}, ctx))).toContain('nobody typed this turn');
     });
 
     it('lets the news be acted on where the owner took the full-auto switch for this repo', async () => {
@@ -185,8 +248,9 @@ describe('askingPermits', () => {
       failedAs(below.ctx, 'conflict: remove the setup rows contradicts src/ui/picker.test.ts');
       expect(await askingPermits(act, resume, below.ctx)).toBe('allow');
       expect(below.asked).toEqual(['resume #166 with this settled: the repo’s picker test holds: keep the setup rows?']);
-      // Every other act stays the user's on a turn nobody typed.
-      expect(refusal(await askingPermits(act, { verb: 'merge', id: '166', text: '' }, below.ctx))).toContain('nobody typed this turn');
+      // Every other act asks too on a turn nobody typed.
+      expect(await askingPermits(act, { verb: 'merge', id: '166', text: '' }, below.ctx)).toBe('allow');
+      expect(below.asked).toHaveLength(2);
       const tried = woken('full-auto', LIVE);
       failedAs(tried.ctx, 'conflict: one', 'conflict: two', 'conflict: three');
       expect(refusal(await askingPermits(act, resume, tried.ctx))).toContain('has failed 3 times and Briefy has tried it twice');
@@ -194,16 +258,18 @@ describe('askingPermits', () => {
       failedAs(yours.ctx, 'conflict: one', 'killed by you: stopped from the board');
       expect(refusal(await askingPermits(act, resume, yours.ctx))).toContain('was stopped by the user');
       const silent = woken('full-auto', LIVE);
-      failedAs(silent.ctx, 'worker produced no events in 300s; cause unknown; startup recovery stopped after two silent attempts');
-      expect(refusal(await askingPermits(act, resume, silent.ctx))).toContain('no resume carries it on');
+      const quiet = 'worker produced no events in 300s; cause unknown; startup recovery stopped after two silent attempts';
+      // A start that stayed silent leaves its task paused: each counts, so nobody's turn starts one for ever.
+      for (const seq of [1, 2, 3]) silent.ctx.store.appendEvent({ type: 'task.paused', taskId: '166', why: quiet, lift: '/resume 166', seq, at: seq, repo: silent.ctx.repo });
+      expect(refusal(await askingPermits(act, resume, silent.ctx))).toContain('has failed 3 times and Briefy has tried it twice');
       expect(silent.asked).toEqual([]);
       expect(await askingPermits(act, resume, { ...silent.ctx, turnKind: 'command' })).toBe('allow');
     });
 
     it('does not count full-auto in shadow: the dial says it, the owner has not taken it', async () => {
-      const { ctx } = woken('full-auto', SHADOW);
-      expect(refusal(await askingPermits(on('yours'), {}, ctx))).toContain('nobody typed this turn');
-      expect(refusal(await askingPermits(on('write'), {}, ctx))).toContain('nobody typed this turn');
+      const { ctx, asked } = woken('full-auto', SHADOW);
+      for (const p of ['yours', 'write'] as const) await askingPermits(on(p), {}, ctx);
+      expect(asked).toEqual(['t-yours', 't-write']);
     });
   });
 });

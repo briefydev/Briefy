@@ -46,8 +46,7 @@ export const goalFilesIn = (files: GoalFiles | undefined, taskId: string | null)
   return dir === null ? {} : { goalFiles: dir };
 };
 
-/** **One tool home, Briefy's, for every jailed command** (Homebrew builds this way; the film's jail does too,
- *  `pr-program.ts toolchainEnv`). Go's modules and build cache, Cargo's registry, and pip's, uv's, bun's and yarn's caches
+/** **One tool home, Briefy's, for every jailed command** (Homebrew builds this way). Go's modules and build cache, Cargo's registry, and pip's, uv's, bun's and yarn's caches
  *  are written there and kept warm between tasks: their defaults under the person's home are outside the jail's writable
  *  places (go-http, 2026-12-05: `go test` failed at setup), and a program put in `~/.bun/bin` would run outside the jail
  *  later. The real home stays read-only, so settings kept there for these tools (a company Go proxy) are not read. */

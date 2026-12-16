@@ -20,7 +20,6 @@ import { prTask } from './pr-open.js';
 import type { Gh } from './gh.js';
 import { OWN_MARK, readFailure, readFailures, type PrCheck, type PrSaid } from './pr-read.js';
 import { sweptOnto } from './landed.js';
-import { keepFilmer } from './pr-video.js';
 import type { PrRow, Store, TaskRow } from '../memory/store.js';
 import { seedStore } from '../memory/fixture.js';
 import { shownPrs } from '../memory/store-prs.js';
@@ -43,7 +42,6 @@ import { approvedGoalDone, recordExistingGoalParts } from './accepted-goal-fixtu
 import { fakeDone, fakeGoalDone } from './completion-fixture.js';
 
 const LANDED_MS = 10_000;
-const POLL_MS = 20;
 /** Past the wait between two reads of a stopped PR. */
 const LATER_MS = 900_000;
 
@@ -2156,23 +2154,6 @@ describe('the PR watch, on full-auto', () => {
       expect(s.store.byKind('feedback', s.repo)).toMatchObject({ value: [expect.objectContaining({ text: 'name every CLI flag in kebab-case', provenance: 'user', source: 'github:pr-12' })] });
       expect(candidateOf(s, 'name every CLI flag in kebab-case')).toBeUndefined();
     } finally { ask.mockRestore(); closeStand(s); }
-  });
-
-  it('a fix the app runs is filmed, the PR as it was against the fix, and posted under Briefy’s mark', async () => {
-    const s = await stand();
-    const took: string[][] = [];
-    keepFilmer(s.repo, { why: () => Promise.resolve(''), take: (w) => { took.push([w.base, w.branch]); return Promise.resolve(ok({ attach: ['--attach', '/tmp/b.mp4', '--attach', '/tmp/a.mp4'], section: 'the players', line: 'before/after video · $0.00', drop: () => Promise.resolve() })); } });
-    const was = kept(s)?.pushed ?? '';
-    s.h.said = [{ key: 'comment:56', body: 'the button is the wrong colour', author: 'ana', bot: false, trusted: true, thread: '', path: '' }];
-    await s.watch.tick();
-    await fixLands(s, s.started[0] ?? '', []);
-    for (const end = Date.now() + LANDED_MS; Date.now() < end && !s.said.some((l) => l.includes('posted')); ) await new Promise((resolve) => setTimeout(resolve, POLL_MS));
-    const post = s.h.calls.find((c) => c[1] === 'comment' && c.includes('--attach')) ?? [];
-    expect(took).toEqual([[was, kept(s)?.pushed ?? '']]);
-    expect(post).toEqual(expect.arrayContaining(['--attach', '/tmp/b.mp4', '/tmp/a.mp4']));
-    expect(post[post.indexOf('--body') + 1]).toContain(OWN_MARK);
-    expect(s.said.at(-1)).toContain('before/after video · $0.00 posted');
-    void s.watch.stop();
   });
 
   it('a protected branch stops at "waiting on approval", once', async () => {

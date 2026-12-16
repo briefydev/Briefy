@@ -9,7 +9,7 @@ import { workerDrive } from '../drive/worker.js';
 import { NO_CLOCK } from '../drive/clock.js';
 import type { BrowserAccess } from './browser-tool.js';
 import type { GoalSeed } from './browsers.js';
-import { createFlows } from '../drive/flows.js';
+import { createFlows } from '../drive/fixture.js';
 
 /** A completed fixture goal preserves either the worker's answer or its refusal. */
 export const goalResultFixture = (seen: Result<string, string>): Awaited<ReturnType<Goals['do']>> =>

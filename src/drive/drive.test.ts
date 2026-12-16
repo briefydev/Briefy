@@ -9,8 +9,8 @@ import type { Answer, Asked, Fact, Ref, Step } from '../browser/protocol.js';
 import { BROWSER_WORDS } from '../browser/words.js';
 import { worldChangeReach } from '../workers/describe.js';
 import { driveGoal, type Ask, type DriveDeps, type Outcome, type Replayed } from './drive.js';
-import { createFlows, type Flows, type Kept } from './flows.js';
-import { cancelBrowserWait, finishCancelledTurn, scriptedBrowser, withGoalClock } from './fixture.js';
+import type { Flows, Kept } from './flows.js';
+import { createFlows, cancelBrowserWait, finishCancelledTurn, scriptedBrowser, withGoalClock } from './fixture.js';
 import { driveInSession, workerDrive, type WorkerDrive } from './worker.js';
 import { goalToolReply } from '../workers/browser-tool.js';
 import { mkdtemp, writeFile } from 'node:fs/promises';
@@ -128,7 +128,7 @@ const rig = (o: RigOptions): Rig => {
     },
   };
   const deps: DriveDeps = {
-    open: (url) => openTab(link, url, { secrets: o.secrets ?? null }),
+    open: (url) => openTab(link, url, { secrets: o.secrets ?? null, log: (line) => { logged.push(line); } }),
     words: BROWSER_WORDS,
     flows: o.flows ?? createFlows(),
     replay: o.replay ?? null,
@@ -1332,17 +1332,6 @@ describe('driveGoal', () => {
     expect(r.judged).toEqual([]);
   }));
 
-  it('a preflight refusal cannot replan a goal held to its kept flow', async () => {
-    const flows = createFlows();
-    await outcomeOf(rig({ page: page(), plans: [CLICK_WAIT], flows }));
-    const r = rig({ page: page(), plans: [CLICK_WAIT], flows, run: () => ({ of: 'run', done: 0, error: 'step 1 click: the original target changed', facts: [], needsObservation: true }) });
-    const done = await outcomeOf({ ...r, deps: { ...r.deps, keptOnly: true } });
-    expect(done.done).toBe(false);
-    expect(done.why).toContain('the original target changed');
-    expect(r.runs).toHaveLength(1);
-    expect([...r.prompts, ...r.judged, ...r.cards]).toEqual([]);
-  });
-
   it('a profile that asks is asked once, at the first change of strategy; the step budget ends a goal that keeps going', async () => {
     const p = page();
     const manual = rig({ page: p, plans: [CLICK_WAIT], profile: () => 'manual', run: (steps) => (steps[0]?.step === 'click' && steps[0].name === undefined ? STALE : allDone(steps)) });
@@ -1556,29 +1545,7 @@ describe('driveGoal', () => {
     expect(flows.get({ hands: 'browser', origin: 'https://app.example', goal: 'add milk to the list' })).toBeNull();
   });
 
-  it('a goal held to its kept steps runs them and nothing else — no planner, no ladder, no validator — and the step the screen cannot take is its end (a film\'s base side, 2026-10-05)', async () => {
-    const flows = createFlows();
-    const plan = { steps: [{ step: 'type', ref: 'e1', text: 'milk' }, { step: 'click', ref: 'e2' }, { step: 'wait', signal: 'idle' }, { step: 'expect', fact: 'text', value: 'milk' }] };
-    await outcomeOf(rig({ page: page(), plans: [plan], flows }));
-    const held = (r: Rig): Rig => ({ ...r, deps: { ...r.deps, keptOnly: true } });
-    const through = held(rig({ page: page(), plans: [plan], flows }));
-    expect((await outcomeOf(through)).done).toBe(true);
-    expect([...through.prompts, ...through.judged]).toEqual([]);
-    const base = held(rig({ page: page(), plans: [plan], flows, run: (steps) => (steps[0]?.step === 'type' ? { of: 'run', done: 0, error: 'step 1 type: no element called "New item"', facts: [] } : allDone(steps)) }));
-    const followed = await outcomeOf(base);
-    expect(followed.done).toBe(false);
-    expect(followed.why).toMatch(/^type "New item" "milk": no element called "New item" — tried nothing else in \d+ s$/u);
-    expect([...base.prompts, ...base.judged]).toEqual([]);
-    // A goal nothing was kept for: its page opened, nothing run, nothing asked of a model.
-    const none = held(rig({ page: page(), plans: [plan], flows: createFlows() }));
-    const opened = await outcomeOf(none);
-    expect(opened.done).toBe(true);
-    expect(none.runs).toEqual([]);
-    expect([...none.prompts, ...none.judged]).toEqual([]);
-    expect(none.asked.some((c) => c.type === 'navigate')).toBe(true);
-  });
-
-  it('tells `stepping` each batch of the plan\'s steps as it starts — the plan\'s words, a kept secret by its key — for a film\'s captions (2026-10-06)', async () => {
+  it('tells `stepping` each batch of the plan\'s steps as it starts — the plan\'s words, a kept secret by its key — for a chat\'s row (2026-10-06)', async () => {
     const told: string[][] = [];
     const plan = { steps: [{ step: 'type', ref: 'e1', secret: 'password' }, { step: 'click', ref: 'e2' }, { step: 'wait', signal: 'idle' }, { step: 'expect', fact: 'text', value: 'milk' }] };
     const r = rig({ page: page(), plans: [plan] });
@@ -1656,8 +1623,11 @@ describe('driveGoal', () => {
   it('a kept login goes on the wire with the origin it was kept for: the runner types it there and nowhere else (T43)', async () => {
     const plans = [{ steps: [{ step: 'type', ref: 'e1', secret: 'password' }, { step: 'click', ref: 'e2' }, { step: 'wait', signal: 'idle' }] }];
     const r = rig({ page: page(), plans, secrets: (origin) => (origin === 'https://app.example' ? { username: 'ada', password: 'hunter2' } : null) });
-    expect((await outcomeOf(r)).done).toBe(true);
+    const outcome = await outcomeOf(r), flows = r.deps.flows.onSite('browser', 'https://app.example');
+    expect([outcome.done, flows.length]).toEqual([true, 1]);
     expect(r.runs[0]?.[0]).toEqual({ step: 'type', ref: 'e1', text: 'hunter2', origin: 'https://app.example' });
+    expect(JSON.stringify([outcome, flows, r.prompts, r.judged, r.cards, r.logged])).not.toContain('hunter2');
+    expect(r.logged.join('\n')).toContain('browser: filled a secret');
   });
 
   it('runs the browser\'s own hands between the runner\'s batches: a file into the picker, said to the validator (2026-09-24)', async () => {

@@ -1,15 +1,13 @@
 // **The PR body is the proof** (row 1, step 3; Symphony's "proof of work", learnt, not copied). A reader of the
 // PR should not have to trust that Briefy checked anything: the body says what changed, what ran on this machine
-// and whether it passed, and what the review found and what the fix did with it; which models wrote it and what it
-// cost is one small line at the foot. Every line comes off a row or an event Briefy already wrote.
+// and whether it passed, and what the review found and what the fix did with it. Every line comes off a row or an event Briefy already wrote.
 //
 // **As a senior engineer writes one** (the owner, 2026-09-26: the body "is looking like giant"): the summary, the
-// changes that matter, how it was tested, the video. The brief a worker was handed — its Accept, Omission and
+// changes that matter, how it was tested. The brief a worker was handed — its Accept, Omission and
 // Evidence lines — is Briefy's contract with the worker, not the reviewer's reading, and `/report` keeps the rest.
 import type { Store, TaskRow } from '../memory/store.js';
 import { taskRows } from '../memory/store.js';
 import { NOT_TAKEN } from '../memory/goal-completion.js';
-import { identityOf } from '../workers/adapter.js';
 import { parseWorkerOutput } from '../workers/report.js';
 import type { Finding } from '../core/hunks.js';
 import { findingsOf, foundLines } from './findings.js';
@@ -17,18 +15,14 @@ import { fixesOf } from './review.js';
 import { ISSUE_REF } from './issues.js';
 import { LINEAR_REF } from './linear.js';
 import { namesWork } from '../ui/links.js';
-import { spentOnTask } from './spend.js';
 import { REVIEW_UNREAD } from './reviewed.js';
 import { ASSERTIONS, SUITE_HELD } from './hollow.js';
 import { CONSTRAINTS } from './constraints-kept.js';
 import { titledText, wholeTitleOf } from '../ui/work-title.js';
 
-const USD_DECIMALS = 2;
 const EVENTS = 400;
 /** The changes a body lists; the rest are a count. */
 const CHANGES_SHOWN = 5;
-/** Enough of the log's fingerprint to match it by eye against `/report`. */
-const HASH_SHOWN = 12;
 /** GitHub refuses a body past 65,536 characters; the tail is what gets cut. */
 const BODY_MAX = 60_000;
 /** Splitting on a captured Markdown span alternates prose and a protected span. */
@@ -46,13 +40,6 @@ const checksRan = (store: Store, id: string): string => {
   const ran = last?.type === 'task.verified' ? last.checks.filter((c) => !OWN_CHECKS.has(c.name)) : [];
   if (ran.length === 0) return 'none declared — this repo names no checks';
   return ran.map((c) => `${c.name} ${c.ok ? '✓' : '✗'}`).join(' · ');
-};
-
-/** The worker's log as it was sealed (2026-09-25): the start of the SHA-256 of what its tape holds — the fingerprint
- *  Briefy checks the tape against on every read. Nothing until the task's stream is sealed. */
-const sealed = (store: Store, id: string): readonly string[] => {
-  const tape = store.tapeOf(id);
-  return tape.ok && tape.value !== null ? [`log \`${tape.value.hash.slice(0, HASH_SHOWN)}\``] : [];
 };
 
 /** A change's note to its first clause, and never past a line's worth — cut on a word. */
@@ -107,21 +94,10 @@ const reviewNotes = (store: Store, row: TaskRow): readonly string[] => {
   return found.length === 0 ? [] : ['', '<details><summary>Review notes</summary>', '', ...foundLines(found).map((l) => `- ${l}`), '', '</details>'];
 };
 
-/** Which models wrote it: the task's own, and each fix's. */
-const models = (store: Store, row: TaskRow): string => {
-  const rows = [row, ...fixesOf(store, row.id)];
-  const named = [...new Set(rows.flatMap((r) => (r.adapter === null ? [] : [identityOf(r.adapter, r.model)])))];
-  return named.length === 0 ? 'not recorded' : named.join(', ');
-};
-
-/** The before/after's own lines in a body (step 10), fenced so a later body can carry them: once GitHub has the
- *  files, the lines hold its players, and a body written again without them would drop the video. */
+/** The before/after video block an earlier Briefy fenced into a PR's body: GitHub holds its players there, and a body
+ *  written again without them would take them off the person's PR. Nothing writes one now. */
 const VIDEO_OPEN = '<!-- briefy:video -->';
 const VIDEO_CLOSE = '<!-- /briefy:video -->';
-export const videoBlock = (lines: readonly string[]): string => [VIDEO_OPEN, ...lines, VIDEO_CLOSE].join('\n\n');
-/** Why the PR has no video, in the PR itself: the reviewer reads the PR, not Briefy's notice. */
-export const noVideo = (why: string): string => videoBlock([`_No before/after video: ${why}._`]);
-/** The before/after a body already carries, or ''. */
 export const videoIn = (body: string): string => {
   const from = body.indexOf(VIDEO_OPEN);
   const to = from < 0 ? -1 : body.indexOf(VIDEO_CLOSE, from);
@@ -260,8 +236,9 @@ const section = (title: string, lines: readonly string[]): readonly string[] => 
 /** How it was tested: what ran on this machine, and what the review found. */
 const testing = (store: Store, row: TaskRow): readonly string[] => [`- checks: ${checksRan(store, row.id)}`, ...reviewed(store, row).map((l) => (l.startsWith('  ') ? l : `- ${l}`))];
 
-/** Who wrote it, what it cost, and the log it came from — small, at the foot. */
-const footer = (store: Store, row: TaskRow): string => `<sub>${['Opened by Briefy', models(store, row), `$${spentOnTask(store, row.id).costUsd.toFixed(USD_DECIMALS)}`, ...sealed(store, row.id)].join(' · ')}</sub>`;
+/** The one line at the foot. What it cost, which models wrote it and the log's fingerprint are the person's own record
+ *  (`/report`), never the repo's (the owner, 2026-12-13: "ugly footer" on a public pull request). */
+const FOOTER = '<sub>Opened by Briefy</sub>';
 
 /** The issue the work closes, as its tracker reads it: a task filed from a GitHub issue says `Closes #7` (`issues.ts`)
  *  and GitHub closes it at the merge; one filed from Linear says `Fixes ENG-12` (`linear.ts`), which Linear's GitHub
@@ -272,7 +249,7 @@ const closing = (brief: string): readonly string[] => {
   return [...(issue === undefined ? [] : [`Closes #${issue}`, '']), ...(linear === undefined ? [] : [`Fixes ${linear}`, ''])];
 };
 
-/** The whole body: the summary, the changes, the testing, the video, and one line at the foot. */
+/** The whole body: the summary, the changes, the testing, a video it already carried, and one line at the foot. */
 export const proofBody = (store: Store, work: BodyInput): string => {
   const row = taskRows(store).find((r) => r.id === work.id);
   const body = [
@@ -280,7 +257,7 @@ export const proofBody = (store: Store, work: BodyInput): string => {
     plainSummary(work.summary) || wholeTitleOf(work.id, store) || 'Planned work',
     ...(row === undefined ? [] : [...section('Changes', changesOf(row)), ...section('Testing', testing(store, row)), ...reviewNotes(store, row)]),
     ...((work.video ?? '') === '' ? [] : ['', work.video ?? '']),
-    ...(row === undefined ? ['', '<sub>Opened by Briefy</sub>'] : ['', footer(store, row)]),
+    '', FOOTER,
   ].join('\n');
   // GitHub owns bare #numbers here, and links them to its own issues: an explicit `task #N` or `gN` that Briefy holds a
   // title for is said by that title, so GitHub links nothing wrong. Every other word stays as written — "goal" is never

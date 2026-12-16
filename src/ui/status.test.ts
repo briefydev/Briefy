@@ -9,7 +9,6 @@ import type { LiveInput } from './screens/live.js';
 import { actionBar } from './screens/cockpit-bar.js';
 import { dockFieldOf } from './screens/cockpit-live.js';
 import { keyContext } from '../evals/kit.js';
-import { ASK_AGAIN, CORRECTION_HELD } from '../core/words.js';
 
 /** A running worker's subject past its head: its span, what it burns, and the span as its running clock. */
 const RUNNING = { branch: '', duration: '2m10s', next: '5.4k tokens', clock: { ink: 't3', text: '2m10s' } };
@@ -143,9 +142,6 @@ describe('the selected worker’s state, and the fact after it', () => {
     const s = statusOf(inputOf({ live: liveOf(paused) }));
     expect(s.subject).toEqual({ head: '#61 paused', branch: '', duration: '', next: '/resume 61' });
     expect(statusSaid(s)).toContain('#61 paused /resume 61');
-    // …and never a bare `/resume 61` over a pause no resume carries on (the fourth walk, 2026-11-29).
-    const held = treeOf({ state: 'done' }, { state: 'paused', summary: `paused ${CORRECTION_HELD}; ${ASK_AGAIN}` });
-    expect(statusOf(inputOf({ live: liveOf(held) })).subject.next).toBe(ASK_AGAIN);
   });
 
   // P14 on a two-core box: the bar said `#61 queued` and nothing else, so a machine holding one worker looked like

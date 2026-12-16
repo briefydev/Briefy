@@ -3,6 +3,7 @@
 // under it — queued no longer.
 import { describe, expect, it } from 'vitest';
 import { asStamped, type Stamped } from '../core/events.js';
+import { err } from '../core/result.js';
 import { askedFor, emitted, mount, settle, typeLine } from './drive-fixture.js';
 
 const REPO = '/r/triage';
@@ -32,28 +33,39 @@ describe('a line for the answer in flight', () => {
     expect(frame.indexOf('Nothing is failing.')).toBeGreaterThan(said);
   });
 
-  // The follow-ups box's own keys on an empty line (the design, 2026-10-22): Esc drops the last line and the turn runs on;
-  // Enter stops the answer, and what waits goes next.
-  it('drops the last waiting line on Esc, and on Enter stops the answer so the waiting lines go now', async () => {
+  // The follow-ups box's own keys on an empty line (the design, 2026-10-22): ↑ takes the last line back and the turn runs
+  // on; Enter stops nothing: the answer has the lines, or they go next (2026-12-13: a second message stopped the work).
+  it('takes the last waiting line back on ↑, and Esc stops the answer', async () => {
     const m = answering();
     typeLine(m, '/status');
     typeLine(m, '/models');
     expect(m.frame().join('\n')).toContain('○ /models');
-    m.term.feed(String.fromCharCode(ESC));
+    m.term.feed(`${String.fromCharCode(ESC)}[A`);
     await settle();
     const frame = m.frame().join('\n');
     expect(frame).not.toContain('○ /models');
     expect(frame).toContain('○ /status');
     expect(askedFor(m, 'turn.cancel')).toEqual([]);
-    m.term.feed('\r');
-    m.app.flush();
+    // Taken back from the answer too, which may hold it for its next step.
+    expect(askedFor(m, 'turn.unsteer')).toEqual([{ input: '/models' }]);
+    m.term.feed(String.fromCharCode(ESC));
+    await settle();
     expect(askedFor(m, 'turn.cancel')).toHaveLength(1);
+    expect(m.frame().join('\n')).toContain('○ /status');
   });
 
   it('keeps a command typed while it answers in the queue alone', () => {
     const m = answering();
     typeLine(m, '/status');
     expect(askedFor(m, 'turn.steer')).toEqual([]);
+  });
+
+  it('waits in the queue alone while the daemon is gone', () => {
+    const m = mount({ answer: () => null, again: () => Promise.resolve(err('ECONNREFUSED')) });
+    m.fake.die();
+    typeLine(m, 'only the failing ones');
+    expect([askedFor(m, 'turn.steer'), m.frame().join('\n').includes('○ only the failing ones')]).toEqual([[], true]);
+    m.app.quit();
   });
 });
 

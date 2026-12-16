@@ -35,8 +35,12 @@ const expectUnchanged = (h: ReturnType<typeof onGoal>): void => {
 };
 
 describe('afterConflict', () => {
-  it('with nobody to ask the task stops on the conflict, and /failures reads it as one', async () => {
-    const next = await afterConflict({ ...bootHarness(), nobodyAsked: () => true }, TASK, NAMED, fresh());
+  it('with nobody to ask the worker is sent on once to choose and say so; the conflict again stops it, and /failures reads it as one', async () => {
+    // A red check sent it back before: the conflict is still heard once.
+    const o = { ...bootHarness(), nobodyAsked: () => true }, l: Refusals = { ...fresh(), retries: 1, sent: 'the test is red' };
+    const first = await afterConflict(o, TASK, NAMED, l);
+    expect('retry' in first && first.retry).toContain(`You reported a conflict: ${SAID}\nNobody is here to settle it.`);
+    const next = await afterConflict(o, TASK, NAMED, l);
     expect(ending(next)).toBe(`conflict: ${SAID}`);
     expect(causeOf(ending(next))).toBe('conflict');
   });
@@ -100,14 +104,14 @@ describe('afterConflict', () => {
     expect(l.retries).toBe(0);
     expectUnchanged(h);
   });
-  it.each(['nobody', 'exhausted'])('stops before asking and retains nothing when %s', async (why) => {
-    const h = onGoal('go on');
-    const retries = why === 'exhausted' ? KILL.verifyRetries : 0;
-    const l: Refusals = { retries, refused: '' };
-    expect(ending(await afterConflict({ ...h, nobodyAsked: () => why === 'nobody' }, h.task, NAMED, l))).toBe(`conflict: ${SAID}`);
-    expect(l.retries).toBe(retries);
+  it('asks nobody and retains nothing when nobody is there, and asks the owner however often it went back before', async () => {
+    const h = onGoal('go on'), spent = (): Refusals => ({ retries: KILL.verifyRetries, refused: '' });
+    expect(ending(await afterConflict({ ...h, nobodyAsked: () => true }, h.task, NAMED, spent()))).toBe(`conflict: ${SAID}`);
     expect(asked(h)).toEqual([]);
     expectUnchanged(h);
+    const l = spent();
+    expect('retry' in (await afterConflict(h, h.task, NAMED, l))).toBe(true);
+    expect([l.retries, asked(h).length]).toEqual([1, 1]);
   });
   it.each(['standalone', 'missing task', 'missing goal', 'another repo'])('retries without retaining a goal settlement for %s', async (kind) => {
     const h = onGoal('the spec holds');

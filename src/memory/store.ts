@@ -29,7 +29,7 @@ export type { RepoMark } from './store-marks.js';
 export type { PrRow } from './store-prs.js';
 export type { SpendIdentity, SpendReservation, UsageRow } from './store-usage.js';
 import { WORKER_USAGE_V64, WORKER_USAGE_V63, SPEND_RESERVATIONS_V60, SPEND_RESERVATIONS_V66, REQUEST_USAGE_V65, usageStore, usageSnapshots, type SpendReservationStore, type UsageAccess } from './store-usage.js';
-import { INVOCATIONS_V61, INVOCATIONS_V68, INVOCATIONS_V69, invocationStore, type InvocationStore } from './invocation-usage.js'; import { REQUEST_ALLOWANCE_V67, requestAllowanceStore, type RequestAllowanceStore } from './request-allowance.js';
+import { INVOCATIONS_V61, INVOCATIONS_V68, INVOCATIONS_V69, invocationStore, type InvocationStore } from './invocation-usage.js'; import { REQUEST_ALLOWANCE_V67 } from './request-allowance.js';
 import { GOALS_BY_REQUEST, workRequestStore, type WorkRequestStore } from './work-request.js';
 import { TASK_RETRIES_V62, taskRetryStore, type TaskRetryStore } from './task-retries.js';
 import { NATIVE_USAGE_V59, type NativeUsageStore } from './native-usage.js';
@@ -50,7 +50,7 @@ export type Store = ReturnType<typeof taskTransactions> & UsageAccess & TaskRetr
   RequestStore &
   CommandStore &
   LaterStore & RowEventStore &
-  EventLog & NativeUsageStore & SpendReservationStore & InvocationStore & WorkRequestStore & RequestAllowanceStore & {
+  EventLog & NativeUsageStore & SpendReservationStore & InvocationStore & WorkRequestStore & {
     appendEvent(event: Stamped): Result<void, Error>;
     /** The newest `limit` events of the given types, oldest first — what a client replays on connect. `repo`
      *  keeps another repo's conversation out of this one's transcript (A8). `from` asks by meaning rather than by
@@ -336,7 +336,7 @@ export const openStore = (path: string, onLost: (line: string) => void = () => u
       ...sessionStore(db),
       ...lookStore(db),
       ...prs, ...forgetStore(db, removeTask),
-      ...receipts, ...requests, ...invocations, ...workRequests, ...requestAllowanceStore(db),
+      ...receipts, ...requests, ...invocations, ...workRequests,
       // The login key lives beside the store's file (T43); a store with no file keeps one for its own life.
       ...secretStore(db, path === MEMORY ? null : join(dirname(path), SECRETS_KEY)),
       // A fact's ratchet is part of the fact (A5). Nothing removed it when the fact went, and SQLite reused a

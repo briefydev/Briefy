@@ -327,6 +327,13 @@ it('lists a model server\'s row for the chat, plainly, and not for a role that s
   expect(opts(picker(0, fronts)).filter((row) => row.includes('some-model') && !row.includes('chat only'))).toHaveLength(1);
 });
 
+// Live drive, 2026-12-15: `10` on a list that numbered its tenth row took row 1 — a chat on a key moved to the plan.
+it('numbers the nine rows a key takes, and draws the rest without a number', () => {
+  const fronts = list({ fronts: Array.from({ length: 11 }, (_, i) => ({ id: `acme:m${String(i + 1)}`, model: `m${String(i + 1)}`, short: `m${String(i + 1)}`, mark: '', quota: 'api' as const, priced: true, selected: i === 0 })) });
+  const rows = picker(0, fronts).lines.filter((l) => /\bm\d/u.test(l)).map((l) => l.replace('❯', ' ').trim().split(/\s+/u).slice(0, 2).join(' '));
+  expect(rows.slice(8)).toEqual(['9. m9', 'm10', 'm11']);
+});
+
 // The owner, 2026-11-23: "most classic minimal instead of showing a lot of text", and that one CLI's models were not rows.
 it('heads each installed CLI’s models with its name, and no row repeats what its heading says', () => {
   const login = { signedIn: true, billing: 'plan' as const, plan: 'max' };

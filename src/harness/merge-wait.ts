@@ -77,10 +77,12 @@ export const mergeWait = (store: Pick<Store, 'tasks' | 'task'>, row: MergeRow, b
   if (row.state !== 'done' && carried.some((r) => !DONE_STATES.has(r.state) && !outOfCrew(r))) return unfinishedWhy(store, row);
   return blockerOf(store, { id: row.id, label: row.kind === 'goal' ? `goal ${row.id}` : `task #${row.id}` }, { reviewing: by.reviewing, carried, owner: by.auto !== true });
 };
-/** What the owner's /merge says of a review still running on the work it lands: its findings come after the merge. */
-export const reviewingNote = (store: Pick<Store, 'tasks' | 'task'>, id: string, reviewing?: (taskId: string) => boolean): string => {
+/** What the owner's /merge says of what was still open on the work it lands — a review running, a fix on its way, a
+ *  request changed after its checks: the merge is the owner's word, and goes on (2026-12-15). */
+export const reviewingNote = (store: Pick<Store, 'tasks' | 'task' | 'events' | 'findReceipt'>, id: string, reviewing?: (taskId: string) => boolean): string => {
   const all = taskRows(store), out = [id, ...carriedBy(store, id).map((c) => c.id)].filter((t) => reviewing?.(t) === true || runningReview(all, t) !== undefined);
-  return out.length === 0 ? '' : `taken while the review of ${out.map((t) => `#${t}`).join(', ')} still ran — what it finds comes after`;
+  const fixes = fixWaits(store, { id, label: `#${id}` }, carriedBy(store, id)), row = taskIn(store, id), since = row === undefined ? null : steeredSince(store, { ...row, kind: 'task' });
+  return [...(out.length === 0 ? [] : [`taken while the review of ${out.map((t) => `#${t}`).join(', ')} still ran — what it finds comes after`]), ...fixes.map((f) => `taken on your word: ${f}`), ...(since === null ? [] : [`taken on your word: #${id} was asked for more after its checks ran, and they have not run on that`])].join(' · ');
 };
 
 /** A task steered after it finished was verified against an earlier request: its merge waits for a resume, which runs
@@ -93,7 +95,7 @@ const steeredSince = (store: Pick<Store, 'task' | 'events' | 'findReceipt'>, row
   return read.value?.current === false ? `task #${row.id} did not merge: its request changed after its completion evidence was recorded; nothing landed — /resume ${row.id} has it verified again, then /merge ${row.id}` : null;
 };
 /** Everything on the board that refuses this merge before git is touched. */
-export const mergeHeld = (store: Pick<Store, 'tasks' | 'task' | 'events' | 'findReceipt'>, row: MergeRow, by: Parameters<typeof mergeWait>[2]): string | null => mergeWait(store, row, by) ?? steeredSince(store, row);
+export const mergeHeld = (store: Pick<Store, 'tasks' | 'task' | 'events' | 'findReceipt'>, row: MergeRow, by: Parameters<typeof mergeWait>[2]): string | null => mergeWait(store, row, by) ?? (by.auto === true ? steeredSince(store, row) : null);
 
 /** The rows one row's branch carries besides its own work: the task a review's fix answers to (`review.ts fixesWhat` —
  *  a fix is cut from that task's branch, a still-stands fix from the fix before it), the work a conflict's fix brings in
@@ -159,13 +161,11 @@ const blockerOf = (store: Pick<Store, 'tasks' | 'task'>, row: { readonly id: str
   if (active(row.id)) return `${row.label} is still being reviewed — /merge ${row.id} once its verdict is in (seconds); a must-fix then asks you first`;
   const out = carried.find((c) => active(c.id));
   if (out !== undefined) return `${row.label} carries task #${out.id}, which is still being reviewed — /merge ${row.id} once its verdict is in (seconds); a must-fix then asks you first`;
-  const own = all.filter((r) => r.id === row.id);
-  for (const of of [...own, ...carried]) {
-    const said = fixesSay(row, of, fixesOf(store, of.id), fixedWhat(store, of));
-    if (said !== null) return said;
-  }
-  return null;
+  return owner ? null : fixWaits(store, row, carried)[0] ?? null;
 };
+/** The fixes of its must-fix still on their way, on the row or on a task it carries. */
+const fixWaits = (store: Pick<Store, 'tasks' | 'task'>, row: { readonly id: string; readonly label: string }, carried: readonly TaskRow[]): readonly string[] =>
+  [...taskRows(store).filter((r) => r.id === row.id), ...carried].flatMap((of) => fixesSay(row, of, fixesOf(store, of.id), fixedWhat(store, of)) ?? []);
 
 /** Whether a finished fix's branch is in the history of the branch being merged. */
 type Lands = (branch: string) => Promise<boolean>;

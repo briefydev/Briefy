@@ -21,8 +21,8 @@ Briefy is a terminal cockpit for the coding agents you already use. You type one
 it: *"Small things I do right here in your folder (^Z undoes them). Bigger work goes to a worker on its own branch, gets
 checked and reviewed, then merged."* Bigger work, Briefy plans into tasks, runs each task on an agent in its own git
 worktree with its commands inside your OS's sandbox, runs your repository's own checks on the result, has another model
-review the diff, and merges the branch or hands it to you. A command runs outside the sandbox only when you allow it,
-or, for a task on full-auto, when Briefy's judge does.
+review the diff, and merges the branch or hands it to you. A task's command runs outside the sandbox only when you
+allow it, or, on full-auto, when Briefy's judge does.
 
 You can also open any of 16 agent CLIs in a tab, drive it yourself, and have Briefy check what it did.
 
@@ -158,8 +158,9 @@ local model on Ollama, or any OpenAI-compatible server (`/model add <name> <url>
 - **One machine.** One daemon and one SQLite file per machine. There is no shared team memory.
 - **One worker CLI's own process runs outside the sandbox.** It must read your login. Every command it starts is in
   the sandbox, and a hook holds its file tools to the same lines.
-- **A command you allow runs outside the sandbox.** In the chat, a command the sandbox turned away runs as you on your
-  yes, with your full reach; so does a task's `briefy outside` run. [The guide](docs/guide.md#safety) says which.
+- **The chat's own commands run outside the sandbox.** They run as you, with your full reach, as in a terminal agent;
+  a card comes first for one that publishes, spends, reads a secret or deletes past the project. A task's
+  `briefy outside` run is outside it too. [The guide](docs/guide.md#safety) says which.
 - **Spend ceilings are advisory.** No agent route enforces a maximum per action, so a running turn can pass a ceiling.
 - **Exported keys.** A program can read keys `export`ed in the shell that started it. No sandbox stops that.
 - **Aider and Amp have no hooks Briefy can use.** The sandbox is their only wall.

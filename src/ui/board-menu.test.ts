@@ -161,29 +161,6 @@ describe('each board row offers what a developer does with it next', () => {
     expect(labels('pr')).toEqual(['open in browser', 'copy link', 'copy branch name']);
   });
 
-  // The fourth walk, 2026-11-29: `try again` under a task its checks ended ran a bare `/resume` the door refused.
-  it('offers no bare resume under a row the door refuses one: your words go on the line, or none is offered', () => {
-    const held = (of: BoardKind, hold: 'word' | 'none'): RowMenuOn => ({ kind: 'board', key: '141', of, hold });
-    expect([rowMenuLabels(held('failed', 'word'), { room: false }), rowMenuLabels(held('resume', 'none'), { room: false })]).toEqual([
-      ['resume with your words', 'why it failed', 'open in editor', 'remove from the crew'], ['diff', 'stop'],
-    ]);
-    expect(rowMenuLabels(held('failed', 'none'), { room: false })).toEqual(['why it failed', 'open in editor', 'remove from the crew']);
-    expect(rowMenuAct(held('resume', 'word'), 0, FROM)).toEqual({ kind: 'line', text: '/resume 141 ', finish: true, shown: '/resume 141 ' });
-  });
-
-  it('opens a held row’s menu with what its words say a resume needs', () => {
-    const { s, painter } = pointerStand({ size: { cols: 160, rows: 44 } });
-    try {
-      s.set({ tree: restoreTree([{ ...boardRow(0, 'done'), state: 'failed', summary: 'verifier: test failed' }]) });
-      s.patch({ boardAt: '1', diffPin: 'on', cockpit: focusPane(selectBoardTab(s.state().ui.cockpit, 'board'), BOARD_PANE) });
-      painter.paintNow();
-      const menu = litMenu(s)?.rowMenu;
-      expect(menu?.kind === 'board' ? [menu.key, menu.of, menu.hold] : menu).toEqual(['1', 'failed', 'word']);
-    } finally {
-      painter.stop();
-    }
-  });
-
   it('says what a pause and a stop do to a room, and on full-auto a merge overrules the hold', () => {
     expect(labels('working', { room: true })).toEqual(['open it', 'diff', 'tell', 'land it on another branch', 'close', 'stop for good']);
     expect(labels('merge', { auto: true })[0]).toBe('merge anyway');

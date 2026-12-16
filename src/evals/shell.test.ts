@@ -98,7 +98,7 @@ ${footer}`, root);
     } finally { await cleanup(root); }
   });
 
-  onHost('uses declared and default budgets, keeps the scale duration, and refuses invalid input before starting', async () => {
+  onHost('uses declared and default budgets, and refuses invalid input before starting', async () => {
     const root = await fixture();
     await fake(root, 'eOwn', 'echo PASS\n', '17\n');
     await fake(root, 'eBad', 'echo started > "$EVALS_MARKS/started"\n', '0');
@@ -106,12 +106,11 @@ ${footer}`, root);
 BRIEFY_EVAL_SET=ci eval_budget eDefault
 BRIEFY_EVAL_SET=vendor eval_budget eDefault
 BRIEFY_EVAL_SET=vendor eval_budget eOwn
-BRIEFY_E171_MINUTES=2 eval_budget e171
 run_one eBad
 test ! -e "$EVALS_MARKS/started" && test -e "$EVALS_MARKS/eBad"
 cat "$EVALS_LOGS/eBad.log"`, root);
     expect(result.code).toBe(0);
-    expect(result.out).toMatch(/^17\n300\n10800\n17\n11850\n/u);
+    expect(result.out).toMatch(/^17\n300\n10800\n17\n/u);
     expect(result.out).toContain('invalid time budget');
     expect(result.out).toContain('eBad');
     expect(await readdir(join(root, 'marks'))).toEqual(['eBad']);

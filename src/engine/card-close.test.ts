@@ -7,7 +7,7 @@
 // the test a commit runs are then the same claim, and neither can quietly weaken while the other stays green
 // (R7 — one owner, two drivers). What is left here is the one thing an eval cannot say: which accept line broke.
 import { describe, expect, it } from 'vitest';
-import { READINGS } from '../evals/e144/drive.js';
+import { READINGS } from '../evals/shared/card-close.js';
 
 /** The accept lines that did not hold, by name — an empty list is the pass, and a failure names itself. */
 const broke = (checks: readonly (readonly [string, boolean])[]): readonly string[] => checks.flatMap(([label, held]) => (held ? [] : [label]));

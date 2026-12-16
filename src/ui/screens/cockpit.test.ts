@@ -17,7 +17,7 @@ import { layout, DEFAULT_WIDTH, MIN_WIDTH } from './layout.js';
 import { screenIds, screenOf } from './index.js';
 import { frameInput, rowTexts } from '../../evals/frame-fixture.js';
 import { boardRow } from '../../evals/board-fixture.js';
-import { gridOfScreen } from '../../evals/e44/capture.js';
+import { gridOfScreen } from '../../evals/shared/screens/capture.js';
 import { THEMES } from '../../core/theme.js';
 import { emit } from '../../engine/emit.js';
 import { interpret } from '../../core/vt.js';

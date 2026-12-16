@@ -1,17 +1,20 @@
 import { describe, expect, it, vi } from 'vitest';
+import { mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { EventBus, Stamped } from '../core/events.js';
-import { EMPTY_USAGE, type ChatRequest, type Provider, type ReplayBlock, type StreamEvent, type Usage } from '../providers/types.js';
+import { EMPTY_USAGE, type ChatMessage, type ChatRequest, type Provider, type ReplayBlock, type StreamEvent, type Usage } from '../providers/types.js';
 import { toolCtx } from '../tools/fixture.js';
 import { tools } from '../tools/index.js';
 import type { ToolContext } from '../tools/types.js';
 import { askingPermits, CANCELLED, createDispatcher, type Dispatcher } from './dispatch.js';
-import { runTurn, STOPPED } from './turn.js';
+import { runTurn, STOPPED, type TurnOptions } from './turn.js';
 import { unfinished } from './turn-ending.js';
 import type { Probe } from './kept-facts.js';
 import { madeLines } from './made-here.js';
-import { askedOf, mismatchOf, receiptLine } from './turn-checked.js';
 import * as checks from './checks.js';
 import { tryAgain, type Fault } from '../core/fault.js';
+import { ok } from '../core/result.js';
 
 /** Round 1 calls `recall`, round 2 answers with the result — the shape of every tool-using chat turn. */
 const fakeProvider = (): Provider => {
@@ -77,7 +80,7 @@ const stand = (): { readonly bus: EventBus; readonly events: Stamped[]; readonly
 };
 
 /** One `which node?` turn on a tool-using path, and everything it said on the bus. */
-const asked = async (provider: Provider, held?: (u: Usage) => number, calls?: Dispatcher): Promise<{ readonly result: Awaited<ReturnType<typeof runTurn>>; readonly events: readonly Stamped[] }> => {
+const asked = async (provider: Provider, held?: (u: Usage) => number, calls?: Dispatcher, more: Pick<TurnOptions, 'inbox' | 'cut' | 'signal'> & { readonly history?: readonly ChatMessage[] } = {}): Promise<{ readonly result: Awaited<ReturnType<typeof runTurn>>; readonly events: readonly Stamped[] }> => {
   const { bus, events, registry, dispatcher: own } = stand();
   const dispatcher = calls ?? own;
   const result = await runTurn({
@@ -90,6 +93,7 @@ const asked = async (provider: Provider, held?: (u: Usage) => number, calls?: Di
     dispatcher,
     bus,
     ...(held === undefined ? {} : { held }),
+    ...more,
   });
   return { result, events };
 };
@@ -183,9 +187,10 @@ describe('the model’s sealed reasoning (task row 52)', () => {
     expect(sent[1]?.messages[1]).toEqual({ role: 'assistant', content: 'checking… ', toolCalls: [{ id: 'c1', name: 'recall', input: { query: 'node' } }], replay: SEALED });
   });
 
-  it('is gone from the history the turn leaves: the line swapped in after it would void every seal', async () => {
-    const { result } = await asked(sealing([]));
-    expect(result.ok && result.value.messages.filter((m) => m.role === 'assistant' && m.replay !== undefined)).toEqual([]);
+  it('stays in the history as it was sent, the line with its state too, so the next turn is read from the cache', async () => {
+    const sent: ChatRequest[] = [];
+    const { result } = await asked(sealing(sent));
+    expect(result.ok && result.value.messages.slice(0, -1)).toEqual(sent.at(-1)?.messages);
   });
 });
 
@@ -210,12 +215,12 @@ describe('what the thread holds, as the vendor said it', () => {
 describe('a turn with pictures, and a turn stopped (2026-09-24)', () => {
   const image = { mediaType: 'image/png' as const, data: 'iVBORw0KGgo=' };
 
-  it('sends the picture on the line\'s message, and keeps only the words in the history', async () => {
+  it('sends the picture on the line\'s message, and keeps it for the next line', async () => {
     const { bus, dispatcher } = stand();
     const sent: ChatRequest[] = [];
-    const r = await runTurn({ turnId: 't1', kind: 'chat', input: '@shot.png what is this', content: '[image: shot.png] what is this', images: [image], provider: toolless('a red circle', { sent }), request: { model: 'm', prefix: '', tools: [], maxOutputTokens: 100, effort: 'none' }, history: [], dispatcher, bus });
+    const r = await runTurn({ turnId: 't1', kind: 'chat', input: '@shot.png what is this', content: '[image: shot.png] what is this', images: [image], provider: { ...toolless('a red circle', { sent }), toolMode: 'dispatch' }, request: { model: 'm', prefix: '', tools: [], maxOutputTokens: 100, effort: 'none' }, history: [], dispatcher, bus });
     expect(sent[0]?.messages.at(-1)).toEqual({ role: 'user', content: '[image: shot.png] what is this', images: [image] });
-    expect(r.ok && r.value.messages[0]).toEqual({ role: 'user', content: '@shot.png what is this' });
+    expect(r.ok && r.value.messages[0]).toEqual(sent[0]?.messages.at(-1));
   });
 
   /** What the provider's catch said of a request that closed early (`providers/stream.ts failedEvent`). */
@@ -233,6 +238,27 @@ describe('a turn with pictures, and a turn stopped (2026-09-24)', () => {
     // The vendor's fault was about its own words; the person's stop says itself, with no "send it again" on it.
     expect(said).toMatchObject({ type: 'turn.error', message: error });
     expect(said).not.toHaveProperty('fault');
+  });
+
+  // Both vendors' own SDKs end a stream you stop with no error at all.
+  it('says "stopped" where a key’s stream just ends at the stop, and asks it for no more words', async () => {
+    const sent: ChatRequest[] = [], signal = AbortSignal.abort();
+    const { error } = await erred({ ...toolless('', { sent }), toolMode: 'dispatch' }, { signal });
+    expect(error).toMatch(new RegExp(`^${STOPPED}, `, 'u'));
+    expect(sent).toHaveLength(1);
+  });
+
+  // 2026-12-15: half an answer, stopped with Esc, was kept as a whole one, and the next line read it as said.
+  it('ends a turn stopped mid-answer as stopped, not as a finished answer', async () => {
+    const stop = new AbortController();
+    const half: Provider = { ...toolless(''), toolMode: 'dispatch', async *stream(): AsyncGenerator<StreamEvent> {
+      yield { type: 'delta', text: 'The three causes are: first' };
+      await Promise.resolve();
+      stop.abort();
+    } };
+    const { error, said } = await erred(half, { signal: stop.signal });
+    expect(error).toMatch(new RegExp(`^${STOPPED}, `, 'u'));
+    expect(said).toMatchObject({ type: 'turn.error' });
   });
 
   // The plan's wave 6: the vendor's failure reaches the chat with its maker's what, why and next beside its words.
@@ -395,6 +421,90 @@ const saidOn = (events: readonly Stamped[]): string => events.flatMap((e) => (e.
 // Every front path, by its own id and toolMode: `providers/turn-paths.test.ts`.
 const PAST_FIVE = [0, 1, 2, 3, 4, 5, 6, 7];
 const SAID_NOTHING = 'The answer came back with no words. Ran: recall ×8. Left: the answer itself, from what ran. Say “go on” to carry it on.';
+describe('a line said while the answer works, and an answer with no words (2026-12-13)', () => {
+  it('joins the running turn at its next round, or keeps it going where it was about to end', async () => {
+    for (const at of [0, 1]) {
+      const sent: ChatRequest[] = [], said = [[], []].map((_, i) => (i === at ? ['also the docs'] : []));
+      const script: readonly (readonly StreamEvent[])[] = [recalling(0), [{ type: 'delta', text: 'node is 24.' }], [{ type: 'delta', text: 'and the docs say so.' }]];
+      const { result, events } = await asked(rounds(script, sent), undefined, undefined, { inbox: () => said.shift() ?? [] });
+      expect(sent).toHaveLength(at + 2);
+      expect(sent.at(-1)?.messages.at(-1)).toEqual({ role: 'user', content: 'also the docs' });
+      // Nothing done before the line is lost or done again.
+      expect(sent.at(-1)?.messages.filter((m) => m.role === 'tool')).toHaveLength(1);
+      expect(events.filter((e) => e.type === 'turn.steered')).toMatchObject([{ input: 'also the docs' }]);
+      expect(result.ok && result.value.messages.filter((m) => m.role === 'user')).toHaveLength(2);
+    }
+  });
+
+  it('is asked once for its words', async () => {
+    const sent: ChatRequest[] = [];
+    const { result } = await asked(rounds([recalling(0), [], [{ type: 'delta', text: 'node is 24.' }]], sent));
+    expect([sent.length, result.ok && result.value.text]).toEqual([3, 'node is 24.']);
+    expect(JSON.stringify(sent[2]?.messages)).toContain('Your last reply had no words');
+  });
+
+  it('keeps that asking at its place for the rest of the turn, where the model then works on', async () => {
+    const sent: ChatRequest[] = [];
+    const { result } = await asked(rounds([recalling(0), [], recalling(1), [{ type: 'delta', text: 'node is 24.' }]], sent));
+    const at = sent.slice(2).map((r) => r.messages.findIndex((m) => m.role === 'user' && m.content.startsWith('Your last reply had no words')));
+    expect([at, result.ok && result.value.text]).toEqual([[3, 3], 'node is 24.']);
+  });
+
+  it('asks again on a later turn of the same conversation, and leaves out a picture its vendor may have refused', async () => {
+    const first = await asked(rounds([recalling(0), [], [{ type: 'delta', text: 'node is 24.' }]], []));
+    const history = first.result.ok ? first.result.value.messages : [], sent: ChatRequest[] = [];
+    await asked(rounds([recalling(1), [], [{ type: 'delta', text: 'still 24.' }]], sent), undefined, undefined, { history });
+    expect(sent).toHaveLength(3);
+    const picture = join(await mkdtemp(join(tmpdir(), 'briefy-turn-')), 'a.png'), kept: (readonly ChatMessage[])[] = [];
+    await writeFile(picture, Buffer.from('89504e470d0a1a0a', 'hex'));
+    const calls: Dispatcher = { dispatched: () => true, call: () => Promise.resolve(ok({ picture })) };
+    const opening = rounds([recalling(0), recalling(0)], []);
+    let round = 0;
+    const provider: Provider = { ...opening, async *stream(req) {
+      round += 1;
+      if (round === 1) { yield* opening.stream(req); return; }
+      expect(req.messages.at(-1)).toMatchObject({ images: [{ mediaType: 'image/png' }] });
+      yield { type: 'error', message: 'invalid_request_error' };
+    } };
+    await asked(provider, undefined, calls, { cut: (messages) => { kept.push(messages); } });
+    expect(JSON.stringify(kept)).not.toContain('"images"');
+    // Stopped before its vendor took the picture: the call stays with its answer, and the picture goes there too.
+    const esc = new AbortController();
+    const halted: Dispatcher = { dispatched: () => true, call: () => { esc.abort(); return Promise.resolve(ok({ picture })); } };
+    round = 0;
+    await asked(provider, undefined, halted, { signal: esc.signal, cut: (messages) => { kept.push(messages); } });
+    expect(kept.at(-1)?.map((m) => m.role)).toContain('tool');
+    expect(JSON.stringify(kept.at(-1))).not.toContain('"images"');
+  });
+
+  it('takes no line once it is being stopped, and keeps one it took before its vendor failed', async () => {
+    for (const how of ['stopped', 'failed'] as const) {
+      const stop = new AbortController(), sent: ChatRequest[] = [], kept: (readonly ChatMessage[])[] = [], inbox = ['also the docs'];
+      const first = rounds([recalling(0)], sent);
+      const provider: Provider = { ...first, async *stream(req) {
+        if (sent.length > 0) { yield { type: 'error', message: 'overloaded' }; return; }
+        yield* first.stream(req);
+        if (how === 'stopped') stop.abort();
+      } };
+      await asked(provider, undefined, undefined, { signal: stop.signal, inbox: () => inbox.splice(0), cut: (messages) => { kept.push(messages); } });
+      expect([inbox, kept[0]?.some((m) => m.role === 'user' && m.content === 'also the docs')]).toEqual(how === 'stopped' ? [['also the docs'], false] : [[], true]);
+    }
+  });
+
+  it('leaves what a stopped turn did to the next one: its line, its calls and their results', async () => {
+    const stop = new AbortController(), first = rounds([recalling(0)], []), kept: (readonly string[])[] = [];
+    let round = 0;
+    const provider: Provider = { ...first, async *stream(req) {
+      round += 1;
+      if (round === 1) { yield* first.stream(req); return; }
+      stop.abort();
+      yield { type: 'error', message: 'The operation was aborted.' };
+    } };
+    await asked(provider, undefined, undefined, { signal: stop.signal, cut: (messages) => { kept.push(messages.map((m) => m.role)); } });
+    expect(kept).toEqual([['user', 'assistant', 'tool', 'assistant']]);
+  });
+});
+
 describe('a turn runs every round its model calls tools in, and never ends in silence (S66)', () => {
   it('runs a model past five rounds of calls, each round free to call, and ends on its answer', async () => {
     const sent: ChatRequest[] = [];
@@ -483,18 +593,18 @@ describe('a turn ends with a receipt of what Briefy itself checked', () => {
   };
   const edit: Step = { name: 'edit', input: { path: 'src/app.ts' }, output: { added: 3, removed: 1 } };
 
-  it('says the tests that passed after the last change, the file made with its measures, and what was asked and not made', async () => {
+  it('says the tests that passed after the last change, and the file made with its measures', async () => {
     const tested: Step = { name: 'shell', input: { command: 'npm test' }, output: 'Test Files 2 passed\nTests 6 passed (6)' };
     const done = await doneOf(acting([edit, tested], '/work'), 'make a 10-second vertical reel');
-    expect(done).toMatchObject({ receipt: 'reel.mp4: asked 10 s, made 12.4 s · checked: tests passed · made reel.mp4 (12.4 s, 1080×1920, 30 fps, sound: yes)' });
+    expect(done).toMatchObject({ receipt: 'checked: tests passed · made reel.mp4 (12.4 s, 1080×1920, 30 fps, sound: yes)' });
   });
 
-  it('says "not checked" where code changed after the last test, and a failing run as failed', async () => {
+  it('says a failing run as failed, and nothing where it saw no declared check run after the last change', async () => {
     const failing: Step = { name: 'shell', input: { command: 'npx vitest run' }, output: { error: 'exit 1\nTests 2 failed | 4 passed' } };
-    expect(await doneOf(acting([failing, edit]), 'fix it')).toMatchObject({ receipt: 'not checked: no test ran after the last code change' });
+    expect(await doneOf(acting([failing, edit]), 'fix it')).not.toHaveProperty('receipt');
     expect(await doneOf(acting([edit, failing]), 'fix it')).toMatchObject({ receipt: 'checked: tests failed' });
     // Briefy guesses no test run from a line's words: where the folder declares no check, the line is no test run.
-    expect(await doneOf(acting([edit, failing]), 'fix it', [])).toMatchObject({ receipt: 'not checked: no test ran after the last code change' });
+    expect(await doneOf(acting([edit, failing]), 'fix it', [])).not.toHaveProperty('receipt');
   });
 
   it('says no number of tests: a runner that prints several counts is not guessed at', async () => {
@@ -507,20 +617,5 @@ describe('a turn ends with a receipt of what Briefy itself checked', () => {
     // The run the chat's checked hook draws: a command no runner's name is in still counts, by the id only Briefy gives.
     const own: Step = { id: 'checked-1', name: 'shell', input: { command: 'make check' }, output: 'tests: passed (make check)' };
     expect(await doneOf(acting([edit, own]), 'fix it')).toMatchObject({ receipt: 'checked: tests passed' });
-  });
-
-  it('reads a length, a shape and a width off the line, and keeps quiet where the file matches', () => {
-    expect(askedOf('a 2 min landscape clip, 1280 wide')).toEqual({ seconds: [120], shapes: ['horizontal'], widths: [1280] });
-    expect(askedOf('Trim video/weather-15s-sound.mp4 to its first 8 seconds as video/clip-8s.mp4').seconds).toEqual([8]);
-    expect(askedOf('cut talk-30s.mov to 10s').seconds).toEqual([10]);
-    // One line asking for several files: each file is held to the asks it can be, never only to the first one named.
-    const line = 'a 20-second 1080p video, then trim it to 15 seconds, and a second vertical 9:16 cut';
-    const film = (path: string, facts: string) => ({ verb: 'made' as const, path, facts });
-    const cuts = [film('master.mp4', '20.0 s · 1920×1080'), film('cut.mp4', '15.0 s · 1920×1080'), film('reel.mp4', '15.0 s · 1080×1920')];
-    expect(receiptLine({ codeChanged: false, tested: null, made: cuts }, line)).not.toContain('asked');
-    expect(receiptLine({ codeChanged: false, tested: null, made: [film('cut.mp4', '12.0 s · 1920×1080')] }, line)).toMatch(/^cut\.mp4: asked 20 s or 15 s, made 12\.0 s · cut\.mp4: asked vertical, made 1920×1080 · /u);
-    expect(mismatchOf(askedOf('a 10 s vertical reel'), '10.2 s · 1080×1920 · sound: none')).toEqual([]);
-    expect(mismatchOf(askedOf('a vertical reel 1080 wide'), '10.0 s · 1920×1080')).toEqual(['asked vertical, made 1920×1080', 'asked 1080 wide, made 1920']);
-    expect(receiptLine({ codeChanged: false, tested: null, made: [{ verb: 'made', path: 'a.md', facts: '3 words' }, { verb: 'changed', path: 'a.md', facts: '4 words' }] }, '')).toBe('checked: made a.md (4 words)');
   });
 });

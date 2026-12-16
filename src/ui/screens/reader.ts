@@ -68,10 +68,11 @@ const taskLines = (v: Tasks): readonly string[] =>
 
 const tasksOf = (live: LiveInput): readonly string[] => taskLines(liveTasks(live));
 
-/** A menu is a numbered list and its range, the chosen one marked — never a bar the reader cannot see. */
+/** A menu is a numbered list and its range, the chosen one marked — never a bar the reader cannot see. A row past the
+ *  ninth has no number, as on the screen: no one key takes it. */
 const listLines = (title: string, items: readonly { readonly label: string; readonly help: string }[], index: number): readonly string[] => [
-  `${title}: ${String(items.length)} items, 1-${String(items.length)}. Tab takes, Enter runs, Esc closes.`,
-  ...items.map((it, i) => `${String(i + 1)}. ${it.label}${it.help === '' ? '' : ` — ${it.help}`}${i === index ? ' (selected)' : ''}`),
+  `${title}: ${String(items.length)} items, 1-${String(Math.min(items.length, OPTION_DIGITS.length))}. Tab takes, Enter runs, Esc closes.`,
+  ...items.map((it, i) => `${OPTION_DIGITS[i] === undefined ? '' : `${OPTION_DIGITS[i]}. `}${it.label}${it.help === '' ? '' : ` — ${it.help}`}${i === index ? ' (selected)' : ''}`),
 ];
 
 /** A card in one sentence: who asks, what, and every way to answer it. The answers are read as the dialog

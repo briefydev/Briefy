@@ -258,6 +258,3 @@ const UNDATED: Days = { today: '', yesterday: '', before: '' };
 
 /** A project as the files of a repo: its own, and its notes under every name a CLI reads them by. */
 export const projectFiles = (p: Project, d: Days = UNDATED): Readonly<Record<string, string>> => ({ ...p.files(d), ...Object.fromEntries(RULES_FILES.map((name) => [name, p.notes(d)])) });
-
-/** The talk and the Reel, for the eval that asks the chat to have each made (E167). */
-export const hardProject = (name: 'talk' | 'reel'): Project => (name === 'talk' ? talk : reel);

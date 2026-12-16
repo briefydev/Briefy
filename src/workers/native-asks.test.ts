@@ -65,12 +65,12 @@ describe('the native thread’s asks', () => {
     expect(await t.ask(COMMAND, command('call_1', 'npm publish'))).toEqual({ decision: 'decline' });
   });
 
-  it('declines a change to a Constraint file, or a move onto one, and accepts another, by the paths its item started with', async () => {
+  it('declines the first change to a Constraint file, a move onto one too, and accepts another, by the paths its item started with', async () => {
     const t = await thread();
-    t.started(change('call_4', 'src/kept.ts'));
-    t.started(change('call_5', 'src/old.ts', 'src/kept.ts'));
+    t.started(change('call_4', 'src/old.ts', 'src/kept.ts'));
+    t.started(change('call_5', 'src/kept.ts'));
     t.started(change('call_6', 'ordinary.txt'));
-    expect(await Promise.all(['call_4', 'call_5', 'call_6'].map((itemId) => t.ask(CHANGE, { itemId })))).toEqual([{ decision: 'decline' }, { decision: 'decline' }, { decision: 'accept' }]);
+    expect(await Promise.all(['call_4', 'call_5', 'call_6'].map((itemId) => t.ask(CHANGE, { itemId })))).toEqual([{ decision: 'decline' }, { decision: 'accept' }, { decision: 'accept' }]);
     expect(t.rules).toHaveBeenCalledWith('Edit', { file_path: join(ROOT, 'ordinary.txt') }, undefined);
   });
 

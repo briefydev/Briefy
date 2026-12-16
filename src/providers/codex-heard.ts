@@ -95,9 +95,13 @@ const ending = (h: Heard, out: StreamEvent): Step => ({ heard: h, out: [out], en
 const wordsOf = (content: unknown): string => (Array.isArray(content) ? content.map((c: unknown) => (isObject(c) ? text(c['text']) : '')).join('') : '');
 
 /** A line of the person's in the turn: the turn's own first, then each one steered in — taken in only once the words
- *  being written are done (measured on 0.160: 168 more words, then the line, then its answer). */
-const userStep = (item: Readonly<Record<string, unknown>>, h: Heard): Step =>
-  h.asked ? { heard: h, out: [{ type: 'steered', text: wordsOf(item['content']) }], ended: false } : nothing({ ...h, asked: true });
+ *  being written are done (measured on 0.160: 168 more words, then the line, then its answer). One with no words is a
+ *  picture a tool opened (`Provider.show`), which nobody said. */
+const userStep = (item: Readonly<Record<string, unknown>>, h: Heard): Step => {
+  if (!h.asked) return nothing({ ...h, asked: true });
+  const said = wordsOf(item['content']);
+  return said === '' ? nothing(h) : { heard: h, out: [{ type: 'steered', text: said }], ended: false };
+};
 
 /** A message started or ended: its phase noted, and whatever of it was never streamed said now. */
 const itemStep = (n: Notice, h: Heard): Step => {

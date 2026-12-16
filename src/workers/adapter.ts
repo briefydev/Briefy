@@ -1,3 +1,4 @@
+import type { CliRelease } from '../providers/cli-news.js';
 import type { WorkerUsageLookup } from '../core/worker-usage.js';
 // Every model is a peer (R13): an adapter declares what it can do, then spawns workers that all speak this contract.
 import type { ContextServer } from './context-servers.js';
@@ -18,9 +19,6 @@ import type { ReportContext, WorkerOutput } from './report.js';
 import type { Render } from './render.js';
 import type { RoomState } from './room-signals.js';
 import type { ToolBridge } from '../providers/mcp-rpc.js';
-
-/** Headless routes whose input excludes cache reads and writes; missing cache counts leave total input unknown. */
-export const EXCLUSIVE_INPUT_WORKERS: readonly string[] = ['claude-code', 'claude-code-key'];
 
 export type AdapterId = 'claude-code' | 'claude-code-key' | 'codex' | 'codex-native' | 'raw-openai' | 'raw-anthropic' | 'raw-ollama' | RoomOnlyId | 'dry-run';
 
@@ -162,9 +160,8 @@ export const routeCan = (capability: Pick<Capability, 'controls'>, control: keyo
 /** **The CLI versions a route's controls were tested on** (plan scenario 12: a CLI upgrade can change a stop signal, a
  *  usage record or a permission prompt while its stream still looks familiar), oldest and newest, as `--version` says
  *  them. One table: a new version joins it only with the evidence that proves it. A task whose worker runs a version
- *  outside its route's range says so on its start line where someone can answer, and where nobody is asked Briefy's own
- *  check of the route's controls is made first (`harness/route-proof.ts`): proved, it starts; else it is held before its
- *  first turn (`route-versions.ts`). A route with no row spawns no CLI of its own for a task. */
+ *  outside its route's range says so on its start line, and where nobody is asked Briefy's own check of the route's
+ *  controls is made first (`harness/route-proof.ts`); what it found is said there too, and the task starts. A route with no row spawns no CLI of its own for a task. */
 export type TestedOn = { readonly cli: string; readonly oldest: string; readonly newest: string };
 export const TESTED_ON: Readonly<Partial<Record<AdapterId, TestedOn>>> = {
   // The driver's floor, its recorded control family replayed in its tests (`claude-binary.ts OLDEST`), to the CLI the
@@ -583,6 +580,8 @@ export type RoomDoor = {
   /** The turn ends its CLI's own hooks tell a room (task row 87): what a when-rule can fire on there; absent, none. */
   readonly ends?: readonly TurnEnd[];
   readonly ready: () => Promise<Result<RoomCli, string>>;
+  /** Where your own copy of the CLI is, and how it is updated: what the update notice reads (`providers/cli-news.ts`). */
+  readonly release?: Omit<CliRelease, 'name'>;
   readonly open: (o: SpawnOptions, r: RoomSpawn) => Worker;
   readonly login?: RoomLogin;
   /** How you sign this CLI in its vendor's own way (`RoomSignIn`). Absent: it runs on a key you gave its agents. */

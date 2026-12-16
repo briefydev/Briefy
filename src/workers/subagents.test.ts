@@ -33,7 +33,7 @@ const oneRunning = async (o: Parameters<typeof standOn>[0]): Promise<ReturnType<
 };
 
 describe('sub-agents in the fleet ceiling', () => {
-  it('fills the ceiling, refuses the next one, and hands a unit given back to the task that was waiting', async () => {
+  it('fills the ceiling, lets the next one run uncounted, and hands a unit given back to the task that was waiting', async () => {
     const s = await oneRunning({ ceiling: 3, fanOut: 3 });
     const { forbid } = s;
     expect(forbid('Task', {}, 'a2')).toBeNull();
@@ -43,19 +43,15 @@ describe('sub-agents in the fleet ceiling', () => {
     const queued = s.fleet.take('2', REPO).then(() => {
       second = true;
     });
-    expect(forbid('Agent', {}, 'a3')).toBe('the fleet is at its ceiling — 3 of 3 running: do this part yourself rather than in a sub-agent');
+    expect([forbid('Agent', {}, 'a3'), s.running(), s.fleet.state().taken]).toEqual([null, 3, 3]);
+    s.ended('a3');
+    expect([second, s.fleet.state().taken]).toEqual([false, 3]);
     s.ended('a1');
     await queued;
     expect(second).toBe(true);
     expect(s.running()).toBe(1);
     // The unit went to the task: the ceiling is still full, so the worker's next sub-agent is refused again.
-    expect(forbid('Agent', {}, 'a4')).toMatch(/^the fleet is at its ceiling — 3 of 3/u);
     expect(s.seen.some((e) => e.type === 'wip.changed' && e.taken === 3)).toBe(true);
-  });
-
-  it('names the ceiling that refused it: the repo\'s own cap is not the fleet\'s', async () => {
-    const { forbid } = await oneRunning({ ceiling: 6, here: 2, fanOut: 3 });
-    expect(forbid('Agent', {}, 'a2')).toBe('this repo is at its ceiling — 2 of 2 running here: do this part yourself rather than in a sub-agent');
   });
 
   it('lends by the cap its worker\'s task met where it was placed: a plan\'s window never holds a key\'s worker back (S213)', async () => {
@@ -67,11 +63,11 @@ describe('sub-agents in the fleet ceiling', () => {
     expect(fleet.state().taken).toBe(2);
   });
 
-  it('holds a worker to its fan-out budget below the ceiling', () => {
+  it('holds a worker to the lower limit the person set', () => {
     const s = standOn({ ceiling: 10, fanOut: 2 });
     const forbid = s.subagents.forbidFor('w-1', () => null);
     expect([forbid('Agent', {}, 'a1'), forbid('Agent', {}, 'a2')]).toEqual([null, null]);
-    expect(forbid('Agent', {}, 'a3')).toBe('fan-out budget: at most 2 subagents per worker');
+    expect(forbid('Agent', {}, 'a3')).toBe('your limits let a worker start at most 2 sub-agents (fanOut)');
     expect(s.fleet.state().taken).toBe(2);
   });
 
@@ -154,8 +150,7 @@ const onADaemon = async (input: Record<string, unknown>, between: (o: SpawnOptio
       yield reportEvent('looked around');
     },
   );
-  // Sub-agents are off by default (tasks 2026-09-17 row 9); this repo declares the limit that offers them, counted.
-  const { b } = await observe(adapter, await fixtureRepo({ 'README.md': 'x\n', '.briefy.json': JSON.stringify({ checks: [], limits: { fanOut: 3 } }) }, 'declare sub-agents'));
+  const { b } = await observe(adapter, await fixtureRepo({ 'README.md': 'x\n', '.briefy.json': JSON.stringify({ checks: [] }) }, 'declare sub-agents'));
   if (!b.runner) throw new Error('no runner');
   b.bus.subscribe((e) => {
     if (e.type === 'wip.changed') counts.push(e.taken);
@@ -168,30 +163,12 @@ const onADaemon = async (input: Record<string, unknown>, between: (o: SpawnOptio
   return { counts, said };
 };
 
-describe('sub-agents off (tasks 2026-09-17 row 9)', () => {
-  it('refuses every sub-agent call on the hook while the fan-out limit is 0, before any unit is borrowed', () => {
+describe('a person’s own limit on sub-agents', () => {
+  it('refuses every sub-agent call where they set 0, before any unit is borrowed', () => {
     const s = standOn({ ceiling: 4, fanOut: 0 });
     const forbid = s.subagents.forbidFor('w-1', () => null);
-    expect(forbid('Agent', {}, 'a1')).toBe('a worker starts no agents of its own: the fleet is Briefy’s, and a sub-agent runs outside its jail, its budget and its board');
-    expect(forbid('Task', {}, 'a2')).toMatch(/^a worker starts no agents/u);
-    expect(forbid('collaborationspawn_agent', { message: 'look around' }, 'a4')).toMatch(/^a worker starts no agents/u);
-    expect(s.fleet.state().taken).toBe(0);
-    expect(forbid('Read', {}, 'a3')).toBeNull();
-  });
-
-  // Decisions 5 and 26, 2026-11-16: one workflow "can spawn dozens of agents" (CLI 2.1.325's own description of it), and a
-  // spawn the budget would allow but cannot meter is refused — so at every fan-out, not only at 0.
-  it.each([0, 3])('refuses a workflow once at fan-out %i, with no unit taken and the rules never asked', (fanOut) => {
-    const s = standOn({ ceiling: 4, fanOut });
-    const asked: string[] = [];
-    const forbid = s.subagents.forbidFor('w-1', (tool) => {
-      asked.push(tool);
-      return null;
-    });
-    expect(forbid('Workflow', { script: 'export const meta = { name: "fan" }' }, 'wf-1')).toBe('a worker runs no workflow: one workflow can start many agents, and Briefy cannot count them against this task’s budget');
-    expect([asked, s.fleet.state().taken, s.running()]).toEqual([[], 0, 0]);
-    // Refused before the count: the budget it would have spent is still there for a sub-agent the fan-out allows.
-    expect(forbid('Agent', {}, 'a1')).toBe(fanOut === 0 ? 'a worker starts no agents of its own: the fleet is Briefy’s, and a sub-agent runs outside its jail, its budget and its board' : null);
+    expect(['Agent', 'Task', 'collaborationspawn_agent'].map((tool) => forbid(tool, {}, tool))).toEqual(Array.from({ length: 3 }, () => 'your limits let a worker start no sub-agent (fanOut 0)'));
+    expect([s.fleet.state().taken, forbid('Read', {}, 'a3')]).toEqual([0, null]);
   });
 
   // 2026-11-16: a Codex worker's own spawn reaches its hook as `collaborationspawn_agent` (CLI 0.166.0), and went by
@@ -201,7 +178,7 @@ describe('sub-agents off (tasks 2026-09-17 row 9)', () => {
     const forbid = s.subagents.forbidFor('w-1', () => null);
     expect(forbid('collaborationspawn_agent', { message: 'look around' }, 'c1')).toBeNull();
     expect(s.fleet.state().taken).toBe(1);
-    expect(forbid('spawn_agent', { message: 'and again' }, 'c2')).toMatch(/^fan-out budget/u);
+    expect(forbid('spawn_agent', { message: 'and again' }, 'c2')).toBe('your limits let a worker start at most 1 sub-agent (fanOut)');
     s.subagents.ended('w-1', 'c1');
     expect(s.fleet.state().taken).toBe(0);
   });

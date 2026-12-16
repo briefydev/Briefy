@@ -1,4 +1,4 @@
-// A managed round (the vendor's whole tool loop: the chat on a plan login) ends on silence, never at a fixed time
+// A round ends on silence, never at a fixed time: a managed one (the vendor's whole tool loop) and one model call alike
 // (`turn.ts roundClock`; E162 L3, 2026-10-15: 5 of 8 hard tasks cut at 601 s). The clock is shortened here
 // (`vi.hoisted`): the mechanism is the product's, the milliseconds the test's.
 import { describe, expect, it, vi } from 'vitest';

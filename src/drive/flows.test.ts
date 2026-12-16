@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import type { Ref } from '../browser/protocol.js';
 import { openStore } from '../memory/store.js';
 import { tempDir } from '../workers/fixture.js';
-import { createFlows, flowsOn, keptStep, samePrints, sameSteps, type Flow, type Flows } from './flows.js';
+import { flowsOn, keptStep, samePrints, sameSteps, type Flow, type Flows } from './flows.js';
+import { createFlows } from './fixture.js';
 import type { Look } from './hands.js';
 
 const refs: Ref[] = [
