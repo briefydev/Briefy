@@ -12,15 +12,22 @@ import { listeningModel, onlyModel } from './model-fixture.js';
 /** Every message the model was sent, one a turn. */
 const sent: string[] = [];
 const MODEL = 'plan-b:model-b';
-vi.mock(import('../providers/index.js'), async (importOriginal) => ({ ...(await importOriginal()), candidates: () => onlyModel(MODEL, () => listeningModel(sent, () => 'noted')) }));
+/** What the dial set on the chat's session. */
+const tune = vi.fn(() => Promise.resolve());
+vi.mock(import('../providers/index.js'), async (importOriginal) => ({ ...(await importOriginal()), candidates: () => onlyModel(MODEL, () => ({ ...listeningModel(sent, () => 'noted'), tune })) }));
+
+const chatIn = async (repo: string): ReturnType<typeof mustBoot> => {
+  const b = await mustBoot({ cwd: repo, db: ':memory:', auth: NOTHING_SIGNED_IN, workers: 'none', preferred: MODEL });
+  // A chat is chosen at its first turn, never at boot: taken here as `/use` takes it.
+  await b.front.select(MODEL);
+  sent.length = 0;
+  return b;
+};
 
 describe('the front on a model, asked where the checkout stands', () => {
   it('sends the commit main is at as of each turn, never the one an earlier turn read', async () => {
     const repo = await tempRepo();
-    const b = await mustBoot({ cwd: repo, db: ':memory:', auth: NOTHING_SIGNED_IN, workers: 'none', preferred: MODEL });
-    // A chat is chosen at its first turn, never at boot: taken here as `/use` takes it.
-    await b.front.select(MODEL);
-    sent.length = 0;
+    const b = await chatIn(repo);
     const before = headSha(repo);
     await b.front.run('where is main?');
     await writeFile(join(repo, 'b.txt'), 'b\n');
@@ -31,6 +38,21 @@ describe('the front on a model, asked where the checkout stands', () => {
     expect(sent[0]).toContain(`your checkout, read at this turn: main at ${before.slice(0, 8)} · no upstream · clean`);
     expect(sent[1]).toContain(`your checkout, read at this turn: main at ${after.slice(0, 8)} · no upstream · clean`);
     expect(sent[1]).not.toContain(before.slice(0, 8));
+    await b.stop();
+  });
+});
+
+// 2026-12-16: `medium` was set on the chat's session before its first line in every folder with no level chosen, over the
+// `xhigh` its person had set in their own CLI, and the same model was weaker here than alone.
+describe('the level of a chat on an installed CLI', () => {
+  it('is the CLI’s own until the person chooses one in Briefy', async () => {
+    const b = await chatIn(await tempRepo());
+    tune.mockClear();
+    await b.front.run('hello');
+    expect(tune).not.toHaveBeenCalled();
+    await b.front.run('/effort high');
+    await b.front.run('hello again');
+    expect(tune.mock.calls).toEqual([['high']]);
     await b.stop();
   });
 });
