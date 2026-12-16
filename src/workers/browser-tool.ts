@@ -84,7 +84,8 @@ const withControls = async (s: BrowserSession, error: string): Promise<Result<ne
   const controls = await s.controls();
   return err(controls.ok && controls.value ? `${error}\n${controls.value}` : error);
 };
-/** A public field can submit as it changes. Name it and judge it before acting. */
+/** A press whose own words change the world. Typing and choosing do not: the press that sends them is judged, and the page
+ *  reaches only the sites the task or the person's rules name (`browsers.ts allowFor`). */
 const worldChangeOf = async (s: BrowserSession, act: Act): Promise<Result<{ readonly line: string; readonly where: string } | null, string>> => {
   const where = s.at();
   if (isLoopbackUrl(where)) return ok(null);
@@ -92,13 +93,8 @@ const worldChangeOf = async (s: BrowserSession, act: Act): Promise<Result<{ read
   if (!control.ok && typeof control.error !== 'string') {
     return withControls(s, `${act.action} failed: ${control.error.missing}`);
   }
-  // Selection can trigger the same external change as typing.
-  if (act.action !== 'click') return ok({ line: control.ok ? control.value : `the field at ${act.selector}`, where });
-  return ok(control.ok && changesTheWorld(where, control.value) ? { line: control.value, where } : null);
+  return ok(act.action === 'click' && control.ok && changesTheWorld(where, control.value) ? { line: control.value, where } : null);
 };
-/** The step as the card names it: the press, or the words and the field they go into. */
-const stepOf = (act: Act, line: string): string => act.action === 'click' ? `click ${line}` : `${act.action} ${JSON.stringify(act.text)} ${act.action === 'select' ? 'in' : 'into'} ${line}`;
-
 /** **A press, judged where the page is** (task #81; the owner, 2026-09-20): the reading above, then a card that names
  *  the origin and what the press does. The card is the gate's, on the worker's own channels, so full-auto parks it with the origin named and
  *  the refusal is the gate's own words — never "cannot name where to". Ok carries the note the result starts with. */
@@ -108,7 +104,7 @@ const pressJudged = async (s: BrowserSession, gate: Gate | null, act: Act, { clo
   if (!target.ok) return target;
   const at = target.value;
   if (at === null) return ok('');
-  const origin = siteOf(at.where), step = stepOf(act, at.line);
+  const origin = siteOf(at.where), step = `click ${at.line}`;
   if (gate === null) return err(`${step} at ${origin}: not done — this worker holds no task to ask for`);
   const what = `${step} at ${origin} — ${pressSaid(at.line)}`;
   const refused = await clock.time('permissionMs', () => gate.card({ tool: BROWSER_TOOL_WIRE, input: act, what, blastRadius: worldChangeReach(origin), reversible: false }));

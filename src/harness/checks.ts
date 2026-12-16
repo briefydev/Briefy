@@ -25,7 +25,7 @@ import { BRIEFY_COAUTHOR, coauthorLine } from '../workers/coauthor.js';
 import { isObject } from '../core/schema.js';
 import { gitSaid } from '../core/sentences.js';
 import { daemonGit, defaultBranch } from '../workers/daemon-git.js';
-import { FILES, TESTS } from './check-forms.js';
+import { FILES, TESTS } from '../core/prefer.js';
 import { landedAfter } from './check-words.js';
 import { diffBase, landingTip } from './diff-base.js';
 import { asRepoPolicy, DEFAULT_REPO_POLICY, type RepoPolicy } from './light.js';

@@ -143,7 +143,7 @@ const holdsWork = async (path: string): Promise<boolean> => {
 
 /** A clean checkout handed to `recycle` (the warm pool's, `pool.ts`) and taken becomes the next warm slot instead of
  *  being removed: the next task starts with no new checkout (2026-10-20, the disk the checkouts filled). */
-export const reclaim = async (store: Store, repo: string | null, row: { readonly id: string; readonly kind: Work['kind']; readonly worktree: string | null; readonly branch?: string | null; readonly uncommitted?: 'discard' }, recycle?: (w: Worktree) => Promise<boolean>): Promise<Reclaimed> => {
+const giveBack = async (store: Store, repo: string | null, row: { readonly id: string; readonly kind: Work['kind']; readonly worktree: string | null; readonly branch?: string | null; readonly uncommitted?: 'discard' }, recycle?: (w: Worktree) => Promise<boolean>): Promise<Reclaimed> => {
   if (row.worktree === null || row.worktree === '') return 'refused';
   // The branch travels with the path, because `removeWorktree` advances it before it spends the checkout and a
   // blank here would silently skip that (1.40): after this the branch is the only record of the work there is.
@@ -156,6 +156,19 @@ export const reclaim = async (store: Store, repo: string | null, row: { readonly
   // reading of that, not two: "git could not remove it **and** it is still there" is the only failure.
   if (!gone.ok && existsSync(row.worktree)) return (await holdsWork(row.worktree)) ? 'kept' : 'refused';
   return cleared(store, row);
+};
+
+/** **One removal of a checkout at a time.** A merge gives its checkout back and the sweep that merge starts does too: the
+ *  second read the folder half removed, took the missing files for uncommitted work, and asked to keep or delete it. */
+const leaving = new Map<string, Promise<Reclaimed>>();
+export const reclaim = async (...[store, repo, row, recycle]: Parameters<typeof giveBack>): Promise<Reclaimed> => {
+  const path = row.worktree ?? '';
+  for (let going = leaving.get(path); going !== undefined; going = leaving.get(path)) {
+    if ((await going.catch(() => 'refused')) === 'gone') return 'gone';
+  }
+  const mine = giveBack(store, repo, row, recycle).finally(() => leaving.delete(path));
+  leaving.set(path, mine);
+  return mine;
 };
 
 /** A clean checkout still on disk, taken by `recycle` as a warm slot. */

@@ -1,0 +1,128 @@
+// **Whether a line takes a file of the person's** (2026-12-16): one it deletes or writes over that is there, past the
+// project, the temp folders and the tool caches, and that this turn did not make. A word is read as the shell hands it
+// on: after the line's own `cd`s, with the names it sets. Where a deletion's place is one only the shell can know
+// (`rm -rf "$d"`, `… | xargs rm`), it may be any the line names, and each of those is read; a line that names none asks nothing.
+import { lstat } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
+import { basename, join, resolve, sep } from 'node:path';
+import { within } from '../core/files.js';
+import { tryCatch } from '../core/result.js';
+import { commandsOf, programsIn } from '../core/shell-pieces.js';
+import { segmentLoses } from '../harness/shell.js';
+import { toolCaches } from '../harness/typed-reach.js';
+import { onDiskSoFar } from '../workers/jail-paths.js';
+
+type Words = readonly string[];
+const named = (rest: Words): Words => rest.filter((w) => !w.startsWith('-'));
+const after = (rest: Words, ...flags: Words): Words => rest.filter((_w, i) => flags.includes(rest[i - 1] ?? ''));
+/** A copy's own place, and where it lies in a folder by its name: the files it is made from are only read. */
+const lands = (rest: Words): Words => { const to = named(rest).at(-1) ?? ''; return named(rest).slice(0, -1).map((f) => join(to, basename(f))).concat(`=${to}`); };
+/** The words each program loses, where they are not all it names. One after `=` counts only as a file. */
+const TAKES: Readonly<Record<string, (rest: Words) => Words>> = {
+  cp: lands,
+  ln: lands,
+  dd: (rest) => rest.filter((w) => w.startsWith('of=')).map((w) => w.slice('of='.length)),
+  ffmpeg: (rest) => rest.filter((w, i) => !w.startsWith('-') && rest[i - 1] !== '-i'),
+  find: (rest) => {
+    const from = rest.findIndex((w) => /^[-(!]/u.test(w)), acts = rest.slice(from);
+    const loses = acts.some((w) => w === '-delete' || FOUND_LOST.test(w)) || (acts.some((w) => /^-\w*i/u.test(w)) && acts.some((w) => ['sed', 'perl'].includes(basename(w))));
+    return !loses ? [] : from === 0 ? ['.'] : rest.slice(0, from);
+  },
+  git: (rest) => [after(rest, '-C')[0] ?? '.'],
+  // A folder copied by its contents (`src/`), or kept in step, is written over the one it lands in.
+  rsync: (rest) => (rest.some((w) => w.startsWith('--del')) || named(rest).slice(0, -1).some((w) => w.endsWith('/')) ? named(rest).slice(-1) : lands(rest)),
+  sips: (rest) => (rest.includes('-o') || rest.includes('--out') ? after(rest, '-o', '--out') : named(rest)),
+  unzip: (rest) => [after(rest, '-d')[0] ?? '.'],
+};
+/** A program `find` hands what it finds to, or a shell's line with one in it, that deletes it. */
+const FOUND_LOST = /(?:^|[\s/;&|])(?:rm|rmdir|unlink|shred|mv|trash)(?:\s|$)/u;
+/** Programs that only copy: where their place cannot be read, the files the line names are what they read. */
+const COPIES: ReadonlySet<string> = new Set(['cp', 'ln', 'ffmpeg']);
+/** A folder `mktemp` makes, wherever the line puts it. */
+const MADE_TEMP = /\$\(\s*mktemp\b[^()]*\)|`\s*mktemp\b[^`]*`/gu;
+
+const SETS = /^([A-Za-z_]\w*)=([\s\S]*)$/u;
+const GLOB = /[$`*?[{]/u;
+type Place = { readonly at: string; /** Counts only where it is a file: what a `>` or a copy writes over. */ readonly file: boolean };
+
+/** A shell's folder and names as a line goes on, and a word of it as a place. */
+const followed = (cwd: string, temp: string | null): { readonly cd: (to: string) => void; readonly set: (words: Words) => void; readonly filled: (word: string) => string; readonly placed: (word: string) => string | null; readonly here: () => string } => {
+  const names = new Map([['HOME', homedir()], ['PWD', cwd], ['TMPDIR', temp ?? tmpdir()]]);
+  let base: string | null = cwd;
+  const filled = (word: string): string => word.replace(/^~(?=\/|$)/u, homedir()).replace(/\$(?:\{(\w+)\}|(\w+))/gu, (all: string, braced?: string, bare?: string) => names.get(braced ?? bare ?? '') ?? process.env[braced ?? bare ?? ''] ?? all);
+  // Up to the first thing only the shell can fill: `~/x/*.txt` is in `~/x`, and `$f.wav` is nowhere this can read.
+  const placed = (word: string): string | null => {
+    const said = filled(word), cut = said.search(GLOB);
+    const plain = cut < 0 ? said : said.slice(0, said.lastIndexOf('/', cut) + 1);
+    if (/^[$`]/u.test(said) || (base === null && !plain.startsWith('/'))) return null;
+    return resolve(base ?? sep, plain);
+  };
+  return {
+    cd: (to) => { base = to === '-' ? null : placed(to); },
+    set: (words) => { for (const w of words) { const [, name, value = ''] = SETS.exec(w) ?? []; if (name !== undefined) names.set(name, filled(value)); } },
+    filled, placed, here: () => base ?? cwd,
+  };
+};
+
+/** Each place a line names, its programs left out: where a deletion whose own place cannot be read may reach. */
+const namedOn = (command: string): Words => {
+  const programs = new Set(programsIn(command).map((p) => p.said));
+  const said = new Set([...commandsOf(command).flatMap((c) => c.words.map((w) => w.said)), ...command.split(/[\s'"=;|&()<>`]+/u)]);
+  return [...said].filter((w) => w !== '' && w !== '/' && !w.startsWith('-') && !programs.has(w));
+};
+
+/** The places a line deletes or writes over, as far as its words say. */
+const takenBy = async (cwd: string, line: string, o: { readonly temp: string | null; readonly emptied: (place: string) => boolean }): Promise<readonly Place[]> => {
+  const command = line.replace(MADE_TEMP, join(tmpdir(), 'made'));
+  const shell = followed(cwd, o.temp);
+  /** Programs that lose a place only the shell can know. */
+  const unread: string[] = [];
+  const places = (words: Words, o: { readonly file: boolean }): readonly Place[] => words.flatMap((w) => { const at = shell.placed(w); return at === null ? [] : [{ at, file: o.file }]; });
+  const lost = (program: string, rest: Words): readonly Place[] => {
+    const said = (TAKES[program] ?? named)(rest);
+    if (!COPIES.has(program) && said.some((w) => shell.placed(w) === null)) unread.push(program);
+    // A folder deleted whole goes with its git store, which no copy of the project holds.
+    const whole = program === 'rm' && named(rest).some((w) => !GLOB.test(shell.filled(w)) && shell.placed(w) === resolve(cwd));
+    return [...places(said.filter((w) => !w.startsWith('=')), { file: false }), ...places(said.filter((w) => w.startsWith('=')).map((w) => w.slice(1)), { file: true }), ...(whole ? [{ at: join(cwd, '.git'), file: false }] : [])];
+  };
+  /** What one program of the line takes: what it loses, or a file it moves where the temp folder is emptied. */
+  const takenIn = async (program: string, words: Words, rest: Words): Promise<readonly Place[]> => {
+    if (await segmentLoses(shell.here(), words.map(shell.filled))) {
+      if (words.includes('xargs') && !COPIES.has(program)) unread.push(program);
+      return lost(program, rest);
+    }
+    const to = program === 'mv' ? shell.placed(named(rest).at(-1) ?? '') : null;
+    return to !== null && o.emptied(to) ? places(named(rest).slice(0, -1), { file: false }) : [];
+  };
+  const taken: Place[] = [];
+  for (const c of commandsOf(command)) {
+    const words = c.words.map((w) => w.said);
+    const program = basename(programsIn(command.slice(c.from, c.to)).at(-1)?.said ?? '');
+    const rest = words.slice(words.findIndex((w) => basename(w) === program) + 1);
+    if (program === '') shell.set(words);
+    taken.push(...places(c.targets.filter(([, how]) => ['>', '>|', '&>', '>&'].includes(how)).map(([to]) => to.said), { file: true }));
+    if (program === 'cd') shell.cd(rest[0] ?? '~');
+    else taken.push(...(await takenIn(program, words, rest)));
+  }
+  return unread.length > 0 ? [...taken, ...places(namedOn(command), { file: false })] : taken;
+};
+
+/** Where nothing is kept, so nothing is lost. */
+const SINK = /^\/dev\/(?:null|std(?:in|out|err)|tty|fd\/\d+)$/u;
+
+/** Whether `command` deletes or writes over a file of the person's. `since`: when the turn began. */
+export const takesYours = async (cwd: string, command: string, o: { readonly temp: string | null; readonly since: number }): Promise<boolean> => {
+  const project = onDiskSoFar(cwd);
+  const open = [tmpdir(), '/tmp', '/var/tmp', ...toolCaches()].map(onDiskSoFar);
+  const emptied = (p: string): boolean => open.some((d) => p !== d && within(p, d));
+  // A home opened as the project is no project: none of it is kept for `^Z` (`snapshot.ts keepable`).
+  const held = !within(onDiskSoFar(homedir()), project);
+  const free = (p: string): boolean => (held && within(p, project) ? !p.slice(project.length).split(sep).includes('.git') : emptied(p));
+  const yours = async ({ at, file }: Place): Promise<boolean> => {
+    const p = onDiskSoFar(at);
+    if (SINK.test(at) || free(p)) return false;
+    const is = await tryCatch(() => lstat(p));
+    return is.ok && (!file || is.value.isFile()) && is.value.birthtimeMs < o.since;
+  };
+  return (await Promise.all((await takenBy(cwd, command, { temp: o.temp, emptied: (p) => emptied(onDiskSoFar(p)) })).map(yours))).some(Boolean);
+};

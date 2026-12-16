@@ -476,8 +476,8 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   one that publishes, spends, reads a secret, deletes or replaces a file past the project, records you, runs as the
   administrator, changes the machine's settings or reaches another machine, and for one a rule of yours says to ask
   about. At manual and plan every command that does more than look is a card; on Briefy's own news, so it is on every
-  dial below full-auto. A line that may lose a project file is kept first, and `^Z` puts the files back; where no copy
-  can be made, it is a card. This is a reading of the command's text: a script can do what its line does not say, and
+  dial below full-auto. A line that may lose a project file is kept first where a copy can be made, and `^Z` puts the
+  files back. Temp folders are free to write and delete in. This is a reading of the command's text: a script can do what its line does not say, and
   a program written on the line runs as a script does. Never from a phone. On Cursor and Copilot the card comes only
   for the calls their CLI asks about; what it allows by itself, Briefy shows and does not hold.
 - **A task's one command outside the sandbox.** A tool that refuses to run inside any sandbox (SwiftPM, Bazel,

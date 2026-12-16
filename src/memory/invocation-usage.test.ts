@@ -132,7 +132,7 @@ describe('invocation and work request identities', () => {
     expect(Object.keys(db.prepare('SELECT * FROM invocations').get() ?? {})).not.toContain('retries');
     db.close();
     const upgraded = freshStore(path);
-    expect(upgraded.reservedCalls(parent)).toMatchObject({ ok: true, value: [{ reserved: 500, retries: 0, usd: null, booked: 0, cut: false }] });
+    expect(upgraded.reservedCalls(parent)).toMatchObject({ ok: true, value: [{ reserved: 500, retries: 0, usd: null, cut: false }] });
     expect(upgraded.abandonInvocations()).toMatchObject({ ok: true, value: [{ id: 'one', usd: null, cut: true }] });
     expect(upgraded.invocationIssues({ allowReservedPending: true })).toEqual({ ok: true, value: [] });
     upgraded.close();

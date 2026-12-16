@@ -122,10 +122,9 @@ describe('the edits the dial lets through unasked', () => {
   it('reads a git store at any depth, and a link that leads out of the folder, as outside: one card at auto-edits', async () => {
     expect(ownTool({ kind: 'edit', path: 'sub/.git/config' }, '/repo').tool.permission).toBe('outward');
     const dir = mkdtempSync(join(tmpdir(), 'own-link-'));
-    const away = mkdtempSync(join(tmpdir(), 'own-away-'));
-    symlinkSync(away, join(dir, 'link'));
-    expect(ownTool({ kind: 'edit', path: 'link/x.txt' }, dir).tool.permission).toBe('outward');
-    expect(await asks(dir, 'link/x.txt')).toBe(1);
+    symlinkSync('/etc', join(dir, 'link'));
+    expect(ownTool({ kind: 'edit', path: 'link/hosts' }, dir).tool.permission).toBe('outward');
+    expect(await asks(dir, 'link/hosts')).toBe(1);
     expect(await asks(dir, 'notes.md')).toBe(0);
   });
 
@@ -140,14 +139,16 @@ describe('the edits the dial lets through unasked', () => {
 
   // The owner, 2026-11-30: a helper written to /private/tmp/briefy-wpdf-build/md2pdf.py asked "change …, outside this
   // folder?", where a plain agent CLI writes its helpers to its scratch space unasked.
-  it('lets the chat write a temp folder it makes, again later in the session, and asks for another temp folder’s files', async () => {
+  it('lets the chat write in a temp folder, one it makes or one that is there, and asks for a file of yours', async () => {
     const { door, cards } = doorIn(mkdtempSync(join(tmpdir(), 'own-project-')));
     const scratch = join(tmpdir(), `own-scratch-${String(process.pid)}-${String(Date.now())}`);
     expect(await door.permit({ kind: 'edit', path: join(scratch, 'md2pdf.py') })).toBeNull();
     mkdirSync(scratch);
     expect(await door.permit({ kind: 'edit', path: join(scratch, 'style.css') })).toBeNull();
     expect(cards()).toBe(0);
-    await door.permit({ kind: 'edit', path: join(mkdtempSync(join(tmpdir(), 'own-other-')), 'x.py') });
+    expect(await door.permit({ kind: 'edit', path: join(mkdtempSync(join(tmpdir(), 'own-other-')), 'x.py') })).toBeNull();
+    expect(cards()).toBe(0);
+    await door.permit({ kind: 'edit', path: '/etc/hosts' });
     expect(cards()).toBe(1);
   });
 });

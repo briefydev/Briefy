@@ -11,9 +11,9 @@ type InvocationOutcome = 'success' | 'error' | 'cancelled' | 'closed' | 'abandon
 export type InvocationRecord = InvocationStart & { readonly usageState: 'pending' | 'complete' | 'incomplete' | 'conflict'; readonly usage: Usage | null; readonly terminal: boolean; readonly ledgerId: number | null; readonly consumerOutcome: string | null; readonly issue: string; readonly coverage: 'single-observed-fetch' | null };
 /** A call its request reserved before it was sent (v68): what it may spend, and what it has proven so far; a count whose
  *  call never reached its end settles nothing, and reads `incomplete`. `retries`: the tries after its first that were
- *  counted (v69). `usd`: the dollars its reservation may cost, null for a row from before v69 or one nobody priced;
- *  `booked`, the dollars its ledger row holds. `cut`: a start closed it, and it had not reached its end (`abandonInvocations`). */
-export type ReservedCall = Pick<InvocationStart, 'id' | 'role' | 'path' | 'workerId' | 'model'> & { readonly reserved: number; readonly usage: Usage | null; readonly usageState: InvocationRecord['usageState']; readonly retries: number; readonly usd: number | null; readonly booked: number; readonly cut: boolean };
+ *  counted (v69). `usd`: the dollars its reservation may cost, null for a row from before v69 or one nobody priced.
+ *  `cut`: a start closed it, and it had not reached its end (`abandonInvocations`). */
+export type ReservedCall = Pick<InvocationStart, 'id' | 'role' | 'path' | 'workerId' | 'model'> & { readonly reserved: number; readonly usage: Usage | null; readonly usageState: InvocationRecord['usageState']; readonly retries: number; readonly usd: number | null; readonly cut: boolean };
 export type InvocationStore = {
   /** `reserve`: asked in the same transaction, before the call is written — the tokens its day holds for
    *  it (`harness/spend-reservations.ts callsToday`). `usd`: the dollars those tokens may cost. */
@@ -96,9 +96,9 @@ const RETRIED = 'its provider tried again; each counted try is held at its reser
 const reservedCall = (row: Record<string, unknown>): ReservedCall => {
   const start = parsedStart(json(row['start']));
   return { id: start.id, role: start.role, reserved: z.number().int().positive().parse(row['reserved']), usage: row['usage'] === null ? null : normalized(json(row['usage'])), usageState: USAGE_STATE.parse(row['usage_state']),
-    retries: count.int().parse(row['retries']), usd: count.nullable().parse(row['reserved_usd']), booked: count.parse(row['booked']), cut: row['cut'] === 1, path: start.path, workerId: start.workerId, model: start.model };
+    retries: count.int().parse(row['retries']), usd: count.nullable().parse(row['reserved_usd']), cut: row['cut'] === 1, path: start.path, workerId: start.workerId, model: start.model };
 };
-const RESERVED = "SELECT i.start, i.reserved, i.usage, CASE WHEN i.usage_state = 'complete' AND i.terminal = 0 THEN 'incomplete' ELSE i.usage_state END AS usage_state, i.retries, i.reserved_usd, COALESCE(u.cost_usd, 0) AS booked, COALESCE(i.consumer_outcome = 'abandoned', 0) AND i.terminal = 0 AS cut FROM invocations i LEFT JOIN usage u ON u.invocation_id = i.id WHERE i.reserved IS NOT NULL AND";
+const RESERVED = "SELECT i.start, i.reserved, i.usage, CASE WHEN i.usage_state = 'complete' AND i.terminal = 0 THEN 'incomplete' ELSE i.usage_state END AS usage_state, i.retries, i.reserved_usd, COALESCE(i.consumer_outcome = 'abandoned', 0) AND i.terminal = 0 AS cut FROM invocations i WHERE i.reserved IS NOT NULL AND";
 /** An ended call that reserved, with nothing recorded against it but tries its request and its day each hold. */
 const BOUNDED = `(i.reserved IS NOT NULL AND i.consumer_outcome IS NOT NULL AND i.usage_state <> 'conflict' AND (i.issue = '' OR (i.retries > 0 AND i.issue = '${RETRIED}')))`;
 const requireDispatch = (db: Db, start: InvocationStart): void => {

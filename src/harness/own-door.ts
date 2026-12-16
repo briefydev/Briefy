@@ -11,7 +11,7 @@ import { paths } from '../core/paths.js';
 import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
 import { putEach } from '../core/undo.js';
 import type { OwnCall, OwnDoor } from '../providers/types.js';
-import { editMakes, inFolder, ownRefusal, ownTool, ruled, scratchFor } from '../tools/own.js';
+import { inFolder, inScratch, ownRefusal, ownTool, ruled } from '../tools/own.js';
 import { nativeCommand } from '../tools/own-shell.js';
 import { asksFirst, type Snap } from '../tools/weighed.js';
 import type { ToolContext } from '../tools/types.js';
@@ -19,7 +19,6 @@ import { forCall, type Permits } from './dispatch.js';
 import { editMeasured } from './made-here.js';
 import { neverRules } from './never.js';
 import { EDITS, settleSnap } from './snapshot.js';
-import { turnMade } from './turn-scratch.js';
 
 const editsDir = (): string => join(paths.home, EDITS);
 
@@ -52,8 +51,6 @@ export type OwnDoorOptions = { readonly permits: Permits; readonly context: () =
 
 export const createOwnDoor = (o: OwnDoorOptions): OwnDoor => {
   const open = new Map<string, Open>();
-  /** The temp folders this session's edits made: the chat's own scratch (`tools/own.ts scratchFor`). */
-  const scratch = new Set<string>();
   /** The files this turn has kept already: a turn's second edit of a file keeps nothing, so `^Z` goes back to
    *  before the turn's first. */
   const keptIn = new Map<string, Set<string>>();
@@ -87,16 +84,9 @@ export const createOwnDoor = (o: OwnDoorOptions): OwnDoor => {
     if (refused === null && snap !== null && callId !== undefined) snaps.set(callId, { snap, command: call.command });
     return refused;
   };
-  const edited = async (call: Extract<OwnCall, { readonly kind: 'edit' }>, ctx: ToolContext): Promise<string | null> => {
-    // The turn's own: its folder, and what its shell lines made (`turn-scratch.ts`), shared both ways.
-    const turn = ctx.turnKind === 'event' ? new Set<string>() : turnMade(ctx.cwd, ctx.turnId);
-    const at = resolve(ctx.cwd, call.path);
-    const top = inFolder(ctx.cwd, call.path) ? null : await scratchFor(at, new Set([...scratch, ...turn]));
-    const makes = top === null ? null : await editMakes(at);
-    const refused = await dialled(ruled(ownTool(call, ctx.cwd, { scratch: top !== null }), call, ctx), ctx);
-    // What this edit makes is the session's and the turn's own: never the folder it lies in.
-    if (refused === null && makes !== null) { scratch.add(makes); turn.add(makes); }
-    return refused;
+  const edited = (call: Extract<OwnCall, { readonly kind: 'edit' }>, ctx: ToolContext): Promise<string | null> => {
+    const scratch = !inFolder(ctx.cwd, call.path) && inScratch(resolve(ctx.cwd, call.path));
+    return dialled(ruled(ownTool(call, ctx.cwd, { scratch }), call, ctx), ctx);
   };
   return {
     measured: async (id) => {

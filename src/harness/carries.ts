@@ -336,14 +336,11 @@ const CURL_SWITCHES: ReadonlySet<string> = new Set([
 ]);
 /** An option as curl reads it from a word: a long one, a bundle's switch letters, or one letter with its value. */
 type Named = { readonly name: string; readonly value: string };
-/** …whether its value is the next word, rather than glued to its own, */
-type Option = Named & { readonly next: boolean };
-/** …and whether the word surely stands as an option, rather than as the value of the long option before it, and which
- *  word its value is, when it is a word of its own (else -1). */
-type CurlOption = Named & { readonly sure: boolean; readonly at: number };
+/** …and whether the word surely stands as an option, rather than as the value of the long option before it. */
+type CurlOption = Named & { readonly sure: boolean };
 /** What one word says: its options, how many words after it it took as a value, and whether the word after those
  *  surely stands as an option. */
-type Read = { readonly options: readonly Option[]; readonly took: number; readonly sure: boolean };
+type Read = { readonly options: readonly Named[]; readonly took: number; readonly sure: boolean };
 const NO_OPTION: Read = { options: [], took: 0, sure: true };
 /** How a fetch reads its words: the short letters that take a value, the long names known to take the next word, and
  *  the long switches known to take none. */
@@ -358,17 +355,17 @@ const longOption = (grammar: Grammar, word: string, next: string): Read => {
   const at = word.indexOf('=');
   const name = at < 0 ? word : word.slice(0, at);
   const takes = at < 0 && grammar.takes(name);
-  return { options: [{ name, value: at < 0 ? next : word.slice(at + 1), next: at < 0 }], took: takes ? 1 : 0, sure: at >= 0 || takes || grammar.switches.has(name) };
+  return { options: [{ name, value: at < 0 ? next : word.slice(at + 1) }], took: takes ? 1 : 0, sure: at >= 0 || takes || grammar.switches.has(name) };
 };
 
 /** A bundle's options: its switch letters, then the first letter that takes a value, with the rest of the word — else
  *  the next word. `-sSd a=1` is silent, show-error, data; `-od` is `-o d`. */
 const shortOptions = (grammar: Grammar, letters: string, next: string): Read => {
   const at = letters.search(grammar.letters);
-  const switches = { name: `-${at < 0 ? letters : letters.slice(0, at)}`, value: '', next: false };
+  const switches = { name: `-${at < 0 ? letters : letters.slice(0, at)}`, value: '' };
   if (at < 0) return { options: [switches], took: 0, sure: true };
   const rest = letters.slice(at + 1);
-  return { options: [switches, { name: `-${letters[at] ?? ''}`, value: rest === '' ? next : rest, next: rest === '' }], took: rest === '' ? 1 : 0, sure: true };
+  return { options: [switches, { name: `-${letters[at] ?? ''}`, value: rest === '' ? next : rest }], took: rest === '' ? 1 : 0, sure: true };
 };
 
 const wordOptions = (grammar: Grammar, word: string, next: string): Read =>
@@ -380,7 +377,7 @@ const optionsOf = (grammar: Grammar, words: readonly string[]): readonly CurlOpt
   let sure = true;
   for (let i = 0; i < words.length && words[i] !== '--'; i += 1) {
     const read = wordOptions(grammar, words[i] ?? '', words[i + 1] ?? '');
-    options.push(...read.options.map(({ name, value, next }) => ({ name, value, sure, at: next ? i + 1 : -1 })));
+    options.push(...read.options.map((option) => ({ ...option, sure })));
     [sure, i] = [read.sure, i + read.took];
   }
   return options;
@@ -413,33 +410,6 @@ const wgetSends = (words: readonly string[]): boolean =>
     return abbreviates(name, WGET_METHOD, WGET_LEAST.method) && sendingMethod(at < 0 ? words[i + 1] ?? '' : word.slice(at + 1));
   });
 
-/** wget's short options that take a value — `-n` too, whose value is `v`, `c`, `d`, `H` or `p` — every other letter a
- *  switch; and its long switches as a line writes them before an option, closed as `CURL_SWITCHES` is. */
-const WGET: Grammar = {
-  letters: /[aABDeiIlnoOPQRtTUwX]/u,
-  takes: () => false,
-  switches: new Set([
-    '--quiet', '--verbose', '--no-verbose', '--continue', '--timestamping', '--no-clobber', '--no-check-certificate', '--server-response',
-    '--show-progress', '--content-disposition', '--recursive', '--no-parent', '--mirror', '--spider', '--force-directories', '--no-directories',
-    '--no-host-directories', '--page-requisites', '--convert-links', '--adjust-extension', '--inet4-only', '--inet6-only',
-  ]),
-};
-/** The options naming a file on this machine that the fetch writes — the response, its headers, cookies, a trace or
- *  a log, the directory it saves in. **Per program**: `-O` is wget's file and curl's remote name, `-c` is curl's
- *  cookie jar and wget's continue. */
-const WRITES: Readonly<Record<'curl' | 'wget', readonly [Grammar, ReadonlySet<string>]>> = {
-  curl: [CURL, new Set(['-o', '--output', '--output-dir', '-D', '--dump-header', '-c', '--cookie-jar', '--trace', '--trace-ascii', '--stderr'])],
-  wget: [WGET, new Set(['-O', '--output-document', '-o', '--output-file', '-a', '--append-output', '-P', '--directory-prefix'])],
-};
-/** **The words a fetch only writes to** (review of task #391's fix): of the words after `curl` or `wget`, the index of
- *  each that is the value of an option naming a file this machine keeps, and so never a URL. Only a value standing in
- *  a word of its own, after a word that surely is that option: after `-d` or an unknown long option, `-o` may be a
- *  value, and the word after it a URL. */
-export const writtenAt = (program: 'curl' | 'wget', words: readonly string[]): ReadonlySet<number> => {
-  const [grammar, writes] = WRITES[program];
-  return new Set(optionsOf(grammar, words).filter(({ name, sure, at }) => sure && at >= 0 && writes.has(name)).map(({ at }) => at));
-};
-
 const BLANK = '_';
 /** The words of a stage as its program is handed them: cut where the scan's blanked line has a blank, so the inside
  *  of a quote, a heredoc body and a substitution each stay one word — one value — and read as the shell hands them,
@@ -471,7 +441,7 @@ const sendsInStage = (stage: string): boolean => {
 
 /** The lines a line runs as lines of their own: what its substitutions run — not in a literal body or single quotes,
  *  where `$(…)` is text — the programs it hands a shell, the bodies a shell runs, and the shell lines another
- *  language's program runs (`os.system("curl …")`, `execSync('curl …')` — R20 review; the reading `runsFetched` has). */
+ *  language's program runs (`os.system("curl …")`, `execSync('curl …')` — R20 review). */
 const linesRun = (one: string): readonly string[] => {
   const stages = stagesOf(one);
   return [...substitutionsIn(expanding(one)), ...stages.flatMap((stage) => inlineProgramOf(stage) ?? []), ...bodiesRun(one), ...foreignShellLines(one, stages)];

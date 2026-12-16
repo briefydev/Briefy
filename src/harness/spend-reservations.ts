@@ -8,7 +8,7 @@ import type { InvocationRecord, ReservedCall } from '../memory/invocation-usage.
 import { taskRequest } from '../memory/task-completion.js';
 import type { Usage } from '../providers/types.js';
 import { SDK_RETRIES } from '../providers/fetch-observation.js';
-import { cachedInputRatio, costUsd, outputRoom } from '../providers/models.js';
+import { cachedInputRatio, outputRoom } from '../providers/models.js';
 import { dayStart, dayTokens, spentOf } from './spend.js';
 import { billedAKey, unpricedOnKey, workerOnAKey } from './key-spend.js';
 import { humanTokens } from './front-format.js';
@@ -51,26 +51,20 @@ const triesAfterFirst = (call: ReservedCall): number => (call.cut && billedAKey(
  *  reserved the output cap it asked, not the larger one sent, so the room its model is given to reason is added: the cap
  *  sent never passed the two together (`models.ts roomToReason`). */
 const mostTokens = (call: ReservedCall): number => call.reserved + (call.usd === null && billedAKey(call) ? outputRoom(call.model) ?? 0 : 0);
-/** Every one of `tokens` at a model's dearest rate: what a row is priced at whose dollars nobody kept at its start. */
-const dearest = (model: string, tokens: number): number => {
-  const none = { input: 0, output: 0, cacheRead: 0 };
-  return Math.max(costUsd(model, { ...none, output: tokens }) ?? 0, costUsd(model, { ...none, input: tokens }) ?? 0, costUsd(model, { ...none, cacheWrite: tokens }) ?? 0);
-};
 /** **What a call still holds of `most`, one try's worth** (`invocation-usage.ts reservedCalls`): one not settled holds it
  *  less what it has `proven`; one whose usage never came back holds it for good (the plan: a missing report is not a
  *  refund); and each try after its first holds it once more, whatever the last try proved. Read, never booked: a
  *  second start, or a second reading, counts the same reservation the same once. */
 const stillHeld = (call: ReservedCall, most: number, proven: number): number => (call.usageState === 'complete' ? 0 : Math.max(0, most - proven)) + triesAfterFirst(call) * most;
 const tokensHeld = (call: ReservedCall): number => stillHeld(call, mostTokens(call), weighed(call.usage === null ? [] : [call.usage]));
-const usdHeld = (call: ReservedCall): number => stillHeld(call, call.usd ?? dearest(call.model, mostTokens(call)), call.booked);
 /** **What the day a call began in holds for it, on a key**, once it no longer runs here and its usage is not whole: its
- *  tokens and its dollars, as its request holds its tokens. A lost leg's claim stays in its day the same way (`dayRoom`),
+ *  tokens, as its request holds them. Never dollars: a guess at what a cut call cost parked tasks at "$52.01" of a $50
+ *  day that had booked $34.17 (2026-12-14). A lost leg's claim stays in its day the same way (`dayRoom`),
  *  and like a ledger row a call leaves the day a day after it began. A plan's call bills no key and is in no day's line. */
-export const callsToday = (store: Store, now: number): { readonly tokens: number; readonly usd: number } => {
+export const callsToday = (store: Store, now: number): number => {
   const calls = store.lostCalls(dayStart(now));
   if (!calls.ok) throw calls.error;
-  const onKey = calls.value.filter(billedAKey);
-  return { tokens: onKey.reduce((total, call) => total + tokensHeld(call), 0), usd: onKey.reduce((total, call) => total + usdHeld(call), 0) };
+  return calls.value.filter(billedAKey).reduce((total, call) => total + tokensHeld(call), 0);
 };
 type Room = { readonly room: number; readonly over: string };
 /** One leg's slice of its day (250k weighted, above the p90 leg measured, 210,735 weighted, `estimate.ts budgetCap`,
@@ -83,7 +77,7 @@ const dayRoom = (store: Store, claims: Claims, at: Day): Room => {
   const rows = store.usage({ since: dayStart(at.now) });
   if (!rows.ok) throw rows.error;
   const spent = rows.value.filter(unpricedOnKey).reduce((total, row) => total + spentOf(row, cachedInputRatio(null)).weighted, 0);
-  const others = lostTokens(store, [...claims.open.filter((row) => row.id !== claims.current?.id), ...claims.lost.filter((row) => row.at >= dayStart(at.now))].filter((row) => workerOnAKey(row.workerId))) + callsToday(store, at.now).tokens;
+  const others = lostTokens(store, [...claims.open.filter((row) => row.id !== claims.current?.id), ...claims.lost.filter((row) => row.at >= dayStart(at.now))].filter((row) => workerOnAKey(row.workerId))) + callsToday(store, at.now);
   return { room: dayTokens(at.dayUsd) - spent - others, over: `${String(spent)} tokens spent and ${String(others)} reserved by unresolved dispatches; nothing of the day's token limit on a key is left` };
 };
 

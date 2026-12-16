@@ -405,8 +405,7 @@ export const escalationOf = (never: { readonly rule: string } | null, floor: Flo
 // built were two readings of one grammar, and they drifted. There is no second reading here.
 //
 // **Code alone decides; no model is asked.** Money, a secret, an outward call and a tainted task go to the person,
-// because those are the four the owner carved out by name. A fetch that is run is the fifth (1.44), and it is the
-// row's rather than the owner's by name. The owner's own permit for a program sends it to the answerer; anything
+// because those are the four the owner carved out by name. The owner's own permit for a program sends it to the answerer; anything
 // else is `unknown`, which on the dial is allowed with that said, the jail bounding it.
 
 /** The judge's four words. `deny` is a rule of the owner's; `allow` is the profile's own ruling; `human` and
@@ -416,7 +415,7 @@ type Verdict = 'allow' | 'answerer' | 'human' | 'deny';
 
 /** Which row sent this to a person, in the word the card's first line names. `unknown` is what no rule settled —
  *  **and an unknown is never an allow**. */
-type Because = 'money' | 'secret' | 'outward' | 'remote code' | 'taint' | 'sensitive' | 'unknown';
+type Because = 'money' | 'secret' | 'outward' | 'taint' | 'sensitive' | 'unknown';
 
 /** What a park on the full-auto dial begins with, so the worker and the digest read the row before the request. It
  *  was the first line of a card (`came to you because: `) until full-auto stopped raising cards (2026-09-14). */
@@ -427,7 +426,7 @@ export type Judgment = { readonly verdict: Verdict; readonly because: Because | 
 /** What the code half found, if anything. */
 type Row = { readonly because: Because; readonly why: string };
 
-/** **The code half**: the owner's four named rows and 1.44's fetched program, in the order they outrank each other.
+/** **The code half**: the owner's four named rows, in the order they outrank each other.
  *
  *  Money and secret are `floors.ts`'s own readings, unchanged — P12 built them and they are not built twice
  *  (R7); what differs is only what becomes of them, which is this item's question and not theirs. Outward is

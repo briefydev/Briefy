@@ -1,7 +1,7 @@
 // **How a command of the chat's is decided, on every route** (the owner, 2026-12-15: "end its entire clumsiness"): a CLI's
 // own shell (`own-shell.ts`) and Briefy's, for a model that has none (`shell.ts`). One reading (`hard-limit.ts
 // hardLimit`): a line that publishes, spends, reads a secret, deletes past the project, or changes the machine is a card.
-// A line that may lose a file of the project is kept first, for `^Z`.
+// A line that may lose a file of the project is kept first, for `^Z`, where it can be.
 import { resolve } from 'node:path';
 import { rulesSay } from '../harness/judge.js';
 import { inForce } from '../harness/shadow.js';
@@ -33,12 +33,10 @@ export const weighed = async (call: Command, ctx: ToolContext): Promise<{ readon
   if (limit !== null) return { why: limit, snap: null };
   if (onlyLooks(describePermission('Bash', { command }, ctx.cwd))) return { why: null, snap: null };
   if (dial === null) return { why: '', snap: null };
-  const loses = await losesOrReplaces(ctx.cwd, command);
-  if (!loses && !inlineProgram(command)) return { why: null, snap: null };
+  if (!(await losesOrReplaces(ctx.cwd, command)) && !inlineProgram(command)) return { why: null, snap: null };
   // What a line left running does later, no copy made now can hold.
   const snap = call.background === true ? null : await takeSnap(ctx.cwd);
-  // A program written on the line runs as a script in a file does, kept where it can be; only a line read to lose a file asks.
-  return { why: snap === null && loses ? 'it may delete or replace files, and the project could not be kept for ^Z' : null, snap };
+  return { why: null, snap };
 };
 
 /** **Whether a call is the person's to answer, whatever the CLI's own settings allow** (2026-12-16): a folder's allow list

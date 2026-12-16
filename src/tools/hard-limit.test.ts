@@ -1,6 +1,7 @@
 // Which commands ask first, on every route and dial (`hard-limit.ts`): what publishes, spends, reads a secret, deletes past
 // the project, records the person or changes the machine. Anything else is ordinary work, and runs.
-import { join } from 'node:path';
+import { homedir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { paths } from '../core/paths.js';
 import { keepRule } from '../harness/fixture.js';
@@ -8,6 +9,7 @@ import { rulesSay } from '../harness/judge.js';
 import { fixtureRepo } from '../workers/fixture.js';
 import { toolCtx } from './fixture.js';
 import { hardLimit } from './hard-limit.js';
+import { takesYours } from './yours.js';
 
 /** Those of `lines` that run unasked in a project with a secret and a film in it. */
 const unasked = async (lines: readonly string[]): Promise<readonly string[]> => {
@@ -59,8 +61,33 @@ describe('the one reading of which commands ask first', () => {
     expect(await hardLimit(`echo ok > ${join(paths.home, 'note.txt')}`, ctx, null)).toContain('opens a folder where keys and logins are kept');
   });
 
-  it('asks before a line deletes or replaces a file past the project', async () => {
-    expect(await unasked(['rm -f /etc/briefy-none.txt', 'rm -rf ~/Documents/briefy-none', `python3 -c "import shutil; shutil.rmtree('$HOME/x')"`, 'cp report.docx /etc/hosts', 'rm -rf .git', 'rm -f .git/HEAD', 'rm -rf "$PWD"', 'rm -rf ./'])).toEqual([]);
+  it('asks before a line deletes or replaces a file of yours past the project', async () => {
+    expect(await unasked([
+      'rm -f /etc/hosts', 'cp report.docx /etc/hosts', 'echo x > /etc/hosts', 'sed -i "" s/a/b/ /etc/hosts', 'cd /etc && rm -f hosts', 'D=/etc; rm -f "$D/hosts"', 'bash -c "rm -f /etc/hosts"', 'find /etc -name hosts -delete',
+      'rm -rf ~', 'rm -rf ~/*', 'rm -rf "$HOME"', 'rm -rf /tmp/*', 'rm -rf .git', 'rm -f .git/HEAD', 'rm -rf "$PWD"', 'rm -rf ./', 'git stash drop',
+    ])).toEqual([]);
+  });
+
+  // The read of 2026-12-16: a deletion whose place only the shell knows was taken for one that deletes nothing of yours.
+  it('asks where a deletion may reach any place its line names, and where a line replaces files without saying so', async () => {
+    expect(await unasked([
+      'for d in /etc/hosts /etc/shells; do rm -rf "$d"; done', 'find /etc -name hosts | xargs rm -f', 'rm -f $(find /etc -name hosts)', 'find /etc -name hosts -exec /bin/rm {} +', 'find /etc -name hosts -exec sed -i "" s/a/b/ {} +',
+      'cd /etc && git clean -fdx', 'git -C /etc reset --hard', 'cd /etc && unzip -o /tmp/a.zip', 'echo x &> /etc/hosts', 'rsync -a ./src/ /etc/', 'mv /etc/hosts /tmp/gone',
+    ])).toEqual([]);
+  });
+
+  it('reads a home opened as the project as no project: nothing in it is kept for ^Z', async () => {
+    expect(await takesYours(dirname(homedir()), `rm -rf ${basename(homedir())}`, { temp: null, since: Date.now() })).toBe(true);
+  });
+
+  // 2026-12-16, the owner's till exam: two cards in one job, each for a copy of the project tried in a temp folder.
+  it('asks nothing for work in temp, for what is only read, or for a place it cannot know', async () => {
+    const free = [
+      'cd $(mktemp -d) && cp -R src . && sed -i "" s/a/b/ a.js', 'd=$(mktemp -d) && cp -R src $d/ && cd $d && echo x > a.js && rm -f a.js', 'rm -rf /tmp/briefy-none/x', 'rm -rf "$TMPDIR/out"', 'for f in a b; do rm -f $f.wav; done', 'grep -rl x src | xargs sed -i "" s/a/b/', 'd=$(mktemp -d); cp -R /etc/hosts $d; rm -rf "$d"', 'for f in /etc/*.conf; do cp "$f" out/; done', 'git reset --hard', 'cd $(mktemp -d) && unzip -o a.zip',
+      'cp /etc/hosts report.docx', 'ffmpeg -y -i /etc/hosts talk.mp4', 'find /etc -name hosts -exec grep x {} +', 'sed -i "" "/etc/d" report.docx', 'rm -f a.txt >/dev/null 2>&1', 'tee /dev/null < report.docx', 'unzip -o ~/Downloads/a.zip -d out',
+      'cp -R src ~/', 'rm -f ~/briefy-none.txt', 'git commit -m "git stash drop asks"',
+    ];
+    expect(await unasked(free)).toEqual(free);
   });
 
   // The owner's own cards, 2026-12-13 ("still asks for everything"): none of these is money, publishing, deleting or a secret.

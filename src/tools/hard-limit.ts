@@ -10,13 +10,13 @@ import { piecesOf, runsIn } from '../core/shell-pieces.js';
 import { scan } from '../core/shell-scan.js';
 import { floorOf, liftsIn, secretReadIn } from '../harness/floors.js';
 import { rulesSay } from '../harness/judge.js';
-import { losesOnlyItsOwn } from '../harness/lost-places.js';
-import { inlineProgram, losesOrReplaces, recorder, shellWords } from '../harness/shell.js';
-import { turnMade } from '../harness/turn-scratch.js';
-import { sends, toolCaches } from '../harness/typed-reach.js';
+import { recorder, shellWords } from '../harness/shell.js';
+import { turnBegan } from '../harness/turn-scratch.js';
+import { sends } from '../harness/typed-reach.js';
 import { describePermission } from '../workers/describe.js';
 import { keptFromWorkers, ownLog } from '../workers/jail.js';
 import type { ToolContext } from './types.js';
+import { takesYours } from './yours.js';
 
 const word = (w: string): string => basename(w.replace(/^\\/u, ''));
 const ADMIN: ReadonlySet<string> = new Set(['sudo', 'doas', 'su']);
@@ -27,7 +27,6 @@ const NETWORK: ReadonlySet<string> = new Set(['ssh', 'scp', 'sftp', 'ftp', 'nc',
 /** A place on another machine, as rsync names one (`host:path`): one between two folders here is a copy. */
 const AWAY = /^[^\s/:'"-][^\s/:'"]*:/u;
 const GH_MAKES: ReadonlySet<string> = new Set(['pr', 'issue', 'gist', 'repo']);
-const NAMES_HOME = /(?:^|[\s'"=:(])~|\$HOME\b|\$\{HOME\}/u;
 const DEFAULTS_WRITE: ReadonlySet<string> = new Set(['write', 'delete', 'import']);
 const SHELLS: ReadonlySet<string> = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh']);
 
@@ -58,11 +57,14 @@ const PUBLISHES: Readonly<Record<string, (run: readonly string[]) => boolean>> =
   gh: ([, what, verb]) => verb === 'create' && GH_MAKES.has(what ?? ''),
   docker: ([, verb]) => verb === 'push',
 };
+/** No copy of the project holds its git store: a stash dropped is gone. */
+const stashLost = (run: readonly string[]): boolean => { const at = gitVerbAt(run); return run[at] === 'stash' && ['drop', 'clear'].includes(run[at + 1] ?? ''); };
 const RUN_LIMITS: readonly (readonly [(name: string, run: readonly string[]) => boolean, string])[] = [
   [(name) => ADMIN.has(name), 'it runs as the administrator'],
   [(name, run) => sends([name, ...run.slice(1)]) !== undefined || PUBLISHES[name]?.(run) === true, 'it publishes'],
   [(name, run) => MACHINE.has(name) || (name === 'defaults' && DEFAULTS_WRITE.has(run[1] ?? '')), 'it reaches the machine’s settings, keychain or clipboard'],
   [(name, run) => NETWORK.has(name) || (name === 'rsync' && run.some((w) => AWAY.test(w))), 'it reaches another machine'],
+  [(name, run) => name === 'git' && stashLost(run), 'it throws away stashed work, which ^Z cannot bring back'],
 ];
 const runLimit = (run: readonly string[]): string | undefined => RUN_LIMITS.find(([asks]) => asks(word(run[0] ?? ''), run))?.[1];
 
@@ -83,6 +85,8 @@ const limitOf = (command: string, at: At): string | undefined => {
     ?? secretOrMoney(text, at)
     ?? innerOf(command, runs).map((inner) => limitOf(inner, at)).find((why) => why !== undefined);
 };
+/** A line, and every line it runs inside it. */
+const linesIn = (command: string): readonly string[] => { const text = bodiless(command); return [text, ...innerOf(command, runsIn(text)).flatMap(linesIn)]; };
 /** **Which of the places a line could name are on disk**, asked once, without blocking: every piece of its text between
  *  quotes, spaces, `=` and the shell's joins, as the folder places it. */
 const placesThere = async (cwd: string, command: string): Promise<(path: string) => boolean> => {
@@ -98,7 +102,9 @@ export const hardLimit = async (command: string, ctx: ToolContext, temp: string 
   if (rule.kind === 'ask') return `your rule says to ask first: ${rule.rule}`;
   const said = limitOf(command, { ctx, there: await placesThere(ctx.cwd, command) });
   if (said !== undefined) return said;
-  if (((await losesOrReplaces(ctx.cwd, command)) || inlineProgram(command)) && NAMES_HOME.test(bodiless(command))) return 'it may delete or replace a file in your home';
-  const own = await losesOnlyItsOwn(ctx.cwd, command, { own: turnMade(ctx.cwd, ctx.turnId), inside: toolCaches(), ...(temp === null ? {} : { temp }) });
-  return own ? null : 'it deletes or replaces a file past the project and the turn’s own places';
+  const since = turnBegan(ctx.cwd, ctx.turnId);
+  for (const line of linesIn(command)) {
+    if (await takesYours(ctx.cwd, line, { temp, since })) return 'it deletes or replaces a file of yours past the project';
+  }
+  return null;
 };

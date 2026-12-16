@@ -54,7 +54,7 @@ export const loginProbeOf = (req: PermissionRequest): string | null => {
 };
 
 /** The rows a probe would have parked on: the call leaves the machine, or the model half read it as sensitive or could
- *  not read it. Never money, a secret, taint or a fetched program — those park whatever the call looks like. */
+ *  not read it. Never money, a secret or taint — those park whatever the call looks like. */
 const ROWS: ReadonlySet<string> = new Set(['outward', 'sensitive', 'unknown']);
 
 /** A probe the dial would park, refused in its place: the owner's card raised once per task and CLI — the same card while

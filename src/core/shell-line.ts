@@ -3,7 +3,7 @@
 // machine, and both read the line through these (R6: split out of `modes.ts` at its line limit; R7: one reading).
 // What is quoted, a comment, a heredoc body or inside a group is decided once, by `shell-scan.ts`.
 import { CONTINUED, PIPELINES, pipelineOfOpening, STAGES, type Pipeline } from './shell-opener.js';
-import { pipedFrom, pipedFromInto, scan, spliced, stagesWithBodies, type Cut, type Scanned } from './shell-scan.js';
+import { scan, spliced, stagesWithBodies, type Scanned } from './shell-scan.js';
 import { SHELL_LINE } from './budgets.js';
 import { argvOf, commandQuotes } from './literals.js';
 import { wordText } from './shell-word.js';
@@ -286,7 +286,7 @@ const EVALS: Runner = { inline: /^-[a-z]*e/iu, stdin: null };
 const PHP: Runner = { inline: /^-[a-z]*r/iu, stdin: null };
 const SOURCES: Runner = { inline: null, stdin: null };
 /** A runner whose program follows a verb of its own: `deno run -` reads it from stdin, `deno run main.ts` from disk. */
-export const BY_VERB: Runner = { inline: null, stdin: null };
+const BY_VERB: Runner = { inline: null, stdin: null };
 const RUNNERS: ReadonlyMap<string, Runner> = new Map<string, Runner>([
   ['sh', SHELL], ['bash', SHELL], ['zsh', SHELL], ['dash', SHELL], ['ksh', SHELL],
   ['python', PYTHON], ['python3', PYTHON], ['node', { inline: /^(-[a-z]*[ep]|--(eval|print))/iu, stdin: null }],
@@ -308,7 +308,6 @@ const BUILTIN_RUNNERS: ReadonlySet<string> = new Set(['eval', 'source', '.']);
  *  as its `-x`, and read only as `-` they hid the program `-c` ran and the script run after them (R20 review of
  *  `4fcaf2f`) — or stdin from somewhere. */
 const HOW = /^([-+]|<+$)/u;
-export const STAGE_START = /[;&|(\x60\n]/u;
 
 /** A word as the program it names: `/usr/bin/bash`, `'bash'`, `"bash"` and a group's `(bash)` all start `bash` — a
  *  glued parenthesis hid the runner a fetch was piped into (R20 pass 8, blocker 7). Its closing run is matched from
@@ -357,7 +356,7 @@ export const runnerOf = (stage: string): Runner | undefined => RUNNERS.get(progr
 /** The how-words straight after the program, up to the first word that is not one — a shell option's value is one:
  *  `bash -o pipefail i.sh` runs `i.sh`, and read as running `pipefail` the download it ran went unmatched (R20 review of
  *  `8f4cf85`). */
-export const howOf = (words: readonly string[]): readonly string[] => {
+const howOf = (words: readonly string[]): readonly string[] => {
   const rest = words.slice(1);
   const what = rest.findIndex((w, i) => !HOW.test(w) && !TAKES_A_VALUE.test(rest[i - 1] ?? ''));
   return what < 0 ? rest : rest.slice(0, what);
@@ -382,17 +381,6 @@ export const withoutBodies = (command: string, which: Bodies): string => {
   return spliced(command, dropped.flatMap((h) => [[h.at + OPENS.length, h.rest], [h.body, h.end]] as const), () => '');
 };
 const OPENS = '<<';
-
-/** **The programs a shell is handed on a heredoc**, each a line of its own — a shell's, not `python3 - <<'PY'`'s, whose
- *  body is Python, and read as a shell line it carded ten real commands on the corpus: `bash -s <<'EOF'⏎curl -o i.sh …⏎sh
- *  i.sh⏎EOF` runs its body, and read as one joined word of the opener it went quiet (R20 review of `be2e813`). */
-/** **Every body read as a line of its own**, where it is a shell's or nobody's program — only `python3 - <<'PY'` and its
- *  kind hand theirs to another language. Four reviews found a body taken for data that bash then ran: inside a group
- *  piped on (`(cat <<'EOF'…) | bash`), a keyword group (`if …; then cat <<'EOF'…; fi | bash`), a function, a `$(cat
- *  <<'EOF'…)` handed to `-c`, a file it was written to and then run. Guessing where a body's text goes stopped here:
- *  whatever it goes to, a body that holds a fetch run is a line that holds one. The cost is a card on a README heredoc
- *  that quotes an installer, which 1.44 had taken away (§25.83). */
-export const bodiesRead = (command: string): readonly string[] => bodiesWhere(command, shellsBody);
 
 const isShell = (runner: Runner | undefined): boolean => runner === SHELL || runner === SOURCES;
 /** **A body is another language's in two shapes, and a shell's line in every other**: that language's runner opens it
@@ -478,49 +466,14 @@ export const segmentsOf = (command: string): readonly string[] => command.replac
 const WRITES_A_FILE = /(?<![<>])(?:&>>?|>>?\|?)[ \t]*(?!\/dev\/(?:null|stdout|stderr|tty)(?![\w./-]))[^\s&|;<>]/u;
 export const writesAFile = (one: string): boolean => WRITES_A_FILE.test(masked(one));
 
-/** The line cut at every separator outside quotes, comments and bodies, **the quoted text kept** — 1.44 emptied the
- *  quotes and then cut, so the fetch in `echo "$(curl …)" | bash` was gone before any stage was asked whether it
- *  fetched (R20 pass 7) — and between each two stages, the cut: a pipe or not, and how deep in groups it stands. */
-const cutsOf = (one: string): { readonly stages: readonly string[]; readonly cuts: readonly Cut[] } => {
-  const { code, depth } = scan(one);
-  const found = [...code.matchAll(CUTS)];
+/** The stages of a command as it was written, cut where the shell cuts (never inside a quoted string, a comment or a
+ *  body), **the quoted text kept**: emptied first, the fetch in `echo "$(curl …)" | bash` was gone (R20 pass 7). */
+export const stagesOf = (one: string): readonly string[] => {
+  const found = [...scan(one).code.matchAll(CUTS)];
   const ends = [...found.map((m) => [m.index, m.index + m[0].length] as const), [one.length, one.length] as const];
-  const stages = stagesWithBodies(one, ends.map((_, i) => ends[i - 1]?.[1] ?? 0), ends.map(([end]) => end));
-  return { stages, cuts: found.map((m) => ({ pipe: STAGES_ONLY.test(m[0]), depth: depth.get(m.index) ?? 0 })) };
+  return stagesWithBodies(one, ends.map((_, i) => ends[i - 1]?.[1] ?? 0), ends.map(([end]) => end));
 };
 const CUTS = new RegExp(`${PIPELINES.source}|${STAGES.source}|\\n`, 'gu');
-const STAGES_ONLY = new RegExp(`^(?:${STAGES.source})$`, 'u');
-
-/** The stages of a command as it was written, cut where the shell cuts — never inside a quoted string. */
-export const stagesOf = (one: string): readonly string[] => cutsOf(one).stages;
-
-/** **Is a stage that `from` names piped into one that `into` names**, through any stages between and any groups
- *  around them: `{ curl …; } | bash`, `curl … | (bash)`, `curl … | { cat; bash; }` — and never across a `;` at the
- *  pipe's own depth, so `curl -o f …; echo | bash` is a download and then an echo. */
-export const pipesInto = (one: string, from: (stage: string) => boolean, into: (stage: string) => boolean): boolean => {
-  const { stages, cuts } = cutsOf(one);
-  return pipedFromInto(cuts, stages.map(from), stages.map(into));
-};
-
-/** **Is a fetch's output piped into a stage that runs it**: a stage whose code fetches — not a body it hands on, since
- *  `cat <<'EOF' | bash⏎curl … | jq⏎EOF` pipes text — or one that runs what holds a fetch, its own body or one handed down
- *  the pipe to it: `bash <<'EOF' | bash⏎curl …⏎EOF` and `cat <<'EOF' | bash | bash` pipe what the fetch sent (R20 review
- *  of `6e291ce`). `runs` says which stages run what they are handed. */
-export const pipesFetchInto = (one: string, runs: (stage: string) => boolean): boolean => {
-  const { stages, cuts } = cutsOf(one);
-  const into = stages.map(runs);
-  return pipedFromInto(cuts, sendsFetched(stages, cuts, into), into);
-};
-/** **Each stage whose output is what a fetch sent**, as `pipesFetchInto` reads it — for a reader that follows the output
- *  into a file: `bash <<'EOF' > i.sh⏎curl …⏎EOF⏎bash i.sh` saves a download and runs it (R20 review of `4c307bc`). */
-export const fetchingStages = (one: string, runs: (stage: string) => boolean): readonly boolean[] => {
-  const { stages, cuts } = cutsOf(one);
-  return sendsFetched(stages, cuts, stages.map(runs));
-};
-const sendsFetched = (stages: readonly string[], cuts: readonly Cut[], runs: readonly boolean[]): readonly boolean[] => {
-  const handed = pipedFrom(cuts, stages.map((stage) => FETCHES.test(stage)));
-  return stages.map((stage, i) => FETCHES.test(bodiless(stage)) || (runs[i] === true && handed[i] === true));
-};
 
 /** **The program a shell is handed on the line**, as the text it runs — `bash -lc 'curl … | bash'` hands it
  *  `curl … | bash` — or null. Cutting the outer line never looks inside the quotes, so a pipe written there was
@@ -549,11 +502,3 @@ const inlineOf = (stage: string, takes: Takes): string | null => {
   if (!takes(programName(words[at] ?? ''), how) || operand === undefined) return null;
   return wordText(stage, operand.index, operand.index + operand[0].length);
 };
-
-/** **A line the scan could not read whole, naming what the scan exists to catch** — a quote or a backtick never closed,
- *  an opener with no delimiter, a group left open, with a fetch, a program that runs what it is handed, or one of
- *  `named` (the caller's outward words) anywhere in it. Every hole this grammar had was a guess past something like
- *  that, so such a line is read as the worst it could be (delete-79's envelope). The cost is a card on a malformed
- *  line, most of which the shell refuses anyway. A stray closer — `case`'s `a)` — is not unsure. */
-export const unreadWith = (command: string, named: RegExp): boolean => scan(command).unsure && (FETCHES.test(command) || RUNNER_WORD.test(command) || named.test(command));
-const RUNNER_WORD = new RegExp(`(?:^|[^\\w.-])(?:${[...RUNNERS.keys()].filter((name) => name !== '.').join('|')})(?![\\w-])`, 'u');

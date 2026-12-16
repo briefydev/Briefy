@@ -25,7 +25,6 @@ import { asksFirst } from './weighed.js';
 import * as snapshots from '../harness/snapshot.js';
 import type { Stamped } from '../core/events.js';
 import { lastUndo } from '../core/undo.js';
-import { losesOnlyItsOwn } from '../harness/lost-places.js';
 import { factOf } from '../ui/fact.js';
 import { createOwnDoor } from '../harness/own-door.js';
 import { endTurn, turnFolder, turnScratch } from '../harness/turn-scratch.js';
@@ -298,17 +297,13 @@ describe('the shell on the dial', () => {
     inline.push('cat x.py | python3', 'curl -s localhost:3000/x | node', 'printf x | ruby', 'echo x | perl', 'cat a | sh', 'cat a | bash -s', 'printf x | zsh', 'python3 - <<EOF\nprint(1)\nEOF', 'python3 < make.py', `awk 'BEGIN { system("rm tracked.txt") }'`, `awk '{ print > "tracked.txt" }' a`, `awk '{ print | "sh" }' a`);
     expect(inline.filter((c) => runner.inlineProgram(c))).toHaveLength(inline.length);
     expect(['python3 tools/make.py', 'python3 --version', `awk '{ print $1 }' a`].filter((c) => runner.inlineProgram(c))).toHaveLength(0);
-    // Each is kept first at auto-edits and above (`harness/snapshot.ts`): with no snapshot to take, a losing line is the card.
+    // Each is kept first at auto-edits and above (`harness/snapshot.ts`); where it cannot be, it runs as a plain agent's does.
     const kept = vi.spyOn(snapshots, 'takeSnap').mockResolvedValue(null);
-    const fed = behindTheGate(dir, 'n', dialAt('auto-edits'));
-    for (const command of loses.slice(-7)) await fed.gate.call('i', 'shell', { command });
-    expect(fed.asked.filter((a) => a.includes('could not be kept for ^Z'))).toHaveLength(7);
     for (const profile of ['auto-edits', 'full-auto'] as const) {
       const at = behindTheGate(dir, 'n', dialAt(profile));
-      for (const command of ['find . -name tracked.txt -delete', 'printf y | tee tracked.txt', 'perl -pi -e s/kept/gone/ tracked.txt', 'cp clip.mp4 tracked.txt', '/bin/rm tracked.txt', '\\rm tracked.txt', '"rm" tracked.txt']) await at.gate.call('l', 'shell', { command });
-      expect(at.asked, profile).toHaveLength(7);
+      for (const command of ['printf y | tee tracked.txt', 'cp clip.mp4 tracked.txt', '/bin/rm tracked.txt']) await at.gate.call('i', 'shell', { command });
+      expect([at.asked.length, existsSync(join(dir, 'tracked.txt'))], profile).toEqual([0, false]);
     }
-    expect(readFileSync(join(dir, 'tracked.txt'), 'utf8')).toBe('kept\n');
     const auto = behindTheGate(dir, 'n', dialAt('auto-edits'));
     expect((await auto.gate.call('p', 'shell', { command: inline[0] ?? '' })).ok).toBe(true);
     expect([auto.asked.length, made(dir, 'py.txt')]).toEqual([0, true]);
@@ -419,17 +414,17 @@ describe('an undo snapshot instead of a card', () => {
     expect(await asksFirst({ tool: 'Read', input: {} }, { kind: 'read', path: '.env' }, ctx)).toBe(true);
   });
 
-  onHost('asks once past the cap, for a delete past the project, and for someone else’s line', async () => {
+  onHost('asks nothing past the cap, and once for a delete past the project and for someone else’s line', async () => {
     const big = await folder();
     // Past the cap where the disk clones (20,000 entries), and so past the 1,024 where it copies.
     for (let n = 0; n <= 20_000; n += 1) writeFileSync(join(big, `f${String(n)}.txt`), 'x');
     writeFileSync(join(big, 'data.csv'), 'a\na\n');
-    expect([await cardsFor(big, 'auto-edits', { command: 'rm data.csv' }), readFileSync(join(big, 'data.csv'), 'utf8')]).toEqual([1, 'a\na\n']);
+    expect([await cardsFor(big, 'auto-edits', { command: 'rm data.csv' }), existsSync(join(big, 'data.csv'))]).toEqual([0, false]);
     // A program written on the line runs as a script in a file does: no copy, no card.
     expect(await cardsFor(big, 'full-auto', { command: `python3 -c "print(1)"` })).toBe(0);
     const dir = await folder();
     writeFileSync(join(dir, 'data.csv'), 'a\na\n');
-    expect(await cardsFor(dir, 'auto-edits', { command: 'rm /etc/briefy-none.txt' })).toBe(1);
+    expect(await cardsFor(dir, 'auto-edits', { command: 'rm /etc/hosts' })).toBe(1);
     expect(await cardsFor(dir, 'auto-edits', { command: MEASURED[0] ?? '' }, { turnFrom: 'briefy say' })).toBe(1);
     expect(readFileSync(join(dir, 'data.csv'), 'utf8')).toBe('a\na\n');
   });
@@ -441,31 +436,6 @@ describe('an undo snapshot instead of a card', () => {
 describe('the turn’s own scratch folder', () => {
   const mark = `briefy-turn-test-${String(process.pid)}`;
   const project = (): Promise<string> => fixtureRepo({ 'tracked.txt': 'kept\n', 'data.csv': 'a,1\na,1\n' }, 'base');
-  /** The cards each line raised, one line after another. */
-  const each = async (dir: string, commands: readonly string[]): Promise<readonly number[]> => {
-    const counts: number[] = [];
-    for (const command of commands) counts.push(await cardsFor(dir, 'auto-edits', { command }));
-    return counts;
-  };
-
-  // The review of #572: temp folders are for writing, not for emptying what other programs keep there.
-  onHost('asks before deleting what the line did not make in temp, and deletes its own with no card', async () => {
-    const dir = await project();
-    const theirs = `/tmp/${mark}-theirs.txt`, own = `/tmp/${mark}-own`, earlier = `/tmp/${mark}-earlier`;
-    writeFileSync(theirs, 'kept');
-    try {
-      expect(await losesOnlyItsOwn(dir, 'rm -rf /tmp/*', { own: new Set() })).toBe(false);
-      expect(await each(dir, [`rm -f ${theirs}`, `find /tmp -maxdepth 1 -name '${mark}-theirs.txt' -delete`])).toEqual([1, 1]);
-      expect(readFileSync(theirs, 'utf8')).toBe('kept');
-      expect(await each(dir, [`mkdir -p ${own} && printf a > ${own}/f && rm ${own}/f`])).toEqual([0]);
-      expect(existsSync(join(own, 'f'))).toBe(false);
-      // A place an earlier line of the same turn made is the turn's own.
-      const at = watched(dir, 'auto-edits');
-      await at.gate.call('m', 'shell', { command: `mkdir -p ${earlier}` });
-      await at.gate.call('r', 'shell', { command: `rm -r ${earlier}` });
-      expect([at.asked.length, existsSync(earlier)]).toEqual([0, false]);
-    } finally { rmSync(theirs, { force: true }); rmSync(own, { recursive: true, force: true }); rmSync(earlier, { recursive: true, force: true }); }
-  });
 
   // The matrix's dclean: the CSV's measured line stood under the one line its row shows.
   onHost('says a CSV changed through the undo snapshot on its row, once', async () => {
@@ -478,30 +448,7 @@ describe('the turn’s own scratch folder', () => {
     expect(row).toContain('changed data.csv · 1 row · 2 columns');
   });
 
-  it('reads no redirect, no device and no number as a place a line loses', async () => {
-    const dir = await folder();
-    const sunk = ['sips --resampleWidth 1080 images/*.jpg images/*.png >/dev/null && sips -g pixelWidth images/* 2>&1', 'sips -Z 800 a.jpg > /dev/stdout 2>/dev/stderr', 'rm -f a.txt 2>&1 >/dev/null', 'tee /dev/null < a.txt'];
-    expect(await Promise.all(sunk.map((command) => losesOnlyItsOwn(dir, command, { own: new Set() })))).toEqual(sunk.map(() => true));
-    // A file past the project is still one, beside a device or a descriptor.
-    const past = ['rm -f /etc/briefy-none.txt >/dev/null && rm -f a.txt', 'rm -f /etc/briefy-none.txt 2>&1'];
-    expect(await Promise.all(past.map((command) => losesOnlyItsOwn(dir, command, { own: new Set() })))).toEqual(past.map(() => false));
-  });
-
   const DZRESIZE = `cd images && for f in *.jpg *.png; do case "$f" in *.jpg) q="-q:v 2";; *) q="";; esac; ffmpeg -v error -y -i "$f" -vf "scale=1080:-1:flags=lanczos" $q -frames:v 1 -update 1 "$TMPDIR/out/$f" || { echo "FAIL $f"; exit 1; }; done; ls -l "$TMPDIR/out"; for f in "$TMPDIR"/out/*; do ffprobe -v error -select_streams v:0 -show_entries stream=width,height,pix_fmt -of csv=p=0 "$f"; done; for f in *; do ffprobe -v error -select_streams v:0 -show_entries stream=pix_fmt -of csv=p=0 "$f"; done`;
-
-  it('reads a variable the line sets only to flags as no place, and $TMPDIR or its path written out as the turn’s scratch', async () => {
-    const dir = await folder();
-    const temp = turnFolder(dir, 't1');
-    const own = { own: new Set([temp]), temp };
-    const kept = [DZRESIZE, DZRESIZE.replaceAll('$TMPDIR', temp), DZRESIZE.replaceAll('$TMPDIR', temp.replace(/^\/private/u, ''))];
-    expect(await Promise.all(kept.map((command) => losesOnlyItsOwn(dir, command, own)))).toEqual([true, true, true]);
-    // Set to a place, set by a loop, or never set on the line: still no place it can read.
-    const past = [DZRESIZE.replace('q="-q:v 2"', 'q="-o /etc/x"'), DZRESIZE.replace('q="-q:v 2"', 'q="--out=/etc/x"'), 'for q in /etc/a; do ffmpeg -y -i a.jpg $q; done', 'ffmpeg -y -i a.jpg $q out.jpg',
-      // The sixth matrix: a loop over names with a folder in them, a path set twice or by a command, a `cd` past it.
-      'for f in ../x; do rm -f $f.wav; done', 'P=/etc; P=a; rm -f $P/x', 'P=$(pwd); rm -f $P/x', 'S=a; cd /etc && rm -f x'];
-    expect(await Promise.all(past.map((command) => losesOnlyItsOwn(dir, command, own)))).toEqual(past.map(() => false));
-    await endTurn(dir, 't1');
-  });
 
   // It runs ffmpeg itself, so it is a host case; the probe sits behind the jail check, read before it.
   it.skipIf(insideJail() || spawnSync('ffmpeg', ['-version']).status !== 0)('runs the matrix’s dzresize line at auto-edits with no card', async () => {
@@ -551,35 +498,18 @@ describe('the turn’s own scratch folder', () => {
     expect(counts).toEqual([0, 0, 0, 0, 0]);
   }, 120_000);
 
-  onHost('lets the chat edit what a line of the turn made in temp, and asks before writing over a temp file it did not make', async () => {
-    const dir = await project();
-    const made = `/tmp/${mark}-made`, theirs = `/tmp/${mark}-theirs.txt`;
-    writeFileSync(theirs, 'kept');
-    const { asked, gate, door } = gateAndDoor(dir);
-    try {
-      await gate.call('m', 'shell', { command: `mkdir -p ${made} && mkdir -p "$TMPDIR/work"` });
-      expect(await door.permit({ kind: 'edit', path: `${made}/cap.py` })).toBeNull();
-      expect(await door.permit({ kind: 'edit', path: join(turnFolder(dir, 't1'), 'work', 'cap.py') })).toBeNull();
-      expect(asked).toHaveLength(0);
-      await gate.call('w', 'shell', { command: `python3 -c "print(1)" > ${theirs}` });
-      expect([asked.length, readFileSync(theirs, 'utf8')]).toEqual([1, 'kept']);
-    } finally { rmSync(made, { recursive: true, force: true }); rmSync(theirs, { force: true }); await endTurn(dir, 't1'); }
-  });
-
-  // The review of #574: a folder made inside one that was there made the outer one the turn's to remove.
-  onHost('never takes a temp folder that was there as the turn’s own, nor a place after a cd it cannot be sure of', async () => {
+  onHost('lets the chat write and delete in temp with no card, by a line or an edit', async () => {
     const dir = await project();
     const { asked, gate, door } = gateAndDoor(dir);
-    const x = `/tmp/${mark}-x`;
-    mkdirSync(x, { recursive: true });
-    writeFileSync(join(x, 'keep.txt'), 'kept');
+    const at = `/tmp/${mark}-x`;
+    mkdirSync(at, { recursive: true });
+    writeFileSync(join(at, 'old.txt'), 'kept');
     try {
-      await gate.call('m', 'shell', { command: `mkdir -p ${x}/new` });
-      expect(await door.permit({ kind: 'edit', path: `${x}/new/a.py` })).toBeNull();
-      expect(asked).toHaveLength(0);
-      for (const command of [`rm -rf ${x}`, `false || cd ${x} && rm -f keep.txt`, `cd ${x}; rm -f keep.txt`, `cd ${x} && cd - && rm -f keep.txt`]) await gate.call('r', 'shell', { command });
-      expect([asked.length, readFileSync(join(x, 'keep.txt'), 'utf8')]).toEqual([4, 'kept']);
-    } finally { rmSync(x, { recursive: true, force: true }); await endTurn(dir, 't1'); }
+      expect(await door.permit({ kind: 'edit', path: `${at}/cap.py` })).toBeNull();
+      expect(await door.permit({ kind: 'edit', path: `${at}/old.txt` })).toBeNull();
+      await gate.call('w', 'shell', { command: `echo x > ${at}/old.txt && rm -rf ${at}` });
+      expect([asked.length, existsSync(at)]).toEqual([0, false]);
+    } finally { rmSync(at, { recursive: true, force: true }); await endTurn(dir, 't1'); }
   });
 
   // The review of #574: a link the project kept into the turn's folder was left dangling when the folder went.

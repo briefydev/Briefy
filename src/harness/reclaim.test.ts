@@ -248,6 +248,14 @@ describe('a merged task gives its checkout back', () => {
     expect({ merged: merged.ok, there: existsSync(path), worktree: board(store, id)?.worktree }).toEqual({ merged: true, there: false, worktree: '' });
   });
 
+  it('gives a checkout back once where a merge and the sweep it starts both ask, and never reads it half removed', async () => {
+    const r = await readyTask();
+    landedElsewhere(r);
+    const row = { id: r.id, kind: 'task' as const, worktree: r.path, branch: `feat/task-${r.id}` };
+    expect(await Promise.all([results.reclaim(r.store, r.repo, row), reclaimSpent(r.store, r.repo), results.reclaim(r.store, r.repo, row)])).toEqual(['gone', ONE, 'gone']);
+    expect(existsSync(r.path)).toBe(false);
+  });
+
   it('sweeps at boot the checkouts a merge could not reclaim', async () => {
     const ready = await readyTask();
     const { repo, store, path } = ready;

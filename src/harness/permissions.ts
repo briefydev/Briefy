@@ -9,7 +9,6 @@ import { taskIn, type Store } from '../memory/store.js';
 import { UNANSWERED_CALL, type Decision, type PermissionRequest, type WorkerRef } from '../workers/adapter.js';
 import { GRANT, WORKER } from '../core/budgets.js';
 import { cardId, EDIT_PREFIX, NO_CLIENT, UNASKED, WITHDRAWN, type Asker } from './ask.js';
-import { taskChecks, type DeclaredCheck } from './checks.js';
 import { onlyLooks, programLift, reachesOutward, rulingUnder, shellGrantTarget, type Profile, type Ruling } from './modes.js';
 import { clockOnly, escalationOf, judgeOf, PARKED_BECAUSE, releaseHolds, verdictFor, type Facts, type Judgment } from './judge.js';
 import { floorOf, liftsIn, unpermittedHost, PARK_MS, secretReadIn, type Floor } from './floors.js';
@@ -49,8 +48,8 @@ const OPTIONS: readonly string[] = ['allow', 'deny', 'always'];
 const ASK_OPTIONS: readonly string[] = ['allow', 'deny'];
 
 /** What a grant covers: for a shell tool, `shellGrantTarget` — exact for outward commands, the programs it runs
- *  otherwise, so an "always" actually holds for the next near-identical command (R27), and **nothing** for a fetch
- *  that is run (1.44, the ruling is beside that function); the blast radius for anything else. */
+ *  otherwise, so an "always" actually holds for the next near-identical command (R27); the blast radius for anything
+ *  else. */
 const targetOf = (req: PermissionRequest): string | null => {
   if (req.tool === 'Bash' || req.tool === 'command') {
     const command = typeof req.input === 'object' && req.input !== null && 'command' in req.input ? String(req.input.command) : req.what.replace(/^run: /u, '');
@@ -132,7 +131,7 @@ const sayMisfiled = (deps: Deps, said: Set<string>, taskId: string | null, o: { 
  *  is run (`modes.ts rulingUnder`) — and never one a rule of the owner's raised. Everything else full-auto would have
  *  sent to the judge, and there it parks or waits on a model; a park is a refusal, and with the owner at the dial the
  *  card they can see stays theirs to answer. A path past the worktree is the plainest case: a card on every dial. */
-const dialTakes = (ref: WorkerRef, req: PermissionRequest, rule: string | undefined, checks: readonly DeclaredCheck[]): { readonly dialTakes?: true } => (rule === undefined && rulingUnder('full-auto', ref.mode, req, checks).verdict === 'allow' ? { dialTakes: true } : {});
+const dialTakes = (ref: WorkerRef, req: PermissionRequest, rule: string | undefined): { readonly dialTakes?: true } => (rule === undefined && rulingUnder('full-auto', ref.mode, req).verdict === 'allow' ? { dialTakes: true } : {});
 
 /** The card the dial took, listed: allowed, as full-auto allows this call, and when. Never folded — `routine` is for
  *  an act nobody was looking at, and this one was on the owner's screen. */
@@ -300,7 +299,7 @@ const overrideOf = (id: number): string => `/override ${memoryRef(id)} <why>`;
 /** **The dial parks what it would have asked** (the owner, 2026-09-14). `never ask me` is the owner's own consent,
  *  and under it the supervisor allows an outward push (`supervised`); the dial's consent is inferred, and unattended
  *  full-auto pushing outward with nobody watching is what the report must narrate, not what it silently does. So each
- *  of the judge's rows — money, a secret, an outward call, a tainted task, a fetched program, a call the model half
+ *  of the judge's rows — money, a secret, an outward call, a tainted task, a call the model half
  *  reads as sensitive or cannot read — and an owner's rule that says *ask me* is **not done**: the worker is told why
  *  and what lifts it, the digest lists it with the same lift, and the task carries on. */
 const parkedByTheDial = (deps: Deps, o: { readonly taskId: string; readonly now: number; readonly req: PermissionRequest }, park: { readonly why: string; readonly because: string; readonly lift: string }): Decision => {
@@ -323,7 +322,7 @@ const liftFor = (deps: Deps, req: PermissionRequest, verdict: Judgment): string 
   const floor = floorOf(req, lifts);
   if (floor !== null) return floor.lift;
   const host = verdict.because === 'outward' ? addressedHost(req, unpermittedHost(req, lifts) ?? '') : '';
-  if (verdict.because === 'outward' || verdict.because === 'taint' || verdict.because === 'remote code') return host === '' ? OFF_THE_DIAL : `${host} is fine`;
+  if (verdict.because === 'outward' || verdict.because === 'taint') return host === '' ? OFF_THE_DIAL : `${host} is fine`;
   return programLift(req);
 };
 
@@ -396,18 +395,17 @@ export const permissionGate = (deps: Deps): ((ref: WorkerRef, req: PermissionReq
     if (standing.kind === 'deny') return { refused: `forbidden by rule: ${standing.rule}` };
     const now = deps.now?.() ?? Date.now();
     // Awaited for a review's shell call alone: every other call reaches its card on the tick it always did.
-    const checks = ref.mode === 'review' && (req.tool === 'Bash' || req.tool === 'command') ? await reviewChecks(deps.store, ref.taskId) : [];
     const card = (rule?: string): Promise<Decision> => {
       // The developer is at the worker's own terminal (task row 7): the vendor asks them there, in the pane they are
       // typing into — a card of ours beside it would be the same question twice. Everything that decides without a
       // person — the rules above, a grant, the dial's allowance, full-auto's park — decides as it always has.
       if (req.present === true) return Promise.resolve('ask');
-      return askTheUser(deps, { workerId: ref.workerId, taskId: ref.taskId ?? '', requestId: cardId('p', ref.workerId), now, takes: dialTakes(ref, req, rule, checks), signal, ...(rule === undefined ? {} : { rule }) }, req);
+      return askTheUser(deps, { workerId: ref.workerId, taskId: ref.taskId ?? '', requestId: cardId('p', ref.workerId), now, takes: dialTakes(ref, req, rule), signal, ...(rule === undefined ? {} : { rule }) }, req);
     };
     // **Nobody asked outranks the card itself** (P12): a rule outranks the mode, and `never ask me` is about who
     // answers rather than about what may happen, so with it kept nothing below raises a card for this repo — and
     // nor does the dial at full-auto, which parks where the rule would have let the supervisor decide.
-    const at: At = { ref, id: ref.taskId ?? '', req, now, nobody: nobodyHere(deps), card, checks };
+    const at: At = { ref, id: ref.taskId ?? '', req, now, nobody: nobodyHere(deps), card };
     // An `ask` rule asks **every time, in every mode below full-auto**, and never reaches a grant: an "always" given
     // to some other card must not answer a question the owner asked to be shown each time.
     return standing.kind === 'ask' ? askedByRule(deps, at, standing) : byMode(deps, { said, granted, tainted, logins }, at);
@@ -415,21 +413,8 @@ export const permissionGate = (deps: Deps): ((ref: WorkerRef, req: PermissionReq
 };
 
 /** One request as the gate holds it past the rules table: who asked, for which task (`id`, `''` for none), what, when,
- *  who if anyone is asked here, the card that asks them, and the checks a review of it may run (`reviewChecks`). */
-type At = { readonly ref: WorkerRef; readonly id: string; readonly req: PermissionRequest; readonly now: number; readonly nobody: Standing | null; readonly card: (rule?: string) => Promise<Decision>; readonly checks: readonly DeclaredCheck[] };
-
-/** **The checks a review may run** (S92): a review's shell call is asked against the checks its repo declares, read
- *  where the verifier and the progress watch read the project's (`checks.ts taskChecks`) — at the landing tip or the
- *  base, never off the branch under review, whose edits to the declaration give a review nothing to run. The task's own
- *  gate also runs the checks that branch added under names of its own, beside the project's (`verify.ts gateOf`); a
- *  review runs none of them. None for a task with no checkout or no commit to read them at, and where git could not read
- *  them: a review then runs no check, as before. */
-const reviewChecks = async (store: Store, taskId: string | null): Promise<readonly DeclaredCheck[]> => {
-  const row = taskId === null ? undefined : taskIn(store, taskId);
-  if (row === undefined || (row.worktree ?? '') === '') return [];
-  const read = await taskChecks({ worktree: { path: row.worktree ?? '', base: row.base ?? '' } }, row);
-  return read.ok && read.value.ref !== '' ? read.value.checks : [];
-};
+ *  who if anyone is asked here, and the card that asks them. */
+type At = { readonly ref: WorkerRef; readonly id: string; readonly req: PermissionRequest; readonly now: number; readonly nobody: Standing | null; readonly card: (rule?: string) => Promise<Decision> };
 
 /** The owner's own `never ask me`, where that — not the dial — is why nobody is asked. */
 const neverOf = (at: At): Standing | null => (at.nobody?.rule === '' ? null : at.nobody);
@@ -448,7 +433,7 @@ const askedByRule = (deps: Deps, at: At, standing: { readonly rule: string; read
  *  no task on it could start. Live full-auto allows it outright, and shadow allows it **as live does**: the misfiled
  *  line where the task was filed for less, and no digest line, so one run reads the same on both (round 2).
  *  Only the dial: `never ask me` on a lower position was handled above this, and changes no position. */
-const allowedAsAskedFor = (deps: Deps, at: At): boolean => at.nobody?.rule === '' && rulingUnder(deps.dial?.() ?? deps.profile(), at.ref.mode, at.req, at.checks).verdict === 'allow';
+const allowedAsAskedFor = (deps: Deps, at: At): boolean => at.nobody?.rule === '' && rulingUnder(deps.dial?.() ?? deps.profile(), at.ref.mode, at.req).verdict === 'allow';
 
 /** The position that allows this call outright, or `null`: the one in force, or — on the dial, in shadow — full-auto.
  *  On the dial it is named for the dial even where the position in force allows it too, as auto-edits now does a
@@ -480,7 +465,7 @@ const heldByTaint = (seen: Seen, at: At): boolean => at.ref.taskId !== null && s
 /** No rule settled it: the mode in force, then `never ask me`, then an "always", then the judge. */
 const byMode = (deps: Deps, seen: Seen, at: At): Decision | Promise<Decision> => {
   const { ref, req, now } = at;
-  const ruling = rulingUnder(deps.profile(), ref.mode, req, at.checks);
+  const ruling = rulingUnder(deps.profile(), ref.mode, req);
   if (ruling.verdict === 'deny') return { refused: ruling.why };
   const by = heldByTaint(seen, at) ? null : allowedBy(deps, at, ruling);
   if (by !== null) {

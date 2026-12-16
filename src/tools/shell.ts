@@ -9,8 +9,7 @@ import { sleep } from '../core/time.js';
 import { deskProgram, runShell, shellSaid, startShell, type ShellRun } from '../harness/shell.js';
 import { SEEN } from '../harness/show-file.js';
 import { measuring } from '../harness/made-here.js';
-import { linePlaces } from '../harness/lost-places.js';
-import { scratchEnv, turnMade, turnScratch } from '../harness/turn-scratch.js';
+import { scratchEnv, turnScratch } from '../harness/turn-scratch.js';
 import { settleSnap } from '../harness/snapshot.js';
 import { defineTool, toolOk, type ToolContext } from './types.js';
 import { askedOf, weighed, type Snap } from './weighed.js';
@@ -25,7 +24,7 @@ const typedAs = (line: string): string => spaced(spaced(line).replace(RUN_LEAD, 
 
 export const shell = measuring(defineTool({
   name: 'shell',
-  description: 'One command on this machine, run by /bin/sh as the user, in this folder: tests, builds, git, files and media (ffmpeg), the network, apps. Run what the work needs. One that publishes, spends, reads a secret, or deletes past the project asks the user first; what another deletes or replaces in the project is kept, and ^Z puts it back. A command that keeps running goes with background: true. $TMPDIR is emptied when the turn ends.',
+  description: 'One command on this machine, run by /bin/sh as the user, in this folder: tests, builds, git, files and media (ffmpeg), the network, apps. Run what the work needs. One that publishes, spends, reads a secret, or deletes past the project asks the user first; what another deletes or replaces in the project is kept for ^Z, unless the project is too big to copy or the command runs in the background. A command that keeps running goes with background: true. $TMPDIR is emptied when the turn ends.',
   schema: z.object({
     command: z.string().min(1).describe('one shell line, as typed at a terminal'),
     background: z.boolean().optional().describe('true for a command that keeps running: started, left running, answered with its pid'),
@@ -49,7 +48,6 @@ export const shell = measuring(defineTool({
       if (await ctx.ask(askedOf(input.command, why), ['y', 'n']) !== 'y') return err('denied by user: shell');
     }
     if (background) return startedOn(input.command, ctx);
-    await remember(input.command, ctx);
     return kept(await ran(input.command, ctx), snap, input.command, ctx);
   },
 }));
@@ -92,13 +90,6 @@ const startedOn = async (command: string, ctx: ToolContext): Promise<Result<stri
 
 /** **The turn's own temp folder** (`harness/turn-scratch.ts`), on a turn somebody typed: null on the daemon's news. */
 const tempOf = (ctx: ToolContext): Promise<string | null> => (ctx.turnKind === 'event' ? Promise.resolve(null) : turnScratch(ctx.cwd, ctx.turnId));
-/** What a line makes is the turn's own, for a later line to delete. */
-const remember = async (command: string, ctx: ToolContext): Promise<void> => {
-  if (ctx.turnKind === 'event') return;
-  const made = turnMade(ctx.cwd, ctx.turnId);
-  for (const place of (await linePlaces(ctx.cwd, command, (await tempOf(ctx)) ?? undefined)).made) made.add(place);
-};
-
 /** Programs whose run asks for a window: nothing here sees one open, so the answer says so (`show-file.ts SEEN`). */
 const WINDOWED: ReadonlySet<string> = new Set(['open', 'osascript']);
 
