@@ -141,12 +141,13 @@ describe('the jail', () => {
   });
 
   onHost('refuses a container daemon by name, last, whatever socket another rule opened (rooms task row 4)', () => {
-    const p = seatbeltProfile(spec({ net: 'loopback', sockets: ['/var/run'] }));
+    const p = seatbeltProfile(spec({ net: 'loopback', scratch: '/worker/private' }));
     expect(p).toContain('(remote unix-socket (path-literal "/var/run/docker.sock"))');
     expect(p).toContain('(deny process-exec* (literal "/usr/local/bin/docker")');
     expect(p).toContain('(subpath "/Users/dev/.colima")');
-    // After the film's own socket folder: a later rule wins, so nothing opened above reaches the daemon.
-    expect(p.lastIndexOf('docker.sock')).toBeGreaterThan(p.indexOf('(subpath "/var/run")'));
+    // After the worker's own socket folder: a later rule wins, so nothing opened above reaches the daemon.
+    expect(p).toContain('(local unix-socket (subpath "/worker/private"))');
+    expect(p.lastIndexOf('docker.sock')).toBeGreaterThan(p.lastIndexOf('unix-socket (subpath "/worker/private")'));
     const hidden = bwrapArgs(spec({ backend: 'bwrap', net: 'https' })).join(' ');
     // Bubblewrap hides only what is there, by the path the kernel resolves: on Ubuntu /var/run is a link to /run (CI).
     const sock = '/var/run/docker.sock';
@@ -160,12 +161,9 @@ describe('the jail', () => {
     expect([keptFromWorkers(picture), keptFromWorkers(join(paths.home, 'keys.json'))]).toEqual([false, true]);
   });
 
-  it('limits worker sockets to private scratch and keeps the filmed-terminal grant', () => {
+  it('limits worker sockets to private scratch', () => {
     expect(seatbeltProfile(spec({ net: 'loopback' }))).not.toContain('(local unix-socket');
-    const film = seatbeltProfile(spec({ net: 'loopback', sockets: ['/film/home'] }));
-    expect(film).toContain('(allow network-bind network-inbound (local unix-socket (subpath "/film/home")))');
-    expect(film).toContain('(allow network-outbound (remote unix-socket (subpath "/film/home")))');
-    const worker = seatbeltProfile(spec({ scratch: '/worker/private', sockets: ['/'] }));
+    const worker = seatbeltProfile(spec({ scratch: '/worker/private' }));
     expect(worker).toContain('(allow network-bind network-inbound (local unix-socket (subpath "/worker/private")))');
     expect(worker).toContain('(allow network-outbound (remote unix-socket (subpath "/worker/private")))');
     expect(worker).not.toContain('(local unix-socket (subpath "/"))');
@@ -179,7 +177,7 @@ describe('the jail', () => {
     const root = await tempDir(), scratch = join(root, 'scratch'), target = join(root, 'outside');
     mkdirSync(target);
     symlinkSync(target, scratch);
-    const profile = seatbeltProfile(spec({ scratch, sockets: [scratch] }));
+    const profile = seatbeltProfile(spec({ scratch }));
     expect(profile).not.toContain('(local unix-socket');
     expect(profile).not.toContain('(remote unix-socket (subpath');
   });
@@ -200,7 +198,7 @@ describe('the jail', () => {
     const scratches = createScratches();
     try {
       const scratch = scratches.for(await tempDir());
-      const jail = spec({ backend: 'bwrap', writable: [scratch], scratch, sockets: [scratch], pinned: [scratch], cliOutside: { open: [] } });
+      const jail = spec({ backend: 'bwrap', writable: [scratch], scratch, pinned: [scratch], cliOutside: { open: [] } });
       const args = bwrapArgs(jail).join(' ');
       expect(args).toContain(`--tmpfs ${dirname(scratch)} --bind ${scratch} ${scratch}`);
       const rules = jailFor(jail).rules;
@@ -241,7 +239,7 @@ describe('the jail', () => {
       await Promise.all(servers.map((server, i) => new Promise<void>((resolve, reject) => {
         server.once('error', reject); server.listen(targets[i], resolve);
       })));
-      const jail = jailFor(spec({ worktree: root, writable: [scratch], scratch, sockets: [scratch], pinned: [scratch] }));
+      const jail = jailFor(spec({ worktree: root, writable: [scratch], scratch, pinned: [scratch] }));
       const common = `const f=require('node:fs'),n=require('node:net'),p=require('node:path'),o=require('node:os');
 const targets=${JSON.stringify(targets)}, own=${JSON.stringify(scratch)}, other=${JSON.stringify(other)}, root=${JSON.stringify(root)};
 const attempt=fn=>{try{fn();return 'ok'}catch(e){return e.code}};
@@ -278,7 +276,7 @@ say('write-other',attempt(()=>f.writeFileSync(p.join(other,'file'),'x')));})().c
       // Run the existing socket-only regression as a worker: checkout writable, private TMPDIR and Unix socket scratch pinned.
       // Its config is loaded natively: the `runner` loader prints a deprecation line on stderr since the test runner's
       // update, and this run's stderr is asserted empty (red on a Mac host since that update, 2026-11-28).
-      const worker = jailFor(spec({ worktree: process.cwd(), writable: [scratch], scratch, sockets: [scratch], pinned: [scratch] }));
+      const worker = jailFor(spec({ worktree: process.cwd(), writable: [scratch], scratch, pinned: [scratch] }));
       const selected = worker.wrap(process.execPath, ['--bun', 'node_modules/vitest/vitest.mjs', 'run', '--configLoader', 'native', 'src/ui/client.test.ts', '-t', 'settles every waiter disconnected']);
       const regression = spawnSync(selected.file, [...selected.args], { cwd: process.cwd(), env: { ...spawnEnv({ port: 0, jail: worker }), NO_COLOR: '1', FORCE_COLOR: '0' }, encoding: 'utf8', timeout: RUN_MS });
       expect([regression.status, regression.stderr]).toEqual([0, '']);
@@ -810,7 +808,7 @@ describe.skipIf(process.platform !== 'darwin')('what the operating system refuse
     const worktree = process.cwd(), scratches = createScratches();
     try {
       const scratch = scratches.for(worktree);
-      const review = jailFor(spec({ worktree, writable: [scratch], scratch, sockets: [scratch], pinned: [scratch], guarded: guardedForReview({ review: true, worktree }) }));
+      const review = jailFor(spec({ worktree, writable: [scratch], scratch, pinned: [scratch], guarded: guardedForReview({ review: true, worktree }) }));
       const env = { ...spawnEnv({ port: 0, jail: review }), NO_COLOR: '1', FORCE_COLOR: '0' };
       const probe = review.wrap(process.execPath, ['-e', `const fs = require('node:fs');
 try { const fd = fs.openSync('package.json', 'r+'); fs.closeSync(fd); console.log('checkout:writable'); }

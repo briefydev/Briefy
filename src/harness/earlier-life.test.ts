@@ -22,7 +22,7 @@ describe('the temp dir an earlier life left', () => {
     expect(made.map((name) => existsSync(join(dir, name)))).toEqual([false, false, true, true]);
   });
 
-  it('leaves one made within the day: a film or a gate may still run in it', async () => {
+  it('leaves one made within the day: a gate may still run in it', async () => {
     const dir = await tempDir();
     mkdirSync(join(dir, 'briefy-checkout-Now001', 'app'), { recursive: true });
     expect(await sweepTempLeftovers(dir)).toEqual([]);

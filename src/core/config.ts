@@ -165,8 +165,8 @@ const schema = z.object({
    *  daemon's own bookkeeping — the latest version seen and when, the snooze and its rung, the version that ran last.
    *  `prices` false: the public price lists are not fetched (`harness/pricing.ts`) — the daemon's one other call out
    *  that is nobody's model, said and switched beside the update's (2026-11-27). */
-  update: z.object({ check: z.boolean().default(true), auto: z.boolean().default(true), prices: z.boolean().default(true), latest: z.string().default(''), checkedAt: z.number().default(0), snoozedUntil: z.number().default(0), snoozes: z.number().int().default(0), ran: z.string().default('') }).prefault({}),  /** The features turned off, by their word (`core/features.ts`; `/settings films|phone|files on|off`): none by default.
-   *  A list of words, so a build that does not know one leaves it in the file and on. */
+  update: z.object({ check: z.boolean().default(true), auto: z.boolean().default(true), prices: z.boolean().default(true), latest: z.string().default(''), checkedAt: z.number().default(0), snoozedUntil: z.number().default(0), snoozes: z.number().int().default(0), ran: z.string().default('') }).prefault({}),  /** The features turned off, by their word (`core/features.ts`; `/settings phone|files on|off`): none by default.
+   *  A list of words, so a build that does not know one (a retired one, `films`, among them) leaves it in the file. */
   off: z.array(z.string()).default([]),
 });
 
@@ -365,7 +365,6 @@ export const featureOff = async (name: Feature, path: string = paths.config): Pr
 const FEATURE_USAGE = `usage: /settings ${FEATURES.join('|')} on|off`;
 /** What turning each off stops, said once as it is turned off. */
 const OFF_MEANS: Readonly<Record<Feature, string>> = {
-  films: 'pull requests open with no before/after video, and none is offered',
   phone: 'this machine stops dialing the relay, and `briefy pair` pairs no phone',
   files: 'a check keeps no files, and a chat line’s files are not measured',
 };
@@ -377,7 +376,7 @@ export const featuresSaid = async (path: string = paths.config): Promise<string>
   return `features · ${FEATURES.map((name) => standing(config, name)).join(' · ')} · /settings ${FEATURES.join('|')} on|off`;
 };
 
-/** `/settings films|phone|files [on|off]`: the word kept in `off`, or taken out of it; bare, where it stands. Null
+/** `/settings phone|files [on|off]`: the word kept in `off`, or taken out of it; bare, where it stands. Null
  *  where the first word names no feature: the line is some other setting's. */
 export const featureSaid = async (rest: readonly string[], path: string = paths.config): Promise<Result<string, string> | null> => {
   const [name, how, ...more] = rest;

@@ -139,7 +139,7 @@ export const safeUpdate = (o: { readonly all: () => readonly Attached[]; readonl
     if (starts !== undefined) for (const b of o.all()) handOn(b, starts);
     o.stop();
   };
-  /** Hand resumable work on, but finish answers here: cutting a chat request loses its caller, including a PR film. */
+  /** Hand resumable work on, but finish answers here: cutting a chat request loses its caller. */
   const cut = async (): Promise<void> => {
     if (gone) return;
     // A refused checkpoint must not reject the timer callback or skip the daemon's ordered shutdown.

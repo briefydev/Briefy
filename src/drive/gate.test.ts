@@ -73,12 +73,6 @@ describe('what a step will hit, read before it runs (security pass 2026-09-25)',
     expect(at([{ step: 'keys', text: 'Delete' }], 0, look('http://127.0.0.1:5173/'))).toBe(false);
     // Code may move the focus anywhere: past it, the plan no longer says where a key goes.
     expect(at([{ step: 'type', ref: 'e5', text: 'socks' }, { step: 'code', js: 'document.querySelector("#msg").focus()' }, { step: 'key', text: 'Enter' }])).toBe(true);
-    // Hands whose screen is the task's own, jailed — the film's terminal: a command and its Enter, a TUI's letters.
-    const shell: readonly PlanStep[] = [{ step: 'type', text: 'node cli.js greet Ada' }, { step: 'key', text: 'Enter' }];
-    const tui: readonly PlanStep[] = [{ step: 'key', text: 'q' }];
-    const film = look('terminal · node cli.js');
-    expect([gated(shell, 1, film), gated(tui, 0, film)]).toEqual([true, true]);
-    expect([gated(shell, 1, film, { own: true }), gated(tui, 0, film, { own: true })]).toEqual([false, false]);
   });
 
   it.each(['https://app.example/', 'com.example.app'])('Submit is gated for browser and device presses at %s, preserving the own-screen path', (where) => {
