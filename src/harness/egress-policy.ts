@@ -170,13 +170,12 @@ export const egressPolicy = (d: EgressDeps): EgressPolicy & { readonly released:
     attempt(() => d.asker.withdraw(key, cause));
     gone.end();
   };
-  /** **A card closed by nobody's words**: its clock run out
-   *  sends the worker on without it, said on the row, until the task's next resume. */
-  const nobodys = (o: { readonly site: string; readonly destination: string; readonly port: number; readonly taskId: string; readonly key: string }): string => {
-    attempt(() => d.asker.withdraw(o.key));
+  /** **A card closed by nobody's words**: its clock run out sends every task that waited on it on without the site, each
+   *  said on its row, until that task's next resume. One card's wait is spent once, not once for each task. */
+  const nobodys = (o: { readonly site: string; readonly destination: string; readonly port: number; readonly taskId: string }): 'lapsed' => {
     lapsed.set(o.taskId, new Set([...(lapsed.get(o.taskId) ?? []), destinationOf(o.site, o.port)]));
     attempt(() => d.bus.emit({ type: 'task.alert', taskId: o.taskId, kind: 'skipped', detail: `went on without ${o.site}: nobody answered its card — /resume ${o.taskId} asks again`, why: o.destination }));
-    return LAPSED;
+    return 'lapsed';
   };
   /** The card for one worker, site and port, asked once however many connections — and hosts of it — wait on it. */
   const ask = async (host: string, site: string, o: Requester & { readonly gone: Gone; readonly key: string }): Promise<string> => {
@@ -189,7 +188,7 @@ export const egressPolicy = (d: EgressDeps): EgressPolicy & { readonly released:
     const answer = await Promise.race([card, o.gone.ended]).finally(() => { leave?.(); stop(); });
     // Answered as its task ended: nothing is left to let through, and no grant is made.
     if (over(taskId)) return WITHDRAWN;
-    if (taskId !== null && answer === LAPSED) return nobodys({ site, destination, port: o.port, taskId, key: o.key });
+    if (taskId !== null && answer === LAPSED) { attempt(() => d.asker.withdraw(o.key)); nobodys({ site, destination, port: o.port, taskId }); }
     const now = Date.now();
     if (answer === ALWAYS) d.store.grant({ repo: d.repo, tool: TOOL, target: destinationOf(site, o.port), createdAt: now, expiresAt: now + GRANT.ttlMs, source: `egress:${workerId}` });
     return answer;
@@ -207,7 +206,7 @@ export const egressPolicy = (d: EgressDeps): EgressPolicy & { readonly released:
     if (w.own) return verdictOf(answer);
     if (over(o.taskId)) return null;
     if (granted(site, host, o.port)) return through({ host, site, port: o.port, workerId: o.workerId, why: GRANT_WHY });
-    return undefined;
+    return answer === LAPSED && o.taskId !== null ? nobodys({ site, destination: cardOf(host, site, o).destination, port: o.port, taskId: o.taskId }) : undefined;
   };
   /** **One open card per site and port** (front-door E4): a task whose worker was replaced while its card was up — a rotation, a
    *  resume — asked again under the new worker's name, and #2085 had four cards up for one site at once (2026-10-27).

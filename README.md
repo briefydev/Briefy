@@ -22,7 +22,7 @@ it: *"Small things I do right here in your folder (^Z undoes them). Bigger work 
 checked and reviewed, then merged."* Bigger work, Briefy plans into tasks, runs each task on an agent in its own git
 worktree with its commands inside your OS's sandbox, runs your repository's own checks on the result, has another model
 review the diff, and merges the branch or hands it to you. A task's command runs outside the sandbox only when you
-allow it, or, on full-auto, when Briefy's judge does.
+allow it, on full-auto too.
 
 You can also open any of 16 agent CLIs in a tab, drive it yourself, and have Briefy check what it did.
 
@@ -95,8 +95,8 @@ want first. [The guide](docs/guide.md#uninstall) covers `briefy lid off`, the br
 3. **Build.** Each task gets a worker in its own git worktree, on its own branch. The worker's commands run inside the
    OS sandbox: seatbelt on macOS, bubblewrap on Linux. Its commands reach the web only through Briefy's proxy, which
    passes model APIs, package registries, git hosts, and hosts you allow. A tool that refuses to run in any sandbox
-   (SwiftPM, Bazel) runs one command outside it with `briefy outside`, once you allow it, or on full-auto once Briefy's
-   judge does; a push, a secret or money still waits for you.
+   (SwiftPM, Bazel) runs one command outside it with `briefy outside`, once you allow it, on
+   full-auto too.
 4. **Check.** Briefy runs exactly the test, lint and typecheck commands `.briefy.json` declares, and guesses none.
    Where your repository declares none, the agent may declare them on its branch, and `/checks ci` has it write them.
    `/checks` shows them. A repository with none has no gate, and the task says so.

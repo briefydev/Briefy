@@ -285,7 +285,7 @@ const briefyTools = (browser: BrowserAccess, { createSdkMcpServer, tool }: typeo
       tool(BROWSER_TOOL, BROWSER_TOOL_DESCRIPTION, browserToolShape, (input, extra) => runBrowserTool(browser, input, toolSignal(extra))),
       // …and the user's own paired Chrome (T5): a goal, a claim, a page — the same three specs a raw worker holds.
       ...GOAL_SPECS.map((g) => tool(g.name, g.description, g.shape, (input, extra) => runGoalTool(g, browser, goalInputOf(input), toolSignal(extra)))),
-      // …and one command outside the sandbox, on the person's yes or full-auto's judge (`outside.ts`).
+      // …and one command outside the sandbox, on the person's yes (`outside.ts`).
       ...(browser.outside === undefined ? [] : [tool(OUTSIDE_SPEC.name, OUTSIDE_SPEC.description, OUTSIDE_SPEC.shape, (input, extra) => runOutside(browser.outside, input.command, toolSignal(extra)))]),
     ],
   });

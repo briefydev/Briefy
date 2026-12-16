@@ -477,6 +477,14 @@ describe('a site card across workers and dials', () => {
     expect(await waiting).toBe(false);
   });
 
+  it('spends one wait for every task behind the card, and says the skip on each', () => onTimers(async (p) => {
+    const ids = [running(p, 'w-1'), running(p, 'w-2')];
+    const both = ['w-1', 'w-2'].map((workerId) => p.allowed({ host: 'fonts.bunny.net', workerId }));
+    await vi.advanceTimersByTimeAsync(3 * 60_000 + 5_000);
+    expect(await Promise.all(both)).toEqual([false, false]);
+    expect([p.cards.length, p.withdrawn.length, p.said.filter((e) => e.kind === 'skipped').map((e) => e.taskId)]).toEqual([1, 1, ids]);
+  }));
+
   it('holds a lapse for every worker of the task until its resume', () => onTimers(async (p) => {
     const taskId = running(p, 'w-1');
     const first = p.allowed({ host: 'fonts.bunny.net', workerId: 'w-1' });
