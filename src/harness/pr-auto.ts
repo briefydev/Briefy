@@ -30,7 +30,7 @@ const ON_GITHUB = /github\.com[:/]/u;
 
 /** Does this repo publish? An `origin` on GitHub, a `gh` that is logged in, and no rule of the owner's that
  *  refuses a push. Asked each time: a rule written a minute ago counts now. */
-export const publishes = async (d: Pick<PrDeps, 'store' | 'gh'>, cwd: string): Promise<boolean> => {
+const publishes = async (d: Pick<PrDeps, 'store' | 'gh'>, cwd: string): Promise<boolean> => {
   const origin = await git(cwd, ['config', '--get', 'remote.origin.url']);
   if (!origin.ok || !ON_GITHUB.test(origin.value)) return false;
   // Asked, not acted: a pending override is the push's own, not this question's.
