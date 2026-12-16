@@ -1,7 +1,7 @@
 // A checkout's private temporary files, across worker rotations and parked sessions. The parent is Briefy's,
 // never the checkout's: even a reviewer may write here without opening the files it is reviewing.
-import { createHash } from 'node:crypto';
-import { chmodSync, rmSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { chmodSync, renameSync, rmSync } from 'node:fs';
 import { chmod, mkdir, rm } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -112,11 +112,15 @@ export const homeSocketTooLong = (home: string): string => {
 
 export const createScratches = (rootPath?: string): Scratches => {
   const held = new Map<string, string>();
+  /** Moved aside at once, so the checkout's next scratch starts empty, and deleted behind it: a worker's folder of installs
+   *  held the daemon, and every window with it, for 2.5 s (2026-12-16). One a stopped daemon left goes at the next boot. */
   const drop = (checkout: string): void => {
     const dir = held.get(checkout);
     if (dir === undefined) return;
-    rmSync(dir, { recursive: true, force: true });
     held.delete(checkout);
+    const aside = `${dir}.${randomUUID()}`;
+    if (attempt(() => { renameSync(dir, aside); }).ok) void rm(aside, { recursive: true, force: true }).catch(() => undefined);
+    else rmSync(dir, { recursive: true, force: true });
   };
   return {
     for: (checkout) => {
@@ -132,6 +136,6 @@ export const createScratches = (rootPath?: string): Scratches => {
       return at;
     },
     drop,
-    close: () => { for (const checkout of held.keys()) drop(checkout); },
+    close: () => { for (const dir of held.values()) rmSync(dir, { recursive: true, force: true }); held.clear(); },
   };
 };

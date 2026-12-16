@@ -1,7 +1,7 @@
-import { existsSync, openSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { ChildProcess, execFile, type ExecException } from 'node:child_process';
 import { connect, createServer, Server } from 'node:net';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { spawnDaemon } from '../core/runtime.js';
 import { checkEnv, doorAgain, doorBlock, DOORS, doorsFull, freePort, leaked, listenDoor, listenLocal, lookDoors, ownPort, prepareWorkerShells, spawnEnv, workerEnv, workerGit } from './env.js';
@@ -270,6 +270,20 @@ describe('worker environment', () => {
       const successor = createScratches();
       expect(successor.for(checkout)).toBe(scratch);
     } finally { scratches.close(); vi.unstubAllEnvs(); }
+  });
+
+  // 2026-12-16: a worker's scratch of installs, deleted where it stood, held the daemon and every window for 2.5 s.
+  it('starts a checkout’s next scratch empty at once, and deletes the last one behind it', async () => {
+    // A short root: a socket's path in it must fit.
+    const root = mkdtempSync('/tmp/s-'), scratches = createScratches(root), checkout = await tempDir();
+    try {
+      const first = scratches.for(checkout);
+      writeFileSync(join(first, 'left'), 'x');
+      scratches.drop(checkout);
+      const next = scratches.for(checkout);
+      expect([next, readdirSync(next)]).toEqual([first, []]);
+      await vi.waitFor(() => { expect(readdirSync(root)).toEqual([basename(first)]); });
+    } finally { scratches.close(); rmSync(root, { recursive: true, force: true }); }
   });
 
   it('gives a goal branch check the tool home though its jail has no scratch', () => {
