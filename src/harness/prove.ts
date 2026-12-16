@@ -17,11 +17,10 @@ import { declaredChecks } from './checks.js';
 import { runnerIn } from './merge-after.js';
 import { git } from './results.js';
 import { checkoutAt } from './throwaway.js';
-import { withoutAnsi } from '../workers/filter.js';
 import type { Check } from './verify.js';
 import { reviewerAsk, reviewerOutput, type ReviewerJob } from './review-session.js';
 import { sameKey } from '../core/same-path.js';
-import { tryCatch } from '../core/result.js';
+import { attempt, tryCatch } from '../core/result.js';
 
 /** A must-fix as the review said it. */
 export type Claim = { readonly path: string; readonly line: number; readonly claim: string; readonly suggestion: string };
@@ -75,13 +74,15 @@ const shown = async (cwd: string, head: string, path: string): Promise<string> =
 type Written = { readonly by: string; readonly tests: readonly Test[]; readonly not: ReadonlyMap<number, string>; readonly positive?: true; readonly replace?: true };
 /** The numbered findings, as a prover is shown them and its answer names them. */
 const listed = (claims: readonly Claim[]): readonly string[] => ['Findings:', ...claims.map((c, i) => `${String(i + 1)}. ${c.path}:${String(c.line)} — ${c.claim}`)];
-const CHECKS = 'Checks: ';
-const askOf = (o: { readonly claims: readonly Claim[] }): readonly string[] => [ASK, ...listed(o.claims)];
 
-/** Runner facts the reviewer is shown, so each must-fix's check is written for the repo's own runner. */
+const manifestSchema = z.object({ type: z.string().optional(), scripts: z.record(z.string(), z.string()).optional() });
+/** Runner facts the reviewer is shown, so each must-fix's check is written for the repo's own runner. Of the manifest, what
+ *  says how a test runs: the rest of it was a third of a small review. */
 export const reviewCheckContext = async (cwd: string, head: string): Promise<string> => {
   const checks = await declaredChecks(cwd, head);
-  return [`${CHECKS}${checks.checks.map((c) => `${c.name}: ${c.run}`).join(' · ') || 'none declared'}`, await shown(cwd, head, 'package.json')].join('\n\n');
+  const manifest = await git(cwd, ['show', `${head}:package.json`]);
+  const runner = attempt(() => manifestSchema.parse(JSON.parse(manifest.ok ? manifest.value : '')));
+  return [`Checks: ${checks.checks.map((c) => `${c.name}: ${c.run}`).join(' · ') || 'none declared'}`, runner.ok ? `package.json, its type and scripts: ${JSON.stringify(runner.value)}` : ''].join('\n\n');
 };
 
 /** One call: the must-fix, the files they name, and what the repo runs its tests with. */
@@ -89,7 +90,7 @@ const written = async (cwd: string, o: { readonly head: string; readonly claims:
   const files = await Promise.all([...new Set(o.claims.map((c) => c.path))].map((p) => shown(cwd, o.head, p)));
   const request = job === undefined ? undefined : { ...job, proof: true as const, inputState: { ...job.inputState, head: o.head } };
   const said = await reviewerAsk(request,
-    [...askOf(o), await reviewCheckContext(cwd, o.head), `Files in the repo: ${await filesAt(cwd, o.head)}`, ...files].join('\n\n'),
+    [ASK, ...listed(o.claims), await reviewCheckContext(cwd, o.head), `Files in the repo: ${await filesAt(cwd, o.head)}`, ...files].join('\n\n'),
     TOKENS,
   );
   const workers = request !== undefined;
@@ -175,9 +176,9 @@ const unobserved = (dir: string, { t, check, cases }: Ran): string | null => {
   if (check.timedOut === true) return `${t.file} did not finish: it was stopped at its time limit`;
   return marked ? `no completed, counted run of ${t.file}` : unmarked(t.file, check);
 };
-/** Its last words, after the limit that stopped it. Without its colours: a runner paints its failure, and GitHub showed the paint as `^[[31m`. */
+/** Its last words, after the limit that stopped it. */
 const lastWords = (check: Check): string => {
-  const text = withoutAnsi(check.evidence), stop = check.timedOut === true ? stopReason(text) : '', said = text.slice(stop.length);
+  const text = check.evidence, stop = check.timedOut === true ? stopReason(text) : '', said = text.slice(stop.length);
   return said.length <= TAIL ? text : `${stop === '' ? '' : `${stop}\n…\n`}${said.slice(-TAIL)}`;
 };
 

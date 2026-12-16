@@ -893,6 +893,13 @@ describe('a check’s scoped form, and a check killed at its cap', () => {
     expect(saidTimedOut({ name: 'x', ok: false, evidence: 'FAIL' }).evidence).toBe('FAIL');
   });
 
+  it('says what failed first where the tool paints its words', async () => {
+    const painted = String.raw`printf '\033[90mClone found (typescript):\033[39m\n - \033[32msrc/a.ts\033[39m [1:1 - 4:2]\n   src/b.ts [5:1 - 8:2]\n'; printf '\033[90m├────┤\033[39m\nERROR: too many duplicates\n' >&2; exit 1`;
+    const { evidence } = await command('.', 'dup', { file: '/bin/sh', args: ['-c', painted] }, { ms: 60_000 });
+    expect(evidence).not.toContain('\u001b');
+    expect(evidence.split('\n')[0]).toBe('Clone found (typescript): - src/a.ts [1:1 - 4:2] src/b.ts [5:1 - 8:2]');
+  });
+
   it('keeps a green run’s test count where the runner prints it on stderr, as bun does', async () => {
     const bun = String.raw`printf 'bun test v1.4.2\nbriefy-test-ran a.test.ts\n'; printf '\n 1 pass\n 0 fail\nRan 1 test across 1 file.\n' >&2`;
     const green = await command('.', 'test', { file: '/bin/sh', args: ['-c', bun] }, { ms: 60_000 });

@@ -109,8 +109,8 @@ describe('the words a failed check says', () => {
       summary,
     ].join('\n');
     const evidence = failedBy({ exit: 1, killed: false, stdout: said, stderr: '' }, said, summary);
-    expect(evidence).toContain('src/harness/first.ts [12:3 - 18:8]');
-    expect(evidence).toContain('src/harness/second.test.ts [40:2 - 46:7]');
+    // One line a pair: the first line of a red check is what a failed task says (#58, 2026-12-16: a table border).
+    expect(evidence.split('\n')[0]).toBe('Clone found (typescript): - src/harness/first.ts [12:3 - 18:8] (6 lines, 47 tokens) src/harness/second.test.ts [40:2 - 46:7]');
     expect(evidence).toContain(`${longPath} [101:1 - 108:2]`);
     expect(evidence).toContain('src/harness/fourth.ts [201:4 - 208:5]');
     expect(evidence).toContain('ERROR: jscpd found too many duplicates');

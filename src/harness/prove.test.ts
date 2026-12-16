@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { attempt } from '../core/result.js';
 import { commitAll, fixtureRepo, gitIn, headSha } from '../workers/fixture.js';
-import { proofBody, proveClaims, runChecks, type Claim } from './prove.js';
+import { proofBody, proveClaims, reviewCheckContext, runChecks, type Claim } from './prove.js';
 import { onHost } from '../workers/jail-fixture.js';
 import { assertReviewRoute, reviewerHarness } from './review-fixture.js';
 import * as checkLane from './check-lane.js';
@@ -231,6 +231,13 @@ describe('a review’s must-fix', () => {
     expect(proofs[0]?.evidence).toContain('got 1.3333333333333333');
     expect(proofs[0]?.evidence).not.toContain('\u001b');
   }, 60_000);
+
+  it('shows a reviewer how the repo runs its tests, not the rest of its manifest', async () => {
+    const repo = await fixtureRepo({ 'package.json': '{"type":"module","scripts":{"test":"vitest run"},"exports":{".":"./dist/index.js"}}\n' }, 'base');
+    const shown = await reviewCheckContext(repo, headSha(repo));
+    expect(shown).toContain('"test":"vitest run"');
+    expect(shown).not.toContain('dist/index.js');
+  });
 
   // Its red is a test that ran: in a jail the proof's own jail cannot start and runs nothing (S168), so on the host only.
   onHost('whose suggestion does not fix it is said to be wrong', async () => {

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { freshStore, recordedHarness, recording } from './fixture.js';
 import { startedJob as started } from './review-fixture.js';
 import { answerInWorker } from './worker-answer.js';
+import { SHORT_REVIEW } from '../memory/short-jobs.js';
 import { originalAnswer } from './answer-request.js';
 import { afterRestart, goOn, queueAfterRestart } from './restart.js';
 import { emptyCheckpoint, emptyReport, type Report } from '../workers/report.js';
@@ -31,6 +32,17 @@ const carried = (store: Store, bus: ReturnType<typeof recording>['bus'], prompt:
   expect(found.queued.map((r) => r.id)).toEqual(['1']);
   return { found, run: vi.fn<TaskRunner['run']>(() => new Promise(() => undefined)) };
 };
+
+it.each([[`Review the change.\n\n${SHORT_REVIEW} Read only the supplied evidence.`, true], ['Review the change.', undefined]] as const)('gives a review of supplied evidence alone no tools: %s', async (line, textOnly) => {
+  const h = recordedHarness(), { runner, acquire, compile } = answerRunner(h, answerLease(answerEvents([], () => [])));
+  try {
+    const id = h.store.addTask(line, 'review');
+    if (!id.ok) throw id.error;
+    acquire.mockResolvedValue(err('no worker here')); compile.mockResolvedValue({ brief: line, refused: '' });
+    await runner.run(id.value, line, 'review');
+    expect(acquire.mock.calls[0]?.[0].textOnly).toBe(textOnly);
+  } finally { h.store.close(); }
+});
 
 describe('rejoining an original goal answer', () => {
   it.each([false, true])('resumes a failed planner with its complete original request and current steering, continued session: %s', async (continued) => {

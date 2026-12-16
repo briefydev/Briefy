@@ -438,6 +438,21 @@ describe('own-calls plan workers on the shared persistent driver', () => {
     } finally { await worker.close().catch(() => undefined); kill.mockRestore(); }
   });
 
+  it('answers a job from its own text with no tools, manual or settings', async () => {
+    await withBinary({ textOnly: true }, async (_worker, { args }) => {
+      const after = (flag: string): string | undefined => args[args.indexOf(flag) + 1];
+      expect([after('--tools'), after('--setting-sources'), after('--mcp-config')]).toEqual(['', '', '{"mcpServers":{}}']);
+      expect(after('--system-prompt')).toContain('You have no tools');
+      expect(args).toContain('--json-schema');
+      for (const flag of ['--exclude-dynamic-system-prompt-sections', '--plugin-dir', '--allowedTools']) expect(args).not.toContain(flag);
+      await Promise.resolve();
+    });
+    opened.length = 0;
+    await (await sdkWorker({ textOnly: true })).close();
+    expect(opened[0]).toMatchObject({ tools: [], settingSources: [] });
+    expect(String(opened[0]?.['systemPrompt'])).toContain('You have no tools');
+  });
+
   it('lists project and worktree transcripts only on demand on the plan, while the key keeps the original session call', async () => {
     const folders = vi.spyOn(worktrees, 'gitIn').mockResolvedValue(ok('worktree /project\nbranch refs/heads/main\n\nworktree /project/work tree\ndetached\n\n'));
     const read = vi.spyOn(transcripts, 'claudeSessions').mockResolvedValue([{ id: SESSION_ID, summary: 'last task', at: 12 }]);

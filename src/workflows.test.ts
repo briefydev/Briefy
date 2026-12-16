@@ -389,7 +389,8 @@ jobs:
     expect(top).toContain('Require approval for all outside collaborators');
     const near = jobs.get('near') ?? '';
     expect(near).toContain("if: github.event_name == 'pull_request'");
-    expect(near).toContain('BRIEFY_NEAR_MS');
+    // No budget of its own: a worker's check picks the same tests (`near.mts` NEAR_TESTS_MS).
+    expect(near).not.toContain('BRIEFY_NEAR_MS');
     expect(near).toContain('run: bun scripts/near.mts test');
     expect(near).toMatch(/scripts\/near\\\.mts\|src\/test-near\\\.ts\|\\\.github\/workflows\//u);
     const suspects = jobs.get('suspects') ?? '';

@@ -26,5 +26,6 @@ describe('what a worker’s jail is handed to read in a hidden folder', () => {
     let reads = 0;
     expect(packsAt(() => { reads += 1; return ['/b/packs/video']; })).toEqual(['/b/packs/video']);
     expect([reads, packsAt(undefined)]).toEqual([1, []]);
+    expect(packsAt(() => ['/b/packs/video'], { textOnly: true })).toEqual([]);
   });
 });

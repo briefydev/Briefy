@@ -131,9 +131,9 @@ jobs:
         run: git config --global user.email eval@briefy.local && git config --global user.name briefy-eval
       - if: steps.scope.outputs.full == 'false'
         run: npm ci
-      # Fifteen minutes of estimated test time (~17 s a file with no timings here, ~54 files; a file took ~3 s on CI).
+      # The budget is `near.mts` NEAR_TESTS_MS, the same a worker's own check has.
       - if: steps.scope.outputs.full == 'false'
-        env: { BRIEFY_NEAR_BASE: "origin/${{ github.base_ref }}", BRIEFY_NEAR_MS: "900000" }
+        env: { BRIEFY_NEAR_BASE: "origin/${{ github.base_ref }}" }
         run: bun scripts/near.mts test
 
   # The whole suite in four jobs side by side (2026-11-07): a 2-CPU runner runs one file at a time, and the whole suite
