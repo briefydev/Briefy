@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Store } from '../memory/store.js';
 import { freshStore } from './fixture.js';
 import { costText, usageText } from './front-self.js';
-import { dayStart, legForMode, dayAllowance, allowanceUnavailable, reserveDayTokens, settleReservation, spentOnTask, spentToday, spentTokens, taskCost, taskWatch, usageOf } from './spend.js';
+import { dayStart, legForMode, dayAllowance, allowanceUnavailable, reserveDayTokens, settleReservation, spentOf, spentOnTask, spentToday, taskCost, taskWatch, usageOf } from './spend.js';
 import { usageLines, type UsageTotals } from './spend-usage.js';
 import { NATIVE_USAGE_BASELINE, NATIVE_USAGE_BOUNDARY, NATIVE_USAGE_UNREPORTED } from '../core/native-usage.js';
 import { BUDGET } from '../core/budgets.js';
@@ -142,15 +142,11 @@ describe('what a goal and a day spent, in tokens', () => {
   };
 
   it('reads a row as a task’s watch reads a leg: the input side once, a cache read at what it is billed', () => {
-    const store = freshStore();
     const ratio = cachedInputRatio(null);
     // One vendor's input is the uncached part, its cache read beside it.
-    used(store, 'apart', { input: 1_000, cacheRead: 100_000, cacheWrite: 2_000, output: 500 });
+    expect(spentOf({ input: 1_000, cacheRead: 100_000, cacheWrite: 2_000, output: 500 }, ratio).weighted).toBeCloseTo(2_000 + 100_000 * ratio);
     // The other's input already holds what it read from cache: counted once, not twice.
-    used(store, 'inside', { input: 100_000, cacheRead: 90_000 });
-    expect(spentTokens(store, { taskId: 'apart' })).toBeCloseTo(2_000 + 100_000 * ratio);
-    expect(spentTokens(store, { taskId: 'inside' })).toBeCloseTo(10_000 + 90_000 * ratio);
-    store.close();
+    expect(spentOf({ input: 100_000, cacheRead: 90_000, cacheWrite: 0, output: 0 }, ratio).weighted).toBeCloseTo(10_000 + 90_000 * ratio);
   });
 
   it('lets a busy day through, and still stops a runaway one', () => {

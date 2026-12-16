@@ -18,7 +18,6 @@ import { fixtureRepo, tempDir } from '../workers/fixture.js';
 import { onHost } from '../workers/jail-fixture.js';
 import { WARM_PREFIX } from '../workers/pool.js';
 import * as environment from '../workers/env.js';
-import { spentTokens } from './spend.js';
 import { briefOf } from '../core/goal.js';
 import { bootHarness, recording } from './fixture.js';
 import { answerLease, answerRunner } from './model-fixture.js';
@@ -458,7 +457,7 @@ describe('buildBrief', () => {
         const usage = b.store.usage({ taskId: `${id}-second` });
         const cacheRead = usage.ok ? usage.value.reduce((n, r) => n + r.cacheRead, 0) : 0;
         const prefixTokens = approxTokens(next.slice(0, shared)), briefTokens = approxTokens(next);
-        write(`${id} share=${String(prefixTokens / briefTokens)} target=${String(CACHE.hitRate)} tokens=${String(prefixTokens)}/${String(briefTokens)} cacheRead=${String(cacheRead)} spent=${String(spentTokens(b.store, { taskId: `${id}-second` }))}`);
+        write(`${id} share=${String(prefixTokens / briefTokens)} target=${String(CACHE.hitRate)} tokens=${String(prefixTokens)}/${String(briefTokens)} cacheRead=${String(cacheRead)}`);
       } finally {
         await b.stop();
       }
