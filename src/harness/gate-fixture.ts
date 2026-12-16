@@ -11,7 +11,7 @@ import type { Profile } from './modes.js';
 import { permissionGate } from './permissions.js';
 
 /** A card as a client would draw it: what it says, how far it reaches, whether git takes it back. */
-export type Card = { readonly tool: string; readonly what: string; readonly reach: string; readonly reversible: boolean };
+type Card = { readonly tool: string; readonly what: string; readonly reach: string; readonly reversible: boolean };
 
 type Machine = {
   readonly ask: (repo: string, ref: WorkerRef, req: PermissionRequest) => Promise<Decision>;

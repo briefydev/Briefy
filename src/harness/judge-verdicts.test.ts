@@ -88,9 +88,8 @@ describe('a run outside the sandbox', () => {
     for (const profile of ['manual', 'auto-edits'] as const) expect(await carded(room({ profile }), outside('ls'))).toContain('run outside the sandbox: ls');
   });
 
-  it.each([['shadow', SHADOW], ['live', LIVE]] as const)('runs on full-auto with that said, %s', async (_, at) => {
-    const r = room(at);
-    expect([await r.ask(SWIFT), r.cards(), r.digest()]).toEqual(['allow', [], ['#7 decided: run outside the sandbox: swift build — full-auto']]);
+  it.each([['shadow', SHADOW], ['live', LIVE]] as const)('waits for the person on full-auto, whatever the line says, %s', async (_, at) => {
+    for (const req of [SWIFT, outside('gh pr merge 12')]) expect(await parked(room(at), req)).toContain('it runs outside the sandbox, with your logins');
   });
 
   it('is held where it publishes, reads a key or reaches the machine, with why and what lifts it', async () => {
@@ -111,7 +110,7 @@ describe('a run outside the sandbox', () => {
     const clean = room();
     clean.ran('Read', { file_path: 'src/upload.ts' });
     clean.ran('read_file', { path: '.env' }, '99');
-    expect(await clean.ask(SWIFT)).toBe('allow');
+    expect(await parked(clean, SWIFT)).not.toContain('taint');
   });
 });
 

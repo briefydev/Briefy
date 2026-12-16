@@ -11,24 +11,3 @@ export const firstFrom = (text: string, ch: string): ((at: number) => number) =>
     return found;
   };
 };
-
-/** What an escape may not take: a line's end, as a regex's `.` reads one. */
-const LINE_END = /[\n\r\u2028\u2029]/u;
-/** A backslash and the character it escapes. */
-const ESCAPE = 2;
-
-/** Where a string a `quote` opens at each position asked closes — its closing quote, -1 where it never does — as
- *  `"(?:[^"\\]|\\.)*"` reads one, or `[^"\\\n]` where it may not `cross` a line break. Asked in order: a quote inside a
- *  string that never closed opens one that reads on as that one did, to the same place, so no string is read twice. */
-export const closingQuote = (text: string, quote: string, o: { readonly cross: boolean }): ((at: number) => number) => {
-  let unclosed = 0;
-  const goesOn = (i: number): boolean => text[i] !== quote && (text[i] !== '\n' || o.cross) && (text[i] !== '\\' || !LINE_END.test(text[i + 1] ?? '\n'));
-  return (at) => {
-    if (at < unclosed) return -1;
-    let i = at + 1;
-    while (i < text.length && goesOn(i)) i += text[i] === '\\' ? ESCAPE : 1;
-    if (text[i] === quote) return i;
-    unclosed = i;
-    return -1;
-  };
-};

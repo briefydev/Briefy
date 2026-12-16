@@ -258,7 +258,7 @@ describe('a task start on a CLI version outside the shipped record', () => {
     // Due a new check after its day: it runs, proves nothing, and the sandbox seen broken still holds the start…
     const w = await world({ ...HOLDS, write: 'never tried' }), held = await w.proving.start('7', w.task, HELD);
     expect(held).toMatchObject(broken(BROKEN));
-    expect(held.held).toContain(`${BROKEN}. Update the CLI, or /mode auto-edits`);
+    expect(held.held).toContain(`${BROKEN}. Update the CLI, or /mode manual`);
     // …and stands from that check on: the next start is held with no check of its own.
     expect([await w.proving.start('8', w.task, HELD), w.acquired.length]).toEqual([held, 1]);
     w.store.close();
