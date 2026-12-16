@@ -1857,7 +1857,8 @@ describe('the conversation on the screens layer', () => {
   // Front-door E2: on 2026-10-27 another agent's `briefy say` lines were drawn as the owner's own.
   it('draws a line another sender sent on its name, never on your caret', () => {
     const s = reduce(initial('x'), { type: 'turn.started', turnId: 't1', kind: 'chat', input: 'finish task #1911 on its branch', from: 'briefy say', seq: 1, at: 0, repo: '' });
-    expect(text(transcriptLines(s, 80, [], { look: { depth: 'truecolor', theme: 'clay' } }))[0]).toBe('briefy say › finish task #1911 on its branch');
+    const rows = text(transcriptLines(s, 28, [], { look: { depth: 'truecolor', theme: 'clay' } })).map((r) => r.trimEnd());
+    expect(rows.slice(0, 3)).toEqual(['› finish task #1911 on its', '  branch', '  sent from the command line']);
   });
   it('draws your turn as the reference CLI does: `❯`, the words near-white, the whole row on a faint ground', () => {
     const at = new Date(2026, 7, 30, 14, 2).getTime();
@@ -2154,11 +2155,11 @@ describe('the flow map (UITodo C)', () => {
     const theirs = [{ input: 'finish task #1911', from: 'briefy say', since: 0 }, { input: 'what is the status', since: 0 }];
     const both = text(tailLines({ ...busy, queue: ['also the export route'], waiting: theirs }));
     expect(both[2]?.trimEnd()).toBe(' ○ also the export route');
-    expect(both[3]?.trimEnd()).toBe(' ○ briefy say › finish task #1911');
+    expect(both[3]?.trimEnd()).toBe(' ○ the command line › finish task #1911');
     expect(both[4]?.trim()).not.toBe('○ what is the status');
     const alone = text(tailLines({ ...busy, queue: [], waiting: theirs }));
     expect(alone[1]?.trimEnd()).toBe(' ┌ follow-ups');
-    expect(alone[2]?.trimEnd()).toBe(' ○ briefy say › finish task #1911');
+    expect(alone[2]?.trimEnd()).toBe(' ○ the command line › finish task #1911');
   });
 
   it('lights the verb with the shimmer while motion is on, and holds it still when it is off (T19 row 1)', () => {
