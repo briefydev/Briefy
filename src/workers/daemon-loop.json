@@ -12,7 +12,7 @@
   "src/workers/copilot-room.ts": {"fs": 1},
   "src/workers/daemon-git.ts": {"fs": 1},
   "src/workers/deps.ts": {"fs": 8},
-  "src/workers/describe.ts": {"fs": 2},
+  "src/workers/describe.ts": {"fs": 1},
   "src/workers/forward.ts": {"fs": 6},
   "src/workers/head-guard.ts": {"fs": 1},
   "src/workers/held-hooks.ts": {"fs": 3},

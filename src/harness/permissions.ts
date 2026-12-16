@@ -114,7 +114,7 @@ const label = (d: Decision): 'allow' | 'deny' | 'always' | 'edit' => (d === 'ask
  *  is run (`modes.ts rulingUnder`) — and never one a rule of the owner's raised. Everything else full-auto would have
  *  sent to the judge, and there it parks or waits on a model; a park is a refusal, and with the owner at the dial the
  *  card they can see stays theirs to answer. A path past the worktree is the plainest case: a card on every dial. */
-const dialTakes = (ref: WorkerRef, req: PermissionRequest, rule: string | undefined): { readonly dialTakes?: true } => (rule === undefined && rulingUnder('full-auto', ref.mode, req).verdict === 'allow' ? { dialTakes: true } : {});
+const dialTakes = (deps: Deps, ref: WorkerRef, req: PermissionRequest, rule: string | undefined): { readonly dialTakes?: true } => (rule === undefined && !unfenced(deps, req) && rulingUnder('full-auto', ref.mode, req).verdict === 'allow' ? { dialTakes: true } : {});
 
 /** The card the dial took, listed: allowed, as full-auto allows this call, and when. Never folded — `routine` is for
  *  an act nobody was looking at, and this one was on the owner's screen. */
@@ -360,7 +360,7 @@ export const permissionGate = (deps: Deps): ((ref: WorkerRef, req: PermissionReq
       // typing into — a card of ours beside it would be the same question twice. Everything that decides without a
       // person — the rules above, a grant, the dial's allowance, full-auto's park — decides as it always has.
       if (req.present === true) return Promise.resolve('ask');
-      return askTheUser(deps, { workerId: ref.workerId, taskId: ref.taskId ?? '', requestId: cardId('p', ref.workerId), now, takes: dialTakes(ref, req, rule), signal, ...(rule === undefined ? {} : { rule }) }, req);
+      return askTheUser(deps, { workerId: ref.workerId, taskId: ref.taskId ?? '', requestId: cardId('p', ref.workerId), now, takes: dialTakes(deps, ref, req, rule), signal, ...(rule === undefined ? {} : { rule }) }, req);
     };
     // **Nobody asked outranks the card itself** (P12): a rule outranks the mode, and `never ask me` is about who
     // answers rather than about what may happen, so with it kept nothing below raises a card for this repo — and
@@ -414,13 +414,13 @@ const byMode = async (deps: Deps, seen: Seen, at: At): Promise<Decision> => {
   }
   return unsettled(deps, seen, at);
 };
-/** …and where the dial asks. */
+/** …and where the dial asks. Leaving the sandbox is the person's to allow, whatever the line says: no wall holds it. */
 const unsettled = async (deps: Deps, seen: Seen, at: At): Promise<Decision> => {
   const never = neverOf(at);
   if (never !== null) return underNever(deps, at, { never, also: '', tainted: seen.tainted });
   if (byGrant(deps, seen.granted, at)) return 'allow';
   if (at.nobody === null) return at.card();
-  const held = await heldOf(deps, at, seen.tainted);
+  const held = (await heldOf(deps, at, seen.tainted)) ?? (isUnjailed(at.req) ? { because: 'outward', why: 'it runs outside the sandbox, with your logins', lift: OFF_THE_DIAL } : null);
   return held === null ? allowUnasked(deps, at, { rule: '', also: '' }) : park(deps, at, held);
 };
 

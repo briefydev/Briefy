@@ -6,7 +6,7 @@ import { GRANT, WORKER } from '../core/budgets.js';
 import { asStamped, createBus, type Stamped } from '../core/events.js';
 import type { Store } from '../memory/store.js';
 import { denialOf, type Decision, type PermissionRequest, type WorkerRef } from '../workers/adapter.js';
-import { describeSession } from '../workers/describe.js';
+import { describePermission, describeSession } from '../workers/describe.js';
 import { outsideRequest } from '../workers/outside.js';
 import { createAsker, WITHDRAWN, type Asker } from './ask.js';
 import { freshStore, WRITE_REQUEST as WRITE } from './fixture.js';
@@ -28,7 +28,7 @@ const grantOf = shellGrantTarget;
 type Gate = { readonly ask: (ref: WorkerRef, req?: PermissionRequest, signal?: AbortSignal) => Promise<Decision>; readonly alerts: () => readonly string[]; readonly asked: () => readonly string[]; readonly options: () => readonly (readonly string[])[]; readonly store: Store; readonly asker: Asker; readonly closes: () => readonly string[]; /** What the gate decided with nobody asked, as the digest will print it. */ readonly decided: () => readonly string[] };
 
 /** A gate over a fresh store whose cards, if any come, are answered `reply` — `null` leaves them unanswered. */
-const gateFor = (profile: Profile, reply: string | null, scope: { readonly repo?: string; readonly store?: Store; readonly now?: () => number } = {}): Gate => {
+const gateFor = (profile: Profile, reply: string | null, scope: { readonly repo?: string; readonly store?: Store; readonly now?: () => number; readonly unfenced?: true } = {}): Gate => {
   const bus = createBus();
   const asker = createAsker(bus);
   const store = scope.store ?? freshStore();
@@ -46,7 +46,7 @@ const gateFor = (profile: Profile, reply: string | null, scope: { readonly repo?
     options.push(e.options);
     if (reply !== null) asker.answer(e.questionId, reply);
   });
-  const gate = permissionGate({ store, bus, asker, profile: () => profile, repo: scope.repo ?? '/repo', now: scope.now ?? (() => 1) });
+  const gate = permissionGate({ store, bus, asker, profile: () => profile, repo: scope.repo ?? '/repo', now: scope.now ?? (() => 1), unfenced: () => scope.unfenced === true });
   return { ask: (ref, req = WRITE, signal) => gate(ref, req, signal), alerts: () => alerts, asked: () => asked, options: () => options, store, asker, closes: () => closes, decided: () => decided };
 };
 
@@ -250,6 +250,12 @@ describe('a card the dial reaching full-auto takes, and one it leaves', () => {
     const { taken, left, told } = await dialMoved(g, [PUSH, WRITE]);
     expect([taken, left]).toEqual([1, [`w1: ${PUSH.what}`]]);
     expect(told).toEqual(['deny', 'allow']);
+  });
+
+  it('leaves a command’s card where no sandbox holds it: full-auto itself would read the line first', async () => {
+    const g = gateFor('manual', null, { unfenced: true });
+    const { taken, told } = await dialMoved(g, [describePermission('Bash', { command: 'git push' }, '/repo')]);
+    expect([taken, told]).toEqual([0, ['deny']]);
   });
 
   it('leaves a card a rule of the owner’s raised: “ask me” means every time', async () => {

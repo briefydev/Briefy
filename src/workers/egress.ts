@@ -155,8 +155,9 @@ const allowed = (ways: Ways, host: string, who: Who, port?: number): Promise<boo
   return Promise.resolve(listed);
 };
 
-/** The door for one request: none for no one — a door answers as its vendor for the room it was made for alone. */
-const doorOfWho = (ways: Ways, host: string, who: Who): Entry | null => (who.known ? ways.doorOf(host, who.workerId) : null);
+/** The door for one request. No one is told to it as no one (''): a room's door answers for that room alone, and the code
+ *  hosts' door reads every caller, so a request that leaves its password out still cannot push. */
+const doorOfWho = (ways: Ways, host: string, who: Who): Entry | null => ways.doorOf(host, who.known ? who.workerId : '');
 
 /** An absolute HTTP URL or a CONNECT authority, validated before a host can reach the permission policy. */
 const target = (raw: string, protocol: 'http:' | 'https:'): URL | null => {

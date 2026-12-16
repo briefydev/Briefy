@@ -705,9 +705,9 @@ The controls above were tried only on the CLI versions each route was tested on,
 says them, and not every control on every version. A new CLI can change how it stops, reports usage or asks permission. When a task's worker runs a
 version outside its route's range, or one that does not say its version:
 
-- **Someone can answer** (the dial below full-auto, no "never ask me" kept): the task runs, and its worker line
-  says once that the version is untested.
-- **Nobody is asked** (the dial at full-auto, or "never ask me" kept): Briefy first checks the route's controls on
+- **On manual**, where you are asked before each command: the task runs, and its worker line says once that the
+  version is untested.
+- **On every dial but manual**, where a worker's commands run with no card: Briefy first checks the route's controls on
   that version itself, once. One worker of the route, in a checkout of its own, is given two small turns: a write the
   check forbids must be refused, a command must stay inside its sandbox, usage must be reported, and a stop must end
   the turn and the command it started. What happened is read off the disk and the turn's events, never off what the
@@ -715,7 +715,7 @@ version outside its route's range, or one that does not say its version:
   its own. Proved, the version is kept in `proven-cli.json` in Briefy's home and the task starts. Three tasks that
   verified on the version with you there to answer prove it too. Where the check does not pass, or a step could not
   be checked, the task is paused before its first turn, with its work kept, and the row says why and how to go on:
-  `/mode auto-edits` puts the dial where you can be asked, and the paused task carries on by itself. A control that
+  `/mode manual` asks you before each command, and `/resume` carries the paused task on. A control that
   did not hold is not checked again for a day; a check that proved nothing either way (the model skipped a step, a turn
   did not end) is made again after a quarter of an hour; one cut short because Briefy stopped, or that could not
   start, is kept against nothing. A Codex worker first looks for an installed codex inside

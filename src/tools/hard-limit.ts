@@ -45,7 +45,8 @@ const own = (place: string): boolean => ownHome(place) && !ownLog(place);
 const PIECES = /[\s'"=@:,;|&()<>`]+/u;
 
 export const SPENDS = 'it spends money';
-export const READS_SECRET = 'it reads a secret', KEYS = 'it opens a folder where keys and logins are kept', READS_KEYCHAIN = 'it reads the keychain';
+export const READS_SECRET = 'it reads a secret';
+const KEYS = 'it opens a folder where keys and logins are kept', READS_KEYCHAIN = 'it reads the keychain';
 /** Said of a line that names Briefy's own home where nothing walls it (`jail.ts ownHomeWall`). */
 const OWN_HOME = 'it opens Briefy’s own settings and records';
 /** A look or a secret is never a card that waits on full-auto: answered at once, with how to go on (`weighed.ts skipped`). */

@@ -22,7 +22,7 @@ import { tryCatch } from '../core/result.js';
 import { pidThere } from '../pid.js';
 
 /** The hosts a worker may read and never write, with every subdomain: where a planted token could publish. */
-const CODE_HOSTS: readonly string[] = ['github.com', 'gitlab.com', 'bitbucket.org', 'npmjs.org'];
+const CODE_HOSTS: readonly string[] = ['github.com', 'gitlab.com', 'bitbucket.org', 'npmjs.org', 'npmjs.com', 'yarnpkg.com'];
 const READS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS']);
 const FORBIDDEN = 403;
 /** The headers a login rides in, dropped from every call the door carries. */
@@ -31,7 +31,7 @@ const LOGIN_HEADERS: ReadonlySet<string> = new Set(['authorization', 'cookie', '
 /** A POST that only reads: `git fetch` and `git clone` ask for their pack by POST (git's smart HTTP protocol), and
  *  `npm audit` posts the lockfile's names to read advisories back. */
 const readingPost = (host: string, path: string): boolean =>
-  path.endsWith('/git-upload-pack') || ((host === 'npmjs.org' || host.endsWith('.npmjs.org')) && path.startsWith('/-/npm/v1/security/'));
+  path.endsWith('/git-upload-pack') || (['npmjs.org', 'npmjs.com', 'yarnpkg.com'].some((npm) => host === npm || host.endsWith(`.${npm}`)) && path.startsWith('/-/npm/v1/security/'));
 const pushes = (path: string, query: string): boolean => path.endsWith('/git-receive-pack') || /(?:^|&)service=git-receive-pack(?:&|$)/u.test(query);
 
 /** Null for a call a reader makes; else what it would write, in the words the refusal says. */

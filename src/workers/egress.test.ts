@@ -217,6 +217,17 @@ describe('the egress proxy', () => {
     expect(p.asks).toEqual([{ host: 'door.test', workerId: 'w-5' }]);
   });
 
+  // The review of #93: told by no one, a push to a code host went straight out, past the door that reads it.
+  it('hands a caller without its password to the door too, as no one', async () => {
+    const seen: string[] = [];
+    const { hand, close } = handedTo((host, who) => { seen.push(`${host} ${who}`); return holdingDoor('door.test', who); });
+    try {
+      void hand('github.com:443', 'CONNECT', { 'proxy-authorization': `Basic ${Buffer.from('w-1:x').toString('base64')}` });
+      expect(await until(() => seen.length > 0, WAIT_MS)).toBe(true);
+      expect(seen).toEqual(['github.com ']);
+    } finally { close(); }
+  });
+
   it('carries no plain http call to a host a door answers as: that host is reached over https alone', async () => {
     const p = await proxyOn(() => true, holdingDoor);
     const status = await new Promise<number>((resolve) => {
