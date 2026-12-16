@@ -1,6 +1,5 @@
 // **What the ledger's rows add up to, and the words that say it** (the 2026-10-16 usage accounting): the tokens by
-// kind and by the model that served them, the tool calls, the cache reads — and the owner's dated baseline beside
-// what was measured since. Pure, because two sides say it: the daemon sums a task's rows and a day's into one shape
+// kind and by the model that served them, the tool calls, the cache reads. Pure, because two sides say it: the daemon sums a task's rows and a day's into one shape
 // (`spend.ts usageOf`), a client parses that shape off `task.cost` (`ui/review-wire.ts`), and both say it in these
 // words (R7). Nothing here reads the store; nothing here invents a number the rows do not hold.
 import { z } from 'zod';
@@ -81,7 +80,6 @@ export const usageTotals = (rows: readonly Booked[]): Result<UsageTotals, Error>
   });
 };
 
-const PERCENT = 100;
 const pct = percentOf;
 
 /** Nothing on the ledger, said: for a tab you drive, why there is nothing to count. */
@@ -135,66 +133,4 @@ export const usageShort = (u: UsageRead): string => {
   const total = u.tokens.input + u.tokens.output + cache;
   const known = u.incomplete === undefined ? '' : ' · some usage is unknown';
   return `${models} · ${plural(u.turns, 'turn')} · ${humanTokens(total)} tokens${cache === 0 ? '' : `, ${humanTokens(cache)} of them from the cache`}${known}`;
-};
-
-/** The comparisons the owner asked to see against a dated baseline (g22): what a merged change costs, what a small
- *  fix costs, how often a task hands over, how much of Codex's input its cache served, and how often a red check
- *  that was not the change's own cost a round. Each says its unit and what it is divided by. */
-export const SAMPLE_KEYS = ['mergedChange', 'smallFix', 'handover', 'codexCache', 'unrelatedRed'] as const;
-export type SampleKey = (typeof SAMPLE_KEYS)[number];
-
-type SampleSpec = { readonly label: string; readonly unit: string; readonly per: string; readonly pers: string; readonly rate: boolean };
-const SPECS: Readonly<Record<SampleKey, SampleSpec>> = {
-  mergedChange: { label: 'merged-change usage', unit: 'spent tokens', per: 'merged change', pers: 'merged changes', rate: false },
-  smallFix: { label: 'small fixes', unit: 'spent tokens', per: 'small fix', pers: 'small fixes', rate: false },
-  handover: { label: 'handovers', unit: 'handovers', per: 'task', pers: 'tasks', rate: false },
-  codexCache: { label: 'Codex caching', unit: 'share read from cache', per: 'input-side token', pers: 'input-side tokens', rate: true },
-  unrelatedRed: { label: 'unrelated-red rounds', unit: 'rounds', per: 'task', pers: 'tasks', rate: false },
-};
-
-/** One sample: `total` over `of` — the denominator kept, so a mean or a rate is never read without what it is of —
- *  or why there is none. Never a zero standing in for a sample nobody took. */
-export type Sample = { readonly total: number; readonly of: number } | { readonly unavailable: string };
-
-const measuredWire = z.strictObject({ total: z.number().nonnegative(), of: z.number().int().positive() });
-
-/** **The owner's dated baseline**, as it must arrive to be used: the day it was taken, the period it was sampled
- *  over, and any of the samples — one it leaves out is unavailable, never zero. Anything else is refused, said. */
-const baselineWire = z.strictObject({
-  date: z.iso.date(),
-  period: z.string().trim().min(1),
-  samples: z.strictObject({ mergedChange: measuredWire.optional(), smallFix: measuredWire.optional(), handover: measuredWire.optional(), codexCache: measuredWire.optional(), unrelatedRed: measuredWire.optional() }),
-});
-
-const TENTHS = 2;
-const valueSaid = (spec: SampleSpec, s: { readonly total: number; readonly of: number }): string =>
-  spec.rate ? `${pct(s.total, s.of)} of ${humanTokens(s.of)} ${spec.pers}` : `${spec.unit === 'spent tokens' ? humanTokens(Math.round(s.total / s.of)) : (s.total / s.of).toFixed(TENTHS)} a ${spec.per}, over ${s.of === 1 ? `1 ${spec.per}` : `${String(s.of)} ${spec.pers}`}`;
-
-/** The change from the baseline: percentage points for a rate, a relative change for a mean — and nothing at all
- *  where either side is missing, or the baseline is zero and no ratio of it means anything. */
-const changeSaid = (spec: SampleSpec, now: Sample, then: Sample): string => {
-  if ('unavailable' in now || 'unavailable' in then) return '';
-  const [a, b] = [now.total / now.of, then.total / then.of];
-  if (spec.rate) return ` · change ${(a - b) * PERCENT >= 0 ? '+' : ''}${String(Math.round((a - b) * PERCENT))} pts`;
-  return b === 0 ? '' : ` · change ${a >= b ? '+' : ''}${String(Math.round(((a - b) / b) * PERCENT))}%`;
-};
-
-const sampleSaid = (spec: SampleSpec, s: Sample): string => ('unavailable' in s ? `unavailable — ${s.unavailable}` : valueSaid(spec, s));
-
-/** **The baseline and the measured samples beside it**, a line each, every one with its unit, its period and what
- *  it is divided by. `baseline` is whatever the owner's record holds — null where there is none — and is checked
- *  here, so a record that cannot be read is said to be refused rather than read as nothing measured. */
-export const comparisonLines = (baseline: unknown, measured: Readonly<Record<SampleKey, Sample>>, period: string): readonly string[] => {
-  const read = baseline === null ? null : baselineWire.safeParse(baseline);
-  const head =
-    read === null ? "baseline: unavailable — the owner's dated baseline is not recorded" : read.success ? `baseline: the owner's of ${read.data.date}, sampled over ${read.data.period}` : `baseline: refused — ${z.prettifyError(read.error).replaceAll('\n', ' ')}`;
-  const then = read?.success === true ? read.data.samples : null;
-  return [
-    head,
-    ...SAMPLE_KEYS.map((k) => {
-      const spec = SPECS[k];
-      const base: Sample = then === null ? { unavailable: 'no baseline' } : (then[k] ?? { unavailable: 'not in the baseline' });
-      return `${spec.label} (${spec.unit} per ${spec.per}) · ${period}: ${sampleSaid(spec, measured[k])} · baseline: ${sampleSaid(spec, base)}${changeSaid(spec, measured[k], base)}`;
-    }),
-  ];
 };

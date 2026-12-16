@@ -127,7 +127,7 @@ readings as the modal and keeps token totals in Details. Enter opens the agent s
 the modal shows that action; it does nothing in the normal overview.
 
 `/status` gives a short overview of current work, model, mode and cost. Waiting reasons and permission
-warnings stay visible. Use `/status details` for worker limits, usage breakdowns and baseline comparisons.
+warnings stay visible. Use `/status details` for worker limits and usage breakdowns.
 `/update` checks for a newer Briefy now and says where its update stands, with a link to what is new. It also lists
 each installed agent CLI with a newer release (looked up once a day on the npm registry) and any model your sign-ins
 did not list before; the same pill counts them. `/update agents` runs each one’s own update command.
