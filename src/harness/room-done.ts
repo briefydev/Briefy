@@ -88,7 +88,7 @@ const leftMessage = (brief: string): string => {
  *  room committed them, and its review blocked on it), while an edit the agent made to the repo's text there lands
  *  (row 52) — it used to land as Briefy's whole compiled file in place of the repo's. What it gives back is why Briefy's
  *  co-author line was left out of that commit, for the caller to say once; '' where it was not. */
-export const commitLeft = async (l: Leased, row: Pick<TaskRow, 'id' | 'brief'>, store: Pick<Store, 'byKind'>): Promise<Result<string, string>> => {
+const commitLeft = async (l: Leased, row: Pick<TaskRow, 'id' | 'brief'>, store: Pick<Store, 'byKind'>): Promise<Result<string, string>> => {
   const at = l.worktree.path;
   const work = await uncommittedWork(at);
   if (!work.ok) return err(work.error.message);
