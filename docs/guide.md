@@ -172,10 +172,10 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   check runs, so read such an edit before you merge.
   A repo that declares no checks has no gate, and the task says so: `no checks declared in .briefy.json — commit and
   summary are the gate; /checks ci has your agent declare them`. Nothing is written into your repo to hide that.
-- **A worker on your plan's own CLI is your own agent** (the one that reads `SKILL.md` skills). It starts with your settings, instructions, skills, commands, agents, hooks
-  and plugins, and never the repo's settings. Left out: your `env` values, your allow rules, and a hook that answers a
-  permission (`PreToolUse`, `PermissionRequest`), since nobody is at its terminal and every command and edit is still
-  Briefy's to rule on. Name an MCP server for your workers with `/context add`.
+- **A worker on your plan's own CLI is your own agent** (the one that reads `SKILL.md` skills). It starts with your instructions, skills, commands, agents, output
+  styles and deny and ask rules, and never the repo's settings. Left out: your hooks, your plugins, and a skill, command
+  or agent that declares hooks or MCP servers of its own, since those would run outside the sandbox with nobody there;
+  and your `env` values and allow rules, since every command and edit is still Briefy's to rule on. Name an MCP server for your workers with `/context add`.
 - **Packs hand a worker the know-how its work needs.** You may have no skill for a film, a workbook or a deck. Every
   worker started on that same CLI gets Briefy's packs (`video`, `excel`, `presentations`) as that CLI's own skills, with no setup. A repo narrows them (`"packs": ["video"]` in
   `.briefy.json`) or turns them off (`"packs": []`). Packs are Briefy's own, shipped with it and never fetched. [The detail](how-it-works.md#packs).
