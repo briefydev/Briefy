@@ -102,6 +102,8 @@ export type Door = 'here' | 'remote';
 export const RELAY_COMMANDS: ReadonlySet<string> = new Set(['/help', '/status', '/settings', '/effort', '/mode', '/report', '/diff', '/trace', '/why', '/decisions', '/memory', '/models', '/tell', '/pause', '/kill', '/resume', '/merge', '/done', '/turns', '/study']);
 /** Who sent a line that came by the relay, as the conversation draws it (`harness/front-actions.ts lineFrom`). */
 export const PHONE_FROM = 'your phone';
+/** A sender as a person reads it: a shell's lines carry the command's own name, which is no place. */
+export const senderWords = (from: string): string => (from === 'briefy say' ? 'the command line' : from);
 
 export const notFromAPhone = (what: string): string => `${what} is not something a phone may do — it stays at the terminal; from a phone, say it in words or use ${[...RELAY_COMMANDS].join(' ')}`;
 

@@ -15,6 +15,7 @@ import { fromPanel, readWire, toPanel, type FromPanel, type PanelRow, type TabCo
 import type { Stamped } from '../core/events.js';
 import type { Result } from '../core/result.js';
 import { CAN } from '../core/hello.js';
+import { senderWords } from '../core/relay.js';
 import { boardResult, statusResult, type BoardRow } from '../core/rpc.js';
 import { TERMINAL } from '../harness/landing.js';
 import { saidOnTheBus, type Client } from '../ui/client.js';
@@ -75,7 +76,7 @@ const line = (out: Outbound): ToPanel => ({ type: 'line', text: out.text, ...(ou
 
 /** A line another sender typed (front-door E2: `briefy say`, an agent, the phone), as every panel draws it: in the
  *  daemon's voice under its sender's name, never as yours — a panel of any version reads `kind` and never `from`. */
-const startedOf = (e: Extract<Stamped, { type: 'turn.started' }>): ToPanel => (e.from === undefined ? { type: 'turn', turnId: e.turnId, kind: e.kind, input: e.input } : { type: 'turn', turnId: e.turnId, kind: 'event', input: `${e.from} › ${e.input}` });
+const startedOf = (e: Extract<Stamped, { type: 'turn.started' }>): ToPanel => (e.from === undefined ? { type: 'turn', turnId: e.turnId, kind: e.kind, input: e.input } : { type: 'turn', turnId: e.turnId, kind: 'event', input: `${senderWords(e.from)} › ${e.input}` });
 
 /** One bus event as the panel hears it, or nothing: a turn's start, its deltas and its end are the reply
  *  streaming; a card taken anywhere ends the card here; the rest is what the phone would be told. */
