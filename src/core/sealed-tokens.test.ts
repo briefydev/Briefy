@@ -1,12 +1,12 @@
-// The relay's tokens moved out of the file an older build kept them in (PR 4): into the sealed store, once, and out of
-// `config.json` only after the store gives each back. The values here are stand-ins.
+// The relay's tokens and the paired browser's moved out of the file an older build kept them in (PR 4): into the sealed
+// store, once, and out of `config.json` only after the store gives each back. The values here are stand-ins.
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { seedStore } from '../memory/fixture.js';
 import { tempDir } from '../workers/fixture.js';
 import { err, ok } from './result.js';
-import { relayTokens, sealedConfig, sealOldTokens, type Doors } from './sealed-tokens.js';
+import { BROWSER_TOKEN, relayTokens, sealedConfig, sealOldTokens, type Doors } from './sealed-tokens.js';
 
 const OLD = { daemonToken: 'old-daemon', phoneToken: 'old-phone', sealKey: 'old-seal' } as const;
 const RELAY = { url: 'https://relay.example.com', id: 'mac', pushTickets: ['t'], activityTickets: [], activityEndedAt: 0, summaryAt: '', summarySent: 0 };
@@ -18,20 +18,20 @@ const configWith = async (text: string): Promise<string> => {
   await writeFile(path, text);
   return path;
 };
-/** One as an older build wrote it, the relay's keys in clear. */
-const olderConfig = (): Promise<string> => configWith(JSON.stringify({ relay: { ...RELAY, ...OLD }, browser: BROWSER }));
+/** One as an older build wrote it, the relay's keys and the browser's token in clear. */
+const olderConfig = (): Promise<string> => configWith(JSON.stringify({ relay: { ...RELAY, ...OLD }, browser: { ...BROWSER, token: 'old-browser' } }));
 
 /** A store of the test's own, sealing as the daemon's does. */
 const sealed = (): Doors => seedStore([]);
 /** A store that holds nothing and keeps nothing, for `why`. */
 const refusing = (why: string): Doors => ({ doorOf: () => null, hasDoor: () => false, keepDoor: () => err(new Error(why)) });
 
-describe('a relay an older build kept in clear', () => {
+describe('a relay and a browser an older build kept in clear', () => {
   it('is moved into the store and taken out of the file, the rest of the config as it was', async () => {
     const path = await olderConfig();
     const doors = sealed();
     const config = await sealedConfig(path, doors);
-    expect(relayTokens(doors)).toEqual(ok(OLD));
+    expect([relayTokens(doors), doors.doorOf(BROWSER_TOKEN)]).toEqual([ok(OLD), 'old-browser']);
     const text = await readFile(path, 'utf8');
     expect(JSON.parse(text)).toMatchObject({ relay: RELAY, browser: BROWSER });
     expect(text).not.toMatch(/old-|daemonToken|phoneToken|sealKey/u);
@@ -50,7 +50,7 @@ describe('a relay an older build kept in clear', () => {
     const path = await olderConfig();
     const before = await readFile(path, 'utf8');
     const moved = await sealOldTokens(path, refusing('disk full'));
-    expect(moved.ok ? '' : moved.error).toBe('relay.daemon could not be kept sealed — disk full · relay.phone could not be kept sealed — disk full · relay.seal could not be kept sealed — disk full');
+    expect(moved.ok ? '' : moved.error).toBe('relay.daemon could not be kept sealed — disk full · relay.phone could not be kept sealed — disk full · relay.seal could not be kept sealed — disk full · browser.token could not be kept sealed — disk full');
     expect(await readFile(path, 'utf8')).toBe(before);
   });
 

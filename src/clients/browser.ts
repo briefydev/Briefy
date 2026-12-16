@@ -3,9 +3,10 @@
 // connected · 12 tabs`. Since Chrome 136 the debugging port is ignored on the default profile, so an extension
 // in the user's Chrome is the only way to their logins and tabs; this is what it talks to.
 //
-// **Pairing** (T33) is the extension's own doing: the daemon binds a free loopback port once and keeps it with a
-// token in `config.json`; the browser hands both to the extension through the native messaging host the daemon
-// registered (`clients/browser-host.ts`, `browser.key`), and the socket's handshake proves the token both ways
+// **Pairing** (T33) is the extension's own doing: the daemon binds a free loopback port once and keeps it in
+// `config.json`, with a token sealed in the store (`core/sealed-tokens.ts`); the browser hands both to the extension
+// through the native messaging host the daemon registered (`clients/browser-host.ts`, `browser.key` asked on the
+// daemon's socket), and the socket's handshake proves the token both ways
 // without sending it (`browser/handshake.ts`). Nothing is typed or pasted; `/browser pair` is the human line — the
 // state, and the one load step. **The beat** is a `ping` every twenty seconds, answered with the tab list: Chrome ≥
 // 116 keeps a service worker alive while its socket is talking, and two beats unanswered is a session that is over.
@@ -25,6 +26,7 @@ import type { Config } from '../core/config.js';
 import type { EventBus } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import { writeOwnerOnly } from '../core/paths.js';
+import { BROWSER_TOKEN, sealedToken, type Doors } from '../core/sealed-tokens.js';
 import { ownPort } from '../workers/env.js';
 import { browserBackends } from '../browser/backend.js';
 import { browserLine } from './browser-line.js';
@@ -63,8 +65,11 @@ export type BrowserDeps = {
   /** The extensions page opened in a browser of the user's, for the one load step (T33): the browser's name, or ''
    *  where this machine has none to open. A process with no browsers — a test's stand — opens nothing. */
   readonly openExtensions?: () => string;
-  /** The home the host script answers from (`browser-host.ts`): the key is kept there as a file whenever the link
-   *  knows it, and the script's touch there says an extension asked. A process with none keeps no file. */
+  /** Where the token is sealed (`core/sealed-tokens.ts`): the daemon's store. A process with none — a test's stand —
+   *  holds the token it mints for its own life alone. */
+  readonly doors?: Doors;
+  /** The home of the host script (`browser-host.ts`): the door's port is kept there as a file while it is bound — never
+   *  the token — and the script's touch there says an extension asked. A process with none keeps no file. */
   readonly home?: string;
   /** Where the extension is already loaded in a browser of the person's (`chrome-find.ts installedIn`), read when a
    *  step is spelled; null where it is not — a process with none (a test's stand) never looks. */
@@ -121,13 +126,16 @@ type Live = { channel: Channel | null; peer: Peer | null; tabs: number; ours: nu
 export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> => {
   const live: Live = { channel: null, peer: null, tabs: 0, ours: 0, asked: 0, missed: 0, beat: null, said: '', recording: '' };
   const calls = createCalls();
-  const token = (): string => d.config().browser.token;
-  /** The key as the host script hands it over, or gone where the door is not bound: a file naming a dead port is
-   *  worse than none, which sends the script to ask the daemon. The owner's alone: the token opens the /front door. */
-  const keep = async (key: Key | null): Promise<void> => {
+  /** The token the extension proves it knows: the one sealed — or, where the store could not take it from an older
+   *  build's config at boot, that one still — read once and held. */
+  let held = d.doors?.doorOf(BROWSER_TOKEN) ?? d.config().browser.token;
+  const token = (): string => held;
+  /** The door's port, or gone where the door is not bound: a file naming a dead port is worse than none. The token is
+   *  never in it — an older build's file, which held it, is written over at boot. */
+  const keep = async (port: number | null): Promise<void> => {
     if (d.home === undefined) return;
     const file = join(d.home, KEY_FILE);
-    await (key === null ? rm(file, { force: true }) : writeOwnerOnly(file, JSON.stringify(key))).catch((e: unknown) => { d.log(`browser: cannot keep the key at ${file} — ${String(e)}`); });
+    await (port === null ? rm(file, { force: true }) : writeOwnerOnly(file, JSON.stringify({ port }))).catch((e: unknown) => { d.log(`browser: cannot keep the port at ${file} — ${String(e)}`); });
   };
   /** When the host script last answered an extension (its touch), else 0. */
   const scriptAsked = (): number => {
@@ -305,18 +313,20 @@ export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> =>
     return bound;
   };
   /** The key, to the host that asked for the extension: the door bound on a free port if the kept one could not
-   *  be, the token minted once; both kept so a restarted daemon is found where the extension last saw it. */
+   *  be, the token minted once and sealed; both kept so a restarted daemon is found where the extension last saw it. */
   const key = async (): Promise<Result<Key, string>> => {
     const channel = live.channel === null ? await listenOn(0) : ok(live.channel);
     if (!channel.ok) return channel;
     const port = channel.value.port;
-    const kept = token() === '' ? newToken() : token();
-    if (port !== d.config().browser.port || kept !== token()) await d.save({ browser: { ...d.config().browser, port, token: kept } });
+    const minted = held !== '' ? ok(held) : d.doors === undefined ? ok(newToken()) : sealedToken(d.doors, BROWSER_TOKEN, newToken);
+    if (!minted.ok) return minted;
+    held = minted.value;
+    if (port !== d.config().browser.port) await d.save({ browser: { ...d.config().browser, port } });
     if (live.asked === 0) d.log('browser: the extension asked for the key');
     live.asked = Date.now();
-    await keep({ port, token: kept });
+    await keep(port);
     say();
-    return ok({ port, token: kept });
+    return ok({ port, token: held });
   };
   /** The human line: what is on, or what to do — and the extensions page opened where there is a step to take. */
   /** The step spelled — with the extensions page opened for the person where `open` — for an extension loaded or not. */
@@ -329,15 +339,13 @@ export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> =>
     return step({ open: o.open === true });
   };
   // A paired machine listens from boot: the extension reconnects on its own, and nobody touches Chrome. The key
-  // file says the door as it is — bound, or gone so the script asks the daemon, which binds one again.
+  // file says the door as it is — bound, or gone, as it is on a machine not paired.
   // A port kept from before task row 103 sits where a test server's `listen(0)` can land: it is traded for one of
-  // Briefy's own, and the key file says the new one, which is where the extension asks first (`background.ts paired`).
-  if (token() !== '') {
-    const kept = d.config().browser.port;
-    const bound = await listenOn(ownPort(kept) ? kept : 0);
-    if (bound.ok && bound.value.port !== kept) await d.save({ browser: { ...d.config().browser, port: bound.value.port } });
-    await keep(bound.ok ? { port: bound.value.port, token: token() } : null);
-  }
+  // Briefy's own, which the daemon hands the extension when it asks (`background.ts paired`).
+  const portWas = d.config().browser.port;
+  const bound = token() === '' ? null : await listenOn(ownPort(portWas) ? portWas : 0);
+  if (bound?.ok === true && bound.value.port !== portWas) await d.save({ browser: { ...d.config().browser, port: bound.value.port } });
+  await keep(bound?.ok === true ? bound.value.port : null);
   live.said = JSON.stringify(status());
   return {
     status,

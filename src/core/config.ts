@@ -123,9 +123,9 @@ const schema = z.object({
    *  worker is given, by a command it starts in its jail or a url — `[{ "name": "code", "command": ["index-server",
    *  "--stdio"] }]`, written by `/context add`. Briefy runs no index of its own; whichever server is named is the index. */
   context: z.array(z.object({ name: z.string(), command: z.array(z.string()).default([]), url: z.string().default('') })).default([]),
-  /** The paired Chrome's door (T3): the loopback port the daemon listens on for the extension, and the token that
-   *  admits it — both written the first time an extension asks for the key (T33), 0 and '' until then. The token is this machine's own
-   *  secret, kept where the relay's are. */
+  /** The paired Chrome's door (T3): the loopback port the daemon listens on for the extension, written the first time
+   *  an extension asks for the key (T33), 0 until then. The token that admits it is sealed in the store
+   *  (`core/sealed-tokens.ts`); a build before kept it here, and it is read once, moved there and left '' after. */
   /** `always` (T44; T11, T33 before it): the one door kept, by `/browser always extension|door|own` — the
    *  extension in the person's browser, the person's browser through its debug door, or Briefy's own window —
    *  and '' while none is: the extension or the door where one is there, else Briefy's own window, nobody asked.
@@ -335,7 +335,7 @@ const stampHolding = async (path: string, text: string): Promise<string | undefi
 type FilePatch = Partial<Config> | ((now: Config) => Partial<Config> | null);
 
 /** A patch is merged over what the file already holds, so choosing a front never forgets the policy. The file
- *  holds the browser's token, so it is the owner's alone (`writeOwnerOnly`). This process's writes
+ *  is the owner's alone (`writeOwnerOnly`): an older build kept tokens in it until they are moved. This process's writes
  *  take turns: two at once each read the file before the other wrote it, and the later put the earlier's field back. */
 export const writeConfig = (path: string, patch: FilePatch): Promise<Result<void, string>> => inTurn(path, () => written(path, patch));
 
