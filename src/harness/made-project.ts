@@ -70,6 +70,12 @@ export const briefyMade = (store: Pick<Store, 'recent'>, repo: string): boolean 
   return births.ok && births.value.some((e) => e.type === 'repo.initialised' && e.how === 'card' && e.folder === repo);
 };
 
+/** The names `madeNamed` knows. */
+export const madeNames = (store: Pick<Store, 'recent'>): readonly string[] => {
+  const births = store.recent(['repo.initialised'], BIRTHS_READ);
+  return [...new Set(births.ok ? births.value.flatMap((e) => (e.type === 'repo.initialised' && e.made !== undefined ? [basename(e.folder)] : [])) : [])];
+};
+
 /** **A project Briefy made, by its name** (the delegate's `project`, piece 5 of the cards step): the newest one of that
  *  name whose folder is still there, any case. Null for a name Briefy never gave a project. */
 export const madeNamed = async (store: Pick<Store, 'recent'>, name: string): Promise<string | null> => {

@@ -27,10 +27,6 @@ const PROFILE = [
     'suits a big change, pieces that can run side by side, or the user asking for it. A worker\'s packages are installed for it,',
     'and its work lands only when the project\'s checks pass.',
   ],
-  [
-    'A message that opens with `event:` is news of your workers, and nobody typed it. Report it in one line. A failure is yours',
-    'to recover there; a merge, a drop or a kill is the user\'s.',
-  ],
   ['What the board, the model, the limits and the cost are now is the board tool\'s to say.'],
 ].map((part) => part.join(' ')).join('\n\n');
 
@@ -50,7 +46,7 @@ const NOTES_HEAD = [
   'first, and do what they ask of you. Changes they ask for follow the rules above.',
 ].join(' ');
 const noteOf = (n: RepoNote): string => {
-  const rest = n.cutAt === undefined ? '' : `\n(cut here to fit: read_file ${n.name} from line ${String(n.cutAt)} for the rest, ${String(n.lines)} lines in all)`;
+  const rest = n.cutAt === undefined ? '' : `\n(cut here to fit: read ${n.name} from line ${String(n.cutAt)} for the rest, ${String(n.lines)} lines in all)`;
   return `## ${n.name}\n${n.text}${rest}`;
 };
 /** Where the notes are read from: the repo's root, and a folder git has never seen is its own. */

@@ -36,9 +36,12 @@ describe('the state at a turn', () => {
     const done = b.store.addTask('add a --count flag', 'implement');
     if (!done.ok) throw new Error('no task');
     b.store.updateTask(done.value, { state: 'merged' });
+    // Briefy's own check of a CLI's new version leaves a `dropped` row: over, and no task the person asked for.
+    const aside = b.store.addTask('Check that Briefy’s controls work', 'implement');
+    if (aside.ok) b.store.updateTask(aside.value, { state: 'dropped' });
     b.store.addUsage({ taskId: null, workerId: 'front', role: '', path: 'front', input: 900, output: 300, cacheRead: 0, cacheWrite: 0, costUsd: 0.25 });
     const state = stateText({ store: b.store, asker: b.asker });
-    expect(state.split('\n').map((l) => l.replace(/^now: .*$/u, 'now'))).toEqual(['From Briefy, true now:', 'now']);
+    expect(state.split('\n').map((l) => l.replace(/^now: .*$/u, 'now'))).toEqual(['True now:', 'now']);
     await b.stop();
   });
 

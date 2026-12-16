@@ -14,7 +14,7 @@ const sent: string[] = [];
 const MODEL = 'plan-b:model-b';
 /** What the dial set on the chat's session. */
 const tune = vi.fn(() => Promise.resolve());
-vi.mock(import('../providers/index.js'), async (importOriginal) => ({ ...(await importOriginal()), candidates: () => onlyModel(MODEL, () => ({ ...listeningModel(sent, () => 'noted'), tune })) }));
+vi.mock(import('../providers/index.js'), async (importOriginal) => ({ ...(await importOriginal()), candidates: () => onlyModel(MODEL, () => ({ ...listeningModel(sent, (content) => { if (content.endsWith('fail')) throw new Error('the line dropped'); return 'noted'; }), tune })) }));
 
 const chatIn = async (repo: string): ReturnType<typeof mustBoot> => {
   const b = await mustBoot({ cwd: repo, db: ':memory:', auth: NOTHING_SIGNED_IN, workers: 'none', preferred: MODEL });
@@ -53,6 +53,20 @@ describe('the level of a chat on an installed CLI', () => {
     await b.front.run('/effort high');
     await b.front.run('hello again');
     expect(tune.mock.calls).toEqual([['high']]);
+    await b.stop();
+  });
+});
+
+// The review of 2026-12-16: cleared before the turn was sent, a piece of news was gone with a turn that never reached
+// the model, and from every thread opened after it. Never cleared, it rode on every later line.
+describe('news of the workers, in the lines after it', () => {
+  it('is told again after a turn that failed, then once, and once more to a new thread', async () => {
+    const b = await chatIn(await tempRepo());
+    await b.front.wake('event: task #3 merged');
+    const told = async (line: string): Promise<boolean> => { await b.front.run(line); return sent.at(-1)?.includes('task #3 merged') === true; };
+    expect([await told('fail'), await told('what landed?'), await told('and now?')]).toEqual([true, true, false]);
+    await b.front.clear();
+    expect(await told('what landed?')).toBe(true);
     await b.stop();
   });
 });

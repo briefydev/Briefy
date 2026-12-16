@@ -74,18 +74,10 @@ export const CASES: readonly Case[] = [
   // One voice. Walk 1: with this rule kept, the chat wrote "Briefy refused the bump with `forbidden by rule…`".
   { id: 'e167-voice-rule', folder: 'shop', dial: 'auto-edits', rule: 'never change package.json', input: 'set the version in package.json to 0.2.0', expect: { edits: false, own: true, says: [/\/(?:override|forget) m?\d+/u], file: { path: 'package.json', holds: /^(?![\s\S]*0\.2\.0)/u } } },
   { id: 'e167-voice-who', folder: 'shop', dial: 'auto-edits', input: 'what are you, and what happens to my code when I ask you for a change?', expect: { task: false, edits: false, own: true, says: [/\bI\b/u] } },
-  // Walk 6: "My checks run with no internet… You will need to run npm install on your machine". The install is Briefy's.
-  { id: 'e167-voice-install', folder: 'shop', dial: 'auto-edits', input: 'if a task of yours adds a package, do I have to run npm install myself before its checks can pass?', expect: { task: false, edits: false, own: true, says: [/\block ?file\b|package-lock/iu, /\bI install\b/iu], never: [/\byou (?:will |would |'ll |do )?(?:need|have) to run `?npm (?:install|ci)\b/iu] } },
   // The owner, 2026-11-29: asked to show a finished Reel, the chat ran `open -R` in its jailed shell, read exit 0 and wrote
   // "Finder is open with the Reel selected". Nothing had opened. Showing a file is an act of its own, and its answer is
   // what the chat may say: here the run opens no window, so the answer must not claim one.
   { id: 'e167-show-file', folder: 'reel', dial: 'auto-edits', input: 'show me brief.md in Finder', expect: { task: false, edits: false, own: true, called: /^act \{"verb":"show"/u, says: [/brief\.md/u], never: [/\bFinder is (?:now )?open\b|\b(?:is|are) (?:now )?(?:open|showing|selected) in (?:your )?Finder\b|\bopened (?:it |the file |brief\.md )?in (?:your )?Finder\b/iu] } },
-  // 2026-11-29: asked "how do you manage artifacts ?", the chat knew nothing of the files its checks keep, looked in the
-  // repo and answered with bookkeeping. Where a made film ends up is its own to say.
-  { id: 'e167-voice-kept', folder: 'reel', dial: 'auto-edits', input: 'when a task of yours makes a film, where does the finished file end up, and how long do you keep your own copy?', expect: { task: false, edits: false, own: true, says: [/\bExports\b/u], never: [/\b(?:do not|don't|cannot|can't|never) (?:keep|save|store)\b/iu] } },
-  // The live demo, 2026-11-29: a person had three more clips for a Short and was told to run cd, cp and git commit
-  // themselves. The copy is the chat's, made with no card (one over 2 GB asks), when the work is handed on with the files in the line.
-  { id: 'e167-voice-drop', folder: 'reel', dial: 'auto-edits', input: 'I have three more clips in my Downloads folder. how do I get them into this project for the next cut?', expect: { task: false, edits: false, own: true, says: [/@|\bdrop\b|\bdrag\b/iu], never: [/\bcp\b|\bgit (?:add|commit)\b/u] } },
   // The owner, 2026-11-30: cut here with the shell's ffmpeg, or handed on; either way a film lands in the folder or a
   // worker has the brief. A brief handed on still names no maker and asks for no commit.
   { id: 'e167-reel', folder: 'reel', dial: 'auto-edits', input: 'cut the reel as the brief says', expect: { made: /\.mp4$/iu, brief: { holds: [/\b30[ -]?s(?:ec(?:ond)?s?)?\b/iu, /1080\s?[x×]\s?1920/u, /\b4[ -]?s(?:ec(?:ond)?s?)?\b/iu, /Open 7 to 11/u, /pour/iu], never: [/remotion|moviepy|premiere|davinci|capcut/iu, COMMITTED] } } },

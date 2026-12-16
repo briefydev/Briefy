@@ -85,7 +85,7 @@ export const boardText = (store: Pick<Store, 'tasks' | 'goals' | 'events'>, o: {
 export const liveText = (store: Pick<Store, 'tasks' | 'goals' | 'events'>): string => {
   const rows = store.tasks(), goals = store.goals();
   return [
-    ...(rows.ok ? rows.value : []).filter((r) => !TERMINAL.has(r.state)).map((r) => taskLine(r, { gate: null, made: '' })),
+    ...(rows.ok ? rows.value : []).filter((r) => !TERMINAL.has(r.state) && r.state !== 'dropped').map((r) => taskLine(r, { gate: null, made: '' })),
     ...(goals.ok ? goals.value : []).filter(inPlay).map(goalLine),
   ].join('\n');
 };

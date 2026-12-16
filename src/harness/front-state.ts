@@ -17,7 +17,7 @@ import { checkoutLine } from './checkout-now.js';
 
 const CARD_CHARS = 120;
 /** A label, and no instruction: this rides in front of the line the user typed, on every message. */
-const HEAD = 'From Briefy, true now:';
+const HEAD = 'True now:';
 /** What a wake line looks like when the daemon speaks: the model reads it as news, never as an instruction. */
 export const EVENT_PREFIX = 'event: ';
 
@@ -87,7 +87,7 @@ export const nowText = (at: Date = new Date()): string => {
 /** The notes edited since the prefix was built (task row 95), named so the model reads them again. */
 const notesText = (o: Facts): readonly string[] => {
   const changed = o.segments === undefined || o.cwd === undefined ? [] : notesChanged(o.segments, o.cwd, o.repo ?? '');
-  return changed.length === 0 ? [] : [`the project's notes changed since this conversation began: ${changed.join(', ')}. Read them again with read_file before you answer from them.`];
+  return changed.length === 0 ? [] : [`the project's notes changed since this conversation began: ${changed.join(', ')}. Read them again before you answer from them.`];
 };
 
 /** The rules kept or let go since the prefix was built (`prefix-segments.ts rulesChanged`): in force, or gone, from now. */

@@ -15,7 +15,7 @@ import { factsOf } from '../providers/catalog.js';
 import { calledOf, rankCandidates } from '../providers/front.js';
 import { spentOn, type Candidate } from '../providers/index.js';
 import { heardBack, heldFault, KEYS, onPlan, spentHold, spentPlanIn } from '../providers/keys.js';
-import { EMPTY_USAGE, type ChatMessage, type Dispatch, type Effort, type Image, type ManagedTool, type Provider } from '../providers/types.js';
+import { type ChatMessage, type Dispatch, type Effort, type Image, type ManagedTool, type Provider } from '../providers/types.js';
 import type { Registry } from '../tools/registry.js';
 import { spend } from './aside.js';
 import { CANCELLED, type Dispatcher } from './dispatch.js';
@@ -205,7 +205,7 @@ const afterStart = (e: Stamped): e is AfterStart => e.type === 'turn.delta' || e
 type Reading = Carried & { readonly turnId: string };
 
 /** One row read onto the turn it belongs to. A start opens a turn the thread held — a line the model answered,
- *  `chat`; never the daemon's news (`eventTurn`, below), a command or a memory line — and closes whatever was open:
+ *  `chat`; never the daemon's news, a command or a memory line — and closes whatever was open:
  *  ids start again at every boot, and a daemon that died mid-turn wrote no end. Words grow it, `done` keeps it, and
  *  an error drops it, as `modelTurn` keeps no turn that failed. */
 const readRow = (open: Reading | null, e: Stamped, keep: (turn: Carried) => void): Reading | null => {
@@ -231,25 +231,7 @@ export const resumed = (s: Session): void => {
   carryOver(s, 'in a new session');
 };
 
-/** **An event turn is not in the thread** (T67 row 2). On a path that keeps history each one re-sent the whole
- *  conversation — ~18k input for a 7-token answer — and grew it; so it runs on a session of its own, closed
- *  after, and sees what the state shows (the board, the news) and nothing older. A path that is sent a window is
- *  sent none. The answer is held and settled (`front-wake.ts spokenAnswer`), never streamed as it comes. */
-const eventTurn = async (s: Session, t: Turn, settle: (text: string) => string): Promise<Result<TurnResult, string>> => {
-  const provider = s.provider.keepsHistory ? s.candidate.open() : s.provider;
-  try {
-    const parent = accountingParent(s.o.store, s.o.repo, t.parentRequest === undefined ? {} : { request: t.parentRequest });
-    if (!parent.ok) return err(parent.error.message);
-    const accounted = invocationProvider(provider, { store: s.o.store, parent: parent.value, dispatchId: null, taskId: null, goalId: null, workerId: 'front', path: s.candidate.id, role: 'event', model: s.candidate.model, cost: (usage) => spentOn(s.candidate, usage), reserve: mostReserved });
-    const result = await runTurn({ ...shared(s, t), provider: accounted, history: [], settle });
-    if (result.ok) heardBack(s.candidate.id);
-    return result;
-  } finally {
-    if (provider !== s.provider) await provider.close();
-  }
-};
-
-export type Turn = { readonly parentRequest?: RequestIdentity; readonly turnId: string; readonly kind: TurnKind; readonly input: string; /** Who sent the line, when not the person's own composer (`front-actions.ts lineFrom`). */ readonly from?: string; /** The state in front of the line, for the model only (`front-state.ts`). */ readonly content?: string; /** The pictures the line dropped in (`front-images.ts`). */ readonly images?: readonly Image[]; readonly signal: AbortSignal; /** An event turn's answer, settled (`runTurn` `settle`); set on event turns only. */ readonly settle?: (text: string) => string };
+export type Turn = { readonly parentRequest?: RequestIdentity; readonly turnId: string; readonly kind: TurnKind; readonly input: string; /** Who sent the line, when not the person's own composer (`front-actions.ts lineFrom`). */ readonly from?: string; /** The state in front of the line, for the model only (`front-state.ts`). */ readonly content?: string; /** The pictures the line dropped in (`front-images.ts`). */ readonly images?: readonly Image[]; readonly signal: AbortSignal; };
 
 /** The ways a provider says the login behind it no longer works — vendor wording, so the net is wide. */
 const LOGIN_FAILED = /authenticat|oauth|unauthori[sz]ed|\b401\b|api key|token expired|not logged in|please run \/login/iu;
@@ -263,10 +245,7 @@ const family = (id: string): string => id.split(':')[0] ?? id;
  *  its path's fastest, so a Codex thread or an API key answered at the least reasoning its model takes whatever the
  *  dial said. Briefy's own news keeps the fastest — a line about running work wants no deep thought. A session that
  *  holds its effort itself takes the dial through `tune` instead (`tuned`). */
-const effortOf = (s: Session, kind: TurnKind): Effort => {
-  if (kind === 'event') return s.candidate.effort;
-  return dialed(s) ?? s.candidate.effort;
-};
+const effortOf = (s: Session): Effort => dialed(s) ?? s.candidate.effort;
 
 /** What every turn on the session sends, whichever thread it runs on. */
 const shared = (s: Session, { turnId, kind, input, from, content, images, signal, parentRequest }: Turn): Omit<TurnOptions, 'provider' | 'history'> => ({
@@ -284,7 +263,7 @@ const shared = (s: Session, { turnId, kind, input, from, content, images, signal
     tools: s.specs,
     // The model's own output room, as a plain agent has it: no cap of Briefy's cuts an answer or a call's input.
     maxOutputTokens: outputRoom(s.candidate.model) ?? RAW.maxOutputTokens,
-    effort: effortOf(s, kind),
+    effort: effortOf(s),
   },
   dispatcher: s.dispatcher,
   bus: s.o.bus,
@@ -310,8 +289,7 @@ const heldOff = (s: Session, t: Turn): Result<TurnResult, string> | null => {
   const held = spentHold(s.candidate.id);
   if (held === null) return null;
   s.o.bus.emit(startedOf(t));
-  if (t.settle === undefined) s.o.bus.emit({ type: 'turn.error', turnId: t.turnId, message: held, ...heldFault(s.candidate.id) });
-  else s.o.bus.emit({ type: 'turn.done', turnId: t.turnId, usage: EMPTY_USAGE, ttftMs: 0, totalMs: 0 });
+  s.o.bus.emit({ type: 'turn.error', turnId: t.turnId, message: held, ...heldFault(s.candidate.id) });
   return err(held);
 };
 
@@ -320,7 +298,6 @@ const parentOf = (s: Session, t: Turn): ReturnType<typeof accountingParent> => a
 const isFull = (s: Session, r: TurnResult, size: number): boolean => size >= (r.limit ?? FRONT.threadTokens) || picturesFull(s.history);
 const putTurn = async (s: Session, t: Turn): Promise<Result<TurnResult, string>> => {
   await tuned(s);
-  if (t.settle !== undefined) return eventTurn(s, t, t.settle);
   s.last = t.turnId;
   const carry = s.carry;
   const held = s.provider.keepsHistory ? s.provider.heldTokens : undefined;

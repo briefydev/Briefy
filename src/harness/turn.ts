@@ -46,9 +46,6 @@ export type TurnOptions = {
   readonly inbox?: () => readonly string[];
   /** Told what a turn that ended early did, as the next turn is to be sent it (`keepCut`). */
   readonly cut?: (messages: readonly ChatMessage[]) => void;
-  /** The answer is held, not streamed, and this says what is shown of it — once, before the turn ends (T67 row 1:
-   *  an event's one-word answer is Briefy's to render). Absent, every piece streams as it comes. */
-  readonly settle?: (text: string) => string;
   /** What the thread holds after this turn, where the path keeps one (`Provider.heldTokens`): `turn.done` carries it. */
   readonly held?: (u: Usage) => number;
   /** The folder whose declared checks say which shell line was a test run, for the receipt (`turn-checked.ts`). */
@@ -123,7 +120,7 @@ const spaced = (t: TurnOptions, text: string): string => {
 };
 
 const piece = (t: TurnOptions, text: string): void => {
-  if (t.settle === undefined) t.bus.emit({ type: 'turn.delta', turnId: t.turnId, text: spaced(t, text) });
+  t.bus.emit({ type: 'turn.delta', turnId: t.turnId, text: spaced(t, text) });
 };
 
 /** What the bus says of a round while it runs, never its words: the vendor trying again, what the model says it is
@@ -263,14 +260,6 @@ const threadLimit = (window: number | undefined): number => window === undefined
 /** The thread's size and where it restarts, for the session (`front-session.ts modelTurn`). */
 const sizeOf = (h: { readonly held?: number; readonly window?: number }): Pick<TurnResult, 'held' | 'limit'> => (h.held === undefined ? {} : { held: h.held, limit: threadLimit(h.window) });
 
-/** A held answer said once, as `settle` shows it; a streamed one is already said. */
-const settled = (t: TurnOptions, text: string): string => {
-  if (t.settle === undefined) return text;
-  const shown = t.settle(text);
-  if (shown !== '') t.bus.emit({ type: 'turn.delta', turnId: t.turnId, text: shown });
-  return shown;
-};
-
 const policyOf = (t: TurnOptions, window: number | undefined): Pick<Extract<Stamped, { type: 'turn.done' }>, 'contextPolicy'> => t.kind === 'chat' ? { contextPolicy: { kind: 'checkpoint', limit: threadLimit(window) } } : {};
 
 /** What the turn had done when a round failed: its calls, any words its rounds said, and how long it ran. */
@@ -289,8 +278,8 @@ const endsOn = (t: TurnOptions, r: Round): boolean => r.calls.length === 0 || t.
 type Ending = { readonly messages: readonly ChatMessage[]; readonly asked: number; readonly ran: readonly string[]; /** The last answer as its vendor returned it. */ readonly replay?: readonly ReplayBlock[] | undefined };
 
 /** **Never silence** (S66): a chat answer of no words ends on what the turn ran and that the answer is left
- *  (`turn-ending.ts unfinished`) — streamed, or held for `settle`. An event's or a task's empty answer stays empty: its
- *  caller says what none means — the news stays drawn (`front-wake.ts spokenAnswer`, `news-said.ts`), and `file-task.ts`
+ *  (`turn-ending.ts unfinished`) — streamed. An event's or a task's empty answer stays empty: its
+ *  caller says what none means — the news stays drawn (`news-said.ts`), and `file-task.ts`
  *  says "the task was not filed"; a note in its place would read as the front's answer and hide them. An answer with
  *  words is never read for what it promises: it stands as written. */
 const told = (t: TurnOptions, said: string, at: Ending): string => {
@@ -300,10 +289,10 @@ const told = (t: TurnOptions, said: string, at: Ending): string => {
   return `${said}${note}`;
 };
 
-/** The turn's last words as said and kept: never none, settled, and the history as the next turn is sent it. A reply's
+/** The turn's last words as said and kept: never none, and the history as the next turn is sent it. A reply's
  *  words are never run as a tool: a call is made only by a real tool call. */
 const closing = (t: TurnOptions, said: string, at: Ending): { readonly text: string; readonly messages: ChatMessage[] } => {
-  const text = settled(t, told(t, said, at));
+  const text = told(t, said, at);
   // An empty assistant message is invalid for every vendor; a turn that produced none ends at the tool results.
   const all: readonly ChatMessage[] = text === '' ? at.messages : [...at.messages, { role: 'assistant', content: text, toolCalls: [], ...(at.replay === undefined || text !== said ? {} : { replay: at.replay }) }];
   return { text, messages: asKept(t, all, at.asked) };

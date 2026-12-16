@@ -372,7 +372,7 @@ describe('a line its delegate names a project for', () => {
     expect(await delegated(o, `a reel for the ${here}s next door`, { person: true, project: 'new' })).toBe('→ implement #1 · /kill 1 stops it\nBriefy › Rosie is a new project');
     // A dropped file's path names its folders, not the work (the walk, 2026-11-30: "the line names vicky" from home).
     expect(await delegated(o, `@/Users/x/${here}/clip.mp4 a reel for the bakery`, { person: true, project: 'new' })).toBe('→ implement #1 · /kill 1 stops it\nBriefy › Rosie is a new project');
-    expect(await delegated(o, 'a cut', { person: true, project: 'Nobody Made This' })).toBe('not filed: Briefy made no project called “Nobody Made This” — name one the state lists, or delegate again without project');
+    expect(await delegated(o, 'a cut', { person: true, project: 'Nobody Made This' })).toBe('not filed: Briefy made no project called “Nobody Made This” — made so far: none');
     // This folder's own name is here (2026-12-15: a chat named the project it was in, and was refused).
     expect(await delegated(o, 'a cut', { person: true, project: here.toUpperCase() })).toMatch(/^→ implement #1/u);
     expect(offered).toEqual([true, true, true, true]);

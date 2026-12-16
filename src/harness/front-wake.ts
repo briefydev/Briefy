@@ -194,18 +194,6 @@ const heardAfter = (gates: Map<string, string>, e: Stamped): void => {
   if (e.type === 'task.landing' && e.published !== undefined) gates.set(e.taskId, [gates.get(e.taskId), e.published].filter((part) => part !== undefined).join(' · '));
 };
 
-/** **What an answer to the news is** (T67 row 1: the front answered "review of #3: 0 blockers" with a bare `merge 3`,
- *  no sentence a person reads as the front's). The ask rides the model's copy only; the transcript keeps the news. */
-export const EVENT_ASK = 'Tell the developer this news in one plain sentence: what happened, with its count, and the next command they can type for it. Never answer with the command alone.';
-
-const WORD = /\S+/gu;
-/** An answer still too short to be a sentence is a command, and it is **Briefy's** to show, marked as one:
- *  `→ merge 2` under the news, never the front's own words. Anything longer is the front's, as written. */
-export const spokenAnswer = (text: string): string => {
-  const said = text.trim();
-  return said !== '' && (said.match(WORD)?.length ?? 0) <= FRONT.bareWords ? `→ ${said}` : text;
-};
-
 export type Wake = { readonly stop: () => void };
 
 /** `push` runs one turn on the front with the lines as its input and resolves when it is over; the wake never

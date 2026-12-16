@@ -30,7 +30,9 @@ const checkLine = (c: Row): string => {
  *  `.briefy.json` added (`own`, `verify.ts Verification`): `✓ render-short` among the project's read as one of them. */
 const checkLines = (store: Pick<Store, 'events'>, id: string): { readonly project: readonly string[]; readonly own: readonly string[] } => {
   const v = newestVerdict(store, id);
-  return { project: (v?.checks ?? []).map(checkLine), own: (v?.own ?? []).map(checkLine) };
+  const red = (v?.checks ?? []).some((c) => !c.ok);
+  // The chat's own shell has the internet: a test green there and red here was given a wrong cause.
+  return { project: [...(v?.checks ?? []).map(checkLine), ...(red ? ['they ran with localhost only, no internet'] : [])], own: (v?.own ?? []).map(checkLine) };
 };
 
 /** `reviewed`: what the
