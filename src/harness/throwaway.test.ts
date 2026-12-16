@@ -1,7 +1,7 @@
 // A throwaway checkout: what a film's side is served from and what the re-gate runs a merge's checks in — code
 // nobody has read, so nothing of it runs while the checkout is cut, and nothing it writes reaches the owner's own.
 import { describe, expect, it, vi } from 'vitest';
-import { chmodSync, existsSync, lstatSync, mkdirSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, renameSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { mkdir, mkdtemp } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -10,7 +10,7 @@ import { git } from './results.js';
 import { checkoutAt, reinstallIn } from './throwaway.js';
 import { onHost } from '../workers/jail-fixture.js';
 import * as verifier from './verify.js';
-import { installsFor } from '../workers/deps.js';
+import { installsFor, keyOf, MADE_FROM } from '../workers/deps.js';
 
 /** A throwaway checkout of the repo's HEAD, or the test stops. */
 const cutAt = async (repo: string): Promise<{ readonly value: { readonly dir: string; readonly drop: () => Promise<void> } }> => {
@@ -78,6 +78,32 @@ describe('a throwaway checkout', () => {
     expect([lstatSync(join(out.value.dir, 'node_modules')).isSymbolicLink(), lstatSync(join(out.value.dir, 'node_modules', 'vite')).isSymbolicLink(), existsSync(vite)]).toEqual([false, false, true]);
     await out.value.drop();
     expect(existsSync(join(task, 'node_modules', 'vite', 'bin', 'vite.js'))).toBe(true);
+  });
+
+  // #25 and #35, 2026-12-14: main fast-forwarded to a lockfile naming `string-width` and nobody installed it, so the same
+  // lockfile text read as the same install — every recheck linked the packages from before it and did not load.
+  it('takes the install made from this lockfile, never the owner’s whose lockfile was written after it', async () => {
+    const repo = await tempRepo();
+    const lock = '{"string-width":"8"}\n';
+    writeFileSync(join(repo, 'package-lock.json'), lock);
+    commitAll(repo, 'a lockfile nobody installed here');
+    mkdirSync(join(repo, 'node_modules', 'old-only'), { recursive: true });
+    writeFileSync(join(repo, 'node_modules', '.package-lock.json'), '{}');
+    const before = Date.now() / 1000 - 60;
+    utimesSync(join(repo, 'node_modules', '.package-lock.json'), before, before);
+    // Briefy's own install for that lockfile in a task's checkout: a clone keeps the time it first finished, older still.
+    const task = await installedCheckout(repo);
+    writeFileSync(join(task, 'node_modules', MADE_FROM), keyOf({ file: join(task, 'package-lock.json'), text: lock }));
+    utimesSync(join(task, 'node_modules', '.package-lock.json'), before, before);
+    const install = vi.spyOn(verifier, 'command').mockResolvedValue({ name: 'install', ok: false, evidence: 'a stand-in' });
+    try {
+      const out = await cutAt(repo);
+      const at = join(out.value.dir, 'node_modules');
+      expect([existsSync(join(at, 'old-only')), existsSync(join(at, 'vite', 'bin', 'vite.js')), install.mock.calls.length]).toEqual([false, true, 0]);
+      await out.value.drop();
+    } finally {
+      install.mockRestore();
+    }
   });
 
   // Proof run 9: the merge of a PR with main needed `recharts`, which no install here had; the one borrowed lacked it,

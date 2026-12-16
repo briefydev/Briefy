@@ -15,13 +15,12 @@
 // is a new one. Where the disk cannot clone, a clean install is the checkout's own and nothing is kept.
 //
 // Nothing is installed where no installer is set (a test, an eval): there a checkout is given what it was before.
-import { createHash } from 'node:crypto';
 import { lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { LOCK_FILES } from '../core/changes.js';
 import { tryCatch } from '../core/result.js';
 import { oneAtATime } from '../core/serialize.js';
-import { cloned, installedIn, markOf, outOfTheWay, sharedRule, siblingOr, SPREAD, type Git, type Ignored, type Installed } from './deps.js';
+import { cloned, installedIn, keyOf, MADE_FROM, madeFor, madeFrom, outOfTheWay, sharedRule, siblingOr, SPREAD, type Git, type Ignored, type Installed, type Lock } from './deps.js';
 import { resealed, RULES_FILES, writeOwnFile } from './rules-files.js';
 
 /** The lockfiles a clean install is known for, in the order a checkout is asked for one (`harness/throwaway.ts FRESH`
@@ -35,7 +34,6 @@ let installer: Install | null = null;
  *  is asked afresh: what the last one could not install says nothing of it. */
 export const installsWith = (run: Install | null): void => { installer = run; failedAt.clear(); };
 
-type Lock = { readonly file: string; readonly text: string };
 /** Every file call here is off the daemon's loop (`daemon-loop.test.ts`): a checkout is furnished while others run. */
 const there = async (path: string): Promise<boolean> => (await tryCatch(() => stat(path))).ok;
 const lockIn = async (dir: string): Promise<Lock | null> => {
@@ -44,34 +42,12 @@ const lockIn = async (dir: string): Promise<Lock | null> => {
   return first?.text.ok === true ? { file: first.file, text: first.text.value } : null;
 };
 
-const KEY_CHARS = 16;
-/** A lockfile as the name its install is kept under: which manager's, and its bytes. */
-const keyOf = (lock: Lock): string => createHash('sha256').update(`${basename(lock.file)}\n${lock.text}`).digest('hex').slice(0, KEY_CHARS);
-
-/** What an install Briefy placed carries: the key of the lockfile it was made from, so it is known without a guess. */
-const MADE_FROM = '.briefy-lock';
-const madeFrom = async (dir: string): Promise<string> => {
-  const read = await tryCatch(() => readFile(join(dir, SPREAD, MADE_FROM), 'utf8'));
-  return read.ok ? read.value.trim() : '';
-};
-
-/** **Whether the main checkout's install is the one this lockfile names**: the same lockfile text there, and an install
- *  that finished after that lockfile was last written — every manager writes its mark last (`deps.ts DONE_MARKS`), so a
- *  lockfile newer than the mark is one nobody has installed. An install no manager marks is taken as it is, as before. */
-const mainCurrent = async (repo: string, lock: Lock): Promise<boolean> => {
-  const theirs = await lockIn(repo);
-  if (theirs?.text !== lock.text) return false;
-  const mark = markOf(repo, SPREAD);
-  const written = await tryCatch(() => stat(theirs.file));
-  return mark === null || !written.ok || mark >= written.value.mtimeMs;
-};
-
 /** The packages a checkout holds are the ones its lockfile names: Briefy's own placing for this key, or the main
- *  checkout's while that is current. */
+ *  checkout's while that is the one this lockfile names (`deps.ts madeFor`). */
 const right = async (o: { readonly repo: string; readonly worktree: string }, lock: Lock, key: string): Promise<boolean> => {
   if (!(await there(join(o.worktree, SPREAD)))) return false;
-  const from = await madeFrom(o.worktree);
-  return from === key || (from === '' && (await mainCurrent(o.repo, lock)));
+  const from = await madeFrom(o.worktree, SPREAD);
+  return from === key || (from === '' && (await madeFor(o.repo, SPREAD, lock)));
 };
 
 /** How many installs a repo keeps: this lockfile's, and the ones before it a branch may still be on. */
