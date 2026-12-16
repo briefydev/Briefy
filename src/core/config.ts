@@ -104,10 +104,10 @@ const schema = z.object({
    *  as it did. The machine's own ceiling still applies over the top of whatever is written here — a number the
    *  hardware cannot hold is answered with both numbers, never silently obeyed (`core/limits.ts`). */
   limits: limitsSchema.prefault({}),
-  /** The relay this daemon dials (M14): where, as whom, the two tokens — the daemon's and the phone's — and the key
-   *  only this daemon and its phones hold (`core/seal.ts`). Empty url = no relay; the keys are made once
-   *  (`harness/relay-keys.ts`). */
-  relay: z.object({ url: z.string().default(''), id: z.string().default(''), daemonToken: z.string().default(''), phoneToken: z.string().default(''), sealKey: z.string().default(''), /** The phones' push tickets (`harness/relay-push.ts`). */ pushTickets: z.array(z.string()).default([]), /** Their Live Activities' tickets (`harness/relay-activity.ts`). */ activityTickets: z.array(z.string()).default([]), /** When the last push that ended them was accepted (unix ms), 0 for never. */ activityEndedAt: z.number().default(0), /** When the day's summary is pushed, `HH:MM` on this machine's clock; '' for never (`harness/relay-summary.ts`). */ summaryAt: z.string().default(''), /** When the last one was weighed (unix ms): one a day, across restarts. */ summarySent: z.number().default(0) }).prefault({}),
+  /** The relay this daemon dials (M14): where, and as whom. Empty url = no relay. Its two tokens and its seal key are
+   *  sealed in the store (`core/sealed-tokens.ts`); a build before kept them here, and they are read once, moved there
+   *  and taken out — nothing writes them here again. */
+  relay: z.object({ url: z.string().default(''), id: z.string().default(''), daemonToken: z.string().optional(), phoneToken: z.string().optional(), sealKey: z.string().optional(), /** The phones' push tickets (`harness/relay-push.ts`). */ pushTickets: z.array(z.string()).default([]), /** Their Live Activities' tickets (`harness/relay-activity.ts`). */ activityTickets: z.array(z.string()).default([]), /** When the last push that ended them was accepted (unix ms), 0 for never. */ activityEndedAt: z.number().default(0), /** When the day's summary is pushed, `HH:MM` on this machine's clock; '' for never (`harness/relay-summary.ts`). */ summaryAt: z.string().default(''), /** When the last one was weighed (unix ms): one a day, across restarts. */ summarySent: z.number().default(0) }).prefault({}),
   /** OpenAI-compatible servers of the developer's own (D18): `[{ "name": "local", "url": "http://…/v1", "keyEnv":
    *  "MY_KEY" }]`, written by `/model add`. The key itself is never here — `keyEnv` names the variable that holds
    *  it, '' for a server that takes none — and an endpoint whose variable is not set is not listed (R22). */
@@ -123,9 +123,9 @@ const schema = z.object({
    *  worker is given, by a command it starts in its jail or a url — `[{ "name": "code", "command": ["index-server",
    *  "--stdio"] }]`, written by `/context add`. Briefy runs no index of its own; whichever server is named is the index. */
   context: z.array(z.object({ name: z.string(), command: z.array(z.string()).default([]), url: z.string().default('') })).default([]),
-  /** The paired Chrome's door (T3): the loopback port the daemon listens on for the extension, and the token that
-   *  admits it — both written the first time an extension asks for the key (T33), 0 and '' until then. The token is this machine's own
-   *  secret, kept where the relay's are. */
+  /** The paired Chrome's door (T3): the loopback port the daemon listens on for the extension, written the first time
+   *  an extension asks for the key (T33), 0 until then. The token that admits it is sealed in the store
+   *  (`core/sealed-tokens.ts`); a build before kept it here, and it is read once, moved there and left '' after. */
   /** `always` (T44; T11, T33 before it): the one door kept, by `/browser always extension|door|own` — the
    *  extension in the person's browser, the person's browser through its debug door, or Briefy's own window —
    *  and '' while none is: the extension or the door where one is there, else Briefy's own window, nobody asked.
@@ -206,8 +206,8 @@ export const featureOn = (config: Pick<Config, 'off'>, name: Feature): boolean =
 export const PHONE_OFF = 'the phone link is off here · /settings phone on turns it on, then pair again';
 /** What a check that declares files to keep says, passed, while made files are off (`harness/kept.ts`). */
 export const FILES_OFF = 'made files are off, so none was kept · /settings files on turns them on';
-/** The relay the daemon dials: the kept one, with no address while the phone link is off — its keys and a phone's
- *  tickets stay in the file, so turning it on again needs no new pairing. */
+/** The relay the daemon dials: the kept one, with no address while the phone link is off — its sealed keys and a
+ *  phone's tickets stay kept, so turning it on again needs no new pairing. */
 export const relayOf = (config: Pick<Config, 'relay' | 'off'>): Config['relay'] => (featureOn(config, 'phone') ? config.relay : { ...config.relay, url: '' });
 
 /** Fields a build before this one wrote and this one reads as nothing, silently: the next write leaves them out.
@@ -335,7 +335,7 @@ const stampHolding = async (path: string, text: string): Promise<string | undefi
 type FilePatch = Partial<Config> | ((now: Config) => Partial<Config> | null);
 
 /** A patch is merged over what the file already holds, so choosing a front never forgets the policy. The file
- *  holds the browser's token and the relay's two, so it is the owner's alone (`writeOwnerOnly`). This process's writes
+ *  is the owner's alone (`writeOwnerOnly`): an older build kept tokens in it until they are moved. This process's writes
  *  take turns: two at once each read the file before the other wrote it, and the later put the earlier's field back. */
 export const writeConfig = (path: string, patch: FilePatch): Promise<Result<void, string>> => inTurn(path, () => written(path, patch));
 

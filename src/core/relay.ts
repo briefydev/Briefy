@@ -148,9 +148,6 @@ export const relayPath = {
  *  rides in the fragment, which no browser or app sends to a server — the relay never sees it. */
 export const phoneLink = (url: string, id: string, key: string, sealKey: string): string => `${url}${relayPath.page(id)}?k=${key}#s=${sealKey}`;
 
-/** `/relay`'s phone line: the link, which holds both keys — a secret, kept in this terminal. */
-export const phoneLine = (relay: { readonly url: string; readonly phoneToken: string; readonly sealKey: string }, id: string): string => `phone: ${phoneLink(relay.url, id, relay.phoneToken, relay.sealKey)}`;
-
 /** A token as the relay keeps it: its sha256, hex. */
 export const tokenHash = async (token: string): Promise<string> =>
   Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))), (b) => b.toString(HEX).padStart(BYTE_DIGITS, '0')).join('');

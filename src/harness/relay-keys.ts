@@ -1,12 +1,13 @@
 // A relay's keys, made once (hosted relay, 2026-10-01): the daemon's id, its bearer, the phone's key and the seal
-// key, each random and kept in the config the owner alone reads (`writeOwnerOnly`). The id is random too: on a relay
+// key, each random; the id kept in the config, the rest sealed in the store (`core/sealed-tokens.ts`). A random id: on a relay
 // many Macs share, the first daemon to dial an id claims it, and a hostname is an id anyone could guess first.
 import { featureOn, PHONE_OFF, readConfig, relayOf, writeConfig, type Config } from '../core/config.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import { newSealKey } from '../core/seal.js';
+import { relayTokens, type Doors, type RelayKeys } from '../core/sealed-tokens.js';
 import type { Dial } from './relay-dial.js';
 
-export type RelayConfig = Config['relay'];
+export type RelayConfig = Config['relay'] & RelayKeys;
 
 /** The relay Briefy hosts (`relay/README.md`): what `briefy pair` points a daemon at. */
 export const HOSTED_RELAY = 'https://relay.briefy.sh';
@@ -33,25 +34,23 @@ const addressOf = (kept: string, given: string | undefined): Result<string, stri
   return ok(read.ok ? read.value : kept);
 };
 
-/** `relay` with every missing key made, at the address to keep. */
-const filledAt = (relay: RelayConfig, url: string): RelayConfig => ({
-  url,
-  id: relay.id === '' ? randomWord() : relay.id,
-  daemonToken: relay.daemonToken === '' ? newSealKey() : relay.daemonToken,
-  phoneToken: relay.phoneToken === '' ? newSealKey() : relay.phoneToken,
-  sealKey: relay.sealKey === '' ? newSealKey() : relay.sealKey,
+/** `relay` with its id made where it has none, at the address to keep — and no key in clear written back. */
+const filledAt = (relay: Config['relay'], url: string): Config['relay'] => ({
+  url, id: relay.id === '' ? randomWord() : relay.id,
   pushTickets: relay.pushTickets, activityTickets: relay.activityTickets, activityEndedAt: relay.activityEndedAt, summaryAt: relay.summaryAt, summarySent: relay.summarySent,
 });
 
-/** The relay config with every missing key made, written back when anything was made; with nothing written where the
- *  address given is refused. **Made from what the file holds when its turn to write comes** (2026-11-27): the relay was
+/** The relay with every missing key made — the three sealed, before the address is written — and the config written
+ *  back when it changed; with nothing written where the address given is refused. **Made from what the file holds when its turn to write comes** (2026-11-27): the relay was
  *  read first and written whole after, so a ticket a phone registered in between was written back out. */
-export const relayKeys = async (path: string, given?: string): Promise<Result<RelayConfig, string>> => {
+export const relayKeys = async (path: string, doors: Doors, given?: string): Promise<Result<RelayConfig, string>> => {
   const made: { relay: Result<RelayConfig, string> } = { relay: err('the relay was not read') };
   const written = await writeConfig(path, ({ relay, off }) => {
     const url = featureOn({ off }, 'phone') ? addressOf(relay.url, given) : err(PHONE_OFF);
-    made.relay = url.ok ? ok(filledAt(relay, url.value)) : url;
-    return made.relay.ok && JSON.stringify(made.relay.value) !== JSON.stringify(relay) ? { relay: made.relay.value } : null;
+    const keys = url.ok ? relayTokens(doors, relay) : url;
+    const filled = url.ok ? filledAt(relay, url.value) : relay;
+    made.relay = keys.ok ? ok({ ...filled, ...keys.value }) : keys;
+    return keys.ok && JSON.stringify(filled) !== JSON.stringify(relay) ? { relay: filled } : null;
   });
   return written.ok ? made.relay : err(written.error);
 };
@@ -60,23 +59,24 @@ export const relayKeys = async (path: string, given?: string): Promise<Result<Re
  *  daemon dials it — no restart, no work paused. A relay taken out, or changed, is hung up on (and dialed anew).
  *  `relay`: what the file held at the last look, null before the first — a phone paired, or its ticket spent, since the
  *  daemon's own copy of the config was made is in it. */
-export const watchRelay = (o: { readonly path: string; readonly start: (relay: RelayConfig) => Dial; readonly everyMs: number }): Pick<Dial, 'stop' | 'phone'> & { readonly relay: () => RelayConfig | null } => {
+export const watchRelay = (o: { readonly path: string; readonly doors: Doors; readonly start: (relay: RelayConfig) => Dial; readonly everyMs: number; readonly log: (line: string) => void }): Pick<Dial, 'stop' | 'phone'> & { readonly relay: () => Config['relay'] | null } => {
   let dial: Dial | null = null;
-  let held: RelayConfig | null = null;
+  let held: Config['relay'] | null = null;
   let seen = '';
   const look = async (): Promise<void> => {
     const read = relayOf(await readConfig(o.path));
     // A relay named by hand, or by an older Briefy, gets the keys it lacks before it is dialed.
-    const made = read.url === '' ? null : await relayKeys(o.path);
-    const relay = made?.ok === true ? made.value : read;
-    held = relay;
+    const made = read.url === '' ? null : await relayKeys(o.path, o.doors);
+    const keys = made?.ok === true ? made.value : null;
+    held = keys ?? read;
     // What the dial is made of: a phone's push ticket kept beside it (`relay-push.ts`) is no reason to hang up.
     // What a phone keeps here — its tickets, when its activity ended, its summary's time and day — is no change of relay.
-    const now = JSON.stringify({ ...relay, pushTickets: [], activityTickets: [], activityEndedAt: 0, summaryAt: '', summarySent: 0 });
+    const now = JSON.stringify({ ...held, pushTickets: [], activityTickets: [], activityEndedAt: 0, summaryAt: '', summarySent: 0 });
     if (now === seen) return;
     seen = now;
     dial?.stop();
-    dial = relay.url === '' ? null : o.start(relay);
+    dial = keys === null ? null : o.start(keys);
+    if (made?.ok === false) o.log(`relay: not dialed — ${made.error}`);
   };
   void look();
   const timer = setInterval(() => void look(), o.everyMs);

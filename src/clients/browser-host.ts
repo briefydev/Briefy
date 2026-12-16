@@ -3,11 +3,11 @@
 // extension whose id the registration allows — and talks to it over stdin and stdout, each message a 4-byte
 // little-endian length and the JSON. The daemon writes that registration on every start: a shell script under
 // its home, and a manifest in each installed browser's folder naming the script and the extension's id. The
-// script answers from the key file the link keeps beside it (`clients/browser.ts`) in plain sh: macOS holds a
-// browser's child that reads ~/Documents or ~/Desktop — where a checkout often lives — on a privacy prompt
-// nobody sees (measured 2026-09-24: the owner's Brave started it, it hung in `openat` for an hour). Only with no
-// key file yet does it run `briefy browser host`: that reads the extension's one ask, asks the daemon
-// `browser.key` on its socket, writes the one answer and exits. It never
+// script runs the host program beside it (`host-program.ts`), never a checkout: macOS holds a browser's child that
+// reads ~/Documents or ~/Desktop — where a checkout often lives — on a privacy prompt nobody sees (measured
+// 2026-09-24: the owner's Brave started it, it hung in `openat` for an hour). The program reads the extension's one
+// ask, asks the daemon `browser.key` on its socket — the owner's alone, as the token is sealed in the store
+// (`core/sealed-tokens.ts`) and in no file — writes the one answer and exits. It never
 // starts the daemon — a browser opening is not a reason to boot Briefy; the extension asks again on its own
 // beat (`extension/background.ts`) and finds the daemon once it is up. The extension's id is fixed by the `key`
 // in its manifest, so it is the same in every browser on every machine, and computed here from that key the
@@ -34,9 +34,9 @@ import type { Client } from '../ui/client.js';
 export const EXTENSION_DIR = fileURLToPath(DIST);
 /** The host script's name under the home. */
 const HOST_FILE = 'native-host';
-/** The host program beside it (`host-program.ts`): what the script runs while there is no key file yet. */
+/** The host program beside it (`host-program.ts`): what the script runs. */
 const PROGRAM_FILE = 'native-host.mjs';
-/** The key the script answers with, beside it: written by the link whenever it knows the port and the token. */
+/** The door's port, beside it: written by the link while the door is bound (`clients/browser.ts`), never the token. */
 export const KEY_FILE = 'browser-key.json';
 /** Touched by the script on every ask: an extension is on its way (`clients/browser.ts coming`). */
 export const ASKED_FILE = 'browser-asked';
@@ -101,26 +101,17 @@ export const hostDirsFor = (binary: string, home: string = homedir(), platform: 
 
 const shellQuoted = (word: string): string => `'${word.replace(/'/gu, "'\\''")}'`;
 
-/** The key's four length bytes and the key itself, in sh (a native message is a 4-byte little-endian length and
- *  the JSON): the inner printf spells each byte as an octal escape, the outer one writes it. */
-const FRAMED = String.raw`printf "$(printf '\\%03o\\%03o\\%03o\\%03o' $((n & 255)) $((n >> 8 & 255)) $((n >> 16 & 255)) $((n >> 24 & 255)))"`;
-
-/** The host script: the key file answered in plain sh — nothing outside this home read — and, only while there is
- *  no key file yet, the host program beside it on this runtime's binary. */
+/** The host script: the ask marked, then the host program beside it on this runtime's binary — nothing outside this
+ *  home read. */
 export const hostScript = (home: string): string => {
   // The program on the runtime's own binary — node or bun, outside any checkout — or, compiled, the binary's verb.
   const run = compiled ? self('browser', ['host']) : { file: process.execPath, args: [join(home, PROGRAM_FILE)] };
-  const at = (file: string): string => shellQuoted(join(home, file));
   return [
     '#!/bin/sh',
     "# Briefy's native messaging host — written by the daemon on every start; do not edit.",
     `export BRIEFY_HOME=${shellQuoted(home)}`,
-    `touch ${at(ASKED_FILE)} 2>/dev/null`,
-    `k=$(cat ${at(KEY_FILE)} 2>/dev/null)`,
-    `[ -n "$k" ] || exec ${[run.file, ...run.args].map(shellQuoted).join(' ')}`,
-    'n=${#k}',
-    FRAMED,
-    `printf '%s' "$k"`,
+    `touch ${shellQuoted(join(home, ASKED_FILE))} 2>/dev/null`,
+    `exec ${[run.file, ...run.args].map(shellQuoted).join(' ')}`,
     '',
   ].join('\n');
 };
@@ -217,6 +208,8 @@ export const openExtensions = (): string => openInBrowser(EXTENSIONS_PAGE);
 /** The Briefy app that carries Safari's extension (`npm run build:safari -- --install`), opened — its window has the
  *  one button to Safari's settings; its name, or '' where it is not installed. */
 const SAFARI_APP = join(homedir(), 'Applications', 'Briefy.app');
+/** Safari's app is installed: its extension handler reads the token from the key file. */
+export const safariInstalled = (): Promise<boolean> => access(SAFARI_APP).then(() => true, () => false);
 export const openSafariApp = (): string => {
   if (process.env['BRIEFY_OPEN_PAGES'] === 'never' || !existsSync(SAFARI_APP)) return '';
   return launched('open', [SAFARI_APP], 'Briefy');

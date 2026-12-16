@@ -3,7 +3,7 @@
 //
 // It sits apart from `boot.ts` because that file is at its line cap (R6, §23.5) and this is a whole
 // responsibility of its own — the one place that reads and writes `config.json`, for every caller that boots.
-import { DEFAULT_CONFIG, readConfig, rolesIn, writeConfig, type Config } from '../core/config.js';
+import { DEFAULT_CONFIG, rolesIn, writeConfig, type Config } from '../core/config.js'; import { sealedConfig, type Doors } from '../core/sealed-tokens.js';
 import { listeners } from '../core/listeners.js';
 import { paths } from '../core/paths.js';
 import { isObject } from '../core/schema.js';
@@ -25,11 +25,11 @@ import { isPlanChat } from '../providers/logins.js';
  *  with. `/role` was invisible for the rest of the session, and a second `/role` built its patch from the stale
  *  snapshot and silently discarded the first (R20 review, blocker). It is a live value now: `save` merges the
  *  patch into it, so the reader and the writer cannot disagree. */
-export const choices = async (o: BootOptions): Promise<Choices> => {
+export const choices = async (o: BootOptions, doors: Doors): Promise<Choices> => {
   const fromConfig = o.preferred === undefined;
   // An eval or a test passes `preferred`: it must neither read nor write a developer's choices, or a saved pin
-  // would quietly change what it measures (R20 review).
-  const live = liveConfig(fromConfig ? await readConfig(paths.config) : DEFAULT_CONFIG, async (patch) => {
+  // would quietly change what it measures (R20 review). Tokens an older build kept in the file are sealed first, so none is held here to be written back.
+  const live = liveConfig(fromConfig ? await sealedConfig(paths.config, doors) : DEFAULT_CONFIG, async (patch) => {
     if (!fromConfig) return;
     const kept = await writeConfig(paths.config, patch);
     if (!kept.ok) throw new Error(kept.error);
