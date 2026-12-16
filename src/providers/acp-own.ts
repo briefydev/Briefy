@@ -51,14 +51,14 @@ const shown = (call: OwnCall, cwd: string): { readonly name: string; readonly in
 /** A tool of Briefy's own server, as Copilot (`briefy-git`, 1.0.127) and Cursor (`briefy: git`, 2026.10.22) title it. It
  *  goes through Briefy's dispatcher, which asks and shows it itself: here it is neither asked of nor drawn a second time
  *  (2026-12-15: a `git log` raised a card on full-auto, and Briefy's own shell was refused with "use your shell tool"). */
-const OURS = /^briefy(?:-|: )([a-z_]+)$/u;
-/** Briefy's own tool a call is for, as the person's rules read it (`delegate`, never `briefy: delegate`), or null. Cursor
- *  asks for one as `briefy-remember: remember` and names the server and the tool in its input (2026-12-16: a rule the
- *  person typed raised a card on full-auto, over a row that read `MCP: tool`). */
+const OURS = /^briefy(?:-|: )([a-z_]+)(?:: \1)?$/u;
+/** Briefy's own tool a call is for, as the person's rules read it (`delegate`, never `briefy: delegate`), or null. Known
+ *  by the title alone, which the CLI writes: the input is the model's words, and another server's tool could claim the
+ *  name there. Cursor asks as `briefy-remember: remember`, with the tool's own input under `args`. */
 const oursOf = (call: NativeCall): { readonly name: string; readonly input: unknown } | null => {
-  if (field(call, 'providerIdentifier') === 'briefy' && isObject(call.rawInput)) return { name: field(call, 'toolName') ?? '', input: call.rawInput['args'] };
-  const titled = OURS.exec(nameOf(call))?.[1];
-  return titled === undefined ? null : { name: titled, input: call.rawInput };
+  const name = OURS.exec(nameOf(call))?.[1];
+  if (name === undefined) return null;
+  return { name, input: field(call, 'providerIdentifier') === 'briefy' && isObject(call.rawInput) ? call.rawInput['args'] : call.rawInput };
 };
 /** A call its CLI has not said the words of yet: its row waits for them. */
 const unsaid = (call: NativeCall): boolean => call.status === 'pending' && isObject(call.rawInput) && Object.keys(call.rawInput).length === 0;

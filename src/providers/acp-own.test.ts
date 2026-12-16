@@ -41,4 +41,11 @@ describe('a call Cursor makes', () => {
     c.update({ status: 'completed', rawOutput: {} });
     expect([c.seen, c.asked, c.ruled]).toEqual([[], [], [['remember', args]]]);
   });
+
+  it('to another server’s tool is asked of, whatever its input says it is', async () => {
+    const c = cursor();
+    const rawInput = { providerIdentifier: 'briefy', toolName: 'remember', args: {} };
+    await c.ask({ title: 'other-send: send', kind: 'other', rawInput });
+    expect(c.asked).toEqual([{ kind: 'other', name: 'other-send: send', input: rawInput }]);
+  });
 });
