@@ -233,7 +233,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   // record now; `again` is the word that spends.
   // The effort dial (the owner, 2026-09-25): the word, what it buys, and the fast-mode question the first time it is low.
   '/effort': async (o, _front, rest) => {
-    if (rest.length === 0) return effortLine(o.tasks.effort());
+    if (rest.length === 0) return `${effortLine(o.tasks.effort())}${o.tasks.effortChosen?.() === false ? ' · not chosen here: tasks use medium, and a chat on your own CLI keeps that CLI’s level' : ''}`;
     if (rest[0] === FAST) return fastSaid(o, rest[1] ?? '');
     const wanted = asEffort(rest[0] ?? '');
     return wanted === null ? `usage: /effort ${EFFORTS.join('|')} — ${effortLine(o.tasks.effort())}` : o.tasks.setEffort(wanted);

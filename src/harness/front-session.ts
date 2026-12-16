@@ -19,7 +19,7 @@ import { EMPTY_USAGE, type ChatMessage, type Dispatch, type Effort, type Image, 
 import type { Registry } from '../tools/registry.js';
 import { spend } from './aside.js';
 import { CANCELLED, type Dispatcher } from './dispatch.js';
-import { frontEffort, levelFor, type ModelEffort } from './effort.js';
+import { levelFor, type ModelEffort } from './effort.js';
 import type { FrontOptions } from './front.js';
 import { runTurn, startedOf, type TurnOptions, type TurnResult } from './turn.js';
 import { sinceStart } from './chat-start.js';
@@ -128,8 +128,12 @@ export const readied = (s: Session): void => {
 };
 
 /** The dial's level as near as the chat's model offers one (`levelFor`): `xhigh` and `max` only where its provider
- *  listed them. Null where the model takes no effort. */
-const dialed = (s: Session): ModelEffort | null => levelFor(frontEffort(s.o.tasks.effort()), factsOf(s.candidate.model)?.efforts ?? null);
+ *  listed them. Null where the model takes no effort, and where nobody chose one here and the chat is a CLI with a level
+ *  of its own: `medium` was set over a person's `xhigh` before every line, and the same model was weaker here. */
+const dialed = (s: Session): ModelEffort | null => {
+  const own = s.provider.tune !== undefined || s.candidate.model === 'default';
+  return own && s.o.tasks.effortChosen?.() === false ? null : levelFor(s.o.tasks.effort(), factsOf(s.candidate.model)?.efforts ?? null);
+};
 
 /** **The effort dial reaches the chat** (the owner, 2026-09-25: "effort for both front chat and workers"): the level
  *  set on a session that takes one mid-flight, when the dial moved since it was last told — never on every turn. */
