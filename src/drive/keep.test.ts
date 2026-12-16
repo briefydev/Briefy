@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createFlows, type Flows, type GoalFlow } from './flows.js';
+import type { Flows, GoalFlow } from './flows.js';
+import { createFlows } from './fixture.js';
 import { keepFlow, type Sites, type Workflows } from './keep.js';
 
 const KEY = { hands: 'browser', origin: 'https://app.example', goal: 'add milk' };
