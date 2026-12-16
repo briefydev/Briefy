@@ -1,9 +1,10 @@
 // A command the model's own harness runs, through the real door and the real dial: an ordinary one runs with no card, as
 // in its own CLI, and only what publishes, reads a secret, deletes past the project or changes the machine asks.
 import { describe, expect, it, vi } from 'vitest';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
+import { homedir } from 'node:os';
+import { paths } from '../core/paths.js';
 import type { Profile } from '../core/profile.js';
 import { lastUndo } from '../core/undo.js';
 import { askingPermits } from '../harness/dispatch.js';
@@ -32,13 +33,37 @@ describe('a command in the model’s own harness', () => {
     expect(cards).toEqual([]);
   });
 
-  it('asks on full-auto before it publishes, reads a secret, acts as administrator, or deletes past the project', async () => {
-    const other = mkdtempSync(join(tmpdir(), 'own-shell-other-'));
+  it('asks on full-auto before it publishes, acts as administrator, or deletes past the project', async () => {
     const { door, cards } = at('full-auto');
-    const commands = ['git push origin main', 'gh pr create --fill', 'cat ~/.ssh/id_rsa', 'sudo ls', `rm -rf ${other}`];
+    // A file that is there, past the project and past temp: one in temp is the turn's own to delete (`yours.ts`).
+    const commands = ['git push origin main', 'gh pr create --fill', 'sudo ls', 'rm -f /etc/hosts'];
     for (const command of commands) expect(await door.permit(line(command)), command).toBe('denied by user: shell');
     expect(cards).toHaveLength(commands.length);
-    expect(cards[0]).toBe('run “git push origin main”? It publishes.');
+    // Why it asks stands first: a long command filled the card and cut its reason off.
+    expect(cards[0]).toBe('It publishes. Run “git push origin main”?');
+  });
+
+  // The owner, 2026-12-16: on full-auto nothing waits on a card for a look or a secret, on any route. This CLI runs its
+  // own command, so nothing here can keep Briefy's own home read-only for it: the call is answered at once instead.
+  it('answers at once on full-auto for a secret, a file where keys are kept and Briefy’s own home, with no card', async () => {
+    const { dir, door, cards } = at('full-auto');
+    writeFileSync(join(dir, '.env'), 'KEY=1\n');
+    expect(await door.permit(line('cat .env'))).toBe('not run: it reads a secret, and on full-auto nobody is asked. The user can run it themselves, or keep a rule that names the secret, as “.env may be read” does. Say so once in your answer and carry on with the rest.');
+    expect(await door.permit(line('cat ~/.zshrc'))).toContain('not run: it opens a folder where keys and logins are kept, and on full-auto nobody is asked. The user can run it themselves.');
+    expect(await door.permit(line(`ls ${paths.home}`))).toContain('not run: it opens Briefy’s own settings and records, and on full-auto nobody is asked. Look there with read_file or Briefy’s own tools instead');
+    expect(await door.permit({ kind: 'read', path: join(homedir(), '.ssh', 'id_rsa') })).toContain('holds secrets, and on full-auto nobody is asked');
+    // A file of Briefy's own records is no secret to read, and a folder of keys only named opens nothing.
+    expect([await door.permit({ kind: 'read', path: paths.db }), await door.permit(line('ls ~/.ssh'))]).toEqual([null, null]);
+    expect(cards).toEqual([]);
+  });
+
+  it('asks for the same below full-auto, where somebody is asked', async () => {
+    const { dir, door, cards } = at('auto-edits');
+    writeFileSync(join(dir, '.env'), 'KEY=1\n');
+    for (const command of ['cat .env', `ls ${paths.home}`]) expect(await door.permit(line(command)), command).toBe('denied by user: shell');
+    expect(await door.permit({ kind: 'read', path: join(homedir(), '.ssh', 'id_rsa') })).toBe('denied by user: read_file');
+    expect(cards.slice(0, 2)).toEqual(['It reads a secret. Run “cat .env”?', `It opens Briefy’s own settings and records. Run “ls ${paths.home}”?`]);
+    expect(cards).toHaveLength(3);
   });
 
   it('only looks without asking at manual, and for a line the person did not type', async () => {
