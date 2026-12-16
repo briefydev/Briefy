@@ -4,7 +4,7 @@
 // It resolves against the same functions that drew the frame — `layout`, `paneRects`, `headerRowsAt`,
 // `tabColumnsOf` — rather than against an arithmetic copy of them, so a click can never land somewhere the
 // frame did not put a thing (the mistake E35 exists for on the floor).
-import { ENTRY_PITCH, firstRowOf, halfRowsAt, headerRowsAt, NEW_WORD } from './cockpit-sidebar.js';
+import { firstRowOf, halfRowsAt, headerRowsAt, NEW_WORD, pitchOf, REPOS_HALF, windowRowsOf, WORKERS_HALF, type Half } from './cockpit-sidebar.js';
 import { contentIndexAt, hereAt, paneInner, paneRects, splitEdges, titleSpan, titleTabAt, type Pane, type SplitEdge } from './cockpit-panes.js';
 import { closeAt } from './pane-close.js';
 import { BOARD_TABS, type BoardTab } from '../cockpit-tree.js';
@@ -89,20 +89,20 @@ export type Target =
    *  measures the composer a second time (R7, M1 (a)). */
   | { readonly kind: 'composer'; readonly row: number; readonly column: number; readonly rows: number; readonly width: number };
 
-/** Two rows an entry and a blank under it (`ROW_GAP`, §1), and the first entry sits under the header and its
- *  own blank. The pitch is the sidebar's; it is named here rather than recomputed, and the two are asserted
- *  against each other by `cockpit-hit.test.ts` so they cannot drift. */
+/** Two rows an entry, and the blank under it where the half has one (`Half`, §1); the first entry sits under the
+ *  header and its own blank. The pitch is the half's own, read from the sidebar rather than recomputed. */
 const ENTRY_ROWS = 2;
 const HEADER_AND_GAP = 2;
 
 /** Which entry of a half a row falls on, or null for the header, the blank, the gap between two entries, the
  *  footer or empty space. A click on the gap answers nothing: it belongs to neither entry. */
-const entryAt = (row: number, from: number, count: number): number | null => {
+const entryAt = (row: number, from: number, o: { readonly count: number; readonly half: Half }): number | null => {
   const at = row - from;
+  const pitch = pitchOf(o.half);
   if (at < 0) return null;
-  if (at % ENTRY_PITCH >= ENTRY_ROWS) return null;
-  const index = Math.floor(at / ENTRY_PITCH);
-  return index < count ? index : null;
+  if (at % pitch >= ENTRY_ROWS) return null;
+  const index = Math.floor(at / pitch);
+  return index < o.count ? index : null;
 };
 
 /** A hairline is a poor thing to aim at (zellij: a one-cell grab is unusable): the border between two panes is
@@ -352,10 +352,10 @@ const halfAt = (v: View, y: number, height: number): Target | null => {
   // drawn, and a half that has been wheeled down is drawing entry *n* at its top row.
   if (workers !== undefined && y >= workers) {
     // By the crew's own entries (R7): the fold and a filter's empty line take a place in the half as a worker does.
-    const at = inHalf(y, workers + HEADER_AND_GAP, { count: crewEntries(v.sidebar).length, shown: workersRows, from: v.sidebar.workersFrom ?? 0 });
+    const at = inHalf(y, workers + HEADER_AND_GAP, { count: crewEntries(v.sidebar).length, shown: workersRows, from: v.sidebar.workersFrom ?? 0, half: WORKERS_HALF });
     return at === null ? null : crewTarget(crewEntryAt(v.sidebar, at));
   }
-  const at = inHalf(y, (repos ?? 0) + HEADER_AND_GAP, { count: v.sidebar.repos.length, shown: reposRows, from: v.sidebar.reposFrom ?? 0 });
+  const at = inHalf(y, (repos ?? 0) + HEADER_AND_GAP, { count: v.sidebar.repos.length, shown: reposRows, from: v.sidebar.reposFrom ?? 0, half: REPOS_HALF });
   return at === null ? null : { kind: 'repo', index: at };
 };
 
@@ -363,9 +363,10 @@ const halfAt = (v: View, y: number, height: number): Target | null => {
 const crewTarget = (e: CrewEntry | null): Target | null => (e?.kind === 'worker' ? { kind: 'worker', index: e.index } : e?.kind === 'fold' ? { kind: 'settledFold' } : null);
 
 /** Which entry of a half a row is on, counting from the row that half is scrolled to. The bound is what is
- *  **visible**: the half's own rows, nothing under them — the header's blank row never scrolls, so it is no one's. */
-const inHalf = (y: number, from: number, half: { readonly count: number; readonly shown: number; readonly from: number }): number | null =>
-  y < from || y >= from + half.shown ? null : entryAt(y + firstRowOf(half), from, half.count);
+ *  **visible**: the rows the half draws entries in, nothing under them — the header's blank row never scrolls, so it
+ *  is no one's, and nor is the blank under a whole-entry half's last entry. */
+const inHalf = (y: number, from: number, half: { readonly count: number; readonly shown: number; readonly from: number; readonly half: Half }): number | null =>
+  y < from || y >= from + windowRowsOf(half.half, half.shown) ? null : entryAt(y + firstRowOf(half), from, half);
 
 /** `+ new` at the right end of the repos header, in the columns the sidebar draws it in (R7) — the last before
  *  the edge. Nothing at all in a folded sidebar: four columns hold no word. */

@@ -142,15 +142,24 @@ const HEADER_ROWS = 1;
 const DIVIDER_ROWS = 1;
 /** An entry is two rows: the name and its detail (`repoRows`, `workerRows`, and the design system L1). */
 const ENTRY_ROWS = 2;
-/** herdr's `row_gap`, which its config defaults to 0 and the cockpit sets to **1** in both halves (§1): one
+/** herdr's `row_gap`, which its config defaults to 0 and the cockpit sets to **1** in the workers half (§1): one
  *  blank row after every entry, so the two rows of one entry read as one thing. The gap is the sidebar's own
  *  ground, always: a lift covers the entry's two rows and never the blank beside them (`sidebar.rs:299-305`
  *  paints the ground over `rect`, which is the entry's rows and no more). The
  *  four-row box of 2026-09-17 (`airRow`) is gone on the owner's word the same day: "looks dead… it should be
  *  exactly as herdr's left pane row". */
 const ROW_GAP = 1;
+/** How a half lays its entries out: the blank under each, and whether it shows only whole entries. The workers half
+ *  keeps herdr's gap. **The repos half has none** (the owner, 2026-12-13): its entries were cut off at the half's
+ *  bottom, so it stacks them two rows apart and draws, scrolls and hit-tests in whole entries — a short half never
+ *  shows a name without its branch. */
+export type Half = { readonly gap: number; readonly whole: boolean };
+export const REPOS_HALF: Half = { gap: 0, whole: true };
+export const WORKERS_HALF: Half = { gap: ROW_GAP, whole: false };
 /** What one entry costs a half: its rows, and the blank under them. */
-export const ENTRY_PITCH = ENTRY_ROWS + ROW_GAP;
+export const pitchOf = (h: Half): number => ENTRY_ROWS + h.gap;
+/** The rows of a half's `shown` that hold entries: all of them, or for a whole-entry half, the whole entries that fit. */
+export const windowRowsOf = (h: Half, shown: number): number => (h.whole ? Math.floor(shown / pitchOf(h)) * pitchOf(h) : shown);
 /** A blank row under each section header, before its first entry. */
 const HEADER_GAP = 1;
 /** The sidebar's own last column: a rule, and the drag handle that resizes it. */
@@ -180,11 +189,10 @@ const NO_BRANCH: Readonly<Record<'unborn' | 'none' | 'unknown', string>> = { unb
 /** What a folder whose host failed says in place of its branch: the branch is still there, the folder's work is not. */
 const HOST_FAILED = 'host failed';
 
-/** A row of the sidebar's own ground unless the entry is selected, dragged or focused — herdr's fall-through,
- *  in its order. `surface1` is an ink here and cannot fill a cell, so a dragged row takes `raise`. */
-const groundFor = (e: { readonly selected?: boolean; readonly dragged?: boolean; readonly focused?: boolean }): Surface => {
+/** A worker's row: the sidebar's own ground unless it is selected or focused — herdr's fall-through, in its order.
+ *  A repo's is the sidebar's own whatever it is (`repoRows`). */
+const groundFor = (e: { readonly selected?: boolean; readonly focused?: boolean }): Surface => {
   if (e.selected === true) return groundOf('selectionBg');
-  if (e.dragged === true) return 'raise';
   if (e.focused === true) return groundOf('activeRowBg');
   return groundOf('sidebarBg');
 };
@@ -233,18 +241,21 @@ const branchCells = (r: Repo): readonly Cell[] => {
   // The focused repo's branch is one step up the ramp, the way its name is — not herdr's mauve
   // (`sidebar.rs:660-672`): `plan` is the purple the cards and the help wear, and a branch is neither
   // (the owner, 2026-09-17: "not matching with the design system").
-  const branch = said === null ? c(r.focused === true ? inkOf('subtext0') : inkOf('overlay0'), r.branch) : c(inkOf('overlay0'), NO_BRANCH[said]);
+  const branch = said === null ? c(r.focused === true || r.selected === true ? inkOf('subtext0') : inkOf('overlay0'), r.branch) : c(inkOf('overlay0'), NO_BRANCH[said]);
   const tracked = trackedOf(r);
   return [c('plain', ' '.repeat(INDENT)), branch, ...parentCells(r), ...(tracked.length === 0 ? [] : [c('plain', ' '), ...tracked])];
 };
 
+/** A repo sits on the sidebar's own ground whatever it is (the owner, 2026-12-13): the one you are on is told by its
+ *  bold bright name and brighter branch, never by a fill. A dragged one still rides on `raise` (`surface1` is an ink
+ *  and cannot fill a cell). */
 const repoRows = (r: Repo, width: number, style: 'dots' | 'symbols'): readonly Row[] => {
-  const ground = groundFor(r);
+  const ground = r.dragged === true ? 'raise' : groundOf('sidebarBg');
   const toggle = r.group === undefined ? 0 : 1;
   const lead: Cell[] = [c('plain', ' '.repeat(INSET))];
   // The row you are on is the bright step in bold; every other repo is the quiet one, unweighted
   // (`sidebar.rs:660-672`). Its branch follows, a step behind: `subtext0` where you are, the dim step everywhere else.
-  const here = r.focused === true || r.dragged === true;
+  const here = r.focused === true || r.dragged === true || r.selected === true;
   const name = here ? bold(c(inkOf('text'), r.name)) : c(inkOf('subtext0'), r.name);
   const head: Cell[] = r.child === true ? [...lead, c(inkOf('overlay0'), CHILD), c('plain', ' '), markOf(r.state, style), c('plain', ' '), name] : [...lead, markOf(r.state, style), c('plain', ' '), name];
   const first = line(ground, head, Math.max(0, width - toggle));
@@ -342,9 +353,9 @@ const glowOf = (v: Pick<Sidebar, 'glow'>, half: string): number | undefined => v
  *  width does not reflow the moment the section overflows.
  *
  *  Count the entries after hidden children have been removed, then lay out only the window and its lips. */
-const section = <T>(entries: Windowed<T>, read: (entry: T) => readonly Row[], o: { readonly shown: number; readonly from: number; readonly width: number; readonly glow?: number | undefined }): readonly Row[] => {
-  const blank = gapRow(o.width);
-  const max = halfMaxOf(entries.length, o.shown);
+const section = <T>(entries: Windowed<T>, read: (entry: T) => readonly Row[], o: { readonly shown: number; readonly from: number; readonly width: number; readonly half: Half; readonly glow?: number | undefined }): readonly Row[] => {
+  const blank = gapRow(o.width), pitch = pitchOf(o.half);
+  const max = halfMaxOf(entries.length, o.shown, o.half);
   const kept = new Map<number, readonly Row[]>();
   const at = (i: number): readonly Row[] | undefined => {
     const entry = entries.slice(i, i + 1)[0];
@@ -357,21 +368,21 @@ const section = <T>(entries: Windowed<T>, read: (entry: T) => readonly Row[], o:
   /** The blank row between entry `i` and the next: the lip under a focused one, or over the next where that is it. */
   const gapAfter = (i: number): Row => (lifted(at(i)) ? lipRow('below', lip) : lifted(at(i + 1)) ? lipRow('above', lip) : blank);
   const lineAt = (row: number): Row => {
-    const i = Math.floor(row / ENTRY_PITCH), offset = row % ENTRY_PITCH;
+    const i = Math.floor(row / pitch), offset = row % pitch;
     return offset < ENTRY_ROWS ? at(i)?.[offset] ?? blank : gapAfter(i);
   };
-  const from = firstRowOf({ count: entries.length, shown: o.shown, from: o.from });
+  const from = firstRowOf({ count: entries.length, shown: o.shown, from: o.from, half: o.half });
   // The header's blank row **never scrolls** (the owner, 2026-09-24): a wheeled half slid its first row under
   // the header with no air, and that row, standing in the bar-less slot, ran one column past the rows below it.
   // A focused entry whose name is the first row shown gets the same lip as anywhere else, so every lifted block is one
   // size. Scrolled so its name is away, the header's row stays blank: a lip there would draw a top the entry has lost.
-  const head = from % ENTRY_PITCH === 0 && lifted(at(from / ENTRY_PITCH)) ? lipRow('above', lip) : blank;
-  const window = [head, ...Array.from({ length: Math.max(0, Math.min(o.shown, entries.length * ENTRY_PITCH - from)) }, (_, i) => lineAt(from + i))];
+  const head = from % pitch === 0 && lifted(at(from / pitch)) ? lipRow('above', lip) : blank;
+  const window = [head, ...Array.from({ length: Math.max(0, Math.min(windowRowsOf(o.half, o.shown), entries.length * pitch - from)) }, (_, i) => lineAt(from + i))];
   // The bar runs beside the half's own rows, never beside the header's blank one — herdr's starts under it —
   // and measures entries, as herdr's does, while the list under it moves by rows.
-  const fits = Math.floor(o.shown / ENTRY_PITCH);
+  const fits = Math.floor(o.shown / pitch);
   const most = Math.max(1, entries.length - fits);
-  const body = max === 0 ? [] : listBar({ fits, max: most, from: from >= max ? most : Math.min(most, Math.round(from / ENTRY_PITCH)), shown: o.shown });
+  const body = max === 0 ? [] : listBar({ fits, max: most, from: from >= max ? most : Math.min(most, Math.round(from / pitch)), shown: o.shown });
   const barAt = (i: number): boolean | undefined => (i < HEADER_GAP ? undefined : body[i - HEADER_GAP]);
   const lit = litOf({ glow: o.glow, away: from > 0 });
   const withBar = (r: Row, i: number): Row => {
@@ -453,16 +464,18 @@ export const halfRowsAt = (height: number, foot?: Sidebar['foot']): readonly [nu
 
 /** How far a half of `count` entries can scroll, in rows, when it shows `shown` of them: the wheel stops there,
  *  so a scroll past the end is not owed back before the list moves again. */
-const halfMaxOf = (count: number, shown: number): number => Math.max(0, count * ENTRY_PITCH - ROW_GAP - shown);
+const halfMaxOf = (count: number, shown: number, half: Half): number => Math.max(0, count * pitchOf(half) - half.gap - windowRowsOf(half, shown));
 
 /** The first row a half is actually showing, clamped exactly the way `section` clamps it. A click resolves
  *  against **the entry that was drawn**, so the hit test reads the same clamp (R7). */
-export const firstRowOf = (o: { readonly count: number; readonly shown: number; readonly from: number }): number => Math.max(0, Math.min(o.from, halfMaxOf(o.count, o.shown)));
+export const firstRowOf = (o: { readonly count: number; readonly shown: number; readonly from: number; readonly half: Half }): number => onName(o.half, Math.max(0, Math.min(o.from, halfMaxOf(o.count, o.shown, o.half))));
+/** A whole-entry half starts on an entry's name, so its window never opens on a branch with no name above it. */
+const onName = (h: Half, row: number): number => (h.whole ? row - (row % pitchOf(h)) : row);
 
 /** Both halves as the wheel sees them: how far each is scrolled at most, for the sidebar drawn `height` rows. */
 export const halfMaxes = (v: Pick<Sidebar, 'repos' | 'workers' | 'foot' | 'fold' | 'filter'>, height: number): { readonly repos: number; readonly workers: number } => {
   const [repos, workers] = halfRowsAt(height, v.foot);
-  return { repos: halfMaxOf(shownRepos(v).length, repos), workers: halfMaxOf(crewEntries(v).length, workers) };
+  return { repos: halfMaxOf(shownRepos(v).length, repos, REPOS_HALF), workers: halfMaxOf(crewEntries(v).length, workers, WORKERS_HALF) };
 };
 
 /** The sidebar, filling its rectangle: repos over workers, a divider between them, and the collapse control on
@@ -475,8 +488,8 @@ export const sidebarRows = (v: Sidebar, rect: Rect): readonly Row[] => {
   const room = roomAt(rect.h);
   const top = Math.max(0, Math.round(room * (v.split ?? DEFAULT_SPLIT)));
   const gap = gapRow(width);
-  const repos = section(shownRepos(v), (r) => repoRows(r, width, style), { shown: top, from: v.reposFrom ?? 0, width, glow: glowOf(v, 'repos') });
-  const workers = section(crewEntries(v), (e) => (e.kind === 'worker' ? workerRows(e.worker, width, style) : e.kind === 'fold' ? foldRows(e.fold, width, STATE_WORD) : emptyRows(e.filter, width)), { shown: Math.max(0, room - top - footRows(v.foot)), from: v.workersFrom ?? 0, width, glow: glowOf(v, 'workers') });
+  const repos = section(shownRepos(v), (r) => repoRows(r, width, style), { shown: top, from: v.reposFrom ?? 0, width, half: REPOS_HALF, glow: glowOf(v, 'repos') });
+  const workers = section(crewEntries(v), (e) => (e.kind === 'worker' ? workerRows(e.worker, width, style) : e.kind === 'fold' ? foldRows(e.fold, width, STATE_WORD) : emptyRows(e.filter, width)), { shown: Math.max(0, room - top - footRows(v.foot)), from: v.workersFrom ?? 0, width, half: WORKERS_HALF, glow: glowOf(v, 'workers') });
   // The workers half runs to the bottom and the collapse control is written *over* its last row, which is what
   // gives its bar the same nine cells herdr's has at twenty-four rows (`agent_sidebar.rs:165-172`).
   const out: Row[] = [reposHeader(width), ...repos, rule(width), crewHeader(width, v), ...workers];
