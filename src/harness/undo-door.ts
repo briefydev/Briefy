@@ -52,7 +52,7 @@ export const undoHandler = (b: Pick<Booted, 'asker' | 'bus' | 'store'>, handlers
   if (undo.kind === 'none') return ok(undo.says);
   const asked = askedOf(params);
   if (asked !== undefined || undo.confirm !== '') {
-    if (!(await (asked === undefined ? confirmed(b, undo.confirm) : asked(undo)))) return ok(`left as it is: ${undo.says}`);
+    if (!(await (asked === undefined ? confirmed(b, undo.confirm) : asked(undo)))) return ok(`nothing was undone, the answer was no: ${undo.says}`);
     if (JSON.stringify(lastOf(b)) !== JSON.stringify(undo)) return ok(NEWER);
   }
   const run = handlers.get(undo.method);

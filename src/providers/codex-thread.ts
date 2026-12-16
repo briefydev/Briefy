@@ -211,10 +211,12 @@ const HARNESSED = { sandbox: 'danger-full-access', approvalPolicy: 'untrusted', 
 const BRIDGED = { sandbox: 'read-only', approvalPolicy: 'untrusted', webSearch: 'disabled', said: [] } as const;
 const LOOKING = { sandbox: 'read-only', approvalPolicy: 'never', webSearch: 'disabled', said: [] } as const;
 const modelEffort = (opts: CodexOptions): string => zeroReasoning(opts.answersOn ?? opts.model ?? undefined);
+/** None for the login's own default where its model is not known here: it keeps its own. */
+const namedEffort = (opts: CodexOptions): string | undefined => (opts.model === null && opts.answersOn === undefined ? undefined : modelEffort(opts));
 
 /** What the thread is opened with: its instructions are the first request's prefix, as they were its first message. */
 const settingsOf = async (opts: CodexOptions, hosting: Hosting | null, req: ChatRequest, launch: Launch): Promise<Readonly<Record<string, unknown>>> => {
-  if (dynamicNative(opts)) return codexDynamicSettings({ cwd: opts.cwd, prefix: req.prefix, tools: hosting?.tools ?? [], effort: modelEffort(opts), config: launch.config });
+  if (dynamicNative(opts)) return codexDynamicSettings({ cwd: opts.cwd, prefix: req.prefix, tools: hosting?.tools ?? [], effort: namedEffort(opts), config: launch.config });
   const mcp = hosting === null ? null : await (hosting.served ??= serveTools(hosting.tools, hosting.dispatch));
   // The token comes through the helper, never the config: the config is the CLI's command line (`mcp-http.ts`).
   const config = mcp === null ? launch.config : { features: launch.features, mcp_servers: { briefy: { url: mcp.url, http_headers_helper: mcp.headersHelper, tool_timeout_sec: TOOL_SECONDS, startup_timeout_sec: STARTUP_SECONDS, default_tools_approval_mode: 'approve' } } };

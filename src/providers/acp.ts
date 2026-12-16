@@ -16,8 +16,8 @@ import { EMPTY_USAGE, fixedToolsRefusal, lastUserContent, lastUserImages, type C
 
 /** Later ACP fronts add data here, never another provider. Commands verified against installed help, 2026-10-25. */
 const FRONTS = [
-  { id: 'cursor', name: 'Cursor', command: 'agent', args: ['acp'] },
-  { id: 'copilot', name: 'Copilot', command: 'copilot', args: ['--acp'] },
+  { id: 'cursor', name: 'Cursor', command: 'agent', args: ['acp'], login: ['login'] },
+  { id: 'copilot', name: 'Copilot', command: 'copilot', args: ['--acp'], login: ['login'] },
 ] as const;
 export type AcpInstallation = {
   readonly binary: (front: string) => string | null;
@@ -41,7 +41,7 @@ export const acpCandidates = (ctx: CandidateContext): Candidate[] => FRONTS.flat
   const bin = ctx.acpBin?.(f.id) ?? null;
   return bin === null ? [] : [{
     id: `acp:${f.id}`, model: 'default', mark: '◇', short: `${f.name} · installed CLI`,
-    effort: 'none', cacheMinTokens: null, quota: 'plan', priced: false, sealed: null,
+    effort: 'none', cacheMinTokens: null, quota: 'plan', priced: false, sealed: null, signIn: { command: f.command, args: f.login },
     open: () => acpProvider({ ...ctx, bin, args: f.args }),
     proof: () => acpProvider({ bin, args: f.args, cwd: ctx.cwd, prefix: '', alone: true }),
   }];
