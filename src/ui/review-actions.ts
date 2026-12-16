@@ -6,7 +6,7 @@ import { editorOn, noEditorThere, type Handed } from './handover.js';
 import { askAbout, asking, atHunk, confirmKey, current, reviewKey, settled, startReview, withSaid, type Review, type ReviewAction, type ReviewHunk } from './review.js';
 import { reviewAnswer } from './review-wire.js';
 
-export type ReviewDeps = {
+type ReviewDeps = {
   readonly client: Client;
   readonly say: (text: string) => void;
   readonly io: Handed;
