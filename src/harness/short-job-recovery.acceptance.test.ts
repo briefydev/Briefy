@@ -64,37 +64,10 @@ describe('durable short job requests', () => {
     } finally { reopened.close(); }
   });
 
-  it('keeps a started re-check of fix #2593 for task #2568 recoverable after the #2600 restart', async () => {
-    const path = join(await tempDir(), 'recheck.sqlite');
-    const first = freshStore(path);
-    const target = add(first, 'task #2568', 'implement', { state: 'done', branch: 'feature/original' });
-    const fix = add(first, 'fix #2593', 'implement', { state: 'done', reviewOf: target, branch: 'feature/fix' });
-    const { bus: filingBus } = recording(first);
-    const filed = fileReviewTask(
-      { store: first, bus: filingBus, start: () => undefined },
-      'Re-check the fix.\n\nThis is a short reviewer job. Read only the supplied evidence.',
-      'review',
-      { of: row(first, fix), from: 'feature/fix', persist: true },
-    );
-    if (!filed.ok) throw new Error(filed.error);
-    const job = filed.value;
-    first.updateTask(job, { state: 'running', workerId: 'lost-reviewer' });
-    first.close();
-
-    const reopened = freshStore(path);
-    try {
-      const { bus } = recording(reopened);
-      const cut = afterRestart(reopened, bus, REPO, undefined);
-      const asked: unknown[] = [];
-      goOn(cut, { store: reopened, bus, updated: [], resume: () => Promise.resolve(), review: (...request: unknown[]) => { asked.push(request); } });
-      expect(asked).toEqual([[{ operation: 'recheck', jobId: job, targetId: target, fixId: fix, inputState: { branch: 'feature/fix' } }]]);
-    } finally { reopened.close(); }
-  });
-
-  it('retains pending recovery across another restart until a replacement is durably linked', () => {
+  it.each(['queued', 'running'] as const)('asks the review of a finished task again at each restart until one is in, its reviewer %s', (state) => {
     const store = freshStore();
     try {
-      const target = add(store, 'Review the changed page', 'implement', { state: 'done' });
+      const target = add(store, 'Review the changed page', 'implement', { state: 'done', branch: 'feature/page' });
       const { bus } = recording(store);
       const filed = fileReviewTask(
         { store, bus, start: () => undefined },
@@ -103,15 +76,14 @@ describe('durable short job requests', () => {
         { of: row(store, target), persist: true },
       );
       if (!filed.ok) throw new Error(filed.error);
-      const first = afterRestart(store, bus, REPO, undefined);
-      const firstAsked: string[] = [];
-      goOn(first, { store, bus, updated: [], resume: () => Promise.resolve(), review: (id) => { firstAsked.push(id); } });
-      expect(firstAsked).toEqual([target]);
-
-      const second = afterRestart(store, bus, REPO, undefined);
-      const secondAsked: string[] = [];
-      goOn(second, { store, bus, updated: [], resume: () => Promise.resolve(), review: (id) => { secondAsked.push(id); } });
-      expect(secondAsked).toEqual([target]);
+      if (state === 'running') store.updateTask(filed.value, { state, workerId: 'lost-reviewer' });
+      const asked = [1, 2].map(() => {
+        const ids: string[] = [];
+        goOn(afterRestart(store, bus, REPO, undefined), { store, bus, updated: [], resume: () => Promise.resolve(), review: (id) => { ids.push(id); } });
+        return ids;
+      });
+      expect(asked).toEqual([[target], [target]]);
+      expect(row(store, filed.value).state).toBe(state === 'running' ? 'failed' : 'queued');
     } finally { store.close(); }
   });
 

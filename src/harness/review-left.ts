@@ -12,8 +12,7 @@ import { sentTo } from './round-check.js';
 import { reviewFailed } from './severity.js';
 
 /** How long after a finish a restart still asks its review by itself: a day. Older work waits for `/review`. */
-const LEFT_MS = 86_400_000;
-const READ = 2000;
+const LEFT_MS = 86_400_000, READ = 2000;
 
 /** When each task last finished, where nothing settled it since. */
 const unsettled = (store: Pick<Store, 'recent'>): ReadonlyMap<string, number> => {
@@ -43,18 +42,19 @@ const heldByOwner = (store: Store, row: TaskRow): boolean => {
 const builtWork = (r: TaskRow): boolean => r.state === 'done' && r.dismissedAt === 0 && (r.branch ?? '') !== '' && asMode(r.mode) === 'implement';
 
 /** The finished work the last daemon left with its review unsaid, but one whose review already said it read nothing. Past
- *  `LEFT_MS` nothing is asked again unasked: a review that was out is said unread, once, with the way to ask another. */
+ *  `LEFT_MS` nothing new is bought: a saved answer is still read, and a review of this finish with none is said unread, once. */
 export const leftReviews = (store: Store, bus: Pick<EventBus, 'emit'>): readonly string[] => {
   const ended = unsettled(store), rows = taskRows(store), late = (r: TaskRow): boolean => Date.now() - (ended.get(r.id) ?? 0) > LEFT_MS;
   const left = rows.filter((r) => ended.has(r.id) && builtWork(r) && r.review?.state !== 'failed' && !sessionOut(rows, r.id) && owesRound(store, r) && !heldByOwner(store, r));
-  for (const r of left.filter(late)) {
-    const asked = rows.findLast((x) => x.reviewOf === r.id && asMode(x.mode) === 'review');
-    if (asked === undefined) continue;
-    const detail = reviewMissing({ taskId: r.id, reviewTaskId: asked.id, why: 'Briefy stopped before it ended, over a day ago' });
+  const asked = (r: TaskRow): TaskRow | undefined => rows.findLast((x) => x.reviewOf === r.id && asMode(x.mode) === 'review' && x.at >= (ended.get(r.id) ?? 0) && x.dismissedAt === 0);
+  const past = left.filter((r) => late(r) && asked(r)?.state !== 'done');
+  for (const r of past) {
+    const job = asked(r); if (job === undefined) continue;
+    const detail = reviewMissing({ taskId: r.id, reviewTaskId: job.id, why: 'Briefy stopped before it ended, over a day ago' });
     store.updateTask(r.id, { review: reviewFailed(r.review), lastAction: detail });
     bus.emit({ type: 'task.alert', taskId: r.id, kind: 'declared', detail });
   }
-  return left.filter((r) => !late(r)).map((r) => r.id);
+  return left.filter((r) => !past.includes(r)).map((r) => r.id);
 };
 
 /** The finished review session of this task's last finish: its answer is saved, and only its verdict is missing. */

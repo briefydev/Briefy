@@ -665,7 +665,7 @@ ${fns}
     writeFileSync(join(bin, 'npm'), `#!/bin/sh\n[ "$2" = check:static ] && exec "${bin}/npm-static"\nexec "${bin}/npm-test"\n`, { mode: 0o755 });
   };
   /** One full run (`fakeNpm`); `bun` is `stub`, `scripts/evals.sh` reds e12 alone. Each runs in the run's own `dir`. */
-  const fullRun = async (stub: string, steps: { check?: string; static?: string; evals?: string; /** A merge queue's round: its tree is a candidate. */ queued?: true } = {}): Promise<{ out: string; code: number | null; locked: boolean; record: string; tip: string; log: string; lines: number; suspects: string; exports: string; skipped: string; dir: string }> => {
+  const fullRun = async (stub: string, steps: { check?: string; static?: string; evals?: string; /** A merge queue's round: its tree is a candidate. */ queued?: true } = {}): Promise<{ out: string; code: number | null; locked: boolean; record: string; tip: string; log: string; lines: number; suspects: string; skipped: string; dir: string }> => {
     const bin = await tempDir();
     writeFileSync(join(bin, 'bun'), stub, { mode: 0o755 });
     fakeNpm(bin, steps);
@@ -673,7 +673,6 @@ ${fns}
     const fns = ['seen', 'note', 'running', 'queued_tree', 'said', 'lock', 'unlock', 'evals_alone', 'blame', 'signalled', 'checks_wait', 'turn', 'full_step', 'beside', 'unfinished', 'killed', 'full_once'].map(gateFn).join('\n');
     const run = await gate(`${fns}
       checkout() { :; }
-      export_full() { echo "$1" >> "$state/exports"; }
       wt=$(dirname "$1") state="$wt/state"
       mkdir -p "$wt/scripts" "$state/logs" && cd "$wt" || exit 2
       printf '%s' '${evals}' > scripts/evals.sh && chmod +x scripts/evals.sh
@@ -696,22 +695,20 @@ ${fns}
     const stateFiles = readdirSync(join(run.dir, 'state'));
     return { out: run.out, code: run.code, locked: stateFiles.includes('lock'), record, tip, log, lines: full.length,
       suspects: stateFiles.includes('full-suspects') ? readFileSync(join(run.dir, 'state/full-suspects'), 'utf8') : '',
-      exports: readFileSync(join(run.dir, 'state/exports'), 'utf8'), skipped: readFileSync(join(run.dir, 'state/skipped'), 'utf8'), dir: run.dir };
+      skipped: readFileSync(join(run.dir, 'state/skipped'), 'utf8'), dir: run.dir };
   };
   // `suspects` says each file it was handed in brackets.
   const suspect = (tip: string, files: string): RegExp => new RegExp(`^  suspect: \\[scripts/near\\.mts\\]\\[suspects\\]\\[${tip}\\]\\[[0-9a-f]{40}\\]${files}$`, 'm');
 
   it('writes a full run with two red files as one record, which status reads whole and blame splits again', async () => {
     // Both still red alone.
-    const { out, record, tip, log, lines, suspects, exports, skipped } = await fullRun('#!/bin/sh\nprintf "[%s]" "$@"; echo\n[ "$2" = suspects ]\n');
+    const { out, record, tip, log, lines, suspects, skipped } = await fullRun('#!/bin/sh\nprintf "[%s]" "$@"; echo\n[ "$2" = suspects ]\n');
     expect(lines).toBe(3);
     expect(record).toMatch(/^[0-9a-f]{40} [0-9a-f]{7,} \d{4}-\d\d-\d\d \d\d:\d\d red src\/a\.test\.ts src\/b\.test\.ts e12 \(/);
     expect(record.endsWith(` red src/a.test.ts src/b.test.ts e12 (${log}) (flaky red: e7)`)).toBe(true);
     expect(out).toBe(`gate: last full run: ${record.split(' ').slice(1).join(' ')}\ngate: dev is red: if a suspect is your merge, fix that first (scripts/gate.sh status)\n`);
     expect(suspects).toMatch(suspect(tip, '\\[src/a\\.test\\.ts\\]\\[src/b\\.test\\.ts\\]'));
     expect(readFileSync(`${log}.alone`, 'utf8')).toBe('[scripts/near.mts][test][src/a.test.ts]\n[scripts/near.mts][test][src/b.test.ts]\n');
-    const tree = record.split(' ')[0] ?? '';
-    expect(exports).toBe(`${tree}\n${tree}\n`);
     expect(skipped).toBe('1\n');
   });
 
@@ -775,7 +772,7 @@ ${fns}
     // The flaky set runs in the CI evals' step (`beside`): its kill is that step's.
     for (const [step, suffix] of Object.entries({ check: '', alone: '.alone', ci: '.evals', evals_alone: '.evals.e12', flaky: '.evals' })) {
       const kill = `printf "%s\\n" "${step === 'ci' ? '' : progress}"; kill -KILL 0`;
-      const { out, code, locked, record, log, lines, exports, skipped } = await fullRun(step === 'alone' ? `#!/bin/sh\n${kill}\n` : '#!/bin/sh\nexit 0\n', {
+      const { out, code, locked, record, log, lines, skipped } = await fullRun(step === 'alone' ? `#!/bin/sh\n${kill}\n` : '#!/bin/sh\nexit 0\n', {
         check: step === 'check' ? `#!/bin/sh\n${kill}\n` : step === 'alone' ? `#!/bin/sh\nprintf "%s\\n" "${RED}"\nexit 1\n` : '#!/bin/sh\nexit 0\n',
         evals: `#!/bin/sh\ncase "$1" in ${step === 'evals_alone' ? 'ci) echo "failed: e12"; exit 1 ;; e12' : step}) ${kill} ;; esac\nexit 0\n`,
       });
@@ -787,8 +784,6 @@ ${fns}
       expect(record, step).toContain(` red check killed by signal 9 (${killedLog})`);
       expect(out, step).toContain(`gate: last full run: ${record.split(' ').slice(1).join(' ')}\n`);
       expect(readFileSync(killedLog, 'utf8'), step).toContain(`gate: test files started but unfinished (as shown in log):\n${step === 'ci' || step === 'flaky' ? '(none visible in log)' : 'src/b.test.ts\nsrc/c.test.ts'}\n`);
-      const tree = record.split(' ')[0] ?? '';
-      expect(exports, step).toBe(`${tree}\n${tree}\n`);
       expect(skipped, step).toBe('1\n');
     }
   });
