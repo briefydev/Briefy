@@ -12,7 +12,6 @@ import { catalogPath, refreshDiscovered } from '../harness/discovery.js';
 import { NO_CONTROLS, type Capability, type SpawnOptions, type Worker, type WorkerAdapter, type WorkerEvent } from '../workers/adapter.js';
 import { heldTable, THIS_MACHINE, type Sweeper } from '../workers/owned.js';
 import { RULES_FILES } from '../workers/rules-files.js';
-import { TESTER_OPENING } from '../harness/tester.js';
 import { tempRepo } from '../workers/fixture.js';
 import type { Row } from './report.js';
 import { okCount, ratio, write, type Group, type Sample } from './runner.js';
@@ -83,11 +82,8 @@ export const mustBoot = async (o: BootOptions): Promise<Booted> => {
   // No eval and no unit test spends a real supervisor call compiling a spec (M17 E1). The deterministic floor
   // still writes one and the verifier still runs its checks, so the wiring is exercised end to end; the
   // expansion itself is proved against fake providers in `harness/spec.test.ts`.
-  // And the tester is on, as every eval was written against it
-  // (task row 60 made it the owner's `/tests` word, off by default): a boot default, never written to the shared
-  // eval home, so no eval's word reaches the next one. An eval about `/tests` passes its own or changes the live control.
   const named = await namedFront(o);
-  const booted: Result<Booted, string> = await bootFront({ machine: EVAL_MACHINE, tests: 'on', doors: NO_DOORS, ...(o.auth?.scripted === true ? { sweeper: SCRIPTED_MACHINE } : {}), ...o, ...(named === null ? {} : { preferred: named }) });
+  const booted: Result<Booted, string> = await bootFront({ machine: EVAL_MACHINE, doors: NO_DOORS, ...(o.auth?.scripted === true ? { sweeper: SCRIPTED_MACHINE } : {}), ...o, ...(named === null ? {} : { preferred: named }) });
   if (!booted.ok) throw new Error(booted.error);
   if (named !== null) await onNamed(booted.value, named);
   return booted.value;
@@ -228,19 +224,11 @@ const landed = (o: SpawnOptions, e: WorkerEvent): WorkerEvent => {
   return e;
 };
 
-/** What a scripted worker does with the tester's brief (P10). `skips` — it writes nothing — for every eval but the
- *  one about the tester. A fixture written before the tester existed does its one scripted act on whatever it is
- *  sent first, so on a repo with a test runner it would do it twice, in the tester's session and again in the
- *  builder's, and an eval about the verifier, the disposition or the brief's prefix would measure that instead of
- *  its subject — the reason a scripted boot already turns the review loop and the supervisor off. */
-export type AsTester = 'skips' | 'writes';
-
 /** A scripted worker: lifecycle is shared; verifier cases can leave reports uncommitted. */
-export const scriptedWorker = (o: SpawnOptions, send: (input: string) => AsyncGenerator<WorkerEvent>, asTester: AsTester = 'skips', commitReports = true): Worker => ({
+export const scriptedWorker = (o: SpawnOptions, send: (input: string) => AsyncGenerator<WorkerEvent>, commitReports = true): Worker => ({
   id: o.workerId,
   capability: SCRIPTED,
   send: async function* (input: string): AsyncGenerator<WorkerEvent> {
-    if (asTester === 'skips' && input.startsWith(TESTER_OPENING)) return;
     for await (const e of send(input)) yield commitReports ? landed(o, e) : e;
   },
   interrupt: () => Promise.resolve(),

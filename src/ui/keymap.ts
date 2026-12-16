@@ -129,7 +129,7 @@ export type Ui = WheelSet & CommandUi & {
   readonly picking: boolean;
   /** The row the picker's bar is on; −1 follows whichever row is chosen for the target. */
   readonly pick: number;
-  /** Who the pick is for (16.5): an index into the tabs shown (`shownRoles`) — Briefy, the tester while it runs, the worker, the reviewer (task rows 60-61). */
+  /** Who the pick is for (16.5): an index into the tabs (`SHOWN_ROLES`) — Briefy, the worker, the reviewer. */
   readonly pickFor: number;
   /** The choice the card's bar is on — arrows move it, Enter takes it (§4a S5). */
   readonly choice: number;

@@ -20,7 +20,7 @@ const value = <T,>(result: { readonly ok: true; readonly value: T } | { readonly
 };
 
 const weightedUsage = (store: Readable, task: TaskRow) => {
-  const rows = value(store.usage({ taskId: task.id, path: 'worker' })).filter((row) => row.role !== 'tester');
+  const rows = value(store.usage({ taskId: task.id, path: 'worker' }));
   const weightedTokens = rows.length === 0 ? null : rows.reduce((sum, row) => {
     if (![row.input, row.output, row.cacheRead, row.cacheWrite].every((n) => Number.isFinite(n) && n >= 0)) {
       throw new Error(`invalid usage for task ${task.id}`);
@@ -84,7 +84,7 @@ export const taskBudgetEvidence = (store: Readable, window: Window) => {
     fromInclusive: new Date(window.until - WEEK_MS).toISOString(),
     untilExclusive: new Date(window.until).toISOString(),
     population: 'Non-room implement tasks currently done or merged in this exact repo; latest task.done in [from, until).',
-    weighting: 'Whole-task worker ledger excluding tester, spentOf with cachedInputRatio for each served model; unnamed models use the existing default.',
+    weighting: 'Whole-task worker ledger, spentOf with cachedInputRatio for each served model; unnamed models use the existing default.',
     percentiles: 'Nearest rank: ceil(p * n), including the median.',
     eligible: tasks.length,
     measured: measured.length,

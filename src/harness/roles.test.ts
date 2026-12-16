@@ -3,8 +3,6 @@
 // from the live list, with made-up models.
 import { describe, expect, it } from 'vitest';
 import { ADAPTER_IDS, familyOfAdapter, identityOf } from '../workers/adapter.js';
-import { pricedIds } from '../providers/models.js';
-import { NO_PRICES, setPrices } from '../providers/prices.js';
 import { collapseWarning, collapses, modelForRole, roleRows, roleRunsSaid, sizesSaid, tableRows, unnamedWriter, workerModelOn, type RoleInput, type RoleRow } from './roles.js';
 
 const [ONE = 'codex', TWO = 'raw-openai'] = ADAPTER_IDS;
@@ -58,9 +56,7 @@ describe('a model per role — everything follows the model you chose', () => {
   });
 
   it('a writer whose model is unknown gets the family\'s first model when there is a second to differ by', () => {
-    expect(model(machine, 'tester', ONE)).toBe(identityOf(ONE, 'one-strong'));
-    // …and the reviewer the next one, apart from the tester (§25.79 row 4).
-    expect(model(machine, 'reviewer', ONE)).toBe(identityOf(ONE, 'one-small'));
+    expect(model(machine, 'reviewer', ONE)).toBe(identityOf(ONE, 'one-strong'));
   });
 
   it('a family with one model reviews itself, says so, and the table collapses', () => {
@@ -68,25 +64,16 @@ describe('a model per role — everything follows the model you chose', () => {
     const rows = roleRows(one);
     expect(rows.find((r) => r.role === 'reviewer')?.model).toBe(identityOf(TWO, 'two-only'));
     expect(rows.find((r) => r.role === 'reviewer')?.why).toContain('reviews itself');
-    // The tester collapses with it, and the table says both — it used to ask about the reviewer alone (§25.79 row 2).
-    expect(collapses(rows)).toEqual(['tester', 'reviewer']);
-    expect(rows.find((r) => r.role === 'tester')?.why).toContain('not independent');
-    expect(collapseWarning(rows)).toContain('tester and reviewer run on');
+    expect(collapses(rows)).toEqual(['reviewer']);
+    expect(collapseWarning(rows)).toContain('reviewer runs on');
     expect(collapses(roleRows(machine))).toEqual([]);
     expect(collapseWarning(roleRows(machine))).toBe('');
   });
 
-  it('a family of three keeps the reviewer apart from the tester too; a family of two shares, and the row says so', () => {
+  it('a family of three reviews on its strongest model that is not the writer’s', () => {
     const three: RoleInput = { ...machine, adapters: [{ id: ONE, models: ['one-strong', 'one-small', 'one-third'] }] };
-    const wrote = identityOf(ONE, 'one-small');
-    expect(model(three, 'tester', wrote)).toBe(identityOf(ONE, 'one-strong'));
-    expect(model(three, 'reviewer', wrote)).toBe(identityOf(ONE, 'one-third'));
-    // A tester you chose is kept apart from in the same way.
-    expect(model({ ...three, chosen: { tester: identityOf(ONE, 'one-third') } }, 'reviewer', wrote)).toBe(identityOf(ONE, 'one-strong'));
-    const shared = roleRows(machine, wrote).find((r) => r.role === 'reviewer');
-    expect(shared?.model).toBe(model(machine, 'tester', wrote));
-    expect(shared?.why).toContain('shares the tester’s model');
-    expect(roleRows(three, wrote).find((r) => r.role === 'reviewer')?.why).not.toContain('shares');
+    expect(model(three, 'reviewer', identityOf(ONE, 'one-small'))).toBe(identityOf(ONE, 'one-strong'));
+    expect(model(three, 'reviewer', identityOf(ONE, 'one-strong'))).toBe(identityOf(ONE, 'one-small'));
   });
 
   it('the most specific word wins: a task pin above a role choice, a choice above the repo pin, the repo pin above the family', () => {
@@ -120,23 +107,6 @@ describe('a model per role — everything follows the model you chose', () => {
     const row = roleRows({ ...machine, front: '', measured: [] }).find((r) => r.role === 'worker');
     expect(row?.model).toBe('');
     expect(row?.by).toBe('detected default');
-  });
-});
-
-// Task row 63 review: the fetched list prices every older version too, and "the dearest model priced no higher than the
-// writer's" took an older, pricier one over the dated row it was built on.
-describe('a small task’s tester is the cheaper mind, by the dated prices alone', () => {
-  it('a model only the fetched list prices is never taken for a dated one', () => {
-    const dated = pricedIds();
-    const writer = dated.at(-1) ?? '';
-    const cheaper = dated.at(-2) ?? '';
-    setPrices({ at: 'today', from: 'models.dev', models: { 'older-pricey': { provider: 'openai', usdPerMTok: { input: 1, cachedInput: 0.1, output: 15 }, maxOutput: null, context: null } } });
-    try {
-      const i: RoleInput = { ...machine, measured: [], adapters: [{ id: ONE, models: [writer, 'older-pricey', cheaper] }], fronts: [frontOn(ONE, writer)], front: frontOn(ONE, writer) };
-      expect(roleRows(i, identityOf(ONE, writer), { cheapTester: true }).find((r) => r.role === 'tester')?.model).toBe(identityOf(ONE, cheaper));
-    } finally {
-      setPrices(NO_PRICES);
-    }
   });
 });
 
@@ -251,7 +221,7 @@ describe('the worker model on the role table', () => {
   // and carries what each smaller size runs — the very answer the table gives that size's spawn.
   it('says what each smaller size runs, where it is not the row’s own model, from the table the spawn asks', () => {
     const rows = roleRows(plan);
-    for (const role of ['worker', 'reviewer', 'tester'] as const) {
+    for (const role of ['worker', 'reviewer'] as const) {
       const said = rows.find((r) => r.role === role)?.sizes ?? [];
       for (const size of ['small', 'trivial'] as const) {
         const spawned = row({ ...plan, size }, role).model;
@@ -265,13 +235,12 @@ describe('the worker model on the role table', () => {
     expect(row({ ...plan, workerModel: 'opus' }, 'worker').sizes).toBeUndefined();
   });
 
-  it('keeps the tester and reviewer apart from the writer a worker row naming nothing sends work to', () => {
+  it('keeps the reviewer apart from the writer a worker row naming nothing sends work to', () => {
     const none: RoleInput = { ...plan, front: '', fronts: [] };
     const wrote = unnamedWriter(none);
     expect(wrote).toBe(identityOf(ONE, OPUS));
     expect(row(none, 'worker').model).toBe('');
     expect(row(none, 'reviewer').model).toBe(row(none, 'reviewer', wrote).model);
-    expect(row(none, 'tester').model).toBe(row(none, 'tester', wrote).model);
     const shown = tableRows(none);
     expect(shown.find((r) => r.role === 'worker')).toMatchObject({ model: wrote, line: 'opus', sizes: [{ size: 'small', model: identityOf(ONE, SONNET) }, { size: 'trivial', model: identityOf(ONE, HAIKU) }] });
     expect(shown.filter((r) => r.role !== 'worker')).toEqual(roleRows(none).filter((r) => r.role !== 'worker'));

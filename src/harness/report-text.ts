@@ -33,7 +33,7 @@ const checkLines = (store: Pick<Store, 'events'>, id: string): { readonly projec
   return { project: (v?.checks ?? []).map(checkLine), own: (v?.own ?? []).map(checkLine) };
 };
 
-/** `tests`: what the tester's tests proved (`digest.ts testsOf`), '' where no tester wrote any. `reviewed`: what the
+/** `reviewed`: what the
  *  *review* found, which `/report` never printed — a task with four `must-fix` against it read as a clean report (T57 row
  *  2). `usage`: the task's tokens, tool calls and cache hits (S158). `time`: where the task's time went, part by part, a
  *  goal's none. `checks` and `made` are read here, off the task's own record. */
@@ -44,14 +44,13 @@ const publishedOf = (store: Pick<Store, 'events'>, id: string): readonly string[
   const said = read.ok ? read.value[0] : undefined;
   return said?.type === 'task.landing' && said.published !== undefined ? [said.published] : [];
 };
-export const reportText = (store: Pick<Store, 'events' | 'tasks'>, row: { readonly id: string; readonly label: string; readonly review?: RowReview | undefined }, r: Report, o: { readonly tests: string; readonly reviewed: readonly Finding[]; readonly usage: readonly string[]; readonly time: readonly string[] }): string => {
+export const reportText = (store: Pick<Store, 'events' | 'tasks'>, row: { readonly id: string; readonly label: string; readonly review?: RowReview | undefined }, r: Report, o: { readonly reviewed: readonly Finding[]; readonly usage: readonly string[]; readonly time: readonly string[] }): string => {
   const checks = checkLines(store, row.id);
   return [
     `${row.label} · confidence ${confidenceOf(r.confidence, (n) => n.toFixed(1))}`,
     r.summary,
     ...section('pull request', publishedOf(store, row.id)),
     ...section('review', row.review?.state === 'failed' ? [REVIEW_UNREAD] : []),
-    ...section('tests', o.tests === '' ? [] : [o.tests]),
     ...section('the review found', foundLines(o.reviewed)),
     ...section('checks', checks.project),
     ...section('the task’s own checks', checks.own),

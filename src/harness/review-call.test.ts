@@ -126,13 +126,12 @@ describe('which model reviews', () => {
       ...(fallback ? [{ adapter: 'raw-ollama' as const, model: 'gpt-6-astra' }] : []),
     ];
     const roles: readonly RoleRow[] = [
-      { role: 'worker', model: 'codex-native:gpt-6.1-sol', by: 'chosen for this role', why: '' },
       { role: 'reviewer', model: `codex-native:${reviewer}`, by: 'chosen for this role', why: '' },
       // A detected default is not permission to use another tier.
-      { role: 'tester', model: `codex-native:${ownerNamed || 'gpt-6-astra'}`, by: ownerNamed === '' ? 'detected default' : 'chosen for this role', why: '' },
+      { role: 'worker', model: `codex-native:${ownerNamed || 'gpt-6-astra'}`, by: ownerNamed === '' ? 'detected default' : 'chosen for this role', why: '' },
       // The chat's own model is no permission for a reviewer tier, and a choice naming no model permits none.
       { role: 'front', model: 'codex-native-thread:gpt-6-luna', by: 'chosen for this role', why: '' },
-      { role: 'tester', model: 'codex-native', by: 'chosen for this role', why: '' },
+      { role: 'supervisor', model: 'codex-native', by: 'chosen for this role', why: '' },
     ];
     const assign = independentReviewAssignments({ ...assignment(order), pin, roles: () => roles }, r.h.store);
     const { run } = workerReplies(r.h, [answer]);
@@ -512,7 +511,7 @@ describe('the reviewer’s existing assignment order', () => {
     const switcher = createSwitcher({
       store: r.h.store, bus: r.h.bus, allowsModel: guard.allowsModel,
       active: new Map([[id, lease]]), switches: new Map(), told: new Map(),
-      blocked: () => null, interrupt: () => ok('interrupted'), board: () => undefined,
+      interrupt: () => ok('interrupted'), board: () => undefined,
     });
     const to = { adapter: 'raw-openai' as const, model: 'gpt-5.4' };
     expect((await switcher.retarget(id, to)).ok).toBe(false);

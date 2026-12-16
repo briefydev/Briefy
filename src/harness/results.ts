@@ -28,7 +28,6 @@ import { putAsideBack, stashCheckout, withRecoveredCheckout } from './merge-stas
 import { hookPathsIn } from './hook-paths.js';
 import { declaredLine } from './declared-ratchet.js';
 import { offerDeclared } from './declared-offer.js';
-import { testsOf } from './digest.js';
 import { taskUsage } from './spend.js';
 import { taskUsageLines } from './spend-usage.js';
 import { requestLines } from './request-spend.js';
@@ -405,7 +404,7 @@ export const reportOf = (store: Store, id: string): Result<string, string> => {
   const raw = row.value.report;
   if (raw === null || raw === '') return err(`${label(row.value)} has no report yet`);
   const report = parseWorkerOutput(raw);
-  return ok(report?.kind === 'report' ? reportText(store, { id, label: label(row.value), review: row.value.review }, report, { tests: testsOf(store, id), reviewed: findingsOf(store, id), usage: [...taskUsageLines(taskUsage(store, id)), ...requestLines(store, row.value)], time: row.value.kind === 'task' ? timeLines(timeOf(store, id)) : [] }) : raw);
+  return ok(report?.kind === 'report' ? reportText(store, { id, label: label(row.value), review: row.value.review }, report, { reviewed: findingsOf(store, id), usage: [...taskUsageLines(taskUsage(store, id)), ...requestLines(store, row.value)], time: row.value.kind === 'task' ? timeLines(timeOf(store, id)) : [] }) : raw);
 };
 
 export const openTask = (store: Store, id: string): Promise<Result<string, string>> =>

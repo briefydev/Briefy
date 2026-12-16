@@ -40,7 +40,6 @@ import { dropTask } from './drop-work.js';
 import { diffOf, rejectHunk } from './branch-diff.js';
 import { findingsOf } from './findings.js';
 import { taskCost } from './spend.js';
-import { testsOf } from './digest.js';
 import { exportManagedSection, writeRulesFiles } from '../workers/rules-files.js';
 import { rowOfWorker } from '../workers/adapter.js';
 import { frontAllowance, frontPaid, keyRows, loginsBehind, workerFaces } from '../providers/index.js';
@@ -235,14 +234,12 @@ const handlers = new Map<string, Handler>([['front.tools', frontToolsHandler(b)]
   byTask('task.merge', (id) => inRepo((root) => mergeTask({ store, bus: b.bus, asker, reviewing: b.tasks.reviewing }, root, id)));
   byTask('task.pr', (id) => inRepo((root) => prTask({ store, asker, bus: b.bus }, root, id)));
   byTask('task.report', (id) => reportOf(store, id));
-  // The report surface's one line the board row does not carry: what the tester's tests proved (P10, filed).
-  byTask('task.tests', (id) => ok(testsOf(store, id)));
-  // …and the other two, one door each, data rather than prose (R25), each off its one reader (R7) and neither
+  // What the board row does not carry, one door each, data rather than prose (R25), each off its one reader (R7) and neither
   // through `task.hunks`, which runs a diff first where `/report` is the slowest modal already (row 20).
   // What the **review** found: the row's `report` column is the *worker's own* report, so the modal built from it
   // drew 13 green ticks and no findings section while three `must-fix` stood against the branch (row 2).
   // What the task **cost**, all of it: the row's `costUsd` is the whole task's, but it cannot say whose the money
-  // was — and `tester $0.78 · builder $0.24` is what a developer deciding whether to keep going is reading, not
+  // was — and `builder $0.78 · fix $0.24` is what a developer deciding whether to keep going is reading, not
   // one worker's `$0.24` (row 6).
   for (const [name, read] of [['task.findings', findingsOf], ['task.cost', taskCost]] as const) byTask(name, (id) => ok(read(store, id)));
   byTask('task.drop', (id) => dropTask({ store, bus: b.bus, tasks: b.tasks }, id));

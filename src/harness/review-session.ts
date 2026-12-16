@@ -9,7 +9,6 @@ import { attempt, err, ok, type Result } from '../core/result.js';
 import { BY_YOU, type StartTask } from '../tools/types.js';
 import { identityOf, sameModel, splitIdentity } from '../workers/adapter.js';
 import { REVIEW_HEAD, reviewedSpec, splitSpec } from './spec.js';
-import { pinsAsked } from './mutants.js';
 import { settledScope } from './answers.js';
 import { FILE_SCOPE_RULE, scopeRules } from './spec-paths.js';
 import { recordedRepair } from './landing.js';
@@ -34,13 +33,13 @@ export { independentReviewAssignments } from './worker-answer.js';
 /** The review checks each contract line, rather than judging the worker's headline. */
 const REVIEW_ASK = 'Check every Accept and Omission line one by one, and name each one the change leaves unmet: a finding the task was given that the diff does not settle is unmet, however much else it fixed, and a line that does not apply to this change is no gap. Check that the listed edge cases have tests, and nothing outside the task’s scope changed; report gaps, not style preferences. A departure from what the spec marks as assumed is a nit, never a must-fix: nobody decided it, and a reasonable other choice is not a defect. Worker research, planning records, handoffs, deferrals and acceptance evidence belong in reports or follow-up tasks. Removing those repo artifacts is not loss of the record; retain useful content in the report or a follow-up task. Distinguish them from product documentation and assets explicitly requested by the task.';
 const NIT_TEST = 'a missing test is a nit; must-fix is for what breaks the task: a requirement not met, a bug, a security hole.';
-const asksOf = (at: ReviewAt): readonly string[] => [FILE_SCOPE_RULE, REVIEW_ASK, `Unless the request itself asks for that test, a weak test is a nit at every effort, and ${NIT_TEST}`, REQUESTED_GUARD_RULE, ...pinsAsked(at.untested ?? [])];
+const ASKS: readonly string[] = [FILE_SCOPE_RULE, REVIEW_ASK, `Unless the request itself asks for that test, a weak test is a nit at every effort, and ${NIT_TEST}`, REQUESTED_GUARD_RULE];
 const clausesOf = (asked: ReturnType<typeof parseBriefLine>, spec: string): readonly string[] => [
   ...(spec === '' ? (asked.constraints.length === 0 ? [] : [`It was told: ${asked.constraints.join(' · ')}`]) : asked.constraints.map((c) => `Constraint: ${c}`)),
   ...(spec !== '' || asked.doneWhen.length === 0 ? [] : [`It had to satisfy: ${asked.doneWhen.join(' · ')}`]),
 ];
 /** `suite`: what the verifier said of the tests the change shrank or rewrote (`hollow.ts testsSaid`). */
-export type ReviewAt = { readonly untested?: readonly string[]; readonly owner?: string; readonly suite?: string; /** What the task's checks kept of its result, and where its sheet is (`kept-shown.ts`). */ readonly kept?: string; readonly previous?: { readonly tip: string; readonly findings: readonly { readonly path: string; readonly line: number; readonly severity: string; readonly claim: string }[] } };
+export type ReviewAt = { readonly owner?: string; readonly suite?: string; /** What the task's checks kept of its result, and where its sheet is (`kept-shown.ts`). */ readonly kept?: string; readonly previous?: { readonly tip: string; readonly findings: readonly { readonly path: string; readonly line: number; readonly severity: string; readonly claim: string }[] } };
 
 /** What the verifier said of the tests the change shrank or rewrote, for a review that is not handed the whole verdict. */
 export const verifiedTests = (store: Pick<Store, 'events'>, row: Pick<TaskRow, 'id'>): string => testsSaid(newestVerdict(store, row.id)?.checks ?? []);
@@ -75,7 +74,7 @@ export const reviewLineOf = (row: Pick<TaskRow, 'id' | 'brief' | 'base'>, diff: 
     diff === 'attached' ? 'Its diff follows.' : reviewRange(row, at),
     ...(at.suite === undefined || at.suite === '' ? [] : [`The verifier saw the tests change — ${at.suite}. Judge the exact before/after assertions against the original request; a requested change may require a rewrite. An unmatched request clause is unknown, not proof of weakening.`]),
     ...earlierReview(at),
-    ...asksOf(at),
+    ...ASKS,
     FINDING_CHECK_ASK,
     'Done when: findings listed by severity with file:line, each blocker and must-fix with its check',
   ].join('\n');

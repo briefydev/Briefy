@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { HOLLOW } from '../core/budgets.js';
 import { err } from '../core/result.js';
 import { bentCheckout, commitFiles, gitSync, headSha, tempRepo } from '../workers/fixture.js';
-import { assertionsDropped, caseTextsAt, isTestFile, sameBlob, suiteDelta, suiteHeld, testsAddedInSource } from './hollow.js';
+import { assertionsDropped, isTestFile, suiteDelta, suiteHeld } from './hollow.js';
 import { emptyReport as report } from '../workers/report.js';
 
 /** The hollow pass's ancestry read (`mainMerged`): the bounds each was given — and, while `hung`, failed the way a git
@@ -284,8 +284,8 @@ describe('tests inside a source file', () => {
   // R20 review: the marker was read as text, so a file that only *named* `import.meta.vitest` in a comment — this
   // module among them — was a suite, and rewording a comment that says "test (" read as a case removed.
   it('reads an in-source suite only where the code opens one, and counts from there', async () => {
-    const self = readFileSync(new URL('./hollow.ts', import.meta.url), 'utf8');
-    const quiet = await suiteWent(self, self.replaceAll('test (', 'case ('), 'src/harness/hollow.ts');
+    const self = `${readFileSync(new URL('./cases.ts', import.meta.url), 'utf8')}\n// a test (one) named in a comment\n`;
+    const quiet = await suiteWent(self, self.replaceAll('test (', 'case ('), 'src/harness/cases.ts');
     expect(await suiteDelta(quiet.cwd, quiet.base, quiet.changed)).toEqual([]);
     const named = '// read import.meta.vitest before a test (or it (one)) is added here\nexport const a = 1;\n';
     const renamed = await suiteWent(named, named.replace('a test (or it (one))', 'a case'), 'src/named.ts');
@@ -307,14 +307,6 @@ describe('tests inside a source file', () => {
   it('does not count calls named like cases in a module that is not an in-source suite', async () => {
     const { cwd, base, changed } = await suiteWent("const test = (s: string): boolean => s !== '';\ntest('a');\ntest('b');\n", "const test = (s: string): boolean => s !== '';\n", 'src/check.ts');
     expect(await suiteDelta(cwd, base, changed)).toEqual([]);
-  });
-
-  it('names the source files a range added tests to — never a test file, never one with no tests', async () => {
-    const cwd = await tempRepo();
-    await commitFiles(cwd, { 'src/parser.rs': 'pub fn parse() -> u8 { 0 }\n', 'src/a.ts': 'export const a = 1;\n' }, 'base');
-    const base = headSha(cwd);
-    await commitFiles(cwd, { 'src/parser.rs': RUST, 'src/a.ts': 'export const a = 0;\n', 'tests/parse.rs': RUST, 'src/parse.ts': VITEST }, 'tester');
-    expect(await testsAddedInSource(cwd, base, headSha(cwd), ['src/parser.rs', 'src/a.ts', 'tests/parse.rs', 'src/parse.ts'])).toEqual(['src/parser.rs', 'src/parse.ts']);
   });
 });
 
@@ -422,39 +414,14 @@ describe('cases in Go, Python and Ruby test files', () => {
     ] as const) expect(await verdictOn(before, after, path)).toEqual({ ok: true, evidence: '1 file with tests touched, no cases lost' });
   });
 
-  // Go, Python and Ruby run tests from test files only, so a case spelled in a source file is not a suite — and the
-  // tester and builder are never told of tests inside one (`tester.ts` `inSourceNote`).
+  // Go, Python and Ruby run tests from test files only, so a case spelled in a source file is not a suite.
   it('never reads their source files as holding tests', async () => {
     const cwd = await tempRepo();
     await commitFiles(cwd, { 'pkg/sub.go': 'package sub\n', 'src/sub.py': 'x = 1\n', 'lib/sub.rb': 'X = 1\n' }, 'base');
     const base = headSha(cwd);
     await commitFiles(cwd, { 'pkg/sub.go': GO, 'src/sub.py': PY, 'lib/sub.rb': RSPEC, 'pkg/sub_test.go': GO }, 'tester');
     const paths = ['pkg/sub.go', 'src/sub.py', 'lib/sub.rb', 'pkg/sub_test.go'];
-    expect(await testsAddedInSource(cwd, base, headSha(cwd), paths)).toEqual([]);
     expect((await suiteDelta(cwd, base, paths)).map((d) => [d.path, d.cases])).toEqual([['pkg/sub_test.go', 2]]);
-  });
-});
-
-// Strays row 4 C: a tester's case inside a source file is held by its text, from where it is spelled to where its body
-// closes — so a brace or a paren inside a literal or a comment must not end it early, or a weakened line after one
-// would sit outside what is held.
-const flat = (text: string): string => text.replace(/\s+/gu, '');
-const BRACES = `#[test]\n    fn braces() {\n        let s: &'static str = "{"; let c = '}'; // }\n        assert_eq!(super::show(), "}"); assert_eq!('}', r#"{"}"#.chars().nth(2).unwrap());\n        /* } */ assert!(s.len() == 1 && c == '}');\n    }`;
-const AFTER = '#[tokio::test]\n    async fn after() { assert_eq!(super::show(), "}"); }';
-const ZIG_CASE = `test "braces {" {\n    const s = "}";\n    const c = '}';\n    const m =\n        \\\\ }\n    ;\n    try std.testing.expect(s.len == 1 and c == '}' and m.len == 2);\n}`;
-const JS_CASE = "it('parens )', () => {\n    // )\n    expect(`${String(parse())})`).toBe(\")2\");\n  })";
-
-describe('a case inside a source file, read as its text', () => {
-  it('runs from its spelling to the close of its body, past every brace or paren a literal or a comment holds', async () => {
-    const cwd = await tempRepo();
-    await commitFiles(cwd, {
-      'src/lib.rs': `pub fn show() -> &'static str { "}" }\n#[cfg(test)]\nmod tests {\n    ${BRACES}\n    ${AFTER}\n}\n`,
-      'src/parse.zig': `pub fn parse() u8 { return 2; }\n\n${ZIG_CASE}\n`,
-      'src/parse.ts': `export const parse = (): number => 2;\n\nif (import.meta.vitest) {\n  const { it, expect } = import.meta.vitest;\n  ${JS_CASE};\n}\n`,
-    }, 'cases');
-    expect(await caseTextsAt(cwd, 'HEAD', 'src/lib.rs')).toEqual([flat(BRACES), flat(AFTER)]);
-    expect(await caseTextsAt(cwd, 'HEAD', 'src/parse.zig')).toEqual([flat(ZIG_CASE)]);
-    expect(await caseTextsAt(cwd, 'HEAD', 'src/parse.ts')).toEqual([flat(JS_CASE)]);
   });
 });
 
@@ -463,8 +430,8 @@ describe('a case inside a source file, read as its text', () => {
 describe('the suite read in a task’s checkout', () => {
   it('is read through Briefy’s own git dir, never through a .git the worker pointed elsewhere', async () => {
     const { w, fired } = await bentCheckout();
-    expect(typeof (await caseTextsAt(w.path, 'HEAD', 'decoy.txt'))).toBe('string');
-    expect(await sameBlob(w.path, 'HEAD', 'decoy.txt')).toBe(false);
+    const [read] = await suiteDelta(w.path, w.base, ['decoy.test.ts']);
+    expect(read?.unread).toContain('git could not read it');
     expect(fired()).toBe(false);
   });
 });

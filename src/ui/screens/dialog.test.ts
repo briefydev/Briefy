@@ -329,7 +329,7 @@ describe('the picker — chips for the roles, `✔` in the green on the current,
 
   it('at 120x40 and at 80x24: the roles as chips, how the rows are paid for once over them, the model and its tick', () => {
     // With no model on this machine listed, its one offer row closes the list (outside first-run test, 2026-12-11).
-    const body = ['  briefy   tester   worker   reviewer', '', ' your plans', ' ❯ 1. small ✔', '   2. big', '', ' on this machine · free', '   3. Ollama · get a model on this machine', ''];
+    const body = ['  briefy   worker   reviewer', '', ' your plans', ' ❯ 1. small ✔', '   2. big', '', ' on this machine · free', '   3. Ollama · get a model on this machine', ''];
     for (const size of [WIDE, NARROW]) {
       const dialog = boxOf(at(f(), size));
       const keys = [' ↵ choose · / search · pgup/pgdn page · tab role · esc close'];
@@ -338,9 +338,9 @@ describe('the picker — chips for the roles, `✔` in the green on the current,
     }
     const wide = at(f(), WIDE);
     // The chip, in the chips' own row: the cockpit's Briefy tab above says `briefy` too (task row 57).
-    const chips = screenOf(wide).rows.find((r) => r.cells.some((cl) => cl.text.includes('tester')));
+    const chips = screenOf(wide).rows.find((r) => r.cells.some((cl) => cl.text.includes('worker')));
     expect(chips?.cells.find((cl) => cl.text.trim() === 'briefy')).toMatchObject({ ink: 'onaccent', surface: 'spot' });
-    expect(cellOf(wide, 'tester').ink).toBe('t3');
+    expect(cellOf(wide, 'worker').ink).toBe('t3');
     expect(cellOf(wide, 'small ✔').ink).toBe('ok');
     expect(cellOf(wide, 'big').ink).toBe('t2');
     expect(cellOf(wide, 'your plans').ink).toBe('t3');
@@ -393,7 +393,7 @@ describe('the settings — one opened dialog: six tabs as chips, every value on 
       expect(d.rows.slice(0, 3)).toEqual(['  Work   Rules   Models   Connections   Look   About', '', ` This project · ${named(x)}`]);
       // The shared name column fits the longest name and the • a value changed from its default wears after it.
       expect(d.rows[3]).toMatch(/^ ❯ Mode • {20}manual {3}auto-edits {3}full-auto {3}plan$/u);
-      const budget = boxOf(at(f({ row: 10 }), size)).rows.find((row) => row.includes('Planned work budget'));
+      const budget = boxOf(at(f({ row: 9 }), size)).rows.find((row) => row.includes('Planned work budget'));
       expect(budget).toMatch(/^ ❯ Planned work budget {7}… +↵ change$/u);
       expect(budget?.indexOf('…')).toBe(d.rows[3]?.indexOf('manual'));
       expect(d.rows.at(-1)).toBe(' ←→ change · ? details · ↑↓ move · tab next tab · / search · esc close');
@@ -443,13 +443,13 @@ describe('the `/` menu — rows above the composer’s rule, a name column then 
   const f = (): FrameInput => on({ popup });
 
   it.each(['clay', 'paper'] as const)('keeps every palette role readable in a narrow dock in %s', (theme) => {
-    const labels = ['Model · briefy', 'Model · tester', 'Model · worker', 'Model · reviewer'];
+    const labels = ['Model · briefy', 'Model · worker', 'Model · reviewer'];
     const items = labels.map((label) => ({ label, hint: 'action', help: 'choose the model for this role', insert: '' }));
     const input = on({ look: { theme, depth: 'truecolor' }, popup: { kind: 'deck', index: 0, items } });
     for (const dock of [29, 54]) {
       const menu = modalsOf(input, { cols: dock === 29 ? 80 : 120, dock, menuRoom: 8 }).find((modal) => modal.id === 'menu');
       const rows = menu?.cells.map((cells) => cells.map((cell) => cell.text).join(''));
-      expect(rows?.map((row) => row.trimStart().split(/\s{2,}/u)[0])).toEqual(['briefy', 'tester', 'worker', 'reviewer']);
+      expect(rows?.map((row) => row.trimStart().split(/\s{2,}/u)[0])).toEqual(['briefy', 'worker', 'reviewer']);
       expect(rows?.every((row) => row.includes('model ·'))).toBe(true);
       expect(rows?.some((row) => row.includes('action'))).toBe(false);
     }

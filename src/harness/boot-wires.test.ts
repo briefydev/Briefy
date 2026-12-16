@@ -296,15 +296,15 @@ describe('what boot hands the constructors it wires (R20 pass 6)', () => {
         expect(made.value.config().nativeCodex).toEqual(seed.nativeCodex);
         const changed = vi.fn();
         made.value.changed?.(changed);
-        await expect(made.value.save({ tests: 'off' })).rejects.toThrow('read-only home');
-        expect(made.value.config().tests).toBe(seed.tests);
+        await expect(made.value.save({ review: 'off' })).rejects.toThrow('read-only home');
+        expect(made.value.config().review).toBe(seed.review);
         expect(changed).not.toHaveBeenCalled();
       } finally { await made.value.close(); }
     } finally { read.mockRestore(); write.mockRestore(); log.mockRestore(); }
   });
 
-  it('hands attached projects one durable consent setter and live readers without losing the tests override', async () => {
-    const options = { cwd: await tempRepo(), db: ':memory:', auth: NO_AUTH, workers: 'none' as const, preferred: 'unsealed:m', tests: 'on' as const };
+  it('hands attached projects one durable consent setter and live readers', async () => {
+    const options = { cwd: await tempRepo(), db: ':memory:', auth: NO_AUTH, workers: 'none' as const, preferred: 'unsealed:m' };
     const made = await bootShared(options);
     if (!made.ok) throw new Error(made.error);
     const shared = made.value;
@@ -321,11 +321,8 @@ describe('what boot hands the constructors it wires (R20 pass 6)', () => {
       expect(shared.config().keepChat).toBe('keep');
       expect(b.chat.answer()).toBe('keep');
       expect(a.chat.save).toBe(b.chat.save);
-      await shared.save({ keepChat: 'move', tests: 'off' });
+      await shared.save({ keepChat: 'move' });
       expect(a.chat.answer()).toBe('move');
-      expect(a.tasks.testsMode()).toBe('on');
-      await a.tasks.setTestsMode('off');
-      expect(a.tasks.testsMode()).toBe('off');
     } finally {
       await first.value.stop(); await second.value.stop(); await shared.close();
     }

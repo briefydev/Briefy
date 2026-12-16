@@ -9,10 +9,9 @@ import type { SpecPhase } from '../core/words.js';
 
 /** A legacy compile or another task's spec supplies sizing and code-made context for this task's own floor.
  *  No sizing/check/model call is repeated; the same keeper owns the replacement. */
-const carriedContext = (carried: Spec): Pick<Spec, 'legs' | 'sizeReason' | 'answers' | 'assumptions' | 'testsFirst' | 'testsNote'> => ({
+const carriedContext = (carried: Spec): Pick<Spec, 'legs' | 'sizeReason' | 'answers' | 'assumptions'> => ({
   ...(carried.legs === undefined ? {} : { legs: carried.legs }), ...(carried.sizeReason === undefined ? {} : { sizeReason: carried.sizeReason }),
-  answers: carried.answers, assumptions: carried.assumptions, testsFirst: carried.testsFirst,
-  ...(carried.testsNote === undefined ? {} : { testsNote: carried.testsNote }),
+  answers: carried.answers, assumptions: carried.assumptions,
 });
 export const workerCarried = (d: Pick<CompilerDeps, 'store' | 'bus' | 'repo'>, o: Parameters<Compiler>[0], context: (line: string, carried: readonly Acceptance[]) => Pick<SpecInput, 'feedback'>): ReturnType<typeof compiledSpec> | null => {
   if (o.mode !== 'implement' || o.stopped?.() !== undefined) return { brief: o.line, refused: '' };

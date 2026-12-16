@@ -9,17 +9,12 @@ const stamped = <E extends object>(e: E): E & { readonly seq: number; readonly a
   return { ...e, seq, at: seq, repo: '' };
 };
 const started = (workerId: string): Stamped => stamped({ type: 'task.started', taskId: TASK, workerId, adapter: 'a', cwd: '/w', rulesHash: '', cardHash: '', reason: '', light: false });
-const rotated = (from: string, to: string): Stamped => stamped({ type: 'worker.rotated', taskId: TASK, from, to, contextTokens: 0 });
 const call = (workerId: string, name: string, input: unknown = {}): Stamped => stamped({ type: 'worker.tool', taskId: TASK, workerId, name, input, parent: null, id: '' });
 
 describe('readsBefore', () => {
-  it("counts the builder's reads, searches and listings up to its first edit — not the tester's, not a check it runs", () => {
+  it("counts the builder's reads, searches and listings up to its first edit, not a check it runs", () => {
     const events = [
-      started('w0'),
-      rotated('w0', 'tester'),
-      call('tester', 'Read'),
-      call('tester', 'Write'),
-      rotated('tester', 'builder'),
+      started('builder'),
       call('builder', 'Read'),
       call('builder', 'Grep'),
       call('builder', 'Bash', { command: 'cat src/a.ts' }),

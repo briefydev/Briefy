@@ -1,23 +1,15 @@
-// What the digest says a tester's tests proved (P10, §25.79 row 1): two facts, each off the event that established
-// it — `task.tested` for who wrote them and what they did at the tester's tip, and the verifier's own sentence for
-// what the builder did to them — and nothing the digest makes up between the two.
+// `/decisions`: what Briefy decided for you, and the report's own confidence line.
 import { describe, expect, it } from 'vitest';
 import { asStamped, type Stamped } from '../core/events.js';
 import type { Store } from '../memory/store.js';
 import { lastUndo } from '../core/undo.js';
-import { digestBody, digestText, testsOf } from './digest.js';
+import { digestBody, digestText } from './digest.js';
 import { reportOf } from './results.js';
 import { bootHarness, tasksSeenAs } from './fixture.js';
 import { heldByTheDay, pastTheDay } from './park.js';
 import { pausedOutcome } from './legs.js';
-import { TESTS_KEPT } from '../core/words.js';
 import { BUDGET } from '../core/budgets.js';
 import { fakeDone, preparedDone } from './completion-fixture.js';
-
-const KEPT = '1 test file the tester committed before the build, none edited: sub.test.mjs';
-
-const tested = (taskId: string, o: { readonly red: boolean; readonly seq: number; readonly independent?: false }): Stamped => ({ type: 'task.tested', taskId, by: 'codex:m-test', files: ['sub.test.mjs'], red: o.red, evidence: '', independent: o.independent ?? true, seq: o.seq, at: 0, repo: '' });
-const verified = (taskId: string, o: { readonly ok: boolean; readonly evidence: string; readonly seq: number }): Stamped => ({ type: 'task.verified', taskId, passed: o.ok, checks: [{ name: TESTS_KEPT, ok: o.ok, evidence: o.evidence, rule: '' }], seq: o.seq, at: 0, repo: '' });
 
 /** A store holding these events. */
 const storeOf = (events: readonly Stamped[]): ReturnType<typeof bootHarness>['store'] => {
@@ -26,47 +18,7 @@ const storeOf = (events: readonly Stamped[]): ReturnType<typeof bootHarness>['st
   return store;
 };
 
-const digestOf = (events: readonly Stamped[]): string => digestText(storeOf(events), '', Date.now());
-
-describe('what the tester’s tests proved, in the digest', () => {
-  it('names the model, that they failed before the build, and the verifier’s sentence on the newest verdict', () => {
-    const text = digestOf([tested('4', { red: true, seq: 1 }), verified('4', { ok: false, evidence: 'the builder edited sub.test.mjs — change the code, not the tests', seq: 2 }), verified('4', { ok: true, evidence: KEPT, seq: 3 })]);
-    expect(text).toContain(`#4 tested first by codex:m-test, failing before the build · ${KEPT}`);
-    expect(text).not.toContain('the builder edited');
-  });
-
-  it('says tests that already passed bound nothing, and a build not judged yet is not borrowed a verdict', () => {
-    const text = digestOf([tested('5', { red: false, seq: 1 }), tested('6', { red: true, seq: 2 })]);
-    expect(text).toContain('#5 tested first by codex:m-test, already passing before the build — they bound nothing new');
-    expect(text).toContain('#6 tested first by codex:m-test, failing before the build · sub.test.mjs — the build is not verified yet');
-  });
-
-  // R20 pass 8, filed: a one-model family or `/role tester` puts the tester on the builder's own model, and
-  // "tested first by" read as a second mind all the same.
-  it('says tests written on the builder’s own model are not independent, and says nothing of the kind otherwise', () => {
-    const text = digestOf([tested('8', { red: true, seq: 1, independent: false }), tested('9', { red: true, seq: 2 })]);
-    expect(text).toContain('#8 tested first by codex:m-test, the model that builds it — not independent — failing before the build');
-    expect(text).toContain('#9 tested first by codex:m-test, failing before the build');
-  });
-
-  it('says nothing about tests on a repo where no tester wrote any', () => {
-    expect(digestOf([verified('7', { ok: true, evidence: KEPT, seq: 1 })])).not.toContain('tested first');
-  });
-});
-
-// Filed by p10-follow: the done line and `/decisions` named the tester, and `/report` — where a reader goes for the
-// whole of a task — did not.
-describe('what the tester’s tests proved, in a task’s report', () => {
-  it('is the digest’s own line for that task, alone and in the daemon’s report text', () => {
-    const store = storeOf([tested('4', { red: true, seq: 1 }), verified('4', { ok: true, evidence: KEPT, seq: 2 }), tested('5', { red: false, seq: 3 })]);
-    expect(testsOf(store, '4')).toBe(`tested first by codex:m-test, failing before the build · ${KEPT}`);
-    expect(testsOf(store, '7')).toBe('');
-    store.ensureTask('4', 'add subtract', 'implement');
-    expect(fakeDone(store, '4', { report: JSON.stringify({ kind: 'report', summary: 'Added subtract.', confidence: 0.9, changes: [], decisions: [], findings: [], lessons: [], open_questions: [], done_when: [] }) }).ok).toBe(true);
-    const said = reportOf(store, '4');
-    expect(said.ok ? said.value : said.error).toContain(`tests:\n  tested first by codex:m-test, failing before the build · ${KEPT}`);
-  });
-
+describe('a task’s report', () => {
   // S80: a review that left its confidence out printed `confidence 0.5`, a number nobody said.
   it('says confidence unknown where the report left it out, and the number where it said one', () => {
     const store = storeOf([]);
@@ -77,15 +29,6 @@ describe('what the tester’s tests proved, in a task’s report', () => {
     const [left, said] = [reportOf(store, '4'), reportOf(store, '5')].map((r) => (r.ok ? r.value.split('\n')[0] : r.error));
     expect(left).toMatch(/ · confidence unknown$/u);
     expect(said).toMatch(/ · confidence 0\.9$/u);
-  });
-
-  // 2026-09-25 (heavy workspaces): both reads took the repo's newest verdicts and kept this task's, so a busy crew's
-  // verdicts pushed an older task's out — its report lost its tests, and the digest called it not judged yet.
-  it('keeps a task’s own tests and verdict, however many verdicts the rest of the crew had since', () => {
-    const crew = Array.from({ length: 2100 }, (_, i) => verified(String(100 + i), { ok: true, evidence: 'another task', seq: 3 + i }));
-    const store = storeOf([tested('4', { red: true, seq: 1 }), verified('4', { ok: true, evidence: KEPT, seq: 2 }), ...crew]);
-    expect(testsOf(store, '4')).toBe(`tested first by codex:m-test, failing before the build · ${KEPT}`);
-    expect(digestText(store, '', Date.now())).toContain(`#4 tested first by codex:m-test, failing before the build · ${KEPT}`);
   });
 
   // S7 (the plan's second review): where the task's time went, part by part, read off its own events by `/report N`.

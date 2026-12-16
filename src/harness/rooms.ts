@@ -16,7 +16,6 @@ import { CLOSED_ROW, RESUMING_ROW, roomHead } from '../core/words.js';
 import { fileRoomTask, type Checked, type DoneDeps } from './room-done.js';
 import { roomVerdicts } from './room-verdict.js';
 import { createRoomRace, repoHead } from './room-race.js';
-import { roomSpec } from './room-spec.js';
 import { sweepLedgers, turnLedger, type TurnLedger } from './room-ledger.js';
 import { briefOf, cameBack, tellRoom } from './room-away.js';
 import { roomQuiet, type RoomQuiet } from './room-checks.js';
@@ -406,7 +405,6 @@ export const createRooms = (o: RoomsOptions): Rooms => {
     },
     done: verdicts.done,
     race: race.start,
-    spec: (cli, prompt) => roomSpec({ ...o, open }, cli, prompt),
     ...roomLogins(o, doorOf, clis),
     // Signed in for it (the bar's `ctrl+q l`): its program again on its session, its home given the login anew.
     signedIn: (taskId) => reopen(taskId, undefined, { ours: true }),

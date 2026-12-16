@@ -97,7 +97,7 @@ const midOf = (w: WorkerNode | null, o: { readonly state: string; readonly group
 
 /** Elapsed and spend, right-aligned. A plan login reports no dollars, so the context it used stands in. The
  *  spend is the **task's**, every worker of it (`tree.ts taskSpend`, the drive's row 6): read off the last worker
- *  this column showed `$0.24` beside a task whose tester had already spent `$0.78`. */
+ *  this column showed `$0.24` beside a task whose first leg had already spent `$0.78`. */
 const rightOf = (i: LiveInput, taskId: string, w: WorkerNode | null): readonly Cell[] => {
   const task = i.tree.tasks[taskId];
   if (task !== undefined && task.startedAt !== 0 && task.endedAt === null) clockRunning(i.now - task.startedAt, i.now);

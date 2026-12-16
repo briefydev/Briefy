@@ -34,10 +34,10 @@ import { ACCEPTED_OVER, acceptedOverRed, CHECKS_HELD, OWNER_ACCEPTED, passedApar
  *  Direct unit callers may supply the same small in-memory shape; supervised work always loads durable state. */
 export type Refusals = { durable?: DurableRefusals; /** The words the last correction went back with. */ sent?: string | undefined; reportRetried?: boolean; retries: number; refused: string; /** A proven startup regression went back with its base proof once. */ startupRetried?: boolean; /** The builder's conflict went back to the tester once (`dispute.ts`). */ disputed?: boolean; /** A story summary went back once for a headline (`dispute.ts headlined`). */ rewritten?: boolean };
 
-/** `p`: the task on another session than the one that reported — a dispute handed it to the tester and back. */
+/** `p`: the task on a watch of its own again, where its packages were swapped for the checks (`tasks.ts watchedAgain`). */
 export type Next = { readonly outcome: Result<Report, string> } | { readonly retry: string; readonly p?: Progress };
 
-/** The next leg a retry asks for: on the session it names, or the one that reported. */
+/** The next leg a retry asks for: on the progress it names, or the one that reported. */
 export const onto = (p: Progress, next: { readonly retry: string; readonly p?: Progress }): { readonly p: Progress; readonly input: string } => ({ p: next.p ?? p, input: next.retry });
 
 /** What the verifier said, and the report it said it of. */

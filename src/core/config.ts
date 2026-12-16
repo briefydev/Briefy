@@ -34,11 +34,8 @@ const schema = z.object({
   roles: z.record(z.string(), z.record(z.string(), z.string())).default({}),
   /** Whether finished work is reviewed on another model automatically (A3). */
   review: z.string().default('on'),
-  /** Whether a tester writes failing tests before a worker builds (task row 60, `harness/tests-mode.ts`): `off`,
-   *  `auto` (large tasks) or `on`. A word, as `review` is: one this build does not know reads as the default, off. */
-  tests: z.string().default('off'),
   /** Whether the composer shows the chat model's guess at your next line (task row 96, `harness/suggest-mode.ts`): `on`
-   *  or `off`. A word, as `tests` is: one this build does not know (an older `sure` or `every`) reads as the default, on. */
+   *  or `off`. A word, as `review` is: one this build does not know (an older `sure` or `every`) reads as the default, on. */
   suggest: z.string().default('on'),
   /** Bone or Paper (M17 17.0): what every client of this daemon paints in. A word, so an older build reads a newer file. */
   theme: z.string().default(DEFAULT_THEME),

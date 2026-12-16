@@ -1,5 +1,5 @@
 // The + form reuses /model and /key. Only the worker role changes; the task draft stays in its own field.
-import { shownRoles } from '../core/roles.js';
+import { SHOWN_ROLES } from '../core/roles.js';
 import { keyOffers } from './derive.js';
 import { detach } from './keymap-cockpit.js';
 import type { Command, KeyContext, Ui } from './keymap.js';
@@ -20,7 +20,7 @@ export const openKeyFlow = (c: KeyContext, pick: NewPick): Command[] => {
   const key = c.fronts === null ? undefined : keyOffers(c.fronts)[0];
   return [
     ...(c.ui.attached === null ? [] : detach(c.ui.attached)),
-    { type: 'patch', patch: { picking: true, pick: -1, pickFor: shownRoles(c.settings?.view?.tests).indexOf('worker'), newPick: { ...pick, choosingWorker: true, fallback: true } } },
+    { type: 'patch', patch: { picking: true, pick: -1, pickFor: SHOWN_ROLES.indexOf('worker'), newPick: { ...pick, choosingWorker: true, fallback: true } } },
     ...(key === undefined ? [] : [{ type: 'line' as const, text: `/key ${key.vendor} ${key.state === 'off' ? 'on' : 'pick'}` }]),
   ];
 };

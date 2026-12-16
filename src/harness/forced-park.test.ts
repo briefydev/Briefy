@@ -4,7 +4,7 @@
 // The vendor here is strict the way `parking.test.ts`'s is: a session it never parked cannot be resumed.
 //
 // And the roads a parked task's end took that its answer never did (R20 pass 8, filed): a kill that landed before the
-// park — in the checkpoint ask, or in the tester's leg — which had no wait to wake yet; a kill on a parked task, which
+// park — in the checkpoint ask — which had no wait to wake yet; a kill on a parked task, which
 // interrupted a worker that was already gone; a pool that closed under the park; and an answer the resumed leg never
 // used, which outlived it. Since a kill takes its task's cards down (`ask.ts withdraw`), a kill on the card ends the
 // wait before any park, and the kill read before the wait is reached only by one that lands while a park is under way.
@@ -23,7 +23,6 @@ import { CHECKPOINT_PROMPT, emptyCheckpoint, type Checkpoint } from '../workers/
 import { cuttable } from '../workers/parking.js';
 import type { Booted } from './boot.js';
 import { board, FIRST_JUDGED_MS, JUDGED_MS } from './task-fixture.js';
-import { TESTER_OPENING } from './tester.js';
 import { onHost } from '../workers/jail-fixture.js';
 import { parseCheckpoint, pausedOutcome } from './legs.js';
 import { BY_YOU } from '../tools/types.js';
@@ -159,10 +158,7 @@ const vendor = (lives: Life[]): WorkerAdapter =>
 
 type Running = { readonly b: Booted; readonly seen: Stamped[]; readonly running: Promise<Result<unknown, string>> };
 
-/** What task 1 is asked. A run that needs a tester names a done-when: that is the tester's line to test, as Briefy's
- *  usual omission lines go in only where a request asks for them (decision 26). */
 const PROOF = 'make the proof';
-const TESTED = `${PROOF}\nDone when: proof.txt is written`;
 
 /** Task 1 running on `adapter` in `cwd`, asked `line`, every event it emits kept. */
 const runOn = async (adapter: WorkerAdapter, cwd: string, { parkAfterMs = PARK_AFTER_MS, line = PROOF }: { readonly parkAfterMs?: number; readonly line?: string } = {}): Promise<Running> => {
@@ -254,56 +250,25 @@ describe('a park inside the checkpoint the runner asked for', () => {
   }, caseMs(2));
 });
 
-/** One adapter id from the live list, never written out (R18), with the second model a tester needs. */
+/** One adapter id from the live list, never written out (R18). */
 const [ONE = 'codex'] = ADAPTER_IDS;
 
-/** A tester that waits on a card long enough to park, and a builder that reports — if it is ever reached. */
-const testerOnACard = (sent: string[]): WorkerAdapter => {
-  const capability = capabilityNamed(ONE, 'plan', ['m-build', 'm-test']);
-  return {
-    capability,
-    spawn: (s) =>
-      parkable(s, { session: `session-${s.workerId}`, capability }, async function* (input, card) {
-        const tester = input.startsWith(TESTER_OPENING);
-        sent.push(tester ? 'tester' : 'builder');
-        yield TOOL;
-        yield !tester || (await card()) ? committed(s.cwd) : PARKED_LEG;
-      }),
-  };
-};
+/** Task 1 on a worker that waits on a card long enough to park. */
+const onACard = async (adapter: WorkerAdapter): Promise<Running> => runOn(adapter, await tempRepo());
 
-/** Task 1 on `adapter`, on a repo whose one runner gives the task a tester, asked a line the tester has a test for. */
-const testedOn = async (adapter: WorkerAdapter): Promise<Running> =>
-  runOn(adapter, await fixtureRepo({ 'package.json': JSON.stringify({ name: 'p15', type: 'module', scripts: { test: 'node --test' } }) }, 'a repo with a runner'), { line: TESTED });
-
-/** Task 1 with its tester on a card. */
-const testerAsking = async (sent: string[]): Promise<Running> => {
-  const testing = await testedOn(testerOnACard(sent));
-  await cardUp(testing.seen);
-  return testing;
-};
-
-describe('a tester killed on its card before it parks', () => {
-  onHost('stops, and no builder is handed a task you stopped (R20 pass 8)', async () => {
-    const sent: string[] = [];
-    const testing = await testerAsking(sent);
-    expect(sent).toEqual(['tester']);
-    expect(await killedOnItsCard(testing)).toContain('killed by you');
-    expect(sent).toEqual(['tester']);
-  }, caseMs(2));
-
+describe('a worker killed as its card parks', () => {
   onHost('stops without waiting out the park when the kill landed while that park was under way (R20 pass 8)', async () => {
     const turnEnds = Promise.withResolvers<undefined>();
     const exits = Promise.withResolvers<undefined>();
     const cut = { at: false };
     const capability = capabilityNamed(ONE, 'plan', ['m-build', 'm-test']);
-    // A tester whose turn ends a moment after its call was cut, and whose process takes its time to go.
+    // A worker whose turn ends a moment after its call was cut, and whose process takes its time to go.
     const slow: WorkerAdapter = {
       capability,
       spawn: (s) =>
-        parkable(s, { session: `session-${s.workerId}`, capability, exits: exits.promise }, async function* (input, card) {
+        parkable(s, { session: `session-${s.workerId}`, capability, exits: exits.promise }, async function* (_input, card) {
           yield TOOL;
-          if (!input.startsWith(TESTER_OPENING) || (await card())) {
+          if (await card()) {
             yield committed(s.cwd);
             return;
           }
@@ -312,7 +277,7 @@ describe('a tester killed on its card before it parks', () => {
           yield PARKED_LEG;
         }),
     };
-    const { b, running } = await testedOn(slow);
+    const { b, running } = await onACard(slow);
     expect(await until(() => cut.at, STEP_MS)).toBe(true);
     expect(b.tasks.kill('1').ok).toBe(true);
     turnEnds.resolve(undefined);
@@ -718,7 +683,7 @@ describe('a parked task whose card nobody answered (S57)', () => {
     expect(cards()).toHaveLength(2);
   }, caseMs(6));
 
-  // Review of #591: only the builder's own loop shelved such a park; the checkpoint ask and the tester resumed into the refusal.
+  // Review of #591: only the builder's own loop shelved such a park; the checkpoint ask resumed into the refusal.
   onHost('pauses the same way when the park was inside the checkpoint the runner asked for', async () => {
     const { b, seen, lives, running, card } = await toldAndAsked();
     await parkedIn(seen);
@@ -727,17 +692,6 @@ describe('a parked task whose card nobody answered (S57)', () => {
     expect(board(b.store, '1')?.state).toBe('paused');
     expect(lives.filter((l) => l.resume !== null)).toEqual([]);
     await b.stop();
-  }, caseMs(3));
-
-  onHost('pauses the same way when the park was the tester\'s, and hands no builder the task', async () => {
-    const sent: string[] = [];
-    const testing = await testerAsking(sent);
-    await parkedIn(testing.seen);
-    testing.b.asker.answer(cardsIn(testing.seen)[0]?.id ?? '', NO_CLIENT);
-    expect(await ended(testing.running)).toMatch(/^paused .*nobody answered/u);
-    expect(board(testing.b.store, '1')?.state).toBe('paused');
-    expect(sent).toEqual(['tester']);
-    await testing.b.stop();
   }, caseMs(3));
 });
 

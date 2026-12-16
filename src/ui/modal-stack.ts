@@ -7,7 +7,7 @@
 // "hanging UI" (16Sept_Problems.md row 13, 2026-09-16). What is drawn is what is asked, by construction (R7, R29).
 import type { FrontListResult } from '../core/rpc.js';
 import type { Command, Ui } from './keymap.js';
-import { shownRoles, type Role } from '../core/roles.js';
+import { SHOWN_ROLES, type Role } from '../core/roles.js';
 import type { Popup } from './menu.js';
 import type { ModalId } from './screens/cockpit.js';
 import { barred, type Viewed } from './screens/opened.js';
@@ -50,10 +50,9 @@ export const unpickable = (fronts: FrontListResult | null): string | null => {
 };
 
 /** Settings and the Deck open the same role tab, with the same loading and disabled answers. */
-export const rolePicker = (role: Role, fronts: FrontListResult | null, tests?: string): readonly Command[] => {
-  const pickFor = shownRoles(tests).indexOf(role);
-  const why = pickFor < 0 ? 'no tester runs while tests first is off · /tests auto or /tests on brings it back' : unpickable(fronts);
-  return why === null ? [{ type: 'patch', patch: { picking: true, pick: -1, pickFor } }] : [{ type: 'say', text: why }];
+export const rolePicker = (role: Role, fronts: FrontListResult | null): readonly Command[] => {
+  const why = unpickable(fronts);
+  return why === null ? [{ type: 'patch', patch: { picking: true, pick: -1, pickFor: SHOWN_ROLES.indexOf(role) } }] : [{ type: 'say', text: why }];
 };
 
 /** The picker, when it is open and has rows to show: `/model`'s, or the first-run one. */

@@ -33,8 +33,6 @@ const press = (o: { readonly at?: Partial<At>; readonly key?: Partial<KeyFlags>;
   const base = keyContext();
   return routeKey(keyContext({ ui: { ...base.ui, settings: { ...SETTINGS_OPEN, ...o.at } }, input: o.input ?? '', key: { ...NO_KEYS, ...o.key }, settings: o.s ?? SETTINGS_DEMO }));
 };
-/** The demo with a tester running (`/tests on`): the picker shows the tester's tab again. */
-const testsOn = (s: SettingsInput): SettingsInput => ({ ...s, view: s.view === null ? null : { ...s.view, tests: 'on' } });
 const settled = (at: Partial<At>): Command => ({ type: 'patch', patch: { settings: { ...SETTINGS_OPEN, ...at } } });
 const quietly = (line: string): Command => ({ type: 'call', method: 'settings.set', params: { line } });
 /** What a key does beyond the note the dialog keeps of a change, for the line it says as it closes. */
@@ -104,24 +102,18 @@ describe('changing: ←→ along a row, ↵ the row\'s one act', () => {
   it('↵ on a model opens the one list of models there is, on that role', () => {
     const models = tabNamed('models');
     const worker = rowsOf(TABS[models]).findIndex((r) => r.id === 'model:worker');
-    // The worker's tab as the picker draws it: second under `/tests off` (the demo's), third once a tester runs (task row 61).
+    // The worker's tab as the picker draws it: second.
     expect(press({ at: { tab: models, row: worker }, key: { return: true }, s: { ...SETTINGS_DEMO, fronts: frontList() } })).toEqual([{ type: 'patch', patch: { picking: true, pick: -1, pickFor: 1 } }]);
-    expect(press({ at: { tab: models, row: worker }, key: { return: true }, s: testsOn({ ...SETTINGS_DEMO, fronts: frontList() }) })).toEqual([{ type: 'patch', patch: { picking: true, pick: -1, pickFor: 2 } }]);
     // An empty list opens nothing: a picker with no row is drawn nowhere and holds Esc (task row 55).
     const [said, ...more] = press({ at: { tab: models, row: worker }, key: { return: true }, s: { ...SETTINGS_DEMO, fronts: { ...frontList(), fronts: [] } } });
     expect(more).toEqual([]);
     expect(said?.type === 'say' ? said.text : '').toContain('no model to pick');
   });
 
-  // 2026-12-12 (Codex: an unavailable row says why): the tester under `/tests off`, the reviewer under `/review off`.
+  // 2026-12-12 (Codex: an unavailable row says why): the reviewer under `/review off`.
   it('a role that does nothing now is unavailable, says why, and ↵ does nothing there', () => {
     const models = tabNamed('models');
     const role = (id: string) => ({ row: rowsOf(TABS[models]).find((r) => r.id === id), at: { tab: models, row: rowsOf(TABS[models]).findIndex((r) => r.id === id) } });
-    const s = { ...SETTINGS_DEMO, fronts: frontList() };
-    const tester = role('model:tester');
-    expect(tester.row?.kind === 'go' ? [tester.row.shown(s).text, tester.row.more(s), tester.row.verb(s)] : []).toEqual(['unavailable', 'Unavailable: Write tests first is off (Work tab)', '']);
-    expect(press({ at: tester.at, key: { return: true }, s })).toEqual([]);
-    expect(press({ at: tester.at, key: { return: true }, s: testsOn(s) })).toEqual([{ type: 'patch', patch: { picking: true, pick: -1, pickFor: 1 } }]);
     const reviewer = role('model:reviewer');
     const off = answered({ review: 'off' });
     expect(reviewer.row?.kind === 'go' ? [reviewer.row.shown({ ...off, fronts: frontList() }).text, reviewer.row.more(off)] : []).toEqual(['unavailable', 'Unavailable: Review finished tasks is off (Work tab)']);
@@ -184,7 +176,7 @@ describe('changing: ←→ along a row, ↵ the row\'s one act', () => {
     expect(body(SETTINGS_DEMO)).not.toContain(PLAN_CHAT_NAME);
     expect(body(own)).toMatch(/Weekly stop[\s\S]*Codex use this week[\s\S]*At 85% of the week +keep going/u);
     // The bar walks only the rows on screen: the last row of the tab is Codex sign-in with the shared sign-in.
-    expect(press({ at: { tab: tabNamed('models'), row: 7 }, key: { downArrow: true } })).toEqual([settled({ tab: tabNamed('models'), row: 7 })]);
+    expect(press({ at: { tab: tabNamed('models'), row: 6 }, key: { downArrow: true } })).toEqual([settled({ tab: tabNamed('models'), row: 6 })]);
   });
 
   // 2026-12-12: rows that said what was not so — on while held off, green while doing nothing, a card nobody gets.

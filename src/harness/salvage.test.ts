@@ -14,7 +14,7 @@ describe('salvaged', () => {
     const base = headSha(cwd);
     execFileSync('git', ['-C', cwd, 'rm', '-q', 'gone.txt']);
     await commitFiles(cwd, { 'a.txt': 'a2\n', 'b.txt': 'b\n' }, 'work');
-    const r = await salvaged(err(NO_REPORT), { cwd, base, tested: '' });
+    const r = await salvaged(err(NO_REPORT), { cwd, base });
     const report = r.ok ? r.value : null;
     expect(report?.confidence).toBe(0);
     expect(report?.summary).toMatch(/^salvaged: the work is in 1 commit touching 3 paths, but the worker sent no report/u);
@@ -22,19 +22,13 @@ describe('salvaged', () => {
   });
   it('nothing committed stays the failure it was', async () => {
     const cwd = await fixtureRepo({ 'a.txt': 'a\n' }, 'base');
-    expect(await salvaged(err(NO_REPORT), { cwd, base: headSha(cwd), tested: '' })).toEqual(err(NO_REPORT));
-  });
-  it('the tester’s commits are not the builder’s work', async () => {
-    const cwd = await fixtureRepo({ 'a.txt': 'a\n' }, 'base');
-    const base = headSha(cwd);
-    await commitFiles(cwd, { 'a.test.txt': 't\n' }, 'tests first');
-    expect(await salvaged(err(NO_REPORT), { cwd, base, tested: `${base}..${headSha(cwd)}` })).toEqual(err(NO_REPORT));
+    expect(await salvaged(err(NO_REPORT), { cwd, base: headSha(cwd) })).toEqual(err(NO_REPORT));
   });
   it('any other ending, and any report, pass through untouched', async () => {
     const cwd = await fixtureRepo({ 'a.txt': 'a\n' }, 'base');
-    expect(await salvaged(err('worker threw: aborted'), { cwd, base: headSha(cwd), tested: '' })).toEqual(err('worker threw: aborted'));
+    expect(await salvaged(err('worker threw: aborted'), { cwd, base: headSha(cwd) })).toEqual(err('worker threw: aborted'));
     const report = ok(emptyReport({ summary: 'done' }));
-    expect(await salvaged(report, { cwd, base: headSha(cwd), tested: '' })).toBe(report);
+    expect(await salvaged(report, { cwd, base: headSha(cwd) })).toBe(report);
   });
   it('reads a rename as the path it became', () => {
     expect(changesOf('R100\told.ts\tnew.ts\nM\tx.ts\n').map((c) => [c.kind, c.path])).toEqual([

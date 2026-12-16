@@ -10,9 +10,6 @@ import { join } from 'node:path';
 import { commitFiles, gitSync, headSha, screenText, tempRepo, until } from '../workers/fixture.js';
 import { chosenFile, meterFile } from '../workers/room-fixture.js';
 import { EMPTY_CATALOG, setCatalog } from '../providers/catalog.js';
-import { capabilityNamed } from '../evals/kit.js';
-import type { WorkerAdapter } from '../workers/adapter.js';
-import { saying } from '../workers/room-terminal.js';
 import { BACK, fileRoomTask, roomDone, TAKE } from './room-done.js';
 import { bootHarness, filedTask } from './fixture.js';
 import { answerEvents, answerLease } from './model-fixture.js';
@@ -33,7 +30,6 @@ it('keeps a room with failed cleanup closed to new work until a retry confirms i
   expect(said).toHaveBeenCalledTimes(1);
 });
 
-const GO = 'open the agent on them';
 /** How often a test reads a room's screen while it waits on a line there. */
 const SCREEN_POLL_MS = 50;
 import { grantTake } from './room-study.js';
@@ -42,33 +38,6 @@ import type { Rooms } from './rooms.js';
 import { homeOf } from './room-homes.js';
 import { roomWord } from '../workers/room-home.js';
 import { onHost } from '../workers/jail-fixture.js';
-import { roomSpec } from './room-spec.js';
-import * as race from './room-race.js';
-import * as checks from './checks.js';
-import * as credit from './credit.js';
-import { emptyReport } from '../workers/report.js';
-import { fakeDone } from './completion-fixture.js';
-
-it.each(['verifying', 'paused', 'done', 'failed', 'dropped', 'merged'])('does not start a fresh spec tester whose queued row changed to %s during acquisition', async (state) => {
-  const h = bootHarness();
-  const lease = answerLease(async function* () { yield await Promise.resolve({ type: 'output', output: emptyReport() }); });
-  const head = vi.spyOn(race, 'repoHead').mockResolvedValue(ok('base'));
-  const declared = vi.spyOn(checks, 'declaredChecks').mockResolvedValue({ checks: [{ name: 'test', run: 'fake test' }], source: 'declared', note: '' });
-  const attribution = vi.spyOn(credit, 'leasedCredit').mockResolvedValue({ attribution: 'none', coauthor: false });
-  const park = vi.fn(() => Promise.resolve());
-  const acquire = vi.fn(() => {
-    if (state === 'verifying') expect(h.store.updateTask('1', { state: 'running' }).ok).toBe(true);
-    expect((state === 'done' ? fakeDone(h.store, '1') : h.store.updateTask('1', { state })).ok).toBe(true);
-    return Promise.resolve(ok(lease));
-  });
-  try {
-    const started = await roomSpec({ ...h, asker: { ask: () => Promise.resolve('not now') }, pool: { acquire, park }, adapters: [{ capability: lease.worker.capability, spawn: () => lease.worker }], open: () => Promise.resolve(err('no room')) }, 'raw-openai', 'write acceptance tests');
-    expect(started).toEqual(err('could not save tester state'));
-    expect(h.store.task('1')).toMatchObject({ ok: true, value: { state } });
-    expect(h.seen.some((e) => e.type === 'task.started')).toBe(false);
-    expect(park).toHaveBeenCalledExactlyOnceWith(lease);
-  } finally { head.mockRestore(); declared.mockRestore(); attribution.mockRestore(); h.store.close(); }
-});
 
 /** `/done` on a room whose checkout now has the file the repo's checks want: the room closes and the file lands. */
 const doneLands = async (h: Held, id: string): Promise<void> => {
@@ -409,29 +378,6 @@ describe('a room', () => {
     expect(await until(() => ids.some((id) => h.row(id).lastAction.includes('lost to')), WAIT_MS)).toBe(true);
     expect(await until(() => { const shown = attempt(() => gitSync(h.repo, ['show', 'HEAD:hello.txt'])); return shown.ok && shown.value === 'hi'; }, WAIT_MS)).toBe(true);
     expect(h.cards.filter((c) => c.text.includes('is ready'))).toHaveLength(1);
-    await h.close();
-  });
-
-  // A real pool and CLI terminal, like its siblings: jailed scratch exceeds the Unix socket path limit (S242).
-  onHost('opens on tests another model wrote first, shown as the spec, and holds the room to them', async () => {
-    // A headless worker of another vendor: its turn writes the acceptance test and nothing else.
-    const capability = capabilityNamed('codex', 'plan');
-    const tester: WorkerAdapter = { capability, spawn: (so) => ({ id: so.workerId, capability, send: () => { writeFileSync(join(so.cwd, 'hello.test.mjs'), "import { test } from 'node:test';\n"); return saying('wrote the tests'); }, interrupt: () => Promise.resolve(), close: () => Promise.resolve() }) };
-    const h = await roomsOn(GO, { checks: [{ name: 'tests', run: 'node --test' }], also: [tester] });
-    const dismissed: string[] = [];
-    h.bus.subscribe((e) => {
-      if (e.type === 'task.dismissed') dismissed.push(e.taskId);
-    });
-    const asked = await h.rooms.spec(CLI, 'write hello.txt hi');
-    expect(asked.ok, asked.ok ? '' : asked.error).toBe(true);
-    const spec = /^#(\d+)/u.exec(asked.ok ? asked.value : '')?.[1] ?? '';
-    expect(await until(() => h.cards.some((c) => c.text.includes('hello.test.mjs')), WAIT_MS)).toBe(true);
-    expect(await until(() => /agent #\d+ opened on these tests/u.test(h.row(spec).lastAction), WAIT_MS)).toBe(true);
-    const room = /agent #(\d+)/u.exec(h.row(spec).lastAction)?.[1] ?? '';
-    expect(h.row(room).tested).toMatch(/^[0-9a-f]+\.\.[0-9a-f]+$/u);
-    expect(existsSync(join(h.row(room).worktree ?? '', 'hello.test.mjs'))).toBe(true);
-    // The spec's row steps off the board once its card is answered: the room carries the work on.
-    expect(dismissed).toEqual([spec]);
     await h.close();
   });
 

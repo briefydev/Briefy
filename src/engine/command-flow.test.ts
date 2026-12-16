@@ -137,13 +137,6 @@ describe('command flow actions and navigation', () => {
     s.setExtra((extra) => ({ ...extra, settings: { ...settings, ...patch } }));
     return s;
   };
-  it('does not open a different role when the tester is unavailable', () => {
-    const s = settled({ tests: 'off' });
-    openCommandFlow(s, '/role tester');
-    expect(s.state().ui.picking).toBe(false);
-    const pane = tabOf(s.state().ui.cockpit).focused;
-    expect(s.state().ui.commandReads?.[pane]?.text).toContain('tester is off');
-  });
   it('answers /role supervisor: there is none here', () => {
     const s = settled({});
     openCommandFlow(s, '/role supervisor');

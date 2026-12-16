@@ -139,9 +139,7 @@ export type Pool = {
   /** Vendor sessions left behind for this repo, per adapter that can list them. */
   readonly sessions: () => Promise<readonly (SessionInfo & { readonly adapter: AdapterId })[]>;
   /** Same worktree, fresh session — on the same adapter or the one named: the rotation and switch primitive (R15, R26).
-   *  `model`: the one the next session runs, when it is not simply this one's (P10 — the tester is a different model
-   *  on the same adapter, and a rotation that kept the builder's would be no tester); `null` is the adapter's own,
-   *  said out loud, so a builder that had none is not handed back the tester's. */
+   *  `model`: the one the next session runs, when it is not simply this one's; `null` is the adapter's own. */
   readonly rotate: (lease: Leased, to: AdapterId | null, model?: string | null) => Promise<Result<Leased, string>>;
   /** The dial moved: every worker this pool holds — spare or leased — is told, so its own status line says the
    *  developer's word on its next redraw and no respawn is needed (§4). */

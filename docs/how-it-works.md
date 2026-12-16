@@ -230,7 +230,7 @@ with `"packs": []`:
 
 Briefy lays each pack out under its home (`~/.briefy/packs/<name>`) as that CLI reads a plugin, and every
 worker it starts in that repo on the other vendor's CLI, on its plan login, is started with that folder
-(`--plugin-dir`). Its skills are listed to the worker as the CLI lists any skill: the builder, the tester and the
+(`--plugin-dir`). Its skills are listed to the worker as the CLI lists any skill: the builder and the
 reviewer alike. The worker's sandbox may read that folder and never write it. The declaration is read before the repo's first worker starts and again
 at every start, so a change to it reaches the start after next.
 
@@ -898,7 +898,7 @@ When you open a CLI yourself, more of it is yours:
   Default-loop task briefs use stored membership and inherit that work's instructions
   without keyword overlap, including implementation, fix and review tasks. Unrelated tasks receive only broad rules.
   The existing memory store provides the shared applicability decoder and stored task context for these readers.
-- **Capacity recovery covers every task turn.** The task runner handles it for builders, testers, disputes and
+- **Capacity recovery covers every task turn.** The task runner handles it for builders and
   checkpoint asks, keeping completed work, token accounting and task limits across retries and live model changes.
   A full or unreachable model gets a two-minute cooldown; once you have said a task may move off a model that is
   down, new tasks start on its listed next model during that time, still limited to the same two models.
@@ -1173,7 +1173,7 @@ When you open a CLI yourself, more of it is yours:
   counted. For a CLI turn this is advisory admission, not a finite per-action cap, and none of it is a statement of all
   remote billing. Chat replies and Briefy's own side calls on a key reserve their most tokens, which the day counts until
   their usage is in; they are never refused for it. A key worker's call the day cannot hold is not sent.
-- **Correction limits belong to one start of a task.** Verifier retries, report/headline rewrites, tester disputes,
+- **Correction limits belong to one start of a task.** Verifier retries, report/headline rewrites,
   proven startup repairs and silent-start recovery keep durable counters across a restart and a model rotation, and are
   charged before dispatch. `/resume` always starts a stopped task again, whatever ended it. A correction charged but
   never made is taken up as it stands, charging nothing again, and its worker is told again what it said; any other
@@ -1183,7 +1183,7 @@ When you open a CLI yourself, more of it is yours:
   checks, not code defects, while an owner-requested recheck still spends retry allowance. A failed pre-dispatch marker
   starts no worker turn. The one review follow-up a request has stays spent.
 - **Briefy's own checks send work back once.** A test file that lost cases nobody accounted for, a file left uncommitted
-  beside the commits, an edit to the tester's files and a finding with no line each go back to the worker with the
+  beside the commits and a finding with no line each go back to the worker with the
   reason. Found again, each is a note on the verdict, for you and the reviewer. Only the project's checks, or a branch
   with no work on it, can end a task at its verdict.
 - **Only money stops a task's work.** How many tokens or legs a task uses, a failure it repeats, the words its worker
@@ -1242,7 +1242,7 @@ When you open a CLI yourself, more of it is yours:
   reviews kept asking for: rerun a red under load in isolation rather than rerun the suite; default-loop verification
   recovers timeouts only when they pass alone, while assertions still block; look at the code, the log and the card
   before asking; run a command you add, once, and quote it; no assertion that could not fail; and save each finished part
-  to disk before a slow step. Briefy makes the commit when the worker reports. The tester's and a dispute's briefs carry them too.
+  to disk before a slow step. Briefy makes the commit when the worker reports.
 - **Owner words have a finite budget.** The words you gave planned work, its settled decisions included, travel
   whole in a worker's brief; where they do not fit its budget, the brief is refused and that turn does not start. What
   you said to one task (card answers, `/tell` and `/resume` words) is repeated in later briefs as its newest six lines,

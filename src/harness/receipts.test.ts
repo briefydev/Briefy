@@ -759,7 +759,8 @@ describe('durable task completion evidence', () => {
   it.each(['unchanged', 'rules', 'tell'] as const)('preserves a trusted projection only on its exact current request (%s)', async (change) => {
     const h = await completionWork();
     try {
-      const p = taskCompletion.projectedProgress(h.store, completionProgress(h, 'investigate'), (brief) => `${brief}\ntrusted tester context`);
+      const began = completionProgress(h, 'investigate');
+      const p = { ...began, line: `${h.at.row.brief}\ntrusted context`, prepared: taskCompletion.inputBasis(h.store, h.id), preparedLease: began.lease };
       if (change === 'rules') valueOf(h.store.updateTask(h.id, { rulesHash: 'new rules' }));
       if (change === 'tell') expect(h.bus.emit({ type: 'task.told', taskId: h.id, text: 'Preserve the API.' })).not.toBeNull();
       const next = taskCompletion.preparedProgress(h.store, p);
@@ -819,7 +820,7 @@ describe('durable task completion evidence', () => {
     try {
       const original = answerLease(async function* () { yield await Promise.resolve({ type: 'output', output: h.report }); });
       const lease = { ...original, worker: { ...original.worker, kept: () => ({ home: '/stand-in', cwd: '/stand-in', session: 'saved' }) } };
-      const p = taskCompletion.projectedProgress(h.store, legProgress(h.id, lease), (brief) => brief);
+      const p = taskCompletion.preparedProgress(h.store, legProgress(h.id, lease));
       const basis = taskCompletion.inputBasis(h.store, h.id);
       const sent = kind === 'unknown' ? p : taskCompletion.progressAfterTurn(p, { ...reportLeg(h.report), requestDelivered: true, request: basis.request, requestBrief: basis.brief });
       const on = kind === 'replaced' ? { ...sent, lease: { ...lease, worker: { ...lease.worker, id: 'replacement' } } } : sent;

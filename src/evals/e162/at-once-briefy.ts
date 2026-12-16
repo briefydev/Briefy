@@ -2,7 +2,6 @@
 import { bootShared, attachRepo, type Booted, type BootOptions } from '../../harness/boot.js';
 import { ownCheckLane, useCheckLane, weighChecksInto } from '../../harness/check-lane.js';
 import { machineLoad, machineMemory } from '../../harness/pressure.js';
-import { DEFAULT_TESTS } from '../../harness/tests-mode.js';
 import { taskRows } from '../../memory/store.js';
 import type { Stamped } from '../../core/events.js';
 import { err, tryCatch, type Result } from '../../core/result.js';
@@ -99,7 +98,7 @@ const unresolved = (ended: readonly PromiseSettledResult<unknown>[]): string[] =
 
 export const briefyTogether = async (jobs: readonly Job[], o: Options): Promise<BatchRun> => {
   const first = jobs[0]; if (first === undefined) throw new Error('at-once needs at least one task');
-  const options: BootOptions = { cwd: first.repo, db: benchStore(), workers: 'cold', preferred: null, tests: DEFAULT_TESTS, ...benchLogin(), load: machineLoad, memory: machineMemory, ...o.boot };
+  const options: BootOptions = { cwd: first.repo, db: benchStore(), workers: 'cold', preferred: null, ...benchLogin(), load: machineLoad, memory: machineMemory, ...o.boot };
   const started = await bootShared(options); if (!started.ok) throw new Error(started.error);
   const shared = started.value, events: Stamped[] = [], controller = new AbortController();
   // Its checks wait in the machine's one line and book their memory, as `daemon.ts` (the product's) puts its own. With

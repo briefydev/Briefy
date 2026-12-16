@@ -65,7 +65,6 @@ const SPEC: Spec = {
   assumptions: ['which store? — assumed: localStorage'],
   answers: [],
   dropped: [],
-  testsFirst: true,
 };
 
 const BRIEF = withSpec('add a todo app\nConstraint: do not touch the fixtures\nDone when: the change is committed on the task branch', SPEC);

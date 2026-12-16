@@ -21,7 +21,6 @@ import { KEYS } from '../providers/keys.js';
 import { settingsHandlers } from './settings-handlers.js';
 import { fastSetter } from './effort-dial.js';
 import { EFFORT_SAID, effortLine, fastWordOf } from './effort.js';
-import { TESTS_SAID, testsLine } from './tests-mode.js';
 import { offlineFront, turnText } from './fixture.js';
 import type { Config } from '../core/config.js';
 
@@ -32,7 +31,7 @@ const viewOn = async (fields: Record<string, unknown>, doors: readonly string[] 
   const dir = await tempDir();
   const config = join(dir, 'config.json');
   await writeFile(config, JSON.stringify(fields));
-  return { cwd: dir, config, store: { hasDoor: (name) => doors.includes(name), loginOrigins: () => ['https://shop.example'], byKind: () => ok([]) }, tasks: { effort: () => 'low', reviewMode: () => 'off', testsMode: () => 'off', suggestMode: () => 'on' }, fleet: () => FLEET };
+  return { cwd: dir, config, store: { hasDoor: (name) => doors.includes(name), loginOrigins: () => ['https://shop.example'], byKind: () => ok([]) }, tasks: { effort: () => 'low', reviewMode: () => 'off', suggestMode: () => 'on' }, fleet: () => FLEET };
 };
 
 describe('settings.get — every setting the client does not hold, for its folder', () => {
@@ -108,7 +107,7 @@ describe('/settings as text, for a client with no dialogs', () => {
     const said = settingsText(await readSettings(await viewOn({})), { folder: '/work/shop', mode: 'auto-edits', theme: 'clay' });
     const lines = said.split('\n');
     expect(lines[0]).toBe('settings for shop');
-    expect(lines[1]).toBe('work · mode auto-edits · effort low · review finished work off · write tests first off · next-line guess on · review PRs here off · fast mode ask');
+    expect(lines[1]).toBe('work · mode auto-edits · effort low · review finished work off · next-line guess on · review PRs here off · fast mode ask');
     // Your rules that set how Briefy works (task row 93), with none of them kept: what each is by default.
     expect(lines[2]).toBe('rules · new rules stay in their project · co-author line off · merge into your checkout’s branch · work lands squashed, planned work by merge commit');
     expect(lines[3]).toBe(`models · ${PLAN_CHAT_NAME} off · /settings plan-chat on|off`);
@@ -203,15 +202,6 @@ describe('fast mode, changed after its card', () => {
     const b = await offlineFront();
     expect(turnText(await b.front.run('/effort fast no'))).toBe('fast mode off');
     expect(turnText(await b.front.run('/effort fast maybe'))).toMatch(/^usage: \/effort fast ask\|yes\|no — fast mode is ask now$/u);
-  });
-
-  it('is `/tests`: off by default, says what each word buys, keeps a word it takes and refuses one it does not (task row 60)', async () => {
-    const b = await offlineFront();
-    expect(turnText(await b.front.run('/tests'))).toBe(testsLine('off'));
-    expect(turnText(await b.front.run('/tests auto'))).toBe(`tests auto · ${TESTS_SAID.auto}`);
-    expect(b.tasks.testsMode()).toBe('auto');
-    expect(turnText(await b.front.run('/tests sometimes'))).toBe(`usage: /tests off|auto|on — ${testsLine('auto')}`);
-    expect(turnText(await b.front.run('/tests off'))).toBe(`tests off · ${TESTS_SAID.off}`);
   });
 
   it('says each effort in the words the dialog reads, and `/effort` still says every word', () => {

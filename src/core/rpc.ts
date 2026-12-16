@@ -179,7 +179,7 @@ export const roomOpened = z.object({ taskId: z.string().min(1), signIn: z.string
 /** `transcript.tail`: what a reconnecting client replays — the conversation and the task milestones, never the
  *  per-second stream. The store packs a finished answer's words along this same stream (`store-events.ts`). And every
  *  event a task's record of what it made is read off (`core/made.ts`): a save said overnight is there in the morning. */
-export const REPLAYED_EVENTS: readonly string[] = [...new Set(['turn.started', 'turn.steered', 'turn.delta', 'turn.done', 'turn.error', 'tool.called', 'tool.result', 'task.created', 'task.compiled', 'task.started', 'task.verifying', 'task.done', 'task.failed', 'task.paused', 'task.resumed', 'task.verified', 'task.tested', 'task.alert', 'task.answered', 'task.told', 'task.reviewed', 'task.review-accepted', 'task.merged', 'task.dismissed', 'task.renamed', 'worker.rotated', 'worker.ended', 'goal.planning', 'goal.planned', 'goal.approved', 'goal.resumed', 'goal.dropped', 'goal.landed', 'goal.merged', 'goal.checking', 'goal.done', 'goal.owner', 'memory.written', 'memory.dropped', 'memory.disputed', 'question.asked', 'question.answered', 'permission.request', 'permission.decision', 'repo.renewed', ...MADE_TYPES])];
+export const REPLAYED_EVENTS: readonly string[] = [...new Set(['turn.started', 'turn.steered', 'turn.delta', 'turn.done', 'turn.error', 'tool.called', 'tool.result', 'task.created', 'task.compiled', 'task.started', 'task.verifying', 'task.done', 'task.failed', 'task.paused', 'task.resumed', 'task.verified', 'task.alert', 'task.answered', 'task.told', 'task.reviewed', 'task.review-accepted', 'task.merged', 'task.dismissed', 'task.renamed', 'worker.rotated', 'worker.ended', 'goal.planning', 'goal.planned', 'goal.approved', 'goal.resumed', 'goal.dropped', 'goal.landed', 'goal.merged', 'goal.checking', 'goal.done', 'goal.owner', 'memory.written', 'memory.dropped', 'memory.disputed', 'question.asked', 'question.answered', 'permission.request', 'permission.decision', 'repo.renewed', ...MADE_TYPES])];
 /** `task.timeline`: the events a worker's pane is drawn from (`live-worker.ts seenOf`) — its calls, what they gave
  *  back, what it said, its checks — read back from the store for a pane the client was not there to fill. */
 export const TIMELINE_EVENTS: readonly string[] = ['worker.tool', 'worker.result', 'worker.text', 'task.progress'];
@@ -390,8 +390,6 @@ export const renewUndoParams = z.object({ path: z.string().min(1), previous: z.s
 export const settingsView = z.object({
   effort: z.string(),
   review: z.string(),
-  /** The `/tests` word (task row 60); a daemon that predates it says nothing, which reads as the default. */
-  tests: z.string().default('off'),
   /** The `/suggest` word (task row 96); a daemon that predates it says nothing, which reads as the default. */
   suggest: z.string().default('on'),
   /** Whether Briefy reviews every pull request opened in this folder (`/review prs on`). */

@@ -302,9 +302,8 @@ describe('the repo’s explicit CLI chat choice', () => {
   });
 
   it.each([
-    { role: 'reviewer', picked: 'codex-native:picked', fallback: 'codex-native:spare' },
+    { role: 'reviewer', picked: 'codex-native:picked', fallback: 'codex-native:strong' },
     { role: 'worker', picked: 'codex-native:picked', fallback: 'codex-native:chat' },
-    { role: 'tester', picked: 'codex-native:picked', fallback: 'codex-native:strong' },
     { role: 'front', picked: 'codex-native-thread:picked', fallback: 'codex-native-thread:picked' },
   ] as const)('shows the saved $role choice without writing, and clears only explicitly', async ({ role, picked, fallback }) => {
     const id = 'codex-native-thread:chat';
@@ -380,14 +379,14 @@ describe('the repo’s explicit CLI chat choice', () => {
     const choose = vi.spyOn(front, 'chooseRole');
     const saved = JSON.stringify(settings.config().roles);
     const shown = turnText(await front.run('/models'));
-    expect(shown.split('\n').slice(0, 4).map((line) => line.split(':')[0])).toEqual(['briefy', 'tester', 'worker', 'reviewer']);
+    expect(shown.split('\n').slice(0, 3).map((line) => line.split(':')[0])).toEqual(['briefy', 'worker', 'reviewer']);
     expect(shown.split('\n')[0]).toMatch(/ · plans each task too$/u);
     expect(shown.split('\n').filter((line) => line.startsWith('supervisor'))).toEqual([]);
     const read = rows.mock.calls.length;
     for (const suffix of ['', ' clear', ' auto', ` ${id}`, ' not-a-model', ' several words']) {
       expect(turnText(await front.run(`/role supervisor${suffix}`))).toBe('workers and code rules do this work, so there is no supervisor · your saved choice is unchanged');
     }
-    expect(turnText(await front.run('/role unknown'))).toBe('no such role: unknown · front · supervisor · tester · worker · reviewer');
+    expect(turnText(await front.run('/role unknown'))).toBe('no such role: unknown · front · supervisor · worker · reviewer');
     expect(rows).toHaveBeenCalledTimes(read);
     expect(choose).not.toHaveBeenCalled();
     expect(write).not.toHaveBeenCalled();

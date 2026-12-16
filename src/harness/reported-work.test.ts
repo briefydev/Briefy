@@ -176,7 +176,7 @@ it('saves the work a worker left without a report, so the rescue has it to judge
   expect(ran.kept).toBe(headSha(t.w.path));
   expect(gitIn(t.w.path, ['show', 'HEAD:a.txt'])).toBe('finished, never reported');
   expect(gitIn(t.w.path, ['rev-list', '--count', `${t.w.base}..HEAD`])).toBe('1');
-  const rescued = await salvaged(err(NO_REPORT), { cwd: t.w.path, base: t.w.base, tested: '' });
+  const rescued = await salvaged(err(NO_REPORT), { cwd: t.w.path, base: t.w.base });
   expect(rescued).toMatchObject({ ok: true, value: { confidence: 0, changes: [{ path: 'a.txt', kind: 'modified' }] } });
   const review = await reportedTask({ mode: 'review' });
   writeFileSync(join(review.w.path, 'a.txt'), 'a reviewer changes nothing\n');

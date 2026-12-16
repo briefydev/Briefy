@@ -164,7 +164,7 @@ const doctorRoles = async (config: Config, auth: AuthStatus, place: { readonly c
   // **A worker row that names nothing is not a missing route** (first-run walk, 2026-11-16): the task goes to the
   // installed adapter assignment sends it to, so that one's sign-in is what is checked, on the model it runs at each
   // size (`roles.ts tableRows`, the table every surface reads). Left empty it read `✗ worker: none — no route available`; filled with the bare
-  // adapter it named no model, while the tester and reviewer rows above were read against no writer at all.
+  // adapter it named no model, while the reviewer row above was read against no writer at all.
   return { chats: available.map((c) => c.id), rows: tableRows(input) };
 };
 

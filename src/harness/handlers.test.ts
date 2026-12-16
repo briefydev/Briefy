@@ -162,7 +162,6 @@ const PATHS: Readonly<Record<string, string>> = {
   'task.merge': '/merge · a drag onto done',
   'task.pr': '/pr',
   'task.report': '/report',
-  'task.tests': '/report, the tests line',
   'task.findings': '/report, the findings under it — what the review said, which no board row carries',
   'task.cost': '/report, the cost line and its split by leg — `tester $0.78 · builder $0.24`',
   'task.drop': '/drop',
@@ -388,13 +387,13 @@ describe('a pick in the picker', () => {
     }
   });
 
-  // §25.79 row 2: a family with one model puts the tester and the reviewer on the model that writes, and a pick that
+  // §25.79 row 2: a family with one model puts the reviewer on the model that writes, and a pick that
   // leaves it so says it rather than answering with the row alone.
-  it('says when it leaves the tester and the reviewer on the model that writes', async () => {
+  it('says when it leaves the reviewer on the model that writes', async () => {
     const b = await idleOn(await tempRepo(), ['m-only']);
     const said = await handlersFor(b).handlers.get('role.set')?.({ role: 'worker', id: identityOf(ONE, 'm-only') });
     await b.stop();
-    expect(said?.ok === true ? String(said.value) : '').toContain('tester and reviewer run on');
+    expect(said?.ok === true ? String(said.value) : '').toContain('reviewer runs on');
   });
 
   // There is no supervisor to choose for. The typed `/role supervisor <model>` said so; the same pick over the wire
@@ -422,7 +421,7 @@ describe('a pick in the picker', () => {
     expect(said?.ok === true ? String(said.value) : '').toBe('worker: m-two — you chose it');
     expect(rows.find((r) => r.role === 'worker')).toMatchObject({ model: identityOf(ONE, 'm-two'), by: 'chosen for this role' });
     // The rows nobody picked answer too — the reviewer on the family's other model, apart from the writer's.
-    expect(rows.filter((r) => r.role === 'tester' || r.role === 'reviewer').map((r) => r.model)).toEqual([identityOf(ONE, 'm-one'), identityOf(ONE, 'm-one')]);
+    expect(rows.find((r) => r.role === 'reviewer')?.model).toBe(identityOf(ONE, 'm-one'));
     expect(rows.some((r) => r.by === 'fell back')).toBe(false);
   });
 });
@@ -705,17 +704,14 @@ describe('^Z on a line you sent', () => {
 });
 
 describe('the tail a client replays on connect', () => {
-  // §25.79 row 1: a finished task's line names the tester's tests off `task.tested`, so a client that attaches
-  // after the task ran must be handed that event too, or the line it rebuilds forgets them.
-  it('carries the tester’s record beside the verdict it is read with', async () => {
+  it('carries a task’s verdict', async () => {
     const front = await frontOn(await tempRepo());
-    front.bus.emit({ type: 'task.tested', taskId: '4', by: identityOf(ONE, 'm-small'), files: ['sub.test.mjs'], red: true, evidence: '', independent: true });
     front.bus.emit({ type: 'task.verified', taskId: '4', passed: true, checks: [] });
     const tail = await handlersFor(front).handlers.get('transcript.tail')?.({});
     const types = tail?.ok === true && Array.isArray(tail.value) ? tail.value.map((e: unknown) => (typeof e === 'object' && e !== null && 'type' in e ? e.type : '')) : [];
     // The attach's own scan writes the card's first fact before anything else is said (`renew.ts`), and a client
-    // replays that too; the two milestones follow it in order.
-    expect(types.filter((t) => t !== 'memory.written')).toEqual(['task.tested', 'task.verified']);
+    // replays that too; the milestone follows it.
+    expect(types.filter((t) => t !== 'memory.written')).toEqual(['task.verified']);
     await front.stop();
   });
 });

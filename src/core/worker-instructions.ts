@@ -1,5 +1,3 @@
-/** Shared wording in a worker's brief and the daemon's interpretation of its report. */
-export const TESTER_OPENING = 'You are the tester. Write the acceptance tests for this task, and nothing else.';
 /** **The worker says only what Briefy cannot read for itself** (2026-11-16). This asked for every Accept and Omission line
  *  with a command and the tail of its output: 53% of a first report's text on 11 recorded agent legs, written in 19 to
  *  37 s after the last command, and read by no gate — the verifier runs the repo's checks itself. The commands were

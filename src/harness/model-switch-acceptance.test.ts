@@ -48,7 +48,7 @@ it.each(['usage', 'context'] as const)('legs-usage.ts:33,37 / watch.ts:108: lear
   };
   const switcher = createSwitcher({
     bus, store, active: new Map([['7', lease]]), told: new Map(), switches: new Map(),
-    interrupt: () => ok('interrupted'), blocked: () => null,
+    interrupt: () => ok('interrupted'),
     board: (id, patch) => { store.updateTask(id, patch); },
   });
   try {

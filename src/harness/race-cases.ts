@@ -6,7 +6,7 @@
 // other build lacked) and ten held cases that could not reach their subject (a missing export read as `undefined`,
 // `ps` refused by the jail). So each of the rival's files is read here on its own run, and a case counts against an
 // attempt only where it failed an assertion there, passed on its author's own checkout, and sits in a file red on the
-// base — the tester's rule, that a test binds the task only if it fails before the build (`tester.ts proved`).
+// base — a test binds the task only if it fails before the build.
 import { loadedRunOf, ranNoTest, testRunOf, UNLOADED } from './check-words.js';
 import { importsOf } from './cases.js';
 import { failuresOf } from './own-cases.js';

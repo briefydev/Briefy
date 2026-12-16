@@ -25,7 +25,6 @@ import { asProfile, PROFILES, type Profile } from './modes.js';
 import { phoneDialRefusal } from './phone-dial.js';
 import { asReviewMode } from './review.js';
 import { asEffort, EFFORTS, effortLine, FAST_WORDS, fastWordOf } from './effort.js';
-import { asTestsMode, TESTS_MODES, TESTS_SAID, testsLine } from './tests-mode.js';
 import { asSuggestMode, SUGGEST_MODES, SUGGEST_SAID, suggestLine } from './suggest-mode.js';
 import { marksSaid, settingsCommand } from './settings-said.js'; import { githubSaid, publishingDoor } from '../core/config.js';
 import { publishRepo } from './publish-repo.js';
@@ -78,8 +77,8 @@ const TRACE_LINES = 20, USAGE_ROWS = 8;
  *
  *  A handler with nothing to refuse still answers with a plain string: most of this table reads state and cannot
  *  fail, and making all forty-five of them wrap an `ok` would be ceremony for the few that can. */
-/** The words before the prompt: `/room race <cli> <cli> <prompt>`, and `/room spec <cli> <prompt>`. */
-const RACE_WORDS = 3, SPEC_WORDS = 2;
+/** The words before the prompt: `/room race <cli> <cli> <prompt>`. */
+const RACE_WORDS = 3;
 
 export type Answer = string | Result<string, string>;
 
@@ -113,13 +112,12 @@ const openedLine = async (o: FrontOptions, cli: string): Promise<string> => {
 };
 
 /** `/drive` (task row 64) — `/room`, its old name, still typed: the cockpit opens one itself and hands you its keys
- *  (`engine/lines.ts`); typed anywhere else, it opens one. Its words: a key, the agent keys in use, a cut, a race, a spec. */
+ *  (`engine/lines.ts`); typed anywhere else, it opens one. Its words: a key, the agent keys in use, a cut, a race. */
 const drive: Command = async (o, _front, rest) => {
   if (rest[0] === 'login') return o.tasks.roomLogin(rest[1] ?? '');
   if (rest[0] === 'keys') return roomKeys(taskRows(o.store), taskWord(rest[1]));
   if (rest[0] === 'revoke') return revokeSaid(taskRows(o.store), taskWord(rest[1]));
   if (rest[0] === 'race') return o.tasks.roomRace(rest.slice(1, RACE_WORDS), rest.slice(RACE_WORDS).join(' '));
-  if (rest[0] === 'spec') return o.tasks.roomSpec(rest[1] ?? '', rest.slice(SPEC_WORDS).join(' '));
   return openedLine(o, rest[0] ?? '');
 };
 
@@ -255,13 +253,6 @@ const COMMANDS: Readonly<Record<string, Command>> = {
     await o.tasks.setSuggestMode(wanted);
     return `suggest ${wanted} · ${SUGGEST_SAID[wanted]}`;
   },
-  '/tests': async (o, _front, rest) => {
-    if (rest.length === 0) return testsLine(o.tasks.testsMode());
-    const wanted = asTestsMode(rest[0] ?? '');
-    if (wanted === null) return `usage: /tests ${TESTS_MODES.join('|')} — ${testsLine(o.tasks.testsMode())}`;
-    await o.tasks.setTestsMode(wanted);
-    return `tests ${wanted} · ${TESTS_SAID[wanted]}`;
-  },
   '/pin': (o, _front, rest) => {
     if (rest.length === 0) {
       const pins = Object.entries(o.tasks.pins()).map(([where, id]) => `${where} → ${id}`);
@@ -367,7 +358,7 @@ export const phoneRefusal = (input: string, dial: Profile | null = null): string
 /** The commands whose answer can move a setting the settings dialog shows: after each one that worked comes
  *  `settings.changed` (R29), whichever door the line came in by — typed, the phone, or the dialog's own. A bare name
  *  only reads, and says nothing. */
-const MOVES: ReadonlySet<string> = new Set(['/effort', '/review', '/tests', '/suggest', '/theme', '/marks', '/github', '/settings', '/browser', '/learn', '/eye', '/linear', '/slack', '/context', '/login', '/model']);
+const MOVES: ReadonlySet<string> = new Set(['/effort', '/review', '/suggest', '/theme', '/marks', '/github', '/settings', '/browser', '/learn', '/eye', '/linear', '/slack', '/context', '/login', '/model']);
 const moved = async (o: FrontOptions, name: string, answer: Promise<Answer> | Answer): Promise<Answer> => {
   const said = await answer;
   if (typeof said === 'string' || said.ok) o.bus.emit({ type: 'settings.changed', what: name });

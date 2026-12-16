@@ -47,7 +47,7 @@ const leaseOf = (seen: Seen, o: { readonly live: boolean; readonly refuse?: stri
   },
 });
 
-const setup = (o: { readonly live: boolean; readonly refuse?: string; readonly testing?: boolean; readonly store?: Store }) => {
+const setup = (o: { readonly live: boolean; readonly refuse?: string; readonly store?: Store }) => {
   const seen: Seen = { tuned: [], models: [], interrupted: 0 };
   const lease = leaseOf(seen, o);
   const active = new Map<string, Lease>([['7', lease]]);
@@ -63,7 +63,6 @@ const setup = (o: { readonly live: boolean; readonly refuse?: string; readonly t
     active,
     switches,
     told,
-    blocked: () => (o.testing === true ? err('the tester is writing') : null),
     interrupt: (taskId, verb) => {
       if (!active.has(taskId)) return err(`task #${taskId} is not running`);
       seen.interrupted += 1;
@@ -143,11 +142,10 @@ describe('a running task on another model (task row 50)', () => {
     expect([t.seen.interrupted, t.switches.size]).toEqual([0, 0]);
     await t.switcher.switch('7', { adapter: 'raw-openai', model: 'gpt-5.6-luna' });
     expect([t.seen.interrupted, t.switches.get('7')?.model]).toEqual([1, 'gpt-5.6-luna']);
-    const testing = setup({ live: true, testing: true });
-    expect(await testing.switcher.switch('7', { adapter: 'codex' })).toEqual(err('the tester is writing'));
-    const recovered = await testing.switcher.retarget('7', { adapter: 'raw-openai', model: 'gpt-5.4' });
+    const live = setup({ live: true });
+    const recovered = await live.switcher.retarget('7', { adapter: 'raw-openai', model: 'gpt-5.4' });
     expect(recovered.ok).toBe(true);
-    expect([testing.seen.models, testing.seen.interrupted]).toEqual([['gpt-5.4'], 0]);
+    expect([live.seen.models, live.seen.interrupted]).toEqual([['gpt-5.4'], 0]);
     expect(await t.switcher.switch('8', { adapter: 'codex' })).toEqual(err('task #8 is not running'));
   });
 });
@@ -462,7 +460,7 @@ describe('the assigned model while calls finish', () => {
     store.updateTask('7', { state: 'running', adapter: lease.adapter, workerId: lease.worker.id, model: ORIGINAL });
     const switcher = createSwitcher({
       store, bus, active: new Map([['7', lease]]), switches: new Map(), told: new Map(),
-      blocked: () => null, interrupt: () => ok('interrupted'),
+      interrupt: () => ok('interrupted'),
       board: (id, patch) => { store.updateTask(id, patch); },
     });
     try {

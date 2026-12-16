@@ -245,8 +245,7 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   and never past branch protection; once merged, its branch is deleted on GitHub, never the repo's default or a
   protected one, and a delete that fails is a note), and `local` merges only on your machine. `/github pr|merge|local` or Settings → Work → Send to GitHub changes it,
   `/github ask` asks again before the next push, and `briefy doctor` shows it; say `never push` and it merges only on your machine.
-  `/effort low…max` trades speed for care. `/tests on` has another model write failing tests before a
-  worker builds (off by default). `/review off` skips the review.
+  `/effort low…max` trades speed for care. `/review off` skips the review.
 - **Steer while it runs.** For **Add rate limiting to the upload route** (#3), use `/tell 3 <words>`, `/pause 3`,
   `/resume 3`, `/kill 3`; `/switch 3 <model>` moves a running task to another model.
   `/tell` reaches reviewers at a checkpoint too; a resumed reviewer
@@ -442,7 +441,7 @@ Reloading the client keeps an open form's purpose, selected agent and model, cur
 | `/tell` · `/pause` · `/resume` · `/kill` | steer a running task |
 | `/drive <cli>` · `/done` | drive your own agent CLI, then have it checked |
 | `/review` · `/checks` | a task's review · what a task here must pass |
-| `/mode` · `/effort` · `/tests` | how much a worker may do · how careful · tests first or not |
+| `/mode` · `/effort` | how much a worker may do · how careful |
 | `/model` · `/models` · `/role` · `/key` | which models answer and work · your API keys |
 | `/memory` · `/why` · `/forget` | what Briefy keeps for you |
 | `/settings` · `/help` | every setting · every command |

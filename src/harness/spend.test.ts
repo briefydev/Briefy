@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Store } from '../memory/store.js';
 import { freshStore } from './fixture.js';
 import { costText, usageText } from './front-self.js';
-import { dayStart, legForMode, measuredSamples, dayAllowance, allowanceUnavailable, reserveDayTokens, settleReservation, spentOnTask, spentToday, spentTokens, taskCost, taskWatch, TESTER_LEG, usageOf } from './spend.js';
+import { dayStart, legForMode, measuredSamples, dayAllowance, allowanceUnavailable, reserveDayTokens, settleReservation, spentOnTask, spentToday, spentTokens, taskCost, taskWatch, usageOf } from './spend.js';
 import { usageLines, type UsageTotals } from './spend-usage.js';
 import { NATIVE_USAGE_BASELINE, NATIVE_USAGE_BOUNDARY, NATIVE_USAGE_UNREPORTED } from '../core/native-usage.js';
 import { BUDGET } from '../core/budgets.js';
@@ -58,13 +58,13 @@ const onClock = (start: number, body: (store: Store) => void): void => {
 };
 
 describe('what a task cost', () => {
-  it('sums every leg of the task — the drive’s #1, tester then builder', () => {
+  it('sums every leg of the task — the drive’s #1, an older leg then the builder', () => {
     const store = freshStore();
-    billed(store, { taskId: '1', workerId: 'w-3', role: TESTER_LEG, costUsd: 0.7841 });
+    billed(store, { taskId: '1', workerId: 'w-3', role: 'tester', costUsd: 0.7841 });
     billed(store, { taskId: '1', workerId: 'w-5', role: legForMode('implement'), costUsd: 0.2442 });
     const spent = spentOnTask(store, '1');
     expect(spent.costUsd).toBeCloseTo(1.0283);
-    // The split, in the order the work happened: the tester wrote the bar before the builder cleared it.
+    // The split, in the order the work happened. A ledger from before the tests-first mode went still holds its leg.
     expect(spent.shares).toEqual([
       { role: 'tester', costUsd: 0.7841 },
       { role: 'builder', costUsd: 0.2442 },

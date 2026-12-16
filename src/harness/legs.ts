@@ -106,7 +106,7 @@ export type TaskRunnerOptions = Pick<GateOptions, 'holds' | 'slowed' | 'doors'> 
   readonly spendSettled?: ((p: Progress, dispatch: SpendDispatch) => void) | undefined;
   /** How the network is asked after a leg ended offline (`offline.ts`); a test seam — absent, the vendor's API is. */
   readonly net?: Net | undefined;
-  /** Every harness turn, including tester and checkpoint asks, shares the task's model recovery policy. */
+  /** Every harness turn, including checkpoint asks, shares the task's model recovery policy. */
   readonly recover?: ReturnType<typeof createCapacity<Progress>>['run'];
   /** A turn's vendor is retrying or waiting: its model is down, for the fallback card and the next session (`capacity.ts down`). */
   readonly unreachable?: ReturnType<typeof createCapacity<Progress>>['down'];
@@ -185,9 +185,8 @@ export type Progress = {
   /** This task's signed identity (§5): what the worker names back in its report, and what the verifier checks
    *  the claim against. '' for a task that reaches the runner without one, which carries no claim to make. */
   readonly briefId: string;
-  /** **Which leg this is**, on every ledger row it writes (the drive's row 6): `builder`, `tester`, or the task's
-   *  own mode where that is the work. It rides the Progress because that is what a rotation carries — the tester's
-   *  session is a Progress of its own (`tester.ts handTo`), and the hand-back is another. */
+  /** **Which leg this is**, on every ledger row it writes (the drive's row 6): `builder`, or the task's own
+   *  mode where that is the work. It rides the Progress because that is what a rotation carries. */
   readonly role: string;
 };
 

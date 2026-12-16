@@ -20,7 +20,6 @@ const spec = (over: Partial<Spec> = {}): Spec => ({
   answers: [],
   notes: [],
   dropped: [],
-  testsFirst: true,
   ...over,
 });
 

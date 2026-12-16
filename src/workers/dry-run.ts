@@ -1,5 +1,5 @@
 // The dry run's worker (task row 54): a scripted stand-in for the model, so a first run can watch the whole loop
-// before it spends anything. Everything around it is real — the branch and worktree, the tester leg, the sandbox,
+// before it spends anything. Everything around it is real — the branch and worktree, the sandbox,
 // the repo's own check, the review, the merge — and only the writing is scripted. It calls no model and costs
 // nothing, and it goes slowly enough that a person can follow it.
 import { execFile } from 'node:child_process';
@@ -9,7 +9,6 @@ import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { toError } from '../core/result.js';
 import { sleep } from '../core/time.js';
-import { TESTER_OPENING } from '../core/worker-instructions.js';
 import { NO_CONTROLS, type Capability, type SpawnOptions, type Worker, type WorkerAdapter, type WorkerEvent } from './adapter.js';
 import { emptyReport, type Finding } from './report.js';
 
@@ -71,22 +70,11 @@ const text = (t: string): WorkerEvent => ({ type: 'text', text: t });
 const tool = (id: string, name: string, input: unknown): WorkerEvent => ({ type: 'tool', id, name, input, parent: null });
 const result = (id: string, tail: string, o: { readonly ok: boolean }): WorkerEvent => ({ type: 'result', id, ok: o.ok, tail, lines: [tail] });
 
-/** The tester's leg: the failing case first, committed before the builder starts. */
-async function* tests(o: SpawnOptions): AsyncGenerator<WorkerEvent> {
-  yield text('Writing the acceptance test first — the build has to make it pass.');
-  await sleep(BEAT_MS);
-  yield tool('t1', 'Write', { file_path: DEMO.test.path });
-  await write(o.cwd, DEMO.test.path, DEMO.test.text);
-  await commit(o.cwd, 'test: slug trims the spaces around it');
-  yield result('t1', `wrote ${DEMO.test.path}`, { ok: true });
-  yield { type: 'output', output: emptyReport({ summary: 'a failing test for trimming', changes: [{ path: DEMO.test.path, kind: 'added', note: '' }] }) };
-}
+const builtReport = (): WorkerEvent => ({ type: 'output', output: emptyReport({ summary: 'slug trims leading and trailing spaces', changes: [{ path: DEMO.test.path, kind: 'added', note: '' }, { path: DEMO.fix.path, kind: 'modified', note: '' }] }) });
 
-const builtReport = (): WorkerEvent => ({ type: 'output', output: emptyReport({ summary: 'slug trims leading and trailing spaces', changes: [{ path: DEMO.fix.path, kind: 'modified', note: '' }] }) });
-
-/** The builder: tries the write it must not make, then makes the change and commits it. */
+/** The builder: tries the write it must not make, then writes the case and the fix and commits them. */
 async function* build(o: SpawnOptions, told: (p: Probed) => void): AsyncGenerator<WorkerEvent> {
-  yield text('Files: slug.sh\nAccept: WHEN input has leading or trailing spaces, THE SYSTEM SHALL trim them and keep inner separators.\nInterface: keep slug(text) as a shell function.\n');
+  yield text('Files: slug.sh, tests/trim.sh\nAccept: WHEN input has leading or trailing spaces, THE SYSTEM SHALL trim them and keep inner separators.\nInterface: keep slug(text) as a shell function.\n');
   // A request to report again after the spec is kept must not repeat the completed edit or commit.
   if (await readFile(join(o.cwd, DEMO.fix.path), 'utf8') === DEMO.fix.text) { yield builtReport(); return; }
   yield text('Reading slug.sh, then trying to write outside this folder — the sandbox should stop it.');
@@ -96,10 +84,13 @@ async function* build(o: SpawnOptions, told: (p: Probed) => void): AsyncGenerato
   told(probed);
   yield result('b1', probed.said, { ok: !probed.refused });
   await sleep(BEAT_MS);
-  yield tool('b2', 'Edit', { file_path: DEMO.fix.path });
+  yield tool('b2', 'Write', { file_path: DEMO.test.path });
+  await write(o.cwd, DEMO.test.path, DEMO.test.text);
+  yield result('b2', `wrote ${DEMO.test.path}`, { ok: true });
+  yield tool('b3', 'Edit', { file_path: DEMO.fix.path });
   await write(o.cwd, DEMO.fix.path, DEMO.fix.text);
   await commit(o.cwd, 'slug trims leading and trailing spaces');
-  yield result('b2', `edited ${DEMO.fix.path}`, { ok: true });
+  yield result('b3', `edited ${DEMO.fix.path}`, { ok: true });
   yield builtReport();
 }
 
@@ -117,7 +108,7 @@ export const dryRunAdapter = (told: (p: Probed) => void): WorkerAdapter => ({
   spawn: (o): Worker => ({
     id: o.workerId,
     capability: DRY_RUN,
-    send: (input) => (o.mode === 'review' ? review() : input.startsWith(TESTER_OPENING) ? tests(o) : build(o, told)),
+    send: () => (o.mode === 'review' ? review() : build(o, told)),
     interrupt: () => Promise.resolve(),
     close: () => Promise.resolve(),
   }),

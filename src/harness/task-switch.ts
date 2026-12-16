@@ -36,8 +36,6 @@ type Deps<L extends Held> = {
   readonly active: Map<string, L>;
   readonly switches: Map<string, Wanted>;
   readonly told: Map<string, string[]>;
-  /** A pause or a switch is refused while the tester writes; null where it is not. */
-  readonly blocked: (taskId: string) => Result<string, string> | null;
   readonly allowsModel?: ((taskId: string, model: string | null, adapter?: AdapterId) => boolean) | undefined;
   /** Interrupts the leg, saying `verb`, or says the task is not running. */
   readonly interrupt: (taskId: string, verb: string) => Result<string, string>;
@@ -80,10 +78,8 @@ export const createSwitcher = <L extends Held>(d: Deps<L>): Switcher<L> => {
     return effortOn(taskId);
   };
 
-  /** The worker the task holds, or why a switch is not taken now: the tester writing, or nothing running. */
+  /** The worker the task holds, or that nothing runs. */
   const leaseOf = (taskId: string): Result<L, string> => {
-    const refused = d.blocked(taskId);
-    if (refused !== null) return err(refused.ok ? refused.value : refused.error);
     const lease = d.active.get(taskId);
     return lease === undefined ? err(`task #${taskId} is not running`) : ok(lease);
   };

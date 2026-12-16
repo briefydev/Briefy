@@ -17,10 +17,10 @@ import { initRepo } from './init-repo.js';
 import type { Booted, BootOptions } from './booted.js';
 import { holdingsOf, releaseHoldings } from './repo-holdings.js';
 
-/** How many stages the captions count: branch, tests, sandbox, check, review, ready, merged. */
-const STAGES = 7;
+/** How many stages the captions count: branch, sandbox, check, review, ready, merged. */
+const STAGES = 6;
 /** The stages from the review on wait for the front's news turn about them: their captions belong under its reply. */
-const READY_AT = 5;
+const READY_AT = 4;
 
 export type DryRunDeps = {
   /** Where Briefy keeps its own things: the demo repo lives under it, never beside the person's code. */
@@ -60,19 +60,15 @@ type Stage = { readonly n: number; readonly text: string; readonly fail?: true }
 /** The demo repo's one declared check, as `.briefy.json` names it and runs it. */
 const DECLARED = 'test (sh test.sh)';
 const started = (e: Stamped): Stage | null => (e.type === 'task.started' ? { n: 1, text: `#${e.taskId} got its own branch and worktree — nothing of yours is touched` } : null);
-/** The dry run boots with tests first on to show it (`bootFor`); a real task runs without it unless `/tests` says so
- *  (`tests-mode.ts DEFAULT_TESTS`). The caption said only `(/tests on)`, which read as what every task gets. */
-const TESTS_FIRST = 'tests first — off by default, `/tests on` turns it on: a second model writes the failing test before anyone builds';
-const tested = (e: Stamped): Stage | null => (e.type === 'task.alert' && e.detail.startsWith('tester:') && e.detail.includes('before the build') ? { n: 2, text: TESTS_FIRST } : null);
 const checked = (e: Stamped): Stage | null => {
   if (e.type !== 'task.verified') return null;
-  return e.passed ? { n: 4, text: `your repo's own check decides "done": ${DECLARED} passed` } : { n: 4, text: 'the check failed — so the task is sent back, never called done', fail: true };
+  return e.passed ? { n: 3, text: `your repo's own check decides "done": ${DECLARED} passed` } : { n: 3, text: 'the check failed — so the task is sent back, never called done', fail: true };
 };
-const reviewed = (e: Stamped): Stage | null => (e.type === 'task.reviewed' ? { n: 5, text: `a second opinion: ${reviewSaid(e.findings)}` } : null);
-const merged = (e: Stamped): Stage | null => (e.type === 'task.merged' ? { n: 7, text: 'merged — that is the loop. Esc goes back to your project' } : null);
+const reviewed = (e: Stamped): Stage | null => (e.type === 'task.reviewed' ? { n: 4, text: `a second opinion: ${reviewSaid(e.findings)}` } : null);
+const merged = (e: Stamped): Stage | null => (e.type === 'task.merged' ? { n: 6, text: 'merged — that is the loop. Esc goes back to your project' } : null);
 
 /** What an event of the dry run's own task says — `null` for an event that is not a stage, or not about it. */
-const stageOf = (e: Stamped, taskId: string): Stage | null => ('taskId' in e && e.taskId === taskId ? (started(e) ?? tested(e) ?? checked(e) ?? reviewed(e) ?? merged(e)) : null);
+const stageOf = (e: Stamped, taskId: string): Stage | null => ('taskId' in e && e.taskId === taskId ? (started(e) ?? checked(e) ?? reviewed(e) ?? merged(e)) : null);
 
 const reviewSaid = (findings: readonly { readonly path: string; readonly line: number; readonly severity: string; readonly claim: string }[]): string => {
   const first = findings[0];
@@ -82,8 +78,8 @@ const reviewSaid = (findings: readonly { readonly path: string; readonly line: n
 /** The sandbox's own last words — `Operation not permitted` — without the shell's prefix and the path it already named. */
 const lastWords = (said: string): string => said.split(': ').at(-1) ?? said;
 
-const READY: Stage = { n: 6, text: 'ready to take — press d to read the diff, then m to merge it' };
-const NO_REVIEW: Stage = { n: 5, text: 'a second opinion: review is off on this machine — `/review on` has another model read every change' };
+const READY: Stage = { n: 5, text: 'ready to take — press d to read the diff, then m to merge it' };
+const NO_REVIEW: Stage = { n: 4, text: 'a second opinion: review is off on this machine — `/review on` has another model read every change' };
 
 /** Captions in the order they belong. From the review on, a stage is news the front reports in a turn of its own —
  *  the review before the report that carries the [d] and [m] chips, the merge after `/merge`'s answer — so its
@@ -106,7 +102,7 @@ const inOrder = (say: (s: Stage) => void) => {
 };
 
 const sandboxSaid = (p: Probed): Stage =>
-  p.refused ? { n: 3, text: `the worker tried to write ${PROBE.replace(/^.*\/(?=briefy-dry-run)/u, '~/')}, outside its folder — the sandbox refused: ${lastWords(p.said)}` } : { n: 3, text: `the sandbox is off here: ${p.said} — \`briefy doctor\` says why`, fail: true };
+  p.refused ? { n: 2, text: `the worker tried to write ${PROBE.replace(/^.*\/(?=briefy-dry-run)/u, '~/')}, outside its folder — the sandbox refused: ${lastWords(p.said)}` } : { n: 2, text: `the sandbox is off here: ${p.said} — \`briefy doctor\` says why`, fail: true };
 
 /** The demo repo, made fresh: its files, then one first commit. */
 const makeRepo = async (folder: string): Promise<Result<string, string>> => {
@@ -173,13 +169,13 @@ export const createDryRun = (d: DryRunDeps): DryRun => {
     await putAway(was);
   };
 
-  /** The live run's folder gets the scripted worker, on a dial that waits for the `m` its sixth caption asks for: on the
+  /** The live run's folder gets the scripted worker, on a dial that waits for the `m` its fifth caption asks for: on the
    *  default, full-auto, the task merged itself a second after the review and emptied the diff `d` had opened (E163, 2026-12-09).
    *  **Any other folder of the runs' boots signed out, with no worker** (walk 6, 2026-11-29): an ended run's repo that came back up booted on the real login and looked up models and quota for six minutes. Nothing booted there can spend. */
   const bootFor = (cwd: string): Partial<BootOptions> => {
     if (folder !== '' && sameKey(cwd, folder)) return { adapters: [dryRunAdapter((p) => {
       told(p);
-    })], auth: NOTHING_SIGNED_IN, preferred: null, tests: 'on', dial: 'auto-edits' };
+    })], auth: NOTHING_SIGNED_IN, preferred: null, dial: 'auto-edits' };
     return owns(cwd) ? { adapters: [], auth: NOTHING_SIGNED_IN, preferred: null } : {};
   };
 
@@ -198,9 +194,7 @@ export const createDryRun = (d: DryRunDeps): DryRun => {
       const booted = await d.attach(folder);
       if (!booted.ok) return err(`the dry run could not open its repo: ${booted.error}`);
       const b = booted.value;
-      // **The task carries the done-when the tour says it has** (decision 26, 2026-11-16): Briefy's usual lines go in only
-      // where a request asks for them, so the bare line left the tester no line to test (`tester.ts linesForTester`) and
-      // the tour never reached its tests-first stage. One intent, filed and announced the same.
+      // Briefy's usual done-when lines go in only where a request asks for them: the tour's task says its own.
       const doneWhen = [`${DEMO.test.path} passes`, `${DECLARED} passes`];
       const brief = briefLine({ task: DEMO.line, constraints: [], doneWhen, mode: 'implement' });
       const filed = fileTask(b.store, { repoRoot: b.repo, base: base.value, brief, rulesHash: '', cardHash: '' }, 'implement');

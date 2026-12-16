@@ -63,13 +63,10 @@ describe('what the picker’s tick means', () => {
     expect(opts(worker)[1]).toMatch(/✔\s+chosen$/u);
   });
 
-  it('draws one tab per role, and lights the one the dialog is for — the tester’s included (P10)', () => {
-    // The tabs were a hand-written list of four while the table grew a fifth, so every tab after the tester lit
-    // its neighbour: the worker's dialog said `reviewer` in the strip and `worker` in the title.
+  it('draws one tab per role, and lights the one the dialog is for', () => {
     const dialog = picker(tab('worker'));
-    expect(dialog.sections).toEqual(['briefy', 'tester', 'worker', 'reviewer']);
+    expect(dialog.sections).toEqual(['briefy', 'worker', 'reviewer']);
     expect(dialog.sections[dialog.section ?? -1]).toBe('worker');
-    expect(picker(tab('tester')).title).toBe('model for tester');
   });
 
   it('a role that fell back says so rather than reading as a choice', () => {
@@ -205,20 +202,7 @@ describe('public installed-CLI status', () => {
   });
 });
 
-describe('the tester\'s tab follows `/tests` (task row 61)', () => {
-  // Under `/tests off` no tester runs, so a model picked for it would answer nothing: its tab goes, and the tabs
-  // after it close up — the title, the lit tab and the keys all read the same shorter list.
-  const off = SETTINGS_DEMO.view;
-  const on = off === null ? null : { ...off, tests: 'auto' };
-
-  it('is drawn while a tester runs, and gone under off', () => {
-    expect(picker(0, list(), on).sections).toEqual(['briefy', 'tester', 'worker', 'reviewer']);
-    const dialog = picker(1, list(), off);
-    expect(dialog.sections).toEqual(['briefy', 'worker', 'reviewer']);
-    expect(dialog.title).toBe('model for worker');
-    expect(dialog.sections[dialog.section ?? -1]).toBe('worker');
-  });
-
+describe('the keys of the tabs', () => {
   it('tab walks the tabs shown, and a digit picks for the one lit', () => {
     const at = (pickFor: number, key: Partial<KeyFlags>, input = ''): readonly Command[] => pickerKey(keyContext({ input, key: { ...NO_KEYS, ...key }, fronts: list(), settings: SETTINGS_DEMO, ui: { ...keyContext().ui, picking: true, pickFor, pick: -1 } }));
     expect(at(0, { tab: true })).toEqual([{ type: 'patch', patch: { pickFor: 1, pick: -1 } }]);
