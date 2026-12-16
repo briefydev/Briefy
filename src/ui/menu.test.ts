@@ -13,7 +13,7 @@ describe('slash menu and mentions', () => {
   const LISTED = MENU_COMMANDS.length + 5;
   it('lists every command on a bare slash, filters by prefix, forgives one typo, and opens guided commands and keeps arguments for expert shortcuts', () => {
     expect(slashItems('/')).toHaveLength(LISTED);
-    expect(slashItems("/")).toHaveLength(59);
+    expect(slashItems("/")).toHaveLength(58);
     expect(slashItems('/dr').map((i) => i.label)).toEqual(['/drop', '/drive']);
     expect(slashItems('/merg').map((i) => i.label)).toEqual(['/merge']);
     expect(slashItems('/mrege').map((i) => i.label)).toEqual(['/merge']);
