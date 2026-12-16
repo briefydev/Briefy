@@ -1,7 +1,7 @@
 // A checkout's private temporary files, across worker rotations and parked sessions. The parent is Briefy's,
 // never the checkout's: even a reviewer may write here without opening the files it is reviewing.
 import { createHash, randomUUID } from 'node:crypto';
-import { chmodSync, renameSync, rmSync } from 'node:fs';
+import { chmodSync, renameSync } from 'node:fs';
 import { chmod, mkdir, rm } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -120,7 +120,6 @@ export const createScratches = (rootPath?: string): Scratches => {
     held.delete(checkout);
     const aside = `${dir}.${randomUUID()}`;
     if (attempt(() => { renameSync(dir, aside); }).ok) void rm(aside, { recursive: true, force: true }).catch(() => undefined);
-    else rmSync(dir, { recursive: true, force: true });
   };
   return {
     for: (checkout) => {
@@ -136,6 +135,6 @@ export const createScratches = (rootPath?: string): Scratches => {
       return at;
     },
     drop,
-    close: () => { for (const dir of held.values()) rmSync(dir, { recursive: true, force: true }); held.clear(); },
+    close: () => { for (const checkout of held.keys()) drop(checkout); },
   };
 };
