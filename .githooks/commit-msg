@@ -6,6 +6,8 @@
 # A `#` line is git's own comment only in a message written in its editor; a commit made with `-m` or `--no-verify`
 # keeps it, so a message as committed (`trace`, pre-push's) is read whole.
 if [ "${2:-}" = trace ]; then msg=$(cat "$1"); else msg=$(grep -v '^#' "$1"); fi
+# One co-author line is allowed whole, as the owner chose (2026-12-16); any other mention below is still refused.
+msg=$(printf '%s\n' "$msg" | grep -vxF 'Co-Authored-By: Claude <noreply@anthropic.com>')
 if printf '%s\n' "$msg" | grep -qiE 'claude|anthropic|generated with|🤖'; then
   printf 'blocked (R18): commit message mentions the vendor tool\n' >&2
   exit 1
