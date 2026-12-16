@@ -4,8 +4,7 @@
 // the native host to hand over: each is read once, moved in, and taken out of both files once the store gives it back,
 // so a phone or a browser paired before keeps working with nothing to do. Nothing here says a token: an error names
 // the door alone.
-import { existsSync } from 'node:fs';
-import { readFile, rm } from 'node:fs/promises';
+import { access, readFile, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { readConfig, writeConfig, type Config } from './config.js';
 import { attempt, err, ok, tryCatch, type Result } from './result.js';
@@ -87,7 +86,8 @@ export const sealOldTokens = async (path: string, doors: Doors): Promise<Result<
  *  or the key file beside it holds any. What could not be moved is said, and stays for the next start. */
 export const sealedConfig = async (path: string, doors: Doors): Promise<Config> => {
   const read = await readConfig(path);
-  if (inClear(read, '').every(([, token]) => token === undefined) && !existsSync(join(dirname(path), OLD_KEY_FILE))) return read;
+  const keyFile = await access(join(dirname(path), OLD_KEY_FILE)).then(() => true, () => false);
+  if (!keyFile && inClear(read, '').every(([, token]) => token === undefined)) return read;
   const moved = await sealOldTokens(path, doors);
   if (!moved.ok) process.stderr.write(`tokens left in ${path} for the next start: ${moved.error}\n`);
   return readConfig(path);

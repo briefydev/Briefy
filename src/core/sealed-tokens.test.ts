@@ -5,7 +5,7 @@ import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { openStore } from '../memory/store.js';
+import { seedStore } from '../memory/fixture.js';
 import { err, ok } from './result.js';
 import { BROWSER_DOOR, relayTokens, sealedConfig, sealOldTokens, type Doors } from './sealed-tokens.js';
 
@@ -21,11 +21,8 @@ const olderHome = async (browserToken: string, keyFile: string | null): Promise<
   return { path, keyFile: join(dir, 'browser-key.json') };
 };
 
-const sealed = (): Doors => {
-  const store = openStore(':memory:');
-  if (!store.ok) throw store.error;
-  return store.value;
-};
+/** A store of the test's own, sealing as the daemon's does. */
+const sealed = (): Doors => seedStore([]);
 
 describe('a pairing an older build kept in clear', () => {
   it.each([['the config', 'old-browser', 'old-browser'], ['the key file, the config holding none', '', 'old-browser']])('is moved into the store from %s, and taken out of both files', async (_from, inConfig, inFile) => {
