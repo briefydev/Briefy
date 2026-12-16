@@ -1,11 +1,13 @@
 // What is new for the agents you run (`cli-news.ts`; the owner, 2026-12-13): each update and each new model said once.
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ok } from '../core/result.js';
 import * as bins from './cli-bins.js';
-import { cliNews, packageIn, type CliRelease } from './cli-news.js';
+import { cliNews, packageIn, ranApart, type CliRelease } from './cli-news.js';
+import { onHost } from '../workers/jail-fixture.js';
+import { OWNER, ownChildren } from '../workers/owned.js';
 
 const ROWS: readonly CliRelease[] = [
   { name: 'Alpha', file: () => '/cli/alpha', update: 'alpha update', pkg: 'alpha' },
@@ -64,6 +66,17 @@ describe('what is new for the agents you run', () => {
     const w = world(), news = w.open();
     expect(await news.updateAll()).toBe('Alpha updated: 1.0.0 → 2.0.0');
     expect([w.updated, news.words(), await news.updateAll()]).toEqual([['Alpha'], null, 'every agent installed here is on its latest release']);
+  });
+
+  // 2026-12-16: a restart half way through `npm i -g` stopped it with the old CLI moved aside and no new one in its place.
+  onHost('runs an update no restart of the daemon stops: unmarked, in a group of its own, and says why one failed', async () => {
+    const log = join(mkdtempSync(join(tmpdir(), 'briefy-update-')), 'update.log'), env = { PATH: process.env['PATH'] };
+    ownChildren(env);
+    expect(env).toHaveProperty(OWNER);
+    expect(await ranApart(`echo "[$${OWNER}] $$ $(ps -o pgid= -p $$ | tr -d ' ')"`, env, log)).toEqual(ok(undefined));
+    const [mark, pid, group] = readFileSync(log, 'utf8').trim().split(' ');
+    expect([mark, group]).toEqual(['[]', pid]);
+    expect(await ranApart('echo one; echo no room left >&2; exit 3', env, log)).toMatchObject({ ok: false, error: 'no room left' });
   });
 
   it('reads the package an npm command installs', () => {
