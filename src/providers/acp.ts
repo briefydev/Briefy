@@ -196,7 +196,7 @@ const ownerFile = (directory: string): string => join(directory, 'owner');
 /** The message as it was sent, or as the chat keeps it: a typed line went with Briefy's state in front of it and is kept
  *  bare (`turn.ts asKept`). Read as another message, it ended the session, and every line started a new process. */
 const sameAs = (sent: ChatMessage, kept: ChatMessage | undefined): boolean => {
-  if (kept === undefined || sent.role !== kept.role) return false;
+  if (kept?.role !== sent.role) return false;
   if (sent.role === 'tool' || kept.role === 'tool') return JSON.stringify(sent) === JSON.stringify(kept);
   return sent.content === kept.content || (sent.role === 'user' && kept.content !== '' && sent.content.endsWith(`\n\n${kept.content}`));
 };
