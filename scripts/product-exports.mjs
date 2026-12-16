@@ -44,6 +44,7 @@ const TEST_ONLY = {
   'src/engine/loop-fixture.ts': 'the same, one layer down: a loop a test can step by hand',
   'src/engine/room-drive-fixture.ts': 'an agent\'s room opened in that loop, so the card tray\'s and the terminal size\'s tests open the same one; the product opens rooms from the daemon\'s events',
   'src/evals/kit.ts': 'what every eval needs to stand one up; the runners and the tests are all of its callers',
+  'src/evals/scripted.ts': 'the scripted daemon that kit hands on: boots, reports and checkpoints with no model; the runners and the tests are all of its callers',
   'src/evals/app-fixture.ts': 'serves the fixture web pages the browser tests drive; the product opens the person\'s own pages',
   'src/evals/list-app.ts': 'the fixture page those tests open; the product never serves one',
   'src/evals/browser-fixture.ts': 'launches Chrome with the built extension for page-world and hand-acts tests; the product uses the person\'s browser or its own',
@@ -145,7 +146,8 @@ const KNOWN = [
   'src/harness/modes.ts#policy',
   // Each of these had an eval as its one caller beside tests, until the evals were cut to seventeen (2026-12-16). Live
   // tests still drive the product through them: the terminal interpreter, the voice's filler and path words, the trace
-  // reader, the plan document read back, the relay's answer and its shape, and the endpoints a test puts in place.
+  // reader, the plan document read back, the relay's answer and its shape, the endpoints a test puts in place, a dial's
+  // bare verdict and the live tail painted.
   'src/core/vt.ts#interpret',
   'src/core/voice.ts#fillerIn',
   'src/core/voice.ts#PATH',
@@ -154,6 +156,8 @@ const KNOWN = [
   'src/harness/relay-dial.ts#answerOf',
   'src/core/relay.ts#relayAnswerSchema',
   'src/providers/auth.ts#setEndpoints',
+  'src/harness/modes.ts#policyUnder',
+  'src/ui/conversation.ts#tailLines',
 ];
 const knip = () => {
   const bin = join(root, 'node_modules', '.bin', 'knip');
