@@ -12,6 +12,7 @@ import { roleRows, roleRunsSaid, type RoleInput, type RoleRow } from './roles.js
 import { ADAPTER_IDS, familyOfAdapter, identityOf, rowOfWorker, workerOfFront } from '../workers/adapter.js';
 import { candidates } from '../providers/index.js';
 import { NOTHING_SIGNED_IN } from '../providers/auth.js';
+import { doorsMap } from '../providers/openai-fixture.js';
 
 const kept = (): { readonly config: () => Config; readonly save: (patch: ConfigPatch) => Promise<void> } => {
   let held: Config = DEFAULT_CONFIG;
@@ -102,7 +103,7 @@ it.each(['keep', 'move'] as const)('publishes %s consent only after a durable wr
   const disk = Promise.withResolvers<Awaited<ReturnType<typeof configFile.writeConfig>>>();
   const write = vi.spyOn(configFile, 'writeConfig').mockReturnValueOnce(disk.promise).mockResolvedValue({ ok: true, value: undefined });
   try {
-    const shared = await choices({ cwd: '/stand-in', db: ':memory:' });
+    const shared = await choices({ cwd: '/stand-in', db: ':memory:' }, doorsMap());
     const choice = chatChoice(shared);
     const changed = vi.fn(() => choice.answer());
     shared.changed(changed);

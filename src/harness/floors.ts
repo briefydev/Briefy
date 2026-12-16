@@ -206,7 +206,7 @@ export const secretIn = (text: string): string | null => secretsIn(text)[0] ?? n
  *  a permit matched that way let `api.stripe.com is fine` cover `api.stripe.com.attacker.io`, a host anyone can
  *  register, and `.env` cover `.env.production` (R20 review, round 2). This is the network allowlist as well
  *  (item 3): there is no second list of hosts, and a built-in one would be a policy the owner never wrote. */
-const permits = (lifts: readonly Lift[], what: string): boolean =>
+export const permits = (lifts: readonly Lift[], what: string): boolean =>
   lifts.some((l) => l.kind === 'permit' && l.names.some((n) => new RegExp(String.raw`^(?:\S*[./])?(?:${toRegex(n).source})$`, 'iu').test(what)));
 
 /** **The secret floor.** Only ever on the way *out*: reading `.env` inside the jail is the jail's question and
@@ -314,7 +314,7 @@ const blanked = (line: string, pick: (words: readonly Piece[]) => readonly Piece
 };
 /** **A search's pattern blanked, its paths kept** (#2188): `grep -E "…(.*\.key)…" src/ui` reads no key file. */
 const withoutPatterns = (line: string): string => blanked(line, patternsIn);
-const opened = (line: string): string => (HANDS_ON.test(line) ? line : blanked(line, namesIn, '>'));
+export const opened = (line: string): string => (HANDS_ON.test(line) ? line : blanked(line, namesIn, '>'));
 /** **The line a kept rule is read against**: without the words of what only lists, or, for a rule about an act, only shows
  *  (2026-12-16: "never push" refused `grep "git push"`). What it writes to is kept. */
 const LISTERS: ReadonlySet<string> = new Set(LISTS), SHOWERS: ReadonlySet<string> = new Set([...LISTS, ...SEARCHERS, 'cat', 'head', 'tail', 'wc', 'git log', 'git show', 'git diff']);

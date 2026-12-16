@@ -13,7 +13,7 @@ import { riskOf } from '../core/secrets.js';
 import { rulesSay } from '../harness/judge.js';
 import type { OwnCall } from '../providers/types.js';
 import { agentShared } from '../workers/agent-homes.js';
-import { keptFromWorkers } from '../workers/jail.js';
+import { keptFromWorkers, secretPlace } from '../workers/jail.js';
 import { onDiskSoFar } from '../workers/jail-paths.js';
 import { defineTool, inWords, type Tool, type ToolContext } from './types.js';
 import type { UndoableEdit } from '../harness/dispatch.js';
@@ -47,7 +47,7 @@ const editOutside = defineTool({ name: 'edit', description: 'a change outside th
 /** A read, silent as `read_file` is. */
 const read = defineTool({ name: 'read_file', description: 'a read', schema: onPath, permission: 'read', cost: 'io', handler: never });
 
-/** A read of a login, a key or Briefy's own home (`keptFromWorkers`, but for an agent CLI's skills, commands and the like:
+/** A read of a login or a key (`jail.ts secretPlace`, but for an agent CLI's skills, commands and the like:
  *  `agentShared`): what is read goes to the model's vendor, so it
  *  is a card on every dial. No worker may read these at all. */
 const readSecret = defineTool({ name: 'read_file', description: 'a read of a secret', schema: onPath, permission: 'outward', cost: 'io', asked: (i) => `read ${i.path}? It holds secrets.`, handler: never });
@@ -120,9 +120,9 @@ const editTool = ({ path, change }: Extract<OwnCall, { readonly kind: 'edit' }>,
   return { tool: freeEdit(cwd, path) ? edit : editAsked, input: { path: relative(cwd, resolve(cwd, path)), ...shown } };
 };
 
-/** A read that holds a secret: what no worker may read, but for an agent CLI's skills and the like, and a project's own
- *  (`.env`, a key), as a command that reads one is. */
-export const secretRead = (path: string): boolean => (keptFromWorkers(path) && !agentShared(path)) || riskOf(path) === 'secret';
+/** A read that holds a secret: a login or a key under the home, but for an agent CLI's skills and the like, and a
+ *  project's own (`.env`, a key), as a command that reads one is. Briefy's own records are no secret to read. */
+export const secretRead = (path: string): boolean => (secretPlace(path) && !agentShared(path)) || riskOf(path) === 'secret';
 
 /** **The person's "ask me before…" on a read or a change**: the card, in their rule's words, on every dial. */
 export const ruled = (native: { readonly tool: Tool; readonly input: unknown }, call: OwnCall, ctx: ToolContext): { readonly tool: Tool; readonly input: unknown } => {

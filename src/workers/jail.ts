@@ -12,7 +12,7 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { WORKER } from '../core/budgets.js';
 import { paths, toolHome } from '../core/paths.js';
-import { ok, type Result } from '../core/result.js';
+import { err, ok, type Result } from '../core/result.js';
 import { existing, foldersAbove, notLink, onDiskSoFar, placeOnDisk, real, realBeside, reals, selfMounts, under } from './jail-paths.js';
 import { blankMounts, guardFolders, guardPinMounts, homeMounts, readyBlanks, readOnlyMounts, readOnlyParents, readOnlyRules } from './jail-guards.js';
 export { real, realBeside, detectJailBackend };
@@ -223,12 +223,30 @@ export const netFor = (network: WorkerNetwork, mode: string): Net => (network ==
  *  but for its worktrees, each its own worker's to read, and what the person dropped — by the path it really has, so a link to one is one. What
  *  the daemon reads into a page for a goal (a file uploaded, dropped, pasted: `browser/hand-run.ts`) keeps to the
  *  same line: it never reads for a caller what no worker may. */
-export const keptFromWorkers = (path: string, home: string = homedir()): boolean => {
-  // A file not made yet is placed by the folders it would be in: a home under /tmp is /private/tmp's on macOS.
+export const keptFromWorkers = (path: string, home: string = homedir()): boolean => secretPlace(path, home) || ownHome(path);
+/** `path` is one of `dirs` or under one. A file not made yet is placed by the folders it would be in: a home under /tmp
+ *  is /private/tmp's on macOS. */
+const liesIn = (path: string, dirs: readonly string[]): boolean => {
   const at = onDiskSoFar(path);
-  const within = (dir: string): boolean => at === dir || at.startsWith(`${dir}${sep}`);
-  const secret = secretsOf(home).map(onDiskSoFar).some(within);
-  return secret || (within(onDiskSoFar(paths.home)) && !within(onDiskSoFar(paths.worktrees)) && !within(onDiskSoFar(paths.goalFiles)) && !dropsIn().some((d) => within(onDiskSoFar(d))));
+  return dirs.map(onDiskSoFar).some((dir) => at === dir || at.startsWith(`${dir}${sep}`));
+};
+/** A login, a key, a token or a shell rc under the home (`secretsOf`): the half of `keptFromWorkers` that is a secret. */
+export const secretPlace = (path: string, home: string = homedir()): boolean => liesIn(path, secretsOf(home));
+/** Briefy's own home but for its worktrees, the goals' files and what the person dropped: its settings and records. */
+export const ownHome = (path: string): boolean => liesIn(path, [paths.home]) && !liesIn(path, [paths.worktrees, paths.goalFiles, ...dropsIn()]);
+
+/** **Briefy's own home, read-only to one command of the chat's** (the owner, 2026-12-16: a card for every `ls` and
+ *  `sqlite3 -readonly` of its own records, on full-auto). A line that names a place in that home runs as the person in
+ *  everything else, with the home closed to writes by the system itself: a look passes, and a change is refused whatever
+ *  the line's words are — `>>`, `sqlite3 … update`, a script. What `ownHome` leaves out stays open. Seatbelt only, where
+ *  it was run and read (macOS, a live WAL database); anywhere else there is no wall, and the caller asks first. */
+export const ownHomeWall = (): Result<Jail, string> => {
+  const backend = detectJailBackend();
+  if (!backend.ok || backend.value !== 'seatbelt') return err('this machine has nothing to keep Briefy’s own folder read-only with');
+  const open = reals(existing([paths.worktrees, paths.goalFiles, ...dropsIn()]));
+  const profile = ['(version 1)', '(allow default)', `(deny file-write* ${subpaths([real(paths.home)])})`, ...(open.length === 0 ? [] : [`(allow file-write* ${subpaths(open)})`])].join('\n');
+  const wrap = (file: string, args: readonly string[]): Jailed => ({ file: SEATBELT, args: ['-p', profile, ...MARKED, file, ...args] });
+  return ok({ ...unjailed(), wrap, wrapWorker: wrap, wrapOnTty: wrap });
 };
 
 /** Briefy's own logs, the one thing of its home a chat may be asked to read: the rest holds logins, keys and tokens. */

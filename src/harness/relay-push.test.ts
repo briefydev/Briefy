@@ -11,6 +11,7 @@ import { keepEnded } from './relay-activity.js';
 import { relayKeys, watchRelay } from './relay-keys.js';
 import { familyOf, pushRoute, spendTicket, startPushing } from './relay-push.js';
 import { onHost } from '../workers/jail-fixture.js';
+import { doorsMap } from '../providers/openai-fixture.js';
 
 describe('which buttons a pushed card may carry', () => {
   it('is the app\'s families: a permission\'s light answers, a yes or no, and every other card opens', () => {
@@ -143,10 +144,11 @@ describe('push.register from a phone', () => {
 describe('the relay watch, as a push ticket is kept', () => {
   it('keeps its dial: a ticket, or an activity that ended, is no reason to hang up', async () => {
     const path = join(await mkdtemp(join(tmpdir(), 'watch-')), 'config.json');
-    const made = await relayKeys(path, 'http://127.0.0.1:1');
+    const doors = doorsMap();
+    const made = await relayKeys(path, doors, 'http://127.0.0.1:1');
     expect(made.ok).toBe(true);
     let starts = 0;
-    const watch = watchRelay({ path, everyMs: 20, start: () => ((starts += 1), { stop: () => undefined, connects: () => 0, phone: () => false }) });
+    const watch = watchRelay({ path, log: () => undefined, doors, everyMs: 20, start: () => ((starts += 1), { stop: () => undefined, connects: () => 0, phone: () => false }) });
     await new Promise((resolve) => setTimeout(resolve, 100));
     await pushRoute(() => null, path)('push.register', {})?.({ ticket: 't' });
     await keepEnded(path, 1);

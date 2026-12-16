@@ -473,7 +473,7 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   remove it.
 - **The chat's own commands run as you, with no sandbox.** They run once, with your full reach, as a terminal agent
   runs them; only tasks' workers are in the sandbox. A card comes first, on every dial, for a command Briefy reads as
-  one that publishes, spends, reads a secret, deletes or replaces a file past the project, records you, runs as the
+  one that publishes, spends, reads a secret, deletes or replaces a file past the project, runs as the
   administrator, changes the machine's settings or reaches another machine, and for one a rule of yours says to ask
   about. At manual and plan every command that does more than look is a card; on Briefy's own news, so it is on every
   dial below full-auto. A line that may lose a project file is kept first where a copy can be made, and `^Z` puts the

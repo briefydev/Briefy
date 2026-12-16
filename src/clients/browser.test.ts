@@ -8,6 +8,8 @@ import { PassThrough } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_CONFIG, type Config } from '../core/config.js';
 import { createBus, type Stamped } from '../core/events.js';
+import { BROWSER_TOKEN } from '../core/sealed-tokens.js';
+import { doorsMap } from '../providers/openai-fixture.js';
 import { bodyOf } from '../browser/channel.js';
 import { createBrowserLink, type BrowserDeps, type BrowserLink } from './browser.js';
 import { firefoxStep, loadStep, otherStep, safariStep } from './browser-steps.js';
@@ -29,20 +31,22 @@ const CALM_BEAT_MS = 60_000;
 const TOKEN_HEX = 64;
 const NEXT = (ms = 30): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
-type Stood = { readonly link: BrowserLink; readonly cfg: () => Config; readonly seen: Stamped[]; readonly logged: string[]; readonly again: () => Promise<Stood> };
+type Stood = { readonly link: BrowserLink; readonly cfg: () => Config; readonly token: () => string; readonly seen: Stamped[]; readonly logged: string[]; readonly again: () => Promise<Stood> };
 
-/** A link on a config of its own, with the bus and the log kept: what the daemon has, without the daemon. */
+/** A link on a config and a store of its own, with the bus and the log kept: what the daemon has, without the daemon.
+ *  `again` is the daemon restarted on both. */
 const stand = async (start: Config = DEFAULT_CONFIG, front?: BrowserDeps['front'], graceMs?: number, beatMs = BEAT_MS): Promise<Stood> => {
   let cfg = start;
+  const doors = doorsMap();
   const bus = createBus();
   const seen: Stamped[] = [];
   const logged: string[] = [];
   bus.subscribe((e) => {
     seen.push(e);
   });
-  const deps: BrowserDeps = { config: () => cfg, save: (patch: Partial<Config>) => { cfg = { ...cfg, ...patch }; return Promise.resolve(); }, bus, log: (l: string) => { logged.push(l); }, heartbeatMs: beatMs, ...(front === undefined ? {} : { front }), ...(graceMs === undefined ? {} : { graceMs }) };
-  const link = await createBrowserLink(deps);
-  return { link, cfg: () => cfg, seen, logged, again: () => stand(cfg, front) };
+  const deps: BrowserDeps = { config: () => cfg, save: (patch: Partial<Config>) => { cfg = { ...cfg, ...patch }; return Promise.resolve(); }, bus, log: (l: string) => { logged.push(l); }, heartbeatMs: beatMs, doors, ...(front === undefined ? {} : { front }), ...(graceMs === undefined ? {} : { graceMs }) };
+  const up = async (): Promise<Stood> => ({ link: await createBrowserLink(deps), cfg: () => cfg, token: () => doors.doorOf(BROWSER_TOKEN) ?? '', seen, logged, again: up });
+  return up();
 };
 
 
@@ -132,7 +136,7 @@ const extension = (port: number, token: string, n: number, speaks: Speaks = () =
 /** Wait for the real peer to be seated, then answer navigation with the same tab ID in either browser. */
 const readingExtension = async (s: Stood & { readonly port: number }, browser: string): ReturnType<typeof extension> => {
   const welcomed = Promise.withResolvers<undefined>();
-  const ext = await extension(s.port, s.cfg().browser.token, 1, {
+  const ext = await extension(s.port, s.token(), 1, {
     hello: { browser, focused: true },
     answer: (said) => {
       if (said['type'] === 'welcome') welcomed.resolve(undefined);
@@ -174,10 +178,10 @@ const panelAt = async (port: number, token: string): Promise<{ readonly ws: WebS
   return { ws: door.ws, heard };
 };
 
-/** A link's deps on a home of the test's own, whose saves land in the config it reads. */
-const kept = (home: string, start: Config): { readonly deps: BrowserDeps; readonly cfg: () => Config } => {
+/** A link's deps on a home and a store of the test's own, whose saves land in the config it reads. */
+const kept = (home: string, start: Config, sealed: Readonly<Record<string, string>> = {}): { readonly deps: BrowserDeps; readonly cfg: () => Config } => {
   let cfg = start;
-  const deps: BrowserDeps = { config: () => cfg, save: (patch: Partial<Config>) => { cfg = { ...cfg, ...patch }; return Promise.resolve(); }, bus: createBus(), log: () => undefined, home };
+  const deps: BrowserDeps = { config: () => cfg, save: (patch: Partial<Config>) => { cfg = { ...cfg, ...patch }; return Promise.resolve(); }, bus: createBus(), log: () => undefined, home, doors: doorsMap(sealed) };
   return { deps, cfg: () => cfg };
 };
 
@@ -191,7 +195,8 @@ describe('createBrowserLink', () => {
     if (!key.ok) throw new Error(key.error);
     expect(key.value.port).toBeGreaterThan(0);
     expect(key.value.token).toMatch(/^[0-9a-f]{64}$/u);
-    expect(s.cfg().browser).toMatchObject({ port: key.value.port, token: key.value.token });
+    // The port kept in the config, the token sealed in the store and in no file.
+    expect([s.cfg().browser, s.token()]).toEqual([{ port: key.value.port, token: '', always: '' }, key.value.token]);
     expect(s.link.status()).toEqual({ state: 'disconnected', tabs: 0, port: key.value.port, recording: '', own: 0, door: '', doorTabs: 0, ours: 0, waiting: 0 });
     expect(changes(s.seen)).toEqual(['disconnected:0']);
     expect(s.logged).toEqual(['browser: the extension asked for the key']);
@@ -206,7 +211,7 @@ describe('createBrowserLink', () => {
   it('answers nothing over plain HTTP: the pairing POST is not a door any more, and neither is anything else', async () => {
     const s = await pairedStand();
     expect(await post(s.port, JSON.stringify({ code: '000000' }), '/pair')).toEqual({ status: 404, body: '{"error":"not a door"}' });
-    expect(await post(s.port, JSON.stringify({ token: s.cfg().browser.token }), '/browser')).toEqual({ status: 404, body: '{"error":"not a door"}' });
+    expect(await post(s.port, JSON.stringify({ token: s.token() }), '/browser')).toEqual({ status: 404, body: '{"error":"not a door"}' });
     expect(changes(s.seen)).toEqual(['disconnected:0']);
     await s.link.stop();
   });
@@ -227,7 +232,7 @@ describe('createBrowserLink', () => {
   it('`briefy browser host`: the ask read as the browser frames it, the daemon asked, the key framed back', async () => {
     const s = await pairedStand();
     const client: Client = { call: (method) => Promise.resolve(method === 'browser.key' ? s.link.key() : err(`unknown method: ${method}`)), attach: () => undefined, onEvent: () => () => undefined, close: () => undefined };
-    expect(await hostRun(framed({ type: 'key' }), () => Promise.resolve(ok(client)))).toEqual({ port: s.port, token: s.cfg().browser.token });
+    expect(await hostRun(framed({ type: 'key' }), () => Promise.resolve(ok(client)))).toEqual({ port: s.port, token: s.token() });
     // No daemon on the socket: the answer says so, and nothing is started.
     expect((await hostRun(framed({ type: 'key' }), () => Promise.resolve(err('ENOENT'))))?.['error']).toMatch(/^the daemon is not up on .* — run briefy$/u);
     // Not the one ask: refused in words; a stream that ends before a frame: the same.
@@ -239,7 +244,7 @@ describe('createBrowserLink', () => {
   it('proves the door both ways, wants the knock first, then counts the tabs and says the change on the bus', async () => {
     const s = await pairedStand();
     const { port } = s;
-    const token = s.cfg().browser.token;
+    const token = s.token();
     await expect(extension(port, 'wrong', 1)).rejects.toThrow('refused');
     // The wrong first word: told why, and closed with the protocol code.
     const rude = new WebSocket(`ws://127.0.0.1:${String(port)}/browser`);
@@ -280,7 +285,7 @@ describe('createBrowserLink', () => {
     const s = await pairedStand();
     // Two beats answered, then silence.
     let answered = 0;
-    const ext = await extension(s.port, s.cfg().browser.token, 1, (said) => {
+    const ext = await extension(s.port, s.token(), 1, (said) => {
       if (said['type'] !== 'ping' || answered >= 2) return null;
       answered += 1;
       return { type: 'pong', t: said['t'], tabs: tabs(3) };
@@ -299,7 +304,7 @@ describe('createBrowserLink', () => {
 
   it('two browsers with Briefy: the one in front is driven, the other waits open and takes over when brought forward or when the first goes (2026-09-24)', async () => {
     const s = await pairedStand();
-    const token = s.cfg().browser.token;
+    const token = s.token();
     const pong = (n: number): Answers => (said) => (said['type'] === 'ping' ? { type: 'pong', t: said['t'], tabs: tabs(n) } : null);
     const brave = await extension(s.port, token, 2, { answer: pong(2), hello: { focused: true, browser: 'Brave' } });
     await NEXT();
@@ -365,7 +370,7 @@ describe('createBrowserLink', () => {
     const s = await stand(DEFAULT_CONFIG, undefined, GRACE_MS);
     const key = await s.link.key();
     if (!key.ok) throw new Error(key.error);
-    const token = s.cfg().browser.token;
+    const token = s.token();
     const pong: Answers = (said) => (said['type'] === 'ping' ? { type: 'pong', t: said['t'], tabs: tabs(3) } : null);
     const before = await extension(key.value.port, token, 3, { answer: pong, hello: { browser: 'Brave', started: Date.now() } });
     await NEXT();
@@ -398,7 +403,7 @@ describe('createBrowserLink', () => {
     // Before any session: refused in words, not queued.
     expect(await s.link.ask({ type: 'get_text', tabId: 1 })).toEqual({ ok: false, error: 'browser: disconnected — the extension is not on its socket; is its browser open?' });
     // It answers the beats as the extension does: a stub that let them pass was dropped mid-case.
-    const ext = await extension(s.port, s.cfg().browser.token, 1, (said) => (said['type'] === 'snapshot' ? { type: 'answer', id: said['id'], answer: { of: 'snapshot', refs: [], text: '', more: 0 } } : said['type'] === 'ping' ? { type: 'pong', t: said['t'], tabs: tabs(1) } : null));
+    const ext = await extension(s.port, s.token(), 1, (said) => (said['type'] === 'snapshot' ? { type: 'answer', id: said['id'], answer: { of: 'snapshot', refs: [], text: '', more: 0 } } : said['type'] === 'ping' ? { type: 'pong', t: said['t'], tabs: tabs(1) } : null));
     await NEXT();
     expect(ext.heard[0]).toEqual({ type: 'welcome', idleMs: 500, snapshotRefs: 300, snapshotChars: 8000, waitMs: 5000, replayChars: 20_000, recordBatchMs: 300, recordSplitMs: 300_000, trustMs: 150, settleFrames: 2, settleMs: 50, optionsMs: 200 });
     const snap = await s.link.ask({ type: 'snapshot', tabId: 7, filter: 'all' });
@@ -420,7 +425,7 @@ describe('createBrowserLink', () => {
     const calls: string[] = [];
     const client: Client = { call: (method) => { calls.push(method); return Promise.resolve(method === 'status' ? ok({ candidate: 'c', prefixHash: 'h', busy: false, pending: [{ questionId: 'q1', text: 'merge?', options: ['y', 'n'] }], quota: {}, card: '', adapters: [], terminals: [], theme: 'clay', relay: false, profile: 'manual', shadow: { state: 'off' } }) : ok([])); }, attach: () => undefined, onEvent: () => () => undefined, close: () => undefined };
     const s = await pairedStand(() => Promise.resolve(ok(client)));
-    const token = s.cfg().browser.token;
+    const token = s.token();
     // The panel's own socket: proved, hello with its proof, and the cards waiting come first.
     const panel = await panelAt(s.port, token);
     await NEXT();
@@ -435,30 +440,34 @@ describe('createBrowserLink', () => {
     await s.link.stop();
     // A process with no front door says so, and closes.
     const bare = await pairedStand();
-    const knock = await panelAt(bare.port, bare.cfg().browser.token);
+    const knock = await panelAt(bare.port, bare.token());
     await NEXT();
     expect(knock.heard).toEqual([{ type: 'error', code: 'front', text: 'the daemon\'s socket did not answer — no front door in this process' }]);
     await bare.link.stop();
   });
 
-  it('keeps the key as the file the host script answers from: written when known, at boot as bound, gone where no port is', async () => {
-    // The script reads it in plain sh (T33, 2026-09-24): a browser's child cannot read a checkout in ~/Documents.
+  it('keeps the door\'s port as a file beside the host script, the token only for Safari\'s app: written when known, at boot as bound, gone where no port is', async () => {
     const home = mkdtempSync(join('/tmp', 'briefy-key-'));
     try {
       const { deps, cfg } = kept(home, DEFAULT_CONFIG);
       const link = await createBrowserLink(deps);
       expect(existsSync(join(home, KEY_FILE))).toBe(false);
       const key = await link.key();
-      expect(key.ok && JSON.parse(readFileSync(join(home, KEY_FILE), 'utf8'))).toEqual(key.ok && key.value);
+      if (!key.ok) throw new Error(key.error);
+      expect(JSON.parse(readFileSync(join(home, KEY_FILE), 'utf8'))).toEqual({ port: key.value.port });
       await link.stop();
       rmSync(join(home, KEY_FILE));
       const again = await createBrowserLink(deps);
-      expect(JSON.parse(readFileSync(join(home, KEY_FILE), 'utf8'))).toEqual({ port: cfg().browser.port, token: cfg().browser.token });
+      expect(JSON.parse(readFileSync(join(home, KEY_FILE), 'utf8'))).toEqual({ port: cfg().browser.port });
       // The script's touch says an extension asked: worth a short wait, not a card.
       expect(again.coming()).toBe(false);
       writeFileSync(join(home, ASKED_FILE), '');
       expect(again.coming()).toBe(true);
       await again.stop();
+      // Safari's app reads the token from this file (its handler has no socket to ask): only there is it written.
+      const safari = await createBrowserLink({ ...deps, safari: () => Promise.resolve(true) });
+      expect(JSON.parse(readFileSync(join(home, KEY_FILE), 'utf8'))).toEqual({ port: cfg().browser.port, token: key.value.token });
+      await safari.stop();
     } finally {
       rmSync(home, { recursive: true, force: true });
     }
@@ -466,7 +475,7 @@ describe('createBrowserLink', () => {
 
   it('a daemon restarted on the same config listens on the same port, and the same token gets back in', async () => {
     const s = await pairedStand();
-    const before = await extension(s.port, s.cfg().browser.token, 1);
+    const before = await extension(s.port, s.token(), 1);
     await NEXT();
     const version = linkVersion();
     await s.link.stop();
@@ -474,7 +483,7 @@ describe('createBrowserLink', () => {
     expect(await before.closed).toBe(1000);
     const back = await s.again();
     expect(back.link.status()).toEqual({ state: 'disconnected', tabs: 0, port: s.port, recording: '', own: 0, door: '', doorTabs: 0, ours: 0, waiting: 0 });
-    const after = await extension(s.port, back.cfg().browser.token, 4);
+    const after = await extension(s.port, back.token(), 4);
     await NEXT();
     expect(back.link.status()).toEqual({ state: 'connected', tabs: 4, port: s.port, recording: '', own: 0, door: '', doorTabs: 0, ours: 0, waiting: 0 });
     after.ws.close();
@@ -483,16 +492,18 @@ describe('createBrowserLink', () => {
 
   // Task row 103 (2026-10-09): the owner's door sat on 58326, inside macOS's ephemeral range, where a test server's
   // `listen(0)` can be given the same port and its supertest calls reach the door. A paired daemon's boot moves it.
-  it('a door kept on a port a test server can be given moves to one of Briefy\'s own at boot, and the key says so', async () => {
+  it('a door kept on a port a test server can be given moves to one of Briefy\'s own at boot, and the key file says so — without the token an older build wrote there', async () => {
     const home = mkdtempSync(join('/tmp', 'briefy-key-'));
     try {
       const token = 'f'.repeat(TOKEN_HEX);
+      // As an older build left it: the token in the config — where the store could not take it yet — and in the key file.
+      writeFileSync(join(home, KEY_FILE), JSON.stringify({ port: 58326, token }));
       const { deps, cfg } = kept(home, { ...DEFAULT_CONFIG, browser: { ...DEFAULT_CONFIG.browser, port: 58326, token } });
       const link = await createBrowserLink(deps);
       const port = cfg().browser.port;
       expect(ownPort(port)).toBe(true);
-      expect(link.status().port).toBe(port);
-      expect(JSON.parse(readFileSync(join(home, KEY_FILE), 'utf8'))).toEqual({ port, token });
+      expect(link.status()).toMatchObject({ state: 'disconnected', port });
+      expect(JSON.parse(readFileSync(join(home, KEY_FILE), 'utf8'))).toEqual({ port });
       await link.stop();
     } finally {
       rmSync(home, { recursive: true, force: true });
@@ -557,7 +568,12 @@ describe('the host registration (T33, 2026-09-24)', () => {
     expect(unregisteredAtStart('/tmp/throwaway', { persons, had: true })).toContain('the host is not registered from /tmp/throwaway');
   });
 
-  onHost('never registers from a throwaway home, and the script answers the key file in plain sh, framed, marking the ask', async () => {
+  it('the script reads no key file: the key is asked of the daemon, as no file holds the token', () => {
+    expect(hostScript('/h')).not.toContain(KEY_FILE);
+    expect(hostScript('/h')).toMatch(/^exec .*'\/h\/native-host\.mjs'$/mu);
+  });
+
+  onHost('never registers from a throwaway home, and the script asks the daemon — never a key file an older build left — framed, marking the ask', async () => {
     // An eval's daemon had pointed the person's browser at a home gone a minute later; and a browser's child that
     // reads a checkout in ~/Documents hangs on macOS's prompt — the owner's Brave, for an hour.
     const home = mkdtempSync(join('/tmp', 'briefy-host-'));
@@ -566,13 +582,12 @@ describe('the host registration (T33, 2026-09-24)', () => {
       await registerForThisMachine(home, (l) => { said.push(l); });
       expect(said.join('\n')).toContain(`the host is not registered from ${home}`);
       expect(existsSync(join(home, 'native-host'))).toBe(false);
-      const key = { port: 58326, token: 'f'.repeat(TOKEN_HEX) };
-      writeFileSync(join(home, KEY_FILE), JSON.stringify(key));
-      writeFileSync(join(home, 'native-host'), hostScript(home), { mode: 0o755 });
+      writeFileSync(join(home, KEY_FILE), JSON.stringify({ port: 58326, token: 'f'.repeat(TOKEN_HEX) }));
+      expect((await registerHost({ home, dirs: [], id: 'x' })).ok).toBe(true);
       const ran = spawnSync('/bin/sh', [join(home, 'native-host'), 'chrome-extension://x/'], { input: framed({ type: 'key' }), timeout: 5000 });
       expect(ran.status).toBe(0);
       expect(ran.stdout.readUInt32LE(0)).toBe(ran.stdout.length - 4);
-      expect(JSON.parse(ran.stdout.subarray(4).toString())).toEqual(key);
+      expect(JSON.parse(ran.stdout.subarray(4).toString())).toEqual({ error: `the daemon is not up on ${join(home, 'briefy.sock')} — run briefy` });
       expect(existsSync(join(home, ASKED_FILE))).toBe(true);
     } finally {
       rmSync(home, { recursive: true, force: true });

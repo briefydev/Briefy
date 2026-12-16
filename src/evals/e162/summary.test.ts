@@ -28,7 +28,7 @@ import { openStore } from '../../memory/store.js';
 import { nativeObservation } from '../../workers/native-usage-fixture.js';
 import { forRepo } from '../../memory/store-repo.js';
 import { holdsPlan, keepPlan } from '../../providers/chatgpt-plan.js';
-import { planRecord } from '../../providers/openai-fixture.js';
+import { doorsMap, planRecord } from '../../providers/openai-fixture.js';
 import { NOTHING_SIGNED_IN } from '../../providers/auth.js';
 import { adaptersFor } from '../../workers/index.js';
 import * as workers from '../../workers/index.js';
@@ -752,7 +752,7 @@ describe("E162's controls before hand-over", () => {
     const background = vi.spyOn(discover, 'discoverAll').mockRejectedValue(new Error('discovery must not run'));
     const masks = vi.spyOn(workers, 'loginMasksReady').mockResolvedValue();
     const boot = vi.spyOn(scripted, 'mustBoot').mockImplementation(async (options) => {
-      expect((await choices(options)).config()).toBe(config.DEFAULT_CONFIG);
+      expect((await choices(options, doorsMap())).config()).toBe(config.DEFAULT_CONFIG);
       const shared = await bootShared(options);
       if (!shared.ok) throw new Error(shared.error);
       const selected = shared.value;
@@ -804,7 +804,7 @@ describe("E162's controls before hand-over", () => {
       expect(read).not.toHaveBeenCalled();
       expect(save).not.toHaveBeenCalled();
       expect(await readFile(paths.config, 'utf8')).toBe(developerConfig);
-      expect((await choices({ cwd: process.cwd(), db: ':memory:', preferred: null })).config().nativeCodex.enabled).toBe(false);
+      expect((await choices({ cwd: process.cwd(), db: ':memory:', preferred: null }, doorsMap())).config().nativeCodex.enabled).toBe(false);
       expect(background).not.toHaveBeenCalled();
     } finally {
       for (const spy of [boot, read, save, profile, signIn, session, key, keptKey, fetch, load, background, masks]) spy.mockRestore();

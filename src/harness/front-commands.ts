@@ -9,7 +9,7 @@ import { readConfig } from '../core/config.js';
 import { asTheme, THEMES } from '../core/theme.js';
 import { paths } from '../core/paths.js';
 import { taskWord as stateWord } from '../core/words.js';
-import { notFromAPhone, RELAY_COMMANDS, phoneLine } from '../core/relay.js';
+import { notFromAPhone, RELAY_COMMANDS } from '../core/relay.js';
 import { overrideText, whyOf, whyText } from './why.js';
 import { dismissSaid } from './dismiss.js';
 import { argSlots, commandNamed, endpointOf, helpText, noSuchCommand, requiredArgs, taskSlot, usageOf, type Command as Spec } from '../core/commands.js';
@@ -203,8 +203,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   '/settings': settingsCommand,
   '/relay': async () => {
     const { relay } = await readConfig(paths.config);
-    if (relay.url === '') return 'no relay: `briefy pair` pairs your iPhone through the relay Briefy hosts; `briefy relay` runs one on this machine';
-    return `relay: ${relay.url} as ${relay.id}\n${phoneLine(relay, relay.id)}`;
+    return relay.url === '' ? 'no relay: `briefy pair` pairs your iPhone through the relay Briefy hosts; `briefy relay` runs one on this machine' : `relay: ${relay.url} as ${relay.id} · \`briefy pair\` shows your phone's link in your terminal`;
   },
   // Briefy's own ChatGPT plan (task row 106): whose, where its usage is managed, how it is signed in and out — never a token.
   '/chatgpt': (o) => chatgptLine(o.store, o.tasks.roles(), o.auth),
