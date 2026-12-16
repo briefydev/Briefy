@@ -7,7 +7,7 @@
 // its span and its spend are written the way every screen writes them. The board is one more way of *reading*
 // the crew, so it can never say a thing about a row the sidebar or the chat would say differently.
 import { columnOf } from '../../core/board.js';
-import { landedWithItsWork, landsElsewhere, nothingOfYours } from './board-waits.js';
+import { followsItsWork, landsElsewhere, nothingOfYours } from './board-waits.js';
 import { afterOf } from '../../core/words.js';
 import { executionFor } from '../verification.js';
 import { forTask, offerRow, type Chip } from '../offer.js';
@@ -288,8 +288,8 @@ const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean => a =
 const sameIndex = (kept: TaskIndex, deps: readonly unknown[], f: FrameInput): boolean =>
   fresh(kept, deps, f.live.now) && sameSet(kept.waiting, f.live.waiting) && sameSet(kept.stopping, f.live.stopping);
 const listedKind = (f: FrameInput, t: TaskNode | undefined): Kind | null => {
-  // A fix whose work has landed is over with that work (`board-waits.ts`) — unless a card on it asks you now.
-  if (t === undefined || t.dismissed && t.state !== 'merged' || !f.live.waiting.has(t.taskId) && landedWithItsWork(t, f.live.tree.tasks)) return null;
+  // An ended fix follows its work (`board-waits.ts`) — unless a card on it asks you now.
+  if (t === undefined || t.dismissed && t.state !== 'merged' || !f.live.waiting.has(t.taskId) && followsItsWork(t)) return null;
   return t.state === 'merged' ? landedToday(t, f.live.now) ? 'merge' : null : kindOf(f, t);
 };
 const rowUntil = (t: TaskNode | undefined): number => t === undefined ? Infinity : entries.get(t)?.until ?? Infinity;

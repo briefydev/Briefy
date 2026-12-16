@@ -2,7 +2,6 @@
 // row 98) and a worker's pane (`worker.thinking`, `screens/worker-thinking.ts`) — never a second thinking clock.
 import { UI } from '../core/budgets.js';
 import { plural } from '../core/words.js';
-import { ageDue } from './paint/living.js';
 import { movingCount } from './paint/moving.js';
 import { c, type Cell, type Ink } from './paint/model.js';
 
@@ -31,7 +30,9 @@ export const streamingCells = (o: { readonly thinking: Thinking | null; readonly
   return o.lines > 0 ? [c(ink, plural(o.lines, 'line'))] : [];
 };
 
-/** The words a thought wears past `UI.thoughtDeeperMs`, and past each doubling of it. */
+/** The words a worker's live line gives a wait past `UI.thoughtDeeperMs`, and past each doubling of it. The chat's
+ *  status row no longer says them (the owner, 2026-12-16: "the screen only said Deep in thought … not a made-up
+ *  sentence"): they come from the clock alone, and the row says only what the model's stream said. */
 const DEEPER = ['thinking it over', 'thinking it through', 'deep in thought'] as const;
 const DOUBLING = 2;
 
@@ -41,14 +42,3 @@ const deepAt = (since: number, now: number): number => DEEPER.findLastIndex((_, 
 /** The same words, read on a frame drawn anyway — never waking one of its own: a worker's live line, whose pane is
  *  drawn again by its own clock and events (task #496's idle stand plans no frame for ten quiet seconds). */
 export const deeperWords = (since: number, now: number): string | null => DEEPER[deepAt(since, now)] ?? null;
-
-/** **The words a wait wears as it goes on** (task row 98): `thinking it over` past `UI.thoughtDeeperMs`, deeper at each
- *  doubling — the words keep to what happened, never a made-up verb. The chat's front row and a worker's live step read
- *  the same words (the owner, 2026-10-22, R7). Null while the wait is young. */
-export const deeper = (since: number, now: number): { readonly verb: string; readonly at: number } | null => {
-  const k = deepAt(since, now);
-  // The next words come at the next doubling, while there are deeper ones (task 496).
-  if (k + 1 < DEEPER.length) ageDue(since + UI.thoughtDeeperMs * DOUBLING ** (k + 1));
-  const verb = DEEPER[k];
-  return verb === undefined ? null : { verb, at: since + UI.thoughtDeeperMs * DOUBLING ** k };
-};

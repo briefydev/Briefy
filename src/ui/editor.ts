@@ -277,6 +277,9 @@ const arrowAction = (key: KeyFlags): { readonly type: Extract<EditorAction, { ty
   return key.downArrow ? (key.meta ? { type: 'docEnd' } : { type: 'down' }) : null;
 };
 
+/** The draft's one line break is `\n`: a terminal's `\r` and `\r\n` become it. */
+const lines = (text: string): string => text.replace(/\r\n?/gu, '\n');
+
 /** What a keypress means to the line; null when the key is not the editor's (Enter, Tab, Esc, ^L…). */
 const deleteAction = (input: string, key: KeyFlags): EditorAction => {
   if (key.meta) return { type: 'killWordBack' };
@@ -300,7 +303,7 @@ export const keyToAction = (input: string, key: KeyFlags): EditorAction | null =
   const modified = modifierAction(input, key);
   if (modified !== undefined) return modified;
   // A paste arrives as one chunk; its line breaks stay, a trailing one goes.
-  return input === '' ? null : { type: 'insert', text: input.replace(/\r\n?/gu, '\n').replace(/\n$/u, '') };
+  return input === '' ? null : { type: 'insert', text: lines(input).replace(/\n$/u, '') };
 };
 
 const MOVES: Readonly<Record<string, (e: Editor, w: Wrap) => Editor>> = {
@@ -391,8 +394,10 @@ const stash = (e: Editor): Editor => {
 };
 
 /** Text typed or pasted in at the cursor. A paste long enough to be a document collapses to a chip on the line
- *  and is kept whole in `pastes`; it goes out expanded on submit. */
-const inserted = (e: Editor, text: string): Editor => {
+ *  and is kept whole in `pastes`; it goes out expanded on submit. A bracketed paste comes here without passing
+ *  `keyToAction`, so its line breaks are made `\n` here, or a `\r` paste is one glued row and reaches the model so. */
+const inserted = (e: Editor, raw: string): Editor => {
+  const text = lines(raw);
   const long = text.length > PASTE_CHARS || text.split('\n').length > PASTE_LINES;
   // **One more than the highest, not one more than how many there are.** With chips #1 and #2 on the line,
   // deleting #1 leaves one entry, and a count would hand the next paste the number #2 is already wearing —

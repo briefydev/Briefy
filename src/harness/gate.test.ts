@@ -17,6 +17,7 @@ import { NO_CONTROLS, type WorkerEvent, type SendOptions } from '../workers/adap
 import type { Leased } from '../workers/pool.js';
 import { ownerPaused } from './park.js';
 import { admission, memoryBudget } from '../core/pressure.js';
+import { QUOTA } from '../core/budgets.js';
 import { taskIn } from '../memory/store.js';
 import { boardRowOf } from './board-list.js';
 import { reservationIdentity, closedProducer } from './spend-reservation-fixture.js';
@@ -496,17 +497,19 @@ describe('what actually holds a queued row', () => {
   it.each([
     ['memory', 'memory budget in use'],
     ['count', '4 of 4 running'],
-    ['load', 'slowed: load 2.0 a core'],
+    ['plan', 'slowed: plan 50% used'],
     ['count with low memory', '4 of 4 running'],
-    ['load with low memory', 'slowed: load 2.0 a core'],
+    ['plan with low memory', 'slowed: plan 50% used'],
   ] as const)('stores and emits the %s hold', async (hold, reason) => {
     const MB = 1_048_576;
     const memory = hold.endsWith('low memory') ? 0.05 : null;
+    // Half the five hours spent with all of them to go: half of nine, four.
+    const plan = { adapter: 'plan-cli', status: 'allowed', utilization: 0.5, resetsAt: QUOTA.windowMs, window: 'five_hour', heardAt: 0 } as const;
     const fleet = createFleet({
       global: () => ({ workers: hold.startsWith('count') ? 4 : 9 }),
       machine: { totalBytes: 16_384 * MB, cores: 32 },
       budget: (ceiling) => hold === 'memory' ? 900 * MB : memoryBudget(ceiling, memory) ?? ceiling,
-      pressure: (cap) => admission(cap, { quota: [], now: 0, memory, load: { avg: hold.startsWith('load') ? 64 : 0, cores: 32 } }),
+      pressure: (cap) => admission(cap, { quota: hold.startsWith('plan') ? [plan] : [], now: 0, memory }),
     });
     fleet.weigh('worker', 200 * MB);
     const slots = createSemaphore(fleet.caps);

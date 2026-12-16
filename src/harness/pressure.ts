@@ -1,7 +1,7 @@
 // Where the three pressures on a worker start come from on a running daemon (`core/pressure.ts` is the arithmetic):
 // the plan's windows, as every session the daemon runs hears them (`worker.quota`, the same bus `harness/quota.ts`
 // backs off on), the streams a vendor closed (`task.alert` `dropped`, a login's own concurrency), and this machine's own
-// load and free memory, read on a clock. One per daemon, beside the one
+// free memory, read on a clock — its load shrinks only the cores measured workers book (`cpuBudget`). One per daemon, beside the one
 // semaphore it slows, because the plan and the machine are the daemon's and not one repo's (§13).
 //
 // **It slows starts and nothing else.** It never picks an adapter or a billing path — a held task starts on the one
@@ -131,7 +131,7 @@ export const createPressure = (o: { readonly bus: EventBus; readonly load?: () =
   return {
     admission: (cap, start) => {
       const why = held();
-      return why === '' ? admission(cap, { quota: [...heard.values()], load: load(), memory: memory(), now: now(), drops }, start) : { cap: 0, why };
+      return why === '' ? admission(cap, { quota: [...heard.values()], memory: memory(), now: now(), drops }, start) : { cap: 0, why };
     },
     login: loginCap,
     budget: (ceiling) => memoryBudget(ceiling, memory()),

@@ -6,6 +6,9 @@ import { focusReports, paste, pasted, type Holding } from './pty-input.js';
 import { stand } from './loop-fixture.js';
 import { emptyEditor, expandPastes } from '../ui/editor.js';
 import { draftOf, type NewPick } from '../ui/new-form.js';
+import { BOARD_PANE, focusPane, tabOf } from '../ui/cockpit-tree.js';
+import { boardHasKeys } from '../ui/keymap-board.js';
+import { DOCK_ID } from '../ui/screens/cockpit-dock.js';
 
 const TASK = '7';
 const E = '\u001b';
@@ -104,5 +107,19 @@ describe('a paste while a dialog is up (2026-10-01)', () => {
 
   it('still goes to the program when nothing is open over it', () => {
     expect(pastes({ focus: 'pty', attached: TASK }, 'ls').calls).toEqual(['task.keys']);
+  });
+});
+
+// The owner, 2026-12-16: Enter opened an old task on the board while a pasted text stood in the box. The paste had
+// gone into the draft and left the keys with the board, where a typed letter gives them back.
+describe('a paste while the board holds the keys', () => {
+  it('lands in the draft and brings the keys with it, so the next Enter is the draft\'s', () => {
+    const { s } = stand();
+    s.patch({ cockpit: focusPane({ ...s.state().ui.cockpit, front: true }, BOARD_PANE) });
+    expect(boardHasKeys(s.state())).toBe(true);
+    paste(s, 'follow it.\rWhere', { call: () => undefined, insertDrop: () => false });
+    expect(s.state().editor.text).toBe('follow it.\nWhere');
+    expect(boardHasKeys(s.state())).toBe(false);
+    expect(tabOf(s.state().ui.cockpit).focused).toBe(DOCK_ID);
   });
 });

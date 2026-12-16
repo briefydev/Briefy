@@ -13,29 +13,11 @@ export const landsElsewhere = (t: TaskNode): boolean => t.mode === 'investigate'
 export const reviewOut = (t: Pick<TaskNode, 'stage'>): boolean => t.stage === 'review';
 export const nothingOfYours = (t: TaskNode): boolean => taskWord(t) === 'stopped' || taskWord(t) === 'closed' || t.summary === LEFT_BEHIND || t.summary === ASKED_AGAIN;
 
-/** How far a fix is followed back to the work it is about: a fix of a fix of a review of it, and no further. */
-const HOPS = 5;
-/** The work a row is a fix or a review of, at the top of its links — or nothing, where it has none or one is not held. */
-const workOf = (t: TaskNode, tasks: Readonly<Record<string, TaskNode>>): TaskNode | undefined => {
-  let at = t;
-  for (let hop = 0; hop < HOPS && at.reviewOf !== null; hop += 1) {
-    const up = tasks[at.reviewOf];
-    if (up === undefined) return undefined;
-    at = up;
-  }
-  return at === t || at.reviewOf !== null ? undefined : at;
-};
-
-/** **A fix follows the work it fixes** (the owner, 2026-11-26: the board said "Needs you 187"). A fix has a branch and
- *  a row of its own, and nothing took the row off the board when the work it fixed merged: read off the owner's store
- *  that day, 60 fixes — 51 finished, 5 failed, 4 paused — stood under needs you whose work had landed days before,
- *  every one filed before that merge. Such a row has nothing left to merge, resume or mend: the merge that was its to
- *  wait for has been made. A fix filed **after** the merge is new work on landed code and waits like any other; so
- *  does one whose work has not landed, or whose work this client does not hold. Read off the rows' own times, never
- *  the clock. */
-export const landedWithItsWork = (t: TaskNode, tasks: Readonly<Record<string, TaskNode>>): boolean => {
-  const work = t.reviewOf === null || !ENDED.has(t.state) ? undefined : workOf(t, tasks);
-  return work?.state === 'merged' && work.mergedAt !== undefined && t.startedAt <= work.mergedAt;
-};
-/** The states a row's own clock has stopped in: only such a row can be over with its work — one running or queued is not. */
+/** **A fix follows the work it fixes** (the owner, 2026-11-26: "Needs you 187"; 2026-12-16: "An item whose cause is gone
+ *  should leave by itself"). A fix, a review or a pull request's repair (`reviewOf`) that has ended is never a row of its
+ *  own under needs you: its commits are taken into its work (`round-check.ts takeFix`, `pr-fix.ts`), and that work's own
+ *  row — the task, its goal, or its pull request — is the one that waits on you, saying what still stands. Once that work
+ *  lands, nothing is left to wait for. Only the board reads this: the crew and `/report` keep the row. */
+export const followsItsWork = (t: TaskNode): boolean => t.reviewOf !== null && ENDED.has(t.state);
+/** The states a row's own clock has stopped in: only such a row is over with its round — one running or queued is not. */
 const ENDED: ReadonlySet<string> = new Set(['done', 'failed', 'paused']);

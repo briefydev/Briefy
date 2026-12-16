@@ -206,8 +206,9 @@ describe('what the capsule draws', () => {
     // Every row after the first goes on under the first row's words, with nothing under the chip.
     const from = (r[0] ?? '').indexOf('move');
     expect(r.slice(1).every((x) => x.slice(0, from).trim() === '' && x.length > from)).toBe(true);
-    expect(r.at(-2)).toMatch(/for the abort si$/u);
-    expect(r.at(-1)).toMatch(/ gnal +↵$/u);
+    // Rows break after a space, so a word that does not fit moves down whole.
+    expect(r.at(-2)).toMatch(/and one for the$/u);
+    expect(r.at(-1)).toMatch(/^ +abort signal +↵$/u);
     const page = rows(built(PICK, `${'word '.repeat(200)}the end`));
     expect(page).toHaveLength(4);
     expect(page[0]).toContain('word');

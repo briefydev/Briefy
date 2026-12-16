@@ -3,16 +3,17 @@
 // answer being written, the tool out in its own sentence, the model's own words for what it does, a card that holds
 // the turn — and before any of those, how the thinking goes (task row 98; the owner, of a row that read `thinking 3s`
 // for the whole wait: "take inspiration from [the other CLI] and build something better of our own"). The other CLI
-// picks one of 187 made-up verbs a turn ("Noodling…"); this row keeps to what happened: the words go deeper the longer
-// one thought runs, the vendor's own estimate counts up while it does, the answer carries what the thought took, and a
-// stretch whose estimates stop says how long it has been quiet. A path whose vendor says nothing while it thinks
-// (Codex, OpenAI) gets the deeper words for its first wait, from the turn's own clock, and no number it was not given.
+// picks one of 187 made-up verbs a turn ("Noodling…"); this row keeps to what the model's stream said: the vendor's own
+// estimate counts up while a thought runs, what the thought is about where the vendor names it, the answer carries what
+// the thought took, and a stretch whose estimates stop says how long it has been quiet. Words that went deeper with the
+// clock alone are gone (the owner, 2026-12-16: the row said `Deep in thought` for 7 min 41 s, and "a person cannot tell
+// thinking from stuck"): a path whose vendor says nothing while it thinks (OpenAI) says `thinking` and its clock.
 //
 // **Every step its own words** (task row 100; the owner: "i see it always says only thinking … make user feel briefy is
 // alive in every step"). The owner's 49 s turn read `thinking` for 19 s across five gaps between its calls. Now the
 // call the model is writing is said from its first byte — `changing notes.md   5 lines` while the change streams in —
-// and an answer that is back is read in its own words — `reading the matches`, `checking the change` — going deeper by
-// the same doublings once that wait runs long. New words come in the way SwiftUI brings in a changed view: from the
+// and an answer that is back is read in its own words — `reading the matches`, `checking the change` — until the model
+// says or does more. New words come in the way SwiftUI brings in a changed view: from the
 // dim step to the lit one over two ticks, and a count rolls up to a new estimate instead of jumping to it.
 import { cellsWide, clipWords } from './paint/lay.js';
 import { clockDue } from './paint/living.js';
@@ -25,7 +26,7 @@ import { callPlan, type CallPlan } from './screens/call-rows.js';
 import { callDoing, verbOf } from './doing-words.js';
 import type { ConversationInput } from './conversation.js';
 import type { Keyed } from './state.js';
-import { deeper, streamingCells, THOUGHT_SHOWN_MS, type Thinking } from './thinking.js';
+import { streamingCells, THOUGHT_SHOWN_MS, type Thinking } from './thinking.js';
 
 /** What the working row says a tool is doing, before it is the whole argument. */
 const COMMAND_CHARS = 40;
@@ -54,16 +55,6 @@ const openCall = (lines: readonly Keyed[], plan: CallPlan): Call | null => lines
 const backFrom = (lines: readonly Keyed[], plan: CallPlan): { readonly result: Result; readonly call: Call | undefined } | null => {
   const last = lines.at(-1);
   return last?.kind === 'result' ? { result: last, call: plan.callOf.get(last.seq) } : null;
-};
-
-/** When the wait in hand began: the stretch its vendor opened, else the answer just back, else — while nothing but your
- *  line is in the turn — the turn itself. Null once the turn has done something else and no stretch is open: it may be
- *  thinking again, and nobody has said since when. */
-const waitSince = (i: ConversationInput): number | null => {
-  const t = i.screen.thinking;
-  if (open(t)) return t.since;
-  const last = i.screen.lines.at(-1);
-  return last?.kind === 'result' ? last.at : last?.kind === 'you' ? i.turnStartedAt : null;
 };
 
 /** A stretch whose estimates stopped coming: how long since the last, in the worker row's words past its bar (P4). The
@@ -109,21 +100,19 @@ const sayingOf = (i: ConversationInput, plan: CallPlan): Saying | null => {
  *  58 s on `deep in thought` before it filed a task, t38). Nothing where the vendor named nothing. */
 const aboutOf = (i: ConversationInput): string => (open(i.screen.thinking) && i.screen.doing !== null ? ` · ${said(i.screen.doing.text)}` : '');
 
-/** Thinking in its words — as deep as it has gone — and, where the vendor named it, what about. */
+/** Thinking, and — where the vendor named it — what about. */
 const thinkingOf = (i: ConversationInput, o: { readonly elapsed: string; readonly spend: readonly Cell[] }, words: string): Doing => ({ kind: 'thinking', elapsed: o.elapsed, spend: o.spend, verb: `${words}${aboutOf(i)}` });
 
-/** The row's words while nothing is said: thinking, as deep as it has gone — and the answer just back, read in its own
- *  words until that wait runs long. `thinking` that has stood since your line came in when your line did: a thought
- *  opening under it changes no word, so it brings none in again. */
+/** The row's words while nothing is said: the answer just back, read in its own words, else thinking — with beside it
+ *  only what the stream said. `thinking` that has stood since your line came in when your line did: a thought opening
+ *  under it changes no word, so it brings none in again; one opening after anything else came in when it opened. */
 const waitingWords = (i: ConversationInput, plan: CallPlan): { readonly d: Doing; readonly since: number | null } => {
   const elapsed = elapsedOf(i);
   const spend = spendCells(i);
-  const since = waitSince(i);
-  const deep = since === null ? null : deeper(since, i.now);
-  if (deep !== null) return { d: thinkingOf(i, { elapsed, spend }, deep.verb), since: deep.at };
-  const back = open(i.screen.thinking) ? null : backFrom(i.screen.lines, plan);
+  const t = i.screen.thinking;
+  const back = open(t) ? null : backFrom(i.screen.lines, plan);
   if (back !== null) return { d: { kind: 'running', verb: back.result.failed === true ? 'reading the error' : (back.call?.after ?? 'reading the result'), command: '', elapsed, spend }, since: back.result.at };
-  return { d: thinkingOf(i, { elapsed, spend }, THINKING), since: i.screen.lines.at(-1)?.kind === 'you' ? i.turnStartedAt : since };
+  return { d: thinkingOf(i, { elapsed, spend }, THINKING), since: i.screen.lines.at(-1)?.kind === 'you' ? i.turnStartedAt : open(t) ? t.since : null };
 };
 
 /** The turn's elapsed words, for the room they take; the row draws them as its clock (`clockOf`). */
@@ -134,7 +123,7 @@ const elapsedOf = (i: ConversationInput): string => shortClock(i.turnStartedAt =
 const clockOf = (i: ConversationInput, o: { readonly moving: boolean }): Cell | null => (i.turnStartedAt === null ? null : movingClock('t4', { from: i.turnStartedAt, short: true }, { now: i.now, alive: o.moving }));
 
 /** What the front is doing, in words, and since when: what it says it does, or — before any of that, and whenever its
- *  vendor says a thought is open — thinking, as deep as it has gone. Always with the elapsed time, a bare spinner being
+ *  vendor says a thought is open — thinking. Always with the elapsed time, a bare spinner being
  *  one of the seven things the page forbids (E60); the turn's spend is never on it (task row 81), only the thought's. */
 const doingOf = (i: ConversationInput): { readonly d: Doing; readonly since: number | null } => {
   const plan = callPlan(i.screen);
@@ -166,7 +155,7 @@ const besideWords = (d: Doing): number => {
 };
 
 /** A sentence on the status row is cut at a word to leave the clock, the thought and the way out on the row; a thought's
- *  deeper words that do not fit are plain `thinking` again, never `thinking…`. */
+ *  words with what it is about that do not fit are plain `thinking` again, never `thinking…`. */
 const fitted = (d: Doing, room: number): Doing => {
   if (d.kind === 'waiting') return d;
   const words = d.kind === 'thinking' && cellsWide([c('t2', wordOf(d))]) > room ? THINKING : wordOf(d);

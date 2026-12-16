@@ -4,13 +4,11 @@
 // rows as it needs, and this module is the one place that says where the breaks fall — the draw, the caret and
 // the click all read it, so the three can never disagree about which character is where (R7).
 //
-// **It breaks on the cell, not on the word,** and the reason is not taste. A word-wrapped row carries the space
-// at the break, and that space is a cell the row has no room to draw — a caret sitting after it would be
-// exactly the "real and invisible" caret this item exists to remove. Breaking on the cell makes index ↔ (row,
-// cell) a bijection, which is the property the three readers need; it is also what the line you type on in a
-// shell has always done, so it is the behaviour a terminal user already has. What it costs is a long word split
-// across two rows. (§12's "a word cut mid-token" is about *truncation*, where the rest of the word is gone —
-// nothing is lost here.)
+// **It breaks after the row's last space, and on the cell only for a word wider than the row** (the owner,
+// 2026-12-16: a long pasted line broke in the middle of its words). Ink's text (wrap-ansi, `hard`, no trim) and
+// Codex's text area do the same. The space stays at the end of the row it ends, inside the width, so a caret after
+// it is the next row's head and index ↔ (row, cell) is still one map read both ways. A space with no cell left
+// on its row begins the next one rather than be drawn past the edge.
 //
 // This is not the transcript's wrap (`markdown.ts`): that one word-wraps *spans* of prose, measures in code
 // units rather than cells, and cannot say where in the text a row begins — which is the only thing the composer
@@ -63,17 +61,21 @@ const chunks = (line: string, cols: number): string[] => {
   let used = 0;
   let total = 0;
   let at = 0;
+  /** Just after the row's last space: where a word that does not fit moves down from. */
+  let soft: Cut = cuts[0] ?? { at: 0, spent: 0 };
   const cut = (index: number, spent: number): void => {
     cuts.push({ at: index, spent });
     start = index;
-    used = 0;
+    used = total - spent;
   };
   eachCell(line, (char, cells) => {
+    if (used + cells > cols && at > start && char !== ' ' && soft.at > start) cut(soft.at, soft.spent);
     if (used + cells > cols && at > start) cut(at, total);
     total += cells;
     used += cells;
     at += char.length;
     if (used > cols) cut(at, total);
+    if (char === ' ') soft = { at, spent: total };
   });
   if (start < line.length) cuts.push({ at: line.length, spent: total });
   const rows: string[] = [];
@@ -126,10 +128,15 @@ export const placeOf = (rows: readonly DraftRow[], index: number): Place => {
 };
 
 /** The index at a cell of a row: a row past the last is the last one, and a cell past a row's end is that row's
- *  end — a caret cannot sit where there is no character. */
+ *  end — a caret cannot sit where there is no character. A row a word moved down from ends in its space, and its end
+ *  is the next row's head, drawn there: past such a row is before that space, so ↓ onto a short row stays on it. A
+ *  row cut on the cell keeps its end as the next row's head, as it always did. */
 export const indexOfCell = (rows: readonly DraftRow[], row: number, cell: number): number => {
-  const on = rows[Math.max(0, Math.min(rows.length - 1, row))];
-  return on === undefined ? 0 : on.at + indexAtCell(on.text, cell);
+  const r = Math.max(0, Math.min(rows.length - 1, row));
+  const on = rows[r];
+  if (on === undefined) return 0;
+  const index = on.at + indexAtCell(on.text, cell);
+  return index === rows[r + 1]?.at && on.text.endsWith(' ') ? index - 1 : index;
 };
 
 /** A stretch of one row's text, and whether it is inside the selection. A row is at most three of them: what is

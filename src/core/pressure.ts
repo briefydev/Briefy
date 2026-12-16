@@ -5,8 +5,10 @@
 //     and every worker started into it is a task that queues behind a 429 later. So the cap shrinks by how far the
 //     window's spend is ahead of its clock: the headroom left over the time left. Spend that keeps pace slows
 //     nothing, however high the number reads.
-//   - **the machine's load.** Past `PRESSURE.calmPerCore` a core, the worker core budget shrinks by the share the load
-//     is over it. Measured adapters book their own CPU in the semaphore; unmeasured ones still meet the reduced count.
+//   - **the machine's load** cuts no count. Its one-minute average is raised by Briefy's own workers and their checks:
+//     on 2026-12-16 eight starts under a limit of six met `load 1.2 a core`, which cut six to five, and three waited 66
+//     to 108 s. GNU make and Ninja hold no start on load unless told to (`-l`, no limit by default). Past
+//     `PRESSURE.calmPerCore` a core, only the cores a measured adapter books in the semaphore shrink (`cpuBudget`).
 //   - **the machine's free memory** (S196). Four workers and their checks — eslint alone 650 MB — took a 16 GB Mac to
 //     critical memory twice in an hour while the load read calm, and the ceiling `machineHolds` sets is fixed at boot.
 //     So under `PRESSURE.calmFree` of memory free, as the OS itself counts it, **the machine's byte budget** shrinks by
@@ -18,7 +20,7 @@
 //     And however calm, one login never runs more than `PRESSURE.logins` sessions at once (`loginCap`): the semaphore
 //     counts the starts placed on it, and the next one waits with its row saying so.
 //
-// The tightest of the plan, the login and, for unmeasured adapters, the load holds the count, never below one worker: a
+// The tightest of the plan and the login holds the count, never below one worker: a
 // daemon that is slow is still going (the reason `machineHolds` is never zero). Pure, so the same readings at the same moment are the same
 // answer (R7: the sources are `harness/pressure.ts`'s).
 import { PRESSURE, QUOTA } from './budgets.js';
@@ -46,19 +48,14 @@ export type Load = { readonly avg: number; readonly cores: number };
 
 /** `memory`: the share of this machine's memory the OS calls free, 0..1 (`harness/pressure.ts machineMemory`), or null
  *  where none was read — a test's machine, a platform with no reading. */
-export type PressureInputs = { readonly quota: readonly QuotaReading[]; readonly load: Load; readonly memory?: number | null; readonly now: number; readonly drops?: readonly Drop[] };
+export type PressureInputs = { readonly quota: readonly QuotaReading[]; readonly memory?: number | null; readonly now: number; readonly drops?: readonly Drop[] };
 
 /** A task whose stream its vendor closed (`task.alert` `dropped`), on the adapter whose login it ran on. */
 export type Drop = { readonly adapter: string; readonly taskId: string; readonly heardAt: number };
 
 /** Where a start is placed (`harness/assign.ts Placement`): the adapter it runs on, and `billed` when that adapter bills a
  *  key (S115) — work the day's dollars hold and no plan's window does. Absent, a start's placement is not known. */
-export type Start = {
-  readonly adapter: string;
-  readonly billed?: true;
-  /** This adapter's measured cores, supplied by the fleet: the semaphore books them instead of cutting its count. */
-  readonly cores?: number;
-};
+export type Start = { readonly adapter: string; readonly billed?: true };
 
 /** The cap a start meets now, and why it is under the owner's number — '' when nothing presses. */
 export type Admission = { readonly cap: number; readonly why: string };
@@ -105,7 +102,7 @@ export const quotaShare = (r: QuotaReading, now: number): Share | null => {
   return left >= time ? CALM : { share: left / time, why: `plan ${String(Math.round(r.utilization * PERCENT))}% used` };
 };
 
-/** What the machine's load leaves of the cap, 0..1 — or null for a reading it cannot use (no cores, no number). */
+/** What the machine's load leaves of the worker cores, 0..1 — or null for a reading it cannot use (no cores, no number). */
 export const loadShare = (l: Load): Share | null => {
   if (!usable(l.avg) || !Number.isInteger(l.cores) || l.cores < 1) return null;
   const perCore = l.avg / l.cores;
@@ -160,7 +157,7 @@ export const loginCap = (start?: Start): Admission | null => {
 /** A `loginCap` reason, read back by the row that names only the hold it is under (`core/limits.ts queuedLine`). */
 export const isLoginWhy = (why: string): boolean => / login holds \d+ sessions at once$/u.test(why);
 
-/** The tightest of the shares, with the reason each pressing one gives — the plan's first, then the load's, then memory's. */
+/** The tightest of the shares, with the reason each pressing one gives — the plan's first, then memory's. */
 const tightest = (shares: readonly (Share | null)[]): Share => {
   const pressing = shares.filter((s): s is Share => s !== null && s.share < 1);
   if (pressing.length === 0) return CALM;
@@ -174,16 +171,15 @@ const tightest = (shares: readonly (Share | null)[]): Share => {
 const weighed = <T extends { readonly adapter: string }>(readings: readonly T[], start: Start | undefined): readonly T[] =>
   start === undefined || start.adapter === '' ? readings : start.billed === true ? [] : readings.filter((r) => r.adapter === start.adapter);
 
-/** `cap` — the owner's number, the machine's ceiling already applied — under the plan's pace and the load, for the start
- *  placed as `start` says; `why` names memory too, whose bytes `memoryBudget` holds. A cap that is no whole positive
- *  number is refused as given: this only ever lowers a limit, and never invents one. */
+/** `cap` — the owner's number, the machine's ceiling already applied — under the plan's pace and the login's drops, for
+ *  the start placed as `start` says; `why` names memory too, whose bytes `memoryBudget` holds. A cap that is no whole
+ *  positive number is refused as given: this only ever lowers a limit, and never invents one. */
 export const admission = (cap: number, i: PressureInputs, start?: Start): Admission => {
   if (!Number.isInteger(cap) || cap < 1) return { cap, why: '' };
   const drops = i.drops ?? [];
   const logins = [...new Set(weighed(drops, start).map((d) => d.adapter))].map((adapter) => dropShare(adapter, drops, i.now));
   const plan = tightest([...weighed(i.quota, start).map((r) => quotaShare(r, i.now)), ...logins]);
-  const counted = tightest([plan, start?.cores === undefined ? loadShare(i.load) : null]);
-  const all = tightest([counted, memoryShare(i.memory)]);
+  const all = tightest([plan, memoryShare(i.memory)]);
   if (all.share >= 1) return { cap, why: '' };
-  return { cap: Math.max(1, Math.min(cap, Math.floor(cap * counted.share))), why: all.why };
+  return { cap: Math.max(1, Math.min(cap, Math.floor(cap * plan.share))), why: all.why };
 };

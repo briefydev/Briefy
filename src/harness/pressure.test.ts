@@ -1,6 +1,6 @@
-// The plan's pace and the machine's load on a running daemon: heard off the bus, read on a stated clock, and fed to
-// the one semaphore through the fleet's caps — so a start slows under either, starts again as each eases, and an
-// owner's answer, which takes no slot, never waits on any of it. Every reading and every moment is stated.
+// The plan's pace and free memory on a running daemon: heard off the bus, read on a stated clock, and fed to the one
+// semaphore through the fleet's caps — so a start slows under either, starts again as each eases, never on the
+// machine's load, and an owner's answer, which takes no slot, never waits on any of it. Every reading is stated.
 import { platform } from 'node:os';
 import { describe, expect, it } from 'vitest';
 import { PRESSURE, QUOTA } from '../core/budgets.js';
@@ -27,14 +27,14 @@ const CAP = 6;
 /** Stated, so the machine's own ceiling never decides a number here: the cap is the owner's six, and its calm 8 GB
  *  budget easily holds six workers, so only low memory holds one back. */
 const ROOMY: Machine = { totalBytes: 16_384 * MB, cores: 32 };
-/** Three times what eight cores carry calmly: a third of the cap. */
+/** Three times what eight cores carry calmly. */
 const BUSY: Load = { avg: 24, cores: 8 };
 
 /** The five-hour window, `used` spent with four hours of five to go: 0.875 spent is an eighth over four fifths. */
 const quota = (status: 'allowed' | 'allowed_warning' | 'rejected', used: number | null): Parameters<EventBus['emit']>[0] => ({ type: 'worker.quota', adapter: 'codex', status, utilization: used, resetsAt: NOW + 4 * HOUR, window: 'five_hour' });
 
 type Daemon = {
-  bus: EventBus; setLoad: (l: Load) => void; setMemory: (free: number | null) => void; setNow: (t: number) => void;
+  bus: EventBus; setMemory: (free: number | null) => void; setNow: (t: number) => void;
   fleet: ReturnType<typeof createFleet>; slots: ReturnType<typeof createSemaphore>; stop: () => void;
 };
 
@@ -42,14 +42,13 @@ type Daemon = {
  *  `bootShared` wires them. */
 const daemon = (load: Load = CALM_LOAD, memory: number | null = null): Daemon => {
   const bus = createBus();
-  let now = load;
   let free = memory;
   let at = NOW;
-  const pressure = createPressure({ bus, load: () => now, memory: () => free, now: () => at });
+  const pressure = createPressure({ bus, load: () => load, memory: () => free, now: () => at });
   const fleet = createFleet({ global: () => ({ workers: CAP }), machine: ROOMY, pressure: pressure.admission, login: pressure.login, budget: pressure.budget });
   const slots = createSemaphore(fleet.caps);
   const stop = pressure.watch(slots.admit, HOUR);
-  return { bus, setLoad: (l) => { now = l; }, setMemory: (f) => { free = f; }, setNow: (t) => { at = t; }, fleet, slots, stop };
+  return { bus, setMemory: (f) => { free = f; }, setNow: (t) => { at = t; }, fleet, slots, stop };
 };
 
 /** The plan alone, on a calm machine: what each signal heard leaves of the cap. */
@@ -115,13 +114,13 @@ describe('pressure on a running daemon', () => {
     expect(p.admission(CAP)).toEqual({ cap: CAP, why: '' });
   });
 
-  it('lowers the cap under load and lifts it as the load falls, on the same answer for the same reading', () => {
-    let load = BUSY;
-    const p = createPressure({ bus: createBus(), load: () => load, now: () => NOW });
-    expect(p.admission(CAP)).toEqual({ cap: 2, why: 'load 3.0 a core' });
-    expect(p.admission(CAP)).toEqual(p.admission(CAP));
-    load = CALM_LOAD;
+  it('never lowers the count under load, and shrinks only the cores measured workers book', () => {
+    // The run of 2026-12-16: eight starts under a limit of six at 1.2 a core on ten cores. The load cut six to five,
+    // and three waited 66 to 108 s where two would have.
+    const p = createPressure({ bus: createBus(), load: () => ({ avg: 12, cores: 10 }), now: () => NOW });
     expect(p.admission(CAP)).toEqual({ cap: CAP, why: '' });
+    expect(p.admission(CAP, { adapter: 'some-adapter' })).toEqual({ cap: CAP, why: '' });
+    expect(p.cpuBudget(9)).toBeCloseTo(7.5);
   });
 
   it('asks the queue again on every plan signal, and not once it is stopped', () => {
@@ -147,12 +146,13 @@ describe('pressure on a running daemon', () => {
     });
   });
 
-  it('holds a start under load and starts it when the load falls and the queue is asked again', async () => {
+  it('starts up to the owner’s cap under load, and names no load on the fleet', async () => {
     const d = daemon(BUSY);
-    await heldThenStarted(d, 'load 3.0 a core', () => {
-      d.setLoad(CALM_LOAD);
-      d.slots.admit();
-    }, ['r1', 'r2']);
+    for (const id of ['r1', 'r2', 'r3', 'r4', 'r5', 'r6']) void d.slots.take(id);
+    await Promise.resolve();
+    expect(d.slots.state()).toEqual({ taken: CAP, waiting: 0, limit: CAP });
+    expect(d.fleet.slowed()).toBe('');
+    d.stop();
   });
 
   it('holds a start while memory is low, never stops a running worker, and starts it once memory eases (S196)', async () => {
@@ -180,13 +180,11 @@ describe('pressure on a running daemon', () => {
     d.stop();
   });
 
-  it('keeps the plan’s hold when the load eases, and lifts it only when both have', () => {
+  it('holds by the plan alone under load, and lifts the hold when the plan eases', () => {
     const d = daemon(BUSY);
     d.bus.emit(quota('allowed', 0.875));
-    expect(d.fleet.slowed()).toBe('plan 88% used, load 3.0 a core');
-    d.setLoad(CALM_LOAD);
-    expect(d.fleet.caps.all()).toBe(1);
     expect(d.fleet.slowed()).toBe('plan 88% used');
+    expect(d.fleet.caps.all()).toBe(1);
     d.bus.emit(quota('allowed', 0.125));
     expect(d.fleet.caps.all()).toBe(CAP);
     d.stop();
@@ -306,16 +304,15 @@ describe('a plan at 90% and work billed to a key', () => {
     void plan.catch(() => undefined);
   });
 
-  it('never lets a plan start waiting ahead hold a key start back, and says a key row is held by the machine alone', async () => {
+  it('never lets a plan start waiting ahead hold a key start back, and holds neither by the load', async () => {
     const d = daemon(BUSY);
     planAt90(d);
     const { ask, said } = gated(d);
     await d.slots.take('r1', '', 'build', () => KEY);
     await d.slots.take('r2', '', 'build', () => KEY);
     void ask('plan1').catch(() => undefined);
-    void ask('key1').catch(() => undefined);
-    expect(said('plan1')).toBe('queued · build · next for a slot · slowed: plan 90% used, load 3.0 a core');
-    expect(said('key1')).toBe('queued · build · 2nd for a slot · slowed: load 3.0 a core');
+    await expect(ask('key1')).resolves.toBeUndefined();
+    expect(said('plan1')).toBe('queued · build · next for a slot · slowed: plan 90% used');
     d.stop();
   });
 
@@ -376,9 +373,9 @@ describe('the load a boot reads', () => {
     return said;
   };
 
-  it('is calm unless the boot states one, so no test meets the load of the box it runs on', async () => {
+  it('slows no start on the load a boot states, nor on the box it runs on', async () => {
     expect(await bootedWith()).toEqual({ cap: CAP, slowed: '' });
-    expect(await bootedWith(() => BUSY)).toEqual({ cap: 2, slowed: 'load 3.0 a core' });
+    expect(await bootedWith(() => BUSY)).toEqual({ cap: CAP, slowed: '' });
   });
 
   it('slows starts on the free memory a boot states, and reads none of the box’s own otherwise (S196)', async () => {

@@ -74,7 +74,8 @@ const RUN_REQUEST = 'Give every blocker and must-fix a "check"';
 /** A must-fix's check as a reviewer writes it. */
 const CHECK = { file: 'proof/check.test.cjs', content: "require('node:assert').equal(1, 1);", run: 'node proof/check.test.cjs' };
 /** Briefy running each check at a round's end (`prove.ts runChecks`), every one answering `verdict`. */
-const ranChecks = (verdict: 'passed' | 'shown') => vi.spyOn(prove, 'runChecks').mockImplementation((_cwd, _head, claims) => Promise.resolve(claims.map(({ path, line, claim }) => ({ claim: { path, line, claim, suggestion: '' }, verdict, test: null, evidence: verdict === 'passed' ? 'Tests 1 passed' : 'AssertionError: still broken' }))));
+const PRINTED = { passed: 'Tests 1 passed', shown: 'AssertionError: still broken', unloaded: "Error: Cannot find module 'hono'" } as const;
+const ranChecks = (verdict: keyof typeof PRINTED) => vi.spyOn(prove, 'runChecks').mockImplementation((_cwd, _head, claims) => Promise.resolve(claims.map(({ path, line, claim }) => ({ claim: { path, line, claim, suggestion: '' }, verdict, test: null, evidence: PRINTED[verdict] }))));
 
 const workerReview = async (size: 'trivial' | 'small' | 'large', independent = true) => {
   const finding = { path: 'src/a.ts', line: 1, severity: 'nit', claim: 'the change needs a comment' };
@@ -227,7 +228,8 @@ describe('review decisions', () => {
       expect(sent).not.toContain('cosmetic suggestion');
       expect(sent.includes(findings[2]?.claim ?? 'no must-fix')).toBe(hasMustFix);
       reportDone(h, id);
-      const stands = `one fix round done: 0 of ${String(hasMustFix ? 2 : 1)} must-fix now pass their check · what stands is a note, and the work goes on — /review ${id} reads them`;
+      const n = String(hasMustFix ? 2 : 1);
+      const stands = `one fix round done: 0 of ${n} must-fix now pass their check · check failed for ${n} · what stands is a note, and the work goes on — /review ${id} reads them`;
       await vi.waitFor(() => { expect(taskIn(h.store, id)?.lastAction).toBe(stands); }, { timeout: 10_000 });
       expect(h.seen.filter((e) => e.type === 'task.review-accepted' && e.noted === stands)).toHaveLength(1);
       expect([ran.mock.calls.length, start.mock.calls.length, taskIn(h.store, id)?.review?.blocking, h.asker.pending().length]).toEqual([1, 1, 0, 0]);
@@ -236,7 +238,7 @@ describe('review decisions', () => {
 
   /** A reviewed task taken through its one fix round in the writer's own session: the verdict sends its must-fix with its
    *  check there, the session finishes, and Briefy runs the check (`round-check.ts`), answering `verdict`. */
-  const oneRound = async (verdict: 'passed' | 'shown' = 'shown') => {
+  const oneRound = async (verdict: keyof typeof PRINTED = 'shown') => {
     const h = recordedHarness();
     const finding = { path: 'src/storage.ts', line: 9, severity: 'must-fix' as const, claim: 'shutdown loses an unsaved update', check: CHECK };
     const id = filedTask(h, BRIEF, { branch: 'work', base: reviewRef('original'), adapter: 'writer-cli', model: 'model-a', report: reportJson(['src/storage.ts']) });
@@ -265,8 +267,8 @@ describe('review decisions', () => {
     const restart = () => { loop.stop(); return createReview(options); };
     return { h, id, finding, runner, start, ran, options, loop, close, notes, restart };
   };
-  /** The round's own sentence for one must-fix on task `id`, `fixed` of it passing its check. */
-  const NOTED = (id: string, fixed = 0): string => `one fix round done: ${String(fixed)} of 1 must-fix now pass their check · what stands is a note, and the work goes on — /review ${id} reads them`;
+  /** The round's own sentence for one must-fix on task `id`, its check passing (`fixed` 1) or failing. */
+  const NOTED = (id: string, fixed = 0): string => `one fix round done: ${String(fixed)} of 1 must-fix now pass their check · ${fixed === 0 ? 'check failed for 1 · ' : ''}what stands is a note, and the work goes on — /review ${id} reads them`;
 
   // Owner, 2026-12-05: only money, publishing, deleting, secrets and the project's own red check hold work. The review
   // card that waited for "one more round", "accept" or "split" held the work until someone answered: one round, then a note.
@@ -288,6 +290,17 @@ describe('review decisions', () => {
       expect(r.notes()).toEqual([NOTED(r.id, 1)]);
       expect(findingsOf(r.h.store, r.id).map((f) => [f.severity, f.claim])).toEqual([['nit', `not a blocker, as its check passes after the one fix round — ${r.finding.claim}`]]);
       expect([taskIn(r.h.store, r.id)?.review?.blocking, r.start.mock.calls.length, r.h.asker.pending()]).toEqual([0, 1, []]);
+    } finally { r.close(); }
+  });
+
+  // Hono's task 49 (2026-12-16) merged with "0 of 1 must-fix now pass their check": a check that could not be run read as
+  // one that failed. It is said apart, and like any round's end it holds nothing.
+  it('a check that could not be run after the round is said so, never as failed', async () => {
+    const r = await oneRound('unloaded');
+    try {
+      expect(r.notes()).toEqual([`one fix round done: 0 of 1 must-fix now pass their check · check could not be run for 1 · what stands is a note, and the work goes on — /review ${r.id} reads them`]);
+      expect(findingsOf(r.h.store, r.id).map((f) => [f.severity, f.claim])).toEqual([['nit', `not a blocker, as ${ROUND_SPENT} and its check could not be run — ${r.finding.claim}\nIts check printed:\n${PRINTED.unloaded}`]]);
+      expect([taskIn(r.h.store, r.id)?.review?.blocking, r.h.asker.pending()]).toEqual([0, []]);
     } finally { r.close(); }
   });
 
@@ -1177,7 +1190,7 @@ describe('one call with the diff on the other model (fix 4)', () => {
     const check = executedReviewCheck("assert.match(require('node:fs').readFileSync(require.resolve('../README.md'), 'utf8'), /round 2/u);");
     const r = await roundOf(misspelled(check.check));
     expect([r.asked.length, r.verdicts.length, r.started.length, check.ran.mock.calls.length]).toEqual([1, 1, 1, 1]);
-    expect(r.noted).toEqual([`one fix round done: 0 of 1 must-fix now pass their check · what stands is a note, and the work goes on — /review ${r.id} reads them`]);
+    expect(r.noted).toEqual([`one fix round done: 0 of 1 must-fix now pass their check · check failed for 1 · what stands is a note, and the work goes on — /review ${r.id} reads them`]);
     const [left] = r.findings;
     expect([left?.severity, left?.claim.startsWith(`not a blocker, as ${ROUND_SPENT} and its check is still red — the line is misspelled\nIts check printed:`)]).toEqual(['nit', true]);
     expect([r.row?.review?.blocking, fixesOf(r.h.store, r.id).length]).toEqual([0, 1]);

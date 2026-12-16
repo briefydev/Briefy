@@ -78,8 +78,9 @@ const SAYS: Readonly<Record<string, (i: Readonly<Record<string, unknown>>) => st
   web: (i) => (text(i['url']) !== '' ? `reading ${hostOf(text(i['url']))}` : `searching the web${text(i['query']) === '' ? '' : ` for ${text(i['query'])}`}`),
   skill: (i) => (text(i['skill']) === '' ? 'using a skill' : `using your ${text(i['skill'])} skill`),
   agent: (i) => `asking a helper${text(i['description']) === '' ? '' : `: ${text(i['description'])}`}`,
-  // The program a person would name: `running caffeinate`, not the line's every flag.
-  shell: (i) => `${i['background'] === true ? 'starting' : 'running'} ${or(text(i['command']).trim().split(/\s+/u)[0] ?? '', 'a command')}`,
+  // The program a person would name, as a worker's pane names it (`commandSubject`): `running caffeinate`, `running
+  // tests · a.test.ts` — never the line's every flag, which waits behind the call's row (`call-rows.ts givenOf`).
+  shell: (i) => `${i['background'] === true ? 'starting' : 'running'} ${commandSubject(text(i['command']))}`,
 };
 
 /** **What the model does with a call's answer**, once it is back and until it says more (task row 100; the owner, of a
